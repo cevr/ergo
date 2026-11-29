@@ -99,6 +99,61 @@
       "killers": [
         "scripts/buildcost:TestProbeEvidenceRule"
       ]
+    },
+    {
+      "name": "native-seq-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\tif rec.Seq != i {",
+      "to": "\t\tif false {",
+      "rule": "A region record lost or duplicated where its span is empty is refused by its seq.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-continuity-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\t\tif rec.Begin[e] != prev[e] {",
+      "to": "\t\t\tif false {",
+      "rule": "Regions tile: a record lost with the seqs renumbered is refused, never folded into the residual.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-final-unchecked",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "\t\tif prev[e] != r.Final[e] {",
+      "to": "\t\tif false {",
+      "rule": "The last record ends at the final reading: a lost last record is refused.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-residual-misses-start",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "t.cells[stage.CellResidual][e] += total[e] - (r.Final[e] - r.Start[e])",
+      "to": "t.cells[stage.CellResidual][e] += total[e] - r.Final[e]",
+      "rule": "The cells and the residual sum to the tree's total exactly: the residual holds the work before the start reading.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
+    },
+    {
+      "name": "native-span-misattributed",
+      "origin": "wf10 NB-B0",
+      "file": "scripts/buildcost/native.go",
+      "from": "t.cells[rec.Cell][e] += rec.End[e] - rec.Begin[e]",
+      "to": "t.cells[stage.CellResidual][e] += rec.End[e] - rec.Begin[e]",
+      "rule": "A region's work is its own cell's (the reference model), not only conserved in total.",
+      "killers": [
+        "scripts/buildcost:TestNativeCellsConserve"
+      ]
     }
   ]
 }

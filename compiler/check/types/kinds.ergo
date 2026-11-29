@@ -20,6 +20,11 @@ let kindType = 1
 let kindErrors = 2
 let kindUses = 4
 
+// KindType, KindErrors, and KindUses are the public position-kind bits.
+let KindType = 1
+let KindErrors = 2
+let KindUses = 4
+
 // KindConflict is the solved kind of a parameter whose positions disagree
 // (S108 where the declaration resolves).
 let KindConflict = 8

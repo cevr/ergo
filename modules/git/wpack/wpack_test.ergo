@@ -34,23 +34,9 @@ let onDiskPubSha1 = context needs fstest.TestAmbient {
 	PackPublisher: NewDiskPublisher(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-wpack-objects"}), []string{}, fs.NewTestHost()),
 }
 
-type testFail {
-	reason string,
-}
-
-func runGitOk(dir string, args []string, stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, oracle.StepEpoch(step))
-	let cmd = if stdin == "" { base } else { exec.WithStdin(base, stdin) }
-	let res = try exec.Runner.Run(cmd)
-	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
-	}
-	res.Stdout
-}
-
-func check(cond bool, msg string) fails testFail {
+func check(cond bool, msg string) fails oracle.Mismatch {
 	if !cond {
-		return testFail{reason: msg}
+		return oracle.Mismatch{Reason: msg}
 	}
 }
 
@@ -90,7 +76,7 @@ func hexU32Lower(v uint32) string {
 	out.Text()
 }
 
-func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | Collision | DanglingObject | CorruptObject | InvalidPack | FaultInjected | IOFailed | oid.BadHex | oid.WrongLength | tree.InvalidEntryName | tree.DuplicateEntry | packidx.Truncated | packidx.BadMagic | packidx.UnsupportedVersion | packidx.CorruptFanout | packidx.UnsortedOIDs | packidx.BadLargeOffset | packidx.ChecksumMismatch | packidx.WrongFormat | delta.Truncated | delta.CorruptDelta | delta.BaseSizeMismatch | delta.TargetSizeMismatch | delta.LimitExceeded | delta.BadOfsDistance | delta.BadPackHeader | delta.DepthExceeded | delta.MissingBase | delta.ZlibFailed | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | pack.Missing | pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.LimitExceeded | pack.DepthExceeded | pack.IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
+func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | Collision | DanglingObject | CorruptObject | InvalidPack | FaultInjected | IOFailed | oid.BadHex | oid.WrongLength | tree.InvalidEntryName | tree.DuplicateEntry | packidx.Truncated | packidx.BadMagic | packidx.UnsupportedVersion | packidx.CorruptFanout | packidx.UnsortedOIDs | packidx.BadLargeOffset | packidx.ChecksumMismatch | packidx.WrongFormat | delta.Truncated | delta.CorruptDelta | delta.BaseSizeMismatch | delta.TargetSizeMismatch | delta.LimitExceeded | delta.BadOfsDistance | delta.BadPackHeader | delta.DepthExceeded | delta.MissingBase | delta.ZlibFailed | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | root.NotARepository | root.BadGitDirFile | root.BadCommonDir | root.UnsupportedVersion | root.UnsupportedExtension | root.UntrustedPath | root.PathEscape | root.AlternateCycle | root.AlternateDepthExceeded | root.ConfigSyntax | root.ConfigBadValue | root.IncludeCycle | root.IncludeDepthExceeded | root.IncludeRefused | pack.Missing | pack.Corrupt | pack.MismatchedPair | pack.Collision | pack.LimitExceeded | pack.DepthExceeded | pack.IOFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{base, "repo-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let objectsDir = filepath.Join([]string{repoDir, ".git", "objects"})
@@ -171,27 +157,27 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 	}
 	try check(mat.Len() == 8, "delta.MaterializePack object count mismatch")
 
-	let verifyOut = try runGitOk(repoDir, []string{"verify-pack", "-v", published.PackPath}, "", pathEnv, 5)
+	let verifyOut = try oracle.RunGitOkWith(repoDir, []string{"verify-pack", "-v", published.PackPath}, "", pathEnv, 5)
 	try check(strings.Contains(verifyOut, oid.Hex(bigDeltaId)), "git verify-pack -v missing bigDeltaId")
 	try check(strings.Contains(verifyOut, oid.Hex(tagId)), "git verify-pack -v missing tagId")
 
-	let showIdxOut = try runGitOk(repoDir, []string{"show-index", "--object-format=" + label}, built.IdxBytes.Text(), pathEnv, 6)
+	let showIdxOut = try oracle.RunGitOkWith(repoDir, []string{"show-index", "--object-format=" + label}, built.IdxBytes.Text(), pathEnv, 6)
 	for entry in built.Entries {
 		let wantLine = strconv.Itoa(int(entry.Offset)) + " " + oid.Hex(entry.OID) + " (" + hexU32Lower(entry.CRC32) + ")"
 		try check(strings.Contains(showIdxOut, wantLine), "git show-index mismatch for "+wantLine)
 	}
 
-	let _ = try runGitOk(repoDir, []string{"update-ref", "refs/heads/main", oid.Hex(commit2Id)}, "", pathEnv, 7)
-	let _ = try runGitOk(repoDir, []string{"update-ref", "refs/tags/v1", oid.Hex(tagId)}, "", pathEnv, 8)
-	let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 9)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-ref", "refs/heads/main", oid.Hex(commit2Id)}, "", pathEnv, 7)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-ref", "refs/tags/v1", oid.Hex(tagId)}, "", pathEnv, 8)
+	let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 9)
 
 	let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 	let odb = try pack.FromLayout(layout)
 	let expectedIds = []oid.OID{smallId, bigBaseId, bigDeltaId, tree1Id, commit1Id, tree2Id, commit2Id, tagId}
 	for id in expectedIds {
 		let fromOdb = try pack.ReadObject(odb, id, 16777216)
-		let gitType = strings.TrimSpace(try runGitOk(repoDir, []string{"cat-file", "-t", oid.Hex(id)}, "", pathEnv, 10))
-		let gitBody = (try runGitOk(repoDir, []string{"cat-file", gitType, oid.Hex(id)}, "", pathEnv, 11)).Bytes()
+		let gitType = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"cat-file", "-t", oid.Hex(id)}, "", pathEnv, 10))
+		let gitBody = (try oracle.RunGitOkWith(repoDir, []string{"cat-file", gitType, oid.Hex(id)}, "", pathEnv, 11)).Bytes()
 		try check(oid.KindName(fromOdb.Kind) == gitType, "kind mismatch against git cat-file")
 		try check(slices.Equal(fromOdb.Data, gitBody), "payload mismatch against git cat-file")
 	}
@@ -310,11 +296,11 @@ test QuarantineCrashAndConnectivityGate {
 		}
 		assert sawBadIdx
 
-		let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 20)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 20)
 
 		let looseIds = try PublishLooseBatch(oid.Sha1, objectsDir, []string{}, []PackObject{BaseObj(oid.Blob, okBlob)})
 		assert looseIds.Len() == 1
-		let _ = try runGitOk(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 21)
+		let _ = try oracle.RunGitOkWith(repoDir, []string{"fsck", "--strict", "--full"}, "", pathEnv, 21)
 	}
 }
 

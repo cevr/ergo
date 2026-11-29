@@ -1,0 +1,106 @@
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// UnionVariants is S108 for each variant of a union that is a basic type
+// or a declaration of this package that is no record (the Go checker's
+// unionType, internal/sketch/check/decl.go; types.md, Unions 1).
+func UnionVariants(k []syntax.Parsed) []Diag {
+	let mut shapes = Map[string, string]{}
+	for p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) == syntax.KTypeDecl {
+				let td = syntax.TypeDeclOf(p.Tree, d)
+				shapes[textAt(p, td.Name)] = specNoun(p, td.Spec)
+			}
+		}
+	}
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if specNoun(p, td.Spec) != "a union" {
+				continue
+			}
+			match dense.Unpack(td.Spec) {
+			case option.Some{Value: sp}:
+				match syntax.ViewOf(p.Tree, sp) {
+				case syntax.InterfaceType as it:
+					for i in 0..syntax.Len(it.Members) {
+						let m = syntax.Item(p.Tree, it.Members, i)
+						if syntax.KindOf(p.Tree, m) != syntax.KIdent {
+							continue
+						}
+						let name = textAt(p, m)
+						let at = syntax.NodePos(p, m)
+						match shapes.Get(name) {
+						case option.Some{Value: noun}:
+							if noun != "a record" && noun != "a union" {
+								out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, m) - at, Code: CodeType, Message: "a union variant is a record declared in this package; \(name) is \(noun) (types.md, Unions 1)"})
+							}
+						case option.None:
+							if isBasicName(name) {
+								out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, m) - at, Code: CodeType, Message: "a union variant is a record declared in this package, not \(name) (types.md, Unions 1)"})
+							}
+						}
+					}
+				case _:
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func specNoun(p syntax.Parsed, spec dense.Opt[syntax.Node]) string {
+	match dense.Unpack(spec) {
+	case option.Some{Value: sp}:
+		match syntax.ViewOf(p.Tree, sp) {
+		case syntax.StructType:
+			"a record"
+		case syntax.InterfaceType as it:
+			for i in 0..syntax.Len(it.Members) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, it.Members, i)) {
+				case syntax.Field:
+					return "an operation type"
+				case syntax.LawDecl:
+					return "an operation type"
+				case syntax.TestDecl:
+					return "an operation type"
+				case _:
+				}
+			}
+			if syntax.Len(it.Members) == 0 { "an operation type" } else { "a union" }
+		case syntax.MachineType:
+			"a machine"
+		case _:
+			"a defined type"
+		}
+	case option.None:
+		"a defined type"
+	}
+}
+
+func isBasicName(name string) bool {
+	let mut i = 1
+	let mut b = types.BasicName(i)
+	for b != "invalid type" {
+		if b == name {
+			return true
+		}
+		i = i + 1
+		b = types.BasicName(i)
+	}
+	false
+}

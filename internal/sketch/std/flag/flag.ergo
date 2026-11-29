@@ -199,6 +199,36 @@ func Get(a ArgSpec, v Values) option.Option[string] {
 	option.None
 }
 
+// Text is the positional argument of a, or "" when it is absent: the
+// text of a required argument, which Parse has checked is there.
+func Text(a ArgSpec, v Values) string {
+	for i, spec in v.set.Args {
+		if spec.name == a.name {
+			let s = v.args[i]
+			if s.given == 0 {
+				return ""
+			}
+			return s.last.text
+		}
+	}
+	""
+}
+
+// TextIsGetOrEmpty: Text is Get's argument, and "" where Get has none.
+law TextIsGetOrEmpty(given bool, x string) {
+	let one = OptionalArg("one", "an argument")
+	let s = Set{Name: "law", Usage: "", Flags: []Flag{}, Args: []ArgSpec{one}}
+	let args = if given { []string{"p" + x} } else { []string{} }
+	let v = try Parse(s, args)
+	let want = match one.Get(v) {
+	case option.Some[string] as a:
+		a.Value
+	case option.None:
+		""
+	}
+	one.Text(v) == want && (one.Text(v) == "p"+x) == given
+}
+
 // position is the index of the flag of flags whose long name is name, or
 // -1.
 func position(flags []Flag, name string) int {

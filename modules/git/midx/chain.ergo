@@ -20,7 +20,7 @@ func BuildChain(format oid.Format, packDir string, rawLayers []MIDX) Chain fails
 
 	for layerIdx in 0..rawLayers.Len() {
 		let layer = rawLayers[layerIdx]
-		if !sameFormat(format, layer.format) {
+		if !oid.SameFormat(format, layer.format) {
 			return BadChain{Reason: "MIDX layer format does not match chain format"}
 		}
 		if layer.baseCount != 0 && layer.baseCount != layerIdx {

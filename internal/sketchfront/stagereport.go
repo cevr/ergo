@@ -30,8 +30,12 @@ func StageReport() map[string]int64 {
 
 // WriteStageReport writes StageReport as JSON to the file
 // ERGO_STAGE_REPORT names, replacing it; it does nothing when the variable
-// is unset. A command calls it once, as it exits.
+// is unset. It writes the regions file first (stage.WriteRegions). A
+// command calls it once, as it exits.
 func WriteStageReport() error {
+	if err := stage.WriteRegions(); err != nil {
+		return err
+	}
 	path := os.Getenv(StageReportVariable)
 	if path == "" {
 		return nil

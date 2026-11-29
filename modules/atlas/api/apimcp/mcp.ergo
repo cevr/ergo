@@ -10,29 +10,7 @@ import github.com/cevr/ergo/modules/atlas/memory
 // Request is one call of api.Api: the hub's Request.
 type Request = apiapi.Request
 
-func valueOf(text string) json.Value {
-	json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
-		json.Null
-	}
-}
-
 func textOf(v json.Value) string { json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, v) }
-
-func untagged(v json.Value) json.Value {
-	match v {
-	case json.Object as o:
-		let mut members = []json.Member{}
-		for m in o.Members {
-			if m.Key != "_tag" {
-				members = members.Append(m)
-			}
-		}
-		json.Object{Members: members}
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
-		v
-	}
-}
 
 // Names are the tools' names, one per operation of api.Api, in its order.
 let Names = []string{"thread-create", "thread-get", "thread-list", "thread-archive", "driver-switch", "prompt-enqueue", "prompt-dequeue", "turn-start", "turn-step", "subagent-tree-init", "subagent-spawn", "subagent-control-handle", "subagent-settle-handle", "subagent-hand-back", "subagent-tree-get", "handle-open", "handle-settle", "handle-list", "owner-calls-retire", "question-ask", "question-answer", "question-withdraw", "question-list", "pool-account-upsert", "pool-hold-open", "pool-hold-transition", "pool-view", "kernel-snapshot-save", "kernel-cut-record", "kernel-view", "lease-acquire", "boot-reconcile", "boot-status", "host-capacity-get", "wellness-report-get", "mcp-token-mint", "mcp-token-revoke", "mcp-token-list"}
@@ -204,7 +182,7 @@ func Input(name string) json.Value {
 	case "mcp-token-list":
 		apiapi.Schema(apiapi.McpTokenListOp)
 	case _:
-		valueOf("{\"type\":\"object\",\"properties\":{}}")
+		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	}
 }
 
@@ -303,81 +281,81 @@ func Call(name string, arguments json.Value) Request fails mcp.ToolError | mcp.U
 func Arguments(r Request) (string, json.Value) {
 	match r {
 	case apiapi.ThreadCreateRequest as x:
-		("thread-create", untagged(valueOf(rpc.Encode(x.Input))))
+		("thread-create", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.ThreadGetRequest as x:
-		("thread-get", untagged(valueOf(rpc.Encode(x.Input))))
+		("thread-get", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.ThreadListRequest as x:
-		("thread-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("thread-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.ThreadArchiveRequest as x:
-		("thread-archive", untagged(valueOf(rpc.Encode(x.Input))))
+		("thread-archive", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.DriverSwitchRequest as x:
-		("driver-switch", untagged(valueOf(rpc.Encode(x.Input))))
+		("driver-switch", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PromptEnqueueRequest as x:
-		("prompt-enqueue", untagged(valueOf(rpc.Encode(x.Input))))
+		("prompt-enqueue", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PromptDequeueRequest as x:
-		("prompt-dequeue", untagged(valueOf(rpc.Encode(x.Input))))
+		("prompt-dequeue", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.TurnStartRequest as x:
-		("turn-start", untagged(valueOf(rpc.Encode(x.Input))))
+		("turn-start", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.TurnStepRequest as x:
-		("turn-step", untagged(valueOf(rpc.Encode(x.Input))))
+		("turn-step", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentTreeInitRequest as x:
-		("subagent-tree-init", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-tree-init", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentSpawnRequest as x:
-		("subagent-spawn", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-spawn", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentControlHandleRequest as x:
-		("subagent-control-handle", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-control-handle", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentSettleHandleRequest as x:
-		("subagent-settle-handle", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-settle-handle", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentHandBackRequest as x:
-		("subagent-hand-back", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-hand-back", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.SubagentTreeGetRequest as x:
-		("subagent-tree-get", untagged(valueOf(rpc.Encode(x.Input))))
+		("subagent-tree-get", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.HandleOpenRequest as x:
-		("handle-open", untagged(valueOf(rpc.Encode(x.Input))))
+		("handle-open", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.HandleSettleRequest as x:
-		("handle-settle", untagged(valueOf(rpc.Encode(x.Input))))
+		("handle-settle", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.HandleListRequest as x:
-		("handle-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("handle-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.OwnerCallsRetireRequest as x:
-		("owner-calls-retire", untagged(valueOf(rpc.Encode(x.Input))))
+		("owner-calls-retire", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.QuestionAskRequest as x:
-		("question-ask", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-ask", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.QuestionAnswerRequest as x:
-		("question-answer", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-answer", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.QuestionWithdrawRequest as x:
-		("question-withdraw", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-withdraw", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.QuestionListRequest as x:
-		("question-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("question-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolAccountUpsertRequest as x:
-		("pool-account-upsert", untagged(valueOf(rpc.Encode(x.Input))))
+		("pool-account-upsert", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolHoldOpenRequest as x:
-		("pool-hold-open", untagged(valueOf(rpc.Encode(x.Input))))
+		("pool-hold-open", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolHoldTransitionRequest as x:
-		("pool-hold-transition", untagged(valueOf(rpc.Encode(x.Input))))
+		("pool-hold-transition", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.PoolViewRequest as x:
-		("pool-view", untagged(valueOf(rpc.Encode(x.Input))))
+		("pool-view", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.KernelSnapshotSaveRequest as x:
-		("kernel-snapshot-save", untagged(valueOf(rpc.Encode(x.Input))))
+		("kernel-snapshot-save", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.KernelCutRecordRequest as x:
-		("kernel-cut-record", untagged(valueOf(rpc.Encode(x.Input))))
+		("kernel-cut-record", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.KernelViewRequest as x:
-		("kernel-view", untagged(valueOf(rpc.Encode(x.Input))))
+		("kernel-view", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.LeaseAcquireRequest as x:
-		("lease-acquire", untagged(valueOf(rpc.Encode(x.Input))))
+		("lease-acquire", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.BootReconcileRequest as x:
-		("boot-reconcile", untagged(valueOf(rpc.Encode(x.Input))))
+		("boot-reconcile", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.BootStatusRequest as x:
-		("boot-status", untagged(valueOf(rpc.Encode(x.Input))))
+		("boot-status", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.HostCapacityGetRequest as x:
-		("host-capacity-get", untagged(valueOf(rpc.Encode(x.Input))))
+		("host-capacity-get", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.WellnessReportGetRequest as x:
-		("wellness-report-get", untagged(valueOf(rpc.Encode(x.Input))))
+		("wellness-report-get", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.McpTokenMintRequest as x:
-		("mcp-token-mint", untagged(valueOf(rpc.Encode(x.Input))))
+		("mcp-token-mint", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.McpTokenRevokeRequest as x:
-		("mcp-token-revoke", untagged(valueOf(rpc.Encode(x.Input))))
+		("mcp-token-revoke", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	case apiapi.McpTokenListRequest as x:
-		("mcp-token-list", untagged(valueOf(rpc.Encode(x.Input))))
+		("mcp-token-list", json.Omit(json.Literal(rpc.Encode(x.Input)), "_tag"))
 	}
 }
 
@@ -389,81 +367,81 @@ func Show(o apiapi.Outcome) json.Value fails mcp.ToolError {
 	case apiapi.Done as done:
 		match done.Reply {
 		case apiapi.ThreadCreateReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.ThreadGetReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.ThreadListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.ThreadArchiveReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.DriverSwitchReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PromptEnqueueReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PromptDequeueReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.TurnStartReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.TurnStepReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentTreeInitReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentSpawnReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentControlHandleReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentSettleHandleReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentHandBackReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.SubagentTreeGetReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.HandleOpenReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.HandleSettleReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.HandleListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.OwnerCallsRetireReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.QuestionAskReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.QuestionAnswerReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.QuestionWithdrawReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.QuestionListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolAccountUpsertReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolHoldOpenReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolHoldTransitionReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.PoolViewReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.KernelSnapshotSaveReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.KernelCutRecordReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.KernelViewReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.LeaseAcquireReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.BootReconcileReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.BootStatusReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.HostCapacityGetReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.WellnessReportGetReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.McpTokenMintReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.McpTokenRevokeReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		case apiapi.McpTokenListReply as reply:
-			valueOf(rpc.Encode(reply.Value))
+			json.Literal(rpc.Encode(reply.Value))
 		}
 	case apiapi.Rejected as rejected:
 		match rejected.Failure {
@@ -1912,21 +1890,9 @@ func Tools() []mcp.Tool needs api.Api {
 }
 
 func carry(c Request, answer own func(c Request) apiapi.Outcome) apiapi.Outcome fails rpc.Transport {
-	let server = mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}
 	let (name, arguments) = Arguments(c)
-	let message = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":" + rpc.Encode(name) + ",\"arguments\":" + textOf(arguments) + "}}"
-	match mcp.Handle(server, message) {
-	case mcp.Answered as a:
-		let result = json.Decode(json.Codec[mcp.Called]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch {
-		case _:
-			return rpc.Transport{Reason: "a tool's result is not one: " + a.Result}
-		}
-		try ReadAnswer(c, result)
-	case mcp.Refused as e:
-		return rpc.Transport{Reason: "the server refused the call: " + e.Message}
-	case mcp.Silent:
-		return rpc.Transport{Reason: "the server did not answer the call"}
-	}
+	let result = try mcp.CallThrough(mcp.Server{Name: "carry", Version: "1", Tools: toolsOver(answer)}, name, arguments)
+	try ReadAnswer(c, result)
 }
 
 // Wire is the protocol as a transport of the hub's calls.

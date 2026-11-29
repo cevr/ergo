@@ -576,19 +576,6 @@ type FileSuite {
 	files   sync.Ref[[]string],
 } implements SqliteSuite
 
-func removeFileIn(dir string, name string) needs go.Foreign {
-	let root = os.OpenRoot(dir) catch {
-	case go.Error:
-		return
-	}
-	root.Remove(name) catch {
-	case go.Error:
-	}
-	root.Close() catch {
-	case go.Error:
-	}
-}
-
 // NewFileSuite builds a fresh FileSuite with a unique run tag inside TMPDIR.
 func NewFileSuite() FileSuite needs go.Foreign {
 	let n = sync.Modify(suiteRunCounter, func(cur int) (int, int) { (cur + 1, cur + 1) })
@@ -674,9 +661,6 @@ func CleanUp(s FileSuite) needs go.Foreign {
 	let fs = s.files.Get()
 	s.files.Set([]string{})
 	for fname in fs {
-		removeFileIn(s.dir, fname)
-		removeFileIn(s.dir, "\(fname)-wal")
-		removeFileIn(s.dir, "\(fname)-shm")
-		removeFileIn(s.dir, "\(fname)-journal")
+		sqlite.RemoveDatabase(s.dir, fname)
 	}
 }

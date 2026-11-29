@@ -1824,6 +1824,40 @@
       "killers": [
         "modules/git/source/memory:law:source.Source.ProtectedMovesOnlyByLand"
       ]
+    },
+    {
+      "name": "hoist-oid-sameformat-sha256-differs",
+      "origin": "wf10 STD-HOIST-DUPLICATES",
+      "file": "modules/git/oid/oid.ergo",
+      "decl": "SameFormat",
+      "from": "\t\tcase Sha1:\n\t\t\tfalse\n\t\tcase Sha256:\n\t\t\ttrue\n",
+      "to": "\t\tcase Sha1:\n\t\t\tfalse\n\t\tcase Sha256:\n\t\t\tfalse\n",
+      "rule": "Sha256 is one format with itself: SameFormatIsTheRank.",
+      "anchor": {
+        "tests": [
+          "modules/git/oid:law:SameFormatIsTheRank"
+        ]
+      },
+      "killers": [
+        "modules/git/oid:law:SameFormatIsTheRank"
+      ]
+    },
+    {
+      "name": "hoist-oid-digest-sha256-empty",
+      "origin": "wf10 STD-HOIST-DUPLICATES",
+      "file": "modules/git/oid/oid.ergo",
+      "decl": "Digest",
+      "from": "\t\th.Write(data.Text())\n",
+      "to": "",
+      "rule": "Digest hashes the data: DigestIsTheObjectHash.",
+      "anchor": {
+        "tests": [
+          "modules/git/oid:law:DigestIsTheObjectHash"
+        ]
+      },
+      "killers": [
+        "modules/git/oid:law:DigestIsTheObjectHash"
+      ]
     }
   ]
 }

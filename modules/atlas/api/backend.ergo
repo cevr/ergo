@@ -271,6 +271,9 @@ func parseTurnAction(input TurnStepInput) turn.TurnAction fails memory.InvalidIn
 
 func parseAgentRoleField(field string, raw string) subagent.AgentRole fails memory.InvalidInput {
 	let text = try requireText(field, raw)
+	if subagent.RetiredRole(text) {
+		return memory.InvalidInput{Field: field, Reason: subagent.RetiredRoleReason(text)}
+	}
 	match ParseAgentRole(text) {
 	case option.Some[subagent.AgentRole] as r:
 		r.Value

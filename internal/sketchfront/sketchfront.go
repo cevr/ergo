@@ -31,6 +31,7 @@ import (
 
 	format "ergo.local/prototype/internal/hostsyntax"
 	"ergo.local/prototype/internal/report"
+	"ergo.local/prototype/internal/schemata"
 	"ergo.local/prototype/internal/sketch/build"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/lawcache"
@@ -383,6 +384,11 @@ func LibraryUnit(a Analysis, source string) (lower.Unit, error) {
 // cannot be anchored, or one the lowering refuses is refused before
 // anything is published; a refusal is a *BuildError.
 func Build(a Analysis, req BuildRequest) (build.Module, error) {
+	if spec := os.Getenv(schemata.SpecEnv); spec != "" && !req.Toolchain.Stored && req.Cache.Root != "" {
+		if module, ok, err := buildFolded(a, req, spec); ok {
+			return module, err
+		}
+	}
 	unit, lowering, how, err := emission(a, req)
 	if err != nil {
 		return build.Module{}, err

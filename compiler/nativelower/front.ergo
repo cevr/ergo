@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/infer
 import compiler/check/load
 import compiler/check/store
 import compiler/check/types
@@ -88,6 +89,45 @@ func recordDecls(d load.Typed) []native.RecordDecl {
 	out
 }
 
+func exportedName(n string) bool { n.Len() > 0 && n[0] >= 'A' && n[0] <= 'Z' }
+
+func unionDecls(d load.Typed) []native.UnionDecl {
+	let mut s = d.S
+	let mut cands = []dense.ID[store.TKey]{}
+	for f in d.K.Fns {
+		if store.KindOfType(d.S, f.Sig) == store.KSig {
+			cands = cands.Concat(store.OperandsOf(d.S, f.Sig))
+		}
+	}
+	for r in d.K.Recs {
+		for f in r.Fields {
+			cands = cands.Append(f.T)
+		}
+	}
+	let mut seen = []string{}
+	let mut out = []native.UnionDecl{}
+	for t in cands {
+		if store.KindOfType(d.S, t) != store.KNamed {
+			continue
+		}
+		let name = store.TypeNameText(d.S, store.ArgOf(d.S, t))
+		if slices.Contains(seen, name) {
+			continue
+		}
+		seen = seen.Append(name)
+		let vs = infer.VariantsOf(&s, d.K.Unions, t)
+		if vs.Len() < 2 {
+			continue
+		}
+		let mut variants = []string{}
+		for v in vs {
+			variants = variants.Append(typeText(d.S, v))
+		}
+		out = out.Append(native.UnionDecl{Name: name, PkgPath: "", Exported: exportedName(name), Variants: variants})
+	}
+	out
+}
+
 // CheckedUnit parses, checks and lowers one import-free Ergo source file to
 // compiler/ir, as the native unit compiler/native reads.
 func CheckedUnit(path string, file string, src string) native.Unit fails NotLowered {
@@ -136,7 +176,7 @@ func CheckedUnit(path string, file string, src string) native.Unit fails NotLowe
 	for site in out.Sites {
 		sigs = sigs.Append(try sigAt(d, site))
 	}
-	native.Unit{Path: path, Name: path, File: file, IR: out.File, Sigs: sigs, Records: recordDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: []native.ImportUnit{}}
+	native.Unit{Path: path, Name: path, File: file, IR: out.File, Sigs: sigs, Records: recordDecls(d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: []native.ImportUnit{}}
 }
 
 // Checked translates one import-free Ergo source file to the slot-and-op

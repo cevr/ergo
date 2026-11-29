@@ -1,3 +1,4 @@
+import math
 // The Tool as a machine, and the laws of the picture under it.
 
 import machines
@@ -121,10 +122,10 @@ func normal(s Shape) Shape {
 		Stroke{Points: bounded(k.Points)}
 	case Rect as r:
 		let at = Bound(r.At)
-		Rect{At: at, W: Clamp(abs(r.W%300), 0, Limit-at.X), H: Clamp(abs(r.H%300), 0, Limit-at.Y)}
+		Rect{At: at, W: math.Clamp(abs(r.W%300), 0, Limit-at.X), H: math.Clamp(abs(r.H%300), 0, Limit-at.Y)}
 	case Ellipse as e:
 		let c = Bound(e.Center)
-		Ellipse{Center: c, RX: Clamp(abs(e.RX%300), 0, Limit-abs(c.X)), RY: Clamp(abs(e.RY%300), 0, Limit-abs(c.Y))}
+		Ellipse{Center: c, RX: math.Clamp(abs(e.RX%300), 0, Limit-abs(c.X)), RY: math.Clamp(abs(e.RY%300), 0, Limit-abs(c.Y))}
 	case Line as l:
 		let from = Bound(l.From)
 		Line{From: from, To: Bound(Point{X: from.X + l.To.X%300, Y: from.Y + l.To.Y%300})}

@@ -1,3 +1,4 @@
+import math
 // Package window is the window of domain-search' virtual list (plan §20.2):
 // from the scroll offset, the viewport's height, the row height, the
 // count of rows and the overscan to the rows to build and the two spacers
@@ -15,16 +16,6 @@ type Window { First int, Rows int, Before int, After int }
 // End is the row after the window's last.
 func End(w Window) int { w.First + w.Rows }
 
-func clamp(v int, lo int, hi int) int {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	v
-}
-
 // Of is the window of s: the rows the viewport cuts, and Overscan rows on
 // each side, within 0 and Count. A RowHeight or Viewport below 1 counts
 // as 1, and a negative ScrollTop as 0.
@@ -36,8 +27,8 @@ func Of(s Spec) Window {
 	let over = if s.Overscan < 0 { 0 } else { s.Overscan }
 	let firstSeen = top / h
 	let lastSeen = (top + view - 1) / h
-	let first = clamp(firstSeen-over, 0, count)
-	let end = clamp(lastSeen+1+over, first, count)
+	let first = math.Clamp(firstSeen-over, 0, count)
+	let end = math.Clamp(lastSeen+1+over, first, count)
 	Window{First: first, Rows: end - first, Before: first * h, After: (count - end) * h}
 }
 

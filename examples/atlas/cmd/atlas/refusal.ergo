@@ -1,0 +1,66 @@
+import github.com/cevr/ergo/modules/atlas/refusal
+import io
+import os
+import task
+
+func describeEnd(e refusal.HeldEnd) string {
+	match e {
+	case refusal.EndCancelled as c:
+		if c.Note == "" { "cancelled by \(c.By), never resumed" } else { "cancelled by \(c.By): \(c.Note), never resumed" }
+	case refusal.EndResumed as r:
+		"resumed on \(r.Model)"
+	}
+}
+
+func steerLine(desk refusal.Desk, id string, what string, s refusal.Steer) string {
+	refusal.SteerStart(desk, id, s) catch {
+	case refusal.NotHeld as n:
+		return "\(what) \(id): refused (\(n.Reason))"
+	}
+	"\(what) \(id): accepted"
+}
+
+func tellNotices(desk refusal.Desk, out func(line string)) {
+	for desk.Notices.Len() > 0 {
+		let n = desk.Notices.Pop()
+		out("notice to \(n.To): \(n.Text)")
+	}
+}
+
+func heldStart(id string, asked string) refusal.Refusal {
+	refusal.Refusal{StartID: id, Session: "impl-1", Orchestrator: "root-1", Asked: asked, Given: "claude-sonnet-4-5", Refused: true, Accounts: 3, Reason: "usage limit", UntilMs: 1764151200000}
+}
+
+func waitAndSteer(desk refusal.Desk, id string, asked string, steerer string, s refusal.Steer, out func(line string)) fails os.Exit {
+	let session = task.Go() { refusal.AwaitHeld(desk, id, asked) }
+	out(steerLine(desk, id, steerer, s))
+	let end = session.Wait() catch {
+	case refusal.NotHeld as n:
+		return failExit(1, "atlas refusal-story: \(n.Reason)")
+	}
+	out("impl-1: \(id) \(describeEnd(end))")
+}
+
+func runRefusalStory() fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost()
+	let desk = refusal.NewDesk()
+	out.Println("impl-1 starts s1 asking claude-opus-4-1")
+	let held = refusal.Answer(desk, heldStart("s1", "claude-opus-4-1"))
+	out.Println("s1 held: \(held)")
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s1", "claude-opus-4-1", "root-1 cancels", refusal.SteerCancel{By: "root-1"}, out.Println)
+	out.Println(steerLine(desk, "s1", "root-1 cancels again", refusal.SteerCancel{By: "root-1"}))
+	out.Println(steerLine(desk, "s1", "the hold ends for", refusal.HoldReleased))
+	out.Println("impl-1 starts s2 asking claude-opus-4-1")
+	let _ = refusal.Answer(desk, heldStart("s2", "claude-opus-4-1"))
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s2", "claude-opus-4-1", "owner moves to claude-haiku-4-5", refusal.SteerModel{By: "owner", Model: "claude-haiku-4-5"}, out.Println)
+	out.Println("impl-1 starts s3 asking claude-opus-4-1")
+	let _ = refusal.Answer(desk, heldStart("s3", "claude-opus-4-1"))
+	tellNotices(desk, out.Println)
+	try waitAndSteer(desk, "s3", "claude-opus-4-1", "owner says not that to", refusal.SteerNotThat{By: "owner", Note: "do not wait for opus"}, out.Println)
+	out.Println("impl-1 starts s4 asking claude-opus-4-1")
+	let ran = refusal.Answer(desk, refusal.Refusal{StartID: "s4", Session: "impl-1", Orchestrator: "root-1", Asked: "claude-opus-4-1", Given: "claude-sonnet-4-5", Refused: false, Accounts: 1, Reason: "model substituted", UntilMs: 0})
+	out.Println("s4 held: \(ran)")
+	tellNotices(desk, out.Println)
+}

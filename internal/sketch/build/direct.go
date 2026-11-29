@@ -916,6 +916,7 @@ func (t Toolchain) LinkFlags() []string {
 // link runs, or reuses, the link of the root package, and writes the
 // executable to the output.
 func (d *direct) link(tg *target) error {
+	stage.Cell(stage.CellLink)
 	modinfo := d.modinfo(tg)
 	all := map[string]string{}
 	for _, p := range tg.packages {

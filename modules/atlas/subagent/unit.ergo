@@ -1,0 +1,177 @@
+import machines
+import strings
+
+// RetiredRole reports whether raw names a role atlas no longer has: "planner" or "reviewer" (ATLAS-ONE-MACHINE). A request naming one is refused, never mapped silently.
+func RetiredRole(raw string) bool {
+	let r = strings.ToLower(strings.TrimSpace(raw))
+	r == "planner" || r == "reviewer"
+}
+
+// RetiredRoleReason is the refusal's text for a retired role raw.
+func RetiredRoleReason(raw string) string {
+	"role '\(raw)' is retired: a unit runs one machine, implement -> verify (by running) -> land, and the orchestrator writes its goal and Done line"
+}
+
+// UnitPhase is where a unit stands in its one machine. There is no planning phase.
+type UnitPhase = UnitImplementing{} | UnitVerifying{} | UnitLanded{}
+
+// UnitAct is one step of a unit: the implementor hands a head back, the verifier's run passes or fails it, the orchestrator lands it.
+type UnitAct = HandBackHead{} | VerifyRunPassed{} | VerifyRunFailed{} | LandHead{}
+
+// UnitWorld is a unit's phase, the head under verification and whether a run proved it, and the head landed, if any.
+type UnitWorld {
+	Phase    UnitPhase,
+	Head     int,
+	Verified bool,
+	Landed   int,
+	Rounds   int,
+}
+
+// FirstUnitWorld is a unit the orchestrator just wrote, at its implementor.
+func FirstUnitWorld() UnitWorld {
+	UnitWorld{Phase: UnitImplementing, Head: 0, Verified: false, Landed: -1, Rounds: 0}
+}
+
+// RoleOfPhase is who acts in phase p: the implementor builds, the verifier runs, the root lands.
+func RoleOfPhase(p UnitPhase) AgentRole {
+	match p {
+	case UnitImplementing:
+		RoleImplementor
+	case UnitVerifying:
+		RoleVerifier
+	case UnitLanded:
+		RoleRoot
+	}
+}
+
+// MayLand reports whether a head may land: only one a verifier's run proved, in the verifying phase.
+func MayLand(p UnitPhase, verified bool) bool {
+	p == UnitVerifying && verified
+}
+
+// StepUnit is the unit machine.
+func StepUnit(s UnitWorld, a UnitAct) machines.Decision[UnitWorld, string] {
+	let mut w = s
+	match a {
+	case HandBackHead:
+		if w.Phase != UnitImplementing || w.Rounds >= 3 {
+			return machines.Ignore
+		}
+		w.Phase = UnitVerifying
+		w.Head = w.Head + 1
+		w.Verified = false
+		w.Rounds = w.Rounds + 1
+		machines.Enter[UnitWorld]{Next: w}
+	case VerifyRunPassed:
+		if w.Phase != UnitVerifying || w.Verified {
+			return machines.Ignore
+		}
+		w.Verified = true
+		machines.Enter[UnitWorld]{Next: w}
+	case VerifyRunFailed:
+		if w.Phase != UnitVerifying || w.Verified {
+			return machines.Ignore
+		}
+		w.Phase = UnitImplementing
+		machines.Enter[UnitWorld]{Next: w}
+	case LandHead:
+		if !MayLand(w.Phase, w.Verified) {
+			return machines.Ignore
+		}
+		w.Phase = UnitLanded
+		w.Landed = w.Head
+		machines.Enter[UnitWorld]{Next: w}
+	}
+}
+
+func unitLandsVerified(w UnitWorld) bool {
+	w.Phase != UnitLanded || (w.Verified && w.Landed == w.Head)
+}
+func unitRolesOfOneMachine(w UnitWorld) bool {
+	let r = RoleOfPhase(w.Phase)
+	r == RoleImplementor || r == RoleVerifier || r == RoleRoot
+}
+func unitLanded(w UnitWorld) bool          { w.Phase == UnitLanded }
+func unitLandedAfterRedo(w UnitWorld) bool { w.Phase == UnitLanded && w.Rounds >= 2 }
+
+// UnitLifecycle is a unit's one machine: implement -> verify (by running) -> land, with a failed run back to the implementor and no planning state.
+type UnitLifecycle machine[UnitWorld, UnitAct] {
+	initial: FirstUnitWorld(),
+	step:    StepUnit,
+
+	law LandsOnlyAVerifiedHead always unitLandsVerified,
+	law OnlyImplementorVerifierRoot always unitRolesOfOneMachine,
+
+	law UnitLands sometimes unitLanded,
+	law UnitLandsAfterAFailedRun sometimes unitLandedAfterRedo,
+}
+
+func allUnitActs() []UnitAct { []UnitAct{HandBackHead, VerifyRunPassed, VerifyRunFailed, LandHead} }
+
+func nextUnit(w UnitWorld, a UnitAct) UnitWorld {
+	match StepUnit(w, a) {
+	case machines.Enter[UnitWorld] as e:
+		e.Next
+	case machines.Stay[UnitWorld], machines.Emit[UnitWorld, string], machines.Tell[UnitWorld, string], machines.Done[string], machines.Ignore, machines.Reject:
+		w
+	}
+}
+
+func seededUnit(seed int) UnitWorld {
+	let acts = allUnitActs()
+	let mut x = ((seed % 1000003) + 1000003) % 1000003
+	let steps = x % 12
+	let mut w = FirstUnitWorld()
+	let mut i = 0
+	for i < steps {
+		x = (x*1103515245 + 12345) % 2147483648
+		w = nextUnit(w, acts[x%acts.Len()])
+		i = i + 1
+	}
+	w
+}
+
+// HandBackStartsVerifying: a head the implementor hands back goes straight to its verifier, unproved.
+law HandBackStartsVerifying(seed int) {
+	let w = seededUnit(seed)
+	let n = nextUnit(w, HandBackHead)
+	if w.Phase == UnitImplementing && w.Rounds < 3 {
+		return n.Phase == UnitVerifying && n.Head == w.Head+1 && !n.Verified
+	}
+	n == w
+}
+
+// FailedRunReturnsToImplementor: a failed run sends the unit back to its implementor and lands nothing.
+law FailedRunReturnsToImplementor(seed int) {
+	let w = seededUnit(seed)
+	let n = nextUnit(w, VerifyRunFailed)
+	if w.Phase == UnitVerifying && !w.Verified {
+		return n.Phase == UnitImplementing && n.Landed == w.Landed
+	}
+	n == w
+}
+
+// LandNeedsAPassedRun: the orchestrator lands a head only after a verifier's run passed on it.
+law LandNeedsAPassedRun(seed int) {
+	let w = seededUnit(seed)
+	let n = nextUnit(w, LandHead)
+	if w.Phase == UnitVerifying && w.Verified {
+		return n.Phase == UnitLanded && n.Landed == w.Head
+	}
+	n == w
+}
+
+// PassedRunProvesTheHead: a passed run proves the head under verification and changes nothing else.
+law PassedRunProvesTheHead(seed int) {
+	let w = seededUnit(seed)
+	let n = nextUnit(w, VerifyRunPassed)
+	if w.Phase == UnitVerifying && !w.Verified {
+		return n.Verified && n.Head == w.Head && n.Phase == UnitVerifying
+	}
+	n == w
+}
+
+// RetiredRolesRefused: "planner" and "reviewer", in any case or spacing, are retired; the roles of the one machine are not.
+law RetiredRolesRefused() {
+	RetiredRole("planner") && RetiredRole(" Reviewer ") && !RetiredRole("implementor") && !RetiredRole("verifier") && !RetiredRole("worker") && !RetiredRole("root")
+}

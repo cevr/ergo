@@ -19,6 +19,10 @@ type MethodDecl { Name string, Sig Sig, Exported bool }
 // RecordDecl describes one named value record visible to a Unit.
 type RecordDecl { Name string, PkgPath string, Exported bool, Fields []FieldDecl }
 
+// UnionDecl describes one closed union a Unit lowers in the flat tagged
+// form: its variant record names in tag (declaration) order.
+type UnionDecl { Name string, PkgPath string, Exported bool, Variants []string }
+
 // IfaceDecl describes one named interface declaration visible to a Unit.
 type IfaceDecl { Name string, PkgPath string, Exported bool, Methods []MethodDecl }
 
@@ -48,6 +52,7 @@ type Unit {
 	IR         ir.File,
 	Sigs       []Sig,
 	Records    []RecordDecl,
+	Unions     []UnionDecl,
 	Interfaces []IfaceDecl,
 	Globals    []GlobalDecl,
 	Inits      []string,
@@ -358,6 +363,21 @@ func registerRecords(tp mut typePool, u Unit) fails nativeobj.Refused {
 		ids = ids.Append(idx)
 		decls = decls.Append(r)
 	}
+	let mut unionIds = []int{}
+	for un in u.Unions {
+		let idx = (*tp).defs.Len()
+		let ckey = u.Path + "." + un.Name
+		*tp = typePool{
+			defs:      (*tp).defs.Append(nativeobj.UnionType(un.Name, "", un.Exported, []nativeobj.FieldDef{})),
+			byKey:     (*tp).byKey,
+			canonical: (*tp).canonical.Append(ckey),
+			structImp: (*tp).structImp.Append(-1),
+			impUsed:   (*tp).impUsed,
+		}
+		(*tp).byKey[un.Name] = idx
+		(*tp).byKey[ckey] = idx
+		unionIds = unionIds.Append(idx)
+	}
 	for ic in u.Interfaces {
 		let idx = (*tp).defs.Len()
 		let ckey = u.Path + "." + ic.Name
@@ -415,6 +435,20 @@ func registerRecords(tp mut typePool, u Unit) fails nativeobj.Refused {
 		}
 		let mut ds = (*tp).defs
 		ds[id] = nativeobj.StructType(r.Name, r.PkgPath, r.Exported, fields)
+		*tp = typePool{..(*tp), defs: ds}
+	}
+	for k, id in unionIds {
+		let un = u.Unions[k]
+		let mut variants = []nativeobj.FieldDef{}
+		for v in un.Variants {
+			let vt = try resolveType(tp, v)
+			if (*tp).defs[vt].Kind != nativeobj.KStruct {
+				return nativeobj.Refused{Why: "union \(un.Name): variant \(v) is not a record"}
+			}
+			variants = variants.Append(nativeobj.FieldDef{Name: v, Type: vt, Exported: nativeobj.Exported(v)})
+		}
+		let mut ds = (*tp).defs
+		ds[id] = nativeobj.UnionType(un.Name, un.PkgPath, un.Exported, variants)
 		*tp = typePool{..(*tp), defs: ds}
 	}
 	for k, id in ifaceIds {
@@ -965,10 +999,33 @@ func mcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	let recvNode = try word(*st, id, 0)
 	let mname = try text(*st, try word(*st, id, 1))
 	let restNodes = try list(*st, try word(*st, id, 2))
+	let at = line(*st, id)
+	if kindName(*st, recvNode) == "zero" && strings.HasPrefix(mname, "of") {
+		let ut = try resolveType(&st.tp, try text(*st, try word(*st, recvNode, 0)))
+		if (*st).tp.defs[ut].Kind == nativeobj.KUnion {
+			let tag = try unionTag(*st, ut, mname)
+			if restNodes.Len() != 1 || dstSlots.Len() > 1 {
+				return refuse(*st, "union injection .\(mname) takes one payload")
+			}
+			let src = try value(st, restNodes[0])
+			let d = if dstSlots.Len() == 1 && dstSlots[0] >= 0 { dstSlots[0] } else { temp(st, ut) }
+			emit(st, nativeobj.MakeUnion{Dst: d, Src: src, Tag: tag}, at)
+			return d
+		}
+	}
 	let recvSlot = try value(st, recvNode)
 	let rt = (*st).slots[recvSlot]
 	let td = (*st).tp.defs[rt]
-	let at = line(*st, id)
+	if td.Kind == nativeobj.KUnion {
+		if !strings.HasPrefix(mname, "as") || restNodes.Len() != 0 || dstSlots.Len() > 1 {
+			return refuse(*st, "method .\(mname) of a flat union")
+		}
+		let tag = try unionTag(*st, rt, mname)
+		let vt = td.Fields[tag].Type
+		let d = if dstSlots.Len() == 1 && dstSlots[0] >= 0 && (*st).slots[dstSlots[0]] == vt { dstSlots[0] } else { temp(st, vt) }
+		emit(st, nativeobj.UnionData{Dst: d, Src: recvSlot, Tag: tag}, at)
+		return d
+	}
 	if td.Kind == nativeobj.KIface {
 		let mut mIdx = -1
 		for mi, md in td.Methods {
@@ -1134,6 +1191,17 @@ func mcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	d
 }
 
+func unionTag(st fstate, ut int, mname string) int fails nativeobj.Refused {
+	let tag = strconv.Atoi(mname[2:mname.Len()]) catch {
+	case _:
+		return refuse(st, "union method .\(mname) names no variant")
+	}
+	if tag < 0 || tag >= st.tp.defs[ut].Fields.Len() {
+		return refuse(st, "union method .\(mname) names no variant")
+	}
+	tag
+}
+
 func mcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
 	mcallExprWithDsts(st, id, []int{}, wantResult)
 }
@@ -1162,7 +1230,7 @@ func hasPtrs(defs []nativeobj.TypeDef, t int) bool {
 	if td.Kind == nativeobj.KPtr || td.Kind == nativeobj.KFunc || td.Kind == nativeobj.KString || td.Kind == nativeobj.KSlice || td.Kind == nativeobj.KIface {
 		return true
 	}
-	if td.Kind == nativeobj.KStruct {
+	if td.Kind == nativeobj.KStruct || td.Kind == nativeobj.KUnion {
 		for fd in td.Fields {
 			if hasPtrs(defs, fd.Type) {
 				return true
@@ -1769,6 +1837,14 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 	case "field":
 		let base = try value(st, try word(*st, id, 0))
 		let fname = try text(*st, try word(*st, id, 1))
+		if (*st).tp.defs[(*st).slots[base]].Kind == nativeobj.KUnion {
+			if fname != "tag" {
+				return refuse(*st, "field \(fname) of a flat union")
+			}
+			let d = temp(st, try resolveType(&st.tp, "uint8"))
+			emit(st, nativeobj.UnionTag{Dst: d, Src: base}, at)
+			return d
+		}
 		let (fi, ft) = try fieldLookup(*st, (*st).slots[base], fname)
 		let d = temp(st, ft)
 		emit(st, nativeobj.FieldGet{Dst: d, Base: base, Field: fi}, at)
@@ -2225,6 +2301,51 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 			try stmtList(st, elseStmts)
 		}
 		emit(st, nativeobj.Label{Id: endLbl}, at)
+	case "switch":
+		let subject = try value(st, try word(*st, id, 0))
+		let fallback = try list(*st, try word(*st, id, 1))
+		let caseIDs = try list(*st, try word(*st, id, 4))
+		let endLbl = label(st)
+		let mut hits = []int{}
+		let mut defStmts = []uint32{}
+		let mut hasDef = false
+		for cid in caseIDs {
+			if try word(*st, cid, 3) != 0 {
+				hasDef = true
+				defStmts = try list(*st, try word(*st, cid, 1))
+				hits = hits.Append(-1)
+				continue
+			}
+			let hit = label(st)
+			for v in try list(*st, try word(*st, cid, 2)) {
+				let vs = try value(st, v)
+				if (*st).slots[vs] != (*st).slots[subject] {
+					return refuse(*st, "switch case of another type than its subject")
+				}
+				emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: subject, B: vs, To: hit}, at)
+			}
+			hits = hits.Append(hit)
+		}
+		try stmtList(st, if hasDef { defStmts } else { fallback })
+		emit(st, nativeobj.Jump{To: endLbl}, at)
+		for ci, cid in caseIDs {
+			if hits[ci] < 0 {
+				continue
+			}
+			emit(st, nativeobj.Label{Id: hits[ci]}, at)
+			try stmtList(st, try list(*st, try word(*st, cid, 1)))
+			emit(st, nativeobj.Jump{To: endLbl}, at)
+		}
+		emit(st, nativeobj.Label{Id: endLbl}, at)
+	case "panic":
+		let x = try word(*st, id, 0)
+		let why = if kindName(*st, x) == "const" {
+			try text(*st, try word(*st, x, 1))
+		} else {
+			let _ = try value(st, x)
+			"panic"
+		}
+		emit(st, nativeobj.Trap{Why: why}, at)
 	case "expr", "discard":
 		try evalIgnored(st, try word(*st, id, 0))
 	case "block":
@@ -2729,7 +2850,7 @@ func sampleUnit(k int) Unit fails ir.Malformed {
 		Sig{Params: []string{"int"}, Results: []string{}},
 		Sig{Params: []string{"int", "int"}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
 }
 
 func stop1Unit(k int) Unit fails ir.Malformed {
@@ -2820,6 +2941,7 @@ func stop1Unit(k int) Unit fails ir.Malformed {
 				FieldDecl{Name: "Name", Type: "string", Exported: true},
 			}},
 		},
+		Unions:     []UnionDecl{},
 		Interfaces: []IfaceDecl{},
 		Globals:    []GlobalDecl{},
 		Inits:      []string{},
@@ -2907,7 +3029,7 @@ func initDeclUnit() Unit fails ir.Malformed {
 	let _ = ir.FileOf(&b, "bad.ergo")
 	try ir.Begin(&b, "init", samplePos(1), samplePos(2))
 	try ir.End(&b, 0)
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
 }
 
 func unitCallAsValueUnit() Unit fails ir.Malformed {
@@ -2923,7 +3045,7 @@ func unitCallAsValueUnit() Unit fails ir.Malformed {
 		Sig{Params: []string{}, Results: []string{}},
 		Sig{Params: []string{}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
 }
 
 func foreignCallUnit() Unit fails ir.Malformed {
@@ -2933,7 +3055,7 @@ func foreignCallUnit() Unit fails ir.Malformed {
 	let callOther = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(2), []uint32{ir.Text(&b, ""), ir.Text(&b, "Unknown"), ir.List(&b, []uint32{})})
 	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(2), []uint32{callOther})
 	try ir.End(&b, ir.List(&b, []uint32{ret}))
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}}
 }
 
 // HandoffRoundTrips proves checked integer units lower to valid nativeobj packages and decode via EIR v1.
@@ -3228,6 +3350,7 @@ func execUnit(k int) Unit fails ir.Malformed {
 			RecordDecl{Name: "Box", PkgPath: "", Exported: true, Fields: []FieldDecl{FieldDecl{Name: "Val", Type: "int", Exported: true}}},
 			RecordDecl{Name: "MyErr", PkgPath: "", Exported: true, Fields: []FieldDecl{FieldDecl{Name: "Msg", Type: "string", Exported: true}}},
 		},
+		Unions:     []UnionDecl{},
 		Interfaces: []IfaceDecl{
 			IfaceDecl{Name: "Counter", PkgPath: "", Exported: true, Methods: []MethodDecl{MethodDecl{Name: "Get", Sig: Sig{Params: []string{}, Results: []string{"int"}}, Exported: true}}},
 		},

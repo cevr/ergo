@@ -2,4 +2,4 @@ kind api
 generator ergo gen api
 subject llmtools/tools.Search
 contract sha256:0fd9f7ad3319cb1491ce81948ff74861dbec89c8cfe32f88cecad9eccb9b6546
-digest sha256:73f24020724b7eab4c394eb6b5e6aad1f586c88409cb2f2749294f2460043027
+digest sha256:73f531441098d1e5dd5ab776b3fb889cc37f1c474e7e9115b7393b42c0e5eca3

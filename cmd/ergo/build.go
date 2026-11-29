@@ -230,6 +230,7 @@ func runCommand(args []string) error {
 // first needs the key. A process-scoped identity builds the module
 // privately and never publishes it.
 func buildSource(opts fileOptions, place func(name, output string) string) (receipt.Location, error) {
+	stage.Cell(stage.CellFront)
 	w := startWarm(opts, warmToolchain(opts))
 	if w != nil && w.hit {
 		return placeWarm(w, opts, place)
@@ -241,6 +242,7 @@ func buildSource(opts fileOptions, place func(name, output string) string) (rece
 	if !l.result.Checked {
 		return receipt.Location{}, refuseUnchecked(l, opts)
 	}
+	stage.Cell(stage.CellBackend)
 	output, err := locateArtifact(place(l.name, opts.output))
 	if err != nil {
 		return receipt.Location{}, err
