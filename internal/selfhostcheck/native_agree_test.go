@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -60,7 +61,9 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // compliance oracle; units.md, NB-4): each program of the seeded corpus
 // compiler/nativelower/agree writes (arith, control, record, union, wide,
 // slice; imports, programs of several packages; main and fail, programs
-// of a func main), and examples/native-hello's pure package, is built by
+// of a func main; context, escape, extern and exit, func main programs read
+// from the Go IR builder's IR file), and examples/native-hello's pure
+// package and its real command (nativeHelloCmd), is built by
 // the Go route (one dispatching binary, ergo build) and by the native
 // route (compiler/nativelower's ELF64 objects, linked with
 // compiler/nativert), and both run it: the entry Main(1), or the func
@@ -103,7 +106,8 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 			t.Fatalf("nativeagree ir: %v\n%s", err, out)
 		}
 	}
-	linkArgs := append([]string{"link", "-o", corpus}, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))...)
+	rtObjs := compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))
+	linkArgs := append([]string{"link", "-o", corpus}, rtObjs...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
 	}
@@ -111,6 +115,8 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
 	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
+	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
@@ -219,11 +225,103 @@ func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string
 	t.Fatalf("nativeagree ops printed no spin:\n%s", ops)
 }
 
+// nativeIRProgram builds the IR file ir natively as the program name in
+// dir (nativeagree ir, then link with the runtime objects rt) and is its
+// refusal, or "" when it built name and name.leak.
+func nativeIRProgram(t *testing.T, ctx context.Context, tool, dir, name, ir string, rt []string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, "manifest.txt"), []byte(name+" extern 0 main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runCompiler(t, ctx, tool, "ir", "-o", dir, name+"="+ir); err != nil {
+		t.Fatalf("nativeagree ir: %v\n%s", err, out)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, name+".refused")); err == nil {
+		return string(b)
+	}
+	if out, err := runCompiler(t, ctx, tool, append([]string{"link", "-o", dir}, rt...)...); err != nil {
+		t.Fatalf("nativeagree link: %v\n%s", err, out)
+	}
+	return ""
+}
+
+// externAbsentFixture calls an extern compiler/nativert's table does not
+// hold: std io's IsTerminal, runtime/v1's IOIsTerminal.
+const externAbsentFixture = `import io
+
+func main() needs Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		if io.Stdout.IsTerminal() {
+			io.Stdout.Print("terminal\n")
+		}
+	}
+}
+`
+
+// externAbsentRefused holds the extern table's refusal: a program that
+// calls an extern the table does not hold is refused by the extern's
+// name, before any link, never left to a link error.
+//
+// Mutant: nativelower-extern-absent-linked (externsUsed skips an extern
+// absent from the table).
+func externAbsentRefused(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	dir := filepath.Join(tmp, "ir", "extern-absent")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(externAbsentFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	why := nativeIRProgram(t, ctx, tool, dir, "absent", singleIR(t, ctx, cli, dir, dir), rt)
+	if !strings.Contains(why, "extern ergo.local/prototype/runtime/v1.IOIsTerminal") {
+		t.Fatalf("native route: %q, want a refusal that names the extern ergo.local/prototype/runtime/v1.IOIsTerminal", why)
+	}
+}
+
+// nativeHelloCmd is examples/native-hello's real command, its func main
+// (imports, a main row of os.Exit and os.Ambient, a provider of
+// io.Stdout, and the extern table's IOPrint), built natively from its IR
+// file and by ergo build: stdout, stderr and status are equal, and the
+// native program leaves no heap block.
+func nativeHelloCmd(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	dir := filepath.Join(tmp, "ir", "native-hello")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(repoRoot(), "examples", "native-hello", "cmd", "native-hello")
+	goBin := filepath.Join(dir, "go.bin")
+	if out, err := runCompiler(t, ctx, cli, "build", "-o", goBin, src); err != nil {
+		t.Fatalf("ergo build %s: %v\n%s", src, err, out)
+	}
+	if why := nativeIRProgram(t, ctx, tool, dir, "hello", singleIR(t, ctx, cli, src, dir), rt); why != "" {
+		t.Fatalf("the native route refused native-hello's command: %s", why)
+	}
+	nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "hello"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gout, gerr, gst, err := boundedRun(t, ctx, goBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nout != gout || nerr != gerr || nst != gst {
+		t.Fatalf("native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q", nst, nout, nerr, gst, gout, gerr)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hello.leak")); err != nil {
+		t.Fatalf("no leak check was linked: %v", err)
+	}
+	if msg := nativeLeak(t, ctx, dir, nativeEntry{Name: "hello", Kind: "extern", Result: "main"}); msg != "" {
+		t.Fatal(msg)
+	}
+}
+
 // nativeLeak is "" unless the program's leak check (NAME.leak, the
 // executable nativeagree ir builds with nativelower's EntrySpec Count:
 // it runs main, drops its failure and exits 0 when no heap block is
-// live, else 3) leaves a block live. A program that defects stops before
-// the count and is not judged by it.
+// live, else 3; 4 when its standard output, held as runtime/v1 holds it,
+// reached the host in more writes than the buffer makes) leaves a block
+// live or writes more often. A program that defects stops before the
+// count and is not judged by it.
 func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry) string {
 	t.Helper()
 	exe := filepath.Join(corpus, e.Name+".leak")
@@ -238,6 +336,8 @@ func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry)
 		return ""
 	case status == 3:
 		return "a heap block the runtime allocated is live after main returns (the leak check)"
+	case status == 4:
+		return "standard output reached the host in more writes than runtime/v1's buffer makes (the leak check's counted writes)"
 	}
 	return fmt.Sprintf("the leak check ended with status %d, stdout %q, stderr %q", status, stdout, stderr)
 }
@@ -357,15 +457,20 @@ func failsClause(types []string) string {
 	return "fails " + strings.Join(types, " | ") + " "
 }
 
-// buildIRFiles builds each program of a kind the native route reads from
-// the Go IR builder's IR file ("context", "escape") with `ergo build -work`, whose
-// work directory holds that file (ergoir.json, with its head), and gives
-// nativeagree ir's NAME=PATH arguments for them.
+// headKinds are the corpus kinds the native route reads from the Go IR
+// builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
+// Externs, Exits).
+var headKinds = []string{"context", "escape", "extern", "exit"}
+
+// buildIRFiles builds each program of a kind of headKinds with
+// `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
+// holds that file (ergoir.json, with its head), and gives nativeagree
+// ir's NAME=PATH arguments for them.
 func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) []string {
 	t.Helper()
 	var args []string
 	for _, e := range entries {
-		if e.Kind != "context" && e.Kind != "escape" {
+		if !slices.Contains(headKinds, e.Kind) {
 			continue
 		}
 		dir := filepath.Join(tmp, "ir", e.Name)
@@ -375,22 +480,39 @@ func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		out, err := runCompiler(t, ctx, cli, "build", "-work", "-o", filepath.Join(dir, "go.bin"), dir)
-		if err != nil {
-			t.Fatalf("ergo build -work %s: %v\n%s", e.Name, err, out)
-		}
-		work := ""
-		for _, line := range strings.Split(out, "\n") {
-			if w, ok := strings.CutPrefix(line, "WORK="); ok {
-				work = w
-			}
-		}
-		if work == "" {
-			t.Fatalf("ergo build -work %s printed no WORK=:\n%s", e.Name, out)
-		}
-		args = append(args, e.Name+"="+filepath.Join(work, "ergoir.json"))
+		args = append(args, e.Name+"="+singleIR(t, ctx, cli, dir, dir))
 	}
 	return args
+}
+
+// singleIR is the IR file of the program in dir, as the Go IR builder
+// writes it for the one-package module (ERGO_LOWER=single, the package
+// split's reference; docs/tooling.md, Package split): one ergoir.json
+// that holds every function the program reaches, std's included, so an
+// extern is a "pcall" of the Go package that implements it.
+func singleIR(t *testing.T, ctx context.Context, cli, src, dir string) string {
+	t.Helper()
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, cli, "build", "-work", "-o", filepath.Join(dir, "single.bin"), src)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Dir = filepath.Join(repoRoot(), "compiler")
+	cmd.Env = append(os.Environ(), "ERGO_LOWER=single")
+	var out strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &out
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := proclimit.Run(cmd, limit); err != nil {
+		t.Fatalf("ERGO_LOWER=single ergo build -work %s: %v\n%s", src, err, out.String())
+	}
+	for _, line := range strings.Split(out.String(), "\n") {
+		if w, ok := strings.CutPrefix(line, "WORK="); ok {
+			return filepath.Join(w, "ergoir.json")
+		}
+	}
+	t.Fatalf("ergo build -work %s printed no WORK=:\n%s", src, out.String())
+	return ""
 }
 
 // buildGoRoute builds every corpus program on the Go route into one
@@ -474,6 +596,8 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
+	case e.Result == "main" && e.Kind == "extern":
+		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
 	}
