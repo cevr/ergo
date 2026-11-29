@@ -1,4 +1,5 @@
 import compiler/nativeobj
+import compiler/nativeplan
 
 // The stack-address rule. A function's frame holds its slots; AddrOf
 // takes the address of one (a local, a record literal's temp: "&x",
@@ -21,7 +22,7 @@ import compiler/nativeobj
 // checked at its calls), so a provider's environment reaches a closure
 // only as an argument; and a task started inside "with" is refused before
 // this check (the native route lowers no task yet).
-func Escaped(p nativeobj.Package) fails NotLowered {
+func Escaped(p nativeobj.Package) fails nativeplan.NotLowered {
 	let mut sums = []escSum{}
 	for _ in p.Funcs {
 		sums = sums.Append(escSum{rets: uint64(0), leaks: uint64(0)})
@@ -42,7 +43,7 @@ func Escaped(p nativeobj.Package) fails NotLowered {
 	for f in p.Funcs {
 		let (_, why) = try escFunc(p, f, sums)
 		if why != "" {
-			return refuse("escape", "stack address", "in \(f.Name): \(why)")
+			return nativeplan.Refuse("escape", "stack address", "in \(f.Name): \(why)")
 		}
 	}
 }
@@ -97,9 +98,9 @@ func funcIndex(p nativeobj.Package, target string) int {
 
 // escFunc is f's summary under sums and the first escape it finds ("" if
 // none), from the slots' addresses at their fixpoint.
-func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, string) fails NotLowered {
+func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, string) fails nativeplan.NotLowered {
 	if f.Params.Len() > 62 {
-		return refuse("escape", "parameters", "\(f.Name) has more than 62 parameters")
+		return nativeplan.Refuse("escape", "parameters", "\(f.Name) has more than 62 parameters")
 	}
 	let n = f.Slots.Len()
 	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, ptrOf: []int{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}

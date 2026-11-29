@@ -23,6 +23,7 @@
 import compiler/ir
 import compiler/nativelower
 import compiler/nativelower/agree
+import compiler/nativeplan
 import compiler/nativert
 import fs
 import io
@@ -30,7 +31,7 @@ import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms ergoir.json | nativeagree externs ergoir.json"}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -41,6 +42,24 @@ func readBytes(path string) []byte fails os.Exit needs fs.Files {
 		return os.Exit{Code: 1, Message: "nativeagree: cannot read \(path)"}
 	}
 	f.Bytes()
+}
+
+// rowsOf are the extern rows of the files named by args' leading "-rows
+// FILE" pairs (nativert.ExternsFile at a module root of the build), and
+// the arguments after them.
+func rowsOf(args []string) ([]nativert.Row, []string) fails os.Exit needs fs.Files {
+	let mut rows = []nativert.Row{}
+	let mut at = 0
+	for at+1 < args.Len() && args[at] == "-rows" {
+		let text = try readBytes(args[at+1])
+		let rs = nativert.ParseRows(text.Text()) catch {
+		case nativert.MalformedRow as m:
+			return os.Exit{Code: 1, Message: "nativeagree: \(args[at+1]):\(m.Line): \(m.Why)"}
+		}
+		rows = rows.Concat(rs)
+		at = at + 2
+	}
+	(rows, args[at:args.Len()])
 }
 
 func writeRuntime(dir string) fails os.Exit needs fs.Writes {
@@ -90,7 +109,7 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			objs = objs.Append(obj.Bytes())
 		}
 		let exe = nativelower.LinkProgram(objs, rt) catch {
-		case nativelower.NotLowered as n:
+		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
@@ -103,7 +122,7 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			continue
 		}
 		let lexe = nativelower.LinkProgram([][]byte{leak.Bytes()}, rt) catch {
-		case nativelower.NotLowered as n:
+		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
@@ -133,7 +152,7 @@ func evalText(r agree.Reference) string {
 
 func irOf(src string) string {
 	let unit = nativelower.CheckedUnit("prog", "prog.ergo", src) catch {
-	case nativelower.NotLowered as n:
+	case nativeplan.NotLowered as n:
 		return n.Stage + " " + n.Kind + ": " + n.Why + "\n"
 	}
 	let mut b = strings.NewBuilder()
@@ -152,7 +171,7 @@ func emit(dir string, name string, kind string, seed int, src string) string fai
 	try write(dir+"/"+name+".ergo", src)
 	try write(dir+"/"+name+".ir", irOf(src))
 	let obj = nativelower.Build("prog", "prog.ergo", src) catch {
-	case nativelower.NotLowered as n:
+	case nativeplan.NotLowered as n:
 		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 		[]byte{}
 	}
@@ -167,7 +186,7 @@ func emitMain(dir string, name string, kind string, seed int, src string) string
 	try write(dir+"/"+name+".ergo", src)
 	try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 	let objs = nativelower.BuildProgram([]nativelower.Source{nativelower.Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
-	case nativelower.NotLowered as n:
+	case nativeplan.NotLowered as n:
 		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 		[][]byte{}
 	}
@@ -191,7 +210,7 @@ func emitProgram(dir string, name string, kind string, seed int, pkgs []agree.Pa
 	try write(dir+"/"+name+".ergo", all.String())
 	try write(dir+"/"+name+".eval", evalText(agree.EvalProgram(pkgs, "int")))
 	let objs = nativelower.BuildProgram(srcs) catch {
-	case nativelower.NotLowered as n:
+	case nativeplan.NotLowered as n:
 		try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 		[][]byte{}
 	}
@@ -277,22 +296,23 @@ func irPrograms(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		return usage()
 	}
 	let dir = args[1]
-	for p in args[2:args.Len()] {
+	let (rows, progs) = try rowsOf(args[2:args.Len()])
+	for p in progs {
 		let eq = strings.Index(p, "=")
 		if eq <= 0 {
 			return usage()
 		}
 		let name = p[0:eq]
 		let text = try readBytes(p[eq+1 : p.Len()])
-		let src = nativelower.IRSource{Path: "main", Text: text.Text()}
+		let src = nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}
 		let obj = nativelower.BuildIR(src, false) catch {
-		case nativelower.NotLowered as n:
+		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
 		try write(dir+"/"+name+".o", obj.Text())
 		let counted = nativelower.BuildIR(src, true) catch {
-		case nativelower.NotLowered as n:
+		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
@@ -314,8 +334,8 @@ func main() fails os.Exit needs os.Ambient {
 			try irPrograms(args[1:args.Len()])
 		} else if args[0] == "ops" && args.Len() == 2 {
 			let text = try readBytes(args[1])
-			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {
-			case nativelower.NotLowered as n:
+			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: []nativert.Row{}}) catch {
+			case nativeplan.NotLowered as n:
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}
 			io.Stdout.Print(strings.Join(lines, "\n") + "\n")
@@ -328,10 +348,14 @@ func main() fails os.Exit needs os.Ambient {
 			for x in nativelower.ExternsCalled(file) {
 				io.Stdout.Print(x + "\n")
 			}
-		} else if args[0] == "forms" && args.Len() == 2 {
-			let text = try readBytes(args[1])
-			let rs = nativelower.RefusalsOfIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {
-			case nativelower.NotLowered as n:
+		} else if args[0] == "forms" && args.Len() >= 2 {
+			let (rows, rest) = try rowsOf(args[1:args.Len()])
+			if rest.Len() != 1 {
+				return usage()
+			}
+			let text = try readBytes(rest[0])
+			let rs = nativelower.RefusalsOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}) catch {
+			case nativeplan.NotLowered as n:
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}
 			for r in rs {

@@ -320,6 +320,30 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-extern-rows-ignored",
+      "origin": "nativelower extern",
+      "file": "compiler/nativelower/extern.ergo",
+      "decl": "externsUsed",
+      "from": "\t\ttable = table.Append(r.Extern)\n",
+      "to": "",
+      "rule": "A c row of a build's native.externs adds its extern to the one table (extern-row: IOIsTerminal lowers and agrees). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-extern-ergo-row-linked",
+      "origin": "nativelower extern",
+      "file": "compiler/nativelower/extern.ergo",
+      "decl": "externsUsed",
+      "from": "\t\tif r.Function != \"\" {\n",
+      "to": "\t\tif false {\n",
+      "rule": "An extern a row implements by an Ergo function is refused by name, never linked as a symbol (extern-row). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }

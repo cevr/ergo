@@ -281,6 +281,9 @@ int64_t ergo_write(int32_t fd, const uint8_t *p, int64_t n);
 /* std io's Print (runtime/v1 IOPrint): text p of n bytes on standard output, errors ignored as Go's writeStdout ignores them; held in a buffer unless standard output is a terminal (ergo_io.c). An extern of compiler/nativert's table (Externs). */
 void ergo_io_print(const uint8_t *p, int64_t n);
 
+/* std io's IsTerminal (runtime/v1 IOIsTerminal): whether standard output is a terminal, 1 or 0 in a whole word. Not in Externs: an ExternsFile row names it (the oracle's extern-row). */
+int64_t ergo_io_is_terminal(void);
+
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096
 

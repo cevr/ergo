@@ -1,4 +1,5 @@
 import compiler/nativeobj
+import compiler/nativeplan
 import compiler/objfmt
 import option
 import slices
@@ -42,7 +43,7 @@ func typeKey(p nativeobj.Package, t int) string {
 		return "*" + typeKey(p, td.Elem)
 	}
 	let path = if td.PkgPath == "" { p.Path } else { td.PkgPath }
-	let name = if td.Name == "" { kindName(td.Kind) } else { td.Name }
+	let name = if td.Name == "" { nativeplan.KindName(td.Kind) } else { td.Name }
 	path + "." + name
 }
 
@@ -53,7 +54,7 @@ func textable(p nativeobj.Package, t int) bool {
 	}
 	for f in td.Fields {
 		let k = p.Types[f.Type].Kind
-		if IntWidth(k) == 0 && k != nativeobj.KString {
+		if nativeplan.IntWidth(k) == 0 && k != nativeobj.KString {
 			return false
 		}
 	}
@@ -80,7 +81,7 @@ func dataField(a mut objfmt.Amd64Asm, r uint8, word int) {
 	objfmt.LoadMem(a, r, rcx, 8*word)
 }
 
-func emitWriteInt(o mut objfmt.Object) fails NotLowered {
+func emitWriteInt(o mut objfmt.Object) fails nativeplan.NotLowered {
 	let mut a = objfmt.NewAmd64Asm()
 	objfmt.Prologue(&a, uint32(32))
 	objfmt.MovRR(&a, objfmt.X64R8, objfmt.X64Rdi)
@@ -117,7 +118,7 @@ func emitWriteInt(o mut objfmt.Object) fails NotLowered {
 	objfmt.Epilogue(&a, uint32(32))
 	let _ = objfmt.EmitAmd64Func(o, writeIntSym, objfmt.BindLocal, &a) catch {
 	case objfmt.UndefinedLabel as u:
-		return refuse("lower", "Label", "unbound label \(u.Label)")
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 }
 
@@ -132,14 +133,14 @@ func exitDefect(a mut objfmt.Amd64Asm, o mut objfmt.Object) {
 	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
 }
 
-func emitRoutine(o mut objfmt.Object, name string, a mut objfmt.Amd64Asm) fails NotLowered {
+func emitRoutine(o mut objfmt.Object, name string, a mut objfmt.Amd64Asm) fails nativeplan.NotLowered {
 	let _ = objfmt.EmitAmd64Func(o, name, objfmt.BindLocal, a) catch {
 	case objfmt.UndefinedLabel as u:
-		return refuse("lower", "Label", "unbound label \(u.Label)")
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 }
 
-func emitDefects(o mut objfmt.Object) fails NotLowered {
+func emitDefects(o mut objfmt.Object) fails nativeplan.NotLowered {
 	try emitWriteInt(o)
 	let mut d = objfmt.NewAmd64Asm()
 	objfmt.Prologue(&d, uint32(0))
@@ -175,8 +176,8 @@ func emitDefects(o mut objfmt.Object) fails NotLowered {
 	try emitRoutine(o, IndexDefectSym, &x)
 }
 
-func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, t int, field int) fails NotLowered {
-	let w = try fieldWord(p, t, field)
+func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, t int, field int) fails nativeplan.NotLowered {
+	let w = try nativeplan.FieldWord(p, t, field)
 	let k = p.Types[p.Types[t].Fields[field].Type].Kind
 	if k == nativeobj.KString {
 		dataField(a, objfmt.X64Rsi, w)
@@ -259,7 +260,7 @@ let StatsSym = "ergo_alloc_stats"
 // failing entry's failure is reported as emitFailEntry reports it, an
 // entry that cannot fail exits 0. Main writes what standard output holds
 // before it returns the status.
-func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails NotLowered {
+func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails nativeplan.NotLowered {
 	let mut o = try LowerPackage(p)
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
 	let mut a = objfmt.NewAmd64Asm()
@@ -305,12 +306,12 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	objfmt.Epilogue(&m, uint32(16))
 	let _ = objfmt.EmitAmd64Func(&o, "main", objfmt.BindGlobal, &m) catch {
 	case objfmt.UndefinedLabel as u:
-		return refuse("lower", "Label", "unbound label \(u.Label)")
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	bindLocalCalls(&o)
 	objfmt.WriteELF64(o) catch {
 	case objfmt.ObjError as e:
-		return refuse("object", e.Op, e.Reason)
+		return nativeplan.Refuse("object", e.Op, e.Reason)
 	}
 }
 
@@ -324,13 +325,13 @@ func exitWith(a mut objfmt.Amd64Asm, status int) {
 // as the status. The code is one an exit may have (1..125, 129..192): its
 // type is refined so (os.Code), so runtime/v1's out-of-range report is not
 // reached from a checked program. A failure of another type goes on.
-func emitExitCause(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, x ExitSpec) fails NotLowered {
+func emitExitCause(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, x ExitSpec) fails nativeplan.NotLowered {
 	let next = objfmt.NewLabel(a)
 	objfmt.LoadMem(a, rax, objfmt.X64Rbp, -8)
 	objfmt.MovImm64(a, rcx, uint64(TypeWord(p, x.Type)))
 	objfmt.CmpRR(a, rax, rcx)
 	objfmt.Jne(a, next)
-	let mw = try fieldWord(p, x.Type, x.Message)
+	let mw = try nativeplan.FieldWord(p, x.Type, x.Message)
 	let quiet = objfmt.NewLabel(a)
 	dataField(a, rdx, mw+1)
 	objfmt.CmpImm32(a, rdx, 0)
@@ -340,12 +341,12 @@ func emitExitCause(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Packa
 	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, WriteSym))
 	writeConst(a, o, 2, "\n")
 	objfmt.BindLabel(a, quiet)
-	dataField(a, rax, try fieldWord(p, x.Type, x.Code))
+	dataField(a, rax, try nativeplan.FieldWord(p, x.Type, x.Code))
 	objfmt.Epilogue(a, uint32(16))
 	objfmt.BindLabel(a, next)
 }
 
-func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int, exit ExitSpec, ep nativeobj.Package, texts option.Option[[]RecordText]) fails NotLowered {
+func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int, exit ExitSpec, ep nativeobj.Package, texts option.Option[[]RecordText]) fails nativeplan.NotLowered {
 	objfmt.Prologue(a, uint32(16+8*envWords))
 	callEntry(a, mainSym, envWords)
 	let failed = objfmt.NewLabel(a)

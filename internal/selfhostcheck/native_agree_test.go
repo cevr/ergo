@@ -117,6 +117,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
 	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
@@ -228,12 +229,16 @@ func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string
 // nativeIRProgram builds the IR file ir natively as the program name in
 // dir (nativeagree ir, then link with the runtime objects rt) and is its
 // refusal, or "" when it built name and name.leak.
-func nativeIRProgram(t *testing.T, ctx context.Context, tool, dir, name, ir string, rt []string) string {
+func nativeIRProgram(t *testing.T, ctx context.Context, tool, dir, name, ir string, rt []string, rows ...string) string {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "manifest.txt"), []byte(name+" extern 0 main\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runCompiler(t, ctx, tool, "ir", "-o", dir, name+"="+ir); err != nil {
+	args := []string{"ir", "-o", dir}
+	for _, r := range rows {
+		args = append(args, "-rows", r)
+	}
+	if out, err := runCompiler(t, ctx, tool, append(args, name+"="+ir)...); err != nil {
 		t.Fatalf("nativeagree ir: %v\n%s", err, out)
 	}
 	if b, err := os.ReadFile(filepath.Join(dir, name+".refused")); err == nil {
@@ -275,6 +280,56 @@ func externAbsentRefused(t *testing.T, ctx context.Context, cli, tool, tmp strin
 	why := nativeIRProgram(t, ctx, tool, dir, "absent", singleIR(t, ctx, cli, dir, dir), rt)
 	if !strings.Contains(why, "extern ergo.local/prototype/runtime/v1.IOIsTerminal") {
 		t.Fatalf("native route: %q, want a refusal that names the extern ergo.local/prototype/runtime/v1.IOIsTerminal", why)
+	}
+}
+
+// externRowFixture is the extern table's seam (nativert.ExternsFile): a
+// row of a file another lane owns adds an extern, here IOIsTerminal by
+// nativert's ergo_io_is_terminal, without an edit of the code table; a
+// row that implements it by an Ergo function is refused by name.
+const externRowC = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n"
+
+const externRowErgo = "ergo.local/prototype/runtime/v1.IOIsTerminal\tio\tisTerminal\n"
+
+// externRow holds the seam: externAbsentFixture with the c row lowers and
+// agrees with the Go route (standard output is a pipe: no line); with the
+// Ergo row it is refused, naming the row's function.
+//
+// Mutants: nativelower-extern-rows-ignored (externsUsed skips the rows),
+// nativelower-extern-ergo-row-linked (an Ergo row is taken as a c row).
+func externRow(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	dir := filepath.Join(tmp, "ir", "extern-row")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(externAbsentFixture), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ir := singleIR(t, ctx, cli, dir, dir)
+	ergoRows := filepath.Join(dir, "ergo.externs")
+	cRows := filepath.Join(dir, "native.externs")
+	if err := os.WriteFile(ergoRows, []byte(externRowErgo), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cRows, []byte(externRowC), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if why := nativeIRProgram(t, ctx, tool, dir, "ergorow", ir, rt, ergoRows); !strings.Contains(why, "Ergo function io.isTerminal") {
+		t.Fatalf("native route with an Ergo row: %q, want a refusal naming io.isTerminal", why)
+	}
+	if why := nativeIRProgram(t, ctx, tool, dir, "crow", ir, rt, cRows); why != "" {
+		t.Fatalf("native route with the c row refused: %s", why)
+	}
+	nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "crow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nout != gout || nerr != gerr || nst != gst {
+		t.Fatalf("native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q", nst, nout, nerr, gst, gout, gerr)
 	}
 }
 

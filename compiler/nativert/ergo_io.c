@@ -53,6 +53,10 @@ int64_t ergo_write(int32_t fd, const uint8_t *p, int64_t n) {
     return host_write(fd, p, n);
 }
 
+int64_t ergo_io_is_terminal(void) {
+    return ergo_sys_is_terminal(1) ? 1 : 0;
+}
+
 void ergo_io_print(const uint8_t *p, int64_t n) {
     if (!out.decided) {
         out.direct = ergo_sys_is_terminal(1);

@@ -3,16 +3,23 @@ import compiler/perceus
 import option
 import slices
 
-type rcOp { dup bool, slot int }
+// RCOp is one reference-count operation of a plan: a dup (Dup) or a drop
+// of the references slot Slot holds (RCWords).
+type RCOp { Dup bool, Slot int }
 
-type rcPlan {
-	start  []rcOp,
-	before Map[int, []rcOp],
-	after  Map[int, []rcOp],
-	taken  Map[int, []rcOp],
-	dups   int,
-	drops  int,
-	slots  []int,
+// RCPlan is where a function's reference-count operations go, the same
+// for every target: Start at entry, Before and After op i, Taken on op i's
+// taken branch; Dups and Drops count what compiler/perceus inserted, and
+// Slots are the pinned slots (PinnedSlots), dropped when the function
+// returns.
+type RCPlan {
+	Start  []RCOp,
+	Before Map[int, []RCOp],
+	After  Map[int, []RCOp],
+	Taken  Map[int, []RCOp],
+	Dups   int,
+	Drops  int,
+	Slots  []int,
 }
 
 type rcBuild {
@@ -26,16 +33,16 @@ type rcBuild {
 	open    bool,
 }
 
-// isRC says a slot of type t owns references: a slice or an interface, or
+// IsRC says a slot of type t owns references: a slice or an interface, or
 // a record with a field that owns one (its dup and drop are its fields').
-func isRC(p nativeobj.Package, t int) bool {
+func IsRC(p nativeobj.Package, t int) bool {
 	let k = p.Types[t].Kind
 	if k == nativeobj.KSlice || k == nativeobj.KIface {
 		return true
 	}
 	if k == nativeobj.KStruct {
 		for fd in p.Types[t].Fields {
-			if isRC(p, fd.Type) {
+			if IsRC(p, fd.Type) {
 				return true
 			}
 		}
@@ -43,10 +50,10 @@ func isRC(p nativeobj.Package, t int) bool {
 	false
 }
 
-// rcWords are the words of a value of type t that hold a reference: a
+// RCWords are the words of a value of type t that hold a reference: a
 // slice's data word, an interface's box word, a record's fields' at
 // their offsets.
-func rcWords(p nativeobj.Package, t int) []int fails NotLowered {
+func RCWords(p nativeobj.Package, t int) []int fails NotLowered {
 	let k = p.Types[t].Kind
 	if k == nativeobj.KSlice {
 		return []int{0}
@@ -58,23 +65,24 @@ func rcWords(p nativeobj.Package, t int) []int fails NotLowered {
 	if k == nativeobj.KStruct {
 		let mut at = 0
 		for fd in p.Types[t].Fields {
-			for w in try rcWords(p, fd.Type) {
+			for w in try RCWords(p, fd.Type) {
 				out = out.Append(at + w)
 			}
-			at = at + try slotWords(p, fd.Type)
+			at = at + try SlotWords(p, fd.Type)
 		}
 	}
 	out
 }
 
-func holdsRC(p nativeobj.Package, t int) bool {
-	if isRC(p, t) {
+// HoldsRC says a value of type t holds a reference somewhere in it.
+func HoldsRC(p nativeobj.Package, t int) bool {
+	if IsRC(p, t) {
 		return true
 	}
 	let k = p.Types[t].Kind
 	if k == nativeobj.KStruct || k == nativeobj.KUnion {
 		for fd in p.Types[t].Fields {
-			if holdsRC(p, fd.Type) {
+			if HoldsRC(p, fd.Type) {
 				return true
 			}
 		}
@@ -86,8 +94,8 @@ func rcSpec(tag int) perceus.ValueSpec {
 	perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: uint32(tag), Size: uint32(24)}
 }
 
-func noRC() rcPlan {
-	rcPlan{start: []rcOp{}, before: Map[int, []rcOp]{}, after: Map[int, []rcOp]{}, taken: Map[int, []rcOp]{}, dups: 0, drops: 0, slots: []int{}}
+func noRC() RCPlan {
+	RCPlan{Start: []RCOp{}, Before: Map[int, []RCOp]{}, After: Map[int, []RCOp]{}, Taken: Map[int, []RCOp]{}, Dups: 0, Drops: 0, Slots: []int{}}
 }
 
 func note(rb mut rcBuild, at int) {
@@ -108,7 +116,7 @@ func curOf(rb rcBuild, slot int) uint32 fails NotLowered {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		refuse("rc", "slot", "slot \(slot) has no value")
+		Refuse("rc", "slot", "slot \(slot) has no value")
 	}
 }
 
@@ -147,7 +155,7 @@ func labelBlock(rb mut rcBuild, id int) uint32 {
 
 func usesRC(p nativeobj.Package, f nativeobj.Func, op nativeobj.Op) bool {
 	for s in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
-		if isRC(p, f.Slots[s]) {
+		if IsRC(p, f.Slots[s]) {
 			return true
 		}
 	}
@@ -157,7 +165,7 @@ func usesRC(p nativeobj.Package, f nativeobj.Func, op nativeobj.Op) bool {
 func rcArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, xs []int) []uint32 fails NotLowered {
 	let mut out = []uint32{}
 	for s in xs {
-		if isRC(p, f.Slots[s]) {
+		if IsRC(p, f.Slots[s]) {
 			out = out.Append(try curOf(rb, s))
 		}
 	}
@@ -167,15 +175,15 @@ func rcArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, xs []int) []uint3
 func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op nativeobj.Op) fails NotLowered {
 	match op {
 	case nativeobj.FieldGet as x:
-		if p.Types[f.Slots[x.Base]].Kind != nativeobj.KPtr || !isRC(p, f.Slots[x.Dst]) {
-			return refuse("rc", "FieldGet", "a reference-counted field of a record value is not lowered yet")
+		if p.Types[f.Slots[x.Base]].Kind != nativeobj.KPtr || !IsRC(p, f.Slots[x.Dst]) {
+			return Refuse("rc", "FieldGet", "a reference-counted field of a record value is not lowered yet")
 		}
 		note(rb, i)
 		bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{}, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
 	case nativeobj.RecordLit as x:
 		note(rb, i)
-		let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, x.Vals), DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: isRC(p, f.Slots[x.Dst])})
-		if isRC(p, f.Slots[x.Dst]) {
+		let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, x.Vals), DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: IsRC(p, f.Slots[x.Dst])})
+		if IsRC(p, f.Slots[x.Dst]) {
 			bindSlot(rb, x.Dst, r)
 		}
 	case nativeobj.FieldSet as x:
@@ -186,7 +194,7 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
 	case nativeobj.MakeIface as x:
 		note(rb, i)
-		if isRC(p, f.Slots[x.Src]) {
+		if IsRC(p, f.Slots[x.Src]) {
 			bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Src), rcSpec(0)))
 		} else {
 			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
@@ -195,8 +203,8 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		note(rb, i)
 		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
 	case nativeobj.IfaceData as x:
-		if isRC(p, f.Slots[x.Dst]) {
-			return refuse("rc", "IfaceData", "a boxed reference-counted value is not lowered yet")
+		if IsRC(p, f.Slots[x.Dst]) {
+			return Refuse("rc", "IfaceData", "a boxed reference-counted value is not lowered yet")
 		}
 		note(rb, i)
 		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
@@ -230,17 +238,17 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 	case nativeobj.Call as x:
 		let mut rcDsts = []int{}
 		for d in x.Dsts {
-			if isRC(p, f.Slots[d]) {
+			if IsRC(p, f.Slots[d]) {
 				rcDsts = rcDsts.Append(d)
 			}
 		}
 		for s in x.Args {
 			if rb.addrOf.Get(s) != option.None {
-				return refuse("rc", "Call", "a call given the address of a reference-counted slot")
+				return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
 			}
 		}
 		if rcDsts.Len() > 1 {
-			return refuse("rc", "Call", "a call with two reference-counted results")
+			return Refuse("rc", "Call", "a call with two reference-counted results")
 		}
 		note(rb, i)
 		let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, x.Args), DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: rcDsts.Len() == 1})
@@ -248,7 +256,7 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			bindSlot(rb, rcDsts[0], r)
 		}
 	case _:
-		return refuse("rc", opName(op), "a reference-counted slot in this op is not lowered yet")
+		return Refuse("rc", OpName(op), "a reference-counted slot in this op is not lowered yet")
 	}
 }
 
@@ -269,19 +277,19 @@ func closeBr(rb mut rcBuild, slots []int, target uint32, at int) fails NotLowere
 	rb.open = false
 }
 
-func appendAt(m Map[int, []rcOp], k int, xs []rcOp) Map[int, []rcOp] {
+func appendAt(m Map[int, []RCOp], k int, xs []RCOp) Map[int, []RCOp] {
 	let have = match m.Get(k) {
 	case option.Some as v:
 		v.Value
 	case option.None:
-		[]rcOp{}
+		[]RCOp{}
 	}
 	m.Put(k, have.Concat(xs))
 }
 
-func rcOps(out perceus.Program, valSlot Map[uint32, int], blk uint32) ([]rcOp, bool) fails NotLowered {
+func rcOps(out perceus.Program, valSlot Map[uint32, int], blk uint32) ([]RCOp, bool) fails NotLowered {
 	let b = perceus.BlockAt(out, blk)
-	let mut ops = []rcOp{}
+	let mut ops = []RCOp{}
 	for k in int(b.InstStart)..int(b.InstStart)+int(b.InstLen) {
 		let ins = perceus.InstAt(out, uint32(k))
 		if ins.Op == perceus.OpDup || ins.Op == perceus.OpDrop {
@@ -289,9 +297,9 @@ func rcOps(out perceus.Program, valSlot Map[uint32, int], blk uint32) ([]rcOp, b
 			case option.Some as s:
 				s.Value
 			case option.None:
-				return refuse("rc", perceus.OpName(ins.Op), "an RC op on a value with no slot")
+				return Refuse("rc", perceus.OpName(ins.Op), "an RC op on a value with no slot")
 			}
-			ops = ops.Append(rcOp{dup: ins.Op == perceus.OpDup, slot: slot})
+			ops = ops.Append(RCOp{Dup: ins.Op == perceus.OpDup, Slot: slot})
 		} else if ins.Op != perceus.OpBr {
 			return (ops, false)
 		}
@@ -299,17 +307,17 @@ func rcOps(out perceus.Program, valSlot Map[uint32, int], blk uint32) ([]rcOp, b
 	(ops, true)
 }
 
-func countOps(xs []rcOp, dup bool) int {
+func countOps(xs []RCOp, dup bool) int {
 	let mut n = 0
 	for x in xs {
-		if x.dup == dup {
+		if x.Dup == dup {
 			n = n + 1
 		}
 	}
 	n
 }
 
-// pinnedSlots are f's reference-counted slots whose address goes further
+// PinnedSlots are f's reference-counted slots whose address goes further
 // than the ops that read and write through it (Load, Store, StorePtr,
 // FieldGet, FieldSet): into another slot, a call, a record. Such a slot
 // is memory the frame owns, not a value compiler/perceus can follow: it
@@ -317,12 +325,12 @@ func countOps(xs []rcOp, dup bool) int {
 // store drops what it replaces, and it is dropped when the function
 // returns (lowerFunc; Escaped keeps its address inside the frame and
 // the calls it makes).
-func pinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
+func PinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
 	let mut to = Map[int, int]{}
 	for op in f.Ops {
 		match op {
 		case nativeobj.AddrOf as x:
-			if isRC(p, f.Slots[x.Of]) {
+			if IsRC(p, f.Slots[x.Of]) {
 				to = to.Put(x.Dst, x.Of)
 			}
 		case _:
@@ -374,7 +382,7 @@ func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) native
 		}
 	}
 	if intT < 0 {
-		return refuse("rc", "pinned", "no integer type to stand for a pinned slot")
+		return Refuse("rc", "pinned", "no integer type to stand for a pinned slot")
 	}
 	for op in f.Ops {
 		match op {
@@ -384,7 +392,7 @@ func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) native
 		}
 		for s in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
 			if pinned.Get(s) != option.None {
-				return refuse("rc", opName(op), "\(f.Name) reads or writes a slot whose address it passes on other than through it")
+				return Refuse("rc", OpName(op), "\(f.Name) reads or writes a slot whose address it passes on other than through it")
 			}
 		}
 	}
@@ -397,12 +405,15 @@ func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) native
 	nativeobj.Func{..f, Slots: slots}
 }
 
-func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
-	let pinned = pinnedSlots(p, f0)
+// PlanRC is f's reference-count plan: compiler/perceus over f's ops, with
+// pinned slots as frame memory, mapped back onto f's ops and its
+// branches' edges. A construct it cannot plan is refused.
+func PlanRC(p nativeobj.Package, f0 nativeobj.Func) RCPlan fails NotLowered {
+	let pinned = PinnedSlots(p, f0)
 	let f = try rcView(p, f0, pinned)
 	let mut slots = []int{}
 	for s, t in f.Slots {
-		if isRC(p, t) {
+		if IsRC(p, t) {
 			slots = slots.Append(s)
 		}
 	}
@@ -451,7 +462,7 @@ func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
 		case nativeobj.JumpIf as j:
 			let taken = labelBlock(&rb, j.To)
 			for s in []int{j.A, j.B} {
-				if isRC(p, f.Slots[s]) {
+				if IsRC(p, f.Slots[s]) {
 					note(&rb, i)
 					perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(rb, s))
 				}
@@ -492,10 +503,10 @@ func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
 	let src = perceus.BuildProgram(rb.b)
 	let out = perceus.LowerProgram(src) catch {
 	case perceus.InvalidCFG as e:
-		return refuse("rc", "perceus", e.Message)
+		return Refuse("rc", "perceus", e.Message)
 	}
 	let nOrig = perceus.NumBlocks(src)
-	let mut plan = rcPlan{..noRC(), slots: slots}
+	let mut plan = RCPlan{..noRC(), Slots: slots}
 	for bi in 0..nOrig {
 		if slices.Contains(dead, uint32(bi)) {
 			continue
@@ -507,28 +518,28 @@ func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
 			let ins = perceus.InstAt(out.Program, uint32(k))
 			if ins.Op == perceus.OpDup || ins.Op == perceus.OpDrop {
 				if j >= pos.Len() {
-					return refuse("rc", "perceus", "an RC op after the block's terminator")
+					return Refuse("rc", "perceus", "an RC op after the block's terminator")
 				}
 				let slot = match rb.valSlot.Get(ins.Arg0) {
 				case option.Some as s:
 					s.Value
 				case option.None:
-					return refuse("rc", "perceus", "an RC op on a value with no slot")
+					return Refuse("rc", "perceus", "an RC op on a value with no slot")
 				}
-				let r = []rcOp{rcOp{dup: ins.Op == perceus.OpDup, slot: slot}}
+				let r = []RCOp{RCOp{Dup: ins.Op == perceus.OpDup, Slot: slot}}
 				if pos[j] < 0 {
-					plan.start = plan.start.Concat(r)
+					plan.Start = plan.Start.Concat(r)
 				} else {
-					plan.before = appendAt(plan.before, pos[j], r)
+					plan.Before = appendAt(plan.Before, pos[j], r)
 				}
 			} else if ins.Op == perceus.OpReuseAlloc || ins.Op == perceus.OpArenaAlloc || ins.Op == perceus.OpArenaMark || ins.Op == perceus.OpArenaReset {
-				return refuse("rc", perceus.OpName(ins.Op), "reuse and arenas are not lowered yet")
+				return Refuse("rc", perceus.OpName(ins.Op), "reuse and arenas are not lowered yet")
 			} else {
 				j = j + 1
 			}
 		}
 		if j != pos.Len() {
-			return refuse("rc", "perceus", "the lowered block \(bi) lost an instruction")
+			return Refuse("rc", "perceus", "the lowered block \(bi) lost an instruction")
 		}
 		let succs = []uint32{blk.Succ0, blk.Succ1}
 		for si, sb in succs {
@@ -537,24 +548,24 @@ func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
 			}
 			let (comp, isComp) = try rcOps(out.Program, rb.valSlot, sb)
 			if !isComp {
-				return refuse("rc", "perceus", "an edge into a block that is not a compensation block")
+				return Refuse("rc", "perceus", "an edge into a block that is not a compensation block")
 			}
 			if uint32(bi) == pre {
-				plan.start = plan.start.Concat(comp)
+				plan.Start = plan.Start.Concat(comp)
 			} else {
 				match condAt.Get(uint32(bi)) {
 				case option.Some as at:
 					if si == 0 {
-						plan.taken = appendAt(plan.taken, at.Value, comp)
+						plan.Taken = appendAt(plan.Taken, at.Value, comp)
 					} else {
-						plan.after = appendAt(plan.after, at.Value, comp)
+						plan.After = appendAt(plan.After, at.Value, comp)
 					}
 				case option.None:
 					match term.Get(uint32(bi)) {
 					case option.Some as at:
-						plan.before = appendAt(plan.before, at.Value, comp)
+						plan.Before = appendAt(plan.Before, at.Value, comp)
 					case option.None:
-						return refuse("rc", "perceus", "an edge compensation on a block with no terminator op")
+						return Refuse("rc", "perceus", "an edge compensation on a block with no terminator op")
 					}
 				}
 			}
@@ -562,9 +573,9 @@ func planRC(p nativeobj.Package, f0 nativeobj.Func) rcPlan fails NotLowered {
 	}
 	if out.Program.Entry != src.Entry {
 		let (pro, _) = try rcOps(out.Program, rb.valSlot, out.Program.Entry)
-		plan.start = pro.Concat(plan.start)
+		plan.Start = pro.Concat(plan.Start)
 	}
-	plan.dups = out.Stats.DupsInserted
-	plan.drops = out.Stats.DropsInserted
+	plan.Dups = out.Stats.DupsInserted
+	plan.Drops = out.Stats.DropsInserted
 	plan
 }
