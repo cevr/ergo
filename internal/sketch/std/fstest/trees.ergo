@@ -339,3 +339,96 @@ law ScanPruneAndSkipControlSubtrees() {
 		paths == want && errs.Len() == 0
 	}
 }
+
+// TallyAgreesWithWalk: fs.TallyTree of a tree (one of whose files has a
+// reflink clone) gives, at a page limit of 1 to 8 as at 1024, the
+// allocated bytes, files and folders a walk sums from ReadEntry, the
+// exclusive bytes the walk's allocated bytes less each file's shared
+// bytes, Measured, and no stop; a tree holding a stop name stops at it.
+law TallyAgreesWithWalk(paths []string, limit int) {
+	let l = (if limit < 0 { -(limit % 8) } else { limit % 8 }) + 1
+	let m = grown(paths)
+	m.WriteFile("clone-src", "shared text") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	m.Reflink("clone-src", "clone-dst") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return false
+	}
+	with context { fs.Files: m, fs.Pages: m, fs.Owns: m } {
+		let walked = fs.Walk(".") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let mut alloc = 0
+		let mut shared = 0
+		let mut files = 0
+		let mut dirs = 0
+		for p in walked {
+			let e = m.ReadEntry(p) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+			alloc = alloc + e.AllocatedBytes
+			match e.Kind {
+			case fs.DirEntry:
+				if p != "." {
+					dirs = dirs + 1
+				}
+			case fs.FileEntry:
+				files = files + 1
+				let o = m.ReadOwnership(p) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					return false
+				}
+				shared = shared + o.Shared
+			case fs.SymlinkEntry, fs.OtherEntry:
+				files = files + 1
+			}
+		}
+		let o = fs.TallyOptions{..fs.DefaultTallyOptions(), Exclusive: true, PageLimit: l}
+		let small = fs.TallyTree(".", o) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let large = fs.TallyTree(".", fs.TallyOptions{..o, PageLimit: 1024}) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let stopped = fs.TallyTree(".", fs.TallyOptions{..o, Stop: []string{"clone-dst"}}) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let same = fs.Tallied{..small, PeakPending: 0} == fs.Tallied{..large, PeakPending: 0}
+			same && small.Allocated == alloc && small.Files == files && small.Dirs == dirs && small.Exclusive == alloc-shared && shared > 0 &&
+			small.Measured && small.Unreadable == 0 && small.Stopped == option.None && stopped.Stopped != option.None
+	}
+}
+
+// TallyHoldsAPage: a flat folder of 1 to 40 files tallied a page of 1 to
+// 3 children at a time counts every file while holding at most two
+// folder positions (the folder's own resume and its parent's), however
+// many files it holds.
+law TallyHoldsAPage(count int, limit int) {
+	let k = (if count < 0 { -(count % 40) } else { count % 40 }) + 1
+	let l = (if limit < 0 { -(limit % 3) } else { limit % 3 }) + 1
+	let m = NewMemory()
+	m.MkdirAll("flat") catch {
+	case fs.Denied, fs.Failed:
+		return false
+	}
+	for i in 0..k {
+		m.WriteFile("flat/f\(i)", "x") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	with context { fs.Pages: m, fs.Owns: m } {
+		let t = fs.TallyTree(".", fs.TallyOptions{..fs.DefaultTallyOptions(), PageLimit: l}) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		t.Files == k && t.Dirs == 1 && t.PeakPending <= 2
+	}
+}
