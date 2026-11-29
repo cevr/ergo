@@ -447,6 +447,7 @@ func mainFailRow(src string) ([]string, bool) {
 		return nil, false
 	}
 	row, _, _ := strings.Cut(rest, " {")
+	row, _, _ = strings.Cut(row, " needs ")
 	return strings.Split(strings.ReplaceAll(row, " ", ""), "|"), true
 }
 
@@ -532,7 +533,12 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 			call := e.Name + ".Run()"
 			if row, ok := mainFailRow(src); ok {
 				for _, ty := range row {
-					fails = append(fails, e.Name+"."+ty)
+					if !strings.Contains(ty, ".") {
+						ty = e.Name + "." + ty
+					}
+					if !slices.Contains(fails, ty) {
+						fails = append(fails, ty)
+					}
 				}
 				call = "try " + call
 			}
