@@ -5,6 +5,7 @@ import compiler/check/footprint
 import compiler/check/load
 import compiler/check/providing
 import compiler/check/rows
+import compiler/contentmap
 import compiler/driver
 import compiler/report
 import compiler/syntax
@@ -206,6 +207,8 @@ func executeCheck(opts CheckOptions, workDir string, environ []string) CheckRepo
 		}
 	}
 	let bootstrapCount = units.Len()
+	// The checked packages, their inline derives expanded, in order.
+	let mut expanded = []contentmap.Expanded{}
 
 	for uid in sched.Order {
 		let pkgPath = driver.PackagePath(store, uid)
@@ -246,14 +249,16 @@ func executeCheck(opts CheckOptions, workDir string, environ []string) CheckRepo
 			Experiments: []string{},
 		})
 		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
-		units = units.Append(load.Unit{
+		let x = contentmap.ExpandUnit(load.Unit{
 			Tab:   load.TablesOf("", "@pkg "+pkgBaseName(pkgPath)+" "+pkgPath+" 1\n"),
 			Files: bFiles,
 			Paths: filePaths,
 			Path:  pkgPath,
 			Dir:   pkgDir,
-		})
-		allSrcs = allSrcs.Append(srcs)
+		}, srcs, stdDir)
+		expanded = expanded.Append(x)
+		units = units.Append(x.Unit)
+		allSrcs = allSrcs.Append(x.Srcs)
 		unitFileLists = unitFileLists.Append(filePaths)
 	}
 
@@ -298,7 +303,15 @@ func executeCheck(opts CheckOptions, workDir string, environ []string) CheckRepo
 				miss = miss.Append(imp)
 			}
 		}
-		let ds = collectUnitDiags(typed, allSrcs[ui], miss, deps)
+		let x = expanded[ui-bootstrapCount]
+		let mut ds = []diag.Diag{}
+		for g in collectUnitDiags(typed, allSrcs[ui], miss, deps) {
+			let (f, off, n, msg) = contentmap.RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
+			ds = ds.Append(diag.Diag{File: f, Offset: off, Length: n, Code: g.Code, Message: msg})
+		}
+		for g in x.Diags {
+			ds = ds.Append(diag.Diag{File: int(g.FileIndex), Offset: int(g.Offset), Length: int(g.Length), Code: g.Code, Message: g.Message})
+		}
 		let mut lines = []syntax.Lines{}
 		for s in allSrcs[ui] {
 			lines = lines.Append(syntax.LinesOf(s))

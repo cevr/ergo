@@ -217,7 +217,7 @@ func (w *valueWalk) moveOver(e syntax.Expr) {
 			}
 		}
 		set := map[string]bool{}
-		if w.l.reaches(w.typeOf(o.call), set, map[check.Type]bool{}) || set[own] {
+		if w.l.reaches(w.typeOf(o.call), set) || set[own] {
 			return
 		}
 		calls = append(calls, o.call)

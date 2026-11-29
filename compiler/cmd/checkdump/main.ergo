@@ -28,6 +28,7 @@ import compiler/check/load
 import compiler/check/providing
 import compiler/check/rows
 import compiler/check/types
+import compiler/contentmap
 import compiler/syntax
 import dense
 import fs
@@ -150,7 +151,9 @@ func isSome[T](o option.Option[T]) bool {
 	}
 }
 
-func specUnit(sp spec) (load.Unit, []string) fails os.Exit needs fs.Files {
+// specUnit is the package sp names, its inline derives expanded
+// (contentmap.ExpandUnit): the generated files join it after its own.
+func specUnit(sp spec, std string) contentmap.Expanded fails os.Exit needs fs.Files {
 	let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 	let mut files = []bind.File{}
 	let mut srcs = []string{}
@@ -160,7 +163,7 @@ func specUnit(sp spec) (load.Unit, []string) fails os.Exit needs fs.Files {
 		files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(src)})
 	}
 	let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
-	(load.Unit{Tab: tab, Files: files, Paths: sp.files, Path: sp.path, Dir: dir}, srcs)
+	contentmap.ExpandUnit(load.Unit{Tab: tab, Files: files, Paths: sp.files, Path: sp.path, Dir: dir}, srcs, std)
 }
 
 func needsOutside(ims []string, held Map[string, bool]) bool {
@@ -182,7 +185,8 @@ func missingOf(ims []string, known Map[string, bool]) []string {
 	out
 }
 
-func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
+func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map[string, Map[string, bool]]) string {
+	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnknownImports(d.K.Files, miss)
 	for g in diag.OwnMarks(d.S, d.K, d.T) {
@@ -301,14 +305,52 @@ func dumpOne(i int, srcs []string, miss []string, d load.Typed, deps Map[string,
 	for g in diag.Dropped(d.S, d.K, d.T, footprint.Of(d.S, d.K, d.T), deps) {
 		ds = ds.Append(g)
 	}
+	// A diagnostic in a generated file stands at its derive.
+	let mut at = []diag.Diag{}
+	for g in ds {
+		let (f, off, n, msg) = contentmap.RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
+		at = at.Append(diag.Diag{File: f, Offset: off, Length: n, Code: g.Code, Message: msg})
+	}
+	for g in x.Diags {
+		at = at.Append(diag.Diag{File: int(g.FileIndex), Offset: int(g.Offset), Length: int(g.Length), Code: g.Code, Message: g.Message})
+	}
 	let mut lines = []syntax.Lines{}
 	for src in srcs {
 		lines = lines.Append(syntax.LinesOf(src))
 	}
 	let mut b = strings.NewBuilder()
 	b.WriteString("@pkg \(i)\n")
-	for g in diag.Sorted(ds) {
+	for g in diag.Sorted(at) {
 		b.WriteString(line(d.K.Files[g.File].Name, syntax.PositionOf(lines[g.File], g.Offset), g) + "\n")
+	}
+	b.String()
+}
+
+// derivedOf is package i's expansion under -derived: its "@pkg I" line,
+// then one JSON object per generated file, {"target","source"}, and one
+// per expansion diagnostic, {"code","message"}, unchecked.
+func derivedOf(i int, x contentmap.Expanded) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("@pkg \(i)\n")
+	for g in x.Gen {
+		let t = json.NewText()
+		t.BeginObject(2)
+		t.Key("target")
+		t.String(g.DeriveTarget)
+		t.Key("source")
+		t.String(g.File.Src)
+		t.EndObject()
+		b.WriteString(t.Written() + "\n")
+	}
+	for g in x.Diags {
+		let t = json.NewText()
+		t.BeginObject(2)
+		t.Key("code")
+		t.String(g.Code)
+		t.Key("message")
+		t.String(g.Message)
+		t.EndObject()
+		b.WriteString(t.Written() + "\n")
 	}
 	b.String()
 }
@@ -344,11 +386,17 @@ func threadsOf(s string) int {
 }
 
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
-	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] -corpus MANIFEST"}
+	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST"}
 	let mut std = ""
 	let mut threads = 1
 	let mut argv = argv0
-	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads") {
+	let mut derived = false
+	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived") {
+		if argv[0] == "-derived" {
+			derived = true
+			argv = argv[1:argv.Len()]
+			continue
+		}
 		if argv[0] == "-std" {
 			std = argv[1]
 		} else {
@@ -373,6 +421,14 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			specs = specs.Append(spec{path: g[0], ext: g[1], foreign: g[2], files: g[3:g.Len()]})
 			paths = paths.Append(g[0])
 		}
+	}
+	if derived {
+		let mut b = strings.NewBuilder()
+		for i, sp in specs {
+			b.WriteString(derivedOf(i, try specUnit(sp, std)))
+		}
+		io.Stdout.Print(b.String())
+		return
 	}
 	let mut held = paths
 	let mut heldSet = Map[string, bool]{}
@@ -410,11 +466,11 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let plan = load.PlanOf(paths, imports)
 	if plan.Whole {
 		let mut units = []load.Unit{}
-		let mut srcs = [][]string{}
+		let mut xs = []contentmap.Expanded{}
 		for sp in specs {
-			let (u, s) = try specUnit(sp)
-			units = units.Append(u)
-			srcs = srcs.Append(s)
+			let x = try specUnit(sp, std)
+			units = units.Append(x.Unit)
+			xs = xs.Append(x)
 		}
 		let p = load.LoadAll(units, outside, threads)
 		let mut deps = Map[string, Map[string, bool]]{}
@@ -435,7 +491,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		for i in 0..p.Loaded.Len() {
 			let at = p.Units[i]
 			let d = load.TypeAt(p, i)
-			b.WriteString(dumpOne(i, srcs[at], missingOf(imports[at], known), d, deps))
+			b.WriteString(dumpOne(i, xs[at], missingOf(imports[at], known), d, deps))
 		}
 		io.Stdout.Print(b.String())
 		return
@@ -454,11 +510,12 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
 		for i in wave {
-			let (u, s) = try specUnit(specs[i])
+			let x = try specUnit(specs[i], std)
+			let u = x.Unit
 			let keep = plan.Last[i] >= 0
 			let path = u.Path
 			let st = load.Step(u, arts, outside, threads, keep)
-			blocks[i] = dumpOne(i, s, missingOf(imports[i], known), st.T, resDeps)
+			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, resDeps)
 			match st.A {
 			case option.Some{Value: a}:
 				arts[path] = option.Some[load.Art]{Value: a}
