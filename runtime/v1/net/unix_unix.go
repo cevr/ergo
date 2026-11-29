@@ -81,6 +81,23 @@ func osAdoptFD(fd int) (*FD, error) {
 	return &FD{file: f}, nil
 }
 
+func osOpenFileFD(path string) (*FD, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, NetFailed{Reason: err.Error()}
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, NetFailed{Reason: err.Error()}
+	}
+	if !info.Mode().IsRegular() {
+		f.Close()
+		return nil, NetFailed{Reason: path + " is not a regular file"}
+	}
+	return &FD{file: f}, nil
+}
+
 func osDupListenerFD(ln gonet.Listener) (*FD, error) {
 	type filer interface {
 		File() (*os.File, error)

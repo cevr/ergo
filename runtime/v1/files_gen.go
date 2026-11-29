@@ -470,6 +470,7 @@ var bodyTable = []bodyRow{
 	{"NetListenFailed.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/net"}}},
 	{"NetListenUnix", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"*UnixListener", "error"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetNewPipe", bodyFact{body: Body{Results: []string{"*PipeNet"}, Wait: "none", Package: Path + "/net"}}},
+	{"NetOpenFileFD", bodyFact{body: Body{Params: []Param{{Type: "string"}}, Results: []string{"*FD", "error"}, Host: true, Wait: "none", Package: Path + "/net"}}},
 	{"NetUnsupported.Error", bodyFact{body: Body{Results: []string{"string"}, Package: Path + "/net"}}},
 	{"Never", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "string"}, {Type: "string"}}, Results: []string{"T"}, Package: Path}}},
 	{"New", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "int"}}, Results: []string{"*Queue[T]"}, Wait: "none", Package: Path}}},

@@ -483,6 +483,16 @@ func AdoptFD(h Host, fd int) FD fails Failed | Denied | Unsupported {
 	try hostAdoptFD(fd)
 }
 
+// OpenFileFD opens the regular file at path read-only as an FD, to send
+// over SCM_RIGHTS beside sockets (a successor maps it by /dev/fd/N),
+// under an Ambient Host grant. Confined test hosts deny it.
+func OpenFileFD(h Host, path string) FD fails Failed | Denied | Unsupported {
+	if !h.unix || h.root != "" {
+		return Denied{Addr: path}
+	}
+	try hostOpenFileFD(path)
+}
+
 // ListenFromFD converts an owned FD into a TCP Listener, consuming fd.
 func ListenFromFD(fd own FD) Listener fails Failed | Unsupported { try fd.IntoListener() }
 
@@ -502,3 +512,5 @@ extern go ergo.local/prototype/runtime/v1/net.NetListenUnix func hostListenUnix(
 extern go ergo.local/prototype/runtime/v1/net.NetDialUnix func hostDialUnix(path string) UnixConn fails DialFailed | Unsupported
 
 extern go ergo.local/prototype/runtime/v1/net.NetAdoptFD func hostAdoptFD(fd int) FD fails Failed | Unsupported
+
+extern go ergo.local/prototype/runtime/v1/net.NetOpenFileFD func hostOpenFileFD(path string) FD fails Failed | Unsupported
