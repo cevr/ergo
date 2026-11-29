@@ -39,7 +39,7 @@ func decodeRefBlockPayload(blockData []byte, dataStart int, dataEnd int, header 
 			return TruncatedTable{Detail: "truncated ref suffix"}
 		}
 		let mut key = try commonPrefixBytes(prev, plen)
-		key = appendBytes(key, blockData[p2:p2+slen])
+		key = slices.AppendAll(key, blockData[p2:p2+slen])
 		prev = key
 		let (udelta, p3) = try GetVarInt(blockData, p2+slen)
 		let updateIdx = header.MinUpdateIndex + udelta
@@ -103,7 +103,7 @@ func decodeLogBlockPayload(decomp []byte, header Header) []LogRecord fails Trunc
 			return TruncatedTable{Detail: "truncated log suffix"}
 		}
 		let mut key = try commonPrefixBytes(prev, plen)
-		key = appendBytes(key, decomp[p2:p2+slen])
+		key = slices.AppendAll(key, decomp[p2:p2+slen])
 		prev = key
 		if key.Len() < 9 || key[key.Len()-9] != byte(0) {
 			return CorruptRecord{Detail: "malformed log key separator"}

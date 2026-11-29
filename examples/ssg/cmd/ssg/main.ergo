@@ -12,7 +12,6 @@ import io
 import option
 import os
 import ssg/files
-import ssg/memory
 import ssg/site
 import strings
 
@@ -100,9 +99,9 @@ let blog = Map[string, string]{
 
 // ran is the output of run on args over the files, with a failure
 // printed as "exit CODE: MESSAGE", and the disk after it.
-func ran(files Map[string, string], args []string) (string, fstest.Memory) fails fs.NotFound | fs.Denied | fs.Failed {
+func ran(files Map[string, string], args []string) (string, fstest.Memory) fails fs.NotFound | fs.Denied | fs.Failed | fstest.BadFixture {
 	let out = io.NewRecorder()
-	let disk = try memory.Files(files)
+	let disk = try fstest.MemoryWith(files)
 	with context { io.Stdout: out, fs.Files: disk, fs.Writes: disk } {
 		run(args) catch {
 		case os.Exit as e:

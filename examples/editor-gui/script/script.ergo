@@ -9,7 +9,6 @@ import core
 import ergo.local/prototype/examples/editorgui/edit
 import io
 import machines
-import option
 import strconv
 import strings
 import ui
@@ -34,10 +33,10 @@ type BadLine { Text string, Want string }
 //	copy, cut, paste              the selection to the clipboard, or its text typed
 //	click ROW COL                 the caret to column COL of the window's row ROW
 func Parse(line string) Command fails BadLine {
-	let word, rest = split(line)
+	let word, rest = strings.CutOrAll(line, " ")
 	match word {
 	case "click":
-		let row, col = split(rest)
+		let row, col = strings.CutOrAll(rest, " ")
 		Click{Row: try count(line, row), Col: try count(line, col)}
 	case "type":
 		Send{Signal: edit.Type{Text: rest}}
@@ -110,16 +109,6 @@ func isBare(word string) bool {
 		}
 	}
 	false
-}
-
-// split is the first word of line and the rest after one space.
-func split(line string) (string, string) {
-	match strings.Cut(line, " ") {
-	case option.Some[strings.Halves] as h:
-		(h.Value.Before, h.Value.After)
-	case option.None:
-		(line, "")
-	}
 }
 
 func count(line string, rest string) int fails BadLine {

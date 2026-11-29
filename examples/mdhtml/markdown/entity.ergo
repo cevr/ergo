@@ -1,9 +1,10 @@
 // Entity and numeric character references.
 
+import math
+import mdhtml/html
 import option
 import strings
 import utf8
-import mdhtml/html
 
 // Entity is a reference as read: its length in the text and the text it
 // stands for.
@@ -15,14 +16,14 @@ let entities = loadEntities(entityTable)
 // EntitiesAreTheirText: &name; is its text, escaped; &#n; is the
 // character n, or U+FFFD for 0, a surrogate or past U+10FFFF.
 law EntitiesAreTheirText(pick int, n int) {
-	let name = entityNames[index(pick, entityNames.Len())]
+	let name = entityNames[math.FloorMod(pick, entityNames.Len())]
 	let text = match entities.Get(name) {
 	case option.Some as t:
 		t.Value
 	case option.None:
 		""
 	}
-	let v = index(n, 0x110010)
+	let v = math.FloorMod(n, 0x110010)
 	let r = if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) { '\uFFFD' } else { rune(v) }
 	let numeric = "<p>" + html.Escape(utf8.RuneText(r)) + "</p>\n"
 	md("&"+name+";") == "<p>"+html.Escape(text)+"</p>\n" && md("&#\(v);") == numeric

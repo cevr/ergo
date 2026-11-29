@@ -307,28 +307,19 @@ func rateHeaderNames(rate option.Option[RateLimitInfo]) []string {
 		[]string{}
 	case option.Some[RateLimitInfo] as r:
 		let mut names = []string{}
-		if optionIsSome(r.Value.RetryAfterMs) {
+		if option.IsSome(r.Value.RetryAfterMs) {
 			names = names.Append("retry-after")
 		}
-		if optionIsSome(r.Value.PrimaryResetAtMs) {
+		if option.IsSome(r.Value.PrimaryResetAtMs) {
 			names = names.Append("primary-reset")
 		}
-		if optionIsSome(r.Value.SecondaryResetAtMs) {
+		if option.IsSome(r.Value.SecondaryResetAtMs) {
 			names = names.Append("secondary-reset")
 		}
-		if optionIsSome(r.Value.UnifiedStatus) {
+		if option.IsSome(r.Value.UnifiedStatus) {
 			names = names.Append("unified-status")
 		}
 		names
-	}
-}
-
-func optionIsSome[T](o option.Option[T]) bool {
-	match o {
-	case option.Some[T]:
-		true
-	case option.None:
-		false
 	}
 }
 

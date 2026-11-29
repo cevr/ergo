@@ -1,5 +1,6 @@
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
+import slices
 import strconv
 import strings
 
@@ -129,13 +130,13 @@ func TS(t Table) string {
 	let mut densities = []string{}
 	let mut radii = []string{}
 	for r in t.Controls {
-		tones = adding(tones, r.Tone)
-		densities = adding(densities, r.Density)
-		radii = adding(radii, r.Radius)
+		tones = slices.AppendUnique(tones, r.Tone)
+		densities = slices.AppendUnique(densities, r.Density)
+		radii = slices.AppendUnique(radii, r.Radius)
 	}
 	let mut hues = []string{}
 	for r in t.Chips {
-		hues = adding(hues, r.Hue)
+		hues = slices.AppendUnique(hues, r.Hue)
 	}
 	let mut b = strings.NewBuilder()
 	b.WriteString("// Generated from ergo.dev/fluid/web.TableOf: the module's looks as class names. Do not edit.\n")
@@ -159,16 +160,6 @@ func TS(t Table) string {
 	b.WriteString("}\n")
 	b.WriteString("export const sheet: string = " + strconv.Quote(t.Sheet) + "\n")
 	b.String()
-}
-
-// adding is xs with x appended unless it is already there.
-func adding(xs []string, x string) []string {
-	for y in xs {
-		if y == x {
-			return xs
-		}
-	}
-	xs.Append(x)
 }
 
 // union is a TypeScript union of string literals.

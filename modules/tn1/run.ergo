@@ -1,3 +1,5 @@
+import math
+
 // The forward pass over one record.
 //
 // A line's features x, N = F + Planes values of 0 or 1:
@@ -59,7 +61,7 @@ func lowered(text string, c int) int {
 
 // fires reports whether some window of text fires filter f.
 func fires(n Net, f int, text string) bool {
-	let width = lo(text.Len(), MaxColumns)
+	let width = math.Min(text.Len(), MaxColumns)
 	for c in 0..width {
 		let mut sum = 0
 		for k in 0..n.K {
@@ -70,13 +72,6 @@ func fires(n Net, f int, text string) bool {
 		}
 	}
 	false
-}
-
-func lo(a int, b int) int {
-	if a < b {
-		return a
-	}
-	b
 }
 
 // kindIndex is the plane of a line kind.

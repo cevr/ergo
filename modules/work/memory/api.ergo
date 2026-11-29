@@ -96,7 +96,7 @@ law MergeFileReportsWhatItCannotMerge(base Map[int, int], ours Map[int, int], th
 	let o = sixKeys(theirs)
 	let disk = fstest.NewMemory()
 	let config = "[[class]]\nmatch = \"times.json\"\nkind = \"measured\"\nby = \"gate -measure\"\n"
-	let written = put(disk, "/m/o", entriesText(b)) && put(disk, "/m/a", entriesText(a)) && put(disk, "/m/b", entriesText(o)) && putIn(disk, "/base", "work.toml", config) && putIn(disk, "/base", "bun.lock", "{}\n")
+	let written = put(disk, "/m/o", classes.DurationsText(b)) && put(disk, "/m/a", classes.DurationsText(a)) && put(disk, "/m/b", classes.DurationsText(o)) && putIn(disk, "/base", "work.toml", config) && putIn(disk, "/base", "bun.lock", "{}\n")
 	let tool = work.NewTool("/base", "/.work/base", "/data", Providers(NewCloner(), []work.Cloner{}, NewRegistry(), NewVcs(), disk, time.NewManual(0), ""), "/")
 	let path = if measured { "times.json" } else { "bun.lock" }
 	let mut why = ""
@@ -117,7 +117,7 @@ law MergeFileReportsWhatItCannotMerge(base Map[int, int], ours Map[int, int], th
 	}
 	if conflicted {
 		let command = if measured { "gate -measure" } else { "bun install --lockfile-only" }
-		return strings.Contains(why, command) && (measured || got == entriesText(a))
+		return strings.Contains(why, command) && (measured || got == classes.DurationsText(a))
 	}
 	keepsEveryChange(b, a, o, got) && keepsEveryChange(b, o, a, got)
 }
@@ -130,20 +130,6 @@ func sixKeys(m Map[int, int]) Map[int, int] {
 		out[((k%6)+6)%6] = maps.GetOr(m, k, 0)
 	}
 	out
-}
-
-// entriesText is a lock-like JSON object of the entries, key by key.
-func entriesText(m Map[int, int]) string {
-	let mut rows = []string{}
-	for key in 0..6 {
-		match m.Get(key) {
-		case option.Some[int] as v:
-			rows = rows.Append("    \"k\(key)\": \(v.Value)")
-		case option.None:
-		}
-	}
-	let inner = if rows.Len() == 0 { "{}" } else { "{\n" + strings.Join(rows, ",\n") + "\n  }" }
-	"{\n  \"pkg\": " + inner + "\n}\n"
 }
 
 // keepsEveryChange reports whether got holds each entry side added or

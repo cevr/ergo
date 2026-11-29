@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/atlas/hold
 import atlas/drill
 import atlas/settings
 import daemon github.com/cevr/ergo/modules/atlas/serve
@@ -306,7 +307,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 	match taken {
 	case daemon.TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: _, Image: image}:
 		if mode.Abort {
-			closeFDs(image)
+			net.CloseAll(image)
 			try leaveBeforeCommit(ln, ctl, children, conn, "aborted before commit")
 			return
 		}
@@ -353,6 +354,16 @@ func tellDaemonRefusal(srv serve.AtlasServer, kind refusal.RefusalKind, text str
 	out.Println("told: \(id) (\(refusal.KindName(kind))) to \(refusal.Owner())")
 }
 
+// refuseWhileHeld ends command with exit 3 when the owner holds atlas down: no starter starts while the hold is set, and only the owner's release lifts it.
+func refuseWhileHeld(store sqlite.Store, starter hold.Starter, command string) fails os.Exit needs go.Foreign {
+	hold.MayStart(store, starter) catch {
+	case hold.HeldDown as h:
+		return failExit(3, "atlas \(command): \(hold.Describe(h))")
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas \(command): the owner's hold: \(e.Reason)")
+	}
+}
+
 func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.ParsedArgs, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let desk = refusal.OpenDesk(store, nowFn()) catch {
 	case memory.StoreFailed as e:
@@ -363,6 +374,13 @@ func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.Parse
 	case settings.ConfigError as e:
 		return failExit(2, "atlas serve: \(e.Field): \(e.Reason)")
 	}
+	let starter = match mode {
+	case serveTakeOver:
+		hold.StartTakeOver
+	case servePlain, serveControl:
+		hold.StartServe
+	}
+	try refuseWhileHeld(store, starter, "serve")
 	match mode {
 	case servePlain:
 		try runServeHTTP(srv, parsed.HTTPAddr)

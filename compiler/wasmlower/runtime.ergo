@@ -1,0 +1,294 @@
+import compiler/nativeabi
+import compiler/objfmt/wasm
+
+let classes = 64
+let tableBytes = 256
+
+type rtFuncs { alloc uint32, dup uint32, drop uint32, live uint32 }
+
+type asm { c wasm.CodeBuf }
+
+func b(a mut asm, x byte) { wasm.U8(&a.c.Buf, x) }
+
+func k(a mut asm, v int) { wasm.I32Const(&a.c, int32(v)) }
+
+func lg(a mut asm, i int) { wasm.LocalGet(&a.c, uint32(i)) }
+
+func ls(a mut asm, i int) { wasm.LocalSet(&a.c, uint32(i)) }
+
+func lt(a mut asm, i int) { wasm.LocalTee(&a.c, uint32(i)) }
+
+func ld(a mut asm, off uint32) { wasm.I32Load(&a.c, uint32(2), off) }
+
+func st(a mut asm, off uint32) { wasm.I32Store(&a.c, uint32(2), off) }
+
+func ifEmpty(a mut asm) { wasm.If(&a.c, wasm.BlockEmpty) }
+
+func closeBlock(a mut asm) { wasm.End(&a.c) }
+
+func newAsm() asm { asm{c: wasm.NewCodeBuf()} }
+
+func roundTotal(a mut asm) {
+	k(a, int(nativeabi.RCHeaderSize) + int(nativeabi.RCPayloadAlign) - 1)
+	b(a, wasm.OpI32Add)
+	k(a, -int(nativeabi.RCPayloadAlign))
+	b(a, wasm.OpI32And)
+}
+
+func heapTop(a mut asm) {
+	wasm.MemorySize(&a.c)
+	k(a, 16)
+	b(a, wasm.OpI32Shl)
+}
+
+func allocCode(tab int, brk uint32, live uint32) wasm.CodeBuf {
+	let mut a = newAsm()
+	lg(&a, 0)
+	roundTotal(&a)
+	ls(&a, 1)
+	lg(&a, 1)
+	k(&a, 4)
+	b(&a, wasm.OpI32ShrU)
+	ls(&a, 2)
+	wasm.Block(&a.c, wasm.BlockEmpty)
+	wasm.Block(&a.c, wasm.BlockEmpty)
+	lg(&a, 2)
+	k(&a, classes)
+	b(&a, wasm.OpI32LtU)
+	ifEmpty(&a)
+	k(&a, tab)
+	lg(&a, 2)
+	k(&a, 2)
+	b(&a, wasm.OpI32Shl)
+	b(&a, wasm.OpI32Add)
+	lt(&a, 4)
+	ld(&a, uint32(0))
+	lt(&a, 3)
+	b(&a, wasm.OpI32Eqz)
+	wasm.BrIf(&a.c, uint32(1))
+	lg(&a, 4)
+	lg(&a, 3)
+	ld(&a, uint32(0))
+	st(&a, uint32(0))
+	wasm.Br(&a.c, uint32(2))
+	wasm.Else(&a.c)
+	k(&a, tab)
+	ls(&a, 4)
+	wasm.Loop(&a.c, wasm.BlockEmpty)
+	lg(&a, 4)
+	ld(&a, uint32(0))
+	lt(&a, 3)
+	b(&a, wasm.OpI32Eqz)
+	wasm.BrIf(&a.c, uint32(2))
+	lg(&a, 3)
+	ld(&a, uint32(4))
+	lg(&a, 1)
+	b(&a, wasm.OpI32Eq)
+	ifEmpty(&a)
+	lg(&a, 4)
+	lg(&a, 3)
+	ld(&a, uint32(0))
+	st(&a, uint32(0))
+	wasm.Br(&a.c, uint32(4))
+	closeBlock(&a)
+	lg(&a, 3)
+	ls(&a, 4)
+	wasm.Br(&a.c, uint32(0))
+	closeBlock(&a)
+	closeBlock(&a)
+	closeBlock(&a)
+	wasm.GlobalGet(&a.c, brk)
+	lt(&a, 3)
+	lg(&a, 1)
+	b(&a, wasm.OpI32Add)
+	lt(&a, 5)
+	heapTop(&a)
+	b(&a, wasm.OpI32GtU)
+	ifEmpty(&a)
+	lg(&a, 5)
+	heapTop(&a)
+	b(&a, wasm.OpI32Sub)
+	k(&a, 65535)
+	b(&a, wasm.OpI32Add)
+	k(&a, 16)
+	b(&a, wasm.OpI32ShrU)
+	wasm.MemoryGrow(&a.c)
+	k(&a, -1)
+	b(&a, wasm.OpI32Eq)
+	ifEmpty(&a)
+	k(&a, 0)
+	wasm.Return(&a.c)
+	closeBlock(&a)
+	closeBlock(&a)
+	lg(&a, 5)
+	wasm.GlobalSet(&a.c, brk)
+	closeBlock(&a)
+	lg(&a, 3)
+	k(&a, 0)
+	lg(&a, 1)
+	wasm.MemoryFill(&a.c)
+	lg(&a, 3)
+	k(&a, 1)
+	st(&a, nativeabi.RCHeaderRcOff)
+	lg(&a, 3)
+	lg(&a, 0)
+	k(&a, int(nativeabi.RCCapMaxExact))
+	b(&a, wasm.OpI32LeU)
+	wasm.If(&a.c, wasm.ValI32)
+	lg(&a, 0)
+	k(&a, int(nativeabi.RCCapShift))
+	b(&a, wasm.OpI32Shl)
+	wasm.Else(&a.c)
+	lg(&a, 0)
+	k(&a, int(nativeabi.RCCapPageShift))
+	b(&a, wasm.OpI32ShrU)
+	k(&a, int(nativeabi.RCCapShift))
+	b(&a, wasm.OpI32Shl)
+	k(&a, int(nativeabi.RCFlagCapShifted))
+	b(&a, wasm.OpI32Or)
+	closeBlock(&a)
+	st(&a, nativeabi.RCHeaderFlagsOff)
+	lg(&a, 3)
+	lg(&a, 0)
+	st(&a, nativeabi.RCHeaderPayloadSizeOff)
+	wasm.GlobalGet(&a.c, live)
+	k(&a, 1)
+	b(&a, wasm.OpI32Add)
+	wasm.GlobalSet(&a.c, live)
+	lg(&a, 3)
+	k(&a, int(nativeabi.RCHeaderSize))
+	b(&a, wasm.OpI32Add)
+	a.c
+}
+
+func skipNilOrStatic(a mut asm) {
+	lg(a, 0)
+	b(a, wasm.OpI32Eqz)
+	ifEmpty(a)
+	wasm.Return(&a.c)
+	closeBlock(a)
+	lg(a, 0)
+	k(a, int(nativeabi.RCHeaderSize))
+	b(a, wasm.OpI32Sub)
+	lt(a, 1)
+	ld(a, nativeabi.RCHeaderFlagsOff)
+	k(a, int(nativeabi.RCFlagStatic))
+	b(a, wasm.OpI32And)
+	ifEmpty(a)
+	wasm.Return(&a.c)
+	closeBlock(a)
+}
+
+func dupCode() wasm.CodeBuf {
+	let mut a = newAsm()
+	skipNilOrStatic(&a)
+	lg(&a, 1)
+	lg(&a, 1)
+	ld(&a, nativeabi.RCHeaderRcOff)
+	k(&a, 1)
+	b(&a, wasm.OpI32Add)
+	st(&a, nativeabi.RCHeaderRcOff)
+	a.c
+}
+
+func dropCode(tab int, live uint32) wasm.CodeBuf {
+	let mut a = newAsm()
+	skipNilOrStatic(&a)
+	lg(&a, 1)
+	ld(&a, nativeabi.RCHeaderRcOff)
+	k(&a, 1)
+	b(&a, wasm.OpI32Sub)
+	lt(&a, 2)
+	ifEmpty(&a)
+	lg(&a, 1)
+	lg(&a, 2)
+	st(&a, nativeabi.RCHeaderRcOff)
+	wasm.Return(&a.c)
+	closeBlock(&a)
+	lg(&a, 1)
+	ld(&a, nativeabi.RCHeaderPayloadSizeOff)
+	roundTotal(&a)
+	lt(&a, 3)
+	k(&a, 4)
+	b(&a, wasm.OpI32ShrU)
+	lt(&a, 4)
+	k(&a, classes)
+	b(&a, wasm.OpI32LtU)
+	wasm.If(&a.c, wasm.ValI32)
+	k(&a, tab)
+	lg(&a, 4)
+	k(&a, 2)
+	b(&a, wasm.OpI32Shl)
+	b(&a, wasm.OpI32Add)
+	wasm.Else(&a.c)
+	lg(&a, 1)
+	lg(&a, 3)
+	st(&a, uint32(4))
+	k(&a, tab)
+	closeBlock(&a)
+	ls(&a, 4)
+	lg(&a, 1)
+	lg(&a, 4)
+	ld(&a, uint32(0))
+	st(&a, uint32(0))
+	lg(&a, 4)
+	lg(&a, 1)
+	st(&a, uint32(0))
+	wasm.GlobalGet(&a.c, live)
+	k(&a, 1)
+	b(&a, wasm.OpI32Sub)
+	wasm.GlobalSet(&a.c, live)
+	a.c
+}
+
+func liveCode(live uint32) wasm.CodeBuf {
+	let mut a = newAsm()
+	wasm.GlobalGet(&a.c, live)
+	a.c
+}
+
+func i32s(n int) []byte {
+	let mut out = []byte{}
+	for _ in 0..n {
+		out = out.Append(wasm.ValI32)
+	}
+	out
+}
+
+// addRuntime adds the heap runtime to m, its free-list table at heapBase
+// (16-aligned) and its blocks above it: alloc(payload) gives a zeroed
+// payload behind compiler/nativeabi's 16-byte RC header (count 1, the
+// capacity encoded in the flags as nativert's rc_encode_flags does, the
+// payload size), or 0 when memory cannot grow; dup and drop count as
+// ergo_rc_dup and ergo_rc_drop do (nil and a static block untouched), and
+// a drop to zero frees the block into the free list of its size class
+// (16 bytes each, up to 1 KiB; larger blocks share one list and are
+// reused at an equal size); live is the count of blocks allocated and
+// not freed.
+func addRuntime(m mut wasm.Module, heapBase int) rtFuncs fails wasm.WasmError {
+	let brk = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(heapBase + tableBytes)))
+	let live = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(0)))
+	let one = m.InternType(i32s(1), i32s(1))
+	let sink = m.InternType(i32s(1), []byte{})
+	let count = m.InternType([]byte{}, i32s(1))
+	let alloc = try m.AddFunc(one, i32s(5), allocCode(heapBase, brk, live))
+	let dup = try m.AddFunc(sink, i32s(1), dupCode())
+	let drop = try m.AddFunc(sink, i32s(4), dropCode(heapBase, live))
+	let lv = try m.AddFunc(count, []byte{}, liveCode(live))
+	rtFuncs{alloc: alloc, dup: dup, drop: drop, live: lv}
+}
+
+// Runtime is the heap runtime alone, as a module that exports its memory
+// (at most maxPages pages of 64 KiB) and alloc, dup, drop and live: the
+// module its laws drive and its size is measured by.
+func Runtime(maxPages uint32) wasm.Module fails wasm.WasmError {
+	let mut m = wasm.NewModule()
+	let mem = m.AddMemoryBounded(uint32(1), maxPages)
+	m.AddExportMem("memory", mem)
+	let r = try addRuntime(&m, stackLimit)
+	m.AddExportFunc("alloc", r.alloc)
+	m.AddExportFunc("dup", r.dup)
+	m.AddExportFunc("drop", r.drop)
+	m.AddExportFunc("live", r.live)
+	m
+}

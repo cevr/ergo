@@ -57,7 +57,7 @@
       "origin": "wf10 PROPERTY-TESTING P5",
       "file": "examples/tally-board/board/board.ergo",
       "decl": "Step",
-      "from": "\tcase RouteOpen as x:\n\t\tif !HasItem(s.Items, x.ID) {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Selected: option.None}}\n\t\t}\n",
+      "from": "\tcase RouteOpen as x:\n\t\tif !slices.Contains(s.Items, x.ID) {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Selected: option.None}}\n\t\t}\n",
       "to": "\tcase RouteOpen as x:\n\t\tif false {\n\t\t\treturn machines.Enter[Board]{Next: Board{..s, Selected: option.None}}\n\t\t}\n",
       "rule": "Navigating back to a deleted item route clears selection instead of selecting a missing item (law Explored: selected-exists).",
       "anchor": {

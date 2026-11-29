@@ -73,6 +73,12 @@ type NoticeTakeRequest = apiapi.NoticeTakeRequest
 
 type NoticeAckRequest = apiapi.NoticeAckRequest
 
+type UnitRunRequest = apiapi.UnitRunRequest
+
+type HoldDownRequest = apiapi.HoldDownRequest
+
+type HoldReleaseRequest = apiapi.HoldReleaseRequest
+
 type ContextMeterRequest = apiapi.ContextMeterRequest
 
 type PoolViewRequest = apiapi.PoolViewRequest
@@ -964,6 +970,47 @@ func exactApiPoolAccountView(v api.PoolAccountView) fails rpc.Unrepresentable {
 	exactInt64(v.LimitedUntilMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limitedUntilMs", u)
+	}
+}
+
+func exactApiUnitRunOutput(v api.UnitRunOutput) fails rpc.Unrepresentable {
+	exactApiUnitRunStatus(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactApiUnitRunStatus(v api.UnitRunStatus) fails rpc.Unrepresentable {
+	match v {
+	case api.UnitRunEnded as x:
+		exactMemoryUnitOutcome(x.Outcome) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("outcome", u)
+		}
+	case api.UnitRunHeld as x:
+		exactInt64(x.SinceMs) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("sinceMs", u)
+		}
+	}
+}
+
+func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
+	match v {
+	case memory.UnitReady:
+	case memory.UnitBlocked:
+	case memory.UnitCheckFailed as x:
+		exactInt(x.Exit) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("exit", u)
+		}
+	}
+}
+
+func exactApiHoldOutput(v api.HoldOutput) fails rpc.Unrepresentable {
+	exactInt64(v.SinceMs) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("sinceMs", u)
 	}
 }
 

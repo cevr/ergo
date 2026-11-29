@@ -11,6 +11,7 @@ type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Z
 func Len(t Tree) int { len(t.Kind) }
 
 // ViewOf is row id of t as a Node.
+// ergo-lint-disable-next-line duplicate-func -- the forms benchmark times a same-package ViewOf (viewlocal) against view.ViewOf across a package (viewcross); the local copy is the measured case
 func ViewOf(t Tree, id int) Node {
 	let a = t.A[id]
 	let b = t.B[id]
@@ -35,7 +36,7 @@ func Build(rows int) Tree {
 	let mut b = []int{}
 	let mut extra = []int{}
 	for i in 0..rows {
-		kind = kind.Append((i * 7 + i / 5) % 5)
+		kind = kind.Append((i*7 + i/5) % 5)
 		a = a.Append(i % 97)
 		b = b.Append(i % 31)
 		extra = extra.Append(i % 3)

@@ -1,5 +1,6 @@
 // The printers: a tree as toml-test's tagged JSON, and as TOML.
 
+import text
 import math
 import slices
 import strconv
@@ -151,7 +152,7 @@ func Print(t Value) string {
 law PrintParsesBack(seed int) {
 	for v in Samples(seed) {
 		let back = Parse(Print(v)) catch {
-		case Malformed, Duplicate, Clash:
+		case text.Malformed, Duplicate, Clash:
 			return false
 		}
 		if Tagged(back) != Tagged(v) {

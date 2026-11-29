@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/git/oid
 import option
 import slices
 
@@ -7,16 +8,6 @@ func hexDigitLower(n int) byte {
 	} else {
 		byte('a') + byte(n-10)
 	}
-}
-
-func parseLowerHexNibble(b byte) int {
-	if b >= byte('0') && b <= byte('9') {
-		return int(b - byte('0'))
-	}
-	if b >= byte('a') && b <= byte('f') {
-		return 10 + int(b-byte('a'))
-	}
-	-1
 }
 
 func appendHex4(out []byte, n int) []byte {
@@ -75,10 +66,10 @@ func DecodeOnePkt(raw []byte, offset int) (Packet, int) fails InvalidPktLine | U
 	if total-offset < 4 {
 		return UnexpectedEOF{Offset: offset, Expected: 4, Got: total - offset}
 	}
-	let d0 = parseLowerHexNibble(raw[offset])
-	let d1 = parseLowerHexNibble(raw[offset+1])
-	let d2 = parseLowerHexNibble(raw[offset+2])
-	let d3 = parseLowerHexNibble(raw[offset+3])
+	let d0 = oid.HexDigit(raw[offset])
+	let d1 = oid.HexDigit(raw[offset+1])
+	let d2 = oid.HexDigit(raw[offset+2])
+	let d3 = oid.HexDigit(raw[offset+3])
 	if d0 < 0 || d1 < 0 || d2 < 0 || d3 < 0 {
 		return InvalidPktLine{Offset: offset, Reason: "invalid lowercase hex pkt-line length"}
 	}

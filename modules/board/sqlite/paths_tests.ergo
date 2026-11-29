@@ -27,29 +27,15 @@ type BoardSqlOpenErr { Why string }
 
 type BoardSqlDriveErr { Why string }
 
-func bsAdminCaller() board.Caller {
-	board.Caller{
-		Principal:       "google:admin",
-		Profile:         "",
-		Role:            board.Admin,
-		Kind:            board.Person,
-		Email:           "admin@example.com",
-		Narrowed:        false,
-		NarrowedCan:     Map[string, []board.Permission]{},
-		NarrowedProfile: "",
-		NarrowedBoards:  []string{},
-	}
-}
-
 func bsAlphaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: bsAdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.AdminCaller(), Limit: 20}
 }
 
 func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 	match cmd {
 	case bsPostAlpha:
 		board.PostMessage{
-			Caller:         bsAdminCaller(),
+			Caller:         board.AdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "alpha roadmap \(step)",
@@ -60,7 +46,7 @@ func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 		}
 	case bsStaleCommit, bsReopen:
 		board.PostMessage{
-			Caller:         bsAdminCaller(),
+			Caller:         board.AdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "stale attempt \(step)",
@@ -71,36 +57,11 @@ func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 		}
 	case bsDeleteFirst:
 		board.DeleteMessage{
-			Caller:     bsAdminCaller(),
+			Caller:     board.AdminCaller(),
 			Board:      board.DefaultBoard,
 			ID:         "msg_1",
 			IfRevision: 0,
 		}
-	}
-}
-
-func bsCountSearch(st board.State, q board.SearchQuery) int {
-	let gs = match st.Grants.Get(board.DefaultBoard) {
-	case option.Some[[]board.Grant] as xs:
-		xs.Value
-	case option.None:
-		[]board.Grant{}
-	}
-	let mut n = 0
-	for _, m in st.Messages {
-		if board.MatchesSearchQuery(gs, m, q) {
-			n = n + 1
-		}
-	}
-	n
-}
-
-func bsMsg1Active(st board.State) bool {
-	match st.Messages.Get("msg_1") {
-	case option.Some[board.Message] as m:
-		!m.Value.Deleted
-	case option.None:
-		false
 	}
 }
 
@@ -130,7 +91,7 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 }
 
 func bsFold(ops []bsCmd) (board.State, int) {
-	let mut st = board.InitialState([]board.Principal{defaultAdmin()}, 0)
+	let mut st = board.InitialState([]board.Principal{board.DefaultAdmin()}, 0)
 	let mut head = 0
 	for i, op in ops {
 		let (ns, nh, _) = bsApplyModel(st, head, op, i+1)
@@ -143,8 +104,8 @@ func bsFold(ops []bsCmd) (board.State, int) {
 func bsObsOf(st board.State, head int) bsObs {
 	bsObs{
 		Head:       head,
-		AlphaHits:  bsCountSearch(st, bsAlphaQuery()),
-		ActiveMsg1: bsMsg1Active(st),
+		AlphaHits:  board.SearchCount(st, bsAlphaQuery()),
+		ActiveMsg1: board.MessageLive(st, "msg_1"),
 	}
 }
 
@@ -229,7 +190,7 @@ func bsObserveLive(st Store) bsObs fails BoardSqlDriveErr {
 	bsObs{
 		Head:       evts.Len(),
 		AlphaHits:  alpha.Len(),
-		ActiveMsg1: bsMsg1Active(snap),
+		ActiveMsg1: board.MessageLive(snap, "msg_1"),
 	}
 }
 
@@ -295,7 +256,7 @@ type BoardSQLitePathProvider {} implements BoardSQLitePaths
 
 func OpenSession(_ BoardSQLitePathProvider) int fails BoardSqlOpenErr needs go.Foreign {
 	let suite = NewFileSuite()
-	let st = OpenAt(suite, "paths", []board.Principal{defaultAdmin()}, 0) catch {
+	let st = OpenAt(suite, "paths", []board.Principal{board.DefaultAdmin()}, 0) catch {
 	case board.StoreFailed as e:
 		CleanUp(suite)
 		return BoardSqlOpenErr{Why: e.Reason}
@@ -334,7 +295,7 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 	match cmd {
 	case bsReopen:
 		CloseHandles(slot.suite)
-		let reopened = OpenAt(slot.suite, "paths", []board.Principal{defaultAdmin()}, 0) catch {
+		let reopened = OpenAt(slot.suite, "paths", []board.Principal{board.DefaultAdmin()}, 0) catch {
 		case board.StoreFailed as e:
 			return BoardSqlDriveErr{Why: "reopen failed: \(e.Reason)"}
 		}

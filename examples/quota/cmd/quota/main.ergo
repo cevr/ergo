@@ -99,7 +99,7 @@ test JournalRemembers {
 }
 
 test RefusalsExit {
-	let d = try memory.Files(Map[string, string]{"bad.journal": "open\thome\t0\n"})
+	let d = try fstest.MemoryWith(Map[string, string]{"bad.journal": "open\thome\t0\n"})
 	assert session([]string{"-journal", "bad.journal"}, "open logs\nvolumes\n", d) == "exit 1: quota: bad.journal:1: home is not a quoted word"
 	assert session([]string{}, "open\n", d) == "exit 2: quota: line 1: open is not open VOL [OVERCOMMIT], grant KEY VOL SIZE, reclaim KEY VOL SIZE, move KEY FROM TO SIZE, size VOL or volumes"
 	assert session([]string{"-h"}, "", d) == flag.UsageText(Set())

@@ -1,9 +1,10 @@
+import bits
 import filepath
 import fs
+import github.com/cevr/ergo/modules/git/oid
 import hex
 import option
 import slices
-import github.com/cevr/ergo/modules/git/oid
 
 func verifyIndexChecksum(format oid.Format, raw []byte) oid.OID fails Truncated | ChecksumMismatch {
 	let hashLen = oid.ByteLen(format)
@@ -122,13 +123,13 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 	if raw[0] != byte('D') || raw[1] != byte('I') || raw[2] != byte('R') || raw[3] != byte('C') {
 		return BadMagic{Reason: "missing DIRC index signature"}
 	}
-	let ver = readU32BE(raw, 4)
+	let ver = bits.Uint32BE(raw, 4)
 	if ver != uint32(2) && ver != uint32(3) && ver != uint32(4) {
 		return UnsupportedVersion{Version: ver}
 	}
 	let checksum = try verifyIndexChecksum(format, raw)
 	let bodyEnd = raw.Len() - hashLen
-	let entryCount = int(readU32BE(raw, 8))
+	let entryCount = int(bits.Uint32BE(raw, 8))
 
 	let mut entries = slices.WithCapacity[Entry](entryCount)
 	let mut pos = 12
@@ -139,16 +140,16 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 		if pos+fixedLen > bodyEnd {
 			return Truncated{Expected: pos + fixedLen, Got: bodyEnd}
 		}
-		let ctimeSec = readU32BE(raw, pos)
-		let ctimeNsec = readU32BE(raw, pos+4)
-		let mtimeSec = readU32BE(raw, pos+8)
-		let mtimeNsec = readU32BE(raw, pos+12)
-		let dev = readU32BE(raw, pos+16)
-		let ino = readU32BE(raw, pos+20)
-		let mode = readU32BE(raw, pos+24)
-		let uid = readU32BE(raw, pos+28)
-		let gid = readU32BE(raw, pos+32)
-		let fileSize = readU32BE(raw, pos+36)
+		let ctimeSec = bits.Uint32BE(raw, pos)
+		let ctimeNsec = bits.Uint32BE(raw, pos+4)
+		let mtimeSec = bits.Uint32BE(raw, pos+8)
+		let mtimeNsec = bits.Uint32BE(raw, pos+12)
+		let dev = bits.Uint32BE(raw, pos+16)
+		let ino = bits.Uint32BE(raw, pos+20)
+		let mode = bits.Uint32BE(raw, pos+24)
+		let uid = bits.Uint32BE(raw, pos+28)
+		let gid = bits.Uint32BE(raw, pos+32)
+		let fileSize = bits.Uint32BE(raw, pos+36)
 		let id = oid.FromBytes(format, raw[pos+40:pos+40+hashLen]) catch {
 		case oid.WrongLength:
 			oid.Zero(format)
@@ -252,7 +253,7 @@ func Parse(format oid.Format, raw []byte) Index fails BadMagic | UnsupportedVers
 			return Truncated{Expected: pos + 8, Got: bodyEnd}
 		}
 		let sig = raw[pos : pos+4].Text()
-		let extLen = int(readU32BE(raw, pos+4))
+		let extLen = int(bits.Uint32BE(raw, pos+4))
 		pos = pos + 8
 		if extLen < 0 || pos+extLen > bodyEnd {
 			return Truncated{Expected: pos + extLen, Got: bodyEnd}

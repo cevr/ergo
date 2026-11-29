@@ -53,6 +53,35 @@ law GlobalsStopAtTheCommand(flags []bool, short bool, after []bool) {
 	GlobalsOf(args) == Globals{JSON: asJSON, Yes: yes, Rest: rest}
 }
 
+// JSONFirst is args with the first --json (or -json) after the first word
+// moved to the front, so a JSON request written after the command reads
+// as the global flag GlobalsOf takes. Words from a "--" on are left as
+// they are, and args with no such flag is unchanged.
+func JSONFirst(args []string) []string {
+	for i, a in args {
+		if a == "--" {
+			return args
+		}
+		if i > 0 && (a == "--json" || a == "-json") {
+			return []string{a}.Concat(args[0:i]).Concat(args[i+1:])
+		}
+	}
+	args
+}
+
+// JSONFirstMakesTheFlagGlobal: a --json after the command becomes the
+// global flag and the command keeps its other words in order; after a
+// "--" it stays a word.
+law JSONFirstMakesTheFlagGlobal(words []bool) {
+	let mut rest = []string{"cmd"}
+	for w in words {
+		rest = rest.Append(if w { "x" } else { "y" })
+	}
+	let moved = GlobalsOf(JSONFirst(rest.Append("--json")))
+	let kept = JSONFirst([]string{"cmd", "--", "--json"})
+	moved == Globals{JSON: true, Yes: false, Rest: rest} && kept == []string{"cmd", "--", "--json"} && JSONFirst(rest) == rest
+}
+
 // OutLine is s as a line of output: nothing for an empty s.
 func OutLine(s string) string {
 	if s == "" {

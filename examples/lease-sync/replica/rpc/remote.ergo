@@ -6,7 +6,7 @@
 // Unavailable, which the loops retry by a Schedule (replica.Send,
 // replica.Fetch); a typed failure crosses rpc as its tagged JSON.
 
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/replica
 import lease-sync/replica/server
 import rpc

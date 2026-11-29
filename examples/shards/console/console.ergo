@@ -86,12 +86,6 @@ func Parse(line string) Command {
 	}
 }
 
-// Fixed is hundredths as d.cc.
-func Fixed(n int) string {
-	let c = n % 100
-	"\(n / 100).\(if c < 10 { "0" } else { "" })\(c)"
-}
-
 func refs(rs []shards.Ref) string {
 	let mut ids = []string{}
 	for r in rs {
@@ -105,13 +99,13 @@ func Show(s shards.Job) string {
 	match s {
 	case shards.Staging as b:
 		let note = if b.Note == "" { "" } else { " (\(b.Note))" }
-		"staging: \(b.Parts.Len()) parts, \(Fixed(shards.Total(b.Parts)))\(note)"
+		"staging: \(b.Parts.Len()) parts, \(strconv.FormatScaled(shards.Total(b.Parts), 2))\(note)"
 	case shards.Writing as p:
-		"writing \(Fixed(shards.Total(p.Parts))) to \(p.Shares.Len()) shares"
+		"writing \(strconv.FormatScaled(shards.Total(p.Parts), 2)) to \(p.Shares.Len()) shares"
 	case shards.RollingBack as v:
 		"erasing \(refs(v.Refs))"
 	case shards.Summary as r:
-		"summary: \(Fixed(shards.Total(r.Parts))) written to \(refs(r.Refs))"
+		"summary: \(strconv.FormatScaled(shards.Total(r.Parts), 2)) written to \(refs(r.Refs))"
 	}
 }
 
@@ -119,7 +113,7 @@ func Show(s shards.Job) string {
 func Told(r shards.Result) string {
 	match r {
 	case shards.Stored as s:
-		"stored: \(Fixed(s.Total)) (\(refs(s.Refs)))"
+		"stored: \(strconv.FormatScaled(s.Total, 2)) (\(refs(s.Refs)))"
 	case shards.Cancelled:
 		"cancelled"
 	}

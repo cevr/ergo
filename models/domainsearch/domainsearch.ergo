@@ -1,3 +1,5 @@
+import slices
+
 // The package domainsearch is the design model of the search loop of the
 // domain-search port (corpus-wave plan.md section 20), checked by
 // `ergo test models/domainsearch`: a breadth-first search of every state in
@@ -152,18 +154,6 @@ func reqIx(r Req) int {
 	}
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func maxInt(a int, b int) int {
 	if a > b {
 		return a
@@ -212,7 +202,7 @@ func read(m int, w World) Option[World] {
 		// RenewOnHit: the hit counts as a new fetch.
 		let mut at = w.CAt
 		if m == RenewOnHitMutant {
-			at = setInt(at, q, w.Clock)
+			at = slices.With(at, q, w.Clock)
 		}
 		return Some[World]{Value: World{
 			..w,
@@ -220,7 +210,7 @@ func read(m int, w World) Option[World] {
 			Shown:      w.CVer[q],
 			ShownLabel: q,
 			ShownAge:   w.Clock - w.CFetched[q],
-			Best:       setInt(w.Best, q, maxInt(w.Best[q], w.CVer[q])),
+			Best:       slices.With(w.Best, q, maxInt(w.Best[q], w.CVer[q])),
 			Hit:        true,
 		}}
 	}
@@ -234,11 +224,11 @@ func read(m int, w World) Option[World] {
 	Some[World]{Value: World{
 		..w,
 		NextReq:    r + 1,
-		Req:        setInt(w.Req, r, Flying),
-		ReqLabel:   setInt(w.ReqLabel, r, q),
-		ReqGen:     setInt(w.ReqGen, r, w.Gen),
-		CKind:      setInt(w.CKind, q, Pending),
-		CReq:       setInt(w.CReq, q, r),
+		Req:        slices.With(w.Req, r, Flying),
+		ReqLabel:   slices.With(w.ReqLabel, r, q),
+		ReqGen:     slices.With(w.ReqGen, r, w.Gen),
+		CKind:      slices.With(w.CKind, q, Pending),
+		CReq:       slices.With(w.CReq, q, r),
 		Shown:      -1,
 		ShownLabel: -1,
 		ShownAge:   0,
@@ -272,10 +262,10 @@ func next(m int, w World, a Act) Option[World] {
 		let mut wasted = w.Wasted
 		for i, st in w.Req {
 			if st == Flying {
-				req = setInt(req, i, CutFlying)
+				req = slices.With(req, i, CutFlying)
 			}
 			if st == Served {
-				req = setInt(req, i, CutServed)
+				req = slices.With(req, i, CutServed)
 			}
 			if st != Free && w.ReqGen[i] == w.Gen && w.Clock-w.TypedAt < Debounce {
 				wasted = true
@@ -285,7 +275,7 @@ func next(m int, w World, a Act) Option[World] {
 		if m != KeepPendingMutant {
 			for i, k in w.CKind {
 				if k == Pending {
-					kind = setInt(kind, i, Empty)
+					kind = slices.With(kind, i, Empty)
 				}
 			}
 		}
@@ -319,10 +309,10 @@ func next(m int, w World, a Act) Option[World] {
 		// The server answers with the data it holds now.
 		let i = reqIx(s.R)
 		if w.Req[i] == Flying {
-			return Some[World]{Value: World{..w, Req: setInt(w.Req, i, Served), ReqVer: setInt(w.ReqVer, i, w.Server)}}
+			return Some[World]{Value: World{..w, Req: slices.With(w.Req, i, Served), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
 		}
 		if w.Req[i] == CutFlying {
-			return Some[World]{Value: World{..w, Req: setInt(w.Req, i, CutServed), ReqVer: setInt(w.ReqVer, i, w.Server)}}
+			return Some[World]{Value: World{..w, Req: slices.With(w.Req, i, CutServed), ReqVer: slices.With(w.ReqVer, i, w.Server)}}
 		}
 		None
 	case Deliver as d:
@@ -344,26 +334,26 @@ func next(m int, w World, a Act) Option[World] {
 			accept = true
 			show = true
 		}
-		let done = setInt(w.Req, i, Delivered)
+		let done = slices.With(w.Req, i, Delivered)
 		if !accept {
 			return Some[World]{Value: World{..w, Req: done, Dropped: true}}
 		}
 		// The entry settles; the cache holds Capacity settled entries, so
 		// the other label's settled entry goes.
-		let mut kind = setInt(w.CKind, l, Settled)
+		let mut kind = slices.With(w.CKind, l, Settled)
 		let mut evicted = w.Evicted
 		let other = 1 - l
 		if Capacity < 2 && kind[other] == Settled {
-			kind = setInt(kind, other, Empty)
+			kind = slices.With(kind, other, Empty)
 			evicted = true
 		}
 		let n = World{
 			..w,
 			Req:      done,
 			CKind:    kind,
-			CVer:     setInt(w.CVer, l, w.ReqVer[i]),
-			CAt:      setInt(w.CAt, l, w.Clock),
-			CFetched: setInt(w.CFetched, l, w.Clock),
+			CVer:     slices.With(w.CVer, l, w.ReqVer[i]),
+			CAt:      slices.With(w.CAt, l, w.Clock),
+			CFetched: slices.With(w.CFetched, l, w.Clock),
 			Evicted:  evicted,
 		}
 		if !show {
@@ -374,7 +364,7 @@ func next(m int, w World, a Act) Option[World] {
 			Shown:      w.ReqVer[i],
 			ShownLabel: l,
 			ShownAge:   0,
-			Best:       setInt(w.Best, l, maxInt(w.Best[l], w.ReqVer[i])),
+			Best:       slices.With(w.Best, l, maxInt(w.Best[l], w.ReqVer[i])),
 		}}
 	case Tick:
 		if w.Clock >= MaxClock {

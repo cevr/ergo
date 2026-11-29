@@ -8,20 +8,11 @@ import machines
 import maps
 import option
 import slices
-import strings
 import testing
 
 type jwApiState {
 	runs Map[int, job.Run],
 	last int,
-}
-
-func jwSnapList(js []jobs.Job) string {
-	let mut parts = []string{}
-	for j in js {
-		parts = parts.Append("\(j.ID):\(j.Name):\(jobs.Rank(j.State))")
-	}
-	strings.Join(parts, ",")
 }
 
 func jwStateSnap(st jwApiState) string {
@@ -33,7 +24,7 @@ func jwStateSnap(st jwApiState) string {
 		case option.None:
 		}
 	}
-	jwSnapList(out)
+	jobs.Summary(out)
 }
 
 func jwFoldStep(st jwApiState, req jobsapi.Request) (jwApiState, jobsapi.Outcome) {
@@ -139,7 +130,7 @@ law ExploreJobsWebTransports(seed int) {
 			Fold: func(cur string, req jobsapi.Request) (string, jobsapi.Outcome) {
 				let _ = cur
 				let out = with context { jobs.Jobs: refMem } { jobsapi.Call(req) }
-				(jwSnapList(refMem.List()), out)
+				(jobs.Summary(refMem.List()), out)
 			},
 		}
 		let runners = []testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
@@ -148,7 +139,7 @@ law ExploreJobsWebTransports(seed int) {
 				Carry: func(c jobsapi.Request) jobsapi.Outcome fails testing.Refused {
 					with context { jobs.Jobs: hubMem } { jobsapi.Call(c) }
 				},
-				Snap: func() string { jwSnapList(hubMem.List()) },
+				Snap: func() string { jobs.Summary(hubMem.List()) },
 			},
 			testing.TransportRunner[jobsapi.Request, jobsapi.Outcome, string]{
 				Name:  "rpc",
@@ -157,7 +148,7 @@ law ExploreJobsWebTransports(seed int) {
 						with context { jobs.Jobs: rpcMem } { jobsapi.Call(r) }
 					})
 				},
-				Snap: func() string { jwSnapList(rpcMem.List()) },
+				Snap: func() string { jobs.Summary(rpcMem.List()) },
 			},
 		}
 		testing.ExploreTransports(model, runners, 6) catch {

@@ -85,7 +85,7 @@ func played(site Site, lines []string, first int, n int, clock time.Manual, stat
 	let mut shown = []string{}
 	io.Console.Println("> seed \(n)")
 	if !last {
-		shown = show(shown, View(&h))
+		shown = ui.PrintChanges(shown, View(&h))
 	}
 	for i in first..lines.Len() {
 		let line = strings.TrimSpace(lines[i])
@@ -134,14 +134,14 @@ func played(site Site, lines []string, first int, n int, clock time.Manual, stat
 			io.Console.Println("  ? " + missing)
 		}
 		if !last {
-			shown = show(shown, View(&h))
+			shown = ui.PrintChanges(shown, View(&h))
 		}
 		if stats {
 			io.Console.Println("  stats: \(ui.CountsLine(counts)); \(h.Frames() - framesBefore) frames")
 		}
 	}
 	if last {
-		let _ = show([]string{}, View(&h))
+		let _ = ui.PrintChanges([]string{}, View(&h))
 	}
 	io.Console.Println("> stop")
 	0
@@ -271,41 +271,6 @@ func actsOf(line string) []Step fails Bad {
 	case _:
 		Bad{Why: "unknown word \(words[0])"}
 	}
-}
-
-// show prints the lines of now whose part (the words before the first
-// ": ") was absent from shown or read otherwise, and names the parts of
-// shown that are gone; it is now.
-func show(shown []string, now []string) []string needs io.Console {
-	for l in now {
-		let mut same = false
-		for s in shown {
-			if s == l {
-				same = true
-			}
-		}
-		if !same {
-			io.Console.Println("  " + l)
-		}
-	}
-	for s in shown {
-		let part = partOf(s)
-		let mut kept = false
-		for l in now {
-			if partOf(l) == part {
-				kept = true
-			}
-		}
-		if !kept {
-			io.Console.Println("  \(part): gone")
-		}
-	}
-	now
-}
-
-func partOf(l string) string {
-	let i = strings.Index(l, ": ")
-	if i < 0 { l } else { l[0:i] }
 }
 
 // whole is v to the nearest whole number. Positions are shown whole, so

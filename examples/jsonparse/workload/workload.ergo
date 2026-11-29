@@ -4,6 +4,7 @@
 // array, so the parser's every path runs. The seed draws the values, so
 // two seeds give two documents of one shape.
 
+import text
 import rand
 import strings
 import jsonparse/json
@@ -21,7 +22,7 @@ func Document(seed int, n int) string {
 // time the parse of a document and not a failure at its first string.
 law DocumentIsJSON(seed int) {
 	let _ = json.Parse(Document(seed, 20)) catch {
-	case json.Malformed:
+	case text.Malformed:
 		return false
 	}
 	true

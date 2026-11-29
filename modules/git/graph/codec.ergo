@@ -1,32 +1,17 @@
+import bits
+import github.com/cevr/ergo/modules/git/oid
 import hex
 import option
 import slices
-import github.com/cevr/ergo/modules/git/oid
-
-func readU32BE(b []byte, off int) uint32 {
-		(uint32(b[off]) << uint32(24)) |
-		(uint32(b[off+1]) << uint32(16)) |
-		(uint32(b[off+2]) << uint32(8)) |
-		uint32(b[off+3])
-}
 
 func readU64BE(b []byte, off int) uint64 {
-	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
+	(uint64(bits.Uint32BE(b, off)) << uint64(32)) | uint64(bits.Uint32BE(b, off+4))
 }
 
 type chunkSpan {
 	id    string,
 	start int,
 	end   int,
-}
-
-func findChunk(chunks []chunkSpan, id string) option.Option[chunkSpan] {
-	for c in chunks {
-		if c.id == id {
-			return option.Some[chunkSpan]{Value: c}
-		}
-	}
-	option.None
 }
 
 func decodeParents(p1 uint32, p2 uint32, edgeChunk []byte) []uint32 fails CorruptChunk {
@@ -48,7 +33,7 @@ func decodeParents(p1 uint32, p2 uint32, edgeChunk []byte) []uint32 fails Corrup
 		if idx < 0 || idx >= edgeCount {
 			return CorruptChunk{ChunkID: "EDGE", Reason: "extra parent edge index out of bounds"}
 		}
-		let val = readU32BE(edgeChunk, idx*4)
+		let val = bits.Uint32BE(edgeChunk, idx*4)
 		out = out.Append(val & uint32(0x7fffffff))
 		if (val & extraMask) != uint32(0) {
 			break
@@ -131,7 +116,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		chunks = chunks.Append(chunkSpan{id: ids[i], start: int(offs[i]), end: int(offs[i+1])})
 	}
 
-	let oidfSpan = match findChunk(chunks, "OIDF") {
+	let oidfSpan = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "OIDF" }) {
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
@@ -143,7 +128,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	let mut fanout = slices.WithCapacity[uint32](256)
 	let mut prevFan = uint32(0)
 	for i in 0..256 {
-		let cur = readU32BE(raw, oidfSpan.start+i*4)
+		let cur = bits.Uint32BE(raw, oidfSpan.start+i*4)
 		if i > 0 && cur < prevFan {
 			return CorruptChunk{ChunkID: "OIDF", Reason: "non-monotonic OIDF fanout"}
 		}
@@ -152,7 +137,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	}
 	let n = int(fanout[255])
 
-	let oidlSpan = match findChunk(chunks, "OIDL") {
+	let oidlSpan = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "OIDL" }) {
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
@@ -162,7 +147,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		return CorruptChunk{ChunkID: "OIDL", Reason: "OIDL chunk length mismatch"}
 	}
 
-	let cdatSpan = match findChunk(chunks, "CDAT") {
+	let cdatSpan = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "CDAT" }) {
 	case option.Some[chunkSpan] as s:
 		s.Value
 	case option.None:
@@ -173,7 +158,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		return CorruptChunk{ChunkID: "CDAT", Reason: "CDAT chunk length mismatch"}
 	}
 
-	let edgeBytes = match findChunk(chunks, "EDGE") {
+	let edgeBytes = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "EDGE" }) {
 	case option.Some[chunkSpan] as s:
 		raw[s.Value.start:s.Value.end]
 	case option.None:
@@ -182,7 +167,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 
 	let mut baseHashes = slices.WithCapacity[oid.OID](baseCount)
 	if baseCount > 0 {
-		let baseSpan = match findChunk(chunks, "BASE") {
+		let baseSpan = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "BASE" }) {
 		case option.Some[chunkSpan] as s:
 			s.Value
 		case option.None:
@@ -203,7 +188,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 
 	let mut hasGdat = false
 	let mut gdatBytes = []byte{}
-	match findChunk(chunks, "GDAT") {
+	match slices.Find(chunks, func(c chunkSpan) bool { c.id == "GDAT" }) {
 	case option.Some[chunkSpan] as s:
 		if s.Value.end-s.Value.start != n*4 {
 			return CorruptChunk{ChunkID: "GDAT", Reason: "GDAT chunk length mismatch"}
@@ -212,7 +197,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		gdatBytes = raw[s.Value.start:s.Value.end]
 	case option.None:
 	}
-	let gdovBytes = match findChunk(chunks, "GDOV") {
+	let gdovBytes = match slices.Find(chunks, func(c chunkSpan) bool { c.id == "GDOV" }) {
 	case option.Some[chunkSpan] as s:
 		if (s.Value.end-s.Value.start)%8 != 0 {
 			return CorruptChunk{ChunkID: "GDOV", Reason: "GDOV chunk length not multiple of 8"}
@@ -226,9 +211,9 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 	let mut bloomSettings = BloomSettings{HashVersion: uint32(0), NumHashes: uint32(0), BitsPerEntry: uint32(0)}
 	let mut bidxBytes = []byte{}
 	let mut bdatData = []byte{}
-	match findChunk(chunks, "BIDX") {
+	match slices.Find(chunks, func(c chunkSpan) bool { c.id == "BIDX" }) {
 	case option.Some[chunkSpan] as bi:
-		match findChunk(chunks, "BDAT") {
+		match slices.Find(chunks, func(c chunkSpan) bool { c.id == "BDAT" }) {
 		case option.Some[chunkSpan] as bd:
 			if bi.Value.end-bi.Value.start != n*4 {
 				return CorruptChunk{ChunkID: "BIDX", Reason: "BIDX chunk length mismatch"}
@@ -238,9 +223,9 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 			}
 			hasBloom = true
 			bloomSettings = BloomSettings{
-				HashVersion:  readU32BE(raw, bd.Value.start),
-				NumHashes:    readU32BE(raw, bd.Value.start+4),
-				BitsPerEntry: readU32BE(raw, bd.Value.start+8),
+				HashVersion:  bits.Uint32BE(raw, bd.Value.start),
+				NumHashes:    bits.Uint32BE(raw, bd.Value.start+4),
+				BitsPerEntry: bits.Uint32BE(raw, bd.Value.start+8),
 			}
 			bidxBytes = raw[bi.Value.start:bi.Value.end]
 			bdatData = raw[bd.Value.start+12 : bd.Value.end]
@@ -265,8 +250,8 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 		case oid.WrongLength:
 			return CorruptChunk{ChunkID: "CDAT", Reason: "invalid root tree OID length"}
 		}
-		let p1 = readU32BE(raw, cOff+hashLen)
-		let p2 = readU32BE(raw, cOff+hashLen+4)
+		let p1 = bits.Uint32BE(raw, cOff+hashLen)
+		let p2 = bits.Uint32BE(raw, cOff+hashLen+4)
 		let genAndTime = readU64BE(raw, cOff+hashLen+8)
 		let gen = uint32((genAndTime >> uint64(34)) & uint64(0x3fffffff))
 		let ctime = genAndTime & timeMask
@@ -274,7 +259,7 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 
 		let mut corrDate = ctime
 		if hasGdat {
-			let gVal = readU32BE(gdatBytes, i*4)
+			let gVal = bits.Uint32BE(gdatBytes, i*4)
 			if (gVal & uint32(0x80000000)) == uint32(0) {
 				corrDate = ctime + uint64(gVal)
 			} else {
@@ -288,8 +273,8 @@ func Parse(format oid.Format, raw []byte) Graph fails Truncated | BadMagic | Uns
 
 		let mut bloomSlice = []byte{}
 		if hasBloom {
-			let bStart = if i == 0 { 0 } else { int(readU32BE(bidxBytes, (i-1)*4)) }
-			let bEnd = int(readU32BE(bidxBytes, i*4))
+			let bStart = if i == 0 { 0 } else { int(bits.Uint32BE(bidxBytes, (i-1)*4)) }
+			let bEnd = int(bits.Uint32BE(bidxBytes, i*4))
 			if bStart < 0 || bEnd < bStart || bEnd > bdatData.Len() {
 				return CorruptChunk{ChunkID: "BIDX", Reason: "BIDX filter range out of BDAT bounds"}
 			}

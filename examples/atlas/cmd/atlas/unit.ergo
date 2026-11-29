@@ -1,0 +1,63 @@
+import atlas/drill
+import exec
+import fs
+import io
+import option
+import os
+import strings
+
+func writeUnitFiles(host fs.Host, files Map[string, string]) fails drill.DrillFailed {
+	with context { fs.Writes: host } {
+		for path, text in files {
+			let cut = strings.LastIndex(path, "/")
+			fs.Writes.MkdirAll(path.Slice(0, cut)) catch {
+			case fs.Denied, fs.Failed:
+				return drill.DrillFailed{Stage: "files", Reason: "cannot make the folder of \(path)"}
+			}
+			fs.Writes.WriteFile(path, text) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return drill.DrillFailed{Stage: "files", Reason: "cannot write \(path)"}
+			}
+		}
+	}
+}
+
+func runUnitDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 1 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH unit-drill CONTROL")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas unit-drill: cannot find its own executable")
+	}
+	let cwd = e.Process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas unit-drill: no working directory")
+	}
+	let out = io.NewHost()
+	let rig = drill.UnitRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0], Dir: "\(cwd)/unit"}
+	let host = fs.NewHost()
+	let env = e.Process.Environ()
+	let mut pass = exec.PathOf(env)
+	match env.Get("ATLAS_NOW") {
+	case option.Some[string] as now:
+		pass["ATLAS_NOW"] = now.Value
+	case option.None:
+	}
+	let run = exec.NewHost().InheritEnv(pass)
+	drill.UnitDrill(run, run, rig, func(files Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(host, files) }, out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas unit-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func unitDrillCommand() Command {
+	Command{
+		Name:  "unit-drill",
+		Usage: "atlas --store PATH unit-drill CONTROL",
+		Help:  "runs `serve --control` (passing on PATH, for the checks, and ATLAS_NOW), has the owner run unit greet over RPC on scripted providers (its implementor edits a file with a tool; a check fails once and passes after a second round; a check holds atlas down), shows a take-over refused while held, releases the hold, cuts over to `serve --take-over`, and resumes the run there at its verifier on the other provider family, to ready.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runUnitDrill(e)
+		},
+	}
+}
