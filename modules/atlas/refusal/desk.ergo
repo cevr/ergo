@@ -1,5 +1,7 @@
+import github.com/cevr/ergo/modules/atlas/memory
 import option
 import queue
+import slices
 import sync
 
 // Refusal is a provider's answer to one start that atlas must not keep to itself: the start, its session and orchestrator, the login it went out on, the model asked and the model the provider would give ("" or Asked when it gave none other), why, and the provider's Evidence.
@@ -72,24 +74,98 @@ func IsHeld(d Desk, id string) bool {
 // HoldsOf is the pool's live holds on d, as the pool's admission reads them.
 func HoldsOf(d Desk) Holds { d.holds.Get() }
 
-// NotHeld refuses a steer, a release or a wait for a start that is not held (unknown, or already ended).
+// NotHeld refuses a steer, a release or a wait for a start that is not held (unknown, or already ended), or whose end the desk's ledger would not store.
 type NotHeld { StartID string, Reason string }
 
 type deskEntry {
 	Phase  StartPhase,
 	Steers queue.OpenQueue[Steer],
+	Record memory.HeldStartRecord,
+	Seq    int,
 }
 
-// Desk is where held starts wait, where the pool's live holds are kept, and where outside parties steer held starts. A session waits on its start (AwaitHeld, an event wait); an owner or orchestrator steers it (SteerStart) without the session taking a turn.
+// Desk is where held starts wait, where the pool's live holds are kept, and where outside parties steer held starts. A session waits on its start (AwaitHeld, an event wait); an owner or orchestrator steers it (SteerStart) without the session taking a turn. A desk opened on a store (OpenDesk) writes each hold and held start there before it takes effect, so a restart reads them back.
 type Desk {
 	held    sync.Ref[Map[string, deskEntry]],
 	holds   sync.Ref[Holds],
+	seq     sync.Ref[int],
+	gate    sync.Semaphore,
+	ledger  option.Option[memory.Store],
 	Notices queue.OpenQueue[Notice],
 }
 
-// NewDesk is an empty desk.
+// NewDesk is an empty desk that keeps nothing past its process.
 func NewDesk() Desk {
-	Desk{held: sync.NewRef[Map[string, deskEntry]](Map[string, deskEntry]{}), holds: sync.NewRef[Holds](NoHolds()), Notices: queue.NewOpen[Notice](256)}
+	deskOf(option.None, NoHolds(), Map[string, deskEntry]{}, 0)
+}
+
+func deskOf(ledger option.Option[memory.Store], holds Holds, held Map[string, deskEntry], seq int) Desk {
+	Desk{held: sync.NewRef[Map[string, deskEntry]](held), holds: sync.NewRef[Holds](holds), seq: sync.NewRef[int](seq), gate: sync.NewSemaphore(1), ledger: ledger, Notices: queue.NewOpen[Notice](256)}
+}
+
+// OpenDesk opens the desk kept in store at nowMs: the holds still live at nowMs and the starts still held, oldest first. A hold that ended before nowMs is not brought back.
+func OpenDesk(store memory.Store, nowMs int64) Desk fails memory.StoreFailed {
+	let view = try store.GetPoolView(nowMs)
+	let mut holds = NoHolds()
+	let mut held = Map[string, deskEntry]{}
+	let mut seq = 0
+	for _, e in view.Refusals {
+		match e {
+		case memory.RefusalHoldRecord as h:
+			if h.UntilMs > nowMs {
+				holds = restoreHold(holds, h)
+			}
+		case memory.HeldStartRecord as s:
+			seq = seq + 1
+			if !s.Ended {
+				held[s.StartID] = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4), Record: s, Seq: seq}
+			}
+		}
+	}
+	deskOf(option.Some[memory.Store]{Value: store}, holds, held, seq)
+}
+
+func scopeName(s HoldScope) string {
+	match s {
+	case ScopeRequest:
+		"request"
+	case ScopeModel:
+		"model"
+	case ScopeLogin:
+		"login"
+	case ScopePool:
+		"pool"
+	}
+}
+
+func holdRecord(scope HoldScope, key HoldKey, until int64) memory.RefusalHoldRecord {
+	let login = if scope == ScopePool { "" } else { key.Login }
+	let model = if scope == ScopeModel { key.Model } else { "" }
+	memory.RefusalHoldRecord{Scope: scopeName(scope), Login: login, Model: model, UntilMs: until}
+}
+
+func entryID(e memory.RefusalEntry) string {
+	match e {
+	case memory.RefusalHoldRecord as h:
+		"refusal-hold-\(h.Scope)-\(h.Login)-\(h.Model)-\(h.UntilMs)"
+	case memory.HeldStartRecord as s:
+		if s.Ended { "refusal-end-\(s.StartID)-\(s.UntilMs)" } else { "refusal-held-\(s.StartID)-\(s.UntilMs)" }
+	}
+}
+
+func record(d Desk, entries []memory.RefusalEntry, atMs int64) bool {
+	match d.ledger {
+	case option.None:
+		true
+	case option.Some[memory.Store] as st:
+		for _, e in entries {
+			let _ = st.Value.Execute(memory.Envelope{ID: memory.CommandID(entryID(e)), Actor: "refusal", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordRefusal{Entry: e}}) catch {
+			case _:
+				return false
+			}
+		}
+		true
+	}
 }
 
 func swapped(r Refusal) bool { r.Given != "" && r.Given != r.Asked }
@@ -106,35 +182,52 @@ func DescribeRefusal(r Refusal, outcome AnswerOutcome) string {
 	}
 }
 
-// Answer is the one path by which a refusal of a start (the provider's, or atlas's own live hold) reaches atlas: it decides the outcome, places at most one hold among d's holds, at the narrowest scope r.Evidence supports (NarrowestScope) and spread from every other hold's end, tells the start's session and orchestrator one notice each, and, when held, makes the start wait on d until it is steered or released. A start the provider would run on another model than asked is refused, never run.
-func Answer(d Desk, r Refusal, nowMs int64) Answered {
-	let (scope, placed, next) = sync.Modify(d.holds, func(holds Holds) ((HoldScope, int64, Holds), Holds) {
-		let s = if swapped(r) { ScopeRequest } else if r.Evidence.AtlasHold { blockingScope(holds, HoldKey{Login: r.Login, Model: r.Asked}, nowMs) } else { NarrowestScope(r.Evidence, nowMs) }
-		let (h, u) = if r.Evidence.AtlasHold { (holds, r.Evidence.UntilMs) } else { place(holds, s, HoldKey{Login: r.Login, Model: r.Asked}, r.Evidence.UntilMs, nowMs) }
-		((s, u, h), h)
-	})
-	let until = if swapped(r) { int64(0) } else { placed }
-	let outcome AnswerOutcome = if swapped(r) {
-		AnswerRefused{Reason: "a start runs on the model it names: \(r.Given) is not \(r.Asked)"}
-	} else if until <= nowMs {
-		AnswerRefused{Reason: "no end given: holds nothing"}
-	} else {
-		AnswerHeld{Scope: scope, UntilMs: until}
+func decide(holds Holds, r Refusal, nowMs int64) (AnswerOutcome, Holds) {
+	let key = HoldKey{Login: r.Login, Model: r.Asked}
+	if swapped(r) {
+		return (AnswerRefused{Reason: "a start runs on the model it names: \(r.Given) is not \(r.Asked)"}, holds)
 	}
-	let text = DescribeRefusal(r, outcome)
+	let scope = if r.Evidence.AtlasHold { blockingScope(holds, key, nowMs) } else { NarrowestScope(r.Evidence, nowMs) }
+	let (next, until) = if r.Evidence.AtlasHold { (holds, r.Evidence.UntilMs) } else { place(holds, scope, key, r.Evidence.UntilMs, nowMs) }
+	if until <= nowMs {
+		return (AnswerRefused{Reason: "no end given: holds nothing"}, holds)
+	}
+	(AnswerHeld{Scope: scope, UntilMs: until}, next)
+}
+
+// Answer is the one path by which a refusal of a start (the provider's, or atlas's own live hold) reaches atlas: it decides the outcome, places at most one hold among d's holds, at the narrowest scope r.Evidence supports (NarrowestScope) and spread from every other hold's end, tells the start's session and orchestrator one notice each, and, when held, makes the start wait on d until it is steered or released. A start the provider would run on another model than asked is refused, never run. On a desk opened on a store, the hold and the held start are stored first; a refusal whose hold the store does not take is refused and holds nothing.
+func Answer(d Desk, r Refusal, nowMs int64) Answered {
+	let answered = sync.With(d.gate, func() Answered {
+		let holds = d.holds.Get()
+		let (decided, next) = decide(holds, r, nowMs)
+		let outcome AnswerOutcome = match decided {
+		case AnswerRefused:
+			decided
+		case AnswerHeld as h:
+			let start memory.RefusalEntry = memory.HeldStartRecord{StartID: r.StartID, Session: r.Session, Orchestrator: r.Orchestrator, Login: r.Login, Asked: r.Asked, UntilMs: h.UntilMs, Ended: false, EndedBy: "", EndNote: ""}
+			let entries = if r.Evidence.AtlasHold { []memory.RefusalEntry{start} } else { []memory.RefusalEntry{holdRecord(h.Scope, HoldKey{Login: r.Login, Model: r.Asked}, h.UntilMs), start} }
+			if record(d, entries, nowMs) { decided } else { AnswerRefused{Reason: "the desk's ledger did not store the hold: holds nothing"} }
+		}
+		match outcome {
+		case AnswerRefused:
+			Answered{Holds: holds, Outcome: outcome}
+		case AnswerHeld as h:
+			d.holds.Set(next)
+			let seq = d.seq.Get() + 1
+			d.seq.Set(seq)
+			let rec = memory.HeldStartRecord{StartID: r.StartID, Session: r.Session, Orchestrator: r.Orchestrator, Login: r.Login, Asked: r.Asked, UntilMs: h.UntilMs, Ended: false, EndedBy: "", EndNote: ""}
+			d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
+				let mut m2 = m
+				m2[r.StartID] = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4), Record: rec, Seq: seq}
+				m2
+			})
+			Answered{Holds: next, Outcome: outcome}
+		}
+	})
+	let text = DescribeRefusal(r, answered.Outcome)
 	d.Notices.Push(Notice{To: r.Session, Text: text})
 	d.Notices.Push(Notice{To: r.Orchestrator, Text: text})
-	match outcome {
-	case AnswerRefused:
-	case AnswerHeld:
-		let entry = deskEntry{Phase: StartHeld, Steers: queue.NewOpen[Steer](4)}
-		d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
-			let mut m2 = m
-			m2[r.StartID] = entry
-			m2
-		})
-	}
-	Answered{Holds: next, Outcome: outcome}
+	answered
 }
 
 func phaseAfter(s Steer) StartPhase {
@@ -155,24 +248,110 @@ func admits(p StartPhase, s Steer) bool {
 	}
 }
 
-// SteerStart delivers s to the held start id, once: it moves the start's phase and wakes the start's waiter. A start that is not held, or no longer takes s (a cancelled start takes nothing more), refuses with NotHeld.
+func endRecord(rec memory.HeldStartRecord, s Steer) memory.HeldStartRecord {
+	let (by, note) = match s {
+	case SteerCancel as c:
+		(c.By, "cancelled")
+	case SteerNotThat as n:
+		(n.By, "not that: \(n.Note)")
+	case SteerModel as m:
+		(m.By, "moved to \(m.Model)")
+	case HoldReleased:
+		("hold", "its hold ended")
+	}
+	memory.HeldStartRecord{..rec, Ended: true, EndedBy: by, EndNote: note}
+}
+
+// SteerStart delivers s to the held start id, once: it moves the start's phase and wakes the start's waiter. A start that is not held, or no longer takes s (a cancelled start takes nothing more), refuses with NotHeld; so does a start whose end the desk's ledger does not store, which stays held.
 func SteerStart(d Desk, id string, s Steer) fails NotHeld {
-	let accepted = sync.Modify(d.held, func(m Map[string, deskEntry]) (bool, Map[string, deskEntry]) {
-		match m.Get(id) {
+	let reason = sync.With(d.gate, func() string {
+		let e = match d.held.Get().Get(id) {
 		case option.None:
-			(false, m)
-		case option.Some[deskEntry] as e:
-			if !admits(e.Value.Phase, s) {
-				return (false, m)
-			}
-			let mut next = m
-			next[id] = deskEntry{Phase: phaseAfter(s), Steers: e.Value.Steers}
-			e.Value.Steers.Push(s)
-			(true, next)
+			return "not held: unknown, or already ended"
+		case option.Some[deskEntry] as found:
+			found.Value
 		}
+		if !admits(e.Phase, s) {
+			return "not held: unknown, or already ended"
+		}
+		if !record(d, []memory.RefusalEntry{endRecord(e.Record, s)}, e.Record.UntilMs) {
+			return "the desk's ledger did not store the start's end: still held"
+		}
+		d.held.Update(func(m Map[string, deskEntry]) Map[string, deskEntry] {
+			let mut next = m
+			next[id] = deskEntry{..e, Phase: phaseAfter(s)}
+			next
+		})
+		e.Steers.Push(s)
+		""
 	})
-	if !accepted {
-		return NotHeld{StartID: id, Reason: "not held: unknown, or already ended"}
+	if reason != "" {
+		return NotHeld{StartID: id, Reason: reason}
+	}
+}
+
+// AdmitRate is how many held starts may leave their ended holds at one admit event.
+type AdmitRate { PerEvent int }
+
+// AdmitEnded is one admit event at nowMs: of the starts still held whose hold has ended, it releases the rate's PerEvent oldest (AdmitBatch), never more, and gives their ids, oldest first. The rest wait for the next event, so a hold's end wakes a few starts at a time, never a herd, and each waiter goes within a bounded number of events (law AdmitsFewAtATime).
+func AdmitEnded(d Desk, rate AdmitRate, nowMs int64) []string {
+	let holds = d.holds.Get()
+	let mut ready = []deskEntry{}
+	for _, e in d.held.Get() {
+		if e.Phase == StartHeld && HeldUntil(holds, HoldKey{Login: e.Record.Login, Model: e.Record.Asked}, nowMs) == int64(0) {
+			ready = ready.Append(e)
+		}
+	}
+	let mut seqs = []int{}
+	for _, e in ready {
+		seqs = seqs.Append(e.Seq)
+	}
+	let (batch, _) = AdmitBatch(seqs, rate.PerEvent, AdmitSound)
+	let mut out = []string{}
+	for _, q in batch {
+		for _, e in ready {
+			if e.Seq == q {
+				let mut went = true
+				SteerStart(d, e.Record.StartID, HoldReleased) catch {
+				case NotHeld:
+					went = false
+				}
+				if went {
+					out = out.Append(e.Record.StartID)
+				}
+			}
+		}
+	}
+	out
+}
+
+// HeldIDs lists the starts held on d, oldest first.
+func HeldIDs(d Desk) []string {
+	let held = d.held.Get()
+	let mut seqs = []int{}
+	for _, e in held {
+		if e.Phase == StartHeld {
+			seqs = seqs.Append(e.Seq)
+		}
+	}
+	let mut ids = []string{}
+	for _, q in slices.Sort(seqs) {
+		for id, e in held {
+			if e.Seq == q && e.Phase == StartHeld {
+				ids = ids.Append(id)
+			}
+		}
+	}
+	ids
+}
+
+// AwaitHeld is the session's side: it waits for the first steer of its held start id (a queue Pop, an event) and gives how the start ends: a released start resumes on the model it asked for.
+func AwaitHeld(d Desk, id string) HeldEnd fails NotHeld {
+	match d.held.Get().Get(id) {
+	case option.None:
+		NotHeld{StartID: id, Reason: "not held"}
+	case option.Some[deskEntry] as e:
+		endOf(e.Value.Steers.Pop(), e.Value.Record.Asked)
 	}
 }
 
@@ -186,16 +365,6 @@ func endOf(s Steer, asked string) HeldEnd {
 		EndResumed{Model: m.Model}
 	case HoldReleased:
 		EndResumed{Model: asked}
-	}
-}
-
-// AwaitHeld is the session's side: it waits for the first steer of its held start id (a queue Pop, an event) and gives how the start ends; asked is the model the start asked for.
-func AwaitHeld(d Desk, id string, asked string) HeldEnd fails NotHeld {
-	match d.held.Get().Get(id) {
-	case option.None:
-		NotHeld{StartID: id, Reason: "not held"}
-	case option.Some[deskEntry] as e:
-		endOf(e.Value.Steers.Pop(), asked)
 	}
 }
 
@@ -287,4 +456,87 @@ law AtlasHoldWritesNothing(seed int) {
 	held.Evidence = Evidence{..ev, AtlasHold: true, UntilMs: until}
 	let a = Answer(d, held, now)
 	HoldLines(a.Holds, now) == HoldLines(first, now)
+}
+
+func lawStore() memory.Store { memory.NewMemStore() }
+
+func playDesk(d Desk, seed int, now int64) {
+	let logins = []string{"L1", "L2"}
+	let models = []string{"opus", "sonnet"}
+	let mut x = ((seed % 1000003) + 1000003) % 1000003
+	let mut i = 0
+	for i < 6 {
+		x = step(x)
+		let _ = Answer(d, lawRefusal("r\(i)", logins[x%2], models[(x/2)%2], evidenceOf(x, now)), now)
+		i = i + 1
+	}
+	let held = HeldIDs(d)
+	if held.Len() > 0 {
+		SteerStart(d, held[0], SteerCancel{By: "owner"}) catch {
+		case NotHeld:
+		}
+	}
+}
+
+// RestartThenReadEqualsBefore: a desk opened on a store, after any refusals and a cancel, reopened from that store (a restart) has the same live holds and the same held starts in the same order.
+law RestartThenReadEqualsBefore(seed int) {
+	let now = int64(1000)
+	let store = lawStore()
+	let d = OpenDesk(store, now) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	playDesk(d, seed, now)
+	let again = OpenDesk(store, now) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	HoldLines(HoldsOf(again), now) == HoldLines(HoldsOf(d), now) && HeldIDs(again) == HeldIDs(d)
+}
+
+// ExpiredHoldNotResurrected: a desk reopened after every hold has ended holds nothing, while its held starts still wait, to leave by admit events.
+law ExpiredHoldNotResurrected(seed int) {
+	let now = int64(1000)
+	let store = lawStore()
+	let d = OpenDesk(store, now) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	playDesk(d, seed, now)
+	let later = now + int64(1000000)
+	let again = OpenDesk(store, later) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	HoldLines(HoldsOf(again), now).Len() == 0 && HeldIDs(again) == HeldIDs(d)
+}
+
+// TheLedgerHoldsWhatAnswerPlaced: every hold the store keeps is one Answer placed, so the store's live holds are the desk's, line for line, and an ended start is stored ended.
+law TheLedgerHoldsWhatAnswerPlaced(seed int) {
+	let now = int64(1000)
+	let store = lawStore()
+	let d = OpenDesk(store, now) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	playDesk(d, seed, now)
+	let view = store.GetPoolView(now) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let mut live = 0
+	let mut open = 0
+	for _, e in view.Refusals {
+		match e {
+		case memory.RefusalHoldRecord as h:
+			if h.UntilMs > now {
+				live = live + 1
+			}
+		case memory.HeldStartRecord as s:
+			if !s.Ended {
+				open = open + 1
+			}
+		}
+	}
+	live == HoldLines(HoldsOf(d), now).Len() && open == HeldIDs(d).Len()
 }

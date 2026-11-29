@@ -923,6 +923,8 @@ func dispatchCommand(s State, env Envelope) []Event fails Refusal {
 		try decideKernelCmd(s, env)
 	case CmdAcquireLease, CmdStepLeaseCutover:
 		try decideLeaseCmd(s, env)
+	case CmdRecordRefusal as r:
+		try decideRefusalCmd(r)
 	case CmdApplyBootReconcile as b:
 		try decideBootReconcileCmd(s, b)
 	}

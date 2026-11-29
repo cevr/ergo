@@ -45,7 +45,7 @@ func isHeld(a refusal.Answered) bool {
 }
 
 func waitAndSteer(desk refusal.Desk, id string, steerer string, s refusal.Steer, out func(line string)) fails os.Exit {
-	let session = task.Go() { refusal.AwaitHeld(desk, id, storyAsked()) }
+	let session = task.Go() { refusal.AwaitHeld(desk, id) }
 	out(steerLine(desk, id, steerer, s))
 	let end = session.Wait() catch {
 	case refusal.NotHeld as n:

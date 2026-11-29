@@ -1,0 +1,80 @@
+import option
+
+// RefusalHoldRecord is one admission hold atlas's refusal desk placed: its scope ("model", "login" or "pool"), the login and model it is about, and when it ends (Unix ms).
+type RefusalHoldRecord {
+	Scope   string,
+	Login   string,
+	Model   string,
+	UntilMs int64,
+}
+
+// HeldStartRecord is one start a refusal holds on the desk: who waits on it, the login and model it asked for, when its hold ends, and, once Ended, who ended it and why.
+type HeldStartRecord {
+	StartID      string,
+	Session      string,
+	Orchestrator string,
+	Login        string,
+	Asked        string,
+	UntilMs      int64,
+	Ended        bool,
+	EndedBy      string,
+	EndNote      string,
+}
+
+// RefusalEntry is one durable line of the refusal desk's ledger.
+type RefusalEntry = RefusalHoldRecord | HeldStartRecord
+
+// CmdRecordRefusal stores one RefusalEntry, replacing the entry with the same key (RefusalEntryKey). The refusal desk is its only sender.
+type CmdRecordRefusal {
+	Entry RefusalEntry,
+}
+
+// EvRefusalRecorded records one stored RefusalEntry.
+type EvRefusalRecorded {
+	Entry RefusalEntry,
+}
+
+// RefusalEntryKey is the key an entry replaces under: a hold by its scope, login and model; a held start by its id.
+func RefusalEntryKey(e RefusalEntry) string {
+	match e {
+	case RefusalHoldRecord as h:
+		"hold\n\(h.Scope)\n\(h.Login)\n\(h.Model)"
+	case HeldStartRecord as s:
+		"start\n\(s.StartID)"
+	}
+}
+
+func refusalScopeKnown(scope string) bool {
+	scope == "model" || scope == "login" || scope == "pool"
+}
+
+func decideRefusalCmd(cmd CmdRecordRefusal) []Event fails Refusal {
+	match cmd.Entry {
+	case RefusalHoldRecord as h:
+		if !refusalScopeKnown(h.Scope) || h.UntilMs <= 0 || (h.Scope != "pool" && h.Login == "") || (h.Scope == "model" && h.Model == "") {
+			return InvalidInput{Field: "refusal_hold", Reason: "unknown scope, no end, or no login or model for its scope"}
+		}
+	case HeldStartRecord as s:
+		if s.StartID == "" || s.Login == "" || s.Asked == "" {
+			return InvalidInput{Field: "held_start", Reason: "empty start_id, login or asked model"}
+		}
+	}
+	[]Event{EvRefusalRecorded{Entry: cmd.Entry}}
+}
+
+func applyRefusalRecorded(s State, e EvRefusalRecorded) State {
+	let key = RefusalEntryKey(e.Entry)
+	State{..s, Refusals: s.Refusals.Put(key, e.Entry), RefusalOrder: appendUniqueString(s.RefusalOrder, key)}
+}
+
+func refusalEntries(s State) []RefusalEntry {
+	let mut out = []RefusalEntry{}
+	for _, k in s.RefusalOrder {
+		match s.Refusals.Get(k) {
+		case option.Some[RefusalEntry] as e:
+			out = out.Append(e.Value)
+		case option.None:
+		}
+	}
+	out
+}

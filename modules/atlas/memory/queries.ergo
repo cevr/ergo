@@ -178,6 +178,7 @@ func StatePoolView(s State, nowMs int64) PoolView {
 		ActivePushes: activePushes,
 		DueHolds:     dueHolds,
 		AllHolds:     allHolds,
+		Refusals:     refusalEntries(s),
 	}
 }
 

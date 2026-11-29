@@ -3,11 +3,14 @@ old: serving epoch=1
 request before: 200
 new: waiting for the handover
 old: cutover requested
+old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
 old: handed over: committed epoch=2
 old: old write fenced: true
 old: exit 0
 new: adopted: atlas-handover epoch=1 terminals=1
+new: resumed from the image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
 new: serving epoch=2
+new: handover machine: phase=done h1=new h2=new h3=new commit=true old=false new=true wakes=1 cutovers=1
 new: terminal answered: atlas-probe-42
 request after: 200
 same listener: true

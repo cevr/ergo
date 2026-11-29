@@ -1,4 +1,6 @@
 import exec
+import slices
+import strconv
 import strings
 
 // RefusalRig is how the refusal drill starts its two processes: the executable, the clock both run on (ATLAS_NOW, "" for the host's), and the steer the second process sends ("cancel", "model" with Model, or "not-that" with Note).
@@ -55,4 +57,56 @@ func RefusalDrill(sessions exec.Sessions, runner exec.Runner, r RefusalRig, out 
 	}
 	let _ = echoUntil(daemon, "daemon", "done", out)
 	out("daemon: exit \(daemon.Wait())")
+}
+
+// RestartRig is how the restart drill of the refusal desk runs atlas: the executable, the store every run shares, and the clock of the first run (ATLAS_NOW).
+type RestartRig {
+	Exe   string,
+	Store string,
+	Now   string,
+}
+
+func at(r RestartRig, shiftMs int64, args []string) exec.Command {
+	let base = strconv.ParseInt(r.Now, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		int64(0)
+	}
+	exec.WithEnv(exec.New(r.Exe, slices.Concat([]string{"--store", r.Store}, args)), "ATLAS_NOW", "\(base + shiftMs)")
+}
+
+func runOnce(runner exec.Runner, label string, c exec.Command, out func(line string)) fails DrillFailed {
+	let res = runner.Run(c) catch {
+	case exec.NotFound as e:
+		return startFailed(label, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(label, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(label, e.Reason)
+	}
+	for _, line in strings.Split(strings.TrimSpace(res.Stdout), "\n") {
+		out("\(label): \(line)")
+	}
+	out("\(label): exit \(res.Status)")
+}
+
+// RefusalRestartDrill starts `atlas pool-daemon` on a store, kills it with SIGKILL once it holds a start, then runs `atlas pool-held` on the same store: 5 s later the hold and the held start are back; past the hold's end the hold is not, the start still waits, and one admit event lets it go; a last run finds nothing held.
+func RefusalRestartDrill(sessions exec.Sessions, spawner exec.Spawner, runner exec.Runner, r RestartRig, out func(line string)) fails DrillFailed {
+	let daemon = sessions.StartInteractive(at(r, int64(0), []string{"pool-daemon"}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound as e:
+		return startFailed("daemon", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("daemon", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("daemon", e.Reason)
+	}
+	let _ = echoUntil(daemon, "daemon", "waiting for a steer of s1", out)
+	let detached = daemon.Detach() catch {
+	case exec.Failed as e:
+		return startFailed("daemon", e.Reason)
+	}
+	spawner.Kill(detached.IntoDetached(), 0s)
+	out("daemon: kill -9")
+	try runOnce(runner, "restart", at(r, int64(5000), []string{"pool-held"}), out)
+	try runOnce(runner, "after the hold", at(r, int64(600000), []string{"pool-held", "admit"}), out)
+	try runOnce(runner, "again", at(r, int64(600000), []string{"pool-held"}), out)
 }
