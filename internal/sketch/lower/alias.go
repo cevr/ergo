@@ -190,7 +190,7 @@ func (fl *flow) carries(t check.Type) bool {
 		return true
 	}
 	set := map[string]bool{}
-	return fl.l.reaches(t, set, map[check.Type]bool{}) || len(set) > 0
+	return fl.l.reaches(t, set) || len(set) > 0
 }
 
 // climb follows the value of the use id up its expression: it reports the

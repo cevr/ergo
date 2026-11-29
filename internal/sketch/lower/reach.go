@@ -66,6 +66,25 @@ type reach struct {
 	firsts map[*check.Package]map[*check.TypeName][]*check.Func
 	// decodes are the types whose decoders decoded walked, by typeKey.
 	decodes map[string]bool
+	// exported are each package's exported objects by their names, in
+	// Exported's order, built once per package.
+	exported map[*check.Package]map[string][]check.Object
+}
+
+// exportedNamed is p's exported objects named name.
+func (r *reach) exportedNamed(p *check.Package, name string) []check.Object {
+	m, ok := r.exported[p]
+	if !ok {
+		m = map[string][]check.Object{}
+		for _, o := range p.Exported() {
+			m[objectName(o)] = append(m[objectName(o)], o)
+		}
+		if r.exported == nil {
+			r.exported = map[*check.Package]map[string][]check.Object{}
+		}
+		r.exported[p] = m
+	}
+	return m[name]
 }
 
 // computeReach sets l.reached, the declarations of the sourced packages
@@ -143,10 +162,8 @@ func (r *reach) visit(di declInfo) {
 			// the lowering reads it (selector).
 			if id, ok := n.X.(*syntax.Ident); ok {
 				if pn, ok := info.Uses[id].(*check.PkgName); ok {
-					for _, o := range pn.Pkg.Exported() {
-						if objectName(o) == n.Sel.Name {
-							r.object(o)
-						}
+					for _, o := range r.exportedNamed(pn.Pkg, n.Sel.Name) {
+						r.object(o)
 					}
 				}
 			}

@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -299,7 +301,7 @@ func (w *valueWalk) returnNode(o *vocc, start syntax.Node) syntax.Node {
 // an operation type, a type parameter, a borrow).
 func (l *lowerer) mayShare(a, b check.Type) bool {
 	sa, sb := map[string]bool{}, map[string]bool{}
-	if l.reaches(a, sa, map[check.Type]bool{}) || l.reaches(b, sb, map[check.Type]bool{}) {
+	if l.reaches(a, sa) || l.reaches(b, sb) {
 		return true
 	}
 	for k := range sa {
@@ -311,8 +313,35 @@ func (l *lowerer) mayShare(a, b check.Type) bool {
 }
 
 // reaches adds to set the key of each Map and slice type a value of type t
-// reaches, and reports whether t has a part that hides its parts.
-func (l *lowerer) reaches(t check.Type, set map[string]bool, seen map[check.Type]bool) bool {
+// reaches, and reports whether t has a part that hides its parts. It walks
+// t once (reachesFrom) and keeps what the walk found: the own-read and
+// borrow passes ask it of the same types at every use (BUILD-MEMORY: 0.4
+// GB of seen sets building cmd/irdump).
+func (l *lowerer) reaches(t check.Type, set map[string]bool) bool {
+	r, ok := l.reach[t]
+	if !ok {
+		found := map[string]bool{}
+		r.hidden = l.reachesFrom(t, found, map[check.Type]bool{})
+		r.keys = slices.Sorted(maps.Keys(found))
+		if l.reach == nil {
+			l.reach = map[check.Type]reachSum{}
+		}
+		l.reach[t] = r
+	}
+	for _, k := range r.keys {
+		set[k] = true
+	}
+	return r.hidden
+}
+
+// reachSum is what reachesFrom found of a type: the keys it added and
+// whether the type hides its parts.
+type reachSum struct {
+	keys   []string
+	hidden bool
+}
+
+func (l *lowerer) reachesFrom(t check.Type, set map[string]bool, seen map[check.Type]bool) bool {
 	if t == nil || seen[t] {
 		return false
 	}
@@ -322,27 +351,27 @@ func (l *lowerer) reaches(t check.Type, set map[string]bool, seen map[check.Type
 		return false
 	case *check.Slice:
 		set[l.typeKey(u)] = true
-		return l.reaches(u.Elem, set, seen)
+		return l.reachesFrom(u.Elem, set, seen)
 	case *check.Map:
 		set[l.typeKey(u)] = true
-		return l.reaches(u.Key, set, seen) || l.reaches(u.Elem, set, seen)
+		return l.reachesFrom(u.Key, set, seen) || l.reachesFrom(u.Elem, set, seen)
 	case *check.Tuple:
 		for _, e := range u.Types {
-			if l.reaches(e, set, seen) {
+			if l.reachesFrom(e, set, seen) {
 				return true
 			}
 		}
 		return false
 	case *check.Struct:
 		for _, f := range u.Fields {
-			if l.reaches(f.Type, set, seen) {
+			if l.reachesFrom(f.Type, set, seen) {
 				return true
 			}
 		}
 		return false
 	case *check.Union:
 		for _, v := range u.Variants {
-			if l.reaches(v, set, seen) {
+			if l.reachesFrom(v, set, seen) {
 				return true
 			}
 		}

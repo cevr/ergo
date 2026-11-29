@@ -242,7 +242,7 @@ func (w *valueWalk) passedApart(vv *vvar, o *vocc, from, end int) bool {
 		}
 	}
 	read := map[string]bool{}
-	if w.l.reaches(w.typeOf(o.path), read, map[check.Type]bool{}) {
+	if w.l.reaches(w.typeOf(o.path), read) {
 		return false
 	}
 	for k := range read {

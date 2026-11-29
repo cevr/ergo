@@ -183,7 +183,7 @@ func (w *valueWalk) keptCall(call *syntax.CallExpr) bool {
 		return false
 	}
 	read := map[string]bool{}
-	if w.l.reaches(w.typeOf(call), read, map[check.Type]bool{}) {
+	if w.l.reaches(w.typeOf(call), read) {
 		return false
 	}
 	written := map[string]bool{}
