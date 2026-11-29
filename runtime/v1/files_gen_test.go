@@ -34,6 +34,10 @@ func TestBodyTableIsCurrent(t *testing.T) {
 		if err := os.WriteFile(bodyTablePath, []byte(want), 0o644); err != nil {
 			t.Fatal(err)
 		}
+		// BodyOf and TypeOf read the table this binary was compiled
+		// with, which the write just replaced: the read-back below is
+		// the verdict of the next plain run, not of the writing one.
+		return
 	}
 	got, err := os.ReadFile(bodyTablePath)
 	if err != nil {
