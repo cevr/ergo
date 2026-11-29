@@ -53,22 +53,26 @@ type Peers {
 	// DeliversOnceTheAnswerToThisRequest: each post to p delivers its
 	// message once, and its answer is the one for that message's id; when
 	// p cannot be reached, every post is NotSent and delivers nothing.
-	law DeliversOnceTheAnswerToThisRequest(id string) {
-		let m = message{id: "a" + id, cell: "c", body: "", idem: false}
-		let other = message{id: "b" + id, cell: "c", body: "", idem: true}
-		match post("p", m) {
-		case NotSent:
-			// p cannot be reached: nothing was delivered, so nothing is.
-			post("p", m) == NotSent && post("p", other) == NotSent
-		case Took as t:
-			let again = post("p", m) == Took{By: "p", Epoch: 2, Deduped: false}
-			let mine = post("p", other) == Took{By: "p", Epoch: 1, Deduped: true}
-			let after = post("p", m) == Took{By: "p", Epoch: 3, Deduped: false}
-			t == Took{By: "p", Epoch: 1, Deduped: false} && again && mine && after
-		case Declined, Unsure:
-			false
-		}
-	},
+	law DeliversOnceTheAnswerToThisRequest(id string) { deliversOnce(id) },
+}
+
+// deliversOnce is the law DeliversOnceTheAnswerToThisRequest on the Peers
+// in scope, also run by the test DeliversOnceOverHTTP against a live peer.
+func deliversOnce(id string) bool needs Peers {
+	let m = message{id: "a" + id, cell: "c", body: "", idem: false}
+	let other = message{id: "b" + id, cell: "c", body: "", idem: true}
+	match Peers.post("p", m) {
+	case NotSent:
+		// p cannot be reached: nothing was delivered, so nothing is.
+		Peers.post("p", m) == NotSent && Peers.post("p", other) == NotSent
+	case Took as t:
+		let again = Peers.post("p", m) == Took{By: "p", Epoch: 2, Deduped: false}
+		let mine = Peers.post("p", other) == Took{By: "p", Epoch: 1, Deduped: true}
+		let after = Peers.post("p", m) == Took{By: "p", Epoch: 3, Deduped: false}
+		t == Took{By: "p", Epoch: 1, Deduped: false} && again && mine && after
+	case Declined, Unsure:
+		false
+	}
 }
 
 // Loopback is Peers in memory: its peers answer every delivery of a

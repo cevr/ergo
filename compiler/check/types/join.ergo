@@ -4,9 +4,9 @@
 // package takes its type arguments from the branches (joinInstance:
 // Submit[Cmd] and Pulled[S, E, F] join to Signal[S, Cmd, E, F]). The
 // prelude's Option (Some[int] and None to Option[int]) is joined by
-// compiler/check/expr (optionJoin); an import's generic union is not
-// joined yet: its interface does not say which parameters its variants
-// take.
+// compiler/check/expr (optionJoin), and an import's generic union there
+// too (importJoin), from the import's package (GenericUnions, JoinArgs):
+// its interface does not say which parameters its variants take.
 
 import compiler/check/store
 import compiler/syntax
@@ -164,14 +164,26 @@ func joinInstance(s mut store.Store, e Env, i int, d dense.ID[store.Decl], ts []
 	case option.None:
 		return option.None
 	}
+	match bindArgs(*s, g.n, g.members, ts) {
+	case option.Some{Value: args}:
+		option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, args)}
+	case option.None:
+		option.None
+	}
+}
+
+// bindArgs is the type arguments of a generic union with n parameters
+// and members ms that the types ts bind, each through the members of
+// its head; none when one stays free.
+func bindArgs(s store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
 	let mut binds = []option.Option[dense.ID[store.TKey]]{}
-	for _ in 0..g.n {
+	for _ in 0..n {
 		binds = binds.Append(option.None)
 	}
 	for t in ts {
-		for m in g.members {
-			if sameHead(*s, m, t) {
-				bindParams(*s, m, t, &binds)
+		for m in ms {
+			if sameHead(s, m, t) {
+				bindParams(s, m, t, &binds)
 			}
 		}
 	}
@@ -184,7 +196,53 @@ func joinInstance(s mut store.Store, e Env, i int, d dense.ID[store.Decl], ts []
 			return option.None
 		}
 	}
-	option.Some{Value: store.TInstance(s, store.XRef{Import: uint32(0), Decl: uint32(i)}, args)}
+	option.Some{Value: args}
+}
+
+// GenericUnion is a generic union by name: its parameter count and its
+// members written in its parameters (the i-th is store.TParam(i)).
+type GenericUnion { Name string, N int, Members []dense.ID[store.TKey] }
+
+// GenericUnions is the exported generic unions of the package of s, as
+// an importer joins branches to them (JoinArgs).
+func GenericUnions(s mut store.Store, e Env) []GenericUnion {
+	let mut out = []GenericUnion{}
+	for i in 0..store.NumDecls(*s) {
+		let d = store.DeclAt(*s, i)
+		let name = store.DeclText(*s, i)
+		if store.KindName(int(store.DeclOf(*s, d).Kind)) != "type" || name.Len() == 0 || name[0] < 65 || name[0] > 90 {
+			continue
+		}
+		match genericMembers(s, e, d) {
+		case option.Some{Value: g}:
+			out = out.Append(GenericUnion{Name: name, N: g.n, Members: g.members})
+		case option.None:
+		}
+	}
+	out
+}
+
+// JoinArgs is the type arguments of the generic union of n parameters
+// and members ms whose variants the branch types ts all are (join.go
+// joinInstance, for an import\x27s union): none when one stays free or a
+// type of ts is no member at them.
+func JoinArgs(s mut store.Store, n int, ms []dense.ID[store.TKey], ts []dense.ID[store.TKey]) option.Option[[]dense.ID[store.TKey]] {
+	let args = match bindArgs(*s, n, ms, ts) {
+	case option.Some{Value: a}:
+		a
+	case option.None:
+		return option.None
+	}
+	let mut vs = []dense.ID[store.TKey]{}
+	for m in ms {
+		vs = vs.Append(store.TSubst(s, m, args))
+	}
+	for t in ts {
+		if !Has(vs, t) {
+			return option.None
+		}
+	}
+	option.Some{Value: args}
 }
 
 // sameHead is whether the member m and the type t are one declared type:
