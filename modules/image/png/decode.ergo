@@ -249,12 +249,12 @@ func rawSize(h header) int {
 	n
 }
 
-// Decode is the image data holds, after checking its header against
+// Read is the image data holds, after checking its header against
 // lim before any pixel is allocated. Palette images give RGB, or RGBA
 // with a tRNS chunk; greyscale of 1, 2 and 4 bits gives 8-bit Gray,
 // scaled (1 bit: 0 or 255); a tRNS key gives an alpha channel; 16-bit
 // samples stay 16-bit.
-func Decode(data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette | BadFilter | BadData | Short | raster.TooLarge {
+func Read(data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette | BadFilter | BadData | Short | raster.TooLarge {
 	let p = try scan(data)
 	let h = p.hdr
 	let (layout, depth) = outShape(h, p.trns.Len() > 0)

@@ -34,11 +34,11 @@ func filterCode(f Filter) int {
 	}
 }
 
-// Encode is img as a PNG of its own layout and depth: one IHDR, the
+// Write is img as a PNG of its own layout and depth: one IHDR, the
 // image data in IDAT chunks of at most 2^30 bytes, and IEND, filtered
 // and compressed as opt says. A buffer whose Pix is not its shape's size
 // fails BadBuffer.
-func Encode(img raster.Image, opt Options) []byte fails raster.BadBuffer {
+func Write(img raster.Image, opt Options) []byte fails raster.BadBuffer {
 	let shaped = try raster.Make(img.Width, img.Height, img.Layout, img.Depth, img.Pix)
 	let raw = filtered(shaped, filterCode(opt.Filter))
 	let z = zlib.DeflateLevel(raw, opt.Level)

@@ -1,0 +1,353 @@
+import crc32
+import github.com/cevr/ergo/modules/image/raster
+import zlib
+
+// Codec reads and writes PNG files.
+type Codec {
+	Header(data []byte) Info fails NotPNG | BadHeader | BadChunk | BadCRC,
+	Decode(data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette | BadFilter | BadData | Short | raster.TooLarge,
+	Encode(img raster.Image, opt Options) []byte fails raster.BadBuffer,
+
+	// RoundTrips: decoding what Encode wrote gives the image back, byte
+	// for byte, for every layout, depth, filter and level.
+	law RoundTrips(w int, h int, k int, fill []byte, fk int) {
+		let img = drawn(w, h, k, fill)
+		let data = Encode(img, optionsOf(fk)) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let back = Decode(data, raster.DefaultLimits()) catch {
+		case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, BadData, Short, raster.TooLarge:
+			return false
+		}
+		raster.Same(back, img)
+	},
+
+	// InfoReadsTheHeader: Info of an encoded image is its size, layout
+	// and depth, not interlaced.
+	law InfoReadsTheHeader(w int, h int, k int, fill []byte) {
+		let img = drawn(w, h, k, fill)
+		let data = Encode(img, DefaultOptions()) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let i = Header(data) catch {
+		case NotPNG, BadHeader, BadChunk, BadCRC:
+			return false
+		}
+		i.Width == img.Width && i.Height == img.Height && raster.Channels(i.Layout) == raster.Channels(img.Layout) && raster.SampleBytes(i.Depth) == raster.SampleBytes(img.Depth) && !i.Interlaced
+	},
+
+	// DecodesEveryFormOfTheFile: a file of any colour type and allowed
+	// bit depth, plain or Adam7, with or without PLTE and tRNS, each row
+	// under a drawn filter type, decodes to the image the pixel-at-a-time
+	// reference expands its samples to (PngSuite's basn and basi
+	// families, generated).
+	law DecodesEveryFormOfTheFile(w int, h int, form int, interlace bool, seed []byte) {
+		let f = formOf(form, w, h, interlace, seed)
+		let got = Decode(f.data, raster.DefaultLimits()) catch {
+		case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, BadData, Short, raster.TooLarge:
+			return false
+		}
+		sometimes interlace
+		sometimes f.trns
+		raster.Same(got, f.want)
+	},
+
+	// EveryCutFails: a valid file cut short anywhere fails with a typed
+	// failure; it never decodes and never dies.
+	law EveryCutFails(w int, h int, k int, fill []byte, cut int) {
+		let data = Encode(drawn(w, h, k, fill), DefaultOptions()) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let n = ((cut % data.Len()) + data.Len()) % data.Len()
+		let _ = Decode(data[0:n], raster.DefaultLimits()) catch {
+		case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, BadData, Short, raster.TooLarge:
+			return true
+		}
+		false
+	},
+
+	// EveryFlippedByteFails: flipping any bit of any byte of a valid file
+	// fails with a typed failure: the signature, a chunk's frame, its
+	// data and its CRC are all checked.
+	law EveryFlippedByteFails(w int, h int, k int, fill []byte, at int, bit int) {
+		let mut data = Encode(drawn(w, h, k, fill), DefaultOptions()) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let i = ((at % data.Len()) + data.Len()) % data.Len()
+		data[i] = data[i] ^ byte(1 << (((bit % 8) + 8) % 8))
+		let _ = Decode(data, raster.DefaultLimits()) catch {
+		case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, BadData, Short, raster.TooLarge:
+			return true
+		}
+		false
+	},
+
+	// HugeHeaderIsTooLarge: a valid file whose IHDR claims a side over
+	// the limits fails TooLarge before any pixel is allocated, and one
+	// whose data inflates past the size its header declares fails
+	// BadData at the first byte over.
+	law HugeHeaderIsTooLarge(w int, h int, k int, fill []byte, side int) {
+		let img = drawn(w, h, k, fill)
+		let data = Encode(img, DefaultOptions()) catch {
+		case raster.BadBuffer:
+			return false
+		}
+		let big = 65536 + ((side % 1000000) + 1000000) % 1000000
+		let tooLarge = outcome(withHeader(data, big, img.Height)) == "TooLarge"
+		let bomb = img.Height < 2 || outcome(withHeader(data, img.Width, img.Height-1)) == "BadData"
+		sometimes img.Height >= 2
+		tooLarge && bomb
+	},
+}
+
+// Files is the provider of Codec over byte slices.
+type Files {} implements Codec
+
+// NewFiles is the Files provider.
+func NewFiles() Files { Files }
+
+// Header implements Codec.Header on Files.
+func Header(_ Files, data []byte) Info fails NotPNG | BadHeader | BadChunk | BadCRC { try ReadInfo(data) }
+
+// Decode implements Codec.Decode on Files.
+func Decode(_ Files, data []byte, lim raster.Limits) raster.Image fails NotPNG | BadHeader | BadChunk | BadCRC | MissingChunk | BadPalette | BadFilter | BadData | Short | raster.TooLarge {
+	try Read(data, lim)
+}
+
+// Encode implements Codec.Encode on Files.
+func Encode(_ Files, img raster.Image, opt Options) []byte fails raster.BadBuffer { try Write(img, opt) }
+
+func small(v int, n int) int { ((v % n) + n) % n }
+
+func optionsOf(k int) Options {
+	let filters = []Filter{NoFilter, Sub, Up, Average, Paeth, Adaptive}
+	let levels = []int{zlib.NoCompression, zlib.BestSpeed, zlib.DefaultLevel}
+	Options{Filter: filters[small(k, 6)], Level: levels[small(k/6, 3)]}
+}
+
+func layoutOf(k int) raster.Layout {
+	match small(k, 4) {
+	case 0:
+		raster.Gray
+	case 1:
+		raster.GrayAlpha
+	case 2:
+		raster.RGB
+	case _:
+		raster.RGBA
+	}
+}
+
+func drawn(w int, h int, k int, fill []byte) raster.Image {
+	let l = layoutOf(k)
+	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
+	let width = small(w, 9) + 1
+	let height = small(h, 7) + 1
+	let n = raster.Size(width, height, l, d)
+	let mut pix = MakeSlice[byte](n)
+	for i in 0..n {
+		pix = pix.Append(if fill.Len() == 0 { byte(i * 37) } else { fill[i%fill.Len()] ^ byte(i*7) })
+	}
+	raster.Image{Width: width, Height: height, Layout: l, Depth: d, Pix: pix}
+}
+
+func outcome(data []byte) string {
+	let _ = Read(data, raster.DefaultLimits()) catch {
+	case raster.TooLarge:
+		return "TooLarge"
+	case BadData:
+		return "BadData"
+	case NotPNG, BadHeader, BadChunk, BadCRC, MissingChunk, BadPalette, BadFilter, Short:
+		return "other"
+	}
+	"decoded"
+}
+
+func withHeader(data []byte, width int, height int) []byte {
+	let mut out = data.Clone()
+	let mut i = 0
+	for i < 4 {
+		out[16+i] = byte(width >> (24 - 8*i))
+		out[20+i] = byte(height >> (24 - 8*i))
+		i = i + 1
+	}
+	let c = crc32.UpdateBytes(0, out[12:29])
+	for j in 0..4 {
+		out[29+j] = byte(int(c) >> (24 - 8*j))
+	}
+	out
+}
+
+type form { data []byte, want raster.Image, trns bool }
+
+type kind { ct int, bd int }
+
+let kinds = []kind{
+	kind{ct: 0, bd: 1}, kind{ct: 0, bd: 2}, kind{ct: 0, bd: 4}, kind{ct: 0, bd: 8}, kind{ct: 0, bd: 16},
+	kind{ct: 2, bd: 8}, kind{ct: 2, bd: 16},
+	kind{ct: 3, bd: 1}, kind{ct: 3, bd: 2}, kind{ct: 3, bd: 4}, kind{ct: 3, bd: 8},
+	kind{ct: 4, bd: 8}, kind{ct: 4, bd: 16},
+	kind{ct: 6, bd: 8}, kind{ct: 6, bd: 16},
+}
+
+func formOf(k int, w int, h int, interlace bool, seed []byte) form {
+	let kd = kinds[small(k, kinds.Len())]
+	let withT = small(k/kinds.Len(), 2) == 1 && kd.ct != 4 && kd.ct != 6
+	let width = small(w, 19) + 1
+	let height = small(h, 17) + 1
+	let n = samplesOf(kd.ct)
+	let top = (1 << kd.bd) - 1
+	let entries = if kd.ct == 3 { small(int(byteAt(seed, 3)), top+1) + 1 } else { 0 }
+	let mut samples = []int{}
+	for i in 0..width*height*n {
+		let v = int(byteAt(seed, i)) * 257 + int(byteAt(seed, i+1)) + i*131
+		samples = samples.Append(if kd.ct == 3 { small(v, entries) } else { small(v, top+1) })
+	}
+	let mut palette = []byte{}
+	for e in 0..entries {
+		palette = palette.Append(byte(e * 53 + 7))
+		palette = palette.Append(byte(e * 101 + 3))
+		palette = palette.Append(byte(e * 29 + 11))
+	}
+	let mut trns = []byte{}
+	if withT {
+		if kd.ct == 3 {
+			for e in 0..small(int(byteAt(seed, 7)), entries)+1 {
+				trns = trns.Append(byte(e * 71))
+			}
+		} else {
+			for c in 0..n {
+				let key = samples[c]
+				trns = trns.Append(byte(key >> 8))
+				trns = trns.Append(byte(key))
+			}
+		}
+	}
+	let hdr = header{width: width, height: height, bitDepth: kd.bd, colorType: kd.ct, interlace: if interlace { 1 } else { 0 }}
+	let (l, d) = outShape(hdr, trns.Len() > 0)
+	let want = reference(hdr, samples, palette, trns, l, d)
+	let mut raw = []byte{}
+	let passes = if interlace { adam7 } else { []pass{pass{x0: 0, y0: 0, dx: 1, dy: 1}} }
+	let mut row = 0
+	for ps in passes {
+		let (pw, ph) = passSize(hdr, ps)
+		if pw > 0 && ph > 0 {
+			let rb = rowBytes(hdr, pw)
+			let mut prev = []byte{0}.Repeat(rb)
+			for y in 0..ph {
+				let mut line = []byte{0}.Repeat(rb)
+				for x in 0..pw {
+					for c in 0..n {
+						let v = samples[((ps.y0+y*ps.dy)*width+ps.x0+x*ps.dx)*n+c]
+						line = packed(line, kd.bd, x*n+c, v)
+					}
+				}
+				let f = small(int(byteAt(seed, row+5)), 5)
+				raw = raw.Append(byte(f))
+				let bpp = filterBpp(hdr)
+				for i in 0..rb {
+					let a = if i >= bpp { int(line[i-bpp]) } else { 0 }
+					let b = if y > 0 { int(prev[i]) } else { 0 }
+					let c = if y > 0 && i >= bpp { int(prev[i-bpp]) } else { 0 }
+					let pred = match f {
+					case 1:
+						a
+					case 2:
+						b
+					case 3:
+						(a + b) / 2
+					case 4:
+						paeth(a, b, c)
+					case _:
+						0
+					}
+					raw = raw.Append(line[i] - byte(pred))
+				}
+				prev = line
+				row = row + 1
+			}
+		}
+	}
+	let mut ihdr = []byte{}
+	ihdr = be32put(ihdr, width)
+	ihdr = be32put(ihdr, height)
+	ihdr = ihdr.Append(byte(kd.bd))
+	ihdr = ihdr.Append(byte(kd.ct))
+	ihdr = ihdr.Append(0)
+	ihdr = ihdr.Append(0)
+	ihdr = ihdr.Append(if interlace { 1 } else { 0 })
+	let mut out = signature.Clone()
+	out = chunk(out, kindIHDR, ihdr)
+	if palette.Len() > 0 {
+		out = chunk(out, kindPLTE, palette)
+	}
+	if trns.Len() > 0 {
+		out = chunk(out, kindTRNS, trns)
+	}
+	let z = zlib.DeflateLevel(raw, zlib.DefaultLevel)
+	let half = z.Len() / 2
+	out = chunk(out, kindIDAT, z[0:half])
+	out = chunk(out, kindIDAT, z[half:z.Len()])
+	out = chunk(out, kindIEND, []byte{})
+	form{data: out, want: want, trns: trns.Len() > 0}
+}
+
+func byteAt(seed []byte, i int) byte { if seed.Len() == 0 { byte(i * 13) } else { seed[i%seed.Len()] ^ byte(i) } }
+
+func packed(buf []byte, bd int, k int, v int) []byte {
+	let mut line = buf
+	if bd == 16 {
+		line[2*k] = byte(v >> 8)
+		line[2*k+1] = byte(v)
+	} else if bd == 8 {
+		line[k] = byte(v)
+	} else {
+		let bit = k * bd
+		let shift = 8 - bd - bit%8
+		line[bit/8] = line[bit/8] | byte(v << shift)
+	}
+	line
+}
+
+func reference(h header, samples []int, palette []byte, trns []byte, l raster.Layout, d raster.Depth) raster.Image {
+	let n = samplesOf(h.colorType)
+	let wide = h.bitDepth == 16
+	let top = (1 << h.bitDepth) - 1
+	let mut pix = []byte{}
+	for p in 0..h.width*h.height {
+		if h.colorType == 3 {
+			let idx = samples[p]
+			pix = pix.Append(palette[3*idx])
+			pix = pix.Append(palette[3*idx+1])
+			pix = pix.Append(palette[3*idx+2])
+			if trns.Len() > 0 {
+				pix = pix.Append(if idx < trns.Len() { trns[idx] } else { 255 })
+			}
+		} else {
+			let mut key = trns.Len() > 0
+			for c in 0..n {
+				let v = samples[p*n+c]
+				let s = if h.bitDepth < 8 { v * 255 / top } else { v }
+				if wide {
+					pix = pix.Append(byte(s >> 8))
+				}
+				pix = pix.Append(byte(s))
+				if trns.Len() > 0 && v != ((int(trns[2*c]) << 8) | int(trns[2*c+1])) {
+					key = false
+				}
+			}
+			if trns.Len() > 0 {
+				let a = if key { 0 } else { top }
+				if wide {
+					pix = pix.Append(byte(a >> 8))
+				}
+				pix = pix.Append(byte(if key { 0 } else { 255 }))
+			}
+		}
+	}
+	raster.Image{Width: h.width, Height: h.height, Layout: l, Depth: d, Pix: pix}
+}
