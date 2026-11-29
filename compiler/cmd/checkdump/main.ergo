@@ -302,6 +302,35 @@ func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map
 	b.String()
 }
 
+// derivedOf is package i's expansion under -derived: its "@pkg I" line,
+// then one JSON object per generated file, {"target","source"}, and one
+// per expansion diagnostic, {"code","message"}, unchecked.
+func derivedOf(i int, x contentmap.Expanded) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("@pkg \(i)\n")
+	for g in x.Gen {
+		let t = json.NewText()
+		t.BeginObject(2)
+		t.Key("target")
+		t.String(g.DeriveTarget)
+		t.Key("source")
+		t.String(g.File.Src)
+		t.EndObject()
+		b.WriteString(t.Written() + "\n")
+	}
+	for g in x.Diags {
+		let t = json.NewText()
+		t.BeginObject(2)
+		t.Key("code")
+		t.String(g.Code)
+		t.Key("message")
+		t.String(g.Message)
+		t.EndObject()
+		b.WriteString(t.Written() + "\n")
+	}
+	b.String()
+}
+
 // line is one diagnostic as its JSON object.
 func line(name string, at syntax.Position, g diag.Diag) string {
 	let t = json.NewText()
@@ -333,11 +362,17 @@ func threadsOf(s string) int {
 }
 
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
-	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] -corpus MANIFEST"}
+	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST"}
 	let mut std = ""
 	let mut threads = 1
 	let mut argv = argv0
-	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads") {
+	let mut derived = false
+	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived") {
+		if argv[0] == "-derived" {
+			derived = true
+			argv = argv[1:argv.Len()]
+			continue
+		}
 		if argv[0] == "-std" {
 			std = argv[1]
 		} else {
@@ -362,6 +397,14 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			specs = specs.Append(spec{path: g[0], ext: g[1], foreign: g[2], files: g[3:g.Len()]})
 			paths = paths.Append(g[0])
 		}
+	}
+	if derived {
+		let mut b = strings.NewBuilder()
+		for i, sp in specs {
+			b.WriteString(derivedOf(i, try specUnit(sp, std)))
+		}
+		io.Stdout.Print(b.String())
+		return
 	}
 	let mut held = paths
 	let mut heldSet = Map[string, bool]{}
