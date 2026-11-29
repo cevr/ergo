@@ -170,7 +170,7 @@ func TestMachineExitDiagnostics(t *testing.T) {
 		{"after a law", head + "type M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tlaw L reaches Busy,\n\texit: leave,\n}\nfunc main() {}\n",
 			"S001", "a machine's entries come before its laws", 9},
 		{"unknown entry", head + "type M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tleave: leave,\n}\nfunc main() {}\n",
-			"S001", `expected initial, step, after, work or exit, found "leave"`, 8},
+			"S001", `expected initial, step, after, work, exit or fair, found "leave"`, 8},
 		{"wrong type", head + "func other(s S) Option[int] { None }\ntype M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\texit: other,\n}\nfunc main() {}\n",
 			"S108", "the exit other of machine M must have the type func(S) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)", 9},
 	}

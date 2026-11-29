@@ -1,0 +1,8 @@
+// objstore's laws on Bucket over fakegcs, its requests answered in
+// memory (http.InMemory).
+
+import github.com/cevr/ergo/modules/objstore/fakegcs
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+
+let overFake = context { objstore.Store: New(http.InMemory(fakegcs.Handler(fakegcs.New())), "bk"), objstore.Objects: New(http.InMemory(fakegcs.Handler(fakegcs.New())), "bk") }

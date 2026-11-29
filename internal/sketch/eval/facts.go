@@ -102,7 +102,7 @@ type nodeTable struct {
 }
 
 func newNodeTable() *nodeTable {
-	return &nodeTable{keys: make([]unsafe.Pointer, 1024), vals: make([]*facts, 1024), shift: 64 - 10}
+	return &nodeTable{keys: make([]unsafe.Pointer, 64), vals: make([]*facts, 64), shift: 64 - 6}
 }
 
 func (t *nodeTable) slot(k unsafe.Pointer) int {

@@ -1,0 +1,181 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/task
+import compiler/check/types
+import compiler/eval
+import compiler/lawcache
+import compiler/syntax
+import dense
+import fs
+import option
+import strings
+
+// Expanded is a package after its inline derives are expanded: the unit
+// with each generated file after its own (Srcs their texts, in the
+// unit's file order), Orig the count of the unit's own files, Gen the
+// generated files in the order they follow, and Diags what expansion
+// reports (each in a deriving file).
+type Expanded { Unit load.Unit, Srcs []string, Orig int, Gen []GeneratedFileInfo, Diags []ContentDiagnostic }
+
+// HasInlineDerive is whether some file of files declares a type by an
+// inline derive (type T derive E, E no provider plan).
+func HasInlineDerive(files []bind.File) bool {
+	for f in files {
+		let p = f.Parsed
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			match (dense.Unpack(td.Derive), dense.Unpack(td.TypeParams)) {
+			case (option.Some{Value: e}, option.None):
+				if !isProviderPlanNode(p, e) {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// stdUnits is the std packages the unit's imports reach, split by
+// whether the VM serves them (eval.NativePackage): those it does not,
+// with their bodies, each a unit with u's tables at its own path (what
+// the derive's evaluation compiles before the derive), and the
+// interfaces of those it does.
+func stdUnits(u load.Unit, std string) ([]load.Unit, []types.Iface) needs fs.Files {
+	let mut out = []load.Unit{}
+	let mut native = []task.Package{}
+	for p in load.Imported(bind.Imports(u.Files), []string{u.Path}, load.ModuleOf(u.Dir), std) {
+		if eval.NativePackage(p.Path) {
+			native = native.Append(p)
+			continue
+		}
+		let i = strings.LastIndex(p.Path, "/")
+		let name = if i < 0 { p.Path } else { p.Path[i+1 : p.Path.Len()] }
+		let mut tab = u.Tab
+		tab.PkgPath = p.Path
+		tab.PkgName = name
+		let mut paths = []string{}
+		for f in p.Files {
+			paths = paths.Append(f.Name)
+		}
+		out = out.Append(load.Unit{Tab: tab, Files: p.Files, Paths: paths, Path: p.Path, Dir: "."})
+	}
+	(out, load.Interfaces(native, u.Tab.Ext, u.Tab.Foreign, []types.Iface{}))
+}
+
+// shellOut is src with the replaced declaration at declID of p written
+// as a package-level discard of its derive expression, padded with
+// spaces to its length: every offset and line of src stays, the
+// generated file declares the type, and the expression's qualifiers stay
+// read (an import used only in a derive is used).
+func shellOut(src string, p syntax.Parsed, declID dense.ID[syntax.Node]) string {
+	let td = syntax.TypeDeclOf(p.Tree, declID)
+	let e = match dense.Unpack(td.Derive) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return src
+	}
+	let pos = syntax.NodePos(p, declID)
+	let at = syntax.NodePos(p, e)
+	let head = "let _ = "
+	if at-pos < head.Len() {
+		return src
+	}
+	src[0:pos] + head + strings.Repeat(" ", at-pos-head.Len()) + src[at:src.Len()]
+}
+
+func identOf(s string) string {
+	let mut b = strings.NewBuilder()
+	b.WriteString("T")
+	for i in 0..s.Len() {
+		let c = s[i]
+		if (c >= 97 && c <= 122) || (c >= 48 && c <= 57) {
+			b.WriteByte(c)
+		}
+	}
+	b.String()
+}
+
+// ShellKeepsEveryOffset: the shell of a replaced derive has the length,
+// the line breaks and the derive expression's offset of the declaration
+// it replaces, and still parses.
+law ShellKeepsEveryOffset(name string) {
+	let src = "type " + identOf(name) + " derive f(\"x\")\nfunc g() {}\n"
+	let p = syntax.Parse(src)
+	let decl = syntax.Item(p.Tree, syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls, 0)
+	let out = shellOut(src, p, decl)
+	let at = strings.Index(src, "f(")
+	out.Len() == src.Len() && strings.Index(out, "f(") == at && strings.Count(out, "\n") == strings.Count(src, "\n") && !syntax.Parse(out).Failed && strings.HasPrefix(out, "let _ = ")
+}
+
+// ExpandUnit expands the unit's inline derives (ExpandInlineDerives with
+// the Evaluator on compiler/eval, std's packages read from std). A unit
+// with none comes back as it is.
+func ExpandUnit(u load.Unit, srcs []string, std string) Expanded needs fs.Files {
+	let none = Expanded{Unit: u, Srcs: srcs, Orig: srcs.Len(), Gen: []GeneratedFileInfo{}, Diags: []ContentDiagnostic{}}
+	if std == "" || !HasInlineDerive(u.Files) {
+		return none
+	}
+	let mut files = []SourceFile{}
+	for i, f in u.Files {
+		files = files.Append(SourceFile{Name: f.Name, Src: srcs[i]})
+	}
+	let req = ExpandInlineRequest{
+		PkgPath:  u.Path,
+		Files:    files,
+		Graph:    BuildPackageGraph([]ParsedPackage{}),
+		Cache:    lawcache.Memory("derive"),
+		UseCache: false,
+		BuildID:  "check",
+		Budget:   DefaultBudget(),
+	}
+	let (units, outside) = stdUnits(u, std)
+	let res = ExpandInlineDerives(req, Evaluator(units, outside, u.Tab))
+	// DeclNodeIdx is a node of the file as written; shellOut keeps every
+	// offset, so each replacement reads the positions of that parse.
+	let mut out = srcs
+	for r in res.ReplacedDecls {
+		let fi = int(r.FileIndex)
+		let p = u.Files[fi].Parsed
+		out[fi] = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))
+	}
+	let mut unit = u
+	let mut bfs = []bind.File{}
+	for i, f in u.Files {
+		bfs = bfs.Append(if out[i] == srcs[i] { f } else { bind.File{Name: f.Name, Parsed: syntax.Parse(out[i])} })
+	}
+	let mut paths = u.Paths
+	for g in res.Generated {
+		bfs = bfs.Append(bind.File{Name: g.File.Name, Parsed: g.Parsed})
+		out = out.Append(g.File.Src)
+		paths = paths.Append(g.File.Name)
+	}
+	unit.Files = bfs
+	unit.Paths = paths
+	Expanded{Unit: unit, Srcs: out, Orig: srcs.Len(), Gen: res.Generated, Diags: res.Diags}
+}
+
+// RemapOf is a diagnostic at offset and length in file of x, written in
+// its deriving file when file is generated: (file, offset, length,
+// message).
+func RemapOf(x Expanded, file int, offset int, length int, code string, message string) (int, int, int, string) {
+	if file < x.Orig || file-x.Orig >= x.Gen.Len() {
+		return (file, offset, length, message)
+	}
+	let g = x.Gen[file-x.Orig]
+	let orig = SourceFile{Name: x.Unit.Files[int(g.OrigFileIndex)].Name, Src: x.Srcs[int(g.OrigFileIndex)]}
+	let d = RemapDeriveDiagnostic(g, orig, ContentDiagnostic{
+		FileIndex: uint32(file), File: g.File.Name, Offset: uint32(offset), Length: uint32(length),
+		Line:      uint32(0), Column: uint32(0), Code: code, Message: message, Warning: false,
+	})
+	(int(d.FileIndex), int(d.Offset), int(d.Length), d.Message)
+}

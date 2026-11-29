@@ -265,6 +265,16 @@ func (in *interp) machineLaw(law *check.Law, res Result) (out Result) {
 			mustCharge(in, fr, int64(len(k.Bytes()))) // the hash reads each byte
 		}
 	}
+	if law.To != nil {
+		if why := pre.function(fr, law.To); why != "" {
+			return skip(why)
+		}
+		if starts == nil || signals == nil || g.Key == nil {
+			return skip("a liveness law is decided only on the machine's whole graph, which cannot be listed or keyed here")
+		}
+		in.liveLaw(law, m, fr, g, ms, &out)
+		return out
+	}
 	var targets []func(Value) bool
 	var names []string
 	for _, t := range law.Targets {
@@ -323,6 +333,76 @@ func (in *interp) machineLaw(law *check.Law, res Result) (out Result) {
 		out.Reason = how + "; " + note
 	}
 	return out
+}
+
+// liveLaw decides a liveness law (X-LIVE) on the whole graph g, as ergo
+// test does ($ExploreLive, lower machinelaws.go): leadsto p q is proved
+// when no fair run meets p and never q after it, never leadsto p q when
+// one does, shown by its lasso; a search the budget stops proves
+// neither, so leadsto passes, not proved, and never leadsto fails.
+func (in *interp) liveLaw(law *check.Law, m machine, fr *frame, g explore.Graph[Value, Value], ms *MachineSearch, out *Result) {
+	pred := func(f *check.Func) func(Value) bool {
+		return func(s Value) bool { return mustValue(in.call(fr, nil, f, nil, []Value{s})).(bool) }
+	}
+	var fair []explore.Fair
+	vs, _ := testplan.Domain(m.signal)
+	for _, v := range vs {
+		f := explore.Unfair
+		if len(v.Children) == 1 {
+			if vn, ok := v.Children[0].Type.(*check.Named); ok {
+				switch law.Fair[vn.Obj] {
+				case "weak":
+					f = explore.Weak
+				case "strong":
+					f = explore.Strong
+				}
+			}
+		}
+		fair = append(fair, f)
+	}
+	r := explore.Leadsto(g, pred(law.Pred), pred(law.To), fair, in.budget.States)
+	ms.States, ms.Edges, ms.Complete = r.States, r.Edges, r.Complete
+	itoa := strconv.Itoa
+	leads := law.Pred.Name + " leads to " + law.To.Name
+	never := law.Decl.Reach.Never != syntax.NoPos
+	l := &machineRun{in: in, fr: fr, m: m, g: g, ms: ms, res: out}
+	out.Status = Passed
+	switch {
+	case !r.Complete && !never:
+		out.Reason = "not proved: explored " + itoa(r.States) + " states"
+	case !r.Complete:
+		l.refute("not found: the search stopped at " + itoa(r.States) + " states, and only a fair run it saw whole shows that " + leads + " does not hold")
+	case !r.Found && never:
+		l.refute("every fair run " + leads + " (" + itoa(r.States) + " states)")
+	case !r.Found:
+		l.proved("proved: "+itoa(r.States)+" states, "+itoa(r.Edges)+" edges", "")
+	default:
+		lasso := r.Lasso
+		sigs := func(idx []int) []Value {
+			out := make([]Value, len(idx))
+			for i, e := range idx {
+				out[i] = g.Signals[e]
+			}
+			return out
+		}
+		start := g.Starts[lasso.Start]
+		text := l.text(start, sigs(lasso.Stem))
+		met := explore.Replay(g, lasso.Start, lasso.Stem[:lasso.At])
+		text += ", which meets " + in.argument(fr, m.state, met) + ", where " + law.Pred.Name + " holds, after " + itoa(lasso.At) + " signals"
+		if len(lasso.Cycle) == 0 {
+			text += ", then stays forever"
+		} else {
+			cycle := l.text(start, sigs(lasso.Cycle))
+			text += ", then repeats " + cycle[strings.Index(cycle, " with ")+len(" with "):] + " forever"
+		}
+		text += ", and " + law.To.Name + " holds at none of its states after that"
+		if never {
+			l.proved("proved by the fair run "+text, text)
+			return
+		}
+		ms.Run = text
+		l.refute("the fair run " + text)
+	}
 }
 
 // machineRun is one reachability law's run.

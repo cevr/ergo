@@ -158,6 +158,19 @@
       "killers": [
         "compiler/check/summary:law:PositionShiftKeepsDigest"
       ]
+    },
+    {
+      "name": "pkg-summary-decode-drops-extern",
+      "origin": "wf10 CHECK-SELFHOST-CUTOVER-R3 round 5 extern flag",
+      "file": "compiler/check/summary/codec.ergo",
+      "decl": "decodeCheckFuncs",
+      "from": "\tc.FnFlags = try readU32Slice(r)\n\tc.FnTParamStarts = try readU32Slice(r)\n",
+      "to": "\tc.FnFlags = try readU32Slice(r)\n\tfor i in 0..c.FnFlags.Len() {\n\t\tc.FnFlags[i] = c.FnFlags[i] & (FnFlagExtern ^ uint32(4294967295))\n\t}\n\tc.FnTParamStarts = try readU32Slice(r)\n",
+      "rule": "A summary's decode keeps each function's flags, FnFlagExtern included: the body is the host's on any host route.",
+      "killers": [
+        "compiler/check/summary:law:SummaryRoundTrips"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }

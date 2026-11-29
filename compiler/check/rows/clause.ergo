@@ -55,9 +55,9 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 			// A literal is no declaration: its sites carry no clause to
 			// write (pend; rows.go escape and chargeAs).
 			let msg = if st.kind == kErrors {
-				"\(rowText(s, names, st.extra)) escapes this function literal, whose error row \(rowText(s, names, st.decl)) does not list it"
+				"\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
 			} else {
-				"this call requires \(types.RowText(s, names, st.extra)), which is not in the capability row of this function literal and no with provides it"
+				"this call requires \(types.RowText(s, names, st.extra)), which is not in the capability row of \(litName(st)) and no with provides it"
 			}
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: length, Code: if st.kind == kErrors { "S101" } else { "S102" }, Message: msg})
 			continue
@@ -100,7 +100,7 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 		}
 		if st.kind == kErrors {
 			// Only a literal's: the test's own failures are not read.
-			let msg = "\(rowText(s, names, st.extra)) escapes this function literal, whose error row \(rowText(s, names, st.decl)) does not list it"
+			let msg = "\(rowText(s, names, st.extra)) escapes \(litName(st)), whose error row \(rowText(s, names, st.decl)) does not list it"
 			out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: msg})
 			continue
 		}
@@ -124,7 +124,7 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 			}
 			extra = rest
 		}
-		let owner = if st.lit { "this function literal" } else { "test " + types.NameText(p, f.Name) }
+		let owner = if st.lit { litName(st) } else { "test " + types.NameText(p, f.Name) }
 		let msg = "this call requires \(types.RowText(s, names, extra)), which is not in the capability row of \(owner) and no with provides it"
 		out = out.Append(diag.Diag{File: f.File, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: msg})
 	}
@@ -267,3 +267,7 @@ func harnessOf(s store.Store, k expr.Pkg, c dense.ID[store.TKey]) (string, strin
 	}
 	(ds[int(o.Decl)].Name, ds[int(o.Decl)].Harness)
 }
+
+// litName is how a site's literal is named: a trailing block is "this
+// block" (call.go blockLit's target).
+func litName(st site) string { if st.block { "this block" } else { "this function literal" } }

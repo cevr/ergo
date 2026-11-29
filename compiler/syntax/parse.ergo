@@ -609,6 +609,7 @@ let fragments = []string{
 	"type U = A | B{x int} | C[T]{v T}\n",
 	"type Op { Get(k string) int, own Close(), law L(x int) { x == x } }\n",
 	"type M machine[S, E] { initial: s, step: f, law R never reaches Bad }\n",
+	"type L machine[S, E] { initial: s, step: f, fair weak Go, fair strong Stop, law P leadsto p q, law Q never leadsto p q }\n",
 	"let (x, y) = (1, 2)\n",
 	"let Ctx = context needs B { A: a, replace C: c, D }\n",
 	"func g() { match (x, y) {\ncase (A | B, _) as z: f(z)\ncase _:\n} }\n",

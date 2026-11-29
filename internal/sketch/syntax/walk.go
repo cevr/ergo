@@ -75,6 +75,9 @@ func Inspect(n Node, f func(Node) bool) {
 			if n.Reach.Pred != nil {
 				walk(n.Reach.Pred)
 			}
+			if n.Reach.To != nil {
+				walk(n.Reach.To)
+			}
 		}
 	case *AssertStmt:
 		walk(n.X)
@@ -193,6 +196,9 @@ func Inspect(n Node, f func(Node) bool) {
 	case *MachineType:
 		walk(n.State, n.Signal)
 		for _, e := range n.Entries {
+			Inspect(e, f)
+		}
+		for _, e := range n.Fair {
 			Inspect(e, f)
 		}
 		for _, l := range n.Laws {

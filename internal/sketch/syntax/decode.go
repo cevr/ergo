@@ -425,6 +425,10 @@ func (d *rowDecoder) node(r uint32) Node {
 		if d.fixed(r, 6, 4) != 0 {
 			x.Invariant = d.text(t)
 		}
+		if x.Invariant == "leadsto" && len(x.Targets) == 1 {
+			// leadsto p q (X-LIVE): the row holds q as its one target.
+			x.To, x.Targets = x.Targets[0], nil
+		}
 		return x
 	case kExternSpec:
 		return &ExternSpec{Extern: d.pos(t), Go: d.pos(a), Target: one[*BasicLit](d, b)}
@@ -478,7 +482,12 @@ func (d *rowDecoder) node(r uint32) Node {
 			When:    opt[Expr](d, d.fixed(r, 4, 3)),
 		}
 	case kMachineEntry:
-		return &MachineEntry{Doc: d.doc(b), NamePos: d.pos(t), Name: d.text(t), Colon: d.pos(t + 1), Value: one[Expr](d, a)}
+		x := &MachineEntry{Doc: d.doc(b), NamePos: d.pos(t), Name: d.text(t), Colon: d.pos(t + 1), Value: one[Expr](d, a)}
+		if x.Name == "fair" {
+			// fair weak V (X-LIVE): the strength is the token after the name.
+			x.Fair = d.text(t + 1)
+		}
+		return x
 	case kCatchArm:
 		nl := int(d.fixed(r, 2, 0))
 		x := &CatchArm{Case: d.pos(t), Colon: d.pos(d.fixed(r, 2, 1)), Body: list[Stmt](d, r, nl, d.items(r, 2)-nl)}
@@ -602,6 +611,10 @@ func (d *rowDecoder) node(r uint32) Node {
 		for _, m := range list[Node](d, r, 0, d.items(r, 4)) {
 			switch m := m.(type) {
 			case *MachineEntry:
+				if m.Name == "fair" {
+					x.Fair = append(x.Fair, m)
+					continue
+				}
 				x.Entries = append(x.Entries, m)
 				switch m.Name {
 				case "initial":

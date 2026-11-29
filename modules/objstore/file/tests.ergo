@@ -1,0 +1,8 @@
+// objstore's laws on the host's disk, in a folder of each case's own
+// (TestAmbient): every write takes the kernel lock of the folder's store.
+
+import fs
+import fstest
+import github.com/cevr/ergo/modules/objstore/objstore
+
+let onHost = context needs fstest.TestAmbient { objstore.Store: New(fs.NewTestHost(), ".", 10s), objstore.Objects: New(fs.NewTestHost(), ".", 10s) }
