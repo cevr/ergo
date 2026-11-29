@@ -41,8 +41,9 @@ const nopathSeeds = 8
 //
 // Mutants: nopath-default-folder, nopath-root-skips-work, nopath-root-vcs-
 // needs-own-mod, nopath-root-mod-before-vcs, nopath-ws-root-no-nested,
-// nopath-fmt-default-folder, nopath-fix-default-folder, nopath-fix-pattern-
-// one-folder, test-cacheable-skips-module-judgment.
+// nopath-fmt-default-folder, nopath-fix-default-folder, nopath-build-
+// refuses-pattern, nopath-build-every-package, test-cacheable-skips-
+// module-judgment.
 func TestNoPathIsTheWorkspace(t *testing.T) {
 	seeds := []uint64{}
 	for s := range uint64(nopathSeeds) {
