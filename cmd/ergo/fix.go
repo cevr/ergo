@@ -20,7 +20,7 @@ import (
 	"ergo.local/prototype/internal/sketchfront"
 )
 
-const fixUsage = "usage: ergo fix [--check] [--json] [PATH...]"
+const fixUsage = "usage: ergo fix [--check] [--json] [--fresh] [PATH...]"
 
 const fixHelp = fixUsage + `
 
@@ -36,6 +36,7 @@ Examples:
 Options:
   --check    preview only; write nothing and exit 1 if changes are needed
   --json     print structured results as JSON
+  --fresh    lint every file again: read no stored lint proof (they are still kept)
 
 Exit codes: 0 done (or no fixes needed with --check); 1 read/write error,
 remaining diagnostics, or changes needed under --check; 2 invalid invocation.
@@ -54,7 +55,7 @@ type fixReport struct {
 // clause pass over each PATH that is a program.
 func fixCommand(args []string) error {
 	var paths []string
-	var check, dry, asJSON, goLits, withLint, comments, rewriteLen, globalFuncs, stdTypes, machinesFlag, optionFlag bool
+	var check, dry, asJSON, fresh, goLits, withLint, comments, rewriteLen, globalFuncs, stdTypes, machinesFlag, optionFlag bool
 	stdRoot := ""
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
@@ -64,6 +65,8 @@ func fixCommand(args []string) error {
 			dry = true
 		case "--json":
 			asJSON = true
+		case "--fresh":
+			fresh = true
 		case "--go":
 			goLits = true
 		case "--lint":
@@ -224,6 +227,11 @@ func fixCommand(args []string) error {
 			fmt.Fprint(out, text)
 		}
 	}
+	proofs := startLintProofs(fileOptions{fresh: fresh, target: report.Target})
+	if proofs != nil {
+		defer boundLaws(proofs.store)
+		defer proofs.report(os.Stderr, "fix")
+	}
 	rep := fixReport{Changed: []fix.Change{}, Remaining: []fix.Diagnostic{}}
 	targetPaths := expandFixTargets(paths, withLint)
 	seenChanged := map[string]bool{}
@@ -244,6 +252,7 @@ func fixCommand(args []string) error {
 			if err != nil {
 				return invalidInvocation(fmt.Errorf("%s: %w", lint.ConfigFile, err))
 			}
+			proofs.attach(conf)
 			if linter, err = fix.LintOf(path, conf); err != nil {
 				return err
 			}

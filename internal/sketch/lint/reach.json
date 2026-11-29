@@ -1,0 +1,15 @@
+[
+  {"rule": "banned-words", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "concat-in-loop", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "default-on-failure", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "eta-method-value", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "foreign-error-public", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "foreign-where-std", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "guard-the-type-proves", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "known-value-widening", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "large-value-copy", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "long-parameter-list", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "self-assignment", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "sign-decided-comparison", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"},
+  {"rule": "wire-key-quote", "reach": "package", "why": "narrowed from program: its check reads only its pass's package, facts and file, never the run (TestPackageReachReadsItsPackage)"}
+]

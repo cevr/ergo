@@ -278,6 +278,52 @@ seeded corpus of edits, configuration changes and tool versions, the answers
 (verdicts and diagnostics) with proofs equal the answers without, and no
 proof answers after the configuration or the tool changed.
 
+### What ergo lint and ergo fix skip
+
+`ergo lint PATH...` and the lint pass of `ergo fix PATH...` keep each
+built-in rule's findings in the same store under the same key, one proof
+per piece of the rule's reach (`internal/sketch/lint`, `reach.go`):
+
+- file: the file's name and bytes. The rule runs again only over a file
+  that changed.
+- package: the package's files and the files of every package it imports,
+  transitively.
+- program: every file of every package the run loads.
+
+The key also holds the rule, its options (a glossary they name, by its
+words), the tool, and the load's target and platform. A rule's reach is the
+one the Ergo linter declares for the rule of the same name
+(`compiler/lint`, `RuleMeta.Reach`, read through the linked export
+`LintRuleReach`). A rule the Ergo linter does not have is a program rule.
+`reach.json` holds the exceptions:
+
+- a rule widened because it fails the reach law;
+- a program rule narrowed to its package because its check reads only its
+  pass's package, its facts and its file (`TestPackageReachReadsItsPackage`
+  walks its code).
+
+A workspace rule, a rule pack's rule and a run with `--diff` take no proofs.
+Stderr says how many rule runs were proved and skipped, and why any stored
+entry was dropped. `--fresh` reads no proof and still keeps them.
+
+The laws are as follows:
+
+- `TestDeclaredReachHolds` (`internal/sketch/lint`) runs every registered
+  rule over seeded edits of a planted module and of example modules. It
+  checks that each rule reads no more than its reach:
+  - a file rule's findings in a file do not change when another file is
+    added, edited or removed;
+  - a package rule's findings do not change when a file outside the package
+    and its imports changes;
+  - no rule's findings change when a package outside the program changes;
+  - an imported package's findings for a file or package rule are the ones
+    it has when it is linted alone.
+- `TestLintDefaultIsFresh` (`cmd/ergo`) runs seeded edits: a file, another
+  file of the package, an importer, an import, a rule's options, a new tool
+  and an added file. After each one, the default run's findings and exit
+  must equal those of `--fresh` and of a run without the store, and so must
+  `ergo fix --check`'s report.
+
 ## Exit status
 
 | Status | Meaning |
