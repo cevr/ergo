@@ -42,6 +42,8 @@ func fsScanRepoRoot(t *testing.T) string {
 	}
 }
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func fsScanErgoBin(t *testing.T) string {
 	t.Helper()
 	fsScanErgoOnce.once.Do(func() {

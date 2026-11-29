@@ -11,6 +11,7 @@ import (
 	"ergo.local/prototype/internal/lawledger"
 )
 
+// It builds Go because the laws run in the built program, as ergo test runs them.
 func runStdUIExploreLaw(t *testing.T, law string) {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
@@ -37,6 +38,7 @@ func runStdUIExploreLaw(t *testing.T, law string) {
 
 // TestStdUIExploreLawsRun runs all six autonomous UI exploration laws of std ui
 // natively via ergo test and verifies every ui-explore row of runners.txt.
+// It builds Go because the laws run in the built program, as ergo test runs them.
 func TestStdUIExploreLawsRun(t *testing.T) {
 	rows, err := lawledger.Read()
 	if err != nil {

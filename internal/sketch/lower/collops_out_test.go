@@ -212,6 +212,8 @@ func main() needs Console {
 	})
 }
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func lowerAndRunIRCollOps(t *testing.T, pkg *check.Package, src string) (stdout string, irJSON string) {
 	t.Helper()
 	dir := t.TempDir()

@@ -180,6 +180,8 @@ test TwoSidedDifferentialInnerLoop {
 // TestStdLLMTwoSidedDifferentialLoop compiles and runs a two-sided local
 // differential inner loop (input escaping check + output tool-call/fault replay
 // via ForkScript) natively with ERGO_FALLBACK=off.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdLLMTwoSidedDifferentialLoop(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds ergo binary")

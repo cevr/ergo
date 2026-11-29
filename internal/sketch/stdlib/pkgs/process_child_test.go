@@ -431,6 +431,8 @@ func main() fails os.Exit needs Ambient {
 }
 `
 
+// It builds Go because its callers run the program it builds: their question is what it does
+// when it runs.
 func buildProcessChildFixture(t *testing.T) (worker string, driver string) {
 	t.Helper()
 	if testing.Short() {

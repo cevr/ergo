@@ -34,6 +34,8 @@ type caseEvBlock struct {
 	Complete bool   `json:"complete"`
 }
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestCaseEvidenceDowngradesProofAndReportsReceipt(t *testing.T) {
 	needsBuild(t)
 	src := `import explore
@@ -198,6 +200,8 @@ law FiniteOnly() { 2 + 2 == 4 }
 	}
 }
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestCaseEvidenceIncompleteIsNonGreenEvenWhenBodyReturnsTrue(t *testing.T) {
 	needsBuild(t)
 	src := `import testing
@@ -246,6 +250,8 @@ law IncompleteCap() {
 	}
 }
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestCaseEvidenceMismatchDetailsAfterCleanup(t *testing.T) {
 	needsBuild(t)
 	src := `import explore
