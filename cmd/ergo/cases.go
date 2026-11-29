@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"ergo.local/prototype/internal/cases"
 	"ergo.local/prototype/internal/proclimit"
@@ -40,7 +42,27 @@ func casesFlag(args []string) ([]string, string, error) {
 // layout has a problem or when DIR holds no case, and 2 for an invalid
 // invocation. Each case runs under ERGO_PROGRAM_MEMORY's bound (2 GiB by
 // default, as `ergo test`'s programs), in its own process group.
+// namesPath reports whether args name a PATH: an argument that is no
+// option and no option's value.
+func namesPath(args []string) bool {
+	for i, a := range args {
+		if a == "--" {
+			return i+1 < len(args)
+		}
+		if strings.HasPrefix(a, "-") || i > 0 && takesValue(args[i-1]) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func testCases(args []string, dir string) error {
+	if !namesPath(args) {
+		// A case run takes one main package: with no PATH, the folder's
+		// own, not the workspace build's.
+		args = append(slices.Clip(args), ".")
+	}
 	opts, err := parseFileOptions("build", args)
 	if err != nil {
 		return invalidInvocation(fmt.Errorf("ergo test --cases: %v", err))
