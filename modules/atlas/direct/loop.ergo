@@ -470,7 +470,7 @@ func RunDirectLoop(cfg DirectConfig, prompt string, initTools tools.ToolState, s
 		let mut delivered = []tools.ToolCallOutcome{}
 		let mut sized = st.Results
 		for o in outcomes {
-			let d = SpillResult(o.Text, cfg.ResultCap, cfg.SpillDir, o.CallID)
+			let d = SpillResult(o.Text, cfg.ResultCap, cfg.SpillDir, cfg.WorkspaceRoot, o.CallID)
 			let mut args = ""
 			for c in so.Turn.Calls {
 				if c.Id == o.CallID {

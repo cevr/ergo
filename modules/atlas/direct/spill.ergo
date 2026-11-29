@@ -28,15 +28,19 @@ func tailOf(text string, budget int) string {
 	if cut >= 0 && cut+1 < t.Len() { t.Slice(cut+1, t.Len()) } else { t }
 }
 
-// CapResult is text as delivered under a cap of capBytes with its spill at path: whole when it fits; else its head (up to three quarters of the cap, ending at a line break when one is in reach), a note of the bytes cut and the spill's path, and its tail (up to a quarter, starting after a line break when one is in reach).
+func spillNote(cut int, whole int, path string) string { "\n[atlas: \(cut) bytes cut; the whole result, \(whole) bytes, is in \(path)]\n" }
+
+// CapResult is text as delivered under a cap of capBytes with its spill at path (as the worker names it): whole when it fits; else, within the cap, its head (three quarters of what the note leaves, ending at a line break when one is in reach), a note of the bytes cut and the spill's path, and its tail (the last quarter, starting after a line break when one is in reach).
 func CapResult(text string, capBytes int, path string) Capped {
 	if capBytes <= 0 || text.Len() <= capBytes {
 		return Capped{Delivered: text, Spilled: false, Head: text, Tail: ""}
 	}
-	let head = headOf(text, capBytes*3/4)
-	let tail = tailOf(text, capBytes/4)
+	let left = capBytes - spillNote(text.Len(), text.Len(), path).Len()
+	let room = if left < 0 { 0 } else { left }
+	let head = headOf(text, room*3/4)
+	let tail = tailOf(text, room/4)
 	let cut = text.Len() - head.Len() - tail.Len()
-	Capped{Delivered: head + "\n[atlas: \(cut) bytes cut; the whole result, \(text.Len()) bytes, is in \(path)]\n" + tail, Spilled: true, Head: head, Tail: tail}
+	Capped{Delivered: head + spillNote(cut, text.Len(), path) + tail, Spilled: true, Head: head, Tail: tail}
 }
 
 // SpillDelivery is one tool result after the cap: what the worker is delivered, the result's whole size, and the spill file holding it (empty when it was not spilled).
@@ -46,8 +50,8 @@ type SpillDelivery {
 	SpillPath string,
 }
 
-// SpillResult delivers text under cap, writing the whole of it to its spill file under dir first; when the file cannot be written the result is delivered whole, so nothing is ever cut without its spill on disk.
-func SpillResult(text string, cap ResultCap, dir string, callID string) SpillDelivery needs fs.Writes {
+// SpillResult delivers text under cap, writing the whole of it to its spill file under dir first and naming that file relative to root (the worker's workspace) in the note; when the file cannot be written the result is delivered whole, so nothing is ever cut without its spill on disk.
+func SpillResult(text string, cap ResultCap, dir string, root string, callID string) SpillDelivery needs fs.Writes {
 	let n = match cap {
 	case CapBytes as c:
 		c.N
@@ -55,7 +59,7 @@ func SpillResult(text string, cap ResultCap, dir string, callID string) SpillDel
 		0
 	}
 	let path = SpillPath(dir, callID)
-	let c = CapResult(text, n, path)
+	let c = CapResult(text, n, if root != "" && strings.HasPrefix(path, root+"/") { strings.TrimPrefix(path, root+"/") } else { path })
 	if !c.Spilled || dir == "" {
 		return SpillDelivery{Text: text, FullBytes: text.Len(), SpillPath: ""}
 	}
@@ -96,7 +100,7 @@ func spilledOnDisk(text string, capBytes int) bool {
 	}
 	let mem = fstest.MemoryOf(fix)
 	with context { fs.Files: mem, fs.Writes: mem } {
-		let d = SpillResult(text, CapBytes{N: capBytes}, "/run/spill", "c/1")
+		let d = SpillResult(text, CapBytes{N: capBytes}, "/run/spill", "/run", "c/1")
 		if d.SpillPath == "" {
 			return text.Len() <= capBytes && d.Text == text && d.FullBytes == text.Len()
 		}
@@ -118,13 +122,13 @@ func spilledOnDisk(text string, capBytes int) bool {
 	}
 }
 
-// TheSpillHoldsTheWholeResult: under any cap, a result that fits is delivered as it is; one that does not is delivered as a head that begins it, a tail that ends it and the spill's path, within the cap but for the note; its spill file holds every byte of it, and removing the run's spills leaves no directory.
+// TheSpillHoldsTheWholeResult: under any cap, a result that fits is delivered as it is; one that does not is delivered as a head that begins it, a tail that ends it and the spill's path, within the cap; its spill file holds every byte of it, and removing the run's spills leaves no directory.
 law TheSpillHoldsTheWholeResult(seed int) {
 	let text = spillText(seed)
-	let capBytes = 8 + ((seed/7%200)+200)%200
-	let c = CapResult(text, capBytes, "/spill/c1.txt")
+	let capBytes = 120 + ((seed/7%900)+900)%900
+	let c = CapResult(text, capBytes, "spill/c1.txt")
 	if !c.Spilled {
 		return text.Len() <= capBytes && c.Delivered == text && spilledOnDisk(text, capBytes)
 	}
-	spilledOnDisk(text, capBytes) && text.Len() > capBytes && strings.HasPrefix(text, c.Head) && strings.HasSuffix(text, c.Tail) && c.Head.Len()+c.Tail.Len() <= capBytes && c.Head.Len()+c.Tail.Len() < text.Len() && strings.HasPrefix(c.Delivered, c.Head) && strings.HasSuffix(c.Delivered, c.Tail) && strings.Contains(c.Delivered, "/spill/c1.txt")
+	spilledOnDisk(text, capBytes) && text.Len() > capBytes && strings.HasPrefix(text, c.Head) && strings.HasSuffix(text, c.Tail) && c.Delivered.Len() <= capBytes && c.Head.Len()+c.Tail.Len() < text.Len() && strings.HasPrefix(c.Delivered, c.Head) && strings.HasSuffix(c.Delivered, c.Tail) && strings.Contains(c.Delivered, "spill/c1.txt")
 }

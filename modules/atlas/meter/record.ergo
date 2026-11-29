@@ -89,7 +89,8 @@ func put(s memory.Store, id string, atMs int64, input memory.MeterInput) memory.
 // RecordTurn has the ledger number t as its session's next turn (under the ledger's own lock, so two writers never share a number), with what became of the cache since the session's previous turn and the gap since it, and gives the line it stored. id names the command; it is the caller's, once per turn.
 func RecordTurn(s memory.Store, id string, t TurnSample) memory.TurnMeterRecord fails memory.StoreFailed | memory.InvalidInput {
 	let input memory.MeterInput = memory.MeterTurnInput{Unit: t.Unit, Session: t.Session, AtMs: t.AtMs, Provider: t.Usage.Provider, Model: t.Model, Cached: t.Usage.Cached, Uncached: t.Usage.Uncached, Output: t.Usage.Output, CacheWindowMs: t.Usage.CacheWindowMs, CacheReadPermille: t.Usage.CacheReadPermille}
-	match try put(s, id, t.AtMs, input) {
+	let e = try put(s, id, t.AtMs, input)
+	match e {
 	case memory.TurnMeterRecord as r:
 		r
 	case memory.ToolMeterRecord, memory.CompactionMeterRecord:
