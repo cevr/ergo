@@ -278,7 +278,13 @@ func joinBranch(s mut store.Store, k Pkg, t Typer, kk mut sink, ty option.Option
 					case option.Some[dense.ID[store.TKey]] as u:
 						kk.join = u
 					case option.None:
-						match optionJoin(s, k, j.Value, v.Value) {
+						let joined = match importJoin(s, k, j.Value, v.Value) {
+						case option.Some[dense.ID[store.TKey]] as ij:
+							ij
+						case option.None:
+							optionJoin(s, k, j.Value, v.Value)
+						}
+						match joined {
 						case option.Some[dense.ID[store.TKey]] as o:
 							kk.join = o
 						case option.None:
@@ -294,6 +300,47 @@ func joinBranch(s mut store.Store, k Pkg, t Typer, kk mut sink, ty option.Option
 	case option.None:
 		kk.bad = true
 	}
+}
+
+// importJoin is the instance of an import's generic union whose variants
+// cur and next are (join.go unionJoin over the package of cur's record):
+// json.Present[int] and json.Absent join to json.Optional[int]. The
+// unions are read from the import's package (k.Deps), whose interface
+// does not say which parameters a variant takes; none unless exactly one
+// union lists both.
+func importJoin(s mut store.Store, k Pkg, cur dense.ID[store.TKey], next dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+	let (path, rec, _) = importedRec(*s, k, cur)
+	let di = if rec == "" { -1 } else { depOf(k, path) }
+	if di < 0 || k.Deps[di].K.Parsed.Len() == 0 {
+		return option.None
+	}
+	let d = k.Deps[di]
+	let mut ds = d.S
+	let de = types.NewEnv(ds, d.K.Parsed, d.K.Parsed[0], []string{}, d.K.Kinds, d.K.Ext, d.K.Foreign, d.K.Ifaces)
+	let mut found = []dense.ID[store.TKey]{}
+	for g in types.GenericUnions(&ds, de) {
+		let mut ms = []dense.ID[store.TKey]{}
+		for m in g.Members {
+			match port(s, k, d, m) {
+			case option.Some{Value: pm}:
+				ms = ms.Append(pm)
+			case option.None:
+			}
+		}
+		if ms.Len() != g.Members.Len() {
+			continue
+		}
+		match types.JoinArgs(s, g.N, ms, []dense.ID[store.TKey]{cur, next}) {
+		case option.Some{Value: targs}:
+			match types.ImportRef(*s, k.Ifaces, path, g.Name) {
+			case option.Some{Value: ref}:
+				found = found.Append(store.TInstance(s, ref, targs))
+			case option.None:
+			}
+		case option.None:
+		}
+	}
+	if found.Len() == 1 { some(found[0]) } else { option.None }
 }
 
 func optionForeign(k Pkg, name string) int {
