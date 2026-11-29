@@ -75,6 +75,8 @@ type NoticeAckRequest = apiapi.NoticeAckRequest
 
 type UnitRunRequest = apiapi.UnitRunRequest
 
+type LoginRequest = apiapi.LoginRequest
+
 type HoldDownRequest = apiapi.HoldDownRequest
 
 type HoldReleaseRequest = apiapi.HoldReleaseRequest
@@ -1003,6 +1005,15 @@ func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
 		exactInt(x.Exit) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("exit", u)
+		}
+	case memory.SpendBoundReached as x:
+		exactInt(x.Input) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("input", u)
+		}
+		exactInt(x.Output) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("output", u)
 		}
 	}
 }

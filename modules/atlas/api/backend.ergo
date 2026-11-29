@@ -1321,6 +1321,23 @@ func HoldRelease(s Service, input HoldReleaseInput) HoldOutput fails memory.Inva
 	holdOutput(try s.store.GetOwnerHold())
 }
 
+// Login stores input.Family's key on s's units host, for the owner only.
+func Login(s Service, input LoginInput) LoginOutput fails memory.InvalidInput | memory.StoreFailed {
+	if s.caller != refusal.Owner() {
+		return memory.InvalidInput{Field: "caller", Reason: "only the owner logs in"}
+	}
+	let family = try requireText("family", input.Family)
+	if (input.KeyFile == "") == !input.FromOpenCode {
+		return memory.InvalidInput{Field: "keyFile", Reason: "name a key file or fromOpenCode, one of them"}
+	}
+	let source = if input.FromOpenCode { host.FromOpenCode } else { host.FromFile{Path: input.KeyFile} }
+	let families = host.Login(s.units, family, source) catch {
+	case host.LoginFailed as f:
+		return memory.InvalidInput{Field: "login", Reason: f.Reason}
+	}
+	LoginOutput{Family: family, Source: if input.FromOpenCode { "opencode" } else { "file" }, Families: families}
+}
+
 // UnitRun runs input.Brief's unit on s's units host.
 func UnitRun(s Service, input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed {
 	let path = try requireText("brief", input.Brief)
