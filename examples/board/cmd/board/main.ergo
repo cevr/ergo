@@ -9,19 +9,10 @@ import io
 import net
 import option
 import os
-import slices
 import strconv
 import strings
 import sync
 import time
-
-func defaultWorkspaceAdmins() []board.Principal {
-	[]board.Principal{
-		board.Principal{ID: "google:admin", Kind: board.Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: board.Admin, State: board.Active},
-		board.Principal{ID: "google:alice", Kind: board.Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: board.Member, State: board.Active},
-		board.Principal{ID: "google:bob", Kind: board.Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: board.Member, State: board.Active},
-	}
-}
 
 func callerFromEnv(user string, profile string, auth string) board.Caller {
 	if auth == "none" {
@@ -72,18 +63,6 @@ func extractSessionProfile(args []string, envProfile string) (string, []string) 
 		i = i + 1
 	}
 	(profile, rest)
-}
-
-func jsonFirst(args []string) []string {
-	for i, a in args {
-		if a == "--" {
-			return args
-		}
-		if i > 0 && (a == "--json" || a == "-json") {
-			return slices.Concat([]string{a}, slices.Concat(args[0:i], args[i+1:]))
-		}
-	}
-	args
 }
 
 func clockOf(now option.Option[string]) time.Clock fails os.Exit needs os.Ambient {
@@ -192,7 +171,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let home = envOr(process, "HOME", ".")
 	let dbPath = envOr(process, "BOARD_DB", filepath.Join([]string{home, "board.db"}))
 	let initNow = int(clock.Now().UnixSeconds() * 1000)
-	let (store, raw) = sqlite.OpenWithAdmins(dbPath, defaultWorkspaceAdmins(), initNow) catch {
+	let (store, raw) = sqlite.OpenWithAdmins(dbPath, board.DefaultAdmins(), initNow) catch {
 	case board.StoreFailed as e:
 		return os.Exit{Code: 1, Message: "board: open store failed: \(e.Reason)"}
 	}
@@ -217,7 +196,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	let handler = board.NewHandler(store, caller, clock)
 	let out = with context { board.Api: handler } {
-		boardcli.Run(jsonFirst(cliArgs), surfaces.CliPolicy())
+		boardcli.Run(api.JSONFirst(cliArgs), surfaces.CliPolicy())
 	}
 	sqlite.Close(raw) catch {
 	case board.StoreFailed:

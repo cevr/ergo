@@ -58,22 +58,6 @@ func IsStatCacheClean(entry index.Entry, snap WorktreeSnap, indexMTime option.Op
 	isStrictlyOlder(wm, im)
 }
 
-func indexModeToTreeMode(m uint32) option.Option[tree.Mode] {
-	if m == index.ModeRegular {
-		return option.Some[tree.Mode]{Value: tree.ModeRegular}
-	}
-	if m == index.ModeExecutable {
-		return option.Some[tree.Mode]{Value: tree.ModeExecutable}
-	}
-	if m == index.ModeSymlink {
-		return option.Some[tree.Mode]{Value: tree.ModeSymlink}
-	}
-	if m == index.ModeGitlink {
-		return option.Some[tree.Mode]{Value: tree.ModeGitlink}
-	}
-	option.None
-}
-
 // CheckEntryAgainstSnap compares a single stage-0 index entry against a
 // working-tree snapshot, enforcing racy-git re-hashing and symlink/mode checks.
 func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSnap, indexMTime option.Option[StatTime], subPolicy SubmodulePolicy) option.Option[WorktreeChange] fails StatusError {
@@ -84,7 +68,7 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 		if !snap.Exists {
 			return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
 		}
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "A", ModeWork: indexModeToTreeMode(snap.Mode)}}
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "A", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	if entry.Mode == index.ModeGitlink {
 		match subPolicy {
@@ -95,7 +79,7 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "D", ModeWork: option.None}}
 			}
 			if !snap.IsDir {
-				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: indexModeToTreeMode(snap.Mode)}}
+				return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 			}
 			return option.None
 		}
@@ -105,20 +89,20 @@ func CheckEntryAgainstSnap(format oid.Format, entry index.Entry, snap WorktreeSn
 	}
 	let idxIsSym = entry.Mode == index.ModeSymlink
 	if idxIsSym != snap.IsSymlink {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: indexModeToTreeMode(snap.Mode)}}
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "T", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	if IsStatCacheClean(entry, snap, indexMTime) {
 		return option.None
 	}
 	if snap.Mode != entry.Mode {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: indexModeToTreeMode(snap.Mode)}}
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	let wtOid = oid.HashObject(format, oid.Blob, snap.Content) catch {
 	case oid.Collision as c:
 		return StatusError{Op: "hash-worktree", Detail: "sha1 collision: " + c.Digest}
 	}
 	if !oid.Equal(wtOid, entry.OID) {
-		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: indexModeToTreeMode(snap.Mode)}}
+		return option.Some[WorktreeChange]{Value: WorktreeChange{Path: entry.Path, WorkCode: "M", ModeWork: tree.ModeOfIndex(snap.Mode)}}
 	}
 	option.None
 }

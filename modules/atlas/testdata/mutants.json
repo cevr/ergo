@@ -325,7 +325,7 @@
       "name": "atlas-core-reconcile-drops-live-foreign-calls",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && containsOwner(snap.LiveForeignOwners, h.Owner)\n",
+      "from": "\t\tlet isForeignLive = h.Owner != snap.BootingOwner && slices.Contains(snap.LiveForeignOwners, h.Owner)\n",
       "to": "\t\tlet isForeignLive = false\n",
       "rule": "BootReconcile must leave open KindCall handles owned by live peer owners untouched.",
       "anchor": {
@@ -341,7 +341,7 @@
       "name": "atlas-core-reconcile-replays-delivered-wake",
       "origin": "ATLAS-CORE",
       "file": "modules/atlas/reconcile/reconcile.ergo",
-      "from": "\t\tif w.Delivered || containsString(deliveredIDs, w.DeliveryID) {\n",
+      "from": "\t\tif w.Delivered || slices.Contains(deliveredIDs, w.DeliveryID) {\n",
       "to": "\t\tif false {\n",
       "rule": "BootReconcile must never re-deliver wakes whose immutable DeliveryID was already delivered.",
       "anchor": {
@@ -772,8 +772,8 @@
       "name": "atlas-api-wellness-skips-dead-owner-calls",
       "origin": "ATLAS-API",
       "file": "modules/atlas/api/wellness.ergo",
-      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !containsString(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "from": "\t\t\t\tif policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
+      "to": "\t\t\t\tif false && policy.LiveOwnersConfigured && !slices.Contains(policy.LiveOwners, handle.OwnerText(hv.Owner)) {\n\t\t\t\t\tdeadCalls = deadCalls + 1\n\t\t\t\t}\n",
       "rule": "WellnessReport must flag open volatile KindCall handles belonging to non-live owners.",
       "anchor": {
         "tests": [
@@ -1313,7 +1313,7 @@
       "origin": "ATLAS-KERNEL-WAKE",
       "file": "modules/atlas/queue/queue.ergo",
       "decl": "Cancel",
-      "from": "\tlet nextCancelled = appendUniqueStr(q.CancelledIDs, promptID)",
+      "from": "\tlet nextCancelled = slices.AppendUnique(q.CancelledIDs, promptID)",
       "to": "\tlet nextCancelled = q.CancelledIDs",
       "rule": "Cancelling a queued prompt must record its ID as cancelled without disturbing remaining FIFO items.",
       "killers": [

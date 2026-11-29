@@ -3,6 +3,7 @@ import explore
 import gen
 import machines
 import option
+import slices
 import strconv
 import strings
 import sync
@@ -57,33 +58,13 @@ func Initial() Board {
 	Board{Items: []int{1}, NextID: 2, Selected: option.None, Syncing: false, SyncID: 0, SyncedCount: 0}
 }
 
-// HasItem reports whether id is present in items.
-func HasItem(items []int, id int) bool {
-	for x in items {
-		if x == id {
-			return true
-		}
-	}
-	false
-}
-
-func removeItem(items []int, id int) []int {
-	let mut out = []int{}
-	for x in items {
-		if x != id {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 // SelectedExists reports whether any selected item is currently in s.Items.
 func SelectedExists(s Board) bool {
 	match s.Selected {
 	case option.None:
 		true
 	case option.Some[int] as id:
-		HasItem(s.Items, id.Value)
+		slices.Contains(s.Items, id.Value)
 	}
 }
 
@@ -97,19 +78,19 @@ func Step(s Board, sig Signal) machines.Decision[Board, string] {
 		}
 		machines.Enter[Board]{Next: Board{..s, Items: s.Items.Append(s.NextID), NextID: s.NextID + 1}}
 	case OpenItem as x:
-		if !HasItem(s.Items, x.ID) {
+		if !slices.Contains(s.Items, x.ID) {
 			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
 		}
 		machines.Emit[Board, string]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}, Output: "/item/\(x.ID)"}
 	case RouteOpen as x:
-		if !HasItem(s.Items, x.ID) {
+		if !slices.Contains(s.Items, x.ID) {
 			return machines.Enter[Board]{Next: Board{..s, Selected: option.None}}
 		}
 		machines.Enter[Board]{Next: Board{..s, Selected: option.Some[int]{Value: x.ID}}}
 	case DeleteSelected:
 		match s.Selected {
 		case option.Some[int] as id:
-			machines.Emit[Board, string]{Next: Board{..s, Items: removeItem(s.Items, id.Value), Selected: option.None}, Output: "/"}
+			machines.Emit[Board, string]{Next: Board{..s, Items: slices.Filter(s.Items, func(kept int) bool { kept != id.Value }), Selected: option.None}, Output: "/"}
 		case option.None:
 			machines.Ignore
 		}

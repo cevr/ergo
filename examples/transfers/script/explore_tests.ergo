@@ -1,11 +1,11 @@
 import actor
 import core
 import gen
+import slices
 import temporal
 import time
 import transfers/desk
 import transfers/screen
-import transfers/transfer
 import ui
 
 func rowsWellFormed(d desk.Desk) bool {
@@ -18,24 +18,6 @@ func rowsWellFormed(d desk.Desk) bool {
 		}
 	}
 	true
-}
-
-func hasSendingRow(d desk.Desk) bool {
-	for r in d.Rows {
-		if transfer.IsSending(r.Transfer) {
-			return true
-		}
-	}
-	false
-}
-
-func offerPresent(offers []ui.Offer, label string) bool {
-	for o in offers {
-		if o.Label == label {
-			return true
-		}
-	}
-	false
 }
 
 func exploreTransfers(steps int) ui.Finding needs gen.Draws {
@@ -55,7 +37,7 @@ func exploreTransfers(steps int) ui.Finding needs gen.Draws {
 		))
 		props = props.Append(temporal.Always[ui.ExploreSnapshot[desk.Desk, desk.Signal]](
 			temporal.Named[ui.ExploreSnapshot[desk.Desk, desk.Signal]]("cancel-all-matches-sending", func(s ui.ExploreSnapshot[desk.Desk, desk.Signal]) bool {
-				offerPresent(s.Offers, screen.CancelAllLabel) == hasSendingRow(s.State)
+				slices.Any(s.Offers, func(o ui.Offer) bool { o.Label == screen.CancelAllLabel }) == desk.AnySending(s.State)
 			}),
 		))
 		let finding = ui.Explore(&h, props, ui.ExploreConfig{Steps: steps, Swarm: false, AdvanceStep: 500ms, Weights: Map[string, int]{}})

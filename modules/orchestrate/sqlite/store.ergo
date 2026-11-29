@@ -83,34 +83,28 @@ func initStore(db sqlite.DB) Store fails orchestrate.StoreFailed needs go.Foreig
 		}
 	} catch {
 	case orchestrate.StoreFailed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return e
 	case sql.Unique as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init unique: " + e.Constraint}
 	case sql.Serialization as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init busy: " + e.Message}
 	case sql.Deadlock as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init deadlock: " + e.Message}
 	case sql.Timeout as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init timeout: " + e.Message}
 	case sql.Closed as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init closed: " + e.Message}
 	case sql.Other as e:
-		closeIgnoring(db)
+		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init failed: " + e.Message}
 	}
 	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
-}
-
-func closeIgnoring(db sqlite.DB) needs go.Foreign {
-	db.Close() catch {
-	case sql.Closed, sql.Other:
-	}
 }
 
 func executeOn(opt option.Option[sqlite.DB], err string, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {

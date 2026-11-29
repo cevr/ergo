@@ -34,7 +34,7 @@ func MergeRows(base string, ours string, theirs string) Merged fails Unreadable 
 			false
 		}
 		if keyed {
-			let (raw, clashes) = try mergeList(textOf(bv), m.Raw, textOf(tv))
+			let (raw, clashes) = try mergeList(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))
 			if raw != m.Raw {
 				edits = edits.Append(Span{Raw: raw, Start: m.Start, End: m.End})
 			}
@@ -55,7 +55,7 @@ func MergeRows(base string, ours string, theirs string) Merged fails Unreadable 
 			}
 		case Clash:
 			conflicts = conflicts.Append(m.Key)
-			edits = edits.Append(Span{Raw: Marked(m.Raw, textOf(tv)), Start: m.Start, End: m.End})
+			edits = edits.Append(Span{Raw: Marked(m.Raw, option.GetOr(tv, "")), Start: m.Start, End: m.End})
 		}
 	}
 	for m in t {
@@ -80,16 +80,6 @@ func KeyedRows(text string) Map[string, string] fails Unreadable {
 		}
 	}
 	out
-}
-
-// textOf is an optional raw text as text ("" when absent).
-func textOf(v option.Option[string]) string {
-	match v {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 func member(ms []Entry, key string) option.Option[string] {
@@ -176,8 +166,8 @@ func mergeList(base string, ours string, theirs string) (string, []string) fails
 			case option.None:
 			}
 		case Clash:
-			let other = textOf(rowNamed(t, r.Key))
-			let byLines = MergeText(textOf(rowNamed(b, r.Key)), r.Raw, other)
+			let other = option.GetOr(rowNamed(t, r.Key), "")
+			let byLines = MergeText(option.GetOr(rowNamed(b, r.Key), ""), r.Raw, other)
 			if byLines.Clashes == 0 && rowNamed(b, r.Key) != option.None && other != "" {
 				out = out.Append(Row{Key: r.Key, Raw: Text(byLines)})
 			} else {
@@ -294,7 +284,7 @@ func rowsRead(text string) option.Option[Map[int, int]] {
 		case Unreadable:
 			return option.None
 		}
-		let value = strconv.Atoi(textOf(member(fields, "value"))) catch {
+		let value = strconv.Atoi(option.GetOr(member(fields, "value"), "")) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			return option.None
 		}

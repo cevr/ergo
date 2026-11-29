@@ -192,22 +192,6 @@ func SnapshotStore(store memory.Store, op string) memory.State fails ServeError 
 	}
 }
 
-// CutoverPhaseLabel returns a stable diagnostic name for phase.
-func CutoverPhaseLabel(phase cutover.CutoverPhase) string {
-	match phase {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
 // DescribeServeError formats any ServeError variant cleanly for diagnostics and logs.
 func DescribeServeError(err ServeError) string {
 	match err {

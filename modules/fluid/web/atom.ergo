@@ -52,31 +52,13 @@ func stateIndex(s look.State) int {
 	}
 }
 
-// pseudo is the selector of a state.
-func pseudo(s look.State) string {
-	match s {
-	case look.Rest:
-		""
-	case look.Hover:
-		":hover"
-	case look.FocusWithin:
-		":focus-within"
-	case look.FocusVisible:
-		":focus-visible"
-	case look.Active:
-		":active"
-	case look.Disabled:
-		":disabled"
-	}
-}
-
 // key is an atom's identity: its condition, its property and its value.
 func key(a Atom) string {
 	let cond = match a.Cond {
 	case Self as s:
-		"s" + pseudo(s.S)
+		"s" + look.Pseudo(s.S)
 	case Of as g:
-		"g" + pseudo(g.S)
+		"g" + look.Pseudo(g.S)
 	case Wide as w:
 		"w\(w.Min)"
 	}
@@ -178,10 +160,10 @@ func ruleAs(a Atom, c string) string {
 		case look.Rest:
 			"." + c + body
 		case look.Hover, look.FocusWithin, look.FocusVisible, look.Active, look.Disabled:
-			"." + c + ":where(" + pseudo(s.S) + ")" + body
+			"." + c + ":where(" + look.Pseudo(s.S) + ")" + body
 		}
 	case Of as g:
-		":where(." + GroupClass + pseudo(g.S) + ") ." + c + body
+		":where(." + GroupClass + look.Pseudo(g.S) + ") ." + c + body
 	case Wide as w:
 		"@media (min-width:\(w.Min)px){." + c + body + "}"
 	}
@@ -403,9 +385,9 @@ law OneAtomPerKey(a []look.Decl, b []look.Decl, c []look.Decl, group bool) {
 func condKey(c Cond) string {
 	match c {
 	case Self as s:
-		"s" + pseudo(s.S)
+		"s" + look.Pseudo(s.S)
 	case Of as g:
-		"g" + pseudo(g.S)
+		"g" + look.Pseudo(g.S)
 	case Wide as w:
 		"w\(w.Min)"
 	}

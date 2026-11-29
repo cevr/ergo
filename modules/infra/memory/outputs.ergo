@@ -6,6 +6,7 @@ import fs
 import fstest
 import github.com/cevr/ergo/modules/infra
 import option
+import testing
 
 // Sample is a stack's outputs: the kinds of field a program reads.
 type Sample { URL string, Port int, Dirs []string, Ready bool }
@@ -137,9 +138,9 @@ law OutputsAfterTheApply(first int, drop int, crash int) {
 		of = of.Append(if (((drop%64)+64)%64>>i)%2 == 1 { 0 } else { v })
 	}
 	let two = Want{Of: of}
-	Arm(w.fuse, ((crash%30)+30)%30, ((crash/30)%2+2)%2 == 1)
+	testing.Arm(w.fuse, ((crash%30)+30)%30, ((crash/30)%2+2)%2 == 1)
 	let ended = deploys(w, two, disk)
-	Arm(w.fuse, -1, false)
+	testing.Arm(w.fuse, -1, false)
 	let text = disk.ReadFile(Path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false

@@ -1,6 +1,7 @@
 import json
 import lint
 import option
+import slices
 
 // providerOptions are provider-boundary's options: the provider type and
 // the functions that may bind it, each as PKG.Name.
@@ -38,7 +39,7 @@ func providerBoundary(s lint.Snapshot, options json.Value) []lint.Finding fails 
 	}
 	let mut out = []lint.Finding{}
 	for w in s.Withs {
-		if selected(allowed, w.Callable) {
+		if slices.Contains(allowed, w.Callable) {
 			continue
 		}
 		for entry in w.Entries {

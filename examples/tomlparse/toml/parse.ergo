@@ -1,13 +1,9 @@
+import text
 import option
 import slices
 import strconv
 import strings
 import utf8
-
-// Malformed is a text that is not TOML: where the first byte that is not
-// TOML stands (its offset, and its line and column, each from 1, a column
-// counting bytes), and why.
-type Malformed { Offset int, Line int, Col int, Reason string }
 
 // Duplicate is a key the text defines twice: where the second definition
 // names it, and the key as a dotted path from the root.
@@ -58,7 +54,7 @@ type builder {
 }
 
 // Parse is the root table of the TOML text src.
-func Parse(src string) Value fails Malformed | Duplicate | Clash {
+func Parse(src string) Value fails text.Malformed | Duplicate | Clash {
 	let mut b = builder{src: src, pos: 0, depth: 0, nodes: []node{}, index: Map[slot, int]{}, table: 0, path: ""}
 	try checkUTF8(&b)
 	if strings.HasPrefix(src, "\uFEFF") {
@@ -81,20 +77,7 @@ func Parse(src string) Value fails Malformed | Duplicate | Clash {
 	tree(&b)
 }
 
-// Locate is the failure at offset of src: its line and column.
-func Locate(src string, offset int, reason string) Malformed {
-	let mut line = 1
-	let mut start = 0
-	for i in 0..offset {
-		if src[i] == '\n' {
-			line += 1
-			start = i + 1
-		}
-	}
-	Malformed{Offset: offset, Line: line, Col: offset - start + 1, Reason: reason}
-}
-
-func fail(b mut builder, at int, reason string) Malformed { Locate(b.src, at, reason) }
+func fail(b mut builder, at int, reason string) text.Malformed { text.Locate(b.src, at, reason) }
 
 // found is how a failure names the byte at offset at.
 func found(b mut builder, at int) string {
@@ -105,7 +88,7 @@ func found(b mut builder, at int) string {
 }
 
 // checkUTF8 fails at the first byte of src that is not UTF-8.
-func checkUTF8(b mut builder) fails Malformed {
+func checkUTF8(b mut builder) fails text.Malformed {
 	let mut i = 0
 	for i < b.src.Len() {
 		if b.src[i] < 0x80 {
@@ -133,7 +116,7 @@ func control(c byte) bool { (c < 0x20 && c != '\t') || c == 0x7f }
 
 // comment moves past a comment that starts at the next byte, up to the
 // end of its line.
-func comment(b mut builder) fails Malformed {
+func comment(b mut builder) fails text.Malformed {
 	b.pos += 1
 	for b.pos < b.src.Len() {
 		let c = b.src[b.pos]
@@ -163,7 +146,7 @@ func newline(b mut builder) bool {
 
 // endLine moves past the rest of a line: blanks, a comment, and the
 // newline or the end of the text.
-func endLine(b mut builder) fails Malformed {
+func endLine(b mut builder) fails text.Malformed {
 	blank(b)
 	if b.pos < b.src.Len() && b.src[b.pos] == '#' {
 		try comment(b)
@@ -180,7 +163,7 @@ func bare(c byte) bool {
 }
 
 // key reads a dotted key: one key or more, joined by dots.
-func key(b mut builder) []Seg fails Malformed {
+func key(b mut builder) []Seg fails text.Malformed {
 	let mut segs = []Seg{}
 	for {
 		let at = b.pos
@@ -259,10 +242,10 @@ func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Du
 	}
 	let next = Define(s, u) catch {
 	case Twice:
-		let where = Locate(b.src, seg.At, "")
+		let where = text.Locate(b.src, seg.At, "")
 		return Duplicate{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown}
 	case Conflict as c:
-		let where = Locate(b.src, seg.At, "")
+		let where = text.Locate(b.src, seg.At, "")
 		return Clash{Offset: seg.At, Line: where.Line, Col: where.Col, Key: shown, Why: c.Why}
 	}
 	if id < 0 {
@@ -297,7 +280,7 @@ func touch(b mut builder, parent int, seg Seg, u Use, shown string) int fails Du
 
 // header reads a [table] or [[array of tables]] header and makes its
 // table the one that key/value pairs go to.
-func header(b mut builder) fails Malformed | Duplicate | Clash {
+func header(b mut builder) fails text.Malformed | Duplicate | Clash {
 	let tables = b.pos+1 < b.src.Len() && b.src[b.pos+1] == '['
 	b.pos += if tables { 2 } else { 1 }
 	blank(b)
@@ -320,7 +303,7 @@ func header(b mut builder) fails Malformed | Duplicate | Clash {
 
 // keyval reads a key/value pair into the table node table, whose dotted
 // path is path.
-func keyval(b mut builder, table int, path string) fails Malformed | Duplicate | Clash {
+func keyval(b mut builder, table int, path string) fails text.Malformed | Duplicate | Clash {
 	let segs = try key(b)
 	if b.pos >= b.src.Len() || b.src[b.pos] != '=' {
 		return fail(b, b.pos, "expected '=' after a key, found "+found(b, b.pos))
@@ -339,7 +322,7 @@ func keyval(b mut builder, table int, path string) fails Malformed | Duplicate |
 
 // value reads the value at the next byte into the node id, whose dotted
 // path is shown.
-func value(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
+func value(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
 	if b.pos >= b.src.Len() {
 		return fail(b, b.pos, "expected a value, found the end")
 	}
@@ -381,7 +364,7 @@ func reform(b mut builder, id int, f Form) {
 }
 
 // word moves past the literal w, which must end there.
-func word(b mut builder, w string) fails Malformed {
+func word(b mut builder, w string) fails text.Malformed {
 	if !strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), w) {
 		return fail(b, b.pos, "expected a value, found "+found(b, b.pos))
 	}
@@ -391,7 +374,7 @@ func word(b mut builder, w string) fails Malformed {
 
 // ended fails unless a value may end at offset at: at the end of the
 // text, a blank, a newline, a comma, a closing bracket or a comment.
-func ended(b mut builder, at int) fails Malformed {
+func ended(b mut builder, at int) fails text.Malformed {
 	if at >= b.src.Len() {
 		return
 	}
@@ -404,7 +387,7 @@ func ended(b mut builder, at int) fails Malformed {
 
 // enter opens an array or an inline table: one level deeper, at most
 // MaxDepth.
-func enter(b mut builder) fails Malformed {
+func enter(b mut builder) fails text.Malformed {
 	b.depth += 1
 	if b.depth > MaxDepth {
 		return fail(b, b.pos, "nesting deeper than \(MaxDepth)")
@@ -414,7 +397,7 @@ func enter(b mut builder) fails Malformed {
 
 // fill moves past what may stand between the values of an array: blanks,
 // newlines and comments.
-func fill(b mut builder) fails Malformed {
+func fill(b mut builder) fails text.Malformed {
 	for {
 		blank(b)
 		if b.pos < b.src.Len() && b.src[b.pos] == '#' {
@@ -427,7 +410,7 @@ func fill(b mut builder) fails Malformed {
 }
 
 // array reads an array after its [ into the node id.
-func array(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
+func array(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
 	try enter(b)
 	reform(b, id, Items)
 	for {
@@ -456,7 +439,7 @@ func array(b mut builder, id int, shown string) fails Malformed | Duplicate | Cl
 // inline reads an inline table after its { into the node id. Its keys
 // need no closing when it ends: the node id is Closed (Set made it), and
 // every later use reaches them only through it.
-func inline(b mut builder, id int, shown string) fails Malformed | Duplicate | Clash {
+func inline(b mut builder, id int, shown string) fails text.Malformed | Duplicate | Clash {
 	try enter(b)
 	reform(b, id, Keys)
 	blank(b)

@@ -4,6 +4,7 @@
 // drawn over the picture.
 
 import ergo.local/prototype/examples/drawgui/canvas
+import slices
 import ui
 
 // Draw paints s's picture as the window shows it.
@@ -15,7 +16,7 @@ func Draw(p mut ui.Paint, s canvas.State) {
 		if !canvas.Overlaps(canvas.BoxBetween(canvas.ScreenOf(c.View, b.Lo), canvas.ScreenOf(c.View, b.Hi)), screen) {
 			continue
 		}
-		let ink = if chosen(c.Selected, placed.Id) { selection } else { layerInk(placed.Layer) }
+		let ink = if slices.Contains(c.Selected, placed.Id) { selection } else { layerInk(placed.Layer) }
 		shape(p, c.View, placed.Shape, ink)
 	}
 	match s {
@@ -84,15 +85,6 @@ func oval(cx int, cy int, a int, b int) ui.Path {
 		ui.CubicTo{C1X: x + kx, C1Y: y - ry, C2X: x + rx, C2Y: y - ky, X: x + rx, Y: y},
 		ui.ClosePath,
 	}}
-}
-
-func chosen(ids []int, id int) bool {
-	for x in ids {
-		if x == id {
-			return true
-		}
-	}
-	false
 }
 
 func px(n int) float64 { float64(n) }

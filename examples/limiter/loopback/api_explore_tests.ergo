@@ -11,13 +11,6 @@ import slices
 import strings
 import testing
 
-func limInitial() Map[string, bucket.Bucket] {
-	let mut bs = Map[string, bucket.Bucket]{}
-	bs["fast"] = bucket.Open(bucket.Spec{Capacity: 3, RefillMs: 7})
-	bs["slow"] = bucket.Open(bucket.Spec{Capacity: 4, RefillMs: 250})
-	bs
-}
-
 func limSnap(m memory.Memory) string {
 	let mut parts = []string{}
 	for k in []string{"fast", "slow"} {
@@ -180,7 +173,7 @@ law LimiterWireLaws(seed int) {
 	let s = ((seed % 50) + 50) % 50
 	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 8, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let mut bs = limInitial()
+		let mut bs = memory.SmallBuckets()
 		for _ in 0..4 {
 			let req = drawLimiterRequest()
 			let (nextBS, out) = limFoldStep(bs, req)

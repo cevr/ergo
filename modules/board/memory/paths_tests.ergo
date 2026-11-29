@@ -28,45 +28,19 @@ type BoardMemOpenErr { Why string }
 
 type BoardMemDriveErr { Why string }
 
-func bmAdminCaller() board.Caller {
-	board.Caller{
-		Principal:       "google:admin",
-		Profile:         "",
-		Role:            board.Admin,
-		Kind:            board.Person,
-		Email:           "admin@example.com",
-		Narrowed:        false,
-		NarrowedCan:     Map[string, []board.Permission]{},
-		NarrowedProfile: "",
-		NarrowedBoards:  []string{},
-	}
-}
-
-func bmAdminPrincipal() board.Principal {
-	board.Principal{
-		ID:     "google:admin",
-		Kind:   board.Person,
-		Handle: "admin",
-		Email:  "admin@example.com",
-		Name:   "Admin",
-		Role:   board.Admin,
-		State:  board.Active,
-	}
-}
-
 func bmAlphaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: bmAdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.AdminCaller(), Limit: 20}
 }
 
 func bmBetaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "beta", Caller: bmAdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "beta", Caller: board.AdminCaller(), Limit: 20}
 }
 
 func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 	match cmd {
 	case bmPostAlpha:
 		board.PostMessage{
-			Caller:         bmAdminCaller(),
+			Caller:         board.AdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "alpha roadmap \(step) " + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -77,7 +51,7 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmPostBeta:
 		board.PostMessage{
-			Caller:         bmAdminCaller(),
+			Caller:         board.AdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "beta release \(step)",
@@ -88,7 +62,7 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmStaleCommit:
 		board.PostMessage{
-			Caller:         bmAdminCaller(),
+			Caller:         board.AdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "stale attempt \(step)",
@@ -99,36 +73,11 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmDeleteFirst:
 		board.DeleteMessage{
-			Caller:     bmAdminCaller(),
+			Caller:     board.AdminCaller(),
 			Board:      board.DefaultBoard,
 			ID:         "msg_1",
 			IfRevision: 0,
 		}
-	}
-}
-
-func bmCountSearch(st board.State, q board.SearchQuery) int {
-	let gs = match st.Grants.Get(board.DefaultBoard) {
-	case option.Some[[]board.Grant] as xs:
-		xs.Value
-	case option.None:
-		[]board.Grant{}
-	}
-	let mut n = 0
-	for _, m in st.Messages {
-		if board.MatchesSearchQuery(gs, m, q) {
-			n = n + 1
-		}
-	}
-	n
-}
-
-func bmMsg1Active(st board.State) bool {
-	match st.Messages.Get("msg_1") {
-	case option.Some[board.Message] as m:
-		!m.Value.Deleted
-	case option.None:
-		false
 	}
 }
 
@@ -156,7 +105,7 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 }
 
 func bmFold(ops []bmCmd) (board.State, int) {
-	let mut st = board.InitialState([]board.Principal{bmAdminPrincipal()}, 0)
+	let mut st = board.InitialState([]board.Principal{board.DefaultAdmin()}, 0)
 	let mut head = 0
 	for i, op in ops {
 		let (ns, nh, _) = bmApplyModel(st, head, op, i+1)
@@ -169,9 +118,9 @@ func bmFold(ops []bmCmd) (board.State, int) {
 func bmObsOf(st board.State, head int) bmObs {
 	bmObs{
 		Head:       head,
-		AlphaHits:  bmCountSearch(st, bmAlphaQuery()),
-		BetaHits:   bmCountSearch(st, bmBetaQuery()),
-		ActiveMsg1: bmMsg1Active(st),
+		AlphaHits:  board.SearchCount(st, bmAlphaQuery()),
+		BetaHits:   board.SearchCount(st, bmBetaQuery()),
+		ActiveMsg1: board.MessageLive(st, "msg_1"),
 	}
 }
 

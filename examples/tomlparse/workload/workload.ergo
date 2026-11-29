@@ -5,6 +5,7 @@
 // sub-table, so the parser's every path runs. The seed draws the values,
 // so two seeds give two documents of one shape.
 
+import text
 import rand
 import strings
 import tomlparse/toml
@@ -24,7 +25,7 @@ func Document(seed int, n int) string {
 // time the parse of a document and not a failure at its first value.
 law DocumentIsTOML(seed int) {
 	let _ = toml.Parse(Document(seed, 40)) catch {
-	case toml.Malformed, toml.Duplicate, toml.Clash:
+	case text.Malformed, toml.Duplicate, toml.Clash:
 		return false
 	}
 	true

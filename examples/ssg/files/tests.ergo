@@ -3,13 +3,12 @@
 
 import fs
 import fstest
-import ssg/memory
 import ssg/site
 
 // sample is a site folder s with pages, templates and files that are
 // neither.
-func sample() fstest.Memory fails fs.NotFound | fs.Denied | fs.Failed {
-	try memory.Files(Map[string, string]{
+func sample() fstest.Memory fails fstest.BadFixture {
+	try fstest.MemoryWith(Map[string, string]{
 		"s/content/index.md":     "home",
 		"s/content/posts/b.md":   "b",
 		"s/content/posts/a.md":   "a",
@@ -40,7 +39,7 @@ func unreadable(d fstest.Memory) string {
 }
 
 test MissingFoldersAreUnreadable {
-	assert unreadable(try memory.Files(Map[string, string]{"s/content/a.md": "a"})) == "s/templates: no such folder"
+	assert unreadable(try fstest.MemoryWith(Map[string, string]{"s/content/a.md": "a"})) == "s/templates: no such folder"
 	assert unreadable(fstest.NewMemory()) == "s/content: no such folder"
 }
 
@@ -54,7 +53,7 @@ test WriteMakesFolders {
 }
 
 test WriteOverAFileFails {
-	assert unwritable(try memory.Files(Map[string, string]{"public": "a file"})) == "public: not a directory"
+	assert unwritable(try fstest.MemoryWith(Map[string, string]{"public": "a file"})) == "public: not a directory"
 }
 
 // unwritable is the failure of writing x.html under public on d, or

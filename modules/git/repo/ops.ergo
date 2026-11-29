@@ -924,7 +924,7 @@ func NewHostGitRepo(baseDir string, host fs.Host) HostGitRepo {
 // InitRepo implements GitRepo.InitRepo on HostGitRepo.
 func InitRepo(h HostGitRepo, dir string, opts InitOptions) Repository fails NotARepository | RefError | ObjectError | IOFailed {
 	let target = filepath.Join([]string{h.baseDir, dir})
-	let lockOps = wref.NewFSLockOps(h.host)
+	let lockOps = locks.NewFSLockOps(h.host)
 	with context { locks.LockOps: lockOps } {
 		try Init(target, opts, h.host)
 	}
@@ -950,7 +950,7 @@ func StageAndCommit(h HostGitRepo, r Repository, relPath string, content string,
 			return IOFailed{Op: "write-file", Detail: e.Reason}
 		}
 	}
-	let lockOps = wref.NewFSLockOps(h.host)
+	let lockOps = locks.NewFSLockOps(h.host)
 	with context { locks.LockOps: lockOps } {
 		let _ = try Add(r, []string{relPath}, opts.Durability)
 		try Commit(r, opts)
@@ -959,7 +959,7 @@ func StageAndCommit(h HostGitRepo, r Repository, relPath string, content string,
 
 // CommitStaged implements GitRepo.CommitStaged on HostGitRepo.
 func CommitStaged(h HostGitRepo, r Repository, opts CommitOptions) oid.OID fails BareRepository | EmptyCommit | UnmergedIndex | RefError | ObjectError | IndexError | IOFailed {
-	let lockOps = wref.NewFSLockOps(h.host)
+	let lockOps = locks.NewFSLockOps(h.host)
 	with context { locks.LockOps: lockOps } {
 		try Commit(r, opts)
 	}

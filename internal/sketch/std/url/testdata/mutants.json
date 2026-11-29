@@ -1,0 +1,57 @@
+{
+  "about": "Mutants of std url, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-escape-keeps-slash",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (fk8-escape-keeps-slash, moved from examples/address-routes)",
+      "file": "internal/sketch/std/url/url.ergo",
+      "decl": "Escape",
+      "from": "strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\")",
+      "to": "strings.ReplaceAll(strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\"), \"%2F\", \"/\")",
+      "rule": "Escape writes only unreserved bytes and escapes, so a slash inside a segment stays escaped.",
+      "killers": [
+        "internal/sketch/std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-escape-space-plus",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/url/url.ergo",
+      "decl": "Escape",
+      "from": "strings.ReplaceAll(QueryEscape(s), \"+\", \"%20\")",
+      "to": "QueryEscape(s)",
+      "rule": "Escape writes a space as %20, not the query form's '+'.",
+      "killers": [
+        "internal/sketch/std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-unescape-drops-byte",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (fk8-unescape-drops-byte, moved from examples/address-routes)",
+      "file": "internal/sketch/std/url/url.ergo",
+      "decl": "Unescape",
+      "from": "\t\t\tb.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))\n\t\t\ti = i + 3\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1",
+      "to": "\t\t\ti = i + 3\n\t\t} else {\n\t\t\tb.WriteByte(c)\n\t\t\ti = i + 1",
+      "rule": "Unescape reads back what Escape writes.",
+      "killers": [
+        "internal/sketch/std/url:law:UnescapeInvertsEscape"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-unescape-strict",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/url/url.ergo",
+      "decl": "Unescape",
+      "from": "if c == '%' && i+2 < s.Len() && ishex(s[i+1]) && ishex(s[i+2]) {",
+      "to": "if c == '%' && i+2 < s.Len() {",
+      "rule": "A '%' with no two hex digits after it stays as written.",
+      "killers": [
+        "internal/sketch/std/url:law:UnescapeKeepsBadEscapes"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

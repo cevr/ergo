@@ -1,4 +1,5 @@
 import machines
+import slices
 
 // Package boardtree is the formal state-machine model of the board server's
 // supervision tree (machines.md M10): RestForOne from the store writer,
@@ -91,16 +92,6 @@ func btInitial(mutant int) TreeWorld {
 	}
 }
 
-func btInWindow(xs []int, now int) []int {
-	let mut out = []int{}
-	for t in xs {
-		if t > now-btPeriod && t <= now {
-			out = out.Append(t)
-		}
-	}
-	out
-}
-
 func btAnyDown(up []bool) bool {
 	for u in up {
 		if !u {
@@ -177,7 +168,7 @@ func btStep(s TreeWorld, act TreeAct) machines.Decision[TreeWorld, string] {
 		if !btAnyDown(w.Up) {
 			return machines.Ignore
 		}
-		let recent = btInWindow(w.Recent, w.Now)
+		let recent = slices.Filter(w.Recent, func(t int) bool { t > w.Now-btPeriod && t <= w.Now })
 		if recent.Len() >= btMaxRestarts {
 			w.Up = []bool{false, false, false, false}
 			w.WaitActive = false
@@ -269,7 +260,7 @@ func btStep(s TreeWorld, act TreeAct) machines.Decision[TreeWorld, string] {
 			return machines.Ignore
 		}
 		w.Now = w.Now + 1
-		w.Recent = btInWindow(w.Recent, w.Now)
+		w.Recent = slices.Filter(w.Recent, func(t int) bool { t > w.Now-btPeriod && t <= w.Now })
 		return machines.Enter{w}
 	}
 }

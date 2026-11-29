@@ -361,21 +361,8 @@ func optionsOf(k int) Options {
 	Options{Filter: f, Limits: raster.DefaultLimits()}
 }
 
-func layoutOf(k int) raster.Layout {
-	match small(k, 4) {
-	case 0:
-		raster.Gray
-	case 1:
-		raster.GrayAlpha
-	case 2:
-		raster.RGB
-	case _:
-		raster.RGBA
-	}
-}
-
 func drawn(w int, h int, k int, fill []byte) raster.Image {
-	let l = layoutOf(k)
+	let l = raster.LayoutOf(k)
 	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
 	let width = small(w, 9) + 1
 	let height = small(h, 7) + 1
@@ -388,7 +375,7 @@ func drawn(w int, h int, k int, fill []byte) raster.Image {
 }
 
 func flat(w int, h int, k int, px []byte) raster.Image {
-	let l = layoutOf(k)
+	let l = raster.LayoutOf(k)
 	let d = if small(k/4, 2) == 0 { raster.Bits8 } else { raster.Bits16 }
 	let width = small(w, 9) + 1
 	let height = small(h, 7) + 1

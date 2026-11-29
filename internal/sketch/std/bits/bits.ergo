@@ -89,3 +89,45 @@ law RotateKeepsOnes(x uint64, k int) { OnesCount64(RotateLeft64(x, k)) } == { On
 
 // LenAndLeadingZeros: the bits of x are its length and the zeros above it.
 law LenAndLeadingZeros(x uint64) { Len64(x)+LeadingZeros64(x) == 64 }
+
+// Uint32BE is the four bytes of b from off, most significant first (Go's
+// binary.BigEndian.Uint32 of b[off:]). Fewer than four bytes from off is
+// a defect, as an index out of range is.
+func Uint32BE(b []byte, off int) uint32 {
+	(uint32(b[off]) << uint32(24)) | (uint32(b[off+1]) << uint32(16)) | (uint32(b[off+2]) << uint32(8)) | uint32(b[off+3])
+}
+
+// AppendUint16BE is b with v's two bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint16).
+func AppendUint16BE(b []byte, v uint16) []byte {
+	b.Append(byte((v >> uint16(8)) & uint16(0xff))).Append(byte(v & uint16(0xff)))
+}
+
+// AppendUint32BE is b with v's four bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint32).
+func AppendUint32BE(b []byte, v uint32) []byte {
+	b.Append(byte((v >> uint32(24)) & uint32(0xff))).Append(byte((v >> uint32(16)) & uint32(0xff))).Append(byte((v >> uint32(8)) & uint32(0xff))).Append(byte(v & uint32(0xff)))
+}
+
+// AppendUint64BE is b with v's eight bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint64).
+func AppendUint64BE(b []byte, v uint64) []byte {
+	AppendUint32BE(AppendUint32BE(b, uint32((v>>uint64(32))&uint64(0xffffffff))), uint32(v&uint64(0xffffffff)))
+}
+
+// BigEndianPutsHighByteFirst: the first byte appended is the top one, the
+// last the bottom one, and Uint32BE reads back what AppendUint32BE wrote
+// after any prefix.
+law BigEndianPutsHighByteFirst(prefix []byte, v uint32) {
+	let b = AppendUint32BE(prefix, v)
+	let n = prefix.Len()
+	b.Len() == n+4 && b[n] == byte((v>>uint32(24))&uint32(0xff)) && b[n+3] == byte(v&uint32(0xff)) && Uint32BE(b, n) == v
+}
+
+// BigEndianWidthsAgree: the 16- and 64-bit appends are the low bytes and
+// the two 32-bit halves, in the same order.
+law BigEndianWidthsAgree(v uint64) {
+	let w = AppendUint64BE([]byte{}, v)
+	let h = AppendUint16BE([]byte{}, uint16(v&uint64(0xffff)))
+	Uint32BE(w, 0) == uint32((v>>uint64(32))&uint64(0xffffffff)) && Uint32BE(w, 4) == uint32(v&uint64(0xffffffff)) && h[0] == w[6] && h[1] == w[7]
+}

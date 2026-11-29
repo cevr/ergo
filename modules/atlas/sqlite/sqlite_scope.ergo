@@ -5,34 +5,8 @@ import github.com/cevr/ergo/modules/atlas/reconcile
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/turn
 import option
+import slices
 import sql
-
-func appendUniqueThreadID(order []handle.ThreadID, id handle.ThreadID) []handle.ThreadID {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
-}
-
-func appendUniqueString(order []string, id string) []string {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
-}
-
-func appendUniqueHandleID(order []handle.HandleID, id handle.HandleID) []handle.HandleID {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
-}
 
 func loadOneThreadScopeTx(s memory.State, id handle.ThreadID) memory.State fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx("SELECT thread_json FROM threads WHERE thread_id = ?", []sql.Value{sql.Text{S: string(id)}})
@@ -43,7 +17,7 @@ func loadOneThreadScopeTx(s memory.State, id handle.ThreadID) memory.State fails
 	memory.State{
 		..s,
 		Threads:     s.Threads.Put(id, t),
-		ThreadOrder: appendUniqueThreadID(s.ThreadOrder, id),
+		ThreadOrder: slices.AppendUnique(s.ThreadOrder, id),
 	}
 }
 
@@ -61,7 +35,7 @@ func loadOneTreeScopeTx(s memory.State, rootOpt option.Option[handle.ThreadID]) 
 		memory.State{
 			..s,
 			Trees:     s.Trees.Put(rootID, tr.Value),
-			TreeOrder: appendUniqueThreadID(s.TreeOrder, rootID),
+			TreeOrder: slices.AppendUnique(s.TreeOrder, rootID),
 		}
 	}
 }
@@ -83,7 +57,7 @@ func loadOneWakeScopeTx(s memory.State, deliveryID string) memory.State fails me
 	memory.State{
 		..s,
 		Wakes:     s.Wakes.Put(deliveryID, wr),
-		WakeOrder: appendUniqueString(s.WakeOrder, deliveryID),
+		WakeOrder: slices.AppendUnique(s.WakeOrder, deliveryID),
 	}
 }
 
@@ -99,7 +73,7 @@ func loadOneHandleScopeTx(s memory.State, id handle.HandleID) memory.State fails
 			..s,
 			Registry: handle.RegistryState{
 				Handles:     s.Registry.Handles.Put(id, h),
-				Order:       appendUniqueHandleID(s.Registry.Order, id),
+				Order:       slices.AppendUnique(s.Registry.Order, id),
 				WakeLetters: nextLetters,
 			},
 		}
@@ -119,7 +93,7 @@ func loadOneLeaseScopeTx(s memory.State, leaseID string) memory.State fails memo
 	memory.State{
 		..s,
 		Leases:     s.Leases.Put(leaseID, lr),
-		LeaseOrder: appendUniqueString(s.LeaseOrder, leaseID),
+		LeaseOrder: slices.AppendUnique(s.LeaseOrder, leaseID),
 	}
 }
 
@@ -241,12 +215,12 @@ func loadWakeAndQuestionScopeTx(s memory.State, cmd memory.Command) memory.State
 		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{S: c.HoldKey}})
 		if rows.Len() == 0 { return s }
 		let ph = try decodePoolHold(try textAt(rows[0], 0))
-		memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: appendUniqueString(s.HoldOrder, c.HoldKey)}
+		memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: slices.AppendUnique(s.HoldOrder, c.HoldKey)}
 	case memory.CmdTransitionHold as c:
 		let rows = try queryTx("SELECT hold_json FROM holds WHERE hold_key = ?", []sql.Value{sql.Text{S: c.HoldKey}})
 		if rows.Len() == 0 { return s }
 		let ph = try decodePoolHold(try textAt(rows[0], 0))
-		let s1 = memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: appendUniqueString(s.HoldOrder, c.HoldKey)}
+		let s1 = memory.State{..s, Holds: s.Holds.Put(c.HoldKey, ph), HoldOrder: slices.AppendUnique(s.HoldOrder, c.HoldKey)}
 		try loadOneWakeScopeTx(s1, ph.DeliveryID)
 	case memory.CmdAskUserAsync as c:
 		let s1 = try loadQuestionCmdScopeTx(s, c.ID)
@@ -277,18 +251,18 @@ func loadPoolAndLimitScopeTx(s memory.State, cmd memory.Command) memory.State fa
 		let rows = try queryTx("SELECT claim_json FROM pool_resets WHERE claim_key = ?", []sql.Value{sql.Text{S: ck}})
 		if rows.Len() == 0 { return s }
 		let cl = try decodeResetClaim(try textAt(rows[0], 0))
-		memory.State{..s, ResetClaims: s.ResetClaims.Put(ck, cl), ClaimOrder: appendUniqueString(s.ClaimOrder, ck)}
+		memory.State{..s, ResetClaims: s.ResetClaims.Put(ck, cl), ClaimOrder: slices.AppendUnique(s.ClaimOrder, ck)}
 	case memory.CmdSetOwnerPush as c:
 		let rows = try queryTx("SELECT push_json FROM pool_pushes WHERE push_id = ?", []sql.Value{sql.Text{S: c.Reserve.PushID}})
 		if rows.Len() == 0 { return s }
 		let p = try decodeOwnerPush(try textAt(rows[0], 0))
-		memory.State{..s, Pushes: s.Pushes.Put(p.PushID, p), PushOrder: appendUniqueString(s.PushOrder, p.PushID)}
+		memory.State{..s, Pushes: s.Pushes.Put(p.PushID, p), PushOrder: slices.AppendUnique(s.PushOrder, p.PushID)}
 	case memory.CmdStepLimitRecovery as c:
 		let lk = turn.FormatLimitRecoveryKey(c.Key)
 		let rows = try queryTx("SELECT limit_json FROM limit_states WHERE limit_key = ?", []sql.Value{sql.Text{S: lk}})
 		if rows.Len() == 0 { return s }
 		let ls = try decodeLimitState(try textAt(rows[0], 0))
-		memory.State{..s, Limits: s.Limits.Put(lk, ls), LimitOrder: appendUniqueString(s.LimitOrder, lk)}
+		memory.State{..s, Limits: s.Limits.Put(lk, ls), LimitOrder: slices.AppendUnique(s.LimitOrder, lk)}
 	case _:
 		s
 	}
@@ -307,7 +281,7 @@ func loadKernelLeaseBootScopeTx(s memory.State, cmd memory.Command) memory.State
 			s
 		} else {
 			let j = try decodeKernelJournal(try textAt(jRows[0], 0))
-			memory.State{..s, Journals: s.Journals.Put(c.CutID, j), JournalOrder: appendUniqueString(s.JournalOrder, c.CutID)}
+			memory.State{..s, Journals: s.Journals.Put(c.CutID, j), JournalOrder: slices.AppendUnique(s.JournalOrder, c.CutID)}
 		}
 		let uRows = try queryTx(
 			"SELECT active_cell_ms, window_start_ms, last_updated_ms, flagged FROM kernel_root_usage WHERE root_thread_id = ?",
@@ -321,7 +295,7 @@ func loadKernelLeaseBootScopeTx(s memory.State, cmd memory.Command) memory.State
 			LastUpdatedMs: try int64At(uRows[0], 2),
 			Flagged:       try boolAt(uRows[0], 3),
 		}
-		memory.State{..s1, RootUsages: s1.RootUsages.Put(c.RootThreadID, u), RootUsageOrd: appendUniqueThreadID(s1.RootUsageOrd, c.RootThreadID)}
+		memory.State{..s1, RootUsages: s1.RootUsages.Put(c.RootThreadID, u), RootUsageOrd: slices.AppendUnique(s1.RootUsageOrd, c.RootThreadID)}
 	case memory.CmdAcquireLease as c:
 		try loadOneLeaseScopeTx(s, c.LeaseID)
 	case memory.CmdStepLeaseCutover as c:

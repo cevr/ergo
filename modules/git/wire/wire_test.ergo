@@ -1,13 +1,13 @@
 import exec
 import filepath
 import fs
+import github.com/cevr/ergo/modules/git/delta
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
 import option
 import os
 import slices
 import strings
-import github.com/cevr/ergo/modules/git/delta
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/oracle
 
 let onOracle = context needs TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -20,11 +20,7 @@ let onDefaultCodec = context {
 	WireCodec: NewDefaultWireCodec(),
 }
 
-type testFail {
-	reason string,
-}
-
-func runGit(dir string, args []string, extraEnv Map[string, string], stdin string, pathEnv Map[string, string], step int) string fails testFail | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+func runGit(dir string, args []string, extraEnv Map[string, string], stdin string, pathEnv Map[string, string], step int) string fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	let mut env = oracle.HermeticEnv(pathEnv, oracle.StepEpoch(step))
 	for k, v in extraEnv {
 		env = env.Put(k, v)
@@ -39,18 +35,12 @@ func runGit(dir string, args []string, extraEnv Map[string, string], stdin strin
 	}
 	let res = try exec.Runner.Run(cmd)
 	if res.Status != 0 {
-		return testFail{reason: "git failed: " + res.Stderr}
+		return oracle.Mismatch{Reason: "git failed: " + res.Stderr}
 	}
 	res.Stdout
 }
 
-func check(cond bool, msg string) fails testFail {
-	if !cond {
-		return testFail{reason: msg}
-	}
-}
-
-func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails testFail | InvalidPktLine | PacketTooLarge | UnexpectedEOF | InvalidSidebandChannel | RemoteError | ProtocolError | oid.BadHex | oid.WrongLength | delta.Truncated | delta.CorruptDelta | delta.BaseSizeMismatch | delta.TargetSizeMismatch | delta.LimitExceeded | delta.BadOfsDistance | delta.BadPackHeader | delta.DepthExceeded | delta.MissingBase | delta.ZlibFailed | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
+func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEnv Map[string, string]) fails oracle.Mismatch | InvalidPktLine | PacketTooLarge | UnexpectedEOF | InvalidSidebandChannel | RemoteError | ProtocolError | oid.BadHex | oid.WrongLength | delta.Truncated | delta.CorruptDelta | delta.BaseSizeMismatch | delta.TargetSizeMismatch | delta.LimitExceeded | delta.BadOfsDistance | delta.BadPackHeader | delta.DepthExceeded | delta.MissingBase | delta.ZlibFailed | oracle.Missing | oracle.Corrupt | oracle.Ambiguous | oracle.InvalidRef | oracle.Conflict | oracle.CommandFailed | exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs exec.Runner | fs.Files | fs.Writes {
 	let label = oracle.FormatName(oFmt)
 	let repoDir = try oracle.InitRepo(filepath.Join([]string{base, "repo-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 
@@ -71,14 +61,14 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	let advRaw = (try runGit(repoDir, []string{"upload-pack", "--stateless-rpc", "--advertise-refs", repoDir}, protoV2, "", pathEnv, 7)).Bytes()
 	let advPkts = try DecodePkts(advRaw)
 	let caps = try ParseServerCaps(advPkts)
-	try check(caps.Version == 2, "expected server protocol version 2")
-	try check(caps.Caps.Get("ls-refs") != option.None, "missing ls-refs capability")
-	try check(caps.Caps.Get("fetch") != option.None, "missing fetch capability")
+	try oracle.Check(caps.Version == 2, "expected server protocol version 2")
+	try oracle.Check(caps.Caps.Get("ls-refs") != option.None, "missing ls-refs capability")
+	try oracle.Check(caps.Caps.Get("fetch") != option.None, "missing fetch capability")
 	match caps.ObjectFormat {
 	case option.None:
-		return testFail{reason: "missing object-format capability"}
+		return oracle.Mismatch{Reason: "missing object-format capability"}
 	case option.Some[string] as f:
-		try check(f.Value == label, "object-format capability mismatch")
+		try oracle.Check(f.Value == label, "object-format capability mismatch")
 	}
 
 	let lsReqBytes = try EncodeLsRefsRequest(LsRefsRequest{
@@ -92,7 +82,7 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	let lsRespRaw = (try runGit(repoDir, []string{"upload-pack", "--stateless-rpc", repoDir}, protoV2, lsReqBytes.Text(), pathEnv, 8)).Bytes()
 	let lsRespPkts = try DecodePkts(lsRespRaw)
 	let entries = try ParseLsRefsResponse(fmt, lsRespPkts)
-	try check(entries.Len() == 3, "expected HEAD + main + v1 in ls-refs response")
+	try oracle.Check(entries.Len() == 3, "expected HEAD + main + v1 in ls-refs response")
 
 	let mut sawHead = false
 	let mut sawMain = false
@@ -112,9 +102,9 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 			sawTag = oid.Equal(e.OID, tagId) && peeledOk
 		}
 	}
-	try check(sawHead, "ls-refs HEAD entry or symref-target mismatch")
-	try check(sawMain, "ls-refs refs/heads/main mismatch")
-	try check(sawTag, "ls-refs refs/tags/v1 or peeled mismatch")
+	try oracle.Check(sawHead, "ls-refs HEAD entry or symref-target mismatch")
+	try oracle.Check(sawMain, "ls-refs refs/heads/main mismatch")
+	try oracle.Check(sawTag, "ls-refs refs/tags/v1 or peeled mismatch")
 
 	let fetchReqBytes = try EncodeFetchRequest(FetchRequest{
 		Agent:        "ergo-git-wire/1",
@@ -130,9 +120,9 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 	let fetchRespRaw = (try runGit(repoDir, []string{"upload-pack", "--stateless-rpc", repoDir}, protoV2, fetchReqBytes.Text(), pathEnv, 9)).Bytes()
 	let fetchRespPkts = try DecodePkts(fetchRespRaw)
 	let fetchResp = try ParseFetchResponse(fmt, fetchRespPkts)
-	try check(fetchResp.HasPackfile, "fetch response missing packfile section")
-	try check(fetchResp.PackData.Len() > 12, "demuxed packfile unexpectedly empty")
-	try check(fetchResp.PackData[0] == byte('P') && fetchResp.PackData[1] == byte('A') && fetchResp.PackData[2] == byte('C') && fetchResp.PackData[3] == byte('K'), "demuxed packfile missing PACK magic")
+	try oracle.Check(fetchResp.HasPackfile, "fetch response missing packfile section")
+	try oracle.Check(fetchResp.PackData.Len() > 12, "demuxed packfile unexpectedly empty")
+	try oracle.Check(fetchResp.PackData[0] == byte('P') && fetchResp.PackData[1] == byte('A') && fetchResp.PackData[2] == byte('C') && fetchResp.PackData[3] == byte('K'), "demuxed packfile missing PACK magic")
 
 	let materialized = with context { delta.BaseSource: delta.EmptyBases } {
 		try delta.MaterializePack(fetchResp.PackData, fmt, delta.DefaultLimits())
@@ -147,7 +137,7 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 			foundTagInPack = true
 		}
 	}
-	try check(foundHeadInPack && foundTagInPack, "materialized pack missing fetched commits/tags")
+	try oracle.Check(foundHeadInPack && foundTagInPack, "materialized pack missing fetched commits/tags")
 
 	let destDir = try oracle.InitRepo(filepath.Join([]string{base, "dest-" + label}), oracle.RepoSpec{Format: oFmt, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, oracle.BaseEpoch)
 	let _ = try runGit(destDir, []string{"index-pack", "--stdin", "--strict"}, Map[string, string]{}, fetchResp.PackData.Text(), pathEnv, 10)
@@ -164,7 +154,7 @@ func verifyRepoWireV2(base string, oFmt oracle.OidFormat, fmt oid.Format, pathEn
 		case option.None:
 		}
 	}
-	try check(rpCount >= 2, "expected at least ref advertisement + flush from receive-pack")
+	try oracle.Check(rpCount >= 2, "expected at least ref advertisement + flush from receive-pack")
 }
 
 // UploadPackV2AndReceivePackMatchGit: drives live C `git upload-pack` (v2

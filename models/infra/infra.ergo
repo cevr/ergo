@@ -53,6 +53,7 @@
 // a run meets a row left deleting.
 
 import machines
+import slices
 
 // ID is an object's id in the stack; Runner is a process that applies.
 type ID = A{} | B{}
@@ -135,18 +136,6 @@ func world() World {
 	}
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func setRow(xs []Row, i int, v Row) []Row {
 	let mut out = []Row{}
 	for j, x in xs {
@@ -225,7 +214,7 @@ func next(m int, w World, a Act) Option[World] {
 				return Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, rows)}
 			}
 			if j.Stage == 1 {
-				return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, setInt(w.Cloud, id, want), w.Rows)}
+				return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, want), w.Rows)}
 			}
 			return Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Live, Props: want}))}
 		}
@@ -237,7 +226,7 @@ func next(m int, w World, a Act) Option[World] {
 			return Some[World]{Value: moved(w, r, Job{..j, Stage: 1}, w.Cloud, setRow(w.Rows, id, Row{Has: true, Status: Deleting, Props: row.Props}))}
 		}
 		if j.Stage == 1 {
-			return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, setInt(w.Cloud, id, 0), w.Rows)}
+			return Some[World]{Value: moved(w, r, Job{..j, Stage: 2}, slices.With(w.Cloud, id, 0), w.Rows)}
 		}
 		Some[World]{Value: popped(w, r, j, w.Cloud, setRow(w.Rows, id, noRow()))}
 	case Crash as c:

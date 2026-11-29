@@ -1,3 +1,5 @@
+import slices
+
 // The package host is the design model of an actor's hosts, std
 // actor.Host[A] (runtime.md, Machines and actors 16; runtime/v1
 // actor_host.go), checked by `ergo test models/host`. It replaced the
@@ -203,30 +205,6 @@ func carried(c Carry) []bool {
 	[]bool{c.C0, c.C1, c.C2, c.C3}
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
-func setBool(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 // before orders views by host, then by entry.
 func before(a View, b View) bool {
 	a.H < b.H || (a.H == b.H && a.Owner < b.Owner)
@@ -339,7 +317,7 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 				return None
 			}
 			if want > 0 && w.HostEntry[h] == -1 {
-				fresh = setBool(fresh, h, true)
+				fresh = slices.With(fresh, h, true)
 				want = want - 1
 			}
 		}
@@ -379,8 +357,8 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 			return None
 		}
 		Some[World]{Value: World{..w,
-			Filled:   setBool(w.Filled, h, true),
-			ChildOf:  setInt(w.ChildOf, h, w.Epoch),
+			Filled:   slices.With(w.Filled, h, true),
+			ChildOf:  slices.With(w.ChildOf, h, w.Epoch),
 			LateFill: w.LateFill || !own,
 		}}
 	case Work as k:
@@ -464,10 +442,10 @@ func next(m int, rec bool, w World, a Act) Option[World] {
 				return None
 			}
 			if want > 0 && w.HostEntry[h] == -1 {
-				fresh = setBool(fresh, h, true)
+				fresh = slices.With(fresh, h, true)
 				want = want - 1
 				if hold > 0 {
-					held = setBool(held, h, true)
+					held = slices.With(held, h, true)
 					hold = hold - 1
 				}
 			}

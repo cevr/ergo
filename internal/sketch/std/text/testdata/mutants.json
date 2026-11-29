@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std text, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-locate-col-from-zero",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/text/locate.ergo",
+      "decl": "Locate",
+      "from": "Col: offset - start + 1",
+      "to": "Col: offset - start",
+      "rule": "Columns count from 1.",
+      "killers": [
+        "internal/sketch/std/text:law:LocateCountsLines"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-locate-line-from-zero",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/text/locate.ergo",
+      "decl": "Locate",
+      "from": "\tlet mut line = 1",
+      "to": "\tlet mut line = 0",
+      "rule": "Lines count from 1.",
+      "killers": [
+        "internal/sketch/std/text:law:LocateCountsLines"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

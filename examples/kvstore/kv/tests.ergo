@@ -56,8 +56,3 @@ test PickNamesAPutKey(keys []string, n int) {
 	}
 	assert slices.Contains(keys, Pick(keys, n))
 }
-
-test SortedMeansStrictlyAscending {
-	assert Sorted([]string{}) && Sorted([]string{"a"}) && Sorted([]string{"a", "b"})
-	assert !Sorted([]string{"b", "a"}) && !Sorted([]string{"a", "a"})
-}

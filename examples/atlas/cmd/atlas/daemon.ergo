@@ -307,7 +307,7 @@ func runTakeOver(srv serve.AtlasServer, store sqlite.Store, mode serveTakeOver, 
 	match taken {
 	case daemon.TakenSockets{Listener: ln, Control: ctl, Children: children, Conn: conn, Manifest: _, Image: image}:
 		if mode.Abort {
-			closeFDs(image)
+			net.CloseAll(image)
 			try leaveBeforeCommit(ln, ctl, children, conn, "aborted before commit")
 			return
 		}

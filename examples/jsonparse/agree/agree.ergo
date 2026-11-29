@@ -8,6 +8,7 @@
 // TestJSONParseAgreesWithControl (wf10 TP-BUILT) and kill its mutants
 // (testdata/mutants.json, killer examples:jsonparse).
 
+import text
 import jsonparse/flat
 import jsonparse/json
 import rand
@@ -18,7 +19,7 @@ import strings
 // form, or "fail " and the offset of the first byte that is not JSON.
 func TreeReading(text string) string {
 	let v = json.Parse(text) catch {
-	case json.Malformed as m:
+	case text.Malformed as m:
 		return "fail \(m.Offset)"
 	}
 	"ok " + json.Compact(v)
@@ -27,7 +28,7 @@ func TreeReading(text string) string {
 // FlatReading is TreeReading over the flat tree.
 func FlatReading(text string) string {
 	let t = flat.Parse(text) catch {
-	case json.Malformed as m:
+	case text.Malformed as m:
 		return "fail \(m.Offset)"
 	}
 	"ok " + flat.Compact(t, t.Root)
@@ -92,7 +93,7 @@ func getsNothing(v json.Value, ptr string) bool {
 // flatGetsNothing is getsNothing over the flat tree of text.
 func flatGetsNothing(text string, ptr string) bool {
 	let t = flat.Parse(text) catch {
-	case json.Malformed:
+	case text.Malformed:
 		return false
 	}
 	let _ = flat.Get(t, ptr) catch {

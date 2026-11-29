@@ -7,19 +7,11 @@ import os
 import slices
 import strconv
 import strings
-import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/index
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/tree
-
-func openRepoDiskODB(fmt oid.Format, objectsDir string, host fs.Host) pack.DiskODB fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed {
-	let odb = with context { fs.Files: host } {
-		try pack.Open(fmt, objectsDir, []string{}, delta.DefaultLimits())
-	}
-	pack.NewDiskODB(odb, host)
-}
 
 let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -27,7 +19,7 @@ let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFai
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try openRepoDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
 let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
@@ -36,7 +28,7 @@ let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOF
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try openRepoDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
 let onMemoryDifferSha1 = context {
@@ -177,24 +169,6 @@ func parseNumstatZ(raw string) []numstatRow fails oracle.Mismatch {
 	rows
 }
 
-func optModeStr(m option.Option[tree.Mode]) string {
-	match m {
-	case option.None:
-		"000000"
-	case option.Some[tree.Mode] as v:
-		tree.ModeOctal(v.Value)
-	}
-}
-
-func optOidStr(id option.Option[oid.OID], fmt oid.Format) string {
-	match id {
-	case option.None:
-		oid.Hex(oid.Zero(fmt))
-	case option.Some[oid.OID] as v:
-		oid.Hex(v.Value)
-	}
-}
-
 func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails oracle.Mismatch {
 	let wantSorted = slices.SortFunc(want, func(a rawDiffRow, b rawDiffRow) int {
 		let pa = if a.path2 != "" { a.path2 } else { a.path1 }
@@ -212,10 +186,10 @@ func compareChangesToRaw(fmt oid.Format, got []Change, want []rawDiffRow) fails 
 		if gLetter != wLetter {
 			return oracle.Mismatch{Reason: "status mismatch at \(ChangePath(g)): got \(StatusCode(g.Status)), want \(w.status)"}
 		}
-		if optModeStr(g.OldMode) != w.oldMode || optModeStr(g.NewMode) != w.newMode {
+		if tree.OptionalModeOctal(g.OldMode) != w.oldMode || tree.OptionalModeOctal(g.NewMode) != w.newMode {
 			return oracle.Mismatch{Reason: "mode mismatch at \(ChangePath(g))"}
 		}
-		if optOidStr(g.OldOID, fmt) != w.oldHex || optOidStr(g.NewOID, fmt) != w.newHex {
+		if oid.OptionalHex(g.OldOID, fmt) != w.oldHex || oid.OptionalHex(g.NewOID, fmt) != w.newHex {
 			return oracle.Mismatch{Reason: "OID mismatch at \(ChangePath(g))"}
 		}
 		if gLetter == "R" {

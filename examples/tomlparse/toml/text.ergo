@@ -1,12 +1,14 @@
 // TOML's four string forms: basic "…" with escapes, literal '…' as
 // written, and the multi-line form of each.
 
+import hex
+import text
 import strings
 import utf8
 
 // basic reads a basic string at its opening quote: its text, with the
 // escapes decoded. A string with no escape is a slice of the source.
-func basic(b mut builder) string fails Malformed {
+func basic(b mut builder) string fails text.Malformed {
 	if strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), "\"\"\"") {
 		return try multiBasic(b)
 	}
@@ -47,7 +49,7 @@ func basic(b mut builder) string fails Malformed {
 
 // escape decodes the escape at offset i into out, and is the offset after
 // it.
-func escape(b mut builder, out mut strings.Builder, i int) int fails Malformed {
+func escape(b mut builder, out mut strings.Builder, i int) int fails text.Malformed {
 	if i+1 >= b.src.Len() {
 		return fail(b, b.src.Len(), "a string has no closing quote")
 	}
@@ -78,28 +80,15 @@ func escape(b mut builder, out mut strings.Builder, i int) int fails Malformed {
 	i + 2
 }
 
-// digit is the value of the hex digit c, or -1.
-func digit(c byte) int {
-	if c >= '0' && c <= '9' {
-		int(c - '0')
-	} else if c >= 'a' && c <= 'f' {
-		int(c-'a') + 10
-	} else if c >= 'A' && c <= 'F' {
-		int(c-'A') + 10
-	} else {
-		-1
-	}
-}
-
 // scalarEscape is the text of the \u or \U escape at offset i, of n hex
 // digits: a Unicode scalar value, never a surrogate.
-func scalarEscape(b mut builder, i int, n int) string fails Malformed {
+func scalarEscape(b mut builder, i int, n int) string fails text.Malformed {
 	let mut r = 0
 	for k in i+2..i+2+n {
-		if k >= b.src.Len() || digit(b.src[k]) < 0 {
+		if k >= b.src.Len() || hex.Digit(b.src[k]) < 0 {
 			return fail(b, k, "a \\\(if n == 4 { "u" } else { "U" }) escape needs \(n) hex digits")
 		}
-		r = r*16 + digit(b.src[k])
+		r = r*16 + hex.Digit(b.src[k])
 	}
 	if (r >= 0xD800 && r < 0xE000) || r > 0x10FFFF {
 		return fail(b, i, "an escape of a code point that is not a Unicode scalar value")
@@ -119,7 +108,7 @@ func quotes(b mut builder, i int, q byte) int {
 // multiBasic reads a multi-line basic string at its first quote. A
 // newline right after the opening quotes is not part of it; a backslash
 // at the end of a line takes the line break and the blanks after it.
-func multiBasic(b mut builder) string fails Malformed {
+func multiBasic(b mut builder) string fails text.Malformed {
 	b.pos += 3
 	let _ = newline(b)
 	let mut out = strings.NewBuilder()
@@ -183,7 +172,7 @@ func multiBasic(b mut builder) string fails Malformed {
 
 // literal reads a literal string at its opening quote: its text as
 // written.
-func literal(b mut builder) string fails Malformed {
+func literal(b mut builder) string fails text.Malformed {
 	if strings.HasPrefix(strings.Slice(b.src, b.pos, b.src.Len()), "'''") {
 		return try multiLiteral(b)
 	}
@@ -205,7 +194,7 @@ func literal(b mut builder) string fails Malformed {
 }
 
 // multiLiteral reads a multi-line literal string at its first quote.
-func multiLiteral(b mut builder) string fails Malformed {
+func multiLiteral(b mut builder) string fails text.Malformed {
 	b.pos += 3
 	let _ = newline(b)
 	let mut out = strings.NewBuilder()
