@@ -40,7 +40,7 @@ import (
 //go:embed v1/digest/digest.go v1/digest/keyed.go v1/csv/csv.go v1/rand/rand.go v1/gofmt/gofmt.go v1/hostwalk/hostwalk.go
 //go:embed v1/hostfs/hostfs.go v1/hostfs/getfsstat_darwin.go v1/hostfs/getfsstat_other.go v1/hostfs/statfs_linux.go v1/hostfs/statfs_darwin.go
 //go:embed v1/exec/exec.go v1/exec/exec_confine.go v1/exec/exec_exit_kqueue.go v1/exec/exec_exit_linux.go v1/exec/exec_pty.go v1/exec/exec_pty_bsd_other.go v1/exec/exec_pty_darwin.go v1/exec/exec_pty_kqueue.go v1/exec/exec_pty_linux.go v1/exec/exec_pty_mem.go v1/exec/exec_pty_other.go v1/exec/exec_pty_unix.go v1/exec/exec_start.go v1/exec/exec_sandbox_linux.go v1/exec/exec_sandbox_other.go
-//go:embed explore/explore.go
+//go:embed explore/explore.go explore/live.go
 //go:embed testgen/classes.go testgen/near.go testgen/stream.go
 //go:embed v1/moves.go v1/static.go v1/owned.go v1/unchecked.go v1/exits.go v1/strbuf.go
 //go:embed v1/redacted/redacted.go v1/redacted/redacted_text.go v1/config_names.go v1/toml_encode.go
@@ -73,7 +73,7 @@ var packages = sync.OnceValue(func() map[string]pkg {
 	return map[string]pkg{
 		"runtime/testgen": {files: []string{"classes.go", "near.go", "stream.go"}},
 		"runtime/explore": {
-			files: []string{"explore.go"},
+			files: []string{"explore.go", "live.go"},
 		},
 		"runtime/rt": {
 			files: []string{"alone.go", "budget.go", "carrier.go", "cause.go", "clock.go", "doc.go", "gcknobs.go", "gocontext.go", "group.go", "handle.go", "held.go", "idle.go", "machine.go", "mapfault.go", "pace.go", "park.go", "park_stock.go", "park_word.go", "readsmall.go", "readsmall_other.go", "regions.go", "run.go", "sched.go", "sched_explore.go", "sched_live.go", "scope.go", "stall.go", "task.go", "tasks.go", "text.go", "timeout.go", "trace.go", "values.go", "waiter.go"},
