@@ -18,6 +18,7 @@ import kv/memory
 import os
 import strconv
 
+// ergo-lint-disable-next-line duplicate-func -- a benchmark's fixture: each benchmark is its own program, built and timed alone, so it holds its own input; the copies share a shape, not a concept
 func keys() []string {
 	let mut ks = []string{}
 	for i in 0..64 {

@@ -6,6 +6,7 @@
 // the same record; the conformance vectors hold the two equal. JSX is not
 // scanned: a .tsx file's markup reads as code.
 
+import math
 import slices
 import strings
 
@@ -193,14 +194,7 @@ func quoted(src string, i int) int {
 	if j < src.Len() && src[j] == q {
 		return j + 1
 	}
-	lo(j, src.Len())
-}
-
-func lo(a int, b int) int {
-	if a < b {
-		return a
-	}
-	b
+	math.Min(j, src.Len())
 }
 
 // templateEnd is the end of the template piece that starts at i (after
@@ -249,7 +243,7 @@ func regexEnd(src string, i int) int {
 		}
 		j += 1
 	}
-	lo(j, src.Len())
+	math.Min(j, src.Len())
 }
 
 // Scan is the tokens of src, comments included, in order.

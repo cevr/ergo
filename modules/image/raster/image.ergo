@@ -1,3 +1,5 @@
+import slices
+
 // Package raster is the pixel buffer of modules/image: one flat byte
 // slice with a declared layout and sample depth, the bounds a decoder
 // checks before it allocates, format sniffing, and the geometric
@@ -98,7 +100,7 @@ func Blank(width int, height int, l Layout, d Depth) Image fails BadBuffer {
 	if width < 0 || height < 0 {
 		return BadBuffer{Width: width, Height: height, Want: 0, Got: 0}
 	}
-	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: zeroed(Size(width, height, l, d))}
+	Image{Width: width, Height: height, Layout: l, Depth: d, Pix: slices.Repeat([]byte{0}, Size(width, height, l, d))}
 }
 
 // Make is the image of pix with the given shape, or BadBuffer when pix's
@@ -126,11 +128,4 @@ func Same(a Image, b Image) bool {
 		i = i + 1
 	}
 	true
-}
-
-func zeroed(n int) []byte {
-	if n == 0 {
-		return []byte{}
-	}
-	[]byte{0}.Repeat(n)
 }

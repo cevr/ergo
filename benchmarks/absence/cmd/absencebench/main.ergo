@@ -143,6 +143,7 @@ func myOrFails(m Map[int, int], n int) int {
 	t
 }
 
+// ergo-lint-disable-next-line duplicate-func -- a benchmark's fixture: each benchmark is its own program, built and timed alone, so it holds its own input; the copies share a shape, not a concept
 func table() Map[int, int] {
 	let mut m = Map[int, int]{}
 	for i in 0..1024 {

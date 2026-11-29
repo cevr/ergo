@@ -1,49 +1,20 @@
 // Package memory is infra's providers in the process's memory (IA1): a
 // cloud of directories and files with a driver for each kind, a state
 // store and a lock. They are for laws and tests: a stack runs under them
-// in process, and a Fuse makes a chosen call fail before or after its
+// in process, and a testing.Fuse makes a chosen call fail before or after its
 // effect, as a crash would.
 
 import github.com/cevr/ergo/modules/infra
 import option
 import sync
+import testing
 
-// Fuse makes the n-th next call through it fail (Arm): before its effect,
-// or after it. An unarmed fuse never fails a call. Its values are copies
-// of one fuse.
-type Fuse { left sync.Ref[int], after sync.Ref[bool] }
-
-// NewFuse is an unarmed fuse.
-func NewFuse() Fuse { Fuse{left: sync.NewRef(-1), after: sync.NewRef(false)} }
-
-// Arm makes the call n calls from now (0 is the next) fail, after its
-// effect when after holds.
-func Arm(f Fuse, n int, after bool) {
-	f.after.Set(after)
-	f.left.Set(n)
-}
-
-// Armed is whether a call through f will fail.
-func Armed(f Fuse) bool { f.left.Get() >= 0 }
-
-// burn counts one call through f, and is whether it is the one to fail.
-func burn(f Fuse) bool {
-	sync.Modify(f.left, func(n int) (bool, int) {
-		if n == 0 {
-			return (true, -1)
-		}
-		if n > 0 {
-			return (false, n - 1)
-		}
-		(false, n)
-	})
-}
 
 // through runs effect as one call through f: it fails before the effect,
 // or after it, when the call is the one Arm chose.
-func through(f Fuse, id string, effect func()) fails infra.Failed {
-	let hit = burn(f)
-	if hit && !f.after.Get() {
+func through(f testing.Fuse, id string, effect func()) fails infra.Failed {
+	let hit = testing.Burn(f)
+	if hit && !testing.After(f) {
 		return infra.Failed{ID: id, Reason: "crash before the call"}
 	}
 	effect()
@@ -69,11 +40,11 @@ type File { Path string, Size int }
 type Cloud {
 	dirs  sync.Ref[Map[string, Dir]],
 	files sync.Ref[Map[string, File]],
-	fuse  Fuse,
+	fuse  testing.Fuse,
 }
 
 // NewCloud is an empty cloud whose calls go through fuse.
-func NewCloud(fuse Fuse) Cloud {
+func NewCloud(fuse testing.Fuse) Cloud {
 	Cloud{dirs: sync.NewRef(Map[string, Dir]{}), files: sync.NewRef(Map[string, File]{}), fuse: fuse}
 }
 
@@ -101,7 +72,7 @@ func FileIDs(c Cloud) []string {
 type Dirs { cloud Cloud } implements infra.Driver[DirProps, Dir]
 
 // NewDirs is the driver of directories in a new, unarmed cloud.
-func NewDirs() Dirs { Dirs{cloud: NewCloud(NewFuse())} }
+func NewDirs() Dirs { Dirs{cloud: NewCloud(testing.NewFuse())} }
 
 // DirsIn is the driver of directories in c.
 func DirsIn(c Cloud) Dirs { Dirs{cloud: c} }
@@ -124,7 +95,7 @@ func Delete(d Dirs, id string) fails infra.Failed {
 type Files { cloud Cloud } implements infra.Driver[FileProps, File]
 
 // NewFiles is the driver of files in a new, unarmed cloud.
-func NewFiles() Files { Files{cloud: NewCloud(NewFuse())} }
+func NewFiles() Files { Files{cloud: NewCloud(testing.NewFuse())} }
 
 // FilesIn is the driver of files in c.
 func FilesIn(c Cloud) Files { Files{cloud: c} }
