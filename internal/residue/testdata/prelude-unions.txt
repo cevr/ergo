@@ -26,7 +26,6 @@ eval/machinevalue.go:interp.everyTimeout	4	language	ADT-LANG	the evaluator reads
 eval/machinevalue.go:interp.machineOption	2	debt	ADT-LANG	the evaluator builds a machine field's Some or None; std-privileges.txt's debt row (B20-NP)
 eval/machinevalue.go:optionOf	2	language	ADT-LANG	the evaluator builds Some or None for Get and machine fields: build the type the declaration names
 eval/machinevalue.go:sigParam	1	language	ADT-LANG	the evaluator reads a timer's Signal field by name
-lower/decls.go:lowerer.intrinsic	1	by name	SHAPE-BOUNDARY	Take's result (Option[V], Map) binds the runtime body's (T, bool): by shape
 lower/decls.go:optionVariants	2	by name	SHAPE-BOUNDARY	a std body's or a Go function's (T, bool) or nil result becomes Some or None (optionReturn)
 lower/flatunion.go:flatUnion.flatNarrow	1	by name	SHAPE-BOUNDARY	the pointer form's payload variant built with Some's field Value: the payload field's declared name
 lower/flatunion.go:flatUnion.flatValue	1	by name	SHAPE-BOUNDARY	the pointer form reads Some's field Value: the payload field's declared name

@@ -205,7 +205,7 @@ func TestShortcutsAreRegistered(t *testing.T) {
 			killers, ok := ledger[m]
 			if !ok {
 				t.Errorf("%s: %q: the mutant %s is not in internal/sketch/lower/testdata/mutants.json", at, name, m)
-			} else if !slices.Contains(killers, "lower:"+row["agreement"]) {
+			} else if !slices.Contains(killers, "internal/sketch/lower:"+row["agreement"]) {
 				t.Errorf("%s: %q: the agreement test %s is not among the killers %v of the mutant %s", at, name, row["agreement"], killers, m)
 			}
 		}

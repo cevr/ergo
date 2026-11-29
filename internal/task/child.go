@@ -128,7 +128,7 @@ func Changed(ctx context.Context, root, base string) ([]string, error) {
 		{"diff", "--name-only", "-z", "--relative", "--no-renames", "--end-of-options", base, "--", "."},
 		{"ls-files", "--others", "--exclude-standard", "-z", "--", "."},
 	} {
-		cmd, err := command(ctx, env, root, "git", args...)
+		cmd, err := command(ctx, env, root, "git", append([]string{"--no-optional-locks"}, args...)...)
 		if err != nil {
 			return nil, &gitError{args: args, err: err}
 		}

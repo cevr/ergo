@@ -6,4 +6,4 @@ type Chainable[T] {
 	..Mappable[T],
 }
 
-type Bytes []byte implements Chainable[byte]
+type Bytes []byte implements Chainable[byte] // want S106

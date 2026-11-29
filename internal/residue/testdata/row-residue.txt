@@ -23,7 +23,6 @@ internal/sketch/lower/json_value_test.go	It needs json, strconv and strings.
 # Diagnostic text: "needs evaluating" is a verb phrase.
 internal/sketch/lower/ir_methodvalue.go	receiver that needs evaluating, outside a value position
 # A parameter list: the comma ends the parameter `body func() fails F needs R`.
-internal/sketch/std/ui/track.ergo	fails F needs R, at CallSite
 # LAW-UNFED's diagnostic (types.md, Laws 10): "no package of module M provides X, so no case
 # runs it"; the comma ends the clause, and "so" starts prose
 docs/spec/types.md	provides Store, so no case runs it
@@ -34,7 +33,6 @@ docs/spec/README.md	a written needs row, charged at each with
 docs/spec/status.json	a written needs row, charged at each with
 # contextneeds.go (CTX-ROWS-2): "no with site provides it, so it is not charged there": prose
 internal/sketch/check/contextneeds.go	no with site provides it, so it is not charged there
-README.md	error and needs rows, contexts
 docs/spec/rows.md	the entry that provides it, and
 internal/sketch/check/context.go	written needs row, the
 internal/sketch/check/context.go	// the needs row, then
@@ -46,46 +44,9 @@ internal/sketch/lower/checked_lowered_test.go	a needs row, both
 # a comma that ends a list element after a one-name row (grammar.md, Declarations rule 9:
 # parameters and type arguments keep their commas)
 internal/hostsyntax/rows_test.go	needs ROW, Put()
-internal/sketch/lower/generic_test.go	func apply[A, E, R](f func(A) A fails E needs R, x A) A fails E needs R {
 # FUSION's one-loop helpers: two function parameters, each with a one-name row
-docs/spec/stdlib.md	f func(x T) U fails E needs R, keep func(x U) bool
-docs/spec/stdlib.md	keep func(x T) bool fails E needs R, f func(x T) U
-internal/sketch/std/slices/slices.ergo	f func(x T) U fails E needs R, keep func(x U) bool
-internal/sketch/std/slices/slices.ergo	keep func(x T) bool fails E needs R, f func(x T) U
-internal/sketch/eval/licencefuncs_test.go	f func(x T) U fails E needs R, keep func(x U) bool
-internal/sketch/eval/licencefuncs_test.go	keep func(x T) bool fails E needs R, f func(x T) U
 # std ui's view, block and fetch parameters carry the view's row (H8b, stdlib.md UI 19),
 # and the lower mutant ledger quotes them
-internal/sketch/std/ui/boundary.ergo	needs R, at CallSite
-internal/sketch/std/ui/frame.ergo	needs R, at CallSite
-internal/sketch/std/ui/look.ergo	needs R, at CallSite
-internal/sketch/std/ui/crash.ergo	needs Q, crashes Crashes[S, E, F]
-internal/sketch/std/ui/frame.ergo	needs R, s S
-internal/sketch/std/ui/input.ergo	needs R, at CallSite
-internal/sketch/std/ui/rows.ergo	needs R, at CallSite
-internal/sketch/std/ui/same.ergo	needs R, at CallSite
-internal/sketch/std/ui/session.ergo	needs R, post own
-internal/sketch/std/ui/state.ergo	needs R, at CallSite
-internal/sketch/std/ui/testhost.ergo	needs R, clock time.Manual
-internal/sketch/std/ui/zone.ergo	needs R, at CallSite
-internal/sketch/std/ui/presence.ergo	needs R, at CallSite
-internal/sketch/std/ui/focus.ergo	needs R, at CallSite
-internal/sketch/std/ui/layer.ergo	needs R, at CallSite
-internal/sketch/lower/testdata/mutants.json	needs R, s S
-internal/sketch/lower/testdata/mutants.json	needs R, clock time.Manual
-internal/sketch/lower/testdata/mutants.json	needs R, at CallSite
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, recover func() Option[S] fails G needs R, save own func
-internal/sketch/std/actor/actor.ergo	save func(prev S, next S, sig E) fails G needs R, prev S
-internal/sketch/std/actor/actor.ergo	fresh own func() S fails G needs R, limit int, step
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Restart)
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, fresh own func() S fails G needs R, limit int)
-internal/sketch/std/actor/actor.ergo	sink own func(o O) needs R, policy tasks.Restart, recover own func() Option[S] fails G needs R, save own func
-internal/sketch/std/rpc/rpc.ergo	fails Failed needs R, emit func(line string)
-internal/sketch/std/machines/machines.ergo	run own func() T fails F needs R, onSuccess own func(t T) E needs R, onFailure
-internal/sketch/std/machines/machines.ergo	run func() T fails F needs R, onSuccess func(t T) E needs R)
-internal/sketch/std/actor/actor.ergo	recover func() S fails G needs R, start func(s S) A needs Q)
-internal/sketch/std/actor/actor.ergo	step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D) needs R, capacity int
-internal/sketch/std/actor/actor.ergo	step own func(s S, e E) D fails F needs R, fire own func(at S, s S) D fails F needs R, delay own func(s S) duration, workOf own func(s S) W, hasWork own func(w W) bool, work own func(w W, send func(e E)) needs R, hasExit own func(s S) bool, leave own func(s S) needs R, kind own func(d D) int, next own func(s S, d D) S, out own func(d D, deliver func(p P)) needs R, capacity int
 
 # the old spelling, named where it is refused: grammar.md rule 9, its diagnostics entry,
 # the parser comment on the parameter case, this check's own doc comment and its host
@@ -149,8 +110,12 @@ internal/sketch/check/testdata/corpus/corpus-10.txtar	*
 
 # a row, then the next parameter: a Go binding's sync callback (IG6) ends with its needs
 # row, and the comma separates the parameters (generated by internal/gobind)
-internal/sketch/std/gostd/src/bytes/bytes.ergo	mapping func(rune) rune needs CR, s []byte
-internal/sketch/std/gostd/src/strings/strings.ergo	mapping func(rune) rune needs CR, s string
 internal/sketch/fix/property_test.go	// Impl declares each capability it provides (types.md, Interface
-internal/sketch/std/actor/actor.ergo	func recovered[S, G, R](recover func() Option[S] fails G needs R, initial own S) S fails G needs R {
-internal/sketch/std/journal/journal.ergo	func replay[S, E, O, F, R](step func(s S, e E) Decision[S, O] fails F needs R, s own S, signals []E) S fails Diverged needs R {
+# prose and old-syntax inputs MAIN-REDS-2 found: a noun, a clause or a fixture's old row, not a list of capabilities
+compiler/contentmap/purity.ergo	needs clause, and no defects.
+compiler/sketchtest/fixtures.ergo	needs (A, B) {\n\twork()\n}\n", Rep
+compiler/sketchtest/fixtures.ergo	needs (A, B) {}\n", RepeatParens: 0
+docs/why.md	needs rows, contexts, generics, tasks
+internal/sketch/check/cbind_cb.go	needs rows, so Ergo's escape/row chec
+internal/sketch/check/cbind_test.go	needs go.Foreign, got %v", ds)
+modules/board/models/tasks/tasks.ergo	needs T0, at most MaxEpoch claims a

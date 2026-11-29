@@ -250,6 +250,8 @@ test DefaultsRoundTrip(v settings) {
 }
 `
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestConfigDefaultsRoundTrip(t *testing.T) {
 	needsBuild(t)
 	exes := buildAll(t, []*lowered{lowerTestBuild(t, "configdefaults", configDefaultsProbe)}, true)

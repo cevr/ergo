@@ -2,4 +2,4 @@ type Mappable[T] {
 	Map[U](f func(x T) U) Self[U],
 }
 
-type Set[T ordered] []T implements Mappable[T]
+type Set[T ordered] []T implements Mappable[T] // want S106

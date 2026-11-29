@@ -1,0 +1,25 @@
+{
+  "about": "compiler/ir: the IR file's reader and its head (read.ergo, head.ergo; NB-4 route B). Rows written unjudged in the backend crunch (2026-11-29); the judging run is owed.",
+  "mutants": [
+    {
+      "name": "ir-read-escape-dropped",
+      "origin": "ir read",
+      "file": "compiler/ir/read.ergo",
+      "decl": "scanString",
+      "from": "\t\t\tb.WriteByte(e)\n",
+      "to": "\t\t\tb.WriteByte('\\\\')\n",
+      "rule": "An escaped quote or backslash in a JSON string reads as itself.",
+      "killers": ["compiler/ir:HeadRoundTrips"]
+    },
+    {
+      "name": "ir-formals-receiver-last",
+      "origin": "ir head",
+      "file": "compiler/ir/head.ergo",
+      "decl": "Formals",
+      "from": "[]string{f.Recv}.Concat(f.Params)",
+      "to": "f.Params.Concat([]string{f.Recv})",
+      "rule": "A method body's formal slots are its receiver's, then its parameters', as the IR's locals number them.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    }
+  ]
+}

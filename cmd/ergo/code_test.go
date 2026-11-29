@@ -519,6 +519,18 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 			}
 		}
 	}
+	// unspelled is a call no source spells: the harness call a harnessed
+	// test's body is rewritten to (check/harness.go), on a package the
+	// rewrite binds under a name no source can spell. The tables are of
+	// the source: it is no call site, and its catch takes nothing.
+	unspelled := func(y *syntax.CallExpr) bool {
+		sel, _ := y.Fun.(*syntax.SelectorExpr)
+		if sel == nil {
+			return false
+		}
+		id, _ := sel.X.(*syntax.Ident)
+		return id != nil && strings.HasPrefix(id.Name, "ergo·")
+	}
 	// needers: capability → "file:line:col" of each function's name;
 	// charged and discharged: capability → call positions.
 	needers := map[string]map[string]bool{}
@@ -650,6 +662,9 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 			}
 			syntax.Inspect(cf.Syntax, func(n syntax.Node) bool {
 				if x, ok := n.(*syntax.CatchExpr); ok {
+					if y, ok := x.X.(*syntax.CallExpr); ok && unspelled(y) {
+						return true
+					}
 					m := info.Matches[x]
 					all := m == nil || !m.Partial
 					var handled, partly []string
@@ -721,7 +736,7 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 					return true
 				}
 				x, ok := n.(*syntax.CallExpr)
-				if !ok {
+				if !ok || unspelled(x) {
 					return true
 				}
 				if c := info.Calls[x]; c != nil {

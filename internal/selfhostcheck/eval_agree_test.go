@@ -14,10 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/internal/opcount"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/eval"
 	"ergo.local/prototype/internal/sketch/syntax"
+	"ergo.local/prototype/internal/testwait"
 )
 
 type evalDumpOutcome struct {
@@ -1041,7 +1043,7 @@ func runEvalCaseParity(t *testing.T, ctx context.Context, bin string, cases []ev
 
 func TestCompilerEvalAgrees(t *testing.T) {
 	needsBuild(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	corpus := evalParityCorpus()
 	preTmp := t.TempDir()
@@ -1090,7 +1092,7 @@ func TestCompilerEvalAgrees(t *testing.T) {
 
 func TestCompilerEvalStepScalingAndCount(t *testing.T) {
 	needsBuild(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	bin := evalDumpBin(t, ctx)
 
@@ -1272,7 +1274,7 @@ func parseEvalLawsDumpOutput(t *testing.T, lines []string) map[int]*evalLawsPars
 
 func TestCompilerEvalLawsAgree(t *testing.T) {
 	needsBuild(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
 	bin := evalDumpBin(t, ctx)
 
@@ -1649,7 +1651,7 @@ func BenchmarkCompilerEvalVM(b *testing.B) {
 	defer cancel()
 	root := repoRoot()
 	cli := filepath.Join(b.TempDir(), "ergo")
-	buildErgo := exec.CommandContext(ctx, "go", "build", "-o", cli, "./cmd/ergo")
+	buildErgo := ergobuild.CommandContext(ctx, cli, "./cmd/ergo")
 	buildErgo.Dir = root
 	if out, err := buildErgo.CombinedOutput(); err != nil {
 		b.Fatalf("build ergo: %v\n%s", err, out)

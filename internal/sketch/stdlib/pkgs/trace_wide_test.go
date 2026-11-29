@@ -175,6 +175,8 @@ func main() needs io.Console {
 }
 `
 
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdTraceWideEventsEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

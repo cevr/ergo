@@ -230,6 +230,8 @@ func TestGoCallsErgo(t *testing.T) {
 var LibraryTextForTest func(files []File, name string) ([]byte, error)
 
 // goCallsErgo is TestGoCallsErgo over the libraries lib lowers.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func goCallsErgo(t *testing.T, mk func(u Unit, name string) []File) {
 	lower := func(src, name string) []File {
 		file, err := syntax.Parse(src)

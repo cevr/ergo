@@ -32,10 +32,18 @@ type nodeView { Up bool, Inc int, Holds bool, Epoch int, Restored bool, Seen int
 
 type view { Owner int, Inc int, Epoch int, Leases []bool, Eps []epView, Nodes []nodeView, Issued int, Acked []int, StaleAck bool, Fell bool }
 
-func ids(ws []Write) []int {
-	let mut out = []int{}
+func segIds(ws []Write) []string {
+	let mut out = []string{}
 	for w in ws {
-		let n = strconv.Atoi(w.Id) catch {
+		out = out.Append(w.Id)
+	}
+	out
+}
+
+func ids(xs []string) []int {
+	let mut out = []int{}
+	for x in xs {
+		let n = strconv.Atoi(x) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			continue
 		}
@@ -108,7 +116,7 @@ func abstract(w walk) view fails objstore.Unavailable needs Ownership | time.Clo
 	let mut eps = []epView{}
 	for e in 1..epoch+1 {
 		let p = try Ownership.Prefix(w.Cell, e)
-		eps = eps.Append(epView{HasBase: p.HasBase, Base: ids(p.Base), Segs: ids(p.Segs)})
+		eps = eps.Append(epView{HasBase: p.HasBase, Base: ids(p.Base.Ids), Segs: ids(segIds(p.Segs))})
 	}
 	let mut acked = []int{}
 	for id in w.Acked {

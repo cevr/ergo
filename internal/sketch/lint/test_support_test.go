@@ -44,7 +44,7 @@ func testSupportConf(t *testing.T, pkgs []string, seams map[string][]string) *li
 // fixture.MakeClock are legal, while ordinary Poll calling it is
 // reported. Also verifies seam-scoped support-to-support rules and
 // inactive default. Mutant: layout-test-support-file-wide-exemption
-// (treats every declaration in a test-holding file as exempt).
+// (treats every declaration in a file that holds tests as exempt).
 func TestProductionUsesTestSupportAgreesWithReference(t *testing.T) {
 	hits, clean := 0, 0
 	for _, seed := range propertySeeds(16) {

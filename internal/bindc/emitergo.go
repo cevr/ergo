@@ -63,7 +63,7 @@ func (e *ergoEmitter) ergoType(t Type) string {
 	k := e.b.k
 	switch t.Kind {
 	case TypeScalar:
-		return goScalar[t.Scalar]
+		return goScalar.get()[t.Scalar]
 	case TypeArray:
 		return fmt.Sprintf("[%d]%s", t.Len, e.ergoType(*t.Elem))
 	case TypePointer:
@@ -112,7 +112,7 @@ func (e *ergoEmitter) file() string {
 
 	// Exported C constants.
 	for _, x := range b.Constants {
-		e.p("extern go %s.%s let %s %s\n", ip, x.Name, x.Name, goScalar[x.Type])
+		e.p("extern go %s.%s let %s %s\n", ip, x.Name, x.Name, goScalar.get()[x.Type])
 	}
 	if len(b.Constants) > 0 {
 		e.p("\n")
@@ -120,7 +120,7 @@ func (e *ergoEmitter) file() string {
 
 	// Status type, Error method, status codes, and sentinel errors.
 	st := k.types[c.Status.Type]
-	e.p("extern go %s.Status type Status %s\n", ip, goScalar[st.Scalar])
+	e.p("extern go %s.Status type Status %s\n", ip, goScalar.get()[st.Scalar])
 	e.p("extern go %s.Status.Error func (s Status) Error() string needs go.Foreign\n", ip)
 	for _, x := range b.Codes {
 		gn := b.CodeGoName(x)
@@ -137,7 +137,7 @@ func (e *ergoEmitter) file() string {
 			continue
 		}
 		gn := b.GoTypes[d.Name]
-		e.p("extern go %s.%s type %s %s\n", ip, gn, gn, goScalar[d.Scalar])
+		e.p("extern go %s.%s type %s %s\n", ip, gn, gn, goScalar.get()[d.Scalar])
 		wroteScalar = true
 	}
 	if wroteScalar {

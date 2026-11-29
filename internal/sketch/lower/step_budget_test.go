@@ -191,6 +191,8 @@ func main() fails os.Exit {
 // mode and the default amortized mode, verifying exact step counts, loop
 // interruption, child subtree accounting, sibling isolation, cleanup before
 // return, and Time vs Steps racing.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStepBudgetCompiledEndToEnd(t *testing.T) {
 	needsBuild(t)
 	for _, mode := range []string{"each", "amortized"} {

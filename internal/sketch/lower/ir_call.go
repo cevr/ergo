@@ -15,8 +15,12 @@ func (b *irBuilder) poll(site syntax.Node) *irStmt { return b.pollAt(site, site.
 func (b *irBuilder) pollAt(site syntax.Node, at syntax.Pos) *irStmt {
 	p := b.pos(site, at)
 	task := &irExpr{K: "field", Pos: p, Name: envTask, X: &irExpr{K: "local", Pos: p, I: b.env}}
-	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: "Check", X: task}}
+	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: taskPoll, X: task}}
 }
+
+// taskPoll is the task's method that polls it, an interruption point (the
+// IR head's task role, ir_head.go).
+const taskPoll = "Check"
 
 // call is a call x that cannot fail at its site; stmt reports a call in
 // statement position, where a call with no result may stand. A call with
@@ -143,7 +147,7 @@ func (b *irBuilder) callPartsRaw(x *syntax.CallExpr, stmt bool) ([]*irStmt, *irE
 	}
 	// Pure moves-only operations transfer already running values.
 	// They do not start a task even when their result bears one.
-	if body := check.BodyOf(c.Func); c.Kind == check.CallFunc && c.StartsTask && !(body.MovesOnly && (body.Pure || body.AppendsSlice)) && !b.startsOnFrame(c) && !ergoBodyCall(c) { // ir_own.go
+	if body := check.BodyOf(c.Func); c.Kind == check.CallFunc && c.StartsTask && !(body.MovesOnly && (body.Pure || body.AppendsSlice)) && !b.startsOnFrame(c) && !ergoBodyCall(c) && !b.freshRuntimeValue(x, c) { // ir_own.go
 		irNo("task call")
 	}
 	if len(c.TypeArgs) > 0 && c.Kind != check.CallFunc && !(c.Kind == check.CallOp && c.Op != nil && len(c.Op.Sig.TParams) > 0) {

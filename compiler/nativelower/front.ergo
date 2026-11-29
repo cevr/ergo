@@ -333,7 +333,7 @@ func CheckedProgram(pkgs []Source) []native.Unit fails NotLowered {
 		}
 		facts[at] = if lower.HasCallFacts(lowered.CallFacts) { option.Some[lower.CallFacts]{Value: lowered.CallFacts} } else { option.None }
 		peers = peers.Put(path, native.ImportUnit{Path: path, Name: base(path), Fingerprint: fingerprint(src), HasInit: false, Records: recordDecls(path, false, d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: peerFuncs})
-		out = out.Append(native.Unit{Path: path, Name: base(path), File: src.Files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps})
+		out = out.Append(native.Unit{Path: path, Name: base(path), File: src.Files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps, Aliases: []native.AliasDecl{}})
 	}
 	out
 }

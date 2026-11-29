@@ -6,6 +6,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/direct
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/queue
 import github.com/cevr/ergo/modules/atlas/refusal
@@ -67,6 +68,7 @@ type DirectClient {
 	lastRate    sync.Ref[option.Option[RateLimitInfo]],
 	lastFailure sync.Ref[option.Option[llm.Failure]],
 	activeTurn  sync.Ref[bool],
+	usages      sync.Ref[[]meter.ProviderUsage],
 } implements DirectProvider, llm.Model, adapter.Adapter
 
 func validateDirectClientSetup(spec DirectClientSpec) (EndpointPolicy, DirectAdapter) fails DirectProviderError {
@@ -109,6 +111,7 @@ func NewDirectClientWithNet(spec DirectClientSpec, net http.Net) DirectClient fa
 		lastRate:    sync.NewRef[option.Option[RateLimitInfo]](option.None),
 		lastFailure: sync.NewRef[option.Option[llm.Failure]](option.None),
 		activeTurn:  sync.NewRef[bool](false),
+		usages:      sync.NewRef([]meter.ProviderUsage{}),
 	}
 }
 
@@ -293,7 +296,7 @@ func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimi
 	if resp.Status < 200 || resp.Status >= 300 {
 		return try recordAndFailHTTPStatus(c, resp.Status, resp.Header, resp.Body)
 	}
-	match c.policy.Driver {
+	let t = match c.policy.Driver {
 	case adapter.AnthropicDirect:
 		try DecodeAnthropicResponseJSON(resp.Body)
 	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
@@ -301,6 +304,8 @@ func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimi
 	case adapter.CodexDirect, adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
 		return llm.InvalidRequest{Reason: "driver does not use buffered non-stream json endpoint"}
 	}
+	noteUsage(c, t, bufferedUsageSeen(c.policy.Driver, resp.Body))
+	t
 }
 
 // Generate implements llm.Model.Generate via buffered JSON (Anthropic/OpenCode) or SSE fold (Codex).
@@ -356,7 +361,9 @@ func finalizeStreamResponse(c DirectClient, arg streamFinalInput) llm.Turn fails
 		return try recordAndFailLLM(c, llm.Truncated{Text: llm.Fold(arg.Deltas).Text})
 	case option.None:
 	}
-	try finishOrRecordStream(c, arg.Parser)
+	let t = try finishOrRecordStream(c, arg.Parser)
+	noteUsage(c, t, wireStreamSeen(arg.Parser))
+	t
 }
 
 // Stream implements llm.Model.Stream, enforcing canonical delta folding and header telemetry capture.

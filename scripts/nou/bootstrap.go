@@ -89,7 +89,7 @@ func committedGoSites(root, commit string) (_ []site, result error) {
 	if err != nil {
 		return nil, fmt.Errorf("list Go bootstrap tree %s: %w", commit, err)
 	}
-	cmd := exec.Command("git", "cat-file", "--batch")
+	cmd := exec.Command("git", "--no-optional-locks", "cat-file", "--batch")
 	cmd.Dir = root
 	in, err := cmd.StdinPipe()
 	if err != nil {

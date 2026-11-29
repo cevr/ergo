@@ -160,7 +160,7 @@ func slotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KPtr {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice {
+		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
 			return refuse("lower", "type ptr to "+kindName(ek), "pointers to this type are not lowered yet")
 		}
 		return 1
@@ -560,6 +560,10 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				objfmt.LoadMem(a, rax, rcx, 8*(fw+w))
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
+			if isRC(c.p, c.f.Slots[x.Dst]) {
+				loadWord(a, c.fr, x.Dst, rcWord(c.p, c.f.Slots[x.Dst]), objfmt.X64Rdi)
+				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
+			}
 		} else {
 			return refuse("lower", "FieldGet through "+kindName(bk), "only a field of a record or record pointer is lowered")
 		}
@@ -907,7 +911,8 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 
 // LowerPackage lowers every function of p to SysV AMD64 machine code in one
 // relocatable object; a kind it does not lower is NotLowered naming the kind.
-func LowerPackage(p nativeobj.Package) objfmt.Object fails NotLowered {
+func LowerPackage(p0 nativeobj.Package) objfmt.Object fails NotLowered {
+	let p = try Dispatched(p0)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	for f in p.Funcs {
 		try lowerFunc(&o, p, f)
@@ -977,7 +982,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym)
+		try emitFailEntry(&a, &o, all, mainSym, 0)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)

@@ -129,6 +129,15 @@ func rcArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, xs []int) []uint3
 
 func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op nativeobj.Op) fails NotLowered {
 	match op {
+	case nativeobj.FieldGet as x:
+		if p.Types[f.Slots[x.Base]].Kind != nativeobj.KPtr || !isRC(p, f.Slots[x.Dst]) {
+			return refuse("rc", "FieldGet", "a reference-counted field of a record value is not lowered yet")
+		}
+		note(rb, i)
+		bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{}, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
+	case nativeobj.FieldSet as x:
+		note(rb, i)
+		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, []int{x.Val}), DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
 	case nativeobj.SliceLit as x:
 		note(rb, i)
 		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))

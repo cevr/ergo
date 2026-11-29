@@ -1,0 +1,146 @@
+import option
+import slices
+import strings
+
+// Page is one page of a cell's database: its number, from 1, and its
+// bytes.
+type Page { No int, Bytes string }
+
+// Pages is a set of a cell's database pages: the page size, the
+// database's size in pages after them, and the pages, ascending by number,
+// one each. A write's Bytes are the pages its commit wrote (EncodePages);
+// a restore folds a chain's pages into one set (Fold). The empty set,
+// Size 0, is the database before its first commit.
+type Pages { Size int, Count int, List []Page }
+
+// BadPages is bytes that do not hold a page set, or page sets that do not
+// fold: pages of two sizes, or an image with a page missing.
+type BadPages { Reason string }
+
+// NoPages is the empty set: no page, no size.
+func NoPages() Pages { Pages{Size: 0, Count: 0, List: []Page{}} }
+
+func putUint32(b mut strings.Builder, n int) {
+	b.WriteByte(byte(n >> 24))
+	b.WriteByte(byte(n >> 16))
+	b.WriteByte(byte(n >> 8))
+	b.WriteByte(byte(n))
+}
+
+func uint32At(s string, at int) int {
+	int(s[at])<<24 | int(s[at+1])<<16 | int(s[at+2])<<8 | int(s[at+3])
+}
+
+// EncodePages is p as bytes: the page size and the count, then each page's
+// number and bytes, each number four bytes big-endian. The empty set is
+// "".
+func EncodePages(p Pages) string {
+	if p.Size == 0 {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	b.Grow(8 + p.List.Len()*(4+p.Size))
+	putUint32(&b, p.Size)
+	putUint32(&b, p.Count)
+	for pg in p.List {
+		putUint32(&b, pg.No)
+		b.WriteString(pg.Bytes)
+	}
+	b.String()
+}
+
+// DecodePages is the page set bytes hold, as EncodePages writes it.
+func DecodePages(bytes string) Pages fails BadPages {
+	if bytes == "" {
+		return NoPages()
+	}
+	if bytes.Len() < 8 {
+		return BadPages{Reason: "a page set shorter than its header"}
+	}
+	let size = uint32At(bytes, 0)
+	if size == 0 || (bytes.Len()-8)%(4+size) != 0 {
+		return BadPages{Reason: "a page set whose length is not whole pages of \(size) bytes"}
+	}
+	let mut list = []Page{}
+	let mut at = 8
+	let mut last = 0
+	for at < bytes.Len() {
+		let no = uint32At(bytes, at)
+		if no <= last {
+			return BadPages{Reason: "page \(no) after page \(last)"}
+		}
+		list = list.Append(Page{No: no, Bytes: bytes[at+4 : at+4+size]})
+		last = no
+		at = at + 4 + size
+	}
+	Pages{Size: size, Count: uint32At(bytes, 4), List: list}
+}
+
+// Fold is base with each set of sets laid over it in order: a page a
+// later set holds replaces the earlier one, the count is the last
+// nonempty set's, and a page past that count is dropped (the database
+// shrank). The sets are encoded, as a write's Bytes are.
+func Fold(base Pages, sets []string) Pages fails BadPages {
+	let mut size = base.Size
+	let mut count = base.Count
+	let mut at = Map[int, string]{}
+	for pg in base.List {
+		at = at.Put(pg.No, pg.Bytes)
+	}
+	for s in sets {
+		let p = try DecodePages(s)
+		if p.Size == 0 {
+			continue
+		}
+		if size != 0 && p.Size != size {
+			return BadPages{Reason: "pages of \(p.Size) bytes over pages of \(size)"}
+		}
+		size = p.Size
+		count = p.Count
+		for pg in p.List {
+			at = at.Put(pg.No, pg.Bytes)
+		}
+	}
+	let mut nos = []int{}
+	for no, _ in at {
+		if no <= count {
+			nos = nos.Append(no)
+		}
+	}
+	let mut list = []Page{}
+	for no in slices.Sort(nos) {
+		match at.Get(no) {
+		case option.Some{bytes}:
+			list = list.Append(Page{No: no, Bytes: bytes})
+		case option.None:
+		}
+	}
+	Pages{Size: size, Count: count, List: list}
+}
+
+// Image is the database file p holds: its pages 1 to Count, in order. A
+// page missing is BadPages, since the file would not be the database.
+func Image(p Pages) string fails BadPages {
+	if p.List.Len() != p.Count {
+		return BadPages{Reason: "\(p.List.Len()) pages of a database of \(p.Count)"}
+	}
+	let mut b = strings.NewBuilder()
+	b.Grow(p.Count * p.Size)
+	for i, pg in p.List {
+		if pg.No != i+1 {
+			return BadPages{Reason: "page \(i + 1) is missing"}
+		}
+		b.WriteString(pg.Bytes)
+	}
+	b.String()
+}
+
+// FoldKeepsTheLastWrite: folding the sets of two writes of page 1 keeps
+// the later bytes and a page only the earlier one wrote, and drops a page
+// past the later count.
+law FoldKeepsTheLastWrite() {
+	let a = EncodePages(Pages{Size: 2, Count: 3, List: []Page{Page{No: 1, Bytes: "aa"}, Page{No: 2, Bytes: "bb"}, Page{No: 3, Bytes: "cc"}}})
+	let b = EncodePages(Pages{Size: 2, Count: 2, List: []Page{Page{No: 1, Bytes: "AA"}}})
+	let f = try Fold(NoPages(), []string{a, b})
+	try Image(f) == "AAbb" && f.Count == 2
+}

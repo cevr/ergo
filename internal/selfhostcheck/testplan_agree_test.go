@@ -142,8 +142,8 @@ func agreeCasesLedger(t *testing.T, ctx context.Context, dump string) {
 	}
 	inputs := []ledgerCase{
 		{
-			name: "valid-mixed",
-			text: "# header\n\nlaw b.L (2)\nlaw a.L (1)\nlaw a.L (0)\nproperty b.Q tape cafe -\nproperty a.P tape deadbeef 0,ff,10\nproperty a.Gone tape bead 1,2\n",
+			name:        "valid-mixed",
+			text:        "# header\n\nlaw b.L (2)\nlaw a.L (1)\nlaw a.L (0)\nproperty b.Q tape cafe -\nproperty a.P tape deadbeef 0,ff,10\nproperty a.Gone tape bead 1,2\n",
 			prefix:      "a.",
 			prunePrefix: "a.",
 			live:        []string{"a.P"},
@@ -514,35 +514,35 @@ law PairTieLaw(a bool, b bool, c int) { a == a && b == b && c == c }
 	// 17=OpI_iface, 18=OpI, 19=OpHolderSt, 20=OpHolder, 21=CyOp_iface, 22=CyOp,
 	// 23=RtSt, 24=RtHandle, 25=SigBox_sig, 26=SigBoxSt, 27=SigBox, 28=ProvImplSt, 29=ProvImpl.
 	typesJSON := []map[string]any{
-		{"kind": "basic", "basic": int(check.Bool)},                                                                             // 0
-		{"kind": "basic", "basic": int(check.Int)},                                                                              // 1
-		{"kind": "struct", "fieldNames": []string{"A", "B"}, "children": []int{0, 0}, "print": "Pair"},                          // 2
-		{"kind": "named", "pkg": "main", "name": "Pair", "print": "Pair", "under": 2},                                           // 3
-		{"kind": "struct", "fieldNames": []string{}, "children": []int{}, "print": "Left"},                                      // 4
-		{"kind": "named", "pkg": "main", "name": "Left", "print": "Left", "under": 4},                                           // 5
-		{"kind": "struct", "fieldNames": []string{"Flag"}, "children": []int{0}, "print": "Right"},                              // 6
-		{"kind": "named", "pkg": "main", "name": "Right", "print": "Right", "under": 6},                                         // 7
-		{"kind": "union", "children": []int{5, 7}, "print": "Choice"},                                                           // 8
-		{"kind": "named", "pkg": "main", "name": "Choice", "print": "Choice", "under": 8},                                       // 9
+		{"kind": "basic", "basic": int(check.Bool)},                                                                                                             // 0
+		{"kind": "basic", "basic": int(check.Int)},                                                                                                              // 1
+		{"kind": "struct", "fieldNames": []string{"A", "B"}, "children": []int{0, 0}, "print": "Pair"},                                                          // 2
+		{"kind": "named", "pkg": "main", "name": "Pair", "print": "Pair", "under": 2},                                                                           // 3
+		{"kind": "struct", "fieldNames": []string{}, "children": []int{}, "print": "Left"},                                                                      // 4
+		{"kind": "named", "pkg": "main", "name": "Left", "print": "Left", "under": 4},                                                                           // 5
+		{"kind": "struct", "fieldNames": []string{"Flag"}, "children": []int{0}, "print": "Right"},                                                              // 6
+		{"kind": "named", "pkg": "main", "name": "Right", "print": "Right", "under": 6},                                                                         // 7
+		{"kind": "union", "children": []int{5, 7}, "print": "Choice"},                                                                                           // 8
+		{"kind": "named", "pkg": "main", "name": "Choice", "print": "Choice", "under": 8},                                                                       // 9
 		{"kind": "named", "pkg": "main", "name": "Bit", "print": "Bit", "under": 1, "isRefined": true, "spans": []map[string]any{{"lo": 2, "hi": 4}}},           // 10
 		{"kind": "named", "pkg": "main", "name": "AtCap", "print": "AtCap", "under": 1, "isRefined": true, "spans": []map[string]any{{"lo": 0, "hi": 255}}},     // 11
 		{"kind": "named", "pkg": "main", "name": "PastCap", "print": "PastCap", "under": 1, "isRefined": true, "spans": []map[string]any{{"lo": 0, "hi": 256}}}, // 12
-		{"kind": "struct", "fieldNames": []string{"n"}, "children": []int{1}, "print": "ZeroCtor"},                              // 13
+		{"kind": "struct", "fieldNames": []string{"n"}, "children": []int{1}, "print": "ZeroCtor"},                                                              // 13
 		{"kind": "named", "pkg": "main", "name": "ZeroCtor", "print": "ZeroCtor", "under": 13, "hasCtor": true, "ctorParams": []int{}},                          // 14
-		{"kind": "struct", "fieldNames": []string{"n"}, "children": []int{1}, "print": "PlainCtor"},                             // 15
+		{"kind": "struct", "fieldNames": []string{"n"}, "children": []int{1}, "print": "PlainCtor"},                                                             // 15
 		{"kind": "named", "pkg": "main", "name": "PlainCtor", "print": "PlainCtor", "under": 15, "hasCtor": true, "ctorParams": []int{1}},                       // 16
-		{"kind": "op", "methodNames": []string{"Step"}, "children": []int{}, "print": "OpI"},                                    // 17
-		{"kind": "named", "pkg": "main", "name": "OpI", "print": "OpI", "under": 17},                                            // 18
-		{"kind": "struct", "fieldNames": []string{"r"}, "children": []int{18}, "print": "OpHolder"},                             // 19
+		{"kind": "op", "methodNames": []string{"Step"}, "children": []int{}, "print": "OpI"},                                                                    // 17
+		{"kind": "named", "pkg": "main", "name": "OpI", "print": "OpI", "under": 17},                                                                            // 18
+		{"kind": "struct", "fieldNames": []string{"r"}, "children": []int{18}, "print": "OpHolder"},                                                             // 19
 		{"kind": "named", "pkg": "main", "name": "OpHolder", "print": "OpHolder", "under": 19, "hasCtor": true, "ctorParams": []int{1}},                         // 20
-		{"kind": "op", "methodNames": []string{"Step"}, "children": []int{}, "print": "CyOp"},                                   // 21
+		{"kind": "op", "methodNames": []string{"Step"}, "children": []int{}, "print": "CyOp"},                                                                   // 21
 		{"kind": "named", "pkg": "main", "name": "CyOp", "print": "CyOp", "under": 21, "hasBuilder": true, "builderParams": []int{22}},                          // 22
-		{"kind": "struct", "fieldNames": []string{"secret"}, "children": []int{1}, "hasUnexported": true, "print": "RtHandle"},  // 23
-		{"kind": "named", "pkg": "main", "name": "RtHandle", "print": "RtHandle", "under": 23, "isRuntime": true},               // 24
-		{"kind": "sig", "params": []int{1}, "results": []int{1}, "print": "func(int) int"},                                      // 25
-		{"kind": "struct", "fieldNames": []string{"f"}, "children": []int{25}, "print": "SigBox"},                               // 26
-		{"kind": "named", "pkg": "main", "name": "SigBox", "print": "SigBox", "under": 26},                                      // 27
-		{"kind": "struct", "fieldNames": []string{"v"}, "children": []int{1}, "print": "ProvImpl"},                              // 28
+		{"kind": "struct", "fieldNames": []string{"secret"}, "children": []int{1}, "hasUnexported": true, "print": "RtHandle"},                                  // 23
+		{"kind": "named", "pkg": "main", "name": "RtHandle", "print": "RtHandle", "under": 23, "isRuntime": true},                                               // 24
+		{"kind": "sig", "params": []int{1}, "results": []int{1}, "print": "func(int) int"},                                                                      // 25
+		{"kind": "struct", "fieldNames": []string{"f"}, "children": []int{25}, "print": "SigBox"},                                                               // 26
+		{"kind": "named", "pkg": "main", "name": "SigBox", "print": "SigBox", "under": 26},                                                                      // 27
+		{"kind": "struct", "fieldNames": []string{"v"}, "children": []int{1}, "print": "ProvImpl"},                                                              // 28
 		{"kind": "named", "pkg": "main", "name": "ProvImpl", "print": "ProvImpl", "under": 28, "hasCtor": true, "ctorParams": []int{1}},                         // 29
 	}
 

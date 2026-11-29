@@ -1836,6 +1836,9 @@ func indexLowered(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram, 
 		if err := json.Unmarshal([]byte(file.Data), &f); err != nil {
 			t.Fatalf("%s: %v", pr.dir, err)
 		}
+		if msg := irHeadCovers([]byte(file.Data), f); msg != "" {
+			t.Fatalf("%s: the IR file's head: %s", pr.dir, msg)
+		}
 		abs := make([]string, len(f.Files))
 		for i, p := range f.Files {
 			if rest, ok := strings.CutPrefix(p, "std/"); ok {
@@ -1868,6 +1871,40 @@ func indexLowered(t *testing.T, paths irPathIDs, idx irGoIndex, pr irGoProgram, 
 			}
 		}
 	}
+}
+
+// irHeadCovers is "" when the head of the IR file data (the IR contract
+// of docs/specs/native-backend/architecture.md) gives a signature for each
+// function f has and for each body the head adds, as compiler/ir's
+// ReadProgram needs them, else what it lacks.
+func irHeadCovers(data []byte, f irFile) string {
+	var file struct {
+		Head *struct {
+			Funcs  []struct{ Name string } `json:"funcs"`
+			Bodies []struct{ Name string } `json:"bodies"`
+		} `json:"head"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		return err.Error()
+	}
+	if file.Head == nil {
+		return "the file has no head"
+	}
+	sigs := map[string]bool{}
+	for _, s := range file.Head.Funcs {
+		sigs[s.Name] = true
+	}
+	for _, fn := range f.Funcs {
+		if !sigs[fn.Name] {
+			return fmt.Sprintf("function %s has no signature", fn.Name)
+		}
+	}
+	for _, b := range file.Head.Bodies {
+		if !sigs[b.Name] {
+			return fmt.Sprintf("body %s has no signature", b.Name)
+		}
+	}
+	return ""
 }
 
 // ownFuncs is every function with a body of u's packages and their
