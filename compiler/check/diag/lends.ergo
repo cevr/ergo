@@ -1,0 +1,288 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// Lends is S108 at three ways a resource lent to a task or a closure
+// outlives the lend (the Go checker's lend.go; resources R27, R28, R31,
+// R32, R33), read where the source names them:
+//
+//   - a resource local captured by a task.Go block or literal bound to a
+//     keeper t, then closed (p.Close()) in the same block before t.Stop()
+//     or t.Wait() (R28, R32);
+//   - such a keeper of a resource parameter (not own) returned from the
+//     function, or its body's value (R27, R31);
+//   - a resource parameter (not own) captured by an escaping function
+//     literal (R31, R33).
+//
+// A resource is a type of the package that implements Closer (OwnMarks'
+// reading). A keeper bound any other way, and the other hand-offs, are not
+// read here.
+func Lends(s store.Store, k expr.Pkg) []Diag {
+	let (infos, names) = typeInfos(k)
+	let res = resources(s, k, infos, names)
+	let mut out = []Diag{}
+	for f, file in k.Files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		let c = overlapCtx{p: p, f: f, u: k.U, ps: k.Ps, files: k.Files}
+		let cf = capFile{c: c, uses: usesMap(c)}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.FuncDecl as fd:
+				let body = match dense.Unpack(fd.Body) {
+				case option.Some{Value: b}:
+					b
+				case option.None:
+					continue
+				}
+				let params = resourceParams(p, syntax.FuncTypeOf(p.Tree, fd.Type).Params, res)
+				for n in params {
+					let fr = frameOf(c, n)
+					let mut lits = []dense.ID[syntax.Node]{}
+					for use in usesOf(cf, n) {
+						match escFrom(cf, use, fr) {
+						case option.Some{Value: lit}:
+							if indexIn(lits, lit) >= 0 {
+								continue
+							}
+							lits = lits.Append(lit)
+							let name = textAt(p, use)
+							let at = syntax.NodePos(p, use)
+							out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, use) - at, Code: CodeType, Message: "\(name) is captured by an escaping closure with no keeper released before its borrow ends (resources R31, R33); keep it in a later local owner or pass a non-escaping callback"})
+						case option.None:
+						}
+					}
+				}
+				out = out.Concat(keepersReturned(cf, body, params))
+			case syntax.BlockStmt as b:
+				out = out.Concat(closedWhileLent(cf, b, res))
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func resourceParams(p syntax.Parsed, l dense.ID[syntax.Node], res Map[string, bool]) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	match syntax.ViewOf(p.Tree, l) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, fl.List, i)) {
+			case syntax.Field as fd:
+				match dense.Unpack(fd.Type) {
+				case option.Some{Value: t}:
+					if fd.Own < 0 && fd.Mut < 0 && syntax.KindOf(p.Tree, t) == syntax.KIdent && isSome(res.Get(textAt(p, t))) {
+						for j in 0..syntax.Len(fd.Names) {
+							out = out.Append(syntax.Item(p.Tree, fd.Names, j))
+						}
+					}
+				case option.None:
+				}
+			case _:
+			}
+		}
+	case _:
+	}
+	out
+}
+
+func isTaskGo(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.CallExpr as call:
+		match syntax.ViewOf(p.Tree, call.Fun) {
+		case syntax.SelectorExpr as se:
+			syntax.KindOf(p.Tree, se.X) == syntax.KIdent && textAt(p, se.X) == "task" && textAt(p, se.Sel) == "Go"
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func mentions(c overlapCtx, x dense.ID[syntax.Node], n dense.ID[syntax.Node]) bool {
+	let d = bind.PNodeOf(c.ps, c.f, n)
+	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent && x != n {
+		match ovDeclOf(c, x) {
+		case option.Some{Value: dd}:
+			return dd == d
+		case option.None:
+			return false
+		}
+	}
+	for ch in syntax.Children(c.p.Tree, x, []uint32{}) {
+		if mentions(c, syntax.NodeAt(c.p.Tree, int(ch)), n) {
+			return true
+		}
+	}
+	false
+}
+
+func keeperOf(c overlapCtx, st dense.ID[syntax.Node]) option.Option[(dense.ID[syntax.Node], dense.ID[syntax.Node])] {
+	match syntax.ViewOf(c.p.Tree, st) {
+	case syntax.DeclStmt as ds:
+		keeperOf(c, ds.Decl)
+	case syntax.VarDecl as vd:
+		if vd.Mut >= 0 {
+			return option.None
+		}
+		let sp = syntax.VarSpecOf(c.p.Tree, vd.Spec)
+		if syntax.Len(sp.Names) != 1 || has(sp.Pattern) {
+			return option.None
+		}
+		match dense.Unpack(sp.Value) {
+		case option.Some{Value: v}:
+			if isTaskGo(c.p, v) { option.Some{Value: (syntax.Item(c.p.Tree, sp.Names, 0), v)} } else { option.None }
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func keepersReturned(cf capFile, body dense.ID[syntax.Node], params []dense.ID[syntax.Node]) []Diag {
+	let c = cf.c
+	let mut out = []Diag{}
+	let l = syntax.BlockStmtOf(c.p.Tree, body).List
+	for i in 0..syntax.Len(l) {
+		match keeperOf(c, syntax.Item(c.p.Tree, l, i)) {
+		case option.Some{Value: (t, v)}:
+			for n in params {
+				if !mentions(c, v, n) {
+					continue
+				}
+				for use in usesOf(cf, t) {
+					if !returned(c, use, body) {
+						continue
+					}
+					let at = syntax.NodePos(c.p, use)
+					out = out.Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, use) - at, Code: CodeType, Message: "\(textAt(c.p, t)) holds a structured lend of \(textAt(c.p, n)); this hand-off would outlive that borrow (resources R27, R31); drain it here instead"})
+				}
+				break
+			}
+		case option.None:
+		}
+	}
+	out
+}
+
+func returned(c overlapCtx, use dense.ID[syntax.Node], body dense.ID[syntax.Node]) bool {
+	match upNode(c, use) {
+	case option.Some{Value: up}:
+		match syntax.ViewOf(c.p.Tree, up) {
+		case syntax.ReturnStmt:
+			true
+		case syntax.ExprStmt:
+			let l = syntax.BlockStmtOf(c.p.Tree, body).List
+			let n = syntax.Len(l)
+			n > 0 && syntax.Item(c.p.Tree, l, n-1) == up
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Diag {
+	let c = cf.c
+	let mut out = []Diag{}
+	let n = syntax.Len(b.List)
+	for i in 0..n {
+		let (t, v) = match keeperOf(c, syntax.Item(c.p.Tree, b.List, i)) {
+		case option.Some{Value: kv}:
+			kv
+		case option.None:
+			continue
+		}
+		let tname = textAt(c.p, t)
+		for j in i+1..n {
+			let st = syntax.Item(c.p.Tree, b.List, j)
+			match dotCallOn(c.p, st) {
+			case option.Some{Value: (recv, method, callAt)}:
+				let rname = textAt(c.p, recv)
+				if rname == tname && (method == "Stop" || method == "Wait") {
+					break
+				}
+				if method == "Close" && rname != tname && mentionsName(c, v, recv) && resourceLocal(c, recv, res) {
+					let at = syntax.NodePos(c.p, callAt)
+					out = out.Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, callAt) - at, Code: CodeType, Message: "\(rname) is lent to a task or closure that may still run (resources R28, R32); stop or wait for its keeper before taking or replacing it"})
+				}
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func dotCallOn(p syntax.Parsed, st dense.ID[syntax.Node]) option.Option[(dense.ID[syntax.Node], string, dense.ID[syntax.Node])] {
+	match syntax.ViewOf(p.Tree, st) {
+	case syntax.ExprStmt as es:
+		match syntax.ViewOf(p.Tree, es.X) {
+		case syntax.CallExpr as call:
+			match syntax.ViewOf(p.Tree, call.Fun) {
+			case syntax.SelectorExpr as se:
+				if syntax.KindOf(p.Tree, se.X) == syntax.KIdent { option.Some{Value: (se.X, textAt(p, se.Sel), es.X)} } else { option.None }
+			case _:
+				option.None
+			}
+		case _:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func mentionsName(c overlapCtx, v dense.ID[syntax.Node], recv dense.ID[syntax.Node]) bool {
+	match ovDeclOf(c, recv) {
+	case option.Some{Value: d}:
+		let (_, row) = bind.RowOf(c.ps, d)
+		mentions(c, v, syntax.NodeAt(c.p.Tree, row))
+	case option.None:
+		false
+	}
+}
+
+func resourceLocal(c overlapCtx, recv dense.ID[syntax.Node], res Map[string, bool]) bool {
+	match ovDeclOf(c, recv) {
+	case option.Some{Value: d}:
+		match parentNode(c, d) {
+		case option.Some{Value: up}:
+			let (q, ux) = nodeOf(c, up)
+			match syntax.ViewOf(q.Tree, ux) {
+			case syntax.VarSpec as sp:
+				match dense.Unpack(sp.Value) {
+				case option.Some{Value: v}:
+					match syntax.ViewOf(q.Tree, v) {
+					case syntax.CompositeLit as cl:
+						match dense.Unpack(cl.Type) {
+						case option.Some{Value: t}:
+							syntax.KindOf(q.Tree, t) == syntax.KIdent && isSome(res.Get(textAt(q, t)))
+						case option.None:
+							false
+						}
+					case _:
+						false
+					}
+				case option.None:
+					false
+				}
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}

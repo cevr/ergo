@@ -23,18 +23,19 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
 			case syntax.MachineEntry as me:
 				let mut w = walker{
-					file:   f,
-					errs:   []dense.ID[store.TKey]{},
-					uses:   []dense.ID[store.TKey]{},
-					errIDs: []uint32{},
-					useIDs: []uint32{},
-					known:  []bool{false, false},
-					tries:  0,
-					quiet:  0,
-					sites:  []site{},
-					lit:    false,
-					result: option.None,
-					meter:  store.NewMeter(bodyCap),
+					file:     f,
+					errs:     []dense.ID[store.TKey]{},
+					uses:     []dense.ID[store.TKey]{},
+					errIDs:   []uint32{},
+					useIDs:   []uint32{},
+					known:    []bool{false, false},
+					tries:    0,
+					quiet:    0,
+					sites:    []site{},
+					lit:      false,
+					result:   option.None,
+					meter:    store.NewMeter(bodyCap),
+					declSigs: true,
 				}
 				walk(env, &w, s, k, me.Value)
 				if w.meter.Out {
@@ -86,13 +87,10 @@ func stepMismatch(env rowEnv, s store.Store, k expr.Pkg, f int, me syntax.Machin
 	case option.None:
 		return option.None
 	}
-	let n = bind.PNodeOf(k.Ps, f, me.Value)
-	if !dense.In(env.types, n) {
-		return option.None
-	}
-	let ty = match dense.Unpack(dense.Of(env.types, n)) {
-	case option.Some{Value: t}:
-		t
+	let ty = match declSig(k, f, syntax.CallExprOf(p.Tree, me.Value).Fun) {
+	case option.Some{Value: sig}:
+		let sops = store.OperandsOf(s, sig)
+		sops[sops.Len()-3]
 	case option.None:
 		return option.None
 	}
@@ -124,5 +122,20 @@ func declName(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode]) 
 		}
 	case option.None:
 		""
+	}
+}
+
+// declSig is the declared signature of the package function fun names,
+// when it has no type parameters.
+func declSig(k expr.Pkg, file int, fun dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+	if syntax.KindOf(k.Parsed[file].Tree, fun) != syntax.KIdent {
+		return option.None
+	}
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, fun)) {
+	case bind.Declared as d:
+		let i = expr.FnAt(k, d.At)
+		if i >= 0 && k.Fns[i].Params.Len() == 0 { option.Some{Value: k.Fns[i].Sig} } else { option.None }
+	case _:
+		option.None
 	}
 }
