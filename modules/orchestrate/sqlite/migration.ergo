@@ -385,3 +385,194 @@ func CheckMigrationV1ToV3(_ livePersistence) bool needs go.Foreign {
 	}
 	uOK && recs.Len() == 1 && recs[0].ExitLines == "PASS" && cms.Len() == 1 && cms[0].ID == "cm-v1" && uvAfter == CurrentSchemaVersion && mvAfter == CurrentSchemaVersion
 }
+
+func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs go.Foreign {
+	let (dir, name) = nextVerifyDBPath("mig-every-v\(version)") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let path = dir + "/" + name
+	let raw = sqlite.Open(path) catch {
+	case _:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let ddl = migShapeDDL(version)
+	let seeded = with context { sql.DB: raw } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx(ddl, []sql.Value{})
+			true
+		}
+	} catch {
+	case _:
+		closeIgnoring(raw)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	closeIgnoring(raw)
+	if !seeded || ddl == "" {
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let st = Open(path) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let ran = migRunEveryCommand(st)
+	let leaseKept = version != 4 || migLeaseKept(st)
+	st.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	let again = Open(path) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let reopened = migExec(again, migEnv(40, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "h1", LifetimeSeconds: 600}))
+	let dbHandle = openDB(again.db, again.err) catch {
+	case orchestrate.StoreFailed:
+		again.Close() catch {
+		case orchestrate.StoreFailed:
+		}
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let (uvAfter, mvAfter) = with context { sql.DB: dbHandle } {
+		sql.Transaction() {
+			let uvR = try queryTx("PRAGMA user_version", []sql.Value{})
+			let mR = try queryTx("SELECT schema_version FROM schema_meta WHERE id = 1", []sql.Value{})
+			(try intAt(uvR[0], 0, "user_version"), try intAt(mR[0], 0, "schema_version"))
+		}
+	} catch {
+	case _:
+		(0, 0)
+	}
+	again.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	cleanupVerifyDB(dir, name)
+	ran && leaseKept && reopened && uvAfter == CurrentSchemaVersion && mvAfter == CurrentSchemaVersion
+}
+
+func migEnv(n int, actor string, cmd orchestrate.Command) orchestrate.Envelope {
+	orchestrate.Envelope{ID: orchestrate.CommandID("mig-\(n)"), Actor: actor, At: "2026-11-28T10:00:\(n + 10)Z", Command: cmd}
+}
+
+func migExec(st Store, env orchestrate.Envelope) bool needs go.Foreign {
+	let _ = st.Execute(env) catch {
+	case _:
+		return false
+	}
+	true
+}
+
+func migRunEveryCommand(st Store) bool needs go.Foreign {
+	let u1 = orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u1"}
+	let u2 = orchestrate.UnitKey{Repo: "repo", Run: "mig", ID: "u2"}
+	let first = []orchestrate.Envelope{
+		migEnv(1, "root", orchestrate.OpenUnit{Key: u1, Title: "Unit 1", Requires: []string{"acceptance"}, Lane: option.Some[string]{Value: "/lanes/1"}, Branch: option.Some[string]{Value: "b1"}}),
+		migEnv(2, "root", orchestrate.RecordReceipt{Unit: u1, Kind: "acceptance", Command: "ergo test", Head: "h1", ExitCode: 0, ExitLines: "ok"}),
+		migEnv(3, "root", orchestrate.AcceptUnit{Unit: u1, Head: "h1"}),
+		migEnv(4, "root", orchestrate.BeginLanding{Repo: "repo", Run: "mig", ExpectedHead: "base0", LifetimeSeconds: 600}),
+		migEnv(5, "root", orchestrate.LandUnit{Unit: u1, Head: "h1"}),
+		migEnv(6, "root", orchestrate.EndLanding{Repo: "repo", Run: "mig", NewHead: "h1"}),
+		migEnv(7, "root", orchestrate.OpenUnit{Key: u2, Title: "Unit 2", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None}),
+		migEnv(8, "root", orchestrate.TransferUnit{Unit: u2, To: "peer"}),
+		migEnv(9, "peer", orchestrate.CloseUnit{Unit: u2}),
+		migEnv(10, "root", orchestrate.AddCommitment{ID: "c1", Title: "Commit 1", Kind: "plan-part"}),
+		migEnv(11, "root", orchestrate.AssignCommitment{ID: "c1", Owner: "peer", Lane: "/lanes/1"}),
+		migEnv(12, "root", orchestrate.LandCommitment{ID: "c1", LandedSHA: "h1"}),
+		migEnv(13, "root", orchestrate.AddCommitment{ID: "c2", Title: "Commit 2", Kind: "plan-part"}),
+		migEnv(14, "root", orchestrate.DecideCommitment{ID: "c2", Note: "dropped", Withdraw: true}),
+		migEnv(15, "root", orchestrate.UpsertQueueItem{Key: "k1", Priority: 1, Title: "Queued", Body: "body", Status: "open", Tags: []string{"t"}}),
+		migEnv(16, "root", orchestrate.RemoveQueueItem{Key: "k1"}),
+		migEnv(17, "root", orchestrate.AskQuestion{ID: option.None, Prompt: "Migrated?", Assumption: "yes", ConcreteAction: "reply"}),
+	}
+	for env in first {
+		if !migExec(st, env) {
+			return false
+		}
+	}
+	let asked = st.ListQuestions(true) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	if asked.Len() != 1 {
+		return false
+	}
+	let rest = []orchestrate.Envelope{
+		migEnv(18, "root", orchestrate.AnswerQuestion{ID: asked[0].ID, Answer: "yes", Withdraw: false}),
+		migEnv(19, "root", orchestrate.RecordDecision{Repo: "repo", Run: "mig", ID: "d1", Category: "ruling", Scope: "run", UnitID: option.Some[string]{Value: "u1"}, Title: "Decision", Body: "Body", Status: orchestrate.DecisionOpen, Supersedes: option.None, CreatedAt: option.None}),
+		migEnv(20, "root", orchestrate.RecordLanding{Repo: "repo", Run: "mig", LandingNumber: 1, GroupID: "g1", Head: "h1", Tips: []string{"u1"}, Summary: "Landing 1", LogPath: option.None, LandedAt: option.None}),
+		migEnv(21, "root", orchestrate.RecordLedgerEvent{Repo: "repo", Run: "mig", Kind: "hand-back", UnitID: option.Some[string]{Value: "u1"}, Summary: "Hand back", SourceKey: option.Some[string]{Value: "sk-1"}, CreatedAt: option.None}),
+		migEnv(22, "root", orchestrate.IngestPlan{Repo: "repo", Run: "mig", Text: "- 2026-11-28T10:01:00Z RULED (Keep): keep clean.\n"}),
+	}
+	for env in rest {
+		if !migExec(st, env) {
+			return false
+		}
+	}
+	let meta = st.RunMeta("repo", "mig") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	match meta {
+	case option.Some[orchestrate.RunMeta] as m:
+		m.Value.MainHead == (option.Some[string]{Value: "h1"})
+	case option.None:
+		false
+	}
+}
+
+func migLeaseKept(st Store) bool needs go.Foreign {
+	let _ = st.Execute(migEnv(30, "root", orchestrate.BeginLanding{Repo: "repo", Run: "held", ExpectedHead: "base9", LifetimeSeconds: 600})) catch {
+	case orchestrate.LandingBusy as e:
+		return e.Actor == "other-root"
+	case _:
+		return false
+	}
+	false
+}
+
+func migShapeDDL(version int) string {
+	let metaOld = "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, next_question_id INTEGER NOT NULL DEFAULT 1);"
+	let metaNew = "CREATE TABLE schema_meta (id INTEGER PRIMARY KEY CHECK (id = 1), schema_version INTEGER NOT NULL, next_question_id INTEGER NOT NULL DEFAULT 1, next_event_id INTEGER NOT NULL DEFAULT 1);"
+	let log = "CREATE TABLE commands (command_id TEXT PRIMARY KEY, actor TEXT NOT NULL, at TEXT NOT NULL, payload_json TEXT NOT NULL, payload_digest TEXT NOT NULL);" +
+		"CREATE TABLE events (seq INTEGER PRIMARY KEY, command_id TEXT NOT NULL, payload_digest TEXT NOT NULL, event_json TEXT NOT NULL);" +
+		"CREATE INDEX idx_events_command_id ON events (command_id);"
+	let side = "CREATE TABLE commitments (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL, owner TEXT, lane TEXT, landed_sha TEXT, decision_note TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" +
+		"CREATE TABLE queue (key TEXT PRIMARY KEY, priority INTEGER NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, tags_json TEXT NOT NULL, updated_at TEXT NOT NULL);" +
+		"CREATE TABLE questions (id INTEGER PRIMARY KEY, command_id TEXT NOT NULL UNIQUE, prompt TEXT NOT NULL, assumption TEXT NOT NULL, concrete_action TEXT NOT NULL, status TEXT NOT NULL, answer TEXT, asked_by TEXT NOT NULL, asked_at TEXT NOT NULL, answered_by TEXT, answered_at TEXT);"
+	let receipts = "CREATE TABLE receipts (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, repo TEXT NOT NULL, run TEXT NOT NULL, unit_id TEXT NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, head TEXT NOT NULL, exit_code INTEGER NOT NULL, exit_lines TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL, FOREIGN KEY (repo, run, unit_id) REFERENCES units (repo, run, id));"
+	let unitsV2 = "CREATE TABLE units (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, requires_json TEXT NOT NULL, lane TEXT, branch TEXT, status TEXT NOT NULL, head TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (repo, run, id));"
+	let unitsV4 = "CREATE TABLE units (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, requires_json TEXT NOT NULL, lane TEXT, branch TEXT, status TEXT NOT NULL, head TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, owner TEXT NOT NULL DEFAULT 'unknown', PRIMARY KEY (repo, run, id));"
+	let ledger = "CREATE TABLE decisions (repo TEXT NOT NULL, run TEXT NOT NULL, id TEXT NOT NULL, category TEXT NOT NULL, scope TEXT NOT NULL, unit_id TEXT, title TEXT NOT NULL, body TEXT NOT NULL, status TEXT NOT NULL, supersedes TEXT, actor TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (repo, run, id));" +
+		"CREATE TABLE landings (repo TEXT NOT NULL, run TEXT NOT NULL, landing_number INTEGER NOT NULL, group_id TEXT NOT NULL, head TEXT NOT NULL, tips_json TEXT NOT NULL, summary TEXT NOT NULL, log_path TEXT, landed_at TEXT NOT NULL, PRIMARY KEY (repo, run, landing_number));" +
+		"CREATE TABLE event_log (id INTEGER PRIMARY KEY, repo TEXT NOT NULL, run TEXT NOT NULL, kind TEXT NOT NULL, unit_id TEXT, summary TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL, source_key TEXT);" +
+		"CREATE UNIQUE INDEX idx_event_log_source_key ON event_log (repo, run, source_key) WHERE source_key IS NOT NULL;"
+	let runMetaV3 = "CREATE TABLE run_meta (repo TEXT NOT NULL, run TEXT NOT NULL, main_head TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (repo, run));"
+	match version {
+	case 1:
+			metaOld + "INSERT INTO schema_meta (id, schema_version, next_question_id) VALUES (1, 1, 1);" + log +
+			"CREATE TABLE units (id TEXT PRIMARY KEY, title TEXT NOT NULL, area TEXT NOT NULL, status TEXT NOT NULL, owner TEXT, lane TEXT, harness TEXT, round INTEGER NOT NULL, head_sha TEXT, summary TEXT, request_path TEXT, findings_path TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);" +
+			"CREATE TABLE receipts (id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, unit_id TEXT NOT NULL REFERENCES units(id), round INTEGER NOT NULL, kind TEXT NOT NULL, command TEXT NOT NULL, commit_sha TEXT NOT NULL, exit_code INTEGER NOT NULL, summary_metrics TEXT NOT NULL, log_path TEXT NOT NULL, log_sha256 TEXT NOT NULL, recorded_at TEXT NOT NULL, recorded_by TEXT NOT NULL);" +
+			side + "PRAGMA user_version = 1"
+	case 2:
+		metaOld + "INSERT INTO schema_meta (id, schema_version, next_question_id) VALUES (1, 2, 1);" + log + unitsV2 + receipts + side + "PRAGMA user_version = 2"
+	case 3:
+		metaNew + "INSERT INTO schema_meta (id, schema_version, next_question_id, next_event_id) VALUES (1, 3, 1, 1);" + log + unitsV2 + receipts + side + runMetaV3 + ledger + "PRAGMA user_version = 3"
+	case 4:
+			metaNew + "INSERT INTO schema_meta (id, schema_version, next_question_id, next_event_id) VALUES (1, 4, 1, 1);" + log + unitsV4 + receipts + side + runMetaV3 + ledger +
+			"CREATE TABLE landing_leases (repo TEXT NOT NULL, run TEXT NOT NULL, actor TEXT NOT NULL, base_head TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL, PRIMARY KEY (repo, run));" +
+			"INSERT INTO run_meta (repo, run, main_head, updated_at) VALUES ('repo', 'held', 'base9', '2026-11-28T09:00:00Z');" +
+			"INSERT INTO landing_leases (repo, run, actor, base_head, since, until) VALUES ('repo', 'held', 'other-root', 'base9', '2026-11-28T09:00:00Z', '2099-01-01T00:00:00Z');" +
+			"PRAGMA user_version = 4"
+	case 5:
+			metaNew + "INSERT INTO schema_meta (id, schema_version, next_question_id, next_event_id) VALUES (1, 4, 1, 1);" + log + unitsV4 + receipts + side + ledger +
+			"CREATE TABLE run_meta (repo TEXT NOT NULL, run TEXT NOT NULL, main_head TEXT, updated_at TEXT NOT NULL, lease_actor TEXT, lease_base_head TEXT, lease_since TEXT, lease_until TEXT, PRIMARY KEY (repo, run));" +
+			"PRAGMA user_version = 4"
+	case _:
+		""
+	}
+}
