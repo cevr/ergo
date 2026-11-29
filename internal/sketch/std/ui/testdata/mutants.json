@@ -9,7 +9,9 @@
       "from": "\t\t\tif !a.Disabled {\n",
       "to": "\t\t\tif true {\n",
       "rule": "OffersIn excludes disabled controls under disabled Fieldsets or disabled Semantic nodes (OffersArePlayable).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreOffersArePlayable"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreOffersArePlayable"
+      ]
     },
     {
       "name": "ux-settle-skipped",
@@ -19,7 +21,9 @@
       "from": "\ttry Play(h, []Act{act})\n\ttry Settle(h)\n",
       "to": "\ttry Play(h, []Act{act})\n",
       "rule": "Explore calls Settle(h) after playing each act before snapshotting state and stepping temporal properties (ExploreSettlesBeforeChecking).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreSettlesBeforeChecking"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreSettlesBeforeChecking"
+      ]
     },
     {
       "name": "ux-idle-end-reported-as-cut",
@@ -29,7 +33,9 @@
       "from": "\t\treturn temporal.Idle\n",
       "to": "\t\treturn temporal.Cut\n",
       "rule": "When no offers remain and nothing is pending, Explore closes temporal residuals with temporal.Idle rather than temporal.Cut (ExploreEndsIdleWhenExhausted).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreEndsIdleWhenExhausted"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreEndsIdleWhenExhausted"
+      ]
     },
     {
       "name": "ux-script-drops-typed-text",
@@ -39,7 +45,9 @@
       "from": "\t\tFillIn{At: x.At, Text: x.Text}\n",
       "to": "\t\tFillIn{At: x.At, Text: \"\"}\n",
       "rule": "Found.Script preserves the exact drawn Text of every played FillIn act so findings replay identically (FindingsReplay).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreFindingsReplay"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreFindingsReplay"
+      ]
     },
     {
       "name": "ux-swarm-can-leave-none",
@@ -49,7 +57,9 @@
       "from": "\tif len(out) == 0 {\n\t\treturn offersOfKind(offers, offers[0].Kind)\n\t}\n",
       "to": "\tlet _ = offersOfKind(offers, offers[0].Kind)\n",
       "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer (SwarmNeverLeavesNone).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreSwarmNeverLeavesNone"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreSwarmNeverLeavesNone"
+      ]
     },
     {
       "name": "ux-covered-pairs-overcounted",
@@ -59,7 +69,35 @@
       "from": "\t\tif existing == pair {\n\t\t\treturn seen\n\t\t}\n",
       "to": "\t\tif existing == \"\" {\n\t\t\treturn seen\n\t\t}\n",
       "rule": "Covered (state, act) pairs are deduplicated so repeated transitions never overcount Clean.Covered (CoveredPairsNeverOvercount).",
-      "killers": ["internal/sketch/stdlib/pkgs:TestStdUIExploreCoveredPairsNeverOvercount"]
+      "killers": [
+        "internal/sketch/stdlib/pkgs:TestStdUIExploreCoveredPairsNeverOvercount"
+      ]
+    },
+    {
+      "name": "sh2-changes-forgets-gone-parts",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2 (moved from the canvas-scenes and query-table scripts)",
+      "file": "internal/sketch/std/ui/changes.ergo",
+      "decl": "Changes",
+      "from": "\t\tif !slices.Any(now, func(l string) bool { partOf(l) == part }) {",
+      "to": "\t\tif false {",
+      "rule": "A part that left the view is printed gone.",
+      "killers": [
+        "internal/sketch/std/ui:law:ChangesShowsNewLinesAndGoneParts"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-changes-reprints-kept-lines",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/ui/changes.ergo",
+      "decl": "Changes",
+      "from": "\t\tif !slices.Contains(shown, l) {",
+      "to": "\t\tif true {",
+      "rule": "An unchanged view prints nothing.",
+      "killers": [
+        "internal/sketch/std/ui:law:ChangesShowsNewLinesAndGoneParts"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }

@@ -1,0 +1,19 @@
+// The Workspace laws on the host, in a folder of each case's own (TestAmbient): every case copies a small origin for real.
+
+import fs
+import fstest
+
+let onTemp = context needs fstest.TestAmbient { Workspace: tempInTestFolder() }
+
+func tempInTestFolder() TempWorkspaces needs fstest.TestAmbient {
+	let host = fs.NewTestHost()
+	with context { fs.Writes: host } {
+		fs.Writes.MkdirAll("origin/src") catch {
+		case fs.Denied, fs.Failed:
+		}
+		fs.Writes.WriteFile("origin/src/greet.txt", "hello\n") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	TempWorkspacesIn(host, "origin", "work")
+}

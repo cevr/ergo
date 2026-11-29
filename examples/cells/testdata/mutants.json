@@ -165,8 +165,8 @@
       "name": "ns4-semantic-press-lost",
       "origin": "wf10/dod/NS6 (NS4 mapping)",
       "file": "examples/cells/host/look.ergo",
-      "from": "\t\tdeclaresPress(x.On)\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
-      "to": "\t\tdeclaresPress(x.On) && false\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
+      "from": "\t\toption.IsSome(x.On)\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
+      "to": "\t\toption.IsSome(x.On) && false\n\tcase ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode",
       "rule": "HitMatchesDraw: a tap on an enabled Semantic node that declares a press sends its signal.",
       "anchor": {
         "tests": [

@@ -106,14 +106,6 @@ func appendU64BE(dst []byte, v uint64) []byte {
 	out
 }
 
-func appendBytes(dst []byte, src []byte) []byte {
-	let mut out = dst
-	for b in src {
-		out = out.Append(b)
-	}
-	out
-}
-
 // PutVarInt encodes val using Git's bijective MSB varint encoding where each
 // continuation byte subtracts 1 before encoding the next 7-bit group.
 func PutVarInt(val uint64) []byte {
@@ -176,13 +168,13 @@ func EncodeHeader(h Header) []byte fails UnsupportedVersion | HashFormatMismatch
 	}
 	let hlen = try HeaderSize(h.Version)
 	let mut out = slices.WithCapacity[byte](hlen)
-	out = appendBytes(out, "REFT".Bytes())
+	out = slices.AppendAll(out, "REFT".Bytes())
 	out = out.Append(byte(h.Version))
 	out = appendU24BE(out, h.BlockSize)
 	out = appendU64BE(out, h.MinUpdateIndex)
 	out = appendU64BE(out, h.MaxUpdateIndex)
 	if h.Version == 2 {
-		out = appendBytes(out, formatName(h.Format).Bytes())
+		out = slices.AppendAll(out, formatName(h.Format).Bytes())
 	}
 	out
 }
@@ -237,7 +229,7 @@ func ParseHeader(data []byte) Header fails BadMagic | UnsupportedVersion | HashF
 func EncodeFooter(header Header, refIndexPos uint64, objPos uint64, objIDLen int, objIndexPos uint64, logPos uint64, logIndexPos uint64) []byte fails UnsupportedVersion | HashFormatMismatch | InvalidUpdateIndex {
 	let hdrBytes = try EncodeHeader(header)
 	let mut body = slices.WithCapacity[byte](hdrBytes.Len() + 44)
-	body = appendBytes(body, hdrBytes)
+	body = slices.AppendAll(body, hdrBytes)
 	body = appendU64BE(body, refIndexPos)
 	let objCombined = (objPos << uint64(5)) | (uint64(objIDLen) & uint64(31))
 	body = appendU64BE(body, objCombined)

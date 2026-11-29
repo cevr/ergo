@@ -76,25 +76,25 @@ func mergeObject(path string, base string, ours string, theirs string, sets []st
 		let tv = member(t, m.Key)
 		let ov = option.Some[string]{Value: m.Raw}
 		if isObjectText(bv) && isObjectText(ov) && isObjectText(tv) {
-			let (raw, inner) = try mergeObject(p, textOf(bv), m.Raw, textOf(tv), sets)
+			let (raw, inner) = try mergeObject(p, option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""), sets)
 			conflicts = slices.Concat(conflicts, inner)
 			values = values.Append(option.Some[string]{Value: raw})
 			continue
 		}
 		if slices.Contains(sets, p) && isListText(bv) && isListText(ov) && isListText(tv) {
-			values = values.Append(option.Some[string]{Value: try mergeSet(textOf(bv), m.Raw, textOf(tv))})
+			values = values.Append(option.Some[string]{Value: try mergeSet(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))})
 			continue
 		}
 		match Choose(bv, ov, tv, sameBare) {
 		case Take as k:
 			values = values.Append(k.Value)
 		case Clash:
-			let byLines = MergeText(textOf(bv), m.Raw, textOf(tv))
+			let byLines = MergeText(option.GetOr(bv, ""), m.Raw, option.GetOr(tv, ""))
 			if isListText(bv) && isListText(tv) && byLines.Clashes == 0 {
 				values = values.Append(option.Some[string]{Value: Text(byLines)})
 			} else {
 				conflicts = conflicts.Append(p)
-				values = values.Append(if tv == option.None { ov } else { option.Some[string]{Value: Marked(m.Raw, textOf(tv))} })
+				values = values.Append(if tv == option.None { ov } else { option.Some[string]{Value: Marked(m.Raw, option.GetOr(tv, ""))} })
 			}
 		}
 	}
@@ -319,7 +319,7 @@ func manifestRead(text string) option.Option[Read] {
 	case Unreadable:
 		return option.None
 	}
-	let deps = Members(textOf(member(top, "deps")), "merged") catch {
+	let deps = Members(option.GetOr(member(top, "deps"), ""), "merged") catch {
 	case Unreadable:
 		return option.None
 	}
@@ -338,7 +338,7 @@ func manifestRead(text string) option.Option[Read] {
 		}
 		units[key] = value
 	}
-	let els = Elements(textOf(member(top, "files")), "merged") catch {
+	let els = Elements(option.GetOr(member(top, "files"), ""), "merged") catch {
 	case Unreadable:
 		return option.None
 	}
@@ -406,7 +406,7 @@ law JsonCarriesAReorder(units Map[int, int], ourEdits []Edit) {
 	case Unreadable:
 		return false
 	}
-	let deps = Members(textOf(member(top, "deps")), "merged") catch {
+	let deps = Members(option.GetOr(member(top, "deps"), ""), "merged") catch {
 	case Unreadable:
 		return false
 	}

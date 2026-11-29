@@ -45,11 +45,24 @@ func New(specs Map[string, bucket.Spec], notes queue.Queue[Note]) Memory {
 // NewMemory is a Memory of two small buckets; ergo test runs the
 // limits.Limiter laws against it. No law holds, so nothing reads its
 // notes.
-func NewMemory() Memory {
+func NewMemory() Memory { New(SmallSpecs(), queue.New[Note](16)) }
+
+// SmallSpecs is the two small buckets of NewMemory: "fast" (3 tokens, one
+// back every 7 ms) and "slow" (4 tokens, one back every 250 ms).
+func SmallSpecs() Map[string, bucket.Spec] {
 	let mut specs = Map[string, bucket.Spec]{}
 	specs["fast"] = bucket.Spec{Capacity: 3, RefillMs: 7}
 	specs["slow"] = bucket.Spec{Capacity: 4, RefillMs: 250}
-	New(specs, queue.New[Note](16))
+	specs
+}
+
+// SmallBuckets is SmallSpecs' buckets, full.
+func SmallBuckets() Map[string, bucket.Bucket] {
+	let mut bs = Map[string, bucket.Bucket]{}
+	for k, s in SmallSpecs() {
+		bs[k] = bucket.Open(s)
+	}
+	bs
 }
 
 // Hold takes cost from key's bucket, waiting while the take is Limited:

@@ -1,3 +1,5 @@
+import slices
+
 // The package runner is the design model of the live machine runner, std
 // actor.StartMachine (runtime.md, Machines and actors 11 to 13; runtime/v1
 // actor.go, rules 1 to 8, 11 and 17), checked by `ergo test models/runner`.
@@ -345,30 +347,6 @@ func atIx(a At) int {
 	}
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
-func setBool(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		if j == i {
-			out = out.Append(v)
-		} else {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func setObs(xs []Obs, i int, v Obs) []Obs {
 	let mut out = []Obs{}
 	for j, x in xs {
@@ -677,8 +655,8 @@ func relabel(w World, p []int) World {
 	let mut nextSeq = []int{0, 0, 0}
 	let mut last = []int{0, 0, 0}
 	for i in 0..3 {
-		nextSeq = setInt(nextSeq, p[i], w.NextSeq[i])
-		last = setInt(last, p[i], w.LastStepped[i])
+		nextSeq = slices.With(nextSeq, p[i], w.NextSeq[i])
+		last = slices.With(last, p[i], w.LastStepped[i])
 	}
 	let mut inbox = []Env{}
 	for e in w.Inbox {
@@ -754,7 +732,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 		}
 		let e = Env{Kind: if ad.Ask { Ask } else { Send }, Sender: i, Seq: w.NextSeq[i], Epoch: 0}
 		let asked = if c.Ghost == EndAfterAsksWitness && ad.Ask && w.Asked < 2 { w.Asked + 1 } else { w.Asked }
-		let w2 = World{..w, NextSeq: setInt(w.NextSeq, i, w.NextSeq[i]+1), Asked: asked}
+		let w2 = World{..w, NextSeq: slices.With(w.NextSeq, i, w.NextSeq[i]+1), Asked: asked}
 		if !w.Open {
 			return Some[World]{Value: w2}
 		}
@@ -812,7 +790,7 @@ func next(c Cfg, w World, a Act) Option[World] {
 			Cur:         Env{..e, Sender: -1, Seq: -1},
 			Inbox:       removeAt(w.Inbox, k),
 			OrderBad:    w.OrderBad || (signal && e.Seq < w.LastStepped[e.Sender]),
-			LastStepped: if signal { setInt(w.LastStepped, e.Sender, e.Seq) } else { w.LastStepped },
+			LastStepped: if signal { slices.With(w.LastStepped, e.Sender, e.Seq) } else { w.LastStepped },
 			Runner:      Busy,
 			InFlight:    w.InFlight + 1,
 			// TwoAtOnce: the Ask in the step is never answered.
@@ -1043,10 +1021,10 @@ func stepIt(c Cfg, w World, d Dec) Option[World] {
 		Seen:       if reenter { if c.M == PublishFirstMutant { 0 } else { -1 } } else { w.Seen },
 		DoneSeen:   w.DoneSeen || done,
 		State:      s,
-		Emits:      if c.Ghost == EmitSeenWitness && emit { setBool(w.Emits, s, true) } else { w.Emits },
+		Emits:      if c.Ghost == EmitSeenWitness && emit { slices.With(w.Emits, s, true) } else { w.Emits },
 		Owed:       if emit && c.M == OutputLateMutant { w.Owed.Append(s) } else { w.Owed },
 		Opened:     if reenter && c.M == ExitSeesOpeningMutant { s } else { w.Opened },
-		Stays:      if c.Ghost == ExitAfterStayWitness && stay { setBool(w.Stays, s, true) } else { w.Stays },
+		Stays:      if c.Ghost == ExitAfterStayWitness && stay { slices.With(w.Stays, s, true) } else { w.Stays },
 	}
 	if stay {
 		return Some[World]{Value: publish(w2, s)}

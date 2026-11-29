@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/meter
@@ -8,6 +9,9 @@ import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
+import github.com/cevr/ergo/modules/atlas/hold
 import json
 import option
 import rand
@@ -28,6 +32,7 @@ type Service {
 	policy WellnessPolicy,
 	desk   refusal.Desk,
 	caller string,
+	units  host.Host,
 } implements Api
 
 // NewService constructs an Api Service backed by store, cap, and auth with DefaultWellnessPolicy.
@@ -39,6 +44,7 @@ func NewService(store memory.Store, cap HostCapacity, auth McpAuthStore) Service
 		policy: DefaultWellnessPolicy(),
 		desk:   refusal.NewDesk(),
 		caller: refusal.Owner(),
+		units:  host.NoUnits,
 	}
 }
 
@@ -51,11 +57,15 @@ func NewServiceWithPolicy(store memory.Store, cap HostCapacity, auth McpAuthStor
 		policy: policy,
 		desk:   refusal.NewDesk(),
 		caller: refusal.Owner(),
+		units:  host.NoUnits,
 	}
 }
 
 // WithDesk is s answering its providers' starts on d, and steering them there.
 func WithDesk(s Service, d refusal.Desk) Service { Service{..s, desk: d} }
+
+// WithUnits is s running units on h.
+func WithUnits(s Service, h host.Host) Service { Service{..s, units: h} }
 
 // WithCaller is s acting for who: the sender of its steers and the party of its acknowledgements. A service is the owner's until a composition root says otherwise (a thread's /mcp is its thread's).
 func WithCaller(s Service, who string) Service { Service{..s, caller: who} }
@@ -95,15 +105,6 @@ func requireText(field string, value string) string fails memory.InvalidInput {
 		return memory.InvalidInput{Field: field, Reason: "must not be empty"}
 	}
 	trimmed
-}
-
-func optToOption[T](v json.Optional[T]) option.Option[T] {
-	match v {
-	case json.Present[T] as p:
-		option.Some[T]{Value: p.Value}
-	case json.Absent:
-		option.None
-	}
 }
 
 func optionToJson[T](v option.Option[T]) json.Optional[T] {
@@ -179,7 +180,7 @@ func parsePermission(field string, raw string) adapter.PermissionMode fails memo
 }
 
 func parseLinkOrigin(kindOpt json.Optional[string], targetOpt json.Optional[string]) thread.LinkOrigin fails memory.InvalidInput {
-	let kind = match optToOption[string](kindOpt) {
+	let kind = match json.OptionOf[string](kindOpt) {
 	case option.Some[string] as k:
 		strings.TrimSpace(k.Value)
 	case option.None:
@@ -461,9 +462,9 @@ func projectSubagentNode(n subagent.SubagentNode) SubagentNodeView {
 	SubagentNodeView{
 		ThreadID:       string(n.ThreadID),
 		ParentThreadID: parent,
-		Role:           FormatAgentRole(n.Role),
+		Role:           subagent.RoleName(n.Role),
 		Depth:          n.Depth,
-		State:          FormatNodeState(n.State),
+		State:          subagent.StateName(n.State),
 		OpenHandles:    handles,
 		Children:       children,
 		HandBackCount:  n.HandBackCount,
@@ -513,7 +514,7 @@ func projectPoolHold(ph memory.PoolHold) PoolHoldView {
 	PoolHoldView{
 		HoldKey:        ph.HoldKey,
 		ThreadID:       string(ph.ThreadID),
-		AccountID:      string(ph.AccountID),
+		AccountID:      session.Masked(ph.AccountID),
 		RetryAtMs:      ph.RetryAtMs,
 		DeliveryID:     ph.DeliveryID,
 		Status:         memory.HoldStatusName(ph.Status),
@@ -557,7 +558,7 @@ func projectQuestion(q memory.AsyncQuestion) AsyncQuestionView {
 		Prompt:      q.Prompt,
 		Assumption:  q.Assumption,
 		Options:     q.Options,
-		TargetRole:  FormatAgentRole(q.TargetRole),
+		TargetRole:  subagent.RoleName(q.TargetRole),
 		Status:      memory.QuestionStatusName(q.Status),
 		Answer:      optionToJson[string](q.Answer),
 		AnsweredBy:  answeredBy,
@@ -570,7 +571,7 @@ func projectPoolView(pv memory.PoolView) PoolViewOutput {
 	let mut accts = []PoolAccountView{}
 	for _, a in pv.Accounts {
 		accts = accts.Append(PoolAccountView{
-			AccountID:       string(a.ID),
+			AccountID:       session.Masked(a.ID),
 			Provider:        a.Provider,
 			Priority:        a.Priority,
 			Healthy:         a.Healthy,
@@ -636,8 +637,8 @@ func projectBootLeaseView(blv memory.BootLeaseView, retired int, wakes int, turn
 			Owner:           handle.OwnerText(l.Owner),
 			Epoch:           l.Epoch,
 			FencingToken:    l.FencingToken,
-			Phase:           FormatCutoverPhase(l.Phase),
-			ActiveOwner:     FormatLeaseOwner(l.ActiveOwner),
+			Phase:           cutover.PhaseName(l.Phase),
+			ActiveOwner:     cutover.OwnerName(l.ActiveOwner),
 			CommitPersisted: l.CommitPersisted,
 		}}
 	case option.None:
@@ -1288,6 +1289,54 @@ func usageView(u meter.Usage) ContextUsage {
 		SpilledBytes:     u.SpilledBytes,
 		RepeatPer1000:    rateView(u.RepeatPer1000),
 	}
+}
+
+func holdOutput(h option.Option[memory.OwnerHold]) HoldOutput {
+	match h {
+	case option.Some[memory.OwnerHold] as x:
+		HoldOutput{Held: true, Who: x.Value.Who, Why: x.Value.Why, SinceMs: x.Value.SinceMs}
+	case option.None:
+		HoldOutput{Held: false, Who: "", Why: "", SinceMs: int64(0)}
+	}
+}
+
+// HoldDown holds atlas down as s's caller.
+func HoldDown(s Service, input HoldDownInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed {
+	let why = try requireText("why", input.Why)
+	let _ = try hold.Down(s.store, s.caller, why, host.NowOf(s.units))
+	holdOutput(try s.store.GetOwnerHold())
+}
+
+// HoldRelease releases the owner's hold as s's caller.
+func HoldRelease(s Service, input HoldReleaseInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed {
+	let _ = try hold.Release(s.store, s.caller, host.NowOf(s.units))
+	holdOutput(try s.store.GetOwnerHold())
+}
+
+// UnitRun runs input.Brief's unit on s's units host.
+func UnitRun(s Service, input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed {
+	let path = try requireText("brief", input.Brief)
+	let state = host.RunBrief(s.store, s.units, path) catch {
+	case unitrun.UnitFailed as f:
+		return memory.InvalidInput{Field: "brief", Reason: f.Reason}
+	}
+	let mut run = ""
+	let mut status UnitRunStatus = UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}
+	match state {
+	case unitrun.RunEnded as e:
+		run = e.Run
+		status = UnitRunEnded{Outcome: e.Outcome}
+	case unitrun.RunHeld as h:
+		run = h.Run
+		status = UnitRunHeld{Who: h.Hold.Who, Why: h.Hold.Why, SinceMs: h.Hold.SinceMs, Next: h.Next}
+	case unitrun.RunStopped as st:
+		return memory.StoreFailed{Reason: "unit run \(st.Run) stopped at \(st.Next)"}
+	}
+	let mut lines = []string{}
+	for _, step in try s.store.GetUnitSteps(run) {
+		lines = lines.Append(unitrun.StepLine(step))
+	}
+	UnitRunOutput{Run: run, Status: status, Steps: lines}
 }
 
 // ContextMeter reports input.Scope's context usage from s's ledger.

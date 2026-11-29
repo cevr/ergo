@@ -18,6 +18,7 @@ import kv/memory
 import os
 import strconv
 
+// ergo-lint-disable-next-line duplicate-func -- a benchmark's fixture: each benchmark is its own program, built and timed alone, so it holds its own input; the copies share a shape, not a concept
 func keys() []string {
 	let mut ks = []string{}
 	for i in 0..64 {
@@ -30,7 +31,7 @@ func gets(n int) int fails kv.Failed {
 	let s = memory.New()
 	let ks = keys()
 	for k in ks {
-		try s.Put(k, "value of " + k)
+		try s.Put(k, "value of "+k)
 	}
 	let mut found = 0
 	for i in 0..n {

@@ -183,6 +183,7 @@ type Node = Leaf{V int} | Add{L int, R int} | Neg{X int} | Mul{L int, R int} | Z
 
 func Len(t Tree) int { len(t.Kind) }
 
+// ergo-lint-disable-next-line duplicate-func -- the forms benchmark times a same-package ViewOf (viewlocal) against view.ViewOf across a package (viewcross); the local copy is the measured case
 func ViewOf(t Tree, id int) Node {
 	let a = t.A[id]
 	let b = t.B[id]

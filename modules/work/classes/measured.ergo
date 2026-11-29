@@ -25,9 +25,9 @@ func measured(base option.Option[string], ours option.Option[string], theirs opt
 	if !objects {
 		match Choose(base, ours, theirs, sameNumber) {
 		case Take as k:
-			return (textOf(k.Value), false)
+			return (option.GetOr(k.Value, ""), false)
 		case Clash:
-			return (textOf(ours), true)
+			return (option.GetOr(ours, ""), true)
 		}
 	}
 	let b = try membersOf(base, "base")
@@ -55,9 +55,9 @@ func measured(base option.Option[string], ours option.Option[string], theirs opt
 			again = again || apart
 			v
 		case (option.Some[string], option.None):
-			textOf(ov)
+			option.GetOr(ov, "")
 		case (option.None, option.Some[string]):
-			textOf(tv)
+			option.GetOr(tv, "")
 		case (option.None, option.None):
 			""
 		}
@@ -105,9 +105,9 @@ func sameNumber(a string, b string) bool {
 	x == y
 }
 
-// durations is units as the gate's durations file: one package of
+// DurationsText is units as the gate's durations file: one package of
 // tests, keyed in order, as Go's json.MarshalIndent writes it.
-func durations(units Map[int, int]) string {
+func DurationsText(units Map[int, int]) string {
 	let mut rows = []string{}
 	for key in 0..6 {
 		match units.Get(key) {
@@ -125,7 +125,7 @@ func durationsRead(text string) option.Option[Map[int, int]] {
 	case Unreadable:
 		return option.None
 	}
-	let inner = Members(textOf(member(top, "pkg")), "merged") catch {
+	let inner = Members(option.GetOr(member(top, "pkg"), ""), "merged") catch {
 	case Unreadable:
 		return option.None
 	}
@@ -153,7 +153,7 @@ law MeasuredIsTheReference(units Map[int, int], ourEdits []Edit, theirEdits []Ed
 	let ours = applied(base, ourEdits)
 	let theirs = applied(base, theirEdits)
 	let want = reference(base, ours, theirs)
-	let got = ByUnits(Measured, durations(base), durations(ours), durations(theirs)) catch {
+	let got = ByUnits(Measured, DurationsText(base), DurationsText(ours), DurationsText(theirs)) catch {
 	case Unreadable:
 		return false
 	}

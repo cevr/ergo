@@ -89,7 +89,7 @@ func ParseFloatParam(field string, raw string) float64 fails InvalidInput {
 }
 
 func parseOptionalFloat(field string, opt json.Optional[string], fallback float64) (float64, bool) fails InvalidInput {
-	match optionalToOption[string](opt) {
+	match json.OptionOf[string](opt) {
 	case option.Some[string] as raw:
 		(try ParseFloatParam(field, raw.Value), true)
 	case option.None:
@@ -100,7 +100,7 @@ func parseOptionalFloat(field string, opt json.Optional[string], fallback float6
 // PolicyFromReadinessInput builds and validates a ReadinessPolicy from optional CLI/API parameters.
 func PolicyFromReadinessInput(req HostReadinessInput) ReadinessPolicy fails InvalidInput {
 	let base = DefaultReadinessPolicy()
-	let vol = match optionalToOption[string](req.Volume) {
+	let vol = match json.OptionOf[string](req.Volume) {
 	case option.Some[string] as v:
 		strings.TrimSpace(v.Value)
 	case option.None:
@@ -140,7 +140,7 @@ func PolicyFromReadinessInput(req HostReadinessInput) ReadinessPolicy fails Inva
 }
 
 func parsePreviousState(opt json.Optional[string]) ReadinessState fails InvalidInput {
-	match optionalToOption[string](opt) {
+	match json.OptionOf[string](opt) {
 	case option.Some[string] as s:
 		match ParseReadinessState(s.Value) {
 		case option.Some[ReadinessState] as st:
@@ -326,7 +326,7 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 }
 
 func parseSinceCursor(opt json.Optional[int]) int fails InvalidInput {
-	match optionalToOption[int](opt) {
+	match json.OptionOf[int](opt) {
 	case option.Some[int] as n:
 		if n.Value < 0 {
 			return InvalidInput{Field: "since", Why: "must be >= 0"}
@@ -338,7 +338,7 @@ func parseSinceCursor(opt json.Optional[int]) int fails InvalidInput {
 }
 
 func parseEventSource(opt json.Optional[string]) string fails InvalidInput {
-	let parsed = optionalToOption[string](opt)
+	let parsed = json.OptionOf[string](opt)
 	try requireOptionalText("source", parsed)
 	match parsed {
 	case option.Some[string] as s:

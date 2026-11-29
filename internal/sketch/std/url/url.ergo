@@ -188,6 +188,50 @@ func QueryEscape(s string) string { escape(s, queryMode) }
 // PathEscape is s escaped for one path segment, as Go's url.PathEscape.
 func PathEscape(s string) string { escape(s, segmentMode) }
 
+// Escape is s with every byte outside RFC 3986's unreserved set (letters,
+// digits, '-', '.', '_', '~') as %XX in upper case, a space as %20: the
+// form JavaScript's encodeURIComponent gives, less its unescaped
+// "!*'()". It is QueryEscape with a space as %20, not '+'.
+func Escape(s string) string { strings.ReplaceAll(QueryEscape(s), "+", "%20") }
+
+// Unescape is s with each %XX its byte, leniently: a '%' not followed by
+// two hex digits stays as written, and a '+' stays '+'. PathUnescape is
+// the strict one, which fails on such a '%'.
+func Unescape(s string) string {
+	if !strings.Contains(s, "%") {
+		return s
+	}
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c == '%' && i+2 < s.Len() && ishex(s[i+1]) && ishex(s[i+2]) {
+			b.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))
+			i = i + 3
+		} else {
+			b.WriteByte(c)
+			i = i + 1
+		}
+	}
+	b.String()
+}
+
+// UnescapeInvertsEscape: Unescape takes Escape's text back to s, and
+// Escape writes only unreserved bytes and escapes.
+law UnescapeInvertsEscape(s string) {
+	let e = Escape(s)
+	let mut plain = true
+	for i in 0..e.Len() {
+		plain = plain && (e[i] == '%' || !shouldEscape(e[i], queryMode))
+	}
+	Unescape(e) == s && plain && Escape("/ ~") == "%2F%20~"
+}
+
+// UnescapeKeepsBadEscapes: a '%' with no two hex digits after it stays.
+law UnescapeKeepsBadEscapes(s string) {
+	Unescape(s+"%") == Unescape(s)+"%" && Unescape("%zz"+s) == "%zz"+Unescape(s) && Unescape("%4a+") == "J+"
+}
+
 // QueryUnescape is Go's url.QueryUnescape: '+' is a space.
 func QueryUnescape(s string) string fails Malformed {
 	unescape(s, queryMode) catch {

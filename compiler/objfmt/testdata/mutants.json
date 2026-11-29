@@ -65,7 +65,7 @@
       "name": "objfmt-elf64-gnu-stack-exec",
       "origin": "objfmt",
       "file": "compiler/objfmt/elf64.ergo",
-      "decl": "WriteELF64",
+      "decl": "WriteELF64With",
       "from": "\t\telfSectionMeta{nameOff: shNameOffs[5], shType: ShtProgbits, flags: uint64(0), offset: noteOff, size: uint64(0), link: uint32(0), info: uint32(0), addrAlign: uint64(1), entSize: uint64(0)},\n",
       "to": "\t\telfSectionMeta{nameOff: shNameOffs[5], shType: ShtProgbits, flags: ShfExecInstr, offset: noteOff, size: uint64(0), link: uint32(0), info: uint32(0), addrAlign: uint64(1), entSize: uint64(0)},\n",
       "rule": ".note.GNU-stack must have sh_flags = 0 for a non-executable stack.",
@@ -75,7 +75,7 @@
       "name": "objfmt-elf64-symtab-shinfo",
       "origin": "objfmt",
       "file": "compiler/objfmt/elf64.ergo",
-      "decl": "WriteELF64",
+      "decl": "WriteELF64With",
       "from": "\t\telfSectionMeta{nameOff: shNameOffs[8], shType: ShtSymtab, flags: uint64(0), offset: symOff, size: symSize, link: ElfSecStrtab, info: firstGlobal, addrAlign: uint64(8), entSize: uint64(24)},\n",
       "to": "\t\telfSectionMeta{nameOff: shNameOffs[8], shType: ShtSymtab, flags: uint64(0), offset: symOff, size: symSize, link: ElfSecStrtab, info: if firstGlobal == uint32(999999) { firstGlobal } else { uint32(1) }, addrAlign: uint64(8), entSize: uint64(24)},\n",
       "rule": ".symtab sh_info must equal the index of the first non-local symbol.",
@@ -86,8 +86,8 @@
       "origin": "objfmt",
       "file": "compiler/objfmt/elf64.ergo",
       "decl": "writeElfSymtab",
-      "from": "\tlet mut nextElf = uint32(1)\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
-      "to": "\tlet mut nextElf = uint32(1)\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
+      "from": "\tlet mut nextElf = uint32(1 + secSyms.Len())\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
+      "to": "\tlet mut nextElf = uint32(1 + secSyms.Len())\n\tlet firstGlobal = nextElf\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] != BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n\tfor i in 0..nSyms {\n\t\tif o.SymBind[i] == BindLocal {\n\t\t\tsymToElf[i] = nextElf\n\t\t\twriteElfSymEntry(w, o, i)\n\t\t\tnextElf = nextElf + uint32(1)\n\t\t}\n\t}\n",
       "rule": "ELF64 .symtab must place all STB_LOCAL symbols strictly before globals.",
       "killers": ["compiler/objfmt:law:ELF64BuilderRoundTrips"]
     },
@@ -105,7 +105,7 @@
       "name": "objfmt-elf64-rela-link-wrong",
       "origin": "objfmt",
       "file": "compiler/objfmt/elf64.ergo",
-      "decl": "WriteELF64",
+      "decl": "WriteELF64With",
       "from": "\t\telfSectionMeta{nameOff: shNameOffs[6], shType: ShtRela, flags: ShfInfoLink, offset: relaTextOff, size: relaTextSize, link: ElfSecSymtab, info: ElfSecText, addrAlign: uint64(8), entSize: uint64(24)},\n",
       "to": "\t\telfSectionMeta{nameOff: shNameOffs[6], shType: ShtRela, flags: ShfInfoLink, offset: relaTextOff, size: relaTextSize, link: ElfSecNull, info: ElfSecText, addrAlign: uint64(8), entSize: uint64(24)},\n",
       "rule": ".rela.text sh_link must reference the .symtab section index.",
@@ -320,6 +320,66 @@
       "to": " {",
       "rule": "The decoder reads an R_X86_64_TPOFF32 relocation, so the link's refusal of a thread-local object names its thread-local section, not an unknown relocation. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+    },
+    {
+      "name": "objfmt-amd64-prologue-push-unrecorded",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "Prologue",
+      "from": "\ta.PushReg(X64Rbp)\n\tdbgFrame(&a.Dbg, a.Code.Size(), FramePushed)\n",
+      "to": "\ta.PushReg(X64Rbp)\n",
+      "rule": "The prologue records the frame rule after its push, so unwinding inside the prologue finds the saved fp (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-link-eh-frame-unterminated",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkLay",
+      "from": "\t\tsize[eh] = AlignUpUint64(size[eh], uint32(4)) + uint64(4)\n",
+      "to": "\t\tsize[eh] = AlignUpUint64(size[eh], uint32(4))\n",
+      "rule": "The linked .eh_frame ends with a zero terminator, as crtend's would (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc", "compiler/objfmt/debug:law:FrameTableUnwindsEveryPc"]
+    },
+    {
+      "name": "objfmt-link-build-id-not-digest",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkELF64",
+      "from": "\tlet id = linkDigest(w.b)\n",
+      "to": "\tlet id = linkDigest([]byte{})\n",
+      "rule": "The build id is the digest of the linked image (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "objfmt-link-local-functions-dropped",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkSymtab",
+      "from": "\t\t\tif d.SymKinds[s] != SymFunc || sh == uint32(0) || sh >= shnLoReserve || ins[i].class[int(sh)] != lkText {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "The linked symbol table keeps every local function, so every address of .text has its function (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:LineTableNamesEveryPc"]
+    },
+    {
+      "name": "objfmt-elf-extra-section-symbol",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/elf64.ergo",
+      "decl": "WriteELF64With",
+      "from": "\t\t\t\tsym = uint64(2) + uint64(t-ExtraBase)\n",
+      "to": "\t\t\t\tsym = uint64(1) + uint64(t-ExtraBase)\n",
+      "rule": "An extra section's relocation against the k-th extra refers to that extra's section symbol (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:ElfToolsAgree"]
+    },
+    {
+      "name": "objfmt-macho-extra-unaligned",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/macho64.ergo",
+      "decl": "WriteMachO64With",
+      "from": "\t\tpos = AlignUpUint64(pos, x.Align)\n",
+      "to": "\t\tpos = pos + uint64(1)\n",
+      "rule": "Each Mach-O extra section starts at its alignment inside the segment (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:MachOCarriesTheTables"]
     }
   ]
 }

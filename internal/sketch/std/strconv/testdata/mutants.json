@@ -1,0 +1,18 @@
+{
+  "about": "Mutants of std strconv, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-formatscaled-no-lead-zero",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/strconv/strconv.ergo",
+      "decl": "FormatScaled",
+      "from": "\tfor digits.Len() <= places {",
+      "to": "\tfor digits.Len() < places {",
+      "rule": "At least one digit before the point.",
+      "killers": [
+        "internal/sketch/std/strconv:law:FormatScaledReadsBack"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

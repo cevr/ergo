@@ -21,13 +21,15 @@ let schedH = embed.File[[]byte]("sched.h")
 let fiberH = embed.File[[]byte]("fiber.h")
 let fiberC = embed.File[[]byte]("fiber.c")
 let schedC = embed.File[[]byte]("sched.c")
+let framesC = embed.File[[]byte]("ergo_frames.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
 
 // Freestanding is the runtime that links with no libc: the system layer
 // (direct system calls), the allocator, the memory routines a C compiler
-// may call, reference counting, arenas and output.
+// may call, reference counting, arenas, output and the defect report's
+// frame walk.
 func Freestanding() []Source {
 	[]Source{
 		Source{Name: "ergo_sys.c", Bytes: sysC},
@@ -36,6 +38,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_rc.c", Bytes: rcC},
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
+		Source{Name: "ergo_frames.c", Bytes: framesC},
 	}
 }
 

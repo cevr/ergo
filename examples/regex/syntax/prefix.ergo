@@ -1,3 +1,5 @@
+import strings
+
 // Prefix describes a literal that every match must start with. Complete
 // means that the language contains exactly Text, including the empty text.
 type Prefix { Text string, Complete bool }
@@ -10,7 +12,7 @@ func Leading(n Node) Prefix {
 	case Empty:
 		Prefix{Text: "", Complete: true}
 	case Lit as l:
-		Prefix{Text: ByteText(l.C), Complete: true}
+		Prefix{Text: strings.FromByte(l.C), Complete: true}
 	case Any, Class, Star, Quest:
 		Prefix{Text: "", Complete: false}
 	case Plus as p:

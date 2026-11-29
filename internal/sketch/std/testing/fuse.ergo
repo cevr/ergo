@@ -1,0 +1,53 @@
+// Fuse: a crash on a chosen call, for in-memory providers whose laws and
+// tests make one call fail as a crash would, before or after its effect.
+
+import sync
+
+// Fuse makes the n-th next call through it fail (Arm): before its effect,
+// or after it. An unarmed fuse never fails a call. Its copies are one
+// fuse, so a provider and the test that arms it share it.
+type Fuse { left sync.Ref[int], after sync.Ref[bool] }
+
+// NewFuse is an unarmed fuse.
+func NewFuse() Fuse { Fuse{left: sync.NewRef(-1), after: sync.NewRef(false)} }
+
+// Arm makes the call n calls from now (0 is the next) fail, after its
+// effect when after holds. A negative n disarms f.
+func Arm(f Fuse, n int, after bool) {
+	f.after.Set(after)
+	f.left.Set(n)
+}
+
+// Armed is whether a call through f will fail.
+func Armed(f Fuse) bool { f.left.Get() >= 0 }
+
+// After is whether the call Arm chose fails after its effect, not before.
+func After(f Fuse) bool { f.after.Get() }
+
+// Burn counts one call through f, and is whether it is the one to fail;
+// that call disarms f.
+func Burn(f Fuse) bool {
+	sync.Modify(f.left, func(n int) (bool, int) {
+		if n == 0 {
+			return (true, -1)
+		}
+		if n > 0 {
+			return (false, n - 1)
+		}
+		(false, n)
+	})
+}
+
+// FuseBurnsTheArmedCall: an unarmed fuse fails no call; armed for the
+// call k from now, it fails that call alone, as Arm said, and is unarmed
+// after it.
+law FuseBurnsTheArmedCall(n int, after bool) {
+	let k = ((n % 5) + 5) % 5
+	let f = NewFuse()
+	let mut ok = !f.Armed() && !f.Burn()
+	f.Arm(k, after)
+	for _ in 0..k {
+		ok = ok && f.Armed() && !f.Burn()
+	}
+	ok && f.Armed() && f.After() == after && f.Burn() && !f.Armed() && !f.Burn()
+}

@@ -4,7 +4,6 @@ import machines
 import maps
 import option
 import slices
-import strings
 import testing
 
 type jwAct =
@@ -27,14 +26,6 @@ type jwRes =
 type jwStory {
 	runs Map[int, job.Run],
 	last int,
-}
-
-func summarizeJW(js []jobs.Job) string {
-	let mut parts = []string{}
-	for j in js {
-		parts = parts.Append("\(j.ID):\(j.Name):\(jobs.Rank(j.State))")
-	}
-	strings.Join(parts, ",")
 }
 
 func jwStoryStep(st jwStory, a jwAct) (jwStory, jwRes) {
@@ -94,7 +85,7 @@ func jwStoryStep(st jwStory, a jwAct) (jwStory, jwRes) {
 			case option.None:
 			}
 		}
-		(st, JWListVal{Summary: summarizeJW(out)})
+		(st, JWListVal{Summary: jobs.Summary(out)})
 	}
 }
 
@@ -125,7 +116,7 @@ func runJWAct(m Memory, a jwAct) jwRes {
 			JWStatusVal{Found: false, Name: ""}
 		}
 	case JWList:
-		JWListVal{Summary: summarizeJW(m.List())}
+		JWListVal{Summary: jobs.Summary(m.List())}
 	}
 }
 

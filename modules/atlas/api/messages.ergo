@@ -1,5 +1,5 @@
-import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
@@ -444,6 +444,39 @@ type StartSteerOutput {
 	Steer   string,
 }
 
+// UnitRunInput names a unit's brief by its path.
+type UnitRunInput {
+	Brief string,
+}
+
+// UnitRunStatus is where a unit run stands: handed back with its outcome, or held down by the owner before its next step.
+type UnitRunStatus = UnitRunEnded{Outcome memory.UnitOutcome} | UnitRunHeld{Who string, Why string, SinceMs int64, Next string}
+
+// UnitRunOutput is a unit run's status and its recorded steps, one line each.
+type UnitRunOutput {
+	Run    string,
+	Status UnitRunStatus,
+	Steps  []string,
+}
+
+// HoldDownInput is why the owner holds atlas down.
+type HoldDownInput {
+	Why string,
+}
+
+// HoldReleaseInput releases the owner's hold, with an optional note.
+type HoldReleaseInput {
+	Note string,
+}
+
+// HoldOutput is the owner's hold after the call: whether it is set, by whom, why and since when.
+type HoldOutput {
+	Held    bool,
+	Who     string,
+	Why     string,
+	SinceMs int64,
+}
+
 // UnitSteerInput is a steering message: the unit it is for, and its text.
 type UnitSteerInput {
 	Unit string,
@@ -788,20 +821,6 @@ type McpTokenListOutput {
 	Tokens []McpTokenInfo,
 }
 
-// FormatAgentRole returns the canonical lowercase name of r.
-func FormatAgentRole(r subagent.AgentRole) string {
-	match r {
-	case subagent.RoleRoot:
-		"root"
-	case subagent.RoleImplementor:
-		"implementor"
-	case subagent.RoleVerifier:
-		"verifier"
-	case subagent.RoleWorker:
-		"worker"
-	}
-}
-
 // ParseAgentRole parses a canonical external subagent role name.
 func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 	match raw {
@@ -820,7 +839,7 @@ func ParseAgentRole(raw string) option.Option[subagent.AgentRole] {
 
 // AgentRoleNameRoundTrips verifies every AgentRole round-trips via its string name.
 law AgentRoleNameRoundTrips(r subagent.AgentRole) {
-	ParseAgentRole(FormatAgentRole(r)) == option.Some[subagent.AgentRole]{Value: r}
+	ParseAgentRole(subagent.RoleName(r)) == option.Some[subagent.AgentRole]{Value: r}
 }
 
 // FormatLinkOrigin formats a thread.LinkOrigin into a canonical label.
@@ -864,50 +883,6 @@ func FormatTurnOutcome(o turn.TurnOutcome) string {
 		"lost"
 	case turn.OutcomeFailed as f:
 		"failed:" + f.Detail
-	}
-}
-
-// FormatNodeState returns the canonical lowercase name of s.
-func FormatNodeState(s subagent.NodeState) string {
-	match s {
-	case subagent.NodeIdle:
-		"idle"
-	case subagent.NodeRunning:
-		"running"
-	case subagent.NodeParked:
-		"parked"
-	case subagent.NodeDone:
-		"done"
-	}
-}
-
-// FormatCutoverPhase returns the canonical lowercase name of p.
-func FormatCutoverPhase(p cutover.CutoverPhase) string {
-	match p {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
-// FormatLeaseOwner returns the canonical lowercase name of o.
-func FormatLeaseOwner(o cutover.LeaseOwner) string {
-	match o {
-	case cutover.OwnerNone:
-		"none"
-	case cutover.OwnerOld:
-		"old"
-	case cutover.OwnerNew:
-		"new"
-	case cutover.OwnerBoth:
-		"both"
 	}
 }
 
