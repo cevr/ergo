@@ -1,0 +1,64 @@
+import fs
+
+// castagnoli is the table of CRC-32C (the Castagnoli polynomial, reflected 0x82F63B78), one entry per byte value.
+let castagnoli = crcTable()
+
+func crcTable() []uint32 {
+	let mut t = []uint32{}
+	for b in 0..256 {
+		let mut c = uint32(b)
+		for _ in 0..8 {
+			c = if (c & 1) == 1 { (c >> 1) ^ 0x82F63B78 } else { c >> 1 }
+		}
+		t = t.Append(c)
+	}
+	t
+}
+
+// crcText is the CRC-32C of the bytes of t from from up to to, read where they are mapped.
+func crcText(t fs.Text, from int, to int) uint32 {
+	let mut c = ^uint32(0)
+	for i in from..to {
+		c = castagnoli[int((c^uint32(t[i]))&0xFF)] ^ (c >> 8)
+	}
+	^c
+}
+
+// crcBytes is the CRC-32C of the bytes of b from from up to to.
+func crcBytes(b []byte, from int, to int) uint32 {
+	let mut c = ^uint32(0)
+	for i in from..to {
+		c = castagnoli[int((c^uint32(b[i]))&0xFF)] ^ (c >> 8)
+	}
+	^c
+}
+
+// crcBitwise is CRC-32C computed one bit at a time, with no table: the reference the table forms are held to.
+func crcBitwise(s string) uint32 {
+	let mut c = ^uint32(0)
+	for i in 0..s.Len() {
+		c = c ^ uint32(s[i])
+		for _ in 0..8 {
+			c = if (c & 1) == 1 { (c >> 1) ^ 0x82F63B78 } else { c >> 1 }
+		}
+	}
+	^c
+}
+
+// CrcIsCastagnoli: the check value of CRC-32C over "123456789" is 0xE3069283 (RFC 3720, B.4), by every form.
+law CrcIsCastagnoli() {
+	let s = "123456789"
+	let m = fs.MapText(s)
+	let ok = crcBitwise(s) == 0xE3069283 && crcBytes(s.Bytes(), 0, s.Len()) == 0xE3069283 && crcText(m.Text(), 0, s.Len()) == 0xE3069283
+	m.Close()
+	ok
+}
+
+// CrcTablesAgreeWithBitwise: the table forms over mapped text and over bytes give the bitwise checksum of any text.
+law CrcTablesAgreeWithBitwise(s string) {
+	let m = fs.MapText(s)
+	let want = crcBitwise(s)
+	let ok = crcText(m.Text(), 0, s.Len()) == want && crcBytes(s.Bytes(), 0, s.Len()) == want
+	m.Close()
+	ok
+}

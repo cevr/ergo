@@ -1,0 +1,261 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/cutover
+import github.com/cevr/ergo/modules/atlas/serve
+import github.com/cevr/ergo/modules/atlas/stateimage
+import github.com/cevr/ergo/modules/atlas/turn
+import machines
+
+// HandoverLayout lays out a serve.HandoverLifecycle world in eighteen words: its phase, which daemons live, the owner
+// of each transferred socket and terminal, its commit and recovery flags, the wakes of the listening socket, the
+// cutovers done, and the terminal child's exit and who observed it.
+let HandoverLayout = stateimage.Layout[serve.HandoverWorld]{
+	Kind:   "serve.HandoverWorld",
+	Schema: "Phase:tag5,OldLive:bool,NewLive:bool,OwnerH1:tag4,OwnerH2:tag4,OwnerH3:tag4,CommitPersisted:bool,RolledBack:bool,NewCrashedAfterCommit:bool,OldReclaimedAfterCommit:bool,SilentDrop:bool,H1Settled:bool,WakeH1:int,DoubleWake:bool,CutoversDone:int,ChildExited:bool,ExitsObserved:int,ObservedByNonOwner:bool",
+	Words:  18,
+	Put:    putHandover,
+	Get:    getHandover,
+}
+
+func phaseTag(p cutover.CutoverPhase) uint64 {
+	match p {
+	case cutover.CutoverOld:
+		0
+	case cutover.CutoverQuiesce:
+		1
+	case cutover.CutoverTransfer:
+		2
+	case cutover.CutoverCommitted:
+		3
+	case cutover.CutoverDone:
+		4
+	}
+}
+
+func phaseOf(t int) cutover.CutoverPhase {
+	match t {
+	case 0:
+		cutover.CutoverOld
+	case 1:
+		cutover.CutoverQuiesce
+	case 2:
+		cutover.CutoverTransfer
+	case 3:
+		cutover.CutoverCommitted
+	case _:
+		cutover.CutoverDone
+	}
+}
+
+func ownerTag(o cutover.LeaseOwner) uint64 {
+	match o {
+	case cutover.OwnerNone:
+		0
+	case cutover.OwnerOld:
+		1
+	case cutover.OwnerNew:
+		2
+	case cutover.OwnerBoth:
+		3
+	}
+}
+
+func ownerOf(t int) cutover.LeaseOwner {
+	match t {
+	case 0:
+		cutover.OwnerNone
+	case 1:
+		cutover.OwnerOld
+	case 2:
+		cutover.OwnerNew
+	case _:
+		cutover.OwnerBoth
+	}
+}
+
+func putHandover(w serve.HandoverWorld, f mut stateimage.Fields) {
+	stateimage.PutWord(f, phaseTag(w.Phase))
+	stateimage.PutBool(f, w.OldLive)
+	stateimage.PutBool(f, w.NewLive)
+	stateimage.PutWord(f, ownerTag(w.OwnerH1))
+	stateimage.PutWord(f, ownerTag(w.OwnerH2))
+	stateimage.PutWord(f, ownerTag(w.OwnerH3))
+	stateimage.PutBool(f, w.CommitPersisted)
+	stateimage.PutBool(f, w.RolledBack)
+	stateimage.PutBool(f, w.NewCrashedAfterCommit)
+	stateimage.PutBool(f, w.OldReclaimedAfterCommit)
+	stateimage.PutBool(f, w.SilentDrop)
+	stateimage.PutBool(f, w.H1Settled)
+	stateimage.PutInt(f, w.WakeH1)
+	stateimage.PutBool(f, w.DoubleWake)
+	stateimage.PutInt(f, w.CutoversDone)
+	stateimage.PutBool(f, w.ChildExited)
+	stateimage.PutInt(f, w.ExitsObserved)
+	stateimage.PutBool(f, w.ObservedByNonOwner)
+}
+
+func getHandover(v stateimage.View, c mut stateimage.Cursor) serve.HandoverWorld fails stateimage.BadField {
+	let phase = phaseOf(try stateimage.Tag(v, c, 5))
+	let oldLive = try stateimage.Bool(v, c)
+	let newLive = try stateimage.Bool(v, c)
+	let h1 = ownerOf(try stateimage.Tag(v, c, 4))
+	let h2 = ownerOf(try stateimage.Tag(v, c, 4))
+	let h3 = ownerOf(try stateimage.Tag(v, c, 4))
+	let commit = try stateimage.Bool(v, c)
+	let rolledBack = try stateimage.Bool(v, c)
+	let crashed = try stateimage.Bool(v, c)
+	let reclaimed = try stateimage.Bool(v, c)
+	let dropped = try stateimage.Bool(v, c)
+	let settled = try stateimage.Bool(v, c)
+	let wakes = try stateimage.Int(v, c)
+	let doubled = try stateimage.Bool(v, c)
+	let cutovers = try stateimage.Int(v, c)
+	let exited = try stateimage.Bool(v, c)
+	let observed = try stateimage.Int(v, c)
+	serve.HandoverWorld{
+		Phase:                   phase,
+		OldLive:                 oldLive,
+		NewLive:                 newLive,
+		OwnerH1:                 h1,
+		OwnerH2:                 h2,
+		OwnerH3:                 h3,
+		CommitPersisted:         commit,
+		RolledBack:              rolledBack,
+		NewCrashedAfterCommit:   crashed,
+		OldReclaimedAfterCommit: reclaimed,
+		SilentDrop:              dropped,
+		H1Settled:               settled,
+		WakeH1:                  wakes,
+		DoubleWake:              doubled,
+		CutoversDone:            cutovers,
+		ChildExited:             exited,
+		ExitsObserved:           observed,
+		ObservedByNonOwner:      try stateimage.Bool(v, c),
+	}
+}
+
+// BeforeImage is the part of the cutover the daemon runs before it writes the image: the successor starts and
+// adopts the listening socket.
+func BeforeImage() []serve.HandoverAct { []serve.HandoverAct{serve.StartNewServer, serve.TransferH1} }
+
+// AfterImage is the part the successor runs once it has resumed from the image: it adopts the control socket and the
+// terminal, commits, delivers the listening socket's wake and lets the old daemon drain.
+func AfterImage() []serve.HandoverAct {
+	[]serve.HandoverAct{serve.TransferH2, serve.TransferH3, serve.CommitCutover, serve.TriggerH1Event, serve.DeliverH1Wake, serve.FinishOldDrain}
+}
+
+// Continue steps the handover machine over acts from w, as the daemon does; a rejected act names itself.
+func Continue(w serve.HandoverWorld, acts []serve.HandoverAct) serve.HandoverWorld fails DrillFailed {
+	let mut s = w
+	for i, a in acts {
+		match serve.StepHandover(s, a, serve.HandoverSound) {
+		case machines.Enter[serve.HandoverWorld] as e:
+			s = e.Next
+		case machines.Stay[serve.HandoverWorld] as e:
+			s = e.Next
+		case machines.Emit[serve.HandoverWorld, string] as e:
+			s = e.Next
+		case machines.Tell[serve.HandoverWorld, string] as e:
+			s = e.Next
+		case machines.Ignore:
+		case machines.Done[string], machines.Reject:
+			return startFailed("step", "act \(i) is refused")
+		}
+	}
+	s
+}
+
+// PendingRequest is the approval request the daemon holds open across the image: a second machine kind in it.
+func PendingRequest() turn.RequestState {
+	turn.RequestState{
+		ID:                     turn.RequestID("req-1"),
+		Kind:                   turn.RequestApproval,
+		SessionAlive:           true,
+		Status:                 turn.RequestAnswered{Answer: "allow", By: turn.ResponderPrimary},
+		AnswersRecorded:        1,
+		Deliveries:             0,
+		DeliveredToDeadSession: false,
+		LateAnswerRejected:     false,
+		SurvivedRestart:        false,
+	}
+}
+
+func ownerName(o cutover.LeaseOwner) string {
+	match o {
+	case cutover.OwnerNone:
+		"none"
+	case cutover.OwnerOld:
+		"old"
+	case cutover.OwnerNew:
+		"new"
+	case cutover.OwnerBoth:
+		"both"
+	}
+}
+
+func phaseName(p cutover.CutoverPhase) string {
+	match p {
+	case cutover.CutoverOld:
+		"old"
+	case cutover.CutoverQuiesce:
+		"quiesce"
+	case cutover.CutoverTransfer:
+		"transfer"
+	case cutover.CutoverCommitted:
+		"committed"
+	case cutover.CutoverDone:
+		"done"
+	}
+}
+
+// Describe is one line of a handover world.
+func Describe(w serve.HandoverWorld) string {
+	"phase=\(phaseName(w.Phase)) h1=\(ownerName(w.OwnerH1)) h2=\(ownerName(w.OwnerH2)) h3=\(ownerName(w.OwnerH3)) commit=\(w.CommitPersisted) old=\(w.OldLive) new=\(w.NewLive) wakes=\(w.WakeH1) cutovers=\(w.CutoversDone)"
+}
+
+// DescribeRequest is one line of a request.
+func DescribeRequest(r turn.RequestState) string {
+	let status = match r.Status {
+	case turn.RequestQueued:
+		"queued"
+	case turn.RequestDispatched:
+		"dispatched"
+	case turn.RequestAnswered as a:
+		"answered:\(a.Answer)"
+	case turn.RequestDelivered as d:
+		"delivered:\(d.Answer)"
+	case turn.RequestExpired:
+		"expired"
+	}
+	"request \(string(r.ID)) \(status) answers=\(r.AnswersRecorded)"
+}
+
+// ImagePair is how the image drill starts its two processes: the executable and the image they share.
+type ImagePair {
+	Exe   string,
+	Image string,
+}
+
+func runImageDaemon(sessions exec.Sessions, p ImagePair, role string, out func(line string)) fails DrillFailed {
+	let running = sessions.StartInteractive(exec.New(p.Exe, []string{"--store", ":memory:", "image-daemon", role, p.Image}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.ToCaller}) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+	for line in running.Lines() {
+		out("\(role): \(line.Text)")
+	}
+	out("\(role): exit \(running.Wait())")
+}
+
+// ImageDrill runs a daemon that steps the cutover machine, writes the state image and exits, then a successor process
+// that maps the image and continues the machine from the state it holds; it ends with the state an uninterrupted run
+// of the same acts reaches, which the successor's last line must equal.
+func ImageDrill(sessions exec.Sessions, p ImagePair, out func(line string)) fails DrillFailed {
+	try runImageDaemon(sessions, p, "write", out)
+	try runImageDaemon(sessions, p, "resume", out)
+	let whole = try Continue(try Continue(serve.FirstHandoverWorld(), BeforeImage()), AfterImage())
+	out("uninterrupted: \(Describe(whole))")
+}
