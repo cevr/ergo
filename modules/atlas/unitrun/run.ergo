@@ -128,7 +128,8 @@ func ProcessHands() Hands { Hands{Turn: ScriptedTurn, Check: ExecCheck} }
 
 // CheckSpillPath is where a failed check's output is kept in the workspace.
 func CheckSpillPath(ws string, unit string, name string, round int) string {
-	"\(ws)/.atlas/spill/\(unit)/check-\(laneName(name))-\(round).txt"
+	let n = laneName(name)
+	"\(ws)/.atlas/spill/\(unit)/check-\(n.Slice(2, n.Len()))-\(round).txt"
 }
 
 func workspaceOf(steps []memory.UnitStep) string {
