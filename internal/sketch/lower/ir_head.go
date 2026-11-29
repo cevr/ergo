@@ -19,7 +19,7 @@ package lower
 //     table function is pure, so the method only forwards;
 //   - the roles a reader cannot see in a name: the task type, the
 //     environment's field that holds it and its poll method
-//     (rows.md, Rows 7), and the program's entry: the function Go's main
+//     (rows.md, Capability rows 7), and the program's entry: the function Go's main
 //     runs, the environment it builds and whether it fails.
 //
 // The head is additive: the derivative's ergoir decoder
@@ -70,10 +70,12 @@ type irHeadType struct {
 }
 
 // irHeadFunc is a signature: a function's (Name F, or T.M for a method
-// of T, Recv its receiver's type) or an interface method's.
+// of T, Recv its receiver's type) or an interface method's. TParams
+// are a generic function's type parameters.
 type irHeadFunc struct {
 	Name    string   `json:"name"`
 	Recv    string   `json:"recv,omitempty"`
+	TParams []string `json:"tparams,omitempty"`
 	Params  []string `json:"params"`
 	Results []string `json:"results"`
 }
@@ -179,6 +181,9 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		}
 		if main {
 			h.Task, h.Entry = extras.task, extras.entry
+			if extras.entry != nil {
+				h.Entry = headEntryAsSigned(*extras.entry, h.Funcs)
+			}
 		}
 		sortHead(&h)
 		data, err := json.Marshal(h)
@@ -188,6 +193,18 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		out[i].Data = slices.Concat(f.Data[:len(f.Data)-1], []byte(`,"head":`), data, []byte("}"))
 	}
 	return out
+}
+
+// headEntryAsSigned is e with its environment named as the entry's Go
+// signature names it: a split program's environment is declared in its
+// shared package and qualified here.
+func headEntryAsSigned(e irHeadEntry, funcs []irHeadFunc) *irHeadEntry {
+	for _, s := range funcs {
+		if s.Name == e.Func && len(s.Params) == 1 && strings.HasPrefix(s.Params[0], "*") {
+			e.Env = s.Params[0][1:]
+		}
+	}
+	return &e
 }
 
 // irHeadless is the IR file data without the head headedFiles spliced
@@ -306,6 +323,13 @@ func headType(s *ast.TypeSpec) irHeadType {
 
 func headSig(name string, ft *ast.FuncType) irHeadFunc {
 	f := irHeadFunc{Name: name, Params: headList(ft.Params), Results: headList(ft.Results)}
+	if ft.TypeParams != nil {
+		for _, p := range ft.TypeParams.List {
+			for _, n := range p.Names {
+				f.TParams = append(f.TParams, n.Name)
+			}
+		}
+	}
 	return f
 }
 

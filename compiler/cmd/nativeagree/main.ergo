@@ -98,6 +98,19 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return os.Exit{Code: 1, Message: "nativeagree: cannot write \(dir)/\(name)"}
 		}
+		let leak = fs.Files.ReadFile(dir + "/" + name + ".leak.o") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		let lexe = nativelower.LinkProgram([][]byte{leak.Bytes()}, rt) catch {
+		case nativelower.NotLowered as n:
+			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+			continue
+		}
+		fs.Writes.WriteFileMode(dir+"/"+name+".leak", lexe.Text(), exeMode) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "nativeagree: cannot write \(dir)/\(name).leak"}
+		}
 	}
 }
 
@@ -234,11 +247,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
 		}
 	}
-	for kind in agree.Contexts() {
+	for kind in agree.Contexts().Concat(agree.Escapes()) {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", agree.ContextSource(k))
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else { agree.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}
@@ -271,14 +284,19 @@ func irPrograms(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		}
 		let name = p[0:eq]
 		let text = try readBytes(p[eq+1 : p.Len()])
-		let obj = nativelower.BuildIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {
+		let src = nativelower.IRSource{Path: "main", Text: text.Text()}
+		let obj = nativelower.BuildIR(src, false) catch {
 		case nativelower.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
-			[]byte{}
+			continue
 		}
-		if obj.Len() > 0 {
-			try write(dir+"/"+name+".o", obj.Text())
+		try write(dir+"/"+name+".o", obj.Text())
+		let counted = nativelower.BuildIR(src, true) catch {
+		case nativelower.NotLowered as n:
+			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+			continue
 		}
+		try write(dir+"/"+name+".leak.o", counted.Text())
 	}
 }
 
@@ -294,6 +312,13 @@ func main() fails os.Exit needs os.Ambient {
 			try link(args[1:args.Len()])
 		} else if args[0] == "ir" {
 			try irPrograms(args[1:args.Len()])
+		} else if args[0] == "ops" && args.Len() == 2 {
+			let text = try readBytes(args[1])
+			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {
+			case nativelower.NotLowered as n:
+				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
+			}
+			io.Stdout.Print(strings.Join(lines, "\n") + "\n")
 		} else {
 			return usage()
 		}
