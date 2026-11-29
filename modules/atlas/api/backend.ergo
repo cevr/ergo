@@ -26,6 +26,7 @@ type Service {
 	auth   McpAuthStore,
 	policy WellnessPolicy,
 	desk   refusal.Desk,
+	caller string,
 } implements Api
 
 // NewService constructs an Api Service backed by store, cap, and auth with DefaultWellnessPolicy.
@@ -36,6 +37,7 @@ func NewService(store memory.Store, cap HostCapacity, auth McpAuthStore) Service
 		auth:   auth,
 		policy: DefaultWellnessPolicy(),
 		desk:   refusal.NewDesk(),
+		caller: refusal.Owner(),
 	}
 }
 
@@ -47,11 +49,15 @@ func NewServiceWithPolicy(store memory.Store, cap HostCapacity, auth McpAuthStor
 		auth:   auth,
 		policy: policy,
 		desk:   refusal.NewDesk(),
+		caller: refusal.Owner(),
 	}
 }
 
 // WithDesk is s answering its providers' starts on d, and steering them there.
 func WithDesk(s Service, d refusal.Desk) Service { Service{..s, desk: d} }
+
+// WithCaller is s acting for who: the sender of its steers and the party of its acknowledgements. A service is the owner's until a composition root says otherwise (a thread's /mcp is its thread's).
+func WithCaller(s Service, who string) Service { Service{..s, caller: who} }
 
 // DeskOf returns the refusal desk of s: the providers' starts are answered there, and StartSteer steers them.
 func DeskOf(s Service) refusal.Desk {
@@ -1172,6 +1178,71 @@ func StartSteer(s Service, input StartSteerInput) StartSteerOutput fails memory.
 		return memory.NotFound{Entity: "held start", Target: "\(id) (\(n.Reason))"}
 	}
 	StartSteerOutput{StartID: id, Steer: input.Action}
+}
+
+func untoldFailed(e refusal.Untold) memory.StoreFailed { memory.StoreFailed{Reason: e.Reason} }
+
+// UnitSteer sends a steer to input.Unit's worker on s's desk, from s's caller; an unknown or archived unit is answered, not stored.
+func UnitSteer(s Service, input UnitSteerInput) UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed {
+	let unit = try requireText("unit", input.Unit)
+	let text = try requireText("text", input.Text)
+	match try s.store.GetThreadView(handle.ThreadID(unit)) {
+	case option.None:
+		return UnitSteerOutput{Outcome: SteerUnknownUnit{Unit: unit}}
+	case option.Some[memory.ThreadView] as tv:
+		if tv.Value.Thread.Archived {
+			return UnitSteerOutput{Outcome: SteerUnitEnded{Unit: unit}}
+		}
+	}
+	let id = refusal.SteerUnit(s.desk, unit, s.caller, text) catch {
+	case refusal.Untold as e:
+		return untoldFailed(e)
+	}
+	UnitSteerOutput{Outcome: SteerDelivered{SteerID: id, From: s.caller}}
+}
+
+// UnitNext is one event of input.Unit's worker on s's desk.
+func UnitNext(s Service, input UnitNextInput) UnitNextOutput fails memory.InvalidInput | memory.StoreFailed {
+	let unit = try requireText("unit", input.Unit)
+	let got = refusal.UnitNext(s.desk, unit) catch {
+	case refusal.Untold as e:
+		return untoldFailed(e)
+	}
+	let mut steers = []SteerView{}
+	for _, x in got {
+		steers = steers.Append(SteerView{SteerID: x.ID, From: x.From, Text: x.Text})
+	}
+	let history = refusal.UnitHistory(s.desk, unit) catch {
+	case refusal.Untold as e:
+		return untoldFailed(e)
+	}
+	UnitNextOutput{Steers: steers, History: history}
+}
+
+// NoticeTake takes input.To's notices on s's desk.
+func NoticeTake(s Service, input NoticeTakeInput) NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed {
+	let to = try requireText("to", input.To)
+	let got = refusal.TakeNotices(s.desk, to) catch {
+	case refusal.Untold as e:
+		return untoldFailed(e)
+	}
+	let mut out = []NoticeView{}
+	for _, n in got {
+		out = out.Append(NoticeView{NoticeID: n.ID, Unit: n.Unit, Kind: n.Kind, Text: n.Text, Escalated: to != n.Orchestrator})
+	}
+	NoticeTakeOutput{Notices: out}
+}
+
+// NoticeAck acknowledges input.NoticeID on s's desk as s's caller.
+func NoticeAck(s Service, input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed {
+	let id = try requireText("noticeId", input.NoticeID)
+	refusal.AckNotice(s.desk, id, s.caller) catch {
+	case refusal.NotTold as e:
+		return memory.NotFound{Entity: "notice", Target: "\(id) (\(e.Reason))"}
+	case refusal.Untold as e:
+		return untoldFailed(e)
+	}
+	NoticeAckOutput{NoticeID: id, By: s.caller}
 }
 
 // PoolView queries durable quota pool accounts and active/due holds at NowMs.
