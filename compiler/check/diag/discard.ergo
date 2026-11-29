@@ -17,7 +17,7 @@ type dropper {
 	res   Map[string, bool],
 }
 
-type drops { file int, out []Diag }
+type drops { file int, out []Diag, failing Map[int, bool] }
 
 // Dropped is S110 for each call of a declared function whose result a
 // statement discards when the call does nothing else (the Go checker's
@@ -55,7 +55,8 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 	}
 	let (infos, names) = typeInfos(k)
 	let d = dropper{s: s, k: k, fs: fs, types: ts, typed: cs, res: resourcesWith(s, k, infos, names, deps, true)}
-	let mut o = drops{file: 0, out: []Diag{}}
+	let mut o = drops{file: 0, out: []Diag{}, failing: Map[int, bool]{}}
+	let errs = errorTypeSet(s, k)
 	for f in k.Fns {
 		let p = k.Parsed[f.File]
 		if p.Failed || syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl {
@@ -64,11 +65,84 @@ func Dropped(s store.Store, k expr.Pkg, t expr.Typer, fs footprint.Facts, deps M
 		match dense.Unpack(f.Body) {
 		case option.Some{Value: b}:
 			o.file = f.File
-			dropList(d, &o, syntax.BlockStmtOf(p.Tree, b).List, noResult(s, f.Sig))
+			let l = syntax.BlockStmtOf(p.Tree, b).List
+			o.failing = Map[int, bool]{}
+			if noResult(s, f.Sig) {
+				tailFails(d, errs, f.File, l, &o.failing)
+			}
+			dropList(d, &o, l, noResult(s, f.Sig))
 		case option.None:
 		}
 	}
 	Sorted(o.out)
+}
+
+// errorTypeSet is each of the package's named types that an error row of
+// one of its functions lists (owners.go: an error type of its package).
+func errorTypeSet(s store.Store, k expr.Pkg) Map[dense.ID[store.TKey], bool] {
+	let mut out = Map[dense.ID[store.TKey], bool]{}
+	for f in k.Fns {
+		let ops = store.OperandsOf(s, f.Sig)
+		if ops.Len() < 3 {
+			continue
+		}
+		for e in store.OperandsOf(s, ops[ops.Len()-2]) {
+			if store.KindOfType(s, e) == store.KNamed {
+				out[e] = true
+			}
+		}
+	}
+	out
+}
+
+// tailFails adds to out each call that ends the list l, the body of a
+// function with no result, or an arm of an if or match that ends it, and
+// whose value is of an error type of the package: the function fails with
+// it, as return e does (tails.go returnedErrorRow; rows.md, Error rows
+// 4), so nothing drops it.
+func tailFails(d dropper, errs Map[dense.ID[store.TKey], bool], file int, l syntax.List, out mut Map[int, bool]) {
+	let tr = dtree(d, file)
+	let n = syntax.Len(l)
+	if n == 0 {
+		return
+	}
+	tailFailsAt(d, errs, file, syntax.Item(tr, l, n-1), out)
+}
+
+func tailFailsAt(d dropper, errs Map[dense.ID[store.TKey], bool], file int, x0 dense.ID[syntax.Node], out mut Map[int, bool]) {
+	let tr = dtree(d, file)
+	let x = if syntax.KindOf(tr, x0) == syntax.KExprStmt { dun(tr, syntax.ExprStmtOf(tr, x0).X) } else { x0 }
+	match syntax.ViewOf(tr, x) {
+	case syntax.CallExpr:
+		let j = footprint.Callee(d.k, file, x)
+		if j >= 0 {
+			let ops = store.OperandsOf(d.s, d.k.Fns[j].Sig)
+			if ops.Len() >= 3 && isSome(errs.Get(ops[ops.Len()-3])) {
+				(*out)[dense.Index(x)] = true
+			}
+		}
+	case syntax.IfStmt as is:
+		tailFailsAt(d, errs, file, is.Body, out)
+		match dense.Unpack(is.Else) {
+		case option.Some{Value: e}:
+			tailFailsAt(d, errs, file, e, out)
+		case option.None:
+		}
+	case syntax.BlockStmt as bs:
+		tailFails(d, errs, file, bs.List, out)
+	case syntax.SwitchStmt as ss:
+		tailClauses(d, errs, file, ss.Clauses, out)
+	case syntax.TypeSwitchStmt as ss:
+		tailClauses(d, errs, file, ss.Clauses, out)
+	case _:
+	}
+}
+
+func tailClauses(d dropper, errs Map[dense.ID[store.TKey], bool], file int, l syntax.List, out mut Map[int, bool]) {
+	let tr = dtree(d, file)
+	for i in 0..syntax.Len(l) {
+		tailFails(d, errs, file, syntax.CaseClauseOf(tr, syntax.Item(tr, l, i)).Body, out)
+	}
 }
 
 func noResult(s store.Store, sig dense.ID[store.TKey]) bool {
@@ -235,7 +309,7 @@ func trailingDiscards(d dropper, file int, x dense.ID[syntax.Node]) bool {
 func candidate(d dropper, o mut drops, at dense.ID[syntax.Node], x dense.ID[syntax.Node]) {
 	let tr = dtree(d, o.file)
 	let c = syntax.CallExprOf(tr, x)
-	if c.Trailing != dense.NoID[syntax.Node]() {
+	if c.Trailing != dense.NoID[syntax.Node]() || isSome(o.failing.Get(dense.Index(x))) {
 		return
 	}
 	let n = bind.PNodeOf(d.k.Ps, o.file, x)

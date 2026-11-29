@@ -11,8 +11,8 @@ import strings
 // (a lowercase set, as ordered, is named as comparable is), each "-"
 // with its arity and package; the prelude's hashTable, in no scope, which
 // a Map with a provider instantiates ("@prelude"); a union's variants;
-// and the kinds of the generic ones. A program without the bootstrap
-// packages has none.
+// the kinds of the generic ones; and the go qualifier's types, which
+// are all a program without the bootstrap packages has.
 func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 	let mut ext = []types.Ext{}
 	let mut foreign = []types.Foreign{}
@@ -53,6 +53,13 @@ func Prelude(p Program) ([]types.Ext, []types.Foreign) {
 			break
 		}
 	}
+	// The universe's go qualifier (go.Foreign, go.Error, go.Any,
+	// go.Ref[T]): no import declares it.
+	for name in []string{"Any", "Error", "Foreign", "Ref"} {
+		let arity = if name == "Ref" { 1 } else { 0 }
+		foreign = foreign.Append(types.Foreign{Qual: "go", Name: name, Arity: arity, Path: "go", Print: "go." + name, Key: "go." + name, Variants: []int{}})
+	}
+	ext = ext.Append(types.Ext{Head: "go.Ref", Kinds: []int{bit("type")}})
 	(ext, foreign)
 }
 
