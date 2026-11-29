@@ -25,8 +25,14 @@ type HeadImport { Name string, Path string }
 
 // HeadType is a declared type. Kind is "struct" (Fields), "interface"
 // (Methods), "alias" or "defined" (Of, the type it is or is made from);
-// Params are a generic type's type parameters as written.
-type HeadType { Name string, Kind string, Params []string, Fields []HeadVar, Methods []HeadFunc, Of string }
+// Params are a generic type's type parameters as written. Text, for a
+// record whose text the program writes, are its fields in the text's
+// order (the record's declaration order).
+type HeadType { Name string, Kind string, Params []string, Fields []HeadVar, Methods []HeadFunc, Of string, Text []HeadText }
+
+// HeadText is one field of a record's text: Label, the Ergo name the text
+// prints, and Field, the struct field that holds it.
+type HeadText { Label string, Field string }
 
 // HeadFunc is a signature: a function's (Name F, or T.M for a method of
 // T, Recv its receiver's type) or an interface method's. Types are Go
@@ -43,8 +49,15 @@ type HeadTask { Type string, Field string, Poll string }
 // HeadEntry is the program's entry: Go's main builds the environment Env,
 // its task in Task's field, and calls Func with it; Fails says Func
 // returns the program's failure. Host are the capabilities the host
-// provides in that environment.
-type HeadEntry { Func string, Env string, Fails bool, Host []string }
+// provides in that environment. Exit, when Func fails, is the exit cause:
+// the failure the exit report ends the program with by its own status.
+type HeadEntry { Func string, Env string, Fails bool, Host []string, Exit option.Option[HeadExit] }
+
+// HeadExit is main's exit cause (runtime.md, Exit causes), a front-end
+// fact: the Go type of the failure the exit report treats as the exit,
+// and its fields that hold the status and the message. Any other failure
+// is reported as "error: " and its text, with status 1.
+type HeadExit { Type string, Code string, Message string }
 
 // EmptyHead is the head of a file that has none.
 func EmptyHead() Head {
@@ -114,7 +127,12 @@ func headOf(h jobj) Head fails Malformed {
 		for mv in itemsOf(field(o, "methods")) {
 			methods = methods.Append(try sigOf(mv))
 		}
-		out.Types = out.Types.Append(HeadType{Name: strOf(field(o, "name")), Kind: strOf(field(o, "kind")), Params: strsOf(field(o, "params")), Fields: fields, Methods: methods, Of: strOf(field(o, "of"))})
+		let mut text = []HeadText{}
+		for tv in itemsOf(field(o, "text")) {
+			let x = try objOf(tv, "a text field")
+			text = text.Append(HeadText{Label: strOf(field(x, "label")), Field: strOf(field(x, "field"))})
+		}
+		out.Types = out.Types.Append(HeadType{Name: strOf(field(o, "name")), Kind: strOf(field(o, "kind")), Params: strsOf(field(o, "params")), Fields: fields, Methods: methods, Of: strOf(field(o, "of")), Text: text})
 	}
 	let mut formals = Map[string, []string]{}
 	for v in itemsOf(field(h, "funcs")) {
@@ -139,7 +157,14 @@ func headOf(h jobj) Head fails Malformed {
 	let ev = field(h, "entry")
 	if !isNull(ev) {
 		let e = try objOf(ev, "the entry")
-		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host"))}}
+		let xv = field(e, "exit")
+		let exit = if isNull(xv) {
+			option.None
+		} else {
+			let x = try objOf(xv, "the exit cause")
+			option.Some[HeadExit]{Value: HeadExit{Type: strOf(field(x, "type")), Code: strOf(field(x, "code")), Message: strOf(field(x, "message"))}}
+		}
+		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit}}
 	}
 	out
 }
@@ -203,6 +228,14 @@ func WriteHead(h Head) string fails Malformed {
 		if t.Of != "" {
 			b.WriteString(",\"of\":" + Quote(t.Of))
 		}
+		if t.Text.Len() > 0 {
+			b.WriteString(",\"text\":[")
+			for j, x in t.Text {
+				comma(&b, j)
+				b.WriteString("{\"label\":" + Quote(x.Label) + ",\"field\":" + Quote(x.Field) + "}")
+			}
+			b.WriteByte(']')
+		}
 		b.WriteByte('}')
 	}
 	b.WriteString("],\"funcs\":[")
@@ -228,7 +261,13 @@ func WriteHead(h Head) string fails Malformed {
 	}
 	match h.Entry {
 	case option.Some[HeadEntry] as e:
-		b.WriteString(",\"entry\":{\"func\":" + Quote(e.Value.Func) + ",\"env\":" + Quote(e.Value.Env) + ",\"fails\":" + (if e.Value.Fails { "true" } else { "false" }) + ",\"host\":" + quotedList(e.Value.Host) + "}")
+		b.WriteString(",\"entry\":{\"func\":" + Quote(e.Value.Func) + ",\"env\":" + Quote(e.Value.Env) + ",\"fails\":" + (if e.Value.Fails { "true" } else { "false" }) + ",\"host\":" + quotedList(e.Value.Host))
+		match e.Value.Exit {
+		case option.Some[HeadExit] as x:
+			b.WriteString(",\"exit\":{\"type\":" + Quote(x.Value.Type) + ",\"code\":" + Quote(x.Value.Code) + ",\"message\":" + Quote(x.Value.Message) + "}")
+		case option.None:
+		}
+		b.WriteByte('}')
 	case option.None:
 	}
 	b.WriteByte('}')
@@ -297,15 +336,15 @@ func headSample(k int, failing bool) string fails Malformed {
 	let h = Head{
 		Imports: []HeadImport{HeadImport{Name: "rt", Path: "ergo.local/prototype/runtime/rt"}},
 		Types:   []HeadType{
-			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: ""},
-			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: ""},
-			HeadType{Name: n + "Ref", Kind: "alias", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{}, Of: "*" + n},
+			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: "", Text: []HeadText{HeadText{Label: "env", Field: "env"}, HeadText{Label: "v", Field: "v"}}},
+			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: "", Text: []HeadText{}},
+			HeadType{Name: n + "Ref", Kind: "alias", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{}, Of: "*" + n, Text: []HeadText{}},
 		},
 		Funcs:  []HeadFunc{HeadFunc{Name: n + ".M", Recv: "*" + n, Params: []string{"*rt.Task", "int"}, Results: if failing { []string{"int", "error"} } else { []string{"int"} }}},
 		Vars:   []HeadVar{HeadVar{Name: "g", Type: "[]int"}},
 		Bodies: body,
 		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
-		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}}} },
+		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }}} },
 	}
 	try WriteHead(h)
 }
