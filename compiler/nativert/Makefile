@@ -21,7 +21,7 @@ SCHED_HDRS = sched.h fiber.h ergo_rt.h
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
 SCOPE_HDRS = $(SCHED_HDRS) scope.h
 # Actors over the scheduler (NB-5A r4).
-ACTOR_SRCS = $(SCHED_SRCS) actor.c
+ACTOR_SRCS = $(SCHED_SRCS) actor.c sup.c
 ACTOR_HDRS = $(SCHED_HDRS) actor.h
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
@@ -101,24 +101,24 @@ test-scope-tsan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 scope_test_bin: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_bin
 
-test-actor: $(ACTOR_SRCS) actor_test.c $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c -o actor_test_bin
+test-actor: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 	$(BOUND) ./actor_test_bin
 	rm -f actor_test_bin
 
-test-actor-asan: $(ACTOR_SRCS) actor_test.c $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(ACTOR_SRCS) actor_test.c -o actor_test_asan_bin
+test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_asan_bin
 	$(BOUND) ./actor_test_asan_bin
 	rm -f actor_test_asan_bin
 
-test-actor-tsan: $(ACTOR_SRCS) actor_test.c $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c -o actor_test_tsan_bin
+test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
 	rm -f actor_test_tsan_bin
 
 # The agreement's player (scripts/actoragree).
-actor_test_bin: $(ACTOR_SRCS) actor_test.c $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c -o actor_test_bin
+actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 
 clean:
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

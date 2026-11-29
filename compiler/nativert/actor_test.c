@@ -4,7 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "actor.h"
+#include "actor_test.h"
 #include "fiber.h"
 
 /* The actors' tests (make -C compiler/nativert test-actor, and its ASan
@@ -23,30 +23,15 @@
    worker; --density N prints the counted and resident bytes of N idle
    actors. */
 
-static _Atomic int failures;
+_Atomic int failures;
 
-#define CHECK(cond)                                                                                \
-    do {                                                                                           \
-        if (!(cond)) {                                                                             \
-            fprintf(stderr, "actor_test: %s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);  \
-            atomic_fetch_add(&failures, 1);                                                        \
-        }                                                                                          \
-    } while (0)
-
-static ErgoSchedConfig config(uint32_t workers) {
-    ErgoSchedConfig c;
-    memset(&c, 0, sizeof c);
-    c.workers = workers;
-    return c;
-}
-
-static void check_drained(const char *what) {
+void check_drained(const char *what) {
     ErgoActorStats s = ergo_actor_stats();
     if (s.actors_live != 0u || s.record_bytes != 0u || s.node_bytes != 0u || s.monitor_bytes != 0u ||
-        s.heap_bytes != 0u || s.stacks_held != 0u) {
-        fprintf(stderr, "actor_test: %s left actors=%llu records=%llu nodes=%llu monitors=%llu heap=%llu stacks=%llu\n", what,
+        s.heap_bytes != 0u || s.stacks_held != 0u || s.extra_bytes != 0u) {
+        fprintf(stderr, "actor_test: %s left actors=%llu records=%llu nodes=%llu monitors=%llu heap=%llu stacks=%llu extra=%llu\n", what,
                 (unsigned long long)s.actors_live, (unsigned long long)s.record_bytes, (unsigned long long)s.node_bytes,
-                (unsigned long long)s.monitor_bytes, (unsigned long long)s.heap_bytes, (unsigned long long)s.stacks_held);
+                (unsigned long long)s.monitor_bytes, (unsigned long long)s.heap_bytes, (unsigned long long)s.stacks_held, (unsigned long long)s.extra_bytes);
         atomic_fetch_add(&failures, 1);
     }
 }
@@ -127,7 +112,8 @@ static uint32_t mb_capacity;
 
 static void mb_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = mb_step, .drop = mb_drop, .capacity = mb_capacity};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = mb_step, .drop = mb_drop, .capacity = mb_capacity};
     mb->a = ergo_actor_spawn(&spec, 0u, 0u);
     ErgoFiber *f[4];
     f[0] = ergo_spawn(mb_sender, (void *)(intptr_t)0);
@@ -299,7 +285,8 @@ static uint32_t count_step(ErgoActor *self, uint64_t *state, void *msg, void **o
 
 static void density_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = count_step};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = count_step};
     ErgoActorStats s0 = ergo_actor_stats();
     uint64_t r0 = rss_bytes();
     for (uint32_t i = 0; i < density_n; i++) {
@@ -376,8 +363,10 @@ static uint64_t ring_hops;
 
 static void ring_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = ring_step};
-    ErgoActorSpec sink = {.step = finish_now};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = ring_step};
+    static ErgoActorSpec sink;
+    sink = (ErgoActorSpec){.step = finish_now};
     ring_sink = ergo_actor_spawn(&sink, 0u, 0u);
     ErgoActor **as = (ErgoActor **)calloc(ring_n, sizeof *as);
     ring_as = as;
@@ -444,7 +433,8 @@ static void fan_main(void *arg) {
     for (uint32_t s = 0; s < FAN_SENDERS; s++) {
         fan_last[s] = -1;
     }
-    ErgoActorSpec spec = {.step = fan_step, .capacity = fan_capacity};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = fan_step, .capacity = fan_capacity};
     fan_rx = ergo_actor_spawn(&spec, 0u, 0u);
     ErgoFiber **fs = (ErgoFiber **)calloc(FAN_SENDERS, sizeof *fs);
     for (uintptr_t s = 0; s < FAN_SENDERS; s++) {
@@ -512,8 +502,10 @@ static void storm_trigger(void *arg) {
 
 static void storm_main(void *arg) {
     (void)arg;
-    ErgoActorSpec failer = {.step = fail_step};
-    ErgoActorSpec keeper = {.step = keep_step};
+    static ErgoActorSpec failer;
+    failer = (ErgoActorSpec){.step = fail_step};
+    static ErgoActorSpec keeper;
+    keeper = (ErgoActorSpec){.step = keep_step};
     static ErgoActorMonitor *third[STORM_N];
     static ErgoActorLink *links[STORM_N];
     for (uint32_t i = 0; i < STORM_N; i++) {
@@ -614,7 +606,8 @@ static void xs_sender(void *arg) {
 
 static void xs_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = xs_step, .drop = xs_drop};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = xs_step, .drop = xs_drop};
     for (uint32_t i = 0; i < XS_ACTORS; i++) {
         xs_as[i] = ergo_actor_spawn(&spec, 0u, 0u);
         atomic_store(&xs_ok[i], 0u);
@@ -671,7 +664,8 @@ static void heap_main(void *arg) {
     (void)arg;
     CHECK(ergo_actor_self() == NULL);
     CHECK(ergo_actor_take_bytes(8u) == NULL);
-    ErgoActorSpec spec = {.step = heap_step, .limit_bytes = 64u * 1024u};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = heap_step, .limit_bytes = 64u * 1024u};
     ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
     for (int i = 0; i < 3; i++) {
         CHECK(ergo_actor_send(a, NULL) == ERGO_SEND_OK);
@@ -841,8 +835,10 @@ static bool sc_linked(int i) {
 
 static void sc_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = sc_step, .capacity = (uint32_t)sc.capacity};
-    ErgoActorSpec wspec = {.step = sc_watch_step, .capacity = (uint32_t)sc.capacity};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = sc_step, .capacity = (uint32_t)sc.capacity};
+    static ErgoActorSpec wspec;
+    wspec = (ErgoActorSpec){.step = sc_watch_step, .capacity = (uint32_t)sc.capacity};
     for (int i = 0; i < sc.nactors; i++) {
         sc_as[i] = ergo_actor_spawn(&spec, 0u, (uint64_t)i);
     }
@@ -957,7 +953,8 @@ static uint32_t stream_step(ErgoActor *self, uint64_t *state, void *msg, void **
 
 static void stream_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = stream_step};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = stream_step};
     ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
     for (uint64_t i = 0; i < bench_n; i++) {
         (void)ergo_actor_send(a, (void *)1u);
@@ -971,7 +968,8 @@ static void stream_main(void *arg) {
 
 static void spawn_main(void *arg) {
     (void)arg;
-    ErgoActorSpec spec = {.step = finish_now};
+    static ErgoActorSpec spec;
+    spec = (ErgoActorSpec){.step = finish_now};
     for (uint64_t i = 0; i < bench_n; i++) {
         ErgoActor *a = ergo_actor_spawn(&spec, 0u, 0u);
         (void)ergo_actor_send(a, NULL);
@@ -1001,6 +999,14 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOFBF, 1 << 16);
     if (argc >= 3 && strcmp(argv[1], "--script") == 0) {
         return run_script(argv[2], argc >= 4 ? strtoull(argv[3], NULL, 10) : 1u);
+    }
+    if (argc == 2 && strcmp(argv[1], "--surface") == 0) {
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        surface_tests();
+        return atomic_load(&failures) != 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "--play2") == 0) {
+        return run_play(argc, argv);
     }
     if (argc == 4 && strcmp(argv[1], "--bench") == 0) {
         return run_bench(argv[2], strtoull(argv[3], NULL, 10));
@@ -1035,6 +1041,7 @@ int main(int argc, char **argv) {
     test_million(10000u, 4u);
     test_million(million, 1u);
     test_million(million, 4u);
+    surface_tests();
     if (atomic_load(&failures) != 0) {
         fprintf(stderr, "actor_test: %d check(s) failed\n", atomic_load(&failures));
         return 1;

@@ -27,6 +27,7 @@ let scopeH = embed.File[[]byte]("scope.h")
 let scopeC = embed.File[[]byte]("scope.c")
 let actorH = embed.File[[]byte]("actor.h")
 let actorRtC = embed.File[[]byte]("actor.c")
+let supC = embed.File[[]byte]("sup.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
@@ -63,7 +64,7 @@ func Actors() []Source {
 // io_uring reactor (Linux), the kqueue reactor (macOS; each compiles to
 // nothing elsewhere), the deterministic mode's fake, and the frame scopes
 // and tasks (scope.c; compiler/nativeabi/scope.ergo) and the actors over
-// them (actor.c; compiler/nativeabi/actor.ergo). It is hosted, as
+// them (actor.c, and sup.c its supervisors; compiler/nativeabi/actor.ergo). It is hosted, as
 // Actors is: it links with libc and pthreads.
 func Scheduler() []Source {
 	[]Source{
@@ -78,6 +79,7 @@ func Scheduler() []Source {
 		Source{Name: "scope.c", Bytes: scopeC},
 		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "actor.c", Bytes: actorRtC},
+		Source{Name: "sup.c", Bytes: supC},
 	}
 }
 
