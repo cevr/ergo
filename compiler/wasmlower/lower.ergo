@@ -32,7 +32,6 @@ import compiler/nativeabi
 import compiler/nativelower
 import compiler/nativeobj
 import compiler/objfmt/wasm
-import option
 import slices
 
 // WASIModule is the module name of the WASI host functions a program
@@ -40,10 +39,10 @@ import slices
 let WASIModule = "wasi_snapshot_preview1"
 
 let iovecAt = 0
-let writtenAt = 8
-let argcAt = 12
-let argvSizeAt = 16
-let stackLimit = 32
+let writtenAt = 24
+let argcAt = 28
+let argvSizeAt = 32
+let stackLimit = 64
 let stackBytes = 1048576
 let dataBase = stackLimit + stackBytes
 let pageShift = 16
@@ -87,7 +86,7 @@ func words(p nativeobj.Package, t int) int fails nativelower.NotLowered {
 		}
 		return 1 + most
 	}
-	refuse("type " + kindText(p, t), "a slot that holds references waits on nativelower's exported reference-counting plan")
+	refuse("type "+kindText(p, t), "a slot that holds references waits on nativelower's exported reference-counting plan")
 }
 
 func fieldWord(p nativeobj.Package, t int, field int) int fails nativelower.NotLowered {
@@ -115,38 +114,61 @@ func typeWords(p nativeobj.Package, ts []int) int fails nativelower.NotLowered {
 }
 
 type prog {
-	pkgs   []nativeobj.Package,
-	syms   []string,
-	pkgOf  []int,
-	funcOf []int,
-	first  uint32,
-	write  uint32,
-	exit   uint32,
-	args   uint32,
-	die    uint32,
-	sp     uint32,
+	pkgs       []nativeobj.Package,
+	syms       []string,
+	pkgOf      []int,
+	funcOf     []int,
+	first      uint32,
+	write      uint32,
+	exit       uint32,
+	args       uint32,
+	die        uint32,
+	sp         uint32,
 	stackLimit int,
-	data   []byte,
-	strs   []string,
-	strAt  []int,
+	data       []byte,
+	strs       []string,
+	strAt      []int,
+	opts       Options,
+	rem        uint32,
+	limit      uint32,
+	over       uint32,
+	dispatched int,
 }
 
+// Options are a build's choices: Count compiles the reduction count, and
+// Steps is the step limit the entry starts with (0 is none) unless the
+// host sets the exported StepsLimitExport first; Dispatch keeps every
+// function in the dispatch loop, the stackifier's reference lowering.
+type Options { Count bool, Steps int, Dispatch bool }
+
+// Lowered is a lowered program: its module, and how many of its
+// functions kept the dispatch loop (an irreducible jump, or Dispatch).
+type Lowered { Module wasm.Module, Dispatched int }
+
 type fnCtx {
-	p      nativeobj.Package,
-	f      nativeobj.Func,
-	base   []uint32,
-	nw     []int,
-	blocks Map[int, int],
-	n      int,
-	cur    int,
-	depth  uint32,
-	pc     uint32,
-	addr   []int,
-	frame  int,
-	fb     uint32,
-	tmp    uint32,
-	sp     uint32,
-	code   wasm.CodeBuf,
+	p          nativeobj.Package,
+	f          nativeobj.Func,
+	base       []uint32,
+	nw         []int,
+	blocks     Map[int, int],
+	n          int,
+	cur        int,
+	depth      uint32,
+	pc         uint32,
+	addr       []int,
+	frame      int,
+	fb         uint32,
+	tmp        uint32,
+	sp         uint32,
+	pos        Map[int, int],
+	at         int,
+	structured bool,
+	sh         shape,
+	stack      []int,
+	count      bool,
+	rem        uint32,
+	over       uint32,
+	code       wasm.CodeBuf,
 }
 
 func dataOf(g mut prog, s string) int {
@@ -164,22 +186,22 @@ func dataOf(g mut prog, s string) int {
 
 func get(c mut fnCtx, s int, w int) {
 	if c.addr[s] < 0 {
-		wasm.LocalGet(&c.code, c.base[s] + uint32(w))
+		wasm.LocalGet(&c.code, c.base[s]+uint32(w))
 		return
 	}
 	wasm.LocalGet(&c.code, c.fb)
-	wasm.I64Load(&c.code, uint32(3), uint32(c.addr[s] + 8*w))
+	wasm.I64Load(&c.code, uint32(3), uint32(c.addr[s]+8*w))
 }
 
 func set(c mut fnCtx, s int, w int) {
 	if c.addr[s] < 0 {
-		wasm.LocalSet(&c.code, c.base[s] + uint32(w))
+		wasm.LocalSet(&c.code, c.base[s]+uint32(w))
 		return
 	}
 	wasm.LocalSet(&c.code, c.tmp)
 	wasm.LocalGet(&c.code, c.fb)
 	wasm.LocalGet(&c.code, c.tmp)
-	wasm.I64Store(&c.code, uint32(3), uint32(c.addr[s] + 8*w))
+	wasm.I64Store(&c.code, uint32(3), uint32(c.addr[s]+8*w))
 }
 
 func popFrame(c mut fnCtx) {
@@ -217,7 +239,7 @@ func recordPtr(c fnCtx, s int, what string) int fails nativelower.NotLowered {
 	let t = c.f.Slots[s]
 	let e = c.p.Types[t].Elem
 	if c.p.Types[t].Kind != nativeobj.KPtr || c.p.Types[e].Kind != nativeobj.KStruct {
-		return refuse(what + " through " + kindText(c.p, t), "only a field through a record pointer is lowered")
+		return refuse(what+" through "+kindText(c.p, t), "only a field through a record pointer is lowered")
 	}
 	e
 }
@@ -305,7 +327,7 @@ let aluOps = []byte{wasm.OpI64Add, wasm.OpI64Sub, wasm.OpI64Mul, wasm.OpI64Xor, 
 func emitArith(c mut fnCtx, g mut prog, x nativeobj.Arith) fails nativelower.NotLowered {
 	let k = kindOf(*c, x.Dst)
 	if nativelower.IntWidth(k) == 0 {
-		return refuse("Arith on " + kindText(c.p, c.f.Slots[x.Dst]), "only integer arithmetic is lowered")
+		return refuse("Arith on "+kindText(c.p, c.f.Slots[x.Dst]), "only integer arithmetic is lowered")
 	}
 	let signed = nativelower.IntSigned(k)
 	if x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem {
@@ -342,21 +364,6 @@ func condOp(cond int, signed bool) byte {
 	if signed { wasm.OpI64GeS } else { wasm.OpI64GeU }
 }
 
-func blockOf(c fnCtx, id int) int fails nativelower.NotLowered {
-	match c.blocks.Get(id) {
-	case option.Some as b:
-		b.Value
-	case option.None:
-		refuse("Label", "jump to label \(id) the function never binds")
-	}
-}
-
-func jumpTo(c mut fnCtx, b int) {
-	wasm.I32Const(&c.code, int32(b))
-	wasm.LocalSet(&c.code, c.pc)
-	wasm.Br(&c.code, uint32(c.n-1-c.cur) + c.depth)
-}
-
 func callIndex(g prog, target string) int {
 	for i, s in g.syms {
 		if s == target {
@@ -376,7 +383,7 @@ func emitCall(c mut fnCtx, g prog, x nativeobj.Call) fails nativelower.NotLowere
 			get(c, s, w)
 		}
 	}
-	wasm.Call(&c.code, g.first + uint32(fi))
+	wasm.Call(&c.code, g.first+uint32(fi))
 	let mut i = x.Dsts.Len() - 1
 	for i >= 0 {
 		let d = x.Dsts[i]
@@ -453,11 +460,11 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 		} else if dk == sk {
 			copyWords(c, x.Dst, 0, x.Src, 0, c.nw[x.Dst])
 		} else {
-			return refuse("Convert " + kindText(c.p, c.f.Slots[x.Src]) + " to " + kindText(c.p, c.f.Slots[x.Dst]), "conversion not lowered")
+			return refuse("Convert "+kindText(c.p, c.f.Slots[x.Src])+" to "+kindText(c.p, c.f.Slots[x.Dst]), "conversion not lowered")
 		}
 	case nativeobj.Len as x:
 		if kindOf(*c, x.Src) != nativeobj.KString {
-			return refuse("Len of " + kindText(c.p, c.f.Slots[x.Src]), "only string length is lowered")
+			return refuse("Len of "+kindText(c.p, c.f.Slots[x.Src]), "only string length is lowered")
 		}
 		copyWords(c, x.Dst, 0, x.Src, 1, 1)
 	case nativeobj.RecordLit as x:
@@ -509,23 +516,27 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 	case nativeobj.UnionData as x:
 		copyWords(c, x.Dst, 0, x.Src, 1, c.nw[x.Dst])
 	case nativeobj.Label as x:
-		let b = try blockOf(*c, x.Id)
-		wasm.End(&c.code)
-		c.cur = b
+		if !c.structured {
+			wasm.End(&c.code)
+			c.cur = mapAt(c.blocks, x.Id, 0)
+		}
 	case nativeobj.Jump as x:
-		jumpTo(c, try blockOf(*c, x.To))
+		branch(c, x.To)
 	case nativeobj.JumpIf as x:
 		let k = kindOf(*c, x.A)
 		if nativelower.IntWidth(k) == 0 {
-			return refuse("JumpIf on " + kindText(c.p, c.f.Slots[x.A]), "only integer and bool comparisons are lowered")
+			return refuse("JumpIf on "+kindText(c.p, c.f.Slots[x.A]), "only integer and bool comparisons are lowered")
 		}
-		let b = try blockOf(*c, x.To)
 		get(c, x.A, 0)
 		get(c, x.B, 0)
 		op(c, condOp(x.Cond, nativelower.IntSigned(k)))
+		if c.structured && !(c.count && backEdge(*c, x.To)) {
+			wasm.BrIf(&c.code, depthOf(*c, x.To, backEdge(*c, x.To)))
+			return
+		}
 		wasm.If(&c.code, wasm.BlockEmpty)
 		c.depth = c.depth + uint32(1)
-		jumpTo(c, b)
+		branch(c, x.To)
 		c.depth = c.depth - uint32(1)
 		wasm.End(&c.code)
 	case nativeobj.Call as x:
@@ -539,7 +550,7 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativelower.NotLowere
 		popFrame(c)
 		wasm.Return(&c.code)
 	case nativeobj.Trap as x:
-		die(c, g, "panic: " + x.Why + "\n")
+		die(c, g, "panic: "+x.Why+"\n")
 	case _:
 		return refuse(opName(o), "op not lowered by the WASM route yet")
 	}
@@ -586,9 +597,15 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 		}
 	}
 	frame = (frame + 15) / 16 * 16
+	let sh = try shapeOf(f)
+	let structured = !g.opts.Dispatch && sh.ok
+	let dispatch = !structured && n > 1
+	if dispatch {
+		g.dispatched = g.dispatched + 1
+	}
 	let pc = at
-	let fb = if n > 1 { at + uint32(1) } else { at }
-	let mut c = fnCtx{p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, code: wasm.NewCodeBuf()}
+	let fb = if dispatch { at + uint32(1) } else { at }
+	let mut c = fnCtx{p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, pos: labelPos(f), at: 0, structured: structured, sh: sh, stack: []int{}, count: g.opts.Count, rem: g.rem, over: g.over, code: wasm.NewCodeBuf()}
 	if frame > 0 {
 		wasm.GlobalGet(&c.code, g.sp)
 		wasm.I32Const(&c.code, int32(frame))
@@ -605,13 +622,16 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 			if addr[k] >= 0 {
 				for w in 0..nw[k] {
 					wasm.LocalGet(&c.code, fb)
-					wasm.LocalGet(&c.code, base[k] + uint32(w))
-					wasm.I64Store(&c.code, uint32(3), uint32(addr[k] + 8*w))
+					wasm.LocalGet(&c.code, base[k]+uint32(w))
+					wasm.I64Store(&c.code, uint32(3), uint32(addr[k]+8*w))
 				}
 			}
 		}
 	}
-	if n > 1 {
+	if c.count && nonLeaf(f) {
+		tick(&c)
+	}
+	if dispatch {
 		wasm.Loop(&c.code, wasm.BlockEmpty)
 		for _ in 0..n {
 			wasm.Block(&c.code, wasm.BlockEmpty)
@@ -621,13 +641,20 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 			table = table.Append(uint32(i))
 		}
 		wasm.LocalGet(&c.code, c.pc)
-		wasm.BrTable(&c.code, table, uint32(n - 1))
+		wasm.BrTable(&c.code, table, uint32(n-1))
 		wasm.End(&c.code)
 	}
-	for o in f.Ops {
+	for i, o in f.Ops {
+		c.at = i
+		if structured {
+			openAt(&c, i)
+		}
 		try emitOp(&c, g, o)
 	}
-	if n > 1 {
+	if structured {
+		openAt(&c, f.Ops.Len())
+	}
+	if dispatch {
 		wasm.End(&c.code)
 	}
 	let rw = try typeWords(p, f.Results)
@@ -637,7 +664,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 		popFrame(&c)
 	}
 	let mut locals = i64s(int(at) - pw)
-	if n > 1 {
+	if dispatch {
 		locals = locals.Append(wasm.ValI32)
 	}
 	if frame > 0 {
@@ -646,7 +673,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	let sig = m.InternType(i64s(pw), i64s(rw))
 	let _ = m.AddFunc(sig, locals, c.code) catch {
 	case wasm.WasmError as e:
-		return refuse("func " + f.Name, "the encoder refused it: \(e.Kind) \(e.Detail)")
+		return refuse("func "+f.Name, "the encoder refused it: \(e.Kind) \(e.Detail)")
 	}
 }
 
@@ -673,51 +700,49 @@ func encoderRefused(what string, e wasm.WasmError) nativelower.NotLowered {
 	refuse(what, "the encoder refused it: \(e.Kind) \(e.Detail)")
 }
 
-func startCode(g prog, entry uint8, main uint32) wasm.CodeBuf fails nativelower.NotLowered {
-	let mut c = wasm.NewCodeBuf()
+func startCode(c mut wasm.CodeBuf, g prog, entry uint8, main uint32) fails nativelower.NotLowered {
 	if entry == nativelower.EntryMain {
-		wasm.Call(&c, main)
-		wasm.I32Const(&c, int32(0))
-		wasm.Call(&c, g.exit)
-		return c
+		wasm.Call(c, main)
+		wasm.I32Const(c, int32(0))
+		wasm.Call(c, g.exit)
+		return
 	}
 	if entry != nativelower.EntryInt && entry != nativelower.EntryStr {
 		return refuse("entry", "a main with a failure row is not lowered by the WASM route yet")
 	}
-	wasm.I32Const(&c, int32(argcAt))
-	wasm.I32Const(&c, int32(argvSizeAt))
-	wasm.Call(&c, g.args)
+	wasm.I32Const(c, int32(argcAt))
+	wasm.I32Const(c, int32(argvSizeAt))
+	wasm.Call(c, g.args)
 	wasm.U8(&c.Buf, wasm.OpDrop)
-	wasm.I32Const(&c, int32(argcAt))
-	wasm.I32Load(&c, uint32(2), uint32(0))
+	wasm.I32Const(c, int32(argcAt))
+	wasm.I32Load(c, uint32(2), uint32(0))
 	wasm.U8(&c.Buf, wasm.OpI64ExtendI32U)
-	wasm.Call(&c, main)
+	wasm.Call(c, main)
 	if entry == nativelower.EntryInt {
 		wasm.U8(&c.Buf, wasm.OpI32WrapI64)
-		wasm.I32Const(&c, int32(255))
+		wasm.I32Const(c, int32(255))
 		wasm.U8(&c.Buf, wasm.OpI32And)
-		wasm.Call(&c, g.exit)
-		return c
+		wasm.Call(c, g.exit)
+		return
 	}
-	wasm.LocalSet(&c, uint32(1))
-	wasm.LocalSet(&c, uint32(0))
-	wasm.I32Const(&c, int32(iovecAt))
-	wasm.LocalGet(&c, uint32(0))
+	wasm.LocalSet(c, uint32(1))
+	wasm.LocalSet(c, uint32(0))
+	wasm.I32Const(c, int32(iovecAt))
+	wasm.LocalGet(c, uint32(0))
 	wasm.U8(&c.Buf, wasm.OpI32WrapI64)
-	wasm.I32Store(&c, uint32(2), uint32(0))
-	wasm.I32Const(&c, int32(iovecAt))
-	wasm.LocalGet(&c, uint32(1))
+	wasm.I32Store(c, uint32(2), uint32(0))
+	wasm.I32Const(c, int32(iovecAt))
+	wasm.LocalGet(c, uint32(1))
 	wasm.U8(&c.Buf, wasm.OpI32WrapI64)
-	wasm.I32Store(&c, uint32(2), uint32(4))
-	wasm.I32Const(&c, int32(1))
-	wasm.I32Const(&c, int32(iovecAt))
-	wasm.I32Const(&c, int32(1))
-	wasm.I32Const(&c, int32(writtenAt))
-	wasm.Call(&c, g.write)
+	wasm.I32Store(c, uint32(2), uint32(4))
+	wasm.I32Const(c, int32(1))
+	wasm.I32Const(c, int32(iovecAt))
+	wasm.I32Const(c, int32(1))
+	wasm.I32Const(c, int32(writtenAt))
+	wasm.Call(c, g.write)
 	wasm.U8(&c.Buf, wasm.OpDrop)
-	wasm.I32Const(&c, int32(0))
-	wasm.Call(&c, g.exit)
-	c
+	wasm.I32Const(c, int32(0))
+	wasm.Call(c, g.exit)
 }
 
 func dieCode(g prog) wasm.CodeBuf {
@@ -746,7 +771,7 @@ func prepared(p0 nativeobj.Package) nativeobj.Package fails nativelower.NotLower
 	p
 }
 
-// Program lowers a program's packages, in CheckedPackages' order (the
+// ProgramWith lowers a program's packages under opts, in CheckedPackages' order (the
 // last, which imports the rest, holds the entry), through nativelower's
 // passes to one WASM32 module: it imports WASI fd_write, proc_exit and
 // args_sizes_get, exports its memory and a _start that runs the entry as
@@ -755,7 +780,7 @@ func prepared(p0 nativeobj.Package) nativeobj.Package fails nativelower.NotLower
 // written to fd 1 and the status is 0, a func main's status is 0. A
 // defect writes its compiler/nativeabi report to fd 2 and exits with
 // nativelower.DefectStatus.
-func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered {
+func ProgramWith(pkgs0 []nativeobj.Package, opts Options) Lowered fails nativelower.NotLowered {
 	if pkgs0.Len() == 0 {
 		return refuse("program", "no package")
 	}
@@ -763,7 +788,7 @@ func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered
 	for p in pkgs0 {
 		pkgs = pkgs.Append(try prepared(p))
 	}
-	let root = pkgs[pkgs.Len() - 1]
+	let root = pkgs[pkgs.Len()-1]
 	let entry = try nativelower.EntryOf(root)
 	let mut m = wasm.NewModule()
 	let tw = m.InternType([]byte{wasm.ValI32, wasm.ValI32, wasm.ValI32, wasm.ValI32}, []byte{wasm.ValI32})
@@ -782,7 +807,12 @@ func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered
 		return encoderRefused("import", e)
 	}
 	let sp = m.AddGlobal(wasm.ValI32, true, wasm.InitConstI32(int32(dataBase)))
-	let mut g = prog{pkgs: pkgs, syms: []string{}, pkgOf: []int{}, funcOf: []int{}, first: wasm.ImportedFuncCount(m), write: write, exit: exit, args: args, die: uint32(0), sp: sp, stackLimit: stackLimit, data: []byte{}, strs: []string{}, strAt: []int{}}
+	let mut g = prog{pkgs: pkgs, syms: []string{}, pkgOf: []int{}, funcOf: []int{}, first: wasm.ImportedFuncCount(m), write: write, exit: exit, args: args, die: uint32(0), sp: sp, stackLimit: stackLimit, data: []byte{}, strs: []string{}, strAt: []int{}, opts: opts, rem: uint32(0), limit: uint32(0), over: uint32(0), dispatched: 0}
+	if opts.Count {
+		g.rem = m.AddGlobal(wasm.ValI64, true, wasm.InitConstI64(int64(0)))
+		g.limit = m.AddGlobal(wasm.ValI64, true, wasm.InitConstI64(int64(opts.Steps)))
+		m.AddExportGlobal(StepsLimitExport, g.limit)
+	}
 	for pi, p in pkgs {
 		for fi, f in p.Funcs {
 			g.syms = g.syms.Append(nativeobj.SymName(p, f.Name))
@@ -790,15 +820,25 @@ func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered
 			g.funcOf = g.funcOf.Append(fi)
 		}
 	}
+	let die = usesDie(pkgs)
 	g.die = g.first + uint32(g.syms.Len())
+	g.over = g.die + if die { uint32(1) } else { uint32(0) }
 	for i in 0..g.syms.Len() {
 		let p = pkgs[g.pkgOf[i]]
 		try lowerFunc(&m, &g, p, p.Funcs[g.funcOf[i]])
 	}
-	if usesDie(pkgs) {
+	if die {
 		let _ = m.AddFunc(m.InternType([]byte{wasm.ValI32, wasm.ValI32}, []byte{}), []byte{}, dieCode(g)) catch {
 		case wasm.WasmError as e:
 			return encoderRefused("die", e)
+		}
+	}
+	if opts.Count {
+		let head = dataOf(&g, overHead)
+		let tail = dataOf(&g, overTail)
+		let _ = m.AddFunc(m.InternType([]byte{}, []byte{}), []byte{wasm.ValI32, wasm.ValI64}, overCode(g, head, tail)) catch {
+		case wasm.WasmError as e:
+			return encoderRefused("over steps", e)
 		}
 	}
 	let mainName = nativeobj.SymName(root, if entry == nativelower.EntryMain || entry == nativelower.EntryFail { "main" } else { "Main" })
@@ -806,7 +846,11 @@ func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered
 	if mi < 0 {
 		return refuse("entry", "no \(mainName)")
 	}
-	let sc = try startCode(g, entry, g.first + uint32(mi))
+	let mut sc = wasm.NewCodeBuf()
+	if opts.Count {
+		startSteps(&sc, g)
+	}
+	try startCode(&sc, g, entry, g.first+uint32(mi))
 	let locals = if entry == nativelower.EntryStr { i64s(2) } else { []byte{} }
 	let start = m.AddFunc(m.InternType([]byte{}, []byte{}), locals, sc) catch {
 	case wasm.WasmError as e:
@@ -819,23 +863,39 @@ func Program(pkgs0 []nativeobj.Package) wasm.Module fails nativelower.NotLowered
 	if g.data.Len() > 0 {
 		let _ = m.AddActiveData(int32(dataBase), g.data)
 	}
-	m
+	Lowered{Module: m, Dispatched: g.dispatched}
 }
 
-// Emit lowers pkgs as Program does and encodes the module, the encoder's
-// own validation included.
-func Emit(pkgs []nativeobj.Package) []byte fails nativelower.NotLowered {
-	let m = try Program(pkgs)
-	wasm.Emit(m) catch {
+// Program lowers pkgs as ProgramWith does with no step count, each
+// function structured where its jumps allow.
+func Program(pkgs []nativeobj.Package) wasm.Module fails nativelower.NotLowered {
+	(try ProgramWith(pkgs, Options{Count: false, Steps: 0, Dispatch: false})).Module
+}
+
+// EmitWith lowers pkgs as ProgramWith does and encodes the module, the
+// encoder's own validation included.
+func EmitWith(pkgs []nativeobj.Package, opts Options) []byte fails nativelower.NotLowered {
+	let l = try ProgramWith(pkgs, opts)
+	wasm.Emit(l.Module) catch {
 	case wasm.WasmError as e:
 		return encoderRefused("module", e)
 	}
 }
 
-// Build checks one import-free Ergo source file as nativelower.Checked
-// does and lowers it as Emit does.
+// Emit is EmitWith with no step count.
+func Emit(pkgs []nativeobj.Package) []byte fails nativelower.NotLowered {
+	try EmitWith(pkgs, Options{Count: false, Steps: 0, Dispatch: false})
+}
+
+// BuildWith checks one import-free Ergo source file as nativelower.Checked
+// does and lowers it as EmitWith does under opts.
+func BuildWith(path string, file string, src string, opts Options) []byte fails nativelower.NotLowered {
+	try EmitWith([]nativeobj.Package{try nativelower.Checked(path, file, src)}, opts)
+}
+
+// Build is BuildWith with no step count.
 func Build(path string, file string, src string) []byte fails nativelower.NotLowered {
-	try Emit([]nativeobj.Package{try nativelower.Checked(path, file, src)})
+	try BuildWith(path, file, src, Options{Count: false, Steps: 0, Dispatch: false})
 }
 
 // BuildProgram checks a program's packages as nativelower.CheckedPackages

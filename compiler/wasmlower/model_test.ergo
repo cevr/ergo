@@ -1,0 +1,313 @@
+import compiler/nativeabi
+import compiler/nativelower
+import compiler/nativeobj
+import slices
+
+let signBit uint64 = 0x8000000000000000
+let allOnes uint64 = 0xffffffffffffffff
+
+let outValue = uint8(0)
+let outDefect = uint8(1)
+let outOver = uint8(2)
+
+type model {
+	pkgs   []nativeobj.Package,
+	syms   []string,
+	pkgOf  []int,
+	funcOf []int,
+	mem    []uint64,
+	strs   []string,
+	steps  int,
+	limit  int,
+	stop   uint8,
+	text   string,
+	halted bool,
+}
+
+func wrapBits(bits uint64, width int, signed bool) uint64 {
+	if width == 8 || width == 0 {
+		return bits
+	}
+	let n = uint64(64 - 8*width)
+	let lo = (bits << n) >> n
+	if signed && (lo>>uint64(8*width-1))&uint64(1) != uint64(0) {
+		return lo | (allOnes << uint64(8*width))
+	}
+	lo
+}
+
+func neg(x uint64) uint64 { uint64(0) - x }
+
+func sdiv(a uint64, b uint64) (uint64, uint64) {
+	if b == allOnes {
+		return (neg(a), uint64(0))
+	}
+	let an = a&signBit != uint64(0)
+	let bn = b&signBit != uint64(0)
+	let ua = if an { neg(a) } else { a }
+	let ub = if bn { neg(b) } else { b }
+	let q = ua / ub
+	let r = ua % ub
+	(if an != bn { neg(q) } else { q }, if an { neg(r) } else { r })
+}
+
+func less(a uint64, b uint64, signed bool) bool {
+	if signed { (a ^ signBit) < (b ^ signBit) } else { a < b }
+}
+
+func halt(v mut model, kind uint8, text string) {
+	if !v.halted {
+		v.halted = true
+		v.stop = kind
+		v.text = text
+	}
+}
+
+func modelTick(v mut model) {
+	v.steps = v.steps + 1
+	if v.limit > 0 && v.steps > v.limit {
+		halt(v, outOver, "error: OverSteps{Limit:\(v.limit)}")
+	}
+}
+
+func arith(v mut model, kind int, k int, a uint64, b uint64) uint64 {
+	let signed = nativelower.IntSigned(k)
+	if kind == nativeobj.AAdd {
+		return a + b
+	}
+	if kind == nativeobj.ASub {
+		return a - b
+	}
+	if kind == nativeobj.AMul {
+		return a * b
+	}
+	if kind == nativeobj.AXor {
+		return a ^ b
+	}
+	if kind == nativeobj.AAnd {
+		return a & b
+	}
+	if kind == nativeobj.AOr {
+		return a | b
+	}
+	if kind == nativeobj.AAndNot {
+		return a & (b ^ allOnes)
+	}
+	if kind == nativeobj.ADiv || kind == nativeobj.ARem {
+		if b == uint64(0) {
+			halt(v, outDefect, nativeabi.DivDefectText[0:nativeabi.DivDefectText.Len()-1])
+			return uint64(0)
+		}
+		if !signed {
+			return if kind == nativeobj.ADiv { a / b } else { a % b }
+		}
+		let (q, r) = sdiv(a, b)
+		return if kind == nativeobj.ADiv { q } else { r }
+	}
+	if kind == nativeobj.AShl {
+		return if b >= uint64(64) { uint64(0) } else { a << b }
+	}
+	if !signed {
+		return if b >= uint64(64) { uint64(0) } else { a >> b }
+	}
+	let n = if b >= uint64(64) { uint64(63) } else { b }
+	if n == uint64(0) {
+		return a
+	}
+	let fill = if a&signBit != uint64(0) { allOnes << (uint64(64) - n) } else { uint64(0) }
+	(a >> n) | fill
+}
+
+func holds(cond int, a uint64, b uint64, signed bool) bool {
+	if cond == nativeobj.CLt {
+		return less(a, b, signed)
+	}
+	if cond == nativeobj.CNe {
+		return a != b
+	}
+	if cond == nativeobj.CEq {
+		return a == b
+	}
+	!less(a, b, signed)
+}
+
+func modelSym(v model, target string) int {
+	for i, s in v.syms {
+		if s == target {
+			return i
+		}
+	}
+	-1
+}
+
+func copyMem(v mut model, dst int, src int, n int) {
+	for w in 0..n {
+		v.mem[dst+w] = v.mem[src+w]
+	}
+}
+
+func runFunc(v mut model, fi int, args []uint64) []uint64 fails nativelower.NotLowered {
+	let p = v.pkgs[v.pkgOf[fi]]
+	let f = p.Funcs[v.funcOf[fi]]
+	let base = v.mem.Len()
+	let mut off = slices.WithCapacity[int](f.Slots.Len())
+	let mut nw = slices.WithCapacity[int](f.Slots.Len())
+	let mut size = 0
+	for t in f.Slots {
+		let n = try words(p, t)
+		off = off.Append(base + size)
+		nw = nw.Append(n)
+		size = size + n
+	}
+	for _ in 0..size {
+		v.mem = v.mem.Append(uint64(0))
+	}
+	let mut ai = 0
+	for k in 0..f.Params.Len() {
+		for w in 0..nw[k] {
+			v.mem[off[k]+w] = args[ai]
+			ai = ai + 1
+		}
+	}
+	if nonLeaf(f) {
+		modelTick(v)
+	}
+	let pos = labelPos(f)
+
+	let mut pc = 0
+	let mut out = []uint64{}
+	for pc < f.Ops.Len() && !v.halted {
+		let i = pc
+		pc = pc + 1
+		match f.Ops[i] {
+		case nativeobj.Const as x:
+			v.mem[off[x.Dst]] = uint64(x.V)
+		case nativeobj.ConstStr as x:
+			v.strs = v.strs.Append(x.V)
+			v.mem[off[x.Dst]] = uint64(v.strs.Len())
+			v.mem[off[x.Dst]+1] = uint64(x.V.Len())
+		case nativeobj.Zero as x:
+			for w in 0..nw[x.Dst] {
+				v.mem[off[x.Dst]+w] = uint64(0)
+			}
+		case nativeobj.Arith as x:
+			let k = p.Types[f.Slots[x.Dst]].Kind
+			let r = arith(v, x.Kind, k, v.mem[off[x.A]], v.mem[off[x.B]])
+			v.mem[off[x.Dst]] = wrapBits(r, nativelower.IntWidth(k), nativelower.IntSigned(k))
+		case nativeobj.Convert as x:
+			let k = p.Types[f.Slots[x.Dst]].Kind
+			if nativelower.IntWidth(k) > 0 {
+				v.mem[off[x.Dst]] = wrapBits(v.mem[off[x.Src]], nativelower.IntWidth(k), nativelower.IntSigned(k))
+			} else {
+				copyMem(v, off[x.Dst], off[x.Src], nw[x.Dst])
+			}
+		case nativeobj.Len as x:
+			v.mem[off[x.Dst]] = v.mem[off[x.Src]+1]
+		case nativeobj.RecordLit as x:
+			let mut at = 0
+			for s in x.Vals {
+				copyMem(v, off[x.Dst]+at, off[s], nw[s])
+				at = at + nw[s]
+			}
+		case nativeobj.FieldGet as x:
+			let bt = f.Slots[x.Base]
+			if p.Types[bt].Kind == nativeobj.KStruct {
+				copyMem(v, off[x.Dst], off[x.Base]+try fieldWord(p, bt, x.Field), nw[x.Dst])
+			} else {
+				copyMem(v, off[x.Dst], int(v.mem[off[x.Base]])+try fieldWord(p, p.Types[bt].Elem, x.Field), nw[x.Dst])
+			}
+		case nativeobj.FieldSet as x:
+			let et = p.Types[f.Slots[x.Ptr]].Elem
+			copyMem(v, int(v.mem[off[x.Ptr]])+try fieldWord(p, et, x.Field), off[x.Val], nw[x.Val])
+		case nativeobj.AddrOf as x:
+			v.mem[off[x.Dst]] = uint64(off[x.Of])
+		case nativeobj.Load as x:
+			copyMem(v, off[x.Dst], int(v.mem[off[x.Ptr]]), nw[x.Dst])
+		case nativeobj.Store as x:
+			copyMem(v, int(v.mem[off[x.Ptr]]), off[x.Val], nw[x.Val])
+		case nativeobj.StorePtr as x:
+			copyMem(v, int(v.mem[off[x.Ptr]]), off[x.Val], nw[x.Val])
+		case nativeobj.MakeUnion as x:
+			v.mem[off[x.Dst]] = uint64(x.Tag)
+			for w in 1..nw[x.Dst] {
+				v.mem[off[x.Dst]+w] = uint64(0)
+			}
+			copyMem(v, off[x.Dst]+1, off[x.Src], nw[x.Src])
+		case nativeobj.UnionTag as x:
+			v.mem[off[x.Dst]] = v.mem[off[x.Src]]
+		case nativeobj.UnionData as x:
+			copyMem(v, off[x.Dst], off[x.Src]+1, nw[x.Dst])
+		case nativeobj.Label:
+		case nativeobj.Jump as x:
+			let t = mapAt(pos, x.To, 0)
+			if t <= i {
+				modelTick(v)
+			}
+			pc = t
+		case nativeobj.JumpIf as x:
+			if holds(x.Cond, v.mem[off[x.A]], v.mem[off[x.B]], nativelower.IntSigned(p.Types[f.Slots[x.A]].Kind)) {
+				let t = mapAt(pos, x.To, 0)
+				if t <= i {
+					modelTick(v)
+				}
+				pc = t
+			}
+		case nativeobj.Call as x:
+			let mut argv = []uint64{}
+			for s in x.Args {
+				for w in 0..nw[s] {
+					argv = argv.Append(v.mem[off[s]+w])
+				}
+			}
+			let rs = try runFunc(v, modelSym(*v, x.Target), argv)
+			if !v.halted {
+				let mut ri = 0
+				for d in x.Dsts {
+					for w in 0..nw[d] {
+						v.mem[off[d]+w] = rs[ri]
+						ri = ri + 1
+					}
+				}
+			}
+		case nativeobj.Return as x:
+			for s in x.Vals {
+				for w in 0..nw[s] {
+					out = out.Append(v.mem[off[s]+w])
+				}
+			}
+			pc = f.Ops.Len()
+		case nativeobj.Trap as x:
+			halt(v, outDefect, "panic: "+x.Why)
+		case _:
+			return refuse("model", "op the model does not run")
+		}
+	}
+	v.mem = v.mem[0:base]
+	out
+}
+
+func modelOutcome(pkgs0 []nativeobj.Package, limit int) (string, int) fails nativelower.NotLowered {
+	let mut pkgs = []nativeobj.Package{}
+	for p in pkgs0 {
+		pkgs = pkgs.Append(try prepared(p))
+	}
+	let mut v = model{pkgs: pkgs, syms: []string{}, pkgOf: []int{}, funcOf: []int{}, mem: []uint64{}, strs: []string{}, steps: 0, limit: limit, stop: outValue, text: "", halted: false}
+	for pi, p in pkgs {
+		for fi, f in p.Funcs {
+			v.syms = v.syms.Append(nativeobj.SymName(p, f.Name))
+			v.pkgOf = v.pkgOf.Append(pi)
+			v.funcOf = v.funcOf.Append(fi)
+		}
+	}
+	let root = pkgs[pkgs.Len()-1]
+	let entry = try nativelower.EntryOf(root)
+	let rs = try runFunc(&v, modelSym(v, nativeobj.SymName(root, "Main")), []uint64{uint64(1)})
+	if v.halted {
+		let code = if v.stop == outOver { OverStepsStatus } else { nativelower.DefectStatus }
+		return ("\(code)" + sep + sep + v.text + sep + "0", v.steps)
+	}
+	if entry == nativelower.EntryStr {
+		return ("0" + sep + v.strs[int(rs[0])-1][0:int(rs[1])] + sep + sep + "0", v.steps)
+	}
+	("\(int(rs[0] & uint64(255)))" + sep + sep + sep + "0", v.steps)
+}

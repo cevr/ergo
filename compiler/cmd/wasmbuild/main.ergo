@@ -2,11 +2,12 @@
 // WASM route (compiler/wasmlower: compiler/nativelower's checked package,
 // lowered to WebAssembly), runnable by any WASI preview 1 host.
 //
-//	wasmbuild -o OUT.wasm FILE.ergo
+//	wasmbuild [-dispatch] -o OUT.wasm FILE.ergo
 //	wasmbuild -o OUT.wasm -runtime
 //
 // -runtime writes the heap runtime alone (wasmlower.Runtime), to measure
-// or inspect it.
+// or inspect it. -dispatch lowers every function to the dispatch loop,
+// the reference lowering of the structured control, to compare them.
 //
 // Exit status: 0 written, 1 a read or write failed or the route refused
 // the program (the refusal names the construct), 2 usage.
@@ -18,7 +19,7 @@ import fs
 import os
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: wasmbuild -o OUT.wasm FILE.ergo | wasmbuild -o OUT.wasm -runtime"}
+	os.Exit{Code: 2, Message: "usage: wasmbuild [-dispatch] -o OUT.wasm FILE.ergo | wasmbuild -o OUT.wasm -runtime"}
 }
 
 func main() fails os.Exit needs os.Ambient {
@@ -39,20 +40,24 @@ func main() fails os.Exit needs os.Ambient {
 			}
 			return
 		}
-		if args.Len() != 3 || args[0] != "-o" {
+		let dispatch = args.Len() == 4 && args[0] == "-dispatch"
+		let at = if dispatch { 1 } else { 0 }
+		if args.Len() != 3+at || args[at] != "-o" {
 			return usage()
 		}
-		let src = fs.Files.ReadFile(args[2]) catch {
+		let out = args[at+1]
+		let file = args[at+2]
+		let src = fs.Files.ReadFile(file) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return os.Exit{Code: 1, Message: "wasmbuild: cannot read \(args[2])"}
+			return os.Exit{Code: 1, Message: "wasmbuild: cannot read \(file)"}
 		}
-		let bin = wasmlower.Build("main", args[2], src) catch {
+		let bin = wasmlower.BuildWith("main", file, src, wasmlower.Options{Count: false, Steps: 0, Dispatch: dispatch}) catch {
 		case nativelower.NotLowered as n:
 			return os.Exit{Code: 1, Message: "wasmbuild: " + n.Stage + " " + n.Kind + ": " + n.Why}
 		}
-		fs.Writes.WriteFile(args[1], bin.Text()) catch {
+		fs.Writes.WriteFile(out, bin.Text()) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			return os.Exit{Code: 1, Message: "wasmbuild: cannot write \(args[1])"}
+			return os.Exit{Code: 1, Message: "wasmbuild: cannot write \(out)"}
 		}
 	}
 }

@@ -1,5 +1,6 @@
 import compiler/nativelower
 import compiler/nativelower/agree
+import compiler/nativeobj
 import compiler/objfmt/wasm
 import exec
 import fs
@@ -11,42 +12,46 @@ import strings
 type WasmRun {
 	RunWith(engine string, names []string, texts []string, script string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed,
 
-	// SeededProgramsAgreeWithEvalOnBunAndNode is the WASM route's oracle:
-	// each seeded program of compiler/nativelower/agree (every kind of
-	// agree.Kinds, agree.Cases seeds each, and the several-package kinds
-	// of agree.Programs), checked by nativelower and lowered by Build or
-	// BuildProgram, runs on Bun and on Node, and its exit status, stdout
-	// and first line of stderr equal compiler/eval's run of Main(1), the
-	// reference TestNativeAgreesWithGoRoute holds equal to the Go route:
-	// an int value is the status modulo 256, a string value is stdout
-	// with status 0, a defect is status 2 and "panic: " and eval's report.
-	// No heap block is live in the module's own allocator after main. A
-	// program the route does not lower is NotLowered naming a slice, the
-	// one construct of the corpus it lacks; every other kind lowers. In
-	// process the repository has no WebAssembly interpreter, so only an
-	// engine executes a module.
-	law SeededProgramsAgreeWithEvalOnBunAndNode() {
-		let mut names = []string{}
-		let mut texts = []string{}
+	// SeededProgramsAgreeOnBunAndNode is the WASM route's oracle. Each
+	// seeded program is checked by nativelower, lowered twice (the
+	// stackifier's structured control, which keeps no dispatch loop for
+	// them, and the dispatch loop, its reference), and run on Bun and on
+	// Node under a step limit of oracleSteps reductions. The programs are
+	// compiler/nativelower/agree's (every kind of agree.Kinds, agree.Cases
+	// seeds each, and the several-package kinds of agree.Programs) and this
+	// package's own (an unsigned comparison kind, and a long loop of
+	// framed calls). Each run's status, stdout and first line of stderr
+	// equal compiler/eval's run of Main(1), the reference
+	// TestNativeAgreesWithGoRoute holds equal to the Go route: an int
+	// value is the status modulo 256, a string value is stdout with
+	// status 0, a defect is status 2 and "panic: " and eval's report. A
+	// program with no eval reference (this package's own) is held to the
+	// model alone. No
+	// heap block is live in the module's own allocator after main.
+	//
+	// The same module also runs under the limits R, R-1 and R/2, where R
+	// is the reductions the model counts by compiler/nativeabi/sched.ergo's
+	// rule (one per non-leaf prologue, one per loop back-edge). Its outcome
+	// there equals the model's: the value within the limit, and past it
+	// "error: OverSteps{Limit:L}" with status 1. The model's unlimited
+	// outcome equals eval's.
+	//
+	// A program the route does not lower is NotLowered naming a slice, the
+	// one construct of the corpus it lacks. A module that would not end is
+	// a named OverSteps, and an engine that hangs anyway is stopped at a
+	// deadline, its stderr naming the run. In process the repository has
+	// no WebAssembly interpreter, so only an engine executes a module.
+	law SeededProgramsAgreeOnBunAndNode() {
+		let mut r = runSet{names: []string{}, texts: []string{}, plan: []string{}, mods: 0, ok: true}
 		for kind in agree.Kinds() {
 			for i in 0..agree.Cases {
 				let src = agree.Source(kind, agree.Seed(i))
-				let bin = Build("prog", "prog.ergo", src) catch {
-				case nativelower.NotLowered as n:
-					if kind != "slice" || !strings.Contains(n.Kind, "slice") {
-						return false
-					}
-					continue
-				}
-				if kind == "slice" {
+				let p = nativelower.Checked("prog", "prog.ergo", src) catch {
+				case nativelower.NotLowered:
 					return false
 				}
-				let want = wantOf(agree.Eval(src, agree.ResultOf(src)), agree.ResultOf(src))
-				if want == "" {
-					return false
-				}
-				names = names.Append("mod\(names.Len()).wasm").Append("want\(names.Len()).txt")
-				texts = texts.Append(bin.Text()).Append(want)
+				let res = agree.ResultOf(src)
+				addCase(&r, []nativeobj.Package{p}, wantOf(agree.Eval(src, res), res), kind == "slice")
 			}
 		}
 		for kind in agree.Programs() {
@@ -55,19 +60,35 @@ type WasmRun {
 				for pkg in agree.Program(kind, agree.Seed(i)) {
 					srcs = srcs.Append(nativelower.Source{Path: pkg.Path, Files: []string{"prog.ergo"}, Texts: []string{pkg.Text}})
 				}
-				let _ = BuildProgram(srcs) catch {
-				case nativelower.NotLowered as n:
-					if !strings.Contains(n.Kind, "slice") {
-						return false
-					}
-					continue
+				let ps = nativelower.CheckedPackages(srcs) catch {
+				case nativelower.NotLowered:
+					return false
 				}
-				return false
+				addCase(&r, ps, "", true)
 			}
 		}
-		let n = names.Len() / 2
-		names = names.Append("run.cjs")
-		texts = texts.Append(programScript)
+		for i in 0..4 {
+			let src = unsignedSource(agree.Seed(i))
+			let p = nativelower.Checked("prog", "prog.ergo", src) catch {
+			case nativelower.NotLowered:
+				return false
+			}
+			addCase(&r, []nativeobj.Package{unsignedPackage(p)}, "", false)
+		}
+		let lp = nativelower.Checked("prog", "prog.ergo", longLoopSource(agree.Seed(0))) catch {
+		case nativelower.NotLowered:
+			return false
+		}
+		if !framed(lp, "dot") {
+			return false
+		}
+		addCase(&r, []nativeobj.Package{lp}, "", false)
+		if !r.ok || r.mods != 2*(5*agree.Cases+5) {
+			return false
+		}
+		let n = r.plan.Len()
+		let names = r.names.Append("plan.txt").Append("run.cjs")
+		let texts = r.texts.Append(strings.Join(r.plan, "\n")).Append(programScript)
 		let rBun = RunWith("bun", names, texts, "\(n)") catch {
 		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
 			return false
@@ -76,7 +97,7 @@ type WasmRun {
 		case fs.NotFound, fs.Denied, fs.Failed, exec.NotFound, exec.Denied, exec.Failed:
 			return false
 		}
-		n == 5 * agree.Cases && rBun.Status == 0 && rBun.Stdout == "ok \(n)" && rNode.Status == 0 && rNode.Stdout == "ok \(n)"
+		rBun.Status == 0 && rBun.Stdout == "ok \(n)" && rNode.Status == 0 && rNode.Stdout == "ok \(n)"
 	},
 
 	// RuntimeKeepsTheHeapLaws drives the heap runtime (Runtime, two pages
@@ -115,11 +136,13 @@ type hostRun {
 	runner exec.Runner,
 } implements WasmRun
 
+let engineDeadline = "900"
+
 func RunWith(h hostRun, engine string, names []string, texts []string, arg string) exec.Result fails fs.NotFound | fs.Denied | fs.Failed | exec.NotFound | exec.Denied | exec.Failed {
 	for i, name in names {
 		try h.writes.WriteFile(name, texts[i])
 	}
-	try h.runner.Run(exec.New(engine, []string{"run.cjs", arg}))
+	try h.runner.Run(exec.New("timeout", []string{"-k", "10", engineDeadline, engine, "run.cjs", arg}))
 }
 
 let onLiveEngines = context needs TestAmbient {
@@ -127,6 +150,120 @@ let onLiveEngines = context needs TestAmbient {
 }
 
 let sep = "\x01"
+
+let oracleSteps = 50000000
+
+type runSet { names []string, texts []string, plan []string, mods int, ok bool }
+
+func addRun(r mut runSet, mod int, limit int, want string) {
+	r.plan = r.plan.Append("\(mod) \(limit)")
+	r.names = r.names.Append("want\(r.plan.Len() - 1).txt")
+	r.texts = r.texts.Append(want)
+}
+
+func addModule(r mut runSet, pkgs []nativeobj.Package, dispatch bool) int fails nativelower.NotLowered {
+	let l = try ProgramWith(pkgs, Options{Count: true, Steps: oracleSteps, Dispatch: dispatch})
+	if !dispatch && l.Dispatched != 0 {
+		r.ok = false
+	}
+	let bin = wasm.Emit(l.Module) catch {
+	case wasm.WasmError as e:
+		return encoderRefused("module", e)
+	}
+	r.names = r.names.Append("mod\(r.mods).wasm")
+	r.texts = r.texts.Append(bin.Text())
+	r.mods = r.mods + 1
+	r.mods - 1
+}
+
+func addCase(r mut runSet, pkgs []nativeobj.Package, want string, refused bool) {
+	let s = addModule(r, pkgs, false) catch {
+	case nativelower.NotLowered as n:
+		if !refused || !strings.Contains(n.Kind, "slice") {
+			r.ok = false
+		}
+		return
+	}
+	if refused {
+		r.ok = false
+		return
+	}
+	let d = addModule(r, pkgs, true) catch {
+	case nativelower.NotLowered:
+		r.ok = false
+		return
+	}
+	let (m0, steps) = modelOutcome(pkgs, 0) catch {
+	case nativelower.NotLowered:
+		r.ok = false
+		return
+	}
+	if want != "" && m0 != want {
+		r.ok = false
+	}
+	addRun(r, s, -1, m0)
+	addRun(r, d, -1, m0)
+	for limit in []int{steps, steps - 1, steps / 2} {
+		if limit < 1 {
+			continue
+		}
+		let (ml, _) = modelOutcome(pkgs, limit) catch {
+		case nativelower.NotLowered:
+			r.ok = false
+			return
+		}
+		addRun(r, s, limit, ml)
+		addRun(r, d, limit, ml)
+	}
+}
+
+func unsignedSource(k int) string {
+	let a = k%37 + 2
+	let b = k%11 + 1
+	"func ucmp(a int, b int, c int) int {\n\tif a < b {\n\t\treturn 1\n\t}\n\tif a >= b + c {\n\t\treturn 2\n\t}\n\t3\n}\n\nfunc Main(argc int) int {\n\tlet x = argc - \(a)\n\tlet y = argc + \(b)\n\tlet c = argc + 2\n\tlet r1 = ucmp(x, y, c)\n\tlet r2 = ucmp(y, x, c)\n\tlet r3 = ucmp(argc, y, x)\n\tr1 * 10 + r2 + r3 * 100\n}\n"
+}
+
+func unsignedPackage(p nativeobj.Package) nativeobj.Package {
+	let mut q = p
+	let u = q.Types.Len()
+	q.Types = q.Types.Append(nativeobj.TypeDef{..q.Types[0], Kind: nativeobj.KUint, Name: "uint"})
+	for fi, f in q.Funcs {
+		if f.Name != "ucmp" {
+			continue
+		}
+		let mut g = f
+		for si, t in g.Slots {
+			if q.Types[t].Kind == nativeobj.KInt && si < f.Params.Len() {
+				g.Slots[si] = u
+			}
+		}
+		q.Funcs[fi] = g
+	}
+	q
+}
+
+func longLoopSource(k int) string {
+	"type P { X int, Y int }\n\nfunc dot(a int, b int) int {\n\tlet p = P{X: a, Y: b}\n\tlet q = P{X: p.Y + a, Y: p.X}\n\tp.X * q.X + q.Y\n}\n\nfunc Main(argc int) int {\n\tlet mut acc = \(k % 7)\n\tfor i in 0..100000 {\n\t\tlet d = dot(i, argc)\n\t\tacc = acc ^ d\n\t}\n\tacc\n}\n"
+}
+
+func framed(p nativeobj.Package, name string) bool {
+	let q = prepared(p) catch {
+	case nativelower.NotLowered:
+		return false
+	}
+	for f in q.Funcs {
+		if f.Name == name {
+			for o in f.Ops {
+				match o {
+				case nativeobj.AddrOf:
+					return true
+				case _:
+				}
+			}
+		}
+	}
+	false
+}
 
 func wantOf(r agree.Reference, result string) string {
 	if r.Defect {
@@ -143,28 +280,31 @@ func wantOf(r agree.Reference, result string) string {
 	case strconv.Malformed, strconv.OutOfRange:
 		return ""
 	}
-	"\(((v%int64(256))+int64(256))%int64(256))" + sep + sep + sep + "0"
+	"\(((v % int64(256)) + int64(256)) % int64(256))" + sep + sep + sep + "0"
 }
 
 let programScript = "const fs = require('fs');\n" +
-	"const n = parseInt(process.argv[2]);\n" +
+	"const plan = fs.readFileSync('plan.txt', 'utf8').split('\\n');\n" +
 	"(async () => {\n" +
 	"  const dec = new TextDecoder(); const bad = [];\n" +
-	"  for (let i = 0; i < n; i++) {\n" +
+	"  for (let r = 0; r < plan.length; r++) {\n" +
+	"    const [m, limit] = plan[r].split(' ').map(Number);\n" +
+	"    process.stderr.write('running mod' + m + ' limit ' + limit + '\\n');\n" +
 	"    let mem, code = null, out = '', err = '';\n" +
 	"    const wasi = {\n" +
 	"      fd_write: (fd, iov, c, nw) => { const dv = new DataView(mem.buffer); let t = 0; for (let j = 0; j < c; j++) { const p = dv.getUint32(iov + 8 * j, true), l = dv.getUint32(iov + 8 * j + 4, true); const s = dec.decode(new Uint8Array(mem.buffer, p, l)); if (fd === 1) out += s; else err += s; t += l; } dv.setUint32(nw, t, true); return 0; },\n" +
 	"      proc_exit: (c) => { code = c; throw 'exit'; },\n" +
 	"      args_sizes_get: (a, b) => { const dv = new DataView(mem.buffer); dv.setUint32(a, 1, true); dv.setUint32(b, 5, true); return 0; },\n" +
 	"    };\n" +
-	"    const { instance } = await WebAssembly.instantiate(fs.readFileSync('mod' + (2 * i) + '.wasm'), { wasi_snapshot_preview1: wasi });\n" +
+	"    const { instance } = await WebAssembly.instantiate(fs.readFileSync('mod' + m + '.wasm'), { wasi_snapshot_preview1: wasi });\n" +
 	"    const e = instance.exports; mem = e.memory;\n" +
+	"    if (limit >= 0) e.ergo_steps_limit.value = BigInt(limit);\n" +
 	"    try { e._start(); if (code === null) code = 0; } catch (x) { if (x !== 'exit') { err += 'trap: ' + x + '\\n'; code = 134; } }\n" +
 	"    const got = code + '\\u0001' + out + '\\u0001' + err.split('\\n')[0] + '\\u0001' + (e.live ? e.live() : 0);\n" +
-	"    const want = fs.readFileSync('want' + (2 * i) + '.txt', 'utf8');\n" +
-	"    if (got !== want) bad.push('mod' + (2 * i) + ': got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));\n" +
+	"    const want = fs.readFileSync('want' + r + '.txt', 'utf8');\n" +
+	"    if (got !== want) bad.push('run ' + r + ' (mod' + m + ' limit ' + limit + '): got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want));\n" +
 	"  }\n" +
-	"  process.stdout.write(bad.length ? bad.join('\\n') : 'ok ' + n);\n" +
+	"  process.stdout.write(bad.length ? bad.join('\\n') : 'ok ' + plan.length);\n" +
 	"})().catch((x) => { console.error(x); process.exit(1); });\n"
 
 let runtimeScript = "const fs = require('fs');\n" +

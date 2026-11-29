@@ -1,0 +1,182 @@
+import compiler/nativeobj
+import compiler/nativelower
+import compiler/objfmt/wasm
+import option
+
+type shape {
+	open  []int,
+	close []int,
+	label []int,
+	loop  []bool,
+	ok    bool,
+}
+
+func labelPos(f nativeobj.Func) Map[int, int] {
+	let mut pos = Map[int, int]{}
+	for i, o in f.Ops {
+		match o {
+		case nativeobj.Label as l:
+			pos = pos.Put(l.Id, i)
+		case _:
+		}
+	}
+	pos
+}
+
+func targetOf(o nativeobj.Op) int {
+	match o {
+	case nativeobj.Jump as x:
+		x.To
+	case nativeobj.JumpIf as x:
+		x.To
+	case _:
+		-1
+	}
+}
+
+func mapAt(m Map[int, int], k int, none int) int {
+	match m.Get(k) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		none
+	}
+}
+
+func crosses(o1 int, c1 int, o2 int, c2 int) bool {
+	(o1 < o2 && o2 < c1 && c1 < c2) || (o2 < o1 && o1 < c2 && c2 < c1)
+}
+
+func shapeOf(f nativeobj.Func) shape fails nativelower.NotLowered {
+	let pos = labelPos(f)
+	let mut ends = Map[int, int]{}
+	let mut starts = Map[int, int]{}
+	for j, o in f.Ops {
+		let to = targetOf(o)
+		if to < 0 {
+			continue
+		}
+		let t = mapAt(pos, to, -1)
+		if t < 0 {
+			return refuse("Label", "jump to label \(to) the function never binds")
+		}
+		if t <= j {
+			let e = mapAt(ends, to, -1)
+			if j > e {
+				ends = ends.Put(to, j)
+			}
+		} else {
+			let s = mapAt(starts, to, t)
+			if j < s {
+				starts = starts.Put(to, j)
+			}
+		}
+	}
+	let mut sh = shape{open: []int{}, close: []int{}, label: []int{}, loop: []bool{}, ok: true}
+	for o in f.Ops {
+		match o {
+		case nativeobj.Label as l:
+			let t = mapAt(pos, l.Id, 0)
+			let s = mapAt(starts, l.Id, -1)
+			if s >= 0 {
+				sh.open = sh.open.Append(s)
+				sh.close = sh.close.Append(t)
+				sh.label = sh.label.Append(l.Id)
+				sh.loop = sh.loop.Append(false)
+			}
+			let e = mapAt(ends, l.Id, -1)
+			if e >= 0 {
+				sh.open = sh.open.Append(t)
+				sh.close = sh.close.Append(e + 1)
+				sh.label = sh.label.Append(l.Id)
+				sh.loop = sh.loop.Append(true)
+			}
+		case _:
+		}
+	}
+	let n = sh.open.Len()
+	let mut changed = true
+	for changed {
+		changed = false
+		for b in 0..n {
+			if sh.loop[b] {
+				continue
+			}
+			for c in 0..n {
+				if c != b && sh.open[c] < sh.open[b] && sh.open[b] < sh.close[c] && sh.close[c] < sh.close[b] {
+					sh.open[b] = sh.open[c]
+					changed = true
+				}
+			}
+		}
+	}
+	for a in 0..n {
+		for c in 0..n {
+			if a != c && crosses(sh.open[a], sh.close[a], sh.open[c], sh.close[c]) {
+				sh.ok = false
+			}
+		}
+	}
+	sh
+}
+
+func outerFirst(sh shape, a int, b int) bool {
+	sh.close[a] > sh.close[b] || (sh.close[a] == sh.close[b] && !sh.loop[a] && sh.loop[b])
+}
+
+func openAt(c mut fnCtx, b int) {
+	for c.stack.Len() > 0 && c.sh.close[c.stack[c.stack.Len()-1]] == b {
+		c.stack = c.stack[0 : c.stack.Len()-1]
+		wasm.End(&c.code)
+	}
+	let mut todo = []int{}
+	for k in 0..c.sh.open.Len() {
+		if c.sh.open[k] == b {
+			todo = todo.Append(k)
+		}
+	}
+	for todo.Len() > 0 {
+		let mut best = 0
+		for i in 1..todo.Len() {
+			if outerFirst(c.sh, todo[i], todo[best]) {
+				best = i
+			}
+		}
+		let k = todo[best]
+		todo = todo[0:best].Concat(todo[best+1 : todo.Len()])
+		if c.sh.loop[k] {
+			wasm.Loop(&c.code, wasm.BlockEmpty)
+		} else {
+			wasm.Block(&c.code, wasm.BlockEmpty)
+		}
+		c.stack = c.stack.Append(k)
+	}
+}
+
+func depthOf(c fnCtx, label int, loop bool) uint32 {
+	let mut i = c.stack.Len() - 1
+	for i >= 0 {
+		let k = c.stack[i]
+		if c.sh.label[k] == label && c.sh.loop[k] == loop {
+			return uint32(c.stack.Len()-1-i) + c.depth
+		}
+		i = i - 1
+	}
+	uint32(0)
+}
+
+func backEdge(c fnCtx, label int) bool { mapAt(c.pos, label, 0) <= c.at }
+
+func branch(c mut fnCtx, label int) {
+	let back = backEdge(*c, label)
+	if back && c.count {
+		tick(c)
+	}
+	if c.structured {
+		wasm.Br(&c.code, depthOf(*c, label, back))
+		return
+	}
+	wasm.I32Const(&c.code, int32(mapAt(c.blocks, label, 0)))
+	wasm.LocalSet(&c.code, c.pc)
+	wasm.Br(&c.code, uint32(c.n-1-c.cur)+c.depth)
+}
