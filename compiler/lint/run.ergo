@@ -177,6 +177,7 @@ func ruleHasRunner(name string) bool {
 		name == "unused-type-parameter" ||
 		name == "vacuous-test" ||
 		name == "wide-directory" ||
+		name == "wildcard-catch" ||
 		name == "wide-observed-interface" ||
 		name == "wire-key-quote" ||
 		name == "with-at-entry"

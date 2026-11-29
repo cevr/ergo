@@ -1,0 +1,289 @@
+import fs
+
+// NotAnImage is the refusal of a file that does not start with an image's magic word.
+type NotAnImage { Path string }
+
+// UnknownVersion is the refusal of an image of a format version other than Version.
+type UnknownVersion {
+	Path    string,
+	Version uint64,
+}
+
+// Truncated is the refusal of an image shorter than its header says: Size bytes, where Need are written.
+type Truncated {
+	Path string,
+	Size int,
+	Need int,
+}
+
+// ChecksumMismatch is the refusal of an image whose header, table or section of kind Section does not have the
+// CRC-32C it records: a bit of it changed after it was written.
+type ChecksumMismatch {
+	Path    string,
+	Section string,
+}
+
+// Malformed is the refusal of an image whose checksums hold but whose table does not describe the file: sections
+// out of order, out of bounds, or bytes past the last one.
+type Malformed {
+	Path   string,
+	Reason string,
+}
+
+// Missing is the failure of reading a kind the image holds no section of.
+type Missing { Kind string }
+
+// SchemaMismatch is the failure of reading a section with a layout whose schema fingerprint or width is not the one
+// the section was written with.
+type SchemaMismatch {
+	Kind  string,
+	Want  uint64,
+	Found uint64,
+}
+
+// OutOfRange is the failure of reading state Index of a section of Count states.
+type OutOfRange {
+	Kind  string,
+	Index int,
+	Count int,
+}
+
+// BadField is the failure of a layout's Get for a word that no state of its kind writes (an unknown tag, a text
+// outside the heap).
+type BadField {
+	Kind  string,
+	Word  int,
+	Value uint64,
+}
+
+// View is an opened image: the read-only mapping of its file and the table of its sections. It holds no state:
+// each is read from the mapping when State asks for it.
+type View {
+	mapping  fs.Mapped,
+	path     string,
+	sections []sectionAt,
+}
+
+type sectionAt {
+	head     kindHead,
+	dataAt   int,
+	heapAt   int,
+	heapSize int,
+}
+
+// Cursor reads one state's record in a mapped image, word after word, in the order its layout's Put wrote them.
+type Cursor {
+	kind    string,
+	at      int,
+	words   int,
+	next    int,
+	heapAt  int,
+	heapLen int,
+}
+
+// Size is the size of the mapped image in bytes.
+func Size(v View) int { v.mapping.Size() }
+
+// Close unmaps the image.
+func Close(v own View) { v.mapping.Close() }
+
+// Kinds is the kind of each section, in the image's order.
+func Kinds(v View) []string {
+	let mut out = []string{}
+	for s in v.sections {
+		out = out.Append(s.head.kind)
+	}
+	out
+}
+
+// Count is the number of states of the layout's kind in the image.
+func Count[S](v View, l Layout[S]) int fails Missing | SchemaMismatch { try find(v, l).head.count }
+
+// State is the state i of the layout's kind, read from the mapped words of its record.
+func State[S](v View, l Layout[S], i int) S fails Missing | SchemaMismatch | OutOfRange | BadField {
+	let s = try find(v, l)
+	if i < 0 || i >= s.head.count {
+		return OutOfRange{Kind: l.Kind, Index: i, Count: s.head.count}
+	}
+	let mut c = Cursor{kind: l.Kind, at: s.dataAt + i*s.head.words*8, words: s.head.words, next: 0, heapAt: s.heapAt, heapLen: s.heapSize}
+	try l.Get(v, &c)
+}
+
+// States is every state of the layout's kind, in the order they were added.
+func States[S](v View, l Layout[S]) []S fails Missing | SchemaMismatch | OutOfRange | BadField {
+	let n = try Count(v, l)
+	let mut out = []S{}
+	for i in 0..n {
+		out = out.Append(try State(v, l, i))
+	}
+	out
+}
+
+func find[S](v View, l Layout[S]) sectionAt fails Missing | SchemaMismatch {
+	let want = Fingerprint(l)
+	for s in v.sections {
+		if s.head.kind == l.Kind {
+			if s.head.schema != want || s.head.words != l.Words {
+				return SchemaMismatch{Kind: l.Kind, Want: want, Found: s.head.schema}
+			}
+			return s
+		}
+	}
+	Missing{Kind: l.Kind}
+}
+
+// Word is the next word of the record; reading past its last word fails.
+func Word(v View, c mut Cursor) uint64 fails BadField {
+	if c.next >= c.words {
+		return BadField{Kind: c.kind, Word: c.next, Value: 0}
+	}
+	let w = wordAt(v.mapping.Text(), c.at+c.next*8)
+	c.next = c.next + 1
+	w
+}
+
+// Int is the next word of the record as an int.
+func Int(v View, c mut Cursor) int fails BadField { int(try Word(v, c)) }
+
+// Int64 is the next word of the record as an int64.
+func Int64(v View, c mut Cursor) int64 fails BadField { int64(try Word(v, c)) }
+
+// Bool is the next word of the record as a bool: 1 is true, 0 false.
+func Bool(v View, c mut Cursor) bool fails BadField {
+	let w = try Word(v, c)
+	if w > 1 {
+		return BadField{Kind: c.kind, Word: c.next - 1, Value: w}
+	}
+	w == 1
+}
+
+// Tag is the next word of the record as the tag of one of n variants.
+func Tag(v View, c mut Cursor, n int) int fails BadField {
+	let w = try Word(v, c)
+	if w >= uint64(n) {
+		return BadField{Kind: c.kind, Word: c.next - 1, Value: w}
+	}
+	int(w)
+}
+
+// Text is the text whose offset and length in the section's heap are the next two words of the record, copied out.
+func Text(v View, c mut Cursor) string fails BadField {
+	let off = try Word(v, c)
+	let n = try Word(v, c)
+	if off > uint64(c.heapLen) || n > uint64(c.heapLen)-off {
+		return BadField{Kind: c.kind, Word: c.next - 2, Value: off}
+	}
+	let t = v.mapping.Text()
+	let from = c.heapAt + int(off)
+	fs.Clone(t[from : from+int(n)])
+}
+
+func wordAt(t fs.Text, at int) uint64 {
+	uint64(t[at]) | uint64(t[at+1])<<8 | uint64(t[at+2])<<16 | uint64(t[at+3])<<24 | uint64(t[at+4])<<32 | uint64(t[at+5])<<40 | uint64(t[at+6])<<48 | uint64(t[at+7])<<56
+}
+
+// check is the view of an image's mapping, once its header, table and sections have the sizes and checksums they
+// record; a refused mapping is closed.
+func check(m own fs.Mapped, path string) View fails NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed {
+	let sections = validate(m, path) catch {
+	case NotAnImage as e:
+		m.Close()
+		return e
+	case UnknownVersion as e:
+		m.Close()
+		return e
+	case Truncated as e:
+		m.Close()
+		return e
+	case ChecksumMismatch as e:
+		m.Close()
+		return e
+	case Malformed as e:
+		m.Close()
+		return e
+	}
+	View{mapping: m, path: path, sections: sections}
+}
+
+type bounds {
+	path      string,
+	size      int,
+	fileSize  uint64,
+	dataStart uint64,
+	sections  uint64,
+}
+
+func validate(m fs.Mapped, path string) []sectionAt fails NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed {
+	let t = m.Text()
+	let b = try header(t, path, m.Size())
+	let mut sections = []sectionAt{}
+	let mut next = b.dataStart
+	for i in 0..int(b.sections) {
+		let s = try entry(t, b, i, next)
+		sections = sections.Append(s)
+		next = uint64(s.heapAt + s.heapSize)
+	}
+	if next != b.fileSize {
+		return Malformed{Path: path, Reason: "\(b.fileSize - next) bytes past the last section"}
+	}
+	sections
+}
+
+func header(t fs.Text, path string, size int) bounds fails NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed {
+	if size < 16 {
+		return Truncated{Path: path, Size: size, Need: headerBytes}
+	}
+	if wordAt(t, 0) != magic {
+		return NotAnImage{Path: path}
+	}
+	let version = wordAt(t, 8)
+	if version != Version {
+		return UnknownVersion{Path: path, Version: version}
+	}
+	if size < headerBytes {
+		return Truncated{Path: path, Size: size, Need: headerBytes}
+	}
+	if uint64(crcText(t, 0, headerBytes-8)) != wordAt(t, headerBytes-8) {
+		return ChecksumMismatch{Path: path, Section: "header"}
+	}
+	let b = bounds{path: path, size: size, fileSize: wordAt(t, 24), dataStart: wordAt(t, 32), sections: wordAt(t, 16)}
+	if b.fileSize > uint64(size) {
+		return Truncated{Path: path, Size: size, Need: int(b.fileSize)}
+	}
+	if b.fileSize < uint64(size) {
+		return Malformed{Path: path, Reason: "\(uint64(size) - b.fileSize) bytes past the last section"}
+	}
+	let tableBytes = uint64(entryWords * 8)
+	if b.sections > (uint64(size)-uint64(headerBytes))/tableBytes || b.dataStart > b.fileSize || b.dataStart < uint64(headerBytes)+b.sections*tableBytes {
+		return Malformed{Path: path, Reason: "the table does not fit the file"}
+	}
+	if uint64(crcText(t, headerBytes, int(b.dataStart))) != wordAt(t, 40) {
+		return ChecksumMismatch{Path: path, Section: "table"}
+	}
+	b
+}
+
+func entry(t fs.Text, b bounds, i int, next uint64) sectionAt fails Truncated | ChecksumMismatch | Malformed {
+	let e = headerBytes + i*entryWords*8
+	let kindAt = wordAt(t, e)
+	let kindLen = wordAt(t, e+8)
+	let words = wordAt(t, e+24)
+	let count = wordAt(t, e+32)
+	let heapLen = wordAt(t, e+48)
+	if kindAt > b.dataStart || kindLen > b.dataStart-kindAt || wordAt(t, e+40) != next || words > b.fileSize || count > b.fileSize {
+		return Malformed{Path: b.path, Reason: "section \(i) is out of place"}
+	}
+	if words != 0 && count > (b.fileSize-next)/(words*8) {
+		return Truncated{Path: b.path, Size: b.size, Need: int(next + count*words*8)}
+	}
+	let dataLen = count * words * 8
+	if heapLen > b.fileSize-next-dataLen {
+		return Truncated{Path: b.path, Size: b.size, Need: int(next + dataLen + heapLen)}
+	}
+	let kind = fs.Clone(t[int(kindAt):int(kindAt+kindLen)])
+	if uint64(crcText(t, int(next), int(next+dataLen+heapLen))) != wordAt(t, e+56) {
+		return ChecksumMismatch{Path: b.path, Section: kind}
+	}
+	let head = kindHead{kind: kind, schema: wordAt(t, e+16), words: int(words), count: int(count)}
+	sectionAt{head: head, dataAt: int(next), heapAt: int(next + dataLen), heapSize: int(heapLen)}
+}

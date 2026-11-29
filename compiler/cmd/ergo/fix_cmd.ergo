@@ -225,7 +225,7 @@ func hoistFixes(workDir string, loaded lintLoadOutcome, remaining mut []CheckFin
 		}
 	}
 	for u in left {
-		*remaining = (*remaining).Append(CheckFinding{Code: "L173", File: u.File, Line: u.Line, Column: 1, Message: "duplicate-func: " + u.Name + " stays: " + u.Why})
+		*remaining = (*remaining).Append(CheckFinding{Code: "L174", File: u.File, Line: u.Line, Column: 1, Message: "duplicate-func: " + u.Name + " stays: " + u.Why})
 	}
 	out
 }

@@ -86,7 +86,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("deprecated", "L104", SeverityWarning, "use what its Deprecated: paragraph names", false, false),
 		ruleDef("derived-field", "L149", SeverityHint, "drop the field and compute it from the others with a function where it is read", false, false),
 		ruleDef("domain-imports-implementation", "L157", SeverityWarning, "need the operation type, and bind the implementation in the binary's main", false, false),
-		ruleDef("duplicate-func", "L173", SeverityWarning, "move it once into the package the finding names, and call it from there", true, false),
+		ruleDef("duplicate-func", "L174", SeverityWarning, "move it once into the package the finding names, and call it from there", true, false),
 		ruleDef("duplicate-shape", "L118", SeverityWarning, "keep one", false, false),
 		ruleDef("duplicate-test", "L117", SeverityWarning, "delete one", false, false),
 		ruleDef("eta-method-value", "L162", SeverityHint, "write the method value r.f", true, false),
@@ -139,6 +139,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("vacuous-test", "L138", SeverityWarning, "assert on what the code under test returns, or delete the test", false, false),
 		ruleDef("wide-directory", "L166", SeverityHint, "split the directory into coherent concept subpackages rather than moving files arbitrarily", false, true),
 		ruleDef("wide-observed-interface", "L164", SeverityHint, "put the entries clients use together behind one operation with a real contract, or split the package by responsibility", false, true),
+		ruleDef("wildcard-catch", "L173", SeverityWarning, "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false),
 		ruleDef("wire-key-quote", "L161", SeverityWarning, "write the key alone: \"name\"", false, false),
 		ruleDef("with-at-entry", "L112", SeverityWarning, "bind it in cmd/NAME/main.ergo, or in a test file for the tests", false, true),
 	}
@@ -226,7 +227,7 @@ func PresetRuleNames(name string) ([]string, bool) {
 }
 
 test RegistryHasAll72BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 72
+	assert allRulesList.Len() == 73
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)

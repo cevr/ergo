@@ -152,6 +152,56 @@
       "killers": ["compiler/lint:SemanticRulesCatchSelfAssignLongParamForeignStdAndVacuousTest"]
     },
     {
+      "name": "lint-wildcard-catch-reports-rest-arm",
+      "origin": "wf10 LINT-WILDCARD-CATCH",
+      "file": "compiler/lint/wildcard_catch.ergo",
+      "decl": "wildcardCatchArms",
+      "from": "\t\t\t\t\tif !read && dropped.Len() > 0 {\n",
+      "to": "\t\t\t\t\tif false && dropped.Len() > 0 {\n",
+      "rule": "A rest arm (case _, or an unread case err:) over a closed row is reported with the failures it takes.",
+      "killers": ["compiler/lint:WildcardCatchNamesTheFailuresARestArmDrops"]
+    },
+    {
+      "name": "lint-wildcard-catch-earlier-arm-covers",
+      "origin": "wf10 LINT-WILDCARD-CATCH",
+      "file": "compiler/lint/wildcard_catch.ergo",
+      "decl": "wildcardCatchArms",
+      "from": "\t\t\t\t\t\t\tcovered[ri] = true\n",
+      "to": "\t\t\t\t\t\t\tcovered[ri] = false\n",
+      "rule": "A failure an earlier arm names is not among the ones the rest arm drops.",
+      "killers": ["compiler/lint:WildcardCatchNamesTheFailuresARestArmDrops"]
+    },
+    {
+      "name": "lint-wildcard-catch-record-pattern-is-partial",
+      "origin": "wf10 LINT-WILDCARD-CATCH",
+      "file": "compiler/lint/wildcard_catch.ergo",
+      "decl": "armItemTake",
+      "from": "\t\treturn TakesPart\n",
+      "to": "\t\treturn TakesUnknown\n",
+      "rule": "A record pattern handles part of its type, so the type stays in the rest and the catch is still read.",
+      "killers": ["compiler/lint:WildcardCatchNamesTheFailuresARestArmDrops"]
+    },
+    {
+      "name": "lint-wildcard-catch-read-binding-spared",
+      "origin": "wf10 LINT-WILDCARD-CATCH",
+      "file": "compiler/lint/wildcard_catch.ergo",
+      "decl": "bodyReadsBinding",
+      "from": "\t\t\t\tif dense.Index(dec.At) == bound {\n\t\t\t\t\treturn true\n",
+      "to": "\t\t\t\tif dense.Index(dec.At) == bound {\n\t\t\t\t\treturn false\n",
+      "rule": "An arm that reads its binding (rethrows or wraps the failure) is no finding.",
+      "killers": ["compiler/lint:WildcardCatchSparesArmsThatReadOrNameTheFailure"]
+    },
+    {
+      "name": "lint-wildcard-catch-open-row-spared",
+      "origin": "wf10 LINT-WILDCARD-CATCH",
+      "file": "compiler/lint/wildcard_catch.ergo",
+      "decl": "caughtRow",
+      "from": "\t\tif name == \"\" {\n\t\t\treturn option.None\n\t\t}\n\t\tout = out.Append",
+      "to": "\t\tif name == \"\" {\n\t\t\tcontinue\n\t\t}\n\t\tout = out.Append",
+      "rule": "A row with a member that is no named type (a row parameter E) is open, and its rest arm no finding.",
+      "killers": ["compiler/lint:WildcardCatchSparesAnOpenRow"]
+    },
+    {
       "name": "dup-min-lines-ignored",
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/duplicates.ergo",
