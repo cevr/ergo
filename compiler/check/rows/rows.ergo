@@ -45,6 +45,8 @@ import tasks
 let kErrors = 0
 let kUses = 1
 let kUnhandled = 2
+let kInfallible = 3
+let kUsesAt = 4
 
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
@@ -660,6 +662,9 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			tryCatch(env, w, s, k, x, y)
 			return
 		}
+		if syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y) && infallibleCall(env, w, s, k, y) {
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, decl: []dense.ID[store.TKey]{}})
+		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
 			call(env, w, s, k, y, option.Some[dense.ID[syntax.Node]]{Value: x})
@@ -874,6 +879,12 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	match dense.Unpack(c.Trailing) {
 	case option.Some[dense.ID[syntax.Node]] as b:
 		if isWith(k.Parsed[w.file], c.Fun) && syntax.KindOf(tr, b.Value) == syntax.KBlockStmt {
+			for i in 0..syntax.Len(c.Args) {
+				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
+			}
+			for i in 0..syntax.Len(c.Args) {
+				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
+			}
 			withBlock(env, w, s, k, b.Value)
 		}
 		// A go block or a block argument: not walked yet.

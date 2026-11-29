@@ -1,0 +1,96 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+
+// chargeContext charges, at the with operand a, what the providers of the
+// local context a names need (the Go checker's chargeLocal; rows.md,
+// Context 9; D-E5): a let of a context literal is checked once and its
+// calls' capabilities are charged at each with that builds it, as one
+// site at the operand. A capability a call inside a function literal of
+// the providers needs is not read.
+func chargeContext(env rowEnv, w mut walker, s store.Store, k expr.Pkg, a dense.ID[syntax.Node]) {
+	if !w.known[kUses] {
+		return
+	}
+	let p = k.Parsed[w.file]
+	if syntax.KindOf(p.Tree, a) != syntax.KIdent {
+		return
+	}
+	let lit = match localContext(k, w.file, a) {
+	case option.Some{Value: l}:
+		l
+	case option.None:
+		return
+	}
+	let mut need = []dense.ID[store.TKey]{}
+	for x in providerCalls(p, lit, []dense.ID[syntax.Node]{}) {
+		if !step(w, uint32(1)) {
+			return
+		}
+		match sigOf(env, w, s, k, x, syntax.CallExprOf(p.Tree, x).Fun) {
+		case option.Some{Value: sig}:
+			let ops = store.OperandsOf(s, sig)
+			if ops.Len() < 3 {
+				continue
+			}
+			let uses = store.OperandsOf(s, ops[ops.Len()-1])
+			if !checkSimple(w, s, uses) {
+				return
+			}
+			for u in uses {
+				if !hasRowID(w.useIDs, u) && !slices.Contains(need, u) {
+					need = need.Append(u)
+				}
+			}
+		case option.None:
+		}
+	}
+	if need.Len() > 0 {
+		w.sites = w.sites.Append(site{at: a, kind: kUsesAt, extra: need, lit: w.lit, decl: w.uses})
+	}
+}
+
+func localContext(k expr.Pkg, file int, a dense.ID[syntax.Node]) option.Option[dense.ID[syntax.Node]] {
+	match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, a)) {
+	case bind.Declared as d:
+		match dense.Unpack(bind.ParentOf(k.Ps, d.At)) {
+		case option.Some{Value: up}:
+			let (f, row) = bind.RowOf(k.Ps, up)
+			if f != file {
+				return option.None
+			}
+			let q = k.Parsed[f]
+			match syntax.ViewOf(q.Tree, syntax.NodeAt(q.Tree, row)) {
+			case syntax.VarSpec as sp:
+				match dense.Unpack(sp.Value) {
+				case option.Some{Value: v}:
+					if syntax.KindOf(q.Tree, v) == syntax.KContextLit { option.Some{Value: v} } else { option.None }
+				case option.None:
+					option.None
+				}
+			case _:
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func providerCalls(p syntax.Parsed, x dense.ID[syntax.Node], acc []dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let kd = syntax.KindOf(p.Tree, x)
+	if kd == syntax.KFuncLit {
+		return acc
+	}
+	let mut out = if kd == syntax.KCallExpr { acc.Append(x) } else { acc }
+	for c in syntax.Children(p.Tree, x, []uint32{}) {
+		out = providerCalls(p, syntax.NodeAt(p.Tree, int(c)), out)
+	}
+	out
+}

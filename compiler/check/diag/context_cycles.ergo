@@ -1,0 +1,117 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import slices
+
+// ContextCycles is S108 at each named context whose build can reach
+// itself (the Go checker's checkContextCycles; rows.md, Context 5): its
+// body names it, or names another context, or calls a package function
+// whose body does so, transitively. A context's successors are the
+// contexts its build reaches without crossing another context; one on a
+// cycle of that graph is reported at its name. A capability method's
+// providers are not followed here, so the rule reports a subset.
+func ContextCycles(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
+	let mut ctxs = []dense.ID[store.PNode]{}
+	let mut bodies = []dense.ID[syntax.Node]{}
+	let mut fileOf = []int{}
+	for f, file in files {
+		let p = file.Parsed
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.ContextDecl as cd:
+				ctxs = ctxs.Append(bind.PNodeOf(ps, f, cd.Name))
+				bodies = bodies.Append(cd.Body)
+				fileOf = fileOf.Append(f)
+			case _:
+			}
+		}
+	}
+	if ctxs.Len() == 0 {
+		return []Diag{}
+	}
+	let mut succ = [][]int{}
+	for i in 0..ctxs.Len() {
+		let c = overlapCtx{p: files[fileOf[i]].Parsed, f: fileOf[i], u: u, ps: ps, files: files}
+		let seen = []dense.ID[store.PNode]{}
+		let (r, _) = reached(c, ctxs, bodies[i], seen, []int{})
+		succ = succ.Append(r)
+	}
+	let mut out = []Diag{}
+	for i in 0..ctxs.Len() {
+		if !reachesSelf(succ, i) {
+			continue
+		}
+		let (f, row) = bind.RowOf(ps, ctxs[i])
+		let p = files[f].Parsed
+		let n = syntax.NodeAt(p.Tree, row)
+		let name = textAt(p, n)
+		let at = syntax.NodePos(p, n)
+		out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, n) - at, Code: CodeType, Message: "context \(name) can reach itself while it is built (a with or an embedding of \(name) through its providers); a context's build may not enter itself (rows.md, Context 5)"})
+	}
+	out
+}
+
+func reachesSelf(succ [][]int, i int) bool {
+	let mut todo = succ[i]
+	let mut seen = []int{}
+	for todo.Len() > 0 {
+		let v = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if v == i {
+			return true
+		}
+		if slices.Contains(seen, v) {
+			continue
+		}
+		seen = seen.Append(v)
+		todo = todo.Concat(succ[v])
+	}
+	false
+}
+
+func reached(c overlapCtx, ctxs []dense.ID[store.PNode], x dense.ID[syntax.Node], seen []dense.ID[store.PNode], acc []int) ([]int, []dense.ID[store.PNode]) {
+	let mut out = acc
+	if syntax.KindOf(c.p.Tree, x) == syntax.KIdent {
+		match ovDeclOf(c, x) {
+		case option.Some{Value: d}:
+			for j, w in ctxs {
+				if w == d {
+					return (if slices.Contains(out, j) { out } else { out.Append(j) }, seen)
+				}
+			}
+			if slices.Contains(seen, d) {
+				return (out, seen)
+			}
+			match parentNode(c, d) {
+			case option.Some{Value: up}:
+				let (q, ux) = nodeOf(c, up)
+				let (fq, _) = bind.RowOf(c.ps, up)
+				match syntax.ViewOf(q.Tree, ux) {
+				case syntax.FuncDecl as fd:
+					match dense.Unpack(fd.Body) {
+					case option.Some{Value: b}:
+						let cq = overlapCtx{p: q, f: fq, u: c.u, ps: c.ps, files: c.files}
+						return reached(cq, ctxs, b, seen.Append(d), out)
+					case option.None:
+					}
+				case _:
+				}
+			case option.None:
+			}
+		case option.None:
+		}
+		return (out, seen)
+	}
+	let mut sn = seen
+	for ch in syntax.Children(c.p.Tree, x, []uint32{}) {
+		let (o, s2) = reached(c, ctxs, syntax.NodeAt(c.p.Tree, int(ch)), sn, out)
+		out = o
+		sn = s2
+	}
+	(out, sn)
+}

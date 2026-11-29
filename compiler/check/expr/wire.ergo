@@ -29,6 +29,9 @@ func isBuiltin(k Pkg, t Typer, fun dense.ID[syntax.Node], word string) bool {
 	case bind.Outside:
 		let p = k.Parsed[t.file]
 		syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == word
+	case bind.NotUse:
+		let p = k.Parsed[t.file]
+		word == "wired" && syntax.TokText(p, syntax.TokStartingAt(p, syntax.NodePos(p, fun))) == word
 	case _:
 		false
 	}
