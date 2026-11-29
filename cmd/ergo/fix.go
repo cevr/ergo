@@ -120,7 +120,7 @@ func fixCommand(args []string) error {
 		return usageError{message: fixUsage}
 	}
 	if len(paths) == 0 && stdRoot == "" {
-		paths = []string{"."}
+		paths = []string{defaultTargetFor("fix")}
 	}
 	write := !check && !dry
 	if comments {
@@ -233,7 +233,7 @@ func fixCommand(args []string) error {
 		defer proofs.report(os.Stderr, "fix")
 	}
 	rep := fixReport{Changed: []fix.Change{}, Remaining: []fix.Diagnostic{}}
-	targetPaths := expandFixTargets(paths, withLint)
+	targetPaths := expandFixTargets(lawPaths, withLint)
 	seenChanged := map[string]bool{}
 	seenLinted := map[fix.Linted]bool{}
 	for _, path := range targetPaths {
@@ -343,6 +343,16 @@ func expandFixTargets(paths []string, withLint bool) []string {
 		}
 	}
 	for _, path := range paths {
+		if recursivePattern(path) {
+			// DIR/... is every package DiscoverPackages selects there:
+			// at a workspace root, every member's.
+			if targets, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(path))); err == nil {
+				for _, tgt := range targets {
+					add(tgt.Dir)
+				}
+			}
+			continue
+		}
 		if fixProgram(path) {
 			add(path)
 			continue
