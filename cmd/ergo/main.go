@@ -30,6 +30,7 @@ import (
 	"ergo.local/prototype/internal/sketchfront"
 	sourcefile "ergo.local/prototype/internal/source"
 	"ergo.local/prototype/internal/stage"
+	"ergo.local/prototype/internal/store"
 )
 
 func main() {
@@ -42,6 +43,11 @@ func main() {
 		producer.Remember(root)
 		// The checked std snapshot lives beside the emission cache (CHK1b).
 		sketchfront.UseStdCache(root)
+	}
+	// The store's one over-cap report (internal/store) is a JSON object
+	// when the command's own report is JSON.
+	if slices.Contains(os.Args[1:], "--json") {
+		store.ReportJSON()
 	}
 	args, profCfg, err := extractProfileConfig(os.Args[1:], os.Getenv)
 	if err != nil {
