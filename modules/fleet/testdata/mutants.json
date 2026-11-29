@@ -144,6 +144,30 @@
       "to": "r.Last > 0 && r.Last >= 4",
       "rule": "The reference log restarts before every frame is in its file, which SQLite never does: the shipped cursor's log is gone under it and the law's tails are Restarted (law TailShipsEveryCommitAcrossRestarts). That the reference's restart is SQLite's (salt1 one more, after a full checkpoint) is checked once against SQLite itself: examples/fleet case restart, whose first line folds every tail of 61 commits across 6 restarts and compares it with the database file, and whose checkpointed cursor would be Restarted had SQLite's salt1 not risen by one.",
       "anchor": {"tests": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]}, "killers": ["modules/fleet/wal:law:TailShipsEveryCommitAcrossRestarts"]
+    },
+    {
+      "name": "fleet-route-forward-replays-after-timeout", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/forward.ergo", "decl": "OnDeadline",
+      "from": "\t\treturn Ends{Outcome: Unknown{Owner: v.To}}",
+      "to": "\t\treturn Again",
+      "rule": "The model's ReplayAfterTimeout: a forward unanswered at its owner's lapsed lease is routed again instead of ending Unknown, so a write the dead owner put is applied again by the next owner (law AppliedAtMostOnce over the seeded walk, which takes OnDeadline as Forward does). The type rule (testdata/replay, gate.sh) stops a second send of the same Request; this mutant is the value-level replay the type cannot see. Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce"]
+    },
+    {
+      "name": "fleet-route-stale-route-kept", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/route.ergo", "decl": "Lapsed",
+      "from": "\t\t(v, true)",
+      "to": "\t\t(v, false)",
+      "rule": "The model's StaleRouteKept: a route is kept past its owner's lease deadline, so a forward to a dead owner waits for ever and its client gets no outcome (law AnsweredOrRefused: the drain ends with the request held), and the cell never moves to a live ingress (examples/fleet case route, b's cells).",
+      "anchor": {"tests": ["modules/fleet/route:law:AnsweredOrRefused"]}, "killers": ["modules/fleet/route:law:AnsweredOrRefused", "examples/fleet:case:route"]
+    },
+    {
+      "name": "fleet-route-dedupe-not-durable", "origin": "wf10 FLEET-ROUTE",
+      "file": "modules/fleet/route/route.ergo", "decl": "Restored",
+      "from": "\tfor id in base.Ids {",
+      "to": "\tfor id in []string{} {",
+      "rule": "The model's DedupeInMemory: the applied-ids set is not restored from the cell's chain, so a cell's next owner applies again an idempotent request its last owner applied (law AppliedAtMostOnce; examples/fleet case route sends b's requests again after b's cells move: applies per id 2).",
+      "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce", "examples/fleet:case:route"]
     }
   ]
 }
