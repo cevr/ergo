@@ -1,9 +1,10 @@
 import ergo.dev/fluid/look
 import ergo.dev/fluid/token
+import ergo.dev/fluid/web
 import option
+import slices
 import strconv
 import strings
-import ergo.dev/fluid/web
 
 // Tint is a colour resolved for one scheme: a shade, a blend of two (color-mix), or clear.
 // Nothing in it names a token: each token was looked up in the theme for the scheme.
@@ -203,20 +204,11 @@ func rules(sheet string) []cssRule {
 func cssResolve(rs []cssRule, classes []string, state string) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for r in rs {
-		if (r.State == "" || r.State == state) && slicesHas(classes, r.Class) {
+		if (r.State == "" || r.State == state) && slices.Contains(classes, r.Class) {
 			out[r.Prop] = r.Value
 		}
 	}
 	out
-}
-
-func slicesHas(xs []string, x string) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
 }
 
 // rootVars is the tokens' custom properties: name to value.

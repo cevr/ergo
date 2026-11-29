@@ -166,20 +166,12 @@ func callerForHeader(defaultUser string, hdr []http.Field) board.Caller {
 	}
 }
 
-func jsonResponse(status int, body string) http.Response {
-	http.Response{
-		Status: status,
-		Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
-		Body:   body,
-	}
-}
-
 func dispatchRequest(s Server, req http.Request) http.Response needs http.Streaming {
 	if req.Path == "/healthz" && req.Method == "GET" {
 		if WriterActive(s.writer) {
-			return jsonResponse(200, "{\"ok\":true}")
+			return http.JSON(200, "{\"ok\":true}")
 		}
-		return jsonResponse(503, "{\"ok\":false}")
+		return http.JSON(503, "{\"ok\":false}")
 	}
 	if req.Path == "/mcp" {
 		let opts = httpmcp.Options{
@@ -203,7 +195,7 @@ func dispatchRequest(s Server, req http.Request) http.Response needs http.Stream
 			}
 		})
 	}
-	jsonResponse(404, "{\"error\":\"not_found\"}")
+	http.JSON(404, "{\"error\":\"not_found\"}")
 }
 
 // HandleHTTP serves one HTTP request (/healthz, /mcp, /rpc) inside a
@@ -220,11 +212,11 @@ func HandleHTTP(s Server, req http.Request) http.Response needs time.Scheduler {
 		}
 	}) catch {
 	case process.OverSteps:
-		jsonResponse(429, "{\"_tag\":\"RateLimited\",\"reason\":\"step_budget_exceeded\"}")
+		http.JSON(429, "{\"_tag\":\"RateLimited\",\"reason\":\"step_budget_exceeded\"}")
 	case process.OverTime:
-		jsonResponse(504, "{\"_tag\":\"Timeout\",\"reason\":\"request_timeout\"}")
+		http.JSON(504, "{\"_tag\":\"Timeout\",\"reason\":\"request_timeout\"}")
 	case process.Crashed:
-		jsonResponse(500, "{\"_tag\":\"InternalError\",\"reason\":\"request_crashed\"}")
+		http.JSON(500, "{\"_tag\":\"InternalError\",\"reason\":\"request_crashed\"}")
 	}
 }
 

@@ -13,6 +13,7 @@
 import github.com/cevr/ergo/modules/clientgen/smithy
 import json
 import option
+import slices
 import strconv
 import strings
 
@@ -82,7 +83,7 @@ func PlanOf(m smithy.Model, p Provider) Plan fails Refused {
 			structs = named(structs, f.Ty, false)
 		}
 		for e in op.Errors {
-			errors = once(errors, e)
+			errors = slices.AppendUnique(errors, e)
 		}
 		ops = ops.Append(op)
 	}
@@ -125,9 +126,9 @@ func PlanOf(m smithy.Model, p Provider) Plan fails Refused {
 func named(xs []string, t Ty, enum bool) []string {
 	match t {
 	case TEnum{name}:
-		if enum { once(xs, name) } else { xs }
+		if enum { slices.AppendUnique(xs, name) } else { xs }
 	case TStruct{name}:
-		if enum { xs } else { once(xs, name) }
+		if enum { xs } else { slices.AppendUnique(xs, name) }
 	case TList as l:
 		named(xs, l.Of, enum)
 	case TString, TInt, TBool, TTime, TMap, TBlob:
@@ -170,15 +171,6 @@ func indexOf(m smithy.Model) Map[string, smithy.Shape] {
 		out[s.Id] = s
 	}
 	out
-}
-
-func once(xs []string, x string) []string {
-	for y in xs {
-		if y == x {
-			return xs
-		}
-	}
-	xs.Append(x)
 }
 
 // local is a shape id's name (`ns#Name` -> `Name`).
