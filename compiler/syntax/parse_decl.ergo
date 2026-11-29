@@ -813,13 +813,28 @@ func parseMachineType(p mut parser) uint32 {
 			errorf(p, "a machine's entries come before its laws")
 		}
 		let at = p.i
+		if isWord(p, "fair") {
+			// `fair weak V` or `fair strong V` (X-LIVE): an entry named
+			// fair, its strength the token after the name, its value the
+			// signal's variant.
+			next(p)
+			if !isWord(p, "weak") && !isWord(p, "strong") {
+				expected(p, "expected weak or strong after fair, found ")
+			}
+			next(p)
+			pushW(&p.t, row(&p.t, KMachineEntry, uint32(at), parseIdent(p), doc))
+			if !got(p, Comma) {
+				break
+			}
+			continue
+		}
 		let isInitial = isWord(p, "initial")
 		let isStep = isWord(p, "step")
 		let isAfter = isWord(p, "after")
 		let isWork = isWord(p, "work")
 		let isExit = isWord(p, "exit")
 		if !(isInitial || isStep || isAfter || isWork || isExit) {
-			expected(p, "expected initial, step, after, work or exit, found ")
+			expected(p, "expected initial, step, after, work, exit or fair, found ")
 			break
 		}
 		if (isInitial && initial) || (isStep && step) || (isAfter && after) || (isWork && work) || (isExit && exit) {
@@ -871,8 +886,8 @@ func parseMachineLaw(p mut parser, doc uint32) uint32 {
 	if isWord(p, "never") {
 		never = someTok(p.i)
 		next(p)
-		if !isWord(p, "reaches") {
-			expected(p, "expected reaches after never, found ")
+		if !isWord(p, "reaches") && !isWord(p, "leadsto") {
+			expected(p, "expected reaches or leadsto after never, found ")
 		}
 	}
 	let word = p.i
@@ -884,16 +899,22 @@ func parseMachineLaw(p mut parser, doc uint32) uint32 {
 	if isWord(p, "reaches") {
 		next(p)
 		pushW(&p.t, parseIdent(p))
+	} else if isWord(p, "leadsto") {
+		// `leadsto p q` (X-LIVE): the predicate p, then q as the target.
+		invariant = true
+		next(p)
+		pred = some(parseIdent(p))
+		pushW(&p.t, parseIdent(p))
 	} else if isWord(p, "always") || isWord(p, "sometimes") {
 		if never != none {
-			expected(p, "expected reaches after never, found ")
+			expected(p, "expected reaches or leadsto after never, found ")
 		}
 		invariant = true
 		next(p)
 		pred = some(parseIdent(p))
 	} else if isWord(p, "path") {
 		if never != none {
-			expected(p, "expected reaches after never, found ")
+			expected(p, "expected reaches or leadsto after never, found ")
 		}
 		path = true
 		next(p)
@@ -906,7 +927,7 @@ func parseMachineLaw(p mut parser, doc uint32) uint32 {
 		}
 		rbrack = someTok(want(p, RBrack))
 	} else {
-		expected(p, "expected (, reaches, never reaches, path, always or sometimes after a machine law's name, found ")
+		expected(p, "expected (, reaches, never reaches, path, always, sometimes, leadsto or never leadsto after a machine law's name, found ")
 	}
 	let r = mkLawReach(&p.t, m, never, word, path, lbrack, rbrack, invariant, pred)
 	mkLawDecl(&p.t, mark(p.t), doc, lawTok, name, none, none, none, some(r), uint32(0), none, none, none)

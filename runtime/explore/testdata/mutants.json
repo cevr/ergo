@@ -148,6 +148,44 @@
       "to": "\treturn Replay(g, start, signals[:max(0, len(signals)-1)])\n}",
       "rule": "A materialized frontier state replays every signal of its shortest run, and agrees with the retained-state reference.",
       "killers": ["runtime/explore:TestSearchAgreesWithReference"]
+    },
+    {
+      "name": "xlive-weak-never-rejects",
+      "origin": "wf10 X-LIVE",
+      "file": "runtime/explore/live.go",
+      "from": "\t\tif f == Weak && everywhere {",
+      "to": "\t\tif f == Weak && everywhere && false {",
+      "rule": "Leadsto: a component where a weakly fair signal is enabled at every state and sent at none holds no fair run.",
+      "killers": ["runtime/explore:TestLeadstoAgreesWithReference"]
+    },
+    {
+      "name": "xlive-cycle-skips-strong",
+      "origin": "wf10 X-LIVE",
+      "file": "runtime/explore/live.go",
+      "from": "\t\tcase Strong:\n\t\t\tsend(sig)\n",
+      "to": "\t\tcase Strong:\n\t\t\t_ = send\n",
+      "rule": "Leadsto: the lasso's cycle sends each strongly fair signal sent inside its component, so the printed run is fair.",
+      "killers": ["runtime/explore:TestLeadstoAgreesWithReference"]
+    },
+    {
+      "name": "xlive-strong-never-drops",
+      "origin": "wf10 X-LIVE",
+      "file": "runtime/explore/live.go",
+      "from": "\t\t\t\t\tdrop[v] = true\n",
+      "to": "\t\t\t\t\t_ = v\n",
+      "rule": "Leadsto: the states that enable a strongly fair signal never sent inside a component are left out and the rest searched again.",
+      "killers": ["runtime/explore:TestLeadstoAgreesWithReference"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "xlive-stem-not-shortest",
+      "origin": "wf10 X-LIVE",
+      "file": "runtime/explore/live.go",
+      "from": "\t\tif lg.p[i] && !lg.q[i] && back[i] {\n\t\t\tat = i\n\t\t\tbreak\n\t\t}",
+      "to": "\t\tif lg.p[i] && !lg.q[i] && back[i] {\n\t\t\tat = i\n\t\t}",
+      "rule": "Leadsto: the lasso's stem is a shortest run to a state where p holds and q does not, from which a fair cycle avoids q.",
+      "killers": ["runtime/explore:TestLeadstoAgreesWithReference"],
+      "gap": "not-run-crunch"
     }
   ]
 }

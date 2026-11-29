@@ -1309,6 +1309,13 @@ type Law struct {
 	// p`; X2): a pure package function from the machine's state to bool.
 	// nil when the law has none or the predicate was refused.
 	Pred *Func
+	// To is the predicate q of a liveness law (`leadsto p q`, X-LIVE),
+	// whose p is Pred; nil for any other law or when q was refused.
+	To *Func
+	// Fair is the fairness of each variant of the machine's signal that
+	// the machine declares fair (`fair weak V`, X-LIVE), set for a
+	// liveness law.
+	Fair map[*TypeName]string
 	// FuncsRewrite is the checked form of a rewrite over function
 	// parameters (funcrewrite.go, FuncRewrite.OverFuncs), nil for any
 	// other law; FuncRewrite is then nil.

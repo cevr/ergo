@@ -459,6 +459,10 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 		opt(w, v.When)
 	case syntax.MachineEntry as v:
 		op(w, v.Name)
+		if tokText(w.p, v.Name) == "fair" {
+			// fair weak V (X-LIVE): the strength is the token after the name.
+			op(w, v.Name+1)
+		}
 		enc(w, v.Value)
 	case syntax.CatchArm as v:
 		has(w, v.Case)

@@ -291,6 +291,9 @@ type checker struct {
 	// lawPreds are the invariant laws whose predicate checkLawPreds judges
 	// pure once the footprints are known (machinelaw.go).
 	lawPreds []*Law
+	// fairs memoizes fairOf: each machine's fairness, its entries checked
+	// once (machinelaw.go).
+	fairs map[*TypeName]map[*TypeName]string
 	// withSites are the with sites the reporting pass recorded, inner
 	// before outer, for the context ownership pass (withown.go).
 	withSites []withSite
