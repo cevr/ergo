@@ -35,6 +35,7 @@ toolchain/pin/lock merge=ergo-derived
 internal/sketchfront/stdsnap/std.snap merge=ergo-derived
 **/ergo.laws merge=ergo-derived
 **/expected-skips merge=ergo-derived
+examples/atlas/cmd/atlas/commands_gen.ergo merge=ergo-derived
 # derived: the IR compiler patch and its lock digest are made from the
 # patch's source tree toolchain/ir/_go (PATCH-MERGE), which merges as
 # text, by `go run ./scripts/irport -write`, the first step of the
