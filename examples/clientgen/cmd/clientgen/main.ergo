@@ -39,16 +39,7 @@ let providers = Map[string, emit.Provider]{
 		Runtime:     "github.com/cevr/ergo/modules/aws/aws",
 		RuntimeName: "aws",
 		Service:     "S3",
-		Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject"},
-	},
-	// s3-list adds ListObjectsV2, which emit refuses until the XML wire
-	// rules (G4) let it read the listing's body.
-	"s3-list": emit.Provider{
-		Package:     "s3",
-		Runtime:     "github.com/cevr/ergo/modules/aws/aws",
-		RuntimeName: "aws",
-		Service:     "S3",
-		Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#ListObjectsV2"},
+		Operations:  []string{"com.amazonaws.s3#HeadObject", "com.amazonaws.s3#GetObject", "com.amazonaws.s3#PutObject", "com.amazonaws.s3#DeleteObject", "com.amazonaws.s3#ListObjectsV2"},
 	},
 }
 

@@ -1,5 +1,5 @@
 // Handler: S3's REST protocol in front of a Memory, as much of it as the
-// four operations use. It reads a request the way S3 does (the bucket and
+// five operations use. It reads a request the way S3 does (the bucket and
 // key from the escaped path, a greedy key's "/" kept; x-amz-meta-*,
 // Content-Type, x-amz-storage-class, If-None-Match, If-Match and Range
 // from the headers) and writes the answer S3 writes: the object's
@@ -11,6 +11,7 @@ import github.com/cevr/ergo/modules/aws/aws
 import github.com/cevr/ergo/modules/aws/s3
 import http
 import option
+import strconv
 import strings
 import sync
 import time
@@ -34,6 +35,9 @@ func answer(m Memory, r http.Request) http.Response {
 			return failure(r.Method, 500, "InternalError", "", "")
 		}
 		return http.Response{Status: 200, Header: objectHeader(o.LastModified, o.ContentLength, o.ETag, o.ContentType, o.Metadata, o.StorageClass), Body: ""}
+	}
+	if r.Method == "GET" && key == "" && http.Header(r.Query, "list-type") == (option.Some[string]{"2"}) {
+		return list(m, bucket, r)
 	}
 	if r.Method == "GET" {
 		let body = sync.NewRef[string]("")
@@ -76,6 +80,38 @@ func answer(m Memory, r http.Request) http.Response {
 		return http.Response{Status: 204, Header: []http.Field{}, Body: ""}
 	}
 	failure(r.Method, 405, "MethodNotAllowed", "The specified method is not allowed against this resource.", "")
+}
+
+// list answers ListObjectsV2 (GET /bucket?list-type=2): its query read as
+// S3 reads it, the listing written as S3 writes it.
+func list(m Memory, bucket string, r http.Request) http.Response {
+	let q = r.Query
+	let max = match http.Header(q, "max-keys") {
+	case option.Some{v}:
+		let n = strconv.Atoi(v) catch {
+		case _:
+			return failure(r.Method, 400, "InvalidArgument", "Provided max-keys not an integer or within integer range", "")
+		}
+		option.Some[int]{n}
+	case option.None:
+		option.None
+	}
+	let req = s3.ListObjectsV2Request{
+		..s3.NewListObjectsV2Request(bucket),
+		Prefix:            http.Header(q, "prefix"),
+		Delimiter:         http.Header(q, "delimiter"),
+		MaxKeys:           max,
+		ContinuationToken: http.Header(q, "continuation-token"),
+		StartAfter:        http.Header(q, "start-after"),
+		EncodingType:      http.Header(q, "encoding-type").Map(func(_ string) s3.EncodingType { s3.EncodingTypeUrl }),
+	}
+	let out = m.ListObjectsV2(req) catch {
+	case aws.Failed as e:
+		return failure(r.Method, e.Status, e.Code, e.Message, "")
+	case s3.NoSuchBucket, aws.Malformed, http.RequestFailed:
+		return failure(r.Method, 500, "InternalError", "", "")
+	}
+	http.Response{Status: 200, Header: []http.Field{http.Field{Name: "Content-Type", Value: "application/xml"}}, Body: s3.EncodeListObjectsV2Output(out)}
 }
 
 // target is the bucket and key of an escaped path /bucket/key..., each
