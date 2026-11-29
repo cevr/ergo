@@ -175,6 +175,30 @@ func FailSource(k int) (string, Exit) {
 	(src, Exit{Status: 0, Stderr: ""})
 }
 
+// Mains are the corpus kinds whose program is one package with a func
+// main: "main" (an empty row, which ends normally or with a defect) and
+// "fail" (FailSource's failure row).
+func Mains() []string { []string{"main", "fail"} }
+
+// MainSource is the seeded func main() of seed k: it indexes a slice of
+// three and divides, so a seed ends normally, with an index defect or
+// with a division defect.
+func MainSource(k int) string {
+	let i = k%6 - 1
+	let d = (k / 6) % 4
+	let n = (k*11)%90 - 45
+	"func at(xs []int, i int) int {\n\txs[i]\n}\n\nfunc div(a int, b int) int {\n\ta / b\n}\n\nfunc main() {\n\tlet xs = []int{\(n), \(n + 1), \(n * 2)}\n\tlet v = at(xs, \(i))\n\tif div(v, \(d)) == 12345 {\n\t\treturn\n\t}\n}\n"
+}
+
+// MainKindSource is the source of a kind of Mains for seed k.
+func MainKindSource(kind string, k int) string {
+	if kind == "main" {
+		return MainSource(k)
+	}
+	let (src, _) = FailSource(k)
+	src
+}
+
 // Program is the seeded program of a kind of Programs for seed k.
 func Program(kind string, k int) []Package { importsProgram(k) }
 

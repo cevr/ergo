@@ -38,6 +38,9 @@ type fnCtx {
 	labels Map[int, uint32],
 	strSym []uint32,
 	strs   []string,
+	div    uint32,
+	index  uint32,
+	oom    uint32,
 }
 
 func kindName(k int) string {
@@ -307,12 +310,12 @@ func slotKind(c fnCtx, s int) int {
 	c.p.Types[c.f.Slots[s]].Kind
 }
 
-func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool) {
+func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool, defect uint32) {
 	let ok = objfmt.NewLabel(a)
 	let done = objfmt.NewLabel(a)
 	objfmt.CmpImm32(a, rcx, 0)
 	objfmt.Jne(a, ok)
-	trap(a)
+	objfmt.CallSym(a, defect)
 	objfmt.BindLabel(a, ok)
 	if signed {
 		let normal = objfmt.NewLabel(a)
@@ -375,7 +378,7 @@ func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails NotLower
 		raw(a, []uint32{uint32(0x48), uint32(0xF7), uint32(0xD1)})
 		aluRR(a, uint32(0x21), rax, rcx)
 	} else if x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem {
-		emitDivRem(a, x.Kind == nativeobj.ADiv, signed)
+		emitDivRem(a, x.Kind == nativeobj.ADiv, signed, c.div)
 	} else if x.Kind == nativeobj.AShl || x.Kind == nativeobj.AShr {
 		emitShift(a, x.Kind == nativeobj.AShl, signed)
 	} else {
@@ -615,7 +618,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			let ok = objfmt.NewLabel(a)
 			objfmt.CmpImm32(a, rax, 0)
 			objfmt.Jne(a, ok)
-			trap(a)
+			objfmt.CallSym(a, c.oom)
 			objfmt.BindLabel(a, ok)
 			for i, e in x.Elems {
 				loadWord(a, c.fr, e, 0, rcx)
@@ -646,7 +649,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			let ok = objfmt.NewLabel(a)
 			objfmt.CmpImm32(a, rax, 0)
 			objfmt.Jne(a, ok)
-			trap(a)
+			objfmt.CallSym(a, c.oom)
 			objfmt.BindLabel(a, ok)
 			for w in 0..n {
 				loadWord(a, c.fr, x.Src, w, rcx)
@@ -681,7 +684,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		loadWord(a, c.fr, x.Slice, 1, rcx)
 		objfmt.CmpRR(a, rax, rcx)
 		objfmt.Jcc(a, uint8(0x2), ok)
-		trap(a)
+		defectIndex(a, c.index)
 		objfmt.BindLabel(a, ok)
 		loadWord(a, c.fr, x.Slice, 0, rcx)
 		raw(a, []uint32{uint32(0x48), uint32(0x8B), uint32(0x04), uint32(0xC1)})
@@ -709,7 +712,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		loadWord(a, c.fr, x.Str, 1, rcx)
 		objfmt.CmpRR(a, rax, rcx)
 		objfmt.Jcc(a, uint8(0x2), ok)
-		trap(a)
+		defectIndex(a, c.index)
 		objfmt.BindLabel(a, ok)
 		loadWord(a, c.fr, x.Str, 0, rcx)
 		objfmt.AddRR(a, rax, rcx)
@@ -763,8 +766,10 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		storeWord(a, c.fr, x.Dst, 0, rax)
 	case nativeobj.UnionData as x:
 		copyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])
-	case nativeobj.Trap:
-		trap(a)
+	case nativeobj.Trap as x:
+		writeConst(a, o, 2, "panic: "+x.Why+"\n")
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
 	case _:
 		return refuse("lower", opName(op), "op not lowered yet")
 	}
@@ -838,7 +843,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 		}
 	}
-	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}}
+	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym)}
 	objfmt.Prologue(&a, uint32(fr.size))
 	let sret = fr.sretOff > 0
 	if sret {
@@ -907,6 +912,7 @@ func LowerPackage(p nativeobj.Package) objfmt.Object fails NotLowered {
 	for f in p.Funcs {
 		try lowerFunc(&o, p, f)
 	}
+	try emitDefects(&o)
 	bindLocalCalls(&o)
 	o
 }

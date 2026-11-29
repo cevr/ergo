@@ -4,6 +4,22 @@ import slices
 
 let writeIntSym = "ergo.entry.writeint"
 
+// DivDefectSym, IndexDefectSym and OOMDefectSym are the routines each
+// object holds that report a defect as the Go route does (runtime/v1
+// report: "panic: " and Go's runtime error text, or Go's fatal error for
+// memory) on fd 2 and exit with DefectStatus.
+let DivDefectSym = "ergo.defect.div"
+
+let IndexDefectSym = "ergo.defect.index"
+
+let OOMDefectSym = "ergo.defect.oom"
+
+// DefectStatus is the exit status of a defect, the Go route's.
+let DefectStatus = 2
+
+// ExitSym is compiler/nativert's process exit.
+let ExitSym = "ergo_sys_exit"
+
 func fnv32(s string) int {
 	let mut h = 2166136261
 	for i in 0..s.Len() {
@@ -97,6 +113,60 @@ func emitWriteInt(o mut objfmt.Object) fails NotLowered {
 	}
 }
 
+func defectIndex(a mut objfmt.Amd64Asm, sym uint32) {
+	objfmt.MovRR(a, objfmt.X64Rdi, rax)
+	objfmt.MovRR(a, objfmt.X64Rsi, rcx)
+	objfmt.CallSym(a, sym)
+}
+
+func exitDefect(a mut objfmt.Amd64Asm, o mut objfmt.Object) {
+	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
+}
+
+func emitRoutine(o mut objfmt.Object, name string, a mut objfmt.Amd64Asm) fails NotLowered {
+	let _ = objfmt.EmitAmd64Func(o, name, objfmt.BindLocal, a) catch {
+	case objfmt.UndefinedLabel as u:
+		return refuse("lower", "Label", "unbound label \(u.Label)")
+	}
+}
+
+func emitDefects(o mut objfmt.Object) fails NotLowered {
+	try emitWriteInt(o)
+	let mut d = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&d, uint32(0))
+	writeConst(&d, o, 2, "panic: runtime error: integer divide by zero\n")
+	exitDefect(&d, o)
+	try emitRoutine(o, DivDefectSym, &d)
+	let mut m = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&m, uint32(0))
+	writeConst(&m, o, 2, "fatal error: runtime: out of memory\n")
+	exitDefect(&m, o)
+	try emitRoutine(o, OOMDefectSym, &m)
+	let mut x = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&x, uint32(16))
+	objfmt.StoreMem(&x, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	writeConst(&x, o, 2, "panic: runtime error: index out of range [")
+	objfmt.LoadMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -8)
+	objfmt.MovImm64(&x, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&x, objfmt.EnsureUndefSym(o, writeIntSym))
+	let neg = objfmt.NewLabel(&x)
+	objfmt.LoadMem(&x, rax, objfmt.X64Rbp, -8)
+	objfmt.CmpImm32(&x, rax, 0)
+	objfmt.Jl(&x, neg)
+	writeConst(&x, o, 2, "] with length ")
+	objfmt.LoadMem(&x, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	objfmt.MovImm64(&x, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(&x, objfmt.EnsureUndefSym(o, writeIntSym))
+	writeConst(&x, o, 2, "\n")
+	exitDefect(&x, o)
+	objfmt.BindLabel(&x, neg)
+	writeConst(&x, o, 2, "]\n")
+	exitDefect(&x, o)
+	try emitRoutine(o, IndexDefectSym, &x)
+}
+
 func writeField(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, t int, field int) fails NotLowered {
 	let w = try fieldWord(p, t, field)
 	let k = p.Types[p.Types[t].Fields[field].Type].Kind
@@ -118,7 +188,6 @@ func exitWith(a mut objfmt.Amd64Asm, status int) {
 }
 
 func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32) fails NotLowered {
-	try emitWriteInt(o)
 	objfmt.Prologue(a, uint32(16))
 	objfmt.CallSym(a, mainSym)
 	let failed = objfmt.NewLabel(a)
