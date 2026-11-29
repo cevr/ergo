@@ -1,6 +1,7 @@
 // Table and the generated registries that the laws and tests of resolve
 // run over.
 
+import math
 import option
 import semver
 import slices
@@ -175,12 +176,7 @@ func NameOf(n int) string {
 
 // Few is v with each part 0 to 2, so that generated constraints meet.
 func Few(v semver.Version) semver.Version {
-	semver.Version{Major: small(v.Major), Minor: small(v.Minor), Patch: small(v.Patch), Pre: []string{}, Build: []string{}}
-}
-
-func small(n int) int {
-	let m = n % 3
-	if m < 0 { -m } else { m }
+	semver.Version{Major: math.FloorMod(v.Major, 3), Minor: math.FloorMod(v.Minor, 3), Patch: math.FloorMod(v.Patch, 3), Pre: []string{}, Build: []string{}}
 }
 
 // RequirementOf is the requirement a generated need stands for.

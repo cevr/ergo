@@ -255,3 +255,38 @@ type ImportReport {
 	EventsSkipped     int,
 	MainHead          option.Option[string],
 }
+
+// Observed is what a reader sees of a run after a command: the command's
+// sequence number, its unit's status name ("none" for no unit), the
+// receipts kept, the overview's counts and main head, and the events.
+type Observed {
+	Seq           int,
+	Status        string,
+	Receipts      int,
+	UnitCount     int,
+	OpenDecisions int,
+	Landings      int,
+	Events        int,
+	MainHead      option.Option[string],
+}
+
+// ObservedOf is the Observed of unit u, receipts, seq, the overview sum
+// and evTotal events.
+func ObservedOf(u option.Option[Unit], receipts int, seq int, sum RunOverview, evTotal int) Observed {
+	let status = match u {
+	case option.Some[Unit] as found:
+		UnitStatusName(found.Value.Status)
+	case option.None:
+		"none"
+	}
+	Observed{
+		Seq:           seq,
+		Status:        status,
+		Receipts:      receipts,
+		UnitCount:     sum.TotalUnits,
+		OpenDecisions: sum.OpenDecisions,
+		Landings:      sum.RecentLandings.Len(),
+		Events:        evTotal,
+		MainHead:      sum.MainHead,
+	}
+}

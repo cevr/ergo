@@ -7,13 +7,14 @@
 
 import github.com/cevr/ergo/modules/infra
 import option
+import testing
 
 // World is what the runs share: the cloud, a store per kind, the lock,
 // and the fuse every call goes through.
-type World { cloud Cloud, dirs State[DirProps], files State[FileProps], lock Lock, fuse Fuse }
+type World { cloud Cloud, dirs State[DirProps], files State[FileProps], lock Lock, fuse testing.Fuse }
 
 func newWorld() World {
-	let fuse = NewFuse()
+	let fuse = testing.NewFuse()
 	World{cloud: NewCloud(fuse), dirs: NewState[DirProps](fuse), files: NewState[FileProps](fuse), lock: NewLock(), fuse: fuse}
 }
 
@@ -229,20 +230,20 @@ func Applies(runs []int, crashes []int) bool {
 	for i, n in runs {
 		let want = wantOf(n)
 		let holder = if i%2 == 0 { "r1" } else { "r2" }
-		Arm(w.fuse, 0, false)
+		testing.Arm(w.fuse, 0, false)
 		match run(w, infra.Planning, holder, want) {
 		case Finished:
 		case Crashed, Locked:
 			return false
 		}
-		if !Armed(w.fuse) {
+		if !testing.Armed(w.fuse) {
 			return false
 		}
-		Arm(w.fuse, -1, false)
+		testing.Arm(w.fuse, -1, false)
 		if i < crashes.Len() {
 			let k = ((crashes[i] % 40) + 40) % 40
 			if k < 30 {
-				Arm(w.fuse, k, ((crashes[i]/40)%2+2)%2 == 1)
+				testing.Arm(w.fuse, k, ((crashes[i]/40)%2+2)%2 == 1)
 			}
 		}
 		let mut ran = run(w, infra.Applying, holder, want)
@@ -263,7 +264,7 @@ func Applies(runs []int, crashes []int) bool {
 				return false
 			}
 		}
-		Arm(w.fuse, -1, false)
+		testing.Arm(w.fuse, -1, false)
 		if !noOrphan(w) || !liveIsTrue(w) {
 			return false
 		}

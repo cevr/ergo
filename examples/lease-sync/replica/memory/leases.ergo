@@ -3,7 +3,7 @@
 // call it directly; nothing is lost and nothing waits. The Authority laws
 // run here.
 
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/lease
 import lease-sync/replica
 import lease-sync/replica/server

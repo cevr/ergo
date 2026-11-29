@@ -4,6 +4,7 @@ import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import option
+import slices
 
 // EvCommandAccepted records durable acceptance of one idempotent command ID.
 type EvCommandAccepted {
@@ -127,7 +128,7 @@ type EvBootReconciled {
 }
 
 // Event is the closed union of committed domain events persisted in Atlas stores.
-type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase
+type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped
 
 // StoredEvent pairs a committed monotonic sequence number and CommandID with its Event.
 type StoredEvent {
@@ -141,33 +142,6 @@ type ExecuteResult {
 	Seq       int,
 	Events    []Event,
 	Duplicate bool,
-}
-
-func appendUniqueThreadID(order []handle.ThreadID, id handle.ThreadID) []handle.ThreadID {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
-}
-
-func appendUniqueHandleID(order []handle.HandleID, id handle.HandleID) []handle.HandleID {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
-}
-
-func appendUniqueString(order []string, id string) []string {
-	for _, cur in order {
-		if cur == id {
-			return order
-		}
-	}
-	order.Append(id)
 }
 
 func appendUniqueRequestID(order []turn.RequestID, id turn.RequestID) []turn.RequestID {
@@ -215,7 +189,7 @@ func upsertEdge(edges []BranchEdge, edge BranchEdge) []BranchEdge {
 }
 
 func applyRegistryPut(reg handle.RegistryState, h handle.WakeHandle) handle.RegistryState {
-	let order = appendUniqueHandleID(reg.Order, h.ID)
+	let order = slices.AppendUnique(reg.Order, h.ID)
 	handle.RegistryState{
 		Handles:     reg.Handles.Put(h.ID, h),
 		Order:       order,
@@ -254,64 +228,12 @@ func applyRegistrySettle(reg handle.RegistryState, id handle.HandleID, disp hand
 }
 
 func applyWakePut(s State, rec reconcile.WakeRecord) State {
-	let order = appendUniqueString(s.WakeOrder, rec.DeliveryID)
+	let order = slices.AppendUnique(s.WakeOrder, rec.DeliveryID)
 	State{
 		..s,
 		Wakes:     s.Wakes.Put(rec.DeliveryID, rec),
 		WakeOrder: order,
 	}
-}
-
-func reconcileOneThreadTurn(cur thread.Thread, byID Map[turn.TurnID, turn.TurnState]) option.Option[thread.Thread] {
-	let curTurn = match cur.ActiveTurn {
-	case option.Some[turn.TurnState] as at:
-		at.Value
-	case option.None:
-		return option.None
-	}
-	let nextTurn = match byID.Get(curTurn.ID) {
-	case option.Some[turn.TurnState] as rt:
-		rt.Value
-	case option.None:
-		return option.None
-	}
-	if curTurn == nextTurn {
-		return option.None
-	}
-	let wasOpen = turn.IsTurnOpen(curTurn)
-	let nowOpen = turn.IsTurnOpen(nextTurn)
-	let inc = if wasOpen && !nowOpen { 1 } else { 0 }
-	let nextSess = if wasOpen && !nowOpen {
-		match cur.ActiveSession {
-		case option.Some[session.SessionRecord] as sr:
-			if sr.Value.Phase == session.SessionInTurn {
-				let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
-				case _:
-					sr.Value
-				}
-				option.Some[session.SessionRecord]{Value: ended}
-			} else {
-				cur.ActiveSession
-			}
-		case option.None:
-			cur.ActiveSession
-		}
-	} else {
-		cur.ActiveSession
-	}
-	let nextOutcome = match nextTurn.Outcome {
-	case option.Some[turn.TurnOutcome]:
-		nextTurn.Outcome
-	case option.None:
-		cur.LastTurnOutcome
-	}
-	option.Some[thread.Thread]{Value: thread.Thread{
-		..cur,
-		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
-		ActiveSession:   nextSess,
-		LastTurnOutcome: nextOutcome,
-		TurnsCompleted:  cur.TurnsCompleted + inc,
-	}}
 }
 
 func applyBootTurnReconcile(s State, reconciledTurns []turn.TurnState) State {
@@ -323,7 +245,7 @@ func applyBootTurnReconcile(s State, reconciledTurns []turn.TurnState) State {
 	for _, tid in s.ThreadOrder {
 		match threads.Get(tid) {
 		case option.Some[thread.Thread] as cur:
-			match reconcileOneThreadTurn(cur.Value, byID) {
+			match thread.ReconcileTurn(cur.Value, byID) {
 			case option.Some[thread.Thread] as updated:
 				threads = threads.Put(tid, updated.Value)
 			case option.None:
@@ -386,7 +308,7 @@ func applyBootEvent(s State, ev EvBootReconciled) State {
 	match ev.SubagentTree {
 	case option.Some[SubagentTreeSnapshot] as snap:
 		let tree = ToSubagentTree(snap.Value)
-		let order = appendUniqueThreadID(next.TreeOrder, snap.Value.RootID)
+		let order = slices.AppendUnique(next.TreeOrder, snap.Value.RootID)
 		State{..next, Trees: next.Trees.Put(snap.Value.RootID, tree), TreeOrder: order}
 	case option.None:
 		next
@@ -400,7 +322,7 @@ func applySingleEvent(s State, ev Event) State {
 		State{..s, Commands: s.Commands.Put(e.ID, rec)}
 
 	case EvThreadUpserted as e:
-		let order = appendUniqueThreadID(s.ThreadOrder, e.Thread.ID)
+		let order = slices.AppendUnique(s.ThreadOrder, e.Thread.ID)
 		let edges = match e.NewEdge {
 		case option.Some[BranchEdge] as ed:
 			upsertEdge(s.BranchEdges, ed.Value)
@@ -413,7 +335,7 @@ func applySingleEvent(s State, ev Event) State {
 		State{..s, BranchEdges: upsertEdge(s.BranchEdges, e.Edge)}
 
 	case EvSubagentTreeSaved as e:
-		let order = appendUniqueThreadID(s.TreeOrder, e.Snapshot.RootID)
+		let order = slices.AppendUnique(s.TreeOrder, e.Snapshot.RootID)
 		State{..s, Trees: s.Trees.Put(e.Snapshot.RootID, ToSubagentTree(e.Snapshot)), TreeOrder: order}
 
 	case EvHandleOpened as e:
@@ -458,7 +380,7 @@ func applySingleEvent(s State, ev Event) State {
 		}
 
 	case EvHoldUpserted as e:
-		let order = appendUniqueString(s.HoldOrder, e.Hold.HoldKey)
+		let order = slices.AppendUnique(s.HoldOrder, e.Hold.HoldKey)
 		State{..s, Holds: s.Holds.Put(e.Hold.HoldKey, e.Hold), HoldOrder: order}
 
 	case EvQuestionSaved as e:
@@ -477,15 +399,15 @@ func applySingleEvent(s State, ev Event) State {
 		State{..s, Accounts: s.Accounts.Put(e.Account.ID, e.Account), AccountOrder: order}
 
 	case EvResetClaimed as e:
-		let order = appendUniqueString(s.ClaimOrder, e.Claim.ClaimKey)
+		let order = slices.AppendUnique(s.ClaimOrder, e.Claim.ClaimKey)
 		State{..s, ResetClaims: s.ResetClaims.Put(e.Claim.ClaimKey, e.Claim), ClaimOrder: order}
 
 	case EvOwnerPushSaved as e:
-		let order = appendUniqueString(s.PushOrder, e.Push.PushID)
+		let order = slices.AppendUnique(s.PushOrder, e.Push.PushID)
 		State{..s, Pushes: s.Pushes.Put(e.Push.PushID, e.Push), PushOrder: order}
 
 	case EvLimitSaved as e:
-		let order = appendUniqueString(s.LimitOrder, e.LimitKey)
+		let order = slices.AppendUnique(s.LimitOrder, e.LimitKey)
 		State{..s, Limits: s.Limits.Put(e.LimitKey, e.Limit), LimitOrder: order}
 
 	case EvKernelSnapshotSaved as e:
@@ -493,8 +415,8 @@ func applySingleEvent(s State, ev Event) State {
 		State{..s, Snapshots: s.Snapshots.Put(e.Snapshot.SessionID, e.Snapshot), SnapshotOrder: order}
 
 	case EvKernelCutRecorded as e:
-		let jOrder = appendUniqueString(s.JournalOrder, e.Journal.CutID)
-		let uOrder = appendUniqueThreadID(s.RootUsageOrd, e.RootUsage.RootThreadID)
+		let jOrder = slices.AppendUnique(s.JournalOrder, e.Journal.CutID)
+		let uOrder = slices.AppendUnique(s.RootUsageOrd, e.RootUsage.RootThreadID)
 		State{
 			..s,
 			Journals:     s.Journals.Put(e.Journal.CutID, e.Journal),
@@ -504,7 +426,7 @@ func applySingleEvent(s State, ev Event) State {
 		}
 
 	case EvLeaseSaved as e:
-		let order = appendUniqueString(s.LeaseOrder, e.Lease.LeaseID)
+		let order = slices.AppendUnique(s.LeaseOrder, e.Lease.LeaseID)
 		State{..s, Leases: s.Leases.Put(e.Lease.LeaseID, e.Lease), LeaseOrder: order}
 
 	case EvBootReconciled as e:
@@ -521,6 +443,15 @@ func applySingleEvent(s State, ev Event) State {
 
 	case EvRunPhase as e:
 		applyRunPhase(s, e)
+
+	case EvHoldSet as e:
+		applyHoldSet(s, e)
+
+	case EvHoldReleased:
+		applyHoldReleased(s)
+
+	case EvUnitStepped as e:
+		applyUnitStepped(s, e)
 	}
 }
 

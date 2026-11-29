@@ -248,7 +248,7 @@ law InfraLockAndStateConcurrentLinearizable() {
 		case testing.NotLinearizable[infraLockAct, string]:
 			return false
 		}
-		let st = NewState[int](NewFuse())
+		let st = NewState[int](testing.NewFuse())
 		let id1 = gen.OneOf([]string{"d0", "d1"})
 		let id2 = gen.OneOf([]string{"d0", "d1"})
 		let stPlans = [][]infraStateAct{

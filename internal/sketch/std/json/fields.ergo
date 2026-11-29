@@ -24,6 +24,19 @@ func optionalOf[T](v option.Option[T]) Optional[T] {
 	}
 }
 
+// OptionOf is v as an Option: Present's value is Some, Absent is None.
+func OptionOf[T](v Optional[T]) option.Option[T] {
+	match v {
+	case Present[T] as p:
+		option.Some[T]{Value: p.Value}
+	case Absent:
+		option.None
+	}
+}
+
+// OptionOfUndoesOptional: an Option made Optional and back is unchanged.
+law OptionOfUndoesOptional(v option.Option[int]) { OptionOf(optionalOf(v)) == v }
+
 func optionalRoundTrips(v option.Option[int]) bool {
 	let field = optionalField{Value: optionalOf(v)}
 	let back = Decode(c[optionalField](), Encode(c[optionalField](), field)) catch {

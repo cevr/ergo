@@ -60,25 +60,6 @@ type Store {
 	CommonDir string,
 }
 
-func sameOptOID(a option.Option[oid.OID], b option.Option[oid.OID]) bool {
-	match a {
-	case option.None:
-		match b {
-		case option.None:
-			true
-		case option.Some[oid.OID]:
-			false
-		}
-	case option.Some[oid.OID] as av:
-		match b {
-		case option.None:
-			false
-		case option.Some[oid.OID] as bv:
-			oid.Equal(av.Value, bv.Value)
-		}
-	}
-}
-
 // RefReader is the capability seam for reading Git references and reflogs,
 // carrying laws enforced identically on MemoryRefs and FilesStore.
 type RefReader {
@@ -104,7 +85,7 @@ type RefReader {
 			case Direct as d:
 				let sameDirect = match again.Target {
 				case Direct as ad:
-					oid.Equal(d.OID, ad.OID) && sameOptOID(r.Peeled, again.Peeled)
+					oid.Equal(d.OID, ad.OID) && oid.EqualOptional(r.Peeled, again.Peeled)
 				case Symbolic:
 					false
 				}
@@ -115,7 +96,7 @@ type RefReader {
 				case NotFound, InvalidRefName, CyclicSymref, CorruptRef, PathEscape, IOFailed:
 					return false
 				}
-				if !oid.Equal(res.OID, d.OID) || !sameOptOID(res.Peeled, r.Peeled) || res.Chain.Len() != 1 || res.Chain[0] != r.Name {
+				if !oid.Equal(res.OID, d.OID) || !oid.EqualOptional(res.Peeled, r.Peeled) || res.Chain.Len() != 1 || res.Chain[0] != r.Name {
 					return false
 				}
 			case Symbolic as s:

@@ -1,0 +1,196 @@
+import compiler/nativert
+import compiler/objfmt
+import exec
+import fs
+import fstest
+import os
+import slices
+import strings
+
+let onToolHost = context needs fstest.TestAmbient {
+	fs.Files:    fs.NewTestHost(),
+	fs.Writes:   fs.NewTestHost(),
+	exec.Runner: exec.NewTestHost(),
+	os.Self:     os.NewTestHost(),
+}
+
+func runTool(path string, args []string) exec.Result fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
+	try exec.Runner.Run(exec.New(path, args).WithEnv("PATH", "/usr/bin:/bin"))
+}
+
+func compileRuntime() [][]byte fails exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | exec.Runner {
+	try fs.Writes.WriteFile("ergo_rt.h", nativert.Header.Text())
+	let mut objs = [][]byte{}
+	for s in nativert.Freestanding() {
+		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())
+		let cc = try runTool("/usr/bin/cc", nativert.FreestandingFlags().Append("-c").Append("-o").Append(s.Name+".o").Append(s.Name))
+		if cc.Status != 0 {
+			return exec.Failed{Name: "cc", Reason: cc.Stderr}
+		}
+		objs = objs.Append(strings.Bytes(try fs.Files.ReadFile(s.Name + ".o")))
+	}
+	objs
+}
+
+// DefectFramesNameErgoFrames links seeded programs whose innermost entry
+// calls a defect routine that hands its frame to compiler/nativert's
+// ergo_frames_report, with the freestanding runtime, in process, and runs
+// them: DefectFrames names, from the report on stderr and the image's
+// tables, each caller's definition id and the position of its call, from
+// the innermost entry out to _start. It runs the program: the claim is that
+// the frame chain the CPU leaves is the one the tables name.
+test DefectFramesNameErgoFrames {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onToolHost {
+		let dir = try os.Self.HomeDir()
+		let rt = try compileRuntime()
+		for seed in 0..4 {
+			let p = try buildSample(uint32(seed), true)
+			let l = try objfmt.LinkExecutable(objfmt.LinkELF64, slices.AppendAll(p.raws, rt), objfmt.DevStartSym)
+			let img = try ReadImage(l.Image)
+			let name = "defect\(seed)"
+			try fs.Writes.WriteFileMode(name, l.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+			let run = try runTool(dir+"/"+name, []string{})
+			assert run.Status == 0
+			let got = DefectFrames(img, run.Stderr)
+			let mut want = []Frame{}
+			for i in 0..p.objs.Len() {
+				let fn = p.objs[p.objs.Len()-1-i].fns[0]
+				let at = samplePosAt(fn, fn.retAt-uint32(1))
+				want = want.Append(Frame{Func: fn.sym, Def: fn.id, File: fn.file, Line: fn.posLine[at], Col: fn.posCol[at], Ok: true})
+			}
+			want = want.Append(Frame{Func: objfmt.DevStartSym, Def: objfmt.DevStartSym, File: "", Line: uint32(0), Col: uint32(0), Ok: true})
+			assert got == want
+		}
+	}
+}
+
+let hexDigits = "0123456789abcdef"
+
+func hex(v uint64) string {
+	if v == uint64(0) {
+		return "0x0"
+	}
+	let mut out = []byte{}
+	let mut x = v
+	for x > uint64(0) {
+		out = out.Append(hexDigits[int(x&uint64(15))])
+		x = x >> uint64(4)
+	}
+	let mut s = "0x"
+	for i in 0..out.Len() {
+		s = s + strings.FromBytes([]byte{out[out.Len()-1-i]})
+	}
+	s
+}
+
+// ElfToolsAgree links seeded programs in process and asks binutils about
+// them: addr2line names, at every address of every function, the function
+// symbol (binutils prefers the symbol table to DW_AT_name, so it prints the
+// definition id once symbols are named by it) and the file:line our tables
+// give, readelf
+// --debug-dump=decodedline lists every row with its address and line,
+// readelf --debug-dump=info names each subprogram by its
+// definition id, readelf -n prints the build id, the program still runs (exit 0), and
+// the same objects linked by ld (the release tier's route) run and give
+// every address the same Ergo frame and frame rule. It
+// runs binutils and the program: the claim is that tools other than our
+// own reader read the tables as written and that the image the CPU runs
+// carries them.
+test ElfToolsAgree {
+	let plat = os.Current()
+	if plat.OS != "linux" || plat.Arch != "amd64" {
+		return
+	}
+	with onToolHost {
+		let dir = try os.Self.HomeDir()
+		for seed in 0..4 {
+			let p = try buildSample(uint32(seed), false)
+			let l = try objfmt.LinkExecutable(objfmt.LinkELF64, p.raws, objfmt.DevStartSym)
+			let img = try ReadImage(l.Image)
+			let name = "prog\(seed)"
+			try fs.Writes.WriteFileMode(name, l.Image.Text(), fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess})
+			let run = try runTool(dir+"/"+name, []string{})
+			assert run.Status == 0
+			let mut args = []string{"-f", "-e", name}
+			let mut want = []string{}
+			for so in p.objs {
+				for fn in so.fns {
+					let (fi, _) = img.FuncNamed(fn.sym)
+					for off in 0..fn.size {
+						let pc = img.FuncAddr[fi] + uint64(off)
+						let fr = Symbolize(img, pc)
+						args = args.Append(hex(pc))
+						want = want.Append(fr.Func)
+						want = want.Append("\(fr.File):\(fr.Line)")
+					}
+				}
+			}
+			let a2l = try runTool("/usr/bin/addr2line", args)
+			assert a2l.Status == 0
+			let mut got = []string{}
+			for line in strings.Split(a2l.Stdout, "\n") {
+				if line != "" {
+					got = got.Append(strings.Fields(line)[0])
+				}
+			}
+			assert got == want
+			let dl = try runTool("/usr/bin/readelf", []string{"--debug-dump=decodedline", name})
+			assert dl.Status == 0
+			let mut listed = []string{}
+			for line in strings.Split(dl.Stdout, "\n") {
+				let f = strings.Fields(line)
+				if f.Len() >= 3 && strings.HasPrefix(f[2], "0x") {
+					listed = listed.Append(f[1] + " " + f[2])
+				}
+			}
+			for r in 0..img.Lines.Addr.Len() {
+				if !img.Lines.End[r] {
+					assert countOf(listed, "\(img.Lines.Line[r]) "+hex(img.Lines.Addr[r])) > 0
+				}
+			}
+			let info = try runTool("/usr/bin/readelf", []string{"--debug-dump=info", name})
+			assert info.Status == 0
+			for so in p.objs {
+				for fn in so.fns {
+					assert strings.Contains(info.Stdout, ": "+fn.id+"\n")
+				}
+			}
+			let mut objs = []string{}
+			for i, raw in p.raws {
+				try fs.Writes.WriteFile("o\(seed)_\(i).o", raw.Text())
+				objs = objs.Append("o\(seed)_\(i).o")
+			}
+			let ldName = "ld\(seed)"
+			let ld = try runTool("/usr/bin/ld", slices.AppendAll([]string{"-static", "-e", objfmt.DevStartSym, "-o", ldName}, objs))
+			assert ld.Status == 0
+			assert (try runTool(dir+"/"+ldName, []string{})).Status == 0
+			let ldImg = try ReadImage(strings.Bytes(try fs.Files.ReadFile(ldName)))
+			for so in p.objs {
+				for fn in so.fns {
+					let (fi, _) = img.FuncNamed(fn.sym)
+					let (li, found) = ldImg.FuncNamed(fn.sym)
+					assert found
+					for off in 0..fn.size {
+						let ours = Symbolize(img, img.FuncAddr[fi]+uint64(off))
+						let lds = Symbolize(ldImg, ldImg.FuncAddr[li]+uint64(off))
+						assert ours == lds
+						let (a, okA) = CfaAt(img.Frames, img.FuncAddr[fi]+uint64(off), uint32(6))
+						let (b, okB) = CfaAt(ldImg.Frames, ldImg.FuncAddr[li]+uint64(off), uint32(6))
+						assert okA && okB && a == b
+					}
+				}
+			}
+			let note = try runTool("/usr/bin/readelf", []string{"-n", name})
+			let mut idHex = ""
+			for b in img.BuildId {
+				let h = hex(uint64(b) + uint64(256))
+				idHex = idHex + h[3:]
+			}
+			assert strings.Contains(note.Stdout, "Build ID: "+idHex)
+		}
+	}
+}

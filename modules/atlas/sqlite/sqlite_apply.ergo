@@ -3,7 +3,6 @@ import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/reconcile
-import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
@@ -63,19 +62,6 @@ func upsertEdgeSQL(e memory.BranchEdge, seq int) fails memory.StoreFailed needs 
 	)
 }
 
-func nodeStateName(st subagent.NodeState) string {
-	match st {
-	case subagent.NodeIdle:
-		"idle"
-	case subagent.NodeRunning:
-		"running"
-	case subagent.NodeParked:
-		"parked"
-	case subagent.NodeDone:
-		"done"
-	}
-}
-
 func upsertSubagentTreeSQL(snap memory.SubagentTreeSnapshot, seq int) fails memory.StoreFailed needs sql.Tx {
 	let _ = try execTx(
 		"INSERT OR REPLACE INTO subagent_trees (root_id, seq_order, budget_used, out_of_subtree_violation, bounds_json, order_json) VALUES (?, COALESCE((SELECT seq_order FROM subagent_trees WHERE root_id = ?), ?), ?, ?, ?, ?)",
@@ -104,7 +90,7 @@ func upsertSubagentTreeSQL(snap memory.SubagentTreeSnapshot, seq int) fails memo
 				sql.Text{S: string(n.ThreadID)},
 				parentVal,
 				sql.Int{N: int64(n.Depth)},
-				sql.Text{S: nodeStateName(n.State)},
+				sql.Text{S: subagent.StateName(n.State)},
 				sql.Int{N: int64(n.HandBackCount)},
 				sql.Text{S: encodeWire(n)},
 			},
@@ -219,86 +205,6 @@ func upsertQuestionSQL(q memory.AsyncQuestion, r turn.RequestState, seq int) fai
 	)
 }
 
-func cutoverPhaseName(p cutover.CutoverPhase) string {
-	match p {
-	case cutover.CutoverOld:
-		"old"
-	case cutover.CutoverQuiesce:
-		"quiesce"
-	case cutover.CutoverTransfer:
-		"transfer"
-	case cutover.CutoverCommitted:
-		"committed"
-	case cutover.CutoverDone:
-		"done"
-	}
-}
-
-func leaseOwnerName(o cutover.LeaseOwner) string {
-	match o {
-	case cutover.OwnerNone:
-		"none"
-	case cutover.OwnerOld:
-		"old"
-	case cutover.OwnerNew:
-		"new"
-	case cutover.OwnerBoth:
-		"both"
-	}
-}
-
-func reconcileThreadRowSQL(cur thread.Thread, byID Map[turn.TurnID, turn.TurnState]) option.Option[thread.Thread] {
-	let curTurn = match cur.ActiveTurn {
-	case option.Some[turn.TurnState] as at:
-		at.Value
-	case option.None:
-		return option.None
-	}
-	let nextTurn = match byID.Get(curTurn.ID) {
-	case option.Some[turn.TurnState] as rt:
-		rt.Value
-	case option.None:
-		return option.None
-	}
-	if curTurn == nextTurn {
-		return option.None
-	}
-	let wasOpen = turn.IsTurnOpen(curTurn)
-	let nowOpen = turn.IsTurnOpen(nextTurn)
-	let inc = if wasOpen && !nowOpen { 1 } else { 0 }
-	let nextSess = if wasOpen && !nowOpen {
-		match cur.ActiveSession {
-		case option.Some[session.SessionRecord] as sr:
-			if sr.Value.Phase == session.SessionInTurn {
-				let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
-				case _:
-					sr.Value
-				}
-				option.Some[session.SessionRecord]{Value: ended}
-			} else {
-				cur.ActiveSession
-			}
-		case option.None:
-			cur.ActiveSession
-		}
-	} else {
-		cur.ActiveSession
-	}
-	let nextOutcome = match nextTurn.Outcome {
-	case option.Some[turn.TurnOutcome]:
-		nextTurn.Outcome
-	case option.None:
-		cur.LastTurnOutcome
-	}
-	option.Some[thread.Thread]{Value: thread.Thread{
-		..cur,
-		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
-		ActiveSession:   nextSess,
-		LastTurnOutcome: nextOutcome,
-		TurnsCompleted:  cur.TurnsCompleted + inc,
-	}}
-}
-
 func applyBootTurnSQL(reconciledTurns []turn.TurnState, seq int) fails memory.StoreFailed needs sql.Tx {
 	let mut byID = Map[turn.TurnID, turn.TurnState]{}
 	for _, rt in reconciledTurns {
@@ -307,7 +213,7 @@ func applyBootTurnSQL(reconciledTurns []turn.TurnState, seq int) fails memory.St
 	let rows = try queryTx("SELECT thread_json FROM threads ORDER BY seq_order ASC", []sql.Value{})
 	for _, row in rows {
 		let cur = try decodeThread(try textAt(row, 0))
-		match reconcileThreadRowSQL(cur, byID) {
+		match thread.ReconcileTurn(cur, byID) {
 		case option.Some[thread.Thread] as updated:
 			try upsertThreadSQL(updated.Value, seq)
 		case option.None:
@@ -495,7 +401,7 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 			[]sql.Value{
 				sql.Text{S: l.LeaseID}, sql.Text{S: l.LeaseID}, sql.Int{N: int64(seq)},
 				sql.Text{S: l.Owner.ServerID}, sql.Text{S: l.Owner.Location}, sql.Int{N: int64(l.Epoch)},
-				sql.Int{N: l.FencingToken}, sql.Text{S: cutoverPhaseName(l.Phase)}, sql.Text{S: leaseOwnerName(l.ActiveOwner)},
+				sql.Int{N: l.FencingToken}, sql.Text{S: cutover.PhaseName(l.Phase)}, sql.Text{S: cutover.OwnerName(l.ActiveOwner)},
 				boolIntVal(l.CommitPersisted), sql.Text{S: encodeWire(l)},
 			},
 		)
@@ -507,6 +413,12 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		let idx = try queryMeterIndexTx(session)
 		let next = memory.NextMeterIndex(idx, e.Entry, e.Hashes)
 		let _ = try execTx("INSERT OR REPLACE INTO meter_sessions (session, index_json) VALUES (?, ?)", []sql.Value{sql.Text{S: session}, sql.Text{S: encodeWire(next)}})
+	case memory.EvHoldSet as e:
+		let _ = try execTx("INSERT OR REPLACE INTO owner_hold (id, hold_json) VALUES (1, ?)", []sql.Value{sql.Text{S: encodeWire(e.Hold)}})
+	case memory.EvHoldReleased:
+		let _ = try execTx("DELETE FROM owner_hold WHERE id = 1", []sql.Value{})
+	case memory.EvUnitStepped as e:
+		let _ = try execTx("INSERT INTO unit_steps (run, idx, step_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Run}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Step)}})
 	case memory.EvRunEnded as e:
 		let _ = try execTx("INSERT OR REPLACE INTO run_lives (session, life_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Life.Session}, sql.Text{S: encodeWire(e.Life)}})
 	case memory.EvRunPhase as e:

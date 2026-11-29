@@ -5,6 +5,7 @@ import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
 import option
+import slices
 import sql
 
 func queryEventsTx(fromSeq int) []memory.StoredEvent fails memory.StoreFailed needs sql.Tx {
@@ -265,7 +266,42 @@ func loadStateTx() memory.State fails memory.StoreFailed needs sql.Tx {
 	let s2 = try loadThreadsAndTreesTx(s1)
 	let s3 = try loadRegistryAndWakesTx(s2)
 	let s4 = try loadQuestionsAndPoolTx(s3)
-	try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4)))
+	try loadUnitStateTx(try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4))))
+}
+
+func queryOwnerHoldTx() option.Option[memory.OwnerHold] fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT hold_json FROM owner_hold WHERE id = 1", []sql.Value{})
+	if rows.Len() == 0 {
+		return option.None
+	}
+	option.Some[memory.OwnerHold]{Value: try decodeOwnerHold(try textAt(rows[0], 0))}
+}
+
+func queryUnitStepsTx(run string) []memory.UnitStep fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT step_json FROM unit_steps WHERE run = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: run}})
+	let mut out = []memory.UnitStep{}
+	for _, row in rows {
+		out = out.Append(try decodeUnitStep(try textAt(row, 0)))
+	}
+	out
+}
+
+func loadUnitStateTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT DISTINCT run FROM unit_steps ORDER BY run ASC", []sql.Value{})
+	let mut runs = s.UnitRuns
+	for _, row in rows {
+		let run = try textAt(row, 0)
+		runs = runs.Put(run, try queryUnitStepsTx(run))
+	}
+	memory.State{..s, OwnerHold: try queryOwnerHoldTx(), UnitRuns: runs}
+}
+
+func loadUnitScopeTx(s memory.State, run string) memory.State fails memory.StoreFailed needs sql.Tx {
+	let s1 = memory.State{..s, OwnerHold: try queryOwnerHoldTx()}
+	if run == "" {
+		return s1
+	}
+	memory.State{..s1, UnitRuns: s1.UnitRuns.Put(run, try queryUnitStepsTx(run))}
 }
 
 func queryRunLivesTx() []memory.RunLife fails memory.StoreFailed needs sql.Tx {
@@ -592,15 +628,6 @@ func queryKernelViewTx(sessionID handle.SessionID) memory.KernelView fails memor
 	}
 }
 
-func containsOwnerID(owners []handle.OwnerID, target handle.OwnerID) bool {
-	for _, o in owners {
-		if o == target {
-			return true
-		}
-	}
-	false
-}
-
 func queryOpenOwnersTx() []handle.OwnerID fails memory.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
 		"SELECT server_id, location, epoch FROM handles WHERE kind = 'call' AND disposition = 'open' ORDER BY seq_order ASC",
@@ -613,7 +640,7 @@ func queryOpenOwnersTx() []handle.OwnerID fails memory.StoreFailed needs sql.Tx 
 			Location: try textAt(row, 1),
 			Epoch:    try intAt(row, 2),
 		}
-		if !containsOwnerID(out, own) {
+		if !slices.Contains(out, own) {
 			out = out.Append(own)
 		}
 	}

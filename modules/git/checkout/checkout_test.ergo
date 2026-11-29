@@ -13,7 +13,6 @@ import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/root
 import github.com/cevr/ergo/modules/git/tree
-import github.com/cevr/ergo/modules/git/wref
 
 let onMemorySha1 = context {
 	Checkouter: NewMemoryCheckouter(oid.Sha1),
@@ -82,7 +81,7 @@ let onOracleWithHost = context needs fstest.TestAmbient {
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),
 	os.Process:    os.NewTestHost(),
-	locks.LockOps: wref.NewFSLockOps(fs.NewTestHost()),
+	locks.LockOps: locks.NewFSLockOps(fs.NewTestHost()),
 	hostBox:       hostWrap{host: fs.NewTestHost()},
 }
 

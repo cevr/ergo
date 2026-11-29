@@ -2,6 +2,7 @@
 // Documents, parses it, and gives what the user reads, with each failure
 // as the line jsonparse: FILE:LINE:COL: reason.
 
+import text
 import jsonparse/json
 
 // Unreadable is a document that cannot be read.
@@ -42,7 +43,7 @@ func Load(path string) json.Value fails Failed needs Documents {
 		return Failed{Line: u.Path + ": " + u.Reason}
 	}
 	json.Parse(src) catch {
-	case json.Malformed as m:
+	case text.Malformed as m:
 		return Failed{Line: path + ":\(m.Line):\(m.Col): " + m.Reason}
 	}
 }

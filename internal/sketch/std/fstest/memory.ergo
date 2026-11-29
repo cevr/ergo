@@ -403,6 +403,11 @@ func NewFixture(dirs []string, files Map[string, string]) Fixture fails BadFixtu
 	Fixture{entries: t, nextIno: nextIno, tick: tick}
 }
 
+// MemoryWith is a Memory that holds files: each path, its folders made,
+// holds its text. It is MemoryOf(NewFixture([]string{}, files)), for a
+// test that names only files.
+func MemoryWith(files Map[string, string]) Memory fails BadFixture { MemoryOf(try NewFixture([]string{}, files)) }
+
 func MemoryOf(f Fixture) Memory {
 	Memory{state: sync.NewRef[memState](memState{tree: f.entries, nextIno: f.nextIno, tick: f.tick, shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}}), mounts: []string{}}
 }

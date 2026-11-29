@@ -1,0 +1,77 @@
+import exec
+import strings
+
+// UnitRig is how the unit drill runs atlas: the executable, the store every daemon shares, the control socket the successor takes over by, and the folder of the unit's brief.
+type UnitRig {
+	Exe       string,
+	StorePath string,
+	Control   string,
+	Dir       string,
+}
+
+func quoted(s string) string { "\"\(s)\"" }
+
+func argv(words []string) string {
+	let mut q = []string{}
+	for _, w in words {
+		q = q.Append(quoted(w))
+	}
+	"[\(strings.Join(q, ","))]"
+}
+
+func editCall(id string, from string, to string) string {
+	"{\"id\":\"\(id)\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"src/greet.txt\\\",\\\"old_string\\\":\\\"\(from)\\\",\\\"new_string\\\":\\\"\(to)\\\"}\"}"
+}
+
+// UnitDrillFiles are the unit's repository, its brief and its two scripts: the implementor (anthropic) edits src/greet.txt with the edit tool, to `hello world` in round 1 and to `hello, world` in round 2; the check greeting greps for `hello, world`, so it fails once; the check owner-holds has the owner hold atlas down through the daemon at url (as an owner at the keyboard would while the run is in its checks); the verifier (codex, another provider family) answers ready.
+func UnitDrillFiles(r UnitRig, url string) Map[string, string] {
+	let impl = "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(editCall("e1", "hello", "hello world"))]},{\"text\":\"greeting set\",\"calls\":[]}],[{\"text\":\"\",\"calls\":[\(editCall("e2", "hello world", "hello, world"))]},{\"text\":\"comma added\",\"calls\":[]}]]}"
+	let verify = "{\"rounds\":[[{\"text\":\"ready: the greeting says hello, world\",\"calls\":[]}]]}"
+	let greeting = argv([]string{"grep", "-q", "hello, world", "src/greet.txt"})
+	let holds = argv([]string{r.Exe, "--store", ":memory:", "remote", url, "hold-down", "--why", "the owner looks at the lane before its verifier"})
+	let brief = "{\"unit\":\"greet\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"driver\":\"anthropic\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(greeting)},{\"name\":\"owner-holds\",\"argv\":\(holds)}],\"verifier\":[{\"driver\":\"codex\",\"script\":\"verify.json\"}],\"maxRounds\":3}"
+	Map[string, string]{
+		"\(r.Dir)/repo/src/greet.txt": "hello\n",
+		"\(r.Dir)/impl.json":          impl,
+		"\(r.Dir)/verify.json":        verify,
+		"\(r.Dir)/b.json":             brief,
+	}
+}
+
+func tryServe(runner exec.Runner, r UnitRig, role string, args []string, out func(line string)) fails DrillFailed {
+	let res = runner.Run(exec.New(r.Exe, []string{"--store", r.StorePath, "serve"}.Concat(args))) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+	out("\(role): exit \(res.Status) \(strings.TrimSpace(res.Stdout))\(strings.TrimSpace(res.Stderr))")
+}
+
+// UnitDrill runs one unit through `serve --control` on scripted providers: the owner asks for the unit run over RPC; its implementor edits a file with a tool, the first check fails, a second scripted round fixes it, and the second check has the owner hold atlas down, so the run stops before its verifier. A take-over while the hold is set is refused (a wake after hold-down stays down). The owner releases the hold, the daemon is cut over to its successor, and the owner's second ask resumes the run there at its verifier, on the other provider family: no check runs again, and the run hands back ready.
+func UnitDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let old = try startServe(sessions, rig, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(old, "old", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try write(UnitDrillFiles(r, url))
+	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	try tryServe(runner, r, "held successor", []string{"--take-over", r.Control}, out)
+	try remote(runner, steer, url, "owner", []string{"hold-release", "--note", "seen"}, out)
+	let next = try startServe(sessions, rig, "new", []string{"--take-over", r.Control})
+	let _ = echoUntil(next, "new", "waiting for the handover", out)
+	try signalDaemon(runner, "old", old, "USR1")
+	let _ = echoUntil(old, "old", "", out)
+	out("old: exit \(old.Wait())")
+	let _ = echoUntilPrefix(next, "new", "handover machine:", out)
+	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", out)
+	out("new: exit \(next.Wait())")
+}

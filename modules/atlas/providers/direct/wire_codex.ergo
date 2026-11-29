@@ -267,13 +267,13 @@ func onCodexOutputItemAdded[E](st CodexStreamParser, payload json.Value, put fun
 	case option.None:
 		return st
 	}
-	let itemType = optionStringOrEmpty(JSONStringField(item, "type"))
+	let itemType = option.GetOr(JSONStringField(item, "type"), "")
 	if itemType != "function_call" {
 		return st
 	}
-	let itemID = optionStringOrEmpty(JSONStringField(item, "id"))
-	let callID = firstNonEmptyString(optionStringOrEmpty(JSONStringField(item, "call_id")), itemID)
-	let name = optionStringOrEmpty(JSONStringField(item, "name"))
+	let itemID = option.GetOr(JSONStringField(item, "id"), "")
+	let callID = firstNonEmptyString(option.GetOr(JSONStringField(item, "call_id"), ""), itemID)
+	let name = option.GetOr(JSONStringField(item, "name"), "")
 	let idx = st.NextCallIdx
 	let next = CodexStreamParser{
 		..st,
@@ -297,8 +297,8 @@ func onCodexArgsDelta[E](st CodexStreamParser, payload json.Value, put func(d ll
 	case option.None:
 		return st
 	}
-	let itemID = optionStringOrEmpty(JSONStringField(payload, "item_id"))
-	let callID = optionStringOrEmpty(JSONStringField(payload, "call_id"))
+	let itemID = option.GetOr(JSONStringField(payload, "item_id"), "")
+	let callID = option.GetOr(JSONStringField(payload, "call_id"), "")
 	match findCodexTrackedIndex(st.TrackedCalls, itemID, callID) {
 	case option.Some[int] as slotIdx:
 		let callIdx = st.TrackedCalls[slotIdx.Value].Index
@@ -337,19 +337,19 @@ func onCodexArgsDelta[E](st CodexStreamParser, payload json.Value, put func(d ll
 func extractCodexMessageText(item json.Value) string {
 	let mut out = ""
 	for part in JSONArrayField(item, "content") {
-		let pType = optionStringOrEmpty(JSONStringField(part, "type"))
+		let pType = option.GetOr(JSONStringField(part, "type"), "")
 		if pType == "output_text" || pType == "text" {
-			out = out + optionStringOrEmpty(JSONStringField(part, "text"))
+			out = out + option.GetOr(JSONStringField(part, "text"), "")
 		}
 	}
 	out
 }
 
 func onCodexFunctionCallDone[E](st CodexStreamParser, item json.Value, put func(d llm.Delta) fails E) CodexStreamParser fails E {
-	let itemID = optionStringOrEmpty(JSONStringField(item, "id"))
-	let callID = firstNonEmptyString(optionStringOrEmpty(JSONStringField(item, "call_id")), itemID)
-	let name = optionStringOrEmpty(JSONStringField(item, "name"))
-	let fullArgs = optionStringOrEmpty(JSONStringField(item, "arguments"))
+	let itemID = option.GetOr(JSONStringField(item, "id"), "")
+	let callID = firstNonEmptyString(option.GetOr(JSONStringField(item, "call_id"), ""), itemID)
+	let name = option.GetOr(JSONStringField(item, "name"), "")
+	let fullArgs = option.GetOr(JSONStringField(item, "arguments"), "")
 	match findCodexTrackedIndex(st.TrackedCalls, itemID, callID) {
 	case option.Some[int] as slotIdx:
 		let prev = st.TrackedCalls[slotIdx.Value]
@@ -399,7 +399,7 @@ func onCodexOutputItemDone[E](st CodexStreamParser, payload json.Value, put func
 	case option.None:
 		return st
 	}
-	let itemType = optionStringOrEmpty(JSONStringField(item, "type"))
+	let itemType = option.GetOr(JSONStringField(item, "type"), "")
 	if itemType == "function_call" {
 		return try onCodexFunctionCallDone(st, item, put)
 	}
@@ -423,7 +423,7 @@ func mapCodexStreamError(payload json.Value) llm.Failure {
 	let encoded = EncodeJSONValue(target)
 	let mapped = ClassifyHTTPFailure(500, []http.Field{}, encoded, int64(0))
 	let details = ExtractErrorDetails(encoded)
-	let codeText = optionStringOrEmpty(details.Code)
+	let codeText = option.GetOr(details.Code, "")
 	if containsAnyKeyword(codeText+" "+details.Message, []string{"rate_limit", "too_many_requests", "usage_limit"}) {
 		return llm.RateLimited{After: option.None}
 	}
@@ -451,11 +451,11 @@ func onCodexTerminalResponse(st CodexStreamParser, payload json.Value, incomplet
 	}
 	let usage = parseCodexUsage(respVal)
 	let seen = seenCodexUsage(respVal)
-	let statusText = optionStringOrEmpty(JSONStringField(respVal, "status"))
+	let statusText = option.GetOr(JSONStringField(respVal, "status"), "")
 	if incomplete || statusText == "incomplete" {
 		let reason = match JSONField(respVal, "incomplete_details") {
 		case option.Some[json.Value] as det:
-			optionStringOrEmpty(JSONStringField(det.Value, "reason"))
+			option.GetOr(JSONStringField(det.Value, "reason"), "")
 		case option.None:
 			"incomplete"
 		}
@@ -474,7 +474,7 @@ func FeedCodexSSEEvent[E](st CodexStreamParser, ev http.ServerEvent, put func(d 
 		return st
 	}
 	let payload = try DecodeJSONObject(trimmed)
-	let evType = optionStringOrEmpty(JSONStringField(payload, "type"))
+	let evType = option.GetOr(JSONStringField(payload, "type"), "")
 	let kind = resolveCodexSSEKind(evType, ev.Event)
 	match kind {
 	case codexEvCreated, codexEvIgnored:
@@ -546,15 +546,6 @@ func FinishCodexStream(st CodexStreamParser) llm.Turn fails llm.RateLimited | ll
 		Stop:  stop,
 		Usage: st.Usage,
 	})
-}
-
-func optionStringOrEmpty(opt option.Option[string]) string {
-	match opt {
-	case option.Some[string] as s:
-		s.Value
-	case option.None:
-		""
-	}
 }
 
 func firstNonEmptyString(a string, b string) string {

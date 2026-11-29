@@ -1,3 +1,4 @@
+import option
 import strings
 
 // StalePosition reports that Commit's expected cursor did not match the board's
@@ -54,7 +55,23 @@ func MatchesSearchQuery(grants []Grant, m Message, q SearchQuery) bool {
 	true
 }
 
-func defaultLawAdmin() Caller {
+// DefaultAdmin is the admin principal a new workspace starts with.
+func DefaultAdmin() Principal {
+	Principal{ID: "google:admin", Kind: Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: Admin, State: Active}
+}
+
+// DefaultAdmins is the principals a new workspace starts with: the
+// DefaultAdmin and the members alice and bob.
+func DefaultAdmins() []Principal {
+	[]Principal{
+		DefaultAdmin(),
+		Principal{ID: "google:alice", Kind: Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: Member, State: Active},
+		Principal{ID: "google:bob", Kind: Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: Member, State: Active},
+	}
+}
+
+// AdminCaller is the DefaultAdmin calling as a person, not narrowed.
+func AdminCaller() Caller {
 	Caller{
 		Principal:       "google:admin",
 		Profile:         "",
@@ -65,6 +82,43 @@ func defaultLawAdmin() Caller {
 		NarrowedCan:     Map[string, []Permission]{},
 		NarrowedProfile: "",
 		NarrowedBoards:  []string{},
+	}
+}
+
+// Snippet is the first 120 bytes of a message's text, a search hit shows.
+func Snippet(text string) string {
+	let bs = strings.Bytes(text)
+	if bs.Len() <= 120 {
+		return text
+	}
+	strings.Slice(text, 0, 120)
+}
+
+// SearchCount is the count of st's messages q matches under the grants of
+// q's board.
+func SearchCount(st State, q SearchQuery) int {
+	let gs = match st.Grants.Get(ResolveBoard(q.Board)) {
+	case option.Some[[]Grant] as xs:
+		xs.Value
+	case option.None:
+		[]Grant{}
+	}
+	let mut n = 0
+	for _, m in st.Messages {
+		if MatchesSearchQuery(gs, m, q) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// MessageLive reports whether st holds the message id, not deleted.
+func MessageLive(st State, id string) bool {
+	match st.Messages.Get(id) {
+	case option.Some[Message] as m:
+		!m.Value.Deleted
+	case option.None:
+		false
 	}
 }
 
@@ -93,7 +147,7 @@ func denseEvents(evts []Event) bool {
 
 func samplePostEvents(s State, text string, now Timestamp) []Event {
 	let evts = Decide(s, PostMessage{
-		Caller:         defaultLawAdmin(),
+		Caller:         AdminCaller(),
 		Board:          DefaultBoard,
 		Channel:        "dev",
 		Text:           text,
@@ -303,7 +357,7 @@ type Store {
 	// matching messages and never exposes messages from private channels to
 	// callers without read access.
 	law SearchRespectsVisibilityAndMatches(tag int) {
-		let admin = defaultLawAdmin()
+		let admin = AdminCaller()
 		let member = defaultLawMember()
 		let snap0 = Snapshot() catch {
 		case StoreFailed:

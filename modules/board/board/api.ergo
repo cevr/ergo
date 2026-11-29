@@ -783,15 +783,6 @@ func NewHandler(store Store, caller Caller, clock time.Clock) Handler {
 	Handler{store: store, caller: caller, clock: clock}
 }
 
-func optStr(v option.Option[string]) string {
-	match v {
-	case option.Some[string] as p:
-		p.Value
-	case option.None:
-		""
-	}
-}
-
 func optInt(v option.Option[int], def int) int {
 	match v {
 	case option.Some[int] as p:
@@ -1096,7 +1087,7 @@ func trustListFor(snap State, caller Caller) []ActorID {
 func Whoami(s Handler, input WhoamiInput) WhoamiReply fails Unauthenticated | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
@@ -1157,14 +1148,14 @@ func Boards(s Handler) []BoardSummary fails Unauthenticated | Gone | StoreFailed
 func Channels(s Handler, input ChannelsInput) []ChannelSummary fails Unauthenticated | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
 		return BoardNotFound
 	}
 	let gs = boardGrantsOf(snap, bName)
-	let prefix = optStr(input.Prefix)
+	let prefix = option.GetOr(input.Prefix, "")
 	let mut out = []ChannelSummary{}
 	for key in slices.Sorted(maps.Keys(snap.Channels)) {
 		match snap.Channels.Get(key) {
@@ -1196,7 +1187,7 @@ func Channels(s Handler, input ChannelsInput) []ChannelSummary fails Unauthentic
 
 // ChannelCreate creates a new channel on a board.
 func ChannelCreate(s Handler, input ChannelCreateInput) ChannelCreatedReply fails Unauthenticated | Forbidden | Invalid | Gone | ChannelExists | ChannelGranted | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, CreateChannel{Caller: s.caller, Board: bName, Path: input.Path, Private: input.Private}) catch {
 	case Unauthenticated as e:
 		return e
@@ -1226,7 +1217,7 @@ func ChannelCreate(s Handler, input ChannelCreateInput) ChannelCreatedReply fail
 func Actors(s Handler, input ActorsInput) []ActorSummary fails Unauthenticated | Gone | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let q = strings.ToLower(strings.TrimSpace(optStr(input.Query)))
+	let q = strings.ToLower(strings.TrimSpace(option.GetOr(input.Query, "")))
 	let mut out = []ActorSummary{}
 	for id in slices.Sorted(maps.Keys(snap.Principals)) {
 		match snap.Principals.Get(id) {
@@ -1261,7 +1252,7 @@ func sortThreadSummariesDesc(xs []ThreadSummary) []ThreadSummary {
 func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound | Invalid | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
@@ -1269,11 +1260,11 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 	}
 	let gs = boardGrantsOf(snap, bName)
 	let head = boardHeadOf(snap, bName)
-	let idArg = optStr(input.ID)
-	let chArg = optStr(input.Channel)
-	let byF = optStr(input.By)
-	let menF = optStr(input.Mentions)
-	let textF = optStr(input.Text)
+	let idArg = option.GetOr(input.ID, "")
+	let chArg = option.GetOr(input.Channel, "")
+	let byF = option.GetOr(input.By, "")
+	let menF = option.GetOr(input.Mentions, "")
+	let textF = option.GetOr(input.Text, "")
 	if idArg != "" {
 		let target = match snap.Messages.Get(idArg) {
 		case option.Some[Message] as m:
@@ -1384,7 +1375,7 @@ func Read(s Handler, input ReadInput) ReadReply fails Unauthenticated | NotFound
 func Search(s Handler, input SearchInput) SearchReply fails Unauthenticated | Invalid | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
@@ -1397,7 +1388,7 @@ func Search(s Handler, input SearchInput) SearchReply fails Unauthenticated | In
 	let limit = if rawLimit <= 0 { 50 } else if rawLimit > 200 { 200 } else { rawLimit }
 	let rawHits = try s.store.Search(SearchQuery{
 		Board:   bName,
-		Channel: optStr(input.Channel),
+		Channel: option.GetOr(input.Channel, ""),
 		Query:   input.Query,
 		Caller:  s.caller,
 		Limit:   limit,
@@ -1447,8 +1438,8 @@ func postReplyFromEvents(snap State, bName string, evts []Event, head Cursor, ca
 
 // Post posts a root message to a channel.
 func Post(s Handler, input PostInput) PostReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
-	let idem = optStr(input.IdempotencyKey)
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
+	let idem = option.GetOr(input.IdempotencyKey, "")
 	let labels = try parseLabelPairs(input.Labels, "labels")
 	let (evts, head) = execCmd(s, PostMessage{
 		Caller:         s.caller,
@@ -1493,15 +1484,15 @@ func Post(s Handler, input PostInput) PostReply fails Unauthenticated | Forbidde
 
 // ThreadReply posts a reply into an existing thread.
 func ThreadReply(s Handler, input ReplyInput) PostReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | IdempotencyConflict | NewerMessage | ReservedLabel | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
-	let idem = optStr(input.IdempotencyKey)
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
+	let idem = option.GetOr(input.IdempotencyKey, "")
 	let labels = try parseLabelPairs(input.Labels, "labels")
 	let (evts, head) = execCmd(s, ReplyMessage{
 		Caller:         s.caller,
 		Board:          bName,
 		Re:             input.ID,
 		Text:           input.Text,
-		After:          optStr(input.After),
+		After:          option.GetOr(input.After, ""),
 		Labels:         labels,
 		NoSync:         input.NoSync,
 		From:           "",
@@ -1542,7 +1533,7 @@ func ThreadReply(s Handler, input ReplyInput) PostReply fails Unauthenticated | 
 
 // Edit updates an existing message's text.
 func Edit(s Handler, input EditInput) RevisionReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | NotAuthor | RevisionConflict | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, EditMessage{
 		Caller:     s.caller,
 		Board:      bName,
@@ -1589,7 +1580,7 @@ func Edit(s Handler, input EditInput) RevisionReply fails Unauthenticated | Forb
 
 // Delete soft-deletes an existing message.
 func Delete(s Handler, input DeleteInput) RevisionReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | NotAuthor | RevisionConflict | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, DeleteMessage{
 		Caller:     s.caller,
 		Board:      bName,
@@ -1631,7 +1622,7 @@ func Delete(s Handler, input DeleteInput) RevisionReply fails Unauthenticated | 
 
 // React toggles an emoji reaction on a message.
 func React(s Handler, input ReactInput) ReactReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, ReactMessage{
 		Caller: s.caller,
 		Board:  bName,
@@ -1670,7 +1661,7 @@ func React(s Handler, input ReactInput) ReactReply fails Unauthenticated | Forbi
 
 // Label atomically updates user labels on a message.
 func Label(s Handler, input LabelInput) LabelReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | LabelConflict | ReservedLabel | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let setMap = try parseLabelPairs(input.Set, "set")
 	let ifMap = try parseLabelPairs(input.If, "if")
 	let _ = execCmd(s, LabelMessage{
@@ -1721,16 +1712,16 @@ func Label(s Handler, input LabelInput) LabelReply fails Unauthenticated | Forbi
 
 // Ask opens a question in a channel or existing thread.
 func Ask(s Handler, input AskInput) AskReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | IdempotencyConflict | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let now = nowMs(s)
 	let expIn = optInt(input.ExpiresInMs, 0)
 	let expiresAt = if expIn > 0 { now + expIn } else { 0 }
-	let idem = optStr(input.IdempotencyKey)
+	let idem = option.GetOr(input.IdempotencyKey, "")
 	let (evts, head) = execCmd(s, OpenAsk{
 		Caller:         s.caller,
 		Board:          bName,
-		Channel:        optStr(input.Channel),
-		Thread:         optStr(input.Thread),
+		Channel:        option.GetOr(input.Channel, ""),
+		Thread:         option.GetOr(input.Thread, ""),
 		Text:           input.Text,
 		To:             input.To,
 		OnlyFromAsked:  input.OnlyFromAsked,
@@ -1782,7 +1773,7 @@ func Ask(s Handler, input AskInput) AskReply fails Unauthenticated | Forbidden |
 
 // AskWithdraw withdraws an open question.
 func AskWithdraw(s Handler, input AskWithdrawInput) AskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | NotAsker | AskClosed | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, WithdrawAsk{Caller: s.caller, Board: bName, ID: input.ID}) catch {
 	case Unauthenticated as e:
 		return e
@@ -1824,17 +1815,17 @@ func taskMatchesStateFilter(st TaskState, filter string) bool {
 func TasksList(s Handler, input TasksListInput) TasksListReply fails Unauthenticated | Invalid | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
 		return BoardNotFound
 	}
 	let gs = boardGrantsOf(snap, bName)
-	let chF = optStr(input.Channel)
-	let stF = optStr(input.State)
-	let byF = optStr(input.By)
-	let forF = optStr(input.For)
+	let chF = option.GetOr(input.Channel, "")
+	let stF = option.GetOr(input.State, "")
+	let byF = option.GetOr(input.By, "")
+	let forF = option.GetOr(input.For, "")
 	let rawLimit = optInt(input.Limit, 100)
 	let limit = if rawLimit <= 0 { 100 } else if rawLimit > 500 { 500 } else { rawLimit }
 	let mut out = []TaskView{}
@@ -1883,18 +1874,18 @@ func TasksList(s Handler, input TasksListInput) TasksListReply fails Unauthentic
 
 // TasksCreate creates a new task or attaches task state to an existing thread.
 func TasksCreate(s Handler, input TasksCreateInput) TaskCreateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | AlreadyTask | InvalidNeeds | TaskOwnerUntrusted | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
-	let idem = optStr(input.IdempotencyKey)
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
+	let idem = option.GetOr(input.IdempotencyKey, "")
 	let labels = try parseLabelPairs(input.Labels, "labels")
 	let (evts, _) = execCmd(s, CreateTask{
 		Caller:         s.caller,
 		Board:          bName,
-		Channel:        optStr(input.Channel),
-		Thread:         optStr(input.ID),
-		Text:           optStr(input.Text),
+		Channel:        option.GetOr(input.Channel, ""),
+		Thread:         option.GetOr(input.ID, ""),
+		Text:           option.GetOr(input.Text, ""),
 		Labels:         labels,
 		Needs:          input.Needs,
-		For:            optStr(input.For),
+		For:            option.GetOr(input.For, ""),
 		Claim:          input.Claim,
 		LeaseMs:        optInt(input.LeaseMs, MaxLeaseMs),
 		NoSync:         input.NoSync,
@@ -1933,7 +1924,7 @@ func TasksCreate(s Handler, input TasksCreateInput) TaskCreateReply fails Unauth
 	case _:
 		return Invalid{Field: "text", Why: "task create refused"}
 	}
-	let mut tid = optStr(input.ID)
+	let mut tid = option.GetOr(input.ID, "")
 	for e in evts {
 		match e.Payload {
 		case TaskCreated as p:
@@ -1961,13 +1952,13 @@ func TasksCreate(s Handler, input TasksCreateInput) TaskCreateReply fails Unauth
 
 // TasksPlan atomically creates a prerequisite DAG of up to 15 tasks.
 func TasksPlan(s Handler, input TasksPlanInput) TasksPlanReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | IdempotencyConflict | ReservedLabel | InvalidNeeds | PlanTooLarge | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, head) = execCmd(s, CreatePlan{
 		Caller:         s.caller,
 		Board:          bName,
 		Channel:        input.Channel,
 		Tasks:          input.Tasks,
-		IdempotencyKey: optStr(input.IdempotencyKey),
+		IdempotencyKey: option.GetOr(input.IdempotencyKey, ""),
 	}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2068,9 +2059,9 @@ func pickReadyTaskID(snap State, bName string, caller Caller, readyCh string, la
 
 // TasksClaim claims a task by ID or from a channel queue and returns trusted: true.
 func TasksClaim(s Handler, input TasksClaimInput) TaskClaimReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskClaimedRefusal | TaskAssignedRefusal | TaskWaitingRefusal | TaskBlockedRefusal | TaskFinished | TaskOwnerUntrusted | NothingReady | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
-	let idArg = optStr(input.ID)
-	let readyArg = optStr(input.Ready)
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
+	let idArg = option.GetOr(input.ID, "")
+	let readyArg = option.GetOr(input.Ready, "")
 	let targetID = if idArg != "" {
 		idArg
 	} else if readyArg != "" {
@@ -2139,7 +2130,7 @@ func TasksClaim(s Handler, input TasksClaimInput) TaskClaimReply fails Unauthent
 
 // TasksRenew extends an active claim's lease under its fencing token.
 func TasksRenew(s Handler, input TasksRenewInput) TaskRenewReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | ClaimLost | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, RenewTask{
 		Caller:  s.caller,
 		Board:   bName,
@@ -2180,7 +2171,7 @@ func TasksRenew(s Handler, input TasksRenewInput) TaskRenewReply fails Unauthent
 
 // TasksRelease releases an active task claim under its fencing token.
 func TasksRelease(s Handler, input TasksReleaseInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | ClaimLost | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, ReleaseTask{Caller: s.caller, Board: bName, ID: input.ID, Token: input.Token}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2215,13 +2206,13 @@ func TasksRelease(s Handler, input TasksReleaseInput) TaskStateReply fails Unaut
 
 // TasksComplete completes a claimed task and reports newly readied dependents.
 func TasksComplete(s Handler, input TasksCompleteInput) TaskCompleteReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | ClaimLost | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, CompleteTask{
 		Caller: s.caller,
 		Board:  bName,
 		ID:     input.ID,
 		Token:  input.Token,
-		Result: optStr(input.Result),
+		Result: option.GetOr(input.Result, ""),
 	}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2261,7 +2252,7 @@ func TasksComplete(s Handler, input TasksCompleteInput) TaskCompleteReply fails 
 
 // TasksFail marks a claimed task failed under its fencing token.
 func TasksFail(s Handler, input TasksFailInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | ClaimLost | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, FailTask{
 		Caller: s.caller,
 		Board:  bName,
@@ -2299,12 +2290,12 @@ func TasksFail(s Handler, input TasksFailInput) TaskStateReply fails Unauthentic
 
 // TasksBlock marks a task blocked by its holder or owner.
 func TasksBlock(s Handler, input TasksBlockInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | ClaimLost | TaskNotOwned | TaskFinished | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, BlockTask{
 		Caller: s.caller,
 		Board:  bName,
 		ID:     input.ID,
-		Kind:   optStr(input.Kind),
+		Kind:   option.GetOr(input.Kind, ""),
 		Reason: input.Reason,
 		Token:  optInt(input.Token, 0),
 	}) catch {
@@ -2342,7 +2333,7 @@ func TasksBlock(s Handler, input TasksBlockInput) TaskStateReply fails Unauthent
 
 // TasksUnblock clears a task's block.
 func TasksUnblock(s Handler, input TasksUnblockInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskNotOwned | NotBlocked | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, UnblockTask{Caller: s.caller, Board: bName, ID: input.ID}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2379,7 +2370,7 @@ func TasksUnblock(s Handler, input TasksUnblockInput) TaskStateReply fails Unaut
 
 // TasksReopen reopens a failed task.
 func TasksReopen(s Handler, input TasksReopenInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskNotOwned | NotFailed | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, ReopenTask{Caller: s.caller, Board: bName, ID: input.ID}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2416,8 +2407,8 @@ func TasksReopen(s Handler, input TasksReopenInput) TaskStateReply fails Unauthe
 
 // TasksAssign assigns a task to a target actor or returns it to the pool.
 func TasksAssign(s Handler, input TasksAssignInput) TaskAssignReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskNotOwned | TaskFinished | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
-	let targetFor = if input.Pool { "" } else { optStr(input.For) }
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
+	let targetFor = if input.Pool { "" } else { option.GetOr(input.For, "") }
 	let _ = execCmd(s, AssignTask{Caller: s.caller, Board: bName, ID: input.ID, For: targetFor}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2447,7 +2438,7 @@ func TasksAssign(s Handler, input TasksAssignInput) TaskAssignReply fails Unauth
 
 // TasksNeeds replaces a task's prerequisite list.
 func TasksNeeds(s Handler, input TasksNeedsInput) TaskNeedsReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TaskNotOwned | TaskClaimedRefusal | TaskFinished | InvalidNeeds | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, UpdateTaskNeeds{Caller: s.caller, Board: bName, ID: input.ID, Needs: input.Needs}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2488,7 +2479,7 @@ func TasksNeeds(s Handler, input TasksNeedsInput) TaskNeedsReply fails Unauthent
 
 // TasksCancel cancels a task with a reason.
 func TasksCancel(s Handler, input TasksCancelInput) TaskStateReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | TooLarge | SecretDetected | TaskNotOwned | TaskFinished | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, CancelTask{Caller: s.caller, Board: bName, ID: input.ID, Reason: input.Reason}) catch {
 	case Unauthenticated as e:
 		return e
@@ -2524,7 +2515,7 @@ func TasksCancel(s Handler, input TasksCancelInput) TaskStateReply fails Unauthe
 func Grants(s Handler, input GrantsInput) []Grant fails Unauthenticated | Forbidden | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
@@ -2565,7 +2556,7 @@ func decidingGrantID(gs []Grant, c Caller, channel string) GrantID {
 func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | BoardNotFound | StoreFailed {
 	let snap = try s.store.Snapshot()
 	try checkSessionActive(snap, s.caller)
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	match snap.Boards.Get(bName) {
 	case option.Some[BoardRecord]:
 	case option.None:
@@ -2575,7 +2566,7 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 		return Invalid{Field: "channel", Why: "invalid channel path"}
 	}
 	let gs = boardGrantsOf(snap, bName)
-	let targetArg = optStr(input.Principal)
+	let targetArg = option.GetOr(input.Principal, "")
 	let subject = if targetArg == "" || targetArg == s.caller.Principal {
 		s.caller
 	} else {
@@ -2609,7 +2600,7 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 
 // GrantCreate creates a new grant on a board.
 func GrantCreate(s Handler, input GrantCreateInput) Grant fails Unauthenticated | Forbidden | Invalid | Gone | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let (evts, _) = execCmd(s, CreateGrant{
 		Caller: s.caller,
 		Board:  bName,
@@ -2644,7 +2635,7 @@ func GrantCreate(s Handler, input GrantCreateInput) Grant fails Unauthenticated 
 
 // GrantRevoke revokes an existing grant on a board.
 func GrantRevoke(s Handler, input GrantRevokeInput) GrantRevokedReply fails Unauthenticated | Forbidden | NotFound | Invalid | Gone | BoardNotFound | BoardArchived | StoreFailed {
-	let bName = ResolveBoard(optStr(input.Board))
+	let bName = ResolveBoard(option.GetOr(input.Board, ""))
 	let _ = execCmd(s, RevokeGrant{Caller: s.caller, Board: bName, ID: input.ID}) catch {
 	case Unauthenticated as e:
 		return e

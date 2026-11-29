@@ -881,3 +881,59 @@ test ThreadStartsTurnsSwitchesModeEnqueuesAndFences {
 	let t7 = try ArchiveThread(t6)
 	assert t7.Archived
 }
+
+// ReconcileTurn is cur with its active turn replaced by that turn's state
+// in byID, the session ended and the completed turns counted when the
+// turn closed; None when cur has no active turn, byID lacks it, or it is
+// unchanged.
+func ReconcileTurn(cur Thread, byID Map[turn.TurnID, turn.TurnState]) option.Option[Thread] {
+	let curTurn = match cur.ActiveTurn {
+	case option.Some[turn.TurnState] as at:
+		at.Value
+	case option.None:
+		return option.None
+	}
+	let nextTurn = match byID.Get(curTurn.ID) {
+	case option.Some[turn.TurnState] as rt:
+		rt.Value
+	case option.None:
+		return option.None
+	}
+	if curTurn == nextTurn {
+		return option.None
+	}
+	let wasOpen = turn.IsTurnOpen(curTurn)
+	let nowOpen = turn.IsTurnOpen(nextTurn)
+	let inc = if wasOpen && !nowOpen { 1 } else { 0 }
+	let nextSess = if wasOpen && !nowOpen {
+		match cur.ActiveSession {
+		case option.Some[session.SessionRecord] as sr:
+			if sr.Value.Phase == session.SessionInTurn {
+				let ended = session.StepSession(sr.Value, session.ActEndTurn) catch {
+				case _:
+					sr.Value
+				}
+				option.Some[session.SessionRecord]{Value: ended}
+			} else {
+				cur.ActiveSession
+			}
+		case option.None:
+			cur.ActiveSession
+		}
+	} else {
+		cur.ActiveSession
+	}
+	let nextOutcome = match nextTurn.Outcome {
+	case option.Some[turn.TurnOutcome]:
+		nextTurn.Outcome
+	case option.None:
+		cur.LastTurnOutcome
+	}
+	option.Some[Thread]{Value: Thread{
+		..cur,
+		ActiveTurn:      option.Some[turn.TurnState]{Value: nextTurn},
+		ActiveSession:   nextSess,
+		LastTurnOutcome: nextOutcome,
+		TurnsCompleted:  cur.TurnsCompleted + inc,
+	}}
+}

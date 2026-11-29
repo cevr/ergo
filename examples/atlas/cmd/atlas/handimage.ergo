@@ -5,7 +5,6 @@ import github.com/cevr/ergo/modules/atlas/stateimage
 import net
 import io
 import os
-import slices
 
 type imageNotWritten { Reason string }
 
@@ -73,17 +72,8 @@ func readSentImage(image own []net.FD) (serve.ImageRead, serve.HandoverWorld) ne
 		return (serve.ImageRefused{Reason: "no image came with the sockets"}, serve.FirstHandoverWorld())
 	}
 	let read = mapSentImage(image[0].Fd())
-	closeFDs(image)
+	net.CloseAll(image)
 	read
-}
-
-func closeFDs(fds own []net.FD) {
-	let mut cur = fds
-	for cur.Len() > 0 {
-		let (fd, rest) = slices.Take(cur, 0)
-		cur = rest
-		fd.Close()
-	}
 }
 
 func mapSentImage(fd int) (serve.ImageRead, serve.HandoverWorld) needs os.Ambient {

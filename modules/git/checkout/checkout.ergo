@@ -799,11 +799,11 @@ func CheckoutDetached(layout root.Layout, targetOID oid.OID, opts Options, host 
 }
 
 // DiskCheckouter implements Checkouter over a real on-disk Git repository
-// layout using fs.Host and wref.FSLockOps.
+// layout using fs.Host and locks.FSLockOps.
 type DiskCheckouter {
 	layout  root.Layout,
 	host    fs.Host,
-	lockOps wref.FSLockOps,
+	lockOps locks.FSLockOps,
 } implements Checkouter
 
 // NewDiskCheckouter creates a DiskCheckouter for layout and host.
@@ -811,7 +811,7 @@ func NewDiskCheckouter(layout root.Layout, host fs.Host) DiskCheckouter {
 	DiskCheckouter{
 		layout:  layout,
 		host:    host,
-		lockOps: wref.NewFSLockOps(host),
+		lockOps: locks.NewFSLockOps(host),
 	}
 }
 

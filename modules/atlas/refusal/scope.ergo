@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/memory
 import option
 import slices
@@ -58,9 +59,9 @@ func DescribeScope(scope HoldScope, key HoldKey) string {
 	case ScopeRequest:
 		"this request only"
 	case ScopeModel:
-		"model \(model) on login \(login)"
+		"model \(model) on login \(session.MaskLogin(login))"
 	case ScopeLogin:
-		"login \(login)"
+		"login \(session.MaskLogin(login))"
 	case ScopePool:
 		"the pool"
 	}
@@ -151,16 +152,30 @@ func HoldLines(h Holds, nowMs int64) []string {
 	}
 	for login, u in h.logins {
 		if u > nowMs {
-			lines = lines.Append("hold: login \(login) until \(u)")
+			lines = lines.Append("hold: login \(session.MaskLogin(login)) until \(u)")
 		}
 	}
 	for key, u in h.models {
 		if u > nowMs {
 			let parts = strings.SplitN(key, "\n", 2)
-			lines = lines.Append("hold: model \(parts[1]) on login \(parts[0]) until \(u)")
+			lines = lines.Append("hold: model \(parts[1]) on login \(session.MaskLogin(parts[0])) until \(u)")
 		}
 	}
 	slices.Sort(lines)
+}
+
+// AHeldLoginPrintsMasked: the hold lines and the scope line of a login hold, on its own or on one of its models, print the login masked, never whole (a login holds no newline: it splits a model key).
+law AHeldLoginPrintsMasked(name string) {
+	let login = "x" + strings.ReplaceAll(name, "\n", "") + "@example.com"
+	let key = HoldKey{Login: login, Model: "opus"}
+	let (byLogin, _) = place(NoHolds(), ScopeLogin, key, int64(9000), int64(1000))
+	let (byModel, _) = place(NoHolds(), ScopeModel, key, int64(9000), int64(1000))
+	let lines = HoldLines(byLogin, int64(1000)).Concat(HoldLines(byModel, int64(1000))).Append(DescribeScope(ScopeLogin, key)).Append(DescribeScope(ScopeModel, key))
+	let mut whole = false
+	for _, l in lines {
+		whole = whole || strings.Contains(l, "example.com")
+	}
+	lines.Len() == 4 && !whole
 }
 
 func liveEnds(h Holds, nowMs int64) []int64 {

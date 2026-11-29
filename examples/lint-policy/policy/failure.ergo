@@ -1,6 +1,7 @@
 import json
 import lint
 import option
+import slices
 
 // failureOptions are forbidden-failure's options: the failure type and the
 // functions it must not escape, each as PKG.Name.
@@ -34,12 +35,12 @@ func forbiddenFailure(s lint.Snapshot, options json.Value) []lint.Finding fails 
 	}
 	let mut out = []lint.Finding{}
 	for c in s.Callables {
-		if !selected(chosen, c.Identity) || !selected(c.Fails, failure) {
+		if !slices.Contains(chosen, c.Identity) || !slices.Contains(c.Fails, failure) {
 			continue
 		}
 		let mut related = []lint.Related{}
 		for call in s.Calls {
-			if call.Caller == c.Identity && selected(call.Fails, failure) && related.Len() < lint.MaxRelatedLocations {
+			if call.Caller == c.Identity && slices.Contains(call.Fails, failure) && related.Len() < lint.MaxRelatedLocations {
 				related = related.Append(lint.Related{Message: o.Failure + " enters the body here", Span: call.Span})
 			}
 		}

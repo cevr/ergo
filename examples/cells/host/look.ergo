@@ -441,7 +441,7 @@ func pressable[E](n ui.Node[E]) bool {
 	case ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode:
 		true
 	case ui.SemanticNode[E] as x:
-		declaresPress(x.On)
+		option.IsSome(x.On)
 	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.InputNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
 		false
 	}
@@ -454,18 +454,8 @@ func focusable[E](n ui.Node[E]) bool {
 	case ui.PressableNode[E], ui.CheckNode[E], ui.ToggleNode, ui.InputNode:
 		true
 	case ui.SemanticNode[E] as x:
-		declaresPress(x.On)
+		option.IsSome(x.On)
 	case ui.BoxNode, ui.RowNode, ui.ColumnNode, ui.ScrollNode, ui.TextNode, ui.AreaNode, ui.CanvasNode, ui.RowsNode, ui.FieldsetNode, ui.ZoneNode, ui.LiveNode, ui.TransitionNode, ui.ReadoutNode, ui.LayerNode[E], ui.TrackNode:
-		false
-	}
-}
-
-// declaresPress is whether a Semantic node declared a signal for a press.
-func declaresPress[E](on option.Option[E]) bool {
-	match on {
-	case option.Some[E]:
-		true
-	case option.None:
 		false
 	}
 }
