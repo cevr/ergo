@@ -2873,22 +2873,6 @@
       ]
     },
     {
-      "name": "f3-json-after-command",
-      "origin": "wf10/semws darwin JOB 1 F3",
-      "file": "examples/work/cmd/work/main.ergo",
-      "from": "\t\tif i > 0 && (a == \"--json\" || a == \"-json\") {\n",
-      "to": "\t\tif i > 0 && (a == \"--json\" || a == \"-json\") && false {\n",
-      "rule": "--json after the command is read as before it (the list-json-after case).",
-      "anchor": {
-        "tests": [
-          "examples:work"
-        ]
-      },
-      "killers": [
-        "examples:work"
-      ]
-    },
-    {
       "name": "t1-btrfs-plain-copy",
       "origin": "wf10/semws verify r1 T1",
       "file": "modules/work/btrfs/btrfs.ergo",

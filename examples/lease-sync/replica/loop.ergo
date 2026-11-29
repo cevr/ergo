@@ -1,4 +1,4 @@
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import option
 import schedule
 import tasks

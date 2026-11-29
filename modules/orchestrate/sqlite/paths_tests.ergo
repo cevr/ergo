@@ -11,17 +11,6 @@ type osState {
 	Ops []osCmd,
 }
 
-type osObs {
-	Seq           int,
-	Status        string,
-	Receipts      int,
-	UnitCount     int,
-	OpenDecisions int,
-	Landings      int,
-	Events        int,
-	MainHead      option.Option[string],
-}
-
 type osReply =
 	| osExecuted{Seq int, Duplicate bool, EvCount int}
 	| osRefused{Kind string}
@@ -127,37 +116,18 @@ func osFold(ops []osCmd) (orchestrate.State, int) {
 	(st, seq)
 }
 
-func osObsFrom(u option.Option[orchestrate.Unit], receipts int, seq int, sum orchestrate.RunOverview, evTotal int) osObs {
-	let status = match u {
-	case option.Some[orchestrate.Unit] as found:
-		orchestrate.UnitStatusName(found.Value.Status)
-	case option.None:
-		"none"
-	}
-	osObs{
-		Seq:           seq,
-		Status:        status,
-		Receipts:      receipts,
-		UnitCount:     sum.TotalUnits,
-		OpenDecisions: sum.OpenDecisions,
-		Landings:      sum.RecentLandings.Len(),
-		Events:        evTotal,
-		MainHead:      sum.MainHead,
-	}
-}
-
-func osObsOf(st orchestrate.State, seq int) osObs {
+func osObsOf(st orchestrate.State, seq int) orchestrate.Observed {
 	let sum = orchestrate.QueryRunSummary(st, "repo", "sql-paths", 5)
 	let evs = orchestrate.QueryEventLog(st, orchestrate.EventLogFilter{Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "sql-paths"}, Kind: option.None, UnitID: option.None, Actor: option.None, Ascending: false, Limit: 50, Offset: 0})
-	osObsFrom(orchestrate.UnitByKey(st, osKey), orchestrate.ReceiptsOf(st, osKey).Len(), seq, sum, evs.Total)
+	orchestrate.ObservedOf(orchestrate.UnitByKey(st, osKey), orchestrate.ReceiptsOf(st, osKey).Len(), seq, sum, evs.Total)
 }
 
-func osModel() explore.PathModel[osState, osCmd, osObs, osReply, core.Never] {
-	explore.PathModel[osState, osCmd, osObs, osReply, core.Never]{
-		Graph: explore.ConcreteGraph[osState, osCmd, explore.StepObs[osObs, osReply, core.Never]]{
+func osModel() explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, core.Never] {
+	explore.PathModel[osState, osCmd, orchestrate.Observed, osReply, core.Never]{
+		Graph: explore.ConcreteGraph[osState, osCmd, explore.StepObs[orchestrate.Observed, osReply, core.Never]]{
 			Starts:  []osState{osState{Ops: []osCmd{}}},
 			Signals: []osCmd{osOpenUnit, osReuseConflict, osGreen, osAccept, osImportPlan, osReopen},
-			Step:    func(s osState, cmd osCmd) explore.EdgeOutcome[osState, explore.StepObs[osObs, osReply, core.Never]] {
+			Step:    func(s osState, cmd osCmd) explore.EdgeOutcome[osState, explore.StepObs[orchestrate.Observed, osReply, core.Never]] {
 				let (curSt, curSeq) = osFold(s.Ops)
 				let step = s.Ops.Len() + 1
 				let (nextSt, nextSeq, reply) = osApplyModel(curSt, curSeq, cmd, step)
@@ -175,11 +145,11 @@ func osModel() explore.PathModel[osState, osCmd, osObs, osReply, core.Never] {
 				case osRefused:
 					explore.DisReject
 				}
-				explore.Continue[osState, explore.StepObs[osObs, osReply, core.Never]]{
+				explore.Continue[osState, explore.StepObs[orchestrate.Observed, osReply, core.Never]]{
 					Next: osState{Ops: nextOps},
-					Obs:  explore.StepObs[osObs, osReply, core.Never]{
+					Obs:  explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 						Kind:     kind,
-						State:    option.Some[osObs]{Value: osObsOf(nextSt, nextSeq)},
+						State:    option.Some[orchestrate.Observed]{Value: osObsOf(nextSt, nextSeq)},
 						Outputs:  []osReply{reply},
 						Error:    option.None,
 						Terminal: false,
@@ -187,7 +157,7 @@ func osModel() explore.PathModel[osState, osCmd, osObs, osReply, core.Never] {
 				}
 			},
 		},
-		InitialObs: func(s osState) osObs {
+		InitialObs: func(s osState) orchestrate.Observed {
 			let (st, seq) = osFold(s.Ops)
 			osObsOf(st, seq)
 		},
@@ -204,18 +174,18 @@ type osLiveSlot {
 }
 
 type osSessHandle {
-	read  func() explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr,
-	apply func(cmd osCmd) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr,
+	read  func() explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
+	apply func(cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
 	close func(),
-} implements explore.PathSession[osCmd, explore.Observed[osObs, osReply, core.Never], OrchSqlDriveErr]
+} implements explore.PathSession[osCmd, explore.Observed[orchestrate.Observed, osReply, core.Never], OrchSqlDriveErr]
 
-func Read(s osSessHandle) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr { try s.read() }
+func Read(s osSessHandle) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr { try s.read() }
 
-func Apply(s osSessHandle, cmd osCmd) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr { try s.apply(cmd) }
+func Apply(s osSessHandle, cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr { try s.apply(cmd) }
 
 func Close(s osSessHandle) { s.close() }
 
-func osObserveLive(st Store) osObs fails OrchSqlDriveErr needs go.Foreign {
+func osObserveLive(st Store) orchestrate.Observed fails OrchSqlDriveErr needs go.Foreign {
 	let evts = st.Events(0) catch {
 	case orchestrate.StoreFailed as e:
 		return OrchSqlDriveErr{Why: e.Reason}
@@ -248,14 +218,14 @@ func osObserveLive(st Store) osObs fails OrchSqlDriveErr needs go.Foreign {
 	case orchestrate.StoreFailed as e:
 		return OrchSqlDriveErr{Why: e.Reason}
 	}
-	osObsFrom(u, rs.Len(), evts.Len(), sum, epage.Total)
+	orchestrate.ObservedOf(u, rs.Len(), evts.Len(), sum, epage.Total)
 }
 
-func osRejected(st Store, kind string) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
+func osRejected(st Store, kind string) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
 	let obs = try osObserveLive(st)
-	explore.StepResult[osObs, osReply, core.Never]{Step: explore.StepObs[osObs, osReply, core.Never]{
+	explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 		Kind:     explore.DisReject,
-		State:    option.Some[osObs]{Value: obs},
+		State:    option.Some[orchestrate.Observed]{Value: obs},
 		Outputs:  []osReply{osRefused{Kind: kind}},
 		Error:    option.None,
 		Terminal: false,
@@ -266,8 +236,8 @@ func osRejected(st Store, kind string) explore.Observed[osObs, osReply, core.Nev
 // SQLite orchestrate stores including explicit close-and-reopen durability paths.
 type OrchSQLitePaths {
 	OpenSession() int fails OrchSqlOpenErr,
-	ReadSession(id int) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr,
-	ApplySession(id int, cmd osCmd) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr,
+	ReadSession(id int) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
+	ApplySession(id int, cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr,
 	CloseSession(id int),
 	ClosePathCache(),
 	Counts() (int, int),
@@ -288,11 +258,11 @@ type OrchSQLitePaths {
 				MaxWork:   131072,
 				MaxBytes:  524288,
 			},
-			func(_ osState) explore.PathSession[osCmd, explore.Observed[osObs, osReply, core.Never], OrchSqlDriveErr] fails OrchSqlOpenErr {
+			func(_ osState) explore.PathSession[osCmd, explore.Observed[orchestrate.Observed, osReply, core.Never], OrchSqlDriveErr] fails OrchSqlOpenErr {
 				let id = try OpenSession()
 				osSessHandle{
-					read:  func() explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr { try ReadSession(id) },
-					apply: func(cmd osCmd) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr { try ApplySession(id, cmd) },
+					read:  func() explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr { try ReadSession(id) },
+					apply: func(cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr { try ApplySession(id, cmd) },
 					close: func() { CloseSession(id) },
 				}
 			},
@@ -394,12 +364,12 @@ func lookupOrchSlot(id int) osLiveSlot fails OrchSqlDriveErr {
 	}
 }
 
-func ReadSession(_ OrchSQLitePathProvider, id int) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
+func ReadSession(_ OrchSQLitePathProvider, id int) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
 	let slot = try lookupOrchSlot(id)
-	explore.InitialRead[osObs]{State: try osObserveLive(slot.store.Get())}
+	explore.InitialRead[orchestrate.Observed]{State: try osObserveLive(slot.store.Get())}
 }
 
-func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[osObs, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
+func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[orchestrate.Observed, osReply, core.Never] fails OrchSqlDriveErr needs go.Foreign {
 	let slot = try lookupOrchSlot(id)
 	let n = slot.step.Get() + 1
 	slot.step.Set(n)
@@ -415,9 +385,9 @@ func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[
 		}
 		slot.store.Set(reopened)
 		let obs = try osObserveLive(reopened)
-		explore.StepResult[osObs, osReply, core.Never]{Step: explore.StepObs[osObs, osReply, core.Never]{
+		explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 			Kind:     explore.DisEmit,
-			State:    option.Some[osObs]{Value: obs},
+			State:    option.Some[orchestrate.Observed]{Value: obs},
 			Outputs:  []osReply{osReopened{Seq: obs.Seq}},
 			Error:    option.None,
 			Terminal: false,
@@ -455,9 +425,9 @@ func ApplySession(_ OrchSQLitePathProvider, id int, cmd osCmd) explore.Observed[
 		}
 		let obs = try osObserveLive(st)
 		let kind = if res.Duplicate { explore.DisIgnore } else { explore.DisEmit }
-		explore.StepResult[osObs, osReply, core.Never]{Step: explore.StepObs[osObs, osReply, core.Never]{
+		explore.StepResult[orchestrate.Observed, osReply, core.Never]{Step: explore.StepObs[orchestrate.Observed, osReply, core.Never]{
 			Kind:     kind,
-			State:    option.Some[osObs]{Value: obs},
+			State:    option.Some[orchestrate.Observed]{Value: obs},
 			Outputs:  []osReply{osExecuted{Seq: res.Seq, Duplicate: res.Duplicate, EvCount: res.Events.Len()}},
 			Error:    option.None,
 			Terminal: false,

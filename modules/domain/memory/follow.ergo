@@ -6,6 +6,7 @@
 import github.com/cevr/ergo/modules/domain
 import option
 import sync
+import testing
 
 // Place is a follower's place: the follower and the stream.
 type Place { Follower string, Stream string }
@@ -33,40 +34,14 @@ func Save(c Cursor, follower string, stream string, at int) fails domain.Unkept 
 	c.at.Update(func(m Map[Place, int]) Map[Place, int] { m.Put(placeOf(follower, stream), at) })
 }
 
-// Fuse crashes one call: the left-th next send or save fails Unkept,
-// before its write, or after it when after is set. A negative left is
-// disarmed.
-type Fuse { left sync.Ref[int], after sync.Ref[bool] }
-
-func newFuse() Fuse { Fuse{left: sync.NewRef(-1), after: sync.NewRef(false)} }
-
-// arm makes the fuse crash the n-th next call (0 is the next).
-func arm(f Fuse, n int, after bool) {
-	f.left.Set(n)
-	f.after.Set(after)
-}
-
-// burn counts one call, and is whether it crashes.
-func burn(f Fuse) bool {
-	sync.Modify(f.left, func(n int) (bool, int) {
-		if n == 0 {
-			return (true, -1)
-		}
-		if n > 0 {
-			return (false, n - 1)
-		}
-		(false, n)
-	})
-}
-
 // Saves is a cursor whose saves go through a fuse.
-type Saves { inner Cursor, fuse Fuse } implements domain.Cursor
+type Saves { inner Cursor, fuse testing.Fuse } implements domain.Cursor
 
 func At(s Saves, follower string, stream string) int { s.inner.At(follower, stream) }
 
 func Save(s Saves, follower string, stream string, at int) fails domain.Unkept {
-	let crash = s.fuse.burn()
-	if crash && !s.fuse.after.Get() {
+	let crash = s.fuse.Burn()
+	if crash && !s.fuse.After() {
 		return domain.Unkept{Reason: "crash before the save"}
 	}
 	try s.inner.Save(follower, stream, at)
@@ -86,10 +61,10 @@ func lastOf[E](records []domain.Recorded[E]) int {
 // relay is the policy: each event e of a delivery is a command that the
 // stream "out" of out keeps as [e], under the id SentID gives. Its sends
 // go through fuse.
-func relay(out Log[int], fuse Fuse, d domain.Delivery[int]) fails domain.Unkept {
+func relay(out Log[int], fuse testing.Fuse, d domain.Delivery[int]) fails domain.Unkept {
 	for i, e in d.Record.Events {
-		let crash = fuse.burn()
-		if crash && !fuse.after.Get() {
+		let crash = fuse.Burn()
+		if crash && !fuse.After() {
 			return domain.Unkept{Reason: "crash before the send"}
 		}
 		let _ = out.Append("out", lastOf(out.Read("out", 0)), domain.SentID(d, i), []int{e}) catch {
@@ -122,18 +97,18 @@ law RedeliveryAddsNothing(batches [][]int, crashes []int) {
 		}
 	}
 	let out = New[int]()
-	let fuse = newFuse()
+	let fuse = testing.NewFuse()
 	let cursor = Saves{inner: NewCursor(), fuse: fuse}
 	let handle = func(d domain.Delivery[int]) fails domain.Unkept { try relay(out, fuse, d) }
 	for c in crashes {
 		let k = ((c % 40) + 40) % 40
-		fuse.arm(k/2, k%2 == 1)
+		fuse.Arm(k/2, k%2 == 1)
 		let _ = domain.Follow(src, cursor, "policy", "in", handle) catch {
 		case domain.Unkept:
 			0
 		}
 	}
-	fuse.arm(-1, false)
+	fuse.Arm(-1, false)
 	let _ = domain.Follow(src, cursor, "policy", "in", handle) catch {
 	case domain.Unkept:
 		return false

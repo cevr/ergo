@@ -10,14 +10,6 @@ import sync
 import task
 import time
 
-func testAdmins() []board.Principal {
-	[]board.Principal{
-		board.Principal{ID: "google:admin", Kind: board.Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: board.Admin, State: board.Active},
-		board.Principal{ID: "google:alice", Kind: board.Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: board.Member, State: board.Active},
-		board.Principal{ID: "google:bob", Kind: board.Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: board.Member, State: board.Active},
-	}
-}
-
 func testAlice() board.Caller {
 	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
 }
@@ -186,7 +178,7 @@ test TestBindGuardRefusesNonTailnet {
 
 test TestWaitHubExploreNothingMissedNothingTwice {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let hub = NewWaitHub()
 	let writer = NewWriter(store, hub, option.None)
 	let writerReady = sync.NewLatch()
@@ -287,7 +279,7 @@ test TestWaitHubExploreNothingMissedNothingTwice {
 
 test TestWaitHubScanRegisterRace {
 	let clock = time.NewManual(1000)
-	let raceStoreMem = memory.NewWithAdmins(testAdmins(), 100)
+	let raceStoreMem = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let raceHub = NewWaitHub()
 	let raceHubReady = sync.NewLatch()
 
@@ -343,7 +335,7 @@ test TestWaitHubScanRegisterRace {
 
 test TestClaimRaceExploreOneWinner {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let hub = NewWaitHub()
 	let writer = NewWriter(store, hub, option.None)
 	let writerReady = sync.NewLatch()
@@ -447,7 +439,7 @@ test TestClaimRaceExploreOneWinner {
 
 law WriterDieAndRestForOneRecovery() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let pipe = nettest.NewPipe()
 	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, clock, option.None)
 	let ready = sync.NewLatch()
@@ -539,7 +531,7 @@ law WriterDieAndRestForOneRecovery() {
 
 test TestWorkerCrashKeepsWaitsAndWriter {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let pipe = nettest.NewPipe()
 	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, clock, option.None)
 	let ready = sync.NewLatch()
@@ -620,7 +612,7 @@ test TestWorkerCrashKeepsWaitsAndWriter {
 
 law StepBudgetStopsRunawayRequest() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let cfgTight = Config{..DefaultConfig("127.0.0.1:0"), RequestStepLimit: 1}
 	let srvTight = NewServer(cfgTight, store, clock, option.None)
 	let writerReady = sync.NewLatch()
@@ -661,7 +653,7 @@ law StepBudgetStopsRunawayRequest() {
 
 law HttpMcpAndRpcOverPipe() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(testAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let pipe = nettest.NewPipe()
 	let badSrv = NewServer(DefaultConfig("0.0.0.0:8080"), store, clock, option.None)
 	let badReady = sync.NewLatch()
@@ -745,7 +737,7 @@ law HttpMcpAndRpcOverPipe() {
 func RunServeConformanceScenario(trace TraceRecorder) bool {
 	let boardClock = newManualClock(1000)
 	let sched = time.NewManual(1000)
-	let admins = testAdmins()
+	let admins = board.DefaultAdmins()
 	let initial = board.InitialState(admins, 100)
 	let store = memory.NewWithAdmins(admins, 100)
 	let pipe = nettest.NewPipe()

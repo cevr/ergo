@@ -1,12 +1,13 @@
+import bits
+import github.com/cevr/ergo/modules/git/delta
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/packidx
 import hex
 import option
 import sha1dc
 import sha256
 import slices
 import zlib
-import github.com/cevr/ergo/modules/git/delta
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/packidx
 
 func buildCRC32Table() []uint32 {
 	let mut tbl = slices.WithCapacity[uint32](256)
@@ -34,20 +35,6 @@ func CRC32IEEE(data []byte) uint32 {
 		crc = (crc >> uint32(8)) ^ tbl[idx]
 	}
 	crc ^ uint32(0xffffffff)
-}
-
-func appendU32BE(out []byte, v uint32) []byte {
-	let mut res = out
-	res = res.Append(byte((v >> uint32(24)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(16)) & uint32(0xff)))
-	res = res.Append(byte((v >> uint32(8)) & uint32(0xff)))
-	res = res.Append(byte(v & uint32(0xff)))
-	res
-}
-
-func appendU64BE(out []byte, v uint64) []byte {
-	let hi = appendU32BE(out, uint32((v>>uint64(32))&uint64(0xffffffff)))
-	appendU32BE(hi, uint32(v&uint64(0xffffffff)))
 }
 
 func computeDigest(format oid.Format, data []byte) ([]byte, oid.OID) fails Collision {
@@ -301,30 +288,30 @@ func encodeIdxV2(format oid.Format, entries []packidx.Entry, packSumBytes []byte
 		counts[b] = counts[b] + uint32(1)
 	}
 	let mut idxBuf = []byte{byte(0xff), byte(0x74), byte(0x4f), byte(0x63)}
-	idxBuf = appendU32BE(idxBuf, uint32(2))
+	idxBuf = bits.AppendUint32BE(idxBuf, uint32(2))
 	let mut acc = uint32(0)
 	for i in 0..256 {
 		acc = acc + counts[i]
-		idxBuf = appendU32BE(idxBuf, acc)
+		idxBuf = bits.AppendUint32BE(idxBuf, acc)
 	}
 	for e in sorted {
 		idxBuf = slices.AppendAll(idxBuf, e.OID.Raw)
 	}
 	for e in sorted {
-		idxBuf = appendU32BE(idxBuf, e.CRC32)
+		idxBuf = bits.AppendUint32BE(idxBuf, e.CRC32)
 	}
 	let mut large = []uint64{}
 	for e in sorted {
 		if e.Offset >= uint64(0x80000000) {
 			let lIdx = uint32(large.Len())
 			large = large.Append(e.Offset)
-			idxBuf = appendU32BE(idxBuf, uint32(0x80000000)|lIdx)
+			idxBuf = bits.AppendUint32BE(idxBuf, uint32(0x80000000)|lIdx)
 		} else {
-			idxBuf = appendU32BE(idxBuf, uint32(e.Offset))
+			idxBuf = bits.AppendUint32BE(idxBuf, uint32(e.Offset))
 		}
 	}
 	for lo in large {
-		idxBuf = appendU64BE(idxBuf, lo)
+		idxBuf = bits.AppendUint64BE(idxBuf, lo)
 	}
 	idxBuf = slices.AppendAll(idxBuf, packSumBytes)
 	let (idxSumBytes, idxSumOid) = try computeDigest(format, idxBuf)
@@ -339,8 +326,8 @@ func encodeIdxV2(format oid.Format, entries []packidx.Entry, packSumBytes []byte
 func BuildPackPair(format oid.Format, objects []PackObject) BuiltPack fails Collision {
 	let (unique, origToHex) = try dedupPackObjects(format, objects)
 	let mut packBuf = "PACK".Bytes()
-	packBuf = appendU32BE(packBuf, uint32(2))
-	packBuf = appendU32BE(packBuf, uint32(unique.Len()))
+	packBuf = bits.AppendUint32BE(packBuf, uint32(2))
+	packBuf = bits.AppendUint32BE(packBuf, uint32(unique.Len()))
 
 	let mut writtenByHex = Map[string, writtenBase]{}
 	let mut lastByKind = Map[int, writtenBase]{}

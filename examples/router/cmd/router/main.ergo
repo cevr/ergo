@@ -9,18 +9,19 @@
 // journal to std's memory journal, and the clock to a manual one that no
 // one moves (nothing here waits on time).
 
-import io
 import embed
 import fs
 import fstest
-import journal
+import io
 import jmemory journal/memory
+import journal
 import os
-import strings
-import time
 import router/memory
 import router/route
 import router/script
+import strings
+import testing
+import time
 
 let Assets = embed.File[embed.FS]("help")
 let HelpText = embed.File[string]("help/usage.txt")
@@ -67,7 +68,7 @@ func main() fails os.Exit needs io.Console | os.Ambient {
 		return
 	}
 	let cmds = script.Read(lines) catch {
-	case script.BadLine as b:
+	case testing.BadLine as b:
 		return os.Exit{Code: 1, Message: "router: line \(b.Line): \(b.Why)"}
 	}
 	let directory = memory.NewDirectory()

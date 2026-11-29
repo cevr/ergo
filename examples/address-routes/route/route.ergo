@@ -4,6 +4,7 @@
 import option
 import strconv
 import strings
+import url
 
 // Route is a screen of the program. People may carry a search; Person
 // names a person by number; Files names a file or a directory by its
@@ -19,7 +20,7 @@ law UnknownPathIsNotFound(first string, rest []int, query int) {
 		return true
 	case _:
 	}
-	let full = "/" + Escape(word) + pathOf(rest, query, false)
+	let full = "/" + url.Escape(word) + pathOf(rest, query, false)
 	Parse(full) == NotFound{Path: full}
 }
 
@@ -37,7 +38,7 @@ func Print(r Route) string {
 	case People as p:
 		match p.Search {
 		case option.Some[string] as s:
-			"/people?searchText=" + Escape(s.Value)
+			"/people?searchText=" + url.Escape(s.Value)
 		case option.None:
 			"/people"
 		}
@@ -48,7 +49,7 @@ func Print(r Route) string {
 	case Files as f:
 		let mut out = "/files"
 		for s in f.Path {
-			out = out + "/" + Escape(s)
+			out = out + "/" + url.Escape(s)
 		}
 		out
 	case NotFound as n:
@@ -101,7 +102,7 @@ func Parse(path string) Route {
 	let mut segs = []string{}
 	for s in strings.Split(rest, "/") {
 		if s != "" {
-			segs = segs.Append(Unescape(s))
+			segs = segs.Append(url.Unescape(s))
 		}
 	}
 	if segs.Len() == 0 {
@@ -162,7 +163,7 @@ func searchOf(query string) option.Option[string] {
 		match strings.Cut(pair, "=") {
 		case option.Some[strings.Halves] as h:
 			if h.Value.Before == "searchText" {
-				return option.Some[string]{Value: Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+				return option.Some[string]{Value: url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
 			}
 		case option.None:
 		}

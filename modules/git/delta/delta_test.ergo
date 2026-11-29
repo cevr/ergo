@@ -244,16 +244,6 @@ func makeRevisionText(rev int, lines int) string {
 	strings.Join(out, "\n") + "\n"
 }
 
-func findPackFile(dir string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let entries = try fs.Files.ReadDir(dir)
-	for name in entries {
-		if strings.HasSuffix(name, ".pack") {
-			return filepath.Join([]string{dir, name})
-		}
-	}
-	""
-}
-
 func verifyMaterializedAgainstGit(repoDir string, objs []PackedObject, pathEnv Map[string, string]) fails oracle.Mismatch | exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
 	for obj in objs {
 		let hexId = oid.Hex(obj.Oid)
@@ -300,7 +290,7 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let ofsDir = filepath.Join([]string{repoDir, "ofs-out"})
 	try fs.Writes.MkdirAll(ofsDir)
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", "--delta-base-offset", "ofs-out/p"}, stdinOids, pathEnv, 31)
-	let ofsPath = try findPackFile(ofsDir)
+	let ofsPath = try oracle.FindPack(ofsDir)
 	if ofsPath == "" {
 		return oracle.Mismatch{Reason: "missing ofs packfile"}
 	}
@@ -328,7 +318,7 @@ func verifyFormatPacks(repoName string, oFmt oracle.OidFormat, fmt oid.Format, p
 	let refDir = filepath.Join([]string{repoDir, "ref-out"})
 	try fs.Writes.MkdirAll(refDir)
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"pack-objects", "-q", "ref-out/p"}, stdinOids, pathEnv, 32)
-	let refPath = try findPackFile(refDir)
+	let refPath = try oracle.FindPack(refDir)
 	if refPath == "" {
 		return oracle.Mismatch{Reason: "missing ref packfile"}
 	}

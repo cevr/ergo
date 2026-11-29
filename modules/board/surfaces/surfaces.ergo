@@ -77,14 +77,6 @@ func CheckSchemaForbidsAsAndProfile(name string, schema json.Value) []string {
 	scanSchemaProperties(name, "", schema, []string{})
 }
 
-func surfaceAdmins() []board.Principal {
-	[]board.Principal{
-		board.Principal{ID: "google:admin", Kind: board.Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: board.Admin, State: board.Active},
-		board.Principal{ID: "google:alice", Kind: board.Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: board.Member, State: board.Active},
-		board.Principal{ID: "google:bob", Kind: board.Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: board.Member, State: board.Active},
-	}
-}
-
 func surfaceAdminCaller() board.Caller {
 	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
 }
@@ -187,7 +179,7 @@ func runThroughSurface(kind surfaceKind, req boardapi.Request, h board.Handler) 
 }
 
 func playScriptOn(kind surfaceKind, script []surfaceStep) ([]string, board.State) fails rpc.Transport | board.StoreFailed {
-	let store = memory.NewWithAdmins(surfaceAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let clock = time.NewManual(1000)
 	let mut outs = []string{}
 	for step in script {
@@ -280,13 +272,13 @@ law SurfacesExploreMatchesFold(seed int) {
 	let s = (seed%50 + 50) % 50
 	let cfg = gen.Config{Seed: uint64(s + 1), Cases: 2, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let refStore = memory.NewWithAdmins(surfaceAdmins(), 100)
+		let refStore = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 		let refClock = time.NewManual(1000)
-		let cliStore = memory.NewWithAdmins(surfaceAdmins(), 100)
+		let cliStore = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 		let cliClock = time.NewManual(1000)
-		let mcpStore = memory.NewWithAdmins(surfaceAdmins(), 100)
+		let mcpStore = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 		let mcpClock = time.NewManual(1000)
-		let rpcStore = memory.NewWithAdmins(surfaceAdmins(), 100)
+		let rpcStore = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 		let rpcClock = time.NewManual(1000)
 		let model = testing.ApiModel[string, boardExploreAct, boardapi.Outcome]{
 			Start: snapDigest(refStore),
@@ -394,7 +386,7 @@ test TestCliPolicyCodes {
 }
 
 test TestCliExitCodes {
-	let store = memory.NewWithAdmins(surfaceAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let clock = time.NewManual(1000)
 	let pol = CliPolicy()
 	let okOut = with context { board.Api: board.NewHandler(store, surfaceAliceCaller(), clock) } {
@@ -416,7 +408,7 @@ test TestCliExitCodes {
 }
 
 test TestClaimResultTrustedBoundary {
-	let store = memory.NewWithAdmins(surfaceAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let clock = time.NewManual(1000)
 	let h = board.NewHandler(store, surfaceAliceCaller(), clock)
 	let created = board.TasksCreate(h, board.TasksCreateInput{
@@ -472,7 +464,7 @@ test TestClaimResultTrustedBoundary {
 }
 
 test TestReadRefusesPrivateChannel {
-	let store = memory.NewWithAdmins(surfaceAdmins(), 100)
+	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
 	let clock = time.NewManual(1000)
 	let admin = board.NewHandler(store, surfaceAdminCaller(), clock)
 	let _ = board.ChannelCreate(admin, board.ChannelCreateInput{Board: option.None, Path: "priv", Private: true}) catch {
@@ -498,5 +490,5 @@ test TestReadRefusesPrivateChannel {
 }
 
 let memoryApi = context {
-	board.Api: board.NewHandler(memory.NewWithAdmins(surfaceAdmins(), 100), surfaceAliceCaller(), time.NewManual(1000)),
+	board.Api: board.NewHandler(memory.NewWithAdmins(board.DefaultAdmins(), 100), surfaceAliceCaller(), time.NewManual(1000)),
 }

@@ -2,11 +2,6 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import slices
-import strconv
-import strings
 import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
@@ -14,6 +9,11 @@ import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/packidx
 import github.com/cevr/ergo/modules/git/root
 import github.com/cevr/ergo/modules/git/tree
+import option
+import os
+import slices
+import strconv
+import strings
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -32,12 +32,6 @@ let onMemoryPubSha256 = context {
 
 let onDiskPubSha1 = context needs fstest.TestAmbient {
 	PackPublisher: NewDiskPublisher(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-wpack-objects"}), []string{}, fs.NewTestHost()),
-}
-
-func check(cond bool, msg string) fails oracle.Mismatch {
-	if !cond {
-		return oracle.Mismatch{Reason: msg}
-	}
 }
 
 func makeLargeBlob(seed int, lines int) []byte {
@@ -84,7 +78,7 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 	let smallBlob = "hello from pure-ergo wpack\n".Bytes()
 	let bigBase = makeLargeBlob(1, 1100)
 	let bigDelta = makeLargeBlob(2, 1100)
-	try check(bigBase.Len() > 70000, "bigBase must exceed 70 KiB")
+	try oracle.Check(bigBase.Len() > 70000, "bigBase must exceed 70 KiB")
 
 	let smallId = oid.HashObject(fmt, oid.Blob, smallBlob) catch {
 	case oid.Collision as c:
@@ -147,24 +141,24 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 	}
 
 	let (built, published) = try PublishQuarantinedPack(fmt, objectsDir, []string{}, batch, FaultNone)
-	try check(built.Count == 8, "duplicate objects must be deduplicated to exactly 8 unique entries")
-	try check(published.Count == 8, "published count must be 8")
+	try oracle.Check(built.Count == 8, "duplicate objects must be deduplicated to exactly 8 unique entries")
+	try oracle.Check(published.Count == 8, "published count must be 8")
 
 	let parsedIdx = try packidx.Parse(fmt, built.IdxBytes)
-	try check(parsedIdx.Count() == 8, "packidx.Parse entry count mismatch")
+	try oracle.Check(parsedIdx.Count() == 8, "packidx.Parse entry count mismatch")
 	let mat = with context { delta.BaseSource: delta.EmptyBases } {
 		try delta.MaterializePack(built.PackBytes, fmt, delta.DefaultLimits())
 	}
-	try check(mat.Len() == 8, "delta.MaterializePack object count mismatch")
+	try oracle.Check(mat.Len() == 8, "delta.MaterializePack object count mismatch")
 
 	let verifyOut = try oracle.RunGitOkWith(repoDir, []string{"verify-pack", "-v", published.PackPath}, "", pathEnv, 5)
-	try check(strings.Contains(verifyOut, oid.Hex(bigDeltaId)), "git verify-pack -v missing bigDeltaId")
-	try check(strings.Contains(verifyOut, oid.Hex(tagId)), "git verify-pack -v missing tagId")
+	try oracle.Check(strings.Contains(verifyOut, oid.Hex(bigDeltaId)), "git verify-pack -v missing bigDeltaId")
+	try oracle.Check(strings.Contains(verifyOut, oid.Hex(tagId)), "git verify-pack -v missing tagId")
 
 	let showIdxOut = try oracle.RunGitOkWith(repoDir, []string{"show-index", "--object-format=" + label}, built.IdxBytes.Text(), pathEnv, 6)
 	for entry in built.Entries {
 		let wantLine = strconv.Itoa(int(entry.Offset)) + " " + oid.Hex(entry.OID) + " (" + hexU32Lower(entry.CRC32) + ")"
-		try check(strings.Contains(showIdxOut, wantLine), "git show-index mismatch for "+wantLine)
+		try oracle.Check(strings.Contains(showIdxOut, wantLine), "git show-index mismatch for "+wantLine)
 	}
 
 	let _ = try oracle.RunGitOkWith(repoDir, []string{"update-ref", "refs/heads/main", oid.Hex(commit2Id)}, "", pathEnv, 7)
@@ -178,8 +172,8 @@ func verifyFormatAgainstGit(base string, cwd string, oFmt oracle.OidFormat, fmt 
 		let fromOdb = try pack.ReadObject(odb, id, 16777216)
 		let gitType = strings.TrimSpace(try oracle.RunGitOkWith(repoDir, []string{"cat-file", "-t", oid.Hex(id)}, "", pathEnv, 10))
 		let gitBody = (try oracle.RunGitOkWith(repoDir, []string{"cat-file", gitType, oid.Hex(id)}, "", pathEnv, 11)).Bytes()
-		try check(oid.KindName(fromOdb.Kind) == gitType, "kind mismatch against git cat-file")
-		try check(slices.Equal(fromOdb.Data, gitBody), "payload mismatch against git cat-file")
+		try oracle.Check(oid.KindName(fromOdb.Kind) == gitType, "kind mismatch against git cat-file")
+		try oracle.Check(slices.Equal(fromOdb.Data, gitBody), "payload mismatch against git cat-file")
 	}
 }
 

@@ -1,0 +1,21 @@
+// Gen is the draws of the gui and web properties that build part trees
+// from a law's seed: the seed's numbers in turn, each mixed with its turn,
+// so a short seed still draws many values.
+type Gen { xs []int, at int }
+
+// Seeded is the Gen of seed, at its first number.
+func Seeded(seed []int) Gen { Gen{xs: seed, at: 0} }
+
+// Draw is the next draw, in 0..n-1; n > 0.
+func Draw(g mut Gen, n int) int {
+	let v = if g.xs.Len() == 0 { g.at * 7919 } else { g.xs[g.at%g.xs.Len()] + g.at*7919 }
+	g.at = g.at + 1
+	((v % n) + n) % n
+}
+
+// Pick is the element of xs (not empty) the next draw names.
+func Pick[T](g mut Gen, xs []T) T { xs[Draw(g, xs.Len())] }
+
+// Turns is how many draws g has made: a number a property can name a
+// part by that is new at each draw.
+func Turns(g mut Gen) int { g.at }

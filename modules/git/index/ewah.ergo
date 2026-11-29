@@ -1,18 +1,12 @@
+import bits
 import slices
 
 func readU16BE(b []byte, off int) uint16 {
 	(uint16(b[off]) << uint16(8)) | uint16(b[off+1])
 }
 
-func readU32BE(b []byte, off int) uint32 {
-		(uint32(b[off]) << uint32(24)) |
-		(uint32(b[off+1]) << uint32(16)) |
-		(uint32(b[off+2]) << uint32(8)) |
-		uint32(b[off+3])
-}
-
 func readU64BE(b []byte, off int) uint64 {
-	(uint64(readU32BE(b, off)) << uint64(32)) | uint64(readU32BE(b, off+4))
+	(uint64(bits.Uint32BE(b, off)) << uint64(32)) | uint64(bits.Uint32BE(b, off+4))
 }
 
 // decodeEWAH decodes a Git EWAH-compressed 64-bit bitmap starting at pos
@@ -21,8 +15,8 @@ func decodeEWAH(raw []byte, pos int, limit int) ([]bool, int) fails Truncated {
 	if pos+8 > limit {
 		return Truncated{Expected: pos + 8, Got: limit}
 	}
-	let bitSize = int(readU32BE(raw, pos))
-	let wordCount = int(readU32BE(raw, pos+4))
+	let bitSize = int(bits.Uint32BE(raw, pos))
+	let wordCount = int(bits.Uint32BE(raw, pos+4))
 	let wordsStart = pos + 8
 	let endPos = wordsStart + wordCount*8 + 4
 	if endPos > limit {

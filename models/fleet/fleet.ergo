@@ -1,3 +1,5 @@
+import slices
+
 // The package fleet is the design model of actor ownership on a fleet of
 // nodes that share one object store (ACTOR-DEPLOY-1129, after celld's
 // ownership protocol), checked by `ergo test models/fleet` before any code
@@ -233,18 +235,9 @@ func setLease(w World, n Who, v Lease) World {
 	}
 }
 
-func has(xs []int, x int) bool {
-	for y in xs {
-		if y == x {
-			return true
-		}
-	}
-	false
-}
-
 // add is the sorted set xs with x.
 func add(xs []int, x int) []int {
-	if has(xs, x) {
+	if slices.Contains(xs, x) {
 		return xs
 	}
 	let mut out = []int{}
@@ -477,7 +470,7 @@ func oneWriterPerEpoch(w World) bool {
 func ackedWriteSurvives(w World) bool {
 	let kept = chain(w.Eps, w.Rec.Epoch)
 	for id in w.Acked {
-		if !has(kept, id) {
+		if !slices.Contains(kept, id) {
 			return false
 		}
 	}
@@ -568,7 +561,7 @@ func keptAcrossTakeover(w World) bool {
 		return false
 	}
 	for id in w.Acked {
-		if has(w.Eps[w.Rec.Epoch-1].Base, id) {
+		if slices.Contains(w.Eps[w.Rec.Epoch-1].Base, id) {
 			return true
 		}
 	}

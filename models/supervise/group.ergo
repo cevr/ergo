@@ -1,3 +1,5 @@
+import slices
+
 // The group model: a supervisor of three members under a restart strategy
 // (tasks.OneForOne, tasks.AllForOne, tasks.RestForOne) and an intensity
 // window (tasks.Intensity: at most Max restarts in any Period), the design
@@ -151,17 +153,6 @@ func chosen(g Group, f int, j int) bool {
 	named(g.Strat, f, j)
 }
 
-// inWindow keeps the instants of times in the Period up to now.
-func inWindow(times []int, now int) []int {
-	let mut out = []int{}
-	for t in times {
-		if t > now-Period && t <= now {
-			out = out.Append(t)
-		}
-	}
-	out
-}
-
 func set(xs []int, i int, v int) []int {
 	let mut out = []int{}
 	for j, x in xs {
@@ -237,7 +228,7 @@ func restart(g Group, f int, stale bool) Group {
 	}
 	let recent = g.Recent.Append(g.Now)
 	let mut bad = g.Bad
-	if len(inWindow(recent, g.Now)) > Max {
+	if len(slices.Filter(recent, func(t int) bool { t > g.Now-Period && t <= g.Now })) > Max {
 		bad = firstBad(g, "Window")
 	} else if !sameInts(log, wantLog(g.Strat, f, before)) {
 		bad = firstBad(g, "Order")
@@ -264,7 +255,7 @@ func giveUp(g Group) Group {
 			st = set(st, j, Finished)
 		}
 	}
-	let full = len(inWindow(g.Recent, g.Now)) >= Max
+	let full = len(slices.Filter(g.Recent, func(t int) bool { t > g.Now-Period && t <= g.Now })) >= Max
 	Group{..g, State: st, Ended: true, Bad: if full { g.Bad } else { firstBad(g, "GaveUpFull") }}
 }
 
@@ -278,7 +269,7 @@ func react(g Group) Option[Group] {
 	if stale && h.Mutant != StaleExitRestartsMutant {
 		return Some[Group]{Value: Group{..h, DropSeen: h.DropSeen || h.Strat == AllForOne}}
 	}
-	let counted = if h.Mutant == WindowCountsForeverMutant { h.Total } else { len(inWindow(h.Recent, h.Now)) }
+	let counted = if h.Mutant == WindowCountsForeverMutant { h.Total } else { len(slices.Filter(h.Recent, func(t int) bool { t > h.Now-Period && t <= h.Now })) }
 	if counted < Max {
 		return Some[Group]{Value: restart(h, e.M, stale)}
 	}
@@ -305,7 +296,7 @@ func gnext(g Group, a GAct) Option[Group] {
 		if g.Now >= MaxNow {
 			return None
 		}
-		let kept = inWindow(g.Recent, g.Now+1)
+		let kept = slices.Filter(g.Recent, func(t int) bool { t > g.Now+1-Period && t <= g.Now+1 })
 		Some[Group]{Value: Group{..g, Now: g.Now + 1, Recent: kept, Left: g.Left || len(kept) < len(g.Recent)}}
 	}
 }

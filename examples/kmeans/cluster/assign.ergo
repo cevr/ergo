@@ -1,6 +1,7 @@
 // The assignment step: each point to its nearest centroid, in chunks, in
 // parallel, the chunks' Sums merged by Merge.
 
+import math
 import tasks
 
 // Chunk is the points from From up to To.
@@ -56,21 +57,12 @@ func Update(cents []Point, s Sums) []Point {
 		} else {
 			let mut c = Point{}
 			for d in 0..Dims {
-				c[d] = int32(floorDiv(2*s.Total[j*Dims+d]+n, 2*n))
+				c[d] = int32(math.FloorDiv(2*s.Total[j*Dims+d]+n, 2*n))
 			}
 			next = next.Append(c)
 		}
 	}
 	next
-}
-
-// floorDiv is a / b rounded down; b is positive.
-func floorDiv(a int, b int) int {
-	let q = a / b
-	if a%b != 0 && a < 0 {
-		return q - 1
-	}
-	q
 }
 
 // SplitDoesNotMatter: the Sums of the points are the same for every

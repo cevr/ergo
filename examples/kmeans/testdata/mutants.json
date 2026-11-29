@@ -4,7 +4,7 @@
     {
       "name": "kmeans-mean-rounds-down", "origin": "corpus wave HP1",
       "file": "examples/kmeans/cluster/assign.ergo",
-      "from": "floorDiv(2*s.Total[j*Dims+d]+n, 2*n)",
+      "from": "math.FloorDiv(2*s.Total[j*Dims+d]+n, 2*n)",
       "to": "floorDiv(s.Total[j*Dims+d], n)",
       "rule": "A mean rounds to the nearest integer, half up; rounding down can leave a centroid farther from its points than the old one.",
       "anchor": {"tests": ["examples:kmeans"]}, "killers": ["cmd/ergo:TestKmeansAgreesWithControl"]

@@ -1,4 +1,4 @@
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import lease-sync/replica
 import rpc
 import time

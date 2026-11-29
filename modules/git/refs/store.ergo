@@ -126,22 +126,13 @@ func ReadRef(store Store, name string) Ref fails NotFound | InvalidRefName | Cor
 	}
 }
 
-func chainContains(chain []string, name string) bool {
-	for c in chain {
-		if c == name {
-			return true
-		}
-	}
-	false
-}
-
 // Resolve follows symbolic references starting at name up to MaxSymrefDepth,
 // rejecting cyclic symref chains with CyclicSymref.
 func Resolve(store Store, name string) Resolved fails NotFound | InvalidRefName | CyclicSymref | CorruptRef | PathEscape | IOFailed needs fs.Files {
 	let mut cur = name
 	let mut chain = []string{}
 	for _ in 0..MaxSymrefDepth {
-		if chainContains(chain, cur) {
+		if slices.Contains(chain, cur) {
 			chain = chain.Append(cur)
 			return CyclicSymref{Chain: chain}
 		}

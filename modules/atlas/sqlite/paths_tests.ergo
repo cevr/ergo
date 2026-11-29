@@ -8,140 +8,16 @@ import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/thread
 import github.com/cevr/ergo/modules/atlas/turn
-import machines
 import option
 import sync
 import testing
-
-// SQLPathState models persisted Atlas WAL state across command execution and reopen checks.
-type SQLPathState {
-	HasThread   bool,
-	HasLease    bool,
-	CutPhase    int,
-	HasHold     bool,
-	HoldWoken   bool,
-	HasQuestion bool,
-	QAnswered   bool,
-	HasSnapshot bool,
-}
-
-// SQLAcquireLease acquires the initial ownership lease in WAL SQLite.
-type SQLAcquireLease {}
-
-// SQLBeginQuiesce begins cutover quiesce in WAL SQLite.
-type SQLBeginQuiesce {}
-
-// SQLStageTransfer stages cutover transfer in WAL SQLite.
-type SQLStageTransfer {}
-
-// SQLCommitCutover commits lease transfer in WAL SQLite.
-type SQLCommitCutover {}
-
-// SQLCreateThread creates a durable thread in WAL SQLite.
-type SQLCreateThread {}
-
-// SQLOpenHold opens a waiting quota pool hold in WAL SQLite.
-type SQLOpenHold {}
-
-// SQLWakeHold wakes a waiting pool hold in WAL SQLite.
-type SQLWakeHold {}
-
-// SQLAskQuestion opens a persistent ask_user_async question in WAL SQLite.
-type SQLAskQuestion {}
-
-// SQLAnswerQuestion answers an open ask_user_async question in WAL SQLite.
-type SQLAnswerQuestion {}
-
-// SQLSaveSnapshot saves a bounded kernel snapshot in WAL SQLite.
-type SQLSaveSnapshot {}
-
-// SQLPathCmd enumerates commands explored over WAL SQLite.
-type SQLPathCmd =
-	| SQLAcquireLease
-	| SQLBeginQuiesce
-	| SQLStageTransfer
-	| SQLCommitCutover
-	| SQLCreateThread
-	| SQLOpenHold
-	| SQLWakeHold
-	| SQLAskQuestion
-	| SQLAnswerQuestion
-	| SQLSaveSnapshot
-
-// SQLReply carries optional step reply text for SQLite path checks.
-type SQLReply {
-	note string,
-}
 
 // SQLDriveErr reports an unexpected infrastructure failure during SQLite path checks.
 type SQLDriveErr {
 	detail string,
 }
 
-func sqlStep(s SQLPathState, e SQLPathCmd) machines.Decision[SQLPathState, SQLReply] {
-	match e {
-	case SQLAcquireLease:
-		if s.HasLease {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HasLease: true, CutPhase: 0}}
-	case SQLBeginQuiesce:
-		if !s.HasLease || s.CutPhase != 0 {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, CutPhase: 1}}
-	case SQLStageTransfer:
-		if !s.HasLease || s.CutPhase != 1 {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, CutPhase: 2}}
-	case SQLCommitCutover:
-		if !s.HasLease || s.CutPhase != 2 {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, CutPhase: 3}}
-	case SQLCreateThread:
-		if s.HasThread {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HasThread: true}}
-	case SQLOpenHold:
-		if s.HasHold {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HasHold: true}}
-	case SQLWakeHold:
-		if !s.HasHold || s.HoldWoken {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HoldWoken: true}}
-	case SQLAskQuestion:
-		if s.HasQuestion {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HasQuestion: true}}
-	case SQLAnswerQuestion:
-		if !s.HasQuestion || s.QAnswered {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, QAnswered: true}}
-	case SQLSaveSnapshot:
-		if s.HasSnapshot {
-			return machines.Reject
-		}
-		machines.Enter[SQLPathState]{Next: SQLPathState{..s, HasSnapshot: true}}
-	}
-}
-
-func sqlPathModel() explore.PathModel[SQLPathState, SQLPathCmd, SQLPathState, SQLReply, core.Never] {
-	explore.PathModelOfMachine(
-		[]SQLPathState{SQLPathState{HasThread: false, HasLease: false, CutPhase: 0, HasHold: false, HoldWoken: false, HasQuestion: false, QAnswered: false, HasSnapshot: false}},
-		[]SQLPathCmd{SQLAcquireLease, SQLBeginQuiesce, SQLStageTransfer, SQLCommitCutover, SQLCreateThread, SQLOpenHold, SQLWakeHold, SQLAskQuestion, SQLAnswerQuestion, SQLSaveSnapshot},
-		sqlStep,
-	)
-}
-
-func projectSQLState(store Store, prefix string) SQLPathState needs go.Foreign {
+func projectSQLState(store Store, prefix string) memory.PmState needs go.Foreign {
 	let snap = store.Snapshot() catch {
 	case _:
 		memory.InitialState()
@@ -174,7 +50,7 @@ func projectSQLState(store Store, prefix string) SQLPathState needs go.Foreign {
 	case option.Some[memory.AsyncQuestion] as q:
 		(true, q.Value.Status == memory.QuestionAnswered)
 	}
-	SQLPathState{
+	memory.PmState{
 		HasThread:   snap.Threads.Get(handle.ThreadID("\(prefix)-th")) != option.None,
 		HasLease:    leaseOpt != option.None,
 		CutPhase:    cutPhase,
@@ -186,20 +62,20 @@ func projectSQLState(store Store, prefix string) SQLPathState needs go.Foreign {
 	}
 }
 
-func sqlPathEnvelope(prefix string, seq int, cmd SQLPathCmd) memory.Envelope {
+func sqlPathEnvelope(prefix string, seq int, cmd memory.PmCmd) memory.Envelope {
 	let cid = memory.CommandID("\(prefix)-\(seq)")
 	let o1 = handle.OwnerID{ServerID: "s1", Location: "dc1", Epoch: 1}
 	let o2 = handle.OwnerID{ServerID: "s2", Location: "dc1", Epoch: 2}
 	match cmd {
-	case SQLAcquireLease:
+	case memory.PmAcquireLease:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1000), LeaseFence: option.None, Command: memory.CmdAcquireLease{LeaseID: "\(prefix)-lease", Owner: o1, ExpectedEpoch: 0}}
-	case SQLBeginQuiesce:
+	case memory.PmBeginQuiesce:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1100), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.None, Action: cutover.ActBeginQuiesce}}
-	case SQLStageTransfer:
+	case memory.PmStageTransfer:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1200), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.None, Action: cutover.ActStageTransfer}}
-	case SQLCommitCutover:
+	case memory.PmCommitCutover:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1300), LeaseFence: option.None, Command: memory.CmdStepLeaseCutover{LeaseID: "\(prefix)-lease", NewOwner: option.Some[handle.OwnerID]{Value: o2}, Action: cutover.ActCommitPersisted}}
-	case SQLCreateThread:
+	case memory.PmCreateThread:
 		memory.Envelope{
 			ID:      cid, Actor: "sp", AtMs: int64(1400), LeaseFence: option.None,
 			Command: memory.CmdCreateThread{
@@ -211,11 +87,11 @@ func sqlPathEnvelope(prefix string, seq int, cmd SQLPathCmd) memory.Envelope {
 				EdgeLabel: "",
 			},
 		}
-	case SQLOpenHold:
+	case memory.PmOpenHold:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1500), LeaseFence: option.None, Command: memory.CmdOpenPoolHold{HoldKey: "\(prefix)-hold", ThreadID: handle.ThreadID("\(prefix)-th"), AccountID: session.AccountID("acc"), RetryAtMs: int64(2000), ParentNotified: false}}
-	case SQLWakeHold:
+	case memory.PmWakeHold:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(2500), LeaseFence: option.None, Command: memory.CmdTransitionHold{HoldKey: "\(prefix)-hold", Action: memory.HoldActionWake}}
-	case SQLAskQuestion:
+	case memory.PmAskQuestion:
 		memory.Envelope{
 			ID:      cid, Actor: "sp", AtMs: int64(1600), LeaseFence: option.None,
 			Command: memory.CmdAskUserAsync{
@@ -223,16 +99,10 @@ func sqlPathEnvelope(prefix string, seq int, cmd SQLPathCmd) memory.Envelope {
 				Owner: o1, Session: handle.SessionID("\(prefix)-sess"), Header: "H", Prompt: "P", Assumption: "ok", Options: []string{"ok"}, TargetRole: subagent.RoleRoot,
 			},
 		}
-	case SQLAnswerQuestion:
+	case memory.PmAnswerQuestion:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1700), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID("\(prefix)-q"), Answer: "ok", By: turn.ResponderPrimary}}
-	case SQLSaveSnapshot:
+	case memory.PmSaveSnapshot:
 		memory.Envelope{ID: cid, Actor: "sp", AtMs: int64(1800), LeaseFence: option.None, Command: memory.CmdSaveKernelSnapshot{SessionID: handle.SessionID("\(prefix)-sess"), ThreadID: handle.ThreadID("\(prefix)-th"), RootThreadID: handle.ThreadID("\(prefix)-th"), BindingsJSON: "{\"k\":1}", SnapshotBytes: 7, LostNotice: ""}}
-	}
-}
-
-func sqlReject(s SQLPathState) explore.Observed[SQLPathState, SQLReply, core.Never] {
-	explore.StepResult[SQLPathState, SQLReply, core.Never]{
-		Step: explore.StepObs[SQLPathState, SQLReply, core.Never]{Kind: explore.DisReject, State: option.Some[SQLPathState]{Value: s}, Outputs: []SQLReply{}, Error: option.None, Terminal: false},
 	}
 }
 
@@ -252,8 +122,8 @@ let sqlCloses = sync.NewRef(0)
 // AtlasSQLitePaths exposes the model-based WAL SQLite path contract verified up to depth 3.
 type AtlasSQLitePaths {
 	OpenSession() int fails SQLDriveErr,
-	ReadSession(id int) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr,
-	ApplySession(id int, cmd SQLPathCmd) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr,
+	ReadSession(id int) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr,
+	ApplySession(id int, cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr,
 	CloseSession(id int),
 	ClosePathCache(),
 	Counts() (int, int),
@@ -262,7 +132,7 @@ type AtlasSQLitePaths {
 	law PathsAgree() {
 		let (openBefore, closeBefore) = Counts()
 		let res = explore.CheckPathsWithSink(
-			sqlPathModel(),
+			memory.PmModel(),
 			explore.ToDepth{Depth: 3},
 			explore.PathBounds{
 				MaxStates: 4096,
@@ -272,11 +142,11 @@ type AtlasSQLitePaths {
 				MaxWork:   1048576,
 				MaxBytes:  4194304,
 			},
-			func(_ SQLPathState) explore.PathSession[SQLPathCmd, explore.Observed[SQLPathState, SQLReply, core.Never], SQLDriveErr] fails SQLDriveErr {
+			func(_ memory.PmState) explore.PathSession[memory.PmCmd, explore.Observed[memory.PmState, memory.PmReply, core.Never], SQLDriveErr] fails SQLDriveErr {
 				let id = try OpenSession()
 				sqlPathHandle{
-					read:  func() explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr { try ReadSession(id) },
-					apply: func(cmd SQLPathCmd) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr { try ApplySession(id, cmd) },
+					read:  func() explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr { try ReadSession(id) },
+					apply: func(cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr { try ApplySession(id, cmd) },
 					close: func() { CloseSession(id) },
 				}
 			},
@@ -297,16 +167,16 @@ type AtlasSQLitePaths {
 }
 
 type sqlPathHandle {
-	read  func() explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr,
-	apply func(cmd SQLPathCmd) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr,
+	read  func() explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr,
+	apply func(cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr,
 	close func(),
-} implements explore.PathSession[SQLPathCmd, explore.Observed[SQLPathState, SQLReply, core.Never], SQLDriveErr]
+} implements explore.PathSession[memory.PmCmd, explore.Observed[memory.PmState, memory.PmReply, core.Never], SQLDriveErr]
 
-func Read(h sqlPathHandle) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr {
+func Read(h sqlPathHandle) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr {
 	try h.read()
 }
 
-func Apply(h sqlPathHandle, cmd SQLPathCmd) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr {
+func Apply(h sqlPathHandle, cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr {
 	try h.apply(cmd)
 }
 
@@ -381,26 +251,26 @@ func OpenSession(_ atlasSQLitePathProvider) int fails SQLDriveErr needs go.Forei
 	id
 }
 
-func ReadSession(_ atlasSQLitePathProvider, id int) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr needs go.Foreign {
+func ReadSession(_ atlasSQLitePathProvider, id int) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr needs go.Foreign {
 	let slot = try lookupSQLSlot(id)
-	explore.InitialRead[SQLPathState]{State: projectSQLState(slot.store, slot.prefix)}
+	explore.InitialRead[memory.PmState]{State: projectSQLState(slot.store, slot.prefix)}
 }
 
-func ApplySession(_ atlasSQLitePathProvider, id int, cmd SQLPathCmd) explore.Observed[SQLPathState, SQLReply, core.Never] fails SQLDriveErr needs go.Foreign {
+func ApplySession(_ atlasSQLitePathProvider, id int, cmd memory.PmCmd) explore.Observed[memory.PmState, memory.PmReply, core.Never] fails SQLDriveErr needs go.Foreign {
 	let slot = try lookupSQLSlot(id)
 	let before = projectSQLState(slot.store, slot.prefix)
 	match cmd {
-	case SQLWakeHold:
+	case memory.PmWakeHold:
 		if !before.HasHold || before.HoldWoken {
-			return sqlReject(before)
+			return memory.PmReject(before)
 		}
-	case SQLAnswerQuestion:
+	case memory.PmAnswerQuestion:
 		if !before.HasQuestion || before.QAnswered {
-			return sqlReject(before)
+			return memory.PmReject(before)
 		}
-	case SQLSaveSnapshot:
+	case memory.PmSaveSnapshot:
 		if before.HasSnapshot {
-			return sqlReject(before)
+			return memory.PmReject(before)
 		}
 	case _:
 	}
@@ -411,11 +281,11 @@ func ApplySession(_ atlasSQLitePathProvider, id int, cmd SQLPathCmd) explore.Obs
 	case memory.StoreFailed as e:
 		return SQLDriveErr{detail: e.Reason}
 	case _:
-		return sqlReject(projectSQLState(slot.store, slot.prefix))
+		return memory.PmReject(projectSQLState(slot.store, slot.prefix))
 	}
 	let after = projectSQLState(slot.store, slot.prefix)
-	explore.StepResult[SQLPathState, SQLReply, core.Never]{
-		Step: explore.StepObs[SQLPathState, SQLReply, core.Never]{Kind: explore.DisEnter, State: option.Some[SQLPathState]{Value: after}, Outputs: []SQLReply{}, Error: option.None, Terminal: false},
+	explore.StepResult[memory.PmState, memory.PmReply, core.Never]{
+		Step: explore.StepObs[memory.PmState, memory.PmReply, core.Never]{Kind: explore.DisEnter, State: option.Some[memory.PmState]{Value: after}, Outputs: []memory.PmReply{}, Error: option.None, Terminal: false},
 	}
 }
 

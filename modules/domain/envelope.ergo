@@ -12,6 +12,7 @@
 // effect-machine (an append per accepted event, replayed at start); the
 // command's id is EventStoreDB's event id, whose resend is a no-op.
 
+import option
 import time
 
 // CommandID names one command. A resend carries the same id, and the log
@@ -28,6 +29,17 @@ type Envelope[C] { ID CommandID, By string, At time.Time, Command C }
 // Receipt is the answer to a command the log kept: its id, its stream and
 // the position of its record in the stream (1 is the first).
 type Receipt { ID CommandID, Stream string, Position int }
+
+// SeenPosition is the position of a receipt Seen gave, or 0 when it gave
+// none.
+func SeenPosition(r option.Option[Receipt]) int {
+	match r {
+	case option.Some[Receipt] as s:
+		s.Value.Position
+	case option.None:
+		0
+	}
+}
 
 // Recorded is one command's record in a stream: its position, its id and
 // the events its decide gave (none, for a command that changed nothing

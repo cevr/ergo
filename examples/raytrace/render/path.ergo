@@ -5,6 +5,7 @@
 import machines
 import math
 import option
+import rand
 import raytrace/geom
 
 // Material is how a surface turns light: a diffuse surface scatters it
@@ -100,7 +101,7 @@ let Far = 1e300
 let Near = 0.001
 
 // Trace is the light that comes back along r, its bounces drawn from s.
-func Trace(sc Scene, r geom.Ray, s mut Stream) geom.Vec {
+func Trace(sc Scene, r geom.Ray, s mut rand.SplitMix64) geom.Vec {
 	let mut color = geom.V(0.0, 0.0, 0.0)
 	let mut through = geom.V(1.0, 1.0, 1.0)
 	let mut ray = r
@@ -125,7 +126,7 @@ func Trace(sc Scene, r geom.Ray, s mut Stream) geom.Vec {
 
 // bounce follows ray to what it meets: for a surface that scatters, ray
 // becomes the scattered ray and through takes the surface's color.
-func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Event {
+func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMix64) Event {
 	let r = *ray
 	match geom.Nearest(sc.Tree, r, Near, Far) {
 	case option.None:
@@ -144,7 +145,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Even
 		case Light as l:
 			Emitted{Glow: l.Emit}
 		case Diffuse as d:
-			let mut dir = geom.Add(n, s.OnSphere())
+			let mut dir = geom.Add(n, OnSphere(s))
 			if geom.Dot(dir, dir) < 1e-16 {
 				dir = n
 			}
@@ -152,7 +153,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Even
 			*through = geom.Mul(*through, d.Albedo)
 			Scattered
 		case Metal as m:
-			let dir = geom.Add(reflect(geom.Unit(r.Dir), n), geom.Scale(s.InBall(), m.Fuzz))
+			let dir = geom.Add(reflect(geom.Unit(r.Dir), n), geom.Scale(InBall(s), m.Fuzz))
 			if geom.Dot(dir, n) <= 0.0 {
 				return Absorbed
 			}
@@ -175,7 +176,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut Stream) Even
 			}
 			let sin = math.Sqrt(k)
 			let mut dir = reflect(u, n)
-			if ratio*sin <= 1.0 && schlick(cos, ratio) <= s.Float() {
+			if ratio*sin <= 1.0 && schlick(cos, ratio) <= s.Float64() {
 				let perp = geom.Scale(geom.Add(u, geom.Scale(n, cos)), ratio)
 				let along = geom.Scale(n, -math.Sqrt(math.Abs(1.0-geom.Dot(perp, perp))))
 				dir = geom.Add(perp, along)

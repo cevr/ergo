@@ -9,7 +9,7 @@
 // The package lives in examples/lease-sync until a second program needs
 // it; then it moves to a module over the module domain (wf10 RP2).
 
-import lease-sync/domain
+import github.com/cevr/ergo/modules/domain
 import strconv
 import strings
 

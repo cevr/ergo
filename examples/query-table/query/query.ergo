@@ -6,6 +6,7 @@
 import option
 import querytable/dino
 import strings
+import url
 
 // Column is a column the table sorts by.
 type Column = Name{} | Era{} | Eats{} | Length{} | Weight{}
@@ -53,7 +54,7 @@ law InvalidParamBecomesDefault(q Query, junk string, which int, near int) {
 		Query{..q, Period: option.None}
 	})
 	let sep = if strings.Contains(others, "?") { "&" } else { "?" }
-	let path = others + sep + name + "=" + Escape(bad)
+	let path = others + sep + name + "=" + url.Escape(bad)
 	let want = match k {
 	case 0:
 		Query{..q, Sorting: Unsorted}
@@ -69,7 +70,7 @@ law InvalidParamBecomesDefault(q Query, junk string, which int, near int) {
 // keeps the path, query and all.
 law OnlyTheRootIsTheTable(segment string, q Query) {
 	let word = if segment == "" { "x" } else { segment }
-	let path = "/" + Escape(word) + Encode(q)
+	let path = "/" + url.Escape(word) + Encode(q)
 	Decode(path) == NotFound{Path: path}
 }
 
@@ -105,13 +106,13 @@ func ColumnName(c Column) string {
 func Encode(q Query) string {
 	let mut params = []string{}
 	if q.Search != "" {
-		params = params.Append("search=" + Escape(q.Search))
+		params = params.Append("search=" + url.Escape(q.Search))
 	}
 	match q.Sorting {
 	case Ascending as a:
-		params = params.Append("sorting=" + Escape(ColumnName(a.Column)+":Ascending"))
+		params = params.Append("sorting=" + url.Escape(ColumnName(a.Column)+":Ascending"))
 	case Descending as d:
-		params = params.Append("sorting=" + Escape(ColumnName(d.Column)+":Descending"))
+		params = params.Append("sorting=" + url.Escape(ColumnName(d.Column)+":Descending"))
 	case Unsorted:
 	}
 	match q.Diet {
@@ -166,7 +167,7 @@ func param(query string, name string) option.Option[string] {
 		match strings.Cut(pair, "=") {
 		case option.Some[strings.Halves] as h:
 			if h.Value.Before == name {
-				return option.Some[string]{Value: Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
+				return option.Some[string]{Value: url.Unescape(strings.ReplaceAll(h.Value.After, "+", " "))}
 			}
 		case option.None:
 		}

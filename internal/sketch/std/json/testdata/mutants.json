@@ -1,0 +1,18 @@
+{
+  "about": "Mutants of std json, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-optionof-forgets",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "internal/sketch/std/json/fields.ergo",
+      "decl": "OptionOf",
+      "from": "\t\toption.Some[T]{Value: p.Value}",
+      "to": "\t\toption.None",
+      "rule": "A present field is Some.",
+      "killers": [
+        "internal/sketch/std/json:law:OptionOfUndoesOptional"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

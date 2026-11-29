@@ -6,6 +6,7 @@
 
 import actor
 import machines
+import math
 import option
 import time
 
@@ -26,14 +27,14 @@ law NestedPartsInsideParent(picks []int, count int) {
 	let mut s = editing(composite)
 	let mut subs = []Unit{}
 	for k, slot in composite.Slots {
-		let c = if k < picks.Len() { small(picks[k]) % slot.Choices.Len() } else { 0 }
+		let c = if k < picks.Len() { math.FloorMod(picks[k], 3) % slot.Choices.Len() } else { 0 }
 		match editStep(s, Choose{Index: c}) {
 		case machines.Enter[Edit] as x:
 			s = x.Next
 		case _:
 			return false
 		}
-		let sub = UnitOf(slot.Choices[c], 1+small(k+count), []Unit{})
+		let sub = UnitOf(slot.Choices[c], 1+math.FloorMod(k+count, 3), []Unit{})
 		subs = subs.Append(sub)
 		match editStep(s, SubAdded{L: sub}) {
 		case machines.Enter[Edit] as x:
@@ -42,7 +43,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 			return false
 		}
 	}
-	for _ in 0..small(count) {
+	for _ in 0..math.FloorMod(count, 3) {
 		match editStep(s, More) {
 		case machines.Stay[Edit] as x:
 			s = x.Next
@@ -54,7 +55,7 @@ law NestedPartsInsideParent(picks []int, count int) {
 	case machines.Done[EditOut] as d:
 		match d.Output {
 		case Added as a:
-			a.L.Subs.Len() == composite.Slots.Len() && a.L.Size == composite.Size+Total(subs) && a.L.Count == small(count)+1
+			a.L.Subs.Len() == composite.Slots.Len() && a.L.Size == composite.Size+Total(subs) && a.L.Count == math.FloorMod(count, 3)+1
 		case WentBack:
 			false
 		}

@@ -77,7 +77,7 @@ func control[S Screen](s mut S, c byte, u mut Unhandled) {
 // escape gives s the ESC sequence x.
 func escape[S Screen](s mut S, x Esc, u mut Unhandled) {
 	if x.Inter != "" {
-		u.note("esc \(x.Inter)\(ByteText(x.Final))")
+		u.note("esc \(x.Inter)\(strings.FromByte(x.Final))")
 		return
 	}
 	match x.Final {
@@ -97,7 +97,7 @@ func escape[S Screen](s mut S, x Esc, u mut Unhandled) {
 	case '\\':
 		// ST: the end of a string, which the parser has already ended.
 	case _:
-		u.note("esc \(ByteText(x.Final))")
+		u.note("esc \(strings.FromByte(x.Final))")
 	}
 }
 
@@ -121,7 +121,7 @@ func csi[S Screen](s mut S, c Csi, u mut Unhandled) {
 		return
 	}
 	if c.Inter != "" {
-		u.note("csi \(c.Inter)\(ByteText(c.Final))")
+		u.note("csi \(c.Inter)\(strings.FromByte(c.Final))")
 		return
 	}
 	match c.Final {
@@ -172,7 +172,7 @@ func csi[S Screen](s mut S, c Csi, u mut Unhandled) {
 	case 'm':
 		s.SetPen(Sgr(s.Pen(), ps, c.Colons, u))
 	case _:
-		u.note("csi \(ByteText(c.Final))")
+		u.note("csi \(strings.FromByte(c.Final))")
 	}
 }
 
