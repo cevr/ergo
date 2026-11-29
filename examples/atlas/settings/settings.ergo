@@ -48,19 +48,29 @@ type CmdPoolDaemon {}
 // CmdRefusalDrill runs a pool daemon and steers its held start from a second process.
 type CmdRefusalDrill {}
 
+// CmdPoolHeld opens the refusal desk kept in the store and shows its holds and held starts; admit runs one admit event.
+type CmdPoolHeld {}
+
+// CmdNoHerd shows five starts leaving one ended hold a few at a time.
+type CmdNoHerd {}
+
+// CmdRefusalRestartDrill kills a pool daemon holding a start and shows the hold and the start survive its restart.
+type CmdRefusalRestartDrill {}
+
 // CmdRemote runs the generated CLI against an Api served over RPC at a URL.
 type CmdRemote {}
 
 // TopCommand classifies top-level CLI dispatch modes cleanly without string comparisons.
-type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdPoolDaemon | CmdRefusalDrill | CmdRemote | CmdImageDaemon | CmdImageDrill | CmdCLI
+type TopCommand = CmdMCP | CmdServe | CmdWellness | CmdWork | CmdRestartDrill | CmdCutoverDaemon | CmdCutoverDrill | CmdServeDrill | CmdRefusalStory | CmdPoolDaemon | CmdRefusalDrill | CmdRemote | CmdPoolHeld | CmdNoHerd | CmdRefusalRestartDrill | CmdImageDaemon | CmdImageDrill | CmdCLI
 
 // ServePlain serves HTTP with no control socket, so no live cutover.
 type ServePlain {}
 
-// ServeControl serves HTTP with a control socket at Control: on SIGUSR1 the daemon hands its sockets to the successor waiting there. Terminal, when not empty, is a program it runs on a pseudo-terminal and hands over too.
+// ServeControl serves HTTP with a control socket at Control: on SIGUSR1 the daemon hands its sockets to the successor waiting there. Terminal, when not empty, is a program it runs on a pseudo-terminal and hands over too. At the cutover it writes its handover machine's state image beside the control socket and sends it too; SpoilImage flips its last byte first, so the successor refuses it.
 type ServeControl {
-	Control  string,
-	Terminal string,
+	Control    string,
+	Terminal   string,
+	SpoilImage bool,
 }
 
 // ServeTakeOver takes over the sockets and terminals of the daemon whose control socket is Control; Abort makes it end before the commit, so the daemon rolls back.
@@ -85,6 +95,7 @@ func ParseServeMode(rest []string) ServeMode fails ConfigError {
 	let mut terminal = ""
 	let mut takeOver = ""
 	let mut abort = false
+	let mut spoil = false
 	let mut i = 0
 	for i < rest.Len() {
 		match rest[i] {
@@ -100,6 +111,9 @@ func ParseServeMode(rest []string) ServeMode fails ConfigError {
 		case "--abort":
 			abort = true
 			i = i + 1
+		case "--spoil-image":
+			spoil = true
+			i = i + 1
 		case "--json":
 			i = i + 1
 		case _:
@@ -107,7 +121,7 @@ func ParseServeMode(rest []string) ServeMode fails ConfigError {
 		}
 	}
 	if takeOver != "" {
-		if control != "" || terminal != "" {
+		if control != "" || terminal != "" || spoil {
 			return ConfigError{Field: "--take-over", Reason: "a successor takes its control socket and terminals from its predecessor"}
 		}
 		return ServeTakeOver{Control: takeOver, Abort: abort}
@@ -116,7 +130,10 @@ func ParseServeMode(rest []string) ServeMode fails ConfigError {
 		return ConfigError{Field: "--abort", Reason: "only a successor (--take-over) aborts"}
 	}
 	if control != "" {
-		return ServeControl{Control: control, Terminal: terminal}
+		return ServeControl{Control: control, Terminal: terminal, SpoilImage: spoil}
+	}
+	if spoil {
+		return ConfigError{Field: "--spoil-image", Reason: "only a daemon with --control writes an image"}
 	}
 	if terminal != "" {
 		return ConfigError{Field: "--pty", Reason: "a terminal child needs --control, to be handed over"}
@@ -226,6 +243,12 @@ func modeOfHead(head string) option.Option[TopCommand] {
 		option.Some[TopCommand]{Value: CmdPoolDaemon}
 	case "refusal-drill":
 		option.Some[TopCommand]{Value: CmdRefusalDrill}
+	case "pool-held":
+		option.Some[TopCommand]{Value: CmdPoolHeld}
+	case "no-herd":
+		option.Some[TopCommand]{Value: CmdNoHerd}
+	case "refusal-restart-drill":
+		option.Some[TopCommand]{Value: CmdRefusalRestartDrill}
 	case "remote":
 		option.Some[TopCommand]{Value: CmdRemote}
 	case "image-daemon":

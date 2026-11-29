@@ -226,6 +226,7 @@ func sweepAndScheduleHolds(store memory.Store, state HoldSchedState, nowMs int64
 			ActivePushes: []memory.OwnerPush{},
 			DueHolds:     []memory.PoolHold{},
 			AllHolds:     []memory.PoolHold{},
+			Refusals:     []memory.RefusalEntry{},
 		}
 	}
 	let (_, earliestOpt, nextAnchor) = ComputeEarliestHoldAnchor(pv.AllHolds)

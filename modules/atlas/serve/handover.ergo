@@ -488,6 +488,29 @@ law CommitCutoverNeedsEveryDescriptor(seed int) {
 	n == w
 }
 
+// ImageRead is what a successor found in the state image its predecessor sent with the sockets: an image it mapped and resumes from, or one Open refused (cut, a flipped bit, an unknown version) or that never came.
+type ImageRead = ImageMapped{} | ImageRefused{Reason string}
+
+// SuccessorOnImage is the successor's next act on the handover machine once it read the image: a mapped image goes on to the control socket's transfer; a refused one declines the cutover before the commit, so the old daemon keeps serving.
+func SuccessorOnImage(r ImageRead) HandoverAct {
+	match r {
+	case ImageMapped:
+		TransferH2
+	case ImageRefused:
+		AbortNewBeforeCommit
+	}
+}
+
+// ARefusedImageKeepsTheOldServing: a successor that refuses the image before the commit leaves, and the old daemon owns and serves everything again; after the commit a refusal changes nothing.
+law ARefusedImageKeepsTheOldServing(seed int, reason string) {
+	let w = seededHandoverWorld(seed)
+	let n = nextHandover(w, SuccessorOnImage(ImageRefused{Reason: reason}))
+	if w.NewLive && w.Phase != cutover.CutoverOld && !w.CommitPersisted {
+		return n.OldLive && !n.NewLive && n.Phase == cutover.CutoverOld && allOld(n)
+	}
+	n == w
+}
+
 // AbortBeforeCommitRestoresOld: an abort before the commit hands every descriptor and the terminal child back to the old daemon; after the commit it is refused.
 law AbortBeforeCommitRestoresOld(seed int) {
 	let w = seededHandoverWorld(seed)

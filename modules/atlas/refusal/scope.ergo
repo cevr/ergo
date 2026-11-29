@@ -1,3 +1,4 @@
+import github.com/cevr/ergo/modules/atlas/memory
 import option
 import slices
 import strings
@@ -83,6 +84,27 @@ type Holds {
 // NoHolds is a pool that holds nothing.
 func NoHolds() Holds {
 	Holds{pool: int64(0), logins: Map[string, int64]{}, models: Map[string, int64]{}}
+}
+
+func restoreHold(h Holds, r memory.RefusalHoldRecord) Holds {
+	let mut next = h
+	if r.Scope == "pool" {
+		if r.UntilMs > next.pool {
+			next.pool = r.UntilMs
+		}
+		return next
+	}
+	if r.Scope == "login" {
+		if r.UntilMs > untilIn(next.logins, r.Login) {
+			next.logins = next.logins.Put(r.Login, r.UntilMs)
+		}
+		return next
+	}
+	let k = modelKey(HoldKey{Login: r.Login, Model: r.Model})
+	if r.UntilMs > untilIn(next.models, k) {
+		next.models = next.models.Put(k, r.UntilMs)
+	}
+	next
 }
 
 func modelKey(key HoldKey) string { "\(key.Login)\n\(key.Model)" }

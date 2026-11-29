@@ -1,0 +1,89 @@
+import atlas/drill
+import atlas/settings
+import exec
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/sqlite
+import io
+import os
+import strings
+
+func heldLine(desk refusal.Desk) string {
+	let ids = refusal.HeldIDs(desk)
+	if ids.Len() == 0 { "held: none" } else { "held: \(strings.Join(ids, ", "))" }
+}
+
+func showDesk(desk refusal.Desk, out func(line string), nowMs int64) {
+	let lines = refusal.HoldLines(refusal.HoldsOf(desk), nowMs)
+	out("holds: \(lines.Len())")
+	for _, l in lines {
+		out(l)
+	}
+	out(heldLine(desk))
+}
+
+func admitOnce(desk refusal.Desk, rate refusal.AdmitRate, nowMs int64, out func(line string)) fails os.Exit {
+	let batch = refusal.AdmitEnded(desk, rate, nowMs)
+	out("admit event at \(nowMs): \(if batch.Len() == 0 { "none" } else { strings.Join(batch, ", ") })")
+	for _, id in batch {
+		let end = refusal.AwaitHeld(desk, id) catch {
+		case refusal.NotHeld as n:
+			return failExit(1, "atlas: \(n.Reason)")
+		}
+		out("\(id) \(describeEnd(end))")
+	}
+}
+
+func poolAdmitRate() refusal.AdmitRate { refusal.AdmitRate{PerEvent: 2} }
+
+func runPoolHeld(store sqlite.Store, rest []string, nowFn func() int64) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let out = io.NewHost().Println
+	let now = nowFn()
+	let desk = refusal.OpenDesk(store, now) catch {
+	case memory.StoreFailed as e:
+		return failExit(1, "atlas pool-held: \(e.Reason)")
+	}
+	showDesk(desk, out, now)
+	if rest.Len() > 0 && rest[0] == "admit" {
+		try admitOnce(desk, poolAdmitRate(), now, out)
+		out(heldLine(desk))
+	}
+}
+
+func runNoHerd() fails os.Exit needs os.Ambient | io.Console {
+	let out = io.NewHost().Println
+	let now = storyNow()
+	let desk = refusal.NewDesk()
+	let mut i = 1
+	for i <= 5 {
+		let r = refusal.Refusal{..heldStart("s\(i)"), Evidence: refusal.Evidence{..heldStart("s\(i)").Evidence, UntilMs: now + int64(60000)}}
+		let _ = refusal.Answer(desk, r, now)
+		i = i + 1
+	}
+	out("five starts wait on one hold; admit rate: \(poolAdmitRate().PerEvent) per event")
+	showDesk(desk, out, now)
+	try admitOnce(desk, poolAdmitRate(), now+int64(30000), out)
+	let end = now + int64(70000)
+	let mut events = 0
+	for refusal.HeldIDs(desk).Len() > 0 && events < 10 {
+		try admitOnce(desk, poolAdmitRate(), end, out)
+		events = events + 1
+	}
+	out("admit events after the hold ended: \(events); \(heldLine(desk))")
+}
+
+func runRefusalRestartDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console {
+	if !parsed.HasStoreFlag || parsed.StorePath == ":memory:" {
+		return failExit(2, "atlas refusal-restart-drill: needs --store PATH, a store its daemon runs share")
+	}
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas refusal-restart-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	let host = exec.NewHost()
+	drill.RefusalRestartDrill(host, host, host, drill.RestartRig{Exe: exe, Store: parsed.StorePath, Now: nowText(process)}, out.Println) catch {
+	case drill.DrillFailed as e:
+		return failExit(1, "atlas refusal-restart-drill: \(e.Stage): \(e.Reason)")
+	}
+}

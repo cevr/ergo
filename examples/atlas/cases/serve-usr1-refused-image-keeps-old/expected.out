@@ -1,0 +1,15 @@
+old: terminal started
+old: serving epoch=1
+request before: 200
+new: waiting for the handover
+new: adopted: atlas-handover epoch=1 terminals=1
+new: declined the cutover: the image was refused (checksum mismatch)
+new: exit 1
+old: cutover requested
+old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
+old: rolled back: handover read_ack failed: successor closed without a commit
+old: serving epoch=1 again
+old: terminal answered: atlas-probe-42
+request after: 200
+old: terminal exited, observed once by epoch=1
+old: exit 143

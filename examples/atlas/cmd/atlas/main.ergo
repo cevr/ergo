@@ -280,7 +280,13 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	case settings.CmdCutoverDrill:
 		try runCutoverDrill(process, parsed)
 	case settings.CmdPoolDaemon:
-		try runPoolDaemon(srv, nowFn)
+		try runPoolDaemon(srv, store, nowFn)
+	case settings.CmdPoolHeld:
+		try runPoolHeld(store, parsed.Rest, nowFn)
+	case settings.CmdNoHerd:
+		try runNoHerd()
+	case settings.CmdRefusalRestartDrill:
+		try runRefusalRestartDrill(process, parsed)
 	case settings.CmdRefusalDrill:
 		try runRefusalDrill(process)
 	case settings.CmdRemote:

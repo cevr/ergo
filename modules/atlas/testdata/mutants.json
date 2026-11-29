@@ -581,9 +581,9 @@
       "name": "atlas-store-sqlite-schema-fence-bypass",
       "origin": "ATLAS-STORE",
       "file": "modules/atlas/sqlite/tables.ergo",
-      "from": "\t\tif metaVer != CurrentSchemaVersion() || userVer != metaVer {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
+      "from": "\t\tif metaVer < 1 || metaVer > CurrentSchemaVersion() || userVer != metaVer {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
       "to": "\t\tif false {\n\t\t\treturn memory.StoreFailed{Reason: \"unsupported schema version: user_version=\\(userVer) meta=\\(metaVer)\"}\n\t\t}\n",
-      "rule": "SQLite store must refuse opening databases whose schema_meta or user_version does not match CurrentSchemaVersion.",
+      "rule": "SQLite store must refuse opening databases whose schema_meta or user_version is not a version it knows (1..CurrentSchemaVersion) or disagree.",
       "anchor": {
         "tests": [
           "modules/atlas/sqlite:law:PersistenceChecks.SchemaVersionFenceRefusesFutureVersion"
@@ -2167,9 +2167,9 @@
       "name": "atlas-serve-core-swap-held",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/desk.ergo",
-      "decl": "Answer",
-      "from": "\tlet outcome AnswerOutcome = if swapped(r) {\n",
-      "to": "\tlet outcome AnswerOutcome = if false {\n",
+      "decl": "decide",
+      "from": "\tif swapped(r) {\n",
+      "to": "\tif false {\n",
       "rule": "A start on another model than asked is refused, never held or run.",
       "killers": [
         "modules/atlas/refusal:law:SwapIsRefusedNeverRun"
@@ -2197,6 +2197,92 @@
       "rule": "A start runs on the model it names or is refused with the reason.",
       "killers": [
         "modules/atlas/providers/direct:law:StartRunsOnTheModelItNames"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-restart-forgets-holds",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "OpenDesk",
+      "from": "\t\t\t\tholds = restoreHold(holds, h)\n",
+      "to": "\t\t\t\tholds = holds\n",
+      "rule": "Holds survive a daemon restart: the desk reopened from its ledger reads what it held before.",
+      "killers": [
+        "modules/atlas/refusal:law:RestartThenReadEqualsBefore"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-expired-hold-resurrected",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "OpenDesk",
+      "from": "\t\t\tif h.UntilMs > nowMs {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "A hold that ended before the restart is not brought back.",
+      "killers": [
+        "modules/atlas/refusal:law:ExpiredHoldNotResurrected"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ledger-unwritten",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "record",
+      "from": "\tcase option.Some[memory.Store] as st:\n\t\tfor _, e in entries {\n",
+      "to": "\tcase option.Some[memory.Store] as st:\n\t\tfor _, e in []memory.RefusalEntry{} {\n",
+      "rule": "The store holds the holds and held starts refusal.Answer placed, written only by the desk.",
+      "killers": [
+        "modules/atlas/refusal:law:TheLedgerHoldsWhatAnswerPlaced",
+        "modules/atlas/refusal:law:RestartThenReadEqualsBefore"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-hold-end-herd",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "AdmitEnded",
+      "from": "AdmitBatch(seqs, rate.PerEvent, AdmitSound)",
+      "to": "AdmitBatch(seqs, rate.PerEvent, AdmitAllAtOnce)",
+      "rule": "When a hold ends its waiters start a few at a time, never a herd at one instant.",
+      "killers": [
+        "modules/atlas/refusal:law:AdmitsFewAtATime"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-admit-batch-unbounded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/admit.ergo",
+      "decl": "AdmitBatch",
+      "from": "\t\tif n < sorted.Len() { n } else { sorted.Len() }\n",
+      "to": "\t\tsorted.Len()\n",
+      "rule": "At most K starts leave per admit event.",
+      "killers": [
+        "modules/atlas/refusal:law:EndedHoldAdmission.AtMostKPerEvent",
+        "modules/atlas/refusal:law:AdmitsFewAtATime"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-old-store-unmigrated",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/sqlite/tables.ergo",
+      "decl": "initSchema",
+      "from": "\t\tif metaVer < CurrentSchemaVersion() {\n\t\t\ttry migrateSchema(metaVer)\n",
+      "to": "\t\tif false {\n\t\t\ttry migrateSchema(metaVer)\n",
+      "rule": "A store of an older schema opens and gains the refusal ledger (an additive change).",
+      "killers": [
+        "modules/atlas/sqlite:law:PersistenceChecks.VersionOneStoreOpensAndKeepsRefusals"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-refused-image-resumes",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/serve/handover.ergo",
+      "decl": "SuccessorOnImage",
+      "from": "\tcase ImageRefused:\n\t\tAbortNewBeforeCommit\n",
+      "to": "\tcase ImageRefused:\n\t\tTransferH2\n",
+      "rule": "A refused state image makes the successor decline before the commit, and the old daemon keeps serving.",
+      "killers": [
+        "modules/atlas/serve:law:ARefusedImageKeepsTheOldServing"
       ]
     }
   ]

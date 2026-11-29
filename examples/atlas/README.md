@@ -9,9 +9,12 @@ projected from `modules/atlas/api.Api` (`ergo gen api|rpc|cli|mcp`).
     atlas [--store PATH|:memory:] serve [--http 127.0.0.1:8787]
     atlas --store PATH serve [--http ADDR] --control CONTROL [--pty PROGRAM]
     atlas --store PATH serve --take-over CONTROL [--abort]
-    atlas --store PATH serve-drill CONTROL [abort]
+    atlas --store PATH serve [--http ADDR] --control CONTROL [--pty PROGRAM] --spoil-image
+    atlas --store PATH serve-drill CONTROL [abort|spoil-image]
     atlas refusal-story
-    atlas [--store :memory:] pool-daemon | refusal-drill
+    atlas [--store :memory:] pool-daemon | refusal-drill | no-herd
+    atlas --store PATH pool-held [admit]
+    atlas --store PATH refusal-restart-drill
     atlas remote URL COMMAND ...
     atlas [--store PATH|:memory:] wellness
     atlas [--store PATH] work JOB
@@ -78,13 +81,18 @@ Live cutover of `atlas serve` on SIGUSR1:
   CONTROL (SIGINT/SIGTERM or a second SIGUSR1 cancel the wait), and hands over
   the listener, CONTROL and the terminal's master; the program keeps running.
   If the successor ends before the commit, the daemon rolls back and still owns
-  the terminal.
+  the terminal. At the cutover it writes its handover machine's state image to
+  CONTROL.image and sends it as one more descriptor; `--spoil-image` flips its
+  last byte first.
 - `serve --take-over CONTROL [--abort]`: dials CONTROL, adopts the sockets and
   terminals, commits the lease at the next epoch and serves on the same port;
-  `--abort` ends before the commit. The terminal child's exit is collected once,
-  by its owner (`ObservesChildExit`).
-- `serve-drill CONTROL [abort]`: runs both, sends the first `kill -USR1`, and
-  shows the same address serving and the same shell answering on its terminal.
+  `--abort` ends before the commit. It maps the state image it was sent and
+  resumes the handover machine from it; a refused image makes it decline before
+  the commit, and the daemon rolls back. The terminal child's exit is collected
+  once, by its owner (`ObservesChildExit`).
+- `serve-drill CONTROL [abort|spoil-image]`: runs both, sends the first
+  `kill -USR1`, and shows the same address serving and the same shell answering
+  on its terminal.
 
 Refusals (`modules/atlas/refusal`, ATLAS-REFUSAL-STEERING):
 - `refusal-story`: a start asks for one model, the provider gives another and
@@ -104,11 +112,20 @@ Refusals (`modules/atlas/refusal`, ATLAS-REFUSAL-STEERING):
 - `refusal-drill`: starts `pool-daemon` and cancels its held start from a
   second process (`remote ... start-steer`). A second steer is refused (not
   held).
+- `pool-held [admit]`: opens the refusal desk the store keeps and prints its
+  holds and held starts; `admit` runs one admit event (two starts at most).
+- `refusal-restart-drill`: kills `pool-daemon` with SIGKILL while it holds a
+  start, then shows with `pool-held` that the hold and the start survive, that
+  an ended hold is not restored, and that one admit event lets the start go.
+- `no-herd`: five starts wait on one hold; when it ends they leave two at a
+  time, oldest first.
 
 Cases exercise `host-capacity`, `wellness-report`, `thread-turn-cli`,
 `cli-not-found`, `mcp-thread-and-wellness`, `restart-kill9-resume`,
 `cutover-listener-handover`, `cutover-abort-rollback`,
 `serve-usr1-terminal-handover`, `serve-usr1-abort-keeps-terminal`,
+`serve-usr1-refused-image-keeps-old`, `refusal-hold-survives-daemon-restart`,
+`refusal-hold-end-admits-few-at-a-time`,
 `refusal-told-and-cancelled-from-outside`, `pool-refusal-steered-from-second-process`
 and `state-image-resume`
 deterministically.
