@@ -1,0 +1,137 @@
+// Renewal under load (wf10 FLEET-ROUTE r2): a node that serves writes
+// renews its lease on a path of its own. A write holds the node's write
+// lock for as long as its store takes: its commit's sync, its segment's
+// put and its reread, arbitrarily long here (EndWrite is not fair). The
+// renewal is one compare-and-swap of the lease object against the lease
+// it last wrote: it needs the bucket and the clock, never the write lock,
+// since it reads and writes no cell and no record.
+//
+// Time passes in thirds of the time to live (Third). A renewal is due
+// after a third; the renewer asks (AskRenewal), and the bucket answers
+// (Renewed), which gives the lease a full time to live again. The timing
+// assumption is that a reachable bucket answers within a third: while a
+// step of the renewer is enabled, no third passes. A node whose lease
+// runs out (no third left) fences itself.
+//
+// Laws of RenewDesign:
+//   - KeepsItsLease (leadsto, weak fairness of the renewer's two steps):
+//     a due renewal is made, whatever the writes do;
+//   - LeaseNeverLapses (always): a third of the lease is always left;
+//   - RenewedDuringWrite (sometimes): a renewal is made while a write
+//     holds the lock.
+//
+// Fault, a machine whose law Breaks shows the break:
+//   - RenewalBehindWriteLock: the renewal takes the write lock, so it is
+//     queued behind a write as long as that write's store takes; the
+//     lease runs out and the node fences itself (KeepsItsLease, and
+//     Lapses: the lease runs out).
+//
+// The scope: one node, its lock, a lease of three thirds, and writes
+// without end.
+
+// RenewWorld is the write lock (0 free, 1 a write's, 2 the renewer's,
+// under the fault only), the thirds of the lease left, whether a renewal
+// is due, whether one is asked, whether the node fenced itself, and the
+// ghost: a renewal was made while a write held the lock.
+type RenewWorld { Lock int, Left int, Due bool, Asked bool, Fenced bool, DuringWrite bool }
+
+type RenewAct = BeginWrite{} | EndWrite{} | Third{} | AskRenewal{} | Renewed{}
+
+let RenewSound = 0
+let QueuedFault = 1
+
+func renewStart() RenewWorld {
+	RenewWorld{Lock: 0, Left: 3, Due: false, Asked: false, Fenced: false, DuringWrite: false}
+}
+
+// renewerEnabled is whether a step of the renewer can run now.
+func renewerEnabled(f int, w RenewWorld) bool {
+	if w.Fenced {
+		return false
+	}
+	if w.Asked {
+		return true
+	}
+	w.Due && (f != QueuedFault || w.Lock == 0)
+}
+
+func renewNext(f int, w RenewWorld, a RenewAct) Option[RenewWorld] {
+	match a {
+	case BeginWrite:
+		if w.Fenced || w.Lock != 0 {
+			return None
+		}
+		Some[RenewWorld]{Value: RenewWorld{..w, Lock: 1}}
+	case EndWrite:
+		if w.Lock != 1 {
+			return None
+		}
+		Some[RenewWorld]{Value: RenewWorld{..w, Lock: 0}}
+	case Third:
+		// A third passes, unless the renewer has a step to take.
+		if w.Fenced || renewerEnabled(f, w) {
+			return None
+		}
+		if w.Left == 1 {
+			return Some[RenewWorld]{Value: RenewWorld{..w, Left: 0, Fenced: true, Lock: 0}}
+		}
+		Some[RenewWorld]{Value: RenewWorld{..w, Left: w.Left - 1, Due: true}}
+	case AskRenewal:
+		if w.Fenced || !w.Due || w.Asked {
+			return None
+		}
+		if f == QueuedFault {
+			if w.Lock != 0 {
+				return None
+			}
+			return Some[RenewWorld]{Value: RenewWorld{..w, Asked: true, Lock: 2}}
+		}
+		Some[RenewWorld]{Value: RenewWorld{..w, Asked: true}}
+	case Renewed:
+		if w.Fenced || !w.Asked {
+			return None
+		}
+		let during = w.DuringWrite || w.Lock == 1
+		Some[RenewWorld]{Value: RenewWorld{..w, Left: 3, Due: false, Asked: false, DuringWrite: during, Lock: if w.Lock == 2 { 0 } else { w.Lock }}}
+	}
+}
+
+func renewStep(f int, w RenewWorld, a RenewAct) Decision[RenewWorld, string] {
+	match renewNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[RenewWorld] as n:
+		Enter[RenewWorld]{Next: n.Value}
+	}
+}
+
+func stepRenew(s RenewWorld, a RenewAct) Decision[RenewWorld, string]  { renewStep(RenewSound, s, a) }
+func stepQueued(s RenewWorld, a RenewAct) Decision[RenewWorld, string] { renewStep(QueuedFault, s, a) }
+
+func due(w RenewWorld) bool          { w.Due }
+func notDue(w RenewWorld) bool       { !w.Due }
+func leaseLeft(w RenewWorld) bool    { w.Left > 0 }
+func lapsed(w RenewWorld) bool       { w.Left == 0 }
+func duringWrite(w RenewWorld) bool  { w.DuringWrite }
+
+// RenewDesign keeps the lease whatever the writes do.
+type RenewDesign machine[RenewWorld, RenewAct] {
+	initial: renewStart(),
+	step:    stepRenew,
+	fair weak AskRenewal,
+	fair weak Renewed,
+
+	law KeepsItsLease leadsto due notDue,
+	law LeaseNeverLapses always leaseLeft,
+	law RenewedDuringWrite sometimes duringWrite,
+}
+
+type RenewalBehindWriteLock machine[RenewWorld, RenewAct] {
+	initial: renewStart(),
+	step:    stepQueued,
+	fair weak AskRenewal,
+	fair weak Renewed,
+
+	law Breaks never leadsto due notDue,
+	law Lapses sometimes lapsed,
+}
