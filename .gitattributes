@@ -23,6 +23,10 @@ internal/residue/testdata/*.txt merge=ergo-lines
 internal/lawledger/testdata/runners.txt merge=ergo-lines
 internal/sketch/check/testdata/provenance-manifest.txt merge=ergo-lines
 internal/sketch/std/std-red.txt merge=ergo-lines
+# atlas's command list (scripts/atlascmds): one line per command, so two
+# branches that each add a command merge to a list of both; the next
+# `ergo task gen` puts it back in name order.
+examples/atlas/cmd/atlas/commands_gen.ergo merge=ergo-lines
 # derived: generated files are made again, never merged. Git takes the
 # side that changed; when both changed, the driver keeps ours and prints
 # "regenerate":true, and the file must be made again from the merged
@@ -35,7 +39,6 @@ toolchain/pin/lock merge=ergo-derived
 internal/sketchfront/stdsnap/std.snap merge=ergo-derived
 **/ergo.laws merge=ergo-derived
 **/expected-skips merge=ergo-derived
-examples/atlas/cmd/atlas/commands_gen.ergo merge=ergo-derived
 # derived: the IR compiler patch and its lock digest are made from the
 # patch's source tree toolchain/ir/_go (PATCH-MERGE), which merges as
 # text, by `go run ./scripts/irport -write`, the first step of the
