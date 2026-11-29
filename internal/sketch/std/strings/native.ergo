@@ -275,7 +275,28 @@ func trimRightWith(s string, cut func(r rune) bool) string {
 	""
 }
 
-func trimSpace(s string) string { trimRightWith(trimLeftWith(s, utf8.IsSpace), utf8.IsSpace) }
+// asciiSpace reports whether the ASCII byte c is white space.
+func asciiSpace(c byte) bool { c == ' ' || (c >= '\t' && c <= '\r') }
+
+// trimSpace is Go's TrimSpace: ASCII space by bytes from each end, the
+// rune path once a byte past ASCII is met.
+func trimSpace(s string) string {
+	let mut i = 0
+	for i < s.Len() && s[i] < byte(0x80) && asciiSpace(s[i]) {
+		i = i + 1
+	}
+	if i < s.Len() && s[i] >= byte(0x80) {
+		return trimRightWith(trimLeftWith(s.Slice(i, s.Len()), utf8.IsSpace), utf8.IsSpace)
+	}
+	let mut j = s.Len()
+	for j > i && s[j-1] < byte(0x80) && asciiSpace(s[j-1]) {
+		j = j - 1
+	}
+	if j > i && s[j-1] >= byte(0x80) {
+		return trimRightWith(s.Slice(i, j), utf8.IsSpace)
+	}
+	s.Slice(i, j)
+}
 
 // asciiOnly reports whether every byte of s is below 0x80.
 func asciiOnly(s string) bool {
@@ -557,9 +578,45 @@ func mapText(s string, f func(r rune) rune) string {
 	b.Text()
 }
 
-func toLower(s string) string { mapText(s, lowerRune) }
+func toLower(s string) string {
+	let mut upper = false
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return mapText(s, lowerRune)
+		}
+		upper = upper || (c >= 'A' && c <= 'Z')
+	}
+	if !upper {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		b = b.Append(if c >= 'A' && c <= 'Z' { c + byte(32) } else { c })
+	}
+	b.Text()
+}
 
-func toUpper(s string) string { mapText(s, upperRune) }
+func toUpper(s string) string {
+	let mut lower = false
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return mapText(s, upperRune)
+		}
+		lower = lower || (c >= 'a' && c <= 'z')
+	}
+	if !lower {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		b = b.Append(if c >= 'a' && c <= 'z' { c - byte(32) } else { c })
+	}
+	b.Text()
+}
 
 // equalFold is Go's strings.EqualFold: equal under simple case folding,
 // rune by rune, an invalid byte being U+FFFD.
