@@ -2,8 +2,11 @@ import exec
 import fs
 import fstest
 import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/queue
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
+import llm
+import llm/memory
 import strings
 
 // ResultCap is the most bytes of one tool result the loop delivers inline, as the provider's adapter declares it, or why there is no cap.
@@ -243,4 +246,46 @@ law TheSpillBudgetBoundsARun(seed int) {
 		}
 	}
 	ok && used <= budget
+}
+
+// ARunsLoopSpendsOneBudget: a loop whose run spills two results, each under its spill budget and together past it, spills the first whole and delivers the second within the cap with a note that the rest was not kept, writing no second file.
+test ARunsLoopSpendsOneBudget {
+	assert loopSpillsWithinBudget()
+}
+
+func loopSpillsWithinBudget() bool {
+	let (mem, script, kport) = setupDirectTestEnv() catch {
+	case fstest.BadFixture:
+		return false
+	}
+	let big = strings.Repeat("a line of the big file, thirty\n", 200)
+	let u = makeTestUsage()
+	let model = memory.NewScriptedModel([]memory.ScriptStep{
+		memory.ScriptReply{Text: "", Reasoning: "", ToolCalls: []llm.Call{llm.Call{Id: "r1", Name: "read", Arguments: "{\"path\":\"/repo/big.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+		memory.ScriptReply{Text: "", Reasoning: "", ToolCalls: []llm.Call{llm.Call{Id: "r2", Name: "read", Arguments: "{\"path\":\"/repo/big.txt\"}"}}, Stop: llm.ToolUse, Usage: u},
+		memory.ScriptReply{Text: "done", Reasoning: "", ToolCalls: []llm.Call{}, Stop: llm.Ended, Usage: u},
+	})
+	let base = DefaultDirectConfig("/repo", adapter.AnthropicDirect, false, adapter.ModeAutoEdit)
+	let cfg = DirectConfig{..base, ResultCap: CapBytes{N: 1024}, SpillDir: "/repo/.spill", SpillBudget: big.Len() + big.Len()/2}
+	with context { fs.Files: mem, fs.Writes: mem, exec.Runner: script, tools.Approver: tools.AlwaysApprove, tools.KernelPort: kport, llm.Model: model } {
+		fs.Writes.WriteFile("/repo/big.txt", big) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		let res = RunDirectLoop(cfg, "read it twice", tools.NewToolState("th-root", subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}, 1000), queue.NewQueue("th-root")) catch {
+		case DirectError:
+			return false
+		}
+		let mut spilled = []ToolResultSize{}
+		for _, r in res.ToolResults {
+			if r.SpillPath != "" {
+				spilled = spilled.Append(r)
+			}
+		}
+		let files = fs.Files.ReadDir("/repo/.spill") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		res.ToolResults.Len() == 2 && spilled.Len() == 1 && spilled[0].CallID == "r1" && files.Len() == 1 && strings.Contains(res.ToolResults[1].Delivered, "not kept") && res.ToolResults[1].Bytes <= 1024
+	}
 }
