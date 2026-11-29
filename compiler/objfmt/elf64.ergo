@@ -78,6 +78,12 @@ let RX86_64_REX_GOTPCRELX uint32 = uint32(42)
 // RAArch64Abs64 is the direct 64-bit AArch64 relocation type.
 let RAArch64Abs64 uint32 = uint32(257)
 
+// RAArch64Abs32 is the direct 32-bit AArch64 data relocation type.
+let RAArch64Abs32 uint32 = uint32(258)
+
+// RAArch64Prel32 is the 32-bit PC-relative AArch64 data relocation type.
+let RAArch64Prel32 uint32 = uint32(261)
+
 // RAArch64AdrPrelPgHi21 is the AArch64 ADRP page-relative high 21-bit relocation.
 let RAArch64AdrPrelPgHi21 uint32 = uint32(275)
 
@@ -248,16 +254,24 @@ func writeElfSymEntry(w mut Buf, o Object, symIdx int) {
 	w.U64(o.SymSize[symIdx])
 }
 
-func writeElfSymtab(w mut Buf, o Object) (uint64, uint64, uint32, []uint32) {
+func writeElfSymtab(w mut Buf, o Object, secSyms []uint32) (uint64, uint64, uint32, []uint32) {
 	w.AlignTo(8)
 	let symOff = uint64(w.Size())
 	w.Zeros(24)
+	for s in secSyms {
+		w.U32(uint32(0))
+		w.U8((uint32(BindLocal) << uint32(4)) | uint32(SymSection))
+		w.U8(uint32(0))
+		w.U16(s)
+		w.U64(uint64(0))
+		w.U64(uint64(0))
+	}
 	let nSyms = o.SymNameID.Len()
 	let mut symToElf = MakeSlice[uint32](nSyms)
 	for _ in 0..nSyms {
 		symToElf = symToElf.Append(uint32(0))
 	}
-	let mut nextElf = uint32(1)
+	let mut nextElf = uint32(1 + secSyms.Len())
 	for i in 0..nSyms {
 		if o.SymBind[i] == BindLocal {
 			symToElf[i] = nextElf
@@ -299,9 +313,9 @@ func elfEffectiveAlign(raw uint32, floor uint32) uint32 {
 	if raw > floor { raw } else { floor }
 }
 
-func initElfShStrTab() (StrPool, []uint32) {
+func initElfShStrTab(extras []ExtraSection) (StrPool, []uint32) {
 	let mut shstr = NewStrPool()
-	let names = []string{
+	let mut names = []string{
 		"",
 		".text",
 		".rodata",
@@ -314,6 +328,14 @@ func initElfShStrTab() (StrPool, []uint32) {
 		".strtab",
 		".shstrtab",
 	}
+	for x in extras {
+		names = names.Append(x.Name)
+	}
+	for x in extras {
+		if x.RelOff.Len() > 0 {
+			names = names.Append(".rela" + x.Name)
+		}
+	}
 	let mut offs = []uint32{}
 	for nm in names {
 		let id = shstr.Intern(nm)
@@ -324,9 +346,77 @@ func initElfShStrTab() (StrPool, []uint32) {
 
 // WriteELF64 serializes o into a standard ELF64 relocatable object file (ET_REL).
 func WriteELF64(o Object) []byte fails ObjError {
+	try WriteELF64With(o, []ExtraSection{})
+}
+
+func elfDataRelocType(arch Arch, kind uint8) uint32 {
+	match arch {
+	case ArchX86_64:
+		if kind == DataAbs64 {
+			return RX86_64_64
+		}
+		if kind == DataAbs32 {
+			return RX86_64_32
+		}
+		RX86_64_PC32
+	case ArchARM64:
+		if kind == DataAbs64 {
+			return RAArch64Abs64
+		}
+		if kind == DataAbs32 {
+			return RAArch64Abs32
+		}
+		RAArch64Prel32
+	}
+}
+
+func validateExtras(extras []ExtraSection) fails ObjError {
+	for x in extras {
+		if !isPow2Align(x.Align) {
+			return ObjError{Op: "extra", Reason: "section \(x.Name) alignment must be a non-zero power of two"}
+		}
+		let n = x.RelOff.Len()
+		if x.RelKind.Len() != n || x.RelTarget.Len() != n || x.RelAddend.Len() != n {
+			return ObjError{Op: "extra", Reason: "section \(x.Name) relocation columns diverge"}
+		}
+		for r in 0..n {
+			let t = x.RelTarget[r]
+			if t != SecText && (t < ExtraBase || int(t-ExtraBase) >= extras.Len()) {
+				return ObjError{Op: "extra", Reason: "section \(x.Name) relocation \(r) targets no section"}
+			}
+			if x.RelKind[r] > DataPrel32 {
+				return ObjError{Op: "extra", Reason: "section \(x.Name) relocation \(r) has an unknown kind"}
+			}
+			let mut width = 4
+			if x.RelKind[r] == DataAbs64 {
+				width = 8
+			}
+			if int(x.RelOff[r])+width > x.Data.Len() {
+				return ObjError{Op: "extra", Reason: "section \(x.Name) relocation \(r) exceeds the section"}
+			}
+		}
+	}
+}
+
+// WriteELF64With serializes o with the extra sections extras after the
+// fixed ones: each extra is section 11+k, followed by a .rela<name> for each
+// extra that has relocations, and every relocation of an extra refers to a
+// local section symbol (.text's and each extra's), as an assembler writes
+// debug sections.
+func WriteELF64With(o Object, extras []ExtraSection) []byte fails ObjError {
 	try ValidateObject(o)
-	let mut w = NewBufCap(512 + o.Text.Len() + o.Rodata.Len() + o.Data.Len())
-	writeElfHeader(&w, elfMachineForArch(o.Arch), uint32(11), ElfSecShstrtab)
+	try validateExtras(extras)
+	let mut extraBytes = 0
+	let mut nRelaX = 0
+	for x in extras {
+		extraBytes = extraBytes + x.Data.Len() + 24*x.RelOff.Len() + 64
+		if x.RelOff.Len() > 0 {
+			nRelaX = nRelaX + 1
+		}
+	}
+	let shnum = uint32(11 + extras.Len() + nRelaX)
+	let mut w = NewBufCap(512 + o.Text.Len() + o.Rodata.Len() + o.Data.Len() + extraBytes)
+	writeElfHeader(&w, elfMachineForArch(o.Arch), shnum, ElfSecShstrtab)
 
 	let textAlign = elfEffectiveAlign(o.TextAlign, uint32(16))
 	let roAlign = elfEffectiveAlign(o.RodataAlign, uint32(8))
@@ -349,15 +439,47 @@ func WriteELF64(o Object) []byte fails ObjError {
 	let bssOff = uint64(w.Size())
 	let noteOff = uint64(w.Size())
 
-	let (symOff, symSize, firstGlobal, symToElf) = writeElfSymtab(&w, o)
+	let mut extraOffs = []uint64{}
+	for x in extras {
+		w.AlignTo(int(x.Align))
+		extraOffs = extraOffs.Append(uint64(w.Size()))
+		w.RawBytes(x.Data)
+	}
+
+	let mut secSyms = []uint32{}
+	if extras.Len() > 0 {
+		secSyms = secSyms.Append(ElfSecText)
+		for k in 0..extras.Len() {
+			secSyms = secSyms.Append(uint32(11 + k))
+		}
+	}
+	let (symOff, symSize, firstGlobal, symToElf) = writeElfSymtab(&w, o, secSyms)
 	let (relaTextOff, relaTextSize) = writeElfRelaSection(&w, o, SecText, symToElf)
 	let (relaDataOff, relaDataSize) = writeElfRelaSection(&w, o, SecData, symToElf)
+	let mut relaXOffs = []uint64{}
+	let mut relaXSizes = []uint64{}
+	for x in extras {
+		w.AlignTo(8)
+		let off = uint64(w.Size())
+		for r in 0..x.RelOff.Len() {
+			let t = x.RelTarget[r]
+			let mut sym = uint64(1)
+			if t != SecText {
+				sym = uint64(2) + uint64(t-ExtraBase)
+			}
+			w.U64(uint64(x.RelOff[r]))
+			w.U64((sym << uint64(32)) | uint64(elfDataRelocType(o.Arch, x.RelKind[r])))
+			w.U64(x.RelAddend[r])
+		}
+		relaXOffs = relaXOffs.Append(off)
+		relaXSizes = relaXSizes.Append(uint64(w.Size()) - off)
+	}
 
 	let strOff = uint64(w.Size())
 	w.RawBytes(o.Names.Data)
 	let strSize = uint64(o.Names.Data.Len())
 
-	let (shstr, shNameOffs) = initElfShStrTab()
+	let (shstr, shNameOffs) = initElfShStrTab(extras)
 	let shstrOff = uint64(w.Size())
 	w.RawBytes(shstr.Data)
 	let shstrSize = uint64(shstr.Data.Len())
@@ -381,6 +503,21 @@ func WriteELF64(o Object) []byte fails ObjError {
 	}
 	for s in secs {
 		writeElfSectionHdr(&w, s)
+	}
+	for k, x in extras {
+		let mut flags = uint64(0)
+		if x.Alloc {
+			flags = ShfAlloc
+		}
+		writeElfSectionHdr(&w, elfSectionMeta{nameOff: shNameOffs[11+k], shType: ShtProgbits, flags: flags, offset: extraOffs[k], size: uint64(x.Data.Len()), link: uint32(0), info: uint32(0), addrAlign: uint64(x.Align), entSize: uint64(0)})
+	}
+	let mut rk = 0
+	for k, x in extras {
+		if x.RelOff.Len() == 0 {
+			continue
+		}
+		writeElfSectionHdr(&w, elfSectionMeta{nameOff: shNameOffs[11+extras.Len()+rk], shType: ShtRela, flags: ShfInfoLink, offset: relaXOffs[k], size: relaXSizes[k], link: ElfSecSymtab, info: uint32(11 + k), addrAlign: uint64(8), entSize: uint64(24)})
+		rk = rk + 1
 	}
 	w.Bytes()
 }

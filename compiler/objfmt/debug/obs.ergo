@@ -1,0 +1,440 @@
+import compiler/objfmt
+import slices
+
+// SiteCapability marks a capability call site in Obs.
+let SiteCapability uint8 = uint8(1)
+
+// SiteExtern marks an extern c call site in Obs.
+let SiteExtern uint8 = uint8(2)
+
+// SiteAlloc marks an allocation site in Obs.
+let SiteAlloc uint8 = uint8(3)
+
+let obsMagic = "ERGOOBS"
+let obsVersion uint32 = uint32(1)
+
+// Obs is the .ergo_obs tables of one object, in columns. A definition row
+// maps a function symbol (DefSym, whatever the emitter calls it) to its
+// definition id (calc/ast.Parse), semantic hash, source revision and span.
+// A site is a capability, extern c or allocation site: its definition row,
+// its code offset in that function, its operation and position. An arm is
+// one transition of a machine. A layout is a type's size and fields
+// (LayoutFirst indexes the Field columns, LayoutFields counts them). A root
+// is a runtime root: its name, the symbol holding it and its type id.
+type Obs {
+	DefSym       []string,
+	DefId        []string,
+	DefHash      []string,
+	DefRev       []string,
+	DefFile      []string,
+	DefLine      []uint32,
+	DefCol       []uint32,
+	DefEndLine   []uint32,
+	DefEndCol    []uint32,
+	SiteDef      []uint32,
+	SitePc       []uint32,
+	SiteOp       []uint8,
+	SiteName     []string,
+	SiteLine     []uint32,
+	SiteCol      []uint32,
+	ArmMachine   []string,
+	ArmState     []string,
+	ArmEvent     []string,
+	ArmTarget    []string,
+	LayoutType   []uint32,
+	LayoutName   []string,
+	LayoutSize   []uint32,
+	LayoutFirst  []uint32,
+	LayoutFields []uint32,
+	FieldName    []string,
+	FieldOffset  []uint32,
+	FieldType    []uint32,
+	RootName     []string,
+	RootSym      []string,
+	RootType     []uint32,
+}
+
+// Def is one definition row of Obs.
+type Def {
+	Sym     string,
+	Id      string,
+	Hash    string,
+	Rev     string,
+	File    string,
+	Line    uint32,
+	Col     uint32,
+	EndLine uint32,
+	EndCol  uint32,
+}
+
+// Site is one site row of Obs; Def is its definition row.
+type Site {
+	Def  uint32,
+	Pc   uint32,
+	Op   uint8,
+	Name string,
+	Line uint32,
+	Col  uint32,
+}
+
+// Field is one field of a type layout.
+type Field {
+	Name   string,
+	Offset uint32,
+	Type   uint32,
+}
+
+// NewObs is the empty tables.
+func NewObs() Obs {
+	Obs{
+		DefSym:     []string{}, DefId: []string{}, DefHash: []string{}, DefRev: []string{}, DefFile: []string{},
+		DefLine:    []uint32{}, DefCol: []uint32{}, DefEndLine: []uint32{}, DefEndCol: []uint32{},
+		SiteDef:    []uint32{}, SitePc: []uint32{}, SiteOp: []uint8{}, SiteName: []string{}, SiteLine: []uint32{}, SiteCol: []uint32{},
+		ArmMachine: []string{}, ArmState: []string{}, ArmEvent: []string{}, ArmTarget: []string{},
+		LayoutType: []uint32{}, LayoutName: []string{}, LayoutSize: []uint32{}, LayoutFirst: []uint32{}, LayoutFields: []uint32{},
+		FieldName:  []string{}, FieldOffset: []uint32{}, FieldType: []uint32{},
+		RootName:   []string{}, RootSym: []string{}, RootType: []uint32{},
+	}
+}
+
+// AddDef appends a definition row and returns its index.
+func AddDef(o mut Obs, d Def) uint32 {
+	o.DefSym = o.DefSym.Append(d.Sym)
+	o.DefId = o.DefId.Append(d.Id)
+	o.DefHash = o.DefHash.Append(d.Hash)
+	o.DefRev = o.DefRev.Append(d.Rev)
+	o.DefFile = o.DefFile.Append(d.File)
+	o.DefLine = o.DefLine.Append(d.Line)
+	o.DefCol = o.DefCol.Append(d.Col)
+	o.DefEndLine = o.DefEndLine.Append(d.EndLine)
+	o.DefEndCol = o.DefEndCol.Append(d.EndCol)
+	uint32(o.DefSym.Len() - 1)
+}
+
+// AddSite appends a site row.
+func AddSite(o mut Obs, s Site) {
+	o.SiteDef = o.SiteDef.Append(s.Def)
+	o.SitePc = o.SitePc.Append(s.Pc)
+	o.SiteOp = o.SiteOp.Append(s.Op)
+	o.SiteName = o.SiteName.Append(s.Name)
+	o.SiteLine = o.SiteLine.Append(s.Line)
+	o.SiteCol = o.SiteCol.Append(s.Col)
+}
+
+// AddArm appends an arm of machine mach: in state, event leads to target.
+func AddArm(o mut Obs, mach string, state string, event string, target string) {
+	o.ArmMachine = o.ArmMachine.Append(mach)
+	o.ArmState = o.ArmState.Append(state)
+	o.ArmEvent = o.ArmEvent.Append(event)
+	o.ArmTarget = o.ArmTarget.Append(target)
+}
+
+// AddLayout appends the layout of type typeId, name, of size bytes.
+func AddLayout(o mut Obs, typeId uint32, name string, size uint32, fields []Field) {
+	o.LayoutType = o.LayoutType.Append(typeId)
+	o.LayoutName = o.LayoutName.Append(name)
+	o.LayoutSize = o.LayoutSize.Append(size)
+	o.LayoutFirst = o.LayoutFirst.Append(uint32(o.FieldName.Len()))
+	o.LayoutFields = o.LayoutFields.Append(uint32(fields.Len()))
+	for f in fields {
+		o.FieldName = o.FieldName.Append(f.Name)
+		o.FieldOffset = o.FieldOffset.Append(f.Offset)
+		o.FieldType = o.FieldType.Append(f.Type)
+	}
+}
+
+// AddRoot appends a runtime root held at symbol sym.
+func AddRoot(o mut Obs, name string, sym string, typeId uint32) {
+	o.RootName = o.RootName.Append(name)
+	o.RootSym = o.RootSym.Append(sym)
+	o.RootType = o.RootType.Append(typeId)
+}
+
+// DefOf is the definition row a function symbol name or a definition id
+// names, if one does.
+func DefOf(o Obs, name string) (uint32, bool) {
+	for i in 0..o.DefSym.Len() {
+		if o.DefSym[i] == name || o.DefId[i] == name {
+			return (uint32(i), true)
+		}
+	}
+	(uint32(0), false)
+}
+
+func putStr(w mut objfmt.Buf, p mut objfmt.StrPool, s string) {
+	objfmt.U32(w, objfmt.Intern(p, s))
+}
+
+func putStrs(w mut objfmt.Buf, p mut objfmt.StrPool, xs []string) {
+	for x in xs {
+		putStr(w, p, x)
+	}
+}
+
+func putU32s(w mut objfmt.Buf, xs []uint32) {
+	for x in xs {
+		objfmt.U32(w, x)
+	}
+}
+
+// EncodeObs is the .ergo_obs section of o: the magic ERGOOBS, the version,
+// the length of the rest, the string table, then each table as its row
+// count and its columns (strings as string-table ids). Blobs concatenate:
+// a link that joins the sections of several objects is read back by
+// DecodeObs as all their rows.
+func EncodeObs(o Obs) []byte {
+	let mut p = objfmt.NewStrPool()
+	let mut t = objfmt.NewBuf()
+	objfmt.U32(&t, uint32(o.DefSym.Len()))
+	putStrs(&t, &p, o.DefSym)
+	putStrs(&t, &p, o.DefId)
+	putStrs(&t, &p, o.DefHash)
+	putStrs(&t, &p, o.DefRev)
+	putStrs(&t, &p, o.DefFile)
+	putU32s(&t, o.DefLine)
+	putU32s(&t, o.DefCol)
+	putU32s(&t, o.DefEndLine)
+	putU32s(&t, o.DefEndCol)
+	objfmt.U32(&t, uint32(o.SiteDef.Len()))
+	putU32s(&t, o.SiteDef)
+	putU32s(&t, o.SitePc)
+	for x in o.SiteOp {
+		objfmt.U8(&t, uint32(x))
+	}
+	putStrs(&t, &p, o.SiteName)
+	putU32s(&t, o.SiteLine)
+	putU32s(&t, o.SiteCol)
+	objfmt.U32(&t, uint32(o.ArmMachine.Len()))
+	putStrs(&t, &p, o.ArmMachine)
+	putStrs(&t, &p, o.ArmState)
+	putStrs(&t, &p, o.ArmEvent)
+	putStrs(&t, &p, o.ArmTarget)
+	objfmt.U32(&t, uint32(o.LayoutType.Len()))
+	putU32s(&t, o.LayoutType)
+	putStrs(&t, &p, o.LayoutName)
+	putU32s(&t, o.LayoutSize)
+	putU32s(&t, o.LayoutFirst)
+	putU32s(&t, o.LayoutFields)
+	objfmt.U32(&t, uint32(o.FieldName.Len()))
+	putStrs(&t, &p, o.FieldName)
+	putU32s(&t, o.FieldOffset)
+	putU32s(&t, o.FieldType)
+	objfmt.U32(&t, uint32(o.RootName.Len()))
+	putStrs(&t, &p, o.RootName)
+	putStrs(&t, &p, o.RootSym)
+	putU32s(&t, o.RootType)
+	let mut w = objfmt.NewBufCap(16 + p.Data.Len() + objfmt.Size(t))
+	objfmt.CString(&w, obsMagic)
+	objfmt.U32(&w, obsVersion)
+	objfmt.U32(&w, uint32(8+p.Data.Len()+objfmt.Size(t)))
+	objfmt.U32(&w, objfmt.Count(p))
+	objfmt.U32(&w, uint32(p.Data.Len()))
+	objfmt.RawBytes(&w, p.Data)
+	objfmt.RawBytes(&w, objfmt.Bytes(t))
+	objfmt.AlignTo(&w, 4)
+	objfmt.Bytes(w)
+}
+
+type strTab { offs []uint32, data []byte }
+
+func getStr(c mut cursor, s strTab) string fails BadTable {
+	let id = int(try u32(c))
+	if id >= s.offs.Len() {
+		return bad(c.table, "string id out of range", c.at-4)
+	}
+	let start = int(s.offs[id])
+	let mut end = start
+	for end < s.data.Len() && s.data[end] != byte(0) {
+		end = end + 1
+	}
+	s.data[start:end].Text()
+}
+
+func getStrs(c mut cursor, s strTab, n int, into []string) []string fails BadTable {
+	let mut out = into
+	for _ in 0..n {
+		out = out.Append(try getStr(c, s))
+	}
+	out
+}
+
+func getU32s(c mut cursor, n int, into []uint32, add uint32) []uint32 fails BadTable {
+	let mut out = into
+	for _ in 0..n {
+		out = out.Append((try u32(c)) + add)
+	}
+	out
+}
+
+func count(c mut cursor, end int) int fails BadTable {
+	let n = int(try u32(c))
+	if n > end-c.at {
+		return bad(c.table, "row count exceeds the blob", c.at-4)
+	}
+	n
+}
+
+func decodeOneObs(c mut cursor, o mut Obs) fails BadTable {
+	let start = c.at
+	let magic = try cstr(c)
+	if magic != obsMagic {
+		return bad(c.table, "bad magic", start)
+	}
+	if (try u32(c)) != obsVersion {
+		return bad(c.table, "unknown version", start+8)
+	}
+	let length = int(try u32(c))
+	let end = c.at + length
+	if end > c.data.Len() {
+		return bad(c.table, "blob longer than the section", start+12)
+	}
+	let nStr = int(try u32(c))
+	let dataLen = int(try u32(c))
+	let data = try bytesAt(c, dataLen)
+	let mut offs = []uint32{}
+	let mut at = 0
+	for _ in 0..nStr {
+		if at >= data.Len() {
+			return bad(c.table, "string table shorter than its count", c.at)
+		}
+		offs = offs.Append(uint32(at))
+		for at < data.Len() && data[at] != byte(0) {
+			at = at + 1
+		}
+		at = at + 1
+	}
+	let s = strTab{offs: offs, data: data}
+	let defBase = uint32(o.DefSym.Len())
+	let fieldBase = uint32(o.FieldName.Len())
+	let nd = try count(c, end)
+	o.DefSym = try getStrs(c, s, nd, o.DefSym)
+	o.DefId = try getStrs(c, s, nd, o.DefId)
+	o.DefHash = try getStrs(c, s, nd, o.DefHash)
+	o.DefRev = try getStrs(c, s, nd, o.DefRev)
+	o.DefFile = try getStrs(c, s, nd, o.DefFile)
+	o.DefLine = try getU32s(c, nd, o.DefLine, uint32(0))
+	o.DefCol = try getU32s(c, nd, o.DefCol, uint32(0))
+	o.DefEndLine = try getU32s(c, nd, o.DefEndLine, uint32(0))
+	o.DefEndCol = try getU32s(c, nd, o.DefEndCol, uint32(0))
+	let ns = try count(c, end)
+	o.SiteDef = try getU32s(c, ns, o.SiteDef, defBase)
+	o.SitePc = try getU32s(c, ns, o.SitePc, uint32(0))
+	for _ in 0..ns {
+		o.SiteOp = o.SiteOp.Append(uint8(try u8(c)))
+	}
+	o.SiteName = try getStrs(c, s, ns, o.SiteName)
+	o.SiteLine = try getU32s(c, ns, o.SiteLine, uint32(0))
+	o.SiteCol = try getU32s(c, ns, o.SiteCol, uint32(0))
+	let na = try count(c, end)
+	o.ArmMachine = try getStrs(c, s, na, o.ArmMachine)
+	o.ArmState = try getStrs(c, s, na, o.ArmState)
+	o.ArmEvent = try getStrs(c, s, na, o.ArmEvent)
+	o.ArmTarget = try getStrs(c, s, na, o.ArmTarget)
+	let nl = try count(c, end)
+	o.LayoutType = try getU32s(c, nl, o.LayoutType, uint32(0))
+	o.LayoutName = try getStrs(c, s, nl, o.LayoutName)
+	o.LayoutSize = try getU32s(c, nl, o.LayoutSize, uint32(0))
+	o.LayoutFirst = try getU32s(c, nl, o.LayoutFirst, fieldBase)
+	o.LayoutFields = try getU32s(c, nl, o.LayoutFields, uint32(0))
+	let nf = try count(c, end)
+	o.FieldName = try getStrs(c, s, nf, o.FieldName)
+	o.FieldOffset = try getU32s(c, nf, o.FieldOffset, uint32(0))
+	o.FieldType = try getU32s(c, nf, o.FieldType, uint32(0))
+	let nr = try count(c, end)
+	o.RootName = try getStrs(c, s, nr, o.RootName)
+	o.RootSym = try getStrs(c, s, nr, o.RootSym)
+	o.RootType = try getU32s(c, nr, o.RootType, uint32(0))
+	if c.at > end {
+		return bad(c.table, "tables run past the blob", end)
+	}
+	c.at = end
+	for c.at < c.data.Len() && c.at%4 != 0 {
+		c.at = c.at + 1
+	}
+}
+
+// DecodeObs reads a .ergo_obs section, one blob or several concatenated,
+// into one Obs: a later blob's site and layout indexes are shifted past the
+// rows before it.
+func DecodeObs(data []byte) Obs fails BadTable {
+	let mut c = newCursor(data, 0, ".ergo_obs")
+	let mut o = NewObs()
+	for c.at < data.Len() {
+		try decodeOneObs(&c, &o)
+	}
+	o
+}
+
+func seededObs(r mut gen, salt string) Obs {
+	let mut o = NewObs()
+	let nd = 1 + r.intn(4)
+	for i in 0..nd {
+		let line = uint32(1 + r.intn(200))
+		let _ = o.AddDef(Def{Sym: "ergo_\(salt)_f\(i)", Id: "\(salt)/pkg.F\(i)", Hash: "h\(r.intn(1000))", Rev: "rev\(salt)", File: "\(salt)/pkg/f.ergo", Line: line, Col: uint32(1 + r.intn(9)), EndLine: line + uint32(r.intn(40)), EndCol: uint32(1 + r.intn(80))})
+	}
+	for _ in 0..r.intn(5) {
+		o.AddSite(Site{Def: uint32(r.intn(nd)), Pc: uint32(r.intn(400)), Op: uint8(1 + r.intn(3)), Name: "op\(r.intn(9))", Line: uint32(r.intn(300)), Col: uint32(r.intn(60))})
+	}
+	for _ in 0..r.intn(3) {
+		o.AddArm("M\(salt)", "S\(r.intn(4))", "E\(r.intn(4))", "S\(r.intn(4))")
+	}
+	for t in 0..r.intn(3) {
+		let mut fs = []Field{}
+		for k in 0..r.intn(4) {
+			fs = fs.Append(Field{Name: "f\(k)", Offset: uint32(8 * k), Type: uint32(r.intn(9))})
+		}
+		o.AddLayout(uint32(t), "T\(t)", uint32(8*fs.Len()), fs)
+	}
+	for k in 0..r.intn(2) {
+		o.AddRoot("root\(k)", "ergo_root_\(k)", uint32(k))
+	}
+	o
+}
+
+func obsAppend(a Obs, b Obs) Obs {
+	let mut o = a
+	let base = uint32(a.DefSym.Len())
+	let fbase = uint32(a.FieldName.Len())
+	for i in 0..b.DefSym.Len() {
+		let _ = o.AddDef(Def{Sym: b.DefSym[i], Id: b.DefId[i], Hash: b.DefHash[i], Rev: b.DefRev[i], File: b.DefFile[i], Line: b.DefLine[i], Col: b.DefCol[i], EndLine: b.DefEndLine[i], EndCol: b.DefEndCol[i]})
+	}
+	for i in 0..b.SiteDef.Len() {
+		o.AddSite(Site{Def: b.SiteDef[i] + base, Pc: b.SitePc[i], Op: b.SiteOp[i], Name: b.SiteName[i], Line: b.SiteLine[i], Col: b.SiteCol[i]})
+	}
+	for i in 0..b.ArmMachine.Len() {
+		o.AddArm(b.ArmMachine[i], b.ArmState[i], b.ArmEvent[i], b.ArmTarget[i])
+	}
+	for i in 0..b.LayoutType.Len() {
+		o.LayoutType = o.LayoutType.Append(b.LayoutType[i])
+		o.LayoutName = o.LayoutName.Append(b.LayoutName[i])
+		o.LayoutSize = o.LayoutSize.Append(b.LayoutSize[i])
+		o.LayoutFirst = o.LayoutFirst.Append(b.LayoutFirst[i] + fbase)
+		o.LayoutFields = o.LayoutFields.Append(b.LayoutFields[i])
+	}
+	o.FieldName = slices.AppendAll(o.FieldName, b.FieldName)
+	o.FieldOffset = slices.AppendAll(o.FieldOffset, b.FieldOffset)
+	o.FieldType = slices.AppendAll(o.FieldType, b.FieldType)
+	o.RootName = slices.AppendAll(o.RootName, b.RootName)
+	o.RootSym = slices.AppendAll(o.RootSym, b.RootSym)
+	o.RootType = slices.AppendAll(o.RootType, b.RootType)
+	o
+}
+
+// ObsRoundTrips: seeded tables encode and decode equal, and two encoded
+// blobs concatenated, as a link joins two objects' .ergo_obs, decode to
+// both tables' rows with the second's indexes shifted past the first's.
+law ObsRoundTrips(seed uint32) {
+	let mut r = newGen(seed)
+	let a = seededObs(&r, "a")
+	let b = seededObs(&r, "b")
+	let ea = EncodeObs(a)
+	let one = DecodeObs(ea) catch {
+	case BadTable:
+		return false
+	}
+	let both = DecodeObs(ea.AppendBytes(EncodeObs(b))) catch {
+	case BadTable:
+		return false
+	}
+	one == a && both == obsAppend(a, b)
+}
