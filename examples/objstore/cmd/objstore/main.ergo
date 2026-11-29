@@ -43,7 +43,7 @@ func main() fails os.Exit needs os.Ambient | io.Console {
 			if dir == "" {
 				return qualify.BadAddress{Address: address, Reason: "file: names no directory"}
 			}
-			return qualify.Target{Name: address, Objects: file.New(files, dir, 10s), Pending: []objstore.Pending{}}
+			return qualify.Target{Name: address, Objects: file.New(files, dir, 10s)}
 		}
 		try qualify.InProcess(address)
 	}
@@ -156,7 +156,7 @@ func readsAs(store file.Store, name string, won Map[string, string]) bool fails 
 	}
 	match won.Get(name) {
 	case option.Some{id}:
-		got.Bytes == "racer " + id
+		got.Bytes == "racer "+id
 	case option.None:
 		false
 	}
@@ -170,7 +170,7 @@ func racer(files fs.Host, dir string, id string, tags string) fails os.Exit need
 	let out = io.NewHost()
 	for i in 0..keys {
 		let name = "race/\(i)"
-		store.CreateIfAbsent(try keyOf(name), "racer " + id) catch {
+		store.CreateIfAbsent(try keyOf(name), "racer "+id) catch {
 		case objstore.Exists:
 			continue
 		case objstore.Unavailable as u:
@@ -180,7 +180,7 @@ func racer(files fs.Host, dir string, id string, tags string) fails os.Exit need
 	}
 	for i in 0..keys {
 		let name = "cas/\(i)"
-		store.PutIfMatch(try keyOf(name), "racer " + id, objstore.Tag(bases[i])) catch {
+		store.PutIfMatch(try keyOf(name), "racer "+id, objstore.Tag(bases[i])) catch {
 		case objstore.Stale:
 			continue
 		case objstore.Unavailable as u:

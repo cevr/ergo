@@ -119,7 +119,7 @@ func answer(f Fake, r http.Request) http.Response {
 				}
 				let end = if last >= o.Bytes.Len() { o.Bytes.Len() - 1 } else { last }
 				let h = header.Append(http.Field{Name: "Content-Range", Value: "bytes \(first)-\(end)/\(o.Bytes.Len())"})
-				return http.Response{Status: 206, Header: h, Body: o.Bytes[first:end+1]}
+				return http.Response{Status: 206, Header: h, Body: o.Bytes[first : end+1]}
 			case option.None:
 			}
 		case option.None:

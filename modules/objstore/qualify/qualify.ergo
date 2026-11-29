@@ -23,9 +23,8 @@ import github.com/cevr/ergo/modules/objstore/objstore
 import storeS3 github.com/cevr/ergo/modules/objstore/s3
 import http
 
-// Report is a store that qualified: its name, the steps it passed, and
-// the laws its provider does not run yet.
-type Report { Store string, Steps []Step, Pending []objstore.Pending }
+// Report is a store that qualified: its name and the steps it passed.
+type Report { Store string, Steps []Step }
 
 // Step is one step of qualify, and the objstore law whose check it is.
 type Step { Name string, Law string }
@@ -75,9 +74,8 @@ type Qualifier {
 	},
 }
 
-// Target is an opened store: its name, the store, and its provider's
-// pending laws.
-type Target { Name string, Objects objstore.Objects, Pending []objstore.Pending }
+// Target is an opened store: its name and the store.
+type Target { Name string, Objects objstore.Objects }
 
 // Tool is the Qualifier that opens an address with open.
 type Tool { open func(address string) Target fails BadAddress } implements Qualifier
@@ -90,13 +88,13 @@ func New(open own func(address string) Target fails BadAddress) Tool { Tool{open
 func InProcess(address string) Target fails BadAddress {
 	match address {
 	case "memory":
-		Target{Name: address, Objects: memstore.New(), Pending: []objstore.Pending{}}
+		Target{Name: address, Objects: memstore.New()}
 	case "s3-fake":
-		Target{Name: address, Objects: storeS3.New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk"), Pending: storeS3.Pending}
+		Target{Name: address, Objects: storeS3.New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk")}
 	case "gcs-fake":
-		Target{Name: address, Objects: gcs.New(http.InMemory(fakegcs.Handler(fakegcs.New())), "bk"), Pending: []objstore.Pending{}}
+		Target{Name: address, Objects: gcs.New(http.InMemory(fakegcs.Handler(fakegcs.New())), "bk")}
 	case "s3-ignores-conditions":
-		Target{Name: address, Objects: fault.Overwriting(), Pending: storeS3.Pending}
+		Target{Name: address, Objects: fault.Overwriting()}
 	case _:
 		BadAddress{Address: address, Reason: "not memory, s3-fake, gcs-fake, s3-ignores-conditions or file:DIR (a live s3:// or gcs:// bucket waits on AWS-CORE's signing)"}
 	}
@@ -115,7 +113,7 @@ func Qualify(t Tool, address string) Report fails BadAddress | Unqualified | Unr
 			try check(target.Name, step, i)
 		}
 	}
-	Report{Store: target.Name, Steps: steps, Pending: target.Pending}
+	Report{Store: target.Name, Steps: steps}
 }
 
 // check runs step i against the bound store on its own key, deleted

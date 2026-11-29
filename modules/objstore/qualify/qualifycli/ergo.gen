@@ -1,5 +1,5 @@
 kind cli
 generator ergo gen cli
 subject github.com/cevr/ergo/modules/objstore/qualify.Qualifier
-contract sha256:f9e03134d5929fa216cdd779225f3ccfc49d2eb9d8203652abe79a9451ed3ff1
+contract sha256:0ead658ea71a0c36d47814fc6de2f371bdc4a391befe7754da9036dd93ec7234
 digest sha256:961ef841f0be0902098b27b55ef2a7391d8692eab9638b5305d5dc8cf0375738

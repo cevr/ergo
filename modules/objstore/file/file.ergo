@@ -60,15 +60,15 @@ func unavailable(s Store, what string, reason string) objstore.Unavailable {
 	objstore.Unavailable{Store: "file:" + s.root, Reason: what + ": " + reason}
 }
 
-func ioFailed(s Store, what string, e fs.Failed) objstore.Unavailable { unavailable(s, what, e.Path + ": " + e.Reason) }
+func ioFailed(s Store, what string, e fs.Failed) objstore.Unavailable { unavailable(s, what, e.Path+": "+e.Reason) }
 
 // held runs body under the store's lock.
 func held[T, E](s Store, body func() T fails E) T fails E | objstore.Unavailable {
 	let taken = s.host.LockFile(s.root+"/.lock", s.wait) catch {
 	case fs.NotFound as e:
-		return unavailable(s, "lock", "no directory at " + e.Path)
+		return unavailable(s, "lock", "no directory at "+e.Path)
 	case fs.Denied as e:
-		return unavailable(s, "lock", "denied " + e.Path)
+		return unavailable(s, "lock", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "lock", e)
 	}
@@ -92,7 +92,7 @@ func read(s Store, file string) option.Option[(objstore.Tag, string)] fails objs
 	case fs.NotFound:
 		return option.None
 	case fs.Denied as e:
-		return unavailable(s, "read", "denied " + e.Path)
+		return unavailable(s, "read", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "read", e)
 	}
@@ -111,7 +111,7 @@ func nextTag(s Store) objstore.Tag fails objstore.Unavailable {
 	case fs.NotFound:
 		"0"
 	case fs.Denied as e:
-		return unavailable(s, "count", "denied " + e.Path)
+		return unavailable(s, "count", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "count", e)
 	}
@@ -127,9 +127,9 @@ func nextTag(s Store) objstore.Tag fails objstore.Unavailable {
 func write(s Store, file string, text string) fails objstore.Unavailable {
 	s.host.WriteFile(file, text) catch {
 	case fs.NotFound as e:
-		return unavailable(s, "write", "no directory for " + e.Path)
+		return unavailable(s, "write", "no directory for "+e.Path)
 	case fs.Denied as e:
-		return unavailable(s, "write", "denied " + e.Path)
+		return unavailable(s, "write", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "write", e)
 	}
@@ -138,7 +138,7 @@ func write(s Store, file string, text string) fails objstore.Unavailable {
 func mkdirs(s Store, dir string) fails objstore.Unavailable {
 	s.host.MkdirAll(dir) catch {
 	case fs.Denied as e:
-		return unavailable(s, "mkdir", "denied " + e.Path)
+		return unavailable(s, "mkdir", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "mkdir", e)
 	}
@@ -163,10 +163,10 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 			return objstore.Exists{Key: key}
 		}
 		let tag = try nextTag(s)
-		try mkdirs(s, s.root + "/.tmp")
+		try mkdirs(s, s.root+"/.tmp")
 		try mkdirs(s, dirOf(file))
 		let tmp = s.root + "/.tmp/" + string(tag)
-		try write(s, tmp, string(tag) + "\n" + bytes)
+		try write(s, tmp, string(tag)+"\n"+bytes)
 		s.host.Link(tmp, file) catch {
 		case fs.Failed:
 			s.host.Remove(tmp) catch {
@@ -174,9 +174,9 @@ func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails 
 			}
 			return objstore.Exists{Key: key}
 		case fs.NotFound as e:
-			return unavailable(s, "link", "no " + e.Path)
+			return unavailable(s, "link", "no "+e.Path)
 		case fs.Denied as e:
-			return unavailable(s, "link", "denied " + e.Path)
+			return unavailable(s, "link", "denied "+e.Path)
 		case fs.CrossDevice:
 			return unavailable(s, "link", ".tmp and o are on two file systems")
 		}
@@ -200,7 +200,7 @@ func PutIfMatch(s Store, key objstore.Key, bytes string, tag objstore.Tag) objst
 			return objstore.Stale{Key: key}
 		}
 		let next = try nextTag(s)
-		try write(s, file, string(next) + "\n" + bytes)
+		try write(s, file, string(next)+"\n"+bytes)
 		next
 	})
 }
@@ -211,7 +211,7 @@ func Delete(s Store, key objstore.Key) fails objstore.Unavailable {
 		s.host.Remove(file) catch {
 		case fs.NotFound:
 		case fs.Denied as e:
-			return unavailable(s, "delete", "denied " + e.Path)
+			return unavailable(s, "delete", "denied "+e.Path)
 		case fs.Failed as e:
 			return ioFailed(s, "delete", e)
 		}
@@ -219,7 +219,7 @@ func Delete(s Store, key objstore.Key) fails objstore.Unavailable {
 }
 
 func List(s Store, prefix string) []objstore.Key fails objstore.Unavailable {
-	let keys = try walk(s, s.root + "/o", "", prefix)
+	let keys = try walk(s, s.root+"/o", "", prefix)
 	slices.SortFunc(keys, func(a objstore.Key, b objstore.Key) int { strings.Compare(string(a), string(b)) })
 }
 
@@ -230,7 +230,7 @@ func walk(s Store, dir string, name string, prefix string) []objstore.Key fails 
 	case fs.NotFound:
 		return []objstore.Key{}
 	case fs.Denied as e:
-		return unavailable(s, "list", "denied " + e.Path)
+		return unavailable(s, "list", "denied "+e.Path)
 	case fs.Failed as e:
 		return ioFailed(s, "list", e)
 	}
@@ -241,7 +241,7 @@ func walk(s Store, dir string, name string, prefix string) []objstore.Key fails 
 		}
 		let whole = name + e[1:]
 		if e[0:1] == "d" {
-			keys = keys.Concat(try walk(s, dir + "/" + e, whole, prefix))
+			keys = keys.Concat(try walk(s, dir+"/"+e, whole, prefix))
 		} else if e[0:1] == "f" {
 			let text = hex.Decode(whole) catch {
 			case _:

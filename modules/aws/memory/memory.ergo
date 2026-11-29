@@ -124,7 +124,9 @@ func ranged(body string, header option.Option[string]) (string, option.Option[st
 	case _:
 		return (body, option.None)
 	}
-	let last = if parts[1] == "" { body.Len() - 1 } else {
+	let last = if parts[1] == "" {
+		body.Len() - 1
+	} else {
 		strconv.Atoi(parts[1]) catch {
 		case _:
 			return (body, option.None)
@@ -137,7 +139,7 @@ func ranged(body string, header option.Option[string]) (string, option.Option[st
 		return aws.Failed{Status: 416, Code: "InvalidRange", Message: "The requested range is not satisfiable"}
 	}
 	let end = if last >= body.Len() { body.Len() - 1 } else { last }
-	(body[first:end+1], option.Some[string]{"bytes \(first)-\(end)/\(body.Len())"})
+	(body[first : end+1], option.Some[string]{"bytes \(first)-\(end)/\(body.Len())"})
 }
 
 func PutObject(m Memory, r s3.PutObjectRequest) s3.PutObjectOutput fails s3.EncryptionTypeMismatch | s3.InvalidRequest | s3.InvalidWriteOffset | s3.TooManyParts | aws.Failed | aws.Malformed | http.RequestFailed {
@@ -258,7 +260,7 @@ func conditional[S s3.S3](on S, key string, a string, b string) bool {
 		return false
 	}
 	let wrong = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key), Body: b, IfMatch: option.Some[string]{tag + "x"}}
-	let missing = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key + "/none"), Body: b, IfMatch: option.Some[string]{tag}}
+	let missing = s3.PutObjectRequest{..s3.NewPutObjectRequest("bk", key+"/none"), Body: b, IfMatch: option.Some[string]{tag}}
 	let _ = on.PutObject(s3.PutObjectRequest{..wrong, IfMatch: option.Some[string]{tag}}) catch {
 	case _:
 		return false
@@ -283,7 +285,7 @@ func refusedWith[S s3.S3](on S, r s3.PutObjectRequest, status int) bool {
 law RangeIsTheSlice(key string, body string, first int, count int) {
 	let k = "r" + key
 	let f = if first < 0 { -first } else { first } % (body.Len() + 2)
-	let n = (if count < 0 { -count } else { count }) % (body.Len() + 2) + 1
+	let n = (if count < 0 { -count } else { count })%(body.Len()+2) + 1
 	sliced(NewMemory(), k, body, f, n) && sliced(s3.New(http.InMemory(Handler(NewMemory())), aws.Unsigned), k, body, f, n)
 }
 
@@ -293,7 +295,7 @@ func sliced[S s3.S3](on S, key string, body string, first int, n int) bool {
 		return false
 	}
 	let got = sync.NewRef[string]("")
-	let r = s3.GetObjectRequest{..s3.NewGetObjectRequest("bk", key), Range: option.Some[string]{"bytes=\(first)-\(first+n-1)"}}
+	let r = s3.GetObjectRequest{..s3.NewGetObjectRequest("bk", key), Range: option.Some[string]{"bytes=\(first)-\(first + n - 1)"}}
 	let out = on.GetObject(r, func(part string) fails http.SinkFailed { got.Update(func(s string) string { s + part }) }) catch {
 	case aws.Failed as e:
 		return first >= body.Len() && e.Status == 416 && e.Code == "InvalidRange"
@@ -301,7 +303,7 @@ func sliced[S s3.S3](on S, key string, body string, first int, n int) bool {
 		return false
 	}
 	let end = if first+n > body.Len() { body.Len() } else { first + n }
-	first < body.Len() && got.Get() == body[first:end] && out.ContentRange == option.Some[string]{"bytes \(first)-\(end-1)/\(body.Len())"}
+	first < body.Len() && got.Get() == body[first:end] && out.ContentRange == option.Some[string]{"bytes \(first)-\(end - 1)/\(body.Len())"}
 }
 
 // The contexts s3's laws run under: the fake, and the Api in front of one.

@@ -8,6 +8,6 @@ import github.com/cevr/ergo/modules/aws/s3
 import github.com/cevr/ergo/modules/objstore/objstore
 import http
 
-let overFake = context { objstore.Objects: New(memory.NewMemory(), "bk") }
+let overFake = context { objstore.Store: New(memory.NewMemory(), "bk"), objstore.Objects: New(memory.NewMemory(), "bk") }
 
-let overApi = context { objstore.Objects: New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk") }
+let overApi = context { objstore.Store: New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk"), objstore.Objects: New(s3.New(http.InMemory(memory.Handler(memory.NewMemory())), aws.Unsigned), "bk") }

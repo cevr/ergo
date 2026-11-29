@@ -46,6 +46,6 @@ law BreaksCreateIfAbsentRefusesSecond(key objstore.Key, a string, b string) {
 // bytes: the put on the replaced tag wins.
 law BreaksPutIfMatchRefusesStale(key objstore.Key, a string, c string) {
 	with context { objstore.Objects: Overwriting() } {
-		try objstore.PutIfMatchRefusesStaleHolds(key, a, a + "b", c) != objstore.Held
+		try objstore.PutIfMatchRefusesStaleHolds(key, a, a+"b", c) != objstore.Held
 	}
 }

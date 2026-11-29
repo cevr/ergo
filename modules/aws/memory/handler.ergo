@@ -103,7 +103,7 @@ func list(m Memory, bucket string, r http.Request) http.Response {
 		MaxKeys:           max,
 		ContinuationToken: http.Header(q, "continuation-token"),
 		StartAfter:        http.Header(q, "start-after"),
-		EncodingType:      http.Header(q, "encoding-type").Map(func(_ string) s3.EncodingType { s3.EncodingTypeUrl }),
+		EncodingType:      http.Header(q, "encoding-type").Map(func(v string) s3.EncodingType { if v == "url" { s3.EncodingTypeUrl } else { s3.EncodingTypeOther{Value: v} } }),
 	}
 	let out = m.ListObjectsV2(req) catch {
 	case aws.Failed as e:

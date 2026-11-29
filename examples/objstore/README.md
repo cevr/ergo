@@ -19,7 +19,7 @@ The program is one binary over module objstore (`go.mod` replaces it and module 
 
 ## Addresses
 
-`memory`, `s3-fake`, `gcs-fake` (the providers over their fakes), `s3-ignores-conditions` (the fault: it fails qualify at reject-create) and `file:DIR`. A live `s3://` or `gcs://` bucket is a `BadAddress` until AWS-CORE signs requests. The s3 provider has no List yet: its report names `Store.ListAfterWrite` as waiting on CLIENTGEN-XML-LIST (the generated client has no ListObjectsV2).
+`memory`, `s3-fake`, `gcs-fake` (the providers over their fakes), `s3-ignores-conditions` (the fault: it fails qualify at reject-create) and `file:DIR`. A live `s3://` or `gcs://` bucket is a `BadAddress` until AWS-CORE signs requests.
 
 ## Cases
 

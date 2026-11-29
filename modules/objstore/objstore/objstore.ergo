@@ -112,10 +112,6 @@ type Store {
 	law ListAfterWrite(prefix string, names []string, gone int) { try ListAfterWriteHolds(prefix, names, gone) == Held },
 }
 
-// Pending is a law a provider does not run yet, and the unit it waits on:
-// the one place a missing operation is written, which qualify reports.
-type Pending { Law string, WaitsOn string }
-
 // Verdict is a check's answer on a store: Held, or Broke with what the
 // store did.
 type Verdict = Held{} | Broke{Reason string}

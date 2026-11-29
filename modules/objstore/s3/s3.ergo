@@ -8,9 +8,10 @@
 // conditional writes of one key at once, is Unavailable: the loser does
 // not know whether it lost, and rereads.
 //
-// It provides Objects, not Store: List needs ListObjectsV2, which the
-// generated client does not have until modules/clientgen reads XML bodies
-// (Pending names it). A service that ignores the conditions writes over
+// List is ListObjectsV2 under the prefix, a page at a time by its
+// continuation token, with encoding-type=url: XML 1.0 cannot carry every
+// byte a key may hold, so the service escapes the keys and List unescapes
+// them. A service that ignores the conditions writes over
 // the object; package fault is one, and qualify names it.
 
 import github.com/cevr/ergo/modules/aws/aws
@@ -19,15 +20,13 @@ import github.com/cevr/ergo/modules/objstore/objstore
 import http
 import option
 import sync
+import url
 
 // Bucket is the bucket named bucket of the service client sends to.
-type Bucket { client s3.S3, bucket string } implements objstore.Objects
+type Bucket { client s3.S3, bucket string } implements objstore.Store
 
 // New is the bucket named bucket of client's service.
 func New(client s3.S3, bucket string) Bucket { Bucket{client: client, bucket: bucket} }
-
-// Pending is the law of objstore this provider does not run yet.
-let Pending = []objstore.Pending{objstore.Pending{Law: "Store.ListAfterWrite", WaitsOn: "CLIENTGEN-XML-LIST"}}
 
 func unavailable(b Bucket, reason string) objstore.Unavailable { objstore.Unavailable{Store: "s3:" + b.bucket, Reason: reason} }
 
@@ -141,5 +140,48 @@ func Delete(b Bucket, key objstore.Key) fails objstore.Unavailable {
 		return unavailable(b, "an answer it cannot read: \(m.Reason)")
 	case http.RequestFailed:
 		return unavailable(b, "the request failed")
+	}
+}
+
+func List(b Bucket, prefix string) []objstore.Key fails objstore.Unavailable {
+	let mut keys = []objstore.Key{}
+	let mut token option.Option[string] = option.None
+	for {
+		let req = s3.ListObjectsV2Request{..s3.NewListObjectsV2Request(b.bucket), Prefix: option.Some[string]{prefix}, ContinuationToken: token, EncodingType: option.Some[s3.EncodingType]{s3.EncodingTypeUrl}}
+		let page = b.client.ListObjectsV2(req) catch {
+		case s3.NoSuchBucket as e:
+			return unavailable(b, "\(e.Status) NoSuchBucket: \(e.Message)")
+		case aws.Failed as f:
+			return failed(b, f)
+		case aws.Malformed as m:
+			return unavailable(b, "an answer it cannot read: \(m.Reason)")
+		case http.RequestFailed:
+			return unavailable(b, "the request failed")
+		}
+		for o in page.Contents {
+			match o.Key {
+			case option.Some{escaped}:
+				let name = url.QueryUnescape(escaped) catch {
+				case url.Malformed:
+					return unavailable(b, "a listed key is not url-encoded")
+				}
+				let key = objstore.ParseKey(name) catch {
+				case Unsatisfied:
+					return unavailable(b, "a listed name is no key")
+				}
+				keys = keys.Append(key)
+			case option.None:
+				return unavailable(b, "a listed object has no Key")
+			}
+		}
+		if page.IsTruncated != (option.Some[bool]{true}) {
+			return keys
+		}
+		match page.NextContinuationToken {
+		case option.Some{t}:
+			token = option.Some[string]{t}
+		case option.None:
+			return unavailable(b, "a truncated listing has no NextContinuationToken")
+		}
 	}
 }
