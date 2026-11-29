@@ -704,9 +704,13 @@ static int64_t timer_timeout(ErgoWorker *w) {
 
 /* ---- Waits, completions and stops (models/sched, IoDesign) ---- */
 
+/* woken: 1 while the waker still touches the fiber, 2 once it is done. A
+   fiber that a stop woke early sees 1 and waits for 2, so it never ends
+   (and its slot is never reused) under its waker's ergo_wake. */
 static void wake_op(ErgoIoOp *op) {
     atomic_store_explicit(&op->woken, 1u, memory_order_release);
     ergo_wake(op->fiber);
+    atomic_store_explicit(&op->woken, 2u, memory_order_release);
 }
 
 /* A completion, on the owner's thread: it wakes the fiber unless a stop
@@ -866,8 +870,16 @@ static ErgoIoResult wait_op(ErgoIoOp *op) {
     } else {
         w->rx->submit(w->rxs, op);
     }
-    while (atomic_load_explicit(&op->woken, memory_order_acquire) == 0u) {
-        ergo_park();
+    for (;;) {
+        uint32_t k = atomic_load_explicit(&op->woken, memory_order_acquire);
+        if (k == 2u) {
+            break;
+        }
+        if (k == 1u) {
+            ergo_yield();
+        } else {
+            ergo_park();
+        }
     }
     r.res = op->res;
     r.status = ERGO_IO_OK;
