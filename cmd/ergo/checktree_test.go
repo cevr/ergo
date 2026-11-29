@@ -80,8 +80,9 @@ var treeEdits = []treeEdit{
 		f[pkgFile(u)] = strings.Replace(f[pkgFile(u)], "\t\treturn Rect{W: it.Weight, H: ", "\t\treturn Rect{W: it.Weight + 3, H: ", 1)
 	}},
 	{name: "interface of the unread import", apply: func(r *rand.Rand, f map[string]string, p genprogram.Program, dep int) {
-		// quiet, which holds no obligation, imports it: only the cut
-		// key's interfaces evaluate it again (ws0b-key-omits-interface).
+		// quiet, which holds no obligation, imports it: its check runs
+		// again and has no diagnostic, so its answer is kept; an import's
+		// interface is no part of the cut key (AFFECTED-BY-DEFAULT r2).
 		u := treeReached(f, "unread.ergo", 0)
 		f[pkgFile(u)] += "\n// Extra widens the interface.\nfunc Extra() int {\n\t0\n}\n"
 	}},
@@ -163,7 +164,7 @@ func treeText(src string) string {
 // body, a signature, a new file, a test, a package outside the request
 // that it imports, the body of an import no test enters, the body of an
 // import a test calls, the interface of an import of a package with no
-// obligation), for the whole module and for a sub-folder, the answer
+// obligation, which keeps that package's answer), for the whole module and for a sub-folder, the answer
 // is byte-equal to the normal path's (ERGO_BUILD=full) after every edit,
 // and, for a kept base, files_parsed, obligations_evaluated and
 // eval_steps are 0 exactly when nothing the request reaches changed in
@@ -172,8 +173,7 @@ func treeText(src string) string {
 // loads' fingerprints name. An even seed's base has a reason that names a
 // site, and is never kept. Mutants ws0-key-by-bytes, ws0-key-omits-imports,
 // ws0-key-omits-comments, ws0-site-replayed, ws0-revision-replayed,
-// ws0-keeps-site-reasons, ws0b-impl-not-verified, ws0b-keeps-after-puts,
-// ws0b-key-omits-interface.
+// ws0-keeps-site-reasons, ws0b-impl-not-verified, ws0b-keeps-after-puts.
 func TestCheckTreeAnswersByTokens(t *testing.T) {
 	seeds := []uint64{}
 	for s := range uint64(treeSeeds) {
@@ -205,8 +205,8 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 		// and one whose Probe a test calls (reach.ergo), whose edit fails
 		// that test. It has a law, whose verdict the store keeps. A
 		// package with no test (quiet) imports the unread one: an edit of
-		// that package's interface must evaluate it again, which only the
-		// cut key's interfaces say (it has no obligation to check).
+		// that package's interface keeps its answer: its check has no
+		// diagnostic and it has no obligation (AFFECTED-BY-DEFAULT r2).
 		last := genprogram.Width + 1
 		var fresh []int
 		for u := range genprogram.Width {
@@ -229,7 +229,7 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 			// the package's obligations with a reason that names the let's
 			// site (eval's siteText).
 			src := p.Files[pkgFile(sub)]
-			p.Files[pkgFile(sub)] = strings.Replace(src, "\nimport strings\n", "\nimport strings\nimport term\n", 1) + "\n// Reverse is reverse video.\nlet Reverse = term.SGR(term.Style{..term.Plain, Reverse: true})\n"
+			p.Files[pkgFile(sub)] = strings.Replace(src, "\nimport strings\n", "\nimport strings\nimport sha256\n", 1) + "\n// Digest is a hasher of Go's.\nlet Digest = sha256.New()\n"
 		}
 		dir := t.TempDir()
 		writeFiles(t, dir, p.Files)
@@ -326,9 +326,8 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 				}
 				// The cutoff (WS0b, checkcut.go): a package is evaluated
 				// again exactly when its base was not kept, it has a
-				// diagnostic, its source changed, an interface of the
-				// program changed, or it holds an obligation and an import's
-				// implementation changed. The fingerprints are the
+				// diagnostic, its source changed, or it holds an obligation
+				// and an import's implementation changed. The fingerprints are the
 				// reference loads' (CS5a, TestIncrementalCheckDecides).
 				if want, ok := treeWantRerun(before, after, cutKept); !ok {
 					fail("the reference loads do not share a load")
@@ -362,11 +361,10 @@ func TestCheckTreeAnswersByTokens(t *testing.T) {
 }
 
 // treeFP is one selected package's fingerprints in a reference load, with
-// its local imports' interfaces and implementations.
+// its local imports' implementations.
 type treeFP struct {
 	source string
 	diags  bool
-	ifaces map[string]string
 	impls  map[string]string
 }
 
@@ -387,10 +385,7 @@ func treeFingerprints(t *testing.T, pattern string) map[string]treeFP {
 			by[fp.Path] = fp
 		}
 		root := fps[len(fps)-1]
-		e := treeFP{source: root.Source, diags: len(l.analysis.Diagnostics) > 0, ifaces: map[string]string{}, impls: map[string]string{}}
-		for _, fp := range fps[:len(fps)-1] {
-			e.ifaces[fp.Path] = fp.Interface
-		}
+		e := treeFP{source: root.Source, diags: len(l.analysis.Diagnostics) > 0, impls: map[string]string{}}
 		for _, imp := range root.Imports {
 			e.impls[imp] = by[imp].Implementation
 		}
@@ -420,8 +415,6 @@ func treeWantRerun(before, after map[string]treeFP, cutKept map[string]bool) (ma
 			why = "a diagnostic"
 		case a.source != b.source:
 			why = "its source changed"
-		case !maps.Equal(a.ifaces, b.ifaces):
-			why = "an interface changed"
 		case obligations && !maps.Equal(a.impls, b.impls):
 			why = "an import's implementation changed"
 		}
