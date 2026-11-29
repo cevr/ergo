@@ -31,6 +31,17 @@ func TestMachineLawDiagnostics(t *testing.T) {
 			"S108", "the predicate p of law L must have the type func(S) bool, with no error or capability row: the explorer calls it at every state (types.md, Laws 13)", 10},
 		{"predicate of another type", head + "func p(n int) bool { n > 0 }\ntype M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tlaw L always p,\n}\nfunc main() {}\n",
 			"S108", "the predicate p of law L must have the type func(S) bool, with no error or capability row: the explorer calls it at every state (types.md, Laws 13)", 9},
+		// Liveness laws (X-LIVE). Mutants caught: graphWhy's verdict
+		// ignored, so a liveness law over a graph that cannot be listed
+		// runs (and can only be "not proved"); a fair entry that names no
+		// variant of the signal admitted; a second fair entry of one
+		// variant admitted.
+		{"liveness over an unlisted graph", "type S = Idle{} | Busy{}\ntype E = Ping{N int}\nfunc step(s S, e E) Decision[S, int] { Ignore }\nfunc p(s S) bool { true }\ntype M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tlaw L leadsto p p,\n}\nfunc main() {}\n",
+			"S108", "law L of machine M is a liveness law, decided only on the machine's whole graph, and its signal E cannot be listed (types.md, Laws 13)", 8},
+		{"fair not a variant", head + "func p(s S) bool { true }\ntype M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tfair weak Busy,\n\tlaw L leadsto p p,\n}\nfunc main() {}\n",
+			"S108", "Busy is not a variant of E, the signal of machine M", 9},
+		{"fair twice", head + "func p(s S) bool { true }\ntype M machine[S, E] {\n\tinitial: Idle,\n\tstep: step,\n\tfair weak Ping,\n\tfair strong Ping,\n\tlaw L leadsto p p,\n}\nfunc main() {}\n",
+			"S108", "fair Ping is declared twice in machine M", 10},
 	}
 	for _, r := range rows {
 		_, diags := check.CheckSource(r.src)

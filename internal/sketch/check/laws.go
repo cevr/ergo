@@ -240,7 +240,7 @@ func (c *checker) planMachineLaw(law *Law) {
 	// An invariant law reads its state through its predicate, so a record
 	// state serves; a reachability law names variants of a union.
 	inv := law.Decl.Reach.Pred != nil
-	if !ok || !ok2 || !(asUnion(m.State) != nil || inv && unionLike(m.State)) || asUnion(m.Signal) == nil || len(law.Targets) != len(law.Decl.Reach.Targets) || inv && law.Pred == nil {
+	if !ok || !ok2 || !(asUnion(m.State) != nil || inv && unionLike(m.State)) || asUnion(m.Signal) == nil || len(law.Targets) != len(law.Decl.Reach.Targets) || inv && law.Pred == nil || law.Decl.Reach.To != nil && law.To == nil {
 		law.Unrun = "its machine is invalid"
 		return
 	}
@@ -275,6 +275,19 @@ func (c *checker) planMachineLaw(law *Law) {
 		}
 		if !c.types.resolve(start.Type.Uses).known(c.types).Empty() || start.Type.Fallible {
 			law.Unrun = "its start " + entryLabel(start.Expr) + "has a row, and a law runs a start with none"
+		}
+	}
+	if law.Decl.Reach.Invariant == "leadsto" && law.Unrun == "" {
+		// A liveness law (X-LIVE) is decided only on the whole graph: no
+		// generated run shows that a fair run never meets q.
+		law.Fair = c.fairOf(law.Machine)
+		var inputs []*Var
+		if start := c.machineEntry(law.Machine, entryStart); start != nil && start.Type != nil {
+			inputs = start.Type.Params
+		}
+		if why := c.graphWhy(m.State, m.Signal, inputs); why != "" {
+			law.Unrun = why
+			c.errorf(law.Decl.Name, CodeType, "law %s of machine %s is a liveness law, decided only on the machine's whole graph, and %s (types.md, Laws 13)", law.Name, law.Machine.Name, why)
 		}
 	}
 }

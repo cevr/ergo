@@ -9,7 +9,7 @@ $ clientgen slice s3-2006-03-01.json s3.json <source URL> <note> drop:smithy.rul
 s3.json: 131 of 828 shapes
 ```
 
-`emit` writes the client package of a provider it names (`s3`: HeadObject, GetObject, PutObject, DeleteObject) into a folder; `--check` writes nothing and fails when the folder's files are not what emit writes. The case `s3-current` runs it over the committed slice and `modules/aws/s3`, the drift guard until a gen line can run an Ergo program. The provider `s3-list` adds ListObjectsV2, which emit refuses by name until the XML wire rules land (case `s3-list`).
+`emit` writes the client package of a provider it names (`s3`: HeadObject, GetObject, PutObject, DeleteObject, ListObjectsV2) into a folder; `--check` writes nothing and fails when the folder's files are not what emit writes. The case `s3-current` runs it over the committed slice and `modules/aws/s3`, the drift guard until a gen line can run an Ergo program. Case `s3-list` writes the client with ListObjectsV2's XML body; case `s3-union` turns a body structure of the slice into a union, which emit refuses by the shape's name.
 
 ```text
 $ clientgen emit s3 modules/clientgen/testdata/models/s3.json modules/aws/s3

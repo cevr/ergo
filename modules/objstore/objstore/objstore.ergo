@@ -1,0 +1,358 @@
+// Package objstore is the one storage contract a fleet of nodes needs from
+// a bucket (ACTOR-DEPLOY-1129, models/fleet): a typed object store with
+// conditional create and compare-and-swap. The bucket is the only
+// coordinator, so the two conditional writes carry the whole protocol: a
+// claim of an absent ownership record is CreateIfAbsent, and a claim of a
+// present one is PutIfMatch on the tag the claimer read.
+//
+// Objects is the contract every provider keeps; Store adds List. The
+// providers are packages named after what they rest on: memory, file (a
+// directory of the host), s3 (any S3-compatible service: S3, R2, MinIO,
+// over modules/aws/s3) and gcs (Google Cloud Storage, its generation
+// preconditions). Each runs every law of the types it implements.
+//
+// A check is written once, as a function over the Objects capability: the
+// laws call it on each provider, and qualify calls it on the store an
+// address names, so a store that ignores a condition fails the same
+// statement in both.
+
+import slices
+import strings
+import tasks
+
+// Key names an object: 1 to 1024 bytes, S3's and Cloud Storage's bound.
+type Key string where len(it) > 0 && len(it) <= 1024
+
+// Tag is the version of an object a store gave its last write: S3's ETag,
+// Cloud Storage's generation, a counter in memory and on a disk. Two
+// versions with different bytes have different tags. A store may give two
+// writes of the same bytes one tag (S3's ETag of a single-part object is
+// the MD5 of its bytes), so a protocol that compares and swaps puts what
+// it compares on into the bytes: models/fleet's record holds its epoch.
+type Tag string
+
+// Range is the part of an object Get reads: Whole, or Count bytes from
+// byte From. A span is cut at the object's end, and a span with no byte
+// in the object (Count below 1, or From at or past the end) is empty.
+type Range = Whole{} | Span{From int, Count int}
+
+// Racers is how many writers a race law starts at once.
+type Racers int where it >= 2 && it <= 6
+
+// Object is what Get read: the bytes of the range, and the tag of the
+// version they were read from.
+type Object { Bytes string, Tag Tag }
+
+// NotFound is a Get of a key with no object.
+type NotFound { Key Key }
+
+// Exists is a CreateIfAbsent of a key that has an object.
+type Exists { Key Key }
+
+// Stale is a PutIfMatch whose tag is not the object's: another write came
+// first, or the object is gone.
+type Stale { Key Key }
+
+// Unavailable is a store that did not answer the operation as the
+// contract says: unreachable, refused, or an answer it cannot read. It
+// names the store and says why. Whether the operation took effect is not
+// known; a caller rereads.
+type Unavailable { Store string, Reason string }
+
+// Objects is the contract: read, create if absent, compare and swap, and
+// delete, one key at a time. Each operation is one atomic step of the
+// store: of writes at once on one key, each sees the others whole or not
+// at all.
+type Objects {
+	// Get reads the range r of the object at key, and the object's tag.
+	Get(key Key, r Range) Object fails NotFound | Unavailable,
+	// CreateIfAbsent writes bytes at key when no object is there, and
+	// gives the new object's tag; else it writes nothing and fails Exists.
+	CreateIfAbsent(key Key, bytes string) Tag fails Exists | Unavailable,
+	// PutIfMatch writes bytes at key when the object's tag is tag, and
+	// gives the new tag; else it writes nothing and fails Stale.
+	PutIfMatch(key Key, bytes string, tag Tag) Tag fails Stale | Unavailable,
+	// Delete removes the object at key. A key with no object is no failure.
+	Delete(key Key) fails Unavailable,
+
+	// CreateIfAbsentRefusesSecond: the first CreateIfAbsent of a key wins,
+	// a second fails Exists and changes nothing.
+	law CreateIfAbsentRefusesSecond(key Key, a string, b string) { try CreateIfAbsentRefusesSecondHolds(key, a, b) == Held },
+
+	// PutIfMatchRefusesStale: a PutIfMatch on the current tag wins, one on
+	// a tag a later write replaced fails Stale, and so does one on the tag
+	// of a deleted object.
+	law PutIfMatchRefusesStale(key Key, a string, b string, c string) { try PutIfMatchRefusesStaleHolds(key, a, b, c) == Held },
+
+	// ReadAfterWrite: a Get after a write reads that write's bytes and tag.
+	law ReadAfterWrite(key Key, a string, b string) { try ReadAfterWriteHolds(key, a, b) == Held },
+
+	// RangeIsTheBytes: a ranged Get reads exactly the bytes Cut names, at
+	// the object's tag.
+	law RangeIsTheBytes(key Key, bytes string, from int, count int) { try RangeIsTheBytesHolds(key, bytes, Span{From: from, Count: count}) == Held },
+
+	// CreateHasOneWinner: of n CreateIfAbsent of one key at once, exactly
+	// one wins, and the object is its bytes at its tag. ergo test runs the
+	// tasks on the host's scheduler; --explore searches their schedules.
+	law CreateHasOneWinner(key Key, n Racers) { try CreateHasOneWinnerHolds(key, int(n)) == Held },
+
+	// PutIfMatchHasOneWinner: of n PutIfMatch of one key on one tag at
+	// once, exactly one wins.
+	law PutIfMatchHasOneWinner(key Key, n Racers) { try PutIfMatchHasOneWinnerHolds(key, int(n)) == Held },
+}
+
+// Store is Objects and a listing of keys.
+type Store {
+	..Objects,
+	// List is the keys that start with prefix, sorted by their bytes.
+	List(prefix string) []Key fails Unavailable,
+
+	// ListAfterWrite: List names exactly the keys written under its prefix
+	// and not deleted.
+	law ListAfterWrite(prefix string, names []string, gone int) { try ListAfterWriteHolds(prefix, names, gone) == Held },
+}
+
+// Verdict is a check's answer on a store: Held, or Broke with what the
+// store did.
+type Verdict = Held{} | Broke{Reason string}
+
+// Cut is the bytes of r in bytes, as Range says.
+func Cut(bytes string, r Range) string {
+	match r {
+	case Whole:
+		bytes
+	case Span as s:
+		if s.Count < 1 || s.From >= bytes.Len() {
+			return ""
+		}
+		let from = if s.From < 0 { 0 } else { s.From }
+		let left = bytes.Len() - from
+		let n = if s.Count > left { left } else { s.Count }
+		bytes[from : from+n]
+	}
+}
+
+// SpanHeader is r as an HTTP Range header, bytes=FIRST-LAST, or "" for
+// the whole object. An empty span has no header: its caller reads no
+// bytes.
+func SpanHeader(r Range) string {
+	match r {
+	case Whole:
+		""
+	case Span as s:
+		let from = if s.From < 0 { 0 } else { s.From }
+		let most = 9223372036854775807
+		let last = if s.Count-1 > most-from { most } else { from + s.Count - 1 }
+		"bytes=\(from)-\(last)"
+	}
+}
+
+// IsEmpty reports whether r names no byte of any object.
+func IsEmpty(r Range) bool {
+	match r {
+	case Whole:
+		false
+	case Span as s:
+		s.Count < 1
+	}
+}
+
+func broke(reason string) Verdict { Broke{Reason: reason} }
+
+// quote is s for a reason: quoted, its first 40 bytes.
+func quote(s string) string {
+	if s.Len() > 40 { "\"" + s[0:40] + "\"..." } else { "\"" + s + "\"" }
+}
+
+func upTo(n int) []int {
+	let mut ids = []int{}
+	for i in 0..n {
+		ids = ids.Append(i)
+	}
+	ids
+}
+
+// CreateIfAbsentRefusesSecondHolds is the check of the law
+// CreateIfAbsentRefusesSecond, from no object at key.
+func CreateIfAbsentRefusesSecondHolds(key Key, a string, b string) Verdict fails Unavailable needs Objects {
+	let t = try Objects.CreateIfAbsent(key, a) catch {
+	case Exists:
+		return broke("the first CreateIfAbsent of \(key) failed Exists")
+	}
+	try Objects.CreateIfAbsent(key, b) catch {
+	case Exists:
+		return try readIs(key, a, t, "after a refused CreateIfAbsent")
+	}
+	broke("a second CreateIfAbsent of \(key) wrote over the first: the store ignores If-None-Match")
+}
+
+// PutIfMatchRefusesStaleHolds is the check of the law
+// PutIfMatchRefusesStale, from no object at key.
+func PutIfMatchRefusesStaleHolds(key Key, a string, b string, c string) Verdict fails Unavailable needs Objects {
+	let t1 = try Objects.CreateIfAbsent(key, a) catch {
+	case Exists:
+		return broke("the first CreateIfAbsent of \(key) failed Exists")
+	}
+	let t2 = try Objects.PutIfMatch(key, b, t1) catch {
+	case Stale:
+		return broke("a PutIfMatch of \(key) on its current tag failed Stale")
+	}
+	if a != b {
+		if t2 == t1 {
+			return broke("a PutIfMatch of \(key) with new bytes kept the tag \(t1)")
+		}
+		try Objects.PutIfMatch(key, c, t1) catch {
+		case Stale:
+			let read = try readIs(key, b, t2, "after a refused PutIfMatch")
+			if read != Held {
+				return read
+			}
+			try Objects.Delete(key)
+			try Objects.PutIfMatch(key, c, t2) catch {
+			case Stale:
+				return Held
+			}
+			return broke("a PutIfMatch of \(key) after its delete wrote an object: the store ignores If-Match")
+		}
+		return broke("a PutIfMatch of \(key) on a replaced tag wrote over the newer object: the store ignores If-Match")
+	}
+	try readIs(key, b, t2, "after a PutIfMatch")
+}
+
+// ReadAfterWriteHolds is the check of the law ReadAfterWrite, from no
+// object at key.
+func ReadAfterWriteHolds(key Key, a string, b string) Verdict fails Unavailable needs Objects {
+	let t1 = try Objects.CreateIfAbsent(key, a) catch {
+	case Exists:
+		return broke("the first CreateIfAbsent of \(key) failed Exists")
+	}
+	let first = try readIs(key, a, t1, "after CreateIfAbsent")
+	if first != Held {
+		return first
+	}
+	let t2 = try Objects.PutIfMatch(key, b, t1) catch {
+	case Stale:
+		return broke("a PutIfMatch of \(key) on its current tag failed Stale")
+	}
+	try readIs(key, b, t2, "after PutIfMatch")
+}
+
+// RangeIsTheBytesHolds is the check of the law RangeIsTheBytes, from no
+// object at key.
+func RangeIsTheBytesHolds(key Key, bytes string, r Range) Verdict fails Unavailable needs Objects {
+	let t = try Objects.CreateIfAbsent(key, bytes) catch {
+	case Exists:
+		return broke("the first CreateIfAbsent of \(key) failed Exists")
+	}
+	let got = try Objects.Get(key, r) catch {
+	case NotFound:
+		return broke("a ranged Get of \(key) found no object")
+	}
+	let want = Cut(bytes, r)
+	if got.Bytes != want {
+		return broke("a Get of \(key) at \(SpanHeader(r)) read \(quote(got.Bytes)), not \(quote(want))")
+	}
+	if got.Tag != t {
+		return broke("a ranged Get of \(key) gave the tag \(got.Tag), not \(t)")
+	}
+	Held
+}
+
+// attempt is one task's answer in a race: whether it won, and its tag.
+type attempt { Won bool, Tag Tag, Bytes string }
+
+// CreateHasOneWinnerHolds is the check of the law CreateHasOneWinner,
+// from no object at key: n tasks at once, each with its own bytes.
+func CreateHasOneWinnerHolds(key Key, n int) Verdict fails Unavailable needs Objects {
+	let ids = upTo(n)
+	let got = try tasks.Transform(ids, n, func(i int) attempt fails Unavailable needs Objects {
+		let bytes = "writer \(i)"
+		let t = try Objects.CreateIfAbsent(key, bytes) catch {
+		case Exists:
+			return attempt{Won: false, Tag: "", Bytes: bytes}
+		}
+		attempt{Won: true, Tag: t, Bytes: bytes}
+	})
+	try oneWinner(key, got, "CreateIfAbsent")
+}
+
+// PutIfMatchHasOneWinnerHolds is the check of the law
+// PutIfMatchHasOneWinner, from no object at key: one object, then n tasks
+// at once that each put their own bytes on its tag.
+func PutIfMatchHasOneWinnerHolds(key Key, n int) Verdict fails Unavailable needs Objects {
+	let base = try Objects.CreateIfAbsent(key, "base") catch {
+	case Exists:
+		return broke("the first CreateIfAbsent of \(key) failed Exists")
+	}
+	let ids = upTo(n)
+	let got = try tasks.Transform(ids, n, func(i int) attempt fails Unavailable needs Objects {
+		let bytes = "writer \(i)"
+		let t = try Objects.PutIfMatch(key, bytes, base) catch {
+		case Stale:
+			return attempt{Won: false, Tag: "", Bytes: bytes}
+		}
+		attempt{Won: true, Tag: t, Bytes: bytes}
+	})
+	try oneWinner(key, got, "PutIfMatch")
+}
+
+func oneWinner(key Key, got []attempt, op string) Verdict fails Unavailable needs Objects {
+	let mut won = []attempt{}
+	for a in got {
+		if a.Won {
+			won = won.Append(a)
+		}
+	}
+	if won.Len() != 1 {
+		return broke("\(won.Len()) of \(got.Len()) concurrent \(op) of \(key) won, not 1")
+	}
+	try readIs(key, won[0].Bytes, won[0].Tag, "after a race of \(op)")
+}
+
+// ListAfterWriteHolds is the check of the law ListAfterWrite, from an
+// empty store: each name that is a key is written, the gone-th written
+// key is deleted, and List(prefix) is the rest under prefix.
+func ListAfterWriteHolds(prefix string, names []string, gone int) Verdict fails Unavailable needs Store {
+	let mut written = []Key{}
+	for name in names {
+		let key = ParseKey(name) catch {
+		case Unsatisfied:
+			continue
+		}
+		try Store.CreateIfAbsent(key, name) catch {
+		case Exists:
+		}
+		if !slices.Contains(written, key) {
+			written = written.Append(key)
+		}
+	}
+	let mut want = []Key{}
+	for i, key in written {
+		if written.Len() > 0 && i == (gone%written.Len()+written.Len())%written.Len() {
+			try Store.Delete(key)
+		} else if strings.HasPrefix(string(key), prefix) {
+			want = want.Append(key)
+		}
+	}
+	let sorted = slices.SortFunc(want, func(a Key, b Key) int { strings.Compare(string(a), string(b)) })
+	let got = try Store.List(prefix)
+	if !slices.Equal(got, sorted) {
+		return broke("List(\(quote(prefix))) gave \(got.Len()) keys, not the \(sorted.Len()) written under it")
+	}
+	Held
+}
+
+// readIs is whether a Get of key reads bytes at tag.
+func readIs(key Key, bytes string, tag Tag, when string) Verdict fails Unavailable needs Objects {
+	let got = try Objects.Get(key, Whole) catch {
+	case NotFound:
+		return broke("a Get of \(key) \(when) found no object")
+	}
+	if got.Bytes != bytes {
+		return broke("a Get of \(key) \(when) read \(quote(got.Bytes)), not \(quote(bytes))")
+	}
+	if got.Tag != tag {
+		return broke("a Get of \(key) \(when) gave the tag \(got.Tag), not \(tag)")
+	}
+	Held
+}

@@ -627,15 +627,24 @@ func localGenericRecordShape(st fnb, t dense.ID[store.TKey], o store.XRef, args 
 	case Unported:
 		return ""
 	}
+	let kinds = localParamKinds(st, name)
+	if kinds.Len() != args.Len() {
+		return ""
+	}
 	let mut argSpell = ""
+	let mut count = 0
 	for j, arg in args {
+		if kinds[j] != types.KindType {
+			continue
+		}
 		let gt = shapeWithin(st, arg, trail)
 		if gt == "" {
 			return ""
 		}
-		argSpell += (if j == 0 { "" } else { ", " }) + gt
+		argSpell += (if count == 0 { "" } else { ", " }) + gt
+		count = count + 1
 	}
-	let gt = head + "[" + argSpell + "]"
+	let gt = if count == 0 { head } else { head + "[" + argSpell + "]" }
 	let visit = shapeVisit{owner: st.alias, t: t}
 	for id in trail.seen {
 		if id.owner == visit.owner && id.t == visit.t {
@@ -654,6 +663,18 @@ func localGenericRecordShape(st fnb, t dense.ID[store.TKey], o store.XRef, args 
 		}
 	}
 	gt
+}
+
+// localParamKinds is the solved kind of each parameter of the package's
+// generic type name: a row's argument has no Go type argument, as Go's
+// goType spells only the type-kinded ones (types.go).
+func localParamKinds(st fnb, name string) []int {
+	for i, n in st.k.Kinds.Names {
+		if n == name {
+			return st.k.Kinds.Of[i]
+		}
+	}
+	[]int{}
 }
 
 func aliasDeclTarget(owner fnb, name string) option.Option[(int, dense.ID[syntax.Node])] {

@@ -1,0 +1,169 @@
+// Package gcs is objstore.Store over Google Cloud Storage. Objects go
+// through its XML API, whose preconditions are headers: CreateIfAbsent is
+// a PUT with x-goog-if-generation-match: 0 (no live object), PutIfMatch
+// one with x-goog-if-generation-match: the generation read, and a
+// refusal is 412 PreconditionFailed. The tag is the object's generation,
+// which every write of a key changes, so no two versions share a tag.
+// List goes through the JSON API's object listing (GET
+// /storage/v1/b/BUCKET/o?prefix=, a page at a time by nextPageToken),
+// read with std json. Package fakegcs answers both in memory.
+//
+// Requests carry no credential of their own: a bearer token is the Net's
+// (an http.Credential), as for modules/aws.
+
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import json
+import option
+import url
+
+// Bucket is the bucket named bucket of the service net sends to.
+type Bucket { net http.Net, bucket string } implements objstore.Store
+
+// New is the bucket named bucket of the service net sends to.
+func New(net http.Net, bucket string) Bucket { Bucket{net: net, bucket: bucket} }
+
+func unavailable(b Bucket, reason string) objstore.Unavailable { objstore.Unavailable{Store: "gcs:" + b.bucket, Reason: reason} }
+
+// objectRequest is a request of the XML API for key.
+func objectRequest(b Bucket, method string, key objstore.Key, header []http.Field, body string) http.Request {
+	let k = string(key)
+	http.Request{Method: method, Path: "/" + b.bucket + "/" + k, RawPath: "/" + url.PathEscape(b.bucket) + "/" + url.PathEscape(k), Query: []http.Field{}, Header: header, Body: http.Buffered{Text: body}}
+}
+
+func send(b Bucket, r http.Request) http.Response fails objstore.Unavailable {
+	b.net.Send(r) catch {
+	case http.RequestFailed:
+		return unavailable(b, "the \(r.Method) request failed")
+	}
+}
+
+func answered(b Bucket, resp http.Response) objstore.Unavailable {
+	unavailable(b, "status \(resp.Status): \(resp.Body)")
+}
+
+func generationOf(b Bucket, resp http.Response) objstore.Tag fails objstore.Unavailable {
+	match http.Header(resp.Header, "x-goog-generation") {
+	case option.Some{g}:
+		objstore.Tag(g)
+	case option.None:
+		unavailable(b, "the answer has no x-goog-generation")
+	}
+}
+
+func Get(b Bucket, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	if objstore.IsEmpty(r) {
+		return objstore.Object{Bytes: "", Tag: try head(b, key)}
+	}
+	let span = objstore.SpanHeader(r)
+	let header = if span == "" { []http.Field{} } else { []http.Field{http.Field{Name: "Range", Value: span}} }
+	let resp = try send(b, objectRequest(b, "GET", key, header, ""))
+	if resp.Status == 404 {
+		return objstore.NotFound{Key: key}
+	}
+	if resp.Status == 416 {
+		return objstore.Object{Bytes: "", Tag: try head(b, key)}
+	}
+	if resp.Status != 200 && resp.Status != 206 {
+		return answered(b, resp)
+	}
+	objstore.Object{Bytes: resp.Body, Tag: try generationOf(b, resp)}
+}
+
+func head(b Bucket, key objstore.Key) objstore.Tag fails objstore.NotFound | objstore.Unavailable {
+	let resp = try send(b, objectRequest(b, "HEAD", key, []http.Field{}, ""))
+	if resp.Status == 404 {
+		return objstore.NotFound{Key: key}
+	}
+	if resp.Status != 200 {
+		return answered(b, resp)
+	}
+	try generationOf(b, resp)
+}
+
+// put is a PUT of bytes at key on generation (x-goog-if-generation-match); None when the
+// service refused it 412.
+func put(b Bucket, key objstore.Key, bytes string, generation string) option.Option[objstore.Tag] fails objstore.Unavailable {
+	let resp = try send(b, objectRequest(b, "PUT", key, []http.Field{http.Field{Name: "x-goog-if-generation-match", Value: generation}}, bytes))
+	if resp.Status == 412 {
+		return option.None
+	}
+	if resp.Status != 200 {
+		return answered(b, resp)
+	}
+	option.Some[objstore.Tag]{try generationOf(b, resp)}
+}
+
+func CreateIfAbsent(b Bucket, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	match try put(b, key, bytes, "0") {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Exists{Key: key}
+	}
+}
+
+func PutIfMatch(b Bucket, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	if string(tag) == "0" || string(tag) == "" {
+		// Generation 0 asks for no object: it is no object's tag.
+		return objstore.Stale{Key: key}
+	}
+	match try put(b, key, bytes, string(tag)) {
+	case option.Some{t}:
+		t
+	case option.None:
+		objstore.Stale{Key: key}
+	}
+}
+
+func Delete(b Bucket, key objstore.Key) fails objstore.Unavailable {
+	let resp = try send(b, objectRequest(b, "DELETE", key, []http.Field{}, ""))
+	if resp.Status != 204 && resp.Status != 200 && resp.Status != 404 {
+		return answered(b, resp)
+	}
+}
+
+// Listing is a page of the JSON API's object listing, as far as List
+// reads it: unknown members are skipped, and items is absent on an empty
+// page.
+type Listing { Items json.Optional[[]Item], NextPageToken json.Optional[string] }
+
+// Item is one object of a Listing.
+type Item { Name string }
+
+func List(b Bucket, prefix string) []objstore.Key fails objstore.Unavailable {
+	let mut keys = []objstore.Key{}
+	let mut token = ""
+	for {
+		let mut query = []http.Field{http.Field{Name: "prefix", Value: prefix}}
+		if token != "" {
+			query = query.Append(http.Field{Name: "pageToken", Value: token})
+		}
+		let path = "/storage/v1/b/" + b.bucket + "/o"
+		let resp = try send(b, http.Request{Method: "GET", Path: path, RawPath: "/storage/v1/b/" + url.PathEscape(b.bucket) + "/o", Query: query, Header: []http.Field{}, Body: http.Buffered{Text: ""}})
+		if resp.Status != 200 {
+			return answered(b, resp)
+		}
+		let page = json.Decode(json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}, resp.Body) catch {
+		case _:
+			return unavailable(b, "a listing it cannot read")
+		}
+		match page.Items {
+		case json.Present{items}:
+			for item in items {
+				let key = objstore.ParseKey(item.Name) catch {
+				case Unsatisfied:
+					return unavailable(b, "a listed name is no key")
+				}
+				keys = keys.Append(key)
+			}
+		case json.Absent:
+		}
+		match page.NextPageToken {
+		case json.Present{t}:
+			token = t
+		case json.Absent:
+			return keys
+		}
+	}
+}

@@ -186,6 +186,16 @@ func End(b mut Builder, roots uint32) fails Malformed {
 	b.open = false
 }
 
+// FuncCount is the number of functions begun.
+func FuncCount(b mut Builder) int { b.file.Funcs.Len() }
+
+// DropLast removes the function last ended, and its rows.
+func DropLast(b mut Builder) {
+	if !b.open && b.file.Funcs.Len() > 0 {
+		b.file.Funcs = b.file.Funcs[0 : b.file.Funcs.Len()-1]
+	}
+}
+
 // Finish is the file built, or Malformed while a function is open.
 func Finish(b Builder) File fails Malformed {
 	if b.open {

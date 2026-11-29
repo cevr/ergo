@@ -91,7 +91,7 @@ func parameterSlots(st fnb, f expr.Fn) localBinds {
 		case option.None:
 		}
 	}
-	localBinds{params: params, locals: locals, types: types}
+	localBinds{params: params, locals: locals, types: types, merged: []mergedCall{}}
 }
 
 // frameBody writes the effect profile's single tail after its frame and

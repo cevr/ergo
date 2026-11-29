@@ -286,6 +286,7 @@ func sharedCheckCommandIO(opts fileOptions, outW, errW io.Writer) (shared bool, 
 				return true, err
 			}
 		}
+		fmt.Fprintf(errW, "ergo check: %d of %d packages proved and skipped, 0 checked (--fresh checks every one)\n", len(outs), len(outs))
 		return true, nil
 	}
 	packages, loads, ok := loadSharedFS(opts, opts.platform, tree.fsys())
@@ -328,6 +329,7 @@ func sharedCheckCommandIO(opts fileOptions, outW, errW io.Writer) (shared bool, 
 			}
 			failed = failed || fail
 		}
+		tree.report(errW)
 		if failed {
 			return true, exitStatusError{code: 1, handled: true}
 		}

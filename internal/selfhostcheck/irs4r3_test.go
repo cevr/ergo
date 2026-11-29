@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,7 +27,29 @@ import (
 // a Range temp and a count loop (PortS4r3Tri, PortS4r3Steps), where it
 // stopped at "computed end takes counted form", as does a range whose
 // start is not a constant zero (PortS4r3Span, PortS4r3FromOne), where it
-// stopped at "nonzero start takes counted form".
+// stopped at "nonzero start takes counted form"; and a non-method that
+// fails with one declared record lowers as Go's flat worker and wrapper
+// (PortS4r3Check, Pick, Scaled, Guard and their ...Flat workers), where it
+// stopped at "non-flat method required"; and a direct call of a proved
+// pure function may sit in a fallible frame (PortS4r3Doubled) and in or
+// after a branch (PortS4r3Branchy), where it stopped at "fallible frame
+// contains a call" and "direct call decision"; and a later pure call
+// equal to a let's reads the let, as Go's merge pass writes it
+// (PortS4r3Merged, PortS4r3Both; never through a let mut: PortS4r3Moving),
+// where it stopped at "call twice of one callee (merge)"; and a
+// loop-invariant pure call that is a let's or an assignment's whole value
+// in a loop runs once, its value and flag declared before the loop, as Go's
+// ir_memo.go writes it (PortS4r3Memo, PortS4r3MemoSet), where it stopped at
+// "direct call decision"; and a generic function whose error-row parameter
+// Go erases builds, its record parameter spelled with the type-kinded
+// arguments only and the function a method where those match Go's
+// (PortS4r3JobName, PortS4r3JobTries), where it stopped at "generic: row
+// parameter"; and a closed call is folded at build time as Go's
+// ir_constfold.go folds it, the table computed by compiler/fold (through
+// compiler/cmd/folddump) and read by irdump's -folds: a basic value is its
+// constant (PortS4r3FoldSum, PortS4r3FoldGreet), a refused fold a plain
+// call (PortS4r3FoldKept), where it stopped at "call on constants (fold)".
+// foldSitesOnly checks the table's law over the whole manifest.
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
 // whole compiled program, as TestCompilerIRAgreesWithBuilder's is.
@@ -36,6 +60,10 @@ func TestIRS4R3Cutover(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "irdump")
 	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/irdump"); err != nil {
 		t.Fatalf("ergo build ./cmd/irdump: %v\n%s", err, o)
+	}
+	foldBin := filepath.Join(t.TempDir(), "folddump")
+	if o, err := runCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", foldBin, "./cmd/folddump"); err != nil {
+		t.Fatalf("ergo build ./cmd/folddump: %v\n%s", err, o)
 	}
 	fixture := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind", "port_s4r3")
 	readerDir, producerDir := filepath.Join(fixture, "reader"), filepath.Join(fixture, "producer")
@@ -122,9 +150,13 @@ func TestIRS4R3Cutover(t *testing.T) {
 		path string
 		data []byte
 	}
+	folds := filepath.Join(tmp, "folds")
+	writeLines(t, folds, runDump(t, ctx, foldBin, "-std", stdDir(), "-corpus", manifest))
+	withFolds := runDump(t, ctx, bin, "-std", stdDir(), "-roots", roots, "-tests", tests, "-folds", folds, "-corpus", manifest)
+	foldSitesOnly(t, manifest, folds, runDump(t, ctx, bin, "-std", stdDir(), "-roots", roots, "-tests", tests, "-corpus", manifest), withFolds)
 	emitted := map[string]emission{}
 	var files, stops []string
-	for _, l := range runDump(t, ctx, bin, "-std", stdDir(), "-roots", roots, "-tests", tests, "-corpus", manifest) {
+	for _, l := range withFolds {
 		kind, rest, _ := strings.Cut(l, " ")
 		switch kind {
 		case "@pkg":
@@ -156,6 +188,27 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3Steps",
 		"PortS4r3Span",
 		"PortS4r3FromOne",
+		"PortS4r3Check",
+		"PortS4r3CheckFlat",
+		"PortS4r3Pick",
+		"PortS4r3PickFlat",
+		"PortS4r3Guard",
+		"PortS4r3Scaled",
+		"PortS4r3ScaledFlat",
+		"PortS4r3GuardFlat",
+		"PortS4r3Branchy",
+		"PortS4r3Merged",
+		"PortS4r3Both",
+		"PortS4r3Moving",
+		"PortS4r3Job.PortS4r3JobName",
+		"PortS4r3JobTries",
+		"PortS4r3FoldSum",
+		"PortS4r3FoldGreet",
+		"PortS4r3FoldKept",
+		"PortS4r3Memo",
+		"PortS4r3MemoSet",
+		"PortS4r3Doubled",
+		"PortS4r3DoubledFlat",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",
@@ -183,4 +236,94 @@ func relevantStops(stops []string) []string {
 		}
 	}
 	return out
+}
+
+// foldSitesOnly checks the fold table's law on the fixture's whole
+// manifest: lowering with no table is lowering with an empty one, and a
+// table entry changes only the function that holds its site. So every
+// function line (F or S, by declaration) of the run with the table equals
+// the run without it, except a function whose text, from its declaration
+// to the next function's, holds a site of the table; and some function
+// changes.
+func foldSitesOnly(t *testing.T, manifest, folds string, without, with []string) {
+	t.Helper()
+	files := map[string][]string{}
+	for _, l := range readLines(t, manifest) {
+		if g := strings.Fields(l); len(g) > 3 {
+			files[g[0]] = g[3:]
+		}
+	}
+	sites := map[string][]int{}
+	for _, l := range readLines(t, folds) {
+		key, _, _ := strings.Cut(l, "\t")
+		k := strings.Split(key, "|")
+		if len(k) != 3 {
+			t.Fatalf("fold table key %q", key)
+		}
+		fi, _ := strconv.Atoi(k[1])
+		off, _ := strconv.Atoi(k[2])
+		if fs := files[k[0]]; fi < len(fs) {
+			sites[fs[fi]] = append(sites[fs[fi]], off)
+		} else {
+			t.Fatalf("fold table key %q names no manifest file", key)
+		}
+	}
+	decl := func(ls []string) map[string]string {
+		m := map[string]string{}
+		for _, l := range ls {
+			kind, rest, _ := strings.Cut(l, " ")
+			if kind != "F" && kind != "S" {
+				continue
+			}
+			f := strings.SplitN(rest, " ", 3)
+			if len(f) == 3 {
+				m[f[0]+" "+f[1]] = l
+			}
+		}
+		return m
+	}
+	a, b := decl(without), decl(with)
+	if len(a) != len(b) {
+		t.Fatalf("fold table changed the functions lowered: %d without, %d with", len(a), len(b))
+	}
+	starts := map[string][]int{}
+	for k := range a {
+		path, off, _ := strings.Cut(k, " ")
+		n, _ := strconv.Atoi(off)
+		starts[path] = append(starts[path], n)
+	}
+	changed := 0
+	for k, l := range a {
+		if b[k] == l {
+			continue
+		}
+		path, off, _ := strings.Cut(k, " ")
+		lo, _ := strconv.Atoi(off)
+		hi := int(^uint(0) >> 1)
+		for _, n := range starts[path] {
+			if n > lo && n < hi {
+				hi = n
+			}
+		}
+		held := false
+		for _, at := range sites[path] {
+			held = held || at >= lo && at < hi
+		}
+		if !held {
+			t.Fatalf("fold table changed %s, which holds no fold site:\nwithout: %.300s\n   with: %.300s", k, l, b[k])
+		}
+		changed++
+	}
+	if changed == 0 {
+		t.Fatal("fold table changed no function")
+	}
+}
+
+func readLines(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lines(string(b))
 }

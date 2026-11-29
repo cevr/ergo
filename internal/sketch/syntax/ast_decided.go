@@ -194,7 +194,9 @@ func (d *LawDecl) RewriteSides() (lhs, rhs *BlockStmt) {
 // `reaches` or `path`; Targets are the variants of the machine's state the
 // law names: one for reaches, one or more for a path, in order. An
 // invariant law (X2), `always p` or `sometimes p`, has Invariant set to its
-// word, Word at it, Pred the predicate's name and no Targets.
+// word, Word at it, Pred the predicate's name and no Targets. A liveness
+// law (X-LIVE), `leadsto p q` or `never leadsto p q`, has Invariant
+// "leadsto", Pred p and To q.
 type LawReach struct {
 	Never     Pos
 	Word      Pos
@@ -202,8 +204,9 @@ type LawReach struct {
 	Lbrack    Pos // a path's [, else NoPos
 	Targets   []*Ident
 	Rbrack    Pos    // a path's ], else NoPos
-	Invariant string // "always" or "sometimes", else ""
-	Pred      *Ident // the predicate of an invariant law, else nil
+	Invariant string // "always", "sometimes" or "leadsto", else ""
+	Pred      *Ident // the predicate of an invariant or liveness law, else nil
+	To        *Ident // the predicate q of a liveness law, else nil
 }
 
 func (r *LawReach) Pos() Pos {
@@ -217,6 +220,9 @@ func (r *LawReach) End() Pos {
 	if r.Path {
 		return r.Rbrack + 1
 	}
+	if r.To != nil {
+		return r.To.End()
+	}
 	if r.Pred != nil {
 		return r.Pred.End()
 	}
@@ -227,9 +233,11 @@ func (r *LawReach) End() Pos {
 }
 
 // ReachKind names the form of a reachability law: "reaches", "never",
-// "path", "always" or "sometimes".
+// "path", "always", "sometimes", "leadsto" or "never leadsto".
 func (r *LawReach) Kind() string {
 	switch {
+	case r.Invariant == "leadsto" && r.Never != NoPos:
+		return "never leadsto"
 	case r.Invariant != "":
 		return r.Invariant
 	case r.Path:

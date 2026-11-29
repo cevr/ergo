@@ -39,11 +39,17 @@ func Emit(m smithy.Model, p Provider) []File fails Refused {
 	if usesTime(plan) {
 		b = b.Append("import time")
 	}
+	if usesEscape(plan) {
+		b = b.Append("import xml")
+	}
 	b = b.Append("")
 	b = b.Concat(service(plan, p))
 	b = b.Concat(api(plan, p))
 	for op in plan.Ops {
 		b = b.Concat(records(op, p))
+	}
+	for s in plan.Structs {
+		b = b.Concat(structure(s, p.RuntimeName))
 	}
 	for f in plan.Failures {
 		b = b.Concat(failure(f, p.RuntimeName))
@@ -67,6 +73,13 @@ func usesOption(plan Plan, rt string) bool {
 			}
 		}
 	}
+	for s in plan.Structs {
+		for f in s.Fields {
+			if strings.HasPrefix(ty(f, rt), optionName+"[") {
+				return true
+			}
+		}
+	}
 	for f in plan.Failures {
 		if f.Fields.Len() > 0 {
 			return true
@@ -75,78 +88,136 @@ func usesOption(plan Plan, rt string) bool {
 	false
 }
 
-func usesTime(plan Plan) bool {
+// itemOf is a list's items' type, else t.
+func itemOf(t Ty) Ty {
+	match t {
+	case TList as l:
+		l.Of
+	case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
+		t
+	}
+}
+
+// fields is every member the package's records hold.
+func fields(plan Plan) []Field {
+	let mut out = []Field{}
 	for op in plan.Ops {
-		for f in op.In {
-			match f.Ty {
-			case TTime:
-				return true
-			case TString, TInt, TBool, TEnum, TMap, TBlob:
-			}
-		}
-		for f in kept(op.Out) {
-			match f.Ty {
-			case TTime:
-				return true
-			case TString, TInt, TBool, TEnum, TMap, TBlob:
+		out = out.Concat(op.In).Concat(kept(op.Out))
+	}
+	for s in plan.Structs {
+		out = out.Concat(s.Fields)
+	}
+	for fail in plan.Failures {
+		out = out.Concat(fail.Fields)
+	}
+	out
+}
+
+// bodyFields is every member written in an XML body: the outputs' and
+// the body structures'.
+func bodyFields(plan Plan) []Field {
+	let mut out = []Field{}
+	for op in plan.Ops {
+		for f in op.Out {
+			if inBody(f) {
+				out = out.Append(f)
 			}
 		}
 	}
-	for fail in plan.Failures {
-		for f in fail.Fields {
-			match f.Ty {
-			case TTime:
-				return true
-			case TString, TInt, TBool, TEnum, TMap, TBlob:
-			}
+	for s in plan.Structs {
+		out = out.Concat(s.Fields)
+	}
+	out
+}
+
+func inBody(f Field) bool {
+	match f.Where {
+	case AtBody:
+		true
+	case AtLabel, AtQuery, AtHeader, AtPrefix, AtPayload:
+		false
+	}
+}
+
+func usesTime(plan Plan) bool {
+	for f in fields(plan) {
+		match itemOf(f.Ty) {
+		case TTime:
+			return true
+		case TString, TInt, TBool, TEnum, TMap, TBlob, TList, TStruct:
 		}
 	}
 	false
 }
 
+// usesEscape is whether a body holds text: a string or an enum.
+func usesEscape(plan Plan) bool {
+	for f in bodyFields(plan) {
+		match itemOf(f.Ty) {
+		case TString, TEnum:
+			return true
+		case TInt, TBool, TTime, TMap, TBlob, TList, TStruct:
+		}
+	}
+	false
+}
+
+func isEnum(t Ty, name string) bool {
+	match itemOf(t) {
+	case TEnum{en}:
+		en == name
+	case TString, TInt, TBool, TTime, TMap, TBlob, TList, TStruct:
+		false
+	}
+}
+
+// enumEncoded is whether the package writes enum name: in a request's
+// query or header, or in a body (for a provider).
 func enumEncoded(plan Plan, name string) bool {
 	for op in plan.Ops {
 		for f in op.In {
 			match f.Where {
 			case AtQuery, AtHeader:
-				match f.Ty {
-				case TEnum{en}:
-					if en == name {
-						return true
-					}
-				case TString, TInt, TBool, TTime, TMap, TBlob:
+				if isEnum(f.Ty, name) {
+					return true
 				}
 			case AtLabel, AtPrefix, AtPayload, AtBody:
 			}
 		}
 	}
+	for f in bodyFields(plan) {
+		if isEnum(f.Ty, name) {
+			return true
+		}
+	}
 	false
 }
 
+// enumDecoded is whether the package reads enum name: from an answer's
+// header, a body or an error body.
 func enumDecoded(plan Plan, name string) bool {
 	for op in plan.Ops {
 		for f in kept(op.Out) {
 			match f.Where {
-			case AtHeader:
-				match f.Ty {
-				case TEnum{en}:
-					if en == name {
-						return true
-					}
-				case TString, TInt, TBool, TTime, TMap, TBlob:
+			case AtHeader, AtBody:
+				if isEnum(f.Ty, name) {
+					return true
 				}
-			case AtLabel, AtQuery, AtPrefix, AtPayload, AtBody:
+			case AtLabel, AtQuery, AtPrefix, AtPayload:
+			}
+		}
+	}
+	for s in plan.Structs {
+		for f in s.Fields {
+			if isEnum(f.Ty, name) {
+				return true
 			}
 		}
 	}
 	for fail in plan.Failures {
 		for f in fail.Fields {
-			match f.Ty {
-			case TEnum{en}:
-				if en == name {
-					return true
-				}
-			case TString, TInt, TBool, TTime, TMap, TBlob:
+			if isEnum(f.Ty, name) {
+				return true
 			}
 		}
 	}
@@ -185,13 +256,13 @@ func lowerFirst(s string) string {
 func quote(s string) string { strconv.Quote(s) }
 
 // ty is f's Ergo type: Option of the scalar unless the member is
-// required, a label, a payload or a map.
+// required, a label, a payload, a map or a list.
 func ty(f Field, rt string) string {
 	let base = scalar(f.Ty)
 	match f.Ty {
-	case TMap, TBlob:
+	case TMap, TBlob, TList:
 		return base
-	case TString, TInt, TBool, TTime, TEnum:
+	case TString, TInt, TBool, TTime, TEnum, TStruct:
 	}
 	match f.Where {
 	case AtLabel, AtPayload:
@@ -217,6 +288,10 @@ func scalar(t Ty) string {
 		"Map[string, string]"
 	case TBlob:
 		"string"
+	case TList as l:
+		"[]" + scalar(l.Of)
+	case TStruct{name}:
+		name
 	}
 }
 
@@ -364,7 +439,7 @@ func call(op Op, p Provider) []string {
 			"\t}",
 		})
 	}
-	b = b.Append("\ttry \(low)Output(resp.Header)").Append("}").Append("")
+	b = b.Append(if op.Root == "" { "\ttry \(low)Output(resp.Header)" } else { "\ttry Decode\(op.Output)(resp.Header, resp.Body)" }).Append("}").Append("")
 	b.Concat(output(op, p)).Concat(failed(op, p))
 }
 
@@ -400,6 +475,11 @@ func paths(op Op, rt string) (string, string) {
 
 // put is the statement that adds f to list (q or h) when it is set.
 func put(list string, name string, f Field, header bool, rt string) string {
+	match f.Ty {
+	case TList as l:
+		return "\t\(list) = \(rt).PutList(\(list), \(quote(name)), r.\(f.Name), \(texter(l.Of, header, rt)))"
+	case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
+	}
 	if f.Required {
 		return "\t\(list) = \(list).Append(http.Field{Name: \(quote(name)), Value: \(text(f.Ty, "r."+f.Name, header, rt))})"
 	}
@@ -416,8 +496,24 @@ func put(list string, name string, f Field, header bool, rt string) string {
 		"\t\(list) = \(rt).PutTime(\(list), \(k), \(v), \(format(fmt, header, rt)))"
 	case TEnum{en}:
 		"\t\(list) = \(rt).PutBy(\(list), \(k), \(v), \(lowerFirst(en))Wire)"
-	case TBlob, TMap:
+	case TBlob, TMap, TList, TStruct:
 		"\t\(list) = \(list).Append(http.Field{Name: \(k), Value: \(v)})"
+	}
+}
+
+// texter is the function that writes a value of t as its wire text.
+func texter(t Ty, header bool, rt string) string {
+	match t {
+	case TInt:
+		"\(rt).IntText"
+	case TBool:
+		"\(rt).BoolText"
+	case TTime{fmt}:
+		"func(t time.Time) string { \(rt).TimeText(t, \(format(fmt, header, rt))) }"
+	case TEnum{en}:
+		"\(lowerFirst(en))Wire"
+	case TString, TBlob, TMap, TList, TStruct:
+		"func(s string) string { s }"
 	}
 }
 
@@ -447,7 +543,7 @@ func text(t Ty, x string, header bool, rt string) string {
 		"\(rt).TimeText(\(x), \(format(fmt, header, rt)))"
 	case TEnum{name}:
 		"\(lowerFirst(name))Wire(\(x))"
-	case TMap:
+	case TMap, TList, TStruct:
 		x
 	}
 }
@@ -467,12 +563,91 @@ func read(f Field, rt string) string {
 			"try \(rt).TimeIn(h, \(quote(name)), \(format(fmt, true, rt)))"
 		case TEnum{en}:
 			"\(rt).TextIn(h, \(quote(name))).Map(\(lowerFirst(en))Of)"
+		case TList, TStruct:
+			noneName
 		}
 	case AtPrefix{prefix}:
 		"\(rt).Prefixed(h, \(quote(prefix)))"
-	case AtLabel, AtQuery, AtPayload, AtBody:
+	case AtBody{name}:
+		match f.Ty {
+		case TList as l:
+			"try \(rt).ReadList(n, \(quote(name)), \(quote(l.Member)), \(l.Flat), \(reader(l.Of, rt)))"
+		case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
+			"try \(rt).Read(n, \(quote(name)), \(reader(f.Ty, rt)))"
+		}
+	case AtLabel, AtQuery, AtPayload:
 		noneName
 	}
+}
+
+// reader is the function that reads an element of the XML body as t.
+func reader(t Ty, rt string) string {
+	match t {
+	case TInt:
+		"\(rt).IntOf"
+	case TBool:
+		"\(rt).BoolOf"
+	case TTime{fmt}:
+		"func(x \(rt).Node) time.Time fails \(rt).Malformed { try \(rt).TimeOf(x, \(format(fmt, false, rt))) }"
+	case TEnum{en}:
+		"func(x \(rt).Node) \(en) fails \(rt).Malformed { \(lowerFirst(en))Of(x.Text) }"
+	case TStruct{name}:
+		"read\(name)"
+	case TString, TBlob, TMap, TList:
+		"\(rt).TextOf"
+	}
+}
+
+// writer is the function that writes a value of t as an element's
+// content.
+func writer(t Ty, rt string) string {
+	match t {
+	case TInt:
+		"\(rt).IntText"
+	case TBool:
+		"\(rt).BoolText"
+	case TTime{fmt}:
+		"func(t time.Time) string { \(rt).TimeText(t, \(format(fmt, false, rt))) }"
+	case TEnum{en}:
+		"func(e \(en)) string { xml.Escape(\(lowerFirst(en))Wire(e)) }"
+	case TStruct{name}:
+		"write\(name)"
+	case TString, TBlob, TMap, TList:
+		"xml.Escape"
+	}
+}
+
+// write is the statement that adds body member f of v to the text b.
+func write(f Field, rt string) string {
+	match f.Where {
+	case AtBody{name}:
+		match f.Ty {
+		case TList as l:
+			"\tb = b + \(rt).List(\(quote(name)), \(quote(l.Member)), \(l.Flat), v.\(f.Name), \(writer(l.Of, rt)))"
+		case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
+			"\tb = b + \(rt).Optional(\(quote(name)), v.\(f.Name), \(writer(f.Ty, rt)))"
+		}
+	case AtLabel, AtQuery, AtHeader, AtPrefix, AtPayload:
+		""
+	}
+}
+
+// structure is a body structure's record, its reader and its writer.
+func structure(s Struct, rt string) []string {
+	let mut b = comment(s.Name+" is a structure of an XML body"+(if s.Doc == "" { "." } else { ": " + s.Doc }), "")
+	b = b.Concat(record(s.Name, s.Fields, rt))
+	let mut keys = []string{}
+	let mut values = []string{}
+	for f in s.Fields {
+		keys = keys.Append(f.Name)
+		values = values.Append(read(f, rt))
+	}
+	b = b.Append("func read\(s.Name)(n \(rt).Node) \(s.Name) fails \(rt).Malformed {").Concat(literal(s.Name, keys, values, "\t")).Append("}").Append("")
+	b = b.Append("func write\(s.Name)(v \(s.Name)) string {").Append("\tlet mut b = \"\"")
+	for f in s.Fields {
+		b = b.Append(write(f, rt))
+	}
+	b.Append("\tb").Append("}").Append("")
 }
 
 // kept is the output members the output record holds: all but a payload
@@ -497,9 +672,23 @@ func output(op Op, p Provider) []string {
 		keys = keys.Append(f.Name)
 		values = values.Append(read(f, rt))
 	}
-	let mut b = []string{"func \(lowerFirst(op.Name))Output(h []http.Field) \(op.Output) fails \(rt).Malformed {"}
-	b = b.Concat(literal(op.Output, keys, values, "\t"))
-	b.Append("}").Append("")
+	if op.Root == "" {
+		let mut b = []string{"func \(lowerFirst(op.Name))Output(h []http.Field) \(op.Output) fails \(rt).Malformed {"}
+		b = b.Concat(literal(op.Output, keys, values, "\t"))
+		return b.Append("}").Append("")
+	}
+	let mut b = comment("Decode\(op.Output) reads \(op.Output) from an answer's headers h and its body <\(op.Root)>.", "")
+	b = b.Append("func Decode\(op.Output)(h []http.Field, body string) \(op.Output) fails \(rt).Malformed {")
+	b = b.Append("\tlet n = try \(rt).Tree(body, \(quote(op.Root)))")
+	b = b.Concat(literal(op.Output, keys, values, "\t")).Append("}").Append("")
+	b = b.Concat(comment("Encode\(op.Output) is the body <\(op.Root)> a provider of \(p.Service) answers v with; v's header members are not in it.", ""))
+	b = b.Append("func Encode\(op.Output)(v \(op.Output)) string {").Append("\tlet mut b = \"\"")
+	for f in op.Out {
+		if inBody(f) {
+			b = b.Append(write(f, rt))
+		}
+	}
+	b.Append("\t\(rt).Document(\(quote(op.Root)), b)").Append("}").Append("")
 }
 
 // literal is a keyed record literal, one field a line, its values aligned
@@ -565,7 +754,7 @@ func records(op Op, p Provider) []string {
 		values = values.Append(initial(f, req))
 	}
 	b = b.Concat(literal(op.Input, keys, values, "\t")).Append("}").Append("")
-	b = b.Concat(comment("\(op.Output) is what \(op.Name) reads from the answer's headers"+(if streamed(op) { "; its body goes to the call's sink." } else { "." })+" New\(op.Output) makes one with every member None, for a provider of \(p.Service).", ""))
+	b = b.Concat(comment("\(op.Output) is what \(op.Name) reads from the answer's headers"+(if streamed(op) { "; its body goes to the call's sink." } else if op.Root != "" { " and its XML body." } else { "." })+" New\(op.Output) makes one with every member None, for a provider of \(p.Service).", ""))
 	let keptOut = kept(op.Out)
 	b = b.Concat(record(op.Output, keptOut, rt))
 	if keptOut.Len() == 0 {
@@ -591,7 +780,9 @@ func initial(f Field, req []Field) string {
 		"Map[string, string]{}"
 	case TBlob:
 		quote("")
-	case TString, TInt, TBool, TTime, TEnum:
+	case TList:
+		scalar(f.Ty) + "{}"
+	case TString, TInt, TBool, TTime, TEnum, TStruct:
 		noneName
 	}
 }
@@ -629,7 +820,7 @@ func failure(f Failure, rt string) []string {
 		match x.Ty {
 		case TEnum{en}:
 			vs = vs.Append("e.Fields.Get(\(quote(x.Name))).Map(\(lowerFirst(en))Of)")
-		case TString, TInt, TBool, TTime, TMap, TBlob:
+		case TString, TInt, TBool, TTime, TMap, TBlob, TList, TStruct:
 			vs = vs.Append("e.Fields.Get(\(quote(x.Name)))")
 		}
 	}
@@ -681,26 +872,73 @@ law EmitIsDeterministic(ins []int, outs []int) {
 	try Emit(m, drawnProvider) == first
 }
 
-// ListObjectsIsRefused: an operation whose output is read from an XML
-// body (S3's ListObjectsV2: Contents, CommonPrefixes) is refused by its id
-// and nothing is written, until the XML wire rules (G4).
-test ListObjectsIsRefused {
-	let m = drawnModel([]int{0}, []int{})
-	let mut shapes = []smithy.Shape{}
+// withOut is the drawn model whose output holds members, with the
+// shapes extra beside it.
+func withOut(members []smithy.Member, extra []smithy.Shape) smithy.Model {
+	let m = drawnModel([]int{}, []int{})
+	let mut shapes = extra
 	for x in m.Shapes {
-		if x.Id == "t#Op" {
-			shapes = shapes.Append(smithy.Shape{..x, Id: "com.amazonaws.s3#ListObjectsV2"})
-		} else if x.Id == "t#Out" {
-			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{Members: []smithy.Member{smithy.Member{Name: "Contents", Target: "smithy.api#String", Traits: []smithy.Trait{}}}}})
+		if x.Id == "t#Out" {
+			shapes = shapes.Append(smithy.Shape{..x, Kind: smithy.Structure{Members: members}})
 		} else {
 			shapes = shapes.Append(x)
 		}
 	}
-	let p = Provider{..drawnProvider, Operations: []string{"com.amazonaws.s3#ListObjectsV2"}}
-	let files = Emit(smithy.Model{..m, Shapes: shapes}, p) catch {
+	smithy.Model{..m, Shapes: shapes}
+}
+
+func listShape(id string, item []smithy.Trait) smithy.Shape {
+	smithy.Shape{Id: id, Kind: smithy.List{Member: smithy.Member{Name: "member", Target: "smithy.api#String", Traits: item}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+}
+
+// BodyListsAreWritten: each list member of a drawn output body is
+// planned flattened exactly when it carries xmlFlattened, its items named
+// by the list member's xmlName (member when it has none), and the client
+// reads and writes it so.
+law BodyListsAreWritten(lists []int) {
+	let mut members = []smithy.Member{}
+	let mut want = []Field{}
+	for i, k in lists {
+		if i < 4 {
+			let flat = (k%2+2)%2 == 1
+			let named = (k/2%2+2)%2 == 1
+			let ts = if flat { []smithy.Trait{trait("smithy.api#xmlFlattened", json.Object{Members: []json.Member{}})} } else { []smithy.Trait{} }
+			members = members.Append(smithy.Member{Name: "M\(i)", Target: if named { "t#Named" } else { "t#Plain" }, Traits: ts})
+			want = want.Append(Field{Name: "M\(i)", Ty: TList{Of: TString, Flat: flat, Member: if named { "Item" } else { "member" }}, Where: AtBody{Name: "M\(i)"}, Required: false})
+		}
+	}
+	let m = withOut(members, []smithy.Shape{listShape("t#Plain", []smithy.Trait{}), listShape("t#Named", []smithy.Trait{trait("smithy.api#xmlName", json.Str{Value: "Item"})})})
+	let plan = PlanOf(m, drawnProvider) catch {
+	case _:
+		return false
+	}
+	let files = Emit(m, drawnProvider) catch {
+	case _:
+		return false
+	}
+	let mut ok = plan.Ops[0].Out == want
+	for f in want {
+		match f.Ty {
+		case TList as l:
+			let at = "\(quote(f.Name)), \(quote(l.Member)), \(l.Flat)"
+			ok = ok && strings.Contains(files[0].Text, "rt.ReadList(n, \(at), rt.TextOf)") && strings.Contains(files[0].Text, "rt.List(\(at), v.\(f.Name), xml.Escape)")
+		case TString, TInt, TBool, TTime, TEnum, TMap, TBlob, TStruct:
+			ok = false
+		}
+	}
+	ok
+}
+
+// UnionInBodyIsRefused: an output member in the XML body whose shape the
+// emitter does not write (a union) refuses the operation, naming the
+// shape, and nothing is written.
+test UnionInBodyIsRefused {
+	let u = smithy.Shape{Id: "t#Choice", Kind: smithy.Union{Members: []smithy.Member{smithy.Member{Name: "A", Target: "smithy.api#String", Traits: []smithy.Trait{}}}}, Traits: []smithy.Trait{}, Keys: []smithy.Unread{}}
+	let m = withOut([]smithy.Member{smithy.Member{Name: "Pick", Target: "t#Choice", Traits: []smithy.Trait{}}}, []smithy.Shape{u})
+	let files = Emit(m, drawnProvider) catch {
 	case Refused as r:
-		assert r.Operation == "com.amazonaws.s3#ListObjectsV2"
-		assert strings.Contains(r.Reason, "Contents is in the XML body")
+		assert r.Operation == "t#Op"
+		assert strings.Contains(r.Reason, "t#Choice")
 		return
 	}
 	assert files.Len() < 0

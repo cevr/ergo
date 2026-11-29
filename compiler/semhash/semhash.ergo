@@ -32,8 +32,16 @@ import strings
 // or through the package's declarations it refers to (path.Name, sorted,
 // once each).
 //
-// Exact and Shape are no cache key: equal hashes mean equal meaning only
-// under equal imports. A cache keys on ReuseKey.
+// Open is the hash with each same-package declaration it uses counted by
+// its name and each import by its path's last element, literals kept:
+// equal Open and unequal Exact is the same body calling another callee of
+// the same name. Spots are the literals and names the walk met, in the
+// order of the open run (a set's items sorted by their open runs), so
+// two declarations of one Open or one Shape hash pair their spots by
+// index.
+//
+// Exact, Shape and Open are no cache key: equal hashes mean equal meaning
+// only under equal imports. A cache keys on ReuseKey.
 type Decl {
 	File    int,
 	Row     dense.ID[syntax.Node],
@@ -43,8 +51,20 @@ type Decl {
 	Lines   int,
 	Exact   string,
 	Shape   string,
+	Open    string,
 	Imports []string,
+	Spots   []Spot,
 }
+
+// SpotKind is what a spot is: a literal token, a use of a declaration of
+// the same package, or an imported name or import.
+type SpotKind = Literal{} | Sibling{} | Imported{}
+
+// Spot is one literal or name of a declaration: its kind, its byte offset
+// in its file, the text it shows (a literal's text, a declaration's name,
+// path.Name or an import's path) and the key its meaning compares by (a
+// literal's text, a declaration's Exact hash, path.Name or the path).
+type Spot { Kind SpotKind, At int, Text string, Key string }
 
 // Package is a package's declarations, in file then source order, with
 // the count of its rows (Nodes) and of the steps the hashing took
@@ -115,6 +135,10 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 		declOf[dense.Index(pn)] = uint32(i)
 		topOf[dense.Index(pn)] = topAbove(ps, topAt, pn)
 	}
+	let mut names = []string{}
+	for i in 0..ntops {
+		names = names.Append(nameOf(files[topFile[i]].Parsed, topRow[i]))
+	}
 	let mut w = walker{
 		s:       s,
 		u:       u,
@@ -123,6 +147,9 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 		f:       0,
 		x:       []byte{},
 		sh:      []byte{},
+		o:       []byte{},
+		spots:   []Spot{},
+		names:   names,
 		ordGen:  slices.Repeat([]uint32{uint32(0)}, nodes),
 		ordVal:  slices.Repeat([]uint32{uint32(0)}, nodes),
 		gen:     uint32(0),
@@ -131,6 +158,8 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 		declOf:  declOf,
 		exact:   slices.Repeat([]string{""}, ntops),
 		shape:   slices.Repeat([]string{""}, ntops),
+		openOf:  slices.Repeat([]string{""}, ntops),
+		spotsOf: slices.Repeat([][]Spot{[]Spot{}}, ntops),
 		inPart:  slices.Repeat([]bool{false}, ntops),
 		self:    0,
 		own:     []string{},
@@ -157,12 +186,14 @@ func hashed(files []bind.File) (walker, topRows, Package) {
 			File:    topFile[i],
 			Row:     topRow[i],
 			Kind:    kindName(syntax.KindOf(p.Tree, topRow[i])),
-			Name:    nameOf(p, topRow[i]),
+			Name:    names[i],
 			Line:    first,
 			Lines:   last - first + 1,
 			Exact:   w.exact[i],
 			Shape:   w.shape[i],
+			Open:    w.openOf[i],
 			Imports: imports[i],
+			Spots:   w.spotsOf[i],
 		})
 	}
 	(w, r, Package{Decls: out, Nodes: nodes, Visits: w.visits})
@@ -232,6 +263,39 @@ law CalleesAndTypesCount(i int) {
 }
 
 let callers = "func f(p P) int {\n\tg(p.X) * 2\n}\n"
+
+// OpenNamesTheDifference: Open counts a same-package callee by its name
+// and an import by its path's last element, so a changed callee body or
+// a changed import path keeps f's Open hash and changes its Exact hash;
+// the first spot whose key differs is the callee or the import, at the
+// same index in both. A changed literal changes Open, and the first
+// differing spot is that literal.
+law OpenNamesTheDifference(i int) {
+	let base = hashOf([]string{opener, "func g(n int) int { n + 1 }\n"}, "f")
+	let c = ((i % 3) + 3) % 3
+	let (o, text) = if c == 0 {
+		(hashOf([]string{opener, "func g(n int) int { n - 1 }\n"}, "f"), "g")
+	} else if c == 1 {
+		(hashOf([]string{strings.ReplaceAll(opener, "a/strs", "b/strs"), "func g(n int) int { n + 1 }\n"}, "f"), "b/strs.Up")
+	} else {
+		(hashOf([]string{strings.ReplaceAll(opener, "* 2", "* 3"), "func g(n int) int { n + 1 }\n"}, "f"), "3")
+	}
+	let k = firstApart(base.Spots, o.Spots)
+	let sameOpen = (base.Open == o.Open) == (c != 2)
+	sameOpen && base.Exact != o.Exact && k >= 0 && o.Spots[k].Text == text && base.Spots.Len() == o.Spots.Len()
+}
+
+let opener = "import a/strs\nfunc f(n int, s string) int {\n\tlet _ = strs.Up(s)\n\tg(n) * 2\n}\n"
+
+// firstApart is the index of the first spot whose key differs, or -1.
+func firstApart(a []Spot, b []Spot) int {
+	for k in 0..a.Len() {
+		if k >= b.Len() || a[k].Key != b[k].Key {
+			return k
+		}
+	}
+	-1
+}
 
 // DeclarationOrderDoesNotCount: the declarations a pick list chooses,
 // laid out in its order in one file or in the reverse order over two
@@ -341,26 +405,39 @@ func hashOf(srcs []string, name string) Decl { named(Of(filesOf(srcs)), name) }
 func importsOf(files []bind.File) Map[string, string] {
 	let mut out = Map[string, string]{}
 	for file in files {
-		let p = file.Parsed
-		if p.Failed {
+		for im in FileImports(file.Parsed) {
+			if out.Get(im.Name) == option.None {
+				out[im.Name] = im.Path
+			}
+		}
+	}
+	out
+}
+
+// Import is one import of a file: the name it binds (an alias, else the
+// path's last element), its path (go:PATH for a Go import) and the byte
+// span of its declaration.
+type Import { Name string, Path string, At int, End int }
+
+// FileImports is a parsed file's imports in source order.
+func FileImports(p syntax.Parsed) []Import {
+	let mut out = []Import{}
+	if p.Failed {
+		return out
+	}
+	let t = p.Tree
+	let fl = syntax.FileOf(t, syntax.Root(t))
+	for i in 0..syntax.Len(fl.Decls) {
+		let d = syntax.Item(t, fl.Decls, i)
+		if syntax.KindOf(t, d) != syntax.KImportDecl {
 			continue
 		}
-		let t = p.Tree
-		let fl = syntax.FileOf(t, syntax.Root(t))
-		for i in 0..syntax.Len(fl.Decls) {
-			let d = syntax.Item(t, fl.Decls, i)
-			if syntax.KindOf(t, d) != syntax.KImportDecl {
-				continue
-			}
-			let spec = syntax.ImportDeclOf(t, d).Spec
-			if syntax.KindOf(t, spec) != syntax.KImportSpec {
-				continue
-			}
-			let (name, path) = importOf(p, syntax.ImportSpecOf(t, spec))
-			if out.Get(name) == option.None {
-				out[name] = path
-			}
+		let spec = syntax.ImportDeclOf(t, d).Spec
+		if syntax.KindOf(t, spec) != syntax.KImportSpec {
+			continue
 		}
+		let (name, path) = importOf(p, syntax.ImportSpecOf(t, spec))
+		out = out.Append(Import{Name: name, Path: path, At: syntax.NodePos(p, d), End: syntax.NodeEnd(p, d)})
 	}
 	out
 }
@@ -587,10 +664,13 @@ func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]stri
 	}
 	let mut lx = []string{}
 	let mut ls = []string{}
+	let mut lo = []string{}
 	let mut names = []string{}
 	for m in part {
 		w.x = w.x[0:0]
 		w.sh = w.sh[0:0]
+		w.o = w.o[0:0]
+		w.spots = []Spot{}
 		w.gen = w.gen + uint32(1)
 		w.next = 0
 		w.self = m
@@ -600,6 +680,8 @@ func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]stri
 		top(w, topRow[m])
 		lx = lx.Append(digest(w.x))
 		ls = ls.Append(digest(w.sh))
+		lo = lo.Append(digest(w.o))
+		w.spotsOf[m] = w.spots
 		for name in w.own {
 			names = names.Append(name)
 		}
@@ -617,12 +699,15 @@ func hashPart(w mut walker, r topRows, g graph, part []int, imports mut [][]stri
 	if part.Len() == 1 {
 		w.exact[part[0]] = lx[0]
 		w.shape[part[0]] = ls[0]
+		w.openOf[part[0]] = lo[0]
 	} else {
 		let px = strings.Join(slices.Sort(slices.Clone(lx)), "")
 		let pz = strings.Join(slices.Sort(slices.Clone(ls)), "")
+		let po = strings.Join(slices.Sort(slices.Clone(lo)), "")
 		for i, m in part {
 			w.exact[m] = digest(([]byte{}).AppendString(lx[i] + px))
 			w.shape[m] = digest(([]byte{}).AppendString(ls[i] + pz))
+			w.openOf[m] = digest(([]byte{}).AppendString(lo[i] + po))
 		}
 	}
 	for m in part {

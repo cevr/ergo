@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ergo.local/prototype/internal/report"
 	"ergo.local/prototype/internal/sketch/lawcache"
 	"ergo.local/prototype/internal/sketch/lower"
 )
@@ -53,6 +54,31 @@ type ProofInput struct {
 func ProofKey(in ProofInput) string {
 	parts := []string{ProofVersion, in.Kind, in.Unit, in.Digest, in.Surface, strconv.Itoa(len(in.Config))}
 	return lawcache.Key(append(parts, in.Config...)...)
+}
+
+// The reach of each kind is one function: what its verdict reads, and
+// nothing else, so a change outside it cannot change the verdict.
+//
+//   - test and law: Analysis.ProofPlan (lower.ProofReach).
+//   - fmt: FormatProof, the file's bytes alone; the formatter is
+//     syntax-only (it reads no other file and no package).
+//   - check: CheckProof, the package's own source; the imports' bodies
+//     when its answer holds an obligation (cmd/ergo checkcut.go keeps
+//     those beside the proof). Its static half is the check of every run
+//     (a package with a diagnostic now takes no proof), so no import's
+//     interface is in it.
+
+// FormatProof is the input of "source is formatted" (`ergo fmt`): its
+// bytes, by the formatter's digest, and tool, the formatter's identity.
+func FormatProof(source, tool string) ProofInput {
+	return ProofInput{Kind: "fmt", Digest: report.FormatDigest(source), Config: []string{tool}}
+}
+
+// CheckProof is the input of a package's check answer (`ergo check`):
+// unit names the package and its folder, source is its source
+// fingerprint, and config the request's options, environment and tool.
+func CheckProof(unit, source string, config []string) ProofInput {
+	return ProofInput{Kind: "check", Unit: unit, Digest: source, Config: config}
 }
 
 // proofIndexKey is the key of a unit's last kept proof's reach (ProofIndex):

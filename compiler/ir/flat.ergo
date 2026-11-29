@@ -1,0 +1,319 @@
+import strconv
+import strings
+
+// FlatSplit makes the function last ended, a fallible function of params
+// Go parameters whose returns are ret (its value, none when unit) and
+// fail (its one failure record), the flat convention of the Go IR builder
+// (internal/sketch/lower, ir_forms_flat.go flatSplit): that function
+// becomes the worker, named worker, whose out pointer takes the slot
+// after the parameters, so every later local moves up one; each ret
+// stores its value into the out struct's Val and returns false, each fail
+// stores its failure into Err and returns true, and a body that does not
+// terminate returns false at its end. The wrapper is appended: the
+// function's own name and positions, its one local res of type resType
+// (ergoFlat[V, E]), and a call of the worker whose failure fails with Err
+// and whose value returns Val. It is false, and the file unchanged, when
+// the body has a return of another form or no parameter takes slot 0.
+func FlatSplit(b mut Builder, worker string, params int, res string, resType string, unit bool) bool fails Malformed {
+	if b.open || b.file.Funcs.Len() == 0 {
+		return Malformed{At: b.file.Funcs.Len(), Why: "a flat split of no ended function"}
+	}
+	if params <= 0 {
+		return false
+	}
+	let fi = b.file.Funcs.Len() - 1
+	let src = b.file.Funcs[fi]
+	if !(try flatForms(src.Body, items(src.Body, src.Body.Roots), unit)) {
+		return false
+	}
+	for id in 1..src.Body.Kind.Len()+1 {
+		if KindOf(src.Body.Kind[id-1]).Name == "result" {
+			return false
+		}
+	}
+	let ends = try terminatesList(src.Body, items(src.Body, src.Body.Roots))
+	try shiftLocals(b, fi, params)
+	b.file.Funcs[fi].Name = Text(b, worker)
+	b.open = true
+	let mut roots = try flatList(b, fi, src.Body.Roots, params, unit)
+	if !ends {
+		let body = items(b.file.Funcs[fi].Body, roots)
+		roots = List(b, body.Append(try flatFlag(b, false, src.End)))
+	}
+	try End(b, roots)
+	let p = src.Pos
+	try Begin(b, try text(b.file, src.Name), p, src.End)
+	try AddLocal(b, res, resType, p)
+	let decl = try Row(b, KindCode(TStmt, "var"), p, []uint32{uint32(params)})
+	let mut args = []uint32{}
+	for i in 0..params {
+		args = args.Append(try localRow(b, i, p))
+	}
+	args = args.Append(try Row(b, KindCode(TExpr, "addr"), p, []uint32{try localRow(b, params, p)}))
+	let call = try Row(b, KindCode(TExpr, "call"), p, []uint32{0, Text(b, worker), List(b, args)})
+	let failed = try Row(b, KindCode(TStmt, "fail"), p, []uint32{try flatField(b, params, "Err", p)})
+	let branch = try Row(b, KindCode(TStmt, "if"), p, []uint32{call, List(b, []uint32{failed}), 0, PosAt(b, p), 0, 0})
+	let value = if unit { uint32(0) } else { try flatField(b, params, "Val", src.End) }
+	let ret = try Row(b, KindCode(TStmt, "ret"), src.End, []uint32{value})
+	try End(b, List(b, []uint32{decl, branch, ret}))
+	true
+}
+
+// FlatSplitShiftsLocals: the worker of a function of one parameter whose
+// let takes slot 1 defines it at slot 2, after the out pointer, and
+// stores it into Val; the wrapper passes the parameter and its out
+// struct's address to the worker.
+law FlatSplitShiftsLocals(line uint32) {
+	let mut b = NewBuilder(1)
+	let at = Pos{File: FileOf(&b, "a.ergo"), Line: line, Col: 2}
+	let texts = flatProbe(&b, at) catch {
+	case Malformed:
+		return false
+	}
+	let p = "[0," + strconv.Itoa(int(line)) + ",2]"
+	let def = "{\"k\":\"def\",\"pos\":" + p + ",\"local\":2,\"x\":{\"k\":\"local\",\"pos\":" + p + "}"
+	let store = "{\"k\":\"store\",\"pos\":" + p + ",\"x\":{\"k\":\"field\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + ",\"i\":1},\"name\":\"Val\"}"
+	let stored = ",\"y\":{\"k\":\"local\",\"pos\":" + p + ",\"i\":2}"
+	let call = "{\"k\":\"call\",\"pos\":" + p + ",\"name\":\"fFlat\",\"args\":[{\"k\":\"local\",\"pos\":" + p + "},{\"k\":\"addr\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + ",\"i\":1}}]}"
+	let (worker, wrapper) = texts
+	strings.Contains(worker, def) && strings.Contains(worker, store) && strings.Contains(worker, stored) && strings.Contains(wrapper, call) && strings.Contains(wrapper, "\"locals\":[{\"name\":\"res\",\"type\":\"ergoFlat[int, E]\"")
+}
+
+func flatProbe(b mut Builder, at Pos) (string, string) fails Malformed {
+	try Begin(b, "f", at, at)
+	try AddLocal(b, "y", "int", at)
+	let def = try Row(b, KindCode(TStmt, "def"), at, []uint32{1, try localRow(b, 0, at)})
+	let ret = try Row(b, KindCode(TStmt, "ret"), at, []uint32{try localRow(b, 1, at)})
+	try End(b, List(b, []uint32{def, ret}))
+	if !(try FlatSplit(b, "fFlat", 1, "res", "ergoFlat[int, E]", false)) {
+		return Malformed{At: 0, Why: "no split"}
+	}
+	let file = try Finish(*b)
+	(try WriteFunc(file, 0), try WriteFunc(file, 1))
+}
+
+func localRow(b mut Builder, slot int, at Pos) uint32 fails Malformed {
+	try Row(b, KindCode(TExpr, "local"), at, []uint32{uint32(slot)})
+}
+
+func flatField(b mut Builder, slot int, name string, at Pos) uint32 fails Malformed {
+	try Row(b, KindCode(TExpr, "field"), at, []uint32{try localRow(b, slot, at), Text(b, name)})
+}
+
+func flatFlag(b mut Builder, failed bool, at Pos) uint32 fails Malformed {
+	let flag = try Row(b, KindCode(TExpr, "const"), at, []uint32{Text(b, "bool"), Text(b, strconv.FormatBool(failed)), 0})
+	try Row(b, KindCode(TStmt, "ret"), at, []uint32{flag})
+}
+
+func items(body Body, off uint32) []uint32 {
+	let mut out = []uint32{}
+	if off == 0 {
+		return out
+	}
+	let n = int(body.Extra[int(off)])
+	for i in 0..n {
+		out = out.Append(body.Extra[int(off)+1+i])
+	}
+	out
+}
+
+func fieldAt(body Body, id uint32, field uint8) uint32 fails Malformed {
+	let kd = KindOf(body.Kind[int(id)-1])
+	for j in 0..kd.Slots.Len() {
+		if kd.Slots[j] == field {
+			return try slotAt(body, int(id), j, kd.Slots.Len())
+		}
+	}
+	0
+}
+
+func hasField(body Body, id uint32, field uint8) bool {
+	let kd = KindOf(body.Kind[int(id)-1])
+	for s in kd.Slots {
+		if s == field {
+			return true
+		}
+	}
+	false
+}
+
+func setSlot(b mut Builder, fi int, id int, j int, n int, w uint32) {
+	if j == 0 {
+		b.file.Funcs[fi].Body.A[id-1] = w
+	} else if n <= 2 {
+		b.file.Funcs[fi].Body.B[id-1] = w
+	} else {
+		let at = int(b.file.Funcs[fi].Body.B[id-1]) + j - 1
+		b.file.Funcs[fi].Body.Extra[at] = w
+	}
+}
+
+func setField(b mut Builder, fi int, id uint32, field uint8, w uint32) {
+	let kd = KindOf(b.file.Funcs[fi].Body.Kind[int(id)-1])
+	for j in 0..kd.Slots.Len() {
+		if kd.Slots[j] == field {
+			setSlot(b, fi, int(id), j, kd.Slots.Len(), w)
+		}
+	}
+}
+
+func stmtLists(body Body, id uint32) []uint32 fails Malformed {
+	let mut out = []uint32{}
+	if KindOf(body.Kind[int(id)-1]).Class != TStmt {
+		return out
+	}
+	for field in []uint8{6, 7, 8} {
+		for s in items(body, try fieldAt(body, id, field)) {
+			out = out.Append(s)
+		}
+	}
+	for c in items(body, try fieldAt(body, id, 13)) {
+		for s in items(body, try fieldAt(body, c, 2)) {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+func flatForms(body Body, list []uint32, unit bool) bool fails Malformed {
+	for id in list {
+		let name = KindOf(body.Kind[int(id)-1]).Name
+		if name == "ret" && ((try fieldAt(body, id, 5)) == 0) != unit {
+			return false
+		}
+		if !(try flatForms(body, try stmtLists(body, id), unit)) {
+			return false
+		}
+	}
+	true
+}
+
+func shiftLocals(b mut Builder, fi int, from int) fails Malformed {
+	let body = b.file.Funcs[fi].Body
+	for id in 1..body.Kind.Len()+1 {
+		let kd = KindOf(body.Kind[id-1])
+		let n = kd.Slots.Len()
+		for j in 0..n {
+			let s = kd.Slots[j]
+			let w = try slotAt(body, id, j, n)
+			let local = kd.Class == TStmt && s == 2 || kd.Class == TExpr && s == 2 && kd.Name == "local"
+			let ptr = kd.Class == TStmt && (s == 3 || s == 4)
+			let ints = kd.Class == TStmt && s == 16 || kd.Class == TExpr && s == 12
+			if local && w < uint32(2147483648) && int(w) >= from {
+				setSlot(b, fi, id, j, n, w+1)
+			}
+			if ptr && w != 0 && int(w)-1 >= from {
+				setSlot(b, fi, id, j, n, w+1)
+			}
+			if ints && w != 0 {
+				let count = int(body.Extra[int(w)])
+				for i in 0..count {
+					let e = body.Extra[int(w)+1+i]
+					if e < uint32(2147483648) && int(e) >= from {
+						b.file.Funcs[fi].Body.Extra[int(w)+1+i] = e + 1
+					}
+				}
+			}
+		}
+	}
+}
+
+func flatList(b mut Builder, fi int, off uint32, out int, unit bool) uint32 fails Malformed {
+	if off == 0 {
+		return 0
+	}
+	let mut next = []uint32{}
+	for id in items(b.file.Funcs[fi].Body, off) {
+		let body = b.file.Funcs[fi].Body
+		let kd = KindOf(body.Kind[int(id)-1])
+		if kd.Name == "ret" || kd.Name == "fail" {
+			let at = Pos{File: body.File[int(id)-1], Line: body.Line[int(id)-1], Col: body.Col[int(id)-1]}
+			let x = try fieldAt(body, id, 5)
+			if x != 0 {
+				let name = if kd.Name == "ret" { "Val" } else { "Err" }
+				let place = try flatField(b, out, name, at)
+				next = next.Append(try Row(b, KindCode(TStmt, "store"), at, []uint32{place, 0, x}))
+			}
+			next = next.Append(try flatFlag(b, kd.Name == "fail", at))
+			continue
+		}
+		if kd.Class == TStmt {
+			for field in []uint8{6, 7, 8} {
+				if hasField(body, id, field) {
+					let list = try fieldAt(body, id, field)
+					setField(b, fi, id, field, try flatList(b, fi, list, out, unit))
+				}
+			}
+			if hasField(body, id, 13) {
+				for c in items(body, try fieldAt(body, id, 13)) {
+					let list = try fieldAt(b.file.Funcs[fi].Body, c, 2)
+					setField(b, fi, c, 2, try flatList(b, fi, list, out, unit))
+				}
+			}
+		}
+		next = next.Append(id)
+	}
+	List(b, next)
+}
+
+func terminatesList(body Body, list []uint32) bool fails Malformed {
+	list.Len() > 0 && try terminates(body, list[list.Len()-1])
+}
+
+func terminates(body Body, id uint32) bool fails Malformed {
+	let name = KindOf(body.Kind[int(id)-1]).Name
+	if name == "ret" || name == "fail" || name == "panic" || name == "goto" {
+		return true
+	}
+	if name == "if" {
+		let els = items(body, try fieldAt(body, id, 7))
+		return els.Len() > 0 && try terminatesList(body, items(body, try fieldAt(body, id, 6))) && try terminatesList(body, els)
+	}
+	if name == "switch" || name == "tswitch" {
+		let els = items(body, try fieldAt(body, id, 7))
+		let mut def = els.Len() > 0
+		if def && !(try terminatesList(body, els)) {
+			return false
+		}
+		for c in items(body, try fieldAt(body, id, 13)) {
+			def = def || (try fieldAt(body, c, 4)) != 0
+			let cb = items(body, try fieldAt(body, c, 2))
+			if !(try terminatesList(body, cb)) || try breaks(body, cb, 0) {
+				return false
+			}
+		}
+		return def && !(try breaks(body, els, 0))
+	}
+	let label = try fieldAt(body, id, 14)
+	let inner = items(body, try fieldAt(body, id, 8))
+	if name == "block" {
+		return try terminatesList(body, inner) && (label == 0 || !(try breaks(body, inner, label)))
+	}
+	if name == "while" {
+		return (try fieldAt(body, id, 5)) == 0 && !(try breaks(body, inner, 0)) && (label == 0 || !(try breaks(body, inner, label)))
+	}
+	false
+}
+
+func breaks(body Body, list []uint32, label uint32) bool fails Malformed {
+	for id in list {
+		let name = KindOf(body.Kind[int(id)-1]).Name
+		if name == "break" && (try fieldAt(body, id, 14)) == label {
+			return true
+		}
+		if label == 0 && (name == "while" || name == "range" || name == "switch" || name == "tswitch") {
+			continue
+		}
+		for field in []uint8{6, 7, 8} {
+			if try breaks(body, items(body, try fieldAt(body, id, field)), label) {
+				return true
+			}
+		}
+		for c in items(body, try fieldAt(body, id, 13)) {
+			if try breaks(body, items(body, try fieldAt(body, c, 2)), label) {
+				return true
+			}
+		}
+	}
+	false
+}

@@ -54,6 +54,8 @@ type controlStmt {
 	readHi  int,
 	matchLo int,
 	matchHi int,
+	loop    int,
+	old     int,
 	next    int,
 }
 type controlPlan {
@@ -63,6 +65,12 @@ type controlPlan {
 	matches       []matchArm,
 	injections    []unionInjection,
 	callees       []string,
+	avail         []mergeEntry,
+	memos         []memoSite,
+	loopStack     []memoLoop,
+	loopCount     int,
+	memoAt        dense.Opt[syntax.Node],
+	merged        []mergedCall,
 	taken         []string,
 	sourceNames   []string,
 	scannedNames  bool,
@@ -77,6 +85,7 @@ type controlPlan {
 	counted       bool,
 	nested        bool,
 	borrowInvoked bool,
+	loopCall      bool,
 	inTest        bool,
 	inLaw         bool,
 	lawDeclSite   string,
@@ -92,7 +101,7 @@ func controlEmpty(i int) controlSpan { controlSpan{lo: i, hi: i, terminates: fal
 
 func controlRow(op controlOp, offset int, p controlPlan) controlStmt {
 	let span = controlEmpty(p.stmts.Len())
-	controlStmt{op: op, offset: offset, end: -1, elseAt: -1, elseEnd: -1, x: dense.NoID[syntax.Node](), slot: 0, srcSlot: -1, assign: "", round: "", first: span, second: span, readLo: p.reads.Len(), readHi: p.reads.Len(), matchLo: 0, matchHi: 0, next: p.stmts.Len()}
+	controlStmt{op: op, offset: offset, end: -1, elseAt: -1, elseEnd: -1, x: dense.NoID[syntax.Node](), slot: 0, srcSlot: -1, assign: "", round: "", first: span, second: span, readLo: p.reads.Len(), readHi: p.reads.Len(), matchLo: 0, matchHi: 0, loop: -1, old: -1, next: p.stmts.Len()}
 }
 
 // statements prepares the whole body before Begin, including statements
@@ -112,11 +121,11 @@ func statementsLaw(st fnb, binds localBinds, body dense.ID[syntax.Node], list sy
 func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], list syntax.List, names []dense.Opt[syntax.Node], n int, result dense.ID[store.TKey], unit bool, borrowUnit bool, inTest bool, inLaw bool, lawDeclSite string) controlBody fails Unported {
 	let mut curBinds = binds
 	let mut p = controlPlan{
-		stmts:    []controlStmt{}, locals: []controlLocal{}, reads: []int{}, callees: []string{},
+		stmts:    []controlStmt{}, locals: []controlLocal{}, reads: []int{}, callees: []string{}, avail: []mergeEntry{}, merged: []mergedCall{}, memos: []memoSite{}, loopStack: []memoLoop{}, loopCount: 0, memoAt: dense.NoID[syntax.Node](),
 		matches:  []matchArm{}, injections: []unionInjection{},
 		taken:    []string{}, sourceNames: []string{}, scannedNames: false, body: body, formals: n, loops: 0,
 		result:   result, unit: unit, borrowUnit: borrowUnit,
-		extended: false, nonScalar: false, counted: false, nested: false, borrowInvoked: false,
+		extended: false, nonScalar: false, counted: false, nested: false, borrowInvoked: false, loopCall: false,
 		inTest:   inTest, inLaw: inLaw, lawDeclSite: lawDeclSite,
 	}
 	if st.frame.env >= 0 {
@@ -139,17 +148,13 @@ func statementsWithMode(st fnb, binds localBinds, body dense.ID[syntax.Node], li
 	if p.extended && p.nonScalar {
 		return stop("control: non-scalar operand")
 	}
-	if p.extended && p.callees.Len() > 0 {
+	if p.callees.Len() > 0 && (p.loopCall || p.matches.Len() > 0) {
 		return stop("control: direct call decision")
 	}
 	if p.counted && p.nested {
 		return stop("range: nested frame takes counted form")
 	}
-	for i, callee in p.callees {
-		if has(p.callees[i+1:p.callees.Len()], callee) {
-			return stop("call twice of one callee (merge)")
-		}
-	}
+	curBinds.merged = p.merged
 	controlBody{plan: p, binds: curBinds, body: span}
 }
 
@@ -164,6 +169,7 @@ func controlListYield(st fnb, binds mut localBinds, p mut controlPlan, list synt
 	}
 	let mut span = controlEmpty(p.stmts.Len())
 	let mut previous = -1
+	let avail = p.avail.Len()
 	for i in 0..count {
 		let node = syntax.Item(st.p.Tree, list, i)
 		let yields = tail && i == count-1
@@ -208,6 +214,7 @@ func controlListYield(st fnb, binds mut localBinds, p mut controlPlan, list synt
 		}
 		p.stmts[at] = row
 	}
+	p.avail = p.avail[0:avail]
 	span.hi = p.stmts.Len()
 	span
 }
@@ -443,7 +450,9 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 				row.assign = "mutslice"
 			}
 		} else {
+			p.memoAt = dense.OptOf(unparen(st, l.value))
 			try controlObserve(st, *binds, p, l.value)
+			p.memoAt = dense.NoID[syntax.Node]()
 			p.nonScalar = p.nonScalar || l.nonScalar
 			p.extended = p.extended || mutable || has(p.taken, l.name)
 			row.op = CDef
@@ -451,6 +460,9 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 			row.x = dense.OptOf(l.value)
 			row.slot = try controlBind(st, binds, p, l.at, l.name, l.typ, mutable)
 			binds.types[binds.types.Len()-1] = dense.OptOf(l.vt)
+			if !mutable && mergeBasic(l.typ) {
+				try mergeEntryOf(st, *binds, p, l.value, row.slot)
+			}
 		}
 	case syntax.ExprStmt as es:
 		let x = if tail { es.X } else { unparen(st, es.X) }
@@ -564,20 +576,25 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 	case syntax.ForStmt as f:
 		p.extended = true
 		p.nested = p.nested || loops > 0
+		let headCalls = p.callees.Len()
 		match dense.Unpack(f.Cond) {
 		case option.Some{Value: c}:
 			try controlOperand(st, *binds, p, c)
 		case option.None:
 		}
+		p.loopCall = p.loopCall || p.callees.Len() > headCalls
 		row.readHi = p.reads.Len()
 		row.op = CWhile
 		row.x = f.Cond
 		row.end = try controlBlockEnd(parsed, f.Body)
 		p.loops = loops + 1
+		row.loop = memoEnter(p, p.formals+p.locals.Len())
 		row.first = try controlBlock(st, binds, p, f.Body, false, loops+1)
+		memoLeave(p)
 		p.loops = loops
 	case syntax.RangeStmt as r:
 		p.extended = true
+		let loopFirst = p.formals + p.locals.Len()
 		if isDotDotRange(st, r) {
 			p.counted = true
 			p.nested = p.nested || loops > 0
@@ -598,7 +615,9 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 			row.slot = try controlBind(st, binds, p, r.Value, nameText(parsed, r.Value), "int", false)
 			row.end = try controlBlockEnd(parsed, r.Body)
 			p.loops = loops + 1
+			row.loop = memoEnter(p, loopFirst)
 			row.first = try controlBlock(st, binds, p, r.Body, false, loops+1)
+			memoLeave(p)
 			p.loops = loops
 			match row.op {
 			case CCount:
@@ -630,7 +649,9 @@ func controlStatementYield(st fnb, binds mut localBinds, p mut controlPlan, node
 			row.x = dense.OptOf(cr.x)
 			row.end = try controlBlockEnd(parsed, r.Body)
 			p.loops = loops + 1
+			row.loop = memoEnter(p, loopFirst)
 			row.first = try controlBlock(st, binds, p, r.Body, false, loops+1)
+			memoLeave(p)
 			p.loops = loops
 		}
 	case syntax.BranchStmt as jump:
@@ -869,11 +890,23 @@ func controlPrepareSet(st fnb, binds localBinds, p mut controlPlan, row mut cont
 		case option.None:
 		}
 	}
-	try controlOperand(st, binds, p, a.Rhs)
+	try check(st, binds, a.Rhs)
+	p.memoAt = dense.OptOf(unparen(st, a.Rhs))
+	let memos = p.memos.Len()
+	try controlObserve(st, binds, p, a.Rhs)
+	p.memoAt = dense.NoID[syntax.Node]()
 	row.op = CSet
 	row.x = dense.OptOf(a.Rhs)
 	row.slot = slot
 	row.assign = op
+	if op != "" && p.memos.Len() > memos {
+		if op == "*" && (gt == "float32" || gt == "float64") {
+			return stop("control: rounded compound assignment of a memo")
+		}
+		row.old = try controlTemp(st, p, "old", gt, row.offset)
+		p.reads = p.reads.Append(slot)
+		p.reads = p.reads.Append(row.old)
+	}
 	if op == "*" && (gt == "float32" || gt == "float64") {
 		row.round = gt
 		p.reads = p.reads.Append(slot)
@@ -1022,6 +1055,40 @@ func controlObserve(st fnb, binds localBinds, p mut controlPlan, x dense.ID[synt
 				}
 			case option.None:
 				let call = try callee(st, binds, x, ce)
+				if call.folded != option.None {
+					return
+				}
+				let whole = dense.Unpack(p.memoAt) == option.Some[dense.ID[syntax.Node]]{Value: x}
+				p.memoAt = dense.NoID[syntax.Node]()
+				if whole && p.loopStack.Len() > 0 && (try memoInvariant(st, binds, *p, x, call)) {
+					if (try mergeKey(st, binds, *p, call)) != option.None && memoMerges(*p, try mergeKey(st, binds, *p, call)) {
+						return stop("control: memo of a merged call")
+					}
+					let off = syntax.NodePos(parsed, x)
+					let rt = basicGo(st, try typeOf(st, x, "memo result"))
+					let v = try controlTemp(st, p, "memo", rt, off)
+					let done = try controlTemp(st, p, "memoDone", "bool", off)
+					p.memos = p.memos.Append(memoSite{at: x, value: v, done: done, loop: p.loopStack[p.loopStack.Len()-1].id})
+					p.merged = p.merged.Append(mergedCall{at: x, slot: v})
+					p.reads = p.reads.Append(v)
+					p.reads = p.reads.Append(done)
+					p.callees = p.callees.Append(call.name)
+					for a in call.args {
+						try controlObserve(st, binds, p, a)
+					}
+					return
+				}
+				match try mergeKey(st, binds, *p, call) {
+				case option.Some{Value: key}:
+					for e in p.avail {
+						if e.name == key.name && sameTexts(e.args, key.args) {
+							p.merged = p.merged.Append(mergedCall{at: x, slot: e.slot})
+							p.reads = p.reads.Append(e.slot)
+							return
+						}
+					}
+				case option.None:
+				}
 				match syntax.ViewOf(parsed.Tree, ce.Fun) {
 				case syntax.SelectorExpr as se:
 					p.callees = p.callees.Append(nameText(parsed, se.X) + "." + nameText(parsed, se.Sel))
@@ -1182,6 +1249,9 @@ func controlEmitSpan(st fnb, binds localBinds, b mut ir.Builder, p controlPlan, 
 			continue
 		case CCount as c:
 			let at = pos(st, s.offset)
+			for row in try memoDecls(st, b, p, s.loop) {
+				rows = rows.Append(row)
+			}
 			let (lo, hi) = match dense.Unpack(s.x) {
 			case option.Some{Value: rx}:
 				match syntax.ViewOf(st.p.Tree, unparen(st, rx)) {
@@ -1211,6 +1281,9 @@ func controlEmitSpan(st fnb, binds localBinds, b mut ir.Builder, p controlPlan, 
 			continue
 		case CCollectionRange as cr:
 			let at = pos(st, s.offset)
+			for row in try memoDecls(st, b, p, s.loop) {
+				rows = rows.Append(row)
+			}
 			let x = match dense.Unpack(s.x) {
 			case option.Some{Value: operand}:
 				try value(st, binds, b, operand)
@@ -1292,6 +1365,22 @@ func controlEmitSpan(st fnb, binds localBinds, b mut ir.Builder, p controlPlan, 
 		case _:
 		}
 		let at = pos(st, s.offset)
+		for row in try memoDecls(st, b, p, s.loop) {
+			rows = rows.Append(row)
+		}
+		if s.old >= 0 {
+			let held = try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(s.slot)})
+			rows = rows.Append(try ir.Row(b, ir.KindCode(ir.TStmt, "def"), at, []uint32{uint32(s.old), held}))
+		}
+		match dense.Unpack(s.x) {
+		case option.Some{Value: operand}:
+			for site in p.memos {
+				if site.at == unparen(st, operand) {
+					rows = rows.Append(try memoFirst(st, binds, b, site))
+				}
+			}
+		case option.None:
+		}
 		let x = if s.srcSlot >= 0 {
 			try ir.Row(b, ir.KindCode(ir.TExpr, "local"), pos(st, s.elseEnd), []uint32{uint32(s.srcSlot)})
 		} else {
@@ -1315,7 +1404,11 @@ func controlEmitSpan(st fnb, binds localBinds, b mut ir.Builder, p controlPlan, 
 		case CYield:
 			try ir.Row(b, ir.KindCode(ir.TStmt, "set"), at, []uint32{slot, x, 0})
 		case CSet:
-			if s.round != "" {
+			if s.old >= 0 {
+				let held = try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{uint32(s.old)})
+				let next = try ir.Row(b, ir.KindCode(ir.TExpr, "bin"), at, []uint32{ir.Text(b, s.assign), held, x})
+				try ir.Row(b, ir.KindCode(ir.TStmt, "set"), at, []uint32{slot, next, 0})
+			} else if s.round != "" {
 				let old = try ir.Row(b, ir.KindCode(ir.TExpr, "local"), at, []uint32{slot})
 				let product = try ir.Row(b, ir.KindCode(ir.TExpr, "bin"), at, []uint32{ir.Text(b, s.assign), old, x})
 				let rounded = try ir.Row(b, ir.KindCode(ir.TExpr, "conv"), at, []uint32{ir.Text(b, s.round), product})

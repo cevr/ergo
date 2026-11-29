@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
@@ -20,8 +22,13 @@ import (
 //   - Its own source fingerprint (token text and `// ergo:` markers, the
 //     path it is checked as and the environment; check.FingerprintOf),
 //     and its folder: a comment or layout edit of its own changes none.
-//   - The interface fingerprint of each local import: the static half of
-//     its answer reads no more of an import (CS5a).
+//   - Its check now: the shared load checks every package again on every
+//     run, and a package whose check has a diagnostic is never answered
+//     from the store (replayWhy). The static half of an answer is that
+//     check's, so an import's interface is no part of the key: an edit
+//     of it that changes the answer gives the package a diagnostic, and
+//     one that does not leaves the answer as it was (AFFECTED-BY-DEFAULT
+//     r2; TestCheckDefaultIsFresh's "signature breaks importers").
 //   - When its answer holds an obligation, the implementation fingerprint
 //     of each local import as well: evaluation runs imported bodies, so a
 //     verdict is keyed by implementation, never by interface (CS5a). A
@@ -60,7 +67,7 @@ var treeRerun func(path string)
 
 // cutKey is the cutoff's key of a's root package and the implementation
 // fingerprints of its local imports; ok is false when the root has no
-// source fingerprint, an import has no interface, or a package is of a
+// source fingerprint, an import does not check, or a package is of a
 // required module.
 func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, bool) {
 	for _, p := range a.Packages() {
@@ -80,17 +87,16 @@ func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, b
 	if root.Source == "" {
 		return "", nil, false
 	}
-	parts := []string{treeSchema, "cut", t.base, root.Path, lawcache.Within(a.ModuleRoot(), a.Root().Dir), root.Source}
 	impls := map[string]string{}
 	for _, imp := range root.Imports {
 		q := byPath[imp]
 		if q.Interface == "" || q.Implementation == "" {
 			return "", nil, false
 		}
-		parts = append(parts, imp, q.Interface)
 		impls[imp] = q.Implementation
 	}
-	return lawcache.Key(parts...), impls, true
+	unit := root.Path + "\x00" + lawcache.Within(a.ModuleRoot(), a.Root().Dir)
+	return sketchfront.ProofKey(sketchfront.CheckProof(unit, root.Source, []string{treeSchema, t.base})), impls, true
 }
 
 // programSources are the source files of a's program, by absolute name.
@@ -112,45 +118,92 @@ func programSources(a sketchfront.Analysis) (string, map[string]string, bool) {
 }
 
 // replay is the printed answer of a's root package taken from the
-// cutoff's store, or false.
+// cutoff's store, or false and why the package is checked (a miss).
 func (t *checkTree) replay(a sketchfront.Analysis) ([]byte, bool) {
-	// A package with a diagnostic needs no guard here: an entry is kept
-	// only from a clean check (keepCut), and its key holds the package's
-	// source and each local import's interface, of which the check is a
-	// function (CS5a; TestIncrementalCheckDecides: a package whose source
-	// and imports' interfaces are unchanged checks to the same view, its
-	// diagnostics included). So a check with a diagnostic never has a
-	// kept entry's key.
+	out, why := t.replayWhy(a)
+	if t != nil {
+		t.account(a.Root().Path, why)
+	}
+	return out, why == ""
+}
+
+func (t *checkTree) replayWhy(a sketchfront.Analysis) ([]byte, string) {
 	if t == nil {
-		return nil, false
+		return nil, "no store"
+	}
+	// An entry is kept only from a clean check (keepCut), and its answer
+	// is printed with no diagnostic: a package that has one now is
+	// checked, whatever its key holds.
+	if len(a.Diagnostics) > 0 {
+		return nil, "its check has a diagnostic now"
+	}
+	if t.freshRun {
+		return nil, "--fresh"
 	}
 	key, impls, ok := t.cutKey(a)
 	if !ok {
-		return nil, false
+		return nil, "it has no source fingerprint or reaches a required module, so it takes no proof"
 	}
 	text, ok := t.store.Get(key)
+	if !ok {
+		return nil, "no proof of it is kept"
+	}
 	var c treeCut
-	if !ok || json.Unmarshal([]byte(text), &c) != nil {
-		return nil, false
+	if err := json.Unmarshal([]byte(text), &c); err != nil || len(c.Entry.Out) == 0 {
+		return nil, "its proof was dropped: the entry does not read as a check proof"
 	}
 	if c.Obligations {
 		if len(c.Impls) != len(impls) {
-			return nil, false
+			return nil, "it holds obligations and its local imports changed"
 		}
 		for imp, want := range c.Impls {
 			if impls[imp] != want {
-				return nil, false
+				return nil, "it holds obligations and the body of " + imp + " changed"
 			}
 		}
 	}
 	if !t.fresh(c.Inputs.Under(a.ModuleRoot())) {
-		return nil, false
+		return nil, "a file it read beside its sources changed (ergo.mod, go.mod, go.sum, the law ledger or an asset)"
 	}
 	root, srcs, ok := programSources(a)
 	if !ok {
-		return nil, false
+		return nil, "its sources cannot be read again"
 	}
-	return renderTree(c.Entry, root, srcs)
+	out, ok := renderTree(c.Entry, root, srcs)
+	if !ok {
+		return nil, "its proof was dropped: its answer does not print at the sources now"
+	}
+	return out, ""
+}
+
+// account counts the package path's replay: a hit when why is "", else
+// a miss and why.
+func (t *checkTree) account(path, why string) {
+	t.packages++
+	if treeAccounted != nil {
+		treeAccounted(path, why == "")
+	}
+	if why == "" {
+		t.hits++
+		return
+	}
+	t.misses = append(t.misses, path+": "+why)
+}
+
+// treeAccounted, when not nil, hears each package the cutoff looked up,
+// in the order the request prints them, and whether a proof answered it.
+var treeAccounted func(path string, hit bool)
+
+// report says on w how many packages a proof answered and why each other
+// one was checked, when the cutoff applied.
+func (t *checkTree) report(w io.Writer) {
+	if t == nil || t.packages == 0 {
+		return
+	}
+	fmt.Fprintf(w, "ergo check: %d of %d packages proved and skipped, %d checked\n", t.hits, t.packages, t.packages-t.hits)
+	for _, m := range t.misses {
+		fmt.Fprintln(w, "ergo check: "+m)
+	}
 }
 
 // storePuts is the store's Puts so far (0 with no tree).

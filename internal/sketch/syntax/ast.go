@@ -808,6 +808,9 @@ type (
 		Work    Expr       // nil when the machine has no work entry
 		Exit    Expr       // nil when the machine has no exit entry (FK9-g1)
 		Laws    []*LawDecl // the machine's laws, in source order (MU6)
+		// Fair are the machine's fairness entries (`fair weak V`,
+		// X-LIVE), in source order; they are not in Entries.
+		Fair []*MachineEntry
 	}
 
 	// TupleExpr is a tuple type or value `(A, B)`, or a tuple pattern; a
@@ -824,9 +827,12 @@ type (
 type MachineEntry struct {
 	Doc     *CommentGroup
 	NamePos Pos
-	Name    string // "initial", "step", "after", "work" or "exit"
-	Colon   Pos
-	Value   Expr
+	Name    string // "initial", "step", "after", "work", "exit" or "fair"
+	Colon   Pos    // the colon, or a fair entry's strength
+	Value   Expr   // a fair entry's signal variant, an *Ident
+	// Fair is a fair entry's strength (`fair weak V`, X-LIVE): "weak" or
+	// "strong", else "".
+	Fair string
 }
 
 func (e *MachineEntry) Pos() Pos { return e.NamePos }

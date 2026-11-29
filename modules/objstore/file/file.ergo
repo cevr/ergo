@@ -1,0 +1,260 @@
+// Package file is an objstore.Store in a directory of the host's disk,
+// shared by every process that opens the same directory.
+//
+// Layout under the root:
+//   - o/: one file per object, holding its tag, a newline, then its
+//     bytes. A key's file name is the hex of the key, cut into segments of
+//     200 characters: each segment but the last a directory "d<seg>", the
+//     last the file "f<seg>", so a key of 1024 bytes fits the host's 255
+//     byte names and no key's file is another key's directory;
+//   - .writes: the count of the store's writes, the last tag given;
+//   - .lock: the store's lock, a kernel file lock (fs.LockFile);
+//   - .tmp/: a new object's file before it is linked in.
+//
+// What it guarantees, across processes too: every write (CreateIfAbsent,
+// PutIfMatch, Delete) takes the store's lock, so the writes of all
+// processes on one root are one sequence, and a process that dies holding
+// it holds nothing (the kernel lets go of a dead process's lock). A tag
+// is the count of writes, so no two versions share one. CreateIfAbsent
+// writes the object into .tmp and links it in (link(2) never replaces a
+// file: an exclusive create), and PutIfMatch writes a file beside it and
+// renames it over the object, so a Get, which takes no lock, reads one
+// version whole and never a part. A process killed at any step leaves the
+// object it was writing as it was, or as it wrote it whole. It does not
+// sync the disk: the writes survive the death of a process, not of the
+// host (power, a kernel crash). The lock is advisory and the host's: the
+// root must be on a local file system with flock (not NFS), and only
+// this package's writers take it. The case two-processes of
+// examples/objstore holds the cross-process claims with real processes.
+
+import fs
+import github.com/cevr/ergo/modules/objstore/objstore
+import hex
+import option
+import slices
+import strconv
+import strings
+
+// Store is the store of the directory root. New makes one.
+type Store { host fs.Host, root string, wait duration } implements objstore.Store
+
+// New is the store of the directory root on host; a write waits at most
+// wait for another writer's lock, then fails Unavailable.
+func New(host fs.Host, root string, wait duration) Store { Store{host: host, root: root, wait: wait} }
+
+let segment = 200
+
+// pathOf is the file of key's object.
+func pathOf(s Store, key objstore.Key) string {
+	let name = hex.Encode(string(key))
+	let mut path = s.root + "/o"
+	let mut at = 0
+	for at+segment < name.Len() {
+		path = path + "/d" + name[at:at+segment]
+		at = at + segment
+	}
+	path + "/f" + name[at:]
+}
+
+func unavailable(s Store, what string, reason string) objstore.Unavailable {
+	objstore.Unavailable{Store: "file:" + s.root, Reason: what + ": " + reason}
+}
+
+func ioFailed(s Store, what string, e fs.Failed) objstore.Unavailable { unavailable(s, what, e.Path+": "+e.Reason) }
+
+// held runs body under the store's lock.
+func held[T, E](s Store, body func() T fails E) T fails E | objstore.Unavailable {
+	let taken = s.host.LockFile(s.root+"/.lock", s.wait) catch {
+	case fs.NotFound as e:
+		return unavailable(s, "lock", "no directory at "+e.Path)
+	case fs.Denied as e:
+		return unavailable(s, "lock", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "lock", e)
+	}
+	match taken {
+	case option.Some{l}:
+		let out = body() catch {
+		case e:
+			s.host.UnlockFile(l)
+			return e
+		}
+		s.host.UnlockFile(l)
+		out
+	case option.None:
+		unavailable(s, "lock", "another writer held \(s.root)/.lock for \(s.wait)")
+	}
+}
+
+// read is the tag and the bytes of the object in file, or None.
+func read(s Store, file string) option.Option[(objstore.Tag, string)] fails objstore.Unavailable {
+	let text = s.host.ReadFile(file) catch {
+	case fs.NotFound:
+		return option.None
+	case fs.Denied as e:
+		return unavailable(s, "read", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "read", e)
+	}
+	let nl = strings.Index(text, "\n")
+	if nl < 0 {
+		return unavailable(s, "read", "\(file) has no tag line")
+	}
+	option.Some[(objstore.Tag, string)]{(objstore.Tag(text[0:nl]), text[nl+1:])}
+}
+
+// nextTag counts one more write and gives its tag. Only a holder of the
+// lock calls it.
+func nextTag(s Store) objstore.Tag fails objstore.Unavailable {
+	let count = s.root + "/.writes"
+	let text = s.host.ReadFile(count) catch {
+	case fs.NotFound:
+		"0"
+	case fs.Denied as e:
+		return unavailable(s, "count", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "count", e)
+	}
+	let n = strconv.Atoi(strings.TrimSpace(text)) catch {
+	case _:
+		return unavailable(s, "count", "\(count) holds \(text)")
+	}
+	let tag = "\(n + 1)"
+	try write(s, count, tag)
+	objstore.Tag(tag)
+}
+
+func write(s Store, file string, text string) fails objstore.Unavailable {
+	s.host.WriteFile(file, text) catch {
+	case fs.NotFound as e:
+		return unavailable(s, "write", "no directory for "+e.Path)
+	case fs.Denied as e:
+		return unavailable(s, "write", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "write", e)
+	}
+}
+
+func mkdirs(s Store, dir string) fails objstore.Unavailable {
+	s.host.MkdirAll(dir) catch {
+	case fs.Denied as e:
+		return unavailable(s, "mkdir", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "mkdir", e)
+	}
+}
+
+func dirOf(path string) string { path[0:strings.LastIndex(path, "/")] }
+
+func Get(s Store, key objstore.Key, r objstore.Range) objstore.Object fails objstore.NotFound | objstore.Unavailable {
+	match try read(s, pathOf(s, key)) {
+	case option.Some{v}:
+		let (tag, bytes) = v
+		objstore.Object{Bytes: objstore.Cut(bytes, r), Tag: tag}
+	case option.None:
+		objstore.NotFound{Key: key}
+	}
+}
+
+func CreateIfAbsent(s Store, key objstore.Key, bytes string) objstore.Tag fails objstore.Exists | objstore.Unavailable {
+	let file = pathOf(s, key)
+	try held(s, func() objstore.Tag fails objstore.Exists | objstore.Unavailable {
+		if try read(s, file) != option.None {
+			return objstore.Exists{Key: key}
+		}
+		let tag = try nextTag(s)
+		try mkdirs(s, s.root+"/.tmp")
+		try mkdirs(s, dirOf(file))
+		let tmp = s.root + "/.tmp/" + string(tag)
+		try write(s, tmp, string(tag)+"\n"+bytes)
+		s.host.Link(tmp, file) catch {
+		case fs.Failed:
+			s.host.Remove(tmp) catch {
+			case _:
+			}
+			return objstore.Exists{Key: key}
+		case fs.NotFound as e:
+			return unavailable(s, "link", "no "+e.Path)
+		case fs.Denied as e:
+			return unavailable(s, "link", "denied "+e.Path)
+		case fs.CrossDevice:
+			return unavailable(s, "link", ".tmp and o are on two file systems")
+		}
+		s.host.Remove(tmp) catch {
+		case _:
+		}
+		tag
+	})
+}
+
+func PutIfMatch(s Store, key objstore.Key, bytes string, tag objstore.Tag) objstore.Tag fails objstore.Stale | objstore.Unavailable {
+	let file = pathOf(s, key)
+	try held(s, func() objstore.Tag fails objstore.Stale | objstore.Unavailable {
+		match try read(s, file) {
+		case option.Some{v}:
+			let (now, _) = v
+			if now != tag {
+				return objstore.Stale{Key: key}
+			}
+		case option.None:
+			return objstore.Stale{Key: key}
+		}
+		let next = try nextTag(s)
+		try write(s, file, string(next)+"\n"+bytes)
+		next
+	})
+}
+
+func Delete(s Store, key objstore.Key) fails objstore.Unavailable {
+	let file = pathOf(s, key)
+	try held(s, func() fails objstore.Unavailable {
+		s.host.Remove(file) catch {
+		case fs.NotFound:
+		case fs.Denied as e:
+			return unavailable(s, "delete", "denied "+e.Path)
+		case fs.Failed as e:
+			return ioFailed(s, "delete", e)
+		}
+	})
+}
+
+func List(s Store, prefix string) []objstore.Key fails objstore.Unavailable {
+	let keys = try walk(s, s.root+"/o", "", prefix)
+	slices.SortFunc(keys, func(a objstore.Key, b objstore.Key) int { strings.Compare(string(a), string(b)) })
+}
+
+// walk is the keys under dir whose hex so far is name, that start with
+// prefix.
+func walk(s Store, dir string, name string, prefix string) []objstore.Key fails objstore.Unavailable {
+	let entries = s.host.ReadDir(dir) catch {
+	case fs.NotFound:
+		return []objstore.Key{}
+	case fs.Denied as e:
+		return unavailable(s, "list", "denied "+e.Path)
+	case fs.Failed as e:
+		return ioFailed(s, "list", e)
+	}
+	let mut keys = []objstore.Key{}
+	for e in entries {
+		if e.Len() < 1 {
+			continue
+		}
+		let whole = name + e[1:]
+		if e[0:1] == "d" {
+			keys = keys.Concat(try walk(s, dir+"/"+e, whole, prefix))
+		} else if e[0:1] == "f" {
+			let text = hex.Decode(whole) catch {
+			case _:
+				continue
+			}
+			let key = objstore.ParseKey(text) catch {
+			case Unsatisfied:
+				continue
+			}
+			if strings.HasPrefix(text, prefix) {
+				keys = keys.Append(key)
+			}
+		}
+	}
+	keys
+}

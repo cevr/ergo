@@ -495,7 +495,20 @@ func ExpandInlineDerives(req ExpandInlineRequest, evalFn DeriveEvaluator) Expand
 				DeriveFileIdx: fi,
 				DeclNodeIdx:   dense.Of(pt.DeclNode, pid),
 			}
-			let evalRes = evalFn.Call(phaseReq)
+			// An evaluator that reads only the Phase-1 files cannot place
+			// the payload's bytes in the file as written; the derive's
+			// string literals do.
+			let evalRes = match evalFn.Call(phaseReq) {
+			case DerivePlanMapper as pm:
+				if pm.ByteOrigins.Len() == 0 {
+					let declID = syntax.NodeAt(p.Tree, int(dense.Of(pt.DeclNode, pid)))
+					DerivePlanMapper{MapperPkg: pm.MapperPkg, MapperFn: pm.MapperFn, Plan: pm.Plan, ByteOrigins: CollectExprByteOrigins(fi, p, declID), Steps: pm.Steps, BytesUsed: pm.BytesUsed, Runner: pm.Runner}
+				} else {
+					pm
+				}
+			case _ as other:
+				other
+			}
 			let evState, evErrOpt = evaluateDeriveOutcome(req, pt, pid, phaseGraph, evalRes)
 			match evErrOpt {
 			case option.Some{Value: ed}:

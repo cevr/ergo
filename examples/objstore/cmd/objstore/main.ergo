@@ -1,0 +1,191 @@
+// objstore qualifies an object store for the fleet protocol (module
+// objstore, modules/objstore): its commands are the generated command
+// line of qualify.Qualifier (qualify/qualifycli), so `objstore qualify
+// ADDRESS` runs create, reject-create, update, reject-stale and a ranged
+// read and exits 1 naming the store, the step and the law when the store
+// breaks one. `objstore mcp` serves the same Api as MCP tools on standard
+// input and output. `objstore race DIR` races two processes of this
+// binary on the file store in DIR (the case two-processes).
+//
+// This binary is the only place that chooses the providers: file:DIR is
+// the file store on the host's disk, and every other address is
+// qualify.InProcess's.
+
+import api
+import exec
+import fs
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import github.com/cevr/ergo/modules/objstore/qualify
+import github.com/cevr/ergo/modules/objstore/qualify/qualifycli
+import github.com/cevr/ergo/modules/objstore/qualify/qualifymcp
+import io
+import mcp
+import mcp/stdio
+import option
+import os
+import strings
+import tasks
+
+// ran is how a racer process ended: its status and what it wrote.
+type ran { Status int, Stdout string, Stderr string }
+
+// keys is how many keys each race writes.
+let keys = 100
+
+func main() fails os.Exit needs os.Ambient | io.Console {
+	let process = os.NewHost()
+	let args = process.Args()
+	let files = fs.NewHost()
+	let open = func(address string) qualify.Target fails qualify.BadAddress {
+		if strings.HasPrefix(address, "file:") {
+			let dir = strings.TrimPrefix(address, "file:")
+			if dir == "" {
+				return qualify.BadAddress{Address: address, Reason: "file: names no directory"}
+			}
+			return qualify.Target{Name: address, Objects: file.New(files, dir, 10s)}
+		}
+		try qualify.InProcess(address)
+	}
+	let tool = qualify.New(open)
+	if args.Len() > 0 && args[0] == "mcp" {
+		with context { qualify.Qualifier: tool } {
+			let _ = mcp.Serve(mcp.Server{Name: "objstore", Version: "0.1.0", Tools: qualifymcp.Tools()}, stdio.New())
+		}
+		return
+	}
+	if args.Len() == 2 && args[0] == "race" {
+		try race(process, files, args[1])
+		return
+	}
+	if args.Len() == 4 && args[0] == "racer" {
+		try racer(files, args[1], args[2], args[3])
+		return
+	}
+	// The Api has one operation, so its command line is the program's
+	// own: qualify's word is the program's name for it.
+	let line = if args.Len() > 0 && args[0] == "qualify" { args[1:] } else { args }
+	try api.ExitAs("objstore", with context { qualify.Qualifier: tool } { qualifycli.Run(line, qualifycli.Defaults()) })
+}
+
+func fail(message string) os.Exit { os.Exit{Code: 1, Message: "objstore: " + message} }
+
+func keyOf(name string) objstore.Key fails os.Exit {
+	objstore.ParseKey(name) catch {
+	case Unsatisfied:
+		return fail("no key " + name)
+	}
+}
+
+// race makes the file store in dir, writes the keys cas/0.. that the
+// racers compare and swap on, and runs two racer processes of this binary
+// at once. Each racer creates race/0.. and puts on cas/0.. with the tags
+// read here, and prints the keys it won. Of the two, exactly one must win
+// each key, and each object must read back as its winner's bytes.
+//
+// Why two processes and not two tasks: the file store's claims rest on
+// what the host shares between processes, the kernel's lock on .lock and
+// link(2) into o/; two tasks of one process share its memory too, so a
+// store that kept a process-local lock or cache would pass a race of
+// tasks and lose updates between processes. Only another process sees
+// what a second node on the same directory sees.
+func race(process os.Host, files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console {
+	let store = file.New(files, dir, 30s)
+	let mut tags = []string{}
+	for i in 0..keys {
+		let t = store.CreateIfAbsent(try keyOf("cas/\(i)"), "base") catch {
+		case objstore.Exists:
+			return fail("\(dir) is not an empty store")
+		case objstore.Unavailable as u:
+			return fail(u.Reason)
+		}
+		tags = tags.Append(string(t))
+	}
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return fail("cannot find its own executable")
+	}
+	let host = exec.NewHost()
+	let outs = tasks.Transform([]string{"a", "b"}, 2, func(id string) ran fails exec.NotFound | exec.Denied | exec.Failed {
+		let r = try host.Run(exec.New(exe, []string{"racer", dir, id, strings.Join(tags, ",")}))
+		ran{Status: r.Status, Stdout: r.Stdout, Stderr: r.Stderr}
+	}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return fail("cannot start a racer")
+	}
+	let mut created = Map[string, string]{}
+	let mut put = Map[string, string]{}
+	let mut twice = 0
+	for i, out in outs {
+		if out.Status != 0 {
+			return fail("racer \(i) exited \(out.Status): \(out.Stderr)")
+		}
+		let id = if i == 0 { "a" } else { "b" }
+		for line in strings.Split(strings.TrimSpace(out.Stdout), "\n") {
+			let parts = strings.SplitN(line, " ", 2)
+			if parts.Len() != 2 {
+				continue
+			}
+			let won = if parts[0] == "create" { created } else { put }
+			if won.Get(parts[1]) != option.None {
+				twice = twice + 1
+			}
+			if parts[0] == "create" { created[parts[1]] = id } else { put[parts[1]] = id }
+		}
+	}
+	let mut back = 0
+	for i in 0..keys {
+		if try readsAs(store, "race/\(i)", created) && try readsAs(store, "cas/\(i)", put) {
+			back = back + 1
+		}
+	}
+	let out = io.NewHost()
+	out.Println("create: \(keys) keys, 2 processes, \(created.Len()) won, \(twice) won twice")
+	out.Println("put: \(keys) keys, 2 processes, \(put.Len()) won")
+	out.Println("read back: \(back) of \(keys) keys hold their winner's bytes")
+}
+
+// readsAs is whether the object at name holds the bytes of the racer that
+// won it.
+func readsAs(store file.Store, name string, won Map[string, string]) bool fails os.Exit {
+	let got = store.Get(try keyOf(name), objstore.Whole) catch {
+	case objstore.NotFound:
+		return false
+	case objstore.Unavailable as u:
+		return fail(u.Reason)
+	}
+	match won.Get(name) {
+	case option.Some{id}:
+		got.Bytes == "racer "+id
+	case option.None:
+		false
+	}
+}
+
+// racer is one racer process: it creates race/0.. and puts on cas/0..
+// with tags, and prints "create KEY" and "put KEY" for each it won.
+func racer(files fs.Host, dir string, id string, tags string) fails os.Exit needs os.Ambient | io.Console {
+	let store = file.New(files, dir, 30s)
+	let bases = strings.Split(tags, ",")
+	let out = io.NewHost()
+	for i in 0..keys {
+		let name = "race/\(i)"
+		store.CreateIfAbsent(try keyOf(name), "racer "+id) catch {
+		case objstore.Exists:
+			continue
+		case objstore.Unavailable as u:
+			return fail(u.Reason)
+		}
+		out.Println("create " + name)
+	}
+	for i in 0..keys {
+		let name = "cas/\(i)"
+		store.PutIfMatch(try keyOf(name), "racer "+id, objstore.Tag(bases[i])) catch {
+		case objstore.Stale:
+			continue
+		case objstore.Unavailable as u:
+			return fail(u.Reason)
+		}
+		out.Println("put " + name)
+	}
+}

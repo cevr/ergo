@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
 import compiler/driver
+import compiler/gen
 import compiler/lint
 import compiler/syntax
 import filepath
@@ -33,6 +34,7 @@ type LintOptions {
 
 type lintLoadOutcome {
 	Input       lint.Input,
+	Workspace   lint.Workspace,
 	CheckDiags  []CheckFinding,
 	AnyParseErr bool,
 }
@@ -95,7 +97,7 @@ func LintGatePasses(findings []lint.Finding, threshold float64) bool {
 }
 
 // RunLint executes `ergo lint` across workspace packages using compiler/lint.
-func RunLint(args []string, workDir string, environ []string) int needs fs.Files | io.Stdout | io.Stderr {
+func RunLint(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	if args.Len() > 0 && args[0] == "rules" {
 		return runLintRules(args[1:args.Len()], workDir)
 	}
@@ -129,7 +131,8 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		emitLintInvocationError(opts.Json, cf.Message)
 		return cf.Code
 	}
-	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries) catch {
+	let wantWorkspace = lintRuleOn(conf, "duplicate-func")
+	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
 		return 2
@@ -149,8 +152,9 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		emitLintInvocationError(opts.Json, ff.Path+": "+ff.Reason)
 		return 2
 	}
-	let res = lint.Run(conf, loaded.Input)
-	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr
+	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
+	let ratchetOk = if wantWorkspace { checkDuplicateRatchet(workDir, opts.Paths, res) } else { true }
+	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk
 	let gateOk = if opts.GateSet { LintGatePasses(res.Findings, opts.Gate) } else { true }
 	let passed = policyOk && gateOk
 	if opts.Json {
@@ -191,9 +195,11 @@ func runLintRules(args []string, workDir string) int needs fs.Files | io.Stdout 
 	let t = json.NewText()
 	t.BeginList(statuses.Len())
 	for st in statuses {
-		t.BeginObject(5)
+		t.BeginObject(6)
 		t.Key("rule")
 		t.String(st.Rule)
+		t.Key("reach")
+		t.String(lint.ReachName(lint.ReachOf(st.Rule)))
 		t.Key("code")
 		t.String(st.Code)
 		t.Key("severity")
@@ -375,8 +381,10 @@ func loadLintWorkspace(
 	workDir string,
 	environ []string,
 	glossaries Map[string, string],
+	needsProgram bool,
+	wantWorkspace bool,
 ) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let store = try driver.Discover(workDir, opts.Paths)
+	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
 	let graph = try driver.CollectImportGraph(store)
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -417,6 +425,7 @@ func loadLintWorkspace(
 	let mut pkgDirs = []string{}
 	let mut pkgNames = []string{}
 	let mut pkgHasEntry = []bool{}
+	let mut pkgDisp = [][]string{}
 	let mut anyParseErr = false
 	let mut checkDiags = []CheckFinding{}
 
@@ -430,6 +439,7 @@ func loadLintWorkspace(
 		let mut bFiles = []bind.File{}
 		let mut lFiles = []lint.FileInput{}
 		let mut srcs = []string{}
+		let mut disps = []string{}
 		let mut hasEntry = false
 		for fp in filePaths {
 			let src = try fs.Files.ReadFile(fp)
@@ -449,6 +459,7 @@ func loadLintWorkspace(
 				})
 			}
 			let disp = displayCheckPath(workDir, fp)
+			disps = disps.Append(disp)
 			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
 			lFiles = lFiles.Append(lint.FileInput{Rel: rel, Src: src, Parsed: parsed})
 			srcs = srcs.Append(src)
@@ -468,11 +479,12 @@ func loadLintWorkspace(
 		pkgDirs = pkgDirs.Append(pkgDir)
 		pkgNames = pkgNames.Append(pkgBaseName(pkgPath))
 		pkgHasEntry = pkgHasEntry.Append(hasEntry)
+		pkgDisp = pkgDisp.Append(disps)
 	}
 
 	let nUser = sched.Order.Len()
 	let mut unitInputs = slices.WithCapacity[lint.UnitInput](nUser)
-	if !anyParseErr && nUser > 0 {
+	if needsProgram && !anyParseErr && nUser > 0 {
 		let outside = load.Outside(units, stdDir)
 		let mut known = Map[string, bool]{}
 		for u in units {
@@ -555,8 +567,14 @@ func loadLintWorkspace(
 	}
 
 	let _ = environ
+	let ws = if wantWorkspace {
+		lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, stdDir)
+	} else {
+		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}}
+	}
 	lintLoadOutcome{
-		Input: lint.Input{
+		Workspace: ws,
+		Input:     lint.Input{
 			Checked:    !anyParseErr && checkDiags.Len() == 0,
 			Closed:     true,
 			ModuleDirs: modDirs,
@@ -566,6 +584,129 @@ func loadLintWorkspace(
 		CheckDiags:  checkDiags,
 		AnyParseErr: anyParseErr,
 	}
+}
+
+func lintRuleOn(conf lint.Configuration, rule string) bool {
+	match lint.RuleIndex(rule) {
+	case option.Some{Value: i}:
+		conf.Severities[i] != lint.SeverityOff
+	case option.None:
+		false
+	}
+}
+
+// lintWorkspaceOf is the Workspace of the linted packages, in the order of
+// the run's units: each package's module, path, folder, whether its
+// generator's marker holds, whether it is an entry, the linted packages it
+// imports and its files as the command line names them; and std's
+// package paths.
+func lintWorkspaceOf(
+	store driver.PkgStore,
+	graph driver.CSRGraph,
+	order []uint32,
+	modules []string,
+	entries []bool,
+	files [][]string,
+	stdDir string,
+) lint.Workspace needs fs.Files {
+	let mut at = Map[uint32, int]{}
+	for pi, uid in order {
+		at[uid] = pi
+	}
+	let mut pkgs = []lint.WorkspacePackage{}
+	for pi, uid in order {
+		let mut imports = []int{}
+		for k in int(graph.Head[int(uid)])..int(graph.Head[int(uid)+1]) {
+			match at.Get(graph.Edges[k]) {
+			case option.Some{Value: q}:
+				imports = imports.Append(q)
+			case option.None:
+			}
+		}
+		let dir = driver.PackageDir(store, uid)
+		pkgs = pkgs.Append(lint.WorkspacePackage{
+			Unit:      pi,
+			Module:    modules[pi],
+			Path:      driver.PackagePath(store, uid),
+			Dir:       dir,
+			Generated: gen.CheckMarkerDir(dir),
+			Entry:     entries[pi],
+			Imports:   imports,
+			Files:     files[pi],
+		})
+	}
+	let mut std = Map[string, bool]{}
+	if stdDir != "" {
+		stdPackages(stdDir, "", &std)
+	}
+	lint.Workspace{Packages: pkgs, Std: std}
+}
+
+// stdPackages adds the package path of each folder under dir that holds
+// sources, prefix being dir's own path.
+func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	if prefix != "" && driver.HasErgoFiles(dir) {
+		(*out)[prefix] = true
+	}
+	for name in entries {
+		if !driver.AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			stdPackages(child, if prefix == "" { name } else { prefix + "/" + name }, out)
+		}
+	}
+}
+
+// DuplicateRatchetFile is the file beside the lint configuration that
+// records the duplicate-func counts, per set of linted paths; a count may
+// only fall.
+let DuplicateRatchetFile = "duplicate-func.ratchet"
+
+// checkDuplicateRatchet counts the duplicate-func groups of res and holds
+// them to the ratchet: a rise fails the run, a fall or a first count is
+// written.
+func checkDuplicateRatchet(workDir string, paths []string, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
+	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		filepath.Clean(workDir)
+	}
+	let file = filepath.Join([]string{dir, DuplicateRatchetFile})
+	let text = fs.Files.ReadFile(file) catch {
+	case fs.NotFound:
+		""
+	case fs.Denied, fs.Failed:
+		io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the duplicate ratchet")
+		return false
+	}
+	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
+	let now = lint.DuplicateCountsOf(res.Findings)
+	let before = lint.ParseRatchet(text)
+	let (after, rose) = lint.Ratcheted(before, key, now)
+	if rose {
+		io.Stderr.Eprintln("ergo lint: duplicate-func groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(now.Exact) + ", similar " + strconv.Itoa(now.Similar))
+		return false
+	}
+	let written = lint.FormatRatchet(after)
+	if written != text {
+		fs.Writes.WriteFile(file, written) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo lint: " + file + ": cannot write the duplicate ratchet")
+			return false
+		}
+	}
+	true
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {
@@ -700,6 +841,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recOK = io.NewRecorder()
 	let codeOK = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recOK,
 		io.Stderr: recOK,
 	} {
@@ -715,6 +857,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recFail = io.NewRecorder()
 	let codeFail = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recFail,
 		io.Stderr: recFail,
 	} {
@@ -726,6 +869,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recGate = io.NewRecorder()
 	let codeGate = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recGate,
 		io.Stderr: recGate,
 	} {
@@ -737,6 +881,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recBadGate = io.NewRecorder()
 	let codeBadGate = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recBadGate,
 		io.Stderr: recBadGate,
 	} {
@@ -747,6 +892,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recMissingCfg = io.NewRecorder()
 	let codeMissingCfg = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recMissingCfg,
 		io.Stderr: recMissingCfg,
 	} {
@@ -757,13 +903,14 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recRules = io.NewRecorder()
 	let codeRules = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recRules,
 		io.Stderr: recRules,
 	} {
 		RunLint([]string{"rules"}, "/ws", []string{})
 	}
 	assert codeRules == 0
-	assert strings.Contains(recRules.Text(), `"rule":"no-comments"`)
+	assert strings.Contains(recRules.Text(), `"rule":"no-comments","reach":"file"`) && strings.Contains(recRules.Text(), `"rule":"duplicate-func","reach":"workspace"`)
 
 	mem.WriteFile("/ws/pkg/bad.ergo", "func ShapeValue() int {\n\t1\n}\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -772,6 +919,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recWarnNoStrict = io.NewRecorder()
 	let codeWarnNoStrict = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recWarnNoStrict,
 		io.Stderr: recWarnNoStrict,
 	} {
@@ -783,6 +931,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recWarnStrict = io.NewRecorder()
 	let codeWarnStrict = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recWarnStrict,
 		io.Stderr: recWarnStrict,
 	} {
@@ -793,6 +942,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recGateEq = io.NewRecorder()
 	let codeGateEq = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recGateEq,
 		io.Stderr: recGateEq,
 	} {
@@ -804,6 +954,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let recGateAbove = io.NewRecorder()
 	let codeGateAbove = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recGateAbove,
 		io.Stderr: recGateAbove,
 	} {
@@ -811,4 +962,58 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	}
 	assert codeGateAbove == 0
 	assert strings.Contains(recGateAbove.Text(), `"gate":{"precision":0.34,"passed":true}`)
+}
+
+// duplicatesWorkspace is a module m whose packages a and b hold one
+// function twice, over m/app's type and m/util's Add, with duplicate-func
+// on.
+func duplicatesWorkspace() fstest.Memory {
+	let mem = fstest.NewMemory()
+	let files = [](string, string){
+		("/ws/ergo.mod", "module m\n"),
+		("/ws/ergo.lint.json", `{"version":1,"rules":{"duplicate-func":"warning"}}`),
+		("/ws/util/util.ergo", "func Add(a int, b int) int { a + b }\n"),
+		("/ws/app/app.ergo", "import m/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n"),
+		("/ws/a/a.ergo", "import m/app\nimport m/util\n\nfunc total(xs []app.Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = util.Add(s, x.N)\n\t}\n\ts\n}\n\nfunc Sum(xs []app.Item) int { total(xs) }\n"),
+		("/ws/b/b.ergo", "import m/app\nimport m/util\n\nfunc total(items []app.Item) int {\n\tlet mut acc = 0\n\tfor it in items {\n\t\tacc = util.Add(acc, it.N)\n\t}\n\tacc\n}\n\nfunc Count(xs []app.Item) int { total(xs) }\n"),
+	}
+	for f in files {
+		let (path, text) = f
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied, fs.Failed:
+		}
+		mem.WriteFile(path, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	mem
+}
+
+// Plain ergo lint over the module runs the workspace-reach rule, names the
+// destination and records the count; a later run that counts more than
+// the record fails.
+test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
+	let mem = duplicatesWorkspace()
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunLint([]string{}, "/ws", []string{})
+	}
+	assert code == 0
+	assert strings.Contains(rec.Text(), "[duplicate-func]") && strings.Contains(rec.Text(), "hoist it into m/app")
+	let ratchet = with context { fs.Files: mem } {
+		fs.Files.ReadFile("/ws/" + DuplicateRatchetFile) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			""
+		}
+	}
+	assert ratchet == ". exact 1 similar 0\n"
+	mem.WriteFile("/ws/"+DuplicateRatchetFile, ". exact 0 similar 0\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let rose = io.NewRecorder()
+	let roseCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rose, io.Stderr: rose } {
+		RunLint([]string{}, "/ws", []string{})
+	}
+	assert roseCode == 1 && strings.Contains(rose.Text(), "duplicate-func groups rose")
 }

@@ -112,6 +112,70 @@
       "to": "",
       "rule": "PutObject sends optional Content-Length via aws.PutInt: S3ClientOptionalWireMembers inspects the outgoing HTTP request headers.",
       "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "emit-continuation-token-dropped", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/aws/s3/s3.ergo",
+      "from": "\tq = aws.PutText(q, \"continuation-token\", r.ContinuationToken)\n",
+      "to": "",
+      "rule": "ListObjectsV2 sends its continuation token, so the next page follows the last: PagesListEveryKeyOnce (over the Api and the fake's handler; with the token dropped the first page repeats and no page count ends the listing).",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "emit-next-token-not-read", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/aws/s3/s3.ergo",
+      "from": "\t\tNextContinuationToken: try aws.Read(n, \"NextContinuationToken\", aws.TextOf),\n",
+      "to": "\t\tNextContinuationToken: option.None,\n",
+      "rule": "The listing's NextContinuationToken is read from the body: ListingRoundTrips (a drawn Some token) and PagesListEveryKeyOnce.",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "aws-wrapped-list-read-flat", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/aws/aws/body.ergo",
+      "from": "\t\t\tif flat {\n\t\t\t\tout = out.Append(try read(c))\n",
+      "to": "\t\t\tif true {\n\t\t\t\tout = out.Append(try read(c))\n",
+      "rule": "A wrapped list's items are the member elements inside its element, not the element itself: ListsReadBack (drawn lists, flat and wrapped).",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "aws-body-text-not-escaped", "origin": "wf10 CLIENTGEN-XML-LIST",
+      "file": "modules/aws/s3/s3.ergo",
+      "from": "\tb = b + aws.Optional(\"Key\", v.Key, xml.Escape)\n",
+      "to": "\tb = b + aws.Optional(\"Key\", v.Key, func(s string) string { s })\n",
+      "rule": "Body text is escaped: ListingRoundTrips draws keys holding & and <, which unescaped make the body not XML.",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "fake-ignores-if-none-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/memory.ergo",
+      "from": "if ifNoneMatch == (option.Some[string]{\"*\"}) {",
+      "to": "if false {",
+      "rule": "The fake refuses If-None-Match \"*\" on a present key 412: ConditionalPutRefuses sees the second create write. (Judging owed: written under the wf10 backend crunch.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "handler-drops-if-match", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/handler.ergo",
+      "from": "IfMatch: http.Header(r.Header, \"If-Match\"), IfNoneMatch:",
+      "to": "IfMatch: option.None, IfNoneMatch:",
+      "rule": "The handler passes If-Match to the fake: ConditionalPutRefuses over the Api sees a put on a replaced ETag write. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "handler-drops-range", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/handler.ergo",
+      "from": "Range: http.Header(r.Header, \"Range\")}",
+      "to": "Range: option.None}",
+      "rule": "The handler passes Range to the fake: RangeIsTheSlice over the Api sees the whole body. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
+    },
+    {
+      "name": "fake-list-keys-not-url-encoded", "origin": "wf10 OBJSTORE-CAS",
+      "file": "modules/aws/memory/list.ergo",
+      "from": "contents.Append(entryOf(shown(key), o))",
+      "to": "contents.Append(entryOf(key, o))",
+      "rule": "With encoding-type=url the listed keys are escaped: UrlEncodedKeysListBack's keys hold control characters, which do not cross XML 1.0 unescaped. (Judging owed.)",
+      "anchor": {"tests": ["examples:modules/aws"]}, "killers": ["examples:modules/aws"]
     }
   ]
 }
