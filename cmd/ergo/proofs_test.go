@@ -84,6 +84,12 @@ func proofRun(t *testing.T, dir string, fresh bool) (verdicts map[string]string,
 	}
 	opts := fileOptions{command: "test", target: report.Target, file: dir, platform: platform}
 	opts.fresh = fresh
+	puts := 0
+	if fresh {
+		useFresh(opts)
+		defer endFresh()
+		puts = lawStore().Puts()
+	}
 	l, err := loadThrough(nil, dir, opts.target, opts.platform)
 	if err != nil || !l.result.Checked {
 		t.Fatalf("%s does not check: %v", dir, err)
@@ -94,6 +100,19 @@ func proofRun(t *testing.T, dir string, fresh bool) (verdicts map[string]string,
 	}
 	var out, errb bytes.Buffer
 	_ = testLoadedPackageIO(opts, l, &out, &errb, nil)
+	if fresh {
+		laws := 0
+		for _, o := range obligations {
+			if o.Kind == "law" {
+				laws++
+			}
+		}
+		// --fresh computes every law run: each is a run of this request
+		// (a Put), and none prints a verdict another run kept.
+		if ran := lawStore().Puts() - puts; ran < laws || strings.Contains(out.String(), sketchfront.StoredMark) {
+			t.Fatalf("%s: --fresh ran %d of %d law runs and printed:\n%s", dir, ran, laws, out.String())
+		}
+	}
 	verdicts = map[string]string{}
 	for _, line := range strings.Split(out.String(), "\n") {
 		name := sketchfront.LineName(line, obligations)
@@ -110,6 +129,16 @@ func proofRun(t *testing.T, dir string, fresh bool) (verdicts map[string]string,
 		t.Fatalf("%s printed %d verdicts of %d obligations:\n%s%s", dir, len(verdicts), len(obligations), out.String(), errb.String())
 	}
 	return verdicts, ran
+}
+
+// endFresh ends an in-process --fresh request: the stores it made read
+// nothing kept read them again, as the next process would.
+func endFresh() {
+	freshRun = false
+	for _, s := range freshStores {
+		s.Unfresh()
+	}
+	freshStores = nil
 }
 
 // freshVerdicts are each obligation's verdict by the evaluator with no
