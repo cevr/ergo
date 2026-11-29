@@ -1421,3 +1421,8 @@ utf8 ClassesAgreeWithGo	none
 utf8 DecodeAgreesWithGo	none
 utf8 DecodePairAgreesWithGo	none
 utf8 EncodeAgreesWithGo	none
+strings WordSearchAgreesWithGo	none
+strings PoolBodiesAgree	none
+slices CopyBodiesAgree	none
+math PureElementaryAgreesWithGo	none
+math PortableElementaryIsWithinAnUlpOfGo	none
