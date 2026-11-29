@@ -1,0 +1,289 @@
+import machines
+
+// MustTell reports whether a provider's answer to a start must be told to its session and orchestrator: it refused (holding the start), or it gave another model than the one asked.
+func MustTell(asked string, given string, refused bool) bool {
+	refused || asked != given
+}
+
+// ReportedModel is the model a notice reports for a start: the model the provider gave, never the one asked.
+func ReportedModel[T](_ T, given T) T {
+	given
+}
+
+// AcceptsSteer reports whether a start in phase p takes a steer from outside: only while it is held or steered and has not ended.
+func AcceptsSteer(p StartPhase) bool {
+	p == StartHeld || p == StartSteered
+}
+
+// MayResume reports whether a start in phase p may resume when its hold ends: only a held one; a cancelled start never resumes.
+func MayResume(p StartPhase) bool {
+	p == StartHeld
+}
+
+// StartPhase is where one provider start stands.
+type StartPhase = StartAsked{} | StartHeld{} | StartSteered{} | StartCancelled{} | StartResumed{} | StartRan{}
+
+// StartAct is one step of a start: the provider answers (refused or not, with model m), an outside party steers it, its hold ends, it runs.
+type StartAct = ProviderAnswers{Refused bool, Given int} | OutsideCancels{} | OutsideChangesModel{Model int} | OutsideSaysNotThat{} | HoldEnds{} | StartRuns{}
+
+// StartFault is a fault injected into the start step, one per broken guarantee.
+type StartFault = StartSound{} | FaultSilentSubstitution{} | FaultSilentHold{} | FaultDoubleSteer{} | FaultResumeAfterCancel{}
+
+// StartWorld is one start: what was asked and given, what was reported and to whom, the steers accepted and applied, and the model used.
+type StartWorld {
+	Phase            StartPhase,
+	Asked            int,
+	Given            int,
+	Reported         int,
+	ToldSession      bool,
+	ToldOrchestrator bool,
+	MustBeTold       bool,
+	SteersAccepted   int,
+	SteersApplied    int,
+	CancelledOnce    bool,
+	Used             int,
+}
+
+// FirstStartWorld is a start that asked for model 0.
+func FirstStartWorld() StartWorld {
+	StartWorld{Phase: StartAsked, Asked: 0, Given: -1, Reported: -1, ToldSession: false, ToldOrchestrator: false, MustBeTold: false, SteersAccepted: 0, SteersApplied: 0, CancelledOnce: false, Used: -1}
+}
+
+func modelName(m int) string { "m\(m)" }
+
+func answer(s StartWorld, refused bool, given int, fault StartFault) StartWorld {
+	let mut w = s
+	w.Given = given
+	w.MustBeTold = MustTell(modelName(w.Asked), modelName(given), refused)
+	w.Reported = if fault == FaultSilentSubstitution { w.Asked } else { ReportedModel(w.Asked, given) }
+	let tell = w.MustBeTold && fault != FaultSilentHold
+	w.ToldSession = tell
+	w.ToldOrchestrator = tell
+	if refused {
+		w.Phase = StartHeld
+		return w
+	}
+	w.Phase = StartRan
+	w.Used = given
+	w
+}
+
+func steer(s StartWorld, fault StartFault) StartWorld {
+	let mut w = s
+	w.SteersAccepted = w.SteersAccepted + 1
+	w.SteersApplied = w.SteersApplied + (if fault == FaultDoubleSteer { 2 } else { 1 })
+	w
+}
+
+// StepStart is the held start's transition under fault: StartSound is the design the desk implements.
+func StepStart(s StartWorld, act StartAct, fault StartFault) machines.Decision[StartWorld, string] {
+	let mut w = s
+	match act {
+	case ProviderAnswers as a:
+		if w.Phase != StartAsked || a.Given < 0 || a.Given > 2 {
+			return machines.Ignore
+		}
+		machines.Enter[StartWorld]{Next: answer(w, a.Refused, a.Given, fault)}
+	case OutsideCancels, OutsideSaysNotThat:
+		if !AcceptsSteer(w.Phase) {
+			return machines.Ignore
+		}
+		w = steer(w, fault)
+		w.Phase = StartCancelled
+		w.CancelledOnce = true
+		machines.Enter[StartWorld]{Next: w}
+	case OutsideChangesModel as c:
+		if !AcceptsSteer(w.Phase) || c.Model < 0 || c.Model > 2 || c.Model == w.Asked {
+			return machines.Ignore
+		}
+		w = steer(w, fault)
+		w.Phase = StartSteered
+		w.Asked = c.Model
+		machines.Enter[StartWorld]{Next: w}
+	case HoldEnds:
+		let resumable = MayResume(w.Phase) || (fault == FaultResumeAfterCancel && w.Phase == StartCancelled)
+		if !resumable {
+			return machines.Ignore
+		}
+		w.Phase = StartResumed
+		machines.Enter[StartWorld]{Next: w}
+	case StartRuns:
+		if w.Phase != StartResumed && w.Phase != StartSteered {
+			return machines.Ignore
+		}
+		w.Phase = StartRan
+		w.Used = w.Asked
+		w.Reported = w.Asked
+		machines.Enter[StartWorld]{Next: w}
+	}
+}
+
+func startNeverSilent(w StartWorld) bool {
+	!w.MustBeTold || (w.ToldSession && w.ToldOrchestrator)
+}
+func startSteerOnce(w StartWorld) bool { w.SteersApplied == w.SteersAccepted }
+func startCancelledStays(w StartWorld) bool {
+	!w.CancelledOnce || w.Phase == StartCancelled
+}
+func startUsedIsReported(w StartWorld) bool {
+	w.Used < 0 || w.Used == w.Reported
+}
+func startCancelledFromOutside(w StartWorld) bool {
+	w.Phase == StartCancelled && w.ToldOrchestrator && w.Given != 0
+}
+func startSteeredThenRan(w StartWorld) bool {
+	w.Phase == StartRan && w.SteersAccepted == 1 && w.Used != 0
+}
+func startSubstitutionTold(w StartWorld) bool {
+	w.Phase == StartRan && w.Used != 0 && w.SteersAccepted == 0 && w.ToldSession
+}
+
+func startDesign(s StartWorld, a StartAct) machines.Decision[StartWorld, string] {
+	StepStart(s, a, StartSound)
+}
+
+// HeldStartLifecycle is a provider start that a refusal holds: told plainly to its session and orchestrator, steerable from outside (cancel, change model, "not that") without the session taking a turn.
+type HeldStartLifecycle machine[StartWorld, StartAct] {
+	initial: FirstStartWorld(),
+	step:    startDesign,
+
+	law RefusalNeverSilent always startNeverSilent,
+	law SteerReachesHeldStartOnce always startSteerOnce,
+	law CancelledStartNeverResumes always startCancelledStays,
+	law ModelUsedIsModelReported always startUsedIsReported,
+
+	law OutsideCancelOfARefusedStart sometimes startCancelledFromOutside,
+	law SteeredModelRuns sometimes startSteeredThenRan,
+	law SubstitutionIsTold sometimes startSubstitutionTold,
+}
+
+func brokeSilent(w StartWorld) bool   { !startNeverSilent(w) }
+func brokeReported(w StartWorld) bool { !startUsedIsReported(w) }
+func brokeSteer(w StartWorld) bool    { !startSteerOnce(w) }
+func brokeCancel(w StartWorld) bool   { !startCancelledStays(w) }
+
+func faultSubst(s StartWorld, a StartAct) machines.Decision[StartWorld, string]   { StepStart(s, a, FaultSilentSubstitution) }
+func faultHold(s StartWorld, a StartAct) machines.Decision[StartWorld, string]    { StepStart(s, a, FaultSilentHold) }
+func faultDouble(s StartWorld, a StartAct) machines.Decision[StartWorld, string]  { StepStart(s, a, FaultDoubleSteer) }
+func faultResumed(s StartWorld, a StartAct) machines.Decision[StartWorld, string] { StepStart(s, a, FaultResumeAfterCancel) }
+
+// HeldStartSilentSubstitution shows ModelUsedIsModelReported catches a notice that reports the model asked instead of the one given.
+type HeldStartSilentSubstitution machine[StartWorld, StartAct] {
+	initial: FirstStartWorld(),
+	step:    faultSubst,
+	law Breaks sometimes brokeReported,
+}
+
+// HeldStartSilentHold shows RefusalNeverSilent catches a hold nobody is told of.
+type HeldStartSilentHold machine[StartWorld, StartAct] {
+	initial: FirstStartWorld(),
+	step:    faultHold,
+	law Breaks sometimes brokeSilent,
+}
+
+// HeldStartDoubleSteer shows SteerReachesHeldStartOnce catches a steer delivered twice.
+type HeldStartDoubleSteer machine[StartWorld, StartAct] {
+	initial: FirstStartWorld(),
+	step:    faultDouble,
+	law Breaks sometimes brokeSteer,
+}
+
+// HeldStartResumeAfterCancel shows CancelledStartNeverResumes catches a cancelled start resumed when its hold ends.
+type HeldStartResumeAfterCancel machine[StartWorld, StartAct] {
+	initial: FirstStartWorld(),
+	step:    faultResumed,
+	law Breaks sometimes brokeCancel,
+}
+
+func allStartActs() []StartAct {
+	[]StartAct{ProviderAnswers{Refused: true, Given: 1}, ProviderAnswers{Refused: false, Given: 1}, ProviderAnswers{Refused: true, Given: 0}, OutsideCancels, OutsideChangesModel{Model: 2}, OutsideSaysNotThat, HoldEnds, StartRuns}
+}
+
+func nextStart(w StartWorld, a StartAct) StartWorld {
+	match StepStart(w, a, StartSound) {
+	case machines.Enter[StartWorld] as e:
+		e.Next
+	case machines.Stay[StartWorld], machines.Emit[StartWorld, string], machines.Tell[StartWorld, string], machines.Done[string], machines.Ignore, machines.Reject:
+		w
+	}
+}
+
+func seededStart(seed int) StartWorld {
+	let acts = allStartActs()
+	let mut x = ((seed % 1000003) + 1000003) % 1000003
+	let steps = x % 8
+	let mut w = FirstStartWorld()
+	let mut i = 0
+	for i < steps {
+		x = (x*1103515245 + 12345) % 2147483648
+		w = nextStart(w, acts[x%acts.Len()])
+		i = i + 1
+	}
+	w
+}
+
+// RefusalHoldsAndTellsBoth: a refused start is held, and both its session and its orchestrator are told the model given.
+law RefusalHoldsAndTellsBoth(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, ProviderAnswers{Refused: true, Given: 1})
+	if w.Phase == StartAsked {
+		return n.Phase == StartHeld && n.ToldSession && n.ToldOrchestrator && n.Reported == 1
+	}
+	n == w
+}
+
+// SubstitutionRunsAndIsTold: a start given another model than asked runs on it, and that model is the one told.
+law SubstitutionRunsAndIsTold(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, ProviderAnswers{Refused: false, Given: 1})
+	if w.Phase == StartAsked {
+		return n.Phase == StartRan && n.Used == 1 && n.Reported == 1 && n.ToldSession == (w.Asked != 1)
+	}
+	n == w
+}
+
+// OutsideCancelEndsAHeldStart: a cancel from outside ends a held or steered start, applied once; elsewhere it changes nothing.
+law OutsideCancelEndsAHeldStart(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, OutsideCancels)
+	if AcceptsSteer(w.Phase) {
+		return n.Phase == StartCancelled && n.SteersApplied == w.SteersApplied+1
+	}
+	n == w
+}
+
+// OutsideModelChangeSteers: a model change from outside steers a held start to the new model, applied once.
+law OutsideModelChangeSteers(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, OutsideChangesModel{Model: 2})
+	if AcceptsSteer(w.Phase) && w.Asked != 2 {
+		return n.Phase == StartSteered && n.Asked == 2 && n.SteersApplied == w.SteersApplied+1
+	}
+	n == w
+}
+
+// NotThatCancels: "not that" from outside ends a held start as a cancel does.
+law NotThatCancels(seed int) {
+	let w = seededStart(seed)
+	nextStart(w, OutsideSaysNotThat).Phase == nextStart(w, OutsideCancels).Phase
+}
+
+// HoldEndResumesOnlyHeld: the end of a hold resumes a held start only; a cancelled one stays cancelled.
+law HoldEndResumesOnlyHeld(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, HoldEnds)
+	if w.Phase == StartHeld {
+		return n.Phase == StartResumed
+	}
+	n == w
+}
+
+// RunUsesAndReportsOneModel: a resumed or steered start runs on the model it now asks, and reports that model.
+law RunUsesAndReportsOneModel(seed int) {
+	let w = seededStart(seed)
+	let n = nextStart(w, StartRuns)
+	if w.Phase == StartResumed || w.Phase == StartSteered {
+		return n.Phase == StartRan && n.Used == w.Asked && n.Reported == w.Asked
+	}
+	n == w
+}

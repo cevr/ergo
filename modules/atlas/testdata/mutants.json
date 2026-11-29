@@ -1921,6 +1921,82 @@
         "modules/atlas/serve:law:HandoverLifecycle.NoSplitBrainAfterCommit",
         "modules/atlas/serve:law:OldCannotActAfterCommit"
       ]
+    },
+    {
+      "name": "atlas-serve-core-unit-lands-unverified",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "MayLand",
+      "from": "\tp == UnitVerifying && verified\n",
+      "to": "\tp == UnitVerifying\n",
+      "rule": "A unit lands only a head a verifier's run proved.",
+      "killers": [
+        "modules/atlas/subagent:law:UnitLifecycle.LandsOnlyAVerifiedHead",
+        "modules/atlas/subagent:law:LandNeedsAPassedRun"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-planner-accepted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/subagent/unit.ergo",
+      "decl": "RetiredRole",
+      "from": "\tr == \"planner\" || r == \"reviewer\"\n",
+      "to": "\tr == \"reviewer\"\n",
+      "rule": "A request naming the retired planner role is refused.",
+      "killers": [
+        "modules/atlas/subagent:law:RetiredRolesRefused"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-substitution-untold",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MustTell",
+      "from": "\trefused || asked != given\n",
+      "to": "\trefused\n",
+      "rule": "A start run on another model than asked is told to its session and orchestrator.",
+      "killers": [
+        "modules/atlas/refusal:law:SubstitutionRunsAndIsTold"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-reports-asked-model",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "ReportedModel",
+      "from": "func ReportedModel[T](_ T, given T) T {\n\tgiven\n",
+      "to": "func ReportedModel[T](asked T, given T) T {\n\tasked\n",
+      "rule": "The model reported is the model the provider gave, never the one asked.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.ModelUsedIsModelReported",
+        "modules/atlas/refusal:law:RefusalHoldsAndTellsBoth"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-steer-after-end",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "AcceptsSteer",
+      "from": "\tp == StartHeld || p == StartSteered\n",
+      "to": "\tp != StartAsked\n",
+      "rule": "A steer reaches a held start once; an ended start takes no more.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:OutsideCancelEndsAHeldStart"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-resume-after-cancel",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/refusal/held.ergo",
+      "decl": "MayResume",
+      "from": "func MayResume(p StartPhase) bool {\n\tp == StartHeld\n",
+      "to": "func MayResume(p StartPhase) bool {\n\tp == StartHeld || p == StartCancelled\n",
+      "rule": "A cancelled start never resumes when its hold ends.",
+      "killers": [
+        "modules/atlas/refusal:law:HeldStartLifecycle.CancelledStartNeverResumes",
+        "modules/atlas/refusal:law:HoldEndResumesOnlyHeld"
+      ]
     }
   ]
 }
