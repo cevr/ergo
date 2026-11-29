@@ -1,5 +1,5 @@
 import option
-import slices
+import strconv
 
 // MeterReading is one count a provider reported, or why it did not: a field a provider leaves out is never a zero.
 type MeterReading = MeterReported{N int} | MeterUnreported{Why string}
@@ -94,11 +94,12 @@ type CompactionMeterRecord {
 // MeterEntry is one line of the context meter.
 type MeterEntry = TurnMeterRecord | ToolMeterRecord | CompactionMeterRecord
 
-// MeterSessionIndex is what the ledger keeps of one session to number its next line: its latest turn, its tool results so far, and the hashes of the lines it was delivered most recently (at most MeterHashBound of them).
+// MeterSessionIndex is what the ledger keeps of one session to number its next line: its latest turn, its tool results so far, and the hashes of the lines it was delivered since its last compaction, most recent last (at most MeterHashBound of them), with Seen the same hashes as a set (keyed by their decimal text, as a ledger's wire keys are text).
 type MeterSessionIndex {
 	LastTurn option.Option[TurnMeterRecord],
 	Tools    int,
 	Hashes   []int,
+	Seen     Map[string, bool],
 }
 
 // MeterHashBound is how many delivered-line hashes the ledger keeps per session (the oldest go first): 4096 ints, so the repeat share remembers a session's last 4096 distinct lines in at most 32 KB per session.
@@ -121,7 +122,7 @@ type EvMeterRecorded {
 	Hashes []int,
 }
 
-func emptyMeterIndex() MeterSessionIndex { MeterSessionIndex{LastTurn: option.None, Tools: 0, Hashes: []int{}} }
+func emptyMeterIndex() MeterSessionIndex { MeterSessionIndex{LastTurn: option.None, Tools: 0, Hashes: []int{}, Seen: Map[string, bool]{}} }
 
 // MeterIndexOf is session's index in s.
 func MeterIndexOf(s State, session string) MeterSessionIndex {
@@ -145,17 +146,24 @@ func MeterEntrySession(e MeterEntry) (string, string) {
 	}
 }
 
-// NextMeterIndex is idx after e, whose new line hashes are hashes: the oldest hashes drop past MeterHashBound.
+// NextMeterIndex is idx after e, whose new line hashes are hashes: the oldest hashes drop past MeterHashBound, and a compaction forgets them all (the worker no longer holds those lines, so a line delivered again is no repeat).
 func NextMeterIndex(idx MeterSessionIndex, e MeterEntry, hashes []int) MeterSessionIndex {
 	match e {
 	case TurnMeterRecord as t:
 		MeterSessionIndex{..idx, LastTurn: option.Some[TurnMeterRecord]{Value: t}}
 	case ToolMeterRecord:
 		let all = idx.Hashes.Concat(hashes)
-		let kept = if all.Len() > MeterHashBound() { all.Slice(all.Len()-MeterHashBound(), all.Len()) } else { all }
-		MeterSessionIndex{..idx, Tools: idx.Tools + 1, Hashes: kept}
+		let drop = if all.Len() > MeterHashBound() { all.Len() - MeterHashBound() } else { 0 }
+		let mut seen = idx.Seen
+		for _, h in hashes {
+			seen = seen.Put(strconv.Itoa(h), true)
+		}
+		for _, h in all.Slice(0, drop) {
+			seen = seen.Delete(strconv.Itoa(h))
+		}
+		MeterSessionIndex{..idx, Tools: idx.Tools + 1, Hashes: all.Slice(drop, all.Len()), Seen: seen}
 	case CompactionMeterRecord:
-		idx
+		MeterSessionIndex{..idx, Hashes: []int{}, Seen: Map[string, bool]{}}
 	}
 }
 
@@ -255,17 +263,79 @@ func turnRecordOf(idx MeterSessionIndex, t MeterTurnInput) TurnMeterRecord {
 	}
 }
 
+// delivered is whether h is in the set seen or in fresh, and the lookups it took to say so.
+func delivered(seen Map[string, bool], fresh Map[string, bool], h int) (bool, int) {
+	let key = strconv.Itoa(h)
+	match seen.Get(key) {
+	case option.Some[bool]:
+		(true, 1)
+	case option.None:
+		match fresh.Get(key) {
+		case option.Some[bool]:
+			(true, 2)
+		case option.None:
+			(false, 2)
+		}
+	}
+}
+
 func toolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterRecord, []int) {
+	let (rec, fresh, _) = countedToolRecordOf(idx, r)
+	(rec, fresh)
+}
+
+func countedToolRecordOf(idx MeterSessionIndex, r MeterToolInput) (ToolMeterRecord, []int, int) {
 	let mut fresh = []int{}
+	let mut freshSet = Map[string, bool]{}
 	let mut repeat = 0
+	let mut lookups = 0
 	for _, l in r.Lines {
-		if slices.Contains(idx.Hashes, l.Hash) || slices.Contains(fresh, l.Hash) {
+		let (hit, cost) = delivered(idx.Seen, freshSet, l.Hash)
+		lookups = lookups + cost
+		if hit {
 			repeat = repeat + l.Bytes
 		} else {
 			fresh = fresh.Append(l.Hash)
+			freshSet = freshSet.Put(strconv.Itoa(l.Hash), true)
 		}
 	}
-	(ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: lastTurnNumber(idx), CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: repeat, AtMs: r.AtMs}, fresh)
+	(ToolMeterRecord{Unit: r.Unit, Session: r.Session, Turn: lastTurnNumber(idx), CallID: r.CallID, Tool: r.Tool, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: repeat, AtMs: r.AtMs}, fresh, lookups)
+}
+
+func indexHolding(n int) MeterSessionIndex {
+	let idx = emptyMeterIndex()
+	let mut hs = []int{}
+	let mut i = 0
+	for i < n {
+		hs = hs.Append(1000000 + i)
+		i = i + 1
+	}
+	NextMeterIndex(idx, ToolMeterRecord{Unit: "u", Session: "s", Turn: 0, CallID: "c", Tool: "read", Kind: "read", Bytes: 0, FullBytes: 0, RepeatBytes: 0, AtMs: int64(0)}, hs)
+}
+
+// TheRepeatCheckIsASet: the lookups to tell whether a delivered line is a repeat do not grow with the hashes the session holds: a tool result's lines take the same lookups against an index of 8 hashes as against a full one.
+law TheRepeatCheckIsASet(seed int) {
+	let k = 1 + ((seed%50)+50)%50
+	let mut lines = []MeterLine{}
+	let mut i = 0
+	for i < k {
+		lines = lines.Append(MeterLine{Hash: if i%3 == 0 { 1000000 + i } else { 7*i + seed }, Bytes: 10})
+		i = i + 1
+	}
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10 * k, FullBytes: 10 * k, Lines: lines, AtMs: int64(1)}
+	let (_, _, small) = countedToolRecordOf(indexHolding(8), r)
+	let (_, _, full) = countedToolRecordOf(indexHolding(MeterHashBound()), r)
+	small <= 2*k && full <= 2*k
+}
+
+// ACompactionForgetsTheDeliveredLines: after a compaction a line delivered before it counts as fresh again, and before it as a repeat.
+law ACompactionForgetsTheDeliveredLines(seed int) {
+	let held = indexHolding(1 + ((seed%64)+64)%64)
+	let r = MeterToolInput{Unit: "u", Session: "s", CallID: "c", Tool: "read", Kind: "read", Bytes: 10, FullBytes: 10, Lines: []MeterLine{MeterLine{Hash: 1000000, Bytes: 10}}, AtMs: int64(1)}
+	let (before, _) = toolRecordOf(held, r)
+	let cut = NextMeterIndex(held, CompactionMeterRecord{Unit: "u", Session: "s", Turn: 0, CharsBefore: 10, CharsAfter: 1, AtMs: int64(1)}, []int{})
+	let (after, fresh) = toolRecordOf(cut, r)
+	before.RepeatBytes == 10 && after.RepeatBytes == 0 && fresh == []int{1000000} && cut.Hashes.Len() == 0
 }
 
 func decideMeterCmd(s State, cmd CmdRecordMeter) []Event fails Refusal {
