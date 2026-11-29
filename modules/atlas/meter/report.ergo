@@ -1,0 +1,384 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import slices
+import strings
+
+// Scope is what a report covers: the whole run (every line in the ledger), one unit, or one session.
+type Scope = ScopeRun{} | ScopeUnit{Unit string} | ScopeSession{Session string}
+
+// BadScope refuses a scope that is not `run`, `unit:<id>` or `session:<id>`.
+type BadScope { Text string }
+
+// ParseScope reads a scope as `run`, `unit:<id>` or `session:<id>`.
+func ParseScope(text string) Scope fails BadScope {
+	if text == "run" {
+		return ScopeRun
+	}
+	if strings.HasPrefix(text, "unit:") && text.Len() > 5 {
+		return ScopeUnit{Unit: strings.TrimPrefix(text, "unit:")}
+	}
+	if strings.HasPrefix(text, "session:") && text.Len() > 8 {
+		return ScopeSession{Session: strings.TrimPrefix(text, "session:")}
+	}
+	BadScope{Text: text}
+}
+
+// ScopeName is s written as ParseScope reads it.
+func ScopeName(s Scope) string {
+	match s {
+	case ScopeRun:
+		"run"
+	case ScopeUnit as u:
+		"unit:\(u.Unit)"
+	case ScopeSession as x:
+		"session:\(x.Session)"
+	}
+}
+
+// Tally is one count over a report's turns: the sum of what was reported, how many turns reported it, and how many did not (never counted as a zero).
+type Tally { Sum int, Turns int, Unreported int }
+
+// Rate is a measured value, or why there is none: a span of no time, or a part of it unreported.
+type Rate = Measured{Value int} | Unmeasured{Why string}
+
+// KindBytes is the tool results of one kind: how many and their bytes.
+type KindBytes { Kind string, Results int, Bytes int }
+
+// ToolResult is one tool result as the report names it.
+type ToolResult { Session string, Turn int, CallID string, Kind string, Bytes int }
+
+// Usage is one session's report (Session empty for the summed one): its turns, the span from its first turn to its last, input cached and uncached and output, its cache breaks (and those past the provider's window, and the turns the cache is unknown at), breaks and uncached input per hour, the reuse ratio (cached input per 100 uncached), and the bytes its tool results brought in, by kind and the five largest.
+type Usage {
+	Session          string,
+	Turns            int,
+	SpanMs           int64,
+	Cached           Tally,
+	Uncached         Tally,
+	Output           Tally,
+	CacheBreaks      int,
+	BreaksPastWindow int,
+	CacheUnknown     int,
+	BreaksPerHour    Rate,
+	UncachedPerHour  Rate,
+	ReusePer100      Rate,
+	ToolBytes        []KindBytes,
+	TopResults       []ToolResult,
+}
+
+// Report is a scope's usage: per session, in the order each first appears, and summed.
+type Report {
+	Scope    string,
+	Sessions []Usage,
+	Total    Usage,
+}
+
+func inScope(scope Scope, unit string, session string) bool {
+	match scope {
+	case ScopeRun:
+		true
+	case ScopeUnit as u:
+		unit == u.Unit
+	case ScopeSession as x:
+		session == x.Session
+	}
+}
+
+func sessionOf(e memory.MeterEntry) (string, string) {
+	match e {
+	case memory.TurnMeterRecord as t:
+		(t.Unit, t.Session)
+	case memory.ToolMeterRecord as r:
+		(r.Unit, r.Session)
+	}
+}
+
+func addReading(t Tally, r memory.MeterReading) Tally {
+	match r {
+	case memory.MeterReported as n:
+		Tally{Sum: t.Sum + n.N, Turns: t.Turns + 1, Unreported: t.Unreported}
+	case memory.MeterUnreported:
+		Tally{..t, Unreported: t.Unreported + 1}
+	}
+}
+
+func pastWindow(t memory.TurnMeterRecord) bool {
+	match t.GapMs {
+	case memory.MeterUnreported:
+		false
+	case memory.MeterReported as g:
+		match t.CacheWindowMs {
+		case memory.MeterReported as w:
+			g.N > w.N
+		case memory.MeterUnreported:
+			false
+		}
+	}
+}
+
+func perHour(n int, t Tally, spanMs int64, what string) Rate {
+	if t.Unreported > 0 {
+		return Unmeasured{Why: "\(t.Unreported) turns did not report \(what)"}
+	}
+	if spanMs <= int64(0) {
+		return Unmeasured{Why: "the turns span no time"}
+	}
+	Measured{Value: int(int64(n) * int64(3600000) / spanMs)}
+}
+
+func reuse(cached Tally, uncached Tally) Rate {
+	if cached.Unreported > 0 || uncached.Unreported > 0 {
+		return Unmeasured{Why: "\(cached.Unreported + uncached.Unreported) turn inputs were not reported"}
+	}
+	if uncached.Sum == 0 {
+		return Unmeasured{Why: "no uncached input"}
+	}
+	Measured{Value: cached.Sum * 100 / uncached.Sum}
+}
+
+func addKind(kinds []KindBytes, kind string, bytes int) []KindBytes {
+	let mut out = []KindBytes{}
+	let mut found = false
+	for _, k in kinds {
+		if k.Kind == kind {
+			out = out.Append(KindBytes{Kind: kind, Results: k.Results + 1, Bytes: k.Bytes + bytes})
+			found = true
+		} else {
+			out = out.Append(k)
+		}
+	}
+	if !found {
+		out = out.Append(KindBytes{Kind: kind, Results: 1, Bytes: bytes})
+	}
+	out
+}
+
+func byBytes(kinds []KindBytes) []KindBytes {
+	let mut out = []KindBytes{}
+	for _, k in kinds {
+		let mut next = []KindBytes{}
+		let mut placed = false
+		for _, o in out {
+			if !placed && k.Bytes > o.Bytes {
+				next = next.Append(k)
+				placed = true
+			}
+			next = next.Append(o)
+		}
+		if !placed {
+			next = next.Append(k)
+		}
+		out = next
+	}
+	out
+}
+
+func topFive(top []ToolResult, r ToolResult) []ToolResult {
+	let mut next = []ToolResult{}
+	let mut placed = false
+	for _, o in top {
+		if !placed && r.Bytes > o.Bytes {
+			next = next.Append(r)
+			placed = true
+		}
+		next = next.Append(o)
+	}
+	if !placed {
+		next = next.Append(r)
+	}
+	if next.Len() > 5 { next.Slice(0, 5) } else { next }
+}
+
+func emptyTally() Tally { Tally{Sum: 0, Turns: 0, Unreported: 0} }
+
+// UsageOf is the usage of entries (one session's, or a scope's summed), under the name session.
+func UsageOf(session string, entries []memory.MeterEntry) Usage {
+	let mut turns = 0
+	let mut first = int64(0)
+	let mut last = int64(0)
+	let mut cached = emptyTally()
+	let mut uncached = emptyTally()
+	let mut output = emptyTally()
+	let mut breaks = 0
+	let mut past = 0
+	let mut unknown = 0
+	let mut kinds = []KindBytes{}
+	let mut top = []ToolResult{}
+	for _, e in entries {
+		match e {
+		case memory.TurnMeterRecord as t:
+			if turns == 0 || t.AtMs < first {
+				first = t.AtMs
+			}
+			if turns == 0 || t.AtMs > last {
+				last = t.AtMs
+			}
+			turns = turns + 1
+			cached = addReading(cached, t.CachedInput)
+			uncached = addReading(uncached, t.UncachedInput)
+			output = addReading(output, t.Output)
+			match t.Break {
+			case memory.CacheBroken:
+				breaks = breaks + 1
+				if pastWindow(t) {
+					past = past + 1
+				}
+			case memory.CacheUnknown:
+				unknown = unknown + 1
+			case memory.CacheFirstTurn, memory.CacheKept:
+			}
+		case memory.ToolMeterRecord as r:
+			kinds = addKind(kinds, r.Kind, r.Bytes)
+			top = topFive(top, ToolResult{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes})
+		}
+	}
+	let span = last - first
+	let breakTally = Tally{Sum: breaks, Turns: turns - unknown, Unreported: unknown}
+	Usage{
+		Session:          session,
+		Turns:            turns,
+		SpanMs:           span,
+		Cached:           cached,
+		Uncached:         uncached,
+		Output:           output,
+		CacheBreaks:      breaks,
+		BreaksPastWindow: past,
+		CacheUnknown:     unknown,
+		BreaksPerHour:    perHour(breaks, breakTally, span, "their cached input"),
+		UncachedPerHour:  perHour(uncached.Sum, uncached, span, "their uncached input"),
+		ReusePer100:      reuse(cached, uncached),
+		ToolBytes:        byBytes(kinds),
+		TopResults:       top,
+	}
+}
+
+// ReportOf is scope's report over entries: each session's usage, and the scope's summed.
+func ReportOf(scope Scope, entries []memory.MeterEntry) Report {
+	let mut names = []string{}
+	let mut picked = []memory.MeterEntry{}
+	for _, e in entries {
+		let (unit, session) = sessionOf(e)
+		if inScope(scope, unit, session) {
+			picked = picked.Append(e)
+			if !slices.Contains(names, session) {
+				names = names.Append(session)
+			}
+		}
+	}
+	let mut sessions = []Usage{}
+	for _, name in names {
+		let mut mine = []memory.MeterEntry{}
+		for _, e in picked {
+			let (_, session) = sessionOf(e)
+			if session == name {
+				mine = mine.Append(e)
+			}
+		}
+		sessions = sessions.Append(UsageOf(name, mine))
+	}
+	Report{Scope: ScopeName(scope), Sessions: sessions, Total: UsageOf("", picked)}
+}
+
+// ReportFor is scope's report over s's ledger.
+func ReportFor(s memory.Store, scope Scope) Report fails memory.StoreFailed {
+	ReportOf(scope, try Entries(s))
+}
+
+func refAdd(t Tally, r memory.MeterReading) Tally {
+	match r {
+	case memory.MeterReported as n:
+		Tally{Sum: t.Sum + n.N, Turns: t.Turns + 1, Unreported: t.Unreported}
+	case memory.MeterUnreported:
+		Tally{Sum: t.Sum, Turns: t.Turns, Unreported: t.Unreported + 1}
+	}
+}
+
+func sumTally(a Tally, b Tally) Tally { Tally{Sum: a.Sum + b.Sum, Turns: a.Turns + b.Turns, Unreported: a.Unreported + b.Unreported} }
+
+func kindBytes(ks []KindBytes) int {
+	let mut n = 0
+	for _, k in ks {
+		n = n + k.Bytes
+	}
+	n
+}
+
+// ReportIsTheSumOfItsParts: over a seeded run, the summed usage is a plain fold over the ledger's lines (reported counts summed, unreported ones counted apart, every tool byte in its kind), each session's usage is the sum's part, and a session's own report is that part.
+law ReportIsTheSumOfItsParts(seed int) {
+	let s = memory.NewMemStore()
+	if !play(s, seed) {
+		return false
+	}
+	let entries = Entries(s) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let r = ReportOf(ScopeRun, entries)
+	let mut cached = emptyTally()
+	let mut uncached = emptyTally()
+	let mut output = emptyTally()
+	let mut turns = 0
+	let mut bytes = 0
+	let mut results = 0
+	for _, e in entries {
+		match e {
+		case memory.TurnMeterRecord as t:
+			turns = turns + 1
+			cached = refAdd(cached, t.CachedInput)
+			uncached = refAdd(uncached, t.UncachedInput)
+			output = refAdd(output, t.Output)
+		case memory.ToolMeterRecord as x:
+			bytes = bytes + x.Bytes
+			results = results + 1
+		}
+	}
+	let mut parts = Usage{..r.Total, Turns: 0, Cached: emptyTally(), Uncached: emptyTally(), Output: emptyTally(), CacheBreaks: 0, CacheUnknown: 0, BreaksPastWindow: 0}
+	let mut partBytes = 0
+	let mut own = true
+	for _, u in r.Sessions {
+		parts = Usage{..parts, Turns: parts.Turns + u.Turns, Cached: sumTally(parts.Cached, u.Cached), Uncached: sumTally(parts.Uncached, u.Uncached), Output: sumTally(parts.Output, u.Output), CacheBreaks: parts.CacheBreaks + u.CacheBreaks, CacheUnknown: parts.CacheUnknown + u.CacheUnknown, BreaksPastWindow: parts.BreaksPastWindow + u.BreaksPastWindow}
+		partBytes = partBytes + kindBytes(u.ToolBytes)
+		let alone = ReportOf(ScopeSession{Session: u.Session}, entries)
+		own = own && alone.Sessions.Len() == 1 && alone.Sessions[0] == u && alone.Total == Usage{..u, Session: ""}
+	}
+	let t = r.Total
+	let topOk = t.TopResults.Len() == if results < 5 { results } else { 5 }
+	own && topOk && t.Turns == turns && t.Cached == cached && t.Uncached == uncached && t.Output == output && kindBytes(t.ToolBytes) == bytes && partBytes == bytes && parts.Turns == t.Turns && parts.Cached == t.Cached && parts.Uncached == t.Uncached && parts.Output == t.Output && parts.CacheBreaks == t.CacheBreaks && parts.CacheUnknown == t.CacheUnknown && parts.BreaksPastWindow == t.BreaksPastWindow
+}
+
+// AnUnreportedCountIsNeverZero: a turn whose uncached input its provider did not report leaves the uncached sum as it was, is counted unreported, and leaves the hourly rate unmeasured; a turn that reported zero is counted as a reported zero.
+law AnUnreportedCountIsNeverZero(seed int) {
+	let silent = memory.NewMemStore()
+	let zero = memory.NewMemStore()
+	if !play(silent, seed) || !play(zero, seed) {
+		return false
+	}
+	let before = ReportFor(silent, ScopeRun) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: 5}, Uncached: memory.MeterUnreported{Why: "input_tokens not in the reply"}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}}
+	let t = TurnSample{Unit: "u1", Session: "s0", AtMs: int64(999999999), Model: "m", Usage: usage}
+	let z = TurnSample{..t, Usage: ProviderUsage{..usage, Uncached: memory.MeterReported{N: 0}}}
+	let _ = RecordTurn(silent, t) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	let _ = RecordTurn(zero, z) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	let a = ReportFor(silent, ScopeRun) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let b = ReportFor(zero, ScopeRun) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let unmeasured = match a.Total.UncachedPerHour {
+	case Unmeasured:
+		true
+	case Measured:
+		false
+	}
+	unmeasured && a.Total.Uncached == Tally{..before.Total.Uncached, Unreported: before.Total.Uncached.Unreported + 1} && b.Total.Uncached == Tally{..before.Total.Uncached, Turns: before.Total.Uncached.Turns + 1} && a.Total.Turns == before.Total.Turns+1
+}
