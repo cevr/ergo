@@ -573,6 +573,7 @@ func BuildDirectConfig(c DirectClient, spec DirectLoopRunSpec) direct.DirectConf
 		ToolContext:        spec.ToolContext,
 		ResultCap:          ResultCapOf(c.policy.Driver),
 		SpillDir:           SpillDirOf(spec),
+		SpillBudget:        direct.RunSpillBudget(),
 	}
 }
 
