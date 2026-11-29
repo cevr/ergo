@@ -952,14 +952,27 @@ func releaseTurn(path string) {
 // FSLockFile is the body of fs.Host's LockFile: an exclusive kernel lock
 // (flock) on the file at path, made with mode 0666 less the umask when it
 // is missing, and the lock's number. Within this process the callers of
-// one path take it in turn, first come first served (lockTurns); across
-// processes it tries the kernel lock at once, then again after pauses of
-// 1 ms doubling to 32 ms. Both waits together end when wait has passed;
-// a lock still held then is -1 with no error (None), and the caller
-// holds nothing: no turn, no descriptor. The lock is on the open file
-// description, so two LockFile calls of one process exclude each other
-// as two processes do, and the kernel releases it when the process ends,
-// however it ends. The descriptor is close-on-exec, so a program the
+// one path take it in turn, first come first served (lockTurns), so a
+// process is one contender for the kernel lock. Across processes, the
+// kernel gives no order: neither Linux nor macOS documents an order in
+// which blocked flock callers get a released lock, and a caller that asks
+// again at once (a hot writer) can take it before any waiter wakes. So a
+// caller that finds the lock held and may wait goes through a gate, a
+// second kernel lock on path + ".gate" (gateLock): it takes the gate,
+// then the lock, then gives the gate back. Once the gate file is there,
+// every caller takes the gate before the lock, so a caller that holds the
+// gate takes the lock after at most one release by another process: no
+// one else can reach the lock past it (TestFSLockFileGateBound). The gate
+// is held only while its holder waits for the lock, never while a caller
+// works under it, so a hot writer competes for the gate as a waiter does
+// and cannot hold it across its writes. Each try is at once, then again
+// after pauses of 1 ms doubling to 32 ms. Both waits together end when
+// wait has passed; a lock still held then is -1 with no error (None), and
+// the caller holds nothing: no turn, no gate, no descriptor. The lock is
+// on the open file description, so two LockFile calls of one process
+// exclude each other as two processes do, and the kernel releases it
+// when the process ends, however it ends (a dead gate holder holds no
+// gate either). The descriptors are close-on-exec, so a program the
 // holder starts does not keep the lock.
 //
 //ergo:host
@@ -969,7 +982,7 @@ func FSLockFile(path string, wait time.Duration) (int, error) {
 	if !takeTurn(path, wait) {
 		return -1, nil
 	}
-	fd, err := flockFile(path, time.Until(deadline))
+	fd, err := flockFile(path, deadline)
 	if fd < 0 {
 		releaseTurn(path)
 		return -1, err
@@ -981,27 +994,88 @@ func FSLockFile(path string, wait time.Duration) (int, error) {
 	return fileLocks.next, nil
 }
 
-// flockFile is FSLockFile's descriptor, or -1.
-func flockFile(path string, wait time.Duration) (int, error) {
+// gateTaken is the gate test's hook: it is called with the lock's path
+// each time a caller takes the lock's gate.
+var gateTaken = func(string) {}
+
+// flockFile is FSLockFile's descriptor, or -1: the lock at once when no
+// gate file is there and it is free, else through the gate, until
+// deadline.
+func flockFile(path string, deadline time.Time) (int, error) {
+	fd, err := openLockFile(path)
+	if err != nil {
+		return -1, err
+	}
+	gate := path + ".gate"
+	if _, serr := os.Lstat(gate); serr != nil {
+		got, err := tryFlock(path, fd)
+		if err != nil || got {
+			if err != nil {
+				_ = syscall.Close(fd)
+				return -1, err
+			}
+			return fd, nil
+		}
+		if !time.Now().Before(deadline) {
+			_ = syscall.Close(fd)
+			return -1, nil
+		}
+	}
+	gfd, err := openLockFile(gate)
+	if err != nil {
+		_ = syscall.Close(fd)
+		return -1, err
+	}
+	defer syscall.Close(gfd)
+	if ok, err := flockUntil(gate, gfd, deadline); !ok {
+		_ = syscall.Close(fd)
+		return -1, err
+	}
+	gateTaken(path)
+	if ok, err := flockUntil(path, fd, deadline); !ok {
+		_ = syscall.Close(fd)
+		return -1, err
+	}
+	// The deferred close of gfd gives the gate back.
+	return fd, nil
+}
+
+func openLockFile(path string) (int, error) {
 	fd, err := syscall.Open(path, syscall.O_RDWR|syscall.O_CREAT|syscall.O_CLOEXEC, 0o666)
 	if err != nil {
 		return -1, fsErr(path, &fs.PathError{Op: "open", Path: path, Err: err})
 	}
-	deadline := time.Now().Add(wait)
+	return fd, nil
+}
+
+// tryFlock tries fd's exclusive lock once.
+func tryFlock(path string, fd int) (bool, error) {
+	for {
+		err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
+		switch err {
+		case nil:
+			return true, nil
+		case syscall.EINTR:
+			continue
+		case syscall.EWOULDBLOCK:
+			return false, nil
+		}
+		return false, fsErr(path, &fs.PathError{Op: "flock", Path: path, Err: err})
+	}
+}
+
+// flockUntil tries fd's lock at once, then after pauses of 1 ms doubling
+// to 32 ms, until deadline.
+func flockUntil(path string, fd int, deadline time.Time) (bool, error) {
 	pause := time.Millisecond
 	for {
-		err = syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil {
-			return fd, nil
-		}
-		if err != syscall.EWOULDBLOCK && err != syscall.EINTR {
-			_ = syscall.Close(fd)
-			return -1, fsErr(path, &fs.PathError{Op: "flock", Path: path, Err: err})
+		got, err := tryFlock(path, fd)
+		if err != nil || got {
+			return got, err
 		}
 		left := time.Until(deadline)
 		if left <= 0 {
-			_ = syscall.Close(fd)
-			return -1, nil
+			return false, nil
 		}
 		time.Sleep(min(pause, left))
 		pause = min(pause*2, 32*time.Millisecond)

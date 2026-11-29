@@ -136,3 +136,74 @@ func heldLocks() int {
 	defer fileLocks.Unlock()
 	return len(fileLocks.held)
 }
+
+// TestFSLockFileGateBound checks the order across processes, through
+// flockFile, whose every call is its own open file description, as each
+// process's is (FSLockFile's turns make a process one such caller). A
+// holder H has the lock; a waiter W finds it held, takes the gate and
+// waits. H gives the lock back (one release) and asks again at once, as a
+// hot writer does: W takes the lock, and H's new ask has nothing while W
+// holds it, counted by the order of the answers, never timed. Then a
+// caller that gives up at the gate holds no gate. Mutant (runtime/v1
+// ledger): a caller that skips the gate when its file is there lets H
+// take the lock first.
+func TestFSLockFileGateBound(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	far := time.Now().Add(time.Hour)
+	gated := make(chan struct{}, 4)
+	gateTaken = func(string) {
+		select {
+		case gated <- struct{}{}:
+		default:
+		}
+	}
+	defer func() { gateTaken = func(string) {} }()
+	h, err := flockFile(path, far)
+	if err != nil || h < 0 {
+		t.Fatalf("flockFile(free) = %d, %v; want a lock", h, err)
+	}
+	answer := func() chan int {
+		got := make(chan int, 1)
+		go func() {
+			fd, _ := flockFile(path, far)
+			got <- fd
+		}()
+		return got
+	}
+	w := answer()
+	<-gated
+	_ = syscall.Close(h)
+	again := answer()
+	var wfd, hfd int
+	select {
+	case wfd = <-w:
+	case hfd = <-again:
+		_ = syscall.Close(hfd)
+		t.Fatalf("after one release the holder asking again took the lock before the waiter at the gate")
+	}
+	select {
+	case hfd = <-again:
+		t.Fatalf("the holder took the lock while the waiter held it")
+	default:
+	}
+	_ = syscall.Close(wfd)
+	hfd = <-again
+	if hfd < 0 {
+		t.Fatalf("the holder's ask after the waiter = %d; want a lock", hfd)
+	}
+
+	// A caller that gives up at the gate holds no gate: with the lock held,
+	// a caller with a short wait fails, and the gate is free after it.
+	if fd, err := flockFile(path, time.Now().Add(3*time.Millisecond)); err != nil || fd != -1 {
+		t.Fatalf("flockFile(held, 3ms) = %d, %v; want -1 (busy)", fd, err)
+	}
+	g, err := openLockFile(path + ".gate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tryFlock(path+".gate", g); err != nil || !got {
+		t.Fatalf("the gate after a caller gave up: taken %v, %v; want free", got, err)
+	}
+	_ = syscall.Close(g)
+	_ = syscall.Close(hfd)
+}
