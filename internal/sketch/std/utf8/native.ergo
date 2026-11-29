@@ -75,20 +75,20 @@ func decodeAt(s string, i int) Decoded {
 		return Decoded{Rune: runeError, Size: 1}
 	}
 	if l == 2 {
-		return Decoded{Rune: (rune(c & byte(0x1F)) << rune(6)) | rune(c1 & byte(0x3F)), Size: 2}
+		return Decoded{Rune: (rune(c&byte(0x1F)) << rune(6)) | rune(c1&byte(0x3F)), Size: 2}
 	}
 	if n < 3 || !isCont(s[i+2]) {
 		return Decoded{Rune: runeError, Size: 1}
 	}
 	let c2 = s[i+2]
 	if l == 3 {
-		return Decoded{Rune: (rune(c & byte(0x0F)) << rune(12)) | (rune(c1 & byte(0x3F)) << rune(6)) | rune(c2 & byte(0x3F)), Size: 3}
+		return Decoded{Rune: (rune(c&byte(0x0F)) << rune(12)) | (rune(c1&byte(0x3F)) << rune(6)) | rune(c2&byte(0x3F)), Size: 3}
 	}
 	if n < 4 || !isCont(s[i+3]) {
 		return Decoded{Rune: runeError, Size: 1}
 	}
 	let c3 = s[i+3]
-	Decoded{Rune: (rune(c & byte(0x07)) << rune(18)) | (rune(c1 & byte(0x3F)) << rune(12)) | (rune(c2 & byte(0x3F)) << rune(6)) | rune(c3 & byte(0x3F)), Size: 4}
+	Decoded{Rune: (rune(c&byte(0x07)) << rune(18)) | (rune(c1&byte(0x3F)) << rune(12)) | (rune(c2&byte(0x3F)) << rune(6)) | rune(c3&byte(0x3F)), Size: 4}
 }
 
 func decodeRune(s string) Decoded { decodeAt(s, 0) }
@@ -158,12 +158,12 @@ func appendRune(p []byte, r0 rune) []byte {
 		return p.Append(byte(r))
 	}
 	if r <= rune(0x7FF) {
-		return p.Append(byte(0xC0) | byte(r >> rune(6))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+		return p.Append(byte(0xC0) | byte(r>>rune(6))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
 	}
 	if r <= rune(0xFFFF) {
-		return p.Append(byte(0xE0) | byte(r >> rune(12))).Append(byte(0x80) | (byte(r >> rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+		return p.Append(byte(0xE0) | byte(r>>rune(12))).Append(byte(0x80) | (byte(r>>rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
 	}
-	p.Append(byte(0xF0) | byte(r >> rune(18))).Append(byte(0x80) | (byte(r >> rune(12)) & byte(0x3F))).Append(byte(0x80) | (byte(r >> rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
+	p.Append(byte(0xF0) | byte(r>>rune(18))).Append(byte(0x80) | (byte(r>>rune(12)) & byte(0x3F))).Append(byte(0x80) | (byte(r>>rune(6)) & byte(0x3F))).Append(byte(0x80) | (byte(r) & byte(0x3F)))
 }
 
 // edgeRunes are the boundaries of UTF-8's encoding lengths and of the
@@ -178,11 +178,11 @@ let edgeTexts = []string{"", "a", "\xC0\x80", "\xC2", "\xC2\x80", "\xDF\xBF", "\
 // Go's unicode/utf8 reads it, on drawn bytes (invalid UTF-8 included) and
 // on each edge text after them.
 law DecodeAgreesWithGo(s string, k int) {
-	assert decodeBody(s + edgeText(k)) == decodeGo(s + edgeText(k))
+	assert decodeBody(s+edgeText(k)) == decodeGo(s+edgeText(k))
 	true
 }
 
-func edgeText(k int) string { edgeTexts[((k % edgeTexts.Len()) + edgeTexts.Len()) % edgeTexts.Len()] }
+func edgeText(k int) string { edgeTexts[((k%edgeTexts.Len())+edgeTexts.Len())%edgeTexts.Len()] }
 
 func decodeBody(t string) string {
 	let d = decodeRune(t)

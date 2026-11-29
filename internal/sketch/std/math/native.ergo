@@ -37,9 +37,9 @@ func nan() float64 { fromBits(uvnan) }
 // bits cleared.
 func intPart(f float64) float64 {
 	let x = bitsOf(f)
-	let e = int((x >> uint64(52)) & expMask) - 1023
+	let e = int((x>>uint64(52))&expMask) - 1023
 	if e < 52 {
-		return fromBits(x & ^((uint64(1) << uint64(52 - e)) - uint64(1)))
+		return fromBits(x & ^((uint64(1) << uint64(52-e)) - uint64(1)))
 	}
 	f
 }
@@ -96,7 +96,7 @@ func round(x float64) float64 {
 		if e == 1022 {
 			b = b | uvone
 		}
-	} else if e < 1023 + 52 {
+	} else if e < 1023+52 {
 		let k = uint64(e - 1023)
 		b = b + ((uint64(1) << uint64(51)) >> k)
 		b = b & ^(fracMask >> k)
@@ -117,10 +117,10 @@ func floatOf(f float64, k int) float64 {
 	if i == edgeFloats.Len() {
 		return inf(1)
 	}
-	if i == edgeFloats.Len() + 1 {
+	if i == edgeFloats.Len()+1 {
 		return inf(-1)
 	}
-	if i == edgeFloats.Len() + 2 {
+	if i == edgeFloats.Len()+2 {
 		return nan()
 	}
 	f
@@ -138,7 +138,7 @@ func exactGo(x float64, s int) string {
 // round equal Go's math bit for bit, at both zeros, halves, 2^52, the
 // infinities, NaN and drawn values.
 law ExactAgreesWithGo(f float64, k int, s int) {
-	assert exactBody(floatOf(f, k), s % 2) == exactGo(floatOf(f, k), s % 2)
+	assert exactBody(floatOf(f, k), s%2) == exactGo(floatOf(f, k), s%2)
 	true
 }
 
@@ -155,9 +155,9 @@ law BitCastsRoundTrip(b uint64, c uint32) {
 // is exact.
 law SqrtIsCorrectlyRounded(x float64, a int, b int, c int) {
 	let m = abs(x)
-	let ok = m < 1.0e-150 || m > 1.0e150 || isNaN(m) || math.Sqrt(m * m) == m
+	let ok = m < 1.0e-150 || m > 1.0e150 || isNaN(m) || math.Sqrt(m*m) == m
 	let p = float64(a % 1000000)
 	let q = float64(b % 1000000)
 	let r = float64(c % 1000000)
-	ok && math.FMA(p, q, r) == p * q + r && isNaN(math.Sqrt(-1.0))
+	ok && math.FMA(p, q, r) == p*q+r && isNaN(math.Sqrt(-1.0))
 }

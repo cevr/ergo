@@ -18,8 +18,8 @@ func mergeSort[T](xs []T, compare func(a T, b T) int) []T {
 		let mut dst = MakeSlice[T](n)
 		let mut lo = 0
 		for lo < n {
-			let mid = if lo + width < n { lo + width } else { n }
-			let hi = if lo + 2 * width < n { lo + 2 * width } else { n }
+			let mid = if lo+width < n { lo + width } else { n }
+			let hi = if lo+2*width < n { lo + 2*width } else { n }
 			let mut i = lo
 			let mut j = mid
 			for i < mid && j < hi {
@@ -86,7 +86,7 @@ func searchInts(a []int, x int) int {
 	let mut lo = 0
 	let mut hi = a.Len()
 	for lo < hi {
-		let m = lo + (hi - lo) / 2
+		let m = lo + (hi-lo)/2
 		if a[m] < x {
 			lo = m + 1
 		} else {
@@ -128,13 +128,13 @@ func keysOf(xs []int) []keyed {
 
 func sortsBody(xs []int, ss []string, i int, j int, x int) string {
 	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
-	let b = if xs.Len() == 0 { 0 } else { a + ((j % (xs.Len() - a + 1)) + xs.Len() - a + 1) % (xs.Len() - a + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j%(xs.Len()-a+1))+xs.Len()-a+1)%(xs.Len()-a+1) }
 	"\(ints(sortBody(xs))) \(ints(sortFuncBody(xs, func(p int, q int) int { q - p }))) \(tags(sortStableFuncBody(keysOf(xs), keyOrder))) \(sortBody(ss).Len()) \(ints(deleteBody(xs, a, b))) \(searchInts(sortBody(xs), x))"
 }
 
 func sortsGo(xs []int, ss []string, i int, j int, x int) string {
 	let a = if xs.Len() == 0 { 0 } else { ((i % (xs.Len() + 1)) + xs.Len() + 1) % (xs.Len() + 1) }
-	let b = if xs.Len() == 0 { 0 } else { a + ((j % (xs.Len() - a + 1)) + xs.Len() - a + 1) % (xs.Len() - a + 1) }
+	let b = if xs.Len() == 0 { 0 } else { a + ((j%(xs.Len()-a+1))+xs.Len()-a+1)%(xs.Len()-a+1) }
 	"\(ints(Sort(xs))) \(ints(SortFunc(xs, func(p int, q int) int { q - p }))) \(tags(SortStableFunc(keysOf(xs), keyOrder))) \(Sort(ss).Len()) \(ints(Delete(xs, a, b))) \(sort.SearchInts(Sort(xs), x))"
 }
 
@@ -188,7 +188,7 @@ func growBody[E](s own []E, n int) []E {
 // an Append to either never writes xs.
 law ClipAndGrowKeepElements(xs []int, n int, x int) {
 	let c = clipBody(xs.Clone())
-	let g = growBody(xs.Clone(), ((n % 8) + 8) % 8)
+	let g = growBody(xs.Clone(), ((n%8)+8)%8)
 	assert "\(ints(c)) \(ints(g)) \(ints(c.Append(x))) \(ints(xs))" == "\(ints(xs)) \(ints(xs)) \(ints(xs.Append(x))) \(ints(xs))"
 	true
 }

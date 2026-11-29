@@ -166,6 +166,6 @@ law MaxMinAreGoBuiltins(a int, b int, s string, t string, f float64) {
 	let big = if a > b { a } else { b }
 	let small = if a < b { a } else { b }
 	let bigS = if s > t { s } else { t }
-	let mx = Max(f, f / 0.0 * 0.0)
-	Max(a, b) == big && Min(a, b) == small && Max(s, t) == bigS && mx != mx && 1.0 / Max(negZero, 0.0) > 0.0 && 1.0 / Min(negZero, 0.0) < 0.0
+	let mx = Max(f, f/0.0*0.0)
+	Max(a, b) == big && Min(a, b) == small && Max(s, t) == bigS && mx != mx && 1.0/Max(negZero, 0.0) > 0.0 && 1.0/Min(negZero, 0.0) < 0.0
 }

@@ -37,7 +37,7 @@ func appendBits(out []byte, u uint64, base int, neg bool) []byte {
 		let mut i = o.Len() - 1
 		let mut v = u
 		for v >= uint64(10) {
-			o[i] = digits[int(v % uint64(10))]
+			o[i] = digits[int(v%uint64(10))]
 			v = v / uint64(10)
 			i = i - 1
 		}
@@ -54,7 +54,7 @@ func appendBits(out []byte, u uint64, base int, neg bool) []byte {
 	let mut i = o.Len() - 1
 	let mut v = u
 	for v >= b {
-		o[i] = digits[int(v % b)]
+		o[i] = digits[int(v%b)]
 		v = v / b
 		i = i - 1
 	}
@@ -90,7 +90,7 @@ func appendInt(out []byte, n int64, base int) []byte { appendBits(out, magnitude
 func appendUint(out []byte, n uint64, base int) []byte { appendBits(out, n, base, false) }
 
 // legalBase maps any int to a base strconv takes, 2 to 36.
-func legalBase(base int) int { ((base % 35) + 35) % 35 + 2 }
+func legalBase(base int) int { ((base%35)+35)%35 + 2 }
 
 // FormatAgreesWithGo: formatInt, formatUint, itoa, formatBool and the
 // appenders write what Go's strconv writes, MinInt64, MaxUint64 and zero
@@ -115,7 +115,7 @@ let edgeUints = []uint64{uint64(0), maxUint64, uint64(35), uint64(36)}
 // FormatAgreesAtTheEdges: the same at the values a draw may miss:
 // MinInt64, MaxInt64, MaxUint64, zero and the base itself.
 law FormatAgreesAtTheEdges(base int, k int) {
-	assert formatBody(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "") == formatGo(edgeInts[((k % 5) + 5) % 5], edgeUints[((k % 4) + 4) % 4], legalBase(base), true, "")
+	assert formatBody(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], legalBase(base), true, "") == formatGo(edgeInts[((k%5)+5)%5], edgeUints[((k%4)+4)%4], legalBase(base), true, "")
 	true
 }
 
@@ -133,7 +133,7 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 	if i == s.Len() {
 		return Malformed{Text: s}
 	}
-	let cutoff = maxUint64 / uint64(10) + uint64(1)
+	let cutoff = maxUint64/uint64(10) + uint64(1)
 	let maxVal = ((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
 	let mut n = uint64(0)
 	let mut over = false
@@ -146,8 +146,8 @@ func parseDecimal(s string, bits int) int64 fails Malformed | OutOfRange {
 			n = maxVal
 			over = true
 		} else {
-			let n1 = n * uint64(10) + uint64(c - '0')
-			if n1 < n * uint64(10) || n1 > maxVal {
+			let n1 = n*uint64(10) + uint64(c-'0')
+			if n1 < n*uint64(10) || n1 > maxVal {
 				n = maxVal
 				over = true
 			} else {
@@ -176,7 +176,7 @@ func digitValue(c byte) uint64 {
 	}
 	let l = c | byte(32)
 	if l >= 'a' && l <= 'z' {
-		return uint64(l - 'a') + uint64(10)
+		return uint64(l-'a') + uint64(10)
 	}
 	uint64(36)
 }
@@ -201,7 +201,7 @@ func underscoreOK(s0 string) bool {
 	}
 	for i < s.Len() {
 		let c = s[i]
-		if (c >= '0' && c <= '9') || (hex && (c | byte(32)) >= 'a' && (c | byte(32)) <= 'f') {
+		if (c >= '0' && c <= '9') || (hex && (c|byte(32)) >= 'a' && (c|byte(32)) <= 'f') {
 			saw = '0'
 		} else if c == '_' {
 			if saw != '0' {
@@ -232,13 +232,13 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 	if base0Given {
 		base = 10
 		if s[0] == '0' {
-			if s.Len() >= 3 && (s[1] | byte(32)) == 'b' {
+			if s.Len() >= 3 && (s[1]|byte(32)) == 'b' {
 				base = 2
 				s = s.Slice(2, s.Len())
-			} else if s.Len() >= 3 && (s[1] | byte(32)) == 'o' {
+			} else if s.Len() >= 3 && (s[1]|byte(32)) == 'o' {
 				base = 8
 				s = s.Slice(2, s.Len())
-			} else if s.Len() >= 3 && (s[1] | byte(32)) == 'x' {
+			} else if s.Len() >= 3 && (s[1]|byte(32)) == 'x' {
 				base = 16
 				s = s.Slice(2, s.Len())
 			} else {
@@ -249,7 +249,7 @@ func parseUnsigned(s0 string, base0 int, bits int) uint64 fails Malformed | OutO
 	}
 	let b = uint64(base)
 	let maxVal = ((uint64(1) << uint64(bits-1)) << uint64(1)) - uint64(1)
-	let cutoff = maxUint64 / b + uint64(1)
+	let cutoff = maxUint64/b + uint64(1)
 	let mut underscores = false
 	let mut n = uint64(0)
 	for i in 0..s.Len() {
@@ -348,10 +348,10 @@ func litOf(s string, kind int) string {
 		let c = s[i]
 		if k == 5 {
 			o = o.Append(c)
-		} else if c % byte(7) == byte(0) {
+		} else if c%byte(7) == byte(0) {
 			o = o.Append('_')
 		} else {
-			o = o.Append('0' + c % byte(10))
+			o = o.Append('0' + c%byte(10))
 		}
 	}
 	o.Text()
@@ -362,15 +362,15 @@ func litOf(s string, kind int) string {
 // prefixes and underscores and on arbitrary bytes, every base and bit
 // size.
 law ParseAgreesWithGo(s string, kind int, base int, bits int) {
-	assert parseBody(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65) == parseGo(litOf(s, kind), parseBase(base), ((bits % 65) + 65) % 65)
+	assert parseBody(litOf(s, kind), parseBase(base), ((bits%65)+65)%65) == parseGo(litOf(s, kind), parseBase(base), ((bits%65)+65)%65)
 	true
 }
 
 func parseBase(base int) int {
-	if base % 3 == 0 {
+	if base%3 == 0 {
 		return 0
 	}
-	if base % 3 == 1 {
+	if base%3 == 1 {
 		return 10
 	}
 	legalBase(base)
@@ -416,7 +416,7 @@ func appendHex(out []byte, v uint64, n int) []byte {
 	let mut o = out
 	let mut k = n - 1
 	for k >= 0 {
-		o = o.Append(lowerhex[int((v >> uint64(4 * k)) & uint64(15))])
+		o = o.Append(lowerhex[int((v>>uint64(4*k))&uint64(15))])
 		k = k - 1
 	}
 	o
@@ -505,7 +505,7 @@ func unhex(c byte) rune {
 	}
 	let l = c | byte(32)
 	if l >= 'a' && l <= 'f' {
-		return rune(l - 'a') + rune(10)
+		return rune(l-'a') + rune(10)
 	}
 	rune(-1)
 }
@@ -532,7 +532,7 @@ func unquoteChar(s string, quote byte) unquoted {
 	let c = s[1]
 	let rest = s.Slice(2, s.Len())
 	let simple = "a\u0007b\u0008f\u000Cn\nr\rt\tv\u000B\\\\"
-	for i in 0..simple.Len() / 2 {
+	for i in 0..simple.Len()/2 {
 		if simple[2*i] == c {
 			return unquoted{value: rune(simple[2*i+1]), multibyte: false, rest: rest, ok: true}
 		}
@@ -567,7 +567,7 @@ func unquoteChar(s string, quote byte) unquoted {
 			if rest[j] < '0' || rest[j] > '7' {
 				return bad()
 			}
-			v = (v << rune(3)) | rune(rest[j] - '0')
+			v = (v << rune(3)) | rune(rest[j]-'0')
 		}
 		if v > rune(255) {
 			return bad()
@@ -627,7 +627,7 @@ func unquote(s string) string fails Malformed {
 			valid = utf8.ValidString(inner)
 		} else {
 			let d = utf8.DecodeRuneInString(inner)
-			valid = 2 + d.Size == end && (d.Rune != rune(0xFFFD) || d.Size != 1)
+			valid = 2+d.Size == end && (d.Rune != rune(0xFFFD) || d.Size != 1)
 		}
 		if valid {
 			if end != s.Len() {
@@ -669,7 +669,7 @@ let quotePieces = []string{"\"", "\\", "'", "`", "\u0007", "\n", "\r", "\t", "\u
 func quoteText(s string, ks []int) string {
 	let mut b = MakeSlice[byte](0)
 	for k in ks {
-		b = b.AppendString(quotePieces[((k % quotePieces.Len()) + quotePieces.Len()) % quotePieces.Len()]).AppendString(s.Slice(0, s.Len() % 2))
+		b = b.AppendString(quotePieces[((k%quotePieces.Len())+quotePieces.Len())%quotePieces.Len()]).AppendString(s.Slice(0, s.Len()%2))
 	}
 	b.Text()
 }

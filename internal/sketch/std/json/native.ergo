@@ -41,7 +41,7 @@ func appendQuotedBody(out []byte, s string, html bool) []byte {
 			} else if c == '\t' {
 				b = b.AppendString("\\t")
 			} else {
-				b = b.AppendString("\\u00").Append(hexDigits[int(c >> byte(4))]).Append(hexDigits[int(c & byte(15))])
+				b = b.AppendString("\\u00").Append(hexDigits[int(c>>byte(4))]).Append(hexDigits[int(c&byte(15))])
 			}
 			i = i + 1
 			start = i
@@ -49,13 +49,13 @@ func appendQuotedBody(out []byte, s string, html bool) []byte {
 		}
 		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
 		if d.Rune == rune(0xFFFD) && d.Size == 1 {
-			b = b.AppendString(s.Slice(start, i)).AppendString("\\udc").Append(hexDigits[int(c >> byte(4))]).Append(hexDigits[int(c & byte(15))])
+			b = b.AppendString(s.Slice(start, i)).AppendString("\\udc").Append(hexDigits[int(c>>byte(4))]).Append(hexDigits[int(c&byte(15))])
 			i = i + 1
 			start = i
 			continue
 		}
 		if d.Rune == rune(0x2028) || d.Rune == rune(0x2029) {
-			b = b.AppendString(s.Slice(start, i)).AppendString("\\u202").Append(hexDigits[int(d.Rune & rune(15))])
+			b = b.AppendString(s.Slice(start, i)).AppendString("\\u202").Append(hexDigits[int(d.Rune&rune(15))])
 			i = i + d.Size
 			start = i
 			continue
@@ -108,7 +108,7 @@ func isNumberBody(text string) bool {
 	}
 	if i < text.Len() && text[i] == '.' {
 		let j = digitsFrom(text, i+1)
-		if j == i + 1 {
+		if j == i+1 {
 			return false
 		}
 		i = j
@@ -135,9 +135,9 @@ let jsonPieces = []string{"\"", "\\", "\n", "\r", "\t", "\u0001", "\u001F", "<",
 func jsonText(s string, ks []int) string {
 	let mut b = MakeSlice[byte](0)
 	for k in ks {
-		b = b.AppendString(jsonPieces[((k % jsonPieces.Len()) + jsonPieces.Len()) % jsonPieces.Len()])
+		b = b.AppendString(jsonPieces[((k%jsonPieces.Len())+jsonPieces.Len())%jsonPieces.Len()])
 	}
-	b.AppendString(s.Slice(0, s.Len() % 2)).Text()
+	b.AppendString(s.Slice(0, s.Len()%2)).Text()
 }
 
 func appendBody(t string, html bool, n int64, u uint64, b bool) string {

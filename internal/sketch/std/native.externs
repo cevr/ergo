@@ -140,3 +140,4 @@ ergo.local/prototype/runtime/v1.StringsBorrow	prim	poolborrow	strings.BorrowLend
 ergo.local/prototype/runtime/v1.StringsGive	prim	poolgive	strings.BorrowLendsAnEmptyBuffer
 ergo.local/prototype/runtime/v1.ArenaTake	prim	arenatake	arena.ModelAgrees
 ergo.local/prototype/runtime/v1/rpc.RPCDie	prim	defect	rpc.WireAgreesWithGo
+ergo.local/prototype/runtime/v1/rpc.RPCRefuse	prim	defect	rpc.WireAgreesWithGo

@@ -17,7 +17,7 @@ func taggedBody(tag string, object string) string {
 	b = appendJSONQuoted(b, tag, false)
 	let rest = strings.TrimSpace(object)
 	if rest.Len() < 2 || rest[0] != '{' {
-		return Die[string]("RpcError", "rpc.Tagged: not an object: " + object)
+		return Die[string]("RpcError", "rpc.Tagged: not an object: "+object)
 	}
 	let inner = strings.TrimSpace(rest.Slice(1, rest.Len()))
 	if inner != "}" {
@@ -55,15 +55,15 @@ func exactOutcome(f func() fails Unrepresentable) string {
 let objects = []string{"{}", " { } ", "{\"a\":1}", "\t{\"a\":1,\"b\":[2]}\n", "{ \"x\" : null }"}
 
 func wireBody(tag string, k int, n int64, u uint64) string {
-	let o = objects[((k % objects.Len()) + objects.Len()) % objects.Len()]
-	let big = if k % 2 == 0 { n } else { maxSafe + int64(k % 3) - int64(1) }
-	taggedBody(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try exactBody("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try exactUintBody("q", u >> uint64(k & 15)) })
+	let o = objects[((k%objects.Len())+objects.Len())%objects.Len()]
+	let big = if k%2 == 0 { n } else { maxSafe + int64(k%3) - int64(1) }
+	taggedBody(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try exactBody("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try exactUintBody("q", u>>uint64(k&15)) })
 }
 
 func wireGo(tag string, k int, n int64, u uint64) string {
-	let o = objects[((k % objects.Len()) + objects.Len()) % objects.Len()]
-	let big = if k % 2 == 0 { n } else { maxSafe + int64(k % 3) - int64(1) }
-	Tagged(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try Exact("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try ExactUint("q", u >> uint64(k & 15)) })
+	let o = objects[((k%objects.Len())+objects.Len())%objects.Len()]
+	let big = if k%2 == 0 { n } else { maxSafe + int64(k%3) - int64(1) }
+	Tagged(tag, o) + " " + exactOutcome(func() fails Unrepresentable { try Exact("p", big) }) + " " + exactOutcome(func() fails Unrepresentable { try ExactUint("q", u>>uint64(k&15)) })
 }
 
 // WireAgreesWithGo: taggedBody, exactBody and exactUintBody equal

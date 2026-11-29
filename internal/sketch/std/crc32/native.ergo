@@ -28,7 +28,7 @@ func makeIEEETable() []uint32 {
 func updateIEEE(crc uint32, p []byte) uint32 {
 	let mut c = ^crc
 	for b in p {
-		c = ieeeTable[int(byte(c) ^ b)] ^ (c >> uint32(8))
+		c = ieeeTable[int(byte(c)^b)] ^ (c >> uint32(8))
 	}
 	^c
 }

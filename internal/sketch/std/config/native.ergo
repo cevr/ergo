@@ -32,9 +32,9 @@ let flagPieces = []string{".", "-", "a", "b-c", "é", "ß", "\xFF", "--", "x.y",
 func flagText(s string, ks []int) string {
 	let mut b = MakeSlice[byte](0)
 	for k in ks {
-		b = b.AppendString(flagPieces[((k % flagPieces.Len()) + flagPieces.Len()) % flagPieces.Len()])
+		b = b.AppendString(flagPieces[((k%flagPieces.Len())+flagPieces.Len())%flagPieces.Len()])
 	}
-	b.AppendString(s.Slice(0, s.Len() % 3)).Text()
+	b.AppendString(s.Slice(0, s.Len()%3)).Text()
 }
 
 // FlagKeyAgreesWithGo: flagKeyBody equals runtime/v1's ConfigFlagKey on
