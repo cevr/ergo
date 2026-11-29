@@ -282,6 +282,7 @@ case examples/flattree/memory
 case examples/flattree/tree
 case examples/flattree/workload
 case examples/fleet/cmd/fleet
+case examples/fleet/local
 case examples/fleet/session
 case examples/fluid-gallery/cmd/fluid-gallery
 case examples/fluid-gallery/cmd/fluid-gallery-probe
