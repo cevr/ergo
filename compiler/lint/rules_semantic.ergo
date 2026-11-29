@@ -3991,6 +3991,11 @@ func RunSemanticRules(conf Configuration, inp Input, g ProgramGraph, out mut []F
 		CheckSilentCatch(inp, g, conf.Severities[idx], out)
 	case option.None:
 	}
+	match RuleIndex("wildcard-catch") {
+	case option.Some{Value: idx}:
+		CheckWildcardCatch(inp, g, conf.Severities[idx], out)
+	case option.None:
+	}
 }
 
 test SemanticRulesCatchSelfAssignLongParamForeignStdAndVacuousTest {

@@ -1,0 +1,106 @@
+import atlas/drill
+import atlas/settings
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/serve
+import github.com/cevr/ergo/modules/atlas/stateimage
+import github.com/cevr/ergo/modules/atlas/turn
+import io
+import os
+
+func imageUsage() os.Exit { failExit(2, "usage: atlas image-daemon write|resume IMAGE") }
+
+func imageFailed(stage string, reason string) os.Exit { failExit(1, "atlas image-daemon: \(stage): \(reason)") }
+
+func writeImage(path string) fails os.Exit needs os.Ambient | io.Console | stateimage.Images {
+	let out = io.NewHost()
+	let w = drill.Continue(serve.FirstHandoverWorld(), drill.BeforeImage()) catch {
+	case drill.DrillFailed as e:
+		return imageFailed(e.Stage, e.Reason)
+	}
+	let mut img = stateimage.NewImage()
+	stateimage.Add(&img, drill.HandoverLayout, []serve.HandoverWorld{w}) catch {
+	case stateimage.BadLayout as e:
+		return imageFailed("layout", "\(e.Kind) wrote \(e.Wrote) of \(e.Words) words")
+	case stateimage.DuplicateKind as e:
+		return imageFailed("layout", "\(e.Kind) twice")
+	}
+	stateimage.Add(&img, stateimage.RequestLayout, []turn.RequestState{drill.PendingRequest()}) catch {
+	case stateimage.BadLayout as e:
+		return imageFailed("layout", "\(e.Kind) wrote \(e.Wrote) of \(e.Words) words")
+	case stateimage.DuplicateKind as e:
+		return imageFailed("layout", "\(e.Kind) twice")
+	}
+	stateimage.Write(img, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return imageFailed("write", path)
+	}
+	out.Println("wrote \(drill.Describe(w))")
+	out.Println("wrote \(drill.DescribeRequest(drill.PendingRequest()))")
+}
+
+func resumeImage(path string) fails os.Exit needs os.Ambient | io.Console | stateimage.Images {
+	let out = io.NewHost()
+	let v = stateimage.Images.Open(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return imageFailed("open", path)
+	case stateimage.NotAnImage, stateimage.UnknownVersion, stateimage.Truncated, stateimage.ChecksumMismatch, stateimage.Malformed:
+		return imageFailed("open", "refused \(path)")
+	}
+	let mapped = stateimage.Images.SameAs(v, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		false
+	}
+	let w = stateimage.State(v, drill.HandoverLayout, 0) catch {
+	case stateimage.Missing, stateimage.SchemaMismatch, stateimage.OutOfRange, stateimage.BadField:
+		v.Close()
+		return imageFailed("read", drill.HandoverLayout.Kind)
+	}
+	let r = stateimage.State(v, stateimage.RequestLayout, 0) catch {
+	case stateimage.Missing, stateimage.SchemaMismatch, stateimage.OutOfRange, stateimage.BadField:
+		v.Close()
+		return imageFailed("read", stateimage.RequestLayout.Kind)
+	}
+	let kinds = v.Kinds()
+	v.Close()
+	out.Println("mapped \(mapped) kinds=\(kinds.Len())")
+	out.Println("resumed \(drill.Describe(w))")
+	out.Println("resumed \(drill.DescribeRequest(r))")
+	let done = drill.Continue(w, drill.AfterImage()) catch {
+	case drill.DrillFailed as e:
+		return imageFailed(e.Stage, e.Reason)
+	}
+	out.Println("continued \(drill.Describe(done))")
+}
+
+func runImageDaemon(rest []string) fails os.Exit needs os.Ambient | io.Console {
+	if rest.Len() != 2 {
+		return imageUsage()
+	}
+	let path = rest[1]
+	with context { stateimage.Images: stateimage.NewHost(fs.NewHost()) } {
+		match rest[0] {
+		case "write":
+			try writeImage(path)
+		case "resume":
+			try resumeImage(path)
+		case _:
+			return imageUsage()
+		}
+	}
+}
+
+func runImageDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console {
+	if parsed.Rest.Len() != 1 {
+		return failExit(2, "usage: atlas image-drill IMAGE")
+	}
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas image-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	drill.ImageDrill(exec.NewHost(), drill.ImagePair{Exe: exe, Image: parsed.Rest[0]}, out.Println) catch {
+	case drill.DrillFailed as e:
+		return failExit(1, "atlas image-drill: \(e.Stage): \(e.Reason)")
+	}
+}
