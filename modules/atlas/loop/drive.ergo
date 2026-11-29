@@ -10,6 +10,7 @@ import github.com/cevr/ergo/modules/atlas/unitrun
 import maps
 import option
 import slices
+import github.com/cevr/ergo/modules/atlas/session
 import strings
 import sync
 
@@ -313,6 +314,22 @@ func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopSta
 	}
 }
 
+// Ask is an Api call's part of plan's run: it records the ask when the plan has none (a later ask records nothing) and says where the plan stands, without an act of its loop; a worker does the rest.
+func Ask(r Rig, plan Plan, planPath string, caller string) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let steps = r.Store.GetPlanSteps(plan.Plan) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+	if steps.Len() == 0 {
+		match try Drive(r, plan, planPath, caller, unitrun.AskBound()) {
+		case LoopHeld as h:
+			return h
+		case PlanDone, LoopWaiting, LoopStopped:
+		}
+	}
+	try Drive(r, plan, planPath, caller, 0)
+}
+
 // lawPlan is a plan of four units on fake hands: a, then b which requires it, c on its own, and d whose check always fails, two at once, two rounds each, under bound input tokens (0: none).
 func lawPlan(name string, bound int) Plan {
 	let impl = unitrun.ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}
@@ -398,6 +415,39 @@ func lawRun(budgets []int, bound int, red bool) (lawWorld, []string, LoopState) 
 	(w, try lawLines(w, "p"), state)
 }
 
+// AnAskOfAPlanRunsNothing: asking for a plan, fresh or after any seeded acts of its loop, records at most the ask (only when the plan has none), and runs no turn, no check and no land.
+law AnAskOfAPlanRunsNothing(seed int) {
+	let w = newLawWorld(posMod(seed, 7) == 0)
+	let plan = lawPlan("p", 0)
+	let _ = lawDrive(w, plan, "p", posMod(seed, 60)) catch {
+	case LoopFailed:
+		return false
+	}
+	let before = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let (t, c, f) = (w.turns.Get(), w.checks.Get(), land.Forwards(w.lander))
+	let rig = Rig{Store: w.store, Lander: w.lander, Spaces: unitrun.MemoryWorkspacesOn(w.mem, "/base", "/work/p"), Hands: lawHands(w), Me: "p", Now: func() int64 { w.clock.Get() }}
+	let _ = with context {
+		fs.Files:         w.mem,
+		fs.Writes:        w.mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		Ask(rig, plan, "/plan/p.json", "owner")
+	} catch {
+	case LoopFailed:
+		return false
+	}
+	let after = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	w.turns.Get() == t && w.checks.Get() == c && land.Forwards(w.lander) == f && after.Len() == before.Len()+(if before.Len() == 0 { unitrun.AskBound() } else { 0 })
+}
+
 // ALoopResumesAsTheUninterruptedOne: a plan's loop stopped after any seeded acts and resumed by fresh processes (a restart, a cutover) ends as the uninterrupted one, step for step: no unit starts twice, no turn or check runs again, and the base moves once per landed unit; a and c land, b lands after a, d is stuck after its two rounds; on a red base nothing lands, and the red base is the plan's own unit.
 law ALoopResumesAsTheUninterruptedOne(seed int) {
 	let x = posMod(seed, 1000000)
@@ -417,7 +467,89 @@ law ALoopResumesAsTheUninterruptedOne(seed int) {
 	case LoopHeld, LoopWaiting, LoopStopped:
 		false
 	}
-	landedOk && lines == again && state == end && whole.turns.Get() == resumed.turns.Get() && whole.checks.Get() == resumed.checks.Get() && land.Forwards(whole.lander) == land.Forwards(resumed.lander) && land.Forwards(whole.lander) == expected.Landed.Len()
+	let order = if red { firstWith(lines, "b round 1 started") < 0 } else { firstWith(lines, "b round 1 started") > firstWith(lines, "a landed") }
+	landedOk && order && countWith(lines, " merged onto ") == (if red { 1 } else { 3 }) && countWith(lines, "d round 2 started") == 1 && countWith(lines, "d round 3 started") == 0 && lines == again && state == end && whole.turns.Get() == resumed.turns.Get() && whole.checks.Get() == resumed.checks.Get() && land.Forwards(whole.lander) == land.Forwards(resumed.lander) && land.Forwards(whole.lander) == expected.Landed.Len()
+}
+
+func firstWith(lines []string, part string) int {
+	for i, l in lines {
+		if strings.Contains(l, part) {
+			return i
+		}
+	}
+	-1
+}
+
+func countWith(lines []string, part string) int {
+	let mut n = 0
+	for _, l in lines {
+		if strings.Contains(l, part) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func mostAtOnce(steps []memory.PlanStep) int {
+	let mut now = 0
+	let mut most = 0
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted:
+			now = now + 1
+			if now > most {
+				most = now
+			}
+		case memory.UnitEnded:
+			now = now - 1
+		case _:
+		}
+	}
+	most
+}
+
+func lawAccount(w lawWorld, id string, limitedUntil int64) bool {
+	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("pool-" + id), Actor: "law", AtMs: int64(1), LeaseFence: option.None, Command: memory.CmdUpsertPoolAccount{Pool: memory.PoolAccount{ID: session.AccountID(id), Provider: "anthropic", Priority: 1, Healthy: true, Window5hUsedPct: 0, Window5hResetMs: int64(0), Window7dUsedPct: 0, Window7dResetMs: int64(0), ModelWindows: []memory.ModelWindowUsage{}, InflightStarts: 0, LimitedUntilMs: limitedUntil, UpdatedAtMs: int64(1)}}}) catch {
+	case _:
+		return false
+	}
+	true
+}
+
+// AtMostTheCapsRunAtOnce: a plan's loop runs at most its Max units at once, at most its declared cap of a family, and no more than the pool's healthy and unlimited accounts of the family when the pool has accounts of it (a limited account does not count); with three units ready at once, it runs exactly that many at once.
+law AtMostTheCapsRunAtOnce(seed int) {
+	let declared = 1 + posMod(seed, 3)
+	let healthy = posMod(seed/3, 4)
+	let limited = posMod(seed/12, 2)
+	let w = newLawWorld(false)
+	for i in 0..healthy {
+		if !lawAccount(w, "free-\(i)", int64(0)) {
+			return false
+		}
+	}
+	for i in 0..limited {
+		if !lawAccount(w, "limited-\(i)", int64(1000000000)) {
+			return false
+		}
+	}
+	let plan = Plan{..lawPlan("p", 0), Max: 3, FamilyCaps: []FamilyCap{FamilyCap{Family: "anthropic", Cap: declared}}}
+	let state = lawDrive(w, plan, "p", 100000) catch {
+	case LoopFailed:
+		return false
+	}
+	let steps = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let pool = if healthy+limited > 0 { healthy } else { 3 }
+	let cap = if declared < pool { declared } else { pool }
+	let done = match state {
+	case PlanDone:
+		true
+	case LoopHeld, LoopWaiting, LoopStopped:
+		false
+	}
+	done && mostAtOnce(steps) == cap
 }
 
 func landedSet(e memory.PlanEnded) []string { slices.Sort(e.Landed) }

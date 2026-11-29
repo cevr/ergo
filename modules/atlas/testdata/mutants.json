@@ -3173,6 +3173,234 @@
       "killers": [
         "modules/atlas/unitrun:law:ABriefRunsOnTwoMakers"
       ]
+    },
+    {
+      "name": "atlas-serve-core-dependant-before-its-requirement",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "Started(steps, u.Unit) == 0 && allIn(u.Requires, landedNames(plan, steps))",
+      "to": "Started(steps, u.Unit) == 0 && true",
+      "rule": "A unit starts only once every unit it requires landed.",
+      "killers": [
+        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-on-a-red-base",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\t\t\t\tif red == option.None {",
+      "to": "\t\t\t\tif true {",
+      "rule": "No land merges onto a base a check found red; the red base is its own unit.",
+      "killers": [
+        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-a-third-round",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "if r < RoundsOf(plan) {",
+      "to": "if r <= RoundsOf(plan) {",
+      "rule": "A unit that does not land gets its next round twice at most, then is stuck.",
+      "killers": [
+        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-forward-recorded-twice",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "openLand",
+      "from": "\t\tcase memory.LandForwarded, memory.LandRefused, memory.LandDiscarded:\n\t\t\topen = option.None",
+      "to": "\t\tcase memory.LandRefused, memory.LandDiscarded:\n\t\t\topen = option.None\n\t\tcase memory.LandForwarded:",
+      "rule": "A land forwarded is closed: the loop never does its acts again.",
+      "killers": [
+        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-without-the-lease",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\t\tif !holds(seen) {\n\t\t\treturn DoTakeLease\n\t\t}\n\t\tif seen.Head == l.Head",
+      "to": "\t\tif seen.Head == l.Head",
+      "rule": "Only the holder of the land lease goes on with a land; a dead lander's is taken over after its lease.",
+      "killers": [
+        "modules/atlas/loop:law:ALanderThatDiedIsReplacedAfterItsLease"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-half-done-land-kept",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\t\tif seen.Head != l.Base {",
+      "to": "\t\tif false {",
+      "rule": "A half-done land the base moved past is discarded, never forwarded.",
+      "killers": [
+        "modules/atlas/loop:law:ALanderThatDiedIsReplacedAfterItsLease"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-bound-ignored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "if !bounded && unitrun.Exhausted(plan.Spend, spent) {",
+      "to": "if false {",
+      "rule": "A plan records its spend bound reached once its units spent it.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundEndsCleanly"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-start-past-the-bound",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\tif !bounded {\n\t\tfor _, name in Order(plan) {",
+      "to": "\tif true {\n\t\tfor _, name in Order(plan) {",
+      "rule": "No unit starts after the plan's spend bound is reached.",
+      "killers": [
+        "modules/atlas/loop:law:APlanBoundEndsCleanly"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-pool-cap-ignored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "CapOf",
+      "from": "if n.Value < cap { n.Value } else { cap }",
+      "to": "cap",
+      "rule": "A family runs no more units at once than the pool's healthy, unlimited accounts of it.",
+      "killers": [
+        "modules/atlas/loop:law:AtMostTheCapsRunAtOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-limited-account-counted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "PoolCaps",
+      "from": "if a.Healthy && a.LimitedUntilMs <= nowMs { 1 } else { 0 }",
+      "to": "if a.Healthy { 1 } else { 0 }",
+      "rule": "A limited pool account does not count toward its family's cap.",
+      "killers": [
+        "modules/atlas/loop:law:AtMostTheCapsRunAtOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-ask-runs-an-act",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "Ask",
+      "from": "\tif steps.Len() == 0 {\n\t\tmatch try Drive(",
+      "to": "\tif true {\n\t\tmatch try Drive(",
+      "rule": "Asking for a plan records only its ask, once, and runs no act.",
+      "killers": [
+        "modules/atlas/loop:law:AnAskOfAPlanRunsNothing"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-unit-ask-runs-a-step",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "Ask",
+      "from": "\tif before.Len() == 0 {",
+      "to": "\tif true {",
+      "rule": "Asking for a unit run records only its ask, once, and runs no turn and no check.",
+      "killers": [
+        "modules/atlas/unitrun:law:AnAskRunsNoTurn"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-loop-model-starts-from-memory",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/model.ergo",
+      "decl": "loopStep",
+      "from": "let started = if f.FromMemory { w.MemA } else { w.StartedA > 0 }",
+      "to": "let started = if f.FromMemory { w.MemA } else { w.MemA }",
+      "rule": "The loop reads what it started from the ledger, so a restart starts nothing twice.",
+      "killers": [
+        "modules/atlas/loop:law:PlanLoop.NoUnitStartsTwice"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-loop-model-starts-on-hand-back",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/model.ergo",
+      "decl": "loopStep",
+      "from": "let required = if f.OnHandBack { w.ReadyA } else { w.LandedA }",
+      "to": "let required = if f.OnHandBack { w.ReadyA } else { w.ReadyA }",
+      "rule": "A dependant starts once its requirement landed, not once it handed back.",
+      "killers": [
+        "modules/atlas/loop:law:PlanLoop.NoDependantBeforeItsRequirementLanded"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-loop-model-lands-on-red",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/model.ergo",
+      "decl": "loopStep",
+      "from": "if !w.ReadyA || w.LandedA || (w.Red && !f.SkipBaseRed) {",
+      "to": "if !w.ReadyA || w.LandedA {",
+      "rule": "A land forwards only onto a green base.",
+      "killers": [
+        "modules/atlas/loop:law:PlanLoop.NoLandOnARedBase"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-conflict-missed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/land/land.ergo",
+      "decl": "ChangeOf",
+      "from": "if conflict == \"\" && head.Get(p) != from.Get(p) {",
+      "to": "if false {",
+      "rule": "A unit's change to a path the base changed since the unit started is a conflict, refused.",
+      "killers": [
+        "modules/atlas/land:law:Lander.AConflictOrAWriteOutsideIsRefused"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-write-outside-missed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/land/land.ergo",
+      "decl": "ChangeOf",
+      "from": "if outside == \"\" && !Allowed(p, writes) {",
+      "to": "if false {",
+      "rule": "A unit's change outside its writable paths is refused.",
+      "killers": [
+        "modules/atlas/land:law:Lander.AConflictOrAWriteOutsideIsRefused"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-forward-not-fast-forward",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/land/land.ergo",
+      "decl": "Forward",
+      "from": "\tlet now = l.head.Get()\n\tif now != b.Base {",
+      "to": "\tlet now = l.head.Get()\n\tif false {",
+      "rule": "A forward moves the base only from the batch's own base: fast-forward only.",
+      "killers": [
+        "modules/atlas/land:law:Lander.AForwardIsFastForwardOnly"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-change-dropped",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/land/land.ergo",
+      "decl": "Applied",
+      "from": "\t\tcase option.Some[string] as t:\n\t\t\tout = out.Put(p, t.Value)",
+      "to": "\t\tcase option.Some[string] as t:\n\t\t\tout = out.Put(p, \"\")",
+      "rule": "A land is the unit's change applied on the base.",
+      "killers": [
+        "modules/atlas/land:law:Lander.ALandIsTheChangeOnTheBase"
+      ]
     }
   ]
 }

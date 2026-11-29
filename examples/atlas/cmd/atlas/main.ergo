@@ -14,6 +14,7 @@ import github.com/cevr/ergo/modules/atlas/credential/opencode
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/sqlite
+import github.com/cevr/ergo/modules/atlas/unitrun
 import http
 import io
 import json
@@ -271,7 +272,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
 	let scratch = if keysPathOf(storePath) == "" { "/tmp/atlas-opencode-import" } else { keysPathOf(storePath) + ".import" }
-	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ()), scratch)}
+	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ()), scratch), Bell: units.Bell()}
 	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
@@ -282,7 +283,21 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 	}
 	let out = serve.RunCLI(srv, parsed.Rest)
+	if parsed.Head == "unit-run" || parsed.Head == "plan-run" {
+		drainWork(store, unitHost)
+	}
 	try ergoapi.Exit(out)
+}
+
+// drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, each line of what the worker saw on standard error.
+func drainWork(store memory.Store, h units.Host) needs io.Console | os.Ambient {
+	let lines = units.WorkOnce(store, h, func() bool { false }) catch {
+	case unitrun.UnitFailed as f:
+		[]string{"work failed: \(f.Reason)"}
+	}
+	for _, l in lines {
+		io.NewErrors().Eprintln("work: \(l)")
+	}
 }
 
 func mcpCommand() Command {

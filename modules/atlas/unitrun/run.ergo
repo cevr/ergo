@@ -323,6 +323,48 @@ func Drive(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs
 	try DriveBrief(store, ws, hands, b, RunOf(b), briefPath, atMs, budget)
 }
 
+// Asked is where a unit run stands when it is asked for: working (a worker drives it and settles its handle, the caller's wake, at its end), held down by the owner before its next step, or handed back.
+type Asked = AskedWorking{Run string} | AskedHeld{Run string, Hold memory.OwnerHold, Next string} | AskedEnded{Run string, Outcome memory.UnitOutcome}
+
+// AskBound is the most steps an ask records: the ask itself, never a turn or a check, so no Api call waits on a turn.
+func AskBound() int { 1 }
+
+// Ask is an Api call's part of the unit run of the brief at briefPath: it records the ask when the run has none (a later ask records nothing) and says where the run stands; a worker does the rest.
+func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs int64) Asked fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let b = ReadBrief(briefPath) catch {
+	case BadBrief as e:
+		return UnitFailed{Reason: e.Reason}
+	}
+	let run = RunOf(b)
+	let before = store.GetUnitSteps(run) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	if before.Len() == 0 {
+		match try DriveBrief(store, ws, hands, b, run, briefPath, atMs, AskBound()) {
+		case RunHeld as h:
+			return AskedHeld{Run: run, Hold: h.Hold, Next: h.Next}
+		case RunEnded, RunStopped:
+		}
+	}
+	let steps = store.GetUnitSteps(run) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	match NextStep(b, steps) {
+	case Finished as f:
+		return AskedEnded{Run: run, Outcome: f.Outcome}
+	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack:
+	}
+	hold.MayStart(store, hold.StartUnitStep) catch {
+	case hold.HeldDown as h:
+		return AskedHeld{Run: run, Hold: h.Hold, Next: NextName(NextStep(b, steps))}
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	AskedWorking{Run: run}
+}
+
 // DriveBrief is Drive of b as run, whose scripts lie beside briefPath: a plan's loop drives its units' rounds this way, one step at a time.
 func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run string, briefPath string, atMs int64, budget int) RunState fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let mut done = 0
@@ -500,6 +542,65 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	}
 	lawRun{state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get()}
 }
+
+// AnAskRunsNoTurn: asking for a unit run, fresh or after any seeded steps of it, records at most the ask (only when the run has none), runs no thread turn and no check, and says the run ended exactly when it did.
+law AnAskRunsNoTurn(seed int) {
+	let k = posMod(seed, 14)
+	let mem = fstest.NewMemory()
+	lawRepo(mem, 2, 1, 3, 0) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let turns = sync.NewRef(0)
+	let checks = sync.NewRef(0)
+	let nets = goLawNets() catch {
+	case UnitFailed:
+		return false
+	}
+	let hands = countedHands(mem, turns, checks, nets)
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		let driven = Drive(store, ws, hands, "/briefs/b.json", int64(1), k) catch {
+		case UnitFailed:
+			return false
+		}
+		let before = store.GetUnitSteps("unit-greet") catch {
+		case memory.StoreFailed:
+			return false
+		}
+		let (t, c) = (turns.Get(), checks.Get())
+		let asked = Ask(store, ws, hands, "/briefs/b.json", int64(2)) catch {
+		case UnitFailed:
+			return false
+		}
+		let after = store.GetUnitSteps("unit-greet") catch {
+		case memory.StoreFailed:
+			return false
+		}
+		let ended = match driven {
+		case RunEnded:
+			true
+		case RunHeld, RunStopped:
+			false
+		}
+		let saysEnded = match asked {
+		case AskedEnded:
+			true
+		case AskedWorking, AskedHeld:
+			false
+		}
+		turns.Get() == t && checks.Get() == c && after.Len() == before.Len()+(if before.Len() == 0 { AskBound() } else { 0 }) && ended == saysEnded
+	}
+}
+
+func posMod(n int, m int) int { ((n % m) + m) % m }
 
 // AResumedRunIsTheUninterruptedOne: a unit run stopped after any seeded steps and resumed (twice, by fresh drives, as a restart and a cutover would) ends in the uninterrupted run's outcome with its steps exactly, its workspace made once, no thread turn replayed and no finished check run again; the owner's hold, set between two drives, stops the run before its next step and records nothing, and its release lets the run go on. The seeds draw the round a check first passes (or none, so the rounds run out), a verifier that answers ready or blocked, or none.
 law AResumedRunIsTheUninterruptedOne(seed int) {
