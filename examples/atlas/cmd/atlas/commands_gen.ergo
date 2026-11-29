@@ -17,6 +17,7 @@ func Commands() []Command {
 		restartDrillCommand(),
 		serveCommand(),
 		serveDrillCommand(),
+		steerDrillCommand(),
 		wellnessCommand(),
 		workCommand(),
 	}

@@ -1,0 +1,64 @@
+import exec
+import strings
+
+// SteerRig is how the steer drill runs atlas: the executable, the store every daemon shares, and the control socket the successor takes over by.
+type SteerRig {
+	Exe       string,
+	StorePath string,
+	Control   string,
+}
+
+func echoUntilPrefix(r exec.Running, label string, prefix string, out func(line string)) string {
+	let mut addr = ""
+	for line in r.Lines() {
+		let a = addrOf(line.Text)
+		if a != "" {
+			addr = a
+			continue
+		}
+		out("\(label): \(line.Text)")
+		if strings.HasPrefix(line.Text, prefix) {
+			break
+		}
+	}
+	addr
+}
+
+func remote(runner exec.Runner, r SteerRig, url string, role string, args []string, out func(line string)) fails DrillFailed {
+	let c = exec.New(r.Exe, []string{"--store", ":memory:", "remote", url}.Concat(args))
+	let res = runner.Run(c) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+	out("\(role): \(args[0]): exit \(res.Status) \(strings.TrimSpace(res.Stdout))\(strings.TrimSpace(res.Stderr))")
+}
+
+// SteerDrill starts `atlas serve --control` on a store whose desk already told a refusal, has the refusal's orchestrator take its notice and the owner steer the held unit (and a unit atlas does not know) through the generated CLI over RPC, cuts the daemon over to a successor, and has the unit's worker take its steers at two events through the successor: the steer arrives once, with who sent it. Last, the owner takes the notice its orchestrator never acknowledged.
+func SteerDrill(sessions exec.Sessions, runner exec.Runner, r SteerRig, out func(line string)) fails DrillFailed {
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let old = try startServe(sessions, rig, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(old, "old", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try remote(runner, r, url, "orchestrator root-1", []string{"notice-take", "--to", "root-1"}, out)
+	try remote(runner, r, url, "owner", []string{"unit-steer", "--unit", "impl-1", "--text", "not opus: wait for sonnet"}, out)
+	try remote(runner, r, url, "owner", []string{"unit-steer", "--unit", "nobody", "--text", "hello"}, out)
+	let next = try startServe(sessions, rig, "new", []string{"--take-over", r.Control})
+	let _ = echoUntil(next, "new", "waiting for the handover", out)
+	try signalDaemon(runner, "old", old, "USR1")
+	let _ = echoUntil(old, "old", "", out)
+	out("old: exit \(old.Wait())")
+	let _ = echoUntilPrefix(next, "new", "handover machine:", out)
+	try remote(runner, r, url, "worker impl-1", []string{"unit-next", "--unit", "impl-1"}, out)
+	try remote(runner, r, url, "worker impl-1", []string{"unit-next", "--unit", "impl-1"}, out)
+	try remote(runner, r, url, "owner", []string{"notice-take", "--to", "owner"}, out)
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", out)
+	out("new: exit \(next.Wait())")
+}
