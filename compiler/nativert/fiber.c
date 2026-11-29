@@ -234,7 +234,7 @@ __asm__(
 
 #elif defined(__aarch64__)
 
-/* Written for AAPCS64 (Linux symbol names); not assembled on the NB-5A
+/* Written for AAPCS64 (ELF and Mach-O symbol names); not assembled on the NB-5A
    host, which has no arm64 toolchain. The frame ergo_ctx_switch pops,
    low to high: x19-x28, x29, x30, d8-d15, FPCR, padding (176 bytes). */
 void *ergo_ctx_init(ErgoFiber *f) {
@@ -249,11 +249,27 @@ void *ergo_ctx_init(ErgoFiber *f) {
     return sp;
 }
 
+/* The symbol directives by object format: Mach-O (macOS) prefixes C names
+   with an underscore and has no .type, .size or GNU-stack note. */
+#if defined(__APPLE__)
+#define ASM_NAME(s) "_" #s
+#define ASM_TYPE(s) ""
+#define ASM_SIZE(s) ""
+#define ASM_NOTE ""
+#else
+#define ASM_NAME(s) #s
+#define ASM_TYPE(s) ".type " #s ",%function\n"
+#define ASM_SIZE(s) ".size " #s ",.-" #s "\n"
+#define ASM_NOTE ".section .note.GNU-stack,\"\",%progbits\n"
+#endif
+#define ASM_GLOBL(s) ".globl " ASM_NAME(s) "\n"
+#define ASM_LABEL(s) ASM_NAME(s) ":\n"
+
 __asm__(
     ".text\n"
-    ".globl ergo_ctx_switch\n"
-    ".type ergo_ctx_switch,%function\n"
-    "ergo_ctx_switch:\n"
+    ASM_GLOBL(ergo_ctx_switch)
+    ASM_TYPE(ergo_ctx_switch)
+    ASM_LABEL(ergo_ctx_switch)
     "\tsub sp, sp, #176\n"
     "\tstp x19, x20, [sp, #0]\n"
     "\tstp x21, x22, [sp, #16]\n"
@@ -284,19 +300,19 @@ __asm__(
     "\tmsr fpcr, x9\n"
     "\tadd sp, sp, #176\n"
     "\tret\n"
-    ".size ergo_ctx_switch,.-ergo_ctx_switch\n"
-    ".globl ergo_fiber_entry\n"
-    ".type ergo_fiber_entry,%function\n"
-    "ergo_fiber_entry:\n"
+    ASM_SIZE(ergo_ctx_switch)
+    ASM_GLOBL(ergo_fiber_entry)
+    ASM_TYPE(ergo_fiber_entry)
+    ASM_LABEL(ergo_fiber_entry)
     "\tmov x0, x19\n"
-    "\tbl ergo_fiber_main\n"
+    "\tbl " ASM_NAME(ergo_fiber_main) "\n"
     "\tbrk #0\n"
-    ".size ergo_fiber_entry,.-ergo_fiber_entry\n"
+    ASM_SIZE(ergo_fiber_entry)
     /* ergo_steps_trap keeps x0-x18, x30 and v0-v7, v16-v31 (the
        caller-saved registers) around the C slow path. */
-    ".globl ergo_steps_trap\n"
-    ".type ergo_steps_trap,%function\n"
-    "ergo_steps_trap:\n"
+    ASM_GLOBL(ergo_steps_trap)
+    ASM_TYPE(ergo_steps_trap)
+    ASM_LABEL(ergo_steps_trap)
     "\tsub sp, sp, #560\n"
     "\tstp x0, x1, [sp, #0]\n"
     "\tstp x2, x3, [sp, #16]\n"
@@ -320,7 +336,7 @@ __asm__(
     "\tstp q26, q27, [sp, #448]\n"
     "\tstp q28, q29, [sp, #480]\n"
     "\tstp q30, q31, [sp, #512]\n"
-    "\tbl ergo_steps_slow\n"
+    "\tbl " ASM_NAME(ergo_steps_slow) "\n"
     "\tldp q0, q1, [sp, #160]\n"
     "\tldp q2, q3, [sp, #192]\n"
     "\tldp q4, q5, [sp, #224]\n"
@@ -345,8 +361,8 @@ __asm__(
     "\tldp x18, x30, [sp, #144]\n"
     "\tadd sp, sp, #560\n"
     "\tret\n"
-    ".size ergo_steps_trap,.-ergo_steps_trap\n"
-    ".section .note.GNU-stack,\"\",%progbits\n"
+    ASM_SIZE(ergo_steps_trap)
+    ASM_NOTE
     ".text\n");
 
 #else
