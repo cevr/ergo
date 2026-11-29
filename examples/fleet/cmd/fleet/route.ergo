@@ -1,0 +1,538 @@
+import exec
+import fleet/local
+import fs
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/fleet/wal
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import io
+import option
+import os
+import strings
+import sync
+import task
+import time
+
+// The fleet of the case route: six cells, any node serving any of them.
+let cellNames = []string{"c1", "c2", "c3", "c4", "c5", "c6"}
+
+func fleetCells() []owner.Cell fails os.Exit {
+	let mut out = []owner.Cell{}
+	for n in cellNames {
+		out = out.Append(owner.ParseCell(n) catch {
+		case Unsatisfied:
+			return fail("no cell " + n)
+		})
+	}
+	out
+}
+
+// nodeConfig is the lease of a node of the case route: a longer time to
+// live than fleetConfig's, since a node's renewal waits for the write it
+// serves (the lock), whose put and SQLite commit each sync to disk. On a
+// loaded host (load average 25 to 29 on 16 cores) a 1.5 s lease lapsed
+// behind them in 4 of 6 cost runs, the node fencing itself (exit 3), as
+// the protocol says; a second's slack is too little for a node that
+// serves requests. A node renews every third of it.
+let nodeConfig = owner.Config{TTL: 6s, Skew: 1s}
+
+let nodeRenewEvery = 2s
+
+let httpLimits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+
+type nodeState { H owner.Holder, Rt route.Router }
+
+// ingress is a node of the case: its files, the folder of its cells'
+// databases (DIR/<cell>/c.db), and its holder and router, which one
+// request at a time changes (lock).
+type ingress { files fs.Host, dir string, state sync.Ref[nodeState], lock sync.Semaphore }
+
+func cellDir(n ingress, cell owner.Cell) string { n.dir + "/" + string(cell) }
+
+// applyHeld is the owner's steps on a request, with the lock held:
+// route.Admit, then for a fresh one a commit to the cell's database, its
+// pages shipped by route.Settle (put, reread, the answer under the
+// proof), and the log checkpointed and the database closed, its tail
+// shipped. A failed put or reread ends the node, so no later commit
+// follows a write the bucket lacks.
+func applyHeld(n ingress, cell owner.Cell, id string, idem bool) route.Answer fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
+	let s = n.state.Get()
+	let (h, adm) = route.Admit(s.Rt, s.H, cell, id, idem) catch {
+	case objstore.Unavailable as u:
+		return unavailable(u)
+	}
+	match adm {
+	case route.NotOwner:
+		n.state.Set(nodeState{..s, H: h})
+		route.Declined
+	case route.Dup as d:
+		n.state.Set(nodeState{..s, H: h})
+		route.Took{By: h.Name, Epoch: d.Epoch, Deduped: true}
+	case route.Fresh:
+		let db = local.Open(n.files, cellDir(n, cell)) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let (w, _) = local.Put(db, wal.Start(), id) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let (rt, h2, served) = route.Settle(s.Rt, h, cell, w) catch {
+		case owner.NotServing:
+			return fail("an admitted write of \(cell) is not serving")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		n.state.Set(nodeState{H: h2, Rt: rt})
+		local.Checkpoint(db) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		local.Close(db)
+		match served {
+		case route.Done as d:
+			route.Took{By: h2.Name, Epoch: d.Epoch, Deduped: false}
+		case route.Fenced:
+			route.Unsure
+		}
+	}
+}
+
+// install makes base the database of cell, with its schema when the cell
+// is new; the lock is held.
+func install(n ingress, cell owner.Cell, base owner.State) fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
+	local.Install(n.files, cellDir(n, cell), base) catch {
+	case local.Failed as f:
+		return broken(f)
+	}
+	if base.Pages.Size == 0 {
+		let _ = try applyHeld(n, cell, "schema", false)
+	}
+}
+
+type decided = Here{A route.Answer} | There{V route.Via} | Nobody{}
+
+// decide routes a request for cell with the lock held, and applies it
+// here when the node owns the cell or claims it.
+func decide(n ingress, cell owner.Cell, id string, idem bool) decided fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
+	sync.With(n.lock, func() decided fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
+		let s = n.state.Get()
+		let (rt, h, way) = route.Route(s.Rt, s.H, cell) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		n.state.Set(nodeState{H: h, Rt: rt})
+		match way {
+		case route.Local:
+			Here{A: try applyHeld(n, cell, id, idem)}
+		case route.Claimed as c:
+			try install(n, cell, c.Base)
+			Here{A: try applyHeld(n, cell, id, idem)}
+		case route.Via as v:
+			There{V: v}
+		case route.NoOwner:
+			Nobody
+		}
+	})
+}
+
+// handle is the ingress: it routes r, serves it here, or forwards it,
+// which consumes r; only a forward the owner proved unapplied gives r
+// back, to be routed again, at most route.MaxForwards times.
+func handle(n ingress, r own route.Request, hops int) route.Outcome fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+	let cell = route.CellOf(r)
+	let name = n.state.Get().H.Name
+	match try decide(n, cell, route.Id(r), route.Idempotent(r)) {
+	case Here as d:
+		match d.A {
+		case route.Took as t:
+			route.Applied{By: t.By, Epoch: t.Epoch, Deduped: t.Deduped}
+		case route.Declined:
+			try handle(n, r, hops)
+		case route.Unsure, route.NotSent:
+			route.Unknown{Owner: name}
+		}
+	case There as t:
+		if hops >= route.MaxForwards {
+			n.state.Update(func(s nodeState) nodeState { nodeState{..s, Rt: route.Forget(s.Rt, cell)} })
+			return route.Refused{Forwards: hops}
+		}
+		let f = route.Forward(r, t.V, nodeConfig) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		match f {
+		case route.Ended as e:
+			e.Outcome
+		case route.Back{R: again}:
+			n.state.Update(func(s nodeState) nodeState { nodeState{..s, Rt: route.Forget(s.Rt, cell)} })
+			try handle(n, again, hops+1)
+		}
+	case Nobody:
+		route.Refused{Forwards: hops}
+	}
+}
+
+func outcomeText(o route.Outcome) string {
+	match o {
+	case route.Applied as a:
+		"applied by \(a.By) at epoch \(a.Epoch)" + (if a.Deduped { ", already applied by its id" } else { "" })
+	case route.Refused as r:
+		"refused after \(r.Forwards) forwards"
+	case route.UnknownCell as u:
+		"unknown cell \(u.Cell)"
+	case route.Unknown as u:
+		"outcome unknown (owner \(u.Owner))"
+	}
+}
+
+func text(status int, body string) http.Response { http.Response{Status: status, Header: []http.Field{}, Body: body} }
+
+func bodyOf(r http.Request) string {
+	match r.Body {
+	case http.Buffered as b:
+		b.Text
+	case http.BodyTooLarge, http.BodyReadFailed:
+		""
+	}
+}
+
+// answer is the node's response to a POST /request (a client's request:
+// "ID CELL"; every request of the case is idempotent) or a POST
+// /forward (another ingress's forward).
+func answer(n ingress, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+	let body = bodyOf(r)
+	if r.Path == "/forward" {
+		let fw = route.ReadForward(body) catch {
+		case route.Malformed:
+			return text(400, "malformed forward")
+		}
+		let cell = route.Known(n.state.Get().Rt, fw.Cell) catch {
+		case route.UnknownCell:
+			return text(200, route.AnswerText(route.Declined))
+		}
+		let a = sync.With(n.lock, func() route.Answer fails os.Exit needs owner.Ownership | time.Clock | go.Foreign { try applyHeld(n, cell, fw.Id, fw.Idem) }) catch {
+		case os.Exit as e:
+			return text(500, e.Message)
+		}
+		return text(200, route.AnswerText(a))
+	}
+	let parts = strings.Fields(body)
+	if r.Path != "/request" || parts.Len() != 2 {
+		return text(400, "usage: POST /request ID CELL")
+	}
+	let cell = route.Known(n.state.Get().Rt, parts[1]) catch {
+	case route.UnknownCell as u:
+		return text(200, outcomeText(u))
+	}
+	let o = handle(n, route.Receive(parts[0], cell, "", true), 0) catch {
+	case os.Exit as e:
+		return text(500, e.Message)
+	}
+	text(200, outcomeText(o))
+}
+
+// nodeOn is fleet node STORE NAME DIR CELL...: a node of the case route.
+// It takes its lease, claims and restores each CELL, publishes its
+// address, prints "ready ADDR", serves POST /request and /forward, and
+// renews every third of its lease until it is killed.
+func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let name = owner.ParseName(args[1]) catch {
+	case Unsatisfied:
+		return fail("no node name " + args[1])
+	}
+	let store = file.New(files, args[0], 10s)
+	let peers = route.NewHTTP(store) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler(), route.Peers: peers } {
+		let h = owner.Start(name, nodeConfig) catch {
+		case owner.StillLeased:
+			return fail("\(name)'s last lease is still live")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let n = ingress{files: files, dir: args[2], state: sync.NewRef[nodeState](nodeState{H: h, Rt: route.NewRouter(try fleetCells())}), lock: sync.NewSemaphore(1)}
+		// The lease is renewed from the start, while the node claims and
+		// restores its cells too; a renewal past its own deadline fences
+		// the node (exit 3), as the renewer's end ends the node.
+		let renewer = task.Go() {
+			let mut on = true
+			for on {
+				time.Scheduler.Sleep(nodeRenewEvery)
+				try sync.With(n.lock, func() fails os.Exit needs owner.Ownership | time.Clock {
+					let s = n.state.Get()
+					n.state.Set(nodeState{..s, H: try renew(s.H)})
+				})
+				on = true
+			}
+			true
+		}
+		for c in args[3:] {
+			let cell = owner.ParseCell(c) catch {
+			case Unsatisfied:
+				return fail("no cell " + c)
+			}
+			let way = try decideClaim(n, cell)
+			io.Console.Println("serving \(cell) at epoch \(way)")
+		}
+		let l = http.Listen("127.0.0.1:0") catch {
+		case http.ListenFailed as f:
+			return fail("cannot listen: " + f.Reason)
+		}
+		route.Publish(store, name, l.Addr()) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		io.Console.Println("ready \(l.Addr())")
+		let server = task.Go() {
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign | http.Streaming { answer(n, r) })
+			true
+		}
+		let _ = try renewer.Wait()
+		let _ = server.Wait() catch {
+		case http.InvalidLimits:
+			return fail("invalid limits")
+		}
+	}
+}
+
+// decideClaim claims and restores cell at the node's start, waiting out a
+// live owner's lease, and gives the epoch.
+func decideClaim(n ingress, cell owner.Cell) int fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | go.Foreign {
+	for {
+		let claimed = try sync.With(n.lock, func() int fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
+			let s = n.state.Get()
+			let (h, ok) = owner.Serve(s.H, cell) catch {
+			case objstore.Unavailable as u:
+				return unavailable(u)
+			}
+			n.state.Set(nodeState{..s, H: h})
+			if !ok {
+				return 0
+			}
+			match h.Cells.Get(cell) {
+			case option.Some{x}:
+				n.state.Set(nodeState{H: h, Rt: route.Restored(s.Rt, cell, x.Base)})
+				try install(n, cell, x.Base)
+				x.Epoch
+			case option.None:
+				0
+			}
+		})
+		if claimed > 0 {
+			return claimed
+		}
+		time.Scheduler.Sleep(nodeRenewEvery)
+	}
+}
+
+type started { Name string, Addr string }
+
+// startNode starts a node of the case and prints its lines up to its
+// "ready ADDR", which it gives without the address (a port the kernel
+// picks).
+func startNode(dir string, name string, cells []string) (exec.Running, started) fails os.Exit needs os.Ambient | io.Console {
+	let mut args = []string{"node", dir, name, dir + "/" + name}
+	for c in cells {
+		args = args.Append(c)
+	}
+	let p = try node(args)
+	let mut addr = ""
+	for l in p.Lines() {
+		if strings.HasPrefix(l.Text, "ready ") {
+			io.Console.Println(name + ": ready")
+			addr = strings.TrimPrefix(l.Text, "ready ")
+			break
+		}
+		io.Console.Println(name + ": " + l.Text)
+	}
+	if addr == "" {
+		return fail(name + " ended before it was ready")
+	}
+	(p, started{Name: name, Addr: addr})
+}
+
+// ask sends the request id for cell to the node at addr, as a client
+// does, and gives the node's answer.
+func ask(net http.Remote, addr string, id string, cell string) string fails os.Exit {
+	let r = http.URLRequest{URL: "http://" + addr + "/request", Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: id + " " + cell}
+	let resp = net.SendURL(r) catch {
+	case http.RequestFailed as f:
+		let why = match f.Cause {
+		case http.Refused as x:
+			"refused: " + x.Reason
+		case http.Transport as x:
+			"transport: " + x.Reason
+		case http.TooLarge:
+			"too large"
+		case http.Malformed as x:
+			"malformed: " + x.Reason
+		}
+		return fail("the request \(id) to \(addr) failed: \(why)")
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return fail("the request \(id) to \(addr) was refused by the client's policy")
+	}
+	if resp.Status != 200 {
+		return fail("the request \(id) to \(addr): \(resp.Status) \(resp.Body)")
+	}
+	resp.Body
+}
+
+// routeCase is the case of three node processes on the file store in
+// dir, cells spread over them (a: c1 c2, b: c3 c4, c: c5 c6):
+//   - every node is sent a request for every cell, and each lands on the
+//     cell's owner, by a forward from the other two nodes;
+//   - a request for a cell the fleet does not have is UnknownCell;
+//   - b is killed with SIGKILL, the signal to the group of the one process
+//     this started, and its cells move: a request for c3 or c4 finds b
+//     gone (nothing accepted the connection), waits out b's lease
+//     deadline, and the ingress claims the cell from the chain;
+//   - every request of the first round is sent again with its id to the
+//     two live nodes (b's ones too) and is found applied, never applied
+//     again, and each live node is sent a new request for every cell;
+//   - at the end, each cell's chain is installed as a database of its
+//     own (its rows read back, SQLite's integrity checked), and the
+//     writes of every request id are counted in the chains, where each
+//     segment carries its write's id: exactly 1 each (the table's id
+//     is its key, so a second apply could not commit at all).
+// It waits only on events: a node's output line, an HTTP response, or a
+// process's exit; the one wait inside a node is for b's lease deadline,
+// the protocol's own event.
+//
+// Why real processes and not tasks: the claim is that a request reaches
+// its owner across processes that share only the store and the network,
+// and that an owner's death moves its cells with nothing applied twice.
+// Only processes see the store and each other as nodes do (through the
+// kernel's files and sockets, never a shared memory), and only a process
+// killed with SIGKILL loses its memory, its sockets and its renewals at a
+// moment it does not choose. The harness runs the case under its memory
+// limit, which the node processes inherit.
+func routeCase(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let (a, sa) = try startNode(dir, "a", []string{"c1", "c2"})
+	let (b, sb) = try startNode(dir, "b", []string{"c3", "c4"})
+	let (c, sc) = try startNode(dir, "c", []string{"c5", "c6"})
+	let nodes = []started{sa, sb, sc}
+	let net = http.NewNet(http.AnyOrigin, httpLimits, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+	let mut ids = []string{}
+	for cell in cellNames {
+		for s in nodes {
+			let id = cell + "-" + s.Name
+			io.Console.Println("\(id) to \(s.Name): \(try ask(net, s.Addr, id, cell))")
+			ids = ids.Append(id)
+		}
+	}
+	io.Console.Println("c9 to a: \(try ask(net, nodes[0].Addr, "c9-a", "c9"))")
+	let killed = b.Stop()
+	io.Console.Println("b: killed with SIGKILL (status \(killed))")
+	let live = []started{nodes[0], nodes[2]}
+	for cell in cellNames {
+		for s in live {
+			for old in []string{"a", "b", "c"} {
+				let id = cell + "-" + old
+				io.Console.Println("\(id) again to \(s.Name): \(try ask(net, s.Addr, id, cell))")
+			}
+			let id = cell + "-" + s.Name + "-2"
+			io.Console.Println("\(id) to \(s.Name): \(try ask(net, s.Addr, id, cell))")
+			ids = ids.Append(id)
+		}
+	}
+	let _ = a.Stop()
+	let _ = c.Stop()
+	let store = file.New(files, dir, 10s)
+	let mut counts = Map[string, int]{}
+	with context { owner.Ownership: bucket.New(store) } {
+		for name in cellNames {
+			let cell = owner.ParseCell(name) catch {
+			case Unsatisfied:
+				return fail("no cell " + name)
+			}
+			let (state, by) = cellState(cell) catch {
+			case objstore.Unavailable as u:
+				return unavailable(u)
+			}
+			let check = dir + "/check/" + name
+			local.Install(files, check, state) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			let db = local.Open(files, check) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			let (rows, ok) = local.Rows(db) catch {
+			case local.Failed as f:
+				return broken(f)
+			}
+			local.Close(db)
+			io.Console.Println("\(name): \(by), \(rows.Len()) rows, integrity \(if ok { "ok" } else { "broken" })")
+			for r in state.Ids {
+				counts = counts.Put(r, (match counts.Get(r) {
+				case option.Some{k}:
+					k
+				case option.None:
+					0
+				})+1)
+			}
+		}
+	}
+	let mut once = 0
+	for id in ids {
+		match counts.Get(id) {
+		case option.Some{k}:
+			if k == 1 {
+				once = once + 1
+			} else {
+				io.Console.Println("\(id): applied \(k) times")
+			}
+		case option.None:
+			io.Console.Println("\(id): never applied")
+		}
+	}
+	io.Console.Println("request ids applied exactly once, counted in the cells' chains: \(once) of \(ids.Len())")
+}
+
+// routeCost is fleet routecost STORE local|forward N, the cost control of
+// a routed request (README, Cost): nodes a (owning c1) and b, and n
+// requests for c1 sent to a, which serves them itself (local), or to b,
+// which forwards each to a (forward). A count is the instructions of the
+// whole run, its node processes included, of two counts' difference over
+// their difference.
+func routeCost(dir string, mode string, n int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let (a, sa) = try startNode(dir, "a", []string{"c1"})
+	let (b, sb) = try startNode(dir, "b", []string{})
+	let net = http.NewNet(http.AnyOrigin, httpLimits, http.NoRedirects) catch {
+	case http.InvalidClient, http.InvalidLimits:
+		return fail("no HTTP client")
+	}
+	let to = if mode == "local" { sa.Addr } else { sb.Addr }
+	let mut applied = 0
+	for i in 0..n {
+		let o = try ask(net, to, "w\(i)", "c1")
+		if strings.HasPrefix(o, "applied by a") {
+			applied = applied + 1
+		} else {
+			io.Console.Println("w\(i): \(o)")
+		}
+	}
+	io.Console.Println("\(mode): \(applied) of \(n) requests applied by a")
+	let _ = b.Stop()
+	let _ = a.Stop()
+}
+
+// cellState is the chain of cell's record epoch and who holds the cell.
+func cellState(cell owner.Cell) (owner.State, string) fails objstore.Unavailable needs owner.Ownership {
+	match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		(try owner.Chain(cell, 0), "no owner")
+	case owner.Present as p:
+		(try owner.Chain(cell, p.Record.Epoch), "\(p.Record.Owner)'s at epoch \(p.Record.Epoch)")
+	}
+}
