@@ -731,3 +731,27 @@ The referee of `ergo bench` ([specs/bench.md](docs/specs/bench.md); std `bench`)
 **Counted counter**: A hardware count (instructions, branches), tight on a loaded host but not exact. Judged over pairs, never held exactly.
 
 **Timed counter**: A time or a memory peak (CPU, wall, peak resident memory). Judged over pairs, never held exactly, and never by the gate.
+
+### Observability
+
+The five commands `ergo record`, `query`, `replay`, `bench` and `ps` ([native observability](docs/specs/native-backend/observability.md)).
+
+**Recording**: What one run under `ergo record` leaves in the trace store: its header (build id, source revision, inputs), its trace events, samples and counter readings on one monotonic clock, and its replay log. A failing `ergo test` case is a recording of its seed, case and schedule token.
+
+**Trace store**: The class `obs` of the content-addressed store, where recordings, experiments and replays are kept under the store's byte cap, owner-only, and read in place by `ergo query`.
+
+**Store id**: The printable name of an object in the trace store: its kind's prefix (`rec_` a recording, `exp_` an experiment, `pt_` the stops of a replay) and the start of its digest; a unique prefix names it. Not a **Handle**, which names a declaration.
+
+**Replay log**: The part of a recording that makes it repeatable: each capability call's result, each `extern c` call's results and written bytes, and the deterministic scheduler's picks.
+
+**Replay**: A run of a recorded program that reads its replay log instead of the world, so it is the same execution; one whose events leave the recording's is refused (`ReplayDiverged`).
+
+**Stop** (observability): A point of a replay where a probe compiled at a position found its condition true, with the task's stack and the frame's locals as typed Ergo values. Not a task's stop (`t.Stop()`), which is an interruption request.
+
+**Counted replay**: A replay of a build with a counter at every allocation, `dup`, `drop` and reuse site, which gives that run's exact counts per site; the normal build has none of these counters.
+
+**Observability view**: One question `ergo query` answers about a store id or an address (`causes`, `hotspots`, `allocs`, `why`, `locals`, …), as data with the commands to run next. A new question is a new view, never a new command. Not a **View** (pattern).
+
+**Experiment**: One `ergo bench` run: its two sides, its verdict per series or its refusal, and the attribution run of each side, named by an `exp_` store id.
+
+**Live read**: `ergo ps`'s reading of a running Ergo program from outside, through its runtime roots and type layouts, with no code in the program; one read stops the process once.
