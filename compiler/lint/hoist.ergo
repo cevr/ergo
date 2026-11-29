@@ -16,8 +16,9 @@ type Edit { File string, Fix Fix }
 // the edits, applied together.
 type Hoist { Name string, Dest string, Edits []Edit }
 
-// Unmoved is a group ergo fix leaves where it is, and why.
-type Unmoved { Name string, Why string }
+// Unmoved is a group ergo fix leaves where it is: its first member's name,
+// file and line, and why.
+type Unmoved { Name string, File string, Line int, Why string }
 
 // PlanHoists plans the move of each duplicate-func group of one Exact
 // hash whose destination is one package of the workspace and whose move
@@ -39,13 +40,18 @@ func PlanHoists(inp Input, ws Workspace) ([]Hoist, []Unmoved) {
 			case HoistPlanned as h:
 				moves = moves.Append(h.H)
 			case HoistRefused as r:
-				left = left.Append(Unmoved{Name: g.Members[0].d.Name, Why: r.Why})
+				left = left.Append(unmoved(ws, g, r.Why))
 			}
 		case Literals, Callees:
-			left = left.Append(Unmoved{Name: g.Members[0].d.Name, Why: "similar, not the same: never moved by ergo fix"})
+			left = left.Append(unmoved(ws, g, "similar, not the same: never moved by ergo fix"))
 		}
 	}
 	(moves, left)
+}
+
+func unmoved(ws Workspace, g Duplicate, why string) Unmoved {
+	let m = g.Members[0]
+	Unmoved{Name: m.d.Name, File: ws.Packages[m.pkg].Files[m.d.File], Line: m.d.Line, Why: why}
 }
 
 type hoistPlan = HoistPlanned{H Hoist} | HoistRefused{Why string}

@@ -7,7 +7,9 @@ import compiler/syntax
 import fs
 import fstest
 import io
+import filepath
 import json
+import maps
 import option
 import strconv
 import strings
@@ -210,6 +212,24 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 	0
 }
 
+// hoistFixes plans the duplicate-func moves over the loaded workspace and
+// gives their edits by file (cleaned absolute path); each group it leaves
+// is a remaining finding saying why.
+func hoistFixes(workDir string, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
+	let (moves, left) = lint.PlanHoists(loaded.Input, loaded.Workspace)
+	let mut out = Map[string, []lint.Fix]{}
+	for h in moves {
+		for e in h.Edits {
+			let abs = filepath.Clean(filepath.AbsFrom(workDir, e.File))
+			out[abs] = maps.GetOr(out, abs, []lint.Fix{}).Append(e.Fix)
+		}
+	}
+	for u in left {
+		*remaining = (*remaining).Append(CheckFinding{Code: "L173", File: u.File, Line: u.Line, Column: 1, Message: "duplicate-func: " + u.Name + " stays: " + u.Why})
+	}
+	out
+}
+
 func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryData fails fixExecError needs fs.Files | fs.Writes {
 	let targets = if opts.Paths.Len() == 0 && opts.StdDir != "" {
 		[]string{opts.StdDir}
@@ -322,6 +342,8 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		workDir,
 		environ,
 		glossaries,
+		lint.NeedsProgram(conf),
+		lintRuleOn(conf, "duplicate-func"),
 	) catch {
 	case driver.DiscoverError as de:
 		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}
@@ -340,10 +362,15 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		remaining = remaining.Append(d)
 	}
 	let lintRes = lint.Run(conf, loaded.Input)
-	if lintRes.Checked {
+	let hoisted = if lintRuleOn(conf, "duplicate-func") {
+		hoistFixes(workDir, loaded, &remaining)
+	} else {
+		Map[string, []lint.Fix]{}
+	}
+	if lintRes.Checked || hoisted.Len() > 0 {
 		let mut fixesByRel = Map[string, []lint.Fix]{}
 		for f in lintRes.Findings {
-			if f.HasFix && f.File != "" {
+			if lintRes.Checked && f.HasFix && f.File != "" {
 				let prevList = match fixesByRel.Get(f.File) {
 				case option.Some{Value: xs}:
 					xs
@@ -359,21 +386,19 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 			let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
 			for fp in driver.PackageFiles(store, uid) {
 				let rel = lintFileRelPath(workDir, modDir, fp)
-				match fixesByRel.Get(rel) {
-				case option.Some{Value: fixes}:
-					if fixes.Len() > 0 {
-						let cur = try readFixFile(fp)
-						let patched = lint.ApplyFixes(cur, fixes)
-						let formatted = fix.FormatIfOrigValid(displayCheckPath(workDir, fp), cur, patched)
-						if formatted != cur {
-							let disp = displayCheckPath(workDir, fp)
-							linted = linted.Append(fixChangeItem{File: disp, Note: fixes[0].Rule})
-							if write {
-								try writeFixFile(fp, formatted)
-							}
+				let moved = maps.GetOr(hoisted, filepath.Clean(fp), []lint.Fix{})
+				let fixes = maps.GetOr(fixesByRel, rel, []lint.Fix{}).Concat(moved)
+				if fixes.Len() > 0 {
+					let cur = try readFixFile(fp)
+					let patched = lint.ApplyFixes(cur, fixes)
+					let formatted = fix.FormatIfOrigValid(displayCheckPath(workDir, fp), cur, patched)
+					if formatted != cur {
+						let disp = displayCheckPath(workDir, fp)
+						linted = linted.Append(fixChangeItem{File: disp, Note: fixes[0].Rule})
+						if write {
+							try writeFixFile(fp, formatted)
 						}
 					}
-				case option.None:
 				}
 			}
 		}
@@ -788,6 +813,28 @@ law FixOptionsRejectConflictingPreview(asJSON bool) {
 	}
 	let _ = failed
 	false
+}
+
+// Plain ergo fix moves a duplicate whose destination is one package: the
+// destination declares it once, each copy's package calls it there.
+test FixCmdHoistsTheExactDuplicate {
+	let mem = duplicatesWorkspace()
+	let rec = io.NewRecorder()
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
+		RunFix([]string{}, "/ws", []string{})
+	}
+	assert code == 0
+	let read = func(path string) string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+		}
+	}
+	assert strings.Contains(read("/ws/app/app.ergo"), "func Total(xs []Item) int {")
+	assert read("/ws/a/a.ergo") == "import m/app\n\nfunc Sum(xs []app.Item) int { app.Total(xs) }\n"
+	assert read("/ws/b/b.ergo") == "import m/app\n\nfunc Count(xs []app.Item) int { app.Total(xs) }\n"
 }
 
 test FixCmdCheckAndWriteAndComments {

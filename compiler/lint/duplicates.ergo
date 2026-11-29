@@ -395,6 +395,35 @@ func CountDuplicates(gs []Duplicate) DuplicateCounts {
 	c
 }
 
+// DuplicateCountsOf counts the groups behind a run's duplicate-func
+// findings, a group being its members' places (a finding and its related
+// copies); a suppressed finding does not count.
+func DuplicateCountsOf(fs []Finding) DuplicateCounts {
+	let mut seen = Map[string, bool]{}
+	let mut c = DuplicateCounts{Exact: 0, Similar: 0}
+	for f in fs {
+		if f.Rule != "duplicate-func" {
+			continue
+		}
+		let mut places = []string{"\(f.File):\(f.Offset)"}
+		for r in f.Related {
+			places = places.Append("\(r.File):\(r.Offset)")
+		}
+		let hint = f.Severity == SeverityHint
+		let key = "\(hint) " + strings.Join(slices.Sort(places), " ")
+		if seen.Get(key) != option.None {
+			continue
+		}
+		seen[key] = true
+		if hint {
+			c.Similar += 1
+		} else {
+			c.Exact += 1
+		}
+	}
+	c
+}
+
 // Ratchet is the counts a ratchet file records for each set of linted
 // paths, one line "PATHS exact N similar M" each, PATHS joined by commas.
 type Ratchet { Lines Map[string, DuplicateCounts] }
@@ -562,6 +591,8 @@ test DuplicateFuncsReportTiersAndDestinations {
 	assert slices.All(out, func(f Finding) bool { (f.Severity == SeverityHint) == (strings.HasPrefix(f.Message, "label ") || strings.HasPrefix(f.Message, "run ")) })
 	let counts = CountDuplicates(DuplicateGroups(inp, ws))
 	assert counts.Exact == 2 && counts.Similar == 2
+	let seen = DuplicateCountsOf(out)
+	assert seen.Exact == 2 && seen.Similar == 2
 	let conf = Configure(Config{..DefaultConfig(), Rules: Map[string, Setting]{"duplicate-func": Setting{Severity: SeverityWarning, HasSeverity: true, HasOptions: false, Options: JNull}}}, []string{}, Map[string, string]{}) catch {
 	case BadConfig:
 		assert false
