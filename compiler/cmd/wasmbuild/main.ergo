@@ -1,0 +1,58 @@
+// wasmbuild builds one import-free Ergo file to a WASM32 module on the
+// WASM route (compiler/wasmlower: compiler/nativelower's checked package,
+// lowered to WebAssembly), runnable by any WASI preview 1 host.
+//
+//	wasmbuild -o OUT.wasm FILE.ergo
+//	wasmbuild -o OUT.wasm -runtime
+//
+// -runtime writes the heap runtime alone (wasmlower.Runtime), to measure
+// or inspect it.
+//
+// Exit status: 0 written, 1 a read or write failed or the route refused
+// the program (the refusal names the construct), 2 usage.
+
+import compiler/nativelower
+import compiler/objfmt/wasm
+import compiler/wasmlower
+import fs
+import os
+
+func usage() os.Exit {
+	os.Exit{Code: 2, Message: "usage: wasmbuild -o OUT.wasm FILE.ergo | wasmbuild -o OUT.wasm -runtime"}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost() } {
+		let args = os.Process.Args()
+		if args.Len() == 3 && args[0] == "-o" && args[2] == "-runtime" {
+			let rt = wasmlower.Runtime(uint32(32768)) catch {
+			case wasm.WasmError as e:
+				return os.Exit{Code: 1, Message: "wasmbuild: runtime: \(e.Kind) \(e.Detail)"}
+			}
+			let bin = wasm.Emit(rt) catch {
+			case wasm.WasmError as e:
+				return os.Exit{Code: 1, Message: "wasmbuild: runtime: \(e.Kind) \(e.Detail)"}
+			}
+			fs.Writes.WriteFile(args[1], bin.Text()) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return os.Exit{Code: 1, Message: "wasmbuild: cannot write \(args[1])"}
+			}
+			return
+		}
+		if args.Len() != 3 || args[0] != "-o" {
+			return usage()
+		}
+		let src = fs.Files.ReadFile(args[2]) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "wasmbuild: cannot read \(args[2])"}
+		}
+		let bin = wasmlower.Build("main", args[2], src) catch {
+		case nativelower.NotLowered as n:
+			return os.Exit{Code: 1, Message: "wasmbuild: " + n.Stage + " " + n.Kind + ": " + n.Why}
+		}
+		fs.Writes.WriteFile(args[1], bin.Text()) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "wasmbuild: cannot write \(args[1])"}
+		}
+	}
+}

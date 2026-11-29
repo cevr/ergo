@@ -1,0 +1,58 @@
+import compiler/nativelower/agree
+import strings
+
+// DivDefectText is the report of an integer division or remainder by
+// zero: the first line the Go route writes to stderr (Go's runtime,
+// runtime/panic.go divideError, under runtime/v1's "panic: " report).
+let DivDefectText = "panic: runtime error: integer divide by zero\n"
+
+// IndexDefectHead, IndexDefectLength and IndexDefectTail are the report
+// of an index i outside a length n, written head, i, length, n, tail (Go's
+// runtime/error.go boundsError: "index out of range [i] with length n");
+// a negative i is written head, i, IndexDefectNegTail, with no length.
+let IndexDefectHead = "panic: runtime error: index out of range ["
+
+let IndexDefectLength = "] with length "
+
+let IndexDefectTail = "\n"
+
+let IndexDefectNegTail = "]\n"
+
+// OOMDefectText is the report of an allocation the heap cannot hold, Go's
+// runtime/malloc.go "fatal error: runtime: out of memory".
+let OOMDefectText = "fatal error: runtime: out of memory\n"
+
+func evalDefect(body string) string {
+	let r = agree.Eval("func Main(argc int) int {\n" + body + "}\n", "int")
+	if !r.Defect {
+		return ""
+	}
+	let at = strings.Index(r.Text, ": ")
+	"panic: " + r.Text[at+2:r.Text.Len()] + "\n"
+}
+
+// DefectTextsAreTheGoRoutes: the division report and the report of an
+// index at or past the length are what the Go route reports for the
+// smallest program that raises each, as compiler/eval (held equal to the
+// Go route by TestNativeAgreesWithGoRoute) reports it. A negative index
+// and OOMDefectText are cited from Go's runtime alone: compiler/eval
+// writes a length after a negative index, and no small program runs out
+// of memory.
+law DefectTextsAreTheGoRoutes(i uint8) {
+	let n = int(i % 7)
+	let k = n + int(i/7%5)
+	let div = evalDefect("\tlet z = argc - 1\n\targc / z\n")
+	let idx = evalDefect("\tlet xs = []int{\(slicesOf(n))}\n\txs[argc + \(k - 1)]\n")
+	div == DivDefectText && idx == IndexDefectHead + "\(k)" + IndexDefectLength + "\(n)" + IndexDefectTail
+}
+
+func slicesOf(n int) string {
+	let mut b = strings.NewBuilder()
+	for j in 0..n {
+		if j > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("\(j)")
+	}
+	b.String()
+}
