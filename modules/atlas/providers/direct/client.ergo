@@ -70,6 +70,7 @@ type DirectClient {
 	lastFailure sync.Ref[option.Option[llm.Failure]],
 	activeTurn  sync.Ref[bool],
 	usages      sync.Ref[[]meter.ProviderUsage],
+	cache       CachePolicy,
 } implements DirectProvider, llm.Model, adapter.Adapter
 
 func validateDirectClientSetup(spec DirectClientSpec) (EndpointPolicy, DirectAdapter) fails DirectProviderError {
@@ -113,6 +114,7 @@ func NewDirectClientWithNet(spec DirectClientSpec, net http.Net) DirectClient fa
 		lastFailure: sync.NewRef[option.Option[llm.Failure]](option.None),
 		activeTurn:  sync.NewRef[bool](false),
 		usages:      sync.NewRef([]meter.ProviderUsage{}),
+		cache:       AnthropicCachePolicy(),
 	}
 }
 
@@ -221,7 +223,7 @@ func encodeProviderRequestBody(c DirectClient, r llm.Request, mode WireMode) str
 	case adapter.CodexDirect:
 		try BuildCodexRequest(c.policy, c.model, r)
 	case adapter.AnthropicDirect:
-		try BuildAnthropicRequest(c.policy, c.model, r, mode)
+		try BuildAnthropicRequest(c.policy, c.cache, c.model, r, mode)
 	case adapter.OpenCodeConsoleDirect, adapter.OpenCodeGoDirect:
 		try BuildOpenAIChatRequest(c.policy, c.model, r, mode)
 	case adapter.AntigravityDirect, adapter.ClaudeMeta, adapter.CodexMeta, adapter.AntigravityMeta, adapter.GenericAcpMeta, adapter.PaneFallbackMeta:
@@ -756,6 +758,17 @@ func orchestratorOf(tc tools.ToolContext) string {
 
 // RunAdmittedDirectAgentTurn performs pinned pool admission, runs RunDirectAgentTurn, settles pool spend or holds, and records the run's meter lines in store, a failed run's too (its failed turn unreported), so no caller can leave a turn unmetered.
 func RunAdmittedDirectAgentTurn(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let choice = SessionCacheChoice(store, c.cache, string(spec.SessionID)) catch {
+	case memory.StoreFailed as f:
+		CacheChoice{TTL: c.cache.DefaultTTL, CostPermille: 0, Gaps: 0, Why: "the ledger's gaps cannot be read (\(f.Reason)): the declared default"}
+	}
+	try runAdmitted(ClientCache(c, choice), store, spec, poolState, initTools, steers)
+}
+
+// ClientCache is c asking for choice's cache lifetime.
+func ClientCache(c DirectClient, choice CacheChoice) DirectClient { DirectClient{..c, cache: WithTTL(c.cache, choice.TTL)} }
+
+func runAdmitted(c DirectClient, store memory.Store, spec DirectLoopRunSpec, poolState PoolStateSnapshot, initTools tools.ToolState, steers queue.ThreadQueue) AdmittedLoopOutcome fails DirectProviderError needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let adm = try AdmitPinnedSessionTurn(PinnedAdmissionSpec{
 		ThreadID:         spec.ThreadID,
 		StartID:          string(spec.ThreadID) + "-" + string(spec.SessionID),

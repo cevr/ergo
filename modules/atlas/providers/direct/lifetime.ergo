@@ -1,0 +1,122 @@
+import cmp
+import github.com/cevr/ergo/modules/atlas/memory
+import slices
+
+// CacheLifetime is one prompt-cache lifetime a provider offers: the ttl the wire names it by, how long an entry lives, and what writing a token into it costs, per 1000 uncached input tokens.
+type CacheLifetime {
+	TTL           string,
+	WindowMs      int,
+	WritePermille int,
+}
+
+// CacheChoice is the lifetime picked for a session's next turns, the input-equivalents (per 1000 tokens of its cached prefix, summed over the gaps) that lifetime would have cost on the session's recorded gaps, how many gaps it was picked from, and why.
+type CacheChoice {
+	TTL          string,
+	CostPermille int,
+	Gaps         int,
+	Why          string,
+}
+
+func lifetimeCost(p CachePolicy, l CacheLifetime, sorted []int) int {
+	let mut lo = 0
+	let mut hi = sorted.Len()
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if sorted[mid] <= l.WindowMs {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	lo*p.ReadPermille + (sorted.Len()-lo)*l.WritePermille
+}
+
+// ChooseTTL picks, from the lifetimes p declares, the one that costs the fewest input-equivalents on gaps, the times between a session's turns: a turn after a gap within the window reads the cached prefix at p's read price, one after a longer gap writes it again at the lifetime's write price. A tie goes to the cheaper write, since every turn also writes what it adds at that price. With fewer than p.MinGaps gaps, a session's first turns, it is p's declared default.
+func ChooseTTL(p CachePolicy, gaps []int) CacheChoice {
+	if gaps.Len() < p.MinGaps || p.Lifetimes.Len() == 0 {
+		return CacheChoice{TTL: p.DefaultTTL, CostPermille: 0, Gaps: gaps.Len(), Why: "\(gaps.Len()) gaps recorded, fewer than the \(p.MinGaps) a choice needs: the declared default"}
+	}
+	let mut sorted = []int{}
+	for _, g in gaps {
+		sorted = sorted.Append(g)
+	}
+	let ordered = slices.SortFunc(sorted, func(a int, b int) int { cmp.Compare(a, b) })
+	let mut best = p.Lifetimes[0]
+	let mut bestCost = lifetimeCost(p, best, ordered)
+	for _, l in p.Lifetimes {
+		let c = lifetimeCost(p, l, ordered)
+		if c < bestCost || (c == bestCost && l.WritePermille < best.WritePermille) {
+			best = l
+			bestCost = c
+		}
+	}
+	CacheChoice{TTL: best.TTL, CostPermille: bestCost, Gaps: gaps.Len(), Why: "the cheapest of \(p.Lifetimes.Len()) lifetimes on \(gaps.Len()) recorded gaps"}
+}
+
+// SessionGaps is the gaps between turns the meter lines entries record, in the order they were recorded; a turn whose gap was not reported has none.
+func SessionGaps(entries []memory.MeterEntry) []int {
+	let mut out = []int{}
+	for _, e in entries {
+		match e {
+		case memory.TurnMeterRecord as t:
+			match t.GapMs {
+			case memory.MeterReported as g:
+				out = out.Append(g.N)
+			case memory.MeterUnreported:
+			}
+		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		}
+	}
+	out
+}
+
+// SessionCacheChoice is the lifetime p picks for session's next turns from the gaps between its turns the ledger records.
+func SessionCacheChoice(store memory.Store, p CachePolicy, session string) CacheChoice fails memory.StoreFailed {
+	ChooseTTL(p, SessionGaps(try store.GetMeterLines(memory.MeterFilter{Unit: "", Session: session})))
+}
+
+func referenceChoice(p CachePolicy, gaps []int) CacheChoice {
+	if gaps.Len() < p.MinGaps {
+		return CacheChoice{TTL: p.DefaultTTL, CostPermille: 0, Gaps: gaps.Len(), Why: ""}
+	}
+	let mut best = -1
+	let mut bestTTL = ""
+	let mut bestWrite = 0
+	for _, l in p.Lifetimes {
+		let mut cost = 0
+		for _, g in gaps {
+			cost = cost + if g > l.WindowMs { l.WritePermille } else { p.ReadPermille }
+		}
+		if best < 0 || cost < best || (cost == best && l.WritePermille < bestWrite) {
+			best = cost
+			bestTTL = l.TTL
+			bestWrite = l.WritePermille
+		}
+	}
+	CacheChoice{TTL: bestTTL, CostPermille: best, Gaps: gaps.Len(), Why: ""}
+}
+
+func seededGaps(x int) []int {
+	let edges = []int{1000, 60000, 299999, 300000, 300001, 755000, 1800000, 3599999, 3600000, 3600001, 7200000}
+	let mut out = []int{}
+	let mut i = 0
+	let n = x % 13
+	let bias = (x / 13) % 4
+	for i < n {
+		let k = (x*(i+7) + i*i*31) % 97
+		let g = if k%3 == 0 { edges[(k/3)%edges.Len()] } else if bias == 0 { 1000 + (k*4513)%300000 } else if bias == 1 { 280000 + (k*9173)%800000 } else { (k * 77777) % 5000000 }
+		out = out.Append(g)
+		i = i + 1
+	}
+	out
+}
+
+// ChoiceMinimisesInputEquivalents: on seeded gap streams (gaps on and either side of each window, short, long and mixed sessions), the lifetime ChooseTTL picks for the Anthropic policy, and what it says that costs, are a brute-force count's over every declared lifetime and gap; fewer gaps than the policy needs give its default.
+law ChoiceMinimisesInputEquivalents(seed int) {
+	let x = ((seed % 1000000) + 1000000) % 1000000
+	let p = AnthropicCachePolicy()
+	let gaps = seededGaps(x)
+	let got = ChooseTTL(p, gaps)
+	let want = referenceChoice(p, gaps)
+	got.TTL == want.TTL && got.CostPermille == want.CostPermille && got.Gaps == gaps.Len()
+}
