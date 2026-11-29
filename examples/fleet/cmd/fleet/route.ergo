@@ -115,7 +115,7 @@ func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.C
 				continue
 			case route.OpenFile as o:
 				try dropEvicted(pool, o.Evict)
-				let db = local.Open(files, dir + "/" + string(x.Cell)) catch {
+				let db = local.Open(files, dir+"/"+string(x.Cell)) catch {
 				case local.Failed as f:
 					try x.Reply.Push(dbFailed{Reason: f.Reason})
 					continue
