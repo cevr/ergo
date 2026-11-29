@@ -1545,10 +1545,6 @@
     "TestStdSnapshotRestoresDeferredRows": 0.02,
     "TestUserExportCarriesGoImports": 4.65
   },
-  "ergo.local/prototype/internal/sketch/derive": {
-    "TestPatternGrammar": 1.43,
-    "TestPatternShapes": 0.64
-  },
   "ergo.local/prototype/internal/sketch/eval": {
     "TestEvalAgreesWithReference": 0.21,
     "TestRunRefusesAnAbsentFootprint": 0,
@@ -2052,15 +2048,6 @@
   },
   "ergo.local/prototype/internal/sketch/machinegraph": {
     "TestGraphMatchesTheModel": 0.08
-  },
-  "ergo.local/prototype/internal/sketch/regexpplan": {
-    "TestBudgetsAndIdentity": 0.03,
-    "TestConstructionRejectsCorruption": 0.54,
-    "TestEmittedDriversAgree": 0.78,
-    "TestEmittedSlotDriversAgree": 1.97,
-    "TestFindIsLinear": 0,
-    "TestSlotDriverAgrees": 1.34,
-    "TestTaggedConstructionAgrees": 1.26
   },
   "ergo.local/prototype/internal/sketch/std/gostd": {
     "TestObserveOpensTheBinding": 0.01
