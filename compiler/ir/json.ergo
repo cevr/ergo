@@ -437,7 +437,7 @@ law WriteZeroesUnslottedFields(line uint32) {
 		}
 	}
 	body.Kind[0] = uint8(cont)
-	let fn = Func{Name: 0, Pos: Pos{File: 0, Line: 1, Col: 1}, End: Pos{File: 0, Line: 2, Col: 1}, Locals: []Local{}, Body: body}
+	let fn = Func{Name: 0, Pos: Pos{File: 0, Line: 1, Col: 1}, End: Pos{File: 0, Line: 2, Col: 1}, Formals: []Local{}, Locals: []Local{}, Body: body}
 	let file = File{V: 1, Files: []string{}, FilesNil: false, Funcs: []Func{fn}, FuncsNil: false, Shared: []string{}, Strs: []string{""}}
 	let empty = File{V: 0, Files: []string{}, FilesNil: true, Funcs: []Func{}, FuncsNil: false, Shared: []string{}, Strs: []string{""}}
 	let a = Write(file) catch {

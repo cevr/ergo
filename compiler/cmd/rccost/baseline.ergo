@@ -1,0 +1,246 @@
+import compiler/perceus
+
+// Scoped is the scoped baseline of a Program before Perceus: the dup and
+// drop a scheme without ownership facts emits, statically, as a C++
+// shared_ptr or Swift without its optimizer would.
+type Scoped { Dups int, Drops int }
+
+func counted(p perceus.Program, v uint32) bool {
+	v != perceus.NoID && int(v) < perceus.NumValues(p) && perceus.IsRCManagedKind(p.ValKind[int(v)])
+}
+
+func countedIn(p perceus.Program, vs []uint32) int {
+	let mut n = 0
+	for v in vs {
+		if counted(p, v) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func isExit(p perceus.Program, b int) bool {
+	let blk = perceus.BlockAt(p, uint32(b))
+	blk.InstLen > uint32(0) && p.InstOp[int(blk.InstStart+blk.InstLen)-1] == perceus.OpReturn
+}
+
+func succs(p perceus.Program, b int) []uint32 {
+	[]uint32{p.BlockSucc0[b], p.BlockSucc1[b], p.BlockUnwindSucc[b]}
+}
+
+// exitsFrom is the number of exit blocks (ending in a return) reachable
+// from block b, b included.
+func exitsFrom(p perceus.Program, b int) int {
+	let mut seen = []bool{}
+	for _ in 0..perceus.NumBlocks(p) {
+		seen = seen.Append(false)
+	}
+	let mut work = []int{b}
+	seen[b] = true
+	let mut n = 0
+	for work.Len() > 0 {
+		let x = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		if isExit(p, x) {
+			n = n + 1
+		}
+		for s in succs(p, x) {
+			if s != perceus.NoID && int(s) < seen.Len() && !seen[int(s)] {
+				seen[int(s)] = true
+				work = work.Append(int(s))
+			}
+		}
+	}
+	n
+}
+
+// Baseline is the scoped baseline of p, over its reachable blocks: a dup
+// at every copy of a counted value (an argument of a call or a return, a
+// stored value, an edge argument, a field read or a use that defines a
+// value) and, for every counted binding (a parameter, a block parameter,
+// an instruction's result), a drop at every exit of its scope, the scope
+// being the function: each return block reachable from its definition.
+func Baseline(p perceus.Program) Scoped {
+	let reach = perceus.ComputeReachable(p)
+	let mut dups = 0
+	let mut drops = countedIn(p, p.Params) * exitsFrom(p, int(p.Entry))
+	for b in 0..perceus.NumBlocks(p) {
+		if !reach[b] {
+			continue
+		}
+		let mut defs = countedIn(p, perceus.BlockParams(p, uint32(b)))
+		dups = dups + countedIn(p, perceus.Succ0Args(p, uint32(b))) + countedIn(p, perceus.Succ1Args(p, uint32(b))) + countedIn(p, perceus.UnwindArgs(p, uint32(b)))
+		let blk = perceus.BlockAt(p, uint32(b))
+		for k in int(blk.InstStart)..int(blk.InstStart+blk.InstLen) {
+			let ins = perceus.InstAt(p, uint32(k))
+			if ins.Op == perceus.OpCall || ins.Op == perceus.OpReturn {
+				dups = dups + countedIn(p, perceus.InstArgs(p, uint32(k)))
+			} else if ins.Op == perceus.OpStore {
+				dups = dups + countedIn(p, []uint32{ins.Arg1})
+			} else if ins.Op == perceus.OpFieldRead || ins.Op == perceus.OpUse {
+				dups = dups + countedIn(p, []uint32{ins.Dst})
+			}
+			if counted(p, ins.Dst) {
+				defs = defs + 1
+			}
+		}
+		if defs > 0 {
+			drops = drops + defs*exitsFrom(p, b)
+		}
+	}
+	Scoped{Dups: dups, Drops: drops}
+}
+
+// Allocs is the number of allocation sites in p's reachable blocks.
+func Allocs(p perceus.Program) int {
+	let reach = perceus.ComputeReachable(p)
+	let mut n = 0
+	for b in 0..perceus.NumBlocks(p) {
+		if !reach[b] {
+			continue
+		}
+		let blk = perceus.BlockAt(p, uint32(b))
+		for k in int(blk.InstStart)..int(blk.InstStart+blk.InstLen) {
+			if p.InstOp[k] == perceus.OpAlloc {
+				n = n + 1
+			}
+		}
+	}
+	n
+}
+
+type draw { s uint64 }
+
+func pick(g mut draw, n int) int {
+	g.s = g.s ^ (g.s << uint64(13))
+	g.s = g.s ^ (g.s >> uint64(7))
+	g.s = g.s ^ (g.s << uint64(17))
+	int((g.s >> uint64(11)) % uint64(n))
+}
+
+func kindOf(g mut draw) perceus.ValueSpec {
+	let k = []uint8{perceus.ValScalar, perceus.ValRC, perceus.ValOwn, perceus.ValImmortal}[pick(g, 4)]
+	perceus.ValueSpec{Kind: k, TypeTag: uint32(7), Size: if k == perceus.ValScalar { uint32(0) } else { uint32(16) }}
+}
+
+func rc(spec perceus.ValueSpec) bool {
+	perceus.IsRCManagedKind(spec.Kind)
+}
+
+// model is a drawn Program and the scoped counts its drawing expects.
+type model { p perceus.Program, dups int, drops int }
+
+// fill draws one to three values in block blk, then copies of them:
+// expected dups and the number of counted definitions it made.
+func fill(g mut draw, b mut perceus.Builder, blk uint32, have mut []uint32, haveRC mut []bool) (int, int) {
+	let mut dups = 0
+	let mut defs = 0
+	for _ in 0..1+pick(g, 3) {
+		let spec = kindOf(g)
+		let v = if spec.Kind == perceus.ValImmortal {
+			perceus.EmitImmortal(b, blk, uint32(7))
+		} else if spec.Kind == perceus.ValScalar {
+			perceus.EmitConstScalar(b, blk, uint32(1))
+		} else {
+			perceus.EmitAlloc(b, blk, spec)
+		}
+		*have = (*have).Append(v)
+		*haveRC = (*haveRC).Append(rc(spec))
+		if rc(spec) {
+			defs = defs + 1
+		}
+	}
+	for _ in 0..pick(g, 4) {
+		let i = pick(g, (*have).Len())
+		let v = (*have)[i]
+		let c = pick(g, 3)
+		if c == 0 {
+			let spec = kindOf(g)
+			let _ = perceus.EmitCall(b, blk, perceus.CallSpec{Args: []uint32{v}, DstSpec: spec, Escapes: false, MayFail: false, HasDst: true})
+			if (*haveRC)[i] {
+				dups = dups + 1
+			}
+			if rc(spec) && spec.Kind != perceus.ValImmortal {
+				defs = defs + 1
+			}
+		} else if c == 1 {
+			let spec = kindOf(g)
+			let _ = perceus.EmitFieldRead(b, blk, perceus.FieldAccess{Base: v, Field: uint32(0), DstSpec: spec})
+			if rc(spec) {
+				dups = dups + 1
+				defs = defs + 1
+			}
+		} else {
+			let base = perceus.EmitAlloc(b, blk, perceus.ValueSpec{Kind: perceus.ValRC, TypeTag: uint32(8), Size: uint32(16)})
+			perceus.EmitStore(b, blk, perceus.StoreSpec{Base: base, Field: uint32(0), Val: v})
+			defs = defs + 1
+			if (*haveRC)[i] {
+				dups = dups + 1
+			}
+		}
+	}
+	(dups, defs)
+}
+
+// drawModel draws a diamond: entry, two arms (the first may return early),
+// a join with one block parameter that returns, and a block no edge
+// reaches whose copies count for nothing.
+func drawModel(seed uint32) model {
+	let mut g = draw{s: (uint64(seed) << uint64(1)) | uint64(1)}
+	let mut b = perceus.NewBuilder()
+	let pspec = kindOf(&g)
+	let param = perceus.AddParam(&b, pspec)
+	let entry = perceus.NewBlock(&b, perceus.BlockEntry)
+	let armA = perceus.NewBlock(&b, perceus.BlockNormal)
+	let armB = perceus.NewBlock(&b, perceus.BlockNormal)
+	let join = perceus.NewBlock(&b, perceus.BlockExit)
+	let dead = perceus.NewBlock(&b, perceus.BlockExit)
+	let early = pick(&g, 2) == 0
+	let jspec = kindOf(&g)
+	let jparam = perceus.AddBlockParam(&b, join, jspec)
+	let mut have = []uint32{param}
+	let mut haveRC = []bool{rc(pspec)}
+	let (d0, f0) = fill(&g, &b, entry, &have, &haveRC)
+	let cond = perceus.EmitConstScalar(&b, entry, uint32(1))
+	perceus.EmitCondBr(&b, entry, cond, perceus.BranchTarget{Block: armA, Args: []uint32{}}, perceus.BranchTarget{Block: armB, Args: []uint32{}})
+	let mut haveA = have
+	let mut haveARC = haveRC
+	let (dA, fA) = fill(&g, &b, armA, &haveA, &haveARC)
+	let mut dupA = dA
+	if early {
+		perceus.EmitReturn(&b, armA, []uint32{haveA[haveA.Len()-1]})
+		dupA = dupA + if haveARC[haveA.Len()-1] { 1 } else { 0 }
+	} else {
+		let a = perceus.EmitAlloc(&b, armA, jspec)
+		perceus.EmitBr(&b, armA, perceus.BranchTarget{Block: join, Args: []uint32{a}})
+	}
+	let mut haveB = have
+	let mut haveBRC = haveRC
+	let (dB, fB) = fill(&g, &b, armB, &haveB, &haveBRC)
+	let bv = perceus.EmitAlloc(&b, armB, jspec)
+	perceus.EmitBr(&b, armB, perceus.BranchTarget{Block: join, Args: []uint32{bv}})
+	perceus.EmitReturn(&b, join, []uint32{jparam})
+	let mut haveD = []uint32{param}
+	let mut haveDRC = []bool{rc(pspec)}
+	let _ = fill(&g, &b, dead, &haveD, &haveDRC)
+	perceus.EmitReturn(&b, dead, []uint32{param})
+	let j = if rc(jspec) { 1 } else { 0 }
+	// Exits reachable: from the entry two (join, and the early arm when
+	// it returns), from either arm one, from the join one.
+	let fromEntry = if early { 2 } else { 1 }
+	let pdef = if rc(pspec) { 1 } else { 0 }
+	let armAJoin = if early { 0 } else { j }
+	let dups = d0 + dupA + armAJoin + dB + j + j
+	let drops = (pdef+f0)*fromEntry + (fA + armAJoin) + (fB + j) + j
+	model{p: perceus.BuildProgram(b), dups: dups, drops: drops}
+}
+
+// ScopedBaselineCountsEveryCopyAndExit: on a drawn diamond whose expected
+// counts the drawing keeps, Baseline counts a dup at each copy of a
+// counted value (scalars and immortals free, an unreachable block
+// nothing) and each counted binding's drop once per exit it reaches.
+law ScopedBaselineCountsEveryCopyAndExit(seed uint32) {
+	let m = drawModel(seed)
+	let got = Baseline(m.p)
+	got.Dups == m.dups && got.Drops == m.drops
+}

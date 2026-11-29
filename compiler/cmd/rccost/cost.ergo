@@ -1,0 +1,172 @@
+import compiler/ir
+import compiler/perceus
+import maps
+import option
+import slices
+import strings
+
+// Cost is one package's static RC count (or the total of several): its
+// functions, how many compiler/perceus lowered and refused (Kinds: the
+// refused IR kind, or the reason for a whole function, and how many), the
+// functions compiler/lower stopped at (Stops: their causes), and over the
+// lowered functions the allocation sites, the dup and drop LowerProgram
+// emitted, its reuse pairs and arena promotions, and the scoped
+// baseline's dup and drop.
+type Cost {
+	Path      string,
+	Funcs     int,
+	Lowered   int,
+	Refused   int,
+	Stopped   int,
+	Allocs    int,
+	Dups      int,
+	Drops     int,
+	Reuses    int,
+	Arena     int,
+	BaseDups  int,
+	BaseDrops int,
+	Kinds     Map[string, int],
+	Stops     Map[string, int],
+}
+
+// NewCost is the empty count of path.
+func NewCost(path string) Cost {
+	Cost{Path: path, Funcs: 0, Lowered: 0, Refused: 0, Stopped: 0, Allocs: 0, Dups: 0, Drops: 0, Reuses: 0, Arena: 0, BaseDups: 0, BaseDrops: 0, Kinds: Map[string, int]{}, Stops: Map[string, int]{}}
+}
+
+func count(m Map[string, int], k string) int {
+	match m.Get(k) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		0
+	}
+}
+
+func tallyN(m mut Map[string, int], k string, n int) {
+	let was = count(*m, k)
+	(*m)[k] = was + n
+}
+
+// Tally counts one more k in m.
+func Tally(m mut Map[string, int], k string) { tallyN(m, k, 1) }
+
+// StopCause is a reason with its digit runs read as N, at most 72 bytes,
+// so that one cause of many sizes is one line.
+func StopCause(why string) string {
+	let mut b = strings.NewBuilder()
+	let mut digits = false
+	for i in 0..why.Len() {
+		let r = why[i]
+		if r >= '0' && r <= '9' {
+			if !digits {
+				b.WriteString("N")
+			}
+			digits = true
+			continue
+		}
+		digits = false
+		b.WriteByte(r)
+	}
+	let s = b.String()
+	if s.Len() > 72 { s[0:72] } else { s }
+}
+
+// CountFunc adds function fn of file to c: lowered
+// by perceus.FromIR and perceus.LowerProgram, or refused under its kind.
+func CountFunc(c mut Cost, file ir.File, fn int) {
+	c.Funcs = c.Funcs + 1
+	let p = perceus.FromIR(file, fn) catch {
+	case perceus.NotLowered as e:
+		c.Refused = c.Refused + 1
+		Tally(&c.Kinds, if e.Kind == "" { "function: " + StopCause(e.Why) } else { e.Kind })
+		return
+	}
+	let res = perceus.LowerProgram(p) catch {
+	case perceus.InvalidCFG as e:
+		c.Refused = c.Refused + 1
+		Tally(&c.Kinds, "invalid-cfg: "+StopCause(e.Message))
+		return
+	}
+	let base = Baseline(p)
+	c.Lowered = c.Lowered + 1
+	c.Allocs = c.Allocs + Allocs(p)
+	c.Dups = c.Dups + res.Stats.DupsInserted
+	c.Drops = c.Drops + res.Stats.DropsInserted
+	c.Reuses = c.Reuses + res.Stats.ReusesPaired
+	c.Arena = c.Arena + res.Stats.ArenaPromotedCount
+	c.BaseDups = c.BaseDups + base.Dups
+	c.BaseDrops = c.BaseDrops + base.Drops
+}
+
+// Add adds x's counts to c.
+func Add(c mut Cost, x Cost) {
+	c.Funcs = c.Funcs + x.Funcs
+	c.Lowered = c.Lowered + x.Lowered
+	c.Refused = c.Refused + x.Refused
+	c.Stopped = c.Stopped + x.Stopped
+	c.Allocs = c.Allocs + x.Allocs
+	c.Dups = c.Dups + x.Dups
+	c.Drops = c.Drops + x.Drops
+	c.Reuses = c.Reuses + x.Reuses
+	c.Arena = c.Arena + x.Arena
+	c.BaseDups = c.BaseDups + x.BaseDups
+	c.BaseDrops = c.BaseDrops + x.BaseDrops
+	for k in maps.Keys(x.Kinds) {
+		tallyN(&c.Kinds, k, count(x.Kinds, k))
+	}
+	for k in maps.Keys(x.Stops) {
+		tallyN(&c.Stops, k, count(x.Stops, k))
+	}
+}
+
+let columns = []string{"funcs", "lowered", "refused", "stopped", "allocs", "dup", "drop", "reuse", "arena", "base-dup", "base-drop", "removed"}
+
+// Header is the column line of the table Row writes.
+func Header() string {
+	let mut b = strings.PadRight("package", 32, ' ')
+	for c in columns {
+		b = b + strings.PadLeft(c, 10, ' ')
+	}
+	b
+}
+
+// Removed is the share of the scoped baseline's dup and drop that
+// Perceus does not emit, in tenths of a percent ("-" with no baseline).
+func Removed(c Cost) string {
+	let base = c.BaseDups + c.BaseDrops
+	if base == 0 {
+		return "-"
+	}
+	let kept = c.Dups + c.Drops
+	let permille = ((base - kept) * 1000) / base
+	let sign = if permille < 0 { "-" } else { "" }
+	let a = if permille < 0 { -permille } else { permille }
+	"\(sign)\(a / 10).\(a % 10)%"
+}
+
+// Row is c as one line under Header.
+func Row(c Cost) string {
+	let mut b = strings.PadRight(c.Path, 32, ' ')
+	for v in []int{c.Funcs, c.Lowered, c.Refused, c.Stopped, c.Allocs, c.Dups, c.Drops, c.Reuses, c.Arena, c.BaseDups, c.BaseDrops} {
+		b = b + strings.PadLeft("\(v)", 10, ' ')
+	}
+	b + strings.PadLeft(Removed(c), 10, ' ')
+}
+
+// Lines is one "WORD N KEY" line per key of m, most first, then by key.
+func Lines(word string, m Map[string, int]) []string {
+	let mut left = slices.Sorted(maps.Keys(m))
+	let mut out = []string{}
+	for left.Len() > 0 {
+		let mut best = 0
+		for i, k in left {
+			if count(m, k) > count(m, left[best]) {
+				best = i
+			}
+		}
+		out = out.Append("\(word) \(count(m, left[best])) \(left[best])")
+		left = left[0:best].Concat(left[best+1 : left.Len()])
+	}
+	out
+}
