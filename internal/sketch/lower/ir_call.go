@@ -15,8 +15,12 @@ func (b *irBuilder) poll(site syntax.Node) *irStmt { return b.pollAt(site, site.
 func (b *irBuilder) pollAt(site syntax.Node, at syntax.Pos) *irStmt {
 	p := b.pos(site, at)
 	task := &irExpr{K: "field", Pos: p, Name: envTask, X: &irExpr{K: "local", Pos: p, I: b.env}}
-	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: "Check", X: task}}
+	return &irStmt{K: "expr", Pos: p, X: &irExpr{K: "mcall", Pos: p, Name: taskPoll, X: task}}
 }
+
+// taskPoll is the task's method that polls it, an interruption point (the
+// IR head's task role, ir_head.go).
+const taskPoll = "Check"
 
 // call is a call x that cannot fail at its site; stmt reports a call in
 // statement position, where a call with no result may stand. A call with
