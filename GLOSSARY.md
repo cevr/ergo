@@ -696,6 +696,16 @@ These terms describe the retired `.ef` language, with its `effect fn`, `run`, `r
 
 **Latch handoff**: What `Sync.signal` does to the fibers parked on a latch. It completes the latch, makes each waiter runnable and returns. Wherever execution is serialized into turns (Go under the managed test scheduler), the signaller keeps its turn and each waiter resumes later on a turn of its own, never inside the signaller's turn. Interrupting the signaller after `signal` returns cannot undo the signal or affect a waiter it does not own. A waiter interrupted after it is signalled but before it runs, directly or by its owner's close, ends interrupted, and the latch stays signalled. Live Go has no turns: a waiter runs on its own goroutine, possibly in parallel with the signaller, so an interrupt after `signal` races with it.
 
+**Workspace**: The modules below one folder, its root, that one command runs over. The root is found with no configuration: the nearest folder holding an `ergo.work`, else the nearest version-control root with an `ergo.mod` at or below it, else the nearest `ergo.mod`. See [build](docs/spec/build.md#workspace) and [workspace defaults](docs/specs/workspace.md#discovery-with-no-configuration).
+
+**Member**: One module of a workspace: an admitted folder below the root that holds an `ergo.mod`, or the root's implicit member for packages no module holds. A member requires another when it imports a path in the other's module.
+
+**Proof**: A kept pass of one obligation (a test, a law, a check, a lint or a format of one unit), stored under the key of its full input: the unit's content, the semantic facts it reaches, the tool's identity and its configuration. A default run skips an obligation whose proof holds and runs the rest; `--fresh` reads none.
+
+**Module interface**: What one member shows an importing member: the export fingerprints of the packages the importer imports from it. It is the edge of the affected rules across modules: a change that leaves it unchanged reaches no importer's check.
+
+**Live head**: A tree a checkout can still ask about: a branch tip of a repository that used the store, a lane workspace `work list` names, or a running build. Store entries no live head's run reached are evicted first.
+
 ### Bench
 
 The referee of `ergo bench` ([specs/bench.md](docs/specs/bench.md); std `bench`).
@@ -727,3 +737,27 @@ The referee of `ergo bench` ([specs/bench.md](docs/specs/bench.md); std `bench`)
 **Counted counter**: A hardware count (instructions, branches), tight on a loaded host but not exact. Judged over pairs, never held exactly.
 
 **Timed counter**: A time or a memory peak (CPU, wall, peak resident memory). Judged over pairs, never held exactly, and never by the gate.
+
+### Observability
+
+The five commands `ergo record`, `query`, `replay`, `bench` and `ps` ([native observability](docs/specs/native-backend/observability.md)).
+
+**Recording**: What one run under `ergo record` leaves in the trace store: its header (build id, source revision, inputs), its trace events, samples and counter readings on one monotonic clock, and its replay log. A failing `ergo test` case is a recording of its seed, case and schedule token.
+
+**Trace store**: The class `obs` of the content-addressed store, where recordings, experiments and replays are kept under the store's byte cap, owner-only, and read in place by `ergo query`.
+
+**Store id**: The printable name of an object in the trace store: its kind's prefix (`rec_` a recording, `exp_` an experiment, `pt_` the stops of a replay) and the start of its digest; a unique prefix names it. Not a **Handle**, which names a declaration.
+
+**Replay log**: The part of a recording that makes it repeatable: each capability call's result, each `extern c` call's results and written bytes, and the deterministic scheduler's picks.
+
+**Replay**: A run of a recorded program that reads its replay log instead of the world, so it is the same execution; one whose events leave the recording's is refused (`ReplayDiverged`).
+
+**Stop** (observability): A point of a replay where a probe compiled at a position found its condition true, with the task's stack and the frame's locals as typed Ergo values. Not a task's stop (`t.Stop()`), which is an interruption request.
+
+**Counted replay**: A replay of a build with a counter at every allocation, `dup`, `drop` and reuse site, which gives that run's exact counts per site; the normal build has none of these counters.
+
+**Observability view**: One question `ergo query` answers about a store id or an address (`causes`, `hotspots`, `allocs`, `why`, `locals`, …), as data with the commands to run next. A new question is a new view, never a new command. Not a **View** (pattern).
+
+**Experiment**: One `ergo bench` run: its two sides, its verdict per series or its refusal, and the attribution run of each side, named by an `exp_` store id.
+
+**Live read**: `ergo ps`'s reading of a running Ergo program from outside, through its runtime roots and type layouts, with no code in the program; one read stops the process once.
