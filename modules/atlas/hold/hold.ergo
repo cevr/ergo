@@ -1,3 +1,4 @@
+import crc32
 import github.com/cevr/ergo/modules/atlas/memory
 import machines
 import option
@@ -66,9 +67,9 @@ func execHold(store memory.Store, id string, atMs int64, cmd memory.Command) fai
 	}
 }
 
-// Down holds atlas down as who (only the owner) because of why; a hold already set stays as it was.
+// Down holds atlas down as who (only the owner) because of why; a hold already set stays as it was. Its command id is the hold's (who, why and when), so a second hold-down is its own command.
 func Down(store memory.Store, who string, why string, atMs int64) memory.OwnerHold fails memory.InvalidInput | memory.StoreFailed {
-	try execHold(store, "hold-down-\(atMs)", atMs, memory.CmdHoldDown{Who: who, Why: why})
+	try execHold(store, "hold-down-\(atMs)-\(crc32.Checksum(who + "\n" + why))", atMs, memory.CmdHoldDown{Who: who, Why: why})
 	match try store.GetOwnerHold() {
 	case option.Some[memory.OwnerHold] as h:
 		h.Value
@@ -79,12 +80,12 @@ func Down(store memory.Store, who string, why string, atMs int64) memory.OwnerHo
 
 // Release releases the hold as who (only the owner); it reports whether a hold was set.
 func Release(store memory.Store, who string, atMs int64) bool fails memory.InvalidInput | memory.StoreFailed {
-	let was = try store.GetOwnerHold()
-	try execHold(store, "hold-release-\(atMs)", atMs, memory.CmdReleaseHold{Who: who})
-	match was {
-	case option.Some[memory.OwnerHold]:
+	match try store.GetOwnerHold() {
+	case option.Some[memory.OwnerHold] as h:
+		try execHold(store, "hold-release-\(h.Value.SinceMs)-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
 		true
 	case option.None:
+		try execHold(store, "hold-release-none-\(atMs)-\(crc32.Checksum(who))", atMs, memory.CmdReleaseHold{Who: who})
 		false
 	}
 }

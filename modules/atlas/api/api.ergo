@@ -1,5 +1,6 @@
 import github.com/cevr/ergo/modules/atlas/memory
 import json
+import strings
 
 // Api is the typed service contract for Atlas runtime state, MCP auth, host capacity, and wellness.
 type Api {
@@ -281,7 +282,7 @@ type Api {
 
 	// ApiHoldIsTheOwners: the owner's hold-down holds atlas down with its reason until the owner releases it, a second hold-down keeps the first, and a service that runs no units refuses a unit run.
 	law ApiHoldIsTheOwners(why string) {
-		let reason = if why == "" { "a reason" } else { why }
+		let reason = if strings.TrimSpace(why) == "" { "a reason" } else { strings.TrimSpace(why) }
 		let down = HoldDown(HoldDownInput{Why: reason}) catch {
 		case _:
 			return false
