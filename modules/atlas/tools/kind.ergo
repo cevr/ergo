@@ -79,6 +79,31 @@ func ShellKind(command string) ResultKind {
 }
 
 // KindOf is the kind of result the call named name with arguments rawJSON brings in: read and search by their tool, shell by ShellKind of its command, anything else other.
+// AskedRange is the lines a read call asked for, first to last (1-based, inclusive, as the read tool takes its offset and limit), or why the call asked for none.
+type AskedRange = LinesAsked{Path string, First int, Last int} | NoLinesAsked{Why string}
+
+// AskedRangeOf is the lines the call of tool name with arguments rawJSON asked to read.
+func AskedRangeOf(name string, rawJSON string) AskedRange {
+	if name != "read" {
+		return NoLinesAsked{Why: "not a read"}
+	}
+	let m = decodeJSONObject(name, rawJSON) catch {
+	case _:
+		return NoLinesAsked{Why: "the read's arguments do not parse"}
+	}
+	match parseReadArgs(m) catch {
+	case _:
+		return NoLinesAsked{Why: "the read's arguments do not parse"}
+	} {
+	case ParsedRead as r:
+		let first = if r.Args.Offset <= 1 { 1 } else { r.Args.Offset }
+		let limit = if r.Args.Limit <= 0 { MaxReadLines() } else { r.Args.Limit }
+		LinesAsked{Path: r.Args.Path, First: first, Last: first + limit - 1}
+	case _:
+		NoLinesAsked{Why: "the read's arguments do not parse"}
+	}
+}
+
 func KindOf(name string, rawJSON string) ResultKind {
 	if name == "read" {
 		return KindRead

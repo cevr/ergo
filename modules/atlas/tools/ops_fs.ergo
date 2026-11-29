@@ -8,8 +8,8 @@ import strings
 // MaxReadLines returns the maximum default lines returned by a single read call.
 func MaxReadLines() int { 200 }
 
-// MaxToolOutputBytes caps text returned by read/search/shell tool calls.
-func MaxToolOutputBytes() int { 32768 }
+// MaxToolResultBytes is the ceiling on one read, search or shell result: 1 MiB. A result up to it reaches the loop whole (the provider adapter's cap then delivers its head and tail and spills the rest); one over it is ResultOverCeiling, never a silent cut.
+func MaxToolResultBytes() int { 1048576 }
 
 // ToolResult represents a structured tool execution output before conversion to llm.Result.
 type ToolResult {
@@ -17,12 +17,11 @@ type ToolResult {
 	Failed bool,
 }
 
-func boundedToolText(s string) string {
-	let limit = MaxToolOutputBytes()
-	if s.Len() <= limit {
-		return s
+func withinCeiling(tool string, s string) string fails ToolError {
+	if s.Len() > MaxToolResultBytes() {
+		return ResultOverCeiling{Tool: tool, Bytes: s.Len(), Ceiling: MaxToolResultBytes()}
 	}
-	strings.Slice(s, 0, limit) + "\n...[truncated]"
+	s
 }
 
 func resolveSafeWorkspacePath(ctx ToolContext, raw string, tool string) string fails ToolError {
@@ -33,7 +32,7 @@ func resolveSafeWorkspacePath(ctx ToolContext, raw string, tool string) string f
 	resolved
 }
 
-func sliceLinesWindow(content string, offset int, limit int) string {
+func sliceLinesWindow(content string, offset int, limit int) string fails ToolError {
 	let lines = strings.Split(content, "\n")
 	let start = if offset <= 1 { 0 } else { offset - 1 }
 	let capLimit = if limit <= 0 { MaxReadLines() } else { limit }
@@ -50,7 +49,7 @@ func sliceLinesWindow(content string, offset int, limit int) string {
 		out = out.Append(strconv.Itoa(i+1) + ": " + lines[i])
 		i = i + 1
 	}
-	boundedToolText(strings.Join(out, "\n"))
+	try withinCeiling("read", strings.Join(out, "\n"))
 }
 
 // RunRead executes the surgical read tool over fs.Files with optional 1-based line offset and limit.
@@ -64,7 +63,7 @@ func RunRead(args ReadArgs, ctx ToolContext) ToolResult fails ToolError needs fs
 	case fs.Failed as fl:
 		return ToolIoError{Tool: "read", Reason: fl.Reason}
 	}
-	ToolResult{Text: sliceLinesWindow(content, args.Offset, args.Limit), Failed: false}
+	ToolResult{Text: try sliceLinesWindow(content, args.Offset, args.Limit), Failed: false}
 }
 
 func replaceFirstOccurrence(content string, oldStr string, newStr string) string fails ToolError {
@@ -247,5 +246,5 @@ func RunSearch(args SearchArgs, ctx ToolContext) ToolResult fails ToolError need
 	if hits.Len() == 0 {
 		return ToolResult{Text: "(no matches)", Failed: false}
 	}
-	ToolResult{Text: boundedToolText(strings.Join(hits, "\n")), Failed: false}
+	ToolResult{Text: try withinCeiling("search", strings.Join(hits, "\n")), Failed: false}
 }

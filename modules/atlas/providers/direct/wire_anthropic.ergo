@@ -147,17 +147,18 @@ func BuildAnthropicRequest(policy EndpointPolicy, model adapter.ModelID, r llm.R
 		return llm.InvalidRequest{Reason: "model id cannot be empty"}
 	}
 	let maxTok = if r.MaxTokens > 0 { r.MaxTokens } else { 8192 }
+	let parts = PlaceBreakpoints(AnthropicCachePolicy(), anthropicToolSpecsJSON(CanonicalTools(r.Tools)), r.System, anthropicMessagesJSON(r.Messages))
 	let mut members = []json.Member{
 		json.Member{Key: "model", Value: JSONString(modelText)},
 		json.Member{Key: "max_tokens", Value: json.IntNumber(int64(maxTok))},
-		json.Member{Key: "messages", Value: JSONArray(anthropicMessagesJSON(r.Messages))},
+		json.Member{Key: "messages", Value: JSONArray(parts.Messages)},
 		json.Member{Key: "stream", Value: JSONBool(isWireStream(wireMode))},
 	}
-	if r.System != "" {
-		members = members.Append(json.Member{Key: "system", Value: JSONString(r.System)})
+	if parts.System.Len() > 0 {
+		members = members.Append(json.Member{Key: "system", Value: JSONArray(parts.System)})
 	}
 	if r.Tools.Len() > 0 {
-		members = members.Append(json.Member{Key: "tools", Value: JSONArray(anthropicToolSpecsJSON(r.Tools))})
+		members = members.Append(json.Member{Key: "tools", Value: JSONArray(parts.Tools)})
 		members = members.Append(json.Member{Key: "tool_choice", Value: anthropicToolChoiceJSON(r.Choice)})
 	}
 	match r.Format {

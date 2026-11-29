@@ -27,7 +27,7 @@ func runShellCommandText(command string, cwd string) (int, string) fails ToolErr
 		return ToolIoError{Tool: "shell", Reason: fl.Reason}
 	}
 	let body = res.Stdout + res.Stderr
-	(res.Status, boundedToolText(body))
+	(res.Status, try withinCeiling("shell", body))
 }
 
 // RunShell executes a guard-validated shell command synchronously or opens a KindShell DELIVERS handle in background.
