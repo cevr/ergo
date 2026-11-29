@@ -71,6 +71,8 @@ type DirectClient {
 	activeTurn  sync.Ref[bool],
 	usages      sync.Ref[[]meter.ProviderUsage],
 	cache       CachePolicy,
+	bound       Spend,
+	spent       sync.Ref[Spend],
 } implements DirectProvider, llm.Model, adapter.Adapter
 
 func validateDirectClientSetup(spec DirectClientSpec) (EndpointPolicy, DirectAdapter) fails DirectProviderError {
@@ -115,6 +117,26 @@ func NewDirectClientWithNet(spec DirectClientSpec, net http.Net) DirectClient fa
 		activeTurn:  sync.NewRef[bool](false),
 		usages:      sync.NewRef([]meter.ProviderUsage{}),
 		cache:       AnthropicCachePolicy(),
+		bound:       Spend{Input: 0, Output: 0},
+		spent:       sync.NewRef(Spend{Input: 0, Output: 0}),
+	}
+}
+
+// WithSpendBound is c refusing every request once what it has spent reaches bound's input or output tokens (a zero side bounds nothing).
+func WithSpendBound(c DirectClient, bound Spend) DirectClient { DirectClient{..c, bound: bound} }
+
+// Spent is what c's provider reported its turns spent.
+func Spent(c DirectClient) Spend { c.spent.Get() }
+
+// BoundReached reports whether c has spent its bound.
+func BoundReached(c DirectClient) bool {
+	let s = c.spent.Get()
+	(c.bound.Input > 0 && s.Input >= c.bound.Input) || (c.bound.Output > 0 && s.Output >= c.bound.Output)
+}
+
+func checkSpend(c DirectClient) fails llm.Refused {
+	if BoundReached(c) {
+		return llm.Refused{Reason: SpendBoundReason()}
 	}
 }
 
@@ -209,7 +231,7 @@ func finishWireStreamState(st wireStreamState) llm.Turn fails llm.RateLimited | 
 }
 
 func acceptedProviderHTTPStatuses() []int {
-	[]int{200, 201, 202, 204, 400, 401, 403, 404, 408, 413, 422, 429, 500, 502, 503, 504, 529}
+	[]int{200, 201, 202, 204, 400, 401, 402, 403, 404, 408, 413, 422, 429, 500, 502, 503, 504, 529}
 }
 
 func encodeProviderRequestBody(c DirectClient, r llm.Request, mode WireMode) string fails llm.UnsupportedSchema | llm.InvalidRequest | llm.Refused {
@@ -269,7 +291,7 @@ func appendErrorBuffer(prev string, part string) string {
 }
 
 func recordAndFailHTTPStatus(c DirectClient, status int, headers []http.Field, body string) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
-	let mapped = ClassifyHTTPFailure(status, headers, body, c.nowMs)
+	let mapped = if isOpenCodeDriver(c.policy.Driver) { ClassifyOpenCodeFailure(status, headers, body, c.nowMs) } else { ClassifyHTTPFailure(status, headers, body, c.nowMs) }
 	c.lastRate.Set(option.Some[RateLimitInfo]{Value: mapped.RateLimit})
 	c.lastFailure.Set(option.Some[llm.Failure]{Value: mapped.LLM})
 	try failWithLLMFailure(mapped.LLM)
@@ -282,6 +304,7 @@ func recordAndFailLLM(c DirectClient, f llm.Failure) llm.Turn fails llm.RateLimi
 
 func sendBufferedTurn(c DirectClient, r llm.Request) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema {
 	c.lastFailure.Set(option.None)
+	try checkSpend(c)
 	let bodyText = try encodeProviderRequestBody(c, r, WireBuffered)
 	let req = http.Request{
 		Method:  "POST",
@@ -373,6 +396,7 @@ func finalizeStreamResponse(c DirectClient, arg streamFinalInput) llm.Turn fails
 // Stream implements llm.Model.Stream, enforcing canonical delta folding and header telemetry capture.
 func Stream(c DirectClient, r llm.Request, put func(d llm.Delta) fails llm.SinkFailed) llm.Turn fails llm.RateLimited | llm.Overloaded | llm.Unauthorized | llm.Refused | llm.Truncated | llm.Transport | llm.InvalidRequest | llm.InvalidResponse | llm.UnsupportedSchema | llm.SinkFailed {
 	c.lastFailure.Set(option.None)
+	try checkSpend(c)
 	let bodyText = try encodeProviderRequestBody(c, r, WireStream)
 	let req = http.Request{
 		Method:  "POST",
@@ -1022,9 +1046,9 @@ let consoleDirectLawContext = context fails DirectProviderError | http.InvalidCl
 }
 
 let goDirectLawContext = context fails DirectProviderError | http.InvalidClient {
-	DirectProvider:  try makeInMemLawClient(adapter.OpenCodeGoDirect, "opencode/go-fast", "acc-go", BearerAuth{Token: config.NewRedacted("sk-oc-go")}, lawMockResponseForOpenAI),
-	llm.Model:       try makeInMemLawClient(adapter.OpenCodeGoDirect, "opencode/go-fast", "acc-go", BearerAuth{Token: config.NewRedacted("sk-oc-go")}, lawMockResponseForOpenAI),
-	adapter.Adapter: try makeInMemLawClient(adapter.OpenCodeGoDirect, "opencode/go-fast", "acc-go", BearerAuth{Token: config.NewRedacted("sk-oc-go")}, lawMockResponseForOpenAI),
+	DirectProvider:  try goLawClient([]GoShape{goLawReply()}),
+	llm.Model:       try goLawClient([]GoShape{goLawReply()}),
+	adapter.Adapter: try goLawClient([]GoShape{goLawReply()}),
 }
 
 func makePostDeltaAbortWire(driver adapter.DriverKind, partialText string) string {

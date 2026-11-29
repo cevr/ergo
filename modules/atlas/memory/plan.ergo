@@ -1,0 +1,177 @@
+import option
+
+// LandRefusal is why a land did not forward the base: the unit's change does not merge, it wrote outside the paths its plan gave it, a check of the merged change failed (its output's spill path), or the base itself is red, so nothing lands on it.
+type LandRefusal = LandConflict{Reason string} | LandWroteOutside{Path string} | LandCheckRed{Name string, Exit int, SpillPath string} | LandBaseRed{Head string, Name string, Exit int}
+
+// PlanStep is one step of a plan run, recorded once it is done: the ask, a check of the base at a head, a unit's change merged onto the base in a batch workspace (by which lander, onto which base, to which head, touching which paths), a check of that batch, the base fast-forwarded to it, a land refused, a unit recorded stuck after its rounds, and the plan's end with what landed, what is stuck and what waits.
+type PlanStep = PlanAsked{Path string, Caller string} | BaseChecked{Head string, Name string, Exit int} | LandMerged{Unit string, Round int, Lander string, Base string, Head string, Touched []string} | LandChecked{Unit string, Round int, Name string, Exit int, SpillPath string} | LandForwarded{Unit string, Round int, Head string} | LandRefused{Unit string, Round int, Why LandRefusal} | UnitStuck{Unit string, Rounds int} | PlanEnded{Landed []string, Stuck []string, Waiting []string}
+
+// CmdRecordPlanStep records Step as step Index of Plan, done by Lander: Index is the number of steps Plan has, so a step is recorded once; an ended plan takes no more; a new plan is refused while the owner holds atlas down; and a land's merge, check and forward are refused unless Lander holds the land lease.
+type CmdRecordPlanStep {
+	Plan   string,
+	Index  int,
+	Step   PlanStep,
+	Lander string,
+}
+
+// EvPlanStepped records one step of a plan run.
+type EvPlanStepped {
+	Plan  string,
+	Index int,
+	Step  PlanStep,
+	AtMs  int64,
+}
+
+// LandLease is the one lander's right to land: who holds it, until when, and its fencing token (one more at each new holder).
+type LandLease {
+	Holder  string,
+	UntilMs int64,
+	Token   int,
+}
+
+// CmdTakeLandLease takes (or renews) the land lease for Holder for TtlMs: refused while another holder's lease runs; a lease past its time goes to the next taker.
+type CmdTakeLandLease {
+	Holder string,
+	TtlMs  int64,
+}
+
+// CmdReleaseLandLease releases Holder's land lease; a lease Holder does not hold takes no event.
+type CmdReleaseLandLease { Holder string }
+
+// EvLandLeased records the land lease taken or renewed.
+type EvLandLeased { Lease LandLease }
+
+// EvLandLeaseReleased records Holder's release of the land lease.
+type EvLandLeaseReleased { Holder string }
+
+// PlanStepsOf is Plan's recorded steps in s, in order.
+func PlanStepsOf(s State, plan string) []PlanStep {
+	match s.Plans.Get(plan) {
+	case option.Some[[]PlanStep] as steps:
+		steps.Value
+	case option.None:
+		[]PlanStep{}
+	}
+}
+
+func planEnded(steps []PlanStep) bool {
+	for _, s in steps {
+		match s {
+		case PlanEnded:
+			return true
+		case PlanAsked, BaseChecked, LandMerged, LandChecked, LandForwarded, LandRefused, UnitStuck:
+		}
+	}
+	false
+}
+
+// IsLandStep reports whether step is a land's merge, check or forward, which only the land lease's holder records.
+func IsLandStep(step PlanStep) bool {
+	match step {
+	case LandMerged, LandChecked, LandForwarded:
+		true
+	case PlanAsked, BaseChecked, LandRefused, UnitStuck, PlanEnded:
+		false
+	}
+}
+
+// HoldsLandLease reports whether holder holds lease at atMs.
+func HoldsLandLease(lease option.Option[LandLease], holder string, atMs int64) bool {
+	match lease {
+	case option.Some[LandLease] as l:
+		l.Value.Holder == holder && l.Value.UntilMs > atMs
+	case option.None:
+		false
+	}
+}
+
+func decidePlanCmd(s State, env Envelope) []Event fails Refusal {
+	match env.Command {
+	case CmdRecordPlanStep as c:
+		let steps = PlanStepsOf(s, c.Plan)
+		if c.Plan == "" {
+			return InvalidInput{Field: "plan", Reason: "empty plan"}
+		}
+		if c.Index != steps.Len() {
+			return InvalidTransition{From: "step \(steps.Len())", Action: "record plan step \(c.Index)"}
+		}
+		if planEnded(steps) {
+			return InvalidTransition{From: "ended", Action: "record plan step \(c.Index)"}
+		}
+		match c.Step {
+		case PlanAsked:
+			match s.OwnerHold {
+			case option.Some[OwnerHold] as h:
+				return InvalidTransition{From: "held down by \(h.Value.Who): \(h.Value.Why)", Action: "start plan"}
+			case option.None:
+			}
+		case BaseChecked, LandMerged, LandChecked, LandForwarded, LandRefused, UnitStuck, PlanEnded:
+		}
+		if IsLandStep(c.Step) && !HoldsLandLease(s.LandLease, c.Lander, env.AtMs) {
+			return InvalidTransition{From: "the land lease is not \(c.Lander)'s", Action: "record a land step of \(c.Plan)"}
+		}
+		[]Event{EvPlanStepped{Plan: c.Plan, Index: c.Index, Step: c.Step, AtMs: env.AtMs}}
+	case CmdTakeLandLease as c:
+		if c.Holder == "" || c.TtlMs <= int64(0) {
+			return InvalidInput{Field: "holder", Reason: "a land lease names its holder and a positive time"}
+		}
+		match s.LandLease {
+		case option.Some[LandLease] as l:
+			if l.Value.Holder != c.Holder && l.Value.UntilMs > env.AtMs {
+				return InvalidTransition{From: "held by \(l.Value.Holder) until \(l.Value.UntilMs)", Action: "take the land lease"}
+			}
+			let token = if l.Value.Holder == c.Holder { l.Value.Token } else { s.LandToken + 1 }
+			[]Event{EvLandLeased{Lease: LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: token}}}
+		case option.None:
+			[]Event{EvLandLeased{Lease: LandLease{Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs, Token: s.LandToken + 1}}}
+		}
+	case CmdReleaseLandLease as c:
+		match s.LandLease {
+		case option.Some[LandLease] as l:
+			if l.Value.Holder == c.Holder { []Event{EvLandLeaseReleased{Holder: c.Holder}} } else { []Event{} }
+		case option.None:
+			[]Event{}
+		}
+	case _:
+		[]Event{}
+	}
+}
+
+func applyPlanStepped(s State, e EvPlanStepped) State {
+	State{..s, Plans: s.Plans.Put(e.Plan, PlanStepsOf(s, e.Plan).Append(e.Step))}
+}
+
+func applyLandLeased(s State, e EvLandLeased) State {
+	State{..s, LandLease: option.Some[LandLease]{Value: e.Lease}, LandToken: if e.Lease.Token > s.LandToken { e.Lease.Token } else { s.LandToken }}
+}
+
+func applyLandLeaseReleased(s State) State { State{..s, LandLease: option.None} }
+
+// PlanCommandPlan is the plan a plan-step command names, or "" for any other command.
+func PlanCommandPlan(cmd Command) string {
+	match cmd {
+	case CmdRecordPlanStep as c:
+		c.Plan
+	case _:
+		""
+	}
+}
+
+func scopeWithPlan(dst State, src State, cmd Command) State {
+	let plan = PlanCommandPlan(cmd)
+	let d1 = State{..dst, OwnerHold: src.OwnerHold, LandLease: src.LandLease, LandToken: src.LandToken}
+	if plan == "" {
+		return d1
+	}
+	State{..d1, Plans: d1.Plans.Put(plan, PlanStepsOf(src, plan))}
+}
+
+// GetPlanSteps is plan's recorded steps, in order.
+func GetPlanSteps(s MemStore, plan string) []PlanStep fails StoreFailed {
+	PlanStepsOf(s.cell.Get().state, plan)
+}
+
+// GetLandLease is the land lease, if one is held.
+func GetLandLease(s MemStore) option.Option[LandLease] fails StoreFailed {
+	s.cell.Get().state.LandLease
+}
