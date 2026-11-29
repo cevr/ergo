@@ -7,8 +7,11 @@ import github.com/cevr/ergo/modules/atlas/loop
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/lanework
 import option
 import queue
+import sync
+import time
 
 // Bell is a host's doorbell: an Api call that leaves work for the worker rings it, and the worker waits on it between passes. A ring carries nothing; the ledger holds the work.
 func Bell() queue.Queue[int] { queue.New[int](1) }
@@ -24,13 +27,16 @@ func Ring(h Host) {
 	}
 }
 
-// Wait waits for h's bell to ring; a host that runs no units never rings.
-func Wait(h Host) {
+// WaitFor waits for h's worker's next wake (WaitWake): its bell, or its earliest timer in store; a host that runs no units never waits.
+func WaitFor(h Host, store memory.Store) needs time.Scheduler {
 	match h {
 	case OnHost as o:
-		let _ = o.Bell.Pop() catch {
-		case queue.Closed:
-			0
+		WaitWake(o.Bell, store, o.Now) catch {
+		case unitrun.UnitFailed:
+			let _ = o.Bell.Pop() catch {
+			case queue.Closed:
+				0
+			}
 		}
 	case NoUnits:
 	}
@@ -67,10 +73,11 @@ func onHost(h Host) OnHost fails unitrun.UnitFailed {
 	}
 }
 
-// RigOf is the loop's rig for plan (read from planPath) on o: its base is the plan's repository, landed by git at o's clock; its units' workspaces are copies of the base in work/<plan> beside the plan; it is the plan's own lander, so a successor process goes on with the land its predecessor left half done.
+// RigOf is the loop's rig for plan (read from planPath) on o: its base is the plan's repository, landed by git at o's clock; its units' workspaces are lanes of the repository made by o's lanework script from the base's head (a plan's "workspace": "lanework"), or copies of the base in work/<plan> beside the plan; it is the plan's own lander, so a successor process goes on with the batch its predecessor left half done.
 func RigOf(store memory.Store, o OnHost, plan loop.Plan, planPath string) loop.Rig {
 	let origin = unitrun.Beside(planPath, plan.Repo)
-	loop.Rig{Store: store, Lander: land.GitLanderAt(o.Run, o.Files, origin, "@\(o.Now() / int64(1000)) +0000"), Spaces: unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(planPath, "work/"+plan.Plan)), Hands: unitrun.ProcessHands(o.Nets), Me: "plan:" + plan.Plan, Now: o.Now}
+	let spaces unitrun.Workspace = if loop.WorkspaceOf(plan) == "lanework" { lanework.Over(o.Run, o.Files, o.Lanework, origin, "HEAD") } else { unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(planPath, "work/"+plan.Plan)) }
+	loop.Rig{Store: store, Lander: land.GitLanderAt(o.Run, o.Files, origin, "@\(o.Now() / int64(1000)) +0000"), Spaces: spaces, Hands: unitrun.ProcessHands(o.Nets), Me: "plan:" + plan.Plan, Now: o.Now}
 }
 
 // AskUnit records the ask of the brief at briefPath's unit run (once) for session, opens the handle that wakes session at its end, and says where the run stands; it runs no turn. The caller rings the worker once it has read what it answers.
@@ -128,8 +135,9 @@ func AskPlan(store memory.Store, h Host, planPath string, session string) (strin
 	state
 }
 
-// WorkOnce is one pass of h's worker over the ledger's open work: each open plan and unit run goes on one act at a time, in turn, until each has ended (its handle settled, waking its caller), is held down by the owner, waits for the land lease, or stop says the process is quiescing (checked between acts, so an act is never cut). It gives what it saw, one line each.
-func WorkOnce(store memory.Store, h Host, stop func() bool) []string fails unitrun.UnitFailed {
+// WorkOnce is one pass of h's worker over the ledger's open work: each open plan goes on with a worker per running round (loop.Parallel) until it ended (its handle settled, waking its caller), is held down by the owner, waits (for the land lease or the pool, arming a timer at the time it names), or stopping says the process is quiescing (asked before every act, so an act is never cut); then each open unit run goes on one act at a time, in turn, the same way. It gives what it saw, one line each.
+func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fails unitrun.UnitFailed {
+	let stop = func() bool { stopping.Get() }
 	let o = try onHost(h)
 	let mut lines = []string{}
 	with context {
@@ -155,13 +163,12 @@ func WorkOnce(store memory.Store, h Host, stop func() bool) []string fails unitr
 					lines = lines.Append("plan \(p.ID): \(e.Reason)")
 					continue
 				}
-				let state = loop.Drive(RigOf(store, o, plan, p.Path), plan, p.Path, "", 1) catch {
+				let state = loop.Parallel(RigOf(store, o, plan, p.Path), plan, p.Path, "", loop.StopOnFlag(stopping)) catch {
 				case loop.LoopFailed as f:
 					return unitrun.UnitFailed{Reason: "plan \(p.ID): \(f.Reason)"}
 				}
 				match state {
 				case loop.LoopStopped:
-					moved = true
 				case loop.PlanDone as d:
 					let line = loop.StepLine(d.End)
 					try settleJob(store, "plan-"+p.ID, line, o.Now())
@@ -169,6 +176,9 @@ func WorkOnce(store memory.Store, h Host, stop func() bool) []string fails unitr
 				case loop.LoopHeld as held:
 					lines = lines.Append("plan \(p.ID) held before \(held.Next)")
 				case loop.LoopWaiting as wt:
+					if wt.UntilMs > int64(0) {
+						try ArmTimer(store, "plan-"+p.ID, wt.UntilMs, o.Now())
+					}
 					lines = lines.Append("plan \(p.ID) waits: \(wt.Why)")
 				}
 			}
