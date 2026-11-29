@@ -116,10 +116,12 @@ func ExpandUnit(u load.Unit, srcs []string, std string) Expanded needs fs.Files 
 	}
 	let (units, outside) = stdUnits(u, std)
 	let res = ExpandInlineDerives(req, Evaluator(units, outside, u.Tab))
+	// DeclNodeIdx is a node of the file as written; shellOut keeps every
+	// offset, so each replacement reads the positions of that parse.
 	let mut out = srcs
 	for r in res.ReplacedDecls {
 		let fi = int(r.FileIndex)
-		let p = syntax.Parse(out[fi])
+		let p = u.Files[fi].Parsed
 		out[fi] = shellOut(out[fi], p, syntax.NodeAt(p.Tree, int(r.DeclNodeIdx)))
 	}
 	let mut unit = u
