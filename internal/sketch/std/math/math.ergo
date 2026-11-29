@@ -176,6 +176,53 @@ law ClampHoldsToTheRange(v int, a int, b int) {
 	lo <= c && c <= hi && (v < lo || v > hi || c == v) && (v >= lo || c == lo) && (v <= hi || c == hi)
 }
 
+// Min is the smaller of a and b, as Go's builtin min of two numbers; of
+// floats, a NaN b gives NaN and a NaN a gives b.
+func Min[T ordered](a T, b T) T { if a < b { a } else { b } }
+
+// Max is the larger of a and b, as Go's builtin max of two numbers; of
+// floats, a NaN b gives NaN and a NaN a gives b.
+func Max[T ordered](a T, b T) T { if a > b { a } else { b } }
+
+// MinMaxPickAnArgument: Min is one of its arguments and at most both, Max
+// one of them and at least both.
+law MinMaxPickAnArgument(a int, b int) {
+	let lo = Min(a, b)
+	let hi = Max(a, b)
+	(lo == a || lo == b) && lo <= a && lo <= b && (hi == a || hi == b) && hi >= a && hi >= b
+}
+
+// FloorDiv is a / b rounded down, toward negative infinity, where Go's /
+// truncates toward zero (Python's //, Gleam's int.floor_divide). A b of
+// zero is a defect, as for /.
+func FloorDiv(a int, b int) int {
+	let q = a / b
+	if a%b != 0 && (a < 0) != (b < 0) {
+		return q - 1
+	}
+	q
+}
+
+// FloorMod is a modulo b with the sign of b: in 0..b-1 for a b above zero,
+// whatever a's sign, where Go's % takes a's (Python's %, Gleam's
+// int.modulo). A b of zero is a defect, as for %.
+func FloorMod(a int, b int) int {
+	let r = a % b
+	if r != 0 && (r < 0) != (b < 0) {
+		return r + b
+	}
+	r
+}
+
+// FloorDivModSplitA: FloorDiv and FloorMod put a back together, a = q*b +
+// r, with r between zero and b, zero included and b not.
+law FloorDivModSplitA(a int, d int) {
+	let b = if d%1000 == 0 { 7 } else { d % 1000 }
+	let q = FloorDiv(a, b)
+	let r = FloorMod(a, b)
+	q*b+r == a && (if b > 0 { r >= 0 && r < b } else { r <= 0 && r > b })
+}
+
 // MaxInt64 is the largest int64, Go's math.MaxInt64.
 func MaxInt64() int64 { 9223372036854775807 }
 

@@ -1,0 +1,54 @@
+// Changes: what a scripted run prints of a text view between two frames.
+
+import io
+import slices
+import strings
+
+// Changes is the text a script prints when a text view goes from shown to
+// now, a view being lines named by their part, the text before ": ": each
+// line of now that shown lacks, then "<part>: gone" for each part of shown
+// that no line of now names, each written on its own line after two
+// spaces. A view that did not change prints nothing.
+func Changes(shown []string, now []string) string {
+	let mut out = strings.NewBuilder()
+	for l in now {
+		if !slices.Contains(shown, l) {
+			out.WriteString("  " + l + "\n")
+		}
+	}
+	for s in shown {
+		let part = partOf(s)
+		if !slices.Any(now, func(l string) bool { partOf(l) == part }) {
+			out.WriteString("  " + part + ": gone\n")
+		}
+	}
+	out.String()
+}
+
+// PrintChanges prints Changes(shown, now) on the console and is now, the
+// view a script holds for its next frame.
+func PrintChanges(shown []string, now []string) []string needs io.Console {
+	let text = Changes(shown, now)
+	if text != "" {
+		io.Console.Println(strings.TrimSuffix(text, "\n"))
+	}
+	now
+}
+
+// partOf is the part a view line names: its text before ": ", or the
+// whole line.
+func partOf(l string) string {
+	let i = strings.Index(l, ": ")
+	if i < 0 { l } else { l[0:i] }
+}
+
+// ChangesShowsNewLinesAndGoneParts: an unchanged view prints nothing, a
+// first frame prints each of its lines, and a part that went is named
+// gone while one whose value changed is printed anew.
+law ChangesShowsNewLinesAndGoneParts(lines []string) {
+	let mut first = ""
+	for l in lines {
+		first = first + "  " + l + "\n"
+	}
+	Changes(lines, lines) == "" && Changes([]string{}, lines) == first && Changes([]string{"a: 1", "b: 2"}, []string{"a: 3"}) == "  a: 3\n  b: gone\n"
+}

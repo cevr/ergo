@@ -27,6 +27,17 @@ extern go ergo.local/prototype/runtime/v1/net.FD type FD {
 	own IntoUnixConn() UnixConn fails Failed | Unsupported,
 }
 
+// CloseAll gives up fds and closes each, in order: what a receiver does
+// with the descriptors of a message it has read.
+func CloseAll(fds own []FD) {
+	let mut cur = fds
+	for cur.Len() > 0 {
+		let (fd, rest) = slices.Take(cur, 0)
+		cur = rest
+		fd.Close()
+	}
+}
+
 // ReceivedFDs holds the payload data and transferred file descriptors
 // returned by a single UnixConn.RecvFDs call.
 extern go ergo.local/prototype/runtime/v1/net.NetReceivedFDs type ReceivedFDs {

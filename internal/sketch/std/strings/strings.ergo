@@ -143,6 +143,29 @@ func Cut(s string, sep string) option.Option[Halves] {
 	}
 }
 
+// CutOrAll is the text before and after the first sep in s, or s and ""
+// when s has no sep: the first two results of Go's strings.Cut, for a
+// reader that takes a missing rest as empty.
+func CutOrAll(s string, sep string) (string, string) {
+	match Cut(s, sep) {
+	case option.Some[Halves] as h:
+		(h.Value.Before, h.Value.After)
+	case option.None:
+		(s, "")
+	}
+}
+
+// CutOrAllRejoins: the two parts with sep between are s when s has sep,
+// and s with nothing after it when it has not.
+law CutOrAllRejoins(s string, sep string) {
+	let word, rest = CutOrAll("go a b", " ")
+	if word != "go" || rest != "a b" {
+		return false
+	}
+	let before, after = CutOrAll(s, sep)
+	if Contains(s, sep) { before + sep + after == s && (sep == "" || !Contains(before, sep)) } else { before == s && after == "" }
+}
+
 // Lines is the lines of s, each with its line feed; a last line with no
 // line feed is a line, and an empty s has no lines. It is Go 1.24's
 // strings.Lines, written in Ergo over Index and Slice, because a pure Go
