@@ -43,8 +43,11 @@ type File {
 	Strs     []string,
 }
 
-// Func is one function's IR: Go's irFunc. Its body is Body's rows.
-type Func { Name uint32, Pos Pos, End Pos, Locals []Local, Body Body }
+// Func is one function's IR: Go's irFunc. Its body is Body's rows. A
+// local row's slot numbers Formals first, then Locals. Formals, the
+// function's formal slots (its parameters and, when its frame has one,
+// its environment), is not on the JSON wire, which Go's irFunc fixes.
+type Func { Name uint32, Pos Pos, End Pos, Formals []Local, Locals []Local, Body Body }
 
 // Local is a function's local: Go's irLocal.
 type Local { Name uint32, Type uint32, Pos Pos }

@@ -83,6 +83,13 @@ func digest(b []byte) string { sha256.Sum(b.Text())[0:16] }
 // as one package (compiler/check/bind); an import outside them is named,
 // not read.
 func Of(files []bind.File) Package {
+	let (_, _, p) = hashed(files)
+	p
+}
+
+// hashed is Of's walk: the walker that hashed the package, its top-level
+// rows and the package's hashes.
+func hashed(files []bind.File) (walker, topRows, Package) {
 	let s = bind.Collect("semhash", files)
 	let ps = bind.BuildParents(files)
 	let u = bind.BindUses(s, ps, files)
@@ -189,7 +196,7 @@ func Of(files []bind.File) Package {
 			Spots:   w.spotsOf[i],
 		})
 	}
-	Package{Decls: out, Nodes: nodes, Visits: w.visits}
+	(w, r, Package{Decls: out, Nodes: nodes, Visits: w.visits})
 }
 
 // LocalNamesDoNotCount: renaming a function's parameters and locals, and

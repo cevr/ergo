@@ -101,6 +101,51 @@ func AdmitSourceFile(name string) bool {
 	true
 }
 
+// Folders is dir and every folder under it that discovery enters
+// (AdmitFolder), each before the folders under it, by name.
+func Folders(dir string) []string needs fs.Files {
+	let mut out = []string{}
+	foldersInto(dir, &out)
+	out
+}
+
+func foldersInto(dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !AdmitFolder(name) {
+			continue
+		}
+		let child = filepath.Join([]string{dir, name})
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			foldersInto(child, out)
+		}
+	}
+}
+
+// SourcesOf is the admitted .ergo files directly in dir (AdmitSourceFile),
+// by name, as paths.
+func SourcesOf(dir string) []string needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return []string{}
+	}
+	let mut out = []string{}
+	for name in slices.Sort(entries) {
+		if AdmitSourceFile(name) {
+			out = out.Append(filepath.Join([]string{dir, name}))
+		}
+	}
+	out
+}
+
 // HasErgoFiles reports whether dir directly contains at least one admitted .ergo file.
 func HasErgoFiles(dir string) bool needs fs.Files {
 	let entries = fs.Files.ReadDir(dir) catch {

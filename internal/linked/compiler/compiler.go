@@ -8421,34 +8421,34 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Builder.NoFiles", File: "ir/build.ergo", Line: 65, End: 65},
 	{Name: "Builder.NoFuncs", File: "ir/build.ergo", Line: 69, End: 69},
 	{Name: "Builder.Share", File: "ir/build.ergo", Line: 72, End: 72},
-	{Name: "Builder.Begin", File: "ir/build.ergo", Line: 75, End: 89},
-	{Name: "Builder.AddLocal", File: "ir/build.ergo", Line: 92, End: 99},
-	{Name: "Builder.PosAt", File: "ir/build.ergo", Line: 102, End: 107},
-	{Name: "Builder.List", File: "ir/build.ergo", Line: 117, End: 125},
-	{Name: "Builder.Row", File: "ir/build.ergo", Line: 130, End: 164},
-	{Name: "Builder.End", File: "ir/build.ergo", Line: 168, End: 175},
-	{Name: "Builder.Finish", File: "ir/build.ergo", Line: 178, End: 183},
-	{Name: "TStmt", File: "ir/ir.ergo", Line: 75, End: 75},
-	{Name: "TExpr", File: "ir/ir.ergo", Line: 76, End: 76},
-	{Name: "TCase", File: "ir/ir.ergo", Line: 77, End: 77},
-	{Name: "FStr", File: "ir/ir.ergo", Line: 81, End: 81},
-	{Name: "FInt", File: "ir/ir.ergo", Line: 82, End: 82},
-	{Name: "FBool", File: "ir/ir.ergo", Line: 83, End: 83},
-	{Name: "FPos", File: "ir/ir.ergo", Line: 84, End: 84},
-	{Name: "FIntPtr", File: "ir/ir.ergo", Line: 85, End: 85},
-	{Name: "FPosPtr", File: "ir/ir.ergo", Line: 86, End: 86},
-	{Name: "FNode", File: "ir/ir.ergo", Line: 87, End: 87},
-	{Name: "FNodes", File: "ir/ir.ergo", Line: 88, End: 88},
-	{Name: "FStrs", File: "ir/ir.ergo", Line: 89, End: 89},
-	{Name: "FInts", File: "ir/ir.ergo", Line: 90, End: 90},
-	{Name: "FK", File: "ir/ir.ergo", Line: 91, End: 91},
-	{Name: "FRow", File: "ir/ir.ergo", Line: 92, End: 92},
-	{Name: "f", File: "ir/ir.ergo", Line: 99, End: 101},
-	{Name: "stmtFields", File: "ir/ir.ergo", Line: 105, End: 123},
-	{Name: "exprFields", File: "ir/ir.ergo", Line: 125, End: 141},
-	{Name: "caseFields", File: "ir/ir.ergo", Line: 143, End: 149},
-	{Name: "noFields", File: "ir/ir.ergo", Line: 151, End: 151},
-	{Name: "Fields", File: "ir/ir.ergo", Line: 154, End: 165},
+	{Name: "Builder.Begin", File: "ir/build.ergo", Line: 75, End: 90},
+	{Name: "Builder.AddLocal", File: "ir/build.ergo", Line: 104, End: 111},
+	{Name: "Builder.PosAt", File: "ir/build.ergo", Line: 114, End: 119},
+	{Name: "Builder.List", File: "ir/build.ergo", Line: 129, End: 137},
+	{Name: "Builder.Row", File: "ir/build.ergo", Line: 142, End: 176},
+	{Name: "Builder.End", File: "ir/build.ergo", Line: 180, End: 187},
+	{Name: "Builder.Finish", File: "ir/build.ergo", Line: 190, End: 195},
+	{Name: "TStmt", File: "ir/ir.ergo", Line: 78, End: 78},
+	{Name: "TExpr", File: "ir/ir.ergo", Line: 79, End: 79},
+	{Name: "TCase", File: "ir/ir.ergo", Line: 80, End: 80},
+	{Name: "FStr", File: "ir/ir.ergo", Line: 84, End: 84},
+	{Name: "FInt", File: "ir/ir.ergo", Line: 85, End: 85},
+	{Name: "FBool", File: "ir/ir.ergo", Line: 86, End: 86},
+	{Name: "FPos", File: "ir/ir.ergo", Line: 87, End: 87},
+	{Name: "FIntPtr", File: "ir/ir.ergo", Line: 88, End: 88},
+	{Name: "FPosPtr", File: "ir/ir.ergo", Line: 89, End: 89},
+	{Name: "FNode", File: "ir/ir.ergo", Line: 90, End: 90},
+	{Name: "FNodes", File: "ir/ir.ergo", Line: 91, End: 91},
+	{Name: "FStrs", File: "ir/ir.ergo", Line: 92, End: 92},
+	{Name: "FInts", File: "ir/ir.ergo", Line: 93, End: 93},
+	{Name: "FK", File: "ir/ir.ergo", Line: 94, End: 94},
+	{Name: "FRow", File: "ir/ir.ergo", Line: 95, End: 95},
+	{Name: "f", File: "ir/ir.ergo", Line: 102, End: 104},
+	{Name: "stmtFields", File: "ir/ir.ergo", Line: 108, End: 126},
+	{Name: "exprFields", File: "ir/ir.ergo", Line: 128, End: 144},
+	{Name: "caseFields", File: "ir/ir.ergo", Line: 146, End: 152},
+	{Name: "noFields", File: "ir/ir.ergo", Line: 154, End: 154},
+	{Name: "Fields", File: "ir/ir.ergo", Line: 157, End: 168},
 	{Name: "File.Write", File: "ir/json.ergo", Line: 8, End: 54},
 	{Name: "writeUint", File: "ir/json.ergo", Line: 67, End: 74},
 	{Name: "writeUint64", File: "ir/json.ergo", Line: 76, End: 83},
@@ -30583,44 +30583,41 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2203, Callee: 2204, File: 2199, Line: 77, Column: 24},
 	{Func: 2203, Callee: 64, File: 2199, Line: 79, Column: 15},
 	{Func: 2203, Callee: 2205, File: 2199, Line: 80, Column: 17},
-	{Func: 2206, Callee: 2204, File: 2199, Line: 94, Column: 24},
-	{Func: 2206, Callee: 64, File: 2199, Line: 96, Column: 22},
-	{Func: 2206, Callee: 64, File: 2199, Line: 96, Column: 43},
-	{Func: 2206, Callee: 2204, File: 2199, Line: 97, Column: 11},
-	{Func: 2206, Callee: 2207, File: 2199, Line: 98, Column: 28},
-	{Func: 2208, Callee: 2204, File: 2199, Line: 103, Column: 11},
-	{Func: 2208, Callee: 55, File: 2199, Line: 104, Column: 17},
-	{Func: 2208, Callee: 63, File: 2199, Line: 105, Column: 32},
-	{Func: 2208, Callee: 63, File: 2199, Line: 105, Column: 32},
-	{Func: 2208, Callee: 63, File: 2199, Line: 105, Column: 32},
-	{Func: 2209, Callee: 2204, File: 2199, Line: 118, Column: 11},
-	{Func: 2209, Callee: 55, File: 2199, Line: 119, Column: 17},
-	{Func: 2209, Callee: 63, File: 2199, Line: 120, Column: 32},
-	{Func: 2209, Callee: 55, File: 2199, Line: 120, Column: 74},
-	{Func: 2209, Callee: 55, File: 2199, Line: 121, Column: 14},
-	{Func: 2209, Callee: 63, File: 2199, Line: 122, Column: 33},
-	{Func: 2210, Callee: 2204, File: 2199, Line: 134, Column: 11},
-	{Func: 2210, Callee: 69, File: 2199, Line: 135, Column: 11},
-	{Func: 2210, Callee: 2211, File: 2199, Line: 137, Column: 43},
-	{Func: 2210, Callee: 69, File: 2199, Line: 139, Column: 10},
-	{Func: 2210, Callee: 70, File: 2199, Line: 139, Column: 10},
-	{Func: 2210, Callee: 55, File: 2199, Line: 140, Column: 5},
-	{Func: 2210, Callee: 70, File: 2199, Line: 141, Column: 43},
-	{Func: 2210, Callee: 2211, File: 2199, Line: 141, Column: 72},
-	{Func: 2210, Callee: 55, File: 2199, Line: 152, Column: 14},
-	{Func: 2210, Callee: 63, File: 2199, Line: 154, Column: 34},
-	{Func: 2210, Callee: 2182, File: 2199, Line: 157, Column: 31},
-	{Func: 2210, Callee: 63, File: 2199, Line: 158, Column: 28},
-	{Func: 2210, Callee: 63, File: 2199, Line: 159, Column: 28},
-	{Func: 2210, Callee: 63, File: 2199, Line: 160, Column: 31},
-	{Func: 2210, Callee: 63, File: 2199, Line: 161, Column: 31},
-	{Func: 2210, Callee: 63, File: 2199, Line: 162, Column: 30},
-	{Func: 2212, Callee: 2204, File: 2199, Line: 170, Column: 24},
-	{Func: 2212, Callee: 2204, File: 2199, Line: 172, Column: 11},
-	{Func: 2213, Callee: 2204, File: 2199, Line: 180, Column: 24},
-	{Func: 2214, Callee: 2215, File: 2216, Line: 106, Column: 2},
-	{Func: 2214, Callee: 2215, File: 2216, Line: 107, Column: 2},
-	{Func: 2214, Callee: 2215, File: 2216, Line: 108, Column: 2},
+	{Func: 2206, Callee: 2204, File: 2199, Line: 106, Column: 24},
+	{Func: 2206, Callee: 64, File: 2199, Line: 108, Column: 22},
+	{Func: 2206, Callee: 64, File: 2199, Line: 108, Column: 43},
+	{Func: 2206, Callee: 2204, File: 2199, Line: 109, Column: 11},
+	{Func: 2206, Callee: 2207, File: 2199, Line: 110, Column: 28},
+	{Func: 2208, Callee: 2204, File: 2199, Line: 115, Column: 11},
+	{Func: 2208, Callee: 55, File: 2199, Line: 116, Column: 17},
+	{Func: 2208, Callee: 63, File: 2199, Line: 117, Column: 32},
+	{Func: 2208, Callee: 63, File: 2199, Line: 117, Column: 32},
+	{Func: 2208, Callee: 63, File: 2199, Line: 117, Column: 32},
+	{Func: 2209, Callee: 2204, File: 2199, Line: 130, Column: 11},
+	{Func: 2209, Callee: 55, File: 2199, Line: 131, Column: 17},
+	{Func: 2209, Callee: 63, File: 2199, Line: 132, Column: 32},
+	{Func: 2209, Callee: 55, File: 2199, Line: 132, Column: 74},
+	{Func: 2209, Callee: 55, File: 2199, Line: 133, Column: 14},
+	{Func: 2209, Callee: 63, File: 2199, Line: 134, Column: 33},
+	{Func: 2210, Callee: 2204, File: 2199, Line: 146, Column: 11},
+	{Func: 2210, Callee: 69, File: 2199, Line: 147, Column: 11},
+	{Func: 2210, Callee: 2211, File: 2199, Line: 149, Column: 43},
+	{Func: 2210, Callee: 69, File: 2199, Line: 151, Column: 10},
+	{Func: 2210, Callee: 70, File: 2199, Line: 151, Column: 10},
+	{Func: 2210, Callee: 55, File: 2199, Line: 152, Column: 5},
+	{Func: 2210, Callee: 70, File: 2199, Line: 153, Column: 43},
+	{Func: 2210, Callee: 2211, File: 2199, Line: 153, Column: 72},
+	{Func: 2210, Callee: 55, File: 2199, Line: 164, Column: 14},
+	{Func: 2210, Callee: 63, File: 2199, Line: 166, Column: 34},
+	{Func: 2210, Callee: 2182, File: 2199, Line: 169, Column: 31},
+	{Func: 2210, Callee: 63, File: 2199, Line: 170, Column: 28},
+	{Func: 2210, Callee: 63, File: 2199, Line: 171, Column: 28},
+	{Func: 2210, Callee: 63, File: 2199, Line: 172, Column: 31},
+	{Func: 2210, Callee: 63, File: 2199, Line: 173, Column: 31},
+	{Func: 2210, Callee: 63, File: 2199, Line: 174, Column: 30},
+	{Func: 2212, Callee: 2204, File: 2199, Line: 182, Column: 24},
+	{Func: 2212, Callee: 2204, File: 2199, Line: 184, Column: 11},
+	{Func: 2213, Callee: 2204, File: 2199, Line: 192, Column: 24},
 	{Func: 2214, Callee: 2215, File: 2216, Line: 109, Column: 2},
 	{Func: 2214, Callee: 2215, File: 2216, Line: 110, Column: 2},
 	{Func: 2214, Callee: 2215, File: 2216, Line: 111, Column: 2},
@@ -30635,9 +30632,9 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2214, Callee: 2215, File: 2216, Line: 120, Column: 2},
 	{Func: 2214, Callee: 2215, File: 2216, Line: 121, Column: 2},
 	{Func: 2214, Callee: 2215, File: 2216, Line: 122, Column: 2},
-	{Func: 2217, Callee: 2215, File: 2216, Line: 126, Column: 2},
-	{Func: 2217, Callee: 2215, File: 2216, Line: 127, Column: 2},
-	{Func: 2217, Callee: 2215, File: 2216, Line: 128, Column: 2},
+	{Func: 2214, Callee: 2215, File: 2216, Line: 123, Column: 2},
+	{Func: 2214, Callee: 2215, File: 2216, Line: 124, Column: 2},
+	{Func: 2214, Callee: 2215, File: 2216, Line: 125, Column: 2},
 	{Func: 2217, Callee: 2215, File: 2216, Line: 129, Column: 2},
 	{Func: 2217, Callee: 2215, File: 2216, Line: 130, Column: 2},
 	{Func: 2217, Callee: 2215, File: 2216, Line: 131, Column: 2},
@@ -30650,11 +30647,14 @@ var ergoCalls = [...]ergoCall{
 	{Func: 2217, Callee: 2215, File: 2216, Line: 138, Column: 2},
 	{Func: 2217, Callee: 2215, File: 2216, Line: 139, Column: 2},
 	{Func: 2217, Callee: 2215, File: 2216, Line: 140, Column: 2},
-	{Func: 2218, Callee: 2215, File: 2216, Line: 144, Column: 2},
-	{Func: 2218, Callee: 2215, File: 2216, Line: 145, Column: 2},
-	{Func: 2218, Callee: 2215, File: 2216, Line: 146, Column: 2},
+	{Func: 2217, Callee: 2215, File: 2216, Line: 141, Column: 2},
+	{Func: 2217, Callee: 2215, File: 2216, Line: 142, Column: 2},
+	{Func: 2217, Callee: 2215, File: 2216, Line: 143, Column: 2},
 	{Func: 2218, Callee: 2215, File: 2216, Line: 147, Column: 2},
 	{Func: 2218, Callee: 2215, File: 2216, Line: 148, Column: 2},
+	{Func: 2218, Callee: 2215, File: 2216, Line: 149, Column: 2},
+	{Func: 2218, Callee: 2215, File: 2216, Line: 150, Column: 2},
+	{Func: 2218, Callee: 2215, File: 2216, Line: 151, Column: 2},
 	{Func: 2219, Callee: 1, File: 2220, Line: 9, Column: 5},
 	{Func: 2219, Callee: 39, File: 2220, Line: 9, Column: 29},
 	{Func: 2219, Callee: 348, File: 2220, Line: 13, Column: 2},
@@ -44175,17 +44175,17 @@ func compiler_sformat__Steps(env *ergo__Env, commands []compiler_sformat__Comman
 
 //line format/format.ergo:94
 
-//line ir/ir.ergo:72:1
+//line ir/ir.ergo:75:1
 type compiler_sir__Malformed struct {
-	/*line ir/ir.ergo:72:1*/ Why string
-	/*line ir/ir.ergo:72:1*/ At int
-	/*line ir/ir.ergo:72:1*/
+	/*line ir/ir.ergo:75:1*/ Why string
+	/*line ir/ir.ergo:75:1*/ At int
+	/*line ir/ir.ergo:75:1*/
 }
 
-/*line ir/ir.ergo:72:1*/
+/*line ir/ir.ergo:75:1*/
 func (e compiler_sir__Malformed) Error() string {
-	/*line ir/ir.ergo:72:1*/ return "Malformed" + ergo__textcompiler_sir__Malformed(e)
-	/*line ir/ir.ergo:72:1*/
+	/*line ir/ir.ergo:75:1*/ return "Malformed" + ergo__textcompiler_sir__Malformed(e)
+	/*line ir/ir.ergo:75:1*/
 }
 
 //line ir/ir.ergo:36:1
@@ -44260,12 +44260,12 @@ func (file compiler_sir__File) Write(env *ergo__Env) (string, error) {
 
 //line ir/json.ergo:9
 
-//line ir/ir.ergo:54:1
+//line ir/ir.ergo:57:1
 type compiler_sir__Pos struct {
-	/*line ir/ir.ergo:54:1*/ File uint32
-	/*line ir/ir.ergo:54:1*/ Line uint32
-	/*line ir/ir.ergo:54:1*/ Col uint32
-	/*line ir/ir.ergo:54:1*/
+	/*line ir/ir.ergo:57:1*/ File uint32
+	/*line ir/ir.ergo:57:1*/ Line uint32
+	/*line ir/ir.ergo:57:1*/ Col uint32
+	/*line ir/ir.ergo:57:1*/
 }
 
 //line ir/build.ergo:23:1
@@ -44301,29 +44301,29 @@ func (b *compiler_sir__Builder) Text(s string) uint32 {
 
 //line ir/build.ergo:38
 
-//line ir/build.ergo:102:1
+//line ir/build.ergo:114:1
 func (b *compiler_sir__Builder) PosAt(p compiler_sir__Pos) uint32 {
-	/*line ir/build.ergo:103:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/build.ergo:104:1*/ q := uint32(len(b.file.Funcs[fi].Body.Extra))
-	/*line ir/build.ergo:105:1*/ b.file.Funcs[fi].Body.Extra = append(append(append(b.file.Funcs[fi].Body.Extra, p.File), p.Line), p.Col)
-	/*line ir/build.ergo:106:1*/ return q
+	/*line ir/build.ergo:115:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/build.ergo:116:1*/ q := uint32(len(b.file.Funcs[fi].Body.Extra))
+	/*line ir/build.ergo:117:1*/ b.file.Funcs[fi].Body.Extra = append(append(append(b.file.Funcs[fi].Body.Extra, p.File), p.Line), p.Col)
+	/*line ir/build.ergo:118:1*/ return q
 }
 
-//line ir/build.ergo:103
+//line ir/build.ergo:115
 
-//line ir/build.ergo:117:1
+//line ir/build.ergo:129:1
 func (b *compiler_sir__Builder) List(words []uint32) uint32 {
-	/*line ir/build.ergo:118:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/build.ergo:119:1*/ q := uint32(len(b.file.Funcs[fi].Body.Extra))
-	/*line ir/build.ergo:120:1*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, uint32(len(words)))
-	/*line ir/build.ergo:121:1*/ r := ergo__Range[int]{Start: 0, End: len(words)}
-	/*line ir/build.ergo:121:1*/ for i := r.Start; i < r.End; i++ {
-		/*line ir/build.ergo:122:2*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, words[i])
+	/*line ir/build.ergo:130:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/build.ergo:131:1*/ q := uint32(len(b.file.Funcs[fi].Body.Extra))
+	/*line ir/build.ergo:132:1*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, uint32(len(words)))
+	/*line ir/build.ergo:133:1*/ r := ergo__Range[int]{Start: 0, End: len(words)}
+	/*line ir/build.ergo:133:1*/ for i := r.Start; i < r.End; i++ {
+		/*line ir/build.ergo:134:2*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, words[i])
 	}
-	/*line ir/build.ergo:124:1*/ return q
+	/*line ir/build.ergo:136:1*/ return q
 }
 
-//line ir/build.ergo:118
+//line ir/build.ergo:130
 
 //line ir/kinds.ergo:14:1
 type compiler_sir__Kind struct {
@@ -44341,45 +44341,45 @@ func compiler_sir__KindOf(c uint8) compiler_sir__Kind {
 
 //line ir/kinds.ergo:86
 
-//line ir/build.ergo:130:1
+//line ir/build.ergo:142:1
 func (b *compiler_sir__Builder) Row(c uint8, at compiler_sir__Pos, slots []uint32) (uint32, error) {
-	/*line ir/build.ergo:131:1*/ if !b.open {
-		/*line ir/build.ergo:132:2*/ return 0, compiler_sir__Malformed{At: 1, Why: "a row outside a function"}
+	/*line ir/build.ergo:143:1*/ if !b.open {
+		/*line ir/build.ergo:144:2*/ return 0, compiler_sir__Malformed{At: 1, Why: "a row outside a function"}
 	}
-	/*line ir/build.ergo:134:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/build.ergo:135:1*/ id := len(b.file.Funcs[fi].Body.Kind) + 1
-	/*line ir/build.ergo:136:1*/ if c == uint8(0) || int(c) >= 52 {
-		/*line ir/build.ergo:137:2*/ return 0, compiler_sir__Malformed{At: id, Why: "kind " + strconv__Itoa(int(c))}
+	/*line ir/build.ergo:146:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/build.ergo:147:1*/ id := len(b.file.Funcs[fi].Body.Kind) + 1
+	/*line ir/build.ergo:148:1*/ if c == uint8(0) || int(c) >= 52 {
+		/*line ir/build.ergo:149:2*/ return 0, compiler_sir__Malformed{At: id, Why: "kind " + strconv__Itoa(int(c))}
 	}
-	/*line ir/build.ergo:139:1*/ n := len(compiler_sir__KindOf(c).Slots)
-	/*line ir/build.ergo:140:1*/ if len(slots) != n {
-		/*line ir/build.ergo:141:2*/ return 0, compiler_sir__Malformed{At: id, Why: "kind " + compiler_sir__KindOf(c).Name + " takes " + strconv__Itoa(n) + " slots"}
+	/*line ir/build.ergo:151:1*/ n := len(compiler_sir__KindOf(c).Slots)
+	/*line ir/build.ergo:152:1*/ if len(slots) != n {
+		/*line ir/build.ergo:153:2*/ return 0, compiler_sir__Malformed{At: id, Why: "kind " + compiler_sir__KindOf(c).Name + " takes " + strconv__Itoa(n) + " slots"}
 	}
-	/*line ir/build.ergo:143:1*/ a := uint32(0)
-	/*line ir/build.ergo:144:1*/ w := uint32(0)
-	/*line ir/build.ergo:145:1*/ if n > 0 {
-		/*line ir/build.ergo:146:2*/ a = slots[0]
+	/*line ir/build.ergo:155:1*/ a := uint32(0)
+	/*line ir/build.ergo:156:1*/ w := uint32(0)
+	/*line ir/build.ergo:157:1*/ if n > 0 {
+		/*line ir/build.ergo:158:2*/ a = slots[0]
 	}
-	/*line ir/build.ergo:148:1*/ if n == 2 {
-		/*line ir/build.ergo:149:2*/ w = slots[1]
+	/*line ir/build.ergo:160:1*/ if n == 2 {
+		/*line ir/build.ergo:161:2*/ w = slots[1]
 	}
-	/*line ir/build.ergo:151:1*/ if n > 2 {
-		/*line ir/build.ergo:152:2*/ w = uint32(len(b.file.Funcs[fi].Body.Extra))
-		/*line ir/build.ergo:153:2*/ r := ergo__Range[int]{Start: 1, End: n}
-		/*line ir/build.ergo:153:2*/ for j := r.Start; j < r.End; j++ {
-			/*line ir/build.ergo:154:3*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, slots[j])
+	/*line ir/build.ergo:163:1*/ if n > 2 {
+		/*line ir/build.ergo:164:2*/ w = uint32(len(b.file.Funcs[fi].Body.Extra))
+		/*line ir/build.ergo:165:2*/ r := ergo__Range[int]{Start: 1, End: n}
+		/*line ir/build.ergo:165:2*/ for j := r.Start; j < r.End; j++ {
+			/*line ir/build.ergo:166:3*/ b.file.Funcs[fi].Body.Extra = append(b.file.Funcs[fi].Body.Extra, slots[j])
 		}
 	}
-	/*line ir/build.ergo:157:1*/ b.file.Funcs[fi].Body.Kind = append(b.file.Funcs[fi].Body.Kind, c)
-	/*line ir/build.ergo:158:1*/ b.file.Funcs[fi].Body.A = append(b.file.Funcs[fi].Body.A, a)
-	/*line ir/build.ergo:159:1*/ b.file.Funcs[fi].Body.B = append(b.file.Funcs[fi].Body.B, w)
-	/*line ir/build.ergo:160:1*/ b.file.Funcs[fi].Body.File = append(b.file.Funcs[fi].Body.File, at.File)
-	/*line ir/build.ergo:161:1*/ b.file.Funcs[fi].Body.Line = append(b.file.Funcs[fi].Body.Line, at.Line)
-	/*line ir/build.ergo:162:1*/ b.file.Funcs[fi].Body.Col = append(b.file.Funcs[fi].Body.Col, at.Col)
-	/*line ir/build.ergo:163:1*/ return uint32(id), nil
+	/*line ir/build.ergo:169:1*/ b.file.Funcs[fi].Body.Kind = append(b.file.Funcs[fi].Body.Kind, c)
+	/*line ir/build.ergo:170:1*/ b.file.Funcs[fi].Body.A = append(b.file.Funcs[fi].Body.A, a)
+	/*line ir/build.ergo:171:1*/ b.file.Funcs[fi].Body.B = append(b.file.Funcs[fi].Body.B, w)
+	/*line ir/build.ergo:172:1*/ b.file.Funcs[fi].Body.File = append(b.file.Funcs[fi].Body.File, at.File)
+	/*line ir/build.ergo:173:1*/ b.file.Funcs[fi].Body.Line = append(b.file.Funcs[fi].Body.Line, at.Line)
+	/*line ir/build.ergo:174:1*/ b.file.Funcs[fi].Body.Col = append(b.file.Funcs[fi].Body.Col, at.Col)
+	/*line ir/build.ergo:175:1*/ return uint32(id), nil
 }
 
-//line ir/build.ergo:131
+//line ir/build.ergo:143
 
 //line ir/build.ergo:75:1
 func (b *compiler_sir__Builder) Begin(name string, pos_1 compiler_sir__Pos, end compiler_sir__Pos) error {
@@ -44387,39 +44387,39 @@ func (b *compiler_sir__Builder) Begin(name string, pos_1 compiler_sir__Pos, end 
 		/*line ir/build.ergo:77:2*/ return compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a function begun inside another"}
 	}
 	/*line ir/build.ergo:79:1*/ nameID := b.Text(name)
-	/*line ir/build.ergo:80:1*/ b.file.Funcs = append(b.file.Funcs, compiler_sir__Func{Name: nameID, Pos: pos_1, End: end, Locals: []compiler_sir__Local{}, Body: compiler_sir__Body{Kind: []uint8{}, A: []uint32{}, B: []uint32{}, File: []uint32{}, Line: []uint32{}, Col: []uint32{}, Extra: []uint32{uint32(0)}, Roots: uint32(0)}})
-	/*line ir/build.ergo:87:1*/ b.open = true
-	/*line ir/build.ergo:88:1*/ b.file.FuncsNil = false
-	/*line ir/build.ergo:89:1*/ return nil
+	/*line ir/build.ergo:80:1*/ b.file.Funcs = append(b.file.Funcs, compiler_sir__Func{Name: nameID, Pos: pos_1, End: end, Formals: []compiler_sir__Local{}, Locals: []compiler_sir__Local{}, Body: compiler_sir__Body{Kind: []uint8{}, A: []uint32{}, B: []uint32{}, File: []uint32{}, Line: []uint32{}, Col: []uint32{}, Extra: []uint32{uint32(0)}, Roots: uint32(0)}})
+	/*line ir/build.ergo:88:1*/ b.open = true
+	/*line ir/build.ergo:89:1*/ b.file.FuncsNil = false
+	/*line ir/build.ergo:90:1*/ return nil
 }
 
 //line ir/build.ergo:76
 
-//line ir/build.ergo:92:1
+//line ir/build.ergo:104:1
 func (b *compiler_sir__Builder) AddLocal(name string, typ string, pos_1 compiler_sir__Pos) error {
-	/*line ir/build.ergo:93:1*/ if !b.open {
-		/*line ir/build.ergo:94:2*/ return compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a local outside a function"}
+	/*line ir/build.ergo:105:1*/ if !b.open {
+		/*line ir/build.ergo:106:2*/ return compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a local outside a function"}
 	}
-	/*line ir/build.ergo:96:1*/ l := compiler_sir__Local{Name: b.Text(name), Type: b.Text(typ), Pos: pos_1}
-	/*line ir/build.ergo:97:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/build.ergo:98:1*/ b.file.Funcs[fi].Locals = append(b.file.Funcs[fi].Locals, l)
-	/*line ir/build.ergo:99:1*/ return nil
+	/*line ir/build.ergo:108:1*/ l := compiler_sir__Local{Name: b.Text(name), Type: b.Text(typ), Pos: pos_1}
+	/*line ir/build.ergo:109:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/build.ergo:110:1*/ b.file.Funcs[fi].Locals = append(b.file.Funcs[fi].Locals, l)
+	/*line ir/build.ergo:111:1*/ return nil
 }
 
-//line ir/build.ergo:93
+//line ir/build.ergo:105
 
-//line ir/build.ergo:168:1
+//line ir/build.ergo:180:1
 func (b *compiler_sir__Builder) End(roots uint32) error {
-	/*line ir/build.ergo:169:1*/ if !b.open {
-		/*line ir/build.ergo:170:2*/ return compiler_sir__Malformed{At: len(b.file.Funcs), Why: "an end outside a function"}
+	/*line ir/build.ergo:181:1*/ if !b.open {
+		/*line ir/build.ergo:182:2*/ return compiler_sir__Malformed{At: len(b.file.Funcs), Why: "an end outside a function"}
 	}
-	/*line ir/build.ergo:172:1*/ fi := len(b.file.Funcs) - 1
-	/*line ir/build.ergo:173:1*/ b.file.Funcs[fi].Body.Roots = roots
-	/*line ir/build.ergo:174:1*/ b.open = false
-	/*line ir/build.ergo:175:1*/ return nil
+	/*line ir/build.ergo:184:1*/ fi := len(b.file.Funcs) - 1
+	/*line ir/build.ergo:185:1*/ b.file.Funcs[fi].Body.Roots = roots
+	/*line ir/build.ergo:186:1*/ b.open = false
+	/*line ir/build.ergo:187:1*/ return nil
 }
 
-//line ir/build.ergo:169
+//line ir/build.ergo:181
 
 //line ir/build.ergo:50:1
 func (b *compiler_sir__Builder) FileOf(path string) uint32 {
@@ -44478,15 +44478,15 @@ func (b *compiler_sir__Builder) NoFuncs() {
 
 //line ir/build.ergo:70
 
-//line ir/build.ergo:178:1
+//line ir/build.ergo:190:1
 func (b compiler_sir__Builder) Finish() (compiler_sir__File, error) {
-	/*line ir/build.ergo:179:1*/ if b.open {
-		/*line ir/build.ergo:180:2*/ return compiler_sir__File{}, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a function not ended"}
+	/*line ir/build.ergo:191:1*/ if b.open {
+		/*line ir/build.ergo:192:2*/ return compiler_sir__File{}, compiler_sir__Malformed{At: len(b.file.Funcs), Why: "a function not ended"}
 	}
-	/*line ir/build.ergo:182:1*/ return b.file, nil
+	/*line ir/build.ergo:194:1*/ return b.file, nil
 }
 
-//line ir/build.ergo:179
+//line ir/build.ergo:191
 
 //line lint/config.ergo:166:1
 type compiler_slint__Configuration struct {
@@ -47654,14 +47654,15 @@ func (l *compiler_sformat__Layout) Finish(env *ergo__Env, limit int) (compiler_s
 
 //line format/align.ergo:57
 
-//line ir/ir.ergo:47:1
+//line ir/ir.ergo:50:1
 type compiler_sir__Func struct {
-	/*line ir/ir.ergo:47:1*/ Locals []compiler_sir__Local
-	/*line ir/ir.ergo:47:1*/ Body compiler_sir__Body
-	/*line ir/ir.ergo:47:1*/ Name uint32
-	/*line ir/ir.ergo:47:1*/ Pos compiler_sir__Pos
-	/*line ir/ir.ergo:47:1*/ End compiler_sir__Pos
-	/*line ir/ir.ergo:47:1*/
+	/*line ir/ir.ergo:50:1*/ Formals []compiler_sir__Local
+	/*line ir/ir.ergo:50:1*/ Locals []compiler_sir__Local
+	/*line ir/ir.ergo:50:1*/ Body compiler_sir__Body
+	/*line ir/ir.ergo:50:1*/ Name uint32
+	/*line ir/ir.ergo:50:1*/ Pos compiler_sir__Pos
+	/*line ir/ir.ergo:50:1*/ End compiler_sir__Pos
+	/*line ir/ir.ergo:50:1*/
 }
 
 //line ir/json.ergo:85:1
@@ -47865,28 +47866,28 @@ func (file compiler_sir__File) function(b *strings__Builder, fi int) error {
 
 //line ir/json.ergo:117
 
-//line ir/ir.ergo:59:1
+//line ir/ir.ergo:62:1
 type compiler_sir__Body struct {
-	/*line ir/ir.ergo:59:1*/ Kind []uint8
-	/*line ir/ir.ergo:59:1*/ A []uint32
-	/*line ir/ir.ergo:59:1*/ B []uint32
-	/*line ir/ir.ergo:59:1*/ File []uint32
-	/*line ir/ir.ergo:59:1*/ Line []uint32
-	/*line ir/ir.ergo:59:1*/ Col []uint32
-	/*line ir/ir.ergo:59:1*/ Extra []uint32
-	/*line ir/ir.ergo:59:1*/ Roots uint32
-	/*line ir/ir.ergo:59:1*/
+	/*line ir/ir.ergo:62:1*/ Kind []uint8
+	/*line ir/ir.ergo:62:1*/ A []uint32
+	/*line ir/ir.ergo:62:1*/ B []uint32
+	/*line ir/ir.ergo:62:1*/ File []uint32
+	/*line ir/ir.ergo:62:1*/ Line []uint32
+	/*line ir/ir.ergo:62:1*/ Col []uint32
+	/*line ir/ir.ergo:62:1*/ Extra []uint32
+	/*line ir/ir.ergo:62:1*/ Roots uint32
+	/*line ir/ir.ergo:62:1*/
 }
 
 //line ir/kinds.ergo:26:5
 var compiler_sir__kinds []compiler_sir__Kind
 
-//line ir/ir.ergo:50:1
+//line ir/ir.ergo:53:1
 type compiler_sir__Local struct {
-	/*line ir/ir.ergo:50:1*/ Name uint32
-	/*line ir/ir.ergo:50:1*/ Type uint32
-	/*line ir/ir.ergo:50:1*/ Pos compiler_sir__Pos
-	/*line ir/ir.ergo:50:1*/
+	/*line ir/ir.ergo:53:1*/ Name uint32
+	/*line ir/ir.ergo:53:1*/ Type uint32
+	/*line ir/ir.ergo:53:1*/ Pos compiler_sir__Pos
+	/*line ir/ir.ergo:53:1*/
 }
 
 //line lint/config.ergo:149:1
@@ -55841,10 +55842,10 @@ func compiler_sir__Quote(env *ergo__Env, s string) string {
 
 //line ir/json.ergo:318
 
-//line ir/ir.ergo:77:5
+//line ir/ir.ergo:80:5
 const compiler_sir__TCase uint8 = uint8(6)
 
-//line ir/ir.ergo:76:5
+//line ir/ir.ergo:79:5
 const compiler_sir__TExpr uint8 = uint8(5)
 
 //line ir/kinds.ergo:16:1
@@ -55855,7 +55856,7 @@ func compiler_sir__k(env *ergo__Env, name string, class uint8, slots []uint8) co
 
 //line ir/kinds.ergo:17
 
-//line ir/ir.ergo:75:5
+//line ir/ir.ergo:78:5
 const compiler_sir__TStmt uint8 = uint8(4)
 
 //line lint/metrics.ergo:505:1
@@ -115912,29 +115913,29 @@ func (t compiler_ssyntax__Tree) ergo__compiler_ssyntax__childrenOwned(x uint32, 
 
 //line syntax/parse.ergo:203
 
-//line ir/ir.ergo:154:1
+//line ir/ir.ergo:157:1
 func compiler_sir__Fields(t uint8) []compiler_sir__Field {
-	/*line ir/ir.ergo:155:1*/ switch t {
+	/*line ir/ir.ergo:158:1*/ switch t {
 	case uint8(4):
-		/*line ir/ir.ergo:157:2*/ return compiler_sir__stmtFields
+		/*line ir/ir.ergo:160:2*/ return compiler_sir__stmtFields
 	case uint8(5):
-		/*line ir/ir.ergo:159:2*/ return compiler_sir__exprFields
+		/*line ir/ir.ergo:162:2*/ return compiler_sir__exprFields
 	case uint8(6):
-		/*line ir/ir.ergo:161:2*/ return compiler_sir__caseFields
+		/*line ir/ir.ergo:164:2*/ return compiler_sir__caseFields
 	default:
-		/*line ir/ir.ergo:163:2*/ return compiler_sir__noFields
+		/*line ir/ir.ergo:166:2*/ return compiler_sir__noFields
 	}
 }
 
-//line ir/ir.ergo:155
+//line ir/ir.ergo:158
 
-//line ir/ir.ergo:97:1
+//line ir/ir.ergo:100:1
 type compiler_sir__Field struct {
-	/*line ir/ir.ergo:97:1*/ Key string
-	/*line ir/ir.ergo:97:1*/ Kind uint8
-	/*line ir/ir.ergo:97:1*/ Omit bool
-	/*line ir/ir.ergo:97:1*/ Of uint8
-	/*line ir/ir.ergo:97:1*/
+	/*line ir/ir.ergo:100:1*/ Key string
+	/*line ir/ir.ergo:100:1*/ Kind uint8
+	/*line ir/ir.ergo:100:1*/ Omit bool
+	/*line ir/ir.ergo:100:1*/ Of uint8
+	/*line ir/ir.ergo:100:1*/
 }
 
 //line ir/kinds.ergo:95:1
@@ -144793,16 +144794,16 @@ func compiler_ssyntax__fixedWords(k uint8) int {
 
 //line syntax/parse.ergo:250
 
-//line ir/ir.ergo:105:5
+//line ir/ir.ergo:108:5
 var compiler_sir__stmtFields []compiler_sir__Field
 
-//line ir/ir.ergo:125:5
+//line ir/ir.ergo:128:5
 var compiler_sir__exprFields []compiler_sir__Field
 
-//line ir/ir.ergo:143:5
+//line ir/ir.ergo:146:5
 var compiler_sir__caseFields []compiler_sir__Field
 
-//line ir/ir.ergo:151:5
+//line ir/ir.ergo:154:5
 var compiler_sir__noFields []compiler_sir__Field = []compiler_sir__Field{}
 
 //line ir/json.ergo:290:1
@@ -166709,47 +166710,47 @@ func compiler_sformat__trimCR(s string) string {
 
 //line format/text.ergo:23
 
-//line ir/ir.ergo:99:1
+//line ir/ir.ergo:102:1
 func compiler_sir__f(name string, kind uint8, omit bool, of uint8) compiler_sir__Field {
-	/*line ir/ir.ergo:100:1*/ return compiler_sir__Field{Key: "\"" + name + "\":", Kind: kind, Omit: omit, Of: of}
+	/*line ir/ir.ergo:103:1*/ return compiler_sir__Field{Key: "\"" + name + "\":", Kind: kind, Omit: omit, Of: of}
 }
 
-//line ir/ir.ergo:100
+//line ir/ir.ergo:103
 
-//line ir/ir.ergo:91:5
+//line ir/ir.ergo:94:5
 const compiler_sir__FK uint8 = uint8(11)
 
-//line ir/ir.ergo:92:5
+//line ir/ir.ergo:95:5
 const compiler_sir__FRow uint8 = uint8(12)
 
-//line ir/ir.ergo:82:5
+//line ir/ir.ergo:85:5
 const compiler_sir__FInt uint8 = uint8(2)
 
-//line ir/ir.ergo:85:5
+//line ir/ir.ergo:88:5
 const compiler_sir__FIntPtr uint8 = uint8(5)
 
-//line ir/ir.ergo:87:5
+//line ir/ir.ergo:90:5
 const compiler_sir__FNode uint8 = uint8(7)
 
-//line ir/ir.ergo:88:5
+//line ir/ir.ergo:91:5
 const compiler_sir__FNodes uint8 = uint8(8)
 
-//line ir/ir.ergo:84:5
+//line ir/ir.ergo:87:5
 const compiler_sir__FPos uint8 = uint8(4)
 
-//line ir/ir.ergo:81:5
+//line ir/ir.ergo:84:5
 const compiler_sir__FStr uint8 = uint8(1)
 
-//line ir/ir.ergo:90:5
+//line ir/ir.ergo:93:5
 const compiler_sir__FInts uint8 = uint8(10)
 
-//line ir/ir.ergo:89:5
+//line ir/ir.ergo:92:5
 const compiler_sir__FStrs uint8 = uint8(9)
 
-//line ir/ir.ergo:86:5
+//line ir/ir.ergo:89:5
 const compiler_sir__FPosPtr uint8 = uint8(6)
 
-//line ir/ir.ergo:83:5
+//line ir/ir.ergo:86:5
 const compiler_sir__FBool uint8 = uint8(3)
 
 //line lint/jsonparse.ergo:65:1
@@ -225991,161 +225992,161 @@ func ergoInit(env *ergo__Env) {
 		/*line cachekey/warm.ergo:34:5*/ compiler_scachekey__WarmLocations = []string{"GOTMPDIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV", "GOTELEMETRY", "GOTELEMETRYDIR", "GOMAXPROCS", "GOMEMLIMIT", "ERGO_CACHE", ergo.Let(compiler_scachekey__StageReportVariable), ergo.Let(compiler_scachekey__WarmVariable), "ERGO_PARITY_LOG", "ERGO_BUDGET", "ERGO_BUDGET_SCRATCH", "ERGO_BUDGET_CLASS", "ERGO_BUDGET_LANE", "ERGO_BUDGET_GRANT", "ERGO_BUDGET_BIN", "ERGO_BUDGET_CRIT", "ERGO_BUDGET_QUIET", "ERGO_BUDGET_CEILING", "ERGO_GATE_CPUS", "ERGO_IRC"}
 		/*line cachekey/warm.ergo:34:5*/
 	}
-//line ir/ir.ergo:105:5
+//line ir/ir.ergo:108:5
 	{
-//line ir/ir.ergo:106:2
+//line ir/ir.ergo:109:2
 		v := compiler_sir__f("k", compiler_sir__FK, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t := v
-//line ir/ir.ergo:107:2
+//line ir/ir.ergo:110:2
 		v_1 := compiler_sir__f("pos", compiler_sir__FRow, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_1 := v_1
-//line ir/ir.ergo:108:2
+//line ir/ir.ergo:111:2
 		v_2 := compiler_sir__f("local", compiler_sir__FInt, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_2 := v_2
-//line ir/ir.ergo:109:2
+//line ir/ir.ergo:112:2
 		v_3 := compiler_sir__f("key", compiler_sir__FIntPtr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_3 := v_3
-//line ir/ir.ergo:110:2
+//line ir/ir.ergo:113:2
 		v_4 := compiler_sir__f("val", compiler_sir__FIntPtr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_4 := v_4
-//line ir/ir.ergo:111:2
+//line ir/ir.ergo:114:2
 		v_5 := compiler_sir__f("x", compiler_sir__FNode, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_5 := v_5
-//line ir/ir.ergo:112:2
+//line ir/ir.ergo:115:2
 		v_6 := compiler_sir__f("then", compiler_sir__FNodes, true, compiler_sir__TStmt)
 //line ir/ir.ergo:1:1
 		t_6 := v_6
-//line ir/ir.ergo:113:2
+//line ir/ir.ergo:116:2
 		v_7 := compiler_sir__f("else", compiler_sir__FNodes, true, compiler_sir__TStmt)
 //line ir/ir.ergo:1:1
 		t_7 := v_7
-//line ir/ir.ergo:114:2
+//line ir/ir.ergo:117:2
 		v_8 := compiler_sir__f("body", compiler_sir__FNodes, true, compiler_sir__TStmt)
 //line ir/ir.ergo:1:1
 		t_8 := v_8
-//line ir/ir.ergo:115:2
+//line ir/ir.ergo:118:2
 		v_9 := compiler_sir__f("end", compiler_sir__FPos, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_9 := v_9
-//line ir/ir.ergo:116:2
+//line ir/ir.ergo:119:2
 		v_10 := compiler_sir__f("epos", compiler_sir__FPos, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_10 := v_10
-//line ir/ir.ergo:117:2
+//line ir/ir.ergo:120:2
 		v_11 := compiler_sir__f("eend", compiler_sir__FPos, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_11 := v_11
-//line ir/ir.ergo:118:2
+//line ir/ir.ergo:121:2
 		v_12 := compiler_sir__f("op", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_12 := v_12
-//line ir/ir.ergo:119:2
+//line ir/ir.ergo:122:2
 		v_13 := compiler_sir__f("cases", compiler_sir__FNodes, true, compiler_sir__TCase)
 //line ir/ir.ergo:1:1
 		t_13 := v_13
-//line ir/ir.ergo:120:2
+//line ir/ir.ergo:123:2
 		v_14 := compiler_sir__f("label", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_14 := v_14
-//line ir/ir.ergo:121:2
+//line ir/ir.ergo:124:2
 		v_15 := compiler_sir__f("y", compiler_sir__FNode, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_15 := v_15
-//line ir/ir.ergo:122:2
+//line ir/ir.ergo:125:2
 		v_16 := compiler_sir__f("ls", compiler_sir__FInts, true, uint8(0))
 //line ir/ir.ergo:1:1
 		compiler_sir__stmtFields = []compiler_sir__Field{t, t_1, t_2, t_3, t_4, t_5, t_6, t_7, t_8, t_9, t_10, t_11, t_12, t_13, t_14, t_15, v_16}
 		/*line ir/ir.ergo:1:1*/
 	}
-//line ir/ir.ergo:125:5
+//line ir/ir.ergo:128:5
 	{
-//line ir/ir.ergo:126:2
+//line ir/ir.ergo:129:2
 		v := compiler_sir__f("k", compiler_sir__FK, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t := v
-//line ir/ir.ergo:127:2
+//line ir/ir.ergo:130:2
 		v_1 := compiler_sir__f("pos", compiler_sir__FRow, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_1 := v_1
-//line ir/ir.ergo:128:2
+//line ir/ir.ergo:131:2
 		v_2 := compiler_sir__f("i", compiler_sir__FInt, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_2 := v_2
-//line ir/ir.ergo:129:2
+//line ir/ir.ergo:132:2
 		v_3 := compiler_sir__f("t", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_3 := v_3
-//line ir/ir.ergo:130:2
+//line ir/ir.ergo:133:2
 		v_4 := compiler_sir__f("v", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_4 := v_4
-//line ir/ir.ergo:131:2
+//line ir/ir.ergo:134:2
 		v_5 := compiler_sir__f("op", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_5 := v_5
-//line ir/ir.ergo:132:2
+//line ir/ir.ergo:135:2
 		v_6 := compiler_sir__f("x", compiler_sir__FNode, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_6 := v_6
-//line ir/ir.ergo:133:2
+//line ir/ir.ergo:136:2
 		v_7 := compiler_sir__f("y", compiler_sir__FNode, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_7 := v_7
-//line ir/ir.ergo:134:2
+//line ir/ir.ergo:137:2
 		v_8 := compiler_sir__f("name", compiler_sir__FStr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_8 := v_8
-//line ir/ir.ergo:135:2
+//line ir/ir.ergo:138:2
 		v_9 := compiler_sir__f("args", compiler_sir__FNodes, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_9 := v_9
-//line ir/ir.ergo:136:2
+//line ir/ir.ergo:139:2
 		v_10 := compiler_sir__f("elems", compiler_sir__FNodes, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_10 := v_10
-//line ir/ir.ergo:137:2
+//line ir/ir.ergo:140:2
 		v_11 := compiler_sir__f("keys", compiler_sir__FStrs, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_11 := v_11
-//line ir/ir.ergo:138:2
+//line ir/ir.ergo:141:2
 		v_12 := compiler_sir__f("params", compiler_sir__FInts, true, uint8(0))
 //line ir/ir.ergo:1:1
 		t_12 := v_12
-//line ir/ir.ergo:139:2
+//line ir/ir.ergo:142:2
 		v_13 := compiler_sir__f("body", compiler_sir__FNodes, true, compiler_sir__TStmt)
 //line ir/ir.ergo:1:1
 		t_13 := v_13
-//line ir/ir.ergo:140:2
+//line ir/ir.ergo:143:2
 		v_14 := compiler_sir__f("end", compiler_sir__FPosPtr, true, uint8(0))
 //line ir/ir.ergo:1:1
 		compiler_sir__exprFields = []compiler_sir__Field{t, t_1, t_2, t_3, t_4, t_5, t_6, t_7, t_8, t_9, t_10, t_11, t_12, t_13, v_14}
 		/*line ir/ir.ergo:1:1*/
 	}
-//line ir/ir.ergo:143:5
+//line ir/ir.ergo:146:5
 	{
-//line ir/ir.ergo:144:2
+//line ir/ir.ergo:147:2
 		v := compiler_sir__f("pos", compiler_sir__FRow, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t := v
-//line ir/ir.ergo:145:2
+//line ir/ir.ergo:148:2
 		v_1 := compiler_sir__f("types", compiler_sir__FStrs, false, uint8(0))
 //line ir/ir.ergo:1:1
 		t_1 := v_1
-//line ir/ir.ergo:146:2
+//line ir/ir.ergo:149:2
 		v_2 := compiler_sir__f("body", compiler_sir__FNodes, true, compiler_sir__TStmt)
 //line ir/ir.ergo:1:1
 		t_2 := v_2
-//line ir/ir.ergo:147:2
+//line ir/ir.ergo:150:2
 		v_3 := compiler_sir__f("vals", compiler_sir__FNodes, true, compiler_sir__TExpr)
 //line ir/ir.ergo:1:1
 		t_3 := v_3
-//line ir/ir.ergo:148:2
+//line ir/ir.ergo:151:2
 		v_4 := compiler_sir__f("def", compiler_sir__FBool, true, uint8(0))
 //line ir/ir.ergo:1:1
 		compiler_sir__caseFields = []compiler_sir__Field{t, t_1, t_2, t_3, v_4}

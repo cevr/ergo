@@ -101,6 +101,51 @@
       "killers": ["compiler/semhash:law:VisitsAreLinear"]
     },
     {
+      "name": "semhash-member-law-no-self-mark",
+      "file": "compiler/semhash/laws.ergo",
+      "decl": "Laws",
+      "from": "\t\t\tw.inPart[i] = true\n",
+      "to": "\t\t\tw.inPart[i] = false\n",
+      "rule": "A member law's references to its own type count as a mark, so one law over two types hashes alike.",
+      "killers": ["compiler/semhash:law:MemberLawsCountOperationsByName"]
+    },
+    {
+      "name": "semhash-admission-in-param-type",
+      "file": "compiler/semhash/laws.ergo",
+      "decl": "param",
+      "from": "\t\tlet ty = digest(w.sh[at:w.sh.Len()])\n\t\tlet wat = w.sh.Len()\n\t\topt(w, v.Where)\n",
+      "to": "\t\topt(w, v.Where)\n\t\tlet ty = digest(w.sh[at:w.sh.Len()])\n\t\tlet wat = w.sh.Len()\n",
+      "rule": "A parameter's type hash leaves out its admission, which is a piece of its own.",
+      "killers": ["compiler/semhash:law:PiecesFollowTheLaw"]
+    },
+    {
+      "name": "semhash-every-statement-a-let",
+      "file": "compiler/semhash/laws.ergo",
+      "decl": "pieces",
+      "from": "l.Lets = l.Lets.Append(isLet(*w, s))",
+      "to": "l.Lets = l.Lets.Append(true)",
+      "rule": "Lets marks only the statements that bind one name with let.",
+      "killers": ["compiler/semhash:law:PiecesFollowTheLaw"]
+    },
+    {
+      "name": "semhash-guard-returning-false",
+      "file": "compiler/semhash/laws.ergo",
+      "decl": "isGuard",
+      "from": "tokText(w.p, syntax.NameOf(t, x).Tok) == \"true\"",
+      "to": "tokText(w.p, syntax.NameOf(t, x).Tok) != \"\"",
+      "rule": "A guard returns true: an early return of false is a statement of the law.",
+      "killers": ["compiler/duptests:law:NarrowLawsNameTheWide"]
+    },
+    {
+      "name": "semhash-top-law-shape-dropped",
+      "file": "compiler/semhash/laws.ergo",
+      "decl": "Laws",
+      "from": "\t\t\tl.Shape = d.Shape\n",
+      "to": "",
+      "rule": "A top-level test or law keeps the SHAPE hash Of gives it.",
+      "killers": ["compiler/semhash:law:TopLevelLawsKeepTheirDeclHashes"]
+    },
+    {
       "name": "semhash-open-callee-by-hash",
       "file": "compiler/semhash/walk.ergo",
       "decl": "ref",

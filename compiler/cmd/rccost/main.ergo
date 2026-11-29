@@ -1,0 +1,226 @@
+// rccost is the RC cost receipt (NB-4E, docs/receipts/rc-cost.md):
+//
+//	rccost static [-std DIR] PKG...
+//
+// lowers each package's production files (not *_test.ergo) through
+// compiler/check and compiler/lower to compiler/ir, each built function
+// through compiler/perceus (FromIR, then LowerProgram), and prints one row
+// per package and a total: functions built, functions Perceus lowered and
+// refused, allocation sites, dup and drop emitted, reuse pairs, arena
+// promotions, and the scoped baseline (baseline.ergo) of the same lowered
+// functions. A function FromIR refuses is counted under its refused kind,
+// never dropped silently. PKG is a folder; "DIR/..." is every package
+// folder under DIR. -std is the std source tree (internal/sketch/std).
+//
+// rccost run, the executed counts of ERGO_RT_STATS, waits on NB-4.
+
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/driver
+import compiler/lower
+import compiler/syntax
+import fs
+import io
+import option
+import os
+import slices
+import strings
+
+func folders(dir string, out mut []string) needs fs.Files {
+	*out = (*out).Append(dir)
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	for name in slices.Sort(entries) {
+		if !driver.AdmitFolder(name) {
+			continue
+		}
+		let child = dir + "/" + name
+		let st = fs.Files.Stat(child) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			continue
+		}
+		if st.Dir {
+			folders(child, out)
+		}
+	}
+}
+
+func production(name string) bool {
+	driver.AdmitSourceFile(name) && !strings.HasSuffix(name, "_test.ergo")
+}
+
+func unitAt(dir string) option.Option[load.Unit] fails os.Exit needs fs.Files {
+	let entries = fs.Files.ReadDir(dir) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return option.None
+	}
+	let mut files = []bind.File{}
+	let mut paths = []string{}
+	for name in slices.Sort(entries) {
+		if !production(name) {
+			continue
+		}
+		let path = dir + "/" + name
+		let src = fs.Files.ReadFile(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "rccost: cannot read \(path)"}
+		}
+		files = files.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
+		paths = paths.Append(path)
+	}
+	if files.Len() == 0 {
+		return option.None
+	}
+	let pkgPath = match load.ModuleOf(dir) {
+	case option.Some{Value: m}:
+		m.Path + dir[m.Dir.Len():dir.Len()]
+	case option.None:
+		return os.Exit{Code: 1, Message: "rccost: \(dir) is in no module (no ergo.mod above it)"}
+	}
+	let name = pkgPath[strings.LastIndex(pkgPath, "/")+1 : pkgPath.Len()]
+	option.Some[load.Unit]{Value: load.Unit{Tab: load.TablesOf("", "@pkg \(name) \(pkgPath) 1\n"), Files: files, Paths: paths, Path: pkgPath, Dir: dir}}
+}
+
+func bootUnit(std string, pkgPath string) option.Option[load.Unit] needs fs.Files {
+	let dir = if pkgPath == "prelude" { std } else { std + "/" + pkgPath }
+	let names = if pkgPath == "prelude" {
+		[]string{"builtin.ergo", "prelude.ergo"}
+	} else {
+		let entries = fs.Files.ReadDir(dir) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		let mut keep = []string{}
+		for n in slices.Sort(entries) {
+			if production(n) && !strings.HasSuffix(n, "_tests.ergo") && !strings.HasSuffix(n, "_laws.ergo") {
+				keep = keep.Append(n)
+			}
+		}
+		keep
+	}
+	let mut files = []bind.File{}
+	let mut paths = []string{}
+	for n in names {
+		let src = fs.Files.ReadFile(dir + "/" + n) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return option.None
+		}
+		files = files.Append(bind.File{Name: n, Parsed: syntax.Parse(src)})
+		paths = paths.Append(dir + "/" + n)
+	}
+	option.Some[load.Unit]{Value: load.Unit{Tab: load.TablesOf("", "@pkg \(pkgPath) \(pkgPath) 1\n"), Files: files, Paths: paths, Path: pkgPath, Dir: dir}}
+}
+
+// closureOf is the loaded packages the i-th one imports, transitively, the
+// prelude among them, keyed by import path: what compiler/lower reads an
+// imported declaration's shape from.
+func closureOf(prog load.Program, i int) Map[string, expr.Dep] {
+	let mut at = Map[string, int]{}
+	for j, dep in prog.Loaded {
+		if at.Get(dep.Path) == option.None {
+			at[dep.Path] = j
+		}
+	}
+	let self = prog.Loaded[i].Path
+	let mut paths = store.ImportPaths(prog.Loaded[i].S).Append("prelude")
+	let mut deps = Map[string, expr.Dep]{}
+	let mut k = 0
+	for k < paths.Len() {
+		let path = paths[k]
+		k = k + 1
+		if path == self || deps.Get(path) != option.None {
+			continue
+		}
+		match at.Get(path) {
+		case option.Some{Value: j}:
+			deps[path] = prog.Loaded[j]
+			paths = paths.Concat(store.ImportPaths(prog.Loaded[j].S))
+		case option.None:
+		}
+	}
+	deps
+}
+
+// packageCost lowers one typed package, its imports' shapes read from
+// shapes, and counts it.
+func packageCost(path string, d load.Typed, paths []string, shapes Map[string, expr.Dep]) Cost {
+	let out = lower.Package(d.S, d.K, d.T, paths, path, false, option.None, []lower.ImportCallFacts{}, shapes)
+	let mut c = NewCost(path)
+	c.Stopped = out.Stops.Len()
+	for s in out.Stops {
+		Tally(&c.Stops, StopCause(s.Cause))
+	}
+	for fn in 0..out.Sites.Len() {
+		CountFunc(&c, out.File, fn)
+	}
+	c
+}
+
+func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
+	let usage = os.Exit{Code: 2, Message: "usage: rccost static [-std DIR] PKG... (rccost run waits on NB-4)"}
+	if argv0.Len() == 0 || argv0[0] != "static" {
+		return usage
+	}
+	let mut argv = argv0[1:argv0.Len()]
+	let mut std = "internal/sketch/std"
+	if argv.Len() > 1 && argv[0] == "-std" {
+		std = argv[1]
+		argv = argv[2:argv.Len()]
+	}
+	if argv.Len() == 0 {
+		return usage
+	}
+	let mut dirs = []string{}
+	for a in argv {
+		if strings.HasSuffix(a, "/...") {
+			folders(a[0:a.Len()-4], &dirs)
+		} else {
+			dirs = dirs.Append(strings.TrimSuffix(a, "/"))
+		}
+	}
+	let mut units = []load.Unit{}
+	let mut held = []string{}
+	for d in dirs {
+		match try unitAt(d) {
+		case option.Some{Value: u}:
+			units = units.Append(u)
+			held = held.Append(u.Path)
+		case option.None:
+		}
+	}
+	let targets = units.Len()
+	for b in []string{"collections", "option", "core", "prelude"} {
+		if !slices.Contains(held, b) {
+			match bootUnit(std, b) {
+			case option.Some{Value: u}:
+				units = units.Append(u)
+			case option.None:
+			}
+		}
+	}
+	let prog = load.LoadAll(units, load.Outside(units, std), 4)
+	let mut total = NewCost("total")
+	let mut rows = []string{Header()}
+	for i, ui in prog.Units {
+		if ui >= targets {
+			continue
+		}
+		let d = load.TypeAt(prog, i)
+		let c = packageCost(units[ui].Path, d, units[ui].Paths, closureOf(prog, i))
+		rows = rows.Append(Row(c))
+		Add(&total, c)
+	}
+	rows = rows.Append(Row(total))
+	rows = rows.Concat(Lines("refused", total.Kinds)).Concat(Lines("stopped", total.Stops))
+	io.Stdout.Print(strings.Join(rows, "\n") + "\n")
+}
+
+func main() fails os.Exit needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost() } {
+		try run(os.Process.Args())
+	}
+}

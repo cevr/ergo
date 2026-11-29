@@ -124,7 +124,11 @@ func deadAfter(lw mut irLower) {
 	lw.cur = NewBlock(&lw.b, BlockNormal)
 }
 
-func lowerExpr(lw mut irLower, id uint32) uint32 fails NotLowered {
+let scalarSpec = ValueSpec{Kind: ValScalar, TypeTag: uint32(0), Size: uint32(0)}
+
+let opaqueSpec = ValueSpec{Kind: ValRC, TypeTag: uint32(0), Size: uint32(16)}
+
+func lowerExpr(lw mut irLower, id uint32, want ValueSpec, used bool) uint32 fails NotLowered {
 	let k = try rowKind(*lw, id)
 	match k {
 	case "local":
@@ -145,11 +149,11 @@ func lowerExpr(lw mut irLower, id uint32) uint32 fails NotLowered {
 			EmitAlloc(&lw.b, lw.cur, ValueSpec{Kind: ValRC, TypeTag: tw, Size: uint32(16)})
 		}
 	case "bin":
-		let x = try lowerExpr(lw, try word(*lw, id, 1))
-		let y = try lowerExpr(lw, try word(*lw, id, 2))
+		let x = try lowerExpr(lw, try word(*lw, id, 1), scalarSpec, true)
+		let y = try lowerExpr(lw, try word(*lw, id, 2), scalarSpec, true)
 		pureCall(lw, []uint32{x, y})
 	case "un":
-		let x = try lowerExpr(lw, try word(*lw, id, 1))
+		let x = try lowerExpr(lw, try word(*lw, id, 1), scalarSpec, true)
 		pureCall(lw, []uint32{x})
 	case "call":
 		let tw = try word(*lw, id, 0)
@@ -157,7 +161,8 @@ func lowerExpr(lw mut irLower, id uint32) uint32 fails NotLowered {
 		let args = try lowerArgs(lw, id, try word(*lw, id, 2))
 		let kd = KindOfGoType(t)
 		let size = if kd == ValScalar { uint32(0) } else { uint32(16) }
-		EmitCall(&lw.b, lw.cur, CallSpec{Args: args, DstSpec: ValueSpec{Kind: kd, TypeTag: tw, Size: size}, Escapes: false, MayFail: false, HasDst: t != ""})
+		let dst = if t != "" { ValueSpec{Kind: kd, TypeTag: tw, Size: size} } else { want }
+		EmitCall(&lw.b, lw.cur, CallSpec{Args: args, DstSpec: dst, Escapes: false, MayFail: false, HasDst: t != "" || used})
 	case "lit":
 		let tw = try word(*lw, id, 0)
 		let elems = try lowerArgs(lw, id, try word(*lw, id, 1))
@@ -179,7 +184,7 @@ func lowerArgs(lw mut irLower, id uint32, q uint32) []uint32 fails NotLowered {
 	let ids = try nodes(*lw, id, q)
 	let mut out = slices.WithCapacity[uint32](ids.Len())
 	for a in ids {
-		out = out.Append(try lowerExpr(lw, a))
+		out = out.Append(try lowerExpr(lw, a, opaqueSpec, true))
 	}
 	out
 }
@@ -202,7 +207,7 @@ func loopFor(lw irLower, id uint32, label string) int fails NotLowered {
 }
 
 func lowerIf(lw mut irLower, id uint32) fails NotLowered {
-	let cond = try lowerExpr(lw, try word(*lw, id, 0))
+	let cond = try lowerExpr(lw, try word(*lw, id, 0), scalarSpec, true)
 	let thenB = NewBlock(&lw.b, BlockNormal)
 	let elseB = NewBlock(&lw.b, BlockNormal)
 	let (join, params) = newJoin(lw)
@@ -231,7 +236,7 @@ func lowerWhile(lw mut irLower, id uint32) fails NotLowered {
 	if condRow == 0 {
 		EmitBr(&lw.b, lw.cur, BranchTarget{Block: bodyB, Args: []uint32{}})
 	} else {
-		let cond = try lowerExpr(lw, condRow)
+		let cond = try lowerExpr(lw, condRow, scalarSpec, true)
 		EmitCondBr(&lw.b, lw.cur, cond, BranchTarget{Block: bodyB, Args: []uint32{}}, BranchTarget{Block: exit, Args: slices.Clone(lw.vals)})
 	}
 	lw.cur = bodyB
@@ -253,8 +258,8 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 	match k {
 	case "def", "set":
 		let l = try localOf(*lw, id, try word(*lw, id, 0))
-		let mut v = try lowerExpr(lw, try word(*lw, id, 1))
 		let op = if k == "set" { try textOf(*lw, id, try word(*lw, id, 2)) } else { "" }
+		let mut v = try lowerExpr(lw, try word(*lw, id, 1), if op != "" { scalarSpec } else { specOfLocal(*lw, l) }, true)
 		if op != "" {
 			v = pureCall(lw, []uint32{lw.vals[l], v})
 		}
@@ -263,12 +268,12 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 		let l = try localOf(*lw, id, try word(*lw, id, 0))
 		lw.vals[l] = zeroOf(lw, l)
 	case "expr", "discard":
-		let _ = try lowerExpr(lw, try word(*lw, id, 0))
+		let _ = try lowerExpr(lw, try word(*lw, id, 0), opaqueSpec, false)
 	case "ret":
 		let x = try word(*lw, id, 0)
 		let mut rets = []uint32{}
 		if x != 0 {
-			rets = rets.Append(try lowerExpr(lw, x))
+			rets = rets.Append(try lowerExpr(lw, x, opaqueSpec, true))
 		}
 		EmitReturn(&lw.b, lw.cur, rets)
 		deadAfter(lw)
@@ -294,24 +299,29 @@ func lowerStmt(lw mut irLower, id uint32) fails NotLowered {
 	}
 }
 
-// FromIR lowers function fn of file into a Program: its first params locals
-// are the function's parameters, every other local starts as its type's zero
-// value, a local of a basic numeric or boolean Go type is a scalar and any
+// FromIR lowers function fn of file into a Program: the function's Formals
+// are its parameters, in slot order (a local row's slot numbers Formals
+// first, then Locals), every other local starts as its type's zero value,
+// a local of a basic numeric or boolean Go type is a scalar and any
 // other local is reference counted. Every join (if, loop head, loop exit)
-// takes one block parameter per local. A row of a kind outside the subset
+// takes one block parameter per local. A call row of no result type (""),
+// as compiler/lower writes every call, defines a value when its value is
+// read: of its local's class when it is assigned, a scalar as an
+// operand or a condition, reference counted elsewhere (an argument, an
+// element, a returned value); as a statement it defines none. A row of a
+// kind outside the subset
 // (local, const, zero, bin, un, call, lit; def, set, var, expr, discard,
 // ret, if, while, block, break, continue) is NotLowered, never skipped.
-func FromIR(file ir.File, fn int, params int) Program fails NotLowered {
+func FromIR(file ir.File, fn int) Program fails NotLowered {
 	if fn < 0 || fn >= file.Funcs.Len() {
 		return NotLowered{Row: uint32(0), Kind: "", Why: "function \(fn) past the file's functions"}
 	}
 	let f = file.Funcs[fn]
-	if params < 0 || params > f.Locals.Len() {
-		return NotLowered{Row: uint32(0), Kind: "", Why: "\(params) parameters of \(f.Locals.Len()) locals"}
-	}
-	let mut kinds = slices.WithCapacity[uint8](f.Locals.Len())
-	let mut tags = slices.WithCapacity[uint32](f.Locals.Len())
-	for l in f.Locals {
+	let params = f.Formals.Len()
+	let slots = f.Formals.Concat(f.Locals)
+	let mut kinds = slices.WithCapacity[uint8](slots.Len())
+	let mut tags = slices.WithCapacity[uint32](slots.Len())
+	for l in slots {
 		let t = if int(l.Type) < file.Strs.Len() { file.Strs[int(l.Type)] } else { "" }
 		kinds = kinds.Append(KindOfGoType(t))
 		tags = tags.Append(l.Type)
@@ -456,7 +466,7 @@ func genFunc(seed uint32, refuse uint8) ir.File fails ir.Malformed {
 	let zero = ir.Pos{File: uint32(0), Line: uint32(0), Col: uint32(0)}
 	let mut g = irGen{b: ir.NewBuilder(1), s: (uint64(seed) << uint64(1)) | uint64(1), loops: 0, at: zero}
 	try ir.Begin(&g.b, "f", zero, zero)
-	try ir.AddLocal(&g.b, "xs", "[]byte", zero)
+	try ir.AddFormal(&g.b, "xs", "[]byte", zero)
 	try ir.AddLocal(&g.b, "n", "int", zero)
 	try ir.AddLocal(&g.b, "s", "string", zero)
 	try ir.AddLocal(&g.b, "r", "T", zero)
@@ -480,7 +490,7 @@ law FromIRLowersBalancedPrograms(seed uint32) {
 	case ir.Malformed:
 		return false
 	}
-	let p = FromIR(file, 0, 1) catch {
+	let p = FromIR(file, 0) catch {
 	case NotLowered:
 		return false
 	}
@@ -489,6 +499,108 @@ law FromIRLowersBalancedPrograms(seed uint32) {
 		return false
 	}
 	p.ValKind[int(p.Params[0])] == ValRC && verifyLoweredOk(p)
+}
+
+let formalTypes = []string{"int", "string", "T", "[]byte", "bool", ""}
+
+// genFormals is a function of one to four formals of drawn types, one
+// local after them, whose body returns formal pick: the file, the
+// formals' types and pick.
+func genFormals(seed uint32) (ir.File, []string, int) fails ir.Malformed {
+	let zero = ir.Pos{File: uint32(0), Line: uint32(0), Col: uint32(0)}
+	let mut g = irGen{b: ir.NewBuilder(1), s: (uint64(seed) << uint64(1)) | uint64(1), loops: 0, at: zero}
+	try ir.Begin(&g.b, "f", zero, zero)
+	let k = 1 + genPick(&g, 4)
+	let mut types = []string{}
+	for i in 0..k {
+		let t = formalTypes[genPick(&g, formalTypes.Len())]
+		types = types.Append(t)
+		try ir.AddFormal(&g.b, "p\(i)", t, zero)
+	}
+	try ir.AddLocal(&g.b, "l", "string", zero)
+	let pick = genPick(&g, k)
+	let ret = try genRow(&g, ir.TStmt, "ret", []uint32{try genLocal(&g, pick)})
+	try ir.End(&g.b, ir.List(&g.b, []uint32{ret}))
+	(try ir.Finish(g.b), types, pick)
+}
+
+// FromIRParamsAreTheFormals: parameter i of the lowered Program is formal
+// i of the IR function, of its storage class and type tag, and a local
+// row of slot i reads it; the function's Locals are never parameters.
+law FromIRParamsAreTheFormals(seed uint32) {
+	let (file, types, pick) = genFormals(seed) catch {
+	case ir.Malformed:
+		return false
+	}
+	let p = FromIR(file, 0) catch {
+	case NotLowered:
+		return false
+	}
+	if p.Params.Len() != types.Len() {
+		return false
+	}
+	let f = file.Funcs[0]
+	for i, t in types {
+		let v = int(p.Params[i])
+		if p.ValKind[v] != KindOfGoType(t) || p.ValTypeTag[v] != f.Formals[i].Type {
+			return false
+		}
+	}
+	for k in 0..NumInsts(p) {
+		if p.InstOp[k] == OpReturn && p.InstArgLen[k] == uint32(1) {
+			return p.CallArgPool[int(p.InstArgStart[k])] == p.Params[pick]
+		}
+	}
+	false
+}
+
+func genUntypedCalls(t string) ir.File fails ir.Malformed {
+	let zero = ir.Pos{File: uint32(0), Line: uint32(0), Col: uint32(0)}
+	let mut g = irGen{b: ir.NewBuilder(1), s: uint64(1), loops: 0, at: zero}
+	try ir.Begin(&g.b, "f", zero, zero)
+	try ir.AddFormal(&g.b, "xs", "[]byte", zero)
+	try ir.AddLocal(&g.b, "v", t, zero)
+	let empty = ir.Text(&g.b, "")
+	let inner = try genRow(&g, ir.TExpr, "call", []uint32{empty, ir.Text(&g.b, "h"), ir.List(&g.b, []uint32{try genLocal(&g, 0)})})
+	let outer = try genRow(&g, ir.TExpr, "call", []uint32{empty, ir.Text(&g.b, "g"), ir.List(&g.b, []uint32{inner})})
+	let def = try genRow(&g, ir.TStmt, "def", []uint32{uint32(1), outer})
+	let one = try genRow(&g, ir.TExpr, "const", []uint32{ir.Text(&g.b, "int"), ir.Text(&g.b, "1"), uint32(0)})
+	let opnd = try genRow(&g, ir.TExpr, "call", []uint32{empty, ir.Text(&g.b, "k"), ir.List(&g.b, []uint32{})})
+	let cond = try genRow(&g, ir.TExpr, "bin", []uint32{ir.Text(&g.b, "<"), opnd, one})
+	let eff = try genRow(&g, ir.TStmt, "expr", []uint32{try genRow(&g, ir.TExpr, "call", []uint32{empty, ir.Text(&g.b, "e"), ir.List(&g.b, []uint32{})})})
+	let br = try genRow(&g, ir.TStmt, "if", []uint32{cond, ir.List(&g.b, []uint32{eff}), ir.List(&g.b, []uint32{}), uint32(0), uint32(0), uint32(0)})
+	let ret = try genRow(&g, ir.TStmt, "ret", []uint32{try genLocal(&g, 1)})
+	try ir.End(&g.b, ir.List(&g.b, []uint32{def, br, ret}))
+	try ir.Finish(g.b)
+}
+
+// FromIRUsedCallsDefineValues: a call row of no result type, as
+// compiler/lower writes them, defines a value wherever its value is read
+// (of the assigned local's class, counted as an argument, a scalar as an
+// operand) and none as a statement, and the Program validates and runs
+// balanced.
+law FromIRUsedCallsDefineValues(pick uint8) {
+	let t = formalTypes[int(pick)%(formalTypes.Len()-1)]
+	let file = genUntypedCalls(t) catch {
+	case ir.Malformed:
+		return false
+	}
+	let p = FromIR(file, 0) catch {
+	case NotLowered:
+		return false
+	}
+	ValidateProgram(p) catch {
+	case InvalidCFG:
+		return false
+	}
+	let mut kinds = []uint8{}
+	for k in 0..NumInsts(p) {
+		if p.InstOp[k] == OpCall {
+			kinds = kinds.Append(if p.InstDst[k] == NoID { uint8(255) } else { p.ValKind[int(p.InstDst[k])] })
+		}
+	}
+	let want = []uint8{ValRC, KindOfGoType(t), ValScalar, ValScalar, uint8(255)}
+	slices.Equal(kinds, want) && verifyLoweredOk(p)
 }
 
 func inSubset(name string) bool {
@@ -512,7 +624,7 @@ law FromIRRefusesKindsOutsideTheSubset(pick uint8) {
 	case ir.Malformed:
 		return false
 	}
-	let _ = FromIR(file, 0, 1) catch {
+	let _ = FromIR(file, 0) catch {
 	case NotLowered as e:
 		return e.Kind == kind.Name
 	}

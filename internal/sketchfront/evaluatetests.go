@@ -62,6 +62,19 @@ func (a Analysis) EvaluateTests(seed uint64, states int, admitted, source string
 // EvaluateTestsWithCases is EvaluateTests with optional stored regression
 // tapes from ergo.cases (PROPERTY-TESTING P8) and prune-cases mode.
 func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, source string, store *lawcache.Store, native string, storedCases map[string][]eval.StoredCase, pruneCases bool) (TestAnswer, bool) {
+	return a.evaluateTests(seed, states, admitted, source, store, native, storedCases, pruneCases, nil)
+}
+
+// EvaluateTestsSelected is EvaluateTestsWithCases for the obligations run
+// selects, by their verdict line's name (Obligation.Line), when a proof
+// answers the others (ergo test's default run): it reads no stored
+// verdict, since the proof's key, not the store's, decided that each
+// selected one runs, and keeps each that held as a run does.
+func (a Analysis) EvaluateTestsSelected(seed uint64, states int, admitted, source string, store *lawcache.Store, native string, storedCases map[string][]eval.StoredCase, run func(name string) bool) (TestAnswer, bool) {
+	return a.evaluateTests(seed, states, admitted, source, store, native, storedCases, false, run)
+}
+
+func (a Analysis) evaluateTests(seed uint64, states int, admitted, source string, store *lawcache.Store, native string, storedCases map[string][]eval.StoredCase, pruneCases bool, run func(string) bool) (TestAnswer, bool) {
 	unit, err := analysisUnit(a, admitted)
 	if err != nil {
 		return TestAnswer{}, false
@@ -69,6 +82,18 @@ func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, sour
 	plan := lower.TestLinesOf(unit)
 	if !plan.Plain || len(plan.Names) == 0 {
 		return TestAnswer{}, false
+	}
+	if run != nil {
+		var names []string
+		for _, n := range plan.Names {
+			if run(n) {
+				names = append(names, n)
+			}
+		}
+		if len(names) == 0 {
+			return TestAnswer{}, false
+		}
+		plan.Names = names
 	}
 	if a.program == nil && a.file != nil && a.file.Name == "" {
 		a.file.Name = filepath.Base(admitted)
@@ -79,10 +104,11 @@ func (a Analysis) EvaluateTestsWithCases(seed uint64, states int, admitted, sour
 	b.Source = source
 	b.StoredCases = storedCases
 	b.PruneCases = pruneCases
+	b.Select = run
 	pkg := a.rootPackage()
 	foreign := foreignKeys(a, nil)
 	var notes map[string]string
-	if store != nil && pkg != nil && !pruneCases {
+	if store != nil && pkg != nil && !pruneCases && run == nil {
 		memo := lower.NewDigests()
 		notes = routes(memo, pkg, seed, states, b.Steps, foreign)
 		for _, name := range plan.Names {

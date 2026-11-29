@@ -93,6 +93,10 @@ type nativeEvaluation struct {
 
 var nativeCases = regexp.MustCompile(`^\((?:proved: (?:all )?)?(\d+) cases?\)`)
 
+// proofMark ends a verdict line a proof answered (cmd/ergo affected.go,
+// provedLine): where the verdict came from, not what it is.
+var proofMark = regexp.MustCompile(` \(proof [0-9a-f]+ at [^)]*\)$`)
+
 // nativeEvaluations reads the native runner's verdict lines, not its
 // summary (exit 0 alone would also accept missing or skipped obligations).
 func nativeEvaluations(stdout []byte) map[string]nativeEvaluation {
@@ -111,6 +115,7 @@ func nativeEvaluations(stdout []byte) map[string]nativeEvaluation {
 		}
 		// The marks of a verdict the evaluator decided or the store kept
 		// (test-speed FT1, FT2) say where it came from, not what it is.
+		line = proofMark.ReplaceAllString(line, "")
 		for _, mark := range []string{" (evaluated)", " (cached)"} {
 			line = strings.TrimSuffix(line, mark)
 		}
