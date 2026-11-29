@@ -26,7 +26,7 @@ const (
 const fmtHelp = "usage: ergo fmt [PATH...] [--check] [--json] [--fresh]\n" +
 	"       ergo fmt --stdin\n\n" +
 	"Format .ergo source with the canonical syntax-only formatter.\n" +
-	"Omitting PATH formats . (and subfolders below it).\n\n" +
+	"Omitting PATH formats the workspace the current folder is in.\n\n" +
 	"Options:\n" +
 	"  --check  report files that would change without writing them\n" +
 	"  --fresh  format every file: read no proof that a file is formatted\n" +

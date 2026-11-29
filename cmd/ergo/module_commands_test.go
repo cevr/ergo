@@ -107,7 +107,12 @@ func TestModuleCommands(t *testing.T) {
 		t.Skip("module command process acceptance runs in the full tier")
 	}
 	bin := buildTestCLI(t)
-	root := physicalTempDir(t)
+	// The module is one member of a repository, so ./... in it is the
+	// module and not the workspace the root rule names (Discovery 1): its
+	// nested module stays out.
+	repo := physicalTempDir(t)
+	smokeWrite(t, repo, ".git", "gitdir: /nonexistent/loop-probe-x\n")
+	root := filepath.Join(repo, "tree")
 	write := func(name, text string) { smokeWrite(t, root, name, text) }
 	write("ergo.mod", "module tree\n")
 	write("a/a.ergo", "import tree/z\nfunc Value(x int) int { z.Value(x) }\ntest FromA { assert Value(3) == 3 }\n")
