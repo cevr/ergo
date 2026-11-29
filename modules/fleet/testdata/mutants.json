@@ -168,6 +168,78 @@
       "to": "\tfor id in []string{} {",
       "rule": "The model's DedupeInMemory: the applied-ids set is not restored from the cell's chain, so a cell's next owner applies again an idempotent request its last owner applied (law AppliedAtMostOnce; examples/fleet case route sends b's requests again after b's cells move: applies per id 2).",
       "anchor": {"tests": ["modules/fleet/route:law:AppliedAtMostOnce"]}, "killers": ["modules/fleet/route:law:AppliedAtMostOnce", "examples/fleet:case:route"]
+    },
+    {
+      "name": "fleet-pool-start-past-max", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active < Want(p, rs, now) && rs.Len() < p.Max {",
+      "to": "\tif active < Want(p, rs, now) {",
+      "rule": "The model's StartPastMax in code: a start is not held under Max itself, so a policy whose Min is past its Max starts a runner past Max (law DecideStaysWithinMax; the walk's policy is a valid one). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStaysWithinMax"]}, "killers": ["modules/fleet/pool:law:DecideStaysWithinMax"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-stop-unsealed", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\t\tif r.Sealed {",
+      "to": "\t\tif true {",
+      "rule": "The model's StopWhileOwning in code: the pool stops a runner it did not seal, whose cells still name it (laws DecideStopsOnlySealed, StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\t\t\tif Idle(p, l, now) {",
+      "to": "\t\t\tif true {",
+      "rule": "A runner is sealed only past the idle bound: sealing a busy one, or one just started, thrashes (laws DecideStopsOnlySealed, StoppedOwnsNothing's NoThrash; examples/fleet case pool seals n2 before its requests). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing", "examples/fleet:case:pool"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active > p.Min && rs.Len() > 0 {",
+      "to": "\tif active >= p.Min && rs.Len() > 0 {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (laws DecideKeepsMin, PoolKeepsMin; examples/fleet case pool stops n1). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideKeepsMin"]}, "killers": ["modules/fleet/pool:law:DecideKeepsMin", "modules/fleet/pool:law:PoolKeepsMin", "examples/fleet:case:pool"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-served-not-counted", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/load.ergo", "decl": "Served",
+      "from": "Load{..l, Served: l.Served + 1, Cells: cells, At: now}",
+      "to": "Load{..l, Cells: cells, At: now}",
+      "rule": "The load record counts each acknowledged write: else the pool's reader cannot tell a served node's record changed (law ServedOnlyRises). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:ServedOnlyRises"]}, "killers": ["modules/fleet/pool:law:ServedOnlyRises"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-keeps-hold", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "\t\tlet dropped = Holder{..h, Seen: h.Seen.Delete(cell), Cells: h.Cells.Delete(cell)}",
+      "to": "\t\tlet dropped = h",
+      "rule": "The model's SealThenLateWrite in code: the sealer keeps its hold of the cell, so the pool stops a runner that still holds a cell (law modules/fleet/pool StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:StoppedOwnsNothing"]}, "killers": ["modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-no-record", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "\t\tif mine(h, cell, s) {",
+      "to": "\t\tif false {",
+      "rule": "The seal moves the record: else a sealed cell's record still names its live sealer, which the pool then stops while it owns the cell (law modules/fleet/pool StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:StoppedOwnsNothing"]}, "killers": ["modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-skips-epoch", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "Inc: SealedInc, Epoch: held.Epoch}",
+      "to": "Inc: SealedInc, Epoch: held.Epoch + 1}",
+      "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten, its epoch check; examples/fleet case pool: n1 claims c4 at epoch 2). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples/fleet:case:pool"],
+      "gap": "not-run-crunch"
     }
   ]
 }

@@ -1,0 +1,132 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import option
+
+// Policy is a pool's policy, declared data in the binary's main: at
+// least Min and at most Max runners, PerRunner busy cells a runner
+// takes, and the idle bound: a runner that acknowledged no write for
+// IdleAfter is idle.
+type Policy { Min int, Max int, PerRunner int, IdleAfter duration }
+
+// Seen is a runner as the pool sees it: its node, its load record (none
+// until the node has started: the provider has not answered yet), and
+// whether the pool sealed it.
+type Seen { Node owner.Name, Load option.Option[Load], Sealed bool }
+
+// Decision is the pool's one decision of a look: hold, start a runner,
+// seal the node of one, or stop a sealed one.
+type Decision = Hold{} | StartOne{} | SealOne{Node owner.Name} | StopOne{Node owner.Name}
+
+func msOf(d duration) int64 { int64(d) / 1000000 }
+
+// Idle reports whether l's node acknowledged no write for p's idle
+// bound at now.
+func Idle(p Policy, l Load, now int64) bool { now-l.At >= msOf(p.IdleAfter) }
+
+func activeOf(rs []Seen) int {
+	let mut n = 0
+	for r in rs {
+		if !r.Sealed {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Want is the runners p wants for the busy cells of rs at now: the cells
+// held by answered, unsealed runners that are not idle, over PerRunner,
+// between Min and Max.
+func Want(p Policy, rs []Seen, now int64) int {
+	let mut busy = 0
+	for r in rs {
+		match r.Load {
+		case option.Some{l}:
+			if !r.Sealed && !Idle(p, l, now) {
+				busy = busy + l.Cells
+			}
+		case option.None:
+		}
+	}
+	let per = if p.PerRunner < 1 { 1 } else { p.PerRunner }
+	let want = (busy + per - 1) / per
+	if want < p.Min { p.Min } else if want > p.Max { p.Max } else { want }
+}
+
+// Decide is the pool's decision on rs at now (models/fleet PoolDesign):
+// stop the first sealed runner, which owns no cell; else start one while
+// the runners, none sealed now, are fewer than Want and than Max (Want
+// is at most Max, but a policy may name a Min past its Max); else
+// seal the newest runner, when it is answered and idle, while the
+// active ones are more than Min; else hold.
+func Decide(p Policy, rs []Seen, now int64) Decision {
+	for r in rs {
+		if r.Sealed {
+			return StopOne{Node: r.Node}
+		}
+	}
+	let active = activeOf(rs)
+	if active < Want(p, rs, now) && rs.Len() < p.Max {
+		return StartOne
+	}
+	if active > p.Min && rs.Len() > 0 {
+		// Last in, first out: only the newest runner is sealed, so the
+		// oldest ones, which hold the most cells, stay.
+		let r = rs[rs.Len()-1]
+		match r.Load {
+		case option.Some{l}:
+			if Idle(p, l, now) {
+				return SealOne{Node: r.Node}
+			}
+		case option.None:
+		}
+	}
+	Hold
+}
+
+// DecideStaysWithinMax: a start leaves the runners at most Max.
+law DecideStaysWithinMax(p Policy, rs []Seen, now int64) {
+	match Decide(p, rs, now) {
+	case StartOne:
+		rs.Len()+1 <= p.Max
+	case Hold, SealOne, StopOne:
+		true
+	}
+}
+
+// DecideKeepsMin: a seal leaves at least Min active runners.
+law DecideKeepsMin(p Policy, rs []Seen, now int64) {
+	match Decide(p, rs, now) {
+	case SealOne:
+		activeOf(rs)-1 >= p.Min
+	case Hold, StartOne, StopOne:
+		true
+	}
+}
+
+// DecideStopsOnlySealed and seals only an idle, answered, unsealed
+// runner (NoThrash, StoppedOwnsNothing).
+law DecideStopsOnlySealed(p Policy, rs []Seen, now int64) {
+	match Decide(p, rs, now) {
+	case StopOne as s:
+		for r in rs {
+			if r.Node == s.Node && r.Sealed {
+				return true
+			}
+		}
+		false
+	case SealOne as s:
+		for r in rs {
+			if r.Node == s.Node && !r.Sealed {
+				match r.Load {
+				case option.Some{l}:
+					if Idle(p, l, now) {
+						return true
+					}
+				case option.None:
+				}
+			}
+		}
+		false
+	case Hold, StartOne:
+		true
+	}
+}
