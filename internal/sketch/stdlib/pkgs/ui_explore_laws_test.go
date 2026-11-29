@@ -1,4 +1,4 @@
-package stdlib_test
+package pkgs_test
 
 import (
 	"os"
@@ -13,7 +13,7 @@ import (
 
 func runStdUIExploreLaw(t *testing.T, law string) {
 	t.Helper()
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
 	}
@@ -42,7 +42,7 @@ func TestStdUIExploreLawsRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
 	if err != nil {
 		t.Fatalf("resolve repo root: %v", err)
 	}

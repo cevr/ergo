@@ -156,25 +156,31 @@ var declared = map[string][]allowance{
 	// them (runnerPackages) needs no grant.
 	"internal/sketch/stdlib": declare(
 		[]allowance{
-			{"internal/lawledger/testdata/runners.txt", file, "TestStdLawLedger and the host law runner read the runner file of the std laws"},
+			{"internal/lawledger/testdata/runners.txt", file, "TestStdLawLedger reads the runner file of the std laws"},
+		},
+		[]allowance{{"internal/sketch/stdlib/pkgs/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): pkgs runs the laws of single std packages"}},
+		[]allowance{{"runtime/v1/digest/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf digest runs the SHA-256 streaming laws"}},
+		[]allowance{{"runtime/v1/exec/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf exec runs the exec laws"}},
+		[]allowance{{"runtime/v1/rand/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf rand runs the rand laws"}},
+	),
+	// The tests of single std packages, apart from the whole guard above
+	// (gate wholeTestLimit).
+	"internal/sketch/stdlib/pkgs": declare(
+		[]allowance{
+			{"internal/lawledger/testdata/runners.txt", file, "the host law runner reads the runner file of the std laws"},
 			{"docs/spec/stdlib.md", file, "TestStdStrengthsTable reads the strengths table (std-better SB0)"},
 			// The CLI's compiled closure holds the directories of
-			// internal/sketch/lower and internal/rpcgen, so it covers the
-			// reads that were globs of their test files here:
-			// TestStdLawLedger reads the runner packages' test files
-			// (runnerPackages), and TestStdStrengthsTable reads
-			// internal/rpcgen's for the rpc row's benchmark (benchmarkIndex).
+			// internal/sketch/lower and internal/rpcgen, so it covers
+			// TestStdStrengthsTable's read of internal/rpcgen's test files
+			// for the rpc row's benchmark (benchmarkIndex).
 			{"cmd/ergo", program, "TestDenseAgreesWithModel builds the ergo CLI once per process and builds its model program with it (DN1)"},
 			{"internal/sketch/std/markdown/testdata/spec.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the CommonMark 0.31.2 spec corpus"},
 			{"internal/sketch/std/markdown/testdata/gfm.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the GFM extensions fixture"},
 		},
 		[]allowance{{"docs/receipts/std-count.md", file, "TestStdStrengthsTable holds the counted: cells of the strengths table to the std count receipt's packages (std-better SB0)"}},
 		[]allowance{{"runtime/v1/csv/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf csv for the benchmark its table names"}},
-		[]allowance{{"runtime/v1/digest/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf digest runs the SHA-256 streaming laws"}},
-		[]allowance{{"runtime/v1/exec/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf exec runs the exec laws"}},
 		[]allowance{{"runtime/v1/http/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf http for the benchmark its table names"}},
 		[]allowance{{"runtime/v1/net/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf net for the benchmark its table names"}},
-		[]allowance{{"runtime/v1/rand/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf rand runs the rand laws"}},
 	),
 	"internal/sketch/eval": {
 		{"cmd/ergo", program, "TestEvalAgreesWithLowering builds the ergo CLI and builds each generated program with it"},

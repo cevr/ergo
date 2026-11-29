@@ -1,4 +1,4 @@
-package stdlib_test
+package pkgs_test
 
 import (
 	"fmt"
@@ -45,7 +45,7 @@ var (
 // disk and in the embedded set, and each row's cells keep the rule.
 func TestStdStrengthsTable(t *testing.T) {
 	// The std sources are in internal/sketch/std, beside this package (GS25).
-	sources := filepath.Join("..", "std")
+	sources := filepath.Join("..", "..", "std")
 	disk, err := stdPackageDirs(sources)
 	if err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func readStdlibDoc(t *testing.T) string {
 
 func moduleRootDir(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("../../..")
+	root, err := filepath.Abs("../../../..")
 	if err != nil {
 		t.Fatal(err)
 	}
