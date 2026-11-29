@@ -122,7 +122,7 @@ func ABITypeAlignBytes(kind uint8) uint32 {
 	uint32(1)
 }
 
-// BuiltinRuntimeSymbols returns the complete symbol table matching runtime/native/ergo_rt.h.
+// BuiltinRuntimeSymbols returns the complete symbol table matching compiler/nativert/ergo_rt.h.
 func BuiltinRuntimeSymbols() RuntimeSymbolTable {
 	let mut t = newSymbolTable()
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypeU32, ABITypeU32, ABITypeU32}})

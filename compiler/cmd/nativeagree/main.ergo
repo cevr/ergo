@@ -6,25 +6,87 @@
 // and compiler/eval's result of Main(1).
 //
 //	nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]...
+//	nativeagree link -o DIR RUNTIME.o...
 //
-// DIR/manifest.txt has one line per program, "NAME KIND SEED RESULT";
-// beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function a line),
-// NAME.o or NAME.refused, and NAME.eval, whose first
-// line is value, defect or error and whose rest is the text.
-// internal/selfhostcheck's TestNativeAgreesWithGoRoute links the objects,
-// builds the same sources on the Go route and compares the three. Exit
-// status: 0 written, 1 a write failed, 2 usage.
+// corpus writes DIR/manifest.txt, one line per program, "NAME KIND SEED
+// RESULT"; beside it NAME.ergo, NAME.ir (compiler/lower's IR, one function
+// a line), NAME.o or NAME.refused, and NAME.eval, whose first line is
+// value, defect or error and whose rest is the text. It also writes
+// compiler/nativert's freestanding runtime to DIR/rt: its C files, ergo_rt.h
+// and flags, the C compiler flags one a line. link links each NAME.o with
+// the runtime objects (DIR/rt's files, compiled) by nativelower.LinkDev, in
+// process, into the executable DIR/NAME, or writes NAME.refused.
+// internal/selfhostcheck's TestNativeAgreesWithGoRoute compiles the
+// runtime, links, builds the same sources on the Go route and compares the
+// three. Exit status: 0 written, 1 a read or write failed, 2 usage.
 
 import compiler/ir
 import compiler/nativelower
 import compiler/nativelower/agree
+import compiler/nativert
 import fs
 import io
 import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]..."}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o..."}
+}
+
+let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
+
+func readBytes(path string) []byte fails os.Exit needs fs.Files {
+	let f = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nativeagree: cannot read \(path)"}
+	}
+	f.Bytes()
+}
+
+func writeRuntime(dir string) fails os.Exit needs fs.Writes {
+	fs.Writes.MkdirAll(dir) catch {
+	case fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nativeagree: cannot make \(dir)"}
+	}
+	try write(dir+"/ergo_rt.h", nativert.Header.Text())
+	for s in nativert.Freestanding() {
+		try write(dir+"/"+s.Name, s.Bytes.Text())
+	}
+	try write(dir+"/flags", strings.Join(nativert.FreestandingFlags(), "\n")+"\n")
+}
+
+func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
+	if args.Len() < 2 || args[0] != "-o" {
+		return usage()
+	}
+	let dir = args[1]
+	let mut rt = [][]byte{}
+	for p in args[2:args.Len()] {
+		rt = rt.Append(try readBytes(p))
+	}
+	let manifest = try readBytes(dir + "/manifest.txt")
+	for line in strings.Split(manifest.Text(), "\n") {
+		let f = strings.Fields(line)
+		if f.Len() == 0 {
+			continue
+		}
+		let name = f[0]
+		let obj = fs.Files.ReadFile(dir + "/" + name + ".o") catch {
+		case fs.NotFound:
+			continue
+		case fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "nativeagree: cannot read \(dir)/\(name).o"}
+		}
+		let exe = nativelower.LinkDev(obj.Bytes(), rt) catch {
+		case nativelower.NotLowered as n:
+			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
+			continue
+		}
+		fs.Writes.WriteFileMode(dir+"/"+name, exe.Text(), exeMode) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return os.Exit{Code: 1, Message: "nativeagree: cannot write \(dir)/\(name)"}
+		}
+	}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -118,14 +180,21 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		manifest.WriteString(try emit(dir, p[0:eq], "pkg", 0, src))
 	}
 	try write(dir+"/manifest.txt", manifest.String())
+	try writeRuntime(dir + "/rt")
 }
 
 func main() fails os.Exit needs os.Ambient {
 	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), fs.Writes: fs.NewHost(), io.Stdout: io.NewHost() } {
 		let args = os.Process.Args()
-		if args.Len() == 0 || args[0] != "corpus" {
+		if args.Len() == 0 {
 			return usage()
 		}
-		try corpus(args[1:args.Len()])
+		if args[0] == "corpus" {
+			try corpus(args[1:args.Len()])
+		} else if args[0] == "link" {
+			try link(args[1:args.Len()])
+		} else {
+			return usage()
+		}
 	}
 }

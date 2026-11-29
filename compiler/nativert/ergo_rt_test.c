@@ -1,18 +1,32 @@
 #include "ergo_rt.h"
 
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
 static int g_failures = 0;
+
+#define OUT_LIT(fd, s) ((void)ergo_write((fd), (const uint8_t *)(s), (int64_t)(sizeof(s) - 1u)))
+
+static void out_u64(int32_t fd, uint64_t v) {
+    uint8_t buf[20];
+    int i = 20;
+    do {
+        buf[--i] = (uint8_t)('0' + (v % 10u));
+        v /= 10u;
+    } while (v != 0u);
+    (void)ergo_write(fd, buf + i, (int64_t)(20 - i));
+}
 
 #define CHECK(cond)                                                              \
     do {                                                                         \
         if (!(cond)) {                                                           \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);      \
+            OUT_LIT(2, "FAIL " __FILE__ ":");                                    \
+            out_u64(2, (uint64_t)__LINE__);                                      \
+            OUT_LIT(2, ": " #cond "\n");                                         \
             g_failures++;                                                        \
         }                                                                        \
     } while (0)
+
+#define LAYOUT_BEGIN(name) OUT_LIT(1, "LAYOUT " name)
+#define LAYOUT_FIELD(key, v) (OUT_LIT(1, " " key "="), out_u64(1, (uint64_t)(v)))
+#define LAYOUT_END() OUT_LIT(1, "\n")
 
 /* ---- Layout verification matching compiler/nativeabi ---- */
 
@@ -74,37 +88,71 @@ static void emit_and_check_layouts(bool verbose) {
     CHECK(offsetof(ErgoCrashReport, heap_peak_bytes) == 16u);
 
     if (verbose) {
-        printf("LAYOUT ErgoRCHeader size=%zu align=%zu rc=%zu flags=%zu payload_size=%zu type_tag=%zu\n",
-            sizeof(ErgoRCHeader), _Alignof(ErgoRCHeader),
-            offsetof(ErgoRCHeader, rc), offsetof(ErgoRCHeader, flags),
-            offsetof(ErgoRCHeader, payload_size), offsetof(ErgoRCHeader, type_tag));
-        printf("LAYOUT ErgoStr size=%zu align=%zu ptr=%zu len=%zu\n",
-            sizeof(ErgoStr), _Alignof(ErgoStr),
-            offsetof(ErgoStr, ptr), offsetof(ErgoStr, len));
-        printf("LAYOUT ErgoBytes size=%zu align=%zu ptr=%zu len=%zu cap=%zu\n",
-            sizeof(ErgoBytes), _Alignof(ErgoBytes),
-            offsetof(ErgoBytes, ptr), offsetof(ErgoBytes, len), offsetof(ErgoBytes, cap));
-        printf("LAYOUT ErgoSlice size=%zu align=%zu ptr=%zu len=%zu cap=%zu\n",
-            sizeof(ErgoSlice), _Alignof(ErgoSlice),
-            offsetof(ErgoSlice, ptr), offsetof(ErgoSlice, len), offsetof(ErgoSlice, cap));
-        printf("LAYOUT ErgoError size=%zu align=%zu tag=%zu _pad=%zu msg=%zu\n",
-            sizeof(ErgoError), _Alignof(ErgoError),
-            offsetof(ErgoError, tag), offsetof(ErgoError, _pad), offsetof(ErgoError, msg));
-        printf("LAYOUT ErgoArenaMark size=%zu align=%zu chunk=%zu offset=%zu total_used=%zu\n",
-            sizeof(ErgoArenaMark), _Alignof(ErgoArenaMark),
-            offsetof(ErgoArenaMark, chunk), offsetof(ErgoArenaMark, offset), offsetof(ErgoArenaMark, total_used));
-        printf("LAYOUT ErgoActorLimits size=%zu align=%zu limit_bytes=%zu limit_steps=%zu\n",
-            sizeof(ErgoActorLimits), _Alignof(ErgoActorLimits),
-            offsetof(ErgoActorLimits, limit_bytes), offsetof(ErgoActorLimits, limit_steps));
-        printf("LAYOUT ErgoActorHeap size=%zu align=%zu slabs=%zu current=%zu limit_bytes=%zu used_bytes=%zu peak_bytes=%zu\n",
-            sizeof(ErgoActorHeap), _Alignof(ErgoActorHeap),
-            offsetof(ErgoActorHeap, slabs), offsetof(ErgoActorHeap, current),
-            offsetof(ErgoActorHeap, limit_bytes), offsetof(ErgoActorHeap, used_bytes),
-            offsetof(ErgoActorHeap, peak_bytes));
-        printf("LAYOUT ErgoCrashReport size=%zu align=%zu panicked=%zu code=%zu msg=%zu heap_peak_bytes=%zu\n",
-            sizeof(ErgoCrashReport), _Alignof(ErgoCrashReport),
-            offsetof(ErgoCrashReport, panicked), offsetof(ErgoCrashReport, code),
-            offsetof(ErgoCrashReport, msg), offsetof(ErgoCrashReport, heap_peak_bytes));
+        LAYOUT_BEGIN("ErgoRCHeader");
+        LAYOUT_FIELD("size", sizeof(ErgoRCHeader));
+        LAYOUT_FIELD("align", _Alignof(ErgoRCHeader));
+        LAYOUT_FIELD("rc", offsetof(ErgoRCHeader, rc));
+        LAYOUT_FIELD("flags", offsetof(ErgoRCHeader, flags));
+        LAYOUT_FIELD("payload_size", offsetof(ErgoRCHeader, payload_size));
+        LAYOUT_FIELD("type_tag", offsetof(ErgoRCHeader, type_tag));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoStr");
+        LAYOUT_FIELD("size", sizeof(ErgoStr));
+        LAYOUT_FIELD("align", _Alignof(ErgoStr));
+        LAYOUT_FIELD("ptr", offsetof(ErgoStr, ptr));
+        LAYOUT_FIELD("len", offsetof(ErgoStr, len));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoBytes");
+        LAYOUT_FIELD("size", sizeof(ErgoBytes));
+        LAYOUT_FIELD("align", _Alignof(ErgoBytes));
+        LAYOUT_FIELD("ptr", offsetof(ErgoBytes, ptr));
+        LAYOUT_FIELD("len", offsetof(ErgoBytes, len));
+        LAYOUT_FIELD("cap", offsetof(ErgoBytes, cap));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoSlice");
+        LAYOUT_FIELD("size", sizeof(ErgoSlice));
+        LAYOUT_FIELD("align", _Alignof(ErgoSlice));
+        LAYOUT_FIELD("ptr", offsetof(ErgoSlice, ptr));
+        LAYOUT_FIELD("len", offsetof(ErgoSlice, len));
+        LAYOUT_FIELD("cap", offsetof(ErgoSlice, cap));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoError");
+        LAYOUT_FIELD("size", sizeof(ErgoError));
+        LAYOUT_FIELD("align", _Alignof(ErgoError));
+        LAYOUT_FIELD("tag", offsetof(ErgoError, tag));
+        LAYOUT_FIELD("_pad", offsetof(ErgoError, _pad));
+        LAYOUT_FIELD("msg", offsetof(ErgoError, msg));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoArenaMark");
+        LAYOUT_FIELD("size", sizeof(ErgoArenaMark));
+        LAYOUT_FIELD("align", _Alignof(ErgoArenaMark));
+        LAYOUT_FIELD("chunk", offsetof(ErgoArenaMark, chunk));
+        LAYOUT_FIELD("offset", offsetof(ErgoArenaMark, offset));
+        LAYOUT_FIELD("total_used", offsetof(ErgoArenaMark, total_used));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoActorLimits");
+        LAYOUT_FIELD("size", sizeof(ErgoActorLimits));
+        LAYOUT_FIELD("align", _Alignof(ErgoActorLimits));
+        LAYOUT_FIELD("limit_bytes", offsetof(ErgoActorLimits, limit_bytes));
+        LAYOUT_FIELD("limit_steps", offsetof(ErgoActorLimits, limit_steps));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoActorHeap");
+        LAYOUT_FIELD("size", sizeof(ErgoActorHeap));
+        LAYOUT_FIELD("align", _Alignof(ErgoActorHeap));
+        LAYOUT_FIELD("slabs", offsetof(ErgoActorHeap, slabs));
+        LAYOUT_FIELD("current", offsetof(ErgoActorHeap, current));
+        LAYOUT_FIELD("limit_bytes", offsetof(ErgoActorHeap, limit_bytes));
+        LAYOUT_FIELD("used_bytes", offsetof(ErgoActorHeap, used_bytes));
+        LAYOUT_FIELD("peak_bytes", offsetof(ErgoActorHeap, peak_bytes));
+        LAYOUT_END();
+        LAYOUT_BEGIN("ErgoCrashReport");
+        LAYOUT_FIELD("size", sizeof(ErgoCrashReport));
+        LAYOUT_FIELD("align", _Alignof(ErgoCrashReport));
+        LAYOUT_FIELD("panicked", offsetof(ErgoCrashReport, panicked));
+        LAYOUT_FIELD("code", offsetof(ErgoCrashReport, code));
+        LAYOUT_FIELD("msg", offsetof(ErgoCrashReport, msg));
+        LAYOUT_FIELD("heap_peak_bytes", offsetof(ErgoCrashReport, heap_peak_bytes));
+        LAYOUT_END();
     }
 }
 
@@ -127,7 +175,7 @@ static int g_drop_log[16];
 static int g_drop_count = 0;
 
 static void reset_drop_log(void) {
-    memset(g_drop_log, 0, sizeof(g_drop_log));
+    __builtin_memset(g_drop_log, 0, sizeof(g_drop_log));
     g_drop_count = 0;
 }
 
@@ -261,7 +309,7 @@ static void test_rc_reuse_or_alloc(void) {
     CHECK(ergo_rc_payload_size(p_shrunk) == 16u);
     CHECK(ergo_rc_capacity(p_shrunk) == 64u);
     CHECK(ergo_rc_count(p_shrunk) == 1u);
-    memset(p_shrunk, 0xAB, 16u);
+    __builtin_memset(p_shrunk, 0xAB, 16u);
 
     /* rc == 1, regrow to 48 bytes (<= preserved cap 64) -> MUST return exact same pointer without ASan overflow */
     void *p_regrown = ergo_rc_reuse_or_alloc(p_shrunk, 48u, TAG_MEDIUM, NULL);
@@ -269,7 +317,7 @@ static void test_rc_reuse_or_alloc(void) {
     CHECK(ergo_rc_type_tag(p_regrown) == TAG_MEDIUM);
     CHECK(ergo_rc_payload_size(p_regrown) == 48u);
     CHECK(ergo_rc_capacity(p_regrown) == 64u);
-    memset(p_regrown, 0xCD, 48u);
+    __builtin_memset(p_regrown, 0xCD, 48u);
 
     /* rc == 2 -> MUST NOT reuse even for smaller size; drops old ref and allocates fresh pointer */
     void *extra_ref = ergo_rc_dup(p_regrown);
@@ -287,7 +335,7 @@ static void test_rc_reuse_or_alloc(void) {
     CHECK(p_grown != p_aliased);
     CHECK(ergo_rc_payload_size(p_grown) == 128u);
     CHECK(ergo_rc_capacity(p_grown) == 128u);
-    memset(p_grown, 0xEF, 128u);
+    __builtin_memset(p_grown, 0xEF, 128u);
     ergo_rc_drop(p_grown, NULL);
 
     /* NULL old_ptr allocates fresh */
@@ -308,7 +356,7 @@ static void test_arena(void) {
     void *a0 = ergo_arena_alloc(lazy, 64u, 32u);
     CHECK(a0 != NULL);
     CHECK(((uintptr_t)a0 & 31u) == 0u);
-    memset(a0, 0x11, 64u);
+    __builtin_memset(a0, 0x11, 64u);
     CHECK(ergo_arena_used(lazy) >= 64u);
     ergo_arena_reset(lazy, m0);
     CHECK(ergo_arena_used(lazy) == 0u);
@@ -322,7 +370,7 @@ static void test_arena(void) {
     void *p1 = ergo_arena_alloc(arena, 64u, 16u);
     CHECK(p1 != NULL);
     CHECK(((uintptr_t)p1 & 15u) == 0u);
-    memset(p1, 0x22, 64u);
+    __builtin_memset(p1, 0x22, 64u);
 
     ErgoArenaMark mark = ergo_arena_mark(arena);
     size_t used_at_mark = ergo_arena_used(arena);
@@ -335,7 +383,7 @@ static void test_arena(void) {
         void *blk = ergo_arena_alloc(arena, 200u, 64u);
         CHECK(blk != NULL);
         CHECK(((uintptr_t)blk & 63u) == 0u);
-        memset(blk, (int)(0x30 + i), 200u);
+        __builtin_memset(blk, (int)(0x30 + i), 200u);
     }
     CHECK(ergo_arena_used(arena) > used_at_mark + 1600u);
 
@@ -349,6 +397,99 @@ static void test_arena(void) {
     ergo_arena_destroy(arena);
 }
 
+/* ---- System layer and allocator ---- */
+
+static void test_sys(void) {
+    _Atomic uint32_t word = 7u;
+    CHECK(ergo_sys_futex_wait(&word, 8u) == -ERGO_SYS_EAGAIN);
+    CHECK(ergo_sys_futex_wake(&word, 1u) == 0);
+    uint8_t *m = (uint8_t *)ergo_sys_mmap(8192u);
+    CHECK(m != NULL);
+    if (m != NULL) {
+        CHECK(m[0] == 0u && m[8191] == 0u);
+        m[8191] = 1u;
+        CHECK(ergo_sys_munmap(m, 8192u) == 0);
+    }
+    CHECK(ergo_sys_write(-1, "x", 1u) == -9);
+    CHECK(ergo_write(1, (const uint8_t *)"", 0) == 0);
+}
+
+enum { ALLOC_MANY = 5000 };
+
+static void *g_many[ALLOC_MANY];
+
+static void test_alloc(void) {
+    ErgoAllocStats s0 = ergo_alloc_stats();
+    static const size_t sizes[] = {
+        0u, 1u, 15u, 16u, 17u, 127u, 128u, 129u, 160u, 161u, 255u, 256u, 257u,
+        1000u, 4096u, 16383u, 16384u, 16385u, 65536u, 1048576u
+    };
+    enum { N = (int)(sizeof(sizes) / sizeof(sizes[0])) };
+    uint8_t *ps[N];
+    for (int i = 0; i < N; i++) {
+        size_t n = sizes[i];
+        ps[i] = (uint8_t *)ergo_alloc(n);
+        CHECK(ps[i] != NULL);
+        CHECK(((uintptr_t)ps[i] & 15u) == 0u);
+        size_t u = ergo_alloc_usable(ps[i]);
+        CHECK(u >= n && u >= 16u);
+        if (n > 128u && n <= 16384u) {
+            CHECK(u - n < n / 4u + 16u);
+        } else if (n <= 128u) {
+            CHECK(u - n < 16u || n == 0u);
+        }
+        __builtin_memset(ps[i], i + 1, n);
+    }
+    for (int i = 0; i < N; i++) {
+        size_t n = sizes[i];
+        if (n > 0u) {
+            CHECK(ps[i][0] == (uint8_t)(i + 1) && ps[i][n - 1u] == (uint8_t)(i + 1));
+        }
+    }
+    ErgoAllocStats s1 = ergo_alloc_stats();
+    CHECK(s1.live_blocks == s0.live_blocks + (uint64_t)N);
+    CHECK(s1.allocs == s0.allocs + (uint64_t)N);
+    for (int i = 0; i < N; i++) {
+        ergo_free(ps[i]);
+    }
+    ErgoAllocStats s2 = ergo_alloc_stats();
+    CHECK(s2.live_blocks == s0.live_blocks && s2.live_bytes == s0.live_bytes);
+    CHECK(s2.frees == s0.frees + (uint64_t)N);
+
+    /* A freed block is the next one of its class (LIFO), and a large block's mapping goes back to the kernel */
+    void *p = ergo_alloc(48u);
+    ergo_free(p);
+    CHECK(ergo_alloc(40u) == p);
+    ergo_free(p);
+    uint64_t mapped = ergo_alloc_stats().mapped_bytes;
+    void *big = ergo_alloc(1u << 20);
+    CHECK(ergo_alloc_stats().mapped_bytes > mapped);
+    ergo_free(big);
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+
+    /* Many blocks span chunks; freeing them all leaves nothing live, and a second round maps nothing new */
+    for (int round = 0; round < 2; round++) {
+        for (int i = 0; i < ALLOC_MANY; i++) {
+            g_many[i] = ergo_alloc((size_t)(16 + (i % 7) * 24));
+            CHECK(g_many[i] != NULL);
+            *(int *)g_many[i] = i;
+        }
+        for (int i = 0; i < ALLOC_MANY; i++) {
+            CHECK(*(int *)g_many[i] == i);
+        }
+        for (int i = 0; i < ALLOC_MANY; i++) {
+            ergo_free(g_many[(i * 7) % ALLOC_MANY]);
+        }
+        if (round == 0) {
+            mapped = ergo_alloc_stats().mapped_bytes;
+        }
+    }
+    CHECK(ergo_alloc_stats().mapped_bytes == mapped);
+    CHECK(ergo_alloc_stats().live_blocks == s0.live_blocks);
+}
+
+#ifndef ERGO_FREESTANDING
+
 /* ---- BEAM/OTP Per-Actor Bounded Heap & die isolation tests ---- */
 
 static void test_actor_heap_limits(void) {
@@ -359,12 +500,12 @@ static void test_actor_heap_limits(void) {
     void *b1 = ergo_actor_heap_alloc(&heap, 128u, 8u, &st);
     CHECK(b1 != NULL && st == ERGO_STATUS_OK);
     CHECK(heap.used_bytes == 128u && heap.peak_bytes == 128u);
-    memset(b1, 0x41, 128u);
+    __builtin_memset(b1, 0x41, 128u);
 
     void *b2 = ergo_actor_heap_alloc(&heap, 128u, 8u, &st);
     CHECK(b2 != NULL && st == ERGO_STATUS_OK);
     CHECK(heap.used_bytes == 256u && heap.peak_bytes == 256u);
-    memset(b2, 0x42, 128u);
+    __builtin_memset(b2, 0x42, 128u);
 
     /* Exact ceiling refusal before exceeding limit_bytes */
     void *b3 = ergo_actor_heap_alloc(&heap, 1u, 1u, &st);
@@ -380,12 +521,12 @@ static void test_actor_heap_limits(void) {
     for (int i = 0; i < 16; i++) {
         void *s = ergo_actor_heap_alloc(&unlimited, 1024u, 16u, &st);
         CHECK(s != NULL && st == ERGO_STATUS_OK);
-        memset(s, i, 1024u);
+        __builtin_memset(s, i, 1024u);
     }
     void *jumbo = ergo_actor_heap_alloc(&unlimited, 131072u, 32u, &st);
     CHECK(jumbo != NULL && st == ERGO_STATUS_OK);
     CHECK(((uintptr_t)jumbo & 31u) == 0u);
-    memset(jumbo, 0x77, 131072u);
+    __builtin_memset(jumbo, 0x77, 131072u);
     CHECK(unlimited.peak_bytes >= 16u * 1024u + 131072u);
     ergo_actor_heap_destroy(&unlimited);
 }
@@ -394,7 +535,7 @@ static void actor_normal_fn(void *arg) {
     int *out = (int *)arg;
     void *buf = ergo_actor_alloc(128u, 8u);
     CHECK(buf != NULL);
-    memset(buf, 0x55, 128u);
+    __builtin_memset(buf, 0x55, 128u);
     ergo_actor_step(4u);
     ergo_actor_step(6u);
     CHECK(ergo_actor_steps_used() == 10u);
@@ -405,12 +546,12 @@ static void actor_die_with_heap_msg_fn(void *arg) {
     (void)arg;
     for (int i = 0; i < 6; i++) {
         void *slab_fill = ergo_actor_alloc(2048u, 16u);
-        memset(slab_fill, i, 2048u);
+        __builtin_memset(slab_fill, i, 2048u);
     }
     const char *text = "boom from actor heap";
-    size_t len = strlen(text);
+    size_t len = __builtin_strlen(text);
     char *heap_msg = (char *)ergo_actor_alloc(len + 1u, 1u);
-    memcpy(heap_msg, text, len + 1u);
+    __builtin_memcpy(heap_msg, text, len + 1u);
     ergo_die(42u, ergo_str_make(heap_msg, (int64_t)len));
 }
 
@@ -432,7 +573,7 @@ static void actor_over_steps_fn(void *arg) {
 static void actor_outer_spawns_inner_fn(void *arg) {
     int *outer_done = (int *)arg;
     void *outer_mem = ergo_actor_alloc(256u, 8u);
-    memset(outer_mem, 0x1A, 256u);
+    __builtin_memset(outer_mem, 0x1A, 256u);
 
     char inner_buf[128];
     ErgoActorLimits inner_lim = { 1024u, 5u };
@@ -473,7 +614,7 @@ static void test_actor_isolation_and_steps(void) {
     );
     CHECK(die_rep.panicked);
     CHECK(die_rep.code == 42u);
-    CHECK(die_rep.msg != NULL && strcmp(die_rep.msg, "boom from actor heap") == 0);
+    CHECK(die_rep.msg != NULL && __builtin_strcmp(die_rep.msg, "boom from actor heap") == 0);
     CHECK(die_rep.heap_peak_bytes >= 6u * 2048u);
 
     /* 3. Truncation safety for short caller buffer */
@@ -482,7 +623,7 @@ static void test_actor_isolation_and_steps(void) {
         actor_die_with_heap_msg_fn, NULL, die_lim, tiny_buf, sizeof(tiny_buf)
     );
     CHECK(trunc_rep.panicked);
-    CHECK(trunc_rep.msg != NULL && strcmp(trunc_rep.msg, "boom fr") == 0);
+    CHECK(trunc_rep.msg != NULL && __builtin_strcmp(trunc_rep.msg, "boom fr") == 0);
 
     /* 4. Limits.Bytes trap via ergo_actor_alloc */
     ErgoActorLimits bytes_lim = { 512u, 0u };
@@ -514,20 +655,59 @@ static void test_actor_isolation_and_steps(void) {
     CHECK(outer_done == 1);
 }
 
+#else
+
+/* Freestanding: actors stay hosted (thread-local context, setjmp; NB-5), and
+   the test supplies the process entry libc's crt1 would. */
+__asm__(
+    ".text\n"
+    ".globl _start\n"
+    "_start:\n"
+    "\txor %ebp, %ebp\n"
+    "\tmov (%rsp), %rdi\n"
+    "\tlea 8(%rsp), %rsi\n"
+    "\tand $-16, %rsp\n"
+    "\tcall main\n"
+    "\tmov %eax, %edi\n"
+    "\tmov $231, %eax\n"
+    "\tsyscall\n"
+    "\thlt\n");
+
+#endif
+
+static bool arg_is(const char *a, const char *b) {
+    size_t i = 0;
+    while (a[i] != '\0' && a[i] == b[i]) {
+        i++;
+    }
+    return a[i] == b[i];
+}
+
 int main(int argc, char **argv) {
-    bool verbose_layout = (argc > 1 && strcmp(argv[1], "--layout") == 0);
+    bool verbose_layout = (argc > 1 && arg_is(argv[1], "--layout"));
     emit_and_check_layouts(verbose_layout);
+    test_sys();
+    test_alloc();
     test_rc_dup_drop_recursive();
     test_rc_shared_and_static();
     test_rc_reuse_or_alloc();
     test_arena();
+#ifndef ERGO_FREESTANDING
     test_actor_heap_limits();
     test_actor_isolation_and_steps();
+#endif
+    ErgoAllocStats st = ergo_alloc_stats();
+    CHECK(st.live_blocks == 0u && st.live_bytes == 0u);
+    CHECK(st.allocs == st.frees);
 
     if (g_failures != 0) {
-        fprintf(stderr, "ergo_rt_test: %d check(s) failed\n", g_failures);
+        OUT_LIT(2, "ergo_rt_test: ");
+        out_u64(2, (uint64_t)g_failures);
+        OUT_LIT(2, " check(s) failed\n");
         return 1;
     }
-    printf("ergo_rt_test: all checks passed\n");
+    OUT_LIT(1, "ergo_rt_test: all checks passed (");
+    out_u64(1, st.allocs);
+    OUT_LIT(1, " blocks allocated and freed, 0 live)\n");
     return 0;
 }

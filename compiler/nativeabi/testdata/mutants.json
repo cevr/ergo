@@ -150,7 +150,7 @@
       "decl": "BuiltinLayoutTable",
       "from": "\tlet _ = try AddStruct(&t, \"ErgoError\", []FieldSpec{\n\t\tFieldSpec{Name: \"tag\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"_pad\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"msg\", Size: StrSize, Align: StrAlign},\n\t})\n",
       "to": "\tlet _ = try AddStruct(&t, \"ErgoError\", []FieldSpec{\n\t\tFieldSpec{Name: \"tag\", Size: U32Size, Align: U32Align},\n\t\tFieldSpec{Name: \"msg\", Size: StrSize, Align: StrAlign},\n\t})\n",
-      "rule": "BuiltinLayoutTable must preserve the explicit _pad field of ErgoError matching runtime/native/ergo_rt.h.",
+      "rule": "BuiltinLayoutTable must preserve the explicit _pad field of ErgoError matching compiler/nativert/ergo_rt.h.",
       "killers": ["compiler/nativeabi:BuiltinLayoutsMatchRuntimeCABI"]
     },
     {

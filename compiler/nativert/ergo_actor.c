@@ -1,8 +1,5 @@
 #include "ergo_rt.h"
 
-#include <stdlib.h>
-#include <string.h>
-
 enum {
     ERGO_ACTOR_DEFAULT_SLAB = 4096u,
     ERGO_ACTOR_MAX_SLAB = 65536u
@@ -38,7 +35,7 @@ static ErgoActorSlab *actor_alloc_slab(size_t cap) {
     if (cap > SIZE_MAX - hdr) {
         return NULL;
     }
-    ErgoActorSlab *s = (ErgoActorSlab *)malloc(hdr + cap);
+    ErgoActorSlab *s = (ErgoActorSlab *)ergo_alloc(hdr + cap);
     if (s == NULL) {
         return NULL;
     }
@@ -163,14 +160,14 @@ void *ergo_actor_heap_alloc(ErgoActorHeap *h, size_t size, size_t align, ErgoSta
     uintptr_t addr = 0u;
     size_t needed = 0u;
     if (!actor_slab_needed(fresh, size, align, &addr, &needed)) {
-        free(fresh);
+        ergo_free(fresh);
         if (out_status != NULL) {
             *out_status = ERGO_STATUS_OOM;
         }
         return NULL;
     }
     if (h->limit_bytes > 0u && needed > h->limit_bytes - h->used_bytes) {
-        free(fresh);
+        ergo_free(fresh);
         if (out_status != NULL) {
             *out_status = ERGO_STATUS_OVER_BYTES;
         }
@@ -200,7 +197,7 @@ void ergo_actor_heap_destroy(ErgoActorHeap *h) {
     ErgoActorSlab *s = h->slabs;
     while (s != NULL) {
         ErgoActorSlab *next = s->next;
-        free(s);
+        ergo_free(s);
         s = next;
     }
     h->slabs = NULL;
@@ -225,22 +222,23 @@ ErgoCrashReport ergo_actor_run_isolated(
         msg_buf[0] = '\0';
     }
 
-    ErgoActorContext *ctx = (ErgoActorContext *)calloc(1u, sizeof(ErgoActorContext));
+    ErgoActorContext *ctx = (ErgoActorContext *)ergo_alloc(sizeof(ErgoActorContext));
     if (ctx == NULL) {
         report.panicked = true;
         report.code = ERGO_DIE_OVER_BYTES;
         if (msg_buf != NULL && msg_buf_cap > 0u) {
             const char *oom = "actor context allocation failed";
-            size_t n = strlen(oom);
+            size_t n = __builtin_strlen(oom);
             if (n >= msg_buf_cap) {
                 n = msg_buf_cap - 1u;
             }
-            memcpy(msg_buf, oom, n);
+            __builtin_memcpy(msg_buf, oom, n);
             msg_buf[n] = '\0';
             report.msg = msg_buf;
         }
         return report;
     }
+    __builtin_memset(ctx, 0, sizeof(ErgoActorContext));
 
     ergo_actor_heap_init(&ctx->heap, limits.limit_bytes);
     ctx->limit_steps = limits.limit_steps;
@@ -272,7 +270,7 @@ ErgoCrashReport ergo_actor_run_isolated(
     report.heap_peak_bytes = done_ctx->heap.peak_bytes;
 
     ergo_actor_heap_destroy(&done_ctx->heap);
-    free(done_ctx);
+    ergo_free(done_ctx);
     return report;
 }
 

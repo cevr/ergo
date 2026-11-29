@@ -74,6 +74,44 @@ static inline ErgoStr ergo_str_make(const char *ptr, int64_t len) {
 
 #define ERGO_STR_LIT(lit) ergo_str_make((lit), (int64_t)(sizeof(lit) - 1))
 
+/* System layer: direct system calls, no libc (x86-64 Linux). Each returns
+   the kernel's result, a negated errno on failure. */
+
+enum {
+    ERGO_SYS_EINTR = 4,
+    ERGO_SYS_EAGAIN = 11
+};
+
+int64_t ergo_sys_write(int32_t fd, const void *p, size_t n);
+/* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
+void *ergo_sys_mmap(size_t len);
+int64_t ergo_sys_munmap(void *p, size_t len);
+_Noreturn void ergo_sys_exit(int32_t code);
+/* Sleeps while *addr == expected (process-private futex); -ERGO_SYS_EAGAIN when it differs. */
+int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected);
+/* Wakes up to count waiters on addr; returns how many woke. */
+int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count);
+
+/* Allocator: size classes over 64 KiB chunks carved from mmap'd segments,
+   and a mapping of its own for a block above the largest class. A block
+   finds its chunk header by masking its address, so ergo_free takes no
+   size. Blocks are 16-byte aligned and uninitialized. One thread allocates
+   (NB-5 owns threads). */
+
+typedef struct ErgoAllocStats {
+    uint64_t live_blocks;
+    uint64_t live_bytes;
+    uint64_t allocs;
+    uint64_t frees;
+    uint64_t mapped_bytes;
+} ErgoAllocStats;
+
+void *ergo_alloc(size_t size);
+void ergo_free(void *p);
+/* The bytes the block at p can hold: its size class, or its mapping. */
+size_t ergo_alloc_usable(const void *p);
+ErgoAllocStats ergo_alloc_stats(void);
+
 /* Perceus reference-counting header and unique-reuse */
 
 enum {
