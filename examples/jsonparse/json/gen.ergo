@@ -3,6 +3,7 @@
 // ASCII, and numbers in each of their forms. Samples binds Random to
 // rand.Seeded(seed), so a law that takes a seed replays from it.
 
+import stdtext text
 import rand
 
 // Texts are the strings the generator draws keys and strings from.
@@ -61,7 +62,7 @@ law PrintParsesBack(seed int) {
 		let text = Compact(v)
 		for form in []string{text, Indent(v)} {
 			let back = Parse(form) catch {
-			case Malformed:
+			case stdtext.Malformed:
 				return false
 			}
 			if Compact(back) != text {
