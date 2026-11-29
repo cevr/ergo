@@ -1,0 +1,161 @@
+#ifndef ERGO_SCHED_H
+#define ERGO_SCHED_H
+
+/* The M:N fiber scheduler (NB-5A): fibers on pooled contiguous stacks,
+   per-worker Chase-Lev deques with work stealing, workers that sleep on an
+   eventfd, reduction counting with quantum yield and exact Limits.Steps.
+   Hosted: it links with libc (pthreads). Its protocol is the Ergo model
+   models/sched; the ABI the lowering uses is compiler/nativeabi/sched.ergo. */
+
+#include "ergo_rt.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoWorker ErgoWorker;
+typedef void (*ErgoFiberFn)(void *arg);
+
+/* The thread-local block a lowered prologue and back-edge read. The pair
+   at every counted site is
+       subq $1, %fs:ergo_sched_tls@tpoff     (steps_remaining)
+       js   .Lslow                           .Lslow: call ergo_steps_trap
+   and the stack check of a non-leaf prologue is
+       cmpq %fs:ergo_sched_tls@tpoff+8, %rsp (stack_limit; frame size F
+       jb   .Lover                            subtracted first when F > the red zone)
+   steps_remaining counts the reductions left in the grant; the reduction
+   that takes it below zero calls the slow path. Outside a fiber it is 0
+   and the slow path makes it INT64_MAX. */
+typedef struct ErgoSchedTLS {
+    int64_t steps_remaining;
+    uintptr_t stack_limit;
+    ErgoFiber *fiber;
+    ErgoWorker *worker;
+} ErgoSchedTLS;
+
+_Static_assert(sizeof(ErgoSchedTLS) == 32, "ErgoSchedTLS must be 32 bytes");
+_Static_assert(offsetof(ErgoSchedTLS, steps_remaining) == 0, "ErgoSchedTLS.steps_remaining offset");
+_Static_assert(offsetof(ErgoSchedTLS, stack_limit) == 8, "ErgoSchedTLS.stack_limit offset");
+_Static_assert(offsetof(ErgoSchedTLS, fiber) == 16, "ErgoSchedTLS.fiber offset");
+_Static_assert(offsetof(ErgoSchedTLS, worker) == 24, "ErgoSchedTLS.worker offset");
+
+extern _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
+
+enum {
+    /* Reductions in one slice before a fiber yields. */
+    ERGO_SCHED_QUANTUM = 2000,
+    /* Address space of one fiber stack, PROVISIONAL until NB-5D measures. */
+    ERGO_STACK_RESERVE = 256u * 1024u,
+    /* Bytes below stack_limit the slow paths may use; a frame larger than
+       this subtracts its size before the compare. */
+    ERGO_STACK_RED_ZONE = 4096u,
+    /* The fiber's end: normal, Limits.Steps (OverSteps{Limit}), past its reserve. */
+    ERGO_FIBER_DONE = 0,
+    ERGO_FIBER_OVER_STEPS = ERGO_STATUS_OVER_STEPS,
+    ERGO_FIBER_STACK_OVERFLOW = 5
+};
+
+typedef struct ErgoFiberResult {
+    uint32_t status;
+    uint32_t _pad;
+    uint64_t limit;
+} ErgoFiberResult;
+
+/* What the deterministic mode reports, in order, for --explore. */
+typedef enum ErgoSchedEventKind {
+    ERGO_EV_SPAWN = 1,
+    ERGO_EV_RUN = 2,
+    ERGO_EV_PARK = 3,
+    ERGO_EV_WAKE = 4,
+    ERGO_EV_YIELD = 5,
+    ERGO_EV_EXIT = 6
+} ErgoSchedEventKind;
+
+typedef struct ErgoSchedEvent {
+    uint32_t kind;
+    uint32_t status;
+    uint64_t fiber;
+    uint64_t other;
+} ErgoSchedEvent;
+
+/* The --explore hook: pick chooses which of n ready fibers runs next
+   (0 <= result < n); event sees every scheduling event. A NULL pick is
+   the seeded pick of ErgoSchedConfig.seed. */
+typedef struct ErgoSchedHooks {
+    uint32_t (*pick)(void *ctx, uint32_t n);
+    void (*event)(void *ctx, const ErgoSchedEvent *ev);
+    void *ctx;
+} ErgoSchedHooks;
+
+typedef struct ErgoSchedConfig {
+    /* 0: ERGO_WORKERS from the environment, else the cores this process
+       may run on (its affinity mask and cgroup CPU quota). */
+    uint32_t workers;
+    /* 0: ERGO_SCHED_QUANTUM. */
+    uint32_t quantum;
+    /* 0: ERGO_STACK_RESERVE. A power of two of at least 64 KiB. */
+    size_t stack_reserve;
+    /* One worker and a seeded choice of the next fiber: the event
+       sequence is the same for the same seed and program. */
+    bool deterministic;
+    uint64_t seed;
+    ErgoSchedHooks hooks;
+} ErgoSchedConfig;
+
+typedef struct ErgoSchedStats {
+    uint32_t workers;
+    uint64_t spawns;
+    uint64_t switches;
+    uint64_t steals;
+    uint64_t sleeps;
+    uint64_t wakeups;
+    uint64_t yields;
+    uint64_t stack_regions;
+    uint64_t stack_slots;
+    uint64_t fiber_record_bytes;
+} ErgoSchedStats;
+
+/* Runs main as the first fiber and returns when every fiber has ended;
+   0, or a negated errno when the workers cannot be made. */
+int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main, void *arg, ErgoSchedStats *out);
+
+/* The worker count a config of workers 0 resolves to. */
+uint32_t ergo_sched_default_workers(void);
+
+/* Called on a fiber. A spawned fiber is joined once or detached. */
+ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg);
+/* The same, under Limits.Steps: its limit_steps-th reduction is its last. */
+ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps);
+ErgoFiberResult ergo_join(ErgoFiber *f);
+void ergo_detach(ErgoFiber *f);
+/* Parks until a wake; a wake that came first is kept (one permit). */
+void ergo_park(void);
+/* Wakes f, from a fiber or from any other thread. */
+void ergo_wake(ErgoFiber *f);
+void ergo_yield(void);
+ErgoFiber *ergo_fiber_self(void);
+uint64_t ergo_fiber_id(const ErgoFiber *f);
+/* Reductions the running fiber has used. */
+uint64_t ergo_fiber_steps_used(void);
+
+/* The slow path of the reduction counter (C ABI; clobbers the caller-saved
+   registers), and ergo_steps_trap, its entry for lowered code, which keeps
+   every general and SSE register. */
+void ergo_steps_slow(void);
+void ergo_steps_trap(void);
+/* The stack check's target: the fiber ends with StackOverflow. */
+_Noreturn void ergo_stack_trap(void);
+
+/* One counted reduction from C, as the lowered pair does it. */
+static inline void ergo_step(void) {
+    if (--ergo_sched_tls.steps_remaining < 0) {
+        ergo_steps_slow();
+    }
+}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* ERGO_SCHED_H */
