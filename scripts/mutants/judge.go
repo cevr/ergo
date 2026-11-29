@@ -549,11 +549,14 @@ func (w *worker) judgeCovered(ctx context.Context, m *Mutant, r Result) Result {
 	if w.runTests(ctx, m, ids, &r) {
 		return r
 	}
-	r.Status = verdict(r)
+	if r.Status = verdict(r); r.Status == Unjudged {
+		r.Detail = noTestRan
+	}
 	return r
 }
 
-// verdict is the status of a row whose tests all ran.
+// verdict is the status of a row whose tests all ran. A row on which no
+// test ran is unjudged: nothing ran that could kill it.
 func verdict(r Result) string {
 	switch {
 	case r.Killer != "":
@@ -562,9 +565,15 @@ func verdict(r Result) string {
 		return Invalid
 	case len(r.Hung) > 0:
 		return Hung
+	case len(r.Ran) == 0:
+		return Unjudged
 	}
 	return Survived
 }
+
+// noTestRan is the detail of a row that is unjudged because no test ran
+// on it.
+const noTestRan = "no test ran on it"
 
 // runTests builds what the tests ids need in the mutated copy, then runs
 // them Config.Tests at a time, in order, until the first kill (with All,
