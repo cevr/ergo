@@ -357,20 +357,25 @@ const GateTask = "gate"
 // task line may declare it.
 const GenTask = "gen"
 
-// builtinSteps are the built-in verbs a step may name, by their words.
-var builtinSteps = map[string]string{
-	"check":       "check",
-	"fmt --check": "fmt",
-	"lint":        "lint",
-	"test":        "test",
-	"gen --check": "gen",
+func builtinStep(words string) (string, bool) {
+	// The built-in verbs a step may name, by their words.
+	switch words {
+	case "check", "lint", "test":
+		return words, true
+	case "fmt --check":
+		return "fmt", true
+	case "gen --check":
+		return "gen", true
+	}
+	return "", false
 }
 
 // defaultGate is GateTask's steps when no task gate line is written.
 func defaultGate() WorkTask {
 	t := WorkTask{Name: GateTask}
 	for _, words := range []string{"check", "fmt --check", "lint", "test", "gen --check"} {
-		t.Steps = append(t.Steps, WorkStep{Words: strings.Fields(words), Verb: builtinSteps[words]})
+		verb, _ := builtinStep(words)
+		t.Steps = append(t.Steps, WorkStep{Words: strings.Fields(words), Verb: verb})
 	}
 	return t
 }
@@ -589,7 +594,7 @@ func resolveTasks(lines []taskLine, gens map[string]int) ([]WorkTask, error) {
 		case "task":
 			words := strings.Join(l.args, " ")
 			step := WorkStep{Words: l.args, Line: l.line}
-			if verb, ok := builtinSteps[words]; ok {
+			if verb, ok := builtinStep(words); ok {
 				step.Verb = verb
 			} else if j, ok := index[words]; ok && len(l.args) == 1 {
 				step.Task = words

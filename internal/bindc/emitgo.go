@@ -89,13 +89,13 @@ func (e *goEmitter) file() string {
 	// Constants.
 	e.p("// The constants of %s.\nconst (\n", b.Contract.Header)
 	for _, x := range b.Constants {
-		e.p("\t%s %s = %s\n", x.Name, goScalar[x.Type], x.Value())
+		e.p("\t%s %s = %s\n", x.Name, goScalar.get()[x.Type], x.Value())
 	}
 	e.p(")\n\n")
 
 	// Status.
 	st := k.types[b.Contract.Status.Type]
-	e.p("// Status is a status code of %s other than %s; a typed function\n// returns it as its error.\ntype Status %s\n\n", b.Contract.Status.Type, b.Contract.Status.Success, goScalar[st.Scalar])
+	e.p("// Status is a status code of %s other than %s; a typed function\n// returns it as its error.\ntype Status %s\n\n", b.Contract.Status.Type, b.Contract.Status.Success, goScalar.get()[st.Scalar])
 	e.p("// The status codes.\nconst (\n")
 	for _, x := range b.Codes {
 		e.p("\t%s Status = %s\n", b.CodeGoName(x), x.Value())
@@ -107,7 +107,7 @@ func (e *goEmitter) file() string {
 	}
 	e.p("\t}\n\treturn %q + %s.FormatInt(int64(s), 10)\n}\n\n", pkg+": status ", e.use("strconv"))
 	e.p("// statusError maps a status result to nil for %s, else to its Status.\nfunc statusError(s %s) error {\n\tif s == %s {\n\t\treturn nil\n\t}\n\treturn Status(s)\n}\n\n",
-		b.Contract.Status.Success, goScalar[st.Scalar], b.Success.Value())
+		b.Contract.Status.Success, goScalar.get()[st.Scalar], b.Success.Value())
 
 	// Errors and Load.
 	abiF := k.m.Functions[0]
@@ -116,7 +116,7 @@ func (e *goEmitter) file() string {
 			abiF = f
 		}
 	}
-	abiT := goScalar[mustScalar(k, abiF.Result)]
+	abiT := goScalar.get()[mustScalar(k, abiF.Result)]
 	errs := e.use("errors")
 	e.p("// ABIMismatchError is the error of Load when %s() is not %s.\ntype ABIMismatchError struct {\n\tWant, Got %s\n}\n\n", b.Contract.ABI.Function, b.Contract.ABI.Macro, abiT)
 	e.p("func (e *ABIMismatchError) Error() string {\n\treturn %s.Sprintf(%q, e.Got, e.Want)\n}\n\n", e.use("fmt"), pkg+": the library's ABI version is %d, the binding's is %d")
@@ -240,7 +240,7 @@ func Load(path string) error {
 			if d.Name == b.Contract.Status.Type {
 				continue
 			}
-			e.p("// %s is %s.\ntype %s %s\n\n", gn, d.Name, gn, goScalar[d.Scalar])
+			e.p("// %s is %s.\ntype %s %s\n\n", gn, d.Name, gn, goScalar.get()[d.Scalar])
 		case DeclOpaque:
 			if h := k.handles[d.Name]; h != nil {
 				destroyGo := goCamel(strings.TrimPrefix(h.Destroy, b.Contract.Prefixes.Function))
@@ -490,13 +490,13 @@ func (e *goEmitter) rawType(t Type) string {
 		case DeclCallback:
 			return "uintptr"
 		case DeclScalar:
-			return goScalar[d.Scalar]
+			return goScalar.get()[d.Scalar]
 		case DeclStruct:
 			return k.form(t.Name).GoName()
 		}
 		return e.b.GoTypes[t.Name]
 	case TypeScalar:
-		return goScalar[t.Scalar]
+		return goScalar.get()[t.Scalar]
 	}
 	return "?"
 }
@@ -613,8 +613,8 @@ func (e *goEmitter) typedFunc(f *BoundFunc, symIdx int) {
 			continue
 		}
 		lt := mustScalar(k, c.Params[i].Type)
-		limit := uint64(1)<<(8*scalarSize[lt]) - 1
-		if scalarSize[lt] == 8 {
+		limit := uint64(1)<<(8*scalarSize.get()[lt]) - 1
+		if scalarSize.get()[lt] == 8 {
 			limit = ^uint64(0)
 		}
 		sl := goParam[q.Param].Name
@@ -993,7 +993,7 @@ func (e *goEmitter) zero(t Type, gt string) string {
 // elemSize is the size of a buffer element.
 func (e *goEmitter) elemSize(t Type) int64 {
 	if s, ok := e.b.k.scalarOf(t); ok {
-		return scalarSize[s]
+		return scalarSize.get()[s]
 	}
 	return e.b.k.types[t.Name].Size
 }

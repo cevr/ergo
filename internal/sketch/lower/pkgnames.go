@@ -2,6 +2,7 @@ package lower
 
 import (
 	"strings"
+	"sync"
 	"unicode"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -47,12 +48,14 @@ import (
 
 // fixedPkgNames are the fixed generated names (rule 4), besides the
 // runtime's leaves (reserveLeaves).
-var fixedPkgNames = map[string]bool{
-	"ergo": true, "rt": true, "time": true, "embed": true, "strconv": true, "maps": true, "slices": true,
-	"Env": true, "hostConsole": true, "ergoIs": true, "ergoNilTag": true, "ergoCall": true, "ergoCalls": true,
-	"ergoCallNames": true, "ergoDecl": true, "ergoDecls": true, "ergoInlines": true, "ergoInit": true,
-	"ergoMachineGraph": true, "ergoMachinePair": true, "ergoOrdered": true, "ergoNumber": true,
-}
+var fixedPkgNames = sync.OnceValue(func() map[string]bool {
+	return map[string]bool{
+		"ergo": true, "rt": true, "time": true, "embed": true, "strconv": true, "maps": true, "slices": true,
+		"Env": true, "hostConsole": true, "ergoIs": true, "ergoNilTag": true, "ergoCall": true, "ergoCalls": true,
+		"ergoCallNames": true, "ergoDecl": true, "ergoDecls": true, "ergoInlines": true, "ergoInit": true,
+		"ergoMachineGraph": true, "ergoMachinePair": true, "ergoOrdered": true, "ergoNumber": true,
+	}
+})
 
 // reserveLeaves makes the runtime's leaves, the packages of leaves (the
 // naming pass passes v1.Leaves), fixed names of rule 4: each leaf's
@@ -68,7 +71,7 @@ func (l *lowerer) reserveLeaves(leaves []string) {
 }
 
 // fixedName reports a fixed generated name (rule 4).
-func (l *lowerer) fixedName(base string) bool { return fixedPkgNames[base] || l.leafNames[base] }
+func (l *lowerer) fixedName(base string) bool { return fixedPkgNames()[base] || l.leafNames[base] }
 
 // fixedImport reports the import path of a fixed name (rule 4): the
 // runtime, its leaves, its task package, and the Go packages lowered
@@ -82,21 +85,26 @@ func (l *lowerer) fixedImport(path any) bool {
 	return l.leafImports[p]
 }
 
-// fixedKinds are the kinds of the keys rule 4 names.
-var fixedKinds = map[string]bool{
-	"import": true, "env": true, "host": true, "is": true, "niche tag": true, "call": true, "calls": true,
-	"callnames": true, "decl": true, "decls": true, "inlines": true, "init": true, "machine graphs": true,
-	"machine pair": true, "constraint": true,
+func fixedKind(kind string) bool {
+	// The kinds of the keys rule 4 names.
+	switch kind {
+	case "import", "env", "host", "is", "niche tag", "call", "calls", "callnames", "decl", "decls", "inlines", "init",
+		"machine graphs", "machine pair", "constraint":
+		return true
+	}
+	return false
 }
 
-// declKinds are the kinds of the keys of a package's own declarations.
-var declKinds = map[string]bool{"func": true, "type": true, "let": true, "mono": true}
+func declKind(kind string) bool {
+	// The kinds of the keys of a package's own declarations.
+	return kind == "func" || kind == "type" || kind == "let" || kind == "mono"
+}
 
 // newPkgNamers makes the lowering's namers: fixed holds rules 4 and 5,
 // and the program namer below it every package-scope name.
 func newPkgNamers() (fixed, program *namer) {
 	fixed = newNamer(nil)
-	for name := range fixedPkgNames {
+	for name := range fixedPkgNames() {
 		fixed.used[name] = true
 	}
 	return fixed, newNamer(fixed)
@@ -105,7 +113,7 @@ func newPkgNamers() (fixed, program *namer) {
 // packageScopeName is the Go name of the package-scope entity key, whose
 // preferred spelling is base.
 func (l *lowerer) packageScopeName(key pkgKey, base string) string {
-	if key.kind == "import" && l.fixedImport(key.obj) || key.kind != "import" && fixedKinds[key.kind] && l.fixedName(base) {
+	if key.kind == "import" && l.fixedImport(key.obj) || key.kind != "import" && fixedKind(key.kind) && l.fixedName(base) {
 		return base // rule 4
 	}
 	if key.kind == "import" {
@@ -119,13 +127,13 @@ func (l *lowerer) packageScopeName(key pkgKey, base string) string {
 	}
 	owner := l.keyPkg(key)
 	switch {
-	case declKinds[key.kind] && owner != nil && owner.Prelude():
+	case declKind(key.kind) && owner != nil && owner.Prelude():
 		name := l.names.alloc(base) // rule 5
 		l.fixed.used[name] = true
 		return name
-	case declKinds[key.kind] && (owner == nil || owner == l.pkg), key.kind == "export":
+	case declKind(key.kind) && (owner == nil || owner == l.pkg), key.kind == "export":
 		return l.names.alloc(base) // rule 1
-	case declKinds[key.kind]:
+	case declKind(key.kind):
 		name := pkgAlias(owner.Path) + "__" + l.pkgNamer(owner).alloc(base) // rule 2
 		l.names.used[name] = true
 		return name
