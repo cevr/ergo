@@ -44,6 +44,7 @@ import tasks
 // The two clauses a site exceeds.
 let kErrors = 0
 let kUses = 1
+let kUnhandled = 2
 
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
@@ -73,6 +74,7 @@ type walker {
 	useIDs []uint32,
 	known  []bool,
 	tries  int,
+	quiet  int,
 	sites  []site,
 	// lit is whether the body walked is a function literal's.
 	lit bool,
@@ -330,6 +332,7 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 		useIDs: []uint32{},
 		known:  []bool{false, false},
 		tries:  0,
+		quiet:  0,
 		sites:  []site{},
 		lit:    false,
 		result: option.None,
@@ -851,11 +854,13 @@ func walkNoEscape(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.I
 		return
 	}
 	let tr = k.Parsed[w.file].Tree
+	w.quiet = w.quiet + 1
 	if syntax.KindOf(tr, un(tr, x)) == syntax.KCallExpr {
 		call(env, w, s, k, un(tr, x), option.None)
 	} else {
 		walk(env, w, s, k, x)
 	}
+	w.quiet = w.quiet - 1
 }
 
 // call walks the call x: its callee and arguments, then what it charges
@@ -934,6 +939,10 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				escape(w, at.Value, errs)
 			}
 		case option.None:
+			let errs = store.OperandsOf(s, ops[ops.Len()-2])
+			if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
+				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, decl: []dense.ID[store.TKey]{}})
+			}
 		}
 	case option.None:
 	}
@@ -966,11 +975,15 @@ func withBlock(env rowEnv, w mut walker, s store.Store, k expr.Pkg, b dense.ID[s
 	w.known[kUses] = false
 	w.tries = 0
 	let l = syntax.BlockStmtOf(tr, b).List
-	for i in 0..syntax.Len(l) {
+	let n = syntax.Len(l)
+	for i in 0..n {
 		if w.meter.Out {
 			break
 		}
+		let quiet = if i == n-1 { 1 } else { 0 }
+		w.quiet = w.quiet + quiet
 		walk(env, w, s, k, syntax.Item(tr, l, i))
+		w.quiet = w.quiet - quiet
 	}
 	w.known[kUses] = known
 	w.tries = tries
