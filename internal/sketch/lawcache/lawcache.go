@@ -77,6 +77,17 @@ func (s *Store) Fresh() {
 	}
 }
 
+// Unfresh ends Fresh: a process that serves more than one request (a
+// test that runs commands in process) reads kept entries again.
+func (s *Store) Unfresh() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fresh = false
+}
+
 var (
 	openMu sync.Mutex
 	opened = map[[2]string]*Store{}
@@ -180,6 +191,19 @@ func (s *Store) Wrote() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.wrote
+}
+
+// RanHere reports whether this process ran key: a Put of it, so its
+// verdict is one this run computed, never one another run kept. A runner
+// that answers from such an entry marks it evaluated, not cached.
+func (s *Store) RanHere(key string) bool {
+	if s == nil {
+		return false
+	}
+	name, _ := s.file(key)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runs[name] > 0
 }
 
 // Put stores text, a verdict that held, under key, and counts one run of

@@ -1,0 +1,51 @@
+import atlas/drill
+import exec
+import github.com/cevr/ergo/modules/atlas/api
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/refusal
+import io
+import json
+import os
+
+func steerDrillRefusal(now int64) refusal.Refusal {
+	let ev = refusal.Evidence{AtlasHold: false, Kind: "turn", Status: 429, ErrorType: "rate_limit_error", WindowRejected: false, PoolRejected: false, UntilMs: now + int64(600000), HeaderNames: []string{"retry-after"}}
+	refusal.Refusal{StartID: "s1", Session: "impl-1", Orchestrator: "root-1", Login: "L1", Asked: "claude-opus-4-1", Given: "", Reason: "usage limit", Evidence: ev}
+}
+
+func runSteerDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	if e.Parsed.Rest.Len() != 1 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" {
+		return failExit(2, "usage: atlas --store PATH steer-drill CONTROL")
+	}
+	let exe = e.Process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas steer-drill: cannot find its own executable")
+	}
+	let out = io.NewHost()
+	let now = e.Now()
+	let _ = api.ThreadCreate(e.Srv.Service, api.ThreadCreateInput{CommandID: "steer-drill-unit", Actor: "root-1", AtMs: now, ThreadID: "impl-1", Driver: "claude-meta", PermissionMode: "auto_edit", Instance: "inst-1", ConfigDir: "/tmp/atlas-steer-drill", Model: "claude-opus-4-1", AgyDirectSupported: false, ParentThreadID: json.Absent, EdgeLabel: json.Absent, SharedHome: json.Absent, LinkOriginKind: json.Absent, LinkOriginTarget: json.Absent}) catch {
+	case _:
+		return failExit(1, "atlas steer-drill: cannot create unit impl-1")
+	}
+	let desk = refusal.OpenDesk(e.Store, now) catch {
+	case memory.StoreFailed as f:
+		return failExit(1, "atlas steer-drill: \(f.Reason)")
+	}
+	let r = steerDrillRefusal(now)
+	let answered = refusal.Answer(desk, r, now)
+	out.Println("refusal: \(refusal.DescribeRefusal(r, answered.Outcome))")
+	drill.SteerDrill(exec.NewHost(), exec.NewHost(), drill.SteerRig{Exe: exe, StorePath: e.Parsed.StorePath, Control: e.Parsed.Rest[0]}, out.Println) catch {
+	case drill.DrillFailed as f:
+		return failExit(1, "atlas steer-drill: \(f.Stage): \(f.Reason)")
+	}
+}
+
+func steerDrillCommand() Command {
+	Command{
+		Name:  "steer-drill",
+		Usage: "atlas --store PATH steer-drill CONTROL",
+		Help:  "tells a refusal of unit impl-1 on the store's desk, runs `serve --control`, has its orchestrator take the notice and the owner steer the unit over RPC, cuts over to `serve --take-over`, and shows the unit's worker taking the steer once, at its next event; the owner then takes the notice left unacknowledged.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runSteerDrill(e)
+		},
+	}
+}

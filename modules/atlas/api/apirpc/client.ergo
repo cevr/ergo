@@ -1686,6 +1686,137 @@ func StartSteer(client Client, input api.StartSteerInput) api.StartSteerOutput f
 	}
 }
 
+// UnitSteerChecked calls api.Api's UnitSteer on the server; the wire's failures are
+// typed failures.
+func UnitSteerChecked(client Client, input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	let p = apiapi.UnitSteerRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitSteer", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitSteer failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "UnitSteer: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.UnitSteerOutput]("value", text)
+	v
+}
+
+// UnitSteer calls api.Api's UnitSteer on the server, as UnitSteerChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitSteer(client Client, input api.UnitSteerInput) api.UnitSteerOutput fails memory.InvalidInput | memory.StoreFailed {
+	try UnitSteerChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.UnitSteerOutput](t)
+	}
+}
+
+// UnitNextChecked calls api.Api's UnitNext on the server; the wire's failures are
+// typed failures.
+func UnitNextChecked(client Client, input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	let p = apiapi.UnitNextRequest{Input: input}
+	let text = try rpc.Call(client.conn, "UnitNext", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "UnitNext failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "UnitNext: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.UnitNextOutput]("value", text)
+	v
+}
+
+// UnitNext calls api.Api's UnitNext on the server, as UnitNextChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func UnitNext(client Client, input api.UnitNextInput) api.UnitNextOutput fails memory.InvalidInput | memory.StoreFailed {
+	try UnitNextChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.UnitNextOutput](t)
+	}
+}
+
+// NoticeTakeChecked calls api.Api's NoticeTake on the server; the wire's failures are
+// typed failures.
+func NoticeTakeChecked(client Client, input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	let p = apiapi.NoticeTakeRequest{Input: input}
+	let text = try rpc.Call(client.conn, "NoticeTake", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "NoticeTake failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "NoticeTake: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.NoticeTakeOutput]("value", text)
+	v
+}
+
+// NoticeTake calls api.Api's NoticeTake on the server, as NoticeTakeChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func NoticeTake(client Client, input api.NoticeTakeInput) api.NoticeTakeOutput fails memory.InvalidInput | memory.StoreFailed {
+	try NoticeTakeChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.NoticeTakeOutput](t)
+	}
+}
+
+// NoticeAckChecked calls api.Api's NoticeAck on the server; the wire's failures are
+// typed failures.
+func NoticeAckChecked(client Client, input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	let p = apiapi.NoticeAckRequest{Input: input}
+	let text = try rpc.Call(client.conn, "NoticeAck", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "NotFound":
+			let e = try rpc.Decode[memory.NotFound]("failure", f.Text)
+			return e
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "NoticeAck failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "NoticeAck: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.NoticeAckOutput]("value", text)
+	v
+}
+
+// NoticeAck calls api.Api's NoticeAck on the server, as NoticeAckChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func NoticeAck(client Client, input api.NoticeAckInput) api.NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed {
+	try NoticeAckChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.NoticeAckOutput](t)
+	}
+}
+
 // PoolViewChecked calls api.Api's PoolView on the server; the wire's failures are
 // typed failures.
 func PoolViewChecked(client Client, input api.PoolViewInput) api.PoolViewOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {

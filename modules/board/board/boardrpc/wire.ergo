@@ -1,3 +1,4 @@
+import option
 import rpc
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardapi
@@ -173,24 +174,24 @@ func exactTasksBlockRequest(v TasksBlockRequest) fails rpc.Unrepresentable {
 }
 
 func exactBoardReadInput(v board.ReadInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.After) catch {
+	exactOptionOptionInt(v.After) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("after", u)
 	}
-	exactOptionInt(v.Limit) catch {
+	exactOptionOptionInt(v.Limit) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limit", u)
 	}
 }
 
-func exactOptionInt(v Option[int]) fails rpc.Unrepresentable {
+func exactOptionOptionInt(v option.Option[int]) fails rpc.Unrepresentable {
 	match v {
-	case Some[int] as x:
+	case option.Some[int] as x:
 		exactInt(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case None:
+	case option.None:
 	}
 }
 
@@ -199,49 +200,49 @@ func exactInt(v int) fails rpc.Unrepresentable {
 }
 
 func exactBoardSearchInput(v board.SearchInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.Limit) catch {
+	exactOptionOptionInt(v.Limit) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limit", u)
 	}
 }
 
 func exactBoardEditInput(v board.EditInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.IfRevision) catch {
+	exactOptionOptionInt(v.IfRevision) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("ifRevision", u)
 	}
 }
 
 func exactBoardDeleteInput(v board.DeleteInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.IfRevision) catch {
+	exactOptionOptionInt(v.IfRevision) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("ifRevision", u)
 	}
 }
 
 func exactBoardAskInput(v board.AskInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.ExpiresInMs) catch {
+	exactOptionOptionInt(v.ExpiresInMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("expiresInMs", u)
 	}
 }
 
 func exactBoardTasksListInput(v board.TasksListInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.Limit) catch {
+	exactOptionOptionInt(v.Limit) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("limit", u)
 	}
 }
 
 func exactBoardTasksCreateInput(v board.TasksCreateInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.LeaseMs) catch {
+	exactOptionOptionInt(v.LeaseMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("leaseMs", u)
 	}
 }
 
 func exactBoardTasksClaimInput(v board.TasksClaimInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.LeaseMs) catch {
+	exactOptionOptionInt(v.LeaseMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("leaseMs", u)
 	}
@@ -252,7 +253,7 @@ func exactBoardTasksRenewInput(v board.TasksRenewInput) fails rpc.Unrepresentabl
 	case rpc.Unrepresentable as u:
 		return rpc.Under("token", u)
 	}
-	exactOptionInt(v.LeaseMs) catch {
+	exactOptionOptionInt(v.LeaseMs) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("leaseMs", u)
 	}
@@ -280,7 +281,7 @@ func exactBoardTasksFailInput(v board.TasksFailInput) fails rpc.Unrepresentable 
 }
 
 func exactBoardTasksBlockInput(v board.TasksBlockInput) fails rpc.Unrepresentable {
-	exactOptionInt(v.Token) catch {
+	exactOptionOptionInt(v.Token) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("token", u)
 	}
@@ -331,7 +332,7 @@ func exactBoardReadReply(v board.ReadReply) fails rpc.Unrepresentable {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("threads", u)
 	}
-	exactOptionBoardMessageView(v.Message) catch {
+	exactOptionOptionBoardMessageView(v.Message) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("message", u)
 	}
@@ -339,11 +340,11 @@ func exactBoardReadReply(v board.ReadReply) fails rpc.Unrepresentable {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("replies", u)
 	}
-	exactOptionBoardTaskView(v.Task) catch {
+	exactOptionOptionBoardTaskView(v.Task) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("task", u)
 	}
-	exactOptionBoardAskView(v.Ask) catch {
+	exactOptionOptionBoardAskView(v.Ask) catch {
 	case rpc.Unrepresentable as u:
 		return rpc.Under("ask", u)
 	}
@@ -388,14 +389,14 @@ func exactBoardMessageView(v board.MessageView) fails rpc.Unrepresentable {
 	}
 }
 
-func exactOptionBoardMessageView(v Option[board.MessageView]) fails rpc.Unrepresentable {
+func exactOptionOptionBoardMessageView(v option.Option[board.MessageView]) fails rpc.Unrepresentable {
 	match v {
-	case Some[board.MessageView] as x:
+	case option.Some[board.MessageView] as x:
 		exactBoardMessageView(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case None:
+	case option.None:
 	}
 }
 
@@ -408,14 +409,14 @@ func exactSliceBoardMessageView(v []board.MessageView) fails rpc.Unrepresentable
 	}
 }
 
-func exactOptionBoardTaskView(v Option[board.TaskView]) fails rpc.Unrepresentable {
+func exactOptionOptionBoardTaskView(v option.Option[board.TaskView]) fails rpc.Unrepresentable {
 	match v {
-	case Some[board.TaskView] as x:
+	case option.Some[board.TaskView] as x:
 		exactBoardTaskView(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case None:
+	case option.None:
 	}
 }
 
@@ -438,14 +439,14 @@ func exactBoardTaskView(v board.TaskView) fails rpc.Unrepresentable {
 	}
 }
 
-func exactOptionBoardAskView(v Option[board.AskView]) fails rpc.Unrepresentable {
+func exactOptionOptionBoardAskView(v option.Option[board.AskView]) fails rpc.Unrepresentable {
 	match v {
-	case Some[board.AskView] as x:
+	case option.Some[board.AskView] as x:
 		exactBoardAskView(x.Value) catch {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("value", u)
 		}
-	case None:
+	case option.None:
 	}
 }
 

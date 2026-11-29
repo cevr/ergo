@@ -1,0 +1,208 @@
+import machines
+
+// NoticeWorld is one notice's life on the desk: raised, kept where (in the ledger, or only in the daemon's memory), taken by its orchestrator how many times, the desk events it waited unacknowledged (up to NoticeBound), acknowledged, and taken by the owner how many times.
+type NoticeWorld {
+	Raised  bool,
+	Stored  bool,
+	InMem   bool,
+	Told    int,
+	MemTold bool,
+	Waited  int,
+	Acked   bool,
+	Owner   int,
+}
+
+// NoticeSignal is the notice raised, its orchestrator's take, the owner's take, one more desk event, the orchestrator's acknowledgement, or the daemon's restart.
+type NoticeSignal = NoticeRaised{} | OrchestratorTakes{} | OwnerTakes{} | DeskTicks{} | OrchestratorAcks{} | DaemonRestarts{}
+
+// NoticeFault is how the notice is kept: in the ledger (sound), only in the daemon's memory (lost on a restart), or with its taking marked only in memory (told again after a restart).
+type NoticeFault = NoticeSound{} | NoticeInMemory{} | NoticeTakenInMemory{}
+
+func firstNotice() NoticeWorld {
+	NoticeWorld{Raised: false, Stored: false, InMem: false, Told: 0, MemTold: false, Waited: 0, Acked: false, Owner: 0}
+}
+
+func noticeHeld(w NoticeWorld) bool { w.Stored || w.InMem }
+
+func noticeTaken(w NoticeWorld, fault NoticeFault) bool {
+	match fault {
+	case NoticeTakenInMemory:
+		w.MemTold
+	case NoticeSound, NoticeInMemory:
+		w.Told > 0
+	}
+}
+
+// StepNotice is one signal under fault, as the desk's Tell, TakeNotices, AckNotice and a restart (OpenDesk) treat a notice.
+func StepNotice(s NoticeWorld, sig NoticeSignal, fault NoticeFault) machines.Decision[NoticeWorld, string] {
+	let mut w = s
+	match sig {
+	case NoticeRaised:
+		if w.Raised {
+			return machines.Ignore
+		}
+		w.Raised = true
+		match fault {
+		case NoticeInMemory:
+			w.InMem = true
+		case NoticeSound, NoticeTakenInMemory:
+			w.Stored = true
+		}
+	case OrchestratorTakes:
+		if !noticeHeld(w) || noticeTaken(w, fault) || w.Told >= 2 {
+			return machines.Ignore
+		}
+		w.Told = w.Told + 1
+		w.MemTold = true
+	case OwnerTakes:
+		if !noticeHeld(w) || w.Acked || w.Waited < NoticeBound() || w.Owner > 0 {
+			return machines.Ignore
+		}
+		w.Owner = 1
+	case DeskTicks:
+		if !w.Raised || w.Acked || w.Waited >= NoticeBound() {
+			return machines.Ignore
+		}
+		w.Waited = w.Waited + 1
+	case OrchestratorAcks:
+		if w.Told == 0 || w.Acked {
+			return machines.Ignore
+		}
+		w.Acked = true
+	case DaemonRestarts:
+		if !w.InMem && !w.MemTold {
+			return machines.Ignore
+		}
+		w.InMem = false
+		w.MemTold = false
+	}
+	machines.Enter[NoticeWorld]{Next: w}
+}
+
+func noticeSound(s NoticeWorld, sig NoticeSignal) machines.Decision[NoticeWorld, string] {
+	StepNotice(s, sig, NoticeSound)
+}
+func noticeInMemory(s NoticeWorld, sig NoticeSignal) machines.Decision[NoticeWorld, string] {
+	StepNotice(s, sig, NoticeInMemory)
+}
+func noticeTakenInMemory(s NoticeWorld, sig NoticeSignal) machines.Decision[NoticeWorld, string] {
+	StepNotice(s, sig, NoticeTakenInMemory)
+}
+func noticeRaised(w NoticeWorld) bool      { w.Raised }
+func noticeTold(w NoticeWorld) bool        { w.Told > 0 }
+func toldAtMostOnce(w NoticeWorld) bool    { w.Told <= 1 }
+func toldTwice(w NoticeWorld) bool         { w.Told > 1 }
+func noticeUnheeded(w NoticeWorld) bool    { !w.Acked && w.Waited >= NoticeBound() }
+func ownerToldOrAcked(w NoticeWorld) bool  { w.Owner > 0 || w.Acked }
+func ownerOnlyUnheeded(w NoticeWorld) bool { w.Owner == 0 || w.Waited >= NoticeBound() }
+
+// NoticeDelivery is a refusal's notice as the desk keeps it: stored in the ledger before anything else is, taken by its orchestrator once and marked taken in the ledger, and the owner's too after NoticeBound unacknowledged desk events, unless its orchestrator acknowledges it first. Raising, acknowledging and restarting are the parties' choice; the takes and the desk's events are weakly fair.
+type NoticeDelivery machine[NoticeWorld, NoticeSignal] {
+	initial: firstNotice(),
+	step:    noticeSound,
+	fair weak OrchestratorTakes,
+	fair weak OwnerTakes,
+	fair weak DeskTicks,
+
+	law RaisedIsTold leadsto noticeRaised noticeTold,
+	law ToldAtMostOnce always toldAtMostOnce,
+	law UnheededReachesTheOwner leadsto noticeUnheeded ownerToldOrAcked,
+	law OwnerOnlyWhenUnheeded always ownerOnlyUnheeded,
+}
+
+// NoticeDroppedOnRestart is the fault that keeps a notice only in the daemon's memory: a restart before its orchestrator takes it loses it, so a refusal goes untold forever, the run printed as a lasso.
+type NoticeDroppedOnRestart machine[NoticeWorld, NoticeSignal] {
+	initial: firstNotice(),
+	step:    noticeInMemory,
+	fair weak OrchestratorTakes,
+	fair weak OwnerTakes,
+	fair weak DeskTicks,
+
+	law DropsIt never leadsto noticeRaised noticeTold,
+}
+
+// NoticeRetoldAfterRestart is the fault that marks a notice taken only in memory: after a restart its orchestrator is told it again.
+type NoticeRetoldAfterRestart machine[NoticeWorld, NoticeSignal] {
+	initial: firstNotice(),
+	step:    noticeTakenInMemory,
+	law Breaks sometimes toldTwice,
+}
+
+// SteerWorld is one steering message to a live unit: sent, delivered to the unit's worker how many times, its delivery marked in the ledger, or only in the serving daemon's memory.
+type SteerWorld {
+	Sent      bool,
+	Delivered int,
+	Marked    bool,
+	MemMarked bool,
+}
+
+// SteerSignal is the steer sent, one event of the unit's worker (it takes its steers), the daemon's restart, or a cutover to a successor.
+type SteerSignal = SteerSent{} | WorkerEvent{} | SteerDaemonRestarts{} | SteerCutsOver{}
+
+// SteerFault is how a delivery is marked: in the ledger (sound) or only in the daemon that delivered it.
+type SteerFault = SteerSound{} | SteerMarkedInMemory{}
+
+func firstSteer() SteerWorld { SteerWorld{Sent: false, Delivered: 0, Marked: false, MemMarked: false} }
+
+// StepSteer is one signal under fault, as SteerUnit, UnitNext, a restart and a cutover (the successor opens the desk on the same ledger) treat a steer.
+func StepSteer(s SteerWorld, sig SteerSignal, fault SteerFault) machines.Decision[SteerWorld, string] {
+	let mut w = s
+	match sig {
+	case SteerSent:
+		if w.Sent {
+			return machines.Ignore
+		}
+		w.Sent = true
+	case WorkerEvent:
+		let marked = match fault {
+		case SteerSound:
+			w.Marked
+		case SteerMarkedInMemory:
+			w.MemMarked
+		}
+		if !w.Sent || marked || w.Delivered >= 2 {
+			return machines.Ignore
+		}
+		w.Delivered = w.Delivered + 1
+		match fault {
+		case SteerSound:
+			w.Marked = true
+		case SteerMarkedInMemory:
+			w.MemMarked = true
+		}
+	case SteerDaemonRestarts, SteerCutsOver:
+		if !w.MemMarked {
+			return machines.Ignore
+		}
+		w.MemMarked = false
+	}
+	machines.Enter[SteerWorld]{Next: w}
+}
+
+func steerSound(s SteerWorld, sig SteerSignal) machines.Decision[SteerWorld, string] {
+	StepSteer(s, sig, SteerSound)
+}
+func steerMarkedInMemory(s SteerWorld, sig SteerSignal) machines.Decision[SteerWorld, string] {
+	StepSteer(s, sig, SteerMarkedInMemory)
+}
+func steerSent(w SteerWorld) bool           { w.Sent }
+func steerDelivered(w SteerWorld) bool      { w.Delivered > 0 }
+func deliveredAtMostOnce(w SteerWorld) bool { w.Delivered <= 1 }
+func deliveredTwice(w SteerWorld) bool      { w.Delivered > 1 }
+
+// SteerDelivery is a steer to a live unit as the desk keeps it: stored when sent, given to the unit's worker at its next event and marked delivered in the ledger first, so a restart or a cutover in between never gives it twice. Restarts and cutovers are not fair; the worker's events are weakly fair.
+type SteerDelivery machine[SteerWorld, SteerSignal] {
+	initial: firstSteer(),
+	step:    steerSound,
+	fair weak WorkerEvent,
+
+	law DeliveredOnce always deliveredAtMostOnce,
+	law SentIsDelivered leadsto steerSent steerDelivered,
+}
+
+// SteerRedeliveredAfterCutover is the fault that marks a delivery only in the daemon that made it: after a cutover (or a restart) the successor gives the steer to the worker again.
+type SteerRedeliveredAfterCutover machine[SteerWorld, SteerSignal] {
+	initial: firstSteer(),
+	step:    steerMarkedInMemory,
+	law Breaks sometimes deliveredTwice,
+}
