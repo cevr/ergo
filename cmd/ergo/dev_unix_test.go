@@ -105,7 +105,8 @@ func TestDevAnswersAWarmCheck(t *testing.T) {
 	root := physicalTempDir(t)
 	xdg := physicalTempDir(t)
 	warmModule(t, root, 1, 'a')
-	// The daemon and its clients share one environment (devEnvironment);
+	// The daemon and its clients share one environment (devEnvironment,
+	// with runWarm's IR compiler root);
 	// GOMEMLIMIT bounds each process's heap.
 	bound := []string{"GOMEMLIMIT=2GiB"}
 	cold := runWarm(t, bin, root, xdg, bound, "check", "./cmd/app")
@@ -114,7 +115,7 @@ func TestDevAnswersAWarmCheck(t *testing.T) {
 	}
 	runWarm(t, bin, root, xdg, bound, "check", "./cmd/app")
 
-	env := append(os.Environ(), "GOFLAGS=", "XDG_CACHE_HOME="+xdg, bound[0])
+	env := append(os.Environ(), "GOFLAGS=", "XDG_CACHE_HOME="+xdg, sharedIRC(t), bound[0])
 	d := startDev(t, bin, env, root)
 	if d.socket == "" {
 		t.Fatalf("no ready line: %q", d.stdout)
