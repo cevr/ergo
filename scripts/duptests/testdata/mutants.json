@@ -1,0 +1,32 @@
+{
+  "about": "scripts/duptests: the Go side of the structural tier of LINT-DUPLICATE-TESTS-AND-LAWS: a Go test's shape erases literals and local names (go/ast), and keeps callees, operators and field names.",
+  "mutants": [
+    {
+      "name": "goduptests-literal-text-kept",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "scripts/duptests/main.go",
+      "from": "b.WriteString(\" \" + v.Kind.String())",
+      "to": "b.WriteString(\" \" + v.Value)",
+      "rule": "A literal counts by its kind, never its text.",
+      "killers": ["scripts/duptests:TestShapeErasesLocalsAndLiterals"]
+    },
+    {
+      "name": "goduptests-local-by-name",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "scripts/duptests/main.go",
+      "from": "fmt.Fprintf(&b, \" L%d\", k)",
+      "to": "fmt.Fprintf(&b, \" L%d%s\", k, v.Name)",
+      "rule": "A use of a local counts by the order it is bound, never by its name.",
+      "killers": ["scripts/duptests:TestShapeErasesLocalsAndLiterals"]
+    },
+    {
+      "name": "goduptests-field-as-local",
+      "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
+      "file": "scripts/duptests/main.go",
+      "from": "} else if named[v] {",
+      "to": "} else if false && named[v] {",
+      "rule": "A selector's field and a literal's key count by name, even when a local has that name.",
+      "killers": ["scripts/duptests:TestShapeErasesLocalsAndLiterals"]
+    }
+  ]
+}

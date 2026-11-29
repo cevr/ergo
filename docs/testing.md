@@ -183,44 +183,68 @@ reported where it belongs; `ergo check DIR/...` likewise checks each package
 alone when they cannot share one load.
 Formatting still uses syntax only; a type error does not prevent formatting.
 
-### Affected tests
+### What ergo test runs
 
 ```
-ergo test ./... --affected main          # run only the tests and law runs whose reach changed since main
-ergo test ./... --affected main --list   # print them and run nothing
-ergo test ./... --affected main --why    # one reason line per obligation
-ergo test ./... --affected main --json   # the comparison as JSON; runs nothing
+ergo test ./...           # run only what changed since each obligation's proof
+ergo test ./... --json    # the same, with each package's plan as one JSON line
+ergo test ./... --fresh   # run everything and read no stored answer or proof
 ```
 
-An obligation (a `test` block, or a law run under a provider, a context or a
-machine search) is affected when its reach digest in the working tree differs
-from its digest at BASE, and new when BASE has none of its name; both run. The
-reach digest is the one the law ledger and the verdict store key on: the
-obligation's declaration and every function, type, package `let` and context
-it reaches at any depth and in any package, by their tokens. So a comment, a
-reformat or a moved declaration affects nothing, and an edit in an imported
-package affects every obligation that reaches the edited declaration. BASE's
-sources are read from Git objects (no checkout) through the loader that reads
-the working tree, so both sides admit their files by one rule. Without BASE,
-`--affected` compares with the merge base of HEAD and the default branch
-(origin's HEAD, else `main`, else `master`).
+`ergo test` runs only what a change can reach; there is no flag for it, and
+`--fresh` is the one flag that runs everything (owner, 2026-11-29: "keep the
+flags as minimal as possible"). Each obligation (a `test` block or a law run)
+that passes is kept as a proof in the shared verdict store, the one every
+lane and command of this compiler reads, under the key of the full input of
+its verdict (`sketchfront.ProofKey`):
 
-It fails closed: a changed `ergo.mod`, `go.mod`, `go.sum`, `ergo.laws` or
-`ergo.cases` affects every obligation of the module; a changed file other than
-an `.ergo` source in a package's folder (a binding, an embedded asset) every
-obligation of that package; a package missing or not checking at BASE every
-obligation of it. A test deleted since BASE is reported `gone` and runs
-nothing. The compiler is not compared: `--affected` assumes one `ergo` built
-both sides' answers.
+- its semantic digest (`lower.ProofReach`): its declaration and every
+  function, type, package `let` and named context it reaches at any depth and
+  in any package, the code a value reaches with no name (conversions,
+  witnesses), the generators of every type reached, and the Go code behind
+  every `extern go` it reaches, each by its tokens;
+- its surface: the module's `ergo.mod`, `go.mod`, `go.sum`, `ergo.cases` and
+  `expected-skips`, and every file of a local package's folder that is not an
+  `.ergo` source (a binding, an asset, a generated file);
+- its configuration: `--seed`, `--states`, the platform, the Go toolchain and
+  the `GO*`, `CGO_*` and `ERGO_*` environment (not the ones that only name a
+  cache or a scratch folder, nor `GOMAXPROCS`);
+- the compiler: the store keeps one set of entries per compiler identity, so
+  a new `ergo` (its std and its tools are in it) proves everything again.
 
-A package with an affected obligation runs as `ergo test` runs it, and the
-verdict store replays the law runs it already holds; the other packages are
-left out. `--affected` picks, the store replays: it answers the same on a
-runner with an empty cache. Reasons read `test Parses: new`, `law
-Counter.Joins for Tally: reaches func lib.Tally (lib/tally.ergo:4), changed`,
-`every obligation: ergo.mod changed` and `none: nothing it reaches changed`.
-`--affected` takes no `--law`, `--skip-law`, `--run`, `--receipt`,
-`--emitted`, `--explore` or `-work`; `--list` and `--why` need it.
+An obligation whose key holds a proof prints the proof's line marked
+`(proof KEY at DIGEST)` and does not run; a package whose every obligation is
+proved is neither built nor run. The others run, on the check-time evaluator
+when it decides them, else in the test binary (`--select`), and the run
+writes the law ledger as a full run does. Each package's run says on stderr
+how many obligations were proved and skipped and, for each one that runs,
+why: `no proof of it is kept`, `reaches func lib.Tally (lib/tally.ergo:4),
+changed`, `a file beside its declarations changed …`, `its flags, its
+toolchain or its environment changed`, `its proof was dropped: …` (an entry
+of another version, or whose inputs are not its key's, is dropped and runs).
+With `--json` the same plan is one JSON line on stdout per package. So a
+comment, a reformat or a moved declaration runs nothing; an edit in an
+imported package runs every obligation that reaches the edited declaration.
+
+When the tool cannot decide, it runs the thing and says why: a test that
+builds a context with the runner's grant (`TestAmbient`, `TestLoopback`: a
+folder, the network) always runs; a package whose run prints lines no
+obligation names (an instance check, a postcondition, an imported law, a law
+that runs no binding, a machine's search) runs whole. A selection (`-k`,
+`--skip`, `--law`, `--skip-law`, `--run`), `--native`, `--receipt`,
+`--explore`, `--trace`, `--count 1`, `--locked`, `-work`, `--debug` and
+`std:PKG` take no proofs. The law ledger is not in the key: a passing run
+writes it, and every default run writes it again, so its own failure is
+still each run's verdict. The old `--affected [BASE]` is an error that says
+so.
+
+The law of the default run is `TestDefaultRunIsFreshRun` (cmd/ergo): over a
+seeded corpus of changes (a body, a signature, a law, a literal, an import,
+a generated file, an added and a deleted declaration), the default run's
+verdicts equal `--fresh`'s and a store-free evaluation's, and every
+obligation whose verdict changed ran; `TestOneBodyEditRunsItsReach` counts
+that a one-body edit runs no more than what reaches it. The gate's tiers use
+the default.
 
 ## Exit status
 
@@ -279,7 +303,7 @@ Every later `ergo test` replays all stored tapes for each property **before** dr
 - When the property or its generator changed (the reach digest differs), the stored tape still runs as an extra case and the output explicitly marks it `extra case, digest changed` rather than naming it as the old failure.
 - A stored tape that now passes stays in `ergo.cases` as a permanent regression case.
 - Run `ergo test --prune-cases [TARGET]` to replay stored tapes and remove only those that now pass (plus entries for deleted properties).
-- `ergo test --affected` treats a changed `ergo.cases` as affecting every obligation of the module.
+- A changed `ergo.cases` is a change of every proof of the module's obligations: the default `ergo test` runs them again.
 
 A test that cannot run on this host says so at run time with the statement `skip "reason"`, as Go's `t.Skip` does:
 

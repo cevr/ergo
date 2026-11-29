@@ -26,7 +26,6 @@ var warmKeyExempt = map[string]string{
 	"pruneCases": "prunes ergo.cases rather than taking a warm build/test answer",
 	"sharding":   "parallelism and sharding change scheduling, never a package's answer",
 	"args":       "run's program arguments: the warm answer is the executable, which they do not change",
-	"affected":   "--affected selects which packages run; each selected package runs as `ergo test` runs it (affected.go)",
 	"level":      "a key part of its own: the toolchain's CPU level (prepareWarm, tc.Level; BLV U3)",
 	"lib":        "--lib writes a Go library module before any warm lookup",
 	"release":    "a key part of its own: --release's profile bytes (prepareWarm, tc.PGO; BLV U4)",

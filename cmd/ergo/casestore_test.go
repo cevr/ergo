@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/report"
 )
 
 func runErgoTestInProc(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -259,28 +258,24 @@ func TestCasesStoreNativeRoundTrip(t *testing.T) {
 	}
 }
 
-func TestCasesFileEditAffectsModuleObligations(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git on PATH")
-	}
-	base := map[string]string{
+// TestCasesFileEditRunsModuleObligations is the case corpus as a proof's
+// input: a law proved before ergo.cases changed runs again after
+// (sketchfront.CorpusFile in proofSurface). Mutant proof-surface-unread.
+func TestCasesFileEditRunsModuleObligations(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
 		"ergo.mod":   "module m\n",
 		"lib.ergo":   "func Id(x int) int {\n\tx\n}\n\nlaw Identity(x int) {\n\tId(x) == x\n}\n",
 		"ergo.cases": "",
 	}
-	head := map[string]string{
-		"ergo.mod":   base["ergo.mod"],
-		"lib.ergo":   base["lib.ergo"],
-		"ergo.cases": "property m.law Identity tape h1:abc 0,1\n",
+	writeFiles(t, dir, files)
+	proofRun(t, dir, true)
+	if _, ran := proofRun(t, dir, false); len(ran) != 0 {
+		t.Fatalf("an unchanged module ran %q", ran)
 	}
-	dir := affectedRepo(t, base, head)
-	opts := fileOptions{command: "test", target: report.Target, file: dir}
-	opts.affected = affectedOptions{on: true, base: "HEAD", list: true}
-	var out bytes.Buffer
-	if err := affectedTestCommand(opts, &out, func(fileOptions, loaded) error { return nil }); err != nil {
-		t.Fatalf("--affected: %v", err)
-	}
-	if !strings.Contains(out.String(), "law Identity") {
-		t.Fatalf("expected ergo.cases edit to affect module obligations, got %q", out.String())
+	files["ergo.cases"] = "# a corpus edit\n"
+	writeFiles(t, dir, files)
+	if _, ran := proofRun(t, dir, false); !slices.Contains(ran, "law Identity") {
+		t.Fatalf("an ergo.cases edit ran %q, not law Identity", ran)
 	}
 }
