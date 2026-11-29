@@ -8,6 +8,7 @@ import github.com/cevr/ergo/modules/atlas/api/apicli
 import github.com/cevr/ergo/modules/atlas/api/apirpc
 import github.com/cevr/ergo/modules/atlas/api/serve
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/pool
 import github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/refusal
@@ -108,7 +109,18 @@ func poolStart(id string, model string) direct.PoolStart {
 type poolRun {
 	out   func(line string),
 	desk  refusal.Desk,
+	store memory.Store,
 	nowMs int64,
+}
+
+func recordPoolTurn(store memory.Store, t meter.TurnSample) string {
+	let _ = meter.RecordTurn(store, t) catch {
+	case memory.StoreFailed as f:
+		return f.Reason
+	case memory.InvalidInput as f:
+		return f.Reason
+	}
+	""
 }
 
 func runPoolStart(run poolRun, c direct.DirectClient, login string, start direct.PoolStart, state direct.PoolStateSnapshot) direct.PoolStateSnapshot {
@@ -116,7 +128,17 @@ func runPoolStart(run poolRun, c direct.DirectClient, login string, start direct
 	let desk = run.desk
 	let nowMs = run.nowMs
 	out("\(start.StartID): \(start.Model) on login \(login)")
+	let from = direct.UsageReports(c).Len()
 	let (next, res) = direct.StartOnPool(c, start, state, nowMs)
+	let reports = direct.UsageReports(c)
+	let mut i = from
+	for i < reports.Len() {
+		let failed = recordPoolTurn(run.store, meter.TurnSample{Unit: start.Session, Session: start.Session, AtMs: nowMs, Model: string(start.Model), Usage: reports[i]})
+		if failed != "" {
+			out("\(start.StartID): the meter did not record: \(failed)")
+		}
+		i = i + 1
+	}
 	match res {
 	case direct.PoolStartRan as r:
 		out("\(start.StartID): ran on \(r.Model): \(r.Text)")
@@ -149,7 +171,7 @@ func runPoolDaemon(srv serve.AtlasServer, store sqlite.Store, nowFn func() int64
 	let codexL2 = try fakeClient(adapter.CodexDirect, "gpt-5.4", "L2", now)
 	let reg0 = pool.UpsertAccount(pool.NewRegistry(), fakeAccount(adapter.AnthropicDirect, "L1", []string{"claude-opus-4-1", "claude-sonnet-4-5"}, now))
 	let reg = pool.UpsertAccount(reg0, fakeAccount(adapter.CodexDirect, "L2", []string{"gpt-5.4"}, now))
-	let run = poolRun{out: out, desk: desk, nowMs: now}
+	let run = poolRun{out: out, desk: desk, store: store, nowMs: now}
 	let mut state = direct.PoolStateSnapshot{Registry: reg, Ledger: pool.NewInflightLedger(), Desk: desk}
 	let listener = http.Listen("127.0.0.1:0") catch {
 	case http.ListenFailed as e:
