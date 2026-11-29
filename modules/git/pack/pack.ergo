@@ -631,6 +631,15 @@ type DiskODB {
 	host fs.Host,
 } implements ObjectStore
 
+// OpenDiskODB is the DiskODB of objectsDir on host: its packs opened with
+// no alternates and the default delta limits.
+func OpenDiskODB(format oid.Format, objectsDir string, host fs.Host) DiskODB fails Corrupt | MismatchedPair | IOFailed {
+	let odb = with context { fs.Files: host } {
+		try Open(format, objectsDir, []string{}, delta.DefaultLimits())
+	}
+	NewDiskODB(odb, host)
+}
+
 // NewDiskODB wraps odb and host as an ObjectStore provider.
 func NewDiskODB(odb ODB, host fs.Host) DiskODB {
 	DiskODB{odb: odb, host: host}

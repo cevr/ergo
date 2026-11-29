@@ -481,6 +481,25 @@ type State = Rest{} | Hover{} | FocusWithin{} | FocusVisible{} | Active{} | Disa
 // States is every state, in rank order: a later state's look wins over an earlier one's.
 func States() []State { []State{Rest, Hover, FocusWithin, FocusVisible, Active, Disabled} }
 
+// Pseudo is a state's pseudo-class as a style sheet's selector prints it;
+// Rest has none.
+func Pseudo(s State) string {
+	match s {
+	case Rest:
+		""
+	case Hover:
+		":hover"
+	case FocusWithin:
+		":focus-within"
+	case FocusVisible:
+		":focus-visible"
+	case Active:
+		":active"
+	case Disabled:
+		":disabled"
+	}
+}
+
 // Source is whose state a look's overlays follow: the box's own, or its group's (an ancestor
 // marked as a group, such as a button whose background is a child box).
 type Source = Own{} | Group{}

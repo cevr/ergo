@@ -167,6 +167,11 @@ func Digest(format Format, data []byte) []byte fails Collision {
 	}
 }
 
+// Signed is body with its Digest after it, as Git ends a file of format.
+func Signed(format Format, body []byte) []byte fails Collision {
+	slices.AppendAll(body, try Digest(format, body))
+}
+
 // DigestIsTheObjectHash: the digest of an object's header and content is
 // its OID's raw bytes, ByteLen of them.
 law DigestIsTheObjectHash(format Format, content []byte) {
@@ -188,6 +193,38 @@ law DigestIsTheObjectHash(format Format, content []byte) {
 // Equal reports whether a and b have the same Format and identical raw bytes.
 func Equal(a OID, b OID) bool {
 	SameFormat(a.Format, b.Format) && slices.Equal(a.Raw, b.Raw)
+}
+
+// EqualOptional reports whether a and b are both None, or both an OID
+// and Equal.
+func EqualOptional(a option.Option[OID], b option.Option[OID]) bool {
+	match a {
+	case option.None:
+		match b {
+		case option.None:
+			true
+		case option.Some[OID]:
+			false
+		}
+	case option.Some[OID] as av:
+		match b {
+		case option.None:
+			false
+		case option.Some[OID] as bv:
+			Equal(av.Value, bv.Value)
+		}
+	}
+}
+
+// OptionalHex is the Hex of id, or of the Zero OID of format for no id,
+// as git writes the absent side of a change.
+func OptionalHex(id option.Option[OID], format Format) string {
+	match id {
+	case option.None:
+		Hex(Zero(format))
+	case option.Some[OID] as v:
+		Hex(v.Value)
+	}
 }
 
 func formatRank(f Format) int {

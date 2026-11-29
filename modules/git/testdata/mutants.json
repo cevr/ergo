@@ -1493,8 +1493,8 @@
       "name": "git-local-ignore-lease-mismatch",
       "origin": "STD-GIT G-LOCAL",
       "file": "modules/git/local/local.ergo",
-      "from": "\t\tif !optOIDEqual(exp.Value, oldOID) {\n\t\t\treturn LeaseMismatch{Ref: dstRef, Expected: exp.Value, Actual: oldOID}\n\t\t}",
-      "to": "\t\tif false && !optOIDEqual(exp.Value, oldOID) {\n\t\t\treturn LeaseMismatch{Ref: dstRef, Expected: exp.Value, Actual: oldOID}\n\t\t}",
+      "from": "\t\tif !oid.EqualOptional(exp.Value, oldOID) {\n\t\t\treturn LeaseMismatch{Ref: dstRef, Expected: exp.Value, Actual: oldOID}\n\t\t}",
+      "to": "\t\tif false && !oid.EqualOptional(exp.Value, oldOID) {\n\t\t\treturn LeaseMismatch{Ref: dstRef, Expected: exp.Value, Actual: oldOID}\n\t\t}",
       "rule": "Force-with-lease push refuses any ref whose current destination OID does not match ExpectedOldOIDs with LeaseMismatch.",
       "anchor": {
         "tests": [

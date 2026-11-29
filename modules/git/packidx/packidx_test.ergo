@@ -2,16 +2,14 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import sha1dc
-import sha256
-import slices
-import strconv
-import strings
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
+import option
+import os
+import slices
+import strconv
+import strings
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -40,25 +38,6 @@ func appendBytes(buf []byte, src []byte) []byte {
 		out = out.Append(b)
 	}
 	out
-}
-
-func signIndexTrailer(format oid.Format, bodyWithoutIdxSum []byte) []byte {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(bodyWithoutIdxSum) catch {
-		case sha1dc.CollisionDetected:
-			[20]byte{}
-		}
-		let mut out = bodyWithoutIdxSum
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(bodyWithoutIdxSum.Text())
-		appendBytes(bodyWithoutIdxSum, h.Digest().Bytes())
-	}
 }
 
 func buildSyntheticV2(format oid.Format, entries []Entry, packSum oid.OID) []byte {
@@ -102,7 +81,10 @@ func buildSyntheticV2(format oid.Format, entries []Entry, packSum oid.OID) []byt
 		buf = appendU64BE(buf, lo)
 	}
 	buf = appendBytes(buf, packSum.Raw)
-	signIndexTrailer(format, buf)
+	oid.Signed(format, buf) catch {
+	case oid.Collision:
+		buf
+	}
 }
 
 func makeSeededEntries(format oid.Format) []Entry {
@@ -150,17 +132,6 @@ let onMemorySha1 = context {
 
 let onMemorySha256 = context {
 	IndexReader: NewMemoryIndex(oid.Sha256, makeSeededEntries(oid.Sha256)),
-}
-
-func runGit(dir string, args []string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, int64(1700000000)))
-	(res.Status, res.Stdout)
-}
-
-func runGitStdin(dir string, args []string, stdin string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, int64(1700000000))
-	let res = try exec.Runner.Run(exec.WithStdin(base, stdin))
-	(res.Status, res.Stdout)
 }
 
 func parseHexU32(s string) uint32 {
@@ -241,14 +212,14 @@ test V2MatchesGitShowIndex {
 			for i in 0..10 {
 				let rel = "file-" + strconv.Itoa(i) + ".txt"
 				try fs.Writes.WriteFile(filepath.Join([]string{repoDir, rel}), "packidx test payload #"+strconv.Itoa(i)+"\n")
-				let (sAdd, _) = try runGit(repoDir, []string{"add", rel}, pathEnv)
+				let (sAdd, _) = try oracle.RunGitStatus(repoDir, []string{"add", rel}, pathEnv)
 				assert sAdd == 0
-				let (sCom, _) = try runGit(repoDir, []string{"commit", "-m", "commit " + strconv.Itoa(i)}, pathEnv)
+				let (sCom, _) = try oracle.RunGitStatus(repoDir, []string{"commit", "-m", "commit " + strconv.Itoa(i)}, pathEnv)
 				assert sCom == 0
 			}
-			let (sTag, _) = try runGit(repoDir, []string{"tag", "-a", "v1", "-m", "packed tag"}, pathEnv)
+			let (sTag, _) = try oracle.RunGitStatus(repoDir, []string{"tag", "-a", "v1", "-m", "packed tag"}, pathEnv)
 			assert sTag == 0
-			let (sRepack, _) = try runGit(repoDir, []string{"repack", "-ad"}, pathEnv)
+			let (sRepack, _) = try oracle.RunGitStatus(repoDir, []string{"repack", "-ad"}, pathEnv)
 			assert sRepack == 0
 
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -261,7 +232,7 @@ test V2MatchesGitShowIndex {
 			assert idx.Count() >= 20
 
 			let idxRaw = try fs.Files.ReadFile(idxPath)
-			let (sShow, showOut) = try runGitStdin(repoDir, []string{"show-index", "--object-format=" + label}, idxRaw, pathEnv)
+			let (sShow, showOut) = try oracle.RunGitStatusWith(repoDir, []string{"show-index", "--object-format=" + label}, idxRaw, pathEnv)
 			assert sShow == 0
 			let want = try parseShowIndex(oidFmt, showOut, true)
 			assert want.Len() == idx.Count()
@@ -312,12 +283,12 @@ test V1CompatMatchesGitShowIndex {
 		for i in 0..5 {
 			let rel = "v1-" + strconv.Itoa(i) + ".txt"
 			try fs.Writes.WriteFile(filepath.Join([]string{repoDir, rel}), "v1 payload "+strconv.Itoa(i)+"\n")
-			let (sAdd, _) = try runGit(repoDir, []string{"add", rel}, pathEnv)
+			let (sAdd, _) = try oracle.RunGitStatus(repoDir, []string{"add", rel}, pathEnv)
 			assert sAdd == 0
-			let (sCom, _) = try runGit(repoDir, []string{"commit", "-m", "v1 commit " + strconv.Itoa(i)}, pathEnv)
+			let (sCom, _) = try oracle.RunGitStatus(repoDir, []string{"commit", "-m", "v1 commit " + strconv.Itoa(i)}, pathEnv)
 			assert sCom == 0
 		}
-		let (sRepack, _) = try runGit(repoDir, []string{"repack", "-ad"}, pathEnv)
+		let (sRepack, _) = try oracle.RunGitStatus(repoDir, []string{"repack", "-ad"}, pathEnv)
 		assert sRepack == 0
 
 		let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -326,7 +297,7 @@ test V1CompatMatchesGitShowIndex {
 		assert packPath != ""
 
 		let v1IdxPath = filepath.Join([]string{cwd, "packidx-v1", "v1.idx"})
-		let (sIdx1, _) = try runGit(repoDir, []string{"index-pack", "--index-version=1", "-o", v1IdxPath, packPath}, pathEnv)
+		let (sIdx1, _) = try oracle.RunGitStatus(repoDir, []string{"index-pack", "--index-version=1", "-o", v1IdxPath, packPath}, pathEnv)
 		assert sIdx1 == 0
 
 		let idx = try Open(oid.Sha1, v1IdxPath)
@@ -334,7 +305,7 @@ test V1CompatMatchesGitShowIndex {
 		assert idx.Count() >= 10
 
 		let rawV1 = try fs.Files.ReadFile(v1IdxPath)
-		let (sShow, showOut) = try runGitStdin(repoDir, []string{"show-index"}, rawV1, pathEnv)
+		let (sShow, showOut) = try oracle.RunGitStatusWith(repoDir, []string{"show-index"}, rawV1, pathEnv)
 		assert sShow == 0
 		let want = try parseShowIndex(oid.Sha1, showOut, false)
 		assert want.Len() == idx.Count()
@@ -417,7 +388,10 @@ test LargeOffsetsAndCorruptionMatrix {
 
 	let mut badVerBody = appendBytes([]byte{}, validRaw[:validRaw.Len()-20])
 	badVerBody[7] = byte(3)
-	let badVerRaw = signIndexTrailer(oid.Sha1, badVerBody)
+	let badVerRaw = oid.Signed(oid.Sha1, badVerBody) catch {
+	case oid.Collision:
+		badVerBody
+	}
 	let mut sawUnsupported = false
 	let _ = Parse(oid.Sha1, badVerRaw) catch {
 	case UnsupportedVersion as u:
@@ -431,7 +405,10 @@ test LargeOffsetsAndCorruptionMatrix {
 
 	let mut badFanoutBody = appendBytes([]byte{}, validRaw[:validRaw.Len()-20])
 	badFanoutBody[8+3] = byte(9)
-	let badFanoutRaw = signIndexTrailer(oid.Sha1, badFanoutBody)
+	let badFanoutRaw = oid.Signed(oid.Sha1, badFanoutBody) catch {
+	case oid.Collision:
+		badFanoutBody
+	}
 	let mut sawFanout = false
 	let _ = Parse(oid.Sha1, badFanoutRaw) catch {
 	case CorruptFanout:
@@ -460,7 +437,10 @@ test LargeOffsetsAndCorruptionMatrix {
 		unsortedBody = appendU32BE(unsortedBody, uint32(100))
 	}
 	unsortedBody = appendBytes(unsortedBody, packSum.Raw)
-	let unsortedRaw = signIndexTrailer(oid.Sha1, unsortedBody)
+	let unsortedRaw = oid.Signed(oid.Sha1, unsortedBody) catch {
+	case oid.Collision:
+		unsortedBody
+	}
 	let mut sawUnsorted = false
 	let _ = Parse(oid.Sha1, unsortedRaw) catch {
 	case UnsortedOIDs as u:
@@ -478,7 +458,10 @@ test LargeOffsetsAndCorruptionMatrix {
 	badLargeBody[off32Base+1] = byte(0)
 	badLargeBody[off32Base+2] = byte(0)
 	badLargeBody[off32Base+3] = byte(99)
-	let badLargeRaw = signIndexTrailer(oid.Sha1, badLargeBody)
+	let badLargeRaw = oid.Signed(oid.Sha1, badLargeBody) catch {
+	case oid.Collision:
+		badLargeBody
+	}
 	let mut sawBadLarge = false
 	let _ = Parse(oid.Sha1, badLargeRaw) catch {
 	case BadLargeOffset as b:

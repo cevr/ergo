@@ -156,7 +156,7 @@ law HostsResolveAlike(i int, st look.State, dark bool) {
 	let l = looks[((i%looks.Len())+looks.Len())%looks.Len()]
 	let sheet = web.Sheet(token.Default, looks)
 	let vars = rootVars(sheet)
-	let got = cssResolve(rules(sheet), strings.Split(web.Classes(l), " "), statePseudo(st))
+	let got = cssResolve(rules(sheet), strings.Split(web.Classes(l), " "), look.Pseudo(st))
 	let mut ok = true
 	for d in Declarations(In(l, st, token.Default, dark)) {
 		let css = match got.Get(d.Prop) {
@@ -290,24 +290,6 @@ func reset(prop string, set Map[string, string]) string {
 		"100%"
 	case _:
 		"0px"
-	}
-}
-
-// statePseudo is a state's pseudo-class as the sheet prints it.
-func statePseudo(s look.State) string {
-	match s {
-	case look.Rest:
-		""
-	case look.Hover:
-		":hover"
-	case look.FocusWithin:
-		":focus-within"
-	case look.FocusVisible:
-		":focus-visible"
-	case look.Active:
-		":active"
-	case look.Disabled:
-		":disabled"
 	}
 }
 

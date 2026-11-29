@@ -2,16 +2,14 @@ import exec
 import filepath
 import fs
 import fstest
-import option
-import os
-import sha1dc
-import sha256
-import slices
-import strconv
-import strings
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
+import option
+import os
+import slices
+import strconv
+import strings
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -42,25 +40,6 @@ func appendBytes(buf []byte, src []byte) []byte {
 		out = out.Append(b)
 	}
 	out
-}
-
-func signIndex(format oid.Format, body []byte) []byte {
-	match format {
-	case oid.Sha1:
-		let d = sha1dc.Sum(body) catch {
-		case sha1dc.CollisionDetected:
-			[20]byte{}
-		}
-		let mut out = body
-		for i in 0..20 {
-			out = out.Append(d[i])
-		}
-		out
-	case oid.Sha256:
-		let h = sha256.New()
-		h.Write(body.Text())
-		appendBytes(body, h.Digest().Bytes())
-	}
 }
 
 func encodeV2IndexWithExtension(format oid.Format, entries []Entry, extSig string, extPayload []byte) []byte {
@@ -94,7 +73,10 @@ func encodeV2IndexWithExtension(format oid.Format, entries []Entry, extSig strin
 		buf = appendU32BE(buf, uint32(extPayload.Len()))
 		buf = appendBytes(buf, extPayload)
 	}
-	signIndex(format, buf)
+	oid.Signed(format, buf) catch {
+	case oid.Collision:
+		buf
+	}
 }
 
 func makeSeededEntries(format oid.Format) []Entry {
@@ -144,17 +126,6 @@ let onMemorySha1 = context {
 
 let onMemorySha256 = context {
 	IndexReader: NewMemoryIndex(makeSeededEntries(oid.Sha256)),
-}
-
-func runGit(dir string, args []string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, int64(1700000000)))
-	(res.Status, res.Stdout)
-}
-
-func runGitStdin(dir string, args []string, stdin string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, int64(1700000000))
-	let res = try exec.Runner.Run(exec.WithStdin(base, stdin))
-	(res.Status, res.Stdout)
 }
 
 type LsStageRecord {
@@ -207,7 +178,7 @@ func parseLsFilesSZ(raw string) []LsStageRecord {
 }
 
 func assertMatchesLsFilesSZ(repoDir string, idx Index, pathEnv Map[string, string]) bool fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let (st, out) = try runGit(repoDir, []string{"ls-files", "-s", "-z"}, pathEnv)
+	let (st, out) = try oracle.RunGitStatus(repoDir, []string{"ls-files", "-s", "-z"}, pathEnv)
 	if st != 0 {
 		return false
 	}
@@ -252,11 +223,11 @@ test VersionsAndModesMatchGitLsFiles {
 			}
 			let repoDir = try oracle.InitRepo(filepath.Join([]string{base, "repo-" + label}), oracle.RepoSpec{Format: fmtSpec, Layout: oracle.Normal, DefaultBranch: "main"}, pathEnv, int64(1700000000))
 
-			let (sB1, h1Raw) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "regular file\n", pathEnv)
-			let (sB2, h2Raw) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "#!/bin/sh\necho hi\n", pathEnv)
-			let (sB3, h3Raw) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "target.txt", pathEnv)
-			let (sB4, h4Raw) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "conflict-ours\n", pathEnv)
-			let (sB5, h5Raw) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "conflict-theirs\n", pathEnv)
+			let (sB1, h1Raw) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "regular file\n", pathEnv)
+			let (sB2, h2Raw) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "#!/bin/sh\necho hi\n", pathEnv)
+			let (sB3, h3Raw) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "target.txt", pathEnv)
+			let (sB4, h4Raw) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "conflict-ours\n", pathEnv)
+			let (sB5, h5Raw) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "conflict-theirs\n", pathEnv)
 			assert sB1 == 0 && sB2 == 0 && sB3 == 0 && sB4 == 0 && sB5 == 0
 			let h1 = strings.TrimSpace(h1Raw)
 			let h2 = strings.TrimSpace(h2Raw)
@@ -276,7 +247,7 @@ test VersionsAndModesMatchGitLsFiles {
 				"100644 " + h2 + " 0\t" + longDir + "/second.txt\n" +
 				"100644 " + h1 + " 0\tz.txt\n"
 
-			let (sInfo, _) = try runGitStdin(repoDir, []string{"update-index", "--index-info"}, indexInfo, pathEnv)
+			let (sInfo, _) = try oracle.RunGitStatusWith(repoDir, []string{"update-index", "--index-info"}, indexInfo, pathEnv)
 			assert sInfo == 0
 
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -312,9 +283,9 @@ test VersionsAndModesMatchGitLsFiles {
 			}
 
 			try fs.Writes.WriteFile(filepath.Join([]string{repoDir, "intent.txt"}), "untracked intent\n")
-			let (sIta, _) = try runGit(repoDir, []string{"add", "-N", "intent.txt"}, pathEnv)
+			let (sIta, _) = try oracle.RunGitStatus(repoDir, []string{"add", "-N", "intent.txt"}, pathEnv)
 			assert sIta == 0
-			let (sSkip, _) = try runGit(repoDir, []string{"update-index", "--skip-worktree", "a.txt"}, pathEnv)
+			let (sSkip, _) = try oracle.RunGitStatus(repoDir, []string{"update-index", "--skip-worktree", "a.txt"}, pathEnv)
 			assert sSkip == 0
 
 			let idxV3 = try Open(oidFmt, idxPath)
@@ -333,7 +304,7 @@ test VersionsAndModesMatchGitLsFiles {
 				assert false
 			}
 
-			let (sV4, _) = try runGit(repoDir, []string{"update-index", "--index-version", "4"}, pathEnv)
+			let (sV4, _) = try oracle.RunGitStatus(repoDir, []string{"update-index", "--index-version", "4"}, pathEnv)
 			assert sV4 == 0
 			let idxV4 = try Open(oidFmt, idxPath)
 			assert Version(idxV4) == 4
@@ -359,15 +330,15 @@ test SplitAndSparseIndexMatchGitLsFiles {
 			let rel = "f" + strconv.Itoa(i) + ".txt"
 			try fs.Writes.WriteFile(filepath.Join([]string{splitDir, rel}), "v1-"+strconv.Itoa(i)+"\n")
 		}
-		let (sAdd1, _) = try runGit(splitDir, []string{"add", "."}, pathEnv)
-		let (sCom1, _) = try runGit(splitDir, []string{"commit", "-m", "base"}, pathEnv)
-		let (sSplit, _) = try runGit(splitDir, []string{"update-index", "--split-index"}, pathEnv)
+		let (sAdd1, _) = try oracle.RunGitStatus(splitDir, []string{"add", "."}, pathEnv)
+		let (sCom1, _) = try oracle.RunGitStatus(splitDir, []string{"commit", "-m", "base"}, pathEnv)
+		let (sSplit, _) = try oracle.RunGitStatus(splitDir, []string{"update-index", "--split-index"}, pathEnv)
 		assert sAdd1 == 0 && sCom1 == 0 && sSplit == 0
 
 		try fs.Writes.WriteFile(filepath.Join([]string{splitDir, "f2.txt"}), "modified-f2\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{splitDir, "f9.txt"}), "added-f9\n")
-		let (sAdd2, _) = try runGit(splitDir, []string{"add", "f2.txt", "f9.txt"}, pathEnv)
-		let (sRm, _) = try runGit(splitDir, []string{"rm", "-f", "f5.txt"}, pathEnv)
+		let (sAdd2, _) = try oracle.RunGitStatus(splitDir, []string{"add", "f2.txt", "f9.txt"}, pathEnv)
+		let (sRm, _) = try oracle.RunGitStatus(splitDir, []string{"rm", "-f", "f5.txt"}, pathEnv)
 		assert sAdd2 == 0 && sRm == 0
 
 		let splitLayout = try root.Discover(splitDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
@@ -383,16 +354,16 @@ test SplitAndSparseIndexMatchGitLsFiles {
 		try fs.Writes.WriteFile(filepath.Join([]string{sparseDir, "root.txt"}), "root\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{sparseDir, "keep", "a.txt"}), "keep\n")
 		try fs.Writes.WriteFile(filepath.Join([]string{sparseDir, "skip", "b.txt"}), "skip\n")
-		let (sSpAdd, _) = try runGit(sparseDir, []string{"add", "."}, pathEnv)
-		let (sSpCom, _) = try runGit(sparseDir, []string{"commit", "-m", "sparse base"}, pathEnv)
-		let (sSpInit, _) = try runGit(sparseDir, []string{"sparse-checkout", "init", "--cone"}, pathEnv)
-		let (sSpSet, _) = try runGit(sparseDir, []string{"sparse-checkout", "set", "keep"}, pathEnv)
+		let (sSpAdd, _) = try oracle.RunGitStatus(sparseDir, []string{"add", "."}, pathEnv)
+		let (sSpCom, _) = try oracle.RunGitStatus(sparseDir, []string{"commit", "-m", "sparse base"}, pathEnv)
+		let (sSpInit, _) = try oracle.RunGitStatus(sparseDir, []string{"sparse-checkout", "init", "--cone"}, pathEnv)
+		let (sSpSet, _) = try oracle.RunGitStatus(sparseDir, []string{"sparse-checkout", "set", "keep"}, pathEnv)
 		assert sSpAdd == 0 && sSpCom == 0 && sSpInit == 0 && sSpSet == 0
 
 		let sparseLayout = try root.Discover(sparseDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 		let sparseIdx = try Open(oid.Sha1, filepath.Join([]string{sparseLayout.GitDir, "index"}))
 		assert try assertMatchesLsFilesSZ(sparseDir, sparseIdx, pathEnv)
-		let (sLsV, lsVOut) = try runGit(sparseDir, []string{"ls-files", "-v", "-z"}, pathEnv)
+		let (sLsV, lsVOut) = try oracle.RunGitStatus(sparseDir, []string{"ls-files", "-v", "-z"}, pathEnv)
 		assert sLsV == 0
 		assert strings.Contains(lsVOut, "S skip/b.txt\x00")
 		assert strings.Contains(lsVOut, "H keep/a.txt\x00")
@@ -409,7 +380,7 @@ test SplitAndSparseIndexMatchGitLsFiles {
 			assert false
 		}
 
-		let (sSpIdx, _) = try runGit(sparseDir, []string{"sparse-checkout", "init", "--cone", "--sparse-index"}, pathEnv)
+		let (sSpIdx, _) = try oracle.RunGitStatus(sparseDir, []string{"sparse-checkout", "init", "--cone", "--sparse-index"}, pathEnv)
 		assert sSpIdx == 0
 		let sdirIdx = try Open(oid.Sha1, filepath.Join([]string{sparseLayout.GitDir, "index"}))
 		assert HasExtension(sdirIdx, "sdir")
@@ -460,7 +431,10 @@ test ExtensionsAndCorruptionMatrix {
 
 	let mut badVerBody = appendBytes([]byte{}, optRaw[:optRaw.Len()-20])
 	badVerBody[7] = byte(5)
-	let badVerRaw = signIndex(oid.Sha1, badVerBody)
+	let badVerRaw = oid.Signed(oid.Sha1, badVerBody) catch {
+	case oid.Collision:
+		badVerBody
+	}
 	let mut sawBadVer = false
 	let _ = Parse(oid.Sha1, badVerRaw) catch {
 	case UnsupportedVersion as u:
@@ -512,7 +486,10 @@ test ExtensionsAndCorruptionMatrix {
 	badV4Body = badV4Body.Append(byte(5))
 	badV4Body = appendBytes(badV4Body, "a.txt".Bytes())
 	badV4Body = badV4Body.Append(byte(0))
-	let badV4Raw = signIndex(oid.Sha1, badV4Body)
+	let badV4Raw = oid.Signed(oid.Sha1, badV4Body) catch {
+	case oid.Collision:
+		badV4Body
+	}
 	let mut sawBadComp = false
 	let _ = Parse(oid.Sha1, badV4Raw) catch {
 	case BadPathCompression:

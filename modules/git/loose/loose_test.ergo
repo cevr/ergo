@@ -2,6 +2,9 @@ import exec
 import filepath
 import fs
 import fstest
+import github.com/cevr/ergo/modules/git/oid
+import github.com/cevr/ergo/modules/git/oracle
+import github.com/cevr/ergo/modules/git/root
 import hex
 import os
 import sha1dc
@@ -9,9 +12,6 @@ import slices
 import strconv
 import strings
 import zlib
-import github.com/cevr/ergo/modules/git/oid
-import github.com/cevr/ergo/modules/git/oracle
-import github.com/cevr/ergo/modules/git/root
 
 let onOracle = context needs fstest.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
@@ -35,17 +35,6 @@ let onDiskSha1 = context needs fstest.TestAmbient {
 	),
 }
 
-func runGit(dir string, args []string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let res = try exec.Runner.Run(oracle.GitCommand(dir, args, pathEnv, int64(1700000000)))
-	(res.Status, res.Stdout)
-}
-
-func runGitStdin(dir string, args []string, stdin string, pathEnv Map[string, string]) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let base = oracle.GitCommand(dir, args, pathEnv, int64(1700000000))
-	let res = try exec.Runner.Run(exec.WithStdin(base, stdin))
-	(res.Status, res.Stdout)
-}
-
 func makeBinaryBytes() []byte {
 	let mut out = slices.WithCapacity[byte](2500)
 	for i in 0..2500 {
@@ -56,9 +45,9 @@ func makeBinaryBytes() []byte {
 
 func assertMatchesCatFile(repoDir string, store Store, hexId string, pathEnv Map[string, string]) bool fails exec.NotFound | exec.Denied | exec.Failed | Missing | Corrupt | Collision | LimitExceeded | IOFailed | oid.BadHex | oid.WrongLength needs exec.Runner | fs.Files {
 	let id = try oid.ParseHex(store.Format, hexId)
-	let (stT, wantKindRaw) = try runGit(repoDir, []string{"cat-file", "-t", hexId}, pathEnv)
-	let (stS, wantSizeRaw) = try runGit(repoDir, []string{"cat-file", "-s", hexId}, pathEnv)
-	let (stP, wantData) = try runGit(repoDir, []string{"cat-file", "-p", hexId}, pathEnv)
+	let (stT, wantKindRaw) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-t", hexId}, pathEnv)
+	let (stS, wantSizeRaw) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-s", hexId}, pathEnv)
+	let (stP, wantData) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", hexId}, pathEnv)
 	if stT != 0 || stS != 0 || stP != 0 {
 		return false
 	}
@@ -94,23 +83,23 @@ test ReadMatchesGitCatFile {
 			let layout = try root.Discover(repoDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 			let store = FromLayout(layout)
 
-			let (s0, emptyHex) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "", pathEnv)
+			let (s0, emptyHex) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "", pathEnv)
 			assert s0 == 0
 			let bin = makeBinaryBytes()
-			let (s1, binHex) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, bin.Text(), pathEnv)
+			let (s1, binHex) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, bin.Text(), pathEnv)
 			assert s1 == 0
-			let (s2, txtHex) = try runGitStdin(repoDir, []string{"hash-object", "-w", "--stdin"}, "hello loose object\r\nline2\n", pathEnv)
+			let (s2, txtHex) = try oracle.RunGitStatusWith(repoDir, []string{"hash-object", "-w", "--stdin"}, "hello loose object\r\nline2\n", pathEnv)
 			assert s2 == 0
 
-			let (s3, _) = try runGit(repoDir, []string{"update-index", "--add", "--cacheinfo", "100644," + strings.TrimSpace(txtHex) + ",hello.txt"}, pathEnv)
+			let (s3, _) = try oracle.RunGitStatus(repoDir, []string{"update-index", "--add", "--cacheinfo", "100644," + strings.TrimSpace(txtHex) + ",hello.txt"}, pathEnv)
 			assert s3 == 0
-			let (s4, treeHex) = try runGit(repoDir, []string{"write-tree"}, pathEnv)
+			let (s4, treeHex) = try oracle.RunGitStatus(repoDir, []string{"write-tree"}, pathEnv)
 			assert s4 == 0
-			let (s5, commitHex) = try runGitStdin(repoDir, []string{"commit-tree", strings.TrimSpace(treeHex)}, "loose commit message\n", pathEnv)
+			let (s5, commitHex) = try oracle.RunGitStatusWith(repoDir, []string{"commit-tree", strings.TrimSpace(treeHex)}, "loose commit message\n", pathEnv)
 			assert s5 == 0
-			let (s6, _) = try runGit(repoDir, []string{"tag", "-a", "v1", "-m", "annotated loose tag", strings.TrimSpace(commitHex)}, pathEnv)
+			let (s6, _) = try oracle.RunGitStatus(repoDir, []string{"tag", "-a", "v1", "-m", "annotated loose tag", strings.TrimSpace(commitHex)}, pathEnv)
 			assert s6 == 0
-			let (s7, tagHex) = try runGit(repoDir, []string{"rev-parse", "--verify", "refs/tags/v1"}, pathEnv)
+			let (s7, tagHex) = try oracle.RunGitStatus(repoDir, []string{"rev-parse", "--verify", "refs/tags/v1"}, pathEnv)
 			assert s7 == 0
 
 			for h in []string{emptyHex, binHex, txtHex, treeHex, commitHex, tagHex} {
@@ -126,7 +115,7 @@ test ReadMatchesGitCatFile {
 
 		let altDir = try oracle.InitRepo(filepath.Join([]string{base, "alt-repo"}), oracle.RepoSpec{Format: oracle.Sha1, Layout: oracle.Alternates, DefaultBranch: "main"}, pathEnv, int64(1700000000))
 		let upstreamDir = filepath.Join([]string{base, "alt-repo", "upstream"})
-		let (sAlt, altBlobHex) = try runGitStdin(upstreamDir, []string{"hash-object", "-w", "--stdin"}, "served from alternate loose odb\n", pathEnv)
+		let (sAlt, altBlobHex) = try oracle.RunGitStatusWith(upstreamDir, []string{"hash-object", "-w", "--stdin"}, "served from alternate loose odb\n", pathEnv)
 		assert sAlt == 0
 		let altLayout = try root.Discover(altDir, root.DiscoverOptions{CeilingDirs: []string{cwd}, Trust: root.ConfinedTrust(cwd)})
 		let altStore = FromLayout(altLayout)
@@ -174,16 +163,16 @@ test InstallVerifiedByGitFsck {
 				"release tag\n"
 			let tagID = try InstallObject(store, oid.Tag, tagText.Bytes())
 
-			let (s1, gotBlob) = try runGit(repoDir, []string{"cat-file", "-p", oid.Hex(blobID)}, pathEnv)
+			let (s1, gotBlob) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(blobID)}, pathEnv)
 			assert s1 == 0 && gotBlob == blobData.Text()
 
-			let (s2, gotCommit) = try runGit(repoDir, []string{"cat-file", "-p", oid.Hex(commitID)}, pathEnv)
+			let (s2, gotCommit) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(commitID)}, pathEnv)
 			assert s2 == 0 && gotCommit == commitText
 
-			let (s3, gotTag) = try runGit(repoDir, []string{"cat-file", "-p", oid.Hex(tagID)}, pathEnv)
+			let (s3, gotTag) = try oracle.RunGitStatus(repoDir, []string{"cat-file", "-p", oid.Hex(tagID)}, pathEnv)
 			assert s3 == 0 && gotTag == tagText
 
-			let (sFsck, _) = try runGit(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv)
+			let (sFsck, _) = try oracle.RunGitStatus(repoDir, []string{"fsck", "--strict", "--full"}, pathEnv)
 			assert sFsck == 0
 
 			let listed = try ListObjects(store)

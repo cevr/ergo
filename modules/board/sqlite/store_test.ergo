@@ -7,14 +7,6 @@ import strconv
 import sync
 import tasks
 
-func agreementAdmins() []board.Principal {
-	[]board.Principal{
-		board.Principal{ID: "google:admin", Kind: board.Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: board.Admin, State: board.Active},
-		board.Principal{ID: "google:alice", Kind: board.Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: board.Member, State: board.Active},
-		board.Principal{ID: "google:bob", Kind: board.Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: board.Member, State: board.Active},
-	}
-}
-
 func testAdminCaller() board.Caller {
 	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
 }
@@ -207,7 +199,7 @@ type SqliteSuite {
 	// commands against both memory.Store and sqlite.Store (including reopen from
 	// disk) and verifies identical results, snapshots, logs, folds, and searches.
 	law TestSqliteAgreesWithMemory(steps []int) {
-		let admins = agreementAdmins()
+		let admins = board.DefaultAdmins()
 		let initial = board.InitialState(admins, 100)
 		let mem = memory.NewWithAdmins(admins, 100)
 		let sq = OpenAt("agree", admins, 100) catch {
@@ -327,7 +319,7 @@ type SqliteSuite {
 	law TestSqliteCrashAtomicity(seed int) {
 		let _ = seed
 		let slot = sync.Modify(crashSlotCounter, func(cur int) (int, int) { (cur + 1, cur % 16) })
-		let admins = agreementAdmins()
+		let admins = board.DefaultAdmins()
 		let initial = board.InitialState(admins, 100)
 		let st0 = OpenAt("crash", admins, 100) catch {
 		case _:
@@ -417,7 +409,7 @@ type SqliteSuite {
 	// expected-position serialization with zero lost writes.
 	law TestSqliteConcurrentWriters(round int) {
 		let _ = round
-		let admins = agreementAdmins()
+		let admins = board.DefaultAdmins()
 		let initial = board.InitialState(admins, 100)
 		let stA = OpenAt("concurrent", admins, 100) catch {
 		case _:
@@ -481,7 +473,7 @@ type SqliteSuite {
 	// TestSqliteOnlineBackup backs up a populated store via VACUUM INTO,
 	// reopens the backup, and verifies full state, log, and FTS search parity.
 	law TestSqliteOnlineBackup() {
-		let admins = agreementAdmins()
+		let admins = board.DefaultAdmins()
 		let st = OpenAt("live", admins, 100) catch {
 		case _:
 			CleanUp()
@@ -544,7 +536,7 @@ type SqliteSuite {
 	// TestSqliteSchemaVersionFence verifies that reopening a database carrying
 	// an unknown or newer schema_version fails cleanly with StoreFailed.
 	law TestSqliteSchemaVersionFence() {
-		let admins = agreementAdmins()
+		let admins = board.DefaultAdmins()
 		let _ = OpenAt("fence", admins, 100) catch {
 		case _:
 			CleanUp()

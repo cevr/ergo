@@ -2,7 +2,6 @@ import github.com/cevr/ergo/modules/board/board
 import maps
 import option
 import slices
-import strings
 import sync
 
 type memBook {
@@ -94,14 +93,6 @@ func ReadEvents(s Store, boardName string, after board.Cursor) []board.Event fai
 // Snapshot returns the store's current projected domain State.
 func Snapshot(s Store) board.State fails board.StoreFailed { s.ref.Get().State }
 
-func snippetFor(text string) string {
-	let bs = strings.Bytes(text)
-	if bs.Len() <= 120 {
-		return text
-	}
-	strings.Slice(text, 0, 120)
-}
-
 // Search returns readable, non-deleted messages matching q up to q.Limit.
 func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFailed {
 	let st = s.ref.Get().State
@@ -121,7 +112,7 @@ func Search(s Store, q board.SearchQuery) []board.SearchHit fails board.StoreFai
 		match st.Messages.Get(id) {
 		case option.Some[board.Message] as m:
 			if board.MatchesSearchQuery(gs, m.Value, q) {
-				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: snippetFor(m.Value.Text)})
+				hits = hits.Append(board.SearchHit{Message: m.Value, Snippet: board.Snippet(m.Value.Text)})
 			}
 		case option.None:
 		}

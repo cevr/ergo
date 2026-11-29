@@ -39,20 +39,11 @@ type domPathDriveErr { Message string }
 
 type domPathSession { log Log[int] } implements explore.PathSession[domPathAct, explore.Observed[domPathObs, domPathOut, core.Never], domPathDriveErr]
 
-func seenPos(opt option.Option[domain.Receipt]) int {
-	match opt {
-	case option.Some[domain.Receipt] as r:
-		r.Value.Position
-	case option.None:
-		0
-	}
-}
-
 func readDomObs(log Log[int]) domPathObs {
 	domPathObs{
 		Pos: log.Read("s", 0).Len(),
-		C1:  seenPos(log.Seen(domain.CommandID("c1"))),
-		C2:  seenPos(log.Seen(domain.CommandID("c2"))),
+		C1:  domain.SeenPosition(log.Seen(domain.CommandID("c1"))),
+		C2:  domain.SeenPosition(log.Seen(domain.CommandID("c2"))),
 	}
 }
 

@@ -15,14 +15,6 @@ import strings
 import sync
 import time
 
-func defaultWorkspaceAdmins() []board.Principal {
-	[]board.Principal{
-		board.Principal{ID: "google:admin", Kind: board.Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: board.Admin, State: board.Active},
-		board.Principal{ID: "google:alice", Kind: board.Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: board.Member, State: board.Active},
-		board.Principal{ID: "google:bob", Kind: board.Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: board.Member, State: board.Active},
-	}
-}
-
 func callerFromEnv(user string, profile string, auth string) board.Caller {
 	if auth == "none" {
 		return board.Caller{Principal: "", Profile: "", Role: board.Member, Kind: board.Person, Email: "", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
@@ -192,7 +184,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let home = envOr(process, "HOME", ".")
 	let dbPath = envOr(process, "BOARD_DB", filepath.Join([]string{home, "board.db"}))
 	let initNow = int(clock.Now().UnixSeconds() * 1000)
-	let (store, raw) = sqlite.OpenWithAdmins(dbPath, defaultWorkspaceAdmins(), initNow) catch {
+	let (store, raw) = sqlite.OpenWithAdmins(dbPath, board.DefaultAdmins(), initNow) catch {
 	case board.StoreFailed as e:
 		return os.Exit{Code: 1, Message: "board: open store failed: \(e.Reason)"}
 	}
