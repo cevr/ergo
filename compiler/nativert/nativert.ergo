@@ -25,6 +25,8 @@ let kqueueC = embed.File[[]byte]("io_darwin_kqueue.c")
 let fakeC = embed.File[[]byte]("io_fake.c")
 let scopeH = embed.File[[]byte]("scope.h")
 let scopeC = embed.File[[]byte]("scope.c")
+let actorH = embed.File[[]byte]("actor.h")
+let actorRtC = embed.File[[]byte]("actor.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -57,7 +59,8 @@ func Actors() []Source {
 // over them (NB-5A): its headers and its C files: the scheduler, the
 // io_uring reactor (Linux), the kqueue reactor (macOS; each compiles to
 // nothing elsewhere), the deterministic mode's fake, and the frame scopes
-// and tasks (scope.c; compiler/nativeabi/scope.ergo). It is hosted, as
+// and tasks (scope.c; compiler/nativeabi/scope.ergo) and the actors over
+// them (actor.c; compiler/nativeabi/actor.ergo). It is hosted, as
 // Actors is: it links with libc and pthreads.
 func Scheduler() []Source {
 	[]Source{
@@ -70,6 +73,8 @@ func Scheduler() []Source {
 		Source{Name: "io_fake.c", Bytes: fakeC},
 		Source{Name: "scope.h", Bytes: scopeH},
 		Source{Name: "scope.c", Bytes: scopeC},
+		Source{Name: "actor.h", Bytes: actorH},
+		Source{Name: "actor.c", Bytes: actorRtC},
 	}
 }
 

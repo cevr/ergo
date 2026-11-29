@@ -464,10 +464,16 @@ ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg) {
     return ergo_spawn_limited(fn, arg, 0u);
 }
 
+_Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
+
 void ergo_park(void) {
     ErgoFiber *f = tls_now()->fiber;
     if (atomic_exchange_explicit(&f->permit, 0u, memory_order_seq_cst) != 0u) {
         return;
+    }
+    void (*hook)(ErgoFiber *) = atomic_load_explicit(&ergo_sched_park_hook, memory_order_relaxed);
+    if (hook != NULL) {
+        hook(f);
     }
     emit(f->sched, ERGO_EV_PARK, f, 0u, 0u);
     switch_to_worker(f, AFTER_PARK);

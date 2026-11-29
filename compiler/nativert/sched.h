@@ -164,6 +164,10 @@ void ergo_detach(ErgoFiber *f);
 void ergo_park(void);
 /* Wakes f, from a fiber or from any other thread. */
 void ergo_wake(ErgoFiber *f);
+/* Called on a fiber that is about to park (its permit was empty): the
+   actor layer starts another drainer when a running actor blocks while
+   others wait for one (actor.c). NULL until an actor is spawned. */
+extern _Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
 void ergo_yield(void);
 ErgoFiber *ergo_fiber_self(void);
 uint64_t ergo_fiber_id(const ErgoFiber *f);
