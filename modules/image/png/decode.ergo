@@ -366,11 +366,29 @@ func unfilterInto(dst mut []byte, o int, up int, hasUp bool, raw []byte, src int
 		}
 	} else {
 		if hasUp {
-			for i in 0..bpp {
-				(*dst)[o+i] = raw[src+i] + (*dst)[up+i]
-			}
-			for i in bpp..rb {
-				(*dst)[o+i] = raw[src+i] + byte(paeth(int((*dst)[o+i-bpp]), int((*dst)[up+i]), int((*dst)[up+i-bpp])))
+			for k in 0..bpp {
+				let mut a = 0
+				let mut c = 0
+				let mut i = k
+				for i < rb {
+					let b = int((*dst)[up+i])
+					let pa0 = b - c
+					let pb0 = a - c
+					let pc0 = pa0 + pb0
+					let ma = pa0 >> 63
+					let mb = pb0 >> 63
+					let mc = pc0 >> 63
+					let pa = (pa0 ^ ma) - ma
+					let pb = (pb0 ^ mb) - mb
+					let pc = (pc0 ^ mc) - mc
+					if pa > pb || pa > pc {
+						a = if pb <= pc { b } else { c }
+					}
+					a = (a + int(raw[src+i])) & 255
+					(*dst)[o+i] = byte(a)
+					c = b
+					i = i + bpp
+				}
 			}
 		} else {
 			for i in 0..bpp {
