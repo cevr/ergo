@@ -1,7 +1,6 @@
 #include "ergo_rt.h"
 
 #include <stdlib.h>
-#include <string.h>
 
 _Noreturn void ergo_die(uint32_t code, ErgoStr msg) {
     ErgoActorContext *ctx = ergo_actor_tls_get();
@@ -11,7 +10,7 @@ _Noreturn void ergo_die(uint32_t code, ErgoStr msg) {
             if (msg.ptr != NULL && msg.len > 0) {
                 size_t raw_len = (size_t)msg.len;
                 copy_len = raw_len < (ctx->msg_buf_cap - 1u) ? raw_len : (ctx->msg_buf_cap - 1u);
-                memcpy(ctx->msg_buf, msg.ptr, copy_len);
+                __builtin_memcpy(ctx->msg_buf, msg.ptr, copy_len);
             }
             ctx->msg_buf[copy_len] = '\0';
         }

@@ -1,7 +1,5 @@
 #include "ergo_rt.h"
 
-#include <stdlib.h>
-
 enum {
     ERGO_ARENA_DEFAULT_CAP = 4096u
 };
@@ -34,7 +32,7 @@ static ErgoArenaChunk *arena_alloc_chunk(size_t cap) {
     if (cap > SIZE_MAX - hdr) {
         return NULL;
     }
-    ErgoArenaChunk *c = (ErgoArenaChunk *)malloc(hdr + cap);
+    ErgoArenaChunk *c = (ErgoArenaChunk *)ergo_alloc(hdr + cap);
     if (c == NULL) {
         return NULL;
     }
@@ -72,15 +70,16 @@ static bool arena_try_bump(ErgoArena *a, ErgoArenaChunk *c, size_t size, size_t 
 }
 
 ErgoArena *ergo_arena_create(size_t initial_cap) {
-    ErgoArena *a = (ErgoArena *)calloc(1u, sizeof(ErgoArena));
+    ErgoArena *a = (ErgoArena *)ergo_alloc(sizeof(ErgoArena));
     if (a == NULL) {
         return NULL;
     }
+    __builtin_memset(a, 0, sizeof(ErgoArena));
     a->default_cap = initial_cap > 0u ? initial_cap : (size_t)ERGO_ARENA_DEFAULT_CAP;
     if (initial_cap > 0u) {
         ErgoArenaChunk *c = arena_alloc_chunk(initial_cap);
         if (c == NULL) {
-            free(a);
+            ergo_free(a);
             return NULL;
         }
         a->head = c;
@@ -115,7 +114,7 @@ void *ergo_arena_alloc(ErgoArena *a, size_t size, size_t align) {
         if (after != NULL) {
             after->prev = a->current;
         }
-        free(reuse);
+        ergo_free(reuse);
     }
     if (a->current == NULL && a->head != NULL) {
         a->head->used = 0u;
@@ -207,10 +206,10 @@ void ergo_arena_destroy(ErgoArena *a) {
     ErgoArenaChunk *c = a->head;
     while (c != NULL) {
         ErgoArenaChunk *next = c->next;
-        free(c);
+        ergo_free(c);
         c = next;
     }
-    free(a);
+    ergo_free(a);
 }
 
 size_t ergo_arena_used(const ErgoArena *a) {

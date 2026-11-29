@@ -1,7 +1,5 @@
 #include "ergo_rt.h"
 
-#include <stdlib.h>
-
 static uint32_t rc_encode_flags(uint32_t user_flags, uint32_t cap) {
     uint32_t masked = user_flags & ERGO_RC_USER_FLAGS_MASK;
     if (cap <= ERGO_RC_CAP_MAX_EXACT) {
@@ -31,10 +29,11 @@ static const ErgoRCHeader *rc_hdr_const(const void *p) {
 
 void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags) {
     size_t total = sizeof(ErgoRCHeader) + (size_t)payload_size;
-    ErgoRCHeader *hdr = (ErgoRCHeader *)calloc(1u, total);
+    ErgoRCHeader *hdr = (ErgoRCHeader *)ergo_alloc(total);
     if (hdr == NULL) {
         return NULL;
     }
+    __builtin_memset(hdr, 0, total);
     atomic_init(&hdr->rc, 1u);
     hdr->flags = rc_encode_flags(flags, payload_size);
     hdr->payload_size = payload_size;
@@ -86,7 +85,7 @@ void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
         if (drop_fn != NULL) {
             drop_fn(p);
         }
-        free(hdr);
+        ergo_free(hdr);
     }
 }
 

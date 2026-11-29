@@ -1,11 +1,19 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
 ASAN_FLAGS = -fsanitize=address,undefined -g
+# Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
+# libc's thread pointer), no libc or crt at link time.
+FREE_FLAGS = -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING
+FREE_LDFLAGS = -nostdlib -static -no-pie
 
-SRCS = ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c
+# The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
+SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c
+# The freestanding runtime: no libc at all; ergo_mem.c gives the memory
+# routines the compiler may call.
+FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c
 OBJS = $(SRCS:.c=.o)
 
-.PHONY: all test test-asan clean
+.PHONY: all test test-hosted test-freestanding test-asan clean
 
 all: libergort.a
 
@@ -15,10 +23,17 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: $(SRCS) ergo_rt_test.c ergo_rt.h
+test: test-hosted test-freestanding
+
+test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
 	./ergo_rt_test_bin --layout
 	rm -f ergo_rt_test_bin
+
+test-freestanding: $(FREE_SRCS) ergo_rt_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_rt_test.c -o ergo_rt_test_free_bin
+	./ergo_rt_test_free_bin --layout
+	rm -f ergo_rt_test_free_bin
 
 test-asan: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_asan_bin
@@ -26,4 +41,4 @@ test-asan: $(SRCS) ergo_rt_test.c ergo_rt.h
 	rm -f ergo_rt_test_asan_bin
 
 clean:
-	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_asan_bin
+	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin
