@@ -17,7 +17,7 @@ func atlasCommand(r RefusalRig, args []string) exec.Command {
 	if r.Now == "" { c } else { exec.WithEnv(c, "ATLAS_NOW", r.Now) }
 }
 
-// RefusalDrill starts `atlas pool-daemon` (two fake providers on two logins, one refusing one model), waits until it reports a start held, steers that start from a second process (`atlas remote URL start-steer`, the generated CLI over RPC), and shows the daemon's account of the end, the holds left, and the other model still serving on the same login.
+// RefusalDrill starts `atlas pool-daemon` (two fake providers on two logins, one refusing one model), waits until it reports a start held, steers that start from a second process (`atlas remote URL start-steer`, the generated CLI over RPC), and shows the daemon's account of the end, the holds left, the other model still serving on the same login, and the daemon's context meter (the turns its starts took) read back over RPC.
 func RefusalDrill(sessions exec.Sessions, runner exec.Runner, r RefusalRig, out func(line string)) fails DrillFailed {
 	let daemon = sessions.StartInteractive(atlasCommand(r, []string{"--store", ":memory:", "pool-daemon"}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
 	case exec.NotFound as e:
@@ -51,6 +51,15 @@ func RefusalDrill(sessions exec.Sessions, runner exec.Runner, r RefusalRig, out 
 		return startFailed("steer", e.Reason)
 	}
 	out("steer again: exit \(again.Status) \(strings.TrimSpace(again.Stderr))")
+	let meter = runner.Run(atlasCommand(r, []string{"--store", ":memory:", "remote", "http://\(addr)/rpc", "context-meter", "--scope", "run"})) catch {
+	case exec.NotFound as e:
+		return startFailed("meter", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("meter", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("meter", e.Reason)
+	}
+	out("the daemon's context meter from a second process: exit \(meter.Status) \(strings.TrimSpace(meter.Stdout))\(strings.TrimSpace(meter.Stderr))")
 	daemon.CloseStdin() catch {
 	case exec.Failed as e:
 		return startFailed("daemon", e.Reason)

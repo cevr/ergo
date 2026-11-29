@@ -265,7 +265,7 @@ func loadStateTx() memory.State fails memory.StoreFailed needs sql.Tx {
 	let s2 = try loadThreadsAndTreesTx(s1)
 	let s3 = try loadRegistryAndWakesTx(s2)
 	let s4 = try loadQuestionsAndPoolTx(s3)
-	try loadKernelAndLeasesTx(s4)
+	try loadMeterStateTx(try loadKernelAndLeasesTx(s4))
 }
 
 func queryThreadViewTx(id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed needs sql.Tx {
@@ -478,6 +478,33 @@ func queryPoolViewTx(nowMs int64) memory.PoolView fails memory.StoreFailed needs
 		AllHolds:     allHolds,
 		Refusals:     try queryRefusalsTx(),
 	}
+}
+
+func queryMeterIndexTx(session string) memory.MeterSessionIndex fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT index_json FROM meter_sessions WHERE session = ?", []sql.Value{sql.Text{S: session}})
+	if rows.Len() == 0 {
+		return memory.MeterIndexOf(memory.InitialState(), session)
+	}
+	try decodeMeterIndex(try textAt(rows[0], 0))
+}
+
+func queryMeterLinesTx(f memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT entry_json FROM meter_lines WHERE (? = '' OR unit = ?) AND (? = '' OR session = ?) ORDER BY seq ASC", []sql.Value{sql.Text{S: f.Unit}, sql.Text{S: f.Unit}, sql.Text{S: f.Session}, sql.Text{S: f.Session}})
+	let mut out = []memory.MeterEntry{}
+	for _, row in rows {
+		out = out.Append(try decodeMeterEntry(try textAt(row, 0)))
+	}
+	out
+}
+
+func loadMeterStateTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {
+	let lines = try queryMeterLinesTx(memory.MeterFilter{Unit: "", Session: ""})
+	let rows = try queryTx("SELECT session, index_json FROM meter_sessions", []sql.Value{})
+	let mut sessions = s.MeterSessions
+	for _, row in rows {
+		sessions = sessions.Put(try textAt(row, 0), try decodeMeterIndex(try textAt(row, 1)))
+	}
+	memory.State{..s, MeterLines: lines, MeterSessions: sessions}
 }
 
 func queryRefusalsTx() []memory.RefusalEntry fails memory.StoreFailed needs sql.Tx {

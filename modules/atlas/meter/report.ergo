@@ -1,6 +1,10 @@
+import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/subagent
+import option
 import slices
 import strings
+import sync
 
 // Scope is what a report covers: the whole run (every line in the ledger), one unit, or one session.
 type Scope = ScopeRun{} | ScopeUnit{Unit string} | ScopeSession{Session string}
@@ -34,19 +38,31 @@ func ScopeName(s Scope) string {
 	}
 }
 
+// FilterOf is the ledger filter that reads s's lines.
+func FilterOf(s Scope) memory.MeterFilter {
+	match s {
+	case ScopeRun:
+		memory.MeterFilter{Unit: "", Session: ""}
+	case ScopeUnit as u:
+		memory.MeterFilter{Unit: u.Unit, Session: ""}
+	case ScopeSession as x:
+		memory.MeterFilter{Unit: "", Session: x.Session}
+	}
+}
+
 // Tally is one count over a report's turns: the sum of what was reported, how many turns reported it, and how many did not (never counted as a zero).
 type Tally { Sum int, Turns int, Unreported int }
 
-// Rate is a measured value, or why there is none: a span of no time, or a part of it unreported.
+// Rate is a measured value, or why there is none: a span of no time, nothing to divide by, or a part of it unreported.
 type Rate = Measured{Value int} | Unmeasured{Why string}
 
-// KindBytes is the tool results of one kind: how many and their bytes.
-type KindBytes { Kind string, Results int, Bytes int }
+// KindBytes is the tool results of one kind: how many, the bytes delivered, the bytes whole (more when a result was spilled), and the delivered bytes whose lines the session had already been delivered.
+type KindBytes { Kind string, Results int, Bytes int, FullBytes int, RepeatBytes int }
 
 // ToolResult is one tool result as the report names it.
-type ToolResult { Session string, Turn int, CallID string, Kind string, Bytes int }
+type ToolResult { Session string, Turn int, CallID string, Kind string, Bytes int, FullBytes int }
 
-// Usage is one session's report (Session empty for the summed one): its turns, the span from its first turn to its last, input cached and uncached and output, its cache breaks (and those past the provider's window, and the turns the cache is unknown at), breaks and uncached input per hour, the reuse ratio (cached input per 100 uncached), and the bytes its tool results brought in, by kind and the five largest.
+// Usage is one session's report (Session empty for the summed one): its turns and the span from its first to its last; input cached and uncached, output, the resident context (cached plus uncached input) and the input-equivalents its turns re-read; its cache breaks (and those past the window, and the turns the cache is unknown at); breaks and uncached input per hour, and cached input per 100 uncached; its compactions and the characters they cut; and its tool results: bytes by kind, the five largest, the bytes spilled and the share (per 1000) of delivered bytes whose lines the session had been delivered before.
 type Usage {
 	Session          string,
 	Turns            int,
@@ -54,19 +70,29 @@ type Usage {
 	Cached           Tally,
 	Uncached         Tally,
 	Output           Tally,
+	Resident         Tally,
+	ReRead           Tally,
 	CacheBreaks      int,
 	BreaksPastWindow int,
 	CacheUnknown     int,
 	BreaksPerHour    Rate,
 	UncachedPerHour  Rate,
 	ReusePer100      Rate,
+	Compactions      int,
+	CompactedChars   int,
 	ToolBytes        []KindBytes,
 	TopResults       []ToolResult,
+	SpilledBytes     int,
+	RepeatPer1000    Rate,
 }
 
-// Report is a scope's usage: per session, in the order each first appears, and summed.
+// UnitReRead is one unit's input-equivalents re-read: the cached input its turns read again, at its provider's cache-read price.
+type UnitReRead { Unit string, Turns int, ReRead Tally }
+
+// Report is a scope's usage: re-reads per unit, usage per session (each in the order it first appears), and summed.
 type Report {
 	Scope    string,
+	Units    []UnitReRead,
 	Sessions []Usage,
 	Total    Usage,
 }
@@ -79,15 +105,6 @@ func inScope(scope Scope, unit string, session string) bool {
 		unit == u.Unit
 	case ScopeSession as x:
 		session == x.Session
-	}
-}
-
-func sessionOf(e memory.MeterEntry) (string, string) {
-	match e {
-	case memory.TurnMeterRecord as t:
-		(t.Unit, t.Session)
-	case memory.ToolMeterRecord as r:
-		(r.Unit, r.Session)
 	}
 }
 
@@ -134,19 +151,32 @@ func reuse(cached Tally, uncached Tally) Rate {
 	Measured{Value: cached.Sum * 100 / uncached.Sum}
 }
 
-func addKind(kinds []KindBytes, kind string, bytes int) []KindBytes {
+func repeatShare(kinds []KindBytes) Rate {
+	let mut bytes = 0
+	let mut repeat = 0
+	for _, k in kinds {
+		bytes = bytes + k.Bytes
+		repeat = repeat + k.RepeatBytes
+	}
+	if bytes == 0 {
+		return Unmeasured{Why: "no tool result bytes"}
+	}
+	Measured{Value: repeat * 1000 / bytes}
+}
+
+func addKind(kinds []KindBytes, r memory.ToolMeterRecord) []KindBytes {
 	let mut out = []KindBytes{}
 	let mut found = false
 	for _, k in kinds {
-		if k.Kind == kind {
-			out = out.Append(KindBytes{Kind: kind, Results: k.Results + 1, Bytes: k.Bytes + bytes})
+		if k.Kind == r.Kind {
+			out = out.Append(KindBytes{Kind: k.Kind, Results: k.Results + 1, Bytes: k.Bytes + r.Bytes, FullBytes: k.FullBytes + r.FullBytes, RepeatBytes: k.RepeatBytes + r.RepeatBytes})
 			found = true
 		} else {
 			out = out.Append(k)
 		}
 	}
 	if !found {
-		out = out.Append(KindBytes{Kind: kind, Results: 1, Bytes: bytes})
+		out = out.Append(KindBytes{Kind: r.Kind, Results: 1, Bytes: r.Bytes, FullBytes: r.FullBytes, RepeatBytes: r.RepeatBytes})
 	}
 	out
 }
@@ -197,11 +227,16 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 	let mut cached = emptyTally()
 	let mut uncached = emptyTally()
 	let mut output = emptyTally()
+	let mut resident = emptyTally()
+	let mut reread = emptyTally()
 	let mut breaks = 0
 	let mut past = 0
 	let mut unknown = 0
+	let mut compactions = 0
+	let mut cut = 0
 	let mut kinds = []KindBytes{}
 	let mut top = []ToolResult{}
+	let mut spilled = 0
 	for _, e in entries {
 		match e {
 		case memory.TurnMeterRecord as t:
@@ -215,6 +250,8 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 			cached = addReading(cached, t.CachedInput)
 			uncached = addReading(uncached, t.UncachedInput)
 			output = addReading(output, t.Output)
+			resident = addReading(resident, t.Resident)
+			reread = addReading(reread, t.ReRead)
 			match t.Break {
 			case memory.CacheBroken:
 				breaks = breaks + 1
@@ -226,8 +263,12 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 			case memory.CacheFirstTurn, memory.CacheKept:
 			}
 		case memory.ToolMeterRecord as r:
-			kinds = addKind(kinds, r.Kind, r.Bytes)
-			top = topFive(top, ToolResult{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes})
+			kinds = addKind(kinds, r)
+			spilled = spilled + r.FullBytes - r.Bytes
+			top = topFive(top, ToolResult{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes})
+		case memory.CompactionMeterRecord as c:
+			compactions = compactions + 1
+			cut = cut + c.CharsBefore - c.CharsAfter
 		}
 	}
 	let span = last - first
@@ -239,23 +280,54 @@ func UsageOf(session string, entries []memory.MeterEntry) Usage {
 		Cached:           cached,
 		Uncached:         uncached,
 		Output:           output,
+		Resident:         resident,
+		ReRead:           reread,
 		CacheBreaks:      breaks,
 		BreaksPastWindow: past,
 		CacheUnknown:     unknown,
 		BreaksPerHour:    perHour(breaks, breakTally, span, "their cached input"),
 		UncachedPerHour:  perHour(uncached.Sum, uncached, span, "their uncached input"),
 		ReusePer100:      reuse(cached, uncached),
+		Compactions:      compactions,
+		CompactedChars:   cut,
 		ToolBytes:        byBytes(kinds),
 		TopResults:       top,
+		SpilledBytes:     spilled,
+		RepeatPer1000:    repeatShare(kinds),
 	}
 }
 
-// ReportOf is scope's report over entries: each session's usage, and the scope's summed.
+func unitsOf(entries []memory.MeterEntry) []UnitReRead {
+	let mut out = []UnitReRead{}
+	for _, e in entries {
+		match e {
+		case memory.TurnMeterRecord as t:
+			let mut next = []UnitReRead{}
+			let mut found = false
+			for _, u in out {
+				if u.Unit == t.Unit {
+					next = next.Append(UnitReRead{Unit: u.Unit, Turns: u.Turns + 1, ReRead: addReading(u.ReRead, t.ReRead)})
+					found = true
+				} else {
+					next = next.Append(u)
+				}
+			}
+			if !found {
+				next = next.Append(UnitReRead{Unit: t.Unit, Turns: 1, ReRead: addReading(emptyTally(), t.ReRead)})
+			}
+			out = next
+		case memory.ToolMeterRecord, memory.CompactionMeterRecord:
+		}
+	}
+	out
+}
+
+// ReportOf is scope's report over entries: re-reads per unit, each session's usage, and the scope's summed.
 func ReportOf(scope Scope, entries []memory.MeterEntry) Report {
 	let mut names = []string{}
 	let mut picked = []memory.MeterEntry{}
 	for _, e in entries {
-		let (unit, session) = sessionOf(e)
+		let (unit, session) = memory.MeterEntrySession(e)
 		if inScope(scope, unit, session) {
 			picked = picked.Append(e)
 			if !slices.Contains(names, session) {
@@ -267,19 +339,19 @@ func ReportOf(scope Scope, entries []memory.MeterEntry) Report {
 	for _, name in names {
 		let mut mine = []memory.MeterEntry{}
 		for _, e in picked {
-			let (_, session) = sessionOf(e)
+			let (_, session) = memory.MeterEntrySession(e)
 			if session == name {
 				mine = mine.Append(e)
 			}
 		}
 		sessions = sessions.Append(UsageOf(name, mine))
 	}
-	Report{Scope: ScopeName(scope), Sessions: sessions, Total: UsageOf("", picked)}
+	Report{Scope: ScopeName(scope), Units: unitsOf(picked), Sessions: sessions, Total: UsageOf("", picked)}
 }
 
-// ReportFor is scope's report over s's ledger.
+// ReportFor is scope's report over s's ledger, read from the projection the event path keeps: it reads the scope's lines and folds no events.
 func ReportFor(s memory.Store, scope Scope) Report fails memory.StoreFailed {
-	ReportOf(scope, try Entries(s))
+	ReportOf(scope, try Lines(s, FilterOf(scope)))
 }
 
 func refAdd(t Tally, r memory.MeterReading) Tally {
@@ -293,31 +365,37 @@ func refAdd(t Tally, r memory.MeterReading) Tally {
 
 func sumTally(a Tally, b Tally) Tally { Tally{Sum: a.Sum + b.Sum, Turns: a.Turns + b.Turns, Unreported: a.Unreported + b.Unreported} }
 
-func kindBytes(ks []KindBytes) int {
-	let mut n = 0
+func kindSums(ks []KindBytes) (int, int, int) {
+	let mut b = 0
+	let mut f = 0
+	let mut r = 0
 	for _, k in ks {
-		n = n + k.Bytes
+		b = b + k.Bytes
+		f = f + k.FullBytes
+		r = r + k.RepeatBytes
 	}
-	n
+	(b, f, r)
 }
 
-// ReportIsTheSumOfItsParts: over a seeded run, the summed usage is a plain fold over the ledger's lines (reported counts summed, unreported ones counted apart, every tool byte in its kind), each session's usage is the sum's part, and a session's own report is that part.
+// ReportIsTheSumOfItsParts: over a seeded run, the summed usage is a plain fold over the ledger's lines (reported counts summed, unreported ones counted apart, every tool byte in its kind, every compaction's cut), each session's usage is the sum's part, each unit's re-read is its part, and a session's own report is its part.
 law ReportIsTheSumOfItsParts(seed int) {
 	let s = memory.NewMemStore()
 	if !play(s, seed) {
 		return false
 	}
-	let entries = Entries(s) catch {
-	case memory.StoreFailed:
-		return false
-	}
+	let entries = allLines(s)
 	let r = ReportOf(ScopeRun, entries)
 	let mut cached = emptyTally()
 	let mut uncached = emptyTally()
 	let mut output = emptyTally()
+	let mut resident = emptyTally()
+	let mut reread = emptyTally()
 	let mut turns = 0
 	let mut bytes = 0
+	let mut full = 0
+	let mut repeat = 0
 	let mut results = 0
+	let mut cut = 0
 	for _, e in entries {
 		match e {
 		case memory.TurnMeterRecord as t:
@@ -325,26 +403,42 @@ law ReportIsTheSumOfItsParts(seed int) {
 			cached = refAdd(cached, t.CachedInput)
 			uncached = refAdd(uncached, t.UncachedInput)
 			output = refAdd(output, t.Output)
+			resident = refAdd(resident, t.Resident)
+			reread = refAdd(reread, t.ReRead)
 		case memory.ToolMeterRecord as x:
 			bytes = bytes + x.Bytes
+			full = full + x.FullBytes
+			repeat = repeat + x.RepeatBytes
 			results = results + 1
+		case memory.CompactionMeterRecord as c:
+			cut = cut + c.CharsBefore - c.CharsAfter
 		}
 	}
-	let mut parts = Usage{..r.Total, Turns: 0, Cached: emptyTally(), Uncached: emptyTally(), Output: emptyTally(), CacheBreaks: 0, CacheUnknown: 0, BreaksPastWindow: 0}
+	let mut parts = Usage{..r.Total, Turns: 0, Cached: emptyTally(), Uncached: emptyTally(), Output: emptyTally(), Resident: emptyTally(), ReRead: emptyTally(), CacheBreaks: 0, CacheUnknown: 0, BreaksPastWindow: 0, CompactedChars: 0}
 	let mut partBytes = 0
 	let mut own = true
 	for _, u in r.Sessions {
-		parts = Usage{..parts, Turns: parts.Turns + u.Turns, Cached: sumTally(parts.Cached, u.Cached), Uncached: sumTally(parts.Uncached, u.Uncached), Output: sumTally(parts.Output, u.Output), CacheBreaks: parts.CacheBreaks + u.CacheBreaks, CacheUnknown: parts.CacheUnknown + u.CacheUnknown, BreaksPastWindow: parts.BreaksPastWindow + u.BreaksPastWindow}
-		partBytes = partBytes + kindBytes(u.ToolBytes)
+		parts = Usage{..parts, Turns: parts.Turns + u.Turns, Cached: sumTally(parts.Cached, u.Cached), Uncached: sumTally(parts.Uncached, u.Uncached), Output: sumTally(parts.Output, u.Output), Resident: sumTally(parts.Resident, u.Resident), ReRead: sumTally(parts.ReRead, u.ReRead), CacheBreaks: parts.CacheBreaks + u.CacheBreaks, CacheUnknown: parts.CacheUnknown + u.CacheUnknown, BreaksPastWindow: parts.BreaksPastWindow + u.BreaksPastWindow, CompactedChars: parts.CompactedChars + u.CompactedChars}
+		let (b, _, _) = kindSums(u.ToolBytes)
+		partBytes = partBytes + b
 		let alone = ReportOf(ScopeSession{Session: u.Session}, entries)
 		own = own && alone.Sessions.Len() == 1 && alone.Sessions[0] == u && alone.Total == Usage{..u, Session: ""}
 	}
+	let mut unitReRead = emptyTally()
+	for _, u in r.Units {
+		unitReRead = sumTally(unitReRead, u.ReRead)
+	}
 	let t = r.Total
+	let (tb, tf, tr) = kindSums(t.ToolBytes)
 	let topOk = t.TopResults.Len() == if results < 5 { results } else { 5 }
-	own && topOk && t.Turns == turns && t.Cached == cached && t.Uncached == uncached && t.Output == output && kindBytes(t.ToolBytes) == bytes && partBytes == bytes && parts.Turns == t.Turns && parts.Cached == t.Cached && parts.Uncached == t.Uncached && parts.Output == t.Output && parts.CacheBreaks == t.CacheBreaks && parts.CacheUnknown == t.CacheUnknown && parts.BreaksPastWindow == t.BreaksPastWindow
+	own && topOk && t.Turns == turns && t.Cached == cached && t.Uncached == uncached && t.Output == output && t.Resident == resident && t.ReRead == reread && unitReRead == reread && tb == bytes && tf == full && tr == repeat && t.SpilledBytes == full-bytes && t.CompactedChars == cut && partBytes == bytes && parts.Turns == t.Turns && parts.Cached == t.Cached && parts.Uncached == t.Uncached && parts.Output == t.Output && parts.Resident == t.Resident && parts.ReRead == t.ReRead && parts.CacheBreaks == t.CacheBreaks && parts.CacheUnknown == t.CacheUnknown && parts.BreaksPastWindow == t.BreaksPastWindow && parts.CompactedChars == t.CompactedChars
 }
 
-// AnUnreportedCountIsNeverZero: a turn whose uncached input its provider did not report leaves the uncached sum as it was, is counted unreported, and leaves the hourly rate unmeasured; a turn that reported zero is counted as a reported zero.
+func anthropicUsage(cached memory.MeterReading, uncached memory.MeterReading) ProviderUsage {
+	ProviderUsage{Provider: "anthropic", Cached: cached, Uncached: uncached, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}, CacheReadPermille: memory.MeterReported{N: 100}}
+}
+
+// AnUnreportedCountIsNeverZero: a turn whose uncached input its provider did not report leaves the uncached sum as it was, is counted unreported, and leaves the hourly rate and its resident context unmeasured; a turn that reported zero is counted as a reported zero.
 law AnUnreportedCountIsNeverZero(seed int) {
 	let silent = memory.NewMemStore()
 	let zero = memory.NewMemStore()
@@ -355,14 +449,14 @@ law AnUnreportedCountIsNeverZero(seed int) {
 	case memory.StoreFailed:
 		return false
 	}
-	let usage = ProviderUsage{Provider: "anthropic", Cached: memory.MeterReported{N: 5}, Uncached: memory.MeterUnreported{Why: "input_tokens not in the reply"}, Output: memory.MeterReported{N: 1}, CacheWindowMs: memory.MeterReported{N: 300000}}
+	let usage = anthropicUsage(memory.MeterReported{N: 5}, memory.MeterUnreported{Why: "input_tokens not in the reply"})
 	let t = TurnSample{Unit: "u1", Session: "s0", AtMs: int64(999999999), Model: "m", Usage: usage}
 	let z = TurnSample{..t, Usage: ProviderUsage{..usage, Uncached: memory.MeterReported{N: 0}}}
-	let _ = RecordTurn(silent, t) catch {
+	let _ = RecordTurn(silent, "late", t) catch {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
 	}
-	let _ = RecordTurn(zero, z) catch {
+	let _ = RecordTurn(zero, "late", z) catch {
 	case memory.StoreFailed, memory.InvalidInput:
 		return false
 	}
@@ -380,5 +474,138 @@ law AnUnreportedCountIsNeverZero(seed int) {
 	case Measured:
 		false
 	}
-	unmeasured && a.Total.Uncached == Tally{..before.Total.Uncached, Unreported: before.Total.Uncached.Unreported + 1} && b.Total.Uncached == Tally{..before.Total.Uncached, Turns: before.Total.Uncached.Turns + 1} && a.Total.Turns == before.Total.Turns+1
+	unmeasured && a.Total.Uncached == Tally{..before.Total.Uncached, Unreported: before.Total.Uncached.Unreported + 1} && a.Total.Resident == Tally{..before.Total.Resident, Unreported: before.Total.Resident.Unreported + 1} && b.Total.Uncached == Tally{..before.Total.Uncached, Turns: before.Total.Uncached.Turns + 1} && b.Total.Resident == Tally{Sum: before.Total.Resident.Sum + 5, Turns: before.Total.Resident.Turns + 1, Unreported: before.Total.Resident.Unreported} && a.Total.Turns == before.Total.Turns+1
+}
+
+func distinctText(seed int, n int, tag string) string {
+	let mut out = ""
+	let mut i = 0
+	for i < n {
+		out = out + "\(tag) line \(seed) \(i) of a result\n"
+		i = i + 1
+	}
+	out
+}
+
+func toolOf(session string, id string, text string) ToolSample {
+	ToolSample{Unit: "u", Session: session, CallID: id, Tool: "read", Kind: "read", Bytes: text.Len(), FullBytes: text.Len(), Lines: LinesOf(text), AtMs: int64(1000)}
+}
+
+// RepeatShareCountsLinesAlreadyDelivered: a session whose results never repeat a line has a repeat share of zero; a session sent the same result twice has a repeat share of exactly one half (500 per 1000).
+law RepeatShareCountsLinesAlreadyDelivered(seed int) {
+	let x = ((seed % 1000) + 1000) % 1000
+	let s = memory.NewMemStore()
+	let _ = RecordTurn(s, "t-fresh", TurnSample{Unit: "u", Session: "fresh", AtMs: int64(1000), Model: "m", Usage: anthropicUsage(memory.MeterReported{N: 1}, memory.MeterReported{N: 1})}) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	let mut i = 0
+	for i < 1+x%4 {
+		RecordTool(s, "fresh-\(i)", toolOf("fresh", "c\(i)", distinctText(x, 1+(x+i)%9, "r\(i)"))) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return false
+		}
+		i = i + 1
+	}
+	let twice = distinctText(x, 1+x%11, "twice")
+	RecordTool(s, "twice-1", toolOf("twice", "c1", twice)) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	RecordTool(s, "twice-2", toolOf("twice", "c2", twice)) catch {
+	case memory.StoreFailed, memory.InvalidInput:
+		return false
+	}
+	let fresh = ReportFor(s, ScopeSession{Session: "fresh"}) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let again = ReportFor(s, ScopeSession{Session: "twice"}) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	fresh.Total.RepeatPer1000 == Measured{Value: 0} && again.Total.RepeatPer1000 == Measured{Value: 500}
+}
+
+// countingStore is a memory store that counts the ledger events and the meter lines each read hands out, so a law can count a report's work.
+type countingStore {
+	inner  memory.MemStore,
+	events sync.Ref[int],
+	lines  sync.Ref[int],
+} implements memory.Store
+
+func Execute(c countingStore, env memory.Envelope) memory.ExecuteResult fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
+	try c.inner.Execute(env)
+}
+
+func Snapshot(c countingStore) memory.State fails memory.StoreFailed {
+	let st = try c.inner.Snapshot()
+	c.events.Update(func(n int) int { n + st.Seq })
+	st
+}
+
+func Events(c countingStore, fromSeq int) []memory.StoredEvent fails memory.StoreFailed {
+	let evs = try c.inner.Events(fromSeq)
+	c.events.Update(func(n int) int { n + evs.Len() })
+	evs
+}
+
+func GetThreadView(c countingStore, id handle.ThreadID) option.Option[memory.ThreadView] fails memory.StoreFailed { try c.inner.GetThreadView(id) }
+
+func GetSubagentTree(c countingStore, rootID handle.ThreadID) option.Option[subagent.Tree] fails memory.StoreFailed { try c.inner.GetSubagentTree(rootID) }
+
+func GetHandleView(c countingStore, filter memory.HandleFilter) memory.HandleView fails memory.StoreFailed { try c.inner.GetHandleView(filter) }
+
+func GetQuestions(c countingStore, filter memory.QuestionFilter) []memory.AsyncQuestion fails memory.StoreFailed { try c.inner.GetQuestions(filter) }
+
+func GetPoolView(c countingStore, nowMs int64) memory.PoolView fails memory.StoreFailed { try c.inner.GetPoolView(nowMs) }
+
+func GetKernelView(c countingStore, sessionID handle.SessionID) memory.KernelView fails memory.StoreFailed { try c.inner.GetKernelView(sessionID) }
+
+func GetLeaseAndBoot(c countingStore, query memory.BootQuery) memory.BootLeaseView fails memory.StoreFailed { try c.inner.GetLeaseAndBoot(query) }
+
+func GetMeterLines(c countingStore, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
+	let ls = try c.inner.GetMeterLines(filter)
+	c.lines.Update(func(n int) int { n + ls.Len() })
+	ls
+}
+
+func ledgerOf(others int) countingStore {
+	let c = countingStore{inner: memory.NewMemStore(), events: sync.NewRef(0), lines: sync.NewRef(0)}
+	let usage = anthropicUsage(memory.MeterReported{N: 10}, memory.MeterReported{N: 2})
+	let mut i = 0
+	for i < others {
+		let _ = RecordTurn(c, "other-\(i)", TurnSample{Unit: "u", Session: "o\(i % 3)", AtMs: int64(1000 + i), Model: "m", Usage: usage}) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return c
+		}
+		i = i + 1
+	}
+	let mut k = 0
+	for k < 3 {
+		let _ = RecordTurn(c, "mine-\(k)", TurnSample{Unit: "u", Session: "mine", AtMs: int64(5000 + k), Model: "m", Usage: usage}) catch {
+		case memory.StoreFailed, memory.InvalidInput:
+			return c
+		}
+		k = k + 1
+	}
+	c
+}
+
+func workOf(c countingStore) (int, int, int) {
+	c.events.Set(0)
+	c.lines.Set(0)
+	let r = ReportFor(c, ScopeSession{Session: "mine"}) catch {
+	case memory.StoreFailed:
+		return (-1, -1, -1)
+	}
+	(c.events.Get(), c.lines.Get(), r.Total.Turns)
+}
+
+// AReportFoldsNoEvents: one session's report reads that session's lines from the projection and folds no ledger event, at a ledger of n other lines and at one of 4n: its work does not grow with the ledger.
+law AReportFoldsNoEvents(seed int) {
+	let n = 4 + ((seed%16)+16)%16
+	let (smallEvents, smallLines, smallTurns) = workOf(ledgerOf(n))
+	let (bigEvents, bigLines, bigTurns) = workOf(ledgerOf(4 * n))
+	smallEvents == 0 && bigEvents == 0 && smallLines == 3 && bigLines == 3 && smallTurns == 3 && bigTurns == 3
 }

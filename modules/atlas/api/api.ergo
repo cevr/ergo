@@ -96,7 +96,7 @@ type Api {
 	// NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound.
 	NoticeAck(input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed,
 
-	// ContextMeter reports what went into and out of the models for Scope (`run`, `unit:<id>` or `session:<id>`), from the ledger: per session and summed, cache breaks and uncached input per hour, the reuse ratio, and the bytes tool results brought in by kind with the five largest. A count a provider did not report is counted apart, never as zero.
+	// ContextMeter reports what went into and out of the models for Scope (`run`, `unit:<id>` or `session:<id>`), from the ledger: per session and summed, cache breaks and uncached input per hour, the reuse ratio, the input-equivalents re-read per unit, compactions, the bytes tool results brought in by kind with the five largest and those spilled, and the share of result bytes whose lines the session had already been delivered. A count a provider did not report is counted apart, never as zero.
 	ContextMeter(input ContextMeterInput) ContextMeterOutput fails memory.InvalidInput | memory.StoreFailed,
 
 	// PoolView queries durable quota pool accounts and active/due holds at NowMs.

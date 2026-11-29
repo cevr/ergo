@@ -536,23 +536,33 @@ type RateUnmeasured { Why string }
 // ContextRate is a measured value or why there is none.
 type ContextRate = RateMeasured | RateUnmeasured
 
-// ToolKindBytes is the tool results of one kind: how many, and their bytes.
+// ToolKindBytes is the tool results of one kind: how many, the bytes delivered and whole, and the delivered bytes whose lines the session had been delivered before.
 type ToolKindBytes {
-	Kind    string,
-	Results int,
-	Bytes   int,
+	Kind        string,
+	Results     int,
+	Bytes       int,
+	FullBytes   int,
+	RepeatBytes int,
 }
 
-// ToolResultBytes is one tool result: its session, the turn it answers, its call, kind and bytes.
+// ToolResultBytes is one tool result: its session, the turn it answers, its call, kind, and bytes delivered and whole.
 type ToolResultBytes {
-	Session string,
-	Turn    int,
-	CallID  string,
-	Kind    string,
-	Bytes   int,
+	Session   string,
+	Turn      int,
+	CallID    string,
+	Kind      string,
+	Bytes     int,
+	FullBytes int,
 }
 
-// ContextUsage is one session's context usage (Session empty for the sum): turns and their span, input cached and uncached, output, cache breaks (past the provider's window, and turns it is unknown at), breaks and uncached input per hour, cached input per 100 uncached, and tool-result bytes by kind with the five largest.
+// UnitReReadView is one unit's input-equivalents re-read: the cached input its turns read again, at the provider's cache-read price.
+type UnitReReadView {
+	Unit   string,
+	Turns  int,
+	ReRead ContextTally,
+}
+
+// ContextUsage is one session's context usage (Session empty for the sum): turns and their span, input cached and uncached, output, the resident context and the input-equivalents re-read, cache breaks (past the provider's window, and turns it is unknown at), breaks and uncached input per hour, cached input per 100 uncached, compactions and the characters they cut, tool-result bytes by kind with the five largest, the bytes spilled, and the share per 1000 of delivered bytes whose lines the session had been delivered before.
 type ContextUsage {
 	Session          string,
 	Turns            int,
@@ -560,19 +570,26 @@ type ContextUsage {
 	Cached           ContextTally,
 	Uncached         ContextTally,
 	Output           ContextTally,
+	Resident         ContextTally,
+	ReRead           ContextTally,
 	CacheBreaks      int,
 	BreaksPastWindow int,
 	CacheUnknown     int,
 	BreaksPerHour    ContextRate,
 	UncachedPerHour  ContextRate,
 	ReusePer100      ContextRate,
+	Compactions      int,
+	CompactedChars   int,
 	ToolBytes        []ToolKindBytes,
 	TopResults       []ToolResultBytes,
+	SpilledBytes     int,
+	RepeatPer1000    ContextRate,
 }
 
-// ContextMeterOutput is a scope's context usage, per session and summed.
+// ContextMeterOutput is a scope's context usage: input-equivalents re-read per unit, usage per session, and summed.
 type ContextMeterOutput {
 	Scope    string,
+	Units    []UnitReReadView,
 	Sessions []ContextUsage,
 	Total    ContextUsage,
 }

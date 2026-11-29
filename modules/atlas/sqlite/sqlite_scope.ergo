@@ -369,5 +369,27 @@ func loadScopeTx(env memory.Envelope) memory.State fails memory.StoreFailed need
 	let s2 = try loadSubagentHandleScopeTx(s1, env.Command)
 	let s3 = try loadWakeAndQuestionScopeTx(s2, env.Command)
 	let s4 = try loadPoolAndLimitScopeTx(s3, env.Command)
-	try loadKernelLeaseBootScopeTx(s4, env.Command)
+	let s5 = try loadKernelLeaseBootScopeTx(s4, env.Command)
+	try loadMeterScopeTx(s5, env.Command)
+}
+
+func meterInputSession(i memory.MeterInput) string {
+	match i {
+	case memory.MeterTurnInput as t:
+		t.Session
+	case memory.MeterToolInput as r:
+		r.Session
+	case memory.MeterCompactionInput as c:
+		c.Session
+	}
+}
+
+func loadMeterScopeTx(s memory.State, cmd memory.Command) memory.State fails memory.StoreFailed needs sql.Tx {
+	match cmd {
+	case memory.CmdRecordMeter as m:
+		let session = meterInputSession(m.Input)
+		memory.State{..s, MeterSessions: s.MeterSessions.Put(session, try queryMeterIndexTx(session))}
+	case _:
+		s
+	}
 }
