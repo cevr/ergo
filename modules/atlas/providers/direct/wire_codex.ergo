@@ -163,6 +163,7 @@ type CodexStreamParser {
 	Completed    bool,
 	StopHint     string,
 	Usage        llm.Usage,
+	Seen         UsageSeen,
 	Failure      option.Option[llm.Failure],
 }
 
@@ -176,6 +177,7 @@ func NewCodexStreamParser() CodexStreamParser {
 		Completed:    false,
 		StopHint:     "completed",
 		Usage:        llm.Usage{Input: 0, Output: 0, CacheRead: 0, CacheWrite: 0},
+		Seen:         noUsageSeen(),
 		Failure:      option.None,
 	}
 }
@@ -448,6 +450,7 @@ func onCodexTerminalResponse(st CodexStreamParser, payload json.Value, incomplet
 		payload
 	}
 	let usage = parseCodexUsage(respVal)
+	let seen = seenCodexUsage(respVal)
 	let statusText = option.GetOr(JSONStringField(respVal, "status"), "")
 	if incomplete || statusText == "incomplete" {
 		let reason = match JSONField(respVal, "incomplete_details") {
@@ -457,11 +460,11 @@ func onCodexTerminalResponse(st CodexStreamParser, payload json.Value, incomplet
 			"incomplete"
 		}
 		if reason == "max_output_tokens" || reason == "content_filter" {
-			return CodexStreamParser{..st, Usage: usage, StopHint: reason, Completed: true}
+			return CodexStreamParser{..st, Usage: usage, Seen: seen, StopHint: reason, Completed: true}
 		}
-		return CodexStreamParser{..st, Usage: usage, Completed: false}
+		return CodexStreamParser{..st, Usage: usage, Seen: seen, Completed: false}
 	}
-	CodexStreamParser{..st, Usage: usage, StopHint: firstNonEmptyString(statusText, "completed"), Completed: true}
+	CodexStreamParser{..st, Usage: usage, Seen: seen, StopHint: firstNonEmptyString(statusText, "completed"), Completed: true}
 }
 
 // FeedCodexSSEEvent applies one parsed SSE event from Codex Responses and emits llm.Delta updates.

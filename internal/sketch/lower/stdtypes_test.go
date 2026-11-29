@@ -19,6 +19,9 @@ import (
 //     ERGO_FALLBACK=off with hostProvides binding io.Console and os.Ambient.
 //  2. Qualified and unqualified spellings resolve to the exact same canonical
 //     *check.TypeName and interoperate seamlessly in the same program.
+//
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdTypesNativeHostEntry(t *testing.T) {
 	src := `import cmp
 import codec

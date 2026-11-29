@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -310,72 +309,41 @@ func parseFileOptions(command string, args []string) (fileOptions, error) {
 	return opts, nil
 }
 
-// defaultTargetFor chooses "." or "./..." when a CLI command omits its path.
+// defaultTargetFor is a command's target when it names no path. test,
+// check, lint, fmt, fix and build run over the workspace the root rule
+// finds from the working folder (workspaceTarget); any other command,
+// and these where no workspace holds the folder, take the folder itself.
 func defaultTargetFor(command string) string {
 	switch command {
-	case "check", "test", "lint":
-		if _, err := os.Stat(sketchfront.WorkFile); err == nil {
-			return "./..."
-		}
-		if _, err := os.Stat(sketchfront.ModFile); err == nil {
-			if !hasDirectErgo(".") || hasAdmittedErgoSubdir(".") {
-				return "./..."
-			}
+	case "check", "test", "lint", "fmt", "fix", "build":
+		if t, ok := workspaceTarget(); ok {
+			return t
 		}
 	}
 	return "."
 }
 
-func hasDirectErgo(dir string) bool {
-	entries, err := os.ReadDir(dir)
+// workspaceTarget is ROOT/... for the workspace the root rule
+// (sketchfront.FindWorkspaceRoot) finds from the working folder
+// (docs/specs/workspace.md, Discovery 4): "./..." when the folder is the
+// root, else the root's absolute path, so a report reads the same from
+// every folder of it. ok is false where no workspace holds the folder.
+func workspaceTarget() (string, bool) {
+	wd, err := os.Getwd()
 	if err != nil {
-		return false
+		return "", false
 	}
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), sourceExtension) {
-			return true
-		}
+	if real, err := filepath.EvalSymlinks(wd); err == nil {
+		wd = real
 	}
-	return false
-}
-
-func hasAdmittedErgoSubdir(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
+	root, ok, err := sketchfront.FindWorkspaceRoot(nil, wd)
+	if err != nil || !ok {
+		return "", false
 	}
-	for _, e := range entries {
-		if !e.IsDir() || !sketchfront.AdmitFolder(e.Name()) {
-			continue
-		}
-		sub := filepath.Join(dir, e.Name())
-		found := false
-		_ = filepath.WalkDir(sub, func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				if p != sub {
-					if !sketchfront.AdmitFolder(d.Name()) {
-						return fs.SkipDir
-					}
-					if _, modErr := os.Stat(filepath.Join(p, sketchfront.ModFile)); modErr == nil {
-						return fs.SkipDir
-					}
-				}
-				return nil
-			}
-			if strings.HasSuffix(d.Name(), sourceExtension) {
-				found = true
-				return fs.SkipAll
-			}
-			return nil
-		})
-		if found {
-			return true
-		}
+	if root == wd {
+		return "./...", true
 	}
-	return false
+	return filepath.Join(root, "..."), true
 }
 
 // fileOptionsOf is parseFileOptions before its refusal is classified.
@@ -773,7 +741,7 @@ func fileOptionsOf(command string, args []string) (fileOptions, error) {
 		// --schedule alone replays: it needs the explored build too.
 		opts.explore = true
 	}
-	if recursivePattern(opts.file) && (command == "check" || command == "test" || command == "lint") {
+	if recursivePattern(opts.file) && (command == "check" || command == "test" || command == "lint" || command == "build") {
 		return opts, nil
 	}
 	if isPackageFolder(opts.file) || isStdTarget(opts.file) && command == "test" {

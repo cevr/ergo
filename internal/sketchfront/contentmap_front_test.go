@@ -101,11 +101,11 @@ func TestFileAssetMapperAndBuildEndToEnd(t *testing.T) {
 	opts := check.Options{MapperCache: store, MapperBuildID: "v1"}
 
 	writeAssetTree(t, dir, map[string]string{
-		"ergo.mod":             "module app\nmap queries/*.sql app/sqlmap.MapQuery schema/*.sql\n",
-		"sqlmap/sqlmap.ergo":   userSQLMapperSrc,
-		"schema/01_users.sql":  "CREATE TABLE users (id INT, name TEXT);\n",
-		"queries/users.sql":    "SELECT id, name FROM users WHERE id = $1;\n",
-		"main.ergo":            "import ./queries/users.sql\n\nfunc main() needs Console {\n\tlet u = users.FindUser(7)\n\tConsole.Println(u.Name)\n}\n",
+		"ergo.mod":            "module app\nmap queries/*.sql app/sqlmap.MapQuery schema/*.sql\n",
+		"sqlmap/sqlmap.ergo":  userSQLMapperSrc,
+		"schema/01_users.sql": "CREATE TABLE users (id INT, name TEXT);\n",
+		"queries/users.sql":   "SELECT id, name FROM users WHERE id = $1;\n",
+		"main.ergo":           "import ./queries/users.sql\n\nfunc main() needs Console {\n\tlet u = users.FindUser(7)\n\tConsole.Println(u.Name)\n}\n",
 	})
 
 	a1, err := CheckDirWithOptions(dir, opts)

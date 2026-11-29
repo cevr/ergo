@@ -130,23 +130,25 @@ func (s *nameScope) isReserved(n string) bool {
 var (
 	// goPackageHelpers are the unexported package-level names and the
 	// imported packages of the emitted file.
-	goPackageHelpers = map[string]bool{
-		"ready": true, "statusError": true, "sliceData": true, "toABI": true, "fromABI": true,
-		"loadMu": true, "loaded": true, "symbols": true,
-		// Word-direct SyscallN fast path and C guard-page hooks (emitgo.go).
-		"wordBuf": true, "wordPool": true, "symAddrs": true, "forceRegisterFunc": true,
-		"cCall0": true, "cCall": true, "boolWord": true,
-		"cGuardIn": true, "cGuardOut": true,
-		// The callbacks (emitgo.go, callbacks): the registry, its lock and
-		// helpers, the token counter and the trampolines' C pointers.
-		"cbMu": true, "cbNext": true, "cbPtr": true, "cbFuncs": true, "cbEntry": true, "cbMake": true, "cbNew": true,
-		"cbToken": true, "cbPut": true, "cbUndo": true, "cbDrop": true, "cbDropOwner": true, "cbOther": true, "cbDropOf": true,
-		// The panic containment, the thread id and the Owner (emitthread.go).
-		"cbPendMu": true, "cbPendN": true, "cbPendOn": true, "cbContain": true, "cbPending": true, "cbPendingHere": true,
-		"cbTake": true, "cbTakeHere": true, "cbThread": true, "ownerJob": true, "ownerServe": true, "ownerRun": true, "ownerHere": true,
-		"strconv": true, "atomic": true, "sync": true, "errors": true, "fmt": true, "runtime": true, "unsafe": true, "purego": true,
-		"os": true, "debug": true, "syscall": true,
-	}
+	goPackageHelpers = lazy[map[string]bool]{make: func() map[string]bool {
+		return map[string]bool{
+			"ready": true, "statusError": true, "sliceData": true, "toABI": true, "fromABI": true,
+			"loadMu": true, "loaded": true, "symbols": true,
+			// Word-direct SyscallN fast path and C guard-page hooks (emitgo.go).
+			"wordBuf": true, "wordPool": true, "symAddrs": true, "forceRegisterFunc": true,
+			"cCall0": true, "cCall": true, "boolWord": true,
+			"cGuardIn": true, "cGuardOut": true,
+			// The callbacks (emitgo.go, callbacks): the registry, its lock and
+			// helpers, the token counter and the trampolines' C pointers.
+			"cbMu": true, "cbNext": true, "cbPtr": true, "cbFuncs": true, "cbEntry": true, "cbMake": true, "cbNew": true,
+			"cbToken": true, "cbPut": true, "cbUndo": true, "cbDrop": true, "cbDropOwner": true, "cbOther": true, "cbDropOf": true,
+			// The panic containment, the thread id and the Owner (emitthread.go).
+			"cbPendMu": true, "cbPendN": true, "cbPendOn": true, "cbContain": true, "cbPending": true, "cbPendingHere": true,
+			"cbTake": true, "cbTakeHere": true, "cbThread": true, "ownerJob": true, "ownerServe": true, "ownerRun": true, "ownerHere": true,
+			"strconv": true, "atomic": true, "sync": true, "errors": true, "fmt": true, "runtime": true, "unsafe": true, "purego": true,
+			"os": true, "debug": true, "syscall": true,
+		}
+	}}
 	// goExported are the exported package-level names that come from no
 	// declaration of the header.
 	goExported = []string{"Status", "Load", "ABIMismatchError", "ErrNotLoaded", "ErrDestroyed", "ErrTooLong",
@@ -155,19 +157,25 @@ var (
 	// goLocals are the locals of a typed function's body (_p, the pending
 	// panic; _pin, the runtime.Pinner; _buf, the pooled wordBuf) and of a
 	// trampoline (_e, the registry entry; _ok, the Go function returned).
-	goLocals = map[string]bool{"err": true, "_r": true, "_e": true, "_p": true, "_ok": true, "_t": true, "_pin": true, "_buf": true}
+	goLocals = lazy[map[string]bool]{make: func() map[string]bool {
+		return map[string]bool{"err": true, "_r": true, "_e": true, "_p": true, "_ok": true, "_t": true, "_pin": true, "_buf": true}
+	}}
 	// goMethods are the methods the emitter gives a struct of the header.
-	goMethods = map[string]bool{"fill": true, "record": true}
+	goMethods = lazy[map[string]bool]{make: func() map[string]bool {
+		return map[string]bool{"fill": true, "record": true}
+	}}
 	// goPredeclared are Go's predeclared identifiers.
-	goPredeclared = map[string]bool{}
+	goPredeclared = lazy[map[string]bool]{make: predeclared}
 )
 
-func init() {
+func predeclared() map[string]bool {
+	m := map[string]bool{}
 	for _, n := range strings.Fields(`bool byte complex64 complex128 error float32 float64 int int8 int16 int32 int64
 		rune string uint uint8 uint16 uint32 uint64 uintptr any comparable true false iota nil append cap clear close
 		complex copy delete imag len make max min new panic print println real recover`) {
-		goPredeclared[n] = true
+		m[n] = true
 	}
+	return m
 }
 
 // hasNumber reports whether n is prefix followed by a decimal number.
@@ -183,7 +191,7 @@ func hasNumber(n, prefix string) bool {
 // An escape must reach a name that is not reserved: every reserved name
 // with "_" appended is free.
 func isGoPackageHelper(n string) bool {
-	return goPackageHelpers[n] || hasNumber(n, "abiW") || hasNumber(n, "abiF32x") || hasNumber(n, "abiF64x") ||
+	return goPackageHelpers.get()[n] || hasNumber(n, "abiW") || hasNumber(n, "abiF32x") || hasNumber(n, "abiF64x") ||
 		hasNumber(n, "cbMap") || hasNumber(n, "cbTramp") || hasNumber(n, "cbKey")
 }
 
@@ -193,7 +201,7 @@ func isGoPackageHelper(n string) bool {
 // _k<i> its token, _s<i> and _h<i> the entry it replaced), or an argument
 // _a<i> and a Go result _v<i> of a trampoline.
 func isGoLocal(n string) bool {
-	if goLocals[n] {
+	if goLocals.get()[n] {
 		return true
 	}
 	for _, p := range []string{"_o", "_i", "_c", "_k", "_s", "_h", "_a", "_v", "_u", "_out", "_g"} {
@@ -205,7 +213,7 @@ func isGoLocal(n string) bool {
 }
 
 // isGoWord reports whether n is a Go keyword or a predeclared identifier.
-func isGoWord(n string) bool { return goKeywords[n] || goPredeclared[n] || n == "_" }
+func isGoWord(n string) bool { return goKeywords.get()[n] || goPredeclared.get()[n] || n == "_" }
 
 // goPackageScope is the scope of the package-level names of the Go package.
 func goPackageScope() *nameScope {
@@ -224,7 +232,7 @@ func goFuncScope(pkg *nameScope) *nameScope {
 
 // goStructScope is the scope of the fields and methods of one struct.
 func goStructScope() *nameScope {
-	return newNameScope(nil, "Go name", func(n string) bool { return isGoWord(n) || goMethods[n] })
+	return newNameScope(nil, "Go name", func(n string) bool { return isGoWord(n) || goMethods.get()[n] })
 }
 
 // The Ergo text has two scopes that can collide: the package (the import,

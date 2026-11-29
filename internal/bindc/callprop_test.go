@@ -99,7 +99,7 @@ func (t *pType) goType(pkg string) string {
 		}
 		return pkg + "." + goCamel(strings.TrimPrefix(t.st.c, "g_"))
 	}
-	return goScalar[t.scalar]
+	return goScalar.get()[t.scalar]
 }
 
 // goLit is the Go literal of a value of type t whose leaves, in order, are

@@ -133,7 +133,11 @@ func runEditedKillers(cfg Config, base string, dryRun bool, selectRE, ergoFlag s
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 
-	ergoBin := resolveErgoBinary(cfg.Root, ergoFlag, noNativeErgo)
+	ergoBin, err := resolveErgoBinary(ctx, cfg.Root, cfg.Work, ergoFlag, noNativeErgo, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "mutants: %v\n", err)
+		return 2
+	}
 	var delJobs []Job
 	goJudge := jobs
 	if ergoBin != "" {

@@ -1,4 +1,5 @@
 import exec
+import fleet/local
 import fs
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
@@ -8,16 +9,73 @@ import io
 import os
 import strings
 
+// node starts this executable as a node with args, its standard output
+// read by the caller.
+func node(args []string) exec.Running fails os.Exit needs os.Ambient {
+	let exe = os.NewHost().Executable() catch {
+	case os.NoDir:
+		return fail("cannot find its own executable")
+	}
+	exec.NewHost().Start(exec.New(exe, args), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return fail("cannot start a node")
+	}
+}
+
+// readBack installs the chain of the record's epoch in the store at dir
+// as a database of its own, in the folder check, and prints the rows it
+// reads there.
+func readBack(files fs.Host, dir string) []string fails os.Exit needs io.Console | go.Foreign {
+	let store = file.New(files, dir, 10s)
+	let cell = try cellC()
+	with context { owner.Ownership: bucket.New(store) } {
+		let state = report(cell) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		local.Install(files, "check", state) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let db = local.Open(files, "check") catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		let (rows, ok) = local.Rows(db) catch {
+		case local.Failed as f:
+			return broken(f)
+		}
+		local.Close(db)
+		io.Console.Println("read back: \(rows.Len()) rows (\(joined(rows))), integrity \(if ok { "ok" } else { "broken" })")
+		rows
+	}
+}
+
+func report(cell owner.Cell) owner.State fails objstore.Unavailable needs owner.Ownership | io.Console {
+	let epoch = match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		0
+	case owner.Present as p:
+		io.Console.Println("record: c is \(p.Record.Owner)'s at epoch \(p.Record.Epoch)")
+		p.Record.Epoch
+	}
+	let state = try owner.Chain(cell, epoch)
+	io.Console.Println("chain of epoch \(epoch): \(joined(state.Ids))")
+	io.Console.Println("superseded prefix e1 holds: \(idsOf((try owner.Ownership.Prefix(cell, 1)).Segs))")
+	state
+}
+
 // takeover is the case of two node processes on the file store in dir:
 //   - A serves c at epoch 1, acknowledges a1 and a2, and is killed with
 //     SIGKILL while it holds c. The signal goes to the group of the one
 //     process this started;
 //   - B waits out A's lease, takes c over at epoch 2 with a1 and a2 in its
-//     base, and acknowledges b1 and b2;
-//   - A restarts with its old session. Its write a3 lands in the epoch 1
-//     prefix, which B's base superseded, and is never acknowledged;
-//   - every acknowledged write reads back in the chain of the record's
-//     epoch.
+//     base and its database, and acknowledges b1 and b2;
+//   - A restarts with its old session and database. Its write a3 lands in
+//     the epoch 1 prefix, which B's base superseded, and is never
+//     acknowledged;
+//   - every acknowledged write reads back from the chain of the record's
+//     epoch, installed as a database.
 // It waits only on events: a line on a node's standard output, or its
 // exit.
 //
@@ -28,21 +86,8 @@ import strings
 // another process sees the file store as a second node does: through the
 // kernel's lock and the files, not through a shared memory. The harness
 // runs the case under its memory limit, which the node processes inherit.
-func takeover(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console {
-	let exe = os.NewHost().Executable() catch {
-	case os.NoDir:
-		return fail("cannot find its own executable")
-	}
-	let host = exec.NewHost()
-	let streams = exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}
-	let start = func(args []string) exec.Running fails os.Exit {
-		host.Start(exec.New(exe, args), streams) catch {
-		case exec.NotFound, exec.Denied, exec.Failed:
-			return fail("cannot start a node")
-		}
-	}
-
-	let a = try start([]string{"serve", dir, "a", "a.session", "hold", "a1", "a2"})
+func takeover(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let a = try node([]string{"serve", dir, "a", "a", "hold", "a1", "a2"})
 	for l in a.Lines() {
 		io.Console.Println("a: " + l.Text)
 		if strings.HasPrefix(l.Text, "acked a2") {
@@ -52,46 +97,26 @@ func takeover(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Con
 	let killed = a.Stop()
 	io.Console.Println("a: killed with SIGKILL (status \(killed))")
 
-	let b = try start([]string{"serve", dir, "b", "b.session", "exit", "b1", "b2"})
+	let b = try node([]string{"serve", dir, "b", "b", "exit", "b1", "b2"})
 	for l in b.Lines() {
 		io.Console.Println("b: " + l.Text)
 	}
 	io.Console.Println("b: exited \(b.Wait())")
 
-	let stale = try start([]string{"resume", dir, "a.session", "a3"})
+	let stale = try node([]string{"resume", dir, "a.session", "a3"})
 	for l in stale.Lines() {
 		io.Console.Println("a: " + l.Text)
 	}
 	io.Console.Println("a: exited \(stale.Wait())")
 
-	let store = file.New(files, dir, 10s)
-	let cell = try cellC()
-	with context { owner.Ownership: bucket.New(store) } {
-		let report = func() fails objstore.Unavailable needs owner.Ownership | io.Console {
-			let rec = try owner.Ownership.Record(cell)
-			let epoch = match rec {
-			case owner.Absent:
-				0
-			case owner.Present as p:
-				io.Console.Println("record: c is \(p.Record.Owner)'s at epoch \(p.Record.Epoch)")
-				p.Record.Epoch
+	let rows = try readBack(files, dir)
+	let mut back = 0
+	for id in []string{"a1", "a2", "b1", "b2"} {
+		for r in rows {
+			if r == id {
+				back = back + 1
 			}
-			let chain = try owner.Chain(cell, epoch)
-			io.Console.Println("chain of epoch \(epoch): \(ids(chain))")
-			io.Console.Println("superseded prefix e1 holds: \(ids((try owner.Ownership.Prefix(cell, 1)).Segs))")
-			let mut back = 0
-			for id in []string{"a1", "a2", "b1", "b2"} {
-				for w in chain {
-					if w.Id == id && w.Bytes == "bytes of "+id {
-						back = back + 1
-					}
-				}
-			}
-			io.Console.Println("acknowledged writes read back: \(back) of 4")
-		}
-		report() catch {
-		case objstore.Unavailable as u:
-			return unavailable(u)
 		}
 	}
+	io.Console.Println("acknowledged writes read back: \(back) of 4")
 }

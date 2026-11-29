@@ -382,6 +382,31 @@ Decided: until `NB-7`, the Stage-0 Go route is the differential oracle of the na
 - **A known Stage-0 fault** is a listed divergence with its reason, in a sites file written by the tool (as `check_agree.sites`); nothing is skipped silently and the list may only shrink.
 - **What replaces it.** `NB-7` deletes Go only at a head where this differential is green over the whole corpus. From then the oracles are `compiler/eval` for pure code; the cross-tier agreement suites (eval, Dev tier, Release tier, `wasm32`: independent lowerings of one IR); agreement of the same suites across `linux/amd64`, `linux/arm64` and `darwin/arm64` (the portability the Go compiler gave); and, for effectful and concurrent behaviour, the std law suites, the explored models and schedule replay.
 
+### The IR contract: the IR file and its head
+
+Owner direction through the orchestrator, 2026-11-29 (NB-4, route B): the native route reads the IR file the Go IR builder writes (`ergoir.json`, one per package) as well as the IR `compiler/lower` builds, so a program the self-hosted lowering does not reach yet ("with context", capability calls through a provider) still has a native build. The file stays self-describing: its functions' bodies, and an additive `head` object that says what those bodies name. The Go compiler's IR decoder ignores the head, and the Go text and the plans stay byte for byte what they were (the Go files' digest line keys the IR without its head).
+
+- **Writer:** `internal/sketch/lower/ir_head.go`, from the package's emitted Go files and the builder's own records.
+- **Reader:** `compiler/ir` (`read.ergo`: `Read`; `head.ergo`: `ReadHead`, `ReadProgram`, `WriteHead`). The laws `ReadUndoesWrite` and `HeadRoundTrips` are its encode/decode laws.
+- **Coverage:** the builder-agreement test (`TestCompilerIRAgreesWithBuilder`) holds the head of every IR file over the corpus to agree with the functions it reaches: a signature for each function and each body it adds; every local a body names is within its signature's receiver, parameters and locals; a call of a signed function passes one argument per parameter; every type a signature names is built in, declared, a type parameter or import-qualified; and the entry takes a pointer to its environment, returns an error exactly when it fails, and its environment holds the task in the field the head names.
+- **What the head holds:**
+  - `imports`: the Go files' imports.
+  - `types`: each declared type, as a struct (`fields`), an interface (`methods`), an alias or a defined type (`of`), with a generic type's `params`.
+  - `funcs`: each function's signature, a method named `T.M` with its `recv`, a generic function with its `tparams`. A body's formal slots are its receiver's and its parameters', in that order; the IR wire has no formals.
+  - `vars`: the typed package variables.
+  - `bodies`: the IR of functions the Go text writes and the IR has no body for. Today these are an operation adapter's forwarding methods, written only when the forward is a return or a plain call of a non-generic, environment-free function. Any other adapter has no body, and the native route refuses it.
+  - `task`: the running task's role: its type, the environment's field that holds it, and the method that polls it (an interruption point).
+  - `entry`: in the package that holds Go's `main`: the function `main` calls, the environment type it passes, whether it returns the program's failure, and the capabilities the host provides.
+- **No recognition by names:** a reader learns what a thing is only from the head (the task's poll, an alias the `assert` names). It never compares Go-mangled names.
+- **How source reaches a native binary on this route:** `ergo build -work -o BIN DIR` runs the Go front, inside the `ergo` process, and prints `WORK=` (the module directory that holds `ergoir.json`). Then `nativeagree ir -o OUT NAME=PATH` lowers the file with `compiler/nativelower.BuildIR`, and `nativeagree link` links it with `compiler/nativert`. No new flag is involved.
+- **What the native route does with it:**
+  - It allocates the zeroed environment the entry names on `main`'s stack and passes its address.
+  - The task is a record of no words, and its poll is a function that does no work. One task runs, and nothing interrupts it until NB-5's scheduler.
+  - An interface method call is a compare chain of type words over the package's methods of that name (`compiler/nativelower/dispatch.ergo`).
+  - A reference-counted value read through a pointer is duplicated. A store through a pointer drops the value it replaces and moves the new one in. A slot whose address goes further than the ops that read and write through it is memory the frame owns. It starts zeroed and is dropped when the function returns.
+  - The frame's addresses stay in the frame. A function literal does not capture its context's capabilities, because its row is checked at its call. A task started inside `with` is not lowered. The environment's address therefore never needs to outlive its `with`. `Escaped` (`compiler/nativelower/escape.ergo`) proves this for each program, by a summary per function iterated to a fixpoint. A frame address that reaches a result, a global, a slice, a closure, an interface or closure call, a call outside the package, or a store through a pointer that is not the frame's is refused (`escape stack address`) with the construct's name. It is never lowered as a pointer that can dangle.
+  - The IR file carries a constant as its decimal text (`"v":"5000000000"`), never as a JSON number. Every JSON number in it is an id, an offset, a count, the version or a signed 32-bit field, so the reader holds each as 32 bits and refuses one outside them.
+
 ---
 
 ## Stage-0 -> Stage-1 -> Stage-2 Bootstrap & Go Deletion Criteria

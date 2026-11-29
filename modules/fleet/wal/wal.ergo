@@ -1,0 +1,454 @@
+// Package wal reads the tail of a SQLite database's write-ahead log: the
+// pages each commit wrote, which a fleet node ships as its write's
+// segment (package owner).
+//
+// The log, as sqlite.org/fileformat2.html#walformat and walformat.html
+// give it: a file path-wal of a 32-byte header (magic, version, page
+// size, checkpoint sequence, the two salts, a checksum), then frames,
+// each a 24-byte header (page number, the database's size in pages after
+// the commit on a commit frame and 0 on the others, the salts, a
+// checksum) and the page; and an index, path-shm, whose header holds
+// mxFrame, the last frame of the last commit, as SQLite's own readers
+// take it. Tail reads that header, then the frames past its cursor up to
+// mxFrame, once: it checksums nothing (the checksums are for SQLite's
+// recovery, which rebuilds the index after a crash), reads no frame it
+// read before, and copies the new frames' bytes once, so a committed page
+// costs one copy and the page set its encoding (TailCopiesEachFrameOnce).
+//
+// The restart rule. SQLite restarts the log (new salts, frames from the
+// first again) only when a writer begins and every frame of the log is
+// already in the database file, which only a checkpoint puts there. A
+// checkpoint of a frame not yet shipped would move its page out of reach,
+// so a node runs none (wal_autocheckpoint 0, examples/fleet/local) except
+// after a put's answer, when the log is past its size (Shipped): then its
+// cursor is the log at Frame -1, saved before the checkpoint runs, and the
+// next tail reads from the first frame of that log or of the one life
+// after it. Any other log has restarted past frames this node never
+// shipped: that is Restarted, never a read from the new log's start
+// (TailRefusesARestartPastItsCursor).
+//
+// What is shipped is pages, not frames: the restorer writes a database
+// file, page by page, and a frame's salts and checksums belong to one
+// log's life, which ends with its node.
+
+import fs
+import github.com/cevr/ergo/modules/fleet/owner
+import option
+import slices
+import strings
+
+// Cursor is where the last shipped tail ended in the log: the log's salts
+// and the last frame read. Start is the cursor of a database's first log,
+// not read yet; Frame -1 is the cursor of a log whose every frame is
+// shipped and that the node checkpoints (Shipped).
+type Cursor { Salt1 int, Salt2 int, Frame int }
+
+// Start is the cursor of a database with no log yet: it matches the first
+// log, which it reads from its first frame.
+func Start() Cursor { Cursor{Salt1: -1, Salt2: -1, Frame: 0} }
+
+// Tailed is a tail: the pages of its commits, encoded as a write's Bytes
+// are (owner.EncodePages), the frames it read and the bytes it copied out
+// of the log.
+type Tailed { Pages string, Frames int, Copied int }
+
+// NoCommit is a log with no commit past the cursor: the commit the caller
+// took the tail of wrote nothing to it.
+type NoCommit { Path string }
+
+// BadLog is a file that is not a write-ahead log or index SQLite wrote.
+type BadLog { Path string, Reason string }
+
+// Restarted is a log that restarted past its cursor: SQLite checkpointed
+// frames the node had not shipped, and the log's new life cannot give
+// them.
+type Restarted { Path string }
+
+let header = 32
+let frameHeader = 24
+let indexHeader = 48
+let magicLittle = 0x377f0682
+let magicBig = 0x377f0683
+
+func be(t string, at int) int {
+	int(t[at])<<24 | int(t[at+1])<<16 | int(t[at+2])<<8 | int(t[at+3])
+}
+
+func beText(t fs.Text, at int) int {
+	int(t[at])<<24 | int(t[at+1])<<16 | int(t[at+2])<<8 | int(t[at+3])
+}
+
+func leText(t fs.Text, at int) int {
+	int(t[at+3])<<24 | int(t[at+2])<<16 | int(t[at+1])<<8 | int(t[at])
+}
+
+// Shipped is the cursor a node keeps once the bucket holds the tail up to
+// end, and whether it checkpoints now: past every frames, the cursor is
+// end's log at Frame -1, which the node saves before it checkpoints (the
+// restart rule): the next tail reads from the first frame of that log, if
+// the checkpoint did not run, or of the one life after it, whose salt1 is
+// one more (SQLite's walRestartHdr), if it did.
+func Shipped(end Cursor, every int) (Cursor, bool) {
+	if end.Frame >= every {
+		return (Cursor{..end, Frame: -1}, true)
+	}
+	(end, false)
+}
+
+// MapIndex maps the index of the database at path (its file path-shm),
+// for the life of the database's connection: the mapping is shared, so
+// it sees each commit's header, and a node maps it once, not per tail.
+func MapIndex(files fs.Host, path string) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed {
+	try fs.MapFile(files, path+"-shm")
+}
+
+// Tail is the tail past c of the log of the database at path, read by its
+// index (MapIndex), the newest of each page kept, and the cursor after its
+// last commit.
+func Tail(files fs.Host, path string, index fs.Text, c Cursor) (Tailed, Cursor) fails NoCommit | BadLog | Restarted | fs.NotFound | fs.Denied | fs.Failed {
+	let log = try fs.MapFile(files, path+"-wal")
+	let out = tailOf(log.Text(), index, path, c) catch {
+	case NoCommit as e:
+		log.Close()
+		return e
+	case BadLog as e:
+		log.Close()
+		return e
+	case Restarted as e:
+		log.Close()
+		return e
+	}
+	log.Close()
+	out
+}
+
+// follows is whether log is the life of the log c was taken in, or, for a
+// checkpointed cursor (Frame -1), the one life after it.
+func follows(log fs.Text, c Cursor) bool {
+	if log.Len() < header {
+		return false
+	}
+	let s1 = beText(log, 16)
+	let s2 = beText(log, 20)
+	if s1 == c.Salt1 && s2 == c.Salt2 {
+		return true
+	}
+	c.Frame < 0 && s1 == (c.Salt1+1)&0xFFFFFFFF
+}
+
+// tailOf is Tail of the log's and the index's texts.
+func tailOf(log fs.Text, index fs.Text, path string, c Cursor) (Tailed, Cursor) fails NoCommit | BadLog | Restarted {
+	let first = c.Salt1 == -1 && c.Salt2 == -1 && c.Frame == 0
+	if !first && !follows(log, c) {
+		return Restarted{Path: path + "-wal"}
+	}
+	if index.Len() < 2*indexHeader || index[0:indexHeader] != index[indexHeader:2*indexHeader] || index[12] != byte(1) {
+		return BadLog{Path: path + "-shm", Reason: "no settled index header"}
+	}
+	if log.Len() < header {
+		return BadLog{Path: path + "-wal", Reason: "shorter than its header"}
+	}
+	let magic = beText(log, 0)
+	if magic != magicLittle && magic != magicBig {
+		return BadLog{Path: path + "-wal", Reason: "no log magic"}
+	}
+	if log[16:24] != index[32:40] {
+		return BadLog{Path: path + "-shm", Reason: "the index's salts are not the log's"}
+	}
+	let size = beText(log, 8)
+	let salt1 = beText(log, 16)
+	let salt2 = beText(log, 20)
+	let last = leText(index, 16)
+	let from = if c.Frame < 0 { 0 } else { c.Frame }
+	if last < from {
+		return BadLog{Path: path + "-shm", Reason: "its last frame \(last) is before the cursor's \(from)"}
+	}
+	if last == from {
+		return NoCommit{Path: path + "-wal"}
+	}
+	let step = frameHeader + size
+	let start = header + from*step
+	let end = header + last*step
+	if log.Len() < end {
+		return BadLog{Path: path + "-wal", Reason: "shorter than its index's last frame \(last)"}
+	}
+	let span = fs.Clone(log[start:end])
+	let count = be(span, (last-from-1)*step+4)
+	if count == 0 {
+		return BadLog{Path: path + "-wal", Reason: "its last frame \(last) ends no commit"}
+	}
+	let mut newest = Map[int, int]{}
+	let mut at = 0
+	for at < span.Len() {
+		if be(span, at+8) != salt1 || be(span, at+12) != salt2 {
+			return BadLog{Path: path + "-wal", Reason: "a frame before the last has another log's salts"}
+		}
+		newest = newest.Put(be(span, at), at+frameHeader)
+		at = at + step
+	}
+	let mut nos = []int{}
+	for no, _ in newest {
+		if no <= count {
+			nos = nos.Append(no)
+		}
+	}
+	let mut list = []owner.Page{}
+	for no in slices.Sort(nos) {
+		match newest.Get(no) {
+		case option.Some{page}:
+			list = list.Append(owner.Page{No: no, Bytes: span[page : page+size]})
+		case option.None:
+		}
+	}
+	let pages = owner.EncodePages(owner.Pages{Size: size, Count: count, List: list})
+	(Tailed{Pages: pages, Frames: last - from, Copied: span.Len()}, Cursor{Salt1: salt1, Salt2: salt2, Frame: last})
+}
+
+// TailShipsEveryCommitAcrossRestarts: a node that takes each commit's
+// tail from its shipped cursor, dies between some commit and its put (and
+// takes the next tail from the cursor it shipped last), and checkpoints
+// only as Shipped says, ships pages whose fold is the database, over runs
+// whose log restarts at least three times. Each frame is read once, in
+// the one tail past it, and copied once (TailCopiesEachFrameOnce, the
+// counted guard: frames read and bytes copied per committed page).
+law TailShipsEveryCommitAcrossRestarts(count int, crashes []int, draws []int) {
+	let n = 30 + (count%30+30)%30
+	let size = 64
+	let mut r = refNew(size)
+	let mut c = Start()
+	let mut sets = []string{}
+	let mut read = 0
+	for i in 0..n {
+		r = refCommit(r, i, draws)
+		if i+1 < n && i < crashes.Len() && crashes[i]%3 == 0 {
+			continue
+		}
+		let (t, end) = refTail(r, c) catch {
+		case NoCommit, BadLog, Restarted:
+			return false
+		}
+		always t.Copied == t.Frames*(frameHeader+size)
+		read = read + t.Frames
+		sets = sets.Append(t.Pages)
+		let (next, due) = Shipped(end, 8)
+		c = next
+		if due {
+			r = refCheckpoint(r, true)
+		}
+	}
+	let folded = owner.Fold(owner.NoPages(), sets) catch {
+	case owner.BadPages:
+		return false
+	}
+	sometimes r.Restarts >= 5
+	r.Restarts >= 3 && read == r.Written && folded == refPages(r)
+}
+
+// refFrame is a frame of the log file: its page, the database's size on a
+// commit frame (0 on the others), and the salts it was written under.
+type refFrame { No int, Bytes string, Commit int, Salt1 int, Salt2 int }
+
+// ref is the database: its file (db, Count pages of Size bytes), the log
+// file's frames (a restart writes from the first again, and the frames
+// of the older life past the new ones stay in the file), the index's
+// last frame and backfill (the frames a checkpoint put in the file), the
+// log's salts, the restarts, and every frame written.
+type ref {
+	Size     int,
+	Count    int,
+	Db       Map[int, string],
+	Frames   []refFrame,
+	Last     int,
+	Backfill int,
+	Salt1    int,
+	Salt2    int,
+	Restarts int,
+	Written  int,
+}
+
+func refNew(size int) ref {
+	ref{Size: size, Count: 1, Db: Map[int, string]{}, Frames: []refFrame{}, Last: 0, Backfill: 0, Salt1: 7, Salt2: 1234567, Restarts: 0, Written: 0}
+}
+
+func restarted(r ref) ref {
+	ref{..r, Last: 0, Backfill: 0, Salt1: (r.Salt1 + 1) & 0xFFFFFFFF, Salt2: (r.Salt2*1103515245 + 12345) & 0x7FFFFFFF, Restarts: r.Restarts + 1}
+}
+
+// refCommit is the commit numbered i of the run's draws: page 1 and up to
+// three more, one of them past the end when the draw grows the database.
+// A writer that finds every frame of the log in the file restarts it
+// first, as SQLite's does.
+func refCommit(r ref, i int, draws []int) ref {
+	let start = if r.Last > 0 && r.Backfill == r.Last { restarted(r) } else { r }
+	let d = if i < draws.Len() { (draws[i]%997 + 997) % 997 } else { i * 31 }
+	let count = if d%4 == 0 { start.Count + 1 } else { start.Count }
+	let mut nos = []int{1}
+	for k in 0..d%4 {
+		let no = 2 + (d+k*13)%count
+		if no <= count && !slices.Contains(nos, no) {
+			nos = nos.Append(no)
+		}
+	}
+	if count > start.Count && !slices.Contains(nos, count) {
+		nos = nos.Append(count)
+	}
+	let mut frames = start.Frames
+	let mut last = start.Last
+	for j, no in nos {
+		let f = refFrame{
+			No:     no,
+			Bytes:  strings.Repeat(strings.FromBytes([]byte{byte(65 + (i+no)%26)}), start.Size),
+			Commit: if j+1 == nos.Len() { count } else { 0 },
+			Salt1:  start.Salt1,
+			Salt2:  start.Salt2,
+		}
+		frames = if last < frames.Len() { replaced(frames, last, f) } else { frames.Append(f) }
+		last = last + 1
+	}
+	ref{..start, Count: count, Frames: frames, Last: last, Written: start.Written + nos.Len()}
+}
+
+func replaced(fs []refFrame, at int, f refFrame) []refFrame {
+	let mut out = []refFrame{}
+	for i, x in fs {
+		out = out.Append(if i == at { f } else { x })
+	}
+	out
+}
+
+// refPages is the database as a reader sees it: the file with the log's
+// frames up to the last laid over it.
+func refPages(r ref) owner.Pages {
+	let mut at = r.Db
+	for i in 0..r.Last {
+		at = at.Put(r.Frames[i].No, r.Frames[i].Bytes)
+	}
+	let mut list = []owner.Page{}
+	for no in 1..r.Count+1 {
+		list = list.Append(owner.Page{No: no, Bytes: option.MapOr(at.Get(no), "", func(s string) string { s })})
+	}
+	owner.Pages{Size: r.Size, Count: r.Count, List: list}
+}
+
+// refCheckpoint puts every frame in the file, as a checkpoint does; with
+// truncate the log is emptied too, as the node's TRUNCATE checkpoint
+// does, and the next commit writes it under new salts.
+func refCheckpoint(r ref, truncate bool) ref {
+	let p = refPages(r)
+	let mut db = Map[int, string]{}
+	for pg in p.List {
+		db = db.Put(pg.No, pg.Bytes)
+	}
+	let done = ref{..r, Db: db, Backfill: r.Last}
+	if truncate {
+		return ref{..restarted(done), Frames: []refFrame{}}
+	}
+	done
+}
+
+func put32(b mut strings.Builder, n int, big bool) {
+	if big {
+		b.WriteByte(byte(n >> 24))
+		b.WriteByte(byte(n >> 16))
+		b.WriteByte(byte(n >> 8))
+		b.WriteByte(byte(n))
+		return
+	}
+	b.WriteByte(byte(n))
+	b.WriteByte(byte(n >> 8))
+	b.WriteByte(byte(n >> 16))
+	b.WriteByte(byte(n >> 24))
+}
+
+// refLog is the log file: empty after a truncate, else its header and its
+// frames, the checksums left 0 (Tail reads none).
+func refLog(r ref) string {
+	if r.Frames.Len() == 0 {
+		return ""
+	}
+	let mut b = strings.NewBuilder()
+	for n in []int{magicLittle, 3007000, r.Size, 0, r.Salt1, r.Salt2, 0, 0} {
+		put32(&b, n, true)
+	}
+	for f in r.Frames {
+		for n in []int{f.No, f.Commit, f.Salt1, f.Salt2, 0, 0} {
+			put32(&b, n, true)
+		}
+		b.WriteString(f.Bytes)
+	}
+	b.String()
+}
+
+// refIndex is the index file's header, twice, as SQLite writes it: its
+// numbers in the host's order (little-endian here), the salts as the
+// log's header holds them.
+func refIndex(r ref) string {
+	let mut b = strings.NewBuilder()
+	for _ in 0..2 {
+		put32(&b, 3007000, false)
+		put32(&b, 0, false)
+		put32(&b, 0, false)
+		b.WriteByte(byte(1))
+		b.WriteByte(byte(0))
+		b.WriteByte(byte(r.Size))
+		b.WriteByte(byte(r.Size >> 8))
+		put32(&b, r.Last, false)
+		put32(&b, r.Count, false)
+		put32(&b, 0, false)
+		put32(&b, 0, false)
+		put32(&b, r.Salt1, true)
+		put32(&b, r.Salt2, true)
+		put32(&b, 0, false)
+		put32(&b, 0, false)
+	}
+	b.String()
+}
+
+// refTail is Tail of the reference's files.
+func refTail(r ref, c Cursor) (Tailed, Cursor) fails NoCommit | BadLog | Restarted {
+	let log = fs.MapText(refLog(r))
+	let index = fs.MapText(refIndex(r))
+	try tailOf(log.Text(), index.Text(), "ref", c)
+}
+
+// TailRefusesARestartPastItsCursor: when a checkpoint runs while a commit
+// is not shipped (SQLite's own, at the commit) and the next writer
+// restarts the log, the tail past the shipped cursor is Restarted, never
+// the new log's frames alone, which would leave the unshipped commit's
+// pages out of the bucket.
+law TailRefusesARestartPastItsCursor(draws []int) {
+	let r1 = refCommit(refNew(64), 0, draws)
+	let (_, shipped) = refTail(r1, Start()) catch {
+	case NoCommit, BadLog, Restarted:
+		return false
+	}
+	let r2 = refCheckpoint(refCommit(r1, 1, draws), false)
+	let r3 = refCommit(r2, 2, draws)
+	let refused = refuses(r3, shipped) && r3.Restarts == 1
+	// From a checkpointed cursor: the one life after it reads, a second
+	// restart (a checkpoint of its unshipped commit) is Restarted.
+	let (kept, _) = Shipped(shipped, 0)
+	let r4 = refCommit(refCheckpoint(r1, true), 1, draws)
+	let next = reads(r4, kept)
+	let r5 = refCommit(refCheckpoint(r4, false), 2, draws)
+	let twice = refuses(r5, kept) && r5.Restarts == 2
+	refused && next && twice
+}
+
+func refuses(r ref, c Cursor) bool {
+	let _ = refTail(r, c) catch {
+	case Restarted:
+		return true
+	case NoCommit, BadLog:
+		return false
+	}
+	false
+}
+
+func reads(r ref, c Cursor) bool {
+	let _ = refTail(r, c) catch {
+	case NoCommit, BadLog, Restarted:
+		return false
+	}
+	true
+}

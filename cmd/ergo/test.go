@@ -18,6 +18,7 @@ import (
 	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/sketch/build"
 	"ergo.local/prototype/internal/sketch/lawcache"
+	"ergo.local/prototype/internal/sketch/std"
 	"ergo.local/prototype/internal/sketchfront"
 	"ergo.local/prototype/internal/stage"
 	"ergo.local/prototype/runtime/rt"
@@ -519,8 +520,8 @@ func writeLedger(opts fileOptions, l loaded) error {
 }
 
 func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
-	if isStdTarget(opts.file) {
-		return nil // std's ledger is compiled in (stdTestPackage)
+	if isStdTarget(opts.file) || stdSource(l) {
+		return nil // std's ledger is compiled in (stdTestPackage), written by scripts/stdlaws
 	}
 	root, err := build.DefaultRoot()
 	if err != nil {
@@ -561,6 +562,15 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 	return err
 }
 
+// stdSource reports a program loaded from std's own source folder (a
+// package folder under internal/sketch/std): its module's ergo.laws is
+// std's ledger, which scripts/stdlaws writes whole from a fresh run of
+// every std law and fact guard (TestStdLedgerFresh holds it), so ergo
+// test, which sees one package, writes none of it.
+func stdSource(l loaded) bool {
+	return l.analysis.ModuleOf(l.analysis.Root()) == std.Module
+}
+
 // shadowLines reads the test program's standard error for the rewrite
 // shadows' refutation lines (sketchfront.ParseShadowLine).
 type shadowLines struct {
@@ -594,7 +604,7 @@ func writeRefutations(opts fileOptions, l loaded, refs []sketchfront.ShadowRefut
 }
 
 func writeRefutationsIO(opts fileOptions, l loaded, refs []sketchfront.ShadowRefutation, errW io.Writer) error {
-	if isStdTarget(opts.file) {
+	if isStdTarget(opts.file) || stdSource(l) {
 		// A std rewrite law's refutation is a failed run, its line on
 		// stdout; no ergo.laws of std's is written.
 		return nil

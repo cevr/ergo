@@ -1,0 +1,258 @@
+import cmp
+import github.com/cevr/ergo/modules/atlas/adapter
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import http
+import json
+import llm
+import option
+import slices
+import strings
+
+// CachePolicy is how an adapter asks its provider to cache a request's stable prefix: how many cache breakpoints it places and the ttl each asks for.
+type CachePolicy { Breakpoints int, TTL string }
+
+// AnthropicCachePolicy is the Anthropic adapter's prompt-cache policy: four breakpoints (the most the Messages API allows), each a 5-minute ephemeral cache. They go, in this order of priority, at the end of the conversation, at the end of the conversation the previous turn sent, after the system prompt, and after the last tool, so each turn writes the prefix the next one reads.
+func AnthropicCachePolicy() CachePolicy { CachePolicy{Breakpoints: 4, TTL: "5m"} }
+
+// CanonicalTools is ts in the order a cached prefix needs, by name: the order its caller registered them in (a map's, a registry's) may differ from turn to turn, and the bytes before a breakpoint may not.
+func CanonicalTools(ts []llm.ToolSpec) []llm.ToolSpec {
+	slices.SortFunc(ts, func(a llm.ToolSpec, b llm.ToolSpec) int { cmp.Compare(a.Name, b.Name) })
+}
+
+func cacheControl(ttl string) json.Value {
+	let mut members = []json.Member{json.Member{Key: "type", Value: JSONString("ephemeral")}}
+	if ttl != "5m" {
+		members = members.Append(json.Member{Key: "ttl", Value: JSONString(ttl)})
+	}
+	JSONObject(members)
+}
+
+func marked(block json.Value, ttl string) json.Value {
+	match block {
+	case json.Object as o:
+		json.Object{Members: o.Members.Append(json.Member{Key: "cache_control", Value: cacheControl(ttl)})}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		block
+	}
+}
+
+func markLastItem(items []json.Value, ttl string) []json.Value {
+	if items.Len() == 0 {
+		return items
+	}
+	let out = items.Slice(0, items.Len()-1)
+	out.Append(marked(items[items.Len()-1], ttl))
+}
+
+func markMessage(msg json.Value, ttl string) json.Value {
+	match msg {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for _, m in o.Members {
+			if m.Key == "content" {
+				match m.Value {
+				case json.Array as a:
+					members = members.Append(json.Member{Key: "content", Value: JSONArray(markLastItem(a.Items, ttl))})
+				case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+					members = members.Append(m)
+				}
+			} else {
+				members = members.Append(m)
+			}
+		}
+		json.Object{Members: members}
+	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		msg
+	}
+}
+
+func roleOf(msg json.Value) string {
+	match JSONStringField(msg, "role") {
+	case option.Some[string] as r:
+		r.Value
+	case option.None:
+		""
+	}
+}
+
+// CachedParts is a request's tools, system blocks and messages with the policy's breakpoints placed.
+type CachedParts {
+	Tools    []json.Value,
+	System   []json.Value,
+	Messages []json.Value,
+}
+
+// PlaceBreakpoints places p's breakpoints on a request's tools, system prompt and messages: the conversation's end, the end of the conversation the previous turn sent (the message before the last assistant message), the system prompt, the last tool, in that order, as many as p allows. Nothing before a breakpoint changes from one turn to the next: the tools and system are the request's own and the conversation only grows.
+func PlaceBreakpoints(p CachePolicy, tools []json.Value, system string, messages []json.Value) CachedParts {
+	let mut sys = if system == "" { []json.Value{} } else { []json.Value{JSONObject([]json.Member{json.Member{Key: "type", Value: JSONString("text")}, json.Member{Key: "text", Value: JSONString(system)}})} }
+	let mut msgs = messages
+	let mut ts = tools
+	let mut left = if p.Breakpoints > 4 { 4 } else { p.Breakpoints }
+	if left > 0 && msgs.Len() > 0 {
+		msgs = slices.Concat(msgs.Slice(0, msgs.Len()-1), []json.Value{markMessage(msgs[msgs.Len()-1], p.TTL)})
+		left = left - 1
+	}
+	if left > 0 {
+		let mut lastAssistant = -1
+		for i, m in msgs {
+			if roleOf(m) == "assistant" {
+				lastAssistant = i
+			}
+		}
+		if lastAssistant >= 1 {
+			let k = lastAssistant - 1
+			msgs = slices.Concat(slices.Concat(msgs.Slice(0, k), []json.Value{markMessage(msgs[k], p.TTL)}), msgs.Slice(k+1, msgs.Len()))
+			left = left - 1
+		}
+	}
+	if left > 0 && sys.Len() > 0 {
+		sys = markLastItem(sys, p.TTL)
+		left = left - 1
+	}
+	if left > 0 && ts.Len() > 0 {
+		ts = markLastItem(ts, p.TTL)
+	}
+	CachedParts{Tools: ts, System: sys, Messages: msgs}
+}
+
+func stripCacheControl(v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for _, m in o.Members {
+			if m.Key != "cache_control" {
+				members = members.Append(json.Member{Key: m.Key, Value: stripCacheControl(m.Value)})
+			}
+		}
+		json.Object{Members: members}
+	case json.Array as a:
+		let mut items = []json.Value{}
+		for _, item in a.Items {
+			items = items.Append(stripCacheControl(item))
+		}
+		JSONArray(items)
+	case json.Null, json.Boolean, json.Num, json.Str:
+		v
+	}
+}
+
+func hasCacheControl(v json.Value) bool {
+	match JSONField(v, "cache_control") {
+	case option.Some[json.Value]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// CacheBlock is one block of a request in the order a provider caches it (tools, system, then each message's content blocks), as its bytes without cache_control, and whether a breakpoint ends at it.
+type CacheBlock { Text string, Breakpoint bool }
+
+// CacheBlocksOf is body's blocks in cache order.
+func CacheBlocksOf(body string) []CacheBlock {
+	let root = DecodeJSONObject(body) catch {
+	case llm.InvalidResponse:
+		return []CacheBlock{}
+	}
+	let mut out = []CacheBlock{}
+	for _, t in JSONArrayField(root, "tools") {
+		out = out.Append(CacheBlock{Text: "tool " + EncodeJSONValue(stripCacheControl(t)), Breakpoint: hasCacheControl(t)})
+	}
+	match JSONField(root, "system") {
+	case option.Some[json.Value] as s:
+		match s.Value {
+		case json.Array as a:
+			for _, b in a.Items {
+				out = out.Append(CacheBlock{Text: "system " + EncodeJSONValue(stripCacheControl(b)), Breakpoint: hasCacheControl(b)})
+			}
+		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+			out = out.Append(CacheBlock{Text: "system " + EncodeJSONValue(s.Value), Breakpoint: false})
+		}
+	case option.None:
+	}
+	for _, m in JSONArrayField(root, "messages") {
+		for _, b in JSONArrayField(m, "content") {
+			out = out.Append(CacheBlock{Text: roleOf(m) + " " + EncodeJSONValue(stripCacheControl(b)), Breakpoint: hasCacheControl(b)})
+		}
+	}
+	out
+}
+
+// CachePrefixes is the prefix before each of body's breakpoints, in cache order: the bytes the provider caches there.
+func CachePrefixes(body string) []string {
+	let mut out = []string{}
+	let mut acc = ""
+	for _, b in CacheBlocksOf(body) {
+		acc = acc + b.Text + "\n"
+		if b.Breakpoint {
+			out = out.Append(acc)
+		}
+	}
+	out
+}
+
+func seededTurn(x int, i int) []llm.Message {
+	let id = "c\(i)"
+	match (x + i) % 3 {
+	case 0:
+		[]llm.Message{llm.Assistant{Text: "turn \(i)", Calls: []llm.Call{}}, llm.User{Text: "go on \(x % 97)"}}
+	case 1:
+		[]llm.Message{llm.Assistant{Text: "", Calls: []llm.Call{llm.Call{Id: id, Name: "read", Arguments: "{\"path\":\"f\(i).txt\"}"}}}, llm.Result{CallId: id, Text: strings.Repeat("line \(i)\n", 1+(x+i)%5), Failed: false}}
+	case _:
+		[]llm.Message{llm.Assistant{Text: "two calls", Calls: []llm.Call{llm.Call{Id: id + "a", Name: "search", Arguments: "{\"query\":\"q\"}"}, llm.Call{Id: id + "b", Name: "read", Arguments: "{\"path\":\"g.txt\"}"}}}, llm.Result{CallId: id + "a", Text: "hit", Failed: false}, llm.Result{CallId: id + "b", Text: "body", Failed: (x+i)%2 == 0}}
+	}
+}
+
+// registered is the root role's tools in the order a registry handed them over on turn i: rotated and, on odd turns, reversed, so the order differs between turns.
+func registered(x int, i int) []llm.ToolSpec {
+	let ts = tools.ToolSpecsForRole(subagent.RoleRoot)
+	if ts.Len() == 0 {
+		return ts
+	}
+	let k = (x + i) % ts.Len()
+	let rotated = slices.Concat(ts.Slice(k, ts.Len()), ts.Slice(0, k))
+	if i%2 == 0 {
+		return rotated
+	}
+	let mut out = []llm.ToolSpec{}
+	let mut j = rotated.Len() - 1
+	for j >= 0 {
+		out = out.Append(rotated[j])
+		j = j - 1
+	}
+	out
+}
+
+func seededRequest(x int, i int, msgs []llm.Message) llm.Request {
+	llm.Request{System: "you are worker \(x % 5)", Messages: msgs, Tools: if x%4 == 0 { []llm.ToolSpec{} } else { registered(x, i) }, Choice: llm.Auto, Format: llm.Prose, MaxTokens: 1024}
+}
+
+// AppendedTurnsKeepThePrefix: over a seeded conversation whose tools are registered in a different order each turn, turn n+1's request caches, before its last breakpoint, bytes that extend every prefix turn n cached, so a turn appended never moves an earlier breakpoint's prefix; no request places more breakpoints than the policy allows, and every request after the first has one.
+law AppendedTurnsKeepThePrefix(seed int) {
+	let x = ((seed % 100000) + 100000) % 100000
+	let pol = ValidateEndpointPolicy(EndpointSpec{Driver: adapter.AnthropicDirect, OriginOverride: option.None, PathOverride: option.None, ExtraHeaders: []http.Field{}, EnvVars: []EnvEntry{}, ChatGPTAccountID: option.None, Gate: DefaultOfficialSupportGate()}) catch {
+	case DirectProviderError:
+		return false
+	}
+	let mut msgs = []llm.Message{llm.User{Text: "task \(x)"}}
+	let mut prev = []string{}
+	let mut ok = true
+	let mut i = 0
+	for i < 2+x%6 {
+		let body = BuildAnthropicRequest(pol, adapter.ModelID("claude-sonnet-4-5"), seededRequest(x, i, msgs), WireStream) catch {
+		case llm.UnsupportedSchema, llm.InvalidRequest:
+			return false
+		}
+		let now = CachePrefixes(body)
+		ok = ok && now.Len() >= 1 && now.Len() <= AnthropicCachePolicy().Breakpoints
+		let last = if now.Len() > 0 { now[now.Len()-1] } else { "" }
+		for _, p in prev {
+			ok = ok && strings.HasPrefix(last, p)
+		}
+		prev = now
+		msgs = slices.Concat(msgs, seededTurn(x, i))
+		i = i + 1
+	}
+	ok
+}

@@ -284,7 +284,7 @@ func DecodeContract(data []byte) (*Contract, error) {
 	if len(c.HeaderSHA256) != 64 || strings.Trim(c.HeaderSHA256, "0123456789abcdef") != "" {
 		bad("header_sha256 %q is not 64 lower-case hex digits", c.HeaderSHA256)
 	}
-	if !isGoIdent(c.Go.Package) || goKeywords[c.Go.Package] || c.Go.Package == "_" {
+	if !isGoIdent(c.Go.Package) || goKeywords.get()[c.Go.Package] || c.Go.Package == "_" {
 		bad("go.package %q is not a Go package name", c.Go.Package)
 	}
 	for i, h := range c.Handles {

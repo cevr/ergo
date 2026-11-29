@@ -197,7 +197,7 @@ func checkGoInventory(t *testing.T, b *Binding, src []byte) {
 			}
 		case *ast.FuncDecl:
 			if d.Recv != nil {
-				if n := d.Name.Name; !unicode.IsUpper(rune(n[0])) && !goMethods[n] {
+				if n := d.Name.Name; !unicode.IsUpper(rune(n[0])) && !goMethods.get()[n] {
 					t.Errorf("the package declares the method %s, which is not in goMethods", n)
 				}
 				continue
@@ -317,7 +317,7 @@ func respell(r *rand.Rand, c string) string {
 func adversarialNames(t *testing.T) []string {
 	t.Helper()
 	var goNames []string
-	for _, m := range []map[string]bool{goPackageHelpers, goLocals, goMethods, goKeywords, goPredeclared} {
+	for _, m := range []map[string]bool{goPackageHelpers.get(), goLocals.get(), goMethods.get(), goKeywords.get(), goPredeclared.get()} {
 		for n := range m {
 			goNames = append(goNames, n)
 		}

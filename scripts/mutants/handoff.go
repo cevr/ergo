@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"ergo.local/prototype/internal/ergobuild"
 	"ergo.local/prototype/scripts/mutants/anchor"
 )
 
@@ -42,34 +43,38 @@ type nativeMutantReport struct {
 	Results  []nativeMutantVerdict `json:"results"`
 }
 
-// resolveErgoBinary finds an ergo binary for delegating .ergo mutant rows:
-// explicit -ergo flag, then <root>/bin/ergo, then "ergo" on PATH.
-// Returns "" when disabled or when no executable binary is available.
-func resolveErgoBinary(root, flagPath string, disabled bool) string {
+// resolveErgoBinary is the ergo binary that judges the .ergo mutant rows:
+// the -ergo flag's, else the checkout's cmd/ergo built into work, so the
+// judge is the compiler of the tree it judges. A <root>/bin/ergo or an
+// ergo on PATH is never taken: one built at an older commit runs no law
+// the tree added and judged ATLAS-SERVE-CORE r8's law rows survived after
+// 0 tests (MAIN-REDS-2). It is "" when disabled or when root has no
+// cmd/ergo.
+func resolveErgoBinary(ctx context.Context, root, work, flagPath string, disabled bool, log io.Writer) (string, error) {
 	if disabled {
-		return ""
+		return "", nil
 	}
 	if flagPath != "" {
-		if abs, err := filepath.Abs(flagPath); err == nil {
-			return abs
-		}
-		return flagPath
+		return filepath.Abs(flagPath)
 	}
-	if absRoot, err := filepath.Abs(root); err == nil {
-		cand := filepath.Join(absRoot, "bin", "ergo")
-		if isExecutableFile(cand) {
-			return cand
-		}
+	if info, err := os.Stat(filepath.Join(root, "cmd", "ergo")); err != nil || !info.IsDir() {
+		return "", nil
 	}
-	if found, err := exec.LookPath("ergo"); err == nil {
-		return found
+	out, err := filepath.Abs(filepath.Join(work, "judge", "ergo"))
+	if err != nil {
+		return "", err
 	}
-	return ""
-}
-
-func isExecutableFile(p string) bool {
-	info, err := os.Stat(p)
-	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
+	build := ergobuild.CommandContext(ctx, out, "./cmd/ergo")
+	build.Dir = root
+	var stderr bytes.Buffer
+	build.Stderr = &stderr
+	if err := build.Run(); err != nil {
+		return "", fmt.Errorf("building the checkout's ergo to judge .ergo rows: %v\n%s", err, stderr.String())
+	}
+	if log != nil {
+		fmt.Fprintf(log, "handoff: built the checkout's ergo for ergo test --mutants\n")
+	}
+	return out, nil
 }
 
 // partitionDelegatedJobs splits jobs into rows that ergo test --mutants can
@@ -275,9 +280,13 @@ func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantV
 		r.Ran = []string{killer}
 		r.Covering = max(1, len(known))
 	case "survived", "gap":
-		if len(v.ReachedBy) == 0 && len(known) == 0 {
+		switch {
+		case len(v.ReachedBy) == 0 && len(known) == 0:
 			r.Status = Uncovered
-		} else {
+		case len(v.ReachedBy) == 0:
+			// Its killers ran no test: nothing judged it.
+			r.Status, r.Detail = Unjudged, noTestRan
+		default:
 			r.Status = Survived
 		}
 		r.Ran = slices.Clone(v.ReachedBy)

@@ -336,7 +336,7 @@ law PermissionModesEnforceGuardAndGatesLaw() {
 		yoloBlockedBad = match te {
 		case GuardBlockedError:
 			true
-		case UnknownToolError, BadToolArgs, BlockingQuestionError, ApprovalDeniedError, ToolIoError, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
+		case UnknownToolError, BadToolArgs, BlockingQuestionError, ApprovalDeniedError, ToolIoError, ResultOverCeiling, ToolKernelError, ToolSubagentError, ToolHandleError, ToolQuestionError:
 			false
 		}
 		PolicyAllow

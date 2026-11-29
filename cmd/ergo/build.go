@@ -50,6 +50,9 @@ func buildCommand(args []string) error {
 	if err != nil {
 		return err
 	}
+	if recursivePattern(opts.file) {
+		return buildAll(opts)
+	}
 	if opts.lib {
 		return buildLibrary(opts)
 	}

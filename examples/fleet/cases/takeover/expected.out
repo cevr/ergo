@@ -1,14 +1,17 @@
 a: serving c at epoch 1, restored nothing
+a: database: 0 writes (nothing), integrity ok
 a: acked a1 at epoch 1
 a: acked a2 at epoch 1
 a: killed with SIGKILL (status 137)
-b: serving c at epoch 2, restored a1 a2
+b: serving c at epoch 2, restored schema a1 a2
+b: database: 2 writes (a1 a2), integrity ok
 b: acked b1 at epoch 2
 b: acked b2 at epoch 2
 b: exited 0
 a: fenced a3: c is b's at epoch 2, nothing acknowledged
 a: exited 3
 record: c is b's at epoch 2
-chain of epoch 2: a1 a2 b1 b2
+chain of epoch 2: schema a1 a2 b1 b2
 superseded prefix e1 holds: a3
+read back: 4 rows (a1 a2 b1 b2), integrity ok
 acknowledged writes read back: 4 of 4

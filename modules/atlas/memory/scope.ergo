@@ -94,9 +94,6 @@ func scopeWithWake(dst State, src State, deliveryID string) State {
 }
 
 func scopeWithLease(dst State, src State, leaseID string) State {
-	if leaseID == "" {
-		return dst
-	}
 	match src.Leases.Get(leaseID) {
 	case option.None:
 		dst

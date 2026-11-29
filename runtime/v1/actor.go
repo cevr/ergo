@@ -280,20 +280,20 @@ type Actor[S, E, D any] struct {
 	// The timer child's state (arm): its span and hook, made once; the
 	// entry's delay and envelope; the runner it tells; and whether its
 	// sleep is registered yet.
-	timerSpan       string
-	timerRegistered func()
-	timerDelay      time.Duration
-	timerEnv        envelope[S, E, D]
-	timerAt         *rt.Task
-	timerDone       atomic.Bool
+	timerSpan         string
+	timerRegistered   func()
+	timerDelay        time.Duration
+	timerEnv          envelope[S, E, D]
+	timerAt           *rt.Task
+	timerDone         atomic.Bool
 	timerLast         *rt.Handle[struct{}] // the last timer child, for RestartOn
 	durable           bool
 	timerAlarm        *AlarmClock
 	timerDeadlineSet  bool
 	timerDeadlineMono time.Duration
 	timerBaseDelay    time.Duration
-	working         *rt.Handle[struct{}] // the entry's work, nil when it has none
-	feeds           []*feed              // the started sources that may still run (rule 14)
+	working           *rt.Handle[struct{}] // the entry's work, nil when it has none
+	feeds             []*feed              // the started sources that may still run (rule 14)
 	// newHosts are the hosts the running step made (rule 15); hostSlot
 	// binds the actor to its runner's task, so NewHost finds it.
 	newHosts []hostCell

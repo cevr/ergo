@@ -41,6 +41,14 @@ type fnCtx {
 	div    uint32,
 	index  uint32,
 	oom    uint32,
+	// addrDst are the slots AddrOf defines: a pointer to a slot of the
+	// frame, whose references compiler/perceus tracks as the slot's.
+	addrDst Map[int, bool],
+	// consts are the slots one Const defines and nothing else writes.
+	consts Map[int, int],
+	// pinned are the slots compiler/perceus does not follow (pinnedSlots):
+	// the function drops them when it returns.
+	pinned []int,
 }
 
 func kindName(k int) string {
@@ -160,7 +168,7 @@ func slotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KPtr {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice {
+		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
 			return refuse("lower", "type ptr to "+kindName(ek), "pointers to this type are not lowered yet")
 		}
 		return 1
@@ -310,14 +318,20 @@ func slotKind(c fnCtx, s int) int {
 	c.p.Types[c.f.Slots[s]].Kind
 }
 
-func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool, defect uint32) {
+// emitDivRem divides rax by rcx. known says rcx is a constant neither
+// 0 nor -1: neither the defect nor the overflow case can happen.
+func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool, defect uint32, known bool) {
 	let ok = objfmt.NewLabel(a)
 	let done = objfmt.NewLabel(a)
-	objfmt.CmpImm32(a, rcx, 0)
-	objfmt.Jne(a, ok)
-	objfmt.CallSym(a, defect)
+	if !known {
+		objfmt.CmpImm32(a, rcx, 0)
+		objfmt.Jne(a, ok)
+		objfmt.CallSym(a, defect)
+	}
 	objfmt.BindLabel(a, ok)
-	if signed {
+	if signed && known {
+		raw(a, []uint32{uint32(0x48), uint32(0x99), uint32(0x48), uint32(0xF7), uint32(0xF9)})
+	} else if signed {
 		let normal = objfmt.NewLabel(a)
 		objfmt.CmpImm32(a, rcx, -1)
 		objfmt.Jne(a, normal)
@@ -378,7 +392,13 @@ func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails NotLower
 		raw(a, []uint32{uint32(0x48), uint32(0xF7), uint32(0xD1)})
 		aluRR(a, uint32(0x21), rax, rcx)
 	} else if x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem {
-		emitDivRem(a, x.Kind == nativeobj.ADiv, signed, c.div)
+		let divisor = match c.consts.Get(x.B) {
+		case option.Some as v:
+			v.Value
+		case option.None:
+			0
+		}
+		emitDivRem(a, x.Kind == nativeobj.ADiv, signed, c.div, divisor != 0 && divisor != -1)
 	} else if x.Kind == nativeobj.AShl || x.Kind == nativeobj.AShr {
 		emitShift(a, x.Kind == nativeobj.AShl, signed)
 	} else {
@@ -560,6 +580,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				objfmt.LoadMem(a, rax, rcx, 8*(fw+w))
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
+			try dupLoaded(a, o, *c, x.Dst)
 		} else {
 			return refuse("lower", "FieldGet through "+kindName(bk), "only a field of a record or record pointer is lowered")
 		}
@@ -570,6 +591,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			return refuse("lower", "FieldSet", "only a field store through a record pointer is lowered")
 		}
 		let fw = try fieldWord(c.p, et, x.Field)
+		try dropReplaced(a, o, *c, x.Ptr, fw, x.Val)
 		loadWord(a, c.fr, x.Ptr, 0, rcx)
 		for w in 0..c.fr.words[x.Val] {
 			loadWord(a, c.fr, x.Val, w, rax)
@@ -585,7 +607,13 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			objfmt.LoadMem(a, rax, rcx, 8*w)
 			storeWord(a, c.fr, x.Dst, w, rax)
 		}
+		if c.addrDst.Get(x.Ptr) == option.None {
+			try dupLoaded(a, o, *c, x.Dst)
+		}
 	case nativeobj.Store as x:
+		if c.addrDst.Get(x.Ptr) == option.None {
+			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)
+		}
 		loadWord(a, c.fr, x.Ptr, 0, rcx)
 		for w in 0..c.fr.words[x.Val] {
 			loadWord(a, c.fr, x.Val, w, rax)
@@ -690,6 +718,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		raw(a, []uint32{uint32(0x48), uint32(0x8B), uint32(0x04), uint32(0xC1)})
 		storeWord(a, c.fr, x.Dst, 0, rax)
 	case nativeobj.StorePtr as x:
+		if c.addrDst.Get(x.Ptr) == option.None {
+			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)
+		}
 		loadWord(a, c.fr, x.Ptr, 0, rcx)
 		for w in 0..c.fr.words[x.Val] {
 			loadWord(a, c.fr, x.Val, w, rax)
@@ -727,6 +758,13 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Call as x:
 		try emitCall(a, o, *c, x)
 	case nativeobj.Return as x:
+		for s in c.pinned {
+			for w in try rcWords(c.p, c.f.Slots[s]) {
+				loadWord(a, c.fr, s, w, objfmt.X64Rdi)
+				objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
+			}
+		}
 		if c.fr.sretOff > 0 {
 			objfmt.LoadMem(a, rcx, objfmt.X64Rbp, -c.fr.sretOff)
 			let mut at = 0
@@ -820,15 +858,101 @@ let DupSym = "ergo_rc_dup"
 
 let DropSym = "ergo_rc_drop"
 
-func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, ops []rcOp) {
+func emitRC(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, ops []rcOp) fails NotLowered {
 	for op in ops {
-		loadWord(a, fr, op.slot, rcWord(p, f.Slots[op.slot]), objfmt.X64Rdi)
-		if op.dup {
-			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
-		} else {
-			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
-			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
+		for w in try rcWords(p, f.Slots[op.slot]) {
+			loadWord(a, fr, op.slot, w, objfmt.X64Rdi)
+			if op.dup {
+				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
+			} else {
+				objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+				objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
+			}
 		}
+	}
+}
+
+func constSlots(f nativeobj.Func) Map[int, int] {
+	let mut defs = Map[int, int]{}
+	let mut vals = Map[int, int]{}
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs = defs.Put(d, match defs.Get(d) {
+			case option.Some as n:
+				n.Value + 1
+			case option.None:
+				1
+			})
+		}
+		match op {
+		case nativeobj.Const as x:
+			vals = vals.Put(x.Dst, x.V)
+		case nativeobj.AddrOf as x:
+			defs = defs.Put(x.Of, 2)
+		case _:
+		}
+	}
+	let mut out = Map[int, int]{}
+	for s in 0..f.Slots.Len() {
+		if defs.Get(s) == (option.Some[int]{Value: 1}) {
+			match vals.Get(s) {
+			case option.Some as v:
+				out = out.Put(s, v.Value)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func pinnedList(f nativeobj.Func, pinned Map[int, bool]) []int {
+	let mut out = []int{}
+	for s in 0..f.Slots.Len() {
+		if pinned.Get(s) != option.None {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+func addrDsts(f nativeobj.Func, pinned Map[int, bool]) Map[int, bool] {
+	let mut m = Map[int, bool]{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			if pinned.Get(x.Of) == option.None {
+				m = m.Put(x.Dst, true)
+			}
+		case _:
+		}
+	}
+	m
+}
+
+// dupLoaded dups the references of slot d, a value read out of memory
+// that still holds them: d owns its own.
+func dupLoaded(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, d int) fails NotLowered {
+	if !isRC(c.p, c.f.Slots[d]) {
+		return
+	}
+	for w in try rcWords(c.p, c.f.Slots[d]) {
+		loadWord(a, c.fr, d, w, objfmt.X64Rdi)
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DupSym))
+	}
+}
+
+// dropReplaced drops the references a store of slot val through pointer
+// slot ptr, at word off, overwrites: memory owns what it holds, and the
+// stored value moves in.
+func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, off int, val int) fails NotLowered {
+	if !isRC(c.p, c.f.Slots[val]) {
+		return
+	}
+	for w in try rcWords(c.p, c.f.Slots[val]) {
+		loadWord(a, c.fr, ptr, 0, rcx)
+		objfmt.LoadMem(a, objfmt.X64Rdi, rcx, 8*(off+w))
+		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))
 	}
 }
 
@@ -843,7 +967,8 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 		}
 	}
-	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym)}
+	let pinned = pinnedSlots(p, f)
+	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: addrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: constSlots(f)}
 	objfmt.Prologue(&a, uint32(fr.size))
 	let sret = fr.sretOff > 0
 	if sret {
@@ -866,6 +991,11 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	}
 	let plan = try planRC(p, f)
 	objfmt.MovImm64(&a, rax, uint64(0))
+	for s in c.pinned {
+		for w in 0..fr.words[s] {
+			storeWord(&a, fr, s, w, rax)
+		}
+	}
 	for s in plan.slots {
 		if s >= f.Params.Len() {
 			for w in 0..fr.words[s] {
@@ -873,10 +1003,10 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 			}
 		}
 	}
-	emitRC(&a, o, p, f, fr, plan.start)
+	try emitRC(&a, o, p, f, fr, plan.start)
 	let mut stubs = []rcStub{}
 	for i, op in f.Ops {
-		emitRC(&a, o, p, f, fr, rcAt(plan.before, i))
+		try emitRC(&a, o, p, f, fr, rcAt(plan.before, i))
 		let taken = rcAt(plan.taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
@@ -890,13 +1020,13 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 		case _:
 			try emitOp(&a, o, &c, op)
 		}
-		emitRC(&a, o, p, f, fr, rcAt(plan.after, i))
+		try emitRC(&a, o, p, f, fr, rcAt(plan.after, i))
 	}
-	emitRC(&a, o, p, f, fr, rcAt(plan.before, f.Ops.Len()))
+	try emitRC(&a, o, p, f, fr, rcAt(plan.before, f.Ops.Len()))
 	objfmt.Epilogue(&a, uint32(fr.size))
 	for st in stubs {
 		objfmt.BindLabel(&a, st.label)
-		emitRC(&a, o, p, f, fr, st.ops)
+		try emitRC(&a, o, p, f, fr, st.ops)
 		objfmt.Jmp(&a, st.to)
 	}
 	let _ = objfmt.EmitAmd64Func(o, nativeobj.SymName(p, f.Name), objfmt.BindGlobal, &a) catch {
@@ -907,7 +1037,9 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 
 // LowerPackage lowers every function of p to SysV AMD64 machine code in one
 // relocatable object; a kind it does not lower is NotLowered naming the kind.
-func LowerPackage(p nativeobj.Package) objfmt.Object fails NotLowered {
+func LowerPackage(p0 nativeobj.Package) objfmt.Object fails NotLowered {
+	let p = Coalesced(Inlined(try Dispatched(p0)))
+	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	for f in p.Funcs {
 		try lowerFunc(&o, p, f)
@@ -977,7 +1109,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails Not
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym)
+		try emitFailEntry(&a, &o, all, mainSym, 0)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)

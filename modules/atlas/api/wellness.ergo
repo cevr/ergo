@@ -626,6 +626,10 @@ func GetLeaseAndBoot(f failingStoreStub, query memory.BootQuery) memory.BootLeas
 	memory.StoreFailed{Reason: "injected boot error"}
 }
 
+func GetMeterLines(f failingStoreStub, filter memory.MeterFilter) []memory.MeterEntry fails memory.StoreFailed {
+	memory.StoreFailed{Reason: "injected meter error"}
+}
+
 // WellnessDetectsHealthyDegradedAndFailures verifies EvaluateWellness surfaces dead-owner calls, due holds, high load, host failure, and store failures.
 law WellnessDetectsHealthyDegradedAndFailures() {
 	let store = memory.New()

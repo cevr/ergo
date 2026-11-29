@@ -32,37 +32,37 @@ func RenderMarkdownReceipt(sha string, staticRep StaticReport, baseline *Measure
 	if baseline != nil {
 		b.WriteString("| Workload | Units | Base `GOGC=off` | New `GOGC=off` | Delta | Base `GOGC=100` | New `GOGC=100` | Base GC% | New GC% | Base `allocs/B` | New `allocs/B` | Base `bytes/B` | New `bytes/B` | New Spread (`off`) | Peak RSS (KiB) |\n")
 		b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
-	if len(baseline.FormatBuckets) == 3 && len(measured.FormatBuckets) == 3 &&
-		len(baseline.SyntaxBuckets) == 3 && len(measured.SyntaxBuckets) == 3 {
-		for _, p := range [][2]RollupSummary{
-			{baseline.FormatSummary, measured.FormatSummary},
-			{baseline.FormatMedianTgt, measured.FormatMedianTgt},
-			{baseline.FormatBuckets[0], measured.FormatBuckets[0]},
-			{baseline.FormatBuckets[1], measured.FormatBuckets[1]},
-			{baseline.FormatBuckets[2], measured.FormatBuckets[2]},
-			{baseline.SyntaxSummary, measured.SyntaxSummary},
-			{baseline.SyntaxMedianTgt, measured.SyntaxMedianTgt},
-			{baseline.SyntaxBuckets[0], measured.SyntaxBuckets[0]},
-			{baseline.SyntaxBuckets[1], measured.SyntaxBuckets[1]},
-			{baseline.SyntaxBuckets[2], measured.SyntaxBuckets[2]},
-			{baseline.IRSummary, measured.IRSummary},
-			{baseline.Checkdump, measured.Checkdump},
-			{baseline.IRDump, measured.IRDump},
-			{baseline.Nativebuild, measured.Nativebuild},
-		} {
-			writeDeltaRow(&b, p[0], p[1])
+		if len(baseline.FormatBuckets) == 3 && len(measured.FormatBuckets) == 3 &&
+			len(baseline.SyntaxBuckets) == 3 && len(measured.SyntaxBuckets) == 3 {
+			for _, p := range [][2]RollupSummary{
+				{baseline.FormatSummary, measured.FormatSummary},
+				{baseline.FormatMedianTgt, measured.FormatMedianTgt},
+				{baseline.FormatBuckets[0], measured.FormatBuckets[0]},
+				{baseline.FormatBuckets[1], measured.FormatBuckets[1]},
+				{baseline.FormatBuckets[2], measured.FormatBuckets[2]},
+				{baseline.SyntaxSummary, measured.SyntaxSummary},
+				{baseline.SyntaxMedianTgt, measured.SyntaxMedianTgt},
+				{baseline.SyntaxBuckets[0], measured.SyntaxBuckets[0]},
+				{baseline.SyntaxBuckets[1], measured.SyntaxBuckets[1]},
+				{baseline.SyntaxBuckets[2], measured.SyntaxBuckets[2]},
+				{baseline.IRSummary, measured.IRSummary},
+				{baseline.Checkdump, measured.Checkdump},
+				{baseline.IRDump, measured.IRDump},
+				{baseline.Nativebuild, measured.Nativebuild},
+			} {
+				writeDeltaRow(&b, p[0], p[1])
+			}
+		} else {
+			pairs := [][2]RollupSummary{
+				{baseline.FormatSummary, measured.FormatSummary},
+				{baseline.FormatMedianTgt, measured.FormatMedianTgt},
+				{baseline.SyntaxSummary, measured.SyntaxSummary},
+				{baseline.SyntaxMedianTgt, measured.SyntaxMedianTgt},
+			}
+			for _, p := range pairs {
+				writeDeltaRow(&b, p[0], p[1])
+			}
 		}
-	} else {
-		pairs := [][2]RollupSummary{
-			{baseline.FormatSummary, measured.FormatSummary},
-			{baseline.FormatMedianTgt, measured.FormatMedianTgt},
-			{baseline.SyntaxSummary, measured.SyntaxSummary},
-			{baseline.SyntaxMedianTgt, measured.SyntaxMedianTgt},
-		}
-		for _, p := range pairs {
-			writeDeltaRow(&b, p[0], p[1])
-		}
-	}
 	} else {
 		b.WriteString("| Workload | Files | Units | `GOGC=off` instr/unit | `off` spread | `GOGC=100` instr/unit | `100` spread | GC% | `allocs/B` | `bytes/B` | Peak RSS (KiB) |\n")
 		b.WriteString("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")

@@ -252,8 +252,8 @@ func Bind(m *Model, header, contract []byte) (*Binding, error) {
 				}
 				found = true
 				s, ok := k.scalarOf(f.Type)
-				if !ok || !isUnsignedScalar(s) || a.Value == "size" && scalarSize[s] < 4 ||
-					a.Value == "abi" && b.ABIWant>>(8*scalarSize[s]-1)>>1 != 0 {
+				if !ok || !isUnsignedScalar(s) || a.Value == "size" && scalarSize.get()[s] < 4 ||
+					a.Value == "abi" && b.ABIWant>>(8*scalarSize.get()[s]-1)>>1 != 0 {
 					bad("autofill: %s.%s is not an unsigned integer that holds the %s", d.Name, f.Name, a.Value)
 				}
 			}
@@ -586,7 +586,7 @@ func statusConstType(s Scalar) Scalar {
 
 // fitsScalar reports whether the value of x fits scalar s.
 func fitsScalar(x *Constant, s Scalar) bool {
-	bits := uint(8 * scalarSize[s])
+	bits := uint(8 * scalarSize.get()[s])
 	if x.Signed() {
 		v := x.Int64()
 		if s == Int8 || s == Int16 || s == Int32 || s == Int64 {
@@ -721,10 +721,10 @@ func isGoIdent(s string) bool {
 	return true
 }
 
-var goKeywords = map[string]bool{}
-
-func init() {
+var goKeywords = lazy[map[string]bool]{make: func() map[string]bool {
+	m := map[string]bool{}
 	for _, k := range strings.Fields("break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var") {
-		goKeywords[k] = true
+		m[k] = true
 	}
-}
+	return m
+}}

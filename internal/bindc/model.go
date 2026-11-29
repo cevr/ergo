@@ -45,18 +45,22 @@ const (
 
 // scalarSize holds the size of each scalar on every tier-1 target (linux and
 // darwin on amd64 and arm64); the alignment of a scalar equals its size.
-var scalarSize = map[Scalar]int64{
-	Int8: 1, Int16: 2, Int32: 4, Int64: 8,
-	Uint8: 1, Uint16: 2, Uint32: 4, Uint64: 8,
-	Bool: 1, Float32: 4, Float64: 8,
-}
+var scalarSize = lazy[map[Scalar]int64]{make: func() map[Scalar]int64 {
+	return map[Scalar]int64{
+		Int8: 1, Int16: 2, Int32: 4, Int64: 8,
+		Uint8: 1, Uint16: 2, Uint32: 4, Uint64: 8,
+		Bool: 1, Float32: 4, Float64: 8,
+	}
+}}
 
 // scalarHeader names the standard header that declares a scalar type.
-var scalarHeader = map[Scalar]string{
-	Int8: "stdint.h", Int16: "stdint.h", Int32: "stdint.h", Int64: "stdint.h",
-	Uint8: "stdint.h", Uint16: "stdint.h", Uint32: "stdint.h", Uint64: "stdint.h",
-	Bool: "stdbool.h",
-}
+var scalarHeader = lazy[map[Scalar]string]{make: func() map[Scalar]string {
+	return map[Scalar]string{
+		Int8: "stdint.h", Int16: "stdint.h", Int32: "stdint.h", Int64: "stdint.h",
+		Uint8: "stdint.h", Uint16: "stdint.h", Uint32: "stdint.h", Uint64: "stdint.h",
+		Bool: "stdbool.h",
+	}
+}}
 
 // pointerSize is the size and alignment of a data or function pointer on
 // every tier-1 target.

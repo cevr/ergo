@@ -16,6 +16,7 @@ import (
 // TestStdLSPLawsRun runs every law of std lsp at check time in process
 // (falling back to native execution with ERGO_FALLBACK=off for runtimeOnly/machine laws)
 // and holds every lsp row of runners.txt to a pass.
+// It builds Go because the laws run in the built program, as ergo test runs them.
 func TestStdLSPLawsRun(t *testing.T) {
 	rows, err := lawledger.Read()
 	if err != nil {
@@ -322,6 +323,8 @@ func main() needs io.Console {
 // TestStdLSPNativeEndToEnd builds and runs an end-to-end native Ergo binary
 // with ERGO_FALLBACK=off exercising LSP lifecycle, encoding negotiation,
 // CRLF/astral overlay edits, concurrent $/cancelRequest, and clean exit.
+// It builds Go because the question is what the built program does when it runs, which no
+// in-process check answers.
 func TestStdLSPNativeEndToEnd(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")

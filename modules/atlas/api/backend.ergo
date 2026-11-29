@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/adapter
 import github.com/cevr/ergo/modules/atlas/cutover
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/meter
 import github.com/cevr/ergo/modules/atlas/reconcile
 import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
@@ -1235,6 +1236,68 @@ func NoticeAck(s Service, input NoticeAckInput) NoticeAckOutput fails memory.Not
 		return untoldFailed(e)
 	}
 	NoticeAckOutput{NoticeID: id, By: s.caller}
+}
+
+func tallyView(t meter.Tally) ContextTally { ContextTally{Sum: t.Sum, Turns: t.Turns, Unreported: t.Unreported} }
+
+func rateView(r meter.Rate) ContextRate {
+	match r {
+	case meter.Measured as m:
+		RateMeasured{Value: m.Value}
+	case meter.Unmeasured as u:
+		RateUnmeasured{Why: u.Why}
+	}
+}
+
+func usageView(u meter.Usage) ContextUsage {
+	let mut kinds = []ToolKindBytes{}
+	for _, k in u.ToolBytes {
+		kinds = kinds.Append(ToolKindBytes{Kind: k.Kind, Results: k.Results, Bytes: k.Bytes, FullBytes: k.FullBytes, RepeatBytes: k.RepeatBytes})
+	}
+	let mut top = []ToolResultBytes{}
+	for _, r in u.TopResults {
+		top = top.Append(ToolResultBytes{Session: r.Session, Turn: r.Turn, CallID: r.CallID, Kind: r.Kind, Bytes: r.Bytes, FullBytes: r.FullBytes})
+	}
+	ContextUsage{
+		Session:          u.Session,
+		Turns:            u.Turns,
+		SpanMs:           u.SpanMs,
+		Cached:           tallyView(u.Cached),
+		Uncached:         tallyView(u.Uncached),
+		Output:           tallyView(u.Output),
+		Resident:         tallyView(u.Resident),
+		ReRead:           tallyView(u.ReRead),
+		CacheBreaks:      u.CacheBreaks,
+		BreaksPastWindow: u.BreaksPastWindow,
+		CacheUnknown:     u.CacheUnknown,
+		BreaksPerHour:    rateView(u.BreaksPerHour),
+		UncachedPerHour:  rateView(u.UncachedPerHour),
+		ReusePer100:      rateView(u.ReusePer100),
+		Compactions:      u.Compactions,
+		CompactedChars:   u.CompactedChars,
+		ToolBytes:        kinds,
+		TopResults:       top,
+		SpilledBytes:     u.SpilledBytes,
+		RepeatPer1000:    rateView(u.RepeatPer1000),
+	}
+}
+
+// ContextMeter reports input.Scope's context usage from s's ledger.
+func ContextMeter(s Service, input ContextMeterInput) ContextMeterOutput fails memory.InvalidInput | memory.StoreFailed {
+	let scope = meter.ParseScope(input.Scope) catch {
+	case meter.BadScope as b:
+		return memory.InvalidInput{Field: "scope", Reason: "\(b.Text): want run, unit:<id> or session:<id>"}
+	}
+	let r = try meter.ReportFor(s.store, scope)
+	let mut sessions = []ContextUsage{}
+	for _, u in r.Sessions {
+		sessions = sessions.Append(usageView(u))
+	}
+	let mut units = []UnitReReadView{}
+	for _, u in r.Units {
+		units = units.Append(UnitReReadView{Unit: u.Unit, Turns: u.Turns, ReRead: tallyView(u.ReRead), OutsideDecl: tallyView(u.OutsideDecl)})
+	}
+	ContextMeterOutput{Scope: r.Scope, Units: units, Sessions: sessions, Total: usageView(r.Total)}
 }
 
 // PoolView queries durable quota pool accounts and active/due holds at NowMs.

@@ -289,6 +289,32 @@ func (c *checker) isCRecordInterface(t Type) bool {
 	return true
 }
 
+func (c *checker) optionShaped(n *Named) bool {
+	// An optional value by its shape (ADT-NOPRIV): a union of exactly two
+	// records, one holding the one type argument and one holding nothing.
+	u, ok := n.Underlying().(*Union)
+	if !ok || len(u.Variants) != 2 || len(n.TArgs) != 1 {
+		return false
+	}
+	var held, empty int
+	for _, v := range u.Variants {
+		vn, ok := v.(*Named)
+		if !ok {
+			return false
+		}
+		st, ok := vn.Underlying().(*Struct)
+		switch {
+		case !ok:
+			return false
+		case len(st.Fields) == 0:
+			empty++
+		case len(st.Fields) == 1 && c.identical(st.Fields[0].Type, n.TArgs[0]):
+			held++
+		}
+	}
+	return held == 1 && empty == 1
+}
+
 // cBindBoundaryType reports whether t is a valid parameter or result type for
 // a C-bound function: deeply pointer-free CData, a slice of CData (buffer),
 // an opaque C handle (*H or go.Ref[H]), an optional pointer to CData
@@ -317,7 +343,7 @@ func (c *checker) cBindBoundaryType(t Type, param bool) (bool, string) {
 	}
 	// Optional CData value: Option[go.Ref[CData]].
 	if n, ok := t.(*Named); ok && n.Orig != nil && len(n.TArgs) == 1 {
-		if opt := PreludeType("Option"); opt != nil && n.Orig.Obj == opt.Obj {
+		if c.optionShaped(n) {
 			if elem := refElem(n.TArgs[0]); elem != nil {
 				return c.isCData(elem)
 			}

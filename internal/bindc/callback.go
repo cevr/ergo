@@ -137,7 +137,9 @@ const (
 )
 
 // callbackRuleSet are the function rules that also apply to callbacks.
-var callbackRuleSet = map[string]bool{ruleOut: true, ruleValue: true, ruleInBuffer: true, ruleInBufferBytes: true}
+var callbackRuleSet = lazy[map[string]bool]{make: func() map[string]bool {
+	return map[string]bool{ruleOut: true, ruleValue: true, ruleInBuffer: true, ruleInBufferBytes: true}
+}}
 
 // cbRules returns the names of the rules that match parameter i of the
 // callback cf with entry r.
@@ -156,7 +158,7 @@ func (k *classifier) cbRules(cf *Function, r *CallbackRule, i int) []string {
 		out = append(out, ruleCbLength)
 	}
 	for _, rr := range k.rules(cf, i) {
-		if callbackRuleSet[rr] {
+		if callbackRuleSet.get()[rr] {
 			out = append(out, rr)
 		}
 	}
@@ -585,10 +587,10 @@ func (k *classifier) checkDefault(d *TypeDecl, r *CallbackRule) string {
 	case s == Bool:
 		ok = v == "true" || v == "false"
 	case isUnsignedScalar(s):
-		_, err := strconv.ParseUint(v, 10, int(8*scalarSize[s]))
+		_, err := strconv.ParseUint(v, 10, int(8*scalarSize.get()[s]))
 		ok = err == nil
 	default:
-		_, err := strconv.ParseInt(v, 10, int(8*scalarSize[s]))
+		_, err := strconv.ParseInt(v, 10, int(8*scalarSize.get()[s]))
 		ok = err == nil
 	}
 	if !ok {

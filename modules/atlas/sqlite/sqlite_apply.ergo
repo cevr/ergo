@@ -407,6 +407,12 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 		)
 	case memory.EvBootReconciled as e:
 		try applyBootSQL(e, seq)
+	case memory.EvMeterRecorded as e:
+		let (unit, session) = memory.MeterEntrySession(e.Entry)
+		let _ = try execTx("INSERT INTO meter_lines (seq, unit, session, entry_json) VALUES (?, ?, ?, ?)", []sql.Value{sql.Int{N: int64(seq)}, sql.Text{S: unit}, sql.Text{S: session}, sql.Text{S: encodeWire(e.Entry)}})
+		let idx = try queryMeterIndexTx(session)
+		let next = memory.NextMeterIndex(idx, e.Entry, e.Hashes)
+		let _ = try execTx("INSERT OR REPLACE INTO meter_sessions (session, index_json) VALUES (?, ?)", []sql.Value{sql.Text{S: session}, sql.Text{S: encodeWire(next)}})
 	case memory.EvRefusalRecorded as e:
 		let key = memory.RefusalEntryKey(e.Entry)
 		let _ = try execTx(

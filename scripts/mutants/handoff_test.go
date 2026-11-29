@@ -93,15 +93,13 @@ func TestHandoffPartitionsErgoAndGoRows(t *testing.T) {
 	}
 }
 
+// TestHandoffResolveErgoBinaryAndDisableFlag holds which ergo judges the
+// .ergo rows: never a <root>/bin/ergo or an ergo on PATH, which may be
+// built at an older commit (ATLAS-SERVE-CORE r8's law rows ran 0 tests).
+//
+// Mutant it catches: handoff-takes-bin-ergo (this ledger).
 func TestHandoffResolveErgoBinaryAndDisableFlag(t *testing.T) {
 	root := t.TempDir()
-	// With empty PATH and no <root>/bin/ergo, resolveErgoBinary returns "".
-	t.Setenv("PATH", t.TempDir())
-	if got := resolveErgoBinary(root, "", false); got != "" {
-		t.Fatalf("expected empty when ergo absent, got %q", got)
-	}
-
-	// Creating executable <root>/bin/ergo makes it auto-discovered.
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -110,11 +108,16 @@ func TestHandoffResolveErgoBinaryAndDisableFlag(t *testing.T) {
 	if err := os.WriteFile(binPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := resolveErgoBinary(root, "", false); got != binPath {
-		t.Fatalf("expected %q, got %q", binPath, got)
+	t.Setenv("PATH", binDir)
+	// A root with no cmd/ergo has no ergo of its own to judge with.
+	if got, err := resolveErgoBinary(t.Context(), root, t.TempDir(), "", false, nil); got != "" || err != nil {
+		t.Fatalf("a stale bin/ergo or PATH ergo was taken: %q, %v", got, err)
 	}
-	// -no-native-ergo disables delegation even when bin/ergo or -ergo flag is present.
-	if got := resolveErgoBinary(root, binPath, true); got != "" {
+	if got, err := resolveErgoBinary(t.Context(), root, t.TempDir(), binPath, false, nil); got != binPath || err != nil {
+		t.Fatalf("-ergo: got %q, %v, want %q", got, err, binPath)
+	}
+	// -no-native-ergo disables delegation even when the -ergo flag is given.
+	if got, _ := resolveErgoBinary(t.Context(), root, t.TempDir(), binPath, true, nil); got != "" {
 		t.Fatalf("expected empty when disabled, got %q", got)
 	}
 }
@@ -177,6 +180,16 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
       "killers": ["pkg:law:AddLaw"]
     },
     {
+      "name": "m-unrun",
+      "origin": "test",
+      "file": "pkg/lib.ergo",
+      "decl": "Add",
+      "from": "a + b",
+      "to": "b + a + 0",
+      "rule": "its killer runs no test",
+      "killers": ["pkg:law:AddLaw"]
+    },
+    {
       "name": "m-hung",
       "origin": "test",
       "file": "pkg/lib.ergo",
@@ -206,6 +219,7 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
     {"name": "m-gap", "file": "pkg/lib.ergo", "decl": "Add", "status": "gap", "detail": "known gap", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 20},
     {"name": "m-survived", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 30},
     {"name": "m-invalid", "file": "pkg/lib.ergo", "decl": "Add", "status": "invalid", "detail": "the compiler refuses the mutated source (FK12a)", "durationMs": 10},
+    {"name": "m-unrun", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "durationMs": 5},
     {"name": "m-hung", "file": "pkg/lib.ergo", "decl": "Add", "status": "unjudged", "detail": "killer timed out (timeouts never count as kills)", "durationMs": 1000}
   ]
 }`
@@ -231,8 +245,8 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
 		}
 		gotByName[r.Name] = r
 	}
-	if len(gotByName) != 5 {
-		t.Fatalf("expected 5 results, got %d: %+v", len(gotByName), gotByName)
+	if len(gotByName) != 6 {
+		t.Fatalf("expected 6 results, got %d: %+v", len(gotByName), gotByName)
 	}
 	if r := gotByName["m-killed"]; r.Status != Killed || r.Killer != "pkg:law:AddLaw" {
 		t.Errorf("m-killed: got %+v, want killed by canonical pkg:law:AddLaw", r)
@@ -242,6 +256,10 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
 	}
 	if r := gotByName["m-survived"]; r.Status != Survived {
 		t.Errorf("m-survived: got %+v, want status survived", r)
+	}
+	// A row whose killer ran no test is not judged (handoff-zero-run-survived).
+	if r := gotByName["m-unrun"]; r.Status != Unjudged {
+		t.Errorf("m-unrun: got %+v, want status unjudged", r)
 	}
 	if r := gotByName["m-invalid"]; r.Status != Invalid {
 		t.Errorf("m-invalid: got %+v, want status invalid", r)
@@ -332,7 +350,7 @@ func TestHandoffMixedGoAndErgoAndFallbackWhenErgoAbsent(t *testing.T) {
 		{"add", "."},
 		{"commit", "-q", "-m", "init"},
 	} {
-		c := exec.Command("git", argv...)
+		c := exec.Command("git", append([]string{"--no-optional-locks"}, argv...)...)
 		c.Dir = root
 		if out, err := c.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", argv, err, out)

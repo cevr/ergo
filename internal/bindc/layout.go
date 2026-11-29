@@ -41,7 +41,7 @@ func (p *parser) layout(d *TypeDecl) bool {
 func (p *parser) sizeOf(t Type) (size, align int64) {
 	switch t.Kind {
 	case TypeScalar:
-		n := scalarSize[t.Scalar]
+		n := scalarSize.get()[t.Scalar]
 		return n, n
 	case TypePointer:
 		return pointerSize, pointerSize
@@ -52,7 +52,7 @@ func (p *parser) sizeOf(t Type) (size, align int64) {
 		d := p.decls[p.types[t.Name]]
 		switch d.Kind {
 		case DeclScalar:
-			n := scalarSize[d.Scalar]
+			n := scalarSize.get()[d.Scalar]
 			return n, n
 		case DeclCallback:
 			return pointerSize, pointerSize

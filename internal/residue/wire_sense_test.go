@@ -33,8 +33,9 @@ var wireHistory = []string{
 
 // wireConstruct matches the token text (syntax.TokenText) of the context
 // construct in wire's old place: `with wire`, `= wire {`, and a header
-// `wire provides` or `wire needs`.
-var wireConstruct = regexp.MustCompile(`(?m)^with "with"\nIDENT "wire"\n|^= "="\nIDENT "wire"\n\{ "\{"\n|^IDENT "wire"\n(provides "provides"|needs "needs")\n`)
+// `wire provides` or `wire needs` (provides is an ordinary name since
+// RSI-SURFACE-DIET-KEYWORDS, docs/decisions.md).
+var wireConstruct = regexp.MustCompile(`(?m)^with "with"\nIDENT "wire"\n|^= "="\nIDENT "wire"\n\{ "\{"\n|^IDENT "wire"\n(IDENT "provides"|needs "needs")\n`)
 
 // TestDocsShowNoWireConstruct: a fenced block of a tracked Markdown file
 // outside history, read by Ergo's own scanner, never spells the context
