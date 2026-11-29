@@ -63,7 +63,7 @@ func PrecisionOf(rule string) (int, bool) {
 	(0, false)
 }
 
-// BuiltinRules returns all 71 built-in rules ordered by rule name.
+// BuiltinRules returns all 72 built-in rules ordered by rule name.
 func BuiltinRules() []RuleMeta {
 	[]RuleMeta{
 		ruleDef("added-clone", "L130", SeverityWarning, "call the existing function", false, false),
@@ -135,6 +135,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("vacuous-test", "L138", SeverityWarning, "assert on what the code under test returns, or delete the test", false, false),
 		ruleDef("wide-directory", "L166", SeverityHint, "split the directory into coherent concept subpackages rather than moving files arbitrarily", false, true),
 		ruleDef("wide-observed-interface", "L164", SeverityHint, "put the entries clients use together behind one operation with a real contract, or split the package by responsibility", false, true),
+		ruleDef("wildcard-catch", "L173", SeverityWarning, "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false),
 		ruleDef("wire-key-quote", "L161", SeverityWarning, "write the key alone: \"name\"", false, false),
 		ruleDef("with-at-entry", "L112", SeverityWarning, "bind it in cmd/NAME/main.ergo, or in a test file for the tests", false, true),
 	}
@@ -220,8 +221,8 @@ func PresetRuleNames(name string) ([]string, bool) {
 	}
 }
 
-test RegistryHasAll71BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 71
+test RegistryHasAll72BuiltinsAnd7Presets {
+	assert allRulesList.Len() == 72
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)

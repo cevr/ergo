@@ -162,7 +162,7 @@ type RuleOptions =
 	| OptTestSupport{V TestSupportOptions}
 	| OptSeams{V SeamOptions}
 
-// Configuration holds resolved effective severities and options for all 71 rules.
+// Configuration holds resolved effective severities and options for all 72 rules.
 type Configuration {
 	// Severities maps dense rule index to active severity rank.
 	Severities []uint8,
