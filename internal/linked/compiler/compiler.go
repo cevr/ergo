@@ -6884,7 +6884,7 @@ func ergo__CloneTuple_22(v struct {
 	return c
 }
 
-func ergo__CloneTuple_83(v struct {
+func ergo__CloneTuple_84(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -198833,7 +198833,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:798:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:800:1*/ p_1 := ergo__CloneTuple_83(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:800:1*/ p_1 := ergo__CloneTuple_84(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:800:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:800:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:800:1*/ iargs := p_1.F2
@@ -212931,7 +212931,7 @@ func compiler_scheck_stypes__Elided(env *ergo__Env, s *compiler_scheck_sstore__S
 //line check/expr/deps.ergo:215:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:215:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:216:1*/ p_1 := ergo__CloneTuple_83(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:216:1*/ p_1 := ergo__CloneTuple_84(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:216:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:216:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:216:1*/ targs := p_1.F2

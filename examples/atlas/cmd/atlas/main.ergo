@@ -273,6 +273,10 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		try runRestartDrill(process, store, parsed)
 	case settings.CmdCutoverDaemon:
 		try runCutoverDaemon(store, parsed.Rest, nowFn)
+	case settings.CmdImageDaemon:
+		try runImageDaemon(parsed.Rest)
+	case settings.CmdImageDrill:
+		try runImageDrill(process, parsed)
 	case settings.CmdCutoverDrill:
 		try runCutoverDrill(process, parsed)
 	case settings.CmdPoolDaemon:
