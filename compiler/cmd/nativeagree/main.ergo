@@ -30,7 +30,7 @@ import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms ergoir.json"}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms ergoir.json | nativeagree externs ergoir.json"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -319,6 +319,15 @@ func main() fails os.Exit needs os.Ambient {
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}
 			io.Stdout.Print(strings.Join(lines, "\n") + "\n")
+		} else if args[0] == "externs" && args.Len() == 2 {
+			let text = try readBytes(args[1])
+			let (file, _) = ir.ReadProgram(text.Text(), "[]", []ir.HeadFunc{}) catch {
+			case ir.Malformed as m:
+				return os.Exit{Code: 1, Message: "nativeagree: " + m.Why}
+			}
+			for x in nativelower.ExternsCalled(file) {
+				io.Stdout.Print(x + "\n")
+			}
 		} else if args[0] == "forms" && args.Len() == 2 {
 			let text = try readBytes(args[1])
 			let rs = nativelower.RefusalsOfIR(nativelower.IRSource{Path: "main", Text: text.Text()}) catch {

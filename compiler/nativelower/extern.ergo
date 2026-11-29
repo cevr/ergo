@@ -2,6 +2,7 @@ import compiler/ir
 import compiler/native
 import compiler/nativeobj
 import compiler/nativert
+import slices
 
 // externsUsed are the externs the IR file's bodies call (its "pcall"
 // rows: a Go package path and a function name), each once, as
@@ -107,4 +108,23 @@ func isExternSym(name string) bool {
 		}
 	}
 	false
+}
+
+// ExternsCalled are the externs the IR file's bodies call, each once, as
+// PATH.NAME: in the table or not.
+func ExternsCalled(file ir.File) []string {
+	let mut out = []string{}
+	for f in file.Funcs {
+		let b = f.Body
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name != "pcall" {
+				continue
+			}
+			let x = file.Strs[int(b.A[at])] + "." + file.Strs[int(b.Extra[int(b.B[at])+2])]
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
+	}
+	out
 }

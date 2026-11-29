@@ -2709,54 +2709,64 @@ func Refusals(u0 Unit) []string fails nativeobj.Malformed {
 }
 
 // lowerableTypes is u without the records and interfaces whose fields or
-// methods do not lower, each probed against every other type's name, to
-// a fixpoint; and why each left out does not lower.
+// methods do not lower, each resolved against every type's name, to a
+// fixpoint; and why each left out does not lower.
 func lowerableTypes(u Unit) (Unit, Map[string, string]) {
 	let mut v = u
 	let mut why = Map[string, string]{}
 	for {
-		let mut changed = false
-		let bare = func(rs []RecordDecl) []RecordDecl {
-			let mut out = []RecordDecl{}
-			for r in rs {
-				out = out.Append(RecordDecl{..r, Fields: []FieldDecl{}})
-			}
-			out
+		let mut bareRecords = []RecordDecl{}
+		for r in v.Records {
+			bareRecords = bareRecords.Append(RecordDecl{..r, Fields: []FieldDecl{}})
 		}
-		let bareIfaces = func(is []IfaceDecl) []IfaceDecl {
-			let mut out = []IfaceDecl{}
-			for i in is {
-				out = out.Append(IfaceDecl{..i, Methods: []MethodDecl{}})
-			}
-			out
+		let mut bareIfaces = []IfaceDecl{}
+		for i in v.Interfaces {
+			bareIfaces = bareIfaces.Append(IfaceDecl{..i, Methods: []MethodDecl{}})
 		}
-		let mut keep = []RecordDecl{}
-		for k, r in v.Records {
-			let mut rs = bare(v.Records)
-			rs[k] = r
-			let mut tp = newTypePool(v.Imports.Len())
-			let probe = Unit{..v, Records: rs, Interfaces: bareIfaces(v.Interfaces), Unions: []UnionDecl{}}
-			registerRecords(&tp, probe) catch {
-			case nativeobj.Refused as e:
+		let mut tp = newTypePool(v.Imports.Len())
+		registerRecords(&tp, Unit{..v, Records: bareRecords, Interfaces: bareIfaces, Unions: []UnionDecl{}}) catch {
+		case nativeobj.Refused as e:
+			for r in v.Records {
 				why[r.Name] = e.Why
-				changed = true
-				continue
 			}
-			keep = keep.Append(r)
+			return (Unit{..v, Records: []RecordDecl{}, Interfaces: []IfaceDecl{}}, why)
+		}
+		let mut changed = false
+		let mut keep = []RecordDecl{}
+		for r in v.Records {
+			let mut bad = ""
+			for f in r.Fields {
+				let _ = resolveType(&tp, f.Type) catch {
+				case nativeobj.Refused as e:
+					bad = e.Why
+					0
+				}
+			}
+			if bad == "" {
+				keep = keep.Append(r)
+			} else {
+				why[r.Name] = bad
+				changed = true
+			}
 		}
 		let mut keepIfaces = []IfaceDecl{}
-		for k, ic in v.Interfaces {
-			let mut is = bareIfaces(v.Interfaces)
-			is[k] = ic
-			let mut tp = newTypePool(v.Imports.Len())
-			let probe = Unit{..v, Records: bare(v.Records), Interfaces: is, Unions: []UnionDecl{}}
-			registerRecords(&tp, probe) catch {
-			case nativeobj.Refused as e:
-				why[ic.Name] = e.Why
-				changed = true
-				continue
+		for ic in v.Interfaces {
+			let mut bad = ""
+			for m in ic.Methods {
+				for t in m.Sig.Params.Concat(m.Sig.Results) {
+					let _ = resolveType(&tp, t) catch {
+					case nativeobj.Refused as e:
+						bad = e.Why
+						0
+					}
+				}
 			}
-			keepIfaces = keepIfaces.Append(ic)
+			if bad == "" {
+				keepIfaces = keepIfaces.Append(ic)
+			} else {
+				why[ic.Name] = bad
+				changed = true
+			}
 		}
 		v = Unit{..v, Records: keep, Interfaces: keepIfaces}
 		if !changed {
