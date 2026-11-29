@@ -1,0 +1,278 @@
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/turn
+
+// MaxImage is the largest image Open maps, in bytes.
+let MaxImage = 1 << 32
+
+// Images is a store of state images: Put replaces a file's text whole, Open maps an image and checks it, and SameAs
+// tells whether a view maps the file now at a path.
+type Images {
+	// Put makes the file at path hold text, by a new file renamed over it: a reader sees the old image or the new one,
+	// never a part of either.
+	Put(path string, text string) fails fs.NotFound | fs.Denied | fs.Failed,
+	// Open maps the image at path read-only and checks its header, table and sections before it gives the view; a
+	// refused image is unmapped before Open returns.
+	Open(path string) View fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge | NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed,
+	// SameAs reports whether the file at path is the file v maps.
+	SameAs(v View, path string) bool fails fs.NotFound | fs.Denied | fs.Failed,
+	// WriteThenOpenIsEqual: an image written and opened again gives back every state of every machine kind it holds,
+	// in order.
+	law WriteThenOpenIsEqual(requests []turn.RequestState, limits []turn.LimitState) { writeThenOpenIsEqual(requests, limits) },
+	// TruncatedIsRefused: an image cut short anywhere is refused as Truncated, and nothing is mapped.
+	law TruncatedIsRefused(requests []turn.RequestState, limits []turn.LimitState, cut int) { truncatedIsRefused(requests, limits, cut) },
+	// FlippedIsRefused: an image with any one bit flipped is refused, as a checksum mismatch, an unknown version or
+	// not an image, and nothing is mapped.
+	law FlippedIsRefused(requests []turn.RequestState, limits []turn.LimitState, bit int) { flippedIsRefused(requests, limits, bit) },
+	// UnknownVersionIsRefused: an image well formed in every other way, of a version other than Version, is refused as
+	// UnknownVersion naming it.
+	law UnknownVersionIsRefused(requests []turn.RequestState, version uint64) { unknownVersionIsRefused(requests, version) },
+	// OpenMapsTheFile: the view Open gives maps the file at the path, not a copy of its text, and a later Put of
+	// another image leaves the view reading the image it opened.
+	law OpenMapsTheFile(requests []turn.RequestState, later []turn.RequestState) { openMapsTheFile(requests, later) },
+	// SchemaChangeIsRefused: a section read with a layout whose schema differs from the one it was written with fails
+	// SchemaMismatch, and a kind the image does not hold fails Missing.
+	law SchemaChangeIsRefused(requests []turn.RequestState) { schemaChangeIsRefused(requests) },
+	// OpenDecodesNoState: Open and Count read no state, so a layout whose Get always fails still opens the image and
+	// counts its states; only State, reading one, calls Get.
+	law OpenDecodesNoState(requests []turn.RequestState) { openDecodesNoState(requests) },
+}
+
+// Write writes the image to path, replacing the image there whole.
+func Write(img Image, path string) fails fs.NotFound | fs.Denied | fs.Failed needs Images { try Images.Put(path, Bytes(img)) }
+
+// Host is the Images of a host file system.
+type Host { files fs.Host } implements Images
+
+// NewHost is the Images of the host file system h.
+func NewHost(h fs.Host) Host { Host{files: h} }
+
+// NewTestHost is the Images of the case's folder.
+func NewTestHost() Host needs fstest.TestAmbient { NewHost(fs.NewTestHost()) }
+
+let onTestHost = context needs fstest.TestAmbient { Images: NewTestHost() }
+
+func Put(h Host, path string, text string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.WriteFile(h.files, path, text) }
+
+func Open(h Host, path string) View fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge | NotAnImage | UnknownVersion | Truncated | ChecksumMismatch | Malformed {
+	try check(try fs.MapBounded(h.files, path, MaxImage), path)
+}
+
+func SameAs(h Host, v View, path string) bool fails fs.NotFound | fs.Denied | fs.Failed { try fs.SameAs(h.files, v.mapping, path) }
+
+func twoKinds(requests []turn.RequestState, limits []turn.LimitState) Image fails BadLayout | DuplicateKind {
+	let mut img = NewImage()
+	try Add(&img, RequestLayout, requests)
+	try Add(&img, LimitLayout, limits)
+	img
+}
+
+func writeThenOpenIsEqual(requests []turn.RequestState, limits []turn.LimitState) bool needs Images {
+	let img = twoKinds(requests, limits) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Write(img, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let v = Images.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, UnknownVersion, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	let gotRequests = States(v, RequestLayout) catch {
+	case Missing, SchemaMismatch, OutOfRange, BadField:
+		v.Close()
+		return false
+	}
+	let gotLimits = States(v, LimitLayout) catch {
+	case Missing, SchemaMismatch, OutOfRange, BadField:
+		v.Close()
+		return false
+	}
+	let kinds = v.Kinds()
+	v.Close()
+	gotRequests == requests && gotLimits == limits && kinds == []string{RequestLayout.Kind, LimitLayout.Kind}
+}
+
+// refused is whether opening path is refused, by a refusal want accepts.
+func refused(path string, want func(r Refusal) bool) bool needs Images {
+	let v = Images.Open(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge:
+		return false
+	case NotAnImage:
+		return want(RefusedNotAnImage)
+	case UnknownVersion:
+		return want(RefusedVersion)
+	case Truncated:
+		return want(RefusedTruncated)
+	case ChecksumMismatch:
+		return want(RefusedChecksum)
+	case Malformed:
+		return want(RefusedMalformed)
+	}
+	v.Close()
+	false
+}
+
+type Refusal = RefusedNotAnImage{} | RefusedVersion{} | RefusedTruncated{} | RefusedChecksum{} | RefusedMalformed{}
+
+func truncatedIsRefused(requests []turn.RequestState, limits []turn.LimitState, cut int) bool needs Images {
+	let img = twoKinds(requests, limits) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	let text = Bytes(img)
+	let at = ((cut % text.Len()) + text.Len()) % text.Len()
+	Images.Put("image", text[0:at]) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	refused("image", func(r Refusal) bool { r == RefusedTruncated })
+}
+
+func flippedIsRefused(requests []turn.RequestState, limits []turn.LimitState, bit int) bool needs Images {
+	let img = twoKinds(requests, limits) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	let mut b = Bytes(img).Bytes()
+	let at = ((bit % (b.Len() * 8)) + b.Len()*8) % (b.Len() * 8)
+	b[at/8] = b[at/8] ^ byte(1<<uint(at%8))
+	Images.Put("image", b.Text()) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	refused("image", func(r Refusal) bool { r == RefusedChecksum || r == RefusedVersion || r == RefusedNotAnImage })
+}
+
+func unknownVersionIsRefused(requests []turn.RequestState, version uint64) bool needs Images {
+	let v = if version == Version { Version + 1 } else { version }
+	let mut img = NewImage()
+	Add(&img, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Images.Put("image", encode(img, v)) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let o = Images.Open("image") catch {
+	case UnknownVersion as e:
+		return e.Version == v && e.Path == "image"
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	o.Close()
+	false
+}
+
+func openMapsTheFile(requests []turn.RequestState, later []turn.RequestState) bool needs Images {
+	let mut first = NewImage()
+	Add(&first, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	let mut second = NewImage()
+	Add(&second, RequestLayout, later) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Write(first, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let v = Images.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, UnknownVersion, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	let mapped = Images.SameAs(v, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		false
+	}
+	Write(second, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		v.Close()
+		return false
+	}
+	let got = States(v, RequestLayout) catch {
+	case Missing, SchemaMismatch, OutOfRange, BadField:
+		v.Close()
+		return false
+	}
+	let size = v.Size()
+	v.Close()
+	mapped && got == requests && size == Bytes(first).Len()
+}
+
+func schemaChangeIsRefused(requests []turn.RequestState) bool needs Images {
+	let mut img = NewImage()
+	Add(&img, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Write(img, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let v = Images.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, UnknownVersion, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	let changed = Layout[turn.RequestState]{..RequestLayout, Schema: RequestLayout.Schema + ",Extra"}
+	let mut mismatch = false
+	let _ = Count(v, changed) catch {
+	case SchemaMismatch as e:
+		mismatch = e.Kind == RequestLayout.Kind && e.Found == Fingerprint(RequestLayout) && e.Want == Fingerprint(changed)
+		0
+	case Missing:
+		0
+	}
+	let mut missing = false
+	let _ = Count(v, LimitLayout) catch {
+	case Missing as e:
+		missing = e.Kind == LimitLayout.Kind
+		0
+	case SchemaMismatch:
+		0
+	}
+	v.Close()
+	mismatch && missing
+}
+
+func neverRead(v View, c mut Cursor) turn.RequestState fails BadField { BadField{Kind: c.kind, Word: 0, Value: 0} }
+
+func getFails(v View, l Layout[turn.RequestState]) bool {
+	let _ = State(v, l, 0) catch {
+	case BadField:
+		return true
+	case Missing, SchemaMismatch, OutOfRange:
+		return false
+	}
+	false
+}
+
+func openDecodesNoState(requests []turn.RequestState) bool needs Images {
+	let mut img = NewImage()
+	Add(&img, RequestLayout, requests) catch {
+	case BadLayout, DuplicateKind:
+		return false
+	}
+	Write(img, "image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let v = Images.Open("image") catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.NotRegular, fs.TooLarge, NotAnImage, UnknownVersion, Truncated, ChecksumMismatch, Malformed:
+		return false
+	}
+	let failing = Layout[turn.RequestState]{..RequestLayout, Get: neverRead}
+	let n = Count(v, failing) catch {
+	case Missing, SchemaMismatch:
+		v.Close()
+		return false
+	}
+	let read = requests.Len() == 0 || getFails(v, failing)
+	v.Close()
+	n == requests.Len() && read
+}

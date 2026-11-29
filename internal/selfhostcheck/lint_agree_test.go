@@ -242,7 +242,36 @@ func runLintDumpOnAnalyses(
 		t.Fatal(err)
 	}
 	conf := goConfigured(t, configJSON, presets, tmp)
+	manifestPath, combinedIn := lintDumpManifest(t, tmp, as, diskDirByUnit)
 
+	args := []string{"-std", stdDir(), "-config", cfgPath, "-corpus", manifestPath}
+	for _, p := range presets {
+		args = append(args, "-preset", p)
+	}
+	if closed {
+		args = append(args, "-closed")
+	}
+	if !combinedIn.Checked {
+		args = append(args, "-unchecked")
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "{") {
+		t.Fatalf("lintdump %v failed: %v\n%s", args, err, string(out))
+	}
+	var res ergoLintResult
+	if err := json.Unmarshal(out, &res); err != nil {
+		t.Fatalf("decode lintdump JSON: %v\n%s", err, string(out))
+	}
+	goRes := conf.Run(combinedIn)
+	return goRes.Findings, res.Findings
+}
+
+// lintDumpManifest writes lintdump's corpus manifest for the analyses'
+// units, each once, in tmp, and returns its path with the units as one
+// Go lint input.
+func lintDumpManifest(t *testing.T, tmp string, as []sketchfront.Analysis, diskDirByUnit map[string]string) (string, lint.Input) {
+	t.Helper()
 	var manifestLines []string
 	var combinedIn lint.Input
 	combinedIn.Checked = true
@@ -332,27 +361,7 @@ func runLintDumpOnAnalyses(
 	manifestPath := filepath.Join(tmp, "corpus.manifest")
 	writeLines(t, manifestPath, manifestLines)
 
-	args := []string{"-std", stdDir(), "-config", cfgPath, "-corpus", manifestPath}
-	for _, p := range presets {
-		args = append(args, "-preset", p)
-	}
-	if closed {
-		args = append(args, "-closed")
-	}
-	if !combinedIn.Checked {
-		args = append(args, "-unchecked")
-	}
-	cmd := exec.CommandContext(ctx, bin, args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil && !strings.HasPrefix(strings.TrimSpace(string(out)), "{") {
-		t.Fatalf("lintdump %v failed: %v\n%s", args, err, string(out))
-	}
-	var res ergoLintResult
-	if err := json.Unmarshal(out, &res); err != nil {
-		t.Fatalf("decode lintdump JSON: %v\n%s", err, string(out))
-	}
-	goRes := conf.Run(combinedIn)
-	return goRes.Findings, res.Findings
+	return manifestPath, combinedIn
 }
 
 type findingKey struct {

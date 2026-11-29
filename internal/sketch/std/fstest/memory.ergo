@@ -55,7 +55,179 @@ import time
 // fields are unexported, so NewMemory and NewVolumes are its constructors.
 // mounts are the cleaned paths of the directories that are file systems of
 // their own (NewVolumes): a Rename between two is CrossDevice.
-type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans
+type Memory { state sync.Ref[memState], mounts []string } implements fs.Files, fs.Writes, fs.Entries, fs.Scans, fs.Owns
+
+// ReadOwnership is path's allocated bytes and the part of them it shares
+// with its reflink clones (Reflink), measured as Extents. A directory
+// shares nothing and is Unmeasured, as on the host.
+func ReadOwnership(m Memory, path string) fs.Ownership fails fs.NotFound | fs.Denied | fs.Failed {
+	match read(m, path) {
+	case NoParent, Free:
+		return fs.NotFound{Path: path}
+	case UnderFile:
+		return fs.Failed{Path: path, Reason: "not a directory"}
+	case Taken as p:
+		if p.At.Dir {
+			return fs.Ownership{Allocated: 0, Shared: 0, Method: fs.Unmeasured}
+		}
+		let alloc = allocated(p.At.Text.Len())
+		let ino = p.At.Ino
+		let shared = sync.Modify(m.state, func(s memState) (int, memState) { (sharedBytes(s, ino, alloc), s) })
+		fs.Ownership{Allocated: alloc, Shared: shared, Method: fs.Extents}
+	}
+}
+
+// sharedBytes is the bytes of the file of inode ino, alloc bytes in all,
+// that its live clone family shares.
+func sharedBytes(s memState, ino uint64, alloc int) int {
+	match familyOf(s, ino) {
+	case option.Some[family] as f:
+		if f.Value.Bytes < alloc { f.Value.Bytes } else { alloc }
+	case option.None:
+		0
+	}
+}
+
+// Reflink makes to a clone of the file at from, as `cp --reflink` does on
+// a file system that shares blocks: to holds from's text under a new
+// inode, and the two share from's allocated bytes until one of them is
+// written over or removed (an append keeps the shared part). A file at to
+// is replaced. A directory at either is Failed "is a directory", from and
+// to the same path Failed "invalid argument", and from and to on two
+// volumes (NewVolumes) CrossDevice, which changes nothing.
+func Reflink(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	if volumeOf(m.mounts, filepath.Clean(from)) != volumeOf(m.mounts, filepath.Clean(to)) {
+		return fs.CrossDevice{From: from, To: to}
+	}
+	try raise(sync.Modify(m.state, func(s memState) (outcome, memState) { reflinking(s, from, to) }))
+}
+
+func reflinking(s memState, from string, to string) (outcome, memState) {
+	let source = match find(s.tree, from) {
+	case NoParent, Free:
+		return (Missing{Path: from}, s)
+	case UnderFile:
+		return (Broken{Path: from, Reason: "not a directory"}, s)
+	case Taken as p:
+		p.At
+	}
+	if source.Dir {
+		return (Broken{Path: from, Reason: "is a directory"}, s)
+	}
+	let g = filepath.Clean(to)
+	if filepath.Clean(from) == g {
+		return (Broken{Path: from, Reason: "invalid argument"}, s)
+	}
+	let mut st = s
+	match find(s.tree, to) {
+	case NoParent:
+		return (Missing{Path: to}, s)
+	case UnderFile:
+		return (Broken{Path: to, Reason: "not a directory"}, s)
+	case Taken as d:
+		if d.At.Dir {
+			return (Broken{Path: to, Reason: "is a directory"}, s)
+		}
+		st = leave(st, d.At.Ino)
+	case Free:
+	}
+	let text = joined(source.Text, source.More)
+	let ino = st.nextIno
+	let mut next = st.nextIno + uint64(1)
+	let mut fams = st.families
+	let mut shares = st.shares
+	let fam = match familyOf(st, source.Ino) {
+	case option.Some[family] as live:
+		let id = maps.GetOr(shares, source.Ino, uint64(0))
+		fams[id] = family{Count: live.Value.Count + 1, Bytes: live.Value.Bytes}
+		id
+	case option.None:
+		let id = next
+		next = next + uint64(1)
+		fams[id] = family{Count: 2, Bytes: allocated(text.Len())}
+		shares[source.Ino] = id
+		id
+	}
+	shares[ino] = fam
+	let mut u = st.tree
+	u[g] = entry{Dir: false, Text: text, More: NoParts, Perm: fs.Perm(fs.Shared()), Ino: ino, ModSec: st.tick, AccessSec: st.tick}
+	(Changed, memState{tree: u, nextIno: next, tick: st.tick + int64(1), shares: shares, families: fams})
+}
+
+// UsedBytes is the space m's files take on their volume, as a host's
+// statfs reports it used by them: each file's bytes no clone shares, and
+// each live clone family's shared bytes once.
+func UsedBytes(m Memory) int {
+	sync.Modify(m.state, func(s memState) (int, memState) {
+		let mut used = 0
+		for _, e in s.tree {
+			if !e.Dir {
+				let alloc = allocated(joined(e.Text, e.More).Len())
+				used = used + alloc - sharedBytes(s, e.Ino, alloc)
+			}
+		}
+		for _, f in s.families {
+			used = used + f.Bytes
+		}
+		(used, s)
+	})
+}
+
+// ReflinkFreesExclusive: after a Reflink of a to b (and an append to b),
+// both share a's allocated bytes, each Ownership agrees with ReadEntry,
+// removing b frees exactly Exclusive(b) bytes of UsedBytes, and a then
+// shares nothing.
+law ReflinkFreesExclusive(text string, more string) {
+	let m = NewMemory()
+	let ok = reflinkFrees(m, text, more) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return false
+	}
+	ok
+}
+
+func reflinkFrees(m Memory, text string, more string) bool fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	try m.WriteFile("a", text)
+	try m.Reflink("a", "b")
+	try m.AppendFile("b", more)
+	let oa = try m.ReadOwnership("a")
+	let ob = try m.ReadOwnership("b")
+	let ea = try m.ReadEntry("a")
+	let eb = try m.ReadEntry("b")
+	let shared = allocated(text.Len())
+	if oa.Shared != shared || ob.Shared != shared || oa.Allocated != ea.AllocatedBytes || ob.Allocated != eb.AllocatedBytes {
+		return false
+	}
+	let before = UsedBytes(m)
+	try m.Remove("b")
+	let after = UsedBytes(m)
+	let alone = try m.ReadOwnership("a")
+	before-after == fs.Exclusive(ob) && alone.Shared == 0 && after == ea.AllocatedBytes
+}
+
+// ReflinkBreaksOnWrite: writing over a clone, or renaming a file over it,
+// ends its sharing, and a family of three keeps sharing after one leaves.
+law ReflinkBreaksOnWrite(text string) {
+	let m = NewMemory()
+	let ok = reflinkBreaks(m, if text == "" { "x" } else { text }) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		return false
+	}
+	ok
+}
+
+func reflinkBreaks(m Memory, text string) bool fails fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice {
+	try m.WriteFile("a", text)
+	try m.Reflink("a", "b")
+	try m.Reflink("b", "c")
+	try m.WriteFile("c", text)
+	let ob = try m.ReadOwnership("b")
+	let oc = try m.ReadOwnership("c")
+	try m.WriteFile("d", text)
+	try m.Rename("d", "b")
+	let oa = try m.ReadOwnership("a")
+	ob.Shared > 0 && oc.Shared == 0 && oa.Shared == 0
+}
 
 // ReadDirEntries lists every direct child of path with its non-following
 // Entry in sorted Name order, failing identically to ReadDir on missing,
@@ -71,7 +243,51 @@ func ReadDirEntries(m Memory, path string) []fs.DirChild fails fs.NotFound | fs.
 	out
 }
 
-type memState { tree Map[string, entry], nextIno uint64, tick int64 }
+// memState is the tree and its counters. shares maps the inode of each
+// file made by Reflink, or reflinked from, to its clone family, and
+// families holds each family's members and the bytes its members share.
+type memState { tree Map[string, entry], nextIno uint64, tick int64, shares Map[uint64, uint64], families Map[uint64, family] }
+
+// family is one set of reflink clones: Count live members share their
+// first Bytes allocated bytes, the source's allocation when it was cloned.
+type family { Count int, Bytes int }
+
+// leave takes the file of inode ino out of its clone family, if it has
+// one: its blocks are its own again, and a family of one is no family.
+func leave(s memState, ino uint64) memState {
+	match s.shares.Get(ino) {
+	case option.None:
+		s
+	case option.Some[uint64] as f:
+		let mut fams = s.families
+		match fams.Get(f.Value) {
+		case option.Some[family] as fam:
+			if fam.Value.Count <= 2 {
+				fams = fams.Delete(f.Value)
+			} else {
+				fams[f.Value] = family{Count: fam.Value.Count - 1, Bytes: fam.Value.Bytes}
+			}
+		case option.None:
+		}
+		let mut shares = s.shares
+		shares = shares.Delete(ino)
+		memState{..s, shares: shares, families: fams}
+	}
+}
+
+// familyOf is the live clone family of the file of inode ino: a member
+// whose family has ended (its last other member left) has none.
+func familyOf(s memState, ino uint64) option.Option[family] {
+	match s.shares.Get(ino) {
+	case option.None:
+		option.None
+	case option.Some[uint64] as f:
+		s.families.Get(f.Value)
+	}
+}
+
+// allocated is the bytes a file of size bytes takes: whole 512-byte blocks.
+func allocated(size int) int { if size == 0 { 0 } else { (size + 511) / 512 * 512 } }
 
 // entry is one file or directory of a Memory: a file's text is Text and
 // then the texts appended since the file was last read or written (More,
@@ -96,7 +312,7 @@ func NewMemory() Memory {
 	let mut t = Map[string, entry]{}
 	t["."] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.Perm(fs.SharedDir()), Ino: uint64(1), ModSec: int64(1), AccessSec: int64(1)}
 	t["/"] = entry{Dir: true, Text: "", More: NoParts, Perm: fs.Perm(fs.SharedDir()), Ino: uint64(2), ModSec: int64(1), AccessSec: int64(1)}
-	Memory{state: sync.NewRef[memState](memState{tree: t, nextIno: uint64(3), tick: int64(2)}), mounts: []string{}}
+	Memory{state: sync.NewRef[memState](memState{tree: t, nextIno: uint64(3), tick: int64(2), shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}}), mounts: []string{}}
 }
 
 type BadFixture { Path string, Reason string }
@@ -172,7 +388,7 @@ func NewFixture(dirs []string, files Map[string, string]) Fixture fails BadFixtu
 }
 
 func MemoryOf(f Fixture) Memory {
-	Memory{state: sync.NewRef[memState](memState{tree: f.entries, nextIno: f.nextIno, tick: f.tick}), mounts: []string{}}
+	Memory{state: sync.NewRef[memState](memState{tree: f.entries, nextIno: f.nextIno, tick: f.tick, shares: Map[uint64, uint64]{}, families: Map[uint64, family]{}}), mounts: []string{}}
 }
 
 func fixtureRejected(dirs []string, files Map[string, string]) bool {
@@ -312,7 +528,7 @@ func ReadEntry(m Memory, path string) fs.Entry fails fs.NotFound | fs.Denied | f
 	case Taken as p:
 		let size = if p.At.Dir { 0 } else { p.At.Text.Len() }
 		let kind = if p.At.Dir { fs.DirEntry } else { fs.FileEntry }
-		let alloc = if p.At.Dir || size == 0 { 0 } else { (size + 511) / 512 * 512 }
+		let alloc = if p.At.Dir { 0 } else { allocated(size) }
 		let dev = volumeDev(m.mounts, filepath.Clean(path))
 		fs.Entry{
 			Kind:           kind,
@@ -372,7 +588,7 @@ func Mkdir(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 			(Broken{Path: path, Reason: "file exists"}, s)
 		case Free:
 			u[filepath.Clean(path)] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
-			(Changed, memState{tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
+			(Changed, memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
 		}
 	})
 	match made {
@@ -412,7 +628,7 @@ func Chmod(m Memory, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | 
 			(Broken{Path: path, Reason: "not a directory"}, s)
 		case Taken as p:
 			u[filepath.Clean(path)] = entry{Dir: p.At.Dir, Text: p.At.Text, More: p.At.More, Perm: perm, Ino: p.At.Ino, ModSec: p.At.ModSec, AccessSec: p.At.AccessSec}
-			(Changed, memState{tree: u, nextIno: s.nextIno, tick: s.tick})
+			(Changed, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick})
 		}
 	}))
 }
@@ -436,7 +652,7 @@ func Remove(m Memory, path string) fails fs.NotFound | fs.Denied | fs.Failed {
 				return (Broken{Path: path, Reason: "directory not empty"}, s)
 			}
 			u = u.Delete(c)
-			(Changed, memState{tree: u, nextIno: s.nextIno, tick: s.tick})
+			(Changed, leave(memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick}, p.At.Ino))
 		}
 	}))
 }
@@ -460,7 +676,13 @@ func Rename(m Memory, from string, to string) fails fs.NotFound | fs.Denied | fs
 			if apart {
 				(o, s)
 			} else {
-				(o, memState{tree: move(s.tree, filepath.Clean(from), filepath.Clean(to)), nextIno: s.nextIno, tick: s.tick})
+				let replaced = match find(s.tree, to) {
+				case Taken as d:
+					if d.At.Dir || filepath.Clean(from) == filepath.Clean(to) { uint64(0) } else { d.At.Ino }
+				case NoParent, UnderFile, Free:
+					uint64(0)
+				}
+				(o, leave(memState{..s, tree: move(s.tree, filepath.Clean(from), filepath.Clean(to)), nextIno: s.nextIno, tick: s.tick}, replaced))
 			}
 		}
 	}))
@@ -571,7 +793,7 @@ func read(m Memory, path string) place {
 			}
 			let whole = entry{Dir: false, Text: joined(p.At.Text, p.At.More), More: NoParts, Perm: p.At.Perm, Ino: p.At.Ino, ModSec: p.At.ModSec, AccessSec: p.At.AccessSec}
 			u[filepath.Clean(path)] = whole
-			(Taken{At: whole}, memState{tree: u, nextIno: s.nextIno, tick: s.tick})
+			(Taken{At: whole}, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick})
 		case NoParent, UnderFile, Free:
 			(at, s)
 		}
@@ -689,7 +911,7 @@ func write(s memState, path string, text string, perm int, add bool) (outcome, m
 		(Broken{Path: path, Reason: "not a directory"}, s)
 	case Free:
 		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: if perm < 0 { fs.Perm(fs.Shared()) } else { perm }, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
-		(Changed, memState{tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
+		(Changed, memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
 	case Taken as p:
 		if p.At.Dir {
 			return (Broken{Path: path, Reason: "is a directory"}, s)
@@ -697,10 +919,10 @@ func write(s memState, path string, text string, perm int, add bool) (outcome, m
 		let mode = if perm < 0 { p.At.Perm } else { perm }
 		if add {
 			u[c] = entry{Dir: false, Text: p.At.Text, More: Part{Text: text, Before: p.At.More}, Perm: mode, Ino: p.At.Ino, ModSec: s.tick, AccessSec: p.At.AccessSec}
-			return (Changed, memState{tree: u, nextIno: s.nextIno, tick: s.tick + int64(1)})
+			return (Changed, memState{..s, tree: u, nextIno: s.nextIno, tick: s.tick + int64(1)})
 		}
 		u[c] = entry{Dir: false, Text: text, More: NoParts, Perm: mode, Ino: s.nextIno, ModSec: s.tick, AccessSec: s.tick}
-		(Changed, memState{tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)})
+		(Changed, leave(memState{..s, tree: u, nextIno: s.nextIno + uint64(1), tick: s.tick + int64(1)}, p.At.Ino))
 	}
 }
 
@@ -733,7 +955,7 @@ func mkdirAll(s memState, path string, perm int) (outcome, memState) {
 			}
 		}
 		u[c] = entry{Dir: true, Text: "", More: NoParts, Perm: perm, Ino: nextIno, ModSec: tick, AccessSec: tick}
-		(Changed, memState{tree: u, nextIno: nextIno + uint64(1), tick: tick + int64(1)})
+		(Changed, memState{..s, tree: u, nextIno: nextIno + uint64(1), tick: tick + int64(1)})
 	}
 }
 
