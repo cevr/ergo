@@ -85,15 +85,15 @@ Above the tail, `serve` spends 135,741 instructions a write, almost all of it in
 
 About 96 more are scheduler wake-ups (futex) around the fsyncs. This round reports this cost and does not cut it.
 
-The load record (FLEET-POOL r1): `fleet loadcost STORE renew|report N` renews a node's lease N times on the file store, alone (renew) or each time followed by its load record's write (report), as a node that served since its last renewal does. Measured as above (`GOMAXPROCS=1`, 2000 runs minus 1000, over 1000):
+The load record (FLEET-POOL r2, after routing r2: the renewal is `route.RenewDue`, one compare-and-swap of the lease off the write lock, every 500 ms): `fleet loadcost STORE renew|report N` renews a node's lease N times on the file store, alone (renew) or each time followed by its load record's write (report), as a node that served since its last renewal does. Measured as above (`GOMAXPROCS=1`, 2000 runs minus 1000, over 1000):
 
 | Per renewal | Instructions | Puts |
 | --- | ---: | ---: |
-| `renew`: the lease's renewal | 65,359 | 1 |
-| `report`: the renewal and the load record | 136,242 | 2 |
-| a renewal of an idle node (no request since the last) | 65,359 | 1 |
+| `renew`: the lease's renewal | 68,120 | 1 |
+| `report`: the renewal and the load record | 131,642 | 2 |
+| a renewal of an idle node (no request since the last) | 68,120 | 1 |
 
-So a renewal after a served request costs 70,883 instructions and one conditional put more, about a second renewal, and an idle node's renewal costs nothing more. It is at most one put every renewal (2 s) however many requests the node served, so a node that serves writes spends at most a third of one write's cost (225,984) per renewal on it.
+So a renewal after a served request costs 63,522 instructions and one conditional put more, about a second renewal, and an idle node's renewal costs nothing more. It is at most one put a renewal however many requests the node served (r1, with a 2 s renewal that also read every held record: 70,883).
 
 ## Conformance
 
