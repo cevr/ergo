@@ -19,8 +19,19 @@
 _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
 
 /* The thread-local block read after a switch: a fiber may resume on
-   another worker's thread, so no address of it is kept across one. */
-static __attribute__((noipa)) ErgoSchedTLS *tls_now(void) {
+   another worker's thread, so no address of it is kept across one. The
+   call must stay a call the compiler knows nothing about, or it would
+   reuse the address it computed before the switch: GCC's noipa says so;
+   clang has no noipa, and noinline with an empty asm that clobbers memory
+   keeps it from inferring the call pure. */
+#if defined(__clang__)
+#define ERGO_OPAQUE __attribute__((noinline))
+#else
+#define ERGO_OPAQUE __attribute__((noipa))
+#endif
+
+static ERGO_OPAQUE ErgoSchedTLS *tls_now(void) {
+    __asm__ __volatile__("" ::: "memory");
     return &ergo_sched_tls;
 }
 
@@ -793,7 +804,8 @@ void ergo_fiber_stop(ErgoFiber *f) {
     ergo_wake(f);
 }
 
-__attribute__((noipa)) ErgoFiber *ergo_fiber_current(void) {
+ERGO_OPAQUE ErgoFiber *ergo_fiber_current(void) {
+    __asm__ __volatile__("" ::: "memory");
     return tls_now()->fiber;
 }
 

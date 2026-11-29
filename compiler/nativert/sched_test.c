@@ -480,7 +480,7 @@ static void park_once(void *arg) {
 static uint64_t resident_bytes(const ErgoFiber *f, size_t reserve) {
     size_t pages = reserve / 4096u;
     unsigned char vec[256 * 1024 / 4096 * 16];
-    if (pages > sizeof vec || mincore(f->slot, reserve, vec) != 0) {
+    if (pages > sizeof vec || mincore(f->slot, reserve, (void *)vec) != 0) {
         return 0u;
     }
     uint64_t n = 0u;
