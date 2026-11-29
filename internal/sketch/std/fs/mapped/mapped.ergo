@@ -1,11 +1,13 @@
 // Package mapped states the laws of a store that maps files and keeps
-// what it mapped (CAP-FILE): fs.MapBounded and fs.SameAs on the host. A
+// what it mapped (CAP-FILE): fs.MapBounded, fs.MapFD and fs.SameAs on the host. A
 // store in memory has no descriptors, so the contract has one provider,
 // the host's, and its laws run under OnTestHost, in a folder of the case's
 // own (rows.md, Test's ambient).
 
 import fs
 import fstest
+import net
+import option
 
 // Maps is a file store that maps a regular file of at most a limit, and
 // tells whether a path still leads to the file it mapped. Its files are
@@ -16,6 +18,10 @@ type Maps {
 	..fs.Writes,
 	// MapBounded is fs.MapBounded on the store's files.
 	MapBounded(path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge,
+	// OpenFD opens the file at path read-only as a descriptor (net.OpenFileFD), for MapFD.
+	OpenFD(path string) net.FD fails net.Failed | net.Denied | net.Unsupported,
+	// MapFD is fs.MapFD on a descriptor the store's caller holds.
+	MapFD(fd int, limit int) fs.Mapped fails fs.Failed | fs.NotRegular | fs.TooLarge,
 	// SameAs is fs.SameAs on the store's files.
 	SameAs(m fs.Mapped, path string) bool fails fs.NotFound | fs.Denied | fs.Failed,
 	// BoundedIsTheText: a file of at most the limit maps to its text, of
@@ -31,6 +37,9 @@ type Maps {
 	// path no longer leads to the file mapped, and the Mapped still holds
 	// the text it read.
 	law ReplacedIsNotSame(a string, b string) { replacedIsNotSame(a, b) },
+	// DescriptorMapsTheFile: a file open as a descriptor maps to its text and is the file at its path, as MapBounded
+	// maps it; one byte over the limit is TooLarge; the descriptor stays open after its Mapped closes.
+	law DescriptorMapsTheFile(text string) { descriptorMapsTheFile(text) },
 }
 
 // Host is the host's Maps: fs.Host's files, with fs.MapBounded and
@@ -55,11 +64,13 @@ type Host {
 	remove         func(path string) fails fs.NotFound | fs.Denied | fs.Failed,
 	mkdir          func(path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists,
 	mapBounded     func(path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge,
+	openFD         func(path string) net.FD fails net.Failed | net.Denied | net.Unsupported,
+	mapFD          func(fd int, limit int) fs.Mapped fails fs.Failed | fs.NotRegular | fs.TooLarge,
 	sameAs         func(m fs.Mapped, path string) bool fails fs.NotFound | fs.Denied | fs.Failed,
 } implements Maps, fs.Entries, fs.Scans
 
-// NewHost is the Maps of the host file system h.
-func NewHost(h fs.Host) Host {
+// NewHost is the Maps of the host file system h, opening descriptors through n.
+func NewHost(h fs.Host, n net.Host) Host {
 	Host{
 		readFile:       func(path string) string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadFile(h, path) },
 		readDir:        func(path string) []string fails fs.NotFound | fs.Denied | fs.Failed { try fs.ReadDir(h, path) },
@@ -77,12 +88,14 @@ func NewHost(h fs.Host) Host {
 		remove:         func(path string) fails fs.NotFound | fs.Denied | fs.Failed { try fs.Remove(h, path) },
 		mkdir:          func(path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try fs.Mkdir(h, path, mode) },
 		mapBounded:     func(path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge { try fs.MapBounded(h, path, limit) },
+		openFD:         func(path string) net.FD fails net.Failed | net.Denied | net.Unsupported { try net.OpenFileFD(n, path) },
+		mapFD:          func(fd int, limit int) fs.Mapped fails fs.Failed | fs.NotRegular | fs.TooLarge { try fs.MapFD(h, fd, limit) },
 		sameAs:         func(m fs.Mapped, path string) bool fails fs.NotFound | fs.Denied | fs.Failed { try fs.SameAs(h, m, path) },
 	}
 }
 
 // NewTestHost is the Maps of the case's folder (fs.NewTestHost).
-func NewTestHost() Host needs fstest.TestAmbient { NewHost(fs.NewTestHost()) }
+func NewTestHost() Host needs fstest.TestAmbient { NewHost(fs.NewTestHost(), net.NewTestUnixHost()) }
 
 // OnTestHost runs Maps's laws on the host, in a folder of the case's own.
 let OnTestHost = context needs fstest.TestAmbient { Maps: NewTestHost() }
@@ -121,6 +134,10 @@ func Remove(h Host, path string) fails fs.NotFound | fs.Denied | fs.Failed { try
 func Mkdir(h Host, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists { try h.mkdir(path, mode) }
 
 func MapBounded(h Host, path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge { try h.mapBounded(path, limit) }
+
+func OpenFD(h Host, path string) net.FD fails net.Failed | net.Denied | net.Unsupported { try h.openFD(path) }
+
+func MapFD(h Host, fd int, limit int) fs.Mapped fails fs.Failed | fs.NotRegular | fs.TooLarge { try h.mapFD(fd, limit) }
 
 func SameAs(h Host, m fs.Mapped, path string) bool fails fs.NotFound | fs.Denied | fs.Failed { try h.sameAs(m, path) }
 
@@ -201,4 +218,48 @@ func replacedIsNotSame(a string, b string) bool needs Maps {
 	let ok = !same && fs.Clone(m.Text()) == a
 	m.Close()
 	ok
+}
+
+func mapsFD(fd net.FD, limit int) option.Option[string] needs Maps {
+	let m = Maps.MapFD(fd.Fd(), limit) catch {
+	case fs.Failed, fs.NotRegular, fs.TooLarge:
+		return option.None
+	}
+	let same = Maps.SameAs(m, "f") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		false
+	}
+	let text = fs.Clone(m.Text())
+	m.Close()
+	if same { option.Some[string]{Value: text} } else { option.None }
+}
+
+func descriptorMapsTheFile(text string) bool needs Maps {
+	Maps.WriteFile("f", text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return false
+	}
+	let fd = Maps.OpenFD("f") catch {
+	case net.Failed, net.Denied, net.Unsupported:
+		return false
+	}
+	let first = mapsFD(fd, text.Len())
+	let again = mapsFD(fd, text.Len())
+	let over = overIsTooLarge(fd, text)
+	fd.Close()
+	over && first == (option.Some[string]{Value: text}) && again == first
+}
+
+func overIsTooLarge(fd net.FD, text string) bool needs Maps {
+	if text.Len() == 0 {
+		return true
+	}
+	let m = Maps.MapFD(fd.Fd(), text.Len()-1) catch {
+	case fs.TooLarge as t:
+		return t.Size == text.Len() && t.Limit == text.Len()-1
+	case fs.Failed, fs.NotRegular:
+		return false
+	}
+	m.Close()
+	false
 }
