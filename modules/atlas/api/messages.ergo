@@ -429,6 +429,21 @@ type PoolHoldTransitionInput {
 	Action    string,
 }
 
+// StartSteerInput steers the held start StartID: Action is "cancel", "model" (to Model) or "not-that" (with Note); By names the steerer.
+type StartSteerInput {
+	StartID string,
+	Action  string,
+	By      string,
+	Model   string,
+	Note    string,
+}
+
+// StartSteerOutput reports the steer that reached the held start.
+type StartSteerOutput {
+	StartID string,
+	Steer   string,
+}
+
 // PoolViewInput queries quota pool accounts, reset claims, and holds at NowMs.
 type PoolViewInput {
 	NowMs int64,

@@ -1,0 +1,13 @@
+# Derived by compiler/cmd/duptests -write (LINT-DUPLICATE-TESTS-AND-LAWS): duplicate tests and laws per tier and root; a count may only fall. Do not edit.
+structural compiler 7
+subsumed compiler 0
+behavioural compiler 0
+structural examples 15
+subsumed examples 0
+behavioural examples 0
+structural internal/sketch/std 7
+subsumed internal/sketch/std 0
+behavioural internal/sketch/std 0
+structural modules 30
+subsumed modules 0
+behavioural modules 0

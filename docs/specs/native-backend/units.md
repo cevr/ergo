@@ -12,7 +12,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
         +-----------------------------------+
         |                                   |
         v                                   v
-  NB-1. compiler/objfmt               NB-2. runtime/native + compiler/nativeabi
+  NB-1. compiler/objfmt               NB-2. compiler/nativert + compiler/nativeabi
   (Direct ELF64/Mach-O64              (16B ErgoHdr Perceus RC, ErgoStr/Slice,
    .o / .a / exe / .so / .dylib        scoped arenas, BEAM/OTP per-actor
    + DWARF + link driver)              bounded heaps + Limits.Bytes)
@@ -86,12 +86,12 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ---
 
-### `NB-2`. `runtime/native` + `compiler/nativeabi` (C ABI, Perceus RC, Arenas, Per-Actor Bounded Heaps)
+### `NB-2`. `compiler/nativert` + `compiler/nativeabi` (C ABI, Perceus RC, Arenas, Per-Actor Bounded Heaps)
 
-- **Owns:** `runtime/native/**` (`ergo_rt.h`, `rc.c`, `arena.c`, `actor_heap.c`, `str_slice.c`, `map.c`, `trap.c`, `rt_test.c`), `compiler/nativeabi/**` (`abi.ergo`, `layout.ergo`, `header_check.ergo`).
+- **Owns:** `compiler/nativert/**` (`ergo_rt.h`, `rc.c`, `arena.c`, `actor_heap.c`, `str_slice.c`, `map.c`, `trap.c`, `rt_test.c`), `compiler/nativeabi/**` (`abi.ergo`, `layout.ergo`, `header_check.ergo`).
 - **Dependencies:** None (executes in parallel with `NB-1`).
 - **Scope:**
-  - Define the canonical C ABI header `runtime/native/ergo_rt.h` and mirrored Ergo SoA layout tables in `compiler/nativeabi/`:
+  - Define the canonical C ABI header `compiler/nativert/ergo_rt.h` and mirrored Ergo SoA layout tables in `compiler/nativeabi/`:
     - Exact 16-byte `ErgoHdr` (`rc`, `type_id`, `flags`, `alloc_bytes`) with `_Static_assert` layout verification (`ERGO_F_IMMORTAL`, `ERGO_F_ARENA`, `ERGO_F_ACTOR_HEAP`, `ERGO_F_SHARED`, `ERGO_F_HAS_DROP`).
     - Exact `ErgoStr` (24 B), `ErgoBytes`/`ErgoSlice` (32 B), `ErgoMap` (16 B), `ErgoClosure` (16 B), flat union tag+slot rules, pointer-niche `Option`, and non-unwinding tagged error results `(err_tag, payload)`.
     - Perceus helpers: `ergo_dup`, `ergo_drop`, `ergo_reuse_or_alloc`, `ergo_slice_append_own` (`rc == 1` in-place mutation without allocator round-trip).
@@ -149,7 +149,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-5`. M:N Fiber Scheduler (`io_uring` / `kqueue` + `Limits.Steps` + Actors)
 
-- **Owns:** `runtime/native/sched.c`, `runtime/native/fiber.c`, `runtime/native/io_linux_uring.c`, `runtime/native/io_darwin_kqueue.c`, `runtime/native/actor.c`, `runtime/native/explore.c`, plus native runtime bindings in `internal/sketch/std/{task,actor,process,net,exec,signal,time}/**`.
+- **Owns:** `compiler/nativert/sched.c`, `compiler/nativert/fiber.c`, `compiler/nativert/io_linux_uring.c`, `compiler/nativert/io_darwin_kqueue.c`, `compiler/nativert/actor.c`, `compiler/nativert/explore.c`, plus native runtime bindings in `internal/sketch/std/{task,actor,process,net,exec,signal,time}/**`.
 - **Dependencies:** `NB-2`, `NB-4`.
 - **Scope:**
   - Cooperative M:N work-stealing fiber scheduler: worker threads pinned to CPU cores, per-worker Chase-Lev deques, fiber stack pools with guard pages, and `x86_64`/`arm64` context switchers.
@@ -231,7 +231,7 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ### `NB-4E`. RC Cost Receipt
 
-- **Owns:** `compiler/cmd/rccost/**`, `runtime/native/ergo_stats.c` and the `ERGO_RT_STATS` counters in `runtime/native/ergo_rc.c`, `docs/receipts/rc-cost.md`.
+- **Owns:** `compiler/cmd/rccost/**`, `compiler/nativert/ergo_stats.c` and the `ERGO_RT_STATS` counters in `compiler/nativert/ergo_rc.c`, `docs/receipts/rc-cost.md`.
 - **Dependencies:** `NB-4A` (on main: `compiler/perceus` with `TransformStats`), `NB-4` for the dynamic half, `NB-4C` for the atomic count.
 - **Scope:** `rccost static PKG...` lowers each package's IR through `compiler/perceus` and prints, per package and in total: allocations, `dup` and `drop` emitted, reuse pairs, arena promotions, and the scoped baseline (a `dup` at every copy of a counted value, a `drop` at every scope exit) computed from the same IR. `rccost run WORKLOAD` runs a native binary built with `ERGO_RT_STATS` and prints the executed counts (`dup`, `drop`, atomic operations, allocations, reuse hits, reuse fallbacks) beside the run's `instructions:u`. Workloads W1 and W2 are defined in [the architecture](architecture.md#perceus-rc-cost).
 - **Acceptance law:** `RcCountsAgree`: for the seeded corpus of `compiler/perceus`, the executed counts of the native run equal the counts of `compiler/perceus`'s verifier (`VerifyStats`) on the same path. Then the gate counts: atomic operations 0 on W1; RC instruction share <= 2%; in-place reuse >= 95% of paired sites and 100% of `own` sites; the removed-operation ratio recorded and ratcheted.
@@ -240,7 +240,7 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
 
 ### `NB-5C`. Foreign-Call Hand-Off
 
-- **Owns:** `runtime/native/handoff.c`, the foreign-call bracket in `compiler/nativelower` (two stores around each `extern c` call), the `blocking` and `interrupt` fields of the `compiler/bindc` contract, `models/handoff/**`.
+- **Owns:** `compiler/nativert/handoff.c`, the foreign-call bracket in `compiler/nativelower` (two stores around each `extern c` call), the `blocking` and `interrupt` fields of the `compiler/bindc` contract, `models/handoff/**`.
 - **Dependencies:** `NB-5` (scheduler), `NB-3` (direct `extern c`).
 - **Scope:** as decided in [Preemption and blocking foreign calls](architecture.md#preemption-and-blocking-foreign-calls): the in-foreign mark, the monitor, the move of a worker's run queue and reactor ring to a spare thread, the return path of the blocked thread, the blocking pool for calls a contract marks `blocking`, the `interrupt` hook on I1 stop. Under `--explore` the monitor's decision is a scheduler hook, so a schedule token replays a hand-off.
 - **Acceptance laws:**
@@ -248,17 +248,17 @@ These units carry the [budgets and settled forks](architecture.md#budgets-and-se
   - `BlockedForeignCallStarvesNoPeer` (native, one worker): fiber A blocks in C on a pipe read; B1..Bk queued behind it run and the last writes the pipe; the test ends when A returns. Counted: hand-offs = 1, threads created <= 1. No time is compared; a deadline only names a hang.
   - `ShortForeignCallsNeverHandOff`: 1,000,000 calls of a C function that returns at once: hand-offs = 0, and the bracket adds <= 4 `instructions:u` a call against the same loop with the bracket compiled out.
   - `HandOffKeepsCountsLocal`: under TSan, a hand-off with 1,000 parked actors on the moved queue reports no race on any non-atomic count.
-- **Commands:** `ergo test models/handoff`; `make -C runtime/native test-handoff` (ASan and TSan builds).
+- **Commands:** `ergo test models/handoff`; `make -C compiler/nativert test-handoff` (ASan and TSan builds).
 
 ### `NB-5D`. Actor Density
 
-- **Owns:** `runtime/native/stack_pool.c`, the first-chunk size classes in `runtime/native/ergo_actor.c`, the prologue stack-limit compare in `compiler/nativelower`, `runtime/native/density_test.c`.
+- **Owns:** `compiler/nativert/stack_pool.c`, the first-chunk size classes in `compiler/nativert/ergo_actor.c`, the prologue stack-limit compare in `compiler/nativelower`, `compiler/nativert/density_test.c`.
 - **Dependencies:** `NB-2`, `NB-5`.
 - **Scope:** as decided in [Fiber stacks and actor density](architecture.md#fiber-stacks-and-actor-density): stackless idle actors, pooled contiguous fixed-reserve stacks with a prologue limit compare, `extern c` on the worker's thread stack, a 256 B first heap chunk.
 - **Acceptance law (`DensityHolds`, counted bytes from the runtime's own counters, never RSS):** spawn 1,000,000 actors that each hold one `int` and wait for a message: `runtime_bytes / actors <= 512`, `stacks_held == 0`. Park 100,000 fibers at depth 1: `stack_bytes_committed / fibers <= page + 256`, `mappings <= 64`. A task that recurses past its reserve ends with `StackOverflow`, and its 999 peers finish (`StackOverflowEndsActorOnly`). The same law at 1,000 and 10,000 actors shows the bytes per actor do not grow with the count.
-- **Command:** `make -C runtime/native test-density` (the kernel-enforced memory bound of the test is 1 GiB).
+- **Command:** `make -C compiler/nativert test-density` (the kernel-enforced memory bound of the test is 1 GiB).
 - **Stack-depth receipt (owner, 2026-11-27: "fixed but should mwasure with real programs").** The fixed limit stands; its default of 256 KiB is PROVISIONAL until this receipt exists.
-  - **Instrument:** a stats build of `runtime/native` (`ERGO_RT_STATS`) records, per task, the lowest stack pointer the prologue limit compare saw, and prints at exit the count of tasks and their peak depth in bytes: maximum, p99 and a histogram by power of two. It counts Ergo frames only; `extern c` runs on the worker's thread stack.
+  - **Instrument:** a stats build of `compiler/nativert` (`ERGO_RT_STATS`) records, per task, the lowest stack pointer the prologue limit compare saw, and prints at exit the count of tasks and their peak depth in bytes: maximum, p99 and a histogram by power of two. It counts Ergo frames only; `extern c` runs on the worker's thread stack.
   - **Corpus (named):** (1) the self-hosted compiler: `ergo-stage1 build ./compiler/cmd/ergo` and `ergo-stage1 test` of the packages under `compiler/`, with the deepest inputs the repository has (the conformance corpus and `examples/**`); (2) the conformance ports: the programs under `conformance/` and the suite `go run ./scripts/conformance` drives; (3) the actor and server showcases: `examples/atlas`, `examples/chat`, `examples/echo-chat`, `examples/jobq`, `examples/jobs-web`, `examples/relay`, `examples/kvstore`, `examples/fetchpool`, each under its example cases; (4) the recursive programs: `examples/jsonparse`, `examples/regex`, `examples/stackvm`, `examples/sudoku`, `examples/raytrace`.
   - **Command:** `go run ./scripts/stackdepth -corpus all -o docs/receipts/stack-depth.md` (red now: no such script; it builds each program natively with the stats runtime, runs its cases, and writes one row a program: tasks, maximum, p99).
   - **Rule that sets the default:** default reserve = the corpus maximum of peak depth, times 4, rounded up to a power of two, and never below 64 KiB. The margin of 4 is stated because the corpus's inputs are not the deepest a user will write; reserve is address space, so the margin costs no memory. The receipt records the maximum, the computed default and the program that set it; `StackDefaultFollowsReceipt` fails when the runtime's constant differs from the receipt's computed value. If any single program's maximum is more than 16 times the corpus p99, it is listed as an outlier that states its own reserve at its spawn, and the default is computed without it.
@@ -405,7 +405,7 @@ Order: `OBS-API` and `OBS-SYMBOLS` (parallel), `NB-PROFILER`, `OBS-TRACE`, `OBS-
 
 ### `NB-10`. Transparent `SoA[T]`, Zero-Copy `own` Actor Teleports, Turn Arenas & `--explore-faults`
 
-- **Owns:** `std/soa/` (`SoA[T]` / `DenseTable[T]` layout), `compiler/nativelower/soa.ergo`, `runtime/native/teleport.c`, `runtime/native/turn_arena.c`, `compiler/testexec/faults.ergo` (`--explore-faults`), boundary memory policy hooks.
+- **Owns:** `std/soa/` (`SoA[T]` / `DenseTable[T]` layout), `compiler/nativelower/soa.ergo`, `compiler/nativert/teleport.c`, `compiler/nativert/turn_arena.c`, `compiler/testexec/faults.ergo` (`--explore-faults`), boundary memory policy hooks.
 - **Dependencies:** `NB-2`, `NB-4`, `NB-5`.
 - **Scope:**
   - **Transparent `AoS -> SoA`:** Compiler-managed `SoA[T]` storage packing struct fields into cache-line-contiguous columns with hot/cold field splitting and stride-1 vector scans behind normal record syntax (safe because Ergo value semantics never expose raw element/field pointers).

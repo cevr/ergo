@@ -67,7 +67,6 @@ func EncodePoolAccount(entry AccountEntry, inflightStarts int, nowMs int64) memo
 		}
 		(p5Pct, p5Reset, p7Pct, p7Reset, cmp.Max(nowMs, lim.ReadAtMs), encodedModels)
 	}
-	let limitedUntil = cmp.Max(entry.HoldUntilMs, int64(0))
 	memory.PoolAccount{
 		ID:              entry.Config.ID,
 		Provider:        entry.Config.Provider,
@@ -79,7 +78,7 @@ func EncodePoolAccount(entry AccountEntry, inflightStarts int, nowMs int64) memo
 		Window7dResetMs: w7Reset,
 		ModelWindows:    models,
 		InflightStarts:  cmp.Max(0, inflightStarts),
-		LimitedUntilMs:  limitedUntil,
+		LimitedUntilMs:  int64(0),
 		UpdatedAtMs:     updated,
 	}
 }
@@ -134,9 +133,8 @@ func DecodePoolAccount(p memory.PoolAccount) AccountEntry {
 			PaceWithheld:    false,
 			SupportedScopes: supportedScopes,
 		},
-		Limits:      limits,
-		Pace:        option.None,
-		HoldUntilMs: p.LimitedUntilMs,
+		Limits: limits,
+		Pace:   option.None,
 	}
 }
 
@@ -566,8 +564,7 @@ func seedPoolScenarioData(nowMs int64) (AccountEntry, OwnerPushSpec, ResetCandid
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let push = OwnerPushSpec{
 		PushID:     "push-sql",

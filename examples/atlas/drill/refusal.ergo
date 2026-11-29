@@ -1,0 +1,58 @@
+import exec
+import strings
+
+// RefusalRig is how the refusal drill starts its two processes: the executable, the clock both run on (ATLAS_NOW, "" for the host's), and the steer the second process sends ("cancel", "model" with Model, or "not-that" with Note).
+type RefusalRig {
+	Exe    string,
+	Now    string,
+	Action string,
+	Model  string,
+	Note   string,
+}
+
+func atlasCommand(r RefusalRig, args []string) exec.Command {
+	let c = exec.New(r.Exe, args)
+	if r.Now == "" { c } else { exec.WithEnv(c, "ATLAS_NOW", r.Now) }
+}
+
+// RefusalDrill starts `atlas pool-daemon` (two fake providers on two logins, one refusing one model), waits until it reports a start held, steers that start from a second process (`atlas remote URL start-steer`, the generated CLI over RPC), and shows the daemon's account of the end, the holds left, and the other model still serving on the same login.
+func RefusalDrill(sessions exec.Sessions, runner exec.Runner, r RefusalRig, out func(line string)) fails DrillFailed {
+	let daemon = sessions.StartInteractive(atlasCommand(r, []string{"--store", ":memory:", "pool-daemon"}), exec.Streams{Stdout: exec.ToCaller, Stderr: exec.Discard}) catch {
+	case exec.NotFound as e:
+		return startFailed("daemon", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("daemon", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("daemon", e.Reason)
+	}
+	let addr = echoUntil(daemon, "daemon", "waiting for a steer of s1", out)
+	if addr == "" {
+		return startFailed("daemon", "no address before the hold")
+	}
+	let args = []string{"--store", ":memory:", "remote", "http://\(addr)/rpc", "start-steer", "--start-id", "s1", "--action", r.Action, "--by", "owner", "--model", r.Model, "--note", r.Note}
+	let res = runner.Run(atlasCommand(r, args)) catch {
+	case exec.NotFound as e:
+		return startFailed("steer", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("steer", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("steer", e.Reason)
+	}
+	out("steer from a second process: exit \(res.Status) \(strings.TrimSpace(res.Stdout))\(strings.TrimSpace(res.Stderr))")
+	let _ = echoUntil(daemon, "daemon", "serving until end of input", out)
+	let again = runner.Run(atlasCommand(r, args)) catch {
+	case exec.NotFound as e:
+		return startFailed("steer", "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed("steer", "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed("steer", e.Reason)
+	}
+	out("steer again: exit \(again.Status) \(strings.TrimSpace(again.Stderr))")
+	daemon.CloseStdin() catch {
+	case exec.Failed as e:
+		return startFailed("daemon", e.Reason)
+	}
+	let _ = echoUntil(daemon, "daemon", "done", out)
+	out("daemon: exit \(daemon.Wait())")
+}

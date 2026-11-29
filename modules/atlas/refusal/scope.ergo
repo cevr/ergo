@@ -1,0 +1,204 @@
+import option
+import slices
+import strings
+
+// Evidence is what a refusal says about itself: whether it is atlas's own live hold (AtlasHold: the start waits and nothing new is held) rather than the provider's, the request kind, the HTTP status, the provider's error type, whether the account's own window is rejected, whether the whole pool is, the end it names (Unix ms, 0 for none), and the names of the headers it sent (never their values).
+type Evidence {
+	AtlasHold      bool,
+	Kind           string,
+	Status         int,
+	ErrorType      string,
+	WindowRejected bool,
+	PoolRejected   bool,
+	UntilMs        int64,
+	HeaderNames    []string,
+}
+
+// ScopeRequest holds nothing: the refusal ends with its request.
+type ScopeRequest {}
+
+// ScopeModel holds one model on one login.
+type ScopeModel {}
+
+// ScopeLogin holds every model on one login.
+type ScopeLogin {}
+
+// ScopePool holds every login of the pool.
+type ScopePool {}
+
+// HoldScope is how much a refusal holds, narrowest first: request < model on a login < login < pool.
+type HoldScope = ScopeRequest | ScopeModel | ScopeLogin | ScopePool
+
+// NarrowestScope is the narrowest scope ev supports at nowMs: a refusal with no end holds nothing; only a pool-wide rejection holds the pool; only the account's own rejected window holds the login; any other refusal with an end holds its model on its login.
+func NarrowestScope(ev Evidence, nowMs int64) HoldScope {
+	if ev.UntilMs <= nowMs {
+		return ScopeRequest
+	}
+	if ev.PoolRejected {
+		return ScopePool
+	}
+	if ev.WindowRejected {
+		return ScopeLogin
+	}
+	ScopeModel
+}
+
+// HoldKey is what a hold is about: a model on a login.
+type HoldKey {
+	Login string,
+	Model string,
+}
+
+// DescribeScope names scope for key in a notice.
+func DescribeScope(scope HoldScope, key HoldKey) string {
+	let login = key.Login
+	let model = key.Model
+	match scope {
+	case ScopeRequest:
+		"this request only"
+	case ScopeModel:
+		"model \(model) on login \(login)"
+	case ScopeLogin:
+		"login \(login)"
+	case ScopePool:
+		"the pool"
+	}
+}
+
+// DescribeCause is the cause a hold or refusal line carries: request kind, status, provider error type and header names.
+func DescribeCause(ev Evidence) string {
+	"kind=\(ev.Kind) status=\(ev.Status) error=\(ev.ErrorType) headers=[\(strings.Join(ev.HeaderNames, ","))]"
+}
+
+// SpreadMs is the least time between two holds' ends, so waiters never wake together.
+func SpreadMs() int64 { int64(2000) }
+
+// Holds are the pool's admission holds. Only this package writes them, through Answer; the pool reads them with HeldUntil.
+type Holds {
+	pool   int64,
+	logins Map[string, int64],
+	models Map[string, int64],
+}
+
+// NoHolds is a pool that holds nothing.
+func NoHolds() Holds {
+	Holds{pool: int64(0), logins: Map[string, int64]{}, models: Map[string, int64]{}}
+}
+
+func modelKey(key HoldKey) string { "\(key.Login)\n\(key.Model)" }
+
+func untilIn(m Map[string, int64], key string) int64 {
+	match m.Get(key) {
+	case option.Some[int64] as u:
+		u.Value
+	case option.None:
+		int64(0)
+	}
+}
+
+// HeldUntil is when a start of key's model on key's login may go again: the latest live hold over it (pool, login, model), or 0 when none holds it at nowMs.
+func HeldUntil(h Holds, key HoldKey, nowMs int64) int64 {
+	let mut until = int64(0)
+	for _, u in []int64{h.pool, untilIn(h.logins, key.Login), untilIn(h.models, modelKey(key))} {
+		if u > nowMs && u > until {
+			until = u
+		}
+	}
+	until
+}
+
+func blockingScope(h Holds, key HoldKey, nowMs int64) HoldScope {
+	let until = HeldUntil(h, key, nowMs)
+	if until == int64(0) {
+		return ScopeRequest
+	}
+	if h.pool == until {
+		return ScopePool
+	}
+	if untilIn(h.logins, key.Login) == until {
+		return ScopeLogin
+	}
+	ScopeModel
+}
+
+// HoldLines lists each live hold at nowMs, one plain line each, sorted.
+func HoldLines(h Holds, nowMs int64) []string {
+	let mut lines = []string{}
+	if h.pool > nowMs {
+		lines = lines.Append("hold: the pool until \(h.pool)")
+	}
+	for login, u in h.logins {
+		if u > nowMs {
+			lines = lines.Append("hold: login \(login) until \(u)")
+		}
+	}
+	for key, u in h.models {
+		if u > nowMs {
+			let parts = strings.SplitN(key, "\n", 2)
+			lines = lines.Append("hold: model \(parts[1]) on login \(parts[0]) until \(u)")
+		}
+	}
+	slices.Sort(lines)
+}
+
+func liveEnds(h Holds, nowMs int64) []int64 {
+	let mut ends = []int64{}
+	if h.pool > nowMs {
+		ends = ends.Append(h.pool)
+	}
+	for _, u in h.logins {
+		if u > nowMs {
+			ends = ends.Append(u)
+		}
+	}
+	for _, u in h.models {
+		if u > nowMs {
+			ends = ends.Append(u)
+		}
+	}
+	ends
+}
+
+func spreadEnd(ends []int64, until int64) int64 {
+	let mut t = until
+	let mut moved = true
+	for moved {
+		moved = false
+		for _, u in ends {
+			if t > u-SpreadMs() && t < u+SpreadMs() {
+				t = u + SpreadMs()
+				moved = true
+			}
+		}
+	}
+	t
+}
+
+func place(h Holds, scope HoldScope, key HoldKey, until int64, nowMs int64) (Holds, int64) {
+	let current = match scope {
+	case ScopeRequest:
+		return (h, int64(0))
+	case ScopeModel:
+		untilIn(h.models, modelKey(key))
+	case ScopeLogin:
+		untilIn(h.logins, key.Login)
+	case ScopePool:
+		h.pool
+	}
+	if current >= until {
+		return (h, current)
+	}
+	let end = spreadEnd(liveEnds(h, nowMs), until)
+	let mut next = h
+	match scope {
+	case ScopeRequest:
+		return (h, int64(0))
+	case ScopeModel:
+		next.models = next.models.Put(modelKey(key), end)
+	case ScopeLogin:
+		next.logins = next.logins.Put(key.Login, end)
+	case ScopePool:
+		next.pool = end
+	}
+	(next, end)
+}

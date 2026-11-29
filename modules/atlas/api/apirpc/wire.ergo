@@ -63,6 +63,8 @@ type PoolHoldOpenRequest = apiapi.PoolHoldOpenRequest
 
 type PoolHoldTransitionRequest = apiapi.PoolHoldTransitionRequest
 
+type StartSteerRequest = apiapi.StartSteerRequest
+
 type PoolViewRequest = apiapi.PoolViewRequest
 
 type KernelSnapshotSaveRequest = apiapi.KernelSnapshotSaveRequest

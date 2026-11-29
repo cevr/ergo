@@ -48,7 +48,7 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
                                   +---------+---------+          |
                                             |                    |
                                             v                    v
-                                    [runtime/native]      [runtime/wasm]
+                                    [compiler/nativert]   [runtime/wasm]
                                     Perceus + Arenas +    Linear-memory RC +
                                     Actor Heaps +         Host event bridge
                                     io_uring / kqueue
@@ -82,7 +82,7 @@ Every target shares one frontend, one typed IR, and one check-time evaluator:
 
 ## Binary ABI and Value Representation
 
-The binary contract between compiler codegen (`compiler/nativeabi/`) and the C runtime (`runtime/native/ergo_rt.h`) uses standard platform C ABIs with zero custom runtime register reservations.
+The binary contract between compiler codegen (`compiler/nativeabi/`) and the C runtime (`compiler/nativert/ergo_rt.h`) uses standard platform C ABIs with zero custom runtime register reservations.
 
 ### Platform Calling Conventions
 
@@ -98,7 +98,7 @@ The binary contract between compiler codegen (`compiler/nativeabi/`) and the C r
 Every heap-allocated dynamically sized buffer, shared record box, or escaping closure is preceded by a 16-byte `ErgoHdr` (payload at `hdr + 16`, maintaining 16-byte alignment when slab/arena allocations are 16-byte aligned):
 
 ```c
-// runtime/native/ergo_rt.h (exact 16-byte ABI layout)
+// compiler/nativert/ergo_rt.h (exact 16-byte ABI layout)
 enum ErgoHdrFlags {
     ERGO_F_IMMORTAL   = 1 << 0, // static .rodata literal: rc ops are no-ops
     ERGO_F_ARENA      = 1 << 1, // scoped arena backed: drop is a no-op; O(1) bulk reset
@@ -124,7 +124,7 @@ _Static_assert(sizeof(ErgoHdr) == 16, "ErgoHdr must be 16 bytes");
 
 ### Core Aggregate Layouts
 
-| Ergo Type | C ABI Struct (`runtime/native/ergo_rt.h`) | Size | Key Invariants |
+| Ergo Type | C ABI Struct (`compiler/nativert/ergo_rt.h`) | Size | Key Invariants |
 | --- | --- | --- | --- |
 | `bool`, `int8..64`, `uint8..64`, `float32/64`, `duration` | Native C integer/float (`duration` = `int64_t` ns) | 1–8 B | Passed in GP/FP registers; zero heap header |
 | `string` (`ErgoStr`) | `{ const uint8_t *ptr; uint64_t len; ErgoHdr *owner; }` | 24 B | Static `.rodata` strings set `owner = NULL` (zero RC); substrings `s[a:b]` slice `ptr`/`len` and share `owner` zero-copy; `(ptr, len)` passes straight to C FFI |
@@ -187,7 +187,7 @@ Extending [`std/process`](../../../internal/sketch/std/process/process.ergo) (`L
 
 ---
 
-## Fiber and Actor Scheduler (`runtime/native/`)
+## Fiber and Actor Scheduler (`compiler/nativert/`)
 
 Ergo maps structured concurrency (`task.Go`), actors (`std/actor`), and bounded processes (`std/process`) onto a cooperative M:N fiber scheduler:
 
@@ -368,7 +368,7 @@ Assumed until now, measured from `NB-4E` on. The workloads are named: **W1**, `c
 | Reuse sites that take the in-place path at run time | >= 95% of the statically paired sites; 100% of `own` sites (no count test is emitted) | Koka without reuse analysis is more than 2 times slower on `rbtree` (same paper). | `NB-4E` |
 | RC operations removed: Perceus `dup` + `drop` emitted against the scoped baseline (a `dup` at every copy, a `drop` at every scope exit), over the subject's IR | Reported and ratcheted from the first receipt | No prior number transfers to Ergo's DoD-heavy code; the first receipt sets it. | `NB-4E` |
 
-The receipt is `docs/receipts/rc-cost.md` (written by `NB-4E`); the static counts come from `compiler/perceus`'s `TransformStats`, the dynamic ones from counters in a stats build of `runtime/native`.
+The receipt is `docs/receipts/rc-cost.md` (written by `NB-4E`); the static counts come from `compiler/perceus`'s `TransformStats`, the dynamic ones from counters in a stats build of `compiler/nativert`.
 
 ### The Go route as the compliance oracle
 
@@ -389,14 +389,14 @@ Decided: until `NB-7`, the Stage-0 Go route is the differential oracle of the na
 | Stage | Compiler Host | Backend Used | Purpose & Exit Criteria |
 | --- | --- | --- | --- |
 | **Stage-0 (Current Frozen Bridge)** | Go-compiled `bin/ergo` | Go toolchain + `toolchain/ir` + `runtime/v1` + `runtime/rt` | Keeps CI/tests running while `NB-1`..`NB-6` are built; Go text path and runtime shims are frozen |
-| **Stage-1 (First Native Compiler)** | Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1..NB-6` | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `runtime/native` | Produces standalone native binary `ergo-stage1` linking zero Go runtime (`ldd`/`otool` shows libc/libSystem only) |
-| **Stage-2 (Self-Hosted Fixpoint)** | `ergo-stage1` compiles `compiler/cmd/ergo` natively | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `runtime/native` | Produces `ergo-stage2`; **`ergo-stage2` builds `ergo-stage3` byte-identically** (`sha256(stage2) == sha256(stage3)`, and `sha256(stage1) == sha256(stage2)` when Stage-0 drives identical linked native emission) with **zero Go toolchain on `PATH`** |
+| **Stage-1 (First Native Compiler)** | Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1..NB-6` | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces standalone native binary `ergo-stage1` linking zero Go runtime (`ldd`/`otool` shows libc/libSystem only) |
+| **Stage-2 (Self-Hosted Fixpoint)** | `ergo-stage1` compiles `compiler/cmd/ergo` natively | Native ELF64/Mach-O64 (`compiler/nativelower` + `compiler/objfmt`) + `compiler/nativert` | Produces `ergo-stage2`; **`ergo-stage2` builds `ergo-stage3` byte-identically** (`sha256(stage2) == sha256(stage3)`, and `sha256(stage1) == sha256(stage2)` when Stage-0 drives identical linked native emission) with **zero Go toolchain on `PATH`** |
 
 ### Go Deletion Criteria (`NB-7`)
 
 The Stage-0 Go backend and Go-interop surface are deleted **in full** once all of the following hold simultaneously:
 
 1. **Identical native bootstrap:** `ergo-stage1 -> ergo-stage2 -> ergo-stage3` completes natively on both Linux (`amd64`/`arm64`) and macOS (`arm64`) with deterministic byte-identical binaries and zero Go toolchain invocation.
-2. **Full suite parity under `ERGO_FALLBACK=off`:** Every std package law suite (`std/*`), every example program (`examples/*`), the conformance suite, `modules/*`, and `--mutants` passes on the native runtime (`runtime/native/`).
+2. **Full suite parity under `ERGO_FALLBACK=off`:** Every std package law suite (`std/*`), every example program (`examples/*`), the conformance suite, `modules/*`, and `--mutants` passes on the native runtime (`compiler/nativert/`).
 3. **Deleted Stage-0 trees (`NB-7`):** Remove `toolchain/ir/`, `internal/gobind/`, `internal/sketch/std/gostd/`, `internal/sketch/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, `compiler/nativeobj/goobj.ergo`, and Go-specific CLI/language forms (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`).
 4. **Core spec budget (`<250 KB`):** Remove retired Go-interop sections from `docs/spec/` (primarily `docs/spec/interop.md` Go rules and Go-runtime internals across `docs/spec/*.md`) and land surface-diet units so total byte size of `docs/spec/*.md` excluding `docs/spec/stdlib.md` is **`< 250 KB`** (`< 256,000` bytes).

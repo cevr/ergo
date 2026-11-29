@@ -1,4 +1,5 @@
 import cmp
+import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/session
 import option
 import slices
@@ -102,18 +103,18 @@ type AccountConfig {
 	SupportedScopes []string,
 }
 
-// AccountEntry pairs account configuration with its latest carried limits, pace plan, and hold expiry.
+// AccountEntry pairs account configuration with its latest carried limits and pace plan. Its holds are the Registry's (refusal.Holds).
 type AccountEntry {
-	Config      AccountConfig,
-	Limits      option.Option[LimitsModel],
-	Pace        option.Option[PacePlan],
-	HoldUntilMs int64,
+	Config AccountConfig,
+	Limits option.Option[LimitsModel],
+	Pace   option.Option[PacePlan],
 }
 
-// Registry is a deterministic value store of registered pool accounts keyed by AccountID string.
+// Registry is a deterministic value store of registered pool accounts keyed by AccountID string, and the pool's admission holds (written only by refusal.Answer).
 type Registry {
 	Accounts Map[string, AccountEntry],
 	Order    []string,
+	Holds    refusal.Holds,
 }
 
 // GapNoAccounts indicates no matching pool accounts are configured for the request.
@@ -384,7 +385,7 @@ func AccountSupportsModel(cfg AccountConfig, provider string, model string) bool
 
 // NewRegistry returns an empty pool account registry.
 func NewRegistry() Registry {
-	Registry{Accounts: Map[string, AccountEntry]{}, Order: []string{}}
+	Registry{Accounts: Map[string, AccountEntry]{}, Order: []string{}, Holds: refusal.NoHolds()}
 }
 
 // UpsertAccount stores or replaces an account entry in the registry.
@@ -398,7 +399,7 @@ func UpsertAccount(reg Registry, entry AccountEntry) Registry {
 	case option.None:
 		reg.Order.Append(key)
 	}
-	Registry{Accounts: nextMap, Order: nextOrder}
+	Registry{..reg, Accounts: nextMap, Order: nextOrder}
 }
 
 // RemoveAccount removes an account entry by ID from the registry.
@@ -411,7 +412,7 @@ func RemoveAccount(reg Registry, id session.AccountID) Registry {
 			nextOrder = nextOrder.Append(cur)
 		}
 	}
-	Registry{Accounts: nextMap, Order: nextOrder}
+	Registry{..reg, Accounts: nextMap, Order: nextOrder}
 }
 
 // GetAccount fetches a registered account entry by ID if present.
@@ -447,28 +448,11 @@ func RecordLimits(reg Registry, id session.AccountID, next LimitsModel, nowMs in
 		let cur = curWrap.Value
 		let merged = CarryOverAccountReading(cur.Limits, next, nowMs)
 		let updated = AccountEntry{
-			Config:      cur.Config,
-			Limits:      option.Some[LimitsModel]{Value: merged},
-			Pace:        cur.Pace,
-			HoldUntilMs: cur.HoldUntilMs,
+			Config: cur.Config,
+			Limits: option.Some[LimitsModel]{Value: merged},
+			Pace:   cur.Pace,
 		}
 		UpsertAccount(reg, updated)
-	}
-}
-
-// SetAccountHold sets or clears the cooldown hold timestamp for an account.
-func SetAccountHold(reg Registry, id session.AccountID, untilMs int64) Registry {
-	match reg.Accounts.Get(string(id)) {
-	case option.None:
-		reg
-	case option.Some as curWrap:
-		let cur = curWrap.Value
-		UpsertAccount(reg, AccountEntry{
-			Config:      cur.Config,
-			Limits:      cur.Limits,
-			Pace:        cur.Pace,
-			HoldUntilMs: untilMs,
-		})
 	}
 }
 
@@ -490,10 +474,9 @@ func SetAccountHealthy(reg Registry, id session.AccountID, healthy bool) Registr
 			SupportedScopes: cur.Config.SupportedScopes,
 		}
 		UpsertAccount(reg, AccountEntry{
-			Config:      nextCfg,
-			Limits:      cur.Limits,
-			Pace:        cur.Pace,
-			HoldUntilMs: cur.HoldUntilMs,
+			Config: nextCfg,
+			Limits: cur.Limits,
+			Pace:   cur.Pace,
 		})
 	}
 }
@@ -506,10 +489,9 @@ func SetAccountPacePlan(reg Registry, id session.AccountID, plan option.Option[P
 	case option.Some as curWrap:
 		let cur = curWrap.Value
 		UpsertAccount(reg, AccountEntry{
-			Config:      cur.Config,
-			Limits:      cur.Limits,
-			Pace:        plan,
-			HoldUntilMs: cur.HoldUntilMs,
+			Config: cur.Config,
+			Limits: cur.Limits,
+			Pace:   plan,
 		})
 	}
 }
@@ -639,9 +621,8 @@ test AccountRegistryWindowsAndCarryOver {
 			PaceWithheld:    false,
 			SupportedScopes: []string{"spark"},
 		},
-		Limits:      option.None,
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Limits: option.None,
+		Pace:   option.None,
 	}
 	let acc2 = AccountEntry{
 		Config: AccountConfig{
@@ -654,9 +635,8 @@ test AccountRegistryWindowsAndCarryOver {
 			PaceWithheld:    false,
 			SupportedScopes: []string{"opus"},
 		},
-		Limits:      option.None,
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Limits: option.None,
+		Pace:   option.None,
 	}
 	reg = UpsertAccount(reg, acc2)
 	reg = UpsertAccount(reg, acc1)
@@ -723,7 +703,6 @@ test AccountRegistryWindowsAndCarryOver {
 	}
 	let gapLim = CheckEvidenceGap(option.Some[LimitsModel]{Value: limited}, []string{}, now, staleAfter)
 	assert gapLim == option.Some[GapReason]{Value: GapRateLimited}
-	reg = SetAccountHold(reg, session.AccountID("acc-1"), now+int64(5000))
 	reg = SetAccountHealthy(reg, session.AccountID("acc-1"), false)
 	reg = SetAccountPacePlan(reg, session.AccountID("acc-1"), option.Some[PacePlan]{Value: PacePlan{RebaseAtMs: now, BasePpm: PctToPpm(50), Withheld: false}})
 	reg = RemoveAccount(reg, session.AccountID("acc-2"))

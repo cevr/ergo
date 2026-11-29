@@ -1,39 +1,52 @@
+import compiler/check/bind
+import compiler/check/store
 import compiler/syntax
 import dense
-import strings
+import option
 
 type placeStep { field string, index dense.ID[syntax.Node], isIndex bool }
 
 type borrowPlace { root string, steps []placeStep, at dense.ID[syntax.Node] }
 
+type overlapCtx { p syntax.Parsed, f int, u bind.Uses, ps bind.Parents, files []bind.File }
+
+let relSame = 0
+let relApart = 1
+let relMaybe = 2
+
 // Overlaps is S108 at the second of two explicit borrows (&x) of one call
-// whose places overlap (the Go checker's borrows.go; types.md, Borrows 2):
-// one root, and one path a prefix of the other step by step. Two fields
-// are one step when they have one name; two indexes when they are one
-// constant or one name. Two different constants or fields keep the places
-// apart. Two indexes that are names of their own may be equal: S108 unless
-// the function's text guards the call with a test of the two (the Go
-// checker's dominating guard, which this part reads only as present).
-func Overlaps(k []syntax.Parsed) []Diag {
+// whose places may overlap, as the Go checker's borrows.go decides it
+// (types.md, Borrows 2): one root, and step by step one field name, or two
+// indexes that are one constant or one binding path. Two different
+// constants or fields keep the places apart, and so does a dominating
+// guard that proves two indexes differ: the call is in the body of an if
+// with a conjunct a != b, in the else of an if with a disjunct a == b, or
+// after an if of its block or an enclosing one with a disjunct a == b and
+// no else, whose body ends in return, die, break or continue. A guard's
+// operands are constants or paths of immutable bindings read through no
+// borrow. An index of another form, or one the guards do not settle, may
+// equal the other.
+func Overlaps(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 	let mut out = []Diag{}
-	for f, p in k {
+	for f, file in files {
+		let p = file.Parsed
 		if p.Failed {
 			continue
 		}
-		let src = syntax.SourceOf(p)
+		let c = overlapCtx{p: p, f: f, u: u, ps: ps, files: files}
 		for i in 0..syntax.NumNodes(p.Tree) {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
-			case syntax.CallExpr as c:
+			case syntax.CallExpr as call:
 				let mut places = []borrowPlace{}
-				for j in 0..syntax.Len(c.Args) {
-					let a = syntax.Item(p.Tree, c.Args, j)
+				for j in 0..syntax.Len(call.Args) {
+					let a = syntax.Item(p.Tree, call.Args, j)
 					match syntax.ViewOf(p.Tree, a) {
-					case syntax.UnaryExpr as u:
-						if src.Slice(syntax.NodePos(p, a), syntax.NodePos(p, a)+1) == "&" {
-							let pl = placeOf(p, u.X, []placeStep{})
+					case syntax.UnaryExpr as un:
+						if syntax.TokText(p, un.Op) == "&" {
+							let pl = placeOf(p, un.X, []placeStep{})
 							if pl.root != "" {
-								places = places.Append(borrowPlace{root: pl.root, steps: pl.steps, at: u.X})
+								places = places.Append(borrowPlace{root: pl.root, steps: pl.steps, at: un.X})
 							}
 						}
 					case _:
@@ -41,22 +54,14 @@ func Overlaps(k []syntax.Parsed) []Diag {
 				}
 				for b in 1..places.Len() {
 					for a in 0..b {
-						let v = overlapOf(p, places[a], places[b])
-						if v == 0 {
+						let (ok, mi, mj) = overlapOf(c, x, places[a], places[b])
+						if !ok {
 							continue
 						}
 						let other = srcText(p, places[a].at)
 						let here = srcText(p, places[b].at)
 						let at = syntax.NodePos(p, places[b].at)
-						let msg = if v == 1 {
-							"\(other) and \(here) are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)"
-						} else {
-							let (ii, jj) = maybeNames(p, places[a], places[b])
-							if guarded(src, ii, jj) {
-								continue
-							}
-							"\(other) and \(here) may be borrows of one place, since \(ii) may equal \(jj); guard the call with if \(ii) != \(jj), with each index a constant or a let (types.md, Borrows 2)"
-						}
+						let msg = if mi == "" { "\(other) and \(here) are borrows of one place; a call takes no two overlapping borrows: pass one, or two places apart (types.md, Borrows 2)" } else { "\(other) and \(here) may be borrows of one place, since \(mi) may equal \(mj); guard the call with if \(mi) != \(mj), with each index a constant or a let (types.md, Borrows 2)" }
 						out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, places[b].at) - at, Code: CodeType, Message: msg})
 						break
 					}
@@ -85,54 +90,263 @@ func placeOf(p syntax.Parsed, x dense.ID[syntax.Node], tail []placeStep) borrowP
 		placeOf(p, ix.X, []placeStep{placeStep{field: "", index: syntax.Item(p.Tree, ix.Indices, 0), isIndex: true}}.Concat(tail))
 	case syntax.ParenExpr as pe:
 		placeOf(p, pe.X, tail)
+	case syntax.StarExpr as se:
+		placeOf(p, se.X, tail)
 	case _:
 		borrowPlace{root: "", steps: tail, at: x}
 	}
 }
 
-func overlapOf(p syntax.Parsed, a borrowPlace, b borrowPlace) int {
+func overlapOf(c overlapCtx, call dense.ID[syntax.Node], a borrowPlace, b borrowPlace) (bool, string, string) {
 	if a.root != b.root {
-		return 0
+		return (false, "", "")
 	}
 	let n = if a.steps.Len() < b.steps.Len() { a.steps.Len() } else { b.steps.Len() }
-	let mut maybe = false
+	let mut mi = ""
+	let mut mj = ""
 	for i in 0..n {
 		let x = a.steps[i]
 		let y = b.steps[i]
-		if x.isIndex != y.isIndex {
-			return 0
-		}
 		if !x.isIndex {
-			if x.field != y.field {
-				return 0
+			if y.isIndex || x.field != y.field {
+				return (false, "", "")
 			}
 			continue
 		}
-		let xk = syntax.KindOf(p.Tree, x.index)
-		let yk = syntax.KindOf(p.Tree, y.index)
-		let xt = srcText(p, x.index)
-		let yt = srcText(p, y.index)
-		if xt == yt && (xk == syntax.KBasicLit || xk == syntax.KIdent) {
+		if !y.isIndex {
+			return (false, "", "")
+		}
+		let rel = indexRel(c, call, x.index, y.index)
+		if rel == relApart {
+			return (false, "", "")
+		}
+		if rel == relMaybe && mi == "" {
+			mi = srcText(c.p, x.index)
+			mj = srcText(c.p, y.index)
+		}
+	}
+	(true, mi, mj)
+}
+
+func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.ParenExpr as pe:
+		unparen(p, pe.X)
+	case _:
+		x
+	}
+}
+
+func constText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let y = unparen(p, x)
+	if syntax.KindOf(p.Tree, y) == syntax.KBasicLit { srcText(p, y) } else { "" }
+}
+
+func indexRel(c overlapCtx, call dense.ID[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) int {
+	let cx = constText(c.p, x)
+	let cy = constText(c.p, y)
+	if cx != "" && cy != "" {
+		return if cx == cy { relSame } else { relApart }
+	}
+	let kx = pathKey(c, x, true)
+	if kx != "" && kx == pathKey(c, y, true) {
+		return relSame
+	}
+	if guarded(c, call, x, y) { relApart } else { relMaybe }
+}
+
+func ovDeclOf(c overlapCtx, x dense.ID[syntax.Node]) option.Option[dense.ID[store.PNode]] {
+	match bind.ResolutionOf(c.u, c.ps, bind.PNodeOf(c.ps, c.f, x)) {
+	case bind.Declared as d:
+		option.Some{Value: d.At}
+	case _:
+		option.None
+	}
+}
+
+func parentNode(c overlapCtx, n dense.ID[store.PNode]) option.Option[dense.ID[store.PNode]] { dense.Unpack(bind.ParentOf(c.ps, n)) }
+
+func nodeOf(c overlapCtx, n dense.ID[store.PNode]) (syntax.Parsed, dense.ID[syntax.Node]) {
+	let (f, row) = bind.RowOf(c.ps, n)
+	let p = c.files[f].Parsed
+	(p, syntax.NodeAt(p.Tree, row))
+}
+
+func declMut(c overlapCtx, d dense.ID[store.PNode]) bool {
+	match parentNode(c, d) {
+	case option.Some{Value: spec}:
+		let (p, sx) = nodeOf(c, spec)
+		if syntax.KindOf(p.Tree, sx) != syntax.KVarSpec {
+			return false
+		}
+		match parentNode(c, spec) {
+		case option.Some{Value: decl}:
+			let (q, dx) = nodeOf(c, decl)
+			match syntax.ViewOf(q.Tree, dx) {
+			case syntax.VarDecl as vd:
+				vd.Mut >= 0
+			case _:
+				false
+			}
+		case option.None:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func declBorrow(c overlapCtx, d dense.ID[store.PNode]) bool {
+	match parentNode(c, d) {
+	case option.Some{Value: fl}:
+		let (p, fx) = nodeOf(c, fl)
+		match syntax.ViewOf(p.Tree, fx) {
+		case syntax.Field as fd:
+			match dense.Unpack(fd.Type) {
+			case option.Some{Value: t}:
+				syntax.KindOf(p.Tree, t) == syntax.KStarExpr || fd.Mut >= 0
+			case option.None:
+				false
+			}
+		case _:
+			false
+		}
+	case option.None:
+		false
+	}
+}
+
+func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
+	let y = unparen(c.p, x)
+	match syntax.ViewOf(c.p.Tree, y) {
+	case syntax.Name:
+		match ovDeclOf(c, y) {
+		case option.Some{Value: d}:
+			if !mutOK && declMut(c, d) {
+				return ""
+			}
+			"d\(dense.Index(d))"
+		case option.None:
+			""
+		}
+	case syntax.SelectorExpr as s:
+		if !mutOK && syntax.KindOf(c.p.Tree, unparen(c.p, s.X)) == syntax.KIdent {
+			match ovDeclOf(c, unparen(c.p, s.X)) {
+			case option.Some{Value: d}:
+				if declBorrow(c, d) {
+					return ""
+				}
+			case option.None:
+			}
+		}
+		let k = pathKey(c, s.X, mutOK)
+		if k == "" { "" } else { k + "." + textAt(c.p, s.Sel) }
+	case _:
+		""
+	}
+}
+
+func stable(c overlapCtx, g dense.ID[syntax.Node], x dense.ID[syntax.Node]) bool {
+	let cg = constText(c.p, g)
+	let cx = constText(c.p, x)
+	if cg != "" || cx != "" {
+		return cg != "" && cg == cx
+	}
+	let kg = pathKey(c, g, false)
+	kg != "" && kg == pathKey(c, x, false)
+}
+
+func guarded(c overlapCtx, call dense.ID[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let mut child = bind.PNodeOf(c.ps, c.f, call)
+	for {
+		match parentNode(c, child) {
+		case option.Some{Value: up}:
+			let (_, ux) = nodeOf(c, up)
+			let (_, cx) = nodeOf(c, child)
+			match syntax.ViewOf(c.p.Tree, ux) {
+			case syntax.IfStmt as s:
+				if cx == s.Body && proves(c, ovParts(c.p, s.Cond, "&&"), "!=", x, y) {
+					return true
+				}
+				match dense.Unpack(s.Else) {
+				case option.Some{Value: e}:
+					if cx == e && proves(c, ovParts(c.p, s.Cond, "||"), "==", x, y) {
+						return true
+					}
+				case option.None:
+				}
+			case syntax.BlockStmt as b:
+				for i in 0..syntax.Len(b.List) {
+					let st = syntax.Item(c.p.Tree, b.List, i)
+					if st == cx {
+						break
+					}
+					if exitGuard(c, st, x, y) {
+						return true
+					}
+				}
+			case _:
+			}
+			child = up
+		case option.None:
+			return false
+		}
+	}
+}
+
+func exitGuard(c overlapCtx, st dense.ID[syntax.Node], x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(c.p.Tree, st) {
+	case syntax.ExprStmt as es:
+		exitGuard(c, es.X, x, y)
+	case syntax.IfStmt as s:
+		!has(s.Else) && exits(c.p, s.Body) && proves(c, ovParts(c.p, s.Cond, "||"), "==", x, y)
+	case _:
+		false
+	}
+}
+
+func exits(p syntax.Parsed, b dense.ID[syntax.Node]) bool {
+	let l = syntax.BlockStmtOf(p.Tree, b).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return false
+	}
+	let k = syntax.KindOf(p.Tree, syntax.Item(p.Tree, l, n-1))
+	k == syntax.KReturnStmt || k == syntax.KDieStmt || k == syntax.KBranchStmt
+}
+
+func opText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(p.Tree, x) {
+	case syntax.BinaryExpr as b:
+		syntax.TokText(p, b.Op)
+	case _:
+		""
+	}
+}
+
+func ovParts(p syntax.Parsed, cond dense.ID[syntax.Node], op string) []dense.ID[syntax.Node] {
+	let y = unparen(p, cond)
+	match syntax.ViewOf(p.Tree, y) {
+	case syntax.BinaryExpr as b:
+		if syntax.TokText(p, b.Op) == op { ovParts(p, b.X, op).Concat(ovParts(p, b.Y, op)) } else { []dense.ID[syntax.Node]{y} }
+	case _:
+		[]dense.ID[syntax.Node]{y}
+	}
+}
+
+func proves(c overlapCtx, terms []dense.ID[syntax.Node], op string, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	for t in terms {
+		let u = unparen(c.p, t)
+		if opText(c.p, u) != op {
 			continue
 		}
-		if xk == syntax.KBasicLit && yk == syntax.KBasicLit {
-			return 0
-		}
-		maybe = true
-	}
-	if maybe { 2 } else { 1 }
-}
-
-func maybeNames(p syntax.Parsed, a borrowPlace, b borrowPlace) (string, string) {
-	let n = if a.steps.Len() < b.steps.Len() { a.steps.Len() } else { b.steps.Len() }
-	for i in 0..n {
-		if a.steps[i].isIndex && srcText(p, a.steps[i].index) != srcText(p, b.steps[i].index) {
-			return (srcText(p, a.steps[i].index), srcText(p, b.steps[i].index))
+		match syntax.ViewOf(c.p.Tree, u) {
+		case syntax.BinaryExpr as b:
+			if (stable(c, b.X, x) && stable(c, b.Y, y)) || (stable(c, b.X, y) && stable(c, b.Y, x)) {
+				return true
+			}
+		case _:
 		}
 	}
-	("", "")
-}
-
-func guarded(src string, i string, j string) bool {
-	strings.Contains(src, "\(i) != \(j)") || strings.Contains(src, "\(j) != \(i)") || strings.Contains(src, "\(i) == \(j)") || strings.Contains(src, "\(j) == \(i)")
+	false
 }

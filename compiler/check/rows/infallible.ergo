@@ -1,0 +1,93 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+
+// plainTry is whether `try y` at x is one the Go checker's try decides by
+// y alone (handlers.go try): y calls a function of the package or of an
+// import by its name, with no trailing block and no call, try, catch or
+// function literal in its operands, and x is no operand of a binary
+// expression, where what it covers to its right decides (cover.go).
+func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[file]
+	let mut child = x
+	for {
+		match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, file, child))) {
+		case option.Some{Value: up}:
+			let (_, row) = bind.RowOf(k.Ps, up)
+			let ux = syntax.NodeAt(p.Tree, row)
+			let uk = syntax.KindOf(p.Tree, ux)
+			if uk == syntax.KParenExpr {
+				child = ux
+				continue
+			}
+			if uk == syntax.KBinaryExpr {
+				return false
+			}
+			break
+		case option.None:
+			break
+		}
+	}
+	let c = syntax.CallExprOf(p.Tree, y)
+	if isSome(dense.Unpack(c.Trailing)) || !namedFn(k, file, c.Fun) {
+		return false
+	}
+	for i in 0..syntax.Len(c.Args) {
+		if !leafOperand(p, syntax.Item(p.Tree, c.Args, i)) {
+			return false
+		}
+	}
+	true
+}
+
+func namedFn(k expr.Pkg, file int, fun dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[file]
+	match syntax.ViewOf(p.Tree, fun) {
+	case syntax.Name:
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, fun)) {
+		case bind.Declared as d:
+			expr.FnAt(k, d.At) >= 0
+		case _:
+			false
+		}
+	case syntax.SelectorExpr as se:
+		match bind.ResolutionOf(k.U, k.Ps, bind.PNodeOf(k.Ps, file, se.Sel)) {
+		case bind.Imported:
+			true
+		case _:
+			false
+		}
+	case _:
+		false
+	}
+}
+
+func leafOperand(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
+	let kd = syntax.KindOf(p.Tree, x)
+	if kd == syntax.KCallExpr || kd == syntax.KTryExpr || kd == syntax.KCatchExpr || kd == syntax.KFuncLit || kd == syntax.KContextLit {
+		return false
+	}
+	for c in syntax.Children(p.Tree, x, []uint32{}) {
+		if !leafOperand(p, syntax.NodeAt(p.Tree, int(c))) {
+			return false
+		}
+	}
+	true
+}
+
+// infallibleCall is whether the call y's signature has an empty error row.
+func infallibleCall(env rowEnv, w mut walker, s store.Store, k expr.Pkg, y dense.ID[syntax.Node]) bool {
+	if dense.In(env.decs, bind.PNodeOf(k.Ps, w.file, y)) && dense.Of(env.decs, bind.PNodeOf(k.Ps, w.file, y)) >= 0 {
+		return false
+	}
+	match sigOf(env, w, s, k, y, syntax.CallExprOf(k.Parsed[w.file].Tree, y).Fun) {
+	case option.Some{Value: sig}:
+		let ops = store.OperandsOf(s, sig)
+		ops.Len() >= 3 && store.OperandsOf(s, ops[ops.Len()-2]).Len() == 0
+	case option.None:
+		false
+	}
+}

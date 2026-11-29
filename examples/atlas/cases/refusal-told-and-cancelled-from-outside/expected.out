@@ -1,22 +1,22 @@
 impl-1 starts s1 asking claude-opus-4-1
 s1 held: true
-notice to impl-1: start s1 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
-notice to root-1: start s1 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
+notice to impl-1: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
+notice to root-1: start s1 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
 root-1 cancels s1: accepted
 impl-1: s1 cancelled by root-1, never resumed
 root-1 cancels again s1: refused (not held: unknown, or already ended)
 the hold ends for s1: refused (not held: unknown, or already ended)
 impl-1 starts s2 asking claude-opus-4-1
-notice to impl-1: start s2 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
-notice to root-1: start s2 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
+notice to impl-1: start s2 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
+notice to root-1: start s2 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
 owner moves to claude-haiku-4-5 s2: accepted
 impl-1: s2 resumed on claude-haiku-4-5
 impl-1 starts s3 asking claude-opus-4-1
-notice to impl-1: start s3 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
-notice to root-1: start s3 held: asked claude-opus-4-1, given claude-sonnet-4-5, reason: usage limit on 3 of 3 accounts, until 1764151200000
+notice to impl-1: start s3 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
+notice to root-1: start s3 held: asked claude-opus-4-1, given claude-opus-4-1, reason: usage limit; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; holds model claude-opus-4-1 on login L1 until 1764151200000
 owner says not that to s3: accepted
 impl-1: s3 cancelled by owner: do not wait for opus, never resumed
 impl-1 starts s4 asking claude-opus-4-1
 s4 held: false
-notice to impl-1: start s4 ran on another model: asked claude-opus-4-1, given claude-sonnet-4-5, reason: model substituted on 1 of 1 accounts
-notice to root-1: start s4 ran on another model: asked claude-opus-4-1, given claude-sonnet-4-5, reason: model substituted on 1 of 1 accounts
+notice to impl-1: start s4 refused: asked claude-opus-4-1, given claude-sonnet-4-5, reason: provider offers another model; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; a start runs on the model it names: claude-sonnet-4-5 is not claude-opus-4-1
+notice to root-1: start s4 refused: asked claude-opus-4-1, given claude-sonnet-4-5, reason: provider offers another model; cause: kind=turn status=429 error=rate_limit_error headers=[retry-after]; a start runs on the model it names: claude-sonnet-4-5 is not claude-opus-4-1

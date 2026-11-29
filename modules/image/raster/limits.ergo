@@ -1,0 +1,95 @@
+// Limits are the bounds a decoder checks against an image's header
+// before it allocates a pixel: the widest and tallest side, the pixel
+// count, and the bytes of the decoded buffer.
+type Limits {
+	MaxWidth  int,
+	MaxHeight int,
+	MaxPixels int,
+	MaxBytes  int,
+}
+
+// TooLarge is the failure of an image whose header declares more than
+// its decoder's Limits admit.
+type TooLarge { Width int, Height int, Limits Limits }
+
+// DefaultLimits are sides of up to 65535 pixels, 268402689 pixels
+// (sharp's limitInputPixels) and 1 GiB of decoded bytes.
+func DefaultLimits() Limits {
+	Limits{MaxWidth: 65535, MaxHeight: 65535, MaxPixels: 268402689, MaxBytes: 1 << 30}
+}
+
+// Admit checks a width by height image of l at d against lim.
+func Admit(lim Limits, width int, height int, l Layout, d Depth) fails TooLarge {
+	if width > lim.MaxWidth || height > lim.MaxHeight || width*height > lim.MaxPixels || Size(width, height, l, d) > lim.MaxBytes {
+		return TooLarge{Width: width, Height: height, Limits: lim}
+	}
+}
+
+// PNG is the Portable Network Graphics format.
+type PNG {}
+
+// JPEG is the JPEG File Interchange Format.
+type JPEG {}
+
+// WebP is Google's WebP container (RIFF).
+type WebP {}
+
+// GIF is the Graphics Interchange Format.
+type GIF {}
+
+// Unknown is bytes that start with no signature this module reads.
+type Unknown {}
+
+// Format is the encoding of an image's bytes.
+type Format = PNG | JPEG | WebP | GIF | Unknown
+
+// Sniff is the format whose signature data starts with: the bytes
+// decide, never a file name.
+func Sniff(data []byte) Format {
+	if startsWith(data, []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}) {
+		return PNG
+	}
+	if startsWith(data, []byte{0xff, 0xd8, 0xff}) {
+		return JPEG
+	}
+	if data.Len() >= 12 && startsWith(data, []byte{'R', 'I', 'F', 'F'}) && data[8] == 'W' && data[9] == 'E' && data[10] == 'B' && data[11] == 'P' {
+		return WebP
+	}
+	if startsWith(data, []byte{'G', 'I', 'F', '8', '7', 'a'}) || startsWith(data, []byte{'G', 'I', 'F', '8', '9', 'a'}) {
+		return GIF
+	}
+	Unknown
+}
+
+// SniffNeedsTheSignature: a byte slice too short to hold a format's
+// whole signature is Unknown, and a signature followed by any bytes is
+// its format.
+law SniffNeedsTheSignature(tail []byte, cut int) {
+	let png = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a}
+	let short = png[0:small(cut, 8)]
+	let isPNG = match Sniff(png.AppendBytes(tail)) {
+	case PNG:
+		true
+	case JPEG, WebP, GIF, Unknown:
+		false
+	}
+	let shortUnknown = match Sniff(short) {
+	case Unknown:
+		true
+	case PNG, JPEG, WebP, GIF:
+		false
+	}
+	isPNG && shortUnknown
+}
+
+func startsWith(data []byte, sig []byte) bool {
+	if data.Len() < sig.Len() {
+		return false
+	}
+	for i in 0..sig.Len() {
+		if data[i] != sig[i] {
+			return false
+		}
+	}
+	true
+}

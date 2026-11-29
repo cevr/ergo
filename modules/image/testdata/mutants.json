@@ -1,0 +1,152 @@
+{
+  "about": "modules/image IMAGE-MODULE mutants: PNG chunk checks, predictor, bit-depth scaling and limits; resize kernel widening, premultiplied weighting, alpha clamp, rectangle origin, same-size copy, CatmullRom cubic and normalisation.",
+  "mutants": [
+    {
+      "name": "png-skips-chunk-crc",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\tif want != got {",
+      "to": "\tif false && want != got {",
+      "rule": "Every chunk's CRC is checked.",
+      "killers": [
+        "modules/image/png:law:Codec.EveryFlippedByteFails"
+      ]
+    },
+    {
+      "name": "png-paeth-ties-to-c",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\t} else if pb <= pc {",
+      "to": "\t} else if pb < pc {",
+      "rule": "The Paeth predictor breaks ties a, then b, then c.",
+      "killers": [
+        "modules/image/png:law:Codec.DecodesEveryFormOfTheFile",
+        "modules/image/oracle:law:Reference.DecodeAgrees"
+      ]
+    },
+    {
+      "name": "png-row-paeth-ties-to-c",
+      "origin": "IMAGE-MODULE r2",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\t\t\t\t\t\ta = if pb <= pc { b } else { c }",
+      "to": "\t\t\t\t\t\ta = if pb < pc { b } else { c }",
+      "rule": "The row-wise Paeth unfilter breaks ties a, then b, then c, as the scalar predictor does.",
+      "killers": [
+        "modules/image/png:law:Codec.DecodesEveryFormOfTheFile",
+        "modules/image/oracle:law:Reference.DecodeAgrees"
+      ]
+    },
+    {
+      "name": "png-low-bits-unscaled",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\tlet scale = if bd < 8 { 255 / ((1 << bd) - 1) } else { 1 }",
+      "to": "\tlet scale = 1",
+      "rule": "1, 2 and 4-bit grey scale to the 8-bit range.",
+      "killers": [
+        "modules/image/png:law:Codec.DecodesEveryFormOfTheFile"
+      ]
+    },
+    {
+      "name": "png-no-limits",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\ttry raster.Admit(lim, h.width, h.height, layout, depth)\n",
+      "to": "",
+      "rule": "The header is checked against Limits before any pixel is allocated.",
+      "killers": [
+        "modules/image/png:law:Codec.HugeHeaderIsTooLarge"
+      ]
+    },
+    {
+      "name": "png-unknown-critical-admitted",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/png/decode.ergo",
+      "from": "\t\t} else if (data[at+4] & 0x20) == 0 {",
+      "to": "\t\t} else if false {",
+      "rule": "An unknown critical chunk is refused.",
+      "killers": [
+        "modules/image/png:law:Codec.EveryFlippedByteFails"
+      ]
+    },
+    {
+      "name": "resize-kernel-not-widened",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\tlet half = if scale > 1.0 { reach * scale } else { reach }",
+      "to": "\tlet half = reach",
+      "rule": "A kernel widens by the scale when it shrinks.",
+      "killers": [
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    },
+    {
+      "name": "resize-straight-weights",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\t\t\t\t\tlet p = if alpha && c < ch-1 { s * a / top } else { s }",
+      "to": "\t\t\t\t\tlet p = s",
+      "rule": "Colour is weighted premultiplied by alpha.",
+      "killers": [
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    },
+    {
+      "name": "resize-no-alpha-clamp",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\t\t\t\t\tlet clamped = if p > a { a } else { p }",
+      "to": "\t\t\t\t\tlet clamped = p",
+      "rule": "A premultiplied channel is clamped to its alpha, as x/image/draw does.",
+      "killers": [
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    },
+    {
+      "name": "resize-nearest-ignores-origin",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\t\tcols = cols.Append(((2*x+1)*from.Width/(2*width) + from.X) * bpp)",
+      "to": "\t\tcols = cols.Append(((2*x+1)*from.Width/(2*width)) * bpp)",
+      "rule": "Nearest reads the rectangle, not the image's corner.",
+      "killers": [
+        "modules/image/resize:law:Resizer.ReadsOnlyTheRectangle",
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    },
+    {
+      "name": "resize-same-size-through-kernel",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\tif width == from.Width && height == from.Height {",
+      "to": "\tif false {",
+      "rule": "A rectangle scaled to its own size is copied, transparent colour included.",
+      "killers": [
+        "modules/image/resize:law:Resizer.SameSizeIsIdentity"
+      ]
+    },
+    {
+      "name": "resize-catmullrom-wrong-cubic",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\t\treturn ((1.5*t)-2.5)*t*t + 1.0",
+      "to": "\t\treturn ((1.5*t)-2.0)*t*t + 1.0",
+      "rule": "CatmullRom is the cubic of B=0, C=0.5.",
+      "killers": [
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    },
+    {
+      "name": "resize-unnormalised",
+      "origin": "IMAGE-MODULE",
+      "file": "modules/image/resize/resize.ergo",
+      "from": "\t\tinv = inv.Append(1.0 / total)",
+      "to": "\t\tinv = inv.Append(1.0)",
+      "rule": "Weights are normalised to sum to one.",
+      "killers": [
+        "modules/image/resize:law:Resizer.ConstantStaysConstant",
+        "modules/image/oracle:law:Reference.ScaleAgrees"
+      ]
+    }
+  ]
+}

@@ -196,7 +196,17 @@ Built first on their own package tests and Ergo provider laws (`std/net`, `std/e
   - **R16.4 A cause on every line.** Every hold and refusal record carries request kind, model, status, provider error type, the scope decided and header NAMES (never values or secrets). Evidence: a hold could not be explained from the log; diagnosis took an hour (learning 4).
   - **R16.5 No silent reroute.** A start runs on the model it names or is refused with the reason; it is never quietly moved to another provider. The handle names the model it really runs on, and the caller is told when that differs (`ModelUsedIsModelReported`, `MustTell`). Evidence: "Codex never implements" turned a start naming openai/gpt-6.2-sol-fast into Claude Opus fast, which the provider refused, and the asking orchestrator never knew (learning 5).
   - **R16.6 Steer from outside.** An owner or parent cancels or re-models a waiting start and delivers a steering message without the target taking a model turn (`SteerStart`, `AwaitHeld`). Evidence: a latched start could only be cancelled by its own session, which was itself held (learning 6).
-- **Waits on:** none. Next: wire `refusal.Answer` into the providers' start path (`modules/atlas/providers`, `pool`) and `SteerStart` into the API; R16.1-R16.4 land with that wiring.
+- **Built (r5 of `atlas-serve-core`):**
+  - `refusal.Answer` is the only path for a refused or held start. It covers admission holds (`AdmitPinnedSessionTurn`), usage-limit failures (`SettlePoolOnFailure`) and model mismatches (`StartOnPool`).
+  - Holds live in `refusal.Holds`, which has unexported fields; its writer `place` has one caller, `Answer` (`ergo code --in refusal references --of place`). `AccountEntry.HoldUntilMs` and `pool.SetAccountHold` are gone. A usage limit no longer marks its login rate-limited.
+  - R16.1 is `NarrowestScope` (laws `ScopeIsNarrowest`, `AnswerHoldsTheNarrowestScope`, `FailoverHoldsOnlyItsLogin`, `UsageLimitHoldsOnlyItsModel`).
+  - R16.3 is `SpreadMs` (law `HoldsNeverEndTogether`).
+  - R16.4 is `DescribeCause` on every notice.
+  - R16.5: `StartOnPool` refuses a client bound to another model (law `StartRunsOnTheModelItNames`), and `Answer` refuses a swap (`SwapIsRefusedNeverRun`). The machine gives `StartRefused` (`NoSwapEverRuns`, fault machine `HeldStartRunsSwap`).
+  - R16.6: `Api.StartSteer` (cancel, model, not-that), generated to RPC, CLI and MCP (`ergo task gen`).
+  - Case `pool-refusal-steered-from-second-process`: `atlas pool-daemon` runs two fake providers. Login L1 refuses one model and serves the other. A second process steers the held start with `atlas remote URL start-steer`.
+  - Holds are kept on the desk in memory; they are no longer written to `PoolAccount.LimitedUntilMs`.
+- **Waits on:** none. Next: persist the desk's holds and held starts, so a restart keeps them (invariant 3), with each hold's cause; admit waiters a few at a time when a hold ends (R16.3's second half).
 
 ### 17. `ATLAS-CONTEXT-ECONOMY` (small)
 - **Owner (2026-11-29, verbatim):** "i wonder if we can kind of integrate this into atlas as well, this kind of ast reader, so that we can reduce the amount of context coming in and out while keeping it as intelligent as possible so without hamstreaming it. i know we have i know ergo has has a lot of these tools like ast and graph and all sorts of code niceties with its mp mcp, but it might be interesting to develop this a tree sitter or whatever kind of third party thing as well".

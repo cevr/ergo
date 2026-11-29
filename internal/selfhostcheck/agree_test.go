@@ -18,7 +18,7 @@ import (
 
 // ratchetPath is the check agreement's ratchet: the name of each case it
 // was measured on ("case NAME") and each disagreement, named by its case
-// and its diagnostic ("site CODE missing|extra in CASE: DIAG"), sorted.
+// and its diagnostic ("site CODE missing|extra|stage0-only in CASE: DIAG"), sorted.
 // The counts per code are derived from the sites. It is generated
 // (ratchetCommand writes it); a conflict in it is a regeneration.
 var ratchetPath = filepath.Join("testdata", "check_agree.sites")
@@ -34,10 +34,22 @@ const ratchetCommand = "ERGO_WRITE_RATCHET=1 go test -count=1 -run '^TestCompile
 // Match the run queue's width for the parallel side of the comparison.
 const checkdumpParallelThreads = 4
 
-// ratchetCount is a code's disagreements: Go lines the Ergo side lacks
-// and Ergo lines the Go side lacks.
+// ratchetCount is a code's disagreements: Go lines the Ergo side lacks,
+// Ergo lines the Go side lacks, and the listed Stage-0 divergences
+// (stage0Only), counted apart from the missing.
 type ratchetCount struct {
-	Missing, Extra int
+	Missing, Extra, Stage0 int
+}
+
+// stage0Only lists the cases whose missing sites are a known Stage-0-only
+// difference, by case, with the reason the tool writes into each site
+// ("site CODE stage0-only in CASE: DIAG [REASON]"). A site of one is no
+// missing work: the Go route checks a feature the Ergo-written checker
+// never ports, since it is deleted with Go (docs/specs/native-backend/
+// architecture.md, Stage-0 Go Interop Disposition; the Go route as the
+// compliance oracle). The list may only shrink.
+var stage0Only = map[string]string{
+	"internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
 }
 
 // siteLines is the ratchet's form of a run: a comment, the cases, then
@@ -81,6 +93,8 @@ func countSites(sites map[string]int) map[string]ratchetCount {
 		n := out[f[0]]
 		if f[1] == "missing" {
 			n.Missing += k
+		} else if f[1] == "stage0-only" {
+			n.Stage0 += k
 		} else {
 			n.Extra += k
 		}
@@ -263,6 +277,11 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			seeds++
 		}
 	}
+	for seed := uint32(1); seed <= 60; seed++ {
+		if single(fmt.Sprintf("borrow seed %d", seed), "p.ergo", borrowProgram(seed), check.CheckSource) {
+			seeds++
+		}
+	}
 	var manifest []string
 	goLines := 0
 	for i, c := range cases {
@@ -314,6 +333,10 @@ func TestCompilerCheckAgrees(t *testing.T) {
 				have[w.String()]--
 				continue
 			}
+			if why, ok := stage0Only[c.name]; ok {
+				sites = append(sites, fmt.Sprintf("%s stage0-only in %s: %s [%s]", w.Code, c.name, w, why))
+				continue
+			}
 			sites = append(sites, fmt.Sprintf("%s missing in %s: %s", w.Code, c.name, w))
 		}
 		for _, l := range got[i] {
@@ -335,18 +358,19 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	nowCases, nowSites := readSites(text)
 	counts := countSites(nowSites)
 	codes := make([]string, 0, len(counts))
-	missing, extra := 0, 0
+	missing, extra, stage0 := 0, 0, 0
 	for code, n := range counts {
 		codes = append(codes, code)
 		missing += n.Missing
 		extra += n.Extra
+		stage0 += n.Stage0
 	}
 	sort.Strings(codes)
 	var table []string
 	for _, code := range codes {
-		table = append(table, fmt.Sprintf("%s missing %d extra %d", code, counts[code].Missing, counts[code].Extra))
+		table = append(table, fmt.Sprintf("%s missing %d extra %d stage0-only %d", code, counts[code].Missing, counts[code].Extra, counts[code].Stage0))
 	}
-	t.Logf("%d corpus folders, %d fixtures, %d seeds (%d cases); %d Go diagnostics; %d missing, %d extra (sites: %s):\n%s", folders, fixtures, seeds, len(cases), goLines, missing, extra, out, strings.Join(table, "\n"))
+	t.Logf("%d corpus folders, %d fixtures, %d seeds (%d cases); %d Go diagnostics; %d missing, %d extra, %d stage0-only (sites: %s):\n%s", folders, fixtures, seeds, len(cases), goLines, missing, extra, stage0, out, strings.Join(table, "\n"))
 	write := os.Getenv("ERGO_WRITE_RATCHET") != ""
 	b, err := os.ReadFile(ratchetPath)
 	if write && os.IsNotExist(err) {

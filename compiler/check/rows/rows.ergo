@@ -45,19 +45,26 @@ import tasks
 let kErrors = 0
 let kUses = 1
 let kUnhandled = 2
+let kInfallible = 3
+let kUsesAt = 4
 
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
 type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, decl []dense.ID[store.TKey] }
 
 type rowEnv {
-	types      dense.Col[store.PNode, dense.Opt[store.TKey]],
-	calls      dense.Col[store.PNode, dense.Opt[store.TKey]],
-	caps       dense.Col[store.PNode, dense.Opt[store.TKey]],
-	lits       dense.Col[store.PNode, int],
-	litRows    []expr.LitRows,
-	decs       dense.Col[store.PNode, int],
-	decRows    []expr.DecodeRow,
+	types   dense.Col[store.PNode, dense.Opt[store.TKey]],
+	calls   dense.Col[store.PNode, dense.Opt[store.TKey]],
+	caps    dense.Col[store.PNode, dense.Opt[store.TKey]],
+	lits    dense.Col[store.PNode, int],
+	litRows []expr.LitRows,
+	decs    dense.Col[store.PNode, int],
+	decRows []expr.DecodeRow,
+	// wired is the index in wiredRows of a call of a generic function whose
+	// error row writes wired[P], with that row instantiated (expr.Typer
+	// Wired); -1 for any other node.
+	wired      dense.Col[store.PNode, int],
+	wiredRows  []expr.DecodeRow,
 	failures   []dense.ID[store.TKey],
 	failureSet Map[uint32, bool],
 	recSet     Map[string, bool],
@@ -81,6 +88,10 @@ type walker {
 	// result is the declaration's one result, none for none or several.
 	result option.Option[dense.ID[store.TKey]],
 	meter  store.Meter,
+	// declSigs is whether an untyped call of a package function reads the
+	// function's declared signature: a machine entry, which the typer does
+	// not type.
+	declSigs bool,
 }
 
 type declItem { decl uint32, fnIdx int, file int, pos int }
@@ -185,12 +196,14 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 	let mut ks = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	let mut ls = dense.ColWithCap[store.PNode, int](rows)
 	let mut ds = dense.ColWithCap[store.PNode, int](rows)
+	let mut ws = dense.ColWithCap[store.PNode, int](rows)
 	for _ in 0..rows {
 		dense.Push(&ts, dense.NoID[store.TKey]())
 		dense.Push(&cs, dense.NoID[store.TKey]())
 		dense.Push(&ks, dense.NoID[store.TKey]())
 		dense.Push(&ls, -1)
 		dense.Push(&ds, -1)
+		dense.Push(&ws, -1)
 	}
 	for e in t.Entries {
 		if dense.In(ts, e.At) {
@@ -210,6 +223,11 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 	for i, d in t.Decodes {
 		if dense.In(ds, d.Call) {
 			dense.SetOf(&ds, d.Call, i)
+		}
+	}
+	for i, d in t.Wired {
+		if dense.In(ws, d.Call) {
+			dense.SetOf(&ws, d.Call, i)
 		}
 	}
 	for c in t.Caps {
@@ -260,6 +278,8 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 		litRows:    t.Lits,
 		decs:       ds,
 		decRows:    t.Decodes,
+		wired:      ws,
+		wiredRows:  t.Wired,
 		failures:   failures,
 		failureSet: failureSet,
 		recSet:     recSet,
@@ -319,24 +339,28 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 		let d = pkgRefusalDiag(k)
 		out = out.Append(d)
 	}
+	if !verdict.Refused {
+		out = out.Concat(machineEntries(env, s, k, bodyCap))
+	}
 	(diag.Sorted(out), verdict)
 }
 
 func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from int, to int, bodyCap uint32) []bodyResult {
 	let mut out = slices.WithCapacity[bodyResult](to - from)
 	let mut w = walker{
-		file:   0,
-		errs:   []dense.ID[store.TKey]{},
-		uses:   []dense.ID[store.TKey]{},
-		errIDs: []uint32{},
-		useIDs: []uint32{},
-		known:  []bool{false, false},
-		tries:  0,
-		quiet:  0,
-		sites:  []site{},
-		lit:    false,
-		result: option.None,
-		meter:  store.NewMeter(bodyCap),
+		file:     0,
+		errs:     []dense.ID[store.TKey]{},
+		uses:     []dense.ID[store.TKey]{},
+		errIDs:   []uint32{},
+		useIDs:   []uint32{},
+		known:    []bool{false, false},
+		tries:    0,
+		quiet:    0,
+		sites:    []site{},
+		lit:      false,
+		result:   option.None,
+		meter:    store.NewMeter(bodyCap),
+		declSigs: false,
 	}
 	for idx in from..to {
 		out = out.Append(checkBody(env, &w, s, k, items[idx], bodyCap))
@@ -448,10 +472,14 @@ func isSome[T](o option.Option[T]) bool {
 }
 
 // simple is whether every element of a row is a type this pass reads: a
-// named type of the package or an import, or a prelude or Go one.
+// named type of the package or an import, a prelude or Go one, or wired[P]
+// of a type parameter P, which stands as itself (wirecall.go Wired).
 func simple(s store.Store, row []dense.ID[store.TKey]) bool {
 	for e in row {
 		let k = store.KindOfType(s, e)
+		if k == store.KWired && store.KindOfType(s, store.OperandsOf(s, e)[0]) == store.KParam {
+			continue
+		}
 		if k != store.KNamed && k != store.KInstance && k != store.KForeign {
 			return false
 		}
@@ -659,6 +687,9 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if syntax.KindOf(tr, y) == syntax.KCatchExpr {
 			tryCatch(env, w, s, k, x, y)
 			return
+		}
+		if syntax.KindOf(tr, y) == syntax.KCallExpr && plainTry(k, w.file, x, y) && infallibleCall(env, w, s, k, y) {
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, decl: []dense.ID[store.TKey]{}})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
@@ -874,6 +905,9 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	match dense.Unpack(c.Trailing) {
 	case option.Some[dense.ID[syntax.Node]] as b:
 		if isWith(k.Parsed[w.file], c.Fun) && syntax.KindOf(tr, b.Value) == syntax.KBlockStmt {
+			for i in 0..syntax.Len(c.Args) {
+				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
+			}
 			withBlock(env, w, s, k, b.Value)
 		}
 		// A go block or a block argument: not walked yet.
@@ -932,14 +966,19 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 				charge(w, s, x, u)
 			}
 		}
+		let instanced = dense.In(env.wired, n) && dense.Of(env.wired, n) >= 0
+		let row = if instanced { env.wiredRows[dense.Of(env.wired, n)].Errs } else { store.OperandsOf(s, ops[ops.Len()-2]) }
+		if !instanced && writesWired(s, row) {
+			return
+		}
 		match esc {
 		case option.Some[dense.ID[syntax.Node]] as at:
-			let errs = store.OperandsOf(s, ops[ops.Len()-2])
+			let errs = boundRow(env, w, s, k, x, ops, row)
 			if checkSimple(w, s, errs) {
 				escape(w, at.Value, errs)
 			}
 		case option.None:
-			let errs = store.OperandsOf(s, ops[ops.Len()-2])
+			let errs = boundRow(env, w, s, k, x, ops, row)
 			if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
 				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, decl: []dense.ID[store.TKey]{}})
 			}
@@ -1002,6 +1041,13 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 		}
 	}
 	let f = bind.PNodeOf(k.Ps, w.file, un(tr, fun))
+	if w.declSigs {
+		match declSig(k, w.file, un(tr, fun)) {
+		case option.Some{Value: sig}:
+			return option.Some[dense.ID[store.TKey]]{Value: sig}
+		case option.None:
+		}
+	}
 	if !dense.In(env.types, f) {
 		return option.None
 	}
@@ -1163,4 +1209,14 @@ law TypeBudgetIsThreadFree(n int) {
 		}
 	}
 	same
+}
+
+// writesWired is whether the row holds wired[P].
+func writesWired(s store.Store, row []dense.ID[store.TKey]) bool {
+	for e in row {
+		if store.KindOfType(s, e) == store.KWired {
+			return true
+		}
+	}
+	false
 }

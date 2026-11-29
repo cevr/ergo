@@ -420,8 +420,7 @@ test ExhaustionResetAndTimeBoxedPushLifecycle {
 				RateLimited:  false,
 			},
 		},
-		Pace:        option.None,
-		HoldUntilMs: int64(0),
+		Pace: option.None,
 	}
 	let candOpt = FindExhaustedCandidate(entry, []string{"spark"}, now)
 	match candOpt {

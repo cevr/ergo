@@ -290,6 +290,36 @@
       "to": "\t\t\t\tif false {\n",
       "rule": "A strong undefined symbol is a typed NotLinked naming it, never address 0. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/objfmt:LinkRefusesWhatItDoesNotLink"]
+    },
+    {
+      "name": "objfmt-link-32s-drops-symbol",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkApply",
+      "from": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = s + a\n",
+      "to": "\t\t\t} else if t == RX86_64_32S {\n\t\t\t\tlet v = a\n",
+      "rule": "An R_X86_64_32S relocation (cc's absolute addresses of compiler/nativert's static state in a non-PIE object) patches S + A. Only cc output carries it, so only the linked runtime catches it. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+    },
+    {
+      "name": "objfmt-link-tls-accepted",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkClass",
+      "from": "\tif (f & shfTLS) != uint64(0) {\n",
+      "to": "\tif false {\n",
+      "rule": "A thread-local section is a typed NotLinked naming it (op section): the dev-tier start sets up no thread pointer, so compiler/nativert's actors stay refused until NB-5. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
+    },
+    {
+      "name": "objfmt-decode-tpoff32-unsupported",
+      "origin": "objfmt",
+      "file": "compiler/objfmt/decode.ergo",
+      "decl": "elfRelocWidthForType",
+      "from": " || rType == RX86_64_TPOFF32 {",
+      "to": " {",
+      "rule": "The decoder reads an R_X86_64_TPOFF32 relocation, so the link's refusal of a thread-local object names its thread-local section, not an unknown relocation. Written unjudged in the backend crunch (2026-11-29).",
+      "killers": ["compiler/nativelower:NativeRuntimeFreesWhatItCounts"]
     }
   ]
 }
