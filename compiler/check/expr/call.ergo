@@ -787,6 +787,9 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	let mut argOk = []bool{}
 	let mut argTypes = []dense.ID[store.TKey]{}
 	let mut deferredLits = []int{}
+	// gotArgs is each argument's type as typed, none for a constant or an
+	// untyped one: an operations conversion once the instance is known.
+	let mut gotArgs = []option.Option[dense.ID[store.TKey]]{}
 	match recv {
 	case option.Some[dense.ID[store.TKey]] as rt:
 		argTypes = argTypes.Append(rt.Value)
@@ -805,9 +808,11 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			case option.Some[dense.ID[store.TKey]] as d:
 				ins = ins.Append(infer.Literal{Default: d.Value})
 				argOk = argOk.Append(true)
+				gotArgs = gotArgs.Append(option.None)
 			case option.None:
 				ins = ins.Append(infer.Unknown)
 				argOk = argOk.Append(false)
+				gotArgs = gotArgs.Append(option.None)
 				ok = false
 			}
 			continue
@@ -845,6 +850,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		case option.Some[dense.ID[store.TKey]] as at:
 			argOk = argOk.Append(true)
 			argTypes = argTypes.Append(at.Value)
+			gotArgs = gotArgs.Append(some(at.Value))
 			if ok {
 				ok = infer.Argument(s, &t.frame, k.Unions, frame, renamed[i+m], at.Value, all)
 				if !ok && !t.deferLitDiag && i+m < params.Len() {
@@ -883,8 +889,10 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			if isLitArg && !hasBadNode(k, *t, unparen(tr, a), uint8(1)) {
 				argOk = argOk.Append(true)
 				deferredLits = deferredLits.Append(i)
+				gotArgs = gotArgs.Append(option.None)
 			} else {
 				argOk = argOk.Append(false)
+				gotArgs = gotArgs.Append(option.None)
 				ok = false
 			}
 		}
@@ -904,6 +912,15 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			fun
 		}
 		t.Insts = t.Insts.Append(Inst{At: pnode(k, t.file, named), Args: targs.Value, Fn: t.fn, Call: pnode(k, t.file, x), Callee: f})
+		for i, g in gotArgs {
+			match g {
+			case option.Some{Value: gt}:
+				if i+m < params.Len() {
+					noteConv(s, k, t, unparen(tr, syntax.Item(tr, c.Args, i)), store.TSubst(s, params[i+m], targs.Value), gt)
+				}
+			case option.None:
+			}
+		}
 		let inst = store.TSubst(s, f.Sig, targs.Value)
 		wiredCall(s, k, t, x, f.Sig, targs.Value)
 		// The callee records the instance: the name when inferred, the

@@ -84,6 +84,38 @@ func packageLet(s mut store.Store, k Pkg, t mut Typer, i int) {
 	t.letState[i] = 2
 }
 
+// packageContexts types the entries of the package's context
+// declarations, outside any function, for the conversions of their
+// providers (contextEntry; Info.Implicit at the provider). Their
+// diagnostics are diag/contexts' (S106, S109, S111), so the typer keeps
+// none of its own here, nor their capability calls (the context's needs).
+func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
+	let (nd, nl, ne, nc) = (t.Diags.Len(), t.LookupDiags.Len(), t.ExactDiags.Len(), t.Caps.Len())
+	let file = t.file
+	let fn = t.fn
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+		for i in 0..syntax.Len(decls) {
+			let d = syntax.Item(p.Tree, decls, i)
+			if syntax.KindOf(p.Tree, d) != syntax.KContextDecl {
+				continue
+			}
+			t.file = f
+			t.fn = -1
+			walk(s, k, t, syntax.ContextDeclOf(p.Tree, d).Body)
+		}
+	}
+	t.file = file
+	t.fn = fn
+	t.Diags = t.Diags[0:nd]
+	t.LookupDiags = t.LookupDiags[0:nl]
+	t.ExactDiags = t.ExactDiags[0:ne]
+	t.Caps = t.Caps[0:nc]
+}
+
 // ownParams is the bracket parameters of the function being typed, none
 // for a package let.
 func ownParams(k Pkg, t Typer) []string { if t.fn >= 0 { k.Fns[t.fn].Params } else { []string{} } }
