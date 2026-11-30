@@ -1,0 +1,289 @@
+// The shutdown model (NB-5A r6): a DynamicSupervisor (std actor's
+// supervise.ergo; compiler/nativert sup.c) that ends while two adders
+// start children. Its mailbox holds the AddChild asks and the Shutdown
+// ask in the order they were admitted, and its runner takes the head: an
+// add it takes starts the child and answers the adder with it; the
+// Shutdown stops every child, the last started first, and ends the
+// supervisor, so the adds behind it, and any add after the end, are
+// answered Stopped.
+//
+// The signals are what a run logs, where it logs them, so the model needs
+// no hidden step. An action that is not enabled is Done, with no
+// successor, so a line it does not explain is a mismatch (Ignore would
+// loop on the state and explain any line):
+//   - Begin(a): the adder is about to call AddChild; when it is admitted
+//     is not logged, so the model decides it when it matters: a Start
+//     puts it before the Shutdown, a refusal after;
+//   - Start(a): the child's start, on the supervisor's runner;
+//   - ChildEnd(a): the child's end, before any waiter of it is told; the
+//     first one says the Shutdown has been taken;
+//   - ShutBegin: the caller is about to call Shutdown;
+//   - Answer(a, ok): the adder got its answer, logged at any later time;
+//   - ShutDone: Shutdown returned, so the supervisor has ended.
+//
+// Invariants (Safe never reaches ShBroken):
+//   - NoChildAfterEnd: once the supervisor has ended, no child of it
+//     runs, so a child that started after ShutBegin (an add admitted
+//     before the Shutdown) is stopped too;
+//   - AnswerMatchesStart: an add is answered with a child exactly when
+//     its child started.
+// The rest is in what each signal allows: no start once the Shutdown was
+// taken, the children stop last started first, a refusal only once no
+// child runs, and ShutDone only after the end.
+//
+// Mutants (law Breaks):
+//   - StartAfterEnd: an add the end refused starts its child anyway;
+//   - AnswerBeforeStart: an adder is answered with a child before the
+//     child starts.
+// Witnesses (law Reached): a child that started after ShutBegin and was
+// stopped by it, and an add answered Stopped.
+//
+// Scope: two adders, one add each, one Shutdown. scripts/actoragree checks
+// the native supervisor's traces (actor_test_bin --conform-shut) against
+// Shutdown with `ergo conform`.
+
+type Ad = A0{} | A1{}
+
+func adx(a Ad) int {
+	match a {
+	case A0:
+		0
+	case A1:
+		1
+	}
+}
+
+// An adder's phase.
+let PIdle = 0
+let PBegun = 1
+let PStarted = 2
+let PDone = 3
+
+type ShW {
+	Ph        []int,
+	Started   []bool,
+	Live      []bool,
+	GotChild  []bool,
+	Order     []int,
+	ShutBegun bool,
+	Stopping  bool,
+	Ended     bool,
+	Done      bool,
+	AfterShut bool,
+	Refused   bool,
+}
+
+type ShS = ShLive{W ShW} | ShBroken{Why string} | ShSeen{What string}
+
+type ShAct = Begin{A Ad} | Start{A Ad} | ChildEnd{A Ad} | ShutBegin{} | Answer{A Ad, Ok bool} | ShutDone{}
+
+let ShNone = 0
+let StartAfterEndMutant = 1
+let AnswerBeforeStartMutant = 2
+
+func shFirst() ShS {
+	ShLive{W: ShW{
+		Ph:        []int{PIdle, PIdle},
+		Started:   []bool{false, false},
+		Live:      []bool{false, false},
+		GotChild:  []bool{false, false},
+		Order:     []int{},
+		ShutBegun: false,
+		Stopping:  false,
+		Ended:     false,
+		Done:      false,
+		AfterShut: false,
+		Refused:   false,
+	}}
+}
+
+func setI(xs []int, i int, v int) []int {
+	let mut out = []int{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func setB(xs []bool, i int, v bool) []bool {
+	let mut out = []bool{}
+	for j, x in xs {
+		out = out.Append(if j == i { v } else { x })
+	}
+	out
+}
+
+func anyLive(w ShW) bool {
+	for l in w.Live {
+		if l {
+			return true
+		}
+	}
+	false
+}
+
+func shBroken(w ShW) string {
+	if w.Ended && anyLive(w) {
+		return "NoChildAfterEnd"
+	}
+	for i, g in w.GotChild {
+		if g && !w.Started[i] {
+			return "AnswerMatchesStart"
+		}
+	}
+	""
+}
+
+func shNext(m int, w ShW, act ShAct) Option[ShW] {
+	match act {
+	case Begin as b:
+		let i = adx(b.A)
+		if w.Ph[i] != PIdle {
+			return None
+		}
+		Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PBegun)}}
+	case Start as st:
+		// The add is at the head before the Shutdown was taken.
+		let i = adx(st.A)
+		let late = m == StartAfterEndMutant && w.Ended
+		if w.Ph[i] != PBegun || ((w.Stopping || w.Ended) && !late) {
+			return None
+		}
+		Some[ShW]{Value: ShW{..w,
+			Ph:        setI(w.Ph, i, PStarted),
+			Started:   setB(w.Started, i, true),
+			Live:      setB(w.Live, i, true),
+			Order:     w.Order.Append(i),
+			AfterShut: w.AfterShut || w.ShutBegun,
+		}}
+	case ShutBegin:
+		if w.ShutBegun {
+			return None
+		}
+		Some[ShW]{Value: ShW{..w, ShutBegun: true}}
+	case ChildEnd as ce:
+		// The Shutdown, taken, stops the last started live child; when
+		// none is left the supervisor has ended.
+		let i = adx(ce.A)
+		if !w.ShutBegun || !w.Live[i] {
+			return None
+		}
+		let mut last = -1
+		for j in w.Order {
+			if w.Live[j] {
+				last = j
+			}
+		}
+		if last != i {
+			return None
+		}
+		let n = ShW{..w, Live: setB(w.Live, i, false), Stopping: true}
+		Some[ShW]{Value: ShW{..n, Ended: !anyLive(n)}}
+	case Answer as an:
+		let i = adx(an.A)
+		if an.Ok {
+			let ok = w.Ph[i] == PStarted || (m == AnswerBeforeStartMutant && w.Ph[i] == PBegun)
+			if !ok {
+				return None
+			}
+			return Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PDone), GotChild: setB(w.GotChild, i, true)}}
+		}
+		// A refusal: the add came after the Shutdown, which has ended the
+		// supervisor, so no child runs.
+		if w.Ph[i] != PBegun || !w.ShutBegun || anyLive(w) {
+			return None
+		}
+		Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PDone), Ended: true, Refused: true}}
+	case ShutDone:
+		if !w.ShutBegun || w.Done || anyLive(w) {
+			return None
+		}
+		Some[ShW]{Value: ShW{..w, Ended: true, Done: true}}
+	}
+}
+
+func shStepWith(m int, s ShS, a ShAct) Decision[ShS, string] {
+	match s {
+	case ShLive as l:
+		match shNext(m, l.W, a) {
+		case None:
+			Done[string]{Output: "disabled"}
+		case Some[ShW] as n:
+			let why = shBroken(n.Value)
+			if why != "" {
+				Enter[ShS]{Next: ShBroken{Why: why}}
+			} else {
+				Enter[ShS]{Next: ShLive{W: n.Value}}
+			}
+		}
+	case _:
+		Ignore
+	}
+}
+
+func shDesign(s ShS, a ShAct) Decision[ShS, string]            { shStepWith(ShNone, s, a) }
+func shStartAfterEnd(s ShS, a ShAct) Decision[ShS, string]     { shStepWith(StartAfterEndMutant, s, a) }
+func shAnswerBeforeStart(s ShS, a ShAct) Decision[ShS, string] { shStepWith(AnswerBeforeStartMutant, s, a) }
+
+// The design keeps both invariants in the scope.
+type Shutdown machine[ShS, ShAct] {
+	initial: shFirst(),
+	step:    shDesign,
+
+	law Safe never reaches ShBroken,
+}
+
+type StartAfterEnd machine[ShS, ShAct] {
+	initial: shFirst(),
+	step:    shStartAfterEnd,
+
+	law Breaks reaches ShBroken,
+}
+
+type AnswerBeforeStart machine[ShS, ShAct] {
+	initial: shFirst(),
+	step:    shAnswerBeforeStart,
+
+	law Breaks reaches ShBroken,
+}
+
+let StartAfterShutWitness = 1
+let RefusedWitness = 2
+
+func shWitnessStep(k int, s ShS, a ShAct) Decision[ShS, string] {
+	match s {
+	case ShLive as l:
+		match shNext(ShNone, l.W, a) {
+		case None:
+			Done[string]{Output: "disabled"}
+		case Some[ShW] as n:
+			let seen = if k == StartAfterShutWitness { n.Value.AfterShut && n.Value.Ended } else { n.Value.Refused }
+			if seen {
+				Enter[ShS]{Next: ShSeen{What: "witness"}}
+			} else {
+				Enter[ShS]{Next: ShLive{W: n.Value}}
+			}
+		}
+	case _:
+		Ignore
+	}
+}
+
+func shStartAfterShut(s ShS, a ShAct) Decision[ShS, string] { shWitnessStep(StartAfterShutWitness, s, a) }
+func shRefused(s ShS, a ShAct) Decision[ShS, string]        { shWitnessStep(RefusedWitness, s, a) }
+
+// A child started after ShutBegin, and the Shutdown stopped it.
+type StartsAfterShut machine[ShS, ShAct] {
+	initial: shFirst(),
+	step:    shStartAfterShut,
+
+	law Reached reaches ShSeen,
+}
+
+// An add answered Stopped.
+type Refuses machine[ShS, ShAct] {
+	initial: shFirst(),
+	step:    shRefused,
+
+	law Reached reaches ShSeen,
+}

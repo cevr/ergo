@@ -1008,6 +1008,9 @@ int main(int argc, char **argv) {
     if (argc >= 2 && strcmp(argv[1], "--play2") == 0) {
         return run_play(argc, argv);
     }
+    if (argc == 3 && (strcmp(argv[1], "--conform-sup") == 0 || strcmp(argv[1], "--conform-shut") == 0)) {
+        return run_conform(argv[1], strtoull(argv[2], NULL, 10));
+    }
     if (argc == 4 && strcmp(argv[1], "--bench") == 0) {
         return run_bench(argv[2], strtoull(argv[3], NULL, 10));
     }

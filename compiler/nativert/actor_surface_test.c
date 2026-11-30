@@ -1863,3 +1863,186 @@ int surface_bench(const char *what, uint64_t n) {
     }
     return 2;
 }
+
+/* ---- --conform-sup and --conform-shut: traces for `ergo conform` ----
+
+   A seeded run logs, as JSON lines, the signals of a model in
+   models/supervise where they happen: supervise.ergo's Design for a
+   supervised actor whose restarts' fresh states may defect (a crash
+   during a restart), and shutdown.ergo's Shutdown for a supervisor that
+   ends while two adders start children. scripts/actoragree checks each
+   trace against its model: the lines a run may log are the model's. Runs
+   are deterministic (one worker, seeded), so a trace replays. */
+
+static uint64_t cf_rng;
+
+static uint32_t cf_next(uint32_t n) {
+    cf_rng = cf_rng * 6364136223846793005ull + 1442695040888963407ull;
+    return (uint32_t)((cf_rng >> 33) % n);
+}
+
+/* The supervised actor: msg 1 commits, 2 defects. */
+static _Atomic int cf_settled;
+static int cf_fresh_fail[8];
+static _Atomic int cf_fresh_calls;
+static _Atomic int cf_decides;
+
+static uint32_t cf_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    if ((intptr_t)msg == 2) {
+        printf("{\"signal\":\"Crash\",\"args\":{\"inStep\":true}}\n");
+        return ERGO_STEP_DEFECTED;
+    }
+    s[0]++;
+    printf("{\"signal\":\"StepOk\"}\n");
+    return ERGO_STEP_CONTINUE;
+}
+
+static uint32_t cf_fresh(ErgoActor *self, uint64_t s[2]) {
+    (void)self;
+    int i = atomic_fetch_add(&cf_fresh_calls, 1);
+    s[0] = 0u;
+    if (i < 8 && cf_fresh_fail[i]) {
+        printf("{\"signal\":\"Fresh\",\"args\":{\"ok\":false}}\n");
+        return ERGO_STEP_DEFECTED;
+    }
+    printf("{\"signal\":\"Fresh\",\"args\":{\"ok\":true}}\n");
+    atomic_store(&cf_settled, 1);
+    return 0u;
+}
+
+/* tasks.Restart{Limit: 2}, the model's budget. */
+static int64_t cf_decide(void *ctx, ErgoActor *self) {
+    (void)ctx;
+    (void)self;
+    return atomic_fetch_add(&cf_decides, 1) < 2 ? 0 : -1;
+}
+
+static const char *cf_exit_tag(uint32_t k) {
+    switch (k) {
+    case ERGO_EXIT_FINISHED:
+        return "ExitDone";
+    case ERGO_EXIT_HALTED:
+        return "ExitHalted";
+    case ERGO_EXIT_DEFECTED:
+        return "ExitDefect";
+    default:
+        return "NotEnded";
+    }
+}
+
+static void cf_sup_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = cf_step, .fresh = cf_fresh, .decide = cf_decide};
+    for (int i = 0; i < 8; i++) {
+        cf_fresh_fail[i] = cf_next(3u) == 0u;
+    }
+    ErgoActor *a = ergo_actor_supervise(&spec, 0u, 0u, NULL);
+    uint64_t st[2];
+    bool ended = false;
+    /* The model's scope: five admitted envelopes. */
+    for (int n = 0; n < 5 && !ended; n++) {
+        uint32_t op = cf_next(4u);
+        if (op == 0u) {
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":false}}\n");
+            CHECK(ergo_actor_send(a, (void *)(intptr_t)1) == ERGO_SEND_OK);
+        } else if (op == 1u) {
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":true}}\n");
+            CHECK(ergo_actor_ask(a, (void *)(intptr_t)1, NULL) == ERGO_SEND_OK);
+        } else {
+            /* A crash: nothing is admitted until the restart settles. */
+            atomic_store(&cf_settled, 0);
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":true}}\n");
+            CHECK(ergo_actor_ask(a, (void *)(intptr_t)2, NULL) == ERGO_SEND_STOPPED);
+            while (atomic_load(&cf_settled) == 0 && ergo_actor_exit_of(a, NULL, NULL) == ERGO_EXIT_NONE) {
+                (void)ergo_sleep(1000u);
+            }
+            ended = ergo_actor_exit_of(a, NULL, NULL) != ERGO_EXIT_NONE;
+        }
+    }
+    if (!ended) {
+        /* A State read (no signal of the model) lets the queue run out. */
+        (void)ergo_actor_live_state(a, st);
+        if (cf_next(2u) == 0u) {
+            printf("{\"signal\":\"Stop\"}\n");
+            ergo_actor_stop(a);
+            uint32_t k = ergo_actor_wait(a, NULL);
+            printf("{\"signal\":\"StopEnds\",\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n",
+                   ergo_actor_restarts(a), cf_exit_tag(k));
+        } else {
+            printf("{\"signal\":\"Drain\"}\n");
+            uint32_t k = ergo_actor_drain(a, NULL);
+            printf("{\"signal\":\"Drained\",\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n",
+                   ergo_actor_restarts(a), cf_exit_tag(k));
+        }
+    } else {
+        /* The end by the defect: the state the last line reached. */
+        printf("{\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n", ergo_actor_restarts(a),
+               cf_exit_tag(ergo_actor_wait(a, NULL)));
+    }
+    ergo_actor_release(a);
+}
+
+/* The supervisor that ends while two adders start children. */
+static ErgoSup *cf_sup;
+static int cf_who[2] = {0, 1};
+
+static const char *cf_ad(int i) {
+    return i == 0 ? "A0" : "A1";
+}
+
+static void cf_child_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
+    (void)ended;
+    (void)kind;
+    (void)value;
+    printf("{\"signal\":\"ChildEnd\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(*(int *)ctx));
+}
+
+static ErgoActor *cf_start(void *env) {
+    static const ErgoActorSpec kid = {.step = sv_step};
+    printf("{\"signal\":\"Start\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(*(int *)env));
+    ErgoActor *c = ergo_actor_spawn(&kid, 0u, 0u);
+    (void)ergo_actor_monitor(c, cf_child_end, env);
+    return c;
+}
+
+static void cf_adder(void *arg) {
+    int i = *(int *)arg;
+    /* Seeded yields place the add among the others. */
+    for (uint32_t k = cf_next(4u); k > 0u; k--) {
+        ergo_yield();
+    }
+    printf("{\"signal\":\"Begin\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(i));
+    uint64_t id = 0;
+    uint32_t r = ergo_sup_add(cf_sup, "k", ERGO_PERMANENT, cf_start, arg, &id);
+    printf("{\"signal\":\"Answer\",\"args\":{\"a\":{\"_tag\":\"%s\"},\"ok\":%s}}\n", cf_ad(i), r == ERGO_SEND_OK ? "true" : "false");
+}
+
+static void cf_shut_main(void *arg) {
+    (void)arg;
+    ErgoSupPolicy p = {.strategy = ERGO_ONE_FOR_ONE, .max = 3u, .period_ns = 60000000000ull};
+    cf_sup = ergo_sup_start(&p);
+    ErgoFiber *f0 = ergo_spawn(cf_adder, &cf_who[0]);
+    ErgoFiber *f1 = ergo_spawn(cf_adder, &cf_who[1]);
+    for (uint32_t k = cf_next(6u); k > 0u; k--) {
+        ergo_yield();
+    }
+    printf("{\"signal\":\"ShutBegin\"}\n");
+    CHECK(ergo_sup_shutdown(cf_sup) == 0u);
+    printf("{\"signal\":\"ShutDone\"}\n");
+    (void)ergo_join(f0);
+    (void)ergo_join(f1);
+    ergo_sup_release(cf_sup);
+}
+
+int run_conform(const char *mode, uint64_t seed) {
+    cf_rng = seed * 0x9e3779b97f4a7c15ull + 1u;
+    atomic_store(&cf_fresh_calls, 0);
+    atomic_store(&cf_decides, 0);
+    ErgoSchedConfig c = det(seed);
+    bool sup = strcmp(mode, "--conform-sup") == 0;
+    CHECK(ergo_sched_run(&c, sup ? cf_sup_main : cf_shut_main, NULL, NULL) == 0);
+    fflush(stdout);
+    return atomic_load(&failures) != 0;
+}
