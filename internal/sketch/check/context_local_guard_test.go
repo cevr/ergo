@@ -117,15 +117,19 @@ var contextPlaceRows = map[string]externPlaceRow{
 	// a context's name there is its one S108.
 	"TypeDecl.Derive": {guardType, "type T derive @w\n"},
 	"VarSpec.Type":    {guardType, "func main() {\n\t$W\n\tlet v @w\n\t_ = v\n}\n"},
-	// A machine's step names a function: a context's name there is no
-	// function, one diagnostic, not the Design A2 message.
-	"MachineEntry.Value": {guardType, machineGuard("initial: Idle,\n\tstep: @w,")},
-	"MachineType.Step":   {guardType, machineGuard("initial: Idle,\n\tstep: @w,")},
-	"MachineType.After":  {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\tafter: @w,")},
-	"MachineType.Work":   {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\twork: @w,")},
-	"MachineType.Exit":   {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\texit: @w,")},
+	// A machine's entries are expressions checked as package lets
+	// (MACHINE-EXPR; runtime.md, Machines and actors 1), as initial is.
+	"MachineEntry.Value": {guardPackage, machineGuard("initial: Idle,\n\tstep: @w,")},
+	"MachineType.Step":   {guardPackage, machineGuard("initial: Idle,\n\tstep: @w,")},
+	"MachineType.After":  {guardPackage, machineGuard("initial: Idle,\n\tstep: step,\n\tafter: @w,")},
+	"MachineType.Work":   {guardPackage, machineGuard("initial: Idle,\n\tstep: step,\n\twork: @w,")},
+	"MachineType.Exit":   {guardPackage, machineGuard("initial: Idle,\n\tstep: step,\n\texit: @w,")},
 	"LawReach.Targets":   {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\tlaw L reaches @w,")},
 	"LawReach.Pred":      {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\tlaw L always @w,")},
+	"LawReach.To":        {guardType, machineGuard("initial: Idle,\n\tstep: step,\n\tlaw L leadsto ready @w,") + "func ready(s S) bool { true }\n"},
+	// A harness names a function of the package: a context there is one
+	// S108, the harness shape's.
+	"Harness.Name": {guardType, "type Op {\n\tF() int,\n\ttest @w,\n}\n"},
 
 	// Names that are not a use of the context: a binder, a member, text. A
 	// catch arm's name that names no type binds the failure.

@@ -230,7 +230,10 @@ func (m *relModel) program() (string, string) {
 		var ln int
 		switch kind {
 		case rkRecord:
-			ln = m.add("type %s { v int }%s", name, tail)
+			// Its field is exported: a record with a private field and a
+			// function that makes one (mk) is built only by it, and no law
+			// case draws it (LAW-PROVIDER-HONEST, laws.go builtOnlyBy).
+			ln = m.add("type %s { V int }%s", name, tail)
 		case rkUnion:
 			ln = m.add("type %s = %sA{} | %sB{}%s", name, name, name, tail)
 		case rkDefined:
@@ -259,7 +262,7 @@ func (m *relModel) program() (string, string) {
 		}
 		switch kind {
 		case rkRecord:
-			m.add("func mk%d() %s { %s{v: 1} }", i, ref, name)
+			m.add("func mk%d() %s { %s{V: 1} }", i, ref, name)
 		case rkUnion:
 			m.add("func mk%d() %s { %sA }", i, ref, name)
 		case rkDefined:

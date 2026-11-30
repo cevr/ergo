@@ -946,6 +946,36 @@ func shut(s State) bool { s == Closed }
 func open(s State) bool { s == Open }
 func main() {}
 `, nil},
+	{"machine", "a machine type with a fairness entry and a liveness law", `
+type Closed {}
+type Open {}
+type State = Closed | Open
+type Trip {}
+type Signal = Trip
+func step(s State, sig Signal) Decision[State, string] {
+	match s {
+	case Closed:
+		return Enter{Open}
+	case Open:
+		return Done{"open"}
+	}
+}
+type Breaker machine[State, Signal] {
+	initial: Closed,
+	step:    step,
+	fair weak Trip,
+
+	law Opens leadsto shut open,
+}
+func shut(s State) bool { s == Closed }
+func open(s State) bool { s == Open }
+func main() {}
+`, nil},
+	{"core forms", "a function declares the operation type it implements", `
+type Sized { Size() int }
+func Size[T](xs []T) int implements Sized { 0 }
+func main() {}
+`, nil},
 	{"machine", "a machine type with an after entry", `
 type Closed {}
 type Open {}
