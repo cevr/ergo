@@ -34,7 +34,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let drafts = memory.NewDrafts()
 	let histRef = sync.NewRef[option.Option[ui.MemoryHistory]](option.None)
 	with context { time.Scheduler: clock, time.Clock: clock, gallery.Drafts: drafts } {
-		let site = actor.StartMachine(gallery.Gallerist{}, 16, func(actions []gallery.Action) {
+		let site = actor.StartMachine(gallery.Gallerist, 16, func(actions []gallery.Action) {
 			match histRef.Get() {
 			case option.Some[ui.MemoryHistory] as loc:
 				for a in actions {

@@ -96,7 +96,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler {
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
-	let clerk = actor.StartMachine(desk.Inspector{}, 16, func(n core.Never) {})
+	let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 	let status = play(clerk, clock, script) catch {
 	case actor.Stopped:
 		io.Console.Println("? the desk stopped")
@@ -168,7 +168,7 @@ func opsLine(c ui.StepCounts) string {
 law ScreenOffersOnlyTransitions(picks []int) {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let clerk = actor.StartMachine(desk.Inspector{}, 16, func(n core.Never) {})
+		let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 		let ok = walk(clerk, clock, picks) catch {
 		case _:
 			false

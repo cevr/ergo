@@ -91,7 +91,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "dash-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(machines.Start(dash.App{}, feed.NewBoard()), 8, func(n []feed.Notice) {})
+		let a = actor.StartMachine(machines.Start(dash.App, feed.NewBoard()), 8, func(n []feed.Notice) {})
 		desktop.Run(w, a, dash.View) catch {
 		case ui.Closed:
 		case actor.Stopped:
@@ -117,7 +117,7 @@ func headless(o opts) fails os.Exit needs os.Ambient | go.Foreign {
 			return os.Exit{Code: 1, Message: "dash-gui: \(e.Text)"}
 		}
 		let notes = sync.NewRef[[]feed.Notice]([]feed.Notice{})
-		let a = actor.StartMachine(machines.Start(dash.App{}, feed.NewBoard()), 8, func(ns []feed.Notice) {
+		let a = actor.StartMachine(machines.Start(dash.App, feed.NewBoard()), 8, func(ns []feed.Notice) {
 			notes.Update(func(old []feed.Notice) []feed.Notice {
 				let mut all = old
 				for n in ns {

@@ -257,7 +257,7 @@ func TestMachinePlanValues(t *testing.T) {
 	src.WriteString("type G machine[Slot[int], Poke] {\n\tinitial: Hole,\n\tstep:    slot,\n}\n\n")
 	src.WriteString("type Unused machine[Slot[int], Poke] {\n\tinitial: Full[int]{V: 1},\n\tstep:    slot,\n}\n\n")
 	src.WriteString("func Initial(g G) int { 1 }\n\nfunc Step(g G, n int) int { n }\n\n")
-	src.WriteString("func main() needs Console {\n\tlet gs = []G{G{}, G{}}\n\tConsole.Println(\"\\(Initial(gs[0]) + Step(gs[1], 2))\")\n}\n\n")
+	src.WriteString("func main() needs Console {\n\tlet gs = []G{G, G}\n\tConsole.Println(\"\\(Initial(gs[0]) + Step(gs[1], 2))\")\n}\n\n")
 	for k := 0; k < 24; k++ {
 		m := genPlanMachine(rng, k)
 		machines = append(machines, m)

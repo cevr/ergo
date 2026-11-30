@@ -180,9 +180,9 @@ func play(clock time.Manual, script []Line) int fails actor.Stopped | ui.BadPatc
 func start(given option.Option[[]int]) App needs time.Scheduler {
 	match given {
 	case option.Some[[]int] as g:
-		actor.StartMachine(machines.Start(rows.CountersFrom{}, g.Value), 16, func(o core.Never) {})
+		actor.StartMachine(machines.Start(rows.CountersFrom, g.Value), 16, func(o core.Never) {})
 	case option.None:
-		actor.StartMachine(rows.Counters{}, 16, func(o core.Never) {})
+		actor.StartMachine(rows.Counters, 16, func(o core.Never) {})
 	}
 }
 

@@ -118,7 +118,7 @@ func keeps(seed int) bool fails owner.StillLeased | owner.LeaseExpired | objstor
 				left = 1 + r.IntN(20)
 			}
 			clock.Advance(tick)
-			if step % 4 == 3 {
+			if step%4 == 3 {
 				try RenewDue(n)
 			}
 			if left > 0 {

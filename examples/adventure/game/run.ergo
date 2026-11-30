@@ -5,7 +5,7 @@ import machines
 // Console, until the goal, a quit or the end of the input, and returns
 // how the game ended. A line that fails is told and changes nothing.
 func Run() Ending needs io.Console | io.Stdin {
-	let mut s = machines.Initial(Play{})
+	let mut s = machines.Initial(Play)
 	io.Console.Println(Intro)
 	tell(Describe(GameOf(s)))
 	for line in io.Stdin.Lines() {

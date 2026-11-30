@@ -35,11 +35,11 @@ func GenerateMachine(seed uint64) string {
 	fmt.Fprintf(&b, "func workC(s St) Option[machines.Work[Sig, Scheduler]] {\n\tif s.n %% %d == 1 {\n\t\treturn Some{machines.Work{Start: func(send entry func(e Sig)) needs Scheduler {\n\t\t\tsend(Sig{v: s.n * 3})\n\t\t}}}\n\t}\n\tNone\n}\n\n", tick)
 	fmt.Fprintf(&b, "type C machine[St, Sig] {\n\tinitial: St{n: %d},\n\tstep:    stepA,\n\tafter:   timerC,\n\twork:    workC,\n}\n\n", 1+g.n(9))
 	b.WriteString("func probe[F, R, W](m Machine[St, Sig, int, F, R, W], s St) string needs W {\n\tlet t = match m.After(s) {\n\tcase Some[Timeout[Sig]] as o:\n\t\t\"timer \\(o.Value.Signal.v)\"\n\tcase None:\n\t\t\"no timer\"\n\t}\n\tlet mut sent = 0\n\tmatch m.Work(s) {\n\tcase Some[func(send func(e Sig)) needs W] as w:\n\t\tw.Value(func(e Sig) { sent = e.v })\n\tcase None:\n\t}\n\t\"\\(t) work \\(sent)\"\n}\n\n")
-	b.WriteString("func planC() string needs Scheduler {\n\tlet mut out = \"\"\n\tfor n in 0..12 {\n\t\tlet p = probe(C{}, St{n: n})\n\t\tout = out + p + \"; \"\n\t}\n\tout\n}\n\n")
-	fmt.Fprintf(&b, "func zeroC() string needs Scheduler { probe(C{}, St{n: %d}) }\n\n", zero)
-	b.WriteString("func planA() Machine[St, Sig, int] { A{} }\n\n")
-	b.WriteString("func planB(i int) Machine[St, Sig, int] { machines.Start(B{}, i) }\n\n")
-	b.WriteString("func firstA() int { machines.Initial(A{}).n }\n\n")
+	b.WriteString("func planC() string needs Scheduler {\n\tlet mut out = \"\"\n\tfor n in 0..12 {\n\t\tlet p = probe(C, St{n: n})\n\t\tout = out + p + \"; \"\n\t}\n\tout\n}\n\n")
+	fmt.Fprintf(&b, "func zeroC() string needs Scheduler { probe(C, St{n: %d}) }\n\n", zero)
+	b.WriteString("func planA() Machine[St, Sig, int] { A }\n\n")
+	b.WriteString("func planB(i int) Machine[St, Sig, int] { machines.Start(B, i) }\n\n")
+	b.WriteString("func firstA() int { machines.Initial(A).n }\n\n")
 	b.WriteString(`type OwnedState { Items []int }
 
 func ownedStep(s OwnedState, sig Sig) Decision[OwnedState, int] {
@@ -53,7 +53,7 @@ type OwnedMachine machine[OwnedState, Sig] {
 	step:    ownedStep,
 }
 
-func planOwned() Machine[OwnedState, Sig, int] { OwnedMachine{} }
+func planOwned() Machine[OwnedState, Sig, int] { OwnedMachine }
 
 func keptState(n int, by int) string {
 	let initial = OwnedState{Items: []int{n}}

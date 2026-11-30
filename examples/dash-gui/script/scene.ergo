@@ -31,7 +31,7 @@ let Period = duration(int64(8333333))
 // `? no node LABEL`.
 func Scene(lines core.Seq[string], frames int, clock time.Manual) fails ui.BadPatch | actor.Stopped needs feed.Sensors | time.Scheduler | io.Stdout {
 	let notes = sync.NewRef[[]feed.Notice]([]feed.Notice{})
-	let a = actor.StartMachine(machines.Start(screen.App{}, feed.NewBoard()), 8, func(o []feed.Notice) {
+	let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(o []feed.Notice) {
 		notes.Update(func(old []feed.Notice) []feed.Notice {
 			let mut all = old
 			for n in o {

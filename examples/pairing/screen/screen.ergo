@@ -179,7 +179,7 @@ func Run(clock time.Manual) needs io.Console | io.Stdin | time.Scheduler | pair.
 		on = methods(lines[0])
 		from = 1
 	}
-	let a = actor.StartMachine(machines.Start(pair.Pair{}, on), 8, func(r pair.Result) {})
+	let a = actor.StartMachine(machines.Start(pair.Pair, on), 8, func(r pair.Result) {})
 	let reader = Reader{Tags: queue.New[string](1), Beeps: queue.New[bool](1)}
 	actor.Feed(a, Taps(reader)) catch {
 	case actor.Stopped:

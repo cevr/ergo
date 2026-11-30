@@ -94,7 +94,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler | s
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
-	let app = actor.StartMachine(subscribe.Subscribing{}, 8, func(o core.Never) {})
+	let app = actor.StartMachine(subscribe.Subscribing, 8, func(o core.Never) {})
 	let status = play(app, clock, script) catch {
 	case actor.Stopped:
 		io.Console.Println("? the form stopped")

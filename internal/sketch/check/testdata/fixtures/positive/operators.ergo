@@ -6,7 +6,7 @@ type Point {
 func main() needs Console {
 	let a = int64(7)
 	let b = a*2 - 3/1 + a%2
-	let same = Point{1, 2} == Point{1, 2}
+	let same = Point{X: 1, Y: 2} == Point{X: 1, Y: 2}
 	let ok = (a < b && b != 0) || !same
 	let d = 2s + 500ms
 	Console.Println("\(b) \(same) \(ok) \(d == 2500ms) \(d > 1s)")

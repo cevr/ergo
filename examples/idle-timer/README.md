@@ -41,7 +41,7 @@ The program is a module of packages (`ergo.mod`: `module idletimer`), in the Go 
 - **`Enter` against `Stay`.** Activity re-enters `Waiting`, so its timer restarts. A `Tick` on the prompt is `Stay`, so the prompt's deadline holds. Each corner tap re-enters `Tapping`, so the window restarts.
 - **`Emit` (q28; MQ1).** Each end of a session moves to `Suspended` and tells its event in one decision.
 - **No stale timer (M46).** The runner drops a timer whose entry has ended. The case `library` shows this with a touch at the very instant the wait ends.
-- **Input-initial (V4).** The machine's input is the policy. `script.Run` checks it first, because a start function cannot fail, and then runs `machines.Start(display.Idler{}, policy)`.
+- **Input-initial (V4).** The machine's input is the policy. `script.Run` checks it first, because a start function cannot fail, and then runs `machines.Start(display.Idler, policy)`.
 - **One clock.** `machines.RunTimed` reads the `time.Clock` and `Scheduler` of its context, as every sleep does (runtime.md, Machines 9.6). The laws bind a fresh `testing.VirtualClock` for each run, and `main` binds one for the program, so a script of hours replays in no wall time and no host clock is read.
 - **Exhaustive `match`.** Each state's step is a `match` that names all eleven signals. The only `case _` arms are over a script word or a display name, which are strings.
 - **Typed failures.** `BadPolicy`, `NoSuchDisplay` and `BadLine`. `Step` itself never refuses: a signal that means nothing in a state is `Ignore`.

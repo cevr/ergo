@@ -204,7 +204,7 @@ law HeldTryShowsRunningThenPassed(pick int) {
 			return false
 		}
 		with context { pipeline.Pipeline: m } {
-			let a = actor.StartMachine(screen.Life{}, 8, func(r screen.Reply) {})
+			let a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})
 			let mut h = ui.NewTestHost(a, View, clock, 8) catch {
 			case ui.BadPatch:
 				return false
@@ -252,7 +252,7 @@ law HeldAskShowsSendingThenReceipt(id string, at int) {
 	api.Submit.Hold()
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let a = actor.StartMachine(screen.Life{}, 8, func(r screen.Reply) {})
+		let a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})
 		let mut h = with context { pipeline.Pipeline: api } { ui.NewTestHost(a, View, clock, 8) } catch {
 		case ui.BadPatch:
 			return false
