@@ -180,6 +180,7 @@ func RunMutantsExec(args []string, workDir string, environ []string) int needs e
 			Json:      opts.Json,
 			Fresh:     opts.Fresh,
 			Jobs:      opts.Jobs,
+			JobsSet:   true,
 			Seed:      opts.Seed,
 			StdDir:    "",
 			EvalSteps: 0,

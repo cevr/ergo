@@ -135,7 +135,7 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		return cf.Code
 	}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
-	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf)) catch {
+	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), Map[string, modcheck.Source]{}) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
 		return 2
@@ -387,13 +387,14 @@ func loadLintWorkspace(
 	needsProgram bool,
 	wantWorkspace bool,
 	copiesOnly bool,
+	pre Map[string, modcheck.Source],
 ) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
 	let mut ids = []uint32{}
 	for u in 0..int(store.PkgCount) {
 		ids = ids.Append(uint32(u))
 	}
-	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly) })
+	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly, pre) })
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -604,10 +605,21 @@ func loadLintWorkspace(
 // copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
 type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies] }
 
-func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, pre Map[string, modcheck.Source]) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let paths = driver.PackageFiles(store, u)
-	let srcs = try slices.Transform(paths, func(fp string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try fs.Files.ReadFile(fp) })
-	let parsed = slices.Transform(srcs, syntax.Parse)
+	let mut srcs = []string{}
+	let mut parsed = []syntax.Parsed{}
+	for fp in paths {
+		match pre.Get(fp) {
+		case option.Some{Value: s}:
+			srcs = srcs.Append(s.Text)
+			parsed = parsed.Append(s.Parsed)
+		case option.None:
+			let text = try fs.Files.ReadFile(fp)
+			srcs = srcs.Append(text)
+			parsed = parsed.Append(syntax.Parse(text))
+		}
+	}
 	let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
 	let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
 	if !copiesOnly {
@@ -835,23 +847,8 @@ func emitLintText(
 	gateVal float64,
 	gateOk bool,
 ) needs io.Stdout | io.Stderr {
-	for d in checkDiags {
-		let line = d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": error " + d.Code + ": " + d.Message
-		io.Stdout.Println(line)
-	}
-	for f in res.Findings {
-		let sev = lint.SeverityName(f.Severity)
-		let precTag = if f.HasPrecision { " (p" + formatPrecisionRatio(f.Precision) + ")" } else { "" }
-		let loc = if f.File != "" {
-			f.File + ":" + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + ": "
-		} else {
-			""
-		}
-		let base = loc + sev + " " + f.Code + " [" + f.Rule + "]" + precTag + ": " + f.Message
-		io.Stdout.Println(base)
-		if f.Instead != "" {
-			io.Stdout.Println("  instead: " + f.Instead)
-		}
+	for l in LintLines(checkDiags, res) {
+		io.Stdout.Println(l.Text)
 	}
 	if checkDiags.Len() > 0 {
 		io.Stderr.Eprintln("ergo lint: unchecked source")
@@ -864,6 +861,28 @@ func emitLintText(
 	if !lint.PolicyPassed(res, strict) {
 		io.Stderr.Eprintln("ergo lint: policy failed")
 	}
+}
+
+// LintLines is what ergo lint prints for checkDiags and res, a line per
+// diagnostic and per finding (with its "instead" line), with its place.
+func LintLines(checkDiags []CheckFinding, res lint.Result) []Remaining {
+	let mut out = []Remaining{}
+	for d in checkDiags {
+		out = out.Append(Remaining{File: d.File, Line: d.Line, Column: d.Column, Code: d.Code, Text: d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": error " + d.Code + ": " + d.Message})
+	}
+	for f in res.Findings {
+		let sev = lint.SeverityName(f.Severity)
+		let precTag = if f.HasPrecision { " (p" + formatPrecisionRatio(f.Precision) + ")" } else { "" }
+		let loc = if f.File != "" {
+			f.File + ":" + strconv.Itoa(f.Line) + ":" + strconv.Itoa(f.Column) + ": "
+		} else {
+			""
+		}
+		let base = loc + sev + " " + f.Code + " [" + f.Rule + "]" + precTag + ": " + f.Message
+		let text = if f.Instead != "" { base + "\n  instead: " + f.Instead } else { base }
+		out = out.Append(Remaining{File: f.File, Line: f.Line, Column: f.Column, Code: f.Code, Text: text})
+	}
+	out
 }
 
 func formatPrecisionRatio(hundredths int) string {

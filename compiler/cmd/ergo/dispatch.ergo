@@ -285,12 +285,12 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		DispatchExec(args, workDir, environ)
+		DispatchExec(args, workDir, environ, MemoryTooling("process:dispatch"))
 	}
 }
 
-// DispatchExec routes a CLI argument vector using the caller's exec.Runner, filesystem, and standard streams.
-func DispatchExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+// DispatchExec routes a CLI argument vector using the caller's exec.Runner, filesystem, and standard streams; ergo check keeps its results in tooling's store.
+func DispatchExec(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	if args.Len() == 0 {
 		io.Stderr.Eprint(GeneralHelp())
 		return 2
@@ -308,7 +308,7 @@ func DispatchExec(args []string, workDir string, environ []string) int needs exe
 		return RunFmt(args[1:args.Len()], workDir)
 	}
 	if first == "check" {
-		return RunCheck(args[1:args.Len()], workDir, environ)
+		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "test" {
 		return RunTestExec(args[1:args.Len()], workDir, environ)

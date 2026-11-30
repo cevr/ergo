@@ -42,16 +42,113 @@ func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads in
 	try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
 }
 
+// Source is one file of a package as a check reads it: its path, its text
+// and its parse.
+type Source { Path string, Text string, Parsed syntax.Parsed }
+
+// Pkg is one package as a check reads it: its import path, its folder and
+// its files in driver.PackageFiles's order.
+type Pkg { Path string, Dir string, Files []Source }
+
+// Diagnosed is Diagnose's result: each package's findings in file and
+// position order (none for a package it was not asked to diagnose) and,
+// when asked, the facts lines of the diagnosed packages.
+type Diagnosed { Findings [][]Finding, Facts []string }
+
 func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let graph = try driver.CollectImportGraph(store)
-	let sched = try driver.ScheduleWaves(graph)
-	let mut pkgNames = []string{}
-	let mut units = []load.Unit{}
-	let mut findings = []Finding{}
+	let mut pkgs = []Pkg{}
+	let mut rawDeps = [][]uint32{}
+	for u in 0..int(store.PkgCount) {
+		let uid = uint32(u)
+		let mut files = []Source{}
+		let mut bFiles = []bind.File{}
+		for fp in driver.PackageFiles(store, uid) {
+			let src = try fs.Files.ReadFile(fp)
+			let parsed = syntax.Parse(src)
+			files = files.Append(Source{Path: fp, Text: src, Parsed: parsed})
+			bFiles = bFiles.Append(bind.File{Name: filepath.Base(fp), Parsed: parsed})
+		}
+		rawDeps = rawDeps.Append(slices.FilterMap(bind.Imports(bFiles), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, uid, imp) }))
+		pkgs = pkgs.Append(Pkg{Path: driver.PackagePath(store, uid), Dir: driver.PackageDir(store, uid), Files: files})
+	}
+	let sched = try driver.ScheduleWaves(driver.BuildCSRFromEdges(store.PkgPaths, rawDeps))
+	let ordered = slices.Transform(sched.Order, func(uid uint32) Pkg { pkgs[int(uid)] })
+	let names = slices.Transform(ordered, func(p Pkg) string { p.Path })
+	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
+	let failed = ParseFindings(ordered, workDir)
+	if failed.Len() > 0 {
+		return Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}
+	}
+	let d = Diagnose(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts)
+	let mut all = []Finding{}
+	for found in d.Findings {
+		all = all.Concat(found)
+	}
+	let sorted = sortFindings(all)
+	Report{Checked: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: d.Facts}
+}
+
+// Revision is the revision of a check of the packages at paths, in the
+// scheduler's order, whose files are files with content digests digests
+// (report.Revision of each text): each file's path and digest, then the
+// package's action key under strict and environ, hashed.
+func Revision(paths []string, files [][]string, digests [][]string, strict bool, environ []string) string {
 	let mut revBuilder = ""
+	for i, pkgPath in paths {
+		let mut actionFiles = []driver.FileDigest{}
+		for j, fp in files[i] {
+			revBuilder = revBuilder + fp + ":" + digests[i][j] + "\n"
+			actionFiles = actionFiles.Append(driver.FileDigest{Path: filepath.Base(fp), ContentDigest: digests[i][j]})
+		}
+		let aKey = driver.PackageActionKey(driver.ActionInput{
+			Compiler:    "ergo-selfhost",
+			Target:      "check",
+			PkgPath:     pkgPath,
+			Files:       actionFiles,
+			DepKeys:     []string{},
+			Flags:       if strict { []string{"--strict"} } else { []string{} },
+			Environ:     environ,
+			Experiments: []string{},
+		})
+		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
+	}
+	report.Revision(revBuilder)
+}
+
+// ParseFindings is the parse failure of each file of pkgs that does not
+// parse, its file as the check displays it from workDir, in file and
+// position order: a check with one reports only these.
+func ParseFindings(pkgs []Pkg, workDir string) []Finding {
+	let mut out = []Finding{}
+	for p in pkgs {
+		for s in p.Files {
+			if s.Parsed.Failed {
+				out = out.Append(ParseFinding(s.Parsed, DisplayPath(workDir, s.Path)))
+			}
+		}
+	}
+	sortFindings(out)
+}
+
+// ParseFinding is the finding of parsed, a parse that failed, in the file
+// displayed as disp.
+func ParseFinding(parsed syntax.Parsed, disp string) Finding {
+	Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Length: parsed.Length, Message: parsed.Message}
+}
+
+// Diagnose checks pkgs, which parse, are in the scheduler's order and hold
+// every package of the run that one of them imports: each has its inline
+// derives expanded, then all are bound and loaded with the bootstrap std
+// packages and every std package their imports reach (load.OutsideUnits),
+// and each package i with diagnose[i] is typed with the packages it reads
+// (load.TypeAt) and diagnosed by every pass (Diags); its findings display
+// its files from workDir. A package that is not diagnosed is only loaded,
+// for the packages that read it. threads binds on up to that many tasks.
+func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, threads int, withFacts bool) Diagnosed needs fs.Files {
+	let mut units = []load.Unit{}
 	let mut userSet = Map[string, bool]{}
-	for uid in sched.Order {
-		userSet[driver.PackagePath(store, uid)] = true
+	for p in pkgs {
+		userSet[p.Path] = true
 	}
 	if stdDir != "" {
 		for bPath in []string{"collections", "option", "core", "prelude"} {
@@ -68,52 +165,20 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let bootstrapCount = units.Len()
 	let (pext, pforeign) = PreludeTables(units, threads)
 	let mut expanded = []contentmap.Expanded{}
-	for uid in sched.Order {
-		let pkgPath = driver.PackagePath(store, uid)
-		pkgNames = pkgNames.Append(pkgPath)
-		let filePaths = driver.PackageFiles(store, uid)
-		let mut bFiles = []bind.File{}
-		let mut srcs = []string{}
-		let mut actionFiles = []driver.FileDigest{}
-		for fp in filePaths {
-			let src = try fs.Files.ReadFile(fp)
-			let disp = DisplayPath(workDir, fp)
-			let fDigest = report.Revision(src)
-			revBuilder = revBuilder + fp + ":" + fDigest + "\n"
-			srcs = srcs.Append(src)
-			actionFiles = actionFiles.Append(driver.FileDigest{Path: filepath.Base(fp), ContentDigest: fDigest})
-			let parsed = syntax.Parse(src)
-			if parsed.Failed {
-				findings = findings.Append(Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Length: parsed.Length, Message: parsed.Message})
-			}
-			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
-		}
-		let aKey = driver.PackageActionKey(driver.ActionInput{
-			Compiler:    "ergo-selfhost",
-			Target:      "check",
-			PkgPath:     pkgPath,
-			Files:       actionFiles,
-			DepKeys:     []string{},
-			Flags:       if strict { []string{"--strict"} } else { []string{} },
-			Environ:     environ,
-			Experiments: []string{},
-		})
-		revBuilder = revBuilder + pkgPath + "=" + aKey + "\n"
+	for p in pkgs {
+		let bFiles = slices.Transform(p.Files, func(s Source) bind.File { bind.File{Name: DisplayPath(workDir, s.Path), Parsed: s.Parsed} })
 		let x = contentmap.ExpandUnit(load.Unit{
-			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(pkgPath), PkgPath: pkgPath},
+			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: PkgName(p.Path), PkgPath: p.Path},
 			Files: bFiles,
-			Paths: filePaths,
-			Path:  pkgPath,
-			Dir:   driver.PackageDir(store, uid),
-		}, srcs, stdDir)
+			Paths: slices.Transform(p.Files, func(s Source) string { s.Path }),
+			Path:  p.Path,
+			Dir:   p.Dir,
+		}, slices.Transform(p.Files, func(s Source) string { s.Text }), stdDir)
 		expanded = expanded.Append(x)
 		units = units.Append(x.Unit)
 	}
-	let rev = report.Revision(revBuilder)
-	if findings.Len() > 0 {
-		return Report{Checked: false, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sortFindings(findings), Facts: []string{}}
-	}
 	let checkedEnd = units.Len()
+	let mut per = slices.Repeat([][]Finding{[]Finding{}}, pkgs.Len())
 	let mut facts = []string{}
 	let mut known = Map[string, bool]{}
 	for u in units {
@@ -140,9 +205,10 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	}
 	for i in 0..prog.Loaded.Len() {
 		let ui = prog.Units[i]
-		if ui < bootstrapCount || ui >= checkedEnd {
+		if ui < bootstrapCount || ui >= checkedEnd || !diagnose[ui-bootstrapCount] {
 			continue
 		}
+		let pi = ui - bootstrapCount
 		let typed = load.TypeAt(prog, i)
 		if withFacts && typed.K.Files.Len() > 0 {
 			let dir = filepath.Dir(typed.K.Files[0].Name)
@@ -156,7 +222,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 				miss = miss.Append(imp)
 			}
 		}
-		let x = expanded[ui-bootstrapCount]
+		let x = expanded[pi]
 		let mut lines = []syntax.Lines{}
 		for s in x.Srcs {
 			lines = lines.Append(syntax.LinesOf(s))
@@ -164,11 +230,10 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 		for g in Diags(typed, x, miss, deps) {
 			let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { units[ui].Path }
 			let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
-			findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
+			per[pi] = per[pi].Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
 		}
 	}
-	let sorted = sortFindings(findings)
-	Report{Checked: sorted.Len() == 0, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: facts}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts}
 }
 
 func isSome[T](o option.Option[T]) bool {

@@ -1,11 +1,12 @@
-import compiler/check/modcheck
 import compiler/driver
 import filepath
 import fs
 import fstest
 import io
 import json
+import compiler/lawcache
 import option
+import slices
 import strconv
 import strings
 
@@ -16,6 +17,7 @@ type CheckOptions {
 	Json      bool,
 	Fresh     bool,
 	Jobs      int,
+	JobsSet   bool,
 	Seed      int,
 	StdDir    string,
 	EvalSteps int,
@@ -51,6 +53,7 @@ func ParseCheckOptions(args []string) CheckOptions fails FlagError {
 		Json:      false,
 		Fresh:     false,
 		Jobs:      1,
+		JobsSet:   false,
 		Seed:      1,
 		StdDir:    "",
 		EvalSteps: 0,
@@ -100,6 +103,7 @@ func ParseCheckOptions(args []string) CheckOptions fails FlagError {
 				let val = fv.Value.Value
 				if name == "-j" || name == "--jobs" {
 					opts.Jobs = try parsePositiveFlagInt("check", name, val)
+					opts.JobsSet = true
 				} else if name == "--seed" {
 					opts.Seed = try parseNonNegativeFlagInt("check", name, val)
 				} else if name == "--std" {
@@ -120,8 +124,17 @@ func ParseCheckOptions(args []string) CheckOptions fails FlagError {
 	opts
 }
 
-// RunCheck executes `ergo check` via driver discovery, CSR wave scheduling, and compiler/check.
-func RunCheck(args []string, workDir string, environ []string) int needs fs.Files | io.Stdout | io.Stderr {
+// RunCheck is RunCheckWith keeping nothing on disk, on one worker.
+func RunCheck(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
+	RunCheckWith(args, workDir, environ, MemoryTooling("process:check"))
+}
+
+// RunCheckWith executes `ergo check`: the pipeline (CheckAll) over the
+// store and identity of tooling. It prints one line per file it rewrote,
+// then each remaining finding in report order, then a summary line; exit 0
+// when nothing remains, 1 when something does, 2 for an invalid
+// invocation or an unreadable tree.
+func RunCheckWith(args []string, workDir string, environ []string, tooling Tooling) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseCheckOptions(args) catch {
 	case FlagError as fe:
 		io.Stderr.Eprintln(fe.Message)
@@ -135,7 +148,7 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 		io.Stdout.Print(CheckAllHelp())
 		return 0
 	}
-	let rep = executeCheck(opts, workDir, environ) catch {
+	let out = CheckAll(opts, workDir, environ, RunOf(opts, tooling, environ)) catch {
 	case driver.DiscoverError as de:
 		emitCheckFailure(opts.Json, de.Path+": "+de.Reason, "E_DISCOVER", de.Path)
 		return 2
@@ -145,6 +158,9 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 	case driver.CycleError as ce:
 		emitCheckFailure(opts.Json, driver.FormatCycle(ce), "E_CYCLE", "")
 		return 1
+	case lintConfigFail as cf:
+		emitCheckFailure(opts.Json, cf.Message, "E_LINT_CONFIG", "")
+		return cf.Code
 	case fs.NotFound as nf:
 		emitCheckFailure(opts.Json, nf.Path+": not found", "E_IO", nf.Path)
 		return 2
@@ -155,22 +171,82 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 		emitCheckFailure(opts.Json, ff.Path+": "+ff.Reason, "E_IO", ff.Path)
 		return 2
 	}
-	emitCheckReport(rep, opts.Json)
-	if rep.Checked && rep.PolicyPassed {
+	emitCheckOutcome(out, opts.Json)
+	if out.Passed {
 		return 0
 	}
 	1
 }
 
-func executeCheck(opts CheckOptions, workDir string, environ []string) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let store = try driver.Discover(workDir, opts.Paths)
-	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
-	let r = try modcheck.Check(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
-	let mut ds = []CheckFinding{}
-	for f in r.Diagnostics {
-		ds = ds.Append(CheckFinding{Code: f.Code, File: f.File, Line: f.Line, Column: f.Column, Message: f.Message})
+// CheckOutcomeText is what ergo check prints for out: "rewrote" and each
+// file rewritten with what was applied, each remaining finding, then the
+// summary: packages, files, rewritten, remaining, and the requests the
+// store answered against those computed.
+func CheckOutcomeText(out CheckOutcome) string {
+	let mut b = []string{}
+	for r in out.Rewritten {
+		b = b.Append("rewrote " + r)
 	}
-	CheckReport{Checked: r.Checked, PolicyPassed: r.Checked, Packages: r.Packages, WaveCount: r.WaveCount, Revision: r.Revision, Diagnostics: ds}
+	for r in out.Remaining {
+		b = b.Append(r.Text)
+	}
+	let c = out.Counts
+	b = b.Append("ergo check: \(out.Report.Packages.Len()) packages, \(c.Read) files read, \(c.Rewritten) rewritten, \(out.Remaining.Len()) remaining; \(c.Hits) from the store, \(c.Misses) computed (\(c.Parsed) parsed, \(c.Diagnosed) checked)")
+	strings.Join(b, "\n") + "\n"
+}
+
+func emitCheckOutcome(out CheckOutcome, asJSON bool) needs io.Stdout {
+	if !asJSON {
+		io.Stdout.Print(CheckOutcomeText(out))
+		return
+	}
+	let rewritten = strings.Join(slices.Transform(out.Rewritten, jsonQuote), ",")
+	let remaining = strings.Join(slices.Transform(out.Remaining, func(r Remaining) string { jsonQuote(r.Text) }), ",")
+	let raw = formatCheckJSON(out.Report, false)
+	let merged = raw[0:raw.Len()-1] + ",\"passed\":" + (if out.Passed { "true" } else { "false" }) + ",\"rewritten\":[" + rewritten + "],\"remaining\":[" + remaining + "]}"
+	io.Stdout.Println(json.Indent(merged, "", "  ") catch {
+	case json.Malformed:
+		merged
+	})
+}
+
+// MemoryTooling is the tooling of identity whose store is memory alone,
+// on one worker.
+func MemoryTooling(identity string) Tooling {
+	Tooling{Identity: identity, Store: lawcache.Memory(identity), Workers: 1}
+}
+
+// executeCheck is the type check alone of opts (the pipeline's type-check
+// request, nothing kept past this process), as build, test and mutants
+// check their sources before they run.
+func executeCheck(opts CheckOptions, workDir string, environ []string) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
+	let run = CheckRun{Store: lawcache.Memory("process:check"), Tool: "process:check", Workers: if opts.Jobs > 0 { opts.Jobs } else { 1 }, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	let out = CheckAll(opts, workDir, environ, run) catch {
+	case driver.DiscoverError as de:
+		return de
+	case driver.ParseError as pe:
+		return pe
+	case driver.CycleError as ce:
+		return ce
+	case fs.NotFound as nf:
+		return nf
+	case fs.Denied as dn:
+		return dn
+	case fs.Failed as ff:
+		return ff
+	case lintConfigFail:
+		return fs.Failed{Path: workDir, Reason: "lint configuration"}
+	}
+	out.Report
+}
+
+func emitCheckReport(rep CheckReport, pretty bool) needs io.Stdout | io.Stderr {
+	io.Stdout.Println(formatCheckJSON(rep, pretty))
+	if !rep.Checked && !pretty {
+		for d in rep.Diagnostics {
+			io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
+		}
+	}
 }
 
 func resolveStdDir(explicit string, root string, workDir string) string needs fs.Files {
@@ -216,17 +292,6 @@ func emitCheckFailure(asJSON bool, msg string, code string, file string) needs i
 	io.Stderr.Eprintln("ergo check: " + msg)
 }
 
-func emitCheckReport(rep CheckReport, pretty bool) needs io.Stdout | io.Stderr {
-	io.Stdout.Println(formatCheckJSON(rep, pretty))
-	if !rep.Checked {
-		if !pretty {
-			for d in rep.Diagnostics {
-				io.Stderr.Eprintln(d.File + ":" + strconv.Itoa(d.Line) + ":" + strconv.Itoa(d.Column) + ": " + d.Code + ": " + d.Message)
-			}
-		}
-	}
-}
-
 func formatCheckJSON(rep CheckReport, pretty bool) string {
 	let sep = if pretty { ": " } else { ":" }
 	let checked = if rep.Checked { "true" } else { "false" }
@@ -266,6 +331,7 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	let recOK = io.NewRecorder()
 	let codeOK = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recOK,
 		io.Stderr: recOK,
 	} {
@@ -282,13 +348,14 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	let recBad = io.NewRecorder()
 	let codeBad = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recBad,
 		io.Stderr: recBad,
 	} {
 		RunCheck([]string{}, "/ws", []string{})
 	}
 	assert codeBad == 1
-	assert strings.Contains(recBad.Text(), "\"checked\":false")
+	assert strings.Contains(recBad.Text(), "app/bad.ergo:2:")
 
 	mem.WriteFile("/ws/app/bad.ergo", "import sample/b\nfunc A() int { 1 }\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -305,6 +372,7 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	let recCyc = io.NewRecorder()
 	let codeCyc = with context {
 		fs.Files:  mem,
+		fs.Writes: mem,
 		io.Stdout: recCyc,
 		io.Stderr: recCyc,
 	} {

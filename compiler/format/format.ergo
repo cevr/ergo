@@ -33,7 +33,12 @@ type Printed { Text string, Walks int }
 
 // Print is Source with the printer's work counter.
 func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
-	let parsed = syntax.Parse(src)
+	try PrintParsed(syntax.Parse(src), src, limit)
+}
+
+// PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
+// so a caller that already parsed src does not parse it again.
+func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	if parsed.Failed {
 		return SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
 	}

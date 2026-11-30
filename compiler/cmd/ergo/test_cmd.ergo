@@ -357,6 +357,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
 		Jobs:      opts.Jobs,
+		JobsSet:   true,
 		Seed:      opts.Seed,
 		StdDir:    "",
 		EvalSteps: 0,
