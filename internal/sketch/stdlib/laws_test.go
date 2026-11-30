@@ -342,8 +342,12 @@ func TestStdLawLedger(t *testing.T) {
 	for _, problem := range ledgerProblems(laws, rows, repoTests(t)) {
 		t.Error(problem)
 	}
-	for _, r := range rows {
-		t.Logf("law %s: %s", r.Key(), r.Runner)
+	// The listing is for -v only: on a failure it would bury the
+	// problems under a line per law, the first read as one of them.
+	if testing.Verbose() {
+		for _, r := range rows {
+			t.Logf("law %s: %s", r.Key(), r.Runner)
+		}
 	}
 }
 
