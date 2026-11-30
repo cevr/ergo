@@ -151,9 +151,9 @@ func (c *checker) needValue(op *operand) {
 	case modeNoValue:
 		c.errorf(op.expr, CodeType, "this expression has no value")
 	case modeType:
-		// A record with no fields is written bare in value position, and
-		// a record with fields keeps its braces (spec D-B2).
-		if isZeroRecord(op.typ) {
+		// A record with no fields, or a machine, is written bare in value
+		// position, and a record with fields keeps its braces (spec D-B2).
+		if isBareValue(op.typ) {
 			op.mode = modeValue
 			return
 		}
@@ -741,6 +741,20 @@ func (c *checker) compositeLit(x *syntax.CompositeLit, hint Type) operand {
 		if len(x.Elts) > 0 {
 			c.errorf(x, CodeType, "a machine value has no fields")
 			c.orphanElements(x, mark, lt())
+			break
+		}
+		// One form per job, as for a record with no fields (spec D-B2): a
+		// machine's one value is its name alone.
+		name := c.localTypeText(t)
+		if x.Type != nil {
+			if n := exprText(x.Type); n != "this expression" {
+				name = n
+			}
+		}
+		before := len(c.diags)
+		c.errorf(x, CodeType, "a machine is written bare: %s (runtime.md, Machines and actors 8)", name)
+		if x.Type != nil {
+			c.replaceFix(before, x, c.cur.syntax.Src[x.Type.Pos():x.Type.End()])
 		}
 	default:
 		c.errorf(x, CodeType, "cannot write a composite literal of %s", t)
@@ -849,7 +863,7 @@ func (c *checker) literalType(x *syntax.CompositeLit, hint Type) Type {
 			c.silent++
 			op := c.expr(val, nil)
 			c.silent--
-			if op.mode == modeType && isZeroRecord(op.typ) {
+			if op.mode == modeType && isBareValue(op.typ) {
 				op.mode = modeValue // a bare record with no fields is a value (D-B2)
 			}
 			if op.invalid() || op.mode == modeType {

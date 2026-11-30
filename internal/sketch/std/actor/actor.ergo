@@ -574,7 +574,7 @@ func stagedAgrees(acts []int, clock time.Manual) bool needs time.Scheduler {
 	for k in acts {
 		steps = steps.Append(stagedStepOf(k)).Append(testing.Settle)
 	}
-	let a = StartMachine(stagedLife{}, 8, func(o int) {})
+	let a = StartMachine(stagedLife, 8, func(o int) {})
 	let shows = testing.Play(NewStage(a, clock), steps) catch {
 	case testing.Refused:
 		return false

@@ -33,7 +33,7 @@
 // and starts it with the stream's Sourced:
 //
 //	let s = domain.Sourced[Tally, domain.Envelope[Command], Event](log, "tally", Fresh, Evolve)
-//	let a = try actor.StartDurable(Tallies{}, 8, func(r domain.Receipt) {}, s.Recover, s.Save)
+//	let a = try actor.StartDurable(Tallies, 8, func(r domain.Receipt) {}, s.Recover, s.Save)
 
 import actor
 import machines

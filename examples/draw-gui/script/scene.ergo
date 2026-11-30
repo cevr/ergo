@@ -23,7 +23,7 @@ import ui
 // Scene opens the window on picture pic, named name, and plays lines.
 func Scene(pic canvas.Picture, name string, lines core.Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs canvas.Store | time.Scheduler | io.Stdout {
 	let outputs = sync.NewRef[[]canvas.Output]([]canvas.Output{})
-	let a = actor.StartMachine(machines.Start(window.App{}, pic), 8, func(o canvas.Output) {
+	let a = actor.StartMachine(machines.Start(window.App, pic), 8, func(o canvas.Output) {
 		outputs.Update(func(old []canvas.Output) []canvas.Output { old.Append(o) })
 	})
 	let mut h = try ui.NewTestHost(a, window.View, clock, 4)

@@ -1284,6 +1284,12 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 			t.deferLitDiag = prevLit
 			return option.None
 		}
+		if cl.Base == dense.NoID[syntax.Node]() && syntax.Len(cl.Elts) == 0 && cl.Type != dense.NoID[syntax.Node]() && isMachineDeclType(*s, k, k.facts, rt.Value) {
+			// A machine's one value is its name alone, as a record's with
+			// no fields is (runtime.md, Machines and actors 8).
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a machine is written bare: \(typeText(*s, k, *t, rt.Value)) (runtime.md, Machines and actors 8)"})
+			markBadNode(k, t, x, uint8(1))
+		}
 		if cl.Base == dense.NoID[syntax.Node]() && !outsideRec(*s, k, rt.Value) && !hasInvalidT(*s, rt.Value, 0) {
 			let (r, targs) = recordOf(*s, k, rt.Value)
 			if r >= 0 && targs.Len() == k.Recs[r].Params.Len() && !k.Recs[r].Op && !k.Recs[r].Derived {

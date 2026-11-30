@@ -78,6 +78,7 @@ func reportFix(f *check.ClauseFix) *report.Fix {
 		Function:  f.Function,
 		Row:       f.Row,
 		InsertAt:  f.InsertAt,
+		Replace:   f.Replace,
 		Text:      f.Text,
 		Open:      f.Open,
 		Owns:      f.Owns,

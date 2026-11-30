@@ -10,7 +10,7 @@ import tasks
 // handle like a Task: it must be stopped or awaited before main returns.
 func main() string fails ProbeUnavailable needs Console {
 	return with context { Probe: HealthyProbe{} } {
-		let b = actor.Start(CircuitBreaker{}, 16)
+		let b = actor.Start(CircuitBreaker, 16)
 		// b is a resource: it is stopped when this with block ends (resources.md).
 
 		b.Send(Failure{"primary"}) // fire and forget; blocks only when the mailbox is full
@@ -33,6 +33,6 @@ func supervised() needs Console | Clock | Scheduler {
 	with context { Probe: HealthyProbe{} } {
 		let set = tasks.Set(tasks.Restart(schedule.Exponential(1s).UpTo(5)))
 		// set is a resource: it is stopped when this with block ends, inside Probe.
-		set.Go(func() { actor.Run(CircuitBreaker{}, signals()) })
+		set.Go(func() { actor.Run(CircuitBreaker, signals()) })
 	}
 }

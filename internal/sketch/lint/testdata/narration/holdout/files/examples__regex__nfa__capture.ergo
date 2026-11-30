@@ -155,7 +155,7 @@ func NewCapturing(p syntax.Pattern) Capturing { Capturing{program: Build(p.Tree(
 
 // runTags runs the tagged machine on text from start.
 func runTags(p Program, text string, start int, find bool) Tagged {
-	let m = machines.Start(Tagger{}, Begin{P: p, At: start, Find: find})
+	let m = machines.Start(Tagger, Begin{P: p, At: start, Find: find})
 	let mut s = machines.Initial(m)
 	// After that, go through each start len text
 	for i in start..len(text) {

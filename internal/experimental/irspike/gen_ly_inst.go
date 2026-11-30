@@ -37,7 +37,7 @@ func GenerateInstances(seed uint64) string {
 	b.WriteString("func ticker(l Lamp) Option[machines.Every[Flip]] {\n\tmatch l {\n\tcase On:\n\t\tSome{machines.Every[Flip]{In: 5ms, Signal: tickAt}}\n\tcase Off:\n\t\tNone\n\t}\n}\n\n")
 	b.WriteString("func tickAt(at time.Time) Flip { Tick{At: at} }\n\n")
 	b.WriteString("type Switch machine[Lamp, Flip] { initial: Off{Count: 0}, step: step, after: ticker }\n\n")
-	b.WriteString("func flips(n int) string {\n\tlet mut fs = []Flip{}\n\tfor _ in 0..n {\n\t\tfs = fs.Append(Toggle)\n\t}\n\tlet o = machines.Run(Switch{}, fs) catch {\n\tcase machines.Rejected as r:\n\t\treturn \"rejected \\(r.At)\"\n\t}\n\tmatch o {\n\tcase machines.Finished[Lamp, int] as f:\n\t\t\"done \\(f.Output)\"\n\tcase machines.Running[Lamp, int] as r:\n\t\t\"running \\(len(r.Emitted))\"\n\t}\n}\n\n")
+	b.WriteString("func flips(n int) string {\n\tlet mut fs = []Flip{}\n\tfor _ in 0..n {\n\t\tfs = fs.Append(Toggle)\n\t}\n\tlet o = machines.Run(Switch, fs) catch {\n\tcase machines.Rejected as r:\n\t\treturn \"rejected \\(r.At)\"\n\t}\n\tmatch o {\n\tcase machines.Finished[Lamp, int] as f:\n\t\t\"done \\(f.Output)\"\n\tcase machines.Running[Lamp, int] as r:\n\t\t\"running \\(len(r.Emitted))\"\n\t}\n}\n\n")
 	b.WriteString("func stepOnce[S, E, O, F, R, W](m Machine[S, E, O, F, R, W], e E) int fails F needs R {\n\tlet d = try m.Step(m.Initial, e)\n\tmatch d {\n\tcase Done[O]:\n\t\t1\n\tcase Enter[S], Stay[S], Emit[S, O], Tell[S, O], Ignore, Reject:\n\t\t0\n\t}\n}\n\n")
 	b.WriteString("type Bag { N int } implements Sized\n\nfunc Size(g Bag) int { g.N * 2 }\n\n")
 	b.WriteString("func sized(xs []int) int {\n\tsize(Bag{N: len(xs)})\n}\n\n")
@@ -45,7 +45,7 @@ func GenerateInstances(seed uint64) string {
 	b.WriteString("func show[T](b Box[T], tag string) needs Console {\n\tConsole.Println(\"\\(tag) \\(b.count())\")\n}\n\n")
 	fmt.Fprintf(&b, "func boxes() needs Console {\n\tlet bx = Box[int]{items: []int{%d, %d}}\n\tbx.show(\"box\")\n\tConsole.Println(\"count \\(bx.count())\")\n}\n\n", g.n(9), g.n(9))
 	b.WriteString("func main() needs Console {\n")
-	b.WriteString("\tConsole.Println(\"once \\(stepOnce(Switch{}, Toggle))\")\n")
+	b.WriteString("\tConsole.Println(\"once \\(stepOnce(Switch, Toggle))\")\n")
 	b.WriteString("\tboxes()\n")
 	for i := 0; i < 3; i++ {
 		var xs, ds []string

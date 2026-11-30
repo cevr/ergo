@@ -27,7 +27,7 @@ import ui
 // Scene opens the window on rows, height rows high, and plays lines.
 func Scene(rows []catalog.Star, height int, lines core.Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs time.Scheduler | io.Stdout {
 	let refused = sync.NewRef[[]catalog.Refused]([]catalog.Refused{})
-	let a = actor.StartMachine(machines.Start(screen.App{}, screen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
+	let a = actor.StartMachine(machines.Start(screen.App, screen.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
 		refused.Update(func(old []catalog.Refused) []catalog.Refused { old.Append(r) })
 	})
 	let mut h = try ui.NewTestHost(a, screen.View, clock, 4)

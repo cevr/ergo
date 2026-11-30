@@ -1,0 +1,22 @@
+import machines
+
+// Count is the state.
+type Count { N int }
+
+// Op is the signal.
+type Op = Inc {}
+
+// Step counts one.
+func Step(c Count, o Op) Decision[Count, int] { Enter{Count{N: c.N + 1}} }
+
+// Counter is a machine: its value is written bare, so Counter{} is
+// refused (runtime.md, Machines and actors 8).
+type Counter machine[Count, Op] {
+	initial: Count{N: 0},
+	step:    Step,
+}
+
+// Braced writes the machine's value with braces.
+func Braced() int { machines.Initial(Counter{}).N }
+
+func main() {}

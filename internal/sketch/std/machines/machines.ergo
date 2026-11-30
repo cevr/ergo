@@ -1,7 +1,7 @@
 // Package machines runs a machine as a pure fold over its signals
 // (docs/spec/runtime.md, Machines and actors 2, 8 and 9). A machine
 // declaration's value is a prelude Machine[S, E, O, F, R, W] (README Gap 46),
-// so machines.Run(Shell{}, signals) takes any machine: the step's output O, error
+// so machines.Run(Shell, signals) takes any machine: the step's output O, error
 // row F and capability row R come from its step, and W from its work. A
 // fold runs no work, so it needs R and never W (fumb-e). The fold is ordinary
 // Ergo code: a loop that calls the step once per signal. RunTimed is the
