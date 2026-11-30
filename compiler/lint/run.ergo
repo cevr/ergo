@@ -424,7 +424,7 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 // keeps: no rule of conf reads a file or the program, and no rule over
 // the workspace's tests runs.
 func ReadsOnlyCopies(conf Configuration) bool {
-	!NeedsProgram(conf) && slices.All([]string{"table-rows", "subsumed-law", "duplicate-kill-set"}, func(r string) bool { RuleSeverity(conf, r) == SeverityOff })
+	!NeedsProgram(conf) && slices.All([]string{"table-rows", "subsumed-law", "duplicate-kill-set", "one-field-key"}, func(r string) bool { RuleSeverity(conf, r) == SeverityOff })
 }
 
 // KeepsTree reports a file whose tree a run that ReadsOnlyCopies still
@@ -454,6 +454,7 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 		CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
 	case option.None:
 	}
+	CheckOneFieldKey(inp, w, RuleSeverity(conf, "one-field-key"), &raw)
 	let rows = RuleSeverity(conf, "table-rows")
 	let subsumed = RuleSeverity(conf, "subsumed-law")
 	let kills = RuleSeverity(conf, "duplicate-kill-set")

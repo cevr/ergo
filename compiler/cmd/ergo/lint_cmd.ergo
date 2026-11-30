@@ -155,9 +155,15 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		emitLintInvocationError(opts.Json, ff.Path+": "+ff.Reason)
 		return 2
 	}
-	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
-	let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res) } else { true }
-	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk
+	let res0 = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
+	let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0) } else { true }
+	let (res, ceilingOk, held) = holdCeilings(workDir, opts.Paths, conf, res0)
+	if !opts.Json {
+		for line in held {
+			io.Stdout.Println(line)
+		}
+	}
+	let policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk
 	let gateOk = if opts.GateSet { LintGatePasses(res.Findings, opts.Gate) } else { true }
 	let passed = policyOk && gateOk
 	if opts.Json {
@@ -581,9 +587,10 @@ func loadLintWorkspace(
 
 	let _ = environ
 	let ws = if wantWorkspace {
-		lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
+		let w = lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
+		lint.Workspace{..w, Imported: if copiesOnly { []lint.UnitInput{} } else { importedStd(stdDir, pkgBinds, userSet, w.Std) }}
 	} else {
-		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}}
+		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []lint.UnitInput{}}
 	}
 	lintLoadOutcome{
 		Workspace: ws,
@@ -689,7 +696,7 @@ func lintWorkspaceOf(
 	if stdDir != "" {
 		stdPackages(stdDir, "", &std)
 	}
-	lint.Workspace{Packages: pkgs, Std: std}
+	lint.Workspace{Packages: pkgs, Std: std, Imported: []lint.UnitInput{}}
 }
 
 // stdPackages adds the package path of each folder under dir that holds
@@ -747,7 +754,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
 	let mut ok = true
 	for rule in lint.WorkspaceReachRules {
-		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {
 			continue
 		}
 		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
@@ -784,6 +791,117 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		}
 	}
 	ok
+}
+
+// importedStd is the prelude and the std packages the linted packages
+// import, outside them, parsed from stdDir; none without a std folder.
+func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std Map[string, bool]) []lint.UnitInput needs fs.Files {
+	if stdDir == "" {
+		return []lint.UnitInput{}
+	}
+	let mut seen = Map[string, bool]{}
+	let mut paths = []string{"prelude"}
+	for files in binds {
+		for p in bind.Imports(files) {
+			if seen.Get(p) == option.None && user.Get(p) == option.None && std.Get(p) != option.None {
+				seen[p] = true
+				paths = paths.Append(p)
+			}
+		}
+	}
+	let mut out = []lint.UnitInput{}
+	for p in paths {
+		match modcheck.BootstrapUnit(stdDir, p) {
+		case option.Some{Value: bu}:
+			out = out.Append(lint.UnitInput{
+				Module:     "",
+				Path:       p,
+				Dir:        bu.Dir,
+				Name:       modcheck.PkgName(p),
+				Dependency: true,
+				HasEntry:   false,
+				Files:      slices.Transform(bu.Files, func(f bind.File) lint.FileInput { lint.FileInput{Rel: f.Name, Src: syntax.SourceOf(f.Parsed), Parsed: f.Parsed} }),
+				BindFiles:  bu.Files,
+				Typed:      option.None,
+			})
+		case option.None:
+		}
+	}
+	out
+}
+
+// ceilingRules are the rules a ceiling ratchet may hold: a file
+// RULE.ratchet beside the lint configuration whose one line is
+// "ceiling N". While the rule's sites are at most N, the run prints one
+// line for the rule in place of its findings; above N it fails. A run
+// whose count falls leaves the file: only the unit that adopts the rule
+// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS).
+let ceilingRules = []string{"one-field-key"}
+
+// holdCeilings is res with the findings of each rule a ceiling holds
+// taken out, whether every held rule is at or under its ceiling, and the
+// line each held rule prints.
+func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
+	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		filepath.Clean(workDir)
+	}
+	let mut findings = res.Findings
+	let mut ok = true
+	let mut lines = []string{}
+	for rule in ceilingRules {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+			continue
+		}
+		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
+		let text = fs.Files.ReadFile(file) catch {
+		case fs.NotFound:
+			continue
+		case fs.Denied, fs.Failed:
+			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
+			ok = false
+			continue
+		}
+		let ceiling = ceilingOf(text)
+		if ceiling < 0 {
+			io.Stderr.Eprintln("ergo lint: " + file + ": the " + rule + " ratchet is one line, \"ceiling N\"")
+			ok = false
+			continue
+		}
+		let mut kept = []lint.Finding{}
+		let mut n = 0
+		for f in findings {
+			if f.Rule == rule {
+				n = n + 1
+			} else {
+				kept = kept.Append(f)
+			}
+		}
+		if n > ceiling {
+			io.Stderr.Eprintln("ergo lint: " + rule + " sites rose above " + file + ": " + strconv.Itoa(n) + " > ceiling " + strconv.Itoa(ceiling) + "; ergo fix converts them")
+			ok = false
+			continue
+		}
+		findings = kept
+		if n > 0 {
+			lines = lines.Append(rule + ": " + strconv.Itoa(n) + " sites under the ratchet (ceiling " + strconv.Itoa(ceiling) + ", " + file + "); ergo fix converts them")
+		}
+	}
+	(lint.Result{..res, Findings: findings}, ok, lines)
+}
+
+// ceilingOf is N of a ceiling ratchet's text, "ceiling N", or -1.
+func ceilingOf(text string) int {
+	let line = strings.TrimSpace(text)
+	if !strings.HasPrefix(line, "ceiling ") {
+		return -1
+	}
+	strconv.Atoi(strings.TrimSpace(line["ceiling ".Len():line.Len()])) catch {
+	case _:
+		-1
+	}
 }
 
 func lintFileRelPath(workDir string, modDir string, fp string) string {

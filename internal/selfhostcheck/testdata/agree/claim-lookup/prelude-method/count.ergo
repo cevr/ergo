@@ -1,0 +1,5 @@
+// Count reads a prelude method of a slice: the manifest names no std
+// package, and checkdump -corpus still reads the prelude.
+func Count(xs []string) int {
+	xs.Len()
+}

@@ -11,7 +11,10 @@ import strings
 // linted paths, across modules, as the run's Input holds its files, and
 // the std package paths, so an import is known for std, a linted package
 // or neither.
-type Workspace { Packages []WorkspacePackage, Std Map[string, bool] }
+// Imported holds the std packages, the prelude among them, that the
+// packages import, as parsed source, for a rule that reads a declaration
+// of one (one-field-key).
+type Workspace { Packages []WorkspacePackage, Std Map[string, bool], Imported []UnitInput }
 
 // WorkspacePackage is one package of a Workspace: the index of the
 // Input's unit holding its files, its module, import path and folder,
@@ -719,7 +722,7 @@ func workspaceOf(pkgs []wsPkg, std []string) (Input, Workspace) {
 	}
 	(
 		Input{Checked: true, Closed: false, ModuleDirs: Map[string, string]{}, Glossaries: Map[string, string]{}, Units: units},
-		Workspace{Packages: ps, Std: stdSet},
+		Workspace{Packages: ps, Std: stdSet, Imported: []UnitInput{}},
 	)
 }
 
