@@ -243,8 +243,12 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			}
 		}
 		for s in x.Args {
-			if rb.addrOf.Get(s) != option.None {
-				return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
+			match rb.addrOf.Get(s) {
+			case option.Some as t:
+				if IsRC(p, f.Slots[t.Value]) {
+					return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
+				}
+			case option.None:
 			}
 		}
 		if rcDsts.Len() > 1 {
@@ -473,6 +477,33 @@ law PlanRCRefusesAPointerOfTwoSlots(k int) {
 		noRC()
 	}
 	refused == two
+}
+
+// PlanRCPlansAnAddressOfAPlainSlot: a call given the address of a slot
+// that holds no reference (a failing function's flat result, written
+// through the pointer: lookupFlat(xs, k, &res)) is planned beside a
+// reference-counted argument; given the address of a reference-counted
+// slot it is refused.
+law PlanRCPlansAnAddressOfAPlainSlot(k int) {
+	let counted = k%2 == 0
+	let tiny = nativeobj.Tiny(1, 2, nativeobj.SampleDep())
+	let base = tiny.Types.Len()
+	let types = tiny.Types.Append(nativeobj.SliceType(0)).Append(nativeobj.PtrType(base))
+	let ops = []nativeobj.Op{
+		nativeobj.Zero{Dst: 0},
+		nativeobj.Zero{Dst: 1},
+		nativeobj.AddrOf{Dst: 2, Of: if counted { 1 } else { 0 }},
+		nativeobj.Call{Dsts: []int{}, Target: "g", Args: []int{1, 2}},
+		nativeobj.Return{Vals: []int{}},
+	}
+	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{}, Slots: []int{nativeobj.TInt, base, if counted { base + 1 } else { nativeobj.TPtrInt }}, Ops: ops, Lines: []int{1, 1, 1, 1, 1}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let mut refused = false
+	let _ = PlanRC(nativeobj.Package{..tiny, Types: types, Funcs: []nativeobj.Func{f}}, f) catch {
+	case NotLowered:
+		refused = true
+		noRC()
+	}
+	refused == counted
 }
 
 // rcView is f as compiler/perceus plans it: a pinned slot is typed as an

@@ -386,6 +386,18 @@
       "to": "\t\tif true {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
       "rule": "A closure with no environment (Env -1) is no escape: the escape check reads no slot for it (the survey's crash on examples/csvreport and qualify). Written in round 7 (2026-11-29); red before the fix, green after (measured).",
       "killers": ["compiler/nativelower:EscapedTakesACapturelessClosure"]
+    },
+    {
+      "name": "nativelower-instance-types-unsubstituted",
+      "origin": "nativelower form 3",
+      "file": "compiler/nativelower/generic.ergo",
+      "decl": "instanceMethods",
+      "from": "let sub = func(t string) string { substituted(t, names, args) }",
+      "to": "let sub = func(t string) string { t }",
+      "rule": "A generic method's instance is its IR with each type text's type parameters replaced by the instance's arguments: option__Option[int].of0 builds an option__Option[int], never the generic's option__Option[T] (the generic kind of the oracle is refused). Killed by hand (2026-11-30): gen1 and gen2 refused 'type option__Option[T]'.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
