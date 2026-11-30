@@ -1,0 +1,3 @@
+// comparable is a term of its own: `~comparable` is refused at the term, not
+// a checker panic (the walk skipped the term node; types.md, Generics 2).
+type C { ~comparable } // want S108 "comparable is a term of its own"
