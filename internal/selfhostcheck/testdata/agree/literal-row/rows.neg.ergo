@@ -1,0 +1,21 @@
+// a: a row parameter, own.
+func a[R](h own func(n int) int needs R) int needs R { h(1) }
+
+// b: a row parameter, not own.
+func b[R](h func(n int) int needs R) int needs R { h(1) }
+
+// c: a value parameter, own.
+func c[T](h own func(n int) T) T { h(1) }
+
+// d: a row parameter, a named function argument.
+func d[R](h func(n int) int needs R) int needs R { h(1) }
+
+func one(n int) int { n }
+
+func A() string { a(func(n int) int { n }) }
+
+func B() string { b(func(n int) int { n }) }
+
+func C() string { c(func(n int) int { n }) }
+
+func D() string { d(one) }
