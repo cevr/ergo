@@ -11,7 +11,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <ucontext.h>
-#include <sys/mman.h>
 #include <sanitizer/tsan_interface.h>
 
 #include "sched.h"
@@ -30,7 +29,7 @@ static int mode_uc(void) {
     main_fiber = __tsan_get_current_fiber();
     for (int i = 0; i < 100; i++) {
         size_t sz = 256u * 1024u;
-        void *stk = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        void *stk = malloc(sz);
         fib_fiber = __tsan_create_fiber(0);
         getcontext(&fib_uc);
         fib_uc.uc_stack.ss_sp = stk;
@@ -40,7 +39,7 @@ static int mode_uc(void) {
         __tsan_switch_to_fiber(fib_fiber, 0);
         swapcontext(&main_uc, &fib_uc);
         __tsan_destroy_fiber(fib_fiber);
-        munmap(stk, sz);
+        free(stk);
     }
     return 0;
 }
