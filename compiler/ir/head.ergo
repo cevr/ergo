@@ -90,23 +90,34 @@ func ReadHead(text string) Head fails Malformed {
 // one file, each with its signature's formals (Formals; extraSigs give
 // extra's), and the head.
 func ReadProgram(text string, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
-	try ProgramOf(try Open(text), extra, extraSigs)
+	try ProgramOf(try openJSON(text), extra, extraSigs)
 }
 
-// Opened is an IR file scanned once: its head read, its functions not yet
-// built. Scans is the number of times its text was scanned whole (1); a
+// Opened is an IR file opened once: its head read, its functions not yet
+// built. Scans is the number of times its text was scanned whole: 1 for
+// the JSON form, 0 for the binary form, whose columns are read where
+// they lie; a
 // reader that needs the head before it knows what to add to the program
 // (the native route's roles) opens the file once and reads both from it.
-type Opened { top jobj, head Head, Scans int }
+type Opened { top jobj, head Head, Scans int, bin option.Option[binFile] }
 
-// Open scans the IR file text once and reads its head (EmptyHead when it
-// has none).
+// Open opens the IR file text in either form, the one place the native
+// route picks it: the binary form (IsBinary) by its header and head
+// (OpenBinary), the JSON form by one scan of its text; either way its
+// head is read (EmptyHead when it has none).
 func Open(text string) Opened fails Malformed {
+	if IsBinary(text) {
+		return try OpenBinary(text)
+	}
+	try openJSON(text)
+}
+
+func openJSON(text string) Opened fails Malformed {
 	let mut sc = scan{s: text, at: 0}
 	let top = try objOf(try scanValue(&sc), "the IR file")
 	let hv = field(top, "head")
 	let h = if isNull(hv) { EmptyHead() } else { try headOf(try objOf(hv, "the head")) }
-	Opened{top: top, head: h, Scans: 1}
+	Opened{top: top, head: h, Scans: 1, bin: option.None}
 }
 
 // HeadOf is the head of the file o, as ReadHead reads it.
@@ -150,6 +161,11 @@ law OpenScansOnce(k uint16, failing bool) {
 
 // ProgramOf is ReadProgram of the file o, with no second scan of its text.
 func ProgramOf(o Opened, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
+	match o.bin {
+	case option.Some[binFile] as f:
+		return try binaryProgram(f.Value, o.head, extra, extraSigs)
+	case option.None:
+	}
 	let top = o.top
 	let hv = field(top, "head")
 	let h = o.head
