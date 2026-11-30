@@ -21,6 +21,12 @@ const silentMissVariable = "ERGO_WRITE_SILENT_MISS"
 // go.As), Stage-0 only: its sites are listed apart (stage0Files).
 const stage0Family = "gointerop"
 
+// negFolderPrefix names the folders of testdata/agree that ask the Go
+// checker's cross-package templates (another package's unexported names,
+// contexts, unions and records), which no single-file draw can ask: their
+// sites are the silent misses' as the families' are.
+const negFolderPrefix = "internal/selfhostcheck/testdata/agree/neg-"
+
 // siteParts splits a site, "CODE missing|extra in CASE: FILE L:C+N: CODE MSG".
 var siteParts = regexp.MustCompile(`^(S\d+|L\d+) (missing|extra) in (.*?): (\S+ \d+:\d+)\+\d+: \S+ (.*)$`)
 
@@ -85,7 +91,7 @@ func writeSilentMisses(t *testing.T, names, sites []string, srcs map[string]stri
 		m := siteParts.FindStringSubmatch(s)
 		switch {
 		case m == nil:
-		case strings.HasPrefix(m[3], "neg "):
+		case strings.HasPrefix(m[3], "neg "), strings.HasPrefix(m[3], negFolderPrefix):
 			in = append(in, s)
 		case strings.HasPrefix(m[3], "internal/sketch/check/testdata/") && held[s] == 0:
 			in = append(in, s)

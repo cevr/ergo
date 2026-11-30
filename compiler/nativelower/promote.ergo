@@ -1,11 +1,12 @@
 import compiler/nativeobj
-import compiler/nativeplan
 import slices
 
 // promotable are, for each slot of f, whether it is promoted: every
 // AddrOf of it defines a pointer that nothing else writes and that only
-// Loads and Stores of the slot's own type use, and it holds no counted
-// reference.
+// Loads, Stores and StorePtrs of the slot's own type use. A counted slot
+// qualifies: such a slot is not pinned (nativeplan.FrameSlots), so
+// compiler/perceus already counts a read or write through its address as
+// the slot's own, as it counts the copies that replace them.
 func promotable(p nativeobj.Package, f nativeobj.Func) []bool {
 	let k = f.Slots.Len()
 	let mut defs = []int{0}.Repeat(k)
@@ -23,7 +24,7 @@ func promotable(p nativeobj.Package, f nativeobj.Func) []bool {
 		}
 	}
 	for s in 0..k {
-		if ok[s] && (s < f.Params.Len() || nativeplan.HoldsRC(p, f.Slots[s])) {
+		if ok[s] && s < f.Params.Len() {
 			ok[s] = false
 		}
 	}
@@ -43,6 +44,11 @@ func promotable(p nativeobj.Package, f nativeobj.Func) []bool {
 			if of[x.Ptr] >= 0 && x.Val != x.Ptr && f.Slots[x.Val] == f.Slots[of[x.Ptr]] {
 				through = x.Ptr
 			}
+		case nativeobj.StorePtr as x:
+			if of[x.Ptr] >= 0 && x.Val != x.Ptr && f.Slots[x.Val] == f.Slots[of[x.Ptr]] {
+				through = x.Ptr
+			}
+
 		case _:
 		}
 		for u in nativeobj.OpUses(op) {
@@ -59,8 +65,8 @@ func promotable(p nativeobj.Package, f nativeobj.Func) []bool {
 // promotion Go's SSA and LLVM's mem2reg start from): a Store through one
 // of its pointers becomes a copy into it, a Load a copy out of it, and its
 // AddrOf ops go. Then no address of it is taken and the register
-// allocator may keep it in registers. Only a slot holding no counted
-// reference is promoted, so no reference count moves; a pointer used any
+// allocator may keep it in registers. PlanRC plans the promoted function,
+// so its dups and drops see the copies; a pointer used any
 // other way (passed to a call, a field through it) keeps the slot as it
 // is. lowerFuncIn lowers each function promoted.
 func promoteFunc(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
@@ -90,6 +96,10 @@ func promoteFunc(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
 				out = nativeobj.Convert{Dst: x.Dst, Src: of[x.Ptr]}
 			}
 		case nativeobj.Store as x:
+			if of[x.Ptr] >= 0 && ok[of[x.Ptr]] {
+				out = nativeobj.Convert{Dst: of[x.Ptr], Src: x.Val}
+			}
+		case nativeobj.StorePtr as x:
 			if of[x.Ptr] >= 0 && ok[of[x.Ptr]] {
 				out = nativeobj.Convert{Dst: of[x.Ptr], Src: x.Val}
 			}

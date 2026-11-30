@@ -30,6 +30,7 @@ typedef struct ErgoU64Pair {
 
 ErgoStr ergo_std_str_slice(const uint8_t *p, int64_t n, int64_t i, int64_t j);
 ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
+void ergo_strs_drop(void *p);
 ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n);
 ErgoStr ergo_std_bytes_text(const uint8_t *p, int64_t len, int64_t cap);
 ErgoBytes ergo_std_append_str(uint8_t *p, int64_t len, int64_t cap, const uint8_t *s, int64_t n);
@@ -211,6 +212,18 @@ ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j) {
     s.ptr = q;
     s.len = j - i;
     return s;
+}
+
+/* The drop routine of a []string's block on the native route: it drops
+   each element's data word. The block's slots past the slice's length are
+   zero (ergo_rc_alloc zeroes a block, and a slice only grows into a
+   fresh one), so they drop nothing. */
+void ergo_strs_drop(void *p) {
+    ErgoStr *v = (ErgoStr *)p;
+    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr);
+    for (uint64_t i = 0; i < n; i++) {
+        ergo_rc_drop((void *)(uintptr_t)v[i].ptr, NULL);
+    }
 }
 
 ErgoStr ergo_std_bytes_text(const uint8_t *p, int64_t len, int64_t cap) {

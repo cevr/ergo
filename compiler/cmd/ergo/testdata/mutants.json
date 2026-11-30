@@ -146,8 +146,8 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk\n",
-      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk\n",
+      "from": "\tlet policyOk = lint.PolicyPassed(res, opts.Strict) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk\n",
+      "to": "\tlet policyOk = lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk\n",
       "rule": "ergo lint --strict treats warning findings as policy failures.",
       "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"]
     },
@@ -226,7 +226,7 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res) } else { true }",
+      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0) } else { true }",
       "to": "let ratchetOk = true",
       "rule": "ergo lint with a workspace-reach rule on records its counts and fails when one rises.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
@@ -256,7 +256,7 @@
       "origin": "wf10 LINT-DUPLICATE-TESTS-AND-LAWS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "checkDuplicateRatchets",
-      "from": "\t\tif lint.RuleSeverity(conf, rule) == lint.SeverityOff {\n",
+      "from": "\t\tif lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {\n",
       "to": "\t\tif rule != \"duplicate-func\" {\n",
       "rule": "Each enabled workspace-reach rule keeps its own ratchet file.",
       "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]

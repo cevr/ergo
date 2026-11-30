@@ -6,6 +6,9 @@ import option
 import slices
 import testing
 
+// emptyJobs runs the jobs.Jobs laws against a Memory with no jobs.
+let emptyJobs = context { jobs.Jobs: New() }
+
 type jwAct =
 	| JWSubmit{Name string, Steps int}
 	| JWCancel{ID int}
