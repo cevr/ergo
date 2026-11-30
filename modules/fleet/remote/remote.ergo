@@ -71,8 +71,9 @@ type Carried = Answered{Text string} | NotSent{Reason string} | Lost{Reason stri
 // called once, twice), and the answer is the one for this carry. The law
 // runs under the contexts of tests.ergo: Loopback, whose handler answers
 // each delivery with the count of deliveries, under each Fault; and HTTP
-// over a bucket in which no node owns the cell; and under each provider's
-// own contexts (modules/fleet/tcp).
+// over a bucket in which no node owns the cell, and at an owner whose
+// address accepts nothing (NotSent) or that closes after reading the call
+// (Lost); and under each provider's own contexts (modules/fleet/tcp).
 type Link {
 	Carry(cell owner.Cell, text string) Carried,
 

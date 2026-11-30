@@ -2,23 +2,35 @@
 // (remote.CarriedOnce) run over a loopback socket the test serves. A
 // context build cannot start a task that outlives it (S108: a task needs
 // a function's frame), so each path runs while its context is built, as
-// modules/fleet/route's overLivePeer does, and the law reads its verdict:
+// modules/fleet/route's overLivePeer does, and the law reads its verdict.
+// On each path the node p owns the cell in the bucket, at the socket's
+// address, and a carry after the law's body must give the path's outcome:
 //   - answering: the peer is Serve with a handler that answers each call
-//     with the count of its deliveries;
+//     with the count of its deliveries: Answered;
 //   - dropping: the peer reads a call, counts it and closes the
 //     connection with no reply: Lost, and the next carry dials again;
-//   - refused: nothing listens at the cell's address, and no node owns
-//     the cell in the bucket: NotSent;
+//   - refused: nothing listens at p's address: NotSent;
 //   - twoInFlight: the peer reads two calls of two callers on its one
 //     connection and closes it: each of the two ends Lost.
 
 import fstest
+import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/remote
+import github.com/cevr/ergo/modules/fleet/route
 import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
 import net
+import queue
 import sync
 import task
+
+// unowned binds remote.Link to TCP over a bucket in which no node owns
+// the cell, so remote.Link.CarriesOnce runs at TCP itself (as remote's
+// overHTTP runs it at HTTP): every carry reads no owner and is NotSent
+// before any dial, which is why a TCP with no dialer serves it. The paths
+// that dial are the verdicts' below.
+let unowned = context { remote.Link: TCP{store: memory.New(), routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{}), peers: sync.NewRef[Map[string, peer]](Map[string, peer]{}), dials: queue.New[dial](16)} }
 
 let answering = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Answering, "x") }
 
@@ -65,29 +77,55 @@ func ran(p Peer, text string) held fails PeerDown needs fstest.TestLoopback {
 	let ok = match p {
 	case NoListener:
 		l.Close()
-		over(host, addr, text)
+		over(host, addr, text, p)
 	case Answering:
 		let server = task.Go() { Serve(l, func(_ owner.Cell, t string) remote.Reply { counted(deliveries, t) }) }
-		over(host, addr, text)
+		over(host, addr, text, p)
 	case Dropping:
 		let server = task.Go() { drop(l, deliveries, if text == "" { 2 } else { 1 }) }
-		over(host, addr, text)
+		over(host, addr, text, p)
 	}
 	held{ok: sync.NewRef[bool](ok)}
 }
 
-// over runs the law's body with text, or two callers at once with "", at
-// TCP with the cell c's owner at addr.
-func over(host net.Host, addr string, text string) bool {
-	Run(host, memory.New(), func(link TCP) bool {
-		link.routes.Update(func(m Map[owner.Cell, string]) Map[owner.Cell, string] { m.Put("c", addr) })
+// over runs the law's body with text, then one carry more, which must
+// give p's outcome; or, with "", two callers at once. The node p owns
+// the cell c in the bucket, at addr.
+func over(host net.Host, addr string, text string, p Peer) bool {
+	let st = memory.New()
+	owned(st, addr) catch {
+	case objstore.Unavailable:
+		return false
+	}
+	Run(host, st, func(link TCP) bool {
 		if text != "" {
-			return with context { remote.Link: link } { remote.CarriedOnce(text) }
+			let once = with context { remote.Link: link } { remote.CarriedOnce(text) }
+			return once && kindIs(link.Carry("c", text), p)
 		}
 		let a = task.Go() { link.Carry("c", "a") }
 		let b = task.Go() { link.Carry("c", "b") }
 		lost(a.Wait()) && lost(b.Wait())
 	})
+}
+
+// kindIs is whether c is the outcome p's path gives: Answered when Serve
+// answers, Lost when the peer closes after reading the call, NotSent when
+// nothing accepts.
+func kindIs(c remote.Carried, p Peer) bool {
+	match c {
+	case remote.Answered:
+		p == Answering
+	case remote.Lost:
+		p == Dropping
+	case remote.NotSent:
+		p == NoListener
+	}
+}
+
+// owned makes p the owner of the cell c in st, at addr.
+func owned(st objstore.Store, addr string) fails objstore.Unavailable {
+	let _ = with context { owner.Ownership: bucket.New(st) } { try owner.Ownership.Claim("c", owner.Record{Owner: "p", Inc: 1, Epoch: 1}, owner.Absent) }
+	try route.Publish(st, "p", addr)
 }
 
 func lost(c remote.Carried) bool {
