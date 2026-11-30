@@ -400,10 +400,10 @@ func Strings() []string { []string{"string"} }
 // field, a failure's text caught; it fails with Stop{Code, Message}.
 func StringSource(k int) string {
 	let words = []string{"", "a", "ab", "b", "ba", "abc", "zz", "a b"}
-	let w0 = words[k % 8]
-	let w1 = words[k / 8 % 8]
-	let w2 = words[(k * 5 + 3) % 8]
-	let cmp = []string{"<", ">=", "==", "!="}[k % 4]
+	let w0 = words[k%8]
+	let w1 = words[k/8%8]
+	let w2 = words[(k*5+3)%8]
+	let cmp = []string{"<", ">=", "==", "!="}[k%4]
 	let mut b = strings.NewBuilder()
 	b.WriteString("type Stop { Code int, Message string }\n\ntype Named { Name string, N int }\n\ntype Bad { Why string }\n\n")
 	b.WriteString("func join(a string, b string) string { a + \"-\" + b }\n\n")
@@ -428,9 +428,9 @@ func Shares() []string { []string{"share"} }
 // each printing nothing many times through the captured io.Stdout while
 // the others and the starting task do the same.
 func ShareSource(k int) string {
-	let tasks = 2 + k % 4
-	let rounds = 1200 + 100 * (k % 8)
-	let iters = 10 + k % 20
+	let tasks = 2 + k%4
+	let rounds = 1200 + 100*(k%8)
+	let iters = 10 + k%20
 	let mut b = strings.NewBuilder()
 	b.WriteString("import io\nimport task\n\ntype Stop { Code int }\n\n")
 	b.WriteString("func work(k int) int needs io.Stdout {\n\tlet mut v = k\n\tfor i in 0..\(iters) {\n\t\tio.Stdout.Print(\"\")\n\t\tv = (v * 7 + i) % 1009\n\t}\n\tv\n}\n\n")
@@ -447,6 +447,40 @@ func ShareSource(k int) string {
 	b.String()
 }
 
+// Tuples are the corpus kinds of func main programs over externs whose
+// C functions return several results (runtime/v1's bits.Mul64 and Div64
+// in rax:rdx, fs's rawReadFile's text and errno through memory), bound by
+// tuple definitions (one of them with a blank), and runtime.GOOS and
+// GOARCH (os.Current) folded to the target's constants.
+func Tuples() []string { []string{"tuple"} }
+
+// TupleSource is the seeded func main of seed k: a product and a quotient
+// of seeded words, the platform, and a file read: the kernel's name, or,
+// on every third seed, a path that does not exist, whose failure (built
+// from the C function's errno) the program catches; then a part of the
+// text (a string's slice, the runtime's copy), past its end on every
+// seventh seed: the bounds defect.
+func TupleSource(k int) string {
+	let a = k*7919 + 3
+	let c = k%13 + 2
+	let path = if k%3 == 0 { "/nonexistent/loop-probe-x\(k)" } else { "/proc/sys/kernel/ostype" }
+	let mut b = strings.NewBuilder()
+	b.WriteString("import bits\nimport fs\nimport io\nimport os\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost() } {\n")
+	b.WriteString("\t\tlet p = os.Current()\n\t\tio.Stdout.Print(p.OS + \"/\" + p.Arch + \"\\n\")\n")
+	b.WriteString("\t\tlet (hi, lo) = bits.Mul64(uint64(\(a)), uint64(\(k + 1)) << 40)\n")
+	if k%2 == 0 {
+		b.WriteString("\t\tlet (_, r) = bits.Div64(hi % uint64(\(c)), lo, uint64(\(c)))\n\t\tlet q = hi\n")
+	} else {
+		b.WriteString("\t\tlet (q, r) = bits.Div64(hi % uint64(\(c)), lo, uint64(\(c)))\n")
+	}
+	b.WriteString("\t\tlet text = fs.Files.ReadFile(\"\(path)\") catch {\n\t\tcase fs.NotFound as n:\n\t\t\t\"missing \" + n.Path + \"\\n\"\n\t\tcase fs.Denied:\n\t\t\t\"denied\\n\"\n\t\tcase fs.Failed:\n\t\t\t\"failed\\n\"\n\t\t}\n\t\tio.Stdout.Print(text)\n")
+	let hi = if k % 7 == 0 { 100 } else { 3 + k % 4 }
+	b.WriteString("\t\tio.Stdout.Print(text[\(k % 3):\(hi)] + \"|\\n\")\n")
+	b.WriteString("\t\treturn Stop{Code: int((q + r) % uint64(50)) + 1}\n\t}\n}\n")
+	b.String()
+}
+
 // Floats are the corpus kinds of func main programs over float64 and
 // float32: the four operations, negation, IEEE compares with a NaN and
 // signed zeros, conversions both ways (Ergo's saturating float to
@@ -460,16 +494,16 @@ func Floats() []string { []string{"float"} }
 // of the integer results.
 func FloatSource(k int) string {
 	let cs = []string{"0.1", "1.5", "3", "1e-3", "2.5e10", "0.333", "7.25", "1e300", "5e-324", "123456789.125"}
-	let c0 = cs[k % 10]
-	let c1 = cs[k / 10 % 10]
-	let c2 = cs[(k * 7 + 3) % 10]
-	let c3 = []string{"0.1", "1.5", "3", "1e-3", "2.5e10", "0.333", "7.25"}[k % 7]
-	let n = 3 + k % 13
+	let c0 = cs[k%10]
+	let c1 = cs[k/10%10]
+	let c2 = cs[(k*7+3)%10]
+	let c3 = []string{"0.1", "1.5", "3", "1e-3", "2.5e10", "0.333", "7.25"}[k%7]
+	let n = 3 + k%13
 	let ops = []string{"+", "-", "*", "/"}
-	let o0 = ops[k % 4]
-	let o1 = ops[k / 4 % 4]
+	let o0 = ops[k%4]
+	let o1 = ops[k/4%4]
 	let tys = []string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
-	let ty = tys[k % 10]
+	let ty = tys[k%10]
 	let mut b = strings.NewBuilder()
 	b.WriteString("import math\n\ntype Stop { Code int }\n\n")
 	b.WriteString("func zero(n int) float64 { float64(n - n) }\n\n")
@@ -501,30 +535,30 @@ func Scopes() []string { []string{"scope"} }
 // frame registers an exit action and waits a task of its own; main
 // writes "summed" and fails with Stop{Code}.
 func ScopeSource(k int) string {
-	let m = 3 + k % 5
-	let n0 = 2 + k % 7
-	let n1 = 1 + k / 7 % 9
+	let m = 3 + k%5
+	let n0 = 2 + k%7
+	let n1 = 1 + k/7%9
 	let n2 = k / 3 % 6
 	let mut b = strings.NewBuilder()
-	b.WriteString(if k % 4 == 0 && k % 3 != 0 { "import io\nimport task\n\n" } else { "import io\nimport scope\nimport task\n\n" })
+	b.WriteString(if k%4 == 0 && k%3 != 0 { "import io\nimport task\n\n" } else { "import io\nimport scope\nimport task\n\n" })
 	b.WriteString("type Stop { Code int }\n\n")
 	b.WriteString("func work(n int) int {\n\tlet mut v = 0\n\tfor i in 0..n {\n\t\tv = v + i * \(m) % 11\n\t}\n\tv\n}\n\n")
-	if k % 3 == 0 {
+	if k%3 == 0 {
 		b.WriteString("func side(n int) int needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
 		b.WriteString("\t\tscope.OnExit() {\n\t\t\tio.Stdout.Print(\"side exit\\n\")\n\t\t}\n")
 		b.WriteString("\t\tlet t = task.Go() { work(n + 1) }\n\t\tt.Wait() + 1\n\t}\n}\n\n")
 	}
 	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
-	for e in 0..k % 4 {
+	for e in 0..k%4 {
 		b.WriteString("\t\tscope.OnExit() {\n\t\t\tio.Stdout.Print(\"exit \(e)\\n\")\n\t\t}\n")
 	}
 	b.WriteString("\t\tlet a = task.Go() { work(\(n0)) }\n")
-	if k % 2 == 1 {
+	if k%2 == 1 {
 		b.WriteString("\t\tlet b = task.Go() {\n\t\t\tio.Stdout.Print(\"child\\n\")\n\t\t\twork(\(n1))\n\t\t}\n")
 	} else {
 		b.WriteString("\t\tlet b = task.Go() { work(\(n1)) }\n")
 	}
-	if k % 3 == 0 {
+	if k%3 == 0 {
 		b.WriteString("\t\tlet v = b.Wait() * 3 + a.Wait() + side(\(n2))\n")
 	} else {
 		b.WriteString("\t\tlet v = b.Wait() * 3 + a.Wait()\n")
