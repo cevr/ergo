@@ -68,6 +68,7 @@ import "embed"
 //go:embed content/*.ergo
 //go:embed regex/*.ergo
 //go:embed lsp/*.ergo
+//go:embed profile/*.ergo profile/memory/*.ergo
 var Sources embed.FS
 
 // Module is the module path this folder's ergo.mod declares: a program

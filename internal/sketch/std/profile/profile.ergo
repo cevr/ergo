@@ -1,0 +1,349 @@
+// Package profile measures a running program by the kernel's counters
+// (docs/specs/native-backend/observability.md, Measure and compare):
+// Counters reads the counter tree a measuring process hands the program
+// (user instructions and last-level cache misses of its process tree) at
+// the ends of its regions, `profile.Region("parse") { … }`, and Sampler
+// runs a program under that tree and samples its user instructions with
+// their call chains, for `ergo record`. Host is both on this host (Linux
+// first, through perf_event_open; elsewhere NotOnThisOs); package memory
+// is both in the process's memory, for laws and tests.
+//
+// A program run with no counter tree handed over (ERGO_PERF_FDS unset)
+// has its Counters off: a Region then costs one predictable branch and
+// records nothing.
+//
+// Prior art: Go's runtime/pprof and its labels, Linux perf's `perf stat`
+// and `perf record`; Effect's Metric timers measure time, not counts.
+
+import fstest
+import option
+import os
+import scope
+import strconv
+import strings
+import sync
+
+// Reading is the counter tree's count so far: user instructions and
+// last-level cache misses of the program's process tree from its exec.
+extern go ergo.local/prototype/runtime/v1/profile.ProfileReading type Reading { Instructions uint64, CacheMisses uint64 }
+
+// Span is one region: its name, its parent's index among the spans (-1
+// for an outermost one), and the readings at its two ends (End is Begin
+// while it is open).
+type Span { Name string, Parent int, Begin Reading, End Reading }
+
+// Counters is the counter tree as the measured program reads it.
+type Counters {
+	// On is whether a counter tree was handed over. Off, Region runs its
+	// block and nothing else.
+	On() bool,
+
+	// Read is the reading now; the zero reading when off.
+	Read() Reading,
+
+	// Begin starts a region named name inside the innermost open one.
+	Begin(name string),
+
+	// End ends the innermost open region; with none open it does nothing.
+	End(),
+
+	// Spans is every region begun, in the order they began.
+	Spans() []Span,
+
+	// CountsAreMonotonic: a reading is never below the one before it.
+	law CountsAreMonotonic(reads uint8) { monotonic(int(reads % 16)) },
+
+	// RegionsNest: regions begun inside a region end inside it, and the
+	// counts of a region's children sum to at most its own.
+	law RegionsNest(shape []bool) { nests(shape) },
+}
+
+// Region runs body as the region name: on, its counts at both ends are
+// one Span of Counters; off, it costs one branch.
+func Region[T, E, R](name string, body func() T fails E needs R) T fails E needs R | Counters {
+	if !Counters.On() {
+		return try body()
+	}
+	Counters.Begin(name)
+	scope.OnExit() { Counters.End() }
+	try body()
+}
+
+// Delta is the count from a to b: b less a, event by event.
+func Delta(a Reading, b Reading) Reading {
+	Reading{Instructions: b.Instructions - a.Instructions, CacheMisses: b.CacheMisses - a.CacheMisses}
+}
+
+// Nested is whether spans nest: each span's parent began before it, and
+// its own children's counts sum to at most its count.
+func Nested(spans []Span) bool {
+	for i, s in spans {
+		if s.End.Instructions < s.Begin.Instructions || s.End.CacheMisses < s.Begin.CacheMisses {
+			return false
+		}
+		if s.Parent >= i || s.Parent < -1 {
+			return false
+		}
+		if s.Parent >= 0 {
+			let p = spans[s.Parent]
+			if s.Begin.Instructions < p.Begin.Instructions || s.End.Instructions > p.End.Instructions {
+				return false
+			}
+		}
+		let mut children = uint64(0)
+		for c in spans {
+			if c.Parent == i {
+				children = children + (c.End.Instructions - c.Begin.Instructions)
+			}
+		}
+		if children > s.End.Instructions-s.Begin.Instructions {
+			return false
+		}
+	}
+	true
+}
+
+// Text is spans in internal/stage's regions format: a JSON object with
+// the events, and one record a span with its seq (its index), its cell
+// (its name), its parent's seq and the readings at its ends.
+func Text(spans []Span) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString("{\"events\":[\"instructions\",\"cache-misses\"],\"records\":[")
+	for i, s in spans {
+		if i > 0 {
+			out.WriteString(",")
+		}
+		out.WriteString("{\"seq\":" + strconv.Itoa(i) + ",\"cell\":" + strconv.Quote(s.Name) + ",\"parent\":" + strconv.Itoa(s.Parent))
+		out.WriteString(",\"begin\":[" + num(s.Begin.Instructions) + "," + num(s.Begin.CacheMisses) + "]")
+		out.WriteString(",\"end\":[" + num(s.End.Instructions) + "," + num(s.End.CacheMisses) + "]}")
+	}
+	out.WriteString("]}\n")
+	out.String()
+}
+
+func num(v uint64) string { "\(v)" }
+
+// TextNamesEverySpan: Text writes one record a span, each with its name.
+law TextNamesEverySpan(names []string) {
+	let mut spans = []Span{}
+	for n in names {
+		spans = spans.Append(Span{Name: n, Parent: -1, Begin: Reading{Instructions: uint64(0), CacheMisses: uint64(0)}, End: Reading{Instructions: uint64(1), CacheMisses: uint64(0)}})
+	}
+	let t = Text(spans)
+	strings.Count(t, "\"seq\":") == names.Len() && strings.HasSuffix(t, "]}\n")
+}
+
+func monotonic(reads int) bool needs Counters {
+	let mut last = Counters.Read()
+	for _ in 0..reads {
+		let now = Counters.Read()
+		if now.Instructions < last.Instructions || now.CacheMisses < last.CacheMisses {
+			return false
+		}
+		last = now
+	}
+	true
+}
+
+// nests runs shape as regions: true opens a region inside the innermost
+// open one, false ends the innermost; every region still open ends at the
+// close. The spans that ended after it must nest.
+func nests(shape []bool) bool needs Counters {
+	let before = Counters.Spans().Len()
+	let mut open = 0
+	for opens in shape {
+		if opens {
+			Counters.Begin("r\(open)")
+			open = open + 1
+		} else if open > 0 {
+			Counters.End()
+			open = open - 1
+		}
+	}
+	for _ in 0..open {
+		Counters.End()
+	}
+	let spans = Counters.Spans()
+	let mine = spans.Slice(before, spans.Len())
+	let mut shifted = []Span{}
+	for s in mine {
+		shifted = shifted.Append(Span{..s, Parent: if s.Parent >= before { s.Parent - before } else { -1 }})
+	}
+	Nested(shifted) && (!Counters.On() || mine.Len() == opened(shape))
+}
+
+func opened(shape []bool) int {
+	let mut n = 0
+	for opens in shape {
+		if opens {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// DisabledProfilerCostsOneBranch: off, a Region of any depth asks On once
+// per region and nothing else; on, it asks On, Begin and End once each.
+law DisabledProfilerCostsOneBranch(on bool, depth uint8) {
+	let t = newTally(on)
+	let d = int(depth % 8)
+	let got = with context { Counters: t } {
+		deep(d)
+	}
+	let ops = t.ops.Get()
+	let want = if on { 3 * d } else { d }
+	got == d && ops == want && t.reads.Get() == (if on { 2 * d } else { 0 })
+}
+
+func deep(d int) int needs Counters {
+	if d == 0 {
+		return 0
+	}
+	Region("deep") { 1 + deep(d-1) }
+}
+
+// tally is a Counters that counts the operations Region asks of it.
+type tally { on bool, ops sync.Ref[int], reads sync.Ref[int], state sync.Ref[open] } implements Counters
+
+func newTally(on bool) tally {
+	tally{on: on, ops: sync.NewRef(0), reads: sync.NewRef(0), state: sync.NewRef(open{spans: []Span{}, stack: []int{}})}
+}
+
+func On(t tally) bool {
+	t.ops.Update(func(n int) int { n + 1 })
+	t.on
+}
+
+func Read(t tally) Reading {
+	let n = sync.Modify(t.reads, func(n int) (int, int) { (n + 1, n + 1) })
+	Reading{Instructions: uint64(n), CacheMisses: uint64(0)}
+}
+
+func Begin(t tally, name string) {
+	t.ops.Update(func(n int) int { n + 1 })
+	let now = t.Read()
+	t.state.Update(func(o open) open { begun(o, name, now) })
+}
+
+func End(t tally) {
+	t.ops.Update(func(n int) int { n + 1 })
+	let now = t.Read()
+	let _ = sync.Modify(t.state, func(o open) (option.Option[[]Span], open) { ended(o, now) })
+}
+
+func Spans(t tally) []Span { t.state.Get().spans }
+
+// open is the regions of a Counters: every span begun, and the indices
+// of those still open, innermost last.
+type open { spans []Span, stack []int }
+
+// begun is o with the region name begun at now inside the innermost open
+// one.
+func begun(o open, name string, now Reading) open {
+	let parent = if o.stack.Len() == 0 { -1 } else { o.stack[o.stack.Len()-1] }
+	open{spans: o.spans.Append(Span{Name: name, Parent: parent, Begin: now, End: now}), stack: o.stack.Append(o.spans.Len())}
+}
+
+// ended is o with its innermost open region ended at now, and every span
+// when that region was the outermost one.
+func ended(o open, now Reading) (option.Option[[]Span], open) {
+	if o.stack.Len() == 0 {
+		return (option.None, o)
+	}
+	let i = o.stack[o.stack.Len()-1]
+	let mut spans = o.spans
+	spans[i] = Span{..spans[i], End: now}
+	let stack = o.stack.Slice(0, o.stack.Len()-1)
+	let outer = if stack.Len() == 0 { option.Some[[]Span]{Value: spans} } else { option.None }
+	(outer, open{spans: spans, stack: stack})
+}
+
+// Host is the counter tree and the sampler of this host. NewHost makes
+// it; its field gives this package the construction authority.
+type Host { on bool, state sync.Ref[open] } implements Counters, Sampler
+
+// NewHost is this host's Counters and Sampler. It needs Ambient: only
+// code whose row holds the authority to choose the host makes one. Its
+// Counters are on when the process was handed a counter tree it can read.
+func NewHost() Host needs os.Ambient {
+	Host{on: readable(), state: sync.NewRef(open{spans: []Span{}, stack: []int{}})}
+}
+
+func readable() bool needs os.Ambient {
+	let _ = hostRead() catch {
+	case Off, NoCounter:
+		return false
+	}
+	true
+}
+
+// NewTestHost is this host's Counters and Sampler under a test's ambient:
+// a test reads the counters and samples the programs it runs as a program
+// does.
+func NewTestHost() Host needs fstest.TestAmbient {
+	Host{on: readableInTest(), state: sync.NewRef(open{spans: []Span{}, stack: []int{}})}
+}
+
+func readableInTest() bool needs fstest.TestAmbient {
+	let _ = hostRead() catch {
+	case Off, NoCounter:
+		return false
+	}
+	true
+}
+
+func On(h Host) bool { h.on }
+
+func Read(h Host) Reading {
+	if !h.on {
+		return Reading{Instructions: uint64(0), CacheMisses: uint64(0)}
+	}
+	hostRead() catch {
+	case Off, NoCounter:
+		Reading{Instructions: uint64(0), CacheMisses: uint64(0)}
+	}
+}
+
+func Begin(h Host, name string) {
+	let now = h.Read()
+	h.state.Update(func(o open) open { begun(o, name, now) })
+}
+
+// End ends the innermost region; when it was the outermost one, the
+// spans are written to the regions file the measuring process named.
+func End(h Host) {
+	let now = h.Read()
+	let done = sync.Modify(h.state, func(o open) (option.Option[[]Span], open) { ended(o, now) })
+	match done {
+	case option.Some[[]Span] as s:
+		let path = hostRegionsPath()
+		if path != "" {
+			hostWriteRegions(path, Text(s.Value)) catch {
+			case Off:
+			}
+		}
+	case option.None:
+	}
+}
+
+func Spans(h Host) []Span { h.state.Get().spans }
+
+// Off is a counter tree that was not handed over or cannot be read.
+extern go ergo.local/prototype/runtime/v1/profile.ProfileOff type Off { Reason string }
+
+// NoCounter is an event the kernel would not open, or counted short (it
+// multiplexed it with other events).
+extern go ergo.local/prototype/runtime/v1/profile.ProfileNoCounter type NoCounter { Event string, Reason string }
+
+// NotOnThisOs is a host with no perf_event_open.
+extern go ergo.local/prototype/runtime/v1/profile.ProfileNotOnThisOs type NotOnThisOs { Os string }
+
+// Failed is a program that could not start: its path and the host's
+// reason.
+extern go ergo.local/prototype/runtime/v1/profile.ProfileFailed type Failed { Name string, Reason string }
+
+extern go ergo.local/prototype/runtime/v1/profile.ProfileRead func hostRead() Reading fails Off | NoCounter
+
+extern go ergo.local/prototype/runtime/v1/profile.ProfileRegionsPath func hostRegionsPath() string
+
+extern go ergo.local/prototype/runtime/v1/profile.ProfileWriteRegions func hostWriteRegions(path string, text string) fails Off

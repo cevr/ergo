@@ -23,6 +23,10 @@ type Store {
 	// Ids is the id of every object of the store.
 	Ids() []Id fails StoreFailed,
 
+	// Export writes data as the file name of the object, as a view's export
+	// (pprof) does, and is its path.
+	Export(id Id, name string, data []byte) string fails NoObject | StoreFailed,
+
 	// Usage is the objects and bytes of each kind of the class.
 	Usage() []StoreRow fails StoreFailed,
 
@@ -35,6 +39,10 @@ type Store {
 	// SegmentsReadBack: the segments appended to an object read back
 	// equal, in order, with no torn tail.
 	law SegmentsReadBack(header string, segs []Segment) { readBack(header, segs) },
+
+	// ExportIsUnderItsObject: an export's path names its object and ends
+	// in its name.
+	law ExportIsUnderItsObject(header string, data []byte) { exportUnder(header, data) },
 }
 
 // StoreFailed is a store the host would not read or write: the path and
@@ -132,6 +140,18 @@ func readBack(header string, segs []Segment) bool needs Store {
 	}
 	let n = before.Whole.Len()
 	r.Torn == None && r.Whole.Len() == n+segs.Len() && sameSegments(r.Whole.Slice(n, r.Whole.Len()), segs)
+}
+
+func exportUnder(header string, data []byte) bool needs Store {
+	let id = Store.Create(Recording, "export "+header) catch {
+	case StoreFailed:
+		return false
+	}
+	let path = Store.Export(id, "profile.pb.gz", data) catch {
+	case NoObject, StoreFailed:
+		return false
+	}
+	strings.Contains(path, string(id)) && strings.HasSuffix(path, "profile.pb.gz")
 }
 
 // Machine is the host the recorder runs on, as the host view reads it:
