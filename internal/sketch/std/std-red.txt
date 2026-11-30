@@ -10,7 +10,6 @@
 # A key that needs a line and has none is red; a listed key that passes, or
 # names nothing, is red until its line goes; a key that now fails in
 # another class than its line's is red. This list only shrinks.
-cmp *	internal error: eval: a bare value of int is not a record with no fields (Natural[int] as a value)	STDLAW-RED-CMP
 prelude Hashing.EqualIsReflexive	native skip: law Hashing.EqualIsReflexive runs where Hashing has a provider: none is in this package or its imports	STD-PRELUDE-NATIVE-RED
 prelude Hashing.EqualIsSymmetric	native skip: law Hashing.EqualIsSymmetric runs where Hashing has a provider: none is in this package or its imports	STD-PRELUDE-NATIVE-RED
 prelude Hashing.EqualIsTransitive	native skip: law Hashing.EqualIsTransitive runs where Hashing has a provider: none is in this package or its imports	STD-PRELUDE-NATIVE-RED
