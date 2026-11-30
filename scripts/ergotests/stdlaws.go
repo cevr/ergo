@@ -106,6 +106,10 @@ func (run *stdRun) recordLaw(pkg, law string, r eval.Result) string {
 	return key
 }
 
+// noVerdict is the class of a law no run gave a verdict: neither passed,
+// refuted, skipped nor cut short. It is never listed.
+const noVerdict = "no verdict"
+
 // redLine is a line of stdRedFile.
 type redLine struct{ class, why, id string }
 
@@ -125,13 +129,20 @@ func runStd(w io.Writer, root, ergo string) int {
 	inPlace, nativeOnly := sketchfront.StdTestPlan()
 	for _, pkg := range inPlace {
 		dir := filepath.Join(root, filepath.FromSlash(stdRoot), filepath.FromSlash(pkg))
-		rep, err := evaluate(dir)
+		p, rep, err := evaluatePkg(dir)
+		var lic []eval.Result
+		if err == nil {
+			// A rewrite law the property run leaves to the licence run has
+			// its verdict there.
+			lic, err = licenceResults(p)
+		}
 		if err != nil {
 			fmt.Fprintf(w, "red %s: %v\n", pkg, err)
 			run.failed[pkg+" *"] = errorClass(err.Error())
 			continue
 		}
-		for _, r := range rep.Results {
+		results := withLicences(rep.Results, lic)
+		for _, r := range results {
 			key := pkg + " " + r.Name
 			if law, ok := lawOf(r.Name); ok {
 				key = run.recordLaw(pkg, law, r)
@@ -219,12 +230,19 @@ func redProblems(bare []string, run stdRun, listed map[string]redLine) []string 
 		ran := ranInPlace(run.verdicts[key]) || ranNatively(run.native[key])
 		if _, failed := needs[key]; !ran && !failed {
 			needs[key] = "not run"
+			if len(run.verdicts[key]) == 0 && len(run.native[key]) == 0 {
+				needs[key] = noVerdict
+			}
 		}
 	}
 	var out []string
 	for _, key := range sortedKeys(needs) {
 		line, ok := listed[key]
 		switch {
+		case needs[key] == noVerdict:
+			// Neither run ran it nor refuted it: a runner defect, which no
+			// line may hide.
+			out = append(out, fmt.Sprintf("%s has no verdict: neither the in-place run nor the native run ran it or refuted it; give it a run (the runner drops it)", key))
 		case !ok:
 			out = append(out, fmt.Sprintf("%s is %s on its own source: make it pass, or list it in %s as \"%s\\t%s: why\\tREGISTER-ID\"", key, needs[key], stdRedFile, key, needs[key]))
 		case line.class != needs[key]:

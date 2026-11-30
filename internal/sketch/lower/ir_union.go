@@ -264,7 +264,7 @@ func (b *irBuilder) bareRecord(tn *check.TypeName, t check.Type, site syntax.Nod
 		return nil
 	}
 	td := b.l.typeDecl(tn, site)
-	if td.kind != kindRecord || len(td.fields) != 0 {
+	if td.kind != kindMachine && (td.kind != kindRecord || len(td.fields) != 0) {
 		return nil
 	}
 	return &irExpr{K: "zero", Pos: p, T: b.goType(t, site)}

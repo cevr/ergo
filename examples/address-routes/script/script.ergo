@@ -64,7 +64,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler {
 		break
 	}
 	let gone = queue.New[app.Go](64)
-	let p = actor.StartMachine(machines.Start(app.Router{}, start), 16, func(g app.Go) {
+	let p = actor.StartMachine(machines.Start(app.Router, start), 16, func(g app.Go) {
 		gone.Push(g) catch {
 		case queue.Closed:
 		}
@@ -141,7 +141,7 @@ law BackRestoresRoute(picks []int) {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
 		let gone = queue.New[app.Go](64)
-		let p = actor.StartMachine(machines.Start(app.Router{}, "/"), 16, func(g app.Go) {
+		let p = actor.StartMachine(machines.Start(app.Router, "/"), 16, func(g app.Go) {
 			gone.Push(g) catch {
 			case queue.Closed:
 			}

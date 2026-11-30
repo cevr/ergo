@@ -67,7 +67,7 @@ type Limiter machine[State, Signal] {
 // Drive runs the limiter with policy p over signals, and is what each
 // signal did: its emitted event, or Nothing.
 func Drive(p Policy, signals []Signal) []Event {
-	let m = machines.Start(Limiter{}, p)
+	let m = machines.Start(Limiter, p)
 	let mut s = machines.Initial(m)
 	let mut out = []Event{}
 	for sig in signals {

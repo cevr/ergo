@@ -461,9 +461,6 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 			if td.goError {
 				return b.goErrorLit(x, t, p) // ir_golib.go
 			}
-			if td.kind == kindMachine {
-				return b.machineLit(x, lit) // ir_machine.go
-			}
 			s, ok := tt.Underlying().(*check.Struct)
 			if !ok {
 				// A type defined over an array (kmeans' Point{}): with no

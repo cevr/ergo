@@ -273,7 +273,7 @@ type Pacer machine[Paces, time.Time] { initial: paceAt, step: paceStep, after: p
 
 func pacedOn(m time.Manual, n int) bool needs time.Clock | Scheduler {
 	let beats = 1 + ((n % 4) + 4) % 4
-	let a = actor.StartMachine(machines.Start(Pacer{}, time.Clock.Now()), 1, func(o Never) {})
+	let a = actor.StartMachine(machines.Start(Pacer, time.Clock.Now()), 1, func(o Never) {})
 	for _ in 0..beats {
 		time.Advance(m, Pace)
 	}
@@ -746,7 +746,7 @@ func stagedAgrees(acts []int, clock time.Manual) bool needs Scheduler {
 	for k in acts {
 		steps = steps.Append(stagedStepOf(k)).Append(testing.Settle)
 	}
-	let a = actor.StartMachine(stagedLife{}, 8, func(o int) {})
+	let a = actor.StartMachine(stagedLife, 8, func(o int) {})
 	let shows = testing.Play(actor.NewStage(a, clock), steps) catch {
 	case testing.Refused:
 		return false
@@ -769,7 +769,7 @@ test ActorActorStageAgreesWithFold(acts []int) {
 // stagedLife after the acts: two settles show one state, and a settled
 // stage shows it twice.
 func stagedSettled(acts []int, clock time.Manual) bool needs Scheduler {
-	let a = actor.StartMachine(stagedLife{}, 8, func(o int) {})
+	let a = actor.StartMachine(stagedLife, 8, func(o int) {})
 	let st = actor.NewStage(a, clock)
 	for k in acts {
 		match stagedStepOf(k) {
@@ -895,9 +895,9 @@ func exitsRan(signals []int, drain bool, durable bool) []int {
 	let log = exitLog{seen: sync.NewRef[[]int]([]int{})}
 	with context { Scheduler: time.NewManual(0), exitSeen: log } {
 		let a = if durable {
-			actor.StartDurable(machines.Start(exitCounter{}, 0), 1, func(o int) {}, func() Option[exitCount] { None }, func(prev exitCount, next exitCount, sig exitTick) {})
+			actor.StartDurable(machines.Start(exitCounter, 0), 1, func(o int) {}, func() Option[exitCount] { None }, func(prev exitCount, next exitCount, sig exitTick) {})
 		} else {
-			actor.StartMachine(machines.Start(exitCounter{}, 0), 1, func(o int) {})
+			actor.StartMachine(machines.Start(exitCounter, 0), 1, func(o int) {})
 		}
 		for e in signals {
 			a.Send(exitTick{K: e}) catch {

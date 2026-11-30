@@ -63,7 +63,7 @@ func Run(clock time.Manual, stats bool) int needs io.Console | io.Stdin | time.S
 		break
 	}
 	let gone = queue.New[[]explorer.Command](64)
-	let site = actor.StartMachine(machines.Start(explorer.Explorer{}, address), 16, func(cs []explorer.Command) {
+	let site = actor.StartMachine(machines.Start(explorer.Explorer, address), 16, func(cs []explorer.Command) {
 		gone.Push(cs) catch {
 		case queue.Closed:
 		}

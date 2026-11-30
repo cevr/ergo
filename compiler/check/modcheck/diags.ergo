@@ -196,6 +196,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	for g in diag.MachineTuples(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
+	for g in diag.Literals(d.K.Parsed) {
+		ds = ds.Append(g)
+	}
 	for g in rows.Rows(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}

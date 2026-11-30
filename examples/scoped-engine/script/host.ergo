@@ -88,7 +88,7 @@ func pick(n int, count int) int { ((n % count) + count) % count }
 // Stop while it is off) or is disabled (Compute without an engine) clicks
 // nothing.
 func PlayScreen[R](lines []Line, end duration, clock time.Manual, pool memory.Pool, show func(f Frame) needs R) fails actor.Stopped | ui.BadPatch needs R | time.Scheduler | engine.Engines {
-	let app = actor.StartMachine(engine.Panel{}, 4, func(n core.Never) {})
+	let app = actor.StartMachine(engine.Panel, 4, func(n core.Never) {})
 	played(app, pool, lines, end, clock, show) catch {
 	case err:
 		app.Stop()

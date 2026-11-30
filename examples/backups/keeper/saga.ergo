@@ -71,7 +71,7 @@ type Running { Backup string, At Stage }
 func Starts(e backup.Event, now int) option.Option[Running] {
 	match e {
 	case backup.Planned as p:
-		option.Some[Running]{Value: Running{Backup: p.Backup, At: machines.Initial(machines.Start(Keeper{}, Planning{Backup: p.Backup, At: now}))}}
+		option.Some[Running]{Value: Running{Backup: p.Backup, At: machines.Initial(machines.Start(Keeper, Planning{Backup: p.Backup, At: now}))}}
 	case backup.FileAdded, backup.Stored, backup.Verified, backup.Aborted:
 		option.None
 	}

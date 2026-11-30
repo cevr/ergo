@@ -14,7 +14,7 @@ type Line { At duration, Who string, Text string }
 // Fresh is both machines switched on at time 0, the forge with
 // slots.
 func Fresh(slots []forge.Slot) Both {
-	Both{Forge: machines.Initial(machines.Start(forge.Forge{}, slots)), Light: machines.Initial(light.Crossing{}), Tally: forge.Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, Now: 0s}
+	Both{Forge: machines.Initial(machines.Start(forge.Forge, slots)), Light: machines.Initial(light.Crossing), Tally: forge.Tally{In: 0, Spent: 0, Leftover: 0, Returned: 0}, Now: 0s}
 }
 
 // Show is the text of d as a script writes it: whole seconds as "12s",

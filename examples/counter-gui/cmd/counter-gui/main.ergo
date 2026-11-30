@@ -67,7 +67,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout {
 	}
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
 		let mut h = ui.NewTestHost(a, view.View, clock, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "counter-gui: \(b.Why)"}

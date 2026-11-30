@@ -288,7 +288,7 @@ law EachWorkloadWarnsItsPhase(seed int, steps int) {
 }
 
 func warnsItsPhase(seed int, steps int, m time.Manual) bool needs time.Scheduler {
-	let a = actor.StartMachine(Bench{}, 16, func(o core.Never) {})
+	let a = actor.StartMachine(Bench, 16, func(o core.Never) {})
 	let ok = hostFollows(a, seed, steps, m)
 	a.Stop()
 	ok

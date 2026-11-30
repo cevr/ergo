@@ -22,7 +22,7 @@ func run(trace []machines.Timed[Signal], end duration) Run {
 }
 
 func timed(trace []machines.Timed[Signal], end duration) Run needs time.Clock | time.Scheduler {
-	let m = machines.Start(Idler{}, Standard())
+	let m = machines.Start(Idler, Standard())
 	let o = machines.RunTimed(m, trace, end) catch {
 	case machines.Rejected:
 		return Run{Last: Suspended{P: Standard()}, Told: []Event{}}

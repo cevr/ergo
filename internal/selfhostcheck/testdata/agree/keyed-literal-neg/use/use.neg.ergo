@@ -1,0 +1,7 @@
+// Pair has two fields, so its literal names them (types.md, Structs 2).
+type Pair { First int, Second string }
+
+// Positional writes a two-field literal by position.
+func Positional() Pair { Pair{1, "one"} }
+
+func main() {}

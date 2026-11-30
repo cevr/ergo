@@ -29,7 +29,7 @@ import (
 //	func (X) Initial() S                // the initial value
 //	func (X) Step(s S, e E) Decision[S, O]
 //
-// X's values are ordinary values: `X{}` is bound, passed, returned and
+// X's values are ordinary values: `X` is bound, passed, returned and
 // stored like any record value. Initial returns the value the initializer
 // computed once. The initial value is checked as a package let is (in a
 // closed context: no failure, no capability), and it runs in the program's
@@ -55,7 +55,7 @@ import (
 // Initial and Step are Go methods of X, so they never collide with a
 // package function: a function on a machine never lowers to a Go method
 // (methodReceiver takes records only). The plan has no runner of its own:
-// a value X{} converts to the prelude Machine (ConvMachine, expr.go
+// a value X converts to the prelude Machine (ConvMachine, expr.go
 // convert: Initial from the plan, Step the step function's value), which
 // std machines folds, and the actor library will run.
 //

@@ -101,7 +101,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Clock | time.
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
-	let app = actor.StartMachine(watch.Stopwatch{}, 16, func(o core.Never) {})
+	let app = actor.StartMachine(watch.Stopwatch, 16, func(o core.Never) {})
 	let mut h = ui.NewTestHost(app, screen.Screen, clock, 64) catch {
 	case ui.BadPatch as p:
 		io.Console.Println("? the first screen is refused: \(p.Why)")

@@ -102,7 +102,7 @@ func permille(part uint64, whole uint64) int {
 	if whole == uint64(0) {
 		return 0
 	}
-	int((part * uint64(1000) + whole / uint64(2)) / whole)
+	int((part*uint64(1000) + whole/uint64(2)) / whole)
 }
 
 func hotRow(p Profile, h Hot, whole uint64) HotspotRow {

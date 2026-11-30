@@ -38,7 +38,7 @@ func Parse(line string) []Signal fails Unknown {
 // or a signal that fails is told and changes nothing; a signal the car
 // ignores prints nothing.
 func Drive() Stopped needs io.Console | io.Stdin {
-	let mut s = machines.Initial(Car{})
+	let mut s = machines.Initial(Car)
 	io.Console.Println(Describe(s))
 	for line in io.Stdin.Lines() {
 		let sigs = Parse(line) catch {

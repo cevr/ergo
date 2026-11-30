@@ -41,7 +41,7 @@ func Open(log domain.Log[Entry]) Model fails domain.Conflict | domain.Reused | d
 // it after the Model closed.
 func opened(log domain.Log[Entry]) (Model, DeskActor) fails domain.Conflict | domain.Reused | domain.Unkept needs Runner | time.Scheduler {
 	let s = Recovered(log)
-	let desk = try actor.StartDurable(Dispatch{}, 8, func(r domain.Receipt) {}, s.Recover, s.Save)
+	let desk = try actor.StartDurable(Dispatch, 8, func(r domain.Receipt) {}, s.Recover, s.Save)
 	(Model{desk: desk, log: log, board: NewProjection()}, desk)
 }
 

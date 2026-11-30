@@ -25,8 +25,8 @@ func keep[T](s Wait[T], e Tick) Decision[Wait[T], T] { Stay[Wait[T]]{Next: s} }
 type Keeper[T] machine[Wait[T], Tick] { initial: Idle, step: keep[T] }
 type IntPuller machine[Wait[int], Tick] { initial: Idle, step: pull(itself) }
 
-func asMachine() Machine[Wait[int], Tick, int, Broken, Feed] { IntPuller{} }
+func asMachine() Machine[Wait[int], Tick, int, Broken, Feed] { IntPuller }
 
-func kept() Machine[Wait[string], Tick, string] { Keeper[string]{} }
+func kept() Machine[Wait[string], Tick, string] { Keeper[string] }
 
 func main() {}

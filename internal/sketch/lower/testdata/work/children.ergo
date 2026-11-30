@@ -28,8 +28,8 @@ func routerWork(s Phase) Option[machines.Work[Nav, Scheduler]] {
 	match s {
 	case Open:
 		Some{machines.Work{Start: func(send entry func(e Nav)) needs Scheduler {
-			let a = actor.Child(send, machines.Start(Editor{}, "a"), 1, func(n int) Nav { Saved{N: n} })
-			let b = actor.Child(send, machines.Start(Editor{}, "b"), 1, func(n int) Nav { Saved{N: n} })
+			let a = actor.Child(send, machines.Start(Editor, "a"), 1, func(n int) Nav { Saved{N: n} })
+			let b = actor.Child(send, machines.Start(Editor, "b"), 1, func(n int) Nav { Saved{N: n} })
 			a.Send(Type) catch {
 			case actor.Stopped:
 			}
@@ -83,7 +83,7 @@ func closed(p Phase) bool {
 }
 
 func run() string fails actor.Stopped needs Scheduler {
-	let r = actor.StartMachine(Router{}, 4, func(o string) {})
+	let r = actor.StartMachine(Router, 4, func(o string) {})
 	try actor.WaitFor(r, saved)
 	try r.Send(Close)
 	let end = try actor.WaitFor(r, closed)

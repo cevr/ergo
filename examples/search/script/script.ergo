@@ -117,7 +117,7 @@ func Play(s Script, clock time.Manual) []string needs time.Scheduler | search.In
 	let since = func() duration { clock.Now().Sub(start) }
 	let states = queue.New[Event](64)
 	let told = queue.New[Event](64)
-	let a = actor.StartMachine(machines.Start(search.Finder{}, []search.Entry{}), 8, func(o search.Output) {
+	let a = actor.StartMachine(machines.Start(search.Finder, []search.Entry{}), 8, func(o search.Output) {
 		told.Push(Event{At: since(), Line: "! " + search.Said(o)}) catch {
 		case queue.Closed:
 		}

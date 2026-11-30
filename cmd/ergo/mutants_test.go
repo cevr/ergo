@@ -308,6 +308,56 @@ func TestMutantsRunnerUnranKillerIsUnjudged(t *testing.T) {
 	}
 }
 
+// TestMutantsRunnerJudgesByItsNamedKillers holds that a verdict rests on
+// the killer runs it counts: a row whose named law is red on the
+// unmutated tree is unjudged even when another test that reaches the row
+// passes on it (NB-6B-WASM r6: such rows were survived after 0 runs of
+// their law), and a killed row counts the run that killed it.
+//
+// Mutants it alone catches: mutants-red-named-killer-survives,
+// mutants-killer-runs-uncounted (cmd/ergo's ledger).
+func TestMutantsRunnerJudgesByItsNamedKillers(t *testing.T) {
+	t.Setenv("ERGO_CACHE", t.TempDir())
+	t.Setenv("ERGO_LAWCACHE", "")
+	dir := t.TempDir()
+	smokeWrite(t, dir, "ergo.mod", "module named\n")
+	smokeWrite(t, dir, "lib.ergo", `func Inc(x int) int {
+	x + 1
+}
+
+func Dec(x int) int {
+	x - 1
+}
+
+law DecIsBroken(x int) {
+	Dec(x) == x
+}
+
+test TestDecSmaller {
+	assert Dec(5) < 5
+}
+
+test TestIncTwo {
+	assert Inc(1) == 2
+}
+`)
+	smokeWrite(t, dir, "testdata/mutants.json", `{
+  "about": "named killer fixture",
+  "mutants": [
+    {"name": "m-red-named", "file": "lib.ergo", "decl": "Dec", "from": "x - 1", "to": "x - 2", "rule": "Dec takes one", "killers": [".:law:DecIsBroken"]},
+    {"name": "m-killed", "file": "lib.ergo", "decl": "Inc", "from": "x + 1", "to": "x + 2", "rule": "Inc adds one", "killers": [".:TestIncTwo"]}
+  ]
+}
+`)
+	rep, _ := runMutantsInProc(t, "--fresh", dir)
+	if v := verdictByName(t, rep, "m-red-named"); v.Status != mutantUnjudged || !strings.Contains(v.Detail, "DecIsBroken") {
+		t.Fatalf("a row whose named law is red at base must be unjudged, naming the law: got %+v", v)
+	}
+	if v := verdictByName(t, rep, "m-killed"); v.Status != mutantKilled || v.KillerRuns < 1 {
+		t.Fatalf("a killed row counts the run that killed it: got %+v", v)
+	}
+}
+
 func TestMutantsRunnerNativeMode(t *testing.T) {
 	t.Setenv("ERGO_CACHE", t.TempDir())
 	t.Setenv("ERGO_LAWCACHE", "")

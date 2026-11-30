@@ -850,7 +850,7 @@ func (w *refWalker) bareRecord(id *syntax.Ident) Type {
 	if w.tparams[id.Name] || w.local(id.Name) {
 		return nil
 	}
-	if tn, ok := w.c.typeObject(id.Name, w.c.cur).(*TypeName); ok && isZeroRecord(tn.Type) {
+	if tn, ok := w.c.typeObject(id.Name, w.c.cur).(*TypeName); ok && isBareValue(tn.Type) {
 		return tn.Type
 	}
 	return nil
