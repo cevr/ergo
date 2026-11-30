@@ -245,7 +245,7 @@ law ASpentBudgetIsTheStatus(seed int) {
 		memory.ExpRun{V: memory.ExpVersion(), Run: n, Segment: 1, Status: st, Value: 10.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 1.0, Description: "r", Learned: "l", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 5, Hooks: []memory.ExpHookNote{}, AtMs: int64(n)}
 	}
 	let one = []memory.ExpRecord{seg, run(1, memory.ExpKept)}
-	let two = one.Append(run(2, memory.ExpDiscarded{Reason: memory.ExpNotBetter})).Append(run(3, memory.ExpDiscarded{Reason: memory.ExpNoise}))
+	let two = one.Append(run(2, memory.ExpDiscarded{memory.ExpNotBetter})).Append(run(3, memory.ExpDiscarded{memory.ExpNoise}))
 	let spent = match Status(two, int64(100)) {
 	case BudgetSpent:
 		true

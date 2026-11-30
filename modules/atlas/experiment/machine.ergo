@@ -148,14 +148,14 @@ func expMeasure(w ExpWorld, m Measure, f expFaults) machines.Decision[ExpWorld, 
 		n.Discards = w.Discards + 1
 		n.Last = Discarded{Run: run, Reason: dis.Reason}
 		n.SawNoise = w.SawNoise || dis.Reason == memory.ExpNoise
-		memory.ExpDiscarded{Reason: dis.Reason}
+		memory.ExpDiscarded{dis.Reason}
 	case ChecksRed:
 		n.Last = ChecksFailed{run}
-		memory.ExpChecksFailed{Exit: 1}
+		memory.ExpChecksFailed{1}
 	case Confirm:
 		n.Discards = w.Discards + 1
 		n.Last = Discarded{Run: run, Reason: memory.ExpNoise}
-		memory.ExpDiscarded{Reason: memory.ExpNoise}
+		memory.ExpDiscarded{memory.ExpNoise}
 	}
 	n.Log = w.Log.Append(memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: seg, Description: "model", AtMs: int64(0)}).Append(expRun(run, seg, status, value, confirm, "learned"))
 	n.State = spentOr(n, n.Last)
@@ -181,7 +181,7 @@ func expStep(w ExpWorld, a ExpAct, f expFaults) machines.Decision[ExpWorld, stri
 			return machines.Ignore
 		}
 		let run = Fold(w.Log).NextRun
-		n.Log = w.Log.Append(expRun(run, w.Segment, memory.ExpCrashed{Exit: -1}, 0.0, option.None, RestartLearned()))
+		n.Log = w.Log.Append(expRun(run, w.Segment, memory.ExpCrashed{-1}, 0.0, option.None, RestartLearned()))
 		n.Open = false
 		n.Runs = w.Runs + 1
 		n.Last = Crashed{run}

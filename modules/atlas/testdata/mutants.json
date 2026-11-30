@@ -3881,7 +3881,7 @@
       "origin": "ATLAS-EXPERIMENT",
       "file": "modules/atlas/experiment/engine.ergo",
       "decl": "Settle",
-      "from": "Status: memory.ExpCrashed{Exit: -1}",
+      "from": "Status: memory.ExpCrashed{-1}",
       "to": "Status: memory.ExpKept",
       "rule": "A run a stopped engine left begun is settled as crashed with what was learned, never kept.",
       "killers": [

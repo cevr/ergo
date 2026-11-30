@@ -15,7 +15,7 @@ func removeFiles(dir string) fails unitrun.WorkspaceFailed needs fs.Files | fs.W
 		fs.Writes.Remove(dir + p) catch {
 		case fs.NotFound:
 		case fs.Denied, fs.Failed:
-			return unitrun.WorkspaceFailed{Reason: "cannot remove \(dir + p)"}
+			return unitrun.WorkspaceFailed{"cannot remove \(dir + p)"}
 		}
 	}
 }
@@ -42,7 +42,7 @@ func Restore(ws string, run int) fails unitrun.WorkspaceFailed needs fs.Files | 
 			fs.Writes.Remove(ws + p) catch {
 			case fs.NotFound:
 			case fs.Denied, fs.Failed:
-				return unitrun.WorkspaceFailed{Reason: "cannot remove \(ws + p)"}
+				return unitrun.WorkspaceFailed{"cannot remove \(ws + p)"}
 			}
 		}
 	}

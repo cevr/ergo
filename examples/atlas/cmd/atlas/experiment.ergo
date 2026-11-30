@@ -70,7 +70,7 @@ func runExperimentStep(e Env) fails os.Exit needs os.Ambient | io.Console | go.F
 	let ws = unitrun.TempWorkspacesIn(host, root+"/repo", root+"/work")
 	let clock = time.NewManual(e.Now() / int64(1000))
 	let eng = experiment.Engine{Store: e.Store, Unit: experimentUnit(), Hooks: experiment.Hooks{Before: "", After: ""}, SlotTtlMs: experimentSetup().SlotTtlMs}
-	let port = tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
+	let port = tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
 	with context { unitrun.Workspace: ws, fs.Files: host, fs.Writes: host, exec.Runner: exec.NewHost(), time.Clock: clock, tools.KernelPort: port } {
 		match rest[1] {
 		case "init":

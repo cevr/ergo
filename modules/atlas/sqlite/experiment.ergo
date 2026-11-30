@@ -17,24 +17,24 @@ func measureSlotsDDL() string {
 func decodeExpRecord(text string) memory.ExpRecord fails memory.StoreFailed {
 	json.Decode(json.Codec[memory.ExpRecord]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as e:
-		return memory.StoreFailed{Reason: "decode experiment_log: \(e.Reason)"}
+		return memory.StoreFailed{"decode experiment_log: \(e.Reason)"}
 	case WireMissingField as e:
-		return memory.StoreFailed{Reason: "decode experiment_log: missing \(e.Field)"}
+		return memory.StoreFailed{"decode experiment_log: missing \(e.Field)"}
 	case WireUnknownTag as e:
-		return memory.StoreFailed{Reason: "decode experiment_log: tag \(e.Tag)"}
+		return memory.StoreFailed{"decode experiment_log: tag \(e.Tag)"}
 	case WireWrongKind as e:
-		return memory.StoreFailed{Reason: "decode experiment_log: want \(e.Want)"}
+		return memory.StoreFailed{"decode experiment_log: want \(e.Want)"}
 	}
 }
 
 func decodeMeasureSlot(text string) memory.MeasureSlot fails memory.StoreFailed {
 	json.Decode(json.Codec[memory.MeasureSlot]{MaxBytes: 0, MaxDepth: 0}, text) catch {
 	case json.Malformed as e:
-		return memory.StoreFailed{Reason: "decode measure_slots: \(e.Reason)"}
+		return memory.StoreFailed{"decode measure_slots: \(e.Reason)"}
 	case WireMissingField as e:
-		return memory.StoreFailed{Reason: "decode measure_slots: missing \(e.Field)"}
+		return memory.StoreFailed{"decode measure_slots: missing \(e.Field)"}
 	case WireWrongKind as e:
-		return memory.StoreFailed{Reason: "decode measure_slots: want \(e.Want)"}
+		return memory.StoreFailed{"decode measure_slots: want \(e.Want)"}
 	}
 }
 

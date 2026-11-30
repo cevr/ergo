@@ -16,9 +16,9 @@ func TakeMeasuring(store memory.Store, host string, holder string, ref string, a
 	case memory.StoreFailed as f:
 		return f
 	case memory.InvalidInput as i:
-		return memory.StoreFailed{Reason: "\(i.Field): \(i.Reason)"}
+		return memory.StoreFailed{"\(i.Field): \(i.Reason)"}
 	case _:
-		return memory.StoreFailed{Reason: "the ledger refused the measuring slot of \(host)"}
+		return memory.StoreFailed{"the ledger refused the measuring slot of \(host)"}
 	}
 }
 
@@ -29,7 +29,7 @@ func GiveMeasuring(store memory.Store, host string, holder string, ref string, a
 	case memory.StoreFailed as f:
 		return f
 	case _:
-		return memory.StoreFailed{Reason: "the ledger refused to give back the measuring slot of \(host)"}
+		return memory.StoreFailed{"the ledger refused to give back the measuring slot of \(host)"}
 	}
 }
 

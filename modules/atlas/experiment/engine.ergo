@@ -218,7 +218,7 @@ func Settle(e Engine) bool fails LedgerFailed needs unitrun.Workspace | fs.Files
 			}
 		case option.None:
 		}
-		try appendRecord(e, memory.ExpRun{V: memory.ExpVersion(), Run: b.Value.Run, Segment: b.Value.Segment, Status: memory.ExpCrashed{Exit: -1}, Value: 0.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 0.0, Description: b.Value.Description, Learned: RestartLearned(), RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []memory.ExpHookNote{}, AtMs: at}, at)
+		try appendRecord(e, memory.ExpRun{V: memory.ExpVersion(), Run: b.Value.Run, Segment: b.Value.Segment, Status: memory.ExpCrashed{-1}, Value: 0.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 0.0, Description: b.Value.Description, Learned: RestartLearned(), RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []memory.ExpHookNote{}, AtMs: at}, at)
 		try giveSlot(e, v, at)
 		true
 	}
@@ -395,7 +395,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 	let base = memory.ExpRun{V: memory.ExpVersion(), Run: run, Segment: seg.Segment, Status: memory.ExpKept, Value: 0.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 0.0, Description: ask.Description, Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: ask.Tokens, Hooks: []memory.ExpHookNote{}, AtMs: start}
 	let mut rec = base
 	if measured.Exit != 0 {
-		rec = memory.ExpRun{..base, Status: memory.ExpCrashed{Exit: measured.Exit}, Learned: joinLearned(ask.Learned, "the measure exited \(measured.Exit): \(strings.TrimSpace(tail(measured.Stderr, 300)))")}
+		rec = memory.ExpRun{..base, Status: memory.ExpCrashed{measured.Exit}, Learned: joinLearned(ask.Learned, "the measure exited \(measured.Exit): \(strings.TrimSpace(tail(measured.Stderr, 300)))")}
 	} else {
 		let value = match MetricOf(measured.Stdout, seg.Metric) {
 		case option.Some[float64] as m:
@@ -437,7 +437,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		case Keep:
 			memory.ExpRun{..rated, Status: memory.ExpKept, Learned: ask.Learned}
 		case ChecksRed:
-			memory.ExpRun{..rated, Status: memory.ExpChecksFailed{Exit: checks.Exit}, Learned: joinLearned(ask.Learned, "checks exited \(checks.Exit)")}
+			memory.ExpRun{..rated, Status: memory.ExpChecksFailed{checks.Exit}, Learned: joinLearned(ask.Learned, "checks exited \(checks.Exit)")}
 		case Discard as dis:
 			let fact = match dis.Reason {
 			case memory.ExpNotBetter:
@@ -445,9 +445,9 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 			case memory.ExpNoise:
 				"noise: confidence \(num(rating.Confidence)) under bar \(num(seg.Bar)), confirm \(num(cval)) did not clear best \(num(best))"
 			}
-			memory.ExpRun{..rated, Status: memory.ExpDiscarded{Reason: dis.Reason}, Learned: joinLearned(ask.Learned, fact)}
+			memory.ExpRun{..rated, Status: memory.ExpDiscarded{dis.Reason}, Learned: joinLearned(ask.Learned, fact)}
 		case Confirm:
-			memory.ExpRun{..rated, Status: memory.ExpDiscarded{Reason: memory.ExpNoise}, Learned: joinLearned(ask.Learned, "noise: no confirming rerun")}
+			memory.ExpRun{..rated, Status: memory.ExpDiscarded{memory.ExpNoise}, Learned: joinLearned(ask.Learned, "noise: no confirming rerun")}
 		}
 	}
 	let fenceAt = NowMs()
@@ -510,7 +510,7 @@ func newTimedRig(outcomes Map[string, kernel.ScriptedOutcome], stepMs int) rig {
 		""
 	}
 	let clock = time.NewManual(int64(1764145200))
-	rig{mem: mem, ws: ws, bench: NewTimedBench(clock, stepMs), clock: clock, port: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(outcomes)}}
+	rig{mem: mem, ws: ws, bench: NewTimedBench(clock, stepMs), clock: clock, port: tools.ScriptedKernelPort{kernel.NewScriptedEngine(outcomes)}}
 }
 
 func lawSetup(b memory.ExpBudget) Setup {
@@ -695,7 +695,7 @@ law ARestartMidRunIsSettled(seed int) {
 		let log = try logOf(e)
 		let settled = match log[4] {
 		case memory.ExpRun as x:
-			x.Run == 2 && x.Status == memory.ExpCrashed{Exit: -1} && x.Learned == RestartLearned()
+			x.Run == 2 && x.Status == memory.ExpCrashed{-1} && x.Learned == RestartLearned()
 		case _:
 			false
 		}
