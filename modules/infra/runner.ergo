@@ -1,0 +1,158 @@
+// Elastic capacity as one small contract (wf10 FLEET-POOL, after
+// FLAME's FLAME.Backend): a Runner starts copies of one image, stops
+// them and lists them, by pool. A cloud is a provider of it, never a
+// requirement: infra/memory runs nothing, infra/local starts child
+// processes of the machine it runs on, and a cloud's provider lives in a
+// package named after the cloud. Only cmd/<name>/main.ergo chooses one.
+
+import option
+import slices
+
+// Pool names a pool of runners: 1 to 64 bytes.
+type Pool string where len(it) > 0 && len(it) <= 64
+
+// Launch is what one copy of the image is started with: its arguments
+// and its environment, which is all the environment it sees.
+type Launch { Args []string, Env Map[string, string] }
+
+// End is a runner of a pool that ended: its name, and whether Stop ended
+// it (false: it exited by itself).
+type End { Name string, Stopped bool }
+
+// Runner starts copies of the one image its provider was made with. A
+// runner's name is unique in its pool: a provider never gives one twice,
+// a name of an ended runner included.
+type Runner {
+	// Start starts a copy of the image with l in pool, and gives its name.
+	Start(pool Pool, l Launch) string fails Failed,
+	// Stop ends the runner name of pool and returns once it has ended. It
+	// is idempotent: a runner that has ended, or a name pool never had,
+	// is no failure, and nothing outside pool is touched.
+	Stop(pool Pool, name string) fails Failed,
+	// List is the runners of pool that have not ended, by name.
+	List(pool Pool) []string fails Failed,
+	// Ended is the runners of pool that ended since the last Ended, each
+	// reported once: by Stop, or by exiting.
+	Ended(pool Pool) []End fails Failed,
+
+	// A law proves nothing in a case whose call fails: the provider said
+	// it could not reach the runner.
+
+	// ListedUntilStopped: a started runner is listed, and after its Stop
+	// it is not.
+	law ListedUntilStopped(pool Pool, l Launch) {
+		let n = Start(pool, l) catch {
+		case Failed:
+			return true
+		}
+		let before = List(pool) catch {
+		case Failed:
+			return true
+		}
+		Stop(pool, n) catch {
+		case Failed:
+			return true
+		}
+		let after = List(pool) catch {
+		case Failed:
+			return true
+		}
+		slices.Contains(before, n) && !slices.Contains(after, n)
+	},
+	// StopIsIdempotent: a second Stop of a runner is no failure, and its
+	// end is reported once, as stopped.
+	law StopIsIdempotent(pool Pool, l Launch) {
+		let n = Start(pool, l) catch {
+		case Failed:
+			return true
+		}
+		Stop(pool, n) catch {
+		case Failed:
+			return true
+		}
+		Stop(pool, n) catch {
+		case Failed:
+			return false
+		}
+		let first = Ended(pool) catch {
+		case Failed:
+			return true
+		}
+		let again = Ended(pool) catch {
+		case Failed:
+			return true
+		}
+		let live = List(pool) catch {
+		case Failed:
+			return true
+		}
+		Reported(first, n) == option.Some[End]{Value: End{Name: n, Stopped: true}} && Reported(again, n) == option.None && !slices.Contains(live, n)
+	},
+	// NamesAreUniquePerPool: k runners started in one pool, one of them
+	// stopped before the next starts, have k names, and the live ones are
+	// listed.
+	law NamesAreUniquePerPool(pool Pool, l Launch, k int) {
+		let count = 2 + (k%3+3)%3
+		let mut names = []string{}
+		for i in 0..count {
+			let n = Start(pool, l) catch {
+			case Failed:
+				return true
+			}
+			if i == 0 {
+				Stop(pool, n) catch {
+				case Failed:
+					return true
+				}
+			}
+			if slices.Contains(names, n) {
+				return false
+			}
+			names = names.Append(n)
+		}
+		let live = List(pool) catch {
+		case Failed:
+			return true
+		}
+		live.Len() == count-1 && !slices.Contains(live, names[0])
+	},
+	// StopStaysInItsPool: a Stop in pool of other's runner's name, or of a
+	// name pool never had, leaves every runner of other running.
+	law StopStaysInItsPool(pool Pool, other Pool, l Launch) {
+		if pool == other {
+			return true
+		}
+		let theirs = Start(other, l) catch {
+		case Failed:
+			return true
+		}
+		Stop(pool, theirs) catch {
+		case Failed:
+			return true
+		}
+		Stop(pool, theirs+"-not-started") catch {
+		case Failed:
+			return true
+		}
+		let still = List(other) catch {
+		case Failed:
+			return true
+		}
+		let ended = Ended(other) catch {
+		case Failed:
+			return true
+		}
+		slices.Contains(still, theirs) && Reported(ended, theirs) == option.None
+	},
+}
+
+// Reported is the end of the runner name among ends, None when it is not
+// there.
+func Reported(ends []End, name string) option.Option[End] {
+	for e in ends {
+		if e.Name == name {
+			return option.Some[End]{Value: e}
+		}
+	}
+	option.None
+}

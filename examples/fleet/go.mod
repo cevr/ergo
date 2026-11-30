@@ -7,6 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/cevr/ergo/modules/aws v0.0.0
 	github.com/cevr/ergo/modules/fleet v0.0.0
+	github.com/cevr/ergo/modules/infra v0.0.0
 	github.com/cevr/ergo/modules/objstore v0.0.0
 	github.com/cevr/ergo/modules/sqlite v0.0.0
 )
@@ -27,6 +28,8 @@ require (
 replace github.com/cevr/ergo/modules/aws => ../../modules/aws
 
 replace github.com/cevr/ergo/modules/fleet => ../../modules/fleet
+
+replace github.com/cevr/ergo/modules/infra => ../../modules/infra
 
 replace github.com/cevr/ergo/modules/objstore => ../../modules/objstore
 
