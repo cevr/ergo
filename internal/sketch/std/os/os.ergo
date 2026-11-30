@@ -135,7 +135,86 @@ func Environ(h Host) Map[string, string] {
 	hostEnviron()
 }
 
-extern go ergo.local/prototype/runtime/v1.OSEnviron func hostEnviron() Map[string, string]
+func hostEnviron() Map[string, string] {
+	let mut env = Map[string, string]{}
+	for entry in hostEnvEntries() {
+		let mut eq = 0
+		for eq < entry.Len() && entry[eq] != byte('=') {
+			eq = eq + 1
+		}
+		if eq == 0 || eq == entry.Len() {
+			continue
+		}
+		let name = entry[0:eq]
+		if env.Get(name) == option.None {
+			env[name] = entry[eq+1 : entry.Len()]
+		}
+	}
+	env
+}
+
+// EnvironAgreesWithGo: the Map std builds from the entries is Go's
+// os.Environ map (a name's first entry, an entry with no '=' or an empty
+// name skipped), for this process's environment.
+law EnvironAgreesWithGo() {
+	let ours = hostEnviron()
+	let gos = goEnviron()
+	assert ours.Len() == gos.Len()
+	for k, v in gos {
+		assert ours.Get(k) == option.Some[string]{Value: v}
+	}
+	true
+}
+
+func hostGetwd() string fails NoWorkdir {
+	let (_, _, dotDev, dotIno, e) = rawStat(".")
+	if e != 0 {
+		return NoWorkdir{Message: "stat .: " + ErrnoText(e)}
+	}
+	let pwd = hostGetenv("PWD")
+	if pwd.Len() > 0 && pwd[0] == byte('/') {
+		let (_, _, dev, ino, pe) = rawStat(pwd)
+		if pe == 0 && dev == dotDev && ino == dotIno {
+			return pwd
+		}
+	}
+	let (dir, ge) = rawGetwd()
+	if ge != 0 {
+		return NoWorkdir{Message: "getwd: " + ErrnoText(ge)}
+	}
+	let (_, _, dev, ino, se) = rawStat(dir)
+	if se != 0 {
+		return NoWorkdir{Message: "stat " + dir + ": " + ErrnoText(se)}
+	}
+	if dev != dotDev || ino != dotIno {
+		return NoWorkdir{Message: "getwd: " + dir + " no longer names the working directory"}
+	}
+	dir
+}
+
+// GetwdAgreesWithGo: Getwd's body over the host primitives gives what
+// Go's binding gives in this process's working directory.
+law GetwdAgreesWithGo() {
+	getwdText(false) == getwdText(true)
+}
+
+func getwdText(goRoute bool) string {
+	let d = getwdOf(goRoute) catch {
+	case NoWorkdir as f:
+		return "NoWorkdir \(f.Message)"
+	}
+	"ok \(d)"
+}
+
+func getwdOf(goRoute bool) string fails NoWorkdir {
+	if goRoute { try goGetwd() } else { try hostGetwd() }
+}
+
+extern go ergo.local/prototype/runtime/v1.OSEnvEntries func hostEnvEntries() []string
+extern go ergo.local/prototype/runtime/v1.OSEnviron func goEnviron() Map[string, string]
+extern go ergo.local/prototype/runtime/v1.OSHostGetwd func rawGetwd() (string, int)
+extern go ergo.local/prototype/runtime/v1.FSHostStat func rawStat(path string) (int, int, int, int, int)
+extern go ergo.local/prototype/runtime/v1.OSGetwd func goGetwd() string fails NoWorkdir
 
 // Getwd is the host process's working directory, an absolute path (Go's
 // os.Getwd). It fails NoWorkdir when the host cannot name it.
@@ -147,6 +226,6 @@ func Getwd(h Host) string fails NoWorkdir {
 }
 
 extern go ergo.local/prototype/runtime/v1.OSArgs func hostArgs() []string
-extern go ergo.local/prototype/runtime/v1.OSGetwd func hostGetwd() string fails NoWorkdir
+
 extern go ergo.local/prototype/runtime/v1.OSHasEnv func hostHasEnv(key string) bool
 extern go ergo.local/prototype/runtime/v1.OSGetenv func hostGetenv(key string) string
