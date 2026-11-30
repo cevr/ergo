@@ -28,7 +28,7 @@ The program is a module of packages (`ergo.mod`: `module quiz`), in the Go layou
 
 ## What it shows
 
-- **A machine with an input (V4).** `type Picker machine[Quiz, Signal] { initial: Begin, step: Step }`, with `func Begin(set Set) Quiz`: the question set is the machine's input. `script.Run` starts it with `machines.Start(quiz.Picker{}, set)`, and the run test runs `machines.Run(machines.Start(Picker{}, Plants()), signals)`.
+- **A machine with an input (V4).** `type Picker machine[Quiz, Signal] { initial: Begin, step: Step }`, with `func Begin(set Set) Quiz`: the question set is the machine's input. `script.Run` starts it with `machines.Start(quiz.Picker, set)`, and the run test runs `machines.Run(machines.Start(Picker, Plants()), signals)`.
 - **Eventless steps as a pure settle (M48).** `Quiz = Calculating | Asking | Showing`. `Calculating` only decides what comes next. `Settle` runs those steps until the state is settled, and every `Enter` of the step goes through it, so a signal never sees `Calculating`. The type says so too: `Settle` returns `Settled = Asking | Showing`, a second union over two of the same variants, and every `match` on it has two arms. Each skip moves the next question on, so `Settle` ends after at most one step per question, with no step count to cap.
 - **History in the state.** The answers are a stack in the state. `Back` pops one and calculates again from its question, so `Back` needs no saved earlier states.
 - **Ordered guards and typed refusals.** `Step` fails `NoSuchChoice | NoMatch | NothingToUndo | NoQuestion | NotShowing | NoSuchItem`. `script.turn` catches each by name and tells it.

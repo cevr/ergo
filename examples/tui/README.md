@@ -34,7 +34,7 @@ The program is a module of packages (`ergo.mod`: `module tui`), in the Go layout
 
 ## What it shows
 
-- **A machine for the modes.** `type Picker machine[Mode, keys.Key] { initial: Start, step: Step }`: its input is the items, and the binary starts it with `machines.Start(picker.Picker{}, items)`. `Step` matches on `(Mode, Key)` and names every key in every mode, so a new key or mode stops the build until each pair is written. It uses five of the six decisions (it never emits): `Stay` (the cursor or the filter moves, the mode stays), `Enter` (the mode changes), `Ignore`, `Reject` (Enter on an empty list) and `Done` (a pick or a cancel).
+- **A machine for the modes.** `type Picker machine[Mode, keys.Key] { initial: Start, step: Step }`: its input is the items, and the binary starts it with `machines.Start(picker.Picker, items)`. `Step` matches on `(Mode, Key)` and names every key in every mode, so a new key or mode stops the build until each pair is written. It uses five of the six decisions (it never emits): `Stay` (the cursor or the filter moves, the mode stays), `Enter` (the mode changes), `Ignore`, `Reject` (Enter on an empty list) and `Done` (a pick or a cancel).
 - **Laws of the picker.** `CursorStaysOnTheList` (after any keys), `VisibleIsTheMatches`, `TypeThenDeleteIsNoChange`, `APickIsVisible` and `InterruptCancels` (in every mode).
 - **A key decoder with laws.** `RoundTrip` (the bytes of keys decode to the keys) and `DecodeTakesEveryText` (any bytes decode, and no `Char` is a control byte).
 - **A frame law.** `OneLineIsMarked`: one line in reverse video, the item under the cursor, and one line per visible item.
