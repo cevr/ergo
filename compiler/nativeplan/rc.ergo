@@ -618,8 +618,10 @@ law PlanRCPlansAnAddressOfAPlainSlot(k int) {
 
 // rcView is f as compiler/perceus plans it: a pinned slot is typed as an
 // integer, which it does not follow, and any op that names one but
-// AddrOf, a Zero of it (the target drops what it held first) and a
-// FieldGet from it (the target dups what it reads) is refused.
+// AddrOf, a Zero of it (the target drops what it held first), a FieldGet
+// from it (the target dups what it reads) and a RecordLit into it of
+// slots that are not pinned (the target drops what it held first; the
+// values move into its memory, as a FieldSet's) is refused.
 func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) nativeobj.Func fails NotLowered {
 	if pinned.Len() == 0 {
 		return f
@@ -641,6 +643,14 @@ func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) native
 			continue
 		case nativeobj.FieldGet as x:
 			if pinned.Get(x.Dst) == option.None {
+				continue
+			}
+		case nativeobj.RecordLit as x:
+			let mut vals = false
+			for v in x.Vals {
+				vals = vals || pinned.Get(v) != option.None
+			}
+			if !vals {
 				continue
 			}
 		case _:
@@ -797,9 +807,9 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 					rb.addrOf = rb.addrOf.Put(x.Dst, x.Of)
 				}
 			case _:
-			if usesRC(p, f, op) {
-				try rcOpFor(&rb, p, f, i, op)
-			}
+				if usesRC(p, f, op) {
+					try rcOpFor(&rb, p, f, i, op)
+				}
 			}
 		}
 	}

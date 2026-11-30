@@ -496,12 +496,12 @@ type fstate {
 	loopEnd        []int,
 	// named are the labels of the function's labeled blocks, by name: a
 	// goto's target, made at the first goto or block that names it.
-	named          Map[string, int],
-	forms          Map[string, string],
-	scope          int,
-	scopeEnds      bool,
-	raiseLbl       int,
-	boundary       bool,
+	named     Map[string, int],
+	forms     Map[string, string],
+	scope     int,
+	scopeEnds bool,
+	raiseLbl  int,
+	boundary  bool,
 }
 
 func refuse(st mut fstate, why string) nativeobj.Refused {
@@ -920,7 +920,7 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	if strings.HasPrefix(form, "convert:") {
 		return try convertPcall(st, form.Slice(8, form.Len()), id, dstSlots)
 	}
-	if form != "" {
+	if form != "" && form != "untask" {
 		return try scopePcall(st, form, id, dstSlots)
 	}
 	let ci = match (*st).callees.Get(key) {
@@ -929,7 +929,10 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	case option.None:
 		return refuse(st, "call of \(key), not exported by imported package")
 	}
-	let argNodes = try list(st, try word(st, id, 4))
+	let all = try list(st, try word(st, id, 4))
+	// "untask": the call passes the running task first, which the extern's
+	// C function does not take (nativelower taskForms).
+	let argNodes = if form == "untask" && all.Len() > 0 { all.Slice(1, all.Len()) } else { all }
 	try invokeCalleeWithDsts(st, key, ci, argNodes, dstSlots, wantResult, posOf(st, id))
 }
 
@@ -1731,9 +1734,29 @@ func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 		return refuse(st, "slice bounds must be integers")
 	}
 	let d = temp(st, srcT)
+	if sk == nativeobj.KString {
+		// A string's block is not shared by a part of it: the runtime
+		// copies the part (ergo_str_sub, Go's bounds defect first).
+		let it = try intT(st)
+		let mut bounds = []int{}
+		for b in []int{lo, hi} {
+			if (*st).slots[b] == it {
+				bounds = bounds.Append(b)
+			} else {
+				let w = temp(st, it)
+				emit(st, nativeobj.Convert{Dst: w, Src: b}, at)
+				bounds = bounds.Append(w)
+			}
+		}
+		emit(st, nativeobj.Call{Dsts: []int{d}, Target: StrSubSym, Args: []int{src, bounds[0], bounds[1]}}, at)
+		return d
+	}
 	emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: lo, Hi: hi}, at)
 	d
 }
+
+// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert).
+let StrSubSym = "ergo_str_sub"
 
 func appendExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
 	let at = posOf(st, id)
@@ -2608,6 +2631,16 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		let x = try word(st, id, 0)
 		let why = if kindName(st, x) == "const" {
 			try text(st, try word(st, x, 1))
+		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0)) + "." + try text(st, try word(st, x, 3))) == "unreachable" {
+			// runtime/v1's UnreachableAt(reason, at): its text, as Go's
+			// entry reports the defect (data.go, String).
+			let args = try list(st, try word(st, x, 4))
+			if args.Len() != 2 || kindName(st, args[0]) != "const" || kindName(st, args[1]) != "const" {
+				return refuse(st, "an unreachable defect of computed text")
+			}
+			let reason = try text(st, try word(st, args[0], 1))
+			let where = try text(st, try word(st, args[1], 1))
+			if where == "" { "unreachable: " + reason } else { "unreachable at " + where + ": " + reason }
 		} else {
 			let _ = try value(st, x)
 			"panic"

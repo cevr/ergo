@@ -80,7 +80,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		records = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
-	let (whole, head) = ir.ReadProgram(src.Text, "[" + strings.Join(extras, ",") + "]", extraSigs) catch {
+	let (whole, head) = ir.ReadProgram(src.Text, "["+strings.Join(extras, ",")+"]", extraSigs) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
@@ -136,8 +136,9 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	let (scopeRecs, scopeAliases) = scopeDecls(file, head)
 	records = records.Concat(scopeRecs)
 	aliases = aliases.Concat(scopeAliases)
-	let forms = scopeForms(file, head)
-	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
+	let es = if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) }
+	let forms = scopeForms(file, head).Concat(taskForms(file, head, es))
+	let imports = externImports(es)
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases, Forms: forms}
 	if !reach {
 		return (u, head)

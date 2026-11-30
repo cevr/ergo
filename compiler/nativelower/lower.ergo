@@ -517,6 +517,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.RecordLit as x:
 		let t = c.f.Slots[x.Dst]
+		if slices.Contains(c.pinned, x.Dst) {
+			// Frame memory owns what it holds (as for Zero): the references
+			// it held go before the values move in.
+			try dropSlot(a, o, c.p, c.f, c.fr, x.Dst)
+		}
 		let mut at = 0
 		for vs in x.Vals {
 			let n = c.fr.words[vs]
