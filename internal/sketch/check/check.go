@@ -450,6 +450,11 @@ type checker struct {
 	nodeOrder map[syntax.Node]int
 	// literals keeps isLiteral's answer for each operation it has seen.
 	literals map[syntax.Expr]bool
+	// prechecked holds an operator's checked operands while the call it
+	// resolves to is checked (opsontypes.go).
+	prechecked map[syntax.Expr]operand
+	// opCalls is the call each operator on a user type resolves to.
+	opCalls map[opCallKey]*syntax.CallExpr
 	// callee is the selector a call is about to check as its callee: only
 	// there does x.f reach a package function on x's type (196m rule 4).
 	callee *syntax.SelectorExpr

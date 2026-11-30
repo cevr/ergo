@@ -89,6 +89,9 @@ func (c *checker) record(x syntax.Expr, op operand) {
 // sites that pass one). The result may be fallible, a type or a package;
 // positions decide what they accept.
 func (c *checker) expr(x syntax.Expr, hint Type) operand {
+	if op, ok := c.prechecked[x]; ok {
+		return op // an operator's operand, checked once (opsontypes.go)
+	}
 	var op operand
 	if top := c.spineTop(x); top || c.covering() && c.cover.roots[x] != nil {
 		op = c.coveredExpr(x, hint, top) // a try in operand position (cover.go)

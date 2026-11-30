@@ -405,12 +405,18 @@ func (fc *funcCtx) exprOf(x syntax.Expr) operand {
 		fc.takeField(x)
 		return operand{val: fc.selector(x)}
 	case *syntax.BinaryExpr:
+		if call := fc.l.info.Operators[x]; call != nil {
+			return fc.expr(call) // an operator on a user type (check/opsontypes.go)
+		}
 		switch x.Op {
 		case syntax.QUO, syntax.REM, syntax.SHL, syntax.SHR:
 			return operand{val: fc.atSite(x, x.OpPos, fc.binary(x))}
 		}
 		return operand{val: fc.binary(x)}
 	case *syntax.UnaryExpr:
+		if call := fc.l.info.Operators[x]; call != nil {
+			return fc.expr(call) // an operator on a user type (check/opsontypes.go)
+		}
 		return operand{val: fc.unary(x)}
 	case *syntax.StarExpr:
 		return operand{val: fc.atSite(x, x.Pos(), "(*"+fc.value(x.X)+")")}

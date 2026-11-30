@@ -304,6 +304,13 @@ type Info struct {
 	// passed on, of x's type mut T, not a borrow of the parameter (types.md,
 	// Borrows 1). Every lowering passes x itself.
 	Relends map[*syntax.UnaryExpr]bool
+	// Operators is every operator on a user type, a binary or unary
+	// expression, with the call of the operation it resolves to (DRAFT,
+	// docs/spec/operators-on-types.md). Every lowering lowers the call.
+	Operators map[syntax.Expr]*syntax.CallExpr
+	// OperatorAssigns is every x op= y on a user type, with the plain
+	// assignment x = call that every lowering lowers in its place.
+	OperatorAssigns map[*syntax.AssignStmt]*syntax.AssignStmt
 	// Loops is every for-in.
 	Loops map[*syntax.RangeStmt]*Loop
 	// Withs is every with site.
@@ -561,29 +568,31 @@ type Initializer struct {
 
 func newInfo() *Info {
 	return &Info{
-		Types:          map[syntax.Expr]Type{},
-		Values:         map[syntax.Expr]constant.Value{},
-		Defs:           map[*syntax.Ident]Object{},
-		Uses:           map[*syntax.Ident]Object{},
-		Calls:          map[*syntax.CallExpr]*Call{},
-		Closes:         map[syntax.Node]*Close{},
-		Implicit:       map[syntax.Expr]Conversion{},
-		Spreads:        map[*syntax.CompositeLit][]Spread{},
-		ImplicitElems:  map[syntax.Expr][]Conversion{},
-		Patterns:       map[syntax.Expr]*Pattern{},
-		Matches:        map[syntax.Node]*Match{},
-		Tails:          map[syntax.Stmt]Type{},
-		Literals:       map[syntax.Node]*Signature{},
-		ValueCaptures:  map[syntax.Node][]*Var{},
-		LocalFrames:    map[*syntax.FuncLit]bool{},
-		Relends:        map[*syntax.UnaryExpr]bool{},
-		Loops:          map[*syntax.RangeStmt]*Loop{},
-		Withs:          map[*syntax.CallExpr]*With{},
-		ContextValues:  map[syntax.Expr]*With{},
-		Footprints:     map[syntax.Node]Footprint{},
-		Reads:          map[syntax.Node][]ReadSet{},
-		Instances:      map[syntax.Expr]*Instance{},
-		MachineEntries: map[*TypeName]*MachineEntries{},
+		Types:           map[syntax.Expr]Type{},
+		Values:          map[syntax.Expr]constant.Value{},
+		Defs:            map[*syntax.Ident]Object{},
+		Uses:            map[*syntax.Ident]Object{},
+		Calls:           map[*syntax.CallExpr]*Call{},
+		Closes:          map[syntax.Node]*Close{},
+		Implicit:        map[syntax.Expr]Conversion{},
+		Spreads:         map[*syntax.CompositeLit][]Spread{},
+		ImplicitElems:   map[syntax.Expr][]Conversion{},
+		Patterns:        map[syntax.Expr]*Pattern{},
+		Matches:         map[syntax.Node]*Match{},
+		Tails:           map[syntax.Stmt]Type{},
+		Literals:        map[syntax.Node]*Signature{},
+		ValueCaptures:   map[syntax.Node][]*Var{},
+		LocalFrames:     map[*syntax.FuncLit]bool{},
+		Relends:         map[*syntax.UnaryExpr]bool{},
+		Operators:       map[syntax.Expr]*syntax.CallExpr{},
+		OperatorAssigns: map[*syntax.AssignStmt]*syntax.AssignStmt{},
+		Loops:           map[*syntax.RangeStmt]*Loop{},
+		Withs:           map[*syntax.CallExpr]*With{},
+		ContextValues:   map[syntax.Expr]*With{},
+		Footprints:      map[syntax.Node]Footprint{},
+		Reads:           map[syntax.Node][]ReadSet{},
+		Instances:       map[syntax.Expr]*Instance{},
+		MachineEntries:  map[*TypeName]*MachineEntries{},
 
 		ReturnedValues: map[syntax.Expr]bool{},
 		TryCovers:      map[syntax.Expr]*syntax.TryExpr{},

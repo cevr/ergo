@@ -184,6 +184,23 @@ func canonicalize(u Unit) *canonical {
 		})
 	}
 	for p := range c.sourced {
+		// An operator on a user type is lowered as the call the checker
+		// made for it, in the operator's file (check/opsontypes.go).
+		for _, call := range p.Info.Operators {
+			// The left operand is a source node; the operator may be one
+			// the checker made (x op= y).
+			sel := call.Fun.(*syntax.SelectorExpr)
+			if i, ok := c.nodeSrc[sel.X]; ok {
+				c.nodeSrc[call] = i
+				c.nodeSrc[sel] = i
+				c.nodeSrc[sel.Sel] = i
+			}
+		}
+		for s, m := range p.Info.OperatorAssigns {
+			if i, ok := c.nodeSrc[s]; ok {
+				c.nodeSrc[m] = i
+			}
+		}
 		admissionNodes(p, func(law, n syntax.Node) {
 			if i, ok := c.nodeSrc[law]; ok {
 				c.nodeSrc[n] = i

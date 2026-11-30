@@ -444,6 +444,9 @@ func (c *checker) assignStmt(s *syntax.AssignStmt) {
 	}
 	op := c.binary(bin, nil)
 	op.expr = r
+	if call := c.pkg.Info.Operators[bin]; call != nil && !op.invalid() && !c.operatorAssign(s, call) {
+		return
+	}
 	if !op.invalid() {
 		c.assign(&op, lop.typ, "assignment")
 	}

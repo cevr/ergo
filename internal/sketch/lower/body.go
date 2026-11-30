@@ -514,6 +514,9 @@ func (fc *funcCtx) declare(v *check.Var) string {
 // first, then the value (Go's two-phase assignment); an op-assignment reads
 // its target before the value.
 func (fc *funcCtx) assign(s *syntax.AssignStmt) {
+	if m := fc.l.info.OperatorAssigns[s]; m != nil {
+		s = m // x op= y on a user type is x = the operation's call (check/opsontypes.go)
+	}
 	if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 		unreachable(s, ruleParser, "an assignment of several values")
 	}

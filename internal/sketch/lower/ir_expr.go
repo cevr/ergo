@@ -272,6 +272,9 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 		}
 		irNo("name that is not a local")
 	case *syntax.BinaryExpr:
+		if call := b.l.info.Operators[x]; call != nil {
+			return b.expr(call) // an operator on a user type (check/opsontypes.go)
+		}
 		if e := b.binaryOther(x, p); e != nil { // ir_equal.go
 			return e
 		}
@@ -279,6 +282,9 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 		b.operator(op, b.l.info.Types[x.X], x)
 		return b.binaryOf(x, op) // ir_order.go: operands in order
 	case *syntax.UnaryExpr:
+		if call := b.l.info.Operators[x]; call != nil {
+			return b.expr(call) // an operator on a user type (check/opsontypes.go)
+		}
 		op := x.Op.String()
 		switch op {
 		case "!", "-", "+", "^":

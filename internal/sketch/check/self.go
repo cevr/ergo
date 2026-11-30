@@ -520,7 +520,15 @@ func CopyInfo(base *Info, root syntax.Node, read func(Type) Type) (*Info, string
 		return v
 	}
 	why := ""
-	syntax.Inspect(root, func(n syntax.Node) bool {
+	var visit func(n syntax.Node) bool
+	visit = func(n syntax.Node) bool {
+		// An operator on a user type is its call (opsontypes.go).
+		if x, ok := n.(syntax.Expr); ok && base.Operators[x] != nil {
+			syntax.Inspect(base.Operators[x], visit)
+		}
+		if s, ok := n.(*syntax.AssignStmt); ok && base.OperatorAssigns[s] != nil {
+			syntax.Inspect(base.OperatorAssigns[s], visit)
+		}
 		if why != "" {
 			return false
 		}
@@ -634,7 +642,8 @@ func CopyInfo(base *Info, root syntax.Node, read func(Type) Type) (*Info, string
 		}
 		out.Calls[x] = &next
 		return true
-	})
+	}
+	syntax.Inspect(root, visit)
 	return &out, why
 }
 

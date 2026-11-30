@@ -421,6 +421,9 @@ func (b *irBuilder) stmt(s syntax.Stmt) []*irStmt {
 		}
 		return out
 	case *syntax.AssignStmt:
+		if m := b.l.info.OperatorAssigns[s]; m != nil {
+			s = m // x op= y on a user type is x = the operation's call (check/opsontypes.go)
+		}
 		if len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 			irNo("assignment form several")
 		}

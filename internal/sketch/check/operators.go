@@ -179,6 +179,9 @@ func (c *checker) unary(x *syntax.UnaryExpr, hint Type) operand {
 			return bad(x)
 		}
 	case syntax.SUB, syntax.ADD:
+		if !signable(t) && !everyTerm(t, signable) && c.userOperand(t) {
+			return c.userOperator(x, x.Op, op, operand{}, hint) // opsontypes.go
+		}
 		if !signable(t) && !everyTerm(t, signable) {
 			c.errorf(x, CodeType, "operator %s is not defined on %s", x.Op, t)
 			return bad(x)
@@ -268,6 +271,9 @@ func (c *checker) binary(x *syntax.BinaryExpr, hint Type) operand {
 		// as a union is (D-C3; q47); it has no other operator.
 		c.errorf(x, CodeType, "a row value has no operator %s: return it, match it, catch it, compare it or assign it to a union that lists its types (rows.md, Catch 7)", x.Op)
 		return bad(x)
+	}
+	if !isComparison(x.Op) && x.Op != syntax.LAND && x.Op != syntax.LOR && (c.userOperand(l.typ) || c.userOperand(r.typ)) {
+		return c.userOperator(x, x.Op, l, r, hint) // opsontypes.go
 	}
 	if !c.matchTypes(x, &l, &r) {
 		return bad(x)
