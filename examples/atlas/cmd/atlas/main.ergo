@@ -270,9 +270,15 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	case option.None:
 		"scripts/lanework/lanework.sh"
 	}
+	let lanes = match process.Getenv("ATLAS_LANES") {
+	case option.Some[string] as v:
+		v.Value
+	case option.None:
+		""
+	}
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
-	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
+	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(unitEnv(process.Environ())), Now: nowFn, Lanework: lanework, Lanes: lanes, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
 	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
@@ -361,4 +367,17 @@ func restartDrillCommand() Command {
 			try runRestartDrill(e.Process, e.Store, e.Parsed)
 		},
 	}
+}
+
+// unitEnv is the environment a unit's checks and its lane script run with: PATH, and what a build or a lane needs to find its caches and its home (HOME, TMPDIR, XDG_RUNTIME_DIR, GOCACHE, GOMODCACHE, GOTOOLCHAIN, GOMAXPROCS), when set; never a key.
+func unitEnv(env Map[string, string]) Map[string, string] {
+	let mut out = exec.PathOf(env)
+	for _, k in []string{"HOME", "TMPDIR", "XDG_RUNTIME_DIR", "GOCACHE", "GOMODCACHE", "GOTOOLCHAIN", "GOMAXPROCS"} {
+		match env.Get(k) {
+		case option.Some[string] as v:
+			out[k] = v.Value
+		case option.None:
+		}
+	}
+	out
 }

@@ -22,10 +22,11 @@
 //     and its reply), or the answer is no answer of this call. The
 //     operation may have run.
 //
-// Link is the wire. It has an unexported operation, so only this package
-// provides it: Loopback (in memory, the provider of the laws) and HTTP
-// (to a cell's owner through the fleet's bucket: the record names the
-// owner, route.Publish its address).
+// Link is the wire, a contract any package provides and its law holds:
+// Loopback (in memory, the provider of the laws) and HTTP (to a cell's
+// owner through the fleet's bucket: the record names the owner,
+// route.Publish its address) here, and the framed TCP link of
+// modules/fleet/tcp.
 
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
@@ -61,38 +62,43 @@ func Prepare(cell owner.Cell, text string) Call { Call{cell: cell, text: text} }
 type Carried = Answered{Text string} | NotSent{Reason string} | Lost{Reason string}
 
 // Link carries a call's text to the owner of its cell and its answer back.
-// It has an unexported operation, so only this package provides it, and a
-// call reaches the wire only through Send, which consumes it.
+// A caller reaches it through Send, which consumes its Call; the rest is
+// the law every provider passes, so no provider sends a call again on its
+// own.
 //
 // What Send needs of a provider, its law: a carry delivers its text at
 // most once (a retry inside a carry would run an operation the caller
 // called once, twice), and the answer is the one for this carry. The law
 // runs under the contexts of tests.ergo: Loopback, whose handler answers
 // each delivery with the count of deliveries, under each Fault; and HTTP
-// over a bucket in which no node owns the cell.
+// over a bucket in which no node owns the cell, and at an owner whose
+// address accepts nothing (NotSent) or that closes after reading the call
+// (Lost); and under each provider's own contexts (modules/fleet/tcp).
 type Link {
-	carry(cell owner.Cell, text string) Carried,
-	sealed(),
+	Carry(cell owner.Cell, text string) Carried,
 
 	// CarriesOnce: a carry that is answered ran the handler once, and its
 	// answer is this carry's; one that was not sent, or was lost, is so
 	// again.
-	law CarriesOnce(text string) { carriesOnce(text) },
+	law CarriesOnce(text string) { CarriedOnce(text) },
 }
 
-func carriesOnce(text string) bool needs Link {
-	match Link.carry("c", text) {
+// CarriedOnce is the body of the law CarriesOnce, for a provider whose
+// delivery path runs only where its context build serves a live peer
+// (modules/fleet/tcp).
+func CarriedOnce(text string) bool needs Link {
+	match Link.Carry("c", text) {
 	case Answered as a:
-		a.Text == "1 "+text && Link.carry("c", text) == Answered{Text: "2 " + text}
+		a.Text == "1 "+text && Link.Carry("c", text) == Answered{Text: "2 " + text}
 	case NotSent:
-		match Link.carry("c", text) {
+		match Link.Carry("c", text) {
 		case NotSent:
 			true
 		case Answered, Lost:
 			false
 		}
 	case Lost:
-		match Link.carry("c", text) {
+		match Link.Carry("c", text) {
 		case Lost:
 			true
 		case Answered, NotSent:
@@ -106,7 +112,7 @@ func Send(c own Call, link Link) string fails PeerUnreachable | OutcomeUnknown {
 	let cell = c.cell
 	let text = c.text
 	c.Close()
-	match link.carry(cell, text) {
+	match link.Carry(cell, text) {
 	case Answered as a:
 		a.Text
 	case NotSent as n:
@@ -128,9 +134,7 @@ type Loopback { fault Fault, handle func(text string) string } implements Link
 // NewLoopback is the Link to handle under fault.
 func NewLoopback(fault Fault, handle own func(text string) string) Loopback { Loopback{fault: fault, handle: handle} }
 
-func sealed(_ Loopback) {}
-
-func carry(l Loopback, cell owner.Cell, text string) Carried {
+func Carry(l Loopback, cell owner.Cell, text string) Carried {
 	match l.fault {
 	case Delivered:
 		Answered{Text: l.handle(text)}
@@ -156,12 +160,10 @@ func NewHTTP(store objstore.Store) HTTP fails http.InvalidClient | http.InvalidL
 	HTTP{net: try http.NewNet(http.AnyOrigin, limits, http.NoRedirects), store: store, routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})}
 }
 
-func sealed(_ HTTP) {}
-
-// carry posts the call to the cached address of cell's owner; a call that
+// Carry posts the call to the cached address of cell's owner; a call that
 // was not sent there reads the record again, as the owner may have moved,
 // and posts it to the address found.
-func carry(p HTTP, cell owner.Cell, text string) Carried {
+func Carry(p HTTP, cell owner.Cell, text string) Carried {
 	let body = hex.Encode(string(cell)) + " " + text
 	match p.routes.Get().Get(cell) {
 	case option.Some{addr}:
@@ -175,7 +177,7 @@ func carry(p HTTP, cell owner.Cell, text string) Carried {
 		}
 	case option.None:
 	}
-	let addr = resolve(p, cell) catch {
+	let addr = Resolve(p.store, cell) catch {
 	case NotSent as n:
 		return n
 	}
@@ -188,9 +190,10 @@ func carry(p HTTP, cell owner.Cell, text string) Carried {
 	c
 }
 
-// resolve is the published address of the node the record of cell names.
-func resolve(p HTTP, cell owner.Cell) string fails NotSent {
-	let stamped = with context { owner.Ownership: bucket.New(p.store) } {
+// Resolve is the address published in store by the node the record of
+// cell names: NotSent when no node owns cell or the bucket cannot be read.
+func Resolve(store objstore.Store, cell owner.Cell) string fails NotSent {
+	let stamped = with context { owner.Ownership: bucket.New(store) } {
 		owner.Ownership.Record(cell) catch {
 		case objstore.Unavailable as u:
 			return NotSent{Reason: "the bucket is unavailable: " + u.Reason}
@@ -200,7 +203,7 @@ func resolve(p HTTP, cell owner.Cell) string fails NotSent {
 	case owner.Absent:
 		NotSent{Reason: "no node owns " + string(cell)}
 	case owner.Present as x:
-		route.Address(p.store, x.Record.Owner) catch {
+		route.Address(store, x.Record.Owner) catch {
 		case objstore.NotFound, objstore.Unavailable:
 			return NotSent{Reason: "\(x.Record.Owner) published no address"}
 		}

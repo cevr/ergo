@@ -526,6 +526,9 @@ func decideQuestionCmd(s State, env Envelope) []Event fails Refusal {
 		if q.Status != QuestionOpen {
 			return InvalidTransition{From: QuestionStatusName(q.Status), Action: "answer_question"}
 		}
+		if IsOwnerHeader(q.Header) && env.Actor != OwnerRole() {
+			return InvalidInput{Field: "actor", Reason: "only the owner answers \(string(cmd.ID)); \(env.Actor) may not"}
+		}
 		let req = match s.Requests.Get(cmd.ID) {
 		case option.None:
 			return NotFound{Entity: "request", Target: string(cmd.ID)}

@@ -94,6 +94,7 @@ func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []ch
 				Span    struct {
 					Line   int `json:"line"`
 					Column int `json:"column"`
+					Length int `json:"length"`
 				} `json:"span"`
 			} `json:"diagnostics"`
 		}
@@ -105,7 +106,7 @@ func goProgramLines(t *testing.T, ctx context.Context, ergo, target string) []ch
 		}
 		dir := strings.TrimPrefix(doc.Source.URI, "file://")
 		for _, d := range doc.Diagnostics {
-			l := checkLine{File: rel(goFile(dir, root, d.File)), Line: d.Span.Line, Col: d.Span.Column, Code: d.Code, Message: d.Message}
+			l := checkLine{File: rel(goFile(dir, root, d.File)), Line: d.Span.Line, Col: d.Span.Column, Len: d.Span.Length, Code: d.Code, Message: d.Message}
 			if !seen[l.String()] {
 				seen[l.String()] = true
 				out = append(out, l)

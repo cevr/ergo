@@ -1,6 +1,7 @@
 import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
+import compiler/check/lowerfacts
 import compiler/check/types
 import compiler/contentmap
 import compiler/driver
@@ -13,14 +14,14 @@ import slices
 import strings
 
 // Finding is one diagnostic of a check: its code, its file as the check
-// displays it (relative to the working folder), its line and column, and
-// its text.
-type Finding { Code string, File string, Line int, Column int, Message string }
+// displays it (relative to the working folder), its line and column, the
+// length in bytes of its span, and its text.
+type Finding { Code string, File string, Line int, Column int, Length int, Message string }
 
 // Report is a check's result: whether it checked with no diagnostic, the
 // checked packages, the scheduler's wave count, the revision of the
 // sources it read and its diagnostics in file and position order.
-type Report { Checked bool, Packages []string, WaveCount uint32, Revision string, Diagnostics []Finding }
+type Report { Checked bool, Packages []string, WaveCount uint32, Revision string, Diagnostics []Finding, Facts []string }
 
 // Check is `ergo check` in workDir of store, the packages driver.Discover
 // found, reading std from stdDir ("" reads none): those packages, in the
@@ -31,6 +32,17 @@ type Report { Checked bool, Packages []string, WaveCount uint32, Revision string
 // and diagnosed by every pass (Diags). strict and environ key the
 // revision's actions; threads binds on up to that many tasks.
 func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	try checkWith(store, workDir, stdDir, strict, environ, threads, false)
+}
+
+// CheckFacts is Check with each checked package's facts for the lowering
+// in Facts: a line of lowerfacts.Lines after its package's folder as the
+// check displays it.
+func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
+}
+
+func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let graph = try driver.CollectImportGraph(store)
 	let sched = try driver.ScheduleWaves(graph)
 	let mut pkgNames = []string{}
@@ -72,7 +84,7 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 			actionFiles = actionFiles.Append(driver.FileDigest{Path: filepath.Base(fp), ContentDigest: fDigest})
 			let parsed = syntax.Parse(src)
 			if parsed.Failed {
-				findings = findings.Append(Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Message: parsed.Message})
+				findings = findings.Append(Finding{Code: parsed.Code, File: disp, Line: parsed.Line, Column: parsed.Column, Length: parsed.Length, Message: parsed.Message})
 			}
 			bFiles = bFiles.Append(bind.File{Name: disp, Parsed: parsed})
 		}
@@ -99,9 +111,10 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 	}
 	let rev = report.Revision(revBuilder)
 	if findings.Len() > 0 {
-		return Report{Checked: false, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sortFindings(findings)}
+		return Report{Checked: false, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sortFindings(findings), Facts: []string{}}
 	}
 	let checkedEnd = units.Len()
+	let mut facts = []string{}
 	let mut known = Map[string, bool]{}
 	for u in units {
 		known[u.Path] = true
@@ -131,6 +144,12 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 			continue
 		}
 		let typed = load.TypeAt(prog, i)
+		if withFacts && typed.K.Files.Len() > 0 {
+			let dir = filepath.Dir(typed.K.Files[0].Name)
+			for l in lowerfacts.Lines(typed.S, typed.K, lowerfacts.Of(typed.S, typed.K, typed.T)) {
+				facts = facts.Append(dir + " " + l)
+			}
+		}
 		let mut miss = []string{}
 		for imp in bind.Imports(typed.K.Files) {
 			if !isSome(known.Get(imp)) {
@@ -145,11 +164,11 @@ func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, en
 		for g in Diags(typed, x, miss, deps) {
 			let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { units[ui].Path }
 			let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
-			findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Message: g.Message})
+			findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
 		}
 	}
 	let sorted = sortFindings(findings)
-	Report{Checked: sorted.Len() == 0, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted}
+	Report{Checked: sorted.Len() == 0, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: facts}
 }
 
 func isSome[T](o option.Option[T]) bool {

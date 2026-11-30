@@ -140,6 +140,7 @@ type AskUserAsyncArgs {
 	Prompt     string,
 	Assumption string,
 	Options    []string,
+	To         string,
 }
 
 // JobArgs holds parsed arguments for durable background jobs routed via DelivererWakes.
@@ -284,6 +285,7 @@ func askUserAsyncToolSpec() llm.ToolSpec {
 		jsonschema.Prop{Key: "question", Schema: jsonschema.String()},
 		jsonschema.Prop{Key: "assumption", Schema: jsonschema.String()},
 		jsonschema.Prop{Key: "options", Schema: jsonschema.Array(jsonschema.String())},
+		jsonschema.Prop{Key: "to", Schema: jsonschema.String()},
 	}, []string{"question", "assumption"})
 }
 
@@ -542,6 +544,7 @@ func parseAskUserAsyncArgs(m Map[string, json.Value]) ParsedToolCall fails ToolE
 		Prompt:     prompt,
 		Assumption: try reqStringField(m, "ask_user_async", "assumption"),
 		Options:    try optStringListField(m, "ask_user_async", "options"),
+		To:         try optStringField(m, "ask_user_async", "to", "orchestrator"),
 	}}
 }
 

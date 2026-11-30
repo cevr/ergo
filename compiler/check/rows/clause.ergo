@@ -131,39 +131,9 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 	out
 }
 
-// spanLen is the length of a report from at to end (check.go report): a
-// span stays on its first line, cut before a comment that ends that line
-// and before the blanks in front of it, so `try e catch { //want` is
-// underlined at `try e catch {`.
-func spanLen(p syntax.Parsed, at int, end int) int {
-	let src = syntax.SourceOf(p)
-	let mut n = if end > at { end - at } else { 0 }
-	let mut nl = -1
-	for i in at..at+n {
-		if i < src.Len() && src[i] == '\n' {
-			nl = i - at
-			break
-		}
-	}
-	if nl < 0 {
-		return n
-	}
-	n = nl
-	let c = syntax.CommentsOf(p)
-	for i in 0..syntax.NumComments(c) {
-		let cs = syntax.CommentStart(c, syntax.CommentAt(c, i))
-		if cs > at {
-			if cs < at+n {
-				n = cs - at
-			}
-			break
-		}
-	}
-	for n > 0 && (src[at+n-1] == ' ' || src[at+n-1] == '\t') {
-		n = n - 1
-	}
-	n
-}
+// spanLen is the length of a report from at to end (diag.FirstLine), so
+// `try e catch { //want` is underlined at `try e catch {`.
+func spanLen(p syntax.Parsed, at int, end int) int { diag.FirstLine(p, at, end-at) }
 
 // rowText is a row as a message writes it, in braces (typeops.go rowText).
 func unhandled(s store.Store, names types.Names, file int, at int, length int, errs []dense.ID[store.TKey]) diag.Diag {

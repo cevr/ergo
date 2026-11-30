@@ -129,6 +129,12 @@ type binder {
 	inner  dense.Col[dense.Str, uint32],
 	innerO dense.Col[dense.Str, uint32],
 	body   Body,
+	// imps is the Ergo imports of the package's files, file by file;
+	// impFrom[f] is where file f's start (a file's own import of a name
+	// is the one its selectors read, as another file may import
+	// another package by the same name).
+	imps    []fileImp,
+	impFrom []int,
 	// depth counts the declarations the walk is inside: a let at depth 0
 	// is a package-level let, whose names are the store's.
 	depth int,
@@ -262,12 +268,7 @@ func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) 
 	if n.over || innerOf(*b, n) > 0 {
 		return
 	}
-	let imp = match store.ScopeOf(b.s, n.id) {
-	case option.Some{Value: d}:
-		store.ImportOf(b.s, d)
-	case option.None:
-		0
-	}
+	let imp = fileImport(*b, n.id)
 	if imp == 0 || imp > b.deps.Len() {
 		return
 	}
@@ -396,10 +397,53 @@ func split(n int, pieces int) []span {
 	out
 }
 
+// fileImp is an import of file: the name it binds and its place in the
+// import list plus one.
+type fileImp { file int, name dense.ID[dense.Str], imp int }
+
+// importsByFile is the Ergo imports of s's declarations, grouped by file
+// (Collect declares them in file order), and where each of n files'
+// start.
+func importsByFile(s store.Store, n int) ([]fileImp, []int) {
+	let mut out = []fileImp{}
+	for i in 0..store.NumDecls(s) {
+		let d = store.DeclAt(s, i)
+		let imp = store.ImportOf(s, d)
+		if imp > 0 {
+			let row = store.DeclOf(s, d)
+			out = out.Append(fileImp{file: int(row.File), name: row.Name, imp: imp})
+		}
+	}
+	let mut from = []int{}
+	let mut j = 0
+	for f in 0..n+1 {
+		for j < out.Len() && out[j].file < f {
+			j = j + 1
+		}
+		from = from.Append(j)
+	}
+	(out, from)
+}
+
+// fileImport is the import file binds to the name n (its place plus one),
+// 0 when it binds none.
+func fileImport(b binder, n dense.ID[dense.Str]) int {
+	if b.file+1 >= b.impFrom.Len() {
+		return 0
+	}
+	for i in b.impFrom[b.file]..b.impFrom[b.file+1] {
+		if b.imps[i].name == n {
+			return b.imps[i].imp
+		}
+	}
+	0
+}
+
 // bodyOf binds the top-level rows from..to of tops: one body task. It
 // reads s, ps and files and writes only its Body.
 func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
-	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, depth: 0}
+	let (imps, impFrom) = importsByFile(s, files.Len())
+	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0}
 	for i in from..to {
 		let t = tops[i]
 		// A file's tree is set once per file: a bound tree is a copy.
