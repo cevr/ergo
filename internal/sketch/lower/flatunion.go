@@ -1166,8 +1166,30 @@ func (l *lowerer) flatDecl(b interface{ WriteString(string) (int, error) }, td *
 			param, slot = "v", ", "+slotName(k)+": v"
 		}
 		b.WriteString("func (" + self + ") " + ofName(k) + "(" + param + " " + tc.goType(v) + ") " + self + " { return " + self + "{tag: " + strconv.Itoa(tag) + slot + "} }\n")
+		keys, elems := []string{"tag"}, []*irExpr{headTag(tag)}
+		if fu.slot[k] {
+			keys, elems = append(keys, slotName(k)), append(elems, &irExpr{K: "local", I: 1})
+		}
+		l.headFlatMethod(td.name+"."+ofName(k), self, keys, elems)
 	}
 	l.variantNamer(b, td, fu, tc, self)
+}
+
+// headTag is the IR of a flat union's tag constant.
+func headTag(tag int) *irExpr { return &irExpr{K: "const", T: "uint8", V: strconv.Itoa(tag)} }
+
+// headFlatMethod gives the IR file's head the body of a flat union's of or
+// as method (name, as the head signs it): return a literal of type t with
+// keys set to elems, over the method's locals (the receiver 0, the
+// variant 1). The IR has no body of these methods, which the Go text
+// writes; a reader of the IR alone (compiler/nativelower) lowers them as
+// any function, with no rule of its own for the union's layout.
+func (l *lowerer) headFlatMethod(name, t string, keys []string, elems []*irExpr) {
+	if l.ir == nil {
+		return
+	}
+	f := irFunc{Name: name, Body: []*irStmt{{K: "ret", X: &irExpr{K: "lit", T: t, Elems: elems, Keys: keys}}}}
+	l.ir.head.bodies = append(l.ir.head.bodies, f)
 }
 
 // variantNamer writes the union's ErgoVariant, in either form.
@@ -1233,6 +1255,19 @@ func (l *lowerer) sharedDecl(b interface{ WriteString(string) (int, error) }, td
 		b.WriteString("func (" + self + ") " + ofName(k) + "(" + param + " " + vt + ") " + self + " { return " + self + "{" + strings.Join(append([]string{"tag: " + strconv.Itoa(tag)}, into...), ", ") + "} }\n")
 		if len(fields) > 0 {
 			b.WriteString("func (u " + self + ") " + asName(k) + "() " + vt + " { return " + vt + "{" + strings.Join(from, ", ") + "} }\n")
+		}
+		ofKeys, ofElems := []string{"tag"}, []*irExpr{headTag(tag)}
+		var asKeys []string
+		var asElems []*irExpr
+		for i, fd := range fields {
+			sn := sharedName(fu.fieldSlot[k][i])
+			fn := vd.fieldName[fd.Name]
+			ofKeys, ofElems = append(ofKeys, sn), append(ofElems, &irExpr{K: "field", Name: fn, X: &irExpr{K: "local", I: 1}})
+			asKeys, asElems = append(asKeys, fn), append(asElems, &irExpr{K: "field", Name: sn, X: &irExpr{K: "local"}})
+		}
+		l.headFlatMethod(td.name+"."+ofName(k), self, ofKeys, ofElems)
+		if len(fields) > 0 {
+			l.headFlatMethod(td.name+"."+asName(k), vt, asKeys, asElems)
 		}
 	}
 	b.WriteString("\n")
