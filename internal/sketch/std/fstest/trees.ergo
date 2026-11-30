@@ -59,6 +59,23 @@ law WalkVisitsEachOnce(paths []string) {
 	}
 }
 
+// IsDirOnlyForDirectories: IsDir is true at each directory of the tree,
+// false at each of its files and at a path the tree does not hold.
+law IsDirOnlyForDirectories(paths []string) {
+	let m = grown(paths)
+	with context { fs.Files: m } {
+		let mut ok = fs.IsDir(".") && !fs.IsDir("/nonexistent/isdir-probe")
+		for p in paths {
+			let info = m.Stat(p) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			ok = ok && fs.IsDir(p) == info.Dir && fs.IsDir(filepath.Dir(p))
+		}
+		ok
+	}
+}
+
 // RemoveAllTouchesOnlyPath: RemoveAll of a path of the tree leaves
 // nothing at or below it and every other path of the tree where it was.
 law RemoveAllTouchesOnlyPath(paths []string, pick int) {

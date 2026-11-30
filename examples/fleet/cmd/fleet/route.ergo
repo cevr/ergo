@@ -209,15 +209,6 @@ func dbDoneOr(a dbAnswer) fails os.Exit {
 	}
 }
 
-func epochOf(h owner.Holder, cell owner.Cell) int {
-	match h.Cells.Get(cell) {
-	case option.Some{x}:
-		x.Epoch
-	case option.None:
-		0
-	}
-}
-
 // applyHeld is the owner's steps on a request, with the write lock held:
 // route.Admit, then for a fresh one a commit to the cell's open database
 // at the cell's epoch, its pages shipped by route.Settle (put, reread,
@@ -239,7 +230,7 @@ func applyHeld(n ingress, s route.Serving, cell owner.Cell, id string, idem bool
 	case route.Dup as d:
 		(route.Serving{..s, H: h}, route.Took{By: h.Name, Epoch: d.Epoch, Deduped: true})
 	case route.Fresh:
-		let epoch = epochOf(h, cell)
+		let epoch = owner.EpochOf(h, cell)
 		let w = match try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbCommit{Cell: cell, Epoch: epoch, Id: id, Reply: r} }) {
 		case dbWrote as x:
 			x.W
@@ -270,7 +261,7 @@ func applyHeld(n ingress, s route.Serving, cell owner.Cell, id string, idem bool
 // install makes base the database of cell at its epoch, open, with its
 // schema when the cell is new; the write lock is held.
 func install(n ingress, s route.Serving, cell owner.Cell, base owner.State) route.Serving fails os.Exit needs owner.Ownership | time.Clock {
-	let epoch = epochOf(s.H, cell)
+	let epoch = owner.EpochOf(s.H, cell)
 	try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbInstall{Cell: cell, Epoch: epoch, Base: base, Reply: r} }))
 	if base.Pages.Size == 0 {
 		let (s2, _) = try applyHeld(n, s, cell, "schema", false)
