@@ -166,6 +166,7 @@ func (l *lowerer) goVarGetter(o *check.Var, path string, raw bool, site syntax.N
 	default:
 		goType = tc.goType(o.Type)
 		val = "(" + goType + ")(" + goName + ")"
+		l.headRead(name, path+"."+o.Name)
 	}
 	l.gen.WriteString("func " + name + "() " + goType + " {\n\treturn " + val + "\n}\n\n")
 	return name
