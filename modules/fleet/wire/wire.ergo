@@ -1,0 +1,531 @@
+// Package wire is the binary form of the derived codec's events (the
+// prelude's Writer and Reader), the payload of a remote call
+// (FLEET-REMOTE-FRAMED r2). The compiler derives each type's encode and
+// decode, so nothing reflects at run time. A Names table, which the fleet
+// client's generator writes from the operation type (the request,
+// outcome, reply and failure variants and their fields), turns each tag
+// and key it holds into one byte; a name outside it is written out.
+//
+// The form: one version byte (Version), then the value's events. Each
+// event is one byte, some with a payload:
+//
+//	0x00 null, 0x01 false, 0x02 true
+//	0x03 int (zigzag varint), 0x04 uint (varint)
+//	0x05 float (its shortest exact spelling), 0x06 string, 0x07 number
+//	     spelling, 0x0c tag, 0x0d key: a varint
+//	     length and the bytes
+//	0x08 list (varint count), 0x09 end of list, 0x0a object, 0x0b end
+//	0x40|i the tag Names[i], 0x80|i the key Names[i] (i < 64)
+//	0xc0|v the int v, 0 to 63
+//
+// Versioning: a payload whose version byte is not Version fails Decode
+// with Malformed, so the owner runs nothing and answers it unreadable
+// (the caller's NotSent). Two builds with different versions cannot call
+// each other; additive change is FLEET-WIRE-COMPAT's.
+//
+// Decode reads within its input only: a length is checked against the
+// bytes left before it is read, and a payload cut short, one with bytes
+// after its value, or one of no value fails Malformed.
+
+import codec
+import json
+import strconv
+import strings
+import utf8
+
+// Version is this build's payload version.
+let Version = 1
+
+// Names are the tags and keys a payload writes as one byte each, at
+// most 64 of each kind: the same table at both ends.
+type Names { list []string }
+
+// NewNames is the table of names, in order; past 64 the rest are written
+// out.
+func NewNames(names []string) Names { Names{list: names} }
+
+func indexOf(n Names, s string) int {
+	for i, x in n.list {
+		if i >= 64 {
+			return -1
+		}
+		if x == s {
+			return i
+		}
+	}
+	-1
+}
+
+// Malformed is a payload that is no value of the type: another version,
+// cut short, with bytes after its value, or with events of another shape.
+type Malformed { Reason string }
+
+// Out is a payload being written: the prelude's Writer events.
+type Out {
+	..codec.Writer,
+	mut finish(hint int) string,
+}
+
+type out { buf []byte, names Names } implements Out
+
+extern go append func appendString(out []byte, s string) []byte
+
+extern go append func appendByte[T](out []T, b T) []T
+
+func put(o mut out, b int) { o.buf = appendByte(o.buf, byte(b)) }
+
+func putVarint(o mut out, n uint64) {
+	let mut v = n
+	for v >= 128 {
+		o.buf = appendByte(o.buf, byte(v&127|128))
+		v = v >> 7
+	}
+	o.buf = appendByte(o.buf, byte(v))
+}
+
+func putText(o mut out, code int, s string) {
+	put(o, code)
+	putVarint(o, uint64(s.Len()))
+	o.buf = appendString(o.buf, s)
+}
+
+func Null(o mut out)                { put(o, 0) }
+func Number(o mut out, text string) { putText(o, 7, text) }
+
+func Bool(o mut out, b bool) {
+	if b {
+		put(o, 2)
+	} else {
+		put(o, 1)
+	}
+}
+
+func Int(o mut out, n int64) {
+	if n >= 0 && n < 64 {
+		put(o, 192+int(n))
+		return
+	}
+	put(o, 3)
+	putVarint(o, uint64(n<<1)^uint64(n>>63))
+}
+
+func Uint(o mut out, n uint64) {
+	put(o, 4)
+	putVarint(o, n)
+}
+
+func Float(o mut out, f float64) { putText(o, 5, strconv.FormatFloat(f, byte(103), -1)) }
+
+func String(o mut out, s string)      { putText(o, 6, s) }
+func StringBytes(o mut out, b []byte) { putText(o, 6, utf8.String(b)) }
+
+func BeginList(o mut out, n int) {
+	put(o, 8)
+	putVarint(o, uint64(n))
+}
+
+func EndList(o mut out)            { put(o, 9) }
+func BeginObject(o mut out, n int) { put(o, 10) }
+func EndObject(o mut out)          { put(o, 11) }
+
+func Tag(o mut out, name string) {
+	let i = indexOf(o.names, name)
+	if i >= 0 {
+		put(o, 64+i)
+	} else {
+		putText(o, 12, name)
+	}
+}
+
+func Key(o mut out, k string) {
+	let i = indexOf(o.names, k)
+	if i >= 0 {
+		put(o, 128+i)
+	} else {
+		putText(o, 13, k)
+	}
+}
+
+func finish(o mut out, hint int) string {
+	let s = strings.FromBytes(o.buf)
+	o.buf = strings.Give(o.buf, hint)
+	s
+}
+
+// Encode is v's payload under names.
+func Encode[T wire](names Names, v T) string needs wired[T] {
+	let hint = strings.Hint[out, T]()
+	let mut b = strings.Borrow(hint)
+	b = appendByte(b, byte(Version))
+	let o Out = out{buf: b, names: names}
+	codec.Encode(v, o)
+	o.finish(hint)
+}
+
+// In is a payload being read: the prelude's Reader events, and whether
+// the read went past its input.
+type In {
+	..codec.Reader,
+	mut whole() bool,
+}
+
+// input reads s from at; broken is set by a read past the end or a byte
+// that starts no event, so the decode that seemed to end fails.
+type input { s string, at int, names Names, broken bool } implements In
+
+// code is the next event's byte, or -1 at the end of the input.
+func code(r mut input) int { if r.at < r.s.Len() { int(r.s[r.at]) } else { -1 } }
+
+func varint(r mut input) uint64 {
+	let mut v uint64 = 0
+	let mut shift uint64 = 0
+	for {
+		if r.at >= r.s.Len() || shift > 63 {
+			r.broken = true
+			return 0
+		}
+		let b = int(r.s[r.at])
+		r.at = r.at + 1
+		v = v | uint64(b&127)<<shift
+		if b < 128 {
+			return v
+		}
+		shift = shift + 7
+	}
+}
+
+// text reads a length and that many bytes: a length past the input is
+// broken, and nothing is read.
+func text(r mut input) string {
+	let n = varint(r)
+	if r.broken || n > uint64(r.s.Len()-r.at) {
+		r.broken = true
+		return ""
+	}
+	let from = r.at
+	r.at = r.at + int(n)
+	r.s.Slice(from, r.at)
+}
+
+func name(r mut input, i int) string {
+	if i < r.names.list.Len() && i < 64 {
+		return r.names.list[i]
+	}
+	r.broken = true
+	""
+}
+
+func wrong(r mut input, want string) WireWrongKind { WireWrongKind{Path: Path(r), Want: want} }
+
+func Path(r mut input) string { "byte \(r.at)" }
+
+func TakeNull(r mut input) bool {
+	if code(r) == 0 {
+		r.at = r.at + 1
+		return true
+	}
+	false
+}
+
+func Peek(r mut input) WireKind {
+	let c = code(r)
+	if c == 0 {
+		return WireNull
+	}
+	if c == 1 || c == 2 {
+		return WireBool
+	}
+	if c >= 3 && c <= 5 || c == 7 || c >= 192 {
+		return WireNumber
+	}
+	if c == 6 || c == 12 || c >= 64 && c < 128 {
+		return WireString
+	}
+	if c == 8 {
+		return WireList
+	}
+	if c == 10 {
+		return WireObject
+	}
+	WireEnd
+}
+
+func Number(r mut input) string fails WireWrongKind {
+	let c = code(r)
+	if c == 7 {
+		r.at = r.at + 1
+		return text(r)
+	}
+	if c == 3 || c == 4 || c >= 192 {
+		return "\(try r.Int())"
+	}
+	return wrong(r, "number")
+}
+
+func Bool(r mut input) bool fails WireWrongKind {
+	let c = code(r)
+	if c != 1 && c != 2 {
+		return wrong(r, "bool")
+	}
+	r.at = r.at + 1
+	c == 2
+}
+
+func Int(r mut input) int64 fails WireWrongKind {
+	let c = code(r)
+	if c >= 192 {
+		r.at = r.at + 1
+		return int64(c - 192)
+	}
+	if c == 3 {
+		r.at = r.at + 1
+		let z = varint(r)
+		return int64(z>>1) ^ -int64(z&1)
+	}
+	if c == 4 {
+		r.at = r.at + 1
+		let u = varint(r)
+		if u > 9223372036854775807 {
+			return wrong(r, "int")
+		}
+		return int64(u)
+	}
+	return wrong(r, "int")
+}
+
+func Uint(r mut input) uint64 fails WireWrongKind {
+	let c = code(r)
+	if c == 4 {
+		r.at = r.at + 1
+		return varint(r)
+	}
+	let n = try r.Int()
+	if n < 0 {
+		return wrong(r, "uint")
+	}
+	uint64(n)
+}
+
+func Float(r mut input) float64 fails WireWrongKind {
+	let c = code(r)
+	if c != 5 {
+		return float64(try r.Int())
+	}
+	r.at = r.at + 1
+	let t = text(r)
+	if r.broken {
+		return 0.0
+	}
+	strconv.ParseFloat(t) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return wrong(r, "float")
+	}
+}
+
+func String(r mut input) string fails WireWrongKind {
+	let c = code(r)
+	if c == 6 || c == 12 {
+		r.at = r.at + 1
+		return text(r)
+	}
+	if c >= 64 && c < 128 {
+		r.at = r.at + 1
+		return name(r, c-64)
+	}
+	return wrong(r, "string")
+}
+
+extern go append func appendText(into []byte, s string) []byte
+
+func StringBytes(r mut input, into []byte) []byte fails WireWrongKind { appendText(into, try r.String()) }
+
+func BeginList(r mut input) fails WireWrongKind {
+	if code(r) != 8 {
+		return wrong(r, "list")
+	}
+	r.at = r.at + 1
+	let _ = varint(r)
+}
+
+func BeginObject(r mut input) fails WireWrongKind {
+	if code(r) != 10 {
+		return wrong(r, "object")
+	}
+	r.at = r.at + 1
+}
+
+func Tag(r mut input) string fails WireMissingField {
+	let c = code(r)
+	if c == 12 {
+		r.at = r.at + 1
+		return text(r)
+	}
+	if c >= 64 && c < 128 {
+		r.at = r.at + 1
+		return name(r, c-64)
+	}
+	return WireMissingField{Path: Path(r), Field: "_tag"}
+}
+
+// More is whether a value or key comes before the end of the list or
+// object; the input's end is no end of either, so it is broken.
+func More(r mut input) bool {
+	let c = code(r)
+	if c < 0 {
+		r.broken = true
+		return false
+	}
+	c != 9 && c != 11
+}
+
+func Key(r mut input) string {
+	let c = code(r)
+	if c == 12 || c >= 64 && c < 128 {
+		return "_tag"
+	}
+	if c == 13 {
+		r.at = r.at + 1
+		return text(r)
+	}
+	if c >= 128 && c < 192 {
+		r.at = r.at + 1
+		return name(r, c-128)
+	}
+	r.broken = true
+	r.at = r.at + 1
+	""
+}
+
+// Skip passes over the next value, with every value inside it.
+func Skip(r mut input) {
+	let mut open = 0
+	for {
+		let c = code(r)
+		if c < 0 {
+			r.broken = true
+			return
+		}
+		r.at = r.at + 1
+		if c == 3 || c == 4 || c == 8 {
+			let _ = varint(r)
+		} else if c >= 5 && c <= 7 || c == 12 || c == 13 {
+			let _ = text(r)
+		}
+		if c == 8 || c == 10 {
+			open = open + 1
+		} else if c == 9 || c == 11 {
+			open = open - 1
+		}
+		if r.broken || open <= 0 && c != 12 && c != 13 && (c < 64 || c >= 192) {
+			return
+		}
+	}
+}
+
+// End closes the list or object; the input's end or another event is
+// broken.
+func End(r mut input) {
+	let c = code(r)
+	if c != 9 && c != 11 {
+		r.broken = true
+		return
+	}
+	r.at = r.at + 1
+}
+
+func whole(r mut input) bool { !r.broken && r.at == r.s.Len() }
+
+// Decode is the value of type T the payload s holds under names.
+func Decode[T wire](names Names, s string) T fails Malformed needs wired[T] {
+	if s.Len() == 0 || int(s[0]) != Version {
+		return Malformed{Reason: "not a payload of version \(Version)"}
+	}
+	let r In = input{s: s, at: 1, names: names, broken: false}
+	let v = codec.Decode[T](r) catch {
+	case _:
+		return Malformed{Reason: "no value of its type at \(r.Path())"}
+	}
+	if !r.whole() {
+		return Malformed{Reason: "cut short, or bytes after its value, at \(r.Path())"}
+	}
+	v
+}
+
+// The laws' values: a record, a union with a variant of no fields, the
+// numbers at both ends, text, a list, an Option and a Map, with names the
+// table holds and names it does not.
+type sampleUp { Host string, Port int, Load float64, Tags []string, Big uint64, Small int8 }
+
+type sampleDown {}
+
+type sampleState = sampleUp | sampleDown
+
+type sample { Name string, States []sampleState, Spare Option[sampleUp], Meta Map[string, int], Flag bool }
+
+let sampleNames = NewNames([]string{"sampleUp", "sampleDown", "host", "port", "states", "name"})
+
+// RoundTrips: Decode after Encode is the value.
+law RoundTrips(v sample) {
+	let back = Decode[sample](sampleNames, Encode(sampleNames, v)) catch {
+	case Malformed:
+		return false
+	}
+	back == v
+}
+
+// AgreesWithJSON: the payload reads back what the derived JSON codec
+// reads back, for the same value.
+law AgreesWithJSON(v sample) {
+	let viaJSON = json.Decode(json.Codec[sample]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[sample]{MaxBytes: 0, MaxDepth: 0}, v)) catch {
+	case _:
+		return false
+	}
+	let viaWire = Decode[sample](sampleNames, Encode(sampleNames, v)) catch {
+	case Malformed:
+		return false
+	}
+	viaWire == viaJSON
+}
+
+// CutShortFails: every proper prefix of a payload fails Malformed.
+law CutShortFails(v sample, cut uint16) {
+	let s = Encode(sampleNames, v)
+	let n = int(cut) % s.Len()
+	let _ = Decode[sample](sampleNames, s.Slice(0, n)) catch {
+	case Malformed:
+		return true
+	}
+	false
+}
+
+// LongerFails: a payload with bytes after its value fails Malformed.
+law LongerFails(v sample, extra string) {
+	if extra == "" {
+		return true
+	}
+	let _ = Decode[sample](sampleNames, Encode(sampleNames, v)+extra) catch {
+	case Malformed:
+		return true
+	}
+	false
+}
+
+// OtherVersionFails: a payload of another version fails Malformed.
+law OtherVersionFails(v sample) {
+	let s = Encode(sampleNames, v)
+	let _ = Decode[sample](sampleNames, "\x02"+s.Slice(1, s.Len())) catch {
+	case Malformed:
+		return true
+	}
+	false
+}
+
+// AnyBytesEndTyped: any input after the version byte decodes or fails
+// Malformed: no read goes past it and none panics.
+law AnyBytesEndTyped(s string) {
+	let _ = Decode[sample](sampleNames, "\x01"+s) catch {
+	case Malformed:
+		return true
+	}
+	true
+}

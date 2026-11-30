@@ -4,6 +4,9 @@ import fleet/account
 import fleet/account/accountapi
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/remote
+import github.com/cevr/ergo/modules/fleet/wire
+
+let wireNames = wire.NewNames([]string{"Done", "Rejected", "DepositRequest", "DepositReply", "Negative", "BalanceRequest", "BalanceReply", "reply", "failure", "value", "e", "n"})
 
 // Client calls account.Account where it lives: in this process (Local) or at the
 // owner of a cell over a remote.Link (Remote). One call site,
@@ -17,13 +20,13 @@ func Local(inner account.Account) Client {
 }
 
 // Remote is the Client of the actor of cell, at its owner over link. A
-// call is the request's JSON, consumed by its send (remote.Send).
+// call is the request's payload, consumed by its send (remote.Send).
 func Remote(link remote.Link, cell owner.Cell) Client {
 	Client{at: string(cell), send: func(r accountapi.Request) accountapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown {
-		let text = try remote.Send(remote.Prepare(cell, json.Encode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, r)), link)
-		json.Decode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-		case _:
-			return remote.OutcomeUnknown{Cell: string(cell), Reason: "accountfleet: the answer is no outcome of account.Account: " + text}
+		let text = try remote.Send(remote.Prepare(cell, wire.Encode(wireNames, r)), link)
+		wire.Decode[accountapi.Outcome](wireNames, text) catch {
+		case wire.Malformed as m:
+			return remote.OutcomeUnknown{Cell: string(cell), Reason: "accountfleet: the answer is no outcome of account.Account: " + m.Reason}
 		}
 	}}
 }
@@ -32,11 +35,11 @@ func Remote(link remote.Link, cell owner.Cell) Client {
 // the hub's Call; a text that is no request of it fails remote.Malformed,
 // and nothing runs.
 func Serve(text string) string fails remote.Malformed needs account.Account {
-	let r = json.Decode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, text) catch {
-	case _:
+	let r = wire.Decode[accountapi.Request](wireNames, text) catch {
+	case wire.Malformed:
 		return remote.Malformed{Text: text}
 	}
-	json.Encode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, accountapi.Call(r))
+	wire.Encode(wireNames, accountapi.Call(r))
 }
 
 // Deposit calls account.Account's Deposit through client.
@@ -143,4 +146,26 @@ law Agrees(r accountapi.Request, g accountapi.Given, fault remote.Fault) {
 		return fault == remote.LostReply && far.Get() == 1
 	}
 	fault == remote.Delivered && want == accountapi.OutcomeOf(r, g) && got == want && near.Get() == 1 && far.Get() == 1
+}
+
+// WireAgrees: a request and an outcome read back from their payload
+// what they read back from the derived JSON codec's text.
+law WireAgrees(r accountapi.Request, o accountapi.Outcome) {
+	let r2 = wire.Decode[accountapi.Request](wireNames, wire.Encode(wireNames, r)) catch {
+	case wire.Malformed:
+		return false
+	}
+	let o2 = wire.Decode[accountapi.Outcome](wireNames, wire.Encode(wireNames, o)) catch {
+	case wire.Malformed:
+		return false
+	}
+	let rj = json.Decode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, r)) catch {
+	case _:
+		return false
+	}
+	let oj = json.Decode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, json.Encode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, o)) catch {
+	case _:
+		return false
+	}
+	r2 == r && o2 == o && r2 == rj && o2 == oj
 }
