@@ -28,8 +28,8 @@
     {
       "name": "raytrace-sky-goes-negative", "origin": "corpus wave HP3",
       "file": "examples/raytrace/render/path.ergo",
-      "from": "geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t)",
-      "to": "geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-2.0*t)",
+      "from": "geom.V(1.0, 1.0, 1.0)*(1.0-t)",
+      "to": "geom.V(1.0, 1.0, 1.0)*(1.0-2.0*t)",
       "rule": "No light is below zero: the sky blends white and blue.",
       "anchor": {"tests": ["examples:raytrace"]}, "killers": ["examples:raytrace", "cmd/ergo:TestRaytraceAgreesWithControl"]
     },
