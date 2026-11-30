@@ -1,0 +1,109 @@
+type $E {}
+func $g() int fails $E { 1 }
+func $f() int fails $E {
+	try $g() catch {
+	case $E:
+		0
+	}
+}
+---
+type $E {}
+func $g() int fails $E { 1 }
+func $h(n int) int { n }
+func $f() int {
+	$h($g()) catch {
+	case $E:
+		0
+	}
+}
+---
+type $E {}
+type $D {}
+func $g() int fails $D { 1 }
+func $h(n int) int fails $E { n }
+func $f() int fails $D {
+	$h($g()) catch {
+	case $E:
+		0
+	}
+}
+---
+func $g() int { 1 }
+func $f() int {
+	$g() catch {
+	case _:
+		0
+	}
+}
+---
+type $E {}
+func $g() int fails $E { 1 }
+func $f() int {
+	$g() catch {
+	case $E:
+		0
+	case e:
+		1
+	}
+}
+---
+type $E {}
+func $g() int fails $E { 1 }
+func $f() int {
+	$g() catch {
+	case $E:
+		0
+	case $E:
+		1
+	}
+}
+---
+type $E { X int }
+func $g() int fails $E { 1 }
+func $f() int {
+	$g() catch {
+	case $E:
+		0
+	case $E{X: 1}:
+		1
+	}
+}
+---
+type $A {}
+type $B {}
+type $U = $A | $B
+func $g() int fails $A | $B { 1 }
+func $f() int {
+	$g() catch {
+	case $A:
+		0
+	case $B:
+		1
+	case $U:
+		2
+	}
+}
+---
+type $E {}
+type $A {}
+type $B {}
+type $U = $A | $B
+func $g() int fails $E { 1 }
+func $f() int {
+	$g() catch {
+	case $U:
+		0
+	case $E:
+		1
+	}
+}
+---
+type $A {}
+type $B {}
+func $g() int fails $A | $B { 1 }
+func $f() int {
+	$g() catch {
+	case e:
+		e + 1
+	}
+}

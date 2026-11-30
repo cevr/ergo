@@ -1,0 +1,26 @@
+func $f() int {
+	let p = &(1 + 2)
+	0
+}
+---
+func $f() bool { !1 }
+---
+func $f() float64 { ^3.0 }
+---
+func $f() int { 1 / 0 }
+---
+func $f(n int) int { (n + 1) % 0 }
+---
+func $f(d duration, n int) duration { d * n }
+---
+func $f(n int) int { n << 1.5 }
+---
+func $f(n int) int { n << -1 }
+---
+func $f(n int) int { 1 << 20000 }
+---
+func $f() int64 { int64(1, 2) }
+---
+func $f() float32 { 1e40 }
+---
+func $f() int64 { int64(2.5 * 2.0 + 0.5) }
