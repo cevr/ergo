@@ -1,0 +1,242 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// CheckOneFieldKey emits one-field-key (L178) findings over the
+// workspace's packages: a literal or a pattern of a record of one field
+// that writes the field's key, `Some{Value: v}`, where the value alone
+// says the same, `Some{v}` (types.md, Structs 2). The record is the one
+// the written type names, `T`, `T[A]`, `pkg.T` or `pkg.T[A]`, among the
+// workspace's record declarations, so a map, an operation type, a Go
+// struct, an alias and a record of more fields are never one; a literal
+// that elides its type is not read. The fix deletes the key and its
+// colon. It reads source alone, so a run need not check the program.
+func CheckOneFieldKey(inp Input, w Workspace, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let mut ix = oneFieldIndex{recs: Map[string, string]{}, types: Map[string, bool]{}}
+	let mut paths = slices.Repeat([]string{""}, inp.Units.Len())
+	for wp in w.Packages {
+		if wp.Unit >= 0 && wp.Unit < inp.Units.Len() {
+			paths[wp.Unit] = wp.Path
+		}
+	}
+	for ui, u in inp.Units {
+		indexOneFieldRecords(&ix, if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }, u)
+	}
+	for u in w.Imported {
+		indexOneFieldRecords(&ix, u.Path, u)
+	}
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
+			continue
+		}
+		let u = inp.Units[wp.Unit]
+		for fIdx, f in u.Files {
+			if f.Parsed.Failed || fIdx >= wp.Files.Len() {
+				continue
+			}
+			oneFieldKeys(f, wp.Files[fIdx], wp.Path, ix, sev, out)
+		}
+	}
+}
+
+type oneFieldIndex { recs Map[string, string], types Map[string, bool] }
+
+func indexOneFieldRecords(ix mut oneFieldIndex, path string, u UnitInput) {
+	if path == "" {
+		return
+	}
+	let short = stdShortPath(path)
+	for f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			match syntax.ViewOf(t, syntax.Item(t, fl.Decls, i)) {
+			case syntax.TypeDecl as td:
+				(*ix).types[path+"\x00"+types.NameText(f.Parsed, td.Name)] = true
+			case _:
+			}
+		}
+		for r in types.Records(f.Parsed, path == "prelude") {
+			(*ix).types[path+"\x00"+r.Name] = true
+			match oneFieldName(f.Parsed, r.Fields) {
+			case option.Some{Value: name}:
+				(*ix).recs[path+"\x00"+r.Name] = name
+				if short != "" {
+					(*ix).recs[short+"\x00"+r.Name] = name
+				}
+			case option.None:
+			}
+		}
+	}
+}
+
+func oneFieldName(p syntax.Parsed, l dense.ID[syntax.Node]) option.Option[string] {
+	let t = p.Tree
+	match syntax.ViewOf(t, l) {
+	case syntax.FieldList as fl:
+		if syntax.Len(fl.List) != 1 {
+			return option.None
+		}
+		match syntax.ViewOf(t, syntax.Item(t, fl.List, 0)) {
+		case syntax.Field as fd:
+			if fd.Dots >= 0 || syntax.Len(fd.Names) != 1 {
+				return option.None
+			}
+			option.Some{types.NameText(p, syntax.Item(t, fd.Names, 0))}
+		case _:
+			option.None
+		}
+	case _:
+		option.None
+	}
+}
+
+func oneFieldKeys(f FileInput, rel string, path string, ix oneFieldIndex, sev uint8, out mut []Finding) {
+	let p = f.Parsed
+	let t = p.Tree
+	let imports = fileImportAliasesDecls(p)
+	let lines = syntax.LinesOf(f.Src)
+	for i in 0..syntax.NumNodes(t) {
+		let node = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, node) != syntax.KCompositeLit {
+			continue
+		}
+		let cl = syntax.CompositeLitOf(t, node)
+		if dense.Unpack(cl.Base) != option.None || syntax.Len(cl.Elts) != 1 {
+			continue
+		}
+		let e = syntax.Item(t, cl.Elts, 0)
+		if syntax.KindOf(t, e) != syntax.KKeyValueExpr {
+			continue
+		}
+		let kv = syntax.KeyValueExprOf(t, e)
+		if syntax.KindOf(t, kv.Key) != syntax.KIdent {
+			continue
+		}
+		let key = NodeText(p, kv.Key)
+		match writtenRecordKey(p, cl, path, imports, ix) {
+		case option.Some{Value: rk}:
+			if ix.recs.Get(rk) == (option.Some[string]{key}) {
+				let at = syntax.NodePos(p, kv.Key)
+				let end = syntax.NodePos(p, kv.Value)
+				let pos = syntax.PositionOf(lines, at)
+				*out = (*out).Append(stampFinding("one-field-key", sev, Finding{
+					..EmptyFinding(),
+					File:    rel,
+					Offset:  at,
+					Length:  end - at,
+					Line:    pos.Line,
+					Column:  pos.Column,
+					Message: "the record has one field, so its value alone says \(key): write it without the key",
+					HasFix:  true,
+					Fix:     Fix{Rule: "one-field-key", InsertAt: at, Replace: end - at, Text: ""},
+				}))
+			}
+		case option.None:
+		}
+	}
+}
+
+func writtenRecordKey(p syntax.Parsed, cl syntax.CompositeLit, path string, imports Map[string, string], ix oneFieldIndex) option.Option[string] {
+	let t = p.Tree
+	let mut n = match dense.Unpack(cl.Type) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(t, n) == syntax.KIndexExpr {
+		n = syntax.IndexExprOf(t, n).X
+	}
+	if syntax.KindOf(t, n) == syntax.KIdent {
+		let local = path + "\x00" + NodeText(p, n)
+		return option.Some{if ix.types.Get(local) != option.None { local } else { "prelude\x00" + NodeText(p, n) }}
+	}
+	if syntax.KindOf(t, n) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let sel = syntax.SelectorExprOf(t, n)
+	if syntax.KindOf(t, sel.X) != syntax.KIdent {
+		return option.None
+	}
+	match imports.Get(NodeText(p, sel.X)) {
+	case option.Some{Value: ip}:
+		option.Some{ip + "\x00" + NodeText(p, sel.Sel)}
+	case option.None:
+		option.None
+	}
+}
+
+func oneFieldKeyRun(src string) (int, []Finding) {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return (-1, []Finding{})
+	}
+	let bfiles = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, []string{"p/a.ergo"})
+	lu.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
+	let mut li = 0
+	for i, ui in prog.Units {
+		if ui == 0 {
+			li = i
+		}
+	}
+	let typed = load.TypeAt(prog, li)
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
+			BindFiles:  bfiles, Typed: option.Some{typed},
+		}},
+	}
+	let mut out = []Finding{}
+	let ws = Workspace{Packages: []WorkspacePackage{WorkspacePackage{Unit: 0, Module: "m", Path: "m/p", Dir: "p", Generated: false, Entry: false, Imports: []int{}, Files: []string{"p/a.ergo"}, KillSets: "", Copies: option.None}}, Std: Map[string, bool]{}, Imported: []UnitInput{}}
+	CheckOneFieldKey(inp, ws, SeverityWarning, &out)
+	(typed.T.LookupDiags.Len(), out)
+}
+
+func oneFieldKeyFixed(src string, fs []Finding) string {
+	let mut text = src
+	let sorted = SortFindings(fs)
+	let mut i = sorted.Len() - 1
+	for i >= 0 {
+		let fx = sorted[i].Fix
+		text = text[0:fx.InsertAt] + fx.Text + text[fx.InsertAt+fx.Replace:text.Len()]
+		i = i - 1
+	}
+	text
+}
+
+let oneFieldKeySource = "type Id { Text string }\ntype Pair { A int, B int }\ntype Opt = Has { V int } | Nope {}\ntype Box[T] { Value T }\nfunc get(o Opt) int {\n\tmatch o {\n\tcase Has{V: v}:\n\t\tv\n\tcase Nope:\n\t\t0\n\t}\n}\nfunc f() int {\n\tlet id = Id{Text: \"x\"}\n\tlet p = Pair{A: 1, B: 2}\n\tlet b = Box[int]{Value: 3}\n\tlet m = Map[string, int]{\"k\": 1}\n\tlet _ = id\n\tlet _ = m\n\tget(Has{V: p.A + p.B}) + b.Value\n}\n"
+
+test OneFieldKeyFixRechecksClean {
+	let (diags, fs) = oneFieldKeyRun(oneFieldKeySource)
+	assert diags == 0
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L178"
+	}
+	assert lines == []int{7, 14, 16, 20}
+	let fixed = oneFieldKeyFixed(oneFieldKeySource, fs)
+	assert strings.Contains(fixed, "case Has{v}:") && strings.Contains(fixed, "Id{\"x\"}") && strings.Contains(fixed, "Box[int]{3}") && strings.Contains(fixed, "get(Has{p.A + p.B})") && strings.Contains(fixed, "Pair{A: 1, B: 2}")
+	let (after, again) = oneFieldKeyRun(fixed)
+	assert after == 0 && again.Len() == 0
+}

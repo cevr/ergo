@@ -497,7 +497,7 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 		}
 		try emitArith(c, g, x)
 	case nativeobj.SliceLit as x:
-		emitSliceLit(c, g, x)
+		try emitSliceLit(c, g, x)
 	case nativeobj.Index as x:
 		try emitIndex(c, *g, x)
 	case nativeobj.MakeIface as x:

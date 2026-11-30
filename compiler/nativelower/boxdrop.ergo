@@ -9,19 +9,28 @@ import slices
 // reaches zero; every other box is a block of plain words.
 let IfaceDropSym = "ergo.iface.drop"
 
-// rcRef is a counted word of a value: its index, and for an interface's
-// box word the index of its type word (-1 for any other reference).
-type rcRef { Word int, Type int }
+// rcRef is a counted word of a value: its index, for an interface's box
+// word the index of its type word (-1 for any other reference), and the
+// runtime routine that drops what the block holds ("" for none: a []string's
+// block holds its elements' data words, StrsDropSym).
+type rcRef { Word int, Type int, Fn string }
+
+// StrsDropSym is compiler/nativert's drop routine of a []string's block:
+// it drops each element's data word (ergo_std.c).
+let StrsDropSym = "ergo_strs_drop"
 
 // rcRefs are the counted words of a value of type t that starts at word
 // base, in RCWords' order.
 func rcRefs(p nativeobj.Package, t int, base int) []rcRef fails nativeplan.NotLowered {
 	let k = p.Types[t].Kind
+	if k == nativeobj.KSlice && nativeplan.IsRC(p, p.Types[t].Elem) {
+		return []rcRef{rcRef{Word: base, Type: -1, Fn: StrsDropSym}}
+	}
 	if k == nativeobj.KSlice || k == nativeobj.KString {
-		return []rcRef{rcRef{Word: base, Type: -1}}
+		return []rcRef{rcRef{Word: base, Type: -1, Fn: ""}}
 	}
 	if k == nativeobj.KIface {
-		return []rcRef{rcRef{Word: base + 1, Type: base}}
+		return []rcRef{rcRef{Word: base + 1, Type: base, Fn: ""}}
 	}
 	let mut out = []rcRef{}
 	if k == nativeobj.KStruct {
@@ -39,14 +48,19 @@ func rcRefs(p nativeobj.Package, t int, base int) []rcRef fails nativeplan.NotLo
 }
 
 // callDrop drops the reference in rdi: through IfaceDropSym, with the type
-// word in rsi, for an interface's box, else with no drop routine.
+// word in rsi, for an interface's box; with r.Fn as its block's drop
+// routine; else with none.
 func callDrop(a mut objfmt.Amd64Asm, o mut objfmt.Object, r rcRef) {
 	if r.Type >= 0 {
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, IfaceDropSym))
+		return
+	}
+	if r.Fn != "" {
+		objfmt.LeaRipSym(a, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, r.Fn), uint64(0))
 	} else {
 		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
-		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
 	}
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
 }
 
 // dropSlot drops the references slot s of f holds.
