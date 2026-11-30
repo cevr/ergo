@@ -197,6 +197,30 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "native-float-negation-mask-zero",
+      "origin": "native floats",
+      "file": "compiler/native/native.ergo",
+      "decl": "value",
+      "from": "{ 0x80000000 } else { -9223372036854775807 - 1 }",
+      "to": "{ 0x80000000 } else { 0 }",
+      "rule": "A float64's negation flips its sign bit (bit 63, Go's NEG on the bits, a NaN's and a zero's too): 16 of 16 differ with no bit flipped. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "native-float-bits-hidden-one-kept",
+      "origin": "native floats",
+      "file": "compiler/native/float.ergo",
+      "decl": "floatBits",
+      "from": "\t\treturn sign | (uint64(biased) * top) | (uint64(a) - top)",
+      "to": "\t\treturn sign | (uint64(biased) * top) | uint64(a)",
+      "rule": "A normal float's encoding drops the significand's hidden one (FloatBitsAgree). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/native:law:FloatBitsAgree"
+      ]
     }
   ]
 }

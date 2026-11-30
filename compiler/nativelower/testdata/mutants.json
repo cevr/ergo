@@ -508,18 +508,6 @@
       ]
     },
     {
-      "name": "nativelower-link-scheduler-unnamed",
-      "origin": "nativelower scopes",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "LinkProgram",
-      "from": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \"+sym) {",
-      "to": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) && false {",
-      "rule": "A program that runs on the scheduler is refused by the in-process link as 'scheduler', naming the missing freestanding scheduler (NB-5A), which the harness links hosted; without it each of the 16 scope programs is refused as an undefined symbol. Killed by hand (2026-11-30).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
       "name": "nativelower-link-no-runtime-init",
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativelower/lower.ergo",
@@ -530,6 +518,66 @@
       "killers": [
         "compiler/nativelower:FreeSchedulerLinksAndRuns",
         "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
+      ]
+    },
+    {
+      "name": "nativelower-float-div-as-mul",
+      "origin": "nativelower floats",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "emitFloatArith",
+      "from": "ADiv { objfmt.FloatDiv }",
+      "to": "ADiv { objfmt.ArithMul }",
+      "rule": "A float division is DIVSD/DIVSS, not a multiply: every float corpus program's exit differs from Go's (16 of 16). Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-float-to-int-saturates-to-zero",
+      "origin": "nativelower floats",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "emitFloatToInt64",
+      "from": "\tfloatAbove0(a, uint64(0x7FFFFFFFFFFFFFFF), done)\n",
+      "to": "\tfloatAbove0(a, uint64(0), done)\n",
+      "rule": "Ergo's int64(f) of a float at or above 2^63 is the largest int64 (runtime/v1 FloatToInt64), not 0: 7 of the 16 float programs differ. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-float-to-uint64-top-bit-lost",
+      "origin": "nativelower floats",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "emitFloatToUint64",
+      "from": "\ta.Arith(objfmt.ArithXor, rax, rcx)\n\ta.Jump(done)\n\ta.Place(small)\n",
+      "to": "\ta.Jump(done)\n\ta.Place(small)\n",
+      "rule": "uint64(f) at or above 2^63 converts f - 2^63 and sets the top bit after: 16 of 16 differ without it. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-float-to-narrow-int-unclamped",
+      "origin": "nativelower floats",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "clampTo",
+      "from": "\tif w == 8 {\n\t\treturn\n\t}\n\tlet bitsW",
+      "to": "\tif w > 0 {\n\t\treturn\n\t}\n\tlet bitsW",
+      "rule": "A float converted to an integer narrower than 64 bits saturates at that integer's bounds (runtime/v1 FloatToInt8 and the rest), not cut to its low bits: 13 of 16 differ. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-fma-operands-turned",
+      "origin": "nativelower floats",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "emitFloatPrimitive",
+      "from": "\t\t\ta.FloatFMA(uint8(2), uint8(0), uint8(1), true)\n",
+      "to": "\t\t\ta.FloatFMA(uint8(0), uint8(1), uint8(2), true)\n",
+      "rule": "math.FMA(x, y, z) is VFMADD231SD with z's register the addend and the result: 11 of 16 differ with the registers turned. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
     }
   ]

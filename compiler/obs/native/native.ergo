@@ -93,8 +93,9 @@ func build(n Recorder, path string, abs string) (string, []byte, string, []strin
 	case nativeplan.NotLowered as e:
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}
-	let rt = try runtimeObjects(n, path)
-	let image = nativelower.LinkProgram(objs, rt) catch {
+	let rt = try runtimeObjects(n, path, nativert.Freestanding())
+	let sched = try runtimeObjects(n, path, nativert.FreeScheduler())
+	let image = nativelower.LinkProgram(objs, rt.Concat(sched)) catch {
 	case nativeplan.NotLowered as e:
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}
@@ -245,25 +246,35 @@ func clean(path string) string {
 	"/" + strings.Join(parts, "/")
 }
 
-// runtimeObjects is compiler/nativert's freestanding runtime as objects:
-// each C file compiled with nativert.FreestandingFlags, kept under the
-// store root by the digest of the runtime's sources and flags, so the
-// C compiler runs once a runtime.
-func runtimeObjects(n Recorder, path string) [][]byte fails obs.Refused {
+// runtimeObjects is srcs, compiler/nativert's freestanding runtime or its
+// scheduler (nativert.Freestanding, FreeScheduler), as objects: each C
+// file compiled with nativert.FreestandingFlags beside the headers, kept
+// under the store root by the digest of the sources and flags, so the C
+// compiler runs once a runtime.
+func runtimeObjects(n Recorder, path string, srcs []nativert.Source) [][]byte fails obs.Refused {
 	let mut key = strings.Join(nativert.FreestandingFlags(), " ")
 	for h in nativert.Headers() {
 		key = key + h.Name + h.Bytes.Text()
 	}
-	for s in nativert.Freestanding() {
+	for s in srcs {
 		key = key + s.Name + s.Bytes.Text()
 	}
 	let dir = n.root + "/nativert/" + hex.Encode(sha256.Sum(key)).Slice(0, 16)
+	let mut headers = nativert.Headers()
+	for s in srcs {
+		if strings.HasSuffix(s.Name, ".h") {
+			headers = headers.Append(s)
+		}
+	}
 	let mut objs = [][]byte{}
-	for s in nativert.Freestanding() {
+	for s in srcs {
+		if strings.HasSuffix(s.Name, ".h") {
+			continue
+		}
 		let obj = dir + "/" + s.Name + ".o"
 		let have = fs.ReadFile(n.files, obj) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
-			try compile(n, path, dir, s)
+			try compile(n, path, dir, headers, s)
 			fs.ReadFile(n.files, obj) catch {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return refuse(path, obs.StoreFailed{Path: obj, Reason: "the C compiler wrote no object"})
@@ -274,12 +285,12 @@ func runtimeObjects(n Recorder, path string) [][]byte fails obs.Refused {
 	objs
 }
 
-func compile(n Recorder, path string, dir string, s nativert.Source) fails obs.Refused {
+func compile(n Recorder, path string, dir string, headers []nativert.Source, s nativert.Source) fails obs.Refused {
 	fs.MkdirAllMode(n.files, dir, fs.PrivateDir()) catch {
 	case fs.Denied, fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: dir, Reason: "cannot make the folder"})
 	}
-	for f in nativert.Headers().Append(s) {
+	for f in headers.Append(s) {
 		fs.WriteFileMode(n.files, dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return refuse(path, obs.StoreFailed{Path: dir + "/" + f.Name, Reason: "cannot write it"})
