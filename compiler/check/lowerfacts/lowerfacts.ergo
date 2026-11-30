@@ -1,0 +1,147 @@
+// Package lowerfacts is the facts of a checked package that the lowering
+// reads and the Go checker records in its Info (check/info.go): the
+// program's entry, each operations conversion and each with's bindings.
+// They are the input of a with's lowering and of the known-provider
+// fixpoint (internal/sketch/lower ir_with.go, provider.go):
+//   - Entry: main's error and capability rows, and whether its error row
+//     holds os.Exit, the exit cause (spec, Exit causes);
+//   - Convs: where a value goes into an operation type, its type, the
+//     operation type and whether it moves into a cell (Info.Implicit of
+//     kind ConvOperations);
+//   - Withs: at each with operand, each capability its block charges that
+//     the operand binds, and the context entry that binds it
+//     (Info.Withs' Discharged and Entries).
+//
+// Lines writes them as text, one fact a line, sorted: the form the
+// agreement with the Go checker compares (internal/selfhostcheck
+// TestCompilerFactsAgree).
+
+import cmp
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/rows
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// Entry is the function main at At in file File: its error row Errs, its
+// capability row Uses, and whether Errs holds os.Exit.
+type Entry { File int, At dense.ID[syntax.Node], Errs []dense.ID[store.TKey], Uses []dense.ID[store.TKey], Exit bool }
+
+// Facts is a checked package's facts for the lowering.
+type Facts { Entry option.Option[Entry], Convs []expr.Conv, Withs []rows.WithFact }
+
+// Of is the facts of the package k, typed by t in s.
+func Of(s store.Store, k expr.Pkg, t expr.Typer) Facts {
+	let (_, _, withs) = rows.RowsAndWiths(s, k, t, uint32(4294967295), 1)
+	Facts{Entry: entryOf(s, k), Convs: t.Convs, Withs: withs}
+}
+
+// entryOf is k's function main of no parameters, none when k has none.
+func entryOf(s store.Store, k expr.Pkg) option.Option[Entry] {
+	for f in k.Fns {
+		let p = k.Parsed[f.File]
+		if syntax.KindOf(p.Tree, f.Decl) != syntax.KFuncDecl || types.NameText(p, f.Name) != "main" {
+			continue
+		}
+		let ops = store.OperandsOf(s, f.Sig)
+		if ops.Len() != 3 {
+			continue
+		}
+		let errs = store.OperandsOf(s, ops[1])
+		let mut exit = false
+		for e in errs {
+			if isExit(s, k, e) {
+				exit = true
+			}
+		}
+		return option.Some{Value: Entry{File: f.File, At: f.Name, Errs: errs, Uses: store.OperandsOf(s, ops[2]), Exit: exit}}
+	}
+	option.None
+}
+
+// isExit is whether e is std os's Exit.
+func isExit(s store.Store, k expr.Pkg, e dense.ID[store.TKey]) bool {
+	if store.KindOfType(s, e) != store.KInstance {
+		return false
+	}
+	match types.DepIdentity(k.Ifaces, store.OriginOfType(s, e)) {
+	case option.Some{Value: id}:
+		id.Path == "os" && id.Name == "Exit"
+	case option.None:
+		false
+	}
+}
+
+// Lines is f as text, one fact a line, sorted, each at its file's name and
+// line:column:
+//
+//	entry FILE L:C errs={E, …} uses={U, …} exit=BOOL
+//	conv FILE L:C FROM -> TO cell=BOOL
+//	with FILE L:C op I: CAP <- CONTEXT#ENTRY
+func Lines(s store.Store, k expr.Pkg, f Facts) []string {
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let mut lines = []syntax.Lines{}
+	for p in k.Parsed {
+		lines = lines.Append(syntax.LinesOf(syntax.SourceOf(p)))
+	}
+	let mut out = []string{}
+	match f.Entry {
+	case option.Some{Value: e}:
+		out = out.Append("entry \(at(k, lines, e.File, syntax.NodePos(k.Parsed[e.File], e.At))) errs=\(setText(s, names, e.Errs)) uses=\(setText(s, names, e.Uses)) exit=\(e.Exit)")
+	case option.None:
+	}
+	for c in f.Convs {
+		let (file, row) = bind.RowOf(k.Ps, c.At)
+		if file < 0 {
+			continue
+		}
+		let p = k.Parsed[file]
+		out = out.Append("conv \(at(k, lines, file, syntax.NodePos(p, syntax.NodeAt(p.Tree, row)))) \(text(s, names, c.From)) -> \(text(s, names, c.To)) cell=\(c.Cell)")
+	}
+	for w in f.Withs {
+		for i, cap in w.Caps {
+			let e = w.Entries[i]
+			out = out.Append("with \(at(k, lines, w.File, syntax.NodePos(k.Parsed[w.File], w.At))) op \(w.Operand): \(text(s, names, cap)) <- \(e.Context)#\(e.Index)")
+		}
+	}
+	let mut seen = Map[string, bool]{}
+	let mut uniq = []string{}
+	for l in out {
+		if !isSome(seen.Get(l)) {
+			seen[l] = true
+			uniq = uniq.Append(l)
+		}
+	}
+	slices.SortFunc(uniq, cmp.Compare[string])
+}
+
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some[T]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func at(k expr.Pkg, lines []syntax.Lines, file int, offset int) string {
+	let name = k.Files[file].Name
+	let pos = syntax.PositionOf(lines[file], offset)
+	"\(name[strings.LastIndex(name, "/")+1 : name.Len()]) \(pos.Line):\(pos.Column)"
+}
+
+func text(s store.Store, names types.Names, t dense.ID[store.TKey]) string { types.RowText(s, names, []dense.ID[store.TKey]{t}) }
+
+// setText is the row ts as a set: its elements' texts, sorted, in braces.
+func setText(s store.Store, names types.Names, ts []dense.ID[store.TKey]) string {
+	let mut xs = []string{}
+	for t in ts {
+		xs = xs.Append(text(s, names, t))
+	}
+	"{" + strings.Join(slices.SortFunc(xs, cmp.Compare[string]), ", ") + "}"
+}

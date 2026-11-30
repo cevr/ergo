@@ -1,0 +1,323 @@
+import exec
+import fleet/account
+import fleet/account/accountfleet
+import fleet/memory
+import fs
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/fleet/tcp
+import github.com/cevr/ergo/modules/objstore/file
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import io
+import net
+import option
+import os
+import queue
+import strings
+import sync
+import task
+import time
+
+// The cell of the case remote-call: an account (fleet/account), whose
+// actor lives at the node that owns the cell.
+let accountCell = "acct"
+
+func acct() owner.Cell fails os.Exit {
+	owner.ParseCell(accountCell) catch {
+	case Unsatisfied:
+		return fail("no cell " + accountCell)
+	}
+}
+
+// Wire is the link the fleet client calls over: remote.HTTP, POST /call,
+// or the framed TCP link of modules/fleet/tcp. The word for it is http or
+// framed, the last word of callnode, remotecall and callcost; http when
+// there is none.
+type Wire = OverHTTP{} | Framed{}
+
+func wireOf(args []string, at int) Wire fails os.Exit {
+	if args.Len() <= at || args[at] == "http" {
+		return OverHTTP
+	}
+	if args[at] == "framed" {
+		return Framed
+	}
+	return fail("no link " + args[at] + ": http or framed")
+}
+
+func wireWord(w Wire) string {
+	match w {
+	case OverHTTP:
+		"http"
+	case Framed:
+		"framed"
+	}
+}
+
+// overWire runs body with the link of w to the owners in store.
+func overWire[R](w Wire, store objstore.Store, body func(link remote.Link) fails os.Exit needs R) fails os.Exit needs R | os.Ambient {
+	match w {
+	case OverHTTP:
+		let link = remote.NewHTTP(store) catch {
+		case http.InvalidClient, http.InvalidLimits:
+			return fail("no HTTP client")
+		}
+		try body(link)
+	case Framed:
+		try tcp.Run(net.NewHost(), store, func(link tcp.TCP) fails os.Exit needs R { try body(link) })
+	}
+}
+
+// callNode is fleet callnode STORE NAME HOLD [LINK]: a node that owns the
+// cell acct, its account in memory (fleet/memory), and answers the fleet
+// client's remote calls (modules/fleet/remote) through accountfleet.Serve:
+// POST /call, or the frames of modules/fleet/tcp with LINK framed. It
+// takes its lease, claims and restores the cell (waiting out a live
+// owner's lease), starts its renewer, publishes its address and prints
+// "ready ADDR". With HOLD n > 0 it runs the n-th call, prints "applied
+// call n, holding its reply" and never replies: the kill between the
+// send and the reply of the case remote-call.
+func callNode(files fs.Host, args []string, hold int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let framed = try wireOf(args, 3) == Framed
+	let name = owner.ParseName(args[1]) catch {
+	case Unsatisfied:
+		return fail("no node name " + args[1])
+	}
+	let cell = try acct()
+	let store = file.New(files, args[0], 10s)
+	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler(), account.Account: memory.NewLedger() } {
+		let h = owner.Start(name, fleetConfig) catch {
+		case owner.StillLeased:
+			return fail("\(name)'s last lease is still live")
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{cell}))
+		let renewer = task.Go() {
+			try renewing(n)
+			true
+		}
+		let epoch = try claimCell(n, cell)
+		io.Console.Println("serving \(cell) at epoch \(epoch)")
+		let l = http.Listen("127.0.0.1:0") catch {
+		case http.ListenFailed as f:
+			return fail("cannot listen: " + f.Reason)
+		}
+		route.Publish(store, name, l.Addr()) catch {
+		case objstore.Unavailable as u:
+			return unavailable(u)
+		}
+		io.Console.Println("ready \(l.Addr())")
+		let calls = sync.NewRef[int](0)
+		let server = task.Go() {
+			if framed {
+				tcp.Serve(l, func(c owner.Cell, t string) remote.Reply needs account.Account | io.Console { replyTo(n, calls, hold, c, t) })
+			} else {
+				try http.Serve(l, httpLimits, func(r http.Request) http.Response needs account.Account | io.Console | http.Streaming { answerCall(n, calls, hold, r) })
+			}
+			true
+		}
+		let _ = try renewer.Wait()
+		let _ = server.Wait() catch {
+		case http.InvalidLimits:
+			return fail("invalid limits")
+		}
+	}
+}
+
+// claimCell claims and restores cell, waiting out a live owner's lease,
+// and gives the epoch.
+func claimCell(n route.Node, cell owner.Cell) int fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler {
+	for {
+		let epoch = try route.Locked(n, func(s route.Serving) (route.Serving, int) fails os.Exit needs owner.Ownership | time.Clock {
+			let (h, ok) = owner.Serve(s.H, cell) catch {
+			case objstore.Unavailable as u:
+				return unavailable(u)
+			}
+			let e = match h.Cells.Get(cell) {
+			case option.Some{x}:
+				if ok { x.Epoch } else { 0 }
+			case option.None:
+				0
+			}
+			(route.Serving{..s, H: h}, e)
+		})
+		if epoch > 0 {
+			return epoch
+		}
+		time.Scheduler.Sleep(renewEvery)
+	}
+}
+
+// answerCall is the node's response to a POST /call: replyTo's, as text.
+func answerCall(n route.Node, calls sync.Ref[int], hold int, r http.Request) http.Response needs account.Account | io.Console {
+	let c = remote.ReadCall(bodyOf(r)) catch {
+	case remote.Malformed:
+		return text(400, "malformed call")
+	}
+	if r.Path != "/call" {
+		return text(200, remote.ReplyText(remote.NotHeld))
+	}
+	text(200, remote.ReplyText(replyTo(n, calls, hold, c.Cell, c.Text)))
+}
+
+// replyTo is the node's reply to a call of text to cell, on either wire:
+// declined when it does not hold cell, else the account's answer. The
+// hold-th call is run and never answered.
+func replyTo(n route.Node, calls sync.Ref[int], hold int, cell owner.Cell, text string) remote.Reply needs account.Account | io.Console {
+	if !owner.Holds(route.Now(n).H, cell) {
+		return remote.NotHeld
+	}
+	let answer = accountfleet.Serve(text) catch {
+	case remote.Malformed:
+		return remote.Unreadable
+	}
+	let k = sync.Modify(calls, func(m int) (int, int) { (m + 1, m + 1) })
+	if k == hold {
+		io.Console.Println("applied call \(k), holding its reply")
+		let never = queue.New[bool](1)
+		let _ = never.Pop() catch {
+		case queue.Closed:
+			false
+		}
+	}
+	remote.Served{Text: answer}
+}
+
+// Next is a caller's decision after a call: Settled, it has its answer;
+// Retry, the call provably did not run (PeerUnreachable), so it calls
+// again; Reconcile, the call may have run (OutcomeUnknown), so it reads
+// the balance before it decides to deposit again.
+type Next = Settled{Balance int} | Retry{} | Reconcile{}
+
+// deposit is the one call site of the case: it deposits n through c, which
+// is local or remote, and matches the whole row the call has. Its
+// decision is typed: no retry happens in the transport. It gives the
+// decision and the line that says it, for the caller to print.
+func deposit(at string, c accountfleet.Client, n int) (Next, string) {
+	let b = c.Deposit(n) catch {
+	case account.Negative as e:
+		return (Settled{Balance: -1}, at + " deposit \(n): refused, negative \(e.N)")
+	case remote.PeerUnreachable:
+		return (Retry, at + " deposit \(n): peer unreachable, so not applied: retry")
+	case remote.OutcomeUnknown:
+		return (Reconcile, at + " deposit \(n): outcome unknown, so it may have run: reconcile before a retry")
+	}
+	(Settled{Balance: b}, at + " deposit \(n): answered, balance \(b)")
+}
+
+// said prints the line of a decision and is the decision.
+func said(d (Next, string)) Next needs io.Console {
+	let (next, line) = d
+	io.Console.Println(line)
+	next
+}
+
+func startCallNode(dir string, name string, hold string, wire Wire) (exec.Running, string) fails os.Exit needs os.Ambient | io.Console {
+	let p = try node([]string{"callnode", dir, name, hold, wireWord(wire)})
+	let mut addr = ""
+	for l in p.Lines() {
+		if strings.HasPrefix(l.Text, "ready ") {
+			io.Console.Println(name + ": ready")
+			addr = strings.TrimPrefix(l.Text, "ready ")
+			break
+		}
+		io.Console.Println(name + ": " + l.Text)
+	}
+	if addr == "" {
+		return fail(name + " ended before it was ready")
+	}
+	(p, addr)
+}
+
+// remoteCall is fleet remotecall STORE [LINK], the case remote-call (over
+// HTTP) and remote-call-framed (LINK framed): node b owns the cell acct,
+// and this process, the caller a, calls its account through the fleet
+// client:
+//   - the same call site (deposit) deposits 5 locally, on an account in
+//     this process, and then 5 at b, over the link: both answered;
+//   - b runs a deposit of 7 and holds its reply, and is killed with
+//     SIGKILL between the send and the reply: the call ends
+//     OutcomeUnknown, and the caller decides to reconcile;
+//   - the reconcile reads the balance at the cell's owner: b is dead, so
+//     PeerUnreachable, and the caller retries;
+//   - b2 starts, waits out b's lease and claims acct at epoch 2; the
+//     retried read and the caller's new deposit of 7 are answered by it.
+//
+// It waits only on events: a node's output line, a reply, a task's end,
+// or a process's exit; the one wait inside b2 is for b's
+// lease deadline, the protocol's own event.
+//
+// Why real processes and not tasks: the claim is that a call crosses
+// processes that share only the store and the network, and that the kill
+// of the owner between the send and the reply is OutcomeUnknown. Only a
+// process killed with SIGKILL loses its memory and its sockets at a
+// moment it does not choose, and only then does the caller see the
+// connection break as a peer sees it.
+func remoteCall(files fs.Host, dir string, wire Wire) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	try overWire(wire, file.New(files, dir, 10s), func(link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign { try remoteCallOver(dir, wire, link) })
+}
+
+func remoteCallOver(dir string, wire Wire, link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let local = accountfleet.Local(memory.NewLedger())
+	let _ = said(deposit("local", local, 5))
+	let (b, _) = try startCallNode(dir, "b", "2", wire)
+	let at = accountfleet.Remote(link, try acct())
+	let _ = said(deposit("remote", at, 5))
+	let held = task.Go() { deposit("remote", at, 7) }
+	for l in b.Lines() {
+		io.Console.Println("b: " + l.Text)
+		if strings.HasPrefix(l.Text, "applied call 2") {
+			break
+		}
+	}
+	let killed = b.Stop()
+	io.Console.Println("b: killed with SIGKILL (status \(killed))")
+	let next = said(held.Wait())
+	if next != Reconcile {
+		return fail("the held deposit did not end OutcomeUnknown")
+	}
+	let _ = at.Balance() catch {
+	case remote.PeerUnreachable:
+		io.Console.Println("balance: peer unreachable, so not applied: retry when an owner serves acct")
+		-1
+	case remote.OutcomeUnknown:
+		return fail("the read of a dead owner was not PeerUnreachable")
+	}
+	let (b2, _) = try startCallNode(dir, "b2", "0", wire)
+	let again = at.Balance() catch {
+	case remote.PeerUnreachable as e:
+		return fail("b2 did not answer: peer unreachable: " + e.Reason)
+	case remote.OutcomeUnknown as e:
+		return fail("b2 did not answer: outcome unknown: " + e.Reason)
+	}
+	io.Console.Println("balance: answered \(again), b's deposits died with its memory")
+	let _ = said(deposit("remote", at, 7))
+	let _ = b2.Stop()
+}
+
+// callCost is fleet callcost STORE N [LINK], the cost control of a remote
+// call (README, Cost): node b owns acct, and this process deposits 1, N
+// times, through the fleet client over the link. A cost per call is the
+// instructions of two runs, b's included, the counts' difference over the
+// runs' difference.
+func callCost(files fs.Host, dir string, n int, wire Wire) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	try overWire(wire, file.New(files, dir, 10s), func(link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign { try callCostOver(dir, n, wire, link) })
+}
+
+func callCostOver(dir string, n int, wire Wire, link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let (b, _) = try startCallNode(dir, "b", "0", wire)
+	let at = accountfleet.Remote(link, try acct())
+	let mut balance = 0
+	for _ in 0..n {
+		balance = at.Deposit(1) catch {
+		case account.Negative, remote.PeerUnreachable, remote.OutcomeUnknown:
+			return fail("a remote call failed")
+		}
+	}
+	io.Console.Println("\(balance) of \(n) remote calls answered")
+	let _ = b.Stop()
+}

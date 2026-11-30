@@ -1,0 +1,72 @@
+import exec
+import slices
+import strings
+import sync
+
+func askCall(id string, question string, assume string, to string) string {
+	"{\"id\":\"\(id)\",\"name\":\"ask_user_async\",\"args\":\"{\\\"question\\\":\\\"\(question)\\\",\\\"assumption\\\":\\\"\(assume)\\\",\\\"options\\\":[],\\\"to\\\":\\\"\(to)\\\"}\"}"
+}
+
+// QuestionsDrillFiles are a unit whose implementor, in round 1, asks the orchestrator which greeting (going on with "hello world") and the owner whether it may ship (going on with "yes"), and writes "hello world"; its check, the first time, tells the drill it runs (the at pipe) and waits for its word (the go pipe), then fails; round 2 writes "hello, world"; the verifier says what it read.
+func QuestionsDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let impl = "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(askCall("a1", "which greeting?", "hello world", "orchestrator")),\(askCall("a2", "may it ship?", "yes", "owner")),\(editCall("e1", "hello", "hello world"))]},{\"text\":\"asked two, went on\",\"calls\":[]}],[{\"text\":\"\",\"calls\":[\(editCall("e2", "hello world", "hello, world"))]},{\"text\":\"comma added\",\"calls\":[]}]]}"
+	let verify = "{\"rounds\":[[{\"text\":\"ready: read the diff of src/greet.txt and ran grep\",\"calls\":[]}]]}"
+	let check = argv([]string{"sh", "-c", "if [ ! -e \(d)/m ]; then : > \(d)/m; echo check > \(d)/at; cat \(d)/go > /dev/null; fi; grep -q 'hello, world' src/greet.txt"})
+	let brief = "{\"unit\":\"greet\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(check)}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":3,\"spend\":{\"input\":0,\"output\":0}}"
+	Map[string, string]{
+		"\(d)/repo/src/greet.txt": "hello\n",
+		"\(d)/impl.json":          impl,
+		"\(d)/verify.json":        verify,
+		"\(d)/b.json":             brief,
+	}
+}
+
+func answerArgs(n int, actor string, id string, answer string) []string {
+	[]string{"question-answer", "--command-id", "answer-\(n)", "--actor", actor, "--at-ms", "1764145200000", "--question-id", id, "--answer", answer, "--responder", "primary"}
+}
+
+// QuestionsDrill runs a unit through `serve --control` whose implementor asks two questions and goes on: while round 1's check waits, the drill lists both questions open, the orchestrator answers the first with an answer that differs from its assumption and is refused the second (only the owner answers it); round 2 is given "revise: …" once; the ready hand-back waits on the owner; the daemon cuts over to a successor, which still waits (no question lost, none answered twice); the owner answers and the run hands back. The owner reads the run's steps and the question list.
+func QuestionsDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, say func(line string)) fails DrillFailed {
+	// A daemon tells that a run waits at each work pass, and how many passes a wake makes is the scheduler's; the drill shows each such line once.
+	let told = sync.NewRef([]string{})
+	let out = func(line string) {
+		let l = strings.ReplaceAll(line, r.Dir, ".")
+		let again = strings.Contains(l, " waits: ") && slices.Contains(told.Get(), l)
+		if !again {
+			told.Update(func(ls []string) []string { ls.Append(l) })
+			say(l)
+		}
+	}
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let old = try startServe(sessions, rig, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(old, "old", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try write(QuestionsDrillFiles(r))
+	let _ = try runQuiet(runner, "fifo", "mkfifo", []string{"\(r.Dir)/go", "\(r.Dir)/at"})
+	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	let _ = try runQuiet(runner, "at", "cat", []string{"\(r.Dir)/at"})
+	out("drill: round 1's check runs; the implementor did not wait for its answers")
+	try remote(runner, steer, url, "owner", []string{"question-list", "--thread-id", "unit-greet"}, out)
+	try remote(runner, steer, url, "orchestrator", answerArgs(1, "orchestrator", "unit-greet/implementor/r1/q1", "hello, world, with the comma"), out)
+	try remote(runner, steer, url, "orchestrator", answerArgs(2, "orchestrator", "unit-greet/implementor/r1/q2", "yes"), out)
+	let _ = try runQuiet(runner, "go", "sh", []string{"-c", "echo go > \(r.Dir)/go"})
+	let _ = echoUntilPrefix(old, "old", "work: unit-greet waits", out)
+	let next = try startServe(sessions, rig, "new", []string{"--take-over", r.Control})
+	let _ = echoUntil(next, "new", "waiting for the handover", out)
+	try signalDaemon(runner, "old", old, "USR1")
+	let _ = echoUntil(old, "old", "", out)
+	out("old: exit \(old.Wait())")
+	let _ = echoUntilPrefix(next, "new", "work: unit-greet waits", out)
+	try remote(runner, steer, url, "owner", answerArgs(3, "owner", "unit-greet/implementor/r1/q2", "as assumed: yes"), out)
+	let _ = echoUntilPrefix(next, "new", "work: unit-greet handed back", out)
+	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	try remote(runner, steer, url, "owner", []string{"question-list", "--thread-id", "unit-greet"}, out)
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", out)
+	out("new: exit \(next.Wait())")
+}

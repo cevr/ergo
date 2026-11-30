@@ -1,0 +1,203 @@
+// Hot is one function's share of a profile: its function (-1 for the
+// samples no symbol held), the instructions sampled in it (Self: it was
+// the leaf) and under it (Total: it was on the chain, once a sample), and
+// its samples as the leaf.
+type Hot { Fn int, Self uint64, Total uint64, Samples int }
+
+// Hotspots is p's functions by the instructions sampled in them, most
+// first (ties by function index), the unresolved samples as function -1.
+func Hotspots(p Profile) []Hot {
+	let n = p.Funcs.Len() + 1
+	let mut self = []uint64{}
+	let mut total = []uint64{}
+	let mut count = []int{}
+	for _ in 0..n {
+		self = self.Append(uint64(0))
+		total = total.Append(uint64(0))
+		count = count.Append(0)
+	}
+	for s in p.Samples {
+		if s.Chain.Len() == 0 {
+			continue
+		}
+		let leaf = slot(s.Chain[0].Fn, n)
+		self[leaf] = self[leaf] + s.Weight
+		count[leaf] = count[leaf] + 1
+		let mut seen = []int{}
+		for l in s.Chain {
+			let f = slot(l.Fn, n)
+			let mut again = false
+			for x in seen {
+				if x == f {
+					again = true
+				}
+			}
+			if !again {
+				total[f] = total[f] + s.Weight
+				seen = seen.Append(f)
+			}
+		}
+	}
+	let mut order = []int{}
+	for i in 0..n {
+		if total[i] > uint64(0) || count[i] > 0 {
+			order = order.Append(i)
+		}
+	}
+	let sorted = sortInts(order, func(a int, b int) bool { self[a] > self[b] || (self[a] == self[b] && total[a] > total[b]) })
+	let mut out = []Hot{}
+	for i in sorted {
+		out = out.Append(Hot{Fn: i - 1, Self: self[i], Total: total[i], Samples: count[i]})
+	}
+	out
+}
+
+// slot is function f's index among Hotspots' tallies: 0 for no function.
+func slot(f int, n int) int { if f < 0 || f >= n-1 { 0 } else { f + 1 } }
+
+// HotspotsSumToTheSamples: the instructions sampled in each function sum
+// to the samples' weights, the list runs from most to least, and no
+// function's own share is above its share under it.
+law HotspotsSumToTheSamples(drawn Profile) {
+	// A run's weights sum to its instructions, far below 2^64: draw them
+	// below 2^32, so the sums never wrap.
+	let mut bounded = []Sample{}
+	for s in drawn.Samples {
+		bounded = bounded.Append(Sample{..s, Weight: s.Weight % uint64(4294967296)})
+	}
+	let p = Profile{..drawn, Samples: bounded}
+	let hs = Hotspots(p)
+	let mut sum = uint64(0)
+	let mut want = uint64(0)
+	for s in p.Samples {
+		if s.Chain.Len() > 0 {
+			want = want + s.Weight
+		}
+	}
+	for i, h in hs {
+		sum = sum + h.Self
+		if h.Self > h.Total || (i > 0 && hs[i-1].Self < h.Self) {
+			return false
+		}
+	}
+	sum == want
+}
+
+// Weighed is the instructions p's samples weigh, and the part of them
+// whose leaf a function holds.
+func Weighed(p Profile) (uint64, uint64) {
+	let mut all = uint64(0)
+	let mut resolved = uint64(0)
+	for s in p.Samples {
+		all = all + s.Weight
+		if s.Chain.Len() > 0 && s.Chain[0].Fn >= 0 && s.Chain[0].Fn < p.Funcs.Len() {
+			resolved = resolved + s.Weight
+		}
+	}
+	(all, resolved)
+}
+
+// permille is part of whole in thousandths.
+func permille(part uint64, whole uint64) int {
+	if whole == uint64(0) {
+		return 0
+	}
+	int((part * uint64(1000) + whole / uint64(2)) / whole)
+}
+
+func hotRow(p Profile, h Hot, whole uint64) HotspotRow {
+	let f = if h.Fn >= 0 && h.Fn < p.Funcs.Len() { p.Funcs[h.Fn] } else { Fn{Symbol: "", Def: "(unresolved)", File: "", Line: 0} }
+	let at = if f.File == "" { "" } else if f.Line == 0 { f.File } else { f.File + ":\(f.Line)" }
+	HotspotRow{Function: f.Def, Symbol: f.Symbol, Position: at, Self: h.Self, Total: h.Total, Samples: h.Samples, Permille: permille(h.Self, whole), Base: uint64(0), BasePermille: 0}
+}
+
+// HotspotRows is p's hotspots as rows, at most limit (0: all), with the
+// warnings a reader needs: the resolved share, and what the kernel lost.
+func HotspotRows(p Profile, limit int) ([]Row, []string) {
+	let (whole, resolved) = Weighed(p)
+	let mut rows = []Row{}
+	for h in Hotspots(p) {
+		if limit > 0 && rows.Len() >= limit {
+			break
+		}
+		rows = rows.Append(hotRow(p, h, whole))
+	}
+	(rows, profileWarnings(p, whole, resolved))
+}
+
+func profileWarnings(p Profile, whole uint64, resolved uint64) []string {
+	let mut w = []string{"resolved \(permille(resolved, whole)) of 1000 sampled instructions to functions (\(p.Samples.Len()) samples weighing \(whole) of the \(p.Instructions) instructions counted)"}
+	if p.Samples.Len() == 0 {
+		w = w.Append("no sample: the run was too short for the kernel's sampling rate, or the sampler could not see it")
+	}
+	if p.Lost > uint64(0) {
+		w = w.Append("the kernel lost \(p.Lost) samples")
+	}
+	if p.Throttled > uint64(0) {
+		w = w.Append("the kernel throttled the sampler \(p.Throttled) times")
+	}
+	if p.Route != "native" {
+		w = w.Append("route " + p.Route + ": functions are the executable's symbols, not Ergo definition ids; positions only where its line table is DWARF 5")
+	}
+	w
+}
+
+// HotspotDiff is the hotspots of b with each function's share in a beside
+// it, functions matched by definition id.
+func HotspotDiff(a Profile, b Profile) []Row {
+	let (wa, _) = Weighed(a)
+	let (wb, _) = Weighed(b)
+	let base = Hotspots(a)
+	let mut rows = []Row{}
+	for h in Hotspots(b) {
+		let r = hotRow(b, h, wb)
+		let mut was = uint64(0)
+		for x in base {
+			if hotRow(a, x, wa).Function == r.Function {
+				was = x.Self
+			}
+		}
+		rows = rows.Append(HotspotRow{..r, Base: was, BasePermille: permille(was, wa)})
+	}
+	rows
+}
+
+// RegionRows is p's regions as rows, each with its depth.
+func RegionRows(p Profile) []Row {
+	let mut rows = []Row{}
+	for i, r in p.Regions {
+		let mut depth = 0
+		let mut q = r.Parent
+		for q >= 0 && q < i && depth <= p.Regions.Len() {
+			depth = depth + 1
+			q = p.Regions[q].Parent
+		}
+		rows = rows.Append(RegionRow{Name: r.Name, Depth: depth, Parent: r.Parent, Instructions: r.Instructions, CacheMisses: r.CacheMisses, BaseInstructions: uint64(0)})
+	}
+	rows
+}
+
+// RegionDiff is b's regions with the instructions of a's region of the
+// same name and depth beside each.
+func RegionDiff(a Profile, b Profile) []Row {
+	let base = RegionRows(a)
+	let mut rows = []Row{}
+	for r in RegionRows(b) {
+		match r {
+		case RegionRow as x:
+			let mut was = uint64(0)
+			for y in base {
+				match y {
+				case RegionRow as z:
+					if z.Name == x.Name && z.Depth == x.Depth {
+						was = z.Instructions
+					}
+				case _:
+				}
+			}
+			rows = rows.Append(RegionRow{..x, BaseInstructions: was})
+		case _:
+		}
+	}
+	rows
+}

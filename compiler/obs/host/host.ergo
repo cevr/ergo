@@ -6,10 +6,13 @@
 
 import compiler/obs
 import compiler/obs/file
+import compiler/obs/native
 import compiler/obs/obsapi
 import compiler/obs/obscli
 import fs
+import exec
 import os
+import profile
 import slices
 import strconv
 import strings
@@ -24,7 +27,8 @@ func Run(args []string) []string needs Ambient {
 	if root == "" {
 		return []string{"1", "", "ergo: no store root: set ERGO_CACHE or HOME\n"}
 	}
-	with context { obs.Observe: obs.New(file.New(root, files), file.NewMachine(files, process)) } {
+	let recorder = native.New(root, files, process, exec.NewHost(), profile.NewHost())
+	with context { obs.Observe: obs.New(file.New(root, files), file.NewMachine(files, process), recorder) } {
 		let out = obscli.Run(Globals(args), Policy())
 		[]string{strconv.Itoa(out.Code), out.Out, out.Err}
 	}

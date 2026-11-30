@@ -22,6 +22,7 @@ func New(input []string) Transport { Transport{Input: input, sent: sync.NewRef([
 let withMessages = context { mcp.Transport: New([]string{"first", "second"}) }
 
 // Messages is Input, in order.
+// seq-exempt: it is mcp.Transport's Messages, whose member law Transport.MessagesStops states its stop (under withMessages)
 func Messages(t Transport) core.Seq[string] {
 	let input = t.Input
 	core.Seq[string](func(yield func(v string) bool) {
@@ -68,6 +69,7 @@ func seedLive() LiveTransport {
 let withLiveMessages = context { mcp.Transport: seedLive() }
 
 // Messages yields client messages pushed via SendClient until CloseClient ends it.
+// seq-exempt: it is mcp.Transport's Messages, whose member law Transport.MessagesStops states its stop (under withLiveMessages)
 func Messages(t LiveTransport) core.Seq[string] { t.inbound.Values() }
 
 // Send writes a server response or notification to the outbound client queue.
@@ -112,6 +114,7 @@ func NextServer(t LiveTransport) option.Option[string] {
 func PollServer(t LiveTransport) option.Option[string] { t.outbound.Poll() }
 
 // ServerMessages yields all server responses and notifications until CloseServer.
+// seq-exempt: it is the outbound queue's Values, whose member law Queue.ValuesStops states its stop
 func ServerMessages(t LiveTransport) core.Seq[string] { t.outbound.Values() }
 
 // ServeLive runs mcp.ServeFull on t and closes t's outbound stream when done.

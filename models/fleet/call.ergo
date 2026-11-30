@@ -1,0 +1,184 @@
+// The remote call (wf10 FLEET-REMOTE-CALL): a call of an Api's operation
+// on an actor in another cell is the same typed call as a local one, with
+// two failures more in its row. The caller C sends one request to P, the
+// owner of the cell, which runs the operation and replies. The request is
+// a resource: the send consumes it, so the caller cannot send it again.
+// The call ends in one of three outcomes:
+//   - Answered: P's reply, the operation's own outcome, the one a local
+//     call would give;
+//   - PeerUnreachable: nothing accepted the connection (P is down at the
+//     send), so the request was never delivered and is not applied;
+//   - OutcomeUnknown: the connection broke after the send (P died between
+//     the send and the reply), so the operation may or may not have run.
+//
+// A retry is the caller's typed decision: after PeerUnreachable or
+// OutcomeUnknown it may make a new request (RetryCall) and send that, never
+// the one it sent. The transport never sends a request twice on its own.
+//
+// Laws of CallDesign:
+//   - AppliedAtMostOncePerSend (always): each try is applied at most once;
+//   - UnreachableNeverApplied (always): a try that ends PeerUnreachable
+//     was not applied, so retrying it is safe;
+//   - AnsweredWasApplied (always): a try that ends Answered was applied,
+//     once;
+//   - CallResolves (leadsto, weak fairness on the wire and on the break of
+//     a connection to a dead peer): a sent call ends in one of the three
+//     outcomes, whatever P does;
+//   - UnknownAfterApply, RetryAnswered (sometimes): the kill between the
+//     apply and the reply gives OutcomeUnknown with the try applied, and a
+//     caller's retry is answered.
+//
+// Faults, each a machine whose law Breaks shows the break:
+//   - KeptRequest: the send does not consume the request, so the caller
+//     sends the same request again (AppliedAtMostOncePerSend);
+//   - BreakAsUnreachable: a break after the send is reported as
+//     PeerUnreachable (UnreachableNeverApplied: a caller's "safe" retry
+//     applies the operation twice).
+//
+// The scope: one caller, one peer that may die and restart any number of
+// times, one operation, MaxCallTries tries.
+
+// CallWorld is whether the caller holds a request it has not sent, its
+// tries, whether it waits on a sent one, the call on the wire (0 none, 1
+// the request, 2 applied by P with no reply yet, 3 P's reply), whether P
+// is up, whether the caller's connection was cut by P's death, the
+// outcome of the latest try (0 none, 1 answered, 2 peer unreachable, 3
+// outcome unknown), and the ghost: the applies of each try.
+type CallWorld { Held bool, Tries int, Waiting bool, Wire int, Up bool, Cut bool, Out int, Applies []int }
+
+type CallAct = SendCall{} | DeliverCall{} | ReplyCall{} | AnswerCall{} | BreakCall{} | KillPeer{} | RestartPeer{} | RetryCall{}
+
+let MaxCallTries = 2
+
+let CallSound = 0
+let KeptFault = 1
+let BreakFault = 2
+
+let AnsweredOut = 1
+let UnreachableOut = 2
+let UnknownCallOut = 3
+
+let RequestOnWire = 1
+let AppliedAtPeer = 2
+let ReplyOnWire = 3
+
+func callStart() CallWorld {
+	CallWorld{Held: true, Tries: 1, Waiting: false, Wire: 0, Up: true, Cut: false, Out: 0, Applies: []int{0, 0}}
+}
+
+func callEnded(w CallWorld, out int) CallWorld { CallWorld{..w, Waiting: false, Wire: 0, Cut: false, Out: out} }
+
+// callNext is w after a under the fault f, or None when a is not enabled.
+func callNext(f int, w CallWorld, a CallAct) Option[CallWorld] {
+	match a {
+	case SendCall:
+		// The send consumes the request (except under KeptRequest). A peer
+		// that is down accepts no connection: PeerUnreachable at once.
+		if !w.Held || w.Waiting || w.Out != 0 && f != KeptFault {
+			return None
+		}
+		let held = f == KeptFault
+		if !w.Up {
+			return Some[CallWorld]{Value: callEnded(CallWorld{..w, Held: held}, UnreachableOut)}
+		}
+		Some[CallWorld]{Value: CallWorld{..w, Held: held, Waiting: true, Wire: RequestOnWire, Out: 0}}
+	case DeliverCall:
+		if w.Wire != RequestOnWire || !w.Up {
+			return None
+		}
+		Some[CallWorld]{Value: CallWorld{..w, Wire: AppliedAtPeer, Applies: setInt(w.Applies, w.Tries-1, w.Applies[w.Tries-1]+1)}}
+	case ReplyCall:
+		if w.Wire != AppliedAtPeer || !w.Up {
+			return None
+		}
+		Some[CallWorld]{Value: CallWorld{..w, Wire: ReplyOnWire}}
+	case AnswerCall:
+		if w.Wire != ReplyOnWire || !w.Waiting {
+			return None
+		}
+		Some[CallWorld]{Value: callEnded(w, AnsweredOut)}
+	case BreakCall:
+		// The caller's connection, cut by P's death before its reply, breaks
+		// with nothing to read: the request may have run.
+		if !w.Waiting || !w.Cut {
+			return None
+		}
+		Some[CallWorld]{Value: callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })}
+	case KillPeer:
+		// P dies: the request on its way to it, or a reply it has not
+		// sent, is lost; a reply already on the wire still arrives.
+		if !w.Up {
+			return None
+		}
+		let reply = w.Wire == ReplyOnWire
+		Some[CallWorld]{Value: CallWorld{..w, Up: false, Wire: if reply { ReplyOnWire } else { 0 }, Cut: w.Waiting && !reply}}
+	case RestartPeer:
+		if w.Up {
+			return None
+		}
+		Some[CallWorld]{Value: CallWorld{..w, Up: true}}
+	case RetryCall:
+		// The caller's decision after PeerUnreachable or OutcomeUnknown: a
+		// new request, its next try.
+		if w.Out != UnreachableOut && w.Out != UnknownCallOut || w.Tries >= MaxCallTries {
+			return None
+		}
+		Some[CallWorld]{Value: CallWorld{..w, Held: true, Tries: w.Tries + 1, Out: 0}}
+	}
+}
+
+func callStep(f int, w CallWorld, a CallAct) Decision[CallWorld, string] {
+	match callNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[CallWorld] as n:
+		Enter[CallWorld]{Next: n.Value}
+	}
+}
+
+func stepCall(s CallWorld, a CallAct) Decision[CallWorld, string]               { callStep(CallSound, s, a) }
+func stepKeptRequest(s CallWorld, a CallAct) Decision[CallWorld, string]        { callStep(KeptFault, s, a) }
+func stepBreakAsUnreachable(s CallWorld, a CallAct) Decision[CallWorld, string] { callStep(BreakFault, s, a) }
+
+func thisTry(w CallWorld) int { w.Applies[w.Tries-1] }
+
+func appliedAtMostOncePerSend(w CallWorld) bool { w.Applies[0] <= 1 && w.Applies[1] <= 1 }
+func appliedTwiceInATry(w CallWorld) bool       { !appliedAtMostOncePerSend(w) }
+func unreachableNeverApplied(w CallWorld) bool  { w.Out != UnreachableOut || thisTry(w) == 0 }
+func unreachableApplied(w CallWorld) bool       { !unreachableNeverApplied(w) }
+func answeredWasApplied(w CallWorld) bool       { w.Out != AnsweredOut || thisTry(w) == 1 }
+func callWaiting(w CallWorld) bool              { w.Waiting }
+func callHasOutcome(w CallWorld) bool           { !w.Waiting && w.Out != 0 }
+func unknownAfterApply(w CallWorld) bool        { w.Out == UnknownCallOut && thisTry(w) == 1 }
+func retryAnswered(w CallWorld) bool            { w.Tries == MaxCallTries && w.Out == AnsweredOut }
+
+// CallDesign keeps every law in the scope.
+type CallDesign machine[CallWorld, CallAct] {
+	initial: callStart(),
+	step:    stepCall,
+	fair weak DeliverCall,
+	fair weak ReplyCall,
+	fair weak AnswerCall,
+	fair weak BreakCall,
+
+	law AppliedAtMostOncePerSend always appliedAtMostOncePerSend,
+	law UnreachableNeverApplied always unreachableNeverApplied,
+	law AnsweredWasApplied always answeredWasApplied,
+	law CallResolves leadsto callWaiting callHasOutcome,
+	law UnknownAfterApply sometimes unknownAfterApply,
+	law RetryAnswered sometimes retryAnswered,
+}
+
+type KeptRequest machine[CallWorld, CallAct] {
+	initial: callStart(),
+	step:    stepKeptRequest,
+
+	law Breaks sometimes appliedTwiceInATry,
+}
+
+type BreakAsUnreachable machine[CallWorld, CallAct] {
+	initial: callStart(),
+	step:    stepBreakAsUnreachable,
+
+	law Breaks sometimes unreachableApplied,
+}

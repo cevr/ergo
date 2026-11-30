@@ -340,6 +340,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 ## Runtime and providers
 
+**Native body**: The Ergo function that does an `extern go` function's work on the native route, which links no Go. It has the extern's parameters and results, sits in its package's `native.ergo`, and an agreement law holds it equal to the Go binding on seeded inputs. When the body is no slower than the binding on the Go route, it replaces the binding on both routes and becomes ordinary Ergo. See [std externs](docs/specs/native-backend/std-externs.md).
+
+**Runtime primitive**: One of the small named set of operations that a native body is written over and that the native runtime provides itself: slice and text memory, the buffer pool, a bit cast, one-instruction arithmetic, a defect raise. Each one has a law. Counterpart: native body.
+
+**`native.externs`**: A module-root file of tab-separated rows, in the shape `compiler/nativert.ParseRows` reads. Each row sends one Go-bound extern to its native body (an Ergo function) or to a C symbol of the runtime. Its companion `native.laws` names the law that holds each one equal to the Go binding. A row exists only while the two routes must differ. Any module that declares Go-bound externs may ship one.
+
 **Lookup in flight**: In std `cache`, the call of a Get's lookup for a key while it runs. The cache holds one per key; every other Get of that key waits for it to end and then reads the entry it left, or, when it failed or its task stopped, runs its own. Go's `singleflight` call, Effect's pending `Deferred` of a `Cache` entry. See [stdlib](docs/spec/stdlib.md#cache).
 
 **Loose reader**: Std `json`'s `DecodeLoose`, which reads text that is nearly JSON, as a model writes it, into a typed value and returns every repair it made as a `Fix`. The repairs are syntax only (prose and fences around the value, trailing commas, bare and single-quoted keys and strings, comments, what the text's end left open, the first of several values); no value changes its kind. See [stdlib](docs/spec/stdlib.md#json), json 9.
@@ -429,6 +435,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Unencodable**: The typed refusal of an Emitter form, or of `A64Encode`, that a target cannot encode: an immediate or displacement past its field, a branch past its reach, a register the form does not take. It names the form, the field and the value; `Finish` fails with the first one recorded.
 
 **Trace evidence**: The answer of a trace query (`sketchc trace`, later `ergo trace` and MCP `code.trace`): the `trace-evidence-1` envelope with the fields of the review evidence schema, then the tasks, the capability calls with their spans, the resolved events and the cause trace. The query validates the trace before it answers and refuses a malformed one with the reason.
+
+**Runner**: The operation type `infra.Runner` (modules/infra) of elastic capacity, FLAME's shape: a provider bound to one image starts a copy of it with arguments and environment in a named pool (`Start`), stops one (`Stop`, idempotent, never outside its pool), lists a pool's live copies (`List`) and reports each end once (`Ended`). Its providers are `memory.Runners` and `local.Runners`, child processes the local provider started, known by pid and start time, so a reused pid is never signalled. A cloud is one more provider, never a requirement.
+
+**Pool** (fleet): The elastic capacity of `modules/fleet/pool` (models/fleet `PoolDesign`): runners started and stopped through a Runner by a policy that is declared data (`Min`, `Max`, `PerRunner`, `IdleAfter`), decided from the load records the nodes write to the fleet's bucket, with no membership protocol. It scales down by a seal, then a stop.
+
+**Seal** (fleet): A node's hand-off of a cell it holds (`owner.Seal`): its record is rewritten to name an incarnation no lease has, so the cell is claimable at once at the next epoch, and the node drops it and never writes it again. The pool stops a runner only after its node sealed every cell.
 
 ## Domain modeling
 

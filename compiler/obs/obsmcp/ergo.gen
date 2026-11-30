@@ -1,5 +1,5 @@
 kind mcp
 generator ergo gen mcp
 subject compiler/obs.Observe
-contract sha256:269278895c3cd88ba9a3ba35f69c9e8ea0ff222f9ceffee8bfc47aa727261aad
+contract sha256:5142240d46b965d31847ff2457898bcede6722c0c742fbdb0618db369c85075f
 digest sha256:4f5fee2be02994300ac8c76612c6af297db0f8a5500c072c7acd015008ec6a94

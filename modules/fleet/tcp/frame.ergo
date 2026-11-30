@@ -1,0 +1,103 @@
+// The frames. Every frame is a 4-byte big-endian length of the rest, then
+// a 4-byte request id. A call's rest is the cell's length in one byte
+// (a cell is at most 200 bytes), the cell and the call's text; a reply's
+// is a tag, 'a' answered, 'd' declined (the peer does not hold the cell)
+// or 'u' unreadable, and for 'a' the answer's text.
+
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+import strings
+
+let tagAnswered = 97
+let tagDeclined = 100
+let tagUnreadable = 117
+
+// frameEnd is the offset after the whole frame at at in s, or 0 when s
+// does not hold it all yet.
+func frameEnd(s string, at int) int {
+	if s.Len()-at < 8 {
+		return 0
+	}
+	let end = at + 4 + word(s, at)
+	if end > s.Len() { 0 } else { end }
+}
+
+func word(s string, at int) int {
+	int(s[at])<<24 | int(s[at+1])<<16 | int(s[at+2])<<8 | int(s[at+3])
+}
+
+func writeWord(b mut strings.Builder, n int) {
+	b.WriteByte(byte(n >> 24 & 255))
+	b.WriteByte(byte(n >> 16 & 255))
+	b.WriteByte(byte(n >> 8 & 255))
+	b.WriteByte(byte(n & 255))
+}
+
+// callFrame is the frame of call id of text to cell.
+func callFrame(id int, cell owner.Cell, text string) string {
+	let name = string(cell)
+	let mut b = strings.NewBuilder()
+	b.Grow(9 + name.Len() + text.Len())
+	writeWord(&b, 5+name.Len()+text.Len())
+	writeWord(&b, id)
+	b.WriteByte(byte(name.Len()))
+	b.WriteString(name)
+	b.WriteString(text)
+	b.String()
+}
+
+// replyFrame is the frame of the reply r to call id.
+func replyFrame(id int, r remote.Reply) string {
+	let (tag, text) = match r {
+	case remote.Served as s:
+		(tagAnswered, s.Text)
+	case remote.NotHeld:
+		(tagDeclined, "")
+	case remote.Unreadable:
+		(tagUnreadable, "")
+	}
+	let mut b = strings.NewBuilder()
+	b.Grow(9 + text.Len())
+	writeWord(&b, 5+text.Len())
+	writeWord(&b, id)
+	b.WriteByte(byte(tag))
+	b.WriteString(text)
+	b.String()
+}
+
+// readReply is what the reply frame at at, ending at end, says of its call.
+func readReply(s string, at int, end int) remote.Carried {
+	if end-at < 9 {
+		return remote.Lost{Reason: "a reply frame too short"}
+	}
+	let tag = int(s[at+8])
+	if tag == tagAnswered {
+		return remote.Answered{Text: s.Slice(at+9, end)}
+	}
+	if tag == tagDeclined {
+		return remote.NotSent{Reason: "the owner does not hold the cell"}
+	}
+	if tag == tagUnreadable {
+		return remote.NotSent{Reason: "the owner could not read the call"}
+	}
+	remote.Lost{Reason: "no reply of a call"}
+}
+
+// incoming is a call as the peer reads it from its frame.
+type incoming { id int, cell owner.Cell, text string }
+
+// readCall is the call frame at at, ending at end.
+func readCall(s string, at int, end int) incoming fails remote.Malformed {
+	if end-at < 9 {
+		return remote.Malformed{Text: s.Slice(at, end)}
+	}
+	let n = int(s[at+8])
+	if at+9+n > end {
+		return remote.Malformed{Text: s.Slice(at, end)}
+	}
+	let cell = owner.ParseCell(s.Slice(at+9, at+9+n)) catch {
+	case Unsatisfied:
+		return remote.Malformed{Text: s.Slice(at, end)}
+	}
+	incoming{id: word(s, at+4), cell: cell, text: s.Slice(at+9+n, end)}
+}

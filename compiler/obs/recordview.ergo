@@ -1,0 +1,113 @@
+import strings
+
+let recordUsage = "ergo record [PATH] [-- ARGS...]"
+
+func record(words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped needs Store | Recorder {
+	let mut paths = []string{}
+	let mut args = []string{}
+	let mut rest = false
+	for w in words {
+		if !rest && w == "--" {
+			rest = true
+		} else if rest {
+			args = args.Append(w)
+		} else {
+			paths = paths.Append(w)
+		}
+	}
+	if paths.Len() > 1 {
+		return Usage{Reason: "record takes one program; its arguments follow --", Usage: recordUsage}
+	}
+	let path = if paths.Len() == 0 { "." } else { paths[0] }
+	let r = try Recorder.Record(path, args)
+	let p = ResolveRun(r)
+	let header = "recording\nexe " + r.Exe + "\nroute " + r.Route + "\nargs " + strings.Join(args, " ") + "\nstatus \(p.Status)\ninstructions \(p.Instructions)\ncache-misses \(p.CacheMisses)\nsamples \(p.Samples.Len())\n"
+	let id = Store.Create(Recording, header) catch {
+	case StoreFailed as f:
+		return refused(path, "record", f)
+	}
+	let had = Store.Segments(id) catch {
+	case NoObject as n:
+		return refused(string(id), "record", n)
+	case StoreFailed as f:
+		return refused(string(id), "record", f)
+	}
+	if had.Whole.Len() == 0 {
+		for seg in SegmentsOf(p) {
+			Store.Append(id, seg) catch {
+			case NoObject as n:
+				return refused(string(id), "record", n)
+			case StoreFailed as f:
+				return refused(string(id), "record", f)
+			}
+		}
+	}
+	let (hot, warnings) = HotspotRows(p, 5)
+	if p.Status != 0 {
+		return ProgramFailed{Id: string(id), Code: p.Status, Reason: r.Exe + " exited with status \(p.Status); its recording is " + string(id)}
+	}
+	Answer{
+		Id:       string(id),
+		Kind:     "record",
+		Rows:     []Row{runRow(p)}.Concat(hot),
+		Warnings: r.Warnings.Concat(warnings),
+		Next:     []string{"ergo query " + string(id) + " hotspots", "ergo query " + string(id) + " regions", "ergo query " + string(id) + " pprof"},
+	}
+}
+
+func runRow(p Profile) Row {
+	RunRow{Exe: p.Exe, Route: p.Route, Status: p.Status, Instructions: p.Instructions, CacheMisses: p.CacheMisses, Samples: p.Samples.Len()}
+}
+
+// recorded is the profile the recording id holds, or the refusal of an
+// object that holds none.
+func recorded(id Id, view string) Profile fails Refused needs Store {
+	let r = Store.Segments(id) catch {
+	case NoObject as n:
+		return refused(string(id), view, n)
+	case StoreFailed as f:
+		return refused(string(id), view, f)
+	}
+	if cells(r.Whole, "run.exe").Len() == 0 {
+		return refused(string(id), view, NotRecorded{View: view, Needs: "ergo record", Reason: string(id) + " holds no run of a program", Fix: "ergo record PATH records one; its answer names the rec_ id"})
+	}
+	ProfileOf(r.Whole)
+}
+
+func profileView(id Id, view string) Answer fails Refused needs Store {
+	let p = try recorded(id, view)
+	let next = []string{"ergo query " + string(id) + " hotspots", "ergo query " + string(id) + " regions", "ergo query " + string(id) + " pprof"}
+	if view == "hotspots" {
+		let (rows, warnings) = HotspotRows(p, 0)
+		return Answer{Id: string(id), Kind: view, Rows: []Row{runRow(p)}.Concat(rows), Warnings: warnings, Next: next}
+	}
+	if view == "regions" {
+		let rows = RegionRows(p)
+		let warnings = if rows.Len() == 0 { []string{"the program measured no region: profile.Region(name) { … } names one"} } else { []string{} }
+		return Answer{Id: string(id), Kind: view, Rows: []Row{runRow(p)}.Concat(rows), Warnings: warnings, Next: next}
+	}
+	if view == "pprof" {
+		let data = Pprof(p)
+		let path = Store.Export(id, "profile.pb.gz", data) catch {
+		case NoObject as n:
+			return refused(string(id), view, n)
+		case StoreFailed as f:
+			return refused(string(id), view, f)
+		}
+		return Answer{Id: string(id), Kind: view, Rows: []Row{FileRow{Path: path, Format: "pprof profile.proto, gzipped", Bytes: data.Len()}}, Warnings: []string{}, Next: []string{"go tool pprof -top " + path}}
+	}
+	try notRecorded(string(id), view, "OBS-TRACE")
+}
+
+func profileDiff(a Id, b Id, view string) Answer fails Refused needs Store {
+	let pa = try recorded(a, view)
+	let pb = try recorded(b, view)
+	let rows = if view == "hotspots" { HotspotDiff(pa, pb) } else { RegionDiff(pa, pb) }
+	Answer{
+		Id:       string(a) + ".." + string(b),
+		Kind:     view,
+		Rows:     []Row{runRow(pa), runRow(pb)}.Concat(rows),
+		Warnings: []string{"a diff of two samplings: a share that moved less than its samples' noise is no claim; ergo bench judges one"},
+		Next:     []string{"ergo bench"},
+	}
+}

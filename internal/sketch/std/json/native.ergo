@@ -1,0 +1,161 @@
+// The native bodies of json's Go-bound appenders and its number test
+// (docs/specs/native-backend/std-externs.md): Ergo over byte reads and
+// the utf8 decoder. Each law holds a body equal to its runtime/v1
+// binding on the Go route.
+
+import strconv
+import utf8
+
+let hexDigits = "0123456789abcdef"
+
+// plainByte reports whether the ASCII byte c is written as itself: not a
+// control byte, '"' or '\\', nor <, > and & when html.
+func plainByte(c byte, html bool) bool {
+	if c < byte(0x20) || c == '"' || c == '\\' {
+		return false
+	}
+	!(html && (c == '<' || c == '>' || c == '&'))
+}
+
+// AppendQuoted is out with s appended as a JSON string, HTML escaped when
+// html: the quoting Encode writes for a string, for a package that builds
+// JSON text by hand.
+func AppendQuoted(out []byte, s string, html bool) []byte { appendQuoted(out, s, html) }
+
+// appendQuotedBody is runtime/v1's JSONAppendQuoted: the named and \u00XX
+// escapes, U+2028 and U+2029 escaped, and each invalid byte as the lone
+// surrogate \udcXX of the byte.
+func appendQuotedBody(out []byte, s string, html bool) []byte {
+	let mut b = out.Append('"')
+	let mut start = 0
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c < byte(0x80) {
+			if plainByte(c, html) {
+				i = i + 1
+				continue
+			}
+			b = b.AppendString(s.Slice(start, i))
+			if c == '"' || c == '\\' {
+				b = b.Append('\\').Append(c)
+			} else if c == '\n' {
+				b = b.AppendString("\\n")
+			} else if c == '\r' {
+				b = b.AppendString("\\r")
+			} else if c == '\t' {
+				b = b.AppendString("\\t")
+			} else {
+				b = b.AppendString("\\u00").Append(hexDigits[int(c>>byte(4))]).Append(hexDigits[int(c&byte(15))])
+			}
+			i = i + 1
+			start = i
+			continue
+		}
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if d.Rune == rune(0xFFFD) && d.Size == 1 {
+			b = b.AppendString(s.Slice(start, i)).AppendString("\\udc").Append(hexDigits[int(c>>byte(4))]).Append(hexDigits[int(c&byte(15))])
+			i = i + 1
+			start = i
+			continue
+		}
+		if d.Rune == rune(0x2028) || d.Rune == rune(0x2029) {
+			b = b.AppendString(s.Slice(start, i)).AppendString("\\u202").Append(hexDigits[int(d.Rune&rune(15))])
+			i = i + d.Size
+			start = i
+			continue
+		}
+		i = i + d.Size
+	}
+	b.AppendString(s.Slice(start, s.Len())).Append('"')
+}
+
+func appendQuotedBytesBody(out []byte, bs []byte, html bool) []byte { appendQuotedBody(out, bs.Text(), html) }
+
+func appendIntBody(out []byte, n int64) []byte { strconv.AppendInt(out, n, 10) }
+
+func appendUintBody(out []byte, n uint64) []byte { strconv.AppendUint(out, n, 10) }
+
+func appendBoolBody(out []byte, b bool) []byte {
+	if b {
+		return out.AppendString("true")
+	}
+	out.AppendString("false")
+}
+
+// digitsFrom is the index after the decimal digits of text at i.
+func digitsFrom(text string, i0 int) int {
+	let mut i = i0
+	for i < text.Len() && text[i] >= '0' && text[i] <= '9' {
+		i = i + 1
+	}
+	i
+}
+
+// isNumberBody is runtime/v1's JSONIsNumber: text is one RFC 8259 number
+// and nothing else.
+func isNumberBody(text string) bool {
+	if text == "" {
+		return false
+	}
+	let mut i = 0
+	if text[0] == '-' {
+		i = 1
+	}
+	if i < text.Len() && text[i] == '0' {
+		i = i + 1
+	} else {
+		let j = digitsFrom(text, i)
+		if j == i {
+			return false
+		}
+		i = j
+	}
+	if i < text.Len() && text[i] == '.' {
+		let j = digitsFrom(text, i+1)
+		if j == i+1 {
+			return false
+		}
+		i = j
+	}
+	if i < text.Len() && (text[i] == 'e' || text[i] == 'E') {
+		i = i + 1
+		if i < text.Len() && (text[i] == '+' || text[i] == '-') {
+			i = i + 1
+		}
+		let j = digitsFrom(text, i)
+		if j == i {
+			return false
+		}
+		i = j
+	}
+	i == text.Len()
+}
+
+// jsonPieces are texts at each appender and number branch: the escaped
+// ASCII bytes, the HTML bytes, U+2028, U+2029, an invalid byte, a
+// four-byte rune, and the parts of a number.
+let jsonPieces = []string{"\"", "\\", "\n", "\r", "\t", "\u0001", "\u001F", "<", ">", "&", "\u2028", "\u2029", "\xFF", "😀", "é", "-", "0", "7", ".", "e", "E", "+", "a"}
+
+func jsonText(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(jsonPieces[((k%jsonPieces.Len())+jsonPieces.Len())%jsonPieces.Len()])
+	}
+	b.AppendString(s.Slice(0, s.Len()%2)).Text()
+}
+
+func appendBody(t string, html bool, n int64, u uint64, b bool) string {
+	"\(appendQuotedBody([]byte{'x'}, t, html).Text()) \(appendQuotedBytesBody([]byte{}, t.Bytes(), html).Text()) \(appendIntBody([]byte{}, n).Text()) \(appendUintBody([]byte{}, u).Text()) \(appendBoolBody([]byte{}, b).Text()) \(isNumberBody(t))"
+}
+
+func appendGo(t string, html bool, n int64, u uint64, b bool) string {
+	"\(appendQuoted([]byte{'x'}, t, html).Text()) \(appendQuotedBytes([]byte{}, t.Bytes(), html).Text()) \(appendInt([]byte{}, n).Text()) \(appendUint([]byte{}, u).Text()) \(appendBool([]byte{}, b).Text()) \(isNumber(t))"
+}
+
+// AppendAgreesWithGo: the appenders and isNumber equal runtime/v1's on
+// texts of every escape and number branch.
+law AppendAgreesWithGo(s string, ks []int, html bool, n int64, u uint64, b bool) {
+	assert appendBody(jsonText(s, ks), html, n, u, b) == appendGo(jsonText(s, ks), html, n, u, b)
+	true
+}

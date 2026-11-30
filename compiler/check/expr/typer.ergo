@@ -61,6 +61,13 @@ type BareSelfCall { File int, At dense.ID[syntax.Node], Name string }
 // call's receiver.
 type CapCall { Call dense.ID[store.PNode], T dense.ID[store.TKey] }
 
+// Conv is an operations conversion at an assignment site (the Go
+// checker's Info.Implicit of kind ConvOperations): the value at At, of
+// type From, goes where the operation type To is wanted. Cell is whether
+// a function of From that implements one of To's operations takes *From:
+// the value moves into a cell (types.md, Interface assignability 6).
+type Conv { At dense.ID[store.PNode], From dense.ID[store.TKey], To dense.ID[store.TKey], Cell bool }
+
 // LitRows is the error and capability rows of the function literal at
 // At, each none when the literal infers it.
 type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]] }
@@ -87,6 +94,9 @@ type Typer {
 	// receiver (Console.Println, io.Stdout.Print), with the operation type
 	// it charges (compiler/check/rows; the Go checker's modeCapFn).
 	Caps []CapCall,
+	// Convs is each operations conversion at an assignment site, in the
+	// order the typer meets them (compiler/check/lowerfacts).
+	Convs []Conv,
 	// Lits is each function literal whose signature resolves, with the
 	// rows its body is checked against: the ones it writes, else its
 	// context's function type's when closed; none for a row it infers
@@ -307,7 +317,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad}
+	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad}
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -318,6 +328,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 	for i in 0..t.lets.Len() {
 		packageLet(s, k, &t, i)
 	}
+	packageContexts(s, k, &t)
 	for i, f in k.Fns {
 		match dense.Unpack(f.Body) {
 		case option.Some[dense.ID[syntax.Node]] as b:
@@ -1058,12 +1069,23 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 }
 
 // contextEntry types only the provider. A key names a capability or an
-// embedded context, not a value expression (context.go).
+// embedded context, not a value expression (context.go). The provider of
+// one capability converts to it as an assignment does (context.go
+// providerAssignability; Info.Implicit at the provider).
 func contextEntry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 	let e = syntax.ContextEntryOf(tree(k, t.file), x)
 	match dense.Unpack(e.Value) {
 	case option.Some[dense.ID[syntax.Node]] as v:
-		expr(s, k, t, v.Value, Unsure)
+		match expr(s, k, t, v.Value, Unsure) {
+		case option.Some{Value: got}:
+			if syntax.Len(e.Keys) == 0 {
+				let cap = types.Resolve(s, envOf(*s, k, *t), e.Key)
+				if !isInvalidT(*s, cap) {
+					noteConv(s, k, t, unparenExpr(tree(k, t.file), v.Value), cap, got)
+				}
+			}
+		case option.None:
+		}
 	case option.None:
 	}
 }

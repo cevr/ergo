@@ -91,6 +91,13 @@ func Segments(s Store, id obs.Id) obs.Read fails obs.NoObject | obs.StoreFailed 
 	r
 }
 
+func Export(s Store, id obs.Id, name string, data []byte) string fails obs.NoObject | obs.StoreFailed {
+	let _ = try Header(s, id)
+	let path = s.dir + "/" + string(id) + "/" + strings.ReplaceAll(name, "/", "_")
+	try write(s, path, strings.FromBytes(data))
+	path
+}
+
 func Ids(s Store) []obs.Id fails obs.StoreFailed {
 	let names = fs.ReadDir(s.files, s.dir) catch {
 	case fs.NotFound:

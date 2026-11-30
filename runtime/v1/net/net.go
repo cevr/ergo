@@ -312,39 +312,34 @@ var past = time.Unix(1, 0)
 type stopWatch struct {
 	mu          sync.Mutex
 	fired, over bool
-	quit        chan struct{}
 }
 
 // onStop arms a move of the deadline set into the past for when a stop of
 // t is requested during a host call, and returns the disarm, which reports
 // whether the stop fired; a fired stop's deadline is cleared again, so the
 // connection stays usable to whoever releases it. Inside a mask nothing is
-// armed. It costs one goroutine per blocking call, which is what lets a
-// stop end a system call that has no other way out.
+// armed. The move is an rt OnStop hook, run by the stop request itself: a
+// blocking call starts no goroutine to watch for the stop.
 func onStop(t *rt.Task, set func(time.Time) error) (disarm func() bool) {
-	done := t.Done()
-	if done == nil {
+	t.Waits()
+	if t.Masked() {
 		return func() bool { return false }
 	}
-	w := &stopWatch{quit: make(chan struct{})}
-	go func() {
-		select {
-		case <-done:
-			w.mu.Lock()
-			if !w.over {
-				w.fired = true
-				_ = set(past)
-			}
-			w.mu.Unlock()
-		case <-w.quit:
+	w := &stopWatch{}
+	release := t.OnStop(func() {
+		w.mu.Lock()
+		if !w.over {
+			w.fired = true
+			_ = set(past)
 		}
-	}()
+		w.mu.Unlock()
+	})
 	return func() bool {
+		release()
 		w.mu.Lock()
 		w.over = true
 		fired := w.fired
 		w.mu.Unlock()
-		close(w.quit)
 		if fired {
 			_ = set(time.Time{})
 		}

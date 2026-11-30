@@ -155,3 +155,17 @@ law ThenOfZeroIsNext(b int) { Then(0, b) == b }
 
 // ThenWithZeroIsFirst: 0 next gives first.
 law ThenWithZeroIsFirst(a int) { Then(a, 0) == a }
+
+// MaxMinAreGoBuiltins: the Max and Min primitives (MAXSD/MINSD with
+// Go's NaN and zero rules, CMOV for integers and a compare for strings)
+// are, at ints and strings, the larger and smaller argument, and at
+// floats a NaN gives NaN, Max(-0, +0) is +0 and Min(-0, +0) is -0.
+law MaxMinAreGoBuiltins(a int, b int, s string, t string, f float64) {
+	let zero = 0.0
+	let negZero = -zero
+	let big = if a > b { a } else { b }
+	let small = if a < b { a } else { b }
+	let bigS = if s > t { s } else { t }
+	let mx = Max(f, f/0.0*0.0)
+	Max(a, b) == big && Min(a, b) == small && Max(s, t) == bigS && mx != mx && 1.0/Max(negZero, 0.0) > 0.0 && 1.0/Min(negZero, 0.0) < 0.0
+}

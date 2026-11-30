@@ -104,6 +104,96 @@
       "to": "\tw.Due && w.Lock == 0",
       "rule": "The timing assumption dropped while a write holds the lock: thirds pass before the due renewal is asked, so the lease runs out (law RenewDesign.LeaseNeverLapses).",
       "killers": ["models/fleet:law:RenewDesign.LeaseNeverLapses"]
-    }
+    },
+    {
+      "name": "fleet-pool-start-ignores-max", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif f != PastMaxFault && counted(w) >= PoolMax {",
+      "to": "\t\tif false {",
+      "rule": "A start counts only active runners: with one sealed runner waiting for its stop the pool starts past Max (law PoolDesign.WithinMax). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.WithinMax"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-stop-unsealed", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tlet ok = r.St == Sealed ||",
+      "to": "\t\tlet ok = r.St != None0 ||",
+      "rule": "Only a sealed runner is stopped: stopping an up one stops a runner whose cells still name it (law PoolDesign.StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "rule": "Only an idle runner is sealed: a runner started and sealed before it served or idled is stopped at once (law PoolDesign.NoThrash). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.NoThrash"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) < PoolMin || active(w) < desired(w) {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (desired is never under Min, so the fault moves both bounds; law PoolDesign.PoolKeepsMin). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.PoolKeepsMin"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-no-restart", "origin": "wf10 FLEET-POOL",
+      "file": "models/fleet/pool.ergo",
+      "decl": "desired",
+      "from": "\tif want < PoolMin { PoolMin } else",
+      "to": "\tif want < PoolMin { 0 } else",
+      "rule": "The desire never falls under Min: else the pool never starts its first runner, nor a replacement after a crash (law PoolDesign.MinRestored). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.MinRestored"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-desire", "origin": "wf10 FLEET-POOL r3",
+      "file": "models/fleet/pool.ergo",
+      "decl": "poolNext",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin {",
+      "rule": "A seal leaves the desire's runners: sealing an idle runner while the busy cells still want it stops it only to start another (law PoolDesign.NoFlap; the round-2 guard, refuted in 635 states). Judging is owed (backend crunch).",
+      "killers": ["models/fleet:law:PoolDesign.NoFlap"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-call-send-keeps-request", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tlet held = f == KeptFault",
+      "to": "\t\tlet held = true",
+      "rule": "The send must consume the request: a caller that keeps it sends the same try again and the operation runs twice (law CallDesign.AppliedAtMostOncePerSend; the machine KeptRequest is this fault).",
+      "killers": ["models/fleet:law:CallDesign.AppliedAtMostOncePerSend"]
+    },
+    {
+      "name": "fleet-call-break-is-unreachable", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })",
+      "to": "callEnded(w, UnreachableOut)",
+      "rule": "A connection that breaks after the send is OutcomeUnknown, never PeerUnreachable: the peer may have run the operation (law CallDesign.UnreachableNeverApplied; the machine BreakAsUnreachable is this fault).",
+      "killers": ["models/fleet:law:CallDesign.UnreachableNeverApplied"]
+    },
+    {
+      "name": "fleet-call-answer-without-reply", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tif w.Wire != ReplyOnWire || !w.Waiting {",
+      "to": "\t\tif w.Wire == 0 || !w.Waiting {",
+      "rule": "The caller is answered only by the peer's reply: an answer read before the apply claims an outcome the operation never had (law CallDesign.AnsweredWasApplied).",
+      "killers": ["models/fleet:law:CallDesign.AnsweredWasApplied"]
+    },
+    {"name":"fleet-mux-register-after-take","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"w.Taken && f != AfterTakeFault","to":"false","rule":"A carry registers only in a connection whose table no break took; one that registers after the take is in a table no reader reads, and never ends (law MuxDesign.InFlightEnds).","killers":["models/fleet:law:MuxDesign.InFlightEnds"]},
+    {"name":"fleet-mux-reply-keeps-entry","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if f == KeepsEntryFault {","to":"if true {","rule":"The reader takes a replied call's id out of the table, so a later break does not end it again (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]},
+    {"name":"fleet-mux-writer-ends-itself","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if !w.Alive && f == WriterEndsFault {","to":"if !w.Alive {","rule":"A failed write leaves its call to the break, which ends it once; a writer that ends it too ends it twice (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]}
   ]
 }

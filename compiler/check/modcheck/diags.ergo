@@ -238,7 +238,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	let mut at = []diag.Diag{}
 	for g in ds {
 		let (f, off, n, msg) = contentmap.RemapOf(x, g.File, g.Offset, g.Length, g.Code, g.Message)
-		at = at.Append(diag.Diag{File: f, Offset: off, Length: n, Code: g.Code, Message: msg})
+		// A span stays on its first line (diag.FirstLine).
+		let m = if f >= 0 && f < d.K.Parsed.Len() { diag.FirstLine(d.K.Parsed[f], off, n) } else { n }
+		at = at.Append(diag.Diag{File: f, Offset: off, Length: m, Code: g.Code, Message: msg})
 	}
 	for g in x.Diags {
 		at = at.Append(diag.Diag{File: int(g.FileIndex), Offset: int(g.Offset), Length: int(g.Length), Code: g.Code, Message: g.Message})

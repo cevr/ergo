@@ -1,0 +1,44 @@
+import exec
+import strings
+
+// FromDrillFiles are an orchestrate run's files as its orchestrator writes them: a ledger where A-ONE landed, B-TWO handed back and C-THREE and D-FOUR started (C-THREE with a ruling before the as-of time and one after it), the run's rules, and the units' specs, a state and a round request.
+func FromDrillFiles(r UnitRig) Map[string, string] {
+	let d = "\(r.Dir)/run"
+	let ledger = strings.Join([]string{
+		"# Ledger",
+		"- 2026-11-29T20:00:00Z WAVE 0 STARTED: A-ONE r2 ses_a, B-TWO r2 ses_b",
+		"- MAIN MOVED 2026-11-29T23:00:00Z: Landing 9 = 1234abcd. Tips: A-ONE r1+r2 9f9f9f9f.",
+		"- 2026-11-30T00:02:02Z WAVE 1 STARTED: C-THREE r1 ses_c (lane c-three), D-FOUR r1 ses_d (lane d-four)",
+		"- 2026-11-30T00:40:00Z HAND-BACK B-TWO r3 = abc123 (main merged)",
+		"- 2026-11-30T00:50:00Z RULING C-THREE q1: rule (a): keep the Go route as the reference.",
+		"- 2026-11-30T02:00:00Z RULING C-THREE q2: after the as-of time.",
+		"",
+	}, "\n")
+	let rules = "# Common\n\n## CRUNCH (2026-11-29)\nAffected checks only.\n\n- 2026-11-30T00:47:42Z BEFORE EVERY HAND-BACK: run go run ./scripts/dodfloor -check.\n- 2026-11-30T00:10:00Z WORKER COUNT: up to 8.\n- 2026-11-30T00:20:00Z WORKER COUNT: up to 16.\n- 2026-11-30T00:30:00Z a note for the orchestrator only.\n"
+	Map[string, string]{
+		"\(d)/plan.md":                          ledger,
+		"\(d)/common.md":                        rules,
+		"\(d)/units/A-ONE/spec.md":              "A-ONE. Writable: docs/a.md.\n",
+		"\(d)/units/B-TWO/spec.md":              "B-TWO. Writable: docs/b.md.\n",
+		"\(d)/units/C-THREE/spec.md":            "C-THREE. Goal: float text at Go's speed. Writable: internal/sketch/std/strconv, scripts/floatgen. More.\nDone line: Format and Parse agree with Go bit for bit.\n",
+		"\(d)/units/C-THREE/state.md":           "branch c-three; round 1 open\n",
+		"\(d)/units/C-THREE/round-1-request.md": "implementor C-THREE r1: ready x\nChecks: go test ./internal/sketch/std/strconv (exit 0); ergo test --fresh . in modules/atlas (exit 0); go run ./scripts/mutants -check (exit 1)\n",
+		"\(d)/units/D-FOUR/spec.md":             "D-FOUR. WAITS ON: C-THREE. It writes compiler/lint/dup.go only.\n",
+	}
+}
+
+// FromDrill writes a run's files and has `atlas plan-from` read them into a plan file, as a process: it prints what plan-from tells (the units it plans, those it skips and why, what it could not read, the conventions it relied on) and the plan file's units.
+func FromDrill(runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, say func(line string)) fails DrillFailed {
+	let out = func(line string) { say(strings.ReplaceAll(line, r.Dir, ".")) }
+	try write(FromDrillFiles(r))
+	let told = try runQuiet(runner, "plan-from", r.Exe, []string{"--store", ":memory:", "plan-from", "\(r.Dir)/run", "\(r.Dir)/plan.json", "plan=wf", "as-of=2026-11-30T01:00:00Z", "max=2", "A-ONE", "B-TWO", "C-THREE", "D-FOUR", "E-NONE"})
+	for _, l in strings.Split(strings.TrimRight(told, "\n"), "\n") {
+		out("plan-from: \(l)")
+	}
+	let plan = try runQuiet(runner, "cat", "cat", []string{"\(r.Dir)/plan.json"})
+	for _, l in strings.Split(plan, "\n") {
+		if strings.Contains(l, "\"unit\":") || strings.Contains(l, "\"workspace\":") || strings.Contains(l, "\"owed\":") {
+			out("plan.json: \(strings.TrimSpace(l))")
+		}
+	}
+}

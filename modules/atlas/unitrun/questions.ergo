@@ -1,0 +1,385 @@
+import exec
+import fs
+import fstest
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/questions
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/turn
+import json
+import option
+import slices
+import strings
+import sync
+
+// Answer is where a question a run's thread asked stands: open (no answer yet), or answered with its text, by whom, and whether it revises the assumption the thread went on with.
+type Answer {
+	Q      memory.UnitQuestion,
+	Open   bool,
+	Text   string,
+	Revise bool,
+}
+
+// QuestionIdOf is the id of the n-th question (from 1) a thread of run asked in its role's round: one id per question, the same however often the turn's step is read.
+func QuestionIdOf(run string, role string, round int, n int) string { "\(run)/\(role)/r\(round)/q\(n)" }
+
+// AskedIn are the questions a turn's tool state holds, in the order the thread asked them, with their ids in run.
+func AskedIn(book questions.QuestionBook, run string, role string, round int) []memory.UnitQuestion {
+	let mut out = []memory.UnitQuestion{}
+	for _, id in book.Order {
+		match book.Entries.Get(id) {
+		case option.Some[questions.QuestionRecord] as r:
+			let q = r.Value
+			let toOwner = memory.IsOwnerHeader(q.Header)
+			let header = if toOwner { q.Header.Slice(7, q.Header.Len()) } else { q.Header }
+			out = out.Append(memory.UnitQuestion{Id: QuestionIdOf(run, role, round, out.Len()+1), Role: role, Round: round, Header: header, Prompt: q.Prompt, Options: q.Options, Assume: q.Assumption, ToOwner: toOwner})
+		case option.None:
+		}
+	}
+	out
+}
+
+func optList[T](v json.Optional[[]T]) []T {
+	match v {
+	case json.Present[[]T] as p:
+		p.Value
+	case json.Absent:
+		[]T{}
+	}
+}
+
+// AskedOf are the questions every recorded turn of a run asked, in order.
+func AskedOf(steps []memory.UnitStep) []memory.UnitQuestion {
+	let mut out = []memory.UnitQuestion{}
+	for _, s in steps {
+		match s {
+		case memory.UnitTurnDone as t:
+			out = slices.Concat(out, optList(t.Asked))
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	out
+}
+
+// DeliveredOf are the ids of the answers recorded turns were given.
+func DeliveredOf(steps []memory.UnitStep) []string {
+	let mut out = []string{}
+	for _, s in steps {
+		match s {
+		case memory.UnitTurnDone as t:
+			out = slices.Concat(out, optList(t.Delivered))
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
+	}
+	out
+}
+
+// Revises reports whether answer differs from the assumption q went on with: an answer that is the assumption, or begins "as assumed", confirms it; any other answer revises it.
+func Revises(q memory.UnitQuestion, answer string) bool {
+	let a = strings.ToLower(strings.TrimSpace(answer))
+	!(a == strings.ToLower(strings.TrimSpace(q.Assume)) || strings.HasPrefix(a, "as assumed"))
+}
+
+// DeliveryLine is how an answer reaches the thread that asked: "revise: …" with what it assumed when it differs, else the answer that confirms it.
+func DeliveryLine(a Answer) string {
+	if a.Revise {
+		return "revise: \(a.Q.Id) (\(a.Q.Prompt)): you assumed \"\(a.Q.Assume)\"; the answer is: \(a.Text). Revise the work that rests on that assumption."
+	}
+	"answer to \(a.Q.Id) (\(a.Q.Prompt)): \(a.Text) (as you assumed)."
+}
+
+// Pending are the answers to role's questions that no recorded turn was given yet.
+func Pending(answers []Answer, steps []memory.UnitStep, role string) []Answer {
+	let given = DeliveredOf(steps)
+	let mut out = []Answer{}
+	for _, a in answers {
+		if !a.Open && a.Q.Role == role && !slices.Contains(given, a.Q.Id) {
+			out = out.Append(a)
+		}
+	}
+	out
+}
+
+func asker() handle.OwnerID { handle.OwnerID{ServerID: "atlas", Location: "unitrun", Epoch: 1} }
+
+func roleOf(role string) subagent.AgentRole { if role == "verifier" { subagent.RoleVerifier } else { subagent.RoleImplementor } }
+
+// PostQuestions puts every question the run's recorded turns asked on the ledger's question list (an ask_user_async entry with its wake handle), once each: a question already there is left as it is, so a process that resumes the run (a restart) posts what its predecessor recorded and lost none.
+func PostQuestions(store memory.Store, run string, steps []memory.UnitStep, atMs int64) fails UnitFailed {
+	for _, q in AskedOf(steps) {
+		let header = if q.ToOwner { memory.OwnerHeader(q.Header) } else { q.Header }
+		let cmd = memory.CmdAskUserAsync{ID: turn.RequestID(q.Id), ThreadID: handle.ThreadID(run), HandleID: handle.HandleID("question-\(q.Id)"), Owner: asker(), Session: handle.SessionID("atlas-worker"), Header: header, Prompt: q.Prompt, Assumption: q.Assume, Options: q.Options, TargetRole: roleOf(q.Role)}
+		let _ = store.Execute(memory.Envelope{ID: memory.CommandID("ask-\(q.Id)"), Actor: "unitrun", AtMs: atMs, LeaseFence: option.None, Command: cmd}) catch {
+		case memory.StoreFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		case _:
+			continue
+		}
+	}
+}
+
+// AnswersOf are the run's questions, each with where its ledger entry stands.
+func AnswersOf(store memory.Store, run string, steps []memory.UnitStep) []Answer fails UnitFailed {
+	let asked = AskedOf(steps)
+	if asked.Len() == 0 {
+		return []Answer{}
+	}
+	let entries = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID(run)}, Status: option.None}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	let mut out = []Answer{}
+	for _, q in asked {
+		let mut a = Answer{Q: q, Open: true, Text: "", Revise: false}
+		for _, e in entries {
+			if string(e.ID) == q.Id {
+				match e.Answer {
+				case option.Some[string] as t:
+					a = Answer{Q: q, Open: false, Text: t.Value, Revise: Revises(q, t.Value)}
+				case option.None:
+				}
+			}
+		}
+		out = out.Append(a)
+	}
+	out
+}
+
+// OwnerOpen is the first of answers that only the owner may give and is still open, or "".
+func OwnerOpen(answers []Answer) string {
+	for _, a in answers {
+		if a.Open && a.Q.ToOwner {
+			return a.Q.Id
+		}
+	}
+	""
+}
+
+func revising(answers []Answer, steps []memory.UnitStep, role string) []Answer {
+	let mut out = []Answer{}
+	for _, a in Pending(answers, steps, role) {
+		if a.Revise {
+			out = out.Append(a)
+		}
+	}
+	out
+}
+
+// NextStepWith is NextStep with the run's answers: where the run would go on to its verifier or hand back ready, a revising answer not yet given to the implementor (or the verifier) gives it another round (or, its rounds spent, blocks the run with the revision), and a question only the owner answers holds the ready hand-back until the owner does.
+func NextStepWith(b Brief, steps []memory.UnitStep, answers []Answer) Next {
+	let next = NextStep(b, steps)
+	let gate = match next {
+	case DoHandBack as h:
+		match h.Outcome {
+		case memory.UnitReady:
+			true
+		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+			verifierTurn(steps).Len() > 0
+		}
+	case DoTurn as t:
+		t.Role == "verifier"
+	case DoAsk, DoMakeWorkspace, DoCheck, Finished, DoWait:
+		false
+	}
+	if !gate {
+		return next
+	}
+	let left = LeftOf(b.Spend, SpentOf(steps))
+	let impl = revising(answers, steps, "implementor")
+	if impl.Len() > 0 {
+		let round = implementorTurns(steps).Len()
+		if round >= RoundsOf(b) {
+			return DoHandBack{Outcome: memory.UnitBlocked{Refusal: "after its last round: \(DeliveryLine(impl[0]))"}}
+		}
+		return DoTurn{Role: "implementor", Family: b.Implementor.Family, Model: b.Implementor.Model, Script: b.Implementor.Script, Round: round + 1, Prompt: "\(b.Prompt)\n\nAn answer to a question you asked differs from what you assumed: revise the change where it rests on the assumption.", Left: left}
+	}
+	let said = verifierTurn(steps)
+	if said.Len() > 0 && said.Len() < 2 && b.Verifier.Len() > 0 && revising(answers, steps, "verifier").Len() > 0 {
+		let v = b.Verifier[0]
+		return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: said.Len() + 1, Prompt: VerifyPrompt(b), Left: left}
+	}
+	match next {
+	case DoHandBack as h:
+		match h.Outcome {
+		case memory.UnitReady:
+			let q = OwnerOpen(answers)
+			if q != "" {
+				return DoWait{Why: "the hand-back waits on the owner's answer to \(q)"}
+			}
+		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+		}
+	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, Finished, DoWait:
+	}
+	next
+}
+
+func idsOf(answers []Answer) []string {
+	let mut out = []string{}
+	for _, a in answers {
+		out = out.Append(a.Q.Id)
+	}
+	out
+}
+
+func linesOf(answers []Answer) string {
+	let mut out = []string{}
+	for _, a in answers {
+		out = out.Append(DeliveryLine(a))
+	}
+	strings.Join(out, "\n")
+}
+
+// qRepo is the questions laws' repository: round 1 of the implementor asks which greeting (to the orchestrator, or to the owner), goes on with its assumption "hello world" and writes it, so the check fails; round 2 writes "hello, world"; the verifier says what it read.
+func qRepo(mem fstest.Memory, to string) fails fs.NotFound | fs.Denied | fs.Failed {
+	with context { fs.Files: mem, fs.Writes: mem } {
+		try fs.Writes.MkdirAll("/repo/src")
+		try fs.Writes.MkdirAll("/briefs")
+		try fs.Writes.WriteFile("/repo/src/greet.txt", "hello\n")
+		let ask = "{\"id\":\"a1\",\"name\":\"ask_user_async\",\"args\":\"{\\\"question\\\":\\\"which greeting?\\\",\\\"assumption\\\":\\\"hello world\\\",\\\"options\\\":[\\\"hello world\\\",\\\"hello, world\\\"],\\\"to\\\":\\\"\(to)\\\"}\"}"
+		let edit1 = "{\"id\":\"e1\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"src/greet.txt\\\",\\\"old_string\\\":\\\"hello\\\",\\\"new_string\\\":\\\"hello world\\\"}\"}"
+		let edit2 = "{\"id\":\"e2\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"src/greet.txt\\\",\\\"old_string\\\":\\\"hello world\\\",\\\"new_string\\\":\\\"hello, world\\\"}\"}"
+		let r3 = "[{\"text\":\"round 3 kept it\",\"calls\":[]}]"
+		try fs.Writes.WriteFile("/briefs/impl.json", "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(ask),\(edit1)]},{\"text\":\"asked, went on\",\"calls\":[]}],[{\"text\":\"\",\"calls\":[\(edit2)]},{\"text\":\"fixed\",\"calls\":[]}],\(r3)]}")
+		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"ready: read the diff of src/greet.txt\",\"calls\":[]}]]}")
+		try fs.Writes.WriteFile("/briefs/b.json", "{\"unit\":\"greet\",\"repo\":\"/repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make the greeting say hello, world\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":[\"grep\",\"-q\",\"hello, world\",\"src/greet.txt\"]}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":3,\"spend\":{\"input\":0,\"output\":0}}")
+	}
+}
+
+type qRun {
+	state   RunState,
+	steps   []memory.UnitStep,
+	prompts []string,
+	posted  int,
+	refused bool,
+}
+
+// qDrive drives the questions laws' unit, stopping after each of stops steps (a process stopped and resumed by the next; the first three steps are the ask, the workspace and round 1); once a stop leaves round 1 recorded, answerer answers its question with answer (when answer is not ""); when owner is set, an orchestrator's answer is tried first and must be refused.
+func qDrive(to string, stops []int, answerer string, answer string) qRun fails UnitFailed {
+	let mem = fstest.NewMemory()
+	qRepo(mem, to) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return UnitFailed{Reason: "the law's repository"}
+	}
+	let store = memory.NewMemStore()
+	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
+	let prompts = sync.NewRef([]string{})
+	let checks = sync.NewRef(0)
+	let base = countedHands(mem, sync.NewRef(0), checks, sync.NewRef(""), NoLiveNets())
+	let hands = Hands{
+		Turn: func(a TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			prompts.Update(func(ps []string) []string { ps.Append("\(a.Role) \(a.Round): \(a.Prompt)") })
+			try base.Turn(a)
+		},
+		Check: base.Check,
+	}
+	let id = QuestionIdOf("unit-greet", "implementor", 1, 1)
+	let mut answered = false
+	let mut refused = false
+	let mut state RunState = RunStopped{Run: "", Next: ""}
+	with context {
+		fs.Files:         mem,
+		fs.Writes:        mem,
+		exec.Runner:      exec.Script{Results: Map[string, exec.Result]{}},
+		tools.Approver:   tools.AlwaysApprove,
+		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
+	} {
+		for _, k in stops {
+			state = try Drive(store, ws, hands, "/briefs/b.json", int64(1), k)
+			let steps = store.GetUnitSteps("unit-greet") catch {
+			case memory.StoreFailed as f:
+				return UnitFailed{Reason: f.Reason}
+			}
+			if !answered && answer != "" && implementorTurns(steps).Len() >= 1 {
+				if to == "owner" {
+					let _ = store.Execute(memory.Envelope{ID: memory.CommandID("try-\(id)"), Actor: "orchestrator", AtMs: int64(2), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: answer, By: turn.ResponderPrimary}}) catch {
+					case memory.InvalidInput:
+						refused = true
+						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
+					case _:
+						memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
+					}
+				}
+				let _ = store.Execute(memory.Envelope{ID: memory.CommandID("answer-\(id)"), Actor: answerer, AtMs: int64(3), LeaseFence: option.None, Command: memory.CmdAnswerAsyncQuestion{ID: turn.RequestID(id), Answer: answer, By: turn.ResponderPrimary}}) catch {
+				case memory.StoreFailed as f:
+					return UnitFailed{Reason: f.Reason}
+				case _:
+					return UnitFailed{Reason: "the answer was refused"}
+				}
+				answered = true
+			}
+		}
+	}
+	let steps = store.GetUnitSteps("unit-greet") catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	let posted = store.GetQuestions(memory.QuestionFilter{ThreadID: option.Some[handle.ThreadID]{Value: handle.ThreadID("unit-greet")}, Status: option.None}) catch {
+	case memory.StoreFailed as f:
+		return UnitFailed{Reason: f.Reason}
+	}
+	qRun{state: state, steps: steps, prompts: prompts.Get(), posted: posted.Len(), refused: refused}
+}
+
+func countHaving(xs []string, part string) int {
+	let mut n = 0
+	for _, x in xs {
+		if strings.Contains(x, part) {
+			n = n + 1
+		}
+	}
+	n
+}
+
+func endedReady(s RunState) bool {
+	match s {
+	case RunEnded as e:
+		match e.Outcome {
+		case memory.UnitReady:
+			true
+		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+			false
+		}
+	case RunHeld, RunStopped, RunWaiting:
+		false
+	}
+}
+
+// AQuestionNeitherBlocksNorRepeats: a thread that asks the orchestrator goes on with its assumption (unanswered, the run still hands back ready); an answer given while the run goes on reaches the asker's next turn once (as "revise: …" with what it assumed when it differs, as the confirming answer otherwise), however often a process stops and resumes the run, and the ledger lists the question once.
+law AQuestionNeitherBlocksNorRepeats(seed int) {
+	let x = ((seed % 1000000) + 1000000) % 1000000
+	let revise = x%2 == 0
+	let answer = if revise { "hello, world (with the comma)" } else { "as assumed: hello world first" }
+	let silent = qDrive("orchestrator", []int{1000}, "orchestrator", "") catch {
+	case UnitFailed:
+		return false
+	}
+	let a = 1 + x%3
+	let r = qDrive("orchestrator", []int{a, 3 - a, 1 + (x/3)%4, 1 + (x/12)%3, 1000}, "orchestrator", answer) catch {
+	case UnitFailed:
+		return false
+	}
+	let line = if revise { "revise: unit-greet/implementor/r1/q1 (which greeting?): you assumed \"hello world\"; the answer is: \(answer)" } else { "answer to unit-greet/implementor/r1/q1 (which greeting?): \(answer) (as you assumed)" }
+	endedReady(silent.state) && silent.posted == 1 && endedReady(r.state) && r.posted == 1 && countHaving(r.prompts, line) == 1 && countHaving(r.prompts, "implementor 2: ")+countHaving(r.prompts, "implementor 3: ") >= 1 && countHaving(r.prompts, "implementor 1: ") == 1
+}
+
+// AnOwnerQuestionWaitsForTheOwner: a question only the owner answers lets the thread go on, but holds the ready hand-back (the run waits, and hands back nothing) until the owner answers; an orchestrator's answer to it is refused, so no model answers it.
+law AnOwnerQuestionWaitsForTheOwner(seed int) {
+	let waiting = qDrive("owner", []int{1000}, "owner", "") catch {
+	case UnitFailed:
+		return false
+	}
+	let waits = match waiting.state {
+	case RunWaiting as w:
+		strings.Contains(w.Why, "owner's answer to unit-greet/implementor/r1/q1")
+	case RunEnded, RunHeld, RunStopped:
+		false
+	}
+	let k = 1 + ((seed%3)+3)%3
+	let answered = qDrive("owner", []int{k, 3 - k, 1000}, "owner", "as assumed") catch {
+	case UnitFailed:
+		return false
+	}
+	waits && handedBack(waiting.steps).Len() == 0 && answered.refused && endedReady(answered.state)
+}
