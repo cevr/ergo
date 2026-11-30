@@ -317,8 +317,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"duplicate-func\"},\n",
-      "to": "\tRecommended: []string{},\n",
+      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\"},\n",
+      "to": "\tRecommended: []string{\"one-field-key\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
