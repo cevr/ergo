@@ -328,7 +328,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 		return option.None
 	}
-	let (blocked, bt) = trailingCall(s, k, t, c, callee, n, indexed)
+	let (blocked, bt) = trailingCall(s, k, t, x, c, callee, n, indexed)
 	if blocked {
 		return match bt {
 		case option.Some{Value: r}:
@@ -402,7 +402,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the result names a type parameter, the result the block's tail binds
 // (blockResult). It is false for another callee or shape, which the
 // caller leaves untyped.
-func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
+func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
 	let b = match dense.Unpack(c.Trailing) {
 	case option.Some{Value: v}:
 		v
@@ -432,6 +432,14 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 		}
 	}
 	args(s, k, t, c, params[0:n])
+	let bsig = infer.Unmarked(*s, params[n])
+	if !generic && f.Params.Len() > 0 && store.OperandsOf(*s, bsig).Len() == 3 {
+		// A row parameter only the block binds (retry[E] of an int fails E
+		// | B): the result is r, and the call's instantiated signature,
+		// which a `try` of it raises, is the block's (blockResult).
+		let _ = blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r)
+		return (true, some(r))
+	}
 	if !generic {
 		// The block's `try`s raise into the block, not the body around it.
 		openTries(t)
@@ -439,7 +447,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 		let _ = closeTries(t)
 		return (true, some(r))
 	}
-	(true, blockResult(s, k, t, f, b, infer.Unmarked(*s, params[n]), r))
+	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
 }
 
 // blockResult is the result r of a generic callee f whose type
@@ -449,7 +457,7 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 // empty (call.go blockLit: sig.Errors is t.errors; Expressions 3):
 // keep(1) { 2 } of keep[A, E](n int, f func() A fails E) A fails E is an
 // int.
-func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode], f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let bops = store.OperandsOf(*s, bsig)
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
 	openTries(t)
@@ -476,6 +484,9 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.
 		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
 		case option.Some{Value: targs}:
 			out = some(store.TSubst(s, r, targs))
+			// The call's instantiated signature, whose fails row a `try` of
+			// it raises (noteTry).
+			t.valueCalls = t.valueCalls.Append(fnValueCall{call: at, sig: store.TSubst(s, f.Sig, targs)})
 		case option.None:
 		}
 	}

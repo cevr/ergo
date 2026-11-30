@@ -147,8 +147,8 @@ type Typer {
 	// checker's funcLit t.errors): a literal whose fails row its context
 	// leaves open infers it.
 	tries []tryRow,
-	// valueCalls is each call of a function value with its signature, read
-	// by noteTry.
+	// valueCalls is each call of a function value, and each generic call
+	// its trailing block instantiates, with its signature, read by noteTry.
 	valueCalls []fnValueCall,
 }
 
@@ -780,6 +780,16 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		return
 	}
 	let at = pnode(k, t.file, cx)
+	// A function value's call, or a generic call its trailing block
+	// instantiated: the signature recorded at the call.
+	let mut v = t.valueCalls.Len() - 1
+	for v >= 0 {
+		if t.valueCalls[v].call == at {
+			addTried(s, t, top, t.valueCalls[v].sig)
+			return
+		}
+		v = v - 1
+	}
 	let mut callee = -1
 	let mut i = t.Calls.Len() - 1
 	for i >= 0 && callee < 0 {
@@ -789,15 +799,6 @@ func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		i = i - 1
 	}
 	if callee < 0 {
-		// A function value's call: its signature's fails row.
-		let mut v = t.valueCalls.Len() - 1
-		for v >= 0 {
-			if t.valueCalls[v].call == at {
-				addTried(s, t, top, t.valueCalls[v].sig)
-				return
-			}
-			v = v - 1
-		}
 		t.tries[top].known = false
 		return
 	}
