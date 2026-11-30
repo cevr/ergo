@@ -3738,6 +3738,262 @@
       "killers": [
         "modules/atlas/loop:law:AUnitThatMayStartStartsBeforeALand"
       ]
+    },
+    {
+      "name": "atlas-experiment-confidence-advisory",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/decide.ergo",
+      "decl": "Decide",
+      "from": "if r.Rated && r.Confidence >= d.Bar {",
+      "to": "if r.Rated {",
+      "rule": "A run under the confidence bar is never kept on its own reading: the bar is a gate, not advice.",
+      "killers": [
+        "modules/atlas/experiment:law:NoKeepUnderTheBar",
+        "modules/atlas/experiment:law:ExperimentStep.NoKeepUnderTheBarWithoutConfirm"
+      ]
+    },
+    {
+      "name": "atlas-experiment-noise-kept",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/decide.ergo",
+      "decl": "Decide",
+      "from": "if clears(d, best, c.Value) { Keep } else { Discard{Reason: memory.ExpNoise} }",
+      "to": "if true { Keep } else { Discard{Reason: memory.ExpNoise} }",
+      "rule": "A run under the bar whose confirming rerun does not beat the best by the margin is discarded as noise.",
+      "killers": [
+        "modules/atlas/experiment:law:NoKeepUnderTheBar"
+      ]
+    },
+    {
+      "name": "atlas-experiment-checks-red-kept",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/decide.ergo",
+      "decl": "Decide",
+      "from": "if !d.ChecksGreen {",
+      "to": "if false {",
+      "rule": "A run whose guard checks were red is never kept.",
+      "killers": [
+        "modules/atlas/experiment:law:ChecksRedIsNeverKept",
+        "modules/atlas/experiment:law:ExperimentStep.NoKeepWithChecksRed",
+        "modules/atlas/experiment:law:TheEngineWritesTheVerdict"
+      ]
+    },
+    {
+      "name": "atlas-experiment-mad-ignored",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/decide.ergo",
+      "decl": "NoiseFloor",
+      "from": "if mad > stated { mad } else { stated }",
+      "to": "if false { mad } else { stated }",
+      "rule": "The noise floor is the segment's MAD when that is above the stated floor.",
+      "killers": [
+        "modules/atlas/experiment:law:TheFloorIsTheSegmentsSpread"
+      ]
+    },
+    {
+      "name": "atlas-experiment-segment-carries-kept",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/log.ergo",
+      "decl": "Next",
+      "from": "Kept: []float64{}, Last: NoBaseline}",
+      "to": "Kept: w.Kept, Last: NoBaseline}",
+      "rule": "Values of different segments are never compared: a new segment starts with no kept value.",
+      "killers": [
+        "modules/atlas/experiment:law:ValuesOfAnotherSegmentAreNeverCompared",
+        "modules/atlas/experiment:law:ExperimentStep.NoValueOfAnotherSegment"
+      ]
+    },
+    {
+      "name": "atlas-experiment-budget-runs-ignored",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/log.ergo",
+      "decl": "Spent",
+      "from": "if b.Runs > 0 && v.Runs >= b.Runs {",
+      "to": "if false && v.Runs >= b.Runs {",
+      "rule": "A budget of runs is spent once the log holds that many runs.",
+      "killers": [
+        "modules/atlas/experiment:law:ASpentBudgetIsTheStatus",
+        "modules/atlas/experiment:law:ASpentBudgetRefusesTheRun"
+      ]
+    },
+    {
+      "name": "atlas-experiment-replay-forgets-resume",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/log.ergo",
+      "decl": "Next",
+      "from": "case memory.ExpResumed:\n\t\tView{..w, Pause: option.None}",
+      "to": "case memory.ExpResumed:\n\t\tView{..w}",
+      "rule": "The status re-derived from the log equals the engine's state, a resume included.",
+      "killers": [
+        "modules/atlas/experiment:law:ExperimentStep.StatusReplaysFromTheLog"
+      ]
+    },
+    {
+      "name": "atlas-experiment-budget-not-asked",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "\tcase BudgetSpent as b:\n\t\treturn b\n",
+      "to": "\tcase BudgetSpent:\n",
+      "rule": "A spent budget refuses the next run with a typed refusal, measuring nothing.",
+      "killers": [
+        "modules/atlas/experiment:law:ASpentBudgetRefusesTheRun"
+      ]
+    },
+    {
+      "name": "atlas-experiment-other-command-runs",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "if ask.Command != seg0.Measure {",
+      "to": "if false {",
+      "rule": "A run of any command but the pinned measure is refused and not logged.",
+      "killers": [
+        "modules/atlas/experiment:law:TheEngineWritesTheVerdict"
+      ]
+    },
+    {
+      "name": "atlas-experiment-measure-unpinned",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "if hash != seg0.MeasureHash {",
+      "to": "if false {",
+      "rule": "The measure is pinned by its content hash: a changed measure is refused until a new segment pins it.",
+      "killers": [
+        "modules/atlas/experiment:law:TheMeasureIsPinned"
+      ]
+    },
+    {
+      "name": "atlas-experiment-discard-keeps-tree",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "\t\tRestore(ws, v.KeptRun) catch {",
+      "to": "\t\tRestore(ws, 0) catch {",
+      "rule": "A discard resets the experiment's own workspace to the last kept tree.",
+      "killers": [
+        "modules/atlas/experiment:law:TheEngineWritesTheVerdict"
+      ]
+    },
+    {
+      "name": "atlas-experiment-restart-settled-as-kept",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Settle",
+      "from": "Status: memory.ExpCrashed{Exit: -1}",
+      "to": "Status: memory.ExpKept",
+      "rule": "A run a stopped engine left begun is settled as crashed with what was learned, never kept.",
+      "killers": [
+        "modules/atlas/experiment:law:ARestartMidRunIsSettled"
+      ]
+    },
+    {
+      "name": "atlas-experiment-slot-unfenced",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "if !fenced {",
+      "to": "if false {",
+      "rule": "A run whose measure outlasted the host's measuring slot is voided, not recorded.",
+      "killers": [
+        "modules/atlas/experiment:law:EachRecordSplitsItsTime"
+      ]
+    },
+    {
+      "name": "atlas-experiment-time-split-other",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/engine.ergo",
+      "decl": "Run",
+      "from": "let other = total - runMs - checksMs",
+      "to": "let other = total",
+      "rule": "Each record splits its time into run, checks and the rest, each counted once.",
+      "killers": [
+        "modules/atlas/experiment:law:EachRecordSplitsItsTime"
+      ]
+    },
+    {
+      "name": "atlas-experiment-context-file-unbounded",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/context.ergo",
+      "decl": "ResumeContext",
+      "from": "cut(f.Text, share, false)",
+      "to": "f.Text",
+      "rule": "The post-compaction context is bounded however large the unit's files are.",
+      "killers": [
+        "modules/atlas/experiment:law:TheContextIsAFunctionOfTheFiles"
+      ]
+    },
+    {
+      "name": "atlas-experiment-context-read-order",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/context.ergo",
+      "decl": "ResumeContext",
+      "from": "let sorted = slices.SortFunc(slices.Clone(files), func(a UnitFile, b UnitFile) int { strings.Compare(a.Name, b.Name) })",
+      "to": "let sorted = files",
+      "rule": "The same files give the same context text, whatever order they are read in.",
+      "killers": [
+        "modules/atlas/experiment:law:TheContextIsAFunctionOfTheFiles"
+      ]
+    },
+    {
+      "name": "atlas-experiment-restore-keeps-new-files",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/experiment/workspace.ergo",
+      "decl": "Restore",
+      "from": "if !slices.Contains(kept, p) {",
+      "to": "if false {",
+      "rule": "Restoring a workspace removes the files its kept tree lacks.",
+      "killers": [
+        "modules/atlas/experiment:law:ADiscardRestoresTheKeptTree"
+      ]
+    },
+    {
+      "name": "atlas-experiment-fence-ignores-end",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/pool/measure_slot.ergo",
+      "decl": "Holds",
+      "from": "s.Value.Holder == holder && atMs < s.Value.UntilMs",
+      "to": "s.Value.Holder == holder",
+      "rule": "A holder holds its measuring slot only until its end.",
+      "killers": [
+        "modules/atlas/experiment:law:EachRecordSplitsItsTime"
+      ]
+    },
+    {
+      "name": "atlas-experiment-slot-not-exclusive",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/memory/experiment.ergo",
+      "decl": "SlotHeldByOther",
+      "from": "m.Value.Holder != holder && m.Value.UntilMs > atMs",
+      "to": "false && m.Value.UntilMs > atMs",
+      "rule": "While one holder has a host's measuring slot no other holder takes it.",
+      "killers": [
+        "modules/atlas/pool:law:OneMeasuringRunPerHost",
+        "modules/atlas/experiment:law:TheEngineWritesTheVerdict"
+      ]
+    },
+    {
+      "name": "atlas-experiment-log-rewritten",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/memory/experiment.ergo",
+      "from": "if c.Index != log.Len() {",
+      "to": "if c.Index > log.Len() {",
+      "rule": "The experiment log is append-only: a record is appended at the log's length and nowhere else.",
+      "killers": [
+        "modules/atlas/memory:law:AnExperimentLogOnlyGrows"
+      ]
+    },
+    {
+      "name": "atlas-experiment-learned-optional",
+      "origin": "ATLAS-EXPERIMENT",
+      "file": "modules/atlas/memory/experiment.ergo",
+      "from": "if !learnedWhereNeeded(c.Record) {",
+      "to": "if false {",
+      "rule": "A discarded or crashed run carries a learned text.",
+      "killers": [
+        "modules/atlas/memory:law:AnExperimentLogOnlyGrows"
+      ]
     }
   ]
 }
