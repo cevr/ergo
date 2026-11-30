@@ -1,5 +1,5 @@
 {
-  "about": "The fiber scheduler protocol model (wf10 NB-5A, compiler/nativert/sched.c): each mutant removes one guard of the design and a Design law refutes it.",
+  "about": "The fiber scheduler protocol model (wf10 NB-5A, compiler/nativert/sched.c): each mutant removes one guard of the design and a Design or IoDesign law refutes it.",
   "mutants": [
     {
       "name": "sched-pop-last-without-cas",
@@ -26,7 +26,7 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "sysStep",
-      "from": "\t\tif !anyWork(w, i) {\n",
+      "from": "\t\tif !anyWork(fault, w, i) {\n",
       "to": "\t\tif true {\n",
       "rule": "After it sets its sleeping flag and leaves the searching count, a worker looks at every queue again before it blocks on its eventfd; without the recheck a push whose notify saw it searching is lost.",
       "killers": ["models/sched:law:Design.NoReadyWhileAllAsleep"]
@@ -50,6 +50,56 @@
       "to": "\tlet w1 = if false {\n",
       "rule": "A yield moves runnext to the deque before the yielder, so the FIFO take reaches it; left in runnext and taken last it waits forever behind the deque and the inject queue.",
       "killers": ["models/sched:law:Design.RunsF1"]
+    },
+    {
+      "name": "sched-cancel-resumes-at-once",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "next",
+      "from": "\t\tif fault == CancelResumesFault {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A stop leaves its fiber parked until the operation's own completion (the cancel's or the operation's) is reaped; resuming it at once lets it run while the kernel holds its buffer, and the completion wakes it a second time.",
+      "killers": ["models/sched:law:IoDesign.BufferSafe", "models/sched:law:IoDesign.ExactlyOnce"]
+    },
+    {
+      "name": "sched-completion-sets-no-kick",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "complete",
+      "from": "\tlet kick = if fault == RingLostWakeFault { w.Kick } else { setB(w.Kick, o, true) }\n",
+      "to": "\tlet kick = if true { w.Kick } else { setB(w.Kick, o, true) }\n",
+      "rule": "A worker sleeps in its ring's wait, which a completion ends; a sleep the completion does not end (the eventfd alone) leaves it unreaped while every worker sleeps.",
+      "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
+    },
+    {
+      "name": "sched-recheck-skips-ring",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "anyWork",
+      "from": "\tif len(w.Inj) > 0 || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {\n",
+      "to": "\tif len(w.Inj) > 0 || w.R[i] >= 0 || false {\n",
+      "rule": "The recheck before a sleep looks at the worker's own completions and inbox too; a completion reaped by nobody waits with every worker asleep once its kick is spent.",
+      "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
+    },
+    {
+      "name": "sched-hunter-reaps-and-hunts",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "sysStep",
+      "from": "\t\t\tSome[World]{Value: unhunt(w, i, r.Value)}\n",
+      "to": "\t\t\tSome[World]{Value: r.Value}\n",
+      "rule": "A hunter that reaps a completion leaves the hunt and takes its own runnext; one that keeps hunting never takes the woken fiber there (the first run of the v2 model found this starvation).",
+      "killers": ["models/sched:law:IoDesign.StopReturns"]
+    },
+    {
+      "name": "sched-drain-sends-no-cancel",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/sched/sched.ergo",
+      "decl": "drain",
+      "from": "\t\t\tout = if w.Timer[f] { World{..out, Op: setI(out.Op, f, Completed)} } else { World{..out, Canc: setB(out.Canc, f, true)} }\n",
+      "to": "\t\t\tout = if w.Timer[f] { World{..out, Op: setI(out.Op, f, Completed)} } else { out }\n",
+      "rule": "Draining a stop of a fiber waiting on an operation sends its cancel to the kernel; without it a read of an idle socket never completes and the stopped fiber never returns (I1).",
+      "killers": ["models/sched:law:IoDesign.StopReturns"]
     }
   ]
 }
