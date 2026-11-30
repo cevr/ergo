@@ -974,6 +974,7 @@ case flow seed 96
 case flow seed 97
 case flow seed 98
 case flow seed 99
+case internal/selfhostcheck/testdata/agree/block-row
 case internal/selfhostcheck/testdata/agree/claim-laws/box
 case internal/selfhostcheck/testdata/agree/claim-laws/refused
 case internal/selfhostcheck/testdata/agree/claim-laws/role
@@ -1009,9 +1010,13 @@ case internal/selfhostcheck/testdata/agree/import-names/twice
 case internal/selfhostcheck/testdata/agree/imported-resource/cmd
 case internal/selfhostcheck/testdata/agree/imported-resource/res
 case internal/selfhostcheck/testdata/agree/len-method
+case internal/selfhostcheck/testdata/agree/lit-infallible
+case internal/selfhostcheck/testdata/agree/literal-row
+case internal/selfhostcheck/testdata/agree/plain-call
 case internal/selfhostcheck/testdata/agree/provider-empty-row
 case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
 case internal/selfhostcheck/testdata/agree/reexport-claim
+case internal/selfhostcheck/testdata/agree/row-set
 case internal/selfhostcheck/testdata/agree/self-imports/bad
 case internal/selfhostcheck/testdata/agree/self-imports/box
 case internal/selfhostcheck/testdata/agree/self-imports/cmd
@@ -1019,6 +1024,8 @@ case internal/selfhostcheck/testdata/agree/self-imports/role
 case internal/selfhostcheck/testdata/agree/self-include
 case internal/selfhostcheck/testdata/agree/self_type
 case internal/selfhostcheck/testdata/agree/std-roles
+case internal/selfhostcheck/testdata/agree/task-held
+case internal/selfhostcheck/testdata/agree/try-once
 case internal/selfhostcheck/testdata/agree/type-qualifier
 case internal/selfhostcheck/testdata/bind
 case internal/sketch/check/testdata/fixtures/negative/argument-mismatch.ergo
@@ -1295,6 +1302,126 @@ case internal/sketch/std/workflow/memory
 case internal/sketch/std/xml
 case internal/sketch/std/yaml
 case internal/sketch/std/zlib
+case literal seed 1
+case literal seed 10
+case literal seed 100
+case literal seed 101
+case literal seed 102
+case literal seed 103
+case literal seed 104
+case literal seed 105
+case literal seed 106
+case literal seed 107
+case literal seed 108
+case literal seed 109
+case literal seed 11
+case literal seed 110
+case literal seed 111
+case literal seed 112
+case literal seed 113
+case literal seed 114
+case literal seed 115
+case literal seed 116
+case literal seed 117
+case literal seed 118
+case literal seed 119
+case literal seed 12
+case literal seed 120
+case literal seed 13
+case literal seed 14
+case literal seed 15
+case literal seed 16
+case literal seed 17
+case literal seed 18
+case literal seed 19
+case literal seed 2
+case literal seed 20
+case literal seed 21
+case literal seed 22
+case literal seed 23
+case literal seed 24
+case literal seed 25
+case literal seed 26
+case literal seed 27
+case literal seed 28
+case literal seed 29
+case literal seed 3
+case literal seed 30
+case literal seed 31
+case literal seed 32
+case literal seed 33
+case literal seed 34
+case literal seed 35
+case literal seed 36
+case literal seed 37
+case literal seed 38
+case literal seed 39
+case literal seed 4
+case literal seed 40
+case literal seed 41
+case literal seed 42
+case literal seed 43
+case literal seed 44
+case literal seed 45
+case literal seed 46
+case literal seed 47
+case literal seed 48
+case literal seed 49
+case literal seed 5
+case literal seed 50
+case literal seed 51
+case literal seed 52
+case literal seed 53
+case literal seed 54
+case literal seed 55
+case literal seed 56
+case literal seed 57
+case literal seed 58
+case literal seed 59
+case literal seed 6
+case literal seed 60
+case literal seed 61
+case literal seed 62
+case literal seed 63
+case literal seed 64
+case literal seed 65
+case literal seed 66
+case literal seed 67
+case literal seed 68
+case literal seed 69
+case literal seed 7
+case literal seed 70
+case literal seed 71
+case literal seed 72
+case literal seed 73
+case literal seed 74
+case literal seed 75
+case literal seed 76
+case literal seed 77
+case literal seed 78
+case literal seed 79
+case literal seed 8
+case literal seed 80
+case literal seed 81
+case literal seed 82
+case literal seed 83
+case literal seed 84
+case literal seed 85
+case literal seed 86
+case literal seed 87
+case literal seed 88
+case literal seed 89
+case literal seed 9
+case literal seed 90
+case literal seed 91
+case literal seed 92
+case literal seed 93
+case literal seed 94
+case literal seed 95
+case literal seed 96
+case literal seed 97
+case literal seed 98
+case literal seed 99
 case program benchmarks/absence/...
 case program benchmarks/apifirst/cli/ergo/...
 case program benchmarks/apifirst/mcp/ergo/...
@@ -1790,20 +1917,7 @@ site L001 missing in program modules/orchestrate/...: modules/orchestrate/orches
 site S104 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot use invalid type as api.Output in argument
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument
-site S108 extra in examples/regex/syntax: sample.ergo 35:3+28: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in examples/regex/syntax: witness.ergo 66:3+31: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in internal/sketch/std/process: child.ergo 655:7+46: S108 task.Failed[Crashed | OverSteps | OverTime | rpc.Failed | rpc.Transport] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
-site S108 extra in internal/sketch/std/process: child.ergo 711:7+46: S108 task.Failed[Crashed | OverSteps | OverTime | rpc.Failed | rpc.Transport] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
-site S108 extra in internal/sketch/std/process: process.ergo 79:7+14: S108 task.Failed[E] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
-site S108 extra in internal/sketch/std/task: task.ergo 203:21+1: S108 cannot use Task[int, ] as Task[int, queue.Closed] in argument
-site S108 extra in internal/sketch/std/task: task.ergo 299:7+11: S108 Failed[odd] is not a variant of Exit[int, ] (rows.md, Totality 1)
-site S108 extra in internal/sketch/std/tasks: supervise.ergo 226:8+14: S108 task.Failed[E] is not a variant of task.Exit[int, ] (rows.md, Totality 1)
-site S108 extra in program examples/regex/...: examples/regex/syntax/sample.ergo 35:3+28: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in program examples/regex/...: examples/regex/syntax/witness.ergo 66:3+31: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 79:7+14: S108 task.Failed[E] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1+56: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1+48: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1+43: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S109 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1+41: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S110 extra in program modules/fleet/...: modules/fleet/tcp/tests.ergo 147:7+6: S110 server is declared and not used
-site S110 extra in program modules/fleet/...: modules/fleet/tcp/tests.ergo 82:6+6: S110 server is declared and not used
