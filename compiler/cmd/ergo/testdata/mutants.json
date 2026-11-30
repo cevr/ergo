@@ -286,10 +286,76 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf)) catch {",
-      "to": "wantWorkspace, wantWorkspace) catch {",
+      "from": "wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), Map[string, lintPackageRead]{}) catch {",
+      "to": "wantWorkspace, wantWorkspace, Map[string, lintPackageRead]{}) catch {",
       "rule": "Only a run whose rules read no tree past the Copies drops the trees: a file rule still sees its file.",
       "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-store-never-read",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "storedOf",
+      "from": "\tif run.Fresh {\n\t\treturn option.None\n\t}\n\tlawcache.Get(run.Store, key)",
+      "to": "\tif true || run.Fresh {\n\t\treturn option.None\n\t}\n\tlawcache.Get(run.Store, key)",
+      "rule": "A run with no edit answers every request from the store: it parses, loads and diagnoses nothing.",
+      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-check-key-without-imports",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "typeCheck",
+      "from": "\t\t\tdepKeys = depKeys.Append(keyOf[int(d)])\n",
+      "to": "",
+      "rule": "A package's check key holds its imports' keys: an edit in a checks every package that imports it.",
+      "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches", "compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-stale-file-rewritten",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "formatOne",
+      "from": "\tif report.Revision(now) != s.Digest {\n",
+      "to": "\tif false && report.Revision(now) != s.Digest {\n",
+      "rule": "A file changed after the run read it keeps the editor's bytes and is reported STALE.",
+      "killers": ["compiler/cmd/ergo:CheckAllLeavesAFileChangedWhileItRan"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-ci-ignored",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "CIWrites",
+      "from": "\t\t\treturn v == \"\" || v == \"0\" || v == \"false\"\n",
+      "to": "\t\t\treturn true\n",
+      "rule": "With CI set, check writes nothing and reports each unformatted file.",
+      "killers": ["compiler/cmd/ergo:law:CheckInCIReportsInsteadOfWriting"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-format-not-applied",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "prepareGroup",
+      "from": "\t\tif unformatted(run, cur) {\n",
+      "to": "\t\tif false && unformatted(run, cur) {\n",
+      "rule": "Check writes what ergo fmt writes: an unformatted file is rewritten, not left.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-type-checked-text-dropped",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "prepareGroup",
+      "from": "\t\tif keep.Get(d.S.Path) == option.None {\n",
+      "to": "\t\tif true {\n",
+      "rule": "A file of the type-checked packages keeps its text and tree for the type check.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
       "gap": "not-run-crunch"
     }
   ]

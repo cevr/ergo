@@ -135,7 +135,7 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		return cf.Code
 	}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
-	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), Map[string, preRead]{}) catch {
+	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), Map[string, lintPackageRead]{}) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
 		return 2
@@ -387,14 +387,21 @@ func loadLintWorkspace(
 	needsProgram bool,
 	wantWorkspace bool,
 	copiesOnly bool,
-	pre Map[string, preRead],
+	done Map[string, lintPackageRead],
 ) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
 	let mut ids = []uint32{}
 	for u in 0..int(store.PkgCount) {
 		ids = ids.Append(uint32(u))
 	}
-	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly, pre) })
+	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+		match done.Get(driver.PackageDir(store, u)) {
+		case option.Some{Value: r}:
+			r
+		case option.None:
+			try readLintPackage(store, u, workDir, copiesOnly)
+		}
+	})
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -600,36 +607,28 @@ func loadLintWorkspace(
 	}
 }
 
-// preRead is a file a caller already read: its text and, when the caller
-// kept it, its tree (else the loader parses the text, and drops the tree
-// with the package as it drops its own).
-type preRead { Text string, Tree option.Option[syntax.Parsed] }
-
 // lintPackageRead is one package as the loader read it: its files' text
 // and trees, the packages it imports and, for a run that reads only
 // copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
 type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies] }
 
-func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, pre Map[string, preRead]) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	let paths = driver.PackageFiles(store, u)
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let mut srcs = []string{}
 	let mut parsed = []syntax.Parsed{}
-	for fp in paths {
-		match pre.Get(fp) {
-		case option.Some{Value: s}:
-			srcs = srcs.Append(s.Text)
-			parsed = parsed.Append(match s.Tree {
-			case option.Some{Value: t}:
-				t
-			case option.None:
-				syntax.Parse(s.Text)
-			})
-		case option.None:
-			let text = try fs.Files.ReadFile(fp)
-			srcs = srcs.Append(text)
-			parsed = parsed.Append(syntax.Parse(text))
-		}
+	for fp in driver.PackageFiles(store, u) {
+		let text = try fs.Files.ReadFile(fp)
+		srcs = srcs.Append(text)
+		parsed = parsed.Append(syntax.Parse(text))
 	}
+	lintPackageOf(store, u, workDir, copiesOnly, srcs, parsed)
+}
+
+// lintPackageOf is the package u of store as the loader reads it, from its
+// files' texts srcs and their trees parsed (in its files' order): the
+// packages it imports and, for a run that reads only copies, its Copies,
+// each tree dropped that lint.KeepsTree does not keep.
+func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, srcs []string, parsed []syntax.Parsed) lintPackageRead {
+	let paths = driver.PackageFiles(store, u)
 	let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
 	let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
 	if !copiesOnly {

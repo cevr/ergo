@@ -4,6 +4,7 @@ import fs
 import fstest
 import io
 import json
+import maps
 import compiler/lawcache
 import option
 import slices
@@ -178,14 +179,24 @@ func RunCheckWith(args []string, workDir string, environ []string, tooling Tooli
 	1
 }
 
-// CheckOutcomeText is what ergo check prints for out: "rewrote" and each
-// file rewritten with what was applied, each remaining finding, then the
-// summary: packages, files, rewritten, remaining, and the requests the
-// store answered against those computed.
+// CheckOutcomeText is what ergo check prints for out: one line per fix
+// kind it applied with the count of files it rewrote (a first run over a
+// tree can rewrite thousands of sites; `--json` lists the files), each
+// remaining finding, then the summary: packages, files, rewritten,
+// remaining, and the requests the store answered against those computed.
 func CheckOutcomeText(out CheckOutcome) string {
 	let mut b = []string{}
+	let mut kinds = []string{}
+	let mut files = Map[string, int]{}
 	for r in out.Rewritten {
-		b = b.Append("rewrote " + r)
+		let kind = r[strings.LastIndex(r, ": ")+2 : r.Len()]
+		if files.Get(kind) == option.None {
+			kinds = kinds.Append(kind)
+		}
+		files[kind] = maps.GetOr(files, kind, 0) + 1
+	}
+	for k in slices.Sort(kinds) {
+		b = b.Append("fixed \(k): \(maps.GetOr(files, k, 0)) files rewritten")
 	}
 	for r in out.Remaining {
 		b = b.Append(r.Text)
