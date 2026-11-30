@@ -2628,7 +2628,7 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		let x = try word(st, id, 0)
 		let why = if kindName(st, x) == "const" {
 			try text(st, try word(st, x, 1))
-		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0)) + "." + try text(st, try word(st, x, 3))) == "unreachable" {
+		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0))+"."+try text(st, try word(st, x, 3))) == "unreachable" {
 			// runtime/v1's UnreachableAt(reason, at): its text, as Go's
 			// entry reports the defect (data.go, String).
 			let args = try list(st, try word(st, x, 4))
