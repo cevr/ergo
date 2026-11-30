@@ -26,6 +26,11 @@
 #define ERGO_TSAN 1
 #endif
 #endif
+/* The Makefile's TSan targets say so: a build that asks for TSan and is
+   not seen as one stops here, not as a crash inside TSan. */
+#if defined(ERGO_WANT_TSAN) && !defined(ERGO_TSAN)
+#error "built with -fsanitize=thread, but fiber.h does not see TSan"
+#endif
 
 typedef struct ErgoSched ErgoSched;
 

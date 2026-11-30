@@ -73,12 +73,12 @@ test-io-asan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
 	rm -f io_test_asan_bin
 
 test-io-tsan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
 	$(BOUND) ./io_test_tsan_bin
 	rm -f io_test_tsan_bin
 
 test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
@@ -93,7 +93,7 @@ test-scope-asan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	rm -f scope_test_asan_bin
 
 test-scope-tsan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_tsan_bin
 	$(BOUND) ./scope_test_tsan_bin
 	rm -f scope_test_tsan_bin
 
@@ -111,23 +111,8 @@ test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 	$(BOUND) ./actor_test_asan_bin
 	rm -f actor_test_asan_bin
 
-# Temporary (NB-5A r6): windows of the TSan reports on macOS.
-test-diag-io-%: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
-	sh tsan_diag.sh io_test_tsan_bin $*
-
-test-diag-actor-%: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
-	sh tsan_diag.sh actor_test_tsan_bin $*
-
-test-diag-repro: $(SCHED_SRCS) tsan_repro.c $(SCHED_HDRS)
-	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations $(SCHED_SRCS) tsan_repro.c -o tsan_repro_bin
-	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations -DERGO_TSAN_KEEP $(SCHED_SRCS) tsan_repro.c -o tsan_keep_bin
-	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations -DERGO_TSAN_SWITCH=1 $(SCHED_SRCS) tsan_repro.c -o tsan_nosync_bin
-	for a in "4 100 1 64" "4 100 1 2" "4 100 1 1" "4 3 1 1"; do for k in 1 2; do TSAN_OPTIONS=handle_segv=0 perl -e 'alarm 120; exec @ARGV' ./tsan_repro_bin $$a > /dev/null 2>&1; echo "Error $$a try $$k status $$?"; done; done
-
 test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
 	rm -f actor_test_tsan_bin
 
