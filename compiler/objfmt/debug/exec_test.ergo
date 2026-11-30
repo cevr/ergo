@@ -19,7 +19,9 @@ func runTool(path string, args []string) exec.Result fails exec.NotFound | exec.
 }
 
 func compileRuntime() [][]byte fails exec.NotFound | exec.Denied | exec.Failed | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | exec.Runner {
-	try fs.Writes.WriteFile("ergo_rt.h", nativert.Header.Text())
+	for h in nativert.Headers() {
+		try fs.Writes.WriteFile(h.Name, h.Bytes.Text())
+	}
 	let mut objs = [][]byte{}
 	for s in nativert.Freestanding() {
 		try fs.Writes.WriteFile(s.Name, s.Bytes.Text())

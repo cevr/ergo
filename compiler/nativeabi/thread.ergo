@@ -1,0 +1,75 @@
+// The thread form of a native executable linked with compiler/nativert's
+// freestanding runtime (nativelower.LinkProgram; nativert/ergo_os.h,
+// NB-5A r7). It has no ELF thread-local section: objfmt's linker refuses
+// SHF_TLS, so there is no initial-exec offset to resolve.
+//
+// - The thread pointer (%fs base on amd64, TPIDR_EL0 on arm64) is the
+//   runtime's: it holds the running thread's block, ErgoThreadBlock, and
+//   nothing else writes it. Lowered code reads it and never sets it.
+// - The block: its own address at ThreadBlockSelfOff (so code that needs
+//   the block's address reads %fs:0 or loads TPIDR_EL0), the scheduler's
+//   ErgoSchedTLS at ThreadBlockSchedOff (sched.ergo's fields, so
+//   steps_remaining is %fs:8 and stack_limit %fs:16: StepsPairAMD64 and
+//   StackCheckAMD64 with tpoff ThreadBlockSchedOff), then the runtime's own
+//   words (actor.c's record pool, the block lists) and the allocator's heap
+//   at ThreadBlockHeapOff. Emitted code may read only self and the
+//   ErgoSchedTLS words; the rest is the runtime's and may move.
+// - Who sets it: objfmt.RuntimeStartX64 (RuntimeStartArm64) calls
+//   ThreadInitSymbol(argc, argv, envp) before main; it points the thread
+//   pointer at the static thread-0 block (arch_prctl ARCH_SET_FS on amd64,
+//   msr TPIDR_EL0 on arm64) and keeps envp for getenv. Every other thread
+//   is started by ergo_thread_start: clone(2) with ThreadCloneFlags and its
+//   tls argument the new thread's block, taken from a pool (blocks are never
+//   unmapped: a block keeps its heap's chunks for the next thread).
+// - Before ThreadInitSymbol runs the thread pointer is 0, so a read of the
+//   block reads below ThreadBlockBound: page zero, which Linux never maps
+//   (vm.mmap_min_addr), so it traps (nativelower's FreeSchedulerLinksAndRuns).
+// - The hosted build (libc, for ASan and TSan) leaves the thread pointer to
+//   libc: there a thread-local pointer names a pooled block, and the same
+//   accessor (ergo_tb, ERGO_TB_FIELD) reads through it; lowered code is not
+//   linked with that build.
+
+// ThreadInitSymbol sets thread 0's block; the runtime start calls it.
+let ThreadInitSymbol = "ergo_rt_init"
+
+// ThreadBlockSelfOff is offsetof(ErgoThreadBlock, self): the block's address.
+let ThreadBlockSelfOff = uint32(0)
+
+// ThreadBlockSchedOff is offsetof(ErgoThreadBlock, sched): the ErgoSchedTLS
+// words (sched.ergo) at this offset from the thread pointer.
+let ThreadBlockSchedOff = uint32(8)
+
+// ThreadBlockHeapOff is offsetof(ErgoThreadBlock, heap): the allocator's
+// per-thread heap, on a cache line of its own.
+let ThreadBlockHeapOff = uint32(64)
+
+// ThreadBlockBound bounds sizeof(ErgoThreadBlock): every field lies in the
+// first page, so a read through a thread pointer of 0 traps.
+let ThreadBlockBound = uint32(4096)
+
+// ThreadCloneFlags are the clone(2) flags of a runtime thread: CLONE_VM,
+// CLONE_FS, CLONE_FILES, CLONE_SIGHAND, CLONE_THREAD, CLONE_SYSVSEM,
+// CLONE_SETTLS (the tls argument is the thread's block), CLONE_PARENT_SETTID
+// and CLONE_CHILD_CLEARTID (the kernel clears the tid word and wakes its
+// futex at the thread's end: the join).
+let ThreadCloneFlags = uint64(4001536)
+
+// ThreadFormHolds checks the block's prefix against the C11 layout ergo_os.h
+// declares (its _Static_asserts check the C side) and the clone flags
+// against their bits.
+law ThreadFormHolds() {
+	let prefix = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "self", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "sched", Size: SchedTLSSize, Align: PtrAlign},
+		FieldSpec{Name: "actor_pool", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "all_next", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "pool_next", Size: PtrSize, Align: PtrAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let bits = uint64(256) | uint64(512) | uint64(1024) | uint64(2048) | uint64(65536) | uint64(262144) | uint64(524288) | uint64(1048576) | uint64(2097152)
+		prefix.FieldOffsets[0] == ThreadBlockSelfOff && prefix.FieldOffsets[1] == ThreadBlockSchedOff &&
+		prefix.Size <= ThreadBlockHeapOff && ThreadBlockHeapOff % uint32(64) == uint32(0) && ThreadBlockHeapOff < ThreadBlockBound &&
+		ThreadCloneFlags == bits
+}

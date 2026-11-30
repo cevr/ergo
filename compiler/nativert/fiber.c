@@ -1,7 +1,3 @@
-#define _GNU_SOURCE
-#include <sys/mman.h>
-#include <unistd.h>
-
 #include "fiber.h"
 
 #if defined(ERGO_ASAN)
@@ -16,7 +12,7 @@ int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve) {
     if (reserve < 65536u || (reserve & (reserve - 1u)) != 0u) {
         return -22;
     }
-    pthread_mutex_init(&p->mu, NULL);
+    ergo_lock_init(&p->mu);
     p->reserve = reserve;
     p->free_list = NULL;
     p->nregions = 0u;
@@ -26,11 +22,11 @@ int ergo_stack_pool_init(ErgoStackPool *p, size_t reserve) {
 
 void ergo_stack_pool_destroy(ErgoStackPool *p) {
     for (uint32_t i = 0; i < p->nregions; i++) {
-        munmap(p->regions[i], p->region_bytes[i]);
+        ergo_os_unmap(p->regions[i], p->region_bytes[i]);
     }
     p->nregions = 0u;
     p->free_list = NULL;
-    pthread_mutex_destroy(&p->mu);
+    ergo_lock_destroy(&p->mu);
 }
 
 ErgoFiber *ergo_slot_fiber(const ErgoStackPool *p, uint8_t *slot) {
@@ -52,8 +48,8 @@ static bool pool_grow(ErgoStackPool *p) {
         n = ERGO_REGION_MAX_SLOTS;
     }
     size_t bytes = (size_t)n * p->reserve;
-    void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-    if (m == MAP_FAILED) {
+    void *m = ergo_os_map(bytes, true);
+    if (m == NULL) {
         return false;
     }
     p->regions[p->nregions] = (uint8_t *)m;
@@ -73,14 +69,14 @@ uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c) {
     if (c != NULL && c->n > 0u) {
         slot = c->slots[--c->n];
     } else {
-        pthread_mutex_lock(&p->mu);
+        ergo_lock(&p->mu);
         if (p->free_list == NULL && !pool_grow(p)) {
-            pthread_mutex_unlock(&p->mu);
+            ergo_unlock(&p->mu);
             return NULL;
         }
         slot = p->free_list;
         p->free_list = *slot_link(p, slot);
-        pthread_mutex_unlock(&p->mu);
+        ergo_unlock(&p->mu);
     }
 #if defined(ERGO_ASAN)
     /* A fiber that ended mid-function left its frames' poison behind. */
@@ -90,11 +86,11 @@ uint8_t *ergo_slot_get(ErgoStackPool *p, ErgoSlotCache *c) {
 }
 
 static void slot_release(ErgoStackPool *p, uint8_t *slot) {
-    madvise(slot, p->reserve - SLOT_PAGE, MADV_DONTNEED);
-    pthread_mutex_lock(&p->mu);
+    ergo_os_drop_pages(slot, p->reserve - SLOT_PAGE);
+    ergo_lock(&p->mu);
     *slot_link(p, slot) = p->free_list;
     p->free_list = slot;
-    pthread_mutex_unlock(&p->mu);
+    ergo_unlock(&p->mu);
 }
 
 void ergo_slot_put(ErgoStackPool *p, ErgoSlotCache *c, uint8_t *slot) {

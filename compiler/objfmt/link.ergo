@@ -633,8 +633,64 @@ func linkSecHdr(w mut Buf, name uint32, kind uint32, flags uint64, addr uint64, 
 	w.U64(ent)
 }
 
+// linkReached is the inputs an archive link keeps, in their order: the one
+// that defines entry, then every input that defines a global symbol a kept
+// input references by a strong (not weak) binding, to a fixpoint. An input
+// nothing reaches adds no byte to the image. Every diagnostic is the one a
+// link of all of ins gives: a symbol defined twice in any input, an
+// undefined strong symbol of a kept input (named by its place in ins), or
+// an entry no input defines (then every input is kept, and the link
+// refuses it as before).
+func linkReached(ins []linkIn, entry string) []linkIn fails NotLinked {
+	let defs = try linkGlobals(ins)
+	let root = match defs.Get(entry) {
+	case option.Some{Value: e}:
+		e.input
+	case option.None:
+		return ins
+	}
+	let mut kept = MakeSlice[bool](ins.Len())
+	for _ in 0..ins.Len() {
+		kept = kept.Append(false)
+	}
+	kept[root] = true
+	let mut work = []int{root}
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[:work.Len()-1]
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			if d.SymShndx[s] != uint32(0) || d.SymBinds[s] == BindWeak {
+				continue
+			}
+			match defs.Get(d.SymNames[s]) {
+			case option.Some{Value: def}:
+				if !kept[def.input] {
+					kept[def.input] = true
+					work = work.Append(def.input)
+				}
+			case option.None:
+			}
+		}
+	}
+	let mut out = MakeSlice[linkIn](ins.Len())
+	for i in 0..ins.Len() {
+		if !kept[i] {
+			continue
+		}
+		let d = ins[i].d
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			if d.SymShndx[s] == uint32(0) && d.SymBinds[s] != BindWeak && defs.Get(d.SymNames[s]) == option.None {
+				return linkRefuse("symbol", "input \(i): undefined symbol \(d.SymNames[s])")
+			}
+		}
+		out = out.Append(ins[i])
+	}
+	out
+}
+
 func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
-	let mut ins = try linkDecode(objs)
+	let mut ins = try linkReached(try linkDecode(objs), entry)
 	let mut st = LinkStats{InputSections: 0, InputBytes: uint64(0), SectionsCopied: 0, BytesCopied: uint64(0), InputRelocs: 0, RelocsApplied: 0, GotSlots: 0}
 	for i in 0..ins.Len() {
 		st.InputRelocs = st.InputRelocs + ins[i].d.RelocTypes.Len()
@@ -853,6 +909,125 @@ law LinkStartsNoProcess(seed uint32) {
 	}
 		calls && entryOk && st.InputRelocs == relocs && st.RelocsApplied == relocs &&
 		st.InputSections == 3*(k+1) && st.SectionsCopied == st.InputSections && st.BytesCopied == st.InputBytes
+}
+
+// linkCaller is an object whose one function name returns 0 after calling
+// callee ("" for none), bound weakly when weak.
+func linkCaller(name string, callee string, weak bool) []byte fails UndefinedLabel | ObjError {
+	let mut o = NewObject(ArchX86_64)
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	if callee != "" {
+		let s = if weak {
+			o.AddSym(SymSpec{Name: callee, Bind: BindWeak, Kind: SymNone, Sec: SecUndef, Value: uint64(0), Size: uint64(0)})
+		} else {
+			o.EnsureUndefSym(callee)
+		}
+		a.CallSym(s)
+	}
+	a.MovImm64(X64Rax, uint64(0))
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, name, BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// linkArchive is seed's object set: the start, a chain c0 → c1 → … that
+// the start reaches (its last calls w weakly, or missing strongly when
+// broken), loose objects l0 → l1 → … that nothing reaches (the last calls
+// c0 and an undefined symbol), and w's object; in a seeded order, the
+// start first. reachedOnly keeps only the start and the chain.
+func linkArchive(seed uint32, reachedOnly bool, broken bool) [][]byte fails UndefinedLabel | ObjError {
+	let k = 3 + int(seed%uint32(3))
+	let u = 1 + int((seed/uint32(3))%uint32(3))
+	let mut chain = [][]byte{}
+	for j in 0..k {
+		if j+1 < k {
+			chain = chain.Append(try linkCaller("c\(j)", "c\(j + 1)", false))
+		} else if broken {
+			chain = chain.Append(try linkCaller("c\(j)", "missing", false))
+		} else {
+			chain = chain.Append(try linkCaller("c\(j)", "w", true))
+		}
+	}
+	let mut loose = [][]byte{}
+	for j in 0..u {
+		loose = loose.Append(try linkCaller("l\(j)", if j+1 < u { "l\(j + 1)" } else { "nowhere" }, false))
+	}
+	loose = loose.Append(try linkCaller("w", "c0", false))
+	let mut out = [][]byte{try WriteELF64(DevStartX64("c0"))}
+	let mut i = 0
+	let mut m = 0
+	let mut bits = seed
+	for i < chain.Len() || m < loose.Len() {
+		if m >= loose.Len() || (i < chain.Len() && bits&uint32(1) == uint32(0)) {
+			out = out.Append(chain[i])
+			i = i + 1
+		} else {
+			if !reachedOnly {
+				out = out.Append(loose[m])
+			}
+			m = m + 1
+		}
+		bits = (bits >> uint32(1)) | (bits << uint32(31))
+	}
+	out
+}
+
+func linkRefusal(objs [][]byte) string {
+	let _ = LinkExecutable(LinkELF64, objs, DevStartSym) catch {
+	case NotLinked as n:
+		return n.Op + ": " + n.Reason
+	}
+	""
+}
+
+// LinkKeepsWhatIsReached: the link keeps exactly the objects the entry
+// reaches by strong global-symbol reference, to a fixpoint (archive
+// semantics): an object set with unreached objects (a chain of its own, an
+// object only a weak reference names, an object with an undefined symbol)
+// links to the same bytes as the reached objects alone; no unreached
+// symbol is in the image, and the weak reference resolves to 0. An
+// undefined strong symbol of a reached object is still refused, named by
+// its input's place in the whole set.
+law LinkKeepsWhatIsReached(seed uint32) {
+	let all = linkArchive(seed, false, false) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let reached = linkArchive(seed, true, false) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let la = LinkExecutable(LinkELF64, all, DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	let lr = LinkExecutable(LinkELF64, reached, DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	assert la.Image == lr.Image
+	assert la.Syms.Get("c2") != option.None
+	assert la.Syms.Get("l0") == option.None
+	assert la.Syms.Get("w") == option.None
+	let broken = linkArchive(seed, false, true) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let mut at = -1
+	for i, raw in broken {
+		let d = DecodeELF64(raw) catch {
+		case DecodeError:
+			return false
+		}
+		for s in int(d.FirstGlobal)..d.SymNames.Len() {
+			if d.SymNames[s] == "missing" {
+				at = i
+			}
+		}
+	}
+	assert linkRefusal(broken) == "symbol: input \(at): undefined symbol missing"
+	true
 }
 
 func linkSym(l Linked, name string) uint64 {

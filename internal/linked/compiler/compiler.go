@@ -4391,7 +4391,7 @@ func dense__ColOfMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, in
 
 //line compiler.go:2645
 
-func ergo__CloneTuple_68(v struct {
+func ergo__CloneTuple_69(v struct {
 	F0 int
 	F1 []dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -8428,7 +8428,7 @@ func ergo__CloneTuple_27(v struct {
 	return c
 }
 
-func ergo__CloneTuple_95(v struct {
+func ergo__CloneTuple_96(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -155522,7 +155522,7 @@ func compiler_scheck_sexpr__zeroAuthorityText(env *ergo__Env, s *compiler_scheck
 			F1 string
 		}{F0: "", F1: ""}
 	}
-	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:142:1*/ r := p_1.F0
 	/*line check/expr/value_rules.ergo:142:1*/ targs := p_1.F1
 	/*line check/expr/value_rules.ergo:143:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -155771,7 +155771,7 @@ func compiler_scheck_sexpr__hasZeroValue(env *ergo__Env, s *compiler_scheck_ssto
 			}
 		}
 	}
-	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:224:1*/ r := p.F0
 	/*line check/expr/value_rules.ergo:224:1*/ targs := p.F1
 	/*line check/expr/value_rules.ergo:225:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -172991,7 +172991,7 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 						}
 						/*line check/expr/assign.ergo:2639:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:2641:6*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:2641:6*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:2641:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:2641:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:2642:6*/ if ri >= 0 {
@@ -196962,7 +196962,7 @@ func compiler_scheck_sexpr__PropertyParamWhy(env *ergo__Env, s *compiler_scheck_
 		/*line check/expr/value_rules.ergo:368:1*/ n_2 := option__None{}
 		/*line check/expr/value_rules.ergo:368:1*/ _ = n_2
 	}
-	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:373:1*/ r := p_2.F0
 	/*line check/expr/value_rules.ergo:373:1*/ targs := p_2.F1
 	/*line check/expr/value_rules.ergo:374:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -199240,7 +199240,7 @@ func compiler_scheck_sexpr__composite(env *ergo__Env, s *compiler_scheck_sstore_
 			/*line check/expr/call.ergo:1226:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 		}
 		/*line check/expr/call.ergo:1228:2*/ if cl.Base == dense__NoIDMono_i1428406671() && !compiler_scheck_sexpr__outsideRec(*s, k, rt_1.Value) && !compiler_scheck_sexpr__hasInvalidT(*s, rt_1.Value, 0) {
-			/*line check/expr/call.ergo:1229:3*/ p_1 := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
+			/*line check/expr/call.ergo:1229:3*/ p_1 := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
 			/*line check/expr/call.ergo:1229:3*/ r_2 := p_1.F0
 			/*line check/expr/call.ergo:1229:3*/ targs := p_1.F1
 			/*line check/expr/call.ergo:1230:3*/ if r_2 >= 0 && len(targs) == len(k.Recs[r_2].Params) && !k.Recs[r_2].Op && !k.Recs[r_2].Derived {
@@ -202787,7 +202787,7 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/values.ergo:343:1*/ env.task.Check()
 	/*line check/expr/values.ergo:343:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:344:1*/ p := ergo__CloneTuple_95(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:344:1*/ p := ergo__CloneTuple_96(compiler_scheck_sexpr__importedRec(*s, k, cur))
 	/*line check/expr/values.ergo:344:1*/ path := p.F0
 	/*line check/expr/values.ergo:344:1*/ rec := p.F1
 	/*line check/expr/values.ergo:345:10*/ var di int
@@ -203311,7 +203311,7 @@ func compiler_scheck_sexpr__fieldType(env *ergo__Env, s *compiler_scheck_sstore_
 		/*line check/expr/call.ergo:1011:9*/ v := compiler_scheck_sexpr__fieldType(env, s, k, (*s).OperandsOf(ty)[0], name, at)
 		/*line check/expr/call.ergo:1011:2*/ return v
 	}
-	/*line check/expr/call.ergo:1013:1*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/call.ergo:1013:1*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/call.ergo:1013:1*/ r := p.F0
 	/*line check/expr/call.ergo:1013:1*/ targs := p.F1
 	/*line check/expr/call.ergo:1014:1*/ if r < 0 {
@@ -204309,7 +204309,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/match_checks.ergo:847:1*/ inl0:
 	/*line check/expr/match_checks.ergo:847:1*/ {
 	}
-	/*line check/expr/match_checks.ergo:848:1*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, u))
+	/*line check/expr/match_checks.ergo:848:1*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, u))
 	/*line check/expr/match_checks.ergo:848:1*/ r := p.F0
 	/*line check/expr/match_checks.ergo:848:1*/ targs := p.F1
 	/*line check/expr/match_checks.ergo:849:1*/ if r >= 0 {
@@ -204323,7 +204323,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:858:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:860:1*/ p_1 := ergo__CloneTuple_95(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:860:1*/ p_1 := ergo__CloneTuple_96(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:860:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:860:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:860:1*/ iargs := p_1.F2
@@ -213809,7 +213809,7 @@ func compiler_scheck_sexpr__wireStructFields(env *ergo__Env, s *compiler_scheck_
 } {
 	/*line check/expr/wire_reason.ergo:237:1*/ env.task.Check()
 	/*line check/expr/wire_reason.ergo:237:1*/ k_Deps := k.Deps
-	/*line check/expr/wire_reason.ergo:238:1*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire_reason.ergo:238:1*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire_reason.ergo:238:1*/ r := p.F0
 	/*line check/expr/wire_reason.ergo:238:1*/ targs := p.F1
 	/*line check/expr/wire_reason.ergo:239:1*/ if r >= 0 {
@@ -222791,7 +222791,7 @@ func compiler_scheck_stypes__Elided(env *ergo__Env, s *compiler_scheck_sstore__S
 //line check/expr/deps.ergo:223:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:223:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_95(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_96(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:224:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:224:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:224:1*/ targs := p_1.F2
@@ -229390,7 +229390,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 		}
 		/*line check/expr/wire.ergo:194:2*/ return
 	}
-	/*line check/expr/wire.ergo:196:1*/ p_2 := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:196:1*/ p_2 := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:196:1*/ r := p_2.F0
 	/*line check/expr/wire.ergo:197:1*/ if r >= 0 {
 		/*line check/expr/wire.ergo:198:2*/ if k.Recs[r].Op || len(k.Recs[r].Params) > 0 {
@@ -232769,7 +232769,7 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 						}
 						/*line check/expr/assign.ergo:2510:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:2512:6*/ p := ergo__CloneTuple_68(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:2512:6*/ p := ergo__CloneTuple_69(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:2512:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:2512:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:2513:6*/ if ri >= 0 {

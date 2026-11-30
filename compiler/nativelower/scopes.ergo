@@ -7,7 +7,7 @@ import strings
 // isScopeForm says key (PATH.NAME of a "pcall") is one of nativert's
 // scope forms, which the front lowers onto the scope ABI: never an extern.
 func isScopeForm(key string) bool {
-	for f in nativert.ScopeForms() {
+	for f in nativert.ScopeForms().Concat(nativert.ConvertForms()) {
 		if f.Key == key {
 			return true
 		}
@@ -33,10 +33,13 @@ func callsScopeForm(file ir.File) bool {
 // table's, and the head's task poll as "check" (the poll's receiver, the
 // task's type without its pointer, then the poll's name); none otherwise.
 func scopeForms(file ir.File, head ir.Head) []native.Form {
-	if !callsScopeForm(file) {
-		return []native.Form{}
-	}
 	let mut out = []native.Form{}
+	for f in nativert.ConvertForms() {
+		out = out.Append(native.Form{Key: f.Key, Kind: f.Form})
+	}
+	if !callsScopeForm(file) {
+		return out
+	}
 	for f in nativert.ScopeForms() {
 		out = out.Append(native.Form{Key: f.Key, Kind: f.Form})
 	}

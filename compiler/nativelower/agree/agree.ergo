@@ -418,6 +418,48 @@ func StringSource(k int) string {
 	b.String()
 }
 
+// Floats are the corpus kinds of func main programs over float64 and
+// float32: the four operations, negation, IEEE compares with a NaN and
+// signed zeros, conversions both ways (Ergo's saturating float to
+// integer, the unsigned 64-bit ones above 2^63), math.Sqrt and math.FMA.
+func Floats() []string { []string{"float"} }
+
+// FloatSource is the seeded func main of seed k: a loop that mixes a
+// float64 accumulator with seeded constants, a float32 one beside it,
+// checks of the NaN (0/0 at run time), signed-zero and range rules, and
+// conversions to every integer width; it fails with Stop{Code}, a fold
+// of the integer results.
+func FloatSource(k int) string {
+	let cs = []string{"0.1", "1.5", "3", "1e-3", "2.5e10", "0.333", "7.25", "1e300", "5e-324", "123456789.125"}
+	let c0 = cs[k % 10]
+	let c1 = cs[k / 10 % 10]
+	let c2 = cs[(k * 7 + 3) % 10]
+	let c3 = []string{"0.1", "1.5", "3", "1e-3", "2.5e10", "0.333", "7.25"}[k % 7]
+	let n = 3 + k % 13
+	let ops = []string{"+", "-", "*", "/"}
+	let o0 = ops[k % 4]
+	let o1 = ops[k / 4 % 4]
+	let tys = []string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64"}
+	let ty = tys[k % 10]
+	let mut b = strings.NewBuilder()
+	b.WriteString("import math\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func zero(n int) float64 { float64(n - n) }\n\n")
+	b.WriteString("func step(a float64, x float64) float64 {\n\tlet y = a \(o0) x \(o1) \(c1)\n\tif y < -1e200 || y > 1e200 {\n\t\treturn -y / 1e100\n\t}\n\ty\n}\n\n")
+	b.WriteString("func fold(v int, x int) int { (v * 31 + x) % 1000003 }\n\n")
+	b.WriteString("func main() fails Stop {\n\tlet mut a float64 = \(c0)\n\tlet mut s = float32(\(c3))\n\tlet mut v = 7\n")
+	b.WriteString("\tfor i in 0..\(n) {\n\t\ta = step(a, float64(i) + \(c2))\n\t\ts = s * float32(1.5) - float32(i)\n")
+	b.WriteString("\t\tv = fold(v, int(a))\n\t\tv = fold(v, int(\(ty)(a * 1000.0)))\n\t\tv = fold(v, int(s))\n\t}\n")
+	b.WriteString("\tlet nan = zero(\(n)) / zero(1)\n\tlet nz = -zero(2)\n")
+	b.WriteString("\tif nan == nan || nan < a || nan >= a || !(nan != nan) {\n\t\tv = v + 1000\n\t}\n")
+	b.WriteString("\tif nz != 0.0 || 1.0 / nz > 0.0 {\n\t\tv = v + 2000\n\t}\n")
+	b.WriteString("\tv = fold(v, int(nan))\n\tv = fold(v, int(int8(a)))\n\tv = fold(v, int(uint16(-a)))\n")
+	b.WriteString("\tlet big = uint64(1) << uint64(63) + uint64(\(k % 1000) * 4096)\n\tlet fb = float64(big)\n\tv = fold(v, int(uint64(fb) >> uint64(12)))\n\tv = fold(v, int(uint64(-fb)))\n")
+	b.WriteString("\tlet r = math.Sqrt(math.FMA(a, \(c1), \(c2)) * a + 2.0)\n\tv = fold(v, int(r * 1e6))\n")
+	b.WriteString("\tv = fold(v, int(float64(s) * 100.0))\n\tv = fold(v, int(float32(a) * float32(2)))\n")
+	b.WriteString("\treturn Stop{Code: v % 200 + 1}\n}\n")
+	b.String()
+}
+
 // Scopes are the corpus kinds of func main programs that run on the
 // scheduler: a frame scope with exit actions, tasks that are waited, one
 // that writes, and a callee with a frame scope of its own; the scope's

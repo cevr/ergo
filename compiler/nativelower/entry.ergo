@@ -316,7 +316,7 @@ func usesScheduler(p nativeobj.Package) bool {
 
 // emitSchedMain is main on the scheduler: ergo_sched_run(&config, the
 // main fiber, &status, NULL), standard output flushed, then the status.
-func emitSchedMain(o mut objfmt.Object) fails nativeplan.NotLowered {
+func emitSchedMain(o mut objfmt.Object, count bool) fails nativeplan.NotLowered {
 	let mut f = objfmt.NewAmd64Asm()
 	objfmt.Prologue(&f, uint32(16))
 	objfmt.StoreMem(&f, objfmt.X64Rdi, objfmt.X64Rbp, -8)
@@ -333,16 +333,17 @@ func emitSchedMain(o mut objfmt.Object) fails nativeplan.NotLowered {
 		objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -frame+8*w)
 	}
 	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
-	// One worker (ErgoSchedConfig.workers, its first word; quantum 0 the
-	// high half): the runtime's allocator and output buffer are one
-	// thread's (ergo_rt.h), so tasks interleave on it, never in parallel.
-	objfmt.MovImm64(&m, rax, uint64(1))
+	objfmt.MovImm64(&m, rax, uint64(0))
 	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -frame)
 	leaRbp(&m, objfmt.X64Rdi, -frame)
 	objfmt.LeaRipSym(&m, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, mainFiberSym), uint64(0))
 	leaRbp(&m, rdx, -8)
 	objfmt.MovImm64(&m, rcx, uint64(0))
 	objfmt.CallSym(&m, objfmt.EnsureUndefSym(o, SchedRunSym))
+	if count {
+		objfmt.CallSym(&m, objfmt.EnsureUndefSym(o, countSym))
+		objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
+	}
 	objfmt.CallSym(&m, objfmt.EnsureUndefSym(o, FlushSym))
 	objfmt.LoadMem(&m, rax, objfmt.X64Rbp, -8)
 	objfmt.Epilogue(&m, uint32(frame))
@@ -426,22 +427,8 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 			objfmt.MovRR(&a, objfmt.X64Rsi, rax)
 			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, IfaceDropSym))
 		}
-		leaRbp(&a, objfmt.X64Rdi, -stats)
-		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, StatsSym))
-		objfmt.LoadMem(&a, rax, objfmt.X64Rbp, -stats)
-		let none = objfmt.NewLabel(&a)
-		objfmt.CmpImm32(&a, rax, 0)
-		objfmt.Je(&a, none)
-		exitWith(&a, LeakStatus)
-		objfmt.BindLabel(&a, none)
-		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, FlushSym))
-		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, OverBudgetSym))
-		let within = objfmt.NewLabel(&a)
-		objfmt.CmpImm32(&a, rax, 0)
-		objfmt.Je(&a, within)
-		exitWith(&a, WriteStatus)
-		objfmt.BindLabel(&a, within)
 		exitWith(&a, 0)
+		try emitCount(&o)
 	} else if entry.Fails {
 		try emitFailEntry(&a, &o, all, sym, entry.EnvWords, entry.Exit, p, entry.Texts, raises)
 	} else {
@@ -455,7 +442,7 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	}
 	try emitRoutine(&o, runSym, &a)
 	if usesScheduler(p) {
-		try emitSchedMain(&o)
+		try emitSchedMain(&o, entry.Count)
 		try emitBoxDrops(&o, p)
 		bindLocalCalls(&o)
 		return try writeObject(o, obs)
@@ -464,6 +451,10 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	objfmt.Prologue(&m, uint32(16))
 	objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, runSym))
 	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
+	if entry.Count {
+		objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, countSym))
+		objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
+	}
 	objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, FlushSym))
 	objfmt.LoadMem(&m, rax, objfmt.X64Rbp, -8)
 	objfmt.Epilogue(&m, uint32(16))
@@ -474,6 +465,41 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	try emitBoxDrops(&o, p)
 	bindLocalCalls(&o)
 	try writeObject(o, obs)
+}
+
+// countSym is the leak check's count, after the entry has run and, on
+// the scheduler, after ergo_sched_run has returned: the scheduler's own
+// blocks (its workers, fibers and queues, the runtime allocator's on the
+// freestanding build) are freed by then. It returns 0, LeakStatus when a
+// block is live, or WriteStatus when standard output went over budget.
+let countSym = "ergo.entry.count"
+
+func emitCount(o mut objfmt.Object) fails nativeplan.NotLowered {
+	let mut a = objfmt.NewAmd64Asm()
+	let stats = 48
+	objfmt.Prologue(&a, uint32(stats))
+	leaRbp(&a, objfmt.X64Rdi, -stats)
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, StatsSym))
+	objfmt.LoadMem(&a, rax, objfmt.X64Rbp, -stats)
+	let none = objfmt.NewLabel(&a)
+	objfmt.CmpImm32(&a, rax, 0)
+	objfmt.Je(&a, none)
+	countExit(&a, LeakStatus, stats)
+	objfmt.BindLabel(&a, none)
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, FlushSym))
+	objfmt.CallSym(&a, objfmt.EnsureUndefSym(o, OverBudgetSym))
+	let within = objfmt.NewLabel(&a)
+	objfmt.CmpImm32(&a, rax, 0)
+	objfmt.Je(&a, within)
+	countExit(&a, WriteStatus, stats)
+	objfmt.BindLabel(&a, within)
+	countExit(&a, 0, stats)
+	try emitRoutine(o, countSym, &a)
+}
+
+func countExit(a mut objfmt.Amd64Asm, status int, frame int) {
+	objfmt.MovImm64(a, rax, uint64(status))
+	objfmt.Epilogue(a, uint32(frame))
 }
 
 func exitWith(a mut objfmt.Amd64Asm, status int) {

@@ -1,0 +1,281 @@
+/* host_test.c: the driver the host primitives' laws run (ergo_os.c,
+   ergo_fs.c, ergo_sys_fs.c). internal/selfhostcheck's
+   TestNativeHostPrimitivesAgreeWithGo builds it under ASan and UBSan and
+   compares every answer with the Go route's on a seeded tree; make
+   test-host runs its own laws (--laws).
+
+   Modes:
+     batch            lines "OP HEX [HEX]" on stdin, OP one of readfile,
+                      stat, lstat, readdir, confine, confinelast; each
+                      argument hex-encoded (a path may hold any byte)
+     args A...        the arguments after "args"
+     has ENVHEX KEYHEX   get ENVHEX KEYHEX   environ ENVHEX
+                      (ENVHEX: the entries joined by NUL, the envp)
+     getwd            stdin-all        stdin-lines
+     --laws           the laws that need no Go
+
+   A text is written as its length, ':', its bytes. The arguments and
+   environment the primitives read are the ones it gives ergo_rt_init: the
+   process's own, or a mode's (has, get, environ). */
+
+#define _GNU_SOURCE
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "ergo_rt.h"
+
+typedef struct { ErgoStr v; int64_t err; } ErgoHostText;
+typedef struct { ErgoSlice v; int64_t err; } ErgoHostNames;
+typedef struct { int64_t size, mode, dev, ino, err; } ErgoHostStat;
+typedef struct { ErgoStr v; int64_t ok; } ErgoHostConfined;
+typedef struct { ErgoStr v; int64_t ok; int64_t err; } ErgoHostLine;
+
+ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n);
+ErgoHostStat ergo_fs_stat(const uint8_t *p, int64_t n);
+ErgoHostStat ergo_fs_lstat(const uint8_t *p, int64_t n);
+ErgoHostNames ergo_fs_read_dir(const uint8_t *p, int64_t n);
+ErgoHostConfined ergo_fs_confine(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n);
+ErgoHostConfined ergo_fs_confine_last(const uint8_t *root, int64_t rn, const uint8_t *p, int64_t n);
+ErgoSlice ergo_os_args(void);
+int64_t ergo_os_has_env(const uint8_t *k, int64_t kn);
+ErgoStr ergo_os_getenv(const uint8_t *k, int64_t kn);
+ErgoSlice ergo_os_env_entries(void);
+ErgoHostText ergo_os_getcwd(void);
+ErgoHostText ergo_io_read_all(void);
+ErgoHostLine ergo_io_line(void);
+
+static void put_text(ErgoStr s) {
+    printf("%lld:", (long long)s.len);
+    fwrite(s.ptr, 1, (size_t)s.len, stdout);
+}
+
+static void drop_text(ErgoStr s) { ergo_rc_drop((void *)(uintptr_t)s.ptr, NULL); }
+
+static void drop_names(ErgoSlice v) {
+    ErgoStr *e = (ErgoStr *)v.ptr;
+    for (int64_t i = 0; i < v.len; i++) {
+        drop_text(e[i]);
+    }
+    ergo_rc_drop(v.ptr, NULL);
+}
+
+static void put_names(ErgoSlice v) {
+    ErgoStr *e = (ErgoStr *)v.ptr;
+    printf("%lld\n", (long long)v.len);
+    for (int64_t i = 0; i < v.len; i++) {
+        put_text(e[i]);
+        printf("\n");
+    }
+}
+
+static int hexval(int c) {
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    return -1;
+}
+
+/* Decodes the hex text h into out; its length, or -1. */
+static int64_t unhex(const char *h, uint8_t *out, int64_t cap) {
+    int64_t n = (int64_t)strlen(h);
+    if (n % 2 != 0 || n / 2 > cap) {
+        return -1;
+    }
+    for (int64_t i = 0; i < n / 2; i++) {
+        int a = hexval(h[2 * i]), b = hexval(h[2 * i + 1]);
+        if (a < 0 || b < 0) {
+            return -1;
+        }
+        out[i] = (uint8_t)(a * 16 + b);
+    }
+    return n / 2;
+}
+
+enum { ARG_MAX_BYTES = 1 << 16 };
+static uint8_t a1[ARG_MAX_BYTES], a2[ARG_MAX_BYTES];
+
+static int batch(void) {
+    static char line[4 * ARG_MAX_BYTES + 64];
+    while (fgets(line, sizeof line, stdin) != NULL) {
+        line[strcspn(line, "\n")] = 0;
+        char *op = strtok(line, " ");
+        char *h1 = strtok(NULL, " ");
+        char *h2 = strtok(NULL, " ");
+        if (op == NULL) {
+            continue;
+        }
+        int64_t n1 = h1 == NULL ? 0 : unhex(h1, a1, ARG_MAX_BYTES);
+        int64_t n2 = h2 == NULL ? 0 : unhex(h2, a2, ARG_MAX_BYTES);
+        if (n1 < 0 || n2 < 0) {
+            fprintf(stderr, "host_test: bad hex in %s\n", op);
+            return 2;
+        }
+        if (strcmp(op, "readfile") == 0) {
+            ErgoHostText r = ergo_fs_read_file(a1, n1);
+            printf("T %lld ", (long long)r.err);
+            put_text(r.v);
+            printf("\n");
+            drop_text(r.v);
+        } else if (strcmp(op, "stat") == 0 || strcmp(op, "lstat") == 0) {
+            ErgoHostStat s = op[0] == 's' ? ergo_fs_stat(a1, n1) : ergo_fs_lstat(a1, n1);
+            printf("S %lld %lld %lld %lld %lld\n", (long long)s.err, (long long)s.size, (long long)s.mode, (long long)s.dev, (long long)s.ino);
+        } else if (strcmp(op, "readdir") == 0) {
+            ErgoHostNames r = ergo_fs_read_dir(a1, n1);
+            printf("D %lld ", (long long)r.err);
+            put_names(r.v);
+            drop_names(r.v);
+        } else if (strcmp(op, "confine") == 0 || strcmp(op, "confinelast") == 0) {
+            ErgoHostConfined c = strcmp(op, "confine") == 0 ? ergo_fs_confine(a1, n1, a2, n2) : ergo_fs_confine_last(a1, n1, a2, n2);
+            printf("C %lld ", (long long)c.ok);
+            put_text(c.v);
+            printf("\n");
+            drop_text(c.v);
+        } else {
+            fprintf(stderr, "host_test: no op %s\n", op);
+            return 2;
+        }
+    }
+    return 0;
+}
+
+static int laws(void) {
+    int bad = 0;
+    /* ReadFile of an empty name and of one with a NUL: ENOENT, EINVAL. */
+    ErgoHostText r = ergo_fs_read_file((const uint8_t *)"", 0);
+    bad |= r.err != 2;
+    drop_text(r.v);
+    r = ergo_fs_read_file((const uint8_t *)"a\0b", 3);
+    bad |= r.err != 22;
+    drop_text(r.v);
+    /* Confine: an empty path stays empty; ".." out of the root is refused. */
+    ErgoHostConfined c = ergo_fs_confine((const uint8_t *)"/nonexistent/loop-probe-x", 25, (const uint8_t *)"", 0);
+    bad |= c.ok != 1 || c.v.len != 0;
+    drop_text(c.v);
+    c = ergo_fs_confine((const uint8_t *)"/nonexistent/loop-probe-x", 25, (const uint8_t *)"../y", 4);
+    bad |= c.ok != 0;
+    drop_text(c.v);
+    c = ergo_fs_confine((const uint8_t *)"/nonexistent/loop-probe-x", 25, (const uint8_t *)"a//b/./../c/", 12);
+    bad |= c.ok != 1 || c.v.len != 29 || memcmp(c.v.ptr, "/nonexistent/loop-probe-x/a/c", 29) != 0;
+    drop_text(c.v);
+    /* Every block the laws made is dropped. */
+    ErgoAllocStats st = ergo_alloc_stats();
+    bad |= st.live_blocks != 0;
+    if (bad) {
+        fprintf(stderr, "host_test: a law failed (live blocks %llu)\n", (unsigned long long)st.live_blocks);
+        return 1;
+    }
+    printf("host laws pass\n");
+    return 0;
+}
+
+int main(int argc, char **argv, char **envp) {
+    ergo_rt_init(argc, argv, envp);
+    if (argc < 2) {
+        fprintf(stderr, "host_test: no mode\n");
+        return 2;
+    }
+    ergo_rt_init(argc - 1, argv + 1, envp);
+    const char *m = argv[1];
+    if (strcmp(m, "batch") == 0) {
+        return batch();
+    }
+    if (strcmp(m, "--laws") == 0) {
+        return laws();
+    }
+    if (strcmp(m, "bench") == 0 && argc == 5) {
+        /* bench OP HEX N: OP N times, for an instruction count per call. */
+        int64_t n = unhex(argv[3], a1, ARG_MAX_BYTES);
+        long times = atol(argv[4]);
+        for (long i = 0; i < times; i++) {
+            if (strcmp(argv[2], "readfile") == 0) {
+                drop_text(ergo_fs_read_file(a1, n).v);
+            } else if (strcmp(argv[2], "readdir") == 0) {
+                drop_names(ergo_fs_read_dir(a1, n).v);
+            } else if (strcmp(argv[2], "stat") == 0) {
+                (void)ergo_fs_stat(a1, n);
+            } else if (strcmp(argv[2], "args") == 0) {
+                ergo_rc_drop(ergo_os_args().ptr, NULL);
+            } else if (strcmp(argv[2], "has") == 0) {
+                (void)ergo_os_has_env(a1, n);
+            }
+        }
+        return 0;
+    }
+    if (strcmp(m, "args") == 0) {
+        ErgoSlice v = ergo_os_args();
+        put_names(v);
+        ergo_rc_drop(v.ptr, NULL);
+        return 0;
+    }
+    if ((strcmp(m, "environ") == 0 && argc == 3) || ((strcmp(m, "has") == 0 || strcmp(m, "get") == 0) && argc == 4)) {
+        /* The environment, hex of its entries joined by NUL, as envp. */
+        static uint8_t raw[ARG_MAX_BYTES + 1];
+        static char *ev[1024];
+        int64_t rn = unhex(argv[2], raw, ARG_MAX_BYTES);
+        if (rn < 0) {
+            return 2;
+        }
+        raw[rn] = 0;
+        int k = 0;
+        for (int64_t at = 0; at <= rn && k < 1023;) {
+            ev[k++] = (char *)raw + at;
+            at += (int64_t)strlen((char *)raw + at) + 1;
+        }
+        ev[k] = NULL;
+        ergo_rt_init(ergo_rt_argc(), ergo_rt_argv(), rn == 0 ? ev + k : ev);
+    }
+    if (strcmp(m, "environ") == 0 && argc == 3) {
+        ErgoSlice v = ergo_os_env_entries();
+        put_names(v);
+        ergo_rc_drop(v.ptr, NULL);
+        return 0;
+    }
+    if ((strcmp(m, "has") == 0 || strcmp(m, "get") == 0) && argc == 4) {
+        int64_t n = unhex(argv[3], a1, ARG_MAX_BYTES);
+        if (m[0] == 'h') {
+            printf("%lld\n", (long long)ergo_os_has_env(a1, n));
+        } else {
+            put_text(ergo_os_getenv(a1, n));
+            printf("\n");
+        }
+        return 0;
+    }
+    if (strcmp(m, "getwd") == 0) {
+        ErgoHostText r = ergo_os_getcwd();
+        printf("T %lld ", (long long)r.err);
+        put_text(r.v);
+        printf("\n");
+        drop_text(r.v);
+        return 0;
+    }
+    if (strcmp(m, "stdin-all") == 0) {
+        ErgoHostText r = ergo_io_read_all();
+        printf("T %lld ", (long long)r.err);
+        put_text(r.v);
+        printf("\n");
+        drop_text(r.v);
+        return 0;
+    }
+    if (strcmp(m, "stdin-lines") == 0) {
+        for (;;) {
+            ErgoHostLine l = ergo_io_line();
+            if (!l.ok) {
+                printf("E %lld\n", (long long)l.err);
+                drop_text(l.v);
+                return 0;
+            }
+            printf("L ");
+            put_text(l.v);
+            printf("\n");
+            drop_text(l.v);
+        }
+    }
+    fprintf(stderr, "host_test: no mode %s\n", m);
+    return 2;
+}

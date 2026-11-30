@@ -146,7 +146,7 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 	match op {
 	case Const as c:
 		let k = kindOf(p, f, c.Dst)
-		if !KindIsInt(k) && k != KBool {
+		if !KindIsInt(k) && k != KBool && !KindIsFloat(k) {
 			return bad("\(f.Name): constant into non-integer slot \(c.Dst)")
 		}
 		if k == KBool && c.V != 0 && c.V != 1 {
@@ -174,7 +174,8 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 			if dt != slotType(f, x.B) {
 				return bad("\(f.Name): arithmetic operand B type mismatch")
 			}
-			if !KindIsInt(dk) && !(x.Kind == AAdd && dk == KString) {
+			let floatOk = KindIsFloat(dk) && (x.Kind == AAdd || x.Kind == ASub || x.Kind == AMul || x.Kind == ADiv || x.Kind == AXor)
+			if !KindIsInt(dk) && !(x.Kind == AAdd && dk == KString) && !floatOk {
 				return bad("\(f.Name): arithmetic on non-integer slot \(x.Dst)")
 			}
 		}
@@ -183,7 +184,7 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 		let sk = kindOf(p, f, c.Src)
 		// A string to uintptr is its bytes' address (a scope span's const
 		// char *, the native front's; a constant's is NUL-ended).
-		if !(KindIsInt(dk) && KindIsInt(sk)) && !(slotType(f, c.Dst) == slotType(f, c.Src) && KindIsBasic(dk)) && !(sk == KString && dk == KUintptr) {
+		if !(KindIsInt(dk) && KindIsInt(sk)) && !(slotType(f, c.Dst) == slotType(f, c.Src) && KindIsBasic(dk)) && !(sk == KString && dk == KUintptr) && !((KindIsFloat(dk) || KindIsFloat(sk)) && (KindIsFloat(dk) || KindIsInt(dk)) && (KindIsFloat(sk) || KindIsInt(sk))) {
 			return bad("\(f.Name): invalid convert from kind \(sk) to \(dk)")
 		}
 	case Len as l:
@@ -319,7 +320,7 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 			return bad("\(f.Name): branch operands have different types")
 		}
 		let ak = kindOf(p, f, j.A)
-		if !KindIsInt(ak) && ak != KString && !((j.Cond == CEq || j.Cond == CNe) && (ak == KBool || ak == KPtr || ak == KFunc || ak == KIface)) {
+		if !KindIsInt(ak) && ak != KString && !KindIsFloat(ak) && !((j.Cond == CEq || j.Cond == CNe) && (ak == KBool || ak == KPtr || ak == KFunc || ak == KIface)) {
 			return bad("\(f.Name): unsupported branch operand kind \(ak) for cond \(j.Cond)")
 		}
 	case Return as r:
@@ -548,7 +549,7 @@ func Check(p Package) fails Malformed {
 		}
 	}
 	for i, t in p.Types {
-		if !inRange(t.Kind, KUnion+1) {
+		if !inRange(t.Kind, KFloat64+1) {
 			return bad("type \(i): kind \(t.Kind)")
 		}
 		if (t.Kind == KPtr || t.Kind == KSlice) && !inRange(t.Elem, p.Types.Len()) {

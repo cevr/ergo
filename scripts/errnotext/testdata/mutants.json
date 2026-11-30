@@ -1,0 +1,18 @@
+{
+  "about": "scripts/errnotext's mutant ledger: the generator of std os's errno text table (errno.ergo). TestErrnoTextIsCurrent runs in process and builds nothing.",
+  "mutants": [
+    {
+      "name": "errnotext-darwin-table-dropped",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "scripts/errnotext/main.go",
+      "decl": "Render",
+      "from": "\t\tfor _, n := range nums {\n\t\t\tfmt.Fprintf(&b, \"\\tcase %d:\\n\\t\\t%s\\n\", n, strconv.Quote(t[n]))\n\t\t}",
+      "to": "\t\tfor _, n := range nums {\n\t\t\tif s.GOOS == \"linux\" {\n\t\t\t\tfmt.Fprintf(&b, \"\\tcase %d:\\n\\t\\t%s\\n\", n, strconv.Quote(t[n]))\n\t\t\t}\n\t\t}",
+      "rule": "Each OS's table holds every text of Go's syscall table for that OS, so a program built for darwin reports Go's darwin text.",
+      "killers": [
+        "scripts/errnotext:TestErrnoTextIsCurrent"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

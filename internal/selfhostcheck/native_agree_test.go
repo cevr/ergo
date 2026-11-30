@@ -3,8 +3,11 @@ package selfhostcheck
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +20,7 @@ import (
 
 	"ergo.local/prototype/internal/proclimit"
 	"ergo.local/prototype/internal/testwait"
+	v1 "ergo.local/prototype/runtime/v1"
 )
 
 // nativeProgramMemory is the kernel memory bound of each program the
@@ -111,11 +115,10 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		}
 	}
 	rtObjs := compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))
-	linkArgs := append([]string{"link", "-o", corpus}, rtObjs...)
+	linkArgs := append(append(append([]string{"link", "-o", corpus}, rtObjs...), "-sched"), compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched"))...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
 	}
-	linkHosted(t, ctx, corpus, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched")))
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
@@ -621,13 +624,17 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
-// C functions, as STD-EXTERNS-NATIVE's rows would add them.
+// C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
+// rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
+// which compiler/nativelower lowers as the instruction.
 const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
-	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n"
+	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
+	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
+	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -800,31 +807,6 @@ func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []str
 	return objs
 }
 
-// linkHosted links each program nativeagree link left to the harness (a
-// NAME.hosted marker: it runs on the scheduler, which the in-process link
-// refuses until a freestanding one exists, NB-5A), and its leak check,
-// with the hosted runtime and scheduler objects rt: cc -static -pthread,
-// libc's. Only this harness links so; ergo build refuses the program.
-func linkHosted(t *testing.T, ctx context.Context, corpus string, rt []string) {
-	t.Helper()
-	marks, err := filepath.Glob(filepath.Join(corpus, "*.hosted"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range marks {
-		name := strings.TrimSuffix(m, ".hosted")
-		for _, exe := range []string{name, name + ".leak"} {
-			if _, err := os.Stat(exe + ".o"); err != nil {
-				continue
-			}
-			args := append([]string{"-static", "-pthread", "-o", exe, exe + ".o"}, rt...)
-			if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
-				t.Fatalf("cc -o %s: %v\n%s", exe, err, out)
-			}
-		}
-	}
-}
-
 func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEntry) nativeObs {
 	t.Helper()
 	if b, err := os.ReadFile(filepath.Join(corpus, e.Name+".refused")); err == nil {
@@ -871,4 +853,428 @@ func evalObserve(t *testing.T, path string) nativeObs {
 	t.Helper()
 	kind, text, _ := strings.Cut(readText(t, path), "\n")
 	return nativeObs{Kind: kind, Text: text}
+}
+
+// hostSources are the C files the host primitives' driver is built from
+// (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
+var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "host_test.c"}
+
+// TestNativeHostPrimitivesAgreeWithGo is the law of the native host
+// primitives (compiler/nativert ergo_fs.c, ergo_os.c; HOST-EXTERNS-NATIVE):
+// on a seeded tree of files (names with spaces and non-UTF-8 bytes, an
+// embedded NUL, links that resolve, dangle, loop and lead out, a directory
+// of 10,000 entries, a denied file, a 4 KiB and a 1 MiB file, a name past
+// PATH_MAX), each primitive's answer equals the Go route's: os.ReadFile,
+// os.Stat, os.Lstat and os.ReadDir with their errno, runtime/v1's
+// FSConfine and FSConfineLast, and, from this test binary re-run as the
+// oracle in the driver's environment and folder (hostOracle),
+// os.LookupEnv, os.Getenv, os.Environ, syscall.Getwd and os.Args. Standard
+// input's ReadAll and lines are held to the lineReader's contract on
+// empty, one byte, 1 MiB, lines with and without a last line feed, and a
+// pipe its writer closes mid-read.
+//
+// It builds C because the primitives make direct system calls: no
+// in-process check reaches them. The driver runs with a kernel memory
+// bound, which ASan's shadow mapping cannot run under: make -C
+// compiler/nativert test-host runs its laws under ASan and UBSan.
+func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
+	needsBuild(t)
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the host primitives make x86-64 Linux system calls")
+	}
+	if _, err := os.Stat("/usr/bin/cc"); err != nil {
+		t.Skip("no /usr/bin/cc")
+	}
+	ctx, cancel := testwait.Context(t, context.Background())
+	defer cancel()
+	tmp := t.TempDir()
+	drv := filepath.Join(tmp, "host_test_bin")
+	rtDir := filepath.Join(repoRoot(), "compiler", "nativert")
+	args := []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-o", drv}
+	for _, s := range hostSources {
+		args = append(args, filepath.Join(rtDir, s))
+	}
+	if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
+		t.Fatalf("cc host_test.c: %v\n%s", err, out)
+	}
+	root := filepath.Join(tmp, "tree")
+	paths := seedHostTree(t, root, 1)
+
+	t.Run("fs", func(t *testing.T) {
+		var in strings.Builder
+		for _, p := range paths {
+			for _, op := range []string{"readfile", "stat", "lstat", "readdir"} {
+				fmt.Fprintf(&in, "%s %s\n", op, hex.EncodeToString([]byte(p)))
+			}
+		}
+		got := runHostDriver(t, ctx, drv, root, nil, in.String(), "batch")
+		oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
+		compareHostAnswers(t, got, oracle)
+	})
+	t.Run("confine", func(t *testing.T) {
+		var in strings.Builder
+		rel := []string{"", ".", "..", "../x", "sub", "sub/../plain", "link", "dirlink/inner", "esc", "esc/etc", "dangling", "dangling/x", "loop1", "loop1/x", "missing/deeper/x", "/", root, root + "/sub", root + "x", "a//b/./../c/", "sub/", "with space", "\xff\xfe", "plain/x", "uplink", "uplink/x"}
+		for _, p := range append(rel, paths...) {
+			for _, op := range []string{"confine", "confinelast"} {
+				fmt.Fprintf(&in, "%s %s %s\n", op, hex.EncodeToString([]byte(root)), hex.EncodeToString([]byte(p)))
+			}
+		}
+		got := runHostDriver(t, ctx, drv, root, nil, in.String(), "batch")
+		oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=batch"}, in.String(), "-test.run=^TestNativeHostOracle$")
+		compareHostAnswers(t, got, oracle)
+	})
+	t.Run("args", func(t *testing.T) {
+		for _, as := range [][]string{{}, {""}, {"a b", "\xff", "--x=1", strings.Repeat("y", 5000)}} {
+			got := runHostDriver(t, ctx, drv, root, nil, "", append([]string{"args"}, as...)...)
+			oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=args"}, "", append([]string{"-test.run=^TestNativeHostOracle$", "--"}, as...)...)
+			compareHostAnswers(t, got, oracle)
+		}
+	})
+	t.Run("env", func(t *testing.T) {
+		// os/exec keeps a duplicate name's last entry, so the raw
+		// environment travels hex-encoded: the driver reads it as its
+		// envp, and the oracle execs itself with it (hostOracleEnv).
+		env := []string{"A=1", "B=", "A=2", "NOEQ", "=empty", "C==x", "D=\xff", "E=a=b"}
+		raw := hex.EncodeToString([]byte(strings.Join(env, "\x00")))
+		keys := []string{"A", "B", "C", "D", "E", "NOEQ", "", "A=1", "missing", "C="}
+		for _, k := range keys {
+			for _, op := range []string{"has", "get"} {
+				got := runHostDriver(t, ctx, drv, root, nil, "", op, raw, hex.EncodeToString([]byte(k)))
+				oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=" + op, "ERGO_HOST_KEY=" + hex.EncodeToString([]byte(k)), "ERGO_HOST_ENV=" + raw}, "", "-test.run=^TestNativeHostOracle$")
+				compareHostAnswers(t, got, oracle)
+			}
+		}
+		got := runHostDriver(t, ctx, drv, root, nil, "", "environ", raw)
+		var want []string
+		for _, e := range env {
+			want = append(want, fmt.Sprintf("%d:%s", len(e), e))
+		}
+		compareHostAnswers(t, got, append([]string{strconv.Itoa(len(env))}, want...))
+		// std os's Environ keeps a name's first entry and skips one with
+		// no '=' or an empty name: the Go route's map from the same envp.
+		var oracle []string
+		for _, l := range runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=environ", "ERGO_HOST_ENV=" + raw}, "", "-test.run=^TestNativeHostOracle$") {
+			// The test binary's own start sets variables of its own.
+			_, kv, _ := strings.Cut(l, ":")
+			k, _, _ := strings.Cut(kv, "=")
+			if slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, k+"=") }) {
+				oracle = append(oracle, l)
+			}
+		}
+		first := map[string]string{}
+		for _, e := range env {
+			if k, v, ok := strings.Cut(e, "="); ok && k != "" {
+				if _, seen := first[k]; !seen {
+					first[k] = v
+				}
+			}
+		}
+		var model []string
+		for k, v := range first {
+			model = append(model, fmt.Sprintf("%d:%s=%s", len(k)+1+len(v), k, v))
+		}
+		slices.Sort(model)
+		compareHostAnswers(t, oracle, model)
+	})
+	t.Run("getwd", func(t *testing.T) {
+		for _, dir := range []string{root, filepath.Join(root, "sub"), filepath.Join(root, "with space")} {
+			got := runHostDriver(t, ctx, drv, dir, nil, "", "getwd")
+			oracle := runHostDriver(t, ctx, os.Args[0], dir, []string{"ERGO_HOST_ORACLE=getwd"}, "", "-test.run=^TestNativeHostOracle$")
+			compareHostAnswers(t, got, oracle)
+		}
+	})
+	t.Run("stdin", func(t *testing.T) {
+		r := rand.New(rand.NewPCG(1, 2))
+		big := make([]byte, 1<<20)
+		for i := range big {
+			big[i] = byte('a' + r.IntN(27))
+			if big[i] == 'a'+26 {
+				big[i] = '\n'
+			}
+		}
+		for _, in := range []string{"", "x", "\n", "a\nb", "a\nb\n", "\n\n", "a\r\n\xff\n", string(big)} {
+			got := runHostDriver(t, ctx, drv, root, nil, in, "stdin-all")
+			compareHostAnswers(t, got, []string{fmt.Sprintf("T 0 %d:%s", len(in), in)})
+			got = runHostDriver(t, ctx, drv, root, nil, in, "stdin-lines")
+			compareHostAnswers(t, got, linesOf(in))
+		}
+		// A pipe whose writer closes mid-read: the bytes before are the input.
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, drv, "stdin-lines")
+		cmd.Stdin = pr
+		var out bytes.Buffer
+		cmd.Stdout = &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		pr.Close()
+		if _, err := pw.Write([]byte("one\ntw")); err != nil {
+			t.Fatal(err)
+		}
+		pw.Close()
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("stdin-lines on a closed pipe: %v", err)
+		}
+		compareHostAnswers(t, strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"), linesOf("one\ntw"))
+	})
+}
+
+// TestNativeHostOracle is the Go route's answer for
+// TestNativeHostPrimitivesAgreeWithGo when that test re-runs this binary
+// with ERGO_HOST_ORACLE set; otherwise it does nothing.
+func TestNativeHostOracle(t *testing.T) {
+	op := os.Getenv("ERGO_HOST_ORACLE")
+	if op == "" {
+		t.Skip("run only as TestNativeHostPrimitivesAgreeWithGo's oracle")
+	}
+	key, _ := hex.DecodeString(os.Getenv("ERGO_HOST_KEY"))
+	if raw := os.Getenv("ERGO_HOST_ENV"); raw != "" {
+		// Exec this binary again with the raw environment, as the
+		// process's own: the oracle's answers then read it.
+		b, err := hex.DecodeString(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := append(strings.Split(string(b), "\x00"), "ERGO_HOST_ORACLE="+op, "ERGO_HOST_KEY="+os.Getenv("ERGO_HOST_KEY"))
+		t.Fatal(syscall.Exec(os.Args[0], os.Args, env))
+	}
+	var out strings.Builder
+	switch op {
+	case "batch":
+		in, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(string(in), "\n"), "\n") {
+			f := strings.Fields(line)
+			var a [2]string
+			for i, h := range f[1:] {
+				b, err := hex.DecodeString(h)
+				if err != nil {
+					t.Fatal(err)
+				}
+				a[i] = string(b)
+			}
+			out.WriteString(goHostAnswer(f[0], a[0], a[1]) + "\n")
+		}
+	case "environ":
+		var lines []string
+		for k, v := range v1.OSEnviron() {
+			if !strings.HasPrefix(k, "ERGO_HOST_") {
+				lines = append(lines, fmt.Sprintf("%d:%s=%s", len(k)+1+len(v), k, v))
+			}
+		}
+		slices.Sort(lines)
+		for _, l := range lines {
+			out.WriteString(l + "\n")
+		}
+	case "args":
+		as := os.Args[slices.Index(os.Args, "--")+1:]
+		fmt.Fprintf(&out, "%d\n", len(as))
+		for _, a := range as {
+			fmt.Fprintf(&out, "%d:%s\n", len(a), a)
+		}
+	case "has":
+		_, ok := os.LookupEnv(string(key))
+		fmt.Fprintf(&out, "%d\n", map[bool]int{false: 0, true: 1}[ok])
+	case "get":
+		v := os.Getenv(string(key))
+		fmt.Fprintf(&out, "%d:%s\n", len(v), v)
+	case "getwd":
+		d, err := syscall.Getwd()
+		fmt.Fprintf(&out, "T %d %d:%s\n", errnoOf(err), len(d), d)
+	}
+	os.Stdout.WriteString(out.String())
+	os.Exit(0)
+}
+
+// linesOf is what the driver's stdin-lines writes for input in: the
+// lineReader's lines (each without its line feed, a last one without a
+// feed included), then the end.
+func linesOf(in string) []string {
+	var out []string
+	for in != "" {
+		line, rest, _ := strings.Cut(in, "\n")
+		out = append(out, fmt.Sprintf("L %d:%s", len(line), line))
+		in = rest
+	}
+	return append(out, "E 0")
+}
+
+// errnoOf is err's errno, 0 for nil; any other error fails the law, since
+// every failure the host primitives answer is an errno.
+func errnoOf(err error) int {
+	if err == nil {
+		return 0
+	}
+	var e syscall.Errno
+	if errors.As(err, &e) {
+		return int(e)
+	}
+	return -1
+}
+
+// goHostAnswer is the Go route's answer to the driver's op on p (and q,
+// the path a confinement takes in the folder p), in the driver's form.
+func goHostAnswer(op, p, q string) string {
+	switch op {
+	case "confine", "confinelast":
+		f := v1.FSConfine
+		if op == "confinelast" {
+			f = v1.FSConfineLast
+		}
+		s, err := f(p, q)
+		if err != nil {
+			return "C 0 0:"
+		}
+		return fmt.Sprintf("C 1 %d:%s", len(s), s)
+	case "readfile":
+		b, err := os.ReadFile(p)
+		return fmt.Sprintf("T %d %d:%s", errnoOf(err), len(b), b)
+	case "stat", "lstat":
+		f := os.Stat
+		if op == "lstat" {
+			f = os.Lstat
+		}
+		fi, err := f(p)
+		if err != nil {
+			return fmt.Sprintf("S %d 0 0 0 0", errnoOf(err))
+		}
+		st := fi.Sys().(*syscall.Stat_t)
+		return fmt.Sprintf("S 0 %d %d %d %d", st.Size, st.Mode, st.Dev, st.Ino)
+	}
+	es, err := os.ReadDir(p)
+	if err != nil {
+		return fmt.Sprintf("D %d 0", errnoOf(err))
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "D 0 %d", len(es))
+	for _, e := range es {
+		fmt.Fprintf(&b, "\n%d:%s", len(e.Name()), e.Name())
+	}
+	return b.String()
+}
+
+// seedHostTree makes the law's tree at root and gives the paths it asks
+// about, relative to root (the driver runs there) and absolute.
+func seedHostTree(t *testing.T, root string, seed uint64) []string {
+	t.Helper()
+	r := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
+	text := func(n int) []byte {
+		b := make([]byte, n)
+		for i := range b {
+			b[i] = byte(r.IntN(256))
+		}
+		return b
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []string{"", "sub", "sub/inner", "with space", "big dir", "denied dir"} {
+		must(os.MkdirAll(filepath.Join(root, d), 0o755))
+	}
+	files := map[string][]byte{"plain": text(4096), "big": text(1 << 20), "empty": nil, "with space/f g": text(10), "\xff\xfe": text(3), "sub/inner/deep": text(1), "denied": text(5)}
+	for name, b := range files {
+		must(os.WriteFile(filepath.Join(root, name), b, 0o644))
+	}
+	for i := 0; i < 10000; i++ {
+		must(os.WriteFile(filepath.Join(root, "big dir", fmt.Sprintf("e%05d-%d", r.IntN(100000), i)), nil, 0o644))
+	}
+	links := map[string]string{"link": "plain", "dangling": "missing", "loop1": "loop2", "loop2": "loop1", "dirlink": "sub", "esc": "/", "uplink": "..", "abslink": filepath.Join(root, "sub")}
+	for name, to := range links {
+		must(os.Symlink(to, filepath.Join(root, name)))
+	}
+	must(os.Chmod(filepath.Join(root, "denied"), 0))
+	must(os.Chmod(filepath.Join(root, "denied dir"), 0))
+	t.Cleanup(func() {
+		_ = os.Chmod(filepath.Join(root, "denied dir"), 0o755)
+	})
+	paths := []string{"", ".", "..", "plain", "big", "empty", "with space", "with space/f g", "\xff\xfe", "sub", "sub/", "sub/inner/deep", "sub/../plain", "big dir", "denied", "denied dir", "denied dir/x", "missing", "plain/x", "a\x00b", "link", "dangling", "loop1", "dirlink", "dirlink/inner", "esc", "uplink", "abslink/inner", strings.Repeat("n", 256), strings.Repeat("d/", 2100), "/proc/self/root/" + root[1:] + "/plain"}
+	var all []string
+	for _, p := range paths {
+		all = append(all, p)
+		if p != "" && !strings.HasPrefix(p, "/") {
+			all = append(all, filepath.Join(root, p))
+		}
+	}
+	return all
+}
+
+// runHostDriver runs bin with args in dir (env, when given, its whole
+// environment), stdin in, under the kernel memory bound, and gives its
+// output's lines.
+func runHostDriver(t *testing.T, ctx context.Context, bin, dir string, env []string, in string, args ...string) []string {
+	t.Helper()
+	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	if env != nil {
+		cmd.Env = env
+	}
+	cmd.Stdin = strings.NewReader(in)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := proclimit.Run(cmd, limit); err != nil {
+		t.Fatalf("%s %q: %v\n%s", filepath.Base(bin), args, err, errb.String())
+	}
+	return splitHostAnswers(out.String())
+}
+
+// splitHostAnswers splits the driver's output into answers: a text is
+// its length, ':' and its bytes, so a line feed inside one is no break.
+func splitHostAnswers(s string) []string {
+	var out []string
+	var cur strings.Builder
+	for len(s) > 0 {
+		i := strings.IndexAny(s, ":\n")
+		if i < 0 {
+			cur.WriteString(s)
+			break
+		}
+		if s[i] == '\n' {
+			cur.WriteString(s[:i])
+			out = append(out, cur.String())
+			cur.Reset()
+			s = s[i+1:]
+			continue
+		}
+		start := strings.LastIndexByte(s[:i], ' ') + 1
+		n, err := strconv.Atoi(s[start:i])
+		if err != nil || i+1+n > len(s) {
+			cur.WriteString(s[:i+1])
+			s = s[i+1:]
+			continue
+		}
+		cur.WriteString(s[:i+1+n])
+		s = s[i+1+n:]
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func compareHostAnswers(t *testing.T, got, want []string) {
+	t.Helper()
+	var flat []string
+	for _, w := range want {
+		flat = append(flat, splitHostAnswers(w+"\n")...)
+	}
+	if len(got) != len(flat) {
+		t.Fatalf("%d answers, want %d\ngot  %.2000q\nwant %.2000q", len(got), len(flat), got, flat)
+	}
+	for i := range got {
+		if got[i] != flat[i] {
+			t.Fatalf("answer %d: native %.500q, go route %.500q", i, got[i], flat[i])
+		}
+	}
 }

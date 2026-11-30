@@ -560,6 +560,80 @@
       "to": "\t\tpos = pos + uint64(1)\n",
       "rule": "Each Mach-O extra section starts at its alignment inside the segment (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:MachOCarriesTheTables"]
+    },
+    {
+      "name": "objfmt-runtime-start-loses-envp",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2}",
+      "to": "0x4c, 0x89, 0xee, 0x48, 0x89, 0xd2}",
+      "rule": "The runtime start restores envp (r14) into rdx after ergo_rt_init clobbered it, so main gets the environment the kernel passed.",
+      "killers": ["compiler/nativelower:FreeSchedulerLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-runtime-start-no-init-reloc",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "\tif initAt >= 0 {",
+      "to": "\tif initAt >= 0 && false {",
+      "rule": "The init call carries its relocation: without it the call jumps to the next instruction and the thread pointer is never set.",
+      "killers": ["compiler/nativelower:FreeSchedulerLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-link-keeps-all",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\tif !kept[i] {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An object the entry does not reach adds no byte to the image.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-pulls-on-weak",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\tif d.SymShndx[s] != uint32(0) || d.SymBinds[s] == BindWeak {\n",
+      "to": "\t\t\tif d.SymShndx[s] != uint32(0) {\n",
+      "rule": "A weak reference does not pull the object that defines its symbol.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-one-pass",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\t\t\twork = work.Append(def.input)\n",
+      "to": "\t\t\t\t\twork = work\n",
+      "rule": "Reachability is a fixpoint: an object a pulled object references is pulled too.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-amd64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "FloatArith",
+      "from": "op == FloatDiv { 0x5E }",
+      "to": "op == FloatDiv { 0x59 }",
+      "rule": "A float division is DIVSD/DIVSS (0F 5E), GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-arm64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "FloatArith",
+      "from": "op == FloatDiv { 0x1800 }",
+      "to": "op == FloatDiv { 0x0800 }",
+      "rule": "A float division is FDIV, GNU as's bytes (Arm64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Arm64FloatFormsEncode"
+      ]
     }
   ]
 }

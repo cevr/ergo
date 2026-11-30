@@ -98,6 +98,35 @@ type Emitter {
 	mut Pc() uint32,
 	// Trap stops the program with an illegal-instruction or breakpoint trap.
 	mut Trap(),
+
+	// The float forms name float registers 0 to 15 (XMM, the V registers'
+	// D and S views); double picks binary64 over binary32. Each is one IEEE
+	// operation, rounded to nearest, with no extended precision.
+
+	// FloatFromBits puts the bits of src in fd: 64 of them, or the low 32
+	// for a single.
+	mut FloatFromBits(fd uint8, src uint8, double bool),
+	// FloatToBits puts the bits of fs in dst, a single's zero-extended.
+	mut FloatToBits(dst uint8, fs uint8, double bool),
+	// FloatArith is fd = fd op fs for op ArithAdd, ArithSub, ArithMul or
+	// FloatDiv.
+	mut FloatArith(op int, fd uint8, fs uint8, double bool),
+	// FloatSqrt is fd = sqrt(fs), correctly rounded.
+	mut FloatSqrt(fd uint8, fs uint8, double bool),
+	// FloatFMA is fd = fa*fb + fd, rounded once (VFMADD231, FMADD).
+	mut FloatFMA(fd uint8, fa uint8, fb uint8, double bool),
+	// FloatJumpIf branches to l when fa rel fb, rel CondEq, CondNe, CondLt,
+	// CondLe, CondGt or CondGe, as IEEE compares: with a NaN only CondNe
+	// holds.
+	mut FloatJumpIf(rel uint8, fa uint8, fb uint8, double bool, l uint32),
+	// IntToFloat is fd = the signed 64-bit integer src, rounded.
+	mut IntToFloat(fd uint8, src uint8, double bool),
+	// FloatToInt is dst = fs truncated toward zero to a signed 64-bit
+	// integer; a value out of its range gives the target's answer, as Go's
+	// conversion does.
+	mut FloatToInt(dst uint8, fs uint8, double bool),
+	// FloatResize is fd = fs as a double (toDouble) or as a single, rounded.
+	mut FloatResize(fd uint8, fs uint8, toDouble bool),
 	// Finish places every branch and returns the code and its relocations.
 	mut Finish() ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable,
 
@@ -170,6 +199,9 @@ let ArithXor = 5
 
 // UnaryNeg and UnaryNot are the operators of Unary.
 let UnaryNeg = 0
+
+// FloatDiv is FloatArith's division (the integer forms have none).
+let FloatDiv = 6
 
 let UnaryNot = 1
 

@@ -3,14 +3,14 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
 ASAN_FLAGS = -fsanitize=address,undefined -g
 # Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
 # libc's thread pointer), no libc or crt at link time.
-FREE_FLAGS = -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING
+FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
+SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
+FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
 STD_SRCS = ergo_std.c
@@ -18,17 +18,24 @@ OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
 # kernel-enforced memory bound: a cgroup scope where systemd-run exists.
-SCHED_SRCS = fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
-SCHED_HDRS = sched.h fiber.h ergo_rt.h
+SCHED_SRCS = ergo_thread.c fiber.c sched.c io_linux_uring.c io_darwin_kqueue.c io_fake.c
+SCHED_HDRS = sched.h fiber.h ergo_rt.h ergo_os.h
 # Frame scopes and tasks over the scheduler (NB-5A r3).
 SCOPE_SRCS = $(SCHED_SRCS) scope.c
 SCOPE_HDRS = $(SCHED_HDRS) scope.h
 # Actors over the scheduler (NB-5A r4).
 ACTOR_SRCS = $(SCHED_SRCS) actor.c sup.c
 ACTOR_HDRS = $(SCHED_HDRS) actor.h
+# The freestanding scheduler (NB-5A r7): the same sources over ergo_os.h's
+# freestanding half (ergo_thread.c, in FREE_SRCS), linked with no libc.
+# The tests are libc programs; free_test_libc.c is the subset they call,
+# test-only, and free_start.c their entry. ASan and TSan need libc, so the
+# sanitizer targets stay hosted.
+FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
+FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-hosted test-freestanding test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
 
 all: libergort.a
 
@@ -38,7 +45,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -46,7 +53,7 @@ test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	rm -f ergo_rt_test_bin ergo_profile_test.*
 
 test-freestanding: $(FREE_SRCS) ergo_rt_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_rt_test.c -o ergo_rt_test_free_bin
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o ergo_rt_test_free_bin
 	./ergo_rt_test_free_bin --layout
 	rm -f ergo_rt_test_free_bin ergo_profile_test.*
 
@@ -102,7 +109,7 @@ test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
 	rm -f ergo_std_test_asan_bin
 
 test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
-	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_free_bin
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o ergo_std_test_free_bin
 	./ergo_std_test_free_bin
 	rm -f ergo_std_test_free_bin
 
@@ -144,5 +151,82 @@ test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 actor_test_bin: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_bin
 
+test-sched-free: $(FREE_SCHED_SRCS) sched_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
+	$(FREE_TEST) $(FREE_SCHED_SRCS) sched_test.c -o sched_test_free_bin
+	$(BOUND) ./sched_test_free_bin
+	rm -f sched_test_free_bin
+
+test-io-free: $(FREE_SCHED_SRCS) io_test.c $(SCHED_HDRS) free_start.c free_test_libc.c
+	$(FREE_TEST) $(FREE_SCHED_SRCS) io_test.c -o io_test_free_bin
+	$(BOUND) ./io_test_free_bin
+	rm -f io_test_free_bin
+
+test-scope-free: $(FREE_SCHED_SRCS) scope.c scope_test.c $(SCOPE_HDRS) free_start.c free_test_libc.c
+	$(FREE_TEST) $(FREE_SCHED_SRCS) scope.c scope_test.c -o scope_test_free_bin
+	$(BOUND) ./scope_test_free_bin
+	rm -f scope_test_free_bin
+
+test-actor-free: $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) free_start.c free_test_libc.c
+	$(FREE_TEST) $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c -o actor_test_free_bin
+	$(BOUND) ./actor_test_free_bin
+	rm -f actor_test_free_bin
+
+# The allocator's instructions a round (alloc_bench.c), freestanding:
+# (I(2N) - I(N)) / N of perf's user-mode instruction count. Not in `test`:
+# it needs perf and reports, it does not check.
+PERF ?= perf
+BENCH_N ?= 1000000
+bench-alloc: $(FREE_SRCS) alloc_bench.c free_start.c
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c alloc_bench.c -o alloc_bench_bin
+	for m in pair batch remote parallel; do for s in 16 48 192 1024; do \
+		a=$$($(PERF) stat -x, -e instructions:u ./alloc_bench_bin $$m $$s $(BENCH_N) 2>&1 >/dev/null | grep instructions | cut -d, -f1); \
+		b=$$($(PERF) stat -x, -e instructions:u ./alloc_bench_bin $$m $$s $$(($(BENCH_N) * 2)) 2>&1 >/dev/null | grep instructions | cut -d, -f1); \
+		echo "$$m $$s: $$(( (b - a) / $(BENCH_N) )) instructions a round"; \
+	done; done
+	rm -f alloc_bench_bin
+
+# The freestanding twins for arm64 Linux, cross-compiled and run under
+# qemu-user (NB-5A r7): the same sources over ergo_os.h's TPIDR_EL0 block,
+# ergo_sys.c's svc calls and fiber.c's arm64 switch. An `-k` of
+# ARM64_TESTS are those qemu-user can serve: it has no io_uring (io_test
+# needs a reactor), and scope_test's four-worker run hangs under it at the
+# base's hosted build too (913b81ae3), so neither is in it. The atomics are inline
+# (-mno-outline-atomics): the outlined ones are libgcc's.
+ARM64_CC ?= aarch64-linux-gnu-gcc
+QEMU_ARM64 ?= qemu-aarch64-static
+ARM64_FLAGS = $(FREE_FLAGS) -mno-outline-atomics
+ARM64_TEST = $(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c $(FREE_SCHED_SRCS)
+ARM64_TESTS ?= sched actor
+
+test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_start.c free_test_libc.c
+	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o rt_test_a64_bin
+	$(BOUND) $(QEMU_ARM64) ./rt_test_a64_bin --layout
+	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) free_start.c ergo_std_test.c -o std_test_a64_bin
+	$(BOUND) $(QEMU_ARM64) ./std_test_a64_bin
+	rm -f std_test_a64_bin ergo_profile_test.*
+	for t in $(ARM64_TESTS); do \
+		case $$t in scope) x="scope.c scope_test.c";; actor) x="actor.c sup.c actor_test.c actor_surface_test.c";; *) x="$${t}_test.c";; esac; \
+		$(ARM64_TEST) $$x -o $${t}_test_a64_bin && $(BOUND) $(QEMU_ARM64) ./$${t}_test_a64_bin || exit 1; \
+		rm -f $${t}_test_a64_bin; \
+	done
+	rm -f rt_test_a64_bin
+
+# The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
+# bodies' C half, over direct system calls; host_test.c gives the
+# arguments and environment it reads through ergo_rt_init.
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
+
+.PHONY: test-host
+
+test-host: $(HOST_SRCS) host_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_asan_bin
+	$(BOUND) ./host_test_asan_bin --laws
+	rm -f host_test_asan_bin
+
+# The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
+host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
+
 clean:
+	rm -f host_test_bin host_test_asan_bin
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

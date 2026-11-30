@@ -392,6 +392,101 @@ func Debug(a mut Amd64Asm) AsmDebug { a.Dbg }
 
 func Pc(a mut Amd64Asm) uint32 { uint32(a.Code.Size()) }
 
+// x64Sse emits an SSE form: its mandatory prefix (0: none), a REX when
+// wide or a register is above 7, the opcode bytes and a register-direct
+// ModRM of reg and rm.
+func x64Sse(a mut Amd64Asm, op string, pfx uint32, wide bool, code []uint32, reg uint8, rm uint8) {
+	if !a.x64Ok(op, "reg", reg) || !a.x64Ok(op, "rm", rm) {
+		return
+	}
+	if pfx != uint32(0) {
+		a.Code.U8(pfx)
+	}
+	let rex = uint32(0x40) | (if wide { uint32(8) } else { uint32(0) }) | (((uint32(reg) >> uint32(3)) & uint32(1)) << uint32(2)) | ((uint32(rm) >> uint32(3)) & uint32(1))
+	if rex != uint32(0x40) {
+		a.Code.U8(rex)
+	}
+	a.x64Bytes(code)
+	emitModRM(&a.Code, uint32(3), reg, rm)
+}
+
+func x64Scalar(double bool) uint32 { if double { uint32(0xF2) } else { uint32(0xF3) } }
+
+func FloatFromBits(a mut Amd64Asm, fd uint8, src uint8, double bool) {
+	a.x64Sse("FloatFromBits", uint32(0x66), double, []uint32{uint32(0x0F), uint32(0x6E)}, fd, src)
+}
+
+func FloatToBits(a mut Amd64Asm, dst uint8, fs uint8, double bool) {
+	a.x64Sse("FloatToBits", uint32(0x66), double, []uint32{uint32(0x0F), uint32(0x7E)}, fs, dst)
+}
+
+func FloatArith(a mut Amd64Asm, op int, fd uint8, fs uint8, double bool) {
+	let code = if op == ArithAdd { 0x58 } else if op == ArithSub { 0x5C } else if op == ArithMul { 0x59 } else if op == FloatDiv { 0x5E } else { -1 }
+	if code < 0 {
+		a.x64Refuse("FloatArith", "op", op)
+		return
+	}
+	a.x64Sse("FloatArith", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(code)}, fd, fs)
+}
+
+func FloatSqrt(a mut Amd64Asm, fd uint8, fs uint8, double bool) {
+	a.x64Sse("FloatSqrt", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(0x51)}, fd, fs)
+}
+
+// FloatFMA is VFMADD231SD/SS fd, fa, fb: VEX.LIG.66.0F38.W1 (W0 for a
+// single) B9 /r, fa in VEX.vvvv.
+func FloatFMA(a mut Amd64Asm, fd uint8, fa uint8, fb uint8, double bool) {
+	if !a.x64Ok("FloatFMA", "fd", fd) || !a.x64Ok("FloatFMA", "fa", fa) || !a.x64Ok("FloatFMA", "fb", fb) {
+		return
+	}
+	let r = (uint32(fd) >> uint32(3)) & uint32(1)
+	let b = (uint32(fb) >> uint32(3)) & uint32(1)
+	a.Code.U8(uint32(0xC4))
+	a.Code.U8(((r ^ uint32(1)) << uint32(7)) | (uint32(1) << uint32(6)) | ((b ^ uint32(1)) << uint32(5)) | uint32(0x02))
+	a.Code.U8((if double { uint32(0x80) } else { uint32(0) }) | (((uint32(fa) ^ uint32(15)) & uint32(15)) << uint32(3)) | uint32(0x01))
+	a.Code.U8(uint32(0xB9))
+	emitModRM(&a.Code, uint32(3), fd, fb)
+}
+
+// FloatJumpIf compares with UCOMISD/UCOMISS, which sets ZF, PF and CF
+// all three for an unordered pair: a less-than is fb above fa (JA), so a
+// NaN fails it, and an equality also needs no parity (JP).
+func FloatJumpIf(a mut Amd64Asm, rel uint8, fa uint8, fb uint8, double bool, l uint32) {
+	let pfx = if double { uint32(0x66) } else { uint32(0) }
+	let ucomi = []uint32{uint32(0x0F), uint32(0x2E)}
+	if rel == CondLt || rel == CondLe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fb, fa)
+		a.Jcc(if rel == CondLt { uint8(0x7) } else { uint8(0x3) }, l)
+	} else if rel == CondGt || rel == CondGe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		a.Jcc(if rel == CondGt { uint8(0x7) } else { uint8(0x3) }, l)
+	} else if rel == CondEq {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		let skip = a.NewLabel()
+		a.Jcc(uint8(0xA), skip)
+		a.Jcc(uint8(0x4), l)
+		a.BindLabel(skip)
+	} else if rel == CondNe {
+		a.x64Sse("FloatJumpIf", pfx, false, ucomi, fa, fb)
+		a.Jcc(uint8(0xA), l)
+		a.Jcc(uint8(0x5), l)
+	} else {
+		a.x64Refuse("FloatJumpIf", "rel", int(rel))
+	}
+}
+
+func IntToFloat(a mut Amd64Asm, fd uint8, src uint8, double bool) {
+	a.x64Sse("IntToFloat", x64Scalar(double), true, []uint32{uint32(0x0F), uint32(0x2A)}, fd, src)
+}
+
+func FloatToInt(a mut Amd64Asm, dst uint8, fs uint8, double bool) {
+	a.x64Sse("FloatToInt", x64Scalar(double), true, []uint32{uint32(0x0F), uint32(0x2C)}, dst, fs)
+}
+
+func FloatResize(a mut Amd64Asm, fd uint8, fs uint8, toDouble bool) {
+	a.x64Sse("FloatResize", x64Scalar(!toDouble), false, []uint32{uint32(0x0F), uint32(0x5A)}, fd, fs)
+}
+
 func Trap(a mut Amd64Asm) { a.x64Bytes([]uint32{uint32(0x0F), uint32(0x0B)}) }
 
 func Finish(a mut Amd64Asm) ([]byte, []AsmReloc) fails UndefinedLabel | Unencodable {
@@ -481,4 +576,97 @@ law Amd64EmitterIsTheEncoder(seed uint64, imm uint64, disp int) {
 		return false
 	}
 	ec == dc && er == dr
+}
+
+// Amd64FloatFormsEncode: each float form's bytes are GNU as's for the
+// same instruction (as --64, objdump -d), row k of the table, with a
+// register above 7 in each place a REX or VEX bit carries.
+law Amd64FloatFormsEncode(k int) {
+	let rows = []string{
+		"66480f6ec0", "664d0f6ec9", "66480f7ec0", "664d0f7ec9",
+		"f20f58c1", "f2450f58c1", "f20f5cc1", "f20f59c1", "f20f5ec1", "f30f58c1", "f3450f5ec1",
+		"f20f51c1", "f3450f51c1", "c4e2f1b9c2", "c442b1b9c2", "c4e271b9c2",
+		"f2480f2ac0", "f24d0f2ac9", "f3480f2ac0", "f2480f2cc0", "f24d0f2cc9", "f3480f2cc0", "f30f5ac1", "f20f5ac1",
+		"660f2ec1", "66450f2ec1", "0f2ec1",
+	}
+	let i = ((k % rows.Len()) + rows.Len()) % rows.Len()
+	let mut a = NewAmd64Asm()
+	match i {
+	case 0:
+		a.FloatFromBits(uint8(0), X64Rax, true)
+	case 1:
+		a.FloatFromBits(uint8(9), uint8(9), true)
+	case 2:
+		a.FloatToBits(X64Rax, uint8(0), true)
+	case 3:
+		a.FloatToBits(uint8(9), uint8(9), true)
+	case 4:
+		a.FloatArith(ArithAdd, uint8(0), uint8(1), true)
+	case 5:
+		a.FloatArith(ArithAdd, uint8(8), uint8(9), true)
+	case 6:
+		a.FloatArith(ArithSub, uint8(0), uint8(1), true)
+	case 7:
+		a.FloatArith(ArithMul, uint8(0), uint8(1), true)
+	case 8:
+		a.FloatArith(FloatDiv, uint8(0), uint8(1), true)
+	case 9:
+		a.FloatArith(ArithAdd, uint8(0), uint8(1), false)
+	case 10:
+		a.FloatArith(FloatDiv, uint8(8), uint8(9), false)
+	case 11:
+		a.FloatSqrt(uint8(0), uint8(1), true)
+	case 12:
+		a.FloatSqrt(uint8(8), uint8(9), false)
+	case 13:
+		a.FloatFMA(uint8(0), uint8(1), uint8(2), true)
+	case 14:
+		a.FloatFMA(uint8(8), uint8(9), uint8(10), true)
+	case 15:
+		a.FloatFMA(uint8(0), uint8(1), uint8(2), false)
+	case 16:
+		a.IntToFloat(uint8(0), X64Rax, true)
+	case 17:
+		a.IntToFloat(uint8(9), uint8(9), true)
+	case 18:
+		a.IntToFloat(uint8(0), X64Rax, false)
+	case 19:
+		a.FloatToInt(X64Rax, uint8(0), true)
+	case 20:
+		a.FloatToInt(uint8(9), uint8(9), true)
+	case 21:
+		a.FloatToInt(X64Rax, uint8(0), false)
+	case 22:
+		a.FloatResize(uint8(0), uint8(1), true)
+	case 23:
+		a.FloatResize(uint8(0), uint8(1), false)
+	case _:
+		// The compare's own bytes: the jump follows them.
+		let l = a.NewLabel()
+		if i == 24 {
+			a.FloatJumpIf(CondGe, uint8(0), uint8(1), true, l)
+		} else if i == 25 {
+			a.FloatJumpIf(CondGt, uint8(8), uint8(9), true, l)
+		} else {
+			a.FloatJumpIf(CondNe, uint8(0), uint8(1), false, l)
+		}
+		a.BindLabel(l)
+	}
+	let (code, _) = a.Finish() catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let want = rows[i]
+	let mut got = ""
+	for b in code {
+		got = got + x64Hex(int(b))
+	}
+	got.Slice(0, want.Len()) == want
+}
+
+func x64Hex(b int) string {
+	let d = "0123456789abcdef"
+	d.Slice(b/16, b/16+1) + d.Slice(b%16, b%16+1)
 }

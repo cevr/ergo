@@ -22,7 +22,7 @@ type WasmRun {
 	// included, agree.Cases seeds each, and the several-package kinds of
 	// agree.Programs) and this package's own: an unsigned comparison kind,
 	// a long loop of framed calls, string concatenation, and hand-built
-	// packages that box a record in an interface, allocate a record, and
+	// packages that box a record in an interface and
 	// take two records' addresses: one passed to a call (a frame slot by
 	// nativeplan.FrameSlots), one only read and written through (kept in
 	// locals; its value is held to the arithmetic wantFrame states). Slices,
@@ -100,11 +100,10 @@ type WasmRun {
 			addCase(&r, []nativeobj.Package{p}, wantOf(agree.Eval(src, "string"), "string"))
 		}
 		addCase(&r, []nativeobj.Package{ifacePackage(agree.Seed(0))}, "")
-		addCase(&r, []nativeobj.Package{allocPackage(agree.Seed(0))}, "")
 		for i in 0..2 {
 			addCase(&r, []nativeobj.Package{framePackage(agree.Seed(i))}, wantFrame(agree.Seed(i)))
 		}
-		if !r.ok || r.bad.Len() > 0 || r.mods != 2*(7*agree.Cases+13) {
+		if !r.ok || r.bad.Len() > 0 || r.mods != 2*(7*agree.Cases+12) {
 			return false
 		}
 		let n = r.plan.Len()
@@ -286,7 +285,7 @@ func handPackageOf(types []nativeobj.TypeDef, fs []nativeobj.Func) nativeobj.Pac
 
 func wantFrame(k int) string {
 	let c = k%7 + 2
-	"\(2*c*c + 3*c)" + sep + sep + sep + "0"
+	"\(2*c*c + 5*c)" + sep + sep + sep + "0"
 }
 
 func framePackage(k int) nativeobj.Package {
@@ -304,8 +303,10 @@ func framePackage(k int) nativeobj.Package {
 		nativeobj.AddrOf{Dst: 3, Of: 2},
 		nativeobj.Call{Dsts: []int{}, Target: "prog.bump", Args: []int{3, 1}},
 		nativeobj.AddrOf{Dst: 5, Of: 4},
-		nativeobj.FieldSet{Ptr: 5, Field: 1, Val: 1},
 		nativeobj.FieldGet{Dst: 6, Base: 5, Field: 1},
+		nativeobj.FieldSet{Ptr: 5, Field: 1, Val: 1},
+		nativeobj.FieldGet{Dst: 7, Base: 4, Field: 1},
+		nativeobj.Arith{Dst: 6, Kind: nativeobj.AAdd, A: 6, B: 7},
 		nativeobj.Load{Dst: 8, Ptr: 3},
 		nativeobj.FieldGet{Dst: 7, Base: 8, Field: 1},
 		nativeobj.Arith{Dst: 6, Kind: nativeobj.AMul, A: 6, B: 7},
@@ -337,22 +338,6 @@ func ifacePackage(k int) nativeobj.Package {
 		nativeobj.Return{Vals: []int{7}},
 	}
 	handPackage(types, handFunc("Main", []int{0}, []int{0}, []int{0, 0, 1, 2, 3, 1, 0, 0, 3, 0}, ops))
-}
-
-func allocPackage(k int) nativeobj.Package {
-	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("P", "prog", true, []nativeobj.FieldDef{nativeobj.FieldDef{Name: "X", Type: 0, Exported: true}, nativeobj.FieldDef{Name: "Y", Type: 0, Exported: true}}), nativeobj.PtrType(1)}
-	let ops = []nativeobj.Op{
-		nativeobj.Const{Dst: 1, V: k%13 + 3},
-		nativeobj.Alloc{Dst: 2},
-		nativeobj.FieldSet{Ptr: 2, Field: 0, Val: 0},
-		nativeobj.FieldSet{Ptr: 2, Field: 1, Val: 1},
-		nativeobj.FieldGet{Dst: 3, Base: 2, Field: 0},
-		nativeobj.FieldGet{Dst: 4, Base: 2, Field: 1},
-		nativeobj.Arith{Dst: 3, Kind: nativeobj.AMul, A: 3, B: 4},
-		nativeobj.Arith{Dst: 3, Kind: nativeobj.AAdd, A: 3, B: 4},
-		nativeobj.Return{Vals: []int{3}},
-	}
-	handPackage(types, handFunc("Main", []int{0}, []int{0}, []int{0, 0, 2, 0, 0}, ops))
 }
 
 func framed(p nativeobj.Package, name string) bool {

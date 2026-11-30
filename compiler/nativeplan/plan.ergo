@@ -13,7 +13,7 @@ type NotLowered { Stage string, Kind string, Why string }
 
 // KindName is the name of the nativeobj type kind k, as refusals spell it.
 func KindName(k int) string {
-	let names = []string{"int", "ptr", "func", "bool", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "string", "slice", "struct", "iface", "union"}
+	let names = []string{"int", "ptr", "func", "bool", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "string", "slice", "struct", "iface", "union", "float32", "float64"}
 	if k >= 0 && k < names.Len() { names[k] } else { "kind \(k)" }
 }
 
@@ -128,7 +128,7 @@ func IntSigned(k int) bool {
 // union's tag and its largest variant. Any other type is refused.
 func SlotWords(p nativeobj.Package, t int) int fails NotLowered {
 	let k = p.Types[t].Kind
-	if IntWidth(k) > 0 {
+	if IntWidth(k) > 0 || nativeobj.KindIsFloat(k) {
 		return 1
 	}
 	if k == nativeobj.KString {
@@ -136,7 +136,7 @@ func SlotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KPtr {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
+		if ek != nativeobj.KStruct && ek != nativeobj.KUnion && IntWidth(ek) == 0 && !nativeobj.KindIsFloat(ek) && ek != nativeobj.KString && ek != nativeobj.KSlice && ek != nativeobj.KPtr && ek != nativeobj.KIface {
 			return Refuse("lower", "type ptr to "+KindName(ek), "pointers to this type are not lowered yet")
 		}
 		return 1
