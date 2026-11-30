@@ -66,8 +66,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "complete",
-      "from": "\tlet kick = if fault == RingLostWakeFault { w.Kick } else { setB(w.Kick, o, true) }\n",
-      "to": "\tlet kick = if true { w.Kick } else { setB(w.Kick, o, true) }\n",
+      "from": "\tlet kick = if fault == RingLostWakeFault { w.Kick } else { slices.With(w.Kick, o, true) }\n",
+      "to": "\tlet kick = if true { w.Kick } else { slices.With(w.Kick, o, true) }\n",
       "rule": "A worker sleeps in its ring's wait, which a completion ends; a sleep the completion does not end (the eventfd alone) leaves it unreaped while every worker sleeps.",
       "killers": ["models/sched:law:IoDesign.NoLostCompletion"]
     },
@@ -96,8 +96,8 @@
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "models/sched/sched.ergo",
       "decl": "drain",
-      "from": "\t\t\tout = if w.Timer[f] { World{..out, Op: setI(out.Op, f, Completed)} } else { World{..out, Canc: setB(out.Canc, f, true)} }\n",
-      "to": "\t\t\tout = if w.Timer[f] { World{..out, Op: setI(out.Op, f, Completed)} } else { out }\n",
+      "from": "\t\t\tout = if w.Timer[f] { World{..out, Op: slices.With(out.Op, f, Completed)} } else { World{..out, Canc: slices.With(out.Canc, f, true)} }\n",
+      "to": "\t\t\tout = if w.Timer[f] { World{..out, Op: slices.With(out.Op, f, Completed)} } else { out }\n",
       "rule": "Draining a stop of a fiber waiting on an operation sends its cancel to the kernel; without it a read of an idle socket never completes and the stopped fiber never returns (I1).",
       "killers": ["models/sched:law:IoDesign.StopReturns"]
     }

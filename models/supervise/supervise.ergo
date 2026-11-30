@@ -1,3 +1,5 @@
+import slices
+
 // The package supervise is the design model of a supervised machine actor,
 // std actor.Supervise (runtime.md, Machines and actors 18; runtime/v1
 // actor.go), checked by `ergo test models/supervise`. It replaced the Quint
@@ -109,16 +111,6 @@ func first() Sv {
 	}}
 }
 
-func tail(q []bool) []bool {
-	let mut out = []bool{}
-	for i, x in q {
-		if i > 0 {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func hasAsk(q []bool) bool {
 	for x in q {
 		if x {
@@ -170,7 +162,7 @@ func next(m int, w World, a Act) Option[World] {
 		if !w.Running || w.StopReq || len(w.Queue) == 0 {
 			return None
 		}
-		Some[World]{Value: World{..w, Queue: tail(w.Queue), St: w.St + 1, Commits: w.Commits + 1}}
+		Some[World]{Value: World{..w, Queue: slices.Drop(w.Queue, 1), St: w.St + 1, Commits: w.Commits + 1}}
 	case StepDone:
 		// The head's step decides Done: answered, then the actor ends; the
 		// queued asks are answered Stopped (rule 8).
@@ -186,7 +178,7 @@ func next(m int, w World, a Act) Option[World] {
 		if !w.Running || w.StopReq || (c.InStep && len(w.Queue) == 0) {
 			return None
 		}
-		let rest = if c.InStep { tail(w.Queue) } else { w.Queue }
+		let rest = if c.InStep { slices.Drop(w.Queue, 1) } else { w.Queue }
 		let lost = w.Lost || (m == AskUnansweredMutant && hasAsk(rest))
 		let budget = if m == BudgetOffByOneMutant { Limit + 1 } else { Limit }
 		let again = w.Restarts < budget && !w.Closed

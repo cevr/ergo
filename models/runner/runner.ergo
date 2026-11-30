@@ -604,16 +604,6 @@ func drained(w World) World {
 	World{..w, Inbox: []Env{}, Dropped: w.Dropped || hasSignal(w.Inbox)}
 }
 
-func tail(xs []int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j > 0 {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 // exitOwed is w after its open entry ended, in the state w.State: the
 // runner owes the entry's exit action, with the state it will give
 // (ExitSeesOpening: the state the entry opened with); at the actor's end
@@ -638,8 +628,8 @@ func exitRun(c Cfg, w World) World {
 	}
 	let due = if len(w.ExitDue) > 0 { w.ExitDue[0] } else { -1 }
 	World{..w,
-		ExitArg:   if c.M == ExitTwiceMutant { w.ExitArg } else { tail(w.ExitArg) },
-		ExitDue:   tail(w.ExitDue),
+		ExitArg:   if c.M == ExitTwiceMutant { w.ExitArg } else { slices.Drop(w.ExitArg, 1) },
+		ExitDue:   slices.Drop(w.ExitDue, 1),
 		SeesBad:   w.SeesBad || w.ExitArg[0] != due,
 		ExitEarly: w.ExitEarly || w.Timer != NoChild || w.Work != NoChild,
 	}

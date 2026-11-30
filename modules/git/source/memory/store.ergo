@@ -1,3 +1,4 @@
+import maps
 import option
 import slices
 import strings
@@ -198,7 +199,7 @@ func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Mis
 			match b.objects.Get(key) {
 			case option.Some[source.Object] as o:
 				loaded[key] = o.Value
-				reads[key] = readCount(reads, key) + 1
+				reads[key] = maps.GetOr(reads, key, 0) + 1
 			case option.None:
 				return (wantRefused{Why: source.Missing{ID: id}}, b)
 			}
@@ -237,7 +238,7 @@ func Want(s Store, ids []oid.OID, maxBytes int) []source.Object fails source.Mis
 
 // Reads counts the wants that read the object id.
 func Reads(s Store, id oid.OID) int {
-	readCount(s.cell.Get().reads, oid.Hex(id))
+	maps.GetOr(s.cell.Get().reads, oid.Hex(id), 0)
 }
 
 // MergeBase returns the best common ancestors of a and b, sorted.
@@ -320,15 +321,6 @@ func Set(s Store, name string, to source.ChangeID, expected option.Option[source
 // ProtectedNames lists the names only a land may move.
 func ProtectedNames(s Store) []string {
 	s.policy.Protected
-}
-
-func readCount(reads Map[string, int], key string) int {
-	match reads.Get(key) {
-	case option.Some[int] as n:
-		n.Value
-	case option.None:
-		0
-	}
 }
 
 func changeOf(b book, id source.ChangeID) change fails source.Unknown {

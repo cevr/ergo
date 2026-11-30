@@ -269,6 +269,8 @@ type abrupt struct {
 	pkg    *check.Package
 	decl   syntax.Decl
 	at     syntax.Pos
+	// onTerm marks a symbolic run's stop on a term (symStop, binop).
+	onTerm bool
 }
 
 func (fr *frame) abrupt(kind ctlKind, at syntax.Node, val Value, msg string) *abrupt {
@@ -597,6 +599,14 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 		v, ab = in.runFrameBody(fr, at, callee, fn.Name, fn.Decl.Body.List, body)
 	}
 	in.freeFrame(callee)
+	// A symbolic run whose stop on a term happened inside a function of
+	// its arguments alone keeps the call as that function's term, as it
+	// keeps an extern go call (symbolic.go, bodyTerm).
+	if ab != nil && ab.kind == ctlUnsupported && ab.onTerm && in.sym != nil && !in.sym.tmpl {
+		if t, ok := bodyTerm(fn, args); ok {
+			return t, nil
+		}
+	}
 	return v, ab
 }
 

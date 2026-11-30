@@ -131,8 +131,8 @@
       "name": "semhash-guard-returning-false",
       "file": "compiler/semhash/laws.ergo",
       "decl": "isGuard",
-      "from": "tokText(w.p, syntax.NameOf(t, x).Tok) == \"true\"",
-      "to": "tokText(w.p, syntax.NameOf(t, x).Tok) != \"\"",
+      "from": "tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) == \"true\"",
+      "to": "tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) != \"\"",
       "rule": "A guard returns true: an early return of false is a statement of the law.",
       "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
     },
