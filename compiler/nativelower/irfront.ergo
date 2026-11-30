@@ -60,14 +60,15 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
+	let (instanced, instanceSigs) = instanceMethods(head, whole)
 	let file = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
-		if reach { Reached(whole, e.Value.Func) } else { whole }
+		if reach { Reached(instanced, e.Value.Func) } else { instanced }
 	case option.None:
-		whole
+		instanced
 	}
 	let mut sigOf = Map[string, native.Sig]{}
-	for f in head.Funcs.Concat(extraSigs) {
+	for f in head.Funcs.Concat(extraSigs).Concat(instanceSigs) {
 		sigOf = sigOf.Put(f.Name, native.Sig{Params: ir.Formals(f), Results: f.Results})
 	}
 	let mut sigs = []native.Sig{}
@@ -107,6 +108,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 			aliases = aliases.Append(native.AliasDecl{Name: t.Name, Of: t.Of})
 		}
 	}
+	records = records.Concat(instanceRecords(head, file))
 	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases}
 	if !reach {
@@ -477,9 +479,10 @@ func lowerEach(sub native.Unit, rows []nativert.Row) []string fails nativeplan.N
 	let p = Coalesced(Inlined(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows)))))
 	try Escaped(p)
 	let mut out = slices.Repeat[string]([]string{""}, sub.IR.Funcs.Len())
+	let lends = nativeplan.LendsOf(p)
 	for f in p.Funcs {
 		let mut o = objfmt.NewObject(objfmt.ArchX86_64)
-		lowerFunc(&o, p, f) catch {
+		lowerFunc(&o, p, f, lends) catch {
 		case nativeplan.NotLowered as r:
 			for k, g in sub.IR.Funcs {
 				if sub.IR.Strs[int(g.Name)] == f.Name {

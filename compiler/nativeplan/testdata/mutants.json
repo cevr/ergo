@@ -15,11 +15,74 @@
       "name": "nativeplan-planrc-follows-one-target",
       "origin": "nativeplan frameslots",
       "file": "compiler/nativeplan/rc.ergo",
-      "decl": "PlanRC",
+      "decl": "PlanRCLending",
       "from": "if manyTargets.Get(x.Dst).IsSome() && IsRC(p, f.Slots[x.Of]) {",
       "to": "if false && manyTargets.Get(x.Dst).IsSome() && IsRC(p, f.Slots[x.Of]) {",
       "rule": "PlanRC refuses a pointer set to the addresses of two reference-counted slots rather than follow the last one (the same last-target rule FrameSlots had). Killed by hand (2026-11-30).",
       "killers": ["compiler/nativeplan:law:PlanRCRefusesAPointerOfTwoSlots"]
+    },
+    {
+      "name": "nativeplan-call-refuses-plain-address",
+      "origin": "nativeplan form 3",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "rcOpFor",
+      "from": "\t\t\t\tif IsRC(p, f.Slots[t.Value]) {\n\t\t\t\t\treturn Refuse(\"rc\", \"Call\"",
+      "to": "\t\t\t\tif t.Value >= 0 {\n\t\t\t\t\treturn Refuse(\"rc\", \"Call\"",
+      "rule": "A call given the address of a slot that holds no reference (a failing function's flat result, lookupFlat(xs, k, &res)) is planned; only the address of a reference-counted slot is refused. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:PlanRCPlansAnAddressOfAPlainSlot",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativeplan-drop-inside-op-before",
+      "origin": "nativeplan strings",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "PlanRCLending",
+      "from": "} else if ins.Op == perceus.OpDrop && j > 0 && pos[j-1] == pos[j] {",
+      "to": "} else if ins.Op == perceus.OpDrop && j < 0 {",
+      "rule": "A drop that falls between two instructions of one op (a concatenation's first operand at its last use) runs after the op, never before it: before it, the op reads a dropped string. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:DropsInsideAnOpComeAfterIt",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativeplan-lent-params-followed",
+      "origin": "nativeplan borrowed parameters",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "lentView",
+      "from": "\t\tif own[k] && k < f.Params.Len() {",
+      "to": "\t\tif own[k] && k < 0 {",
+      "rule": "A lent parameter is not followed by the plan: its function neither dups nor drops it on any path, the caller keeps its reference. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:LentParamsAreReadOnly"
+      ]
+    },
+    {
+      "name": "nativeplan-strings-not-counted",
+      "origin": "nativeplan strings",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "IsRC",
+      "from": "if k == nativeobj.KSlice || k == nativeobj.KIface || k == nativeobj.KString {",
+      "to": "if k == nativeobj.KSlice || k == nativeobj.KIface {",
+      "rule": "A string is counted: a string parameter its function owns and does not keep is dropped. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:StringsAreCountedLiteralsAreNot"
+      ]
+    },
+    {
+      "name": "nativeplan-lends-keyed-by-name",
+      "origin": "nativeplan borrowed parameters",
+      "file": "compiler/nativeplan/borrow.ergo",
+      "decl": "LendsOf",
+      "from": "\t\tmodes[nativeobj.SymName(p, fn.Name)] = m\n\t}\n\tlet mut changed = true",
+      "to": "\t\tmodes[fn.Name] = m\n\t}\n\tlet mut changed = true",
+      "rule": "A function's parameter modes are keyed by its symbol, as its calls name it: a caller passes a lent argument without its reference (no dup), as the lent callee never drops it. Keyed by its bare name, the callee is lent and its callers own: a dup per call that nothing drops. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:LentParamsAreReadOnly",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }

@@ -191,7 +191,7 @@ func TestClaimLookupNative(t *testing.T) {
 		for _, d := range a.Diagnostics {
 			name := filepath.Base(d.File)
 			if names[name] {
-				wants[i] = append(wants[i], checkLine{File: name, Line: d.Span.Line, Col: d.Span.Column, Code: d.Code, Message: d.Message})
+				wants[i] = append(wants[i], checkLine{File: name, Line: d.Span.Line, Col: d.Span.Column, Len: d.Span.Length, Code: d.Code, Message: d.Message})
 			}
 		}
 		ef, ff := filepath.Join(tmp, fmt.Sprintf("ext%d", i)), filepath.Join(tmp, fmt.Sprintf("foreign%d", i))

@@ -41,7 +41,7 @@ type assignment {
 }
 
 // RoundLeft is how a worker's turn at a round ended: the round handed back (or the plan's bound ends it), the owner's hold stopped it before its next act, the loop stopped it between acts, or it failed.
-type RoundLeft = RoundOver{Run string} | RoundHeld{Run string, Hold memory.OwnerHold, Next string} | RoundStopped{Run string, Next string} | RoundFailed{Run string, Reason string}
+type RoundLeft = RoundOver{Run string} | RoundHeld{Run string, Hold memory.OwnerHold, Next string} | RoundStopped{Run string, Next string} | RoundFailed{Run string, Reason string} | RoundWaiting{Run string, Why string}
 
 func runOf(e RoundLeft) string {
 	match e {
@@ -53,6 +53,8 @@ func runOf(e RoundLeft) string {
 		s.Run
 	case RoundFailed as f:
 		f.Run
+	case RoundWaiting as w:
+		w.Run
 	}
 }
 
@@ -90,6 +92,8 @@ func runRound(r Rig, plan Plan, planPath string, a assignment, stop Stopper, hal
 			return RoundHeld{Run: run, Hold: h.Hold, Next: "\(a.Unit) round \(a.Round): \(h.Next)"}
 		case unitrun.RunEnded:
 			return RoundOver{Run: run}
+		case unitrun.RunWaiting as w:
+			return RoundWaiting{Run: run, Why: "\(a.Unit) round \(a.Round): \(w.Why)"}
 		case unitrun.RunStopped:
 		}
 	}
@@ -137,6 +141,8 @@ func Parallel(r Rig, plan Plan, planPath string, caller string, stop Stopper) Lo
 // coordinate is the coordinator of Parallel.
 func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Queue[assignment], done queue.Queue[RoundLeft], stop Stopper, halt sync.Ref[bool]) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let mut assigned = []string{}
+	let mut waiting = []string{}
+	let mut waitWhy = ""
 	let mut ending option.Option[LoopState] = option.None
 	let mut failure = ""
 	for {
@@ -174,7 +180,7 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 				for _, rr in Running(plan, steps) {
 					let (unit, round) = rr
 					let run = RunName(plan.Plan, unit, round)
-					if !hasRun(assigned, run) && handedBackOf(stepsOf(seen.Runs, run)) == option.None {
+					if !hasRun(assigned, run) && !hasRun(waiting, run) && handedBackOf(stepsOf(seen.Runs, run)) == option.None {
 						todo.Push(assignment{Unit: unit, Round: round}) catch {
 						case queue.Closed:
 							return failed("the workers are gone")
@@ -192,6 +198,9 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 				false
 			}
 			if waitsOnWorker && assigned.Len() == 0 {
+				if waiting.Len() > 0 {
+					return LoopWaiting{Why: waitWhy, UntilMs: int64(0)}
+				}
 				return failed("no worker runs \(ActName(act))")
 			}
 			if !waitsOnWorker {
@@ -260,6 +269,9 @@ func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Que
 		case RoundFailed as f:
 			halt.Set(true)
 			failure = "\(f.Run): \(f.Reason)"
+		case RoundWaiting as w:
+			waiting = waiting.Append(w.Run)
+			waitWhy = w.Why
 		}
 	}
 }

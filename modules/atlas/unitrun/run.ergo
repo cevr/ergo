@@ -11,6 +11,7 @@ import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/memory
 import providers github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/queue
+import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/tools
@@ -25,7 +26,7 @@ import sync
 type UnitFailed { Reason string }
 
 // RunState is where a drive left a run: handed back with its outcome, held down by the owner before its next step, or still running when the drive's step budget ran out (as a process stopped between steps leaves it).
-type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string}
+type RunState = RunEnded{Run string, Outcome memory.UnitOutcome} | RunHeld{Run string, Hold memory.OwnerHold, Next string} | RunStopped{Run string, Next string} | RunWaiting{Run string, Why string}
 
 // TurnAsk is one thread turn a run asks for: its role, family, model and script, its round, its prompt, the workspace it works in, its session (one per thread, the same each turn) and what is left of the run's spend bound.
 type TurnAsk {
@@ -47,6 +48,7 @@ type TurnDone {
 	Input   int,
 	Output  int,
 	Bounded bool,
+	Asked   questions.QuestionBook,
 }
 
 // CheckExit is a check's exit status and its output.
@@ -119,7 +121,7 @@ func ScriptedTurn(ask TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Wri
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) failed in the direct loop"}
 		}
 	}
-	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false}
+	TurnDone{Text: res.FinalText, Input: 10 * replies.Len(), Output: 5 * replies.Len(), Bounded: false, Asked: res.ToolState.Questions}
 }
 
 // LiveNet is one family's live gateway: a Net that already holds the family's key (made where the process may dial, from atlas's credential store) and the key's redacted form the client validates; a turn never reads the key.
@@ -184,13 +186,13 @@ func LiveTurn(nets LiveNets, ask TurnAsk) TurnDone fails UnitFailed needs fs.Fil
 		case direct.DirectError:
 			let spent = providers.Spent(client)
 			if providers.BoundReached(client) {
-				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true}
+				return TurnDone{Text: "", Input: spent.Input, Output: spent.Output, Bounded: true, Asked: questions.NewBook()}
 			}
 			return UnitFailed{Reason: "the \(ask.Role)'s round \(ask.Round) on \(ask.Model) failed: \(liveFailure(client))"}
 		}
 	}
 	let spent = providers.Spent(client)
-	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false}
+	TurnDone{Text: res.FinalText, Input: spent.Input, Output: spent.Output, Bounded: false, Asked: res.ToolState.Questions}
 }
 
 // TurnOn is the turn of ask on its scripted provider when it names a script, else on its family's live gateway in nets.
@@ -252,10 +254,12 @@ func NextName(n Next) string {
 		"hand-back"
 	case Finished:
 		"none"
+	case DoWait as w:
+		w.Why
 	}
 }
 
-func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, steps []memory.UnitStep, n Next, deliver []Answer) memory.UnitStep fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	match n {
 	case DoAsk:
 		memory.UnitAsked{Unit: b.Unit, BriefPath: briefPath}
@@ -272,13 +276,14 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
 		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
-		let prompt = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir))" } else { t.Prompt }
+		let asked = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir))" } else { t.Prompt }
+		let prompt = if deliver.Len() == 0 { asked } else { "\(asked)\n\nAnswers to the questions you asked:\n\(linesOf(deliver))" }
 		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
 		}
-		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded}
+		memory.UnitTurnDone{Role: t.Role, Family: t.Family, Model: t.Model, Round: t.Round, Head: head, Text: done.Text, Input: done.Input, Output: done.Output, Bounded: done.Bounded, Asked: json.Present[[]memory.UnitQuestion]{Value: AskedIn(done.Asked, run, t.Role, t.Round)}, Delivered: json.Present[[]string]{Value: idsOf(deliver)}}
 	case DoCheck as c:
 		let dir = workspaceOf(steps)
 		let check = b.Checks[c.Index]
@@ -300,6 +305,8 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 		memory.UnitHandedBack{Outcome: h.Outcome}
 	case Finished as f:
 		memory.UnitHandedBack{Outcome: f.Outcome}
+	case DoWait as w:
+		return UnitFailed{Reason: "a wait is not a step: \(w.Why)"}
 	}
 }
 
@@ -345,7 +352,7 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 		match try DriveBrief(store, ws, hands, b, run, briefPath, atMs, AskBound()) {
 		case RunHeld as h:
 			return AskedHeld{Run: run, Hold: h.Hold, Next: h.Next}
-		case RunEnded, RunStopped:
+		case RunEnded, RunStopped, RunWaiting:
 		}
 	}
 	let steps = store.GetUnitSteps(run) catch {
@@ -355,7 +362,7 @@ func Ask(store memory.Store, ws Workspace, hands Hands, briefPath string, atMs i
 	match NextStep(b, steps) {
 	case Finished as f:
 		return AskedEnded{Run: run, Outcome: f.Outcome}
-	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack:
+	case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack, DoWait:
 	}
 	hold.MayStart(store, hold.StartUnitStep) catch {
 	case hold.HeldDown as h:
@@ -374,10 +381,16 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		case memory.StoreFailed as f:
 			return UnitFailed{Reason: f.Reason}
 		}
-		let next = NextStep(b, steps)
+		if done == 0 {
+			try PostQuestions(store, run, steps, atMs)
+		}
+		let answers = try AnswersOf(store, run, steps)
+		let next = NextStepWith(b, steps, answers)
 		match next {
 		case Finished as f:
 			return RunEnded{Run: run, Outcome: f.Outcome}
+		case DoWait as w:
+			return RunWaiting{Run: run, Why: w.Why}
 		case DoAsk, DoMakeWorkspace, DoTurn, DoCheck, DoHandBack:
 		}
 		hold.MayStart(store, hold.StartUnitStep) catch {
@@ -389,8 +402,19 @@ func DriveBrief(store memory.Store, ws Workspace, hands Hands, b Brief, run stri
 		if done >= budget {
 			return RunStopped{Run: run, Next: NextName(next)}
 		}
-		let step = try perform(b, run, briefPath, ws, hands, steps, next)
+		let deliver = match next {
+		case DoTurn as t:
+			Pending(answers, steps, t.Role)
+		case DoAsk, DoMakeWorkspace, DoCheck, DoHandBack, Finished, DoWait:
+			[]Answer{}
+		}
+		let step = try perform(b, run, briefPath, ws, hands, steps, next, deliver)
 		try RecordStep(store, run, steps.Len(), step, atMs)
+		match step {
+		case memory.UnitTurnDone:
+			try PostQuestions(store, run, steps.Append(step), atMs)
+		case memory.UnitAsked, memory.UnitWorkspaceMade, memory.UnitCheckExited, memory.UnitHandedBack:
+		}
 		done = done + 1
 	}
 }
@@ -405,7 +429,14 @@ func StepLine(s memory.UnitStep) string {
 	case memory.UnitTurnDone as t:
 		let on = if t.Model == "" { t.Family } else { "\(t.Family) \(t.Model)" }
 		let stop = if t.Bounded { ", stopped at the spend bound" } else { "" }
-		"\(t.Role) round \(t.Round) on \(on) (\(t.Input) in, \(t.Output) out\(stop)): \(t.Text)"
+		let mut asked = []string{}
+		for _, q in optList(t.Asked) {
+			asked = asked.Append("\(q.Id)\(if q.ToOwner { " (to the owner)" } else { "" }), going on with \"\(q.Assume)\"")
+		}
+		let given = optList(t.Delivered)
+		let told = if given.Len() == 0 { "" } else { " [given the answer to \(strings.Join(given, ", "))]" }
+		let ask = if asked.Len() == 0 { "" } else { " [asked \(strings.Join(asked, "; "))]" }
+		"\(t.Role) round \(t.Round) on \(on) (\(t.Input) in, \(t.Output) out\(stop))\(told): \(t.Text)\(ask)"
 	case memory.UnitCheckExited as c:
 		if c.Exit == 0 { "check \(c.Name) round \(c.Round): exit 0" } else { "check \(c.Name) round \(c.Round): exit \(c.Exit), output kept" }
 	case memory.UnitHandedBack as h:
@@ -441,7 +472,7 @@ func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int
 			r = r + 1
 		}
 		try fs.Writes.WriteFile("/briefs/impl.json", "{\"rounds\":[\(strings.Join(impl, ","))]}")
-		let say = if verdict == 1 { "ready" } else { "blocked: the greeting is wrong" }
+		let say = if verdict == 1 { "ready: read the diff of src/greet.txt" } else if verdict == 2 { "ready" } else { "blocked: the greeting is wrong" }
 		try fs.Writes.WriteFile("/briefs/verify.json", "{\"rounds\":[[{\"text\":\"\(say)\",\"calls\":[]}]]}")
 		let verifier = if verdict == 0 { "[]" } else { "[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}]" }
 		let implementor = if bound > 0 { "{\"family\":\"opencode-go\",\"model\":\"kimi-k3.1-pro\",\"script\":\"\"}" } else { "{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"}" }
@@ -522,13 +553,13 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 				let wasHeld = match held {
 				case RunHeld:
 					true
-				case RunEnded, RunStopped:
+				case RunEnded, RunStopped, RunWaiting:
 					false
 				}
 				let ended = match state {
 				case RunEnded:
 					true
-				case RunHeld, RunStopped:
+				case RunHeld, RunStopped, RunWaiting:
 					false
 				}
 				if !(wasHeld || ended) || before != after {
@@ -593,7 +624,7 @@ law AnAskRunsNoTurn(seed int) {
 		let ended = match driven {
 		case RunEnded:
 			true
-		case RunHeld, RunStopped:
+		case RunHeld, RunStopped, RunWaiting:
 			false
 		}
 		let saysEnded = match asked {
@@ -627,7 +658,7 @@ law AResumedRunIsTheUninterruptedOne(seed int) {
 	let ended = match whole.state {
 	case RunEnded:
 		true
-	case RunHeld, RunStopped:
+	case RunHeld, RunStopped, RunWaiting:
 		false
 	}
 	ended && resumed.state == whole.state && resumed.steps == whole.steps && resumed.copies == 1 && whole.copies == 1 && resumed.turns == whole.turns && resumed.checks == whole.checks
@@ -704,7 +735,7 @@ law ASpendBoundHoldsAcrossRestarts(seed int) {
 		case memory.UnitReady, memory.UnitBlocked:
 			false
 		}
-	case RunHeld, RunStopped:
+	case RunHeld, RunStopped, RunWaiting:
 		false
 	}
 	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns

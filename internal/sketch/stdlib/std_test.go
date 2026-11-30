@@ -23,7 +23,7 @@ import (
 // (docs/spec/stdlib.md, v1 packages). log left it with its logging API
 // (std-spike C3): its records and levels are Ergo declarations, as time's
 // are.
-var v1Packages = []string{"cmp", "queue", "scope", "slices", "task"}
+var v1Packages = []string{"cmp", "queue", "scope", "slices", "task", "trace"}
 
 const v1Path = "ergo.local/prototype/runtime/v1"
 
@@ -128,9 +128,10 @@ func main() fails queue.Closed {
 	}
 }
 
-// TestContextPackagesSurface: trace exports the two declarations of G1
-// and nothing else (the rest is the standard library; log's logging API is stdlib.md
-// log); trace's and log's values bind through
+// TestContextPackagesSurface: trace exports the two declarations of G1,
+// Current and Span, whose value type span is unexported (the rest of
+// trace is its wide events, OBS-1; log's logging API is stdlib.md log);
+// trace's and log's values bind through
 // with by the context-binding protocol and their reads check in a program
 // with no capability.
 func TestContextPackagesSurface(t *testing.T) {
@@ -151,9 +152,13 @@ func TestContextPackagesSurface(t *testing.T) {
 				got = append(got, tn.Name)
 			}
 		}
-		slices.Sort(got)
-		if !slices.Equal(got, names) {
-			t.Errorf("std %s exports %v, want %v", path, got, names)
+		for _, n := range names {
+			if !slices.Contains(got, n) {
+				t.Errorf("std %s exports %v, want %s among them", path, got, n)
+			}
+		}
+		if slices.Contains(got, "span") || slices.Contains(got, "Span") && slices.ContainsFunc(pkg.Types, func(tn *check.TypeName) bool { return tn.Name == "Span" }) {
+			t.Errorf("std %s exports its span type; the value binds by its unexported record (stdlib.md, Context values)", path)
 		}
 	}
 	const program = `import log
@@ -502,7 +507,7 @@ func matchSig(t *testing.T, where string, sig *check.Signature, body v1.Body) {
 	// one adds Go's error, (T, bool, error), as queue's Slide returns
 	// (SLIDE-RELEASE 5cab53745; lower's stdResult).
 	if len(sig.Results) == 1 {
-		if n, ok := sig.Results[0].(*check.Named); ok && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "prelude" && n.Obj.Name == "Option" && len(n.TArgs) == 1 {
+		if n, ok := sig.Results[0].(*check.Named); ok && n.Obj.Pkg != nil && n.Obj.Pkg.Path == "option" && n.Obj.Name == "Option" && len(n.TArgs) == 1 {
 			g, ok := goType(n.TArgs[0])
 			want := []string{g, "bool"}
 			if sig.Fallible {
@@ -556,6 +561,9 @@ func matchSig(t *testing.T, where string, sig *check.Signature, body v1.Body) {
 func goType(t check.Type) (string, bool) {
 	switch t := t.(type) {
 	case *check.Basic:
+		if t.Name == "duration" {
+			return "time.Duration", true // Go's, as time's bodies take it
+		}
 		return t.Name, true
 	case *check.TypeParam:
 		return t.Name, t.Kind == check.KindType
@@ -567,8 +575,8 @@ func goType(t check.Type) (string, bool) {
 		if t.Obj.Pkg != nil {
 			pkg = t.Obj.Pkg.Path
 		}
-		// The prelude's Seq[T] is Go's iter.Seq[T] at a std body (D-D4).
-		if pkg == "prelude" && t.Obj.Name == "Seq" && len(t.TArgs) == 1 {
+		// collections' Seq[T] (core's names it) is Go's iter.Seq[T] at a std body (D-D4).
+		if (pkg == "core" || pkg == "collections") && t.Obj.Name == "Seq" && len(t.TArgs) == 1 {
 			e, ok := goType(t.TArgs[0])
 			return "iter.Seq[" + e + "]", ok
 		}
@@ -590,6 +598,9 @@ func goType(t check.Type) (string, bool) {
 			args = append(args, g)
 		}
 		name := t.Obj.Name
+		if t.Obj.Decl != nil && t.Obj.Decl.Extern != nil {
+			_, name = t.Obj.Decl.Extern.Split() // the Go type it binds
+		}
 		if len(args) > 0 {
 			name += "[" + strings.Join(args, ", ") + "]"
 		}
@@ -756,7 +767,7 @@ func TestStdHostProvidersHaveAuthority(t *testing.T) {
 	// built, and only Dial's reaches the host (rpc.Loopback's runs in
 	// process). Dial's authority is TestStdExternCallersHoldAuthority's:
 	// Dial without Ambient fails it (measured, R3b).
-	if want := []string{"exec.Host", "fs.Host", "host.Local", "host.Zones", "http.Client", "http.Remote", "io.Errors", "io.Host", "io.In", "net.Host", "os.Host", "prelude.LiveScheduler", "process.ChildRunner", "rand.Host", "rand.SecureHost", "signal.Watched", "sql.Host", "sql.hostTx", "sql.pool", "term.Host", "time.Host"}; !slices.Equal(found, want) {
+	if want := []string{"exec.Host", "fs.Host", "host.Local", "host.Zones", "http.Client", "http.Remote", "io.Errors", "io.Host", "io.In", "net.Host", "os.Host", "prelude.LiveScheduler", "process.ChildRunner", "profile.Host", "rand.Host", "rand.SecureHost", "signal.Watched", "sql.Host", "sql.hostTx", "sql.pool", "term.Host", "time.Host"}; !slices.Equal(found, want) {
 		t.Errorf("host providers %v, want %v: a new one follows the rule, and this list names it", found, want)
 	}
 	for name, unit := range unguardedHosts {

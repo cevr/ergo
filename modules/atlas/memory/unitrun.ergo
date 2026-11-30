@@ -1,3 +1,4 @@
+import json
 import option
 
 // OwnerHold is atlas held down by the owner: who set it, why, and since when. While it is set no starter starts: no daemon, no take-over, no pool daemon, no wake and no unit step.
@@ -6,6 +7,12 @@ type OwnerHold {
 	Why     string,
 	SinceMs int64,
 }
+
+// OwnerHeader marks a question only the owner answers (ask_user_async with "to": "owner"): its header begins "owner: ", and an answer from any other actor is refused.
+func OwnerHeader(header string) string { "owner: " + header }
+
+// IsOwnerHeader reports whether header marks a question only the owner answers.
+func IsOwnerHeader(header string) bool { header.Len() >= 7 && header.Slice(0, 7) == "owner: " }
 
 // OwnerRole is the one caller that holds atlas down and releases it.
 func OwnerRole() string { "owner" }
@@ -31,8 +38,20 @@ type EvHoldReleased {
 // UnitOutcome is how a unit run ended: ready with its head and the checks it passed, blocked with the refusal, failed on a check with its exit and the spill path of its output, or stopped at its spend bound with the head it reached and the input and output tokens it spent.
 type UnitOutcome = UnitReady{Head string, Checks []string} | UnitBlocked{Refusal string} | UnitCheckFailed{Name string, Exit int, SpillPath string} | SpendBoundReached{Head string, Input int, Output int}
 
-// UnitStep is one step of a unit run, recorded once it is done: the run asked for its brief, its workspace made at its head, a thread's turn (implementor or verifier, by round, on a family and model) with the head it left and the tokens its provider reported it spent (and whether it stopped at the run's spend bound), a check's exit in a round with its output's spill path when it failed, and the hand-back with its outcome.
-type UnitStep = UnitAsked{Unit string, BriefPath string} | UnitWorkspaceMade{Path string, Head string} | UnitTurnDone{Role string, Family string, Model string, Round int, Head string, Text string, Input int, Output int, Bounded bool} | UnitCheckExited{Name string, Round int, Exit int, SpillPath string} | UnitHandedBack{Outcome UnitOutcome}
+// UnitQuestion is a question a thread's turn asked (ask_user_async) and went on past: its id in the run, the role and round that asked, its header, its text, its options, the assumption the thread continued on, and whether only the owner may answer it.
+type UnitQuestion {
+	Id      string,
+	Role    string,
+	Round   int,
+	Header  string,
+	Prompt  string,
+	Options []string,
+	Assume  string,
+	ToOwner bool,
+}
+
+// UnitStep is one step of a unit run, recorded once it is done: the run asked for its brief, its workspace made at its head, a thread's turn (implementor or verifier, by round, on a family and model) with the head it left and the tokens its provider reported it spent (and whether it stopped at the run's spend bound), the questions it asked and the answers it was given (by question id; each answer is given once), a check's exit in a round with its output's spill path when it failed, and the hand-back with its outcome.
+type UnitStep = UnitAsked{Unit string, BriefPath string} | UnitWorkspaceMade{Path string, Head string} | UnitTurnDone{Role string, Family string, Model string, Round int, Head string, Text string, Input int, Output int, Bounded bool, Asked json.Optional[[]UnitQuestion], Delivered json.Optional[[]string]} | UnitCheckExited{Name string, Round int, Exit int, SpillPath string} | UnitHandedBack{Outcome UnitOutcome}
 
 // CmdRecordUnitStep records Step as step Index of Run: Index is the number of steps Run has, so a step is recorded once; a run that handed back takes no more, and a new run is refused while the owner holds atlas down.
 type CmdRecordUnitStep {

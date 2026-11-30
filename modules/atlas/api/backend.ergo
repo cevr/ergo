@@ -1060,13 +1060,15 @@ func QuestionAsk(s Service, input QuestionAskInput) AsyncQuestionView fails memo
 	try mustQuestionView(s.store, qid)
 }
 
-// QuestionAnswer records a single immutable answer on an open ask_user_async question.
+// QuestionAnswer records a single immutable answer on an open ask_user_async question and rings the units' bell (a question only the owner answers refuses any other actor).
 func QuestionAnswer(s Service, input QuestionAnswerInput) AsyncQuestionView fails memory.NotFound | memory.AlreadyExists | memory.InvalidTransition | memory.CommandReused | memory.InvalidInput | memory.LeaseFenced | memory.ThreadDomainErr | memory.SubagentDomainErr | memory.HandleDomainErr | memory.LimitDomainErr | memory.RequestDomainErr | memory.CutoverDomainErr | memory.StoreFailed {
 	let qid = turn.RequestID(try requireText("questionID", input.QuestionID))
 	let ans = try requireText("answer", input.Answer)
 	let by = try parseResponderField(input.Responder)
 	let meta = cmdMeta{id: input.CommandID, actor: input.Actor, atMs: input.AtMs}
 	let _ = try execStore(s, meta, memory.CmdAnswerAsyncQuestion{ID: qid, Answer: ans, By: by})
+	// The answer is a wake: a worker whose run waits on it, or whose next turn takes it, goes on now.
+	host.Ring(s.units)
 	try mustQuestionView(s.store, qid)
 }
 

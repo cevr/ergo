@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"ergo.local/prototype/internal/lawledger"
 	"ergo.local/prototype/internal/sketch/lower"
 )
 
@@ -21,7 +22,7 @@ func testRunCLI(t *testing.T, binary, directory, xdg, tmp string, args ...string
 	t.Helper()
 	command := exec.Command(binary, args...)
 	command.Dir = directory
-	command.Env = append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp)
+	command.Env = append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp, sharedIRC(t))
 	stdout, stderr, code := runSmokeCommand(t, command)
 	return string(stdout), string(stderr), code
 }
@@ -90,9 +91,15 @@ func TestTestCommand(t *testing.T) {
 		}
 	}
 	// --seed N and --seed=N reach the generator: the report names the seed
-	// and both spellings replay it byte for byte.
+	// and both spellings replay it byte for byte. The first run stores the
+	// shrunk case in ergo.cases, which every later run replays first,
+	// whatever its seed (testing.md, Stored regression cases; P8): each
+	// spelling runs with no stored case.
 	replay := write("replay.ergo", "test Residue(value int) { assert value % 7 != 3 }\n")
 	seeded, _, code := run("test", replay, "--seed", "7")
+	if err := os.Remove(filepath.Join(filepath.Dir(replay), lawledger.CasesFile)); err != nil {
+		t.Fatalf("the failing run stored no case: %v", err)
+	}
 	again, _, code2 := run("test", replay, "--seed=7")
 	if code != 1 || code2 != 1 || !regexp.MustCompile(`(?m)^FAIL Residue \(case \d+ of 100, seed 7, size \d+: value = -?\d+[;)]`).MatchString(seeded) || seeded != again {
 		t.Fatalf("--seed 7: exit %d %q; --seed=7: exit %d %q", code, seeded, code2, again)

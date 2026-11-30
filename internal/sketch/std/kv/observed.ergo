@@ -128,6 +128,7 @@ func Delete(s observedStubStore, key string) bool fails Failed {
 	})
 }
 
+// seq-exempt: the stub is the Store of onObservedStub, so Store.ScanStops states its stop
 func Scan(s observedStubStore, prefix string) core.Seq[Entry] fails Failed {
 	s.clk.Advance(1ms)
 	let entries = s.entries

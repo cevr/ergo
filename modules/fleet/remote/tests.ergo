@@ -1,0 +1,135 @@
+// Link's law on its two providers. On Loopback, under each Fault, a fresh
+// handler each case that answers a delivery with the count of its
+// deliveries. On HTTP, under overHTTP, over the test's loopback network
+// and a bucket in which no node owns the cell: every carry is NotSent and
+// delivers nothing. Where an owner holds the cell, the law's body runs at
+// HTTP while its context is built (a context build cannot start a task
+// that outlives it, S108), and the law reads what it found, with the
+// outcome each path must give:
+//   - httpRefused: the owner p published an address nothing accepts:
+//     every carry is NotSent, as a connection nothing accepted is;
+//   - httpDropping: p accepts each connection, reads the call and closes
+//     it with no reply: every carry is Lost, as p may have run it.
+// The answered path at HTTP is the real-process case remote-call of
+// examples/fleet: two node processes and a kill between the send and the
+// reply.
+
+import fstest
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import http
+import net
+import sync
+import task
+
+let delivered = context { Link: NewLoopback(Delivered, counting()) }
+
+let unreachable = context { Link: NewLoopback(Unreachable, counting()) }
+
+let lostReply = context { Link: NewLoopback(LostReply, counting()) }
+
+let overHTTP = context fails http.InvalidClient | http.InvalidLimits needs fstest.TestLoopback {
+	Link: HTTP{net: try http.NewTestNet(limits, http.NoRedirects), store: memory.New(), routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})},
+}
+
+let httpRefused = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback { httpPath: try ranHTTP(Refusing) }
+
+let httpDropping = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback { httpPath: try ranHTTP(Dropping) }
+
+// PeerDown is a loopback socket the test could not open.
+type PeerDown { Reason string }
+
+// httpPath is what a path's run at HTTP found.
+type httpPath {
+	Held() bool,
+	// CarriesOnceOverHTTP: Link.CarriesOnce held at HTTP on the path its
+	// context ran, and each carry gave the path's outcome.
+	law CarriesOnceOverHTTP() { httpPath.Held() },
+}
+
+// httpHeld is the verdict a context ran: a Ref has no generator, so the
+// law runs only under the contexts.
+type httpHeld { ok sync.Ref[bool] } implements httpPath
+
+func Held(h httpHeld) bool { h.ok.Get() }
+
+// Owner is how the owner p answers: not at all, or by closing.
+type Owner = Refusing{} | Dropping{}
+
+// ranHTTP runs the law's body at HTTP with p owning c at a loopback
+// address, and one carry more, which must give the path's outcome.
+func ranHTTP(o Owner) httpHeld fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback {
+	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
+	case net.ListenFailed as f:
+		return PeerDown{Reason: f.Reason}
+	case net.Denied:
+		return PeerDown{Reason: "loopback denied"}
+	}
+	let st = memory.New()
+	try owned(st, l.Addr())
+	let link = HTTP{net: try http.NewTestNet(limits, http.NoRedirects), store: st, routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})}
+	let ok = match o {
+	case Refusing:
+		l.Close()
+		carriedAs(link, o)
+	case Dropping:
+		let server = task.Go() { hangUp(l) }
+		carriedAs(link, o)
+	}
+	httpHeld{ok: sync.NewRef[bool](ok)}
+}
+
+// carriedAs runs the law's body at link, then one carry more, which must
+// give the outcome of o's path.
+func carriedAs(link HTTP, o Owner) bool {
+	let once = with context { Link: link } { CarriedOnce("x") }
+	once && kindIs(link.Carry("c", "x"), o)
+}
+
+// kindIs is whether c is the outcome o's path gives: NotSent when nothing
+// accepts, Lost when the owner closes after reading the call.
+func kindIs(c Carried, o Owner) bool {
+	match c {
+	case NotSent:
+		o == Refusing
+	case Lost:
+		o == Dropping
+	case Answered:
+		false
+	}
+}
+
+// owned makes p the owner of the cell c in st, at addr.
+func owned(st objstore.Store, addr string) fails objstore.Unavailable {
+	let _ = with context { owner.Ownership: bucket.New(st) } { try owner.Ownership.Claim("c", owner.Record{Owner: "p", Inc: 1, Epoch: 1}, owner.Absent) }
+	try route.Publish(st, "p", addr)
+}
+
+// hangUp accepts each connection, reads what the caller sent and closes
+// it with no reply.
+func hangUp(l net.Listener) {
+	for {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let _ = c.Read() catch {
+		case net.Failed:
+			""
+		}
+		c.Close()
+	}
+}
+
+// counting answers each text with the count of its deliveries so far,
+// this one included.
+func counting() func(text string) string {
+	let n = sync.NewRef[int](0)
+	func(text string) string {
+		n.Update(func(k int) int { k + 1 })
+		"\(n.Get()) " + text
+	}
+}

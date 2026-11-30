@@ -1,0 +1,80 @@
+// Package memory is profile's Counters and Sampler in the process's
+// memory: a counter tree whose count advances by a fixed step at each
+// reading, so regions have counts a law can predict, and a sampler that
+// answers the runs it was given for their paths. Every copy of a Counters
+// is the same counter: its state is one sync.Ref.
+
+import option
+import profile
+import sync
+
+type tree { now profile.Reading, spans []profile.Span, stack []int }
+
+// Counters is a counter tree in memory: on or off, and the instructions
+// and cache misses each reading adds.
+type Counters { on bool, step profile.Reading, state sync.Ref[tree] } implements profile.Counters
+
+// New is a counter tree that is on when on is, whose readings advance by
+// instructions and misses each.
+func New(on bool, instructions uint16, misses uint8) Counters {
+	let zero = profile.Reading{Instructions: uint64(0), CacheMisses: uint64(0)}
+	Counters{on: on, step: profile.Reading{Instructions: uint64(instructions), CacheMisses: uint64(misses)}, state: sync.NewRef(tree{now: zero, spans: []profile.Span{}, stack: []int{}})}
+}
+
+func On(c Counters) bool { c.on }
+
+func Read(c Counters) profile.Reading {
+	if !c.on {
+		return profile.Reading{Instructions: uint64(0), CacheMisses: uint64(0)}
+	}
+	let step = c.step
+	sync.Modify(c.state, func(s tree) (profile.Reading, tree) {
+		let now = profile.Reading{Instructions: s.now.Instructions + step.Instructions, CacheMisses: s.now.CacheMisses + step.CacheMisses}
+		(now, tree{..s, now: now})
+	})
+}
+
+func Begin(c Counters, name string) {
+	let now = Read(c)
+	c.state.Update(func(s tree) tree {
+		let parent = if s.stack.Len() == 0 { -1 } else { s.stack[s.stack.Len()-1] }
+		tree{..s, spans: s.spans.Append(profile.Span{Name: name, Parent: parent, Begin: now, End: now}), stack: s.stack.Append(s.spans.Len())}
+	})
+}
+
+func End(c Counters) {
+	let now = Read(c)
+	c.state.Update(func(s tree) tree {
+		if s.stack.Len() == 0 {
+			return s
+		}
+		let i = s.stack[s.stack.Len()-1]
+		let mut spans = s.spans
+		spans[i] = profile.Span{..spans[i], End: now}
+		tree{..s, spans: spans, stack: s.stack.Slice(0, s.stack.Len()-1)}
+	})
+}
+
+func Spans(c Counters) []profile.Span { c.state.Get().spans }
+
+// Sampler answers the run it was given for each path; any other path
+// fails profile.Failed.
+type Sampler { runs Map[string, profile.Run] } implements profile.Sampler
+
+// NewSampler is a sampler that answers runs[path] for path.
+func NewSampler(runs Map[string, profile.Run]) Sampler { Sampler{runs: runs} }
+
+func Sample(s Sampler, path string, args []string, env Map[string, string], dir string) profile.Run fails profile.NoCounter | profile.NotOnThisOs | profile.Failed {
+	match s.runs.Get(path) {
+	case option.Some[profile.Run] as r:
+		r.Value
+	case option.None:
+		profile.Failed{Name: path, Reason: "the memory sampler was given no run of " + path}
+	}
+}
+
+let onCounters = context { profile.Counters: New(true, uint16(7), uint8(1)) }
+
+let offCounters = context { profile.Counters: New(false, uint16(7), uint8(1)) }
+
+let onSampler = context { profile.Sampler: NewSampler(Map[string, profile.Run]{}) }

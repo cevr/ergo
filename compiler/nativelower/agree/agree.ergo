@@ -349,6 +349,75 @@ func EnvSource(k int) string {
 	b.String()
 }
 
+// Generics are the corpus kinds of func main programs whose values are
+// instances of generic types: a generic record Pair, std's Option over an
+// int and over a Pair instance (a flat union whose of and as methods the
+// IR head gives once, for its type parameter), and a failing function's
+// flat result (ergoFlat[int, Missing]) caught and tried.
+func Generics() []string { []string{"generic"} }
+
+// GenericSource is the seeded func main of seed k: a lookup that fails
+// past the slice's length, caught or tried by the seed, a search that
+// returns an Option of a Pair or of an int, matched; it fails with
+// Stop{Code} at the end.
+func GenericSource(k int) string {
+	let n = k%4 + 2
+	let pair = k/4%2 == 0
+	let mut xs = strings.NewBuilder()
+	for i in 0..n {
+		if i > 0 {
+			xs.WriteString(", ")
+		}
+		xs.WriteString("\((k/(i+1) + i*3) % 9)")
+	}
+	let opt = if pair { "option.Option[Pair[int, bool]]" } else { "option.Option[int]" }
+	let some = if pair { "option.Some[Pair[int, bool]]" } else { "option.Some[int]" }
+	let made = if pair { "Pair[int, bool]{First: i, Second: x % 2 == 0}" } else { "i" }
+	let used = if pair { "\t\t\tv = v + s.Value.First\n\t\t\tif s.Value.Second {\n\t\t\t\tv = v + 7\n\t\t\t}\n" } else { "\t\t\tv = v + s.Value * 3\n" }
+	let mut b = strings.NewBuilder()
+	b.WriteString("import option\n\ntype Pair[A, B] { First A, Second B }\n\ntype Missing { Key int }\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func lookup(xs []int, k int) int fails Missing {\n\tif k >= xs.Len() {\n\t\treturn Missing{Key: k}\n\t}\n\txs[k]\n}\n\n")
+	b.WriteString("func pick(xs []int, k int) \(opt) {\n\tfor i, x in xs {\n\t\tif x == k {\n\t\t\treturn \(some){Value: \(made)}\n\t\t}\n\t}\n\toption.None\n}\n\n")
+	b.WriteString("func main() fails Stop | Missing {\n\tlet xs = []int{\(xs.String())}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n")
+	b.WriteString("\t\tlet got = lookup(xs, k) catch {\n\t\tcase Missing as m:\n\t\t\tm.Key * \(k%5 + 1)\n\t\t}\n\t\tv = v + got\n")
+	b.WriteString("\t\tmatch pick(xs, k + \(k % 3)) {\n\t\tcase \(some) as s:\n\(used)\t\tcase option.None:\n\t\t\tv = v + 1\n\t\t}\n\t}\n")
+	if k/8%2 == 0 {
+		b.WriteString("\tv = v + try lookup(xs, \(k % (n + 1)))\n")
+	}
+	b.WriteString("\treturn Stop{Code: v % 200 + 1}\n}\n")
+	b.String()
+}
+
+// Strings are the corpus kinds of func main programs whose values are
+// strings: literals and concatenations, compared byte by byte and by
+// length, held in records, passed and returned, and carried by a failure
+// that is caught (its field read out of its box) or returned from main
+// (its box dropped by the leak check's entry).
+func Strings() []string { []string{"string"} }
+
+// StringSource is the seeded func main of seed k: words picked by the
+// seed, joined, compared against one another and a literal, a record's
+// field, a failure's text caught; it fails with Stop{Code, Message}.
+func StringSource(k int) string {
+	let words = []string{"", "a", "ab", "b", "ba", "abc", "zz", "a b"}
+	let w0 = words[k % 8]
+	let w1 = words[k / 8 % 8]
+	let w2 = words[(k * 5 + 3) % 8]
+	let cmp = []string{"<", ">=", "==", "!="}[k % 4]
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Stop { Code int, Message string }\n\ntype Named { Name string, N int }\n\ntype Bad { Why string }\n\n")
+	b.WriteString("func join(a string, b string) string { a + \"-\" + b }\n\n")
+	b.WriteString("func size(s string) int { s.Len() }\n\n")
+	b.WriteString("func name(n Named) string { n.Name }\n\n")
+	b.WriteString("func check(s string) int fails Bad {\n\tif s.Len() > \(k % 5) {\n\t\treturn Bad{Why: s + \"!\"}\n\t}\n\ts.Len()\n}\n\n")
+	b.WriteString("func pick(k int) string {\n\tif k > \(k % 3) {\n\t\treturn \"\(w0)\"\n\t}\n\t\"\(w1)\"\n}\n\n")
+	b.WriteString("func main() fails Stop {\n\tlet a = pick(\(k % 4))\n\tlet j = join(a, \"\(w2)\")\n\tlet n = Named{Name: j + a, N: size(j)}\n\tlet mut v = n.N + name(n).Len() * 3\n")
+	b.WriteString("\tif a \(cmp) \"\(w2)\" {\n\t\tv = v + 100\n\t}\n\tif j < name(n) {\n\t\tv = v + 10\n\t}\n")
+	b.WriteString("\tlet got = check(j) catch {\n\tcase Bad as e:\n\t\te.Why.Len() * 7\n\t}\n\tv = v + got\n")
+	b.WriteString("\treturn Stop{Code: v % 200 + 1, Message: name(n) + \"/\" + j}\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {

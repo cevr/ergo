@@ -30,6 +30,8 @@ let actorH = embed.File[[]byte]("actor.h")
 let actorRtC = embed.File[[]byte]("actor.c")
 let supC = embed.File[[]byte]("sup.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
+let stdC = embed.File[[]byte]("ergo_std.c")
+let profileC = embed.File[[]byte]("ergo_profile.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
@@ -37,7 +39,7 @@ type Source { Name string, Bytes []byte }
 // Freestanding is the runtime that links with no libc: the system layer
 // (direct system calls), the allocator, the memory routines a C compiler
 // may call, reference counting, arenas, output and the defect report's
-// frame walk.
+// frame walk, and std profile's counter tree and regions (ergo_profile.c).
 func Freestanding() []Source {
 	[]Source{
 		Source{Name: "ergo_sys.c", Bytes: sysC},
@@ -47,6 +49,8 @@ func Freestanding() []Source {
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
 		Source{Name: "ergo_frames.c", Bytes: framesC},
+		Source{Name: "ergo_std.c", Bytes: stdC},
+		Source{Name: "ergo_profile.c", Bytes: profileC},
 	}
 }
 

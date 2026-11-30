@@ -1,0 +1,47 @@
+// The native bodies of crc32's Go-bound functions
+// (docs/specs/native-backend/std-externs.md): the IEEE CRC-32 by a
+// 256-entry table, built once. Go's route keeps Go's CLMUL kernel; the
+// law holds the body equal to it.
+
+import go hash/crc32
+
+// ieeeTable is the reflected CRC-32 table of the IEEE polynomial
+// 0xEDB88320.
+let ieeeTable = makeIEEETable()
+
+func makeIEEETable() []uint32 {
+	let mut t = MakeSlice[uint32](256)
+	for i in 0..256 {
+		let mut c = uint32(i)
+		for _ in 0..8 {
+			if (c & uint32(1)) == uint32(1) {
+				c = (c >> uint32(1)) ^ uint32(0xEDB88320)
+			} else {
+				c = c >> uint32(1)
+			}
+		}
+		t = t.Append(c)
+	}
+	t
+}
+
+func updateIEEE(crc uint32, p []byte) uint32 {
+	let mut c = ^crc
+	for b in p {
+		c = ieeeTable[int(byte(c)^b)] ^ (c >> uint32(8))
+	}
+	^c
+}
+
+func checksumBody(data []byte) uint32 { updateIEEE(uint32(0), data) }
+
+// updateBody is Go's crc32.Update for the one table std passes, the IEEE
+// table: tab is not read (a Go program's own table is Stage-0 interop).
+func updateBody(crc uint32, tab mut crc32.Table, p []byte) uint32 { updateIEEE(crc, p) }
+
+// ChecksumAgreesWithGo: the table CRC equals Go's on drawn bytes, the
+// empty text and a running checksum.
+law ChecksumAgreesWithGo(s string, crc uint32) {
+	assert "\(checksumBody(s.Bytes())) \(updateBody(crc, crc32.IEEETable, s.Bytes())) \(checksumBody([]byte{}))" == "\(crc32.ChecksumIEEE(s.Bytes())) \(crc32.Update(crc, crc32.IEEETable, s.Bytes())) \(crc32.ChecksumIEEE([]byte{}))"
+	true
+}
