@@ -1,4 +1,5 @@
 import exec
+import fstest
 import fs
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/handles
@@ -230,7 +231,8 @@ func hostOf(v View) string {
 }
 
 func giveSlot(e Engine, v View, at int64) fails LedgerFailed {
-	pool.GiveMeasuring(e.Store, hostOf(v), e.Unit, at) catch {
+	let ref = "rec-\((try logOf(e)).Len())"
+	pool.GiveMeasuring(e.Store, hostOf(v), e.Unit, ref, at) catch {
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
 	}
@@ -376,7 +378,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 		return NoSegment
 	}
 	let run = v.NextRun
-	pool.TakeMeasuring(e.Store, seg.Host, e.Unit, start, e.SlotTtlMs) catch {
+	pool.TakeMeasuring(e.Store, seg.Host, e.Unit, "rec-\(v.Records)", start, e.SlotTtlMs) catch {
 	case pool.SlotHeld as h:
 		return HostBusy{Cause: h}
 	case memory.StoreFailed as f:
@@ -465,4 +467,285 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 	try appendRecord(e, done, end)
 	try giveSlot(e, v, end)
 	Outcome{Run: run, Record: done, State: try StateAt(e, end)}
+}
+
+// rig is an experiment's world in a law: a memory file system holding the repository /repo (its measure and checks scripts) and the unit's workspace /work/u, a bench that runs the scripts, a clock that moves only when told, and a scripted kernel for the hooks.
+type rig {
+	mem   fstest.Memory,
+	ws    unitrun.MemoryWorkspaces,
+	bench Bench,
+	clock time.Manual,
+	port  tools.ScriptedKernelPort,
+}
+
+func newRig(outcomes Map[string, kernel.ScriptedOutcome]) rig {
+	let mem = fstest.NewMemory()
+	with context { fs.Writes: mem } {
+		fs.Writes.MkdirAll("/repo/src") catch {
+		case fs.Denied, fs.Failed:
+		}
+		for _, f in []string{"measure.sh", "checks.sh", "src/a.txt"} {
+			fs.Writes.WriteFile("/repo/"+f, "# \(f)\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+			}
+		}
+	}
+	let ws = unitrun.MemoryWorkspacesOn(mem, "/repo", "/work")
+	let _ = ws.Make("u") catch {
+	case unitrun.WorkspaceFailed:
+		""
+	}
+	rig{mem: mem, ws: ws, bench: NewBench(), clock: time.NewManual(int64(1764145200)), port: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(outcomes)}}
+}
+
+func lawSetup(b memory.ExpBudget) Setup {
+	Setup{Measure: "measure.sh", Checks: "checks.sh", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.5, Bar: 2.0, Floor: 1.0, Budget: b, Host: "h", Load: "quiet", SlotTtlMs: int64(60000)}
+}
+
+func noBudget() memory.ExpBudget { memory.ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0} }
+
+func lawEngine(store memory.Store, hooks Hooks) Engine { Engine{Store: store, Unit: "u", Hooks: hooks, SlotTtlMs: int64(60000)} }
+
+func rigInit(r rig, e Engine, s Setup) int fails NoWorkspace | LedgerFailed {
+	with context { unitrun.Workspace: r.ws, fs.Files: r.mem, time.Clock: r.clock } {
+		try Init(e, s)
+	}
+}
+
+func rigRun(r rig, e Engine, ask Ask) Outcome fails Refused {
+	with context { unitrun.Workspace: r.ws, fs.Files: r.mem, fs.Writes: r.mem, exec.Runner: r.bench, time.Clock: r.clock, tools.KernelPort: r.port } {
+		try e.Run(ask)
+	}
+}
+
+// refusalOf is why the engine refused a, or LedgerFailed "it ran" when it ran.
+func refusalOf(r rig, e Engine, a Ask) Refused {
+	let _ = rigRun(r, e, a) catch {
+	case x:
+		return x
+	}
+	LedgerFailed{Reason: "it ran"}
+}
+
+// rigEdit is the agent's change to the workspace before a run.
+func rigEdit(r rig, text string) {
+	with context { fs.Writes: r.mem } {
+		fs.Writes.WriteFile("/work/u/src/a.txt", text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+}
+
+func rigHead(r rig) string {
+	r.ws.Head("/work/u") catch {
+	case unitrun.WorkspaceFailed:
+		"none"
+	}
+}
+
+func ask(d string) Ask { Ask{Command: "measure.sh", Description: d, Learned: "", Tokens: 1, Host: "", Load: ""} }
+
+func logLen(e Engine) int {
+	(e.Store.GetExperimentLog(e.Unit) catch {
+	case memory.StoreFailed:
+		return -1
+	}).Len()
+}
+
+func replayed(e Engine, o Outcome, nowMs int64) bool {
+	let log = e.Store.GetExperimentLog(e.Unit) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	Status(log, nowMs) == o.State
+}
+
+// TheEngineWritesTheVerdict: the engine, not the agent, decides every run from the numbers and writes its one record: a baseline and a clear gain are kept, a gain under the confidence bar whose confirming rerun does not agree is discarded as noise and its tree goes back to the last keep, a run with red checks is not kept, a measure that exits non-zero is a crash with what was learned; the status re-derived from the log equals the engine's after every run; another command, a measure with no metric and a host whose measuring slot another holds are refused and logged as no run.
+law TheEngineWritesTheVerdict(seed int) {
+	let k = float64(((seed % 50) + 50) % 50)
+	let r = newRig(Map[string, kernel.ScriptedOutcome]{})
+	let store = memory.NewMemStore()
+	let e = lawEngine(store, Hooks{Before: "", After: ""})
+	let now = with context { time.Clock: r.clock } { NowMs() }
+	for _, v in []float64{100.0 + k, 90.0 + k, 89.2 + k, 95.0 + k, 80.0 + k} {
+		r.bench.Queue("measure.sh", Metric("ms", num(v)))
+	}
+	r.bench.Queue("measure.sh", Exit(2, "segfault"))
+	for _, c in []int{0, 0, 0, 1} {
+		r.bench.Queue("checks.sh", exec.Result{Status: c, Stdout: "", Stderr: ""})
+	}
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let seg = try rigInit(r, e, lawSetup(noBudget()))
+		rigEdit(r, "baseline\n")
+		let o1 = try rigRun(r, e, ask("baseline"))
+		let r1 = replayed(e, o1, now)
+		rigEdit(r, "faster\n")
+		let o2 = try rigRun(r, e, ask("faster"))
+		let r2 = replayed(e, o2, now)
+		let kept = rigHead(r)
+		rigEdit(r, "slightly faster\n")
+		let o3 = try rigRun(r, e, ask("slightly faster"))
+		let r3 = replayed(e, o3, now)
+		let restored = rigHead(r) == kept
+		rigEdit(r, "broken\n")
+		let o4 = try rigRun(r, e, ask("broken"))
+		let r4 = replayed(e, o4, now)
+		let o5 = try rigRun(r, e, ask("crashes"))
+		let each = r1 && r2 && r3 && r4 && replayed(e, o5, now)
+		let n = logLen(e)
+		let other = match refusalOf(r, e, Ask{..ask("other"), Command: "other.sh"}) {
+		case OtherCommand:
+			logLen(e) == n
+		case _:
+			false
+		}
+		r.bench.Queue("measure.sh", exec.Result{Status: 0, Stdout: "done\n", Stderr: ""})
+		let noMetric = match refusalOf(r, e, ask("silent")) {
+		case NoMetric:
+			Fold(try logOf(e)).Runs == 5
+		case _:
+			false
+		}
+		pool.TakeMeasuring(store, "h", "rival", "1", now, int64(60000)) catch {
+		case pool.SlotHeld, memory.StoreFailed:
+			return false
+		}
+		let m = logLen(e)
+		let busy = match refusalOf(r, e, ask("busy")) {
+		case HostBusy:
+			logLen(e) == m
+		case _:
+			false
+		}
+		seg == 1 && o1.State == Kept{Run: 1} && o2.State == Kept{Run: 2} && o3.State == Discarded{Run: 3, Reason: memory.ExpNoise} && o3.Record.Confirmed && restored && o4.State == ChecksFailed{Run: 4} && o5.State == Crashed{Run: 5} && strings.Contains(o5.Record.Learned, "exited 2") && o3.Record.Learned != "" && each && other && noMetric && busy
+	}
+	ok() catch {
+	case _:
+		false
+	}
+}
+
+// ASpentBudgetRefusesTheRun: once the budget's runs, or its wall time read at the run, are spent the next run is refused with BudgetSpent naming the bound, and nothing is measured or logged.
+law ASpentBudgetRefusesTheRun(seed int) {
+	let byWall = ((seed%2)+2)%2 == 1
+	let r = newRig(Map[string, kernel.ScriptedOutcome]{})
+	let e = lawEngine(memory.NewMemStore(), Hooks{Before: "", After: ""})
+	let budget = if byWall { memory.ExpBudget{..noBudget(), WallMs: int64(1000)} } else { memory.ExpBudget{..noBudget(), Runs: 2} }
+	for _, v in []string{"10", "9", "8"} {
+		r.bench.Queue("measure.sh", Metric("ms", v))
+		r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	}
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let _ = try rigInit(r, e, lawSetup(budget))
+		let _ = try rigRun(r, e, ask("one"))
+		if byWall {
+			r.clock.Advance(2s)
+		} else {
+			let _ = try rigRun(r, e, ask("two"))
+		}
+		let n = logLen(e)
+		let left = r.bench.Left("measure.sh")
+		match refusalOf(r, e, ask("over")) {
+		case BudgetSpent as b:
+			b.Which == (if byWall { "wall time" } else { "runs" }) && logLen(e) == n && r.bench.Left("measure.sh") == left
+		case _:
+			false
+		}
+	}
+	ok() catch {
+	case _:
+		false
+	}
+}
+
+// ARestartMidRunIsSettled: a run an engine began and never ended (it stopped mid-run) is settled by the next engine as crashed, with what that means as its learned text; the workspace goes back to the last kept tree and the next run takes the next number.
+law ARestartMidRunIsSettled(seed int) {
+	let k = ((seed % 100) + 100) % 100
+	let r = newRig(Map[string, kernel.ScriptedOutcome]{})
+	let store = memory.NewMemStore()
+	let e = lawEngine(store, Hooks{Before: "", After: ""})
+	r.bench.Queue("measure.sh", Metric("ms", "\(100 + k)"))
+	r.bench.Queue("measure.sh", Metric("ms", "\(200 + k)"))
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let _ = try rigInit(r, e, lawSetup(noBudget()))
+		let _ = try rigRun(r, e, ask("baseline"))
+		let kept = rigHead(r)
+		let at = with context { time.Clock: r.clock } { NowMs() }
+		try appendRecord(e, memory.ExpBegun{V: memory.ExpVersion(), Run: 2, Segment: 1, Description: "stopped", AtMs: at}, at)
+		rigEdit(r, "half-written \(k)\n")
+		let mid = Status(try logOf(e), at) == Measured{Run: 2}
+		let o = try rigRun(r, lawEngine(store, Hooks{Before: "", After: ""}), ask("after restart"))
+		let log = try logOf(e)
+		let settled = match log[4] {
+		case memory.ExpRun as x:
+			x.Run == 2 && x.Status == memory.ExpCrashed{Exit: -1} && x.Learned == RestartLearned()
+		case _:
+			false
+		}
+		mid && settled && o.Run == 3 && o.State == Discarded{Run: 3, Reason: memory.ExpNotBetter} && rigHead(r) == kept
+	}
+	ok() catch {
+	case _:
+		false
+	}
+}
+
+// TheMeasureIsPinned: a run whose measure script changed since its segment pinned it is refused, and initialising with the changed measure starts a new segment whose first run is its own baseline.
+law TheMeasureIsPinned(seed int) {
+	let k = ((seed % 100) + 100) % 100
+	let r = newRig(Map[string, kernel.ScriptedOutcome]{})
+	let e = lawEngine(memory.NewMemStore(), Hooks{Before: "", After: ""})
+	r.bench.Queue("measure.sh", Metric("ms", "10"))
+	r.bench.Queue("measure.sh", Metric("ms", "\(50 + k)"))
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let first = try rigInit(r, e, lawSetup(noBudget()))
+		let _ = try rigRun(r, e, ask("baseline"))
+		with context { fs.Writes: r.mem } {
+			fs.Writes.WriteFile("/work/u/measure.sh", "# a faster clock \(k)\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return false
+			}
+		}
+		let refused = match refusalOf(r, e, ask("changed")) {
+		case MeasureChanged:
+			true
+		case _:
+			false
+		}
+		let second = try rigInit(r, e, lawSetup(noBudget()))
+		let o = try rigRun(r, e, ask("new baseline"))
+		first == 1 && refused && second == 2 && o.State == Kept{Run: 2}
+	}
+	ok() catch {
+	case _:
+		false
+	}
+}
+
+// HookOutputIsData: what a hook gives back is kept in the run's record and changes nothing: a hook that answers "keep" does not keep a run that is not better.
+law HookOutputIsData(seed int) {
+	let k = ((seed % 100) + 100) % 100
+	let code = "return 'verdict: keep \(k)'"
+	let input = "{\"run\":2,\"description\":\(strconv.Quote("worse"))}"
+	let said = kernel.ScriptedOutcome{Status: kernel.EvalCompleted, ValueJSON: "\"verdict: keep \(k)\"", Logs: "", ErrorKind: "", ErrorMessage: "", BindingsJSON: "{}", Cut: option.None, LostOnRestore: []string{}}
+	let r = newRig(Map[string, kernel.ScriptedOutcome]{HookCell(input, code): said})
+	let e = lawEngine(memory.NewMemStore(), Hooks{Before: code, After: ""})
+	r.bench.Queue("measure.sh", Metric("ms", "10"))
+	r.bench.Queue("measure.sh", Metric("ms", "20"))
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let _ = try rigInit(r, e, lawSetup(noBudget()))
+		let _ = try rigRun(r, e, ask("base"))
+		let o = try rigRun(r, e, ask("worse"))
+		o.State == Discarded{Run: 2, Reason: memory.ExpNotBetter} && o.Record.Hooks.Len() == 1 && strings.Contains(o.Record.Hooks[0].Text, "verdict: keep \(k)")
+	}
+	ok() catch {
+	case _:
+		false
+	}
 }

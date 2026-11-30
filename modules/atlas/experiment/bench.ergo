@@ -1,0 +1,69 @@
+import exec
+import option
+import sync
+
+// Bench is a Runner for laws and drills that runs nothing: each run of a script (the command's first argument) gives that script's next queued result, and a script with none left exits 127.
+type Bench {
+	queued sync.Ref[Map[string, []exec.Result]],
+	ran    sync.Ref[int],
+} implements exec.Runner
+
+// NewBench is a bench with no result queued.
+func NewBench() Bench { Bench{queued: sync.NewRef(Map[string, []exec.Result]{}), ran: sync.NewRef(0)} }
+
+// Queue adds r as script's next result after those already queued.
+func Queue(b Bench, script string, r exec.Result) {
+	b.queued.Update(func(m Map[string, []exec.Result]) Map[string, []exec.Result] {
+		let have = match m.Get(script) {
+		case option.Some[[]exec.Result] as x:
+			x.Value
+		case option.None:
+			[]exec.Result{}
+		}
+		m.Put(script, have.Append(r))
+	})
+}
+
+// Metric is a measure's result that prints value as the metric name.
+func Metric(name string, value string) exec.Result { exec.Result{Status: 0, Stdout: "warming up\nMETRIC \(name)=\(value)\n", Stderr: ""} }
+
+// Exit is a script's result that exits with status and says why on its standard error.
+func Exit(status int, why string) exec.Result { exec.Result{Status: status, Stdout: "", Stderr: why} }
+
+// Ran is how many scripts the bench has run.
+func Ran(b Bench) int { b.ran.Get() }
+
+// Left is how many results are still queued for script.
+func Left(b Bench, script string) int {
+	match b.queued.Get().Get(script) {
+	case option.Some[[]exec.Result] as x:
+		x.Value.Len()
+	case option.None:
+		0
+	}
+}
+
+func scriptOf(c exec.Command) string { if c.Args.Len() > 0 { c.Args[0] } else { c.Name } }
+
+func Run(b Bench, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
+	let key = scriptOf(c)
+	b.ran.Update(func(n int) int { n + 1 })
+	let none = Exit(127, "\(key): nothing queued")
+	sync.Modify(b.queued, func(m Map[string, []exec.Result]) (exec.Result, Map[string, []exec.Result]) {
+		match m.Get(key) {
+		case option.Some[[]exec.Result] as x:
+			if x.Value.Len() == 0 {
+				return (none, m)
+			}
+			(x.Value[0], m.Put(key, x.Value.Slice(1, x.Value.Len())))
+		case option.None:
+			(none, m)
+		}
+	})
+}
+
+func Start(b Bench, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {
+	exec.Ended(try b.Run(c), s)
+}
+
+func Env(_ Bench) Map[string, string] { Map[string, string]{} }

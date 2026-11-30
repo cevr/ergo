@@ -7,9 +7,9 @@ type SlotHeld {
 	Reason string,
 }
 
-// TakeMeasuring takes host's one measuring slot for holder until atMs+ttlMs, or renews it: SlotHeld while another holder's slot has not run out. A holder that stopped frees the slot when its time passes (read at the next taker's call, never by waiting) or by taking it again under its name after a restart.
-func TakeMeasuring(store memory.Store, host string, holder string, atMs int64, ttlMs int64) fails SlotHeld | memory.StoreFailed {
-	let env = memory.Envelope{ID: memory.CommandID("measure-take-\(host)-\(holder)-\(atMs)"), Actor: holder, AtMs: atMs, LeaseFence: option.None, Command: memory.CmdTakeMeasureSlot{Host: host, Holder: holder, TtlMs: ttlMs}}
+// TakeMeasuring takes host's one measuring slot for holder until atMs+ttlMs, or renews it (ref names this take among the holder's: the ledger reads a command id twice as one command, so two takes in one millisecond need two refs): SlotHeld while another holder's slot has not run out. A holder that stopped frees the slot when its time passes (read at the next taker's call, never by waiting) or by taking it again under its name after a restart.
+func TakeMeasuring(store memory.Store, host string, holder string, ref string, atMs int64, ttlMs int64) fails SlotHeld | memory.StoreFailed {
+	let env = memory.Envelope{ID: memory.CommandID("measure-take-\(host)-\(holder)-\(ref)-\(atMs)"), Actor: holder, AtMs: atMs, LeaseFence: option.None, Command: memory.CmdTakeMeasureSlot{Host: host, Holder: holder, TtlMs: ttlMs}}
 	let _ = store.Execute(env) catch {
 	case memory.InvalidTransition as t:
 		return SlotHeld{Host: host, Reason: t.From}
@@ -22,9 +22,9 @@ func TakeMeasuring(store memory.Store, host string, holder string, atMs int64, t
 	}
 }
 
-// GiveMeasuring gives back holder's measuring slot of host; a slot holder does not hold stays as it is.
-func GiveMeasuring(store memory.Store, host string, holder string, atMs int64) fails memory.StoreFailed {
-	let env = memory.Envelope{ID: memory.CommandID("measure-give-\(host)-\(holder)-\(atMs)"), Actor: holder, AtMs: atMs, LeaseFence: option.None, Command: memory.CmdGiveMeasureSlot{Host: host, Holder: holder}}
+// GiveMeasuring gives back holder's measuring slot of host (ref as TakeMeasuring's); a slot holder does not hold stays as it is.
+func GiveMeasuring(store memory.Store, host string, holder string, ref string, atMs int64) fails memory.StoreFailed {
+	let env = memory.Envelope{ID: memory.CommandID("measure-give-\(host)-\(holder)-\(ref)-\(atMs)"), Actor: holder, AtMs: atMs, LeaseFence: option.None, Command: memory.CmdGiveMeasureSlot{Host: host, Holder: holder}}
 	let _ = store.Execute(env) catch {
 	case memory.StoreFailed as f:
 		return f
@@ -33,15 +33,17 @@ func GiveMeasuring(store memory.Store, host string, holder string, atMs int64) f
 	}
 }
 
-func takes(store memory.Store, host string, holder string, atMs int64, ttlMs int64) bool {
-	TakeMeasuring(store, host, holder, atMs, ttlMs) catch {
+func takes(store memory.Store, host string, holder string, atMs int64, ttlMs int64) bool { takesAs(store, host, holder, "\(atMs)", atMs, ttlMs) }
+
+func takesAs(store memory.Store, host string, holder string, ref string, atMs int64, ttlMs int64) bool {
+	TakeMeasuring(store, host, holder, ref, atMs, ttlMs) catch {
 	case SlotHeld, memory.StoreFailed:
 		return false
 	}
 	true
 }
 
-// OneMeasuringRunPerHost: while one holder has a host's measuring slot no other holder takes it (another host's slot is free), its holder renews it, a slot given back goes to the next taker, and a holder that stopped without giving it back loses it once its time has passed.
+// OneMeasuringRunPerHost: while one holder has a host's measuring slot no other holder takes it (another host's slot is free), its holder renews it, a slot given back goes to the next taker, and a holder that stopped without giving it back loses it once its time has passed; a give and a take in one millisecond are two commands, never one read twice.
 law OneMeasuringRunPerHost(ttl int) {
 	let t = int64(1 + ((ttl%50)+50)%50)
 	let store = memory.NewMemStore()
@@ -49,12 +51,19 @@ law OneMeasuringRunPerHost(ttl int) {
 	let b = takes(store, "h1", "b", int64(0), t)
 	let other = takes(store, "h2", "b", int64(0), t)
 	let renew = takes(store, "h1", "a", int64(1), t)
-	GiveMeasuring(store, "h1", "a", int64(2)) catch {
+	GiveMeasuring(store, "h1", "a", "g", int64(2)) catch {
 	case memory.StoreFailed:
 		return false
 	}
 	let afterGive = takes(store, "h1", "b", int64(3), t)
 	let whileB = takes(store, "h1", "c", int64(3)+t-int64(1), t)
 	let afterLapse = takes(store, "h1", "c", int64(3)+t, t)
-	a && !b && other && renew && afterGive && !whileB && afterLapse
+	let at = int64(3) + t
+	GiveMeasuring(store, "h1", "c", "g2", at) catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let sameMs = takesAs(store, "h1", "d", "1", at, t)
+	let backSameMs = takesAs(store, "h1", "c", "2", at, t)
+	a && !b && other && renew && afterGive && !whileB && afterLapse && sameMs && !backSameMs
 }
