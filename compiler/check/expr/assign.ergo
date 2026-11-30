@@ -200,6 +200,7 @@ func resolveRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[typ
 				}
 			}
 		}
+		return depRole(s, k, u)
 	}
 	option.None
 }
@@ -2336,6 +2337,8 @@ func checkExprExpect(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.No
 		let msg = assignRefusal(s, k, *t, x, want, got)
 		if msg != "" {
 			misfit(k, t, x, x, msg)
+		} else {
+			noteConv(s, k, t, x, want, got)
 		}
 	case option.None:
 	}
@@ -2972,7 +2975,11 @@ func fnConstraintsOf(s mut store.Store, k Pkg, t Typer, f Fn) []paramCons {
 	[]paramCons{}
 }
 
-func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], x dense.ID[syntax.Node], f Fn, targs []dense.ID[store.TKey]) {
+// checkCallConstraints reports each type argument of the call callNode of
+// the generic f that does not satisfy its constraint: at the call, or at
+// its callee fun when fun writes the type arguments, (Max[Card])(a, b)
+// (call.go callGeneric and instantiateValue).
+func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], fun dense.ID[syntax.Node], f Fn, targs []dense.ID[store.TKey]) {
 	let fcons = fnConstraintsOf(s, k, *t, f)
 	if fcons.Len() == 0 {
 		return
@@ -3002,7 +3009,7 @@ func checkCallConstraints(s mut store.Store, k Pkg, t mut Typer, callNode dense.
 		if why != "" {
 			let argTxt = typePrint(*s, k, *t, targs[i])
 			let suffix = if strings.HasSuffix(why, "(types.md, Generics 2)") { why } else { "\(why) (types.md, Generics 2)" }
-			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "\(argTxt) does not satisfy the constraint \(req.text) of \(fName)'s \(f.Params[i]): \(suffix)"})
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: if syntax.KindOf(tree(k, t.file), fun) == syntax.KIndexExpr { fun } else { callNode }, Code: "S108", Message: "\(argTxt) does not satisfy the constraint \(req.text) of \(fName)'s \(f.Params[i]): \(suffix)"})
 			markBadNode(k, t, callNode, uint8(2))
 			return
 		}

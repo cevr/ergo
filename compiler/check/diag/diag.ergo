@@ -40,6 +40,49 @@ func Before(a Diag, b Diag) int {
 // Sorted is ds in the Go checker's order.
 func Sorted(ds []Diag) []Diag { slices.SortStableFunc(ds, Before) }
 
+// FirstLine is the length of a span of n bytes at at in p as the Go
+// checker reports it (check.go report): a span stays on its first line,
+// cut before a comment that ends that line and before the blanks in front
+// of it, so `keep(1) {` is underlined where the call's block opens; and it
+// ends at the start of a rune.
+func FirstLine(p syntax.Parsed, at int, n int) int {
+	let src = syntax.SourceOf(p)
+	if at < 0 || at > src.Len() {
+		return n
+	}
+	let mut m = if n > 0 { n } else { 0 }
+	let mut nl = -1
+	for i in at..at+m {
+		if i >= src.Len() {
+			break
+		}
+		if src[i] == '\n' {
+			nl = i - at
+			break
+		}
+	}
+	if nl >= 0 {
+		m = nl
+		let c = syntax.CommentsOf(p)
+		for i in 0..syntax.NumComments(c) {
+			let cs = syntax.CommentStart(c, syntax.CommentAt(c, i))
+			if cs > at {
+				if cs < at+m {
+					m = cs - at
+				}
+				break
+			}
+		}
+		for m > 0 && (src[at+m-1] == ' ' || src[at+m-1] == '\t') {
+			m = m - 1
+		}
+	}
+	for m > 0 && at+m < src.Len() && (src[at+m]&0xC0) == 0x80 {
+		m = m + 1
+	}
+	m
+}
+
 // textAt is the text of the one-token row id.
 func textAt(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 	let j = syntax.TokStartingAt(p, syntax.NodePos(p, id))

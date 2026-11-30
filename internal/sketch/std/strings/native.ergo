@@ -1,0 +1,901 @@
+// The native bodies of strings' Go-bound functions
+// (docs/specs/native-backend/std-externs.md): Ergo over byte reads,
+// Slice and the utf8 decoder. The Go route keeps Go's strings (its
+// assembly kernels among them); the native route links these through
+// std's native.externs, and each law holds a body equal to its Go
+// binding on the Go route, invalid UTF-8 included.
+
+import bits
+import go strings
+import utf8
+
+let runeError rune = rune(65533)
+
+func hasPrefix(s string, p string) bool { s.Len() >= p.Len() && s.Slice(0, p.Len()) == p }
+
+func hasSuffix(s string, x string) bool { s.Len() >= x.Len() && s.Slice(s.Len()-x.Len(), s.Len()) == x }
+
+func trimPrefix(s string, p string) string {
+	if hasPrefix(s, p) {
+		return s.Slice(p.Len(), s.Len())
+	}
+	s
+}
+
+func trimSuffix(s string, x string) string {
+	if hasSuffix(s, x) {
+		return s.Slice(0, s.Len()-x.Len())
+	}
+	s
+}
+
+// lsb and msb are the low and high bit of each byte of a word, the
+// constants of the word-at-a-time (SWAR) search.
+let lsb uint64 = 0x0101010101010101
+
+let msb uint64 = 0x8080808080808080
+
+// load64 is the eight bytes of s from i as one little-endian word; the
+// Go backend combines the eight loads into one.
+func load64(s string, i int) uint64 {
+	let b = s.Slice(i, i+8)
+	uint64(b[0]) | uint64(b[1])<<uint64(8) | uint64(b[2])<<uint64(16) | uint64(b[3])<<uint64(24) | uint64(b[4])<<uint64(32) | uint64(b[5])<<uint64(40) | uint64(b[6])<<uint64(48) | uint64(b[7])<<uint64(56)
+}
+
+// zeroByte has the high bit set of the lowest zero byte of x (and maybe
+// of bytes above it), and is 0 when x has no zero byte.
+func zeroByte(x uint64) uint64 { (x - lsb) & ^x & msb }
+
+// indexByteFrom is the first c in s at or after from, or -1, a word at a
+// time (SWAR): eight bytes per compare, the lowest marked byte the first c.
+func indexByteFrom(s string, c byte, from int) int {
+	let n = s.Len()
+	let pat = uint64(c) * lsb
+	let mut i = from
+	for i+8 <= n {
+		let t = zeroByte(load64(s, i) ^ pat)
+		if t != uint64(0) {
+			return i + bits.TrailingZeros64(t)>>3
+		}
+		i = i + 8
+	}
+	if i < n {
+		return indexByteTail(s, c, pat, from, i)
+	}
+	-1
+}
+
+// indexByteTail searches the last n-i (fewer than 8) bytes of s for c.
+// When a whole word before them was searched (from <= n-8), it loads the
+// last word, overlapping searched bytes: they hold no c, so no borrow
+// reaches past them, and a mask drops their bits.
+func indexByteTail(s string, c byte, pat uint64, from int, i0 int) int {
+	let n = s.Len()
+	if n-8 >= from {
+		let t = zeroByte(load64(s, n-8)^pat) & (^uint64(0) << uint64(8*(i0-(n-8))))
+		if t != uint64(0) {
+			return n - 8 + bits.TrailingZeros64(t)>>3
+		}
+		return -1
+	}
+	let mut i = i0
+	for i < n {
+		if s[i] == c {
+			return i
+		}
+		i = i + 1
+	}
+	-1
+}
+
+func indexByte(s string, c byte) int { indexByteFrom(s, c, 0) }
+
+// index is Go's Index through find substring, the one search primitive of
+// the native runtime (ergo_find_substring; Go's assembly on the Go route):
+// no word loop in Ergo matches the vector compare of a short text.
+// wordIndex is its Ergo reference, which WordSearchAgreesWithGo holds it
+// (and the primitive) to.
+func index(s string, sub string) int { Index(s, sub) }
+
+// indexFrom is the first sub in s at or after from, or -1.
+func indexFrom(s string, sub string, from int) int {
+	let j = Index(s.Slice(from, s.Len()), sub)
+	if j < 0 {
+		return -1
+	}
+	j + from
+}
+
+// wordIndex is the first sub in s: a word-at-a-time scan for sub's first
+// byte, then a compare of the rest.
+func wordIndex(s string, sub string) int {
+	let n = sub.Len()
+	if n == 0 {
+		return 0
+	}
+	if n == 1 {
+		return indexByteFrom(s, sub[0], 0)
+	}
+	let last = s.Len() - n
+	let c = sub[0]
+	let mut i = 0
+	for i <= last {
+		let j = indexByteFrom(s, c, i)
+		if j < 0 || j > last {
+			return -1
+		}
+		if s.Slice(j, j+n) == sub {
+			return j
+		}
+		i = j + 1
+	}
+	-1
+}
+
+func lastIndex(s string, sub string) int {
+	let n = sub.Len()
+	let mut i = s.Len() - n
+	for i >= 0 {
+		if s.Slice(i, i+n) == sub {
+			return i
+		}
+		i = i - 1
+	}
+	-1
+}
+
+func contains(s string, sub string) bool { index(s, sub) >= 0 }
+
+// indexRune is Go's IndexRune: U+FFFD also finds an invalid byte, and a
+// rune that is not valid is never found.
+func indexRune(s string, r rune) int {
+	if r >= rune(0) && r < rune(0x80) {
+		return indexByte(s, byte(r))
+	}
+	if r == runeError {
+		let mut i = 0
+		for i < s.Len() {
+			let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+			if d.Rune == runeError {
+				return i
+			}
+			i = i + d.Size
+		}
+		return -1
+	}
+	if !utf8.ValidRune(r) {
+		return -1
+	}
+	index(s, r.RuneText())
+}
+
+func containsRune(s string, r rune) bool { indexRune(s, r) >= 0 }
+
+// decodeLast is the last rune of s[:end] and its size, as Go's
+// DecodeLastRuneInString: (U+FFFD, 1) when the bytes before end end no
+// valid sequence.
+func decodeLast(s string, end int) utf8.Decoded {
+	if end == 0 {
+		return utf8.Decoded{Rune: runeError, Size: 0}
+	}
+	let c = s[end-1]
+	if c < byte(0x80) {
+		return utf8.Decoded{Rune: rune(c), Size: 1}
+	}
+	let mut start = end - 1
+	let lim = end - 4
+	for start >= lim && start >= 0 && (s[start]&byte(0xC0)) == byte(0x80) {
+		start = start - 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	let d = utf8.DecodeRuneInString(s.Slice(start, end))
+	if start+d.Size != end {
+		return utf8.Decoded{Rune: runeError, Size: 1}
+	}
+	d
+}
+
+func indexAny(s string, chars string) int {
+	if chars == "" {
+		return -1
+	}
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if indexRune(chars, d.Rune) >= 0 {
+			return i
+		}
+		i = i + d.Size
+	}
+	-1
+}
+
+func lastIndexAny(s string, chars string) int {
+	if chars == "" {
+		return -1
+	}
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		i = i - d.Size
+		if indexRune(chars, d.Rune) >= 0 {
+			return i
+		}
+	}
+	-1
+}
+
+// count is Go's Count through count substring, a runtime primitive
+// (ergo_std_count_substring; Go's assembly, a vector compare and a
+// population count, on the Go route). wordCount is its Ergo reference,
+// which WordSearchAgreesWithGo holds it (and the primitive) to.
+func count(s string, sub string) int { strings.Count(s, sub) }
+
+// wordCount is the number of non-overlapping sub in s: the runes plus one
+// for an empty sub, a word-at-a-time count for one byte, else Index
+// repeated past each match.
+func wordCount(s string, sub string) int {
+	if sub.Len() == 0 {
+		return utf8.RuneCount(s) + 1
+	}
+	if sub.Len() == 1 {
+		return countByte(s, sub[0])
+	}
+	let mut n = 0
+	let mut rest = s
+	for {
+		let i = index(rest, sub)
+		if i < 0 {
+			return n
+		}
+		n = n + 1
+		rest = rest.Slice(i+sub.Len(), rest.Len())
+	}
+	n
+}
+
+// explode is s split after each UTF-8 sequence (an invalid byte is one
+// part), at most n parts when n > 0, the last the rest of s.
+func explode(s string, n0 int) []string {
+	let l = utf8.RuneCount(s)
+	let n = if n0 < 0 || n0 > l { l } else { n0 }
+	let mut out = MakeSlice[string](n)
+	let mut rest = s
+	for out.Len() < n-1 {
+		let d = utf8.DecodeRuneInString(rest)
+		out = out.Append(rest.Slice(0, d.Size))
+		rest = rest.Slice(d.Size, rest.Len())
+	}
+	if n > 0 {
+		out = out.Append(rest)
+	}
+	out
+}
+
+// splitN is Go's genSplit with no separator kept: at most n parts (all
+// when n < 0); n == 0 is no parts.
+func splitN(s string, sep string, n0 int) []string {
+	if n0 == 0 {
+		return []string{}
+	}
+	if sep == "" {
+		return explode(s, n0)
+	}
+	let mut n = n0
+	if n < 0 {
+		n = count(s, sep) + 1
+	}
+	if n > s.Len()+1 {
+		n = s.Len() + 1
+	}
+	let mut out = MakeSlice[string](n)
+	if sep.Len() == 1 {
+		// One byte: search s from each piece's start, no reslice.
+		let mut start = 0
+		for out.Len() < n-1 {
+			let m = indexByteFrom(s, sep[0], start)
+			if m < 0 {
+				break
+			}
+			out = out.Append(s.Slice(start, m))
+			start = m + 1
+		}
+		return out.Append(s.Slice(start, s.Len()))
+	}
+	let mut rest = s
+	for out.Len() < n-1 {
+		let m = index(rest, sep)
+		if m < 0 {
+			break
+		}
+		out = out.Append(rest.Slice(0, m))
+		rest = rest.Slice(m+sep.Len(), rest.Len())
+	}
+	out.Append(rest)
+}
+
+func split(s string, sep string) []string { splitN(s, sep, -1) }
+
+// fields is the runs of s between white space runes, an invalid byte
+// being U+FFFD, which is not space.
+func fields(s string) []string {
+	let mut out = MakeSlice[string](0)
+	let mut start = -1
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if utf8.IsSpace(d.Rune) {
+			if start >= 0 {
+				out = out.Append(s.Slice(start, i))
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+		i = i + d.Size
+	}
+	if start >= 0 {
+		out = out.Append(s.Slice(start, s.Len()))
+	}
+	out
+}
+
+// trimRunes is s without its leading (left) and trailing (right) runes
+// that cut accepts.
+func trimLeftWith(s string, cut func(r rune) bool) string {
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if !cut(d.Rune) {
+			return s.Slice(i, s.Len())
+		}
+		i = i + d.Size
+	}
+	""
+}
+
+func trimRightWith(s string, cut func(r rune) bool) string {
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		if !cut(d.Rune) {
+			return s.Slice(0, i)
+		}
+		i = i - d.Size
+	}
+	""
+}
+
+// asciiSpace reports whether the ASCII byte c is white space: one compare
+// and a bit of a mask (space, \t, \n, \v, \f and \r), as Go's table does.
+func asciiSpace(c byte) bool { c <= ' ' && (uint64(0x100003E00)>>uint64(c))&uint64(1) != uint64(0) }
+
+// trimSpace is Go's TrimSpace: ASCII space by bytes from each end, the
+// rune path once a byte past ASCII is met.
+func trimSpace(s string) string {
+	let n = s.Len()
+	let mut i = 0
+	for i < n {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return trimRightSpace(trimLeftSpace(s.Slice(i, n)))
+		}
+		if !asciiSpace(c) {
+			break
+		}
+		i = i + 1
+	}
+	let t = s.Slice(i, n)
+	let mut j = t.Len()
+	for j > 0 {
+		let c = t[j-1]
+		if c >= byte(0x80) {
+			return trimRightSpace(t.Slice(0, j))
+		}
+		if !asciiSpace(c) {
+			break
+		}
+		j = j - 1
+	}
+	t.Slice(0, j)
+}
+
+// asciiOnly reports whether every byte of s is below 0x80.
+func asciiOnly(s string) bool {
+	for i in 0..s.Len() {
+		if s[i] >= byte(0x80) {
+			return false
+		}
+	}
+	true
+}
+
+// trimLeft is Go's TrimLeft: an ASCII cutset trims bytes, any other
+// cutset runes, U+FFFD and an invalid byte in it trimming invalid bytes.
+func trimLeft(s string, cutset string) string {
+	if s == "" || cutset == "" {
+		return s
+	}
+	if asciiOnly(cutset) {
+		let mut i = 0
+		for i < s.Len() && indexByte(cutset, s[i]) >= 0 {
+			i = i + 1
+		}
+		return s.Slice(i, s.Len())
+	}
+	trimLeftWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+}
+
+func trimRight(s string, cutset string) string {
+	if s == "" || cutset == "" {
+		return s
+	}
+	if asciiOnly(cutset) {
+		let mut i = s.Len()
+		for i > 0 && indexByte(cutset, s[i-1]) >= 0 {
+			i = i - 1
+		}
+		return s.Slice(0, i)
+	}
+	trimRightWith(s, func(r rune) bool { indexRune(cutset, r) >= 0 })
+}
+
+// replaceAll is Go's Replace with n = -1: an empty old matches at the
+// start and after each UTF-8 sequence.
+func replaceAll(s string, old string, repl string) string {
+	if old == repl {
+		return s
+	}
+	let m = count(s, old)
+	if m == 0 {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len() + m*(repl.Len()-old.Len()))
+	let mut start = 0
+	for i in 0..m {
+		let mut j = start
+		if old.Len() == 0 {
+			if i > 0 {
+				j = j + utf8.DecodeRuneInString(s.Slice(start, s.Len())).Size
+			}
+		} else {
+			j = j + index(s.Slice(start, s.Len()), old)
+		}
+		b = b.AppendString(s.Slice(start, j)).AppendString(repl)
+		start = j + old.Len()
+	}
+	b.AppendString(s.Slice(start, s.Len())).Text()
+}
+
+// repeat is n copies of s; a negative n is a defect, as in Go.
+func repeat(s string, n int) string {
+	if n < 0 {
+		Unreachable("strings: negative Repeat count")
+	}
+	let mut b = MakeSlice[byte](s.Len() * n)
+	for _ in 0..n {
+		b = b.AppendString(s)
+	}
+	b.Text()
+}
+
+func compare(a string, b string) int {
+	if a == b {
+		return 0
+	}
+	if a < b {
+		return -1
+	}
+	1
+}
+
+// toValidUTF8 is Go's ToValidUTF8: each run of invalid bytes becomes one
+// replacement.
+func toValidUTF8(s string, replacement string) string {
+	let mut b = MakeSlice[byte](s.Len())
+	let mut invalid = false
+	let mut i = 0
+	for i < s.Len() {
+		let c = s[i]
+		if c < byte(0x80) {
+			i = i + 1
+			invalid = false
+			b = b.Append(c)
+		} else {
+			let w = utf8.DecodeRuneInString(s.Slice(i, s.Len())).Size
+			if w == 1 {
+				i = i + 1
+				if !invalid {
+					invalid = true
+					b = b.AppendString(replacement)
+				}
+			} else {
+				invalid = false
+				b = b.AppendString(s.Slice(i, i+w))
+				i = i + w
+			}
+		}
+	}
+	b.Text()
+}
+
+// pieces are the texts a law joins into its inputs, so a search finds a
+// match, a split a separator and a trim a run: invalid bytes, U+FFFD, a
+// two-, three- and four-byte rune and the white space runes.
+let pieces = []string{"", "a", "ab", "\xFF", "\xEF\xBF\xBD", "é", "€", "😀", " ", "\t\n", "\r\v", "\u0085", "\u00A0", "\u3000", "\xE2\x82", "aa", "ba"}
+
+// mix is a text of the drawn pieces, s between them.
+func mix(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(pieces[((k%pieces.Len())+pieces.Len())%pieces.Len()]).AppendString(s.Slice(0, s.Len()%3))
+	}
+	b.Text()
+}
+
+// q is s between brackets, so a law's row of results keeps each text
+// apart.
+func q(s string) string { "[" + s + "]" }
+
+// parts is xs as one text, each part bracketed, so a law prints two splits
+// side by side.
+func parts(xs []string) string {
+	let mut b = MakeSlice[byte](0)
+	for x in xs {
+		b = b.AppendString(q(x)).AppendString(",")
+	}
+	b.Text()
+}
+
+func pick(k int) string { pieces[((k%pieces.Len())+pieces.Len())%pieces.Len()] }
+
+func subOf(s string, j int, k int) string {
+	let t = mix(s, []int{j, k})
+	t.Slice(0, t.Len()%4)
+}
+
+func byteOf(t string, j int) byte {
+	if t.Len() == 0 {
+		return byte(0)
+	}
+	t[((j%t.Len())+t.Len())%t.Len()]
+}
+
+func searchBody(t string, sub string, c byte, r rune) string {
+	"\(hasPrefix(t, sub)) \(hasSuffix(t, sub)) \(q(trimPrefix(t, sub))) \(q(trimSuffix(t, sub))) \(index(t, sub)) \(indexByte(t, c)) \(lastIndex(t, sub)) \(contains(t, sub)) \(containsRune(t, r)) \(containsRune(t, runeError)) \(indexAny(t, sub)) \(lastIndexAny(t, sub)) \(count(t, sub)) \(compare(t, sub))"
+}
+
+func searchGo(t string, sub string, c byte, r rune) string {
+	"\(strings.HasPrefix(t, sub)) \(strings.HasSuffix(t, sub)) \(q(strings.TrimPrefix(t, sub))) \(q(strings.TrimSuffix(t, sub))) \(strings.Index(t, sub)) \(strings.IndexByte(t, c)) \(strings.LastIndex(t, sub)) \(strings.Contains(t, sub)) \(strings.ContainsRune(t, r)) \(strings.ContainsRune(t, runeError)) \(strings.IndexAny(t, sub)) \(strings.LastIndexAny(t, sub)) \(strings.Count(t, sub)) \(strings.Compare(t, sub))"
+}
+
+// SearchAgreesWithGo: the prefix, suffix, index and count bodies find
+// what Go's strings finds, on texts of the drawn pieces; a failing case
+// prints both rows of results.
+law SearchAgreesWithGo(s string, ks []int, j int, k int) {
+	assert searchBody(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000)) == searchGo(mix(s, ks), subOf(s, j, k), byteOf(mix(s, ks), j), rune(j%70000))
+	true
+}
+
+// SplitAgreesWithGo: split, splitN and fields cut where Go's strings
+// cuts, empty and invalid separators included.
+law SplitAgreesWithGo(s string, ks []int, j int, n int) {
+	assert parts(split(mix(s, ks), pick(j)))+parts(splitN(mix(s, ks), pick(j), n%6))+parts(fields(mix(s, ks))) == parts(strings.Split(mix(s, ks), pick(j)))+parts(SplitN(mix(s, ks), pick(j), n%6))+parts(strings.Fields(mix(s, ks)))
+	true
+}
+
+func trimBody(t string, cut string, old string, repl string, c int) string {
+	q(trimSpace(t)) + q(trimLeft(t, cut)) + q(trimRight(t, cut)) + q(replaceAll(t, old, repl)) + q(repeat(t, c)) + q(toValidUTF8(t, repl))
+}
+
+func trimGo(t string, cut string, old string, repl string, c int) string {
+	q(strings.TrimSpace(t)) + q(strings.TrimLeft(t, cut)) + q(strings.TrimRight(t, cut)) + q(strings.ReplaceAll(t, old, repl)) + q(strings.Repeat(t, c)) + q(strings.ToValidUTF8(t, repl))
+}
+
+// TrimAgreesWithGo: trimSpace, trimLeft, trimRight, replaceAll, repeat
+// and toValidUTF8 build what Go's strings builds.
+law TrimAgreesWithGo(s string, ks []int, j int, k int, n int) {
+	assert trimBody(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n%4)+4)%4) == trimGo(mix(s, ks), mix("", []int{j, k}), pick(j), pick(k), ((n%4)+4)%4)
+	true
+}
+
+// mapRune is r through the case runs t (tables.ergo): r+delta when a run
+// lo, hi, stride, delta holds r, else r.
+func mapRune(t []rune, r rune) rune {
+	let mut lo = 0
+	let mut hi = t.Len() / 4
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < t[4*m] {
+			hi = m
+		} else if r > t[4*m+1] {
+			lo = m + 1
+		} else {
+			if (r-t[4*m])%t[4*m+2] == rune(0) {
+				return r + t[4*m+3]
+			}
+			return r
+		}
+	}
+	r
+}
+
+func lowerRune(r rune) rune {
+	if r < rune(0x80) {
+		if r >= 'A' && r <= 'Z' {
+			return r + rune(32)
+		}
+		return r
+	}
+	mapRune(lowerRuns, r)
+}
+
+func upperRune(r rune) rune {
+	if r < rune(0x80) {
+		if r >= 'a' && r <= 'z' {
+			return r - rune(32)
+		}
+		return r
+	}
+	mapRune(upperRuns, r)
+}
+
+// simpleFold is Go's unicode.SimpleFold: the next rune of r's case
+// orbit, r when it has none.
+func simpleFold(r rune) rune {
+	let mut lo = 0
+	let mut hi = foldPairs.Len() / 2
+	for lo < hi {
+		let m = (lo + hi) / 2
+		if r < foldPairs[2*m] {
+			hi = m
+		} else if r > foldPairs[2*m] {
+			lo = m + 1
+		} else {
+			return foldPairs[2*m+1]
+		}
+	}
+	r
+}
+
+// mapText is Go's strings.Map of f over s: each rune mapped and written,
+// an invalid byte as U+FFFD, and s itself when nothing changes.
+func mapText(s string, f func(r rune) rune) string {
+	let mut changed = false
+	let mut b = MakeSlice[byte](s.Len())
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		let r = f(d.Rune)
+		if r != d.Rune || (d.Rune == runeError && d.Size == 1) {
+			changed = true
+		}
+		b = utf8.AppendRune(b, r)
+		i = i + d.Size
+	}
+	if !changed {
+		return s
+	}
+	b.Text()
+}
+
+func toLower(s string) string {
+	let mut upper = false
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return mapText(s, lowerRune)
+		}
+		upper = upper || (c >= 'A' && c <= 'Z')
+	}
+	if !upper {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		b = b.Append(if c >= 'A' && c <= 'Z' { c + byte(32) } else { c })
+	}
+	b.Text()
+}
+
+func toUpper(s string) string {
+	let mut lower = false
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c >= byte(0x80) {
+			return mapText(s, upperRune)
+		}
+		lower = lower || (c >= 'a' && c <= 'z')
+	}
+	if !lower {
+		return s
+	}
+	let mut b = MakeSlice[byte](s.Len())
+	for i in 0..s.Len() {
+		let c = s[i]
+		b = b.Append(if c >= 'a' && c <= 'z' { c - byte(32) } else { c })
+	}
+	b.Text()
+}
+
+// equalFold is Go's strings.EqualFold: equal under simple case folding,
+// rune by rune, an invalid byte being U+FFFD.
+func equalFold(s0 string, t0 string) bool {
+	let mut s = s0
+	let mut t = t0
+	for s != "" && t != "" {
+		let ds = utf8.DecodeRuneInString(s)
+		let dt = utf8.DecodeRuneInString(t)
+		s = s.Slice(ds.Size, s.Len())
+		t = t.Slice(dt.Size, t.Len())
+		let mut sr = ds.Rune
+		let mut tr = dt.Rune
+		if tr != sr {
+			if tr < sr {
+				let x = tr
+				tr = sr
+				sr = x
+			}
+			if tr < rune(0x80) {
+				if !(sr >= 'A' && sr <= 'Z' && tr == sr+rune(32)) {
+					return false
+				}
+			} else {
+				let mut r = simpleFold(sr)
+				for r != sr && r < tr {
+					r = simpleFold(r)
+				}
+				if r != tr {
+					return false
+				}
+			}
+		}
+	}
+	s == t
+}
+
+func caseBody(t string, u string) string { "\(q(toLower(t))) \(q(toUpper(t))) \(equalFold(t, u)) \(equalFold(t, toUpper(t))) \(equalFold(toLower(t), toUpper(u)))" }
+
+func caseGo(t string, u string) string { "\(q(strings.ToLower(t))) \(q(strings.ToUpper(t))) \(strings.EqualFold(t, u)) \(strings.EqualFold(t, strings.ToUpper(t))) \(strings.EqualFold(strings.ToLower(t), strings.ToUpper(u)))" }
+
+// casePieces are texts of each case table branch: ASCII, Latin-1, the
+// stride-2 runs, the special folds (K, Kelvin, long s, sigma), title
+// case, a four-byte rune and invalid bytes.
+let casePieces = []string{"A", "z", "É", "ÿ", "Ā", "ā", "İ", "ı", "K", "k", "\u212A", "ſ", "S", "Σ", "σ", "ς", "ǅ", "ǆ", "Ǆ", "𐐀", "𐐨", "\xFF", "\xEF\xBF\xBD", "ß", "ẞ"}
+
+func caseText(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(casePieces[((k%casePieces.Len())+casePieces.Len())%casePieces.Len()]).AppendString(s.Slice(0, s.Len()%2))
+	}
+	b.Text()
+}
+
+// CaseAgreesWithGo: toLower, toUpper and equalFold equal Go's strings on
+// texts of every case branch (the tables are this toolchain's, held by
+// TestUnicodeTablesAreCurrent).
+law CaseAgreesWithGo(s string, ks []int, js []int) {
+	assert caseBody(caseText(s, ks), caseText(s, js)) == caseGo(caseText(s, ks), caseText(s, js))
+	true
+}
+
+// BorrowLendsAnEmptyBuffer: the buffer pool's primitives lend an empty
+// buffer for any hint, and Give hands back the buffer it was given, so a
+// writer's text never depends on the pool (the native runtime's pool is
+// its allocator's free list).
+law BorrowLendsAnEmptyBuffer(s string, t string) {
+	let h = Hint[string, int]()
+	let b = Borrow(h).AppendString(s)
+	let g = Give(b, h)
+	assert "\(h >= 0) \(Borrow(h).Len()) \(g.Text())" == "true 0 \(s)"
+	let b2 = Borrow(h).AppendString(t)
+	b2.Text() == t
+}
+
+// trimLeftSpace is s without its leading Unicode white space. It calls
+// utf8.IsSpace directly, not through a function value, so trimSpace takes
+// no environment and a caller's loop polls once every 1024 iterations.
+func trimLeftSpace(s string) string {
+	let mut i = 0
+	for i < s.Len() {
+		let d = utf8.DecodeRuneInString(s.Slice(i, s.Len()))
+		if !utf8.IsSpace(d.Rune) {
+			return s.Slice(i, s.Len())
+		}
+		i = i + d.Size
+	}
+	""
+}
+
+// trimRightSpace is s without its trailing Unicode white space.
+func trimRightSpace(s string) string {
+	let mut i = s.Len()
+	for i > 0 {
+		let d = decodeLast(s, i)
+		if !utf8.IsSpace(d.Rune) {
+			return s.Slice(0, i)
+		}
+		i = i - d.Size
+	}
+	""
+}
+
+// zeroBytes has exactly the high bit of each zero byte of x set (no
+// borrow crosses bytes: the low seven bits are added apart).
+func zeroBytes(x uint64) uint64 {
+	let low = uint64(0x7F7F7F7F7F7F7F7F)
+	^(((x & low) + low) | x | low)
+}
+
+// countByte is the number of bytes c in s, a word at a time.
+func countByte(s string, c byte) int {
+	let n = s.Len()
+	let pat = uint64(c) * lsb
+	let mut k = 0
+	let mut i = 0
+	for i+8 <= n {
+		k = k + bits.OnesCount64(zeroBytes(load64(s, i)^pat))
+		i = i + 8
+	}
+	for i < n {
+		if s[i] == c {
+			k = k + 1
+		}
+		i = i + 1
+	}
+	k
+}
+
+// wordText is a text of up to 64 bytes over c, its one-bit neighbours
+// c^1 and c^0x80, c+1 and 'a': the bytes a word-at-a-time compare can
+// mistake for c (a borrow turns c^1 above a match into a false mark).
+func wordText(ks []int, c byte) string {
+	let alphabet = []byte{c, c ^ byte(1), c ^ byte(0x80), c + byte(1), 'a'}
+	let mut b = MakeSlice[byte](64)
+	for k in ks {
+		if b.Len() < 64 {
+			b = b.Append(alphabet[((k%5)+5)%5])
+		}
+	}
+	b.Text()
+}
+
+// WordSearchAgreesWithGo: the SWAR searches equal Go's on texts where a
+// match, its false neighbours and the word edges meet: indexByteFrom from
+// a drawn start, countByte, wordCount of one, two and no bytes, a
+// one-byte Split, a two-byte Index.
+law WordSearchAgreesWithGo(ks []int, c byte, f int) {
+	let t = wordText(ks, c)
+	let from = ((f % (t.Len() + 1)) + t.Len() + 1) % (t.Len() + 1)
+	let one = []byte{c}.Text()
+	let m = if t.Len() < 2 { 0 } else { ((f % (t.Len() - 1)) + t.Len() - 1) % (t.Len() - 1) }
+	let pair = if t.Len() < 2 { one + one } else { t.Slice(m, m+2) }
+	let goFrom = strings.IndexByte(t.Slice(from, t.Len()), c)
+	let goAt = if goFrom < 0 { -1 } else { goFrom + from }
+	assert "\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(wordCount(t, one)) \(wordCount(t, pair)) \(wordCount(t, "")) \(count(t, pair)) \(parts(split(t, one))) \(index(t, pair)) \(wordIndex(t, pair)) \(wordIndex(t, one))" == "\(goAt) \(strings.Count(t, one)) \(strings.Count(t, one)) \(strings.Count(t, pair)) \(strings.Count(t, "")) \(strings.Count(t, pair)) \(parts(strings.Split(t, one))) \(strings.Index(t, pair)) \(strings.Index(t, pair)) \(strings.Index(t, one))"
+	true
+}
+
+// hintBody, borrowBody and giveBody are the pool's native bodies: the
+// native allocator's free list keeps freed buffers by size class, which
+// is what Go's sync.Pool gives runtime/v1, so the native route needs no
+// pool of its own. A hint is 0, a borrow a new empty 1 KiB buffer, a give
+// hands the buffer back as it came.
+func hintBody[W, T]() int { 0 }
+
+func borrowBody(hint int) []byte { MakeSlice[byte](1024) }
+
+func giveBody(out []byte, hint int) []byte { out }
+
+// PoolBodiesAgree: the bodies lend an empty buffer and give back what
+// they were given, as Borrow and Give do, so a writer's text is the same.
+law PoolBodiesAgree(s string) {
+	let h = hintBody[string, int]()
+	let b = giveBody(borrowBody(h).AppendString(s), h)
+	let g = Give(Borrow(Hint[string, int]()).AppendString(s), Hint[string, int]())
+	assert "\(borrowBody(h).Len()) \(b.Text())" == "\(Borrow(Hint[string, int]()).Len()) \(g.Text())"
+	true
+}

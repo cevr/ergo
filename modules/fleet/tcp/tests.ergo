@@ -1,0 +1,173 @@
+// remote.Link's law on TCP, at each of its paths: the law's own body
+// (remote.CarriedOnce) run over a loopback socket the test serves. A
+// context build cannot start a task that outlives it (S108: a task needs
+// a function's frame), so each path runs while its context is built, as
+// modules/fleet/route's overLivePeer does, and the law reads its verdict.
+// On each path the node p owns the cell in the bucket, at the socket's
+// address, and a carry after the law's body must give the path's outcome:
+//   - answering: the peer is Serve with a handler that answers each call
+//     with the count of its deliveries: Answered;
+//   - dropping: the peer reads a call, counts it and closes the
+//     connection with no reply: Lost, and the next carry dials again;
+//   - refused: nothing listens at p's address: NotSent;
+//   - twoInFlight: the peer reads two calls of two callers on its one
+//     connection and closes it: each of the two ends Lost.
+
+import fstest
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import net
+import queue
+import sync
+import task
+
+// unowned binds remote.Link to TCP over a bucket in which no node owns
+// the cell, so remote.Link.CarriesOnce runs at TCP itself (as remote's
+// overHTTP runs it at HTTP): every carry reads no owner and is NotSent
+// before any dial, which is why a TCP with no dialer serves it. The paths
+// that dial are the verdicts' below.
+let unowned = context { remote.Link: TCP{store: memory.New(), routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{}), peers: sync.NewRef[Map[string, peer]](Map[string, peer]{}), dials: queue.New[dial](16)} }
+
+let answering = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Answering, "x") }
+
+let dropping = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Dropping, "x") }
+
+let refused = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(NoListener, "x") }
+
+let twoInFlight = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Dropping, "") }
+
+// PeerDown is a loopback socket the test could not open.
+type PeerDown { Reason string }
+
+// verdict is what a path's run found.
+type verdict {
+	Held() bool,
+	// CarriesOnceOverTCP: remote.Link.CarriesOnce held at TCP on the path
+	// its context ran; under twoInFlight, both calls in flight on the
+	// broken connection ended Lost.
+	law CarriesOnceOverTCP() { verdict.Held() },
+}
+
+// held is the verdict a context ran: a Ref has no generator, so the law
+// runs only under the contexts.
+type held { ok sync.Ref[bool] } implements verdict
+
+func Held(h held) bool { h.ok.Get() }
+
+// Peer is how the test's peer answers: Serve's, closing after the calls,
+// or not at all.
+type Peer = Answering{} | Dropping{} | NoListener{}
+
+// ran runs the path of peer: with text, the law's body; with "", two
+// callers at once.
+func ran(p Peer, text string) held fails PeerDown needs fstest.TestLoopback {
+	let host = net.NewTestHost()
+	let l = host.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed as f:
+		return PeerDown{Reason: f.Reason}
+	case net.Denied:
+		return PeerDown{Reason: "loopback denied"}
+	}
+	let addr = l.Addr()
+	let deliveries = sync.NewRef[int](0)
+	let ok = match p {
+	case NoListener:
+		l.Close()
+		over(host, addr, text, p)
+	case Answering:
+		let server = task.Go() { Serve(l, func(_ owner.Cell, t string) remote.Reply { counted(deliveries, t) }) }
+		over(host, addr, text, p)
+	case Dropping:
+		let server = task.Go() { drop(l, deliveries, if text == "" { 2 } else { 1 }) }
+		over(host, addr, text, p)
+	}
+	held{ok: sync.NewRef[bool](ok)}
+}
+
+// over runs the law's body with text, then one carry more, which must
+// give p's outcome; or, with "", two callers at once. The node p owns
+// the cell c in the bucket, at addr.
+func over(host net.Host, addr string, text string, p Peer) bool {
+	let st = memory.New()
+	owned(st, addr) catch {
+	case objstore.Unavailable:
+		return false
+	}
+	Run(host, st, func(link TCP) bool {
+		if text != "" {
+			let once = with context { remote.Link: link } { remote.CarriedOnce(text) }
+			return once && kindIs(link.Carry("c", text), p)
+		}
+		let a = task.Go() { link.Carry("c", "a") }
+		let b = task.Go() { link.Carry("c", "b") }
+		lost(a.Wait()) && lost(b.Wait())
+	})
+}
+
+// kindIs is whether c is the outcome p's path gives: Answered when Serve
+// answers, Lost when the peer closes after reading the call, NotSent when
+// nothing accepts.
+func kindIs(c remote.Carried, p Peer) bool {
+	match c {
+	case remote.Answered:
+		p == Answering
+	case remote.Lost:
+		p == Dropping
+	case remote.NotSent:
+		p == NoListener
+	}
+}
+
+// owned makes p the owner of the cell c in st, at addr.
+func owned(st objstore.Store, addr string) fails objstore.Unavailable {
+	let _ = with context { owner.Ownership: bucket.New(st) } { try owner.Ownership.Claim("c", owner.Record{Owner: "p", Inc: 1, Epoch: 1}, owner.Absent) }
+	try route.Publish(st, "p", addr)
+}
+
+func lost(c remote.Carried) bool {
+	match c {
+	case remote.Lost:
+		true
+	case remote.Answered, remote.NotSent:
+		false
+	}
+}
+
+// counted answers t with the count of the deliveries so far, this one
+// included.
+func counted(deliveries sync.Ref[int], t string) remote.Reply {
+	remote.Served{Text: "\(sync.Modify(deliveries, func(k int) (int, int) { (k + 1, k + 1) })) " + t}
+}
+
+// drop reads calls calls on each connection it accepts, counts them and
+// closes the connection with no reply.
+func drop(l net.Listener, deliveries sync.Ref[int], calls int) {
+	for {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let mut pending = ""
+		let mut read = 0
+		for read < calls {
+			let part = c.Read() catch {
+			case net.Failed:
+				break
+			}
+			if part == "" {
+				break
+			}
+			pending = pending + part
+			for frameEnd(pending, 0) > 0 {
+				let _ = counted(deliveries, "")
+				read = read + 1
+				pending = pending.Slice(frameEnd(pending, 0), pending.Len())
+			}
+		}
+		c.Close()
+	}
+}

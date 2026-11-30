@@ -432,6 +432,18 @@ func headOf(s store.Store, e Env, x dense.ID[syntax.Node]) head {
 				let f = foreignIndex(e, q, sel)
 				return if f >= 0 { HForeign{At: f, Text: q + "." + sel} } else { HNone }
 			}
+			if i < 0 {
+				// A name an alias directive re-exports is the prelude's
+				// (decl.go aliasDirective): io.Console is Console.
+				for r in e.deps[imp.Value-1].Reexports {
+					if r.Name == sel {
+						// A generic one (Decision, Seq) stays unresolved: its
+						// foreign form does not unify with its variants yet.
+						let f = foreignIndex(e, "-", r.Target)
+						return if f >= 0 && e.foreign[f].Arity == 0 { HForeign{At: f, Text: r.Target} } else { HNone }
+					}
+				}
+			}
 			return if i >= 0 { HImport{Ref: store.XRef{Import: uint32(imp.Value), Decl: uint32(i)}} } else { HNone }
 		case option.None:
 		}

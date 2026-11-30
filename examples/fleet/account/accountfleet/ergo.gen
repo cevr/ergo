@@ -1,0 +1,5 @@
+kind fleet
+generator ergo gen fleet
+subject fleet/account.Account
+contract sha256:1c41701419acdb89c2695d742536d7271963261eebcdfcf885daa1bd030ca57c
+digest sha256:2142be1778b33bc3e166c1ece873e2b795d0ac6afbef30bf21bc57e3a9a3482b

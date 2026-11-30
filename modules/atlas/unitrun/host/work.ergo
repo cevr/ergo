@@ -76,7 +76,7 @@ func onHost(h Host) OnHost fails unitrun.UnitFailed {
 // RigOf is the loop's rig for plan (read from planPath) on o: its base is the plan's repository, landed by git at o's clock; its units' workspaces are lanes of the repository made by o's lanework script from the base's head (a plan's "workspace": "lanework"), or copies of the base in work/<plan> beside the plan; it is the plan's own lander, so a successor process goes on with the batch its predecessor left half done.
 func RigOf(store memory.Store, o OnHost, plan loop.Plan, planPath string) loop.Rig {
 	let origin = unitrun.Beside(planPath, plan.Repo)
-	let spaces unitrun.Workspace = if loop.WorkspaceOf(plan) == "lanework" { lanework.Over(o.Run, o.Files, o.Lanework, origin, "HEAD") } else { unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(planPath, "work/"+plan.Plan)) }
+	let spaces unitrun.Workspace = if loop.WorkspaceOf(plan) == "lanework" { lanework.OverIn(o.Run, o.Files, o.Lanework, origin, "HEAD", o.Lanes) } else { unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(planPath, "work/"+plan.Plan)) }
 	loop.Rig{Store: store, Lander: land.GitLanderAt(o.Run, o.Files, origin, "@\(o.Now() / int64(1000)) +0000"), Spaces: spaces, Hands: unitrun.ProcessHands(o.Nets), Me: "plan:" + plan.Plan, Now: o.Now}
 }
 
@@ -201,6 +201,8 @@ func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fail
 					lines = lines.Append("\(r.ID) \(line)")
 				case unitrun.RunHeld as held:
 					lines = lines.Append("\(r.ID) held before \(held.Next)")
+				case unitrun.RunWaiting as w:
+					lines = lines.Append("\(r.ID) waits: \(w.Why)")
 				}
 			}
 		}

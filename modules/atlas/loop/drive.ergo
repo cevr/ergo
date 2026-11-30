@@ -6,6 +6,7 @@ import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/hold
 import github.com/cevr/ergo/modules/atlas/land
 import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/tools
 import github.com/cevr/ergo/modules/atlas/unitrun
 import maps
@@ -219,6 +220,8 @@ func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.Plan
 		match try advance(r, plan, planPath, steps, seen, s.Unit, s.Round) {
 		case unitrun.RunHeld as h:
 			return Left{State: LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}}
+		case unitrun.RunWaiting as w:
+			return Left{State: LoopWaiting{Why: "\(s.Unit) round \(s.Round): \(w.Why)", UntilMs: int64(0)}}
 		case unitrun.RunEnded, unitrun.RunStopped:
 		}
 	case DoEnd as s:
@@ -433,7 +436,7 @@ func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails 
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return unitrun.UnitFailed{Reason: "write"}
 	}
-	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false}
+	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false, Asked: questions.NewBook()}
 }
 
 func lawCheck(w lawWorld, c unitrun.CheckBrief, dir string) unitrun.CheckExit {
@@ -830,7 +833,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 			case fs.NotFound, fs.Denied, fs.Failed:
 				return unitrun.UnitFailed{Reason: "write"}
 			}
-			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false}
+			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false, Asked: questions.NewBook()}
 		},
 		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner {
 			if c.Name == "full" {

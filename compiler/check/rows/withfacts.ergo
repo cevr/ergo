@@ -1,0 +1,275 @@
+// The with facts the lowering reads (compiler/check/lowerfacts; the Go
+// checker's Info.Withs, context.go recordWith): at each operand of a with,
+// the capabilities its block charges that the operand's context binds,
+// each with the context entry that binds it.
+
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import strings
+
+// WithFact is one operand of the with At, in file File: its index among
+// the with's operands, and each capability Caps[i] its block charges that
+// no inner with binds and the operand's context does, bound by its entry
+// Entries[i] (rows.md, With 2 and 3; Context 7).
+type WithFact { File int, At dense.ID[syntax.Node], Operand int, Caps []dense.ID[store.TKey], Entries []EntryRef }
+
+// EntryRef is a context entry as written: the context's name (its let's
+// for a local one, "" for an inline one) and the entry's index among the
+// context's own entries.
+type EntryRef { Context string, Index int }
+
+// binding is a capability a context binds, by its name, and its entry.
+type binding { name string, entry EntryRef }
+
+// capName is the name of a capability as a key or a row writes it: the
+// last name of a qualified one, without its type arguments.
+func capName(text string) string {
+	let mut t = text
+	let b = strings.Index(t, "[")
+	if b >= 0 {
+		t = t[0:b]
+	}
+	let dot = strings.LastIndex(t, ".")
+	if dot >= 0 { t[dot+1 : t.Len()] } else { t }
+}
+
+// withFacts walks the with x's block b, its call c, collecting what the
+// block charges (charge), and records a fact for each of its operands:
+// the last operand binds first (With 7), what an operand does not bind
+// goes on to the operand before it, and what none binds to the with
+// around it. An operand whose context this pass does not resolve (a
+// context value, an unknown context) binds all that is left (D3).
+func withFacts(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], c syntax.CallExpr, b dense.ID[syntax.Node]) {
+	w.frames = w.frames.Append([]dense.ID[store.TKey]{})
+	withBlock(env, w, s, k, b)
+	let top = w.frames.Len() - 1
+	let mut left = w.frames[top]
+	w.frames = w.frames[0:top]
+	let tr = k.Parsed[w.file].Tree
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let n = syntax.Len(c.Args)
+	let mut facts = []WithFact{}
+	for j in 0..n {
+		let i = n - 1 - j
+		let binds = match operandBinds(k, w.file, syntax.Item(tr, c.Args, i), 0) {
+		case option.Some{Value: bs}:
+			bs
+		case option.None:
+			left = []dense.ID[store.TKey]{}
+			continue
+		}
+		let mut caps = []dense.ID[store.TKey]{}
+		let mut entries = []EntryRef{}
+		let mut rest = []dense.ID[store.TKey]{}
+		for cap in left {
+			let name = capName(types.RowText(s, names, []dense.ID[store.TKey]{cap}))
+			let mut found = false
+			for bd in binds {
+				if bd.name == name {
+					caps = caps.Append(cap)
+					entries = entries.Append(bd.entry)
+					found = true
+					break
+				}
+			}
+			if !found {
+				rest = rest.Append(cap)
+			}
+		}
+		left = rest
+		facts = facts.Append(WithFact{File: w.file, At: x, Operand: i, Caps: caps, Entries: entries})
+	}
+	for f in facts {
+		w.withs = w.withs.Append(f)
+	}
+	if w.frames.Len() > 0 {
+		for cap in left {
+			addCharge(w, cap)
+		}
+	}
+}
+
+// addCharge adds cap to what the innermost with's block charges.
+func addCharge(w mut walker, cap dense.ID[store.TKey]) {
+	let top = w.frames.Len() - 1
+	for c in w.frames[top] {
+		if c == cap {
+			return
+		}
+	}
+	w.frames[top] = w.frames[top].Append(cap)
+}
+
+// operandBinds is what the context the with operand a names binds: an
+// inline context, a local context's let, a context of the package or one
+// of an import; none for another operand.
+func operandBinds(k expr.Pkg, file int, a dense.ID[syntax.Node], depth int) option.Option[[]binding] {
+	let p = k.Parsed[file]
+	let x = un(p.Tree, a)
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KContextLit {
+		return bodyBinds(k, p, "", syntax.ContextLitOf(p.Tree, x).Body, depth)
+	}
+	if kind == syntax.KIdent {
+		let name = types.NameText(p, x)
+		match localContext(k, file, x) {
+		case option.Some{Value: lit}:
+			return bodyBinds(k, p, name, syntax.ContextLitOf(p.Tree, lit).Body, depth)
+		case option.None:
+		}
+		return declBinds(k, name, depth)
+	}
+	if kind == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, x)
+		if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
+			return option.None
+		}
+		let path = importPath(p, types.NameText(p, sel.X))
+		for d in k.Deps {
+			if d.Path == path {
+				return declBinds(d.K, types.NameText(p, sel.Sel), depth)
+			}
+		}
+	}
+	option.None
+}
+
+// declBinds is what the context named name that k declares binds.
+func declBinds(k expr.Pkg, name string, depth int) option.Option[[]binding] {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
+		case syntax.File as root:
+			for i in 0..syntax.Len(root.Decls) {
+				match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, root.Decls, i)) {
+				case syntax.ContextDecl as cd:
+					if types.NameText(p, cd.Name) == name {
+						return bodyBinds(k, p, name, cd.Body, depth)
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// bodyBinds is what the context body b, the context named name of k,
+// binds: each entry's capabilities, a replace entry's over the binding it
+// replaces, and an embedded context's bindings that no entry of its own
+// binds (Context 7).
+func bodyBinds(k expr.Pkg, p syntax.Parsed, name string, b dense.ID[syntax.Node], depth int) option.Option[[]binding] {
+	if depth > 16 {
+		return option.None
+	}
+	let mut out = []binding{}
+	let mut embedded = []binding{}
+	match syntax.ViewOf(p.Tree, b) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, cb.Entries, i)) {
+			case syntax.ContextEntry as e:
+				let ref = EntryRef{Context: name, Index: i}
+				match dense.Unpack(e.Value) {
+				case option.Some:
+					let mut keys = []dense.ID[syntax.Node]{e.Key}
+					for j in 0..syntax.Len(e.Keys) {
+						keys = keys.Append(syntax.Item(p.Tree, e.Keys, j))
+					}
+					for kn in keys {
+						let cn = capName(syntax.SourceOf(p)[syntax.NodePos(p, kn):syntax.NodeEnd(p, kn)])
+						let mut replaced = false
+						for bi, bd in out {
+							if bd.name == cn {
+								out[bi] = binding{name: cn, entry: ref}
+								replaced = true
+							}
+						}
+						if !replaced {
+							out = out.Append(binding{name: cn, entry: ref})
+						}
+					}
+				case option.None:
+					match embeddedBinds(k, p, e.Key, depth) {
+					case option.Some{Value: bs}:
+						embedded = embedded.Concat(bs)
+					case option.None:
+						return option.None
+					}
+				}
+			case _:
+			}
+		}
+	case _:
+		return option.None
+	}
+	for bd in embedded {
+		let mut own = false
+		for o in out {
+			if o.name == bd.name {
+				own = true
+				break
+			}
+		}
+		if !own {
+			out = out.Append(bd)
+		}
+	}
+	option.Some{Value: out}
+}
+
+// embeddedBinds is what the context the embedding key kn of a context of
+// k names binds: one of k, or of an import of the file p.
+func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth int) option.Option[[]binding] {
+	let kind = syntax.KindOf(p.Tree, kn)
+	if kind == syntax.KIdent {
+		return declBinds(k, types.NameText(p, kn), depth+1)
+	}
+	if kind == syntax.KSelectorExpr {
+		let sel = syntax.SelectorExprOf(p.Tree, kn)
+		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
+			let path = importPath(p, types.NameText(p, sel.X))
+			for d in k.Deps {
+				if d.Path == path {
+					return declBinds(d.K, types.NameText(p, sel.Sel), depth+1)
+				}
+			}
+		}
+	}
+	option.None
+}
+
+// importPath is the path of the import of file p named name, "" for none.
+func importPath(p syntax.Parsed, name string) string {
+	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
+	for i in 0..syntax.Len(decls) {
+		let d = syntax.Item(p.Tree, decls, i)
+		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
+			continue
+		}
+		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
+		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
+			continue
+		}
+		let is = syntax.ImportSpecOf(p.Tree, spec)
+		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
+		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
+		let alias = match dense.Unpack(is.Name) {
+		case option.Some{Value: n}:
+			types.NameText(p, n)
+		case option.None:
+			path[strings.LastIndex(path, "/")+1 : path.Len()]
+		}
+		if alias == name {
+			return path
+		}
+	}
+	""
+}

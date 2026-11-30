@@ -1,8 +1,9 @@
 import fs
 import fstest
-import crc32
+import hex
+import maps
+import sha256
 import option
-import strconv
 import slices
 import strings
 import sync
@@ -113,21 +114,40 @@ func TreeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.F
 	out
 }
 
-// TreeHead is the digest of the files under dir (their paths and texts; .atlas and .git left out).
+// TreeHead is the digest of the files under dir (.atlas and .git left out): the SHA-256 of each file's path, length and text in path order, as "t" and its first 16 hex digits, so two trees that differ in any file's path or bytes have different heads (a 32-bit checksum let two edits share one).
 func TreeHead(dir string) string fails WorkspaceFailed needs fs.Files {
-	let mut acc = ""
+	let mut files = Map[string, string]{}
 	for _, p in try TreeFiles(dir, "") {
 		let text = fs.Files.ReadFile(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return WorkspaceFailed{Reason: "cannot read \(dir + p)"}
 		}
-		acc = acc + p + "\n" + strconv.Itoa(int(crc32.Checksum(text))) + "\n"
+		files = files.Put(p, text)
+	}
+	HeadOfFiles(files)
+}
+
+// HeadOfFiles is the head of a tree of files, by path.
+func HeadOfFiles(files Map[string, string]) string {
+	let mut acc = ""
+	for _, p in slices.Sorted(maps.Keys(files)) {
+		let text = maps.GetOr(files, p, "")
+		acc = acc + "\(p.Len()):\(p)\(text.Len()):" + hex.Encode(sha256.Sum(text))
 	}
 	"t" + Digest(acc)
 }
 
-// Digest is text's checksum as decimal text.
-func Digest(text string) string { strconv.Itoa(int(crc32.Checksum(text))) }
+// Digest is text's SHA-256 as its first 16 hex digits.
+func Digest(text string) string { hex.Encode(sha256.Sum(text)).Slice(0, 16) }
+
+// ATreeHeadSaysWhatTheFilesHold: two edits of one file that differ in any byte give two heads, the same tree gives the same head, and moving a file's text to another path changes the head.
+law ATreeHeadSaysWhatTheFilesHold(seed int) {
+	let k = ((seed % 1000) + 1000) % 1000
+	let a = Map[string, string]{"README.md": "rows\n| credential | \(k) |\n", "src/x.txt": "x"}
+	let b = Map[string, string]{"README.md": "rows\n| credential | \(k + 1) |\n", "src/x.txt": "x"}
+	let moved = Map[string, string]{"README.md": "rows\n| credential | \(k) |\n", "src/y.txt": "x"}
+	HeadOfFiles(a) != HeadOfFiles(b) && HeadOfFiles(a) == HeadOfFiles(Map[string, string]{"src/x.txt": "x", "README.md": "rows\n| credential | \(k) |\n"}) && HeadOfFiles(a) != HeadOfFiles(moved)
+}
 
 // CopyTree copies the files under from to to (.atlas and .git left out), making to's folders.
 func CopyTree(from string, to string) fails WorkspaceFailed needs fs.Files | fs.Writes {

@@ -1,0 +1,59 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+import net
+import queue
+import tasks
+
+// Serve answers the calls on each connection l accepts until l fails.
+// Each connection is a task that runs its calls one at a time, in the
+// order they came, and writes each reply before it reads the next call:
+// the calls one caller's node sends to this one apply in the order they
+// were sent. A frame that is no call is answered unreadable, with no run.
+func Serve[R](l net.Listener, handle own func(cell owner.Cell, text string) remote.Reply needs R) needs R {
+	let conns = tasks.NewSet[queue.Closed](tasks.LogFailures)
+	for {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		conns.Go() { serveConn(c, handle) } catch {
+		case tasks.Closed:
+			return
+		}
+	}
+}
+
+func serveConn[R](c net.Conn, handle func(cell owner.Cell, text string) remote.Reply needs R) needs R {
+	let mut pending = ""
+	for {
+		let part = c.Read() catch {
+		case net.Failed:
+			return
+		}
+		if part == "" {
+			return
+		}
+		pending = if pending == "" { part } else { pending + part }
+		let mut at = 0
+		for frameEnd(pending, at) > 0 {
+			let end = frameEnd(pending, at)
+			let reply = answerFrame(pending, at, end, handle)
+			at = end
+			c.Write(reply) catch {
+			case net.Failed:
+				return
+			}
+		}
+		pending = pending.Slice(at, pending.Len())
+	}
+}
+
+// answerFrame is the reply frame to the call frame at at, ending at end:
+// handle's reply, or unreadable for a frame that is no call.
+func answerFrame[R](s string, at int, end int, handle func(cell owner.Cell, text string) remote.Reply needs R) string needs R {
+	let call = readCall(s, at, end) catch {
+	case remote.Malformed:
+		return replyFrame(word(s, at+4), remote.Unreadable)
+	}
+	replyFrame(call.id, handle(call.cell, call.text))
+}

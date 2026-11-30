@@ -1,0 +1,46 @@
+// The native body of config's Go-bound flag key
+// (docs/specs/native-backend/std-externs.md). The law holds it equal to
+// runtime/v1's ConfigFlagKey on the Go route.
+
+import strings
+import utf8
+
+// flagKeyBody is the key of the flag name: each "."-part's "-"-words
+// joined in camel case, each word but the first with its first rune in
+// upper case (an invalid first byte becomes U+FFFD, as Go's WriteRune of
+// unicode.ToUpper writes it).
+func flagKeyBody(name string) string {
+	let mut b = MakeSlice[byte](name.Len())
+	for i, p in strings.Split(name, ".") {
+		if i > 0 {
+			b = b.Append('.')
+		}
+		for j, w in strings.Split(p, "-") {
+			if j > 0 && w != "" {
+				let n = utf8.DecodeRuneInString(w).Size
+				b = b.AppendString(strings.ToUpper(w.Slice(0, n))).AppendString(w.Slice(n, w.Len()))
+			} else {
+				b = b.AppendString(w)
+			}
+		}
+	}
+	b.Text()
+}
+
+let flagPieces = []string{".", "-", "a", "b-c", "é", "ß", "\xFF", "--", "x.y", "ǆ"}
+
+func flagText(s string, ks []int) string {
+	let mut b = MakeSlice[byte](0)
+	for k in ks {
+		b = b.AppendString(flagPieces[((k%flagPieces.Len())+flagPieces.Len())%flagPieces.Len()])
+	}
+	b.AppendString(s.Slice(0, s.Len()%3)).Text()
+}
+
+// FlagKeyAgreesWithGo: flagKeyBody equals runtime/v1's ConfigFlagKey on
+// names of dots, dashes, letters with special upper cases and invalid
+// bytes.
+law FlagKeyAgreesWithGo(s string, ks []int) {
+	assert flagKeyBody(flagText(s, ks)) == flagKey(flagText(s, ks))
+	true
+}

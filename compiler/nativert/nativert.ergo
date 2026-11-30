@@ -30,6 +30,7 @@ let actorH = embed.File[[]byte]("actor.h")
 let actorRtC = embed.File[[]byte]("actor.c")
 let supC = embed.File[[]byte]("sup.c")
 let framesC = embed.File[[]byte]("ergo_frames.c")
+let stdC = embed.File[[]byte]("ergo_std.c")
 let profileC = embed.File[[]byte]("ergo_profile.c")
 
 // Source is one C file of the runtime: its file name and its bytes.
@@ -48,6 +49,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
 		Source{Name: "ergo_frames.c", Bytes: framesC},
+		Source{Name: "ergo_std.c", Bytes: stdC},
 		Source{Name: "ergo_profile.c", Bytes: profileC},
 	}
 }
