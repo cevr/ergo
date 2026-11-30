@@ -166,6 +166,7 @@ func ruleHasRunner(name string) bool {
 		name == "long-parameter-list" ||
 		name == "narration-comment" ||
 		name == "no-comments" ||
+		name == "one-field-key" ||
 		name == "production-uses-test-support" ||
 		name == "seam-entrypoints" ||
 		name == "self-assignment" ||

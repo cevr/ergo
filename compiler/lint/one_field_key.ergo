@@ -1,0 +1,133 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/syntax
+import dense
+import option
+import strings
+
+// CheckOneFieldKey emits one-field-key (L178) findings: a literal or a
+// pattern of a record of one field that writes the field's key,
+// `Some{Value: v}`, where the value alone says the same, `Some{v}`
+// (types.md, Structs 2). The record is the checker's, so a map, an
+// operation type, a Go struct and a record of more fields are never one;
+// the fix deletes the key and its colon.
+func CheckOneFieldKey(inp Input, g ProgramGraph, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for uIdx, u in inp.Units {
+		if u.Dependency {
+			continue
+		}
+		let td = match u.Typed {
+		case option.Some{Value: x}:
+			x
+		case option.None:
+			continue
+		}
+		let types = buildPNodeTypeCol(td)
+		for fIdx, f in u.Files {
+			let fi = g.FileIndexes[uIdx][fIdx]
+			if f.Parsed.Failed || fi.Generated {
+				continue
+			}
+			let t = f.Parsed.Tree
+			for row in fi.Lits {
+				let node = syntax.NodeAt(t, int(row))
+				let cl = syntax.CompositeLitOf(t, node)
+				if dense.Unpack(cl.Base) != option.None || syntax.Len(cl.Elts) != 1 {
+					continue
+				}
+				let e = syntax.Item(t, cl.Elts, 0)
+				if syntax.KindOf(t, e) != syntax.KKeyValueExpr {
+					continue
+				}
+				let kv = syntax.KeyValueExprOf(t, e)
+				if syntax.KindOf(t, kv.Key) != syntax.KIdent {
+					continue
+				}
+				let key = NodeText(f.Parsed, kv.Key)
+				let fields = match litType(td, types, fIdx, node, cl) {
+				case option.Some{Value: tk}:
+					expr.RecordFields(td.S, td.K, tk)
+				case option.None:
+					writtenRecord(td, f.Parsed, cl)
+				}
+				match fields {
+				case option.Some{Value: names}:
+					if names.Len() == 1 && names[0] == key {
+						let at = syntax.NodePos(f.Parsed, kv.Key)
+						let end = syntax.NodePos(f.Parsed, kv.Value)
+						let msg = "the record has one field, so its value alone says \(key): write it without the key"
+						*out = (*out).Append(Finding{
+							..semFinding("one-field-key", sev, f.Rel, fi, at, end - at, msg, []Related{}),
+							HasFix: true,
+							Fix:    Fix{Rule: "one-field-key", InsertAt: at, Replace: end - at, Text: ""},
+						})
+					}
+				case option.None:
+				}
+			}
+		}
+	}
+}
+
+// writtenRecord is the fields of the record a pattern's written type
+// names, `T`, `T[A]`, `pkg.T` or `pkg.T[A]`, where the checker kept no
+// type at the node: a local record by its name, an imported one by the
+// import whose last path element is the qualifier.
+func writtenRecord(td load.Typed, p syntax.Parsed, cl syntax.CompositeLit) option.Option[[]string] {
+	let t = p.Tree
+	let mut n = match dense.Unpack(cl.Type) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(t, n) == syntax.KIndexExpr {
+		n = syntax.IndexExprOf(t, n).X
+	}
+	if syntax.KindOf(t, n) == syntax.KIdent {
+		return expr.RecordFieldsNamed(td.K, "", NodeText(p, n))
+	}
+	if syntax.KindOf(t, n) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let sel = syntax.SelectorExprOf(t, n)
+	if syntax.KindOf(t, sel.X) != syntax.KIdent {
+		return option.None
+	}
+	let q = NodeText(p, sel.X)
+	for path in store.ImportPaths(td.S) {
+		let parts = strings.Split(path, "/")
+		if parts[parts.Len()-1] == q {
+			return expr.RecordFieldsNamed(td.K, path, NodeText(p, sel.Sel))
+		}
+	}
+	option.None
+}
+
+// litType is the type the checker gave the literal or pattern node, else
+// the one it gave the type the node writes; none when it gave neither.
+func litType(td load.Typed, types []dense.Opt[store.TKey], fIdx int, node dense.ID[syntax.Node], cl syntax.CompositeLit) option.Option[dense.ID[store.TKey]] {
+	let at = func(n dense.ID[syntax.Node]) option.Option[dense.ID[store.TKey]] {
+		let pi = dense.Index(bind.PNodeOf(td.K.Ps, fIdx, n))
+		if pi < 0 || pi >= types.Len() {
+			return option.None
+		}
+		dense.Unpack(types[pi])
+	}
+	match at(node) {
+	case option.Some{Value: tk}:
+		option.Some{Value: tk}
+	case option.None:
+		match dense.Unpack(cl.Type) {
+		case option.Some{Value: tn}:
+			at(tn)
+		case option.None:
+			option.None
+		}
+	}
+}

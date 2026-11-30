@@ -169,6 +169,40 @@ func fieldNames(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]s
 	option.Some{Value: namesOf(d.K.Recs[dr].Fields)}
 }
 
+// RecordFields is the field names of the record ty is, the package's or
+// an import's, in declaration order; none for an operation type, a type
+// defined over a record, or a type that is no record.
+func RecordFields(s store.Store, k Pkg, ty dense.ID[store.TKey]) option.Option[[]string] {
+	let (r, _) = recordOf(s, k, ty)
+	if r >= 0 && k.Recs[r].Op {
+		return option.None
+	}
+	fieldNames(s, k, ty)
+}
+
+// RecordFieldsNamed is the field names of the record name declares in
+// the package at path ("" for k's own), as RecordFields gives them.
+func RecordFieldsNamed(k Pkg, path string, name string) option.Option[[]string] {
+	let recs = if path == "" {
+		k.Recs
+	} else {
+		let di = depOf(k, path)
+		if di < 0 {
+			return option.None
+		}
+		k.Deps[di].K.Recs
+	}
+	for r in recs {
+		if r.Name == name {
+			if r.Op || r.Derived {
+				return option.None
+			}
+			return option.Some{Value: namesOf(r.Fields)}
+		}
+	}
+	option.None
+}
+
 func namesOf(fs []Field) []string {
 	let mut out = []string{}
 	for f in fs {
