@@ -1,0 +1,59 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+
+// ImportedMembers is S104 for each pkg.Name of the package k whose import
+// declares no exported Name (gobinding.go unknownMember): a name another
+// declaration's doc retires with `// ergo:was Name` names its replacement
+// (was.go), any other is not an exported declaration. An import the
+// program does not hold, or holds without sources, reports nothing here
+// (its missing package is UnknownImports'), nor does a name its alias
+// directive re-exports from the prelude.
+func ImportedMembers(s store.Store, k expr.Pkg) []Diag {
+	let mut out = []Diag{}
+	let paths = store.ImportPaths(s)
+	for m in k.U.Missing {
+		if m.Import < 1 || m.Import > paths.Len() {
+			continue
+		}
+		let path = paths[m.Import-1]
+		let mut files = []syntax.Parsed{}
+		for d in k.Deps {
+			if d.Path == path {
+				files = d.K.Parsed
+			}
+		}
+		if files.Len() == 0 || reexported(k, path, m.Name) {
+			continue
+		}
+		let (file, row) = bind.RowOf(k.Ps, m.At)
+		let p = k.Parsed[file]
+		let x = syntax.NodeAt(p.Tree, row)
+		let at = syntax.NodePos(p, x)
+		let to = types.Replacement(files, m.Name)
+		let msg = if to != "" {
+			"\(m.Pkg).\(m.Name) is retired: write \(m.Pkg).\(to), the declaration that replaces it (its doc says ergo:was \(m.Name))"
+		} else {
+			"\(m.Pkg).\(m.Name) is not an exported declaration of package \(path)"
+		}
+		out = out.Append(Diag{File: file, Offset: at, Length: syntax.NodeEnd(p, x) - at, Code: "S104", Message: msg})
+	}
+	out
+}
+
+// reexported is whether the import path's alias directives make name the
+// prelude's (types.Iface Reexports): io.Console.
+func reexported(k expr.Pkg, path string, name string) bool {
+	for ifc in k.Ifaces {
+		if ifc.Path == path {
+			for r in ifc.Reexports {
+				if r.Name == name {
+					return true
+				}
+			}
+		}
+	}
+	false
+}

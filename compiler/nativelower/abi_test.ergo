@@ -1,0 +1,40 @@
+import compiler/nativelower/agree
+
+import exec
+import fs
+import os
+
+// abiSource calls functions across the internal convention's edges: two
+// four-word records in (eight words, past the six argument registers, so
+// two go on the stack), a six-word record out (past the five result
+// registers: through the result pointer), a three-word union and a
+// two-word record out (in registers), and a slice parameter read by an
+// index loop (its length an alias of the slice's word 1).
+func abiSource(k int) string {
+	let a = (k*37)%1000 - 500
+	let b = (k*101)%977 + 1
+	"type Q { A int, B int, C int, D int }\n\ntype S { A int, B int, C int, D int, E int, F int }\n\ntype P { X int, Y int }\n\ntype Found =\n\t| Hit{At int, V int}\n\t| Miss{K int}\n\nfunc wide(p Q, q Q, n int) S {\n\tif n > 0 {\n\t\treturn wide(q, p, n - 1)\n\t}\n\tS{A: p.A - q.D, B: p.B * 3 + q.C, C: p.C ^ q.B, D: p.D + q.A, E: p.A * q.A - \(b), F: p.D - q.D}\n}\n\nfunc pair(x int, y int, n int) P {\n\tif n > 0 {\n\t\treturn pair(y, x, n - 1)\n\t}\n\tP{X: x - y, Y: x * y + \(a)}\n}\n\nfunc find(a int, k int) Found {\n\tif a > k {\n\t\treturn Hit{At: k, V: a}\n\t}\n\tMiss{K: k}\n}\n\nfunc score(f Found) int {\n\tmatch f {\n\tcase Hit as h:\n\t\th.At * 23 + h.V\n\tcase Miss as m:\n\t\tm.K - 29\n\t}\n}\n\nfunc sum(xs []int) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s * 3 + x\n\t}\n\ts\n}\n\nfunc Main(argc int) int {\n\tlet p = Q{A: argc * \(a), B: argc + \(b), C: argc - \(b), D: argc * 7}\n\tlet q = Q{A: argc + 11, B: argc * \(b), C: argc ^ \(a), D: argc - 5}\n\tlet s = wide(p, q, 1)\n\tlet t = pair(s.A, s.F, 1)\n\tlet xs = []int{argc * 3, argc + \(b % 50), argc * 9, \(a), argc}\n\tlet f = find(xs[2], argc * \(b%7 + 1))\n\tlet r = s.A + s.B * 3 + s.C * 5 + s.D * 7 + s.E * 11 + s.F * 13 + t.X * 17 + t.Y * 19 + sum(xs) + score(f)\n\tr ^ (r >> 8) ^ (r >> 16) ^ (r >> 24)\n}\n"
+}
+
+func abiAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let rep = agreeInt("abi", abiSource(k), "InternalConventionAgreesWithEval", k, rt)
+		if rep != "" {
+			return rep
+		}
+	}
+	""
+}
+
+// InternalConventionAgreesWithEval: calls between lowered functions pass
+// records wider than the argument registers partly on the stack, return
+// up to five words in registers and more through the result pointer, and
+// a slice parameter's length read in a loop is the slice's word 1; the
+// native result is eval's. It builds and runs a native executable: the
+// claim is about the machine code.
+test InternalConventionAgreesWithEval {
+	let rep = with onExecHost { abiAll() }
+	assert rep == ""
+}

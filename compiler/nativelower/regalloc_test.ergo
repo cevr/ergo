@@ -56,11 +56,22 @@ func offAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 			differs = differs || a.Text() != b.Text()
 		}
 	}
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let src = acrossSource(k)
+		let on = runIn("regon", src, regPool, rt)
+		let off = runIn("regoff", src, []uint8{}, rt)
+		if samePc(on) != samePc(off) || on.Err != "" {
+			return "source:\n\(src)\nallocator on: status \(on.Status) \(on.Err) \(on.Stderr) [\(on.Stdout)]\nallocator off: status \(off.Status) \(off.Err) \(off.Stderr) [\(off.Stdout)]\nreplay (from the repository root): bin/ergo test compiler/nativelower --run AllocatorKeepsEveryOutput (calls under pressure, case k=\(k))"
+		}
+	}
 	if differs { "" } else { "no seeded program put a slot in a register: the allocator never ran" }
 }
 
 // AllocatorKeepsEveryOutput: every seeded program of the native corpus
-// (arith, control, record, union, wide, slice) exits, writes and
+// (arith, control, record, union, wide, slice), and every seeded loop
+// holding more values across calls than there are callee-saved registers
+// (acrossSource: callee-saved registers, split slots), exits, writes and
 // fails the same with compiler/ssaopt's registers as with every slot in
 // its frame words (the test-only build mode of an empty pool), and the
 // allocator changes the code of at least one. It builds and runs native
@@ -108,5 +119,46 @@ func pressAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 // machine code.
 test SpilledSlotsAgreeWithEval {
 	let rep = with onExecHost { pressAll() }
+	assert rep == ""
+}
+
+// acrossSource is a loop whose body keeps n values live across two calls
+// (n from 8 to 14, past the five callee-saved registers) of a recursive
+// function the lowering cannot inline, and reads them all after the
+// calls in a seeded order.
+func acrossSource(k int) string {
+	let n = k%7 + 8
+	let mut body = "\t\tlet v0 = a + i\n\t\tlet v1 = b ^ v0\n"
+	for j in 2..n {
+		body = body + "\t\tlet v\(j) = (v\(j - 1) \(pick(pressOps, k/j)) v\(j - 2)) + \(j)\n"
+	}
+	body = body + "\t\tlet c0 = step(v\(k % n), \(k%3 + 1))\n\t\tlet c1 = step(c0 ^ v\((k / 5) % n), 2)\n"
+	let mut sum = "c1 - c0"
+	for j in 0..n {
+		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*3 + k) % n)"
+	}
+	"func step(x int, d int) int {\n\tif d <= 0 {\n\t\treturn x ^ 5\n\t}\n\tstep(x + d, d - 1)\n}\n\nfunc across(a int, b int) int {\n\tlet mut acc = 0\n\tfor i in 0..\(k%4 + 2) {\n\(body)\t\tacc = acc ^ (\(sum))\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tacross(argc * \((k * 29) % 983), argc + \((k * 13) % 307))\n}\n"
+}
+
+func acrossAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let rep = agreeInt("across", acrossSource(k), "ValuesLiveAcrossCallsAgreeWithEval", k, rt)
+		if rep != "" {
+			return rep
+		}
+	}
+	""
+}
+
+// ValuesLiveAcrossCallsAgreeWithEval: a value live across a call is the
+// same after it. A loop keeps more values live across two calls than
+// there are callee-saved registers, so some hold callee-saved registers
+// and the rest are split (in memory at the call, loaded back after it)
+// or spilled; the native result is eval's. It builds and runs a native
+// executable: the claim is about the machine code.
+test ValuesLiveAcrossCallsAgreeWithEval {
+	let rep = with onExecHost { acrossAll() }
 	assert rep == ""
 }

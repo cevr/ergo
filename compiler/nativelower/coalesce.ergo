@@ -9,17 +9,22 @@ import compiler/nativeobj
 func Coalesced(p nativeobj.Package) nativeobj.Package {
 	let mut funcs = []nativeobj.Func{}
 	for f in p.Funcs {
-		let mut g = f
-		for {
-			let (h, did) = coalesceOnce(g)
-			g = h
-			if !did {
-				break
-			}
-		}
-		funcs = funcs.Append(g)
+		funcs = funcs.Append(coalesceFunc(f))
 	}
 	nativeobj.Package{..p, Funcs: funcs}
+}
+
+// coalesceFunc coalesces f's copies until none is left.
+func coalesceFunc(f nativeobj.Func) nativeobj.Func {
+	let mut g = f
+	for {
+		let (h, did) = coalesceOnce(g)
+		g = h
+		if !did {
+			break
+		}
+	}
+	g
 }
 
 func counts(f nativeobj.Func) ([]int, []int, []bool) {
