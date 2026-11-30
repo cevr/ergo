@@ -251,6 +251,101 @@ func DecodeRCUserFlags(flags uint32) uint32 {
 	flags & RCUserFlagsMask
 }
 
+// RCFlagWide marks a block allocated with a payload of 4 GiB or more (ERGO_RC_FLAG_WIDE).
+let RCFlagWide = uint32(8)
+
+// RCWideSize is ErgoRCHeader.payload_size of a wide block, and the largest small payload (ERGO_RC_WIDE_SIZE).
+let RCWideSize = uint32(4294967295)
+
+// RCWideWordsSize is the bytes before a wide block's header: its capacity word, then its size word.
+let RCWideWordsSize = uint32(16)
+
+// RCMaxPayload is the largest payload ergo_rc_alloc maps: past it the allocation is the out-of-memory defect.
+let RCMaxPayload = uint64(9223372036854775807) - uint64(32)
+
+// RCHeaderForm is what ergo_rc_alloc writes for a payload size: the
+// header's flags and payload_size words, and a wide block's two words
+// before it (zero on a small block, which has none).
+type RCHeaderForm { Flags uint32, PayloadSize uint32, WideCap uint64, WideSize uint64 }
+
+// EncodeRCHeader is the header ergo_rc_alloc writes for size bytes: the
+// small form under 4 GiB, the wide form from 4 GiB.
+func EncodeRCHeader(userFlags uint32, size uint64) RCHeaderForm {
+	if size <= uint64(RCWideSize) {
+		return RCHeaderForm{Flags: EncodeRCFlags(userFlags, uint32(size)), PayloadSize: uint32(size), WideCap: uint64(0), WideSize: uint64(0)}
+	}
+	RCHeaderForm{Flags: (userFlags & RCUserFlagsMask) | RCFlagWide, PayloadSize: RCWideSize, WideCap: size, WideSize: size}
+}
+
+// DecodeRCSize is ergo_rc_payload_size of a header form.
+func DecodeRCSize(h RCHeaderForm) uint64 {
+	if h.PayloadSize == RCWideSize && (h.Flags&RCFlagWide) != uint32(0) {
+		return h.WideSize
+	}
+	uint64(h.PayloadSize)
+}
+
+// DecodeRCCap is ergo_rc_capacity of a header form.
+func DecodeRCCap(h RCHeaderForm) uint64 {
+	if (h.Flags & RCFlagWide) != uint32(0) {
+		return h.WideCap
+	}
+	uint64(DecodeRCCapacity(h.Flags, h.PayloadSize))
+}
+
+// RCAllocBytes is what ergo_rc_alloc asks the allocator for a payload of
+// size bytes (the header, and a wide block's two words), or None past
+// RCMaxPayload: the sum never wraps.
+func RCAllocBytes(size uint64) option.Option[uint64] {
+	if size > RCMaxPayload {
+		return option.None
+	}
+	if size <= uint64(RCWideSize) {
+		return option.Some[uint64]{Value: uint64(RCHeaderSize) + size}
+	}
+	option.Some[uint64]{Value: uint64(RCHeaderSize) + uint64(RCWideWordsSize) + size}
+}
+
+// rcSizeNear is a size drawn near one of the boundaries a header's size
+// crosses: 2^31, 2^32 (the wide form), RCMaxPayload, 2^63, 2^64.
+func rcSizeNear(pick uint8, delta uint32) uint64 {
+	let d = uint64(delta & uint32(3))
+	let k = pick % uint8(5)
+	if k == uint8(0) {
+		return (uint64(1) << uint64(31)) - uint64(2) + d
+	}
+	if k == uint8(1) {
+		return (uint64(1) << uint64(32)) - uint64(2) + d
+	}
+	if k == uint8(2) {
+		return RCMaxPayload - uint64(1) + d
+	}
+	if k == uint8(3) {
+		return (uint64(1) << uint64(63)) - uint64(2) + d
+	}
+	let top uint64 = 18446744073709551615
+	top - d
+}
+
+// RCWideFormHolds: a header form decodes to the size it was written for,
+// its capacity holds it, the wide flag is set exactly from 2^32 bytes
+// (never on a small block, so 2^32-1 is small and 2^32 wide), the user
+// flags survive, and the allocator's byte count never wraps: it is
+// above the payload, or None past RCMaxPayload, as Go's maxAlloc.
+law RCWideFormHolds(flagsRaw uint8, pick uint8, delta uint32) {
+	let size = rcSizeNear(pick, delta)
+	let user = uint32(flagsRaw) & RCUserFlagsMask
+	let h = EncodeRCHeader(uint32(flagsRaw), size)
+	let wide = (h.Flags & RCFlagWide) != uint32(0)
+	let sizeOk = DecodeRCSize(h) == size
+	let capOk = if wide { DecodeRCCap(h) == size } else { DecodeRCCap(h) <= size && size-DecodeRCCap(h) < (uint64(1) << uint64(RCCapPageShift)) }
+	let bytesOk = match RCAllocBytes(size) {
+	case option.Some{Value: n}: size <= RCMaxPayload && n > size
+	case option.None: size > RCMaxPayload
+	}
+	sizeOk && capOk && bytesOk && wide == (size > uint64(RCWideSize)) && DecodeRCUserFlags(h.Flags) == user
+}
+
 // PayloadOffsetFromHeader checks whether an RC header preserves MaxAlign alignment for its payload.
 func PayloadOffsetFromHeader() option.Option[uint32] {
 	if (RCHeaderSize % MaxAlign) == uint32(0) {
