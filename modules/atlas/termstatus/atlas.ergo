@@ -125,13 +125,36 @@ func OfPlan(id string, s loop.LoopState, runs []string, settled int, units int, 
 	}
 }
 
-// Of is the record of what a worker's pass saw.
-func Of(s host.Saw, open []memory.AsyncQuestion) Record {
+// Of is the record of what a worker saw, given the record last shown for that piece of work, if any; none when nothing changes. Where a piece stood is its record (OfPlan, OfRun). Taking a piece up is working (TakenUp).
+func Of(s host.Saw, open []memory.AsyncQuestion, last option.Option[Record]) option.Option[Record] {
 	match s {
+	case host.SawTakenUp as t:
+		TakenUp(t.ID, t.Runs, open, last)
 	case host.SawPlan as p:
-		OfPlan(p.ID, p.State, p.Runs, p.Settled, p.Units, open)
+		option.Some[Record]{Value: OfPlan(p.ID, p.State, p.Runs, p.Settled, p.Units, open)}
 	case host.SawRun as r:
-		OfRun(r.ID, r.State, open)
+		option.Some[Record]{Value: OfRun(r.ID, r.State, open)}
+	}
+}
+
+// TakenUp is the record of a piece of work the worker takes up to act on, given the one last shown for it: working from the moment the act starts (the owner's answer wakes the worker and the act runs, it shows at once, not when the act ends), unless nothing changes: it is shown working already, a question only the owner answers is still open on one of its runs (the act finds it still waits), or the owner's hold or a refused start blocked it (whether the act may go on is the act's to find, and showing it working first would make the terminal notify for a block that never lifted).
+func TakenUp(id string, runs []string, open []memory.AsyncQuestion, last option.Option[Record]) option.Option[Record] {
+	if ownerAsked(open, runs) != option.None {
+		return option.None
+	}
+	let up = option.Some[Record]{Value: Record{ID: id, App: "", Title: id, State: Working{Progress: Unknown}, Msg: "taken up"}}
+	match last {
+	case option.None:
+		up
+	case option.Some[Record] as r:
+		match r.Value.State {
+		case Working:
+			option.None
+		case Blocked as b:
+			if b.Kind == Question { up } else { option.None }
+		case Idle, Done, Failed:
+			up
+		}
 	}
 }
 
@@ -203,6 +226,30 @@ law AWaitOnTheOwnerIsBlocked(id string, prompt string, other string) {
 		isBlockedOn(OfPlan("p", loop.LoopHeld{Hold: lawHold(), Next: "land"}, []string{}, 0, 2, []memory.AsyncQuestion{}), Permission) &&
 		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}, []memory.AsyncQuestion{}).State == Done &&
 		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitBlocked{Refusal: "no"}}, []memory.AsyncQuestion{}).State == Failed
+}
+
+// AnAnsweredWaitWorksAtOnce: work the worker takes up is working before its act ends when it was blocked on the owner's question and the question is answered, or when nothing was shown for it yet; it changes nothing while it is working already, while the owner's question is still open on one of its runs, or while a hold or a refusal blocks it.
+law AnAnsweredWaitWorksAtOnce(id string, prompt string, other string) {
+	let thread = if id == "" { "unit-a" } else { id }
+	let still = lawQuestion(thread, memory.OwnerHeader("Question"), prompt, memory.QuestionOpen)
+	let elsewhere = lawQuestion(thread+"-other"+other, memory.OwnerHeader("Question"), prompt, memory.QuestionOpen)
+	let asked = Record{ID: thread, App: "", Title: thread, State: Blocked{Kind: Question, Progress: Unknown}, Msg: prompt}
+	let held = Record{..asked, State: Blocked{Kind: Permission, Progress: Unknown}}
+	let going = Record{..asked, State: Working{Progress: Unknown}}
+	let some = func(r Record) option.Option[Record] { option.Some[Record]{Value: r} }
+	let shownWorking = func(o option.Option[Record]) bool {
+		match o {
+		case option.Some[Record] as r:
+			r.Value.ID == thread && isWorking(r.Value)
+		case option.None:
+			false
+		}
+	}
+		shownWorking(TakenUp(thread, []string{thread}, []memory.AsyncQuestion{elsewhere}, some(asked))) &&
+		shownWorking(TakenUp(thread, []string{thread}, []memory.AsyncQuestion{}, option.None)) &&
+		TakenUp(thread, []string{thread}, []memory.AsyncQuestion{still}, some(asked)) == option.None &&
+		TakenUp(thread, []string{thread}, []memory.AsyncQuestion{}, some(held)) == option.None &&
+		TakenUp(thread, []string{thread}, []memory.AsyncQuestion{}, some(going)) == option.None
 }
 
 // ARejectedLoginIsAuth: a start held because the provider rejected its credential (401, 403, an authentication or permission error) is blocked with kind auth; any other held start with kind permission (a steer); its record is a child of the root under held/.

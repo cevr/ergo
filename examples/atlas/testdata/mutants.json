@@ -1,0 +1,22 @@
+{
+  "about": "the atlas program's terminal reports (Rex's Program Status and Program Resume) as its case rex-terminal-reports shows them.",
+  "mutants": [
+    {
+      "name": "atlas-rex-osc-sigterm-clears-resume",
+      "origin": "ATLAS-REX-OSC",
+      "file": "examples/atlas/cmd/atlas/daemon.ergo",
+      "decl": "serveRound",
+      "from": "\t\tif sig == signal.Interrupt {\n\t\t\ttellForgotten(d.Term, \"stopped by the owner\")\n",
+      "to": "\t\tif true {\n\t\t\ttellForgotten(d.Term, \"stopped by the owner\")\n",
+      "rule": "A program MUST NOT send clear when it exits on SIGTERM: the terminal needs the record then.",
+      "anchor": {
+        "tests": [
+          "examples:atlas"
+        ]
+      },
+      "killers": [
+        "examples:atlas"
+      ]
+    }
+  ]
+}

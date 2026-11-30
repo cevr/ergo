@@ -1,0 +1,188 @@
+import exec
+import github.com/cevr/ergo/modules/atlas/termstatus
+import hex
+import sha256
+import slices
+import strings
+import sync
+
+// RexDrillFiles are a unit whose implementor, in round 1, asks the owner whether it may ship (going on with "yes") and writes "hello, world"; its check passes; the verifier answers ready, so the ready hand-back waits on the owner's answer.
+func RexDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	let impl = "{\"rounds\":[[{\"text\":\"\",\"calls\":[\(askCall("a1", "may it ship?", "yes", "owner")),\(editCall("e1", "hello", "hello, world"))]},{\"text\":\"asked, went on\",\"calls\":[]}]]}"
+	let verify = "{\"rounds\":[[{\"text\":\"ready: the greeting says hello, world\",\"calls\":[]}]]}"
+	let check = argv([]string{"grep", "-q", "hello, world", "src/greet.txt"})
+	let brief = "{\"unit\":\"greet\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"make src/greet.txt say hello, world\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"impl.json\"},\"checks\":[{\"name\":\"greeting\",\"argv\":\(check)}],\"verifier\":[{\"family\":\"codex\",\"model\":\"\",\"script\":\"verify.json\"}],\"maxRounds\":3,\"spend\":{\"input\":0,\"output\":0}}"
+	Map[string, string]{
+		"\(d)/repo/src/greet.txt": "hello\n",
+		"\(d)/impl.json":          impl,
+		"\(d)/verify.json":        verify,
+		"\(d)/b.json":             brief,
+	}
+}
+
+// screenView is how the drill prints what reached a daemon's terminal: the daemon's own pid, executable, listener address and working directory print as names, and a resume report's mac as whether it is the SHA-256 of its body, ":" and the token.
+type screenView {
+	Pid   int,
+	Exe   string,
+	Addr  sync.Ref[string],
+	Cwd   string,
+	Token string,
+}
+
+func shown(v screenView, s string) string {
+	let a = v.Addr.Get()
+	let withAddr = if a == "" { s } else { strings.ReplaceAll(s, a, "ADDR") }
+	strings.ReplaceAll(strings.ReplaceAll(withAddr, v.Exe, "atlas"), v.Cwd, ".")
+}
+
+func pairText(key string, value string) string {
+	if key != "msg" && key != "title" && key != "argv" && key != "cwd" {
+		return "\(key)=\(value)"
+	}
+	let mut parts = []string{}
+	for _, p in strings.Split(value, ",") {
+		let t = termstatus.DecodeText(p) catch {
+		case termstatus.Unreadable as u:
+			"<\(u.Reason)>"
+		}
+		parts = parts.Append(t)
+	}
+	if key == "argv" { "argv=[\(strings.Join(parts, " "))]" } else { "\(key)=\"\(strings.Join(parts, ","))\"" }
+}
+
+// describeReport is one report read by the pages' grammar, as a line: its kind and its pairs with free text decoded.
+func describeReport(v screenView, seq string) string {
+	let sent = termstatus.ReadSent(seq) catch {
+	case termstatus.Unreadable as u:
+		return "unreadable report: \(u.Reason)"
+	}
+	let mut words = []string{}
+	for _, p in sent.Pairs {
+		if p.Key == "pid" && p.Value == "\(v.Pid)" {
+			words = words.Append("pid=<daemon>")
+		} else if p.Key == "mac" {
+			let before = sent.Body.Slice(0, sent.Body.Len()-p.Value.Len()-5)
+			words = words.Append(if hex.Encode(sha256.Sum(before+":"+v.Token)) == p.Value { "mac=ok" } else { "mac=WRONG" })
+		} else {
+			words = words.Append(pairText(p.Key, p.Value))
+		}
+	}
+	let kind = if sent.Number == "7501" { "status" } else if sent.Number == "7577" { "resume" } else { "osc \(sent.Number)" }
+	shown(v, "\(kind) \(strings.Join(words, " "))")
+}
+
+// nextOnScreen is the next whole thing on a terminal: a report (OSC through ST) or a line without its CR LF; "" when the terminal ended.
+func nextOnScreen(tty exec.PTY, buf sync.Ref[string]) string {
+	for {
+		let b = buf.Get()
+		let osc = strings.Index(b, "\x1b]")
+		let nl = strings.Index(b, "\n")
+		if osc == 0 {
+			let end = strings.Index(b, "\x1b\\")
+			if end > 0 {
+				buf.Set(b.Slice(end+2, b.Len()))
+				return b.Slice(0, end+2)
+			}
+		} else if nl >= 0 && (osc < 0 || nl < osc) {
+			buf.Set(b.Slice(nl+1, b.Len()))
+			return strings.TrimSuffix(b.Slice(0, nl), "\r")
+		} else if osc > 0 {
+			buf.Set(b.Slice(osc, b.Len()))
+			return b.Slice(0, osc)
+		}
+		let chunk = tty.Read() catch {
+		case exec.Failed, exec.Unsupported:
+			""
+		}
+		if chunk == "" {
+			if b == "" {
+				return ""
+			}
+			buf.Set("")
+			return b
+		}
+		buf.Set(b + chunk)
+	}
+}
+
+// watchScreen prints what reaches the terminal, each line once when it says a run waits (how many passes a wake makes is the scheduler's), until one thing on it satisfies until (true when it did, false when the terminal ended first).
+func watchScreen(tty exec.PTY, buf sync.Ref[string], v screenView, label string, told sync.Ref[[]string], until func(item string) bool, out func(line string)) bool {
+	for {
+		let item = nextOnScreen(tty, buf)
+		if item == "" {
+			return false
+		}
+		let line = if strings.HasPrefix(item, "\x1b]") { describeReport(v, item) } else { shown(v, item) }
+		if strings.HasPrefix(line, "addr ") {
+			v.Addr.Set(line.Slice(5, line.Len()))
+			continue
+		}
+		let again = strings.Contains(line, " waits: ") && slices.Contains(told.Get(), line)
+		if !again {
+			told.Update(func(ls []string) []string { ls.Append(line) })
+			out("\(label): \(line)")
+		}
+		if until(line) {
+			return true
+		}
+	}
+}
+
+func startOnScreen(sessions exec.Sessions, r UnitRig, token string, role string) (exec.Running, exec.PTY) fails DrillFailed {
+	let tty = sessions.OpenPTY() catch {
+	case exec.Failed as e:
+		return startFailed(role, "terminal: \(e.Reason)")
+	case exec.Denied, exec.Unsupported:
+		return startFailed(role, "terminal refused")
+	}
+	let c = exec.New(r.Exe, []string{"--store", r.StorePath, "serve", "--http", "127.0.0.1:0", "--control", r.Control}).WithEnv("OSC7577_TOKEN", token)
+	let running = sessions.StartWithPTY(c, tty) catch {
+	case exec.NotFound as e:
+		tty.Close()
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		tty.Close()
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		tty.Close()
+		return startFailed(role, e.Reason)
+	case exec.Unsupported as e:
+		tty.Close()
+		return startFailed(role, e.Reason)
+	}
+	(running, tty)
+}
+
+func endOnScreen(runner exec.Runner, label string, running exec.Running, tty own exec.PTY, buf sync.Ref[string], v screenView, told sync.Ref[[]string], sig string, out func(line string)) fails DrillFailed {
+	try signalDaemon(runner, label, running, sig)
+	let _ = watchScreen(tty, buf, v, label, told, func(_ string) bool { false }, out)
+	out("\(label): exit \(running.Wait())")
+	tty.Close()
+}
+
+// RexDrill runs `serve --control` on a terminal it opens (a pseudo-terminal, standing in for a Rex pane) with OSC7577_TOKEN set to token, and prints what reaches that terminal: the resume report (mac checked) and the root at rest; the owner asks for unit greet over RPC; its run is working, then blocked with kind question on the owner's question (its prompt the line) while the ready hand-back waits; the owner answers, it works again and is done, and the root rests. SIGTERM (the terminal going away) clears nothing. A restart on a new terminal reports how to resume it again; SIGINT (the owner ending it) reports clear=1 and the root at rest.
+func RexDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, token string, write func(files Map[string, string]) fails DrillFailed, say func(line string)) fails DrillFailed {
+	let out = func(line string) { say(strings.ReplaceAll(line, r.Dir, "./unit")) }
+	let cwd = strings.TrimSuffix(r.Dir, "/unit")
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let told = sync.NewRef([]string{})
+	try write(RexDrillFiles(r))
+	let (first, tty) = try startOnScreen(sessions, r, token, "first")
+	let v = screenView{Pid: first.Pid(), Exe: r.Exe, Addr: sync.NewRef(""), Cwd: cwd, Token: token}
+	let buf = sync.NewRef("")
+	if !watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "status state=idle") }, out) {
+		return startFailed("first", "the terminal ended before the daemon served")
+	}
+	let url = "http://\(v.Addr.Get())/rpc"
+	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	let _ = watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "status state=blocked id=unit-greet") }, out)
+	try remote(runner, steer, url, "owner", answerArgs(1, "owner", "unit-greet/implementor/r1/q1", "as assumed: yes"), out)
+	let _ = watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "status state=idle") }, out)
+	try endOnScreen(runner, "first", first, tty, buf, v, told, "TERM", out)
+	let (second, tty2) = try startOnScreen(sessions, r, token, "second")
+	let v2 = screenView{Pid: second.Pid(), Exe: r.Exe, Addr: sync.NewRef(""), Cwd: cwd, Token: token}
+	let buf2 = sync.NewRef("")
+	let _ = watchScreen(tty2, buf2, v2, "second", told, func(l string) bool { strings.HasPrefix(l, "status state=idle") }, out)
+	try endOnScreen(runner, "second", second, tty2, buf2, v2, told, "INT", out)
+}
