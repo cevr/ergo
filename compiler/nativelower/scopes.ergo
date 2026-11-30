@@ -15,6 +15,17 @@ func isScopeForm(key string) bool {
 	false
 }
 
+// isDefectForm says key is a defect form (nativert.DefectForms): the
+// panic it raises is lowered as the defect, no extern called.
+func isDefectForm(key string) bool {
+	for f in nativert.DefectForms() {
+		if f.Key == key {
+			return true
+		}
+	}
+	false
+}
+
 // callsScopeForm says a body of file calls a scope form: the program then
 // runs on the scheduler, and its task poll is ergo_check.
 func callsScopeForm(file ir.File) bool {
@@ -34,7 +45,7 @@ func callsScopeForm(file ir.File) bool {
 // task's type without its pointer, then the poll's name); none otherwise.
 func scopeForms(file ir.File, head ir.Head) []native.Form {
 	let mut out = []native.Form{}
-	for f in nativert.ConvertForms() {
+	for f in nativert.ConvertForms().Concat(nativert.DefectForms()) {
 		out = out.Append(native.Form{Key: f.Key, Kind: f.Form})
 	}
 	if !callsScopeForm(file) {

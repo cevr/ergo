@@ -783,6 +783,78 @@
       "killers": [
         "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
       ]
+    },
+    {
+      "name": "nativelower-goos-folded-wrong",
+      "origin": "nativelower host reads",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "",
+      "from": "let hostValues = []string{\"linux\", \"amd64\"}",
+      "to": "let hostValues = []string{\"darwin\", \"amd64\"}",
+      "rule": "runtime.GOOS's getter (the IR head's Reads) returns the target's own value: os.Current() prints linux/amd64 on both routes. Killed by hand: all 16 tuple programs' output differs (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativert-str-sub-from-start",
+      "origin": "nativert strings",
+      "file": "compiler/nativert/ergo_std.c",
+      "decl": "",
+      "from": "    __builtin_memcpy(q, p + i, (size_t)(j - i));",
+      "to": "    __builtin_memcpy(q, p, (size_t)(j - i));",
+      "rule": "s[i:j] of a string copies the bytes from i (ergo_str_sub): from 0, the tuple programs' text parts differ. Killed by hand: 9 of 16 outputs differ (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-escape-pointer-targets-unknown",
+      "origin": "nativelower escape",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "targets",
+      "from": "\tif !st.toAll[ptr] {\n\t\treturn st.to[ptr]\n\t}",
+      "to": "\tif false {\n\t\treturn st.to[ptr]\n\t}",
+      "rule": "A pointer slot reaches only the frame slots whose addresses reach it (escState.to); taken as any addressed slot, the environment's pointer's FieldSet spreads the adapter's box to main's failure slot and the escape rule refuses every with-context program that fails from a call. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "native-tdef-results-out-of-order",
+      "origin": "native tuple definitions",
+      "file": "compiler/native/native.ergo",
+      "decl": "statement",
+      "from": "\t\t\tdsts = dsts.Append(if int(int32(l)) < 0 { -1 } else { try local(st, l) })",
+      "to": "\t\t\tdsts = []int{if int(int32(l)) < 0 { -1 } else { try local(st, l) }}.Concat(dsts)",
+      "rule": "A tuple definition binds the call's results to its locals in order: reversed, fs's confine refuses on a result type mismatch. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativert-unreachable-form-renamed",
+      "origin": "nativert defect forms",
+      "file": "compiler/nativert/forms.ergo",
+      "decl": "DefectForms",
+      "from": "Form: \"unreachable\"}}",
+      "to": "Form: \"unreached\"}}",
+      "rule": "panic(UnreachableAt(reason, at)) lowers as the defect itself (DefectForms' \"unreachable\"): under another form the catch's unreachable arm is refused. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "native-labeled-block-label-dropped",
+      "origin": "native labeled blocks",
+      "file": "compiler/native/native.ergo",
+      "decl": "statement",
+      "from": "\t\tif name != \"\" {\n\t\t\temit(st, nativeobj.Label{Id: namedLabel(st, name)}, at)\n\t\t}",
+      "to": "\t\tif name == \"-\" {\n\t\t\temit(st, nativeobj.Label{Id: namedLabel(st, name)}, at)\n\t\t}",
+      "rule": "A labeled block places its label where a goto lands (the IR's match tree: shared arms, the tree's end): unplaced, fs's hostReadFile's jumps are malformed. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
