@@ -1,0 +1,14 @@
+// native-hot prints the line its pure package hot computes. The same
+// package builds through compiler/nativelower to an executable that `ergo
+// record examples/native-hot` profiles: `ergo query REC hotspots` names
+// hot.Spin first by instructions.
+
+import io
+import nativehot/hot
+import os
+
+func main() fails os.Exit needs os.Ambient {
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print(hot.Main(1))
+	}
+}

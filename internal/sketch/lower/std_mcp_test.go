@@ -11,12 +11,12 @@ import (
 
 // stdMCPLawsProbe restates the laws of std mcp and mcp/memory (wf10 MCP0,
 // moved from modules/mcp) as Ergo tests over their exported API: the
-// server laws over generated sets of tools, Transport.StopsWhenAsked over
+// server laws over generated sets of tools, Transport.MessagesStops over
 // memory.Transport, and memory's CallAnswersOnce, with the packages'
 // helpers restated. MemorySession is a client's whole session, the one
 // place a tool that ran and failed is answered (mutant
 // ap2-tool-error-as-rpc-error). mcp/stdio's Transport keeps
-// StopsWhenAsked under its own named context, overText (stdio's
+// MessagesStops under its own named context, overText (stdio's
 // Transport over io.NewInput and io.NewRecorder), which TestStdMCPLawsRun
 // runs with ergo test (stdioStopsWhenAsked).
 const stdMCPLawsProbe = `import http
@@ -117,7 +117,7 @@ func lawArgumentsOutsideTheSchemaAreRefused(key string, keys []string) bool {
 
 test McpArgumentsOutsideTheSchemaAreRefused(key string, keys []string) { assert lawArgumentsOutsideTheSchemaAreRefused(key, keys) }
 
-// stopsWhenAsked is Transport.StopsWhenAsked on t.
+// stopsWhenAsked is Transport.MessagesStops on t.
 func stopsWhenAsked(t memory.Transport) bool {
 	let mut n = 0
 	for _ in t.Messages() {
@@ -1415,7 +1415,7 @@ var stdMCPLawStatements = map[string]string{
 	"mcp ListNamesEveryTool":                            `ListNamesEveryTool(names []string) { match Handle(serverOf(names), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}") { case Answered as a: let listing = json.Decode(json.Codec[Listing]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch { case _: return false } let mut got = []string{} for t in listing.Tools { got = got.Append(t.Name) } got == names case Refused, Silent: false } }`,
 	"mcp UnknownToolIsATypedError":                      `UnknownToolIsATypedError(names []string, asked string) { for n in names { if n == asked { return true } } let s = serverOf(names) let mut failed = false let _ = Call(s, asked, json.Null) catch { case UnknownTool as u: failed = u.Name == asked json.Null case ToolError: json.Null } let message = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":" + quoted(asked) + "}}" failed && Handle(s, message) == Refused{ID: json.IntNumber(7), Code: InvalidParams, Message: "unknown tool: \(asked)"} }`,
 	"mcp ArgumentsOutsideTheSchemaAreRefused":           `ArgumentsOutsideTheSchemaAreRefused(key string, keys []string) { let schema = parsed("{\"type\":\"object\",\"required\":[" + quoted(key) + "]}") let s = Server{Name: "laws", Version: "1", Tools: []Tool{Tool{Name: "t", Description: "t", Input: schema, Call: func(arguments json.Value) json.Value fails ToolError { json.Str{Value: "ran"} }}}} let mut members = []string{} let mut has = false for k in keys { members = members.Append(quoted(k) + ":null") has = has || k == key } let message = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"t\",\"arguments\":{" + strings.Join(members, ",") + "}}}" match Handle(s, message) { case Answered: has case Refused as r: !has && r.Code == InvalidParams case Silent: false } }`,
-	"mcp Transport.StopsWhenAsked":                      `StopsWhenAsked() { let mut n = 0 for _ in Messages() { n = n + 1 break } n <= 1 }`,
+	"mcp Transport.MessagesStops":                       `MessagesStops() { let mut n = 0 for _ in Messages() { n = n + 1 break } n <= 1 }`,
 	"mcp ResourcesCapabilityMatchesServer":              `ResourcesCapabilityMatchesServer(hasResources bool, subscribe bool, listChanged bool) { let s = Server{Name: "res", Version: "1", Tools: []Tool{}} let f = if hasResources { WithResources(s, ResourceSet{ List: func() []Resource { []Resource{} }, Read: func(uri string) []ResourceContents fails ResourceNotFound | ResourceError { ResourceNotFound{URI: uri} }, Subscribe: subscribe, ListChanged: listChanged, }) } else { Full(s) } let ok = match HandleFull(f, NewSubscriptions(), "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}") { case Answered as a: let decoded = json.Decode(json.Codec[Initialized]{MaxBytes: 0, MaxDepth: 0}, a.Result) catch { case _: return false } if !hasResources { decoded.Capabilities.Resources == json.Absent && !strings.Contains(a.Result, "\"resources\"") } else { decoded.Capabilities.Resources == json.Present{Value: ResourcesCapability{Subscribe: subscribe, ListChanged: listChanged}} } case Refused, Silent: false } always ok sometimes hasResources && ok sometimes !hasResources && ok ok }`,
 	"mcp ResourceListAndReadRoundTrip":                  `ResourceListAndReadRoundTrip(names []string, body string, binary bool) { let mut items = []Resource{} let mut seen = Map[string, bool]{} for n in names { let uri = "mem://item/" + n match seen.Get(uri) { case option.Some[bool]: case option.None: seen = seen.Put(uri, true) items = items.Append(Resource{ URI: uri, Name: n, Description: if n == "" { "" } else { "desc-" + n }, MIMEType: if binary { "application/octet-stream" } else { "text/plain" }, }) } } let rs = StaticResources(items, func(uri string) []ResourceContents fails ResourceNotFound | ResourceError { match seen.Get(uri) { case option.Some[bool]: if binary { []ResourceContents{BlobContents(uri, "application/octet-stream", strings.Bytes(body))} } else { []ResourceContents{TextContents(uri, "text/plain", body)} } case option.None: ResourceNotFound{URI: uri} } }) let f = WithResources(Server{Name: "res", Version: "1", Tools: []Tool{}}, rs) let subs = NewSubscriptions() let listedOK = match HandleFull(f, subs, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/list\"}") { case Answered as a: let got = DecodeResourceListing(a.Result) catch { case ResourceError: return false } got == items case Refused, Silent: false } let mut readOK = true for it in items { let req = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/read\",\"params\":{\"uri\":" + quoted(it.URI) + "}}" match HandleFull(f, subs, req) { case Answered as a: let got = DecodeResourceContents(a.Result) catch { case ResourceError: readOK = false []ResourceContents{} } let want = if binary { []ResourceContents{BlobContents(it.URI, "application/octet-stream", strings.Bytes(body))} } else { []ResourceContents{TextContents(it.URI, "text/plain", body)} } readOK = readOK && got == want case Refused, Silent: readOK = false } } let missingReq = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"resources/read\",\"params\":{\"uri\":\"mem://missing/never\"}}" let missingOK = match HandleFull(f, subs, missingReq) { case Refused as r: r.Code == ResourceNotFoundCode case Answered, Silent: false } let ok = listedOK && readOK && missingOK always ok sometimes binary && items.Len() > 0 && ok sometimes !binary && items.Len() > 0 && ok ok }`,
 	"mcp SubscriptionFiltersNotifications":              `SubscriptionFiltersNotifications(subURI string, otherURI string, msg string) { let target = "mem://sub/" + subURI let other = "mem://other/" + otherURI let rs = StaticResources([]Resource{}, func(uri string) []ResourceContents fails ResourceNotFound | ResourceError { ResourceNotFound{URI: uri} }) let f = WithResources(Server{Name: "sub", Version: "1", Tools: []Tool{}}, rs) let subs = NewSubscriptions() let n = NewNotifier(16) let sub = SubscribeWith(n, subs) let subReq = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"resources/subscribe\",\"params\":{\"uri\":" + quoted(target) + "}}" let subOK = match HandleFull(f, subs, subReq) { case Answered as a: a.Result == "{}" case Refused, Silent: false } let s1 = NotifyResourceUpdated(n, target) let _ = NotifyResourceUpdated(n, other) let s2 = Notify(n, LogMessage("info", "mcp", json.Str{Value: msg})) let unsubReq = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"resources/unsubscribe\",\"params\":{\"uri\":" + quoted(target) + "}}" let unsubOK = match HandleFull(f, subs, unsubReq) { case Answered as a: a.Result == "{}" case Refused, Silent: false } let _ = NotifyResourceUpdated(n, target) let s3 = Notify(n, ToolsListChanged()) CloseSubscription(sub) let mut got = []SequencedNotification{} for { match Next(sub) { case option.Some[SequencedNotification] as ev: got = got.Append(ev.Value) case option.None: break } } let want = []SequencedNotification{ SequencedNotification{Seq: s1, Notification: ResourceUpdated(target)}, SequencedNotification{Seq: s2, Notification: LogMessage("info", "mcp", json.Str{Value: msg})}, SequencedNotification{Seq: s3, Notification: ToolsListChanged()}, } let ok = subOK && unsubOK && got == want always ok sometimes target != other && ok ok }`,
@@ -1451,7 +1451,7 @@ func TestStdMCPLawsRun(t *testing.T) {
 }
 
 // stdioStopsWhenAsked runs `ergo test` on std mcp/stdio, where the named
-// context overText feeds mcp.Transport.StopsWhenAsked with stdio's
+// context overText feeds mcp.Transport.MessagesStops with stdio's
 // Transport over io.NewInput and io.NewRecorder: the law that stdio's
 // Transport keeps, run under std's own context as a module's laws run,
 // not restated by the probe (LAW-UNFED: a fed law stays fed). Mutant
@@ -1469,8 +1469,8 @@ func stdioStopsWhenAsked(t *testing.T) {
 	cmd := exec.Command(ergoCLI(t), "test", dir)
 	cmd.Dir = t.TempDir()
 	out, err := cmd.CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "ok law mcp.Transport.StopsWhenAsked under overText") {
-		t.Errorf("ergo test std mcp/stdio: %v; want the law mcp.Transport.StopsWhenAsked to pass under overText:\n%s", err, out)
+	if err != nil || !strings.Contains(string(out), "ok law mcp.Transport.MessagesStops under overText") {
+		t.Errorf("ergo test std mcp/stdio: %v; want the law mcp.Transport.MessagesStops to pass under overText:\n%s", err, out)
 	}
 }
 

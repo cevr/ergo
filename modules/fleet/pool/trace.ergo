@@ -1,0 +1,192 @@
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/infra
+import runners github.com/cevr/ergo/modules/infra/memory
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import strings
+import time
+
+// slotView is a runner slot as PoolDesign's PRunner: St 0 none, 2 up, 3
+// sealed (1 starting is a start's line only), whether its node served a
+// write, whether it is idle, and the cells its node holds.
+type slotView { St int, Served bool, Idle bool, Holds []bool }
+
+// pview is PoolWorld's fields, as Trace writes them.
+type pview {
+	Rs            []slotView,
+	Owner         []int,
+	Wr            []int,
+	Crashes       int,
+	WasMax        bool,
+	OverMax       bool,
+	UnderMinStop  bool,
+	StoppedOwning bool,
+	Thrash        bool,
+	BadAck        bool,
+	Sealing       bool,
+	Flapped       bool,
+}
+
+func pabstract(w pwalk, wasMax bool) pview fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let mut rs = []slotView{}
+	let mut ups = 0
+	for s in w.Slots {
+		let i = nodeIndex(w, s)
+		if s == "" || i < 0 {
+			rs = rs.Append(slotView{St: 0, Served: false, Idle: false, Holds: []bool{false, false, false}})
+			continue
+		}
+		let n = w.Nodes[i]
+		let mut holds = []bool{}
+		for c in w.Cells {
+			holds = holds.Append(n.H.Cells.Get(c) != option.None)
+		}
+		let sealed = sealedNode(w, s)
+		if !sealed {
+			ups = ups + 1
+		}
+		rs = rs.Append(slotView{St: if sealed { 3 } else { 2 }, Served: n.L.Served > 0, Idle: Idle(walkPolicy, n.L, nowMs()), Holds: holds})
+	}
+	let mut owners = []int{}
+	let mut wr = []int{}
+	for c in w.Cells {
+		let o = try liveOwner(w, c)
+		owners = owners.Append(if o < 0 { -1 } else { slotIndex(w, string(w.Nodes[o].Name)) })
+		let mut writer = -1
+		for n in w.Nodes {
+			if n.Up {
+				match n.H.Cells.Get(c) {
+				case option.Some{x}:
+					if phaseBusy(x.Phase) {
+						writer = slotIndex(w, string(n.Name))
+					}
+				case option.None:
+				}
+			}
+		}
+		wr = wr.Append(writer)
+	}
+	pview{
+		Rs:            rs,
+		Owner:         owners,
+		Wr:            wr,
+		Crashes:       w.Crashes,
+		WasMax:        wasMax || ups == walkPolicy.Max,
+		OverMax:       w.OverMax,
+		UnderMinStop:  w.UnderMin,
+		StoppedOwning: w.StoppedOwning,
+		Thrash:        w.Thrash,
+		BadAck:        w.BadAck,
+		Sealing:       w.Sealing,
+		Flapped:       w.Flapped,
+	}
+}
+
+func flag(b bool) string { if b { "true" } else { "false" } }
+
+func bools(xs []bool) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append(flag(x))
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func ints(xs []int) string {
+	let mut parts = []string{}
+	for x in xs {
+		parts = parts.Append("\(x)")
+	}
+	"[" + strings.Join(parts, ",") + "]"
+}
+
+func viewJSON(v pview) string {
+	let mut rs = []string{}
+	for r in v.Rs {
+		rs = rs.Append("{\"st\":\(r.St),\"served\":\(flag(r.Served)),\"idle\":\(flag(r.Idle)),\"holds\":\(bools(r.Holds))}")
+	}
+	"{\"rs\":[\(strings.Join(rs, ","))],\"owner\":\(ints(v.Owner)),\"wr\":\(ints(v.Wr)),\"crashes\":\(v.Crashes),\"wasMax\":\(flag(v.WasMax)),\"overMax\":\(flag(v.OverMax)),\"underMinStop\":\(flag(v.UnderMinStop)),\"stoppedOwning\":\(flag(v.StoppedOwning)),\"thrash\":\(flag(v.Thrash)),\"badAck\":\(flag(v.BadAck)),\"sealing\":\(flag(v.Sealing)),\"flapped\":\(flag(v.Flapped))}"
+}
+
+func setSlotView(rs []slotView, i int, v slotView) []slotView {
+	let mut out = []slotView{}
+	for j, r in rs {
+		out = out.Append(if j == i { v } else { r })
+	}
+	out
+}
+
+func cellIndexOf(args string) int {
+	if strings.Contains(args, "CX") { 0 } else if strings.Contains(args, "CY") { 1 } else { 2 }
+}
+
+func slotIndexOf(args string) int {
+	if strings.Contains(args, "R0") { 0 } else if strings.Contains(args, "R1") { 1 } else { 2 }
+}
+
+// stepLines are a step's model lines: each signal's state is the step's
+// end, but a start's (the slot starting, no answer yet), a claim's
+// before its request (no write in flight yet), and a quiet line's before
+// the later quiet lines of the same second (those slots not idle yet).
+func stepLines(sigs []sig, after pview, was bool) []string {
+	let mut out = []string{}
+	for j, s in sigs {
+		let mut v = after
+		if s.Starting >= 0 {
+			v = pview{..v, Rs: setSlotView(v.Rs, s.Starting, slotView{..v.Rs[s.Starting], St: 1}), WasMax: was}
+		}
+		if s.Name == "PClaim" && j+1 < sigs.Len() {
+			let c = cellIndexOf(s.Args)
+			let mut wr = []int{}
+			for k, x in v.Wr {
+				wr = wr.Append(if k == c { -1 } else { x })
+			}
+			v = pview{..v, Wr: wr}
+		}
+		if s.Name == "PQuiet" {
+			for later in sigs.Slice(j+1, sigs.Len()) {
+				let i = slotIndexOf(later.Args)
+				v = pview{..v, Rs: setSlotView(v.Rs, i, slotView{..v.Rs[i], Idle: false})}
+			}
+		}
+		out = out.Append("{\"signal\":\"\(s.Name)\",\"args\":\(s.Args),\"state\":\(viewJSON(v))}")
+	}
+	out
+}
+
+// Trace is the trace of seed's schedule, the laws' schedule, one JSON
+// line per model step, for `ergo conform models/fleet --machine
+// PoolDesign`.
+func Trace(seed int) []string fails objstore.Unavailable {
+	let store = memory.New()
+	let rs = runners.NewRunners()
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(store), infra.Runner: rs, time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try newWalk(store, rs, clock)
+		let mut was = false
+		let mut out = []string{}
+		let mut i = 0
+		let fair = 2 * (walkPolicy.Max + 2)
+		for i < walkSteps+2*fair {
+			let (next, sigs) = if i < walkSteps {
+				try stepWalk(w, drawKind(r), r)
+			} else if (i-walkSteps)%2 == 0 {
+				try look(w)
+			} else {
+				try advance(w)
+			}
+			w = next
+			let after = try pabstract(w, was)
+			for l in stepLines(sigs, after, was) {
+				out = out.Append(l)
+			}
+			was = after.WasMax
+			i = i + 1
+		}
+		out
+	}
+}

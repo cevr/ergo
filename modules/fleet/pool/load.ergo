@@ -1,0 +1,141 @@
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import hex
+import option
+import strconv
+import strings
+
+// Load is a node's load record, load/<node> in the fleet's bucket, the
+// one record the pool reads: the node's incarnation, the writes it
+// acknowledged in it, the cells it holds, and when it last acknowledged a
+// write (or started), in Unix milliseconds by its clock. The node writes
+// it only when Served changed, at its renewal, so an idle node writes
+// nothing (owner.Lease, the fence's record, carries none of it).
+type Load { Inc int, Served int, Cells int, At int64 }
+
+// Loaded is a read of a node's load record: NoLoad, or the record and
+// its tag, which the node's next write is conditional on.
+type Loaded = NoLoad{} | Has{L Load, Tag objstore.Tag}
+
+// Started is a node's first load record, written at its start: nothing
+// served, nothing held, at now.
+func Started(inc int, now int64) Load { Load{Inc: inc, Served: 0, Cells: 0, At: now} }
+
+// Served is l after the node acknowledged one more write at now, holding
+// cells cells.
+func Served(l Load, cells int, now int64) Load { Load{..l, Served: l.Served + 1, Cells: cells, At: now} }
+
+// ServedOnlyRises: within an incarnation Served counts each
+// acknowledged write once and At never falls, so the pool's idle bound
+// is the time since the last one.
+law ServedOnlyRises(inc int, from int, steps []int) {
+	let start = int64((from%100000 + 100000) % 100000)
+	let mut l = Started(inc, start)
+	let mut at = start
+	for k, s in steps {
+		at = at + int64((s%5+5)%5)
+		let next = Served(l, k, at)
+		if next.Served != l.Served+1 || next.At < l.At || next.Inc != inc {
+			return false
+		}
+		l = next
+	}
+	l.Served == steps.Len()
+}
+
+func loadKey(node owner.Name) objstore.Key fails objstore.Unavailable {
+	objstore.ParseKey("load/" + hex.Encode(string(node))) catch {
+	case Unsatisfied:
+		return objstore.Unavailable{Store: "fleet", Reason: "no load key for " + string(node)}
+	}
+}
+
+func encodeLoad(l Load) string { "\(l.Inc) \(l.Served) \(l.Cells) \(l.At)" }
+
+func decodeLoad(s string) option.Option[Load] {
+	let f = strings.Fields(s)
+	if f.Len() != 4 {
+		return option.None
+	}
+	let inc = strconv.Atoi(f[0]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	let served = strconv.Atoi(f[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	let cells = strconv.Atoi(f[2]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	let at = strconv.ParseInt(f[3], 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	option.Some[Load]{Value: Load{Inc: inc, Served: served, Cells: cells, At: at}}
+}
+
+// ReadLoad is node's load record, NoLoad when it has none (or one this
+// package cannot read).
+func ReadLoad(store objstore.Store, node owner.Name) Loaded fails objstore.Unavailable {
+	let o = try store.Get(try loadKey(node), objstore.Whole) catch {
+	case objstore.NotFound:
+		return NoLoad
+	}
+	match decodeLoad(o.Bytes) {
+	case option.Some{l}:
+		Has{L: l, Tag: o.Tag}
+	case option.None:
+		NoLoad
+	}
+}
+
+// Report writes l as node's load record over last, its previous read or
+// write: one conditional put, or a create for a node with none. A write
+// that finds the record moved (an earlier incarnation's late write)
+// reads it and puts again.
+func Report(store objstore.Store, node owner.Name, l Load, last Loaded) Loaded fails objstore.Unavailable {
+	let k = try loadKey(node)
+	let bytes = encodeLoad(l)
+	let tag = match last {
+	case NoLoad:
+		try store.CreateIfAbsent(k, bytes) catch {
+		case objstore.Exists:
+			try overwrite(store, node, k, bytes)
+		}
+	case Has as h:
+		try store.PutIfMatch(k, bytes, h.Tag) catch {
+		case objstore.Stale:
+			try overwrite(store, node, k, bytes)
+		}
+	}
+	Has{L: l, Tag: tag}
+}
+
+// overwrite puts bytes over the record at k as it is now.
+func overwrite(store objstore.Store, node owner.Name, k objstore.Key, bytes string) objstore.Tag fails objstore.Unavailable {
+	let o = try store.Get(k, objstore.Whole) catch {
+	case objstore.NotFound:
+		return objstore.Unavailable{Store: "fleet", Reason: "the load record of " + string(node) + " went away"}
+	}
+	try store.PutIfMatch(k, bytes, o.Tag) catch {
+	case objstore.Stale:
+		return objstore.Unavailable{Store: "fleet", Reason: "two processes write the load of " + string(node)}
+	}
+}
+
+// ReportThenRead: what Report writes, ReadLoad gives back, a second write
+// over the first's answer included.
+law ReportThenRead(node owner.Name, a Load, b Load) {
+	let store = memory.New()
+	let first = try Report(store, node, a, NoLoad)
+	let _ = try Report(store, node, b, first)
+	match try ReadLoad(store, node) {
+	case NoLoad:
+		false
+	case Has as h:
+		h.L == b
+	}
+}

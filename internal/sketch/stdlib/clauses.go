@@ -52,6 +52,7 @@ var ArgClauses = []ArgClause{
 	{"actor.child", "hasExit", "escaping", "MachineChild keeps it and calls it on the child's task, after child returned"},
 	{"actor.child", "leave", "escaping", "MachineChild keeps it and runs it, masked, on the child's task, after child returned"},
 	{"actor.child", "kind", "escaping", "MachineChild keeps it and calls it on the child's task, after child returned"},
+	{"actor.OnEnd", "f", "escaping", "ActorOnEnd keeps f on a (onEnd), and a's runner runs it once, masked, on a's task when a ends, after OnEnd returned"},
 	{"actor.child", "next", "escaping", "MachineChild keeps it and calls it on the child's task, after child returned"},
 	{"actor.child", "out", "escaping", "MachineChild keeps it and calls it on the child's task, after child returned"},
 	{"actor.changesOf", "changed", "escaping", "ActorChanges keeps it in the Seq it returns and calls it on the iterating task for each state, after changesOf returned"},
@@ -99,8 +100,14 @@ var ArgClauses = []ArgClause{
 	{"http.fetchLocalInto", "handle", "non-escaping", "HTTPFetchLocalInto calls handle through httpLocalExchange on the caller's task, once per hop, before it returns; it keeps nothing"},
 	{"http.Net.SendInto", "put", "non-escaping", "an operation: its std providers are Ergo bodies the checker holds to the clause (Client.SendInto through sendInto, reviewed above; InMemory's Handler.SendInto); a user's provider is checked the same way"},
 	{"http.Network.SendURLInto", "put", "non-escaping", "an operation: its std provider Remote.SendURLInto is an Ergo body the checker holds to the clause, through fetchInto (reviewed above); a user's provider is checked the same way"},
+	{"http.loopbackNetwork.SendURLInto", "put", "non-escaping", "an operation of the law-only type loopbackNetwork (..Network): its one provider is Remote, whose SendURLInto is the Ergo body the checker holds to the clause (Network.SendURLInto above)"},
 	// llm: Model is an operation type with no Go body anywhere in std.
 	{"llm.Model.Stream", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence and Held, llm/recorded's Recorded, and the Retry, Fallback and Metered policies) are Ergo bodies the checker holds to the clause, each calling put on the caller's task, one delta at a time, before it returns the turn; a user's provider is checked the same way"},
+	{"llm.Model.StreamEach", "put", "non-escaping", "an operation: its std providers (llm/memory's Scripted, Sequence, ScriptedModel and Held, llm/recorded's Record and Replay, the Retry, Fallback and Metered policies, and ObservedModel) are Ergo bodies the checker holds to the clause, each calling put on the caller's task before it returns the turn; a user's provider is checked the same way"},
+	// net: UnixConn's body reads each FD, never keeps it.
+	{"net.UnixConn.SendFDs", "fds", "lent", "UnixConn.SendFDs reads each FD under its lock on the caller's task: the host path sends dups it closes before it returns (osUnixConnSendFDs), the pipe path retains the pipe's handle of each FD, not the FD (pipeConnEnd.sendFDs); it never closes an FD or keeps one, so the caller still owns fds"},
+	// prelude: the Task law's provider binds task.Go's body (liveTaskForLaws).
+	{"prelude.startLawTask", "body", "escaping", "v1.Go, task.Go's body: it starts body on a task of its own that runs after the call returned, until Wait, Stop or Close"},
 	// rpc: rpcCalls starts each Request's handle on a child task of its
 	// own, all at once, and the caller's task takes their ends.
 	{"rpc.exits", "handle", "escaping", "RPCExits runs handle on a child task per Request, many at once (rpcCalls), while the caller's task collects their ends"},
@@ -116,6 +123,7 @@ var ArgClauses = []ArgClause{
 	{"task.StopAfter", "t", "lent", "TaskStopAfter reads t's rt task on the caller's goroutine and arms an alarm that may Interrupt that rt task later; it never waits for t, takes its value, consumes it or releases it, so t's owner keeps t whole. The alarm keeps only the rt task's identity: an Interrupt after the task ended stops nothing, and a task.Go handle's rt task is never reused (law AlarmOutlivesItsTask)"},
 	{"task.exitReason", "t", "takes", "TaskReason reads the defect text TaskExit left in t (why), on the caller's goroutine, and keeps nothing; the handle was consumed by exitOf and holds no value on the paths that call it (ExitOf calls it only when exitOf failed or gave 2 or 3), so its owner's release drains nothing after it, and the call is ExitOf's last use of t"},
 	{"task.exitValue", "t", "takes", "TaskValue moves the value out of t (out) and clears it, so the caller owns the value; t was consumed by exitOf (used), so its owner's release drains nothing after it, and the call is ExitOf's last use of t"},
+	{"task.exitDefect", "t", "takes", "TaskDefect reads the defect TaskExit captured in t (defect, else why) on the caller's goroutine and returns it, keeping nothing; t was consumed by exitOf, so its owner's release drains nothing after it, as for exitReason"},
 	{"tasks.newSetPolicy", "decide", "escaping", "TasksNewSetPolicy keeps it in the Set and calls it on a member's task after a defect, after newSetPolicy returned"},
 	{"tasks.newSupervisedSet", "decide", "escaping", "TasksNewSupervisedSet keeps it in the Set and calls it on a member's task after a defect, after newSupervisedSet returned"},
 	{"tasks.Transform", "f", "escaping", "TasksTransform calls f on child tasks, up to limit of them at once (lang audit B, F1, probes race and race2); it waits for every call before it returns, but the calls run at the same time"},

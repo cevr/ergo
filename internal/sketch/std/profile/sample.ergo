@@ -1,0 +1,64 @@
+// Run is what a sampled run of a program gave: its exit status (128 plus
+// the signal's number for a signalled end), its output, the counter
+// tree's counts of the whole run, each sample (its leaf address, its
+// weight in instructions and its call chain, leaf first, ChainLens[i]
+// words of Chains), the samples the kernel lost and the times it
+// throttled the sampler, and the text of the regions file the program
+// wrote ("" when it wrote none; Text's format).
+extern go ergo.local/prototype/runtime/v1/profile.ProfileRun type Run {
+	Status       int,
+	Stdout       string,
+	Stderr       string,
+	Instructions uint64,
+	CacheMisses  uint64,
+	Ips          []uint64,
+	Weights      []uint64,
+	ChainLens    []uint64,
+	Chains       []uint64,
+	Lost         uint64,
+	Throttled    uint64,
+	Regions      string,
+}
+
+// Sampler runs a program under the counter tree and the instruction
+// sampler.
+type Sampler {
+	// Sample runs the program at path with args, exactly env and in dir
+	// ("" is the caller's), hands it the counter tree and a regions file,
+	// and gives what was measured once it ends.
+	Sample(path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed,
+
+	// NoProgramIsAFailure: a path with no program fails; it never answers
+	// an empty run.
+	law NoProgramIsAFailure(args []string) { noProgram(args) },
+}
+
+// Whole is whether r's samples are whole: one weight and one chain a
+// leaf, each chain led by its leaf, and the chains' words all in Chains.
+func Whole(r Run) bool {
+	if r.Weights.Len() != r.Ips.Len() || r.ChainLens.Len() != r.Ips.Len() {
+		return false
+	}
+	let mut at = 0
+	for i, n in r.ChainLens {
+		if n == uint64(0) || at+int(n) > r.Chains.Len() || r.Chains[at] != r.Ips[i] {
+			return false
+		}
+		at = at + int(n)
+	}
+	at == r.Chains.Len()
+}
+
+func noProgram(args []string) bool needs Sampler {
+	let _ = Sampler.Sample("/nonexistent/ergo-profile-law", args, Map[string, string]{}, "") catch {
+	case NoCounter, NotOnThisOs, Failed:
+		return true
+	}
+	false
+}
+
+func Sample(h Host, path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed {
+	try hostSample(path, args, env, dir)
+}
+
+extern go ergo.local/prototype/runtime/v1/profile.ProfileSample func hostSample(path string, args []string, env Map[string, string], dir string) Run fails NoCounter | NotOnThisOs | Failed

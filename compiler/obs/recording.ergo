@@ -1,0 +1,218 @@
+import strings
+
+// SegmentsOf is p as a recording's segments: "strings" (the string
+// table: each string's length, and the bytes eight to a cell), "run" (one
+// row: the executable and route as string ids, the status and the
+// counts), "funcs" (a row a function, its strings as ids), "samples" (a
+// row a sample: its weight and its chain's length), "chain" (a row an
+// address of every chain, in order) and "regions" (a row a region).
+func SegmentsOf(p Profile) []Segment {
+	let mut t = newTable()
+	let exe = t.id(p.Exe)
+	let route = t.id(p.Route)
+	let mut fSym = []uint64{}
+	let mut fDef = []uint64{}
+	let mut fFile = []uint64{}
+	let mut fLine = []uint64{}
+	for f in p.Funcs {
+		fSym = fSym.Append(t.id(f.Symbol))
+		fDef = fDef.Append(t.id(f.Def))
+		fFile = fFile.Append(t.id(f.File))
+		fLine = fLine.Append(uint64(f.Line))
+	}
+	let mut weight = []uint64{}
+	let mut depth = []uint64{}
+	let mut pc = []uint64{}
+	let mut fn = []uint64{}
+	let mut line = []uint64{}
+	for s in p.Samples {
+		weight = weight.Append(s.Weight)
+		depth = depth.Append(uint64(s.Chain.Len()))
+		for l in s.Chain {
+			pc = pc.Append(l.Pc)
+			fn = fn.Append(uint64(l.Fn + 1))
+			line = line.Append(uint64(l.Line))
+		}
+	}
+	let mut rName = []uint64{}
+	let mut rParent = []uint64{}
+	let mut rInstr = []uint64{}
+	let mut rMiss = []uint64{}
+	for r in p.Regions {
+		rName = rName.Append(t.id(r.Name))
+		rParent = rParent.Append(uint64(r.Parent + 1))
+		rInstr = rInstr.Append(r.Instructions)
+		rMiss = rMiss.Append(r.CacheMisses)
+	}
+	let run = Segment{Columns: []Column{
+		col("run.exe", []uint64{exe}),
+		col("run.route", []uint64{route}),
+		col("run.status", []uint64{uint64(p.Status)}),
+		col("run.instructions", []uint64{p.Instructions}),
+		col("run.cache-misses", []uint64{p.CacheMisses}),
+		col("run.lost", []uint64{p.Lost}),
+		col("run.throttled", []uint64{p.Throttled}),
+	}}
+	[]Segment{
+		t.segment(),
+		run,
+		Segment{Columns: []Column{col("funcs.symbol", fSym), col("funcs.def", fDef), col("funcs.file", fFile), col("funcs.line", fLine)}},
+		Segment{Columns: []Column{col("samples.weight", weight), col("samples.depth", depth)}},
+		Segment{Columns: []Column{col("chain.pc", pc), col("chain.fn", fn), col("chain.line", line)}},
+		Segment{Columns: []Column{col("regions.name", rName), col("regions.parent", rParent), col("regions.instructions", rInstr), col("regions.cache-misses", rMiss)}},
+	}
+}
+
+// ProfileOf is the profile of a recording's segments, as SegmentsOf wrote
+// them; a column a recording lacks reads as empty.
+func ProfileOf(segs []Segment) Profile {
+	let strs = stringsOf(cells(segs, "strings.len"), cells(segs, "strings.bytes"))
+	let s = func(id uint64) string { if int(id) < strs.Len() { strs[int(id)] } else { "" } }
+	let one = func(name string) uint64 {
+		let c = cells(segs, name)
+		if c.Len() == 0 { uint64(0) } else { c[0] }
+	}
+	let mut funcs = []Fn{}
+	let fSym = cells(segs, "funcs.symbol")
+	let fDef = cells(segs, "funcs.def")
+	let fFile = cells(segs, "funcs.file")
+	let fLine = cells(segs, "funcs.line")
+	for i in 0..fSym.Len() {
+		funcs = funcs.Append(Fn{Symbol: s(fSym[i]), Def: s(at(fDef, i)), File: s(at(fFile, i)), Line: int(at(fLine, i))})
+	}
+	let weight = cells(segs, "samples.weight")
+	let depth = cells(segs, "samples.depth")
+	let pc = cells(segs, "chain.pc")
+	let fn = cells(segs, "chain.fn")
+	let line = cells(segs, "chain.line")
+	let mut samples = []Sample{}
+	let mut k = 0
+	for i in 0..weight.Len() {
+		let mut chain = []Loc{}
+		for _ in 0..int(at(depth, i)) {
+			chain = chain.Append(Loc{Pc: at(pc, k), Fn: int(at(fn, k)) - 1, Line: int(at(line, k))})
+			k = k + 1
+		}
+		samples = samples.Append(Sample{Weight: weight[i], Chain: chain})
+	}
+	let mut regions = []Region{}
+	let rName = cells(segs, "regions.name")
+	let rParent = cells(segs, "regions.parent")
+	let rInstr = cells(segs, "regions.instructions")
+	let rMiss = cells(segs, "regions.cache-misses")
+	for i in 0..rName.Len() {
+		regions = regions.Append(Region{Name: s(rName[i]), Parent: int(at(rParent, i)) - 1, Instructions: at(rInstr, i), CacheMisses: at(rMiss, i)})
+	}
+	Profile{
+		Exe:          s(one("run.exe")),
+		Route:        s(one("run.route")),
+		Status:       int(one("run.status")),
+		Instructions: one("run.instructions"),
+		CacheMisses:  one("run.cache-misses"),
+		Lost:         one("run.lost"),
+		Throttled:    one("run.throttled"),
+		Funcs:        funcs,
+		Samples:      samples,
+		Regions:      regions,
+	}
+}
+
+// ProfileSegmentsRoundTrip: a profile's segments read back as the profile.
+law ProfileSegmentsRoundTrip(p Profile) {
+	let back = ProfileOf(SegmentsOf(p))
+	ProfileText(back) == ProfileText(p)
+}
+
+// ProfileText is p written out whole, a line a field, function, sample,
+// address and region: the one text two equal profiles share.
+func ProfileText(p Profile) string {
+	let mut out = strings.NewBuilder()
+	out.WriteString("exe \(p.Exe)\nroute \(p.Route)\nstatus \(p.Status)\ncounts \(p.Instructions) \(p.CacheMisses) \(p.Lost) \(p.Throttled)\n")
+	for f in p.Funcs {
+		out.WriteString("fn \(f.Symbol) \(f.Def) \(f.File) \(f.Line)\n")
+	}
+	for s in p.Samples {
+		out.WriteString("sample \(s.Weight)\n")
+		for l in s.Chain {
+			out.WriteString("  at \(l.Pc) \(l.Fn) \(l.Line)\n")
+		}
+	}
+	for r in p.Regions {
+		out.WriteString("region \(r.Name) \(r.Parent) \(r.Instructions) \(r.CacheMisses)\n")
+	}
+	out.String()
+}
+
+func col(name string, cells []uint64) Column { Column{Name: name, Cells: cells} }
+
+func at(xs []uint64, i int) uint64 { if i < xs.Len() { xs[i] } else { uint64(0) } }
+
+func cells(segs []Segment, name string) []uint64 {
+	let mut out = []uint64{}
+	for s in segs {
+		for c in s.Columns {
+			if c.Name == name {
+				out = out.Concat(c.Cells)
+			}
+		}
+	}
+	out
+}
+
+// table is a string table being written: its strings and each one's id.
+type table { strs []string, ids Map[string, int] }
+
+func newTable() table { table{strs: []string{}, ids: Map[string, int]{}} }
+
+func id(t mut table, s string) uint64 {
+	match t.ids.Get(s) {
+	case Some[int] as found:
+		uint64(found.Value)
+	case None:
+		t.ids[s] = t.strs.Len()
+		t.strs = t.strs.Append(s)
+		uint64(t.strs.Len() - 1)
+	}
+}
+
+func segment(t table) Segment {
+	let mut lens = []uint64{}
+	let mut bytes = []byte{}
+	for s in t.strs {
+		lens = lens.Append(uint64(s.Len()))
+		bytes = bytes.AppendString(s)
+	}
+	let mut words = []uint64{}
+	let mut i = 0
+	for i < bytes.Len() {
+		let mut w = uint64(0)
+		for k in 0..8 {
+			if i+k < bytes.Len() {
+				w = w | (uint64(bytes[i+k]) << uint64(8*k))
+			}
+		}
+		words = words.Append(w)
+		i = i + 8
+	}
+	Segment{Columns: []Column{col("strings.len", lens), col("strings.bytes", words)}}
+}
+
+func stringsOf(lens []uint64, words []uint64) []string {
+	let mut bytes = []byte{}
+	for w in words {
+		for k in 0..8 {
+			bytes = bytes.Append(byte(w >> uint64(8*k)))
+		}
+	}
+	let mut out = []string{}
+	let mut from = 0
+	for n in lens {
+		let to = from + int(n)
+		if to > bytes.Len() {
+			return out
+		}
+		out = out.Append(strings.FromBytes(bytes.Slice(from, to)))
+		from = to
+	}
+	out
+}

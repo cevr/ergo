@@ -675,6 +675,105 @@ __asm__(
 
 #endif
 
+/* ---- Profile ---- */
+
+enum { PROFILE_O_RDONLY = 0, PROFILE_O_WRITE = 01 | 0100 | 01000 };
+
+/* counter_file writes n counter readings (value, time enabled, time
+   running) to path, the i-th value base+step*i; running is enabled unless
+   short is set. Each read of its descriptor takes the next reading. */
+static int32_t counter_file(const char *path, int n, uint64_t base, uint64_t step, bool short_run) {
+    int64_t fd = ergo_sys_open(path, PROFILE_O_WRITE, 0600);
+    CHECK(fd >= 0);
+    for (int i = 0; i < n; i++) {
+        uint64_t rec[3] = {base + step * (uint64_t)i, 100u, short_run ? 50u : 100u};
+        CHECK(ergo_sys_write((int32_t)fd, rec, sizeof rec) == (int64_t)sizeof rec);
+    }
+    (void)ergo_sys_close((int32_t)fd);
+    int64_t r = ergo_sys_open(path, PROFILE_O_RDONLY, 0);
+    CHECK(r >= 0);
+    return (int32_t)r;
+}
+
+static bool text_is(const uint8_t *a, size_t n, const char *b) {
+    size_t i = 0;
+    while (i < n && b[i] != '\0' && a[i] == (uint8_t)b[i]) {
+        i++;
+    }
+    return i == n && b[i] == '\0';
+}
+
+static void env_fds(char *out, int32_t ins, int32_t miss) {
+    const char *k = "ERGO_PERF_FDS=instructions=";
+    size_t n = 0;
+    while (k[n] != '\0') {
+        out[n] = k[n];
+        n++;
+    }
+    out[n++] = (char)('0' + ins / 10);
+    out[n++] = (char)('0' + ins % 10);
+    const char *m = ",cache-misses=";
+    for (size_t i = 0; m[i] != '\0'; i++) {
+        out[n++] = m[i];
+    }
+    out[n++] = (char)('0' + miss / 10);
+    out[n++] = (char)('0' + miss % 10);
+    out[n] = '\0';
+}
+
+static void test_profile(void) {
+    /* Off: no tree, a malformed one, or one with no instructions counter;
+       a region off is no span. */
+    char *none[] = {"PATH=/bin", NULL};
+    CHECK(!ergo_profile_init(none) && !ergo_profile_on());
+    CHECK(ergo_profile_begin(ERGO_STR_LIT("off")) == -1);
+    ergo_profile_end(-1);
+    CHECK(ergo_profile_text(NULL, 0) == sizeof("{\"events\":[\"instructions\",\"cache-misses\"],\"records\":[]}\n") - 1u);
+    char *bad[] = {"ERGO_PERF_FDS=instructions=x", NULL};
+    CHECK(!ergo_profile_init(bad));
+    char *other[] = {"ERGO_PERF_FDS=cache-misses=3", NULL};
+    CHECK(!ergo_profile_init(other));
+
+    /* Multiplexed: the count is short, so the profiler stays off. */
+    int32_t mux = counter_file("ergo_profile_test.mux", 2, 1u, 1u, true);
+    char env[64];
+    env_fds(env, mux, mux);
+    char *muxed[] = {env, NULL};
+    CHECK(!ergo_profile_init(muxed));
+    ErgoProfileReading r;
+    CHECK(ergo_profile_read(&r) == ERGO_PROFILE_NO_COUNTER);
+    (void)ergo_sys_close(mux);
+
+    /* On: reads at init, outer begin, inner begin, inner end, outer end. */
+    int32_t ins = counter_file("ergo_profile_test.ins", 5, 1000u, 10u, false);
+    int32_t miss = counter_file("ergo_profile_test.miss", 5, 7u, 1u, false);
+    env_fds(env, ins, miss);
+    char *on[] = {"HOME=/nonexistent", env, "ERGO_STAGE_REGIONS=ergo_profile_test.regions", NULL};
+    CHECK(ergo_profile_init(on) && ergo_profile_on());
+    int32_t outer = ergo_profile_begin(ERGO_STR_LIT("outer \"q\""));
+    int32_t inner = ergo_profile_begin(ERGO_STR_LIT("inner"));
+    CHECK(outer == 0 && inner == 1);
+    ergo_profile_end(outer); /* not the innermost: ignored */
+    ergo_profile_end(inner);
+    ergo_profile_end(outer);
+    const char *want = "{\"events\":[\"instructions\",\"cache-misses\"],\"records\":["
+                       "{\"seq\":0,\"cell\":\"outer \\\"q\\\"\",\"parent\":-1,\"begin\":[1010,8],\"end\":[1040,11]},"
+                       "{\"seq\":1,\"cell\":\"inner\",\"parent\":0,\"begin\":[1020,9],\"end\":[1030,10]}]}\n";
+    uint8_t text[512];
+    size_t n = ergo_profile_text(text, sizeof text);
+    CHECK(n < sizeof text && text_is(text, n, want));
+    /* The outermost end wrote the same text to the regions file. */
+    int64_t fd = ergo_sys_open("ergo_profile_test.regions", PROFILE_O_RDONLY, 0);
+    CHECK(fd >= 0);
+    uint8_t file[512];
+    int64_t got = ergo_sys_read((int32_t)fd, file, sizeof file);
+    CHECK(got == (int64_t)n && text_is(file, (size_t)got, want));
+    (void)ergo_sys_close((int32_t)fd);
+    (void)ergo_sys_close(ins);
+    (void)ergo_sys_close(miss);
+    ergo_profile_reset();
+}
+
 static bool arg_is(const char *a, const char *b) {
     size_t i = 0;
     while (a[i] != '\0' && a[i] == b[i]) {
@@ -692,6 +791,7 @@ int main(int argc, char **argv) {
     test_rc_shared_and_static();
     test_rc_reuse_or_alloc();
     test_arena();
+    test_profile();
 #ifndef ERGO_FREESTANDING
     test_actor_heap_limits();
     test_actor_isolation_and_steps();
