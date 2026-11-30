@@ -1,0 +1,456 @@
+// Package planfrom reads an orchestrate run's files (its ledger plan.md, the rules in common.md, and each unit's spec.md, state.md and round-N-request.md) into a plan atlas's loop runs. The run's files are prose; the conventions it relies on are named in Conventions, so the orchestrator can write those lines regularly.
+import github.com/cevr/ergo/modules/atlas/loop
+import github.com/cevr/ergo/modules/atlas/unitrun
+import json
+import maps
+import option
+import slices
+import strconv
+import strings
+
+// UnitFiles are one unit's files: its spec, its state, and its round requests by round (each "" when the file is absent).
+type UnitFiles {
+	Spec     string,
+	State    string,
+	Requests Map[int, string],
+}
+
+// RunFiles are a run's files: its ledger, its rules and its units' files by unit name.
+type RunFiles {
+	Ledger string,
+	Rules  string,
+	Units  Map[string, UnitFiles],
+}
+
+// Options are what the files do not say: the plan's name, the repository its units land on, the units to plan, the ledger time to read up to ("" for all of it), the implementor's and verifier's family and model (an empty verifier family: none), the spend bound of a unit's round, and how many units run at once.
+type Options {
+	Plan        string,
+	Repo        string,
+	Units       []string,
+	AsOf        string,
+	Family      string,
+	Model       string,
+	VerifierFam string,
+	VerifierMod string,
+	Spend       unitrun.SpendBound,
+	Max         int,
+}
+
+// Skip is a unit left out of the plan and why.
+type Skip {
+	Unit string,
+	Why  string,
+}
+
+// Result is the plan, the units left out, and what each unit's files did not say (and what plan-from used instead).
+type Result {
+	Plan    loop.Plan,
+	Skipped []Skip,
+	Notes   []string,
+}
+
+// Conventions are the ledger's and the files' lines plan-from relies on, as the orchestrator writes them.
+func Conventions() []string {
+	[]string{
+		"a ledger event is a line \"- <ISO time>Z …\" (or \"- MAIN MOVED <ISO time>Z: …\"); events after --as-of are not read",
+		"a landing is a line beginning \"- MAIN MOVED\" that names each tip after \"Tips:\" as \"<UNIT> r<N> <sha>\" (or \"r<M>+r<N>\"): the unit's round N is on main (a unit named before \"Tips:\" is not a tip)",
+		"a hand-back is a line whose event (right after its time) is \"HAND-BACK <UNIT> r<N> = <sha>\": the unit is at rest until a later line names it (a landing, a start, a ruling); a hand-back named later in another line is not one",
+		"a start is a line with \"STARTED\" or \"DISPATCH\" naming \"<UNIT> r<N>\", and a ruling is \"RULING <UNIT> q<N>: …\": the unit is open",
+		"a unit's rulings are its \"RULING <UNIT> q<N>: …\" lines; each goes into its brief, in order",
+		"spec.md says what a unit waits on in a line \"WAITS ON: <UNIT>[, <UNIT>] …\" and what it may write in a line \"Writable: <path>, <path> …\" (without it, the writes are the repository paths its spec, state and newest request name: a guess the land's path check holds the unit to)",
+		"a round request's Checks line lists \"<command> (exit 0 …)\" entries, \"; \"-separated; a command runs in the repository's root unless written \"<command> in <dir> (exit 0)\"; those that exited 0 and start with go, ergo, sh, bun, make or scripts/gate.sh are the unit's acceptance (no shell braces or globs: they run under sh -c)",
+		"the rules every brief carries are common.md's entries marked GOAL RESTATED, BEFORE EVERY HAND-BACK, BACKEND CRUNCH, MINIMAL FLAGS and WORKER COUNT (the newest of each mark that repeats), the CRUNCH section, and the newest MAIN MOVED entry",
+	}
+}
+
+// timeOf is the ISO time a ledger line begins with (within its first 64 bytes), or "".
+func timeOf(line string) string {
+	let head = if line.Len() > 64 { line.Slice(0, 64) } else { line }
+	let at = strings.Index(head, "2026-")
+	let at2 = if at >= 0 { at } else { strings.Index(head, "2027-") }
+	if at2 < 0 || at2+20 > line.Len() {
+		return ""
+	}
+	let t = line.Slice(at2, at2+20)
+	if t.Slice(10, 11) == "T" && t.Slice(19, 20) == "Z" { t } else { "" }
+}
+
+// LedgerLines are the ledger's lines up to asOf (every line when asOf is ""): a line with a later time, and every line after it, is not read.
+func LedgerLines(ledger string, asOf string) []string {
+	let mut out = []string{}
+	for _, l in strings.Split(ledger, "\n") {
+		let t = timeOf(l)
+		if asOf != "" && t != "" && t > asOf {
+			break
+		}
+		out = out.Append(l)
+	}
+	out
+}
+
+func isNameByte(c string) bool { (c >= "A" && c <= "Z") || (c >= "0" && c <= "9") || c == "-" }
+
+func hasLetter(w string) bool {
+	for i in 0..w.Len() {
+		let c = w.Slice(i, i+1)
+		if c >= "A" && c <= "Z" {
+			return true
+		}
+	}
+	false
+}
+
+// wordsOf are text's runs of bytes that keep holds for, in order.
+func wordsOf(text string, keep func(c string) bool) []string {
+	let mut out = []string{}
+	let mut start = -1
+	for i in 0..text.Len() {
+		let k = keep(text.Slice(i, i+1))
+		if k && start < 0 {
+			start = i
+		} else if !k && start >= 0 {
+			out = out.Append(text.Slice(start, i))
+			start = -1
+		}
+	}
+	if start >= 0 {
+		out = out.Append(text.Slice(start, text.Len()))
+	}
+	out
+}
+
+// roundAfter is N when line names unit as "<unit> r<N>" (the largest of "r<M>+r<N>"), else 0; the name must stand alone (no name byte before it).
+func roundAfter(line string, unit string) int {
+	let mut best = 0
+	let mut from = 0
+	for {
+		let i = strings.Index(line.Slice(from, line.Len()), unit+" r")
+		if i < 0 {
+			return best
+		}
+		let at = from + i
+		let before = if at == 0 { " " } else { line.Slice(at-1, at) }
+		let mut j = at + unit.Len() + 2
+		if !isNameByte(before) {
+			for {
+				let mut k = j
+				for k < line.Len() && line.Slice(k, k+1) >= "0" && line.Slice(k, k+1) <= "9" {
+					k = k + 1
+				}
+				if k == j {
+					break
+				}
+				let n = strconv.Atoi(line.Slice(j, k)) catch {
+				case strconv.Malformed, strconv.OutOfRange:
+					0
+				}
+				if n > best {
+					best = n
+				}
+				if k+2 < line.Len() && line.Slice(k, k+2) == "+r" {
+					j = k + 2
+				} else {
+					break
+				}
+			}
+		}
+		from = at + unit.Len()
+	}
+}
+
+// Standing is where a unit stands by the last ledger line that names it: "landed", "rest" (handed back), "open", or "" when no line does; with its round and the line.
+type Standing {
+	State string,
+	Round int,
+	Line  string,
+}
+
+// StandingOf is where unit stands in lines.
+func StandingOf(lines []string, unit string) Standing {
+	let mut s = Standing{State: "", Round: 0, Line: ""}
+	for _, l in lines {
+		let r = roundAfter(l, unit)
+		let head = strings.TrimSpace(l)
+		let tips = strings.Index(l, "Tips:")
+		if strings.HasPrefix(head, "- MAIN MOVED") && tips >= 0 && roundAfter(l.Slice(tips, l.Len()), unit) > 0 {
+			s = Standing{State: "landed", Round: roundAfter(l.Slice(tips, l.Len()), unit), Line: l}
+		} else if strings.Contains(head.Slice(0, if head.Len() > 48+unit.Len() { 48 + unit.Len() } else { head.Len() }), "HAND-BACK \(unit) r") && r > 0 {
+			s = Standing{State: "rest", Round: r, Line: l}
+		} else if (strings.Contains(l, "STARTED") || strings.Contains(l, "DISPATCH")) && r > 0 {
+			s = Standing{State: "open", Round: r, Line: l}
+		} else if strings.Contains(l, "RULING \(unit) q") {
+			s = Standing{State: "open", Round: s.Round, Line: l}
+		}
+	}
+	s
+}
+
+// Rulings are the ledger's rulings on unit, in order.
+func Rulings(lines []string, unit string) []string {
+	let mut out = []string{}
+	for _, l in lines {
+		if strings.Contains(l, "RULING \(unit) q") {
+			out = out.Append(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "- ")))
+		}
+	}
+	out
+}
+
+// unitNames are the run's unit names a text names (upper-case letters, digits and dashes, with a letter and a dash), in order, once each.
+func unitNames(text string) []string {
+	let mut out = []string{}
+	for _, w in wordsOf(text, isNameByte) {
+		if strings.Contains(w, "-") && w.Len() > 3 && !slices.Contains(out, w) && hasLetter(w) {
+			out = out.Append(w)
+		}
+	}
+	out
+}
+
+// specLine is the text after mark on the spec's first line that holds it, up to its first ". " (or the line's end), or "".
+func specLine(spec string, mark string) string {
+	for _, l in strings.Split(spec, "\n") {
+		let i = strings.Index(l, mark)
+		if i >= 0 {
+			let rest = l.Slice(i+mark.Len(), l.Len())
+			let end = strings.Index(rest, ". ")
+			return strings.TrimSpace(if end >= 0 { rest.Slice(0, end) } else { rest })
+		}
+	}
+	""
+}
+
+func isPathStart(w string) bool {
+	for _, d in []string{"compiler/", "modules/", "examples/", "internal/", "scripts/", "models/", "docs/", "runtime/", "cmd/", "benchmarks/", "std/"} {
+		if strings.HasPrefix(w, d) {
+			return true
+		}
+	}
+	false
+}
+
+// pathsIn are the repository paths a text names (words that begin with a top-level folder), trailing punctuation and globs cut, once each.
+func pathsIn(text string) []string {
+	let mut out = []string{}
+	for _, raw in wordsOf(text, func(c string) bool { !slices.Contains([]string{" ", ",", "(", ")", ";", "\"", "`", "\n", "\t"}, c) }) {
+		let w0 = strings.TrimRight(raw, ".:")
+		let w = strings.TrimSuffix(strings.TrimSuffix(w0, "**"), "/")
+		if isPathStart(w0) && w.Len() > 0 && !strings.Contains(w, "{") && !strings.Contains(w, "*") && !slices.Contains(out, w) {
+			out = out.Append(w)
+		}
+	}
+	out
+}
+
+// AcceptanceOf are the commands a round request's Checks line ran that exited 0, each with the folder it ran in ("" for the repository's root).
+func AcceptanceOf(request string) [](string, string) {
+	let mut out = [](string, string){}
+	for _, l in strings.Split(request, "\n") {
+		if !strings.HasPrefix(l, "Checks:") {
+			continue
+		}
+		for _, e in strings.Split(strings.TrimPrefix(l, "Checks:"), "; ") {
+			let i = strings.Index(e, " (exit 0")
+			if i < 0 {
+				continue
+			}
+			let cmd = strings.TrimSpace(e.Slice(0, i))
+			let words = strings.Fields(cmd)
+			if words.Len() == 0 || !slices.Contains([]string{"go", "ergo", "sh", "bun", "make", "./scripts/gate.sh", "scripts/gate.sh"}, words[0]) {
+				continue
+			}
+			let at = strings.LastIndex(cmd, " in ")
+			if at > 0 && isPathStart(strings.TrimSpace(cmd.Slice(at+4, cmd.Len()))+"/") || at > 0 && strings.Contains(cmd.Slice(at+4, cmd.Len()), "/") && !strings.Contains(cmd.Slice(at+4, cmd.Len()), " ") {
+				out = out.Append((strings.TrimSpace(cmd.Slice(0, at)), strings.TrimSpace(cmd.Slice(at+4, cmd.Len()))))
+			} else {
+				out = out.Append((cmd, ""))
+			}
+		}
+	}
+	out
+}
+
+// blocks are common.md's entries: each "- " paragraph and each "## " section, as text.
+func blocks(rules string) []string {
+	let mut out = []string{}
+	let mut cur = ""
+	for _, l in strings.Split(rules, "\n") {
+		if strings.HasPrefix(l, "- ") || strings.HasPrefix(l, "## ") {
+			if strings.TrimSpace(cur) != "" {
+				out = out.Append(strings.TrimSpace(cur))
+			}
+			cur = l
+		} else {
+			cur = cur + "\n" + l
+		}
+	}
+	if strings.TrimSpace(cur) != "" {
+		out = out.Append(strings.TrimSpace(cur))
+	}
+	out
+}
+
+// RulesText is the rules every brief carries (Conventions names which common.md entries).
+func RulesText(rules string, asOf string) string {
+	let mut keep = []string{}
+	let mut newest = Map[string, string]{}
+	for _, b in blocks(rules) {
+		let t = timeOf(b)
+		if asOf != "" && t != "" && t > asOf {
+			continue
+		}
+		if strings.HasPrefix(b, "## CRUNCH") {
+			keep = keep.Append(b)
+		} else if strings.Contains(b, "BEFORE EVERY HAND-BACK") {
+			keep = keep.Append(b)
+		} else {
+			for _, mark in []string{"GOAL RESTATED", "BACKEND CRUNCH", "MINIMAL FLAGS", "WORKER COUNT", "MAIN MOVED"} {
+				if strings.Contains(b.Slice(0, if b.Len() > 120 { 120 } else { b.Len() }), mark) {
+					newest[mark] = b
+				}
+			}
+		}
+	}
+	for _, mark in []string{"GOAL RESTATED", "BACKEND CRUNCH", "MINIMAL FLAGS", "WORKER COUNT", "MAIN MOVED"} {
+		match newest.Get(mark) {
+		case option.Some[string] as b:
+			keep = keep.Append(b.Value)
+		case option.None:
+		}
+	}
+	strings.Join(keep, "\n\n")
+}
+
+// latestRequest is the unit's newest round request and its round, or ("", 0).
+func latestRequest(u UnitFiles) (string, int) {
+	let mut best = 0
+	for n, _ in u.Requests {
+		if n > best {
+			best = n
+		}
+	}
+	(maps.GetOr(u.Requests, best, ""), best)
+}
+
+// laneOf is a unit's lane name: its name in lower case.
+func laneOf(unit string) string { strings.ToLower(unit) }
+
+// From is the plan of o's units read from f: a unit landed or at rest (handed back) by the ledger, or one that waits on a unit neither landed nor planned, is skipped with why; each planned unit's brief carries the rules, its spec, its rulings and where its state stands; its writes are its spec's Writable line (else the paths the spec names), its acceptance the commands its newest request ran green (else the hand-back floor), its tiers the gate on the batch head and the full gate owed.
+func From(f RunFiles, o Options) Result {
+	let lines = LedgerLines(f.Ledger, o.AsOf)
+	let rules = RulesText(f.Rules, o.AsOf)
+	let mut skipped = []Skip{}
+	let mut notes = []string{}
+	let mut planned = []string{}
+	for _, u in o.Units {
+		let s = StandingOf(lines, u)
+		if s.State == "landed" {
+			skipped = skipped.Append(Skip{Unit: u, Why: "landed: round \(s.Round) is on main (\(cut(s.Line)))"})
+		} else if s.State == "rest" {
+			skipped = skipped.Append(Skip{Unit: u, Why: "at rest: round \(s.Round) handed back, waiting for its landing or its next round (\(cut(s.Line)))"})
+		} else if f.Units.Get(u) == option.None {
+			skipped = skipped.Append(Skip{Unit: u, Why: "no unit folder"})
+		} else {
+			planned = planned.Append(u)
+		}
+	}
+	let mut units = []loop.PlanUnit{}
+	for _, u in planned {
+		let files = maps.GetOr(f.Units, u, UnitFiles{Spec: "", State: "", Requests: Map[int, string]{}})
+		let mut requires = []string{}
+		let mut waits = ""
+		for _, w in unitNames(specLine(files.Spec, "WAITS ON:")) {
+			if slices.Contains(planned, w) {
+				requires = requires.Append(laneOf(w))
+			} else if StandingOf(lines, w).State != "landed" {
+				waits = w
+			}
+		}
+		if waits != "" {
+			skipped = skipped.Append(Skip{Unit: u, Why: "waits on \(waits), which has not landed and is not in this plan"})
+			continue
+		}
+		let (request, round) = latestRequest(files)
+		let writable = specLine(files.Spec, "Writable:")
+		let writes = if writable != "" { pathsIn(writable) } else { pathsIn("\(files.Spec)\n\(files.State)\n\(request)") }
+		if writes.Len() == 0 {
+			skipped = skipped.Append(Skip{Unit: u, Why: "no path it may write: spec.md has no \"Writable:\" line, and neither it nor state.md nor a round request names a repository path"})
+			continue
+		}
+		if writable == "" {
+			notes = notes.Append("\(u): spec.md has no \"Writable:\" line; writes are the paths its spec, state and newest request name: \(strings.Join(writes, ", "))")
+		}
+		let mut checks = []loop.LandCheck{}
+		for i, c in AcceptanceOf(request) {
+			let (cmd, dir) = c
+			let line = if dir == "" { cmd } else { "cd \(dir) && \(cmd)" }
+			checks = checks.Append(loop.LandCheck{Name: "\(laneOf(u))-\(i + 1)", Argv: []string{"sh", "-c", line}, Surfaces: writes})
+		}
+		if checks.Len() == 0 {
+			notes = notes.Append("\(u): \(if round == 0 { "no round request yet" } else { "round-\(round)-request.md's Checks line has no command that exited 0" }); its acceptance is the hand-back floor (go run ./scripts/dodfloor -check)")
+			checks = checks.Append(loop.LandCheck{Name: "\(laneOf(u))-floor", Argv: []string{"sh", "-c", "go run ./scripts/dodfloor -check"}, Surfaces: writes})
+		}
+		let ruled = Rulings(lines, u)
+		let stands = if files.State != "" { files.State } else if request != "" { request } else { "(no state yet: this is round 1)" }
+		let prompt = "\(rules)\n\n# \(u)\n\n\(strings.TrimSpace(files.Spec))\n\n## Rulings\n\(if ruled.Len() == 0 { "(none)" } else { "- " + strings.Join(ruled, "\n- ") })\n\n## Where it stands\n\(strings.TrimSpace(stands))\n"
+		let verifier = if o.VerifierFam == "" { []unitrun.ThreadBrief{} } else { []unitrun.ThreadBrief{unitrun.ThreadBrief{Family: o.VerifierFam, Model: o.VerifierMod, Script: ""}} }
+		units = units.Append(loop.PlanUnit{Unit: laneOf(u), Requires: requires, Writes: writes, Prompt: prompt, Implementor: unitrun.ThreadBrief{Family: o.Family, Model: o.Model, Script: ""}, Verifier: verifier, Checks: checks, Spend: o.Spend})
+	}
+	let n = units.Len()
+	let tiers = []loop.Tier{loop.Tier{Name: "gate", Argv: []string{"sh", "scripts/gate.sh"}, Owed: false}, loop.Tier{Name: "full", Argv: []string{"sh", "scripts/gate.sh", "--full"}, Owed: true}}
+	let plan = loop.Plan{Plan: o.Plan, Repo: o.Repo, Max: o.Max, Rounds: 3, FamilyCaps: []loop.FamilyCap{}, Spend: unitrun.SpendBound{Input: o.Spend.Input * n * 3, Output: o.Spend.Output * n * 3}, LeaseMs: 600000, E2e: []loop.LandCheck{}, Tiers: json.Present[[]loop.Tier]{Value: tiers}, Workspace: json.Present[string]{Value: "lanework"}, Units: units}
+	Result{Plan: plan, Skipped: skipped, Notes: notes}
+}
+
+func cut(line string) string {
+	let t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+	if t.Len() > 120 { t.Slice(0, 120) + "…" } else { t }
+}
+
+// Summary is a result as lines: each planned unit (what it requires, writes and checks, and its rulings), each unit skipped and why, and each note.
+func Summary(r Result) []string {
+	let mut out = []string{"plan \(r.Plan.Plan): \(r.Plan.Units.Len()) units, workspace lanework, tiers gate (run) and full (owed)"}
+	for _, u in r.Plan.Units {
+		let checks = slices.Transform(u.Checks, func(c loop.LandCheck) string { "\(c.Name): \(strings.Join(c.Argv.Slice(2, c.Argv.Len()), " "))" })
+		out = out.Append("unit \(u.Unit): requires [\(strings.Join(u.Requires, ", "))]; writes \(strings.Join(u.Writes, ", ")); checks \(strings.Join(checks, "; ")); brief \(u.Prompt.Len()) bytes")
+	}
+	for _, s in r.Skipped {
+		out = out.Append("skipped \(s.Unit): \(s.Why)")
+	}
+	for _, n in r.Notes {
+		out = out.Append("note: \(n)")
+	}
+	out
+}
+
+// fakeRun is a run's files for the law: unit A-ONE landed (its round 2 named by a MAIN MOVED line), B-TWO handed back, C-THREE started with a Writable line, a ruling and a round request that ran two commands green and one red, D-FOUR waiting on C-THREE (planned with it, so it requires it) and E-FIVE waiting on B-TWO (not landed, not planned); k picks whether C-THREE's start line comes before or after a later hand-back line of B-TWO.
+func fakeRun(k int) RunFiles {
+	let start = "- 2026-11-30T00:02:02Z WAVE 1 STARTED: C-THREE r1 ses_x (lane c-three), D-FOUR r1 ses_y"
+	let back = "- 2026-11-30T00:40:00Z HAND-BACK B-TWO r3 = abc123 (main merged)"
+	let ledger = strings.Join([]string{
+		"# Ledger",
+		"- 2026-11-29T20:00:00Z WAVE 0 STARTED: A-ONE r2 ses_a, B-TWO r2 ses_b",
+		"- MAIN MOVED 2026-11-29T23:00:00Z: Landing 9 = 1234abcd. Tips: A-ONE r1+r2 9f9f9f9f.",
+		if k%2 == 0 { start } else { back },
+		if k%2 == 0 { back } else { start },
+		"- 2026-11-30T00:50:00Z RULING C-THREE q1: rule (a): keep the Go route as the reference.",
+		"- 2026-11-30T02:00:00Z RULING C-THREE q2: after the as-of time, never read.",
+	}, "\n")
+	let rules = "# Common\n\n## CRUNCH (2026-11-29)\nAffected checks only.\n\n- 2026-11-30T00:47:42Z BEFORE EVERY HAND-BACK: run go run ./scripts/dodfloor -check.\n- 2026-11-30T00:10:00Z WORKER COUNT: up to 8.\n- 2026-11-30T00:20:00Z WORKER COUNT: up to 16.\n- 2026-11-30T00:30:00Z a note no brief carries."
+	let c = UnitFiles{Spec: "C-THREE. Goal: speed. Writable: internal/sketch/std/strconv, scripts/floatgen. More text.\nDone line: done.", State: "state of C", Requests: Map[int, string]{1: "implementor C-THREE r1: ready x\nChecks: go test ./internal/sketch/std/strconv (exit 0); ergo test --fresh . in modules/atlas (exit 0); go run ./scripts/mutants -check (exit 1)\n"}}
+	let d = UnitFiles{Spec: "D-FOUR. WAITS ON: C-THREE. It writes compiler/lint/dup.go only.", State: "", Requests: Map[int, string]{}}
+	let e = UnitFiles{Spec: "E-FIVE. WAITS ON: B-TWO, A-ONE. Writable: docs/e.md.", State: "", Requests: Map[int, string]{}}
+	RunFiles{Ledger: ledger, Rules: rules, Units: Map[string, UnitFiles]{"A-ONE": c, "B-TWO": c, "C-THREE": c, "D-FOUR": d, "E-FIVE": e}}
+}
+
+// APlanFromTheRunSkipsWhatIsDone: plan-from plans the units still open, skips a unit landed on main, a unit at rest (handed back) and a unit waiting on one of those still unlanded, each with its reason, whatever the order of the ledger's lines; a planned unit requires the planned unit its spec waits on, writes its Writable line's paths (else the paths its spec names), checks with the commands its newest request ran green (in their folder), carries the rules (the newest of a repeated mark) and its rulings up to the as-of time; and the plan is one atlas runs.
+law APlanFromTheRunSkipsWhatIsDone(k int) {
+	let o = Options{Plan: "wf", Repo: ".", Units: []string{"A-ONE", "B-TWO", "C-THREE", "D-FOUR", "E-FIVE"}, AsOf: "2026-11-30T01:00:00Z", Family: "anthropic", Model: "", VerifierFam: "codex", VerifierMod: "", Spend: unitrun.SpendBound{Input: 100, Output: 10}, Max: 2}
+	let r = From(fakeRun(k), o)
+	let skipped = slices.Transform(r.Skipped, func(s Skip) string { "\(s.Unit) \(s.Why.Slice(0, 6))" })
+	let units = slices.Transform(r.Plan.Units, func(u loop.PlanUnit) string { u.Unit })
+	let c = r.Plan.Units[0]
+	let d = r.Plan.Units[1]
+	let argv = slices.Transform(c.Checks, func(x loop.LandCheck) string { x.Argv[2] })
+	skipped == []string{"A-ONE landed", "B-TWO at res", "E-FIVE waits "} && units == []string{"c-three", "d-four"} && d.Requires == []string{"c-three"} && c.Writes == []string{"internal/sketch/std/strconv", "scripts/floatgen"} && d.Writes == []string{"compiler/lint/dup.go"} && argv == []string{"go test ./internal/sketch/std/strconv", "cd modules/atlas && ergo test --fresh ."} && strings.Contains(c.Prompt, "RULING C-THREE q1") && !strings.Contains(c.Prompt, "RULING C-THREE q2") && strings.Contains(c.Prompt, "up to 16") && !strings.Contains(c.Prompt, "up to 8") && !strings.Contains(c.Prompt, "no brief carries") && strings.Contains(c.Prompt, "BEFORE EVERY HAND-BACK") && strings.Contains(c.Prompt, "## CRUNCH") && loop.PlanRefusal(r.Plan) == ""
+}

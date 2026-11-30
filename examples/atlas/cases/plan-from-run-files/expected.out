@@ -1,0 +1,24 @@
+plan-from: plan wf: 2 units, workspace lanework, tiers gate (run) and full (owed)
+plan-from: unit c-three: requires []; writes internal/sketch/std/strconv, scripts/floatgen; checks c-three-1: go test ./internal/sketch/std/strconv; c-three-2: cd modules/atlas && ergo test --fresh .; brief 499 bytes
+plan-from: unit d-four: requires [c-three]; writes compiler/lint/dup.go; checks d-four-floor: go run ./scripts/dodfloor -check; brief 325 bytes
+plan-from: skipped A-ONE: landed: round 2 is on main (MAIN MOVED 2026-11-29T23:00:00Z: Landing 9 = 1234abcd. Tips: A-ONE r1+r2 9f9f9f9f.)
+plan-from: skipped B-TWO: at rest: round 3 handed back, waiting for its landing or its next round (2026-11-30T00:40:00Z HAND-BACK B-TWO r3 = abc123 (main merged))
+plan-from: skipped E-NONE: no unit folder
+plan-from: note: D-FOUR: spec.md has no "Writable:" line; writes are the paths its spec, state and newest request name: compiler/lint/dup.go
+plan-from: note: D-FOUR: no round request yet; its acceptance is the hand-back floor (go run ./scripts/dodfloor -check)
+plan-from: could not read ./run/units/E-NONE/spec.md: it does not exist
+plan-from: the plan reads back as a plan atlas runs
+plan-from: conventions relied on:
+plan-from: - a ledger event is a line "- <ISO time>Z …" (or "- MAIN MOVED <ISO time>Z: …"); events after --as-of are not read
+plan-from: - a landing is a line beginning "- MAIN MOVED" that names each tip after "Tips:" as "<UNIT> r<N> <sha>" (or "r<M>+r<N>"): the unit's round N is on main (a unit named before "Tips:" is not a tip)
+plan-from: - a hand-back is a line whose event (right after its time) is "HAND-BACK <UNIT> r<N> = <sha>": the unit is at rest until a later line names it (a landing, a start, a ruling); a hand-back named later in another line is not one
+plan-from: - a start is a line with "STARTED" or "DISPATCH" naming "<UNIT> r<N>", and a ruling is "RULING <UNIT> q<N>: …": the unit is open
+plan-from: - a unit's rulings are its "RULING <UNIT> q<N>: …" lines; each goes into its brief, in order
+plan-from: - spec.md says what a unit waits on in a line "WAITS ON: <UNIT>[, <UNIT>] …" and what it may write in a line "Writable: <path>, <path> …" (without it, the writes are the repository paths its spec, state and newest request name: a guess the land's path check holds the unit to)
+plan-from: - a round request's Checks line lists "<command> (exit 0 …)" entries, "; "-separated; a command runs in the repository's root unless written "<command> in <dir> (exit 0)"; those that exited 0 and start with go, ergo, sh, bun, make or scripts/gate.sh are the unit's acceptance (no shell braces or globs: they run under sh -c)
+plan-from: - the rules every brief carries are common.md's entries marked GOAL RESTATED, BEFORE EVERY HAND-BACK, BACKEND CRUNCH, MINIMAL FLAGS and WORKER COUNT (the newest of each mark that repeats), the CRUNCH section, and the newest MAIN MOVED entry
+plan.json: "owed": false
+plan.json: "owed": true
+plan.json: "workspace": "lanework",
+plan.json: "unit": "c-three",
+plan.json: "unit": "d-four",

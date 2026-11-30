@@ -2649,8 +2649,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/memory/meter.ergo",
       "decl": "countedToolRecordOf",
-      "from": "repeat = repeat + l.Bytes",
-      "to": "repeat = repeat",
+      "from": "lookups = lookups + cost\n\t\tif hit {\n\t\t\trepeat = repeat + l.Bytes",
+      "to": "lookups = lookups + cost\n\t\tif hit {\n\t\t\trepeat = repeat",
       "rule": "A delivered line the session was delivered before counts its bytes as repeated.",
       "killers": [
         "modules/atlas/meter:law:RepeatShareCountsLinesAlreadyDelivered"
@@ -3456,8 +3456,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/loop/parallel.ergo",
       "decl": "coordinate",
-      "from": "if !hasRun(assigned, run) && handedBackOf",
-      "to": "if handedBackOf",
+      "from": "if !hasRun(assigned, run) && !hasRun(waiting, run) && handedBackOf",
+      "to": "if !hasRun(waiting, run) && handedBackOf",
       "rule": "A running round is handed to one worker at a time: no two acts of one unit overlap and no act runs twice.",
       "killers": [
         "modules/atlas/loop:law:AParallelLoopEndsAsTheSequentialOne"
@@ -3528,8 +3528,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/run.ergo",
       "decl": "perform",
-      "from": "let prompt = if t.Role == \"verifier\" {",
-      "to": "let prompt = if t.Role == \"none\" {",
+      "from": "let asked = if t.Role == \"verifier\" {",
+      "to": "let asked = if t.Role == \"none\" {",
       "rule": "The verifier is told the implementor's change: its workspace and the changed lines.",
       "killers": [
         "modules/atlas/unitrun:law:AVerifierIsToldTheChange"
@@ -3557,6 +3557,168 @@
       "rule": "A ready run's hand-back says the workspace that holds its change.",
       "killers": [
         "modules/atlas/unitrun:law:AReadyRunSaysWhereItsChangeIs"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-head-ignores-text",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/workspace.ergo",
+      "decl": "HeadOfFiles",
+      "from": "acc = acc + \"\\(p.Len()):\\(p)\\(text.Len()):\" + hex.Encode(sha256.Sum(text))",
+      "to": "acc = acc + \"\\(p.Len()):\\(p)\\(text.Len()):\"",
+      "rule": "A tree's head names its files' bytes: two trees that differ in a file's text have two heads.",
+      "killers": [
+        "modules/atlas/unitrun:law:ATreeHeadSaysWhatTheFilesHold",
+        "examples:atlas"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-bare-ready-accepted",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/steps.ergo",
+      "decl": "Verdict",
+      "from": "return memory.UnitBlocked{Refusal: \"the verifier said ready without saying what it checked\"}",
+      "to": "return memory.UnitReady{Head: head, Checks: checkNames(b)}",
+      "rule": "A ready verdict says what the verifier checked; a bare \"ready\" is a blocked hand-back.",
+      "killers": [
+        "modules/atlas/unitrun:law:AReadyVerdictSaysWhatItChecked"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-question-answered-by-a-model",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/memory/decide.ergo",
+      "decl": "decideQuestionCmd",
+      "from": "if IsOwnerHeader(q.Header) && env.Actor != OwnerRole() {",
+      "to": "if false && IsOwnerHeader(q.Header) && env.Actor != OwnerRole() {",
+      "rule": "A question only the owner answers refuses any other actor's answer.",
+      "killers": [
+        "modules/atlas/unitrun:law:AnOwnerQuestionWaitsForTheOwner",
+        "examples:atlas"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-owner-question-not-held",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "decl": "NextStepWith",
+      "from": "if q != \"\" {\n\t\t\t\treturn DoWait",
+      "to": "if false && q != \"\" {\n\t\t\t\treturn DoWait",
+      "rule": "An open owner's question holds the ready hand-back until the owner answers.",
+      "killers": [
+        "modules/atlas/unitrun:law:AnOwnerQuestionWaitsForTheOwner"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-answer-delivered-twice",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "decl": "Pending",
+      "from": "!a.Open && a.Q.Role == role && !slices.Contains(given, a.Q.Id)",
+      "to": "!a.Open && a.Q.Role == role",
+      "rule": "An answer reaches the asker's next turn once, however often the run stops and resumes.",
+      "killers": [
+        "modules/atlas/unitrun:law:AQuestionNeitherBlocksNorRepeats"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-revise-without-assumption",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/questions.ergo",
+      "decl": "DeliveryLine",
+      "from": "you assumed \\\"\\(a.Q.Assume)\\\"; the answer is",
+      "to": "the answer is",
+      "rule": "An answer that differs from the assumption reaches the asker as revise: with what it assumed.",
+      "killers": [
+        "modules/atlas/unitrun:law:AQuestionNeitherBlocksNorRepeats"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-question-expires-at-boot",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/reconcile/reconcile.ergo",
+      "decl": "BootReconcile",
+      "from": "\t\tcase turn.RequestQuestion:\n\t\t\treconciledReqs = reconciledReqs.Append(req)\n\t\t\tcontinue\n\t\tcase turn.RequestApproval, turn.RequestAuth:",
+      "to": "\t\tcase turn.RequestQuestion, turn.RequestApproval, turn.RequestAuth:",
+      "rule": "A boot keeps an open question open, so its answer still lands after a restart or a cutover.",
+      "killers": [
+        "modules/atlas/reconcile:law:ABootKeepsAQuestionOpen",
+        "examples:atlas"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-from-keeps-landed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/planfrom/planfrom.ergo",
+      "decl": "From",
+      "from": "\t\tif s.State == \"landed\" {",
+      "to": "\t\tif s.State == \"landed!\" {",
+      "rule": "plan-from skips a unit whose round is on main.",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
+        "examples:atlas"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-from-keeps-resting",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/planfrom/planfrom.ergo",
+      "decl": "From",
+      "from": "\t\t} else if s.State == \"rest\" {",
+      "to": "\t\t} else if s.State == \"rest!\" {",
+      "rule": "plan-from skips a unit at rest (handed back).",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
+        "examples:atlas"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-from-reads-red-checks",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/planfrom/planfrom.ergo",
+      "decl": "AcceptanceOf",
+      "from": "\t\t\tlet i = strings.Index(e, \" (exit 0\")",
+      "to": "\t\t\tlet i = strings.Index(e, \" (exit \")",
+      "rule": "A unit's acceptance is only the commands its request ran green.",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-from-reads-the-future",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/planfrom/planfrom.ergo",
+      "decl": "LedgerLines",
+      "from": "\t\tif asOf != \"\" && t != \"\" && t > asOf {\n\t\t\tbreak",
+      "to": "\t\tif false && asOf != \"\" && t != \"\" && t > asOf {\n\t\t\tbreak",
+      "rule": "plan-from reads the ledger up to its as-of time.",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-from-old-rule",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/planfrom/planfrom.ergo",
+      "decl": "RulesText",
+      "from": "\t\t\t\t\tnewest[mark] = b",
+      "to": "\t\t\t\t\tnewest[mark] = maps.GetOr(newest, mark, b)",
+      "rule": "A rule mark that repeats carries its newest entry.",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-plan-refused-without-its-spend",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/plan.ergo",
+      "decl": "PlanRefusal",
+      "from": "let why = unitrun.BriefRefusal(BriefOf(p, u, 1, \"\", u.Spend))",
+      "to": "let why = unitrun.BriefRefusal(BriefOf(p, u, 1, \"\", unitrun.SpendBound{Input: 0, Output: 0}))",
+      "rule": "A plan of live units under a spend bound reads back as a plan atlas runs.",
+      "killers": [
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
+        "examples:atlas"
       ]
     }
   ]
