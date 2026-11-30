@@ -17,6 +17,10 @@ import (
 //	ERGO_WRITE_SILENT_MISS=1 ERGO_AGREE_ONLY='neg ' go test -count=1 -run '^TestCompilerCheckAgrees$' ./internal/selfhostcheck
 const silentMissVariable = "ERGO_WRITE_SILENT_MISS"
 
+// stage0Family is the negative family of Go interop (go.New, go.Zero,
+// go.As), Stage-0 only: its sites are listed apart (stage0Files).
+const stage0Family = "gointerop"
+
 // siteParts splits a site, "CODE missing|extra in CASE: FILE L:C+N: CODE MSG".
 var siteParts = regexp.MustCompile(`^(S\d+|L\d+) (missing|extra) in (.*?): (\S+ \d+:\d+)\+\d+: \S+ (.*)$`)
 
@@ -33,7 +37,8 @@ type missGroup struct {
 // of a run: first the accepts (a Go diagnostic with no Ergo diagnostic at
 // its place: the Ergo-written checker lets the program through), then the
 // wrong ones (an Ergo diagnostic at the place with another code or text),
-// then the extras (an Ergo diagnostic with no Go one at its place). Each
+// then the extras (an Ergo diagnostic with no Go one at its place), and
+// last every site of the Stage-0 family (stage0Family). Each
 // part is grouped by the Go template the diagnostic comes from
 // (negTemplates), largest group first, under a head naming the template,
 // its count and its smallest program, written out as comment lines; the
@@ -81,10 +86,13 @@ func writeSilentMisses(t *testing.T, sites []string, srcs map[string]string) {
 		groups map[string]*missGroup
 	}{{"ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place", map[string]*missGroup{}},
 		{"WRONG: the Ergo-written checker reports at the place with another code or text", map[string]*missGroup{}},
-		{"EXTRAS: the Ergo-written checker reports where the Go checker does not", map[string]*missGroup{}}}
+		{"EXTRAS: the Ergo-written checker reports where the Go checker does not", map[string]*missGroup{}},
+		{"STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work", map[string]*missGroup{}}}
 	for _, p := range ps {
 		i, key := 0, template(p.code, p.msg)
 		switch {
+		case strings.HasPrefix(p.kase, "neg "+stage0Family+" "):
+			i = 3
 		case p.kind == "extra" && missingAt[p.kase+"\x00"+p.at]:
 			continue // the other half of a wrong pair, listed with its Go line
 		case p.kind == "extra":
@@ -109,7 +117,7 @@ func writeSilentMisses(t *testing.T, sites []string, srcs map[string]string) {
 	// The wrong pairs' Ergo halves go with their Go line, so the file
 	// holds every site.
 	for _, p := range ps {
-		if p.kind == "extra" && missingAt[p.kase+"\x00"+p.at] {
+		if p.kind == "extra" && missingAt[p.kase+"\x00"+p.at] && !strings.HasPrefix(p.kase, "neg "+stage0Family+" ") {
 			for _, q := range ps {
 				if q.kind == "missing" && q.kase == p.kase && q.at == p.at {
 					g := sections[1].groups[template(q.code, q.msg)]

@@ -1,0 +1,68 @@
+import go sync/atomic
+func $f() go.Ref[atomic.Int64] {
+	go.New(go.Zero[atomic.Int64](1))
+}
+---
+import go sync/atomic
+func $f() go.Ref[atomic.Int64] {
+	go.New(go.Zero())
+}
+---
+func $f() int {
+	go.Zero[int]()
+}
+---
+import go sync/atomic
+func $f() go.Ref[atomic.Int64] {
+	go.New[atomic.Int64]() { }
+}
+---
+import go sync/atomic
+func $f() go.Ref[atomic.Int64] {
+	go.New[atomic.Int64](go.Zero[atomic.Int64](), go.Zero[atomic.Int64]())
+}
+---
+func $f() int {
+	go.New(1)
+	0
+}
+---
+func $f() int {
+	go.New()
+	0
+}
+---
+func $f() int {
+	go.New[int]()
+	0
+}
+---
+func $f(e go.Error) bool {
+	go.Is(e)
+}
+---
+func $f(e go.Error) int {
+	go.As(e)
+	0
+}
+---
+func $f(e go.Error) int {
+	go.As[int](e)
+	0
+}
+---
+func $f(a go.Any) int {
+	go.As(a)
+	0
+}
+---
+import go os/exec
+func $f() go.Ref[exec.Cmd] needs go.Foreign {
+	go.New(go.Zero[exec.Cmd]())
+}
+---
+type $R { n int }
+func $f(a go.Any) int {
+	go.As[$R](a)
+	0
+}

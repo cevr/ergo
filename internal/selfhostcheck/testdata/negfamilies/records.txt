@@ -1,0 +1,11 @@
+type $P { A int, B int }
+func $f() $P {
+	let p = $P{A: 1, B: 2}
+	$P{..p}
+}
+---
+type $P { A int, B int }
+type $Q { B int }
+func $f(q $Q) $P {
+	$P{..q}
+}

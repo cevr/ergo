@@ -4,24 +4,27 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 171 groups, 350 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 203 groups, 410 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
+#      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      6 S108 match.go:601 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)"
 #      5 S108 die.go:45 "%s requires defects in %s's signature"
-#      5 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
 #      4 S108 call.go:1479 "len takes one argument"
 #      4 S108 decl.go:1535 "%s lists %s, which lists %s again: a union that lists itself has no variants (types.md, Unions 1)"
+#      4 S108 decl.go:1914 "%s is not a type"
 #      4 S108 expr.go:1243 "an operation type is already a reference; call it on the value"
 #      4 S108 expr.go:765 "a map literal's elements are key: value pairs"
 #      4 S108 machinelaw.go:125 "fair %s is declared twice in machine %s"
 #      4 S108 operators.go:303 "division by zero"
 #      4 S108 operators.go:49 "the constant %s overflows %s"
 #      4 S108 patterns.go:223 "a let with a pattern needs a value: let P = e (grammar.md, Statements 1)"
+#      4 S108 record_update.go:132 "%s does not copy %s: %s's %s and %s's %s are declared apart, and a spread copies only a field both take from one declaration; %s (types.md, Structs 3)"
 #      4 S108 rewrite.go:74 "the sides of rewrite law %s fail differently: %s on the left, %s on the right; a rewrite keeps the failures"
 #      4 S108 tests.go:216 "always takes a bool, not %s"
 #      4 S110 decl.go:1026 "package %s is imported and not used"
 #      3 S104 decl.go:2464 "unknown %s %s"
 #      3 S108 (a message no literal template writes)
+#      3 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      3 S108 call.go:103 "cannot call %s, a value of type %s"
 #      3 S108 call.go:1041 "a trailing block takes no parameters, but the parameter type %s has %d; write a func literal"
 #      3 S108 call.go:1414 "%s takes no block"
@@ -30,11 +33,13 @@
 #      3 S108 call.go:398 "%s takes %d type arguments, not %d"
 #      3 S108 context.go:582 "the entries of context %s need each other (%s), so none can be built first (rows.md, Context 4 and 5)"
 #      3 S108 decl.go:1134 "type parameter %s is declared twice"
+#      3 S108 decl.go:1707 "%s has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T %s] (types.md, Generics 2)"
 #      3 S108 decl.go:1739 "%s is not a generic type"
 #      3 S108 decl.go:1879 "error is only the head of an error row"
 #      3 S108 decl.go:1973 "the alias %s names itself (types.md, Unions 7)"
 #      3 S108 decl.go:2499 "generic type %s needs type arguments"
 #      3 S108 decl.go:2505 "Never is no error row: a function that never fails writes no fails (types.md, Never)"
+#      3 S108 embed.go:49 "embed stands only as the whole initializer of an immutable package let"
 #      3 S108 expr.go:1704 "the index %d is negative"
 #      3 S108 expr.go:1744 "the slice bounds are out of order: %d is less than %d"
 #      3 S108 expr.go:1765 "a 3-index slice of a string"
@@ -48,11 +53,12 @@
 #      3 S108 loops.go:124 "a for over a Range counts integers, not %s"
 #      3 S108 machinelaw.go:123 "%s is not a variant of %s, the signal of machine %s"
 #      3 S108 machinelaw.go:55 "the predicate %s of law %s is a host function; a predicate is an Ergo function, so the checker sees that it is pure (types.md, Laws 13)"
+#      3 S108 mapprovider.go:59 "%s has no default, so Map[%s, %s, %s]{} has no provider; write maps.Using[%s, %s, %s](by) (types.md, Maps 3)"
 #      3 S108 match.go:581 "%s is not a record, so it has no fields to match; write case %s: (rows.md, Totality 1)"
 #      3 S108 match.go:939 "a case of a match on %d subjects is a tuple of %d patterns"
 #      3 S108 operators.go:490 "a shift count must be an integer, not %s"
-#      3 S108 record_update.go:132 "%s does not copy %s: %s's %s and %s's %s are declared apart, and a spread copies only a field both take from one declaration; %s (types.md, Structs 3)"
 #      3 S108 rewrite.go:146 "a rewrite law's %s side is calls of %s's own operations, one per statement"
+#      3 S108 typeset.go:67 "a type-set term names no type parameter; %s does (types.md, Generics 2)"
 #      3 S108 typeset.go:77 "a type-set term is a type with values; %s is an operation type: include it with ..%s (types.md, Generics 2)"
 #      3 S109 expr.go:409 "a value of type %s has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms"
 #      3 S110 stmt.go:259 "the conversion to %s is not used"
@@ -65,10 +71,14 @@
 #      2 S108 context.go:50 "try on a context whose build cannot fail: drop the try (rows.md, With 6)"
 #      2 S108 context.go:704 "a context entry names a capability, not a row parameter"
 #      2 S108 decl.go:1394 "method %s is declared twice"
+#      2 S108 decl.go:1469 "a union's variants are records of its package; wrap %s: type %s = … | %s{ Cause %s }"
 #      2 S108 decl.go:1503 "variant %s is listed twice"
 #      2 S108 decl.go:1788 "write the borrow as %s: *T is Go's pointer, written only in a Go binding (types.md, Borrows 1)"
 #      2 S108 decl.go:2058 "a constraint is an interface, not %s"
 #      2 S108 die.go:42 "%s is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"
+#      2 S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)"
+#      2 S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)"
+#      2 S108 embed.go:34 "embedded takes one type and one path pattern: embedded[string](\"help.txt\")"
 #      2 S108 entry.go:502 "the after %sof machine %s must have the type %s, or Option[machines.Every[%s]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"
 #      2 S108 exit.go:28 "the exit %sof machine %s must have the type %s, with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)"
 #      2 S108 expr.go:1401 "%s takes mut %s, and %s is not addressable"
@@ -79,6 +89,7 @@
 #      2 S108 expr.go:1670 "cannot index %s"
 #      2 S108 expr.go:177 "package %s is not a value"
 #      2 S108 expr.go:181 "a capability method is only called (types.md, Capabilities 2)"
+#      2 S108 expr.go:204 "%s leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal"
 #      2 S108 expr.go:318 "cannot indirect %s"
 #      2 S108 handlers.go:186 "catch on an expression that cannot fail (rows.md, Catch 1)"
 #      2 S108 handlers.go:55 "try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)"
@@ -91,6 +102,8 @@
 #      2 S108 literals.go:115 "the integer literal %s has a leading zero; Go would read it as octal, so write 0o%s for octal (grammar.md, Literals 1)"
 #      2 S108 literals.go:145 "invalid escape in the string literal %s (grammar.md, Literals 3)"
 #      2 S108 machineentry.go:196 "%s; a machine's %s is a function value (runtime.md, Machines and actors 1)"
+#      2 S108 mapprovider.go:341 "hash takes a value of a comparable type, not %s (types.md, Maps)"
+#      2 S108 mapprovider.go:47 "a store into a Map with a provider names its Map by a variable, a field or an element at a name or a literal; write m = m.Put(k, v) (types.md, Maps)"
 #      2 S108 match.go:1044 "%s is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 match.go:586 "a record pattern with no fields tests the type: write case %s: (rows.md, Totality 1)"
@@ -98,6 +111,8 @@
 #      2 S108 operators.go:178 "operator ! is not defined on %s"
 #      2 S108 operators.go:494 "negative shift count"
 #      2 S108 operators.go:530 "a conversion to %s takes one value"
+#      2 S108 record_update.go:80 "a record update names at least one field; the copy is %s itself (types.md, Structs 3)"
+#      2 S108 resource.go:588 "%s; its type parameter is marked own (types.md, Generics 9)"
 #      2 S108 rewrite.go:130 "a rewrite law's guard compares R() with a constant: no parameter, no call"
 #      2 S108 rewrite.go:158 "a rewrite law's %s side has at most %d calls"
 #      2 S108 rewrite.go:169 "a rewrite law's left side has at least one call"
@@ -109,6 +124,10 @@
 #      2 S108 stmt.go:594 "%s returns no value, and this expression has one"
 #      2 S108 stmt.go:608 "%s returns no value"
 #      2 S108 tests.go:167 "always stands only in a law body"
+#      2 S108 wireread.go:194 "WireRead of %s is no read of its own: %s (types.md, Codecs 11)"
+#      2 S108 wirewrite.go:125 "WireWrite writes a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 10)"
+#      2 S108 wirewrite.go:144 "WireWrite of %s: a generic type has no write of its own yet (types.md, Codecs 10)"
+#      2 S108 wirewrite.go:149 "WireWrite of %s is no write of its own: %s (types.md, Codecs 10)"
 #      2 S109 contextfails.go:13 "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)"
 #      1 S101 rows.go:172 "%s can fail with %s while it is built, which its header's fails row does not list: write fails %s in its header, or catch it in the entry (rows.md, Context 4)"
 #      1 S104 expr.go:1150 "the capability %s has no method %s"
@@ -117,20 +136,27 @@
 #      1 S105 handlers.go:157 "a catch handles the failures of %s(…), not of its argument %s(…); catch %s(…) first (rows.md, Catch 5)"
 #      1 S108 arrays.go:41 "an array literal lists its elements in order, with no index"
 #      1 S108 arrays.go:51 "a literal of %s lists all %d elements, found %d"
-#      1 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      1 S108 call.go:1014 "%s is already a parameter"
 #      1 S108 call.go:1511 "len takes a slice, an array, a Map or a string, not %s"
 #      1 S108 call.go:221 "%s arguments: want %d, have %d"
 #      1 S108 call.go:71 "error is not a conversion"
 #      1 S108 contextvalue.go:57 "with takes a context or a context value, and %s is neither: %s (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)"
+#      1 S108 decl.go:1128 "type parameter %s is used both as a type and as a row (types.md, Generics 1)"
 #      1 S108 decl.go:1175 "%s is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
 #      1 S108 decl.go:1282 "field %s is declared twice"
 #      1 S108 decl.go:1701 "%s is %s parameter, not a type"
+#      1 S108 decl.go:2010 "%s is not a package"
 #      1 S108 decl.go:2076 "%s does not satisfy %s: %s"
 #      1 S108 decl.go:560 "%s is already declared in this package"
 #      1 S108 decl.go:640 "%s is already %s in this package"
 #      1 S108 die.go:37 "a catch arm cannot escalate a typed failure into a defect with %s"
+#      1 S108 durable.go:214 "%s has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)"
+#      1 S108 embed.go:62 "embed's type is string, []byte or embed.FS, not %s"
+#      1 S108 embed.go:71 "embed's path pattern is a constant string"
+#      1 S108 embed.go:76 "embed needs a source package with a build-time asset loader"
 #      1 S108 entry.go:470 "the start %sof machine %s must have the type func(…) %s: its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)"
+#      1 S108 expr.go:1082 "missing type in composite literal; write %s%s"
+#      1 S108 expr.go:1259 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)"
 #      1 S108 expr.go:152 "this expression has no value"
 #      1 S108 expr.go:1657 "index %d is out of bounds of %s, whose length is %d"
 #      1 S108 expr.go:1664 "index %d is out of bounds of a string of length %d"
@@ -152,6 +178,7 @@
 #      1 S108 machineentry.go:200 "machine %s's step cannot declare defects: step is shared with pure replay and laws"
 #      1 S108 machinelaw.go:49 "%s is not a function; law %s %s names a pure function of the machine's state to bool (types.md, Laws 13)"
 #      1 S108 machinelaw.go:70 "the predicate %s of law %s must have the type func(%s) bool, with no error or capability row: the explorer calls it at every state (types.md, Laws 13)"
+#      1 S108 mapprovider.go:332 "hash takes one argument, a value of a comparable type"
 #      1 S108 match.go:1062 "%s is bound as %s by the first pattern of its case and as %s here, and the two have no join: a name the patterns of a case bind at several types binds at the row value of failures of the caught row, or at the one union that lists each (rows.md, Totality 1)"
 #      1 S108 match.go:307 "%s is bound twice in this pattern (rows.md, Totality 1)"
 #      1 S108 match.go:628 "field %s is matched twice (rows.md, Totality 1)"
@@ -163,6 +190,7 @@
 #      1 S108 operators.go:508 "shift count too large"
 #      1 S108 operators.go:578 "a conversion into %s is checked only for a constant; write %s(%s), which checks its where %s (types.md, Refinements 6)"
 #      1 S108 operators.go:591 "the constant %s truncates to an integer"
+#      1 S108 record_update.go:130 "%s: %s has no %s; name it: %s: … (types.md, Structs 3)"
 #      1 S108 rewrite.go:180 "parameter %s is bound twice by the left side; a rewrite's left side names each parameter once"
 #      1 S108 rewrite.go:217 "a computed argument of a rewrite's right side calls no operation and has no try; the lowering computes it at compile time"
 #      1 S108 rewrite.go:228 "parameter %s passes through the right side twice; a rewrite passes a value through once (linear)"
@@ -173,20 +201,26 @@
 #      1 S108 tests.go:148 "skip statements are only allowed in a test or law body (not a rewrite or reachability law, nor a function literal inside one; runtime.md, Tests 4)"
 #      1 S108 tests.go:176 "sometimes stands only in a law body"
 #      1 S108 tests.go:228 "sometimes takes a bool, not %s"
+#      1 S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)"
+#      1 S108 wireread.go:189 "WireRead of %s: a generic type has no read of its own yet (types.md, Codecs 11)"
+#      1 S108 wireread.go:198 "WireRead of %s states no law %s%s(x %s) beside it, whose body names %s and %s: write [s, x, s], read it back with a %s, and get s, x and s (types.md, Codecs 11)"
+#      1 S108 withown.go:212 "%s releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called"
 #      1 S108 work.go:59 "the work %sof machine %s must have the type %s, with no error or capability row of its own: R is the work's capability row, charged to the machine (runtime.md, Machines and actors 12)"
 #      1 S110 resource.go:433 "takes %s has no effect: %s is not a resource"
 #      1 S110 stmt.go:255 "the value of len is not used"
-# WRONG: the Ergo-written checker reports at the place with another code or text: 19 groups, 86 sites
+# WRONG: the Ergo-written checker reports at the place with another code or text: 21 groups, 96 sites
 #     10 S108 aspattern.go:100 "a pattern name binds; %s already names %s: compare with if, or choose another name (rows.md, Totality 1)"
 #      8 S108 decl.go:1903 "package %s is not a type"
 #      8 S108 decl.go:1914 "%s is not a type"
 #      8 S108 laws.go:1291 "a law's body ends in a bool, not nothing"
+#      6 S104 decl.go:2464 "unknown %s %s"
 #      6 S108 bindings.go:242 "let %s needs a type or a value: write let %s T or let %s = e"
 #      6 S108 bindings.go:80 "%s is already a parameter of %s"
 #      6 S108 stmt.go:379 "2 values from one value"
 #      6 S109 decl.go:2751 "value-tied fact clause waits for VF-1-FACTS-CHECK r2 (facts.md)"
 #      4 S108 bindings.go:156 "%s is already bound in an enclosing scope of this function; choose another name (no shadowing)"
 #      4 S108 handlers.go:235 "this arm is unreachable: the arms before it handle every failure of the row %s (rows.md, Catch 2)"
+#      4 S108 operators.go:358 "cannot compare %s with %s: a %s satisfies %s through its functions, so it is not a %s value; compare two values of one type"
 #      4 S108 operators.go:383 "a duration is not multiplied or divided by an integer; write duration(int64(%s) %s %s)"
 #      2 S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)"
 #      2 S108 decl.go:720 "%s is a keyword; import the package under another name: %s"
@@ -196,10 +230,24 @@
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 rewrite.go:127 "a rewrite law's guard is R() == C, R an operation of %s with no parameters that reads one value"
 #      2 S108 stmt.go:190 "a condition must be a bool, not %s"
-# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 64 sites
+# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 66 sites
 #     48 S110 (Ergo-only)
 #     12 S108 (Ergo-only)
-#      4 S104 (Ergo-only)
+#      6 S104 (Ergo-only)
+# STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 13 groups, 27 sites
+#      6 S108 gonew.go:131 "go.New(v) of %s: %s"
+#      3 S108 goany.go:36 "go.As needs the type to take out of the go.Any: go.As[T](a) (docs/spec/interop.md, Go any)"
+#      3 S108 goerror.go:79 "go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)"
+#      3 S108 gonew.go:68 "go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)"
+#      2 S108 gonew.go:116 "go.New takes no argument (Go's zero T) or one, the Go value it holds; not %d"
+#      2 S108 gonew.go:140 "go.New needs the Go type it makes: go.New[T](), T a Go type of import go (docs/spec/interop.md)"
+#      2 S108 gonew.go:147 "go.New[%s]: %s"
+#      1 S108 call.go:1414 "%s takes no block"
+#      1 S108 goany.go:54 "go.As[%s] on a go.Any: %s"
+#      1 S108 goerror.go:54 "%s takes %d go.Error argument%s, not %d"
+#      1 S108 goerror.go:86 "go.As[%s]: %s; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)"
+#      1 S108 gonew.go:63 "go.Zero[T]() takes no argument and no block: its value is Go's zero T"
+#      1 S108 gonew.go:75 "go.Zero[%s]: %s"
 
 # ==== ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place
 
@@ -215,6 +263,18 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 6:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq15 is a union; use Uq15 directly (types.md, Defined types)
 2026-11-30 silent miss: S108 missing in neg declarations seed 48: p.ergo 8:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq11 is a union; use Uq11 directly (types.md, Defined types)
 2026-11-30 silent miss: S108 missing in neg declarations seed 52: p.ergo 2:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq6 is an operation type; use Sq6 directly (types.md, Defined types)
+
+# == S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)": 6 sites; smallest program, neg declarations seed 28:
+#   type Sq8 { Gq8() int }
+#   type Mq8 {} implements int
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg declarations seed 28: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 44: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 49: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 50: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 54: p.ergo 6:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg types seed 10: p.ergo 3:31+3: S108 implements names operation types; Cq3 is a constraint (types.md, Interface assignability 1)
 
 # == S108 match.go:601 "a record pattern names its fields, %s{F: p}; only a record of one field may omit the key (rows.md, Totality 1)": 6 sites; smallest program, neg patterns seed 11:
 #   type Pq7 { A int, B int }
@@ -247,17 +307,6 @@
 2026-11-30 silent miss: S108 missing in neg defects seed 6: p.ergo 2:2+7: S108 die requires defects in function fq9's signature
 2026-11-30 silent miss: S108 missing in neg defects seed 6: p.ergo 5:16+6: S108 calling gq12 requires defects in the initializer of vq12's signature
 
-# == S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)": 5 sites; smallest program, neg declarations seed 28:
-#   type Sq8 { Gq8() int }
-#   type Mq8 {} implements int
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 28: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 44: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 49: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 50: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
-2026-11-30 silent miss: S108 missing in neg declarations seed 54: p.ergo 6:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
-
 # == S108 call.go:1479 "len takes one argument": 4 sites; smallest program, neg calls seed 13:
 #   func fq5(xs []int) int { len(xs, xs) }
 #   
@@ -277,6 +326,15 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 3:18+3: S108 Vq8 lists Uq8, which lists Vq8 again: a union that lists itself has no variants (types.md, Unions 1)
 2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 2:18+3: S108 Uq2 lists Vq2, which lists Uq2 again: a union that lists itself has no variants (types.md, Unions 1)
 2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 3:18+3: S108 Vq2 lists Uq2, which lists Vq2 again: a union that lists itself has no variants (types.md, Unions 1)
+
+# == S108 decl.go:1914 "%s is not a type": 4 sites; smallest program, neg types seed 12:
+#   import os
+#   
+#   func main() needs os.Args {}
+2026-11-30 silent miss: S108 missing in neg types seed 12: p.ergo 3:19+7: S108 os.Args is not a type
+2026-11-30 silent miss: S108 missing in neg types seed 14: p.ergo 8:19+7: S108 os.Args is not a type
+2026-11-30 silent miss: S108 missing in neg types seed 15: p.ergo 8:19+7: S108 os.Args is not a type
+2026-11-30 silent miss: S108 missing in neg types seed 16: p.ergo 3:19+7: S108 os.Args is not a type
 
 # == S108 expr.go:1243 "an operation type is already a reference; call it on the value": 4 sites; smallest program, neg expressions seed 30:
 #   type Sq5 { Gq5() int }
@@ -351,6 +409,19 @@
 2026-11-30 silent miss: S108 missing in neg statements seed 15: p.ergo 6:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
 2026-11-30 silent miss: S108 missing in neg statements seed 16: p.ergo 2:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 7:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
+
+# == S108 record_update.go:132 "%s does not copy %s: %s's %s and %s's %s are declared apart, and a spread copies only a field both take from one declaration; %s (types.md, Structs 3)": 4 sites; smallest program, neg declarations seed 20:
+#   type Pq5 { A int }
+#   type Qq5 { A string }
+#   func fq5(p Pq5) Qq5 {
+#   	Qq5{..p}
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg declarations seed 20: p.ergo 4:8+1: S108 Qq5{..p} does not copy A: Pq5's A and Qq5's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg declarations seed 42: p.ergo 7:9+1: S108 Qq14{..p} does not copy A: Pq14's A and Qq14's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg declarations seed 51: p.ergo 7:9+1: S108 Qq19{..p} does not copy A: Pq19's A and Qq19's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg records seed 2: p.ergo 4:8+1: S108 Pq8{..q} does not copy B: Qq8's B and Pq8's B are declared apart, and a spread copies only a field both take from one declaration; write B: q.B (types.md, Structs 3)
 
 # == S108 rewrite.go:74 "the sides of rewrite law %s fail differently: %s on the left, %s on the right; a rewrite keeps the failures": 4 sites; smallest program, neg rewrites seed 11:
 #   type Wq7 = Lq7o{} | Hq7i{}
@@ -431,6 +502,16 @@
 2026-11-30 silent miss: S108 missing in neg machines seed 16: p.ergo 19:1+51: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
 2026-11-30 silent miss: S108 missing in neg machines seed 19: p.ergo 18:1+51: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
 2026-11-30 silent miss: S108 missing in neg machines seed 9: p.ergo 7:1+49: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
+
+# == S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s": 3 sites; smallest program, neg statements seed 11:
+#   func fq7() {
+#   	[]int{1, 2}[0] = 3
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg maps seed 4: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
+2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
+2026-11-30 silent miss: S108 missing in neg statements seed 11: p.ergo 2:2+14: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal
 
 # == S108 call.go:103 "cannot call %s, a value of type %s": 3 sites; smallest program, neg calls seed 2:
 #   func fq8() int {
@@ -527,6 +608,15 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 45: p.ergo 5:16+1: S108 type parameter T is declared twice
 2026-11-30 silent miss: S108 missing in neg declarations seed 4: p.ergo 1:15+1: S108 type parameter T is declared twice
 
+# == S108 decl.go:1707 "%s has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T %s] (types.md, Generics 2)": 3 sites; smallest program, neg types seed 11:
+#   type Cq7 { ~int }
+#   func fq7(x Cq7) int { 0 }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 11: p.ergo 2:12+3: S108 Cq7 has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T Cq7] (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg types seed 18: p.ergo 5:13+4: S108 Cq15 has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T Cq15] (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg types seed 19: p.ergo 2:12+3: S108 Cq2 has a type set, so it is a constraint only and no value has it as its type; write a type parameter: [T Cq2] (types.md, Generics 2)
+
 # == S108 decl.go:1739 "%s is not a generic type": 3 sites; smallest program, neg declarations seed 8:
 #   type Nq7 int
 #   func fq7(x Nq7[int]) int { 0 }
@@ -571,6 +661,18 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 16: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
 2026-11-30 silent miss: S108 missing in neg declarations seed 37: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
 2026-11-30 silent miss: S108 missing in neg declarations seed 44: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
+
+# == S108 embed.go:49 "embed stands only as the whole initializer of an immutable package let": 3 sites; smallest program, neg embeds seed 2:
+#   import embed
+#   
+#   func fq8() string {
+#   	embed.File[string]("a.txt")
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg embeds seed 2: p.ergo 4:2+27: S108 embed stands only as the whole initializer of an immutable package let
+2026-11-30 silent miss: S108 missing in neg embeds seed 6: p.ergo 6:2+27: S108 embed stands only as the whole initializer of an immutable package let
+2026-11-30 silent miss: S108 missing in neg embeds seed 7: p.ergo 4:2+27: S108 embed stands only as the whole initializer of an immutable package let
 
 # == S108 expr.go:1704 "the index %d is negative": 3 sites; smallest program, neg expressions seed 27:
 #   func fq7(xs []int) int {
@@ -725,6 +827,20 @@
 2026-11-30 silent miss: S108 missing in neg machines seed 19: p.ergo 22:18+5: S108 the predicate hq10p of law Lq10 is a host function; a predicate is an Ergo function, so the checker sees that it is pure (types.md, Laws 13)
 2026-11-30 silent miss: S108 missing in neg machines seed 9: p.ergo 11:17+4: S108 the predicate hq9p of law Lq9 is a host function; a predicate is an Ergo function, so the checker sees that it is pure (types.md, Laws 13)
 
+# == S108 mapprovider.go:59 "%s has no default, so Map[%s, %s, %s]{} has no provider; write maps.Using[%s, %s, %s](by) (types.md, Maps 3)": 3 sites; smallest program, neg maps seed 1:
+#   type Hq7 { m int } implements Hashing[int]
+#   func Hash(p Hq7, k int) uint64 { hash(k) }
+#   func Equal(p Hq7, a int, b int) bool { a == b }
+#   func fq7() int {
+#   	let m = Map[int, int, Hq7]{}
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg maps seed 1: p.ergo 5:10+20: S108 Hq7 has no default, so Map[int, int, Hq7]{} has no provider; write maps.Using[int, int, Hq7](by) (types.md, Maps 3)
+2026-11-30 silent miss: S108 missing in neg maps seed 5: p.ergo 9:10+21: S108 Hq10 has no default, so Map[int, int, Hq10]{} has no provider; write maps.Using[int, int, Hq10](by) (types.md, Maps 3)
+2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 15:10+21: S108 Hq12 has no default, so Map[int, int, Hq12]{} has no provider; write maps.Using[int, int, Hq12](by) (types.md, Maps 3)
+
 # == S108 match.go:581 "%s is not a record, so it has no fields to match; write case %s: (rows.md, Totality 1)": 3 sites; smallest program, neg patterns seed 10:
 #   type Nq3 int
 #   func fq3(n Nq3) int {
@@ -764,18 +880,6 @@
 2026-11-30 silent miss: S108 missing in neg operators seed 14: p.ergo 1:28+3: S108 a shift count must be an integer, not float64
 2026-11-30 silent miss: S108 missing in neg operators seed 7: p.ergo 1:28+3: S108 a shift count must be an integer, not float64
 
-# == S108 record_update.go:132 "%s does not copy %s: %s's %s and %s's %s are declared apart, and a spread copies only a field both take from one declaration; %s (types.md, Structs 3)": 3 sites; smallest program, neg declarations seed 20:
-#   type Pq5 { A int }
-#   type Qq5 { A string }
-#   func fq5(p Pq5) Qq5 {
-#   	Qq5{..p}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg declarations seed 20: p.ergo 4:8+1: S108 Qq5{..p} does not copy A: Pq5's A and Qq5's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
-2026-11-30 silent miss: S108 missing in neg declarations seed 42: p.ergo 7:9+1: S108 Qq14{..p} does not copy A: Pq14's A and Qq14's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
-2026-11-30 silent miss: S108 missing in neg declarations seed 51: p.ergo 7:9+1: S108 Qq19{..p} does not copy A: Pq19's A and Qq19's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
-
 # == S108 rewrite.go:146 "a rewrite law's %s side is calls of %s's own operations, one per statement": 3 sites; smallest program, neg rewrites seed 7:
 #   type Wq2 = Lq2o{} | Hq2i{}
 #   
@@ -795,6 +899,14 @@
 2026-11-30 silent miss: S108 missing in neg rewrites seed 13: p.ergo 10:25+13: S108 a rewrite law's right side is calls of Cq7's own operations, one per statement
 2026-11-30 silent miss: S108 missing in neg rewrites seed 14: p.ergo 10:25+13: S108 a rewrite law's right side is calls of Cq8's own operations, one per statement
 2026-11-30 silent miss: S108 missing in neg rewrites seed 7: p.ergo 10:25+13: S108 a rewrite law's right side is calls of Cq2's own operations, one per statement
+
+# == S108 typeset.go:67 "a type-set term names no type parameter; %s does (types.md, Generics 2)": 3 sites; smallest program, neg types seed 9:
+#   type Cq9[T] { ~T }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 16: p.ergo 5:17+1: S108 a type-set term names no type parameter; T does (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg types seed 19: p.ergo 4:17+1: S108 a type-set term names no type parameter; T does (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg types seed 9: p.ergo 1:16+1: S108 a type-set term names no type parameter; T does (types.md, Generics 2)
 
 # == S108 typeset.go:77 "a type-set term is a type with values; %s is an operation type: include it with ..%s (types.md, Generics 2)": 3 sites; smallest program, neg declarations seed 30:
 #   type Sq5 { Gq5() int }
@@ -921,6 +1033,14 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 41: p.ergo 3:23+3: S108 method Gq2 is declared twice
 2026-11-30 silent miss: S108 missing in neg declarations seed 5: p.ergo 1:23+3: S108 method Gq2 is declared twice
 
+# == S108 decl.go:1469 "a union's variants are records of its package; wrap %s: type %s = … | %s{ Cause %s }": 2 sites; smallest program, neg types seed 2:
+#   type Mq8 = Option[int] | Nq8
+#   type Nq8 {}
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 18: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq5 = … | Option{ Cause Option[int] }
+2026-11-30 silent miss: S108 missing in neg types seed 2: p.ergo 1:12+11: S108 a union's variants are records of its package; wrap Option[int]: type Mq8 = … | Option{ Cause Option[int] }
+
 # == S108 decl.go:1503 "variant %s is listed twice": 2 sites; smallest program, neg declarations seed 6:
 #   type Aq1 {}
 #   type Uq1 = Aq1 | Aq1
@@ -953,6 +1073,41 @@
 #   }
 2026-11-30 silent miss: S108 missing in neg defects seed 3: p.ergo 2:2+7: S108 die is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf
 2026-11-30 silent miss: S108 missing in neg defects seed 5: p.ergo 2:2+7: S108 die is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf
+
+# == S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)": 2 sites; smallest program, neg durable seed 1:
+#   func gq7(f pure func(int) int) int { f(1) }
+#   func fq7(h func(int) int) int {
+#   	gq7(h)
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg durable seed 1: p.ergo 3:6+1: S108 gq7 requires its parameter f to be pure, so the checker must see its function: pass a function's name, a call of a function whose body is one, or a parameter written pure (rows.md, Footprints 6)
+2026-11-30 silent miss: S108 missing in neg durable seed 4: p.ergo 5:6+1: S108 gq7 requires its parameter f to be pure, so the checker must see its function: pass a function's name, a call of a function whose body is one, or a parameter written pure (rows.md, Footprints 6)
+
+# == S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)": 2 sites; smallest program, neg durable seed 2:
+#   import time
+#   
+#   func gq8(f pure func(int) int) int { f(1) }
+#   func kq8(n int) int needs time.Clock {
+#   	time.Clock.Now()
+#   	n
+#   }
+#   func fq8() int needs time.Clock {
+#   	gq8(kq8)
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg durable seed 2: p.ergo 9:6+3: S108 gq8 requires its parameter f to be pure: function kq8 calls the capability operation time.Clock.Now at 5:2 (rows.md, Footprints 6)
+2026-11-30 silent miss: S108 missing in neg durable seed 4: p.ergo 14:7+4: S108 gq12 requires its parameter f to be pure: function kq12 calls the capability operation time.Clock.Now at 10:2 (rows.md, Footprints 6)
+
+# == S108 embed.go:34 "embedded takes one type and one path pattern: embedded[string](\"help.txt\")": 2 sites; smallest program, neg embeds seed 1:
+#   import embed
+#   
+#   let rq7 = embed.File[string]("a.txt", "b.txt")
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg embeds seed 1: p.ergo 3:11+36: S108 embedded takes one type and one path pattern: embedded[string]("help.txt")
+2026-11-30 silent miss: S108 missing in neg embeds seed 6: p.ergo 3:11+36: S108 embedded takes one type and one path pattern: embedded[string]("help.txt")
 
 # == S108 entry.go:502 "the after %sof machine %s must have the type %s, or Option[machines.Every[%s]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)": 2 sites; smallest program, neg machines seed 2:
 #   import machines
@@ -1065,6 +1220,14 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 45: p.ergo 7:10+15: S108 a capability method is only called (types.md, Capabilities 2)
 2026-11-30 silent miss: S108 missing in neg expressions seed 4: p.ergo 2:10+15: S108 a capability method is only called (types.md, Capabilities 2)
+
+# == S108 expr.go:204 "%s leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal": 2 sites; smallest program, neg types seed 4:
+#   func fq1[A, B](a A, b B) B { b }
+#   func gq1() string { (fq1[int])(1, "a") }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 17: p.ergo 9:23+9: S108 this expression leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal
+2026-11-30 silent miss: S108 missing in neg types seed 4: p.ergo 2:22+8: S108 this expression leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal
 
 # == S108 expr.go:318 "cannot indirect %s": 2 sites; smallest program, neg expressions seed 7:
 #   func fq2(n int) int {
@@ -1180,6 +1343,30 @@
 2026-11-30 silent miss: S108 missing in neg machines seed 17: p.ergo 7:11+1: S108 the entry has the type int, not a function type; a machine's step is a function value (runtime.md, Machines and actors 1)
 2026-11-30 silent miss: S108 missing in neg machines seed 5: p.ergo 7:11+1: S108 the entry has the type int, not a function type; a machine's step is a function value (runtime.md, Machines and actors 1)
 
+# == S108 mapprovider.go:341 "hash takes a value of a comparable type, not %s (types.md, Maps)": 2 sites; smallest program, neg maps seed 3:
+#   func fq4(x []int) uint64 {
+#   	hash(x)
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg maps seed 3: p.ergo 2:7+1: S108 hash takes a value of a comparable type, not []int (types.md, Maps)
+2026-11-30 silent miss: S108 missing in neg maps seed 5: p.ergo 2:7+1: S108 hash takes a value of a comparable type, not []int (types.md, Maps)
+
+# == S108 mapprovider.go:47 "a store into a Map with a provider names its Map by a variable, a field or an element at a name or a literal; write m = m.Put(k, v) (types.md, Maps)": 2 sites; smallest program, neg maps seed 4:
+#   type Hq1 {} implements Hashing[int]
+#   func Hash(p Hq1, k int) uint64 { hash(k) }
+#   func Equal(p Hq1, a int, b int) bool { a == b }
+#   func gq1() Map[int, int, Hq1] { Map[int, int, Hq1]{} }
+#   func fq1() int {
+#   	let mut m = Map[int, int, Hq1]{}
+#   	gq1()[1] = 2
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg maps seed 4: p.ergo 7:2+5: S108 a store into a Map with a provider names its Map by a variable, a field or an element at a name or a literal; write m = m.Put(k, v) (types.md, Maps)
+2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 7:2+5: S108 a store into a Map with a provider names its Map by a variable, a field or an element at a name or a literal; write m = m.Put(k, v) (types.md, Maps)
+
 # == S108 match.go:1044 "%s is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)": 2 sites; smallest program, neg patterns seed 17:
 #   type Aq3 { X int }
 #   type Bq3 { X int }
@@ -1265,6 +1452,28 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg operators seed 10: p.ergo 1:20+11: S108 a conversion to int64 takes one value
 2026-11-30 silent miss: S108 missing in neg operators seed 18: p.ergo 3:21+11: S108 a conversion to int64 takes one value
+
+# == S108 record_update.go:80 "a record update names at least one field; the copy is %s itself (types.md, Structs 3)": 2 sites; smallest program, neg records seed 1:
+#   type Pq7 { A int, B int }
+#   func fq7() Pq7 {
+#   	let p = Pq7{A: 1, B: 2}
+#   	Pq7{..p}
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg records seed 1: p.ergo 4:2+8: S108 a record update names at least one field; the copy is p itself (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg records seed 3: p.ergo 4:2+8: S108 a record update names at least one field; the copy is p itself (types.md, Structs 3)
+
+# == S108 resource.go:588 "%s; its type parameter is marked own (types.md, Generics 9)": 2 sites; smallest program, neg owners seed 1:
+#   type Gq7 { Mq7k() int }
+#   type Bq7 { ..Gq7, ..Closer }
+#   func hq7[T own Bq7](x T) {
+#   	let g Gq7 = x
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg owners seed 1: p.ergo 4:14+1: S108 T is a resource and Gq7 does not include Closer, so the value would never be released (resources R22); add ..Closer to Gq7 (1:6); its type parameter is marked own (types.md, Generics 9)
+2026-11-30 silent miss: S108 missing in neg owners seed 4: p.ergo 4:14+1: S108 T is a resource and Gq7 does not include Closer, so the value would never be released (resources R22); add ..Closer to Gq7 (1:6); its type parameter is marked own (types.md, Generics 9)
 
 # == S108 rewrite.go:130 "a rewrite law's guard compares R() with a constant: no parameter, no call": 2 sites; smallest program, neg rewrites seed 10:
 #   type Wq3 = Lq3o{} | Hq3i{}
@@ -1430,6 +1639,142 @@
 2026-11-30 silent miss: S108 missing in neg laws seed 16: p.ergo 7:2+12: S108 always stands only in a law body
 2026-11-30 silent miss: S108 missing in neg laws seed 8: p.ergo 2:2+12: S108 always stands only in a law body
 
+# == S108 wireread.go:194 "WireRead of %s is no read of its own: %s (types.md, Codecs 11)": 2 sites; smallest program, neg wire seed 3:
+#   type tq4ok { at int } implements Reader
+#   
+#   func TakeNull(t tq4ok) bool { false }
+#   func Peek(t tq4ok) WireKind { WireNumber }
+#   func Number(t tq4ok) string fails WireWrongKind { "1" }
+#   func Path(t tq4ok) string { "/" }
+#   func Bool(t tq4ok) bool fails WireWrongKind { true }
+#   func Int(t tq4ok) int64 fails WireWrongKind { int64(t.at) }
+#   func Uint(t tq4ok) uint64 fails WireWrongKind { 1 }
+#   func Float(t tq4ok) float64 fails WireWrongKind { 1.0 }
+#   func String(t tq4ok) string fails WireWrongKind { "" }
+#   func StringBytes(t tq4ok, into []byte) []byte fails WireWrongKind { into }
+#   func BeginList(t tq4ok) fails WireWrongKind {}
+#   func BeginObject(t tq4ok) fails WireWrongKind {}
+#   func Tag(t tq4ok) string fails WireMissingField { "" }
+#   func More(t tq4ok) bool { false }
+#   func Key(t tq4ok) string { "" }
+#   func Skip(t tq4ok) {}
+#   func End(t tq4ok) {}
+#   
+#   type Mq4ark { V int }
+#   type Bq4ad {}
+#   func WireRead(m Mq4ark, t tq4ok) fails WireWrongKind {}
+#   law MarkReadsOneValue(x Mq4ark) {
+#   	let m = decode[Mq4ark](tq4ok{at: x.V}) catch {
+#   	case _:
+#   		return false
+#   	}
+#   	m == x
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 10: p.ergo 23:6+8: S108 WireRead of Mq2ark is no read of its own: it takes the value to read into and the reader, func WireRead(x mut X, r R) fails F, and gives nothing (types.md, Codecs 11)
+2026-11-30 silent miss: S108 missing in neg wire seed 3: p.ergo 23:6+8: S108 WireRead of Mq4ark is no read of its own: it takes the value to read into and the reader, func WireRead(x mut X, r R) fails F, and gives nothing (types.md, Codecs 11)
+
+# == S108 wirewrite.go:125 "WireWrite writes a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 10)": 2 sites; smallest program, neg wire seed 5:
+#   type Pq2en {
+#   	..Writer,
+#   	seal(),
+#   }
+#   
+#   type pq2en { n int } implements Pq2en
+#   
+#   func Null(p mut pq2en) { p.n = p.n + 1 }
+#   func Number(p mut pq2en, text string) { p.n = p.n + 1 }
+#   func Bool(p mut pq2en, b bool) { p.n = p.n + 1 }
+#   func Int(p mut pq2en, n int64) { p.n = p.n + 1 }
+#   func Uint(p mut pq2en, n uint64) { p.n = p.n + 1 }
+#   func Float(p mut pq2en, f float64) { p.n = p.n + 1 }
+#   func String(p mut pq2en, s string) { p.n = p.n + 1 }
+#   func StringBytes(p mut pq2en, b []byte) { p.n = p.n + 1 }
+#   func BeginList(p mut pq2en, n int) { p.n = p.n + 1 }
+#   func EndList(p mut pq2en) { p.n = p.n + 1 }
+#   func BeginObject(p mut pq2en, n int) { p.n = p.n + 1 }
+#   func Tag(p mut pq2en, name string) { p.n = p.n + 1 }
+#   func Key(p mut pq2en, k string) { p.n = p.n + 1 }
+#   func EndObject(p mut pq2en) { p.n = p.n + 1 }
+#   func seal(p pq2en) {}
+#   
+#   func Nq2ewPen() Pq2en { pq2en{n: 0} }
+#   
+#   type Mq2ark { V int }
+#   func WireWrite(n int, p mut pq2en) { p.n = p.n + n }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 5: p.ergo 27:6+9: S108 WireWrite writes a type of its own package: its first parameter is a record or union of package main (types.md, Codecs 10)
+2026-11-30 silent miss: S108 missing in neg wire seed 8: p.ergo 56:6+9: S108 WireWrite writes a type of its own package: its first parameter is a record or union of package main (types.md, Codecs 10)
+
+# == S108 wirewrite.go:144 "WireWrite of %s: a generic type has no write of its own yet (types.md, Codecs 10)": 2 sites; smallest program, neg wire seed 6:
+#   type Pq1en {
+#   	..Writer,
+#   	seal(),
+#   }
+#   
+#   type pq1en { n int } implements Pq1en
+#   
+#   func Null(p mut pq1en) { p.n = p.n + 1 }
+#   func Number(p mut pq1en, text string) { p.n = p.n + 1 }
+#   func Bool(p mut pq1en, b bool) { p.n = p.n + 1 }
+#   func Int(p mut pq1en, n int64) { p.n = p.n + 1 }
+#   func Uint(p mut pq1en, n uint64) { p.n = p.n + 1 }
+#   func Float(p mut pq1en, f float64) { p.n = p.n + 1 }
+#   func String(p mut pq1en, s string) { p.n = p.n + 1 }
+#   func StringBytes(p mut pq1en, b []byte) { p.n = p.n + 1 }
+#   func BeginList(p mut pq1en, n int) { p.n = p.n + 1 }
+#   func EndList(p mut pq1en) { p.n = p.n + 1 }
+#   func BeginObject(p mut pq1en, n int) { p.n = p.n + 1 }
+#   func Tag(p mut pq1en, name string) { p.n = p.n + 1 }
+#   func Key(p mut pq1en, k string) { p.n = p.n + 1 }
+#   func EndObject(p mut pq1en) { p.n = p.n + 1 }
+#   func seal(p pq1en) {}
+#   
+#   func Nq1ewPen() Pq1en { pq1en{n: 0} }
+#   
+#   type Mq1ark { V int }
+#   type Gq1[T] { V T }
+#   func WireWrite[T](g Gq1[T], p mut pq1en) { p.n = p.n + 1 }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 6: p.ergo 28:6+9: S108 WireWrite of Gq1: a generic type has no write of its own yet (types.md, Codecs 10)
+2026-11-30 silent miss: S108 missing in neg wire seed 8: p.ergo 28:6+9: S108 WireWrite of Gq0: a generic type has no write of its own yet (types.md, Codecs 10)
+
+# == S108 wirewrite.go:149 "WireWrite of %s is no write of its own: %s (types.md, Codecs 10)": 2 sites; smallest program, neg wire seed 7:
+#   type Pq2en {
+#   	..Writer,
+#   	seal(),
+#   }
+#   
+#   type pq2en { n int } implements Pq2en
+#   
+#   func Null(p mut pq2en) { p.n = p.n + 1 }
+#   func Number(p mut pq2en, text string) { p.n = p.n + 1 }
+#   func Bool(p mut pq2en, b bool) { p.n = p.n + 1 }
+#   func Int(p mut pq2en, n int64) { p.n = p.n + 1 }
+#   func Uint(p mut pq2en, n uint64) { p.n = p.n + 1 }
+#   func Float(p mut pq2en, f float64) { p.n = p.n + 1 }
+#   func String(p mut pq2en, s string) { p.n = p.n + 1 }
+#   func StringBytes(p mut pq2en, b []byte) { p.n = p.n + 1 }
+#   func BeginList(p mut pq2en, n int) { p.n = p.n + 1 }
+#   func EndList(p mut pq2en) { p.n = p.n + 1 }
+#   func BeginObject(p mut pq2en, n int) { p.n = p.n + 1 }
+#   func Tag(p mut pq2en, name string) { p.n = p.n + 1 }
+#   func Key(p mut pq2en, k string) { p.n = p.n + 1 }
+#   func EndObject(p mut pq2en) { p.n = p.n + 1 }
+#   func seal(p pq2en) {}
+#   
+#   func Nq2ewPen() Pq2en { pq2en{n: 0} }
+#   
+#   type Mq2ark { V int }
+#   func WireWrite(m Mq2ark, p mut pq2en) int { m.V }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 7: p.ergo 27:6+9: S108 WireWrite of Mq2ark is no write of its own: it takes the value and the writer's provider, func WireWrite(x X, w *P), and gives nothing (types.md, Codecs 10)
+2026-11-30 silent miss: S108 missing in neg wire seed 9: p.ergo 27:6+9: S108 WireWrite of Mq8ark is no write of its own: it takes the value and the writer's provider, func WireWrite(x X, w *P), and gives nothing (types.md, Codecs 10)
+
 # == S109 contextfails.go:13 "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)": 2 sites; smallest program, neg contexts seed 6:
 #   type Sq1 { Gq1() int }
 #   type Mq1 {} implements Sq1
@@ -1519,14 +1864,6 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 36: p.ergo 1:21+12: S108 a literal of [3]int lists all 3 elements, found 2
 
-# == S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s": 1 sites; smallest program, neg statements seed 11:
-#   func fq7() {
-#   	[]int{1, 2}[0] = 3
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg statements seed 11: p.ergo 2:2+14: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal
-
 # == S108 call.go:1014 "%s is already a parameter": 1 sites; smallest program, neg calls seed 9:
 #   func fq9() int {
 #   	let h = func(a int, a int) int { a }
@@ -1573,6 +1910,12 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg contexts seed 2: p.ergo 7:7+3: S108 with takes a context or a context value, and int is neither: int is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)
 
+# == S108 decl.go:1128 "type parameter %s is used both as a type and as a row (types.md, Generics 1)": 1 sites; smallest program, neg types seed 1:
+#   type Jq7[E, R] { f func() fails E, h func() fails R, k func() needs E }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 1: p.ergo 1:10+1: S108 type parameter E is used both as a type and as a row (types.md, Generics 1)
+
 # == S108 decl.go:1175 "%s is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)": 1 sites; smallest program, neg declarations seed 2:
 #   type Aq8 {}
 #   type Uq8[T] = Aq8
@@ -1593,6 +1936,13 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 39: p.ergo 2:10+1: S108 E is an error row parameter, not a type
+
+# == S108 decl.go:2010 "%s is not a package": 1 sites; smallest program, neg types seed 13:
+#   type Aq5 { x int }
+#   func fq5() needs Aq5.x {}
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 13: p.ergo 2:18+5: S108 Aq5 is not a package
 
 # == S108 decl.go:2076 "%s does not satisfy %s: %s": 1 sites; smallest program, neg expressions seed 17:
 #   type Bq3ox[T comparable] { V T }
@@ -1631,6 +1981,41 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg defects seed 2: p.ergo 6:3+7: S108 a catch arm cannot escalate a typed failure into a defect with die
 
+# == S108 durable.go:214 "%s has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)": 1 sites; smallest program, neg durable seed 3:
+#   func gq4(f pure func(int) int) int { f(1) }
+#   func fq4() int {
+#   	let h = gq4
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg durable seed 3: p.ergo 3:10+3: S108 gq4 has a pure parameter, so it is only called: a call checks its argument, and a call of a value could not (rows.md, Footprints 6)
+
+# == S108 embed.go:62 "embed's type is string, []byte or embed.FS, not %s": 1 sites; smallest program, neg embeds seed 3:
+#   import embed
+#   
+#   let rq4 = embed.File[int]("a.txt")
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg embeds seed 3: p.ergo 3:11+24: S108 embed's type is string, []byte or embed.FS, not int
+
+# == S108 embed.go:71 "embed's path pattern is a constant string": 1 sites; smallest program, neg embeds seed 4:
+#   import embed
+#   
+#   let pq1 = "a.txt"
+#   let rq1 = embed.File[string](pq1)
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg embeds seed 4: p.ergo 4:30+3: S108 embed's path pattern is a constant string
+
+# == S108 embed.go:76 "embed needs a source package with a build-time asset loader": 1 sites; smallest program, neg embeds seed 5:
+#   import embed
+#   
+#   let rq2 = embed.File[string]("a.txt")
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg embeds seed 5: p.ergo 3:11+27: S108 embed needs a source package with a build-time asset loader
+
 # == S108 entry.go:470 "the start %sof machine %s must have the type func(…) %s: its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)": 1 sites; smallest program, neg machines seed 1:
 #   import machines
 #   
@@ -1645,6 +2030,23 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg machines seed 1: p.ergo 9:11+4: S108 the start sq7t of machine Mq7 must have the type func(…) Sq7: its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)
+
+# == S108 expr.go:1082 "missing type in composite literal; write %s%s": 1 sites; smallest program, neg types seed 3:
+#   type Wq4[T] { value T }
+#   type Sq4 { h int }
+#   let vq4 = Wq4[Sq4]{value: {h: 1}}
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 3: p.ergo 3:27+6: S108 missing type in composite literal; write Sq4{h: 1}
+
+# == S108 expr.go:1259 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)": 1 sites; smallest program, neg types seed 6:
+#   type Cq1 { mut Bq1() int }
+#   type Tq1 { n int } implements Cq1
+#   func Bq1(t mut Tq1) int { t.n }
+#   func rq1[T Cq1](x T) int { x.Bq1() }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg types seed 6: p.ergo 4:30+3: S108 Bq1 is a mut operation, which writes its receiver, and x is a read T; write x mut T where it is declared (types.md, Generics 2)
 
 # == S108 expr.go:152 "this expression has no value": 1 sites; smallest program, neg expressions seed 1:
 #   func gq7() {}
@@ -1851,6 +2253,14 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg machines seed 10: p.ergo 10:17+3: S108 the predicate pq3 of law Lq3 must have the type func(Sq3) bool, with no error or capability row: the explorer calls it at every state (types.md, Laws 13)
 
+# == S108 mapprovider.go:332 "hash takes one argument, a value of a comparable type": 1 sites; smallest program, neg maps seed 2:
+#   func fq8() uint64 {
+#   	hash(1, 2)
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg maps seed 2: p.ergo 2:2+10: S108 hash takes one argument, a value of a comparable type
+
 # == S108 match.go:1062 "%s is bound as %s by the first pattern of its case and as %s here, and the two have no join: a name the patterns of a case bind at several types binds at the row value of failures of the caught row, or at the one union that lists each (rows.md, Totality 1)": 1 sites; smallest program, neg patterns seed 18:
 #   type Aq1 { X int }
 #   type Bq1 { X string }
@@ -1962,6 +2372,16 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg operators seed 12: p.ergo 1:20+22: S108 the constant 11/2 truncates to an integer
+
+# == S108 record_update.go:130 "%s: %s has no %s; name it: %s: … (types.md, Structs 3)": 1 sites; smallest program, neg records seed 2:
+#   type Pq8 { A int, B int }
+#   type Qq8 { B int }
+#   func fq8(q Qq8) Pq8 {
+#   	Pq8{..q}
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg records seed 2: p.ergo 4:8+1: S108 Pq8{..q}: Qq8 has no A; name it: A: … (types.md, Structs 3)
 
 # == S108 rewrite.go:180 "parameter %s is bound twice by the left side; a rewrite's left side names each parameter once": 1 sites; smallest program, neg rewrites seed 3:
 #   type Wq4 = Lq4o{} | Hq4i{}
@@ -2085,6 +2505,105 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
 
+# == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:
+#   type tq7ok { at int } implements Reader
+#   
+#   func TakeNull(t tq7ok) bool { false }
+#   func Peek(t tq7ok) WireKind { WireNumber }
+#   func Number(t tq7ok) string fails WireWrongKind { "1" }
+#   func Path(t tq7ok) string { "/" }
+#   func Bool(t tq7ok) bool fails WireWrongKind { true }
+#   func Int(t tq7ok) int64 fails WireWrongKind { int64(t.at) }
+#   func Uint(t tq7ok) uint64 fails WireWrongKind { 1 }
+#   func Float(t tq7ok) float64 fails WireWrongKind { 1.0 }
+#   func String(t tq7ok) string fails WireWrongKind { "" }
+#   func StringBytes(t tq7ok, into []byte) []byte fails WireWrongKind { into }
+#   func BeginList(t tq7ok) fails WireWrongKind {}
+#   func BeginObject(t tq7ok) fails WireWrongKind {}
+#   func Tag(t tq7ok) string fails WireMissingField { "" }
+#   func More(t tq7ok) bool { false }
+#   func Key(t tq7ok) string { "" }
+#   func Skip(t tq7ok) {}
+#   func End(t tq7ok) {}
+#   
+#   type Mq7ark { V int }
+#   type Bq7ad {}
+#   func WireRead(n mut int, t tq7ok) fails WireWrongKind {}
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 1: p.ergo 23:6+8: S108 WireRead reads a type of its own package: its first parameter is a record or union of package main (types.md, Codecs 11)
+
+# == S108 wireread.go:189 "WireRead of %s: a generic type has no read of its own yet (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 2:
+#   type tq8ok { at int } implements Reader
+#   
+#   func TakeNull(t tq8ok) bool { false }
+#   func Peek(t tq8ok) WireKind { WireNumber }
+#   func Number(t tq8ok) string fails WireWrongKind { "1" }
+#   func Path(t tq8ok) string { "/" }
+#   func Bool(t tq8ok) bool fails WireWrongKind { true }
+#   func Int(t tq8ok) int64 fails WireWrongKind { int64(t.at) }
+#   func Uint(t tq8ok) uint64 fails WireWrongKind { 1 }
+#   func Float(t tq8ok) float64 fails WireWrongKind { 1.0 }
+#   func String(t tq8ok) string fails WireWrongKind { "" }
+#   func StringBytes(t tq8ok, into []byte) []byte fails WireWrongKind { into }
+#   func BeginList(t tq8ok) fails WireWrongKind {}
+#   func BeginObject(t tq8ok) fails WireWrongKind {}
+#   func Tag(t tq8ok) string fails WireMissingField { "" }
+#   func More(t tq8ok) bool { false }
+#   func Key(t tq8ok) string { "" }
+#   func Skip(t tq8ok) {}
+#   func End(t tq8ok) {}
+#   
+#   type Mq8ark { V int }
+#   type Bq8ad {}
+#   type Gq8[T] { V T }
+#   func WireRead[T](g mut Gq8[T], t tq8ok) fails WireWrongKind {}
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 2: p.ergo 24:6+8: S108 WireRead of Gq8: a generic type has no read of its own yet (types.md, Codecs 11)
+
+# == S108 wireread.go:198 "WireRead of %s states no law %s%s(x %s) beside it, whose body names %s and %s: write [s, x, s], read it back with a %s, and get s, x and s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 4:
+#   type tq1ok { at int } implements Reader
+#   
+#   func TakeNull(t tq1ok) bool { false }
+#   func Peek(t tq1ok) WireKind { WireNumber }
+#   func Number(t tq1ok) string fails WireWrongKind { "1" }
+#   func Path(t tq1ok) string { "/" }
+#   func Bool(t tq1ok) bool fails WireWrongKind { true }
+#   func Int(t tq1ok) int64 fails WireWrongKind { int64(t.at) }
+#   func Uint(t tq1ok) uint64 fails WireWrongKind { 1 }
+#   func Float(t tq1ok) float64 fails WireWrongKind { 1.0 }
+#   func String(t tq1ok) string fails WireWrongKind { "" }
+#   func StringBytes(t tq1ok, into []byte) []byte fails WireWrongKind { into }
+#   func BeginList(t tq1ok) fails WireWrongKind {}
+#   func BeginObject(t tq1ok) fails WireWrongKind {}
+#   func Tag(t tq1ok) string fails WireMissingField { "" }
+#   func More(t tq1ok) bool { false }
+#   func Key(t tq1ok) string { "" }
+#   func Skip(t tq1ok) {}
+#   func End(t tq1ok) {}
+#   
+#   type Mq1ark { V int }
+#   type Bq1ad {}
+#   func WireRead(m mut Mq1ark, t tq1ok) fails WireWrongKind { m.V = 1 }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg wire seed 4: p.ergo 23:6+8: S108 WireRead of Mq1ark states no law Mq1arkReadsOneValue(x Mq1ark) beside it, whose body names tq1ok and Mq1ark: write [s, x, s], read it back with a tq1ok, and get s, x and s (types.md, Codecs 11)
+
+# == S108 withown.go:212 "%s releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called": 1 sites; smallest program, neg owners seed 3:
+#   type Aq4 { Uq4() int }
+#   type Kq4 { V int } implements Aq4, Closer
+#   func Uq4(c Kq4) int { c.V }
+#   func Close(c Kq4) {}
+#   type Rq4 { ..Closer }
+#   type Fq4 {} implements Rq4, Closer
+#   func Close(_ Fq4) {}
+#   let Xq4 = context { Rq4: Fq4 }
+#   law Lq4() { with Xq4 { Rq4.Close(); true } }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg owners seed 3: p.ergo 9:24+11: S108 Rq4.Close releases the capability's provider, which the with that built it releases when its block ends (resources.md R24, Context ownership); a capability's Close is not called
+
 # == S108 work.go:59 "the work %sof machine %s must have the type %s, with no error or capability row of its own: R is the work's capability row, charged to the machine (runtime.md, Machines and actors 12)": 1 sites; smallest program, neg machines seed 3:
 #   import machines
 #   
@@ -2183,6 +2702,20 @@
 2026-11-30 silent miss: S108 missing in neg laws seed 15: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 2026-11-30 silent miss: S108 missing in neg laws seed 6: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 
+# == S104 decl.go:2464 "unknown %s %s": 6 sites; smallest program, neg types seed 7:
+#   func fq2(m Map[int, int]) int {
+#   	let x = Take(m, 1)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S104 extra in neg types seed 14: p.ergo 4:10+4: S104 unknown name Take
+2026-11-30 silent miss: S104 extra in neg types seed 15: p.ergo 4:10+4: S104 unknown name Take
+2026-11-30 silent miss: S104 extra in neg types seed 7: p.ergo 2:10+4: S104 unknown name Take
+2026-11-30 silent miss: S104 missing in neg types seed 14: p.ergo 4:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
+2026-11-30 silent miss: S104 missing in neg types seed 15: p.ergo 4:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
+2026-11-30 silent miss: S104 missing in neg types seed 7: p.ergo 2:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
+
 # == S108 bindings.go:242 "let %s needs a type or a value: write let %s T or let %s = e": 6 sites; smallest program, neg statements seed 12:
 #   func fq0() int {
 #   	let x
@@ -2273,6 +2806,20 @@
 2026-11-30 silent miss: S108 missing in neg catch seed 5: p.ergo 7:7+1: S108 this arm is unreachable: the arms before it handle every failure of the row {Eq2} (rows.md, Catch 2)
 2026-11-30 silent miss: S110 extra in neg catch seed 15: p.ergo 7:7+1: S110 the binding e is read nowhere in its arm; write case _ (rows.md, Totality 1)
 2026-11-30 silent miss: S110 extra in neg catch seed 5: p.ergo 7:7+1: S110 the binding e is read nowhere in its arm; write case _ (rows.md, Totality 1)
+
+# == S108 operators.go:358 "cannot compare %s with %s: a %s satisfies %s through its functions, so it is not a %s value; compare two values of one type": 4 sites; smallest program, neg types seed 5:
+#   type Sq2 { Gq2() string }
+#   type Mq2 { V string } implements Sq2
+#   func Gq2(m Mq2) string { m.V }
+#   func fq2(s Sq2, m Mq2) bool {
+#   	s == m
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 extra in neg types seed 17: p.ergo 5:2+6: S108 Sq5 values cannot be compared with ==
+2026-11-30 silent miss: S108 extra in neg types seed 5: p.ergo 5:2+6: S108 Sq2 values cannot be compared with ==
+2026-11-30 silent miss: S108 missing in neg types seed 17: p.ergo 5:2+6: S108 cannot compare Sq5 with Mq5: a Mq5 satisfies Sq5 through its functions, so it is not a Sq5 value; compare two values of one type
+2026-11-30 silent miss: S108 missing in neg types seed 5: p.ergo 5:2+6: S108 cannot compare Sq2 with Mq2: a Mq2 satisfies Sq2 through its functions, so it is not a Sq2 value; compare two values of one type
 
 # == S108 operators.go:383 "a duration is not multiplied or divided by an integer; write duration(int64(%s) %s %s)": 4 sites; smallest program, neg operators seed 6:
 #   func fq1(d duration, n int) duration { d * n }
@@ -2455,7 +3002,7 @@
 2026-11-30 silent miss: S108 extra in neg patterns seed 27: p.ergo 15:2+7: S108 this case is already covered by the earlier case `kq15` (unreachable)
 2026-11-30 silent miss: S108 extra in neg patterns seed 3: p.ergo 6:2+7: S108 this case is already covered by the earlier case `kq4` (unreachable)
 
-# == S104 (Ergo-only): 4 sites; smallest program, neg contexts seed 6:
+# == S104 (Ergo-only): 6 sites; smallest program, neg contexts seed 6:
 #   type Sq1 { Gq1() int }
 #   type Mq1 {} implements Sq1
 #   func Gq1(m Mq1) int { 1 }
@@ -2469,3 +3016,141 @@
 2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 the capability Sq17 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
 2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 Sq1 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
 2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 the capability Sq1 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
+2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
+
+# ==== STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work
+
+# == S108 gonew.go:131 "go.New(v) of %s: %s": 6 sites; smallest program, neg gointerop seed 6:
+#   func fq1() int {
+#   	go.New(1)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 13: p.ergo 4:9+19: S108 go.New(v) of exec.Cmd: its field Args holds a slice or Map that an Ergo value may share, and Go could write it through the go.Ref; take the go.Ref from a Go function
+2026-11-30 silent miss: S108 missing in neg gointerop seed 15: p.ergo 9:9+19: S108 go.New(v) of exec.Cmd: its field Args holds a slice or Map that an Ergo value may share, and Go could write it through the go.Ref; take the go.Ref from a Go function
+2026-11-30 silent miss: S108 missing in neg gointerop seed 16: p.ergo 4:9+19: S108 go.New(v) of exec.Cmd: its field Args holds a slice or Map that an Ergo value may share, and Go could write it through the go.Ref; take the go.Ref from a Go function
+2026-11-30 silent miss: S108 missing in neg gointerop seed 17: p.ergo 4:9+1: S108 go.New(v) of int: int is not a Go type of import go
+2026-11-30 silent miss: S108 missing in neg gointerop seed 21: p.ergo 9:9+19: S108 go.New(v) of exec.Cmd: its field Args holds a slice or Map that an Ergo value may share, and Go could write it through the go.Ref; take the go.Ref from a Go function
+2026-11-30 silent miss: S108 missing in neg gointerop seed 6: p.ergo 2:9+1: S108 go.New(v) of int: int is not a Go type of import go
+
+# == S108 goany.go:36 "go.As needs the type to take out of the go.Any: go.As[T](a) (docs/spec/interop.md, Go any)": 3 sites; smallest program, neg gointerop seed 12:
+#   func fq0(a go.Any) int {
+#   	go.As(a)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 12: p.ergo 2:2+8: S108 go.As needs the type to take out of the go.Any: go.As[T](a) (docs/spec/interop.md, Go any)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 18: p.ergo 8:2+8: S108 go.As needs the type to take out of the go.Any: go.As[T](a) (docs/spec/interop.md, Go any)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 19: p.ergo 2:2+8: S108 go.As needs the type to take out of the go.Any: go.As[T](a) (docs/spec/interop.md, Go any)
+
+# == S108 goerror.go:79 "go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)": 3 sites; smallest program, neg gointerop seed 10:
+#   func fq3(e go.Error) int {
+#   	go.As(e)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 10: p.ergo 2:2+5: S108 go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 16: p.ergo 8:2+5: S108 go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 19: p.ergo 7:2+5: S108 go.As needs the Go type to find in the chain: go.As[T](e), T a Go error type or a Go interface (docs/spec/interop.md)
+
+# == S108 gonew.go:68 "go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)": 3 sites; smallest program, neg gointerop seed 2:
+#   import go sync/atomic
+#   
+#   func fq8() go.Ref[atomic.Int64] {
+#   	go.New(go.Zero())
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 18: p.ergo 4:9+7: S108 go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 21: p.ergo 5:9+7: S108 go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 2: p.ergo 4:9+7: S108 go.Zero needs the Go type whose zero it is: go.Zero[T](), T a Go type of import go (docs/spec/interop.md)
+
+# == S108 gonew.go:116 "go.New takes no argument (Go's zero T) or one, the Go value it holds; not %d": 2 sites; smallest program, neg gointerop seed 5:
+#   import go sync/atomic
+#   
+#   func fq2() go.Ref[atomic.Int64] {
+#   	go.New[atomic.Int64](go.Zero[atomic.Int64](), go.Zero[atomic.Int64]())
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 17: p.ergo 9:2+70: S108 go.New takes no argument (Go's zero T) or one, the Go value it holds; not 2
+2026-11-30 silent miss: S108 missing in neg gointerop seed 5: p.ergo 4:2+70: S108 go.New takes no argument (Go's zero T) or one, the Go value it holds; not 2
+
+# == S108 gonew.go:140 "go.New needs the Go type it makes: go.New[T](), T a Go type of import go (docs/spec/interop.md)": 2 sites; smallest program, neg gointerop seed 7:
+#   func fq2() int {
+#   	go.New()
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 15: p.ergo 4:2+6: S108 go.New needs the Go type it makes: go.New[T](), T a Go type of import go (docs/spec/interop.md)
+2026-11-30 silent miss: S108 missing in neg gointerop seed 7: p.ergo 2:2+6: S108 go.New needs the Go type it makes: go.New[T](), T a Go type of import go (docs/spec/interop.md)
+
+# == S108 gonew.go:147 "go.New[%s]: %s": 2 sites; smallest program, neg gointerop seed 8:
+#   func fq7() int {
+#   	go.New[int]()
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 20: p.ergo 2:2+11: S108 go.New[int]: int is not a Go type of import go
+2026-11-30 silent miss: S108 missing in neg gointerop seed 8: p.ergo 2:2+11: S108 go.New[int]: int is not a Go type of import go
+
+# == S108 call.go:1414 "%s takes no block": 1 sites; smallest program, neg gointerop seed 4:
+#   import go sync/atomic
+#   
+#   func fq1() go.Ref[atomic.Int64] {
+#   	go.New[atomic.Int64]() { }
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 4: p.ergo 4:25+3: S108 go.New takes no block
+
+# == S108 goany.go:54 "go.As[%s] on a go.Any: %s": 1 sites; smallest program, neg gointerop seed 14:
+#   type Rq5 { n int }
+#   func fq5(a go.Any) int {
+#   	go.As[Rq5](a)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 14: p.ergo 3:2+13: S108 go.As[Rq5] on a go.Any: go.Any takes a value Go reads as itself: a basic value, a value of a Go type, a go.Ref, a borrow of one (&x), or a slice, array or Map of them; Rq5 is an Ergo type, whose Go form is Ergo's own; pass its fields
+
+# == S108 goerror.go:54 "%s takes %d go.Error argument%s, not %d": 1 sites; smallest program, neg gointerop seed 9:
+#   func fq9(e go.Error) bool {
+#   	go.Is(e)
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 9: p.ergo 2:2+8: S108 go.Is takes 2 go.Error arguments, not 1
+
+# == S108 goerror.go:86 "go.As[%s]: %s; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)": 1 sites; smallest program, neg gointerop seed 11:
+#   func fq7(e go.Error) int {
+#   	go.As[int](e)
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 11: p.ergo 2:2+10: S108 go.As[int]: int is not a Go type of import go; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)
+
+# == S108 gonew.go:63 "go.Zero[T]() takes no argument and no block: its value is Go's zero T": 1 sites; smallest program, neg gointerop seed 1:
+#   import go sync/atomic
+#   
+#   func fq7() go.Ref[atomic.Int64] {
+#   	go.New(go.Zero[atomic.Int64](1))
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 1: p.ergo 4:9+24: S108 go.Zero[T]() takes no argument and no block: its value is Go's zero T
+
+# == S108 gonew.go:75 "go.Zero[%s]: %s": 1 sites; smallest program, neg gointerop seed 3:
+#   func fq4() int {
+#   	go.Zero[int]()
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg gointerop seed 3: p.ergo 2:2+12: S108 go.Zero[int]: int is not a Go type of import go

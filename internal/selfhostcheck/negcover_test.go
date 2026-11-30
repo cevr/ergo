@@ -21,7 +21,7 @@ import (
 // TestCompilerCheckAgrees reaches. It only rises: a change that leaves a
 // template unasked of the Ergo-written checker fails
 // TestNegativeTemplatesReached.
-const negReachedFloor = 385
+const negReachedFloor = 438
 
 // negTemplate is one errorf call of the Go checker whose format is a
 // string literal: its code, its file and line, and the regexp of the
@@ -145,7 +145,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 	}
 	type count struct{ total, hit, dead int }
 	per := map[string]*count{}
-	reached, dead := 0, 0
+	reached, dead, stage0 := 0, 0, 0
 	var unreached, deadHit []string
 	for _, tp := range ts {
 		n := per[tp.code]
@@ -168,6 +168,9 @@ func TestNegativeTemplatesReached(t *testing.T) {
 			dead++
 		default:
 			unreached = append(unreached, fmt.Sprintf("%s\t%s:%d\t%q", tp.code, tp.file, tp.line, tp.format))
+			if stage0Files[tp.file] {
+				stage0++
+			}
 		}
 	}
 	var codes []string
@@ -180,7 +183,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 		table = append(table, fmt.Sprintf("%s templates %d reached %d dead %d", c, per[c].total, per[c].hit, per[c].dead))
 	}
 	sort.Strings(unreached)
-	t.Logf("reached %d of %d templates (%d dead, %d unreached; %d Go messages):\n%s\nunreached:\n%s", reached, len(ts), dead, len(unreached), len(msgs), strings.Join(table, "\n"), strings.Join(unreached, "\n"))
+	t.Logf("reached %d of %d templates (%d dead, %d unreached, %d of them Stage-0 Go interop; %d Go messages):\n%s\nunreached:\n%s", reached, len(ts), dead, len(unreached), stage0, len(msgs), strings.Join(table, "\n"), strings.Join(unreached, "\n"))
 	if len(deadHit) > 0 {
 		t.Errorf("%d templates listed in negDead are reached; take them off the list:\n%s", len(deadHit), strings.Join(deadHit, "\n"))
 	}
@@ -189,6 +192,18 @@ func TestNegativeTemplatesReached(t *testing.T) {
 	} else if reached > negReachedFloor {
 		t.Logf("the negatives reach %d templates: raise negReachedFloor to %d", reached, reached)
 	}
+}
+
+// stage0Files are the Go checker's files of Go interop: import go, extern
+// go, go.New, go.Zero, go.As and the Go and C binding files, Stage-0 only
+// and deleted at NB-7 (docs/specs/native-backend/architecture.md, lines
+// 235 and 259: Stage-0 Go Interop Disposition). The counter counts their
+// templates as any other; it prints how many of the unreached are theirs.
+// The binding files' templates fire only while a binding loads through a
+// GoBindings importer, which no single-file draw has.
+var stage0Files = map[string]bool{
+	"gofacts.go": true, "gobinding.go": true, "gowrites.go": true, "hostclauses.go": true,
+	"cbind.go": true, "cbind_cb.go": true, "gonew.go": true, "goerror.go": true, "goany.go": true,
 }
 
 // negDead lists the templates no program reaches, keyed by file and
