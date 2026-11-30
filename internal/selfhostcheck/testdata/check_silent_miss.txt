@@ -235,14 +235,6 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 6: p.ergo 3:10+3: S108 the generic function gq1 is only called or instantiated
 2026-11-30 silent miss: S108 missing in neg expressions seed 7: p.ergo 2:2+2: S108 cannot indirect int
 2026-11-30 silent miss: S108 missing in neg expressions seed 8: p.ergo 2:5+1: S108 a value of type func() int has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)
-2026-11-30 silent miss: S108 missing in neg literals seed 1: p.ergo 1:18+2: S108 the integer literal 08 has a leading zero; Go would read it as octal, so write 0o8 for octal (grammar.md, Literals 1)
-2026-11-30 silent miss: S108 missing in neg literals seed 2: p.ergo 1:23+3: S108 the duration literal 01s has a leading zero
-2026-11-30 silent miss: S108 missing in neg literals seed 3: p.ergo 1:23+20: S108 the duration 9223372036854775807s overflows int64 nanoseconds (grammar.md, Literals 2)
-2026-11-30 silent miss: S108 missing in neg literals seed 4: p.ergo 1:21+4: S108 invalid escape in the string literal "\q" (grammar.md, Literals 3)
-2026-11-30 silent miss: S108 missing in neg literals seed 5: p.ergo 1:21+6: S108 invalid escape in the string literal "\400" (grammar.md, Literals 3)
-2026-11-30 silent miss: S108 missing in neg literals seed 6: p.ergo 1:18+2: S108 the integer literal 08 has a leading zero; Go would read it as octal, so write 0o8 for octal (grammar.md, Literals 1)
-2026-11-30 silent miss: S108 missing in neg literals seed 6: p.ergo 3:24+3: S108 the duration literal 01s has a leading zero
-2026-11-30 silent miss: S108 missing in neg literals seed 7: p.ergo 1:23+3: S108 the duration literal 01s has a leading zero
 2026-11-30 silent miss: S108 missing in neg loops seed 1: p.ergo 2:11+1: S108 a for over a Range counts integers, not string
 2026-11-30 silent miss: S108 missing in neg loops seed 2: p.ergo 2:11+8: S108 a range's bounds are integers, not string
 2026-11-30 silent miss: S108 missing in neg loops seed 3: p.ergo 1:12+4: S108 write the borrow as mut int: *T is Go's pointer, written only in a Go binding (types.md, Borrows 1)
