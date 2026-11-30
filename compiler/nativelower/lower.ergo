@@ -41,6 +41,14 @@ type frame {
 	clob bool,
 	// clobs are the clobbering ops (ssaopt.Request.Clobber).
 	clobs []bool,
+	// leaf says the function opens no frame (isLeaf).
+	leaf bool,
+	// tests are the remainders a branch tests directly (remTests): they
+	// are never computed.
+	tests Map[int, remTest],
+	// lens are the length aliases (lenAliases): a read of one is word 1
+	// of the value it measures.
+	lens Map[int, int],
 	// imm are the slots one Const defines and nothing else writes: they
 	// hold no register and no frame word, and every read is the constant
 	// (an immediate operand, or a move of it into the reader's register).
@@ -65,10 +73,59 @@ func saveRegs(a mut objfmt.Amd64Asm, fr frame) {
 
 // leave restores the callee-saved registers and returns.
 func leave(a mut objfmt.Amd64Asm, fr frame) {
+	if fr.leaf {
+		a.Ret()
+		return
+	}
 	for j, r in fr.saved {
 		objfmt.LoadMem(a, r, objfmt.X64Rbp, -8*(j+1))
 	}
 	objfmt.Epilogue(a, uint32(fr.size))
+}
+
+// endsUnreached says no path reaches the end of f's ops: the last op
+// returns or jumps, and no reference-count op is planned after it.
+func endsUnreached(f nativeobj.Func, plan nativeplan.RCPlan) bool {
+	let n = f.Ops.Len()
+	if n == 0 || rcAt(plan.Before, n).Len() > 0 || rcAt(plan.After, n-1).Len() > 0 {
+		return false
+	}
+	match f.Ops[n-1] {
+	case nativeobj.Return, nativeobj.Jump:
+		true
+	case _:
+		false
+	}
+}
+
+// callDefect calls a defect routine, which never returns. A leaf without
+// a frame opens one first (push rbp; mov rbp, rsp, with their frame
+// rules), so the routine's frame walk names the leaf as it names any
+// function; the next instruction is back on the entry rule.
+func callDefect(a mut objfmt.Amd64Asm, sym uint32, leaf bool) {
+	if !leaf {
+		objfmt.CallSym(a, sym)
+		return
+	}
+	a.PushReg(objfmt.X64Rbp)
+	a.Frame(objfmt.FramePushed)
+	a.MovRR(objfmt.X64Rbp, objfmt.X64Rsp)
+	a.Frame(objfmt.FrameFp)
+	objfmt.CallSym(a, sym)
+	a.Frame(objfmt.FramePopped)
+}
+
+// isLeaf says a function lowered with fr and the clobbering ops clobbers
+// needs no frame: no frame word, no callee-saved register, no result
+// pointer to keep, no argument on the stack and no op that calls. It runs
+// on its caller's stack as at entry (objfmt.NeedsFrame), but for a defect
+// call (callDefect).
+func isLeaf(fr frame, places []int) bool {
+	let mut stack = false
+	for p in places {
+		stack = stack || p < 0
+	}
+	fr.size == 0 && !stack && !slices.Contains(fr.clobs, true)
 }
 
 type fnCtx {
@@ -440,13 +497,31 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 	}
 	let imm = immediates(p, f, plan)
 	let addr = rematAddrs(p, f, plan)
+	let tests = remTests(p, f)
+	let lens = lenAliases(p, f, plan)
 	let mut keep = imm
 	for s in 0..f.Slots.Len() {
-		if addr.Get(s) != option.None {
+		if addr.Get(s) != option.None || tests.Get(s) != option.None || lens.Get(s) != option.None {
 			keep = keep.Put(s, 0)
 		}
 	}
-	let req = try allocRequest(p, f, plan, words, places, pool, keep)
+	let req0 = try allocRequest(p, f, plan, words, places, pool, keep)
+	// The branch of a remainder test reads the remainder's dividend, and a
+	// read of a length alias the measured value.
+	let mut extra = req0.Extra
+	for _, r in tests {
+		extra[r.at] = extra[r.at].Append(r.src)
+	}
+	for i, op in f.Ops {
+		for u in nativeobj.OpUses(op) {
+			match lens.Get(u) {
+			case option.Some as s:
+				extra[i] = extra[i].Append(s.Value)
+			case option.None:
+			}
+		}
+	}
+	let req = ssaopt.Request{..req0, Extra: extra}
 	let alloc = ssaopt.Allocate(req)
 	let saved = ssaopt.UsedSaved(alloc, savedRegs)
 	let mut c = 8 * saved.Len()
@@ -463,7 +538,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -532,6 +607,12 @@ func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 		return
 	case option.None:
 	}
+	match fr.lens.Get(slot) {
+	case option.Some as m:
+		loadWord(a, fr, m.Value, 1, r)
+		return
+	case option.None:
+	}
 	let reg = regAt(fr, slot, w)
 	if reg == ssaopt.Mem {
 		objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
@@ -557,6 +638,11 @@ func storeWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 // regAt is the register of word w of slot s at the op being lowered, or
 // Mem: a split slot is in its frame words at a clobbering op (fr.clob).
 func regAt(fr frame, s int, w int) uint8 {
+	match fr.lens.Get(s) {
+	case option.Some as m:
+		return regAt(fr, m.Value, 1)
+	case option.None:
+	}
 	if fr.clob && ssaopt.IsSplit(fr.alloc, s) {
 		return ssaopt.Mem
 	}
@@ -645,13 +731,13 @@ func slotKind(c fnCtx, s int) int {
 
 // emitDivRem divides rax by rcx. known says rcx is a constant neither
 // 0 nor -1: neither the defect nor the overflow case can happen.
-func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool, defect uint32, known bool) {
+func emitDivRem(a mut objfmt.Amd64Asm, isDiv bool, signed bool, defect uint32, known bool, leaf bool) {
 	let ok = objfmt.NewLabel(a)
 	let done = objfmt.NewLabel(a)
 	if !known {
 		objfmt.CmpImm32(a, rcx, 0)
 		objfmt.Jne(a, ok)
-		objfmt.CallSym(a, defect)
+		callDefect(a, defect, leaf)
 	}
 	objfmt.BindLabel(a, ok)
 	if signed && known {
@@ -741,6 +827,9 @@ func emitArithInPlace(a mut objfmt.Amd64Asm, fr frame, x nativeobj.Arith, k int,
 }
 
 func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
+	if c.fr.tests.Get(x.Dst) != option.None {
+		return
+	}
 	let k = slotKind(c, x.Dst)
 	if nativeplan.IntWidth(k) == 0 {
 		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only integer arithmetic is lowered")
@@ -751,8 +840,22 @@ func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativepl
 		return
 	}
 	loadWord(a, c.fr, x.A, 0, rax)
-	loadWord(a, c.fr, x.B, 0, rcx)
 	let signed = nativeplan.IntSigned(k)
+	let divisor = match c.consts.Get(x.B) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		0
+	}
+	// A signed 64-bit division by a power of two needs no idiv
+	// (emitDivPow2) and no divisor in rcx.
+	if (x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem) && signed && nativeplan.IntWidth(k) == 8 && powerOfTwo(divisor) > 0 {
+		emitDivPow2(a, x.Kind == nativeobj.ADiv, powerOfTwo(divisor))
+		normalize(a, k, rax)
+		storeWord(a, c.fr, x.Dst, 0, rax)
+		return
+	}
+	loadWord(a, c.fr, x.B, 0, rcx)
 	if x.Kind == nativeobj.AAdd {
 		objfmt.AddRR(a, rax, rcx)
 	} else if x.Kind == nativeobj.ASub {
@@ -769,13 +872,7 @@ func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativepl
 		raw(a, []uint32{uint32(0x48), uint32(0xF7), uint32(0xD1)})
 		aluRR(a, uint32(0x21), rax, rcx)
 	} else if x.Kind == nativeobj.ADiv || x.Kind == nativeobj.ARem {
-		let divisor = match c.consts.Get(x.B) {
-		case option.Some as v:
-			v.Value
-		case option.None:
-			0
-		}
-		emitDivRem(a, x.Kind == nativeobj.ADiv, signed, c.div, divisor != 0 && divisor != -1)
+		emitDivRem(a, x.Kind == nativeobj.ADiv, signed, c.div, divisor != 0 && divisor != -1, c.fr.leaf)
 	} else if x.Kind == nativeobj.AShl || x.Kind == nativeobj.AShr {
 		emitShift(a, x.Kind == nativeobj.AShl, signed)
 	} else {
@@ -1167,6 +1264,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 		storeThrough(a, c.fr, x.Ptr, 0, x.Val)
 	case nativeobj.Len as x:
+		if c.fr.lens.Get(x.Dst) != option.None {
+			return
+		}
 		if slotKind(*c, x.Src) == nativeobj.KSlice {
 			moveWord(a, c.fr, x.Dst, 0, x.Src, 1)
 			return
@@ -1181,7 +1281,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		loadWord(a, c.fr, x.Str, 1, rcx)
 		objfmt.CmpRR(a, rax, rcx)
 		objfmt.Jcc(a, uint8(0x2), ok)
-		defectIndex(a, c.index)
+		defectIndex(a, c.index, c.fr.leaf)
 		objfmt.BindLabel(a, ok)
 		loadWord(a, c.fr, x.Str, 0, rcx)
 		objfmt.AddRR(a, rax, rcx)
@@ -1304,6 +1404,14 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, n
 	if nativeplan.IntWidth(k) == 0 && !ptrEq {
 		return nativeplan.Refuse("lower", "JumpIf on "+nativeplan.KindName(k), "only integer, bool and pointer-equality comparisons are lowered")
 	}
+	for s in []int{x.A, x.B} {
+		match c.fr.tests.Get(s) {
+		case option.Some as r:
+			emitRemTest(a, c.fr, r.Value, x.Cond, to, flip)
+			return
+		case option.None:
+		}
+	}
 	let cc = condCode(x.Cond, nativeplan.IntSigned(k))
 	let (bImm, vb) = imm32Of(c.fr, x.B)
 	let (aImm, va) = imm32Of(c.fr, x.A)
@@ -1326,7 +1434,7 @@ func defectIndexOf(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, rl uint8) {
 	for m in ssaopt.Sequence([]ssaopt.Move{ssaopt.Move{Dst: objfmt.X64Rdi, Src: ri}, ssaopt.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
 		objfmt.MovRR(a, m.Dst, m.Src)
 	}
-	objfmt.CallSym(a, c.index)
+	callDefect(a, c.index, c.fr.leaf)
 }
 
 // swapCond is the condition code of cmp b, a that holds when cc holds of
@@ -1531,6 +1639,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 	}
 	let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results, true) { 1 } else { 0 }, true)
 	let mut fr = try frameOf(p, f, plan, places, pool)
+	fr.leaf = isLeaf(fr, places)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
 	for op in f.Ops {
@@ -1543,7 +1652,9 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 	let pinned = nativeplan.PinnedSlots(p, f)
 	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f)}
 	a.Pos(fileName(p, f.File), uint32(f.Line), uint32(f.Col), true)
-	objfmt.Prologue(&a, uint32(fr.size))
+	if !fr.leaf {
+		objfmt.Prologue(&a, uint32(fr.size))
+	}
 	let sret = fr.sretOff > 0
 	if sret {
 		objfmt.StoreMem(&a, objfmt.X64Rdi, objfmt.X64Rbp, -fr.sretOff)
@@ -1651,7 +1762,11 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 	}
 	fr.clob = true
 	try emitRC(&a, o, p, f, fr, rcAt(plan.Before, f.Ops.Len()))
-	leave(&a, fr)
+	// The return at the end, unless the last op returns or jumps and no
+	// reference-count op follows it: then nothing reaches the end.
+	if !endsUnreached(f, plan) {
+		leave(&a, fr)
+	}
 	for st in stubs {
 		objfmt.BindLabel(&a, st.label)
 		try emitRC(&a, o, p, f, fr, st.ops)

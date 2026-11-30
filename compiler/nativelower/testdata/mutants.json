@@ -30,11 +30,11 @@
       "origin": "nativelower",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitCall",
-      "from": "\t\t\tstoreWord(a, c.fr, d, w, if rw == 0 { rax } else { rdx })\n",
-      "to": "\t\t\tstoreWord(a, c.fr, d, w, rax)\n",
+      "from": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})",
+      "to": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[0]})",
       "rule": "A two-word result comes back in RAX then RDX, as SysV returns a 16-byte value.",
       "killers": [
-        "compiler/nativelower:NativeRecordsAgreeWithEval"
+        "compiler/nativelower:InternalConventionAgreesWithEval"
       ]
     },
     {
@@ -91,8 +91,8 @@
       "origin": "nativelower r2",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitOp",
-      "from": "\t\tobjfmt.MovImm64(a, rax, uint64(x.Tag))\n",
-      "to": "\t\tobjfmt.MovImm64(a, rax, uint64(0))\n",
+      "from": "\t\tobjfmt.MovImm64(a, d, uint64(x.Tag))\n",
+      "to": "\t\tobjfmt.MovImm64(a, d, uint64(0))\n",
       "rule": "An injection writes its variant's tag, which the match's tag switch reads.",
       "killers": [
         "compiler/nativelower:NativeUnionsAgreeWithEval"
@@ -128,11 +128,11 @@
       "origin": "nativelower r2",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "lowerFuncIn",
-      "from": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 16+8*(-places[k]-1+w))\n",
-      "to": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 8+8*(-places[k]-1+w))\n",
+      "from": "\t\t\t\tobjfmt.LoadMem(&a, d, objfmt.X64Rbp, 16+8*(-places[k]-1+w))\n",
+      "to": "\t\t\t\tobjfmt.LoadMem(&a, d, objfmt.X64Rbp, 8+8*(-places[k]-1+w))\n",
       "rule": "A stack argument sits above the saved RBP and the return address, at RBP+16 onward.",
       "killers": [
-        "compiler/nativelower:NativeWideRecordsAgreeWithEval"
+        "compiler/nativelower:InternalConventionAgreesWithEval"
       ]
     },
     {
@@ -140,11 +140,11 @@
       "origin": "nativelower r2",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitCall",
-      "from": "\tlet (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 })\n",
-      "to": "\tlet (places, sw) = try argPlaces(c.p, argTypes, 0)\n",
+      "from": "\tlet (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 }, internal)\n",
+      "to": "\tlet (places, sw) = try argPlaces(c.p, argTypes, 0, internal)\n",
       "rule": "The hidden result pointer takes RDI, so the arguments start at RSI.",
       "killers": [
-        "compiler/nativelower:NativeWideRecordsAgreeWithEval"
+        "compiler/nativelower:InternalConventionAgreesWithEval"
       ]
     },
     {
@@ -200,8 +200,8 @@
       "origin": "nativelower slices",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitOp",
-      "from": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n",
-      "to": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jmp(a, ok)\n",
+      "from": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
+      "to": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jmp(a, ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
       "rule": "An index outside a slice's length is a defect (trap), as eval's. Written unjudged in the backend crunch (2026-11-29).",
       "killers": [
         "compiler/nativelower:NativeSlicesAgreeWithEval"
@@ -517,6 +517,114 @@
       "rule": "A program that runs on the scheduler is refused by the in-process link as 'scheduler', naming the missing freestanding scheduler (NB-5A), which the harness links hosted; without it each of the 16 scope programs is refused as an undefined symbol. Killed by hand (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-immediate-misread",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "loadWord",
+      "from": "objfmt.MovImm64(a, r, uint64(v.Value))",
+      "to": "objfmt.MovImm64(a, r, uint64(v.Value + 1))",
+      "rule": "A constant slot holds no register and no frame word: every read of it is its constant (NB-6C step 1).",
+      "killers": [
+        "compiler/nativelower:NativeArithAgreesWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-fall-through-not-inverted",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "lowerFuncIn",
+      "from": "try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)",
+      "to": "try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), false)",
+      "rule": "A branch over a jump to the next label is one branch on the inverted condition to the jump's target (NB-6C step 1).",
+      "killers": [
+        "compiler/nativelower:NativeControlAgreesWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-word-copies-sequential",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "copyMany",
+      "from": "\temitMoves(a, moves, []uint8{rax})\n",
+      "to": "\tfor m in moves {\n\t\tobjfmt.MovRR(a, m.Dst, m.Src)\n\t}\n",
+      "rule": "A record's, union's or copy's register words move as one parallel move: a word of the result may share a register with a source word read later.",
+      "killers": [
+        "compiler/nativelower:NativeRecordsAgreeWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-split-home-not-written",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "storeWord",
+      "from": "\tif ssaopt.IsSplit(fr.alloc, slot) {\n",
+      "to": "\tif false && ssaopt.IsSplit(fr.alloc, slot) {\n",
+      "rule": "Every write of a split slot goes to its frame words too, which a clobbering op reads and the reload after it loads back (NB-6C step 2).",
+      "killers": [
+        "compiler/nativelower:ValuesLiveAcrossCallsAgreeWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-reload-after-call-dropped",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "reloadAfter",
+      "from": "\tif i >= fr.alloc.Reload.Len() {\n",
+      "to": "\tif true || i >= fr.alloc.Reload.Len() {\n",
+      "rule": "A split slot live out of a clobbering op is loaded back into its register right after it (NB-6C step 2).",
+      "killers": [
+        "compiler/nativelower:ValuesLiveAcrossCallsAgreeWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-remat-address-off",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "loadWord",
+      "from": "a.AddrOf(r, objfmt.X64Rbp, -fr.off[of.Value])",
+      "to": "a.AddrOf(r, objfmt.X64Rbp, -fr.off[of.Value]+8)",
+      "rule": "A slot one AddrOf defines is read as the address of the slot it names, recomputed at each read.",
+      "killers": [
+        "compiler/nativelower:NativeProgramsAgreeWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-pow2-rounds-down",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/divconst.ergo",
+      "decl": "emitDivPow2",
+      "from": "\tshiftImm(a, uint32(5), rdx, 64-k)\n",
+      "to": "\tshiftImm(a, uint32(5), rdx, 64)\n",
+      "rule": "A signed division or remainder by 2^k rounds toward zero: a negative dividend gets 2^k - 1 added before the shift (NB-6C step 6).",
+      "killers": [
+        "compiler/nativelower:ConstantDivisionAgreesWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-remainder-test-mask",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/remtest.ergo",
+      "decl": "remTests",
+      "from": "mask: (1 << pw) - 1",
+      "to": "mask: 1 << pw",
+      "rule": "x % 2^k == 0 tests the low k bits of x (NB-6C step 6).",
+      "killers": [
+        "compiler/nativelower:ConstantDivisionAgreesWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-length-alias-word",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "regAt",
+      "from": "\t\treturn regAt(fr, m.Value, 1)\n",
+      "to": "\t\treturn regAt(fr, m.Value, 0)\n",
+      "rule": "A length alias reads word 1 of the slice or string it measures.",
+      "killers": [
+        "compiler/nativelower:InternalConventionAgreesWithEval"
       ]
     }
   ]
