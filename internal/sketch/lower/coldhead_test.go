@@ -24,7 +24,7 @@ func TestColdHeadsWriteGrowthOnce(t *testing.T) {
 		p, s := lowerInlineMode(t, fmt.Sprintf("cold%d", seed), src, false)
 		rule = append(rule, p)
 		calls += s.ColdCalls
-		if n := strings.Count(p.mainGo(), "SlicesConcat"); n != 1 {
+		if n := growths(p.mainGo()); n != 1 {
 			t.Errorf("seed %d: the rule writes the growth %d times, want once (pushOn's body)", seed, n)
 		}
 		saved := coldLowering
@@ -34,11 +34,24 @@ func TestColdHeadsWriteGrowthOnce(t *testing.T) {
 		if sq.ColdCalls != 0 {
 			t.Errorf("seed %d: the reference wrote %d cold calls", seed, sq.ColdCalls)
 		}
-		copies += strings.Count(q.mainGo(), "SlicesConcat") - 1
+		copies += growths(q.mainGo()) - 1
 	}
 	t.Logf("%d cold calls; %d copies of the growth under the reference", calls, copies)
 	if calls == 0 || copies == 0 {
 		t.Errorf("no inlined pushOn: %d cold calls, %d copies under the reference", calls, copies)
 	}
 	typecheckGo(t, rule)
+}
+
+// growths counts the growth (a SlicesConcat call) in the program's own
+// code, the lines its source positions mark: std's slices.Concat body,
+// emitted beside the program, holds one too and is no copy.
+func growths(goSrc string) int {
+	n := 0
+	for line := range strings.Lines(goSrc) {
+		if strings.Contains(line, "/ergo-test/") && strings.Contains(line, "SlicesConcat") {
+			n++
+		}
+	}
+	return n
 }

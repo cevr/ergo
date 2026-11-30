@@ -1,0 +1,71 @@
+import compiler/nativeobj
+import option
+import slices
+
+// The native route lowers no source shape today in which a guard other
+// than a range loop's own sits before an Index (an index expression in a
+// loop or under an if stops the lowering: "control: non-scalar
+// operand"), so inBounds' refusals are checked on hand-built functions.
+// Slots: 0 xs and 1 ys (slices, parameters), 2 i, 3 len(xs), 4 the
+// step, 5 the element.
+
+func bceTypes() []nativeobj.TypeDef {
+	[]nativeobj.TypeDef{nativeobj.IntType(), nativeobj.TypeDef{..nativeobj.IntType(), Kind: nativeobj.KSlice, Elem: 0}}
+}
+
+func bceFunc(ops []nativeobj.Op) nativeobj.Func {
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	nativeobj.Func{Name: "f", Params: []int{1, 1}, Results: []int{}, Slots: []int{1, 1, 0, 0, 0, 0}, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+}
+
+// guarded is the range loop shape: i from start by step while i < len(xs)
+// (the guard leaves when i >= len(xs)), and between is put between the
+// guard and the Index.
+func guarded(start int, step int, between []nativeobj.Op) []nativeobj.Op {
+	let head = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: start}, nativeobj.Const{Dst: 4, V: step}, nativeobj.Label{Id: 0}, nativeobj.JumpIf{Cond: nativeobj.CGe, A: 2, B: 3, To: 1}}
+	let tail = []nativeobj.Op{nativeobj.Index{Dst: 5, Slice: 0, Idx: 2}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}}
+	slices.AppendAll(slices.AppendAll(head, between), tail)
+}
+
+// entered is the shape whose Index sits after a label that a JumpIf i <
+// len(xs) enters; fall drops the Jump before the label (so the label is
+// also fallen into), and twice adds a second jump to it, before the
+// loop.
+func entered(fall bool, twice bool) []nativeobj.Op {
+	let mut ops = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: 0}, nativeobj.Const{Dst: 4, V: 1}}
+	if twice {
+		ops = ops.Append(nativeobj.JumpIf{Cond: nativeobj.CEq, A: 2, B: 4, To: 2})
+	}
+	ops = slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{Id: 0}, nativeobj.JumpIf{Cond: nativeobj.CLt, A: 2, B: 3, To: 2}})
+	if !fall {
+		ops = ops.Append(nativeobj.Jump{To: 1})
+	}
+	slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{Id: 2}, nativeobj.Index{Dst: 5, Slice: 0, Idx: 2}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}})
+}
+
+func proved(ops []nativeobj.Op, measures int) bool {
+	let p = nativeobj.Package{..nativeobj.Tiny(1, 2, nativeobj.SampleDep()), Types: bceTypes()}
+	inBounds(p, bceFunc(ops), Map[int, int]{}.Put(3, measures)).Get(5) != option.None
+}
+
+// InBoundsProvesOnlyGuardedCounters: inBounds drops an Index's check only
+// for a counter from 0 up by one under a guard by the indexed slice's own
+// length, reached by falling through the guard or through a label the
+// guard alone enters. Each refused row names the mutant it catches.
+test InBoundsProvesOnlyGuardedCounters {
+	assert proved(guarded(0, 1, []nativeobj.Op{}), 0)
+	assert proved(entered(false, false), 0)
+	// a counter that starts below 0 (countsUp admits any constant)
+	assert !proved(guarded(-1, 1, []nativeobj.Op{}), 0)
+	// a guard by another slice's length (the length is not checked)
+	assert !proved(guarded(0, 1, []nativeobj.Op{}), 1)
+	// i written between the guard and the Index (the scan ignores writes)
+	assert !proved(guarded(0, 1, []nativeobj.Op{nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}}), 0)
+	// a label also fallen into (noFallThrough admits anything)
+	assert !proved(entered(true, false), 0)
+	// a label with a second jump in (onlyEntry counts no jumps)
+	assert !proved(entered(false, true), 0)
+}
