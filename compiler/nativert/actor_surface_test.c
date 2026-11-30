@@ -802,6 +802,223 @@ static void test_supervisors(void) {
     check_drained("supervisors");
 }
 
+/* ---- children of an entry (rule 13) ----
+
+   A parent's entry work starts ch_n children (a child of depth 1 starts
+   one grandchild in its own work). Monitors record the order in which
+   they end. Messages: CH_ENTER re-enters the parent; to a child, CH_DIE
+   defects, CH_FAIL fails, CH_HOLD sleeps 1 ms then defects (so it defects
+   while its parent stops it), any other value tells itself. */
+
+enum { CH_ENTER = -5, CH_DIE = -1, CH_FAIL = -2, CH_HOLD = -4, CH_MAX = 8 };
+#define CH_OUT ((intptr_t)1 << 20)
+
+static int ch_n;
+static _Atomic int ch_ready;
+static _Atomic int ch_late;
+static _Atomic(ErgoActor *) ch_kids[CH_MAX];
+static _Atomic(ErgoActor *) ch_grand[CH_MAX];
+static _Atomic int ch_order[2 * CH_MAX];
+static _Atomic int ch_ended;
+static _Atomic int ch_holding;
+static ErgoActorSpec ch_parent_spec;
+static ErgoActorSpec ch_kid_spec;
+static ErgoActorSpec ch_grand_spec;
+
+static uint32_t ch_kid_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    intptr_t e = (intptr_t)msg;
+    if (e == CH_DIE) {
+        return ERGO_STEP_DEFECTED;
+    }
+    if (e == CH_FAIL) {
+        return ERGO_STEP_FAILED;
+    }
+    if (e == CH_HOLD) {
+        atomic_store(&ch_holding, 1);
+        (void)ergo_sleep(1000000u);
+        return ERGO_STEP_DEFECTED;
+    }
+    s[0] += (uint64_t)e;
+    *out = (void *)(e + CH_OUT);
+    return ERGO_STEP_CONTINUE;
+}
+
+static void *ch_up(const void *out) {
+    return (void *)(1000 + ((intptr_t)out - CH_OUT));
+}
+
+static uint32_t ch_parent_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    intptr_t e = (intptr_t)msg;
+    if (e == CH_ENTER) {
+        s[1]++;
+        return ERGO_STEP_ENTERED;
+    }
+    s[0] += (uint64_t)(e - 1000);
+    return ERGO_STEP_CONTINUE;
+}
+
+static void *ch_work_of(const uint64_t s[2]) {
+    return (void *)(uintptr_t)(s[1] + 1u);
+}
+
+/* Records who ended, by the index ctx carries (grandchildren CH_MAX+i). */
+static void ch_note(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
+    (void)ended;
+    (void)kind;
+    (void)value;
+    atomic_store(&ch_order[atomic_fetch_add(&ch_ended, 1)], (int)(intptr_t)ctx);
+}
+
+static uint32_t ch_grand_work(ErgoActorWork *w, void *env) {
+    ErgoActor *g = ergo_actor_child(w, &ch_kid_spec, 0u, 0u, ch_up);
+    int i = (int)(uintptr_t)env - 1;
+    CHECK(g != NULL);
+    (void)ergo_actor_monitor(g, ch_note, (void *)(intptr_t)(CH_MAX + i));
+    ErgoActor *old = atomic_exchange(&ch_grand[i], g);
+    if (old != NULL) {
+        ergo_actor_release(old);
+    }
+    atomic_fetch_add(&ch_ready, 1);
+    return 0u;
+}
+
+static void *ch_grand_of(const uint64_t s[2]) {
+    return (void *)(uintptr_t)(s[1] + 1u);
+}
+
+static uint32_t ch_work(ErgoActorWork *w, void *env) {
+    (void)env;
+    for (int i = 0; i < ch_n; i++) {
+        /* A child of depth 1 starts one grandchild: its state[1] is i. */
+        ErgoActor *c = ergo_actor_child(w, &ch_grand_spec, 0u, (uint64_t)i, ch_up);
+        CHECK(c != NULL);
+        (void)ergo_actor_monitor(c, ch_note, (void *)(intptr_t)i);
+        ErgoActor *old = atomic_exchange(&ch_kids[i], c);
+        if (old != NULL) {
+            ergo_actor_release(old);
+        }
+    }
+    atomic_fetch_add(&ch_ready, 1);
+    /* A start after the entry ended starts nothing. */
+    while (!ergo_fiber_stopping()) {
+        (void)ergo_sleep(1000000u);
+    }
+    if (ergo_actor_child(w, &ch_kid_spec, 0u, 0u, ch_up) == NULL) {
+        atomic_fetch_add(&ch_late, 1);
+    }
+    return 0u;
+}
+
+static ErgoActor *ch_take(_Atomic(ErgoActor *) *slot) {
+    ErgoActor *c = atomic_exchange(slot, NULL);
+    return c;
+}
+
+static void ch_clear(void) {
+    for (int i = 0; i < CH_MAX; i++) {
+        ErgoActor *c = ch_take(&ch_kids[i]);
+        if (c != NULL) {
+            ergo_actor_release(c);
+        }
+        c = ch_take(&ch_grand[i]);
+        if (c != NULL) {
+            ergo_actor_release(c);
+        }
+    }
+    atomic_store(&ch_ended, 0);
+    atomic_store(&ch_ready, 0);
+    atomic_store(&ch_late, 0);
+    atomic_store(&ch_holding, 0);
+}
+
+static ErgoActor *ch_start(uint32_t cap) {
+    ch_kid_spec = (ErgoActorSpec){.step = ch_kid_step, .capacity = cap};
+    ch_grand_spec = (ErgoActorSpec){.step = ch_kid_step, .capacity = cap, .work_of = ch_grand_of, .work_run = ch_grand_work};
+    ch_parent_spec = (ErgoActorSpec){.step = ch_parent_step, .capacity = cap, .work_of = ch_work_of, .work_run = ch_work};
+    ch_clear();
+    ErgoActor *p = ergo_actor_spawn(&ch_parent_spec, 0u, 0u);
+    await_eq(&ch_ready, ch_n + 1);
+    return p;
+}
+
+static void children_main(void *arg) {
+    uint32_t cap = (uint32_t)(uintptr_t)arg;
+    ch_n = 3;
+    uint64_t s[2];
+    void *o = NULL;
+
+    /* Outputs, then a re-entry: the children stop, the last started
+       first, each one's grandchild before it, and only then the new entry
+       opens; the old children's start in the ended entry gave nothing. */
+    ErgoActor *p = ch_start(cap);
+    ErgoActor *k1 = atomic_load(&ch_kids[1]);
+    ergo_actor_retain(k1);
+    CHECK(ergo_actor_ask(k1, (void *)(intptr_t)5, &o) == ERGO_SEND_OK);
+    CHECK(ergo_actor_live_state(p, s) == ERGO_SEND_OK && s[0] == 5u);
+    CHECK(ergo_actor_ask(p, (void *)(intptr_t)CH_ENTER, &o) == ERGO_SEND_OK);
+    CHECK(atomic_load(&ch_ended) == 2 * ch_n);
+    static const int want[] = {CH_MAX + 2, 2, CH_MAX + 1, 1, CH_MAX + 0, 0};
+    for (int i = 0; i < 2 * ch_n; i++) {
+        CHECK(atomic_load(&ch_order[i]) == want[i]);
+    }
+    CHECK(atomic_load(&ch_late) == 1);
+    CHECK(ergo_actor_wait(k1, NULL) == ERGO_EXIT_HALTED);
+    CHECK(ergo_actor_send(k1, (void *)(intptr_t)1) == ERGO_SEND_STOPPED);
+    ergo_actor_release(k1);
+    /* The new entry's children. */
+    await_eq(&ch_ready, 2 * (ch_n + 1));
+
+    /* A child's failure ends only the child. */
+    ErgoActor *k0 = atomic_load(&ch_kids[0]);
+    ergo_actor_retain(k0);
+    CHECK(ergo_actor_send(k0, (void *)(intptr_t)CH_FAIL) == ERGO_SEND_OK);
+    CHECK(ergo_actor_wait(k0, NULL) == ERGO_EXIT_FAILED);
+    ergo_actor_release(k0);
+    CHECK(ergo_actor_live_state(p, s) == ERGO_SEND_OK && s[1] == 1u);
+
+    /* A grandchild's defect ends its parent, and so the root. */
+    ErgoActor *g2 = atomic_load(&ch_grand[2]);
+    ergo_actor_retain(g2);
+    CHECK(ergo_actor_send(g2, (void *)(intptr_t)CH_DIE) == ERGO_SEND_OK);
+    uint32_t reason = 0u;
+    CHECK(ergo_actor_wait(p, NULL) == ERGO_EXIT_DEFECTED);
+    CHECK(ergo_actor_exit_of(p, NULL, &reason) == ERGO_EXIT_DEFECTED && reason == ERGO_REASON_CHILD);
+    CHECK(ergo_actor_exit_of(atomic_load(&ch_kids[2]), NULL, &reason) == ERGO_EXIT_DEFECTED && reason == ERGO_REASON_CHILD);
+    CHECK(ergo_actor_exit_of(atomic_load(&ch_kids[1]), NULL, NULL) == ERGO_EXIT_HALTED);
+    ergo_actor_release(g2);
+    ergo_actor_release(p);
+
+    /* A child that defects while its parent stops it: the defect reaches
+       no mailbox, and the parent's stop raises it. */
+    p = ch_start(cap);
+    k1 = atomic_load(&ch_kids[1]);
+    CHECK(ergo_actor_send(k1, (void *)(intptr_t)CH_HOLD) == ERGO_SEND_OK);
+    await_eq(&ch_holding, 1);
+    ergo_actor_stop(p);
+    CHECK(ergo_actor_wait(p, NULL) == ERGO_EXIT_DEFECTED);
+    CHECK(ergo_actor_exit_of(p, NULL, &reason) == ERGO_EXIT_DEFECTED);
+    CHECK(ergo_actor_exit_of(k1, NULL, NULL) == ERGO_EXIT_DEFECTED);
+    ergo_actor_release(p);
+    ch_clear();
+}
+
+static void test_children(void) {
+    for (uint64_t seed = 1; seed <= 30u; seed++) {
+        for (uint32_t cap = 0; cap <= 1u; cap++) {
+            ErgoSchedConfig c = det(seed);
+            CHECK(ergo_sched_run(&c, children_main, (void *)(uintptr_t)cap, NULL) == 0);
+        }
+    }
+    ErgoSchedConfig c = config(4u);
+    for (int i = 0; i < 10; i++) {
+        CHECK(ergo_sched_run(&c, children_main, (void *)(uintptr_t)(i & 1), NULL) == 0);
+    }
+    check_drained("children");
+}
+
 /* ---- density with everything present ---- */
 
 /* Each actor has a machine with an After (armed: an hour), a Work (none
@@ -847,13 +1064,69 @@ static void dense_main(void *arg) {
     }
 }
 
+/* The same parents with one child each: the entry's work starts it and
+   returns. The parent then holds its work record and its child's (48 B
+   each) and no stack; the child is a plain actor with its link up. */
+static _Atomic uint32_t dense_started;
+static double dense_parent_bytes;
+static double dense_child_bytes;
+
+static uint32_t dense_kid_work(ErgoActorWork *w, void *env) {
+    (void)env;
+    static const ErgoActorSpec kid = {.step = sv_step};
+    ErgoActor *c = ergo_actor_child(w, &kid, 0u, 0u, ch_up);
+    CHECK(c != NULL);
+    ergo_actor_release(c);
+    atomic_fetch_add(&dense_started, 1u);
+    return 0u;
+}
+
+static void *dense_kid_of(const uint64_t state[2]) {
+    (void)state;
+    return (void *)(uintptr_t)1u;
+}
+
+static void dense_kids_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {
+        .step = sv_step, .after = dense_after, .work_of = dense_kid_of, .work_run = dense_kid_work, .fresh = sv_fresh, .decide = dense_decide};
+    ErgoActorStats s0 = ergo_actor_stats();
+    atomic_store(&dense_started, 0u);
+    for (uint32_t i = 0; i < dense_n; i++) {
+        dense_as[i] = ergo_actor_supervise(&spec, i, 0u, NULL);
+        /* A work holds a stack while it runs: a thousand at a time. */
+        while (i + 1u - atomic_load(&dense_started) >= 1000u) {
+            (void)ergo_sleep(1000000u);
+        }
+    }
+    /* Each work starts its child and returns; then none holds a stack. */
+    while (atomic_load(&dense_started) != dense_n || ergo_actor_stats().stacks_held != s0.stacks_held) {
+        (void)ergo_sleep(1000000u);
+    }
+    ErgoActorStats s1 = ergo_actor_stats();
+    uint64_t counted = (s1.record_bytes - s0.record_bytes) + (s1.monitor_bytes - s0.monitor_bytes) + (s1.extra_bytes - s0.extra_bytes);
+    /* A child is a record and its extension (its link up). */
+    dense_child_bytes = (double)(ERGO_ACTOR_RECORD_BYTES + 48);
+    dense_parent_bytes = (double)counted / dense_n - dense_child_bytes;
+    CHECK(dense_parent_bytes <= 512.0);
+    CHECK(s1.actors_live - s0.actors_live == 2u * dense_n);
+    for (uint32_t i = 0; i < dense_n; i++) {
+        ergo_actor_stop(dense_as[i]);
+        CHECK(ergo_actor_wait(dense_as[i], NULL) == ERGO_EXIT_HALTED);
+        ergo_actor_release(dense_as[i]);
+    }
+}
+
 static void test_dense(uint32_t n) {
     dense_n = n;
     dense_as = (ErgoActor **)calloc(n, sizeof(ErgoActor *));
     ErgoSchedConfig c = config(1u);
     CHECK(ergo_sched_run(&c, dense_main, NULL, NULL) == 0);
-    free(dense_as);
     printf("actor_test: %u idle actors with an armed After, a Work and supervision: %.1f counted bytes each\n", n, dense_bytes);
+    CHECK(ergo_sched_run(&c, dense_kids_main, NULL, NULL) == 0);
+    free(dense_as);
+    printf("actor_test: %u such actors whose work started a child and returned: %.1f counted bytes each, and %.1f for each child\n", n,
+           dense_parent_bytes, dense_child_bytes);
     check_drained("dense");
 }
 
@@ -870,6 +1143,8 @@ void surface_tests(void) {
     printf("actor_test: supervision restarts, gives up, and a fresh state's defect is a crash\n");
     test_supervisors();
     printf("actor_test: supervisors: strategies, intensity, backoff, a shutdown while children start\n");
+    test_children();
+    printf("actor_test: an entry's children stop last first, before its next entry; a child's defect ends its parent\n");
 #ifdef ERGO_TSAN
     test_dense(100000u);
 #else
@@ -1171,9 +1446,31 @@ static void play_dyn(void) {
     for (int i = 0; i < n; i++) {
         int op = (int)pl_x[at + 1 + 2 * i];
         int k = (int)pl_x[at + 2 + 2 * i];
+        int j2 = 0;
+        if (op == 4) {
+            j2 = k % 8;
+            k /= 8;
+        }
         int want = (int)pl_x[at + 1 + 2 * n + i];
         uint32_t before = ergo_sup_restarts_of(sup, ids[k]);
-        if (op == 3) {
+        uint32_t before2 = op == 4 ? ergo_sup_restarts_of(sup, ids[j2]) : 0u;
+        if (op == 4) {
+            /* Both children are taken before either defect. */
+            ErgoActor *c1 = atomic_load(&slots[k].cur);
+            ErgoActor *c2 = atomic_load(&slots[j2].cur);
+            if (c1 != NULL && c2 != NULL) {
+                ergo_actor_retain(c1);
+                ergo_actor_retain(c2);
+                if (ergo_actor_send(c1, (void *)(intptr_t)(-1)) != ERGO_SEND_OK) {
+                    line(9, k, 1, 0);
+                }
+                (void)ergo_actor_send(c2, (void *)(intptr_t)(-1));
+                (void)ergo_actor_wait(c1, NULL);
+                (void)ergo_actor_wait(c2, NULL);
+                ergo_actor_release(c1);
+                ergo_actor_release(c2);
+            }
+        } else if (op == 3) {
             if (ergo_sup_stop_child(sup, ids[k]) != ERGO_SEND_OK) {
                 line(9, k, 0, 0);
             }
@@ -1191,7 +1488,9 @@ static void play_dyn(void) {
         bool ok = false;
         for (int t = 0; t < 100000 && !ok; t++) {
             uint32_t m = ergo_sup_children(sup, now, 64u);
-            ok = (want == 1 && ergo_sup_restarts_of(sup, ids[k]) > before) || (want == 2 && !has_id(now, m, ids[k])) ||
+            ok = (want == 1 && ergo_sup_restarts_of(sup, ids[k]) > before) ||
+                 (want == 4 && ergo_sup_restarts_of(sup, ids[k]) > before && ergo_sup_restarts_of(sup, ids[j2]) > before2) ||
+                 (want == 2 && !has_id(now, m, ids[k])) ||
                  (want == 3 && m == 0u);
             if (!ok) {
                 (void)ergo_sleep(1000000u);
@@ -1224,6 +1523,157 @@ static void play_dyn(void) {
     free(ids);
 }
 
+/* Family 3, children of an entry (rule 13): player2.ergo.txt's kids. A
+   child's output o travels as o + C3_OUT, so an output of 0 is not NULL. */
+#define C3_OUT ((intptr_t)1 << 20)
+
+static uint32_t c3_kid_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    intptr_t e = (intptr_t)msg;
+    if (e == -1) {
+        /* The Go route's child enters a state whose timer is not positive. */
+        return ERGO_STEP_DEFECTED;
+    }
+    if (e == -2) {
+        return ERGO_STEP_FAILED;
+    }
+    if (e == -3) {
+        *out = (void *)((intptr_t)s[0] + C3_OUT);
+        return ERGO_STEP_FINISHED;
+    }
+    s[0] += (uint64_t)e;
+    *out = (void *)(e + C3_OUT);
+    return ERGO_STEP_CONTINUE;
+}
+
+static void *c3_up(const void *out) {
+    return (void *)(1000 + ((intptr_t)out - C3_OUT));
+}
+
+static ErgoActorSpec c3_kid;
+static ErgoActorSpec c3_parent;
+static _Atomic(ErgoActor *) c3_slot[4];
+static _Atomic int64_t c3_ready;
+static int c3_n;
+
+static uint32_t c3_parent_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    intptr_t e = (intptr_t)msg;
+    if (e == -5) {
+        s[1]++;
+        return ERGO_STEP_ENTERED;
+    }
+    s[0] += (uint64_t)(e - 1000);
+    return ERGO_STEP_CONTINUE;
+}
+
+static void *c3_work_of(const uint64_t s[2]) {
+    return (void *)(uintptr_t)(s[1] + 1u);
+}
+
+static uint32_t c3_work(ErgoActorWork *w, void *env) {
+    for (int i = 0; i < c3_n; i++) {
+        ErgoActor *c = ergo_actor_child(w, &c3_kid, 0u, 0u, c3_up);
+        if (c == NULL) {
+            return 0u;
+        }
+        ErgoActor *old = atomic_exchange(&c3_slot[i], c);
+        if (old != NULL) {
+            ergo_actor_release(old);
+        }
+    }
+    atomic_store(&c3_ready, (int64_t)(uintptr_t)env);
+    return 0u;
+}
+
+static void c3_wait_ready(int64_t gen) {
+    for (int t = 0; t < 100000; t++) {
+        if (atomic_load(&c3_ready) > gen) {
+            return;
+        }
+        (void)ergo_sleep(1000000u);
+    }
+    line(8, gen, 0, 0);
+}
+
+static void play_kids(void) {
+    c3_n = (int)pl_x[3];
+    c3_kid = (ErgoActorSpec){.step = c3_kid_step, .capacity = (uint32_t)pl_x[2]};
+    c3_parent = (ErgoActorSpec){.step = c3_parent_step, .capacity = (uint32_t)pl_x[1], .work_of = c3_work_of, .work_run = c3_work};
+    ErgoActor *a = ergo_actor_spawn(&c3_parent, 0u, 0u);
+    c3_wait_ready(0);
+    int n = (int)pl_x[4];
+    bool ended = false;
+    uint64_t s[2];
+    for (int i = 0; i < n && !ended; i++) {
+        int op = (int)pl_x[5 + 2 * i];
+        int v = (int)pl_x[6 + 2 * i];
+        if (op == 3) {
+            ErgoActor *old[4];
+            for (int j = 0; j < c3_n; j++) {
+                old[j] = atomic_load(&c3_slot[j]);
+                ergo_actor_retain(old[j]);
+            }
+            (void)ergo_actor_live_state(a, s);
+            int64_t g = (int64_t)s[1];
+            void *o = NULL;
+            uint32_t r = ergo_actor_ask(a, (void *)(intptr_t)(-5), &o);
+            if (r != ERGO_SEND_OK) {
+                line(9, -1, r == ERGO_SEND_FAILED ? 1 : 0, 0);
+            }
+            for (int j = 0; j < c3_n; j++) {
+                line(12, j, ergo_actor_wait(old[j], NULL), 0);
+                if (ergo_actor_send(old[j], (void *)(intptr_t)1) != ERGO_SEND_OK) {
+                    line(15, j, 0, 0);
+                }
+                ergo_actor_release(old[j]);
+            }
+            c3_wait_ready(g + 1);
+        } else if (op == 5) {
+            (void)ergo_actor_live_state(a, s);
+            line(2, (int64_t)s[0], (int64_t)s[1], 0);
+        } else {
+            int k = v;
+            intptr_t e = -3;
+            if (op == 0) {
+                k = v / 8;
+                e = v % 8 + 1;
+            }
+            ErgoActor *c = atomic_load(&c3_slot[k]);
+            ergo_actor_retain(c);
+            if (op == 0 || op == 1) {
+                void *o = NULL;
+                uint32_t r = ergo_actor_ask(c, (void *)e, &o);
+                if (r != ERGO_SEND_OK) {
+                    line(9, k, r == ERGO_SEND_FAILED ? 1 : 0, 0);
+                }
+                line(1, k, e, 0);
+            } else {
+                if (ergo_actor_send(c, (void *)(intptr_t)(op == 2 ? -2 : -1)) != ERGO_SEND_OK) {
+                    line(9, k, 2, 0);
+                }
+                line(13, k, ergo_actor_wait(c, NULL), 0);
+                if (op == 4) {
+                    line(3, ergo_actor_wait(a, NULL), 0, 0);
+                    ended = true;
+                }
+            }
+            ergo_actor_release(c);
+        }
+    }
+    if (!ended) {
+        ergo_actor_stop(a);
+        line(3, ergo_actor_wait(a, NULL), 0, 0);
+    }
+    for (int j = 0; j < c3_n; j++) {
+        ErgoActor *c = atomic_exchange(&c3_slot[j], NULL);
+        line(12, j, ergo_actor_wait(c, NULL), 0);
+        ergo_actor_release(c);
+    }
+    ergo_actor_release(a);
+}
+
 static void play_main(void *arg) {
     (void)arg;
     switch (pl_x[0]) {
@@ -1232,6 +1682,9 @@ static void play_main(void *arg) {
         break;
     case 1:
         play_superv();
+        break;
+    case 3:
+        play_kids();
         break;
     default:
         play_dyn();
@@ -1409,4 +1862,187 @@ int surface_bench(const char *what, uint64_t n) {
         }
     }
     return 2;
+}
+
+/* ---- --conform-sup and --conform-shut: traces for `ergo conform` ----
+
+   A seeded run logs, as JSON lines, the signals of a model in
+   models/supervise where they happen: supervise.ergo's Design for a
+   supervised actor whose restarts' fresh states may defect (a crash
+   during a restart), and shutdown.ergo's Shutdown for a supervisor that
+   ends while two adders start children. scripts/actoragree checks each
+   trace against its model: the lines a run may log are the model's. Runs
+   are deterministic (one worker, seeded), so a trace replays. */
+
+static uint64_t cf_rng;
+
+static uint32_t cf_next(uint32_t n) {
+    cf_rng = cf_rng * 6364136223846793005ull + 1442695040888963407ull;
+    return (uint32_t)((cf_rng >> 33) % n);
+}
+
+/* The supervised actor: msg 1 commits, 2 defects. */
+static _Atomic int cf_settled;
+static int cf_fresh_fail[8];
+static _Atomic int cf_fresh_calls;
+static _Atomic int cf_decides;
+
+static uint32_t cf_step(ErgoActor *self, uint64_t *s, void *msg, void **out) {
+    (void)self;
+    (void)out;
+    if ((intptr_t)msg == 2) {
+        printf("{\"signal\":\"Crash\",\"args\":{\"inStep\":true}}\n");
+        return ERGO_STEP_DEFECTED;
+    }
+    s[0]++;
+    printf("{\"signal\":\"StepOk\"}\n");
+    return ERGO_STEP_CONTINUE;
+}
+
+static uint32_t cf_fresh(ErgoActor *self, uint64_t s[2]) {
+    (void)self;
+    int i = atomic_fetch_add(&cf_fresh_calls, 1);
+    s[0] = 0u;
+    if (i < 8 && cf_fresh_fail[i]) {
+        printf("{\"signal\":\"Fresh\",\"args\":{\"ok\":false}}\n");
+        return ERGO_STEP_DEFECTED;
+    }
+    printf("{\"signal\":\"Fresh\",\"args\":{\"ok\":true}}\n");
+    atomic_store(&cf_settled, 1);
+    return 0u;
+}
+
+/* tasks.Restart{Limit: 2}, the model's budget. */
+static int64_t cf_decide(void *ctx, ErgoActor *self) {
+    (void)ctx;
+    (void)self;
+    return atomic_fetch_add(&cf_decides, 1) < 2 ? 0 : -1;
+}
+
+static const char *cf_exit_tag(uint32_t k) {
+    switch (k) {
+    case ERGO_EXIT_FINISHED:
+        return "ExitDone";
+    case ERGO_EXIT_HALTED:
+        return "ExitHalted";
+    case ERGO_EXIT_DEFECTED:
+        return "ExitDefect";
+    default:
+        return "NotEnded";
+    }
+}
+
+static void cf_sup_main(void *arg) {
+    (void)arg;
+    static const ErgoActorSpec spec = {.step = cf_step, .fresh = cf_fresh, .decide = cf_decide};
+    for (int i = 0; i < 8; i++) {
+        cf_fresh_fail[i] = cf_next(3u) == 0u;
+    }
+    ErgoActor *a = ergo_actor_supervise(&spec, 0u, 0u, NULL);
+    uint64_t st[2];
+    bool ended = false;
+    /* The model's scope: five admitted envelopes. */
+    for (int n = 0; n < 5 && !ended; n++) {
+        uint32_t op = cf_next(4u);
+        if (op == 0u) {
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":false}}\n");
+            CHECK(ergo_actor_send(a, (void *)(intptr_t)1) == ERGO_SEND_OK);
+        } else if (op == 1u) {
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":true}}\n");
+            CHECK(ergo_actor_ask(a, (void *)(intptr_t)1, NULL) == ERGO_SEND_OK);
+        } else {
+            /* A crash: nothing is admitted until the restart settles. */
+            atomic_store(&cf_settled, 0);
+            printf("{\"signal\":\"Admit\",\"args\":{\"ask\":true}}\n");
+            CHECK(ergo_actor_ask(a, (void *)(intptr_t)2, NULL) == ERGO_SEND_STOPPED);
+            while (atomic_load(&cf_settled) == 0 && ergo_actor_exit_of(a, NULL, NULL) == ERGO_EXIT_NONE) {
+                (void)ergo_sleep(1000u);
+            }
+            ended = ergo_actor_exit_of(a, NULL, NULL) != ERGO_EXIT_NONE;
+        }
+    }
+    if (!ended) {
+        /* A State read (no signal of the model) lets the queue run out. */
+        (void)ergo_actor_live_state(a, st);
+        if (cf_next(2u) == 0u) {
+            printf("{\"signal\":\"Stop\"}\n");
+            ergo_actor_stop(a);
+            uint32_t k = ergo_actor_wait(a, NULL);
+            printf("{\"signal\":\"StopEnds\",\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n",
+                   ergo_actor_restarts(a), cf_exit_tag(k));
+        } else {
+            printf("{\"signal\":\"Drain\"}\n");
+            uint32_t k = ergo_actor_drain(a, NULL);
+            printf("{\"signal\":\"Drained\",\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n",
+                   ergo_actor_restarts(a), cf_exit_tag(k));
+        }
+    } else {
+        /* The end by the defect: the state the last line reached. */
+        printf("{\"state\":{\"_tag\":\"Live\",\"w\":{\"running\":false,\"restarts\":%u,\"exit\":{\"_tag\":\"%s\"}}}}\n", ergo_actor_restarts(a),
+               cf_exit_tag(ergo_actor_wait(a, NULL)));
+    }
+    ergo_actor_release(a);
+}
+
+/* The supervisor that ends while two adders start children. */
+static ErgoSup *cf_sup;
+static int cf_who[2] = {0, 1};
+
+static const char *cf_ad(int i) {
+    return i == 0 ? "A0" : "A1";
+}
+
+static void cf_child_end(void *ctx, ErgoActor *ended, uint32_t kind, void *value) {
+    (void)ended;
+    (void)kind;
+    (void)value;
+    printf("{\"signal\":\"ChildEnd\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(*(int *)ctx));
+}
+
+static ErgoActor *cf_start(void *env) {
+    static const ErgoActorSpec kid = {.step = sv_step};
+    printf("{\"signal\":\"Start\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(*(int *)env));
+    ErgoActor *c = ergo_actor_spawn(&kid, 0u, 0u);
+    (void)ergo_actor_monitor(c, cf_child_end, env);
+    return c;
+}
+
+static void cf_adder(void *arg) {
+    int i = *(int *)arg;
+    /* Seeded yields place the add among the others. */
+    for (uint32_t k = cf_next(4u); k > 0u; k--) {
+        ergo_yield();
+    }
+    printf("{\"signal\":\"Begin\",\"args\":{\"a\":{\"_tag\":\"%s\"}}}\n", cf_ad(i));
+    uint64_t id = 0;
+    uint32_t r = ergo_sup_add(cf_sup, "k", ERGO_PERMANENT, cf_start, arg, &id);
+    printf("{\"signal\":\"Answer\",\"args\":{\"a\":{\"_tag\":\"%s\"},\"ok\":%s}}\n", cf_ad(i), r == ERGO_SEND_OK ? "true" : "false");
+}
+
+static void cf_shut_main(void *arg) {
+    (void)arg;
+    ErgoSupPolicy p = {.strategy = ERGO_ONE_FOR_ONE, .max = 3u, .period_ns = 60000000000ull};
+    cf_sup = ergo_sup_start(&p);
+    ErgoFiber *f0 = ergo_spawn(cf_adder, &cf_who[0]);
+    ErgoFiber *f1 = ergo_spawn(cf_adder, &cf_who[1]);
+    for (uint32_t k = cf_next(6u); k > 0u; k--) {
+        ergo_yield();
+    }
+    printf("{\"signal\":\"ShutBegin\"}\n");
+    CHECK(ergo_sup_shutdown(cf_sup) == 0u);
+    printf("{\"signal\":\"ShutDone\"}\n");
+    (void)ergo_join(f0);
+    (void)ergo_join(f1);
+    ergo_sup_release(cf_sup);
+}
+
+int run_conform(const char *mode, uint64_t seed) {
+    cf_rng = seed * 0x9e3779b97f4a7c15ull + 1u;
+    atomic_store(&cf_fresh_calls, 0);
+    atomic_store(&cf_decides, 0);
+    ErgoSchedConfig c = det(seed);
+    bool sup = strcmp(mode, "--conform-sup") == 0;
+    CHECK(ergo_sched_run(&c, sup ? cf_sup_main : cf_shut_main, NULL, NULL) == 0);
+    fflush(stdout);
+    return atomic_load(&failures) != 0;
 }

@@ -29145,21 +29145,21 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "lowerCtx.applyEdgeComp", File: "perceus/transform.ergo", Line: 673, End: 696},
 	{Name: "Program.countStats", File: "perceus/transform.ergo", Line: 698, End: 738},
 	{Name: "Program.LowerProgram", File: "perceus/transform.ergo", Line: 741, End: 841},
-	{Name: "Alloc.RegOf", File: "ssaopt/alloc.ergo", Line: 48, End: 54},
-	{Name: "Alloc.InMemory", File: "ssaopt/alloc.ergo", Line: 57, End: 64},
-	{Name: "FirstWords", File: "ssaopt/alloc.ergo", Line: 68, End: 76},
-	{Name: "setBit", File: "ssaopt/alloc.ergo", Line: 78, End: 80},
-	{Name: "labelOps", File: "ssaopt/alloc.ergo", Line: 82, End: 92},
-	{Name: "occupancy", File: "ssaopt/alloc.ergo", Line: 97, End: 144},
-	{Name: "Request.intervals", File: "ssaopt/alloc.ergo", Line: 150, End: 191},
-	{Name: "poolIndex", File: "ssaopt/alloc.ergo", Line: 193, End: 200},
-	{Name: "unhold", File: "ssaopt/alloc.ergo", Line: 203, End: 213},
-	{Name: "freeCount", File: "ssaopt/alloc.ergo", Line: 215, End: 223},
-	{Name: "loopDepth", File: "ssaopt/alloc.ergo", Line: 230, End: 257},
-	{Name: "reach", File: "ssaopt/alloc.ergo", Line: 259, End: 274},
-	{Name: "weights", File: "ssaopt/alloc.ergo", Line: 279, End: 292},
-	{Name: "cheaper", File: "ssaopt/alloc.ergo", Line: 296, End: 298},
-	{Name: "Request.Allocate", File: "ssaopt/alloc.ergo", Line: 303, End: 371},
+	{Name: "Alloc.RegOf", File: "ssaopt/alloc.ergo", Line: 49, End: 55},
+	{Name: "Alloc.InMemory", File: "ssaopt/alloc.ergo", Line: 58, End: 65},
+	{Name: "FirstWords", File: "ssaopt/alloc.ergo", Line: 69, End: 77},
+	{Name: "setBit", File: "ssaopt/alloc.ergo", Line: 79, End: 81},
+	{Name: "labelOps", File: "ssaopt/alloc.ergo", Line: 83, End: 93},
+	{Name: "occupancy", File: "ssaopt/alloc.ergo", Line: 98, End: 145},
+	{Name: "Request.intervals", File: "ssaopt/alloc.ergo", Line: 151, End: 192},
+	{Name: "poolIndex", File: "ssaopt/alloc.ergo", Line: 194, End: 201},
+	{Name: "unhold", File: "ssaopt/alloc.ergo", Line: 204, End: 214},
+	{Name: "freeCount", File: "ssaopt/alloc.ergo", Line: 216, End: 224},
+	{Name: "loopDepth", File: "ssaopt/alloc.ergo", Line: 231, End: 258},
+	{Name: "reach", File: "ssaopt/alloc.ergo", Line: 260, End: 275},
+	{Name: "weights", File: "ssaopt/alloc.ergo", Line: 280, End: 293},
+	{Name: "cheaper", File: "ssaopt/alloc.ergo", Line: 297, End: 299},
+	{Name: "Request.Allocate", File: "ssaopt/alloc.ergo", Line: 304, End: 372},
 	{Name: "readBy", File: "ssaopt/moves.ergo", Line: 11, End: 18},
 	{Name: "Sequence", File: "ssaopt/moves.ergo", Line: 24, End: 53},
 	{Name: "Parsed.parsedToks", File: "syntax/access.ergo", Line: 6, End: 6},
@@ -37255,7 +37255,7 @@ var ergoInlines = [...]struct {
 	{Key: "perceus/transform.ergo@775.19", Call: 19349, Parent: ""},
 	{Key: "perceus/transform.ergo@776.20", Call: 19350, Parent: ""},
 	{Key: "perceus/transform.ergo@786.24", Call: 19356, Parent: ""},
-	{Key: "ssaopt/alloc.ergo@236.12", Call: 19422, Parent: ""},
+	{Key: "ssaopt/alloc.ergo@237.12", Call: 19422, Parent: ""},
 	{Key: "syntax/access.ergo@52.38", Call: 19475, Parent: ""},
 	{Key: "syntax/access.ergo@54.38", Call: 19477, Parent: ""},
 	{Key: "syntax/comments.ergo@23.10", Call: 19490, Parent: ""},
@@ -58944,79 +58944,79 @@ var ergoCalls = [...]ergoCall{
 	{Func: 4383, Callee: 4392, File: 4340, Line: 837, Column: 17},
 	{Func: 4383, Callee: 4393, File: 4340, Line: 838, Column: 15},
 	{Func: 4383, Callee: 4394, File: 4340, Line: 839, Column: 14},
-	{Func: 4395, Callee: 103, File: 4396, Line: 49, Column: 19},
-	{Func: 4395, Callee: 1108, File: 4396, Line: 53, Column: 19},
-	{Func: 4397, Callee: 3324, File: 4396, Line: 59, Column: 6},
-	{Func: 4398, Callee: 4399, File: 4396, Line: 69, Column: 18},
-	{Func: 4398, Callee: 103, File: 4396, Line: 69, Column: 34},
-	{Func: 4400, Callee: 3028, File: 4396, Line: 98, Column: 10},
-	{Func: 4400, Callee: 4401, File: 4396, Line: 99, Column: 13},
-	{Func: 4400, Callee: 4402, File: 4396, Line: 100, Column: 16},
+	{Func: 4395, Callee: 103, File: 4396, Line: 50, Column: 19},
+	{Func: 4395, Callee: 1108, File: 4396, Line: 54, Column: 19},
+	{Func: 4397, Callee: 3324, File: 4396, Line: 60, Column: 6},
+	{Func: 4398, Callee: 4399, File: 4396, Line: 70, Column: 18},
+	{Func: 4398, Callee: 103, File: 4396, Line: 70, Column: 34},
+	{Func: 4400, Callee: 3028, File: 4396, Line: 99, Column: 10},
+	{Func: 4400, Callee: 4401, File: 4396, Line: 100, Column: 13},
 	{Func: 4400, Callee: 4402, File: 4396, Line: 101, Column: 16},
-	{Func: 4400, Callee: 4403, File: 4396, Line: 102, Column: 15},
-	{Func: 4400, Callee: 3133, File: 4396, Line: 105, Column: 12},
-	{Func: 4400, Callee: 4404, File: 4396, Line: 107, Column: 5},
-	{Func: 4400, Callee: 3132, File: 4396, Line: 110, Column: 12},
-	{Func: 4400, Callee: 4404, File: 4396, Line: 112, Column: 5},
-	{Func: 4400, Callee: 1599, File: 4396, Line: 115, Column: 11},
-	{Func: 4400, Callee: 4405, File: 4396, Line: 115, Column: 24},
-	{Func: 4400, Callee: 4402, File: 4396, Line: 117, Column: 19},
-	{Func: 4400, Callee: 4402, File: 4396, Line: 118, Column: 20},
-	{Func: 4406, Callee: 103, File: 4396, Line: 152, Column: 10},
-	{Func: 4406, Callee: 3028, File: 4396, Line: 153, Column: 10},
-	{Func: 4406, Callee: 4399, File: 4396, Line: 154, Column: 18},
-	{Func: 4406, Callee: 4399, File: 4396, Line: 155, Column: 16},
-	{Func: 4406, Callee: 3306, File: 4396, Line: 156, Column: 16},
-	{Func: 4406, Callee: 339, File: 4396, Line: 158, Column: 18},
-	{Func: 4406, Callee: 103, File: 4396, Line: 179, Column: 10},
-	{Func: 4406, Callee: 339, File: 4396, Line: 179, Column: 33},
-	{Func: 4406, Callee: 1108, File: 4396, Line: 186, Column: 44},
-	{Func: 4406, Callee: 339, File: 4396, Line: 186, Column: 65},
-	{Func: 4407, Callee: 4408, File: 4396, Line: 205, Column: 11},
-	{Func: 4409, Callee: 3028, File: 4396, Line: 231, Column: 10},
-	{Func: 4409, Callee: 4403, File: 4396, Line: 232, Column: 15},
-	{Func: 4409, Callee: 4410, File: 4396, Line: 234, Column: 18},
-	{Func: 4409, Callee: 4405, File: 4396, Line: 236, Column: 12},
-	{Func: 4409, Callee: 1599, File: 4396, Line: 237, Column: 11},
-	{Func: 4409, Callee: 101, File: 4396, Line: 239, Column: 15},
-	{Func: 4409, Callee: 4399, File: 4396, Line: 242, Column: 18},
-	{Func: 4409, Callee: 4411, File: 4396, Line: 246, Column: 15},
+	{Func: 4400, Callee: 4402, File: 4396, Line: 102, Column: 16},
+	{Func: 4400, Callee: 4403, File: 4396, Line: 103, Column: 15},
+	{Func: 4400, Callee: 3133, File: 4396, Line: 106, Column: 12},
+	{Func: 4400, Callee: 4404, File: 4396, Line: 108, Column: 5},
+	{Func: 4400, Callee: 3132, File: 4396, Line: 111, Column: 12},
+	{Func: 4400, Callee: 4404, File: 4396, Line: 113, Column: 5},
+	{Func: 4400, Callee: 1599, File: 4396, Line: 116, Column: 11},
+	{Func: 4400, Callee: 4405, File: 4396, Line: 116, Column: 24},
+	{Func: 4400, Callee: 4402, File: 4396, Line: 118, Column: 19},
+	{Func: 4400, Callee: 4402, File: 4396, Line: 119, Column: 20},
+	{Func: 4406, Callee: 103, File: 4396, Line: 153, Column: 10},
+	{Func: 4406, Callee: 3028, File: 4396, Line: 154, Column: 10},
+	{Func: 4406, Callee: 4399, File: 4396, Line: 155, Column: 18},
+	{Func: 4406, Callee: 4399, File: 4396, Line: 156, Column: 16},
+	{Func: 4406, Callee: 3306, File: 4396, Line: 157, Column: 16},
+	{Func: 4406, Callee: 339, File: 4396, Line: 159, Column: 18},
+	{Func: 4406, Callee: 103, File: 4396, Line: 180, Column: 10},
+	{Func: 4406, Callee: 339, File: 4396, Line: 180, Column: 33},
+	{Func: 4406, Callee: 1108, File: 4396, Line: 187, Column: 44},
+	{Func: 4406, Callee: 339, File: 4396, Line: 187, Column: 65},
+	{Func: 4407, Callee: 4408, File: 4396, Line: 206, Column: 11},
+	{Func: 4409, Callee: 3028, File: 4396, Line: 232, Column: 10},
+	{Func: 4409, Callee: 4403, File: 4396, Line: 233, Column: 15},
+	{Func: 4409, Callee: 4410, File: 4396, Line: 235, Column: 18},
+	{Func: 4409, Callee: 4405, File: 4396, Line: 237, Column: 12},
+	{Func: 4409, Callee: 1599, File: 4396, Line: 238, Column: 11},
+	{Func: 4409, Callee: 101, File: 4396, Line: 240, Column: 15},
+	{Func: 4409, Callee: 4399, File: 4396, Line: 243, Column: 18},
 	{Func: 4409, Callee: 4411, File: 4396, Line: 247, Column: 15},
-	{Func: 4412, Callee: 3306, File: 4396, Line: 260, Column: 17},
-	{Func: 4412, Callee: 103, File: 4396, Line: 263, Column: 6},
-	{Func: 4412, Callee: 103, File: 4396, Line: 264, Column: 16},
-	{Func: 4412, Callee: 103, File: 4396, Line: 265, Column: 19},
-	{Func: 4412, Callee: 101, File: 4396, Line: 269, Column: 12},
-	{Func: 4413, Callee: 4414, File: 4396, Line: 280, Column: 14},
-	{Func: 4413, Callee: 4399, File: 4396, Line: 281, Column: 14},
-	{Func: 4413, Callee: 1873, File: 4396, Line: 285, Column: 12},
-	{Func: 4413, Callee: 3133, File: 4396, Line: 285, Column: 12},
-	{Func: 4413, Callee: 3132, File: 4396, Line: 285, Column: 40},
-	{Func: 4415, Callee: 103, File: 4396, Line: 305, Column: 10},
-	{Func: 4415, Callee: 3028, File: 4396, Line: 306, Column: 10},
-	{Func: 4415, Callee: 3310, File: 4396, Line: 307, Column: 14},
-	{Func: 4415, Callee: 3311, File: 4396, Line: 309, Column: 17},
-	{Func: 4415, Callee: 1108, File: 4396, Line: 310, Column: 5},
-	{Func: 4415, Callee: 4416, File: 4396, Line: 314, Column: 26},
-	{Func: 4415, Callee: 4417, File: 4396, Line: 314, Column: 39},
-	{Func: 4415, Callee: 4418, File: 4396, Line: 315, Column: 15},
-	{Func: 4415, Callee: 4410, File: 4396, Line: 316, Column: 20},
-	{Func: 4415, Callee: 101, File: 4396, Line: 319, Column: 24},
-	{Func: 4415, Callee: 3306, File: 4396, Line: 322, Column: 17},
-	{Func: 4415, Callee: 1108, File: 4396, Line: 322, Column: 37},
-	{Func: 4415, Callee: 103, File: 4396, Line: 325, Column: 6},
-	{Func: 4415, Callee: 4419, File: 4396, Line: 331, Column: 5},
-	{Func: 4415, Callee: 101, File: 4396, Line: 333, Column: 12},
-	{Func: 4415, Callee: 4420, File: 4396, Line: 340, Column: 8},
-	{Func: 4415, Callee: 4421, File: 4396, Line: 343, Column: 20},
-	{Func: 4415, Callee: 4421, File: 4396, Line: 347, Column: 20},
-	{Func: 4415, Callee: 4419, File: 4396, Line: 350, Column: 6},
-	{Func: 4415, Callee: 1873, File: 4396, Line: 351, Column: 15},
-	{Func: 4415, Callee: 103, File: 4396, Line: 351, Column: 51},
-	{Func: 4415, Callee: 1108, File: 4396, Line: 356, Column: 30},
-	{Func: 4415, Callee: 4408, File: 4396, Line: 356, Column: 46},
-	{Func: 4415, Callee: 1108, File: 4396, Line: 358, Column: 18},
-	{Func: 4415, Callee: 101, File: 4396, Line: 366, Column: 14},
+	{Func: 4409, Callee: 4411, File: 4396, Line: 248, Column: 15},
+	{Func: 4412, Callee: 3306, File: 4396, Line: 261, Column: 17},
+	{Func: 4412, Callee: 103, File: 4396, Line: 264, Column: 6},
+	{Func: 4412, Callee: 103, File: 4396, Line: 265, Column: 16},
+	{Func: 4412, Callee: 103, File: 4396, Line: 266, Column: 19},
+	{Func: 4412, Callee: 101, File: 4396, Line: 270, Column: 12},
+	{Func: 4413, Callee: 4414, File: 4396, Line: 281, Column: 14},
+	{Func: 4413, Callee: 4399, File: 4396, Line: 282, Column: 14},
+	{Func: 4413, Callee: 1873, File: 4396, Line: 286, Column: 12},
+	{Func: 4413, Callee: 3133, File: 4396, Line: 286, Column: 12},
+	{Func: 4413, Callee: 3132, File: 4396, Line: 286, Column: 40},
+	{Func: 4415, Callee: 103, File: 4396, Line: 306, Column: 10},
+	{Func: 4415, Callee: 3028, File: 4396, Line: 307, Column: 10},
+	{Func: 4415, Callee: 3310, File: 4396, Line: 308, Column: 14},
+	{Func: 4415, Callee: 3311, File: 4396, Line: 310, Column: 17},
+	{Func: 4415, Callee: 1108, File: 4396, Line: 311, Column: 5},
+	{Func: 4415, Callee: 4416, File: 4396, Line: 315, Column: 26},
+	{Func: 4415, Callee: 4417, File: 4396, Line: 315, Column: 39},
+	{Func: 4415, Callee: 4418, File: 4396, Line: 316, Column: 15},
+	{Func: 4415, Callee: 4410, File: 4396, Line: 317, Column: 20},
+	{Func: 4415, Callee: 101, File: 4396, Line: 320, Column: 24},
+	{Func: 4415, Callee: 3306, File: 4396, Line: 323, Column: 17},
+	{Func: 4415, Callee: 1108, File: 4396, Line: 323, Column: 37},
+	{Func: 4415, Callee: 103, File: 4396, Line: 326, Column: 6},
+	{Func: 4415, Callee: 4419, File: 4396, Line: 332, Column: 5},
+	{Func: 4415, Callee: 101, File: 4396, Line: 334, Column: 12},
+	{Func: 4415, Callee: 4420, File: 4396, Line: 341, Column: 8},
+	{Func: 4415, Callee: 4421, File: 4396, Line: 344, Column: 20},
+	{Func: 4415, Callee: 4421, File: 4396, Line: 348, Column: 20},
+	{Func: 4415, Callee: 4419, File: 4396, Line: 351, Column: 6},
+	{Func: 4415, Callee: 1873, File: 4396, Line: 352, Column: 15},
+	{Func: 4415, Callee: 103, File: 4396, Line: 352, Column: 51},
+	{Func: 4415, Callee: 1108, File: 4396, Line: 357, Column: 30},
+	{Func: 4415, Callee: 4408, File: 4396, Line: 357, Column: 46},
+	{Func: 4415, Callee: 1108, File: 4396, Line: 359, Column: 18},
+	{Func: 4415, Callee: 101, File: 4396, Line: 367, Column: 14},
 	{Func: 4422, Callee: 3392, File: 4423, Line: 28, Column: 14},
 	{Func: 4422, Callee: 4424, File: 4423, Line: 32, Column: 6},
 	{Func: 4422, Callee: 4425, File: 4423, Line: 35, Column: 20},
@@ -85026,11 +85026,11 @@ type compiler_snativelower__fnCtx struct {
 	/*line nativelower/lower.ergo:39:1*/
 }
 
-//line ssaopt/alloc.ergo:42:1
+//line ssaopt/alloc.ergo:43:1
 type compiler_sssaopt__Alloc struct {
-	/*line ssaopt/alloc.ergo:42:1*/ Regs []uint8
-	/*line ssaopt/alloc.ergo:42:1*/ First []int
-	/*line ssaopt/alloc.ergo:42:1*/
+	/*line ssaopt/alloc.ergo:43:1*/ Regs []uint8
+	/*line ssaopt/alloc.ergo:43:1*/ First []int
+	/*line ssaopt/alloc.ergo:43:1*/
 }
 
 //line nativeplan/plan.ergo:219:1
@@ -85161,20 +85161,20 @@ type compiler_sssaopt__Move struct {
 	/*line ssaopt/moves.ergo:6:1*/
 }
 
-//line ssaopt/alloc.ergo:48:1
+//line ssaopt/alloc.ergo:49:1
 func (a compiler_sssaopt__Alloc) RegOf(s int, w int) uint8 {
-	/*line ssaopt/alloc.ergo:49:1*/ if s < 0 || s >= len(a.First) {
-		/*line ssaopt/alloc.ergo:50:2*/ return uint8(255)
+	/*line ssaopt/alloc.ergo:50:1*/ if s < 0 || s >= len(a.First) {
+		/*line ssaopt/alloc.ergo:51:2*/ return uint8(255)
 	}
-	/*line ssaopt/alloc.ergo:52:1*/ i := a.First[s] + w
-	/*line ssaopt/alloc.ergo:53:1*/ if i < 0 || i >= len(a.Regs) {
-		/*line ssaopt/alloc.ergo:53:33*/ return uint8(255)
+	/*line ssaopt/alloc.ergo:53:1*/ i := a.First[s] + w
+	/*line ssaopt/alloc.ergo:54:1*/ if i < 0 || i >= len(a.Regs) {
+		/*line ssaopt/alloc.ergo:54:33*/ return uint8(255)
 	} else {
-		/*line ssaopt/alloc.ergo:53:46*/ return a.Regs[i]
+		/*line ssaopt/alloc.ergo:54:46*/ return a.Regs[i]
 	}
 }
 
-//line ssaopt/alloc.ergo:49
+//line ssaopt/alloc.ergo:50
 
 //line nativelower/lower.ergo:222:1
 func compiler_snativelower__storeWord(a *compiler_sobjfmt__Amd64Asm, fr compiler_snativelower__frame, slot int, w int, r uint8) {
@@ -104517,106 +104517,106 @@ func compiler_snativelower__inMemory(p compiler_snativeobj__Package, t int) (boo
 
 //line nativelower/lower.ergo:176
 
-//line ssaopt/alloc.ergo:303:1
+//line ssaopt/alloc.ergo:304:1
 func (r compiler_sssaopt__Request) Allocate() compiler_sssaopt__Alloc {
-	/*line ssaopt/alloc.ergo:303:1*/ r_Pool := r.Pool
-	/*line ssaopt/alloc.ergo:303:1*/ r_Words := r.Words
-	/*line ssaopt/alloc.ergo:303:1*/ r_Hints := r.Hints
-	/*line ssaopt/alloc.ergo:304:1*/ f := r.F
-	/*line ssaopt/alloc.ergo:305:1*/ k := len(f.Slots)
-	/*line ssaopt/alloc.ergo:306:1*/ n := len(f.Ops)
-	/*line ssaopt/alloc.ergo:307:1*/ first := compiler_sssaopt__FirstWords(r.Words)
-	/*line ssaopt/alloc.ergo:308:13*/ var if5 int
-	/*line ssaopt/alloc.ergo:308:13*/ if k == 0 {
-		/*line ssaopt/alloc.ergo:308:25*/ if5 = 0
+	/*line ssaopt/alloc.ergo:304:1*/ r_Pool := r.Pool
+	/*line ssaopt/alloc.ergo:304:1*/ r_Words := r.Words
+	/*line ssaopt/alloc.ergo:304:1*/ r_Hints := r.Hints
+	/*line ssaopt/alloc.ergo:305:1*/ f := r.F
+	/*line ssaopt/alloc.ergo:306:1*/ k := len(f.Slots)
+	/*line ssaopt/alloc.ergo:307:1*/ n := len(f.Ops)
+	/*line ssaopt/alloc.ergo:308:1*/ first := compiler_sssaopt__FirstWords(r.Words)
+	/*line ssaopt/alloc.ergo:309:13*/ var if5 int
+	/*line ssaopt/alloc.ergo:309:13*/ if k == 0 {
+		/*line ssaopt/alloc.ergo:309:25*/ if5 = 0
 	} else {
-		/*line ssaopt/alloc.ergo:308:36*/ if5 = first[k-1] + r.Words[k-1]
+		/*line ssaopt/alloc.ergo:309:36*/ if5 = first[k-1] + r.Words[k-1]
 	}
-	/*line ssaopt/alloc.ergo:308:1*/ total := if5
-	/*line ssaopt/alloc.ergo:309:1*/ regs := ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8]([]uint8{uint8(255)}), total)
-	/*line ssaopt/alloc.ergo:310:1*/ if len(r.Pool) == 0 || k == 0 || n == 0 {
-		/*line ssaopt/alloc.ergo:311:2*/ return compiler_sssaopt__Alloc{Regs: regs, First: first}
+	/*line ssaopt/alloc.ergo:309:1*/ total := if5
+	/*line ssaopt/alloc.ergo:310:1*/ regs := ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8]([]uint8{uint8(255)}), total)
+	/*line ssaopt/alloc.ergo:311:1*/ if len(r.Pool) == 0 || k == 0 || n == 0 {
+		/*line ssaopt/alloc.ergo:312:2*/ return compiler_sssaopt__Alloc{Regs: regs, First: first}
 	}
-	/*line ssaopt/alloc.ergo:313:1*/ ww := (k + 63) / 64
-	/*line ssaopt/alloc.ergo:314:1*/ p := r.intervals(compiler_sssaopt__occupancy(f, k, ww), ww)
-	/*line ssaopt/alloc.ergo:314:1*/ start := p.F0
-	/*line ssaopt/alloc.ergo:314:1*/ end := p.F1
-	/*line ssaopt/alloc.ergo:314:1*/ mem := p.F2
-	/*line ssaopt/alloc.ergo:315:1*/ weight := compiler_sssaopt__weights(f, k)
-	/*line ssaopt/alloc.ergo:316:1*/ byStart := ergo__CloneSlice_30(ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int]([][]int{[]int{}}), n))
-	/*line ssaopt/alloc.ergo:317:1*/ r_1 := ergo__Range[int]{Start: 0, End: k}
-	/*line ssaopt/alloc.ergo:317:1*/ for s := r_1.Start; s < r_1.End; s++ {
-		/*line ssaopt/alloc.ergo:318:2*/ if !mem[s] {
-			/*line ssaopt/alloc.ergo:319:3*/ byStart[start[s]] = append(slices.Clip[[]int, int](byStart[start[s]]), s)
+	/*line ssaopt/alloc.ergo:314:1*/ ww := (k + 63) / 64
+	/*line ssaopt/alloc.ergo:315:1*/ p := r.intervals(compiler_sssaopt__occupancy(f, k, ww), ww)
+	/*line ssaopt/alloc.ergo:315:1*/ start := p.F0
+	/*line ssaopt/alloc.ergo:315:1*/ end := p.F1
+	/*line ssaopt/alloc.ergo:315:1*/ mem := p.F2
+	/*line ssaopt/alloc.ergo:316:1*/ weight := compiler_sssaopt__weights(f, k)
+	/*line ssaopt/alloc.ergo:317:1*/ byStart := ergo__CloneSlice_30(ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int]([][]int{[]int{}}), n))
+	/*line ssaopt/alloc.ergo:318:1*/ r_1 := ergo__Range[int]{Start: 0, End: k}
+	/*line ssaopt/alloc.ergo:318:1*/ for s := r_1.Start; s < r_1.End; s++ {
+		/*line ssaopt/alloc.ergo:319:2*/ if !mem[s] {
+			/*line ssaopt/alloc.ergo:320:3*/ byStart[start[s]] = append(slices.Clip[[]int, int](byStart[start[s]]), s)
 		}
 	}
-	/*line ssaopt/alloc.ergo:322:1*/ free := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{true}), len(r.Pool))
-	/*line ssaopt/alloc.ergo:323:1*/ active := []int{}
-	/*line ssaopt/alloc.ergo:324:1*/ r_2 := ergo__Range[int]{Start: 0, End: n}
-	/*line ssaopt/alloc.ergo:324:1*/ for t := r_2.Start; t < r_2.End; t++ {
-		/*line ssaopt/alloc.ergo:325:2*/ if len(byStart[t]) == 0 {
-			/*line ssaopt/alloc.ergo:326:3*/ continue
+	/*line ssaopt/alloc.ergo:323:1*/ free := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{true}), len(r.Pool))
+	/*line ssaopt/alloc.ergo:324:1*/ active := []int{}
+	/*line ssaopt/alloc.ergo:325:1*/ r_2 := ergo__Range[int]{Start: 0, End: n}
+	/*line ssaopt/alloc.ergo:325:1*/ for t := r_2.Start; t < r_2.End; t++ {
+		/*line ssaopt/alloc.ergo:326:2*/ if len(byStart[t]) == 0 {
+			/*line ssaopt/alloc.ergo:327:3*/ continue
 		}
-		/*line ssaopt/alloc.ergo:328:2*/ kept := []int{}
-		/*line ssaopt/alloc.ergo:329:2*/ for _, a := range active {
-			/*line ssaopt/alloc.ergo:330:3*/ if end[a] < t {
-				/*line ssaopt/alloc.ergo:331:4*/ compiler_sssaopt__unhold(&regs, &free, r_Pool, first, r_Words, a, false)
+		/*line ssaopt/alloc.ergo:329:2*/ kept := []int{}
+		/*line ssaopt/alloc.ergo:330:2*/ for _, a := range active {
+			/*line ssaopt/alloc.ergo:331:3*/ if end[a] < t {
+				/*line ssaopt/alloc.ergo:332:4*/ compiler_sssaopt__unhold(&regs, &free, r_Pool, first, r_Words, a, false)
 			} else {
-				/*line ssaopt/alloc.ergo:333:4*/ kept = append(kept, a)
+				/*line ssaopt/alloc.ergo:334:4*/ kept = append(kept, a)
 			}
 		}
-		/*line ssaopt/alloc.ergo:336:2*/ active = kept
-		/*line ssaopt/alloc.ergo:337:2*/ for _, s_1 := range byStart[t] {
-			/*line ssaopt/alloc.ergo:338:3*/ need := r_Words[s_1]
-			/*line ssaopt/alloc.ergo:339:3*/ placed := true
-			/*line ssaopt/alloc.ergo:340:3*/ for compiler_sssaopt__freeCount(free) < need && placed {
-				/*line ssaopt/alloc.ergo:341:4*/ far := (-1)
-				/*line ssaopt/alloc.ergo:342:4*/ for i, a_1 := range active {
-					/*line ssaopt/alloc.ergo:343:5*/ if far < 0 || compiler_sssaopt__cheaper(weight, end, a_1, active[far]) {
-						/*line ssaopt/alloc.ergo:344:6*/ far = i
+		/*line ssaopt/alloc.ergo:337:2*/ active = kept
+		/*line ssaopt/alloc.ergo:338:2*/ for _, s_1 := range byStart[t] {
+			/*line ssaopt/alloc.ergo:339:3*/ need := r_Words[s_1]
+			/*line ssaopt/alloc.ergo:340:3*/ placed := true
+			/*line ssaopt/alloc.ergo:341:3*/ for compiler_sssaopt__freeCount(free) < need && placed {
+				/*line ssaopt/alloc.ergo:342:4*/ far := (-1)
+				/*line ssaopt/alloc.ergo:343:4*/ for i, a_1 := range active {
+					/*line ssaopt/alloc.ergo:344:5*/ if far < 0 || compiler_sssaopt__cheaper(weight, end, a_1, active[far]) {
+						/*line ssaopt/alloc.ergo:345:6*/ far = i
 					}
 				}
-				/*line ssaopt/alloc.ergo:347:4*/ if far < 0 || !compiler_sssaopt__cheaper(weight, end, active[far], s_1) {
-					/*line ssaopt/alloc.ergo:348:5*/ placed = false
+				/*line ssaopt/alloc.ergo:348:4*/ if far < 0 || !compiler_sssaopt__cheaper(weight, end, active[far], s_1) {
+					/*line ssaopt/alloc.ergo:349:5*/ placed = false
 				} else {
-					/*line ssaopt/alloc.ergo:350:5*/ compiler_sssaopt__unhold(&regs, &free, r_Pool, first, r_Words, active[far], true)
-					/*line ssaopt/alloc.ergo:351:5*/ active = ergo.SlicesConcat[int](slices.Clip[[]int, int](active[0:far]), slices.Clone[[]int, int](active[far+1:len(active)]))
+					/*line ssaopt/alloc.ergo:351:5*/ compiler_sssaopt__unhold(&regs, &free, r_Pool, first, r_Words, active[far], true)
+					/*line ssaopt/alloc.ergo:352:5*/ active = ergo.SlicesConcat[int](slices.Clip[[]int, int](active[0:far]), slices.Clone[[]int, int](active[far+1:len(active)]))
 				}
 			}
-			/*line ssaopt/alloc.ergo:354:3*/ if placed {
-				/*line ssaopt/alloc.ergo:355:4*/ r_3 := ergo__Range[int]{Start: 0, End: need}
-				/*line ssaopt/alloc.ergo:355:4*/ for w := r_3.Start; w < r_3.End; w++ {
-					/*line ssaopt/alloc.ergo:356:13*/ var if33 int
-					/*line ssaopt/alloc.ergo:356:13*/ if first[s_1]+w < len(r_Hints) {
-						/*line ssaopt/alloc.ergo:356:45*/ if33 = compiler_sssaopt__poolIndex(r_Pool, r_Hints[first[s_1]+w])
+			/*line ssaopt/alloc.ergo:355:3*/ if placed {
+				/*line ssaopt/alloc.ergo:356:4*/ r_3 := ergo__Range[int]{Start: 0, End: need}
+				/*line ssaopt/alloc.ergo:356:4*/ for w := r_3.Start; w < r_3.End; w++ {
+					/*line ssaopt/alloc.ergo:357:13*/ var if33 int
+					/*line ssaopt/alloc.ergo:357:13*/ if first[s_1]+w < len(r_Hints) {
+						/*line ssaopt/alloc.ergo:357:45*/ if33 = compiler_sssaopt__poolIndex(r_Pool, r_Hints[first[s_1]+w])
 					} else {
-						/*line ssaopt/alloc.ergo:356:93*/ if33 = (-1)
+						/*line ssaopt/alloc.ergo:357:93*/ if33 = (-1)
 					}
-					/*line ssaopt/alloc.ergo:356:5*/ h := if33
-					/*line ssaopt/alloc.ergo:357:19*/ var if36 int
-					/*line ssaopt/alloc.ergo:357:19*/ if h >= 0 && free[h] {
-						/*line ssaopt/alloc.ergo:357:42*/ if36 = h
+					/*line ssaopt/alloc.ergo:357:5*/ h := if33
+					/*line ssaopt/alloc.ergo:358:19*/ var if36 int
+					/*line ssaopt/alloc.ergo:358:19*/ if h >= 0 && free[h] {
+						/*line ssaopt/alloc.ergo:358:42*/ if36 = h
 					} else {
-						/*line ssaopt/alloc.ergo:357:53*/ if36 = (-1)
+						/*line ssaopt/alloc.ergo:358:53*/ if36 = (-1)
 					}
-					/*line ssaopt/alloc.ergo:357:5*/ got := if36
-					/*line ssaopt/alloc.ergo:358:5*/ r_4 := ergo__Range[int]{Start: 0, End: len(r_Pool)}
-					/*line ssaopt/alloc.ergo:358:5*/ for i_1 := r_4.Start; i_1 < r_4.End; i_1++ {
-						/*line ssaopt/alloc.ergo:359:6*/ if got < 0 && free[i_1] {
-							/*line ssaopt/alloc.ergo:360:7*/ got = i_1
+					/*line ssaopt/alloc.ergo:358:5*/ got := if36
+					/*line ssaopt/alloc.ergo:359:5*/ r_4 := ergo__Range[int]{Start: 0, End: len(r_Pool)}
+					/*line ssaopt/alloc.ergo:359:5*/ for i_1 := r_4.Start; i_1 < r_4.End; i_1++ {
+						/*line ssaopt/alloc.ergo:360:6*/ if got < 0 && free[i_1] {
+							/*line ssaopt/alloc.ergo:361:7*/ got = i_1
 						}
 					}
-					/*line ssaopt/alloc.ergo:363:5*/ free[got] = false
-					/*line ssaopt/alloc.ergo:364:5*/ regs[first[s_1]+w] = r_Pool[got]
+					/*line ssaopt/alloc.ergo:364:5*/ free[got] = false
+					/*line ssaopt/alloc.ergo:365:5*/ regs[first[s_1]+w] = r_Pool[got]
 				}
-				/*line ssaopt/alloc.ergo:366:4*/ active = append(active, s_1)
+				/*line ssaopt/alloc.ergo:367:4*/ active = append(active, s_1)
 			}
 		}
 	}
-	/*line ssaopt/alloc.ergo:370:1*/ return compiler_sssaopt__Alloc{Regs: regs, First: first}
+	/*line ssaopt/alloc.ergo:371:1*/ return compiler_sssaopt__Alloc{Regs: regs, First: first}
 }
 
-//line ssaopt/alloc.ergo:304
+//line ssaopt/alloc.ergo:305
 
 //line nativelower/lower.ergo:113:1
 func compiler_snativelower__allocRequest(p compiler_snativeobj__Package, f compiler_snativeobj__Func, plan compiler_snativeplan__RCPlan, words []int, places []int, pool []uint8) compiler_sssaopt__Request {
@@ -104677,17 +104677,17 @@ func compiler_snativelower__allocRequest(p compiler_snativeobj__Package, f compi
 
 //line nativelower/lower.ergo:114
 
-//line ssaopt/alloc.ergo:57:1
+//line ssaopt/alloc.ergo:58:1
 func (a compiler_sssaopt__Alloc) InMemory(s int, words int) bool {
-	/*line ssaopt/alloc.ergo:58:1*/ for w := range words {
-		/*line ssaopt/alloc.ergo:59:2*/ if a.RegOf(s, w) != uint8(255) {
-			/*line ssaopt/alloc.ergo:60:3*/ return false
+	/*line ssaopt/alloc.ergo:59:1*/ for w := range words {
+		/*line ssaopt/alloc.ergo:60:2*/ if a.RegOf(s, w) != uint8(255) {
+			/*line ssaopt/alloc.ergo:61:3*/ return false
 		}
 	}
-	/*line ssaopt/alloc.ergo:63:1*/ return true
+	/*line ssaopt/alloc.ergo:64:1*/ return true
 }
 
-//line ssaopt/alloc.ergo:58
+//line ssaopt/alloc.ergo:59
 
 //line nativeplan/rc.ergo:459:1
 func compiler_snativeplan__FrameSlots(f compiler_snativeobj__Func) map[int]bool {
@@ -131737,233 +131737,233 @@ type compiler_sperceus__TransformStats struct {
 	/*line perceus/transform.ergo:4:1*/
 }
 
-//line ssaopt/alloc.ergo:30:1
+//line ssaopt/alloc.ergo:31:1
 type compiler_sssaopt__Request struct {
-	/*line ssaopt/alloc.ergo:30:1*/ F compiler_snativeobj__Func
-	/*line ssaopt/alloc.ergo:30:1*/ Words []int
-	/*line ssaopt/alloc.ergo:30:1*/ Fixed []bool
-	/*line ssaopt/alloc.ergo:30:1*/ Clobber []bool
-	/*line ssaopt/alloc.ergo:30:1*/ Entry []bool
-	/*line ssaopt/alloc.ergo:30:1*/ Hints []uint8
-	/*line ssaopt/alloc.ergo:30:1*/ Pool []uint8
-	/*line ssaopt/alloc.ergo:30:1*/
+	/*line ssaopt/alloc.ergo:31:1*/ F compiler_snativeobj__Func
+	/*line ssaopt/alloc.ergo:31:1*/ Words []int
+	/*line ssaopt/alloc.ergo:31:1*/ Fixed []bool
+	/*line ssaopt/alloc.ergo:31:1*/ Clobber []bool
+	/*line ssaopt/alloc.ergo:31:1*/ Entry []bool
+	/*line ssaopt/alloc.ergo:31:1*/ Hints []uint8
+	/*line ssaopt/alloc.ergo:31:1*/ Pool []uint8
+	/*line ssaopt/alloc.ergo:31:1*/
 }
 
-//line ssaopt/alloc.ergo:68:1
+//line ssaopt/alloc.ergo:69:1
 func compiler_sssaopt__FirstWords(words []int) []int {
-	/*line ssaopt/alloc.ergo:69:1*/ first := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), len(words))
-	/*line ssaopt/alloc.ergo:70:1*/ at := 0
-	/*line ssaopt/alloc.ergo:71:1*/ for s, w := range words {
-		/*line ssaopt/alloc.ergo:72:2*/ first[s] = at
-		/*line ssaopt/alloc.ergo:73:2*/ at = at + w
+	/*line ssaopt/alloc.ergo:70:1*/ first := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), len(words))
+	/*line ssaopt/alloc.ergo:71:1*/ at := 0
+	/*line ssaopt/alloc.ergo:72:1*/ for s, w := range words {
+		/*line ssaopt/alloc.ergo:73:2*/ first[s] = at
+		/*line ssaopt/alloc.ergo:74:2*/ at = at + w
 	}
-	/*line ssaopt/alloc.ergo:75:1*/ return first
+	/*line ssaopt/alloc.ergo:76:1*/ return first
 }
 
-//line ssaopt/alloc.ergo:69
+//line ssaopt/alloc.ergo:70
 
-//line ssaopt/alloc.ergo:150:1
+//line ssaopt/alloc.ergo:151:1
 func (r compiler_sssaopt__Request) intervals(occ []uint64, ww int) struct {
-	/*line ssaopt/alloc.ergo:150:1*/ F0 []int
-	/*line ssaopt/alloc.ergo:150:1*/ F1 []int
-	/*line ssaopt/alloc.ergo:150:1*/ F2 []bool
-	/*line ssaopt/alloc.ergo:150:1*/
+	/*line ssaopt/alloc.ergo:151:1*/ F0 []int
+	/*line ssaopt/alloc.ergo:151:1*/ F1 []int
+	/*line ssaopt/alloc.ergo:151:1*/ F2 []bool
+	/*line ssaopt/alloc.ergo:151:1*/
 } {
-	/*line ssaopt/alloc.ergo:150:1*/ r_Clobber := r.Clobber
-	/*line ssaopt/alloc.ergo:150:1*/ r_Entry := r.Entry
-	/*line ssaopt/alloc.ergo:150:1*/ r_Words := r.Words
-	/*line ssaopt/alloc.ergo:150:1*/ r_Pool := r.Pool
-	/*line ssaopt/alloc.ergo:150:1*/ r_Fixed := r.Fixed
-	/*line ssaopt/alloc.ergo:151:1*/ f := r.F
-	/*line ssaopt/alloc.ergo:152:1*/ k := len(f.Slots)
-	/*line ssaopt/alloc.ergo:153:1*/ n := len(f.Ops)
-	/*line ssaopt/alloc.ergo:154:1*/ start := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{(-1)}), k)
-	/*line ssaopt/alloc.ergo:155:1*/ end := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{(-1)}), k)
-	/*line ssaopt/alloc.ergo:156:1*/ mem := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{false}), k)
-	/*line ssaopt/alloc.ergo:157:1*/ r_1 := ergo__Range[int]{Start: 0, End: n}
-	/*line ssaopt/alloc.ergo:157:1*/ for i := r_1.Start; i < r_1.End; i++ {
-		/*line ssaopt/alloc.ergo:158:2*/ clob := i < len(r_Clobber) && r_Clobber[i]
-		/*line ssaopt/alloc.ergo:159:2*/ r_2 := ergo__Range[int]{Start: 0, End: ww}
-		/*line ssaopt/alloc.ergo:159:2*/ for j := r_2.Start; j < r_2.End; j++ {
-			/*line ssaopt/alloc.ergo:160:3*/ x := occ[i*ww+j]
-			/*line ssaopt/alloc.ergo:161:3*/ b := 0
-			/*line ssaopt/alloc.ergo:162:3*/ for x != uint64(0) {
-				/*line ssaopt/alloc.ergo:163:4*/ if x&uint64(1) != uint64(0) {
-					/*line ssaopt/alloc.ergo:164:5*/ s := 64*j + b
-					/*line ssaopt/alloc.ergo:165:5*/ if start[s] < 0 {
-						/*line ssaopt/alloc.ergo:166:6*/ start[s] = i
+	/*line ssaopt/alloc.ergo:151:1*/ r_Clobber := r.Clobber
+	/*line ssaopt/alloc.ergo:151:1*/ r_Entry := r.Entry
+	/*line ssaopt/alloc.ergo:151:1*/ r_Words := r.Words
+	/*line ssaopt/alloc.ergo:151:1*/ r_Pool := r.Pool
+	/*line ssaopt/alloc.ergo:151:1*/ r_Fixed := r.Fixed
+	/*line ssaopt/alloc.ergo:152:1*/ f := r.F
+	/*line ssaopt/alloc.ergo:153:1*/ k := len(f.Slots)
+	/*line ssaopt/alloc.ergo:154:1*/ n := len(f.Ops)
+	/*line ssaopt/alloc.ergo:155:1*/ start := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{(-1)}), k)
+	/*line ssaopt/alloc.ergo:156:1*/ end := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{(-1)}), k)
+	/*line ssaopt/alloc.ergo:157:1*/ mem := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{false}), k)
+	/*line ssaopt/alloc.ergo:158:1*/ r_1 := ergo__Range[int]{Start: 0, End: n}
+	/*line ssaopt/alloc.ergo:158:1*/ for i := r_1.Start; i < r_1.End; i++ {
+		/*line ssaopt/alloc.ergo:159:2*/ clob := i < len(r_Clobber) && r_Clobber[i]
+		/*line ssaopt/alloc.ergo:160:2*/ r_2 := ergo__Range[int]{Start: 0, End: ww}
+		/*line ssaopt/alloc.ergo:160:2*/ for j := r_2.Start; j < r_2.End; j++ {
+			/*line ssaopt/alloc.ergo:161:3*/ x := occ[i*ww+j]
+			/*line ssaopt/alloc.ergo:162:3*/ b := 0
+			/*line ssaopt/alloc.ergo:163:3*/ for x != uint64(0) {
+				/*line ssaopt/alloc.ergo:164:4*/ if x&uint64(1) != uint64(0) {
+					/*line ssaopt/alloc.ergo:165:5*/ s := 64*j + b
+					/*line ssaopt/alloc.ergo:166:5*/ if start[s] < 0 {
+						/*line ssaopt/alloc.ergo:167:6*/ start[s] = i
 					}
-					/*line ssaopt/alloc.ergo:168:5*/ end[s] = i
-					/*line ssaopt/alloc.ergo:169:5*/ if clob {
-						/*line ssaopt/alloc.ergo:170:6*/ mem[s] = true
+					/*line ssaopt/alloc.ergo:169:5*/ end[s] = i
+					/*line ssaopt/alloc.ergo:170:5*/ if clob {
+						/*line ssaopt/alloc.ergo:171:6*/ mem[s] = true
 					}
 				}
-				/*line ssaopt/alloc.ergo:173:4*/ x = x >> int(1)
-				/*line ssaopt/alloc.ergo:174:4*/ b = b + 1
+				/*line ssaopt/alloc.ergo:174:4*/ x = x >> int(1)
+				/*line ssaopt/alloc.ergo:175:4*/ b = b + 1
 			}
 		}
 	}
-	/*line ssaopt/alloc.ergo:178:1*/ r_3 := ergo__Range[int]{Start: 0, End: k}
-	/*line ssaopt/alloc.ergo:178:1*/ for s_1 := r_3.Start; s_1 < r_3.End; s_1++ {
-		/*line ssaopt/alloc.ergo:179:2*/ if s_1 < len(f.Params) || s_1 < len(r_Entry) && r_Entry[s_1] {
-			/*line ssaopt/alloc.ergo:180:3*/ start[s_1] = 0
-			/*line ssaopt/alloc.ergo:181:3*/ if end[s_1] < 0 {
-				/*line ssaopt/alloc.ergo:182:4*/ end[s_1] = 0
+	/*line ssaopt/alloc.ergo:179:1*/ r_3 := ergo__Range[int]{Start: 0, End: k}
+	/*line ssaopt/alloc.ergo:179:1*/ for s_1 := r_3.Start; s_1 < r_3.End; s_1++ {
+		/*line ssaopt/alloc.ergo:180:2*/ if s_1 < len(f.Params) || s_1 < len(r_Entry) && r_Entry[s_1] {
+			/*line ssaopt/alloc.ergo:181:3*/ start[s_1] = 0
+			/*line ssaopt/alloc.ergo:182:3*/ if end[s_1] < 0 {
+				/*line ssaopt/alloc.ergo:183:4*/ end[s_1] = 0
 			}
 		}
-		/*line ssaopt/alloc.ergo:185:2*/ w := r_Words[s_1]
-		/*line ssaopt/alloc.ergo:186:2*/ if start[s_1] < 0 || w < 1 || w > 3 || w > len(r_Pool) || s_1 < len(r_Fixed) && r_Fixed[s_1] {
-			/*line ssaopt/alloc.ergo:187:3*/ mem[s_1] = true
+		/*line ssaopt/alloc.ergo:186:2*/ w := r_Words[s_1]
+		/*line ssaopt/alloc.ergo:187:2*/ if start[s_1] < 0 || w < 1 || w > 3 || w > len(r_Pool) || s_1 < len(r_Fixed) && r_Fixed[s_1] {
+			/*line ssaopt/alloc.ergo:188:3*/ mem[s_1] = true
 		}
 	}
-	/*line ssaopt/alloc.ergo:190:1*/ return struct {
+	/*line ssaopt/alloc.ergo:191:1*/ return struct {
 		F0 []int
 		F1 []int
 		F2 []bool
 	}{F0: start, F1: end, F2: mem}
 }
 
-//line ssaopt/alloc.ergo:151
+//line ssaopt/alloc.ergo:152
 
-//line ssaopt/alloc.ergo:97:1
+//line ssaopt/alloc.ergo:98:1
 func compiler_sssaopt__occupancy(f compiler_snativeobj__Func, k int, ww int) []uint64 {
-	/*line ssaopt/alloc.ergo:98:1*/ n := len(f.Ops)
-	/*line ssaopt/alloc.ergo:99:1*/ zero := ergo.SlicesRepeat[uint64](slices.Clip[[]uint64, uint64]([]uint64{uint64(0)}), n*ww)
-	/*line ssaopt/alloc.ergo:100:1*/ use := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
-	/*line ssaopt/alloc.ergo:101:1*/ def := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
-	/*line ssaopt/alloc.ergo:102:1*/ labels := compiler_sssaopt__labelOps(f)
-	/*line ssaopt/alloc.ergo:103:1*/ succs := [][]int{}
-	/*line ssaopt/alloc.ergo:104:1*/ for i, op := range f.Ops {
-		/*line ssaopt/alloc.ergo:105:2*/ for _, s := range compiler_snativeobj__OpUses(op) {
-			/*line ssaopt/alloc.ergo:106:3*/ if s >= 0 && s < k {
-				/*line ssaopt/alloc.ergo:107:4*/ compiler_sssaopt__setBit(&use, i*ww, s)
+	/*line ssaopt/alloc.ergo:99:1*/ n := len(f.Ops)
+	/*line ssaopt/alloc.ergo:100:1*/ zero := ergo.SlicesRepeat[uint64](slices.Clip[[]uint64, uint64]([]uint64{uint64(0)}), n*ww)
+	/*line ssaopt/alloc.ergo:101:1*/ use := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
+	/*line ssaopt/alloc.ergo:102:1*/ def := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
+	/*line ssaopt/alloc.ergo:103:1*/ labels := compiler_sssaopt__labelOps(f)
+	/*line ssaopt/alloc.ergo:104:1*/ succs := [][]int{}
+	/*line ssaopt/alloc.ergo:105:1*/ for i, op := range f.Ops {
+		/*line ssaopt/alloc.ergo:106:2*/ for _, s := range compiler_snativeobj__OpUses(op) {
+			/*line ssaopt/alloc.ergo:107:3*/ if s >= 0 && s < k {
+				/*line ssaopt/alloc.ergo:108:4*/ compiler_sssaopt__setBit(&use, i*ww, s)
 			}
 		}
-		/*line ssaopt/alloc.ergo:110:2*/ for _, s_1 := range compiler_snativeobj__OpDefs(op) {
-			/*line ssaopt/alloc.ergo:111:3*/ if s_1 >= 0 && s_1 < k {
-				/*line ssaopt/alloc.ergo:112:4*/ compiler_sssaopt__setBit(&def, i*ww, s_1)
+		/*line ssaopt/alloc.ergo:111:2*/ for _, s_1 := range compiler_snativeobj__OpDefs(op) {
+			/*line ssaopt/alloc.ergo:112:3*/ if s_1 >= 0 && s_1 < k {
+				/*line ssaopt/alloc.ergo:113:4*/ compiler_sssaopt__setBit(&def, i*ww, s_1)
 			}
 		}
-		/*line ssaopt/alloc.ergo:115:2*/ succs = append(succs, slices.Clone[[]int, int](f.Succs(labels, i)))
+		/*line ssaopt/alloc.ergo:116:2*/ succs = append(succs, slices.Clone[[]int, int](f.Succs(labels, i)))
 	}
-	/*line ssaopt/alloc.ergo:117:1*/ liveIn := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
-	/*line ssaopt/alloc.ergo:118:1*/ liveOut := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
-	/*line ssaopt/alloc.ergo:119:1*/ changed := true
-	/*line ssaopt/alloc.ergo:120:1*/ for changed {
-		/*line ssaopt/alloc.ergo:121:2*/ changed = false
-		/*line ssaopt/alloc.ergo:122:2*/ i_1 := n - 1
-		/*line ssaopt/alloc.ergo:123:2*/ for i_1 >= 0 {
-			/*line ssaopt/alloc.ergo:124:3*/ r_1 := ergo__Range[int]{Start: 0, End: ww}
-			/*line ssaopt/alloc.ergo:124:3*/ for j := r_1.Start; j < r_1.End; j++ {
-				/*line ssaopt/alloc.ergo:125:4*/ o := uint64(0)
-				/*line ssaopt/alloc.ergo:126:4*/ for _, t := range succs[i_1] {
-					/*line ssaopt/alloc.ergo:127:5*/ o = o | liveIn[t*ww+j]
+	/*line ssaopt/alloc.ergo:118:1*/ liveIn := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
+	/*line ssaopt/alloc.ergo:119:1*/ liveOut := ergo.SlicesClone[uint64](slices.Clip[[]uint64, uint64](zero))
+	/*line ssaopt/alloc.ergo:120:1*/ changed := true
+	/*line ssaopt/alloc.ergo:121:1*/ for changed {
+		/*line ssaopt/alloc.ergo:122:2*/ changed = false
+		/*line ssaopt/alloc.ergo:123:2*/ i_1 := n - 1
+		/*line ssaopt/alloc.ergo:124:2*/ for i_1 >= 0 {
+			/*line ssaopt/alloc.ergo:125:3*/ r_1 := ergo__Range[int]{Start: 0, End: ww}
+			/*line ssaopt/alloc.ergo:125:3*/ for j := r_1.Start; j < r_1.End; j++ {
+				/*line ssaopt/alloc.ergo:126:4*/ o := uint64(0)
+				/*line ssaopt/alloc.ergo:127:4*/ for _, t := range succs[i_1] {
+					/*line ssaopt/alloc.ergo:128:5*/ o = o | liveIn[t*ww+j]
 				}
-				/*line ssaopt/alloc.ergo:129:4*/ x := use[i_1*ww+j] | o&^def[i_1*ww+j]
-				/*line ssaopt/alloc.ergo:130:4*/ if x != liveIn[i_1*ww+j] || o != liveOut[i_1*ww+j] {
-					/*line ssaopt/alloc.ergo:131:5*/ changed = true
-					/*line ssaopt/alloc.ergo:132:5*/ liveIn[i_1*ww+j] = x
-					/*line ssaopt/alloc.ergo:133:5*/ liveOut[i_1*ww+j] = o
+				/*line ssaopt/alloc.ergo:130:4*/ x := use[i_1*ww+j] | o&^def[i_1*ww+j]
+				/*line ssaopt/alloc.ergo:131:4*/ if x != liveIn[i_1*ww+j] || o != liveOut[i_1*ww+j] {
+					/*line ssaopt/alloc.ergo:132:5*/ changed = true
+					/*line ssaopt/alloc.ergo:133:5*/ liveIn[i_1*ww+j] = x
+					/*line ssaopt/alloc.ergo:134:5*/ liveOut[i_1*ww+j] = o
 				}
 			}
-			/*line ssaopt/alloc.ergo:136:3*/ i_1 = i_1 - 1
+			/*line ssaopt/alloc.ergo:137:3*/ i_1 = i_1 - 1
 		}
 	}
-	/*line ssaopt/alloc.ergo:139:1*/ occ := zero
-	/*line ssaopt/alloc.ergo:140:1*/ r_2 := ergo__Range[int]{Start: 0, End: n * ww}
-	/*line ssaopt/alloc.ergo:140:1*/ for r := r_2.Start; r < r_2.End; r++ {
-		/*line ssaopt/alloc.ergo:141:2*/ occ[r] = liveIn[r] | liveOut[r] | def[r]
+	/*line ssaopt/alloc.ergo:140:1*/ occ := zero
+	/*line ssaopt/alloc.ergo:141:1*/ r_2 := ergo__Range[int]{Start: 0, End: n * ww}
+	/*line ssaopt/alloc.ergo:141:1*/ for r := r_2.Start; r < r_2.End; r++ {
+		/*line ssaopt/alloc.ergo:142:2*/ occ[r] = liveIn[r] | liveOut[r] | def[r]
 	}
-	/*line ssaopt/alloc.ergo:143:1*/ return occ
+	/*line ssaopt/alloc.ergo:144:1*/ return occ
 }
 
-//line ssaopt/alloc.ergo:98
+//line ssaopt/alloc.ergo:99
 
-//line ssaopt/alloc.ergo:279:1
+//line ssaopt/alloc.ergo:280:1
 func compiler_sssaopt__weights(f compiler_snativeobj__Func, k int) []int {
-	/*line ssaopt/alloc.ergo:280:1*/ depth := compiler_sssaopt__loopDepth(f)
-	/*line ssaopt/alloc.ergo:281:1*/ w := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), k)
-	/*line ssaopt/alloc.ergo:282:1*/ for i, op := range f.Ops {
-		/*line ssaopt/alloc.ergo:283:10*/ var if6 int
-		/*line ssaopt/alloc.ergo:283:10*/ if depth[i] > 3 {
-			/*line ssaopt/alloc.ergo:283:28*/ if6 = 3
+	/*line ssaopt/alloc.ergo:281:1*/ depth := compiler_sssaopt__loopDepth(f)
+	/*line ssaopt/alloc.ergo:282:1*/ w := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), k)
+	/*line ssaopt/alloc.ergo:283:1*/ for i, op := range f.Ops {
+		/*line ssaopt/alloc.ergo:284:10*/ var if6 int
+		/*line ssaopt/alloc.ergo:284:10*/ if depth[i] > 3 {
+			/*line ssaopt/alloc.ergo:284:28*/ if6 = 3
 		} else {
-			/*line ssaopt/alloc.ergo:283:39*/ if6 = depth[i]
+			/*line ssaopt/alloc.ergo:284:39*/ if6 = depth[i]
 		}
-		/*line ssaopt/alloc.ergo:283:2*/ d := if6
-		/*line ssaopt/alloc.ergo:284:10*/ var if8 int
-		/*line ssaopt/alloc.ergo:284:10*/ if d == 0 {
-			/*line ssaopt/alloc.ergo:284:22*/ if8 = 1
+		/*line ssaopt/alloc.ergo:284:2*/ d := if6
+		/*line ssaopt/alloc.ergo:285:10*/ var if8 int
+		/*line ssaopt/alloc.ergo:285:10*/ if d == 0 {
+			/*line ssaopt/alloc.ergo:285:22*/ if8 = 1
 		} else {
-			/*line ssaopt/alloc.ergo:284:31*/ if d == 1 {
-				/*line ssaopt/alloc.ergo:284:43*/ if8 = 8
+			/*line ssaopt/alloc.ergo:285:31*/ if d == 1 {
+				/*line ssaopt/alloc.ergo:285:43*/ if8 = 8
 			} else {
-				/*line ssaopt/alloc.ergo:284:52*/ if d == 2 {
-					/*line ssaopt/alloc.ergo:284:64*/ if8 = 64
+				/*line ssaopt/alloc.ergo:285:52*/ if d == 2 {
+					/*line ssaopt/alloc.ergo:285:64*/ if8 = 64
 				} else {
-					/*line ssaopt/alloc.ergo:284:76*/ if8 = 512
+					/*line ssaopt/alloc.ergo:285:76*/ if8 = 512
 				}
 			}
 		}
-		/*line ssaopt/alloc.ergo:284:2*/ c := if8
-		/*line ssaopt/alloc.ergo:285:2*/ for _, s := range ergo.SlicesConcat[int](slices.Clip[[]int, int](compiler_snativeobj__OpUses(op)), compiler_snativeobj__OpDefs(op)) {
-			/*line ssaopt/alloc.ergo:286:3*/ if s >= 0 && s < k {
-				/*line ssaopt/alloc.ergo:287:4*/ w[s] = w[s] + c
+		/*line ssaopt/alloc.ergo:285:2*/ c := if8
+		/*line ssaopt/alloc.ergo:286:2*/ for _, s := range ergo.SlicesConcat[int](slices.Clip[[]int, int](compiler_snativeobj__OpUses(op)), compiler_snativeobj__OpDefs(op)) {
+			/*line ssaopt/alloc.ergo:287:3*/ if s >= 0 && s < k {
+				/*line ssaopt/alloc.ergo:288:4*/ w[s] = w[s] + c
 			}
 		}
 	}
-	/*line ssaopt/alloc.ergo:291:1*/ return w
+	/*line ssaopt/alloc.ergo:292:1*/ return w
 }
 
-//line ssaopt/alloc.ergo:280
+//line ssaopt/alloc.ergo:281
 
-//line ssaopt/alloc.ergo:203:1
+//line ssaopt/alloc.ergo:204:1
 func compiler_sssaopt__unhold(regs *[]uint8, free *[]bool, pool []uint8, first []int, words []int, s int, spill bool) {
-	/*line ssaopt/alloc.ergo:204:1*/ r := ergo__Range[int]{Start: 0, End: words[s]}
-	/*line ssaopt/alloc.ergo:204:1*/ for w := r.Start; w < r.End; w++ {
-		/*line ssaopt/alloc.ergo:205:2*/ i := compiler_sssaopt__poolIndex(pool, (*regs)[first[s]+w])
-		/*line ssaopt/alloc.ergo:206:2*/ if i >= 0 {
-			/*line ssaopt/alloc.ergo:207:3*/ (*free)[i] = true
+	/*line ssaopt/alloc.ergo:205:1*/ r := ergo__Range[int]{Start: 0, End: words[s]}
+	/*line ssaopt/alloc.ergo:205:1*/ for w := r.Start; w < r.End; w++ {
+		/*line ssaopt/alloc.ergo:206:2*/ i := compiler_sssaopt__poolIndex(pool, (*regs)[first[s]+w])
+		/*line ssaopt/alloc.ergo:207:2*/ if i >= 0 {
+			/*line ssaopt/alloc.ergo:208:3*/ (*free)[i] = true
 		}
-		/*line ssaopt/alloc.ergo:209:2*/ if spill {
-			/*line ssaopt/alloc.ergo:210:3*/ (*regs)[first[s]+w] = uint8(255)
+		/*line ssaopt/alloc.ergo:210:2*/ if spill {
+			/*line ssaopt/alloc.ergo:211:3*/ (*regs)[first[s]+w] = uint8(255)
 		}
 	}
 }
 
-//line ssaopt/alloc.ergo:204
+//line ssaopt/alloc.ergo:205
 
-//line ssaopt/alloc.ergo:215:1
+//line ssaopt/alloc.ergo:216:1
 func compiler_sssaopt__freeCount(free []bool) int {
-	/*line ssaopt/alloc.ergo:216:1*/ n := 0
-	/*line ssaopt/alloc.ergo:217:1*/ for _, x := range free {
-		/*line ssaopt/alloc.ergo:218:2*/ if x {
-			/*line ssaopt/alloc.ergo:219:3*/ n = n + 1
+	/*line ssaopt/alloc.ergo:217:1*/ n := 0
+	/*line ssaopt/alloc.ergo:218:1*/ for _, x := range free {
+		/*line ssaopt/alloc.ergo:219:2*/ if x {
+			/*line ssaopt/alloc.ergo:220:3*/ n = n + 1
 		}
 	}
-	/*line ssaopt/alloc.ergo:222:1*/ return n
+	/*line ssaopt/alloc.ergo:223:1*/ return n
 }
 
-//line ssaopt/alloc.ergo:216
+//line ssaopt/alloc.ergo:217
 
-//line ssaopt/alloc.ergo:296:1
+//line ssaopt/alloc.ergo:297:1
 func compiler_sssaopt__cheaper(weight []int, end []int, a int, b int) bool {
-	/*line ssaopt/alloc.ergo:297:1*/ return weight[a] < weight[b] || weight[a] == weight[b] && end[a] > end[b]
+	/*line ssaopt/alloc.ergo:298:1*/ return weight[a] < weight[b] || weight[a] == weight[b] && end[a] > end[b]
 }
 
-//line ssaopt/alloc.ergo:297
+//line ssaopt/alloc.ergo:298
 
-//line ssaopt/alloc.ergo:193:1
+//line ssaopt/alloc.ergo:194:1
 func compiler_sssaopt__poolIndex(pool []uint8, reg uint8) int {
-	/*line ssaopt/alloc.ergo:194:1*/ for i, p := range pool {
-		/*line ssaopt/alloc.ergo:195:2*/ if p == reg {
-			/*line ssaopt/alloc.ergo:196:3*/ return i
+	/*line ssaopt/alloc.ergo:195:1*/ for i, p := range pool {
+		/*line ssaopt/alloc.ergo:196:2*/ if p == reg {
+			/*line ssaopt/alloc.ergo:197:3*/ return i
 		}
 	}
-	/*line ssaopt/alloc.ergo:199:1*/ return (-1)
+	/*line ssaopt/alloc.ergo:200:1*/ return (-1)
 }
 
-//line ssaopt/alloc.ergo:194
+//line ssaopt/alloc.ergo:195
 
 //line nativeobj/slots.ergo:66:1
 func (f compiler_snativeobj__Func) AddressTaken() []int {
@@ -156518,29 +156518,29 @@ func (p compiler_sperceus__Program) findFallbackDrop(insts []compiler_sperceus__
 
 //line perceus/reuse.ergo:88
 
-//line ssaopt/alloc.ergo:82:1
+//line ssaopt/alloc.ergo:83:1
 func compiler_sssaopt__labelOps(f compiler_snativeobj__Func) map[int]int {
-	/*line ssaopt/alloc.ergo:83:1*/ m := map[int]int{}
-	/*line ssaopt/alloc.ergo:84:1*/ for i, op := range f.Ops {
-		/*line ssaopt/alloc.ergo:85:2*/ s4 := op
-		/*line ssaopt/alloc.ergo:85:2*/ switch s4.(type) {
+	/*line ssaopt/alloc.ergo:84:1*/ m := map[int]int{}
+	/*line ssaopt/alloc.ergo:85:1*/ for i, op := range f.Ops {
+		/*line ssaopt/alloc.ergo:86:2*/ s4 := op
+		/*line ssaopt/alloc.ergo:86:2*/ switch s4.(type) {
 		case compiler_snativeobj__Label:
-			/*line ssaopt/alloc.ergo:86:2*/ l := s4.(compiler_snativeobj__Label)
-			/*line ssaopt/alloc.ergo:87:3*/ m[l.Id] = i
+			/*line ssaopt/alloc.ergo:87:2*/ l := s4.(compiler_snativeobj__Label)
+			/*line ssaopt/alloc.ergo:88:3*/ m[l.Id] = i
 		default:
 		}
 	}
-	/*line ssaopt/alloc.ergo:91:1*/ return m
+	/*line ssaopt/alloc.ergo:92:1*/ return m
 }
 
-//line ssaopt/alloc.ergo:83
+//line ssaopt/alloc.ergo:84
 
-//line ssaopt/alloc.ergo:78:1
+//line ssaopt/alloc.ergo:79:1
 func compiler_sssaopt__setBit(b *[]uint64, row int, s int) {
-	/*line ssaopt/alloc.ergo:79:1*/ (*b)[row+s/64] = (*b)[row+s/64] | uint64(1)<<(s%64)
+	/*line ssaopt/alloc.ergo:80:1*/ (*b)[row+s/64] = (*b)[row+s/64] | uint64(1)<<(s%64)
 }
 
-//line ssaopt/alloc.ergo:79
+//line ssaopt/alloc.ergo:80
 
 //line nativeobj/slots.ergo:38:1
 func (f compiler_snativeobj__Func) Succs(m map[int]int, i int) []int {
@@ -156583,81 +156583,81 @@ func (f compiler_snativeobj__Func) Succs(m map[int]int, i int) []int {
 
 //line nativeobj/slots.ergo:39
 
-//line ssaopt/alloc.ergo:230:1
+//line ssaopt/alloc.ergo:231:1
 func compiler_sssaopt__loopDepth(f compiler_snativeobj__Func) []int {
-	/*line ssaopt/alloc.ergo:231:1*/ n := len(f.Ops)
-	/*line ssaopt/alloc.ergo:232:1*/ labels := compiler_sssaopt__labelOps(f)
-	/*line ssaopt/alloc.ergo:233:1*/ succs := [][]int{}
-	/*line ssaopt/alloc.ergo:234:1*/ preds := ergo__CloneSlice_30(ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int]([][]int{[]int{}}), n))
-	/*line ssaopt/alloc.ergo:235:1*/ r := ergo__Range[int]{Start: 0, End: n}
-	/*line ssaopt/alloc.ergo:235:1*/ for i := r.Start; i < r.End; i++ {
-		/*line ssaopt/alloc.ergo:236:2*/ var ss []int
-		/*line ssaopt/alloc.ergo:236:2*/ {
-			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:39:1*/ n_inl0 := len(f.Ops)
-			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:40:12*/ var next_inl0 []int
-			/*line ssaopt/alloc.ergo:236:2*/ if i+1 < n_inl0 {
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:40:25*/ next_inl0 = []int{i + 1}
+	/*line ssaopt/alloc.ergo:232:1*/ n := len(f.Ops)
+	/*line ssaopt/alloc.ergo:233:1*/ labels := compiler_sssaopt__labelOps(f)
+	/*line ssaopt/alloc.ergo:234:1*/ succs := [][]int{}
+	/*line ssaopt/alloc.ergo:235:1*/ preds := ergo__CloneSlice_30(ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int]([][]int{[]int{}}), n))
+	/*line ssaopt/alloc.ergo:236:1*/ r := ergo__Range[int]{Start: 0, End: n}
+	/*line ssaopt/alloc.ergo:236:1*/ for i := r.Start; i < r.End; i++ {
+		/*line ssaopt/alloc.ergo:237:2*/ var ss []int
+		/*line ssaopt/alloc.ergo:237:2*/ {
+			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:39:1*/ n_inl0 := len(f.Ops)
+			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:40:12*/ var next_inl0 []int
+			/*line ssaopt/alloc.ergo:237:2*/ if i+1 < n_inl0 {
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:40:25*/ next_inl0 = []int{i + 1}
 			} else {
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:40:47*/ next_inl0 = []int{}
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:40:47*/ next_inl0 = []int{}
 			}
-			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:41:1*/ s6_inl0 := f.Ops[i]
-			/*line ssaopt/alloc.ergo:236:2*/ switch s6_inl0.(type) {
+			/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:41:1*/ s6_inl0 := f.Ops[i]
+			/*line ssaopt/alloc.ergo:237:2*/ switch s6_inl0.(type) {
 			case compiler_snativeobj__Jump:
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:42:1*/ j_inl0 := s6_inl0.(compiler_snativeobj__Jump)
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:43:2*/ t_inl0 := compiler_snativeobj__labelAt(labels, j_inl0.To)
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:44:9*/ ss = nil
-				/*line ssaopt/alloc.ergo:236:2*/ if t_inl0 < 0 {
-					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:44:20*/ ss = []int{}
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:42:1*/ j_inl0 := s6_inl0.(compiler_snativeobj__Jump)
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:43:2*/ t_inl0 := compiler_snativeobj__labelAt(labels, j_inl0.To)
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:44:9*/ ss = nil
+				/*line ssaopt/alloc.ergo:237:2*/ if t_inl0 < 0 {
+					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:44:20*/ ss = []int{}
 				} else {
-					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:44:37*/ ss = []int{t_inl0}
+					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:44:37*/ ss = []int{t_inl0}
 				}
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:44:2*/ goto inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:44:2*/ goto inl0
 			case compiler_snativeobj__JumpIf:
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:45:1*/ j_1_inl0 := s6_inl0.(compiler_snativeobj__JumpIf)
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:46:2*/ t_1_inl0 := compiler_snativeobj__labelAt(labels, j_1_inl0.To)
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:47:9*/ ss = nil
-				/*line ssaopt/alloc.ergo:236:2*/ if t_1_inl0 < 0 {
-					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:47:20*/ ss = next_inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:45:1*/ j_1_inl0 := s6_inl0.(compiler_snativeobj__JumpIf)
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:46:2*/ t_1_inl0 := compiler_snativeobj__labelAt(labels, j_1_inl0.To)
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:47:9*/ ss = nil
+				/*line ssaopt/alloc.ergo:237:2*/ if t_1_inl0 < 0 {
+					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:47:20*/ ss = next_inl0
 				} else {
-					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:47:34*/ ss = append(slices.Clip[[]int, int](next_inl0), t_1_inl0)
+					/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:47:34*/ ss = append(slices.Clip[[]int, int](next_inl0), t_1_inl0)
 				}
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:47:2*/ goto inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:47:2*/ goto inl0
 			case compiler_snativeobj__Return:
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:49:2*/ ss = []int{}
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:49:2*/ goto inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:49:2*/ ss = []int{}
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:49:2*/ goto inl0
 			default:
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:51:2*/ ss = next_inl0
-				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@236.12:51:2*/ goto inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:51:2*/ ss = next_inl0
+				/*line nativeobj/slots.ergo#ergo-inline-ssaopt/alloc.ergo@237.12:51:2*/ goto inl0
 			}
 		}
-		/*line ssaopt/alloc.ergo:236:2*/ inl0:
-		/*line ssaopt/alloc.ergo:236:2*/ {
+		/*line ssaopt/alloc.ergo:237:2*/ inl0:
+		/*line ssaopt/alloc.ergo:237:2*/ {
 		}
-		/*line ssaopt/alloc.ergo:237:2*/ succs = append(succs, slices.Clone[[]int, int](ss))
-		/*line ssaopt/alloc.ergo:238:2*/ for _, t := range ss {
-			/*line ssaopt/alloc.ergo:239:3*/ preds[t] = append(preds[t], i)
+		/*line ssaopt/alloc.ergo:238:2*/ succs = append(succs, slices.Clone[[]int, int](ss))
+		/*line ssaopt/alloc.ergo:239:2*/ for _, t := range ss {
+			/*line ssaopt/alloc.ergo:240:3*/ preds[t] = append(preds[t], i)
 		}
 	}
-	/*line ssaopt/alloc.ergo:242:1*/ depth := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), n)
-	/*line ssaopt/alloc.ergo:243:1*/ r_1 := ergo__Range[int]{Start: 0, End: n}
-	/*line ssaopt/alloc.ergo:243:1*/ for j := r_1.Start; j < r_1.End; j++ {
-		/*line ssaopt/alloc.ergo:244:2*/ for _, t_1 := range succs[j] {
-			/*line ssaopt/alloc.ergo:245:3*/ if t_1 <= j {
-				/*line ssaopt/alloc.ergo:246:4*/ fwd := compiler_sssaopt__reach(succs, t_1, n)
-				/*line ssaopt/alloc.ergo:247:4*/ bwd := compiler_sssaopt__reach(preds, j, n)
-				/*line ssaopt/alloc.ergo:248:4*/ r_2 := ergo__Range[int]{Start: 0, End: n}
-				/*line ssaopt/alloc.ergo:248:4*/ for i_1 := r_2.Start; i_1 < r_2.End; i_1++ {
-					/*line ssaopt/alloc.ergo:249:5*/ if fwd[i_1] && bwd[i_1] {
-						/*line ssaopt/alloc.ergo:250:6*/ depth[i_1] = depth[i_1] + 1
+	/*line ssaopt/alloc.ergo:243:1*/ depth := ergo.SlicesRepeat[int](slices.Clip[[]int, int]([]int{0}), n)
+	/*line ssaopt/alloc.ergo:244:1*/ r_1 := ergo__Range[int]{Start: 0, End: n}
+	/*line ssaopt/alloc.ergo:244:1*/ for j := r_1.Start; j < r_1.End; j++ {
+		/*line ssaopt/alloc.ergo:245:2*/ for _, t_1 := range succs[j] {
+			/*line ssaopt/alloc.ergo:246:3*/ if t_1 <= j {
+				/*line ssaopt/alloc.ergo:247:4*/ fwd := compiler_sssaopt__reach(succs, t_1, n)
+				/*line ssaopt/alloc.ergo:248:4*/ bwd := compiler_sssaopt__reach(preds, j, n)
+				/*line ssaopt/alloc.ergo:249:4*/ r_2 := ergo__Range[int]{Start: 0, End: n}
+				/*line ssaopt/alloc.ergo:249:4*/ for i_1 := r_2.Start; i_1 < r_2.End; i_1++ {
+					/*line ssaopt/alloc.ergo:250:5*/ if fwd[i_1] && bwd[i_1] {
+						/*line ssaopt/alloc.ergo:251:6*/ depth[i_1] = depth[i_1] + 1
 					}
 				}
 			}
 		}
 	}
-	/*line ssaopt/alloc.ergo:256:1*/ return depth
+	/*line ssaopt/alloc.ergo:257:1*/ return depth
 }
 
-//line ssaopt/alloc.ergo:231
+//line ssaopt/alloc.ergo:232
 
 //line nativelower/lower.ergo:245:1
 func compiler_snativelower__shiftCL(a *compiler_sobjfmt__Amd64Asm, ext uint32, r uint8) {
@@ -182348,25 +182348,25 @@ func compiler_snativeobj__labelAt(m map[int]int, id int) int {
 
 //line nativeobj/slots.ergo:29
 
-//line ssaopt/alloc.ergo:259:1
+//line ssaopt/alloc.ergo:260:1
 func compiler_sssaopt__reach(edges [][]int, from int, n int) []bool {
-	/*line ssaopt/alloc.ergo:260:1*/ seen := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{false}), n)
-	/*line ssaopt/alloc.ergo:261:1*/ work := append(slices.Grow[[]int, int]([]int{}, 4), from)
-	/*line ssaopt/alloc.ergo:262:1*/ seen[from] = true
-	/*line ssaopt/alloc.ergo:263:1*/ for len(work) > 0 {
-		/*line ssaopt/alloc.ergo:264:2*/ i := work[len(work)-1]
-		/*line ssaopt/alloc.ergo:265:2*/ work = work[0 : len(work)-1]
-		/*line ssaopt/alloc.ergo:266:2*/ for _, t := range edges[i] {
-			/*line ssaopt/alloc.ergo:267:3*/ if !seen[t] {
-				/*line ssaopt/alloc.ergo:268:4*/ seen[t] = true
-				/*line ssaopt/alloc.ergo:269:4*/ work = append(work, t)
+	/*line ssaopt/alloc.ergo:261:1*/ seen := ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool]([]bool{false}), n)
+	/*line ssaopt/alloc.ergo:262:1*/ work := append(slices.Grow[[]int, int]([]int{}, 4), from)
+	/*line ssaopt/alloc.ergo:263:1*/ seen[from] = true
+	/*line ssaopt/alloc.ergo:264:1*/ for len(work) > 0 {
+		/*line ssaopt/alloc.ergo:265:2*/ i := work[len(work)-1]
+		/*line ssaopt/alloc.ergo:266:2*/ work = work[0 : len(work)-1]
+		/*line ssaopt/alloc.ergo:267:2*/ for _, t := range edges[i] {
+			/*line ssaopt/alloc.ergo:268:3*/ if !seen[t] {
+				/*line ssaopt/alloc.ergo:269:4*/ seen[t] = true
+				/*line ssaopt/alloc.ergo:270:4*/ work = append(work, t)
 			}
 		}
 	}
-	/*line ssaopt/alloc.ergo:273:1*/ return seen
+	/*line ssaopt/alloc.ergo:274:1*/ return seen
 }
 
-//line ssaopt/alloc.ergo:260
+//line ssaopt/alloc.ergo:261
 
 //line syntax/scan.ergo:757:1
 func compiler_ssyntax__baseAt(c int) int {

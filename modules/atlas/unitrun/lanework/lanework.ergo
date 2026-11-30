@@ -1,3 +1,4 @@
+import filepath
 import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/unitrun
@@ -27,14 +28,9 @@ func OverIn(run exec.Runner, files fs.Host, script string, source string, base s
 // laneOf is where w keeps unit's lane.
 func laneOf(w LaneWorkspaces, unit string) string { if w.lanes == "" { LanePath(w.source, unit) } else { "\(w.lanes)/\(unit)" } }
 
-func baseName(path string) string {
-	let cut = strings.LastIndex(path, "/")
-	if cut < 0 { path } else { path.Slice(cut+1, path.Len()) }
-}
-
 // LanePath is where work keeps unit's lane of source.
 func LanePath(source string, unit string) string {
-	"\(unitrun.DirOf(source))/.work/\(baseName(source))/\(unit)"
+	"\(unitrun.DirOf(source))/.work/\(filepath.Base(source))/\(unit)"
 }
 
 func Origin(w LaneWorkspaces) string { w.source }
