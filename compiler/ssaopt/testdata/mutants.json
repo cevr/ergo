@@ -169,17 +169,6 @@
       "gap": "not-run-crunch"
     },
     {
-      "name": "ssaopt-pinned-argument-inlined",
-      "origin": "ssaopt inline (NB-INLINE)",
-      "file": "compiler/ssaopt/inline.ergo",
-      "decl": "fits",
-      "from": " && !pinsArgument(f, g.fn, call)",
-      "to": "",
-      "rule": "A looping callee whose register parameter would become a frame slot of the caller stays a call (genb, cap: slower otherwise). Killed by hand.",
-      "killers": ["compiler/ssaopt:law:InlineKeepsRegisterParameters"],
-      "gap": "not-run-crunch"
-    },
-    {
       "name": "ssaopt-counted-owner-inlined",
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
@@ -195,10 +184,21 @@
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "fits",
-      "from": " && !loopsOverCounted(p, f, g.fn)",
+      "from": " && !loopsOverCounted(p, f, g.fn, call)",
       "to": "",
-      "rule": "A looping callee stays a call in a caller that keeps a counted reference in frame memory (sc2: slower otherwise). Killed by hand.",
+      "rule": "A looping callee given a pointer to a counted slot of the caller stays a call (sc2: slower otherwise). Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineKeepsCountedFrames", "compiler/ssaopt:law:InlineFallsBackToTheWrittenBody"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-any-counted-frame-keeps-loops",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "loopsOverCounted",
+      "from": "if slices.Contains(call.Args, x.Dst) && nativeplan.HoldsRC(p, f.Slots[x.Of]) {",
+      "to": "if nativeplan.HoldsRC(p, f.Slots[x.Of]) {",
+      "rule": "A counted slot the call is not given a pointer to leaves the loop to promotion: the callee is inlined (genb: 94.1M kept, 80.8M inlined). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineKeepsCountedFrames"],
       "gap": "not-run-crunch"
     },
     {

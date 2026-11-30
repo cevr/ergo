@@ -29,9 +29,9 @@ let InlineBudget = 80
 // when it is in another strongly connected component of the call graph
 // than the caller, its cost (InlineCost) is at most InlineBudget, it is
 // no closure body, and it opens no scope nor starts a task (their ABI
-// holds the frame). A call is left when it would move a parameter the
-// callee holds in registers into a frame slot of the caller
-// (pinsArgument). Its parameters are the call's arguments, copied into
+// holds the frame). A call is left where its own cost rule measured the
+// call cheaper (loopsOverCounted, ownsCounted, mergesCounted). Its
+// parameters are the call's arguments, copied into
 // new slots when the body writes them or takes their address, a pointer
 // to the argument leaves the caller's own loads and stores (addressLeaves), or
 // the types differ; its other
@@ -304,10 +304,10 @@ func calleeOf(p nativeobj.Package, f nativeobj.Func) callee {
 }
 
 // fits says the call of g.fn made by f may be replaced by g's body: g may
-// be inlined, the call's arity is g's, and no cost rule (pinsArgument,
-// loopsOverCounted) leaves it.
+// be inlined, the call's arity is g's, and no cost rule
+// (loopsOverCounted) leaves it.
 func fits(p nativeobj.Package, f nativeobj.Func, g callee, call nativeobj.Call) bool {
-	g.ok && call.Args.Len() == g.fn.Params.Len() && call.Dsts.Len() == g.fn.Results.Len() && !pinsArgument(f, g.fn, call) && !loopsOverCounted(p, f, g.fn)
+	g.ok && call.Args.Len() == g.fn.Params.Len() && call.Dsts.Len() == g.fn.Results.Len() && !loopsOverCounted(p, f, g.fn, call)
 }
 
 // inlineInto is funcs[i] with each call of a ready function replaced by
@@ -375,47 +375,27 @@ func written(g nativeobj.Func) []bool {
 	out
 }
 
-// loopsOverCounted says g loops and f keeps a counted reference in frame
-// memory: a slot that holds one (nativeplan.HoldsRC) and whose address f
-// takes. The reference plan (PlanRC) copies such a slot twice and drops
-// it at f's exits when a loop lands beside it, where a call left it as
-// it was (sc2's task body: 35.5M -> 37.0M instructions, two more dups
-// and four more drops a task). The rule stands until the plan treats an
+// loopsOverCounted says g loops and the call passes it a pointer to a
+// slot of f that holds a counted reference (nativeplan.HoldsRC). The
+// reference plan (PlanRC) copies such a slot twice and drops it at f's
+// exits when the loop lands beside it, where a call left it as it was
+// (sc2's task body: 35.5M -> 37.0M instructions, two more dups and four
+// more drops a task). A counted slot that is only loaded and stored
+// around the loop is promotion's (genb's pick into main: 94.1M with the
+// slot left, 80.8M inlined). The rule stands until the plan treats an
 // inlined loop as it treats a call; its law (InlineKeepsCountedFrames)
 // goes with it.
-func loopsOverCounted(p nativeobj.Package, f nativeobj.Func, g nativeobj.Func) bool {
+func loopsOverCounted(p nativeobj.Package, f nativeobj.Func, g nativeobj.Func, call nativeobj.Call) bool {
 	if !loops(g) {
 		return false
 	}
-	for s in nativeobj.AddressTaken(f) {
-		if nativeplan.HoldsRC(p, f.Slots[s]) {
-			return true
-		}
-	}
-	false
-}
-
-// pinsArgument says inlining call, a call of g made by f, would move a
-// parameter g holds in registers through a loop into a frame slot: g
-// loops, and an argument whose address f takes (a slot the front writes
-// through a pointer, which stays in memory) is passed for a parameter g
-// reads and whose address g never takes. The inlined loop would then read
-// the parameter from memory on every turn and keep the bounds checks its
-// register copy let go, which costs more than the call saves (genb's pick
-// into main: 105.1M -> 101.4M instead of the call's 22M; cap's spin into
-// run: 18.0M -> 21.0M). A body with no loop reads it once a call, which
-// the call's own moves cost anyway. The rule stands until the lowering
-// promotes such slots to registers; its law
-// (InlineKeepsRegisterParameters) goes with it.
-func pinsArgument(f nativeobj.Func, g nativeobj.Func, call nativeobj.Call) bool {
-	if !loops(g) {
-		return false
-	}
-	let pinned = nativeobj.AddressTaken(f)
-	let held = nativeobj.AddressTaken(g)
-	for s, a in call.Args {
-		if slices.Contains(pinned, a) && !slices.Contains(held, s) && reads(g, s) {
-			return true
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			if slices.Contains(call.Args, x.Dst) && nativeplan.HoldsRC(p, f.Slots[x.Of]) {
+				return true
+			}
+		case _:
 		}
 	}
 	false
@@ -438,15 +418,6 @@ func loops(g nativeobj.Func) bool {
 				return true
 			}
 		case _:
-		}
-	}
-	false
-}
-
-func reads(g nativeobj.Func, s int) bool {
-	for op in g.Ops {
-		if slices.Contains(nativeobj.OpUses(op), s) {
-			return true
 		}
 	}
 	false
@@ -1201,24 +1172,6 @@ law InlineCopiesCrossedResults(a int, b int, crossed bool) {
 	callsTo(q, "") == 0 && got == []int{wrap(b), wrap(a)}
 }
 
-// InlineKeepsRegisterParameters: F0 passes its slot 0 to F1, which reads
-// its parameter, in a loop or once: when F0 takes slot 0's address (a
-// slot held in frame memory) and F1 loops, the call stays, so F1 keeps its
-// parameter in registers; when F0 does not, F1 has no loop or never reads
-// the parameter, the call is inlined.
-law InlineKeepsRegisterParameters(pinned bool, read bool, loop bool) {
-	let step nativeobj.Op = if read { nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 0, B: 0} } else { nativeobj.Const{Dst: 1, V: 3} }
-	let back nativeobj.Op = if loop { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 0} } else { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 1} }
-	let ops1 = []nativeobj.Op{nativeobj.Label{Id: 0}, step, back, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{1}}}
-	let mut ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}}
-	if pinned {
-		ops0 = ops0.Append(nativeobj.AddrOf{Dst: 2, Of: 0})
-	}
-	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
-	let p = twoFuncs(ops0, 3, 0, 1, ops1, 2, 1, 1)
-	(callsTo(Inlined(p), "") == 1) == (pinned && read && loop)
-}
-
 // counted is p with a string type (1) beside its int (0) and slot s of
 // function j of that type.
 func counted(p nativeobj.Package, j int, s int) nativeobj.Package {
@@ -1289,27 +1242,30 @@ law InlineLeavesMergedCountedResults(isString bool, two bool) {
 	(callsTo(Inlined(p), "") == 1) == (isString && two)
 }
 
-// InlineKeepsCountedFrames: F0 zeroes its slot 2 and calls F1, which
-// loops or not; when slot 2 holds a counted reference (a string) whose
-// address F0 takes and F1 loops, the call stays; otherwise it is inlined.
-law InlineKeepsCountedFrames(taken bool, isString bool, loop bool) {
+// InlineKeepsCountedFrames: F0 zeroes its slot 2, may take its address,
+// and calls F1, which loops or not, with that pointer or with slot 0;
+// when slot 2 holds a counted reference (a string), F1 gets the pointer
+// to it and loops, the call stays; otherwise it is inlined.
+law InlineKeepsCountedFrames(taken bool, passed bool, isString bool, loop bool) {
 	let mut ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{Dst: 2}}
 	if taken {
 		ops0 = ops0.Append(nativeobj.AddrOf{Dst: 3, Of: 2})
 	}
-	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
+	let arg = if taken && passed { 3 } else { 0 }
+	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{arg}}, nativeobj.Return{Vals: []int{1}}})
 	let p0 = twoFuncs(ops0, 4, 0, 1, loopOrNot(loop), 2, 1, 1)
 	let p = if isString { counted(p0, 0, 2) } else { p0 }
-	(callsTo(Inlined(p), "") == 1) == (taken && isString && loop)
+	(callsTo(Inlined(p), "") == 1) == (taken && passed && isString && loop)
 }
 
 // InlineFallsBackToTheWrittenBody: F0 keeps a string in frame memory and
-// calls F1, which calls F2, which loops when loop. F2 is inlined into F1;
+// passes a pointer to it to F1, which passes it on to F2, which loops
+// when loop. F2 is inlined into F1;
 // when that brings a loop, F0 takes F1 as written: its call of F2 stays
 // and the call of F1 goes; without a loop F0 holds no call at all. Either
 // way F0 returns what it did.
 law InlineFallsBackToTheWrittenBody(loop bool) {
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{Dst: 2}, nativeobj.AddrOf{Dst: 3, Of: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{Dst: 2}, nativeobj.AddrOf{Dst: 3, Of: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{3}}, nativeobj.Return{Vals: []int{1}}}
 	let ops1 = []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F2", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
 	let p0 = twoFuncs(ops0, 4, 0, 1, ops1, 2, 1, 1)
 	let p1 = nativeobj.Package{..p0, Funcs: p0.Funcs.Append(lawFuncOf(2, loopOrNot(loop), 1, 1, 2))}
