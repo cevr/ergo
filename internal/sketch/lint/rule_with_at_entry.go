@@ -130,7 +130,8 @@ func testFile(f *syntax.File) bool {
 	// A function belongs to the helper type it is declared on; else it is
 	// a helper of its own, which must be unexported.
 	for _, fn := range funcs {
-		if t := helperOwner(fn); t != "" && helpers[t] != nil {
+		// helperOwner's empty answer names no helper, so its lookup is nil.
+		if t := helperOwner(fn); helpers[t] != nil {
 			helpers[t] = append(helpers[t], fn)
 			continue
 		}
