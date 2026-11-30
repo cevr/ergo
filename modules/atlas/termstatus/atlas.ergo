@@ -226,7 +226,7 @@ law AWaitOnTheOwnerIsBlocked(id string, prompt string, other string) {
 		isBlockedOn(OfRun(thread, unitrun.RunHeld{Run: thread, Hold: lawHold(), Next: "check"}, []memory.AsyncQuestion{}), Permission) &&
 		isBlockedOn(OfPlan("p", loop.LoopHeld{Hold: lawHold(), Next: "land"}, []string{}, 0, 2, []memory.AsyncQuestion{}), Permission) &&
 		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}, []memory.AsyncQuestion{}).State == Done &&
-		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitBlocked{Refusal: "no"}}, []memory.AsyncQuestion{}).State == Failed
+		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitBlocked{"no"}}, []memory.AsyncQuestion{}).State == Failed
 }
 
 // AnAnsweredWaitWorksAtOnce: work the worker takes up is working before its act ends when it was blocked on the owner's question and the question is answered, or when nothing was shown for it yet; it changes nothing while it is working already, while the owner's question is still open on one of its runs, or while a hold or a refusal blocks it.

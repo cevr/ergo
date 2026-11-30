@@ -131,7 +131,7 @@ func OpenWatchedDesk(store memory.Store, nowMs int64, w Watcher) Desk fails memo
 		case memory.NoticeRecord, memory.SteerRecord, memory.DeskClockRecord:
 		}
 	}
-	let d = deskOf(option.Some[memory.Store]{Value: store}, holds, held, seq, w)
+	let d = deskOf(option.Some[memory.Store]{store}, holds, held, seq, w)
 	for _, id in HeldIDs(d) {
 		match held.Get(id) {
 		case option.Some[deskEntry] as e:
@@ -646,12 +646,12 @@ law HoldIsToldBeforeItsEnd(seed int) {
 	}
 	let first = HeldIDs(d)
 	if first.Len() > 0 {
-		SteerStart(d, first[0], SteerCancel{By: "owner"}) catch {
+		SteerStart(d, first[0], SteerCancel{"owner"}) catch {
 		case NotHeld:
 			return false
 		}
 	}
-	let _ = AdmitEnded(d, AdmitRate{PerEvent: 2}, now+int64(10000000))
+	let _ = AdmitEnded(d, AdmitRate{2}, now+int64(10000000))
 	let told = ToldOf(tally)
 	let still = HeldIDs(d)
 	let mut j = 0

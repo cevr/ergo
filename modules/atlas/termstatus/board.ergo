@@ -163,7 +163,7 @@ law AHeldStartIsShownAndCleared(start string) {
 	let r = refusal.Refusal{StartID: id, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", Given: "", Reason: "rejected", Evidence: ev}
 	let _ = refusal.Answer(desk, r, int64(1000))
 	let held = Written(t) == Status(Set{OfHeld(r)})
-	refusal.SteerStart(desk, id, refusal.SteerCancel{By: "owner"}) catch {
+	refusal.SteerStart(desk, id, refusal.SteerCancel{"owner"}) catch {
 	case refusal.NotHeld:
 		return false
 	}
