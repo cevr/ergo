@@ -55,7 +55,8 @@ type interp struct {
 	// it when another task runs.
 	taskState
 	// sched runs the tasks of the obligation being evaluated (sched.go);
-	// bodies counts the case bodies run, for each one's schedule seed.
+	// bodies counts the case bodies the obligation in progress ran, for
+	// each one's schedule seed (begin restarts it).
 	sched  *scheduler
 	bodies int
 	// host is the simulated process of a RunMain run (process.go), nil
@@ -353,9 +354,12 @@ func (in *interp) casesBudget(count int) {
 }
 
 // begin gives the obligation that starts now the whole budget, of one
-// case until its plan says how many it runs (casesBudget).
+// case until its plan says how many it runs (casesBudget), and numbers
+// its cases from one: a case's schedule seed is the run's seed, the
+// obligation's name and the case's number (scheduleSeed), whatever ran
+// before it.
 func (in *interp) begin() {
-	in.stepsAt, in.bytesAt, in.perCase = in.steps, in.bytes, 0
+	in.stepsAt, in.bytesAt, in.perCase, in.bodies = in.steps, in.bytes, 0, 0
 	in.stepsEnd = in.stepsAt + in.budget.Steps
 }
 

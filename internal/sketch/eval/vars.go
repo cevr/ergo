@@ -181,6 +181,17 @@ func (t *varTable) snapshot() *varTable {
 	return s
 }
 
+// capture is the table of a function literal made over t: snapshot's
+// slots, the captured variables shared with t, but not held itself. A
+// literal's body binds only its own locals, which no other table holds
+// until a literal made in the body, or a call made while another runs,
+// snapshots this one; until then its calls rebind them in place.
+func (t *varTable) capture() *varTable {
+	s := t.snapshot()
+	s.held = false
+	return s
+}
+
 // each calls f with every variable and its slot.
 func (t *varTable) each(f func(v *check.Var, s *slot)) {
 	for i := range t.n {

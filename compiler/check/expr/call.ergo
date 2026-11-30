@@ -1181,7 +1181,7 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		if hasBadNode(k, *t, tx, uint8(1)) {
 			option.None
 		} else {
-			let r = types.Resolve(s, envOf(*s, k, *t), tx)
+			let r = types.Literal(s, envOf(*s, k, *t), tx)
 			if valid(*s, r) {
 				some(r)
 			} else {
