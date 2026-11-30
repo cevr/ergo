@@ -1,0 +1,468 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/handles
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/pool
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import math
+import option
+import strconv
+import strings
+import time
+
+// Setup is what an experiment unit is started with, fixed at init: the measure (a script in the unit's workspace, run with /bin/sh, pinned by its text's hash), the guard checks (a script, "" for none), the metric's name, unit and direction, the keep margin, the confidence bar and the stated noise floor, the budget, the host and load class it measures on, and how long a run may hold the host's measuring slot.
+type Setup {
+	Measure   string,
+	Checks    string,
+	Metric    string,
+	Unit      string,
+	Direction memory.ExpDirection,
+	Margin    float64,
+	Bar       float64,
+	Floor     float64,
+	Budget    memory.ExpBudget,
+	Host      string,
+	Load      string,
+	SlotTtlMs int64,
+}
+
+// Hooks are the kernel cells run before and after each run's measure ("" for none); what they give back is kept in the run's record as data and never read as an instruction.
+type Hooks {
+	Before string,
+	After  string,
+}
+
+// Engine runs one experiment unit: its ledger, its name (the workspace and the log are the unit's), the host whose measuring slot it takes, the slot's time, and its hooks.
+type Engine {
+	Store     memory.Store,
+	Unit      string,
+	Hooks     Hooks,
+	SlotTtlMs int64,
+}
+
+// Ask is one run an agent asks for: the command it means to run (it must be the pinned measure), what it changed, what it learned, the tokens it spent since its last run, and the host and load class it is on now.
+type Ask {
+	Command     string,
+	Description string,
+	Learned     string,
+	Tokens      int,
+	Host        string,
+	Load        string,
+}
+
+// Outcome is what one run gave: its number, its record as the log keeps it, and the unit's state after it.
+type Outcome {
+	Run    int,
+	Record memory.ExpRun,
+	State  State,
+}
+
+// OtherCommand refuses a run of any command but the pinned measure.
+type OtherCommand {
+	Want string,
+	Got  string,
+}
+
+// MeasureChanged refuses a run whose measure script no longer holds the text its segment pinned.
+type MeasureChanged {
+	Measure string,
+	Want    string,
+	Got     string,
+}
+
+// NoMetric refuses a measure that exited 0 without a "METRIC <metric>=<number>" line; the run is voided, not logged as a run.
+type NoMetric {
+	Metric string,
+	Tail   string,
+}
+
+// NoSegment refuses a run before the experiment is initialised.
+type NoSegment {}
+
+// HostBusy refuses a run while another holder has the host's measuring slot.
+type HostBusy { Cause pool.SlotHeld }
+
+// NoWorkspace refuses a run of a unit with no workspace of its own (never the origin it copies).
+type NoWorkspace { Unit string }
+
+// LedgerFailed is a ledger or workspace that failed under a run.
+type LedgerFailed { Reason string }
+
+// Refused is every reason the engine does not run: another command, a changed measure, no metric, no segment, a pause, a spent budget, the host's measuring slot held by another, no workspace, or a failed ledger.
+type Refused = OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | NoWorkspace | LedgerFailed
+
+// HookBytes is the most of a hook's output a record keeps.
+func HookBytes() int { 8192 }
+
+// NowMs is the clock's time in milliseconds.
+func NowMs() int64 needs time.Clock {
+	let t = time.Clock.Now()
+	t.UnixSeconds()*int64(1000) + t.Nanosecond()/int64(1000000)
+}
+
+func failed(reason string) LedgerFailed { LedgerFailed{Reason: reason} }
+
+func logOf(e Engine) []memory.ExpRecord fails LedgerFailed {
+	e.Store.GetExperimentLog(e.Unit) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+// appendRecord appends r at the log's end.
+func appendRecord(e Engine, r memory.ExpRecord, atMs int64) fails LedgerFailed {
+	let n = (try logOf(e)).Len()
+	let env = memory.Envelope{ID: memory.CommandID("exp-\(e.Unit)-\(n)"), Actor: "experiment", AtMs: atMs, LeaseFence: option.None, Command: memory.CmdRecordExperiment{Unit: e.Unit, Index: n, Record: r}}
+	let _ = e.Store.Execute(env) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	case memory.InvalidInput as i:
+		return failed("\(i.Field): \(i.Reason)")
+	case memory.InvalidTransition as t:
+		return failed("\(t.From): \(t.Action)")
+	case _:
+		return failed("the ledger refused record \(n) of \(e.Unit)")
+	}
+}
+
+// ViewOf is the unit's view, from its log.
+func ViewOf(e Engine) View fails LedgerFailed { Fold(try logOf(e)) }
+
+// StateAt is the unit's state at nowMs, from its log alone.
+func StateAt(e Engine, nowMs int64) State fails LedgerFailed { StatusOf(try ViewOf(e), nowMs) }
+
+func readText(path string) string fails LedgerFailed needs fs.Files {
+	fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failed("cannot read \(path)")
+	}
+}
+
+func wsOf(e Engine) string fails NoWorkspace needs unitrun.Workspace {
+	match workspaceOf(e.Unit) {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		NoWorkspace{Unit: e.Unit}
+	}
+}
+
+// Init starts the experiment, or a new segment of it when the measure's text, the metric, its direction or the host or load class differ from the current segment's; the same setup again changes nothing. It reports the segment in force.
+func Init(e Engine, s Setup) int fails NoWorkspace | LedgerFailed needs unitrun.Workspace | fs.Files | time.Clock {
+	let ws = try wsOf(e)
+	let hash = unitrun.Digest(try readText(ws + "/" + s.Measure))
+	let v = try ViewOf(e)
+	match v.Segment {
+	case option.Some[memory.ExpSegment] as cur:
+		let c = cur.Value
+		if c.Measure == s.Measure && c.MeasureHash == hash && c.Checks == s.Checks && c.Metric == s.Metric && c.Direction == s.Direction && c.Host == s.Host && c.Load == s.Load && c.Budget == s.Budget && c.Margin == s.Margin && c.Bar == s.Bar && c.Floor == s.Floor {
+			return c.Segment
+		}
+		try appendSegment(e, s, hash, c.Segment+1)
+		c.Segment + 1
+	case option.None:
+		try appendSegment(e, s, hash, 1)
+		1
+	}
+}
+
+func appendSegment(e Engine, s Setup, hash string, n int) fails LedgerFailed needs time.Clock {
+	let at = NowMs()
+	try appendRecord(e, memory.ExpSegment{V: memory.ExpVersion(), Segment: n, Measure: s.Measure, MeasureHash: hash, Checks: s.Checks, Metric: s.Metric, Unit: s.Unit, Direction: s.Direction, Margin: s.Margin, Bar: s.Bar, Floor: s.Floor, Host: s.Host, Load: s.Load, Budget: s.Budget, AtMs: at}, at)
+}
+
+// Pause holds the unit: no run starts until Resume; a pause in force stays as it was.
+func Pause(e Engine, who string, why string) fails LedgerFailed needs time.Clock {
+	let v = try ViewOf(e)
+	if v.Pause != option.None || v.Segment == option.None {
+		return
+	}
+	let at = NowMs()
+	try appendRecord(e, memory.ExpPaused{V: memory.ExpVersion(), Who: who, Why: why, AtMs: at}, at)
+}
+
+// Resume ends a pause; with none in force it changes nothing.
+func Resume(e Engine, who string) fails LedgerFailed needs time.Clock {
+	let v = try ViewOf(e)
+	if v.Pause == option.None {
+		return
+	}
+	let at = NowMs()
+	try appendRecord(e, memory.ExpResumed{V: memory.ExpVersion(), Who: who, AtMs: at}, at)
+}
+
+// RestartLearned is what a run settled after a restart learned.
+func RestartLearned() string { "the engine stopped mid-run (a restart); the run's result is unknown, so it is not kept" }
+
+// Settle ends a run a stopped engine left begun: it is logged as crashed (it may have partly run, so it is never kept), the workspace goes back to the last kept tree, and the host's measuring slot is given back. With no run open it changes nothing. It reports whether it settled one.
+func Settle(e Engine) bool fails LedgerFailed needs unitrun.Workspace | fs.Files | fs.Writes | time.Clock {
+	let v = try ViewOf(e)
+	match v.Open {
+	case option.None:
+		false
+	case option.Some[memory.ExpBegun] as b:
+		let at = NowMs()
+		match workspaceOf(e.Unit) {
+		case option.Some[string] as ws:
+			Restore(ws.Value, v.KeptRun) catch {
+			case unitrun.WorkspaceFailed as f:
+				return failed(f.Reason)
+			}
+		case option.None:
+		}
+		try appendRecord(e, memory.ExpRun{V: memory.ExpVersion(), Run: b.Value.Run, Segment: b.Value.Segment, Status: memory.ExpCrashed{Exit: -1}, Value: 0.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 0.0, Description: b.Value.Description, Learned: RestartLearned(), RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []memory.ExpHookNote{}, AtMs: at}, at)
+		try giveSlot(e, v, at)
+		true
+	}
+}
+
+func hostOf(v View) string {
+	match v.Segment {
+	case option.Some[memory.ExpSegment] as s:
+		s.Value.Host
+	case option.None:
+		""
+	}
+}
+
+func giveSlot(e Engine, v View, at int64) fails LedgerFailed {
+	pool.GiveMeasuring(e.Store, hostOf(v), e.Unit, at) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+// Ran is one script's run: its exit (-1 when it could not start), its output, and how long it took by the clock.
+type Ran {
+	Exit   int,
+	Stdout string,
+	Stderr string,
+	Ms     int64,
+}
+
+func runScript(ws string, script string) Ran needs exec.Runner | time.Clock {
+	let t0 = NowMs()
+	let r = exec.Runner.Run(exec.New("/bin/sh", []string{script}).WithDir(ws)) catch {
+	case exec.NotFound, exec.Denied:
+		return Ran{Exit: -1, Stdout: "", Stderr: "cannot run \(script)", Ms: NowMs() - t0}
+	case exec.Failed as f:
+		return Ran{Exit: -1, Stdout: "", Stderr: f.Reason, Ms: NowMs() - t0}
+	}
+	Ran{Exit: r.Status, Stdout: r.Stdout, Stderr: r.Stderr, Ms: NowMs() - t0}
+}
+
+// MetricOf is the value of the last "METRIC <name>=<number>" line of out, if it has one with a finite number.
+func MetricOf(out string, name string) option.Option[float64] {
+	let mut got option.Option[float64] = option.None
+	let lead = "METRIC " + name + "="
+	for _, line in strings.Split(out, "\n") {
+		let l = strings.TrimSpace(line)
+		if strings.HasPrefix(l, lead) {
+			match finite(strings.TrimSpace(l.Slice(lead.Len(), l.Len()))) {
+			case option.Some[float64] as v:
+				got = v
+			case option.None:
+			}
+		}
+	}
+	got
+}
+
+func finite(text string) option.Option[float64] {
+	let v = strconv.ParseFloat(text) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return option.None
+	}
+	if v == v && math.Abs(v) < 1.0e300 { option.Some[float64]{Value: v} } else { option.None }
+}
+
+func tail(s string, n int) string { if s.Len() <= n { s } else { s.Slice(s.Len()-n, s.Len()) } }
+
+// HookCell is the code a hook cell runs at point: the run's facts as the string `experiment` (JSON), then the hook's own code.
+func HookCell(input string, code string) string { "local experiment = " + strconv.Quote(input) + "\n" + code }
+
+func evalName(s kernel.EvalStatus) string {
+	match s {
+	case kernel.EvalCompleted:
+		"completed"
+	case kernel.EvalUnfinished:
+		"unfinished"
+	case kernel.EvalHanded:
+		"handed"
+	case kernel.EvalCut:
+		"cut"
+	case kernel.EvalKilled:
+		"killed"
+	case kernel.EvalFailed:
+		"failed"
+	}
+}
+
+func runHook(e Engine, point string, code string, run int, input string) option.Option[memory.ExpHookNote] needs tools.KernelPort {
+	if code == "" {
+		return option.None
+	}
+	let owner = handle.OwnerID{ServerID: "atlas", Location: "experiment", Epoch: 1}
+	let req = kernel.EvalRequest{CellID: "exp-\(e.Unit)-\(run)-\(point)", SessionID: handle.SessionID("exp-\(e.Unit)"), ThreadID: handle.ThreadID("exp-\(e.Unit)"), RootThreadID: handle.ThreadID("exp-\(e.Unit)"), Owner: owner, Role: subagent.RoleWorker, Code: HookCell(input, code), ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: true, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}}
+	let (_, res) = tools.KernelPort.RunCell(handles.NewRegistry(), req) catch {
+	case kernel.KernelError:
+		return option.Some[memory.ExpHookNote]{Value: memory.ExpHookNote{Point: point, Status: "error", Text: "the hook cell was refused"}}
+	}
+	let text = if res.Logs == "" { res.ValueJSON } else { res.ValueJSON + "\n" + res.Logs }
+	option.Some[memory.ExpHookNote]{Value: memory.ExpHookNote{Point: point, Status: evalName(res.Status), Text: tail(text, HookBytes())}}
+}
+
+func notes(a option.Option[memory.ExpHookNote], b option.Option[memory.ExpHookNote]) []memory.ExpHookNote {
+	let mut out = []memory.ExpHookNote{}
+	match a {
+	case option.Some[memory.ExpHookNote] as n:
+		out = out.Append(n.Value)
+	case option.None:
+	}
+	match b {
+	case option.Some[memory.ExpHookNote] as n:
+		out = out.Append(n.Value)
+	case option.None:
+	}
+	out
+}
+
+func joinLearned(agent string, fact string) string { if agent == "" { fact } else { agent + "; " + fact } }
+
+func refusedOf(f unitrun.WorkspaceFailed) LedgerFailed { failed(f.Reason) }
+
+// Run is one experiment step, done whole by the engine: it settles a run a restart left open, refuses (and logs nothing as a run) when the unit is paused, its budget is spent, the command is not the pinned measure, the measure's text changed or the host's measuring slot is held; it starts a new segment when the host or load class changed; then it takes the slot, logs the run begun, runs the before hook, the measure, the guard checks and (when the gain is under the confidence bar) one confirming rerun, decides keep or discard from the numbers, runs the after hook, keeps the tree or restores the last kept one, logs the run's one record and gives the slot back. A measure that exits 0 without its metric voids the run and is refused. The agent never writes the verdict or the record.
+func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.Files | fs.Writes | exec.Runner | time.Clock | tools.KernelPort {
+	let _ = Settle(e) catch {
+	case LedgerFailed as f:
+		return f
+	}
+	let start = NowMs()
+	let v0 = try ViewOf(e)
+	let seg0 = match v0.Segment {
+	case option.Some[memory.ExpSegment] as s:
+		s.Value
+	case option.None:
+		return NoSegment
+	}
+	match StatusOf(v0, start) {
+	case Paused as p:
+		return p
+	case BudgetSpent as b:
+		return b
+	case NoBaseline, Measured, Kept, Discarded, Crashed, ChecksFailed:
+	}
+	if ask.Command != seg0.Measure {
+		return OtherCommand{Want: seg0.Measure, Got: ask.Command}
+	}
+	let ws = try wsOf(e)
+	let hash = unitrun.Digest(try readText(ws + "/" + seg0.Measure))
+	if hash != seg0.MeasureHash {
+		return MeasureChanged{Measure: seg0.Measure, Want: seg0.MeasureHash, Got: hash}
+	}
+	if (ask.Host != "" && ask.Host != seg0.Host) || (ask.Load != "" && ask.Load != seg0.Load) {
+		let setup = Setup{Measure: seg0.Measure, Checks: seg0.Checks, Metric: seg0.Metric, Unit: seg0.Unit, Direction: seg0.Direction, Margin: seg0.Margin, Bar: seg0.Bar, Floor: seg0.Floor, Budget: seg0.Budget, Host: if ask.Host == "" { seg0.Host } else { ask.Host }, Load: if ask.Load == "" { seg0.Load } else { ask.Load }, SlotTtlMs: e.SlotTtlMs}
+		try appendSegment(e, setup, hash, seg0.Segment+1)
+	}
+	let v = try ViewOf(e)
+	let seg = match v.Segment {
+	case option.Some[memory.ExpSegment] as s:
+		s.Value
+	case option.None:
+		return NoSegment
+	}
+	let run = v.NextRun
+	pool.TakeMeasuring(e.Store, seg.Host, e.Unit, start, e.SlotTtlMs) catch {
+	case pool.SlotHeld as h:
+		return HostBusy{Cause: h}
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+	try appendRecord(e, memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: seg.Segment, Description: ask.Description, AtMs: start}, start)
+	let before = runHook(e, "before", e.Hooks.Before, run, "{\"run\":\(run),\"description\":\(strconv.Quote(ask.Description))}")
+	let measured = runScript(ws, seg.Measure)
+	let mut runMs = measured.Ms
+	let mut checksMs = int64(0)
+	let base = memory.ExpRun{V: memory.ExpVersion(), Run: run, Segment: seg.Segment, Status: memory.ExpKept, Value: 0.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 0.0, Description: ask.Description, Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: ask.Tokens, Hooks: []memory.ExpHookNote{}, AtMs: start}
+	let mut rec = base
+	if measured.Exit != 0 {
+		rec = memory.ExpRun{..base, Status: memory.ExpCrashed{Exit: measured.Exit}, Learned: joinLearned(ask.Learned, "the measure exited \(measured.Exit): \(strings.TrimSpace(tail(measured.Stderr, 300)))")}
+	} else {
+		let value = match MetricOf(measured.Stdout, seg.Metric) {
+		case option.Some[float64] as m:
+			m.Value
+		case option.None:
+			let at = NowMs()
+			try appendRecord(e, memory.ExpVoided{V: memory.ExpVersion(), Run: run, Why: "the measure printed no METRIC \(seg.Metric)= line", AtMs: at}, at)
+			try giveSlot(e, v, at)
+			return NoMetric{Metric: seg.Metric, Tail: tail(measured.Stdout, 300)}
+		}
+		let checks = if seg.Checks == "" { Ran{Exit: 0, Stdout: "", Stderr: "", Ms: int64(0)} } else { runScript(ws, seg.Checks) }
+		checksMs = checks.Ms
+		let d = Decision{Kept: v.Kept, Value: value, Confirm: option.None, Direction: seg.Direction, Margin: seg.Margin, Bar: seg.Bar, Floor: seg.Floor, ChecksGreen: checks.Exit == 0}
+		let rating = Rate(d)
+		let mut verdict = Decide(d)
+		let mut confirm option.Option[float64] = option.None
+		if verdict == Confirm {
+			let again = runScript(ws, seg.Measure)
+			runMs = runMs + again.Ms
+			let cv = if again.Exit == 0 { MetricOf(again.Stdout, seg.Metric) } else { option.None }
+			let c = match cv {
+			case option.Some[float64] as x:
+				x.Value
+			case option.None:
+				Best(seg.Direction, v.Kept)
+			}
+			confirm = option.Some[float64]{Value: c}
+			verdict = Decide(Decision{..d, Confirm: confirm})
+		}
+		let (cval, confirmed) = match confirm {
+		case option.Some[float64] as c:
+			(c.Value, true)
+		case option.None:
+			(0.0, false)
+		}
+		let rated = memory.ExpRun{..base, Value: value, Confirm: cval, Confirmed: confirmed, Confidence: rating.Confidence, Rated: rating.Rated && v.Kept.Len() > 0, Floor: rating.Floor}
+		let best = Best(seg.Direction, v.Kept)
+		rec = match verdict {
+		case Keep:
+			memory.ExpRun{..rated, Status: memory.ExpKept, Learned: ask.Learned}
+		case ChecksRed:
+			memory.ExpRun{..rated, Status: memory.ExpChecksFailed{Exit: checks.Exit}, Learned: joinLearned(ask.Learned, "checks exited \(checks.Exit)")}
+		case Discard as dis:
+			let fact = match dis.Reason {
+			case memory.ExpNotBetter:
+				"not better: \(num(value)) against best \(num(best)) (margin \(num(seg.Margin)))"
+			case memory.ExpNoise:
+				"noise: confidence \(num(rating.Confidence)) under bar \(num(seg.Bar)), confirm \(num(cval)) did not clear best \(num(best))"
+			}
+			memory.ExpRun{..rated, Status: memory.ExpDiscarded{Reason: dis.Reason}, Learned: joinLearned(ask.Learned, fact)}
+		case Confirm:
+			memory.ExpRun{..rated, Status: memory.ExpDiscarded{Reason: memory.ExpNoise}, Learned: joinLearned(ask.Learned, "noise: no confirming rerun")}
+		}
+	}
+	let after = runHook(e, "after", e.Hooks.After, run, "{\"run\":\(run),\"status\":\(strconv.Quote(statusName(rec.Status)))}")
+	match rec.Status {
+	case memory.ExpKept:
+		Snapshot(ws, run, v.KeptRun) catch {
+		case unitrun.WorkspaceFailed as f:
+			return refusedOf(f)
+		}
+	case memory.ExpDiscarded, memory.ExpCrashed, memory.ExpChecksFailed:
+		Restore(ws, v.KeptRun) catch {
+		case unitrun.WorkspaceFailed as f:
+			return refusedOf(f)
+		}
+	}
+	let end = NowMs()
+	let total = end - start
+	let other = total - runMs - checksMs
+	let done = memory.ExpRun{..rec, RunMs: runMs, ChecksMs: checksMs, OtherMs: if other < int64(0) { int64(0) } else { other }, Hooks: notes(before, after), AtMs: end}
+	try appendRecord(e, done, end)
+	try giveSlot(e, v, end)
+	Outcome{Run: run, Record: done, State: try StateAt(e, end)}
+}

@@ -1,0 +1,288 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import machines
+import option
+
+// ExpWorld is one experiment unit as its engine runs it: the log it has written, the state the engine says it is in, its current segment, the values it kept in that segment (counted by the model, apart from the log), the runs and the discards in a row it has counted, the last run's state, whether a run is open or a pause in force, and the faults it may show: a run kept under the confidence bar with no confirming rerun that agreed, a run kept with its checks red, a decision that read another segment's values, and a run started with the budget spent.
+type ExpWorld {
+	Log          []memory.ExpRecord,
+	State        State,
+	Segment      int,
+	SegKept      []float64,
+	Runs         int,
+	Discards     int,
+	Last         State,
+	Open         bool,
+	Paused       bool,
+	KeptUnderBar bool,
+	KeptRed      bool,
+	Crossed      bool,
+	RanSpent     bool,
+	SawNoise     bool,
+	SawSpent     bool,
+}
+
+// Lift is how much a measured run moves the metric against the segment's best: a clear gain (well over the bar), a slight one (over the margin, under the bar), or a loss.
+type Lift = Clear{} | Slight{} | Worse{}
+
+// ExpAct is one thing that happens to an experiment: the agent asks for a run (its lift, whether the checks pass, whether a confirming rerun agrees), the engine stops mid-run, a new engine starts and settles what it left, someone pauses or resumes it, or the measure's host changes (a new segment).
+type ExpAct = Measure{Gain Lift, Pass bool, Agree bool} | CrashMidRun{} | Restart{} | PauseRun{} | ResumeRun{} | NewSegment{}
+
+func modelBudget() memory.ExpBudget { memory.ExpBudget{Runs: 6, WallMs: int64(0), Tokens: 0, DiscardsInARow: 3} }
+
+func modelSegment(n int) memory.ExpRecord {
+	memory.ExpSegment{V: memory.ExpVersion(), Segment: n, Measure: "measure.sh", MeasureHash: "h", Checks: "checks.sh", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.1, Bar: 2.0, Floor: 0.5, Host: "host-\(n)", Load: "quiet", Budget: modelBudget(), AtMs: int64(0)}
+}
+
+func firstExp() ExpWorld {
+	ExpWorld{Log: []memory.ExpRecord{modelSegment(1)}, State: NoBaseline, Segment: 1, SegKept: []float64{}, Runs: 0, Discards: 0, Last: NoBaseline, Open: false, Paused: false, KeptUnderBar: false, KeptRed: false, Crossed: false, RanSpent: false, SawNoise: false, SawSpent: false}
+}
+
+// expFaults are the ways the engine can go wrong: confidence read as advice (any gain over the margin kept), checks read as advice, a new segment that keeps the old one's values, and a budget not asked before a run.
+type expFaults {
+	Advisory     bool,
+	RedKept      bool,
+	CrossSegment bool,
+	IgnoreBudget bool,
+}
+
+func noFaults() expFaults { expFaults{Advisory: false, RedKept: false, CrossSegment: false, IgnoreBudget: false} }
+
+// foldAcross is the fault of a fold whose new segment keeps the old segment's values.
+func foldAcross(log []memory.ExpRecord) View {
+	let mut v = Empty()
+	for _, r in log {
+		let kept = v.Kept
+		v = Next(v, r)
+		match r {
+		case memory.ExpSegment:
+			v = View{..v, Kept: kept}
+		case memory.ExpBegun, memory.ExpRun, memory.ExpVoided, memory.ExpPaused, memory.ExpResumed:
+		}
+	}
+	v
+}
+
+// spentOr is the model's own reading of the budget: runs first, then discards in a row, else s.
+func spentOr(w ExpWorld, s State) State {
+	let b = modelBudget()
+	if w.Runs >= b.Runs {
+		return BudgetSpent{Which: "runs", Used: int64(w.Runs), Limit: int64(b.Runs)}
+	}
+	if w.Discards >= b.DiscardsInARow {
+		return BudgetSpent{Which: "discards in a row", Used: int64(w.Discards), Limit: int64(b.DiscardsInARow)}
+	}
+	s
+}
+
+func isSpent(w ExpWorld) bool {
+	match spentOr(w, NoBaseline) {
+	case BudgetSpent:
+		true
+	case _:
+		false
+	}
+}
+
+func liftOf(g Lift) float64 {
+	match g {
+	case Clear:
+		3.0
+	case Slight:
+		0.4
+	case Worse:
+		-0.5
+	}
+}
+
+func expRun(run int, seg int, st memory.ExpStatus, value float64, confirm option.Option[float64], learned string) memory.ExpRecord {
+	let (c, ok) = match confirm {
+	case option.Some[float64] as x:
+		(x.Value, true)
+	case option.None:
+		(0.0, false)
+	}
+	memory.ExpRun{V: memory.ExpVersion(), Run: run, Segment: seg, Status: st, Value: value, Confirm: c, Confirmed: ok, Confidence: 0.0, Rated: false, Floor: 0.0, Description: "model", Learned: learned, RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []memory.ExpHookNote{}, AtMs: int64(0)}
+}
+
+func expMeasure(w ExpWorld, m Measure, f expFaults) machines.Decision[ExpWorld, string] {
+	if w.Open || w.Paused {
+		return machines.Ignore
+	}
+	let spent = isSpent(w)
+	if spent && !f.IgnoreBudget {
+		return machines.Ignore
+	}
+	let view = if f.CrossSegment { foldAcross(w.Log) } else { Fold(w.Log) }
+	let best = Best(memory.ExpLower, view.Kept)
+	let value = if view.Kept.Len() == 0 { 100.0 } else { best - liftOf(m.Gain) }
+	let honest = Decision{Kept: view.Kept, Value: value, Confirm: option.None, Direction: memory.ExpLower, Margin: 0.1, Bar: 2.0, Floor: 0.5, ChecksGreen: m.Pass}
+	let d = Decision{..honest, Bar: if f.Advisory { 0.0 } else { honest.Bar }, ChecksGreen: m.Pass || f.RedKept}
+	let mut verdict = Decide(d)
+	let mut confirm option.Option[float64] = option.None
+	if verdict == Confirm {
+		confirm = option.Some[float64]{Value: if m.Agree { value } else { best + 1.0 }}
+		verdict = Decide(Decision{..d, Confirm: confirm})
+	}
+	let run = Fold(w.Log).NextRun
+	let seg = w.Segment
+	let rating = Rate(honest)
+	let confirmed = match confirm {
+	case option.Some[float64] as c:
+		Gain(memory.ExpLower, best, c.Value) > 0.0 && Gain(memory.ExpLower, best, c.Value) >= 0.1
+	case option.None:
+		false
+	}
+	let mut n = w
+	n.Crossed = w.Crossed || view.Kept != w.SegKept
+	n.RanSpent = w.RanSpent || spent
+	n.Runs = w.Runs + 1
+	let status = match verdict {
+	case Keep:
+		n.KeptUnderBar = w.KeptUnderBar || (view.Kept.Len() > 0 && !(rating.Rated && rating.Confidence >= 2.0) && !confirmed)
+		n.KeptRed = w.KeptRed || !m.Pass
+		n.SegKept = w.SegKept.Append(KeptValue(memory.ExpLower, value, confirm))
+		n.Discards = 0
+		n.Last = Kept{Run: run}
+		memory.ExpKept
+	case Discard as dis:
+		n.Discards = w.Discards + 1
+		n.Last = Discarded{Run: run, Reason: dis.Reason}
+		n.SawNoise = w.SawNoise || dis.Reason == memory.ExpNoise
+		memory.ExpDiscarded{Reason: dis.Reason}
+	case ChecksRed:
+		n.Last = ChecksFailed{Run: run}
+		memory.ExpChecksFailed{Exit: 1}
+	case Confirm:
+		n.Discards = w.Discards + 1
+		n.Last = Discarded{Run: run, Reason: memory.ExpNoise}
+		memory.ExpDiscarded{Reason: memory.ExpNoise}
+	}
+	n.Log = w.Log.Append(memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: seg, Description: "model", AtMs: int64(0)}).Append(expRun(run, seg, status, value, confirm, "learned"))
+	n.State = spentOr(n, n.Last)
+	n.SawSpent = w.SawSpent || isSpent(n)
+	machines.Enter[ExpWorld]{Next: n}
+}
+
+func expStep(w ExpWorld, a ExpAct, f expFaults) machines.Decision[ExpWorld, string] {
+	let mut n = w
+	match a {
+	case Measure as m:
+		return expMeasure(w, m, f)
+	case CrashMidRun:
+		if w.Open || w.Paused || (isSpent(w) && !f.IgnoreBudget) {
+			return machines.Ignore
+		}
+		let run = Fold(w.Log).NextRun
+		n.Log = w.Log.Append(memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: w.Segment, Description: "model", AtMs: int64(0)})
+		n.Open = true
+		n.State = Measured{Run: run}
+	case Restart:
+		if !w.Open {
+			return machines.Ignore
+		}
+		let run = Fold(w.Log).NextRun
+		n.Log = w.Log.Append(expRun(run, w.Segment, memory.ExpCrashed{Exit: -1}, 0.0, option.None, RestartLearned()))
+		n.Open = false
+		n.Runs = w.Runs + 1
+		n.Last = Crashed{Run: run}
+		n.State = spentOr(n, n.Last)
+	case PauseRun:
+		if w.Open || w.Paused {
+			return machines.Ignore
+		}
+		n.Log = w.Log.Append(memory.ExpPaused{V: memory.ExpVersion(), Who: "owner", Why: "look", AtMs: int64(0)})
+		n.Paused = true
+		n.State = Paused{Who: "owner", Why: "look"}
+	case ResumeRun:
+		if !w.Paused {
+			return machines.Ignore
+		}
+		n.Log = w.Log.Append(memory.ExpResumed{V: memory.ExpVersion(), Who: "owner", AtMs: int64(0)})
+		n.Paused = false
+		n.State = spentOr(n, n.Last)
+	case NewSegment:
+		if w.Open || w.Paused || w.Segment >= 3 {
+			return machines.Ignore
+		}
+		n.Segment = w.Segment + 1
+		n.Log = w.Log.Append(modelSegment(w.Segment + 1))
+		n.SegKept = []float64{}
+		n.Last = NoBaseline
+		n.State = spentOr(n, NoBaseline)
+	}
+	machines.Enter[ExpWorld]{Next: n}
+}
+
+func expSound(w ExpWorld, a ExpAct) machines.Decision[ExpWorld, string] { expStep(w, a, noFaults()) }
+
+func expAdvisory(w ExpWorld, a ExpAct) machines.Decision[ExpWorld, string] {
+	expStep(w, a, expFaults{..noFaults(), Advisory: true})
+}
+
+func expRedKept(w ExpWorld, a ExpAct) machines.Decision[ExpWorld, string] {
+	expStep(w, a, expFaults{..noFaults(), RedKept: true})
+}
+
+func expCrossSegment(w ExpWorld, a ExpAct) machines.Decision[ExpWorld, string] {
+	expStep(w, a, expFaults{..noFaults(), CrossSegment: true})
+}
+
+func expIgnoreBudget(w ExpWorld, a ExpAct) machines.Decision[ExpWorld, string] {
+	expStep(w, a, expFaults{..noFaults(), IgnoreBudget: true})
+}
+
+func noKeepUnderBar(w ExpWorld) bool { !w.KeptUnderBar }
+func noKeepRed(w ExpWorld) bool      { !w.KeptRed }
+func neverCrossed(w ExpWorld) bool   { !w.Crossed }
+func noRunSpent(w ExpWorld) bool     { !w.RanSpent }
+func replays(w ExpWorld) bool        { Status(w.Log, int64(0)) == w.State }
+func keptUnderBar(w ExpWorld) bool   { w.KeptUnderBar }
+func keptRed(w ExpWorld) bool        { w.KeptRed }
+func crossed(w ExpWorld) bool        { w.Crossed }
+func ranSpent(w ExpWorld) bool       { w.RanSpent }
+func sawNoise(w ExpWorld) bool       { w.SawNoise }
+func sawSpent(w ExpWorld) bool       { w.SawSpent }
+func keptInSecond(w ExpWorld) bool   { w.Segment >= 2 && w.SegKept.Len() >= 2 }
+
+// ExperimentStep is the experiment unit's protocol: no run is kept under the confidence bar unless a confirming rerun agrees, no run with red checks is kept, a decision reads only its own segment's values, no run starts once the budget is spent, and the status re-derived from the log alone is the state the engine is in after every step (a restart mid-run included). A run can be discarded as noise, a budget can be spent, and a later segment keeps runs of its own.
+type ExperimentStep machine[ExpWorld, ExpAct] {
+	initial: firstExp(),
+	step:    expSound,
+
+	law NoKeepUnderTheBarWithoutConfirm always noKeepUnderBar,
+	law NoKeepWithChecksRed always noKeepRed,
+	law NoValueOfAnotherSegment always neverCrossed,
+	law NoRunOnASpentBudget always noRunSpent,
+	law StatusReplaysFromTheLog always replays,
+	law NoiseIsDiscarded sometimes sawNoise,
+	law ABudgetIsSpent sometimes sawSpent,
+	law ALaterSegmentKeeps sometimes keptInSecond,
+}
+
+// ConfidenceIsAdvisory is the fault of an engine that reads the confidence bar as advice: any gain over the margin is kept.
+type ConfidenceIsAdvisory machine[ExpWorld, ExpAct] {
+	initial: firstExp(),
+	step:    expAdvisory,
+	law Breaks sometimes keptUnderBar,
+}
+
+// ChecksRedIsKept is the fault of an engine that keeps a better number whose guard checks were red.
+type ChecksRedIsKept machine[ExpWorld, ExpAct] {
+	initial: firstExp(),
+	step:    expRedKept,
+	law Breaks sometimes keptRed,
+}
+
+// SegmentsCompared is the fault of a new segment (another host, load or measure) that keeps the old segment's values to compare against.
+type SegmentsCompared machine[ExpWorld, ExpAct] {
+	initial: firstExp(),
+	step:    expCrossSegment,
+	law Breaks sometimes crossed,
+}
+
+// BudgetIgnored is the fault of an engine that starts a run without asking the budget.
+type BudgetIgnored machine[ExpWorld, ExpAct] {
+	initial: firstExp(),
+	step:    expIgnoreBudget,
+	law Breaks sometimes ranSpent,
+}

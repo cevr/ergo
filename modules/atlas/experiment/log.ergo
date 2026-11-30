@@ -1,0 +1,256 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import option
+import strconv
+import strings
+
+// State is where an experiment unit stands: no baseline in its segment yet, a run measured and not yet decided (a restart here settles it as crashed), the last run kept, discarded with its reason, crashed, or red on its checks, paused by someone for a reason, or its budget spent.
+type State = NoBaseline{} | Measured{Run int} | Kept{Run int} | Discarded{Run int, Reason memory.ExpReason} | Crashed{Run int} | ChecksFailed{Run int} | Paused{Who string, Why string} | BudgetSpent{Which string, Used int64, Limit int64}
+
+// View is what an experiment's log says, re-derived from the log alone: its current segment, that segment's kept values, the runs and tokens of every segment, the discards since the last keep, when the first record was written, the run begun and not ended, the pause in force, the state of the last run, the record count, the number the next run takes, and the last kept run of any segment (0: none), whose tree a discard restores.
+type View {
+	Segment  option.Option[memory.ExpSegment],
+	Kept     []float64,
+	Runs     int,
+	Tokens   int,
+	Discards int,
+	FirstMs  int64,
+	Open     option.Option[memory.ExpBegun],
+	Pause    option.Option[memory.ExpPaused],
+	Last     State,
+	Records  int,
+	NextRun  int,
+	KeptRun  int,
+}
+
+// Empty is the view of an empty log.
+func Empty() View {
+	View{Segment: option.None, Kept: []float64{}, Runs: 0, Tokens: 0, Discards: 0, FirstMs: int64(0), Open: option.None, Pause: option.None, Last: NoBaseline, Records: 0, NextRun: 1, KeptRun: 0}
+}
+
+func atOf(r memory.ExpRecord) int64 {
+	match r {
+	case memory.ExpSegment as x:
+		x.AtMs
+	case memory.ExpBegun as x:
+		x.AtMs
+	case memory.ExpRun as x:
+		x.AtMs
+	case memory.ExpVoided as x:
+		x.AtMs
+	case memory.ExpPaused as x:
+		x.AtMs
+	case memory.ExpResumed as x:
+		x.AtMs
+	}
+}
+
+func directionOf(v View) memory.ExpDirection {
+	match v.Segment {
+	case option.Some[memory.ExpSegment] as s:
+		s.Value.Direction
+	case option.None:
+		memory.ExpLower
+	}
+}
+
+// Next is v after one more record: a segment starts a new baseline (its values are never compared with another segment's), a begun run is open until its result or its voiding, a result counts a run and its tokens and sets the last state (a keep adds its kept value), and a pause holds until a resume.
+func Next(v View, r memory.ExpRecord) View {
+	let first = if v.Records == 0 { atOf(r) } else { v.FirstMs }
+	let w = View{..v, Records: v.Records + 1, FirstMs: first}
+	match r {
+	case memory.ExpSegment as s:
+		View{..w, Segment: option.Some[memory.ExpSegment]{Value: s}, Kept: []float64{}, Last: NoBaseline}
+	case memory.ExpBegun as b:
+		View{..w, Open: option.Some[memory.ExpBegun]{Value: b}}
+	case memory.ExpVoided:
+		View{..w, Open: option.None}
+	case memory.ExpPaused as p:
+		View{..w, Pause: option.Some[memory.ExpPaused]{Value: p}}
+	case memory.ExpResumed:
+		View{..w, Pause: option.None}
+	case memory.ExpRun as x:
+		let counted = View{..w, Open: option.None, Runs: w.Runs + 1, Tokens: w.Tokens + x.Tokens, NextRun: x.Run + 1}
+		match x.Status {
+		case memory.ExpKept:
+			let confirm = if x.Confirmed { option.Some[float64]{Value: x.Confirm} } else { option.None }
+			View{..counted, Kept: w.Kept.Append(KeptValue(directionOf(w), x.Value, confirm)), Discards: 0, Last: Kept{Run: x.Run}, KeptRun: x.Run}
+		case memory.ExpDiscarded as d:
+			View{..counted, Discards: w.Discards + 1, Last: Discarded{Run: x.Run, Reason: d.Reason}}
+		case memory.ExpCrashed:
+			View{..counted, Last: Crashed{Run: x.Run}}
+		case memory.ExpChecksFailed:
+			View{..counted, Last: ChecksFailed{Run: x.Run}}
+		}
+	}
+}
+
+// Fold is the view of a whole log.
+func Fold(log []memory.ExpRecord) View {
+	let mut v = Empty()
+	for _, r in log {
+		v = Next(v, r)
+	}
+	v
+}
+
+// Spent is the first bound of the segment's budget v has reached at nowMs: runs, wall time (from the first record to now), tokens, or discards in a row.
+func Spent(v View, nowMs int64) option.Option[BudgetSpent] {
+	match v.Segment {
+	case option.None:
+		option.None
+	case option.Some[memory.ExpSegment] as s:
+		let b = s.Value.Budget
+		if b.Runs > 0 && v.Runs >= b.Runs {
+			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "runs", Used: int64(v.Runs), Limit: int64(b.Runs)}}
+		}
+		if b.WallMs > int64(0) && v.Records > 0 && nowMs-v.FirstMs >= b.WallMs {
+			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "wall time", Used: nowMs - v.FirstMs, Limit: b.WallMs}}
+		}
+		if b.Tokens > 0 && v.Tokens >= b.Tokens {
+			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "tokens", Used: int64(v.Tokens), Limit: int64(b.Tokens)}}
+		}
+		if b.DiscardsInARow > 0 && v.Discards >= b.DiscardsInARow {
+			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "discards in a row", Used: int64(v.Discards), Limit: int64(b.DiscardsInARow)}}
+		}
+		option.None
+	}
+}
+
+// StatusOf is where the unit stands at nowMs, from its view: a run begun and not ended is measured; else a pause in force; else a spent budget; else the last run's state.
+func StatusOf(v View, nowMs int64) State {
+	match v.Open {
+	case option.Some[memory.ExpBegun] as b:
+		return Measured{Run: b.Value.Run}
+	case option.None:
+	}
+	match v.Pause {
+	case option.Some[memory.ExpPaused] as p:
+		return Paused{Who: p.Value.Who, Why: p.Value.Why}
+	case option.None:
+	}
+	match Spent(v, nowMs) {
+	case option.Some[BudgetSpent] as b:
+		b.Value
+	case option.None:
+		v.Last
+	}
+}
+
+// Status is where the unit stands at nowMs, from its log alone.
+func Status(log []memory.ExpRecord, nowMs int64) State { StatusOf(Fold(log), nowMs) }
+
+func num(f float64) string { strconv.FormatFloat(f, 'g', -1) }
+
+func reasonName(r memory.ExpReason) string {
+	match r {
+	case memory.ExpNotBetter:
+		"not better"
+	case memory.ExpNoise:
+		"noise"
+	}
+}
+
+// StatusLine is s as one line.
+func StatusLine(s State) string {
+	match s {
+	case NoBaseline:
+		"no baseline"
+	case Measured as m:
+		"measured: run \(m.Run) not decided"
+	case Kept as k:
+		"kept: run \(k.Run)"
+	case Discarded as d:
+		"discarded: run \(d.Run): \(reasonName(d.Reason))"
+	case Crashed as c:
+		"crashed: run \(c.Run)"
+	case ChecksFailed as c:
+		"checks failed: run \(c.Run)"
+	case Paused as p:
+		"paused by \(p.Who): \(p.Why)"
+	case BudgetSpent as b:
+		"budget spent: \(b.Which) \(b.Used) of \(b.Limit)"
+	}
+}
+
+func statusName(s memory.ExpStatus) string {
+	match s {
+	case memory.ExpKept:
+		"keep"
+	case memory.ExpDiscarded as d:
+		"discard (\(reasonName(d.Reason)))"
+	case memory.ExpCrashed as c:
+		"crash (exit \(c.Exit))"
+	case memory.ExpChecksFailed as c:
+		"checks failed (exit \(c.Exit))"
+	}
+}
+
+func directionName(d memory.ExpDirection) string {
+	match d {
+	case memory.ExpLower:
+		"lower"
+	case memory.ExpHigher:
+		"higher"
+	}
+}
+
+// RecordLine is r as one line of text, without its times, so two logs that say the same thing print the same.
+func RecordLine(r memory.ExpRecord) string {
+	match r {
+	case memory.ExpSegment as s:
+		"segment \(s.Segment): measure \(s.Measure) (\(s.MeasureHash)), checks \(if s.Checks == "" { "none" } else { s.Checks }), metric \(s.Metric) in \(s.Unit), \(directionName(s.Direction)) is better, margin \(num(s.Margin)), bar \(num(s.Bar)), floor \(num(s.Floor)), host \(s.Host), load \(s.Load)"
+	case memory.ExpBegun as b:
+		"run \(b.Run) begun: \(b.Description)"
+	case memory.ExpRun as x:
+		let confirm = if x.Confirmed { ", confirm \(num(x.Confirm))" } else { "" }
+		let rated = if x.Rated { ", confidence \(num(x.Confidence)) over floor \(num(x.Floor))" } else { "" }
+		let learned = if x.Learned == "" { "" } else { "; learned: \(x.Learned)" }
+		let hooks = if x.Hooks.Len() == 0 { "" } else { "; hooks: " + strings.Join(hookLines(x.Hooks), ", ") }
+		"run \(x.Run) \(statusName(x.Status)): \(num(x.Value))\(confirm)\(rated)\(learned)\(hooks)"
+	case memory.ExpVoided as x:
+		"run \(x.Run) voided: \(x.Why)"
+	case memory.ExpPaused as p:
+		"paused by \(p.Who): \(p.Why)"
+	case memory.ExpResumed as p:
+		"resumed by \(p.Who)"
+	}
+}
+
+func hookLines(notes []memory.ExpHookNote) []string {
+	let mut out = []string{}
+	for _, n in notes {
+		out = out.Append("\(n.Point) \(n.Status) \(strconv.Quote(n.Text))")
+	}
+	out
+}
+
+// ValuesOfAnotherSegmentAreNeverCompared: after a new segment the view keeps none of the old segment's values, so the next green run is the new segment's baseline even when it is worse than the old segment's best.
+law ValuesOfAnotherSegmentAreNeverCompared(seed int) {
+	let k = ((seed % 100) + 100) % 100
+	let seg = func(n int) memory.ExpRecord {
+		memory.ExpSegment{V: memory.ExpVersion(), Segment: n, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.0, Bar: 2.0, Floor: 1.0, Host: "h\(n)", Load: "quiet", Budget: memory.ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, AtMs: int64(n)}
+	}
+	let kept = memory.ExpRun{V: memory.ExpVersion(), Run: 1, Segment: 1, Status: memory.ExpKept, Value: float64(k), Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 1.0, Description: "base", Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []memory.ExpHookNote{}, AtMs: int64(2)}
+	let v = Fold([]memory.ExpRecord{seg(1), kept, seg(2)})
+	let d = Decision{Kept: v.Kept, Value: float64(k + 50), Confirm: option.None, Direction: memory.ExpLower, Margin: 0.0, Bar: 2.0, Floor: 1.0, ChecksGreen: true}
+	v.Kept.Len() == 0 && v.Last == NoBaseline && Decide(d) == Keep && v.Runs == 1
+}
+
+// ASpentBudgetIsTheStatus: once a bound of the budget is reached (runs, wall time read at an event, tokens, or discards in a row) the status is BudgetSpent naming it, and under every bound it is the last run's state.
+law ASpentBudgetIsTheStatus(seed int) {
+	let k = ((seed % 4) + 4) % 4
+	let budget = memory.ExpBudget{Runs: if k == 0 { 2 } else { 0 }, WallMs: if k == 1 { int64(100) } else { int64(0) }, Tokens: if k == 2 { 10 } else { 0 }, DiscardsInARow: if k == 3 { 2 } else { 0 }}
+	let seg memory.ExpRecord = memory.ExpSegment{V: memory.ExpVersion(), Segment: 1, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.0, Bar: 2.0, Floor: 1.0, Host: "h", Load: "quiet", Budget: budget, AtMs: int64(0)}
+	let run = func(n int, st memory.ExpStatus) memory.ExpRecord {
+		memory.ExpRun{V: memory.ExpVersion(), Run: n, Segment: 1, Status: st, Value: 10.0, Confirm: 0.0, Confirmed: false, Confidence: 0.0, Rated: false, Floor: 1.0, Description: "r", Learned: "l", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 5, Hooks: []memory.ExpHookNote{}, AtMs: int64(n)}
+	}
+	let one = []memory.ExpRecord{seg, run(1, memory.ExpKept)}
+	let two = one.Append(run(2, memory.ExpDiscarded{Reason: memory.ExpNotBetter})).Append(run(3, memory.ExpDiscarded{Reason: memory.ExpNoise}))
+	let spent = match Status(two, int64(100)) {
+	case BudgetSpent:
+		true
+	case _:
+		false
+	}
+	Status(one, int64(10)) == Kept{Run: 1} && spent
+}
