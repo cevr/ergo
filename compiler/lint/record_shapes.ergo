@@ -1,0 +1,173 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+
+type recordIndex { recs Map[string, recordShape], types Map[string, bool] }
+
+type recordShape { params []string, fields []fieldShape, plain bool }
+
+type fieldShape { name string, typ string }
+
+func recordIndexOf(inp Input, w Workspace) recordIndex {
+	let mut ix = recordIndex{recs: Map[string, recordShape]{}, types: Map[string, bool]{}}
+	let mut paths = slices.Repeat([]string{""}, inp.Units.Len())
+	for wp in w.Packages {
+		if wp.Unit >= 0 && wp.Unit < inp.Units.Len() {
+			paths[wp.Unit] = wp.Path
+		}
+	}
+	for ui, u in inp.Units {
+		indexRecords(&ix, if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }, u)
+	}
+	for u in w.Imported {
+		indexRecords(&ix, u.Path, u)
+	}
+	ix
+}
+
+func indexRecords(ix mut recordIndex, path string, u UnitInput) {
+	if path == "" {
+		return
+	}
+	let short = stdShortPath(path)
+	for f in u.Files {
+		if f.Parsed.Failed {
+			continue
+		}
+		let t = f.Parsed.Tree
+		let fl = syntax.FileOf(t, syntax.Root(t))
+		for i in 0..syntax.Len(fl.Decls) {
+			match syntax.ViewOf(t, syntax.Item(t, fl.Decls, i)) {
+			case syntax.TypeDecl as td:
+				(*ix).types[path+"\x00"+types.NameText(f.Parsed, td.Name)] = true
+			case _:
+			}
+		}
+		for r in types.Records(f.Parsed, path == "prelude") {
+			(*ix).types[path+"\x00"+r.Name] = true
+			let shape = recordShapeOf(f.Parsed, r)
+			(*ix).recs[path+"\x00"+r.Name] = shape
+			if short != "" {
+				(*ix).recs[short+"\x00"+r.Name] = shape
+			}
+		}
+	}
+}
+
+func recordShapeOf(p syntax.Parsed, r types.Record) recordShape {
+	let t = p.Tree
+	let mut fields = []fieldShape{}
+	let mut plain = true
+	match syntax.ViewOf(t, r.Fields) {
+	case syntax.FieldList as fl:
+		for i in 0..syntax.Len(fl.List) {
+			match syntax.ViewOf(t, syntax.Item(t, fl.List, i)) {
+			case syntax.Field as fd:
+				if fd.Dots >= 0 || syntax.Len(fd.Names) == 0 {
+					plain = false
+					continue
+				}
+				let typ = match dense.Unpack(fd.Type) {
+				case option.Some{n}:
+					NodeText(p, n)
+				case option.None:
+					""
+				}
+				for j in 0..syntax.Len(fd.Names) {
+					fields = fields.Append(fieldShape{name: types.NameText(p, syntax.Item(t, fd.Names, j)), typ: typ})
+				}
+			case _:
+				plain = false
+			}
+		}
+	case _:
+		plain = false
+	}
+	recordShape{params: r.Params, fields: fields, plain: plain}
+}
+
+func writtenRecordKey(p syntax.Parsed, cl syntax.CompositeLit, path string, imports Map[string, string], ix recordIndex) option.Option[string] {
+	let t = p.Tree
+	let mut n = match dense.Unpack(cl.Type) {
+	case option.Some{x}:
+		x
+	case option.None:
+		return option.None
+	}
+	if syntax.KindOf(t, n) == syntax.KIndexExpr {
+		n = syntax.IndexExprOf(t, n).X
+	}
+	if syntax.KindOf(t, n) == syntax.KIdent {
+		let local = path + "\x00" + NodeText(p, n)
+		if ix.types.Get(local) != option.None {
+			return option.Some{local}
+		}
+		for b in []string{"prelude", "core", "option", "collections"} {
+			if ix.types.Get(b + "\x00" + NodeText(p, n)) != option.None {
+				return option.Some{b + "\x00" + NodeText(p, n)}
+			}
+		}
+		return option.None
+	}
+	if syntax.KindOf(t, n) != syntax.KSelectorExpr {
+		return option.None
+	}
+	let sel = syntax.SelectorExprOf(t, n)
+	if syntax.KindOf(t, sel.X) != syntax.KIdent {
+		return option.None
+	}
+	match imports.Get(NodeText(p, sel.X)) {
+	case option.Some{ip}:
+		option.Some{ip + "\x00" + NodeText(p, sel.Sel)}
+	case option.None:
+		option.None
+	}
+}
+
+func sourceRuleInput(src string) (int, Input, Workspace) {
+	let p = syntax.Parse(src)
+	if p.Failed {
+		return (-1, Input{Checked: false, Closed: false, ModuleDirs: Map[string, string]{}, Glossaries: Map[string, string]{}, Units: []UnitInput{}}, Workspace{Packages: []WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []UnitInput{}})
+	}
+	let bfiles = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
+	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, []string{"p/a.ergo"})
+	lu.Path = "m/p"
+	let prog = load.LoadAll([]load.Unit{lu}, []types.Iface{}, 1)
+	let mut li = 0
+	for i, ui in prog.Units {
+		if ui == 0 {
+			li = i
+		}
+	}
+	let typed = load.TypeAt(prog, li)
+	let inp = Input{
+		Checked:    true,
+		Closed:     false,
+		ModuleDirs: Map[string, string]{},
+		Glossaries: Map[string, string]{},
+		Units:      []UnitInput{UnitInput{
+			Module:     "m", Path: "m/p", Dir: "p", Name: "p",
+			Dependency: false, HasEntry: false,
+			Files:      []FileInput{FileInput{Rel: "p/a.ergo", Src: src, Parsed: p}},
+			BindFiles:  bfiles, Typed: option.Some{typed},
+		}},
+	}
+	let ws = Workspace{Packages: []WorkspacePackage{WorkspacePackage{Unit: 0, Module: "m", Path: "m/p", Dir: "p", Generated: false, Entry: false, Imports: []int{}, Files: []string{"p/a.ergo"}, KillSets: "", Copies: option.None}}, Std: Map[string, bool]{}, Imported: []UnitInput{}}
+	(typed.T.LookupDiags.Len(), inp, ws)
+}
+
+func fixedSource(src string, fs []Finding) string {
+	let mut text = src
+	let sorted = SortFindings(fs)
+	let mut i = sorted.Len() - 1
+	for i >= 0 {
+		let fx = sorted[i].Fix
+		text = text[0:fx.InsertAt] + fx.Text + text[fx.InsertAt+fx.Replace:text.Len()]
+		i = i - 1
+	}
+	text
+}

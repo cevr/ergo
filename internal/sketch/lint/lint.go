@@ -284,6 +284,9 @@ const (
 	ReasonRuleOff          = "rule-off"
 	ReasonPackNotSelected  = "pack-not-selected"
 	ReasonFactsUnavailable = "facts-unavailable"
+	// ReasonErgoLinterRule: the rule is one only the Ergo-written linter
+	// registers (compiler/lint BuiltinRules); this linter does not run it.
+	ReasonErgoLinterRule = "ergo-linter-rule"
 )
 
 // RuleStatus is what became of one rule in a run.

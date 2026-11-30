@@ -59,6 +59,19 @@ type irHead struct {
 	Scope   *irHeadScope   `json:"scope,omitempty"`
 	Entry   *irHeadEntry   `json:"entry,omitempty"`
 	Reads   []irHeadRead   `json:"reads,omitempty"`
+	Tabs    []irHeadTab    `json:"tabs,omitempty"`
+}
+
+// irHeadTab is a pure function's memo table (tabulate.go): the Go
+// text's flags and values arrays and the function that fills an entry
+// by calling Func. A reader that keeps no table reads flags[i].Ready()
+// as false and Fill(i, a…) as Func(a…): the function is pure, so the
+// call returns what the table would.
+type irHeadTab struct {
+	Func  string `json:"func"`
+	Flags string `json:"flags"`
+	Vals  string `json:"vals"`
+	Fill  string `json:"fill"`
 }
 
 // irHeadRead is a getter the Go text declares and the IR has no body of:
@@ -86,6 +99,12 @@ type irHeadType struct {
 	Methods []irHeadFunc `json:"methods,omitempty"`
 	Of      string       `json:"of,omitempty"`
 	Text    []irHeadText `json:"text,omitempty"`
+	// Ergo is the name a failure report prints before the record's text
+	// (runtime.md, Exit causes), for a record of the entry's failure row:
+	// the record's own name for one whose Error the program writes
+	// (text.go, errorMethod), package.Name for one a binding's Go type
+	// reports (its Error prints the Ergo name and fields).
+	Ergo string `json:"ergo,omitempty"`
 }
 
 // irHeadText is one field of a record's text (runtime.md, Text) in the
@@ -141,6 +160,12 @@ type irHeadEntry struct {
 	Fails bool        `json:"fails"`
 	Host  []string    `json:"host"`
 	Exit  *irHeadExit `json:"exit,omitempty"`
+	// Failures are the types of Func's failure row, as the IR spells
+	// them, in the row's order. The head declares each; one whose type
+	// has an Ergo name is reported as "error: " + Ergo + "{" + its Text's
+	// "Label:value" joined by spaces + "}", and a reader refuses a
+	// program whose row holds one without an Ergo name.
+	Failures []string `json:"failures,omitempty"`
 }
 
 // irHeadExit is main's exit cause (runtime.md, Exit causes): the Go type
@@ -256,6 +281,67 @@ type irHeadExtras struct {
 	// records are the Go package types the IR names and the Go text does
 	// not declare, by their IR spelling (headRecord).
 	records map[string]irHeadType
+	// failures are the report of each record of the entry's failure row,
+	// by its IR spelling (headFailures).
+	failures map[string]irHeadFailure
+	tabs     []irHeadTab
+}
+
+// irHeadFailure is what a failure report prints of a record: its Ergo
+// name and, for a record whose text the program does not write, its
+// fields (a binding's Go type, whose Error prints them in declaration
+// order, as a record's text does).
+type irHeadFailure struct {
+	ergo string
+	text []irHeadText
+}
+
+// headTab records the memo table of the function fname (tabulate.go).
+func (l *lowerer) headTab(fname, flags, vals, fill string) {
+	if l.ir == nil {
+		return
+	}
+	l.ir.head.tabs = append(l.ir.head.tabs, irHeadTab{Func: fname, Flags: flags, Vals: vals, Fill: fill})
+}
+
+// headFailures records the entry's failure row from the checker's
+// resolution of main's signature: each member's IR spelling, in the
+// row's order, and for a record its report. A record whose declaration
+// binds a Go type (`extern go P.T type T {…}`) is reported by that type's
+// Error, which prints package.Name and the fields; any other record's
+// Error is the program's (text.go, errorMethod), which prints its name
+// and the text headText records.
+func (l *lowerer) headFailures(main *check.Func, fc *funcCtx) []string {
+	if l.ir == nil || main.Sig.Errors == nil {
+		return nil
+	}
+	b := &irBuilder{fc: fc, l: l, st: l.ir, locals: map[*check.Var]int{}, env: -1}
+	var out []string
+	for _, t := range main.Sig.Errors.Elems() {
+		name := b.goType(t, main.Decl.Name)
+		out = append(out, name)
+		n, ok := t.(*check.Named)
+		if !ok || n.Obj == nil || n.Obj.Decl == nil {
+			continue
+		}
+		rec, ok := n.Underlying().(*check.Struct)
+		if !ok {
+			continue
+		}
+		if l.ir.head.failures == nil {
+			l.ir.head.failures = map[string]irHeadFailure{}
+		}
+		if n.Obj.Decl.Extern == nil {
+			l.ir.head.failures[name] = irHeadFailure{ergo: n.Obj.Name}
+			continue
+		}
+		text := []irHeadText{}
+		for _, f := range rec.Fields {
+			text = append(text, irHeadText{Label: f.Name, Field: f.Name})
+		}
+		l.ir.head.failures[name] = irHeadFailure{ergo: n.Obj.Pkg.Name + "." + n.Obj.Name, text: text}
+	}
+	return out
 }
 
 // headText records the text of the record type goType (as the Go text
@@ -389,6 +475,11 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 				h.Types[j].Text = text
 			}
 		}
+		for _, t := range extras.tabs {
+			if signed[t.Fill] || signed[t.Func] {
+				h.Tabs = append(h.Tabs, t)
+			}
+		}
 		if main {
 			h.Task, h.Scope, h.Entry = extras.task, extras.scope, extras.entry
 			if extras.entry != nil {
@@ -416,6 +507,19 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 					declared[n] = true
 					h.Types = append(h.Types, extras.records[n])
 					added = true
+				}
+			}
+		}
+		if h.Entry != nil {
+			// The report of each record of the entry's failure row.
+			for j, t := range h.Types {
+				fl, ok := extras.failures[t.Name]
+				if !ok || t.Kind != "struct" || !slices.Contains(h.Entry.Failures, t.Name) {
+					continue
+				}
+				h.Types[j].Ergo = fl.ergo
+				if fl.text != nil {
+					h.Types[j].Text = fl.text
 				}
 			}
 		}
@@ -624,6 +728,7 @@ func sortHead(h *irHead) {
 	sort.SliceStable(h.Vars, func(i, j int) bool { return h.Vars[i].Name < h.Vars[j].Name })
 	sort.SliceStable(h.Bodies, func(i, j int) bool { return h.Bodies[i].Name < h.Bodies[j].Name })
 	sort.SliceStable(h.Reads, func(i, j int) bool { return h.Reads[i].Func < h.Reads[j].Func })
+	sort.SliceStable(h.Tabs, func(i, j int) bool { return h.Tabs[i].Func < h.Tabs[j].Func })
 }
 
 // irHeadOf is the head of the IR file data, or false when it has none.

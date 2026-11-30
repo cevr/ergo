@@ -271,6 +271,7 @@ func (fc *funcCtx) tabTable(c *check.Call, n int) *tabRead {
 		l.tabEmitted[c.Func] = true
 		l.stats.Tabulated++
 		l.gen.WriteString(fc.tabDecl(flags, vs, fill, l.funcDecl(c.Func).name, c.Func, ti))
+		l.headTab(l.funcDecl(c.Func).name, flags, vs, fill) // ir_head.go
 	}
 	return &tabRead{flags: flags, vals: vs, fill: fill, info: ti}
 }
