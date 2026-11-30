@@ -246,6 +246,9 @@ func testRunIO(opts fileOptions, l loaded, outW, errW io.Writer, keep func(resul
 		keep = func([]byte) {}
 	}
 	if answered, err := evaluatedTestRun(opts, l, outW, errW, keep); answered {
+		if err != nil && (opts.law != "" || opts.run != "") {
+			tierDisagreement(opts, l, errW)
+		}
 		return err
 	}
 	dir, err := os.MkdirTemp("", "ergo-test-")
