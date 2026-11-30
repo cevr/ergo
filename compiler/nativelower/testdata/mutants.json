@@ -154,9 +154,9 @@
     {
       "name": "nativelower-rc-drop-skipped",
       "origin": "nativelower perceus",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "emitRC",
-      "from": "\t\t\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, DropSym))\n",
+      "file": "compiler/nativelower/boxdrop.ergo",
+      "decl": "callDrop",
+      "from": "\t\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+\"rc_drop\"))\n",
       "to": "",
       "rule": "Every drop compiler/perceus places calls ergo_rc_drop: once Main returns no block is live. Written unjudged in the backend crunch (2026-11-29).",
       "killers": ["compiler/nativelower:NativeDropsFreeEverySlice"]
