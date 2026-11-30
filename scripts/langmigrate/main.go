@@ -17,6 +17,13 @@
 // check or lower. It walks each DIR for packages (folders that hold .ergo files) and
 // prints one line per rewritten file. Exit 0: done; 2: usage or a folder
 // it cannot read.
+//
+//	go run ./scripts/langmigrate retired DIR...
+//
+// retired renames each use of a std name that check.RetiredStd retires,
+// x.Old with x an import of Old's package, to its replacement, as the S104
+// of the old name says (RSI-EMPTY-ROW-GENERICS: the Scoped twins of std
+// actor). It prints one line per rewritten file.
 package main
 
 import (
@@ -28,12 +35,17 @@ import (
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) < 2 || args[0] != "tryparens" {
-		fmt.Fprintln(stderr, "usage: langmigrate tryparens DIR...")
+	tools := map[string]func(string, io.Writer) error{"tryparens": tryParensTree, "retired": retiredTree}
+	var tool func(string, io.Writer) error
+	if len(args) >= 2 {
+		tool = tools[args[0]]
+	}
+	if tool == nil {
+		fmt.Fprintln(stderr, "usage: langmigrate tryparens|retired DIR...")
 		return 2
 	}
 	for _, dir := range args[1:] {
-		if err := tryParensTree(dir, stdout); err != nil {
+		if err := tool(dir, stdout); err != nil {
 			fmt.Fprintln(stderr, "langmigrate:", err)
 			return 2
 		}

@@ -130,12 +130,16 @@ func bareRowsProgram(seed uint64, kinds map[string]int) (string, int) {
 // parameter is S108 with the form to write, its parameters up to the
 // last type parameter (types.md, Generics 7). Rows for the text only;
 // TestBareRowOnlyIsEmptyRow holds the rule. Mutant
-// (testdata/mutants.json): bare-written-form-first.
+// (testdata/mutants.json): bare-written-form-first, retired-std-plain.
 func TestBareGenericRefusals(t *testing.T) {
 	rows := []struct{ name, src, want string }{
 		{"type then row", "type M[A, E] { a A, f func() fails E }\nfunc f(m M) {}\n", "S108:2 generic type M needs type arguments: write M[A] (types.md, Generics 7)"},
 		{"row before a type", "type Mid[A, E, B] { a A, f func() fails E, b B }\nfunc f(m Mid) {}\n", "S108:2 generic type Mid needs type arguments: write Mid[A, E, B] (types.md, Generics 7)"},
 		{"type only", "type Box[A] { a A }\nfunc f(b Box) {}\n", "S108:2 generic type Box needs type arguments: write Box[A] (types.md, Generics 7)"},
+		// A retired Scoped twin is one S104 naming its replacement
+		// (check.RetiredStd).
+		{"retired type", "import actor\nfunc f(s actor.ScopedChildSpec) {}\n", "S104:2 actor.ScopedChildSpec is retired: write actor.ChildSpec, the same declaration under its one name (types.md, Generics 7)"},
+		{"retired function", "import actor\nfunc f() {\n\tlet _ = actor.ShutdownScoped\n}\n", "S104:3 actor.ShutdownScoped is retired: write actor.Shutdown, the same declaration under its one name (types.md, Generics 7)"},
 	}
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
