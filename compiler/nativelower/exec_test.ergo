@@ -247,6 +247,52 @@ test NativeDropsFreeEverySlice {
 	assert rep == ""
 }
 
+// lentAcrossPackages: lib.Size only reads its string (a lent parameter
+// in lib), and prog passes it a fresh one ("ab", argc 1) it does not use
+// again.
+let lentAcrossPackages = []agree.Package{
+	agree.Package{Path: "prog/lib", Text: "func Size(s string) int {\n\tif s == \"ab\" {\n\t\treturn 2\n\t}\n\t1\n}\n"},
+	agree.Package{Path: "prog", Text: "import prog/lib\n\nfunc Main(argc int) int {\n\tlet mut s = \"a\"\n\tif argc > 0 {\n\t\ts = s + \"b\"\n\t}\n\tlib.Size(s)\n}\n"},
+}
+
+func lendsAcross() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let drv = compileC("leak_driver.c", leakDriver)
+	if drv.Err != "" {
+		return drv.Err
+	}
+	let objs = packageObjects(CheckedPackages(sourcesOf(lentAcrossPackages)) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}, false) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let exe = LinkProgram(objs.Concat(drv.Objs), rt.Objs) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let got = runImage("lends", exe)
+	if got.Err != "" || got.Status != 0 || !strings.HasPrefix(got.Stdout, "live=0 ") {
+		return "native: status \(got.Status) \(got.Err) \(got.Stdout)"
+	}
+	""
+}
+
+// CallsLendAcrossPackages: a call of another package's function passes
+// each argument in the mode the callee's package planned (nativeplan
+// LendsOf over the program's packages in order): a fresh string given
+// to a parameter lib lends is dropped by its caller, so no block is live
+// once Main returns. It builds and runs a native executable: the claim is
+// about two packages' machine code and the runtime's count.
+test CallsLendAcrossPackages {
+	let rep = with onExecHost { lendsAcross() }
+	assert rep == ""
+}
+
 // concatDriver calls prog.Cat with two strings whose lengths are 2^31
 // each and whose bytes are never read: their sum, 2^32, is past what a
 // block's 32-bit payload size holds.
