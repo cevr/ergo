@@ -119,9 +119,20 @@ func connection(c net.Conn, link TCP, addr string, p peer) {
 	writer.Stop()
 }
 
+// writeFrames writes each frame of frames to c, and with it every frame
+// already queued behind it, in one write: calls in flight share writes.
 func writeFrames(c net.Conn, frames queue.Queue[string]) {
 	for f in frames.Values() {
-		c.Write(f) catch {
+		let mut out = f
+		for {
+			match frames.Poll() {
+			case option.Some{g}:
+				out = out + g
+			case option.None:
+				break
+			}
+		}
+		c.Write(out) catch {
 		case net.Failed:
 			return
 		}

@@ -263,6 +263,10 @@ type Alloc { Dst int }
 // MakeClosure builds a function closure value from Target and optional Env struct pointer (-1 if captureless).
 type MakeClosure { Dst int, Target string, Env int }
 
+// FuncAddr is the code address of the function Target in the int slot
+// Dst: a function the runtime calls (an ABI callback), not a closure.
+type FuncAddr { Dst int, Target string }
+
 // Append appends Elem to Slice into Dst using Go growslice growth semantics.
 type Append { Dst int, Slice int, Elem int }
 
@@ -299,7 +303,7 @@ type UnionData { Dst int, Src int, Tag int }
 type Trap { Why string }
 
 // Op is one instruction in a checked Func body.
-type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
+type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | FuncAddr | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
 
 // Place is where an op comes from besides its line: its file, an index
 // of Package.Files (a file the IR names with an inline site tag when the
@@ -445,6 +449,8 @@ func OpUses(op Op) []int {
 		return []int{}
 	case MakeClosure as mc:
 		return if mc.Env >= 0 { []int{mc.Env} } else { []int{} }
+	case FuncAddr:
+		return []int{}
 	case Append as ap:
 		return []int{ap.Slice, ap.Elem}
 	case SliceOp as sl:
@@ -509,6 +515,8 @@ func OpDefs(op Op) []int {
 		return []int{al.Dst}
 	case MakeClosure as mc:
 		return []int{mc.Dst}
+	case FuncAddr as fa:
+		return []int{fa.Dst}
 	case Append as ap:
 		return []int{ap.Dst}
 	case SliceOp as sl:

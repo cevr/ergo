@@ -2,13 +2,15 @@
 // Cost): the account's Deposit between two processes on loopback TCP, as
 // `fleet callcost` runs it over the fleet client.
 //
-//	go run ./testdata/netrpc rpc|http N
+//	go run ./testdata/netrpc rpc|http N [K]
 //
 // starts itself as the server (`netrpc serve rpc|http`), which prints its
 // address, and makes N calls of Deposit(1): with rpc over Go's net/rpc
 // (gob on one connection), the floor; with http over net/http and
 // encoding/json, a POST of a JSON request answered with a JSON outcome,
-// the wire shape of modules/fleet/remote's HTTP link.
+// the wire shape of modules/fleet/remote's HTTP link. With K, rpc makes
+// the N calls from K goroutines at once on its one client, so up to K
+// calls are in flight on the connection (`fleet callcost … framed K`).
 package main
 
 import (
@@ -63,15 +65,22 @@ func main() {
 		serve(os.Args[2])
 		return
 	}
-	if len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: netrpc rpc|http N")
+	if len(os.Args) != 3 && len(os.Args) != 4 {
+		fmt.Fprintln(os.Stderr, "usage: netrpc rpc|http N [K]")
 		os.Exit(2)
 	}
 	mode := os.Args[1]
 	n, err := strconv.Atoi(os.Args[2])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "usage: netrpc rpc|http N")
+		fmt.Fprintln(os.Stderr, "usage: netrpc rpc|http N [K]")
 		os.Exit(2)
+	}
+	k := 1
+	if len(os.Args) == 4 {
+		if k, err = strconv.Atoi(os.Args[3]); err != nil || k < 1 {
+			fmt.Fprintln(os.Stderr, "usage: netrpc rpc|http N [K]")
+			os.Exit(2)
+		}
 	}
 	server := exec.Command(os.Args[0], "serve", mode)
 	out, err := server.StdoutPipe()
@@ -92,11 +101,22 @@ func main() {
 		if err != nil {
 			panic(err)
 		}
-		for range n {
-			if err := client.Call("Account.Deposit", 1, &balance); err != nil {
-				panic(err)
-			}
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for i := range k {
+			wg.Go(func() {
+				for range n/k + bonus(n, k, i) {
+					var b int
+					if err := client.Call("Account.Deposit", 1, &b); err != nil {
+						panic(err)
+					}
+					mu.Lock()
+					balance = max(balance, b)
+					mu.Unlock()
+				}
+			})
 		}
+		wg.Wait()
 	} else {
 		client := &http.Client{}
 		for range n {
@@ -146,4 +166,13 @@ func serve(mode string) {
 		body, _ := json.Marshal(o)
 		w.Write(body)
 	}))
+}
+
+// bonus is the one call more the first n%k of k callers make, so the
+// k callers make n calls together.
+func bonus(n, k, i int) int {
+	if i < n%k {
+		return 1
+	}
+	return 0
 }

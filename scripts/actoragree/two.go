@@ -21,17 +21,21 @@ import (
 //     tasks.Restart{Limit}, past the limit included;
 //   - 2, a DynamicSupervisor: children of each restart kind under a
 //     strategy and an Intensity, crashed by a defect, a failure or a Done,
-//     or stopped, until the give-up or the end, then Shutdown.
+//     or stopped, until the give-up or the end, then Shutdown;
+//   - 3 (r6), children of an entry (rule 13): a parent whose entry's work
+//     starts children (actor.Child), their outputs, Done, failure and
+//     defect, the parent's re-entry and end (kids below).
 //
 // A crash of the supervisor family's driver knows its answer (dyn below,
 // the model of std actor's supervisor): a restart, the child gone, or the
 // give-up; it waits for that, and a wait that never ends prints a line
-// the other route does not. The give-up comes from a failure: on the Go
-// route, a supervisor that gives up on a child's defect ends with that
-// defect, which its Shutdown raises (Follow-up in the unit's state.md).
+// the other route does not. A give-up comes from a defect or a failure,
+// and op 4 defects two children at once: before NB-5A r6 the Go route's
+// supervisor, stopping a child that had defected by itself (StopPeer),
+// raised that defect as its own, and its Shutdown raised it.
 func gen2(r *rand.Rand) []int {
 	caps := []int{1, 2, 64}
-	switch r.IntN(3) {
+	switch r.IntN(4) {
 	case 0:
 		xs := []int{0, caps[r.IntN(3)]}
 		n := 1 + r.IntN(8)
@@ -56,14 +60,18 @@ func gen2(r *rand.Rand) []int {
 		if r.IntN(2) == 0 {
 			ops = append(ops, 7, r.IntN(6))
 		} else {
-			ops = append(ops, 8, 0)
+			// A State read first: a Send just before a Stop is stepped
+			// or dropped as the runner's race goes, on both routes.
+			ops = append(ops, 2, 0, 8, 0)
 		}
 		xs = append(xs, len(ops)/2)
 		return append(xs, ops...)
 	case 1:
 		xs := []int{1, r.IntN(4), caps[r.IntN(3)]}
 		n := 1 + r.IntN(10)
-		xs = append(xs, n)
+		// A State read last, as in family 0: the player's Stop after a
+		// Send is a race on both routes.
+		xs = append(xs, n+1)
 		for range n {
 			op := r.IntN(4)
 			v := 0
@@ -72,10 +80,57 @@ func gen2(r *rand.Rand) []int {
 			}
 			xs = append(xs, op, v)
 		}
-		return xs
-	default:
+		return append(xs, 2, 0)
+	case 2:
 		return dyn(r)
+	default:
+		return kids(r)
 	}
+}
+
+// kids draws a script of family 3, children of an entry (rule 13): the
+// parent's capacity, the children's, their number, then ops as pairs: 0
+// an Ask of child v/8 with v%8+1 (a Tell, so an output to the parent); 1
+// an Ask of child v's Done; 2 child v fails; 3 the parent re-enters (its
+// children stop, last first, and new ones start); 4 child v defects, which
+// ends the parent, so the script ends; 5 the parent's State. A defect is
+// drawn only for a child that runs, else the parent would not end.
+func kids(r *rand.Rand) []int {
+	caps := []int{1, 2, 64}
+	nk := 1 + r.IntN(3)
+	xs := []int{3, caps[r.IntN(3)], caps[r.IntN(3)], nk}
+	alive := make([]bool, nk)
+	for i := range alive {
+		alive[i] = true
+	}
+	var ops []int
+	n := 1 + r.IntN(10)
+	for range n {
+		op, k := r.IntN(6), r.IntN(nk)
+		switch op {
+		case 0:
+			ops = append(ops, 0, k*8+r.IntN(8))
+		case 1, 2:
+			ops = append(ops, op, k)
+			alive[k] = false
+		case 3:
+			ops = append(ops, 3, 0)
+			for i := range alive {
+				alive[i] = true
+			}
+		case 4:
+			if alive[k] {
+				ops = append(ops, 4, k)
+				xs = append(xs, len(ops)/2)
+				return append(xs, ops...)
+			}
+			ops = append(ops, 5, 0)
+		default:
+			ops = append(ops, 5, 0)
+		}
+	}
+	xs = append(xs, len(ops)/2)
+	return append(xs, ops...)
 }
 
 // dyn draws a supervisor script and the answer of each op: 1 a restart of
@@ -96,6 +151,29 @@ func dyn(r *rand.Rand) []int {
 		at := r.IntN(len(present))
 		k := present[at]
 		op := r.IntN(4)
+		if j, ok := pairOf(r, strategy, modes, present, k); ok {
+			// Two defects at once (op 4, k*8+j): under AllForOne the
+			// supervisor stops the second child, mostly after it defected
+			// by itself. Only within the budget: at a give-up, whether
+			// the second child defected or was stopped first is a race,
+			// and it shows in its exit.
+			need := 2
+			if strategy == 1 {
+				need = 1
+			}
+			if restarts+need <= max {
+				restarts += need
+				ops, wants = append(ops, 4, k*8+j), append(wants, 4)
+				var keep []int
+				for _, p := range present {
+					if p == k || p == j || strategy == 0 || modes[p] != 2 {
+						keep = append(keep, p)
+					}
+				}
+				present = keep
+				continue
+			}
+		}
 		if op == 3 {
 			present = append(present[:at:at], present[at+1:]...)
 			ops, wants = append(ops, op, k), append(wants, 2)
@@ -108,7 +186,7 @@ func dyn(r *rand.Rand) []int {
 			continue
 		}
 		if restarts == max {
-			ops, wants = append(ops, 1, k), append(wants, 3)
+			ops, wants = append(ops, r.IntN(2), k), append(wants, 3)
 			break
 		}
 		restarts++
@@ -128,6 +206,26 @@ func dyn(r *rand.Rand) []int {
 	xs = append(xs, len(wants))
 	xs = append(xs, ops...)
 	return append(xs, wants...)
+}
+
+// pairOf draws, one time in four, a second child j to defect together
+// with k: both restarted on a defect (not Temporary), under OneForOne or
+// AllForOne. RestForOne is left out: which exit it takes first decides
+// how often the later child restarts, so the lines would not be one.
+func pairOf(r *rand.Rand, strategy int, modes, present []int, k int) (int, bool) {
+	if strategy == 2 || modes[k] == 2 || r.IntN(4) != 0 {
+		return 0, false
+	}
+	var js []int
+	for _, j := range present {
+		if j != k && modes[j] != 2 {
+			js = append(js, j)
+		}
+	}
+	if len(js) == 0 {
+		return 0, false
+	}
+	return js[r.IntN(len(js))], true
 }
 
 func words(xs []int) []string {
@@ -155,7 +253,7 @@ func agree2(dir, ergo string, ss [][]int) int {
 	native := filepath.Join("compiler", "nativert", "actor_test_bin")
 	defer os.Remove(native)
 	bad, lines := 0, 0
-	fams := [3]int{}
+	fams := [4]int{}
 	for i, s := range ss {
 		fams[s[0]]++
 		goOut, err := run(prog, words(s)...)
@@ -177,7 +275,7 @@ func agree2(dir, ergo string, ss [][]int) int {
 			}
 		}
 	}
-	fmt.Printf("actoragree: %d second-family scripts (%d surface, %d supervised, %d supervisor), %d lines on the Go route, %d disagreements\n", len(ss), fams[0], fams[1], fams[2], lines, bad)
+	fmt.Printf("actoragree: %d second-family scripts (%d surface, %d supervised, %d supervisor, %d children), %d lines on the Go route, %d disagreements\n", len(ss), fams[0], fams[1], fams[2], fams[3], lines, bad)
 	if bad != 0 {
 		return 1
 	}

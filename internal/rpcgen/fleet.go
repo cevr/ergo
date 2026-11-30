@@ -9,6 +9,12 @@
 //     remote.PeerUnreachable and remote.OutcomeUnknown;
 //   - Serve, the owner's side: a call's text answered through the hub's
 //     Call;
+//   - wireNames, the table of the contract's tags and keys under which
+//     module fleet's package wire writes the payload (FLEET-REMOTE-FRAMED
+//     r2): a call's request and its outcome are binary, derived by the
+//     compiler from the hub's types;
+//   - the law WireAgrees: the payload reads back what the derived JSON
+//     codec reads back, for every request and outcome;
 //   - the law Agrees: a remote call over remote.Loopback answers what the
 //     local call answers, but for the two failures the wire adds, each
 //     with the provider's runs the model's laws allow.
@@ -27,8 +33,11 @@ const FleetRemote = "github.com/cevr/ergo/modules/fleet/remote"
 // FleetOwner is the import path of module fleet's package owner.
 const FleetOwner = "github.com/cevr/ergo/modules/fleet/owner"
 
+// FleetWire is the import path of module fleet's package wire.
+const FleetWire = "github.com/cevr/ergo/modules/fleet/wire"
+
 // fleetFixed are the fleet package's own declarations.
-var fleetFixed = []string{"Client", "Local", "Remote", "Serve", "Agrees", "scripted", "callAt"}
+var fleetFixed = []string{"Client", "Local", "Remote", "Serve", "Agrees", "WireAgrees", "wireNames", "scripted", "callAt"}
 
 // fleetLocals are the names a generated function uses beside the
 // operation's parameters.
@@ -42,7 +51,7 @@ func GenerateFleet(pkg *check.Package, path, opName, apiPath string) (Files, err
 		return Files{}, err
 	}
 	api := lastElem(apiPath)
-	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "sync": "sync", apiPath: api, FleetRemote: "remote", FleetOwner: "owner"}}
+	g := &hubGen{pkg: pkg, path: path, op: opName, imports: map[string]string{"json": "json", "sync": "sync", apiPath: api, FleetRemote: "remote", FleetOwner: "owner", FleetWire: "wire"}}
 	g.importOf(pkg)
 	g.failures(ops)
 	seen := map[string]bool{}
@@ -92,14 +101,16 @@ func (g *hubGen) fleetFile(h string, ops []Op) string {
 	codec := func(t string) string { return "json.Codec[" + h + "." + t + "]{MaxBytes: 0, MaxDepth: 0}" }
 	var b strings.Builder
 
+	fmt.Fprintf(&b, "// wireNames are the tags and keys of %s's requests and outcomes, each\n// one byte of a call's payload (module fleet's package wire).\nlet wireNames = wire.NewNames([]string{%s})\n\n", capName, strings.Join(g.wireNames(ops), ", "))
+
 	fmt.Fprintf(&b, "// Client calls %s where it lives: in this process (Local) or at the\n// owner of a cell over a remote.Link (Remote). One call site,\n// client.Op(args), serves both: each operation's row is its own and\n// %s, which a local call never fails.\n", capName, row)
 	fmt.Fprintf(&b, "type Client { at string, send func(r %s.Request) %s.Outcome fails %s }\n\n", h, h, row)
 	fmt.Fprintf(&b, "// Local is the Client of inner, in this process.\nfunc Local(inner %s) Client {\nClient{at: \"\", send: func(r %s.Request) %s.Outcome fails %s { with context { %s: inner } { %s.Call(r) } }}\n}\n\n", capName, h, h, row, capName, h)
-	fmt.Fprintf(&b, "// Remote is the Client of the actor of cell, at its owner over link. A\n// call is the request's JSON, consumed by its send (remote.Send).\nfunc Remote(link remote.Link, cell owner.Cell) Client {\nClient{at: string(cell), send: func(r %s.Request) %s.Outcome fails %s {\n", h, h, row)
-	fmt.Fprintf(&b, "let text = try remote.Send(remote.Prepare(cell, json.Encode(%s, r)), link)\n", codec("Request"))
-	fmt.Fprintf(&b, "json.Decode(%s, text) catch {\ncase _:\nreturn remote.OutcomeUnknown{Cell: string(cell), Reason: %s + text}\n}\n}}\n}\n\n", codec("Outcome"), lit(pkgName+": the answer is no outcome of "+capName+": "))
+	fmt.Fprintf(&b, "// Remote is the Client of the actor of cell, at its owner over link. A\n// call is the request's payload, consumed by its send (remote.Send).\nfunc Remote(link remote.Link, cell owner.Cell) Client {\nClient{at: string(cell), send: func(r %s.Request) %s.Outcome fails %s {\n", h, h, row)
+	b.WriteString("let text = try remote.Send(remote.Prepare(cell, wire.Encode(wireNames, r)), link)\n")
+	fmt.Fprintf(&b, "wire.Decode[%s.Outcome](wireNames, text) catch {\ncase wire.Malformed as m:\nreturn remote.OutcomeUnknown{Cell: string(cell), Reason: %s + m.Reason}\n}\n}}\n}\n\n", h, lit(pkgName+": the answer is no outcome of "+capName+": "))
 	fmt.Fprintf(&b, "// Serve answers the text of a remote call on the bound %s, through\n// the hub's Call; a text that is no request of it fails remote.Malformed,\n// and nothing runs.\nfunc Serve(text string) string fails remote.Malformed needs %s {\n", capName, capName)
-	fmt.Fprintf(&b, "let r = json.Decode(%s, text) catch {\ncase _:\nreturn remote.Malformed{Text: text}\n}\njson.Encode(%s, %s.Call(r))\n}\n", codec("Request"), codec("Outcome"), h)
+	fmt.Fprintf(&b, "let r = wire.Decode[%s.Request](wireNames, text) catch {\ncase wire.Malformed:\nreturn remote.Malformed{Text: text}\n}\nwire.Encode(wireNames, %s.Call(r))\n}\n", h, h)
 
 	for _, op := range ops {
 		var params, fields []string
@@ -201,6 +212,14 @@ func (g *hubGen) fleetFile(h string, ops []Op) string {
 	fmt.Fprintf(&b, "let far = sync.NewRef[int](0)\nlet at = scripted{given: func() %s.Given { g }, runs: far}\nlet link = remote.NewLoopback(fault, func(text string) string {\nwith context { %s: at } {\nServe(text) catch {\ncase remote.Malformed:\n\"\"\n}\n}\n})\n", h, capName)
 	b.WriteString("let got = callAt(Remote(link, \"c\"), r) catch {\ncase remote.PeerUnreachable:\nreturn fault == remote.Unreachable && far.Get() == 0\ncase remote.OutcomeUnknown:\nreturn fault == remote.LostReply && far.Get() == 1\n}\n")
 	fmt.Fprintf(&b, "fault == remote.Delivered && want == %s.OutcomeOf(r, g) && got == want && near.Get() == 1 && far.Get() == 1\n}\n", h)
+
+	fmt.Fprintf(&b, "\n// WireAgrees: a request and an outcome read back from their payload\n// what they read back from the derived JSON codec's text.\n")
+	fmt.Fprintf(&b, "law WireAgrees(r %s.Request, o %s.Outcome) {\n", h, h)
+	fmt.Fprintf(&b, "let r2 = wire.Decode[%s.Request](wireNames, wire.Encode(wireNames, r)) catch {\ncase wire.Malformed:\nreturn false\n}\n", h)
+	fmt.Fprintf(&b, "let o2 = wire.Decode[%s.Outcome](wireNames, wire.Encode(wireNames, o)) catch {\ncase wire.Malformed:\nreturn false\n}\n", h)
+	fmt.Fprintf(&b, "let rj = json.Decode(%s, json.Encode(%s, r)) catch {\ncase _:\nreturn false\n}\n", codec("Request"), codec("Request"))
+	fmt.Fprintf(&b, "let oj = json.Decode(%s, json.Encode(%s, o)) catch {\ncase _:\nreturn false\n}\n", codec("Outcome"), codec("Outcome"))
+	b.WriteString("r2 == r && o2 == o && r2 == rj && o2 == oj\n}\n")
 	return b.String()
 }
 
@@ -210,4 +229,47 @@ func sep(op Op) string {
 		return ""
 	}
 	return ", "
+}
+
+// wireNames are the quoted tags and keys of the hub's request, outcome,
+// reply and failure types, in a fixed order, each once: the variant names
+// and the wire keys of their fields (a field's name with its first letter
+// lowered, as the derived codec writes it). A name the table misses is
+// written out, so the table changes size, never meaning.
+func (g *hubGen) wireNames(ops []Op) []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(n string) {
+		if !seen[n] {
+			seen[n] = true
+			names = append(names, lit(n))
+		}
+	}
+	add("Done")
+	add("Rejected")
+	for _, op := range ops {
+		add(RequestName(op.Name))
+		add(ReplyName(op.Name))
+		for _, f := range op.Fails {
+			add(g.variant(f))
+		}
+	}
+	add("reply")
+	add("failure")
+	add("value")
+	add("e")
+	for _, op := range ops {
+		for _, p := range op.Params {
+			add(wireKey(FieldName(p.Name)))
+		}
+	}
+	return names
+}
+
+// wireKey is a field's wire key: its name with the first letter lowered.
+func wireKey(field string) string {
+	if field == "" {
+		return field
+	}
+	return strings.ToLower(field[:1]) + field[1:]
 }

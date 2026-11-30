@@ -76,12 +76,12 @@ test-io-asan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
 	rm -f io_test_asan_bin
 
 test-io-tsan: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
 	$(BOUND) ./io_test_tsan_bin
 	rm -f io_test_tsan_bin
 
 test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
 
@@ -117,7 +117,7 @@ test-scope-asan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	rm -f scope_test_asan_bin
 
 test-scope-tsan: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_tsan_bin
 	$(BOUND) ./scope_test_tsan_bin
 	rm -f scope_test_tsan_bin
 
@@ -136,7 +136,7 @@ test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 	rm -f actor_test_asan_bin
 
 test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
-	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
 	rm -f actor_test_tsan_bin
 

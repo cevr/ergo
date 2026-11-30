@@ -1698,6 +1698,12 @@ func ExitOf[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) Exit[S, O, F]
 // ExitOf has).
 extern go ergo.local/prototype/runtime/v1.ActorEnded func Ended[S, E, D, F](a Actor[S, E, D, F]) bool
 
+// halt is Stop without its result: it neither fails nor raises the
+// defect that ended a. A peer's stop uses it (StopPeer), so a supervisor
+// that stops a child that defected by itself reads that defect as the
+// child's exit, never as its own.
+extern go ergo.local/prototype/runtime/v1.ActorHalt func halt[S, E, D, F](a Actor[S, E, D, F])
+
 // EndedIsMonotone: once Ended is true it stays true; Stop, Drain and
 // ExitOf return only after it is.
 law EndedIsMonotone(signals []int, drain bool) {

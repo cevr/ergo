@@ -454,6 +454,8 @@ func opName(op nativeobj.Op) string {
 		"Alloc"
 	case nativeobj.MakeClosure:
 		"MakeClosure"
+	case nativeobj.FuncAddr:
+		"FuncAddr"
 	case nativeobj.Append:
 		"Append"
 	case nativeobj.SliceOp:

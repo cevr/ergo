@@ -421,6 +421,7 @@ fstest Confined.InsideIsWritten	TestFSConfinedLaws
 fstest Confined.OutsideIsDenied	TestFSConfinedLaws
 fstest CopiesShare	TestFSMemoryAgreesWithHost
 fstest FixtureBuildsMemory	none
+fstest IsDirOnlyForDirectories	none
 fstest MkdirTempIsNew	TestStdLawsRun
 fstest ModeIsKept	TestFSMemoryAgreesWithHost
 fstest ReflinkBreaksOnWrite	none
@@ -931,6 +932,7 @@ slices ConcatJoins	TestStdSlicesLawsRun
 slices ContainsIffIndex	TestStdSlicesLawsRun
 slices DedupeKeepsFirst	TestStdSlicesMoreLawsRun
 slices DeleteUndoesInsert	TestStdSlicesLawsRun
+slices DropKeepsTheRest	none
 slices FilterFuses	none
 slices FilterIsIdempotent	TestStdSlicesLawsRun
 slices FilterKeepsTheAccepted	TestStdSlicesLawsRun
@@ -1467,3 +1469,11 @@ math ElementaryIsMonotonic	none
 math ElementaryIsNearGo	none
 math FMAIsTheSameInSoftware	none
 rpc TagOfAgreesWithGo	none
+json AppendFloatAgreesWithGo	none
+strconv FormatFloatAgreesAtTheEdges	none
+strconv FormatFloatAgreesOnDrawnFloats	none
+strconv FormatFloatAgreesWithGo	none
+strconv FormatOfParseIsCanonical	none
+strconv ParseFloatAgreesAtTheEdges	none
+strconv ParseFloatAgreesWithGo	none
+strconv ShortestFormatsReadBack	none

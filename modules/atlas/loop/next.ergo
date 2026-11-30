@@ -487,6 +487,36 @@ func Findings(steps []memory.PlanStep, unit string, round int) string {
 	}
 }
 
+// AUnitThatMayStartStartsBeforeALand: a unit ready to land while another process holds the land lease never keeps a unit that may start from starting: the next act starts it (the ABatchLandsTheGreenAndDropsTheRest flake: under load a unit's worker handed back before the coordinator's next act, the take-lease came first and the third unit started only after a land, from another base).
+law AUnitThatMayStartStartsBeforeALand(parallel bool) {
+	let w = newLawWorld(false)
+	let all = lawPlan("p", 0)
+	let first = Plan{..all, Units: all.Units.Slice(0, 1)}
+	let both = Plan{..all, Units: []PlanUnit{all.Units[0], all.Units[2]}}
+	if !lawLease(w, "x", 5000) {
+		return false
+	}
+	let waited = lawDriveWith(w, first, "p", 100000, parallel, lawHands(w)) catch {
+	case LoopFailed:
+		return false
+	}
+	let _ = lawDriveWith(w, both, "p", 1, false, lawHands(w)) catch {
+	case LoopFailed:
+		return false
+	}
+	let lines = lawLines(w, "p") catch {
+	case LoopFailed:
+		return false
+	}
+	let wasWaiting = match waited {
+	case LoopWaiting:
+		true
+	case PlanDone, LoopHeld, LoopStopped:
+		false
+	}
+	wasWaiting && countWith(lines, "a round 1 handed back: ready") == 1 && countWith(lines, "c round 1 started") == 1
+}
+
 // NextAct is what plan's loop does next from its recorded steps and what it sees, so a loop resumed by another process (a restart, a cutover) does the act it was in and none it did: rounds handed back are recorded ended (so a unit ready meanwhile can join an open batch), an open batch goes on (or is recorded forwarded, or discarded when the base moved past it), the plan's spend bound ends it, a ready unit starts a batch unless the base is red, a round that did not land gets the next round with its findings (or the unit is stuck), units whose requirements landed start within the caps, the running round with the fewest steps advances, and when nothing is left the plan ends.
 func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
 	if steps.Len() == 0 {
@@ -526,6 +556,19 @@ func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
 	}
 	let red = RedBase(steps, seen.Head)
 	let mut blocked = ""
+	// A unit that may start starts before any land: a ready unit waiting for the land lease (held by another process) never keeps a unit from starting, and the units ready at once all started from the same base, whatever order their workers end in.
+	if !bounded {
+		for _, name in Order(plan) {
+			for _, u in unitNamed(plan, name) {
+				if Started(steps, u.Unit) == 0 && allIn(u.Requires, landedNames(plan, steps)) {
+					if mayStart(plan, steps, u, seen.Pool) {
+						return DoStart{Unit: u.Unit, Round: 1}
+					}
+					blocked = u.Implementor.Family
+				}
+			}
+		}
+	}
 	for _, u in plan.Units {
 		let r = Started(steps, u.Unit)
 		if r == 0 || isLanded(steps, u.Unit) || isStuck(steps, u.Unit) {
@@ -564,18 +607,6 @@ func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
 					blocked = u.Implementor.Family
 				} else {
 					return DoStuck{Unit: u.Unit, Rounds: r}
-				}
-			}
-		}
-	}
-	if !bounded {
-		for _, name in Order(plan) {
-			for _, u in unitNamed(plan, name) {
-				if Started(steps, u.Unit) == 0 && allIn(u.Requires, landedNames(plan, steps)) {
-					if mayStart(plan, steps, u, seen.Pool) {
-						return DoStart{Unit: u.Unit, Round: 1}
-					}
-					blocked = u.Implementor.Family
 				}
 			}
 		}
