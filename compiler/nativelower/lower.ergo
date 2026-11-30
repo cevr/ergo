@@ -34,6 +34,10 @@ type frame {
 	sretOff int,
 	// alloc is the register of each slot word compiler/ssaopt chose, or ssaopt.Mem.
 	alloc ssaopt.Alloc,
+	// imm are the slots one Const defines and nothing else writes: they
+	// hold no register and no frame word, and every read is the constant
+	// (an immediate operand, or a move of it into the reader's register).
+	imm Map[int, int],
 }
 
 type fnCtx {
@@ -58,9 +62,80 @@ type fnCtx {
 
 func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int, n int) {
 	for w in 0..n {
-		loadWord(a, fr, src, sw+w, rax)
-		storeWord(a, fr, dst, dw+w, rax)
+		moveWord(a, fr, dst, dw+w, src, sw+w)
 	}
+}
+
+// moveWord copies word sw of slot src to word dw of slot dst: straight
+// into dst's register when it has one, else from src's register (or
+// through rax) to dst's frame word.
+func moveWord(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int) {
+	let d = ssaopt.RegOf(fr.alloc, dst, dw)
+	if d != ssaopt.Mem {
+		loadWord(a, fr, src, sw, d)
+	} else {
+		storeWord(a, fr, dst, dw, regOr(a, fr, src, sw, rax))
+	}
+}
+
+// immOf is the constant slot s always holds, when it is one of fr.imm.
+func immOf(fr frame, s int) option.Option[int] {
+	fr.imm.Get(s)
+}
+
+// fitsImm32 says v is a sign-extended 32-bit immediate.
+func fitsImm32(v int) bool {
+	v >= -2147483648 && v <= 2147483647
+}
+
+// imm32Of is whether slot s is a constant of fr.imm that fits a
+// sign-extended 32-bit immediate, and the constant.
+func imm32Of(fr frame, s int) (bool, int) {
+	match immOf(fr, s) {
+	case option.Some as v:
+		(fitsImm32(v.Value), v.Value)
+	case option.None:
+		(false, 0)
+	}
+}
+
+// regOr is the register word w of slot s is in: its own register, else
+// scratch after loading the word (or its constant) there.
+func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
+	let reg = ssaopt.RegOf(fr.alloc, s, w)
+	if reg != ssaopt.Mem {
+		return reg
+	}
+	loadWord(a, fr, s, w, scratch)
+	scratch
+}
+
+// dstOr is the register a result for word w of slot s is computed in:
+// its own register, else scratch, which storeWord then writes to the
+// frame word.
+func dstOr(fr frame, s int, w int, scratch uint8) uint8 {
+	let reg = ssaopt.RegOf(fr.alloc, s, w)
+	if reg != ssaopt.Mem { reg } else { scratch }
+}
+
+// Immediates are the slots of f that one Const defines and nothing else
+// writes, other than the parameters, the slots the prologue writes and
+// the ones whose address is taken: f reads them as constants.
+func immediates(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan) Map[int, int] {
+	let taken = nativeobj.AddressTaken(f)
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let consts = nativeplan.ConstSlots(f)
+	let mut out = Map[int, int]{}
+	for s in f.Params.Len()..f.Slots.Len() {
+		match consts.Get(s) {
+		case option.Some as v:
+			if !slices.Contains(taken, s) && !slices.Contains(plan.Slots, s) && pinned.Get(s) == option.None {
+				out = out.Put(s, v.Value)
+			}
+		case option.None:
+		}
+	}
+	out
 }
 
 // regPool are the registers compiler/ssaopt gives slots: the caller-saved
@@ -110,7 +185,7 @@ func fixRC(fixed mut []bool, ops []nativeplan.RCOp) {
 // allocRequest is what compiler/ssaopt needs of f: the slots whose address
 // is taken or that a reference-count op names stay in memory; the
 // parameters would rather keep their arrival registers.
-func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, words []int, places []int, pool []uint8) ssaopt.Request {
+func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, words []int, places []int, pool []uint8, imm Map[int, int]) ssaopt.Request {
 	let k = f.Slots.Len()
 	let pinned = nativeplan.PinnedSlots(p, f)
 	let addrDst = nativeplan.AddrDsts(f, pinned)
@@ -119,7 +194,7 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 		fixed[s] = true
 	}
 	for s in 0..k {
-		if pinned.Get(s) != option.None {
+		if pinned.Get(s) != option.None || imm.Get(s) != option.None {
 			fixed[s] = true
 		}
 	}
@@ -154,10 +229,11 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 	for t in f.Slots {
 		words = words.Append(try nativeplan.SlotWords(p, t))
 	}
-	let alloc = ssaopt.Allocate(allocRequest(p, f, plan, words, places, pool))
+	let imm = immediates(p, f, plan)
+	let alloc = ssaopt.Allocate(allocRequest(p, f, plan, words, places, pool, imm))
 	let mut c = 0
 	for s, w in words {
-		if ssaopt.InMemory(alloc, s, w) {
+		if ssaopt.InMemory(alloc, s, w) && imm.Get(s) == option.None {
 			c = c + 8*w
 			off = off.Append(c)
 		} else {
@@ -169,7 +245,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -211,6 +287,12 @@ func leaRbp(a mut objfmt.Amd64Asm, r uint8, disp int) {
 }
 
 func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
+	match immOf(fr, slot) {
+	case option.Some as v:
+		objfmt.MovImm64(a, r, uint64(v.Value))
+		return
+	case option.None:
+	}
 	let reg = ssaopt.RegOf(fr.alloc, slot, w)
 	if reg == ssaopt.Mem {
 		objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
@@ -234,16 +316,47 @@ func raw(a mut objfmt.Amd64Asm, bs []uint32) {
 	}
 }
 
+// rexW is the REX.W prefix of a form whose ModRM reg field is reg and
+// whose rm field is rm (registers 8 to 15 set REX.R and REX.B).
+func rexW(reg uint32, rm uint8) uint32 {
+	uint32(0x48) | (((reg >> uint32(3)) & uint32(1)) << uint32(2)) | ((uint32(rm) >> uint32(3)) & uint32(1))
+}
+
+func modRR(reg uint32, rm uint8) uint32 {
+	uint32(0xC0) | ((reg & uint32(7)) << uint32(3)) | (uint32(rm) & uint32(7))
+}
+
 func aluRR(a mut objfmt.Amd64Asm, opcode uint32, dst uint8, src uint8) {
-	raw(a, []uint32{uint32(0x48), opcode, uint32(0xC0) | (uint32(src) << uint32(3)) | uint32(dst)})
+	raw(a, []uint32{rexW(uint32(src), dst), opcode, modRR(uint32(src), dst)})
+}
+
+// aluImm is the group-1 form ext (0 add, 1 or, 4 and, 5 sub, 6 xor, 7
+// cmp) of dst and a sign-extended 32-bit immediate.
+func aluImm(a mut objfmt.Amd64Asm, ext uint32, dst uint8, imm int) {
+	if imm >= -128 && imm <= 127 {
+		raw(a, []uint32{rexW(ext, dst), uint32(0x83), modRR(ext, dst), uint32(imm) & uint32(255)})
+	} else {
+		raw(a, []uint32{rexW(ext, dst), uint32(0x81), modRR(ext, dst)})
+		objfmt.U32(&a.Code, uint32(imm))
+	}
+}
+
+// imulImm is dst = src * imm (IMUL r64, r/m64, imm).
+func imulImm(a mut objfmt.Amd64Asm, dst uint8, src uint8, imm int) {
+	if imm >= -128 && imm <= 127 {
+		raw(a, []uint32{rexW(uint32(dst), src), uint32(0x6B), modRR(uint32(dst), src), uint32(imm) & uint32(255)})
+	} else {
+		raw(a, []uint32{rexW(uint32(dst), src), uint32(0x69), modRR(uint32(dst), src)})
+		objfmt.U32(&a.Code, uint32(imm))
+	}
 }
 
 func shiftImm(a mut objfmt.Amd64Asm, ext uint32, r uint8, n int) {
-	raw(a, []uint32{uint32(0x48), uint32(0xC1), uint32(0xC0) | (ext << uint32(3)) | uint32(r), uint32(n)})
+	raw(a, []uint32{rexW(ext, r), uint32(0xC1), modRR(ext, r), uint32(n)})
 }
 
 func shiftCL(a mut objfmt.Amd64Asm, ext uint32, r uint8) {
-	raw(a, []uint32{uint32(0x48), uint32(0xD3), uint32(0xC0) | (ext << uint32(3)) | uint32(r)})
+	raw(a, []uint32{rexW(ext, r), uint32(0xD3), modRR(ext, r)})
 }
 
 func trap(a mut objfmt.Amd64Asm) {
@@ -314,10 +427,62 @@ func emitShift(a mut objfmt.Amd64Asm, left bool, signed bool) {
 	objfmt.BindLabel(a, done)
 }
 
+// aluExt is the group-1 extension of an arithmetic kind that has a
+// two-operand register form (add, sub, and, or, xor), else -1.
+func aluExt(kind int) int {
+	if kind == nativeobj.AAdd { 0 } else if kind == nativeobj.AOr { 1 } else if kind == nativeobj.AAnd { 4 } else if kind == nativeobj.ASub { 5 } else if kind == nativeobj.AXor { 6 } else { -1 }
+}
+
+// aluOpcode is the register-to-register opcode of group-1 extension ext.
+func aluOpcode(ext int) uint32 {
+	uint32(8*ext + 1)
+}
+
+// emitArithInPlace computes x in Dst's register (rax when Dst is in
+// memory): A is moved there, then B is applied as an immediate or from
+// its register. When B already sits in Dst's register and A does not, a
+// commutative kind applies A instead, and sub goes through rax.
+func emitArithInPlace(a mut objfmt.Amd64Asm, fr frame, x nativeobj.Arith, k int, ext int) {
+	let d = dstOr(fr, x.Dst, 0, rax)
+	let ra = ssaopt.RegOf(fr.alloc, x.A, 0)
+	let rb0 = ssaopt.RegOf(fr.alloc, x.B, 0)
+	let (isImm, v) = imm32Of(fr, x.B)
+	if isImm {
+		if x.Kind == nativeobj.AMul {
+			imulImm(a, d, regOr(a, fr, x.A, 0, d), v)
+		} else {
+			loadWord(a, fr, x.A, 0, d)
+			aluImm(a, uint32(ext), d, v)
+		}
+	} else {
+		if rb0 != ssaopt.Mem && rb0 == d && ra != d {
+			if x.Kind == nativeobj.ASub {
+				loadWord(a, fr, x.A, 0, rax)
+				aluRR(a, aluOpcode(ext), rax, d)
+				objfmt.MovRR(a, d, rax)
+			} else {
+				let src = regOr(a, fr, x.A, 0, rcx)
+				if x.Kind == nativeobj.AMul { objfmt.ImulRR(a, d, src) } else { aluRR(a, aluOpcode(ext), d, src) }
+			}
+		} else {
+			let rb = regOr(a, fr, x.B, 0, rcx)
+			loadWord(a, fr, x.A, 0, d)
+			if x.Kind == nativeobj.AMul { objfmt.ImulRR(a, d, rb) } else { aluRR(a, aluOpcode(ext), d, rb) }
+		}
+	}
+	normalize(a, k, d)
+	storeWord(a, fr, x.Dst, 0, d)
+}
+
 func emitArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.Dst)
 	if nativeplan.IntWidth(k) == 0 {
 		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only integer arithmetic is lowered")
+	}
+	let ext = aluExt(x.Kind)
+	if ext >= 0 || x.Kind == nativeobj.AMul {
+		emitArithInPlace(a, c.fr, x, k, ext)
+		return
 	}
 	loadWord(a, c.fr, x.A, 0, rax)
 	loadWord(a, c.fr, x.B, 0, rcx)
@@ -469,8 +634,11 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeobj.Op) fails nativeplan.NotLowered {
 	match op {
 	case nativeobj.Const as x:
-		objfmt.MovImm64(a, rax, uint64(x.V))
-		storeWord(a, c.fr, x.Dst, 0, rax)
+		if immOf(c.fr, x.Dst) == option.None {
+			let d = dstOr(c.fr, x.Dst, 0, rax)
+			objfmt.MovImm64(a, d, uint64(x.V))
+			storeWord(a, c.fr, x.Dst, 0, d)
+		}
 	case nativeobj.ConstStr as x:
 		if x.V == "" {
 			objfmt.MovImm64(a, rax, uint64(0))
@@ -666,15 +834,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
 		}
 		let ok = objfmt.NewLabel(a)
-		loadWord(a, c.fr, x.Idx, 0, rax)
-		loadWord(a, c.fr, x.Slice, 1, rcx)
-		objfmt.CmpRR(a, rax, rcx)
+		let ri = regOr(a, c.fr, x.Idx, 0, rax)
+		let rl = regOr(a, c.fr, x.Slice, 1, rcx)
+		objfmt.CmpRR(a, ri, rl)
 		objfmt.Jcc(a, uint8(0x2), ok)
-		defectIndex(a, c.index)
+		defectIndexOf(a, *c, ri, rl)
 		objfmt.BindLabel(a, ok)
-		loadWord(a, c.fr, x.Slice, 0, rcx)
-		raw(a, []uint32{uint32(0x48), uint32(0x8B), uint32(0x04), uint32(0xC1)})
-		storeWord(a, c.fr, x.Dst, 0, rax)
+		let d = dstOr(c.fr, x.Dst, 0, rax)
+		a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
+		storeWord(a, c.fr, x.Dst, 0, d)
 	case nativeobj.StorePtr as x:
 		if c.addrDst.Get(x.Ptr) == option.None {
 			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)
@@ -712,7 +880,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Jump as x:
 		objfmt.Jmp(a, try labelOf(*c, x.To))
 	case nativeobj.JumpIf as x:
-		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
+		try emitJumpIf(a, *c, x, try labelOf(*c, x.To), false)
 	case nativeobj.Call as x:
 		try emitCall(a, o, *c, x)
 	case nativeobj.Return as x:
@@ -766,7 +934,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	}
 }
 
-func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) fails nativeplan.NotLowered {
+func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.A)
 	if k == nativeobj.KIface && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe) {
 		let skip = objfmt.NewLabel(a)
@@ -785,19 +953,51 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) f
 		objfmt.BindLabel(a, skip)
 		return
 	}
+	let flip = if neg { uint8(1) } else { uint8(0) }
 	if k == nativeobj.KString {
 		emitStrCmp(a, c, x.A, x.B)
-		objfmt.Jcc(a, condCode(x.Cond, false), to)
+		objfmt.Jcc(a, condCode(x.Cond, false)^flip, to)
 		return
 	}
 	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
 	if nativeplan.IntWidth(k) == 0 && !ptrEq {
 		return nativeplan.Refuse("lower", "JumpIf on "+nativeplan.KindName(k), "only integer, bool and pointer-equality comparisons are lowered")
 	}
-	loadWord(a, c.fr, x.A, 0, rax)
-	loadWord(a, c.fr, x.B, 0, rcx)
-	objfmt.CmpRR(a, rax, rcx)
-	objfmt.Jcc(a, condCode(x.Cond, nativeplan.IntSigned(k)), to)
+	let cc = condCode(x.Cond, nativeplan.IntSigned(k))
+	let (bImm, vb) = imm32Of(c.fr, x.B)
+	let (aImm, va) = imm32Of(c.fr, x.A)
+	if bImm {
+		aluImm(a, uint32(7), regOr(a, c.fr, x.A, 0, rax), vb)
+		objfmt.Jcc(a, cc^flip, to)
+	} else if aImm {
+		aluImm(a, uint32(7), regOr(a, c.fr, x.B, 0, rcx), va)
+		objfmt.Jcc(a, swapCond(cc)^flip, to)
+	} else {
+		let ra = regOr(a, c.fr, x.A, 0, rax)
+		objfmt.CmpRR(a, ra, regOr(a, c.fr, x.B, 0, rcx))
+		objfmt.Jcc(a, cc^flip, to)
+	}
+}
+
+// defectIndexOf calls the index defect with the index in ri and the
+// length in rl (either may be the other's argument register).
+func defectIndexOf(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, rl uint8) {
+	for m in ssaopt.Sequence([]ssaopt.Move{ssaopt.Move{Dst: objfmt.X64Rdi, Src: ri}, ssaopt.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
+		objfmt.MovRR(a, m.Dst, m.Src)
+	}
+	objfmt.CallSym(a, c.index)
+}
+
+// swapCond is the condition code of cmp b, a that holds when cc holds of
+// cmp a, b.
+func swapCond(cc uint8) uint8 {
+	if cc == objfmt.X64CondL { objfmt.X64CondG } else if cc == objfmt.X64CondGe { objfmt.X64CondLe } else if cc == uint8(0x2) { uint8(0x7) } else if cc == uint8(0x3) { uint8(0x6) } else { cc }
+}
+
+// invertible says emitJumpIf can jump on x's negation (every compare but
+// the two-word interface one).
+func invertible(c fnCtx, x nativeobj.JumpIf) bool {
+	slotKind(c, x.A) != nativeobj.KIface
 }
 
 // emitStrCmp compares strings a and b byte by byte, as unsigned bytes and
@@ -1028,7 +1228,13 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, len
 			}
 		}
 	}
-	objfmt.MovImm64(&a, rax, uint64(0))
+	let mut zeroed = c.pinned.Len() > 0
+	for s in plan.Slots {
+		zeroed = zeroed || s >= f.Params.Len()
+	}
+	if zeroed {
+		objfmt.MovImm64(&a, rax, uint64(0))
+	}
 	for s in c.pinned {
 		for w in 0..fr.words[s] {
 			storeWord(&a, fr, s, w, rax)
@@ -1047,7 +1253,11 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, len
 	let mut wasCol = f.Col
 	let mut wasFile = f.File
 	let mut sites = []debug.Site{}
+	let mut skip = -1
 	for i, op in f.Ops {
+		if i == skip {
+			continue
+		}
 		let line = if i < f.Lines.Len() { f.Lines[i] } else { wasLine }
 		let pl = placeAt(f, i)
 		if line != wasLine || pl.Col != wasCol || pl.File != wasFile {
@@ -1072,9 +1282,17 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, len
 		case nativeobj.JumpIf as x:
 			if taken.Len() > 0 {
 				let stub = objfmt.NewLabel(&a)
-				try emitJumpIf(&a, c, x, stub)
+				try emitJumpIf(&a, c, x, stub, false)
 				stubs = stubs.Append(rcStub{label: stub, to: try labelOf(c, x.To), ops: taken})
+			} else if invertible(c, x) && fallsTo(f, plan, i, x.To) >= 0 {
+				// jcc L1; jmp L2; L1: is jncc L2; L1:
+				try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)
+				skip = i + 1
 			} else {
+				try emitOp(&a, o, &c, op)
+			}
+		case nativeobj.Jump as x:
+			if !nextIsLabel(f, plan, i, x.To) {
 				try emitOp(&a, o, &c, op)
 			}
 		case _:
@@ -1094,6 +1312,41 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, len
 		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	sites
+}
+
+// quietAt says plan puts no reference-count op before, after or on the
+// taken edge of op i.
+func quietAt(plan nativeplan.RCPlan, i int) bool {
+	rcAt(plan.Before, i).Len() == 0 && rcAt(plan.After, i).Len() == 0 && rcAt(plan.Taken, i).Len() == 0
+}
+
+// nextIsLabel says op i (a jump to label to) is followed by that label,
+// with no reference-count op between: the jump is a fall-through.
+func nextIsLabel(f nativeobj.Func, plan nativeplan.RCPlan, i int, to int) bool {
+	if i+1 >= f.Ops.Len() || !quietAt(plan, i) || rcAt(plan.Before, i+1).Len() > 0 {
+		return false
+	}
+	match f.Ops[i+1] {
+	case nativeobj.Label as l:
+		l.Id == to
+	case _:
+		false
+	}
+}
+
+// fallsTo is L2 when JumpIf op i (to label to) is followed by Jump L2 and
+// then Label to, with no reference-count op among them, else -1: the
+// branch inverts to jump to L2 and falls through to its own target.
+func fallsTo(f nativeobj.Func, plan nativeplan.RCPlan, i int, to int) int {
+	if i+2 >= f.Ops.Len() || !quietAt(plan, i) || !quietAt(plan, i+1) {
+		return -1
+	}
+	match f.Ops[i+1] {
+	case nativeobj.Jump as j:
+		if nextIsLabel(f, plan, i+1, to) { j.To } else { -1 }
+	case _:
+		-1
+	}
 }
 
 // fileName is p's file at index i, or p.File past p.Files.
