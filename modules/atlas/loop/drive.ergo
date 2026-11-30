@@ -889,7 +889,7 @@ law ABatchLandsTheGreenAndDropsTheRest(seed int) {
 	case land.LandFailed:
 		return false
 	}
-	landed && strings.Contains(Findings(steps, "clash", 1), "conflicts") && strings.Contains(Findings(steps, "red", 1), "gate failed") && countWith(lines, "tier full owed") == 1 && w.owedRuns.Get() == 0 && !has(tree, "src/red/f.txt") && tree.Get("src/clean/f.txt") == option.Some[string]{Value: "clean\n"} && land.Forwards(w.lander) == 1
+	landed && strings.Contains(Findings(steps, "clash", 1), "conflicts") && strings.Contains(Findings(steps, "red", 1), "gate failed") && countWith(lines, "tier full owed") == 1 && w.owedRuns.Get() == 0 && tree.Get("src/red/f.txt") == option.None && tree.Get("src/clean/f.txt") == option.Some[string]{Value: "clean\n"} && land.Forwards(w.lander) == 1
 }
 
 // lawLease has holder take the land lease for ttl milliseconds at the world's time.
@@ -899,13 +899,4 @@ func lawLease(w lawWorld, holder string, ttl int64) bool {
 		return false
 	}
 	true
-}
-
-func has(m Map[string, string], k string) bool {
-	match m.Get(k) {
-	case option.Some[string]:
-		true
-	case option.None:
-		false
-	}
 }

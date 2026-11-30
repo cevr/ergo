@@ -1,3 +1,5 @@
+import slices
+
 // The package supervise is the design model of a supervised machine actor,
 // std actor.Supervise (runtime.md, Machines and actors 18; runtime/v1
 // actor.go), checked by `ergo test models/supervise`. It replaced the Quint
@@ -22,7 +24,9 @@
 // current incarnation, so St == Commits says no restart reused the state.
 //
 // Each action of the Quint model is a signal; an action that is not
-// enabled is Ignore. The invariants are checked after each step: a step
+// enabled is Done, so it has no successor and `ergo conform` cannot take
+// it for a line it does not explain (Ignore loops on the state). The
+// invariants are checked after each step: a step
 // that breaks one enters Broken with its name.
 //
 //   - WithinBudget: no more than Limit restarts;
@@ -46,7 +50,15 @@
 //   - ReuseState: a restart keeps the last state;
 //   - AskUnanswered: a crash drops the queued asks unanswered;
 //   - RestartAfterDone: a work's defect after Done restarts the actor;
-//   - BudgetOffByOne: one restart past the budget.
+//   - BudgetOffByOne: one restart past the budget;
+//   - FreshDropsAsks: a defect of the fresh state drops the asks admitted
+//     during the restart unanswered.
+//
+// A crash during a restart (NB-5A r6): after a crash that restarts, the
+// fresh state runs (Restarting) before any step; Fresh{Ok: false} is its
+// defect, a crash between steps that takes the budget too. compiler/
+// nativert's crash loop is this; scripts/actoragree checks the native
+// runner's traces against Design with `ergo conform`.
 //
 // Witnesses, each a machine whose law Reached must hold, so the invariants
 // are not vacuous: a restart; an end by a defect with admission open (the
@@ -70,6 +82,10 @@ type World {
 	Exit      Exit,
 	EverEnded bool,
 	IncAtEnd  int,
+	// Restarting: a restart runs the fresh state (its defect is a crash
+	// too, NB-5A r6); FreshFails counts those defects.
+	Restarting bool,
+	FreshFails int,
 }
 
 // Sv is the model's state: the world, a broken invariant, or a witness
@@ -77,7 +93,7 @@ type World {
 type Sv = Live{W World} | Broken{Why string} | Seen{What string}
 
 // Act is the actions of the Quint model.
-type Act = Admit{Ask bool} | StepOk{} | StepDone{} | Crash{InStep bool} | Stop{} | StopEnds{} | Drain{} | Drained{} | LateDefect{}
+type Act = Admit{Ask bool} | StepOk{} | StepDone{} | Crash{InStep bool} | Stop{} | StopEnds{} | Drain{} | Drained{} | LateDefect{} | Fresh{Ok bool}
 
 // The scope.
 let Limit = 2
@@ -89,34 +105,27 @@ let ReuseStateMutant = 1
 let AskUnansweredMutant = 2
 let RestartAfterDoneMutant = 3
 let BudgetOffByOneMutant = 4
+let FreshDropsAsksMutant = 5
 
 func first() Sv {
 	Live{W: World{
-		Queue:     []bool{},
-		NextId:    0,
-		Asked:     false,
-		Lost:      false,
-		St:        0,
-		Commits:   0,
-		Inc:       0,
-		Restarts:  0,
-		Running:   true,
-		Closed:    false,
-		StopReq:   false,
-		Exit:      NotEnded,
-		EverEnded: false,
-		IncAtEnd:  0,
+		Queue:      []bool{},
+		NextId:     0,
+		Asked:      false,
+		Lost:       false,
+		St:         0,
+		Commits:    0,
+		Inc:        0,
+		Restarts:   0,
+		Running:    true,
+		Closed:     false,
+		StopReq:    false,
+		Exit:       NotEnded,
+		EverEnded:  false,
+		IncAtEnd:   0,
+		Restarting: false,
+		FreshFails: 0,
 	}}
-}
-
-func tail(q []bool) []bool {
-	let mut out = []bool{}
-	for i, x in q {
-		if i > 0 {
-			out = out.Append(x)
-		}
-	}
-	out
 }
 
 func hasAsk(q []bool) bool {
@@ -155,6 +164,35 @@ func broken(w World) string {
 	""
 }
 
+// crashed is w after a crash with rest queued: the asks are answered
+// Stopped (dropped unanswered when drop), then a restart, whose fresh
+// state runs next (Restarting), or the end with the defect.
+func crashed(m int, w World, rest []bool, drop bool) Option[World] {
+	let lost = w.Lost || (drop && hasAsk(rest))
+	let budget = if m == BudgetOffByOneMutant { Limit + 1 } else { Limit }
+	let again = w.Restarts < budget && !w.Closed
+	if again {
+		return Some[World]{Value: World{..w,
+			Queue:      []bool{},
+			Lost:       lost,
+			Restarts:   w.Restarts + 1,
+			Inc:        w.Inc + 1,
+			St:         if m == ReuseStateMutant { w.St } else { 0 },
+			Commits:    0,
+			Restarting: true,
+		}}
+	}
+	Some[World]{Value: World{..w,
+		Queue:      []bool{},
+		Lost:       lost,
+		Running:    false,
+		Exit:       ExitDefect,
+		EverEnded:  true,
+		IncAtEnd:   w.Inc,
+		Restarting: false,
+	}}
+}
+
 // next is w after the action a under the mutant m (NoMutant is the design),
 // or None when a is not enabled.
 func next(m int, w World, a Act) Option[World] {
@@ -167,14 +205,14 @@ func next(m int, w World, a Act) Option[World] {
 		Some[World]{Value: World{..w, Queue: w.Queue.Append(ad.Ask), NextId: w.NextId + 1, Asked: w.Asked || ad.Ask}}
 	case StepOk:
 		// The runner steps the head: it commits and answers its ask.
-		if !w.Running || w.StopReq || len(w.Queue) == 0 {
+		if !w.Running || w.Restarting || w.StopReq || len(w.Queue) == 0 {
 			return None
 		}
-		Some[World]{Value: World{..w, Queue: tail(w.Queue), St: w.St + 1, Commits: w.Commits + 1}}
+		Some[World]{Value: World{..w, Queue: slices.Drop(w.Queue, 1), St: w.St + 1, Commits: w.Commits + 1}}
 	case StepDone:
 		// The head's step decides Done: answered, then the actor ends; the
 		// queued asks are answered Stopped (rule 8).
-		if !w.Running || w.StopReq || len(w.Queue) == 0 {
+		if !w.Running || w.Restarting || w.StopReq || len(w.Queue) == 0 {
 			return None
 		}
 		Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitDone, EverEnded: true, IncAtEnd: w.Inc, Closed: true}}
@@ -183,31 +221,22 @@ func next(m int, w World, a Act) Option[World] {
 		// steps. The ask in the step and the queued asks are answered
 		// Stopped; then a restart, or the end with the defect.
 		// AskUnanswered: the queued asks are dropped unanswered.
-		if !w.Running || w.StopReq || (c.InStep && len(w.Queue) == 0) {
+		if !w.Running || w.Restarting || w.StopReq || (c.InStep && len(w.Queue) == 0) {
 			return None
 		}
-		let rest = if c.InStep { tail(w.Queue) } else { w.Queue }
-		let lost = w.Lost || (m == AskUnansweredMutant && hasAsk(rest))
-		let budget = if m == BudgetOffByOneMutant { Limit + 1 } else { Limit }
-		let again = w.Restarts < budget && !w.Closed
-		if again {
-			return Some[World]{Value: World{..w,
-				Queue:    []bool{},
-				Lost:     lost,
-				Restarts: w.Restarts + 1,
-				Inc:      w.Inc + 1,
-				St:       if m == ReuseStateMutant { w.St } else { 0 },
-				Commits:  0,
-			}}
+		let rest = if c.InStep { slices.Drop(w.Queue, 1) } else { w.Queue }
+		crashed(m, w, rest, m == AskUnansweredMutant)
+	case Fresh as f:
+		// The restart's fresh state: ok, the incarnation runs; a defect is
+		// a crash between steps (NB-5A r6). What was admitted meanwhile is
+		// the crashed incarnation's: its asks are answered Stopped.
+		if !w.Running || !w.Restarting {
+			return None
 		}
-		Some[World]{Value: World{..w,
-			Queue:     []bool{},
-			Lost:      lost,
-			Running:   false,
-			Exit:      ExitDefect,
-			EverEnded: true,
-			IncAtEnd:  w.Inc,
-		}}
+		if f.Ok {
+			return Some[World]{Value: World{..w, Restarting: false}}
+		}
+		crashed(m, World{..w, FreshFails: w.FreshFails + 1}, w.Queue, m == FreshDropsAsksMutant)
 	case Stop:
 		// Stop: the request closes admission; the runner ends at its next
 		// take.
@@ -216,7 +245,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some[World]{Value: World{..w, StopReq: true, Closed: true}}
 	case StopEnds:
-		if !w.Running || !w.StopReq {
+		if !w.Running || w.Restarting || !w.StopReq {
 			return None
 		}
 		Some[World]{Value: World{..w, Queue: []bool{}, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
@@ -227,7 +256,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		Some[World]{Value: World{..w, Closed: true}}
 	case Drained:
-		if !w.Running || !w.Closed || w.StopReq || len(w.Queue) != 0 {
+		if !w.Running || w.Restarting || !w.Closed || w.StopReq || len(w.Queue) != 0 {
 			return None
 		}
 		Some[World]{Value: World{..w, Running: false, Exit: ExitHalted, EverEnded: true, IncAtEnd: w.Inc}}
@@ -239,7 +268,7 @@ func next(m int, w World, a Act) Option[World] {
 		}
 		match w.Exit {
 		case ExitDone:
-			Some[World]{Value: World{..w, Running: true, Inc: w.Inc + 1, Restarts: w.Restarts + 1, St: 0, Commits: 0, Closed: false}}
+			Some[World]{Value: World{..w, Running: true, Inc: w.Inc + 1, Restarts: w.Restarts + 1, St: 0, Commits: 0, Closed: false, Restarting: true}}
 		case _:
 			None
 		}
@@ -251,7 +280,7 @@ func stepWith(m int, s Sv, a Act) Decision[Sv, string] {
 	case Live as l:
 		match next(m, l.W, a) {
 		case None:
-			Ignore
+			Done[string]{Output: "disabled"}
 		case Some[World] as n:
 			let why = broken(n.Value)
 			if why != "" {
@@ -270,6 +299,7 @@ func stepReuseState(s Sv, a Act) Decision[Sv, string]       { stepWith(ReuseStat
 func stepAskUnanswered(s Sv, a Act) Decision[Sv, string]    { stepWith(AskUnansweredMutant, s, a) }
 func stepRestartAfterDone(s Sv, a Act) Decision[Sv, string] { stepWith(RestartAfterDoneMutant, s, a) }
 func stepBudgetOffByOne(s Sv, a Act) Decision[Sv, string]   { stepWith(BudgetOffByOneMutant, s, a) }
+func stepFreshDropsAsks(s Sv, a Act) Decision[Sv, string]   { stepWith(FreshDropsAsksMutant, s, a) }
 
 // The design keeps every invariant in the scope.
 type Design machine[Sv, Act] {
@@ -307,16 +337,27 @@ type BudgetOffByOne machine[Sv, Act] {
 	law Breaks reaches Broken,
 }
 
+type FreshDropsAsks machine[Sv, Act] {
+	initial: first(),
+	step:    stepFreshDropsAsks,
+
+	law Breaks reaches Broken,
+}
+
 // The witnesses (Quint's noRestart, noExhaustion, noFreshAfterCommits).
 // Each is the design's step that enters Seen when the witness holds in the
 // state the step reaches.
 let RestartWitness = 1
 let ExhaustionWitness = 2
 let FreshAfterCommitsWitness = 3
+let FreshDefectWitness = 4
 
 func witnessed(k int, v World) bool {
 	if k == RestartWitness {
 		return v.Restarts > 0
+	}
+	if k == FreshDefectWitness {
+		return v.FreshFails > 0 && v.Running && !v.Restarting
 	}
 	if k == ExhaustionWitness {
 		match v.Exit {
@@ -334,7 +375,7 @@ func stepWitness(k int, s Sv, a Act) Decision[Sv, string] {
 	case Live as l:
 		match next(NoMutant, l.W, a) {
 		case None:
-			Ignore
+			Done[string]{Output: "disabled"}
 		case Some[World] as n:
 			if witnessed(k, n.Value) {
 				Enter[Sv]{Next: Seen{What: "witness"}}
@@ -350,6 +391,7 @@ func stepWitness(k int, s Sv, a Act) Decision[Sv, string] {
 func stepRestart(s Sv, a Act) Decision[Sv, string]           { stepWitness(RestartWitness, s, a) }
 func stepExhaustion(s Sv, a Act) Decision[Sv, string]        { stepWitness(ExhaustionWitness, s, a) }
 func stepFreshAfterCommits(s Sv, a Act) Decision[Sv, string] { stepWitness(FreshAfterCommitsWitness, s, a) }
+func stepFreshDefect(s Sv, a Act) Decision[Sv, string]       { stepWitness(FreshDefectWitness, s, a) }
 
 type Restarts machine[Sv, Act] {
 	initial: first(),
@@ -368,6 +410,14 @@ type Exhausts machine[Sv, Act] {
 type FreshAfterCommits machine[Sv, Act] {
 	initial: first(),
 	step:    stepFreshAfterCommits,
+
+	law Reached reaches Seen,
+}
+
+// A fresh state defected and a later one ran (NB-5A r6).
+type FreshDefects machine[Sv, Act] {
+	initial: first(),
+	step:    stepFreshDefect,
 
 	law Reached reaches Seen,
 }

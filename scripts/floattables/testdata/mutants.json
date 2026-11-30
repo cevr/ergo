@@ -1,0 +1,18 @@
+{
+  "about": "scripts/floattables' mutant ledger: the generator of std strconv's 128-bit power table (pow10.ergo). TestPow10IsCurrent runs in process and builds nothing.",
+  "mutants": [
+    {
+      "name": "sft-pow10-lo-ones-complement",
+      "origin": "wf10 STD-FLOAT-TEXT",
+      "file": "scripts/floattables/main.go",
+      "decl": "Mantissa",
+      "from": "\t\tulo = -ulo",
+      "to": "\t\tulo = ^ulo",
+      "rule": "The low word is the two's complement of the mantissa's low 64 bits (Go's pow10gen.go), so hi<<64 - lo is the rounded-up mantissa.",
+      "killers": [
+        "scripts/floattables:TestPow10IsCurrent"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

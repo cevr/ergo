@@ -235,20 +235,26 @@ func suppressionFinding(d ParsedDirective, msg string) Finding {
 func applySuppressions(
 	statuses []RuleStatus,
 	inp Input,
-	g ProgramGraph,
+	g option.Option[ProgramGraph],
 	raw []Finding,
 	wsNames [][]string,
 ) ([]Finding, []Suppression) {
 	let mut dirs = []ParsedDirective{}
+	let indexes = match g {
+	case option.Some{Value: pg}:
+		pg.FileIndexes
+	case option.None:
+		[][]FileIndex{}
+	}
 	for uIdx, u in inp.Units {
 		if u.Dependency {
 			continue
 		}
 		for fIdx, f in u.Files {
-			if f.Parsed.Failed {
+			if f.Parsed.Failed || uIdx >= indexes.Len() && !KeepsTree(f) {
 				continue
 			}
-			let fi = g.FileIndexes[uIdx][fIdx]
+			let fi = if uIdx < indexes.Len() { indexes[uIdx][fIdx] } else { BuildFileIndex(f.Parsed) }
 			let wsName = if uIdx < wsNames.Len() && fIdx < wsNames[uIdx].Len() { wsNames[uIdx][fIdx] } else { "" }
 			for d in DirectivesOf(f.Parsed, fi, f.Rel) {
 				dirs = dirs.Append(if wsName != "" && slices.Contains(WorkspaceReachRules, d.Rule) { ParsedDirective{..d, File: wsName} } else { d })
@@ -395,18 +401,39 @@ func RunWithGraph(conf Configuration, inp Input, g ProgramGraph) Result {
 
 // RunWithWorkspace executes all configured lint rules, the workspace-reach
 // rules over ws, whose packages are units of inp.
+// A run whose rules read no further than the Workspace (NeedsProgram
+// false) builds no ProgramGraph.
 func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
+	if !NeedsProgram(conf) {
+		let statuses = computeRuleStatuses(conf, inp, true)
+		let raw = workspaceFindings(conf, inp, ws)
+		let (kept, supps) = applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))
+		return Result{
+			Checked:      inp.Checked,
+			Complete:     true,
+			Findings:     SortFindings(kept),
+			Rules:        statuses,
+			Suppressions: supps,
+		}
+	}
 	runWith(conf, inp, BuildProgramGraph(inp), option.Some[Workspace]{Value: ws})
 }
 
-func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
-	let hasWs = match ws {
-	case option.Some:
-		true
-	case option.None:
-		false
-	}
-	let statuses = computeRuleStatuses(conf, inp, hasWs)
+// ReadsOnlyCopies reports that a RunWithWorkspace of conf reads a
+// package's files no further than its Copies and the trees KeepsTree
+// keeps: no rule of conf reads a file or the program, and no rule over
+// the workspace's tests runs.
+func ReadsOnlyCopies(conf Configuration) bool {
+	!NeedsProgram(conf) && slices.All([]string{"table-rows", "subsumed-law", "duplicate-kill-set"}, func(r string) bool { RuleSeverity(conf, r) == SeverityOff })
+}
+
+// KeepsTree reports a file whose tree a run that ReadsOnlyCopies still
+// reads: one that failed to parse, or one holding a suppression directive.
+func KeepsTree(f FileInput) bool {
+	f.Parsed.Failed || strings.Contains(f.Src, DirectiveWord)
+}
+
+func wsNamesOf(inp Input, ws option.Option[Workspace]) [][]string {
 	let mut wsNames = slices.Repeat([][]string{[]string{}}, inp.Units.Len())
 	match ws {
 	case option.Some{Value: w}:
@@ -417,27 +444,45 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 		}
 	case option.None:
 	}
+	wsNames
+}
+
+func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	let mut raw = []Finding{}
-	match ws {
-	case option.Some{Value: w}:
-		match RuleIndex("duplicate-func") {
-		case option.Some{Value: idx}:
-			CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
-		case option.None:
-		}
-		let rows = RuleSeverity(conf, "table-rows")
-		let subsumed = RuleSeverity(conf, "subsumed-law")
-		let kills = RuleSeverity(conf, "duplicate-kill-set")
-		if rows != SeverityOff || subsumed != SeverityOff || kills != SeverityOff {
-			let copies = TestsOf(inp, w)
-			CheckTableRows(inp, w, TableRowGroups(copies), rows, &raw)
-			CheckSubsumedLaws(inp, w, copies, subsumed, &raw)
-			CheckKillSets(inp, w, copies, kills, &raw)
-		}
+	match RuleIndex("duplicate-func") {
+	case option.Some{Value: idx}:
+		CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
 	case option.None:
 	}
+	let rows = RuleSeverity(conf, "table-rows")
+	let subsumed = RuleSeverity(conf, "subsumed-law")
+	let kills = RuleSeverity(conf, "duplicate-kill-set")
+	if rows != SeverityOff || subsumed != SeverityOff || kills != SeverityOff {
+		let copies = TestsOf(inp, w)
+		CheckTableRows(inp, w, TableRowGroups(copies), rows, &raw)
+		CheckSubsumedLaws(inp, w, copies, subsumed, &raw)
+		CheckKillSets(inp, w, copies, kills, &raw)
+	}
+	raw
+}
+
+func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Workspace]) Result {
+	let hasWs = match ws {
+	case option.Some:
+		true
+	case option.None:
+		false
+	}
+	let statuses = computeRuleStatuses(conf, inp, hasWs)
+	let wsNames = wsNamesOf(inp, ws)
+	let mut raw = match ws {
+	case option.Some{Value: w}:
+		workspaceFindings(conf, inp, w)
+	case option.None:
+		[]Finding{}
+	}
 	if !inp.Checked {
-		let (kept, supps) = applySuppressions(statuses, inp, g, raw, wsNames)
+		let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 		return Result{
 			Checked:      false,
 			Complete:     true,
@@ -482,7 +527,7 @@ func runWith(conf Configuration, inp Input, g ProgramGraph, ws option.Option[Wor
 	case option.None:
 	}
 	RunSemanticRules(conf, inp, g, &raw)
-	let (kept, supps) = applySuppressions(statuses, inp, g, raw, wsNames)
+	let (kept, supps) = applySuppressions(statuses, inp, option.Some[ProgramGraph]{Value: g}, raw, wsNames)
 	Result{
 		Checked:      inp.Checked,
 		Complete:     true,

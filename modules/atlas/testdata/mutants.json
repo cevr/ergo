@@ -3034,8 +3034,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/workspace.ergo",
       "decl": "MakeOnce",
-      "from": "\tif dirThere(path) {\n\t\treturn false",
-      "to": "\tif dirThere(path + \"-x\") {\n\t\treturn false",
+      "from": "\tif fs.IsDir(path) {\n\t\treturn false",
+      "to": "\tif fs.IsDir(path + \"-x\") {\n\t\treturn false",
       "rule": "A unit's workspace is made once: a second Make finds the one there.",
       "killers": [
         "modules/atlas/unitrun:law:Workspace.MadeOnce",
@@ -3731,6 +3731,18 @@
       "rule": "A lane script that keeps its lanes in another folder (lane-rift.sh) has its lanes found there, not beside the units' repository.",
       "killers": [
         "modules/atlas/unitrun/lanework:law:unitrun.Workspace.MadeOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-land-before-start",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\tif !bounded {\n\t\tfor _, name in Order(plan) {",
+      "to": "\tif !bounded && holds(seen) {\n\t\tfor _, name in Order(plan) {",
+      "rule": "A unit that may start starts before any land, so a ready unit waiting on the land lease never keeps it from starting.",
+      "killers": [
+        "modules/atlas/loop:law:AUnitThatMayStartStartsBeforeALand"
       ]
     }
   ]

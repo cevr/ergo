@@ -3,6 +3,7 @@ import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
 import compiler/objfmt/debug
+import compiler/ssaopt
 import option
 import slices
 import strings
@@ -33,6 +34,8 @@ type frame {
 	words   []int,
 	size    int,
 	sretOff int,
+	// alloc is the register of each slot word compiler/ssaopt chose, or ssaopt.Mem.
+	alloc ssaopt.Alloc,
 }
 
 type fnCtx {
@@ -62,22 +65,113 @@ func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int
 	}
 }
 
-func frameOf(p nativeobj.Package, f nativeobj.Func) frame fails nativeplan.NotLowered {
+// regPool are the registers compiler/ssaopt gives slots: the caller-saved
+// ones no op form uses as scratch outside an op that calls (rax, rcx and
+// rdx stay the forms' scratch).
+let regPool = []uint8{objfmt.X64R10, objfmt.X64R11, objfmt.X64R8, objfmt.X64R9, objfmt.X64Rsi, objfmt.X64Rdi}
+
+// clobbers says op i, with the reference-count calls plan puts at it,
+// calls something or writes a pool register: a slot live there stays in
+// memory. A defect call never returns, so it clobbers nothing that is read.
+func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, addrDst Map[int, bool], i int, op nativeobj.Op) bool {
+	if rcAt(plan.Before, i).Len() > 0 || rcAt(plan.After, i).Len() > 0 || rcAt(plan.Taken, i).Len() > 0 {
+		return true
+	}
+	match op {
+	case nativeobj.Const, nativeobj.ConstStr, nativeobj.Zero, nativeobj.Convert, nativeobj.Len, nativeobj.Index, nativeobj.StringIndex, nativeobj.RecordLit, nativeobj.AddrOf, nativeobj.Label, nativeobj.Jump, nativeobj.MakeUnion, nativeobj.UnionTag, nativeobj.UnionData, nativeobj.IfaceIs, nativeobj.IfaceData:
+		false
+	case nativeobj.Arith as x:
+		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) == 0
+	case nativeobj.JumpIf as x:
+		p.Types[f.Slots[x.A]].Kind == nativeobj.KString
+	case nativeobj.FieldGet as x:
+		nativeplan.IsRC(p, f.Slots[x.Dst])
+	case nativeobj.Load as x:
+		nativeplan.IsRC(p, f.Slots[x.Dst]) && addrDst.Get(x.Ptr) == option.None
+	case nativeobj.Store as x:
+		nativeplan.IsRC(p, f.Slots[x.Val]) && addrDst.Get(x.Ptr) == option.None
+	case nativeobj.StorePtr as x:
+		nativeplan.IsRC(p, f.Slots[x.Val]) && addrDst.Get(x.Ptr) == option.None
+	case nativeobj.FieldSet as x:
+		nativeplan.IsRC(p, f.Slots[x.Val])
+	case nativeobj.MakeIface as x:
+		p.Types[f.Slots[x.Src]].Kind != nativeobj.KIface
+	case nativeobj.Return:
+		nativeplan.PinnedSlots(p, f).Len() > 0
+	case _:
+		true
+	}
+}
+
+func fixRC(fixed mut []bool, ops []nativeplan.RCOp) {
+	for op in ops {
+		(*fixed)[op.Slot] = true
+	}
+}
+
+// allocRequest is what compiler/ssaopt needs of f: the slots whose address
+// is taken or that a reference-count op names stay in memory; the
+// parameters would rather keep their arrival registers.
+func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, words []int, places []int, pool []uint8) ssaopt.Request {
+	let k = f.Slots.Len()
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let addrDst = nativeplan.AddrDsts(f, pinned)
+	let mut fixed = []bool{false}.Repeat(k)
+	for s in nativeobj.AddressTaken(f) {
+		fixed[s] = true
+	}
+	for s in 0..k {
+		if pinned.Get(s) != option.None {
+			fixed[s] = true
+		}
+	}
+	fixRC(&fixed, plan.Start)
+	let mut clobber = []bool{}
+	for i, op in f.Ops {
+		fixRC(&fixed, rcAt(plan.Before, i))
+		fixRC(&fixed, rcAt(plan.After, i))
+		fixRC(&fixed, rcAt(plan.Taken, i))
+		clobber = clobber.Append(clobbers(p, f, plan, addrDst, i, op))
+	}
+	fixRC(&fixed, rcAt(plan.Before, f.Ops.Len()))
+	let mut entry = []bool{false}.Repeat(k)
+	for s in plan.Slots {
+		entry[s] = true
+	}
+	let first = ssaopt.FirstWords(words)
+	let mut hints = []uint8{ssaopt.Mem}.Repeat(if k == 0 { 0 } else { first[k-1] + words[k-1] })
+	for s in 0..f.Params.Len() {
+		for w in 0..words[s] {
+			if places[s] >= 0 {
+				hints[first[s]+w] = argRegs[places[s]+w]
+			}
+		}
+	}
+	ssaopt.Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: pool}
+}
+
+func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, places []int, pool []uint8) frame fails nativeplan.NotLowered {
 	let mut off = slices.WithCapacity[int](f.Slots.Len())
 	let mut words = slices.WithCapacity[int](f.Slots.Len())
-	let mut c = 0
 	for t in f.Slots {
-		let w = try nativeplan.SlotWords(p, t)
-		c = c + 8*w
-		off = off.Append(c)
-		words = words.Append(w)
+		words = words.Append(try nativeplan.SlotWords(p, t))
+	}
+	let alloc = ssaopt.Allocate(allocRequest(p, f, plan, words, places, pool))
+	let mut c = 0
+	for s, w in words {
+		if ssaopt.InMemory(alloc, s, w) {
+			c = c + 8*w
+			off = off.Append(c)
+		} else {
+			off = off.Append(0)
+		}
 	}
 	let mut sretOff = 0
 	if try returnsInMemory(p, f.Results) {
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -119,11 +213,21 @@ func leaRbp(a mut objfmt.Amd64Asm, r uint8, disp int) {
 }
 
 func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
-	objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+	let reg = ssaopt.RegOf(fr.alloc, slot, w)
+	if reg == ssaopt.Mem {
+		objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+	} else if reg != r {
+		objfmt.MovRR(a, r, reg)
+	}
 }
 
 func storeWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
-	objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+	let reg = ssaopt.RegOf(fr.alloc, slot, w)
+	if reg == ssaopt.Mem {
+		objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+	} else if reg != r {
+		objfmt.MovRR(a, reg, r)
+	}
 }
 
 func raw(a mut objfmt.Amd64Asm, bs []uint32) {
@@ -881,7 +985,20 @@ func staticHeader(n int) []byte {
 let StaticFlag = 2
 
 func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends nativeplan.Lends) []debug.Site fails nativeplan.NotLowered {
-	let fr = try frameOf(p, f)
+	try lowerFuncIn(o, p, f, lends, regPool)
+}
+
+// lowerFuncIn is lowerFunc with the registers pool for the slots' values
+// (an empty pool keeps every slot in its frame words: the allocator off,
+// for the tests only).
+func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
+	let plan = try nativeplan.PlanRCLending(p, f, lends)
+	let mut paramTypes = []int{}
+	for k in 0..f.Params.Len() {
+		paramTypes = paramTypes.Append(f.Slots[k])
+	}
+	let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results) { 1 } else { 0 })
+	let fr = try frameOf(p, f, plan, places, pool)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
 	for op in f.Ops {
@@ -899,22 +1016,28 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends
 	if sret {
 		objfmt.StoreMem(&a, objfmt.X64Rdi, objfmt.X64Rbp, -fr.sretOff)
 	}
-	let mut paramTypes = []int{}
-	for k in 0..f.Params.Len() {
-		paramTypes = paramTypes.Append(f.Slots[k])
-	}
-	let (places, _) = try argPlaces(p, paramTypes, if sret { 1 } else { 0 })
+	let mut moves = []ssaopt.Move{}
 	for k in 0..f.Params.Len() {
 		for w in 0..fr.words[k] {
-			if places[k] >= 0 {
+			let r = ssaopt.RegOf(fr.alloc, k, w)
+			if places[k] >= 0 && r == ssaopt.Mem {
 				storeWord(&a, fr, k, w, argRegs[places[k]+w])
-			} else {
+			} else if places[k] >= 0 {
+				moves = moves.Append(ssaopt.Move{Dst: r, Src: argRegs[places[k]+w]})
+			}
+		}
+	}
+	for m in ssaopt.Sequence(moves, rax) {
+		objfmt.MovRR(&a, m.Dst, m.Src)
+	}
+	for k in 0..f.Params.Len() {
+		for w in 0..fr.words[k] {
+			if places[k] < 0 {
 				objfmt.LoadMem(&a, rax, objfmt.X64Rbp, 16+8*(-places[k]-1+w))
 				storeWord(&a, fr, k, w, rax)
 			}
 		}
 	}
-	let plan = try nativeplan.PlanRCLending(p, f, lends)
 	objfmt.MovImm64(&a, rax, uint64(0))
 	for s in c.pinned {
 		for w in 0..fr.words[s] {
@@ -1022,13 +1145,17 @@ func LowerPackage(p0 nativeobj.Package) objfmt.Object fails nativeplan.NotLowere
 // lowerWithObs is LowerPackage's object and the observability table of
 // its functions: a definition per function and its sites.
 func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
+	try lowerWithObsIn(p0, regPool)
+}
+
+func lowerWithObsIn(p0 nativeobj.Package, pool []uint8) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
 	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
 	let lends = nativeplan.LendsOf(p)
 	for f in p.Funcs {
-		let sites = try lowerFunc(&o, p, f, lends)
+		let sites = try lowerFuncIn(&o, p, f, lends, pool)
 		let def = debug.AddDef(&obs, defOf(p, f))
 		for s in sites {
 			debug.AddSite(&obs, debug.Site{..s, Def: def})
@@ -1095,8 +1222,12 @@ func Executable(p nativeobj.Package) []byte fails nativeplan.NotLowered {
 }
 
 func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nativeplan.NotLowered {
+	try executableOfIn(p, all, regPool)
+}
+
+func executableOfIn(p nativeobj.Package, all []nativeobj.Package, pool []uint8) []byte fails nativeplan.NotLowered {
 	let entry = try EntryOf(p)
-	let (lo, obs) = try lowerWithObs(p)
+	let (lo, obs) = try lowerWithObsIn(p, pool)
 	let mut o = lo
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()

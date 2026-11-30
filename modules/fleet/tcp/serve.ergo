@@ -4,11 +4,21 @@ import net
 import queue
 import tasks
 
+// ServeBound is how many calls of one connection run at once: the
+// caller's Window. At the bound the connection's reader reads no more
+// until a call ends, so a caller that sends faster than its calls end
+// waits on the connection (backpressure), and no connection holds more
+// than ServeBound workers.
+let ServeBound = 64
+
 // Serve answers the calls on each connection l accepts until l fails.
-// Each connection is a task that runs its calls one at a time, in the
-// order they came, and writes each reply before it reads the next call:
-// the calls one caller's node sends to this one apply in the order they
-// were sent. A frame that is no call is answered unreadable, with no run.
+// A connection's reader reads its calls in the order they came and hands
+// each to a worker, starting one while every worker it has holds a call,
+// up to ServeBound: a call whose handler blocks delays no other call on
+// the connection (models/fleet ServeDesign, NoHeadOfLine). Each worker
+// writes its call's reply, tagged with the call's id, so replies go in
+// the order calls end; one write is one whole frame. A frame that is no
+// call is answered unreadable, with no run.
 func Serve[R](l net.Listener, handle own func(cell owner.Cell, text string) remote.Reply needs R) needs R {
 	let conns = tasks.NewSet[queue.Closed](tasks.LogFailures)
 	for {
@@ -23,7 +33,20 @@ func Serve[R](l net.Listener, handle own func(cell owner.Cell, text string) remo
 	}
 }
 
-func serveConn[R](c net.Conn, handle func(cell owner.Cell, text string) remote.Reply needs R) needs R {
+func serveConn[R](c net.Conn, handle own func(cell owner.Cell, text string) remote.Reply needs R) needs R {
+	let calls = queue.New[incoming](ServeBound)
+	// free holds a token for each call that may still start: a call takes
+	// one before it is handed on, and its worker gives it back once the
+	// reply is written.
+	let free = queue.New[int](ServeBound)
+	for i in 0..ServeBound {
+		free.Offer(i) catch {
+		case queue.Closed, queue.Full:
+			return
+		}
+	}
+	let workers = tasks.NewSet[queue.Closed](tasks.LogFailures)
+	let mut started = 0
 	let mut pending = ""
 	for {
 		let part = c.Read() catch {
@@ -37,10 +60,31 @@ func serveConn[R](c net.Conn, handle func(cell owner.Cell, text string) remote.R
 		let mut at = 0
 		for frameEnd(pending, at) > 0 {
 			let end = frameEnd(pending, at)
-			let reply = answerFrame(pending, at, end, handle)
+			let call = readCall(pending, at, end) catch {
+			case remote.Malformed:
+				c.Write(replyFrame(word(pending, at+4), remote.Unreadable)) catch {
+				case net.Failed:
+					return
+				}
+				at = end
+				continue
+			}
 			at = end
-			c.Write(reply) catch {
-			case net.Failed:
+			let _ = free.Pop() catch {
+			case queue.Closed:
+				return
+			}
+			// Every call not yet replied holds a token; while they are more
+			// than the workers, one call has no worker free to take it.
+			if ServeBound-free.Len() > started {
+				workers.Go() { work(c, calls, free, handle) } catch {
+				case tasks.Closed:
+					return
+				}
+				started = started + 1
+			}
+			calls.Push(call) catch {
+			case queue.Closed:
 				return
 			}
 		}
@@ -48,12 +92,17 @@ func serveConn[R](c net.Conn, handle func(cell owner.Cell, text string) remote.R
 	}
 }
 
-// answerFrame is the reply frame to the call frame at at, ending at end:
-// handle's reply, or unreadable for a frame that is no call.
-func answerFrame[R](s string, at int, end int, handle func(cell owner.Cell, text string) remote.Reply needs R) string needs R {
-	let call = readCall(s, at, end) catch {
-	case remote.Malformed:
-		return replyFrame(word(s, at+4), remote.Unreadable)
+// work answers the calls it takes from calls, each by its own reply
+// frame, and gives back the call's token once its reply is written.
+func work[R](c net.Conn, calls queue.Queue[incoming], free queue.Queue[int], handle func(cell owner.Cell, text string) remote.Reply needs R) needs R {
+	for call in calls.Values() {
+		c.Write(replyFrame(call.id, handle(call.cell, call.text))) catch {
+		case net.Failed:
+			return
+		}
+		free.Offer(0) catch {
+		case queue.Closed, queue.Full:
+			return
+		}
 	}
-	replyFrame(call.id, handle(call.cell, call.text))
 }

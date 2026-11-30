@@ -51,6 +51,8 @@ enum {
     ERGO_REASON_LINKED = 1,
     ERGO_REASON_WORK = 2,
     ERGO_REASON_FRESH = 3,
+    /* A child's defect (rule 13): it ends the parent, as a work's does. */
+    ERGO_REASON_CHILD = 4,
 
     /* A send's, an Ask's, a Feed's and a State read's outcome. OK. STOPPED:
        the actor has ended or admission closed (the language's Stopped).
@@ -99,6 +101,11 @@ typedef uint32_t (*ErgoActorFresh)(ErgoActor *self, uint64_t state[2]);
 /* A crash's answer (tasks.Decide): wait this many nanoseconds, then
    restart; negative: give up. */
 typedef int64_t (*ErgoActorDecide)(void *ctx, ErgoActor *self);
+/* A child's output for its parent (actor.Child's toParent, rule 13): the
+   parent's message for the child's Emit, Tell or Done output, or NULL for
+   none. out stays the child's: its asker takes it, or drop_out drops it.
+   It runs on the child's runner and must not park. */
+typedef void *(*ErgoActorToParent)(const void *out);
 
 /* What the lowering emits once per machine: it outlives every actor
    spawned from it. Every hook but step may be NULL. */
@@ -163,6 +170,16 @@ uint32_t ergo_actor_feed(ErgoActor *a, ErgoActorSource run, void *env, ErgoActor
    dropped. STOPPED once the actor ended or the work is stopped. */
 uint32_t ergo_actor_work_send(ErgoActorWork *w, void *msg);
 ErgoActor *ergo_actor_work_actor(ErgoActorWork *w);
+/* actor.Child(send, m, capacity, toParent), in the work w on its fiber: an
+   actor of spec that w's entry owns (rule 13), or NULL when that entry
+   has ended (nothing starts). Its outputs reach the parent through
+   to_parent as signals of the entry, and one of an ended entry is
+   dropped. When the entry ends, and when the parent ends, its children
+   stop, the last started first, each one's own children first, before
+   the entry's timer and work stop and before the next entry opens. A
+   child's failure ends only the child; its defect ends the parent
+   (ERGO_REASON_CHILD). The handle is one reference: release it. */
+ErgoActor *ergo_actor_child(ErgoActorWork *w, const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, ErgoActorToParent to_parent);
 /* The actor whose step runs on this fiber, or NULL. */
 ErgoActor *ergo_actor_self(void);
 uint64_t ergo_actor_id(const ErgoActor *a);

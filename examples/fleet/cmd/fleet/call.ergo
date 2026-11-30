@@ -19,6 +19,7 @@ import queue
 import strings
 import sync
 import task
+import tasks
 import time
 
 // The cell of the case remote-call: an account (fleet/account), whose
@@ -290,13 +291,23 @@ func remoteCallOver(dir string, wire Wire, link remote.Link) fails os.Exit needs
 	let (b2, _) = try startCallNode(dir, "b2", "0", wire)
 	let again = at.Balance() catch {
 	case remote.PeerUnreachable as e:
-		return fail("b2 did not answer: peer unreachable: " + e.Reason)
+		return notAnswered(b2, "peer unreachable: "+e.Reason)
 	case remote.OutcomeUnknown as e:
-		return fail("b2 did not answer: outcome unknown: " + e.Reason)
+		return notAnswered(b2, "outcome unknown: "+e.Reason)
 	}
 	io.Console.Println("balance: answered \(again), b's deposits died with its memory")
 	let _ = said(deposit("remote", at, 7))
 	let _ = b2.Stop()
+}
+
+// notAnswered is the failure of a call b2 did not answer, with b2's
+// status once stopped: a signal's (128 and more) if it still ran, so the
+// call missed a live owner; its own exit otherwise (3: its lease expired
+// and it fenced itself; 1: it failed).
+func notAnswered(b2 own exec.Running, why string) os.Exit {
+	let status = b2.Stop()
+	let state = if status >= 128 { "b2 still ran (stopped: status \(status))" } else { "b2 had ended, status \(status)" }
+	fail("b2 did not answer: " + why + "; " + state)
 }
 
 // callCost is fleet callcost STORE N [LINK], the cost control of a remote
@@ -304,20 +315,44 @@ func remoteCallOver(dir string, wire Wire, link remote.Link) fails os.Exit needs
 // times, through the fleet client over the link. A cost per call is the
 // instructions of two runs, b's included, the counts' difference over the
 // runs' difference.
-func callCost(files fs.Host, dir string, n int, wire Wire) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-	try overWire(wire, file.New(files, dir, 10s), func(link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign { try callCostOver(dir, n, wire, link) })
+func callCost(files fs.Host, dir string, n int, k int, wire Wire) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	try overWire(wire, file.New(files, dir, 10s), func(link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign { try callCostOver(dir, n, k, wire, link) })
 }
 
-func callCostOver(dir string, n int, wire Wire, link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+// deposits deposits 1 at at, calls times, and keeps the largest balance
+// answered in most.
+func deposits(at accountfleet.Client, calls int, most sync.Ref[int]) fails callerFailed {
+	for _ in 0..calls {
+		let v = at.Deposit(1) catch {
+		case account.Negative, remote.PeerUnreachable, remote.OutcomeUnknown:
+			return callerFailed{Reason: "a remote call failed"}
+		}
+		most.Update(func(m int) int { if v > m { v } else { m } })
+	}
+}
+
+// callerFailed is a cost run's call that was not answered.
+type callerFailed { Reason string }
+
+// callCostOver makes the n calls from k callers at once, the first n%k
+// of them one call more, so up to k calls are in flight on the link.
+func callCostOver(dir string, n int, k int, wire Wire, link remote.Link) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let (b, _) = try startCallNode(dir, "b", "0", wire)
 	let at = accountfleet.Remote(link, try acct())
-	let mut balance = 0
-	for _ in 0..n {
-		balance = at.Deposit(1) catch {
-		case account.Negative, remote.PeerUnreachable, remote.OutcomeUnknown:
-			return fail("a remote call failed")
+	let callers = tasks.NewSet[callerFailed](tasks.FailFast)
+	let most = sync.NewRef[int](0)
+	for i in 0..k {
+		let calls = n/k + if i < n%k { 1 } else { 0 }
+		callers.Go() { try deposits(at, calls, most) } catch {
+		case tasks.Closed:
+			return fail("the callers closed")
 		}
 	}
+	callers.Wait() catch {
+	case callerFailed as u:
+		return fail(u.Reason)
+	}
+	let balance = most.Get()
 	io.Console.Println("\(balance) of \(n) remote calls answered")
 	let _ = b.Stop()
 }

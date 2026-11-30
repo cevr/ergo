@@ -271,6 +271,7 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 		"os.hostArgs", "os.hostCacheDir", "os.hostConfigDir", "os.hostEnviron", "os.hostExecutable", "os.hostGetenv", "os.hostGetwd", "os.hostHasEnv", "os.hostHomeDir", "os.hostPid",
 		"prelude.Sleep", "prelude.hostAlarms",
 		"process.hostStartProc",
+		"profile.hostRead", "profile.hostRegionsPath", "profile.hostSample", "profile.hostWriteRegions",
 		"rand.hostFloat64", "rand.hostIntN", "rand.hostUint64", "rand.secureBytes",
 		"rpc.call",
 		"signal.hostNumber", "signal.hostUnwatch", "signal.hostWatch",

@@ -805,6 +805,11 @@ prelude Random.IntNInRange	TestRandLaws
 prelude StructuralFloatKeysHashEqual	none
 prelude StructuralStringKeysHashEqual	none
 prelude Task.StopIsIdempotent	TestStdLawsRun
+profile Counters.CountsAreMonotonic	none
+profile Counters.RegionsNest	none
+profile DisabledProfilerCostsOneBranch	none
+profile Sampler.NoProgramIsAFailure	none
+profile TextNamesEverySpan	none
 process Runner.CleanupRunsBeforeReturn	TestStdProcessLaws
 process Runner.DefectIsCrashed	TestStdProcessLaws
 process Runner.ModelAgrees	TestStdProcessLaws

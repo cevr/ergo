@@ -337,6 +337,26 @@
       "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
     },
     {
+      "name": "nativeabi-actor-kid-over-budget",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorKidBytes",
+      "from": "uint32(48)",
+      "to": "uint32(120)",
+      "rule": "A parent whose returned work started a child stays inside the 512-byte budget: record, extension, timer, work record and one child's record (rule 13).",
+      "killers": ["compiler/nativeabi:law:ActorLayoutHolds"]
+    },
+    {
+      "name": "nativeabi-actor-reason-child-is-fresh",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/actor.ergo",
+      "decl": "ActorReasonChild",
+      "from": "uint32(4)",
+      "to": "uint32(3)",
+      "rule": "A child's defect and a restart's fresh-state defect are two reasons; one word for both hides which ended the parent.",
+      "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
       "name": "nativeabi-actor-ask-failed-is-stopped",
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativeabi/actor.ergo",

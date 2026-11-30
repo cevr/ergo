@@ -46,6 +46,16 @@ func Walk(path string) []string fails NotFound | Denied | Failed needs Files {
 	out
 }
 
+// IsDir reports whether a directory is at path, following a symbolic
+// link (Stat): nothing there, or a path Files cannot read, is false.
+func IsDir(path string) bool needs Files {
+	let info = Files.Stat(path) catch {
+	case NotFound, Denied, Failed:
+		return false
+	}
+	info.Dir
+}
+
 // RemoveAll removes path and everything below it, as Go's os.RemoveAll:
 // nothing at path, or no directory above it, is no failure, nor is the
 // empty path; a path that ends in "." is Failed "invalid argument". It

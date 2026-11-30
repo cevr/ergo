@@ -1,0 +1,112 @@
+import compiler/nativelower/agree
+import compiler/nativeobj
+import compiler/nativeplan
+
+import exec
+import fs
+import os
+import strings
+
+func buildIn(src string, pool []uint8) []byte fails nativeplan.NotLowered {
+	let p = try Checked("prog", "prog.ergo", src)
+	try executableOfIn(p, []nativeobj.Package{p}, pool)
+}
+
+func runIn(name string, src string, pool []uint8, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
+	if rt.Err != "" {
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: rt.Err}
+	}
+	let obj = buildIn(src, pool) catch {
+	case nativeplan.NotLowered as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why}
+	}
+	runLinked(name, obj, rt)
+}
+
+// samePc is r with the code addresses of a defect report's frames dropped:
+// the allocator moves code, so the frames are compared by count only.
+func samePc(r ran) ran {
+	let mut lines = []string{}
+	for l in strings.Split(r.Stderr, "\n") {
+		lines = lines.Append(if strings.HasPrefix(l, "\tpc ") { "\tpc" } else { l })
+	}
+	ran{..r, Stderr: strings.Join(lines, "\n")}
+}
+
+func offAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	let mut differs = false
+	for kind in agree.Kinds() {
+		for i in 0..agree.Cases {
+			let k = agree.Seed(i)
+			let src = agree.Source(kind, k)
+			let on = runIn("regon", src, regPool, rt)
+			let off = runIn("regoff", src, []uint8{}, rt)
+			if samePc(on) != samePc(off) || on.Err != "" {
+				return "source:\n\(src)\nallocator on: status \(on.Status) \(on.Err) \(on.Stderr) [\(on.Stdout)]\nallocator off: status \(off.Status) \(off.Err) \(off.Stderr) [\(off.Stdout)]\nreplay (from the repository root): bin/ergo test compiler/nativelower --run AllocatorKeepsEveryOutput (kind \(kind), case k=\(k))"
+			}
+			let a = buildIn(src, regPool) catch {
+			case nativeplan.NotLowered:
+				[]byte{}
+			}
+			let b = buildIn(src, []uint8{}) catch {
+			case nativeplan.NotLowered:
+				[]byte{}
+			}
+			differs = differs || a.Text() != b.Text()
+		}
+	}
+	if differs { "" } else { "no seeded program put a slot in a register: the allocator never ran" }
+}
+
+// AllocatorKeepsEveryOutput: every seeded program of the native corpus
+// (arith, control, record, union, wide, slice) exits, writes and
+// fails the same with compiler/ssaopt's registers as with every slot in
+// its frame words (the test-only build mode of an empty pool), and the
+// allocator changes the code of at least one. It builds and runs native
+// executables: the claim is about the machine code the CPU runs.
+test AllocatorKeepsEveryOutput {
+	let rep = with onExecHost { offAll() }
+	assert rep == ""
+}
+
+let pressOps = []string{"+", "-", "^", "&", "|"}
+
+func pick(xs []string, k int) string { xs[((k%xs.Len())+xs.Len())%xs.Len()] }
+
+// pressSource is a loop whose body keeps n values live at once, more than
+// the six pool registers, and reads them all at its end in a seeded order.
+func pressSource(k int) string {
+	let n = k%7 + 8
+	let mut body = "\t\tlet v0 = a + i\n\t\tlet v1 = b ^ v0\n"
+	for j in 2..n {
+		body = body + "\t\tlet v\(j) = (v\(j - 1) \(pick(pressOps, k/j)) v\(j - 2)) + \(j)\n"
+	}
+	let mut sum = "v\((k / 3) % n)"
+	for j in 0..n {
+		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*5 + k) % n)"
+	}
+	"func press(a int, b int) int {\n\tlet mut acc = 0\n\tfor i in 0..\(k%5 + 3) {\n\(body)\t\tacc = acc ^ (\(sum))\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tpress(argc * \((k * 31) % 977), argc + \((k * 17) % 311))\n}\n"
+}
+
+func pressAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let rep = agreeInt("press", pressSource(k), "SpilledSlotsAgreeWithEval", k, rt)
+		if rep != "" {
+			return rep
+		}
+	}
+	""
+}
+
+// SpilledSlotsAgreeWithEval: a loop that keeps more values live than the
+// pool has registers, so that some are spilled to their frame words and
+// the rest share registers across the loop's back edge, gives eval's
+// result. It builds and runs a native executable: the claim is about the
+// machine code.
+test SpilledSlotsAgreeWithEval {
+	let rep = with onExecHost { pressAll() }
+	assert rep == ""
+}

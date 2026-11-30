@@ -265,7 +265,7 @@ func registerNatives(t nativeTables) {
 			case ok && ne.Err == strconv.ErrRange:
 				return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "OutOfRange", map[string]Value{"Text": s}), "")
 			case ok && ne.Err == strconv.ErrSyntax, name == "strconv.Unquote",
-				name == "strconv.ParseFloat":
+				name == "strconv.ParseFloat", name == "strconv.goParseFloat":
 				return nil, fr.abrupt(ctlFail, at, stdRecord(fn, "Malformed", map[string]Value{"Text": s}), "")
 			}
 			return nil, fr.defect(at, "%s: %v", name, err)
@@ -283,6 +283,12 @@ func registerNatives(t nativeTables) {
 	})
 	t.reads["strconv.ParseFloat"] = "string"
 	parse("strconv.ParseFloat", func(s string, _ []Value) (Value, error) {
+		f, err := strconv.ParseFloat(s, 64)
+		return f, err
+	})
+	// goParseFloat is the oracle strconv's float laws hold ParseFloat to.
+	t.reads["strconv.goParseFloat"] = "string"
+	parse("strconv.goParseFloat", func(s string, _ []Value) (Value, error) {
 		f, err := strconv.ParseFloat(s, 64)
 		return f, err
 	})
