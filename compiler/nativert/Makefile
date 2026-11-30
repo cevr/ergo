@@ -188,13 +188,15 @@ bench-alloc: $(FREE_SRCS) alloc_bench.c free_start.c
 # The freestanding twins for arm64 Linux, cross-compiled and run under
 # qemu-user (NB-5A r7): the same sources over ergo_os.h's TPIDR_EL0 block,
 # ergo_sys.c's svc calls and fiber.c's arm64 switch. An `-k` of
-# ARM64_TESTS runs those qemu can serve. The atomics are inline
+# ARM64_TESTS are those qemu-user can serve: it has no io_uring (io_test
+# needs a reactor), and scope_test's four-worker run hangs under it at the
+# base's hosted build too (913b81ae3), so neither is in it. The atomics are inline
 # (-mno-outline-atomics): the outlined ones are libgcc's.
 ARM64_CC ?= aarch64-linux-gnu-gcc
 QEMU_ARM64 ?= qemu-aarch64-static
 ARM64_FLAGS = $(FREE_FLAGS) -mno-outline-atomics
 ARM64_TEST = $(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c $(FREE_SCHED_SRCS)
-ARM64_TESTS ?= sched scope actor io
+ARM64_TESTS ?= sched actor
 
 test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_start.c free_test_libc.c
 	$(ARM64_CC) $(CFLAGS) $(ARM64_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) free_start.c ergo_rt_test.c -o rt_test_a64_bin

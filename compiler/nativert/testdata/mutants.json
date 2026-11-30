@@ -12,6 +12,19 @@
       "killers": [
         "compiler/nativert:law:ScopeTypesLayTheABIsScope"
       ]
+    },
+    {
+      "name": "nativert-freestanding-flags-hosted-half",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativert/nativert.ergo",
+      "decl": "FreestandingFlags",
+      "from": "\"-fno-common\", \"-DERGO_FREESTANDING\"}",
+      "to": "\"-fno-common\"}",
+      "rule": "The freestanding objects take ergo_os.h's freestanding half: without ERGO_FREESTANDING they compile the hosted one (pthreads, libc's thread pointer) and the in-process link has no libc to resolve it.",
+      "killers": [
+        "compiler/nativelower:FreeSchedulerLinksAndRuns",
+        "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
+      ]
     }
   ]
 }

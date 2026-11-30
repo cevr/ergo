@@ -95,6 +95,18 @@ _Static_assert(sizeof(ErgoThreadBlock) < 4096, "every field is below page one");
 
 #if defined(ERGO_FREESTANDING)
 #if defined(__x86_64__)
+#if defined(__SEG_FS)
+/* A field of the running thread's block in one %fs-relative access (GNU C's
+   named address space; nativert.FreestandingFlags is -std=gnu11). A call
+   may change any memory, %fs-relative too, so no read is kept across one:
+   a fiber that resumes on another thread reads that thread's block. */
+#define ERGO_TB_FIELD(f) (((__seg_fs ErgoThreadBlock *)0)->f)
+/* The block's address: its self word, a plain load (no clobber, so the
+   compiler keeps what it knows of other memory). */
+static inline ErgoThreadBlock *ergo_tb(void) {
+    return ERGO_TB_FIELD(self);
+}
+#else
 /* The block's address, read again at every call: a fiber may resume on
    another thread. */
 static inline ErgoThreadBlock *ergo_tb(void) {
@@ -102,11 +114,6 @@ static inline ErgoThreadBlock *ergo_tb(void) {
     __asm__ __volatile__("mov %%fs:0, %0" : "=r"(b)::"memory");
     return b;
 }
-#if defined(__SEG_FS)
-/* A field of the running thread's block in one %fs-relative access (GNU C's
-   named address space; nativert.FreestandingFlags is -std=gnu11). */
-#define ERGO_TB_FIELD(f) (((__seg_fs ErgoThreadBlock *)0)->f)
-#else
 #define ERGO_TB_FIELD(f) (ergo_tb()->f)
 #endif
 #elif defined(__aarch64__)

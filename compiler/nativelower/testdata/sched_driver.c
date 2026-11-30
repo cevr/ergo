@@ -171,9 +171,8 @@ static void driver_main(void *arg) {
     ergo_actor_release(a);
 }
 
-int main(int argc, char **argv) {
-    (void)argc;
-    (void)argv;
+int main(int argc, char **argv, char **envp) {
+    line("start args kept", (uint64_t)(argc == ergo_rt_argc()) + (argv == ergo_rt_argv()) + (envp == ergo_rt_envp() && envp != NULL));
     blocks_law();
     ErgoSchedConfig c = {0};
     c.workers = 4u;

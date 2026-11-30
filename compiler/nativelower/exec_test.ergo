@@ -603,7 +603,7 @@ func freeSchedulerRuns() string needs fs.Files | fs.Writes | exec.Runner | os.Se
 		return n.Stage + " " + n.Kind + ": " + n.Why
 	}
 	let got = runImage("sched_driver", exe)
-	let want = "blocks distinct and read back 3\nremote frees, live blocks gone 2000\nsched_run 0\nworkers 4\npipe bytes 12\ntimeouts 1\nscope 7\nactor 100\n"
+	let want = "start args kept 3\nblocks distinct and read back 3\nremote frees, live blocks gone 2000\nsched_run 0\nworkers 4\npipe bytes 12\ntimeouts 1\nscope 7\nactor 100\n"
 	if got.Err != "" || got.Status != 0 || got.Stdout != want {
 		return "want:\n\(want)native: status \(got.Status) \(got.Err)\n\(got.Stdout)\(got.Stderr)"
 	}
@@ -634,9 +634,10 @@ func beforeInitTraps() ran needs fs.Files | fs.Writes | exec.Runner | os.Self {
 
 // FreeSchedulerLinksAndRuns: the scheduler with no libc (nativert's
 // Freestanding and FreeScheduler, NB-5A r7), linked in process by
-// LinkProgram with a C driver standing for a lowered program, runs: two
-// threads started by clone each write a word of their own thread block,
-// read their own back, and free each other's blocks (remote frees the
+// LinkProgram with a C driver standing for a lowered program, runs: main
+// gets the argc, argv and envp ergo_rt_init kept (the start restores them);
+// two threads started by clone each write a word of their own thread
+// block, read their own back, and free each other's blocks (remote frees the
 // owner collects: the live count returns); then four workers run fibers
 // over a pipe and a timeout through io_uring, a scope of two sleeping
 // tasks, and an actor counting 100 messages. A program whose start never

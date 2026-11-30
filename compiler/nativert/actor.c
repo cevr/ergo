@@ -249,11 +249,12 @@ static PoolTLS *pool_new(void) {
 }
 
 static PoolTLS *pool_tls(void) {
-    ErgoThreadBlock *b = ergo_tb();
-    if (b->actor_pool == NULL) {
-        b->actor_pool = pool_new();
+    PoolTLS *t = (PoolTLS *)ERGO_TB_FIELD(actor_pool);
+    if (t == NULL) {
+        t = pool_new();
+        ERGO_TB_FIELD(actor_pool) = t;
     }
-    return (PoolTLS *)b->actor_pool;
+    return t;
 }
 #else
 static pthread_once_t g_once = PTHREAD_ONCE_INIT;
