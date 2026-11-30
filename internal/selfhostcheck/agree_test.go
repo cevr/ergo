@@ -385,7 +385,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 		for _, c := range cases {
 			srcs[c.name] = c.src
 		}
-		writeSilentMisses(t, sites, srcs)
+		writeSilentMisses(t, names, sites, srcs)
 	}
 	sites, stale := withoutSilentMisses(t, names, sites)
 	if len(stale) > 0 {

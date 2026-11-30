@@ -21,7 +21,7 @@ import (
 // TestCompilerCheckAgrees reaches. It only rises: a change that leaves a
 // template unasked of the Ergo-written checker fails
 // TestNegativeTemplatesReached.
-const negReachedFloor = 438
+const negReachedFloor = 490
 
 // negTemplate is one errorf call of the Go checker whose format is a
 // string literal: its code, its file and line, and the regexp of the

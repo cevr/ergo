@@ -66,3 +66,25 @@ func $f(a go.Any) int {
 	go.As[$R](a)
 	0
 }
+---
+import go os
+func b() needs go.Foreign {
+	os.Args[0] = "x"
+}
+---
+
+type Bad { V go.Any }
+func f(v go.Any) int defects {
+	die Bad{V: v}
+}
+---
+
+extern go strings.ToUpper func bad(s string) string defects
+---
+import go a/.b.
+---
+
+extern go example.com/door.Door type Door { Open bool }
+extern go example.com/door.Door.Knock func (d *Door) Knock() int
+extern go example.com/door.Max let Max int
+func main() {}

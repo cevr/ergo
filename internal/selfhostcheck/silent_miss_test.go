@@ -44,7 +44,7 @@ type missGroup struct {
 // its count and its smallest program, written out as comment lines; the
 // file starts with the count per template. A line keeps the date it was
 // first written on.
-func writeSilentMisses(t *testing.T, sites []string, srcs map[string]string) {
+func writeSilentMisses(t *testing.T, names, sites []string, srcs map[string]string) {
 	t.Helper()
 	dated := map[string]string{}
 	if b, err := os.ReadFile(silentMissPath); err == nil {
@@ -68,11 +68,36 @@ func writeSilentMisses(t *testing.T, sites []string, srcs map[string]string) {
 	var ps []part
 	extraAt := map[string]bool{}
 	missingAt := map[string]bool{}
+	// The sites written: those of the negative families, those of a
+	// negative fixture of the Go checker that the ratchet does not hold (a
+	// new fixture's misses), and the lines of the file whose case this run
+	// did not draw (a filtered run keeps them).
+	drawn := map[string]bool{}
+	for _, n := range names {
+		drawn[n] = true
+	}
+	held := map[string]int{}
+	if b, err := os.ReadFile(ratchetPath); err == nil {
+		_, held = readSites(string(b))
+	}
+	var in []string
 	for _, s := range sites {
 		m := siteParts.FindStringSubmatch(s)
-		if m == nil || !strings.HasPrefix(m[3], "neg ") {
-			continue
+		switch {
+		case m == nil:
+		case strings.HasPrefix(m[3], "neg "):
+			in = append(in, s)
+		case strings.HasPrefix(m[3], "internal/sketch/check/testdata/") && held[s] == 0:
+			in = append(in, s)
 		}
+	}
+	for x := range dated {
+		if m := siteParts.FindStringSubmatch(x); m != nil && !drawn[m[3]] {
+			in = append(in, x)
+		}
+	}
+	for _, s := range in {
+		m := siteParts.FindStringSubmatch(s)
 		p := part{kase: m[3], at: m[4], code: m[1], kind: m[2], msg: m[5], site: s}
 		ps = append(ps, p)
 		if p.kind == "extra" {
