@@ -24,6 +24,7 @@ docs/receipts/checker-maps.md	-	delete: DEL-DEAD
 docs/receipts/compile-speed.md	-	delete: DEL-DEAD
 docs/receipts/cutoff-count.md	-	delete: DEL-DEAD
 docs/receipts/dod-floor.md	-	the compiler's data-oriented floor: instructions per byte of fmt and parse per target, measured by internal/opcount
+docs/receipts/opt-floor.md	-	the native route against Go: instructions and compile cost of the register allocator and the op forms
 docs/receipts/dod0.md	-	delete: DEL-DEAD
 docs/receipts/fkre-patterns.md	-	delete: DEL-DEAD
 docs/receipts/fleet-route.md	-	the routed fleet request: instructions per owner-served and forwarded request against fleet serve, split by stack, and the renewal's lock (FLEET-ROUTE r2)

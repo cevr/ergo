@@ -138,6 +138,11 @@ type binder {
 	// depth counts the declarations the walk is inside: a let at depth 0
 	// is a package-level let, whose names are the store's.
 	depth int,
+	// types counts the type positions the walk is inside: there a
+	// qualifier sees through a local to the file's import (types.md,
+	// Scope 1; decl.go lookupType): `case text.Malformed` beside a
+	// parameter text.
+	types int,
 }
 
 // mark is the depth of the locals stack: a scope's start.
@@ -268,6 +273,37 @@ func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) 
 	if n.over || innerOf(*b, n) > 0 {
 		return
 	}
+	importSelector(b, n, sel)
+}
+
+// typeQualifier is whether the Name row x, a qualifier in a type
+// position, names an import of the file, a local of its name aside.
+func typeQualifier(b mut binder, x dense.ID[syntax.Node]) bool {
+	if b.types == 0 || syntax.KindOf(b.p.Tree, x) != syntax.KIdent {
+		return false
+	}
+	let n = nameID(b, text(b.p, x))
+	!n.over && fileImport(*b, n.id) != 0
+}
+
+// typed walks x, a type position.
+func typed(b mut binder, x dense.ID[syntax.Node]) {
+	b.types = b.types + 1
+	walk(b, x)
+	b.types = b.types - 1
+}
+
+func typedOpt(b mut binder, o dense.Opt[syntax.Node]) {
+	match dense.Unpack(o) {
+	case option.Some{Value: x}:
+		typed(b, x)
+	case option.None:
+	}
+}
+
+// importSelector records sel as a use of the declaration of the import
+// the name n reads, when its interface declares sel's text, exported.
+func importSelector(b mut binder, n nm, sel dense.ID[syntax.Node]) {
 	let imp = fileImport(*b, n.id)
 	if imp == 0 || imp > b.deps.Len() {
 		return
@@ -443,7 +479,7 @@ func fileImport(b binder, n dense.ID[dense.Str]) int {
 // reads s, ps and files and writes only its Body.
 func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
 	let (imps, impFrom) = importsByFile(s, files.Len())
-	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0}
+	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0}
 	for i in from..to {
 		let t = tops[i]
 		// A file's tree is set once per file: a bound tree is a copy.
@@ -549,7 +585,7 @@ func params(b mut binder, o dense.Opt[syntax.Node]) {
 					let f = syntax.FieldOf(b.p.Tree, fd)
 					// A parameter's where is the refinement type the checker
 					// derives; its names are that type's, not the body's.
-					opt(b, f.Type)
+					typedOpt(b, f.Type)
 					for j in 0..syntax.Len(f.Names) {
 						define(b, syntax.Item(b.p.Tree, f.Names, j))
 					}
@@ -573,8 +609,8 @@ func fieldTypes(b mut binder, x dense.ID[syntax.Node]) {
 			let fd = syntax.Item(b.p.Tree, fl.List, i)
 			match syntax.ViewOf(b.p.Tree, fd) {
 			case syntax.Field as f:
-				opt(b, f.Type)
-				opt(b, f.Key)
+				typedOpt(b, f.Type)
+				typedOpt(b, f.Key)
 				opt(b, f.Where)
 			case _:
 				walk(b, fd)
@@ -600,7 +636,7 @@ func signature(b mut binder, x dense.ID[syntax.Node]) {
 		if i == 0 {
 			params(b, dense.OptOf(c))
 		} else {
-			walk(b, c)
+			typed(b, c)
 		}
 	}
 }
@@ -628,7 +664,7 @@ func pattern(b mut binder, x dense.ID[syntax.Node], atLet bool) {
 		}
 	} else if k == syntax.KCompositeLit {
 		let e = syntax.CompositeLitOf(b.p.Tree, x)
-		opt(b, e.Type)
+		typedOpt(b, e.Type)
 		for i in 0..syntax.Len(e.Elts) {
 			let el = syntax.Item(b.p.Tree, e.Elts, i)
 			if syntax.KindOf(b.p.Tree, el) == syntax.KKeyValueExpr {
@@ -643,6 +679,9 @@ func pattern(b mut binder, x dense.ID[syntax.Node], atLet bool) {
 		define(b, e.Name)
 	} else if k == syntax.KOrPattern {
 		alternatives(b, syntax.OrPatternOf(b.p.Tree, x).Alts)
+	} else if !atLet && (k == syntax.KSelectorExpr || k == syntax.KIndexExpr) {
+		// A type test (match.go typeTest): a type position.
+		typed(b, x)
 	} else {
 		walk(b, x)
 	}
@@ -716,7 +755,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 	}
 	if k == syntax.KVarSpec {
 		let v = syntax.VarSpecOf(b.p.Tree, x)
-		opt(b, v.Type)
+		typedOpt(b, v.Type)
 		opt(b, v.Value)
 		for i in 0..syntax.Len(v.Names) {
 			if b.depth > 0 {
@@ -770,13 +809,19 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 	case syntax.ImportDecl:
 	case syntax.ExternSpec:
 	case syntax.SelectorExpr as e:
-		walk(b, e.X)
-		selector(b, e.X, e.Sel)
+		if typeQualifier(b, e.X) {
+			// The import, not a local: the qualifier reads outside.
+			b.body.uses = b.body.uses.Append(use32{at: pnode(*b, e.X), v: uint32(outside)})
+			importSelector(b, nameID(b, text(b.p, e.X)), e.Sel)
+		} else {
+			walk(b, e.X)
+			selector(b, e.X, e.Sel)
+		}
 	case syntax.KeyValueExpr as e:
 		walk(b, e.Key)
 		walk(b, e.Value)
 	case syntax.CompositeLit as e:
-		opt(b, e.Type)
+		typedOpt(b, e.Type)
 		opt(b, e.Base)
 		let isMap = match dense.Unpack(e.Type) {
 		case option.Some{Value: t}:
@@ -856,8 +901,8 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 						let pm = mark(*b)
 						params(b, dense.OptOf(ft.Params))
 						release(b, pm)
-						opt(b, ft.Results)
-						opt(b, ft.Needs)
+						typedOpt(b, ft.Results)
+						typedOpt(b, ft.Needs)
 						release(b, tm)
 					case _:
 						walk(b, t)

@@ -64,7 +64,7 @@ func Branch(v Vcs, root string) string fails work.VcsFailed { maps.GetOr(try che
 
 func Clean(v Vcs, root string) bool fails work.VcsFailed {
 	let files = try checkout(v, root)
-	same(Working(files), indexOf(files))
+	Working(files) == indexOf(files)
 }
 
 func Holds(v Vcs, parent string, commit string) bool fails work.VcsFailed {
@@ -184,10 +184,10 @@ func Start(v Vcs, root string, branch string, commit string) fails work.VcsFaile
 	let index = indexOf(files)
 	let working = Working(files)
 	let mut next = Map[string, string]{}
-	if same(target, index) {
+	if target == index {
 		next = working
 	} else {
-		if !same(working, index) {
+		if working != index {
 			for path, text in working {
 				if index.Get(path) != (option.Some[string]{Value: text}) {
 					return work.VcsFailed{Reason: "\(root): \(path) has a change a switch to \(commit) would lose"}
@@ -488,19 +488,6 @@ func ancestors(s Store, commit string) []string {
 	case option.None:
 	}
 	out
-}
-
-// same reports whether two file maps are equal.
-func same(a Map[string, string], b Map[string, string]) bool {
-	if a.Len() != b.Len() {
-		return false
-	}
-	for k, x in a {
-		if b.Get(k) != (option.Some[string]{Value: x}) {
-			return false
-		}
-	}
-	true
 }
 
 // reaches reports whether ancestor is commit or one of its ancestors.
