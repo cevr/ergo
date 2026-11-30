@@ -13241,12 +13241,12 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "bit", File: "check/load/program.ergo", Line: 23, End: 25},
 	{Name: "TablesOf", File: "check/load/program.ergo", Line: 28, End: 61},
 	{Name: "Tables.UnitOf", File: "check/load/program.ergo", Line: 69, End: 71},
-	{Name: "LoadAll", File: "check/load/program.ergo", Line: 259, End: 307},
-	{Name: "loadDeps", File: "check/load/program.ergo", Line: 339, End: 345},
-	{Name: "ifaceAt", File: "check/load/program.ergo", Line: 349, End: 365},
-	{Name: "hasDep", File: "check/load/program.ergo", Line: 452, End: 459},
-	{Name: "isBootstrapStd", File: "check/load/program.ergo", Line: 461, End: 463},
-	{Name: "Program.TypeAt", File: "check/load/program.ergo", Line: 470, End: 509},
+	{Name: "LoadAll", File: "check/load/program.ergo", Line: 261, End: 309},
+	{Name: "loadDeps", File: "check/load/program.ergo", Line: 341, End: 347},
+	{Name: "ifaceAt", File: "check/load/program.ergo", Line: 351, End: 367},
+	{Name: "hasDep", File: "check/load/program.ergo", Line: 454, End: 461},
+	{Name: "isBootstrapStd", File: "check/load/program.ergo", Line: 463, End: 465},
+	{Name: "Program.TypeAt", File: "check/load/program.ergo", Line: 472, End: 511},
 	{Name: "newFunctionClaims", File: "check/store/function_claims.ergo", Line: 32, End: 44},
 	{Name: "Store.FunctionClaimCount", File: "check/store/function_claims.ergo", Line: 46, End: 46},
 	{Name: "Store.FunctionClaimAt", File: "check/store/function_claims.ergo", Line: 48, End: 50},
@@ -17797,7 +17797,7 @@ var ergoInlines = [...]struct {
 	{Key: "check/infer/unify.ergo@78.10", Call: 6507, Parent: ""},
 	{Key: "check/infer/unify.ergo@78.10>check/store/types_api.ergo@69.53", Call: 7074, Parent: "check/infer/unify.ergo@78.10"},
 	{Key: "check/infer/unify.ergo@78.10>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 6937, Parent: "check/infer/unify.ergo@78.10>check/store/types_api.ergo@69.53"},
-	{Key: "check/load/program.ergo@364.2", Call: 6674, Parent: ""},
+	{Key: "check/load/program.ergo@366.2", Call: 6674, Parent: ""},
 	{Key: "check/load/program.ergo@70.90", Call: 6651, Parent: ""},
 	{Key: "check/store/function_claims.ergo@126.3", Call: 6732, Parent: ""},
 	{Key: "check/store/function_claims.ergo@126.3>check/store/pool.ergo@198.59", Call: 6917, Parent: "check/store/function_claims.ergo@126.3"},
@@ -33210,39 +33210,39 @@ var ergoCalls = [...]ergoCall{
 	{Func: 1572, Callee: 1577, File: 1573, Line: 60, Column: 28},
 	{Func: 1578, Callee: 1, File: 1573, Line: 70, Column: 72},
 	{Func: 1578, Callee: 1579, File: 1573, Line: 70, Column: 90},
-	{Func: 1580, Callee: 1581, File: 1573, Line: 264, Column: 10},
-	{Func: 1580, Callee: 241, File: 1573, Line: 265, Column: 13},
-	{Func: 1580, Callee: 1582, File: 1573, Line: 265, Column: 28},
-	{Func: 1580, Callee: 1583, File: 1573, Line: 267, Column: 16},
-	{Func: 1580, Callee: 215, File: 1573, Line: 273, Column: 15},
-	{Func: 1580, Callee: 1584, File: 1573, Line: 274, Column: 3},
-	{Func: 1580, Callee: 678, File: 1573, Line: 276, Column: 15},
-	{Func: 1580, Callee: 148, File: 1573, Line: 278, Column: 37},
-	{Func: 1580, Callee: 241, File: 1573, Line: 279, Column: 12},
-	{Func: 1580, Callee: 143, File: 1573, Line: 283, Column: 9},
-	{Func: 1580, Callee: 1585, File: 1573, Line: 284, Column: 12},
-	{Func: 1580, Callee: 1586, File: 1573, Line: 285, Column: 12},
-	{Func: 1580, Callee: 1587, File: 1573, Line: 287, Column: 12},
-	{Func: 1580, Callee: 1588, File: 1573, Line: 288, Column: 14},
-	{Func: 1580, Callee: 1589, File: 1573, Line: 290, Column: 11},
-	{Func: 1580, Callee: 1584, File: 1573, Line: 297, Column: 3},
-	{Func: 1580, Callee: 1590, File: 1573, Line: 298, Column: 31},
-	{Func: 1580, Callee: 1591, File: 1573, Line: 303, Column: 12},
-	{Func: 1580, Callee: 241, File: 1573, Line: 304, Column: 8},
-	{Func: 1592, Callee: 678, File: 1573, Line: 341, Column: 14},
-	{Func: 1592, Callee: 1593, File: 1573, Line: 342, Column: 9},
-	{Func: 1592, Callee: 1594, File: 1573, Line: 342, Column: 20},
-	{Func: 1595, Callee: 1596, File: 1573, Line: 364, Column: 2},
-	{Func: 1597, Callee: 1598, File: 1573, Line: 475, Column: 8},
-	{Func: 1597, Callee: 1591, File: 1573, Line: 476, Column: 12},
-	{Func: 1597, Callee: 1598, File: 1573, Line: 481, Column: 6},
-	{Func: 1597, Callee: 1599, File: 1573, Line: 487, Column: 27},
-	{Func: 1597, Callee: 1591, File: 1573, Line: 488, Column: 13},
-	{Func: 1597, Callee: 678, File: 1573, Line: 494, Column: 14},
-	{Func: 1597, Callee: 1599, File: 1573, Line: 495, Column: 6},
-	{Func: 1597, Callee: 1591, File: 1573, Line: 500, Column: 12},
-	{Func: 1597, Callee: 1600, File: 1573, Line: 506, Column: 10},
-	{Func: 1597, Callee: 1601, File: 1573, Line: 507, Column: 10},
+	{Func: 1580, Callee: 1581, File: 1573, Line: 266, Column: 10},
+	{Func: 1580, Callee: 241, File: 1573, Line: 267, Column: 13},
+	{Func: 1580, Callee: 1582, File: 1573, Line: 267, Column: 28},
+	{Func: 1580, Callee: 1583, File: 1573, Line: 269, Column: 16},
+	{Func: 1580, Callee: 215, File: 1573, Line: 275, Column: 15},
+	{Func: 1580, Callee: 1584, File: 1573, Line: 276, Column: 3},
+	{Func: 1580, Callee: 678, File: 1573, Line: 278, Column: 15},
+	{Func: 1580, Callee: 148, File: 1573, Line: 280, Column: 37},
+	{Func: 1580, Callee: 241, File: 1573, Line: 281, Column: 12},
+	{Func: 1580, Callee: 143, File: 1573, Line: 285, Column: 9},
+	{Func: 1580, Callee: 1585, File: 1573, Line: 286, Column: 12},
+	{Func: 1580, Callee: 1586, File: 1573, Line: 287, Column: 12},
+	{Func: 1580, Callee: 1587, File: 1573, Line: 289, Column: 12},
+	{Func: 1580, Callee: 1588, File: 1573, Line: 290, Column: 14},
+	{Func: 1580, Callee: 1589, File: 1573, Line: 292, Column: 11},
+	{Func: 1580, Callee: 1584, File: 1573, Line: 299, Column: 3},
+	{Func: 1580, Callee: 1590, File: 1573, Line: 300, Column: 31},
+	{Func: 1580, Callee: 1591, File: 1573, Line: 305, Column: 12},
+	{Func: 1580, Callee: 241, File: 1573, Line: 306, Column: 8},
+	{Func: 1592, Callee: 678, File: 1573, Line: 343, Column: 14},
+	{Func: 1592, Callee: 1593, File: 1573, Line: 344, Column: 9},
+	{Func: 1592, Callee: 1594, File: 1573, Line: 344, Column: 20},
+	{Func: 1595, Callee: 1596, File: 1573, Line: 366, Column: 2},
+	{Func: 1597, Callee: 1598, File: 1573, Line: 477, Column: 8},
+	{Func: 1597, Callee: 1591, File: 1573, Line: 478, Column: 12},
+	{Func: 1597, Callee: 1598, File: 1573, Line: 483, Column: 6},
+	{Func: 1597, Callee: 1599, File: 1573, Line: 489, Column: 27},
+	{Func: 1597, Callee: 1591, File: 1573, Line: 490, Column: 13},
+	{Func: 1597, Callee: 678, File: 1573, Line: 496, Column: 14},
+	{Func: 1597, Callee: 1599, File: 1573, Line: 497, Column: 6},
+	{Func: 1597, Callee: 1591, File: 1573, Line: 502, Column: 12},
+	{Func: 1597, Callee: 1600, File: 1573, Line: 508, Column: 10},
+	{Func: 1597, Callee: 1601, File: 1573, Line: 509, Column: 10},
 	{Func: 1602, Callee: 362, File: 1603, Line: 34, Column: 14},
 	{Func: 1602, Callee: 247, File: 1603, Line: 35, Column: 14},
 	{Func: 1602, Callee: 247, File: 1603, Line: 36, Column: 14},
@@ -52696,98 +52696,98 @@ type compiler_scheck_stypes__Foreign struct {
 	/*line check/types/resolve.ergo:109:1*/
 }
 
-//line check/load/program.ergo:259:1
+//line check/load/program.ergo:261:1
 func compiler_scheck_sload__LoadAll(env *ergo__Env, units []compiler_scheck_sload__Unit, have0 []compiler_scheck_stypes__Iface, threads int) compiler_scheck_sload__Program {
-	/*line check/load/program.ergo:259:1*/ env.task.Check()
-	/*line check/load/program.ergo:260:1*/ pkgs := []compiler_scheck_stask__Package{}
-	/*line check/load/program.ergo:261:1*/ weights := []int{}
-	/*line check/load/program.ergo:262:1*/ pc := 1024
-	/*line check/load/program.ergo:262:1*/ for _, u := range units {
-		/*line check/load/program.ergo:263:2*/ p := compiler_scheck_stask__Package{Path: u.Path, Files: u.Files}
-		/*line check/load/program.ergo:264:2*/ pkgs = append(pkgs, ergo__ClonePackage(p))
-		/*line check/load/program.ergo:265:2*/ weights = append(weights, p.WeightOf())
-		/*line check/load/program.ergo:262:1*/ {
-			/*line check/load/program.ergo:262:1*/ pc -= 1
-			/*line check/load/program.ergo:262:1*/ if pc == 0 {
-				/*line check/load/program.ergo:262:1*/ pc = 1024
-				/*line check/load/program.ergo:262:1*/ env.task.Check()
+	/*line check/load/program.ergo:261:1*/ env.task.Check()
+	/*line check/load/program.ergo:262:1*/ pkgs := []compiler_scheck_stask__Package{}
+	/*line check/load/program.ergo:263:1*/ weights := []int{}
+	/*line check/load/program.ergo:264:1*/ pc := 1024
+	/*line check/load/program.ergo:264:1*/ for _, u := range units {
+		/*line check/load/program.ergo:265:2*/ p := compiler_scheck_stask__Package{Path: u.Path, Files: u.Files}
+		/*line check/load/program.ergo:266:2*/ pkgs = append(pkgs, ergo__ClonePackage(p))
+		/*line check/load/program.ergo:267:2*/ weights = append(weights, p.WeightOf())
+		/*line check/load/program.ergo:264:1*/ {
+			/*line check/load/program.ergo:264:1*/ pc -= 1
+			/*line check/load/program.ergo:264:1*/ if pc == 0 {
+				/*line check/load/program.ergo:264:1*/ pc = 1024
+				/*line check/load/program.ergo:264:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/load/program.ergo:267:15*/ v := compiler_scheck_stask__Check(env, pkgs, threads)
-	/*line check/load/program.ergo:267:1*/ checked := v
-	/*line check/load/program.ergo:268:1*/ stores := []compiler_scheck_sstore__Store{}
-	/*line check/load/program.ergo:269:1*/ inputs := [][]int{}
-	/*line check/load/program.ergo:270:1*/ pc_1 := 1024
-	/*line check/load/program.ergo:270:1*/ for i, c := range checked {
-		/*line check/load/program.ergo:273:2*/ s := ergo__CloneStore(c.Store.Of())
-		/*line check/load/program.ergo:274:2*/ (&s).SetPath(units[i].Tab.PkgPath)
-		/*line check/load/program.ergo:275:2*/ own := []int{}
-		/*line check/load/program.ergo:276:2*/ for _, path := range s.ImportPaths() {
-			/*line check/load/program.ergo:277:3*/ for j, u_1 := range units {
-				/*line check/load/program.ergo:278:4*/ if u_1.Path == path && j != i && !slices__ContainsMono_i2515107422(own, j) {
-					/*line check/load/program.ergo:279:5*/ own = append(own, j)
+	/*line check/load/program.ergo:269:15*/ v := compiler_scheck_stask__Check(env, pkgs, threads)
+	/*line check/load/program.ergo:269:1*/ checked := v
+	/*line check/load/program.ergo:270:1*/ stores := []compiler_scheck_sstore__Store{}
+	/*line check/load/program.ergo:271:1*/ inputs := [][]int{}
+	/*line check/load/program.ergo:272:1*/ pc_1 := 1024
+	/*line check/load/program.ergo:272:1*/ for i, c := range checked {
+		/*line check/load/program.ergo:275:2*/ s := ergo__CloneStore(c.Store.Of())
+		/*line check/load/program.ergo:276:2*/ (&s).SetPath(units[i].Tab.PkgPath)
+		/*line check/load/program.ergo:277:2*/ own := []int{}
+		/*line check/load/program.ergo:278:2*/ for _, path := range s.ImportPaths() {
+			/*line check/load/program.ergo:279:3*/ for j, u_1 := range units {
+				/*line check/load/program.ergo:280:4*/ if u_1.Path == path && j != i && !slices__ContainsMono_i2515107422(own, j) {
+					/*line check/load/program.ergo:281:5*/ own = append(own, j)
 				}
-				/*line check/load/program.ergo:280:4*/ {
-					/*line check/load/program.ergo:277:3*/ pc_1 -= 1
-					/*line check/load/program.ergo:280:4*/ if pc_1 == 0 {
-						/*line check/load/program.ergo:277:3*/ pc_1 = 1024
-						/*line check/load/program.ergo:277:3*/ env.task.Check()
+				/*line check/load/program.ergo:282:4*/ {
+					/*line check/load/program.ergo:279:3*/ pc_1 -= 1
+					/*line check/load/program.ergo:282:4*/ if pc_1 == 0 {
+						/*line check/load/program.ergo:279:3*/ pc_1 = 1024
+						/*line check/load/program.ergo:279:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line check/load/program.ergo:281:3*/ {
-				/*line check/load/program.ergo:276:2*/ pc_1 -= 1
-				/*line check/load/program.ergo:281:3*/ if pc_1 == 0 {
-					/*line check/load/program.ergo:276:2*/ pc_1 = 1024
-					/*line check/load/program.ergo:276:2*/ env.task.Check()
+			/*line check/load/program.ergo:283:3*/ {
+				/*line check/load/program.ergo:278:2*/ pc_1 -= 1
+				/*line check/load/program.ergo:283:3*/ if pc_1 == 0 {
+					/*line check/load/program.ergo:278:2*/ pc_1 = 1024
+					/*line check/load/program.ergo:278:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line check/load/program.ergo:283:2*/ own = ergo.SlicesSort[int](own)
-		/*line check/load/program.ergo:284:2*/ stores = append(stores, ergo__CloneStore(s))
-		/*line check/load/program.ergo:285:2*/ inputs = append(inputs, own)
-		/*line check/load/program.ergo:282:2*/ {
-			/*line check/load/program.ergo:270:1*/ pc_1 -= 1
-			/*line check/load/program.ergo:282:2*/ if pc_1 == 0 {
-				/*line check/load/program.ergo:270:1*/ pc_1 = 1024
-				/*line check/load/program.ergo:270:1*/ env.task.Check()
+		/*line check/load/program.ergo:285:2*/ own = ergo.SlicesSort[int](own)
+		/*line check/load/program.ergo:286:2*/ stores = append(stores, ergo__CloneStore(s))
+		/*line check/load/program.ergo:287:2*/ inputs = append(inputs, own)
+		/*line check/load/program.ergo:284:2*/ {
+			/*line check/load/program.ergo:272:1*/ pc_1 -= 1
+			/*line check/load/program.ergo:284:2*/ if pc_1 == 0 {
+				/*line check/load/program.ergo:272:1*/ pc_1 = 1024
+				/*line check/load/program.ergo:272:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/load/program.ergo:287:30*/ arg := slices.Clone[[]int, int](weights)
-	/*line check/load/program.ergo:287:48*/ arg_1 := compiler_scheck_stask__Cycles{}.of1(compiler_scheck_stask__OneAtATime{})
-	/*line check/load/program.ergo:287:65*/ stores_1 := stores
-	/*line check/load/program.ergo:287:11*/ v_3 := compiler_scheck_stask__ReadyMono_i1515436000(env, inputs, arg, threads, arg_1, func(env_1 *ergo__Env, i_1 int, ins []option__Option[compiler_scheck_sload__unitLoad]) (compiler_scheck_sload__unitLoad, error) {
-		/*line check/load/program.ergo:287:65*/ env_1.task.Check()
-		/*line check/load/program.ergo:288:2*/ deps := compiler_scheck_sload__loadDeps(stores_1[i_1], have0, ins)
-		/*line check/load/program.ergo:289:2*/ s_1 := ergo__CloneStore(stores_1[i_1])
-		/*line check/load/program.ergo:290:10*/ v_1 := ergo__compiler_scheck_sexpr__LoadOwned(env_1, &s_1, units[i_1].Files, checked[i_1].Uses, checked[i_1].Parents, ergo__CloneSlice_73(units[i_1].Tab.Ext), ergo__CloneSlice_74(units[i_1].Tab.Foreign), deps, units[i_1].Tab.PkgName == "")
-		/*line check/load/program.ergo:290:2*/ k := v_1
-		/*line check/load/program.ergo:296:2*/ at := ergo__CloneStore(stores_1[i_1])
-		/*line check/load/program.ergo:297:2*/ (&at).SetPath(units[i_1].Path)
-		/*line check/load/program.ergo:298:30*/ v_2 := ergo__compiler_scheck_stypes__InterfaceOwned(env_1, at, k.Parsed, k.Kinds, k.Ext, ergo__CloneSlice_74(units[i_1].Tab.Foreign), deps)
-		/*line check/load/program.ergo:298:2*/ return compiler_scheck_sload__unitLoad{s: s_1, k: k, iface: v_2}, nil
+	/*line check/load/program.ergo:289:30*/ arg := slices.Clone[[]int, int](weights)
+	/*line check/load/program.ergo:289:48*/ arg_1 := compiler_scheck_stask__Cycles{}.of1(compiler_scheck_stask__OneAtATime{})
+	/*line check/load/program.ergo:289:65*/ stores_1 := stores
+	/*line check/load/program.ergo:289:11*/ v_3 := compiler_scheck_stask__ReadyMono_i1515436000(env, inputs, arg, threads, arg_1, func(env_1 *ergo__Env, i_1 int, ins []option__Option[compiler_scheck_sload__unitLoad]) (compiler_scheck_sload__unitLoad, error) {
+		/*line check/load/program.ergo:289:65*/ env_1.task.Check()
+		/*line check/load/program.ergo:290:2*/ deps := compiler_scheck_sload__loadDeps(stores_1[i_1], have0, ins)
+		/*line check/load/program.ergo:291:2*/ s_1 := ergo__CloneStore(stores_1[i_1])
+		/*line check/load/program.ergo:292:10*/ v_1 := ergo__compiler_scheck_sexpr__LoadOwned(env_1, &s_1, units[i_1].Files, checked[i_1].Uses, checked[i_1].Parents, ergo__CloneSlice_73(units[i_1].Tab.Ext), ergo__CloneSlice_74(units[i_1].Tab.Foreign), deps, units[i_1].Tab.PkgName == "")
+		/*line check/load/program.ergo:292:2*/ k := v_1
+		/*line check/load/program.ergo:298:2*/ at := ergo__CloneStore(stores_1[i_1])
+		/*line check/load/program.ergo:299:2*/ (&at).SetPath(units[i_1].Path)
+		/*line check/load/program.ergo:300:30*/ v_2 := ergo__compiler_scheck_stypes__InterfaceOwned(env_1, at, k.Parsed, k.Kinds, k.Ext, ergo__CloneSlice_74(units[i_1].Tab.Foreign), deps)
+		/*line check/load/program.ergo:300:2*/ return compiler_scheck_sload__unitLoad{s: s_1, k: k, iface: v_2}, nil
 	})
-	/*line check/load/program.ergo:287:1*/ out := v_3
-	/*line check/load/program.ergo:300:1*/ loaded_1 := []compiler_scheck_sexpr__Dep{}
-	/*line check/load/program.ergo:301:1*/ of := []int{}
-	/*line check/load/program.ergo:302:1*/ pc_2 := 1024
-	/*line check/load/program.ergo:302:1*/ for i_2, c_1 := range checked {
-		/*line check/load/program.ergo:303:2*/ loaded_1 = append(loaded_1, compiler_scheck_sexpr__Dep{Path: c_1.Path, S: ergo__CloneStore(out[i_2].s), K: ergo__ClonePkg(out[i_2].k)})
-		/*line check/load/program.ergo:304:2*/ of = append(of, i_2)
-		/*line check/load/program.ergo:302:1*/ {
-			/*line check/load/program.ergo:302:1*/ pc_2 -= 1
-			/*line check/load/program.ergo:302:1*/ if pc_2 == 0 {
-				/*line check/load/program.ergo:302:1*/ pc_2 = 1024
-				/*line check/load/program.ergo:302:1*/ env.task.Check()
+	/*line check/load/program.ergo:289:1*/ out := v_3
+	/*line check/load/program.ergo:302:1*/ loaded_1 := []compiler_scheck_sexpr__Dep{}
+	/*line check/load/program.ergo:303:1*/ of := []int{}
+	/*line check/load/program.ergo:304:1*/ pc_2 := 1024
+	/*line check/load/program.ergo:304:1*/ for i_2, c_1 := range checked {
+		/*line check/load/program.ergo:305:2*/ loaded_1 = append(loaded_1, compiler_scheck_sexpr__Dep{Path: c_1.Path, S: ergo__CloneStore(out[i_2].s), K: ergo__ClonePkg(out[i_2].k)})
+		/*line check/load/program.ergo:306:2*/ of = append(of, i_2)
+		/*line check/load/program.ergo:304:1*/ {
+			/*line check/load/program.ergo:304:1*/ pc_2 -= 1
+			/*line check/load/program.ergo:304:1*/ if pc_2 == 0 {
+				/*line check/load/program.ergo:304:1*/ pc_2 = 1024
+				/*line check/load/program.ergo:304:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/load/program.ergo:306:1*/ return compiler_scheck_sload__Program{Loaded: loaded_1, Units: of}
+	/*line check/load/program.ergo:308:1*/ return compiler_scheck_sload__Program{Loaded: loaded_1, Units: of}
 }
 
-//line check/load/program.ergo:260
+//line check/load/program.ergo:262
 
 //line check/types/program.ergo:32:1
 type compiler_scheck_stypes__Iface struct {
@@ -52803,119 +52803,119 @@ type compiler_scheck_stypes__Iface struct {
 	/*line check/types/program.ergo:32:1*/
 }
 
-//line check/load/program.ergo:234:1
+//line check/load/program.ergo:236:1
 type compiler_scheck_sload__Program struct {
-	/*line check/load/program.ergo:234:1*/ Loaded []compiler_scheck_sexpr__Dep
-	/*line check/load/program.ergo:234:1*/ Units []int
-	/*line check/load/program.ergo:234:1*/
+	/*line check/load/program.ergo:236:1*/ Loaded []compiler_scheck_sexpr__Dep
+	/*line check/load/program.ergo:236:1*/ Units []int
+	/*line check/load/program.ergo:236:1*/
 }
 
-//line check/load/program.ergo:238:1
+//line check/load/program.ergo:240:1
 type compiler_scheck_sload__Typed struct {
-	/*line check/load/program.ergo:238:1*/ S compiler_scheck_sstore__Store
-	/*line check/load/program.ergo:238:1*/ K compiler_scheck_sexpr__Pkg
-	/*line check/load/program.ergo:238:1*/ T compiler_scheck_sexpr__Typer
-	/*line check/load/program.ergo:238:1*/
+	/*line check/load/program.ergo:240:1*/ S compiler_scheck_sstore__Store
+	/*line check/load/program.ergo:240:1*/ K compiler_scheck_sexpr__Pkg
+	/*line check/load/program.ergo:240:1*/ T compiler_scheck_sexpr__Typer
+	/*line check/load/program.ergo:240:1*/
 }
 
-//line check/load/program.ergo:470:1
+//line check/load/program.ergo:472:1
 func (p compiler_scheck_sload__Program) TypeAt(env *ergo__Env, i int) compiler_scheck_sload__Typed {
-	/*line check/load/program.ergo:470:1*/ env.task.Check()
-	/*line check/load/program.ergo:470:1*/ p_Loaded := p.Loaded
-	/*line check/load/program.ergo:471:1*/ d := p.Loaded[i]
-	/*line check/load/program.ergo:472:1*/ deps := []compiler_scheck_sexpr__Dep{}
-	/*line check/load/program.ergo:473:1*/ pc := 1024
-	/*line check/load/program.ergo:473:1*/ for _, e := range p.Loaded {
-		/*line check/load/program.ergo:474:2*/ if e.Path == "prelude" && d.Path != "prelude" {
-			/*line check/load/program.ergo:475:3*/ if !compiler_scheck_sload__isBootstrapStd(d.Path) {
-				/*line check/load/program.ergo:476:4*/ deps = append(deps, ergo__CloneDep(e))
+	/*line check/load/program.ergo:472:1*/ env.task.Check()
+	/*line check/load/program.ergo:472:1*/ p_Loaded := p.Loaded
+	/*line check/load/program.ergo:473:1*/ d := p.Loaded[i]
+	/*line check/load/program.ergo:474:1*/ deps := []compiler_scheck_sexpr__Dep{}
+	/*line check/load/program.ergo:475:1*/ pc := 1024
+	/*line check/load/program.ergo:475:1*/ for _, e := range p.Loaded {
+		/*line check/load/program.ergo:476:2*/ if e.Path == "prelude" && d.Path != "prelude" {
+			/*line check/load/program.ergo:477:3*/ if !compiler_scheck_sload__isBootstrapStd(d.Path) {
+				/*line check/load/program.ergo:478:4*/ deps = append(deps, ergo__CloneDep(e))
 			}
-			/*line check/load/program.ergo:478:3*/ break
+			/*line check/load/program.ergo:480:3*/ break
 		}
-		/*line check/load/program.ergo:479:2*/ {
-			/*line check/load/program.ergo:473:1*/ pc -= 1
-			/*line check/load/program.ergo:479:2*/ if pc == 0 {
-				/*line check/load/program.ergo:473:1*/ pc = 1024
-				/*line check/load/program.ergo:473:1*/ env.task.Check()
+		/*line check/load/program.ergo:481:2*/ {
+			/*line check/load/program.ergo:475:1*/ pc -= 1
+			/*line check/load/program.ergo:481:2*/ if pc == 0 {
+				/*line check/load/program.ergo:475:1*/ pc = 1024
+				/*line check/load/program.ergo:475:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/load/program.ergo:481:1*/ if !compiler_scheck_sload__isBootstrapStd(d.Path) {
-		/*line check/load/program.ergo:482:2*/ pc_1 := 1024
-		/*line check/load/program.ergo:482:2*/ for _, base := range []string{"option", "collections", "core"} {
-			/*line check/load/program.ergo:483:3*/ if base == d.Path {
-				/*line check/load/program.ergo:484:4*/ {
-					/*line check/load/program.ergo:484:4*/ pc_1 -= 1
-					/*line check/load/program.ergo:484:4*/ if pc_1 == 0 {
-						/*line check/load/program.ergo:484:4*/ pc_1 = 1024
-						/*line check/load/program.ergo:484:4*/ env.task.Check()
+	/*line check/load/program.ergo:483:1*/ if !compiler_scheck_sload__isBootstrapStd(d.Path) {
+		/*line check/load/program.ergo:484:2*/ pc_1 := 1024
+		/*line check/load/program.ergo:484:2*/ for _, base := range []string{"option", "collections", "core"} {
+			/*line check/load/program.ergo:485:3*/ if base == d.Path {
+				/*line check/load/program.ergo:486:4*/ {
+					/*line check/load/program.ergo:486:4*/ pc_1 -= 1
+					/*line check/load/program.ergo:486:4*/ if pc_1 == 0 {
+						/*line check/load/program.ergo:486:4*/ pc_1 = 1024
+						/*line check/load/program.ergo:486:4*/ env.task.Check()
 					}
 				}
-				/*line check/load/program.ergo:484:4*/ continue
+				/*line check/load/program.ergo:486:4*/ continue
 			}
-			/*line check/load/program.ergo:486:3*/ for _, e_1 := range p_Loaded {
-				/*line check/load/program.ergo:487:4*/ if e_1.Path == base && !compiler_scheck_sload__hasDep(deps, base) {
-					/*line check/load/program.ergo:488:5*/ deps = append(deps, ergo__CloneDep(e_1))
-					/*line check/load/program.ergo:489:5*/ break
+			/*line check/load/program.ergo:488:3*/ for _, e_1 := range p_Loaded {
+				/*line check/load/program.ergo:489:4*/ if e_1.Path == base && !compiler_scheck_sload__hasDep(deps, base) {
+					/*line check/load/program.ergo:490:5*/ deps = append(deps, ergo__CloneDep(e_1))
+					/*line check/load/program.ergo:491:5*/ break
 				}
-				/*line check/load/program.ergo:490:4*/ {
-					/*line check/load/program.ergo:486:3*/ pc_1 -= 1
-					/*line check/load/program.ergo:490:4*/ if pc_1 == 0 {
-						/*line check/load/program.ergo:486:3*/ pc_1 = 1024
-						/*line check/load/program.ergo:486:3*/ env.task.Check()
+				/*line check/load/program.ergo:492:4*/ {
+					/*line check/load/program.ergo:488:3*/ pc_1 -= 1
+					/*line check/load/program.ergo:492:4*/ if pc_1 == 0 {
+						/*line check/load/program.ergo:488:3*/ pc_1 = 1024
+						/*line check/load/program.ergo:488:3*/ env.task.Check()
 					}
 				}
 			}
-			/*line check/load/program.ergo:491:3*/ {
-				/*line check/load/program.ergo:482:2*/ pc_1 -= 1
-				/*line check/load/program.ergo:491:3*/ if pc_1 == 0 {
-					/*line check/load/program.ergo:482:2*/ pc_1 = 1024
-					/*line check/load/program.ergo:482:2*/ env.task.Check()
+			/*line check/load/program.ergo:493:3*/ {
+				/*line check/load/program.ergo:484:2*/ pc_1 -= 1
+				/*line check/load/program.ergo:493:3*/ if pc_1 == 0 {
+					/*line check/load/program.ergo:484:2*/ pc_1 = 1024
+					/*line check/load/program.ergo:484:2*/ env.task.Check()
 				}
 			}
 		}
 	}
-	/*line check/load/program.ergo:494:1*/ pc_2 := 1024
-	/*line check/load/program.ergo:494:1*/ for _, path := range d.S.ImportPaths() {
-		/*line check/load/program.ergo:495:2*/ if compiler_scheck_sload__hasDep(deps, path) {
-			/*line check/load/program.ergo:496:3*/ {
-				/*line check/load/program.ergo:496:3*/ pc_2 -= 1
-				/*line check/load/program.ergo:496:3*/ if pc_2 == 0 {
-					/*line check/load/program.ergo:496:3*/ pc_2 = 1024
-					/*line check/load/program.ergo:496:3*/ env.task.Check()
+	/*line check/load/program.ergo:496:1*/ pc_2 := 1024
+	/*line check/load/program.ergo:496:1*/ for _, path := range d.S.ImportPaths() {
+		/*line check/load/program.ergo:497:2*/ if compiler_scheck_sload__hasDep(deps, path) {
+			/*line check/load/program.ergo:498:3*/ {
+				/*line check/load/program.ergo:498:3*/ pc_2 -= 1
+				/*line check/load/program.ergo:498:3*/ if pc_2 == 0 {
+					/*line check/load/program.ergo:498:3*/ pc_2 = 1024
+					/*line check/load/program.ergo:498:3*/ env.task.Check()
 				}
 			}
-			/*line check/load/program.ergo:496:3*/ continue
+			/*line check/load/program.ergo:498:3*/ continue
 		}
-		/*line check/load/program.ergo:498:2*/ for _, e_2 := range p_Loaded {
-			/*line check/load/program.ergo:499:3*/ if e_2.Path == path {
-				/*line check/load/program.ergo:500:4*/ deps = append(deps, ergo__CloneDep(e_2))
-				/*line check/load/program.ergo:501:4*/ break
+		/*line check/load/program.ergo:500:2*/ for _, e_2 := range p_Loaded {
+			/*line check/load/program.ergo:501:3*/ if e_2.Path == path {
+				/*line check/load/program.ergo:502:4*/ deps = append(deps, ergo__CloneDep(e_2))
+				/*line check/load/program.ergo:503:4*/ break
 			}
-			/*line check/load/program.ergo:502:3*/ {
-				/*line check/load/program.ergo:498:2*/ pc_2 -= 1
-				/*line check/load/program.ergo:502:3*/ if pc_2 == 0 {
-					/*line check/load/program.ergo:498:2*/ pc_2 = 1024
-					/*line check/load/program.ergo:498:2*/ env.task.Check()
+			/*line check/load/program.ergo:504:3*/ {
+				/*line check/load/program.ergo:500:2*/ pc_2 -= 1
+				/*line check/load/program.ergo:504:3*/ if pc_2 == 0 {
+					/*line check/load/program.ergo:500:2*/ pc_2 = 1024
+					/*line check/load/program.ergo:500:2*/ env.task.Check()
 				}
 			}
 		}
-		/*line check/load/program.ergo:503:2*/ {
-			/*line check/load/program.ergo:494:1*/ pc_2 -= 1
-			/*line check/load/program.ergo:503:2*/ if pc_2 == 0 {
-				/*line check/load/program.ergo:494:1*/ pc_2 = 1024
-				/*line check/load/program.ergo:494:1*/ env.task.Check()
+		/*line check/load/program.ergo:505:2*/ {
+			/*line check/load/program.ergo:496:1*/ pc_2 -= 1
+			/*line check/load/program.ergo:505:2*/ if pc_2 == 0 {
+				/*line check/load/program.ergo:496:1*/ pc_2 = 1024
+				/*line check/load/program.ergo:496:1*/ env.task.Check()
 			}
 		}
 	}
-	/*line check/load/program.ergo:505:1*/ s := ergo__CloneStore(d.S)
-	/*line check/load/program.ergo:506:1*/ k := d.K.WithDeps(deps)
-	/*line check/load/program.ergo:507:9*/ v := compiler_scheck_sexpr__Check(env, &s, k)
-	/*line check/load/program.ergo:507:1*/ t := v
-	/*line check/load/program.ergo:508:1*/ return compiler_scheck_sload__Typed{S: s, K: k, T: t}
+	/*line check/load/program.ergo:507:1*/ s := ergo__CloneStore(d.S)
+	/*line check/load/program.ergo:508:1*/ k := d.K.WithDeps(deps)
+	/*line check/load/program.ergo:509:9*/ v := compiler_scheck_sexpr__Check(env, &s, k)
+	/*line check/load/program.ergo:509:1*/ t := v
+	/*line check/load/program.ergo:510:1*/ return compiler_scheck_sload__Typed{S: s, K: k, T: t}
 }
 
-//line check/load/program.ergo:471
+//line check/load/program.ergo:473
 
 //line lint/types.ergo:314:1
 type compiler_slint__Input struct {
@@ -57429,24 +57429,24 @@ func (x compiler_scheck_stask__Cycles) ErgoVariant() string {
 	/*line check/task/ready.ergo:184:1*/
 }
 
-//line check/load/program.ergo:369:1
+//line check/load/program.ergo:371:1
 type compiler_scheck_sload__unitLoad struct {
-	/*line check/load/program.ergo:369:1*/ s compiler_scheck_sstore__Store
-	/*line check/load/program.ergo:369:1*/ k compiler_scheck_sexpr__Pkg
-	/*line check/load/program.ergo:369:1*/ iface compiler_scheck_stypes__Iface
-	/*line check/load/program.ergo:369:1*/
+	/*line check/load/program.ergo:371:1*/ s compiler_scheck_sstore__Store
+	/*line check/load/program.ergo:371:1*/ k compiler_scheck_sexpr__Pkg
+	/*line check/load/program.ergo:371:1*/ iface compiler_scheck_stypes__Iface
+	/*line check/load/program.ergo:371:1*/
 }
 
-//line check/load/program.ergo:339:1
+//line check/load/program.ergo:341:1
 func compiler_scheck_sload__loadDeps(s compiler_scheck_sstore__Store, have0 []compiler_scheck_stypes__Iface, ins []option__Option[compiler_scheck_sload__unitLoad]) []compiler_scheck_stypes__Iface {
-	/*line check/load/program.ergo:340:1*/ out := []compiler_scheck_stypes__Iface{}
-	/*line check/load/program.ergo:341:1*/ for _, path := range s.ImportPaths() {
-		/*line check/load/program.ergo:342:2*/ out = append(out, ergo__CloneIface(compiler_scheck_sload__ifaceAt(path, have0, ins)))
+	/*line check/load/program.ergo:342:1*/ out := []compiler_scheck_stypes__Iface{}
+	/*line check/load/program.ergo:343:1*/ for _, path := range s.ImportPaths() {
+		/*line check/load/program.ergo:344:2*/ out = append(out, ergo__CloneIface(compiler_scheck_sload__ifaceAt(path, have0, ins)))
 	}
-	/*line check/load/program.ergo:344:1*/ return out
+	/*line check/load/program.ergo:346:1*/ return out
 }
 
-//line check/load/program.ergo:340
+//line check/load/program.ergo:342
 
 //line check/expr/pkg.ergo:419:1
 func ergo__compiler_scheck_sexpr__LoadOwned(env *ergo__Env, s *compiler_scheck_sstore__Store, files []compiler_scheck_sbind__File, u compiler_scheck_sbind__Uses, ps compiler_scheck_sbind__Parents, ext0 []compiler_scheck_stypes__Ext, foreign0 []compiler_scheck_stypes__Foreign, deps []compiler_scheck_stypes__Iface, prelude_1 bool) compiler_scheck_sexpr__Pkg {
@@ -59817,24 +59817,24 @@ type compiler_scheck_sexpr__Typer struct {
 	/*line check/expr/typer.ergo:84:1*/
 }
 
-//line check/load/program.ergo:461:1
+//line check/load/program.ergo:463:1
 func compiler_scheck_sload__isBootstrapStd(path string) bool {
-	/*line check/load/program.ergo:462:1*/ return path == "collections" || path == "option" || path == "core"
+	/*line check/load/program.ergo:464:1*/ return path == "collections" || path == "option" || path == "core"
 }
 
-//line check/load/program.ergo:462
+//line check/load/program.ergo:464
 
-//line check/load/program.ergo:452:1
+//line check/load/program.ergo:454:1
 func compiler_scheck_sload__hasDep(deps []compiler_scheck_sexpr__Dep, path string) bool {
-	/*line check/load/program.ergo:453:1*/ for _, e := range deps {
-		/*line check/load/program.ergo:454:2*/ if e.Path == path {
-			/*line check/load/program.ergo:455:3*/ return true
+	/*line check/load/program.ergo:455:1*/ for _, e := range deps {
+		/*line check/load/program.ergo:456:2*/ if e.Path == path {
+			/*line check/load/program.ergo:457:3*/ return true
 		}
 	}
-	/*line check/load/program.ergo:458:1*/ return false
+	/*line check/load/program.ergo:460:1*/ return false
 }
 
-//line check/load/program.ergo:453
+//line check/load/program.ergo:455
 
 //line check/expr/deps.ergo:20:1
 func (k compiler_scheck_sexpr__Pkg) WithDeps(deps []compiler_scheck_sexpr__Dep) compiler_scheck_sexpr__Pkg {
@@ -63695,7 +63695,7 @@ func compiler_slint__parseRuleSetting(v compiler_slint__JVal) (compiler_slint__S
 
 //line lint/registry.ergo:70:1
 func compiler_slint__BuiltinRules() []compiler_slint__RuleMeta {
-	/*line lint/registry.ergo:71:1*/ return []compiler_slint__RuleMeta{compiler_slint__ruleDef("added-clone", "L130", uint8(3), "call the existing function", false, false), compiler_slint__ruleDef("banned-words", "L111", uint8(3), "name what the thing is, or what the function does to what", false, true), compiler_slint__ruleDef("capability-outside-owner", "L133", uint8(3), "call a function of the owner package that runs the operation, and keep the capability's operations in the packages the owners option names", false, true), compiler_slint__ruleDef("cause-dropped", "L136", uint8(3), "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false), compiler_slint__ruleDef("cognitive-complexity", "L107", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("commented-code", "L143", uint8(1), "delete it; the history keeps it", false, false), compiler_slint__ruleDef("concat-in-loop", "L147", uint8(1), "append the parts to a []string and strings.Join them after the loop, or write them to a strings.Builder", false, false), compiler_slint__ruleDef("concept-file-names", "L113", uint8(3), "name it for what it holds (AGENTS.md, Go layout)", false, true), compiler_slint__ruleDef("console-outside-entry", "L134", uint8(3), "return the text to the caller and print it in the entry or a host package", false, false), compiler_slint__ruleDef("constant-argument", "L140", uint8(3), "drop the parameter and use the constant inside the function", false, false), compiler_slint__ruleDef("constant-restated", "L153", uint8(1), "assert what a function computes from the constant, or delete the assert", false, false), compiler_slint__ruleDef("cyclomatic-complexity", "L108", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("declaration-tangle", "L171", uint8(1), "co-locate inseparable declarations in one file, or extract a one-way mediator for distinct responsibilities", false, true), compiler_slint__ruleDef("default-on-failure", "L126", uint8(3), "catch the failures you expect by name and let the others propagate, or record the failure before you give the default", false, false), compiler_slint__ruleDef("deprecated", "L104", uint8(3), "use what its Deprecated: paragraph names", false, false), compiler_slint__ruleDef("derived-field", "L149", uint8(1), "drop the field and compute it from the others with a function where it is read", false, false), compiler_slint__ruleDef("domain-imports-implementation", "L157", uint8(3), "need the operation type, and bind the implementation in the binary's main", false, false), compiler_slint__ruleDef("duplicate-kill-set", "L177", uint8(3), "keep one test of the set, or make the test kill a mutant the others do not", false, false), compiler_slint__ruleDef("duplicate-func", "L174", uint8(3), "move it once into the package the finding names, and call it from there", true, false), compiler_slint__ruleDef("duplicate-shape", "L118", uint8(3), "keep one", false, false), compiler_slint__ruleDef("duplicate-test", "L117", uint8(3), "delete one", false, false), compiler_slint__ruleDef("eta-method-value", "L162", uint8(1), "write the method value r.f", true, false), compiler_slint__ruleDef("failure-as-variant", "L137", uint8(3), "fail with it: move the type from the result union into the function's fails row", false, false), compiler_slint__ruleDef("file-cycle", "L155", uint8(1), "move the declarations the two files share into one of them, or into a file both use", false, false), compiler_slint__ruleDef("file-name-case", "L172", uint8(3), "rename the file or directory to match the configured case style", false, true), compiler_slint__ruleDef("foreign-error-public", "L102", uint8(3), "map it to a closed union of error types at this boundary (docs/spec/interop.md)", false, false), compiler_slint__ruleDef("foreign-outside-adapter", "L132", uint8(3), "move the code that uses the Go package into an adapter package named after it, which implements the operation type, and bind it at the entry", false, false), compiler_slint__ruleDef("foreign-record-field-write", "L167", uint8(1), "expose a behavioral update on the owning package where the invariant belongs, or make the record an all-public data type", false, false), compiler_slint__ruleDef("foreign-where-std", "L103", uint8(3), "import the std package that covers it (docs/spec/stdlib.md)", false, false), compiler_slint__ruleDef("forwarding-func", "L121", uint8(3), "call the function it forwards to directly, and delete it", false, false), compiler_slint__ruleDef("guard-the-type-proves", "L128", uint8(3), "delete the guard and the branch it cannot take; the type already promises it", false, false), compiler_slint__ruleDef("halstead-difficulty", "L109", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("hidden-dependency", "L158", uint8(3), "name the declaration itself and import its package", false, false), compiler_slint__ruleDef("identical-arms", "L119", uint8(3), "list their patterns in one arm", false, false), compiler_slint__ruleDef("independent-waits", "L152", uint8(1), "start the first with task.Go and wait for it after the second, if their order does not matter", false, false), compiler_slint__ruleDef("known-value-widening", "L110", uint8(3), "write no type, so the binding keeps the variant", false, false), compiler_slint__ruleDef("large-value-copy", "L148", uint8(1), "loop over the indices and read the fields you need through the collection, or keep the large part behind a handle", false, true), compiler_slint__ruleDef("layer", "L156", uint8(3), "move what the lower package needs from the upper one down, or pass it in", false, true), compiler_slint__ruleDef("lone-provider", "L122", uint8(3), "use the provider directly, or state the operation type's laws so a second provider is held to them", false, false), compiler_slint__ruleDef("long-file", "L165", uint8(1), "split the file along concept boundaries rather than by line count", false, true), compiler_slint__ruleDef("long-parameter-list", "L141", uint8(3), "group the parameters that travel together into a record and pass it", false, true), compiler_slint__ruleDef("mode-parameter", "L123", uint8(3), "split the function into one per mode, and let each caller call the one it means", false, false), compiler_slint__ruleDef("narration-comment", "L142", uint8(1), "delete the comment, or replace it with why the line is there", false, false), compiler_slint__ruleDef("no-comments", "L163", uint8(4), "say it in the code: a name, a function or type that carries it, a refinement or a law that makes it true; ergo fix removes the comment", true, false), compiler_slint__ruleDef("option-fields-follow-variant", "L150", uint8(1), "move the field into that variant's record and drop the Option", false, false), compiler_slint__ruleDef("parameter-clump", "L139", uint8(3), "name the group as a record and pass it, or pass the record that already holds these fields", false, false), compiler_slint__ruleDef("production-uses-test-support", "L168", uint8(1), "move the fixture use into a test or law, or pass a capability provider bound at entry", false, true), compiler_slint__ruleDef("quadratic-scan", "L146", uint8(1), "build a map (or a set) from the collection once, before the loop, and look each value up in it", false, false), compiler_slint__ruleDef("race-for-timeout", "L106", uint8(1), "write timeout.After(d, block) and catch timeout.Expired with the fallback", false, false), compiler_slint__ruleDef("repeated-case", "L154", uint8(1), "delete the repeat, or assert the case it was meant to be", false, false), compiler_slint__ruleDef("repeated-guard", "L129", uint8(3), "declare a refined type (type T base where …) for the values the guard accepts, and take it as the parameter's type", false, false), compiler_slint__ruleDef("repeated-pure-call", "L127", uint8(3), "bind the first call's value with let and read the name", false, false), compiler_slint__ruleDef("repeated-traversal", "L145", uint8(1), "do the second loop's work in the first, in one pass", false, false), compiler_slint__ruleDef("scattered-edit", "L131", uint8(3), "write it once in a package they all import", false, false), compiler_slint__ruleDef("seam-entrypoints", "L169", uint8(1), "import an allowed entry package of the seam instead of its internal package", false, true), compiler_slint__ruleDef("self-assignment", "L159", uint8(3), "delete it; an arm with nothing to do has no statements (case X:)", false, false), compiler_slint__ruleDef("sibling-folder-cycle", "L170", uint8(1), "move shared policy into a dependency both folders can import, or compose them from a layer above", false, false), compiler_slint__ruleDef("sign-decided-comparison", "L160", uint8(3), "compare with a value it can take, or delete the comparison", false, false), compiler_slint__ruleDef("silent-catch", "L101", uint8(3), "handle it, or say why with // ergo-lint-disable-next-line silent-catch -- REASON", false, false), compiler_slint__ruleDef("snapshot-argument", "L144", uint8(1), "bind the later argument with let before the call, then pass *s", false, false), compiler_slint__ruleDef("stringly-state", "L124", uint8(3), "declare a union with one variant per value, and match on it", false, false), compiler_slint__ruleDef("subsumed-law", "L176", uint8(3), "delete the narrower law: the wider law states it", false, false), compiler_slint__ruleDef("table-rows", "L175", uint8(3), "make them rows of one table or one seeded property", true, false), compiler_slint__ruleDef("take-one-by-law", "L151", uint8(1), "call the function the law names, which gives the element without building the whole result", false, false), compiler_slint__ruleDef("test-reads-unexported", "L135", uint8(3), "test the behaviour through the package's exported functions, or state the internal's property as a law beside it", false, false), compiler_slint__ruleDef("test-waits-on-time", "L125", uint8(3), "wait on the event itself: the task's Wait, a deferred, a latch, a queue the work fills, or the scheduler's idle (Advance(0s), a Stage's Settle)", false, false), compiler_slint__ruleDef("unbounded-collect", "L105", uint8(3), "loop over it and handle each value, or say why with // ergo-lint-disable-next-line unbounded-collect -- REASON", false, false), compiler_slint__ruleDef("unbuilt-variant", "L120", uint8(3), "delete it, or build it where the domain reaches that state", false, false), compiler_slint__ruleDef("unused-declaration", "L114", uint8(3), "delete it", false, false), compiler_slint__ruleDef("unused-type-parameter", "L116", uint8(3), "delete it", false, false), compiler_slint__ruleDef("vacuous-test", "L138", uint8(3), "assert on what the code under test returns, or delete the test", false, false), compiler_slint__ruleDef("wide-directory", "L166", uint8(1), "split the directory into coherent concept subpackages rather than moving files arbitrarily", false, true), compiler_slint__ruleDef("wide-observed-interface", "L164", uint8(1), "put the entries clients use together behind one operation with a real contract, or split the package by responsibility", false, true), compiler_slint__ruleDef("wildcard-catch", "L173", uint8(3), "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false), compiler_slint__ruleDef("wire-key-quote", "L161", uint8(3), "write the key alone: \"name\"", false, false), compiler_slint__ruleDef("with-at-entry", "L112", uint8(3), "bind it in the binary's package (cmd/NAME), or in a test file for the tests", false, true)}
+	/*line lint/registry.ergo:71:1*/ return []compiler_slint__RuleMeta{compiler_slint__ruleDef("added-clone", "L130", uint8(3), "call the existing function", false, false), compiler_slint__ruleDef("banned-words", "L111", uint8(3), "name what the thing is, or what the function does to what", false, true), compiler_slint__ruleDef("capability-outside-owner", "L133", uint8(3), "call a function of the owner package that runs the operation, and keep the capability's operations in the packages the owners option names", false, true), compiler_slint__ruleDef("cause-dropped", "L136", uint8(3), "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false), compiler_slint__ruleDef("cognitive-complexity", "L107", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("commented-code", "L143", uint8(1), "delete it; the history keeps it", false, false), compiler_slint__ruleDef("concat-in-loop", "L147", uint8(1), "append the parts to a []string and strings.Join them after the loop, or write them to a strings.Builder", false, false), compiler_slint__ruleDef("concept-file-names", "L113", uint8(3), "name it for what it holds (AGENTS.md, Go layout)", false, true), compiler_slint__ruleDef("console-outside-entry", "L134", uint8(3), "return the text to the caller and print it in the entry or a host package", false, false), compiler_slint__ruleDef("constant-argument", "L140", uint8(3), "drop the parameter and use the constant inside the function", false, false), compiler_slint__ruleDef("constant-restated", "L153", uint8(1), "assert what a function computes from the constant, or delete the assert", false, false), compiler_slint__ruleDef("cyclomatic-complexity", "L108", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("declaration-tangle", "L171", uint8(1), "co-locate inseparable declarations in one file, or extract a one-way mediator for distinct responsibilities", false, true), compiler_slint__ruleDef("default-on-failure", "L126", uint8(3), "catch the failures you expect by name and let the others propagate, or record the failure before you give the default", false, false), compiler_slint__ruleDef("deprecated", "L104", uint8(3), "use what its Deprecated: paragraph names", false, false), compiler_slint__ruleDef("derived-field", "L149", uint8(1), "drop the field and compute it from the others with a function where it is read", false, false), compiler_slint__ruleDef("domain-imports-implementation", "L157", uint8(3), "need the operation type, and bind the implementation in the binary's main", false, false), compiler_slint__ruleDef("duplicate-kill-set", "L177", uint8(3), "keep one test of the set, or make the test kill a mutant the others do not", false, false), compiler_slint__ruleDef("duplicate-func", "L174", uint8(3), "move it once into the package the finding names, and call it from there", true, false), compiler_slint__ruleDef("duplicate-shape", "L118", uint8(3), "keep one", false, false), compiler_slint__ruleDef("duplicate-test", "L117", uint8(3), "delete one", false, false), compiler_slint__ruleDef("eta-method-value", "L162", uint8(1), "write the method value r.f", true, false), compiler_slint__ruleDef("failure-as-variant", "L137", uint8(3), "fail with it: move the type from the result union into the function's fails row", false, false), compiler_slint__ruleDef("file-cycle", "L155", uint8(1), "move the declarations the two files share into one of them, or into a file both use", false, false), compiler_slint__ruleDef("file-name-case", "L172", uint8(3), "rename the file or directory to match the configured case style", false, true), compiler_slint__ruleDef("foreign-error-public", "L102", uint8(3), "map it to a closed union of error types at this boundary (docs/spec/interop.md)", false, false), compiler_slint__ruleDef("foreign-outside-adapter", "L132", uint8(3), "move the code that uses the Go package into an adapter package named after it, which implements the operation type, and bind it at the entry", false, false), compiler_slint__ruleDef("foreign-record-field-write", "L167", uint8(1), "expose a behavioral update on the owning package where the invariant belongs, or make the record an all-public data type", false, false), compiler_slint__ruleDef("foreign-where-std", "L103", uint8(3), "import the std package that covers it (docs/spec/stdlib.md)", false, false), compiler_slint__ruleDef("forwarding-func", "L121", uint8(3), "call the function it forwards to directly, and delete it", false, false), compiler_slint__ruleDef("guard-the-type-proves", "L128", uint8(3), "delete the guard and the branch it cannot take; the type already promises it", false, false), compiler_slint__ruleDef("halstead-difficulty", "L109", uint8(3), "split it into functions that each do one thing", false, true), compiler_slint__ruleDef("hidden-dependency", "L158", uint8(3), "name the declaration itself and import its package", false, false), compiler_slint__ruleDef("identical-arms", "L119", uint8(3), "list their patterns in one arm", false, false), compiler_slint__ruleDef("independent-waits", "L152", uint8(1), "start the first with task.Go and wait for it after the second, if their order does not matter", false, false), compiler_slint__ruleDef("known-value-widening", "L110", uint8(3), "write no type, so the binding keeps the variant", false, false), compiler_slint__ruleDef("large-value-copy", "L148", uint8(1), "loop over the indices and read the fields you need through the collection, or keep the large part behind a handle", false, true), compiler_slint__ruleDef("layer", "L156", uint8(3), "move what the lower package needs from the upper one down, or pass it in", false, true), compiler_slint__ruleDef("lone-provider", "L122", uint8(3), "use the provider directly, or state the operation type's laws so a second provider is held to them", false, false), compiler_slint__ruleDef("long-file", "L165", uint8(1), "split the file along concept boundaries rather than by line count", false, true), compiler_slint__ruleDef("long-parameter-list", "L141", uint8(3), "group the parameters that travel together into a record and pass it", false, true), compiler_slint__ruleDef("mode-parameter", "L123", uint8(3), "split the function into one per mode, and let each caller call the one it means", false, false), compiler_slint__ruleDef("narration-comment", "L142", uint8(1), "delete the comment, or replace it with why the line is there", false, false), compiler_slint__ruleDef("no-comments", "L163", uint8(4), "say it in the code: a name, a function or type that carries it, a refinement or a law that makes it true; ergo fix removes the comment", true, false), compiler_slint__ruleDef("option-fields-follow-variant", "L150", uint8(1), "move the field into that variant's record and drop the Option", false, false), compiler_slint__ruleDef("parameter-clump", "L139", uint8(3), "name the group as a record and pass it, or pass the record that already holds these fields", false, false), compiler_slint__ruleDef("production-uses-test-support", "L168", uint8(1), "move the fixture use into a test or law, or pass a capability provider bound at entry", false, true), compiler_slint__ruleDef("quadratic-scan", "L146", uint8(1), "build a map (or a set) from the collection once, before the loop, and look each value up in it", false, false), compiler_slint__ruleDef("race-for-timeout", "L106", uint8(1), "write timeout.After(d, block) and catch timeout.Expired with the fallback", false, false), compiler_slint__ruleDef("repeated-case", "L154", uint8(1), "delete the repeat, or assert the case it was meant to be", false, false), compiler_slint__ruleDef("repeated-guard", "L129", uint8(3), "declare a refined type (type T base where …) for the values the guard accepts, and take it as the parameter's type", false, false), compiler_slint__ruleDef("repeated-pure-call", "L127", uint8(3), "bind the first call's value with let and read the name", false, false), compiler_slint__ruleDef("repeated-traversal", "L145", uint8(1), "do the second loop's work in the first, in one pass", false, false), compiler_slint__ruleDef("scattered-edit", "L131", uint8(3), "write it once in a package they all import", false, false), compiler_slint__ruleDef("seam-entrypoints", "L169", uint8(1), "import an allowed entry package of the seam instead of its internal package", false, true), compiler_slint__ruleDef("self-assignment", "L159", uint8(3), "delete it; an arm with nothing to do has no statements (case X:)", false, false), compiler_slint__ruleDef("sibling-folder-cycle", "L170", uint8(1), "move shared policy into a dependency both folders can import, or compose them from a layer above", false, false), compiler_slint__ruleDef("sign-decided-comparison", "L160", uint8(3), "compare with a value it can take, or delete the comparison", false, false), compiler_slint__ruleDef("silent-catch", "L101", uint8(3), "handle it, or say why with // ergo-lint-disable-next-line silent-catch -- REASON", false, false), compiler_slint__ruleDef("snapshot-argument", "L144", uint8(1), "bind the later argument with let before the call, then pass *s", false, false), compiler_slint__ruleDef("stringly-state", "L124", uint8(3), "declare a union with one variant per value, and match on it", false, false), compiler_slint__ruleDef("subsumed-law", "L176", uint8(3), "delete the narrower law: the wider law states it", false, false), compiler_slint__ruleDef("table-rows", "L175", uint8(3), "make them rows of one table or one seeded property", true, false), compiler_slint__ruleDef("take-one-by-law", "L151", uint8(1), "call the function the law names, which gives the element without building the whole result", false, false), compiler_slint__ruleDef("test-reads-unexported", "L135", uint8(3), "test the behaviour through the package's exported functions, or state the internal's property as a law beside it", false, false), compiler_slint__ruleDef("test-waits-on-time", "L125", uint8(3), "wait on the event itself: the task's Wait, a deferred, a latch, a queue the work fills, or the scheduler's idle (Advance(0s), a Stage's Settle)", false, false), compiler_slint__ruleDef("unbounded-collect", "L105", uint8(3), "loop over it and handle each value, or say why with // ergo-lint-disable-next-line unbounded-collect -- REASON", false, false), compiler_slint__ruleDef("unbuilt-variant", "L120", uint8(3), "delete it, or build it where the domain reaches that state", false, false), compiler_slint__ruleDef("unused-declaration", "L114", uint8(3), "delete it", false, false), compiler_slint__ruleDef("unused-type-parameter", "L116", uint8(3), "delete it", false, false), compiler_slint__ruleDef("vacuous-test", "L138", uint8(3), "assert on what the code under test returns, or delete the test", false, false), compiler_slint__ruleDef("wide-directory", "L166", uint8(1), "split the directory into coherent concept subpackages rather than moving files arbitrarily", false, true), compiler_slint__ruleDef("wide-observed-interface", "L164", uint8(1), "put the entries clients use together behind one operation with a real contract, or split the package by responsibility", false, true), compiler_slint__ruleDef("wildcard-catch", "L173", uint8(3), "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false), compiler_slint__ruleDef("wire-key-quote", "L161", uint8(3), "write the key alone: \"name\"", false, false), compiler_slint__ruleDef("with-at-entry", "L112", uint8(3), "bind it in cmd/NAME/main.ergo, or in a test file for the tests", false, true)}
 }
 
 //line lint/registry.ergo:71
@@ -68231,30 +68231,30 @@ func (q *compiler_scheck_stask__ready) finish(i int) {
 
 //line check/task/ready.ergo:137
 
-//line check/load/program.ergo:349:1
+//line check/load/program.ergo:351:1
 func compiler_scheck_sload__ifaceAt(path string, have0 []compiler_scheck_stypes__Iface, ins []option__Option[compiler_scheck_sload__unitLoad]) compiler_scheck_stypes__Iface {
-	/*line check/load/program.ergo:350:1*/ for _, d := range have0 {
-		/*line check/load/program.ergo:351:2*/ if d.Path == path {
-			/*line check/load/program.ergo:352:3*/ return d
+	/*line check/load/program.ergo:352:1*/ for _, d := range have0 {
+		/*line check/load/program.ergo:353:2*/ if d.Path == path {
+			/*line check/load/program.ergo:354:3*/ return d
 		}
 	}
-	/*line check/load/program.ergo:355:1*/ for _, x := range ins {
-		/*line check/load/program.ergo:356:2*/ s5 := x
-		/*line check/load/program.ergo:356:2*/ switch s5.tag {
+	/*line check/load/program.ergo:357:1*/ for _, x := range ins {
+		/*line check/load/program.ergo:358:2*/ s5 := x
+		/*line check/load/program.ergo:358:2*/ switch s5.tag {
 		case uint8(0):
-			/*line check/load/program.ergo:357:2*/ l := s5.as0()
-			/*line check/load/program.ergo:358:3*/ if l.Value.iface.Path == path {
-				/*line check/load/program.ergo:359:4*/ return l.Value.iface
+			/*line check/load/program.ergo:359:2*/ l := s5.as0()
+			/*line check/load/program.ergo:360:3*/ if l.Value.iface.Path == path {
+				/*line check/load/program.ergo:361:4*/ return l.Value.iface
 			}
 		case uint8(1):
 		}
 	}
-	/*line check/load/program.ergo:364:1*/ {
-		/*line check/types/program.ergo#ergo-inline-check/load/program.ergo@364.2:69:1*/ return compiler_scheck_stypes__Iface{Path: path, Name: compiler_scheck_stypes__lastOf(path), Decls: []compiler_scheck_stypes__IfaceDecl{}, Types: compiler_scheck_sstore__New(path, []string{}), Roles: []compiler_scheck_stypes__Role{}, Claims: [][]compiler_scheck_sstore__ClaimLayout{}, Foreign: []compiler_scheck_stypes__Foreign{}, Refs: []compiler_scheck_stypes__RoleRef{}, Reexports: []compiler_scheck_stypes__Reexport{}}
+	/*line check/load/program.ergo:366:1*/ {
+		/*line check/types/program.ergo#ergo-inline-check/load/program.ergo@366.2:69:1*/ return compiler_scheck_stypes__Iface{Path: path, Name: compiler_scheck_stypes__lastOf(path), Decls: []compiler_scheck_stypes__IfaceDecl{}, Types: compiler_scheck_sstore__New(path, []string{}), Roles: []compiler_scheck_stypes__Role{}, Claims: [][]compiler_scheck_sstore__ClaimLayout{}, Foreign: []compiler_scheck_stypes__Foreign{}, Refs: []compiler_scheck_stypes__RoleRef{}, Reexports: []compiler_scheck_stypes__Reexport{}}
 	}
 }
 
-//line check/load/program.ergo:350
+//line check/load/program.ergo:352
 
 //line check/types/program.ergo:255:1
 func compiler_scheck_stypes__ExtOf(s compiler_scheck_sstore__Store, deps []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Ext {

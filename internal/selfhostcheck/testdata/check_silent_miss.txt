@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 244 groups, 497 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 242 groups, 493 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
 #      6 S104 decl.go:2474 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
@@ -13,13 +13,13 @@
 #      5 S108 decl.go:640 "%s is already %s in this package"
 #      5 S108 die.go:45 "%s requires defects in %s's signature"
 #      5 S108 typeops.go:1452 "let %s of type %s needs a value: %s is a resource, and a resource has no zero value (resources R1)"
+#      4 S104 expr.go:1009 "%s has no field %s"
 #      4 S108 (a message no literal template writes)
 #      4 S108 call.go:103 "cannot call %s, a value of type %s"
 #      4 S108 call.go:1479 "len takes one argument"
 #      4 S108 decl.go:1535 "%s lists %s, which lists %s again: a union that lists itself has no variants (types.md, Unions 1)"
 #      4 S108 decl.go:1914 "%s is not a type"
 #      4 S108 expr.go:1266 "an operation type is already a reference; call it on the value"
-#      4 S108 expr.go:701 "a Context value is made from a context: let v %s = context { … } (rows.md, Context values)"
 #      4 S108 expr.go:779 "a map literal's elements are key: value pairs"
 #      4 S108 machinelaw.go:125 "fair %s is declared twice in machine %s"
 #      4 S108 machinelaw.go:289 "the predicate of law %s must be pure, since the explorer calls it at every state: %s (types.md, Laws 13)"
@@ -32,7 +32,6 @@
 #      4 S109 contextvalues.go:96 "a Context value of context %s, which can fail with %s while it is built, is CTX-ROWS-2c's: with try %s builds it in a with"
 #      4 S110 decl.go:1026 "package %s is imported and not used"
 #      3 S104 decl.go:2464 "unknown %s %s"
-#      3 S104 expr.go:1009 "%s has no field %s"
 #      3 S106 context.go:659 "%s cannot provide %s: %s (rows.md, Context 2)"
 #      3 S108 call.go:1041 "a trailing block takes no parameters, but the parameter type %s has %d; write a func literal"
 #      3 S108 call.go:1414 "%s takes no block"
@@ -157,11 +156,10 @@
 #      1 S104 decl.go:2447 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)"
 #      1 S104 expr.go:1173 "the capability %s has no method %s"
 #      1 S105 contextneeds.go:135 "context %s can fail with %s while it is built, and this with does not handle it: write with try %s (rows.md, With 6)"
-#      1 S105 handlers.go:155 "the failure %s of this expression is not handled: use try, catch or return; the catch handles the failures of %s(…), not of its argument %s(…) (rows.md, Error rows 3; Catch 5)"
-#      1 S105 handlers.go:157 "a catch handles the failures of %s(…), not of its argument %s(…); catch %s(…) first (rows.md, Catch 5)"
 #      1 S108 arrays.go:41 "an array literal lists its elements in order, with no index"
 #      1 S108 arrays.go:51 "a literal of %s lists all %d elements, found %d"
 #      1 S108 call.go:1014 "%s is already a parameter"
+#      1 S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)"
 #      1 S108 call.go:1511 "len takes a slice, an array, a Map or a string, not %s"
 #      1 S108 call.go:221 "%s arguments: want %d, have %d"
 #      1 S108 call.go:71 "error is not a conversion"
@@ -249,12 +247,12 @@
 #      1 S109 contextvalues.go:193 "a Context value cannot hold a provider with a Close: no with owns its release; bind this context with with (rows.md, Context values)"
 #      1 S110 resource.go:433 "takes %s has no effect: %s is not a resource"
 #      1 S110 stmt.go:255 "the value of len is not used"
-# WRONG: the Ergo-written checker reports at the place with another code or text: 25 groups, 106 sites
+# WRONG: the Ergo-written checker reports at the place with another code or text: 23 groups, 104 sites
 #     10 S108 aspattern.go:100 "a pattern name binds; %s already names %s: compare with if, or choose another name (rows.md, Totality 1)"
 #      8 S108 decl.go:1903 "package %s is not a type"
 #      8 S108 decl.go:1914 "%s is not a type"
+#      8 S108 expr.go:701 "a Context value is made from a context: let v %s = context { … } (rows.md, Context values)"
 #      8 S108 laws.go:1291 "a law's body ends in a bool, not nothing"
-#      6 S104 decl.go:2464 "unknown %s %s"
 #      6 S108 bindings.go:242 "let %s needs a type or a value: write let %s T or let %s = e"
 #      6 S108 bindings.go:80 "%s is already a parameter of %s"
 #      6 S108 stmt.go:379 "2 values from one value"
@@ -265,8 +263,6 @@
 #      4 S108 operators.go:358 "cannot compare %s with %s: a %s satisfies %s through its functions, so it is not a %s value; compare two values of one type"
 #      4 S108 operators.go:383 "a duration is not multiplied or divided by an integer; write duration(int64(%s) %s %s)"
 #      2 S104 decl.go:769 "unknown package %q: %s"
-#      2 S104 expr.go:1009 "%s has no field %s"
-#      2 S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)"
 #      2 S108 decl.go:720 "%s is a keyword; import the package under another name: %s"
 #      2 S108 expr.go:1192 "%s.%s: a method expression is not part of the language; call the method on a value"
 #      2 S108 expr.go:1713 "an index must be an integer, not %s"
@@ -275,10 +271,10 @@
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 rewrite.go:127 "a rewrite law's guard is R() == C, R an operation of %s with no parameters that reads one value"
 #      2 S108 stmt.go:190 "a condition must be a bool, not %s"
-# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 177 sites
-#    115 S104 (Ergo-only)
-#     50 S110 (Ergo-only)
+# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 69 sites
+#     51 S110 (Ergo-only)
 #     12 S108 (Ergo-only)
+#      6 S104 (Ergo-only)
 # STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 20 groups, 43 sites
 #      6 S108 goerror.go:86 "go.As[%s]: %s; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)"
 #      3 S108 (a message no literal template writes)
@@ -409,6 +405,18 @@
 2026-11-30 silent miss: S108 missing in neg typing seed 22: p.ergo 11:6+1: S108 let z of type Tq180 needs a value: Tq180 is a resource, and a resource has no zero value (resources R1)
 2026-11-30 silent miss: S108 missing in neg typing seed 24: p.ergo 7:6+1: S108 let z of type Tq170 needs a value: Tq170 is a resource, and a resource has no zero value (resources R1)
 
+# == S104 expr.go:1009 "%s has no field %s": 4 sites; smallest program, neg methods seed 2:
+#   func f(xs []int) {
+#   	let g = xs.Append
+#   	_ = g
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S104 missing in neg methods seed 1: p.ergo 3:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
+2026-11-30 silent miss: S104 missing in neg methods seed 2: p.ergo 2:13+6: S104 []int has no field Append; the function Append on its type is reached only by a call xs.Append(…)
+2026-11-30 silent miss: S104 missing in neg methods seed 5: p.ergo 10:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
+2026-11-30 silent miss: S104 missing in neg methods seed 6: p.ergo 12:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
+
 # == S108 (a message no literal template writes): 4 sites; smallest program, neg blocks seed 3:
 #   extern go ergo.local/prototype/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
 #   
@@ -479,22 +487,6 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 9:2+6: S108 an operation type is already a reference; call it on the value
 2026-11-30 silent miss: S108 missing in neg expressions seed 49: p.ergo 7:2+6: S108 an operation type is already a reference; call it on the value
 2026-11-30 silent miss: S108 missing in neg expressions seed 54: p.ergo 8:2+6: S108 an operation type is already a reference; call it on the value
-
-# == S108 expr.go:701 "a Context value is made from a context: let v %s = context { … } (rows.md, Context values)": 4 sites; smallest program, neg contextvalues seed 6:
-#   type A { Get() int }
-#   type B { Get() int }
-#   type Box { n int }
-#   func Get(b Box) int { b.n }
-#   func f() {
-#   	let v = Context[A]{}
-#   	_ = v
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 13: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 14: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 15: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 6: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
 
 # == S108 expr.go:779 "a map literal's elements are key: value pairs": 4 sites; smallest program, neg expressions seed 15:
 #   func fq4() Map[string, int] {
@@ -675,17 +667,6 @@
 2026-11-30 silent miss: S104 missing in neg machines seed 14: p.ergo 9:17+4: S104 unknown function nope
 2026-11-30 silent miss: S104 missing in neg machines seed 15: p.ergo 9:17+4: S104 unknown function nope
 2026-11-30 silent miss: S104 missing in neg machines seed 7: p.ergo 9:17+4: S104 unknown function nope
-
-# == S104 expr.go:1009 "%s has no field %s": 3 sites; smallest program, neg methods seed 1:
-#   type Ints []int
-#   func f(xs Ints) {
-#   	_ = xs.Append(1)
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 missing in neg methods seed 1: p.ergo 3:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
-2026-11-30 silent miss: S104 missing in neg methods seed 5: p.ergo 10:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
-2026-11-30 silent miss: S104 missing in neg methods seed 6: p.ergo 12:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
 
 # == S106 context.go:659 "%s cannot provide %s: %s (rows.md, Context 2)": 3 sites; smallest program, neg contextvalues seed 4:
 #   type A { Get() int }
@@ -2225,35 +2206,6 @@
 #   func main() {}
 2026-11-30 silent miss: S105 missing in neg contexts seed 9: p.ergo 8:7+3: S105 context cq9 can fail with {Eq9} while it is built, and this with does not handle it: write with try cq9 (rows.md, With 6)
 
-# == S105 handlers.go:155 "the failure %s of this expression is not handled: use try, catch or return; the catch handles the failures of %s(…), not of its argument %s(…) (rows.md, Error rows 3; Catch 5)": 1 sites; smallest program, neg catch seed 3:
-#   type Eq4 {}
-#   type Dq4 {}
-#   func gq4() int fails Dq4 { 1 }
-#   func hq4(n int) int fails Eq4 { n }
-#   func fq4() int fails Dq4 {
-#   	hq4(gq4()) catch {
-#   	case Eq4:
-#   		0
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S105 missing in neg catch seed 3: p.ergo 6:6+5: S105 the failure {Dq4} of this expression is not handled: use try, catch or return; the catch handles the failures of hq4(…), not of its argument gq4(…) (rows.md, Error rows 3; Catch 5)
-
-# == S105 handlers.go:157 "a catch handles the failures of %s(…), not of its argument %s(…); catch %s(…) first (rows.md, Catch 5)": 1 sites; smallest program, neg catch seed 2:
-#   type Eq8 {}
-#   func gq8() int fails Eq8 { 1 }
-#   func hq8(n int) int { n }
-#   func fq8() int {
-#   	hq8(gq8()) catch {
-#   	case Eq8:
-#   		0
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S105 missing in neg catch seed 2: p.ergo 5:6+5: S105 a catch handles the failures of hq8(…), not of its argument gq8(…); catch gq8(…) first (rows.md, Catch 5)
-
 # == S108 arrays.go:41 "an array literal lists its elements in order, with no index": 1 sites; smallest program, neg declarations seed 35:
 #   func fq1() [3]int { [3]int{1: 2} }
 #   
@@ -2274,6 +2226,14 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg calls seed 9: p.ergo 2:22+1: S108 a is already a parameter
+
+# == S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)": 1 sites; smallest program, neg calls seed 11:
+#   func fq7() {
+#   	let x = Unreachable("why")
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg calls seed 11: p.ergo 2:10+18: S108 Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable("why") (owner q29)
 
 # == S108 call.go:1511 "len takes a slice, an array, a Map or a string, not %s": 1 sites; smallest program, neg calls seed 14:
 #   func fq5() int { len(1) }
@@ -3329,6 +3289,26 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 43: p.ergo 2:12+3: S108 gq1 is not a type
 2026-11-30 silent miss: S108 missing in neg declarations seed 53: p.ergo 4:13+4: S108 gq10 is not a type
 
+# == S108 expr.go:701 "a Context value is made from a context: let v %s = context { … } (rows.md, Context values)": 8 sites; smallest program, neg contextvalues seed 6:
+#   type A { Get() int }
+#   type B { Get() int }
+#   type Box { n int }
+#   func Get(b Box) int { b.n }
+#   func f() {
+#   	let v = Context[A]{}
+#   	_ = v
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 extra in neg contextvalues seed 13: p.ergo 6:10+12: S108 Context[A]{…} does not set install: a record literal names every field; write install: …, or copy it from a value with Context[A]{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg contextvalues seed 14: p.ergo 6:10+12: S108 Context[A]{…} does not set install: a record literal names every field; write install: …, or copy it from a value with Context[A]{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg contextvalues seed 15: p.ergo 6:10+12: S108 Context[A]{…} does not set install: a record literal names every field; write install: …, or copy it from a value with Context[A]{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg contextvalues seed 6: p.ergo 6:10+12: S108 Context[A]{…} does not set install: a record literal names every field; write install: …, or copy it from a value with Context[A]{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 13: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 14: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 15: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 6: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
+
 # == S108 laws.go:1291 "a law's body ends in a bool, not nothing": 8 sites; smallest program, neg laws seed 6:
 #   law Lq1() {
 #   	let x = 1
@@ -3343,20 +3323,6 @@
 2026-11-30 silent miss: S108 missing in neg laws seed 14: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 2026-11-30 silent miss: S108 missing in neg laws seed 15: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
 2026-11-30 silent miss: S108 missing in neg laws seed 6: p.ergo 3:1+1: S108 a law's body ends in a bool, not nothing
-
-# == S104 decl.go:2464 "unknown %s %s": 6 sites; smallest program, neg types seed 7:
-#   func fq2(m Map[int, int]) int {
-#   	let x = Take(m, 1)
-#   	0
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 extra in neg types seed 14: p.ergo 4:10+4: S104 unknown name Take
-2026-11-30 silent miss: S104 extra in neg types seed 15: p.ergo 4:10+4: S104 unknown name Take
-2026-11-30 silent miss: S104 extra in neg types seed 7: p.ergo 2:10+4: S104 unknown name Take
-2026-11-30 silent miss: S104 missing in neg types seed 14: p.ergo 4:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
-2026-11-30 silent miss: S104 missing in neg types seed 15: p.ergo 4:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
-2026-11-30 silent miss: S104 missing in neg types seed 7: p.ergo 2:10+4: S104 unknown name Take; the prelude function Take is reached only by the dot form, m.Take(k)
 
 # == S108 bindings.go:242 "let %s needs a type or a value: write let %s T or let %s = e": 6 sites; smallest program, neg statements seed 12:
 #   func fq0() int {
@@ -3484,25 +3450,6 @@
 2026-11-30 silent miss: S104 extra in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere"
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere": no folder nowhere in module agreenegcross
 
-# == S104 expr.go:1009 "%s has no field %s": 2 sites; smallest program, neg methods seed 2:
-#   func f(xs []int) {
-#   	let g = xs.Append
-#   	_ = g
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 extra in neg methods seed 2: p.ergo 2:13+6: S104 []int has no field or method Append
-2026-11-30 silent miss: S104 missing in neg methods seed 2: p.ergo 2:13+6: S104 []int has no field Append; the function Append on its type is reached only by a call xs.Append(…)
-
-# == S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)": 2 sites; smallest program, neg calls seed 11:
-#   func fq7() {
-#   	let x = Unreachable("why")
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 extra in neg calls seed 11: p.ergo 2:10+11: S104 unknown name Unreachable
-2026-11-30 silent miss: S108 missing in neg calls seed 11: p.ergo 2:10+18: S108 Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable("why") (owner q29)
-
 # == S108 decl.go:720 "%s is a keyword; import the package under another name: %s": 2 sites; smallest program, neg declarations seed 19:
 #   import func
 #   
@@ -3605,131 +3552,10 @@
 
 # ==== EXTRAS: the Ergo-written checker reports where the Go checker does not
 
-# == S104 (Ergo-only): 115 sites; smallest program, neg derive seed 1:
-#   import regex
-#   
-#   type Dq7 derive regex.Pattern("^(?<Year>[0-9]{4})$")
-#   
-#   func main() {}
-2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 Sq17 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
-2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 the capability Sq17 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
-2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 Sq1 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
-2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 the capability Sq1 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:17+36: S104 string has no field or method Len (in derived declaration for Dq7)
-2026-11-30 silent miss: S104 extra in neg derive seed 1: p.ergo 3:32+19: S104 string has no field or method Len
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Append (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 []int has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:17+36: S104 string has no field or method Len (in derived declaration for Dq9)
-2026-11-30 silent miss: S104 extra in neg derive seed 3: p.ergo 3:32+19: S104 string has no field or method Len
-2026-11-30 silent miss: S104 extra in neg lawruns seed 10: p.ergo 4:62+3: S104 string has no field or method Len
-2026-11-30 silent miss: S104 extra in neg lawruns seed 11: p.ergo 20:62+3: S104 string has no field or method Len
-2026-11-30 silent miss: S104 extra in neg lawruns seed 2: p.ergo 4:62+3: S104 string has no field or method Len
-2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
-2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
-
-# == S110 (Ergo-only): 50 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
+# == S110 (Ergo-only): 51 sites; smallest program, internal/selfhostcheck/testdata/agree/neg-cross/use:
 #   
 2026-11-30 silent miss: S110 extra in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 33:6+1: S110 v is declared and not used
+2026-11-30 silent miss: S110 extra in neg calls seed 11: p.ergo 2:6+1: S110 x is declared and not used
 2026-11-30 silent miss: S110 extra in neg calls seed 1: p.ergo 2:6+1: S110 e is declared and not used
 2026-11-30 silent miss: S110 extra in neg contexts seed 13: p.ergo 2:6+1: S110 c is declared and not used
 2026-11-30 silent miss: S110 extra in neg contexts seed 5: p.ergo 2:6+1: S110 c is declared and not used
@@ -3796,6 +3622,23 @@
 2026-11-30 silent miss: S108 extra in neg operators seed 9: p.ergo 1:23+10: S108 the constant constant overflows int (types.md, Basic types 2)
 2026-11-30 silent miss: S108 extra in neg patterns seed 27: p.ergo 15:2+7: S108 this case is already covered by the earlier case `kq15` (unreachable)
 2026-11-30 silent miss: S108 extra in neg patterns seed 3: p.ergo 6:2+7: S108 this case is already covered by the earlier case `kq4` (unreachable)
+
+# == S104 (Ergo-only): 6 sites; smallest program, neg contexts seed 6:
+#   type Sq1 { Gq1() int }
+#   type Mq1 {} implements Sq1
+#   func Gq1(m Mq1) int { 1 }
+#   func fq1() int {
+#   	let c = context fails Sq1 { Sq1: Mq1 }
+#   	0
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 Sq17 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
+2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 the capability Sq17 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 Sq1 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
+2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 the capability Sq1 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
+2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
 
 # ==== STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work
 
