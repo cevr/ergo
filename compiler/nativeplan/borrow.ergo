@@ -26,8 +26,13 @@ func Owning() Lends { Lends{Params: Map[string, []bool]{}, Runtime: false} }
 // a greatest fixed point: every counted parameter starts lent, and one
 // that a function takes, or passes where a callee owns, becomes owned,
 // until nothing changes. A call of the runtime lends its arguments.
-func LendsOf(p nativeobj.Package) Lends {
-	let mut modes = Map[string, []bool]{}
+func LendsOf(p nativeobj.Package) Lends { LendsOfWith(p, Owning()) }
+
+// LendsOfWith is LendsOf of p, a call of a function of another package
+// planned with that package's modes, imported (the LendsOfWith of the
+// packages p imports, in order): it holds them and p's.
+func LendsOfWith(p nativeobj.Package, imported Lends) Lends {
+	let mut modes = imported.Params
 	for fn in p.Funcs {
 		let mut m = []bool{}
 		for k in 0..fn.Params.Len() {

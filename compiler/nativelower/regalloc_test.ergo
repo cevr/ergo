@@ -9,7 +9,7 @@ import strings
 
 func buildIn(src string, pool []uint8) []byte fails nativeplan.NotLowered {
 	let p = try Checked("prog", "prog.ergo", src)
-	try executableOfIn(p, []nativeobj.Package{p}, pool)
+	try executableOfIn(p, []nativeobj.Package{p}, pool, nativeplan.Owning())
 }
 
 func runIn(name string, src string, pool []uint8, rt rtObj) ran needs fs.Writes | exec.Runner | os.Self {
