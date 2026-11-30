@@ -40751,7 +40751,7 @@ var ergoInlines = [...]struct {
 	{Key: "native/native.ergo@2623.25", Call: 14827, Parent: ""},
 	{Key: "native/native.ergo@2630.8", Call: 14833, Parent: ""},
 	{Key: "native/native.ergo@2631.58", Call: 14837, Parent: ""},
-	{Key: "native/native.ergo@2631.99", Call: 14839, Parent: ""},
+	{Key: "native/native.ergo@2631.95", Call: 14839, Parent: ""},
 	{Key: "native/native.ergo@2634.19", Call: 14841, Parent: ""},
 	{Key: "native/native.ergo@2638.21", Call: 14847, Parent: ""},
 	{Key: "native/native.ergo@2639.20", Call: 14849, Parent: ""},
@@ -59408,8 +59408,8 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3146, Callee: 3054, File: 2984, Line: 2631, Column: 43},
 	{Func: 3146, Callee: 3049, File: 2984, Line: 2631, Column: 58},
 	{Func: 3146, Callee: 2977, File: 2984, Line: 2631, Column: 71},
-	{Func: 3146, Callee: 3049, File: 2984, Line: 2631, Column: 99},
-	{Func: 3146, Callee: 2977, File: 2984, Line: 2631, Column: 112},
+	{Func: 3146, Callee: 3049, File: 2984, Line: 2631, Column: 95},
+	{Func: 3146, Callee: 2977, File: 2984, Line: 2631, Column: 108},
 	{Func: 3146, Callee: 2976, File: 2984, Line: 2634, Column: 19},
 	{Func: 3146, Callee: 2977, File: 2984, Line: 2634, Column: 32},
 	{Func: 3146, Callee: 231, File: 2984, Line: 2635, Column: 7},
@@ -196619,25 +196619,25 @@ func (st *compiler_snative__fstate) statement(id uint32) error {
 				}
 				/*line native/native.ergo:2631:70*/ {
 				}
-				/*line native/native.ergo:2631:86*/ arg_2 := v_83 + "."
-				/*line native/native.ergo:2631:111*/ v_84, err_88 := st.word(x_1, 3)
-				/*line native/native.ergo:2631:111*/ if err_88 != nil {
-					/*line native/native.ergo:2631:111*/ return err_88
+				/*line native/native.ergo:2631:85*/ arg_2 := v_83 + "."
+				/*line native/native.ergo:2631:107*/ v_84, err_88 := st.word(x_1, 3)
+				/*line native/native.ergo:2631:107*/ if err_88 != nil {
+					/*line native/native.ergo:2631:107*/ return err_88
 				}
-				/*line native/native.ergo:2631:98*/ var v_85 string
-				/*line native/native.ergo:2631:98*/ var err_89 error
-				/*line native/native.ergo:2631:98*/ _ = err_89
-				/*line native/native.ergo:2631:111*/ {
-					/*line native/native.ergo:2631:111*/ if int(v_84) >= len((*st).strs) {
-						/*line native/native.ergo:2631:98*/ return error(compiler_snativeobj__Malformed{Why: (*st).fname + ": text " + strconv.FormatUint(uint64(v_84), 10) + " past the file's texts"})
+				/*line native/native.ergo:2631:94*/ var v_85 string
+				/*line native/native.ergo:2631:94*/ var err_89 error
+				/*line native/native.ergo:2631:94*/ _ = err_89
+				/*line native/native.ergo:2631:107*/ {
+					/*line native/native.ergo:2631:107*/ if int(v_84) >= len((*st).strs) {
+						/*line native/native.ergo:2631:94*/ return error(compiler_snativeobj__Malformed{Why: (*st).fname + ": text " + strconv.FormatUint(uint64(v_84), 10) + " past the file's texts"})
 					}
-					/*line native/native.ergo#ergo-inline-native/native.ergo@2631.99:558:1*/ v_85 = (*st).strs[int(v_84)]
+					/*line native/native.ergo#ergo-inline-native/native.ergo@2631.95:558:1*/ v_85 = (*st).strs[int(v_84)]
 				}
-				/*line native/native.ergo:2631:111*/ {
+				/*line native/native.ergo:2631:107*/ {
 				}
 				/*line native/native.ergo:2631:39*/ b_1 = st.formOf(arg_2+v_85) == "unreachable"
 			}
-			/*line native/native.ergo:2631:111*/ if b_1 {
+			/*line native/native.ergo:2631:107*/ if b_1 {
 				/*line native/native.ergo:2634:31*/ v_86, err_90 := st.word(x_1, 4)
 				/*line native/native.ergo:2634:31*/ if err_90 != nil {
 					/*line native/native.ergo:2634:31*/ return err_90
