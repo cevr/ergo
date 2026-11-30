@@ -1,0 +1,13 @@
+// both runs a and b; R is what either needs.
+func both[R](a own func() needs R, b own func() needs R) needs R {
+	a()
+	b()
+}
+
+// Union binds R from two function literals whose written rows differ: the
+// second widens R to A | W (call.go funcArg, unifyRow).
+func Union[A, W](a own func() needs A, w own func() needs W) needs A | W {
+	both(func() needs A { a() }, func() needs W { w() })
+}
+
+func main() {}
