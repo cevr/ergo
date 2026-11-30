@@ -1,0 +1,164 @@
+import github.com/cevr/ergo/modules/atlas/refusal
+import option
+import strings
+import sync
+
+// Screen is where atlas's reports go: its standard output, which is a terminal or not (a pipe, a file). The pages detect nothing else to write a report: Program Status needs no query ("a program MAY send reports without querying first, for example when it cannot read replies"; atlas reads no reply), and Program Resume is on exactly when OSC7577_TOKEN is set.
+// law-exempt: a terminal has no read operation here, so no law over its own operations can observe a write; the recording provider Tape carries the law (TapeKeepsEveryWrite), and Board's laws read through it.
+type Screen {
+	// IsTerminal reports whether the screen is a terminal.
+	IsTerminal() bool,
+	// Write writes text as it is, in one write.
+	Write(text string),
+}
+
+// Tape is a screen that keeps what is written to it (a test's terminal, or its pipe).
+type Tape {
+	terminal bool,
+	text     sync.Ref[string],
+} implements Screen
+
+// NewTape is an empty tape that is a terminal or not.
+func NewTape(terminal bool) Tape { Tape{terminal: terminal, text: sync.NewRef("")} }
+
+// IsTerminal reports whether t stands for a terminal.
+func IsTerminal(t Tape) bool { t.terminal }
+
+// Write keeps text after what t holds.
+func Write(t Tape, text string) { t.text.Update(func(s string) string { s + text }) }
+
+// Written is every byte written to t, in order.
+func Written(t Tape) string { t.text.Get() }
+
+// TapeKeepsEveryWrite: a tape holds its writes, concatenated in order.
+law TapeKeepsEveryWrite(a string, b string, terminal bool) {
+	let t = NewTape(terminal)
+	t.Write(a)
+	t.Write(b)
+	Written(t) == a+b
+}
+
+// Board is how atlas reports to its terminal: once, when it is made, it asks whether its screen is a terminal; on a screen that is not one it writes nothing ever. It writes a record's report only when it differs from the last one shown for that record (a change, never a repeat), and one report at a time.
+type Board {
+	screen Screen,
+	live   bool,
+	shown  sync.Ref[Map[string, string]],
+	gate   sync.Semaphore,
+}
+
+// NewBoard is the board of screen.
+func NewBoard(screen Screen) Board {
+	Board{screen: screen, live: screen.IsTerminal(), shown: sync.NewRef(Map[string, string]{}), gate: sync.NewSemaphore(1)}
+}
+
+// Live reports whether b writes at all: whether its screen is a terminal.
+func Live(b Board) bool { b.live }
+
+func keyOf(r Report) string {
+	match r {
+	case Set as s:
+		IDOf(s.Record.ID)
+	case Clear as c:
+		IDOf(c.ID)
+	}
+}
+
+func under(id string, key string) bool { id == "" || key == id || strings.HasPrefix(key, id+"/") }
+
+// Show writes r's report when b is live and it changes the record it names; a clear forgets what was shown for the record and every record beneath it (every record, for the root), so a record set again after it is written again.
+func Show(b Board, r Report) {
+	if !b.live {
+		return
+	}
+	let key = keyOf(r)
+	let seq = Status(r)
+	sync.With(b.gate, func() {
+		match r {
+		case Set:
+			if b.shown.Get().Get(key) == (option.Some[string]{Value: seq}) {
+				return
+			}
+			b.shown.Update(func(m Map[string, string]) Map[string, string] {
+				let mut n = m
+				n[key] = seq
+				n
+			})
+		case Clear:
+			b.shown.Update(func(m Map[string, string]) Map[string, string] {
+				let mut n = Map[string, string]{}
+				for k, v in m {
+					if !under(key, k) {
+						n[k] = v
+					}
+				}
+				n
+			})
+		}
+		b.screen.Write(seq)
+	})
+}
+
+// Tell writes r's resume report under token when b is live (Resume writes nothing without a token).
+func Tell(b Board, r Restart, token option.Option[Token]) {
+	if !b.live {
+		return
+	}
+	let seq = Resume(r, token)
+	if seq == "" {
+		return
+	}
+	sync.With(b.gate, func() { b.screen.Write(seq) })
+}
+
+// DeskBoard is a refusal desk's watcher that shows each held start on a board: blocked (auth or permission, OfHeld) under held/<start> while it waits, cleared when it ends.
+type DeskBoard { Board Board } implements refusal.Watcher
+
+// Held shows the held start blocked.
+func Held(d DeskBoard, r refusal.Refusal, _ int64) { Show(d.Board, Set{Record: OfHeld(r)}) }
+
+// Ended clears the held start's record.
+func Ended(d DeskBoard, id string) { Show(d.Board, Clear{ID: HeldID(id)}) }
+
+func lawRecord(id string, msg string) Record { Record{ID: id, App: "", Title: "", State: Working{Progress: Unknown}, Msg: msg} }
+
+// NotATerminalGetsNothing: on a screen that is not a terminal (a pipe, a file, the ledger's log) a board writes no byte, whatever it is shown or told.
+law NotATerminalGetsNothing(id string, msg string, raw string) {
+	let t = NewTape(false)
+	let b = NewBoard(t)
+	let (_, token) = withToken(raw)
+	Show(b, Set{Record: lawRecord(id, msg)})
+	Show(b, Clear{ID: id})
+	Tell(b, Forget{Pid: 1, Time: int64(1)}, token)
+	Written(t) == ""
+}
+
+// ChangesAreShownOnceInOrder: on a terminal, a record shown twice alike is written once, a change is written, a clear is written and lets the same record be written again, and every write is a whole report in the order shown.
+law ChangesAreShownOnceInOrder(id string, a string, b string) {
+	let t = NewTape(true)
+	let board = NewBoard(t)
+	let first = Set{Record: lawRecord(id, a)}
+	let second = Set{Record: lawRecord(id, a+"!"+b)}
+	Show(board, first)
+	Show(board, first)
+	Show(board, second)
+	Show(board, Clear{ID: id})
+	Show(board, second)
+	Written(t) == Status(first)+Status(second)+Status(Clear{ID: id})+Status(second)
+}
+
+// AHeldStartIsShownAndCleared: a desk watched by a board shows a start it holds as blocked under held/<start>, before Answer returns, and clears it when the start is steered.
+law AHeldStartIsShownAndCleared(start string) {
+	let id = if start == "" { "s1" } else { start }
+	let t = NewTape(true)
+	let board = NewBoard(t)
+	let desk = refusal.NewWatchedDesk(DeskBoard{Board: board})
+	let ev = refusal.Evidence{AtlasHold: false, Kind: "turn", Status: 401, ErrorType: "", WindowRejected: false, PoolRejected: false, UntilMs: int64(5000), HeaderNames: []string{}}
+	let r = refusal.Refusal{StartID: id, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", Given: "", Reason: "rejected", Evidence: ev}
+	let _ = refusal.Answer(desk, r, int64(1000))
+	let held = Written(t) == Status(Set{Record: OfHeld(r)})
+	refusal.SteerStart(desk, id, refusal.SteerCancel{By: "owner"}) catch {
+	case refusal.NotHeld:
+		return false
+	}
+	held && Written(t) == Status(Set{Record: OfHeld(r)})+Status(Clear{ID: HeldID(id)})
+}

@@ -1,0 +1,228 @@
+import github.com/cevr/ergo/modules/atlas/handle
+import github.com/cevr/ergo/modules/atlas/loop
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/subagent
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
+import option
+import slices
+import strings
+
+// App is atlas's name on the terminal: the root record's app, which its children take.
+func App() string { "atlas" }
+
+// Need is what a piece of atlas's work waits on the owner for: the answer to a question only the owner answers (its one-line prompt), the release of the hold the owner set, a steer of a start a provider refused (cancel it, or move it to another model), or a login the provider rejected.
+type Need = Answer{Prompt string} | Release{Hold memory.OwnerHold} | Steer{Start string, Reason string} | Login{Login string, Reason string}
+
+// KindOf is the page's kind of n: an answer the owner types is a question, a release or a steer an approval, a rejected login auth.
+func KindOf(n Need) Kind {
+	match n {
+	case Answer:
+		Question
+	case Release, Steer:
+		Permission
+	case Login:
+		Auth
+	}
+}
+
+// NeedLine is n as the blocked record's one line.
+func NeedLine(n Need) string {
+	match n {
+	case Answer as a:
+		a.Prompt
+	case Release as r:
+		"held down by \(r.Hold.Who): \(r.Hold.Why)"
+	case Steer as s:
+		"start \(s.Start) refused: \(s.Reason); steer it or let its hold end"
+	case Login as l:
+		"login \(l.Login) rejected: \(l.Reason)"
+	}
+}
+
+// NeedOfHeld is what a start held on the refusal desk waits for: a login, when the provider rejected the credential itself (HTTP 401 or 403, or an authentication error); else a steer.
+func NeedOfHeld(r refusal.Refusal) Need {
+	let ev = r.Evidence
+	if ev.Status == 401 || ev.Status == 403 || ev.ErrorType == "authentication_error" || ev.ErrorType == "permission_error" {
+		return Login{Login: r.Login, Reason: r.Reason}
+	}
+	Steer{Start: r.StartID, Reason: r.Reason}
+}
+
+// HeldID is the record of a start held on the desk: a child of the root, beside the records of the work.
+func HeldID(start string) string { "held/" + start }
+
+// OfHeld is the record of a start held on the desk: blocked on its need, under its own id.
+func OfHeld(r refusal.Refusal) Record {
+	let n = NeedOfHeld(r)
+	Record{ID: HeldID(r.StartID), App: "", Title: r.Login, State: Blocked{Kind: KindOf(n), Progress: Unknown}, Msg: NeedLine(n)}
+}
+
+// ownerAsked is the first open question of any of threads that only the owner answers, if one is open.
+func ownerAsked(open []memory.AsyncQuestion, threads []string) option.Option[Need] {
+	for _, q in open {
+		if q.Status == memory.QuestionOpen && strings.HasPrefix(q.Header, memory.OwnerHeader("")) && slices.Contains(threads, string(q.ThreadID)) {
+			return option.Some[Need]{Value: Answer{Prompt: q.Prompt}}
+		}
+	}
+	option.None
+}
+
+func waiting(id string, why string, asked option.Option[Need], p Progress) Record {
+	match asked {
+	case option.Some[Need] as n:
+		Record{ID: id, App: "", Title: id, State: Blocked{Kind: KindOf(n.Value), Progress: p}, Msg: NeedLine(n.Value)}
+	case option.None:
+		Record{ID: id, App: "", Title: id, State: Working{Progress: p}, Msg: why}
+	}
+}
+
+// OfOutcome is a handed-back unit's state: ready is done; blocked, a failed check and a spent bound failed and stopped.
+func OfOutcome(o memory.UnitOutcome) (State, string) {
+	match o {
+	case memory.UnitReady as r:
+		(Done, "ready at \(r.Head)")
+	case memory.UnitBlocked as b:
+		(Failed, "blocked: \(b.Refusal)")
+	case memory.UnitCheckFailed as c:
+		(Failed, "check \(c.Name) exited \(c.Exit)")
+	case memory.SpendBoundReached:
+		(Failed, "spend bound reached")
+	}
+}
+
+// OfRun is a unit run's record as a pass left it: running is working with its next step; waiting is blocked on the owner when a question only the owner answers is open (its prompt the line), else working; held by the owner is blocked for the release; handed back is done or failed by its outcome.
+func OfRun(id string, s unitrun.RunState, open []memory.AsyncQuestion) Record {
+	match s {
+	case unitrun.RunStopped as r:
+		Record{ID: id, App: "", Title: id, State: Working{Progress: Unknown}, Msg: "next: \(r.Next)"}
+	case unitrun.RunWaiting as w:
+		waiting(id, w.Why, ownerAsked(open, []string{id}), Unknown)
+	case unitrun.RunHeld as h:
+		waiting(id, "", option.Some[Need]{Value: Release{Hold: h.Hold}}, Unknown)
+	case unitrun.RunEnded as e:
+		let (state, line) = OfOutcome(e.Outcome)
+		Record{ID: id, App: "", Title: id, State: state, Msg: line}
+	}
+}
+
+func percentOf(settled int, units int) Progress { if units <= 0 { Unknown } else { Percent{N: settled * 100 / units} } }
+
+// OfPlan is a plan's record as a pass left it, with the percentage of its units settled (landed or stuck): running is working; waiting is blocked on the owner when one of its running rounds has a question only the owner answers open, else working (the land lease, the pool); held by the owner is blocked for the release; ended is done when no unit is stuck, else failed.
+func OfPlan(id string, s loop.LoopState, runs []string, settled int, units int, open []memory.AsyncQuestion) Record {
+	let p = percentOf(settled, units)
+	match s {
+	case loop.LoopStopped as r:
+		Record{ID: id, App: "", Title: id, State: Working{Progress: p}, Msg: "next: \(r.Next)"}
+	case loop.LoopWaiting as w:
+		waiting(id, w.Why, ownerAsked(open, runs), p)
+	case loop.LoopHeld as h:
+		waiting(id, "", option.Some[Need]{Value: Release{Hold: h.Hold}}, p)
+	case loop.PlanDone as d:
+		let line = "landed \(strings.Join(d.End.Landed, ", ")); stuck \(strings.Join(d.End.Stuck, ", "))"
+		Record{ID: id, App: "", Title: id, State: if d.End.Stuck.Len() == 0 { Done } else { Failed }, Msg: line}
+	}
+}
+
+// Of is the record of what a worker's pass saw.
+func Of(s host.Saw, open []memory.AsyncQuestion) Record {
+	match s {
+	case host.SawPlan as p:
+		OfPlan(p.ID, p.State, p.Runs, p.Settled, p.Units, open)
+	case host.SawRun as r:
+		OfRun(r.ID, r.State, open)
+	}
+}
+
+// Busy reports whether a record says its work still goes on (working or blocked), as the root counts it.
+func Busy(r Record) bool {
+	match r.State {
+	case Working, Blocked:
+		true
+	case Idle, Done, Failed:
+		false
+	}
+}
+
+// Root is atlas's own record: working while any of its work goes on, else idle (serving, waiting for the owner's next ask); line says which process it is.
+func Root(work []Record, line string) Record {
+	let mut busy = false
+	for _, r in work {
+		busy = busy || Busy(r)
+	}
+	Record{ID: "", App: App(), Title: "", State: if busy { Working{Progress: Unknown} } else { Idle }, Msg: line}
+}
+
+func lawHold() memory.OwnerHold { memory.OwnerHold{Who: "owner", Why: "look first", SinceMs: int64(1)} }
+
+func lawQuestion(thread string, header string, prompt string, status memory.QuestionStatus) memory.AsyncQuestion {
+	memory.AsyncQuestion{ID: "q", ThreadID: handle.ThreadID(thread), HandleID: "h", Header: header, Prompt: prompt, Assumption: "", Options: []string{}, TargetRole: subagent.RoleImplementor, Status: status, Answer: option.None, AnsweredBy: option.None, AskedAtMs: int64(1), UpdatedAtMs: int64(1)}
+}
+
+func isBlockedOn(r Record, k Kind) bool {
+	match r.State {
+	case Blocked as b:
+		b.Kind == k
+	case Idle, Working, Done, Failed:
+		false
+	}
+}
+
+func isWorking(r Record) bool {
+	match r.State {
+	case Working:
+		true
+	case Idle, Done, Failed, Blocked:
+		false
+	}
+}
+
+// AWaitOnTheOwnerIsBlocked: a run or a plan that waits while a question only the owner answers is open on its thread (a plan: on one of its running rounds) is blocked with kind question and the prompt as its line; the same wait with the question answered, asked of the orchestrator, or on another thread is working; a hold is blocked with kind permission; a ready hand-back is done and any other failed; a plan's progress is its settled share.
+law AWaitOnTheOwnerIsBlocked(id string, prompt string, other string) {
+	let thread = if id == "" { "unit-a" } else { id }
+	let elsewhere = thread + "-other" + other
+	let owner = lawQuestion(thread, memory.OwnerHeader("Question"), prompt, memory.QuestionOpen)
+	let answered = lawQuestion(thread, memory.OwnerHeader("Question"), prompt, memory.QuestionAnswered)
+	let orchestrator = lawQuestion(thread, "Question", prompt, memory.QuestionOpen)
+	let away = lawQuestion(elsewhere, memory.OwnerHeader("Question"), prompt, memory.QuestionOpen)
+	let wait unitrun.RunState = unitrun.RunWaiting{Run: thread, Why: "the hand-back waits"}
+	let blocked = OfRun(thread, wait, []memory.AsyncQuestion{orchestrator, owner})
+	let planBlocked = OfPlan("p", loop.LoopWaiting{Why: "a round waits", UntilMs: int64(0)}, []string{thread}, 1, 4, []memory.AsyncQuestion{owner})
+	let planWaits = OfPlan("p", loop.LoopWaiting{Why: "the land lease is another lander's", UntilMs: int64(5)}, []string{elsewhere}, 1, 4, []memory.AsyncQuestion{owner})
+	let progressOK = match progressOf(planBlocked.State) {
+	case Percent as n:
+		n.N == 25
+	case Unknown:
+		false
+	}
+		isBlockedOn(blocked, Question) && blocked.Msg == prompt && blocked.ID == thread &&
+		isWorking(OfRun(thread, wait, []memory.AsyncQuestion{answered, orchestrator, away})) &&
+		isBlockedOn(planBlocked, Question) && planBlocked.Msg == prompt && progressOK && isWorking(planWaits) &&
+		isBlockedOn(OfRun(thread, unitrun.RunHeld{Run: thread, Hold: lawHold(), Next: "check"}, []memory.AsyncQuestion{}), Permission) &&
+		isBlockedOn(OfPlan("p", loop.LoopHeld{Hold: lawHold(), Next: "land"}, []string{}, 0, 2, []memory.AsyncQuestion{}), Permission) &&
+		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitReady{Head: "h", Checks: []string{}}}, []memory.AsyncQuestion{}).State == Done &&
+		OfRun(thread, unitrun.RunEnded{Run: thread, Outcome: memory.UnitBlocked{Refusal: "no"}}, []memory.AsyncQuestion{}).State == Failed
+}
+
+// ARejectedLoginIsAuth: a start held because the provider rejected its credential (401, 403, an authentication or permission error) is blocked with kind auth; any other held start with kind permission (a steer); its record is a child of the root under held/.
+law ARejectedLoginIsAuth(status int, errorType string, start string) {
+	let ev = refusal.Evidence{AtlasHold: false, Kind: "turn", Status: status, ErrorType: errorType, WindowRejected: false, PoolRejected: false, UntilMs: int64(9), HeaderNames: []string{}}
+	let r = OfHeld(refusal.Refusal{StartID: start, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", Given: "", Reason: "why", Evidence: ev})
+	let rejected = status == 401 || status == 403 || errorType == "authentication_error" || errorType == "permission_error"
+	r.ID == HeldID(start) && isBlockedOn(r, if rejected { Auth } else { Permission })
+}
+
+// TheRootIsBusyWhileAnyWorkIs: the root record is working while some record is working or blocked, idle when all are done, failed or none, and always carries atlas's app.
+law TheRootIsBusyWhileAnyWorkIs(work []Record) {
+	let root = Root(work, "serving")
+	let mut busy = false
+	for _, r in work {
+		match r.State {
+		case Working, Blocked:
+			busy = true
+		case Idle, Done, Failed:
+		}
+	}
+	root.ID == "" && root.App == App() && (if busy { isWorking(root) } else { root.State == Idle })
+}

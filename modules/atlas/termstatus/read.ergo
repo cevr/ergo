@@ -1,0 +1,99 @@
+import base64
+import strings
+
+// Pair is one key=value pair of a report's body, as sent.
+type Pair {
+	Key   string,
+	Value string,
+}
+
+// Sent is a report read back by the pages' grammar: its OSC number ("7501" or "7577"), its body as sent (between ";" and the terminator), and its pairs in order.
+type Sent {
+	Number string,
+	Body   string,
+	Pairs  []Pair,
+}
+
+// Unreadable is a sequence the grammar does not admit, and why.
+type Unreadable { Reason string }
+
+func unreadable(why string) Unreadable { Unreadable{Reason: why} }
+
+func isKeyByte(c byte) bool { c >= 'a' && c <= 'z' }
+
+func isValueByte(c byte) bool {
+	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == ',' || c == '+' || c == '/' || c == '=' || c == '-'
+}
+
+// ReadSent reads one whole sequence strictly, as both pages write it: OSC (ESC ]), the number, ";", pairs joined by ":" (key [a-z]+, value [A-Za-z0-9_.,+/=-]*), and ST (ESC \ or BEL). It is the reference the encoders' laws hold them to, written from the pages' grammar and not from the encoders.
+func ReadSent(seq string) Sent fails Unreadable {
+	if !strings.HasPrefix(seq, "\x1b]") {
+		return unreadable("no OSC opener")
+	}
+	let mut rest = ""
+	if strings.HasSuffix(seq, "\x1b\\") {
+		rest = seq.Slice(2, seq.Len()-2)
+	} else if strings.HasSuffix(seq, "\x07") {
+		rest = seq.Slice(2, seq.Len()-1)
+	} else {
+		return unreadable("no ST terminator")
+	}
+	let semi = strings.IndexByte(rest, ';')
+	if semi <= 0 {
+		return unreadable("no number before ;")
+	}
+	let number = rest.Slice(0, semi)
+	for i in 0..number.Len() {
+		if number[i] < '0' || number[i] > '9' {
+			return unreadable("the number has a non-digit")
+		}
+	}
+	let body = rest.Slice(semi+1, rest.Len())
+	let mut pairs = []Pair{}
+	for _, part in strings.Split(body, ":") {
+		let eq = strings.IndexByte(part, '=')
+		if eq <= 0 {
+			return unreadable("a pair has no key=")
+		}
+		let key = part.Slice(0, eq)
+		let value = part.Slice(eq+1, part.Len())
+		for i in 0..key.Len() {
+			if !isKeyByte(key[i]) {
+				return unreadable("key \(key) is not [a-z]+")
+			}
+		}
+		for i in 0..value.Len() {
+			if !isValueByte(value[i]) {
+				return unreadable("the value of \(key) has a byte outside the value set")
+			}
+		}
+		pairs = pairs.Append(Pair{Key: key, Value: value})
+	}
+	Sent{Number: number, Body: body, Pairs: pairs}
+}
+
+// ValueOf is the value of the last pair named key in s (the page's "last value wins"), and whether one is there.
+func ValueOf(s Sent, key string) (string, bool) {
+	let mut out = ""
+	let mut found = false
+	for _, p in s.Pairs {
+		if p.Key == key {
+			out = p.Value
+			found = true
+		}
+	}
+	(out, found)
+}
+
+// DecodeText is the text a free-text value carries: standard base64 (padding optional) of UTF-8 text with no control character; anything else is Unreadable, as a terminal discards it.
+func DecodeText(v string) string fails Unreadable {
+	let padded = if v.Len()%4 == 0 { v } else { v + strings.Repeat("=", 4-v.Len()%4) }
+	let text = base64.Decode(base64.StdEncoding, padded) catch {
+	case base64.Malformed:
+		return unreadable("base64 does not decode")
+	}
+	if Line(text, text.Len()) != text {
+		return unreadable("the decoded text is not one line of UTF-8")
+	}
+	text
+}

@@ -1,0 +1,290 @@
+import base64
+import config
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
+
+// Token is the terminal's OSC7577_TOKEN: a secret that has no text form, so no line, log record or error can print it. Only TokenOf makes one, and only Resume reads it, into the mac.
+type Token { secret config.Redacted[string] }
+
+// TokenAbsent is a process whose environment has no OSC7577_TOKEN: its terminal does not take resume reports.
+type TokenAbsent {}
+
+// TokenMalformed is an OSC7577_TOKEN outside the page's form (22 to 64 of [A-Za-z0-9_-]): its length only, never its bytes.
+type TokenMalformed { Length int }
+
+// NoToken is why a process has no token to report with; both say nothing of the value.
+type NoToken = TokenAbsent | TokenMalformed
+
+// DescribeNoToken is n as one line.
+func DescribeNoToken(n NoToken) string {
+	match n {
+	case TokenAbsent:
+		"no OSC7577_TOKEN: the terminal takes no resume report"
+	case TokenMalformed as m:
+		"OSC7577_TOKEN of \(m.Length) bytes is not 22 to 64 of [A-Za-z0-9_-]: no resume report"
+	}
+}
+
+func isTokenByte(c byte) bool {
+	(c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+}
+
+// TokenOf is the token in value, the environment's OSC7577_TOKEN as read: absent, or outside the page's form, it is NoToken.
+func TokenOf(value option.Option[string]) Token fails NoToken {
+	let v = match value {
+	case option.None:
+		return TokenAbsent
+	case option.Some[string] as s:
+		s.Value
+	}
+	if v.Len() < 22 || v.Len() > 64 {
+		return TokenMalformed{Length: v.Len()}
+	}
+	for i in 0..v.Len() {
+		if !isTokenByte(v[i]) {
+			return TokenMalformed{Length: v.Len()}
+		}
+	}
+	Token{secret: config.NewRedacted(v)}
+}
+
+// Command is a resume command: the owning process, the report's time in Unix seconds, the argv that brings the program back (argv[0] a bare command name or an absolute path), and the absolute working directory to resume in ("" for none).
+type Command {
+	Pid  int,
+	Time int64,
+	Argv []string,
+	Cwd  string,
+}
+
+// Forget is the report that the owning process should no longer be resumed (clear=1).
+type Forget {
+	Pid  int,
+	Time int64,
+}
+
+// Restart is what a program reports about its own resumption.
+type Restart = Command | Forget
+
+// MaxResume is the page's minimum total length a terminal must take, which a program stays within.
+func MaxResume() int { 2048 }
+
+func isBare(name string) bool { name != "" && strings.IndexByte(name, '/') < 0 && !strings.HasPrefix(name, "-") }
+
+func reportable(c Command) bool {
+	if c.Argv.Len() == 0 || !(isBare(c.Argv[0]) || strings.HasPrefix(c.Argv[0], "/")) {
+		return false
+	}
+	for _, a in c.Argv {
+		if Line(a, a.Len()) != a {
+			return false
+		}
+	}
+	c.Cwd == "" || (strings.HasPrefix(c.Cwd, "/") && Line(c.Cwd, c.Cwd.Len()) == c.Cwd)
+}
+
+func argvValue(argv []string) string {
+	let mut parts = []string{}
+	for _, a in argv {
+		parts = parts.Append(base64.Encode(base64.StdEncoding, a))
+	}
+	strings.Join(parts, ",")
+}
+
+func head(pid int, time int64) string { "pid=" + strconv.Itoa(pid) + ":time=" + strconv.FormatInt(time, 10) }
+
+func sealed(body string, t Token) string {
+	"\x1b]7577;" + body + ":mac=" + hex.Encode(sha256.Sum(body+":"+t.secret.Reveal())) + "\x1b\\"
+}
+
+// Resume is the OSC 7577 sequence of r under token: the body's pairs (pid, time, then argv and cwd, or clear=1), then mac, the SHA-256 in hex of every byte of the body before ":mac=", one ":", and the token, last. With no token it is "": nothing at all is written. A pid or time below 1 names no owner, and is "" too. A command the page cannot carry (no argv, argv[0] neither a bare name nor an absolute path, an element or cwd that is not one line of UTF-8, a relative cwd, or a report past MaxResume) is reported as Forget, as the page asks, so the earlier command is not resumed in its place.
+func Resume(r Restart, token option.Option[Token]) string {
+	let t = match token {
+	case option.None:
+		return ""
+	case option.Some[Token] as s:
+		s.Value
+	}
+	let (pid, time) = match r {
+	case Command as c:
+		(c.Pid, c.Time)
+	case Forget as f:
+		(f.Pid, f.Time)
+	}
+	if pid < 1 || time < int64(1) {
+		return ""
+	}
+	let cleared = sealed(head(pid, time)+":clear=1", t)
+	match r {
+	case Forget:
+		cleared
+	case Command as c:
+		if !reportable(c) {
+			return cleared
+		}
+		let seq = commandSeq(c, t)
+		if seq.Len() > MaxResume() { cleared } else { seq }
+	}
+}
+
+func commandSeq(c Command, t Token) string {
+	let cwd = if c.Cwd == "" { "" } else { ":cwd=" + base64.Encode(base64.StdEncoding, c.Cwd) }
+	sealed(head(c.Pid, c.Time)+":argv="+argvValue(c.Argv)+cwd, t)
+}
+
+func dummy() option.Option[Token] {
+	let t = TokenOf(option.Some[string]{Value: "dummy-token-replace-me"}) catch {
+	case NoToken:
+		return option.None
+	}
+	option.Some[Token]{Value: t}
+}
+
+// ResumeMatchesThePagesVectors: the three reports of the page's examples (token dummy-token-replace-me) come out byte for byte, macs included. Each mac was recomputed independently on 2026-11-30 with sha256sum over the body, ":" and the token (printf '%s' 'pid=74877:time=1795543200:clear=1:dummy-token-replace-me' | sha256sum gives c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93; the nvim body gives 9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b; the lazygit body with cwd gives 35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1).
+law ResumeMatchesThePagesVectors() {
+	let nvim = Resume(Command{Pid: 74877, Time: int64(1795543200), Argv: []string{"nvim", "-S", "/home/user/.local/state/nvim/sessions/8f2c1d.vim"}, Cwd: ""}, dummy())
+	let clear = Resume(Forget{Pid: 74877, Time: int64(1795543200)}, dummy())
+	let lazygit = Resume(Command{Pid: 74877, Time: int64(1795543200), Argv: []string{"lazygit"}, Cwd: "/home/user/src/project"}, dummy())
+		nvim == "\x1b]7577;pid=74877:time=1795543200:argv=bnZpbQ==,LVM=,L2hvbWUvdXNlci8ubG9jYWwvc3RhdGUvbnZpbS9zZXNzaW9ucy84ZjJjMWQudmlt:mac=9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b\x1b\\" &&
+		clear == "\x1b]7577;pid=74877:time=1795543200:clear=1:mac=c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93\x1b\\" &&
+		lazygit == "\x1b]7577;pid=74877:time=1795543200:argv=bGF6eWdpdA==:cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1\x1b\\"
+}
+
+// tokenFrom is a token in the page's form drawn from raw: each byte mapped into [A-Za-z0-9_-], padded to 22, cut at 64.
+func tokenFrom(raw string) string {
+	let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+	let mut out = strings.NewBuilder()
+	for i in 0..raw.Len() {
+		if out.Len() == 64 {
+			break
+		}
+		out.WriteByte(alphabet[int(raw[i])%64])
+	}
+	for out.Len() < 22 {
+		out.WriteByte('x')
+	}
+	out.String()
+}
+
+func withToken(raw string) (string, option.Option[Token]) {
+	let v = tokenFrom(raw)
+	let t = TokenOf(option.Some[string]{Value: v}) catch {
+	case NoToken:
+		return (v, option.None)
+	}
+	(v, option.Some[Token]{Value: t})
+}
+
+func resumeKeys() []string { []string{"pid", "time", "argv", "cwd", "clear", "mac"} }
+
+func decodedArgv(v string) []string fails Unreadable {
+	let mut out = []string{}
+	for _, part in strings.Split(v, ",") {
+		out = out.Append(try DecodeText(part))
+	}
+	out
+}
+
+// ResumeFollowsTheGrammar: every report reads back by the page's grammar (ReadSent) as OSC 7577 within MaxResume, with only the page's keys, none twice, mac last and 64 lower-case hex digits, exactly one of argv and clear=1, pid and time as given; the mac is SHA-256 over exactly the body before ":mac=", ":" and the token; a reportable command's argv and cwd read back exactly (";", ":", "," and "=" included), and an unreportable one is clear=1.
+law ResumeFollowsTheGrammar(pid int, time int, argv []string, cwd string, raw string) {
+	let (value, token) = withToken(raw)
+	let p = if pid < 1 { 1 - pid%1000000 } else { pid }
+	let at = int64(if time < 1 { 1 - time%1000000 } else { time })
+	let c = Command{Pid: p, Time: at, Argv: argv, Cwd: cwd}
+	let seq = Resume(c, token)
+	let sent = ReadSent(seq) catch {
+	case Unreadable:
+		return false
+	}
+	let mut keys = []string{}
+	for _, pair in sent.Pairs {
+		if !slices.Contains(resumeKeys(), pair.Key) || slices.Contains(keys, pair.Key) {
+			return false
+		}
+		keys = keys.Append(pair.Key)
+	}
+	let last = sent.Pairs[sent.Pairs.Len()-1]
+	let before = sent.Body.Slice(0, sent.Body.Len()-last.Value.Len()-":mac=".Len())
+	let macOK = last.Key == "mac" && last.Value.Len() == 64 && last.Value == hex.Encode(sha256.Sum(before+":"+value))
+	let (gotPid, _) = ValueOf(sent, "pid")
+	let (gotTime, _) = ValueOf(sent, "time")
+	let (argvText, hasArgv) = ValueOf(sent, "argv")
+	let (clear, hasClear) = ValueOf(sent, "clear")
+	let (cwdText, hasCwd) = ValueOf(sent, "cwd")
+	let shapeOK = if hasArgv { !hasClear } else { hasClear && clear == "1" && !hasCwd }
+	let carried = if hasArgv {
+		let back = decodedArgv(argvText) catch {
+		case Unreadable:
+			return false
+		}
+		let cwdBack = if hasCwd {
+			DecodeText(cwdText) catch {
+			case Unreadable:
+				return false
+			}
+		} else {
+			""
+		}
+		back == argv && cwdBack == cwd && reportable(c)
+	} else {
+		match token {
+		case option.Some[Token] as t:
+			!reportable(c) || commandSeq(c, t.Value).Len() > MaxResume()
+		case option.None:
+			false
+		}
+	}
+	sent.Number == "7577" && seq.Len() <= MaxResume() && macOK && shapeOK && gotPid == strconv.Itoa(p) && gotTime == strconv.FormatInt(at, 10) && carried
+}
+
+// ArgvCarriesTheSeparators: an argv element holding the bytes that separate pairs, elements and keys (":", ";", ",", "=") is carried exactly; one holding a control character (ESC, a newline) cannot be reported and is clear=1.
+law ArgvCarriesTheSeparators(a string, b string, raw string) {
+	let (_, token) = withToken(raw)
+	let plain = Line(a, a.Len()) + ":;,=" + Line(b, b.Len())
+	let good = Resume(Command{Pid: 7, Time: int64(9), Argv: []string{"atlas", plain}, Cwd: ""}, token)
+	let bad = Resume(Command{Pid: 7, Time: int64(9), Argv: []string{"atlas", a + "\x1b\n" + b}, Cwd: ""}, token)
+	let sent = ReadSent(good) catch {
+	case Unreadable:
+		return false
+	}
+	let (argvText, hasArgv) = ValueOf(sent, "argv")
+	let back = decodedArgv(argvText) catch {
+	case Unreadable:
+		return false
+	}
+	let badSent = ReadSent(bad) catch {
+	case Unreadable:
+		return false
+	}
+	let (clear, _) = ValueOf(badSent, "clear")
+	(!hasArgv && good.Len() > 0 && plain.Len() > 1500) || (hasArgv && back == []string{"atlas", plain}) && clear == "1"
+}
+
+// NoTokenWritesNothing: with no token, no report is written at all, whatever it says.
+law NoTokenWritesNothing(pid int, argv []string, cwd string) {
+	Resume(Command{Pid: pid, Time: int64(1764145200), Argv: argv, Cwd: cwd}, option.None) == "" && Resume(Forget{Pid: pid, Time: int64(1764145200)}, option.None) == ""
+}
+
+// TheTokenNeverShows: the token's bytes are in no report (a command, an unreportable one, a clear) and in no refusal's text: a token value TokenOf refuses (one bad byte, or too long) is not in DescribeNoToken's line either.
+law TheTokenNeverShows(raw string, argv []string, cwd string) {
+	let (value, token) = withToken(raw)
+	let outs = []string{Resume(Command{Pid: 3, Time: int64(5), Argv: argv, Cwd: cwd}, token), Resume(Command{Pid: 3, Time: int64(5), Argv: []string{value}, Cwd: "/" + value}, token), Resume(Forget{Pid: 3, Time: int64(5)}, token)}
+	for _, o in outs {
+		if strings.Contains(o, value) {
+			return false
+		}
+	}
+	let bad = value + "!"
+	let long = value + value + value
+	let mut told = true
+	for _, v in []string{bad, long} {
+		TokenOf(option.Some[string]{Value: v}) catch {
+		case NoToken as n:
+			told = told && !strings.Contains(DescribeNoToken(n), v)
+		}
+	}
+	told && DescribeNoToken(TokenAbsent) != ""
+}
