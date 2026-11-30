@@ -90,10 +90,69 @@ func ReadHead(text string) Head fails Malformed {
 // one file, each with its signature's formals (Formals; extraSigs give
 // extra's), and the head.
 func ReadProgram(text string, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
+	try ProgramOf(try Open(text), extra, extraSigs)
+}
+
+// Opened is an IR file scanned once: its head read, its functions not yet
+// built. Scans is the number of times its text was scanned whole (1); a
+// reader that needs the head before it knows what to add to the program
+// (the native route's roles) opens the file once and reads both from it.
+type Opened { top jobj, head Head, Scans int }
+
+// Open scans the IR file text once and reads its head (EmptyHead when it
+// has none).
+func Open(text string) Opened fails Malformed {
 	let mut sc = scan{s: text, at: 0}
 	let top = try objOf(try scanValue(&sc), "the IR file")
 	let hv = field(top, "head")
 	let h = if isNull(hv) { EmptyHead() } else { try headOf(try objOf(hv, "the head")) }
+	Opened{top: top, head: h, Scans: 1}
+}
+
+// HeadOf is the head of the file o, as ReadHead reads it.
+func HeadOf(o Opened) Head { o.head }
+
+// OpenScansOnce: a file opened is scanned once, its head is ReadHead's,
+// and its program is ReadProgram's (the native route's one read per
+// program).
+law OpenScansOnce(k uint16, failing bool) {
+	let text = headSample(int(k), failing) catch {
+	case Malformed:
+		return false
+	}
+	let file = "{\"v\":1,\"files\":[\"a.ergo\"],\"funcs\":[],\"head\":" + text + "}"
+	let o = Open(file) catch {
+	case Malformed:
+		return false
+	}
+	let h = ReadHead(file) catch {
+	case Malformed:
+		return false
+	}
+	let (got, gh) = ProgramOf(o, "[]", []HeadFunc{}) catch {
+	case Malformed:
+		return false
+	}
+	let a = WriteHead(HeadOf(o)) catch {
+	case Malformed:
+		return false
+	}
+	let b = WriteHead(h) catch {
+	case Malformed:
+		return false
+	}
+	let c = WriteHead(gh) catch {
+	case Malformed:
+		return false
+	}
+	o.Scans == 1 && a == text && b == text && c == text && got.Funcs.Len() == h.Bodies.Funcs.Len()
+}
+
+// ProgramOf is ReadProgram of the file o, with no second scan of its text.
+func ProgramOf(o Opened, extra string, extraSigs []HeadFunc) (File, Head) fails Malformed {
+	let top = o.top
+	let hv = field(top, "head")
+	let h = o.head
 	let mut formals = Map[string, []string]{}
 	for f in h.Funcs.Concat(extraSigs) {
 		formals = formals.Put(f.Name, Formals(f))

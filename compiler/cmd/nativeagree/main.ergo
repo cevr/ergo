@@ -338,17 +338,12 @@ func irPrograms(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		let name = p[0:eq]
 		let text = try readBytes(p[eq+1 : p.Len()])
 		let src = nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}
-		let obj = nativelower.BuildIR(src, false) catch {
+		let (obj, counted) = nativelower.BuildIRBoth(src) catch {
 		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
 		try write(dir+"/"+name+".o", obj.Text())
-		let counted = nativelower.BuildIR(src, true) catch {
-		case nativeplan.NotLowered as n:
-			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
-			continue
-		}
 		try write(dir+"/"+name+".leak.o", counted.Text())
 	}
 }

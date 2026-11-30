@@ -27,10 +27,11 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails nativeplan.NotLowered {
 }
 
 func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.NotLowered {
-	let pre = ir.ReadHead(src.Text) catch {
+	let opened = ir.Open(src.Text) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "head", m.Why)
 	}
+	let pre = ir.HeadOf(opened)
 	let mut extra = "[]"
 	let mut extraSigs = []ir.HeadFunc{}
 	let mut records = []native.RecordDecl{}
@@ -56,7 +57,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		records = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
-	let (whole, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
+	let (whole, head) = ir.ProgramOf(opened, extra, extraSigs) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
@@ -150,6 +151,17 @@ func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 // leak check's executable instead (EntrySpec's Count).
 func BuildIR(src IRSource, count bool) []byte fails nativeplan.NotLowered {
 	let (u, head) = try UnitOfIR(src)
+	try buildUnit(src, u, head, count)
+}
+
+// BuildIRBoth is BuildIR of src without and with count, from one read of
+// its IR file.
+func BuildIRBoth(src IRSource) ([]byte, []byte) fails nativeplan.NotLowered {
+	let (u, head) = try UnitOfIR(src)
+	(try buildUnit(src, u, head, false), try buildUnit(src, u, head, true))
+}
+
+func buildUnit(src IRSource, u native.Unit, head ir.Head, count bool) []byte fails nativeplan.NotLowered {
 	let entry = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
 		e.Value
