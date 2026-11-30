@@ -26,12 +26,36 @@ func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails nativeplan.NotLowered {
 	try unitOf(src, true)
 }
 
+// hostVars are the Go package variables whose value the native target
+// knows when it builds (an x86_64 Linux executable, the one objfmt
+// writes), and hostValues those values: a getter of one (the head's
+// Reads) is a function that returns the constant, which inlining folds
+// where it is read (os's ErrnoText: runtime.GOOS == "darwin").
+let hostVars = []string{"runtime.GOOS", "runtime.GOARCH"}
+
+let hostValues = []string{"linux", "amd64"}
+
+// foldedReads are the IR bodies (JSON) of the getters of h's Reads whose
+// variable the target knows (hostVars): each returns its value.
+func foldedReads(h ir.Head) []string {
+	let mut out = []string{}
+	for r in h.Reads {
+		for i, v in hostVars {
+			if v == r.Var {
+				let c = "{\"k\":\"const\",\"pos\":[0,0,0],\"t\":\"string\",\"v\":" + ir.Quote(hostValues[i]) + "}"
+				out = out.Append("{\"name\":" + ir.Quote(r.Func) + ",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[{\"k\":\"ret\",\"pos\":[0,0,0],\"x\":" + c + "}]}")
+			}
+		}
+	}
+	out
+}
+
 func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.NotLowered {
 	let pre = ir.ReadHead(src.Text) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "head", m.Why)
 	}
-	let mut extra = "[]"
+	let mut extras = foldedReads(pre)
 	let mut extraSigs = []ir.HeadFunc{}
 	let mut records = []native.RecordDecl{}
 	match pre.Task {
@@ -41,7 +65,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		}
 		let elem = t.Value.Type[1:t.Value.Type.Len()]
 		let poll = elem + "." + t.Value.Poll
-		extra = "[{\"name\":" + ir.Quote(poll) + ",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}]"
+		extras = extras.Append("{\"name\":" + ir.Quote(poll) + ",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}")
 		extraSigs = []ir.HeadFunc{ir.HeadFunc{Name: poll, Recv: t.Value.Type, Params: []string{}, Results: []string{}}}
 		records = records.Append(native.RecordDecl{Name: elem, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
@@ -56,7 +80,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		records = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
-	let (whole, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
+	let (whole, head) = ir.ReadProgram(src.Text, "["+strings.Join(extras, ",")+"]", extraSigs) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
@@ -112,8 +136,9 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	let (scopeRecs, scopeAliases) = scopeDecls(file, head)
 	records = records.Concat(scopeRecs)
 	aliases = aliases.Concat(scopeAliases)
-	let forms = scopeForms(file, head)
-	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
+	let es = if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) }
+	let forms = scopeForms(file, head).Concat(taskForms(file, head, es))
+	let imports = externImports(es)
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases, Forms: forms}
 	if !reach {
 		return (u, head)

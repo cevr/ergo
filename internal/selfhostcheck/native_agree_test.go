@@ -625,17 +625,27 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share", "tuple"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
 // C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
 // rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
-// which compiler/nativelower lowers as the instruction.
+// which compiler/nativelower lowers as the instruction, and the tuple
+// kind's rows of several results.
 const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
 	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
 	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
-	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n"
+	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n" +
+	// The tuple kind's: results in rax:rdx and through memory.
+	"ergo.local/prototype/runtime/v1.BitsMul64\tc\tergo_std_mul64\tuint64,uint64\tuint64,uint64\n" +
+	"ergo.local/prototype/runtime/v1.BitsDiv64\tc\tergo_std_div64\tuint64,uint64,uint64\tuint64,uint64\n" +
+	"ergo.local/prototype/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostStat\tc\tergo_fs_stat\tstring\tint,int,int,int,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostLstat\tc\tergo_fs_lstat\tstring\tint,int,int,int,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostReadDir\tc\tergo_fs_read_dir\tstring\t[]string,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostConfine\tc\tergo_fs_confine\tstring,string\tstring,bool\n" +
+	"ergo.local/prototype/runtime/v1.FSHostConfineLast\tc\tergo_fs_confine_last\tstring,string\tstring,bool\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -777,7 +787,7 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
-	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share"):
+	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share" || e.Kind == "tuple"):
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
@@ -1392,13 +1402,21 @@ func hostRuns(seed uint64, paths []string) []hostRun {
 // non-UTF-8 names, links, a denied file, a folder of 10,000 entries) with
 // seeded arguments, environments and stdin shapes (hostRuns): stdout,
 // stderr and status are the Go route's. A program the native route refuses
-// for the multi-result extern call (`statement tdef`, the lowering lane's
-// seam: seam-tuple-results.md in HOST-EXTERNS-NATIVE's unit) is logged and
-// its native half waits on it; any other refusal fails.
+// for a form of hostWaits is logged and its native half waits on it; any
+// other refusal fails, and so does a line of hostWaits no program meets
+// (the list only shrinks as the lowering lane lowers its forms).
 func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	root := filepath.Join(tmp, "host-tree")
 	paths := seedHostTree(t, root, 2)
 	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
+	met := make([]bool, len(hostWaits))
+	defer func() {
+		for i, m := range met {
+			if !m && !t.Failed() {
+				t.Errorf("no host program is refused for %q any more: delete its line of hostWaits", hostWaits[i])
+			}
+		}
+	}()
 	for _, seed := range hostProgramSeeds {
 		src := hostProgram(seed)
 		replay := fmt.Sprintf("replay: go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/host$' (seed %d)", seed)
@@ -1415,11 +1433,18 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 		}
 		native := filepath.Join(dir, "host")
 		why := nativeIRProgram(t, ctx, tool, dir, "host", singleIR(t, ctx, cli, dir, dir), rt, rows)
-		if why != "" && !strings.Contains(why, "statement tdef") {
+		waits := -1
+		for i, w := range hostWaits {
+			if why != "" && strings.Contains(why, w) {
+				waits = i
+			}
+		}
+		if why != "" && waits < 0 {
 			t.Fatalf("seed %d: the native route refused the host program: %s\n%s\n%s", seed, why, src, replay)
 		}
 		if why != "" {
-			t.Logf("seed %d: native half waits on the multi-result extern call: %s", seed, why)
+			met[waits] = true
+			t.Logf("seed %d: native half waits on a form the lowering lane owes: %s", seed, why)
 		}
 		for i, run := range hostRuns(seed, paths) {
 			gout, gerr, gst := hostProgramRun(t, ctx, goBin, root, run)
@@ -1435,6 +1460,16 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 			}
 		}
 	}
+}
+
+// hostWaits are the refusals (their texts) of the forms the host programs
+// reach that the native route does not lower yet, which the lowering lane
+// owes (NB-4): a program's first refusal is one of them or the test fails.
+// The route names a program's first refusal only, so the forms behind it
+// ([]string: Args, ReadDir and their range; the exit report of runtime/v1's
+// failure records) wait behind this line.
+var hostWaits = []string{
+	"comparison == on unsupported kind", // os.Process.Getenv(k) == option.None: a record's ==
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and

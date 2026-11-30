@@ -239931,5 +239931,3 @@ var _ ergo.Site // an import an IR body names
 var _ ergo.StrBuf // an import an IR body names
 
 var _ ergodigest.HexMalformed // an import an IR body names
-
-var _ go__encoding_sbase64.Encoding // an import an IR body names
