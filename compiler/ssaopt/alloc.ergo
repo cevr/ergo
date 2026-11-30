@@ -1,0 +1,455 @@
+// Register allocation for the native route's own code: linear scan over a
+// function's slots (Poletto and Sarkar, "Linear Scan Register
+// Allocation", 1999), the form Go's and V8's fast tiers start from.
+//
+// Why linear scan: the dev tier's budget is a one-function edit in a few
+// million instructions, and the IR is slots, not SSA values, so a graph
+// colouring with its interference graph costs more than the code it
+// saves at this tier. A slot's interval is the hull of the ops it is live
+// at (by backward dataflow over the function's jumps), so two slots that
+// share a register are never live at the same op. Round 1 keeps no
+// callee-saved register: a slot live into, out of or written by an op
+// that calls stays in its frame word, as Go's ABIInternal keeps no value
+// in a register across a call, so the frame rules need no saved-register
+// rows.
+
+import compiler/nativeobj
+
+// Mem is the register of a slot word that lives in its frame word.
+let Mem = uint8(255)
+
+// Request is what Allocate needs of a function; all of it is the
+// lowering's knowledge. Words[s] is slot s's word count; Fixed[s] says s
+// must stay in memory (its address is taken, or the lowering reads its
+// frame offset); Clobber[i] says op i, with the reference-count calls the
+// lowering puts at it, calls something or uses a Pool register as
+// scratch; Entry[s] says the prologue writes s before op 0; Hints[First
+// word of s + w] is the register word w of s would rather have (a
+// parameter's arrival register), or Mem; Pool is the registers to
+// allocate, in order of preference. An empty Pool is the allocator off.
+type Request {
+	F       nativeobj.Func,
+	Words   []int,
+	Fixed   []bool,
+	Clobber []bool,
+	Entry   []bool,
+	Hints   []uint8,
+	Pool    []uint8,
+}
+
+// Alloc is where each slot word of a function lives: Regs[First[s]+w] is
+// word w of slot s, a register of the Pool or Mem.
+type Alloc {
+	Regs  []uint8,
+	First []int,
+}
+
+// RegOf is the register of word w of slot s, or Mem.
+func RegOf(a Alloc, s int, w int) uint8 {
+	if s < 0 || s >= a.First.Len() {
+		return Mem
+	}
+	let i = a.First[s] + w
+	if i < 0 || i >= a.Regs.Len() { Mem } else { a.Regs[i] }
+}
+
+// InMemory says every word of slot s lives in its frame words.
+func InMemory(a Alloc, s int, words int) bool {
+	for w in 0..words {
+		if RegOf(a, s, w) != Mem {
+			return false
+		}
+	}
+	true
+}
+
+// FirstWords is the index of each slot's first word in a slot-major list
+// of words, the layout of Alloc.Regs and Request.Hints.
+func FirstWords(words []int) []int {
+	let mut first = []int{0}.Repeat(words.Len())
+	let mut at = 0
+	for s, w in words {
+		first[s] = at
+		at = at + w
+	}
+	first
+}
+
+func setBit(b mut []uint64, row int, s int) {
+	(*b)[row+s/64] = (*b)[row+s/64] | (uint64(1) << (s % 64))
+}
+
+func labelOps(f nativeobj.Func) Map[int, int] {
+	let mut m = Map[int, int]{}
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Label as l:
+			m[l.Id] = i
+		case _:
+		}
+	}
+	m
+}
+
+// occupancy is, for each op i, the slots live into op i, out of it or
+// written by it (a row of ww words at i*ww), by backward dataflow to a
+// fixed point.
+func occupancy(f nativeobj.Func, k int, ww int) []uint64 {
+	let n = f.Ops.Len()
+	let zero = []uint64{uint64(0)}.Repeat(n * ww)
+	let mut use = zero.Clone()
+	let mut def = zero.Clone()
+	let labels = labelOps(f)
+	let mut succs = [][]int{}
+	for i, op in f.Ops {
+		for s in nativeobj.OpUses(op) {
+			if s >= 0 && s < k {
+				setBit(&use, i*ww, s)
+			}
+		}
+		for s in nativeobj.OpDefs(op) {
+			if s >= 0 && s < k {
+				setBit(&def, i*ww, s)
+			}
+		}
+		succs = succs.Append(nativeobj.Succs(f, labels, i))
+	}
+	let mut liveIn = zero.Clone()
+	let mut liveOut = zero.Clone()
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut i = n - 1
+		for i >= 0 {
+			for j in 0..ww {
+				let mut o = uint64(0)
+				for t in succs[i] {
+					o = o | liveIn[t*ww+j]
+				}
+				let x = use[i*ww+j] | (o &^ def[i*ww+j])
+				if x != liveIn[i*ww+j] || o != liveOut[i*ww+j] {
+					changed = true
+					liveIn[i*ww+j] = x
+					liveOut[i*ww+j] = o
+				}
+			}
+			i = i - 1
+		}
+	}
+	let mut occ = zero
+	for r in 0..n*ww {
+		occ[r] = liveIn[r] | liveOut[r] | def[r]
+	}
+	occ
+}
+
+// intervals are each slot's first and last occupied op, and whether it
+// must stay in memory: fixed, wider than two words or than the pool, never
+// occupied, or occupied at a clobbering op. A parameter or a slot the
+// prologue writes starts at op 0.
+func intervals(r Request, occ []uint64, ww int) ([]int, []int, []bool) {
+	let f = r.F
+	let k = f.Slots.Len()
+	let n = f.Ops.Len()
+	let mut start = []int{-1}.Repeat(k)
+	let mut end = []int{-1}.Repeat(k)
+	let mut mem = []bool{false}.Repeat(k)
+	for i in 0..n {
+		let clob = i < r.Clobber.Len() && r.Clobber[i]
+		for j in 0..ww {
+			let mut x = occ[i*ww+j]
+			let mut b = 0
+			for x != uint64(0) {
+				if x&uint64(1) != uint64(0) {
+					let s = 64*j + b
+					if start[s] < 0 {
+						start[s] = i
+					}
+					end[s] = i
+					if clob {
+						mem[s] = true
+					}
+				}
+				x = x >> 1
+				b = b + 1
+			}
+		}
+	}
+	for s in 0..k {
+		if s < f.Params.Len() || (s < r.Entry.Len() && r.Entry[s]) {
+			start[s] = 0
+			if end[s] < 0 {
+				end[s] = 0
+			}
+		}
+		let w = r.Words[s]
+		if start[s] < 0 || w < 1 || w > 2 || w > r.Pool.Len() || (s < r.Fixed.Len() && r.Fixed[s]) {
+			mem[s] = true
+		}
+	}
+	(start, end, mem)
+}
+
+func poolIndex(pool []uint8, reg uint8) int {
+	for i, p in pool {
+		if p == reg {
+			return i
+		}
+	}
+	-1
+}
+
+// unhold frees the registers of slot s; spill also puts s in memory.
+func unhold(regs mut []uint8, free mut []bool, pool []uint8, first []int, words []int, s int, spill bool) {
+	for w in 0..words[s] {
+		let i = poolIndex(pool, (*regs)[first[s]+w])
+		if i >= 0 {
+			(*free)[i] = true
+		}
+		if spill {
+			(*regs)[first[s]+w] = Mem
+		}
+	}
+}
+
+func freeCount(free []bool) int {
+	let mut n = 0
+	for x in free {
+		if x {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// Allocate gives each slot word of r.F a register of r.Pool or Mem. When
+// a slot starts and too few registers are free, the interval that ends
+// last among it and the active ones goes to memory, whole.
+func Allocate(r Request) Alloc {
+	let f = r.F
+	let k = f.Slots.Len()
+	let n = f.Ops.Len()
+	let first = FirstWords(r.Words)
+	let total = if k == 0 { 0 } else { first[k-1] + r.Words[k-1] }
+	let mut regs = []uint8{Mem}.Repeat(total)
+	if r.Pool.Len() == 0 || k == 0 || n == 0 {
+		return Alloc{Regs: regs, First: first}
+	}
+	let ww = (k + 63) / 64
+	let (start, end, mem) = intervals(r, occupancy(f, k, ww), ww)
+	let mut byStart = [][]int{[]int{}}.Repeat(n)
+	for s in 0..k {
+		if !mem[s] {
+			byStart[start[s]] = byStart[start[s]].Append(s)
+		}
+	}
+	let mut free = []bool{true}.Repeat(r.Pool.Len())
+	let mut active = []int{}
+	for t in 0..n {
+		if byStart[t].Len() == 0 {
+			continue
+		}
+		let mut kept = []int{}
+		for a in active {
+			if end[a] < t {
+				unhold(&regs, &free, r.Pool, first, r.Words, a, false)
+			} else {
+				kept = kept.Append(a)
+			}
+		}
+		active = kept
+		for s in byStart[t] {
+			let need = r.Words[s]
+			let mut placed = true
+			for freeCount(free) < need && placed {
+				let mut far = -1
+				for i, a in active {
+					if far < 0 || end[a] > end[active[far]] {
+						far = i
+					}
+				}
+				if far < 0 || end[active[far]] <= end[s] {
+					placed = false
+				} else {
+					unhold(&regs, &free, r.Pool, first, r.Words, active[far], true)
+					active = active[0:far].Concat(active[far+1 : active.Len()])
+				}
+			}
+			if placed {
+				for w in 0..need {
+					let h = if first[s]+w < r.Hints.Len() { poolIndex(r.Pool, r.Hints[first[s]+w]) } else { -1 }
+					let mut got = if h >= 0 && free[h] { h } else { -1 }
+					for i in 0..r.Pool.Len() {
+						if got < 0 && free[i] {
+							got = i
+						}
+					}
+					free[got] = false
+					regs[first[s]+w] = r.Pool[got]
+				}
+				active = active.Append(s)
+			}
+		}
+	}
+	Alloc{Regs: regs, First: first}
+}
+
+let lawPool = []uint8{uint8(1), uint8(2), uint8(3)}
+
+func lawFunc(ops []nativeobj.Op, k int) nativeobj.Func {
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	nativeobj.Func{Name: "F", Params: []int{0, 0}, Results: []int{}, Slots: []int{0}.Repeat(k), Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+}
+
+// drawnOp is one op over slots a, b and label l: constants, adds, calls,
+// labels, branches and jumps both ways, address-of and returns.
+func drawnOp(kind int, i int, a int, b int, l int) nativeobj.Op {
+	if kind == 0 {
+		return nativeobj.Const{Dst: a, V: i}
+	}
+	if kind == 1 {
+		return nativeobj.Arith{Dst: a, Kind: nativeobj.AAdd, A: b, B: a}
+	}
+	if kind == 2 {
+		return nativeobj.Call{Dsts: []int{a}, Target: "q.F", Args: []int{b}}
+	}
+	if kind == 3 {
+		return nativeobj.Label{Id: l}
+	}
+	if kind == 4 {
+		return nativeobj.JumpIf{Cond: nativeobj.CLt, A: a, B: b, To: l}
+	}
+	if kind == 5 {
+		return nativeobj.Jump{To: l}
+	}
+	if kind == 6 {
+		return nativeobj.AddrOf{Dst: a, Of: b}
+	}
+	if kind == 7 {
+		return nativeobj.Return{Vals: []int{a}}
+	}
+	nativeobj.Arith{Dst: a, Kind: nativeobj.AMul, A: a, B: b}
+}
+
+// drawnRequest is a function of nine slots (slots 1, 4 and 7 two words,
+// slot 8 three) drawn from codes, so that loops, branches, calls and more
+// live slots than the three pool registers come up; its calls clobber,
+// its AddrOf targets are fixed, slot 3 is written at entry and parameter
+// 0 asks for register 2.
+func drawnRequest(codes []int) Request {
+	let k = 9
+	let mut ops = []nativeobj.Op{}
+	for i, c0 in codes {
+		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
+		ops = ops.Append(drawnOp(c%9, i, c%k, (c/7)%k, (c/11)%4))
+	}
+	let f = lawFunc(ops, k)
+	let mut words = []int{}
+	for s in 0..k {
+		words = words.Append(if s == 8 { 3 } else if s%3 == 1 { 2 } else { 1 })
+	}
+	let mut clobber = []bool{}
+	for op in ops {
+		clobber = clobber.Append(nativeobj.IsCall(op))
+	}
+	let mut fixed = []bool{false}.Repeat(k)
+	for s in nativeobj.AddressTaken(f) {
+		fixed[s] = true
+	}
+	let mut entry = []bool{false}.Repeat(k)
+	entry[3] = true
+	let mut hints = []uint8{Mem}.Repeat(FirstWords(words)[k-1] + 3)
+	hints[0] = uint8(2)
+	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool}
+}
+
+func slotIn(xs []int, s int) bool {
+	for x in xs {
+		if x == s {
+			return true
+		}
+	}
+	false
+}
+
+// respects says a keeps r by nativeobj.LiveAfter, the independent
+// dataflow: at every op, the slots live into it, out of it or written by
+// it hold pairwise different registers, all of r.Pool, and at a
+// clobbering op they are all in memory; at op 0 the parameters and the
+// entry slots hold registers different from those and from each other;
+// and a fixed slot, or one wider than two words, is in memory.
+func respects(r Request, a Alloc) bool {
+	let f = r.F
+	let k = f.Slots.Len()
+	let after = nativeobj.LiveAfter(f)
+	for i, op in f.Ops {
+		let uses = nativeobj.OpUses(op)
+		let defs = nativeobj.OpDefs(op)
+		let mut held = []uint8{}
+		for s in 0..k {
+			let atEntry = i == 0 && (s < f.Params.Len() || r.Entry[s])
+			let live = after[i][s] || slotIn(uses, s) || slotIn(defs, s)
+			if live || atEntry {
+				for w in 0..r.Words[s] {
+					let reg = RegOf(a, s, w)
+					if reg != Mem {
+						if (live && r.Clobber[i]) || poolIndex(r.Pool, reg) < 0 || poolIndex(held, reg) >= 0 {
+							return false
+						}
+						held = held.Append(reg)
+					}
+				}
+			}
+		}
+	}
+	for s in 0..k {
+		if (r.Fixed[s] || r.Words[s] > 2) && !InMemory(a, s, r.Words[s]) {
+			return false
+		}
+	}
+	true
+}
+
+// AllocationRespectsInterference: on drawn functions with loops, calls,
+// address-taken slots and more live slots than registers, no two slots
+// live at the same op share a register, by the independent dataflow.
+law AllocationRespectsInterference(codes []int) {
+	let r = drawnRequest(codes)
+	respects(r, Allocate(r))
+}
+
+// SpillsWhatThePoolCannotHold: m constants all live until a chain of adds
+// reads them, m past the pool's three registers, keep the pool full (the
+// three that end first) and the rest in memory, and the allocation keeps
+// the interference rule; with the pool empty every slot is in memory.
+law SpillsWhatThePoolCannotHold(m0 int) {
+	let m = (m0%6+6)%6 + 4
+	let acc = m
+	let mut ops = []nativeobj.Op{}
+	for j in 0..m {
+		ops = ops.Append(nativeobj.Const{Dst: j, V: j})
+	}
+	ops = ops.Append(nativeobj.Arith{Dst: acc, Kind: nativeobj.AAdd, A: 0, B: 1})
+	for j in 2..m {
+		ops = ops.Append(nativeobj.Arith{Dst: acc, Kind: nativeobj.AAdd, A: acc, B: j})
+	}
+	ops = ops.Append(nativeobj.Return{Vals: []int{acc}})
+	let f = nativeobj.Func{..lawFunc(ops, m+1), Params: []int{}}
+	let r = Request{F: f, Words: []int{1}.Repeat(m + 1), Fixed: []bool{false}.Repeat(m + 1), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m + 1), Hints: []uint8{}, Pool: lawPool}
+	let a = Allocate(r)
+	let mut inRegs = 0
+	for j in 0..m {
+		if RegOf(a, j, 0) != Mem {
+			inRegs = inRegs + 1
+		}
+	}
+	let off = Allocate(Request{..r, Pool: []uint8{}})
+	let mut allMem = true
+	for s in 0..m+1 {
+		allMem = allMem && RegOf(off, s, 0) == Mem
+	}
+	respects(r, a) && inRegs == lawPool.Len() && RegOf(a, 0, 0) != Mem && RegOf(a, m-1, 0) == Mem && allMem
+}
