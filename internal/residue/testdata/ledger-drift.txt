@@ -120,6 +120,8 @@ row	internal/selfhostcheck	sh-format-own-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-implements-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-one-line-body-holds-two	from	ab573b5623
 row	internal/sketch/check	function-claim-clause-double-diagnoses-invalid-type	killer	-
+row	internal/sketch/check	stz-carried-any	from	cc8952f614
+row	internal/sketch/check	stz-carried-never	from	cc8952f614
 row	internal/sketch/eval	append-all-refuses-shared-range	from	afdb1103b1
 row	internal/sketch/eval	append-refuses-shared-range	from	afdb1103b1
 row	internal/sketch/eval	c5-table-delete-hole	from	5f93d41a4f
@@ -135,6 +137,8 @@ row	internal/sketch/eval	oracle-o23-preflight-go-extern	from	5f93d41a4f
 row	internal/sketch/eval	oracle-o3-virtual-time-skips-wake	from	ca81897826
 row	internal/sketch/eval	oracle-o31-reported-arguments-dropped	from	5ad6cf6135
 row	internal/sketch/eval	reseed-per-case	from	5ad6cf6135
+row	internal/sketch/fix	rel4-seed-sig-errors	from	bcc8434743
+row	internal/sketch/fix	rel4-seed-sig-uses	from	bcc8434743
 row	internal/sketch/lint	layout-width-padding-clears-finding	from	70e8b7ff61
 row	internal/sketch/lower	alias-carries-blind	from	0e364c619e
 row	internal/sketch/lower	arena-has-ignores-generation	from	3ae7851eec
