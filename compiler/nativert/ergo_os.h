@@ -207,7 +207,7 @@ void ergo_thread_join(ErgoThread *t);
    argv and envp. nativelower's _start calls it before main; a hosted
    program need not. */
 void ergo_rt_init(int argc, char **argv, char **envp);
-const char *ergo_os_getenv(const char *name);
+const char *ergo_os_env(const char *name);
 
 uint64_t ergo_os_mono_ns(void);
 _Noreturn void ergo_os_abort(void);

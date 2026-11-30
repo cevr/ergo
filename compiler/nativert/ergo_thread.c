@@ -83,7 +83,7 @@ char **ergo_rt_envp(void) {
     return g_envp;
 }
 
-const char *ergo_os_getenv(const char *name) {
+const char *ergo_os_env(const char *name) {
 #if !defined(ERGO_FREESTANDING)
     if (g_envp == NULL) {
         return getenv(name);

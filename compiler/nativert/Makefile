@@ -211,5 +211,22 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 	done
 	rm -f rt_test_a64_bin
 
+# The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
+# bodies' C half, over direct system calls; host_test.c gives the
+# arguments and environment it reads through ergo_rt_init.
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
+
+.PHONY: test-host
+
+test-host: $(HOST_SRCS) host_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_asan_bin
+	$(BOUND) ./host_test_asan_bin --laws
+	rm -f host_test_asan_bin
+
+# The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
+host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
+
 clean:
+	rm -f host_test_bin host_test_asan_bin
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin

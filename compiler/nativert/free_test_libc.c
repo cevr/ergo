@@ -514,7 +514,7 @@ int kill(pid_t pid, int sig) {
 }
 
 char *getenv(const char *name) {
-    return (char *)ergo_os_getenv(name);
+    return (char *)ergo_os_env(name);
 }
 
 long sysconf(int name) {

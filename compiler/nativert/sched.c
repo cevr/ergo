@@ -1364,7 +1364,7 @@ static uint32_t cgroup_cpus(void) {
 #endif
 
 uint32_t ergo_sched_default_workers(void) {
-    const char *env = ergo_os_getenv("ERGO_WORKERS");
+    const char *env = ergo_os_env("ERGO_WORKERS");
     if (env != NULL) {
         uint64_t v = parse_u64(&env);
         if (v > 0u && v <= 4096u) {

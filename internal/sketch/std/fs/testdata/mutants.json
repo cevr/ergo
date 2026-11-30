@@ -26,6 +26,45 @@
         "internal/sketch/std/fstest:law:IsDirOnlyForDirectories"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-statname-root-is-empty",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "internal/sketch/std/fs/fs.ergo",
+      "decl": "statName",
+      "from": "\tlet mut i = end - 2\n",
+      "to": "\tlet mut i = end - 1\n",
+      "rule": "Info's Name is Go's os basename: the root's is \"/\", found by its own law run (a real bug of round 1's first body).",
+      "killers": [
+        "internal/sketch/std/fs:law:HostBodiesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-errno-notfound-is-failed",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "internal/sketch/std/fs/fs.ergo",
+      "decl": "errnoFails",
+      "from": "\tif e == 2 {\n\t\treturn NotFound{Path: path}",
+      "to": "\tif e == 20 {\n\t\treturn NotFound{Path: path}",
+      "rule": "ENOENT is NotFound, as Go's errors.Is(err, fs.ErrNotExist).",
+      "killers": [
+        "internal/sketch/std/fs:law:HostBodiesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-confine-denies-the-resolved-path",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "internal/sketch/std/fs/confined.ergo",
+      "decl": "confine",
+      "from": "\tlet (p, ok) = rawConfine(root, path)\n\tif !ok {\n\t\treturn Denied{Path: path}",
+      "to": "\tlet (p, ok) = rawConfine(root, path)\n\tif !ok {\n\t\treturn Denied{Path: p}",
+      "rule": "Denied names the path as written, not its resolution.",
+      "killers": [
+        "internal/sketch/std/fs:law:ConfineAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }

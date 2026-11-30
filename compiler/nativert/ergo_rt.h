@@ -99,9 +99,10 @@ int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected);
 int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count);
 /* System call n (ergo_sysno.h) with six arguments. */
 int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
-/* The process's arguments and environment as the start passed them to
-   ergo_rt_init (ergo_os.h); 0 and NULL before it ran (a hosted program
-   need not call it). */
+/* ergo_rt_init keeps the process's arguments and environment (and, with no
+   libc, sets thread 0's block: ergo_os.h); the readers give them back, 0
+   and NULL before it ran (a hosted program need not call it). */
+void ergo_rt_init(int argc, char **argv, char **envp);
 int ergo_rt_argc(void);
 char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);

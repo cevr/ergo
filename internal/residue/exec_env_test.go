@@ -15,15 +15,16 @@ import (
 // program exactly the environment its Command names (its Env over the
 // Runner's Env()), so nothing in the runtime's Go copies this process's
 // environment into a child, or looks a program up on this process's PATH.
-// The one read of the whole environment is runtime/v1's OSEnviron, the body
-// of os.Process.Environ, which a program calls only through the os.Process
+// The reads of the whole environment are runtime/v1's OSEnvEntries, the
+// entries std os's Environ body builds its map from, and OSEnviron, that
+// body's Go oracle; a program reaches either only through the os.Process
 // capability.
 //
 // The rule is syntactic, over the Go files of runtime/v1 and its packages
 // that are not tests:
 //
-//   - os.Environ and syscall.Environ are called only in the body of
-//     OSEnviron;
+//   - os.Environ and syscall.Environ are called only in the bodies of
+//     OSEnvEntries and OSEnviron;
 //   - runtime/v1/exec, which starts the programs, calls none of
 //     os.Getenv, os.LookupEnv, exec.Command, exec.CommandContext,
 //     exec.LookPath and a Cmd's Environ: each reads this process's
@@ -79,7 +80,7 @@ func envReads(t *testing.T, rel string, src []byte) []string {
 	for _, decl := range file.Decls {
 		host := false
 		if fn, ok := decl.(*ast.FuncDecl); ok {
-			host = fn.Recv == nil && fn.Name.Name == "OSEnviron" && !strings.Contains(rel, "/")
+			host = fn.Recv == nil && (fn.Name.Name == "OSEnviron" || fn.Name.Name == "OSEnvEntries") && !strings.Contains(rel, "/")
 		}
 		ast.Inspect(decl, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
