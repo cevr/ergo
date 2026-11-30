@@ -79,6 +79,9 @@ func (a Analysis) Evaluation(b eval.Budget, source string) (report.Evaluation, e
 		}
 		if res.Status != eval.Passed {
 			o.Replay = replay(source, b, res)
+			if res.Schedule != 0 && res.Status != eval.Skipped {
+				o.Explore = explore(source, res)
+			}
 		}
 		statuses = append(statuses, o.Status)
 		out.Obligations = append(out.Obligations, o)
@@ -87,8 +90,24 @@ func (a Analysis) Evaluation(b eval.Budget, source string) (report.Evaluation, e
 	return out, nil
 }
 
-// replay is the ergo test command that runs the obligation name natively
-// with the same seed: a law by its report's title, a test with the rest.
+// explore is the ergo test command that searches the compiled program's
+// schedules for the obligation res, a law by its title, a test by its name.
+func explore(source string, res eval.Result) string {
+	if strings.ContainsAny(source, " \t\n'\"\\$`") || strings.HasPrefix(source, "-") {
+		source = strconv.Quote(source)
+	}
+	if title, law := strings.CutPrefix(res.Name, "law "); law {
+		title, _, _ = strings.Cut(title, " ")
+		return "ergo test " + source + " --law " + title + " --explore dfs"
+	}
+	return "ergo test " + source + " --run " + res.Name + " --explore dfs"
+}
+
+// replay is the ergo test command that runs the obligation name with the
+// same seed, through the tiers ergo test takes: the evaluator first, so a
+// case that ran tasks replays the evaluator's schedule (the run's seed,
+// the obligation's name and the case's number); a law by its report's
+// title, a test with the rest.
 // A machine law its graph search refuted is the command the test build
 // prints for it ($Replay, lower/machinelaws.go), which draws nothing:
 // --states the states the search held when it found the run, or the

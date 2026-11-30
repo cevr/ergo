@@ -87,7 +87,7 @@ type SubsystemHandles {
 
 // DaemonSupervisor supervises core Atlas daemon subsystems under BEAM/OTP RestForOne and OneForOne trees.
 type DaemonSupervisor {
-	Core           actor.ScopedSupervisor[time.Clock],
+	Core           actor.DynamicSupervisor[time.Clock],
 	StoreOwnerID   actor.ChildID,
 	HoldSchedID    actor.ChildID,
 	HandleSupID    actor.ChildID,
@@ -388,13 +388,13 @@ func StartDaemonSupervisor(
 	try ValidateDaemonConfig(cfg)
 	let handles = newSubsystemHandles()
 	let checkpoint = sync.NewRef[option.Option[HoldSchedState]](option.Some[HoldSchedState]{Value: initialHoldSchedState(boot)})
-	let core = actor.StartScopedSupervisor[time.Clock]([]actor.ScopedChildSpec[time.Clock]{}, DefaultCorePolicy()) catch {
+	let core = actor.SuperviseSet[time.Clock]([]actor.ChildSpec[time.Clock]{}, DefaultCorePolicy()) catch {
 	case actor.Stopped:
 		return SupervisionFailed{Reason: "core supervisor stopped during start"}
 	case tasks.GaveUp as g:
 		return SupervisionFailed{Reason: "core supervisor gave up: \(g.Reason)"}
 	}
-	let storeOwnerID = actor.AddScopedChild(core, actor.ScopedPermanentChild[time.Clock]("store-owner", func() actor.Target needs time.Clock | time.Scheduler {
+	let storeOwnerID = actor.AddChild(core, actor.PermanentChild[time.Clock]("store-owner", func() actor.Target needs time.Clock | time.Scheduler {
 		let ag = StartStoreOwner(store, cfg, boot)
 		handles.StoreOwnerRef.Set(option.Some[actor.Agent[StoreOwnerState]]{Value: ag})
 		ag
@@ -404,7 +404,7 @@ func StartDaemonSupervisor(
 	case tasks.GaveUp as g:
 		return SupervisionFailed{Reason: "store-owner gave up: \(g.Reason)"}
 	}
-	let holdSchedID = actor.AddScopedChild(core, actor.ScopedPermanentChild[time.Clock]("pool-hold-scheduler", func() actor.Target needs time.Clock | time.Scheduler {
+	let holdSchedID = actor.AddChild(core, actor.PermanentChild[time.Clock]("pool-hold-scheduler", func() actor.Target needs time.Clock | time.Scheduler {
 		let zeroSelfPolicy = tasks.Supervision{
 			Strategy:  tasks.OneForOne,
 			Intensity: tasks.Intensity{Max: 0, Period: 30s},
@@ -425,7 +425,7 @@ func StartDaemonSupervisor(
 	case tasks.GaveUp as g:
 		return SupervisionFailed{Reason: "pool-hold-scheduler gave up: \(g.Reason)"}
 	}
-	let handleSupID = actor.AddScopedChild(core, actor.ScopedPermanentChild[time.Clock]("handle-kernel-sup", func() actor.Target needs time.Clock | time.Scheduler {
+	let handleSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("handle-kernel-sup", func() actor.Target needs time.Clock | time.Scheduler {
 		let hsup = actor.StartDynamicSupervisor(DefaultWorkerPolicy())
 		handles.HandleSupRef.Set(option.Some[actor.DynamicSupervisor]{Value: hsup})
 		hsup
@@ -435,7 +435,7 @@ func StartDaemonSupervisor(
 	case tasks.GaveUp as g:
 		return SupervisionFailed{Reason: "handle-kernel-sup gave up: \(g.Reason)"}
 	}
-	let turnSupID = actor.AddScopedChild(core, actor.ScopedPermanentChild[time.Clock]("turn-subagent-sup", func() actor.Target needs time.Clock | time.Scheduler {
+	let turnSupID = actor.AddChild(core, actor.PermanentChild[time.Clock]("turn-subagent-sup", func() actor.Target needs time.Clock | time.Scheduler {
 		let tsup = actor.StartDynamicSupervisor(DefaultWorkerPolicy())
 		handles.TurnSupRef.Set(option.Some[actor.DynamicSupervisor]{Value: tsup})
 		tsup
@@ -458,7 +458,7 @@ func StartDaemonSupervisor(
 
 // ShutdownDaemonSupervisor cleanly shuts down all supervised subsystems in reverse startup order.
 func ShutdownDaemonSupervisor(sup DaemonSupervisor) fails ServeError {
-	actor.ShutdownScoped(sup.Core) catch {
+	actor.Shutdown(sup.Core) catch {
 	case tasks.GaveUp as g:
 		return SupervisionFailed{Reason: "shutdown gave up: \(g.Reason)"}
 	}
@@ -530,10 +530,10 @@ test RestForOneRestartsDownstreamWithoutDroppingStoreOwner {
 			machines.Ignore
 		}
 		let _ = actor.PeerExit(tsupBefore)
-		let _ = actor.ScopedChildren(sup.Core)
+		let _ = actor.Children(sup.Core)
 		let _ = try RecomputeHoldSchedule(sup, nowMs+int64(20))
-		assert actor.ScopedRestartsOf(sup.Core, sup.StoreOwnerID) == 0
-		assert actor.ScopedRestartsOf(sup.Core, sup.HoldSchedID) >= 1
+		assert actor.RestartsOf(sup.Core, sup.StoreOwnerID) == 0
+		assert actor.RestartsOf(sup.Core, sup.HoldSchedID) >= 1
 		assert actor.PeerEnded(tsupBefore)
 		let ownerAfter = try ActiveStoreOwner(sup)
 		assert StoreOwnerSnapshot(ownerAfter).Executed == 1

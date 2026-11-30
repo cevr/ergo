@@ -201,6 +201,10 @@ func (c *checker) unknownMember(x *syntax.SelectorExpr, pn *PkgName) {
 			return
 		}
 	}
+	if to := Replacement(pn.Pkg, x.Sel.Name); to != "" {
+		c.errorf(x.Sel, CodeUnknown, "%s.%s is retired: write %s.%s, the declaration that replaces it (its doc says ergo:was %s)", pn.Name, x.Sel.Name, pn.Name, to, x.Sel.Name)
+		return
+	}
 	c.errorf(x.Sel, CodeUnknown, "%s.%s is not an exported declaration of package %s", pn.Name, x.Sel.Name, pn.Pkg.Path)
 }
 
