@@ -21,10 +21,13 @@ type WasmRun {
 	// compiler/nativelower/agree's (every kind of agree.Kinds, slices
 	// included, agree.Cases seeds each, and the several-package kinds of
 	// agree.Programs) and this package's own: an unsigned comparison kind,
-	// a long loop of framed calls, string concatenation, and two
-	// hand-built packages that box a record in an interface and allocate a
-	// record. Slices, boxes and concatenations live on the module's own
-	// heap, their references counted by compiler/nativeplan's PlanRC.
+	// a long loop of framed calls, string concatenation, and hand-built
+	// packages that box a record in an interface, allocate a record, and
+	// take two records' addresses: one passed to a call (a frame slot by
+	// nativeplan.FrameSlots), one only read and written through (kept in
+	// locals; its value is held to the arithmetic wantFrame states). Slices,
+	// boxes and concatenations live on the module's own heap, their
+	// references counted by compiler/nativeplan's PlanRC.
 	//
 	// Each run's status, stdout and first line of stderr equal
 	// compiler/eval's run of Main(1), the reference
@@ -98,7 +101,10 @@ type WasmRun {
 		}
 		addCase(&r, []nativeobj.Package{ifacePackage(agree.Seed(0))}, "")
 		addCase(&r, []nativeobj.Package{allocPackage(agree.Seed(0))}, "")
-		if !r.ok || r.bad.Len() > 0 || r.mods != 2*(7*agree.Cases+11) {
+		for i in 0..2 {
+			addCase(&r, []nativeobj.Package{framePackage(agree.Seed(i))}, wantFrame(agree.Seed(i)))
+		}
+		if !r.ok || r.bad.Len() > 0 || r.mods != 2*(7*agree.Cases+13) {
 			return false
 		}
 		let n = r.plan.Len()
@@ -267,11 +273,50 @@ func handFunc(name string, params []int, results []int, slots []int, ops []nativ
 	for i in 0..ops.Len() {
 		lines = lines.Append(2 + i)
 	}
-	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: 1, Col: 1, File: 0}
+	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 }
 
 func handPackage(types []nativeobj.TypeDef, f nativeobj.Func) nativeobj.Package {
-	nativeobj.Package{Path: "prog", Name: "prog", File: "prog.ergo", Files: []string{"prog.ergo"}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: []nativeobj.Func{f}, Inits: []int{}}
+	handPackageOf(types, []nativeobj.Func{f})
+}
+
+func handPackageOf(types []nativeobj.TypeDef, fs []nativeobj.Func) nativeobj.Package {
+	nativeobj.Package{Path: "prog", Name: "prog", File: "prog.ergo", Files: []string{"prog.ergo"}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: fs, Inits: []int{}}
+}
+
+func wantFrame(k int) string {
+	let c = k%7 + 2
+	"\(2*c*c + 3*c)" + sep + sep + sep + "0"
+}
+
+func framePackage(k int) nativeobj.Package {
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("P", "prog", true, []nativeobj.FieldDef{nativeobj.FieldDef{Name: "X", Type: 0, Exported: true}, nativeobj.FieldDef{Name: "Y", Type: 0, Exported: true}}), nativeobj.PtrType(1)}
+	let bump = []nativeobj.Op{
+		nativeobj.FieldGet{Dst: 2, Base: 0, Field: 1},
+		nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 1},
+		nativeobj.FieldSet{Ptr: 0, Field: 1, Val: 2},
+		nativeobj.Return{Vals: []int{}},
+	}
+	let main = []nativeobj.Op{
+		nativeobj.Const{Dst: 1, V: k%7 + 2},
+		nativeobj.RecordLit{Dst: 2, Vals: []int{0, 1}},
+		nativeobj.RecordLit{Dst: 4, Vals: []int{1, 0}},
+		nativeobj.AddrOf{Dst: 3, Of: 2},
+		nativeobj.Call{Dsts: []int{}, Target: "prog.bump", Args: []int{3, 1}},
+		nativeobj.AddrOf{Dst: 5, Of: 4},
+		nativeobj.FieldSet{Ptr: 5, Field: 1, Val: 1},
+		nativeobj.FieldGet{Dst: 6, Base: 5, Field: 1},
+		nativeobj.Load{Dst: 8, Ptr: 3},
+		nativeobj.FieldGet{Dst: 7, Base: 8, Field: 1},
+		nativeobj.Arith{Dst: 6, Kind: nativeobj.AMul, A: 6, B: 7},
+		nativeobj.FieldGet{Dst: 7, Base: 4, Field: 0},
+		nativeobj.Arith{Dst: 6, Kind: nativeobj.AAdd, A: 6, B: 7},
+		nativeobj.Store{Ptr: 5, Val: 8},
+		nativeobj.FieldGet{Dst: 7, Base: 4, Field: 1},
+		nativeobj.Arith{Dst: 6, Kind: nativeobj.AAdd, A: 6, B: 7},
+		nativeobj.Return{Vals: []int{6}},
+	}
+	handPackageOf(types, []nativeobj.Func{handFunc("Main", []int{0}, []int{0}, []int{0, 0, 1, 2, 1, 2, 0, 0, 1}, main), handFunc("bump", []int{0, 1}, []int{}, []int{2, 0, 0}, bump)})
 }
 
 func ifacePackage(k int) nativeobj.Package {

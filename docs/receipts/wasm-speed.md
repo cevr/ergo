@@ -1,6 +1,6 @@
 # WASM route speed receipt: wasmlower's module against Go's wasip1 module
 
-NB-6B-WASM-LOWER round 3, measured once on 2026-11-29 on the exe workbox
+NB-6B-WASM-LOWER round 3 (round 5 at the end), measured on 2026-11-29 on the exe workbox
 (16 cores, load average about 20 from other lanes; Node v24.11.1, Bun
 1.4.4, go1.27.4). Each cell is the mean of five runs of user-mode
 instructions of the engine process (`perf stat -e instructions:u`, every
@@ -44,16 +44,36 @@ Rerun: the sources and `bench.sh` were in /tmp/opencode/wasm-lower/measure;
   Bun.
 - Structured beats Go in three cells: loops on Node by 16%, on Bun by
   59%; shapes on Bun by 29%.
-- Shapes on Node is 1.2% above Go (7.574G against 7.481G; the wall
-  medians are equal, 0.87 s). That is the one cell slower than Go, and it
-  is a defect. Its cause, inferred and not measured: `nativelower` moves
-  a record or union into a named slot through the slot's address (an
-  AddrOf, then a Store), so Main's `p` and `s` sit in a shadow-stack frame
-  and every iteration stores and reloads them, where Go keeps them in
-  registers. The module does set the stack pointer (`global.set` of `sp`)
-  in its framed functions. The unit that removes it: NB-6B-WASM-LOWER,
-  keeping in locals every slot whose address goes no further than the
-  loads and stores through it. That rule gets one home in
-  compiler/nativeplan for every slot type (the native-lower lane's
-  export, asked for on 2026-11-29), and both targets read it. The cell
-  stays an open defect until it is measured again on that export.
+- In round 3, shapes on Node was 1.2% above Go (7.574G against 7.481G;
+  both wall medians 0.87 s). That made it the one cell slower than Go, a
+  defect. Its cause: `nativelower` moves a record or union into a named
+  slot through the slot's address (an AddrOf, then a Store), so Main's
+  `p` and `s` sat in a shadow-stack frame, and every iteration stored and
+  reloaded them. Go keeps them in registers. Round 5 closes the defect
+  (next section).
+
+## Round 5: slots in locals (closes the shapes-on-Node defect)
+
+Measured on 2026-11-29, same host, same method, load higher than in
+round 3. wasmlower now keeps a slot in WASM locals unless
+compiler/nativeplan's FrameSlots names it, that is, unless its address
+goes further than the loads and stores through it. The loads and stores
+through such an address become the slot's own local reads and writes.
+The round-3 module (s4) and the round-5 module (s5) are both built from
+the same shapes source by `wasmbuild`; `bench5.sh` sits beside
+`bench.sh`.
+
+| engine | workload | structured, round 4 (frame) | structured, round 5 (locals) | Go wasip1 |
+|---|---|---|---|---|
+| Node | shapes | 7.574G | 5.457G (1.12 0.83 0.68 1.56 1.51 s) | 7.481G (1.66 0.99 1.02 1.37 0.88 s) |
+| Bun | shapes | 2.657G | 1.438G (0.36 0.44 0.26 0.35 0.24 s) | 3.704G (0.73 0.57 0.45 0.51 0.51 s) |
+
+- Shapes on Node is now 27% under Go (5.457G against 7.481G), and on Bun
+  61% under (1.438G against 3.704G). The module shrinks from 1299 to
+  1049 bytes.
+- Every cell of this receipt is now at or under Go.
+- Oracle corpus (the 123 structured modules of
+  SeededProgramsAgreeOnBunAndNode, counted by a decoder of the code
+  section, before the frame seeds were added): 158703 bytes to 143719
+  (-9.4%), 58648 instructions to 51707 (-11.8%), 5154 memory loads and
+  stores to 2922 (-43%).

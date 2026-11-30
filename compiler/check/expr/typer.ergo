@@ -1206,7 +1206,8 @@ func rangeStmt(s mut store.Store, k Pkg, t mut Typer, r syntax.RangeStmt) {
 	case syntax.BinaryExpr as b:
 		if syntax.TokKind(p, b.Op) == syntax.DotDot && basicLit(k, t.file, b.X) && !basicLit(k, t.file, b.Y) {
 			// A literal bound takes the other's type (loops.go
-			// rangeExpr; 196u rules 2 and 4): 0..n with n a uint32.
+			// rangeExpr; an untyped literal takes its context's type): 0..n
+			// with n a uint32.
 			let hi = expr(s, k, t, b.Y, Free)
 			match hi {
 			case option.Some[dense.ID[store.TKey]] as h:

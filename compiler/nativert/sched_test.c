@@ -372,6 +372,7 @@ static void test_stack_overflow(void) {
 
 static _Atomic(ErgoFiber *) parked_fiber;
 static _Atomic uint32_t outside_woke;
+static _Atomic uint32_t outside_done;
 
 static void *outside_waker(void *arg) {
     (void)arg;
@@ -381,6 +382,7 @@ static void *outside_waker(void *arg) {
     }
     atomic_store(&outside_woke, 1u);
     ergo_wake(f);
+    atomic_store(&outside_done, 1u);
     return NULL;
 }
 
@@ -390,11 +392,18 @@ static void wait_outside(void *arg) {
     while (atomic_load(&outside_woke) == 0u) {
         ergo_park();
     }
+    /* A foreign waker's ergo_wake must have returned before the scheduler
+       ends: it still writes the worker's eventfd (TSan saw the teardown
+       close it under the wake). */
+    while (atomic_load(&outside_done) == 0u) {
+        ergo_yield();
+    }
 }
 
 static void test_outside_wake(uint32_t workers) {
     atomic_store(&parked_fiber, NULL);
     atomic_store(&outside_woke, 0u);
+    atomic_store(&outside_done, 0u);
     pthread_t t;
     CHECK(pthread_create(&t, NULL, outside_waker, NULL) == 0);
     ErgoSchedConfig c = config(workers);
@@ -480,7 +489,7 @@ static void park_once(void *arg) {
 static uint64_t resident_bytes(const ErgoFiber *f, size_t reserve) {
     size_t pages = reserve / 4096u;
     unsigned char vec[256 * 1024 / 4096 * 16];
-    if (pages > sizeof vec || mincore(f->slot, reserve, vec) != 0) {
+    if (pages > sizeof vec || mincore(f->slot, reserve, (void *)vec) != 0) {
         return 0u;
     }
     uint64_t n = 0u;

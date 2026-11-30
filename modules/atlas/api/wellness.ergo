@@ -642,6 +642,10 @@ func GetLandLease(f failingStoreStub) option.Option[memory.LandLease] fails memo
 	return memory.StoreFailed{Reason: "store unavailable"}
 }
 
+func GetOpenWork(f failingStoreStub) memory.OpenWork fails memory.StoreFailed {
+	return memory.StoreFailed{Reason: "store unavailable"}
+}
+
 func GetRunLives(f failingStoreStub) []memory.RunLife fails memory.StoreFailed {
 	return memory.StoreFailed{Reason: "store unavailable"}
 }
