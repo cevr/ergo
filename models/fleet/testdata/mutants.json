@@ -104,6 +104,33 @@
       "to": "\tw.Due && w.Lock == 0",
       "rule": "The timing assumption dropped while a write holds the lock: thirds pass before the due renewal is asked, so the lease runs out (law RenewDesign.LeaseNeverLapses).",
       "killers": ["models/fleet:law:RenewDesign.LeaseNeverLapses"]
+    },
+    {
+      "name": "fleet-call-send-keeps-request", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tlet held = f == KeptFault",
+      "to": "\t\tlet held = true",
+      "rule": "The send must consume the request: a caller that keeps it sends the same try again and the operation runs twice (law CallDesign.AppliedAtMostOncePerSend; the machine KeptRequest is this fault).",
+      "killers": ["models/fleet:law:CallDesign.AppliedAtMostOncePerSend"]
+    },
+    {
+      "name": "fleet-call-break-is-unreachable", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })",
+      "to": "callEnded(w, UnreachableOut)",
+      "rule": "A connection that breaks after the send is OutcomeUnknown, never PeerUnreachable: the peer may have run the operation (law CallDesign.UnreachableNeverApplied; the machine BreakAsUnreachable is this fault).",
+      "killers": ["models/fleet:law:CallDesign.UnreachableNeverApplied"]
+    },
+    {
+      "name": "fleet-call-answer-without-reply", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tif w.Wire != ReplyOnWire || !w.Waiting {",
+      "to": "\t\tif w.Wire == 0 || !w.Waiting {",
+      "rule": "The caller is answered only by the peer's reply: an answer read before the apply claims an outcome the operation never had (law CallDesign.AnsweredWasApplied).",
+      "killers": ["models/fleet:law:CallDesign.AnsweredWasApplied"]
     }
   ]
 }
