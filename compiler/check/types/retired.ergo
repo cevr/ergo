@@ -1,0 +1,41 @@
+import compiler/syntax
+import strings
+
+// Replacement is the type or function of files whose doc says
+// `// ergo:was old`, the declaration that replaces the package's former
+// old with the same meaning, or "" when none does (was.go Replacement).
+func Replacement(files []syntax.Parsed, old string) string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if wasNamed(p, td.Doc, old) {
+					return nameText(p, td.Name)
+				}
+			case syntax.FuncDecl as fd:
+				if wasNamed(p, fd.Doc, old) {
+					return nameText(p, fd.Name)
+				}
+			case _:
+			}
+		}
+	}
+	""
+}
+
+// wasNamed is whether the doc group doc holds the line `// ergo:was old`.
+func wasNamed(p syntax.Parsed, doc int, old string) bool {
+	if doc < 0 {
+		return false
+	}
+	for l in strings.Split(syntax.SourceOf(p)[syntax.GroupPos(p, doc):syntax.GroupEnd(p, doc)], "\n") {
+		let t = strings.TrimSpace(l)
+		if strings.HasPrefix(t, "// ergo:was ") && strings.TrimSpace(t["// ergo:was ".Len():t.Len()]) == old {
+			return true
+		}
+	}
+	false
+}
