@@ -42,9 +42,6 @@ row	compiler/check/expr	wire-union-tag-dropped	from	fdc1fc4751
 row	compiler/check/load	deps-not-given	from	59652c0e21
 row	compiler/check/rows	r4-infallible-binary	from	b1c8ba3798
 row	compiler/check/rows	r5-block-param	from	f16194aa6b
-row	compiler/check/task	selector-ignores-shadow	from	240d263097
-row	compiler/check/task	selector-unexported	from	240d263097
-row	compiler/check/task	selector-unrecorded	from	240d263097
 row	compiler/check/types	foreign-union-not-expanded	from	1c36f89c3b
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
 row	compiler/check/types	union-member-type-dropped	from	1c36f89c3b
@@ -115,6 +112,7 @@ row	internal/selfhostcheck	lower-shapes2-ordinary-imported-failure-refused	from	
 row	internal/selfhostcheck	lower-shapes2-user-runtime-failure-refused	from	48a5de9c43
 row	internal/selfhostcheck	lower-stop-sourced-leaf-call	from	9072ef3820
 row	internal/selfhostcheck	lower-union-native-type-uses-wrong-declaration	from	dd287284d5
+row	internal/selfhostcheck	pool-case-silently-dropped	from	be49c57b1b
 row	internal/selfhostcheck	sh-format-include-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-format-own-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-implements-dropped	from	ab573b5623
