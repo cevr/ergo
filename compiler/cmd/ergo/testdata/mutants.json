@@ -357,6 +357,17 @@
       "rule": "A file of the type-checked packages keeps its text and tree for the type check.",
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts", "compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-silent-lint-fix-not-applied",
+      "origin": "wf10 CHECK-ALL-IN-ONE r1",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "SilentFixes",
+      "from": "let SilentFixes = []string{\"one-field-key\"}",
+      "to": "let SilentFixes = []string{}",
+      "rule": "Check applies a lint fix whose law keeps the meaning (one-field-key) and leaves what lint reports over the fixed tree.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
+      "gap": "not-run-crunch"
     }
   ]
 }
