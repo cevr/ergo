@@ -3,6 +3,7 @@ import compiler/native
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/nativert
+import option
 import slices
 import strings
 
@@ -37,7 +38,7 @@ func externsUsed(file ir.File, rows []nativert.Row) []nativert.Extern fails nati
 			}
 			let path = file.Strs[int(b.A[at])]
 			let name = file.Strs[int(b.Extra[int(b.B[at])+2])]
-			if isScopeForm(path + "." + name) {
+			if isScopeForm(path+"."+name) || isDefectForm(path+"."+name) {
 				continue
 			}
 			let mut found = -1
@@ -57,6 +58,54 @@ func externsUsed(file ir.File, rows []nativert.Row) []nativert.Extern fails nati
 				out = out.Append(table[found])
 			}
 		}
+	}
+	out
+}
+
+// taskForms are the forms "untask" of the externs es that file calls
+// with the running task first (a runtime/v1 function whose body takes
+// the task hidden, IOHostReadAll): the call passes the head's task field
+// before the row's parameters, and the C function, which runs on the
+// calling thread, takes none of it.
+func taskForms(file ir.File, head ir.Head, es []nativert.Extern) []native.Form {
+	let mut out = []native.Form{}
+	let field = match head.Task {
+	case option.Some[ir.HeadTask] as t:
+		t.Value.Field
+	case option.None:
+		return out
+	}
+	for f in file.Funcs {
+		let b = f.Body
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name != "pcall" {
+				continue
+			}
+			let path = file.Strs[int(b.A[at])]
+			let name = file.Strs[int(b.Extra[int(b.B[at])+2])]
+			let q = int(b.Extra[int(b.B[at])+3])
+			if q == 0 || int(b.Extra[q]) == 0 {
+				continue
+			}
+			let first = int(b.Extra[q+1]) - 1
+			if first < 0 || ir.KindOf(b.Kind[first]).Name != "field" || file.Strs[int(b.B[first])] != field {
+				continue
+			}
+			for e in es {
+				let key = path + "." + name
+				if e.Path == path && e.Name == name && int(b.Extra[q]) == e.Params.Len()+1 && !slices.Contains(formKeys(out), key) {
+					out = out.Append(native.Form{Key: key, Kind: "untask"})
+				}
+			}
+		}
+	}
+	out
+}
+
+func formKeys(fs []native.Form) []string {
+	let mut out = []string{}
+	for f in fs {
+		out = out.Append(f.Key)
 	}
 	out
 }

@@ -30,6 +30,16 @@ var headPathFailures = []struct{ typ, lit, ir string }{
 // headPathsLib is the user package lib: a record a program fails with.
 const headPathsLib = "type Gone { Key int, Why string }\n"
 
+// headPathsGoRecords are functions over a Go package's record, one of
+// which each program holds: pkg is the `import go` it needs.
+var headPathsGoRecords = []struct{ pkg, fn string }{
+	{"net/url", "func goRecord(u go.Ref[url.URL]) int needs go.Foreign {\n\tlet q = u.Query()\n\tlen(q)\n}\n\n"},
+	{"net/http", "func goRecord(r go.Ref[http.Request]) int needs go.Foreign {\n\tlen(r.Method)\n}\n\n"},
+	{"database/sql", "func goRecord(n sql.NullInt64) int {\n\tif n.Valid {\n\t\t1\n\t} else {\n\t\t0\n\t}\n}\n\n"},
+	{"net/url", "func goRecord(u url.URL) int {\n\tlen(u.Path)\n}\n\n"},
+	{"bufio", "func goRecord(r go.Ref[bufio.Reader]) int fails go.Error needs go.Foreign {\n\tlet (b, more) = try r.ReadLine()\n\tif more {\n\t\t0\n\t} else {\n\t\tlen(b)\n\t}\n}\n\n"},
+}
+
 // headPathsProgram is seed's program: functions `T fails <one failure
 // record>` in the forms the IR builder splits flat (a failure returned
 // beside a value) and ones it does not (a two-record row), each called and
@@ -74,10 +84,16 @@ func headPathsProgram(seed uint64) string {
 		b.WriteString("}\n\n")
 		calls = append(calls, fmt.Sprintf("\tf%d(%d) catch {\n\tcase %s:\n\t\tConsole.Println(\"failed %d\")\n\t\treturn\n\t}\n", i, r.IntN(8), strings.ReplaceAll(row, " | ", ", "), i))
 	}
+	// A Go package's record (a host type the Go text imports and Go
+	// declares): its fields name what the program never does (an
+	// Option, an io import), so the head records none of it.
+	goRef := headPathsGoRecords[seed%uint64(len(headPathsGoRecords))] // the seeds reach each
+	b.WriteString(goRef.fn)
 	b.WriteString("func main() needs Console {\n")
 	var head strings.Builder
+	head.WriteString("import go " + goRef.pkg + "\n")
 	for _, p := range []string{"fs", "io", "lib", "os"} {
-		if strings.Contains(b.String(), p+".") {
+		if regexp.MustCompile(`\b` + p + `\.`).MatchString(b.String()) {
 			head.WriteString("import " + p + "\n")
 		}
 	}
@@ -100,7 +116,9 @@ func headPathsProgram(seed uint64) string {
 // user package's record and is split flat.
 //
 // Mutants: ir-head-import-spelling (headQualify leaves the import name),
-// ir-head-record-undeclared (headRecord records nothing).
+// ir-head-record-undeclared (headRecord records nothing),
+// ir-head-record-go-package (headRecord walks an `import go` record's
+// fields: an internal compiler error from the naming pass).
 func TestIRSpellsEachTypeByItsPath(t *testing.T) {
 	seeds := []uint64{1, 2, 3, 4, 5, 6, 7, 8}
 	if *headPathsSeed != 0 {

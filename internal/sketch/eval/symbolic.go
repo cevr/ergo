@@ -377,7 +377,13 @@ func (in *interp) symStop(fr *frame, x syntax.Expr, v Value) *abrupt {
 	if in.sym.branch[x] {
 		verb = "branches on"
 	}
-	ab := fr.abrupt(ctlUnsupported, x, nil, frameName(fr)+" "+verb+" "+exprText(x, v)+" at "+in.siteText(fr, x.Pos()))
+	// A call with no site (a release's Close) stops at its frame's
+	// declaration.
+	var at syntax.Node = fr.decl
+	if x != nil {
+		at = x
+	}
+	ab := fr.abrupt(ctlUnsupported, at, nil, frameName(fr)+" "+verb+" "+exprText(x, v)+" at "+in.siteText(fr, at.Pos()))
 	ab.onTerm = true
 	return ab
 }

@@ -10,7 +10,8 @@ import strings
 // has no body of (an operations adapter's forwarding methods), as IR;
 // Task, the running task's role, Scope, the role of the environment's
 // field that holds the owning with's scope, and Entry, the program's
-// entry, when the package holds Go's main.
+// entry, when the package holds Go's main; Reads, the getters of Go
+// package variables the text declares and the IR has no body of.
 type Head {
 	Imports []HeadImport,
 	Types   []HeadType,
@@ -20,7 +21,13 @@ type Head {
 	Task    option.Option[HeadTask],
 	Scope   option.Option[HeadScope],
 	Entry   option.Option[HeadEntry],
+	Reads   []HeadRead,
 }
+
+// HeadRead is a getter of the Go text: Func returns the Go package
+// variable Var (path.Name) as it is, so a reader of the IR alone may give
+// it the value its target knows (runtime.GOOS).
+type HeadRead { Func string, Var string }
 
 // HeadImport is an import of the package's Go files: its name and path.
 type HeadImport { Name string, Path string }
@@ -69,7 +76,7 @@ type HeadExit { Type string, Code string, Message string }
 
 // EmptyHead is the head of a file that has none.
 func EmptyHead() Head {
-	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Scope: option.None, Entry: option.None}
+	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Scope: option.None, Entry: option.None, Reads: []HeadRead{}}
 }
 
 // ReadHead is the head of the IR file text (EmptyHead when it has none).
@@ -178,6 +185,10 @@ func headOf(h jobj) Head fails Malformed {
 			option.Some[HeadExit]{Value: HeadExit{Type: strOf(field(x, "type")), Code: strOf(field(x, "code")), Message: strOf(field(x, "message"))}}
 		}
 		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit}}
+	}
+	for v in itemsOf(field(h, "reads")) {
+		let o = try objOf(v, "a read")
+		out.Reads = out.Reads.Append(HeadRead{Func: strOf(field(o, "func")), Var: strOf(field(o, "var"))})
 	}
 	out
 }
@@ -288,6 +299,14 @@ func WriteHead(h Head) string fails Malformed {
 		b.WriteByte('}')
 	case option.None:
 	}
+	if h.Reads.Len() > 0 {
+		b.WriteString(",\"reads\":[")
+		for i, r in h.Reads {
+			comma(&b, i)
+			b.WriteString("{\"func\":" + Quote(r.Func) + ",\"var\":" + Quote(r.Var) + "}")
+		}
+		b.WriteByte(']')
+	}
 	b.WriteByte('}')
 	b.String()
 }
@@ -364,6 +383,7 @@ func headSample(k int, failing bool) string fails Malformed {
 		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
 		Scope:  if k%2 == 0 { option.None } else { option.Some[HeadScope]{Value: HeadScope{Type: "*ergo.Scope", Field: "with"}} },
 		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }}} },
+		Reads:  if k%2 == 0 { []HeadRead{} } else { []HeadRead{HeadRead{Func: "ergo__GoGOOS", Var: "runtime.GOOS"}} },
 	}
 	try WriteHead(h)
 }
