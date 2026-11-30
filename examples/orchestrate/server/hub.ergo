@@ -46,7 +46,7 @@ type ControlHub {
 	sseWait        queue.Queue[int],
 }
 
-// NewControlHub builds a ControlHub with full MCP tools and subscribable resources bound to service, store, sys, clock, and policy.
+// NewControlHub builds a ControlHub with full MCP tools over the bound orchestrate.Api and subscribable resources bound to service, store, sys, clock, and policy.
 func NewControlHub(
 	store orchestrate.Store,
 	service orchestrate.Service,
@@ -55,11 +55,9 @@ func NewControlHub(
 	policy orchestrate.ReadinessPolicy,
 	stdioNotifier option.Option[mcp.Notifier],
 	httpSessions option.Option[httpmcp.Sessions],
-) ControlHub {
+) ControlHub needs orchestrate.Api {
 	let tracker = sync.NewRef(orchestrate.NewReadinessTracker(policy))
-	let srv = with context { orchestrate.Api: service } {
-		mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: orchestratemcp.Tools()}
-	}
+	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: orchestratemcp.Tools()}
 	let resources = BuildResourceSet(store, service, sys, clock, tracker)
 	let full = mcp.WithResources(srv, resources)
 	let initStored = store.Events(0) catch {
