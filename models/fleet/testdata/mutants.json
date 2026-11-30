@@ -131,6 +131,9 @@
       "to": "\t\tif w.Wire == 0 || !w.Waiting {",
       "rule": "The caller is answered only by the peer's reply: an answer read before the apply claims an outcome the operation never had (law CallDesign.AnsweredWasApplied).",
       "killers": ["models/fleet:law:CallDesign.AnsweredWasApplied"]
-    }
+    },
+    {"name":"fleet-mux-register-after-take","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"w.Taken && f != AfterTakeFault","to":"false","rule":"A carry registers only in a connection whose table no break took; one that registers after the take is in a table no reader reads, and never ends (law MuxDesign.InFlightEnds).","killers":["models/fleet:law:MuxDesign.InFlightEnds"]},
+    {"name":"fleet-mux-reply-keeps-entry","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if f == KeepsEntryFault {","to":"if true {","rule":"The reader takes a replied call's id out of the table, so a later break does not end it again (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]},
+    {"name":"fleet-mux-writer-ends-itself","origin":"wf10 FLEET-REMOTE-FRAMED","file":"models/fleet/framed.ergo","decl":"muxNext","from":"if !w.Alive && f == WriterEndsFault {","to":"if !w.Alive {","rule":"A failed write leaves its call to the break, which ends it once; a writer that ends it too ends it twice (law MuxDesign.EndsOnce).","killers":["models/fleet:law:MuxDesign.EndsOnce"]}
   ]
 }

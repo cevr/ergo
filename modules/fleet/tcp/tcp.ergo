@@ -1,12 +1,13 @@
 // Package tcp is remote.Link over framed TCP (models/fleet, MuxDesign;
 // wf10 FLEET-REMOTE-FRAMED): one connection to each peer, carrying
-// length-prefixed frames, its calls multiplexed by request id. A caller's
-// carry registers its id in the connection's table of calls in flight,
-// queues its frame for the connection's writer and waits for its slot;
-// the connection's reader takes each reply's id out of the table and
-// fills that call's slot. When the connection breaks, the reader marks
-// the table taken and takes it whole, so each call in flight on it ends
-// once, Lost (OutcomeUnknown), and a carry after it dials again.
+// length-prefixed frames (frame.ergo), its calls multiplexed by request
+// id. A connection has Window ids, each with a slot of one answer: a
+// caller's carry takes a free id, queues its frame for the connection's
+// writer and waits on its slot; the connection's reader fills the slot of
+// each reply's id. When the connection breaks, the reader marks it taken
+// and fills every slot with Lost (OutcomeUnknown), so each call in flight
+// on it ends once, by its reply or by the break, and a carry that finds
+// it taken dials again.
 //
 // A connection nothing accepts is NotSent (PeerUnreachable): no byte of
 // the call left. The peer's own answers that it does not hold the cell or
@@ -31,15 +32,16 @@ import sync
 import task
 import tasks
 
+// Window is how many calls one connection carries at once; a carry past
+// it waits for a call on the connection to end.
+let Window = 64
+
 // TCP is remote.Link over framed TCP, valid inside the Run that gave it.
 type TCP { store objstore.Store, routes sync.Ref[Map[owner.Cell, string]], peers sync.Ref[Map[string, peer]], dials queue.Queue[dial] } implements remote.Link
 
-// peer is one connection: the frames its writer writes, and its table.
-type peer { id int, frames queue.Queue[string], calls sync.Ref[table] }
-
-// table is a connection's calls in flight, each id's slot for its answer,
-// and whether a break took it.
-type table { next int, waiting Map[int, queue.Queue[remote.Carried]], taken bool }
+// peer is one connection: the frames its writer writes, the slot of each
+// id, the ids no call holds, and whether a break took it.
+type peer { id int, frames queue.Queue[string], slots []queue.Queue[remote.Carried], free queue.Queue[int], taken sync.Ref[bool] }
 
 // dial asks Run's dialer for the connection to addr.
 type dial { addr string, answer queue.Queue[dialed] }
@@ -63,41 +65,52 @@ func dialing(host net.Host, link TCP) {
 	for d in link.dials.Values() {
 		match link.peers.Get().Get(d.addr) {
 		case option.Some{p}:
-			if !p.calls.Get().taken {
-				d.answer.Offer(Connected{Peer: p}) catch {
-				case queue.Closed, queue.Full:
-				}
+			if !p.taken.Get() {
+				answerDial(d, Connected{Peer: p})
 				continue
 			}
 		case option.None:
 		}
 		let c = host.Dial(d.addr) catch {
 		case net.DialFailed as f:
-			d.answer.Offer(Refused{Reason: "refused: " + f.Reason}) catch {
-			case queue.Closed, queue.Full:
-			}
+			answerDial(d, Refused{Reason: "refused: " + f.Reason})
 			continue
 		case net.Denied:
-			d.answer.Offer(Refused{Reason: "denied: " + d.addr}) catch {
-			case queue.Closed, queue.Full:
-			}
+			answerDial(d, Refused{Reason: "denied: " + d.addr})
 			continue
 		}
 		ids = ids + 1
-		let p = peer{id: ids, frames: queue.New[string](64), calls: sync.NewRef[table](table{next: 0, waiting: Map[int, queue.Queue[remote.Carried]]{}, taken: false})}
+		let p = newPeer(ids) catch {
+		case queue.Closed, queue.Full:
+			return
+		}
 		link.peers.Update(func(m Map[string, peer]) Map[string, peer] { m.Put(d.addr, p) })
 		conns.Go() { connection(c, link, d.addr, p) } catch {
 		case tasks.Closed:
 			return
 		}
-		d.answer.Offer(Connected{Peer: p}) catch {
-		case queue.Closed, queue.Full:
-		}
+		answerDial(d, Connected{Peer: p})
 	}
 }
 
+func answerDial(d dial, a dialed) {
+	d.answer.Offer(a) catch {
+	case queue.Closed, queue.Full:
+	}
+}
+
+func newPeer(id int) peer fails queue.Closed | queue.Full {
+	let free = queue.New[int](Window)
+	let mut slots = []queue.Queue[remote.Carried]{}
+	for i in 0..Window {
+		slots = slots.Append(queue.New[remote.Carried](1))
+		try free.Offer(i)
+	}
+	peer{id: id, frames: queue.New[string](Window), slots: slots, free: free, taken: sync.NewRef[bool](false)}
+}
+
 // connection runs the connection c to addr: its writer writes p's frames,
-// and it reads the replies until c breaks, when it takes p's table.
+// and it reads the replies until c breaks, when it breaks p.
 func connection(c net.Conn, link TCP, addr string, p peer) {
 	let writer = task.Go() { writeFrames(c, p.frames) }
 	let reason = readReplies(c, p)
@@ -115,7 +128,7 @@ func writeFrames(c net.Conn, frames queue.Queue[string]) {
 	}
 }
 
-// readReplies fills the slot of each reply's call until c ends or fails,
+// readReplies fills the slot of each reply's id until c ends or fails,
 // and is why.
 func readReplies(c net.Conn, p peer) string {
 	let mut pending = ""
@@ -131,38 +144,29 @@ func readReplies(c net.Conn, p peer) string {
 		let mut at = 0
 		for frameEnd(pending, at) > 0 {
 			let end = frameEnd(pending, at)
-			answer(p, word(pending, at+4), readReply(pending, at, end))
+			let id = word(pending, at+4)
+			if id < Window {
+				p.slots[id].Offer(readReply(pending, at, end)) catch {
+				case queue.Closed, queue.Full:
+				}
+			}
 			at = end
 		}
 		pending = pending.Slice(at, pending.Len())
 	}
 }
 
-// answer fills the slot of call id with c and takes it out of the table.
-func answer(p peer, id int, c remote.Carried) {
-	let slot = sync.Modify(p.calls, func(t table) (Option[queue.Queue[remote.Carried]], table) {
-		(t.waiting.Get(id), table{..t, waiting: t.waiting.Delete(id)})
-	})
-	match slot {
-	case option.Some{s}:
-		s.Offer(c) catch {
-		case queue.Closed, queue.Full:
-		}
-	case option.None:
-	}
-}
-
-// breakPeer takes p's table, once: each call in flight on it ends Lost,
+// breakPeer marks p taken, then fills every slot with Lost: a call that
+// holds an id and found p not taken ends by its reply or by this, once,
 // and p is no longer the connection to addr.
 func breakPeer(link TCP, addr string, p peer, reason string) {
-	let lost = sync.Modify(p.calls, func(t table) (Map[int, queue.Queue[remote.Carried]], table) {
-		(t.waiting, table{next: t.next, waiting: Map[int, queue.Queue[remote.Carried]]{}, taken: true})
-	})
-	for _, s in lost {
+	p.taken.Set(true)
+	for s in p.slots {
 		s.Offer(remote.Lost{Reason: reason}) catch {
 		case queue.Closed, queue.Full:
 		}
 	}
+	p.free.End()
 	link.peers.Update(func(m Map[string, peer]) Map[string, peer] {
 		match m.Get(addr) {
 		case option.Some{q}:
@@ -202,31 +206,33 @@ func Carry(link TCP, cell owner.Cell, text string) remote.Carried {
 	c
 }
 
-// carryTo registers the call on the connection to addr, queues its frame
-// and waits for its slot. A connection a break took before the register
-// is dialed again: the call was not on it.
+// carryTo takes a free id of the connection to addr, queues the call's
+// frame and waits on the id's slot. A connection found taken after the
+// id was taken is dialed again: the call was not on it.
 func carryTo(link TCP, addr string, cell owner.Cell, text string) remote.Carried {
-	let slot = queue.New[remote.Carried](1)
 	for {
 		let p = connected(link, addr) catch {
 		case remote.NotSent as n:
 			return n
 		}
-		let id = sync.Modify(p.calls, func(t table) (int, table) {
-			if t.taken {
-				return (-1, t)
-			}
-			(t.next, table{..t, next: t.next + 1, waiting: t.waiting.Put(t.next, slot)})
-		})
-		if id >= 0 {
-			p.frames.Push(callFrame(id, cell, text)) catch {
-			case queue.Closed:
-			}
-			return slot.Pop() catch {
-			case queue.Closed:
-				remote.Lost{Reason: "the connection to " + addr + " ended"}
-			}
+		let id = p.free.Pop() catch {
+		case queue.Closed:
+			continue
 		}
+		if p.taken.Get() {
+			continue
+		}
+		p.frames.Push(callFrame(id, cell, text)) catch {
+		case queue.Closed:
+		}
+		let c = p.slots[id].Pop() catch {
+		case queue.Closed:
+			remote.Lost{Reason: "the connection to " + addr + " ended"}
+		}
+		p.free.Offer(id) catch {
+		case queue.Closed, queue.Full:
+		}
+		return c
 	}
 }
 
@@ -234,7 +240,7 @@ func carryTo(link TCP, addr string, cell owner.Cell, text string) remote.Carried
 func connected(link TCP, addr string) peer fails remote.NotSent {
 	match link.peers.Get().Get(addr) {
 	case option.Some{p}:
-		if !p.calls.Get().taken {
+		if !p.taken.Get() {
 			return p
 		}
 	case option.None:
