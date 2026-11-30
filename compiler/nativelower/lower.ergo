@@ -512,6 +512,8 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Arith as x:
 		if slotKind(*c, x.Dst) == nativeobj.KString && x.Kind == nativeobj.AAdd {
 			emitConcat(a, o, *c, x)
+		} else if nativeobj.KindIsFloat(slotKind(*c, x.Dst)) {
+			try emitFloatArith(a, *c, x)
 		} else {
 			try emitArith(a, *c, x)
 		}
@@ -590,6 +592,8 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				loadWord(a, c.fr, x.Src, w, rax)
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
+		} else if nativeobj.KindIsFloat(dk) || nativeobj.KindIsFloat(sk) {
+			emitFloatConvert(a, *c, x, dk, sk)
 		} else if sk == nativeobj.KString && dk == nativeobj.KUintptr {
 			// A string's bytes' address (a constant's is its NUL-ended
 			// rodata literal): a scope span's const char *.
@@ -721,7 +725,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.JumpIf as x:
 		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
 	case nativeobj.Call as x:
-		try emitCall(a, o, *c, x)
+		if !emitFloatPrimitive(a, *c, x) {
+			try emitCall(a, o, *c, x)
+		}
 	case nativeobj.Return as x:
 		for s in c.pinned {
 			try dropSlot(a, o, c.p, c.f, c.fr, s)
@@ -798,6 +804,10 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) f
 	if k == nativeobj.KString {
 		emitStrCmp(a, c, x.A, x.B)
 		objfmt.Jcc(a, condCode(x.Cond, false), to)
+		return
+	}
+	if nativeobj.KindIsFloat(k) {
+		emitFloatJumpIf(a, c, x, to)
 		return
 	}
 	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
