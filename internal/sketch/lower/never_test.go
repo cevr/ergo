@@ -56,7 +56,7 @@ func count(o Option[Never]) int {
 }
 
 func main() needs Console {
-	let o = machines.Run(M{}, []E{Go, Go, Halt}) catch {
+	let o = machines.Run(M, []E{Go, Go, Halt}) catch {
 	case machines.Rejected:
 		return
 	}

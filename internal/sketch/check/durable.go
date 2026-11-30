@@ -17,13 +17,13 @@ import (
 // first call in that function's body that makes it impure.
 //
 // The checker sees the function of an argument that is:
-//   - a machine declaration's value X{}, whose step its declaration names;
+//   - a machine declaration's value X, whose step its declaration names;
 //   - a Machine literal whose Step names a package function (a generic one
 //     instantiated, step[S, E], too), or the Step of a machine it sees;
 //   - a function's name, for a function type;
 //   - a call of a function whose body is one expression it sees, with the
 //     callee's parameters bound to the call's arguments (machines.Start's
-//     body is such a literal, so machines.Start(X{}, input) is seen);
+//     body is such a literal, so machines.Start(X, input) is seen);
 //   - a parameter of the enclosing function that is written pure itself:
 //     its own callers' calls are checked.
 //
@@ -174,7 +174,7 @@ func seenForms(fn bool) string {
 	if fn {
 		return "a function's name, a call of a function whose body is one, or a parameter written pure"
 	}
-	return "a machine declaration's value X{} whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure"
+	return "a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure"
 }
 
 // checkPureClauses reports the clause pure written on anything but a
@@ -332,6 +332,14 @@ func (s *pureSeer) step(info *Info, x syntax.Expr, env map[string]*pureBinding, 
 		if b, ok := s.param(info, x, env); ok {
 			return s.step(b.info, b.x, b.env, depth+1)
 		}
+		if _, ok := info.Uses[x].(*TypeName); ok {
+			return s.bareStep(info, x)
+		}
+		return nil
+	case *syntax.SelectorExpr:
+		if namesType(x, info) {
+			return s.bareStep(info, x)
+		}
 		return nil
 	case *syntax.CallExpr:
 		in, res, inner := s.through(info, x, env)
@@ -360,6 +368,16 @@ func (s *pureSeer) step(info *Info, x syntax.Expr, env map[string]*pureBinding, 
 		return declaredStep(n)
 	}
 	return nil
+}
+
+// bareStep is the step of the machine declaration x names bare, `X`, or
+// nil.
+func (s *pureSeer) bareStep(info *Info, x syntax.Expr) *Func {
+	n, ok := info.Types[x].(*Named)
+	if !ok || !isMachineName(n) {
+		return nil
+	}
+	return declaredStep(n)
 }
 
 // stepValue is the function a Machine literal's Step names: a function's
@@ -404,7 +422,7 @@ func (s *pureSeer) function(info *Info, x syntax.Expr, env map[string]*pureBindi
 }
 
 // declaredStep is the step function a machine declaration names, for its
-// value X{}, or nil: a computed step (MACHINE-EXPR) names none, so the
+// value X, or nil: a computed step (MACHINE-EXPR) names none, so the
 // checker does not see its function.
 func declaredStep(n *Named) *Func {
 	_, tn, _ := machineDeclOf(n)

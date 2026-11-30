@@ -6,7 +6,7 @@ import (
 )
 
 // withAtEntry is the layout rule for choosing implementations in one place
-// (AGENTS.md: "each binary's cmd/<name>/main.ergo binds them in a context
+// (AGENTS.md: "each binary's package cmd/<name> … binds them in a context
 // and is the only place that chooses them"; tsgo strictEffectProvide,
 // effect-oxlint noInlineProvide). A with that converts a value of a
 // program package's type into a capability picks the implementation; one
@@ -16,12 +16,12 @@ import (
 // the contexts it embeds, wherever a with of it stands: its declaration is
 // where the choice is written.
 //
-// The pick stands only in an entry file (cmd/NAME/main.ergo, or a program
+// The pick stands only in a file of the binary's package (directly in cmd/NAME), or a program
 // of one source text), in a test file, or in a function option functions
 // lists as DIR.Name (DIR the package's folder under the module root:
 // run.Listed). A test file is one that declares a test or a law, as Go's
 // _test.go files hold tests and their helpers, or one that declares only
-// unexported named contexts and the unexported values they need: the
+// unexported named contexts and the unexported helpers they reach: the
 // bindings of the test build's law runs (types.md, Laws 10, Under a
 // context). No other package can name such a context or value, and a with
 // of it in a function is reported at that with, so the run build never
@@ -80,9 +80,12 @@ func checkWithAtEntry(p *Pass) {
 }
 
 // testFile reports a file of tests (withAtEntry): one that declares a
-// test or a law, or only unexported named contexts and the values they
-// need: unexported immutable lets that the contexts name, directly or
-// through another such let.
+// test or a law, or only unexported named contexts and the helpers they
+// need, as Go's _test.go files hold tests and their helpers: unexported
+// immutable lets, unexported types (with the functions whose receiver or
+// first parameter is such a type) and unexported functions that the
+// contexts name, directly or through another such helper. No other
+// package can name a helper, so the run build never reaches it.
 func testFile(f *syntax.File) bool {
 	for _, d := range f.Decls {
 		switch d.(type) {
@@ -91,7 +94,8 @@ func testFile(f *syntax.File) bool {
 		}
 	}
 	var contexts []syntax.Node
-	lets := map[string]syntax.Node{}
+	helpers := map[string][]syntax.Node{}
+	var funcs []*syntax.FuncDecl
 	for _, d := range f.Decls {
 		switch d := d.(type) {
 		case *syntax.ImportDecl:
@@ -105,7 +109,17 @@ func testFile(f *syntax.File) bool {
 			if !ok {
 				return false
 			}
-			lets[name] = d
+			helpers[name] = append(helpers[name], d)
+		case *syntax.TypeDecl:
+			if d.Extern != nil || exported(d.Name.Name) {
+				return false
+			}
+			helpers[d.Name.Name] = append(helpers[d.Name.Name], d)
+		case *syntax.FuncDecl:
+			if d.Extern != nil {
+				return false
+			}
+			funcs = append(funcs, d)
 		default:
 			return false
 		}
@@ -113,19 +127,54 @@ func testFile(f *syntax.File) bool {
 	if len(contexts) == 0 {
 		return false
 	}
+	// A function belongs to the helper type it is declared on; else it is
+	// a helper of its own, which must be unexported.
+	for _, fn := range funcs {
+		if t := helperOwner(fn); t != "" && helpers[t] != nil {
+			helpers[t] = append(helpers[t], fn)
+			continue
+		}
+		if exported(fn.Name.Name) {
+			return false
+		}
+		helpers[fn.Name.Name] = append(helpers[fn.Name.Name], fn)
+	}
 	needed := map[string]bool{}
 	for work := contexts; len(work) > 0; {
 		n := work[len(work)-1]
 		work = work[:len(work)-1]
 		syntax.Inspect(n, func(x syntax.Node) bool {
-			if id, ok := x.(*syntax.Ident); ok && lets[id.Name] != nil && !needed[id.Name] {
+			if id, ok := x.(*syntax.Ident); ok && helpers[id.Name] != nil && !needed[id.Name] {
 				needed[id.Name] = true
-				work = append(work, lets[id.Name])
+				work = append(work, helpers[id.Name]...)
 			}
 			return true
 		})
 	}
-	return len(needed) == len(lets)
+	return len(needed) == len(helpers)
+}
+
+// helperOwner is the type name a function is declared on: its receiver's
+// type, else its first parameter's, when that is a plain name.
+func helperOwner(fn *syntax.FuncDecl) string {
+	l := fn.Recv
+	if l == nil || len(l.List) == 0 {
+		if fn.Type == nil {
+			return ""
+		}
+		l = fn.Type.Params
+	}
+	if l == nil || len(l.List) == 0 {
+		return ""
+	}
+	t := l.List[0].Type
+	if s, ok := t.(*syntax.StarExpr); ok {
+		t = s.X
+	}
+	if id, ok := t.(*syntax.Ident); ok {
+		return id.Name
+	}
+	return ""
 }
 
 // wiringLet is the name of d when it is a value a test-wiring file may

@@ -3,7 +3,7 @@ package lower
 // IR builder: machine values (FLIP F7 wave 2, "machine value"; MACHINE-IR).
 //
 // A machine declaration's Go form is its plan, a zero-size struct
-// (machinePlan, machine.go), so a value of it is the literal X{} and the
+// (machinePlan, machine.go), so a value of it, written bare X, is the zero value X{} and the
 // type needs no admission beyond its name. Where a machine value converts
 // to the prelude Machine or InputMachine (ConvMachine), the IR calls one
 // generated function per machine, ergoMachineX(v X) Machine[…]. Its body
@@ -83,15 +83,6 @@ func funcSpelling(s string) int {
 		}
 	}
 	return 0
-}
-
-// machineLit is the IR of the machine literal x, X{}: the plan's zero
-// value.
-func (b *irBuilder) machineLit(x *syntax.CompositeLit, lit *irExpr) *irExpr {
-	if len(x.Elts) > 0 {
-		irNo("machine literal with fields")
-	}
-	return lit
 }
 
 // machineValue is e, a value of a machine declaration, converted to the

@@ -36,7 +36,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let histRef = sync.NewRef[option.Option[ui.MemoryHistory]](option.None)
 	with context { time.Scheduler: clock } {
-		let site = actor.StartMachine(machines.Start(explorer.Explorer{}, "/"), 16, func(cmds []explorer.Command) {
+		let site = actor.StartMachine(machines.Start(explorer.Explorer, "/"), 16, func(cmds []explorer.Command) {
 			match histRef.Get() {
 			case option.Some[ui.MemoryHistory] as loc:
 				for c in cmds {

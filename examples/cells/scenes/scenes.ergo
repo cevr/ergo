@@ -93,8 +93,8 @@ func counterAgrees(seed uint64, m time.Manual) bool needs time.Scheduler {
 	case script.BadLine:
 		return false
 	}
-	let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
-	let b = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
+	let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
+	let b = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
 	let mut t = ui.NewTestHost(a, view.View, m, 8) catch {
 	case ui.BadPatch:
 		return false
@@ -120,8 +120,8 @@ func todoAgrees(seed uint64, m time.Manual) bool needs time.Scheduler {
 	case todoscript.BadLine:
 		return false
 	}
-	let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
-	let b = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+	let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
+	let b = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 	let mut t = ui.NewTestHost(a, todoview.View, m, 8) catch {
 	case ui.BadPatch:
 		return false

@@ -15,7 +15,7 @@ func PadLeft(s string, width int, pad rune) string {
 	if n >= width {
 		return s
 	}
-	strings.Repeat(utf8.RuneText(pad), width - n) + s
+	strings.Repeat(utf8.RuneText(pad), width-n) + s
 }
 
 // PadRight is PadLeft with the pad after s: PadRight(s, 8, ' ') is
@@ -25,7 +25,7 @@ func PadRight(s string, width int, pad rune) string {
 	if n >= width {
 		return s
 	}
-	s + strings.Repeat(utf8.RuneText(pad), width - n)
+	s + strings.Repeat(utf8.RuneText(pad), width-n)
 }
 
 // PadWidth: a padded text is width runes wide, or as wide as s when s is

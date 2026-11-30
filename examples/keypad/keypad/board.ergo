@@ -77,7 +77,7 @@ func Start() Pad {
 
 // Open is the board of a form, focused on its first field. A machine
 // takes no input yet (V4), so a program runs the machine with
-// machines.From(Keypad{}, Open(form), signals).
+// machines.From(Keypad, Open(form), signals).
 func Open(specs []Spec) Pad fails NoFields | Duplicate | BadSpec {
 	if specs.Len() == 0 {
 		return NoFields

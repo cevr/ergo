@@ -150,7 +150,7 @@ func Read(lines []string) []Block {
 	for line in lines {
 		signals = signals.Append(Got{Raw: line})
 	}
-	let o = machines.Run(Blocks{}, signals.Append(End)) catch {
+	let o = machines.Run(Blocks, signals.Append(End)) catch {
 	case machines.Rejected:
 		Unreachable("Step never rejects")
 	}

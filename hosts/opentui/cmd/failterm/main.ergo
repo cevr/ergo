@@ -43,7 +43,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 // run runs the app on the terminal and is how it ended.
 func run() string needs os.Ambient | go.Foreign {
 	with context { time.Scheduler: time.NewLiveScheduler(), term.Terminal: term.NewHost() } {
-		let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
 		tui.RunTerminal(a, view.View, tui.DefaultOptions()) catch {
 		case actor.Stopped:
 			return "stopped"

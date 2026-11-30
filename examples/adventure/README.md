@@ -41,7 +41,7 @@ go run ./scripts/examples adventure
 The program met these, written up by this lane and others:
 
 - **G-ex-c-16** A machine's state must be a union: `machine[Game, Signal]` is S108. The game asks before it quits, so `State = Exploring | Asking` is a real union here, but each variant holds the whole `Game`.
-- **G-ex-d-11** (partly closed by V2) `machines.Initial(Play{})` and `machines.Next` now start and step the game. `machines.Run` is a pure fold over a slice of signals, and there is no live runner over a stream of lines yet, so `Run` still steps by hand to tell each step as it happens.
+- **G-ex-d-11** (partly closed by V2) `machines.Initial(Play)` and `machines.Next` now start and step the game. `machines.Run` is a pure fold over a slice of signals, and there is no live runner over a stream of lines yet, so `Run` still steps by hand to tell each step as it happens.
 - **G-ex-a-9** (partly closed by V5) A step can now `Emit` an output, but its output has the type `O` of `Done`'s output (`Ending` here), so the lines a step tells cannot be emitted beside the ending; `Say` still works them out from the states before and after, and parses the line again. `Say`'s `Emit` arm is `Unreachable`, since `Step` never emits.
 - **G-ex-a-3** A call that cannot fail still needs its catch: `Run` builds the end of the input's `Stopped` itself instead of calling `Step(s, Ended)` with a catch of seven failures and a match of decisions it cannot give; the law `EndIsStopped` ties the two together.
 

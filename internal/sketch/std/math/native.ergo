@@ -180,12 +180,12 @@ law FMAIsTheSameInSoftware(f float64, k int, g float64, m int, h float64, n int)
 	let z = drawn(h, n)
 	let p = x * y
 	let near = fromBits(bitsOf(p) + uint64(1))
-	let tiny = fromBits(bitsOf(x) & ^(expMask << uint64(52)) | (uint64(0x200 + ((n % 64) + 64) % 64) << uint64(52)))
-	let small = fromBits(bitsOf(y) & ^(expMask << uint64(52)) | (uint64(0x1C0) << uint64(52)))
-	let px = float64(k % 1000003) + 1.5
-	let py = float64(m % 999983) + 0.25
-	let half = abs(ulpOf(px * py)) * 0.5
-	assert "\(sameFMA(x, y, z)) \(sameFMA(x, y, -p)) \(sameFMA(x, y, -near)) \(sameFMA(-x, y, p)) \(sameFMA(tiny, small, z)) \(sameFMA(tiny, small, -(tiny*small))) \(sameFMA(x, y, 0.0)) \(sameFMA(z, 0.0, y)) \(sameFMA(px, py, half)) \(sameFMA(px, py, half * 1.0000000000002)) \(sameFMA(px, py, -half * 0.9999999999998)) \(sameFMA(x, y, p * 9.5367431640625e-07 * 1.25))" == "true true true true true true true true true true true true"
+	let tiny = fromBits(bitsOf(x) & ^(expMask<<uint64(52)) | (uint64(0x200+((n%64)+64)%64) << uint64(52)))
+	let small = fromBits(bitsOf(y) & ^(expMask<<uint64(52)) | (uint64(0x1C0) << uint64(52)))
+	let px = float64(k%1000003) + 1.5
+	let py = float64(m%999983) + 0.25
+	let half = abs(ulpOf(px*py)) * 0.5
+	assert "\(sameFMA(x, y, z)) \(sameFMA(x, y, -p)) \(sameFMA(x, y, -near)) \(sameFMA(-x, y, p)) \(sameFMA(tiny, small, z)) \(sameFMA(tiny, small, -(tiny * small))) \(sameFMA(x, y, 0.0)) \(sameFMA(z, 0.0, y)) \(sameFMA(px, py, half)) \(sameFMA(px, py, half*1.0000000000002)) \(sameFMA(px, py, -half*0.9999999999998)) \(sameFMA(x, y, p*9.5367431640625e-07*1.25))" == "true true true true true true true true true true true true"
 	true
 }
 
@@ -216,7 +216,7 @@ func softFMA(x float64, y float64, z float64) float64 {
 	let (ys, ye, ym) = fmaSplit(by)
 	let (zs0, ze0, zm) = fmaSplit(bz)
 	let mut pe = xe + ye - 1023 + 1
-	let (q1, q2) = bits.Mul64(xm << uint64(10), ym << uint64(11))
+	let (q1, q2) = bits.Mul64(xm<<uint64(10), ym<<uint64(11))
 	let mut zm1 = zm << uint64(10)
 	let mut zm2 = uint64(0)
 	let mut ps = xs ^ ys
@@ -241,13 +241,13 @@ func softFMA(x float64, y float64, z float64) float64 {
 	if ps != zs && pe == ze && pm1 == zm1 && pm2 == zm2 {
 		return 0.0
 	}
-	let (a1, a2) = fmaShrCompress(zm1, zm2, uint64(pe - ze))
+	let (a1, a2) = fmaShrCompress(zm1, zm2, uint64(pe-ze))
 	let mut m = uint64(0)
 	if ps == zs {
 		let (s2, c) = bits.Add64(pm2, a2, uint64(0))
 		let (s1, _) = bits.Add64(pm1, a1, c)
-		pe = pe - int(^s1 >> uint64(63))
-		let (u1, u2) = fmaShrCompress(s1, s2, uint64(64) + (s1 >> uint64(63)))
+		pe = pe - int(^s1>>uint64(63))
+		let (u1, u2) = fmaShrCompress(s1, s2, uint64(64)+(s1>>uint64(63)))
 		pm1 = u1
 		m = u2
 	} else {
@@ -255,15 +255,15 @@ func softFMA(x float64, y float64, z float64) float64 {
 		let (d1, _) = bits.Sub64(pm1, a1, c)
 		let nz = if d1 == uint64(0) { 64 + bits.LeadingZeros64(d2) } else { bits.LeadingZeros64(d1) }
 		pe = pe - nz
-		let (u1, u2) = fmaShl(d1, d2, uint64(nz - 1))
+		let (u1, u2) = fmaShl(d1, d2, uint64(nz-1))
 		m = u1 | (if u2 != uint64(0) { uint64(1) } else { uint64(0) })
 	}
-	if pe > 1022 + 1023 || (pe == 1022 + 1023 && (m + (uint64(1) << uint64(9))) >> uint64(63) == uint64(1)) {
+	if pe > 1022+1023 || (pe == 1022+1023 && (m+(uint64(1)<<uint64(9)))>>uint64(63) == uint64(1)) {
 		return fromBits((ps << uint64(63)) | uvinf)
 	}
 	if pe < 0 {
 		let sh = uint64(-pe)
-		m = (m >> sh) | (if m & ((uint64(1) << sh) - uint64(1)) != uint64(0) { uint64(1) } else { uint64(0) })
+		m = (m >> sh) | (if m&((uint64(1)<<sh)-uint64(1)) != uint64(0) { uint64(1) } else { uint64(0) })
 		pe = 0
 	}
 	let tie = (m & ((uint64(1) << uint64(10)) - uint64(1))) == (uint64(1) << uint64(9))
@@ -1038,7 +1038,7 @@ func hypotBody(p0 float64, q0 float64) float64 {
 // either normal or under 2^-115 of x^2 so that its underflow does not
 // reach the result; otherwise hypotEdge.
 func hypotOrdered(ux uint64, uy uint64) float64 {
-	if ux - twoToMinus480Bits > twoTo511Bits - twoToMinus480Bits {
+	if ux-twoToMinus480Bits > twoTo511Bits-twoToMinus480Bits {
 		return hypotEdge(ux, uy)
 	}
 	hypotKernel(math.Float64frombits(ux), math.Float64frombits(uy))
@@ -1216,11 +1216,11 @@ func monotonicAt(x float64) bool {
 law ElementaryIsMonotonic(f float64, k int, j int) {
 	let i = uint64(((k % 129) + 129) % 129)
 	let s = float64(uint64(1) << uint64(((j%40)+40)%40))
-	let edge = fromBits(logOff + (i << uint64(45))) * s / 1048576.0
+	let edge = fromBits(logOff+(i<<uint64(45))) * s / 1048576.0
 	let step = (float64(k%90000) + 0.5) * 0.005415212348225269
 	let x = abs(drawn(f, j))
 	let before = fromBits(bitsOf(edge) - uint64(1))
-	assert "\(monotonicAt(before)) \(monotonicAt(edge)) \(monotonicAt(abs(step) * 64.0)) \(expBody(-abs(step)) <= expBody(-fromBits(bitsOf(abs(step)) - uint64(1)))) \(isNaN(x) || isInf(x, 0) || x == 0.0 || monotonicAt(x))" == "true true true true true"
+	assert "\(monotonicAt(before)) \(monotonicAt(edge)) \(monotonicAt(abs(step) * 64.0)) \(expBody(-abs(step)) <= expBody(-fromBits(bitsOf(abs(step))-uint64(1)))) \(isNaN(x) || isInf(x, 0) || x == 0.0 || monotonicAt(x))" == "true true true true true"
 	true
 }
 

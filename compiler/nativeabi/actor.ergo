@@ -321,7 +321,7 @@ law ActorWordsAreDistinct() {
 	let steps = []uint32{ActorStepContinue, ActorStepFinished, ActorStepFailed, ActorStepDefected, ActorStepEntered}
 	let sends = []uint32{ActorSendOK, ActorSendStopped, ActorSendFailed}
 	let reasons = []uint32{ActorReasonNone, ActorReasonLinked, ActorReasonWork, ActorReasonFresh, ActorReasonChild}
-	ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected &&
+		ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected &&
 		distinct(steps) && distinct(sends) && distinct(reasons) && ActorSendFailed == ActorStepFailed && ActorNoTimer < int64(0) &&
 		distinct([]uint32{SupPermanent, SupTransient, SupTemporary}) && distinct([]uint32{SupOneForOne, SupAllForOne, SupRestForOne}) &&
 		SupGaveUp != ActorExitNone

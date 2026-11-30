@@ -453,14 +453,14 @@ func timed(m MT, trace []machines.Timed[Sig], end int) string CLOCKED {
 		case 2:
 			return fmt.Sprintf("machines.Start(im, (%d, %d))", x, y), runState{init.v, x - y + init.n}
 		}
-		return "M{}", init
+		return "M", init
 	}
 	m0, s0 := machineOf(r.Intn(9)-4, r.Intn(9)-4)
 	fmt.Fprintf(&b, "func main() needs Console {\n")
 	if inputs > 0 {
 		// One InputMachine value starts every run, each from its own input.
 		input := map[int]string{1: "int", 2: "(int, int)"}[inputs]
-		fmt.Fprintf(&b, "\tlet im InputMachine[%s, St, Sig, int, Boom%s] = M{}\n", input, strings.ReplaceAll(helperRow, " needs ", ", "))
+		fmt.Fprintf(&b, "\tlet im InputMachine[%s, St, Sig, int, Boom%s] = M\n", input, strings.ReplaceAll(helperRow, " needs ", ", "))
 	}
 	fmt.Fprintf(&b, "\tConsole.Println(show(machines.Initial(%s)))\n", m0)
 	// Every timed run is on one VirtualClock, which a task sleeps on beside
@@ -722,7 +722,7 @@ type M machine[St, Sig] {
 }
 
 func main() {
-	let _ Machine[St, Sig, string] = M{}
+	let _ Machine[St, Sig, string] = M
 }
 `
 	var got []string
@@ -762,7 +762,7 @@ type M machine[St, Sig] {
 }
 
 func run(xs []Sig) int fails Boom needs Probe {
-	let _ = try machines.Run(M{}, xs) catch {
+	let _ = try machines.Run(M, xs) catch {
 	case machines.Rejected:
 		return 0
 	}
@@ -1052,7 +1052,7 @@ func EveryCarriesTheReading(gaps []int) bool {
 			at = at + time.Times(1ms, ((g % 20) + 20) % 20)
 			trace = trace.Append(machines.Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}})
 		}
-		let o = machines.RunTimed(machines.Start(Metronome{}, start), trace, at + time.Times(Tempo, 3)) catch {
+		let o = machines.RunTimed(machines.Start(Metronome, start), trace, at + time.Times(Tempo, 3)) catch {
 		case machines.Rejected:
 			return false
 		}
@@ -1073,7 +1073,7 @@ test MachinesEnterAndEmitRestartTheTimer(pokes int) { assert EnterAndEmitRestart
 var machinesLawStatements = map[string]string{
 	"machines RunSplits":                   `RunSplits(a []int, b []int) { let mut whole = a for e in b { whole = whole.Append(e) } let first = Run(tally(), a) catch { case Rejected: return true } match first { case Running[int, int] as r: from(0, whole, 0, []int{}) == from(r.State, b, len(a), r.Emitted) case Finished[int, int]: true } }`,
 	"machines NextTakesItsState":           `NextTakesItsState(s int, n int) { Next[int, int](s, Enter[int]{Next: n}) == n && Next[int, int](s, Stay[int]{Next: n}) == n && Next[int, int](s, Emit[int, int]{Next: n, Output: s}) == n && Next[int, int](s, Ignore) == s && Next[int, int](s, Reject) == s && Next[int, int](s, Done[int]{Output: n}) == s && Next[int, int](s, Tell[int, int]{Next: n, Output: s}) == n }`,
-	"machines EveryCarriesTheReading":      `EveryCarriesTheReading(gaps []int) { let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let start = time.Clock.Now() let mut trace = []Timed[Pulse]{} let mut at = 0s for g in gaps { at = at + time.Times(1ms, ((g % 20) + 20) % 20) trace = trace.Append(Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}}) } let o = RunTimed(Start(Metronome{}, start), trace, at + time.Times(Tempo, 3)) catch { case Rejected: return false } let b = LastState(o) b.Wrong == 0 && b.Count >= 3 && b.Opened.Equal(start.Add(at + time.Times(Tempo, 3))) } }`,
+	"machines EveryCarriesTheReading":      `EveryCarriesTheReading(gaps []int) { let c = testing.NewVirtualClock(0) with context { Scheduler: c, time.Clock: c } { let start = time.Clock.Now() let mut trace = []Timed[Pulse]{} let mut at = 0s for g in gaps { at = at + time.Times(1ms, ((g % 20) + 20) % 20) trace = trace.Append(Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}}) } let o = RunTimed(Start(Metronome, start), trace, at + time.Times(Tempo, 3)) catch { case Rejected: return false } let b = LastState(o) b.Wrong == 0 && b.Count >= 3 && b.Opened.Equal(start.Add(at + time.Times(Tempo, 3))) } }`,
 	"machines UntimedRunsAsRun":            `UntimedRunsAsRun(signals []int, gaps []int) { let mut trace = []Timed[int]{} let mut at = 0s for i, e in signals { if i < len(gaps) { at = at + duration(int64(gaps[i] % 1000)) } trace = trace.Append(Timed[int]{At: at, Signal: e}) } let c = testing.NewVirtualClock(0) let timed = with context { Scheduler: c, time.Clock: c } { timedTally(trace, at) } from(0, signals, 0, []int{}) == timed }`,
 	"machines StayAndTellKeepTheTimer":     `StayAndTellKeepTheTimer(pokes int) { let k = ((pokes % 10) + 10) % 10 let (stayed, quiet) = rung(1, pokes) let (told, outs) = rung(3, pokes) stayed == k && len(quiet) == 0 && told == k && outs == count(k) }`,
 	"machines EnterAndEmitRestartTheTimer": `EnterAndEmitRestartTheTimer(pokes int) { let k = ((pokes % 10) + 10) % 10 let want = if k > 0 { k + 1 } else { 0 } let (entered, _) = rung(0, pokes) let (emitted, outs) = rung(2, pokes) entered == want && emitted == want && outs == count(want) }`,

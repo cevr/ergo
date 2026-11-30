@@ -104,7 +104,13 @@ func TestRecordLiteralNamesEveryField(t *testing.T) {
 		for _, f := range fields {
 			vals = append(vals, f.val)
 		}
-		run("\tlet _ = T{"+strings.Join(vals, ", ")+"}", "")
+		// A positional literal mirrors the pattern: only a record of one
+		// field omits the key (types.md, Structs 2).
+		positional := ""
+		if n > 1 {
+			positional = "S108 a record literal names its fields, T{F: v}"
+		}
+		run("\tlet _ = T{"+strings.Join(vals, ", ")+"}", positional)
 		noValue := "S108 let x of type "
 		run("\tlet x T\n\tlet _ = x", noValue+"T needs a value")
 		run("\tlet x (int, T)\n\tlet _ = x", noValue+"(int, T) needs a value")

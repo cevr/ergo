@@ -104,8 +104,8 @@
       "name": "pool-case-silently-dropped",
       "origin": "wf10 LAW-UNFED (878 r5)",
       "file": "internal/selfhostcheck/agree_test.go",
-      "from": "\tfor _, d := range unusedDraws(pool) {\n\t\tif single(d.name, \"p.ergo\", d.src, d.check) {",
-      "to": "\tfor _, d := range unusedDraws(pool)[1:] {\n\t\tif single(d.name, \"p.ergo\", d.src, d.check) {",
+      "from": "\tfor _, d := range unusedDraws(unusedPool(t)) {\n\t\tout = append(out, singleDraw{",
+      "to": "\tfor _, d := range unusedDraws(unusedPool(t))[1:] {\n\t\tout = append(out, singleDraw{",
       "rule": "The agreement ratchet refuses to lose an existing unused-draw case by name, even when it has no disagreement site.",
       "killers": [
         "internal/selfhostcheck:TestCompilerCheckAgrees"

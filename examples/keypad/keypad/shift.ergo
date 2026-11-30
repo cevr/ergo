@@ -65,7 +65,7 @@ type Shifter machine[Mode, Tap] {
 	// back to Lower.
 	law SecondShiftLocksWithinTheWindow(gap int) {
 		let g = time.Times(1ms, gap%3000)
-		let o = machines.Run(Shifter{}, []Tap{ShiftTap{At: 0s}, ShiftTap{At: g}}) catch {
+		let o = machines.Run(Shifter, []Tap{ShiftTap{At: 0s}, ShiftTap{At: g}}) catch {
 		case machines.Rejected:
 			return false
 		}
