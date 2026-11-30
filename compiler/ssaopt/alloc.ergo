@@ -144,7 +144,7 @@ func occupancy(f nativeobj.Func, k int, ww int) []uint64 {
 }
 
 // intervals are each slot's first and last occupied op, and whether it
-// must stay in memory: fixed, wider than two words or than the pool, never
+// must stay in memory: fixed, wider than three words (a slice) or than the pool, never
 // occupied, or occupied at a clobbering op. A parameter or a slot the
 // prologue writes starts at op 0.
 func intervals(r Request, occ []uint64, ww int) ([]int, []int, []bool) {
@@ -183,7 +183,7 @@ func intervals(r Request, occ []uint64, ww int) ([]int, []int, []bool) {
 			}
 		}
 		let w = r.Words[s]
-		if start[s] < 0 || w < 1 || w > 2 || w > r.Pool.Len() || (s < r.Fixed.Len() && r.Fixed[s]) {
+		if start[s] < 0 || w < 1 || w > 3 || w > r.Pool.Len() || (s < r.Fixed.Len() && r.Fixed[s]) {
 			mem[s] = true
 		}
 	}
@@ -410,8 +410,8 @@ func drawnOp(kind int, i int, a int, b int, l int) nativeobj.Op {
 	nativeobj.Arith{Dst: a, Kind: nativeobj.AMul, A: a, B: b}
 }
 
-// drawnRequest is a function of nine slots (slots 1, 4 and 7 two words,
-// slot 8 three) drawn from codes, so that loops, branches, calls and more
+// drawnRequest is a function of nine slots (slots 1, 4 and 7 two words, slot 5
+// three, slot 8 four) drawn from codes, so that loops, branches, calls and more
 // live slots than the three pool registers come up; its calls clobber,
 // its AddrOf targets are fixed, slot 3 is written at entry and parameter
 // 0 asks for register 2.
@@ -425,7 +425,7 @@ func drawnRequest(codes []int) Request {
 	let f = lawFunc(ops, k)
 	let mut words = []int{}
 	for s in 0..k {
-		words = words.Append(if s == 8 { 3 } else if s%3 == 1 { 2 } else { 1 })
+		words = words.Append(if s == 8 { 4 } else if s == 5 { 3 } else if s%3 == 1 { 2 } else { 1 })
 	}
 	let mut clobber = []bool{}
 	for op in ops {
@@ -437,7 +437,7 @@ func drawnRequest(codes []int) Request {
 	}
 	let mut entry = []bool{false}.Repeat(k)
 	entry[3] = true
-	let mut hints = []uint8{Mem}.Repeat(FirstWords(words)[k-1] + 3)
+	let mut hints = []uint8{Mem}.Repeat(FirstWords(words)[k-1] + 4)
 	hints[0] = uint8(2)
 	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool}
 }
@@ -456,7 +456,7 @@ func slotIn(xs []int, s int) bool {
 // it hold pairwise different registers, all of r.Pool, and at a
 // clobbering op they are all in memory; at op 0 the parameters and the
 // entry slots hold registers different from those and from each other;
-// and a fixed slot, or one wider than two words, is in memory.
+// and a fixed slot, or one wider than three words, is in memory.
 func respects(r Request, a Alloc) bool {
 	let f = r.F
 	let k = f.Slots.Len()
@@ -482,7 +482,7 @@ func respects(r Request, a Alloc) bool {
 		}
 	}
 	for s in 0..k {
-		if (r.Fixed[s] || r.Words[s] > 2) && !InMemory(a, s, r.Words[s]) {
+		if (r.Fixed[s] || r.Words[s] > 3) && !InMemory(a, s, r.Words[s]) {
 			return false
 		}
 	}
