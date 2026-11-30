@@ -157,8 +157,11 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 //   - the Go checker's negative fixtures, each a package of one file, and
 //   - seeded programs: the unused perturbations of corpus files, the
 //     ownership-flow programs, the overlapping-borrow programs
-//     (borrowProgram), the trailing-block programs (blockProgram) and the
-//     function-literal programs (literalProgram), and
+//     (borrowProgram), the trailing-block programs (blockProgram), the
+//     function-literal programs (literalProgram) and the negative
+//     families (negFamilies: a program per rule of the Go checker that
+//     no other case asks; their disagreements are held in silentMissPath,
+//     apart from the ratchet), and
 //   - every real program of the repository (programTargets), checked as
 //     `ergo check` checks it (checkdump -program; no tables).
 //
@@ -205,6 +208,25 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	filter := os.Getenv(onlyVariable)
+	only := func(name string) bool {
+		if filter == "" {
+			return true
+		}
+		for _, p := range strings.Split(filter, ",") {
+			if strings.HasPrefix(name, p) {
+				return true
+			}
+		}
+		return false
+	}
+	kept := dirs[:0]
+	for _, d := range dirs {
+		if only(rel(d)) {
+			kept = append(kept, d)
+		}
+	}
+	dirs = kept
 	corpus := make([]*agreeCase, len(dirs))
 	eachGoPackage(dirs, func(i int, pkg *check.Package) {
 		_, ext := goKinds(pkg)
@@ -262,47 +284,17 @@ func TestCompilerCheckAgrees(t *testing.T) {
 		cases = append(cases, agreeCase{name: name, path: "main", files: []string{f}, ext: ext, foreign: foreign, want: goCheckLines(ds, []string{file}), src: src})
 		return true
 	}
-	fixtures := 0
-	for _, glob := range []string{"internal/sketch/check/testdata/fixtures/negative/*.ergo", "internal/sketch/check/testdata/v1/*.neg.ergo"} {
-		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
-		if err != nil {
-			t.Fatal(err)
+	fixtures, seeds := 0, 0
+	for _, d := range singleDraws(t, base) {
+		if !only(d.name) {
+			continue
 		}
-		for _, p := range paths {
-			src, err := os.ReadFile(p)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if single(rel(p), filepath.Base(p), string(src), check.CheckSource) {
+		if single(d.name, d.file, d.src, d.check) {
+			if d.fixture {
 				fixtures++
+			} else {
+				seeds++
 			}
-		}
-	}
-	seeds := 0
-	pool := unusedPool(t)
-	for _, d := range unusedDraws(pool) {
-		if single(d.name, "p.ergo", d.src, d.check) {
-			seeds++
-		}
-	}
-	for seed := base; seed < base+300; seed++ {
-		if single(fmt.Sprintf("flow seed %d", seed), "p.ergo", flowProgram(seed), check.CheckSource) {
-			seeds++
-		}
-	}
-	for seed := uint32(1); seed <= 60; seed++ {
-		if single(fmt.Sprintf("borrow seed %d", seed), "p.ergo", borrowProgram(seed), check.CheckSource) {
-			seeds++
-		}
-	}
-	for seed := uint32(1); seed <= 60; seed++ {
-		if single(fmt.Sprintf("block seed %d", seed), "p.ergo", blockProgram(seed), check.CheckSource) {
-			seeds++
-		}
-	}
-	for seed := uint32(1); seed <= 120; seed++ {
-		if single(fmt.Sprintf("literal seed %d", seed), "p.ergo", literalProgram(seed), check.CheckSource) {
-			seeds++
 		}
 	}
 	var manifest []string
@@ -348,8 +340,14 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	// TARGET` run at the repository root checks it: checkdump -program on
 	// the Ergo side (no tables), the Go checker's tree or folder on the Go
 	// side.
-	targets := programTargets(t)
-	progGot := programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
+	var targets []string
+	if filter == "" {
+		targets = programTargets(t)
+	}
+	progGot := map[string][]checkLine{}
+	if len(targets) > 0 {
+		progGot = programLines(t, runDump(t, ctx, bin, append([]string{"-std", stdDir(), "-threads", strconv.Itoa(checkdumpParallelThreads), "-program", repoRoot()}, targets...)...))
+	}
 	for _, tg := range targets {
 		w := goProgramLines(t, ctx, ergo, tg)
 		cases = append(cases, agreeCase{name: "program " + tg, want: w})
@@ -381,6 +379,10 @@ func TestCompilerCheckAgrees(t *testing.T) {
 				sites = append(sites, fmt.Sprintf("%s extra in %s: %s", l.Code, c.name, l))
 			}
 		}
+	}
+	sites, stale := withoutSilentMisses(t, names, sites)
+	if len(stale) > 0 {
+		t.Errorf("%d lines of %s are no longer sites: the miss is fixed, so remove each line with its fix:\n%s", len(stale), silentMissPath, strings.Join(stale, "\n"))
 	}
 	lines := siteLines(names, sites)
 	text := strings.Join(lines, "\n") + "\n"
@@ -444,6 +446,12 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	sort.Strings(gone)
 	sort.Strings(added)
 	sort.Strings(fewer)
+	if filter != "" {
+		gone = nil // a filtered run draws only its own cases
+		if write {
+			t.Fatalf("%s writes the ratchet only from a whole run; unset %s", ratchetCommand, onlyVariable)
+		}
+	}
 	if len(gone) > 0 {
 		t.Fatalf("%d cases of the ratchet are no longer drawn (resolve each, then regenerate: %s):\n%s", len(gone), ratchetCommand, strings.Join(gone, "\n"))
 	}
@@ -457,9 +465,123 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	if len(added) > 0 {
 		t.Errorf("%d sites the ratchet does not hold (diff %s against %s):\n%s", len(added), out, ratchetPath, strings.Join(added, "\n"))
 	}
-	if len(fewer) > 0 {
+	if len(fewer) > 0 && filter == "" {
 		t.Logf("%d sites of the ratchet are gone; regenerate: %s", len(fewer), ratchetCommand)
 	}
+}
+
+// onlyVariable restricts a run of TestCompilerCheckAgrees to the cases
+// whose names start with one of its comma-separated prefixes ("neg " for
+// the negative-family draws); a filtered run checks no program, drops no
+// case and writes no ratchet.
+const onlyVariable = "ERGO_AGREE_ONLY"
+
+// silentMissPath lists the sites where the Ergo-written checker accepts
+// what the Go checker rejects, or rejects it with another code, position
+// or text, found by the negative-family draws (negFamilies): one line
+// each, "YYYY-MM-DD silent miss: SITE". They are held apart from the
+// ratchet's sites, which never take them. The file only shrinks: the
+// checker lane removes a line with the fix that closes it, and a line
+// that is no longer a site fails the run.
+var silentMissPath = filepath.Join("testdata", "check_silent_miss.txt")
+
+// withoutSilentMisses is sites less the ones silentMissPath lists, and
+// the listed lines whose case this run drew and which are no longer sites.
+func withoutSilentMisses(t *testing.T, names, sites []string) ([]string, []string) {
+	t.Helper()
+	b, err := os.ReadFile(silentMissPath)
+	if err != nil {
+		t.Fatalf("silent misses: %v", err)
+	}
+	drawn := make(map[string]bool, len(names))
+	for _, n := range names {
+		drawn[n] = true
+	}
+	listed := map[string]int{}
+	lineOf := map[string]string{}
+	for _, l := range strings.Split(string(b), "\n") {
+		if l == "" || strings.HasPrefix(l, "#") {
+			continue
+		}
+		_, x, ok := strings.Cut(l, " silent miss: ")
+		if !ok {
+			t.Fatalf("%s: %q is not \"YYYY-MM-DD silent miss: SITE\"", silentMissPath, l)
+		}
+		listed[x]++
+		lineOf[x] = l
+	}
+	var kept []string
+	for _, x := range sites {
+		if listed[x] > 0 {
+			listed[x]--
+			continue
+		}
+		kept = append(kept, x)
+	}
+	var stale []string
+	for x, k := range listed {
+		if k > 0 && drawn[siteCase(x)] {
+			stale = append(stale, lineOf[x])
+		}
+	}
+	sort.Strings(stale)
+	return kept, stale
+}
+
+// siteCase is the case a site names: "CODE missing|extra in CASE: DIAG".
+func siteCase(site string) string {
+	_, rest, _ := strings.Cut(site, " in ")
+	c, _, _ := strings.Cut(rest, ": ")
+	return c
+}
+
+// singleDraw is a source the agreement checks as a package of one file:
+// a negative fixture of the Go checker or a seeded program.
+type singleDraw struct {
+	name, file, src string
+	check           func(string) (*check.Package, []check.Diagnostic)
+	fixture         bool
+}
+
+// singleDraws is every single-file case of TestCompilerCheckAgrees, in
+// its order: the Go checker's negative fixtures, the unused perturbations,
+// the flow seeds from base, the borrow, block and literal seeds and the
+// negative families (negFamilies). TestNegativeTemplatesReached counts
+// the same list.
+func singleDraws(t *testing.T, base uint32) []singleDraw {
+	t.Helper()
+	var out []singleDraw
+	for _, glob := range []string{"internal/sketch/check/testdata/fixtures/negative/*.ergo", "internal/sketch/check/testdata/v1/*.neg.ergo"} {
+		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range paths {
+			src, err := os.ReadFile(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, singleDraw{name: rel(p), file: filepath.Base(p), src: string(src), check: check.CheckSource, fixture: true})
+		}
+	}
+	for _, d := range unusedDraws(unusedPool(t)) {
+		out = append(out, singleDraw{name: d.name, file: "p.ergo", src: d.src, check: d.check})
+	}
+	seeded := func(kind string, from, n uint32, gen func(uint32) string) {
+		for seed := from; seed < from+n; seed++ {
+			out = append(out, singleDraw{name: fmt.Sprintf("%s seed %d", kind, seed), file: "p.ergo", src: gen(seed), check: check.CheckSource})
+		}
+	}
+	seeded("flow", base, 300, flowProgram)
+	seeded("borrow", 1, 60, borrowProgram)
+	seeded("block", 1, 60, blockProgram)
+	seeded("literal", 1, 120, literalProgram)
+	for _, f := range negFamilies(t) {
+		for seed := uint32(1); seed <= uint32(f.seeds()); seed++ {
+			out = append(out, singleDraw{name: fmt.Sprintf("neg %s seed %d", f.name, seed), file: "p.ergo", src: f.program(seed), check: check.CheckSource})
+		}
+	}
+	return out
 }
 
 // sourceRemoved is whether the ratchet case named n reads a path of the
