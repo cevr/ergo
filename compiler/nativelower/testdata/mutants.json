@@ -364,18 +364,6 @@
       ]
     },
     {
-      "name": "nativert-stdout-unbuffered",
-      "origin": "nativert io",
-      "file": "compiler/nativert/ergo_io.c",
-      "decl": "",
-      "from": "    if (out.direct) {\n",
-      "to": "    if (true) {\n",
-      "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
       "name": "nativelower-extern-rows-ignored",
       "origin": "nativelower extern",
       "file": "compiler/nativelower/extern.ergo",
@@ -792,18 +780,6 @@
       "from": "let hostValues = []string{\"linux\", \"amd64\"}",
       "to": "let hostValues = []string{\"darwin\", \"amd64\"}",
       "rule": "runtime.GOOS's getter (the IR head's Reads) returns the target's own value: os.Current() prints linux/amd64 on both routes. Killed by hand: all 16 tuple programs' output differs (2026-11-30).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
-      "name": "nativert-str-sub-from-start",
-      "origin": "nativert strings",
-      "file": "compiler/nativert/ergo_std.c",
-      "decl": "",
-      "from": "    __builtin_memcpy(q, p + i, (size_t)(j - i));",
-      "to": "    __builtin_memcpy(q, p, (size_t)(j - i));",
-      "rule": "s[i:j] of a string copies the bytes from i (ergo_str_sub): from 0, the tuple programs' text parts differ. Killed by hand: 9 of 16 outputs differ (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
