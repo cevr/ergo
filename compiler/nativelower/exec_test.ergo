@@ -247,6 +247,97 @@ test NativeDropsFreeEverySlice {
 	assert rep == ""
 }
 
+// lentAcrossPackages: lib.Size only reads its string (a lent parameter
+// in lib), and prog passes it a fresh one ("ab", argc 1) it does not use
+// again.
+let lentAcrossPackages = []agree.Package{
+	agree.Package{Path: "prog/lib", Text: "func Size(s string) int {\n\tif s == \"ab\" {\n\t\treturn 2\n\t}\n\t1\n}\n"},
+	agree.Package{Path: "prog", Text: "import prog/lib\n\nfunc Main(argc int) int {\n\tlet mut s = \"a\"\n\tif argc > 0 {\n\t\ts = s + \"b\"\n\t}\n\tlib.Size(s)\n}\n"},
+}
+
+func lendsAcross() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let drv = compileC("leak_driver.c", leakDriver)
+	if drv.Err != "" {
+		return drv.Err
+	}
+	let objs = packageObjects(CheckedPackages(sourcesOf(lentAcrossPackages)) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}, false) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let exe = LinkProgram(objs.Concat(drv.Objs), rt.Objs) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let got = runImage("lends", exe)
+	if got.Err != "" || got.Status != 0 || !strings.HasPrefix(got.Stdout, "live=0 ") {
+		return "native: status \(got.Status) \(got.Err) \(got.Stdout)"
+	}
+	""
+}
+
+// CallsLendAcrossPackages: a call of another package's function passes
+// each argument in the mode the callee's package planned (nativeplan
+// LendsOf over the program's packages in order): a fresh string given
+// to a parameter lib lends is dropped by its caller, so no block is live
+// once Main returns. It builds and runs a native executable: the claim is
+// about two packages' machine code and the runtime's count.
+test CallsLendAcrossPackages {
+	let rep = with onExecHost { lendsAcross() }
+	assert rep == ""
+}
+
+// concatDriver calls prog.Cat with two strings whose lengths are 2^31
+// each and whose bytes are never read: their sum, 2^32, is past what a
+// block's 32-bit payload size holds.
+let concatDriver = "#include \"ergo_rt.h\"\n\nextern ErgoStr prog_cat(const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn) __asm__(\"prog.Cat\");\n\nint main(void) {\n    const uint8_t *none = (const uint8_t *)16;\n    ErgoStr r = prog_cat(none, (int64_t)1 << 31, none, (int64_t)1 << 31);\n    return (int)(r.len & 1);\n}\n"
+
+func concatPastLimit() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let drv = compileC("concat_driver.c", concatDriver)
+	if drv.Err != "" {
+		return drv.Err
+	}
+	let pkg = Checked("prog", "prog.ergo", "func Cat(a string, b string) string {\n\ta + b\n}\n") catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let mut lowered = LowerPackage(pkg) catch {
+	case nativeplan.NotLowered as n:
+		return "nativeplan.NotLowered " + n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	bindLocalCalls(&lowered)
+	let obj = objfmt.WriteELF64(lowered) catch {
+	case objfmt.ObjError as e:
+		return "object " + e.Op + ": " + e.Reason
+	}
+	let got = runLinked("concat", obj, rtObj{Objs: rt.Objs.Concat(drv.Objs), Err: ""})
+	if got.Err != "" || got.Status != 2 || !strings.Contains(got.Stderr, "out of memory") {
+		return "native: status \(got.Status) \(got.Err) stderr \(got.Stderr)"
+	}
+	""
+}
+
+// ConcatPastThePayloadLimitDefects: a concatenation whose length is past
+// a block's payload size (2^31-1 bytes, ErgoRCHeader's 32 bits) is the
+// out-of-memory defect, never a block of the size cut to 32 bits that the
+// copy then overruns. Lengths of 2^31 each over bytes never read: the
+// claim is the size check's alone, so it needs no 2 GiB. It builds and
+// runs a native executable: the claim is about the machine code.
+test ConcatPastThePayloadLimitDefects {
+	let rep = with onExecHost { concatPastLimit() }
+	assert rep == ""
+}
+
 func sourcesOf(pkgs []agree.Package) []Source {
 	let mut out = []Source{}
 	for p in pkgs {

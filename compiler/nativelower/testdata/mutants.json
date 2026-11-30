@@ -579,6 +579,30 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-concat-size-unchecked",
+      "origin": "nativelower strings",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitConcat",
+      "from": "\tobjfmt.Jcc(a, rcBelowOrEqual, fits)\n",
+      "to": "\tobjfmt.Jmp(a, fits)\n",
+      "rule": "A concatenation longer than a block's payload size (2^31-1) is the out-of-memory defect: without the check two 2^31-byte strings get a block of the size cut to 32 bits and the copy overruns it (status 139). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativelower:ConcatPastThePayloadLimitDefects"
+      ]
+    },
+    {
+      "name": "nativelower-captures-not-marked-shared",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\tif ho >= 0 && ho < x.Args.Len() {\n",
+      "to": "\t\tif false && ho >= 0 && ho < x.Args.Len() {\n",
+      "rule": "A value handed to another worker (a task's captures, ergo_task_go's env) has every counted cell it reaches marked shared first: unmarked, the tasks' dups and drops of the captured io.Stdout box lose counts and the leak check finds a live block (6 of the 16 share programs in one run). Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
