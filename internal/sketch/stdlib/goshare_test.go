@@ -45,7 +45,7 @@ var stdGoShareCeiling = map[string]int{
 	"host":        70,  // CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
 	"library":     93,  // CAP stack (917): +12; I22: +14; hmac/totp digest keyState/number: +4
 	"language":    12,  // I22: +2; NO-PRELUDE core map/slice ops: +9
-	"computation": 47,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1
+	"computation": 46,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1; STD-FLOAT-TEXT json.appendFloat -1
 	"type":        121, // NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
 }
 
