@@ -28,9 +28,10 @@ import (
 // driver file added. A failing seed prints the run, both answers and
 // ERGO_CHILDREN_SEED to replay it.
 //
-// Mutant it kills that no other test does: conform-go-reenter-closing-stutter (the
-// conformer's re-entry of an actor whose entry already closes keeps the
-// state), and any rule of stepChildrenModel that drifts from the model's.
+// Mutant it kills that no other test does:
+// conform-go-reenter-closing-stutter (a second reentry while the first
+// exit runs keeps the state), and any rule of stepChildrenModel that
+// drifts from the model's.
 func TestChildrenConformerAgreesWithModel(t *testing.T) {
 	t.Setenv("ERGO_LAWCACHE", "off")
 	seed := int64(1)
