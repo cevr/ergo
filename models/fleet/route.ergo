@@ -1,3 +1,5 @@
+import slices
+
 // Routing (wf10 FLEET-ROUTE): any node serves any cell. An ingress on
 // every node takes a client's request for the cell c. It serves c itself
 // when the record names it, or when it can claim c (the record is absent
@@ -154,14 +156,6 @@ func setBool(xs []bool, i int, v bool) []bool {
 	out
 }
 
-func setInt(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func setMsg(xs []Msg, i int, v Msg) []Msg {
 	let mut out = []Msg{}
 	for j, x in xs {
@@ -190,9 +184,9 @@ func answered(w RouteWorld, out int) RouteWorld { RouteWorld{..w, At: -1, Wait: 
 // MaxHops forwards: then the client is refused.
 func forward(w RouteWorld, i int, o int) RouteWorld {
 	if w.Hops >= MaxHops {
-		return answered(RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}, RefusedOut)
+		return answered(RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}, RefusedOut)
 	}
-	RouteWorld{..w, Hops: w.Hops + 1, Wait: o, Cache: setInt(w.Cache, i, o), Msgs: setMsg(w.Msgs, w.Tries-1, Msg{To: o, St: OnWire})}
+	RouteWorld{..w, Hops: w.Hops + 1, Wait: o, Cache: slices.With(w.Cache, i, o), Msgs: setMsg(w.Msgs, w.Tries-1, Msg{To: o, St: OnWire})}
 }
 
 // routeNext is w after a under the fault f, or None when a is not
@@ -232,7 +226,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		if w.Owner >= 0 && w.Lease[w.Owner] {
 			return Some[RouteWorld]{Value: forward(w, i, w.Owner)}
 		}
-		let cleared = RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}
+		let cleared = RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}
 		if w.Lease[i] {
 			// It claims c (Design's read, claim and restore) and serves it.
 			return Some[RouteWorld]{Value: answered(applyAt(f, RouteWorld{..cleared, Owner: i}, i), AppliedOut)}
@@ -276,7 +270,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		}
 		// NotOwner: the request was not applied; the ingress routes it
 		// again, by a fresh read of the record.
-		Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1, Cache: setInt(w2.Cache, w.At, -1)}}
+		Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1, Cache: slices.With(w2.Cache, w.At, -1)}}
 	case Recheck as x:
 		// At the owner's lease deadline the ingress rechecks: the forward
 		// it waits on is answered "unknown", and a cached route whose
@@ -286,7 +280,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 			return None
 		}
 		if w.At == i && w.Wait >= 0 && !w.Lease[w.Wait] {
-			let w2 = RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}
+			let w2 = RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}
 			if f == ReplayFault {
 				return Some[RouteWorld]{Value: RouteWorld{..w2, Wait: -1}}
 			}
@@ -294,7 +288,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		}
 		let c = w.Cache[i]
 		if c >= 0 && !w.Lease[c] && !(w.At == i && w.Wait == c) {
-			return Some[RouteWorld]{Value: RouteWorld{..w, Cache: setInt(w.Cache, i, -1)}}
+			return Some[RouteWorld]{Value: RouteWorld{..w, Cache: slices.With(w.Cache, i, -1)}}
 		}
 		None
 	case Down as x:
@@ -309,7 +303,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		for m in w.Msgs {
 			msgs = msgs.Append(if m.To == i && (m.St == OnWire || m.St == AtOwner) { Msg{To: -1, St: 0} } else { m })
 		}
-		let w2 = RouteWorld{..w, Up: setBool(w.Up, i, false), Cache: setInt(w.Cache, i, -1), Mem: setBool(w.Mem, i, false), Msgs: msgs}
+		let w2 = RouteWorld{..w, Up: setBool(w.Up, i, false), Cache: slices.With(w.Cache, i, -1), Mem: setBool(w.Mem, i, false), Msgs: msgs}
 		if w.At == i {
 			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
 		}
