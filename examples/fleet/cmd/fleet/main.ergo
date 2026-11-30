@@ -178,6 +178,8 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			return fail("no count " + args[2])
 		}
 		try callCost(files, args[1], n)
+		return
+	}
 	if args.Len() == 3 && args[0] == "pool" {
 		try poolCase(files, args[1], args[2])
 		return
