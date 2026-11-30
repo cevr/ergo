@@ -59,6 +59,18 @@ let KIface = 17
 // the Go archive route refuses it.
 let KUnion = 18
 
+// KFloat32 and KFloat64 are IEEE binary32 and binary64, one word each (a
+// binary32 in the low 32 bits, the rest zero). Arithmetic on them is the
+// IEEE operation rounded to nearest; AXor is on their bits (a negation).
+// A JumpIf on them is an IEEE compare, false with a NaN but for CNe, so
+// CLt and CGe are not each other's negation there. Only the native code
+// generator reads them; the Go archive route refuses them. A Convert
+// from a float to an integer is Ergo's (runtime/v1 FloatToInt64): toward
+// zero, saturated at the integer's bounds, NaN 0.
+let KFloat32 = 19
+
+let KFloat64 = 20
+
 // FieldDef describes one field of a struct TypeDef.
 type FieldDef { Name string, Type int, Exported bool }
 

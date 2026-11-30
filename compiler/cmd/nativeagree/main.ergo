@@ -6,7 +6,7 @@
 // and compiler/eval's result of Main(1).
 //
 //	nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]...
-//	nativeagree link -o DIR RUNTIME.o...
+//	nativeagree link -o DIR RUNTIME.o... [-sched SCHEDULER.o...]
 //	nativeagree frames EXE REPORT
 //
 // corpus writes DIR/manifest.txt, one line per program, "NAME KIND SEED
@@ -81,12 +81,9 @@ func writeRuntime(dir string) fails os.Exit needs fs.Writes {
 	try write(dir+"/flags", strings.Join(nativert.FreestandingFlags(), "\n")+"\n")
 }
 
-// writeSchedRuntime writes, under dir, the hosted runtime a program of
-// the scope kind links with in the agreement harness only: the runtime's
-// sources but its memory routines (libc's serve), and the scheduler's
-// (nativert.Scheduler), with the flags to compile them by. The user's
-// build links in process with no libc, and refuses such a program until
-// a freestanding scheduler exists (NB-5A; LinkProgram's "scheduler").
+// writeSchedRuntime writes, under dir, the freestanding scheduler
+// (nativert.FreeScheduler) a program of the scope kind links with, in
+// process (nativelower.LinkProgram), and the flags to compile it by.
 func writeSchedRuntime(dir string) fails os.Exit needs fs.Writes {
 	fs.Writes.MkdirAll(dir) catch {
 	case fs.Denied, fs.Failed:
@@ -95,12 +92,10 @@ func writeSchedRuntime(dir string) fails os.Exit needs fs.Writes {
 	for h in nativert.Headers() {
 		try write(dir+"/"+h.Name, h.Bytes.Text())
 	}
-	for s in nativert.Freestanding().Concat(nativert.Scheduler()) {
-		if s.Name != "ergo_mem.c" {
-			try write(dir+"/"+s.Name, s.Bytes.Text())
-		}
+	for s in nativert.FreeScheduler() {
+		try write(dir+"/"+s.Name, s.Bytes.Text())
 	}
-	try write(dir+"/flags", strings.Join(nativert.HostedFlags(), "\n")+"\n")
+	try write(dir+"/flags", strings.Join(nativert.FreestandingFlags(), "\n")+"\n")
 }
 
 func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
@@ -109,8 +104,16 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	}
 	let dir = args[1]
 	let mut rt = [][]byte{}
+	let mut sched = [][]byte{}
+	let mut inSched = false
 	for p in args[2:args.Len()] {
-		rt = rt.Append(try readBytes(p))
+		if p == "-sched" {
+			inSched = true
+		} else if inSched {
+			sched = sched.Append(try readBytes(p))
+		} else {
+			rt = rt.Append(try readBytes(p))
+		}
 	}
 	let manifest = try readBytes(dir + "/manifest.txt")
 	for line in strings.Split(manifest.Text(), "\n") {
@@ -137,13 +140,8 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			}
 			objs = objs.Append(obj.Bytes())
 		}
-		let exe = nativelower.LinkProgram(objs, rt) catch {
+		let exe = nativelower.LinkProgram(objs, rt.Concat(sched)) catch {
 		case nativeplan.NotLowered as n:
-			if n.Stage == "link" && n.Kind == "scheduler" {
-				// The harness links it with the hosted scheduler (rtsched).
-				try write(dir+"/"+name+".hosted", n.Why)
-				continue
-			}
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
 		}
@@ -155,7 +153,7 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			continue
 		}
-		let lexe = nativelower.LinkProgram([][]byte{leak.Bytes()}, rt) catch {
+		let lexe = nativelower.LinkProgram([][]byte{leak.Bytes()}, rt.Concat(sched)) catch {
 		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
@@ -300,11 +298,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
 		}
 	}
-	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()) {
+	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()).Concat(agree.Floats()) {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else { agree.ContextSource(k) })
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else { agree.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}

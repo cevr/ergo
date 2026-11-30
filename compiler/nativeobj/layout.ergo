@@ -1,19 +1,23 @@
 import slices
 
-let basicKindSizes = []uint32{8, 8, 8, 1, 1, 2, 4, 8, 8, 1, 2, 4, 8, 8, 16, 24, 0, 16}
+let basicKindSizes = []uint32{8, 8, 8, 1, 1, 2, 4, 8, 8, 1, 2, 4, 8, 8, 16, 24, 0, 16, 0, 4, 8}
 
-let basicKindAligns = []uint32{8, 8, 8, 1, 1, 2, 4, 8, 8, 1, 2, 4, 8, 8, 8, 8, 1, 8}
+let basicKindAligns = []uint32{8, 8, 8, 1, 1, 2, 4, 8, 8, 1, 2, 4, 8, 8, 8, 8, 1, 8, 1, 4, 8}
 
-let basicKindSigned = []bool{true, false, false, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false}
+let basicKindSigned = []bool{true, false, false, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false, false}
 
-let basicKindIsInt = []bool{true, false, false, false, true, true, true, true, true, true, true, true, true, true, false, false, false, false}
+let basicKindIsInt = []bool{true, false, false, false, true, true, true, true, true, true, true, true, true, true, false, false, false, false, false, false, false}
 
-let basicKindExportCode = []int{2, 0, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 0, 0, 0}
+let basicKindExportCode = []int{2, 0, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 17, 0, 0, 0, 0, 0, 0}
 
 let basicKindRuntimeSym = []string{
 	"type:int", "", "", "type:bool", "type:int8", "type:int16", "type:int32", "type:int64",
 	"type:uint", "type:uint8", "type:uint16", "type:uint32", "type:uint64", "type:uintptr", "type:string", "", "", "",
+	"", "", "",
 }
+
+// KindIsFloat reports whether kind is KFloat32 or KFloat64.
+func KindIsFloat(kind int) bool { kind == KFloat32 || kind == KFloat64 }
 
 // KindIsBasic reports whether kind is a scalar or string kind handled in registers/memory directly.
 func KindIsBasic(kind int) bool {

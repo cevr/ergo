@@ -41,6 +41,9 @@ func GoArchiveLowers(p Package) fails Refused {
 		if t.Kind == KUnion {
 			return Refused{Why: "flat union \(t.Name) is native-only"}
 		}
+		if KindIsFloat(t.Kind) {
+			return Refused{Why: "a float type is native-only"}
+		}
 	}
 	for f in p.Funcs {
 		for op in f.Ops {
