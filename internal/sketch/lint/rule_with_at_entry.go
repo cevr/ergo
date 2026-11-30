@@ -29,8 +29,8 @@ import (
 var withAtEntry = &Rule{
 	Name:    "with-at-entry",
 	Code:    "L112",
-	Doc:     "A with or a named context that picks a program's implementation outside cmd/NAME/main.ergo or a file of tests and laws chooses it away from the entry; move the choice to the entry.",
-	Instead: "bind it in cmd/NAME/main.ergo, or in a test file for the tests",
+	Doc:     "A with or a named context that picks a program's implementation outside the binary's package (cmd/NAME) or a file of tests and laws chooses it away from the entry; move the choice to the entry.",
+	Instead: "bind it in the binary's package (cmd/NAME), or in a test file for the tests",
 	Default: Warning,
 	Check:   checkWithAtEntry,
 	Options: options(func() functionOptions { return functionOptions{} }, nil),
@@ -70,7 +70,7 @@ func checkWithAtEntry(p *Pass) {
 			}
 			for _, t := range w.ImplementationTypes() {
 				if check.ProgramType(t) {
-					p.ReportInstead(x.Pos(), x.Fun.End(), "this with picks a program implementation ("+t.String()+") away from the entry", "bind it in cmd/NAME/main.ergo and pass the capability down", nil)
+					p.ReportInstead(x.Pos(), x.Fun.End(), "this with picks a program implementation ("+t.String()+") away from the entry", "bind it in the binary's package (cmd/NAME) and pass the capability down", nil)
 					break
 				}
 			}
