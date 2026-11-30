@@ -36,12 +36,15 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"path"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
+	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/syntax"
 	v1 "ergo.local/prototype/runtime/v1"
 )
 
@@ -168,6 +171,62 @@ func headExitTypes() (*irHeadExit, []irHeadType) {
 	return &irHeadExit{Type: spell(t), Code: code.Name, Message: message.Name}, types
 }
 
+// headRecord records, for the head, the declaration of each Go package's
+// type t names that the program's Go text does not declare (a type of the
+// runtime or of a Go package an extern binds: a failure record, a result),
+// from the checker's resolution of it: a record as a struct of its fields
+// (each field's type spelled as the IR spells it, and recorded in turn), a
+// defined type over a basic one as that. A reader of the IR then lays the
+// record out as any of the program's own (a flat worker's
+// ergoFlat[V, path.Denied], a host failure, a result of fs.Info).
+func (b *irBuilder) headRecord(t check.Type, site syntax.Node) {
+	if b.l.ir == nil {
+		return
+	}
+	switch u := t.(type) {
+	case *check.Slice:
+		b.headRecord(u.Elem, site)
+	case *check.Pointer:
+		b.headRecord(u.Elem, site)
+	case *check.Map:
+		b.headRecord(u.Key, site)
+		b.headRecord(u.Elem, site)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			b.headRecord(e, site)
+		}
+	case *check.Named:
+		if len(u.TArgs) > 0 || len(u.TParams) > 0 {
+			for _, a := range u.TArgs {
+				b.headRecord(a, site)
+			}
+			return
+		}
+		name := b.spelling(b.fc.goType(u))
+		if !strings.Contains(name, "/") {
+			return // the program's own Go text declares it
+		}
+		h := &b.l.ir.head
+		if h.records == nil {
+			h.records = map[string]irHeadType{}
+		}
+		if _, ok := h.records[name]; ok {
+			return
+		}
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			h.records[name] = irHeadType{Name: name, Kind: "struct", Fields: []irHeadVar{}}
+			fields := []irHeadVar{}
+			for _, f := range under.Fields {
+				fields = append(fields, irHeadVar{Name: f.Name, Type: b.goType(f.Type, site)})
+			}
+			h.records[name] = irHeadType{Name: name, Kind: "struct", Fields: fields}
+		case *check.Basic:
+			h.records[name] = irHeadType{Name: name, Kind: "defined", Of: b.goType(under, site)}
+		}
+	}
+}
+
 // irHeadExtras are what the builder records for the head while it lowers:
 // the bodies keyed by their receiver type, the task's role and the entry.
 type irHeadExtras struct {
@@ -176,6 +235,9 @@ type irHeadExtras struct {
 	scope  *irHeadScope
 	entry  *irHeadEntry
 	texts  map[string][]irHeadText
+	// records are the Go package types the IR names and the Go text does
+	// not declare, by their IR spelling (headRecord).
+	records map[string]irHeadType
 }
 
 // headText records the text of the record type goType (as the Go text
@@ -303,6 +365,25 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 				}
 			}
 		}
+		declared := map[string]bool{}
+		for _, t := range h.Types {
+			declared[t.Name] = true
+		}
+		// The Go package types the file names (its bodies and locals, the
+		// head's signatures, a record added here), each declared once.
+		names := slices.Sorted(maps.Keys(extras.records))
+		for added := true; added; {
+			added = false
+			pre, _ := json.Marshal(h)
+			text := slices.Concat(f.Data, pre)
+			for _, n := range names {
+				if !declared[n] && bytes.Contains(text, []byte(n)) {
+					declared[n] = true
+					h.Types = append(h.Types, extras.records[n])
+					added = true
+				}
+			}
+		}
 		sortHead(&h)
 		data, err := json.Marshal(h)
 		if err != nil || len(f.Data) < 2 || f.Data[len(f.Data)-1] != '}' {
@@ -348,16 +429,19 @@ func headGoFile(h *irHead, src []byte) {
 	if err != nil {
 		return
 	}
+	paths := map[string]string{}
 	for _, is := range file.Imports {
 		p := strings.Trim(is.Path.Value, `"`)
 		name := path.Base(p)
 		if is.Name != nil {
 			name = is.Name.Name
 		}
+		paths[name] = p
 		if !slices.Contains(h.Imports, irHeadImport{Name: name, Path: p}) {
 			h.Imports = append(h.Imports, irHeadImport{Name: name, Path: p})
 		}
 	}
+	headQualify(file, paths)
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
@@ -383,6 +467,25 @@ func headGoFile(h *irHead, src []byte) {
 			}
 		}
 	}
+}
+
+// headQualify spells each package-qualified name of file by its package's
+// path (path.Name), as the IR's bodies and locals spell a Go package's
+// type: the Go text's import name (`ergo.Denied`) is the text's own
+// choice, and one type under two spellings is two types to a reader of
+// the IR (a flat worker's *ergoFlat[string, ergo.Denied] beside the
+// locals' ergoFlat[string, ergo.local/prototype/runtime/v1.Denied]).
+func headQualify(file *ast.File, paths map[string]string) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		if s, ok := n.(*ast.SelectorExpr); ok {
+			if id, ok := s.X.(*ast.Ident); ok {
+				if p, ok := paths[id.Name]; ok {
+					s.X = &ast.Ident{NamePos: id.NamePos, Name: p}
+				}
+			}
+		}
+		return true
+	})
 }
 
 func headType(s *ast.TypeSpec) irHeadType {

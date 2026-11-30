@@ -1,0 +1,14 @@
+import agreebaregeneric/spec
+
+// Pair has a type parameter, so its bare name is no type (types.md,
+// Generics 7).
+type Pair[T, E] { left T, fail func() fails E }
+
+// Bare writes Pair without its type argument.
+func Bare(p Pair) int { 0 }
+
+// Retired names spec's former declarations, whose replacements say
+// ergo:was.
+func Retired(s spec.OldSpec) spec.Spec { spec.OldKeep(s) }
+
+func main() {}

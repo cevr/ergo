@@ -157,7 +157,8 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 //   - the Go checker's negative fixtures, each a package of one file, and
 //   - seeded programs: the unused perturbations of corpus files, the
 //     ownership-flow programs, the overlapping-borrow programs
-//     (borrowProgram) and the trailing-block programs (blockProgram), and
+//     (borrowProgram), the trailing-block programs (blockProgram) and the
+//     function-literal programs (literalProgram), and
 //   - every real program of the repository (programTargets), checked as
 //     `ergo check` checks it (checkdump -program; no tables).
 //
@@ -296,6 +297,11 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	}
 	for seed := uint32(1); seed <= 60; seed++ {
 		if single(fmt.Sprintf("block seed %d", seed), "p.ergo", blockProgram(seed), check.CheckSource) {
+			seeds++
+		}
+	}
+	for seed := uint32(1); seed <= 120; seed++ {
+		if single(fmt.Sprintf("literal seed %d", seed), "p.ergo", literalProgram(seed), check.CheckSource) {
 			seeds++
 		}
 	}

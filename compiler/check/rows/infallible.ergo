@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/infer
 import compiler/check/store
 import compiler/syntax
 import dense
@@ -12,7 +13,12 @@ import option
 // blockLit), and x is in no left operand of a binary expression on its
 // operator spine, where what it covers to its right decides (cover.go;
 // a try wraps its operand only, so as a right operand it covers nothing).
-func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool { tryOf(k, file, x, y, false) }
+
+// tryOf is plainTry, with lits whether a written operand may be a
+// function literal: a literal is a target of its own, so what it raises
+// is not the try's (call.go funcLit).
+func tryOf(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.Node], lits bool) bool {
 	let p = k.Parsed[file]
 	let mut child = x
 	for {
@@ -53,7 +59,8 @@ func plainTry(k expr.Pkg, file int, x dense.ID[syntax.Node], y dense.ID[syntax.N
 	case option.None:
 	}
 	for i in 0..syntax.Len(c.Args) {
-		if !leafOperand(p, syntax.Item(p.Tree, c.Args, i)) {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		if !(lits && syntax.KindOf(p.Tree, a) == syntax.KFuncLit) && !leafOperand(p, a) {
 			return false
 		}
 	}
@@ -93,6 +100,86 @@ func leafOperand(p syntax.Parsed, x dense.ID[syntax.Node]) bool {
 		}
 	}
 	true
+}
+
+// litInfallible is whether `try y` at x tries a call that cannot fail
+// because its function literals bind its whole error row and raise
+// nothing (call.go funcLit; Error rows 6): the callee's row is the row
+// parameter E alone, each literal's parameter is a func(…) … fails E,
+// each other operand's parameter names no E, and each literal's trys
+// raise no failure (expr.LitRows Raised): run(func() int { 3 }) of
+// run[E](f func() int fails E) int fails E cannot fail.
+func litInfallible(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
+	let p = k.Parsed[w.file]
+	let c = syntax.CallExprOf(p.Tree, y)
+	if isSome(dense.Unpack(c.Trailing)) || !tryOf(k, w.file, x, y, true) {
+		return false
+	}
+	let sig = match sigOf(env, w, s, k, y, c.Fun) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return false
+	}
+	let ops = store.OperandsOf(s, sig)
+	let n = syntax.Len(c.Args)
+	if ops.Len() != n+3 {
+		return false
+	}
+	let row = store.OperandsOf(s, ops[ops.Len()-2])
+	if row.Len() != 1 || store.KindOfType(s, row[0]) != store.KParam {
+		return false
+	}
+	let e = row[0]
+	let mut lits = 0
+	for i in 0..n {
+		let a = syntax.Item(p.Tree, c.Args, i)
+		let pt = infer.Unmarked(s, ops[i])
+		if syntax.KindOf(p.Tree, a) != syntax.KFuncLit {
+			if mentions(s, pt, e, 0) {
+				return false
+			}
+			continue
+		}
+		if store.KindOfType(s, pt) != store.KSig {
+			return false
+		}
+		let pops = store.OperandsOf(s, pt)
+		let prow = store.OperandsOf(s, pops[pops.Len()-2])
+		if prow.Len() != 1 || prow[0] != e {
+			return false
+		}
+		let at = bind.PNodeOf(k.Ps, w.file, a)
+		if !dense.In(env.lits, at) || dense.Of(env.lits, at) < 0 {
+			return false
+		}
+		match env.litRows[dense.Of(env.lits, at)].Raised {
+		case option.Some{Value: r}:
+			if store.OperandsOf(s, r).Len() != 0 {
+				return false
+			}
+		case option.None:
+			return false
+		}
+		lits = lits + 1
+	}
+	lits > 0
+}
+
+// mentions is whether t names the type parameter e.
+func mentions(s store.Store, t dense.ID[store.TKey], e dense.ID[store.TKey], depth int) bool {
+	if t == e {
+		return true
+	}
+	if depth > 16 {
+		return true
+	}
+	for o in store.OperandsOf(s, t) {
+		if mentions(s, o, e, depth+1) {
+			return true
+		}
+	}
+	false
 }
 
 // infallibleCall is whether the call y's signature has an empty error row.
