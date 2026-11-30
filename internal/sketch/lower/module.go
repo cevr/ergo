@@ -970,6 +970,9 @@ func (l *lowerer) entry(b *strings.Builder, main *check.Func) {
 	})
 	if l.ir != nil {
 		l.ir.head.task = &irHeadTask{Type: "*" + l.taskPkg() + ".Task", Field: envTask, Poll: taskPoll}
+		if l.holdsRows() {
+			l.ir.head.scope = &irHeadScope{Type: "*" + l.rt() + ".Scope", Field: envWith}
+		}
 		l.ir.head.entry = &irHeadEntry{Func: fd.name, Env: l.env(), Fails: fd.fallible, Host: append([]string{}, provided...)}
 	}
 	b.WriteString("func main() {\n")

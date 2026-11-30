@@ -8,8 +8,9 @@ import strings
 // types, the functions' signatures and the variables, read from the
 // package's Go files; Bodies, the functions the text writes and the IR
 // has no body of (an operations adapter's forwarding methods), as IR;
-// Task, the running task's role, and Entry, the program's entry, when
-// the package holds Go's main.
+// Task, the running task's role, Scope, the role of the environment's
+// field that holds the owning with's scope, and Entry, the program's
+// entry, when the package holds Go's main.
 type Head {
 	Imports []HeadImport,
 	Types   []HeadType,
@@ -17,6 +18,7 @@ type Head {
 	Vars    []HeadVar,
 	Bodies  File,
 	Task    option.Option[HeadTask],
+	Scope   option.Option[HeadScope],
 	Entry   option.Option[HeadEntry],
 }
 
@@ -46,6 +48,12 @@ type HeadVar { Name string, Type string }
 // that holds it, and its method that polls it (an interruption point).
 type HeadTask { Type string, Field string, Poll string }
 
+// HeadScope is the role of the environment's field that holds the scope
+// of the innermost owning with in force: its type (a pointer to the
+// runtime's frame scope) and the field. A program carries it only when it
+// holds a row.
+type HeadScope { Type string, Field string }
+
 // HeadEntry is the program's entry: Go's main builds the environment Env,
 // its task in Task's field, and calls Func with it; Fails says Func
 // returns the program's failure. Host are the capabilities the host
@@ -61,7 +69,7 @@ type HeadExit { Type string, Code string, Message string }
 
 // EmptyHead is the head of a file that has none.
 func EmptyHead() Head {
-	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Entry: option.None}
+	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Scope: option.None, Entry: option.None}
 }
 
 // ReadHead is the head of the IR file text (EmptyHead when it has none).
@@ -153,6 +161,11 @@ func headOf(h jobj) Head fails Malformed {
 	if !isNull(tv) {
 		let t = try objOf(tv, "the task")
 		out.Task = option.Some[HeadTask]{Value: HeadTask{Type: strOf(field(t, "type")), Field: strOf(field(t, "field")), Poll: strOf(field(t, "poll"))}}
+	}
+	let sv = field(h, "scope")
+	if !isNull(sv) {
+		let sc = try objOf(sv, "the scope")
+		out.Scope = option.Some[HeadScope]{Value: HeadScope{Type: strOf(field(sc, "type")), Field: strOf(field(sc, "field"))}}
 	}
 	let ev = field(h, "entry")
 	if !isNull(ev) {
@@ -259,6 +272,11 @@ func WriteHead(h Head) string fails Malformed {
 		b.WriteString(",\"task\":{\"type\":" + Quote(t.Value.Type) + ",\"field\":" + Quote(t.Value.Field) + ",\"poll\":" + Quote(t.Value.Poll) + "}")
 	case option.None:
 	}
+	match h.Scope {
+	case option.Some[HeadScope] as sc:
+		b.WriteString(",\"scope\":{\"type\":" + Quote(sc.Value.Type) + ",\"field\":" + Quote(sc.Value.Field) + "}")
+	case option.None:
+	}
 	match h.Entry {
 	case option.Some[HeadEntry] as e:
 		b.WriteString(",\"entry\":{\"func\":" + Quote(e.Value.Func) + ",\"env\":" + Quote(e.Value.Env) + ",\"fails\":" + (if e.Value.Fails { "true" } else { "false" }) + ",\"host\":" + quotedList(e.Value.Host))
@@ -344,6 +362,7 @@ func headSample(k int, failing bool) string fails Malformed {
 		Vars:   []HeadVar{HeadVar{Name: "g", Type: "[]int"}},
 		Bodies: body,
 		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
+		Scope:  if k%2 == 0 { option.None } else { option.Some[HeadScope]{Value: HeadScope{Type: "*ergo.Scope", Field: "with"}} },
 		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }}} },
 	}
 	try WriteHead(h)

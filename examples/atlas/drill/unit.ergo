@@ -50,8 +50,10 @@ func tryServe(runner exec.Runner, r UnitRig, role string, args []string, out fun
 	out("\(role): exit \(res.Status) \(strings.TrimSpace(res.Stdout))\(strings.TrimSpace(res.Stderr))")
 }
 
-// UnitDrill runs one unit through `serve --control` on scripted providers: the owner asks for the unit run over RPC; its implementor edits a file with a tool, the first check fails, a second scripted round fixes it, and the second check has the owner hold atlas down, so the run stops before its verifier. A take-over while the hold is set is refused (a wake after hold-down stays down). The owner releases the hold, the daemon is cut over to its successor, and the owner's second ask resumes the run there at its verifier, on the other provider family: no check runs again, and the run hands back ready.
-func UnitDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+// UnitDrill runs one unit through `serve --control` on scripted providers: the owner asks for the unit run over RPC and the call returns at once with the handle that wakes the owner at its end; the daemon's worker runs it: its implementor edits a file with a tool, the first check fails, a second scripted round fixes it, and the second check has the owner hold atlas down, so the run stops before its verifier. A take-over while the hold is set is refused (a wake after hold-down stays down). The owner's release wakes the worker, which goes on at the verifier, on the other provider family, to ready; the daemon is cut over to its successor, and the owner's second ask there reads the run handed back: no step ran twice.
+func UnitDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, say func(line string)) fails DrillFailed {
+	// The run's workspace is under the drill's folder, which differs per run: it prints as ".".
+	let out = func(line string) { say(strings.ReplaceAll(line, r.Dir, ".")) }
 	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
 	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
 	let old = try startServe(sessions, rig, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control})
@@ -62,8 +64,10 @@ func UnitDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func
 	let url = "http://\(addr)/rpc"
 	try write(UnitDrillFiles(r, url))
 	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
+	let _ = echoUntilPrefix(old, "old", "work: unit-greet held before", out)
 	try tryServe(runner, r, "held successor", []string{"--take-over", r.Control}, out)
 	try remote(runner, steer, url, "owner", []string{"hold-release", "--note", "seen"}, out)
+	let _ = echoUntilPrefix(old, "old", "work: unit-greet handed back", out)
 	let next = try startServe(sessions, rig, "new", []string{"--take-over", r.Control})
 	let _ = echoUntil(next, "new", "waiting for the handover", out)
 	try signalDaemon(runner, "old", old, "USR1")

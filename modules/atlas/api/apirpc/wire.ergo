@@ -75,6 +75,10 @@ type NoticeAckRequest = apiapi.NoticeAckRequest
 
 type UnitRunRequest = apiapi.UnitRunRequest
 
+type PlanRunRequest = apiapi.PlanRunRequest
+
+type PlanStatusRequest = apiapi.PlanStatusRequest
+
 type LoginRequest = apiapi.LoginRequest
 
 type HoldDownRequest = apiapi.HoldDownRequest
@@ -994,6 +998,7 @@ func exactApiUnitRunStatus(v api.UnitRunStatus) fails rpc.Unrepresentable {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("sinceMs", u)
 		}
+	case api.UnitRunWorking:
 	}
 }
 
@@ -1015,6 +1020,25 @@ func exactMemoryUnitOutcome(v memory.UnitOutcome) fails rpc.Unrepresentable {
 		case rpc.Unrepresentable as u:
 			return rpc.Under("output", u)
 		}
+	}
+}
+
+func exactApiPlanRunOutput(v api.PlanRunOutput) fails rpc.Unrepresentable {
+	exactApiPlanRunStatus(v.Status) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Under("status", u)
+	}
+}
+
+func exactApiPlanRunStatus(v api.PlanRunStatus) fails rpc.Unrepresentable {
+	match v {
+	case api.PlanRunEnded:
+	case api.PlanRunHeld as x:
+		exactInt64(x.SinceMs) catch {
+		case rpc.Unrepresentable as u:
+			return rpc.Under("sinceMs", u)
+		}
+	case api.PlanRunWorking:
 	}
 }
 

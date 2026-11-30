@@ -302,6 +302,11 @@ func loadPlanStateTx(s memory.State) memory.State fails memory.StoreFailed needs
 	memory.State{..s, Plans: plans, LandLease: lease, LandToken: token}
 }
 
+func queryOpenWorkTx() memory.OpenWork fails memory.StoreFailed needs sql.Tx {
+	let s = try loadUnitStateTx(try loadPlanStateTx(memory.InitialState()))
+	memory.OpenWorkOf(s.Plans, s.UnitRuns)
+}
+
 func loadPlanScopeTx(s memory.State, plan string) memory.State fails memory.StoreFailed needs sql.Tx {
 	let (lease, token) = try queryLandLeaseTx()
 	let s1 = memory.State{..s, OwnerHold: try queryOwnerHoldTx(), LandLease: lease, LandToken: token}

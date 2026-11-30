@@ -83,6 +83,10 @@ func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 		""
 	}
 	let store = dir + "/state.db"
+	host.WriteFile(store+".keys.import", "a copy of OpenCode's database would need this path as its folder\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failExit(1, "atlas login-drill: cannot plant the copy's path")
+	}
 	let run = exec.NewHost()
 	let base = Map[string, string]{"HOME": dir, "OPENCODE_DB": dir + "/oc/opencode.db"}
 	let mut leaked = false
@@ -116,13 +120,17 @@ func runLoginDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Forei
 	case fs.NotFound, fs.Denied, fs.Failed:
 		""
 	}
-	let scratchLeft = there(host, store+".keys.import")
+	let planted = host.ReadFile(store + ".keys.import") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		""
+	}
+	let inPlace = strings.HasPrefix(planted, "a copy of OpenCode's database")
 	let spoolLeft = there(host, store+".keys.stdin")
 	out.Println("credential store mode: 0\(strconv.FormatInt(int64(info.Perm), 8))")
 	out.Println("stored key is OpenCode's opencode-go key: \(strings.Contains(kept, drillImportKey()))")
 	out.Println("another provider's entry imported: \(strings.Contains(kept, drillOtherKey()))")
 	out.Println("an output held a key: \(leaked)")
-	out.Println("OpenCode's database unchanged: \(fixtureBefore != "" && fixtureBefore == fixtureAfter); its copy left behind: \(scratchLeft); the stdin spool left behind: \(spoolLeft)")
+	out.Println("OpenCode's database unchanged: \(fixtureBefore != "" && fixtureBefore == fixtureAfter); read in place, no copy made: \(inPlace); the stdin spool left behind: \(spoolLeft)")
 }
 
 func loginDrillCommand() Command {
