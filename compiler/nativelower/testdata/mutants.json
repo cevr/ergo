@@ -520,6 +520,19 @@
       ]
     },
     {
+      "name": "nativelower-link-no-runtime-init",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "LinkProgram",
+      "from": "objfmt.RuntimeStartX64(\"main\", \"ergo_rt_init\")",
+      "to": "objfmt.DevStartX64(\"main\")",
+      "rule": "A program linked with the runtime starts through ergo_rt_init: without it the thread pointer is 0 and the first allocation traps.",
+      "killers": [
+        "compiler/nativelower:FreeSchedulerLinksAndRuns",
+        "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
+      ]
+    },
+    {
       "name": "nativelower-float-div-as-mul",
       "origin": "nativelower floats",
       "file": "compiler/nativelower/float.ergo",

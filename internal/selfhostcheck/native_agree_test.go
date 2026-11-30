@@ -883,7 +883,7 @@ func evalObserve(t *testing.T, path string) nativeObs {
 
 // hostSources are the C files the host primitives' driver is built from
 // (compiler/nativert's Makefile, HOST_SRCS and host_test.c).
-var hostSources = []string{"ergo_sys.c", "ergo_alloc.c", "ergo_rc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "host_test.c"}
+var hostSources = []string{"ergo_sys.c", "ergo_thread.c", "ergo_alloc.c", "ergo_rc.c", "ergo_io.c", "ergo_sys_fs.c", "ergo_fs.c", "ergo_os.c", "host_test.c"}
 
 // TestNativeHostPrimitivesAgreeWithGo is the law of the native host
 // primitives (compiler/nativert ergo_fs.c, ergo_os.c; HOST-EXTERNS-NATIVE):

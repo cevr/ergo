@@ -657,21 +657,8 @@ static void test_actor_isolation_and_steps(void) {
 
 #else
 
-/* Freestanding: actors stay hosted (thread-local context, setjmp; NB-5), and
-   the test supplies the process entry libc's crt1 would. */
-__asm__(
-    ".text\n"
-    ".globl _start\n"
-    "_start:\n"
-    "\txor %ebp, %ebp\n"
-    "\tmov (%rsp), %rdi\n"
-    "\tlea 8(%rsp), %rsi\n"
-    "\tand $-16, %rsp\n"
-    "\tcall main\n"
-    "\tmov %eax, %edi\n"
-    "\tmov $231, %eax\n"
-    "\tsyscall\n"
-    "\thlt\n");
+/* Freestanding: ergo_actor.c's isolated actors stay hosted (thread-local
+   context, setjmp; NB-5); free_start.c is the process entry. */
 
 #endif
 

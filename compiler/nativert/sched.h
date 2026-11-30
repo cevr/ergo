@@ -4,10 +4,10 @@
 /* The M:N fiber scheduler (NB-5A): fibers on pooled contiguous stacks,
    per-worker Chase-Lev deques with work stealing, workers that sleep on an
    eventfd, reduction counting with quantum yield and exact Limits.Steps.
-   Hosted: it links with libc (pthreads). Its protocol is the Ergo model
+   Hosted (libc, pthreads) or freestanding (ergo_os.h). Its protocol is the Ergo model
    models/sched; the ABI the lowering uses is compiler/nativeabi/sched.ergo. */
 
-#include "ergo_rt.h"
+#include "ergo_os.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,20 +27,20 @@ typedef void (*ErgoFiberFn)(void *arg);
    steps_remaining counts the reductions left in the grant; the reduction
    that takes it below zero calls the slow path. Outside a fiber it is 0
    and the slow path makes it INT64_MAX. */
-typedef struct ErgoSchedTLS {
-    int64_t steps_remaining;
-    uintptr_t stack_limit;
-    ErgoFiber *fiber;
-    ErgoWorker *worker;
-} ErgoSchedTLS;
-
-_Static_assert(sizeof(ErgoSchedTLS) == 32, "ErgoSchedTLS must be 32 bytes");
-_Static_assert(offsetof(ErgoSchedTLS, steps_remaining) == 0, "ErgoSchedTLS.steps_remaining offset");
-_Static_assert(offsetof(ErgoSchedTLS, stack_limit) == 8, "ErgoSchedTLS.stack_limit offset");
-_Static_assert(offsetof(ErgoSchedTLS, fiber) == 16, "ErgoSchedTLS.fiber offset");
-_Static_assert(offsetof(ErgoSchedTLS, worker) == 24, "ErgoSchedTLS.worker offset");
-
+/* ErgoSchedTLS is ergo_os.h's. Freestanding, it is the thread block's,
+   at %fs:8 (TPIDR_EL0 + 8 on arm64): a prologue reads %fs:8 and
+   %fs:16 there in place of the @tpoff forms (compiler/nativeabi/thread.ergo).
+   Hosted, it is the initial-exec thread-local above. */
+#if defined(ERGO_FREESTANDING)
+#define ergo_sched_tls ERGO_TB_FIELD(sched)
+#define ERGO_SCHED_TLS_PTR() (&ergo_tb()->sched)
+/* steps_remaining as an operand of an amd64 asm template. */
+#define ERGO_STEPS_OPERAND "%%fs:8"
+#else
 extern _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
+#define ERGO_SCHED_TLS_PTR() (&ergo_sched_tls)
+#define ERGO_STEPS_OPERAND "%%fs:ergo_sched_tls@tpoff"
+#endif
 
 enum {
     /* Reductions in one slice before a fiber yields. */
@@ -251,7 +251,18 @@ _Noreturn void ergo_stack_trap(void);
    library), so no address of the thread-local block outlives a yield that
    moves the fiber to another thread; the call skips the red zone. */
 static inline void ergo_step(void) {
-#if defined(__x86_64__) && defined(__linux__)
+#if defined(__x86_64__) && defined(ERGO_FREESTANDING)
+    __asm__ volatile(
+        "subq $1, " ERGO_STEPS_OPERAND "\n\t"
+        "jns 1f\n\t"
+        "leaq -128(%%rsp), %%rsp\n\t"
+        "call ergo_steps_trap\n\t"
+        "leaq 128(%%rsp), %%rsp\n"
+        "1:"
+        :
+        :
+        : "memory", "cc");
+#elif defined(__x86_64__) && defined(__linux__)
     uint64_t off;
     __asm__ volatile(
         "movq ergo_sched_tls@gottpoff(%%rip), %0\n\t"

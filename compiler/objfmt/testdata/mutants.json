@@ -562,6 +562,26 @@
       "killers": ["compiler/objfmt/debug:law:MachOCarriesTheTables"]
     },
     {
+      "name": "objfmt-runtime-start-loses-envp",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "0x4c, 0x89, 0xee, 0x4c, 0x89, 0xf2}",
+      "to": "0x4c, 0x89, 0xee, 0x48, 0x89, 0xd2}",
+      "rule": "The runtime start restores envp (r14) into rdx after ergo_rt_init clobbered it, so main gets the environment the kernel passed.",
+      "killers": ["compiler/nativelower:FreeSchedulerLinksAndRuns"]
+    },
+    {
+      "name": "objfmt-runtime-start-no-init-reloc",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/objfmt/start.ergo",
+      "decl": "startX64",
+      "from": "\tif initAt >= 0 {",
+      "to": "\tif initAt >= 0 && false {",
+      "rule": "The init call carries its relocation: without it the call jumps to the next instruction and the thread pointer is never set.",
+      "killers": ["compiler/nativelower:FreeSchedulerLinksAndRuns"]
+    },
+    {
       "name": "objfmt-amd64-float-div-as-mul",
       "origin": "objfmt floats",
       "file": "compiler/objfmt/amd64emit.ergo",
