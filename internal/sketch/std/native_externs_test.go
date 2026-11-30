@@ -14,7 +14,8 @@ import (
 // compiler/nativert's ParseRows shape) and native.laws (each one's
 // agreement law) to what std declares: every row names an extern std
 // declares, an Ergo row a function of the named package, a c row a symbol
-// compiler/nativert/ergo_std.c defines, every law a law of its package,
+// compiler/nativert's std or host files define, every law a law of its
+// package or (go:DIR.TestName) a Go test that runs a host primitive,
 // and each row has exactly one law row; so the native route never reads a
 // row that names nothing.
 func TestNativeExternRowsResolve(t *testing.T) {
@@ -41,11 +42,14 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	has := func(pkg, kind, name string) bool {
 		return regexp.MustCompile(`(?m)^` + kind + ` ` + regexp.QuoteMeta(name) + `[\[(]`).MatchString(pkgText[pkg])
 	}
-	c, err := os.ReadFile("../../../compiler/nativert/ergo_std.c")
-	if err != nil {
-		t.Fatal(err)
+	stdC := ""
+	for _, f := range nativeCFiles {
+		c, err := os.ReadFile("../../../compiler/nativert/" + f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdC += string(c)
 	}
-	stdC := string(c)
 	ergoRows, cRows := map[string]bool{}, map[string]bool{}
 	for _, r := range rowsOf(t, "native.externs") {
 		ext, f := r.f[0], r.f[1:]
@@ -58,7 +62,7 @@ func TestNativeExternRowsResolve(t *testing.T) {
 				t.Errorf("native.externs:%d: c symbol %q does not start ergo_", r.line, f[1])
 			}
 			if !regexp.MustCompile(`(?m)^\S[^;\n]* \*?` + regexp.QuoteMeta(f[1]) + `\([^;\n]*\) \{`).MatchString(stdC) {
-				t.Errorf("native.externs:%d: compiler/nativert/ergo_std.c defines no %s", r.line, f[1])
+				t.Errorf("native.externs:%d: compiler/nativert (%v) defines no %s", r.line, nativeCFiles, f[1])
 			}
 			cRows[ext] = true
 		case len(f) == 2 && f[0] != "c":
@@ -93,6 +97,15 @@ func TestNativeExternRowsResolve(t *testing.T) {
 		if len(r.f) == 3 && ergoRows[ext] {
 			t.Errorf("native.laws:%d: %s names a primitive but has an Ergo row", r.line, ext)
 		}
+		if dir, test, ok := strings.Cut(strings.TrimPrefix(r.f[1], "go:"), ".Test"); ok && strings.HasPrefix(r.f[1], "go:") {
+			// A host primitive no law can drive twice (the process's
+			// arguments, standard input) is held by a Go test of the
+			// repository that runs it beside Go's answer.
+			if len(r.f) != 3 || !goTestExists("../../../"+dir, "Test"+test) {
+				t.Errorf("native.laws:%d: %s names no Go test of the repository, or no primitive", r.line, r.f[1])
+			}
+			continue
+		}
 		pkg, law, _ := strings.Cut(r.f[1], ".")
 		if !has(pkg, "law", law) {
 			t.Errorf("native.laws:%d: package %s has no law %s", r.line, pkg, law)
@@ -111,6 +124,23 @@ func TestNativeExternRowsResolve(t *testing.T) {
 	if len(ergoRows) == 0 {
 		t.Error("native.externs has no rows")
 	}
+}
+
+// nativeCFiles are compiler/nativert's files whose symbols a c row names:
+// std's primitives and the host's.
+var nativeCFiles = []string{"ergo_std.c", "ergo_fs.c", "ergo_os.c", "ergo_io.c"}
+
+// goTestExists reports whether a _test.go file of dir declares the Go test
+// name.
+func goTestExists(dir, name string) bool {
+	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err == nil && strings.Contains(string(b), "\nfunc "+name+"(t *testing.T) {") {
+			return true
+		}
+	}
+	return false
 }
 
 type row struct {

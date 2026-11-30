@@ -27577,11 +27577,12 @@ func strings__ReplaceAll(s string, old string, repl string) string {
 
 func (h fs__Host) ReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
+	t := h
 	v, err := (h).at(env, path)
 	if err != nil {
 		return "", err
 	}
-	v_1, err_1 := fs__hostReadFile(env, v)
+	v_1, err_1 := (t).hostReadFile(env, v)
 	if err_1 != nil {
 		return "", err_1
 	}
@@ -27738,11 +27739,12 @@ func (h fs__Host) Remove(env *ergo__Env, path string) error {
 
 func (h fs__Host) Stat(env *ergo__Env, path string) (ergo.Info, error) {
 	env.task.Check()
+	t := h
 	v, err := (h).at(env, path)
 	if err != nil {
 		return *new(ergo.Info), err
 	}
-	v_1, err_1 := fs__hostStat(env, v)
+	v_1, err_1 := (t).hostStat(env, v)
 	if err_1 != nil {
 		return *new(ergo.Info), err_1
 	}
@@ -34121,7 +34123,7 @@ func (t code__Tables) contractsIn(path string) []code__Contract {
 	return []code__Contract{}
 }
 
-func fs__hostReadFile(env *ergo__Env, path string) (string, error) {
+func (_p fs__Host) hostReadFile(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
 	var text string
 	var e int
@@ -34136,11 +34138,25 @@ func fs__hostReadFile(env *ergo__Env, path string) (string, error) {
 		}{part, part_1}
 	}()
 	text, e = v.F0, v.F1
-	err := fs__errnoFails(path, e)
+	var v_1 string
+	var err error
+	_ = err
+	{
+		err_1 := fs__errnoFails(path, e)
+		if err_1 != nil {
+			err = err_1
+			goto fail
+		}
+		v_1 = text
+	}
+	goto past
+fail:
 	if err != nil {
 		return "", err
 	}
-	return text, nil
+past:
+	;
+	return v_1, nil
 }
 
 func (h fs__Host) at(env *ergo__Env, path string) (string, error) {
@@ -34148,7 +34164,7 @@ func (h fs__Host) at(env *ergo__Env, path string) (string, error) {
 	if h.root == "" {
 		return path, nil
 	}
-	v, err := fs__confine(env, h.root, path)
+	v, err := (h).confine(env, path)
 	if err != nil {
 		return "", err
 	}
@@ -34279,14 +34295,14 @@ func (h fs__Host) atLast(env *ergo__Env, path string) (string, error) {
 	if h.root == "" {
 		return path, nil
 	}
-	v, err := fs__confineLast(env, h.root, path)
+	v, err := (h).confineLast(env, path)
 	if err != nil {
 		return "", err
 	}
 	return v, nil
 }
 
-func fs__hostStat(env *ergo__Env, path string) (ergo.Info, error) {
+func (_p fs__Host) hostStat(env *ergo__Env, path string) (ergo.Info, error) {
 	env.task.Check()
 	var size int
 	var mode int
@@ -34308,11 +34324,10 @@ func fs__hostStat(env *ergo__Env, path string) (ergo.Info, error) {
 		}{part, part_1, part_2, part_3, part_4}
 	}()
 	size, mode, _, _, e = v.F0, v.F1, v.F2, v.F3, v.F4
-	err := fs__errnoFails(path, e)
+	v_1, err := fs__statOf(path, size, mode, e)
 	if err != nil {
 		return *new(ergo.Info), err
 	}
-	v_1 := fs__infoOf(path, size, mode)
 	return v_1, nil
 }
 
@@ -36041,7 +36056,7 @@ func fs__errnoFails(path string, e int) error {
 	return nil
 }
 
-func fs__confine(env *ergo__Env, root string, path string) (string, error) {
+func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
 	var p string
 	var ok bool
@@ -36049,17 +36064,18 @@ func fs__confine(env *ergo__Env, root string, path string) (string, error) {
 		F0 string
 		F1 bool
 	} {
-		part, part_1 := ergo.FSHostConfine(root, path)
+		part, part_1 := ergo.FSHostConfine(h.root, path)
 		return struct {
 			F0 string
 			F1 bool
 		}{part, part_1}
 	}()
 	p, ok = v.F0, v.F1
-	if !ok {
-		return "", ergo.Denied{Path: path}
+	v_1, err := fs__confinedOf(path, p, ok)
+	if err != nil {
+		return "", err
 	}
-	return p, nil
+	return v_1, nil
 }
 
 type fs__NoAccess struct {
@@ -36174,7 +36190,7 @@ func fs__Bits(a fs__Access) int {
 	}
 }
 
-func fs__confineLast(env *ergo__Env, root string, path string) (string, error) {
+func (h fs__Host) confineLast(env *ergo__Env, path string) (string, error) {
 	env.task.Check()
 	var p string
 	var ok bool
@@ -36182,22 +36198,27 @@ func fs__confineLast(env *ergo__Env, root string, path string) (string, error) {
 		F0 string
 		F1 bool
 	} {
-		part, part_1 := ergo.FSHostConfineLast(root, path)
+		part, part_1 := ergo.FSHostConfineLast(h.root, path)
 		return struct {
 			F0 string
 			F1 bool
 		}{part, part_1}
 	}()
 	p, ok = v.F0, v.F1
-	if !ok {
-		return "", ergo.Denied{Path: path}
+	v_1, err := fs__confinedOf(path, p, ok)
+	if err != nil {
+		return "", err
 	}
-	return p, nil
+	return v_1, nil
 }
 
-func fs__infoOf(path string, size int, mode int) ergo.Info {
+func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
+	err := fs__errnoFails(path, e)
+	if err != nil {
+		return *new(ergo.Info), err
+	}
 	v := fs__statName(path)
-	return ergo.Info{Name: v, Size: size, Dir: ((mode & int(61440)) == int(16384)), Perm: (mode & int(511))}
+	return ergo.Info{Name: v, Size: size, Dir: ((mode & int(61440)) == int(16384)), Perm: (mode & int(511))}, nil
 }
 
 type flag__Command[C any] struct {
@@ -37297,10 +37318,31 @@ func os__ErrnoText(e int) string {
 	}
 	var t string = v
 	if t == "" {
-		return ("errno " + string(strconv.AppendInt(make([]byte, 0, 20), int64(e), 10)))
+		var v_3 string
+		{
+			if e < int(0) {
+				v_4 := os__negDecimal(e)
+				v_3 = ("-" + v_4)
+				goto inl
+			} else {
+				v_5 := os__negDecimal((int(0) - e))
+				v_3 = v_5
+				goto inl
+			}
+		}
+	inl:
+		_ = 0
+		return ("errno " + v_3)
 	} else {
 		return t
 	}
+}
+
+func fs__confinedOf(path string, p string, ok bool) (string, error) {
+	if !ok {
+		return "", ergo.Denied{Path: path}
+	}
+	return p, nil
 }
 
 func fs__statName(path string) string {
@@ -38625,6 +38667,17 @@ func os__linuxErrnoText(e int) string {
 		return "operation not possible due to RF-kill"
 	default:
 		return ""
+	}
+}
+
+func os__negDecimal(n int) string {
+	var k int = (int(0) - (n % int(10)))
+	var d string = "0123456789"[k:(k + int(1))]
+	if n > int(-10) {
+		return d
+	} else {
+		v := os__negDecimal((n / int(10)))
+		return (v + d)
 	}
 }
 

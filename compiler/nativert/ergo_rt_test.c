@@ -345,6 +345,70 @@ static void test_rc_reuse_or_alloc(void) {
     ergo_rc_drop(from_null, NULL);
 }
 
+/* ---- The wide header form (NATIVE-RC-WIDE) ----
+   A block of 4 GiB + 1 is allocated, written at both ends, shared, reused
+   and freed; the allocator maps it fresh and the runtime writes only its
+   header, so the run touches three pages, not 4 GiB. 2^32-1 is the largest
+   small block; a size past the address space is NULL, never a wrapped
+   small block. */
+
+static const ErgoRCHeader *hdr_of(const void *p) {
+    return ((const ErgoRCHeader *)p) - 1;
+}
+
+static void test_rc_wide(void) {
+    const uint64_t four = (uint64_t)1 << 32;
+    ErgoAllocStats before = ergo_alloc_stats();
+
+    uint8_t *small = ergo_rc_alloc(four - 1u, TAG_LARGE, 0u);
+    CHECK(small != NULL);
+    CHECK((hdr_of(small)->flags & ERGO_RC_FLAG_WIDE) == 0u);
+    CHECK(ergo_rc_payload_size(small) == four - 1u);
+    CHECK(ergo_rc_capacity(small) <= four - 1u && four - 1u - ergo_rc_capacity(small) < 4096u);
+    small[four - 2u] = 7u;
+    ergo_rc_drop(small, NULL);
+
+    uint8_t *p = ergo_rc_alloc(four + 1u, TAG_LARGE, 0u);
+    CHECK(p != NULL);
+    CHECK(((uintptr_t)p & 15u) == 0u);
+    CHECK((hdr_of(p)->flags & ERGO_RC_FLAG_WIDE) != 0u);
+    CHECK(hdr_of(p)->payload_size == ERGO_RC_WIDE_SIZE);
+    CHECK(ergo_rc_payload_size(p) == four + 1u);
+    CHECK(ergo_rc_capacity(p) == four + 1u);
+    CHECK(ergo_rc_type_tag(p) == TAG_LARGE);
+    CHECK(p[0] == 0u && p[four] == 0u);
+    p[0] = 1u;
+    p[four] = 2u;
+    CHECK(ergo_rc_dup(p) == p);
+    CHECK(ergo_rc_count(p) == 2u);
+    CHECK(ergo_rc_share(p) == 1u);
+    ergo_rc_drop(p, NULL);
+    CHECK(ergo_rc_count(p) == 1u);
+    CHECK(p[0] == 1u && p[four] == 2u);
+
+    /* Reused in place while its capacity word holds the new size; the
+       size reads back through the small field or the word. */
+    CHECK(ergo_rc_reuse_or_alloc(p, 100u, TAG_SMALL, NULL) == p);
+    CHECK(ergo_rc_payload_size(p) == 100u);
+    CHECK(ergo_rc_capacity(p) == four + 1u);
+    CHECK(ergo_rc_reuse_or_alloc(p, 0u, TAG_SMALL, NULL) == p);
+    CHECK(ergo_rc_payload_size(p) == 0u);
+    CHECK(ergo_rc_reuse_or_alloc(p, four, TAG_MEDIUM, NULL) == p);
+    CHECK(ergo_rc_payload_size(p) == four);
+    CHECK(ergo_rc_type_tag(p) == TAG_MEDIUM);
+    CHECK((hdr_of(p)->flags & ERGO_RC_FLAG_SHARED) != 0u);
+    ergo_rc_drop(p, NULL);
+
+    ErgoAllocStats after = ergo_alloc_stats();
+    CHECK(after.live_blocks == before.live_blocks);
+    CHECK(after.mapped_bytes == before.mapped_bytes);
+
+    CHECK(ergo_rc_alloc(UINT64_MAX, TAG_LARGE, 0u) == NULL);
+    CHECK(ergo_rc_alloc((uint64_t)INT64_MAX - 31u, TAG_LARGE, 0u) == NULL);
+    CHECK(ergo_rc_alloc((uint64_t)1 << 63, TAG_LARGE, 0u) == NULL);
+    CHECK(ergo_alloc_stats().live_blocks == before.live_blocks);
+}
+
 /* ---- Scoped O(1) Bump Arena tests ---- */
 
 static void test_arena(void) {
@@ -412,6 +476,47 @@ static void test_sys(void) {
     }
     CHECK(ergo_sys_write(-1, "x", 1u) == -9);
     CHECK(ergo_write(1, (const uint8_t *)"", 0) == 0);
+}
+
+/* ---- The environment's one reader (ergo_os.h) ---- */
+
+void ergo_rt_init(int argc, char **argv, char **envp);
+const char *ergo_os_env(const char *name);
+const char *ergo_os_env_n(const uint8_t *name, int64_t n);
+
+static bool same_text(const char *a, const char *b) {
+    if (a == NULL || b == NULL) {
+        return a == b;
+    }
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* Go's syscall rules: an entry's name ends at its first '=', a name's
+   first entry wins, an empty name and an entry with no '=' are never set,
+   and nothing is set before ergo_rt_init gives an envp. */
+static void test_env(void) {
+    int argc = ergo_rt_argc();
+    char **argv = ergo_rt_argv();
+    char **envp = ergo_rt_envp();
+    ergo_rt_init(argc, argv, NULL);
+    CHECK(ergo_os_env_n((const uint8_t *)"A", 1) == NULL);
+    char *fake[] = {"A=1", "A=2", "B=x=y", "NOEQ", "=empty", "C=", NULL};
+    ergo_rt_init(argc, argv, fake);
+    CHECK(same_text(ergo_os_env("A"), "1"));
+    CHECK(same_text(ergo_os_env("B"), "x=y"));
+    CHECK(ergo_os_env("B=x") == NULL);
+    CHECK(ergo_os_env("NOEQ") == NULL);
+    CHECK(ergo_os_env("") == NULL);
+    CHECK(ergo_os_env_n((const uint8_t *)"", 0) == NULL);
+    CHECK(same_text(ergo_os_env("C"), ""));
+    CHECK(ergo_os_env_n((const uint8_t *)"A\0", 2) == NULL);
+    CHECK(same_text(ergo_os_env_n((const uint8_t *)"AB", 1), "1"));
+    CHECK(ergo_os_env("D") == NULL);
+    ergo_rt_init(argc, argv, envp);
 }
 
 enum { ALLOC_MANY = 5000 };
@@ -773,10 +878,12 @@ int main(int argc, char **argv) {
     bool verbose_layout = (argc > 1 && arg_is(argv[1], "--layout"));
     emit_and_check_layouts(verbose_layout);
     test_sys();
+    test_env();
     test_alloc();
     test_rc_dup_drop_recursive();
     test_rc_shared_and_static();
     test_rc_reuse_or_alloc();
+    test_rc_wide();
     test_arena();
     test_profile();
 #ifndef ERGO_FREESTANDING

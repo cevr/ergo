@@ -41,18 +41,19 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 // may hold. It only falls: a move lowers its class's ceiling to the count
 // it leaves.
 var stdGoShareCeiling = map[string]int{
-	"provider":    104, // NB-5A r6: +1 actor.halt (runtime/v1 ActorHalt: a supervisor stops a child without raising its reported defect); NOU-PROVIDER-ROWS: +1 queue.NewOpen; PROC-RUN-FLOOR: +1 task.StopAfter; PROCESS-RUN: +3; CAP stack (917): +2; I-FLIP: +1/-1; I22: +25; NET1: +1; PTY-REATTACH: +4; baseline sync (actor 3, log 1, prelude 1, task 4, tasks +2, testing 1, trace 2): 89 + 14 = 103
-	"host":        74,  // NB-PROFILER: +4 (profile.hostRead, hostRegionsPath, hostSample, hostWriteRegions: perf_event_open leaves); CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
-	"library":     93,  // CAP stack (917): +12; I22: +14; hmac/totp digest keyState/number: +4
+	"provider":    102, // HOST-EXTERNS-NATIVE: -2 (fs.confine, confineLast: Ergo bodies over fs.rawConfine*); NB-5A r6: +1 actor.halt (runtime/v1 ActorHalt: a supervisor stops a child without raising its reported defect); NOU-PROVIDER-ROWS: +1 queue.NewOpen; PROC-RUN-FLOOR: +1 task.StopAfter; PROCESS-RUN: +3; CAP stack (917): +2; I-FLIP: +1/-1; I22: +25; NET1: +1; PTY-REATTACH: +4; baseline sync (actor 3, log 1, prelude 1, task 4, tasks +2, testing 1, trace 2): 89 + 14 = 103
+	"host":        83,  // HOST-EXTERNS-NATIVE: -1 io.hostReadAll, +10 the Go route twins of the native host primitives (fs.raw{ReadFile,ReadDir,Stat,Lstat,Confine,ConfineLast}, io.rawReadAll, os.hostEnvEntries, rawGetwd, rawStat), each with a C body in compiler/nativert, which replace 6 library and 2 provider rows; NB-PROFILER: +4 (profile.hostRead, hostRegionsPath, hostSample, hostWriteRegions: perf_event_open leaves); CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
+	"library":     87,  // HOST-EXTERNS-NATIVE: -6 (fs.hostLstat, hostReadDir, hostReadFile, hostStat; os.hostEnviron, hostGetwd: Ergo bodies now); CAP stack (917): +12; I22: +14; hmac/totp digest keyState/number: +4
 	"language":    12,  // I22: +2; NO-PRELUDE core map/slice ops: +9
 	"computation": 46,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1; STD-FLOAT-TEXT json.appendFloat -1
+	"oracle":      9,   // HOST-EXTERNS-NATIVE: Go bindings only a law calls, the reference an Ergo body is held to (fs.go{ReadFile,ReadDir,Stat,Lstat,Confine,ConfineLast}, os.goEnviron, goGetwd, goErrnoText); no program reaches them, so they are not std binding Go
 	"type":        127, // NB-PROFILER: +6 (profile.Failed, NoCounter, NotOnThisOs, Off, Reading, Run: the values those leaves return); NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a
 // unit.
 var stdGoShareClasses = map[string]bool{
-	"provider": false, "host": false, "type": false,
+	"provider": false, "host": false, "type": false, "oracle": false,
 	"library": true, "computation": true, "language": true,
 }
 
@@ -183,7 +184,7 @@ func stdGoShareProblems(externs []string, rows map[string]stdGoShareRow, ceiling
 		needsUnit, known := stdGoShareClasses[row.class]
 		switch {
 		case !known:
-			out = append(out, fmt.Sprintf("testdata/std-go-share.txt:%d: %s has the class %q; want provider, host, library, language, computation or type", row.line, key, row.class))
+			out = append(out, fmt.Sprintf("testdata/std-go-share.txt:%d: %s has the class %q; want provider, host, oracle, library, language, computation or type", row.line, key, row.class))
 		case needsUnit && row.unit == "":
 			out = append(out, fmt.Sprintf("testdata/std-go-share.txt:%d: %s is %s and names no unit that moves it", row.line, key, row.class))
 		}

@@ -208,6 +208,10 @@ void ergo_thread_join(ErgoThread *t);
    program need not. */
 void ergo_rt_init(int argc, char **argv, char **envp);
 const char *ergo_os_env(const char *name);
+/* The environment's one reader: the value of the n-byte name by Go's
+   rules (an entry's name ends at its first '=', first entry wins, an empty
+   name is never set), or NULL; NULL before ergo_rt_init. */
+const char *ergo_os_env_n(const uint8_t *name, int64_t n);
 
 uint64_t ergo_os_mono_ns(void);
 _Noreturn void ergo_os_abort(void);

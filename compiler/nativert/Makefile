@@ -222,11 +222,14 @@ test-host: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_asan_bin
 	$(BOUND) ./host_test_asan_bin --laws
 	rm -f host_test_asan_bin
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(sort $(HOST_SRCS) $(SCHED_SRCS)) host_sched_test.c -o host_sched_test_bin
+	$(BOUND) ./host_sched_test_bin
+	rm -f host_sched_test_bin
 
 # The agreement's driver (internal/selfhostcheck TestNativeHostPrimitivesAgreeWithGo).
 host_test_bin: $(HOST_SRCS) host_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(HOST_SRCS) host_test.c -o host_test_bin
 
 clean:
-	rm -f host_test_bin host_test_asan_bin
+	rm -f host_test_bin host_test_asan_bin host_sched_test_bin
 	rm -f $(OBJS) libergort.a ergo_rt_test_bin ergo_rt_test_free_bin ergo_rt_test_asan_bin sched_test_bin sched_test_asan_bin sched_test_tsan_bin io_test_bin io_test_asan_bin io_test_tsan_bin scope_test_bin scope_test_asan_bin scope_test_tsan_bin actor_test_bin actor_test_asan_bin actor_test_tsan_bin
