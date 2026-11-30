@@ -28,3 +28,5 @@ internal/sketch/check/mapprovider.go	c.pkg.Path == stdlib.PreludePath	the prelud
 internal/sketch/check/mapprovider.go	o.Pkg.Path != stdlib.PreludePath	hashTable, the predeclared Map's provider form (types.md Maps 5, 6; CONSTRAINTS C5b)
 internal/sketch/check/mapshape.go	c.pkg.Path == stdlib.PreludePath	the prelude's own providers get no derived normal form (types.md Maps 6; CONSTRAINTS C5b)
 internal/sketch/check/mapprovider.go	o.Pkg.Path == stdlib.PreludePath	Structural and hashTable, the predeclared Map's provider forms (types.md Maps 1, 5; CONSTRAINTS C5)
+internal/sketch/check/cbind.go	importPath != h.c.pkg.Path	a C binding's header names the package it binds: the package's own path, not a std identity (57ac26a39)
+internal/sketch/check/cbind_cb.go	fn.Pkg.Path == "slices"	std slices.Clone as a scoped-safe C callback argument (0fe9a12e0); follow-up: a declared contract; dies with the Go route

@@ -410,6 +410,9 @@
       "to": "\t\t\tif false {\n",
       "rule": "An import only the deleted copies used is dropped.",
       "killers": ["compiler/lint:TableRowsFixDeletesTheExactCopy"]
-    }
+    },
+    {"name":"lint-unbuilt-variant-old-store","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"markVariantTKeyBuilt","from":"\t\t\tmarkVariantTKeyBuilt(inp, unitByPkg, uIdx, grown, uPath, imps, varKeyMap, variants, visited, vt, true, depth+1)\n","to":"\t\t\tmarkVariantTKeyBuilt(inp, unitByPkg, uIdx, td, uPath, imps, varKeyMap, variants, visited, vt, true, depth+1)\n","rule":"A union instance's variants are types of the store their substitution grew; read with the unit's own store, a fresh ID is past its pool (lintdump's index out of range on std, atlas, aws and objstore).","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]},
+    {"name":"lint-union-shape-old-store","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"CheckDuplicateShape","from":"\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(grown, uPath, v))\n","to":"\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(typed, uPath, v))\n","rule":"A union's variant keys are read in the store VariantsOf grew.","gap":"Owed: no corpus measured yet has a generic union instance at this site; not judged under the crunch.","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]},
+    {"name":"lint-unbuilt-variant-memo-fresh","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"markVariantTKeyBuilt","from":"\tif tid < unitTypeCount(inp, uIdx) {\n","to":"\tif true {\n","rule":"A fresh type ID of one grown copy of a unit's store may name another type in another copy, so only the unit's own types are memoized as visited.","gap":"Owed: not judged under the crunch; its killer would be a corpus where two copies give one ID to two types.","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]}
   ]
 }

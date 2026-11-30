@@ -1,3 +1,4 @@
+import maps
 import crc32
 import github.com/cevr/ergo/modules/atlas/memory
 import option
@@ -245,15 +246,6 @@ func sameReading(a memory.MeterReading, b memory.MeterReading) bool {
 	}
 }
 
-func lastOf(turns Map[string, int], session string) int {
-	match turns.Get(session) {
-	case option.Some[int] as n:
-		n.Value
-	case option.None:
-		0
-	}
-}
-
 func boundHolds(seed int) bool {
 	let s = memory.NewMemStore()
 	let mut text = ""
@@ -295,12 +287,12 @@ law ALineIsNumberedAgainstItsSession(seed int) {
 			case memory.MeterUnreported:
 				sameReading(r.ReRead, r.CachedInput)
 			}
-			ok = ok && r.Turn == lastOf(last, r.Session)+1 && sameReading(r.Resident, sumOf(r.CachedInput, r.UncachedInput)) && price
+			ok = ok && r.Turn == maps.GetOr(last, r.Session, 0)+1 && sameReading(r.Resident, sumOf(r.CachedInput, r.UncachedInput)) && price
 			last = last.Put(r.Session, r.Turn)
 		case memory.ToolMeterRecord as r:
-			ok = ok && r.Turn == lastOf(last, r.Session)
+			ok = ok && r.Turn == maps.GetOr(last, r.Session, 0)
 		case memory.CompactionMeterRecord as c:
-			ok = ok && c.Turn == lastOf(last, c.Session)
+			ok = ok && c.Turn == maps.GetOr(last, c.Session, 0)
 		}
 	}
 	ok && (seed%25 != 0 || boundHolds(seed))
