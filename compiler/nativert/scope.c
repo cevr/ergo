@@ -9,9 +9,6 @@
    tasks, not with the forks. The task tree is linked under each parent's
    lock, ancestor first (rt Task.mu): a stop walks it down, a finishing
    task hands its running children to its parent. */
-#define _GNU_SOURCE
-#include <stdlib.h>
-#include <string.h>
 
 #include "fiber.h"
 #include "scope.h"
@@ -108,9 +105,9 @@ static ErgoCause defects_of(ErgoCause *c) {
 }
 
 static void cause_defect(ErgoCause *c, const char *reason, uint64_t task) {
-    ErgoDefect *d = (ErgoDefect *)malloc(sizeof(ErgoDefect));
+    ErgoDefect *d = (ErgoDefect *)ergo_os_alloc(sizeof(ErgoDefect));
     if (d == NULL) {
-        abort();
+        ergo_os_abort();
     }
     atomic_fetch_add_explicit(&defect_allocs, 1u, memory_order_relaxed);
     d->next = NULL;
@@ -128,7 +125,7 @@ void ergo_cause_free(ErgoCause *c) {
     ErgoDefect *d = c->first;
     while (d != NULL) {
         ErgoDefect *n = d->next;
-        free(d);
+        ergo_os_free(d);
         d = n;
     }
     *c = (ErgoCause){0};
@@ -381,7 +378,7 @@ static void task_main(void *arg) {
 static ErgoTask *spawn(ErgoTask *p, const char *span, ErgoTaskFn fn, ErgoIndexFn ifn, void *env, uint32_t index, bool shielded, ErgoGroup *g) {
     ErgoFiber *f = ergo_fiber_create(task_main, NULL);
     if (f == NULL) {
-        abort();
+        ergo_os_abort();
     }
     ErgoTask *t = (ErgoTask *)(void *)f->ext;
     task_init(t, f);
@@ -497,9 +494,9 @@ uint32_t ergo_scope_on_exit(ErgoScope *s, uint32_t (*action)(void *env), void *e
     if (s->ended != 0u) {
         return ergo_defect("scope.OnExit: the frame that would run this exit action has returned");
     }
-    ErgoEntry *e = (ErgoEntry *)malloc(sizeof(ErgoEntry));
+    ErgoEntry *e = (ErgoEntry *)ergo_os_alloc(sizeof(ErgoEntry));
     if (e == NULL) {
-        abort();
+        ergo_os_abort();
     }
     atomic_fetch_add_explicit(&entry_allocs, 1u, memory_order_relaxed);
     e->kind = ENTRY_ACTION;
@@ -544,7 +541,7 @@ static void run_action(ErgoScope *s, ErgoEntry *e) {
     ergo_unmask();
     s->action = prev;
     cause_join(&s->exits, &c);
-    free(e);
+    ergo_os_free(e);
 }
 
 /* The entries, last first (Scope.release). */
@@ -689,10 +686,10 @@ static void group_init(GroupMem *m, uint32_t n) {
         m->g.order = m->order_stack;
     } else {
         atomic_fetch_add_explicit(&group_allocs, 1u, memory_order_relaxed);
-        m->hs = (ErgoTask **)malloc(n * sizeof(ErgoTask *));
-        m->g.order = (_Atomic int32_t *)malloc(n * sizeof(_Atomic int32_t));
+        m->hs = (ErgoTask **)ergo_os_alloc(n * sizeof(ErgoTask *));
+        m->g.order = (_Atomic int32_t *)ergo_os_alloc(n * sizeof(_Atomic int32_t));
         if (m->hs == NULL || m->g.order == NULL) {
-            abort();
+            ergo_os_abort();
         }
     }
     for (uint32_t i = 0; i < n; i++) {
@@ -703,8 +700,8 @@ static void group_init(GroupMem *m, uint32_t n) {
 
 static void group_free(GroupMem *m) {
     if (m->hs != m->hs_stack) {
-        free(m->hs);
-        free((void *)m->g.order);
+        ergo_os_free(m->hs);
+        ergo_os_free((void *)m->g.order);
     }
 }
 

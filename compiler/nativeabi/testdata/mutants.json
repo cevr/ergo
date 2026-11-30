@@ -365,6 +365,26 @@
       "to": "uint32(1)",
       "rule": "An Ask's failed step and an end before its step are two outcomes; one word for both loses the asker's failure.",
       "killers": ["compiler/nativeabi:law:ActorWordsAreDistinct"]
+    },
+    {
+      "name": "nativeabi-thread-sched-offset",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "ThreadBlockSchedOff",
+      "from": "uint32(8)",
+      "to": "uint32(16)",
+      "rule": "The scheduler's words follow the block's self pointer: a counted check at another offset decrements a word the runtime does not read.",
+      "killers": ["compiler/nativeabi:law:ThreadFormHolds"]
+    },
+    {
+      "name": "nativeabi-thread-clone-no-cleartid",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "compiler/nativeabi/thread.ergo",
+      "decl": "ThreadCloneFlags",
+      "from": "uint64(4001536)",
+      "to": "uint64(1904384)",
+      "rule": "Without CLONE_CHILD_CLEARTID the kernel never clears the tid word at a thread's end, so a join waits forever.",
+      "killers": ["compiler/nativeabi:law:ThreadFormHolds"]
     }
   ]
 }

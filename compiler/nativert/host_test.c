@@ -14,10 +14,9 @@
      getwd            stdin-all        stdin-lines
      --laws           the laws that need no Go
 
-   A text is written as its length, ':', its bytes. Until the scheduler
-   lane's ergo_rt_init is on main, this file gives ergo_rt_argc, ergo_rt_argv
-   and ergo_rt_envp from main's own, and ergo_sys_call6 over libc's
-   syscall(2): both test-only, never runtime. */
+   A text is written as its length, ':', its bytes. The arguments and
+   environment the primitives read are the ones it gives ergo_rt_init: the
+   process's own, or a mode's (has, get, environ). */
 
 #define _GNU_SOURCE
 #include <errno.h>
@@ -47,19 +46,6 @@ ErgoSlice ergo_os_env_entries(void);
 ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
-
-static int t_argc;
-static char **t_argv;
-static char **t_envp;
-
-int ergo_rt_argc(void) { return t_argc; }
-char **ergo_rt_argv(void) { return t_argv; }
-char **ergo_rt_envp(void) { return t_envp; }
-
-int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f) {
-    long r = syscall(n, a, b, c, d, e, f);
-    return r == -1 ? -(int64_t)errno : r;
-}
 
 static void put_text(ErgoStr s) {
     printf("%lld:", (long long)s.len);
@@ -189,13 +175,12 @@ static int laws(void) {
 }
 
 int main(int argc, char **argv, char **envp) {
-    t_envp = envp;
+    ergo_rt_init(argc, argv, envp);
     if (argc < 2) {
         fprintf(stderr, "host_test: no mode\n");
         return 2;
     }
-    t_argc = argc - 1;
-    t_argv = argv + 1;
+    ergo_rt_init(argc - 1, argv + 1, envp);
     const char *m = argv[1];
     if (strcmp(m, "batch") == 0) {
         return batch();
@@ -243,7 +228,7 @@ int main(int argc, char **argv, char **envp) {
             at += (int64_t)strlen((char *)raw + at) + 1;
         }
         ev[k] = NULL;
-        t_envp = rn == 0 ? ev + k : ev;
+        ergo_rt_init(ergo_rt_argc(), ergo_rt_argv(), rn == 0 ? ev + k : ev);
     }
     if (strcmp(m, "environ") == 0 && argc == 3) {
         ErgoSlice v = ergo_os_env_entries();
