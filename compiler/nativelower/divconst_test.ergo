@@ -1,0 +1,43 @@
+import compiler/nativelower/agree
+
+import exec
+import fs
+import os
+
+let divisors = []int{2, 4, 1024, 4611686018427387904, -2, -8, 3, 7, -7, 9, 200, 641, -641, 1000000007, 9223372036854775807, -9223372036854775807, 6700417}
+
+// divSource divides seeded dividends, negative and positive, small and
+// near the ends of int, by three constant divisors drawn from divisors
+// (powers of two, which the lowering divides by shifts, their negatives
+// and other divisors, which keep idiv), and mixes every quotient and
+// remainder, and whether the first remainder is zero (a branch that
+// tests the dividend's low bits, remTests), into the result.
+func divSource(k int) string {
+	let d1 = divisors[k%divisors.Len()]
+	let d2 = divisors[(k/7)%divisors.Len()]
+	let d3 = divisors[(k/49)%divisors.Len()]
+	"func divs(n int) int {\n\tlet q1 = n / \(d1)\n\tlet r1 = n % \(d1)\n\tlet q2 = n / \(d2)\n\tlet r2 = n % \(d2)\n\tlet q3 = n / \(d3)\n\tlet r3 = n % \(d3)\n\tlet e = if n % \(d1) == 0 { 1 } else { 2 }\n\tlet x = (((((q1 * 31 + r1) * 31 + q2) * 31 + r2) * 31 + q3) * 31 + r3) * 31 + e\n\tx ^ (x >> 29)\n}\n\nfunc Main(argc int) int {\n\tlet mut acc = 0\n\tlet ns = []int{0, 1, -1, 7, -7, 1023, -1025, \((k * 7919) % 1000003), -\((k * 104729) % 99991), 9223372036854775807, -9223372036854775807 - 1, 4611686018427387905, -4611686018427387903}\n\tfor n in ns {\n\t\tlet d = divs(n * argc)\n\t\tacc = acc * 31 + d\n\t}\n\tacc ^ (acc >> 8) ^ (acc >> 16) ^ (acc >> 24) ^ (acc >> 32) ^ (acc >> 40) ^ (acc >> 48) ^ (acc >> 56)\n}\n"
+}
+
+func divAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let rep = agreeInt("divs", divSource(k), "ConstantDivisionAgreesWithEval", k, rt)
+		if rep != "" {
+			return rep
+		}
+	}
+	""
+}
+
+// ConstantDivisionAgreesWithEval: a signed division or remainder by a
+// power of two, which the lowering does without idiv (emitDivPow2), and
+// a branch on such a remainder being zero (remTests), give
+// eval's quotient and remainder for dividends of either sign up to the
+// ends of int. It builds and runs a native executable: the claim is about
+// the machine code.
+test ConstantDivisionAgreesWithEval {
+	let rep = with onExecHost { divAll() }
+	assert rep == ""
+}
