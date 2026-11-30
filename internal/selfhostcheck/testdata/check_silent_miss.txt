@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 248 groups, 504 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 244 groups, 497 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
 #      6 S104 decl.go:2474 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
@@ -18,9 +18,9 @@
 #      4 S108 call.go:1479 "len takes one argument"
 #      4 S108 decl.go:1535 "%s lists %s, which lists %s again: a union that lists itself has no variants (types.md, Unions 1)"
 #      4 S108 decl.go:1914 "%s is not a type"
-#      4 S108 expr.go:1243 "an operation type is already a reference; call it on the value"
+#      4 S108 expr.go:1266 "an operation type is already a reference; call it on the value"
 #      4 S108 expr.go:701 "a Context value is made from a context: let v %s = context { … } (rows.md, Context values)"
-#      4 S108 expr.go:765 "a map literal's elements are key: value pairs"
+#      4 S108 expr.go:779 "a map literal's elements are key: value pairs"
 #      4 S108 machinelaw.go:125 "fair %s is declared twice in machine %s"
 #      4 S108 machinelaw.go:289 "the predicate of law %s must be pure, since the explorer calls it at every state: %s (types.md, Laws 13)"
 #      4 S108 operators.go:303 "division by zero"
@@ -32,9 +32,8 @@
 #      4 S109 contextvalues.go:96 "a Context value of context %s, which can fail with %s while it is built, is CTX-ROWS-2c's: with try %s builds it in a with"
 #      4 S110 decl.go:1026 "package %s is imported and not used"
 #      3 S104 decl.go:2464 "unknown %s %s"
-#      3 S104 expr.go:986 "%s has no field %s"
+#      3 S104 expr.go:1009 "%s has no field %s"
 #      3 S106 context.go:659 "%s cannot provide %s: %s (rows.md, Context 2)"
-#      3 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      3 S108 call.go:1041 "a trailing block takes no parameters, but the parameter type %s has %d; write a func literal"
 #      3 S108 call.go:1414 "%s takes no block"
 #      3 S108 call.go:286 "a trailing block is a function-literal argument, but the final parameter has type %s"
@@ -49,15 +48,15 @@
 #      3 S108 decl.go:2499 "generic type %s needs type arguments"
 #      3 S108 decl.go:2505 "Never is no error row: a function that never fails writes no fails (types.md, Never)"
 #      3 S108 embed.go:49 "embed stands only as the whole initializer of an immutable package let"
-#      3 S108 expr.go:1704 "the index %d is negative"
-#      3 S108 expr.go:1744 "the slice bounds are out of order: %d is less than %d"
-#      3 S108 expr.go:1765 "a 3-index slice of a string"
+#      3 S108 expr.go:1002 "a struct literal's key is a field name"
+#      3 S108 expr.go:1021 "field %s is set twice"
+#      3 S108 expr.go:1727 "the index %d is negative"
+#      3 S108 expr.go:1767 "the slice bounds are out of order: %d is less than %d"
+#      3 S108 expr.go:1788 "a 3-index slice of a string"
 #      3 S108 expr.go:207 "the generic function %s is only called or instantiated"
 #      3 S108 expr.go:468 "_ is not a value"
-#      3 S108 expr.go:746 "cannot write a composite literal of %s"
-#      3 S108 expr.go:779 "the key %s appears twice in this map literal"
-#      3 S108 expr.go:979 "a struct literal's key is a field name"
-#      3 S108 expr.go:998 "field %s is set twice"
+#      3 S108 expr.go:760 "cannot write a composite literal of %s"
+#      3 S108 expr.go:793 "the key %s appears twice in this map literal"
 #      3 S108 funcrewrite.go:85 "law %s is no rewrite: %s; write { lhs == rhs } for a property"
 #      3 S108 laws.go:1049 "law %s cannot run: %s (types.md, Laws 10)"
 #      3 S108 loops.go:124 "a for over a Range counts integers, not %s"
@@ -80,7 +79,7 @@
 #      2 S107 call.go:1137 "%s returns nothing, and the block's value is used: use the block as a statement, without let _ = (rows.md, Totality 3)"
 #      2 S108 arrays.go:26 "the array length %s is larger than %d; use a slice []T"
 #      2 S108 arrays.go:49 "a literal of %s lists its %d elements: %s has no zero value"
-#      2 S108 bindings.go:144 "%s is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)"
+#      2 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      2 S108 call.go:622 "the argument has type %s, which does not match %s: %s binds an error row parameter, and no error row or catch arm of this package names %s, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)"
 #      2 S108 context.go:50 "try on a context whose build cannot fail: drop the try (rows.md, With 6)"
 #      2 S108 context.go:704 "a context entry names a capability, not a row parameter"
@@ -97,13 +96,12 @@
 #      2 S108 embed.go:34 "embedded takes one type and one path pattern: embedded[string](\"help.txt\")"
 #      2 S108 entry.go:502 "the after %sof machine %s must have the type %s, or Option[machines.Every[%s]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"
 #      2 S108 exit.go:28 "the exit %sof machine %s must have the type %s, with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)"
-#      2 S108 expr.go:1386 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)"
-#      2 S108 expr.go:1401 "%s takes mut %s, and %s is not addressable"
-#      2 S108 expr.go:1609 "one index expected"
-#      2 S108 expr.go:1618 "a Map read may miss; write m.Get(k), which returns an Option"
-#      2 S108 expr.go:1628 "%s is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range"
-#      2 S108 expr.go:1636 "an index does not see through a pointer: write (*p)[i]"
-#      2 S108 expr.go:1670 "cannot index %s"
+#      2 S108 expr.go:1409 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)"
+#      2 S108 expr.go:1424 "%s takes mut %s, and %s is not addressable"
+#      2 S108 expr.go:1632 "one index expected"
+#      2 S108 expr.go:1651 "%s is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range"
+#      2 S108 expr.go:1659 "an index does not see through a pointer: write (*p)[i]"
+#      2 S108 expr.go:1693 "cannot index %s"
 #      2 S108 expr.go:177 "package %s is not a value"
 #      2 S108 expr.go:181 "a capability method is only called (types.md, Capabilities 2)"
 #      2 S108 expr.go:204 "%s leaves type parameters unwritten, which only a call infers; write every type argument, call it or write a function literal"
@@ -157,7 +155,7 @@
 #      1 S101 rows.go:172 "%s can fail with %s while it is built, which its header's fails row does not list: write fails %s in its header, or catch it in the entry (rows.md, Context 4)"
 #      1 S102 testambient.go:52 "context %s needs %s; only the test runner provides it: with it in a test, or let a law run under it (rows.md, %s)"
 #      1 S104 decl.go:2447 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)"
-#      1 S104 expr.go:1150 "the capability %s has no method %s"
+#      1 S104 expr.go:1173 "the capability %s has no method %s"
 #      1 S105 contextneeds.go:135 "context %s can fail with %s while it is built, and this with does not handle it: write with try %s (rows.md, With 6)"
 #      1 S105 handlers.go:155 "the failure %s of this expression is not handled: use try, catch or return; the catch handles the failures of %s(…), not of its argument %s(…) (rows.md, Error rows 3; Catch 5)"
 #      1 S105 handlers.go:157 "a catch handles the failures of %s(…), not of its argument %s(…); catch %s(…) first (rows.md, Catch 5)"
@@ -189,19 +187,19 @@
 #      1 S108 embed.go:76 "embed needs a source package with a build-time asset loader"
 #      1 S108 entry.go:470 "the start %sof machine %s must have the type func(…) %s: its parameters are the machine's input, and it has no type parameters and no error or capability row (runtime.md, Machines and actors 10)"
 #      1 S108 entry.go:771 "this row makes %s an error type in the tests, but the program declares a function Error on it, which the test build would lower beside the generated Error method; an error type's text comes from its fields (types.md, Methods 6)"
-#      1 S108 expr.go:1082 "missing type in composite literal; write %s%s"
-#      1 S108 expr.go:1259 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)"
+#      1 S108 expr.go:1105 "missing type in composite literal; write %s%s"
+#      1 S108 expr.go:1282 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)"
 #      1 S108 expr.go:152 "this expression has no value"
-#      1 S108 expr.go:1657 "index %d is out of bounds of %s, whose length is %d"
-#      1 S108 expr.go:1664 "index %d is out of bounds of a string of length %d"
-#      1 S108 expr.go:1742 "the slice bound %d is out of bounds of length %d"
+#      1 S108 expr.go:1680 "index %d is out of bounds of %s, whose length is %d"
+#      1 S108 expr.go:1687 "index %d is out of bounds of a string of length %d"
 #      1 S108 expr.go:175 "%s is a type, not a value"
-#      1 S108 expr.go:1771 "cannot slice %s"
+#      1 S108 expr.go:1765 "the slice bound %d is out of bounds of length %d"
+#      1 S108 expr.go:1794 "cannot slice %s"
 #      1 S108 expr.go:183 "%s is only called"
 #      1 S108 expr.go:411 "a value of type %s has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)"
 #      1 S108 expr.go:742 "a machine value has no fields"
-#      1 S108 expr.go:860 "cannot infer the type argument %s of %s: its literals take %s and %s; write %s[…] (D6)"
-#      1 S108 expr.go:877 "cannot infer the type argument %s of %s: write %s[…] (D6)"
+#      1 S108 expr.go:874 "cannot infer the type argument %s of %s: its literals take %s and %s; write %s[…] (D6)"
+#      1 S108 expr.go:891 "cannot infer the type argument %s of %s: write %s[…] (D6)"
 #      1 S108 frames.go:94 "%s needs the frame scope of a function body, and a package let, a context entry or a type declaration runs outside one; move it into a function"
 #      1 S108 implements.go:163 "method %s is declared twice: ..%s includes it"
 #      1 S108 implements.go:41 "an operation type includes another with ..%s as a member; implements is written on a type with functions (types.md, Interface assignability 1)"
@@ -235,8 +233,6 @@
 #      1 S108 rewrite.go:228 "parameter %s passes through the right side twice; a rewrite passes a value through once (linear)"
 #      1 S108 script.go:321 "a %s is made with no fields, %s{}: each operation starts with no answer, and s.Op.Answer(f) sets one (stdlib.md, Testing 9)"
 #      1 S108 shapes.go:156 "a defined type is defined over a type, not the type parameter %s (types.md, Defined types)"
-#      1 S108 stmt.go:537 "cannot assign to %s"
-#      1 S108 stmt.go:550 "return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)"
 #      1 S108 stmt.go:66 "%s is already declared in this block; choose another name (no shadowing)"
 #      1 S108 stmt.go:69 "%s is already declared in this block"
 #      1 S108 testambient.go:59 "context %s needs %s and is not embedded: %s (rows.md, %s)"
@@ -269,11 +265,11 @@
 #      4 S108 operators.go:358 "cannot compare %s with %s: a %s satisfies %s through its functions, so it is not a %s value; compare two values of one type"
 #      4 S108 operators.go:383 "a duration is not multiplied or divided by an integer; write duration(int64(%s) %s %s)"
 #      2 S104 decl.go:769 "unknown package %q: %s"
-#      2 S104 expr.go:986 "%s has no field %s"
+#      2 S104 expr.go:1009 "%s has no field %s"
 #      2 S108 call.go:1405 "Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable(\"why\") (owner q29)"
 #      2 S108 decl.go:720 "%s is a keyword; import the package under another name: %s"
-#      2 S108 expr.go:1169 "%s.%s: a method expression is not part of the language; call the method on a value"
-#      2 S108 expr.go:1690 "an index must be an integer, not %s"
+#      2 S108 expr.go:1192 "%s.%s: a method expression is not part of the language; call the method on a value"
+#      2 S108 expr.go:1713 "an index must be an integer, not %s"
 #      2 S108 join.go:126 "%s is typed %s by its value; write let mut %s %s = %s (rows.md, Totality 3)"
 #      2 S108 laws.go:973 "law %s cannot run at %s: %s%s (types.md, Laws 10)"
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
@@ -472,7 +468,7 @@
 2026-11-30 silent miss: S108 missing in neg types seed 15: p.ergo 8:19+7: S108 os.Args is not a type
 2026-11-30 silent miss: S108 missing in neg types seed 16: p.ergo 3:19+7: S108 os.Args is not a type
 
-# == S108 expr.go:1243 "an operation type is already a reference; call it on the value": 4 sites; smallest program, neg expressions seed 30:
+# == S108 expr.go:1266 "an operation type is already a reference; call it on the value": 4 sites; smallest program, neg expressions seed 30:
 #   type Sq5 { Gq5() int }
 #   func fq5(s mut Sq5) int {
 #   	s.Gq5()
@@ -500,7 +496,7 @@
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 15: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 6: p.ergo 6:10+12: S108 a Context value is made from a context: let v Context[A] = context { … } (rows.md, Context values)
 
-# == S108 expr.go:765 "a map literal's elements are key: value pairs": 4 sites; smallest program, neg expressions seed 15:
+# == S108 expr.go:779 "a map literal's elements are key: value pairs": 4 sites; smallest program, neg expressions seed 15:
 #   func fq4() Map[string, int] {
 #   	Map[string, int]{1}
 #   }
@@ -680,7 +676,7 @@
 2026-11-30 silent miss: S104 missing in neg machines seed 15: p.ergo 9:17+4: S104 unknown function nope
 2026-11-30 silent miss: S104 missing in neg machines seed 7: p.ergo 9:17+4: S104 unknown function nope
 
-# == S104 expr.go:986 "%s has no field %s": 3 sites; smallest program, neg methods seed 1:
+# == S104 expr.go:1009 "%s has no field %s": 3 sites; smallest program, neg methods seed 1:
 #   type Ints []int
 #   func f(xs Ints) {
 #   	_ = xs.Append(1)
@@ -704,16 +700,6 @@
 2026-11-30 silent miss: S106 missing in neg contextvalues seed 12: p.ergo 15:15+9: S106 Box cannot provide A: Box does not declare that it implements A: write implements A after Box's body (types.md, Interface assignability 1) (rows.md, Context 2)
 2026-11-30 silent miss: S106 missing in neg contextvalues seed 4: p.ergo 6:15+9: S106 Box cannot provide A: Box does not declare that it implements A: write implements A after Box's body (types.md, Interface assignability 1) (rows.md, Context 2)
 2026-11-30 silent miss: S106 missing in neg contextvalues seed 9: p.ergo 10:34+6: S106 Conn cannot provide A: Conn does not declare that it implements A: write implements A after Conn's body (types.md, Interface assignability 1) (rows.md, Context 2)
-
-# == S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s": 3 sites; smallest program, neg statements seed 11:
-#   func fq7() {
-#   	[]int{1, 2}[0] = 3
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg maps seed 4: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
-2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
-2026-11-30 silent miss: S108 missing in neg statements seed 11: p.ergo 2:2+14: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal
 
 # == S108 call.go:1041 "a trailing block takes no parameters, but the parameter type %s has %d; write a func literal": 3 sites; smallest program, neg calls seed 10:
 #   func gq3(h func(n int) int) int { h(1) }
@@ -865,7 +851,29 @@
 2026-11-30 silent miss: S108 missing in neg embeds seed 6: p.ergo 6:2+27: S108 embed stands only as the whole initializer of an immutable package let
 2026-11-30 silent miss: S108 missing in neg embeds seed 7: p.ergo 4:2+27: S108 embed stands only as the whole initializer of an immutable package let
 
-# == S108 expr.go:1704 "the index %d is negative": 3 sites; smallest program, neg expressions seed 27:
+# == S108 expr.go:1002 "a struct literal's key is a field name": 3 sites; smallest program, neg expressions seed 12:
+#   type Pq0 { A int }
+#   func fq0() Pq0 {
+#   	Pq0{1: 2}
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg expressions seed 12: p.ergo 3:6+1: S108 a struct literal's key is a field name
+2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 3:6+1: S108 a struct literal's key is a field name
+2026-11-30 silent miss: S108 missing in neg expressions seed 53: p.ergo 7:7+1: S108 a struct literal's key is a field name
+
+# == S108 expr.go:1021 "field %s is set twice": 3 sites; smallest program, neg expressions seed 13:
+#   type Pq5 { A int }
+#   func fq5() Pq5 {
+#   	Pq5{A: 1, A: 2}
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg expressions seed 13: p.ergo 3:12+1: S108 field A is set twice
+2026-11-30 silent miss: S108 missing in neg expressions seed 46: p.ergo 3:12+1: S108 field A is set twice
+2026-11-30 silent miss: S108 missing in neg expressions seed 47: p.ergo 3:12+1: S108 field A is set twice
+
+# == S108 expr.go:1727 "the index %d is negative": 3 sites; smallest program, neg expressions seed 27:
 #   func fq7(xs []int) int {
 #   	xs[-1]
 #   }
@@ -875,7 +883,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 2:5+2: S108 the index -1 is negative
 2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 6:5+2: S108 the index -1 is negative
 
-# == S108 expr.go:1744 "the slice bounds are out of order: %d is less than %d": 3 sites; smallest program, neg expressions seed 35:
+# == S108 expr.go:1767 "the slice bounds are out of order: %d is less than %d": 3 sites; smallest program, neg expressions seed 35:
 #   func fq1() string {
 #   	"abc"[2:1]
 #   }
@@ -885,7 +893,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 6:10+1: S108 the slice bounds are out of order: 1 is less than 2
 2026-11-30 silent miss: S108 missing in neg expressions seed 52: p.ergo 2:10+1: S108 the slice bounds are out of order: 1 is less than 2
 
-# == S108 expr.go:1765 "a 3-index slice of a string": 3 sites; smallest program, neg expressions seed 36:
+# == S108 expr.go:1788 "a 3-index slice of a string": 3 sites; smallest program, neg expressions seed 36:
 #   func fq5() string {
 #   	"abc"[1:2:3]
 #   }
@@ -917,7 +925,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 7:2+1: S108 _ is not a value
 2026-11-30 silent miss: S108 missing in neg expressions seed 53: p.ergo 2:2+1: S108 _ is not a value
 
-# == S108 expr.go:746 "cannot write a composite literal of %s": 3 sites; smallest program, neg expressions seed 19:
+# == S108 expr.go:760 "cannot write a composite literal of %s": 3 sites; smallest program, neg expressions seed 19:
 #   func fq7() int {
 #   	let b = int{}
 #   	0
@@ -928,7 +936,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 20: p.ergo 2:10+3: S108 cannot write a composite literal of E
 2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 6:10+5: S108 cannot write a composite literal of int
 
-# == S108 expr.go:779 "the key %s appears twice in this map literal": 3 sites; smallest program, neg expressions seed 14:
+# == S108 expr.go:793 "the key %s appears twice in this map literal": 3 sites; smallest program, neg expressions seed 14:
 #   func fq5() Map[string, int] {
 #   	Map[string, int]{"a": 1, "a": 2}
 #   }
@@ -937,28 +945,6 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 14: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
 2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
 2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
-
-# == S108 expr.go:979 "a struct literal's key is a field name": 3 sites; smallest program, neg expressions seed 12:
-#   type Pq0 { A int }
-#   func fq0() Pq0 {
-#   	Pq0{1: 2}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 12: p.ergo 3:6+1: S108 a struct literal's key is a field name
-2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 3:6+1: S108 a struct literal's key is a field name
-2026-11-30 silent miss: S108 missing in neg expressions seed 53: p.ergo 7:7+1: S108 a struct literal's key is a field name
-
-# == S108 expr.go:998 "field %s is set twice": 3 sites; smallest program, neg expressions seed 13:
-#   type Pq5 { A int }
-#   func fq5() Pq5 {
-#   	Pq5{A: 1, A: 2}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 13: p.ergo 3:12+1: S108 field A is set twice
-2026-11-30 silent miss: S108 missing in neg expressions seed 46: p.ergo 3:12+1: S108 field A is set twice
-2026-11-30 silent miss: S108 missing in neg expressions seed 47: p.ergo 3:12+1: S108 field A is set twice
 
 # == S108 funcrewrite.go:85 "law %s is no rewrite: %s; write { lhs == rhs } for a property": 3 sites; smallest program, neg lawruns seed 2:
 #   import go strings
@@ -1237,17 +1223,20 @@
 2026-11-30 silent miss: S108 missing in neg typing seed 19: p.ergo 5:2+6: S108 a literal of [2]U lists its 2 elements: U has no zero value
 2026-11-30 silent miss: S108 missing in neg typing seed 3: p.ergo 5:2+6: S108 a literal of [2]U lists its 2 elements: U has no zero value
 
-# == S108 bindings.go:144 "%s is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)": 2 sites; smallest program, neg scopes seed 3:
-#   func fq4() needs Console {
-#   	if true {
-#   		let Console = 1
-#   		let _ = Console
-#   	}
+# == S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s": 2 sites; smallest program, neg maps seed 4:
+#   type Hq1 {} implements Hashing[int]
+#   func Hash(p Hq1, k int) uint64 { hash(k) }
+#   func Equal(p Hq1, a int, b int) bool { a == b }
+#   func gq1() Map[int, int, Hq1] { Map[int, int, Hq1]{} }
+#   func fq1() int {
+#   	let mut m = Map[int, int, Hq1]{}
+#   	gq1()[1] = 2
+#   	0
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg scopes seed 3: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
-2026-11-30 silent miss: S108 missing in neg scopes seed 5: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg maps seed 4: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
+2026-11-30 silent miss: S108 missing in neg maps seed 6: p.ergo 7:2+8: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a call's result
 
 # == S108 call.go:622 "the argument has type %s, which does not match %s: %s binds an error row parameter, and no error row or catch arm of this package names %s, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)": 2 sites; smallest program, neg calls seed 7:
 #   func gq2[F](f F) int fails F { 1 }
@@ -1426,7 +1415,7 @@
 2026-11-30 silent miss: S108 missing in neg machines seed 17: p.ergo 17:11+4: S108 the exit tq12 of machine Mq12 must have the type func(Sq12) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
 2026-11-30 silent miss: S108 missing in neg machines seed 4: p.ergo 10:11+3: S108 the exit tq1 of machine Mq1 must have the type func(Sq1) Option[func() needs R], with no error or capability row of its own and no error row in the action: R is the action's capability row, charged to the machine (runtime.md, Machines and actors 12a)
 
-# == S108 expr.go:1386 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)": 2 sites; smallest program, neg methods seed 3:
+# == S108 expr.go:1409 "a method value of %s %s; write the closure func(…) { %s.%s(…) } (types.md, Methods 2)": 2 sites; smallest program, neg methods seed 3:
 #   type Box { N int }
 #   func Pick[T](b Box, x T) T { x }
 #   func f(b Box) {
@@ -1438,7 +1427,7 @@
 2026-11-30 silent miss: S108 missing in neg methods seed 3: p.ergo 4:12+4: S108 a method value of Pick leaves its type parameter T unbound; write the closure func(…) { b.Pick(…) } (types.md, Methods 2)
 2026-11-30 silent miss: S108 missing in neg methods seed 5: p.ergo 4:12+4: S108 a method value of Pick leaves its type parameter T unbound; write the closure func(…) { b.Pick(…) } (types.md, Methods 2)
 
-# == S108 expr.go:1401 "%s takes mut %s, and %s is not addressable": 2 sites; smallest program, neg expressions seed 31:
+# == S108 expr.go:1424 "%s takes mut %s, and %s is not addressable": 2 sites; smallest program, neg expressions seed 31:
 #   type Pq4 { A int }
 #   func Gq4(p mut Pq4) int { p.A }
 #   func mq4k() Pq4 { Pq4{A: 1} }
@@ -1450,7 +1439,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 31: p.ergo 5:2+6: S108 Gq4 takes mut Pq4, and this expression is not addressable
 2026-11-30 silent miss: S108 missing in neg expressions seed 50: p.ergo 5:2+6: S108 Gq1 takes mut Pq1, and this expression is not addressable
 
-# == S108 expr.go:1609 "one index expected": 2 sites; smallest program, neg expressions seed 32:
+# == S108 expr.go:1632 "one index expected": 2 sites; smallest program, neg expressions seed 32:
 #   func fq8(m Map[string, int]) int {
 #   	m[1, 2]
 #   }
@@ -1459,16 +1448,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 32: p.ergo 2:2+7: S108 one index expected
 2026-11-30 silent miss: S108 missing in neg expressions seed 52: p.ergo 6:2+7: S108 one index expected
 
-# == S108 expr.go:1618 "a Map read may miss; write m.Get(k), which returns an Option": 2 sites; smallest program, neg expressions seed 21:
-#   func fq0(m Map[string, int]) int {
-#   	m["a"]
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 21: p.ergo 2:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
-2026-11-30 silent miss: S108 missing in neg expressions seed 42: p.ergo 6:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
-
-# == S108 expr.go:1628 "%s is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range": 2 sites; smallest program, neg expressions seed 22:
+# == S108 expr.go:1651 "%s is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range": 2 sites; smallest program, neg expressions seed 22:
 #   func fq4(xs []int) []int {
 #   	xs[1..2]
 #   }
@@ -1477,7 +1457,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 22: p.ergo 2:5+4: S108 []int is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range
 2026-11-30 silent miss: S108 missing in neg expressions seed 51: p.ergo 6:5+4: S108 []int is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range
 
-# == S108 expr.go:1636 "an index does not see through a pointer: write (*p)[i]": 2 sites; smallest program, neg expressions seed 33:
+# == S108 expr.go:1659 "an index does not see through a pointer: write (*p)[i]": 2 sites; smallest program, neg expressions seed 33:
 #   func fq1(p mut []int) int {
 #   	p[0]
 #   }
@@ -1486,7 +1466,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 33: p.ergo 2:2+4: S108 an index does not see through a pointer: write (*p)[i]
 2026-11-30 silent miss: S108 missing in neg expressions seed 50: p.ergo 9:2+4: S108 an index does not see through a pointer: write (*p)[i]
 
-# == S108 expr.go:1670 "cannot index %s": 2 sites; smallest program, neg expressions seed 25:
+# == S108 expr.go:1693 "cannot index %s": 2 sites; smallest program, neg expressions seed 25:
 #   func fq5(b bool) int {
 #   	b[0]
 #   }
@@ -2221,7 +2201,7 @@
 #   
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/use: use.neg.ergo 30:26+5: S104 lib.U is not an error type: a union of another package names a row only when each variant is an error type there, and lib.X is not (types.md, Error types 4)
 
-# == S104 expr.go:1150 "the capability %s has no method %s": 1 sites; smallest program, neg expressions seed 28:
+# == S104 expr.go:1173 "the capability %s has no method %s": 1 sites; smallest program, neg expressions seed 28:
 #   func fq8() needs Console {
 #   	Console.Nope("x")
 #   }
@@ -2581,7 +2561,7 @@
 #   }
 2026-11-30 silent miss: S108 missing in neg lawruns seed 1: p.ergo 10:27+4: S108 this row makes Bang an error type in the tests, but the program declares a function Error on it, which the test build would lower beside the generated Error method; an error type's text comes from its fields (types.md, Methods 6)
 
-# == S108 expr.go:1082 "missing type in composite literal; write %s%s": 1 sites; smallest program, neg types seed 3:
+# == S108 expr.go:1105 "missing type in composite literal; write %s%s": 1 sites; smallest program, neg types seed 3:
 #   type Wq4[T] { value T }
 #   type Sq4 { h int }
 #   let vq4 = Wq4[Sq4]{value: {h: 1}}
@@ -2589,7 +2569,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg types seed 3: p.ergo 3:27+6: S108 missing type in composite literal; write Sq4{h: 1}
 
-# == S108 expr.go:1259 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)": 1 sites; smallest program, neg types seed 6:
+# == S108 expr.go:1282 "%s is a mut operation, which writes its receiver, and %s is a read %s; write %s mut %s where it is declared (types.md, Generics 2)": 1 sites; smallest program, neg types seed 6:
 #   type Cq1 { mut Bq1() int }
 #   type Tq1 { n int } implements Cq1
 #   func Bq1(t mut Tq1) int { t.n }
@@ -2608,7 +2588,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 1: p.ergo 3:10+5: S108 this expression has no value
 
-# == S108 expr.go:1657 "index %d is out of bounds of %s, whose length is %d": 1 sites; smallest program, neg expressions seed 23:
+# == S108 expr.go:1680 "index %d is out of bounds of %s, whose length is %d": 1 sites; smallest program, neg expressions seed 23:
 #   func fq0() int {
 #   	let xs = [3]int{1, 2, 3}
 #   	xs[5]
@@ -2617,21 +2597,13 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 23: p.ergo 3:5+1: S108 index 5 is out of bounds of [3]int, whose length is 3
 
-# == S108 expr.go:1664 "index %d is out of bounds of a string of length %d": 1 sites; smallest program, neg expressions seed 24:
+# == S108 expr.go:1687 "index %d is out of bounds of a string of length %d": 1 sites; smallest program, neg expressions seed 24:
 #   func fq5() byte {
 #   	"abc"[7]
 #   }
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 24: p.ergo 2:8+1: S108 index 7 is out of bounds of a string of length 3
-
-# == S108 expr.go:1742 "the slice bound %d is out of bounds of length %d": 1 sites; smallest program, neg expressions seed 34:
-#   func fq7() string {
-#   	"abc"[1:9]
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg expressions seed 34: p.ergo 2:10+1: S108 the slice bound 9 is out of bounds of length 3
 
 # == S108 expr.go:175 "%s is a type, not a value": 1 sites; smallest program, neg expressions seed 2:
 #   type Nq8 int
@@ -2643,7 +2615,15 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 2: p.ergo 3:10+3: S108 Nq8 is a type, not a value
 
-# == S108 expr.go:1771 "cannot slice %s": 1 sites; smallest program, neg expressions seed 37:
+# == S108 expr.go:1765 "the slice bound %d is out of bounds of length %d": 1 sites; smallest program, neg expressions seed 34:
+#   func fq7() string {
+#   	"abc"[1:9]
+#   }
+#   
+#   func main() {}
+2026-11-30 silent miss: S108 missing in neg expressions seed 34: p.ergo 2:10+1: S108 the slice bound 9 is out of bounds of length 3
+
+# == S108 expr.go:1794 "cannot slice %s": 1 sites; smallest program, neg expressions seed 37:
 #   func fq4(b bool) bool {
 #   	b[1:2]
 #   }
@@ -2691,7 +2671,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg typing seed 9: p.ergo 18:16+20: S108 a machine value has no fields
 
-# == S108 expr.go:860 "cannot infer the type argument %s of %s: its literals take %s and %s; write %s[…] (D6)": 1 sites; smallest program, neg expressions seed 16:
+# == S108 expr.go:874 "cannot infer the type argument %s of %s: its literals take %s and %s; write %s[…] (D6)": 1 sites; smallest program, neg expressions seed 16:
 #   type Bq8ox[T] { V T, W T }
 #   func fq8() int {
 #   	let b = Bq8ox{V: 1, W: "a"}
@@ -2701,7 +2681,7 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg expressions seed 16: p.ergo 3:10+5: S108 cannot infer the type argument T of Bq8ox: its literals take int and string; write Bq8ox[…] (D6)
 
-# == S108 expr.go:877 "cannot infer the type argument %s of %s: write %s[…] (D6)": 1 sites; smallest program, neg expressions seed 38:
+# == S108 expr.go:891 "cannot infer the type argument %s of %s: write %s[…] (D6)": 1 sites; smallest program, neg expressions seed 38:
 #   type Bq2ox[T] { V int }
 #   func fq2() int {
 #   	let b = Bq2ox{V: 1}
@@ -3081,31 +3061,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 31: p.ergo 2:13+1: S108 a defined type is defined over a type, not the type parameter T (types.md, Defined types)
-
-# == S108 stmt.go:537 "cannot assign to %s": 1 sites; smallest program, neg statements seed 3:
-#   func fq4() int {
-#   	1 = 2
-#   	0
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg statements seed 3: p.ergo 2:2+1: S108 cannot assign to this expression
-
-# == S108 stmt.go:550 "return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)": 1 sites; smallest program, neg statements seed 4:
-#   type Sq1 { Gq1() int }
-#   type Mq1 {} implements Sq1
-#   func Gq1(m Mq1) int { 1 }
-#   func fq1() int {
-#   	let cq1 = context {
-#   		Sq1: if true { return 1 } else { Mq1 },
-#   	}
-#   	with cq1 {
-#   		2
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg statements seed 4: p.ergo 6:18+8: S108 return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)
 
 # == S108 stmt.go:66 "%s is already declared in this block; choose another name (no shadowing)": 1 sites; smallest program, neg scopes seed 2:
 #   func fq8() int {
@@ -3529,7 +3484,7 @@
 2026-11-30 silent miss: S104 extra in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere"
 2026-11-30 silent miss: S104 missing in internal/selfhostcheck/testdata/agree/neg-cross/miss: miss.neg.ergo 1:8+21: S104 unknown package "agreenegcross/nowhere": no folder nowhere in module agreenegcross
 
-# == S104 expr.go:986 "%s has no field %s": 2 sites; smallest program, neg methods seed 2:
+# == S104 expr.go:1009 "%s has no field %s": 2 sites; smallest program, neg methods seed 2:
 #   func f(xs []int) {
 #   	let g = xs.Append
 #   	_ = g
@@ -3556,7 +3511,7 @@
 2026-11-30 silent miss: S104 extra in neg declarations seed 19: p.ergo 1:8+4: S104 unknown package "func"
 2026-11-30 silent miss: S108 missing in neg declarations seed 19: p.ergo 1:8+4: S108 func is a keyword; import the package under another name: import funcpkg func
 
-# == S108 expr.go:1169 "%s.%s: a method expression is not part of the language; call the method on a value": 2 sites; smallest program, neg expressions seed 29:
+# == S108 expr.go:1192 "%s.%s: a method expression is not part of the language; call the method on a value": 2 sites; smallest program, neg expressions seed 29:
 #   type Pq6 { A int }
 #   func Gq6(p Pq6) int { p.A }
 #   func fq6() int {
@@ -3568,7 +3523,7 @@
 2026-11-30 silent miss: S108 extra in neg expressions seed 29: p.ergo 4:10+3: S108 Pq6 has fields; write Pq6{…} (types.md, Structs 2)
 2026-11-30 silent miss: S108 missing in neg expressions seed 29: p.ergo 4:10+7: S108 Pq6.Gq6: a method expression is not part of the language; call the method on a value
 
-# == S108 expr.go:1690 "an index must be an integer, not %s": 2 sites; smallest program, neg expressions seed 26:
+# == S108 expr.go:1713 "an index must be an integer, not %s": 2 sites; smallest program, neg expressions seed 26:
 #   func fq5(xs []int) int {
 #   	xs["a"]
 #   }

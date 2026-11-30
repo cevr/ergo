@@ -98,15 +98,14 @@ func preludeName(text string) bool {
 }
 
 // assignsImmutable is whether the assignment target x is rooted, through
-// parentheses and at most one field or index of a value that is no
-// pointer, at a typed local that no let mut declares: a parameter, a let,
-// a pattern's or a loop's binding (D-D1). A deeper target, one through a
-// pointer, or a root that is no local is not judged.
+// parentheses, fields and indexes of values that are no pointer, at a
+// typed local that no let mut declares: a parameter, a let, a pattern's or
+// a loop's binding (D-D1; bindings.go assignRoot). A target through a
+// pointer, or a root that is no local, is not judged here.
 func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bool {
 	let tr = tree(k, t.file)
 	let y = unparen(tr, x)
-	let kd = syntax.KindOf(tr, y)
-	let root = if kd == syntax.KSelectorExpr { unparen(tr, syntax.SelectorExprOf(tr, y).X) } else if kd == syntax.KIndexExpr { unparen(tr, syntax.IndexExprOf(tr, y).X) } else { y }
+	let root = assignRootOf(tr, y)
 	if syntax.KindOf(tr, root) != syntax.KIdent {
 		return false
 	}
@@ -131,9 +130,38 @@ func assignsImmutable(s store.Store, k Pkg, t Typer, x dense.ID[syntax.Node]) bo
 	}
 }
 
+// assignRootOf is the expression the target y starts from, through
+// parentheses, fields and indexes (bindings.go assignRoot).
 func assignRootOf(tr syntax.Tree, y dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	let kd = syntax.KindOf(tr, y)
-	if kd == syntax.KSelectorExpr { unparen(tr, syntax.SelectorExprOf(tr, y).X) } else if kd == syntax.KIndexExpr { unparen(tr, syntax.IndexExprOf(tr, y).X) } else { y }
+	let mut x = unparen(tr, y)
+	for {
+		let kd = syntax.KindOf(tr, x)
+		if kd == syntax.KSelectorExpr {
+			x = unparen(tr, syntax.SelectorExprOf(tr, x).X)
+		} else if kd == syntax.KIndexExpr {
+			x = unparen(tr, syntax.IndexExprOf(tr, x).X)
+		} else {
+			return x
+		}
+	}
+	x
+}
+
+// rootOtherText names the root of an assignment target that is neither a
+// name nor a pointer's target (a call's result, a literal), "" for one
+// that is (bindings.go rootText): its write is lost, since no let mut
+// names the value it changes (Q2).
+func rootOtherText(tr syntax.Tree, root dense.ID[syntax.Node]) string {
+	let kd = syntax.KindOf(tr, root)
+	if kd == syntax.KIdent || kd == syntax.KStarExpr {
+		""
+	} else if kd == syntax.KCallExpr {
+		"a call's result"
+	} else if kd == syntax.KCompositeLit {
+		"a literal"
+	} else {
+		"an expression that is not a local"
+	}
 }
 
 func immutableMessage(k Pkg, t Typer, x dense.ID[syntax.Node]) string {
@@ -298,4 +326,39 @@ func preludeOpForm(k Pkg, text string) string {
 		i = k.Deps[p].K.sameName[i]
 	}
 	""
+}
+
+// unassignable is the Go checker's text for a target that is not
+// addressable (stmt.go assignable0: "cannot assign to %s"), "" for one that
+// is: a name, an index, a pointer's target, or a field of one of those.
+func unassignable(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let tr = p.Tree
+	let y = unparen(tr, x)
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KIdent || kd == syntax.KIndexExpr || kd == syntax.KStarExpr {
+		return ""
+	}
+	if kd == syntax.KSelectorExpr {
+		let sx = syntax.SelectorExprOf(tr, y).X
+		if unassignable(p, sx) == "" {
+			return ""
+		}
+	}
+	"cannot assign to \(goExprText(p, y))"
+}
+
+// goExprText is the Go checker's exprText: a name, a field path of names,
+// else "this expression".
+func goExprText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let tr = p.Tree
+	let y = unparen(tr, x)
+	let kd = syntax.KindOf(tr, y)
+	if kd == syntax.KIdent {
+		types.NameText(p, y)
+	} else if kd == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(tr, y)
+		"\(goExprText(p, se.X)).\(types.NameText(p, se.Sel))"
+	} else {
+		"this expression"
+	}
 }
