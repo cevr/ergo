@@ -70,6 +70,9 @@ type rowEnv {
 	failures   []dense.ID[store.TKey],
 	failureSet Map[uint32, bool],
 	recSet     Map[string, bool],
+	// facts is whether the pass records with facts (RowsAndWiths): it
+	// then also walks law bodies, for their withs only.
+	facts bool,
 }
 
 // walker is one function body's walk: the declared rows (known is false
@@ -101,13 +104,18 @@ type walker {
 	// escaped is the error row the last call walked under try escapes
 	// (call): a trailing block's binds a generic callee's row.
 	escaped []dense.ID[store.TKey],
+	// frames is what each with's block around the walk charges, the
+	// innermost last (withFacts).
+	frames [][]dense.ID[store.TKey],
+	// withs is the body's with facts.
+	withs []WithFact,
 }
 
 type declItem { decl uint32, fnIdx int, file int, pos int }
 
 type bodySpan { from int, to int }
 
-type bodyResult { decl uint32, diags []diag.Diag, meter store.BodyMeter }
+type bodyResult { decl uint32, diags []diag.Diag, meter store.BodyMeter, withs []WithFact }
 
 func splitSpans(n int, pieces int) []bodySpan {
 	if n <= 0 {
@@ -199,6 +207,17 @@ func RowsSteps(s store.Store, k expr.Pkg, t expr.Typer) uint32 {
 // RowsWithLimit runs the row pass against limit across at most threads workers
 // and joins the per-body meters deterministically in declaration order.
 func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict) {
+	let (ds, v, _) = rowsPass(s, k, t, limit, threads, false)
+	(ds, v)
+}
+
+// RowsAndWiths is RowsWithLimit and the with facts of the bodies it
+// walks, in declaration order; none when the pass is refused.
+func RowsAndWiths(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
+	rowsPass(s, k, t, limit, threads, true)
+}
+
+func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int, facts bool) ([]diag.Diag, store.BudgetVerdict, []WithFact) {
 	let rows = packageNodes(k)
 	let mut ts = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
 	let mut cs = dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](rows)
@@ -259,7 +278,7 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 			continue
 		}
 		let kind = syntax.KindOf(p.Tree, f.Decl)
-		if kind == syntax.KTestDecl || kind == syntax.KFuncDecl {
+		if kind == syntax.KTestDecl || kind == syntax.KFuncDecl || facts && kind == syntax.KLawDecl {
 			items = items.Append(declItem{decl: uint32(0), fnIdx: idx, file: f.File, pos: syntax.NodePos(p, f.Decl)})
 		}
 	}
@@ -292,11 +311,12 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 		failures:   failures,
 		failureSet: failureSet,
 		recSet:     recSet,
+		facts:      facts,
 	}
 	if base > limit {
 		let verdict = store.JoinBodyMeters(base, []store.BodyMeter{}, limit)
 		let d = if items.Len() > 0 { refusalDiag(k, items[0].fnIdx) } else { pkgRefusalDiag(k) }
-		return ([]diag.Diag{d}, verdict)
+		return ([]diag.Diag{d}, verdict, []WithFact{})
 	}
 	let bodyCap = limit - base
 	let nthreads = if threads > 0 { threads } else { 1 }
@@ -351,7 +371,13 @@ func RowsWithLimit(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, thread
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
 	}
-	(diag.Sorted(out), verdict)
+	let mut withs = []WithFact{}
+	if !verdict.Refused {
+		for r in results {
+			withs = withs.Concat(r.withs)
+		}
+	}
+	(diag.Sorted(out), verdict, withs)
 }
 
 func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from int, to int, bodyCap uint32) []bodyResult {
@@ -373,6 +399,8 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 		meter:    store.NewMeter(bodyCap),
 		declSigs: false,
 		escaped:  []dense.ID[store.TKey]{},
+		frames:   [][]dense.ID[store.TKey]{},
+		withs:    []WithFact{},
 	}
 	for idx in from..to {
 		out = out.Append(checkBody(env, &w, s, k, items[idx], bodyCap))
@@ -382,6 +410,8 @@ func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from in
 
 func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declItem, bodyCap uint32) bodyResult {
 	w.meter = store.NewMeter(bodyCap)
+	w.frames = [][]dense.ID[store.TKey]{}
+	w.withs = []WithFact{}
 	w.lit = false
 	w.result = option.None
 	let f = k.Fns[item.fnIdx]
@@ -390,7 +420,7 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 	if !p.Failed {
 		if syntax.KindOf(p.Tree, f.Decl) == syntax.KTestDecl {
 			if !step(w, uint32(1)) {
-				return bodyResult{decl: item.decl, diags: []diag.Diag{}, meter: store.BodyMeter{Decl: item.decl, Spent: w.meter.Spent, Out: true}}
+				return bodyResult{decl: item.decl, diags: []diag.Diag{}, meter: store.BodyMeter{Decl: item.decl, Spent: w.meter.Spent, Out: true}, withs: []WithFact{}}
 			}
 			w.file = f.File
 			w.errs = []dense.ID[store.TKey]{}
@@ -407,6 +437,24 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 			}
 			if !w.meter.Out {
 				ds = reportTest(w, s, k, f)
+			}
+		} else if env.facts && syntax.KindOf(p.Tree, f.Decl) == syntax.KLawDecl {
+			// A law's body is walked for its with facts only: its rows are
+			// the law runner's (laws.md), so it reports nothing here.
+			match dense.Unpack(f.Body) {
+			case option.Some[dense.ID[syntax.Node]] as lb:
+				if step(w, uint32(1)) {
+					w.file = f.File
+					w.errs = []dense.ID[store.TKey]{}
+					w.uses = []dense.ID[store.TKey]{}
+					w.errIDs = []uint32{}
+					w.useIDs = []uint32{}
+					w.known = []bool{false, false}
+					w.tries = 0
+					w.sites = []site{}
+					body(env, w, s, k, lb.Value)
+				}
+			case option.None:
 			}
 		} else if syntax.KindOf(p.Tree, f.Decl) == syntax.KFuncDecl {
 			let fd = syntax.FuncDeclOf(p.Tree, f.Decl)
@@ -439,7 +487,7 @@ func checkBody(env rowEnv, w mut walker, s store.Store, k expr.Pkg, item declIte
 	if w.meter.Out {
 		ds = []diag.Diag{}
 	}
-	bodyResult{decl: item.decl, diags: ds, meter: store.BodyMeter{Decl: item.decl, Spent: w.meter.Spent, Out: w.meter.Out}}
+	bodyResult{decl: item.decl, diags: ds, meter: store.BodyMeter{Decl: item.decl, Spent: w.meter.Spent, Out: w.meter.Out}, withs: if w.meter.Out { []WithFact{} } else { w.withs }}
 }
 
 func prepareRow(w mut walker, s store.Store, row []dense.ID[store.TKey]) (bool, []uint32) {
@@ -938,7 +986,11 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			for i in 0..syntax.Len(c.Args) {
 				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
 			}
-			withBlock(env, w, s, k, b.Value)
+			if env.facts {
+				withFacts(env, w, s, k, x, c, b.Value)
+			} else {
+				withBlock(env, w, s, k, b.Value)
+			}
 			return
 		}
 		if syntax.KindOf(tr, b.Value) != syntax.KBlockStmt || !blockParam(env, w, s, k, x, c) {
@@ -1103,6 +1155,9 @@ func sigOf(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[synta
 func charge(w mut walker, s store.Store, x dense.ID[syntax.Node], cap dense.ID[store.TKey]) {
 	if !step(w, uint32(1)) {
 		return
+	}
+	if w.frames.Len() > 0 {
+		addCharge(w, cap)
 	}
 	if !w.known[kUses] || hasRowID(w.useIDs, cap) {
 		return

@@ -112,15 +112,17 @@ func countSites(sites map[string]int) map[string]ratchetCount {
 
 // checkLine is one diagnostic as checkdump prints it.
 type checkLine struct {
-	File    string `json:"file"`
-	Line    int    `json:"line"`
-	Col     int    `json:"col"`
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Col  int    `json:"col"`
+	// Len is the length in bytes of the diagnostic's span.
+	Len     int    `json:"len"`
 	Code    string `json:"code"`
 	Message string `json:"message"`
 }
 
 func (l checkLine) String() string {
-	return fmt.Sprintf("%s %d:%d: %s %s", l.File, l.Line, l.Col, l.Code, l.Message)
+	return fmt.Sprintf("%s %d:%d+%d: %s %s", l.File, l.Line, l.Col, l.Len, l.Code, l.Message)
 }
 
 // agreeCase is one package of the agreement: its files, the tables the Go
@@ -142,7 +144,7 @@ func goCheckLines(ds []check.Diagnostic, names []string) []checkLine {
 		if d.File >= 0 && d.File < len(names) {
 			name = names[d.File]
 		}
-		out = append(out, checkLine{File: name, Line: d.Line, Col: d.Column, Code: d.Code, Message: d.Message})
+		out = append(out, checkLine{File: name, Line: d.Line, Col: d.Column, Len: d.Length, Code: d.Code, Message: d.Message})
 	}
 	return out
 }
@@ -227,7 +229,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			for _, d := range a.Diagnostics {
 				name := filepath.Base(d.File)
 				if names[name] {
-					c.want = append(c.want, checkLine{File: name, Line: d.Span.Line, Col: d.Span.Column, Code: d.Code, Message: d.Message})
+					c.want = append(c.want, checkLine{File: name, Line: d.Span.Line, Col: d.Span.Column, Len: d.Span.Length, Code: d.Code, Message: d.Message})
 				}
 			}
 			if len(c.want) == 0 {

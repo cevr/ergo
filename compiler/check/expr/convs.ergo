@@ -1,0 +1,99 @@
+// The operations conversions the lowering reads (compiler/check/lowerfacts):
+// where a value of a type that implements an operation type goes where
+// that operation type is wanted, the Go checker's Info.Implicit of kind
+// ConvOperations (assign.go; types.md, Interface assignability 1).
+
+import compiler/check/bind
+import compiler/check/infer
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+
+// noteConv records the conversion of x, of type got, accepted where want
+// is wanted, when want is an operation type and got a type other than it
+// that implements it: a value, not an operation type or a type
+// parameter.
+func noteConv(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], want dense.ID[store.TKey], got dense.ID[store.TKey]) {
+	if !t.record {
+		return
+	}
+	let uw = infer.Unmarked(*s, want)
+	let ug = infer.Unmarked(*s, got)
+	if hasInvalidT(*s, uw, 0) || hasInvalidT(*s, ug, 0) || identicalType(*s, k, ug, uw) {
+		return
+	}
+	if store.KindOfType(*s, ug) == store.KParam || isRoleType(*s, k, ug) {
+		return
+	}
+	if isErrorReturnType(s, k, ug) && returned(k, t.file, x) {
+		return // return e fails with e (Error rows 4): no conversion
+	}
+	let role = match resolveRole(*s, k, uw) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		return
+	}
+	if types.ConstraintOnlyRole(role) {
+		return
+	}
+	t.Convs = t.Convs.Append(Conv{At: pnode(k, t.file, x), From: ug, To: uw, Cell: cellOf(s, k, role, ug)})
+}
+
+// returned is whether x of file is a return statement's result.
+func returned(k Pkg, file int, x dense.ID[syntax.Node]) bool {
+	match dense.Unpack(bind.ParentOf(k.Ps, bind.PNodeOf(k.Ps, file, x))) {
+	case option.Some{Value: up}:
+		let (f, row) = bind.RowOf(k.Ps, up)
+		f == file && syntax.KindOf(k.Parsed[f].Tree, syntax.NodeAt(k.Parsed[f].Tree, row)) == syntax.KReturnStmt
+	case option.None:
+		false
+	}
+}
+
+// depRole is the operation type of a foreign type the program loads, a
+// prelude one (Scheduler, Console), read from its package's own roles: the
+// foreign table holds no roles. A generic one (Hashing[K]) is not read
+// here: its foreign form does not take its arguments yet.
+func depRole(s store.Store, k Pkg, t dense.ID[store.TKey]) option.Option[types.Role] {
+	let f = foreignIdxOf(s, t)
+	if f < 0 || f >= k.Foreign.Len() || k.Foreign[f].Arity > 0 {
+		return option.None
+	}
+	let entry = k.Foreign[f]
+	for d in k.Deps {
+		if d.Path != entry.Path {
+			continue
+		}
+		for r in d.K.Roles {
+			if r.Name == entry.Name {
+				return option.Some{Value: r}
+			}
+		}
+	}
+	option.None
+}
+
+// cellOf is whether a function of the package that implements one of
+// role's operations takes *from (cells.go): the conversion moves the value
+// into a cell.
+func cellOf(s mut store.Store, k Pkg, role types.Role, from dense.ID[store.TKey]) bool {
+	if store.KindOfType(*s, from) == store.KPointer {
+		return false
+	}
+	let ptr = store.TPointer(s, from)
+	for m in role.Members {
+		for f in k.Fns {
+			if types.NameText(k.Parsed[f.File], f.Name) != m.Name {
+				continue
+			}
+			let ops = store.OperandsOf(*s, f.Sig)
+			if ops.Len() >= 4 && infer.Unmarked(*s, ops[0]) == ptr {
+				return true
+			}
+		}
+	}
+	false
+}
