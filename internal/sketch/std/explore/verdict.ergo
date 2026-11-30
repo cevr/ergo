@@ -298,9 +298,37 @@ func refHas(xs []int, x int) bool {
 	false
 }
 
-// OfMachine is the graph of m from its initial state over signals.
+// OfMachine is the graph of m from its initial state over signals, an
+// Ignore and a Reject a self-loop: the graph a search of states walks.
 func OfMachine[S, E, O](m machines.Machine[S, E, O], signals []E) Graph[S, E] {
 	Of([]S{m.Initial}, signals, m.Step)
+}
+
+// Taken is the graph of m from its initial state over signals whose edges
+// are the steps that take their signal (machines.Can, but Done, which ends
+// the run, is no edge): an Ignore or a Reject is none, so a trace line
+// that names a signal the state does not take is a mismatch, never a
+// self-loop: the graph Conform reads a trace on (types.md, Laws: a step
+// that keeps the state leaves its signal disabled).
+func Taken[S, E, O](m machines.Machine[S, E, O], signals []E) Graph[S, E] {
+	Graph[S, E]{Starts: []S{m.Initial}, Signals: signals, Step: func(s S, e E) option.Option[S] {
+		match m.Step(s, e) {
+		case machines.Enter[S] as d:
+			option.Some[S]{Value: d.Next}
+		case machines.Stay[S] as d:
+			option.Some[S]{Value: d.Next}
+		case machines.Emit[S, O] as d:
+			option.Some[S]{Value: d.Next}
+		case machines.Tell[S, O] as d:
+			option.Some[S]{Value: d.Next}
+		case machines.Ignore:
+			option.None
+		case machines.Reject:
+			option.None
+		case machines.Done[O]:
+			option.None
+		}
+	}}
 }
 
 // Walk runs up to runs random runs of g, each from a start and of up to
