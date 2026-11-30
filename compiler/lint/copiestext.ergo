@@ -33,7 +33,7 @@ func PackageCopiesOf(u UnitInput) PackageCopies {
 // and the text closes with an end field, so a cut text is none.
 func EncodePackageCopies(p PackageCopies) string {
 	let c = p.Copies
-	let mut b = []string{}
+	let mut b = strings.NewBuilder()
 	putField(&b, CopiesTextVersion)
 	putInt(&b, p.Imports.Len())
 	for imp in p.Imports {
@@ -79,7 +79,7 @@ func EncodePackageCopies(p PackageCopies) string {
 		}
 	}
 	putField(&b, "end")
-	strings.Join(b, "")
+	b.String()
 }
 
 // DecodePackageCopies is the PackageCopies EncodePackageCopies wrote as
@@ -101,12 +101,13 @@ type badCopiesText {}
 
 type copiesReader { text string, at int }
 
-func putField(b mut []string, s string) {
-	*b = (*b).Append("\(s.Len()):")
-	*b = (*b).Append(s)
+func putField(b mut strings.Builder, s string) {
+	b.WriteString(strconv.Itoa(s.Len()))
+	b.WriteByte(byte(58))
+	b.WriteString(s)
 }
 
-func putInt(b mut []string, n int) { putField(b, strconv.Itoa(n)) }
+func putInt(b mut strings.Builder, n int) { putField(b, strconv.Itoa(n)) }
 
 func spotKindText(k semhash.SpotKind) string {
 	match k {
