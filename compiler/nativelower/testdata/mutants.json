@@ -591,6 +591,18 @@
       "killers": [
         "compiler/nativelower:ConcatPastThePayloadLimitDefects"
       ]
+    },
+    {
+      "name": "nativelower-captures-not-marked-shared",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\tif ho >= 0 && ho < x.Args.Len() {\n",
+      "to": "\t\tif false && ho >= 0 && ho < x.Args.Len() {\n",
+      "rule": "A value handed to another worker (a task's captures, ergo_task_go's env) has every counted cell it reaches marked shared first: unmarked, the tasks' dups and drops of the captured io.Stdout box lose counts and the leak check finds a live block (6 of the 16 share programs in one run). Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
