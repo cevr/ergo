@@ -475,7 +475,7 @@ func TupleSource(k int) string {
 		b.WriteString("\t\tlet (q, r) = bits.Div64(hi % uint64(\(c)), lo, uint64(\(c)))\n")
 	}
 	b.WriteString("\t\tlet text = fs.Files.ReadFile(\"\(path)\") catch {\n\t\tcase fs.NotFound as n:\n\t\t\t\"missing \" + n.Path + \"\\n\"\n\t\tcase fs.Denied:\n\t\t\t\"denied\\n\"\n\t\tcase fs.Failed:\n\t\t\t\"failed\\n\"\n\t\t}\n\t\tio.Stdout.Print(text)\n")
-	let hi = if k % 7 == 0 { 100 } else { 3 + k % 4 }
+	let hi = if k%7 == 0 { 100 } else { 3 + k%4 }
 	b.WriteString("\t\tio.Stdout.Print(text[\(k % 3):\(hi)] + \"|\\n\")\n")
 	b.WriteString("\t\treturn Stop{Code: int((q + r) % uint64(50)) + 1}\n\t}\n}\n")
 	b.String()
