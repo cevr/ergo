@@ -53,9 +53,9 @@ func importsOf(pkgs []Package) [][]int {
 	out
 }
 
-// weightOf is a package's weight for its rank: its syntax nodes, the
+// WeightOf is a package's weight for its rank: its syntax nodes, the
 // work its task does in proportion.
-func weightOf(p Package) int {
+func WeightOf(p Package) int {
 	let mut n = 1
 	for f in p.Files {
 		n = n + syntax.NumNodes(f.Parsed.Tree)
@@ -148,24 +148,49 @@ func finish(q mut ready, i int) {
 	}
 }
 
-// release readies every package left when none runs and none is ready:
-// the packages that can never freeze. It is the packages it readied, in
-// the program's order, and none once it has released them.
-func release(q mut ready) []int {
+// release readies what is left when none runs and none is ready: the jobs
+// that wait on an input cycle. Together readies them all, once, and their
+// ends ready nothing; OneAtATime readies the lowest index left, whose end
+// readies its waiters as any end does. It is the jobs it readied, in the
+// jobs' order.
+func release(q mut ready, cycles Cycles) []int {
 	let mut out = []int{}
 	if q.released || q.running > 0 || q.nready > 0 {
 		return out
 	}
-	q.released = true
+	match cycles {
+	case Together:
+		q.released = true
+	case OneAtATime:
+	}
 	for i in 0..q.state.Len() {
 		if q.state[i] == 0 {
 			q.state[i] = 1
 			q.nready = q.nready + 1
 			out = out.Append(i)
+			match cycles {
+			case Together:
+			case OneAtATime:
+				return out
+			}
 		}
 	}
 	out
 }
+
+// Together is the Cycles under which the jobs left on an input cycle run
+// all at once, each reading what had ended when they were released: none
+// of them reads another.
+type Together {}
+
+// OneAtATime is the Cycles under which the jobs left on an input cycle run
+// one at a time, the lowest index first, each reading every input that
+// has ended, the earlier ones of the cycle included.
+type OneAtATime {}
+
+// Cycles is what Ready does when nothing runs, nothing is ready and jobs
+// are left: they wait on an input cycle.
+type Cycles = Together | OneAtATime
 
 // waited records a wait for a running package to end: the slots free
 // while a package is ready are idle.
@@ -174,75 +199,112 @@ func waited(q mut ready) {
 	q.idle = q.idle + if free < q.nready { free } else { q.nready }
 }
 
-// ended is a package task's result, by the package's index.
-type ended { At int, C Checked }
+// ended is a job's result, by the job's index.
+type ended[T] { At int, V T }
 
-// run checks pkgs through the ready queue: one runs each package as a
-// task of a Set this frame owns, against the frozen interfaces of its
-// imports (depsOf); this frame collects each result into the package's
-// place, so the result is in the program's order whatever order the tasks
-// end in. A released package binds against the interfaces done when it
-// was released, as the wave form's last wave does. A stop of the caller
-// stops every task and waits for each before run returns.
-func run(pkgs []Package, threads int, one own func(p Package, deps []store.Frozen) Checked) []Checked {
-	let n = pkgs.Len()
-	let mut weights = []int{}
-	for p in pkgs {
-		weights = weights.Append(weightOf(p))
-	}
-	let mut q = newReady(importsOf(pkgs), weights, threads)
-	let mut done = []option.Option[Checked]{}
+// Ready runs work(i, ins) for each job i as a task, once every job that
+// inputs[i] names has ended, at most threads at once; of the ready jobs
+// the one with the heaviest chain of weights above it starts first. ins[k]
+// is the result of job inputs[i][k], None for an input that had not ended
+// when i started (only on an input cycle; cycles says how those run). The
+// result is each job's, in the jobs' order, whatever order they end in,
+// and does not depend on threads. The tasks belong to a Set this frame
+// owns: a stop of the caller stops every job and waits for each. work
+// runs on other tasks: what it captures is read by all of them at once,
+// so it captures only values no job writes, or sync handles (sync.Ref)
+// whose operations are atomic.
+func Ready[T](inputs [][]int, weights []int, threads int, cycles Cycles, work own func(i int, ins []option.Option[T]) T) []T {
+	let n = inputs.Len()
+	let mut q = newReady(inputs, weights, threads)
+	let mut done = []option.Option[T]{}
 	for _ in 0..n {
 		done = done.Append(option.None)
 	}
-	let mut held = Map[int, []store.Frozen]{}
-	let results = queue.New[ended](n)
+	let mut held = Map[int, []option.Option[T]]{}
+	let results = queue.New[ended[T]](n)
 	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
 	for q.left > 0 {
 		let mut i = take(&q)
 		for i >= 0 {
-			let deps = match held.Get(i) {
-			case option.Some{Value: d}:
-				d
+			let ins = match held.Get(i) {
+			case option.Some{Value: h}:
+				h
 			case option.None:
-				depsOf(pkgs[i], pkgs, done)
+				insOf(inputs[i], done)
 			}
-			let p = pkgs[i]
 			let at = i
-			tasks.Go(crew) { try results.Push(ended{At: at, C: one(p, deps)}) } catch {
+			tasks.Go(crew) { try results.Push(ended[T]{At: at, V: work(at, ins)}) } catch {
 			case tasks.Closed:
-				Unreachable("check/task: the package Set closed while packages were left")
+				Unreachable("check/task: the job Set closed while jobs were left")
 			}
 			i = take(&q)
 		}
 		if q.running == 0 {
-			for k in release(&q) {
-				held[k] = depsOf(pkgs[k], pkgs, done)
+			for k in release(&q, cycles) {
+				held[k] = insOf(inputs[k], done)
 			}
 			continue
 		}
 		waited(&q)
 		let e = results.Pop() catch {
 		case queue.Closed:
-			Unreachable("check/task: the result queue closed while packages ran")
-			return []Checked{}
+			Unreachable("check/task: the result queue closed while jobs ran")
+			return []T{}
 		}
-		done[e.At] = option.Some{Value: e.C}
+		done[e.At] = option.Some[T]{Value: e.V}
 		finish(&q, e.At)
 	}
 	crew.Wait() catch {
 	case queue.Closed:
-		Unreachable("check/task: a package task failed to hand its result over")
+		Unreachable("check/task: a job failed to hand its result over")
 	}
-	let mut result = []Checked{}
+	let mut result = []T{}
 	for d in done {
 		match d {
-		case option.Some{Value: c}:
-			result = result.Append(c)
+		case option.Some[T] as v:
+			result = result.Append(v.Value)
 		case option.None:
 		}
 	}
 	result
+}
+
+// insOf is the results of the jobs of own that have ended, in own's order.
+func insOf[T](own []int, done []option.Option[T]) []option.Option[T] {
+	let mut out = []option.Option[T]{}
+	for j in own {
+		out = out.Append(done[j])
+	}
+	out
+}
+
+// run checks pkgs through Ready: one binds each package against the
+// frozen interfaces of its imports, an empty one for an import the
+// program does not hold or that had not frozen (Together: an import
+// cycle's packages bind against the interfaces done when they were
+// released, as the wave form's last wave does).
+func run(pkgs []Package, threads int, one own func(p Package, deps []store.Frozen) Checked) []Checked {
+	let mut weights = []int{}
+	for p in pkgs {
+		weights = weights.Append(WeightOf(p))
+	}
+	let inputs = importsOf(pkgs)
+	Ready(inputs, weights, threads, Together, func(i int, ins []option.Option[Checked]) Checked {
+		let p = pkgs[i]
+		let mut deps = []store.Frozen{}
+		for path in bind.Imports(p.Files) {
+			let j = indexOf(pkgs, path)
+			let k = if j >= 0 { slices.Index(inputs[i], j) } else { -1 }
+			let found = if k >= 0 { ins[k] } else { option.None }
+			match found {
+			case option.Some[Checked] as c:
+				deps = deps.Append(c.Value.Store)
+			case option.None:
+				deps = deps.Append(store.Freeze(store.New(path, []string{})))
+			}
+		}
+		one(p, deps)
+	})
 }
 
 // levels is the wave form's order: levels[i] is the wave of package i,
@@ -339,7 +401,7 @@ func simulate(imports [][]int, weights []int, threads int) modelled {
 			i = take(&q)
 		}
 		if q.running == 0 {
-			let _ = release(&q)
+			let _ = release(&q, Together)
 			continue
 		}
 		waited(&q)
@@ -546,6 +608,111 @@ law UnfrozenImportsHoldTheirDependents(picks []int, n int) {
 			let j = -1 - other
 			ok = ok && !(level[e] < 0 && level[j] >= 0) && !(level[e] >= 0 && slices.Contains(imports[e], j))
 		}
+	}
+	ok
+}
+
+// seenSerial is, for each job, which of its inputs had ended when it ran
+// in the serial reference: Together as the wave form (the jobs on a cycle
+// run last, each seeing only the jobs off the cycle), OneAtATime as
+// load.LoadAll's passes (a pass runs, in index order, each job whose
+// inputs have all ended; a pass that runs none runs the lowest index
+// left).
+func seenSerial(inputs [][]int, cycles Cycles) [][]bool {
+	let n = inputs.Len()
+	let mut ended = slices.Repeat([]bool{false}, n)
+	let mut seen = [][]bool{}
+	for _ in 0..n {
+		seen = seen.Append([]bool{})
+	}
+	let mark = func(i int, done []bool) []bool {
+		let mut out = []bool{}
+		for j in inputs[i] {
+			out = out.Append(done[j])
+		}
+		out
+	}
+	match cycles {
+	case Together:
+		let level = levels(inputs)
+		for i in 0..n {
+			let mut out = []bool{}
+			for j in inputs[i] {
+				out = out.Append(level[j] >= 0)
+			}
+			seen[i] = out
+		}
+	case OneAtATime:
+		let mut left = n
+		let mut started = slices.Repeat([]bool{false}, n)
+		for left > 0 {
+			let mut progress = false
+			for i in 0..n {
+				if started[i] {
+					continue
+				}
+				let mut ok = true
+				for j in inputs[i] {
+					ok = ok && ended[j]
+				}
+				if ok {
+					seen[i] = mark(i, ended)
+					started[i] = true
+					ended[i] = true
+					left = left - 1
+					progress = true
+				}
+			}
+			if !progress {
+				for i in 0..n {
+					if !started[i] {
+						seen[i] = mark(i, ended)
+						started[i] = true
+						ended[i] = true
+						left = left - 1
+						break
+					}
+				}
+			}
+		}
+	}
+	seen
+}
+
+// ReadyGivesEachJobItsInputs: on a seeded job graph (cycles and
+// self-inputs included), under either Cycles and on 1, 2 and 4 tasks,
+// each job runs once and sees as ended exactly the inputs the serial
+// reference had ended when it ran that job (seenSerial), and the results
+// are in the jobs' order. work captures a slice no job writes and a
+// sync.Ref every job adds to, so the law also shows what a work function
+// may share across the tasks.
+law ReadyGivesEachJobItsInputs(picks []int, one bool) {
+	let pkgs = dagOf(picks)
+	let inputs = importsOf(pkgs)
+	let weights = weightsOf(picks, pkgs.Len())
+	let cycles = if one { OneAtATime } else { Together }
+	let want = seenSerial(inputs, cycles)
+	let mut ok = true
+	for threads in []int{1, 2, 4} {
+		let runs = sync.NewRef[int](0)
+		let got = Ready(inputs, weights, threads, cycles, func(i int, ins []option.Option[[]bool]) []bool {
+			runs.Update(func(v int) int { v + weights[i] })
+			let mut out = []bool{}
+			for x in ins {
+				match x {
+				case option.Some[[]bool]:
+					out = out.Append(true)
+				case option.None:
+					out = out.Append(false)
+				}
+			}
+			out
+		})
+		let mut total = 0
+		for w in weights {
+			total = total + w
+		}
+		ok = ok && got == want && runs.Get() == total
 	}
 	ok
 }

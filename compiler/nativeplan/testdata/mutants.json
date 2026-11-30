@@ -83,6 +83,16 @@
         "compiler/nativeplan:law:LentParamsAreReadOnly",
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativeplan-index-of-counted-element-borrowed",
+      "origin": "native []string",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "rcOpFor",
+      "from": "\t\tif IsRC(p, f.Slots[x.Dst]) {\n\t\t\ttry readInto(rb, p, f, i, x.Dst, []int{x.Slice}, false)\n\t\t} else {",
+      "to": "\t\tif false {\n\t\t\ttry readInto(rb, p, f, i, x.Dst, []int{x.Slice}, false)\n\t\t} else {",
+      "rule": "An Index that reads a counted element (a []string's) owns the result (dup'd as loaded): planned as a borrow, the element's drop frees the slice's own block. Killed by hand: 0 of 16 tuple programs end leak-free (2026-11-30).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }

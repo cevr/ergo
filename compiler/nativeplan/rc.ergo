@@ -213,7 +213,13 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, []int{x.Val}), DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
 	case nativeobj.SliceLit as x:
 		note(rb, i)
-		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+		let held = try rcArgs(*rb, p, f, x.Elems)
+		if held.Len() == 0 {
+			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+		} else {
+			// Counted elements (a []string's) move into the new block.
+			bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: held, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
+		}
 	case nativeobj.MakeIface as x:
 		note(rb, i)
 		if IsRC(p, f.Slots[x.Src]) {
@@ -229,8 +235,14 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		// them out (dupLoaded): the result owns its own.
 		try readInto(rb, p, f, i, x.Dst, []int{x.Iface}, false)
 	case nativeobj.Index as x:
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		// A counted element (a []string's) is dup'd as it is read (the
+		// target's dupLoaded): the result owns its own.
+		if IsRC(p, f.Slots[x.Dst]) {
+			try readInto(rb, p, f, i, x.Dst, []int{x.Slice}, false)
+		} else {
+			note(rb, i)
+			perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		}
 	case nativeobj.Len as x:
 		note(rb, i)
 		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Src))
