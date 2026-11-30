@@ -1312,7 +1312,11 @@ func composite(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 							break
 						}
 					}
-					if allPos && nElts != nFields {
+					if allPos && nFields > 1 {
+						// A literal mirrors its pattern: only a record of one
+						// field omits the key (types.md, Structs 2).
+						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a record literal names its fields, \(typeText(*s, k, *t, rt.Value)){F: v}; only a record of one field may omit the key (types.md, Structs 2)"})
+					} else if allPos && nElts != nFields {
 						t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a positional literal of \(typeText(*s, k, *t, rt.Value)) lists all \(nFields) fields, not \(nElts) (types.md, Structs 2)"})
 					}
 				} else if nFields > 0 {

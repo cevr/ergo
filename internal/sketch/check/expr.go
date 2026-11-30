@@ -961,8 +961,17 @@ func (c *checker) structLit(x *syntax.CompositeLit, t Type, s *Struct, mark int)
 	}
 	if len(x.Elts) > 0 {
 		if _, keyed := x.Elts[0].(*syntax.KeyValueExpr); !keyed {
-			if len(x.Elts) != len(s.Fields) {
-				c.errorf(x, CodeType, "a positional literal of %s lists all %d fields, not %d (types.md, Structs 2)", t, len(s.Fields), len(x.Elts))
+			// A literal mirrors its pattern: only a record of one field
+			// omits the key (types.md, Structs 2; rows.md, Totality 1).
+			keys := len(s.Fields) > 1 && isRecordName(t)
+			if keys || len(x.Elts) != len(s.Fields) {
+				before := len(c.diags)
+				if keys {
+					c.errorf(x, CodeType, "a record literal names its fields, %s{F: v}; only a record of one field may omit the key (types.md, Structs 2)", t)
+					c.keysFix(before, x, s)
+				} else {
+					c.errorf(x, CodeType, "a positional literal of %s lists all %d fields, not %d (types.md, Structs 2)", t, len(s.Fields), len(x.Elts))
+				}
 				for i, e := range x.Elts {
 					if i < len(s.Fields) {
 						op := c.fieldValue(e, s.Fields[i].Type)
