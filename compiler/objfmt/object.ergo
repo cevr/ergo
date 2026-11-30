@@ -134,6 +134,25 @@ let FrameFp uint8 = uint8(2)
 // (8 on x86-64, 0 on arm64), as at the function's entry.
 let FramePopped uint8 = uint8(3)
 
+// FrameSaved is the boundary after a prologue stored callee-saved
+// register reg (an x86-64 register numbered as DWARF numbers it: rbx 3,
+// r12 to r15 12 to 15) in the j-th word below the saved frame pointer,
+// at CFA-24-8j. The rule holds to the function's end: the word keeps the
+// caller's value until the return.
+func FrameSaved(reg uint8, j int) uint8 {
+	uint8(16) + uint8(16*j) + (reg & uint8(15))
+}
+
+// FrameSavedReg and FrameSavedSlot are the register and the word of a
+// FrameSaved kind; a kind below 16 is no FrameSaved.
+func FrameSavedReg(kind uint8) uint8 {
+	kind & uint8(15)
+}
+
+func FrameSavedSlot(kind uint8) int {
+	int(kind/uint8(16)) - 1
+}
+
 // DataAbs64 relocates a 64-bit field to the target section's address plus
 // the addend (R_X86_64_64, R_AARCH64_ABS64).
 let DataAbs64 uint8 = uint8(0)
