@@ -141,7 +141,22 @@ type Typer {
 	inFuncLit       bool,
 	deferBranchHint bool,
 	badNodes        []uint8,
+	// tries is, for each function literal or trailing block the walk is
+	// in, innermost last, the failures its `try`s raise (the Go
+	// checker's funcLit t.errors): a literal whose fails row its context
+	// leaves open infers it.
+	tries []tryRow,
+	// valueCalls is each call of a function value with its signature, read
+	// by noteTry.
+	valueCalls []fnValueCall,
 }
+
+// valueCall is a call of a function value and the value's signature.
+type fnValueCall { call dense.ID[store.PNode], sig dense.ID[store.TKey] }
+
+// tryRow is the failures a body's `try`s raise; known is false once one
+// raises what the typer does not read (a call of no resolved function).
+type tryRow { errs []dense.ID[store.TKey], known bool }
 
 func markBadNode(k Pkg, t mut Typer, x dense.ID[syntax.Node], bit uint8) {
 	if !t.record {
@@ -317,7 +332,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad}
+	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -688,7 +703,9 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	if ok {
 		params(s, k, t, paramNames(k.Parsed[t.file], fl.Type), sig)
 	}
+	openTries(t)
 	body(s, k, t, fl.Body)
+	let raised = closeTries(t)
 	if (omitted || !ok) && tailExprBad(k, *t, fl.Body) {
 		markBadNode(k, t, at, uint8(1))
 	}
@@ -719,11 +736,120 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	let errs = if writesErrors(p, ft) { some(ops[n-2]) } else { closedRow(*s, expected, 2) }
 	let uses = if ft.Needs != dense.NoID[syntax.Node]() { some(ops[n-1]) } else { closedRow(*s, expected, 1) }
 	t.Lits = t.Lits.Append(LitRows{At: pnode(k, t.file, at), Errs: errs, Uses: uses})
-	match (errs, uses) {
-	case (option.Some[dense.ID[store.TKey]] as e, option.Some[dense.ID[store.TKey]] as u):
-		some(store.TSig(s, ops[0:n-3], ops[n-3], e.Value, u.Value))
-	case _:
-		option.None
+	// A row the literal infers (its context's names a type parameter) is
+	// unknown to the rows pass; its type holds the failures its `try`s
+	// raise and the capabilities it writes, so a generic callee's row
+	// parameters bind (call.go funcLit: Go types serve(func(…) { … }) for a
+	// serve[R] whose handler needs R).
+	if !isSome(errs) && !raised.known {
+		return option.None
+	}
+	let errT = match errs {
+	case option.Some{Value: e}:
+		e
+	case option.None:
+		store.TRow(s, raised.errs)
+	}
+	some(store.TSig(s, ops[0:n-3], ops[n-3], errT, orRow(uses, ops[n-1])))
+}
+
+// openTries starts collecting the failures of a body's `try`s.
+func openTries(t mut Typer) { t.tries = t.tries.Append(tryRow{errs: []dense.ID[store.TKey]{}, known: true}) }
+
+// closeTries ends the innermost body's collection and is it.
+func closeTries(t mut Typer) tryRow {
+	let r = t.tries[t.tries.Len()-1]
+	t.tries = t.tries[0 : t.tries.Len()-1]
+	r
+}
+
+// noteTry adds the failures `try x` raises to the innermost body's: the
+// fails row of x's callee, instantiated at the call. A callee the typer
+// did not resolve leaves the row unknown.
+func noteTry(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
+	if t.tries.Len() == 0 {
+		return
+	}
+	let top = t.tries.Len() - 1
+	let tr = tree(k, t.file)
+	let cx = unparen(tr, x)
+	if syntax.KindOf(tr, cx) != syntax.KCallExpr {
+		t.tries[top].known = false
+		return
+	}
+	let at = pnode(k, t.file, cx)
+	let mut callee = -1
+	let mut i = t.Calls.Len() - 1
+	for i >= 0 && callee < 0 {
+		if t.Calls[i].Call == at {
+			callee = i
+		}
+		i = i - 1
+	}
+	if callee < 0 {
+		// A function value's call: its signature's fails row.
+		let mut v = t.valueCalls.Len() - 1
+		for v >= 0 {
+			if t.valueCalls[v].call == at {
+				addTried(s, t, top, t.valueCalls[v].sig)
+				return
+			}
+			v = v - 1
+		}
+		t.tries[top].known = false
+		return
+	}
+	let f = t.Calls[callee].Callee
+	let mut sig = f.Sig
+	if f.Params.Len() > 0 {
+		let mut inst = -1
+		let mut j = t.Insts.Len() - 1
+		for j >= 0 && inst < 0 {
+			if t.Insts[j].Call == at {
+				inst = j
+			}
+			j = j - 1
+		}
+		if inst < 0 {
+			t.tries[top].known = false
+			return
+		}
+		sig = store.TSubst(s, sig, t.Insts[inst].Args)
+	}
+	addTried(s, t, top, sig)
+}
+
+// addTried adds the failures of the signature sig's fails row to the
+// body at top.
+func addTried(s mut store.Store, t mut Typer, top int, sig dense.ID[store.TKey]) {
+	let ops = store.OperandsOf(*s, sig)
+	if store.KindOfType(*s, sig) != store.KSig || ops.Len() < 3 {
+		t.tries[top].known = false
+		return
+	}
+	addRowElems(s, t, top, ops[ops.Len()-2], 0)
+}
+
+// addRowElems adds the elements of row r to the body at top, a nested
+// row's spliced in, as a row written `A | B` holds them.
+func addRowElems(s mut store.Store, t mut Typer, top int, r dense.ID[store.TKey], depth int) {
+	for e in store.OperandsOf(*s, r) {
+		let ek = store.KindOfType(*s, e)
+		if (ek == store.KRow || ek == store.KRowValue) && depth < 8 {
+			addRowElems(s, t, top, e, depth+1)
+		} else if !slices.Contains(t.tries[top].errs, e) {
+			t.tries[top].errs = t.tries[top].errs.Append(e)
+		}
+	}
+}
+
+// orRow is r's row, else written: the row the literal's type writes.
+func orRow(r option.Option[dense.ID[store.TKey]], written dense.ID[store.TKey]) dense.ID[store.TKey] {
+	match r {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		written
 	}
 }
 
@@ -1545,7 +1671,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		}
 		some(store.TBasic(s, bString))
 	case syntax.TryExpr as te:
-		expr(s, k, t, te.X, w)
+		let out = expr(s, k, t, te.X, w)
+		noteTry(s, k, t, te.X)
+		out
 	case syntax.IndexExpr as ie:
 		let xt = expr(s, k, t, ie.X, Free)
 		let mut out option.Option[dense.ID[store.TKey]] = option.None

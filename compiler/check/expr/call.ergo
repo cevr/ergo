@@ -353,6 +353,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				let f = infer.Unmarked(*s, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
 					let (params, r) = sigParts(*s, k, f, n)
+					t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 					arity(k, t, x, n, params.Len())
 					args(s, k, t, c, params)
 					return resultOf(*s, r)
@@ -432,7 +433,10 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 	}
 	args(s, k, t, c, params[0:n])
 	if !generic {
+		// The block's `try`s raise into the block, not the body around it.
+		openTries(t)
 		expr(s, k, t, b, Unsure)
+		let _ = closeTries(t)
 		return (true, some(r))
 	}
 	(true, blockResult(s, k, t, f, b, infer.Unmarked(*s, params[n]), r))
@@ -440,15 +444,18 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 
 // blockResult is the result r of a generic callee f whose type
 // parameters its trailing block b binds: the block's tail type unified
-// with the result of the block parameter bsig, a func() A fails E;
-// unbound row parameters are empty (call.go blockLit; Expressions 3):
+// with the result of the block parameter bsig, a func() A fails E, and E
+// with the failures its `try`s raise; other unbound row parameters are
+// empty (call.go blockLit: sig.Errors is t.errors; Expressions 3):
 // keep(1) { 2 } of keep[A, E](n int, f func() A fails E) A fails E is an
 // int.
 func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let bops = store.OperandsOf(*s, bsig)
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	openTries(t)
 	yieldBlock(s, k, t, b, &kk)
-	if kk.bad {
+	let raised = closeTries(t)
+	if kk.bad || !raised.known {
 		return option.None
 	}
 	let tail = match kk.join {
@@ -464,7 +471,7 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.
 	}
 	let frame = infer.Begin(&t.frame, f.Rows, base)
 	let mut out option.Option[dense.ID[store.TKey]] = option.None
-	if infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, false) {
+	if infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, false) && infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[1], rename), store.TRow(s, raised.errs), false) {
 		let mut unbound = -1
 		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
 		case option.Some{Value: targs}:
@@ -572,6 +579,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
+			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 			let (params, r) = sigParts(*s, k, f, n)
 			arity(k, t, x, n, params.Len())
 			args(s, k, t, c, params)
@@ -736,6 +744,9 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 		rows = rows.Append(rowSlot(*s, m.Sig, actual.Len()+i))
 	}
 	let sig = store.ReadAbstractSelf(s, m.Sig, subst, recv, op, m.Positions)
+	if m.Own.Len() == 0 {
+		t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: sig})
+	}
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len())
 	if m.Own.Len() == 0 {
