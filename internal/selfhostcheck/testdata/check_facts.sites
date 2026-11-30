@@ -160,8 +160,12 @@ case examples/flattree/flat
 case examples/flattree/memory
 case examples/flattree/tree
 case examples/flattree/workload
+case examples/fleet/account
+case examples/fleet/account/accountapi
+case examples/fleet/account/accountfleet
 case examples/fleet/cmd/fleet
 case examples/fleet/local
+case examples/fleet/memory
 case examples/fleet/session
 case examples/fluid-gallery/cmd/fluid-gallery
 case examples/fluid-gallery/cmd/fluid-gallery-probe
@@ -295,6 +299,8 @@ case examples/model-paths/probe/session
 case examples/model-paths/probe/userland
 case examples/native-hello/cmd/native-hello
 case examples/native-hello/hello
+case examples/native-hot/cmd/native-hot
+case examples/native-hot/hot
 case examples/objstore/cmd/objstore
 case examples/orchestrate/cmd/orchestrate
 case examples/orchestrate/server
