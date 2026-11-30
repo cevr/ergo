@@ -371,6 +371,9 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 				return rpc.Refuse[string](u)
 			}
 			rpc.Encode(v)
+		case apiapi.LoginReply as reply:
+			let v = reply.Value
+			rpc.Encode(v)
 		case apiapi.HoldDownReply as reply:
 			let v = reply.Value
 			exactApiHoldOutput(v) catch {
@@ -845,6 +848,7 @@ func Fits(r Request, o apiapi.Outcome) bool {
 			case rpc.Unrepresentable:
 				return false
 			}
+		case apiapi.LoginReply:
 		case apiapi.HoldDownReply as reply:
 			exactApiHoldOutput(reply.Value) catch {
 			case rpc.Unrepresentable:

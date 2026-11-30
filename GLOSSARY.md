@@ -428,6 +428,10 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Point event**: A trace event that emitted code raises at its own source site: a capability `call` and its `call-exit` with the outcome (ok, a failure, a defect or interrupted), an `interrupt` at an interruption point, a context `construct` or a catch `handler`. The runtime raises the other kinds for a task, keyed by the task's definition ID.
 
+**Emitter**: The operation type of `compiler/objfmt` that is the native backend's machine-code vocabulary, the same for every target: moves, immediates, loads and stores, arithmetic, shifts, compares, conditional and plain jumps to labels, calls and frames, with the ABI's registers read from its operations (`ArgReg`, `RetReg`, `TmpReg`, …). `Amd64Asm` and `Arm64Asm` implement it, so a lowering written over `[E Emitter]` picks its target by the value it starts from. A form a target cannot encode is an *Unencodable* (below), never a wrong word.
+
+**Unencodable**: The typed refusal of an Emitter form, or of `A64Encode`, that a target cannot encode: an immediate or displacement past its field, a branch past its reach, a register the form does not take. It names the form, the field and the value; `Finish` fails with the first one recorded.
+
 **Trace evidence**: The answer of a trace query (`sketchc trace`, later `ergo trace` and MCP `code.trace`): the `trace-evidence-1` envelope with the fields of the review evidence schema, then the tasks, the capability calls with their spans, the resolved events and the cause trace. The query validates the trace before it answers and refuses a malformed one with the reason.
 
 ## Domain modeling

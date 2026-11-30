@@ -1850,6 +1850,38 @@ func UnitRun(client Client, input api.UnitRunInput) api.UnitRunOutput fails memo
 	}
 }
 
+// LoginChecked calls api.Api's Login on the server; the wire's failures are
+// typed failures.
+func LoginChecked(client Client, input api.LoginInput) api.LoginOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {
+	let p = apiapi.LoginRequest{Input: input}
+	let text = try rpc.Call(client.conn, "Login", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "Login failed with a failure the contract does not name: \(f.Text)"}
+		}
+	case rpc.Unrepresentable as u:
+		return rpc.Transport{Reason: "Login: the server refused the int \(u.Value) at \(u.Path), which the contract does not carry"}
+	}
+	let v = try rpc.Decode[api.LoginOutput]("value", text)
+	v
+}
+
+// Login calls api.Api's Login on the server, as LoginChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func Login(client Client, input api.LoginInput) api.LoginOutput fails memory.InvalidInput | memory.StoreFailed {
+	try LoginChecked(client, input) catch {
+	case rpc.Transport as t:
+		return rpc.Lost[api.LoginOutput](t)
+	}
+}
+
 // HoldDownChecked calls api.Api's HoldDown on the server; the wire's failures are
 // typed failures.
 func HoldDownChecked(client Client, input api.HoldDownInput) api.HoldOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {

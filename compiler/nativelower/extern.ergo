@@ -1,0 +1,144 @@
+import compiler/ir
+import compiler/native
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/nativert
+import slices
+import strings
+
+// externsUsed are the externs the IR file's bodies call (its "pcall"
+// rows: a Go package path and a function name), each once, as
+// the one table gives them: compiler/nativert's own and the build's rows
+// (nativert.ParseRows). An extern the table does not hold is refused by
+// name, and so is one a row implements by an Ergo function, which the
+// native route does not link yet: it never leaves either to the link.
+func externsUsed(file ir.File, rows []nativert.Row) []nativert.Extern fails nativeplan.NotLowered {
+	let mut table = nativert.Externs()
+	for r in rows {
+		if r.Function != "" {
+			for f in file.Funcs {
+				let b = f.Body
+				for at in 0..b.Kind.Len() {
+					if ir.KindOf(b.Kind[at]).Name == "pcall" && file.Strs[int(b.A[at])] == r.Extern.Path && file.Strs[int(b.Extra[int(b.B[at])+2])] == r.Extern.Name {
+						return nativeplan.Refuse("extern", r.Extern.Path+"."+r.Extern.Name, "a row implements it by the Ergo function \(r.Package).\(r.Function), which the native route does not link for an extern yet")
+					}
+				}
+			}
+			continue
+		}
+		table = table.Append(r.Extern)
+	}
+	let mut out = []nativert.Extern{}
+	for f in file.Funcs {
+		let b = f.Body
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name != "pcall" {
+				continue
+			}
+			let path = file.Strs[int(b.A[at])]
+			let name = file.Strs[int(b.Extra[int(b.B[at])+2])]
+			let mut found = -1
+			for k, e in table {
+				if e.Path == path && e.Name == name {
+					found = k
+				}
+			}
+			if found < 0 {
+				return nativeplan.Refuse("extern", path+"."+name, "\(file.Strs[int(f.Name)]) calls it, and compiler/nativert's extern table has no runtime symbol for it")
+			}
+			let mut seen = false
+			for e in out {
+				seen = seen || e.Path == path && e.Name == name
+			}
+			if !seen {
+				out = out.Append(table[found])
+			}
+		}
+	}
+	out
+}
+
+// externImports are the externs as the native front's imports: one per
+// Go package, its functions those of the table.
+func externImports(es []nativert.Extern) []native.ImportUnit {
+	let mut out = []native.ImportUnit{}
+	for e in es {
+		let mut at = -1
+		for k, u in out {
+			if u.Path == e.Path {
+				at = k
+			}
+		}
+		let fn = native.ImportFunc{Name: e.Name, Sig: native.Sig{Params: e.Params, Results: e.Results}}
+		if at < 0 {
+			out = out.Append(native.ImportUnit{Path: e.Path, Name: base(e.Path), Fingerprint: "00000000", HasInit: false, Records: []native.RecordDecl{}, Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: []native.ImportFunc{fn}})
+		} else {
+			out[at] = native.ImportUnit{..out[at], Funcs: out[at].Funcs.Append(fn)}
+		}
+	}
+	out
+}
+
+// Externed is p with each call of an extern a call of its runtime symbol,
+// and the externs' packages no longer imports: compiler/nativert's
+// objects define the symbols the link resolves.
+func Externed(p nativeobj.Package, es []nativert.Extern) nativeobj.Package {
+	if es.Len() == 0 {
+		return p
+	}
+	let mut funcs = []nativeobj.Func{}
+	for f in p.Funcs {
+		let mut ops = []nativeobj.Op{}
+		for op in f.Ops {
+			match op {
+			case nativeobj.Call as c:
+				let mut target = c.Target
+				for e in es {
+					if c.Target == e.Path+"."+e.Name {
+						target = e.Symbol
+					}
+				}
+				ops = ops.Append(nativeobj.Call{..c, Target: target})
+			case _:
+				ops = ops.Append(op)
+			}
+		}
+		funcs = funcs.Append(nativeobj.Func{..f, Ops: ops})
+	}
+	let mut imports = []nativeobj.Import{}
+	for imp in p.Imports {
+		let mut ext = false
+		for e in es {
+			ext = ext || imp.Path == e.Path
+		}
+		if !ext {
+			imports = imports.Append(imp)
+		}
+	}
+	nativeobj.Package{..p, Funcs: funcs, Imports: imports}
+}
+
+// isExternSym says name is a runtime symbol (nativert.SymbolPrefix): only
+// Externed makes a call target of one, from the table.
+func isExternSym(name string) bool {
+	strings.HasPrefix(name, nativert.SymbolPrefix)
+}
+
+// ExternsCalled are the externs the IR file's bodies call, each once, as
+// PATH.NAME: in the table or not.
+func ExternsCalled(file ir.File) []string {
+	let mut out = []string{}
+	for f in file.Funcs {
+		let b = f.Body
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name != "pcall" {
+				continue
+			}
+			let x = file.Strs[int(b.A[at])] + "." + file.Strs[int(b.Extra[int(b.B[at])+2])]
+			if !slices.Contains(out, x) {
+				out = out.Append(x)
+			}
+		}
+	}
+	out
+}
