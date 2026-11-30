@@ -4,16 +4,11 @@
    it (sched.c, find_work_det), with the hook's scripted result, so a test
    replays the model's orders of completions, cancels and timers. Only
    the kick is real: a pipe, which an outside waker writes. */
-#define _GNU_SOURCE
-#include <errno.h>
-#include <fcntl.h>
-#include <stdlib.h>
-#include <unistd.h>
 
 #include "fiber.h"
 
 typedef struct Fake {
-    int pipe[2];
+    int32_t pipe[2];
     ErgoIoOp **ops;
     uint32_t n;
     uint32_t cap;
@@ -22,37 +17,35 @@ typedef struct Fake {
 
 static int fake_init(ErgoWorker *w, void **state) {
     (void)w;
-    Fake *f = (Fake *)calloc(1, sizeof(Fake));
+    Fake *f = (Fake *)ergo_os_calloc(1, sizeof(Fake));
     if (f == NULL) {
         return -ENOMEM;
     }
-    if (pipe(f->pipe) != 0) {
-        free(f);
-        return -errno;
+    /* Its write end does not block: a full pipe already holds a kick. */
+    int64_t e = ergo_os_pipe(f->pipe);
+    if (e != 0) {
+        ergo_os_free(f);
+        return (int)e;
     }
-    fcntl(f->pipe[0], F_SETFD, FD_CLOEXEC);
-    fcntl(f->pipe[1], F_SETFD, FD_CLOEXEC);
-    /* A full pipe already holds a kick. */
-    fcntl(f->pipe[1], F_SETFL, O_NONBLOCK);
     *state = f;
     return 0;
 }
 
 static void fake_destroy(void *state) {
     Fake *f = (Fake *)state;
-    close(f->pipe[0]);
-    close(f->pipe[1]);
-    free(f->ops);
-    free(f);
+    (void)ergo_os_close(f->pipe[0]);
+    (void)ergo_os_close(f->pipe[1]);
+    ergo_os_free(f->ops);
+    ergo_os_free(f);
 }
 
 static void fake_submit(void *state, ErgoIoOp *op) {
     Fake *f = (Fake *)state;
     if (f->n == f->cap) {
         uint32_t cap = f->cap == 0u ? 16u : f->cap * 2u;
-        ErgoIoOp **ops = (ErgoIoOp **)realloc(f->ops, cap * sizeof(ErgoIoOp *));
+        ErgoIoOp **ops = (ErgoIoOp **)ergo_os_realloc(f->ops, cap * sizeof(ErgoIoOp *));
         if (ops == NULL) {
-            abort();
+            ergo_os_abort();
         }
         f->ops = ops;
         f->cap = cap;
@@ -83,14 +76,14 @@ static void fake_wait(void *state, int64_t timeout_ns) {
     Fake *f = (Fake *)state;
     char b[64];
     f->sys++;
-    while (read(f->pipe[0], b, sizeof b) < 0 && errno == EINTR) {
+    while (ergo_os_read(f->pipe[0], b, sizeof b) == -EINTR) {
     }
 }
 
 static void fake_kick(void *state) {
     Fake *f = (Fake *)state;
     char one = 1;
-    while (write(f->pipe[1], &one, 1) < 0 && errno == EINTR) {
+    while (ergo_os_write(f->pipe[1], &one, 1) == -EINTR) {
     }
 }
 
