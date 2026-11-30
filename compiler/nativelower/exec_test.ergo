@@ -54,9 +54,11 @@ func compileC(name string, src string) rtObj needs fs.Files | fs.Writes | exec.R
 }
 
 func compileRuntime() rtObj needs fs.Files | fs.Writes | exec.Runner {
-	fs.Writes.WriteFile("ergo_rt.h", nativert.Header.Text()) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return rtObj{Objs: [][]byte{}, Err: "cannot write the runtime header"}
+	for h in nativert.Headers() {
+		fs.Writes.WriteFile(h.Name, h.Bytes.Text()) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return rtObj{Objs: [][]byte{}, Err: "cannot write the runtime header \(h.Name)"}
+		}
 	}
 	let mut objs = [][]byte{}
 	for s in nativert.Freestanding() {
@@ -539,6 +541,114 @@ test NativeRuntimeFreesWhatItCounts {
 	assert rep == ""
 	let refused = with onExecHost { actorRefusal() }
 	assert strings.HasPrefix(refused, "link section: ") && strings.Contains(refused, "thread-local section")
+}
+
+let schedDriver = embed.File[string]("testdata/sched_driver.c")
+let schedDriverScope = embed.File[string]("testdata/sched_driver_scope.c")
+let beforeInit = embed.File[string]("testdata/before_init.c")
+
+// freeScheduler compiles the freestanding runtime and FreeScheduler's C
+// files (its headers written beside them).
+func freeScheduler() rtObj needs fs.Files | fs.Writes | exec.Runner {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return rt
+	}
+	let mut objs = rt.Objs
+	for s in nativert.FreeScheduler() {
+		if strings.HasSuffix(s.Name, ".h") {
+			fs.Writes.WriteFile(s.Name, s.Bytes.Text()) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return rtObj{Objs: [][]byte{}, Err: "cannot write \(s.Name)"}
+			}
+		} else {
+			let o = compileC(s.Name, s.Bytes.Text())
+			if o.Err != "" {
+				return o
+			}
+			objs = objs.Append(o.Objs[0])
+		}
+	}
+	rtObj{Objs: objs, Err: ""}
+}
+
+func runImage(name string, exe []byte) ran needs fs.Writes | exec.Runner | os.Self {
+	let dir = os.Self.HomeDir() catch {
+	case os.NoDir:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "no home dir"}
+	}
+	fs.Writes.WriteFileMode(name, exe.Text(), devMode) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "cannot write the executable"}
+	}
+	let r = runTool("/usr/bin/prlimit", []string{"--as=1073741824", "--cpu=20", "--", dir + "/" + name}) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: "the native program did not run"}
+	}
+	ran{Status: r.Status, Stdout: r.Stdout, Stderr: r.Stderr, Err: ""}
+}
+
+func freeSchedulerRuns() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = freeScheduler()
+	if rt.Err != "" {
+		return rt.Err
+	}
+	let drv = compileC("sched_driver.c", schedDriver.Text())
+	let drvScope = compileC("sched_driver_scope.c", schedDriverScope.Text())
+	if drv.Err != "" || drvScope.Err != "" {
+		return drv.Err + drvScope.Err
+	}
+	let exe = LinkProgram([][]byte{drv.Objs[0], drvScope.Objs[0]}, rt.Objs) catch {
+	case nativeplan.NotLowered as n:
+		return n.Stage + " " + n.Kind + ": " + n.Why
+	}
+	let got = runImage("sched_driver", exe)
+	let want = "blocks distinct and read back 3\nremote frees, live blocks gone 2000\nsched_run 0\nworkers 4\npipe bytes 12\ntimeouts 1\nscope 7\nactor 100\n"
+	if got.Err != "" || got.Status != 0 || got.Stdout != want {
+		return "want:\n\(want)native: status \(got.Status) \(got.Err)\n\(got.Stdout)\(got.Stderr)"
+	}
+	""
+}
+
+// beforeInitTraps links before_init.c with objfmt's dev start, which never
+// calls ergo_rt_init, and runs it.
+func beforeInitTraps() ran needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	if rt.Err != "" {
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: rt.Err}
+	}
+	let prog = compileC("before_init.c", beforeInit.Text())
+	if prog.Err != "" {
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: prog.Err}
+	}
+	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	case objfmt.ObjError as e:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: e.Reason}
+	}
+	let l = objfmt.LinkExecutable(objfmt.LinkELF64, [][]byte{start, prog.Objs[0]}.Concat(rt.Objs), objfmt.DevStartSym) catch {
+	case objfmt.NotLinked as n:
+		return ran{Status: -1, Stdout: "", Stderr: "", Err: n.Reason}
+	}
+	runImage("before_init", l.Image)
+}
+
+// FreeSchedulerLinksAndRuns: the scheduler with no libc (nativert's
+// Freestanding and FreeScheduler, NB-5A r7), linked in process by
+// LinkProgram with a C driver standing for a lowered program, runs: two
+// threads started by clone each write a word of their own thread block,
+// read their own back, and free each other's blocks (remote frees the
+// owner collects: the live count returns); then four workers run fibers
+// over a pipe and a timeout through io_uring, a scope of two sleeping
+// tasks, and an actor counting 100 messages. A program whose start never
+// calls ergo_rt_init traps at its first read of the block (thread pointer
+// 0, page zero): the read before init cannot pass. It builds and runs the
+// executables: the claim is about what the linked machine code does, under
+// clone, futex and io_uring.
+test FreeSchedulerLinksAndRuns {
+	let rep = with onExecHost { freeSchedulerRuns() }
+	assert rep == ""
+	let early = with onExecHost { beforeInitTraps() }
+	assert early.Err == "" && early.Status != 0 && early.Stdout == "before\n"
 }
 
 test NativeRefusesWhatItDoesNotLower {

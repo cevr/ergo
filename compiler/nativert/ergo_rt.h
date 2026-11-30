@@ -74,8 +74,8 @@ static inline ErgoStr ergo_str_make(const char *ptr, int64_t len) {
 
 #define ERGO_STR_LIT(lit) ergo_str_make((lit), (int64_t)(sizeof(lit) - 1))
 
-/* System layer: direct system calls, no libc (x86-64 Linux). Each returns
-   the kernel's result, a negated errno on failure. */
+/* System layer: direct system calls, no libc (amd64 and arm64 Linux). Each
+   returns the kernel's result, a negated errno on failure. */
 
 enum {
     ERGO_SYS_EINTR = 4,
@@ -97,12 +97,16 @@ bool ergo_sys_is_terminal(int32_t fd);
 int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected);
 /* Wakes up to count waiters on addr; returns how many woke. */
 int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count);
+/* System call n (ergo_sysno.h) with six arguments. */
+int64_t ergo_sys6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
 
 /* Allocator: size classes over 64 KiB chunks carved from mmap'd segments,
    and a mapping of its own for a block above the largest class. A block
    finds its chunk header by masking its address, so ergo_free takes no
-   size. Blocks are 16-byte aligned and uninitialized. One thread allocates
-   (NB-5 owns threads). */
+   size. Blocks are 16-byte aligned and uninitialized. Thread-safe: each
+   thread allocates from its own heap (ergo_os.h's thread block), and a
+   block another thread frees returns to its owner through its chunk's
+   remote list. */
 
 typedef struct ErgoAllocStats {
     uint64_t live_blocks;

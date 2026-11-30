@@ -250,7 +250,10 @@ func clean(path string) string {
 // store root by the digest of the runtime's sources and flags, so the
 // C compiler runs once a runtime.
 func runtimeObjects(n Recorder, path string) [][]byte fails obs.Refused {
-	let mut key = strings.Join(nativert.FreestandingFlags(), " ") + nativert.Header.Text()
+	let mut key = strings.Join(nativert.FreestandingFlags(), " ")
+	for h in nativert.Headers() {
+		key = key + h.Name + h.Bytes.Text()
+	}
 	for s in nativert.Freestanding() {
 		key = key + s.Name + s.Bytes.Text()
 	}
@@ -276,7 +279,7 @@ func compile(n Recorder, path string, dir string, s nativert.Source) fails obs.R
 	case fs.Denied, fs.Failed:
 		return refuse(path, obs.StoreFailed{Path: dir, Reason: "cannot make the folder"})
 	}
-	for f in []nativert.Source{nativert.Source{Name: "ergo_rt.h", Bytes: nativert.Header}, s} {
+	for f in nativert.Headers().Append(s) {
 		fs.WriteFileMode(n.files, dir+"/"+f.Name, f.Bytes.Text(), fs.Private()) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return refuse(path, obs.StoreFailed{Path: dir + "/" + f.Name, Reason: "cannot write it"})

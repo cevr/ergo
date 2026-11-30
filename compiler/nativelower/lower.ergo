@@ -1125,9 +1125,11 @@ func LinkDev(prog []byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 }
 
 // LinkProgram links a program's package objects progs (BuildProgram's
-// output) with compiler/nativert's objects rt as LinkDev does.
+// output) with compiler/nativert's objects rt as LinkDev does. Its start
+// calls nativert's ergo_rt_init before main: the runtime's thread block
+// (compiler/nativeabi/thread.ergo) is set before any code reads it.
 func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered {
-	let start = objfmt.WriteELF64(objfmt.DevStartX64("main")) catch {
+	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
 	case objfmt.ObjError as e:
 		return nativeplan.Refuse("link", e.Op, e.Reason)
 	}

@@ -1,9 +1,3 @@
-#define _GNU_SOURCE
-#include <pthread.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/mman.h>
-
 #include "actor.h"
 #include "fiber.h"
 
@@ -212,18 +206,18 @@ typedef struct PoolTLS {
 } PoolTLS;
 
 static struct {
-    pthread_mutex_t mu;
+    ErgoLock mu;
     Free *free[NCLS];
     uint8_t *cur[NCLS];
     uint8_t *end[NCLS];
     uint64_t mapped;
     PoolTLS *threads;
     int64_t retired[NCTR];
+#if !defined(ERGO_FREESTANDING)
     pthread_key_t key;
-} g_pool = {.mu = PTHREAD_MUTEX_INITIALIZER};
+#endif
+} g_pool = {.mu = ERGO_LOCK_INIT};
 
-static pthread_once_t g_once = PTHREAD_ONCE_INIT;
-static _Thread_local PoolTLS *tls_pool;
 static _Atomic uint64_t g_ids;
 
 static void pool_give(PoolTLS *t, uint32_t c, uint32_t keep) {
@@ -236,9 +230,38 @@ static void pool_give(PoolTLS *t, uint32_t c, uint32_t keep) {
     }
 }
 
+#if defined(ERGO_FREESTANDING)
+/* Freestanding: the thread block holds the pool, and a block outlives its
+   thread (ergo_os.h), so the next thread on it takes the pool as it is. */
+static PoolTLS *pool_new(void) {
+    PoolTLS *t = (PoolTLS *)ergo_os_calloc(1u, sizeof *t);
+    if (t == NULL) {
+        ergo_os_abort();
+    }
+    ergo_lock(&g_pool.mu);
+    t->next = g_pool.threads;
+    if (t->next != NULL) {
+        t->next->prev = t;
+    }
+    g_pool.threads = t;
+    ergo_unlock(&g_pool.mu);
+    return t;
+}
+
+static PoolTLS *pool_tls(void) {
+    ErgoThreadBlock *b = ergo_tb();
+    if (b->actor_pool == NULL) {
+        b->actor_pool = pool_new();
+    }
+    return (PoolTLS *)b->actor_pool;
+}
+#else
+static pthread_once_t g_once = PTHREAD_ONCE_INIT;
+static _Thread_local PoolTLS *tls_pool;
+
 static void thread_gone(void *p) {
     PoolTLS *t = (PoolTLS *)p;
-    pthread_mutex_lock(&g_pool.mu);
+    ergo_lock(&g_pool.mu);
     for (uint32_t c = 0; c < NCLS; c++) {
         pool_give(t, c, 0u);
     }
@@ -253,8 +276,8 @@ static void thread_gone(void *p) {
     if (t->next != NULL) {
         t->next->prev = t->prev;
     }
-    pthread_mutex_unlock(&g_pool.mu);
-    free(t);
+    ergo_unlock(&g_pool.mu);
+    ergo_os_free(t);
 }
 
 static void pool_once(void) {
@@ -267,21 +290,22 @@ static PoolTLS *pool_tls(void) {
         return t;
     }
     pthread_once(&g_once, pool_once);
-    t = (PoolTLS *)calloc(1u, sizeof *t);
+    t = (PoolTLS *)ergo_os_calloc(1u, sizeof *t);
     if (t == NULL) {
-        abort();
+        ergo_os_abort();
     }
-    pthread_mutex_lock(&g_pool.mu);
+    ergo_lock(&g_pool.mu);
     t->next = g_pool.threads;
     if (t->next != NULL) {
         t->next->prev = t;
     }
     g_pool.threads = t;
-    pthread_mutex_unlock(&g_pool.mu);
+    ergo_unlock(&g_pool.mu);
     (void)pthread_setspecific(g_pool.key, t);
     tls_pool = t;
     return t;
 }
+#endif
 
 static void ctr_add(PoolTLS *t, uint32_t i, int64_t d) {
     atomic_store_explicit(&t->ctr[i], atomic_load_explicit(&t->ctr[i], memory_order_relaxed) + d, memory_order_relaxed);
@@ -290,16 +314,16 @@ static void ctr_add(PoolTLS *t, uint32_t i, int64_t d) {
 #ifndef ERGO_ASAN
 static void pool_refill(PoolTLS *t, uint32_t c) {
     size_t sz = cls_size[c];
-    pthread_mutex_lock(&g_pool.mu);
+    ergo_lock(&g_pool.mu);
     while (t->n[c] < CACHE_MOVE) {
         Free *f = g_pool.free[c];
         if (f != NULL) {
             g_pool.free[c] = f->next;
         } else {
             if (g_pool.cur[c] == NULL || g_pool.cur[c] + sz > g_pool.end[c]) {
-                void *m = mmap(NULL, SLAB_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-                if (m == MAP_FAILED) {
-                    abort();
+                void *m = ergo_os_map(SLAB_BYTES, false);
+                if (m == NULL) {
+                    ergo_os_abort();
                 }
                 g_pool.cur[c] = (uint8_t *)m;
                 g_pool.end[c] = (uint8_t *)m + SLAB_BYTES;
@@ -312,7 +336,7 @@ static void pool_refill(PoolTLS *t, uint32_t c) {
         t->free[c] = f;
         t->n[c]++;
     }
-    pthread_mutex_unlock(&g_pool.mu);
+    ergo_unlock(&g_pool.mu);
 }
 #endif
 
@@ -321,9 +345,9 @@ static void *pool_get(uint32_t c) {
     ctr_add(t, c, (int64_t)cls_size[c]);
 #ifdef ERGO_ASAN
     /* ASan sees each block on its own, so a use after free is caught. */
-    void *p = calloc(1u, cls_size[c]);
+    void *p = ergo_os_calloc(1u, cls_size[c]);
     if (p == NULL) {
-        abort();
+        ergo_os_abort();
     }
     return p;
 #else
@@ -347,22 +371,22 @@ static void pool_put(uint32_t c, void *p) {
     PoolTLS *t = pool_tls();
     ctr_add(t, c, -(int64_t)cls_size[c]);
 #ifdef ERGO_ASAN
-    free(p);
+    ergo_os_free(p);
 #else
     Free *f = (Free *)p;
     f->next = t->free[c];
     t->free[c] = f;
     if (++t->n[c] > CACHE_MAX) {
-        pthread_mutex_lock(&g_pool.mu);
+        ergo_lock(&g_pool.mu);
         pool_give(t, c, CACHE_MAX - CACHE_MOVE);
-        pthread_mutex_unlock(&g_pool.mu);
+        ergo_unlock(&g_pool.mu);
     }
 #endif
 }
 
 ErgoActorStats ergo_actor_stats(void) {
     int64_t s[NCTR];
-    pthread_mutex_lock(&g_pool.mu);
+    ergo_lock(&g_pool.mu);
     memcpy(s, g_pool.retired, sizeof s);
     for (PoolTLS *t = g_pool.threads; t != NULL; t = t->next) {
         for (uint32_t i = 0; i < NCTR; i++) {
@@ -370,7 +394,7 @@ ErgoActorStats ergo_actor_stats(void) {
         }
     }
     uint64_t mapped = g_pool.mapped;
-    pthread_mutex_unlock(&g_pool.mu);
+    ergo_unlock(&g_pool.mu);
     ErgoActorStats o;
     o.actors_live = (uint64_t)s[CTR_ACTORS];
     o.record_bytes = (uint64_t)s[CLS_REC];
@@ -543,7 +567,7 @@ static ErgoFiber *spawn_counted(ErgoFiberFn fn, void *arg) {
     ctr_add(pool_tls(), CTR_STACKS, 1);
     ErgoFiber *f = ergo_spawn(fn, arg);
     if (f == NULL) {
-        abort();
+        ergo_os_abort();
     }
     return f;
 }
@@ -1190,7 +1214,7 @@ void *ergo_actor_take_bytes(size_t size) {
         if (cs < size + sizeof(HChunk)) {
             cs = size + sizeof(HChunk);
         }
-        HChunk *c = (HChunk *)malloc(cs);
+        HChunk *c = (HChunk *)ergo_os_alloc(cs);
         if (c == NULL) {
             return NULL;
         }
@@ -1212,7 +1236,7 @@ static void heap_free(ErgoActor *a) {
     for (HChunk *c = a->chunks; c != NULL;) {
         HChunk *next = c->next;
         n += (int64_t)c->size;
-        free(c);
+        ergo_os_free(c);
         c = next;
     }
     a->chunks = NULL;

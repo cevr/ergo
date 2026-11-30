@@ -1,11 +1,6 @@
+#if !defined(ERGO_FREESTANDING)
 #define _GNU_SOURCE
-#include <errno.h>
-#include <fcntl.h>
-#include <pthread.h>
-#include <sched.h>
-#include <stdlib.h>
-#include <time.h>
-#include <unistd.h>
+#endif
 
 #include "fiber.h"
 
@@ -16,7 +11,9 @@
 #include <sanitizer/tsan_interface.h>
 #endif
 
+#if !defined(ERGO_FREESTANDING)
 _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
+#endif
 
 /* The thread-local block read after a switch: a fiber may resume on
    another worker's thread, so no address of it is kept across one. The
@@ -32,7 +29,7 @@ _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec
 
 static ERGO_OPAQUE ErgoSchedTLS *tls_now(void) {
     __asm__ __volatile__("" ::: "memory");
-    return &ergo_sched_tls;
+    return ERGO_SCHED_TLS_PTR();
 }
 
 /* ---- Chase-Lev deque (Le, Pop, Cohen, Zappa Nardelli, PPoPP 2013), with
@@ -57,7 +54,7 @@ typedef struct Deque {
 enum { DEQUE_FIRST = 256 };
 
 static DequeArray *deque_array(int64_t cap) {
-    DequeArray *a = (DequeArray *)calloc(1, sizeof(DequeArray) + (size_t)cap * sizeof(ErgoFiber *));
+    DequeArray *a = (DequeArray *)ergo_os_calloc(1, sizeof(DequeArray) + (size_t)cap * sizeof(ErgoFiber *));
     if (a != NULL) {
         a->mask = cap - 1;
     }
@@ -76,7 +73,7 @@ static void deque_destroy(Deque *d) {
     DequeArray *a = atomic_load_explicit(&d->array, memory_order_relaxed);
     while (a != NULL) {
         DequeArray *o = a->older;
-        free(a);
+        ergo_os_free(a);
         a = o;
     }
 }
@@ -86,7 +83,7 @@ static void deque_destroy(Deque *d) {
 static DequeArray *deque_grow(Deque *d, DequeArray *a, int64_t t, int64_t b) {
     DequeArray *n = deque_array((a->mask + 1) * 2);
     if (n == NULL) {
-        abort();
+        ergo_os_abort();
     }
     for (int64_t i = t; i < b; i++) {
         atomic_store_explicit(&n->buf[i & n->mask], atomic_load_explicit(&a->buf[i & a->mask], memory_order_relaxed), memory_order_relaxed);
@@ -163,7 +160,7 @@ struct ErgoWorker {
     ErgoIoOp **heap;
     uint32_t nheap;
     uint32_t heap_cap;
-    pthread_mutex_t inbox_mu;
+    ErgoLock inbox_mu;
     ErgoFiber *inbox;
     _Atomic uint32_t inbox_len;
     uint64_t io_ops;
@@ -177,7 +174,7 @@ struct ErgoWorker {
     void *sp;
     uint64_t rng;
     ErgoSlotCache cache;
-    pthread_t thread;
+    ErgoThread thread;
     void *tsan_fiber;
     const void *stack_bottom;
     size_t stack_size;
@@ -200,7 +197,7 @@ struct ErgoSched {
     _Atomic int64_t live;
     _Atomic uint32_t stop;
     _Atomic uint64_t next_id;
-    pthread_mutex_t inj_mu;
+    ErgoLock inj_mu;
     ErgoFiber *inj_head;
     ErgoFiber *inj_tail;
     _Atomic uint64_t inj_len;
@@ -281,7 +278,7 @@ _Noreturn void ergo_fiber_main(ErgoFiber *f) {
 /* ---- Queues ---- */
 
 static void inject_push(ErgoSched *s, ErgoFiber *f) {
-    pthread_mutex_lock(&s->inj_mu);
+    ergo_lock(&s->inj_mu);
     f->next = NULL;
     if (s->inj_tail != NULL) {
         s->inj_tail->next = f;
@@ -290,14 +287,14 @@ static void inject_push(ErgoSched *s, ErgoFiber *f) {
     }
     s->inj_tail = f;
     atomic_fetch_add_explicit(&s->inj_len, 1u, memory_order_seq_cst);
-    pthread_mutex_unlock(&s->inj_mu);
+    ergo_unlock(&s->inj_mu);
 }
 
 static ErgoFiber *inject_pop(ErgoSched *s) {
     if (atomic_load_explicit(&s->inj_len, memory_order_seq_cst) == 0u) {
         return NULL;
     }
-    pthread_mutex_lock(&s->inj_mu);
+    ergo_lock(&s->inj_mu);
     ErgoFiber *f = s->inj_head;
     if (f != NULL) {
         s->inj_head = f->next;
@@ -306,7 +303,7 @@ static ErgoFiber *inject_pop(ErgoSched *s) {
         }
         atomic_fetch_sub_explicit(&s->inj_len, 1u, memory_order_seq_cst);
     }
-    pthread_mutex_unlock(&s->inj_mu);
+    ergo_unlock(&s->inj_mu);
     return f;
 }
 
@@ -344,9 +341,9 @@ static void notify(ErgoSched *s, uint64_t *rng) {
 static void ready_push(ErgoSched *s, ErgoFiber *f) {
     if (s->nready == s->ready_cap) {
         uint32_t cap = s->ready_cap == 0u ? 64u : s->ready_cap * 2u;
-        ErgoFiber **r = (ErgoFiber **)realloc(s->ready, cap * sizeof(ErgoFiber *));
+        ErgoFiber **r = (ErgoFiber **)ergo_os_realloc(s->ready, cap * sizeof(ErgoFiber *));
         if (r == NULL) {
-            abort();
+            ergo_os_abort();
         }
         s->ready = r;
         s->ready_cap = cap;
@@ -598,17 +595,13 @@ static uint64_t clock_now(ErgoSched *s) {
     if (s->det) {
         return s->vnow;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+    return ergo_os_mono_ns();
 }
 
 uint64_t ergo_now(void) {
     ErgoSchedTLS *t = tls_now();
     if (t->worker == NULL) {
-        struct timespec ts;
-        clock_gettime(CLOCK_MONOTONIC, &ts);
-        return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+        return ergo_os_mono_ns();
     }
     return clock_now(t->worker->s);
 }
@@ -652,9 +645,9 @@ static void heap_down(ErgoWorker *w, uint32_t i) {
 static void heap_push(ErgoWorker *w, ErgoIoOp *op) {
     if (w->nheap == w->heap_cap) {
         uint32_t cap = w->heap_cap == 0u ? 64u : w->heap_cap * 2u;
-        ErgoIoOp **h = (ErgoIoOp **)realloc(w->heap, cap * sizeof(ErgoIoOp *));
+        ErgoIoOp **h = (ErgoIoOp **)ergo_os_realloc(w->heap, cap * sizeof(ErgoIoOp *));
         if (h == NULL) {
-            abort();
+            ergo_os_abort();
         }
         w->heap = h;
         w->heap_cap = cap;
@@ -754,11 +747,11 @@ static bool drain_inbox(ErgoWorker *w) {
     if (atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u) {
         return false;
     }
-    pthread_mutex_lock(&w->inbox_mu);
+    ergo_lock(&w->inbox_mu);
     ErgoFiber *list = w->inbox;
     w->inbox = NULL;
     atomic_store_explicit(&w->inbox_len, 0u, memory_order_seq_cst);
-    pthread_mutex_unlock(&w->inbox_mu);
+    ergo_unlock(&w->inbox_mu);
     while (list != NULL) {
         ErgoFiber *f = list;
         list = f->stop_next;
@@ -803,11 +796,11 @@ void ergo_fiber_stop(ErgoFiber *f) {
     uint32_t on = ERGO_WAIT_ON;
     if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_CLAIMED, memory_order_seq_cst, memory_order_seq_cst)) {
         ErgoWorker *o = f->wait_owner;
-        pthread_mutex_lock(&o->inbox_mu);
+        ergo_lock(&o->inbox_mu);
         f->stop_next = o->inbox;
         o->inbox = f;
         atomic_fetch_add_explicit(&o->inbox_len, 1u, memory_order_seq_cst);
-        pthread_mutex_unlock(&o->inbox_mu);
+        ergo_unlock(&o->inbox_mu);
         o->rx->kick(o->rxs);
         return;
     }
@@ -1078,7 +1071,7 @@ static void after_switch(ErgoWorker *w, ErgoFiber *f) {
 }
 
 static void run_fiber(ErgoWorker *w, ErgoFiber *f) {
-    ErgoSchedTLS *t = &ergo_sched_tls;
+    ErgoSchedTLS *t = ERGO_SCHED_TLS_PTR();
     atomic_store_explicit(&f->state, ERGO_FIBER_RUNNING, memory_order_relaxed);
     f->worker = w;
     t->fiber = f;
@@ -1296,37 +1289,11 @@ static ErgoFiber *find_work_det(ErgoWorker *w) {
     }
 }
 
-static void pin_worker(ErgoWorker *w) {
-#if defined(__linux__)
-    if (w->s->pin != ERGO_PIN_CORES) {
-        return;
-    }
-    cpu_set_t set;
-    if (sched_getaffinity(0, sizeof set, &set) != 0) {
-        return;
-    }
-    uint32_t count = (uint32_t)CPU_COUNT(&set);
-    uint32_t want = count == 0u ? 0u : w->index % count;
-    for (uint32_t c = 0, k = 0; c < CPU_SETSIZE; c++) {
-        if (CPU_ISSET(c, &set)) {
-            if (k == want) {
-                cpu_set_t one;
-                CPU_ZERO(&one);
-                CPU_SET(c, &one);
-                pthread_setaffinity_np(pthread_self(), sizeof one, &one);
-                return;
-            }
-            k++;
-        }
-    }
-#else
-    (void)w;
-#endif
-}
-
 static void worker_loop(ErgoWorker *w) {
     ergo_sched_tls.worker = w;
-    pin_worker(w);
+    if (w->s->pin == ERGO_PIN_CORES) {
+        (void)ergo_os_pin(w->index);
+    }
 #if defined(ERGO_TSAN)
     w->tsan_fiber = __tsan_get_current_fiber();
 #endif
@@ -1351,22 +1318,31 @@ static void worker_loop(ErgoWorker *w) {
     ergo_sched_tls.worker = NULL;
 }
 
-static void *worker_thread(void *arg) {
+static void worker_thread(void *arg) {
     worker_loop((ErgoWorker *)arg);
-    return NULL;
 }
 
 /* ---- Worker count ---- */
 
+/* The decimal number at *p, which moves past it. */
+static uint64_t parse_u64(const char **p) {
+    uint64_t v = 0u;
+    while (**p >= '0' && **p <= '9') {
+        v = v * 10u + (uint64_t)(**p - '0');
+        (*p)++;
+    }
+    return v;
+}
+
 #if defined(__linux__)
 static uint32_t cgroup_cpus(void) {
-    int fd = open("/sys/fs/cgroup/cpu.max", O_RDONLY | O_CLOEXEC);
+    int64_t fd = ergo_os_open_read("/sys/fs/cgroup/cpu.max");
     if (fd < 0) {
         return 0u;
     }
     char buf[64];
-    ssize_t n = read(fd, buf, sizeof buf - 1u);
-    close(fd);
+    int64_t n = ergo_os_read((int32_t)fd, buf, sizeof buf - 1u);
+    (void)ergo_os_close((int32_t)fd);
     if (n <= 0) {
         return 0u;
     }
@@ -1374,9 +1350,12 @@ static uint32_t cgroup_cpus(void) {
     if (buf[0] == 'm') {
         return 0u;
     }
-    char *end = NULL;
-    unsigned long long quota = strtoull(buf, &end, 10);
-    unsigned long long period = strtoull(end, NULL, 10);
+    const char *p = buf;
+    uint64_t quota = parse_u64(&p);
+    while (*p == ' ') {
+        p++;
+    }
+    uint64_t period = parse_u64(&p);
     if (quota == 0u || period == 0u) {
         return 0u;
     }
@@ -1385,26 +1364,19 @@ static uint32_t cgroup_cpus(void) {
 #endif
 
 uint32_t ergo_sched_default_workers(void) {
-    const char *env = getenv("ERGO_WORKERS");
+    const char *env = ergo_os_getenv("ERGO_WORKERS");
     if (env != NULL) {
-        unsigned long v = strtoul(env, NULL, 10);
+        uint64_t v = parse_u64(&env);
         if (v > 0u && v <= 4096u) {
             return (uint32_t)v;
         }
     }
-    uint32_t n = 1u;
+    uint32_t n = ergo_os_cpus();
 #if defined(__linux__)
-    cpu_set_t set;
-    if (sched_getaffinity(0, sizeof set, &set) == 0) {
-        n = (uint32_t)CPU_COUNT(&set);
-    }
     uint32_t q = cgroup_cpus();
     if (q != 0u && q < n) {
         n = q;
     }
-#else
-    long c = sysconf(_SC_NPROCESSORS_ONLN);
-    n = c > 0 ? (uint32_t)c : 1u;
 #endif
     return n > 0u ? n : 1u;
 }
@@ -1418,7 +1390,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         return -ENOTSUP;
     }
 #endif
-    ErgoSched *s = (ErgoSched *)calloc(1, sizeof(ErgoSched));
+    ErgoSched *s = (ErgoSched *)ergo_os_calloc(1, sizeof(ErgoSched));
     if (s == NULL) {
         return -ENOMEM;
     }
@@ -1430,15 +1402,16 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->tick_ns = cfg->tick_ns;
     s->pin = cfg->pin;
     atomic_init(&s->next_id, 1u);
-    pthread_mutex_init(&s->inj_mu, NULL);
+    ergo_lock_init(&s->inj_mu);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
     if (rc != 0) {
-        free(s);
+        ergo_os_free(s);
         return rc;
     }
-    if (posix_memalign((void **)&s->workers, 64u, s->n * sizeof(ErgoWorker)) != 0) {
+    s->workers = (ErgoWorker *)ergo_os_alloc64(s->n * sizeof(ErgoWorker));
+    if (s->workers == NULL) {
         ergo_stack_pool_destroy(&s->pool);
-        free(s);
+        ergo_os_free(s);
         return -ENOMEM;
     }
     const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : ergo_reactor_native();
@@ -1449,7 +1422,7 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         w->index = i;
         w->rng = 0x2545F4914F6CDD1Dull * (i + 1u);
         w->rx = rx;
-        pthread_mutex_init(&w->inbox_mu, NULL);
+        ergo_lock_init(&w->inbox_mu);
         int e = rx->init(w, &w->rxs);
 #if defined(__linux__)
         if (e != 0 && rx == &ergo_reactor_uring) {
@@ -1459,24 +1432,24 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         }
 #endif
         if (e != 0 || !deque_init(&w->dq)) {
-            abort();
+            ergo_os_abort();
         }
     }
     ErgoFiber *root = new_fiber(s, NULL, main_fn, arg, 0u);
     if (root == NULL) {
-        abort();
+        ergo_os_abort();
     }
     ergo_detach(root);
     emit(s, ERGO_EV_SPAWN, root, 0u, 0u);
     inject_push(s, root);
     for (uint32_t i = 1; i < s->n; i++) {
-        if (pthread_create(&s->workers[i].thread, NULL, worker_thread, &s->workers[i]) != 0) {
-            abort();
+        if (ergo_thread_start(&s->workers[i].thread, worker_thread, &s->workers[i]) != 0) {
+            ergo_os_abort();
         }
     }
     worker_loop(&s->workers[0]);
     for (uint32_t i = 1; i < s->n; i++) {
-        pthread_join(s->workers[i].thread, NULL);
+        ergo_thread_join(&s->workers[i].thread);
     }
     ErgoSchedStats st = {0};
     st.workers = s->n;
@@ -1500,8 +1473,8 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
                 w->heap[i]->fire(w->heap[i], false);
             }
         }
-        free(w->heap);
-        pthread_mutex_destroy(&w->inbox_mu);
+        ergo_os_free(w->heap);
+        ergo_lock_destroy(&w->inbox_mu);
     }
     st.stack_regions = s->pool.nregions;
     st.stack_slots = s->pool.slots;
@@ -1510,9 +1483,9 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         *out = st;
     }
     ergo_stack_pool_destroy(&s->pool);
-    pthread_mutex_destroy(&s->inj_mu);
-    free(s->ready);
-    free(s->workers);
-    free(s);
+    ergo_lock_destroy(&s->inj_mu);
+    ergo_os_free(s->ready);
+    ergo_os_free(s->workers);
+    ergo_os_free(s);
     return 0;
 }

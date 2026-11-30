@@ -9,6 +9,9 @@ import strings
 // Header is ergo_rt.h, the runtime's C ABI.
 let Header = embed.File[[]byte]("ergo_rt.h")
 
+let osH = embed.File[[]byte]("ergo_os.h")
+let sysnoH = embed.File[[]byte]("ergo_sysno.h")
+let threadC = embed.File[[]byte]("ergo_thread.c")
 let sysC = embed.File[[]byte]("ergo_sys.c")
 let allocC = embed.File[[]byte]("ergo_alloc.c")
 let memC = embed.File[[]byte]("ergo_mem.c")
@@ -36,13 +39,29 @@ let profileC = embed.File[[]byte]("ergo_profile.c")
 // Source is one C file of the runtime: its file name and its bytes.
 type Source { Name string, Bytes []byte }
 
+// Headers are the headers the runtime's C files include, ergo_rt.h first:
+// a build writes each beside them (and a cache keys on them too).
+// ergo_os.h is the operating-system seam and the thread block
+// (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers.
+func Headers() []Source {
+	[]Source{
+		Source{Name: "ergo_rt.h", Bytes: Header},
+		Source{Name: "ergo_os.h", Bytes: osH},
+		Source{Name: "ergo_sysno.h", Bytes: sysnoH},
+	}
+}
+
 // Freestanding is the runtime that links with no libc: the system layer
-// (direct system calls), the allocator, the memory routines a C compiler
-// may call, reference counting, arenas, output and the defect report's
-// frame walk, and std profile's counter tree and regions (ergo_profile.c).
+// (direct system calls, amd64 and arm64 Linux), the thread block, threads
+// and locks (ergo_thread.c), the allocator (thread-safe: a heap per
+// thread), the memory routines a C compiler may call, reference counting,
+// arenas, output and the defect report's frame walk, and std profile's
+// counter tree and regions (ergo_profile.c). Its entry needs
+// ergo_rt_init(argc, argv, envp) before main: objfmt's start calls it.
 func Freestanding() []Source {
 	[]Source{
 		Source{Name: "ergo_sys.c", Bytes: sysC},
+		Source{Name: "ergo_thread.c", Bytes: threadC},
 		Source{Name: "ergo_alloc.c", Bytes: allocC},
 		Source{Name: "ergo_mem.c", Bytes: memC},
 		Source{Name: "ergo_rc.c", Bytes: rcC},
@@ -69,8 +88,9 @@ func Actors() []Source {
 // io_uring reactor (Linux), the kqueue reactor (macOS; each compiles to
 // nothing elsewhere), the deterministic mode's fake, and the frame scopes
 // and tasks (scope.c; compiler/nativeabi/scope.ergo) and the actors over
-// them (actor.c, and sup.c its supervisors; compiler/nativeabi/actor.ergo). It is hosted, as
-// Actors is: it links with libc and pthreads.
+// them (actor.c, and sup.c its supervisors; compiler/nativeabi/actor.ergo).
+// These are the hosted build's (libc and pthreads, under ASan and TSan in
+// the Makefile); FreeScheduler is the same code with no libc.
 func Scheduler() []Source {
 	[]Source{
 		Source{Name: "sched.h", Bytes: schedH},
@@ -85,15 +105,41 @@ func Scheduler() []Source {
 		Source{Name: "actor.h", Bytes: actorH},
 		Source{Name: "actor.c", Bytes: actorRtC},
 		Source{Name: "sup.c", Bytes: supC},
+		Source{Name: "ergo_os.h", Bytes: osH},
+		Source{Name: "ergo_thread.c", Bytes: threadC},
+	}
+}
+
+// FreeScheduler is Scheduler with no libc (NB-5A r7): its headers and C
+// files, compiled with FreestandingFlags and linked with Freestanding
+// (which holds ergo_thread.c, the threads, futex locks and thread block
+// they run on) by nativelower.LinkProgram. Linux only, amd64 and arm64:
+// the kqueue reactor is the hosted macOS build's.
+func FreeScheduler() []Source {
+	[]Source{
+		Source{Name: "sched.h", Bytes: schedH},
+		Source{Name: "fiber.h", Bytes: fiberH},
+		Source{Name: "scope.h", Bytes: scopeH},
+		Source{Name: "actor.h", Bytes: actorH},
+		Source{Name: "fiber.c", Bytes: fiberC},
+		Source{Name: "sched.c", Bytes: schedC},
+		Source{Name: "io_linux_uring.c", Bytes: uringC},
+		Source{Name: "io_fake.c", Bytes: fakeC},
+		Source{Name: "scope.c", Bytes: scopeC},
+		Source{Name: "actor.c", Bytes: actorRtC},
+		Source{Name: "sup.c", Bytes: supC},
 	}
 }
 
 // FreestandingFlags are the C compiler flags of a freestanding runtime
 // object, as the Makefile's test-freestanding builds it: no libc header
 // wrappers, no stack-protector canary (it reads libc's thread pointer),
-// position-dependent code and no common symbols.
+// position-dependent code and no common symbols. ERGO_FREESTANDING picks
+// ergo_os.h's freestanding half (the thread block behind the thread
+// pointer, futex locks, clone threads); the stack protector stays off also
+// because its canary would read %fs:0x28, inside that block.
 func FreestandingFlags() []string {
-	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common"}
+	[]string{"-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common", "-DERGO_FREESTANDING"}
 }
 
 // Extern is one extern the runtime implements: the function an IR body
