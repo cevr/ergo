@@ -7,10 +7,10 @@ FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
+SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
+FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
 STD_SRCS = ergo_std.c
@@ -214,7 +214,7 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
 # bodies' C half, over direct system calls; host_test.c gives the
 # arguments and environment it reads through ergo_rt_init.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
 
 .PHONY: test-host
 

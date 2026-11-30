@@ -16,6 +16,7 @@ let sysC = embed.File[[]byte]("ergo_sys.c")
 let allocC = embed.File[[]byte]("ergo_alloc.c")
 let memC = embed.File[[]byte]("ergo_mem.c")
 let rcC = embed.File[[]byte]("ergo_rc.c")
+let rcAllocC = embed.File[[]byte]("ergo_rc_alloc.c")
 let arenaC = embed.File[[]byte]("ergo_arena.c")
 let ioC = embed.File[[]byte]("ergo_io.c")
 let actorC = embed.File[[]byte]("ergo_actor.c")
@@ -71,6 +72,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_alloc.c", Bytes: allocC},
 		Source{Name: "ergo_mem.c", Bytes: memC},
 		Source{Name: "ergo_rc.c", Bytes: rcC},
+		Source{Name: "ergo_rc_alloc.c", Bytes: rcAllocC},
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
 		Source{Name: "ergo_frames.c", Bytes: framesC},
