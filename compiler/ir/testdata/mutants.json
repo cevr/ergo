@@ -70,6 +70,56 @@
       "to": "\tif false {\n",
       "rule": "Open reads the binary form by its magic: the one place the native route picks the form.",
       "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
+    },
+    {
+      "name": "ir-head-ergo-unread",
+      "origin": "ir head (HOST-EXTERNS-NATIVE r3)",
+      "file": "compiler/ir/head.ergo",
+      "decl": "headOf",
+      "from": "Ergo: strOf(field(o, \"ergo\"))",
+      "to": "Ergo: \"\"",
+      "rule": "A head type's failure-report name reads back as written.",
+      "killers": ["compiler/ir:law:HeadRoundTrips"]
+    },
+    {
+      "name": "ir-head-tabs-unread",
+      "origin": "ir head (HOST-EXTERNS-NATIVE r3)",
+      "file": "compiler/ir/head.ergo",
+      "decl": "headOf",
+      "from": "Vals: strOf(field(o, \"vals\")), Fill: strOf(field(o, \"fill\"))",
+      "to": "Vals: strOf(field(o, \"vals\")), Fill: strOf(field(o, \"func\"))",
+      "rule": "A head's memo-table record reads back as written: its fill is not its function.",
+      "killers": ["compiler/ir:law:HeadRoundTrips"]
+    },
+    {
+      "name": "ir-binary-ergo-blank",
+      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "headWords",
+      "from": "\t\tw = w.Append(intern(t, x.Ergo))\n",
+      "to": "\t\tw = w.Append(intern(t, \"\"))\n",
+      "rule": "The binary form carries each head type's failure-report name, as the JSON form does.",
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
+    },
+    {
+      "name": "ir-binary-failures-dropped",
+      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "headWords",
+      "from": "\t\tw = textList(w, e.Value.Failures, t)\n",
+      "to": "\t\tw = textList(w, []string{}, t)\n",
+      "rule": "The binary form carries the entry's failure row, as the JSON form does.",
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
+    },
+    {
+      "name": "ir-binary-tab-fill-swapped",
+      "origin": "ir binary (HOST-EXTERNS-NATIVE r3)",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "headWords",
+      "from": ".Append(intern(t, x.Vals)).Append(intern(t, x.Fill))",
+      "to": ".Append(intern(t, x.Vals)).Append(intern(t, x.Func))",
+      "rule": "The binary form carries each memo table's fill, as the JSON form does.",
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
     }
   ]
 }
