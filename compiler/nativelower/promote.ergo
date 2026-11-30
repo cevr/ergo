@@ -1,0 +1,110 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import slices
+
+// promotable are, for each slot of f, whether it is promoted: every
+// AddrOf of it defines a pointer that nothing else writes and that only
+// Loads and Stores of the slot's own type use, and it holds no counted
+// reference.
+func promotable(p nativeobj.Package, f nativeobj.Func) []bool {
+	let k = f.Slots.Len()
+	let mut defs = []int{0}.Repeat(k)
+	let mut of = []int{-1}.Repeat(k)
+	let mut ok = []bool{false}.Repeat(k)
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+		match op {
+		case nativeobj.AddrOf as x:
+			of[x.Dst] = x.Of
+			ok[x.Of] = true
+		case _:
+		}
+	}
+	for s in 0..k {
+		if ok[s] && (s < f.Params.Len() || nativeplan.HoldsRC(p, f.Slots[s])) {
+			ok[s] = false
+		}
+	}
+	for ptr in 0..k {
+		if of[ptr] >= 0 && (defs[ptr] != 1 || ptr < f.Params.Len()) {
+			ok[of[ptr]] = false
+		}
+	}
+	for op in f.Ops {
+		let mut through = -1
+		match op {
+		case nativeobj.Load as x:
+			if of[x.Ptr] >= 0 && f.Slots[x.Dst] == f.Slots[of[x.Ptr]] {
+				through = x.Ptr
+			}
+		case nativeobj.Store as x:
+			if of[x.Ptr] >= 0 && x.Val != x.Ptr && f.Slots[x.Val] == f.Slots[of[x.Ptr]] {
+				through = x.Ptr
+			}
+		case _:
+		}
+		for u in nativeobj.OpUses(op) {
+			if u != through && of[u] >= 0 {
+				ok[of[u]] = false
+			}
+		}
+	}
+	ok
+}
+
+// promoteFunc turns, in f, a slot whose address is taken
+// only to read and write it whole into a plain slot (mem2reg, the
+// promotion Go's SSA and LLVM's mem2reg start from): a Store through one
+// of its pointers becomes a copy into it, a Load a copy out of it, and its
+// AddrOf ops go. Then no address of it is taken and the register
+// allocator may keep it in registers. Only a slot holding no counted
+// reference is promoted, so no reference count moves; a pointer used any
+// other way (passed to a call, a field through it) keeps the slot as it
+// is. lowerFuncIn lowers each function promoted.
+func promoteFunc(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
+	let ok = promotable(p, f)
+	if !slices.Contains(ok, true) {
+		return f
+	}
+	let mut of = []int{-1}.Repeat(f.Slots.Len())
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			of[x.Dst] = x.Of
+		case _:
+		}
+	}
+	let mut ops = []nativeobj.Op{}
+	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
+	for i, op in f.Ops {
+		let mut keep = true
+		let mut out = op
+		match op {
+		case nativeobj.AddrOf as x:
+			keep = !ok[x.Of]
+		case nativeobj.Load as x:
+			if of[x.Ptr] >= 0 && ok[of[x.Ptr]] {
+				out = nativeobj.Convert{Dst: x.Dst, Src: of[x.Ptr]}
+			}
+		case nativeobj.Store as x:
+			if of[x.Ptr] >= 0 && ok[of[x.Ptr]] {
+				out = nativeobj.Convert{Dst: of[x.Ptr], Src: x.Val}
+			}
+		case _:
+		}
+		if keep {
+			ops = ops.Append(out)
+			if i < f.Lines.Len() {
+				lines = lines.Append(f.Lines[i])
+			}
+			if i < f.Places.Len() {
+				places = places.Append(f.Places[i])
+			}
+		}
+	}
+	// The copies promotion leaves coalesce as Coalesced's do.
+	coalesceFunc(nativeobj.Func{..f, Ops: ops, Lines: lines, Places: places})
+}

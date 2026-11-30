@@ -125,15 +125,15 @@ func ABITypeAlignBytes(kind uint8) uint32 {
 // BuiltinRuntimeSymbols returns the complete symbol table matching compiler/nativert/ergo_rt.h.
 func BuiltinRuntimeSymbols() RuntimeSymbolTable {
 	let mut t = newSymbolTable()
-	pushSymbol(&t, symbolSpec{name: "ergo_rc_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypeU32, ABITypeU32, ABITypeU32}})
+	pushSymbol(&t, symbolSpec{name: "ergo_rc_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypeU64, ABITypeU32, ABITypeU32}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_dup", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_drop", group: SymGroupRC, ret: ABITypeVoid, mayTrap: false, params: []uint8{ABITypePtr, ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_is_unique", group: SymGroupRC, ret: ABITypeBool, mayTrap: false, params: []uint8{ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_count", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
-	pushSymbol(&t, symbolSpec{name: "ergo_rc_reuse_or_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr, ABITypeU32, ABITypeU32, ABITypePtr}})
+	pushSymbol(&t, symbolSpec{name: "ergo_rc_reuse_or_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr, ABITypeU64, ABITypeU32, ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_type_tag", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
-	pushSymbol(&t, symbolSpec{name: "ergo_rc_payload_size", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
-	pushSymbol(&t, symbolSpec{name: "ergo_rc_capacity", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
+	pushSymbol(&t, symbolSpec{name: "ergo_rc_payload_size", group: SymGroupRC, ret: ABITypeU64, mayTrap: false, params: []uint8{ABITypePtr}})
+	pushSymbol(&t, symbolSpec{name: "ergo_rc_capacity", group: SymGroupRC, ret: ABITypeU64, mayTrap: false, params: []uint8{ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_flags", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
 
 	pushSymbol(&t, symbolSpec{name: "ergo_arena_create", group: SymGroupArena, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypeSize}})
@@ -224,6 +224,7 @@ test BuiltinRuntimeSymbolsCoverEveryRuntimeEntry {
 	let reuseID = FindSymbol(tbl, "ergo_rc_reuse_or_alloc")
 	assert SymbolParams(tbl, reuseID).Len() == 4
 	assert tbl.Returns[int(reuseID)] == ABITypePtr
+	assert SymbolParams(tbl, FindSymbol(tbl, "ergo_rc_alloc"))[0] == ABITypeU64
 
 	let dieID = FindSymbol(tbl, "ergo_die")
 	let dieParams = SymbolParams(tbl, dieID)

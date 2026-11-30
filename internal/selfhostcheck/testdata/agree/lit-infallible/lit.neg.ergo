@@ -1,0 +1,15 @@
+// A is failA's failure.
+type A {}
+
+// failA fails with A.
+func failA() int fails A { A }
+
+// keep's row is its literal's.
+func keep[T, E](f func() T fails E) T fails E { try f() }
+
+// Z: the literal raises A, so the try has a failure to propagate.
+func Z() int fails A { try keep(func() int { try failA() }) }
+
+// W: the literal raises nothing, so keep's row is empty and the try
+// cannot fail (rows.md, Error rows 6).
+func W() int fails A { try keep(func() int { 3 }) }

@@ -133,10 +133,10 @@ func emitWriteInt(o mut objfmt.Object) fails nativeplan.NotLowered {
 	}
 }
 
-func defectIndex(a mut objfmt.Amd64Asm, sym uint32) {
+func defectIndex(a mut objfmt.Amd64Asm, sym uint32, leaf bool) {
 	objfmt.MovRR(a, objfmt.X64Rdi, rax)
 	objfmt.MovRR(a, objfmt.X64Rsi, rcx)
-	objfmt.CallSym(a, sym)
+	callDefect(a, sym, leaf)
 }
 
 // exitDefect ends a defect routine: the frames from the routine's own

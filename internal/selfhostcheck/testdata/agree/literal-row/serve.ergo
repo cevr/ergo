@@ -1,0 +1,12 @@
+// serve2 calls h once.
+func serve2[R](h own func(n int) int needs R) int needs R {
+	h(1)
+}
+
+// Direct types a generic call with a literal handler: an int, not a
+// string. (Inside a task's block, as fleet's tcp tests.ergo holds one, the
+// program route checks it: a package Go refuses gets no tables here.)
+func Direct() string {
+	let v = serve2(func(n int) int { n })
+	v
+}

@@ -752,6 +752,8 @@ func walk(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		let bound = plain && blockBound(env, w, s, k, y)
 		if plain && !bound && infallibleCall(env, w, s, k, y) {
 			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
+		} else if !plain && syntax.KindOf(tr, y) == syntax.KCallExpr && litInfallible(env, w, s, k, x, y) {
+			w.sites = w.sites.Append(site{at: x, kind: kInfallible, extra: []dense.ID[store.TKey]{}, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 		}
 		w.tries = w.tries + 1
 		if syntax.KindOf(tr, y) == syntax.KCallExpr {
