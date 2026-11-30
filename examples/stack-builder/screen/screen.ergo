@@ -169,7 +169,7 @@ func nested(e stack.Edit) bool {
 
 // Run plays the script on standard input against a hub over library.
 func Run(library stack.Library) needs io.Console | io.Stdin | time.Scheduler | stack.Cluster {
-	let hub = actor.StartMachine(machines.Start(stack.Builder{}, library), 8, func(o stack.Plan) {})
+	let hub = actor.StartMachine(machines.Start(stack.Builder, library), 8, func(o stack.Plan) {})
 	io.Console.Println(HubText(hub.State()))
 	let mut ended = false
 	for unit in io.Stdin.Lines() {

@@ -225,12 +225,12 @@ func main() needs Console {
 		sum = sum + sumTo(xs, i)
 		sum = sum + spread(i) + huge(xs)
 	}
-	match once(M{}, Count{n: 1}, Tick{d: 2}) {
+	match once(M, Count{n: 1}, Tick{d: 2}) {
 	case Stay[St]:
 		sum = sum + 1
 	case _:
 	}
-	let o = machines.Run(M{}, []Sig{Tick{d: 1}, Tick{d: 0}, Tick{d: -1}}) catch {
+	let o = machines.Run(M, []Sig{Tick{d: 1}, Tick{d: 0}, Tick{d: -1}}) catch {
 	case machines.Rejected:
 		return
 	}

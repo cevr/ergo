@@ -114,7 +114,7 @@ func stepJobModel(s jobModelState, a jobAct) (jobModelState, jobObs) {
 
 func jobActorStage(p Policy) (testing.Stage[jobAct, jobObs], actor.Actor[Phase, Signal, machines.Decision[Phase, Outcome]]) needs time.Scheduler {
 	let doneRef = sync.NewRef[option.Option[Outcome]](option.None)
-	let app = actor.StartMachine(Life{}, 16, func(o Outcome) {
+	let app = actor.StartMachine(Life, 16, func(o Outcome) {
 		doneRef.Set(option.Some[Outcome]{Value: o})
 	})
 	let attemptOf = func(ph Phase) int {

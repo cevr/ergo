@@ -83,7 +83,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		return
 	}
 	with context { time.Scheduler: time.NewLiveScheduler(), term.Terminal: term.NewHost(), feed.Sensors: synth.Bank{Seed: o.seed} } {
-		let a = actor.StartMachine(machines.Start(dash.App{}, feed.NewBoard()), 8, func(n []feed.Notice) {})
+		let a = actor.StartMachine(machines.Start(dash.App, feed.NewBoard()), 8, func(n []feed.Notice) {})
 		tui.RunTerminal(a, dash.View, tui.DefaultOptions()) catch {
 		// ergo-lint-disable-next-line silent-catch -- the app stopped: the program ends as the example's own binary does
 		case actor.Stopped:
@@ -108,7 +108,7 @@ func headless(o opts) fails os.Exit needs os.Ambient | go.Foreign {
 	with context { time.Scheduler: time.NewManual(0), feed.Sensors: synth.Bank{Seed: o.seed} } {
 		tui.Headless(Cols, Lines, func(s go.Ref[screen.Screen]) fails os.Exit needs time.Scheduler | feed.Sensors | go.Foreign {
 			let notes = sync.NewRef[[]feed.Notice]([]feed.Notice{})
-			let a = actor.StartMachine(machines.Start(dash.App{}, feed.NewBoard()), 8, func(ns []feed.Notice) {
+			let a = actor.StartMachine(machines.Start(dash.App, feed.NewBoard()), 8, func(ns []feed.Notice) {
 				notes.Update(func(old []feed.Notice) []feed.Notice {
 					let mut all = old
 					for n in ns {

@@ -139,7 +139,7 @@ func answers(lines []string) []string {
 law HostSeesItsEntry(n int) {
 	with context { route.Registry: NewDirectory(), time.Scheduler: time.NewManual(0) } {
 		let told = queue.New[route.Output](4)
-		let d = actor.StartMachine(route.Routing{}, 4, func(o route.Output) {
+		let d = actor.StartMachine(route.Routing, 4, func(o route.Output) {
 			told.Push(o) catch {
 			case queue.Closed:
 			}

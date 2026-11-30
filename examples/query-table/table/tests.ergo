@@ -12,7 +12,7 @@ test TableOnlyNavigatesOrRequests {
 	case AddressChanged:
 		assert false
 	}
-	let m = machines.Start(Table{}, "/")
+	let m = machines.Start(Table, "/")
 	match try machines.Run(m, []Signal{sig}) {
 	case machines.Running[query.Route, Replace] as r:
 		assert r.State == initial && r.Emitted.Len() == 1

@@ -142,6 +142,10 @@ type Typer {
 	inFuncLit       bool,
 	deferBranchHint bool,
 	badNodes        []uint8,
+	// writeTarget is the node a plain `=` assigns, -1 for none: a Map
+	// index there is a write; anywhere else it is a read (check.go
+	// writeTarget).
+	writeTarget int,
 	// tries is, for each function literal or trailing block the walk is
 	// in, innermost last, the failures its `try`s raise (the Go
 	// checker's funcLit t.errors): a literal whose fails row its context
@@ -333,7 +337,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -1149,8 +1153,21 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		stmts(s, k, t, ca.Body)
 	} else if kd == syntax.KAssignStmt {
 		let a = syntax.AssignStmtOf(tr, x)
+		let savedTarget = t.writeTarget
+		if syntax.TokKind(k.Parsed[t.file], a.Tok) == syntax.Assign {
+			t.writeTarget = dense.Index(unparen(tr, a.Lhs))
+		}
 		let lt = expr(s, k, t, a.Lhs, Free)
-		if assignsImmutable(*s, k, *t, a.Lhs) {
+		t.writeTarget = savedTarget
+		let notAddr = if isSome(lt) { unassignable(k.Parsed[t.file], a.Lhs) } else { "" }
+		let otherRoot = if isSome(lt) && notAddr == "" { rootOtherText(tr, assignRootOf(tr, a.Lhs)) } else { "" }
+		if notAddr != "" {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: notAddr})
+		} else if otherRoot != "" {
+			// `xs()[0] = 5`, `[]int{1, 2}[0] = 3`: the write is lost
+			// (bindings.go checkRoot, Q2).
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at \(otherRoot)"})
+		} else if assignsImmutable(*s, k, *t, a.Lhs) {
 			report(k, t, a.Lhs)
 			if isSome(lt) || assignRootOf(tr, unparen(tr, a.Lhs)) == unparen(tr, a.Lhs) {
 				let msg = immutableMessage(k, *t, a.Lhs)
@@ -1689,6 +1706,10 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 			if (kind == store.KSlice || kind == store.KArray) && syntax.Len(ie.Indices) == 1 {
 				index(s, k, t, syntax.Item(tr, ie.Indices, 0))
 				out = some(lastOperand(*s, a.Value))
+			} else if syntax.Len(ie.Indices) == 1 && dense.Index(x) != t.writeTarget && isMapType(s, k, a.Value) {
+				// A read has no value for a missing key (types.md, Loops
+				// 5; expr.go index): m.Get(k) returns an Option.
+				t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a Map read may miss; write m.Get(k), which returns an Option"})
 			}
 		case option.None:
 		}
@@ -1898,6 +1919,15 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 			let pk = syntax.KindOf(q.Tree, syntax.NodeAt(q.Tree, row))
 			let text = nameAt(k, *t, x)
 			let r = recOf(*s, k, text)
+			if pk == syntax.KTypeDecl && r < 0 && isMachineName(*s, k, text) {
+				// A machine has no fields: its one value is its name alone
+				// (runtime.md, Machines and actors 8).
+				match store.Lookup(*s, text) {
+				case option.Some{Value: decl}:
+					return some(store.TNamed(s, decl))
+				case option.None:
+				}
+			}
 			if (pk == syntax.KTypeDecl || pk == syntax.KVariantSpec) && r >= 0 {
 				if k.Recs[r].Op {
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "the capability \(text) is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)"})
@@ -1958,4 +1988,14 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 	case _:
 		option.None
 	}
+}
+
+// isMapType is whether ty is a Map (the prelude's hashTable instance) or
+// a Go map, read through its definition (expr.go mapParts).
+func isMapType(s mut store.Store, k Pkg, ty dense.ID[store.TKey]) bool {
+	if wireIsProviderMap(*s, k, infer.Unmarked(*s, ty)) {
+		return true
+	}
+	let u = underType(s, k, k.facts, ty)
+	wireIsProviderMap(*s, k, u) || store.KindOfType(*s, u) == store.KMap
 }

@@ -364,18 +364,6 @@
       ]
     },
     {
-      "name": "nativert-stdout-unbuffered",
-      "origin": "nativert io",
-      "file": "compiler/nativert/ergo_io.c",
-      "decl": "",
-      "from": "    if (out.direct) {\n",
-      "to": "    if (true) {\n",
-      "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
       "name": "nativelower-extern-rows-ignored",
       "origin": "nativelower extern",
       "file": "compiler/nativelower/extern.ergo",
@@ -725,6 +713,42 @@
       ]
     },
     {
+      "name": "nativelower-promotion-skips-storeptr",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/promote.ergo",
+      "decl": "promotable",
+      "from": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && x.Val != x.Ptr",
+      "to": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif false && of[x.Ptr] >= 0 && x.Val != x.Ptr",
+      "rule": "A slot written whole through its address by StorePtr (a value with pointers, as compiler/native's move writes it) is promoted like one written by Store (NB-6C r3).",
+      "killers": [
+        "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "nativelower-promoted-store-reversed",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/promote.ergo",
+      "decl": "promoteFunc",
+      "from": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && ok[of[x.Ptr]] {\n\t\t\t\tout = nativeobj.Convert{Dst: of[x.Ptr], Src: x.Val}",
+      "to": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && ok[of[x.Ptr]] {\n\t\t\t\tout = nativeobj.Convert{Dst: x.Val, Src: of[x.Ptr]}",
+      "rule": "A promoted StorePtr copies the stored value into the slot, and the reference counts see the copy (NB-6C r3).",
+      "killers": [
+        "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "nativelower-leaf-defect-without-frame",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "callDefect",
+      "from": "\tif !leaf {\n",
+      "to": "\tif true {\n",
+      "rule": "A defect call in a leaf without a frame opens one first, so the defect's frame walk names the leaf's caller (NB-6C step 4).",
+      "killers": [
+        "compiler/nativelower:LeafDefectsReportEveryFrame"
+      ]
+    },
+    {
       "name": "nativelower-bce-counter-below-zero",
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/bce.ergo",
@@ -797,18 +821,6 @@
       ]
     },
     {
-      "name": "nativert-str-sub-from-start",
-      "origin": "nativert strings",
-      "file": "compiler/nativert/ergo_std.c",
-      "decl": "",
-      "from": "    __builtin_memcpy(q, p + i, (size_t)(j - i));",
-      "to": "    __builtin_memcpy(q, p, (size_t)(j - i));",
-      "rule": "s[i:j] of a string copies the bytes from i (ergo_str_sub): from 0, the tuple programs' text parts differ. Killed by hand: 9 of 16 outputs differ (2026-11-30).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
       "name": "nativelower-escape-pointer-targets-unknown",
       "origin": "nativelower escape",
       "file": "compiler/nativelower/escape.ergo",
@@ -852,6 +864,18 @@
       "from": "\t\tif name != \"\" {\n\t\t\temit(st, nativeobj.Label{Id: namedLabel(st, name)}, at)\n\t\t}",
       "to": "\t\tif name == \"-\" {\n\t\t\temit(st, nativeobj.Label{Id: namedLabel(st, name)}, at)\n\t\t}",
       "rule": "A labeled block places its label where a goto lands (the IR's match tree: shared arms, the tree's end): unplaced, fs's hostReadFile's jumps are malformed. Killed by hand: 16 of 16 tuple programs refused (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "native-record-eq-first-field-only",
+      "origin": "native record and union ==",
+      "file": "compiler/native/native.ergo",
+      "decl": "branchEqual",
+      "from": "\tif k == nativeobj.KStruct {\n\t\tfor i, f in td.Fields {\n\t\t\tlet fa = temp(st, f.Type)",
+      "to": "\tif k == nativeobj.KStruct {\n\t\tfor i, f in td.Fields.Slice(0, 1) {\n\t\t\tlet fa = temp(st, f.Type)",
+      "rule": "A record's == compares every field in order (a union, as the Go route's record, its tag and then its variants' fields): compared on its first field only, Pair{N, S, T} values with one N but another S read as equal. Killed by hand: 6 of 16 tuple programs print other output than the Go route (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]

@@ -173,7 +173,7 @@ func line() string {
 }
 
 func main() needs Console {
-	let _ = base.M{}
+	let _ = base.M
 	Console.Println(line())
 }
 

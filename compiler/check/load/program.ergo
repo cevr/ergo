@@ -246,17 +246,139 @@ func isSome[T](o option.Option[T]) bool {
 	}
 }
 
-// LoadAll binds the units as package tasks in import waves (check/task:
-// each binds against its imports' frozen stores) and loads each once, its
-// imports' interfaces (types.Iface) done first (those of have0, the
-// imports outside the run) (S3d3, S3d12). Up to threads package tasks
-// bind at once (check/task); the result does not depend on it.
+// LoadAll binds the units as package tasks (check/task: each binds
+// against its imports' frozen stores) and loads each once, its imports'
+// interfaces (types.Iface) done first (those of have0, the imports outside
+// the run) (S3d3, S3d12). Both run as jobs of task.Ready, up to threads at
+// once: a unit loads as soon as every unit of its import paths has
+// loaded; on an import cycle the lowest unit left loads against what is
+// done (OneAtATime). The result does not depend on threads; it is
+// loadAllSerial's (LoadAllAgreesWithSerial), except that of two units of
+// one path that a unit imports it reads the lower one where the serial
+// loop read the one loaded first.
 func LoadAll(units []Unit, have0 []types.Iface, threads int) Program {
+	let mut pkgs = []task.Package{}
+	let mut weights = []int{}
+	for u in units {
+		let p = task.Package{Path: u.Path, Files: u.Files}
+		pkgs = pkgs.Append(p)
+		weights = weights.Append(task.WeightOf(p))
+	}
+	let checked = task.Check(pkgs, threads)
+	let mut stores = []store.Store{}
+	let mut inputs = [][]int{}
+	for i, c in checked {
+		// Its importers reach it by its path; its own types are named
+		// by the path its tables give (main for a checked root).
+		let mut s = store.Of(c.Store)
+		store.SetPath(&s, units[i].Tab.PkgPath)
+		let mut own = []int{}
+		for path in store.ImportPaths(s) {
+			for j, u in units {
+				if u.Path == path && j != i && !slices.Contains(own, j) {
+					own = own.Append(j)
+				}
+			}
+		}
+		own = slices.Sort(own)
+		stores = stores.Append(s)
+		inputs = inputs.Append(own)
+	}
+	let out = task.Ready(inputs, weights, threads, task.OneAtATime, func(i int, ins []option.Option[unitLoad]) unitLoad {
+		let deps = loadDeps(stores[i], have0, ins)
+		let mut s = stores[i]
+		let k = expr.Load(&s, units[i].Files, checked[i].Uses, checked[i].Parents, units[i].Tab.Ext, units[i].Tab.Foreign, deps, units[i].Tab.PkgName == "")
+		// Its importers read it by its import path, which its types
+		// print with (a checked root's own path is main). Freeze from
+		// the bound declarations, not the separately loaded checker
+		// facts, so one package publishes each function provider at its
+		// import path exactly once.
+		let mut at = stores[i]
+		store.SetPath(&at, units[i].Path)
+		unitLoad{s: s, k: k, iface: types.Interface(at, k.Parsed, k.Kinds, k.Ext, units[i].Tab.Foreign, deps)}
+	})
+	let mut loaded = []expr.Dep{}
+	let mut of = []int{}
+	for i, c in checked {
+		loaded = loaded.Append(expr.Dep{Path: c.Path, S: out[i].s, K: out[i].k})
+		of = of.Append(i)
+	}
+	Program{Loaded: loaded, Units: of}
+}
+
+// LoadAllAgreesWithSerial: on seeded programs, LoadAll on 1, 2 and 4
+// tasks loads every unit as loadAllSerial does: the same packages in the
+// same order, each typing (TypeAt) to the same types and diagnostics.
+law LoadAllAgreesWithSerial(picks []int, cyclic bool) {
+	let mut units = streamUnits(picks)
+	if cyclic {
+		// An import cycle, and a unit that imports it: they load one at
+		// a time, each against what is done.
+		units = units.Append(UnitOf(TablesOf("", "@pkg c1 m/c1 1\n"), []bind.File{parseBindFile("c1.ergo", "import m/c2\nimport m/lib\n\nfunc One() int { c2.Two() + lib.Make(1).V }\n")}, []string{"m/c1/c1.ergo"}))
+		units = units.Append(UnitOf(TablesOf("", "@pkg c2 m/c2 1\n"), []bind.File{parseBindFile("c2.ergo", "import m/c1\n\nfunc Two() int { c1.One() }\n")}, []string{"m/c2/c2.ergo"}))
+		units = units.Append(UnitOf(TablesOf("", "@pkg top m/top 1\n"), []bind.File{parseBindFile("top.ergo", "import m/c2\n\nfunc Top() int { c2.Two() }\n")}, []string{"m/top/top.ergo"}))
+	}
+	let want = loadAllSerial(units, []types.Iface{})
+	let mut ok = true
+	for threads in []int{1, 2, 4} {
+		let got = LoadAll(units, []types.Iface{}, threads)
+		ok = ok && got.Units == want.Units && got.Loaded.Len() == want.Loaded.Len()
+		for pos in 0..want.Loaded.Len() {
+			if !ok {
+				break
+			}
+			ok = got.Loaded[pos].Path == want.Loaded[pos].Path && typedEqual(TypeAt(got, pos), TypeAt(want, pos), want.Loaded[pos].Path)
+		}
+	}
+	ok
+}
+
+// loadDeps is Deps(s, have) where have is have0 and then the interfaces of
+// the loaded units of ins, in their order, without building have: an
+// interface is copied once per import, not once per input as well.
+func loadDeps(s store.Store, have0 []types.Iface, ins []option.Option[unitLoad]) []types.Iface {
+	let mut out = []types.Iface{}
+	for path in store.ImportPaths(s) {
+		out = out.Append(ifaceAt(path, have0, ins))
+	}
+	out
+}
+
+// ifaceAt is the first interface of path in have0 and then in ins, or
+// an empty one.
+func ifaceAt(path string, have0 []types.Iface, ins []option.Option[unitLoad]) types.Iface {
+	for d in have0 {
+		if d.Path == path {
+			return d
+		}
+	}
+	for x in ins {
+		match x {
+		case option.Some[unitLoad] as l:
+			if l.Value.iface.Path == path {
+				return l.Value.iface
+			}
+		case option.None:
+		}
+	}
+	types.EmptyIface(path)
+}
+
+// unitLoad is a unit loaded: its store, what Load made of it and the
+// interface its importers read.
+type unitLoad { s store.Store, k expr.Pkg, iface types.Iface }
+
+// loadAllSerial is LoadAll as one loop on one task, the reference of
+// LoadAllAgreesWithSerial: passes in the units' order, each loading every
+// unit whose imports have loaded, against the interfaces of have0 and of
+// the units loaded before it; a pass that loads none loads the first unit
+// left.
+func loadAllSerial(units []Unit, have0 []types.Iface) Program {
 	let mut pkgs = []task.Package{}
 	for u in units {
 		pkgs = pkgs.Append(task.Package{Path: u.Path, Files: u.Files})
 	}
-	let checked = task.Check(pkgs, threads)
+	let checked = task.Check(pkgs, 1)
 	let mut stores = []store.Store{}
 	let mut have = have0
 	let mut done = []bool{}

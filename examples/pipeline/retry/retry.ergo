@@ -57,7 +57,7 @@ func timed(trace []machines.Timed[Signal], end duration) Told {
 }
 
 func run(trace []machines.Timed[Signal], end duration) Told needs time.Clock | time.Scheduler {
-	let o = machines.RunTimed(Saga{}, trace, end) catch {
+	let o = machines.RunTimed(Saga, trace, end) catch {
 	case machines.Rejected:
 		return Told{Orders: []Order{}, Last: option.None, At: First(Standard)}
 	}

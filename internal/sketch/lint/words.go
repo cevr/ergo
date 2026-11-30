@@ -117,13 +117,15 @@ func kindSuffix(rel string, suffixes []string) (string, bool) {
 	return "", false
 }
 
-// entryFile reports a binary's entry file, cmd/NAME/main.ergo under the
-// module root, or a program of one source text (rel empty).
+// entryFile reports a file of a binary's package: a file directly in
+// cmd/NAME under the module root (main.ergo and its siblings, as Go's
+// package main spans its files; not a package below it), or a program of
+// one source text (rel empty).
 func entryFile(rel string) bool {
 	if rel == "" {
 		return true
 	}
-	ok, _ := path.Match("cmd/*/main.ergo", path.Clean(rel))
+	ok, _ := path.Match("cmd/*/*.ergo", path.Clean(rel))
 	return ok
 }
 

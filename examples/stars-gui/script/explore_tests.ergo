@@ -34,7 +34,7 @@ func exploreProperties() []temporal.Formula[ui.ExploreSnapshot[catalog.State, sc
 func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let a = actor.StartMachine(machines.Start(screen.App{}, screen.Opening{Rows: sampleStars(), Height: 4}), 8, func(_ catalog.Refused) {})
+		let a = actor.StartMachine(machines.Start(screen.App, screen.Opening{Rows: sampleStars(), Height: 4}), 8, func(_ catalog.Refused) {})
 		let mut h = ui.NewTestHost(a, screen.View, clock, 4) catch {
 		case ui.BadPatch as bp:
 			a.Stop()
