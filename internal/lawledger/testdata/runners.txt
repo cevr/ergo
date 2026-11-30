@@ -352,6 +352,7 @@ explore CheckPathsObservesPrefixes	TestStdExploreLawsRun
 explore ConformAgreesWithReference	TestStdExploreLawsRun
 explore ConformBreaksWithReference	TestStdExploreLawsRun
 explore CoverageStatesAgreeWithReference	TestStdExploreLawsRun
+explore DisabledLineMismatches	none
 explore EdgesKeepIdentity	TestStdExploreLawsRun
 explore ExactReplayKeepsTypedInput	TestStdExploreLawsRun
 explore FitFastAgreesWithDecode	TestStdExploreLawsRun
@@ -395,9 +396,11 @@ flag ShortNameWhere	none
 flag ShortNamesMatchASCII	none
 flag UnknownCommandNamesItsGroup	TestFlagTreeLaws
 flag UnknownNamesTheFlag	TestFlagLaws
+fs ConfineAgreesWithGo	none
 fs Entries.EntryAgreesWithLstat	TestStdFSEntryLawsRun
 fs Files.LstatDirIsStatDir	TestFSMemoryAgreesWithHost
 fs Files.ReadIsRepeatable	TestFSMemoryAgreesWithHost
+fs HostBodiesAgreeWithGo	none
 fs MapTextIsText	none
 fs Owns.OwnershipAgreesWithEntry	none
 fs Pages.PagesCoverTheFolder	none
@@ -762,6 +765,9 @@ option MapOrMatchesOption	none
 option OrFailIsMatch	none
 option SomeThenUnit	none
 os CodeWhere	TestStdLawsRun
+os EnvironAgreesWithGo	none
+os ErrnoTextIsGos	none
+os GetwdAgreesWithGo	none
 os Process.EnvironAgreesWithGetenv	none
 os Process.GetenvIsStable	TestStdHostLawsHold
 os Process.GetwdIsAbsolute	TestStdHostLawsHold
