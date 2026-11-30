@@ -128,6 +128,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("env-held-forms", func(t *testing.T) { envHeldForms(t, ctx, cli, tool, tmp) })
 	t.Run("DefectFramesAgreeWithGoRoute", func(t *testing.T) { defectFramesAgree(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("host", func(t *testing.T) { hostCorpus(t, ctx, cli, tool, tmp, rtObjs) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
@@ -1279,6 +1280,188 @@ func seedHostTree(t *testing.T, root string, seed uint64) []string {
 		}
 	}
 	return all
+}
+
+// hostProgramSeeds are the corpus kind "host"'s seeds: one program each.
+var hostProgramSeeds = []uint64{1, 2, 3}
+
+// hostProgram is seed's program of the corpus kind "host": a func main
+// that reads its arguments, the environment, standard input and, for each
+// argument, the file or folder it names, and prints what it saw. Numbers
+// are printed by the program's own decimal (no interpolation: a native
+// program has no strconv), failures end the program by its row (the exit
+// report both routes write).
+func hostProgram(seed uint64) string {
+	r := rand.New(rand.NewPCG(seed, 0x686f7374))
+	var b strings.Builder
+	b.WriteString(`import fs
+import io
+import option
+import os
+
+func main() fails io.ReadFailed | fs.NotFound | fs.Denied | fs.Failed | os.NoWorkdir needs os.Ambient {
+	with context { os.Process: os.NewHost(), fs.Files: fs.NewHost(), io.Stdout: io.NewHost(), io.Stdin: io.NewStdin() } {
+		try run()
+	}
+}
+
+func dec(n int) string {
+	if n < 0 { "-" + neg(n) } else { neg(0 - n) }
+}
+
+func neg(n int) string {
+	let k = 0 - n%10
+	let d = "0123456789"[k : k+1]
+	if n > -10 { d } else { neg(n/10) + d }
+}
+
+func yes(v bool) string {
+	if v { "true" } else { "false" }
+}
+
+func run() fails io.ReadFailed | fs.NotFound | fs.Denied | fs.Failed | os.NoWorkdir needs os.Process | fs.Files | io.Stdout | io.Stdin {
+	let args = os.Process.Args()
+	io.Stdout.Print("args " + dec(args.Len()) + "\n")
+`)
+	for _, k := range []string{"HOSTK", "PATH", "EMPTY", "UNSET"}[:1+r.IntN(4)] {
+		fmt.Fprintf(&b, "\tif os.Process.Getenv(%q) == option.None {\n\t\tio.Stdout.Print(%q)\n\t} else {\n\t\tio.Stdout.Print(%q)\n\t}\n", k, k+" unset\n", k+" set\n")
+	}
+	if r.IntN(2) == 0 {
+		b.WriteString("\tlet input = try io.Stdin.ReadAll()\n\tio.Stdout.Print(\"stdin \" + dec(input.Len()) + \" \" + input + \"\\n\")\n")
+	}
+	if r.IntN(3) == 0 {
+		b.WriteString("\tio.Stdout.Print(\"wd \" + (try os.Process.Getwd()) + \"\\n\")\n")
+	}
+	b.WriteString("\tfor a in args {\n\t\tio.Stdout.Print(\"arg \" + a + \"\\n\")\n")
+	ops := []string{
+		"\t\tlet i = try fs.Files.Stat(a)\n\t\tio.Stdout.Print(\"stat \" + i.Name + \" \" + dec(i.Size) + \" \" + yes(i.Dir) + \" \" + dec(i.Perm) + \"\\n\")\n",
+		"\t\tlet l = try fs.Files.Lstat(a)\n\t\tio.Stdout.Print(\"lstat \" + l.Name + \" \" + dec(l.Size) + \" \" + yes(l.Dir) + \" \" + dec(l.Perm) + \"\\n\")\n",
+		"\t\tlet t = try fs.Files.ReadFile(a)\n\t\tio.Stdout.Print(\"file \" + dec(t.Len()) + \"\\n\")\n\t\tif t.Len() < 5000 {\n\t\t\tio.Stdout.Print(t + \"\\n\")\n\t\t}\n",
+		"\t\tlet names = try fs.Files.ReadDir(a)\n\t\tio.Stdout.Print(\"dir \" + dec(names.Len()) + \"\\n\")\n\t\tfor n in names {\n\t\t\tio.Stdout.Print(n + \"\\n\")\n\t\t}\n",
+	}
+	r.Shuffle(len(ops), func(i, j int) { ops[i], ops[j] = ops[j], ops[i] })
+	for _, op := range ops[:1+r.IntN(len(ops))] {
+		b.WriteString(op)
+	}
+	b.WriteString("\t}\n}\n")
+	return b.String()
+}
+
+// hostRun is one run of a host program: its arguments, environment and
+// standard input.
+type hostRun struct {
+	args []string
+	env  []string
+	in   string
+}
+
+// hostRuns are seed's runs over the seeded tree's paths: each takes up to
+// three of them (NUL-free: exec passes no NUL), an environment of the
+// shapes Getenv tells apart (set, set empty, unset), and a stdin shape.
+func hostRuns(seed uint64, paths []string) []hostRun {
+	r := rand.New(rand.NewPCG(seed, 0x72756e73))
+	var usable []string
+	for _, p := range paths {
+		if !strings.ContainsRune(p, 0) {
+			usable = append(usable, p)
+		}
+	}
+	ins := []string{"", "x", "\n", "a\nb\n", "a\r\n\xff", strings.Repeat("line\n", 3000)}
+	var out []hostRun
+	for k := range 6 {
+		var args []string
+		for range r.IntN(4) {
+			args = append(args, usable[r.IntN(len(usable))])
+		}
+		env := []string{"PATH=/usr/bin:/bin"}
+		switch k % 3 {
+		case 0:
+			env = append(env, "HOSTK=v"+strconv.Itoa(k), "EMPTY=")
+		case 1:
+			env = append(env, "HOSTK=", "HOSTK=second")
+		}
+		out = append(out, hostRun{args: args, env: env, in: ins[r.IntN(len(ins))]})
+	}
+	return out
+}
+
+// hostCorpus is the corpus kind "host": seeded programs that read their
+// arguments, environment, standard input and files (hostProgram), built by
+// the Go route and natively (the IR's native route with std's extern rows,
+// linked in process), each run in a seeded tree (seedHostTree: spaces,
+// non-UTF-8 names, links, a denied file, a folder of 10,000 entries) with
+// seeded arguments, environments and stdin shapes (hostRuns): stdout,
+// stderr and status are the Go route's. A program the native route refuses
+// for the multi-result extern call (`statement tdef`, the lowering lane's
+// seam: seam-tuple-results.md in HOST-EXTERNS-NATIVE's unit) is logged and
+// its native half waits on it; any other refusal fails.
+func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	root := filepath.Join(tmp, "host-tree")
+	paths := seedHostTree(t, root, 2)
+	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
+	for _, seed := range hostProgramSeeds {
+		src := hostProgram(seed)
+		replay := fmt.Sprintf("replay: go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/host$' (seed %d)", seed)
+		dir := filepath.Join(tmp, "ir", fmt.Sprintf("host%d", seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		goBin := filepath.Join(dir, "go.bin")
+		if out, err := runCompiler(t, ctx, cli, "build", "-o", goBin, dir); err != nil {
+			t.Fatalf("seed %d: ergo build: %v\n%s\n%s\n%s", seed, err, out, src, replay)
+		}
+		native := filepath.Join(dir, "host")
+		why := nativeIRProgram(t, ctx, tool, dir, "host", singleIR(t, ctx, cli, dir, dir), rt, rows)
+		if why != "" && !strings.Contains(why, "statement tdef") {
+			t.Fatalf("seed %d: the native route refused the host program: %s\n%s\n%s", seed, why, src, replay)
+		}
+		if why != "" {
+			t.Logf("seed %d: native half waits on the multi-result extern call: %s", seed, why)
+		}
+		for i, run := range hostRuns(seed, paths) {
+			gout, gerr, gst := hostProgramRun(t, ctx, goBin, root, run)
+			if gst == -1 {
+				t.Fatalf("seed %d run %d: the Go route did not run: %s\n%s", seed, i, gerr, replay)
+			}
+			if why != "" {
+				continue
+			}
+			nout, nerr, nst := hostProgramRun(t, ctx, native, root, run)
+			if nout != gout || nerr != gerr || nst != gst {
+				t.Fatalf("seed %d run %d (args %q, env %q, stdin %d bytes):\nnative: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\n%s\n%s", seed, i, run.args, run.env, len(run.in), nst, nout, nerr, gst, gout, gerr, src, replay)
+			}
+		}
+	}
+}
+
+// hostProgramRun runs prog in dir with run's arguments, environment and
+// standard input, under the native programs' memory bound: stdout, stderr
+// and the status (-1 and the error's text when it did not run).
+func hostProgramRun(t *testing.T, ctx context.Context, prog, dir string, run hostRun) (string, string, int) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, prog, run.args...)
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Dir = dir
+	cmd.Env = run.env
+	cmd.Stdin = strings.NewReader(run.in)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err := proclimit.Run(cmd, nativeProgramMemory)
+	if err == nil {
+		return stdout.String(), stderr.String(), 0
+	}
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) {
+		return "", err.Error(), -1
+	}
+	if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		return stdout.String(), stderr.String(), 128 + int(ws.Signal())
+	}
+	return stdout.String(), stderr.String(), ee.ExitCode()
 }
 
 // runHostDriver runs bin with args in dir (env, when given, its whole
