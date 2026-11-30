@@ -1,5 +1,6 @@
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/objstore
+import json
 import option
 import rand
 import strings
@@ -419,20 +420,14 @@ func bools(xs []bool) string {
 	"[" + strings.Join(parts, ",") + "]"
 }
 
-func ints(xs []int) string {
-	let mut parts = []string{}
-	for x in xs {
-		parts = parts.Append("\(x)")
-	}
-	"[" + strings.Join(parts, ",") + "]"
-}
+let intsCodec = json.Codec[[]int]{MaxBytes: 0, MaxDepth: 0}
 
 func worldJSON(v view) string {
 	let mut msgs = []string{}
 	for m in v.Msgs {
 		msgs = msgs.Append("{\"to\":\(m.To),\"st\":\(m.St)}")
 	}
-	"{\"owner\":\(v.Owner),\"up\":\(bools(v.Up)),\"lease\":\(bools(v.Lease)),\"cache\":\(ints(v.Cache)),\"mem\":[false,false,false],\"tries\":\(v.Tries),\"idem\":\(flag(v.Idem)),\"at\":\(v.At),\"wait\":\(v.Wait),\"hops\":\(v.Hops),\"out\":\(v.Out),\"msgs\":[\(strings.Join(msgs, ","))],\"count\":\(v.Count),\"deduped\":\(flag(v.Deduped))}"
+	"{\"owner\":\(v.Owner),\"up\":\(bools(v.Up)),\"lease\":\(bools(v.Lease)),\"cache\":\(json.Encode(intsCodec, v.Cache)),\"mem\":[false,false,false],\"tries\":\(v.Tries),\"idem\":\(flag(v.Idem)),\"at\":\(v.At),\"wait\":\(v.Wait),\"hops\":\(v.Hops),\"out\":\(v.Out),\"msgs\":[\(strings.Join(msgs, ","))],\"count\":\(v.Count),\"deduped\":\(flag(v.Deduped))}"
 }
 
 func peerJSON(i int) string { "{\"n\":{\"_tag\":\"" + (if i == 0 { "PA" } else if i == 1 { "PB" } else { "PC" }) + "\"}}" }

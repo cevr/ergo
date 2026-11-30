@@ -135,7 +135,7 @@ func RunLint(args []string, workDir string, environ []string) int needs fs.Files
 		return cf.Code
 	}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
-	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace) catch {
+	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf)) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
 		return 2
@@ -386,9 +386,15 @@ func loadLintWorkspace(
 	glossaries Map[string, string],
 	needsProgram bool,
 	wantWorkspace bool,
+	copiesOnly bool,
 ) lintLoadOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = if wantWorkspace { try driver.DiscoverAcross(workDir, opts.Paths) } else { try driver.Discover(workDir, opts.Paths) }
-	let graph = try driver.CollectImportGraph(store)
+	let mut ids = []uint32{}
+	for u in 0..int(store.PkgCount) {
+		ids = ids.Append(uint32(u))
+	}
+	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly) })
+	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
 
@@ -406,7 +412,7 @@ func loadLintWorkspace(
 	for uid in sched.Order {
 		userSet = userSet.Put(driver.PackagePath(store, uid), true)
 	}
-	if stdDir != "" {
+	if needsProgram && stdDir != "" {
 		for bPath in []string{"collections", "option", "core", "prelude"} {
 			if userSet.Get(bPath) != option.None {
 				continue
@@ -445,13 +451,13 @@ func loadLintWorkspace(
 		let mut srcs = []string{}
 		let mut disps = []string{}
 		let mut hasEntry = false
-		for fp in filePaths {
-			let src = try fs.Files.ReadFile(fp)
+		for fi, fp in filePaths {
+			let src = read[int(uid)].Srcs[fi]
 			let rel = lintFileRelPath(workDir, modDir, fp)
 			if lint.IsEntryFile(rel) || filePaths.Len() == 1 && modName == "" {
 				hasEntry = true
 			}
-			let parsed = syntax.Parse(src)
+			let parsed = read[int(uid)].Parsed[fi]
 			if parsed.Failed {
 				anyParseErr = true
 				checkDiags = checkDiags.Append(CheckFinding{
@@ -468,14 +474,16 @@ func loadLintWorkspace(
 			lFiles = lFiles.Append(lint.FileInput{Rel: rel, Src: src, Parsed: parsed})
 			srcs = srcs.Append(src)
 		}
-		units = units.Append(load.Unit{
-			Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath},
-			Files: bFiles,
-			Paths: filePaths,
-			Path:  pkgPath,
-			Dir:   pkgDir,
-		})
-		allSrcs = allSrcs.Append(srcs)
+		if needsProgram {
+			units = units.Append(load.Unit{
+				Tab:   load.Tables{Ext: pext, Foreign: pforeign, PkgName: modcheck.PkgName(pkgPath), PkgPath: pkgPath},
+				Files: bFiles,
+				Paths: filePaths,
+				Path:  pkgPath,
+				Dir:   pkgDir,
+			})
+			allSrcs = allSrcs.Append(srcs)
+		}
 		pkgFiles = pkgFiles.Append(lFiles)
 		pkgBinds = pkgBinds.Append(bFiles)
 		pkgModules = pkgModules.Append(modName)
@@ -573,7 +581,7 @@ func loadLintWorkspace(
 
 	let _ = environ
 	let ws = if wantWorkspace {
-		lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, stdDir)
+		lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
 	} else {
 		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}}
 	}
@@ -591,6 +599,49 @@ func loadLintWorkspace(
 	}
 }
 
+// lintPackageRead is one package as the loader read it: its files' text
+// and trees, the packages it imports and, for a run that reads only
+// copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
+type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies] }
+
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let paths = driver.PackageFiles(store, u)
+	let srcs = try slices.Transform(paths, func(fp string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try fs.Files.ReadFile(fp) })
+	let parsed = slices.Transform(srcs, syntax.Parse)
+	let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
+	let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+	if !copiesOnly {
+		return lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None}
+	}
+	let modID = store.PkgModID[int(u)]
+	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
+	let mut inputs = []lint.FileInput{}
+	let mut binds = []bind.File{}
+	for i, fp in paths {
+		inputs = inputs.Append(lint.FileInput{Rel: lintFileRelPath(workDir, modDir, fp), Src: srcs[i], Parsed: parsed[i]})
+		binds = binds.Append(bind.File{Name: modcheck.DisplayPath(workDir, fp), Parsed: parsed[i]})
+	}
+	let unit = lint.UnitInput{
+		Module:     "",
+		Path:       driver.PackagePath(store, u),
+		Dir:        driver.PackageDir(store, u),
+		Name:       "",
+		Dependency: false,
+		HasEntry:   false,
+		Files:      inputs,
+		BindFiles:  binds,
+		Typed:      option.None,
+	}
+	let copies = lint.CopiesOf(unit)
+	let empty = syntax.Parse("")
+	lintPackageRead{
+		Srcs:   srcs,
+		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
+		Deps:   deps,
+		Copies: option.Some[lint.Copies]{Value: copies},
+	}
+}
+
 // lintWorkspaceOf is the Workspace of the linted packages, in the order of
 // the run's units: each package's module, path, folder, whether its
 // generator's marker holds, whether it is an entry, the linted packages it
@@ -603,6 +654,7 @@ func lintWorkspaceOf(
 	modules []string,
 	entries []bool,
 	files [][]string,
+	copies []option.Option[lint.Copies],
 	stdDir string,
 ) lint.Workspace needs fs.Files {
 	let mut at = Map[uint32, int]{}
@@ -630,6 +682,7 @@ func lintWorkspaceOf(
 			Imports:   imports,
 			Files:     files[pi],
 			KillSets:  killSetsOf(dir),
+			Copies:    copies[pi],
 		})
 	}
 	let mut std = Map[string, bool]{}
@@ -678,9 +731,12 @@ func killSetsOf(dir string) string needs fs.Files {
 	}
 }
 
-// checkDuplicateRatchets counts the groups of res of each workspace-reach
-// rule conf enables and holds them to its ratchet: a rise fails the run,
-// a fall or a first count is written.
+// checkDuplicateRatchets holds the groups of res of each workspace-reach
+// rule conf enables to its ratchet: a group the record does not name
+// fails the run, each such group named by its sites and destination; a
+// fall is written. A run over the paths of no record records nothing,
+// unless it names no path (the whole workspace), which records its first
+// count.
 func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
 	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
 	case option.Some{Value: d}:
@@ -703,10 +759,18 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 			ok = false
 			continue
 		}
-		let now = lint.DuplicateCountsOf(res.Findings, rule)
-		let (after, rose) = lint.Ratcheted(lint.ParseRatchet(text), key, now)
-		if rose {
-			io.Stderr.Eprintln("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(now.Exact) + ", similar " + strconv.Itoa(now.Similar))
+		let was = lint.ParseRatchet(text)
+		if paths.Len() > 0 && was.Lines.Get(key) == option.None {
+			continue
+		}
+		let now = lint.RatchetGroupsOf(res.Findings, rule)
+		let (after, arrived) = lint.Ratcheted(was, key, now)
+		if arrived.Len() > 0 {
+			let counts = lint.CountsOfGroups(now)
+			io.Stderr.Eprintln("ergo lint: " + rule + " groups rose above " + file + " for " + key + ": exact " + strconv.Itoa(counts.Exact) + ", similar " + strconv.Itoa(counts.Similar) + "; arrived:")
+			for g in arrived {
+				io.Stderr.Eprintln("  " + (if g.Similar { "similar" } else { "exact" }) + ": " + g.Sites + "; " + g.Dest)
+			}
 			ok = false
 			continue
 		}
@@ -977,14 +1041,13 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	assert strings.Contains(recGateAbove.Text(), `"gate":{"precision":0.34,"passed":true}`)
 }
 
-// duplicatesWorkspace is a module m whose packages a and b hold one
-// function twice, over m/app's type and m/util's Add, with duplicate-func
-// on.
+// duplicatesWorkspace is a module m with no lint configuration whose
+// packages a and b hold one function twice, over m/app's type and
+// m/util's Add.
 func duplicatesWorkspace() fstest.Memory {
 	let mem = fstest.NewMemory()
 	let files = [](string, string){
 		("/ws/ergo.mod", "module m\n"),
-		("/ws/ergo.lint.json", `{"version":1,"rules":{"duplicate-func":"warning"}}`),
 		("/ws/util/util.ergo", "func Add(a int, b int) int { a + b }\n"),
 		("/ws/app/app.ergo", "import m/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n"),
 		("/ws/a/a.ergo", "import m/app\nimport m/util\n\nfunc total(xs []app.Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = util.Add(s, x.N)\n\t}\n\ts\n}\n\nfunc Sum(xs []app.Item) int { total(xs) }\n"),
@@ -1035,7 +1098,7 @@ test LintAndFixCmdHoldTableRows {
 		RunLint([]string{}, "/ws", []string{})
 	}
 	assert code == 0 && strings.Contains(rec.Text(), "[table-rows]") && strings.Contains(rec.Text(), "rows of one table")
-	assert read("/ws/"+RatchetFileOf("table-rows")) == ". exact 1 similar 0\n"
+	assert strings.HasPrefix(read("/ws/"+RatchetFileOf("table-rows")), ". exact 1 similar 0\n. group exact ")
 	let frec = io.NewRecorder()
 	let fixed = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: frec, io.Stderr: frec } {
 		RunFix([]string{}, "/ws", []string{})
@@ -1050,25 +1113,34 @@ test LintAndFixCmdHoldTableRows {
 	assert !strings.Contains(again.Text(), "[table-rows]") && read("/ws/"+RatchetFileOf("table-rows")) == ". exact 0 similar 0\n"
 }
 
-// Plain ergo lint over the module runs the workspace-reach rule, names the
-// destination and records the count; a later run that counts more than
-// the record fails.
+// Plain ergo lint over a module with no lint configuration runs the
+// workspace-reach rule, names the destination and exits 0; a run over a
+// path the ratchet has no line for records nothing, the run over the
+// whole workspace records the group; a later run that finds a group the
+// record does not name fails, naming both sites and the destination.
 test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let mem = duplicatesWorkspace()
+	let ratchet = func() string {
+		with context { fs.Files: mem } {
+			fs.Files.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				""
+			}
+		}
+	}
+	let part = io.NewRecorder()
+	let partCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: part, io.Stderr: part } {
+		RunLint([]string{"a", "b"}, "/ws", []string{})
+	}
+	assert partCode == 0 && ratchet() == ""
 	let rec = io.NewRecorder()
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
 		RunLint([]string{}, "/ws", []string{})
 	}
 	assert code == 0
 	assert strings.Contains(rec.Text(), "[duplicate-func]") && strings.Contains(rec.Text(), "hoist it into m/app")
-	let ratchet = with context { fs.Files: mem } {
-		fs.Files.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
-	}
-	assert ratchet == ". exact 1 similar 0\n"
-	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), ". exact 0 similar 0\n") catch {
+	assert ratchet() == ". exact 1 similar 0\n. group exact a/a.ergo:total b/b.ergo:total\n"
+	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), ". exact 1 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
@@ -1077,4 +1149,5 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 		RunLint([]string{}, "/ws", []string{})
 	}
 	assert roseCode == 1 && strings.Contains(rose.Text(), "duplicate-func groups rose")
+	assert strings.Contains(rose.Text(), "exact: a/a.ergo:4 total, b/b.ergo:4 total; hoist it into m/app")
 }

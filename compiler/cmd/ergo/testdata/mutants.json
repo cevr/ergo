@@ -260,6 +260,37 @@
       "to": "\t\tif rule != \"duplicate-func\" {\n",
       "rule": "Each enabled workspace-reach rule keeps its own ratchet file.",
       "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]
+    },
+    {
+      "name": "ldf-path-run-records",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "checkDuplicateRatchets",
+      "from": "\t\tif paths.Len() > 0 && was.Lines.Get(key) == option.None {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A run over paths the ratchet has no line for records nothing.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ldf-arrival-unnamed",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "checkDuplicateRatchets",
+      "from": "\t\t\t\tio.Stderr.Eprintln(\"  \" + (if g.Similar { \"similar\" } else { \"exact\" }) + \": \" + g.Sites + \"; \" + g.Dest)\n",
+      "to": "",
+      "rule": "A refusal names each arriving group by both sites and its destination.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ldf-copies-only-under-file-rules",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "RunLint",
+      "from": "wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf)) catch {",
+      "to": "wantWorkspace, wantWorkspace) catch {",
+      "rule": "Only a run whose rules read no tree past the Copies drops the trees: a file rule still sees its file.",
+      "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"],
+      "gap": "not-run-crunch"
     }
   ]
 }
