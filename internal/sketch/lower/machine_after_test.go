@@ -95,7 +95,7 @@ const machineTimerEnd = 100
 // testing.VirtualClock (RunTimed reads the context's one clock), as the
 // declared machine Loop or as a Machine built from parts.
 func machineTimerProgram(in int64, parts bool) string {
-	m := "Loop{}"
+	m := "Loop"
 	if parts {
 		m = "Machine[St, Sig, int]{Initial: Idle{n: 0}, Step: step, After: timer, Work: noWork, Exit: noExit}"
 	}

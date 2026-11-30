@@ -12,7 +12,7 @@ import ui
 func exploreSignup(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	with context { subscribe.Subscribers: memory.List, time.Scheduler: clock } {
-		let app = actor.StartMachine(subscribe.Subscribing{}, 16, func(o core.Never) { let _ = o })
+		let app = actor.StartMachine(subscribe.Subscribing, 16, func(o core.Never) { let _ = o })
 		let mut h = ui.NewTestHost(app, screen.Screen, clock, 64) catch {
 		case ui.BadPatch as bp:
 			app.Stop()

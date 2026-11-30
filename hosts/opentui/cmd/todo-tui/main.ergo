@@ -27,7 +27,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		return
 	}
 	with context { time.Scheduler: time.NewLiveScheduler(), term.Terminal: term.NewHost() } {
-		let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 		tui.RunTerminal(a, view.View, tui.DefaultOptions()) catch {
 		// ergo-lint-disable-next-line silent-catch -- the app stopped: the program ends as the example's own binary does
 		case actor.Stopped:
@@ -58,7 +58,7 @@ func headless() fails os.Exit needs os.Ambient | go.Foreign {
 	let out = io.NewHost()
 	with context { time.Scheduler: time.NewManual(0) } {
 		tui.Headless(53, 33, func(s go.Ref[screen.Screen]) fails os.Exit needs time.Scheduler | go.Foreign {
-			let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+			let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 			let mut d = tui.New(s, a, view.View, 64) catch {
 			case ui.BadPatch as b:
 				return os.Exit{Code: 1, Message: "todo-tui: \(b.Why)"}

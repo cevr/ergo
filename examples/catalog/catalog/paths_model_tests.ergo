@@ -188,7 +188,7 @@ type memCatPaths {} implements CatalogListingPaths
 
 func OpenSession(_ memCatPaths, start catState) catSession fails catOpenErr {
 	let _ = start
-	catSession{status: sync.NewRef(machines.Initial(Listing{}))}
+	catSession{status: sync.NewRef(machines.Initial(Listing))}
 }
 
 type catModelStage {
@@ -233,7 +233,7 @@ law CatalogListingModelTemporal() {
 			temporal.Always(finalMatches),
 			temporal.Always(temporal.Implies(isRetired, temporal.Always(isRetired))),
 		}
-		let stage = catModelStage{status: sync.NewRef(machines.Initial(Listing{}))}
+		let stage = catModelStage{status: sync.NewRef(machines.Initial(Listing))}
 		testing.AgreesAnd(m, stage, 12, formulas) catch {
 		case testing.Diverged[catAct, catObs], testing.TemporalBreach[catAct, catObs], testing.Refused:
 			return false

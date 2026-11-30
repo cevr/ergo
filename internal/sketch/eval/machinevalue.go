@@ -5,7 +5,7 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
-// A machine declaration's value (ORACLE O7): `X{}` of `type X machine[S,
+// A machine declaration's value (ORACLE O7): `X` of `type X machine[S,
 // E] { initial: …, step: …, after: …, work: … }` is a plan with no fields,
 // and it converts to the prelude's Machine (or InputMachine, when its
 // initial is a function of an input) where the checker records ConvMachine
@@ -17,7 +17,7 @@ import (
 // gives, or None. A fold (machines.Run, From, Initial) then runs on the
 // record as on any Machine a program built itself.
 
-// machinePlan is the value of a machine declaration's literal X{}.
+// machinePlan is the value of a machine declaration, written bare: X.
 type machinePlan struct{ tn *check.TypeName }
 
 // nativeFunc is a function value the evaluator makes, not a literal or a

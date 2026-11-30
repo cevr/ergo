@@ -65,7 +65,7 @@ func Run() Status needs io.Console | io.Stdin | quiz.Sets {
 				io.Console.Println("? no set \(n.Name)")
 				return 1
 			}
-			q = machines.Start(quiz.Picker{}, set).Initial
+			q = machines.Start(quiz.Picker, set).Initial
 			started = true
 			Show(q)
 			continue

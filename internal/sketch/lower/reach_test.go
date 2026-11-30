@@ -76,7 +76,7 @@ type Loop machine[St, Sig] {
 }
 
 func main() fails machines.Rejected needs Console {
-	let o = try machines.Run(Loop{}, []Sig{Tick, Tick})
+	let o = try machines.Run(Loop, []Sig{Tick, Tick})
 	match o {
 	case machines.Finished[St, int]:
 		Console.Println("finished")

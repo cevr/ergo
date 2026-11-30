@@ -219,7 +219,7 @@ func mkS(k int) G[int, string] {
 }
 
 func runGM(sigs []MI) string {
-	let o = machines.Run(GM{}, sigs) catch {
+	let o = machines.Run(GM, sigs) catch {
 	case machines.Rejected:
 		return "rejected"
 	}
@@ -345,7 +345,7 @@ func signalOf(e MI) int {
 }
 
 func runBM(sigs []MI) string {
-	let o = machines.Run(BM{}, sigs) catch {
+	let o = machines.Run(BM, sigs) catch {
 	case machines.Rejected:
 		return "rejected"
 	}

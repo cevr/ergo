@@ -1,0 +1,4 @@
+import regex
+type $D derive regex.Pattern("^(?<Year>[0-9]{4})$")
+---
+type R { A string "" }

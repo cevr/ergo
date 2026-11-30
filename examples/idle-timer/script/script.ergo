@@ -184,7 +184,7 @@ func Run() Status needs io.Console | io.Stdin | display.Policies | time.Clock | 
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
-	let m = machines.Start(display.Idler{}, policy)
+	let m = machines.Start(display.Idler, policy)
 	let trace = WithTicks(s)
 	io.Console.Println("@0 \(display.Name(m.Initial))")
 	let mut shown = View{State: m.Initial, Told: []display.Event{}}

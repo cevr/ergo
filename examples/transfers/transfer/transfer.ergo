@@ -82,7 +82,7 @@ law ArrivesAfterTheWholeFile(n int, c int) {
 func last(mb int, trace []machines.Timed[Signal], end duration) Transfer {
 	let c = testing.NewVirtualClock(0)
 	with context { time.Scheduler: c, time.Clock: c } {
-		let o = machines.RunTimed(machines.Start(Sender{}, mb), trace, end) catch {
+		let o = machines.RunTimed(machines.Start(Sender, mb), trace, end) catch {
 		case machines.Rejected:
 			return Begin(mb)
 		}

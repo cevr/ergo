@@ -13,6 +13,7 @@ This document records the prior art reviewed when designing `atlas`: what `atlas
 | **Tardigrade** | `clavia-labs/tardigrade` (`README.md`, `docs/introduction.mdx`, `docs/agent.mdx`, checked locally) | Durable state (`durableAtom` / `act`) cleanly decoupled from side effects, single-process agent loop with typed tools + built-in `compact` (`Agent.tools` / `Agent.compact`), virtualizable workspace abstraction (`localWorkspace` / `virtualWorkspace`) | Effect-TS runtime overhead and dynamic TypeScript actor machinery | Validates our pure-decider + durable store + typed workspace tool architecture while letting Ergo supply static guarantees and machines |
 | **Prime Agent** | `PrimeIntellect-ai/prime-agent` `[not checked]` `[inferred from public docs]` & local `mods/prime` | Persistent-variable REPL model pairing code variables with subagents ([kernel/owner-ask.md](kernel/owner-ask.md)), background daemon supervision & Agents View, Prime visual language (`#7c6faf` violet accent, `◆ ◇ ◈` diamonds, top breadcrumb, 6-row scrolling subagent strip, dock counts, `Executing · Ns`, mouse links) | Long-blocking REPL loops holding turns open across minutes of waits; Python/IPython runtime dependency | Gives `atlas` both its visual TUI density and the persistent-kernel hypothesis that `KERNEL-ENGINE-PROBE` now benchmarks |
 | **Gent** (Effect/TS harness & Ergo port) | Local TypeScript/Effect `gent` (`NORTH_STAR.md`, `ARCHITECTURE.md`, `docs/architecture/{lanes,machines,runtime,cell}.md`, `packages/core/src/runtime/{agent-loop,turn}.ts`, `packages/extensions/src/*`) + [`examples/gent/README.md`](../../../examples/gent/README.md) | One actor per `(workspace, session, branch)` mailbox, single-tx event + projection store (`Rule 5`), replay of durable tool bindings (`Rule 6`), fail-closed one-shot approval gate (`Rule 7`), cross-host `lanes` quota/load/silent-peer pooling, `@gent/guard` safety floor, "children wake, never block", byte-stable cached prefix + large output spill, 429 auto-resume, `fx`-tree visual transcript tokens | Bun/Effect-TS extension heap overhead, un-sandboxed full-Bun cell execution (`Rule 13`), no multi-harness `Meta` adapters (only direct + thin opencode bridge), non-clickable Bun TUI without live server FD cutover | `atlas` is the native BEAM/OTP-modeled Ergo successor to Gent's Effect-TS architecture: keeping Gent's actor/store/lane discipline while gaining Ergo machines, bounded kernels, `Meta` + `Direct`, live cutover, and clickable `std/ui` |
+| **pi-autoresearch** | `davebcn87/pi-autoresearch` (head `644439e`, v2.0.0, read 2026-11-30); see [§8](#8-pi-autoresearch-davebcn87pi-autoresearch) | A unit kind `experiment`: one engine call measures, runs the guard checks, decides keep or discard from the numbers and writes the log line; measure command pinned at init; append-only versioned log as the unit's state; segments; deterministic post-compaction context; budgets; run/checks/other time split | Loop forever, in-place `git reset` of the tree, advisory-only confidence, hook stdout as a steer, owner approval of finalize groups | Same shape as our implement -> verify-by-running loop, but the verdict is computed in one atomic call the agent cannot skip or reorder |
 
 ## Detailed Notes by System
 
@@ -67,3 +68,48 @@ Inspected directly on disk across the TypeScript/Effect `gent` repository (`NORT
   - **Bounded wake-driven `KernelEngine` over full-Bun cells (`Rule 13`):** Gent deliberately ran `"in full Bun. No sandbox, no interpreter"`; `atlas` puts cells behind `KernelEngine` (`KERNEL-ENGINE-PROBE` testing `psychoscript`, `Luau`, and `ergoscript` spike) with 2 min wait / 30 s compute cuts and `DELIVERS` wakes so neither roots nor subagents stall threads.
   - **`Meta` + `Direct` parity:** Gent focused on its own direct loop and thin `opencode` extension; `atlas` manages Claude Code, Codex app-server, Antigravity ACP, AND its built-in `Direct` loop under one Thread/Turn model.
   - **Zero-downtime server cutover & mouse-clickable `std/ui`:** Adds BEAM-inspired live FD/PTY handover (`models/cutover/cutover.ergo`) and `std/ui` + `hosts/opentui` mouse-click parity (`models/tui/tui.ergo`), avoiding manual restart waits or keyboard-only divergence.
+
+### 8. pi-autoresearch (`davebcn87/pi-autoresearch`)
+
+Owner, 2026-11-30: "I think a lot of our orchestration and verification workflow kind of have a similarity with Pi Auto Research. While we don't have the same specific goals, I think there's a lot to be learned in our orchestration. - Can you research this and also give this to Atlas?"
+
+Labels: measured = read from its source or the GitHub API (head `644439e`, 2026-11-30; v2.0.0 of 2026-11-27); inferred = our reading. Its tests were not run.
+
+**What it is (measured).** An extension plus three skills for pi (a terminal coding agent), after `karpathy/autoresearch` (README.md:14): the agent edits code, a fixed measure runs, and the change is kept if the metric improved, else reverted. Core: `extensions/pi-autoresearch/index.ts` (3,454 lines), `loop-state.ts` (a pure state machine), `jsonl.ts`, `compaction.ts`, `hooks.ts`, `timing.ts`.
+
+**How it works (measured unless marked).**
+- One experiment is one tool call, `run_experiment`, after the agent's edit (index.ts:247-253, 1957). `init_experiment` fixes name, metric, unit and direction first and writes a `config` line; calling it again starts a new *segment* with a new baseline and keeps the history (index.ts:1798; jsonl.ts:130, 194-203).
+- `.auto/measure.sh` prints `METRIC name=value` lines. Once it exists, `run_experiment` refuses any other command (index.ts:403-431, 2026-2033). A run with no `METRIC <primary>=` line is a format error: not logged, git untouched (README:186).
+- Optional `.auto/checks.sh` runs only after a passing benchmark, with its own timeout; its time is not in the metric (create SKILL.md:118-131; index.ts:2350).
+- The decision is computed (index.ts:2365-2383): benchmark failed -> `crash`; checks failed -> `checks_failed`; else `keep` if first or strictly better than the segment's best, else `discard`. Keep commits the code; anything else resets the tree; the log is committed every run (index.ts:2461-2569).
+- `.auto/log.jsonl` is append-only, one line per run, failures included; state is rebuilt from it (jsonl.ts `reconstructJsonlState`).
+- Compaction replaces the model's summary with one built from `prompt.md`, `ideas.md` and the last 50 log lines, at a clean-tree turn end (compaction.ts:1-23).
+- Stopping: `maxIterations` per segment refuses further runs (index.ts:1993-1999); Esc is a sticky pause; continuation is an engine boundary, never an injected "continue" message (index.ts:1281-1306).
+- Noise: confidence = the best keep's gain over the previous best, divided by the segment's MAD; advisory only, it never changes keep or discard (index.ts:451-505; README:334). Inferred: a lucky noisy run is still committed as a keep.
+- Each log line carries run, checks and other seconds (README:213-250). Hooks `before.sh` / `after.sh` get JSON on stdin; their stdout goes to the agent as a steer (README:366-418).
+
+**What binds atlas (the unit kind `experiment`, ATLAS-EXPERIMENT).**
+
+| pi-autoresearch does | atlas builds |
+| --- | --- |
+| One call measures, checks, decides, commits or reverts, logs | One engine call `run` returns keep / discard / crash / checks failed; the agent never writes the verdict or the log line |
+| Strictly better = keep; confidence advisory | Keep needs a gain of at least the stated margin over the segment's best AND confidence at or above the bar (the segment's MAD as the noise floor), or an automatic confirming rerun that agrees; under the bar it is `discard: noise`, and the floor is in the log |
+| checks.sh must pass for a keep | Guard checks are part of the step; a run with checks red is never kept |
+| Only measure.sh may run; no METRIC = no log | The measure command is fixed at init and pinned by content hash; another command, a changed measure or a run with no parsable metric is refused and not logged as a run |
+| Append-only log.jsonl, state rebuilt from it | An append-only, versioned log per unit in atlas's SQLite ledger; status re-derives from the log alone; discards and crashes carry a required `learned` text |
+| init again = new segment | A segment record when measure, metric, host or load class changes; values of different segments are never compared |
+| Deterministic compaction from files | Atlas builds the post-compaction context from the unit's files and the log tail, never a model summary; same files give the same text, bounded in size |
+| maxIterations, sticky pause | A budget per unit: runs, wall time (from events, not sleeps), tokens, and N discards in a row; a spent budget refuses the next run with a typed refusal; pause is a recorded state |
+| Timing split per run | The same split, run / checks / other, in every record |
+| Hooks: stdout becomes a steer | Before/after hook points are kernel cells; their output is data in the log, never an instruction |
+| One serial agent per directory | Inferred: parallel lanes add CPU noise, so a measuring run takes an exclusive measuring slot on its host |
+
+**What atlas does not take, and why.**
+- "LOOP FOREVER / NEVER STOP": atlas has budgets, the Sabbath latch and the owner's hold (inferred from orchestrate SKILL.md "Owner").
+- In-place `git reset/checkout/clean`: discard restores the experiment's own workspace to its last kept tree; a base is never touched (AGENTS.md "Isolated workspaces").
+- Advisory-only confidence: it lets noise land as a keep (inferred from index.ts:2380 against 461-505).
+- Hook stdout as steering text: an injection path (README:377).
+- Owner approval of finalize groups: grouping is reversible, so the orchestrator decides it.
+- "Simpler is better" as a judgement: only as a computed tie rule (keep on tie when the change deletes lines), never a review call.
+
+Sources read: README.md, CHANGELOG.md, skills/autoresearch-create/SKILL.md, skills/autoresearch-finalize/SKILL.md, extensions/pi-autoresearch/{index.ts parts, jsonl.ts, compaction.ts, loop-state.ts}, karpathy/autoresearch README and program.md.

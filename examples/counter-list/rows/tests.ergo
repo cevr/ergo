@@ -12,7 +12,7 @@ func two(a int, b int) Rows {
 
 // after is r after each signal in order.
 func after(r Rows, signals []Signal) Rows {
-	let o = machines.From(Counters{}, r, signals) catch {
+	let o = machines.From(Counters, r, signals) catch {
 	case machines.Rejected:
 		return r
 	}

@@ -86,7 +86,7 @@ type Pprofed { Weights []uint64, Pcs [][]uint64, Names [][]string }
 // ReadPprof decodes a profile.proto Pprof wrote (gunzipped first).
 func ReadPprof(gz []byte) Pprofed {
 	let empty = Pprofed{Weights: []uint64{}, Pcs: [][]uint64{}, Names: [][]string{}}
-	let raw = zlib.Gunzip(gz, 1 << 30) catch {
+	let raw = zlib.Gunzip(gz, 1<<30) catch {
 	case zlib.BadGzip, zlib.BadBlock, zlib.BadDistance, zlib.BadHuffman, zlib.BadChecksum, zlib.Truncated, zlib.LimitExceeded:
 		return empty
 	}

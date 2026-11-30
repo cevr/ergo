@@ -70,6 +70,6 @@ law ThreadFormHolds() {
 	}
 	let bits = uint64(256) | uint64(512) | uint64(1024) | uint64(2048) | uint64(65536) | uint64(262144) | uint64(524288) | uint64(1048576) | uint64(2097152)
 		prefix.FieldOffsets[0] == ThreadBlockSelfOff && prefix.FieldOffsets[1] == ThreadBlockSchedOff &&
-		prefix.Size <= ThreadBlockHeapOff && ThreadBlockHeapOff % uint32(64) == uint32(0) && ThreadBlockHeapOff < ThreadBlockBound &&
+		prefix.Size <= ThreadBlockHeapOff && ThreadBlockHeapOff%uint32(64) == uint32(0) && ThreadBlockHeapOff < ThreadBlockBound &&
 		ThreadCloneFlags == bits
 }

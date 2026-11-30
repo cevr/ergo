@@ -100,10 +100,10 @@ func outcome(o machines.Outcome[Pair[S, S], int]) string {
 func run(kind string, n int) string fails machines.Rejected {
 	let xs = signals(n)
 	if kind == "computed" {
-		return outcome(try machines.Run(Computed{}, xs))
+		return outcome(try machines.Run(Computed, xs))
 	}
 	if kind == "named" {
-		return outcome(try machines.Run(Named{}, xs))
+		return outcome(try machines.Run(Named, xs))
 	}
 	let mut s = Pair[S, S]{L: Off{N: 0}, R: Off{N: 0}}
 	for e in xs {

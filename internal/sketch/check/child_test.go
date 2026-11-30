@@ -43,14 +43,14 @@ func routerStep(s Phase, e Nav) Decision[Phase, string] { Ignore }
 type Router machine[Phase, Nav] { initial: Open, step: routerStep, work: routerWork }
 ` + helpers + `
 func main() needs Scheduler {
-	let r = actor.StartMachine(Router{}, 1, func(o string) {})
+	let r = actor.StartMachine(Router, 1, func(o string) {})
 	r.Stop()
 ` + inMain + `
 }
 `
 }
 
-const childCall = "actor.Child(@, Editor{}, 1, toNav)"
+const childCall = "actor.Child(@, Editor, 1, toNav)"
 
 // TestChildTakesAnEntrySend holds the child rule, which is a type (NP3b;
 // runtime.md, Machines and actors 14): actor.Child and ChildIn take an
@@ -72,7 +72,7 @@ func TestChildTakesAnEntrySend(t *testing.T) {
 		{name: "a helper's plain send", helpers: "\nfunc open(send func(e Nav)) needs Scheduler { let _ = " + strings.Replace(childCall, "@", "@send", 1) + " }\n", body: "\t\t\topen(send)", want: refusal},
 		{name: "a function literal in main", inMain: "\tlet _ = " + strings.Replace(childCall, "@", "@func(e Nav) {}", 1), want: refusal},
 		// mu-host: ChildIn is a child start too.
-		{name: "ChildIn in main", inMain: "\tlet _ = actor.ChildIn(@func(e Nav) {}, actor.NewHost[actor.Actor[Screen, Edit, Decision[Screen, int]]](), Editor{}, 1, toNav)", want: refusal},
+		{name: "ChildIn in main", inMain: "\tlet _ = actor.ChildIn(@func(e Nav) {}, actor.NewHost[actor.Actor[Screen, Edit, Decision[Screen, int]]](), Editor, 1, toNav)", want: refusal},
 		// A function that takes an entry send does not cross into a
 		// plain function type, whose caller could pass any send.
 		{name: "an entry taker as a plain function", helpers: "\nfunc open(send entry func(e Nav)) {}\n", inMain: "\tlet f func(s func(e Nav)) = @open\n\tf(func(e Nav) {})", want: "cannot"},

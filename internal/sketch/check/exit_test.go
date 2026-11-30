@@ -77,12 +77,12 @@ type M machine[Count, Tick] {
 }
 
 func run() needs ` + runRow + ` {
-	let a = actor.StartMachine(M{}, 1, func(o int) {})
+	let a = actor.StartMachine(M, 1, func(o int) {})
 	a.Stop()
 }
 
 func fold() fails machines.Rejected {
-	let _ = try machines.Run(M{}, []Tick{Tick{K: 1}})
+	let _ = try machines.Run(M, []Tick{Tick{K: 1}})
 }
 
 func main() {}
