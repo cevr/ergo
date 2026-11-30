@@ -20,7 +20,15 @@ func at(h Host, path string) string fails Denied {
 	try confine(h.root, path)
 }
 
-extern go ergo.local/prototype/runtime/v1.FSConfine func confine(root string, path string) string fails Denied
+func confine(root string, path string) string fails Denied {
+	let (p, ok) = rawConfine(root, path)
+	if !ok {
+		return Denied{Path: path}
+	}
+	p
+}
+
+extern go ergo.local/prototype/runtime/v1.FSHostConfine func rawConfine(root string, path string) (string, bool)
 
 // atLast is at for an operation on path itself, as Go's Lstat, Remove,
 // Rename, Readlink and Symlink are: a test's Host resolves the directory
@@ -33,7 +41,47 @@ func atLast(h Host, path string) string fails Denied {
 	try confineLast(h.root, path)
 }
 
-extern go ergo.local/prototype/runtime/v1.FSConfineLast func confineLast(root string, path string) string fails Denied
+func confineLast(root string, path string) string fails Denied {
+	let (p, ok) = rawConfineLast(root, path)
+	if !ok {
+		return Denied{Path: path}
+	}
+	p
+}
+
+// ConfineAgreesWithGo: the bodies over the host primitives give what
+// Go's bindings give, Denied included, for the paths of seed k in a
+// folder that need not exist (the primitives' agreement on a seeded
+// tree with links: internal/selfhostcheck
+// TestNativeHostPrimitivesAgreeWithGo).
+law ConfineAgreesWithGo(k int) {
+	let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "/proc/self/cwd", "x/../../y", "/nonexistent/loop-probe-xy"}
+	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
+	let root = "/nonexistent/loop-probe-x"
+	assert confineText(root, p, false, false) == confineText(root, p, false, true)
+	assert confineText(root, p, true, false) == confineText(root, p, true, true)
+	true
+}
+
+func confineText(root string, p string, last bool, goRoute bool) string {
+	let c = confineOf(root, p, last, goRoute) catch {
+	case Denied as d:
+		return "Denied \(d.Path)"
+	}
+	"ok \(c)"
+}
+
+func confineOf(root string, p string, last bool, goRoute bool) string fails Denied {
+	if last {
+		if goRoute { try goConfineLast(root, p) } else { try confineLast(root, p) }
+	} else {
+		if goRoute { try goConfine(root, p) } else { try confine(root, p) }
+	}
+}
+
+extern go ergo.local/prototype/runtime/v1.FSHostConfineLast func rawConfineLast(root string, path string) (string, bool)
+extern go ergo.local/prototype/runtime/v1.FSConfine func goConfine(root string, path string) string fails Denied
+extern go ergo.local/prototype/runtime/v1.FSConfineLast func goConfineLast(root string, path string) string fails Denied
 
 // TestRootFolder is the sealed directory of this case.
 func TestRootFolder() TestDirectory needs TestAmbient { TestFolderHandle() }

@@ -30,7 +30,7 @@ type MainProgram struct {
 }
 
 // MainKinds lists every scenario a run of seeds must reach.
-var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable", "caller-caps"}
+var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable", "caller-caps", "shared-literal"}
 
 const mainPrelude = `import actor
 import bits
@@ -433,7 +433,9 @@ func GenerateMain(seed uint64) MainProgram {
 	}
 	n := 3 + g.r.IntN(4)
 	for k := range n {
-		switch g.r.IntN(20) {
+		switch g.r.IntN(21) {
+		case 20:
+			g.sharedLiteral(k)
 		case 19:
 			g.callerCaps(k)
 		case 18:
@@ -768,6 +770,45 @@ func (g *mainGen) callerCaps(k int) {
 		got = strings.ToUpper(inner)
 	}
 	fmt.Fprintf(&g.out, "s%d %s %s\n", k, outer, got)
+}
+
+// sharedLiteral: one function literal value called by several tasks at
+// once; each call's parameter and locals are its own, while a variable
+// it captures is the one place they all read.
+func (g *mainGen) sharedLiteral(k int) {
+	g.kinds["shared-literal"]++
+	np, m, base := 2+g.r.IntN(3), 1+g.r.IntN(6), g.r.IntN(5)
+	g.line("")
+	g.line("func s%d() needs Console {", k)
+	g.line("\tlet base = %d", base)
+	g.line("\tlet f = func(n int) int {")
+	g.line("\t\tlet mut s = base")
+	g.line("\t\tfor i in 0..%d {", m)
+	g.line("\t\t\tlet step = n * 10 + i")
+	g.line("\t\t\ts = s + step")
+	g.line("\t\t}")
+	g.line("\t\ts")
+	g.line("\t}")
+	var parts []string
+	for i := range np {
+		g.line("\tlet t%d = task.Go() { f(%d) }", i, i+1)
+	}
+	for i := range np {
+		g.line("\tlet r%d = t%d.Wait()", i, i)
+		parts = append(parts, fmt.Sprintf("\\(r%d)", i))
+	}
+	g.line("\tConsole.Println(\"s%d %s\")", k, strings.Join(parts, " "))
+	g.line("}")
+	g.calls = append(g.calls, fmt.Sprintf("s%d()", k))
+	fmt.Fprintf(&g.out, "s%d", k)
+	for i := range np {
+		s := base
+		for j := range m {
+			s += (i+1)*10 + j
+		}
+		fmt.Fprintf(&g.out, " %d", s)
+	}
+	fmt.Fprintf(&g.out, "\n")
 }
 
 // machine: a machine declaration's value, converted to the prelude's
