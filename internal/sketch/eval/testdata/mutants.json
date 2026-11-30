@@ -786,6 +786,24 @@
       "killers": ["internal/sketch/eval:TestLiteralNeedsAreTheCallers"]
     },
     {
+      "name": "eval-stream-bytes-high-byte-first",
+      "origin": "wf10 MODULE-CHECK-REDS item 2",
+      "file": "internal/sketch/eval/natives.go",
+      "from": "\t\t\t\tb[j] = byte(v)\n\t\t\t\tv >>= 8",
+      "to": "\t\t\t\tb[j] = byte(v >> 56)\n\t\t\t\tv <<= 8",
+      "rule": "rand.Stream's Bytes takes eight bytes from each 64-bit draw, low byte first, as runtime/v1 does.",
+      "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
+    },
+    {
+      "name": "eval-stream-bytes-negative-not-defect",
+      "origin": "wf10 MODULE-CHECK-REDS item 2",
+      "file": "internal/sketch/eval/natives.go",
+      "from": "\t\tif n < 0 {\n\t\t\treturn nil, fr.defect(at, \"runtime error: makeslice: len out of range\")",
+      "to": "\t\tif n < -1 {\n\t\t\treturn nil, fr.defect(at, \"runtime error: makeslice: len out of range\")",
+      "rule": "rand.Stream's Bytes of a negative count is a defect with Go's makeslice text.",
+      "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
+    },
+    {
       "name": "eval-closure-caps-inferred-row-captured",
       "origin": "wf10 MODULE-CHECK-REDS item 0 (EVAL-CLOSURE-CAPS)",
       "file": "internal/sketch/eval/expr.go",
