@@ -3214,10 +3214,10 @@
       "name": "atlas-serve-core-land-without-the-lease",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/loop/next.ergo",
-      "decl": "NextAct",
-      "from": "\t\tif !holds(seen) {\n\t\t\treturn DoTakeLease\n\t\t}\n\t\tif seen.Head == l.Head",
-      "to": "\t\tif seen.Head == l.Head",
-      "rule": "Only the holder of the land lease goes on with a land; a dead lander's is taken over after its lease.",
+      "decl": "batchAct",
+      "from": "\tif !holds(seen) {\n\t\treturn DoTakeLease\n\t}\n\tif seen.Head == head",
+      "to": "\tif seen.Head == head",
+      "rule": "Only the holder of the land lease goes on with a batch; a dead lander's is taken over after its lease.",
       "killers": [
         "modules/atlas/loop:law:ALanderThatDiedIsReplacedAfterItsLease"
       ]
@@ -3226,10 +3226,10 @@
       "name": "atlas-serve-core-half-done-land-kept",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/loop/next.ergo",
-      "decl": "NextAct",
-      "from": "\t\tif seen.Head != l.Base {",
-      "to": "\t\tif false {",
-      "rule": "A half-done land the base moved past is discarded, never forwarded.",
+      "decl": "batchAct",
+      "from": "\tif seen.Head != b.Base {",
+      "to": "\tif false {",
+      "rule": "A half-done batch the base moved past is discarded, never forwarded.",
       "killers": [
         "modules/atlas/loop:law:ALanderThatDiedIsReplacedAfterItsLease"
       ]
@@ -3388,6 +3388,175 @@
       "rule": "A land is the unit's change applied on the base.",
       "killers": [
         "modules/atlas/land:law:Lander.ALandIsTheChangeOnTheBase"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-batch-red-forwarded",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "batchAct",
+      "from": "{ DoBatchRed{Name: tier.Name, Units: UnitsIn(b)} }",
+      "to": "{ DoForward{Units: UnitsIn(b)} }",
+      "rule": "A batch whose tier failed with several tips in it is closed, never forwarded; each tip lands alone.",
+      "killers": [
+        "modules/atlas/loop:law:ABatchLandsTheGreenAndDropsTheRest"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-owed-tier-run",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/plan.ergo",
+      "decl": "RunTiers",
+      "from": "\t\tif !x.Owed {",
+      "to": "\t\tif x.Name != \"\" {",
+      "rule": "An owed tier runs elsewhere: the loop records it owed and never runs it.",
+      "killers": [
+        "modules/atlas/loop:law:ABatchLandsTheGreenAndDropsTheRest",
+        "modules/atlas/loop:law:ALoopResumesAsTheUninterruptedOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-refused-tip-kept",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "Batched",
+      "from": "\t\t\t\tif n > 0 && b.Value.Tips[n-1].Unit == r.Unit && b.Value.Tips[n-1].Round == r.Round {",
+      "to": "\t\t\t\tif n < 0 {",
+      "rule": "A refused tip leaves its batch: the base is forwarded to the batch without it.",
+      "killers": [
+        "modules/atlas/loop:law:ABatchLandsTheGreenAndDropsTheRest"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-pool-wait-unnamed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\tmatch seen.FreeAt.Get(blocked) {",
+      "to": "\tmatch seen.FreeAt.Get(\"\") {",
+      "rule": "A plan whose units wait only on the pool's limited accounts waits until the first is free again, naming that time (its wake), and does not end.",
+      "killers": [
+        "modules/atlas/loop:law:AtMostTheCapsRunAtOnce"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-lease-wait-unnamed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/drive.ergo",
+      "decl": "DoAct",
+      "from": "UntilMs: leaseUntil(seen)",
+      "to": "UntilMs: int64(0)",
+      "rule": "A loop that waits for another lander's lease names the lease's end, where its timer rings.",
+      "killers": [
+        "modules/atlas/loop:law:ALanderThatDiedIsReplacedAfterItsLease"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-parallel-round-twice",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/parallel.ergo",
+      "decl": "coordinate",
+      "from": "if !hasRun(assigned, run) && handedBackOf",
+      "to": "if handedBackOf",
+      "rule": "A running round is handed to one worker at a time: no two acts of one unit overlap and no act runs twice.",
+      "killers": [
+        "modules/atlas/loop:law:AParallelLoopEndsAsTheSequentialOne"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-parallel-one-worker",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/parallel.ergo",
+      "decl": "Parallel",
+      "from": "try crew(MaxOf(plan), r,",
+      "to": "try crew(1, r,",
+      "rule": "A worker per running round: a slow turn of one unit does not delay another unit's next act.",
+      "killers": [
+        "modules/atlas/loop:law:ASlowTurnDelaysNoOtherUnit"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-parallel-bound-cuts-a-turn",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/parallel.ergo",
+      "decl": "coordinate",
+      "from": "\t\t\t\thasRun(assigned, RunName(plan.Plan, s.Unit, s.Round))",
+      "to": "\t\t\t\tfalse",
+      "rule": "At the plan's bound a turn in flight ends first; its round is ended at the bound only after its worker left it.",
+      "killers": [
+        "modules/atlas/loop:law:ABoundEndsCleanlyWithTurnsInFlight"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-integrate-ignores-onto",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/land/land.ergo",
+      "decl": "Integrate",
+      "from": "\tlet ontoTree = try l.Tree(onto)",
+      "to": "\tlet ontoTree = try l.Tree(l.head.Get())",
+      "rule": "A tip is integrated onto the batch head it is given: an earlier head drops what came after it, and the batch keeps the tips before it.",
+      "killers": [
+        "modules/atlas/land:law:Lander.ADroppedTipLeavesTheRest"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-timer-rings-early",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/host/timer.ergo",
+      "decl": "WaitWake",
+      "from": "time.Times(1ms, int(left))",
+      "to": "time.Times(1ms, int(left)-1)",
+      "rule": "A timer rings at its due time, not before.",
+      "killers": [
+        "modules/atlas/unitrun/host:law:ATimerRingsAtItsDue"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-timer-left-armed",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/host/timer.ergo",
+      "decl": "settleDue",
+      "from": "\t\tif due <= nowMs {",
+      "to": "\t\tif due < nowMs {",
+      "rule": "A timer that rang is settled, so it rings once.",
+      "killers": [
+        "modules/atlas/unitrun/host:law:ATimerRingsAtItsDue"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-verifier-not-told",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "perform",
+      "from": "let prompt = if t.Role == \"verifier\" {",
+      "to": "let prompt = if t.Role == \"none\" {",
+      "rule": "The verifier is told the implementor's change: its workspace and the changed lines.",
+      "killers": [
+        "modules/atlas/unitrun:law:AVerifierIsToldTheChange"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-diff-removal-unsaid",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/diff.ergo",
+      "decl": "DiffLines",
+      "from": "out = out.Append(\"-\" + a[x])",
+      "to": "out = out.Append(\"+\" + a[x])",
+      "rule": "A removed line is said as removed.",
+      "killers": [
+        "modules/atlas/unitrun:law:ADiffKeepsWhatStays"
+      ]
+    },
+    {
+      "name": "atlas-serve-core-ready-says-no-workspace",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/run.ergo",
+      "decl": "StepLines",
+      "from": "\t\t\twhere = m.Path",
+      "to": "\t\t\twhere = \"\"",
+      "rule": "A ready run's hand-back says the workspace that holds its change.",
+      "killers": [
+        "modules/atlas/unitrun:law:AReadyRunSaysWhereItsChangeIs"
       ]
     }
   ]

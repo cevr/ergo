@@ -1,0 +1,10 @@
+owner: plan-run: exit 0 "status":{"_tag":"PlanRunEnded","landed":["clean"],"stuck":["red","clash"],"waiting":[]}
+clash dropped for its conflict: true
+red dropped for the gate: true
+clean landed: true
+full owed at the landed head, never run: true
+base: base
+base: clean
+base: land clean
+base: main moves
+base src/clean/f.txt: clean; its checkout is clean: true
