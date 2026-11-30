@@ -130,16 +130,6 @@ func setQ(qs [][]int, i int, q []int) [][]int {
 	out
 }
 
-func tail(xs []int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		if j > 0 {
-			out = out.Append(x)
-		}
-	}
-	out
-}
-
 func front(xs []int) []int {
 	let mut out = []int{}
 	for j, x in xs {
@@ -218,14 +208,14 @@ func takeTop(w World, i int) Option[World] {
 	if len(q) == 0 {
 		return None
 	}
-	Some[World]{Value: run(invalidate(World{..w, Q: setQ(w.Q, i, tail(q))}, i), i, q[0])}
+	Some[World]{Value: run(invalidate(World{..w, Q: setQ(w.Q, i, slices.Drop(q, 1))}, i), i, q[0])}
 }
 
 func takeInj(w World, i int) Option[World] {
 	if len(w.Inj) == 0 {
 		return None
 	}
-	Some[World]{Value: run(World{..w, Inj: tail(w.Inj)}, i, w.Inj[0])}
+	Some[World]{Value: run(World{..w, Inj: slices.Drop(w.Inj, 1)}, i, w.Inj[0])}
 }
 
 func or(a Option[World], b Option[World]) Option[World] {
@@ -360,14 +350,14 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		let cleared = World{..w, Look: slices.With(w.Look, i, -1), LookIt: slices.With(w.LookIt, i, -1), LookOk: slices.With(w.LookOk, i, false)}
 		if fault == DoubleStealFault {
 			let q = w.Q[v]
-			let rest = if len(q) > 0 && q[0] == it { tail(q) } else { q }
+			let rest = if len(q) > 0 && q[0] == it { slices.Drop(q, 1) } else { q }
 			let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, rest)}, v)
 			return Some[World]{Value: found(w, i, World{..w2, WS: slices.With(w2.WS, i, Busy), Run: slices.With(w2.Run, i, it)})}
 		}
 		if !w.LookOk[i] {
 			return Some[World]{Value: cleared}
 		}
-		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, tail(w.Q[v]))}, v)
+		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, slices.Drop(w.Q[v], 1))}, v)
 		Some[World]{Value: found(w, i, run(w2, i, it))}
 	case Announce:
 		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) > 0 || len(w.Inj) > 0 {
