@@ -1,0 +1,18 @@
+import compiler/nativeobj
+import compiler/nativeplan
+
+// EscapedTakesACapturelessClosure is the smallest repro of a crash the
+// native survey found (examples/csvreport, examples/qualify): a closure
+// with no environment (MakeClosure's Env -1) made the escape check read
+// the slot at -1 and stop the compiler.
+test EscapedTakesACapturelessClosure {
+	let tiny = nativeobj.Tiny(1, 2, nativeobj.SampleDep())
+	let ops = []nativeobj.Op{nativeobj.MakeClosure{Dst: 0, Target: "f", Env: -1}, nativeobj.Return{Vals: []int{}}}
+	let f = nativeobj.Func{Name: "g", Params: []int{}, Results: []int{}, Slots: []int{nativeobj.TFunc}, Ops: ops, Lines: []int{1, 1}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let mut held = true
+	Escaped(nativeobj.Package{..tiny, Funcs: []nativeobj.Func{f}}) catch {
+	case nativeplan.NotLowered:
+		held = false
+	}
+	assert held
+}

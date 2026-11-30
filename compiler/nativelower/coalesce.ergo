@@ -107,14 +107,16 @@ func coalesceOnce(f nativeobj.Func) (nativeobj.Func, bool) {
 		}
 		let mut ops = []nativeobj.Op{}
 		let mut lines = []int{}
+		let mut places = []nativeobj.Place{}
 		for k, o in f.Ops {
 			if k == j {
 				continue
 			}
 			ops = ops.Append(if k == i { w } else { o })
 			lines = lines.Append(f.Lines[k])
+			places = places.Append(placeAt(f, k))
 		}
-		return (nativeobj.Func{..f, Ops: ops, Lines: lines}, true)
+		return (nativeobj.Func{..f, Ops: ops, Lines: lines, Places: places}, true)
 	}
 	(f, false)
 }

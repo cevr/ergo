@@ -135,12 +135,14 @@ var stdScanDirs = []string{
 	"internal/sketch/lint",
 	"internal/sketch/lower",
 	"internal/sketch/machinegraph",
+	"internal/sketch/mutantderive",
 	"internal/sketch/testplan",
 	"internal/sketchfront",
 	"internal/tsproj",
 	"scripts/checkfloor",
 	"scripts/ergotests",
 	"scripts/examples",
+	"scripts/nou",
 	"scripts/stdlaws",
 }
 

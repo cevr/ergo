@@ -246,7 +246,9 @@ func escOp(st mut escState, op nativeobj.Op) {
 			keep(st, st.t[e], "a slice literal holding it (SliceLit)")
 		}
 	case nativeobj.MakeClosure as x:
-		keep(st, st.t[x.Env], "a closure holding it (MakeClosure)")
+		if x.Env >= 0 {
+			keep(st, st.t[x.Env], "a closure holding it (MakeClosure)")
+		}
 	case nativeobj.CallClosure as x:
 		for a in x.Args {
 			keep(st, st.t[a], "a closure call given it (CallClosure)")

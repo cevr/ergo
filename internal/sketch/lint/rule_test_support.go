@@ -21,24 +21,7 @@ var productionUsesTestSupport = &Rule{
 	Instead: "move the fixture use into a test or law, or pass a capability provider bound at entry",
 	Default: Hint,
 	Check:   checkProductionUsesTestSupport,
-	Options: options(func() testSupportOptions { return testSupportOptions{} }, func(o testSupportOptions) error {
-		for _, p := range o.Packages {
-			if p == "" {
-				return fmt.Errorf("packages holds an empty package path")
-			}
-		}
-		for seam, pkgs := range o.Seams {
-			if seam == "" {
-				return fmt.Errorf("seams holds an empty seam name")
-			}
-			for _, p := range pkgs {
-				if p == "" {
-					return fmt.Errorf("seams[%q] holds an empty package path", seam)
-				}
-			}
-		}
-		return nil
-	}),
+	Options: options(func() testSupportOptions { return testSupportOptions{} }, validTestSupportOptions),
 }
 
 type testSupportOptions struct {
