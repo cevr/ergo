@@ -4,7 +4,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdlib.h>
-#include <sys/eventfd.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "fiber.h"
@@ -19,8 +19,19 @@
 _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
 
 /* The thread-local block read after a switch: a fiber may resume on
-   another worker's thread, so no address of it is kept across one. */
-static __attribute__((noipa)) ErgoSchedTLS *tls_now(void) {
+   another worker's thread, so no address of it is kept across one. The
+   call must stay a call the compiler knows nothing about, or it would
+   reuse the address it computed before the switch: GCC's noipa says so;
+   clang has no noipa, and noinline with an empty asm that clobbers memory
+   keeps it from inferring the call pure. */
+#if defined(__clang__)
+#define ERGO_OPAQUE __attribute__((noinline))
+#else
+#define ERGO_OPAQUE __attribute__((noipa))
+#endif
+
+static ERGO_OPAQUE ErgoSchedTLS *tls_now(void) {
+    __asm__ __volatile__("" ::: "memory");
     return &ergo_sched_tls;
 }
 
@@ -147,7 +158,17 @@ struct ErgoWorker {
     Deque dq;
     ErgoSched *s;
     uint32_t index;
-    int efd;
+    const ErgoReactorOps *rx;
+    void *rxs;
+    ErgoIoOp **heap;
+    uint32_t nheap;
+    uint32_t heap_cap;
+    pthread_mutex_t inbox_mu;
+    ErgoFiber *inbox;
+    _Atomic uint32_t inbox_len;
+    uint64_t io_ops;
+    uint64_t timers;
+    uint64_t inflight;
     _Atomic uint32_t sleeping;
     bool fifo;
     bool alt;
@@ -190,6 +211,9 @@ struct ErgoSched {
     ErgoFiber **ready;
     uint32_t nready;
     uint32_t ready_cap;
+    uint64_t vnow;
+    uint64_t tick_ns;
+    uint32_t pin;
 };
 
 static uint64_t rng_next(uint64_t *s) {
@@ -249,7 +273,7 @@ _Noreturn void ergo_fiber_main(ErgoFiber *f) {
     __sanitizer_finish_switch_fiber(NULL, NULL, NULL);
 #endif
     f->fn(f->arg);
-    f->result.status = ERGO_FIBER_DONE;
+    f->result.status = atomic_load_explicit(&f->stop, memory_order_relaxed) != 0u ? ERGO_FIBER_STOPPED : ERGO_FIBER_DONE;
     switch_to_worker(f, AFTER_EXIT);
     __builtin_unreachable();
 }
@@ -287,15 +311,7 @@ static ErgoFiber *inject_pop(ErgoSched *s) {
 }
 
 static void efd_signal(ErgoWorker *v) {
-    uint64_t one = 1u;
-    while (write(v->efd, &one, sizeof one) < 0 && errno == EINTR) {
-    }
-}
-
-static void efd_wait(ErgoWorker *w) {
-    uint64_t got;
-    while (read(w->efd, &got, sizeof got) < 0 && errno == EINTR) {
-    }
+    v->rx->kick(v->rxs);
 }
 
 /* The notify of models/sched: a searching worker will find the work;
@@ -405,6 +421,13 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     f->result.limit = 0u;
     f->slot = slot;
     f->tsan_fiber = NULL;
+    atomic_init(&f->stop, 0u);
+    atomic_init(&f->wait_state, ERGO_WAIT_NONE);
+    f->wait_op = NULL;
+    f->wait_owner = NULL;
+    f->stop_next = NULL;
+    atomic_init(&f->mask, 0u);
+    f->ext[0] = 0u;
 #if defined(ERGO_TSAN)
     f->tsan_fiber = __tsan_create_fiber(0);
 #endif
@@ -413,25 +436,39 @@ static ErgoFiber *new_fiber(ErgoSched *s, ErgoWorker *w, ErgoFiberFn fn, void *a
     return f;
 }
 
-ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
+static ErgoFiber *create_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
     ErgoSchedTLS *t = tls_now();
     ErgoWorker *w = t->worker;
-    if (w == NULL || t->fiber == NULL) {
+    /* A fiber or the worker itself (a timer's fire, ergo_timer_arm). */
+    if (w == NULL) {
         return NULL;
     }
+    return new_fiber(w->s, w, fn, arg, limit_steps);
+}
+
+ErgoFiber *ergo_fiber_create(ErgoFiberFn fn, void *arg) {
+    return create_limited(fn, arg, 0u);
+}
+
+void ergo_fiber_start(ErgoFiber *f) {
+    ErgoSchedTLS *t = tls_now();
+    ErgoWorker *w = t->worker;
     ErgoSched *s = w->s;
-    ErgoFiber *f = new_fiber(s, w, fn, arg, limit_steps);
-    if (f == NULL) {
-        return NULL;
-    }
     w->spawns++;
-    emit(s, ERGO_EV_SPAWN, f, t->fiber->id, 0u);
+    emit(s, ERGO_EV_SPAWN, f, t->fiber != NULL ? t->fiber->id : 0u, 0u);
     if (s->det) {
         ready_push(s, f);
-        return f;
+        return;
     }
     deque_push(&w->dq, f);
     notify(s, &w->rng);
+}
+
+ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps) {
+    ErgoFiber *f = create_limited(fn, arg, limit_steps);
+    if (f != NULL) {
+        ergo_fiber_start(f);
+    }
     return f;
 }
 
@@ -439,10 +476,16 @@ ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg) {
     return ergo_spawn_limited(fn, arg, 0u);
 }
 
+_Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
+
 void ergo_park(void) {
     ErgoFiber *f = tls_now()->fiber;
     if (atomic_exchange_explicit(&f->permit, 0u, memory_order_seq_cst) != 0u) {
         return;
+    }
+    void (*hook)(ErgoFiber *) = atomic_load_explicit(&ergo_sched_park_hook, memory_order_relaxed);
+    if (hook != NULL) {
+        hook(f);
     }
     emit(f->sched, ERGO_EV_PARK, f, 0u, 0u);
     switch_to_worker(f, AFTER_PARK);
@@ -547,6 +590,435 @@ _Noreturn void ergo_stack_trap(void) {
     f->result.status = ERGO_FIBER_STACK_OVERFLOW;
     switch_to_worker(f, AFTER_EXIT);
     __builtin_unreachable();
+}
+
+/* ---- Timers: one min-heap of deadlines per worker ---- */
+
+static uint64_t clock_now(ErgoSched *s) {
+    if (s->det) {
+        return s->vnow;
+    }
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+}
+
+uint64_t ergo_now(void) {
+    ErgoSchedTLS *t = tls_now();
+    if (t->worker == NULL) {
+        struct timespec ts;
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
+    }
+    return clock_now(t->worker->s);
+}
+
+static void heap_swap(ErgoWorker *w, uint32_t a, uint32_t b) {
+    ErgoIoOp *x = w->heap[a];
+    w->heap[a] = w->heap[b];
+    w->heap[b] = x;
+    w->heap[a]->heap_index = a;
+    w->heap[b]->heap_index = b;
+}
+
+static void heap_up(ErgoWorker *w, uint32_t i) {
+    while (i > 0u) {
+        uint32_t p = (i - 1u) / 2u;
+        if (w->heap[p]->off <= w->heap[i]->off) {
+            break;
+        }
+        heap_swap(w, i, p);
+        i = p;
+    }
+}
+
+static void heap_down(ErgoWorker *w, uint32_t i) {
+    for (;;) {
+        uint32_t l = 2u * i + 1u, r = l + 1u, m = i;
+        if (l < w->nheap && w->heap[l]->off < w->heap[m]->off) {
+            m = l;
+        }
+        if (r < w->nheap && w->heap[r]->off < w->heap[m]->off) {
+            m = r;
+        }
+        if (m == i) {
+            return;
+        }
+        heap_swap(w, i, m);
+        i = m;
+    }
+}
+
+static void heap_push(ErgoWorker *w, ErgoIoOp *op) {
+    if (w->nheap == w->heap_cap) {
+        uint32_t cap = w->heap_cap == 0u ? 64u : w->heap_cap * 2u;
+        ErgoIoOp **h = (ErgoIoOp **)realloc(w->heap, cap * sizeof(ErgoIoOp *));
+        if (h == NULL) {
+            abort();
+        }
+        w->heap = h;
+        w->heap_cap = cap;
+    }
+    op->heap_index = w->nheap;
+    w->heap[w->nheap++] = op;
+    heap_up(w, op->heap_index);
+}
+
+static void heap_remove(ErgoWorker *w, ErgoIoOp *op) {
+    uint32_t i = op->heap_index;
+    w->nheap--;
+    if (i != w->nheap) {
+        heap_swap(w, i, w->nheap);
+        heap_down(w, i);
+        heap_up(w, i);
+    }
+}
+
+/* Fires every timer due at now; true when one fired. */
+static bool fire_timers(ErgoWorker *w, uint64_t now) {
+    bool any = false;
+    while (w->nheap > 0u && w->heap[0]->off <= now) {
+        ErgoIoOp *op = w->heap[0];
+        heap_remove(w, op);
+        if (op->kind == ERGO_OP_TIMER_FN) {
+            w->inflight--;
+            emit(w->s, ERGO_EV_IO, NULL, 0u, op->kind);
+            op->fire(op, true);
+        } else {
+            ergo_op_complete(w, op, 0);
+        }
+        any = true;
+    }
+    return any;
+}
+
+/* The sleep's timeout: to the earliest timer, or none. */
+static int64_t timer_timeout(ErgoWorker *w) {
+    if (w->nheap == 0u) {
+        return -1;
+    }
+    uint64_t now = clock_now(w->s);
+    uint64_t d = w->heap[0]->off;
+    return d <= now ? 0 : (int64_t)(d - now);
+}
+
+/* ---- Waits, completions and stops (models/sched, IoDesign) ---- */
+
+/* woken: 1 while the waker still touches the fiber, 2 once it is done. A
+   fiber that a stop woke early sees 1 and waits for 2, so it never ends
+   (and its slot is never reused) under its waker's ergo_wake. */
+static void wake_op(ErgoIoOp *op) {
+    atomic_store_explicit(&op->woken, 1u, memory_order_release);
+    ergo_wake(op->fiber);
+    atomic_store_explicit(&op->woken, 2u, memory_order_release);
+}
+
+/* A completion, on the owner's thread: it wakes the fiber unless a stop
+   claimed the wait and its request is not drained yet; then the drain
+   wakes it. */
+void ergo_op_complete(ErgoWorker *w, ErgoIoOp *op, int64_t res) {
+    w->inflight--;
+    ErgoFiber *f = op->fiber;
+    op->res = res;
+    op->completed = true;
+    emit(f->sched, ERGO_EV_IO, f, (uint64_t)res, op->kind);
+    uint32_t on = ERGO_WAIT_ON;
+    if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_NONE, memory_order_seq_cst, memory_order_seq_cst)) {
+        wake_op(op);
+        return;
+    }
+    if (on == ERGO_WAIT_DRAINED) {
+        atomic_store_explicit(&f->wait_state, ERGO_WAIT_NONE, memory_order_seq_cst);
+        wake_op(op);
+    }
+}
+
+static void drain_one(ErgoWorker *w, ErgoFiber *f) {
+    ErgoIoOp *op = f->wait_op;
+    if (op->completed) {
+        atomic_store_explicit(&f->wait_state, ERGO_WAIT_NONE, memory_order_seq_cst);
+        wake_op(op);
+        return;
+    }
+    atomic_store_explicit(&f->wait_state, ERGO_WAIT_DRAINED, memory_order_seq_cst);
+    op->cancel_sent = true;
+    if (op->kind == ERGO_OP_SLEEP) {
+        heap_remove(w, op);
+        ergo_op_complete(w, op, -ECANCELED);
+        return;
+    }
+    w->rx->cancel(w->rxs, op);
+}
+
+static bool drain_inbox(ErgoWorker *w) {
+    if (atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) == 0u) {
+        return false;
+    }
+    pthread_mutex_lock(&w->inbox_mu);
+    ErgoFiber *list = w->inbox;
+    w->inbox = NULL;
+    atomic_store_explicit(&w->inbox_len, 0u, memory_order_seq_cst);
+    pthread_mutex_unlock(&w->inbox_mu);
+    while (list != NULL) {
+        ErgoFiber *f = list;
+        list = f->stop_next;
+        drain_one(w, f);
+    }
+    return true;
+}
+
+static bool own_first(ErgoWorker *w) {
+    if (atomic_load_explicit(&w->inbox_len, memory_order_seq_cst) != 0u || w->rx->ready(w->rxs)) {
+        return true;
+    }
+    return w->nheap > 0u && w->heap[0]->off <= clock_now(w->s);
+}
+
+/* The worker's own reactor round: its inbox, its due timers, its
+   completions; force submits what is queued. True when it woke a fiber
+   or drained a request. */
+static bool reactor_round(ErgoWorker *w, bool force) {
+    /* Nothing of its own in flight: no completion can come but a kick,
+       which the forced round before a sleep takes. */
+    if (!force && w->inflight == 0u && atomic_load_explicit(&w->inbox_len, memory_order_relaxed) == 0u) {
+        return false;
+    }
+    bool any = drain_inbox(w);
+    if (w->nheap > 0u && !w->s->det) {
+        any = fire_timers(w, clock_now(w->s)) || any;
+    }
+    return w->rx->poll(w->rxs, force) || any;
+}
+
+void ergo_fiber_stop(ErgoFiber *f) {
+    if (atomic_exchange_explicit(&f->stop, 1u, memory_order_seq_cst) != 0u) {
+        return;
+    }
+    emit(f->sched, ERGO_EV_STOP, f, 0u, 0u);
+    if (atomic_load_explicit(&f->mask, memory_order_seq_cst) != 0u) {
+        /* Masked (I2): its waits are uninterruptible; it observes the
+           stop when it unmasks. */
+        return;
+    }
+    uint32_t on = ERGO_WAIT_ON;
+    if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_CLAIMED, memory_order_seq_cst, memory_order_seq_cst)) {
+        ErgoWorker *o = f->wait_owner;
+        pthread_mutex_lock(&o->inbox_mu);
+        f->stop_next = o->inbox;
+        o->inbox = f;
+        atomic_fetch_add_explicit(&o->inbox_len, 1u, memory_order_seq_cst);
+        pthread_mutex_unlock(&o->inbox_mu);
+        o->rx->kick(o->rxs);
+        return;
+    }
+    /* Not in a wait: a fiber parked by its own loop sees the stop. */
+    ergo_wake(f);
+}
+
+ERGO_OPAQUE ErgoFiber *ergo_fiber_current(void) {
+    __asm__ __volatile__("" ::: "memory");
+    return tls_now()->fiber;
+}
+
+bool ergo_fiber_stopping(void) {
+    ErgoFiber *f = tls_now()->fiber;
+    return f != NULL && atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u && atomic_load_explicit(&f->mask, memory_order_relaxed) == 0u;
+}
+
+void ergo_mask(void) {
+    ErgoFiber *f = tls_now()->fiber;
+    atomic_store_explicit(&f->mask, atomic_load_explicit(&f->mask, memory_order_relaxed) + 1u, memory_order_seq_cst);
+}
+
+void ergo_unmask(void) {
+    ErgoFiber *f = tls_now()->fiber;
+    atomic_store_explicit(&f->mask, atomic_load_explicit(&f->mask, memory_order_relaxed) - 1u, memory_order_seq_cst);
+}
+
+static ErgoIoResult wait_op(ErgoIoOp *op) {
+    ErgoFiber *f = tls_now()->fiber;
+    ErgoIoResult r = { -EINVAL, ERGO_IO_UNSUPPORTED, 0u };
+    if (f == NULL) {
+        return r;
+    }
+    ErgoWorker *w = f->worker;
+    op->fiber = f;
+    op->owner = w;
+    op->res = 0;
+    op->completed = false;
+    op->cancel_sent = false;
+    atomic_init(&op->woken, 0u);
+    op->next = NULL;
+    f->wait_op = op;
+    f->wait_owner = w;
+    atomic_store_explicit(&f->wait_state, ERGO_WAIT_ON, memory_order_seq_cst);
+    if (atomic_load_explicit(&f->stop, memory_order_seq_cst) != 0u && atomic_load_explicit(&f->mask, memory_order_relaxed) == 0u) {
+        uint32_t on = ERGO_WAIT_ON;
+        if (atomic_compare_exchange_strong_explicit(&f->wait_state, &on, ERGO_WAIT_NONE, memory_order_seq_cst, memory_order_seq_cst)) {
+            r.res = -ECANCELED;
+            r.status = ERGO_IO_CANCELED;
+            return r;
+        }
+        /* A stop claimed the wait: its request reaches this worker after
+           the operation is queued, and cancels it. */
+    }
+    w->io_ops++;
+    w->inflight++;
+    if (op->kind == ERGO_OP_SLEEP) {
+        w->timers++;
+        heap_push(w, op);
+    } else {
+        w->rx->submit(w->rxs, op);
+    }
+    for (;;) {
+        uint32_t k = atomic_load_explicit(&op->woken, memory_order_acquire);
+        if (k == 2u) {
+            break;
+        }
+        if (k == 1u) {
+            ergo_yield();
+        } else {
+            ergo_park();
+        }
+    }
+    r.res = op->res;
+    r.status = ERGO_IO_OK;
+    if (op->cancel_sent) {
+        /* A stop claimed the wait: the result is the cancel's, or the
+           operation's own when it completed first. */
+        r.status = ERGO_IO_CANCELED;
+    } else if (op->res == -ENOSYS) {
+        r.status = ERGO_IO_UNSUPPORTED;
+    }
+    return r;
+}
+
+static ErgoIoResult io_call(uint32_t kind, int32_t fd, void *buf, uint32_t len, int64_t off) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = kind;
+    op.fd = fd;
+    op.buf = buf;
+    op.len = len;
+    op.off = (uint64_t)off;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off) {
+    return io_call(ERGO_OP_READ, fd, buf, len, off);
+}
+
+ErgoIoResult ergo_io_write(int32_t fd, const void *buf, uint32_t len, int64_t off) {
+    return io_call(ERGO_OP_WRITE, fd, (void *)(uintptr_t)buf, len, off);
+}
+
+ErgoIoResult ergo_io_accept(int32_t fd, void *addr, void *addrlen, int32_t flags) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_ACCEPT;
+    op.fd = fd;
+    op.buf = addr;
+    op.addr2 = addrlen;
+    op.flags = flags;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_connect(int32_t fd, const void *addr, uint32_t addrlen) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_CONNECT;
+    op.fd = fd;
+    op.addr = addr;
+    op.len = addrlen;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_close(int32_t fd) {
+    return io_call(ERGO_OP_CLOSE, fd, NULL, 0u, 0);
+}
+
+ErgoIoResult ergo_io_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_OPENAT;
+    op.fd = dirfd;
+    op.addr = path;
+    op.flags = flags;
+    op.mode = mode;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_statx(int32_t dirfd, const char *path, int32_t flags, uint32_t mask, void *statxbuf) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_STATX;
+    op.fd = dirfd;
+    op.addr = path;
+    op.flags = flags;
+    op.mode = mask;
+    op.buf = statxbuf;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_fsync(int32_t fd) {
+    return io_call(ERGO_OP_FSYNC, fd, NULL, 0u, 0);
+}
+
+ErgoIoResult ergo_io_sendmsg(int32_t fd, const void *msg, int32_t flags) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_SENDMSG;
+    op.fd = fd;
+    op.addr = msg;
+    op.flags = flags;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_recvmsg(int32_t fd, void *msg, int32_t flags) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_RECVMSG;
+    op.fd = fd;
+    op.buf = msg;
+    op.flags = flags;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_io_timeout(uint64_t ns) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_TIMEOUT;
+    op.ts[0] = (int64_t)(ns / 1000000000u);
+    op.ts[1] = (int64_t)(ns % 1000000000u);
+    ErgoIoResult r = wait_op(&op);
+    if (r.res == -ETIME) {
+        r.res = 0;
+    }
+    return r;
+}
+
+ErgoIoResult ergo_sleep_until(uint64_t t) {
+    ErgoIoOp op;
+    __builtin_memset(&op, 0, sizeof op);
+    op.kind = ERGO_OP_SLEEP;
+    op.off = t;
+    return wait_op(&op);
+}
+
+ErgoIoResult ergo_sleep(uint64_t ns) {
+    return ergo_sleep_until(ergo_now() + ns);
+}
+
+void ergo_timer_arm(ErgoIoOp *op, uint64_t t, void (*fire)(ErgoIoOp *op, bool fired)) {
+    ErgoWorker *w = tls_now()->worker;
+    op->kind = ERGO_OP_TIMER_FN;
+    op->off = t;
+    op->fire = fire;
+    op->fiber = NULL;
+    op->owner = w;
+    w->inflight++;
+    w->timers++;
+    heap_push(w, op);
 }
 
 /* ---- The worker loop ---- */
@@ -688,7 +1160,7 @@ static ErgoFiber *hunt(ErgoWorker *w) {
 
 static bool any_work(ErgoWorker *w) {
     ErgoSched *s = w->s;
-    if (atomic_load_explicit(&s->inj_len, memory_order_seq_cst) != 0u || w->runnext != NULL) {
+    if (atomic_load_explicit(&s->inj_len, memory_order_seq_cst) != 0u || w->runnext != NULL || own_first(w)) {
         return true;
     }
     for (uint32_t i = 0; i < s->n; i++) {
@@ -704,11 +1176,25 @@ static ErgoFiber *find_work(ErgoWorker *w) {
     bool counted = false;
     for (;;) {
         if (!counted) {
+            if (w->inflight != 0u || atomic_load_explicit(&w->inbox_len, memory_order_relaxed) != 0u) {
+                reactor_round(w, false);
+            }
             ErgoFiber *f = take_own(w);
             if (f != NULL) {
                 return f;
             }
+            if (reactor_round(w, true)) {
+                continue;
+            }
             atomic_fetch_add_explicit(&s->searching, 1u, memory_order_seq_cst);
+        } else if (reactor_round(w, true)) {
+            /* A hunter that reaps or drains leaves the hunt and takes its
+               own sources again (models/sched: a hunter takes no runnext). */
+            if (atomic_fetch_sub_explicit(&s->searching, 1u, memory_order_seq_cst) == 1u) {
+                notify(s, &w->rng);
+            }
+            counted = false;
+            continue;
         }
         ErgoFiber *f = hunt(w);
         if (f != NULL) {
@@ -731,33 +1217,59 @@ static ErgoFiber *find_work(ErgoWorker *w) {
                 counted = false;
                 continue;
             }
-            /* A notify took the flag and counted this worker searching. */
-            efd_wait(w);
+            /* A notify took the flag and counted this worker searching;
+               its token is a completion the next round reaps. */
             counted = true;
             continue;
         }
         w->sleeps++;
-        efd_wait(w);
+        w->rx->wait(w->rxs, timer_timeout(w));
         if (atomic_load_explicit(&s->stop, memory_order_seq_cst) != 0u) {
             return NULL;
         }
         w->wakeups++;
-        counted = true;
+        /* The ring ended the sleep (a completion, a kick, a timer), or a
+           notify did: a worker that still holds its flag takes it back
+           and is not counted searching. */
+        if (atomic_exchange_explicit(&w->sleeping, 0u, memory_order_seq_cst) != 0u) {
+            atomic_fetch_sub_explicit(&s->sleepers, 1u, memory_order_seq_cst);
+            counted = false;
+        } else {
+            counted = true;
+        }
     }
 }
 
+/* The deterministic mode: one worker, the fake reactor and the virtual
+   clock. The pick chooses among the ready fibers and the pending
+   operations; with neither, the clock moves to the first tick at or after
+   the earliest timer and fires what is due. */
 static ErgoFiber *find_work_det(ErgoWorker *w) {
     ErgoSched *s = w->s;
     for (;;) {
         ErgoFiber *f;
+        drain_inbox(w);
         while ((f = inject_pop(s)) != NULL) {
             ready_push(s, f);
         }
-        if (s->nready > 0u) {
-            uint32_t i = s->hooks.pick != NULL ? s->hooks.pick(s->hooks.ctx, s->nready)
-                                               : (uint32_t)(rng_next(&s->det_rng) % s->nready);
+        uint32_t pending = ergo_fake_pending(w->rxs);
+        uint32_t n = s->nready + pending;
+        if (n > 0u) {
+            uint32_t i = s->hooks.pick != NULL ? s->hooks.pick(s->hooks.ctx, n) : (uint32_t)(rng_next(&s->det_rng) % n);
+            if (i >= n) {
+                i = n - 1u;
+            }
             if (i >= s->nready) {
-                i = s->nready - 1u;
+                ErgoIoOp *op = ergo_fake_take(w->rxs, i - s->nready);
+                int64_t res = op->len;
+                if (op->cancel_sent) {
+                    res = -ECANCELED;
+                } else if (s->hooks.complete != NULL) {
+                    ErgoIoDesc d = { op->kind, op->fd, op->buf, op->len, 0u, op->fiber->id };
+                    res = s->hooks.complete(s->hooks.ctx, &d);
+                }
+                ergo_op_complete(w, op, res);
+                continue;
             }
             f = s->ready[i];
             for (uint32_t j = i + 1u; j < s->nready; j++) {
@@ -766,20 +1278,59 @@ static ErgoFiber *find_work_det(ErgoWorker *w) {
             s->nready--;
             return f;
         }
+        if (w->nheap > 0u) {
+            uint64_t t = w->heap[0]->off;
+            if (t > s->vnow) {
+                uint64_t tick = s->tick_ns;
+                s->vnow = tick == 0u ? t : ((t + tick - 1u) / tick) * tick;
+            }
+            emit(s, ERGO_EV_TICK, NULL, s->vnow, 0u);
+            fire_timers(w, s->vnow);
+            continue;
+        }
         if (atomic_load_explicit(&s->stop, memory_order_seq_cst) != 0u) {
             return NULL;
         }
         w->sleeps++;
-        efd_wait(w);
+        w->rx->wait(w->rxs, -1);
     }
+}
+
+static void pin_worker(ErgoWorker *w) {
+#if defined(__linux__)
+    if (w->s->pin != ERGO_PIN_CORES) {
+        return;
+    }
+    cpu_set_t set;
+    if (sched_getaffinity(0, sizeof set, &set) != 0) {
+        return;
+    }
+    uint32_t count = (uint32_t)CPU_COUNT(&set);
+    uint32_t want = count == 0u ? 0u : w->index % count;
+    for (uint32_t c = 0, k = 0; c < CPU_SETSIZE; c++) {
+        if (CPU_ISSET(c, &set)) {
+            if (k == want) {
+                cpu_set_t one;
+                CPU_ZERO(&one);
+                CPU_SET(c, &one);
+                pthread_setaffinity_np(pthread_self(), sizeof one, &one);
+                return;
+            }
+            k++;
+        }
+    }
+#else
+    (void)w;
+#endif
 }
 
 static void worker_loop(ErgoWorker *w) {
     ergo_sched_tls.worker = w;
+    pin_worker(w);
 #if defined(ERGO_TSAN)
     w->tsan_fiber = __tsan_get_current_fiber();
 #endif
-#if defined(ERGO_ASAN)
+#if defined(ERGO_ASAN) && defined(__linux__)
     pthread_attr_t attr;
     void *lo = NULL;
     size_t size = 0u;
@@ -807,6 +1358,7 @@ static void *worker_thread(void *arg) {
 
 /* ---- Worker count ---- */
 
+#if defined(__linux__)
 static uint32_t cgroup_cpus(void) {
     int fd = open("/sys/fs/cgroup/cpu.max", O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
@@ -830,6 +1382,7 @@ static uint32_t cgroup_cpus(void) {
     }
     return (uint32_t)((quota + period - 1u) / period);
 }
+#endif
 
 uint32_t ergo_sched_default_workers(void) {
     const char *env = getenv("ERGO_WORKERS");
@@ -839,8 +1392,9 @@ uint32_t ergo_sched_default_workers(void) {
             return (uint32_t)v;
         }
     }
-    cpu_set_t set;
     uint32_t n = 1u;
+#if defined(__linux__)
+    cpu_set_t set;
     if (sched_getaffinity(0, sizeof set, &set) == 0) {
         n = (uint32_t)CPU_COUNT(&set);
     }
@@ -848,12 +1402,22 @@ uint32_t ergo_sched_default_workers(void) {
     if (q != 0u && q < n) {
         n = q;
     }
+#else
+    long c = sysconf(_SC_NPROCESSORS_ONLN);
+    n = c > 0 ? (uint32_t)c : 1u;
+#endif
     return n > 0u ? n : 1u;
 }
 
 /* ---- Run ---- */
 
 int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, ErgoSchedStats *out) {
+#if !defined(__linux__)
+    if (cfg->pin == ERGO_PIN_CORES) {
+        /* macOS has no hard CPU affinity. */
+        return -ENOTSUP;
+    }
+#endif
     ErgoSched *s = (ErgoSched *)calloc(1, sizeof(ErgoSched));
     if (s == NULL) {
         return -ENOMEM;
@@ -863,6 +1427,8 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
     s->quantum = cfg->quantum != 0u ? cfg->quantum : (uint32_t)ERGO_SCHED_QUANTUM;
     s->hooks = cfg->hooks;
     s->det_rng = cfg->seed != 0u ? cfg->seed : 0x9E3779B97F4A7C15ull;
+    s->tick_ns = cfg->tick_ns;
+    s->pin = cfg->pin;
     atomic_init(&s->next_id, 1u);
     pthread_mutex_init(&s->inj_mu, NULL);
     int rc = ergo_stack_pool_init(&s->pool, cfg->stack_reserve != 0u ? cfg->stack_reserve : (size_t)ERGO_STACK_RESERVE);
@@ -875,14 +1441,24 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         free(s);
         return -ENOMEM;
     }
+    const ErgoReactorOps *rx = s->det ? &ergo_reactor_fake : ergo_reactor_native();
     for (uint32_t i = 0; i < s->n; i++) {
         ErgoWorker *w = &s->workers[i];
         *w = (ErgoWorker){0};
         w->s = s;
         w->index = i;
         w->rng = 0x2545F4914F6CDD1Dull * (i + 1u);
-        w->efd = eventfd(0, EFD_CLOEXEC);
-        if (w->efd < 0 || !deque_init(&w->dq)) {
+        w->rx = rx;
+        pthread_mutex_init(&w->inbox_mu, NULL);
+        int e = rx->init(w, &w->rxs);
+#if defined(__linux__)
+        if (e != 0 && rx == &ergo_reactor_uring) {
+            /* No io_uring here: operations are ERGO_IO_UNSUPPORTED. */
+            w->rx = &ergo_reactor_none;
+            e = w->rx->init(w, &w->rxs);
+        }
+#endif
+        if (e != 0 || !deque_init(&w->dq)) {
             abort();
         }
     }
@@ -912,9 +1488,20 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main_fn, void *arg, E
         st.sleeps += w->sleeps;
         st.wakeups += w->wakeups;
         st.yields += w->yields;
+        st.io_ops += w->io_ops;
+        st.timers += w->timers;
+        st.syscalls += w->rx->syscalls(w->rxs);
         ergo_slot_drain(&s->pool, &w->cache);
         deque_destroy(&w->dq);
-        close(w->efd);
+        w->rx->destroy(w->rxs);
+        /* Timers that hold no fiber and never fired: their owners free them. */
+        for (uint32_t i = 0; i < w->nheap; i++) {
+            if (w->heap[i]->kind == ERGO_OP_TIMER_FN) {
+                w->heap[i]->fire(w->heap[i], false);
+            }
+        }
+        free(w->heap);
+        pthread_mutex_destroy(&w->inbox_mu);
     }
     st.stack_regions = s->pool.nregions;
     st.stack_slots = s->pool.slots;

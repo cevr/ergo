@@ -444,18 +444,40 @@ type StartSteerOutput {
 	Steer   string,
 }
 
-// UnitRunInput names a unit's brief by its path.
+// UnitRunInput names a unit's brief by its path, and the session its end wakes (empty: the caller's).
 type UnitRunInput {
-	Brief string,
+	Brief   string,
+	Session json.Optional[string],
 }
 
-// UnitRunStatus is where a unit run stands: handed back with its outcome, or held down by the owner before its next step.
-type UnitRunStatus = UnitRunEnded{Outcome memory.UnitOutcome} | UnitRunHeld{Who string, Why string, SinceMs int64, Next string}
+// UnitRunStatus is where a unit run stands: handed back with its outcome, held down by the owner before its next step, or working, with the handle whose settling wakes the caller at its end.
+type UnitRunStatus = UnitRunEnded{Outcome memory.UnitOutcome} | UnitRunHeld{Who string, Why string, SinceMs int64, Next string} | UnitRunWorking{Handle string}
 
 // UnitRunOutput is a unit run's status and its recorded steps, one line each.
 type UnitRunOutput {
 	Run    string,
 	Status UnitRunStatus,
+	Steps  []string,
+}
+
+// PlanRunInput names a plan file by its path, and the session its end wakes (empty: the caller's).
+type PlanRunInput {
+	Plan    string,
+	Session json.Optional[string],
+}
+
+// PlanStatusInput names a plan.
+type PlanStatusInput {
+	Plan string,
+}
+
+// PlanRunStatus is where a plan stands: ended, with the units that landed, the units stuck (and a red base, its own unit) and the units left waiting on them; held down by the owner before its loop's next act; or working, with the handle whose settling wakes the caller at its end.
+type PlanRunStatus = PlanRunEnded{Landed []string, Stuck []string, Waiting []string} | PlanRunHeld{Who string, Why string, SinceMs int64, Next string} | PlanRunWorking{Handle string}
+
+// PlanRunOutput is a plan's status and its event list, one line each.
+type PlanRunOutput {
+	Plan   string,
+	Status PlanRunStatus,
 	Steps  []string,
 }
 

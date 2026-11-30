@@ -1,0 +1,207 @@
+// Admission is the bounded mailbox's design (compiler/nativert/actor.c,
+// reserve and release_slot, NB-5A r5): a send to a full mailbox parks,
+// and the parked senders are served first come, first served. A sender
+// that is waiting gets the next free slot before a sender that arrives
+// later. The Go route serves its waiting Pushes in the order they began
+// (runtime/v1 mailbox.go).
+//
+// The protocol, one atomic step per line:
+//   - A sender first looks at the waiter count (its arrival). When nobody
+//     waits, it takes a free slot by compare-and-swap on the slot count.
+//     When somebody waits, or the swap finds no free slot, it takes the
+//     lock. Under the lock it takes a free slot only when the queue is
+//     empty; otherwise it joins the queue's tail and parks.
+//   - The runner frees a slot at each take. When nobody waits, it lowers
+//     the count, then looks once more: a sender that joined meanwhile is
+//     given the slot under the lock. When somebody waits, the runner hands
+//     the slot to the queue's head under the lock, and the count stays.
+//     A slot handed over is never free, so a later sender's swap cannot
+//     take it.
+//
+// Scope: capacity 1, three senders of one message each, one runner.
+//
+// Laws (machine Admission):
+//   - FirstComeFirstServed (always): no sender is admitted while a sender
+//     that began waiting before it arrived is still waiting.
+//   - AllAdmitted (leadsto): every sender is admitted and its message
+//     taken; no hand-over is lost.
+//   - WithinCapacity (always): no more slots are held than the capacity.
+// The fault: Barging, whose fast path does not look at the waiter count
+// (the r4 runtime's): a new sender takes the slot the runner freed while
+// an older one waits (Breaks).
+
+let AdmCap = 1
+let AdmSenders = 3
+
+// A sender's steps.
+let ALook = 0
+let ACas = 1
+let ALock = 2
+let AWait = 3
+let ALink = 4
+let ADone = 5
+
+// The runner's steps.
+let RTake = 0
+let RLookWaiters = 1
+let RRecheck = 2
+let RHand = 3
+let RDec = 4
+
+type ASnd = A1{} | A2{} | A3{}
+type ASig = ASend{S ASnd} | ARun{}
+
+type Adm {
+	Pc      []int,
+	LookAt  []int,
+	EnqAt   []int,
+	Clock   int,
+	Count   int,
+	Queue   []int,
+	Queued  int,
+	Taken   int,
+	Rpc     int,
+	Unfair  bool,
+	Over    bool,
+}
+
+func admFirst() Adm {
+	Adm{
+		Pc: []int{ALook, ALook, ALook}, LookAt: []int{-1, -1, -1}, EnqAt: []int{-1, -1, -1},
+		Clock: 0, Count: 0, Queue: []int{}, Queued: 0, Taken: 0, Rpc: RTake, Unfair: false, Over: false,
+	}
+}
+
+func asx(s ASnd) int {
+	match s {
+	case A1:
+		0
+	case A2:
+		1
+	case A3:
+		2
+	}
+}
+
+// admitted marks sender i admitted: unfair when a sender that joined the
+// queue before i arrived still waits in it.
+func admitted(w Adm, i int) Adm {
+	let mut unfair = w.Unfair
+	for j in w.Queue {
+		if j != i && w.EnqAt[j] < w.LookAt[i] {
+			unfair = true
+		}
+	}
+	Adm{..w, Pc: setI(w.Pc, i, ALink), Unfair: unfair, Over: w.Over || w.Count > AdmCap}
+}
+
+func admSend(barging bool, w Adm, i int) Option[Adm] {
+	let pc = w.Pc[i]
+	if pc == ALook {
+		let w1 = Adm{..w, LookAt: setI(w.LookAt, i, w.Clock), Clock: w.Clock + 1}
+		if barging || len(w.Queue) == 0 {
+			return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ACas)}}
+		}
+		return Some[Adm]{Value: Adm{..w1, Pc: setI(w.Pc, i, ALock)}}
+	}
+	if pc == ACas {
+		if w.Count < AdmCap {
+			return Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
+		}
+		return Some[Adm]{Value: Adm{..w, Pc: setI(w.Pc, i, ALock)}}
+	}
+	if pc == ALock {
+		if len(w.Queue) == 0 && w.Count < AdmCap {
+			return Some[Adm]{Value: admitted(Adm{..w, Count: w.Count + 1}, i)}
+		}
+		return Some[Adm]{Value: Adm{..w, Queue: w.Queue.Append(i), EnqAt: setI(w.EnqAt, i, w.Clock), Clock: w.Clock + 1, Pc: setI(w.Pc, i, AWait)}}
+	}
+	if pc == ALink {
+		return Some[Adm]{Value: Adm{..w, Queued: w.Queued + 1, Pc: setI(w.Pc, i, ADone)}}
+	}
+	None
+}
+
+// grant hands the slot to the queue's head.
+func grant(w Adm) Adm {
+	let h = w.Queue[0]
+	admitted(Adm{..w, Queue: rest(w.Queue)}, h)
+}
+
+func admRun(w Adm) Option[Adm] {
+	if w.Rpc == RTake {
+		if w.Queued == 0 {
+			return None
+		}
+		return Some[Adm]{Value: Adm{..w, Queued: w.Queued - 1, Taken: w.Taken + 1, Rpc: RLookWaiters}}
+	}
+	if w.Rpc == RLookWaiters {
+		if len(w.Queue) == 0 {
+			return Some[Adm]{Value: Adm{..w, Rpc: RDec}}
+		}
+		return Some[Adm]{Value: Adm{..w, Rpc: RHand}}
+	}
+	if w.Rpc == RDec {
+		// A sender may join the queue between the look and this store.
+		return Some[Adm]{Value: Adm{..w, Count: w.Count - 1, Rpc: RRecheck}}
+	}
+	if w.Rpc == RRecheck {
+		if len(w.Queue) > 0 && w.Count < AdmCap {
+			return Some[Adm]{Value: Adm{..grant(Adm{..w, Count: w.Count + 1}), Rpc: RTake}}
+		}
+		return Some[Adm]{Value: Adm{..w, Rpc: RTake}}
+	}
+	// RHand: under the lock the queue is not empty (only the runner takes
+	// from it here; in actor.c a stopped sender also leaves it, and a hand
+	// that finds it empty lowers the count instead).
+	Some[Adm]{Value: Adm{..grant(w), Rpc: RTake}}
+}
+
+func admNext(barging bool, w Adm, e ASig) Option[Adm] {
+	match e {
+	case ASend as x:
+		admSend(barging, w, asx(x.S))
+	case ARun:
+		admRun(w)
+	}
+}
+
+func admStep(barging bool, w Adm, e ASig) Decision[Adm, string] {
+	match admNext(barging, w, e) {
+	case Some as s:
+		Enter{s.Value}
+	case None:
+		Ignore
+	}
+}
+
+func admission(w Adm, e ASig) Decision[Adm, string] { admStep(false, w, e) }
+func barging(w Adm, e ASig) Decision[Adm, string]   { admStep(true, w, e) }
+
+func fair(w Adm) bool           { !w.Unfair }
+func unfair(w Adm) bool         { w.Unfair }
+func withinCapacity(w Adm) bool { !w.Over }
+func allTaken(w Adm) bool       { w.Taken == AdmSenders }
+
+// started holds in every state: AllAdmitted is that every run takes all.
+func started(w Adm) bool { w.Clock >= 0 }
+
+type Admission machine[Adm, ASig] {
+	initial: admFirst(),
+	step:    admission,
+	fair weak ASend,
+	fair weak ARun,
+
+	law FirstComeFirstServed always fair,
+	law AllAdmitted leadsto started allTaken,
+	law WithinCapacity always withinCapacity,
+}
+
+type Barging machine[Adm, ASig] {
+	initial: admFirst(),
+	step:    barging,
+	fair weak ASend,
+	fair weak ARun,
+
+	law Breaks sometimes unfair,
+}
