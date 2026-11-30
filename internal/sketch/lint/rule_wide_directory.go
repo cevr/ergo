@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 )
 
 // wideDirectory (layout, advisory): a directory whose immediate checked
@@ -68,9 +67,9 @@ func checkWideDirectory(p *Pass) {
 		return
 	}
 	for _, d := range found[g.fileOf(p)] {
-		preview := strings.Join(d.Members, ", ")
+		preview := listed(d.Members, ", ")
 		if len(d.Members) > 5 {
-			preview = fmt.Sprintf("%s, and %d more", strings.Join(d.Members[:5], ", "), len(d.Members)-5)
+			preview = fmt.Sprintf("%s, and %d more", listed(d.Members[:5], ", "), len(d.Members)-5)
 		}
 		p.found = append(p.found, Finding{
 			File:    p.rel,

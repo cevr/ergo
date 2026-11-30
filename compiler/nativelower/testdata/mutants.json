@@ -35,7 +35,7 @@
       "name": "nativelower-record-field-order",
       "origin": "nativelower",
       "file": "compiler/nativeplan/plan.ergo",
-      "decl": "fieldWord",
+      "decl": "FieldWord",
       "from": "\t\tn = n + try SlotWords(p, p.Types[t].Fields[i].Type)\n",
       "to": "\t\tn = n + 0\n",
       "rule": "A field's word is the words of the fields before it.",
@@ -55,7 +55,7 @@
       "name": "nativelower-write-pointer",
       "origin": "nativelower",
       "file": "compiler/nativelower/lower.ergo",
-      "decl": "Executable",
+      "decl": "executableOf",
       "from": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, rax)\n",
       "to": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, objfmt.X64Rdx)\n",
       "rule": "The string entry writes Main's bytes: pointer in RSI, length in RDX, to ergo_write.",
@@ -85,7 +85,7 @@
       "name": "nativelower-union-words-not-max",
       "origin": "nativelower r2",
       "file": "compiler/nativeplan/plan.ergo",
-      "decl": "slotWords",
+      "decl": "SlotWords",
       "from": "\t\treturn 1 + most\n",
       "to": "\t\treturn 2\n",
       "rule": "A flat union's slot holds its tag and the largest variant's payload words.",
@@ -125,7 +125,7 @@
       "name": "native-switch-default-first",
       "origin": "nativelower r2",
       "file": "compiler/native/native.ergo",
-      "decl": "stmt",
+      "decl": "statement",
       "from": "\t\ttry stmtList(st, if hasDef { defStmts } else { fallback })\n",
       "to": "\t\ttry stmtList(st, fallback)\n",
       "rule": "A switch none of whose cases match runs its default arm (a match's `case _`), not the fallback defect.",
@@ -145,7 +145,7 @@
       "name": "nativelower-link-drops-runtime",
       "origin": "nativelower link",
       "file": "compiler/nativelower/lower.ergo",
-      "decl": "LinkDev",
+      "decl": "LinkProgram",
       "from": "\tfor r in rt {\n\t\tobjs = objs.Append(r)\n\t}\n",
       "to": "",
       "rule": "The dev-tier link takes compiler/nativert's objects: ergo_write resolves to compiler/nativert's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
@@ -313,7 +313,7 @@
       "name": "nativert-stdout-unbuffered",
       "origin": "nativert io",
       "file": "compiler/nativert/ergo_io.c",
-      "decl": "ergo_io_print",
+      "decl": "",
       "from": "    if (out.direct) {\n",
       "to": "    if (true) {\n",
       "rule": "Standard output not on a terminal reaches the host in no more writes than runtime/v1's 4096-byte buffer makes: the leak check's executable exits 4 (WriteStatus). Killed by hand on extern0 (status 4). Written unjudged in the backend crunch (2026-11-29).",
@@ -341,6 +341,60 @@
       "from": "\t\tif r.Function != \"\" {\n",
       "to": "\t\tif false {\n",
       "rule": "An extern a row implements by an Ergo function is refused by name, never linked as a symbol (extern-row). Written unjudged in the backend crunch (2026-11-29).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-scope-role-ignored",
+      "origin": "nativelower env",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "unitOf",
+      "from": "\t\trecords = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: \"\", Exported: false, Fields: []native.FieldDecl{}})\n",
+      "to": "",
+      "rule": "The head's scope role declares the frame scope's type, so an environment that carries the owning with's scope field lowers (env-held-forms: use lowers). Written in the backend crunch (2026-11-29); killed by hand, the judging run is owed.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-frames-not-reported",
+      "origin": "nativelower obs",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "exitDefect",
+      "from": "\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, FramesSym))\n",
+      "to": "",
+      "rule": "A defect's report lists its frames after its first line (ergo_frames_report from the routine's frame), so the native frames name the Go route's (DefectFramesAgreeWithGoRoute). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-inline-site-dropped",
+      "origin": "nativelower obs",
+      "file": "compiler/nativelower/inline.ergo",
+      "decl": "inlineCalls",
+      "from": "File: inlinedFile(files, place, line, cp), Col: cp.Col})",
+      "to": "File: place.File, Col: cp.Col})",
+      "rule": "An op nativelower inlines is in a file named with the call's inline site, so the inlined call is a frame of the report as on the Go route (DefectFramesAgreeWithGoRoute, inlined). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-captureless-env-read",
+      "origin": "nativelower survey",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "escOp",
+      "from": "\t\tif x.Env >= 0 {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
+      "to": "\t\tif true {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
+      "rule": "A closure with no environment (Env -1) is no escape: the escape check reads no slot for it (the survey's crash on examples/csvreport and qualify). Written in round 7 (2026-11-29); red before the fix, green after (measured).",
+      "killers": ["compiler/nativelower:EscapedTakesACapturelessClosure"]
+    },
+    {
+      "name": "nativelower-instance-types-unsubstituted",
+      "origin": "nativelower form 3",
+      "file": "compiler/nativelower/generic.ergo",
+      "decl": "instanceMethods",
+      "from": "let sub = func(t string) string { substituted(t, names, args) }",
+      "to": "let sub = func(t string) string { t }",
+      "rule": "A generic method's instance is its IR with each type text's type parameters replaced by the instance's arguments: option__Option[int].of0 builds an option__Option[int], never the generic's option__Option[T] (the generic kind of the oracle is refused). Killed by hand (2026-11-30): gen1 and gen2 refused 'type option__Option[T]'.",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]

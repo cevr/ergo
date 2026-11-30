@@ -1,0 +1,268 @@
+import compiler/objfmt/debug
+import profile
+import strconv
+import strings
+
+// Recorder makes the program a path names and runs it under the counter
+// tree and the instruction sampler (std profile): the recorder half of
+// ergo record, which package native binds on this host.
+type Recorder {
+	// Record runs the program at path with args: path is an executable
+	// (any route's: what is lost without Ergo's tables is named in the
+	// warnings), or a package or module the native route builds.
+	Record(path string, args []string) Recorded fails Refused,
+
+	// RunsAreWhole: a run the recorder answers has whole samples, one
+	// weight and one chain led by its leaf for each.
+	law RunsAreWhole(path string, args []string) { runsAreWhole(path, args) },
+}
+
+// Recorded is one run a Recorder made: the executable it ran, the route
+// that built it ("native", or "binary" for an executable it was given),
+// the executable's bytes (its symbol, line and .ergo_obs tables), the
+// run, and what the route could not give.
+type Recorded { Exe string, Route string, Image []byte, Run profile.Run, Warnings []string }
+
+func runsAreWhole(path string, args []string) bool needs Recorder {
+	let r = Recorder.Record(path, args) catch {
+	case Refused:
+		return true
+	}
+	profile.Whole(r.Run)
+}
+
+// Profile is a recording's measurement, as its segments hold it: the run
+// (its executable, route, exit status and the counter tree's counts), the
+// functions its samples resolved to, the samples, and the program's
+// regions.
+type Profile {
+	Exe          string,
+	Route        string,
+	Status       int,
+	Instructions uint64,
+	CacheMisses  uint64,
+	Lost         uint64,
+	Throttled    uint64,
+	Funcs        []Fn,
+	Samples      []Sample,
+	Regions      []Region,
+}
+
+// Fn is a function samples resolved to: its symbol, its definition id
+// (its symbol when the image has no .ergo_obs row for it), and its
+// position's file and line (line 0 when the image has no line table).
+type Fn { Symbol string, Def string, File string, Line int }
+
+// Sample is one sample: its weight in instructions and its call chain,
+// leaf first.
+type Sample { Weight uint64, Chain []Loc }
+
+// Loc is one address of a chain: the address, the index of its function
+// in Funcs (-1 when no symbol holds it) and the line the line table gives
+// it (0 when none).
+type Loc { Pc uint64, Fn int, Line int }
+
+// Region is one region the program measured (profile.Region): its name,
+// its parent's index (-1 for an outermost one) and its counts.
+type Region { Name string, Parent int, Instructions uint64, CacheMisses uint64 }
+
+let noFn = -1
+
+// ResolveRun is the profile of a run of the executable image: each sample's
+// chain resolved to functions by the image's symbol table (its symbols
+// alone when its other tables are in forms debug does not read), to definition
+// ids by its .ergo_obs and to lines by its line table. A return address
+// (every address of a chain after its leaf) is resolved at the call
+// before it, one byte back.
+func ResolveRun(r Recorded) Profile {
+	let img = debug.ReadImage(r.Image) catch {
+	case debug.BadTable:
+		debug.ReadSymbols(r.Image) catch {
+		case debug.BadTable:
+			return unresolved(r)
+		}
+	}
+	let order = byAddress(img)
+	let mut funcs = []Fn{}
+	let mut index = Map[string, int]{}
+	let mut samples = []Sample{}
+	let mut at = 0
+	for i, leaf in r.Run.Ips {
+		let n = int(r.Run.ChainLens[i])
+		let mut chain = []Loc{}
+		for k in 0..n {
+			let pc = r.Run.Chains[at+k]
+			let probe = if k == 0 { pc } else { pc - uint64(1) }
+			let j = holding(img, order, probe)
+			if j < 0 {
+				chain = chain.Append(Loc{Pc: pc, Fn: noFn, Line: 0})
+				continue
+			}
+			let name = img.FuncName[j]
+			let f = match index.Get(name) {
+			case Some[int] as found:
+				found.Value
+			case None:
+				let (d, ok) = debug.DefOf(img.Obs, name)
+				let def = if ok { img.Obs.DefId[int(d)] } else { name }
+				let (file, line) = if ok { (img.Obs.DefFile[int(d)], int(img.Obs.DefLine[int(d)])) } else { ("", 0) }
+				funcs = funcs.Append(Fn{Symbol: name, Def: def, File: file, Line: line})
+				index[name] = funcs.Len() - 1
+				funcs.Len() - 1
+			}
+			let (row, has) = debug.RowAt(img.Lines, probe)
+			let line = if has { int(img.Lines.Line[row]) } else { 0 }
+			if has && funcs[f].File == "" {
+				funcs[f] = Fn{..funcs[f], File: img.Lines.File[row]}
+			}
+			chain = chain.Append(Loc{Pc: pc, Fn: f, Line: line})
+		}
+		if chain.Len() == 0 {
+			chain = chain.Append(Loc{Pc: leaf, Fn: noFn, Line: 0})
+		}
+		samples = samples.Append(Sample{Weight: r.Run.Weights[i], Chain: chain})
+		at = at + n
+	}
+	Profile{..unresolved(r), Funcs: funcs, Samples: samples}
+}
+
+func unresolved(r Recorded) Profile {
+	Profile{
+		Exe:          r.Exe,
+		Route:        r.Route,
+		Status:       r.Run.Status,
+		Instructions: r.Run.Instructions,
+		CacheMisses:  r.Run.CacheMisses,
+		Lost:         r.Run.Lost,
+		Throttled:    r.Run.Throttled,
+		Funcs:        []Fn{},
+		Samples:      []Sample{},
+		Regions:      RegionsOf(r.Run.Regions),
+	}
+}
+
+// byAddress is the image's functions with a size, by address.
+func byAddress(img debug.Image) []int {
+	let mut idx = []int{}
+	for i in 0..img.FuncAddr.Len() {
+		if img.FuncSize[i] > uint64(0) {
+			idx = idx.Append(i)
+		}
+	}
+	sortInts(idx, func(a int, b int) bool { img.FuncAddr[a] < img.FuncAddr[b] })
+}
+
+// holding is the function of order whose range holds pc, or -1.
+func holding(img debug.Image, order []int, pc uint64) int {
+	let mut lo = 0
+	let mut hi = order.Len()
+	for lo < hi {
+		let mid = (lo + hi) / 2
+		if img.FuncAddr[order[mid]] <= pc {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	if lo == 0 {
+		return -1
+	}
+	let j = order[lo-1]
+	if pc < img.FuncAddr[j]+img.FuncSize[j] { j } else { -1 }
+}
+
+// sortInts is xs ordered by less, stably.
+func sortInts(xs []int, less func(a int, b int) bool) []int {
+	let mut out = xs
+	for i in 1..out.Len() {
+		let mut j = i
+		for j > 0 && less(out[j], out[j-1]) {
+			let t = out[j]
+			out[j] = out[j-1]
+			out[j-1] = t
+			j = j - 1
+		}
+	}
+	out
+}
+
+// RegionsOf reads the regions file text profile.Text writes: each record
+// with its counts at its ends made the region's counts. A text that is
+// not of that form has no regions.
+func RegionsOf(text string) []Region {
+	let mut out = []Region{}
+	let parts = strings.Split(text, "{\"seq\":")
+	for p in parts.Slice(1, parts.Len()) {
+		let name = quotedAfter(p, "\"cell\":")
+		let parent = numAfter(p, "\"parent\":")
+		let (bi, bm) = pairAfter(p, "\"begin\":[")
+		let (ei, em) = pairAfter(p, "\"end\":[")
+		out = out.Append(Region{Name: name, Parent: parent, Instructions: diff(bi, ei), CacheMisses: diff(bm, em)})
+	}
+	out
+}
+
+func diff(a uint64, b uint64) uint64 { if b >= a { b - a } else { uint64(0) } }
+
+func quotedAfter(s string, key string) string {
+	let i = strings.Index(s, key)
+	if i < 0 {
+		return ""
+	}
+	let rest = s.Slice(i+key.Len(), s.Len())
+	let mut j = 1
+	for j < rest.Len() && rest[j] != byte('"') {
+		j = j + (if rest[j] == byte('\\') { 2 } else { 1 })
+	}
+	if j >= rest.Len() {
+		return ""
+	}
+	strconv.Unquote(rest.Slice(0, j+1)) catch {
+	case strconv.Malformed:
+		""
+	}
+}
+
+func numAfter(s string, key string) int {
+	let i = strings.Index(s, key)
+	if i < 0 {
+		return -1
+	}
+	let rest = s.Slice(i+key.Len(), s.Len())
+	let mut j = 0
+	for j < rest.Len() && (rest[j] == byte('-') || (rest[j] >= byte('0') && rest[j] <= byte('9'))) {
+		j = j + 1
+	}
+	strconv.Atoi(rest.Slice(0, j)) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		-1
+	}
+}
+
+func pairAfter(s string, key string) (uint64, uint64) {
+	let a = numAfter(s, key)
+	let i = strings.Index(s, key)
+	let b = if i < 0 { -1 } else { numAfter(s.Slice(i+key.Len(), s.Len()), ",") }
+	(uint64(if a < 0 { 0 } else { a }), uint64(if b < 0 { 0 } else { b }))
+}
+
+// RegionsReadBack: regions profile.Text writes read back with their
+// names, parents and counts.
+law RegionsReadBack(names []string, counts []uint16) {
+	let mut spans = []profile.Span{}
+	for i, n in names {
+		let c = uint64(if i < counts.Len() { int(counts[i]) } else { i })
+		spans = spans.Append(profile.Span{Name: n, Parent: i - 1, Begin: profile.Reading{Instructions: uint64(i), CacheMisses: uint64(0)}, End: profile.Reading{Instructions: uint64(i) + c, CacheMisses: c}})
+	}
+	let got = RegionsOf(profile.Text(spans))
+	if got.Len() != names.Len() {
+		return false
+	}
+	for i, r in got {
+		let s = spans[i]
+		if r.Name != s.Name || r.Parent != s.Parent || r.Instructions != s.End.Instructions-s.Begin.Instructions || r.CacheMisses != s.End.CacheMisses {
+			return false
+		}
+	}
+	true
+}

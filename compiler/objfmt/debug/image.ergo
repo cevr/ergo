@@ -74,7 +74,15 @@ func secBytes(data []byte, s elfSec) []byte {
 
 // ReadImage reads the tables of an ELF64 file: an executable the in-process
 // link or ld wrote, or an object (whose addresses are then unrelocated).
-func ReadImage(data []byte) Image fails BadTable {
+func ReadImage(data []byte) Image fails BadTable { try readImage(data, true) }
+
+// ReadSymbols reads only the function symbols and build id of an ELF64
+// file, its other tables left empty: the image of an executable another
+// toolchain linked, whose line and frame tables are in forms ReadImage
+// does not read (a Go binary's compressed DWARF 4).
+func ReadSymbols(data []byte) Image fails BadTable { try readImage(data, false) }
+
+func readImage(data []byte, tables bool) Image fails BadTable {
 	if data.Len() < 64 || data[0] != byte(0x7f) || data[1] != byte('E') || data[2] != byte('L') || data[3] != byte('F') {
 		return bad("image", "not an ELF file", 0)
 	}
@@ -101,6 +109,8 @@ func ReadImage(data []byte) Image fails BadTable {
 				img.FuncAddr = img.FuncAddr.Append(value)
 				img.FuncSize = img.FuncSize.Append(size)
 			}
+		} else if !tables && s.name != ".note.gnu.build-id" {
+			continue
 		} else if s.name == ".debug_line" {
 			img.Lines = try DecodeLines(secBytes(data, s))
 		} else if s.name == ".eh_frame" {
@@ -118,6 +128,25 @@ func ReadImage(data []byte) Image fails BadTable {
 				img.BuildIdAt = c.at
 				img.BuildId = try bytesAt(&c, descsz)
 			}
+		}
+	}
+	if img.FuncName.Len() > 0 {
+		return img
+	}
+	// No symbol table (a stripped executable): a Go binary's own function
+	// table names its functions.
+	let mut text = uint64(0)
+	for s in secs {
+		if s.name == ".text" {
+			text = s.addr
+		}
+	}
+	for s in secs {
+		if s.name == ".gopclntab" {
+			let (name, addr, size) = try goFuncs(secBytes(data, s), text)
+			img.FuncName = name
+			img.FuncAddr = addr
+			img.FuncSize = size
 		}
 	}
 	img

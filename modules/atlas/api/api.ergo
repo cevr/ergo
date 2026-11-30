@@ -97,8 +97,14 @@ type Api {
 	// NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound.
 	NoticeAck(input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed,
 
-	// UnitRun runs the unit its brief names (a path): from the step its ledger records, through its workspace, its implementor's rounds, its checks and its verifier (a model of another maker), to its hand-back, stopping before a step while the owner holds atlas down and at the brief's spend bound. A thread runs on its scripted provider, or live on its family's gateway when it names no script.
+	// UnitRun asks for the unit its brief names (a path) and returns at once, having run no turn: atlas's worker runs it from the step its ledger records, through its workspace, its implementor's rounds, its checks and its verifier (a model of another maker), to its hand-back, stopping before a step while the owner holds atlas down and at the brief's spend bound, and settles the returned handle at its end, which wakes the caller's session. A thread runs on its scripted provider, or live on its family's gateway when it names no script.
 	UnitRun(input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// PlanRun asks for the plan a file names and returns at once, having run no act: atlas's worker runs the orchestrator loop over its units (a DAG by their requirements, at most its Max at once and its family caps, each in its own workspace), lands each ready unit through one lander at a time (merged in a batch, its affected checks and the end-to-end checks run, fast-forward only, a red base its own unit), gives a unit that did not land its next round with the findings (twice at most, then stuck), stops starting units at the plan's spend bound, and settles the returned handle when the plan ends.
+	PlanRun(input PlanRunInput) PlanRunOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// PlanStatus reads where a plan stands and its event list, from the ledger.
+	PlanStatus(input PlanStatusInput) PlanRunOutput fails memory.InvalidInput | memory.StoreFailed,
 
 	// Login stores a provider family's key in atlas's credential store, as the caller (only the owner): from a key file, or imported read-only from OpenCode's own credential for the family. No reply, line or log holds the key; a daemon uses it from its next start.
 	Login(input LoginInput) LoginOutput fails memory.InvalidInput | memory.StoreFailed,
@@ -294,7 +300,7 @@ type Api {
 		case _:
 			return false
 		}
-		let ran = UnitRun(UnitRunInput{Brief: "/nonexistent/brief.json"}) catch {
+		let ran = UnitRun(UnitRunInput{Brief: "/nonexistent/brief.json", Session: json.Absent}) catch {
 		case memory.InvalidInput:
 			UnitRunOutput{Run: "refused", Status: UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}, Steps: []string{}}
 		case memory.StoreFailed:

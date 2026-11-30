@@ -38,6 +38,7 @@ import (
 //go:embed v1/path.go v1/numbers.go v1/goerror.go v1/goreads.go v1/goarg.go v1/gocall.go v1/gocallback.go
 //go:embed v1/view.go v1/guard.go v1/guard_unix.go v1/guard_other.go v1/cguard.go v1/cguard_unix.go v1/cguard_other.go
 //go:embed v1/digest/digest.go v1/digest/keyed.go v1/csv/csv.go v1/rand/rand.go v1/gofmt/gofmt.go v1/hostwalk/hostwalk.go
+//go:embed v1/profile/profile.go v1/profile/profile_linux.go v1/profile/profile_other.go
 //go:embed v1/hostfs/hostfs.go v1/hostfs/getfsstat_darwin.go v1/hostfs/getfsstat_other.go v1/hostfs/statfs_linux.go v1/hostfs/statfs_darwin.go
 //go:embed v1/exec/exec.go v1/exec/exec_confine.go v1/exec/exec_exit_kqueue.go v1/exec/exec_exit_linux.go v1/exec/exec_pty.go v1/exec/exec_pty_bsd_other.go v1/exec/exec_pty_darwin.go v1/exec/exec_pty_kqueue.go v1/exec/exec_pty_linux.go v1/exec/exec_pty_mem.go v1/exec/exec_pty_other.go v1/exec/exec_pty_unix.go v1/exec/exec_start.go v1/exec/exec_sandbox_linux.go v1/exec/exec_sandbox_other.go
 //go:embed explore/explore.go explore/live.go
@@ -132,6 +133,11 @@ var packages = sync.OnceValue(func() map[string]pkg {
 		},
 		"runtime/v1/rand": {
 			files: []string{"rand.go"},
+		},
+		// perf_event_open: std profile's counter tree and sampler.
+		"runtime/v1/profile": {
+			files:   []string{"profile.go", "profile_linux.go", "profile_other.go"},
+			imports: []string{"runtime/rt"},
 		},
 		// Go's net: std net's sockets and memory pipe, and the Listener std
 		// http serves.

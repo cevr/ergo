@@ -19,7 +19,9 @@ type IRSource { Path string, Text string, Rows []nativert.Row }
 // head's struct, interface and alias types; and, when the head states the
 // task's role, the task's type (a record of no words the native route
 // passes as nil) and its poll, a function of no work: a native program
-// runs one task that nothing interrupts yet (NB-5's scheduler polls).
+// runs one task that nothing interrupts yet (NB-5's scheduler polls);
+// and, when it states the scope field's role, the frame scope's type, a
+// record the native route does not look into.
 func UnitOfIR(src IRSource) (native.Unit, ir.Head) fails nativeplan.NotLowered {
 	try unitOf(src, true)
 }
@@ -44,18 +46,29 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		records = records.Append(native.RecordDecl{Name: elem, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
+	match pre.Scope {
+	case option.Some[ir.HeadScope] as sc:
+		if !strings.HasPrefix(sc.Value.Type, "*") {
+			return nativeplan.Refuse("ir", "scope", "the scope field's type \(sc.Value.Type) is not a pointer")
+		}
+		// The runtime's frame scope, opaque here: the field is one word, nil
+		// until an owning with sets it, which is ergo.Scope's form.
+		records = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
+	case option.None:
+	}
 	let (whole, head) = ir.ReadProgram(src.Text, extra, extraSigs) catch {
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
+	let (instanced, instanceSigs) = instanceMethods(head, whole)
 	let file = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
-		if reach { Reached(whole, e.Value.Func) } else { whole }
+		if reach { Reached(instanced, e.Value.Func) } else { instanced }
 	case option.None:
-		whole
+		instanced
 	}
 	let mut sigOf = Map[string, native.Sig]{}
-	for f in head.Funcs.Concat(extraSigs) {
+	for f in head.Funcs.Concat(extraSigs).Concat(instanceSigs) {
 		sigOf = sigOf.Put(f.Name, native.Sig{Params: ir.Formals(f), Results: f.Results})
 	}
 	let mut sigs = []native.Sig{}
@@ -95,9 +108,17 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 			aliases = aliases.Append(native.AliasDecl{Name: t.Name, Of: t.Of})
 		}
 	}
+	records = records.Concat(instanceRecords(head, file))
 	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
 	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases}
-	(u, head)
+	if !reach {
+		return (u, head)
+	}
+	// Only what the entry reaches must lower: a record or an interface method
+	// of the program that does not is left out, and a reached function that
+	// names it is refused by it.
+	let (v, _) = native.Lowerable(u)
+	(v, head)
 }
 
 // OpsOfIR are the ops each function of the IR file src lowers to, after
@@ -280,7 +301,7 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails nativeplan.NotLowered {
 	case nativeobj.Malformed as m:
 		return nativeplan.Refuse("ir", "malformed", m.Why)
 	}
-	let lowerable = native.Lowerable(u)
+	let (lowerable, _) = native.Lowerable(u)
 	let n = u.IR.Funcs.Len()
 	let nameOf = func(fi int) string { u.IR.Strs[int(u.IR.Funcs[fi].Name)] }
 	for fi in 0..n {
@@ -289,6 +310,8 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails nativeplan.NotLowered {
 			out[fi] = nameOf(fi) + ": extern " + why + " is not in the runtime's table"
 		}
 	}
+	refuseCallers(u.IR, &out)
+	refuseRounds(u, &out)
 	for {
 		let mut keep = []int{}
 		let mut funcs = []ir.Func{}
@@ -303,14 +326,18 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails nativeplan.NotLowered {
 		let res = lowerEach(native.Unit{..lowerable, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs}, src.Rows) catch {
 		case nativeplan.NotLowered as r:
 			let colon = strings.Index(r.Why, ": ")
+			// The refusal names its function first, or (Escaped) as "in NAME: ".
+			let from = if strings.HasPrefix(r.Why, "in ") { 3 } else { 0 }
 			let mut blamed = -1
 			for fi in keep {
-				if colon > 0 && nameOf(fi) == r.Why[0:colon] {
+				if colon > from && nameOf(fi) == r.Why[from:colon] {
 					blamed = fi
 				}
 			}
 			if blamed >= 0 {
 				out[blamed] = r.Why
+				refuseCallers(u.IR, &out)
+				refuseRounds(u, &out)
 				continue
 			}
 			for fi in keep {
@@ -329,6 +356,87 @@ func RefusalsOfIR(src IRSource) []FuncRefusal fails nativeplan.NotLowered {
 		rs = rs.Append(FuncRefusal{Func: nameOf(fi), File: if at < u.IR.Files.Len() { u.IR.Files[at] } else { "" }, Why: out[fi]})
 	}
 	rs
+}
+
+// refuseRounds judges the functions out leaves against each other
+// (native.Refusals of the unit of them), every refusal of a round at
+// once, until a round refuses none: a call of a function refused in a
+// round is refused in the next. The package is then lowered for what only
+// the whole package shows.
+func refuseRounds(u native.Unit, out mut []string) {
+	let n = u.IR.Funcs.Len()
+	for {
+		let mut keep = []int{}
+		let mut funcs = []ir.Func{}
+		let mut sigs = []native.Sig{}
+		for fi in 0..n {
+			if (*out)[fi] == "" {
+				keep = keep.Append(fi)
+				funcs = funcs.Append(u.IR.Funcs[fi])
+				sigs = sigs.Append(u.Sigs[fi])
+			}
+		}
+		let rs = native.Refusals(native.Unit{..u, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs}) catch {
+		case nativeobj.Malformed:
+			break
+		}
+		let mut changed = false
+		for k, fi in keep {
+			if rs[k] != "" {
+				(*out)[fi] = rs[k]
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+}
+
+// refuseCallers refuses, to a fixpoint, each function of file that calls
+// (a "call" by name) a function out refuses: "call of NAME, which does
+// not lower". It is the package lowering's own refusal of such a call,
+// found from the IR's calls before the package is lowered, so
+// RefusalsOfIR lowers the package once per refusal the IR does not show
+// rather than once per caller of one.
+func refuseCallers(file ir.File, out mut []string) {
+	let mut index = Map[string, int]{}
+	for fi, f in file.Funcs {
+		index[file.Strs[int(f.Name)]] = fi
+	}
+	let mut callees = [][]int{}
+	for f in file.Funcs {
+		let b = f.Body
+		let mut cs = []int{}
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name != "call" {
+				continue
+			}
+			match index.Get(file.Strs[int(b.Extra[int(b.B[at])])]) {
+			case option.Some[int] as g:
+				cs = cs.Append(g.Value)
+			case option.None:
+			}
+		}
+		callees = callees.Append(cs)
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for fi in 0..file.Funcs.Len() {
+			if (*out)[fi] != "" {
+				continue
+			}
+			for g in callees[fi] {
+				if (*out)[g] != "" {
+					let name = file.Strs[int(file.Funcs[fi].Name)]
+					(*out)[fi] = name + ": call of " + file.Strs[int(file.Funcs[g].Name)] + ", which does not lower"
+					changed = true
+					break
+				}
+			}
+		}
+	}
 }
 
 // FuncRefusal is one function of an IR file, the source file it is in,

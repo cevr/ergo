@@ -223,7 +223,97 @@
       "rule": "No database closes past the bound: a node opens one for every cell it ever served (law NoWriteReachesASupersededEpoch: at most MaxOpenCells open, over six cells).",
       "anchor": {"tests": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]}, "killers": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]
     },
-    {"name":"fleet-remote-lost-is-unreachable","origin":"wf10 FLEET-REMOTE-CALL","file":"modules/fleet/remote/remote.ergo","decl":"Send","from":"return OutcomeUnknown{Cell: string(cell), Reason: l.Reason}","to":"return PeerUnreachable{Cell: string(cell), Reason: l.Reason}","rule":"A call sent and not answered is OutcomeUnknown, never PeerUnreachable: its operation may have run (models/fleet BreakAsUnreachable; law Agrees of every fleet client: PeerUnreachable only with no run).","anchor":{"tests":["examples/fleet/account/accountfleet:law:Agrees"]},"killers":["examples/fleet/account/accountfleet:law:Agrees","examples/fleet:case:remote-call"]},
+    {
+      "name": "fleet-pool-start-past-max", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active < Want(p, rs, now) && rs.Len() < p.Max {",
+      "to": "\tif active < Want(p, rs, now) {",
+      "rule": "The model's StartPastMax in code: a start is not held under Max itself, so a policy whose Min is past its Max starts a runner past Max (law DecideStaysWithinMax; the walk's policy is a valid one). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStaysWithinMax"]}, "killers": ["modules/fleet/pool:law:DecideStaysWithinMax"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-stop-unsealed", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\t\tif r.Sealed {",
+      "to": "\t\tif true {",
+      "rule": "The model's StopWhileOwning in code: the pool stops a runner it did not seal, whose cells still name it (laws DecideStopsOnlySealed, StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\t\t\tif Idle(p, l, now) {",
+      "to": "\t\t\tif true {",
+      "rule": "A runner is sealed only past the idle bound: sealing a busy one, or one just started, thrashes (laws DecideStopsOnlySealed, StoppedOwnsNothing's NoThrash; examples/fleet case pool seals n2 before its requests). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing", "examples:fleet"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
+      "to": "\tif active >= p.Min && active >= Want(p, rs, now) && rs.Len() > 0 {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (Want is never under Min, so the fault moves both bounds; laws DecideKeepsMin, PoolKeepsMin; examples/fleet case pool stops n1). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideKeepsMin"]}, "killers": ["modules/fleet/pool:law:DecideKeepsMin", "modules/fleet/pool:law:PoolKeepsMin"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-served-not-counted", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/pool/load.ergo", "decl": "Served",
+      "from": "Load{..l, Served: l.Served + 1, Cells: cells, At: now}",
+      "to": "Load{..l, Cells: cells, At: now}",
+      "rule": "The load record counts each acknowledged write: else the pool's reader cannot tell a served node's record changed (law ServedOnlyRises). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:ServedOnlyRises"]}, "killers": ["modules/fleet/pool:law:ServedOnlyRises"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-keeps-hold", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "\t\tlet dropped = Holder{..h, Seen: h.Seen.Delete(cell), Cells: h.Cells.Delete(cell)}",
+      "to": "\t\tlet dropped = h",
+      "rule": "The model's SealThenLateWrite in code: the sealer keeps its hold of the cell, so the pool stops a runner that still holds a cell (law modules/fleet/pool StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:StoppedOwnsNothing"]}, "killers": ["modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-no-record", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "\t\tif mine(h, cell, s) {",
+      "to": "\t\tif false {",
+      "rule": "The seal moves the record: else a sealed cell's record still names its live sealer, which the pool then stops while it owns the cell (law modules/fleet/pool StoppedOwnsNothing). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:StoppedOwnsNothing"]}, "killers": ["modules/fleet/pool:law:StoppedOwnsNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-owner-seal-skips-epoch", "origin": "wf10 FLEET-POOL",
+      "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
+      "from": "Inc: SealedInc, Epoch: held.Epoch}",
+      "to": "Inc: SealedInc, Epoch: held.Epoch + 1}",
+      "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten, its epoch check; examples/fleet case pool: n1 claims c4 at epoch 2). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples:fleet"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-load-before-renewal", "origin": "wf10 FLEET-POOL r3",
+      "file": "modules/fleet/pool/keep.ergo", "decl": "Keep",
+      "from": "\tlet reporter = task.Go() {\n\t\ttry Reporter(load, h.Name, h.Inc, first, every, served)\n\t\ttrue\n\t}",
+      "to": "\ttry Reporter(load, h.Name, h.Inc, first, every, served)\n\tlet reporter = task.Go() { true }",
+      "rule": "The load record on the renewal's path: a load write in front of the renewal (round 2 wrote it after each renewal, in one loop) delays the renewal past the lease, and the runner fences itself (law LoadNeverDelaysTheLease; the round-2 loop was refuted at seed 1). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:LoadNeverDelaysTheLease"]}, "killers": ["modules/fleet/pool:law:LoadNeverDelaysTheLease"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-pool-seal-under-want", "origin": "wf10 FLEET-POOL r3",
+      "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
+      "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
+      "to": "\tif active > p.Min && rs.Len() > 0 {",
+      "rule": "PoolDesign's NoFlap in code: sealing an idle runner while the busy cells still want it starts another after its stop (law NoFlap; examples/fleet case pool started n4 after n3 in 2 of 30 runs at load 38). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:NoFlap"]}, "killers": ["modules/fleet/pool:law:NoFlap"],
+      "gap": "not-run-crunch"
+    },
+    {"name":"fleet-remote-lost-is-unreachable","origin":"wf10 FLEET-REMOTE-CALL","file":"modules/fleet/remote/remote.ergo","decl":"Send","from":"return OutcomeUnknown{Cell: string(cell), Reason: l.Reason}","to":"return PeerUnreachable{Cell: string(cell), Reason: l.Reason}","rule":"A call sent and not answered is OutcomeUnknown, never PeerUnreachable: its operation may have run (models/fleet BreakAsUnreachable; law Agrees of every fleet client: PeerUnreachable only with no run).","anchor":{"tests":["examples/fleet/account/accountfleet:law:Agrees"]},"killers":["examples/fleet/account/accountfleet:law:Agrees"]},
     {"name":"fleet-remote-loopback-lost-never-runs","origin":"wf10 FLEET-REMOTE-CALL","file":"modules/fleet/remote/remote.ergo","from":"\t\tlet _ = l.handle(text)\n","to":"","rule":"Loopback's LostReply runs the call and loses its answer, the kill between the send and the reply; one that never runs it hides the case OutcomeUnknown exists for (law Agrees: OutcomeUnknown with the provider run once).","anchor":{"tests":["examples/fleet/account/accountfleet:law:Agrees"]},"killers":["examples/fleet/account/accountfleet:law:Agrees"]},
     {"name":"fleet-remote-loopback-delivers-twice","origin":"wf10 FLEET-REMOTE-CALL","file":"modules/fleet/remote/remote.ergo","from":"\t\tAnswered{Text: l.handle(text)}","to":"\t\tlet _ = l.handle(text)\n\t\tAnswered{Text: l.handle(text)}","rule":"A carry delivers its call once: a retry inside the link runs an operation the caller called once, twice (law Link.CarriesOnce under delivered; law Agrees).","anchor":{"tests":["modules/fleet/remote:law:Link.CarriesOnce"]},"killers":["modules/fleet/remote:law:Link.CarriesOnce","examples/fleet/account/accountfleet:law:Agrees"]},
     {"name":"fleet-remote-http-break-is-not-sent","origin":"wf10 FLEET-REMOTE-CALL","file":"modules/fleet/remote/remote.ergo","decl":"post","from":"return Lost{Reason: \"the connection broke: \" + x.Reason}","to":"return NotSent{Reason: \"the connection broke: \" + x.Reason}","rule":"A connection that breaks after the request started is Lost (OutcomeUnknown): the owner killed between the send and the reply may have run the call (law httpPath.CarriesOnceOverHTTP under httpDropping: the owner reads the call and closes).","anchor":{"tests":["modules/fleet/remote:law:httpPath.CarriesOnceOverHTTP"]},"killers":["modules/fleet/remote:law:httpPath.CarriesOnceOverHTTP"]},

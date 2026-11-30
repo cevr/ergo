@@ -310,6 +310,84 @@ func ExitSource(k int) string {
 	head + tail + fail + "}\n"
 }
 
+// Envs are the corpus kinds of func main programs whose environment
+// holds the host's capabilities beside the program's own: std io's Stdin
+// and Stdout, os's Process and fs's Files, by their hosts. The host's
+// IsTerminal of each stream is an extern a row of the build's
+// native.externs gives (the oracle's hostRows); Process and Files ride in
+// the environment uncalled, as most programs' do.
+func Envs() []string { []string{"env"} }
+
+// EnvSource is the seeded func main of seed k: a provider of the
+// program's own operation type Counter and a subset, picked by the seed,
+// of the host capabilities in one "with context", read by a function
+// whose row needs Counter and the streams; it prints whether each stream
+// is a terminal and fails with Stop{Code} unless the count divides by 3.
+func EnvSource(k int) string {
+	let step = k%7 + 1
+	let process = k/7%2 == 1
+	let files = k/14%2 == 1
+	let stdin = k/28%2 == 1
+	let mut b = strings.NewBuilder()
+	b.WriteString((if files { "import fs\n" } else { "" }) + "import io\n" + (if process { "import os\n" } else { "" }) + "\ntype Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func probe(x int) int needs Counter | io.Stdout" + (if stdin { " | io.Stdin" } else { "" }) + " {\n\tlet mut v = Counter.Next(x)\n\tif io.Stdout.IsTerminal() {\n\t\tio.Stdout.Print(\"out terminal\\n\")\n\t\tv = v + 1\n\t} else {\n\t\tio.Stdout.Print(\"out piped\\n\")\n\t}\n")
+	if stdin {
+		b.WriteString("\tif io.Stdin.IsTerminal() {\n\t\tio.Stdout.Print(\"in terminal\\n\")\n\t\tv = v + 2\n\t}\n")
+	}
+	b.WriteString("\tv\n}\n\n")
+	let mut caps = "io.Stdout: io.NewHost(), Counter: Adder{Step: \(step)}"
+	if stdin {
+		caps = "io.Stdin: io.NewStdin(), " + caps
+	}
+	if process {
+		caps = caps + ", os.Process: os.NewHost()"
+	}
+	if files {
+		caps = caps + ", fs.Files: fs.NewHost()"
+	}
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { \(caps) } {\n\t\tlet mut v = 0\n\t\tfor i in 0..\(k%3 + 1) {\n\t\t\tv = v + probe(i + \(k % 11))\n\t\t}\n\t\tif v % 3 != 0 {\n\t\t\treturn Stop{Code: v}\n\t\t}\n\t}\n}\n")
+	b.String()
+}
+
+// Generics are the corpus kinds of func main programs whose values are
+// instances of generic types: a generic record Pair, std's Option over an
+// int and over a Pair instance (a flat union whose of and as methods the
+// IR head gives once, for its type parameter), and a failing function's
+// flat result (ergoFlat[int, Missing]) caught and tried.
+func Generics() []string { []string{"generic"} }
+
+// GenericSource is the seeded func main of seed k: a lookup that fails
+// past the slice's length, caught or tried by the seed, a search that
+// returns an Option of a Pair or of an int, matched; it fails with
+// Stop{Code} at the end.
+func GenericSource(k int) string {
+	let n = k%4 + 2
+	let pair = k/4%2 == 0
+	let mut xs = strings.NewBuilder()
+	for i in 0..n {
+		if i > 0 {
+			xs.WriteString(", ")
+		}
+		xs.WriteString("\((k/(i+1) + i*3) % 9)")
+	}
+	let opt = if pair { "option.Option[Pair[int, bool]]" } else { "option.Option[int]" }
+	let some = if pair { "option.Some[Pair[int, bool]]" } else { "option.Some[int]" }
+	let made = if pair { "Pair[int, bool]{First: i, Second: x % 2 == 0}" } else { "i" }
+	let used = if pair { "\t\t\tv = v + s.Value.First\n\t\t\tif s.Value.Second {\n\t\t\t\tv = v + 7\n\t\t\t}\n" } else { "\t\t\tv = v + s.Value * 3\n" }
+	let mut b = strings.NewBuilder()
+	b.WriteString("import option\n\ntype Pair[A, B] { First A, Second B }\n\ntype Missing { Key int }\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func lookup(xs []int, k int) int fails Missing {\n\tif k >= xs.Len() {\n\t\treturn Missing{Key: k}\n\t}\n\txs[k]\n}\n\n")
+	b.WriteString("func pick(xs []int, k int) \(opt) {\n\tfor i, x in xs {\n\t\tif x == k {\n\t\t\treturn \(some){Value: \(made)}\n\t\t}\n\t}\n\toption.None\n}\n\n")
+	b.WriteString("func main() fails Stop | Missing {\n\tlet xs = []int{\(xs.String())}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n")
+	b.WriteString("\t\tlet got = lookup(xs, k) catch {\n\t\tcase Missing as m:\n\t\t\tm.Key * \(k%5 + 1)\n\t\t}\n\t\tv = v + got\n")
+	b.WriteString("\t\tmatch pick(xs, k + \(k % 3)) {\n\t\tcase \(some) as s:\n\(used)\t\tcase option.None:\n\t\t\tv = v + 1\n\t\t}\n\t}\n")
+	if k/8%2 == 0 {
+		b.WriteString("\tv = v + try lookup(xs, \(k % (n + 1)))\n")
+	}
+	b.WriteString("\treturn Stop{Code: v % 200 + 1}\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {

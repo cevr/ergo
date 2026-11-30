@@ -301,7 +301,14 @@ type Trap { Why string }
 // Op is one instruction in a checked Func body.
 type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
 
-// Func is one function in a checked Package.
+// Place is where an op comes from besides its line: its file, an index
+// of Package.Files (a file the IR names with an inline site tag when the
+// op is of an inlined body), and its column (from 1, 0 for none).
+type Place { File int, Col int }
+
+// Func is one function in a checked Package. Lines[k] is the source line
+// of Ops[k]; Places[k], when Places reaches k, its file and column, so a
+// frame of the function names the call it stopped in.
 type Func {
 	Name    string,
 	Params  []int,
@@ -309,6 +316,7 @@ type Func {
 	Slots   []int,
 	Ops     []Op,
 	Lines   []int,
+	Places  []Place,
 	Line    int,
 	Col     int,
 	File    int,

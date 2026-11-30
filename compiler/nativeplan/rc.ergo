@@ -243,8 +243,12 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			}
 		}
 		for s in x.Args {
-			if rb.addrOf.Get(s) != option.None {
-				return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
+			match rb.addrOf.Get(s) {
+			case option.Some as t:
+				if IsRC(p, f.Slots[t.Value]) {
+					return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
+				}
+			case option.None:
 			}
 		}
 		if rcDsts.Len() > 1 {
@@ -317,22 +321,43 @@ func countOps(xs []RCOp, dup bool) int {
 	n
 }
 
-// PinnedSlots are f's reference-counted slots whose address goes further
-// than the ops that read and write through it (Load, Store, StorePtr,
-// FieldGet, FieldSet): into another slot, a call, a record. Such a slot
+// PinnedSlots are f's reference-counted slots of FrameSlots. Such a slot
 // is memory the frame owns, not a value compiler/perceus can follow: it
 // starts zeroed, every read through a pointer dups what it reads, every
 // store drops what it replaces, and it is dropped when the function
 // returns (lowerFunc; Escaped keeps its address inside the frame and
 // the calls it makes).
 func PinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
-	let mut to = Map[int, int]{}
+	let mut out = Map[int, bool]{}
+	for s, _ in FrameSlots(f) {
+		if IsRC(p, f.Slots[s]) {
+			out = out.Put(s, true)
+		}
+	}
+	out
+}
+
+// FrameSlots are f's slots, of any type, whose address goes further than
+// the ops that read and write through it (Load, Store, StorePtr,
+// FieldGet, FieldSet): into another slot, a call, a record. Such a slot
+// must be memory the frame owns; every other slot may live where the
+// target keeps values (a register, a WASM local), its address taken only
+// by the ops that read and write through it, which a target may lower as
+// the slot's own reads and writes. A pointer slot defined by several
+// AddrOf ops may hold any of their targets, so a use of it names them all
+// (law FrameSlotsNameEveryTarget).
+func FrameSlots(f nativeobj.Func) Map[int, bool] {
+	let mut to = Map[int, []int]{}
 	for op in f.Ops {
 		match op {
 		case nativeobj.AddrOf as x:
-			if IsRC(p, f.Slots[x.Of]) {
-				to = to.Put(x.Dst, x.Of)
+			let had = match to.Get(x.Dst) {
+			case option.Some as t:
+				t.Value
+			case option.None:
+				[]int{}
 			}
+			to = to.Put(x.Dst, had.Append(x.Of))
 		case _:
 		}
 	}
@@ -359,13 +384,126 @@ func PinnedSlots(p nativeobj.Package, f nativeobj.Func) Map[int, bool] {
 				continue
 			}
 			match to.Get(u) {
-			case option.Some as s:
-				out = out.Put(s.Value, true)
+			case option.Some as ts:
+				for t in ts.Value {
+					out = out.Put(t, true)
+				}
 			case option.None:
 			}
 		}
 	}
 	out
+}
+
+// FrameSlotsNameEveryTarget: a pointer slot set to the address of each of
+// n slots in turn and then passed to a call makes every one of them frame
+// memory, not only the last; a slot whose address is only loaded through
+// stays out.
+law FrameSlotsNameEveryTarget(k int) {
+	let n = (k%5+5)%5 + 2
+	let p = n
+	let q = n + 1
+	let x = n + 2
+	let mut ops = []nativeobj.Op{}
+	for i in 0..n-1 {
+		ops = ops.Append(nativeobj.AddrOf{Dst: p, Of: i})
+	}
+	ops = ops.Append(nativeobj.Call{Dsts: []int{}, Target: "g", Args: []int{p}})
+	ops = ops.Append(nativeobj.AddrOf{Dst: q, Of: n - 1})
+	ops = ops.Append(nativeobj.Load{Dst: x, Ptr: q})
+	ops = ops.Append(nativeobj.Return{Vals: []int{}})
+	let mut slots = []int{}
+	for _ in 0..n+3 {
+		slots = slots.Append(0)
+	}
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	let fs = FrameSlots(nativeobj.Func{Name: "f", Params: []int{}, Results: []int{}, Slots: slots, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0})
+	let mut ok = !fs.Get(n - 1).IsSome()
+	for i in 0..n-1 {
+		ok = ok && fs.Get(i).IsSome()
+	}
+	ok
+}
+
+// pointersOfMany are f's pointer slots that AddrOf sets to the addresses
+// of two or more slots. PlanRC follows a pointer to the one slot it holds
+// (a Load or Store through it is that slot's read or write), so it refuses
+// such a pointer to a reference-counted slot rather than follow one target
+// (law PlanRCRefusesAPointerOfTwoSlots).
+func pointersOfMany(f nativeobj.Func) Map[int, bool] {
+	let mut first = Map[int, int]{}
+	let mut out = Map[int, bool]{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			match first.Get(x.Dst) {
+			case option.Some as t:
+				if t.Value != x.Of {
+					out = out.Put(x.Dst, true)
+				}
+			case option.None:
+				first = first.Put(x.Dst, x.Of)
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// PlanRCRefusesAPointerOfTwoSlots: a pointer set to the addresses of two
+// reference-counted slots and loaded through is refused, never planned as
+// a read of one of them; set twice to the same slot, it is planned.
+law PlanRCRefusesAPointerOfTwoSlots(k int) {
+	let two = k%2 == 0
+	let tiny = nativeobj.Tiny(1, 2, nativeobj.SampleDep())
+	let base = tiny.Types.Len()
+	let types = tiny.Types.Append(nativeobj.SliceType(0)).Append(nativeobj.PtrType(base))
+	let ops = []nativeobj.Op{
+		nativeobj.Zero{Dst: 0},
+		nativeobj.Zero{Dst: 1},
+		nativeobj.AddrOf{Dst: 2, Of: 0},
+		nativeobj.AddrOf{Dst: 2, Of: if two { 1 } else { 0 }},
+		nativeobj.Load{Dst: 3, Ptr: 2},
+		nativeobj.Return{Vals: []int{3}},
+	}
+	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{base}, Slots: []int{base, base, base + 1, base}, Ops: ops, Lines: []int{1, 1, 1, 1, 1, 1}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let mut refused = false
+	let _ = PlanRC(nativeobj.Package{..tiny, Types: types, Funcs: []nativeobj.Func{f}}, f) catch {
+	case NotLowered:
+		refused = true
+		noRC()
+	}
+	refused == two
+}
+
+// PlanRCPlansAnAddressOfAPlainSlot: a call given the address of a slot
+// that holds no reference (a failing function's flat result, written
+// through the pointer: lookupFlat(xs, k, &res)) is planned beside a
+// reference-counted argument; given the address of a reference-counted
+// slot it is refused.
+law PlanRCPlansAnAddressOfAPlainSlot(k int) {
+	let counted = k%2 == 0
+	let tiny = nativeobj.Tiny(1, 2, nativeobj.SampleDep())
+	let base = tiny.Types.Len()
+	let types = tiny.Types.Append(nativeobj.SliceType(0)).Append(nativeobj.PtrType(base))
+	let ops = []nativeobj.Op{
+		nativeobj.Zero{Dst: 0},
+		nativeobj.Zero{Dst: 1},
+		nativeobj.AddrOf{Dst: 2, Of: if counted { 1 } else { 0 }},
+		nativeobj.Call{Dsts: []int{}, Target: "g", Args: []int{1, 2}},
+		nativeobj.Return{Vals: []int{}},
+	}
+	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{}, Slots: []int{nativeobj.TInt, base, if counted { base + 1 } else { nativeobj.TPtrInt }}, Ops: ops, Lines: []int{1, 1, 1, 1, 1}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let mut refused = false
+	let _ = PlanRC(nativeobj.Package{..tiny, Types: types, Funcs: []nativeobj.Func{f}}, f) catch {
+	case NotLowered:
+		refused = true
+		noRC()
+	}
+	refused == counted
 }
 
 // rcView is f as compiler/perceus plans it: a pinned slot is typed as an
@@ -420,6 +558,7 @@ func PlanRC(p nativeobj.Package, f0 nativeobj.Func) RCPlan fails NotLowered {
 	if slots.Len() == 0 {
 		return noRC()
 	}
+	let manyTargets = pointersOfMany(f)
 	let mut rb = rcBuild{b: perceus.NewBuilder(), cur: Map[int, uint32]{}, valSlot: Map[uint32, int]{}, pos: [][]int{}, labels: Map[int, uint32]{}, addrOf: Map[int, int]{}, blk: uint32(0), open: false}
 	let mut params = Map[int, uint32]{}
 	for s in slots {
@@ -482,6 +621,13 @@ func PlanRC(p nativeobj.Package, f0 nativeobj.Func) RCPlan fails NotLowered {
 			term = term.Put(rb.blk, i)
 			dead = dead.Append(newBlock(&rb, slots))
 		case _:
+			match op {
+			case nativeobj.AddrOf as x:
+				if manyTargets.Get(x.Dst).IsSome() && IsRC(p, f.Slots[x.Of]) {
+					return Refuse("rc", "AddrOf", "a pointer slot set to the addresses of two reference-counted slots is not planned yet")
+				}
+			case _:
+			}
 			if usesRC(p, f, op) {
 				try rcOpFor(&rb, p, f, i, op)
 			} else {

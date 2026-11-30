@@ -83,6 +83,10 @@ enum {
 };
 
 int64_t ergo_sys_write(int32_t fd, const void *p, size_t n);
+int64_t ergo_sys_read(int32_t fd, void *p, size_t n);
+/* Opens path (NUL-terminated) relative to the working folder; flags and mode as open(2). */
+int64_t ergo_sys_open(const char *path, int32_t flags, uint32_t mode);
+int64_t ergo_sys_close(int32_t fd);
 /* Maps len bytes of anonymous, private, read-write memory; NULL on failure. */
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
@@ -278,11 +282,50 @@ _Noreturn void ergo_die(uint32_t code, ErgoStr msg);
 /* Writes n bytes at p to fd, retrying EINTR and short writes; returns the bytes written, -1 on a first-write error. */
 int64_t ergo_write(int32_t fd, const uint8_t *p, int64_t n);
 
+/* Profile (std profile's C half, NB-PROFILER): the counter tree a measuring
+   process hands the program in ERGO_PERF_FDS ("instructions=3,cache-misses=4",
+   descriptors opened disabled, inherited and enabled at exec, read format
+   value, time enabled, time running) and the regions the program measures,
+   written in internal/stage's regions format (each record with its parent)
+   to ERGO_STAGE_REGIONS at the end of each outermost region. Off (no tree)
+   a region costs one branch. The sampler is the recorder's: it samples the
+   program from outside (runtime/v1/profile), so nothing here samples. One
+   thread profiles. */
+
+typedef struct ErgoProfileReading {
+    uint64_t instructions;
+    uint64_t cache_misses;
+} ErgoProfileReading;
+
+enum {
+    ERGO_PROFILE_OK = 0,
+    ERGO_PROFILE_OFF = -1,       /* no counter tree, or it could not be read */
+    ERGO_PROFILE_NO_COUNTER = -2 /* never enabled, or multiplexed: the count is short */
+};
+
+/* Reads ERGO_PERF_FDS and ERGO_STAGE_REGIONS from envp (NULL-terminated);
+   returns whether the profiler is on. */
+bool ergo_profile_init(char *const *envp);
+bool ergo_profile_on(void);
+/* The counter tree's counts now: ERGO_PROFILE_OK, or why not. */
+int32_t ergo_profile_read(ErgoProfileReading *out);
+/* Begins the region name (copied); its span index, -1 when off. */
+int32_t ergo_profile_begin(ErgoStr name);
+/* Ends span, the innermost open one; at an outermost end the regions file is rewritten. */
+void ergo_profile_end(int32_t span);
+/* The spans in the regions format into buf (cap bytes); the length the whole text needs. */
+size_t ergo_profile_text(uint8_t *buf, size_t cap);
+/* Forgets every span and the tree (a test's reset). */
+void ergo_profile_reset(void);
+
 /* std io's Print (runtime/v1 IOPrint): text p of n bytes on standard output, errors ignored as Go's writeStdout ignores them; held in a buffer unless standard output is a terminal (ergo_io.c). An extern of compiler/nativert's table (Externs). */
 void ergo_io_print(const uint8_t *p, int64_t n);
 
 /* std io's IsTerminal (runtime/v1 IOIsTerminal): whether standard output is a terminal, 1 or 0 in a whole word. Not in Externs: an ExternsFile row names it (the oracle's extern-row). */
 int64_t ergo_io_is_terminal(void);
+
+/* std io's Stdin IsTerminal (runtime/v1 IOStdinIsTerminal), as ergo_io_is_terminal for standard input. Not in Externs: a row names it (the oracle's hostRows). */
+int64_t ergo_io_stdin_is_terminal(void);
 
 /* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
 #define ERGO_STDOUT_CHUNK 4096

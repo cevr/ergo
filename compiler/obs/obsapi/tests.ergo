@@ -3,4 +3,4 @@
 import compiler/obs
 import compiler/obs/memory
 
-let overMemory = context { obs.Observe: NewClient(obs.New(memory.New(), memory.NewMachine("linux", Map[string, string]{}, Map[string, string]{}))) }
+let overMemory = context { obs.Observe: NewClient(obs.New(memory.New(), memory.NewMachine("linux", Map[string, string]{}, Map[string, string]{}), memory.NewRecorder(Map[string, obs.Recorded]{}))) }

@@ -14,7 +14,10 @@
 //	fleet callnode STORE NAME HOLD [http|framed]
 //	fleet remotecall STORE [http|framed]
 //	fleet callcost STORE N [http|framed]
-//	fleet trace SEED [route]
+//	fleet pool STORE LOGS
+//	fleet loadcost STORE renew|report N
+//	fleet poolnode STORE NAME DIR POOL
+//	fleet trace SEED [route|pool]
 //
 // serve starts a node: a lease, then read, claim and restore of c (it
 // waits out a live owner's lease, renewing its own every third of its
@@ -34,9 +37,12 @@
 // request (route.ergo). callnode is a node that owns the cell acct and
 // answers the remote calls of its account (fleet/account), remotecall the
 // case of a caller and two such nodes, callcost the cost control of a
-// remote call (call.ergo). trace prints the trace of
+// remote call (call.ergo). pool is the case of the pool on the local
+// Runner, poolnode one of its runners, loadcost the cost control of the
+// load record (pool.ergo). trace prints the trace of
 // a seed's schedule on the memory store, of the ownership protocol or,
-// with route, of the ingress, for ergo conform (README, Conformance).
+// with route, of the ingress, or with pool, of the pool, for ergo conform
+// (README, Conformance).
 //
 // A node that is fenced, deposed, or renews past its own deadline
 // self-fences: it fails its incomplete requests and exits 3.
@@ -50,6 +56,7 @@ import fleet/session
 import fs
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/pool
 import github.com/cevr/ergo/modules/fleet/route
 import github.com/cevr/ergo/modules/fleet/wal
 import github.com/cevr/ergo/modules/objstore/file
@@ -66,6 +73,30 @@ let fleetConfig = owner.Config{TTL: 1500ms, Skew: 300ms}
 
 let renewEvery = 500ms
 
+// poolPolicy is the policy of the case pool (pool.ergo), declared here,
+// where the binary chooses its providers: one to three runners, two busy
+// cells a runner, and a runner idle once it answered no request for 8 s
+// (its load record is written every loadEvery, so the bound leaves the
+// case's rounds, under a loaded host, a margin of seconds). The pool
+// looks every poolTick.
+let poolPolicy = pool.Policy{Min: 1, Max: 3, PerRunner: 2, IdleAfter: 8s}
+
+let poolTick = 250ms
+
+let loadEvery = 1s
+
+// poolNodeConfig is the lease of a pool's runner. Its nodes all write
+// through one store lock (the file store's kernel lock, each write two
+// syncs), and the case lives 15 s and more. With the load record already
+// off the renewal's path (pool.Keep), 30 loaded runs (FLEET-POOL r4, load
+// 22 to 33 on 16 cores) failed 5 times at 1.5 s and 2 times at 3 s, each
+// a runner lost (most logged "the lease expired"), and
+// none at 6 s (60 runs, load 30 to 40). So a runner keeps the case
+// route's first lease, 6 s, renewed every 2 s. Its cost: a dead runner's
+// cells wait up to TTL + Skew, 7 s, for another node to claim them
+// (1.8 s at 1.5 s).
+let poolNodeConfig = owner.Config{TTL: 6s, Skew: 1s}
+
 func fail(message string) os.Exit { os.Exit{Code: 1, Message: "fleet: " + message} }
 
 func fenced(message string) os.Exit { os.Exit{Code: 3, Message: "fleet: " + message} }
@@ -80,6 +111,20 @@ func cellC() owner.Cell fails os.Exit {
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let args = os.NewHost().Args()
 	let files = fs.NewHost()
+	if args.Len() == 3 && args[0] == "trace" && args[2] == "pool" {
+		let seed = strconv.Atoi(args[1]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no seed " + args[1])
+		}
+		let lines = pool.Trace(seed) catch {
+		case objstore.Unavailable as u:
+			return fail(u.Reason)
+		}
+		for l in lines {
+			io.Console.Println(l)
+		}
+		return
+	}
 	if (args.Len() == 2 || (args.Len() == 3 && args[2] == "route")) && args[0] == "trace" {
 		let seed = strconv.Atoi(args[1]) catch {
 		case strconv.Malformed, strconv.OutOfRange:
@@ -133,6 +178,22 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			return fail("no count " + args[2])
 		}
 		try callCost(files, args[1], n, try wireOf(args, 3))
+		return
+	}
+	if args.Len() == 3 && args[0] == "pool" {
+		try poolCase(files, args[1], args[2])
+		return
+	}
+	if args.Len() == 4 && args[0] == "loadcost" {
+		let n = strconv.Atoi(args[3]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no count " + args[3])
+		}
+		try loadCost(files, args[1], args[2], n)
+		return
+	}
+	if args.Len() == 5 && args[0] == "poolnode" {
+		try poolNodeOn(files, args[1:])
 		return
 	}
 	if args.Len() >= 4 && args[0] == "node" {
@@ -198,7 +259,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] | fleet trace SEED [route]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as
