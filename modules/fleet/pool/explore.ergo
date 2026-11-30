@@ -226,11 +226,29 @@ func look(w pwalk) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownersh
 	case SealOne as s:
 		let i = nodeIndex(w1, string(s.Node))
 		let n = w1.Nodes[i]
-		let (h, _) = try owner.SealAll(n.H) catch {
+		let (h, sealed) = try owner.SealAll(n.H) catch {
 		case owner.NotServing:
 			return (w1, []sig{})
 		}
-		let w2 = setWNode(pwalk{..w1, P: MarkSealed(w1.P, s.Node)}, i, wnode{..n, H: h})
+		// A seal names the sealer's own epoch, so the next claim takes
+		// the epoch right after it: none is skipped.
+		let mut skipped = false
+		for c in sealed {
+			let held = match n.H.Cells.Get(c) {
+			case option.Some{x}:
+				x.Epoch
+			case option.None:
+				-1
+			}
+			match try owner.Ownership.Record(c) {
+			case owner.Present as rec:
+				if rec.Record.Owner == n.H.Name && rec.Record.Inc == owner.SealedInc && rec.Record.Epoch != held {
+					skipped = true
+				}
+			case owner.Absent:
+			}
+		}
+		let w2 = setWNode(pwalk{..w1, P: MarkSealed(w1.P, s.Node), BadEpoch: w1.BadEpoch || skipped}, i, wnode{..n, H: h})
 		(pwalk{..w2, UnderMin: w2.UnderMin || activeMembers(w2) < walkPolicy.Min, Sealing: true}, one("PSeal", "{\"r\":\(tag("R", slotIndex(w2, string(s.Node))))}"))
 	case StopOne as s:
 		let i = nodeIndex(w1, string(s.Node))
@@ -477,7 +495,8 @@ law PoolKeepsMin(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.U
 law StoppedOwnsNothing(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.StoppedOwning && !w.Thrash }) }
 
 // SealedNeverWritten: every acknowledgement is by its cell's record
-// owner, and a sealed cell is claimed at the epoch after its seal.
+// owner, a seal names its sealer's own epoch, and a sealed cell is
+// claimed at the epoch right after it: no epoch is skipped.
 law SealedNeverWritten(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.BadAck && !w.BadEpoch }) }
 
 // NoFlap: no start follows a seal while no write was acknowledged, no
