@@ -60,10 +60,18 @@ func indexOf(n Names, s string) int {
 // cut short, with bytes after its value, or with events of another shape.
 type Malformed { Reason string }
 
-// Out is a payload being written: the prelude's Writer events.
+// Out is a payload being written: the prelude's Writer events, each
+// as raw bytes.
 type Out {
 	..codec.Writer,
+
+	// raw appends bytes as they are.
+	mut raw(bytes string),
+	// finish is the bytes written, and gives the buffer back (Encode
+	// only: nothing may use the Out after).
 	mut finish(hint int) string,
+
+	law RawJoins(a string, b string) { raw(a); raw(b) } == { raw(a + b) },
 }
 
 type out { buf []byte, names Names } implements Out
@@ -73,6 +81,8 @@ extern go append func appendString(out []byte, s string) []byte
 extern go append func appendByte[T](out []T, b T) []T
 
 func put(o mut out, b int) { o.buf = appendByte(o.buf, byte(b)) }
+
+func raw(o mut out, bytes string) { o.buf = appendString(o.buf, bytes) }
 
 func putVarint(o mut out, n uint64) {
 	let mut v = n
@@ -86,7 +96,7 @@ func putVarint(o mut out, n uint64) {
 func putText(o mut out, code int, s string) {
 	put(o, code)
 	putVarint(o, uint64(s.Len()))
-	o.buf = appendString(o.buf, s)
+	o.raw(s)
 }
 
 func Null(o mut out)                { put(o, 0) }
@@ -162,19 +172,22 @@ func Encode[T wire](names Names, v T) string needs wired[T] {
 	o.finish(hint)
 }
 
-// In is a payload being read: the prelude's Reader events, and whether
-// the read went past its input.
+// In is a payload being read: the prelude's Reader, sealed here (seal),
+// so its one provider, input, is a cell that Decode may borrow.
+// law-exempt: only Decode makes an In, from its payload, so a law cannot draw one; the package laws (RoundTrips, CutShortFails, LongerFails, AnyBytesEndTyped) hold its reads through Decode.
 type In {
 	..codec.Reader,
-	mut whole() bool,
+	mut seal(),
 }
+
+func seal(r mut input) {}
 
 // input reads s from at; broken is set by a read past the end or a byte
 // that starts no event, so the decode that seemed to end fails.
 type input { s string, at int, names Names, broken bool } implements In
 
 // code is the next event's byte, or -1 at the end of the input.
-func code(r mut input) int { if r.at < r.s.Len() { int(r.s[r.at]) } else { -1 } }
+func code(r mut input) int { if r.at >= 0 && r.at < r.s.Len() { int(r.s[r.at]) } else { -1 } }
 
 func varint(r mut input) uint64 {
 	let mut v uint64 = 0
@@ -217,7 +230,9 @@ func name(r mut input, i int) string {
 
 func wrong(r mut input, want string) WireWrongKind { WireWrongKind{Path: Path(r), Want: want} }
 
-func Path(r mut input) string { "byte \(r.at)" }
+// Path is where the read is: "byte N", or "past the input" once a read
+// broke.
+func Path(r mut input) string { if r.broken { "past the input" } else { "byte \(r.at)" } }
 
 func TakeNull(r mut input) bool {
 	if code(r) == 0 {
@@ -433,8 +448,6 @@ func End(r mut input) {
 	r.at = r.at + 1
 }
 
-func whole(r mut input) bool { !r.broken && r.at == r.s.Len() }
-
 // Decode is the value of type T the payload s holds under names.
 func Decode[T wire](names Names, s string) T fails Malformed needs wired[T] {
 	if s.Len() == 0 || int(s[0]) != Version {
@@ -445,7 +458,7 @@ func Decode[T wire](names Names, s string) T fails Malformed needs wired[T] {
 	case _:
 		return Malformed{Reason: "no value of its type at \(r.Path())"}
 	}
-	if !r.whole() {
+	if r.Path() != "byte \(s.Len())" {
 		return Malformed{Reason: "cut short, or bytes after its value, at \(r.Path())"}
 	}
 	v
