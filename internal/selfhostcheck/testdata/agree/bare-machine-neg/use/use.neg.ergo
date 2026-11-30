@@ -1,22 +1,7 @@
-import machines
+import agreebaremachineneg/counter
 
-// Count is the state.
-type Count { N int }
-
-// Op is the signal.
-type Op = Inc {}
-
-// Step counts one.
-func Step(c Count, o Op) Decision[Count, int] { Enter{Count{N: c.N + 1}} }
-
-// Counter is a machine: its value is written bare, so Counter{} is
-// refused (runtime.md, Machines and actors 8).
-type Counter machine[Count, Op] {
-	initial: Count{N: 0},
-	step:    Step,
-}
-
-// Braced writes the machine's value with braces.
-func Braced() int { machines.Initial(Counter{}).N }
+// Braced writes another package's machine value with braces, which is
+// refused: a machine is written bare (runtime.md, Machines and actors 8).
+func Braced() counter.Counter { counter.Counter{} }
 
 func main() {}
