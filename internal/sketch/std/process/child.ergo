@@ -37,6 +37,7 @@ extern go ergo.local/prototype/runtime/v1.ChildLine type childLine { Text string
 
 extern go ergo.local/prototype/runtime/v1.ChildStatus type childStatus { Pid int, Status int, Signal int, Stderr string, KillFailed bool }
 
+// law-exempt: only hostStartProc makes a childProc, from a started OS process, so a law cannot draw one; the Runner laws (Runner.ModelAgrees, Runner.TimeIsExpired) hold its reads through ChildRunner.
 extern go ergo.local/prototype/runtime/v1.ChildProc type childProc {
 	runtimeOnly(),
 	..core.Closer,
