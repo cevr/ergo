@@ -48,6 +48,11 @@ func targetOf(p Package, name string) int {
 	-1
 }
 
+// RuntimeCallPrefix starts a call target the native runtime defines (a
+// compiler/nativert C symbol: the scope ABI's, nativeabi): the link
+// resolves it, no package of p.
+let RuntimeCallPrefix = "ergo_"
+
 func foreign(p Package, name string) bool {
 	for imp in p.Imports {
 		if strings.HasPrefix(name, imp.Path+".") && name.Len() > imp.Path.Len()+1 {
@@ -176,7 +181,9 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 	case Convert as c:
 		let dk = kindOf(p, f, c.Dst)
 		let sk = kindOf(p, f, c.Src)
-		if !(KindIsInt(dk) && KindIsInt(sk)) && !(slotType(f, c.Dst) == slotType(f, c.Src) && KindIsBasic(dk)) {
+		// A string to uintptr is its bytes' address (a scope span's const
+		// char *, the native front's; a constant's is NUL-ended).
+		if !(KindIsInt(dk) && KindIsInt(sk)) && !(slotType(f, c.Dst) == slotType(f, c.Src) && KindIsBasic(dk)) && !(sk == KString && dk == KUintptr) {
 			return bad("\(f.Name): invalid convert from kind \(sk) to \(dk)")
 		}
 	case Len as l:
@@ -287,7 +294,7 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 					return bad("\(f.Name): call of \(c.Target) result \(j) type mismatch")
 				}
 			}
-		} else if !foreign(p, c.Target) {
+		} else if !foreign(p, c.Target) && !strings.HasPrefix(c.Target, RuntimeCallPrefix) {
 			return bad("\(f.Name): call of \(c.Target), in no package this one imports")
 		}
 	case CallClosure as c:
@@ -419,6 +426,10 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 	case UnionData as ud:
 		if kindOf(p, f, ud.Src) != KUnion || !inRange(ud.Tag, p.Types[slotType(f, ud.Src)].Fields.Len()) || slotType(f, ud.Dst) != p.Types[slotType(f, ud.Src)].Fields[ud.Tag].Type {
 			return bad("\(f.Name): union payload read as the wrong variant")
+		}
+	case FuncAddr as fa:
+		if !KindIsInt(kindOf(p, f, fa.Dst)) || targetOf(p, fa.Target) < 0 {
+			return bad("\(f.Name): code address of an unknown function or into a slot that is not an integer")
 		}
 	case Trap:
 	case Label:

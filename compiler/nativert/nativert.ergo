@@ -142,6 +142,13 @@ func FreestandingFlags() []string {
 	[]string{"-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common", "-DERGO_FREESTANDING"}
 }
 
+// HostedFlags are the C compiler flags of a hosted runtime object (the
+// Makefile's CFLAGS, with pthreads): the scheduler's, which only the
+// agreement harness links, with libc, until a freestanding one exists.
+func HostedFlags() []string {
+	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-pthread"}
+}
+
 // Extern is one extern the runtime implements: the function an IR body
 // calls (an IR "pcall": the Go package Path and the function Name), the
 // runtime's C symbol for it and its ABI, its parameters' and results'

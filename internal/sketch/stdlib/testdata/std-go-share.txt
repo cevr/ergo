@@ -228,7 +228,7 @@ io	hostStdinIsTerminal	host
 json	Cursor	type
 json	Malformed	type
 json	appendBool	computation	NP4f-7
-json	appendFloat	computation	NP4f-7
+json	goAppendFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 json	appendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 json	appendQuoted	computation	NP4f-7
 json	appendQuotedBytes	computation	I22-B22CLASS: JSON quoting of bytes as Ergo source (batch-22 extern, first class by I22; lane B confirms)
@@ -299,6 +299,16 @@ process	childLine	type
 process	childProc	type
 process	childStatus	type
 process	hostStartProc	host
+profile	Failed	type
+profile	NoCounter	type
+profile	NotOnThisOs	type
+profile	Off	type
+profile	Reading	type
+profile	Run	type
+profile	hostRead	host
+profile	hostRegionsPath	host
+profile	hostSample	host
+profile	hostWriteRegions	host
 queue	Closed	type
 queue	Full	type
 queue	New	provider
@@ -355,13 +365,12 @@ sql	hostRollback	host
 sql	hostTxExec	host
 sql	hostTxQuery	host
 sql	pool	type
-strconv	AppendFloat	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendInt	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	AppendUint	library	FK2 appender fact: a []byte argument to import go's appender is cloned in and its result cloned out (strconv.AppendInt(slices.Clone(out), …), probe NP4f-5); the body appends in place
 strconv	Atoi	computation	NP4f-7
+strconv	goParseFloat	library	STD-FLOAT-TEXT law oracle: Go's own float text, which the agreement laws hold the Ergo body to; called only from law bodies
 strconv	Malformed	type
 strconv	OutOfRange	type
-strconv	ParseFloat	library	GOERR-BOX: GBX3 landed, so strconv.ParseFloat with ErrRange binds, but a failure crosses as Go's error in a go.Error box per failure, as Unquote's did at 1.18 to 1.32x (NP4f-5; not counted here, inferred from that shape)
 strconv	ParseInt	library	GOERR-BOX: GBX3 landed, so strconv.ParseInt with ErrRange binds, but a failure crosses as Go's error in a go.Error box per failure, as Unquote's did at 1.18 to 1.32x (NP4f-5; not counted here, inferred from that shape)
 strconv	Unquote	library	GOERR-BOX: Go's Unquote fails with an error that a catch of go.Error boxes into go.Error (runtime.convT per failure), counted 1.182x the body (NP4f-5 receipt-1); an Ergo body is Go's unquote and UnquoteChar, not tried
 strings	Borrow	provider

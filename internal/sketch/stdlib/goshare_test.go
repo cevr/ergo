@@ -42,11 +42,11 @@ func TestStdGoShareOnlyFalls(t *testing.T) {
 // it leaves.
 var stdGoShareCeiling = map[string]int{
 	"provider":    104, // NB-5A r6: +1 actor.halt (runtime/v1 ActorHalt: a supervisor stops a child without raising its reported defect); NOU-PROVIDER-ROWS: +1 queue.NewOpen; PROC-RUN-FLOOR: +1 task.StopAfter; PROCESS-RUN: +3; CAP stack (917): +2; I-FLIP: +1/-1; I22: +25; NET1: +1; PTY-REATTACH: +4; baseline sync (actor 3, log 1, prelude 1, task 4, tasks +2, testing 1, trace 2): 89 + 14 = 103
-	"host":        70,  // CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
+	"host":        74,  // NB-PROFILER: +4 (profile.hostRead, hostRegionsPath, hostSample, hostWriteRegions: perf_event_open leaves); CAP stack (917): +5; I22: +14; NET1: +2; UC1: +1; Unix sockets: +4; PTY-REATTACH: +10; FS-ENTRY: +1; PROCESS-CHILD: +1; FS-SCAN: +1; FS-TEST-ROOT: +1 (fs.OpenTestRoot); SQL: +8 (sql.host*); FS-OWN: +1 (fs.hostOwnership); FS-PAGE: +1 (fs.hostReadDirPage); ATLAS-SERVE-CORE: +1 (net.hostOpenFileFD, a state image sent beside the cutover's sockets)
 	"library":     93,  // CAP stack (917): +12; I22: +14; hmac/totp digest keyState/number: +4
 	"language":    12,  // I22: +2; NO-PRELUDE core map/slice ops: +9
-	"computation": 47,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1
-	"type":        121, // NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
+	"computation": 46,  // I22: +5; NP4f: -11; HTTP-RAWPATH: +1; json check helpers +3; net.loopbackAddress +1; STD-FLOAT-TEXT json.appendFloat -1
+	"type":        127, // NB-PROFILER: +6 (profile.Failed, NoCounter, NotOnThisOs, Off, Reading, Run: the values those leaves return); NOU/PROC-RUN/CAP/I22/NET1/STD-COPY/UC1/Unix/PTY/FS-ENTRY: 107; PROCESS-CHILD: +4; FS-SCAN: +1 (fs.rawDirEntry); http.Denied/prelude.TestDirectory/task.Defect/sql.*: +7; FS-OWN: +1 (fs.rawOwnership); FS-PAGE: +1 (fs.rawDirPage)
 }
 
 // stdGoShareClasses are the classes a row may name; the true ones need a

@@ -1,0 +1,486 @@
+import compiler/native
+import compiler/nativeobj
+import compiler/nativeplan
+import slices
+
+// Raised gives the scope ABI's ScopeRaised a way out of every function
+// that can raise (native's RaiseMark, scope.ergo): such a function takes
+// one more parameter, last, the address of its caller's status word, and
+// its raise exit stores ScopeRaised there in RaiseMark's place. A
+// function raises when it holds RaiseMark, or when it calls one that
+// raises and is no boundary (a function the runtime calls: its raise
+// exit, RaiseExitMark's label, returns the status itself). Each call of a
+// raising function passes the address of a status word of the caller's,
+// zero before the call, and takes the caller's raise exit when the
+// callee stored ScopeRaised; a caller with no raise exit of its own (no
+// frame scope) gets one that raises in turn. The status word is the
+// program's: no thread state, no register held across the return.
+//
+// A call through an interface or a closure value does not name its
+// callee, so a raising method or closure would leave its caller's status
+// unchecked: Raised refuses the package then, naming the callee.
+func Raised(p nativeobj.Package) nativeobj.Package fails nativeplan.NotLowered {
+	let raises = raisingFuncs(p)
+	let mut any = false
+	for i, f in p.Funcs {
+		any = any || raises[i] || raiseExitOf(f) >= 0
+	}
+	if !any {
+		return p
+	}
+	try indirectRaises(p, raises)
+	let (q, ptrInt) = withPtrInt(p)
+	let mut funcs = []nativeobj.Func{}
+	for i, f in q.Funcs {
+		funcs = funcs.Append(raisedFunc(q, f, raises, raises[i], ptrInt))
+	}
+	nativeobj.Package{..q, Funcs: funcs}
+}
+
+// raisingFuncs says, for each function of p, whether it raises (Raised).
+func raisingFuncs(p nativeobj.Package) []bool {
+	let mut raises = []bool{}
+	for f in p.Funcs {
+		raises = raises.Append(holdsRaise(f))
+	}
+	for {
+		let mut changed = false
+		for i, f in p.Funcs {
+			if raises[i] || isBoundary(f) {
+				continue
+			}
+			if callsRaising(p, f, raises) {
+				raises[i] = true
+				changed = true
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	raises
+}
+
+// EntryRaises says the entry function name of p (before dispatch) takes
+// the status word of Raised: the entry passes its address and reports a
+// raised cause.
+func EntryRaises(p0 nativeobj.Package, name string) bool fails nativeplan.NotLowered {
+	let p = try Dispatched(p0)
+	let raises = raisingFuncs(p)
+	let i = targetIndex(p, nativeobj.SymName(p, name))
+	i >= 0 && raises[i]
+}
+
+func holdsRaise(f nativeobj.Func) bool {
+	for op in f.Ops {
+		match op {
+		case nativeobj.Call as c:
+			if c.Target == native.RaiseMark {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// raiseExitOf is the label of f's raise exit, the label RaiseExitMark
+// follows; -1 when f has none.
+func raiseExitOf(f nativeobj.Func) int {
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Call as c:
+			if c.Target == native.RaiseExitMark && i > 0 {
+				match f.Ops[i-1] {
+				case nativeobj.Label as l:
+					return l.Id
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	-1
+}
+
+func isBoundary(f nativeobj.Func) bool { raiseExitOf(f) >= 0 && !holdsRaise(f) }
+
+func callsRaising(p nativeobj.Package, f nativeobj.Func, raises []bool) bool {
+	for op in f.Ops {
+		match op {
+		case nativeobj.Call as c:
+			let t = targetIndex(p, c.Target)
+			if t >= 0 && raises[t] {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// indirectRaises refuses p when a raising function can be called through
+// an interface (a method of its name) or a closure value (a MakeClosure
+// target): the call site cannot check a status it does not know of.
+func indirectRaises(p nativeobj.Package, raises []bool) fails nativeplan.NotLowered {
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.CallIface as ci:
+				let it = p.Types[f.Slots[ci.Iface]]
+				let mname = if ci.Method >= 0 && ci.Method < it.Methods.Len() { it.Methods[ci.Method].Name } else { "" }
+				for j, g in p.Funcs {
+					if raises[j] && g.Name.Len() > mname.Len() && g.Name[g.Name.Len()-mname.Len()-1:g.Name.Len()] == "."+mname {
+						return nativeplan.Refuse("lower", "raise through an interface", "\(f.Name) calls method \(mname) through an interface, and \(g.Name) can raise (a scope's ScopeRaised)")
+					}
+				}
+			case nativeobj.MakeClosure as mc:
+				let t = targetIndex(p, mc.Target)
+				if t >= 0 && raises[t] {
+					return nativeplan.Refuse("lower", "raise through a closure", "\(f.Name) makes a closure of \(mc.Target), which can raise (a scope's ScopeRaised)")
+				}
+			case _:
+			}
+		}
+	}
+}
+
+// withPtrInt is p with a type of a pointer to int, and that type.
+func withPtrInt(p nativeobj.Package) (nativeobj.Package, int) {
+	let mut intT = -1
+	for i, t in p.Types {
+		if intT < 0 && t.Kind == nativeobj.KInt {
+			intT = i
+		}
+	}
+	let mut types = p.Types
+	if intT < 0 {
+		intT = types.Len()
+		types = types.Append(nativeobj.IntType())
+	}
+	for i, t in types {
+		if t.Kind == nativeobj.KPtr && t.Elem == intT {
+			return (nativeobj.Package{..p, Types: types}, i)
+		}
+	}
+	let pt = types.Len()
+	types = types.Append(nativeobj.PtrType(intT))
+	(nativeobj.Package{..p, Types: types}, pt)
+}
+
+// raisedFunc is f with its status parameter (when it raises), RaiseMark
+// a store of ScopeRaised through it, RaiseExitMark dropped, and each
+// call of a raising function checked.
+func raisedFunc(p nativeobj.Package, f nativeobj.Func, raises []bool, own bool, ptrInt int) nativeobj.Func {
+	if !own && raiseExitOf(f) < 0 {
+		return f
+	}
+	let intT = p.Types[ptrInt].Elem
+	let np = f.Params.Len()
+	let g = if own { shiftedFunc(f, np, ptrInt) } else { f }
+	let sp = np
+	let mut exit = raiseExitOf(g)
+	let mut nextLabel = maxLabel(g) + 1
+	let mut b = opsBuf{ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}}
+	let mut slots = g.Slots
+	let status = slots.Len()
+	let zero = status + 1
+	let two = status + 2
+	let addr = status + 3
+	slots = slots.Concat([]int{intT, intT, intT, ptrInt})
+	let mut tail = false
+	if exit < 0 {
+		exit = nextLabel
+		nextLabel = nextLabel + 1
+		tail = true
+	}
+	for i, op in g.Ops {
+		let line = g.Lines[i]
+		let place = placeAt(g, i)
+		match op {
+		case nativeobj.Call as c:
+			if c.Target == native.RaiseExitMark {
+				continue
+			}
+			if c.Target == native.RaiseMark {
+				put(&b, nativeobj.Const{Dst: two, V: 2}, line, place)
+				put(&b, nativeobj.Store{Ptr: sp, Val: two}, line, place)
+				continue
+			}
+			let t = targetIndex(p, c.Target)
+			if t >= 0 && raises[t] {
+				put(&b, nativeobj.Const{Dst: status, V: 0}, line, place)
+				put(&b, nativeobj.AddrOf{Dst: addr, Of: status}, line, place)
+				put(&b, nativeobj.Call{Dsts: c.Dsts, Target: c.Target, Args: c.Args.Append(addr)}, line, place)
+				put(&b, nativeobj.Const{Dst: zero, V: 0}, line, place)
+				put(&b, nativeobj.JumpIf{Cond: nativeobj.CNe, A: status, B: zero, To: exit}, line, place)
+				continue
+			}
+			put(&b, op, line, place)
+		case _:
+			put(&b, op, line, place)
+		}
+	}
+	if tail {
+		let line = g.Line
+		let place = nativeobj.Place{File: g.File, Col: g.Col}
+		let mut zs = []int{}
+		let mut tailOps = []nativeobj.Op{nativeobj.Label{Id: exit}}
+		if own {
+			tailOps = tailOps.Append(nativeobj.Const{Dst: two, V: 2})
+			tailOps = tailOps.Append(nativeobj.Store{Ptr: sp, Val: two})
+		}
+		for t in g.Results {
+			zs = zs.Append(slots.Len())
+			tailOps = tailOps.Append(nativeobj.Zero{Dst: slots.Len()})
+			slots = slots.Append(t)
+		}
+		tailOps = tailOps.Append(nativeobj.Return{Vals: zs})
+		for o in tailOps {
+			put(&b, o, line, place)
+		}
+	}
+	nativeobj.Func{..g, Slots: slots, Ops: b.ops, Lines: b.lines, Places: b.places}
+}
+
+// opsBuf is a function's ops being built, each with its line and place.
+type opsBuf { ops []nativeobj.Op, lines []int, places []nativeobj.Place }
+
+func put(b mut opsBuf, o nativeobj.Op, line int, place nativeobj.Place) {
+	b.ops = (*b).ops.Append(o)
+	b.lines = (*b).lines.Append(line)
+	b.places = (*b).places.Append(place)
+}
+
+func maxLabel(f nativeobj.Func) int {
+	let mut m = -1
+	for op in f.Ops {
+		let id = match op {
+		case nativeobj.Label as l:
+			l.Id
+		case nativeobj.Jump as j:
+			j.To
+		case nativeobj.JumpIf as j:
+			j.To
+		case _:
+			-1
+		}
+		if id > m {
+			m = id
+		}
+	}
+	m
+}
+
+// shiftedFunc is f with a parameter of type t added at slot at (after its
+// parameters): every slot from at on moves up one.
+func shiftedFunc(f nativeobj.Func, at int, t int) nativeobj.Func {
+	let mut slots = f.Slots[0:at]
+	slots = slots.Append(t)
+	slots = slots.Concat(f.Slots[at:f.Slots.Len()])
+	let mut ops = []nativeobj.Op{}
+	for op in f.Ops {
+		ops = ops.Append(shiftedOp(op, at))
+	}
+	nativeobj.Func{..f, Params: f.Params.Append(t), Slots: slots, Ops: ops}
+}
+
+func up(s int, at int) int { if s >= at { s + 1 } else { s } }
+
+func upAll(xs []int, at int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(up(x, at))
+	}
+	out
+}
+
+// shiftedOp is op with each slot from at on moved up one.
+func shiftedOp(op nativeobj.Op, at int) nativeobj.Op {
+	match op {
+	case nativeobj.Const as x:
+		nativeobj.Const{..x, Dst: up(x.Dst, at)}
+	case nativeobj.ConstStr as x:
+		nativeobj.ConstStr{..x, Dst: up(x.Dst, at)}
+	case nativeobj.Zero as x:
+		nativeobj.Zero{Dst: up(x.Dst, at)}
+	case nativeobj.Arith as x:
+		nativeobj.Arith{..x, Dst: up(x.Dst, at), A: up(x.A, at), B: up(x.B, at)}
+	case nativeobj.Convert as x:
+		nativeobj.Convert{Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.Len as x:
+		nativeobj.Len{Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.Load as x:
+		nativeobj.Load{Dst: up(x.Dst, at), Ptr: up(x.Ptr, at)}
+	case nativeobj.StorePtr as x:
+		nativeobj.StorePtr{Ptr: up(x.Ptr, at), Val: up(x.Val, at)}
+	case nativeobj.Store as x:
+		nativeobj.Store{Ptr: up(x.Ptr, at), Val: up(x.Val, at)}
+	case nativeobj.AddrOf as x:
+		nativeobj.AddrOf{Dst: up(x.Dst, at), Of: up(x.Of, at)}
+	case nativeobj.RecordLit as x:
+		nativeobj.RecordLit{Dst: up(x.Dst, at), Vals: upAll(x.Vals, at)}
+	case nativeobj.FieldGet as x:
+		nativeobj.FieldGet{..x, Dst: up(x.Dst, at), Base: up(x.Base, at)}
+	case nativeobj.FieldSet as x:
+		nativeobj.FieldSet{..x, Ptr: up(x.Ptr, at), Val: up(x.Val, at)}
+	case nativeobj.Index as x:
+		nativeobj.Index{Dst: up(x.Dst, at), Slice: up(x.Slice, at), Idx: up(x.Idx, at)}
+	case nativeobj.SliceLit as x:
+		nativeobj.SliceLit{Dst: up(x.Dst, at), Elems: upAll(x.Elems, at)}
+	case nativeobj.GetGlobal as x:
+		nativeobj.GetGlobal{..x, Dst: up(x.Dst, at)}
+	case nativeobj.SetGlobal as x:
+		nativeobj.SetGlobal{..x, Src: up(x.Src, at)}
+	case nativeobj.Call as x:
+		nativeobj.Call{..x, Dsts: upAll(x.Dsts, at), Args: upAll(x.Args, at)}
+	case nativeobj.CallClosure as x:
+		nativeobj.CallClosure{Dsts: upAll(x.Dsts, at), Fn: up(x.Fn, at), Args: upAll(x.Args, at)}
+	case nativeobj.Label:
+		op
+	case nativeobj.Jump:
+		op
+	case nativeobj.JumpIf as x:
+		nativeobj.JumpIf{..x, A: up(x.A, at), B: up(x.B, at)}
+	case nativeobj.Return as x:
+		nativeobj.Return{Vals: upAll(x.Vals, at)}
+	case nativeobj.ClosureEnv as x:
+		nativeobj.ClosureEnv{Dst: up(x.Dst, at)}
+	case nativeobj.Alloc as x:
+		nativeobj.Alloc{Dst: up(x.Dst, at)}
+	case nativeobj.MakeClosure as x:
+		nativeobj.MakeClosure{..x, Dst: up(x.Dst, at), Env: if x.Env >= 0 { up(x.Env, at) } else { x.Env }}
+	case nativeobj.FuncAddr as x:
+		nativeobj.FuncAddr{..x, Dst: up(x.Dst, at)}
+	case nativeobj.Append as x:
+		nativeobj.Append{Dst: up(x.Dst, at), Slice: up(x.Slice, at), Elem: up(x.Elem, at)}
+	case nativeobj.SliceOp as x:
+		nativeobj.SliceOp{Dst: up(x.Dst, at), Src: up(x.Src, at), Lo: if x.Lo >= 0 { up(x.Lo, at) } else { x.Lo }, Hi: if x.Hi >= 0 { up(x.Hi, at) } else { x.Hi }}
+	case nativeobj.StringIndex as x:
+		nativeobj.StringIndex{Dst: up(x.Dst, at), Str: up(x.Str, at), Idx: up(x.Idx, at)}
+	case nativeobj.MakeIface as x:
+		nativeobj.MakeIface{Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.IfaceIs as x:
+		nativeobj.IfaceIs{..x, Dst: up(x.Dst, at), Iface: up(x.Iface, at)}
+	case nativeobj.IfaceData as x:
+		nativeobj.IfaceData{Dst: up(x.Dst, at), Iface: up(x.Iface, at)}
+	case nativeobj.CallIface as x:
+		nativeobj.CallIface{..x, Dsts: upAll(x.Dsts, at), Iface: up(x.Iface, at), Args: upAll(x.Args, at)}
+	case nativeobj.MakeUnion as x:
+		nativeobj.MakeUnion{..x, Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.UnionTag as x:
+		nativeobj.UnionTag{Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.UnionData as x:
+		nativeobj.UnionData{..x, Dst: up(x.Dst, at), Src: up(x.Src, at)}
+	case nativeobj.Trap:
+		op
+	}
+}
+
+// ShiftedOpMovesEverySlot: shiftedOp moves each slot an op reads or
+// writes (nativeobj.OpUses, OpDefs) from at on up one, and no other.
+law ShiftedOpMovesEverySlot(k int) {
+	let n = ((k % 38) + 38) % 38
+	let op = sampleOp(n, ((k/38)%9+9)%9)
+	let at = ((k/7)%6 + 6) % 6
+	let got = shiftedOp(op, at)
+	nativeobj.OpUses(got) == upAll(nativeobj.OpUses(op), at) && nativeobj.OpDefs(got) == upAll(nativeobj.OpDefs(op), at)
+}
+
+// sampleOp is the op of kind n of nativeobj.Op, its slots counted from b.
+func sampleOp(n int, b int) nativeobj.Op {
+	let s = []int{b, b + 1, b + 2, b + 3, b + 4}
+	let ops = []nativeobj.Op{
+		nativeobj.Const{Dst: s[0], V: 7},
+		nativeobj.ConstStr{Dst: s[0], V: "s"},
+		nativeobj.Zero{Dst: s[1]},
+		nativeobj.Arith{Dst: s[0], Kind: nativeobj.AAdd, A: s[1], B: s[2]},
+		nativeobj.Convert{Dst: s[0], Src: s[3]},
+		nativeobj.Len{Dst: s[2], Src: s[0]},
+		nativeobj.Load{Dst: s[1], Ptr: s[4]},
+		nativeobj.StorePtr{Ptr: s[0], Val: s[2]},
+		nativeobj.Store{Ptr: s[3], Val: s[1]},
+		nativeobj.AddrOf{Dst: s[2], Of: s[0]},
+		nativeobj.RecordLit{Dst: s[0], Vals: []int{s[1], s[4]}},
+		nativeobj.FieldGet{Dst: s[1], Base: s[2], Field: 1},
+		nativeobj.FieldSet{Ptr: s[0], Field: 0, Val: s[3]},
+		nativeobj.Index{Dst: s[0], Slice: s[1], Idx: s[2]},
+		nativeobj.SliceLit{Dst: s[4], Elems: []int{s[0], s[1]}},
+		nativeobj.GetGlobal{Dst: s[2], Global: 0},
+		nativeobj.SetGlobal{Global: 0, Src: s[1]},
+		nativeobj.Call{Dsts: []int{s[0]}, Target: "p.f", Args: []int{s[1], s[2]}},
+		nativeobj.CallClosure{Dsts: []int{s[3]}, Fn: s[0], Args: []int{s[4]}},
+		nativeobj.Label{Id: 1},
+		nativeobj.Jump{To: 1},
+		nativeobj.JumpIf{Cond: nativeobj.CNe, A: s[0], B: s[2], To: 1},
+		nativeobj.Return{Vals: []int{s[1], s[3]}},
+		nativeobj.ClosureEnv{Dst: s[2]},
+		nativeobj.Alloc{Dst: s[0]},
+		nativeobj.MakeClosure{Dst: s[1], Target: "p.f", Env: s[3]},
+		nativeobj.FuncAddr{Dst: s[4], Target: "p.f"},
+		nativeobj.Append{Dst: s[0], Slice: s[1], Elem: s[2]},
+		nativeobj.SliceOp{Dst: s[0], Src: s[1], Lo: s[2], Hi: s[3]},
+		nativeobj.StringIndex{Dst: s[0], Str: s[1], Idx: s[2]},
+		nativeobj.MakeIface{Dst: s[3], Src: s[0]},
+		nativeobj.IfaceIs{Dst: s[0], Iface: s[2], ConcreteType: 0},
+		nativeobj.IfaceData{Dst: s[1], Iface: s[0]},
+		nativeobj.CallIface{Dsts: []int{s[0]}, Iface: s[1], Method: 0, Args: []int{s[2], s[3]}},
+		nativeobj.MakeUnion{Dst: s[0], Src: s[1], Tag: 0},
+		nativeobj.UnionTag{Dst: s[2], Src: s[3]},
+		nativeobj.UnionData{Dst: s[4], Src: s[0], Tag: 1},
+		nativeobj.Trap{Why: "t"},
+	}
+	ops[n]
+}
+
+// RaisedChecksEveryRaisingCall: after Raised, a function that raises
+// takes the status word last, and each call of it in a caller passes a
+// status address and is followed by a check of that status that jumps to
+// a label of the caller, which then raises in turn.
+law RaisedChecksEveryRaisingCall(k int) {
+	let calls = ((k%3)+3)%3 + 1
+	let (p0, ptrInt) = withPtrInt(nativeobj.Tiny(1, 2, nativeobj.SampleDep()))
+	let i = p0.Types[ptrInt].Elem
+	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{i}, Slots: []int{i}, Ops: []nativeobj.Op{nativeobj.Call{Dsts: []int{}, Target: native.RaiseMark, Args: []int{}}, nativeobj.Const{Dst: 0, V: k}, nativeobj.Return{Vals: []int{0}}}, Lines: []int{1, 1, 1}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let mut gops = []nativeobj.Op{}
+	for _ in 0..calls {
+		gops = gops.Append(nativeobj.Call{Dsts: []int{0}, Target: nativeobj.SymName(p0, "f"), Args: []int{}})
+	}
+	gops = gops.Append(nativeobj.Return{Vals: []int{0}})
+	let mut glines = []int{}
+	for _ in gops {
+		glines = glines.Append(2)
+	}
+	let g = nativeobj.Func{Name: "g", Params: []int{}, Results: []int{i}, Slots: []int{i}, Ops: gops, Lines: glines, Places: []nativeobj.Place{}, Line: 2, Col: 1, File: 0}
+	let q = Raised(nativeobj.Package{..p0, Funcs: []nativeobj.Func{f, g}}) catch {
+	case nativeplan.NotLowered:
+		return false
+	}
+	let rf = q.Funcs[0]
+	let rg = q.Funcs[1]
+	let mut checked = 0
+	let mut labels = []int{}
+	for op in rg.Ops {
+		match op {
+		case nativeobj.Label as l:
+			labels = labels.Append(l.Id)
+		case _:
+		}
+	}
+	for j, op in rg.Ops {
+		match op {
+		case nativeobj.Call as c:
+			if c.Target == nativeobj.SymName(q, "f") && c.Args.Len() == 1 && j+2 < rg.Ops.Len() {
+				match rg.Ops[j+2] {
+				case nativeobj.JumpIf as ji:
+					if slices.Contains(labels, ji.To) {
+						checked = checked + 1
+					}
+				case _:
+				}
+			}
+		case _:
+		}
+	}
+	rf.Params.Len() == 1 && rg.Params.Len() == 1 && checked == calls
+}
