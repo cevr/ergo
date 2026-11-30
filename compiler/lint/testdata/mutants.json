@@ -513,8 +513,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/copiestext.ergo",
       "decl": "EncodePackageCopies",
-      "from": "\t\t\tputField(&b, kind)\n",
-      "to": "\t\t\tputField(&b, name)\n",
+      "from": "\t\t\tPutField(&b, kind)\n",
+      "to": "\t\t\tPutField(&b, name)\n",
       "rule": "The text keeps the kind of the declaration a copy is bound to.",
       "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
       "gap": "not-run-crunch"

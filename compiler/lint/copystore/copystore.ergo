@@ -167,7 +167,7 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 		let at = slices.IndexFunc(memo.Entries, func(e Entry) bool { e.Pkg == pkg })
 		if at >= 0 && memo.Entries[at].Key == key {
 			match lint.DecodePackageCopies(memo.Entries[at].Text) {
-			case option.Some{Value: p}:
+			case option.Some{p}:
 				if p.Keep.Len() == files.Len() {
 					let mut parses = 0
 					let mut parsed = []syntax.Parsed{}
@@ -208,7 +208,7 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
 		Copies: p,
 		Parses: files.Len(),
-		Entry:  Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{Value: p}},
+		Entry:  Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}},
 	}
 }
 
@@ -274,7 +274,7 @@ func Put(w mut Writer, e Entry) needs fs.Files | fs.Writes {
 			return
 		}
 		w.started = true
-		putField(&w.part, FileVersion)
+		lint.PutField(&w.part, FileVersion)
 		for h in w.held {
 			add(w, h)
 		}
@@ -299,7 +299,9 @@ func flush(w mut Writer) needs fs.Files | fs.Writes {
 	fs.Writes.AppendFile(w.memo.Temp, w.part.String()) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		w.failed = true
-		dropTemp(w.memo.Temp)
+		fs.Writes.Remove(w.memo.Temp) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
 	}
 	w.part = strings.NewBuilder()
 }
@@ -318,15 +320,17 @@ func Finish(w Writer) needs fs.Files | fs.Writes {
 			add(&v, e)
 		}
 	}
-	putField(&v.part, "end")
-	putField(&v.part, strconv.Itoa(v.count))
+	lint.PutField(&v.part, "end")
+	lint.PutField(&v.part, strconv.Itoa(v.count))
 	flush(&v)
 	if v.failed {
 		return
 	}
 	fs.Writes.Rename(v.memo.Temp, v.memo.Path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-		dropTemp(v.memo.Temp)
+		fs.Writes.Remove(v.memo.Temp) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
 	}
 }
 
@@ -340,38 +344,32 @@ func Save(memo Memo, read []Entry) needs fs.Files | fs.Writes {
 	Finish(w)
 }
 
-func dropTemp(tmp string) needs fs.Writes {
-	fs.Writes.Remove(tmp) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-	}
-}
-
 // EncodeEntries is entries as the file's text: the version, each entry
 // as "e", its package, key and copies text, then "end" and the count,
 // every field written "<len>:<bytes>".
 func EncodeEntries(entries []Entry) string {
 	let mut b = strings.NewBuilder()
-	putField(&b, FileVersion)
+	lint.PutField(&b, FileVersion)
 	for e in entries {
 		putEntry(&b, e)
 	}
-	putField(&b, "end")
-	putField(&b, strconv.Itoa(entries.Len()))
+	lint.PutField(&b, "end")
+	lint.PutField(&b, strconv.Itoa(entries.Len()))
 	b.String()
 }
 
 func putEntry(b mut strings.Builder, e Entry) {
-	putField(b, "e")
-	putField(b, e.Pkg)
-	putField(b, e.Key)
-	putField(b, TextOf(e))
+	lint.PutField(b, "e")
+	lint.PutField(b, e.Pkg)
+	lint.PutField(b, e.Key)
+	lint.PutField(b, TextOf(e))
 }
 
 // TextOf is e's copies as text: the text a file held, else the text of
 // the copies computed this run.
 func TextOf(e Entry) string {
 	match e.Copies {
-	case option.Some{Value: p}:
+	case option.Some{p}:
 		if e.Text == "" { lint.EncodePackageCopies(p) } else { e.Text }
 	case option.None:
 		e.Text
@@ -419,12 +417,6 @@ func DecodeEntries(text string) []Entry {
 }
 
 type badFile {}
-
-func putField(b mut strings.Builder, s string) {
-	b.WriteString(strconv.Itoa(s.Len()))
-	b.WriteByte(byte(58))
-	b.WriteString(s)
-}
 
 func readField(text string, at mut int) string fails badFile {
 	let rest = text[*at:text.Len()]

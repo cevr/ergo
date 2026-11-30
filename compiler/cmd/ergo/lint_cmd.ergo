@@ -410,7 +410,7 @@ func loadLintWorkspace(
 	for u in ids {
 		let r = try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh)
 		match r.Entry {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			copystore.Put(&kept, e)
 		case option.None:
 		}
@@ -649,9 +649,9 @@ func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly
 		Srcs:   srcs,
 		Parsed: read.Parsed,
 		Deps:   slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
-		Copies: option.Some[lint.Copies]{Value: read.Copies.Copies},
+		Copies: option.Some[lint.Copies]{read.Copies.Copies},
 		Parses: read.Parses,
-		Entry:  option.Some[copystore.Entry]{Value: read.Entry},
+		Entry:  option.Some[copystore.Entry]{read.Entry},
 	}
 }
 

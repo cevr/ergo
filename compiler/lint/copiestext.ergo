@@ -34,51 +34,51 @@ func PackageCopiesOf(u UnitInput) PackageCopies {
 func EncodePackageCopies(p PackageCopies) string {
 	let c = p.Copies
 	let mut b = strings.NewBuilder()
-	putField(&b, CopiesTextVersion)
+	PutField(&b, CopiesTextVersion)
 	putInt(&b, p.Imports.Len())
 	for imp in p.Imports {
-		putField(&b, imp)
+		PutField(&b, imp)
 	}
 	putInt(&b, p.Keep.Len())
 	for k in p.Keep {
-		putField(&b, if k { "1" } else { "0" })
+		PutField(&b, if k { "1" } else { "0" })
 	}
 	putInt(&b, c.list.Len())
 	for x in c.list {
 		putInt(&b, x.pkg)
 		putInt(&b, x.at)
 		match x.own {
-		case option.Some{Value: o}:
+		case option.Some{o}:
 			let (kind, name) = o
-			putField(&b, "1")
-			putField(&b, kind)
-			putField(&b, name)
+			PutField(&b, "1")
+			PutField(&b, kind)
+			PutField(&b, name)
 		case option.None:
-			putField(&b, "0")
+			PutField(&b, "0")
 		}
 		let d = x.d
 		putInt(&b, d.File)
 		putInt(&b, dense.Index(d.Row))
-		putField(&b, d.Kind)
-		putField(&b, d.Name)
+		PutField(&b, d.Kind)
+		PutField(&b, d.Name)
 		putInt(&b, d.Line)
 		putInt(&b, d.Lines)
-		putField(&b, d.Exact)
-		putField(&b, d.Shape)
-		putField(&b, d.Open)
+		PutField(&b, d.Exact)
+		PutField(&b, d.Shape)
+		PutField(&b, d.Open)
 		putInt(&b, d.Imports.Len())
 		for imp in d.Imports {
-			putField(&b, imp)
+			PutField(&b, imp)
 		}
 		putInt(&b, d.Spots.Len())
 		for s in d.Spots {
-			putField(&b, spotKindText(s.Kind))
+			PutField(&b, spotKindText(s.Kind))
 			putInt(&b, s.At)
-			putField(&b, s.Text)
-			putField(&b, s.Key)
+			PutField(&b, s.Text)
+			PutField(&b, s.Key)
 		}
 	}
-	putField(&b, "end")
+	PutField(&b, "end")
 	b.String()
 }
 
@@ -94,20 +94,23 @@ func DecodePackageCopies(text string) option.Option[PackageCopies] {
 	if r.at != text.Len() {
 		return option.None
 	}
-	option.Some[PackageCopies]{Value: p}
+	option.Some[PackageCopies]{p}
 }
 
 type badCopiesText {}
 
 type copiesReader { text string, at int }
 
-func putField(b mut strings.Builder, s string) {
+// PutField writes s to b as one field of a framed text, "<len>:<bytes>",
+// so no field's bytes run into the next (EncodePackageCopies; copystore's
+// module file).
+func PutField(b mut strings.Builder, s string) {
 	b.WriteString(strconv.Itoa(s.Len()))
 	b.WriteByte(byte(58))
 	b.WriteString(s)
 }
 
-func putInt(b mut strings.Builder, n int) { putField(b, strconv.Itoa(n)) }
+func putInt(b mut strings.Builder, n int) { PutField(b, strconv.Itoa(n)) }
 
 func spotKindText(k semhash.SpotKind) string {
 	match k {
@@ -198,7 +201,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		case "1":
 			let kind = try readField(r)
 			let name = try readField(r)
-			option.Some[(string, string)]{Value: (kind, name)}
+			option.Some[(string, string)]{(kind, name)}
 		case "0":
 			option.None
 		case _:
@@ -274,5 +277,5 @@ law CopiesTextRoundTrips(pick int, cut int) {
 	let c = PackageCopiesOf(inp.Units[p.Unit])
 	let text = EncodePackageCopies(c)
 	let k = ((cut % text.Len()) + text.Len()) % text.Len()
-	DecodePackageCopies(text) == option.Some[PackageCopies]{Value: c} && DecodePackageCopies(text[0:k]) == option.None
+	DecodePackageCopies(text) == option.Some[PackageCopies]{c} && DecodePackageCopies(text[0:k]) == option.None
 }
