@@ -1,5 +1,5 @@
 {
-  "about": "compiler/lint/copystore: the store of each package's lint.PackageCopies under the key of its files' bytes and the tool.",
+  "about": "compiler/lint/copystore: each module's one file of lint.PackageCopies entries, keyed by its files' bytes and the tool, read once and written once per run.",
   "mutants": [
     {
       "name": "copystore-key-drops-bytes",
@@ -28,8 +28,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/copystore/copystore.ergo",
       "decl": "Read",
-      "from": "\t\t\t\t\tif p.Keep[i] {\n",
-      "to": "\t\t\t\t\tif false {\n",
+      "from": "\t\t\t\t\t\tif p.Keep[i] {\n",
+      "to": "\t\t\t\t\t\tif false {\n",
       "rule": "A stored package still parses each file that keeps its tree (a suppression, a parse failure).",
       "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
@@ -43,6 +43,39 @@
       "to": "if key != \"\" {",
       "rule": "--fresh reads past the store.",
       "killers": ["compiler/lint/copystore:WarmReadParsesNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-torn-file-read",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "DecodeEntries",
+      "from": "if end != \"end\" || at != text.Len() {",
+      "to": "if false {",
+      "rule": "A module's file cut short reads as no entries, never as the entries before the cut.",
+      "killers": ["compiler/lint/copystore:law:TornFileReadsAsMisses"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-save-drops-others",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Merged",
+      "from": "let mut out = slices.Filter(memo.Entries,",
+      "to": "let mut out = slices.Filter([]Entry{},",
+      "rule": "A run over part of a module keeps the other packages' entries: lint ./a after lint hits, and lint after lint ./a too.",
+      "killers": ["compiler/lint/copystore:WarmReadParsesNothing", "compiler/lint/copystore:law:RacingSavesLeaveOneWholeFile"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-save-never-writes",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Changed",
+      "from": "r.Key != \"\" && !slices.Any(memo.Entries,",
+      "to": "false && !slices.Any(memo.Entries,",
+      "rule": "A run with a new or changed entry writes the module's file.",
+      "killers": ["compiler/lint/copystore:WarmReadParsesNothing", "compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
     }
   ]

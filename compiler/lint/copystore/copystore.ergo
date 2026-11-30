@@ -1,9 +1,19 @@
-// Package copystore keeps each package's lint.PackageCopies on disk under
-// the key of its files' bytes, so a run whose rules read only copies
-// (lint.ReadsOnlyCopies: duplicate-func by default) parses, binds and
-// hashes only the packages whose files changed since the last run.
+// Package copystore keeps each package's lint.PackageCopies on disk, so a
+// run whose rules read only copies (lint.ReadsOnlyCopies: duplicate-func
+// by default) parses, binds and hashes only the packages whose files
+// changed since the last run.
+//
+// A module's entries live in one file, <root>/lint/<name>, named by the
+// module's root and the tool's path. A run reads the file once (Load),
+// answers each package from it or from the package's trees (Read), and
+// writes the file once at its end (Save), and only when an entry changed:
+// the file's old entries with this run's in their place, so a run over
+// part of the module keeps the rest. The file is framed and closed by a
+// count, so a file cut short reads as no entries. Two runs at once in one
+// module: each writes its whole file by a rename, so the last writer's
+// file is the one left, never a mix; the other's new entries are misses
+// the next run computes again.
 
-import compiler/build
 import compiler/cachekey
 import compiler/check/bind
 import compiler/lint
@@ -18,46 +28,73 @@ import slices
 import strconv
 import strings
 
-// Store is where entries are kept: Dir the folder that holds them and
-// Tool the identity of the program that computed them (a digest of its
-// executable), so another compiler's entry is another key. Dir "" keeps
-// and reads nothing.
-type Store { Dir string, Tool string }
+// Store is where a tool keeps its entries: Dir the folder that holds the
+// files ("" keeps and reads nothing), Tool the digest of the executable
+// that computes them (another tool's entry is another key), Exe its path.
+type Store { Dir string, Tool string, Exe string }
 
 // Source is one file of a package: its path as lint names it (Rel), as
 // the command line names it (Name), and its bytes.
 type Source { Rel string, Name string, Src string }
 
+// Entry is one package's kept answer: the package (its folder), the key
+// of its files' bytes and the text of its PackageCopies.
+type Entry { Pkg string, Key string, Text string }
+
+// Memo is a module's file as a run found it: its path ("" for none) and
+// its entries, one per package, in package order.
+type Memo { Path string, Entries []Entry }
+
 // Package is one package as a copies-only run reads it: each file's tree
 // (an empty tree for a file whose tree the run does not keep), its
-// PackageCopies, and how many files were parsed to give them: 0 when the
-// store held the entry and no file keeps its tree.
-type Package { Parsed []syntax.Parsed, Copies lint.PackageCopies, Parses int }
+// PackageCopies, how many files were parsed to give them (0 when the
+// memo held the entry and no file keeps its tree), and its entry.
+type Package { Parsed []syntax.Parsed, Copies lint.PackageCopies, Parses int, Entry Entry }
 
 // None is the Store that keeps nothing: every read parses.
-func None() Store { Store{Dir: "", Tool: ""} }
+func None() Store { Store{Dir: "", Tool: "", Exe: ""} }
 
-// DirName is the folder of the entries under the build cache's root.
+// DirName is the folder of the files under the store's root.
 let DirName = "lint"
 
+// FileVersion names the form of a module's file; a file of another form
+// reads as no entries.
+let FileVersion = "ergo-lint-store/1"
+
 // Open is the store of the program whose executable is at exe, under the
-// build cache's root as build.ResolveRoot finds it in environ (ERGO_CACHE,
-// else the user's cache; none under a Go test without ERGO_CACHE). Its
-// tool is the digest of the executable's bytes. No root or no readable
-// executable is None.
+// root of Ergo's one store as environ names it: ERGO_CACHE (absolute),
+// else XDG_CACHE_HOME/ergo, else HOME/.cache/ergo; under a Go test only
+// ERGO_CACHE. Its tool is the digest of the executable's bytes. No root
+// or no readable executable is None.
 func Open(environ []string, exe string, underGoTest bool) Store needs fs.Files {
 	if exe == "" {
 		return None()
 	}
-	let root = build.ResolveRoot(environ, envValue(environ, "HOME"), envValue(environ, "XDG_CACHE_HOME"), underGoTest) catch {
-	case build.BuildError:
+	let root = storeRoot(environ, underGoTest)
+	if root == "" {
 		return None()
 	}
 	let image = fs.Files.ReadFile(exe) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return None()
 	}
-	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image))}
+	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image)), Exe: exe}
+}
+
+func storeRoot(environ []string, underGoTest bool) string {
+	let own = envValue(environ, "ERGO_CACHE")
+	if own != "" {
+		return if filepath.IsAbs(own) { filepath.Clean(own) } else { "" }
+	}
+	if underGoTest {
+		return ""
+	}
+	let xdg = envValue(environ, "XDG_CACHE_HOME")
+	if xdg != "" && filepath.IsAbs(xdg) {
+		return filepath.Join([]string{xdg, "ergo"})
+	}
+	let home = envValue(environ, "HOME")
+	if home == "" { "" } else { filepath.Join([]string{home, ".cache", "ergo"}) }
 }
 
 func envValue(environ []string, name string) string {
@@ -65,9 +102,20 @@ func envValue(environ []string, name string) string {
 	if set.Len() == 0 { "" } else { strings.TrimPrefix(set[0], name+"=") }
 }
 
-// Key is the store's key of a package of files: the store's tool, the
-// text form's version and each file's names and bytes (by their digest),
-// in order, each part framed by its length (cachekey.Fields).
+// FileOf is the path of the file of the module at root: one per module
+// and tool path, so a rebuilt tool replaces its file's entries.
+func FileOf(s Store, root string) string {
+	let name = hex.Encode(sha256.Sum(cachekey.Fields([]cachekey.Field{
+		cachekey.Field{Name: "version", Value: FileVersion},
+		cachekey.Field{Name: "exe", Value: s.Exe},
+		cachekey.Field{Name: "root", Value: filepath.Clean(root)},
+	})))
+	filepath.Join([]string{s.Dir, name})
+}
+
+// Key is the key of a package of files: the store's tool, the copies
+// text's version and each file's names and bytes (by their digest), in
+// order, each part framed by its length (cachekey.Fields).
 func Key(s Store, files []Source) string {
 	let mut fields = []cachekey.Field{
 		cachekey.Field{Name: "version", Value: lint.CopiesTextVersion},
@@ -82,31 +130,47 @@ func Key(s Store, files []Source) string {
 	cachekey.Fields(fields)
 }
 
-// Read is the package of files: from the store's entry under Key when it
-// holds one and fresh is false, else from the files' trees, then kept
-// under Key. A file whose entry says it keeps its tree is parsed either
-// way. An entry that cannot be read or written is no entry: the answer
-// is the trees', and the next run computes it again.
-func Read(s Store, files []Source, fresh bool) Package needs fs.Files | fs.Writes {
+// Load is the file of the module at root as it is now: no entries when
+// the store keeps nothing, when there is no file or it cannot be read, or
+// when it is not a whole file of this form (cut short, another version).
+func Load(s Store, root string) Memo needs fs.Files {
+	if s.Dir == "" {
+		return Memo{Path: "", Entries: []Entry{}}
+	}
+	let path = FileOf(s, root)
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Memo{Path: path, Entries: []Entry{}}
+	}
+	Memo{Path: path, Entries: DecodeEntries(text)}
+}
+
+// Read is the package pkg of files: from memo's entry for pkg when its key
+// is the files' key and fresh is false, else from the files' trees. A
+// file whose entry says it keeps its tree is parsed either way.
+func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 	let key = if s.Dir == "" { "" } else { Key(s, files) }
+	let empty = syntax.Parse("")
 	if key != "" && !fresh {
-		match lookup(s, key) {
-		case option.Some{Value: p}:
-			if p.Keep.Len() == files.Len() {
-				let mut parses = 0
-				let mut parsed = []syntax.Parsed{}
-				let empty = syntax.Parse("")
-				for i, f in files {
-					if p.Keep[i] {
-						parsed = parsed.Append(syntax.Parse(f.Src))
-						parses = parses + 1
-					} else {
-						parsed = parsed.Append(empty)
+		let at = slices.IndexFunc(memo.Entries, func(e Entry) bool { e.Pkg == pkg })
+		if at >= 0 && memo.Entries[at].Key == key {
+			match lint.DecodePackageCopies(memo.Entries[at].Text) {
+			case option.Some{Value: p}:
+				if p.Keep.Len() == files.Len() {
+					let mut parses = 0
+					let mut parsed = []syntax.Parsed{}
+					for i, f in files {
+						if p.Keep[i] {
+							parsed = parsed.Append(syntax.Parse(f.Src))
+							parses = parses + 1
+						} else {
+							parsed = parsed.Append(empty)
+						}
 					}
+					return Package{Parsed: parsed, Copies: p, Parses: parses, Entry: memo.Entries[at]}
 				}
-				return Package{Parsed: parsed, Copies: p, Parses: parses}
+			case option.None:
 			}
-		case option.None:
 		}
 	}
 	let mut inputs = []lint.FileInput{}
@@ -128,44 +192,135 @@ func Read(s Store, files []Source, fresh bool) Package needs fs.Files | fs.Write
 		Typed:      option.None,
 	}
 	let p = lint.PackageCopiesOf(unit)
-	if key != "" {
-		keep(s, key, lint.EncodePackageCopies(p))
-	}
-	let empty = syntax.Parse("")
+	let text = if key == "" { "" } else { lint.EncodePackageCopies(p) }
 	Package{
 		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
 		Copies: p,
 		Parses: files.Len(),
+		Entry:  Entry{Pkg: pkg, Key: key, Text: text},
 	}
 }
 
-func entryPath(s Store, key string) string { filepath.Join([]string{s.Dir, key[0:2], key}) }
-
-func lookup(s Store, key string) option.Option[lint.PackageCopies] needs fs.Files {
-	let text = fs.Files.ReadFile(entryPath(s, key)) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return option.None
+// Merged is memo's entries with read's in place of those of the same
+// package and read's new packages added, in package order.
+func Merged(memo Memo, read []Entry) []Entry {
+	let mut out = slices.Filter(memo.Entries, func(e Entry) bool { !slices.Any(read, func(r Entry) bool { r.Pkg == e.Pkg }) })
+	for r in read {
+		if r.Key != "" {
+			out = out.Append(r)
+		}
 	}
-	lint.DecodePackageCopies(text)
+	slices.SortFunc(out, func(a Entry, b Entry) int { strings.Compare(a.Pkg, b.Pkg) })
 }
 
-func keep(s Store, key string, text string) needs fs.Files | fs.Writes {
-	let path = entryPath(s, key)
-	fs.Writes.MkdirAll(filepath.Dir(path)) catch {
+// Changed reports whether read holds an entry memo does not: a package
+// memo lacks or whose key differs.
+func Changed(memo Memo, read []Entry) bool {
+	slices.Any(read, func(r Entry) bool {
+		r.Key != "" && !slices.Any(memo.Entries, func(e Entry) bool { e.Pkg == r.Pkg && e.Key == r.Key })
+	})
+}
+
+// Save writes the module's file once, Merged(memo, read), when Changed:
+// one whole file by a rename. A write that fails leaves the old file or
+// none; the next run's misses compute again.
+func Save(memo Memo, read []Entry) needs fs.Files | fs.Writes {
+	if memo.Path == "" || !Changed(memo, read) {
+		return
+	}
+	fs.Writes.MkdirAll(filepath.Dir(memo.Path)) catch {
 	case fs.Denied, fs.Failed:
 		return
 	}
-	let tmp = path + ".tmp." + hex.Encode(sha256.Sum(text))[0:16]
-	fs.Writes.WriteFile(tmp, text) catch {
+	fs.Writes.WriteFile(memo.Path, EncodeEntries(Merged(memo, read))) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return
 	}
-	fs.Writes.Rename(tmp, path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
-		fs.Writes.Remove(tmp) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+}
+
+// EncodeEntries is entries as the file's text: the version, the count,
+// each entry's package, key and text, and an end field, every field
+// written "<len>:<bytes>".
+func EncodeEntries(entries []Entry) string {
+	let mut b = strings.NewBuilder()
+	putField(&b, FileVersion)
+	putField(&b, strconv.Itoa(entries.Len()))
+	for e in entries {
+		putField(&b, e.Pkg)
+		putField(&b, e.Key)
+		putField(&b, e.Text)
+	}
+	putField(&b, "end")
+	b.String()
+}
+
+// DecodeEntries is the entries EncodeEntries wrote as text, or none when
+// text is not such a text whole.
+func DecodeEntries(text string) []Entry {
+	let mut at = 0
+	let version = readField(text, &at) catch {
+	case badFile:
+		return []Entry{}
+	}
+	if version != FileVersion {
+		return []Entry{}
+	}
+	let count = readField(text, &at) catch {
+	case badFile:
+		return []Entry{}
+	}
+	let n = strconv.Atoi(count) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return []Entry{}
+	}
+	let mut out = []Entry{}
+	for _ in 0..n {
+		let e = readEntry(text, &at) catch {
+		case badFile:
+			return []Entry{}
 		}
+		out = out.Append(e)
 	}
+	let end = readField(text, &at) catch {
+	case badFile:
+		return []Entry{}
+	}
+	if end != "end" || at != text.Len() {
+		return []Entry{}
+	}
+	out
+}
+
+type badFile {}
+
+func putField(b mut strings.Builder, s string) {
+	b.WriteString(strconv.Itoa(s.Len()))
+	b.WriteByte(byte(58))
+	b.WriteString(s)
+}
+
+func readField(text string, at mut int) string fails badFile {
+	let rest = text[*at:text.Len()]
+	let colon = strings.Index(rest, ":")
+	if colon <= 0 {
+		return badFile
+	}
+	let n = strconv.Atoi(rest[0:colon]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return badFile
+	}
+	let start = *at + colon + 1
+	if n < 0 || n > text.Len()-start {
+		return badFile
+	}
+	*at = start + n
+	text[start:start+n]
+}
+
+func readEntry(text string, at mut int) Entry fails badFile {
+	let pkg = try readField(text, at)
+	let key = try readField(text, at)
+	let body = try readField(text, at)
+	Entry{Pkg: pkg, Key: key, Text: body}
 }
 
 let seedSources = []string{
@@ -174,6 +329,16 @@ let seedSources = []string{
 	"type Item { N int }\n\nfunc total(xs []Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s + x.N\n\t}\n\ts\n}\n",
 	"func step(n int) int { n + 1 }\n\nfunc run(n int) int {\n\tlet a = step(n)\n\tlet b = step(a)\n\ta + b\n}\n",
 	"func broken( {\n",
+}
+
+let seedStore = Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo"}
+
+func seedFiles() []Source {
+	let mut files = []Source{}
+	for i, src in seedSources {
+		files = files.Append(Source{Rel: "f\(i).ergo", Name: "ws/f\(i).ergo", Src: src})
+	}
+	files
 }
 
 func storeEdit(files []Source, op int, j int, k int, round int) []Source {
@@ -197,30 +362,35 @@ func storeEdit(files []Source, op int, j int, k int, round int) []Source {
 	out
 }
 
+// runOnce is one run over the package pkg of files: load, read, save.
+func runOnce(s Store, pkg string, files []Source) Package needs fs.Files | fs.Writes {
+	let memo = Load(s, "/ws")
+	let p = Read(s, memo, pkg, files, false)
+	Save(memo, []Entry{p.Entry})
+	p
+}
+
 // StoredReadIsTheFreshRead: over a seeded sequence of edits to a package
 // (a file's bytes changed, a file moved, a file deleted, two files'
-// bytes swapped), a read through a store that kept every earlier answer
-// gives the read with no store, trees and copies alike; and a second
-// read with nothing changed parses only the files that keep their tree.
+// bytes swapped), a run through a store that kept every earlier run's
+// answer reads as the run with no store, trees and copies alike; and a
+// second run with nothing changed parses only the files that keep their
+// tree.
 law StoredReadIsTheFreshRead(ops []int, picks []int) {
 	let mem = fstest.NewMemory()
-	let s = Store{Dir: "/cache/lint", Tool: "t"}
-	let mut files = []Source{}
-	for i, src in seedSources {
-		files = files.Append(Source{Rel: "f\(i).ergo", Name: "ws/f\(i).ergo", Src: src})
-	}
+	let mut files = seedFiles()
 	with context { fs.Files: mem, fs.Writes: mem } {
 		for round in 0..ops.Len()+1 {
 			if round > 0 {
 				let p = if picks.Len() > 0 { picks[round%picks.Len()] } else { round }
 				files = storeEdit(files, (ops[round-1]%4+4)%4, (p%7+7)%7, (p/7%7+7)%7, round)
 			}
-			let stored = Read(s, files, false)
-			let fresh = Read(None(), files, false)
+			let stored = runOnce(seedStore, "/ws/p", files)
+			let fresh = Read(None(), Memo{Path: "", Entries: []Entry{}}, "/ws/p", files, false)
 			if stored.Copies != fresh.Copies || stored.Parsed != fresh.Parsed {
 				return false
 			}
-			let again = Read(s, files, false)
+			let again = runOnce(seedStore, "/ws/p", files)
 			if again.Parses != slices.Filter(fresh.Copies.Keep, func(k bool) bool { k }).Len() || again.Copies != fresh.Copies {
 				return false
 			}
@@ -229,20 +399,68 @@ law StoredReadIsTheFreshRead(ops []int, picks []int) {
 	true
 }
 
+// TornFileReadsAsMisses: a module's file decodes to the entries written,
+// and every cut of it to none, so a file a crash left short gives misses,
+// never a part of an entry.
+law TornFileReadsAsMisses(picks []int, cut int) {
+	let files = seedFiles()
+	let mut entries = []Entry{}
+	for i, p in picks {
+		let pkg = "/ws/p\(i)"
+		let sub = slices.Filter(files, func(f Source) bool { (f.Rel.Len()+p)%2 == 0 || f.Rel == "f0.ergo" })
+		entries = entries.Append(Read(seedStore, Memo{Path: "", Entries: []Entry{}}, pkg, sub, false).Entry)
+	}
+	let text = EncodeEntries(entries)
+	let k = ((cut % text.Len()) + text.Len()) % text.Len()
+	DecodeEntries(text) == entries && DecodeEntries(text[0:k]).Len() == 0
+}
+
+// RacingSavesLeaveOneWholeFile: two runs that loaded the module's file
+// before either saved leave the whole file of the last run that wrote
+// (a run with no changed entry writes nothing), never a mix of both; a
+// later run still reads as the run with no store.
+law RacingSavesLeaveOneWholeFile(opA int, opB int, pick int) {
+	let mem = fstest.NewMemory()
+	let base = seedFiles()
+	let a = storeEdit(base, (opA%4+4)%4, (pick%7+7)%7, (pick/7%7+7)%7, 1)
+	let b = storeEdit(base, (opB%4+4)%4, (pick/3%7+7)%7, (pick/11%7+7)%7, 2)
+	with context { fs.Files: mem, fs.Writes: mem } {
+		let _ = runOnce(seedStore, "/ws/x", base)
+		let _ = runOnce(seedStore, "/ws/y", base)
+		let memoA = Load(seedStore, "/ws")
+		let memoB = Load(seedStore, "/ws")
+		let readA = Read(seedStore, memoA, "/ws/x", a, false)
+		let readB = Read(seedStore, memoB, "/ws/y", b, false)
+		Save(memoA, []Entry{readA.Entry})
+		Save(memoB, []Entry{readB.Entry})
+		let left = Load(seedStore, "/ws")
+		let wroteB = Changed(memoB, []Entry{readB.Entry})
+		let wroteA = Changed(memoA, []Entry{readA.Entry})
+		let want = if wroteB { Merged(memoB, []Entry{readB.Entry}) } else if wroteA { Merged(memoA, []Entry{readA.Entry}) } else { memoA.Entries }
+		if left.Entries != want {
+			return false
+		}
+		let fresh = Read(None(), Memo{Path: "", Entries: []Entry{}}, "/ws/x", a, false)
+		runOnce(seedStore, "/ws/x", a).Copies == fresh.Copies
+	}
+}
+
 // A warm read of an unchanged package parses none of its files (none
 // keeps its tree); after one file's bytes change, the next read parses
-// the package again; --fresh reads past the entry.
+// the package again; --fresh reads past the entry; a run over another
+// package keeps this one's entry; another tool's entry is a miss.
 test WarmReadParsesNothing {
 	let mem = fstest.NewMemory()
-	let s = Store{Dir: "/cache/lint", Tool: "t"}
 	let files = slices.Transform([]int{0, 2, 3}, func(i int) Source { Source{Rel: "f\(i).ergo", Name: "ws/f\(i).ergo", Src: seedSources[i]} })
 	with context { fs.Files: mem, fs.Writes: mem } {
-		assert Read(s, files, false).Parses == 3
-		assert Read(s, files, false).Parses == 0
-		assert Read(s, files, true).Parses == 3
+		assert runOnce(seedStore, "/ws/p", files).Parses == 3
+		assert runOnce(seedStore, "/ws/p", files).Parses == 0
+		assert Read(seedStore, Load(seedStore, "/ws"), "/ws/p", files, true).Parses == 3
+		assert runOnce(seedStore, "/ws/q", files[0:1]).Parses == 1
+		assert runOnce(seedStore, "/ws/p", files).Parses == 0
 		let edited = storeEdit(files, 0, 1, 0, 1)
-		assert Read(s, edited, false).Parses == 3
-		assert Read(s, edited, false).Parses == 0
-		assert Read(Store{..s, Tool: "u"}, edited, false).Parses == 3
+		assert runOnce(seedStore, "/ws/p", edited).Parses == 3
+		assert runOnce(seedStore, "/ws/p", edited).Parses == 0
+		assert Read(Store{..seedStore, Tool: "u"}, Load(seedStore, "/ws"), "/ws/p", edited, false).Parses == 3
 	}
 }

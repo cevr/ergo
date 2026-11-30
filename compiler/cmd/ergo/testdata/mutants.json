@@ -308,9 +308,31 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "readLintPackage",
-      "from": "let read = copystore.Read(copies, sources, fresh)",
-      "to": "let read = copystore.Read(copystore.None(), sources, fresh)",
+      "from": "let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)",
+      "to": "let read = copystore.Read(copystore.None(), memo, driver.PackageDir(store, u), sources, fresh)",
       "rule": "A copies-only lint reads its packages through the store it is given.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-never-saves",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\tcopystore.Save(memo, slices.FilterMap(read, func(r lintPackageRead) option.Option[copystore.Entry] { r.Entry }))\n",
+      "to": "\n",
+      "rule": "A copies-only lint writes the module's file once at the end of its load, so the next lint is warm.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged", "compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-file-per-pattern",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "copystore.Load(copies, store.Root)",
+      "to": "copystore.Load(copies, store.Root + strings.Join(opts.Paths, \",\"))",
+      "rule": "The module's one file serves every pattern: lint ./a after lint hits.",
       "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
       "gap": "not-run-crunch"
     }

@@ -398,7 +398,9 @@ func loadLintWorkspace(
 	for u in 0..int(store.PkgCount) {
 		ids = ids.Append(uint32(u))
 	}
-	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes { try readLintPackage(store, u, workDir, copiesOnly, copies, opts.Fresh) })
+	let memo = if copiesOnly { copystore.Load(copies, store.Root) } else { copystore.Memo{Path: "", Entries: []copystore.Entry{}} }
+	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh) })
+	copystore.Save(memo, slices.FilterMap(read, func(r lintPackageRead) option.Option[copystore.Entry] { r.Entry }))
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -608,16 +610,16 @@ func loadLintWorkspace(
 // lintPackageRead is one package as the loader read it: its files' text
 // and trees, the packages it imports and, for a run that reads only
 // copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
-type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies], Parses int }
+type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies], Parses int, Entry option.Option[copystore.Entry] }
 
-func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, fresh bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, memo copystore.Memo, fresh bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let paths = driver.PackageFiles(store, u)
 	let srcs = try slices.Transform(paths, func(fp string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try fs.Files.ReadFile(fp) })
 	if !copiesOnly {
 		let parsed = slices.Transform(srcs, syntax.Parse)
 		let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
 		let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
-		return lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: srcs.Len()}
+		return lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: srcs.Len(), Entry: option.None}
 	}
 	let modID = store.PkgModID[int(u)]
 	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
@@ -625,13 +627,14 @@ func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly
 	for i, fp in paths {
 		sources = sources.Append(copystore.Source{Rel: lintFileRelPath(workDir, modDir, fp), Name: modcheck.DisplayPath(workDir, fp), Src: srcs[i]})
 	}
-	let read = copystore.Read(copies, sources, fresh)
+	let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)
 	lintPackageRead{
 		Srcs:   srcs,
 		Parsed: read.Parsed,
 		Deps:   slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
 		Copies: option.Some[lint.Copies]{Value: read.Copies.Copies},
 		Parses: read.Parses,
+		Entry:  option.Some[copystore.Entry]{Value: read.Entry},
 	}
 }
 
@@ -1198,11 +1201,44 @@ func warmLint(mem fstest.Memory, self HostSelf, environ []string) (int, string) 
 	(code, rec.Text())
 }
 
+// warmEvict does to the store's files what an eviction or a crash may:
+// by pick, nothing, each file removed, or each file cut to half its bytes.
+func warmEvict(mem fstest.Memory, pick int) {
+	let dir = "/cache/" + copystore.DirName
+	let names = with context { fs.Files: mem } {
+		fs.Files.ReadDir(dir) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return
+		}
+	}
+	for name in names {
+		let path = dir + "/" + name
+		match (pick%3 + 3) % 3 {
+		case 1:
+			mem.Remove(path) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+			}
+		case 2:
+			let text = with context { fs.Files: mem } {
+				fs.Files.ReadFile(path) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					""
+				}
+			}
+			mem.WriteFile(path, text[0:text.Len()/2]) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+			}
+		case _:
+		}
+	}
+}
+
 // WarmLintIsFreshLint: over a seeded sequence of edits to a workspace (a
 // file's bytes changed, a file moved, a file deleted, two files' bytes
-// swapped), plain ergo lint through the copies store that kept every
+// swapped), each followed by nothing, an eviction of the store's files or
+// a cut of them, plain ergo lint through the copies store that kept every
 // earlier run's answer prints and exits as the same lint with no store
-// over the same edits.
+// over the same edits: the entries are only a cache.
 law WarmLintIsFreshLint(ops []int, picks []int) {
 	let warm = duplicatesWorkspace()
 	let cold = duplicatesWorkspace()
@@ -1226,6 +1262,7 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 			let k = (p/5%5 + 5) % 5
 			warmEdit(warm, &wf, op, j, k, round)
 			warmEdit(cold, &cf, op, j, k, round)
+			warmEvict(warm, p)
 		}
 		if warmLint(warm, self, environ) != warmLint(cold, NoHostSelf(), []string{}) {
 			return false
@@ -1238,8 +1275,8 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 	kept.Len() > 0
 }
 
-func warmLoad(mem fstest.Memory, copies copystore.Store) int {
-	let opts = ParseLintOptions([]string{}) catch {
+func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
+	let opts = ParseLintOptions(args) catch {
 	case FlagError:
 		return -1
 	}
@@ -1253,14 +1290,16 @@ func warmLoad(mem fstest.Memory, copies copystore.Store) int {
 }
 
 // A warm lint with no edit parses no file; after one function of a/a.ergo
-// changes, it parses that package's file alone.
+// changes, it parses that package's file alone; a lint of one package
+// after a lint of all reads that package's entry, and keeps the others'.
 test WarmLintParsesOnlyWhatChanged {
 	let mem = duplicatesWorkspace()
-	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t"}
-	assert warmLoad(mem, copies) == warmFiles.Len()
-	assert warmLoad(mem, copies) == 0
+	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo"}
+	assert warmLoad(mem, copies, []string{}) == warmFiles.Len()
+	assert warmLoad(mem, copies, []string{}) == 0
+	assert warmLoad(mem, copies, []string{"./a"}) == 0
 	let mut files = warmFiles
 	warmEdit(mem, &files, 0, 2, 0, 1)
-	assert warmLoad(mem, copies) == 1
-	assert warmLoad(mem, copies) == 0
+	assert warmLoad(mem, copies, []string{"./a"}) == 1
+	assert warmLoad(mem, copies, []string{}) == 0
 }
