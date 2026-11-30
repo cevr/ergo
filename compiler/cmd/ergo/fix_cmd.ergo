@@ -4,6 +4,7 @@ import compiler/driver
 import compiler/fix
 import compiler/format
 import compiler/lint
+import compiler/lint/copystore
 import compiler/syntax
 import filepath
 import fs
@@ -366,6 +367,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		lint.NeedsProgram(conf),
 		lint.WorkspaceRulesOn(conf),
 		false,
+		copystore.None(),
 	) catch {
 	case driver.DiscoverError as de:
 		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}

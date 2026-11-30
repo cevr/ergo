@@ -497,6 +497,50 @@
       "rule": "A file holding a suppression keeps its tree, so the suppression is read.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-field-bound",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "readField",
+      "from": "if n < 0 || n > r.text.Len()-start {",
+      "to": "if n < 0 {",
+      "rule": "A field longer than the text left is a broken text, never a slice past its end.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-own-kind",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "EncodePackageCopies",
+      "from": "\t\t\tPutField(&b, kind)\n",
+      "to": "\t\t\tPutField(&b, name)\n",
+      "rule": "The text keeps the kind of the declaration a copy is bound to.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-row",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "readPackageCopies",
+      "from": "Row: dense.IDAt(count, x.row)",
+      "to": "Row: dense.IDAt(count, 0)",
+      "rule": "A decoded copy keeps its declaration's row.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-keep-flags",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "PackageCopiesOf",
+      "from": "Keep: slices.Transform(u.Files, KeepsTree)",
+      "to": "Keep: slices.Transform(u.Files, func(f FileInput) bool { false })",
+      "rule": "A package's copies name the files whose tree a copies-only run keeps.",
+      "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
+      "gap": "not-run-crunch"
     }
   ]
 }
