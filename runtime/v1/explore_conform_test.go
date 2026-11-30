@@ -102,4 +102,36 @@ func TestChildrenConformReadsEvents(t *testing.T) {
 			}
 		})
 	}
+
+	// An event whose action models/children does not enable in that state
+	// is a mismatch, never a step that keeps the state (CONFORM-IGNORE):
+	// after the child 3 has ended, its re-entry, its failure and a stale drop
+	// with no output queued.
+	ended := seq(tree, one(
+		mach(1, rt.MachineDecide, 1, "", "Enter"),
+		mach(3, rt.MachineStop, 0, "parent"),
+		mach(3, rt.MachineExit, 0),
+	))
+	for _, r := range []struct {
+		name  string
+		event rt.Event
+	}{
+		{"an ended child re-enters", mach(3, rt.MachineDecide, 0, "", "Enter")},
+		{"an ended child fails", mach(3, rt.MachineFail, 0)},
+		{"a stale drop with no output queued", mach(1, rt.MachineDropped, 0, "child")},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			c := newChildrenConformer()
+			for _, e := range ended {
+				c.Event(e)
+			}
+			if got := c.verdict(); got != "" {
+				t.Fatalf("the trace before the event: mismatch %q", got)
+			}
+			c.Event(r.event)
+			if got := c.verdict(); !strings.Contains(got, "models/children conformance mismatch") || !strings.Contains(got, "not enabled") {
+				t.Fatalf("verdict %q, want a mismatch: the action is not enabled", got)
+			}
+		})
+	}
 }
