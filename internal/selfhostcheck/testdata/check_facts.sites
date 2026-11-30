@@ -668,7 +668,7 @@ case fact seed 97
 case fact seed 98
 case fact seed 99
 site conv extra in examples/adventure/game: conv paths_model_tests.ergo 347:9 advSession -> explore.PathSession[advAct, explore.Observed[advObs, advOut, Never], advDriveErr] cell=false
-site conv extra in examples/atlas/cmd/atlas: conv main.ergo 68:12 os.Exit -> api.HostCapacity cell=false
+site conv extra in examples/atlas/cmd/atlas: conv main.ergo 69:12 os.Exit -> api.HostCapacity cell=false
 site conv extra in examples/atlas/settings: conv settings.ergo 182:3 ConfigError -> api.HostCapacity cell=false
 site conv extra in examples/backups/memory: conv paths_model_tests.ergo 205:9 bkSession -> explore.PathSession[bkAct, explore.Observed[bkObs, bkOut, Never], bkDriveErr] cell=false
 site conv extra in examples/board/cmd/board: conv main.ergo 73:11 os.Exit -> time.Clock cell=false
@@ -696,13 +696,7 @@ site conv extra in examples/weather/web: conv tests.ergo 18:19 http.Local -> htt
 site conv extra in examples/work/cmd/work: conv main.ergo 85:11 os.Exit -> time.Clock cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 86:42 Gate -> jobs.Gate cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 92:38 testing.Faulty[jobs.Gate] -> jobs.Gate cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 112:30 exec.Host -> exec.Sessions cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 126:30 exec.Host -> exec.Sessions cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 135:31 sqlite.Store -> memory.Store cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 33:22 sqlite.Store -> memory.Store cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 54:39 sqlite.Store -> memory.Store cell=false
-site conv missing in examples/atlas/cmd/atlas: conv cutover.ergo 88:56 sqlite.Store -> memory.Store cell=false
-site conv missing in examples/atlas/cmd/atlas: conv main.ergo 74:22 host.Host -> host.System cell=false
+site conv missing in examples/atlas/cmd/atlas: conv main.ergo 75:22 host.Host -> host.System cell=false
 site conv missing in examples/backups/keeper: conv faulty_tests.ergo 23:47 memory.Log -> backup.Backups cell=false
 site conv missing in examples/backups/keeper: conv faulty_tests.ergo 24:34 testing.Faulty[backup.Backups] -> backup.Backups cell=false
 site conv missing in examples/board/cmd/board: conv main.ergo 185:12 sqlite.Store -> board.Store cell=false
@@ -792,8 +786,6 @@ site with missing in examples/atlas/cmd/atlas: with cache.ergo 308:10 op 0: fs.F
 site with missing in examples/atlas/cmd/atlas: with cache.ergo 308:10 op 0: fs.Writes <- #1
 site with missing in examples/atlas/cmd/atlas: with cache.ergo 308:10 op 0: tools.Approver <- #3
 site with missing in examples/atlas/cmd/atlas: with cache.ergo 308:10 op 0: tools.KernelPort <- #4
-site with missing in examples/atlas/cmd/atlas: with cutover.ergo 111:14 op 0: net.UnixNetwork <- #0
-site with missing in examples/atlas/cmd/atlas: with cutover.ergo 125:14 op 0: net.UnixNetwork <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 144:2 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 74:12 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with cutover.ergo 99:2 op 0: Scheduler <- #0
@@ -802,7 +794,7 @@ site with missing in examples/atlas/cmd/atlas: with decl.ergo 89:12 op 0: fs.Fil
 site with missing in examples/atlas/cmd/atlas: with decl.ergo 89:12 op 0: fs.Writes <- #1
 site with missing in examples/atlas/cmd/atlas: with decl.ergo 89:12 op 0: tools.Approver <- #3
 site with missing in examples/atlas/cmd/atlas: with decl.ergo 89:12 op 0: tools.KernelPort <- #4
-site with missing in examples/atlas/cmd/atlas: with main.ergo 156:10 op 0: Scheduler <- #0
+site with missing in examples/atlas/cmd/atlas: with main.ergo 157:10 op 0: Scheduler <- #0
 site with missing in examples/atlas/cmd/atlas: with meter.ergo 85:12 op 0: exec.Runner <- #2
 site with missing in examples/atlas/cmd/atlas: with meter.ergo 85:12 op 0: fs.Files <- #0
 site with missing in examples/atlas/cmd/atlas: with meter.ergo 85:12 op 0: fs.Writes <- #1

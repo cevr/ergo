@@ -11,8 +11,8 @@ import http
 import io
 import option
 import os
+import queue
 import strings
-import sync
 import task
 import time
 
@@ -30,55 +30,225 @@ func fleetCells() []owner.Cell fails os.Exit {
 	out
 }
 
-// nodeConfig is the lease of a node of the case route: a longer time to
-// live than fleetConfig's, since a node's renewal waits for the write it
-// serves (the lock), whose put and SQLite commit each sync to disk. On a
-// loaded host (load average 25 to 29 on 16 cores) a 1.5 s lease lapsed
-// behind them in 4 of 6 cost runs, the node fencing itself (exit 3), as
-// the protocol says; a second's slack is too little for a node that
-// serves requests. A node renews every third of it.
-let nodeConfig = owner.Config{TTL: 6s, Skew: 1s}
-
-let nodeRenewEvery = 2s
-
 let httpLimits = http.Limits{MaxBodyBytes: 65536, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
 
-type nodeState { H owner.Holder, Rt route.Router }
+// A node of the case checkpoints a cell's log past this many frames (the
+// restart rule, modules/fleet/wal), as fleet serve does.
+let routeCheckpointEvery = 1000
 
-// ingress is a node of the case: its files, the folder of its cells'
-// databases (DIR/<cell>/c.db), and its holder and router, which one
-// request at a time changes (lock).
-type ingress { files fs.Host, dir string, state sync.Ref[nodeState], lock sync.Semaphore }
+// ingress is a node of the case: its shared state (route.Node: its
+// holder and router behind the write lock, its lease on the renewal path)
+// and the asks to its databases' task.
+type ingress { node route.Node, dbs queue.Queue[dbAsk] }
 
-func cellDir(n ingress, cell owner.Cell) string { n.dir + "/" + string(cell) }
+// dbAsk is a write path's ask to the databases' task, each with the queue
+// of its one answer: install a cell's base at an epoch and open it;
+// commit a write at an epoch; the write's tail is shipped (checkpoint as
+// wal.Shipped says); the node lost the cell (close it).
+type dbAsk = dbInstall{Cell owner.Cell, Epoch int, Base owner.State, Reply queue.Queue[dbAnswer]} | dbCommit{Cell owner.Cell, Epoch int, Id string, Reply queue.Queue[dbAnswer]} | dbShipped{Cell owner.Cell, Reply queue.Queue[dbAnswer]} | dbLose{Cell owner.Cell, Reply queue.Queue[dbAnswer]}
 
-// applyHeld is the owner's steps on a request, with the lock held:
-// route.Admit, then for a fresh one a commit to the cell's database, its
-// pages shipped by route.Settle (put, reread, the answer under the
-// proof), and the log checkpointed and the database closed, its tail
-// shipped. A failed put or reread ends the node, so no later commit
-// follows a write the bucket lacks.
-func applyHeld(n ingress, cell owner.Cell, id string, idem bool) route.Answer fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
-	let s = n.state.Get()
+type dbAnswer = dbWrote{W owner.Write} | dbDone{} | dbStale{Epoch int} | dbFailed{Reason string}
+
+// openDb is an open cell database.
+type openDb { cell owner.Cell, db local.DB }
+
+// drop closes the open database of cell, if any: its release checkpoints
+// it, and its tail is shipped (each write ships before the next ask).
+func drop(pool queue.Queue[openDb], cell owner.Cell) fails queue.Closed needs go.Foreign {
+	for _ in 0..pool.Len() {
+		let o = try pool.Pop()
+		if o.cell != cell {
+			try pool.Push(o)
+		}
+	}
+}
+
+func dropEvicted(pool queue.Queue[openDb], evict option.Option[owner.Cell]) fails queue.Closed needs go.Foreign {
+	match evict {
+	case option.Some{e}:
+		try drop(pool, e)
+	case option.None:
+	}
+}
+
+// databases is the task that holds a node's open cell databases, at most
+// route.MaxOpenCells, each open for as long as the node owns its cell at
+// its epoch (route.Cells decides: a write of a superseded epoch reaches
+// no database; the least recently used one closes past the bound). It
+// answers the write path's asks, one at a time, until the asks end.
+func databases(files fs.Host, dir string, asks queue.Queue[dbAsk]) fails queue.Closed needs go.Foreign {
+	let pool = queue.New[openDb](route.MaxOpenCells + 1)
+	let mut cells = route.NewCells()
+	let mut at = Map[owner.Cell, wal.Cursor]{}
+	for {
+		let a = asks.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		match a {
+		case dbInstall as x:
+			let (next, evict) = route.Installed(cells, x.Cell, x.Epoch)
+			cells = next
+			try drop(pool, x.Cell)
+			try dropEvicted(pool, evict)
+			let path = dir + "/" + string(x.Cell)
+			let opened = installed(files, path, x.Base)
+			match opened {
+			case option.Some{why}:
+				try x.Reply.Push(dbFailed{Reason: why})
+			case option.None:
+				let db = local.Open(files, path) catch {
+				case local.Failed as f:
+					try x.Reply.Push(dbFailed{Reason: f.Reason})
+					continue
+				}
+				try pool.Push(openDb{cell: x.Cell, db: db})
+				at = at.Put(x.Cell, wal.Start())
+				try x.Reply.Push(dbDone)
+			}
+		case dbCommit as x:
+			let (next, use) = route.Want(cells, x.Cell, x.Epoch)
+			cells = next
+			match use {
+			case route.Superseded as s:
+				try x.Reply.Push(dbStale{Epoch: s.Epoch})
+				continue
+			case route.OpenFile as o:
+				try dropEvicted(pool, o.Evict)
+				let db = local.Open(files, dir+"/"+string(x.Cell)) catch {
+				case local.Failed as f:
+					try x.Reply.Push(dbFailed{Reason: f.Reason})
+					continue
+				}
+				try pool.Push(openDb{cell: x.Cell, db: db})
+				at = at.Put(x.Cell, wal.Start())
+			case route.Reuse:
+			}
+			let from = cursorOf(at, x.Cell)
+			let mut answer dbAnswer = dbFailed{Reason: "no open database of " + string(x.Cell)}
+			for _ in 0..pool.Len() {
+				let o = try pool.Pop()
+				if o.cell == x.Cell {
+					let (got, end) = commitOn(o.db, from, x.Id)
+					answer = got
+					at = at.Put(x.Cell, end)
+				}
+				try pool.Push(o)
+			}
+			try x.Reply.Push(answer)
+		case dbShipped as x:
+			let (keep, due) = wal.Shipped(cursorOf(at, x.Cell), routeCheckpointEvery)
+			at = at.Put(x.Cell, keep)
+			let mut answer dbAnswer = dbDone
+			if due {
+				for _ in 0..pool.Len() {
+					let o = try pool.Pop()
+					if o.cell == x.Cell {
+						local.Checkpoint(o.db) catch {
+						case local.Failed as f:
+							answer = dbFailed{Reason: f.Reason}
+						}
+					}
+					try pool.Push(o)
+				}
+			}
+			try x.Reply.Push(answer)
+		case dbLose as x:
+			cells = route.Lost(cells, x.Cell)
+			try drop(pool, x.Cell)
+			try x.Reply.Push(dbDone)
+		}
+	}
+}
+
+func commitOn(db local.DB, from wal.Cursor, id string) (dbAnswer, wal.Cursor) needs go.Foreign {
+	let (w, end) = local.Put(db, from, id) catch {
+	case local.Failed as f:
+		return (dbFailed{Reason: f.Reason}, from)
+	}
+	(dbWrote{W: w}, end)
+}
+
+func cursorOf(at Map[owner.Cell, wal.Cursor], cell owner.Cell) wal.Cursor {
+	match at.Get(cell) {
+	case option.Some{c}:
+		c
+	case option.None:
+		wal.Start()
+	}
+}
+
+func installed(files fs.Host, path string, base owner.State) option.Option[string] {
+	local.Install(files, path, base) catch {
+	case local.Failed as f:
+		return option.Some[string]{f.Reason}
+	}
+	option.None
+}
+
+// ask sends a to the databases' task and waits for its answer.
+func askDb(n ingress, a func(r queue.Queue[dbAnswer]) dbAsk) dbAnswer fails os.Exit {
+	let reply = queue.New[dbAnswer](1)
+	n.dbs.Push(a(reply)) catch {
+	case queue.Closed:
+		return fail("the databases' task ended")
+	}
+	reply.Pop() catch {
+	case queue.Closed:
+		return fail("the databases' task ended")
+	}
+}
+
+func dbDoneOr(a dbAnswer) fails os.Exit {
+	match a {
+	case dbDone:
+	case dbFailed as f:
+		return fail(f.Reason)
+	case dbWrote, dbStale:
+		return fail("a database answered out of turn")
+	}
+}
+
+func epochOf(h owner.Holder, cell owner.Cell) int {
+	match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Epoch
+	case option.None:
+		0
+	}
+}
+
+// applyHeld is the owner's steps on a request, with the write lock held:
+// route.Admit, then for a fresh one a commit to the cell's open database
+// at the cell's epoch, its pages shipped by route.Settle (put, reread,
+// the answer under the proof), and the log checkpointed as wal.Shipped
+// says. A failed put or reread ends the node, so no later commit follows
+// a write the bucket lacks; a write fenced after its put closes the
+// cell's database (the node lost the cell).
+func applyHeld(n ingress, s route.Serving, cell owner.Cell, id string, idem bool) (route.Serving, route.Answer) fails os.Exit needs owner.Ownership | time.Clock {
 	let (h, adm) = route.Admit(s.Rt, s.H, cell, id, idem) catch {
 	case objstore.Unavailable as u:
 		return unavailable(u)
 	}
 	match adm {
 	case route.NotOwner:
-		n.state.Set(nodeState{..s, H: h})
-		route.Declined
-	case route.Dup as d:
-		n.state.Set(nodeState{..s, H: h})
-		route.Took{By: h.Name, Epoch: d.Epoch, Deduped: true}
-	case route.Fresh:
-		let db = local.Open(n.files, cellDir(n, cell)) catch {
-		case local.Failed as f:
-			return broken(f)
+		if owner.Serves(s.H, cell) {
+			try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbLose{Cell: cell, Reply: r} }))
 		}
-		let (w, _) = local.Put(db, wal.Start(), id) catch {
-		case local.Failed as f:
-			return broken(f)
+		(route.Serving{..s, H: h}, route.Declined)
+	case route.Dup as d:
+		(route.Serving{..s, H: h}, route.Took{By: h.Name, Epoch: d.Epoch, Deduped: true})
+	case route.Fresh:
+		let epoch = epochOf(h, cell)
+		let w = match try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbCommit{Cell: cell, Epoch: epoch, Id: id, Reply: r} }) {
+		case dbWrote as x:
+			x.W
+		case dbStale as x:
+			return fail("the database of \(cell) is of epoch \(x.Epoch), not \(epoch)")
+		case dbFailed as f:
+			return fail(f.Reason)
+		case dbDone:
+			return fail("a database answered out of turn")
 		}
 		let (rt, h2, served) = route.Settle(s.Rt, h, cell, w) catch {
 		case owner.NotServing:
@@ -86,65 +256,66 @@ func applyHeld(n ingress, cell owner.Cell, id string, idem bool) route.Answer fa
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
-		n.state.Set(nodeState{H: h2, Rt: rt})
-		local.Checkpoint(db) catch {
-		case local.Failed as f:
-			return broken(f)
-		}
-		local.Close(db)
 		match served {
 		case route.Done as d:
-			route.Took{By: h2.Name, Epoch: d.Epoch, Deduped: false}
+			try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbShipped{Cell: cell, Reply: r} }))
+			(route.Serving{H: h2, Rt: rt}, route.Took{By: h2.Name, Epoch: d.Epoch, Deduped: false})
 		case route.Fenced:
-			route.Unsure
+			try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbLose{Cell: cell, Reply: r} }))
+			(route.Serving{H: h2, Rt: rt}, route.Unsure)
 		}
 	}
 }
 
-// install makes base the database of cell, with its schema when the cell
-// is new; the lock is held.
-func install(n ingress, cell owner.Cell, base owner.State) fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
-	local.Install(n.files, cellDir(n, cell), base) catch {
-	case local.Failed as f:
-		return broken(f)
-	}
+// install makes base the database of cell at its epoch, open, with its
+// schema when the cell is new; the write lock is held.
+func install(n ingress, s route.Serving, cell owner.Cell, base owner.State) route.Serving fails os.Exit needs owner.Ownership | time.Clock {
+	let epoch = epochOf(s.H, cell)
+	try dbDoneOr(try askDb(n, func(r queue.Queue[dbAnswer]) dbAsk { dbInstall{Cell: cell, Epoch: epoch, Base: base, Reply: r} }))
 	if base.Pages.Size == 0 {
-		let _ = try applyHeld(n, cell, "schema", false)
+		let (s2, _) = try applyHeld(n, s, cell, "schema", false)
+		return s2
 	}
+	s
 }
 
 type decided = Here{A route.Answer} | There{V route.Via} | Nobody{}
 
-// decide routes a request for cell with the lock held, and applies it
-// here when the node owns the cell or claims it.
-func decide(n ingress, cell owner.Cell, id string, idem bool) decided fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
-	sync.With(n.lock, func() decided fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
-		let s = n.state.Get()
+// decide routes a request for cell with the write lock held, and applies
+// it here when the node owns the cell or claims it.
+func decide(n ingress, cell owner.Cell, id string, idem bool) decided fails os.Exit needs owner.Ownership | time.Clock {
+	route.Locked(n.node, func(s route.Serving) (route.Serving, decided) fails os.Exit needs owner.Ownership | time.Clock {
 		let (rt, h, way) = route.Route(s.Rt, s.H, cell) catch {
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
-		n.state.Set(nodeState{H: h, Rt: rt})
+		let routed = route.Serving{H: h, Rt: rt}
 		match way {
 		case route.Local:
-			Here{A: try applyHeld(n, cell, id, idem)}
+			let (s2, a) = try applyHeld(n, routed, cell, id, idem)
+			(s2, Here{A: a})
 		case route.Claimed as c:
-			try install(n, cell, c.Base)
-			Here{A: try applyHeld(n, cell, id, idem)}
+			let s1 = try install(n, routed, cell, c.Base)
+			let (s2, a) = try applyHeld(n, s1, cell, id, idem)
+			(s2, Here{A: a})
 		case route.Via as v:
-			There{V: v}
+			(routed, There{V: v})
 		case route.NoOwner:
-			Nobody
+			(routed, Nobody)
 		}
 	})
+}
+
+func forget(n ingress, cell owner.Cell) {
+	let _ = route.Locked(n.node, func(s route.Serving) (route.Serving, bool) { (route.Serving{..s, Rt: route.Forget(s.Rt, cell)}, true) })
 }
 
 // handle is the ingress: it routes r, serves it here, or forwards it,
 // which consumes r; only a forward the owner proved unapplied gives r
 // back, to be routed again, at most route.MaxForwards times.
-func handle(n ingress, r own route.Request, hops int) route.Outcome fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+func handle(n ingress, r own route.Request, hops int) route.Outcome fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | route.Peers {
 	let cell = route.CellOf(r)
-	let name = n.state.Get().H.Name
+	let name = route.Now(n.node).H.Name
 	match try decide(n, cell, route.Id(r), route.Idempotent(r)) {
 	case Here as d:
 		match d.A {
@@ -157,10 +328,10 @@ func handle(n ingress, r own route.Request, hops int) route.Outcome fails os.Exi
 		}
 	case There as t:
 		if hops >= route.MaxForwards {
-			n.state.Update(func(s nodeState) nodeState { nodeState{..s, Rt: route.Forget(s.Rt, cell)} })
+			forget(n, cell)
 			return route.Refused{Forwards: hops}
 		}
-		let f = route.Forward(r, t.V, nodeConfig) catch {
+		let f = route.Forward(r, t.V, fleetConfig) catch {
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
@@ -168,7 +339,7 @@ func handle(n ingress, r own route.Request, hops int) route.Outcome fails os.Exi
 		case route.Ended as e:
 			e.Outcome
 		case route.Back{R: again}:
-			n.state.Update(func(s nodeState) nodeState { nodeState{..s, Rt: route.Forget(s.Rt, cell)} })
+			forget(n, cell)
 			try handle(n, again, hops+1)
 		}
 	case Nobody:
@@ -203,18 +374,18 @@ func bodyOf(r http.Request) string {
 // answer is the node's response to a POST /request (a client's request:
 // "ID CELL"; every request of the case is idempotent) or a POST
 // /forward (another ingress's forward).
-func answer(n ingress, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign {
+func answer(n ingress, r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers {
 	let body = bodyOf(r)
 	if r.Path == "/forward" {
 		let fw = route.ReadForward(body) catch {
 		case route.Malformed:
 			return text(400, "malformed forward")
 		}
-		let cell = route.Known(n.state.Get().Rt, fw.Cell) catch {
+		let cell = route.Known(route.Now(n.node).Rt, fw.Cell) catch {
 		case route.UnknownCell:
 			return text(200, route.AnswerText(route.Declined))
 		}
-		let a = sync.With(n.lock, func() route.Answer fails os.Exit needs owner.Ownership | time.Clock | go.Foreign { try applyHeld(n, cell, fw.Id, fw.Idem) }) catch {
+		let a = route.Locked(n.node, func(s route.Serving) (route.Serving, route.Answer) fails os.Exit needs owner.Ownership | time.Clock { try applyHeld(n, s, cell, fw.Id, fw.Idem) }) catch {
 		case os.Exit as e:
 			return text(500, e.Message)
 		}
@@ -224,7 +395,7 @@ func answer(n ingress, r http.Request) http.Response needs owner.Ownership | tim
 	if r.Path != "/request" || parts.Len() != 2 {
 		return text(400, "usage: POST /request ID CELL")
 	}
-	let cell = route.Known(n.state.Get().Rt, parts[1]) catch {
+	let cell = route.Known(route.Now(n.node).Rt, parts[1]) catch {
 	case route.UnknownCell as u:
 		return text(200, outcomeText(u))
 	}
@@ -236,9 +407,12 @@ func answer(n ingress, r http.Request) http.Response needs owner.Ownership | tim
 }
 
 // nodeOn is fleet node STORE NAME DIR CELL...: a node of the case route.
-// It takes its lease, claims and restores each CELL, publishes its
-// address, prints "ready ADDR", serves POST /request and /forward, and
-// renews every third of its lease until it is killed.
+// It takes its lease and starts its renewer, claims and restores each
+// CELL, publishes its address, prints "ready ADDR", and serves POST
+// /request and /forward until it is killed, or its lease runs out (exit
+// 3). The renewer is a path of its own: it never takes the write lock
+// (route.RenewDue; models/fleet, RenewDesign), so a write that waits on
+// its store does not let the lease run out.
 func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let name = owner.ParseName(args[1]) catch {
 	case Unsatisfied:
@@ -250,26 +424,20 @@ func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Co
 		return fail("no HTTP client")
 	}
 	with context { owner.Ownership: bucket.New(store), time.Clock: time.NewHost(), time.Scheduler: time.NewLiveScheduler(), route.Peers: peers } {
-		let h = owner.Start(name, nodeConfig) catch {
+		let h = owner.Start(name, fleetConfig) catch {
 		case owner.StillLeased:
 			return fail("\(name)'s last lease is still live")
 		case objstore.Unavailable as u:
 			return unavailable(u)
 		}
-		let n = ingress{files: files, dir: args[2], state: sync.NewRef[nodeState](nodeState{H: h, Rt: route.NewRouter(try fleetCells())}), lock: sync.NewSemaphore(1)}
-		// The lease is renewed from the start, while the node claims and
-		// restores its cells too; a renewal past its own deadline fences
-		// the node (exit 3), as the renewer's end ends the node.
+		let asks = queue.New[dbAsk](1)
+		let dbs = task.Go() {
+			try databases(files, args[2], asks)
+			true
+		}
+		let n = ingress{node: route.NewNode(h, route.NewRouter(try fleetCells())), dbs: asks}
 		let renewer = task.Go() {
-			let mut on = true
-			for on {
-				time.Scheduler.Sleep(nodeRenewEvery)
-				try sync.With(n.lock, func() fails os.Exit needs owner.Ownership | time.Clock {
-					let s = n.state.Get()
-					n.state.Set(nodeState{..s, H: try renew(s.H)})
-				})
-				on = true
-			}
+			try renewing(n.node)
 			true
 		}
 		for c in args[3:] {
@@ -290,7 +458,7 @@ func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Co
 		}
 		io.Console.Println("ready \(l.Addr())")
 		let server = task.Go() {
-			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | go.Foreign | http.Streaming { answer(n, r) })
+			try http.Serve(l, httpLimits, func(r http.Request) http.Response needs owner.Ownership | time.Clock | time.Scheduler | route.Peers | http.Streaming { answer(n, r) })
 			true
 		}
 		let _ = try renewer.Wait()
@@ -298,36 +466,49 @@ func nodeOn(files fs.Host, args []string) fails os.Exit needs os.Ambient | io.Co
 		case http.InvalidLimits:
 			return fail("invalid limits")
 		}
+		asks.End()
+		let _ = dbs.Wait() catch {
+		case queue.Closed:
+			false
+		}
+	}
+}
+
+// renewing is the node's renewer, until its lease runs out: the node
+// fences itself (exit 3).
+func renewing(n route.Node) fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler {
+	route.Renewer(n) catch {
+	case owner.LeaseExpired:
+		return fenced("the lease expired")
+	case objstore.Unavailable as u:
+		return unavailable(u)
 	}
 }
 
 // decideClaim claims and restores cell at the node's start, waiting out a
 // live owner's lease, and gives the epoch.
-func decideClaim(n ingress, cell owner.Cell) int fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler | go.Foreign {
+func decideClaim(n ingress, cell owner.Cell) int fails os.Exit needs owner.Ownership | time.Clock | time.Scheduler {
 	for {
-		let claimed = try sync.With(n.lock, func() int fails os.Exit needs owner.Ownership | time.Clock | go.Foreign {
-			let s = n.state.Get()
+		let claimed = try route.Locked(n.node, func(s route.Serving) (route.Serving, int) fails os.Exit needs owner.Ownership | time.Clock {
 			let (h, ok) = owner.Serve(s.H, cell) catch {
 			case objstore.Unavailable as u:
 				return unavailable(u)
 			}
-			n.state.Set(nodeState{..s, H: h})
 			if !ok {
-				return 0
+				return (route.Serving{..s, H: h}, 0)
 			}
 			match h.Cells.Get(cell) {
 			case option.Some{x}:
-				n.state.Set(nodeState{H: h, Rt: route.Restored(s.Rt, cell, x.Base)})
-				try install(n, cell, x.Base)
-				x.Epoch
+				let s1 = try install(n, route.Serving{H: h, Rt: route.Restored(s.Rt, cell, x.Base)}, cell, x.Base)
+				(s1, x.Epoch)
 			case option.None:
-				0
+				(route.Serving{..s, H: h}, 0)
 			}
 		})
 		if claimed > 0 {
 			return claimed
 		}
-		time.Scheduler.Sleep(nodeRenewEvery)
+		time.Scheduler.Sleep(renewEvery)
 	}
 }
 
@@ -499,12 +680,14 @@ func routeCase(files fs.Host, dir string) fails os.Exit needs os.Ambient | io.Co
 	io.Console.Println("request ids applied exactly once, counted in the cells' chains: \(once) of \(ids.Len())")
 }
 
-// routeCost is fleet routecost STORE local|forward N, the cost control of
-// a routed request (README, Cost): nodes a (owning c1) and b, and n
-// requests for c1 sent to a, which serves them itself (local), or to b,
-// which forwards each to a (forward). A count is the instructions of the
-// whole run, its node processes included, of two counts' difference over
-// their difference.
+// routeCost is fleet routecost STORE local|forward|unknown N, the cost
+// control of a routed request (README, Cost): nodes a (owning c1) and b,
+// and n requests sent to a for c1, which a serves itself (local); to b
+// for c1, which b forwards to a (forward); or to a for c9, a cell the
+// fleet does not have, which a answers at once (unknown: the HTTP round
+// trip and nothing else). A cost per request is the instructions of two
+// runs, their node processes included, the counts' difference over the
+// runs' difference.
 func routeCost(dir string, mode string, n int) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let (a, sa) = try startNode(dir, "a", []string{"c1"})
 	let (b, sb) = try startNode(dir, "b", []string{})
@@ -512,17 +695,17 @@ func routeCost(dir string, mode string, n int) fails os.Exit needs os.Ambient | 
 	case http.InvalidClient, http.InvalidLimits:
 		return fail("no HTTP client")
 	}
-	let to = if mode == "local" { sa.Addr } else { sb.Addr }
+	let to = if mode == "local" || mode == "unknown" { sa.Addr } else { sb.Addr }
 	let mut applied = 0
 	for i in 0..n {
-		let o = try ask(net, to, "w\(i)", "c1")
-		if strings.HasPrefix(o, "applied by a") {
+		let o = try ask(net, to, "w\(i)", if mode == "unknown" { "c9" } else { "c1" })
+		if strings.HasPrefix(o, if mode == "unknown" { "unknown cell" } else { "applied by a" }) {
 			applied = applied + 1
 		} else {
 			io.Console.Println("w\(i): \(o)")
 		}
 	}
-	io.Console.Println("\(mode): \(applied) of \(n) requests applied by a")
+	io.Console.Println("\(mode): \(applied) of \(n) requests answered as wanted")
 	let _ = b.Stop()
 	let _ = a.Stop()
 }

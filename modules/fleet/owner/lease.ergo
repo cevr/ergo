@@ -60,21 +60,32 @@ func Start(name Name, c Config) Holder fails StillLeased | objstore.Unavailable 
 // lease another process wrote, fails LeaseExpired: the node self-fences.
 // The node renews every third of the time to live.
 func Renew(h Holder) Holder fails LeaseExpired | objstore.Unavailable needs Ownership | time.Clock {
-	let now = nowMs()
-	if now >= h.Lease.Lease.Until {
-		return LeaseExpired{Name: h.Name}
-	}
-	let next = match try Ownership.PutLease(h.Name, Lease{Inc: h.Inc, Until: now + ms(h.Config.TTL)}, h.Lease) {
-	case NoLease:
-		return LeaseExpired{Name: h.Name}
-	case Leased as l:
-		l
-	}
+	let next = try RenewLease(h.Name, h.Inc, h.Config, h.Lease)
 	let mut out = Holder{..h, Lease: next}
 	for cell, _ in h.Cells {
 		out = try Read(out, cell)
 	}
 	out
+}
+
+// RenewLease extends the lease cur of node name's incarnation inc to a
+// time to live from now: one compare-and-swap of the lease object
+// against cur, the lease this node last wrote. It reads and writes no
+// cell and no record, so it needs only the bucket and the clock, and a
+// node renews on a path of its own, never behind a write (models/fleet,
+// RenewDesign). A renewal at or past cur's deadline, or of a lease
+// another process wrote, fails LeaseExpired.
+func RenewLease(name Name, inc int, c Config, cur Leased) Leased fails LeaseExpired | objstore.Unavailable needs Ownership | time.Clock {
+	let now = nowMs()
+	if now >= cur.Lease.Until {
+		return LeaseExpired{Name: name}
+	}
+	match try Ownership.PutLease(name, Lease{Inc: inc, Until: now + ms(c.TTL)}, cur) {
+	case NoLease:
+		LeaseExpired{Name: name}
+	case Leased as l:
+		l
+	}
 }
 
 // Fence is the self-fence of h: it stops every cell h holds and gives

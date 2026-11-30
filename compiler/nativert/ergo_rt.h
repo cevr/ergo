@@ -87,6 +87,8 @@ int64_t ergo_sys_write(int32_t fd, const void *p, size_t n);
 void *ergo_sys_mmap(size_t len);
 int64_t ergo_sys_munmap(void *p, size_t len);
 _Noreturn void ergo_sys_exit(int32_t code);
+/* Whether fd is a terminal (TCGETS succeeds). */
+bool ergo_sys_is_terminal(int32_t fd);
 /* Sleeps while *addr == expected (process-private futex); -ERGO_SYS_EAGAIN when it differs. */
 int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected);
 /* Wakes up to count waiters on addr; returns how many woke. */
@@ -275,6 +277,21 @@ _Noreturn void ergo_die(uint32_t code, ErgoStr msg);
 
 /* Writes n bytes at p to fd, retrying EINTR and short writes; returns the bytes written, -1 on a first-write error. */
 int64_t ergo_write(int32_t fd, const uint8_t *p, int64_t n);
+
+/* std io's Print (runtime/v1 IOPrint): text p of n bytes on standard output, errors ignored as Go's writeStdout ignores them; held in a buffer unless standard output is a terminal (ergo_io.c). An extern of compiler/nativert's table (Externs). */
+void ergo_io_print(const uint8_t *p, int64_t n);
+
+/* std io's IsTerminal (runtime/v1 IOIsTerminal): whether standard output is a terminal, 1 or 0 in a whole word. Not in Externs: an ExternsFile row names it (the oracle's extern-row). */
+int64_t ergo_io_is_terminal(void);
+
+/* The size at which held standard output reaches the host: runtime/v1's stdoutChunk. */
+#define ERGO_STDOUT_CHUNK 4096
+
+/* Writes what standard output holds to the host: the program's exit runs it. */
+void ergo_stdout_flush(void);
+
+/* Whether held standard output reached the host in more writes than its bytes' chunks and the flush points before other writes: the counted cost a leak check's executable reports (nativelower's WriteStatus). */
+int64_t ergo_stdout_over_budget(void);
 
 /* Thread-local current isolated actor context (internal linkage hook between actor and die) */
 ErgoActorContext *ergo_actor_tls_get(void);

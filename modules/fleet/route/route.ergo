@@ -44,6 +44,7 @@ import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
 import option
+import sync
 import time
 
 // Request is a client's request: its id, its cell, its body, and whether
@@ -87,11 +88,22 @@ type Cached { Owner owner.Name, Inc int, Until int64 }
 
 // Router is a node's ingress state: the fleet's cells, the routes it
 // cached, and the applied-ids set of each cell it serves.
-type Router { Cells []owner.Cell, Routes Map[owner.Cell, Cached], Ids Map[owner.Cell, Map[string, bool]] }
+type Router { Cells []owner.Cell, Routes Map[owner.Cell, Cached], Ids Map[owner.Cell, IdSet] }
+
+// IdSet is the set of the ids a cell's chain applied, as its node knows
+// them. It is a handle: every copy of a Router shares it, and a write adds
+// its id in place, so the set costs one insert per write, never a copy of
+// the set (a value set copied per write made each write cost the size of
+// the set). Sharing is sound because the set only grows by ids that are
+// durable in the cell's chain (Settle adds an id once its write is Done),
+// so a Router copy that sees an id it did not add answers Dup for a
+// write that was applied. Restored makes a new set; Settle drops the set
+// of a cell whose write was fenced.
+type IdSet { ids sync.Ref[Map[string, bool]] }
 
 // NewRouter is the ingress of a fleet of cells.
 func NewRouter(cells []owner.Cell) Router {
-	Router{Cells: cells, Routes: Map[owner.Cell, Cached]{}, Ids: Map[owner.Cell, Map[string, bool]]{}}
+	Router{Cells: cells, Routes: Map[owner.Cell, Cached]{}, Ids: Map[owner.Cell, IdSet]{}}
 }
 
 // Known is the cell of the fleet named name, or UnknownCell.
@@ -206,26 +218,31 @@ func Restored(rt Router, cell owner.Cell, base owner.State) Router {
 	for id in base.Ids {
 		ids = ids.Put(id, true)
 	}
-	Router{..rt, Ids: rt.Ids.Put(cell, ids)}
+	Router{..rt, Ids: rt.Ids.Put(cell, IdSet{ids: sync.NewRef[Map[string, bool]](ids)})}
 }
 
 func seen(rt Router, cell owner.Cell, id string) bool {
 	match rt.Ids.Get(cell) {
 	case option.None:
 		false
-	case option.Some{ids}:
-		ids.Get(id) != option.None
+	case option.Some{s}:
+		s.ids.Get().Get(id) != option.None
 	}
 }
 
+// remember adds id to cell's set, in place.
 func remember(rt Router, cell owner.Cell, id string) Router {
-	let ids = match rt.Ids.Get(cell) {
-	case option.None:
-		Map[string, bool]{}
+	match rt.Ids.Get(cell) {
 	case option.Some{s}:
-		s
+		s.ids.Update(func(v Map[string, bool]) Map[string, bool] {
+			let mut m = v
+			m = m.Put(id, true)
+			m
+		})
+		rt
+	case option.None:
+		Router{..rt, Ids: rt.Ids.Put(cell, IdSet{ids: sync.NewRef[Map[string, bool]](Map[string, bool]{id: true})})}
 	}
-	Router{..rt, Ids: rt.Ids.Put(cell, ids.Put(id, true))}
 }
 
 // Admission is what Admit decides at a cell's owner: Fresh, apply it;

@@ -97,8 +97,11 @@ type Api {
 	// NoticeAck acknowledges notice NoticeID as the caller (its orchestrator, or the owner), so it is not the owner's after the bound.
 	NoticeAck(input NoticeAckInput) NoticeAckOutput fails memory.NotFound | memory.InvalidInput | memory.StoreFailed,
 
-	// UnitRun runs the unit its brief names (a path): from the step its ledger records, through its workspace, its implementor's rounds, its checks and its verifier on another provider family, to its hand-back, stopping before a step while the owner holds atlas down. Its threads run on scripted providers only.
+	// UnitRun runs the unit its brief names (a path): from the step its ledger records, through its workspace, its implementor's rounds, its checks and its verifier (a model of another maker), to its hand-back, stopping before a step while the owner holds atlas down and at the brief's spend bound. A thread runs on its scripted provider, or live on its family's gateway when it names no script.
 	UnitRun(input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed,
+
+	// Login stores a provider family's key in atlas's credential store, as the caller (only the owner): from a key file, or imported read-only from OpenCode's own credential for the family. No reply, line or log holds the key; a daemon uses it from its next start.
+	Login(input LoginInput) LoginOutput fails memory.InvalidInput | memory.StoreFailed,
 
 	// HoldDown holds atlas down, as the caller (only the owner) and for Why: no daemon, take-over, pool daemon, wake or unit step starts until the owner releases it.
 	HoldDown(input HoldDownInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed,
