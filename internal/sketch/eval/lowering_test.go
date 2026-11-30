@@ -22,8 +22,8 @@ import (
 // model and to the built program (ORACLE O4). Each seed's evalgen main
 // program (scenarios of owned resources, tasks over a queue, sleeps on a
 // virtual clock, a stopped task, standard input, arguments, standard
-// error, a for over a slice reached through a subscript and a field, and
-// an os.Exit) runs under eval.RunMain with the seed's arguments and input;
+// error, a for over a slice reached through a subscript and a field, a
+// function literal called under its caller's with, and an os.Exit) runs under eval.RunMain with the seed's arguments and input;
 // its standard output, standard error and status must be the model's, and
 // the seeds must reach every scenario. In the full tier the first seeds,
 // and each later seed with a scenario they lack, are also built with the
@@ -37,7 +37,7 @@ import (
 //
 // Mutants only it kills (testdata/mutants.json): oracle-o4-exit-code-ignored,
 // oracle-o4-stdin-line-feed-kept, oracle-o4-console-to-stderr,
-// oracle-o5-range-follows-other-place.
+// oracle-o5-range-follows-other-place, eval-closure-caps-inferred-row-captured.
 func TestEvalAgreesWithLowering(t *testing.T) {
 	n, built := 60, 6
 	first := uint64(1)

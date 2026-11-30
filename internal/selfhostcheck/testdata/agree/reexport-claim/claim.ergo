@@ -1,0 +1,14 @@
+import time
+
+// Runner's law passes time.Manual for the member's time.Scheduler: the
+// smallest program of the std/process family, read with std/time held
+// (its own alias directive's Scheduler is the prelude's, which the Go
+// side's table must list for time.Manual's claim to be one).
+type Runner {
+	Play(n int, on time.Scheduler) int,
+
+	law Plays(v int) {
+		let r = Play(v, time.NewManual(0))
+		r == r
+	},
+}

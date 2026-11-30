@@ -1003,6 +1003,7 @@ case internal/selfhostcheck/testdata/agree/func-claim/wrong-owner
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-result
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-row
 case internal/selfhostcheck/testdata/agree/func-claim/wrong-signature
+case internal/selfhostcheck/testdata/agree/go-alias-import
 case internal/selfhostcheck/testdata/agree/import-names/clash
 case internal/selfhostcheck/testdata/agree/import-names/twice
 case internal/selfhostcheck/testdata/agree/imported-resource/cmd
@@ -1010,6 +1011,7 @@ case internal/selfhostcheck/testdata/agree/imported-resource/res
 case internal/selfhostcheck/testdata/agree/len-method
 case internal/selfhostcheck/testdata/agree/provider-empty-row
 case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
+case internal/selfhostcheck/testdata/agree/reexport-claim
 case internal/selfhostcheck/testdata/agree/self-imports/bad
 case internal/selfhostcheck/testdata/agree/self-imports/box
 case internal/selfhostcheck/testdata/agree/self-imports/cmd
@@ -1017,6 +1019,7 @@ case internal/selfhostcheck/testdata/agree/self-imports/role
 case internal/selfhostcheck/testdata/agree/self-include
 case internal/selfhostcheck/testdata/agree/self_type
 case internal/selfhostcheck/testdata/agree/std-roles
+case internal/selfhostcheck/testdata/agree/type-qualifier
 case internal/selfhostcheck/testdata/bind
 case internal/sketch/check/testdata/fixtures/negative/argument-mismatch.ergo
 case internal/sketch/check/testdata/fixtures/negative/ascending-is-the-only-way-in.ergo
@@ -1324,8 +1327,6 @@ case program benchmarks/session/...
 case program benchmarks/tailcall/...
 case program benchmarks/totp/...
 case program benchmarks/url/...
-case program benchmarks/where/probes
-case program benchmarks/where/ts/proto
 case program benchmarks/wirereaders/...
 case program benchmarks/wirewriters/...
 case program compiler/...
@@ -1791,23 +1792,18 @@ site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot us
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument
 site S108 extra in examples/regex/syntax: sample.ergo 35:3+28: S108 cannot use option.Option[bounds] as Node in the body's tail value
 site S108 extra in examples/regex/syntax: witness.ergo 66:3+31: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in internal/sketch/std/process: child.ergo 824:54+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in internal/sketch/std/process: process.ergo 107:80+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in internal/sketch/std/process: process.ergo 124:95+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in internal/sketch/std/process: process.ergo 165:87+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in internal/sketch/std/process: process.ergo 300:17+1: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in internal/sketch/std/process: child.ergo 655:7+46: S108 task.Failed[Crashed | OverSteps | OverTime | rpc.Failed | rpc.Transport] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
+site S108 extra in internal/sketch/std/process: child.ergo 711:7+46: S108 task.Failed[Crashed | OverSteps | OverTime | rpc.Failed | rpc.Transport] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
+site S108 extra in internal/sketch/std/process: process.ergo 79:7+14: S108 task.Failed[E] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
+site S108 extra in internal/sketch/std/task: task.ergo 203:21+1: S108 cannot use Task[int, ] as Task[int, queue.Closed] in argument
+site S108 extra in internal/sketch/std/task: task.ergo 299:7+11: S108 Failed[odd] is not a variant of Exit[int, ] (rows.md, Totality 1)
+site S108 extra in internal/sketch/std/tasks: supervise.ergo 226:8+14: S108 task.Failed[E] is not a variant of task.Exit[int, ] (rows.md, Totality 1)
 site S108 extra in program examples/regex/...: examples/regex/syntax/sample.ergo 35:3+28: S108 cannot use option.Option[bounds] as Node in the body's tail value
 site S108 extra in program examples/regex/...: examples/regex/syntax/witness.ergo 66:3+31: S108 cannot use option.Option[bounds] as Node in the body's tail value
-site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 107:80+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 124:95+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 165:87+17: S108 cannot use time.Manual as Scheduler in argument
-site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 300:17+1: S108 cannot use time.Manual as Scheduler in argument
+site S108 extra in unused internal/sketch/std/process/process.ergo: p.ergo 79:7+14: S108 task.Failed[E] is not a variant of task.Outcome[A, ] (rows.md, Totality 1)
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 10:1+56: S108 extern go html.EscapeString runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 7:1+48: S108 extern go os.Getenv reads the host process through a host row of internal/gofacts; declare needs Ambient (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 8:1+43: S108 extern go time.Sleep runs Go that is not on the reviewed pure list; declare needs go.Foreign (only main provides it) (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S109 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 9:1+41: S109 extern go os/signal.Stop is not imported from Go: parameter 1: Ergo has no channels (196c); wrap the Go channel in a Go function of your module, or use std queue (the binding of os/signal refuses it) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
-site S110 extra in examples/jsonparse/agree: agree.ergo 11:8+4: S110 package text is imported and not used
-site S110 extra in examples/tomlparse/toml: gen.ergo 8:8+4: S110 package text is imported and not used
-site S110 extra in program examples/jsonparse/...: examples/jsonparse/agree/agree.ergo 11:8+4: S110 package text is imported and not used
-site S110 extra in program examples/tomlparse/...: examples/tomlparse/toml/gen.ergo 8:8+4: S110 package text is imported and not used
-site S110 extra in program modules/fleet/...: modules/fleet/tcp/tests.ergo 82:7+6: S110 server is declared and not used
+site S110 extra in program modules/fleet/...: modules/fleet/tcp/tests.ergo 147:7+6: S110 server is declared and not used
+site S110 extra in program modules/fleet/...: modules/fleet/tcp/tests.ergo 82:6+6: S110 server is declared and not used
