@@ -71,7 +71,9 @@ type builder struct {
 	// (FK7a) expand into patterns that copy a written name, one copy per
 	// combination, and the name is one site.
 	emitted map[[2]uint32]bool
-	n       Counts
+	// src is the current file's text.
+	src string
+	n   Counts
 	// funcNames counts the functions of each package by name, a type's
 	// name as two, to give a function of an overloaded name (196m), or of
 	// a type's name, its receiver type in its handle.
@@ -118,6 +120,7 @@ func Build(pkg *check.Package, files []File) (*Table, Counts) {
 			continue
 		}
 		b.file = uint16(fi)
+		b.src = f.Syntax.Src
 		for _, d := range f.Syntax.Decls {
 			if !Written(d) {
 				continue
@@ -156,6 +159,18 @@ func Written(d syntax.Decl) bool {
 		return d.Origin == nil
 	}
 	return true
+}
+
+// inText reports whether x is a name of the text src, at its offset: the
+// checker gives the names it makes (a harnessed test's Site field and
+// failure type at its keywords, a spilled assert operand) a position of
+// the source they stand for. A file with no text holds every name.
+func inText(src string, x *syntax.Ident) bool {
+	if src == "" {
+		return true
+	}
+	off := int(x.NamePos)
+	return off+len(x.Name) <= len(src) && src[off:off+len(x.Name)] == x.Name
 }
 
 // declare gives every top-level declaration its symbol before the walk,
@@ -546,6 +561,9 @@ func (b *builder) emit(id, off uint32, k SiteKind, flag uint8) {
 func (b *builder) ident(x *syntax.Ident) {
 	if b.emitted[[2]uint32{uint32(b.file), uint32(x.NamePos)}] {
 		return // a copy of a written name (emitted)
+	}
+	if !inText(b.src, x) {
+		return // a name the checker made (a harnessed test's rewrite, P1b)
 	}
 	m := b.marks[x]
 	if tg, ok := b.tgts[x]; ok {

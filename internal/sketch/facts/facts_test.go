@@ -415,7 +415,12 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 				})
 				switch x := n.(type) {
 				case *syntax.Ident:
-					fileOf[x] = uint16(fi)
+					// A name the checker made (a harnessed test's Site
+					// field at its keyword, ergo·left1) is not the text
+					// at its offset.
+					if off := int(x.NamePos); strings.HasPrefix(f.Syntax.Src[off:], x.Name) {
+						fileOf[x] = uint16(fi)
+					}
 				case *syntax.ImportSpec:
 					specs = append(specs, struct {
 						file uint16
@@ -431,7 +436,24 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 			})
 		}
 	}
+	// A copy of a written name the checker makes (a map index's set,
+	// out[k] = v, reads out) is one site, of the written name's kind: the
+	// write.
+	type at struct {
+		key  any
+		file uint16
+		off  syntax.Pos
+	}
+	seen := map[at]int{}
 	add := func(k any, id *syntax.Ident, kind facts.SiteKind) {
+		p := at{k, fileOf[id], id.NamePos}
+		if i, ok := seen[p]; ok {
+			if out[k][i].kind == facts.Read {
+				out[k][i].kind = kind
+			}
+			return
+		}
+		seen[p] = len(out[k])
 		out[k] = append(out[k], ref{fileOf[id], uint32(id.NamePos), kind, instFlag(info, parent, id)})
 	}
 	for id, o := range info.Defs {
