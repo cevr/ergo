@@ -4,4 +4,4 @@ package sketchfront
 
 // embeddedStdSources is the digest of the std sources stdsnap/std.snap
 // was checked from (stdSourcesDigest).
-const embeddedStdSources = "fb26521bf4c3ebbda12eb3a184b7b573a49bcc6752f825c4da33d9d98d461a6b"
+const embeddedStdSources = "ef814ef7d4b4593b2e952426524630e0042eb75391a39ffac539032c0b67dc6b"
