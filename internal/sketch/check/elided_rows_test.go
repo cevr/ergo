@@ -37,7 +37,8 @@ const (
 
 // TestElidedRowArgProperty: for generated generic types with 1 to 5
 // parameters of mixed kinds, each written arity a from 0 to n+1 checks
-// exactly when 1 <= a <= n and every parameter after the a-th is a row;
+// exactly when a <= n and every parameter after the a-th is a row (a = 0,
+// the bare name, when every parameter is one: RSI-EMPTY-ROW-GENERICS);
 // and when it checks, each row left out is empty: a function whose own
 // rows hold only the written rows calls the field with no try. Seeded and
 // replayable: a failure prints the seed and the program.
@@ -53,7 +54,7 @@ func TestElidedRowArgProperty(t *testing.T) {
 		for a := 0; a <= len(kinds)+1; a++ {
 			src := elisionProgram(kinds, a)
 			_, diags := check.CheckSource(src)
-			wantOK := a >= 1 && a <= len(kinds) && allRows(kinds[a:])
+			wantOK := a <= len(kinds) && allRows(kinds[a:])
 			switch {
 			case wantOK && len(diags) != 0:
 				t.Fatalf("seed %d, arity %d: want no diagnostic, got %s\n%s", seed, a, describe(diags), src)

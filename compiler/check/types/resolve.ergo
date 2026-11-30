@@ -499,11 +499,12 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 	case _:
 		return invalidType(s)
 	}
-	if arity == 0 || indices.Len() > arity || indices.Len() == 0 {
+	if arity == 0 || indices.Len() > arity {
 		return invalidType(s)
 	}
-	// Trailing row parameters left out are the empty row; a left-out
-	// type parameter is an error (instantiateExprs).
+	// Trailing row parameters left out are the empty row, all of them
+	// when none is written (a bare row-only name); a left-out type
+	// parameter is an error (instantiateExprs; types.md, Generics 7).
 	for i in indices.Len()..arity {
 		let k = if i < kinds.Len() { kinds[i] } else { kindType }
 		if k != kindErrors && k != kindUses {
@@ -1088,6 +1089,18 @@ func unionSpec(s store.Store, files []syntax.Parsed, d dense.ID[store.Decl]) opt
 	}
 }
 
+// Literal is the type a composite literal's or a pattern's type x
+// writes, as Resolve gives it, except that a bare generic name is the
+// invalid type: there it takes its arguments from the expected type, the
+// subject or the values (types.md, Generics 6 and 7), never the empty row.
+func Literal(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
+	let k = syntax.KindOf(e.p.Tree, x)
+	if (k == syntax.KIdent || k == syntax.KSelectorExpr) && isSome(BareOf(*s, e, x)) {
+		return invalidType(s)
+	}
+	Resolve(s, e, x)
+}
+
 // Resolve is the type the type expression x writes.
 func Resolve(s mut store.Store, e Env, x dense.ID[syntax.Node]) dense.ID[store.TKey] {
 	let k = syntax.KindOf(e.p.Tree, x)
@@ -1223,7 +1236,9 @@ func preludeDecl(s store.Store, foreign []Foreign, o store.XRef, name string) bo
 	o.Import == uint32(0) && store.PathOf(s) == "prelude" && int(o.Decl) < store.NumDecls(s) && store.DeclText(s, int(o.Decl)) == name
 }
 
-// named is the type a bare head names: a generic type needs arguments.
+// named is the type a bare head names: a generic type whose parameters
+// are all rows is its instance with every row empty, and any other
+// generic type needs arguments (types.md, Generics 7).
 func named(s mut store.Store, e Env, h head) dense.ID[store.TKey] {
 	match h {
 	case HParam as p:
@@ -1232,7 +1247,7 @@ func named(s mut store.Store, e Env, h head) dense.ID[store.TKey] {
 		store.TBasic(s, b.Ord)
 	case HLocal as l:
 		if localKinds(e, l.Decl).Len() > 0 {
-			return invalidType(s)
+			return instance(s, e, h, []dense.ID[syntax.Node]{})
 		}
 		match aliasTarget(*s, l.Decl, e.files) {
 		case option.Some[AliasOf] as a:
@@ -1250,18 +1265,58 @@ func named(s mut store.Store, e Env, h head) dense.ID[store.TKey] {
 	case HImport as hi:
 		let d = importDecl(e.deps, hi.Ref)
 		if d.Kinds.Len() > 0 {
-			// A generic type needs arguments.
-			return invalidType(s)
+			return instance(s, e, h, []dense.ID[syntax.Node]{})
 		}
 		store.TInstance(s, hi.Ref, []dense.ID[store.TKey]{})
 	case HForeign as f:
 		if e.foreign[f.At].Arity > 0 {
-			return invalidType(s)
+			return instance(s, e, h, []dense.ID[syntax.Node]{})
 		}
 		store.TForeign(s, f.At)
 	case HNone:
 		invalidType(s)
 	}
+}
+
+// BareRowOnlyIsEmptyRow: of a generated record T whose 1 to 3
+// parameters are all rows, each an error row or a capability row, the
+// bare name T resolves to the one interned instance with every row
+// empty, as a call that infers each row empty makes it, so the two are
+// one type and one fingerprint; as a literal's or a pattern's type the
+// bare name is no type (Literal), so the expected type or the subject
+// gives its rows. A bare M[A, E], with a type parameter, is no type, and
+// M[int] leaves E empty. The Go checker's TestBareRowOnlyIsEmptyRow holds
+// the same rule.
+law BareRowOnlyIsEmptyRow(xs []int) {
+	let n = 1 + xs.Len()%3
+	let mut b = strings.NewBuilder()
+	b.WriteString("type T[")
+	for i in 0..n {
+		b.WriteString(if i > 0 { ", R\(i)" } else { "R0" })
+	}
+	b.WriteString("] {")
+	for i in 0..n {
+		let kind = if i < xs.Len() && xs[i]%2 == 0 { "needs" } else { "fails" }
+		b.WriteString(if i > 0 { ", " } else { " " })
+		b.WriteString("f\(i) func() \(kind) R\(i)")
+	}
+	b.WriteString(" }\ntype M[A, E] { a A, f func() fails E }\ntype DB T\ntype DM M\ntype DL M[int]\n")
+	let p = syntax.Parse(b.String())
+	let files = []syntax.Parsed{p}
+	let mut s = bind.Collect("main", []bind.File{bind.File{Name: "a.ergo", Parsed: p}})
+	let env = NewEnv(s, files, p, []string{}, SolveKinds(s, files, []Ext{}), []Ext{}, []Foreign{}, []Iface{})
+	let defs = Defined(p)
+	if defs.Len() != 3 {
+		return false
+	}
+	let mut empties = []dense.ID[store.TKey]{}
+	for _ in 0..n {
+		empties = empties.Append(store.TRow(&s, []dense.ID[store.TKey]{}))
+	}
+	let bare = Resolve(&s, env, defs[0].Base)
+	let empty = instanceOf(&s, "T", empties)
+	let left = instanceOf(&s, "M", []dense.ID[store.TKey]{store.TBasic(&s, 3), store.TRow(&s, []dense.ID[store.TKey]{})})
+	bare == empty && isInvalid(s, Literal(&s, env, defs[0].Base)) && isInvalid(s, Resolve(&s, env, defs[1].Base)) && Resolve(&s, env, defs[2].Base) == left
 }
 
 // RefinedParse is the signature of the parse function the refined type

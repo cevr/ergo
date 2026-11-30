@@ -545,6 +545,9 @@ func (in *interp) runBodyFrame(fr *frame, body *syntax.BlockStmt, law bool, res 
 		return ab
 	})
 	res.Steps = in.steps - start
+	if res.Schedule != 0 && res.Seed == 0 {
+		res.Seed = in.budget.Seed // the schedule's seed is the run's (scheduleSeed)
+	}
 	if ab == nil {
 		if law && val != nil && !truth(val) {
 			return in.lawFalse(res, pkg, decl, fr.resultPos)
