@@ -41,6 +41,7 @@ type ledgerFile struct {
 		Rule    string   `json:"rule"`
 		Killers []string `json:"killers"`
 		Gap     string   `json:"gap"`
+		Hangs   string   `json:"hangs"` // scripts/mutants Mutant.Hangs
 		Refused string   `json:"refused"` // scripts/mutants Mutant.Refused
 		// Regenerate is scripts/mutants Mutant.Regenerate (MUT-REGEN).
 		Regenerate *struct {
@@ -296,6 +297,22 @@ func killerMissing(root, id string, cache map[string][]testFile) string {
 		return "not SUITE:TEST"
 	}
 	suite, test := suitename.Split(id)
+	if suite == "make" {
+		// make:DIR:TARGET, a rule of DIR's Makefile (scripts/mutants
+		// makeTarget).
+		dir, target, ok := strings.Cut(test, ":")
+		if !ok || dir == "" || target == "" {
+			return "not make:DIR:TARGET"
+		}
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), "Makefile"))
+		if err != nil {
+			return "no Makefile in " + dir
+		}
+		if !regexp.MustCompile(`(?m)^([^\s:#=][^:#=]*\s)?` + regexp.QuoteMeta(target) + `(\s[^:#=]*)?:([^=]|$)`).Match(data) {
+			return "the Makefile of " + dir + " has no rule for " + target
+		}
+		return ""
+	}
 	if suite == "examples" {
 		// A program is a directory of examples with its ergo.mod; a
 		// package or a case inside one is not (r3b-local-exit named

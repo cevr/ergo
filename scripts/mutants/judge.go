@@ -39,7 +39,8 @@ import (
 // timeout (go test's "panic: test timed out", or the runner's deadline)
 // kills nothing: a deadline only stops a hung test. A row that only such
 // failures met is hung, and a hung row fails the run, as an invalid one
-// does. The receipt is the tests each row ran, never a wall-clock bound.
+// does; unless the row says it hangs (Mutant.Hangs): then a killer it
+// names that its deadline stops kills it, by reason deadline (hangKill). The receipt is the tests each row ran, never a wall-clock bound.
 
 // item is one selected row.
 type item struct {
@@ -259,7 +260,7 @@ func (e *engine) baselines(ctx context.Context, items []item, pending []int, jr 
 			suite, name := splitID(id)
 			s := e.suite(suite)
 			argv, cwd, env := e.argv(s, w.root, w.bin, name, e.cfg.CoverDeadline)
-			o := e.execStarted(ctx, cwd, argv, e.env(env...), e.cfg.CoverDeadline, startLine(s, name))
+			o := e.execTest(ctx, s, cwd, argv, e.env(env...), e.cfg.CoverDeadline, startLine(s, name))
 			if o.reason == "interrupted" {
 				return
 			}
@@ -616,7 +617,7 @@ func (w *worker) runTests(ctx context.Context, m *Mutant, ids []string, r *Resul
 			defer func() { <-slots; wg.Done() }()
 			o := w.runOne(stop, m, id)
 			outcomes[i] = &o
-			if killedBy(o) && !w.e.cfg.All {
+			if (killedBy(o) || hangKill(m, id, o)) && !w.e.cfg.All {
 				cancel()
 			}
 		}()
@@ -632,6 +633,12 @@ func (w *worker) runTests(ctx context.Context, m *Mutant, ids []string, r *Resul
 		case o == nil:
 		case o.reason == "interrupted":
 			r.Stopped = append(r.Stopped, id) // stopped by an earlier kill
+		case hangKill(m, id, *o):
+			r.Ran, r.Killers = append(r.Ran, id), append(r.Killers, id)
+			if r.Killer == "" {
+				r.Killer, r.Reason = id, "deadline"
+				r.Detail = id + " stopped by its deadline; the row hangs: " + m.Hangs + "\n" + lastLines(o.tail, 30)
+			}
 		case o.timeout:
 			r.Ran, r.Hung = append(r.Ran, id), append(r.Hung, id)
 			if r.Killer == "" && r.Detail == "" {
@@ -662,6 +669,18 @@ func (w *worker) runTests(ctx context.Context, m *Mutant, ids []string, r *Resul
 // (startLine), and not by its timeout.
 func killedBy(o outcome) bool {
 	return o.reason != "" && o.reason != "interrupted" && !o.timeout && o.started
+}
+
+// hangKill says whether o, a run of the killer id on m, kills m by its
+// deadline: m declares that it hangs (Mutant.Hangs), id is a killer m
+// names, and the run started and ended only by its timeout. Any other
+// timeout kills nothing (the row is hung).
+func hangKill(m *Mutant, id string, o outcome) bool {
+	return m.Hangs != "" && o.timeout && o.started && o.reason != "interrupted" &&
+		slices.ContainsFunc(m.Killers, func(k string) bool {
+			suite, name := splitID(k)
+			return suite+":"+name == id
+		})
 }
 
 // killedByBuild says whether a build failure of suite s, met before the
@@ -764,7 +783,7 @@ func (w *worker) runOne(ctx context.Context, m *Mutant, id string) outcome {
 	deadline := max(w.e.testFloor(), time.Duration(deadlineFactor*w.e.info(id).Seconds*float64(time.Second)))
 	argv, cwd, env := w.e.argv(s, w.root, w.bin, name, deadline)
 	w.e.logf("%s: run %s (deadline %s)", m.Name, id, deadline.Round(time.Second))
-	return w.e.execStarted(ctx, cwd, argv, w.e.env(append(env, MutantVariable+"="+m.Name)...), deadline, startLine(s, name))
+	return w.e.execTest(ctx, s, cwd, argv, w.e.env(append(env, MutantVariable+"="+m.Name)...), deadline, startLine(s, name))
 }
 
 func (e *engine) testFloor() time.Duration {

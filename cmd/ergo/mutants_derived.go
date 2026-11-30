@@ -292,9 +292,9 @@ func (r *mutantRunner) runDerivedMutants(targets []derivedTarget, jobs []ledgerJ
 	}
 }
 
-func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string][]byte) mutantVerdict {
+func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string][]byte) (v mutantVerdict) {
 	start := time.Now()
-	v := mutantVerdict{
+	v = mutantVerdict{
 		Name:     dm.ID,
 		File:     dm.File,
 		Decl:     dm.Decl,
@@ -416,6 +416,9 @@ candidateLoop:
 			}
 		}
 		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, false)
+		if outcome == "killed" || outcome == "passed" {
+			v.KillerRuns++
+		}
 		switch outcome {
 		case "killed":
 			v.Status = mutantKilled

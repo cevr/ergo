@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -70,22 +71,26 @@ type mutantAnchor struct {
 }
 
 type mutantVerdict struct {
-	Name         string       `json:"name"`
-	File         string       `json:"file"`
-	Decl         string       `json:"decl,omitempty"`
-	Status       mutantStatus `json:"status"`
-	Killer       string       `json:"killer,omitempty"`
-	Runner       string       `json:"runner,omitempty"`
-	Cached       bool         `json:"cached,omitempty"`
-	Detail       string       `json:"detail,omitempty"`
-	ReachedBy    []string     `json:"reachedBy,omitempty"`
-	External     []string     `json:"externalKillers,omitempty"`
-	DurationMs   int64        `json:"durationMs"`
-	Derived      bool         `json:"derived,omitempty"`
-	Operator     string       `json:"operator,omitempty"`
-	Line         int          `json:"line,omitempty"`
-	LawCovered   bool         `json:"lawCovered,omitempty"`
-	CoveringLaws []string     `json:"coveringLaws,omitempty"`
+	Name       string       `json:"name"`
+	File       string       `json:"file"`
+	Decl       string       `json:"decl,omitempty"`
+	Status     mutantStatus `json:"status"`
+	Killer     string       `json:"killer,omitempty"`
+	Runner     string       `json:"runner,omitempty"`
+	Cached     bool         `json:"cached,omitempty"`
+	Detail     string       `json:"detail,omitempty"`
+	ReachedBy  []string     `json:"reachedBy,omitempty"`
+	External   []string     `json:"externalKillers,omitempty"`
+	DurationMs int64        `json:"durationMs"`
+	// KillerRuns counts the killer runs on the mutant that ended killed
+	// or passed: a killed or survived verdict that is not cached has at
+	// least one (scripts/mutants refuses one with none).
+	KillerRuns   int      `json:"killerRuns"`
+	Derived      bool     `json:"derived,omitempty"`
+	Operator     string   `json:"operator,omitempty"`
+	Line         int      `json:"line,omitempty"`
+	LawCovered   bool     `json:"lawCovered,omitempty"`
+	CoveringLaws []string `json:"coveringLaws,omitempty"`
 }
 
 type mutantDuplicate struct {
@@ -780,9 +785,11 @@ func buildObligation(pkgDir, pkgPath, pkgRel, kind, name, evalName, label, diges
 	}
 }
 
-func (r *mutantRunner) judgeRow(j ledgerJob, row *mutantRow, absFile, baseRoot string, resolveErr error) mutantVerdict {
+func (r *mutantRunner) judgeRow(j ledgerJob, row *mutantRow, absFile, baseRoot string, resolveErr error) (v mutantVerdict) {
 	start := time.Now()
-	v := mutantVerdict{Name: row.Name, File: row.File, Decl: row.Decl}
+	v = mutantVerdict{Name: row.Name, File: row.File, Decl: row.Decl}
+	// A named result: the deferred write reaches the verdict returned
+	// (it set a local copy before, and every verdict said 0 ms).
 	defer func() {
 		v.DurationMs = time.Since(start).Milliseconds()
 	}()
@@ -863,16 +870,41 @@ func (r *mutantRunner) judgeRow(j ledgerJob, row *mutantRow, absFile, baseRoot s
 	var baselineReds []string
 	timedOut := false
 	ranAny := false
+	// unrun holds each named killer that has not run to a pass on the
+	// mutant, with why: a row survives only when every killer it names
+	// ran and passed. Before, a named law red on the unmutated tree was
+	// skipped while another law that reaches the row passed, and the row
+	// was called survived without its killer having run (NB-6B-WASM r6).
+	unrun := map[string]string{}
+	for _, ob := range namedObs {
+		unrun[ob.id] = "did not run"
+	}
+	for _, ex := range exampleTargets {
+		unrun["examples:"+ex.name] = "did not run"
+	}
 
 candidateLoop:
 	for _, ob := range candidates {
 		base := r.checkBaseline(ob)
 		if !base.passed {
 			baselineReds = append(baselineReds, ob.id+" ("+base.detail+")")
+			if _, named := unrun[ob.id]; named {
+				unrun[ob.id] = "fails on the unmutated tree: " + base.detail
+			}
 			continue
 		}
 		ranAny = true
 		outcome, runnerKind, mutDigest, extraDecls := r.runObligationOnMutant(ob, overlay, sess, base.duration, row.Refused != "")
+		if outcome == "killed" || outcome == "passed" {
+			v.KillerRuns++
+		}
+		if _, named := unrun[ob.id]; named {
+			if outcome == "passed" {
+				delete(unrun, ob.id)
+			} else {
+				unrun[ob.id] = "ended " + outcome + " on the mutant"
+			}
+		}
 		switch outcome {
 		case "killed":
 			v.Status = mutantKilled
@@ -904,10 +936,19 @@ candidateLoop:
 		base := r.checkExampleBaseline(ex)
 		if !base.passed {
 			baselineReds = append(baselineReds, "examples:"+ex.name+" ("+base.detail+")")
+			unrun["examples:"+ex.name] = "fails on the unmutated tree: " + base.detail
 			continue
 		}
 		ranAny = true
 		outcome, mutDigest := r.runExampleOnMutant(ex, overlay, base.duration)
+		if outcome == "killed" || outcome == "passed" {
+			v.KillerRuns++
+		}
+		if outcome == "passed" {
+			delete(unrun, "examples:"+ex.name)
+		} else {
+			unrun["examples:"+ex.name] = "ended " + outcome + " on the mutant"
+		}
 		switch outcome {
 		case "killed":
 			v.Status = mutantKilled
@@ -946,16 +987,30 @@ candidateLoop:
 	case len(baselineReds) > 0 && len(reachedPassed) == 0:
 		v.Status = mutantUnjudged
 		v.Detail = "baseline failed: " + strings.Join(baselineReds, "; ")
-	case !ranAny && len(external) > 0:
-		// The ledger names killers, and none ran here: nothing judged
+	case len(unrun) > 0 || len(external) > 0:
+		// A named killer did not run to a pass: nothing it names judged
 		// the row (a stale binary that knows none of the tree's laws ran
-		// 0 tests on ATLAS-SERVE-CORE r8's rows and called them survived).
+		// 0 tests on ATLAS-SERVE-CORE r8's rows and called them survived;
+		// a named law red at base was skipped while another passed).
 		v.Status = mutantUnjudged
-		v.Detail = "no test ran on it; its killers are not native Ergo tests here: " + strings.Join(external, ", ")
+		v.Detail = "a named killer did not run to a pass on it: " + namedUnrun(unrun, external)
 	default:
 		v.Status = mutantSurvived
 	}
 	return v
+}
+
+// namedUnrun lists the named killers that did not run to a pass, sorted,
+// each with why.
+func namedUnrun(unrun map[string]string, external []string) string {
+	var parts []string
+	for _, id := range slices.Sorted(maps.Keys(unrun)) {
+		parts = append(parts, id+" ("+unrun[id]+")")
+	}
+	for _, id := range external {
+		parts = append(parts, id+" (not a native Ergo test here)")
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (r *mutantRunner) validateMutant(absFile string, original, mutated []byte, overlay sketchfront.FS, sess *rowSession) string {
