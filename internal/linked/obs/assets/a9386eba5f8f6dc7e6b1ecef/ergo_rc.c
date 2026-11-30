@@ -41,6 +41,18 @@ void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags) {
     return (void *)(hdr + 1);
 }
 
+uint32_t ergo_rc_share(void *p) {
+    if (p == NULL) {
+        return 0u;
+    }
+    ErgoRCHeader *hdr = rc_hdr_mut(p);
+    if ((hdr->flags & (ERGO_RC_FLAG_SHARED | ERGO_RC_FLAG_STATIC)) != 0) {
+        return 0u;
+    }
+    hdr->flags |= ERGO_RC_FLAG_SHARED;
+    return 1u;
+}
+
 void *ergo_rc_dup(void *p) {
     if (p == NULL) {
         return NULL;
