@@ -162,12 +162,16 @@ type Obligation struct {
 	// Advice is ergo check's advice at a top-level rewrite law in scope
 	// whose ledger entry is not current and validated (LF6c): it changes
 	// no code until ergo test's licence run validates it.
-	Advice      string         `json:"advice,omitempty"`
-	Arguments   []Argument     `json:"arguments,omitempty"`
-	Cached      bool           `json:"cached,omitempty"`
-	Case        int            `json:"case,omitempty"`
-	Cases       int            `json:"cases"`
-	Evidence    string         `json:"evidence,omitempty"`
+	Advice    string     `json:"advice,omitempty"`
+	Arguments []Argument `json:"arguments,omitempty"`
+	Cached    bool       `json:"cached,omitempty"`
+	Case      int        `json:"case,omitempty"`
+	Cases     int        `json:"cases"`
+	Evidence  string     `json:"evidence,omitempty"`
+	// Explore is the command that searches the compiled program's
+	// schedules for an obligation whose failing case ran tasks: Replay
+	// replays the evaluator's schedule, which is not one of them.
+	Explore     string         `json:"explore,omitempty"`
 	Machine     *MachineSearch `json:"machine,omitempty"`
 	Name        string         `json:"name"`
 	Reason      string         `json:"reason,omitempty"`
