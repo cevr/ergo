@@ -61,7 +61,8 @@ func (t table) textHits(s string) []hit {
 			if permalink.MatchString(s[max(0, at-60):at]) || taken(at, end) {
 				continue
 			}
-			hazard := r != t.module && at >= 2 && s[at-1] == '/' && quoteByte(s[at-2])
+			hazard := r != t.module && at >= 2 && s[at-1] == '/' && quoteByte(s[at-2]) &&
+				!strings.HasSuffix(strings.TrimRight(s[:at-2], " \t"), "+")
 			hits = append(hits, hit{at: at, old: r.old, new: r.new, hazard: hazard})
 		}
 	}

@@ -105,12 +105,15 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 	var edits []edit
 	var hazards []int
 	var qualified []pkgRename
-	text := func(at, end int, kind string) {
+	text := func(at, end int, kind string, joined bool) {
 		out, n, hz := t.rewriteText(src[at:end])
 		if n == 0 {
 			return
 		}
 		for _, h := range hz {
+			if joined {
+				break
+			}
 			hazards = append(hazards, at+h)
 		}
 		edits = append(edits, edit{at, end, out})
@@ -121,6 +124,17 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 		imports[s.Path] = true
 	}
 	inRun := map[*ast.BasicLit]bool{}
+	// A literal appended to another string (module + "/internal/...") is
+	// a path continued, not a suffix marker.
+	appended := map[*ast.BasicLit]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		if b, ok := n.(*ast.BinaryExpr); ok && b.Op == token.ADD {
+			if lit, ok := b.Y.(*ast.BasicLit); ok {
+				appended[lit] = true
+			}
+		}
+		return true
+	})
 	ast.Inspect(f, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -183,15 +197,15 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 			}
 		}
 		if imports[lit] {
-			text(at, end, "go import")
+			text(at, end, "go import", false)
 		} else {
-			text(at, end, "go string")
+			text(at, end, "go string", appended[lit])
 		}
 		return true
 	})
 	for _, g := range f.Comments {
 		for _, cm := range g.List {
-			text(off(cm.Pos()), off(cm.End()), "go comment")
+			text(off(cm.Pos()), off(cm.End()), "go comment", false)
 		}
 	}
 	for _, p := range t.gopkgs {
