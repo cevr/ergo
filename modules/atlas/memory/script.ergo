@@ -123,6 +123,12 @@ func scriptedRuntimeCmd(slot int, prefix string) Command {
 		CmdStepLeaseCutover{LeaseID: leaseID, NewOwner: option.None, Action: cutover.ActFinishOldDrain}
 	case 32:
 		CmdApplyBootReconcile{RootID: option.Some[handle.ThreadID]{Value: rootTID}, BootingOwner: ownerOne(), LiveForeignOwners: []handle.OwnerID{ownerTwo()}, PendingRequestsSurviveBoot: true}
+	case 33:
+		CmdRecordExperiment{Unit: "\(prefix)-exp", Index: 0, Record: ExpSegment{V: ExpVersion(), Segment: 1, Measure: "measure.sh", MeasureHash: "h1", Checks: "checks.sh", Metric: "ms", Unit: "ms", Direction: ExpLower, Margin: 0.5, Bar: 2.0, Floor: 0.25, Host: "host-1", Load: "quiet", Budget: ExpBudget{Runs: 5, WallMs: int64(0), Tokens: 0, DiscardsInARow: 3}, AtMs: int64(1000)}}
+	case 34:
+		CmdTakeMeasureSlot{Host: "host-1", Holder: "\(prefix)-exp", TtlMs: int64(400)}
+	case 35:
+		CmdGiveMeasureSlot{Host: "host-1", Holder: "\(prefix)-exp"}
 	case _:
 		CmdArchiveThread{ID: childTID}
 	}
@@ -138,7 +144,7 @@ func scriptedCommand(slot int, prefix string) Command {
 
 // ScriptStepCount returns the number of distinct deterministic scripted actions in ScriptedEnvelope.
 func ScriptStepCount() int {
-	34
+	37
 }
 
 // ScriptedEnvelope builds a deterministic Envelope indexed by step code for cross-backend laws.

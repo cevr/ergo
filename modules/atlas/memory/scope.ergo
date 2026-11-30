@@ -330,6 +330,8 @@ func scopeKernelLeaseBootCmd(dst State, src State, cmd Command) State {
 		scopeWithUnit(dst, src, cmd)
 	case CmdRecordPlanStep, CmdTakeLandLease, CmdReleaseLandLease:
 		scopeWithPlan(dst, src, cmd)
+	case CmdRecordExperiment, CmdTakeMeasureSlot, CmdGiveMeasureSlot:
+		scopeWithExperiment(dst, src, cmd)
 	case _:
 		dst
 	}

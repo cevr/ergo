@@ -1,0 +1,180 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import json
+import option
+import sql
+
+// experimentLogDDL is each experiment unit's log, by unit and index: rows are only inserted, never updated.
+func experimentLogDDL() string {
+	"CREATE TABLE IF NOT EXISTS experiment_log (unit TEXT NOT NULL, idx INTEGER NOT NULL, record_json TEXT NOT NULL, PRIMARY KEY (unit, idx))"
+}
+
+// measureSlotsDDL is each host's measuring slot, one row while it is taken.
+func measureSlotsDDL() string {
+	"CREATE TABLE IF NOT EXISTS measure_slots (host TEXT PRIMARY KEY, slot_json TEXT NOT NULL)"
+}
+
+func decodeExpRecord(text string) memory.ExpRecord fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.ExpRecord]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode experiment_log: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode experiment_log: missing \(e.Field)"}
+	case WireUnknownTag as e:
+		return memory.StoreFailed{Reason: "decode experiment_log: tag \(e.Tag)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode experiment_log: want \(e.Want)"}
+	}
+}
+
+func decodeMeasureSlot(text string) memory.MeasureSlot fails memory.StoreFailed {
+	json.Decode(json.Codec[memory.MeasureSlot]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case json.Malformed as e:
+		return memory.StoreFailed{Reason: "decode measure_slots: \(e.Reason)"}
+	case WireMissingField as e:
+		return memory.StoreFailed{Reason: "decode measure_slots: missing \(e.Field)"}
+	case WireWrongKind as e:
+		return memory.StoreFailed{Reason: "decode measure_slots: want \(e.Want)"}
+	}
+}
+
+func applyExperimentEventSQL(ev memory.Event) fails memory.StoreFailed needs sql.Tx {
+	match ev {
+	case memory.EvExperimentRecorded as e:
+		let _ = try execTx("INSERT INTO experiment_log (unit, idx, record_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Unit}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Record)}})
+	case memory.EvMeasureSlotTaken as e:
+		let _ = try execTx("INSERT OR REPLACE INTO measure_slots (host, slot_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Slot.Host}, sql.Text{S: encodeWire(e.Slot)}})
+	case memory.EvMeasureSlotGiven as e:
+		let _ = try execTx("DELETE FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{S: e.Host}})
+	case _:
+	}
+}
+
+func queryExperimentLogTx(unit string) []memory.ExpRecord fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT record_json FROM experiment_log WHERE unit = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: unit}})
+	let mut out = []memory.ExpRecord{}
+	for _, row in rows {
+		out = out.Append(try decodeExpRecord(try textAt(row, 0)))
+	}
+	out
+}
+
+func queryMeasureSlotTx(host string) option.Option[memory.MeasureSlot] fails memory.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT slot_json FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{S: host}})
+	if rows.Len() == 0 {
+		return option.None
+	}
+	option.Some[memory.MeasureSlot]{Value: try decodeMeasureSlot(try textAt(rows[0], 0))}
+}
+
+func loadExperimentStateTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {
+	let mut logs = s.Experiments
+	for _, row in try queryTx("SELECT DISTINCT unit FROM experiment_log ORDER BY unit ASC", []sql.Value{}) {
+		let unit = try textAt(row, 0)
+		logs = logs.Put(unit, try queryExperimentLogTx(unit))
+	}
+	let mut slots = s.MeasureSlots
+	for _, row in try queryTx("SELECT slot_json FROM measure_slots ORDER BY host ASC", []sql.Value{}) {
+		let slot = try decodeMeasureSlot(try textAt(row, 0))
+		slots = slots.Put(slot.Host, slot)
+	}
+	memory.State{..s, Experiments: logs, MeasureSlots: slots}
+}
+
+func loadExperimentScopeTx(s memory.State, cmd memory.Command) memory.State fails memory.StoreFailed needs sql.Tx {
+	match cmd {
+	case memory.CmdRecordExperiment as c:
+		memory.State{..s, Experiments: s.Experiments.Put(c.Unit, try queryExperimentLogTx(c.Unit))}
+	case memory.CmdTakeMeasureSlot as c:
+		try loadSlotScopeTx(s, c.Host)
+	case memory.CmdGiveMeasureSlot as c:
+		try loadSlotScopeTx(s, c.Host)
+	case _:
+		s
+	}
+}
+
+func loadSlotScopeTx(s memory.State, host string) memory.State fails memory.StoreFailed needs sql.Tx {
+	match try queryMeasureSlotTx(host) {
+	case option.Some[memory.MeasureSlot] as m:
+		memory.State{..s, MeasureSlots: s.MeasureSlots.Put(host, m.Value)}
+	case option.None:
+		s
+	}
+}
+
+// runSixOpensUnderSeven writes seeded commands of the ledger before the experiment log (no experiment or slot command), turns the file into a schema-6 ledger (drops the two v7 tables, version 6), reopens it under v7, and reports whether every record reads back equal (snapshot and events), the new tables are there and empty, and an experiment log takes its first record and keeps it across a reopen.
+func runSixOpensUnderSeven(tag int) bool fails memory.StoreFailed needs go.Foreign {
+	let (dir, name) = try nextVerifyDBPath("v6-\(tag)")
+	let path = dir + "/" + name
+	let s0 = try Open(path)
+	let x = ((tag % 1000) + 1000) % 1000
+	let mut i = 0
+	for i < 6+x%7 {
+		let env = memory.ScriptedEnvelope(i, (x*7+i*5)%33, "v6")
+		let _ = s0.Execute(env) catch {
+		case _:
+			memory.ExecuteResult{Seq: 0, Events: []memory.Event{}, Duplicate: false}
+		}
+		i = i + 1
+	}
+	let before = try s0.Snapshot()
+	let beforeEvents = try s0.Events(0)
+	closeSafe(s0)
+	let raw = sqlite.Open(path) catch {
+	case sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let _ = with context { sql.DB: raw } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx("DROP TABLE experiment_log", []sql.Value{})
+			let _ = try execTx("DROP TABLE measure_slots", []sql.Value{})
+			let _ = try execTx("UPDATE schema_meta SET schema_version = 6 WHERE id = 1", []sql.Value{})
+			let _ = try execTx("PRAGMA user_version = 6", []sql.Value{})
+			true
+		}
+	} catch {
+	case memory.StoreFailed, sql.Unique, sql.Serialization, sql.Deadlock, sql.Timeout, sql.Closed, sql.Other:
+		sqlite.CloseQuietly(raw)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	sqlite.CloseQuietly(raw)
+	let s1 = try Open(path)
+	let after = try s1.Snapshot()
+	let afterEvents = try s1.Events(0)
+	let seg = memory.ScriptedEnvelope(100, 33, "v6")
+	let took = s1.Execute(seg) catch {
+	case _:
+		closeSafe(s1)
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	closeSafe(s1)
+	let s2 = try Open(path)
+	let log = try s2.GetExperimentLog("v6-exp")
+	closeSafe(s2)
+	cleanupVerifyDB(dir, name)
+	after == before && afterEvents == beforeEvents && !took.Duplicate && log.Len() == 1
+}
+
+// GetExperimentLog queries unit's experiment log from Store.
+func GetExperimentLog(s Store, unit string) []memory.ExpRecord fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() []memory.ExpRecord fails memory.StoreFailed needs sql.Tx { try queryExperimentLogTx(unit) })
+}
+
+// GetExperimentLog queries unit's experiment log from WALStore.
+func GetExperimentLog(w WALStore, unit string) []memory.ExpRecord fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() []memory.ExpRecord fails memory.StoreFailed needs sql.Tx { try queryExperimentLogTx(unit) })
+}
+
+// GetMeasureSlot queries host's measuring slot from Store.
+func GetMeasureSlot(s Store, host string) option.Option[memory.MeasureSlot] fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[memory.MeasureSlot] fails memory.StoreFailed needs sql.Tx { try queryMeasureSlotTx(host) })
+}
+
+// GetMeasureSlot queries host's measuring slot from WALStore.
+func GetMeasureSlot(w WALStore, host string) option.Option[memory.MeasureSlot] fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[memory.MeasureSlot] fails memory.StoreFailed needs sql.Tx { try queryMeasureSlotTx(host) })
+}

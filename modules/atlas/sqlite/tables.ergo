@@ -29,7 +29,7 @@ law RetiredRolesStayReadable(plain string) {
 
 // CurrentSchemaVersion returns the supported Atlas SQLite schema version.
 func CurrentSchemaVersion() int {
-	6
+	7
 }
 
 func commandDigest(payloadJSON string) string {
@@ -437,6 +437,8 @@ func schemaStatements() []string {
 		unitStepsDDL(),
 		planStepsDDL(),
 		landLeaseDDL(),
+		experimentLogDDL(),
+		measureSlotsDDL(),
 		"CREATE TABLE leases (lease_id TEXT PRIMARY KEY, seq_order INTEGER NOT NULL, owner_server TEXT NOT NULL, owner_location TEXT NOT NULL, owner_epoch INTEGER NOT NULL, fencing_token INTEGER NOT NULL, cutover_phase TEXT NOT NULL, active_owner TEXT NOT NULL, commit_persisted INTEGER NOT NULL, lease_json TEXT NOT NULL)",
 	}
 }
@@ -572,6 +574,10 @@ func migrateSchema(from int) fails memory.StoreFailed needs sql.Tx {
 		try rekeyRefusalsTx()
 		let _ = try execTx(planStepsDDL(), []sql.Value{})
 		let _ = try execTx(landLeaseDDL(), []sql.Value{})
+	}
+	if from < 7 {
+		let _ = try execTx(experimentLogDDL(), []sql.Value{})
+		let _ = try execTx(measureSlotsDDL(), []sql.Value{})
 	}
 	let _ = try execTx("UPDATE schema_meta SET schema_version = ? WHERE id = 1", []sql.Value{sql.Int{N: int64(CurrentSchemaVersion())}})
 	let _ = try execTx("PRAGMA user_version = "+strconv.Itoa(CurrentSchemaVersion()), []sql.Value{})
