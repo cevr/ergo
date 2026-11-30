@@ -3720,6 +3720,18 @@
         "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
         "examples:atlas"
       ]
+    },
+    {
+      "name": "atlas-serve-core-lanes-folder-ignored",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/unitrun/lanework/lanework.ergo",
+      "decl": "laneOf",
+      "from": "if w.lanes == \"\" { LanePath(w.source, unit) }",
+      "to": "if true { LanePath(w.source, unit) }",
+      "rule": "A lane script that keeps its lanes in another folder (lane-rift.sh) has its lanes found there, not beside the units' repository.",
+      "killers": [
+        "modules/atlas/unitrun/lanework:law:unitrun.Workspace.MadeOnce"
+      ]
     }
   ]
 }
