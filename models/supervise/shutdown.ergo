@@ -1,3 +1,5 @@
+import slices
+
 // The shutdown model (NB-5A r6): a DynamicSupervisor (std actor's
 // supervise.ergo; compiler/nativert sup.c) that ends while two adders
 // start children. Its mailbox holds the AddChild asks and the Shutdown
@@ -97,22 +99,6 @@ func shFirst() ShS {
 	}}
 }
 
-func setI(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
-func setB(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func anyLive(w ShW) bool {
 	for l in w.Live {
 		if l {
@@ -141,7 +127,7 @@ func shNext(m int, w ShW, act ShAct) Option[ShW] {
 		if w.Ph[i] != PIdle {
 			return None
 		}
-		Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PBegun)}}
+		Some[ShW]{Value: ShW{..w, Ph: slices.With(w.Ph, i, PBegun)}}
 	case Start as st:
 		// The add is at the head before the Shutdown was taken.
 		let i = adx(st.A)
@@ -150,9 +136,9 @@ func shNext(m int, w ShW, act ShAct) Option[ShW] {
 			return None
 		}
 		Some[ShW]{Value: ShW{..w,
-			Ph:        setI(w.Ph, i, PStarted),
-			Started:   setB(w.Started, i, true),
-			Live:      setB(w.Live, i, true),
+			Ph:        slices.With(w.Ph, i, PStarted),
+			Started:   slices.With(w.Started, i, true),
+			Live:      slices.With(w.Live, i, true),
 			Order:     w.Order.Append(i),
 			AfterShut: w.AfterShut || w.ShutBegun,
 		}}
@@ -177,7 +163,7 @@ func shNext(m int, w ShW, act ShAct) Option[ShW] {
 		if last != i {
 			return None
 		}
-		let n = ShW{..w, Live: setB(w.Live, i, false), Stopping: true}
+		let n = ShW{..w, Live: slices.With(w.Live, i, false), Stopping: true}
 		Some[ShW]{Value: ShW{..n, Ended: !anyLive(n)}}
 	case Answer as an:
 		let i = adx(an.A)
@@ -186,14 +172,14 @@ func shNext(m int, w ShW, act ShAct) Option[ShW] {
 			if !ok {
 				return None
 			}
-			return Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PDone), GotChild: setB(w.GotChild, i, true)}}
+			return Some[ShW]{Value: ShW{..w, Ph: slices.With(w.Ph, i, PDone), GotChild: slices.With(w.GotChild, i, true)}}
 		}
 		// A refusal: the add came after the Shutdown, which has ended the
 		// supervisor, so no child runs.
 		if w.Ph[i] != PBegun || !w.ShutBegun || anyLive(w) {
 			return None
 		}
-		Some[ShW]{Value: ShW{..w, Ph: setI(w.Ph, i, PDone), Ended: true, Refused: true}}
+		Some[ShW]{Value: ShW{..w, Ph: slices.With(w.Ph, i, PDone), Ended: true, Refused: true}}
 	case ShutDone:
 		if !w.ShutBegun || w.Done || anyLive(w) {
 			return None
