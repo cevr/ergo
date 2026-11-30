@@ -151,6 +151,22 @@ A path that names a folder, and does not end in `.ergo`, is a package (196b U3; 
 
 Not followed: a call of a function value or of an operation of an operation-type value whose provider a `with` chooses; the provider's functions are reached where its value is made.
 
+## ergo check: the pipeline
+
+The Ergo-written CLI's `ergo check [PATH...]` (`compiler/cmd/ergo/checkall.ergo`, `CheckAll`) is format, lint and type check in one run (owner, 2026-11-30; [decisions](decisions.md#owner-direction-2026-11-30)). It reads every file of the checked packages (and of the packages a workspace-reach lint rule reads) once, and parses a file at most once; the format, lint and type-check requests read those trees. Each request's result lives in the one store (`compiler/lawcache`, under `laws/v1` of `ERGO_CACHE`, else `XDG_CACHE_HOME/ergo`, else the user's cache folder), named by the running ergo's identity (the SHA-256 of its executable) and a key of exactly what the request reads:
+
+| Request | Key |
+| --- | --- |
+| a file's facts (imports, parse failure, formatted or not) | the file's content |
+| a package's type check | the package's path and files, each import's type-check key (transitively: a dependency's bodies reach its importers' diagnostics), std's key (every std `.ergo` file), the folder findings are shown from |
+| the lint run | the configuration and its glossaries, each workspace rule's ratchet, std's key, and per package its path, folder, module, files, kill sets and generator marker |
+
+A request whose key is stored is not run: a run with no edit reads and hashes the files and runs nothing else. A miss is computed and kept. `--fresh` reads no entry and keeps what it computes. Files are digested and parsed on up to `-j` workers (default: the machine's cores); the type check loads the packages that missed and the packages they read, and diagnoses only those that missed.
+
+Fixes: an unformatted file is rewritten in place (one write by rename) unless its content changed since the run read it (then `STALE`, not written); a fix is applied silently only when a law shows it keeps the meaning (the formatter's `ShapeHolds`); the other fixes `ergo fix` applies (duplicate hoists, table-row deletions, law co-location, `let` rewrites, migrations) stay reports until theirs is green. When the variable `CI` is set to anything but empty, `0` or `false`, or a file cannot be written, the file is reported (`FMT`) instead and the run exits 1.
+
+Output: `rewrote FILE: format` per file rewritten, then each remaining finding (`FILE:LINE:COL: error CODE: message`, and lint's lines as `ergo lint` prints them), one per line, sorted by file, line, column and code, then one summary line (packages, files read, rewritten, remaining, requests from the store against computed, files parsed, packages checked). `--json` prints the check envelope with `passed`, `rewritten` and `remaining`. Exit 0 when nothing remains, 1 when something does, 2 for an invalid invocation or an unreadable tree. `ergo build`, `test` and `mutants` check their sources by the type-check request alone.
+
 ## Check envelope
 
 `ergo check` prints one JSON object: `schemaVersion` (11), `checked`, `target`, `revision` (a SHA-256 digest that identifies the source), `diagnostics` (at most 100, each with `code`, `message` and a UTF-8 byte `span` with one-based line and column), `diagnosticsTruncated`, the `producer` that made the facts, and the `snapshot` that binds the schema, revision, target and producer together. Producer identity follows the executing artifact: its digest when the executable can be read, and a process-scoped qualifier when it cannot. `ergo build` and `ergo run` acquire a producer identity only when they refuse a source. The emission cache keys on its own digest of the compiler executable, which needs no producer identity ([runtime.md](spec/runtime.md), Host and lowering notes).

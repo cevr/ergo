@@ -663,6 +663,10 @@ func lintFiles(run CheckRun, workDir string, environ []string, paths []string, c
 	}
 	let r = lintRun{Lines: lines, Passed: lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk}
 	lawcache.Keep(run.Store, key, encodeLint(r))
+	let after = lintKey(run, store, at, *srcs, workDir, paths, glossaries, std, counts)
+	if after != key && ratchetOk {
+		lawcache.Keep(run.Store, after, encodeLint(r))
+	}
 	r
 }
 
@@ -966,21 +970,30 @@ test CheckAllCountsTheWorkAnEditReaches {
 	let mem = memoryOf(state)
 	let store = lawcache.Memory("process:counts")
 	let first = runMemory(mem, store, 2, true)
-	assert first.Passed && first.Counts.Diagnosed == 3 && first.Counts.Parsed == 3
+	assert first.Passed
+	assert first.Counts.Diagnosed == 3
+	assert first.Counts.Parsed == 3
 	let warm = runMemory(mem, store, 2, true)
-	assert warm.Counts.Parsed == 0 && warm.Counts.Loaded == 0 && warm.Counts.Diagnosed == 0 && warm.Counts.Linted == 0
+	assert warm.Counts.Parsed == 0
+	assert warm.Counts.Loaded == 0
+	assert warm.Counts.Diagnosed == 0
+	assert warm.Counts.Linted == 0
 	mem.WriteFile(checkPath("c"), strings.ReplaceAll(checkVariant("c", 0), "* 2", "* 3")) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
 	let leaf = runMemory(mem, store, 2, true)
-	assert leaf.Counts.Diagnosed == 1 && leaf.Counts.Loaded == 3 && leaf.Counts.Parsed == 3
+	assert leaf.Counts.Diagnosed == 1
+	assert leaf.Counts.Loaded == 3
+	assert leaf.Counts.Parsed == 3
 	mem.WriteFile(checkPath("a"), strings.ReplaceAll(checkVariant("a", 0), "* 2", "* 4")) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
 	let root = runMemory(mem, store, 2, true)
-	assert root.Counts.Diagnosed == 3 && root.Counts.Loaded == 3 && root.Counts.Parsed == 3
+	assert root.Counts.Diagnosed == 3
+	assert root.Counts.Loaded == 3
+	assert root.Counts.Parsed == 3
 }
 
 // A file an editor changes after ergo check read it is not rewritten.
