@@ -13,6 +13,7 @@ runtime/v1/gocall.go	Call	handshake: a Go caller's Call waits for the cancel wat
 runtime/v1/actor.go	Actor.arm	handshake: the runner waits until the timer child armed its sleep (rt.WhenWaiting) or ended
 runtime/v1/net/net.go	deadline.set	handshake: a deadline's timer fired, and its function only closes cancel, which the wait receives
 runtime/v1/net/net.go	waitOn	follow-up NET-PARK: a task's wait on an in-memory pipe (nettest.Pipe) does not park yet, so a manual clock's Advance waits for it; the pipe's write and close are to wake it (rt.Wake)
+runtime/v1/profile/profile_linux.go	sampler.drainLoop	no task: the sampler's own goroutine drains the perf rings on a ticker while the sampled program runs; rt.Park takes a task and this loop is none, and the one task that waits on the sampler, ProfileSample's caller, parks on the program's end (rt.Park) and closes stop before this loop exits
 
 # a send that never waits
 runtime/v1/http/http.go	httpServer.timeouts	no task: a connection's timer goroutine waits for its next phase outside every task; only its sleeps are tasks, and they sleep on the Scheduler

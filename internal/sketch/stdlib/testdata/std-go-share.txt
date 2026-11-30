@@ -298,6 +298,16 @@ process	childLine	type
 process	childProc	type
 process	childStatus	type
 process	hostStartProc	host
+profile	Failed	type
+profile	NoCounter	type
+profile	NotOnThisOs	type
+profile	Off	type
+profile	Reading	type
+profile	Run	type
+profile	hostRead	host
+profile	hostRegionsPath	host
+profile	hostSample	host
+profile	hostWriteRegions	host
 queue	Closed	type
 queue	Full	type
 queue	New	provider
