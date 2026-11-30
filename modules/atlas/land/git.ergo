@@ -1,0 +1,115 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/memory
+import option
+import strings
+
+// GitLander lands on a git repository's branch at origin (a working tree, which the units' workspaces copy): a batch is a clone of the base with the unit's change committed, made beside the base, and forward is git's fast-forward-only merge of it. Commits carry a fixed author and date, so a merge done again after a crash has the same head.
+type GitLander {
+	run    exec.Host,
+	files  fs.Host,
+	origin string,
+	date   string,
+} implements Lander
+
+// GitLanderAt lands on the repository at origin, through run and files, committing at date (git's "@seconds +0000").
+func GitLanderAt(run exec.Host, files fs.Host, origin string, date string) GitLander {
+	GitLander{run: run, files: files, origin: origin, date: date}
+}
+
+func gitEnv(date string) Map[string, string] {
+	Map[string, string]{"GIT_AUTHOR_NAME": "atlas", "GIT_AUTHOR_EMAIL": "atlas@localhost", "GIT_COMMITTER_NAME": "atlas", "GIT_COMMITTER_EMAIL": "atlas@localhost", "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"}
+}
+
+// Git runs git with args in dir, as a lander does, and gives its output; a git that fails is LandFailed with its words.
+func Git(run exec.Host, dir string, date string, args []string) string fails LandFailed {
+	let cmd = exec.Command{..exec.New("git", args), Dir: dir, Env: gitEnv(date)}
+	let r = run.Run(cmd) catch {
+	case exec.NotFound, exec.Denied:
+		return LandFailed{Reason: "git cannot run"}
+	case exec.Failed as f:
+		return LandFailed{Reason: "git \(strings.Join(args, " ")): \(f.Reason)"}
+	}
+	if r.Status != 0 {
+		return LandFailed{Reason: "git \(strings.Join(args, " ")): exit \(r.Status): \(strings.TrimSpace(r.Stderr))"}
+	}
+	r.Stdout
+}
+
+func gitIn(l GitLander, dir string, args []string) string fails LandFailed { try Git(l.run, dir, l.date, args) }
+
+func Origin(l GitLander) string { l.origin }
+
+func Head(l GitLander) string fails LandFailed { strings.TrimSpace(try gitIn(l, l.origin, []string{"rev-parse", "HEAD"})) }
+
+func Tree(l GitLander, head string) Map[string, string] fails LandFailed {
+	let names = try gitIn(l, l.origin, []string{"ls-tree", "-r", "--name-only", head})
+	let mut out = Map[string, string]{}
+	for _, name in strings.Split(strings.TrimSpace(names), "\n") {
+		if name != "" {
+			out = out.Put(name, try gitIn(l, l.origin, []string{"show", "\(head):\(name)"}))
+		}
+	}
+	out
+}
+
+func Merge(l GitLander, unit string, from string, tree Map[string, string], writes []string) Batch fails LandFailed | Refused {
+	let base = try l.Head()
+	let c = ChangeOf(try l.Tree(from), try l.Tree(base), tree, writes)
+	match Refusal(c) {
+	case option.Some[memory.LandRefusal] as r:
+		return Refused{Why: r.Value}
+	case option.None:
+	}
+	let dir = l.origin + ".batch/" + unit
+	with context { fs.Files: l.files, fs.Writes: l.files } {
+		fs.RemoveAll(dir) catch {
+		case fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot clear \(dir)"}
+		}
+		fs.Writes.MkdirAll(l.origin + ".batch") catch {
+		case fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot make \(l.origin).batch"}
+		}
+	}
+	let _ = try gitIn(l, l.origin+".batch", []string{"clone", "-q", "--no-hardlinks", "../" + baseName(l.origin), unit})
+	with context { fs.Files: l.files, fs.Writes: l.files } {
+		try WriteTree(dir, Applied(try l.Tree(base), tree, c.Touched))
+	}
+	let _ = try gitIn(l, dir, []string{"add", "-A"})
+	let _ = try gitIn(l, dir, []string{"commit", "-q", "--allow-empty", "-m", "land \(unit)"})
+	Batch{Unit: unit, Base: base, Head: strings.TrimSpace(try gitIn(l, dir, []string{"rev-parse", "HEAD"})), Dir: dir, Touched: c.Touched}
+}
+
+func baseName(path string) string {
+	let cut = strings.LastIndex(path, "/")
+	if cut < 0 { path } else { path.Slice(cut+1, path.Len()) }
+}
+
+func Forward(l GitLander, b Batch) fails LandFailed | NotForward {
+	let now = try l.Head()
+	if now != b.Base {
+		return NotForward{Head: now}
+	}
+	let _ = try gitIn(l, l.origin, []string{"fetch", "-q", "../" + baseName(l.origin) + ".batch/" + b.Unit, "HEAD"})
+	let _ = try gitIn(l, l.origin, []string{"merge", "-q", "--ff-only", "FETCH_HEAD"})
+}
+
+func Discard(l GitLander, b Batch) fails LandFailed {
+	with context { fs.Files: l.files, fs.Writes: l.files } {
+		fs.RemoveAll(b.Dir) catch {
+		case fs.Denied, fs.Failed:
+			return LandFailed{Reason: "cannot remove \(b.Dir)"}
+		}
+	}
+}
+
+// InitBase makes origin a git repository holding tree in one commit, through run and files, at date: the base a plan lands on.
+func InitBase(run exec.Host, files fs.Host, origin string, date string, tree Map[string, string]) fails LandFailed {
+	with context { fs.Files: files, fs.Writes: files } {
+		try WriteTree(origin, tree)
+	}
+	let _ = try Git(run, origin, date, []string{"init", "-q", "-b", "main"})
+	let _ = try Git(run, origin, date, []string{"add", "-A"})
+	let _ = try Git(run, origin, date, []string{"commit", "-q", "-m", "base"})
+}

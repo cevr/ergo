@@ -3,7 +3,6 @@ package lint
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"ergo.local/prototype/internal/sketch/graphrows"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -93,7 +92,7 @@ func folderCycleFindings(g *programGraph, units []Unit) ([]folderCycleFinding, e
 				Span:    sdk.Span{File: g.t.Str(g.t.Nodes[eat.File].Name), Offset: int(eat.Off), Length: 1, Line: int(eat.Line), Column: int(eat.Col)},
 			})
 		}
-		msg := fmt.Sprintf("folders under %s have no dependency order: %s (%d folders)", c.Parent, strings.Join(c.Path, " -> "), len(c.Members))
+		msg := fmt.Sprintf("folders under %s have no dependency order: %s (%d folders)", c.Parent, listed(c.Path, " -> "), len(c.Members))
 		out = append(out, folderCycleFinding{file: at.File, off: syntax.Pos(at.Off), message: msg, related: related})
 	}
 	return out, nil
