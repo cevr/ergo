@@ -48,6 +48,15 @@ func registerNativesbits(t nativeTables) {
 	goPure("Len", func(a []Value) Value { return int64(bits.Len(uint(u(a[0])))) })
 	t.reads["math/bits.Len64"] = "uint64"
 	goPure("Len64", func(a []Value) Value { return int64(bits.Len64(u(a[0]))) })
+	// Mul64 and Sub64 are strconv's float scaling (uscale.ergo), imported
+	// from Go so they stay inside Go's inline budget.
+	t.reads["math/bits.Mul64"] = "uint64 uint64"
+	goPure("Mul64", func(a []Value) Value { hi, lo := bits.Mul64(u(a[0]), u(a[1])); return tuple{elems: []Value{hi, lo}} })
+	t.reads["math/bits.Sub64"] = "uint64 uint64 uint64"
+	goPure("Sub64", func(a []Value) Value {
+		d, b := bits.Sub64(u(a[0]), u(a[1]), u(a[2]))
+		return tuple{elems: []Value{d, b}}
+	})
 	t.reads["math/bits.RotateLeft32"] = "uint32 int64"
 	goPure("RotateLeft32", func(a []Value) Value { return bits.RotateLeft32(a[0].(uint32), int(a[1].(int64))) })
 	t.reads["math/bits.RotateLeft64"] = "uint64 int64"

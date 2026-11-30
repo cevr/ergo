@@ -377,7 +377,9 @@ func (in *interp) symStop(fr *frame, x syntax.Expr, v Value) *abrupt {
 	if in.sym.branch[x] {
 		verb = "branches on"
 	}
-	return fr.abrupt(ctlUnsupported, x, nil, frameName(fr)+" "+verb+" "+exprText(x, v)+" at "+in.siteText(fr, x.Pos()))
+	ab := fr.abrupt(ctlUnsupported, x, nil, frameName(fr)+" "+verb+" "+exprText(x, v)+" at "+in.siteText(fr, x.Pos()))
+	ab.onTerm = true
+	return ab
 }
 
 func (in *interp) siteText(fr *frame, pos syntax.Pos) string {
@@ -459,6 +461,33 @@ func externTerm(fn *check.Func, args []Value) (Value, string) {
 		return unit{}, ""
 	}
 	return &extTerm{fn: fn, args: args}, ""
+}
+
+// bodyTerm is the call of the Ergo function fn as the uninterpreted term
+// fn(args), for a run of its body that stopped on a term: false when fn
+// is not a function of its argument values alone. Those are the
+// functions a run keeps an extern go call of as a term (externTerm),
+// with an Ergo body: not marked defects, not generic, borrowing nothing
+// (no mut receiver or parameter), taking nothing, with one result,
+// called on values that hold no cell or function. It is reached only for
+// a rowless call: callPlanned refuses a call with a needs or fails row
+// in a symbolic run before its body runs (types.md Laws 14).
+func bodyTerm(fn *check.Func, args []Value) (Value, bool) {
+	if fn.Decl == nil || fn.Decl.Extern != nil || fn.Sig.Defects || fn.Ptr || len(fn.Sig.TParams) > 0 || len(fn.Sig.Results) != 1 || len(fn.Sig.Takes) > 0 || fn.Sig.TakesSelf {
+		return nil, false
+	}
+	for _, p := range fn.Sig.Params {
+		if _, ok := p.Type.(*check.Pointer); ok {
+			return nil, false
+		}
+	}
+	for _, a := range args {
+		if hidden(a) {
+			return nil, false
+		}
+	}
+	// The call's argument slice is the interpreter's, reused after the call.
+	return &extTerm{fn: fn, args: append([]Value(nil), args...)}, true
 }
 
 // hidden reports whether v holds a cell or a function value: what an

@@ -54,10 +54,13 @@ var symOps = map[string]struct {
 	"Empty": {body: "{ t.c = match t.out {\ncase \"\": true\ncase _: t.c\n} }"},
 	"Dup":   {body: "{ t.out = t.out + t.out }"},
 	"Long":  {body: "{ t.c = len(t.out) > 1 }"},
+	"WrapE": {params: []string{"string"}, body: "{ t.out = t.out + upE(s0) }"},
+	"WrapA": {params: []string{"string"}, body: "{ t.out = t.out + with context { Cfg: CfgV{v: \"a\"} } { tagged(s0) } }"},
+	"WrapB": {params: []string{"string"}, body: "{ t.out = t.out + with context { Cfg: CfgV{v: \"b\"} } { tagged(s0) } }"},
 	"C":     {result: true},
 }
 
-var symOpNames = []string{"SetC", "Raw", "Sep", "Up", "Wrap", "Empty", "Dup", "Long", "C"}
+var symOpNames = []string{"SetC", "Raw", "Sep", "Up", "Wrap", "Empty", "Dup", "Long", "WrapE", "WrapA", "WrapB", "C"}
 
 // symState is the model's provider state.
 type symState struct {
@@ -112,6 +115,12 @@ func (l symLaw) modelRun(st symState, strs []string, bools []bool, calls []symCa
 			st.out += st.out
 		case "Long":
 			st.c = len(st.out) > 1
+		case "WrapE":
+			st.out += strings.ToUpper(str(c.args[0]))
+		case "WrapA", "WrapB":
+			if s := str(c.args[0]); s != "" {
+				st.out += s + strings.ToLower(c.op[len("Wrap"):])
+			}
 		case "C":
 			results = append(results, st.c)
 		}
@@ -278,6 +287,14 @@ func plantedSymLaws() []symLaw {
 		{guard: true, params: []string{"string"}, lhs: []symCall{call("Sep"), call("Raw", par(0)), call("Sep")}, rhs: []symCall{call("Sep"), call("Sep"), call("Raw", par(0))}, want: "unproved"},
 		// Without its guard, Sep is no comma.
 		{lhs: []symCall{call("Sep")}, rhs: []symCall{call("Raw", strArg(","))}, want: "unproved"},
+		// An Ergo function of its arguments alone (upE) whose run stops on
+		// the symbol is kept as its term, as an extern go call is.
+		{params: []string{"string", "bool"}, lhs: []symCall{call("WrapE", par(0)), call("SetC", par(1))}, rhs: []symCall{call("SetC", par(1)), call("WrapE", par(0))}, want: "proved"},
+		{params: s2, lhs: []symCall{call("WrapE", par(0)), call("WrapE", par(1))}, rhs: []symCall{call("WrapE", par(1)), call("WrapE", par(0))}, want: "unproved"},
+		// A function with a needs row is no term: tagged(p0) reads the
+		// provider its caller binds, which differs between the sides
+		// (mutant sft-callguard-admits-rows).
+		{params: []string{"string"}, lhs: []symCall{call("WrapA", par(0))}, rhs: []symCall{call("WrapB", par(0))}, want: "unproved"},
 	}
 }
 
@@ -385,6 +402,8 @@ func TestSymbolicProofsSound(t *testing.T) {
 	}
 	var src strings.Builder
 	src.WriteString("extern go strings.ToUpper func up(s string) string\n")
+	src.WriteString("func upE(s string) string {\n\tif s == \"\" {\n\t\treturn s\n\t}\n\tup(s)\n}\n")
+	src.WriteString("type Cfg {\n\tTag() string,\n}\ntype CfgV { v string } implements Cfg\nfunc Tag(c CfgV) string { c.v }\nfunc tagged(s string) string needs Cfg {\n\tif s == \"\" {\n\t\treturn s\n\t}\n\ts + Cfg.Tag()\n}\n")
 	for i, l := range laws {
 		src.WriteString(l.source(i))
 	}

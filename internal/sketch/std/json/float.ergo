@@ -1,0 +1,54 @@
+// A float's JSON text, as Go's encoding/json writes it, over std
+// strconv's float text.
+
+import go math
+import strconv
+
+let maxFinite = 1.7976931348623157e308
+
+// appendFloat is out with f's JSON text: ES6's Number.prototype.toString
+// form (the shortest digits, an exponent below 1e-6 and from 1e21, with
+// no leading zero in the exponent), and NaN and the infinities as the
+// strings "NaN", "Infinity" and "-Infinity", which JSON has no numbers
+// for (protobuf's JSON mapping). out is bound once, so a buffer the
+// caller hands over is appended in place.
+func appendFloat(out []byte, f float64) []byte {
+	let mut b = out
+	let a = if f < 0.0 { -f } else { f }
+	if f != f {
+		b = b.AppendString("\"NaN\"")
+	} else if f > maxFinite {
+		b = b.AppendString("\"Infinity\"")
+	} else if f < -maxFinite {
+		b = b.AppendString("\"-Infinity\"")
+	} else if a == 0.0 || (a >= 1e-6 && a < 1e21) {
+		b = strconv.AppendFloat(b, f, 'f', -1)
+	} else {
+		b = strconv.AppendFloat(b, f, 'e', -1)
+		let n = b.Len()
+		if n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {
+			b[n-2] = b[n-1]
+			b = b[0 : n-1]
+		}
+	}
+	b
+}
+
+// goAppendFloat is runtime/v1's JSONAppendFloat, Go's strconv under
+// encoding/json's rule: the oracle AppendFloatAgreesWithGo holds
+// appendFloat to.
+extern go ergo.local/prototype/runtime/v1.JSONAppendFloat func goAppendFloat(out []byte, f float64) []byte
+
+let edgeJSONFloats = []float64{0.0, -0.0, 1e-6, 9.999999999999999e-7, 1e-7, 1e21, 9.999999999999999e20, 1e-9, 1e-10, 1e-100, 5e-324, 1.7976931348623157e308, -1e-7, 123.456, 0.1}
+
+// AppendFloatAgreesWithGo: appendFloat writes Go's text byte for byte
+// after what out holds, on floats drawn as any 64 bits and at the edges
+// where the exponent form starts and its leading zero goes.
+law AppendFloatAgreesWithGo(b uint64, x float64, k int, prefix string) {
+	let f = math.Float64frombits(b)
+	let e = edgeJSONFloats[((k%edgeJSONFloats.Len())+edgeJSONFloats.Len())%edgeJSONFloats.Len()]
+	for v in []float64{f, x, e, -e, math.Inf(1), math.Inf(-1), math.NaN()} {
+		assert appendFloat(prefix.Bytes(), v).Text() == goAppendFloat(prefix.Bytes(), v).Text()
+	}
+	true
+}
