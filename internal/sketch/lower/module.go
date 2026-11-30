@@ -974,6 +974,9 @@ func (l *lowerer) entry(b *strings.Builder, main *check.Func) {
 			l.ir.head.scope = &irHeadScope{Type: "*" + runtimeImport + ".Scope", Field: envWith}
 		}
 		l.ir.head.entry = &irHeadEntry{Func: fd.name, Env: l.env(), Fails: fd.fallible, Host: append([]string{}, provided...)}
+		if fd.fallible {
+			l.ir.head.entry.Failures = l.headFailures(main, newFuncCtx(l, locals, false)) // ir_head.go
+		}
 	}
 	b.WriteString("func main() {\n")
 	// A main that needs go.Foreign may write the host's stdout through
