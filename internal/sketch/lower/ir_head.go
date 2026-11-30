@@ -55,6 +55,16 @@ type irHead struct {
 	Task    *irHeadTask    `json:"task,omitempty"`
 	Scope   *irHeadScope   `json:"scope,omitempty"`
 	Entry   *irHeadEntry   `json:"entry,omitempty"`
+	Reads   []irHeadRead   `json:"reads,omitempty"`
+}
+
+// irHeadRead is a getter the Go text declares and the IR has no body of:
+// Func returns the Go package variable Var (path.Name) as it is
+// (ir_govar.go, goVarGetter), so a reader of the IR alone may give it the
+// value its target knows (runtime.GOOS) without reading the Go text.
+type irHeadRead struct {
+	Func string `json:"func"`
+	Var  string `json:"var"`
 }
 
 type irHeadImport struct {
@@ -176,6 +186,7 @@ type irHeadExtras struct {
 	scope  *irHeadScope
 	entry  *irHeadEntry
 	texts  map[string][]irHeadText
+	reads  map[string]string
 }
 
 // headText records the text of the record type goType (as the Go text
@@ -188,6 +199,18 @@ func (l *lowerer) headText(goType string, text []irHeadText) {
 		l.ir.head.texts = map[string][]irHeadText{}
 	}
 	l.ir.head.texts[goType] = text
+}
+
+// headRead records that the getter name returns the Go package variable
+// v (path.Name) as it is.
+func (l *lowerer) headRead(name, v string) {
+	if l.ir == nil {
+		return
+	}
+	if l.ir.head.reads == nil {
+		l.ir.head.reads = map[string]string{}
+	}
+	l.ir.head.reads[name] = v
 }
 
 // headAdapterMethod records the IR body of an operations adapter's method
@@ -285,6 +308,11 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		for _, b := range extras.bodies {
 			if signed[b.Name] {
 				h.Bodies = append(h.Bodies, b)
+			}
+		}
+		for name, v := range extras.reads {
+			if signed[name] {
+				h.Reads = append(h.Reads, irHeadRead{Func: name, Var: v})
 			}
 		}
 		for j, t := range h.Types {
@@ -485,6 +513,7 @@ func sortHead(h *irHead) {
 	sort.SliceStable(h.Funcs, func(i, j int) bool { return h.Funcs[i].Name < h.Funcs[j].Name })
 	sort.SliceStable(h.Vars, func(i, j int) bool { return h.Vars[i].Name < h.Vars[j].Name })
 	sort.SliceStable(h.Bodies, func(i, j int) bool { return h.Bodies[i].Name < h.Bodies[j].Name })
+	sort.SliceStable(h.Reads, func(i, j int) bool { return h.Reads[i].Func < h.Reads[j].Func })
 }
 
 // irHeadOf is the head of the IR file data, or false when it has none.
