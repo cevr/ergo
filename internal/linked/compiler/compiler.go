@@ -1055,7 +1055,7 @@ func ergo__CloneSlice_76(v []compiler_scheck_stypes__Iface) []compiler_scheck_st
 	return c
 }
 
-func ergo__CloneSlice_107(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
+func ergo__CloneSlice_108(v []compiler_ssyntax__Parsed) []compiler_ssyntax__Parsed {
 	if v == nil {
 		return nil
 	}
@@ -1287,7 +1287,7 @@ func ergo__ClonetypeFacts(v compiler_scheck_sexpr__typeFacts) compiler_scheck_se
 func ergo__ClonePkg(v compiler_scheck_sexpr__Pkg) compiler_scheck_sexpr__Pkg {
 	c := v
 	c.Files = ergo__CloneSlice_46(v.Files)
-	c.Parsed = ergo__CloneSlice_107(v.Parsed)
+	c.Parsed = ergo__CloneSlice_108(v.Parsed)
 	c.U = ergo__CloneUses(v.U)
 	c.Ps = ergo__CloneParents(v.Ps)
 	c.Kinds = ergo__CloneKinds(v.Kinds)
@@ -3043,7 +3043,7 @@ func ergo__CloneEnv(v compiler_scheck_stypes__Env_1) compiler_scheck_stypes__Env
 	c.kinds = ergo__CloneKinds(v.kinds)
 	c.ext = ergo__CloneSlice_72(v.ext)
 	c.foreign = ergo__CloneSlice_73(v.foreign)
-	c.files = ergo__CloneSlice_107(v.files)
+	c.files = ergo__CloneSlice_108(v.files)
 	c.deps = ergo__CloneSlice_76(v.deps)
 	c.selfBounds = slices.Clone(v.selfBounds)
 	return c
@@ -3285,7 +3285,7 @@ func ergo__CloneunionShapeDecl(v compiler_slint__unionShapeDecl) compiler_slint_
 	return c
 }
 
-func ergo__CloneSlice_101(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
+func ergo__CloneSlice_102(v []compiler_slint__unionShapeDecl) []compiler_slint__unionShapeDecl {
 	if v == nil {
 		return nil
 	}
@@ -110231,14 +110231,14 @@ func (inp compiler_slint__Input) CheckDuplicateShape(env *ergo__Env, g compiler_
 		}
 		/*line lint/shape.ergo:875:1*/ env.task.Check()
 	}
-	/*line lint/shape.ergo:946:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_101(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
+	/*line lint/shape.ergo:946:7*/ v_2 := ergo.SlicesSortStableFunc[compiler_slint__unionShapeDecl](ergo__CloneSlice_102(all), func(p_2 compiler_slint__unionShapeDecl, p_3 compiler_slint__unionShapeDecl) int {
 		/*line lint/shape.ergo:946:7*/ r, err := func(env_1 *ergo__Env, p compiler_slint__unionShapeDecl, p_1 compiler_slint__unionShapeDecl) (int, error) {
 			/*line lint/shape.ergo:946:34*/ return p.cmpUnionShapeDecl(p_1), nil
 		}(env, p_2, p_3)
 		/*line lint/shape.ergo:946:7*/ _ = err
 		/*line lint/shape.ergo:946:7*/ return r
 	})
-	/*line lint/shape.ergo:946:1*/ all = ergo__CloneSlice_101(v_2)
+	/*line lint/shape.ergo:946:1*/ all = ergo__CloneSlice_102(v_2)
 	/*line lint/shape.ergo:947:1*/ kept := map[string]compiler_slint__unionShapeDecl{}
 	/*line lint/shape.ergo:948:1*/ pc_1 := 1024
 	/*line lint/shape.ergo:948:1*/ for _, rec := range all {
@@ -177939,7 +177939,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 	/*line check/expr/assign.ergo:3605:1*/ if last < 0 {
 		/*line check/expr/assign.ergo:3606:2*/ return
 	}
-	/*line check/expr/assign.ergo:3608:1*/ files := ergo__CloneSlice_107(k.Parsed)
+	/*line check/expr/assign.ergo:3608:1*/ files := ergo__CloneSlice_108(k.Parsed)
 	/*line check/expr/assign.ergo:3609:1*/ if b.Ref.Import > uint32(0) {
 		/*line check/expr/assign.ergo:3610:2*/ paths := slices.Clone[[]string, string]((*s).ImportPaths())
 		/*line check/expr/assign.ergo:3611:2*/ i_1 := int(b.Ref.Import) - 1
@@ -177950,7 +177950,7 @@ func compiler_scheck_sexpr__bareGeneric(s *compiler_scheck_sstore__Store, k comp
 		/*line check/expr/assign.ergo:3616:2*/ if di < 0 {
 			/*line check/expr/assign.ergo:3617:3*/ return
 		}
-		/*line check/expr/assign.ergo:3619:2*/ files = ergo__CloneSlice_107(k.Deps[di].K.Parsed)
+		/*line check/expr/assign.ergo:3619:2*/ files = ergo__CloneSlice_108(k.Deps[di].K.Parsed)
 	}
 	/*line check/expr/assign.ergo:3621:1*/ names := compiler_scheck_stypes__TypeParamNames(files, name)
 	/*line check/expr/assign.ergo:3622:1*/ if len(names) <= last {
