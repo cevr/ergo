@@ -201,8 +201,15 @@ func sameAsScan(tab *facts.Table, want map[any][]ref) string {
 				missing = append(missing, fmt.Sprintf("%d:%d %v", p.file, p.off, k))
 			}
 		}
+		var extra []string
+		for _, s := range tab.Sites {
+			if _, ok := keyAt[pos{s.File, s.Off}]; !ok {
+				extra = append(extra, fmt.Sprintf("%d:%d %s %q", s.File, s.Off, s.Kind, tab.Symbols[s.Sym].Handle))
+			}
+		}
 		slices.Sort(missing)
-		return fmt.Sprintf("the scan resolves %d names, the table has %d sites; not in the table: %v", n, len(tab.Sites), missing)
+		slices.Sort(extra)
+		return fmt.Sprintf("the scan resolves %d names, the table has %d sites; not in the table: %v; not in the scan: %v", n, len(tab.Sites), missing, extra)
 	}
 	for id := range tab.Symbols {
 		rows := tab.Refs(uint32(id))
@@ -415,7 +422,12 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 				})
 				switch x := n.(type) {
 				case *syntax.Ident:
-					fileOf[x] = uint16(fi)
+					// A name the checker made (a harnessed test's Site
+					// field at its keyword, ergo·left1) is not the text
+					// at its offset.
+					if off := int(x.NamePos); strings.HasPrefix(f.Syntax.Src[off:], x.Name) {
+						fileOf[x] = uint16(fi)
+					}
 				case *syntax.ImportSpec:
 					specs = append(specs, struct {
 						file uint16
@@ -431,7 +443,24 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 			})
 		}
 	}
+	// A copy of a written name the checker makes (a map index's set,
+	// out[k] = v, reads out) is one site, of the written name's kind: the
+	// write.
+	type at struct {
+		key  any
+		file uint16
+		off  syntax.Pos
+	}
+	seen := map[at]int{}
 	add := func(k any, id *syntax.Ident, kind facts.SiteKind) {
+		p := at{k, fileOf[id], id.NamePos}
+		if i, ok := seen[p]; ok {
+			if out[k][i].kind == facts.Read {
+				out[k][i].kind = kind
+			}
+			return
+		}
+		seen[p] = len(out[k])
 		out[k] = append(out[k], ref{fileOf[id], uint32(id.NamePos), kind, instFlag(info, parent, id)})
 	}
 	for id, o := range info.Defs {
@@ -467,6 +496,10 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 						if k, ok := objKey(info, o, id, parent); ok {
 							add(k, id, kindOf(info, parent, id, o))
 						}
+					} else if r, ok := pn.Pkg.ReExports()[id.Name]; ok {
+						// A builtin the package re-exports under its own
+						// name (codec's Encode, the builtin encode).
+						add("reexport:"+pn.Pkg.Path+"."+id.Name, id, kindOf(info, parent, id, r))
 					}
 					continue
 				}
@@ -588,6 +621,28 @@ func qualifiedObj(info *check.Info, parent map[syntax.Node]syntax.Node, pn *chec
 	return nil
 }
 
+// includer is the operation type of another package that declares the
+// operation name of n: n itself, or the type n includes (..core.Closer)
+// whose operation it is.
+func includer(n *check.Named, name string) *check.Named {
+	i, _ := n.Underlying().(*check.Interface)
+	if i == nil {
+		return n
+	}
+	for _, inc := range i.Includes() {
+		ii, _ := inc.Underlying().(*check.Interface)
+		if ii == nil || inc.Obj == nil {
+			continue
+		}
+		for _, m := range ii.Methods {
+			if m.Name == name {
+				return includer(inc, name)
+			}
+		}
+	}
+	return n
+}
+
 // enclosingType is the type declaration that holds id.
 func enclosingType(info *check.Info, parent map[syntax.Node]syntax.Node, id *syntax.Ident) *check.TypeName {
 	for n := parent[id]; n != nil; n = parent[n] {
@@ -621,7 +676,7 @@ func selected(info *check.Info, parent map[syntax.Node]syntax.Node, sel *syntax.
 			switch {
 			case c.Op != nil:
 				if n := namedOf(info.Types[sel.X]); n != nil {
-					return methodKey{n.Obj, c.Op.Name}, true
+					return methodKey{includer(n, c.Op.Name).Obj, c.Op.Name}, true
 				}
 				// A receiver of a type parameter: the operation is its
 				// constraint's (vt's Apply[S Screen] calls s.Print).
@@ -632,7 +687,14 @@ func selected(info *check.Info, parent map[syntax.Node]syntax.Node, sel *syntax.
 				}
 				if tp, ok := recv.(*check.TypeParam); ok {
 					if n := namedOf(tp.Constraint); n != nil {
-						return methodKey{n.Obj, c.Op.Name}, true
+						return methodKey{includer(n, c.Op.Name).Obj, c.Op.Name}, true
+					}
+				}
+				// A receiver of type Self, in a member law: the operation
+				// type that declares the law (atlas's PoolSqliteChecks).
+				if _, ok := recv.(*check.SelfType); ok {
+					if owner := enclosingType(info, parent, sel.Sel); owner != nil {
+						return methodKey{owner, c.Op.Name}, true
 					}
 				}
 				return c.Op, true
@@ -832,9 +894,9 @@ func generate(seed uint64) map[string]string {
 	// only for a name clash), and its Helper is called beside lib's.
 	alias := r.IntN(2) == 0
 	q := "lib"
-	imp := "import gen/lib\n"
+	imp := "import plant/lib\n"
 	if alias {
-		imp += "import lx gen/x/lib\n"
+		imp += "import lx plant/x/lib\n"
 	}
 	lib := `type NotFound { Name string }
 
@@ -950,7 +1012,7 @@ func wave() string {
 		fmt.Fprintf(&b, "\t%s\n}\n", strings.Join(append(tail, "rec.A"), " + "))
 	}
 	files := map[string]string{
-		"ergo.mod":     "module gen\n",
+		"ergo.mod":     "module plant\n",
 		"lib/lib.ergo": lib,
 		"plant.ergo":   b.String(),
 		"eval.ergo":    evalgen.Generate(seed).Source,

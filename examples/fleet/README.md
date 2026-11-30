@@ -4,7 +4,7 @@ A node of a fleet that shares one object store, by the ownership protocol of `mo
 
 | Package | What |
 | --- | --- |
-| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart` and `fleet route` (the cases), `fleet trace`, and `fleet commits` and `fleet routecost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, and the memory store for `trace`. |
+| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart`, `fleet route` and `fleet pool` (the cases; `fleet poolnode` is a runner of the pool), `fleet trace`, and `fleet commits`, `fleet routecost` and `fleet loadcost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, the local Runner and the pool's policy, and the memory store for `trace`. |
 | `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, gives the write's pages from the log's tail, and checkpoints the log, which SQLite never does on its own (`wal_autocheckpoint 0`; the restart rule of `modules/fleet/wal`). |
 | `session` | A node's hold on its cell, saved to its own disk after each write it ships, with the log's shipped cursor, so `resume` wakes as the process that saved it. |
 
@@ -49,7 +49,20 @@ Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CEL
 
 Every request of the case is idempotent, so the applied-ids set is what step 4 checks across b's death.
 
-All four cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
+## The case `pool`
+
+Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/local`). `fleet pool STORE LOGS` runs the pool as a task of the case's process. Its runners are processes of this binary, `fleet poolnode STORE NAME DIR POOL`: a node of the case route's six cells with no cell at its start, which writes its load record, serves `POST /seal`, and calls the pool's `POST /ready` once it serves. It keeps a 6 s lease (`poolNodeConfig`), and its load record on a path of its own (`pool.Keep`). Their output is in LOGS. The policy is data in `main.ergo` (`poolPolicy`): Min 1, Max 3, PerRunner 2, IdleAfter 8 s; the pool looks every 250 ms.
+
+1. The pool starts its Min runner, n1.
+2. Load rises: n1 is sent requests for three new cells, claims them, and its next load record holds three busy cells, more than PerRunner, so the pool starts n2. n2 is sent requests for two more cells, so the pool starts n3, at Max. n3 is sent the sixth cell's. The cells are spread over the three.
+3. Every runner is sent a request for every cell, each applied by the cell's owner.
+4. Load stops. Each runner idles past IdleAfter. The pool seals the newest runner's cells (n3: c6), stops it, then n2 (c4 c5), and holds at Min.
+5. The case ends the pool's loop. n1 is sent every request again, each answered "already applied by its id", and a new request for every cell: it claims the handed-off cells at epoch 2.
+6. Each cell's chain is read back, and every request id is counted in the chains, as in the case route: 30 of 30 are applied exactly once. No request was refused.
+
+A runner that ends by itself (its lease ran out) fails the case at once, and however the case ends it stops its runners: it never waits for an event that cannot come.
+
+All five cases wait on events only: a line on a node's output, an HTTP response, a node's ready call, the pool's starts, seals and stops, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 
 ## Cost
 
@@ -74,12 +87,22 @@ Above the tail, `serve` spends 135,741 instructions a write, almost all of it in
 
 About 96 more are scheduler wake-ups (futex) around the fsyncs. This round reports this cost and does not cut it.
 
+The load record (FLEET-POOL r2, after routing r2: the renewal is `route.RenewDue`, one compare-and-swap of the lease off the write lock, every 500 ms): `fleet loadcost STORE renew|report N` renews a node's lease N times on the file store, alone (renew) or each time followed by its load record's write (report), as a node that served since its last renewal does. Measured as above (`GOMAXPROCS=1`, 2000 runs minus 1000, over 1000):
+
+| Per renewal | Instructions | Puts |
+| --- | ---: | ---: |
+| `renew`: the lease's renewal | 68,120 | 1 |
+| `report`: the renewal and the load record | 131,642 | 2 |
+| a renewal of an idle node (no request since the last) | 68,120 | 1 |
+
+So a renewal after a served request costs 63,522 instructions and one conditional put more, about a second renewal, and an idle node's renewal costs nothing more. It is at most one put a renewal however many requests the node served (r1, with a 2 s renewal that also read every held record: 70,883).
+
 ## Conformance
 
 `sh examples/fleet/testdata/conform.sh FLEET ERGO N` is CodeConformsToModel. Run it from the repository's root, with `FLEET` built by `ergo build -o FLEET ./cmd/fleet` in this folder.
 
 For each seed from 1 to N, `fleet trace SEED` runs the seed's schedule on the memory store with a virtual clock. The schedule is the code's own steps: reads, claims, restores, the four steps of a write, renewals, crashes, restarts, the clock passing a third of the lease, and a node's pause past its lease. The node prints the trace in models/fleet's vocabulary, through `owner`'s abstraction (`modules/fleet/owner/trace.ergo`). Then `ergo conform models/fleet --machine Design` decides whether the trace is a behaviour of the design, with the design's always laws checked on every state that explains it.
 
-`fleet trace SEED route` does the same for the ingress, through `route`'s abstraction (`modules/fleet/route/explore.ergo`): three nodes, one cell, sends and idempotent retries, routing, the wire, rechecks, crashes, pauses and the clock, decided by `ergo conform models/fleet --machine RouteDesign`. The script checks both machines and counts, per machine, the seeds in which each signal was never taken.
+`fleet trace SEED route` does the same for the ingress, through `route`'s abstraction (`modules/fleet/route/explore.ergo`): three nodes, one cell, sends and idempotent retries, routing, the wire, rechecks, crashes, pauses and the clock, decided by `ergo conform models/fleet --machine RouteDesign`. `fleet trace SEED pool` does it for the pool, through `pool`'s abstraction (`modules/fleet/pool/trace.ergo`): the laws' schedule (Look, Decide, Start, MarkSealed, Stop, `owner.SealAll` and the load records on the memory Runner and store), decided by `ergo conform models/fleet --machine PoolDesign`. The script checks the three machines and counts, per machine, the seeds in which each signal was never taken.
 
 A failing seed prints the seed, its trace and the replay command. The check runs through the CLI because models/fleet is a model folder with no module, so no package can import its machine. X-CONFORM generalizes this check.

@@ -31,9 +31,9 @@ type Transport {
 	// Send sends one message to the client.
 	Send(message string),
 
-	// StopsWhenAsked: a break out of Messages ends the read; the
+	// MessagesStops: a break out of Messages ends the read; the
 	// sequence yields nothing after its consumer asked it to stop.
-	law StopsWhenAsked() {
+	law MessagesStops() {
 		let mut n = 0
 		for _ in Messages() {
 			n = n + 1

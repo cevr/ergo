@@ -1,0 +1,72 @@
+pool: started n1
+n1: ready
+c1-n1 to n1: applied by n1 at epoch 1
+c2-n1 to n1: applied by n1 at epoch 1
+c3-n1 to n1: applied by n1 at epoch 1
+pool: started n2
+n2: ready
+c4-n2 to n2: applied by n2 at epoch 1
+c5-n2 to n2: applied by n2 at epoch 1
+pool: started n3
+n3: ready
+c6-n3 to n3: applied by n3 at epoch 1
+c1-n1-r to n1: applied by n1 at epoch 1
+c1-n2-r to n2: applied by n1 at epoch 1
+c1-n3-r to n3: applied by n1 at epoch 1
+c2-n1-r to n1: applied by n1 at epoch 1
+c2-n2-r to n2: applied by n1 at epoch 1
+c2-n3-r to n3: applied by n1 at epoch 1
+c3-n1-r to n1: applied by n1 at epoch 1
+c3-n2-r to n2: applied by n1 at epoch 1
+c3-n3-r to n3: applied by n1 at epoch 1
+c4-n1-r to n1: applied by n2 at epoch 1
+c4-n2-r to n2: applied by n2 at epoch 1
+c4-n3-r to n3: applied by n2 at epoch 1
+c5-n1-r to n1: applied by n2 at epoch 1
+c5-n2-r to n2: applied by n2 at epoch 1
+c5-n3-r to n3: applied by n2 at epoch 1
+c6-n1-r to n1: applied by n3 at epoch 1
+c6-n2-r to n2: applied by n3 at epoch 1
+c6-n3-r to n3: applied by n3 at epoch 1
+pool: sealed n3, handing off c6
+pool: stopped n3
+pool: sealed n2, handing off c4 c5
+pool: stopped n2
+c1-n1 to n1: applied by n1 at epoch 1, already applied by its id
+c1-n1-r to n1: applied by n1 at epoch 1, already applied by its id
+c1-n2-r to n1: applied by n1 at epoch 1, already applied by its id
+c1-n3-r to n1: applied by n1 at epoch 1, already applied by its id
+c1-n1-2 to n1: applied by n1 at epoch 1
+c2-n1 to n1: applied by n1 at epoch 1, already applied by its id
+c2-n1-r to n1: applied by n1 at epoch 1, already applied by its id
+c2-n2-r to n1: applied by n1 at epoch 1, already applied by its id
+c2-n3-r to n1: applied by n1 at epoch 1, already applied by its id
+c2-n1-2 to n1: applied by n1 at epoch 1
+c3-n1 to n1: applied by n1 at epoch 1, already applied by its id
+c3-n1-r to n1: applied by n1 at epoch 1, already applied by its id
+c3-n2-r to n1: applied by n1 at epoch 1, already applied by its id
+c3-n3-r to n1: applied by n1 at epoch 1, already applied by its id
+c3-n1-2 to n1: applied by n1 at epoch 1
+c4-n2 to n1: applied by n1 at epoch 2, already applied by its id
+c4-n1-r to n1: applied by n1 at epoch 2, already applied by its id
+c4-n2-r to n1: applied by n1 at epoch 2, already applied by its id
+c4-n3-r to n1: applied by n1 at epoch 2, already applied by its id
+c4-n1-2 to n1: applied by n1 at epoch 2
+c5-n2 to n1: applied by n1 at epoch 2, already applied by its id
+c5-n1-r to n1: applied by n1 at epoch 2, already applied by its id
+c5-n2-r to n1: applied by n1 at epoch 2, already applied by its id
+c5-n3-r to n1: applied by n1 at epoch 2, already applied by its id
+c5-n1-2 to n1: applied by n1 at epoch 2
+c6-n3 to n1: applied by n1 at epoch 2, already applied by its id
+c6-n1-r to n1: applied by n1 at epoch 2, already applied by its id
+c6-n2-r to n1: applied by n1 at epoch 2, already applied by its id
+c6-n3-r to n1: applied by n1 at epoch 2, already applied by its id
+c6-n1-2 to n1: applied by n1 at epoch 2
+pool: stopped n1, 0 runners left
+c1: n1's at epoch 1, 5 rows, integrity ok
+c2: n1's at epoch 1, 5 rows, integrity ok
+c3: n1's at epoch 1, 5 rows, integrity ok
+c4: n1's at epoch 2, 5 rows, integrity ok
+c5: n1's at epoch 2, 5 rows, integrity ok
+c6: n1's at epoch 2, 5 rows, integrity ok
+request ids applied exactly once, counted in the cells' chains: 30 of 30

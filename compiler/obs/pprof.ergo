@@ -1,0 +1,245 @@
+import strings
+import zlib
+
+// Pprof is p as a gzipped perftools.profiles.Profile (profile.proto),
+// which go tool pprof, Speedscope and internal/profmd read: two sample
+// values (samples, count; instructions, count), a location an address
+// (its function and line when a symbol holds it), a function a resolved
+// function (name its definition id, system name its symbol), and a sample
+// a recorded one, its locations leaf first. The period type is
+// instructions.
+func Pprof(p Profile) []byte { zlib.Gzip(PprofProto(p)) }
+
+// PprofProto is Pprof's protobuf before its gzip.
+func PprofProto(p Profile) []byte {
+	let mut strs = newTable()
+	let _ = strs.id("")
+	let samplesId = strs.id("samples")
+	let countId = strs.id("count")
+	let instrId = strs.id("instructions")
+	let mut out = []byte{}
+	out = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))
+	out = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))
+	let mut locs = Map[string, uint64]{}
+	let mut locBytes = []byte{}
+	for s in p.Samples {
+		let mut ids = []byte{}
+		for l in s.Chain {
+			let key = "\(l.Pc) \(l.Fn) \(l.Line)"
+			let id = match locs.Get(key) {
+			case Some[uint64] as found:
+				found.Value
+			case None:
+				let next = uint64(locs.Len() + 1)
+				locs[key] = next
+				let mut loc = field([]byte{}, 1, next)
+				loc = field(loc, 3, l.Pc)
+				if l.Fn >= 0 && l.Fn < p.Funcs.Len() {
+					loc = msg(loc, 4, field(field([]byte{}, 1, uint64(l.Fn+1)), 2, uint64(l.Line)))
+				}
+				locBytes = msg(locBytes, 4, loc)
+				next
+			}
+			ids = varint(ids, id)
+		}
+		let values = varint(varint([]byte{}, uint64(1)), s.Weight)
+		out = msg(out, 2, msg(msg([]byte{}, 1, ids), 2, values))
+	}
+	out = out.AppendBytes(locBytes)
+	for i, f in p.Funcs {
+		let mut fn = field([]byte{}, 1, uint64(i+1))
+		fn = field(fn, 2, strs.id(f.Def))
+		fn = field(fn, 3, strs.id(f.Symbol))
+		fn = field(fn, 4, strs.id(f.File))
+		fn = field(fn, 5, uint64(f.Line))
+		out = msg(out, 5, fn)
+	}
+	for s in strs.strs {
+		out = msg(out, 6, []byte{}.AppendString(s))
+	}
+	out = msg(out, 11, field(field([]byte{}, 1, instrId), 2, countId))
+	out
+}
+
+func varint(b []byte, v uint64) []byte {
+	let mut out = b
+	let mut x = v
+	for x >= uint64(0x80) {
+		out = out.Append(byte(x&uint64(0x7f)) | byte(0x80))
+		x = x >> uint64(7)
+	}
+	out.Append(byte(x))
+}
+
+func field(b []byte, n int, v uint64) []byte { varint(varint(b, uint64(n<<3)), v) }
+
+func msg(b []byte, n int, body []byte) []byte {
+	varint(varint(b, uint64(n<<3|2)), uint64(body.Len())).AppendBytes(body)
+}
+
+// Pprofed is what a decoded profile.proto says, in Profile's terms: each
+// sample's weight (its second value) and the addresses of its locations,
+// leaf first, and each address's function name ("" when its location
+// has no line).
+type Pprofed { Weights []uint64, Pcs [][]uint64, Names [][]string }
+
+// ReadPprof decodes a profile.proto Pprof wrote (gunzipped first).
+func ReadPprof(gz []byte) Pprofed {
+	let empty = Pprofed{Weights: []uint64{}, Pcs: [][]uint64{}, Names: [][]string{}}
+	let raw = zlib.Gunzip(gz, 1 << 30) catch {
+	case zlib.BadGzip, zlib.BadBlock, zlib.BadDistance, zlib.BadHuffman, zlib.BadChecksum, zlib.Truncated, zlib.LimitExceeded:
+		return empty
+	}
+	let mut strs = []string{}
+	let mut samples = [][]byte{}
+	let mut locAddr = Map[uint64, uint64]{}
+	let mut locFn = Map[uint64, uint64]{}
+	let mut fnName = Map[uint64, uint64]{}
+	for f in fields(raw) {
+		if f.n == 2 {
+			samples = samples.Append(f.body)
+		} else if f.n == 4 {
+			let mut id = uint64(0)
+			let mut addr = uint64(0)
+			let mut fid = uint64(0)
+			for g in fields(f.body) {
+				if g.n == 1 {
+					id = g.v
+				} else if g.n == 3 {
+					addr = g.v
+				} else if g.n == 4 {
+					for h in fields(g.body) {
+						if h.n == 1 {
+							fid = h.v
+						}
+					}
+				}
+			}
+			locAddr[id] = addr
+			locFn[id] = fid
+		} else if f.n == 5 {
+			let mut id = uint64(0)
+			let mut name = uint64(0)
+			for g in fields(f.body) {
+				if g.n == 1 {
+					id = g.v
+				} else if g.n == 2 {
+					name = g.v
+				}
+			}
+			fnName[id] = name
+		} else if f.n == 6 {
+			strs = strs.Append(strings.FromBytes(f.body))
+		}
+	}
+	let mut out = empty
+	for s in samples {
+		let mut pcs = []uint64{}
+		let mut names = []string{}
+		let mut weight = uint64(0)
+		for g in fields(s) {
+			if g.n == 1 {
+				for id in varints(g.body) {
+					pcs = pcs.Append(getOr(locAddr, id))
+					let fid = getOr(locFn, id)
+					let sid = if fid == uint64(0) { uint64(0) } else { getOr(fnName, fid) }
+					names = names.Append(if int(sid) < strs.Len() { strs[int(sid)] } else { "" })
+				}
+			} else if g.n == 2 {
+				let vs = varints(g.body)
+				weight = if vs.Len() > 1 { vs[1] } else { uint64(0) }
+			}
+		}
+		out = Pprofed{Weights: out.Weights.Append(weight), Pcs: out.Pcs.Append(pcs), Names: out.Names.Append(names)}
+	}
+	out
+}
+
+func getOr(m Map[uint64, uint64], k uint64) uint64 {
+	match m.Get(k) {
+	case Some[uint64] as v:
+		v.Value
+	case None:
+		uint64(0)
+	}
+}
+
+// pbField is one field of a protobuf message: its number, its value (a
+// varint's) and its body (a length-delimited one's).
+type pbField { n int, v uint64, body []byte }
+
+func fields(b []byte) []pbField {
+	let mut out = []pbField{}
+	let mut at = 0
+	for at < b.Len() {
+		let (key, k) = readVarint(b, at)
+		at = k
+		let kind = int(key & uint64(7))
+		let n = int(key >> uint64(3))
+		if kind == 0 {
+			let (v, j) = readVarint(b, at)
+			at = j
+			out = out.Append(pbField{n: n, v: v, body: []byte{}})
+		} else if kind == 2 {
+			let (l, j) = readVarint(b, at)
+			let end = j + int(l)
+			if end > b.Len() || end < j {
+				return out
+			}
+			out = out.Append(pbField{n: n, v: uint64(0), body: b.Slice(j, end)})
+			at = end
+		} else {
+			return out
+		}
+	}
+	out
+}
+
+func varints(b []byte) []uint64 {
+	let mut out = []uint64{}
+	let mut at = 0
+	for at < b.Len() {
+		let (v, j) = readVarint(b, at)
+		out = out.Append(v)
+		at = j
+	}
+	out
+}
+
+func readVarint(b []byte, from int) (uint64, int) {
+	let mut v = uint64(0)
+	let mut shift = uint64(0)
+	let mut at = from
+	for at < b.Len() {
+		let c = b[at]
+		at = at + 1
+		v = v | (uint64(c&byte(0x7f)) << shift)
+		if c < byte(0x80) {
+			return (v, at)
+		}
+		shift = shift + uint64(7)
+	}
+	(v, b.Len())
+}
+
+// ProfileRoundTrips: a profile's profile.proto decodes to its samples:
+// each sample's weight, its chain's addresses and the definition id of
+// each address's function.
+law ProfileRoundTrips(p Profile) {
+	let back = ReadPprof(Pprof(p))
+	if back.Weights.Len() != p.Samples.Len() {
+		return false
+	}
+	for i, s in p.Samples {
+		if back.Weights[i] != s.Weight || back.Pcs[i].Len() != s.Chain.Len() {
+			return false
+		}
+		for k, l in s.Chain {
+			let want = if l.Fn >= 0 && l.Fn < p.Funcs.Len() { p.Funcs[l.Fn].Def } else { "" }
+			if back.Pcs[i][k] != l.Pc || back.Names[i][k] != want {
+				return false
+			}
+		}
+	}
+	true
+}

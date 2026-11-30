@@ -1,0 +1,485 @@
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/infra
+import runners github.com/cevr/ergo/modules/infra/memory
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import rand
+import strings
+import time
+
+// The schedules the laws and Trace run: models/fleet's PoolDesign scope
+// in code. A pool of Min 1 and Max 2 runners on the memory Runner (each
+// runner a node of the walk: an owner.Holder and its load record), three
+// cells, the ownership protocol and the load records on one memory
+// store, on a time.Manual. The schedule's signals are the pool's looks
+// (each one decision, done: a start, which the memory provider answers
+// at once, a seal by the node, a stop), a client's request for a cell to
+// an ingress (the owner applies it; with no live owner the ingress
+// claims the cell first), the write's put, reread and acknowledgement,
+// the clock passing a second (every live node renews), and one crash.
+
+let walkSteps = 120
+let walkPolicy = Policy{Min: 1, Max: 2, PerRunner: 1, IdleAfter: 2s}
+let walkConfig = owner.Config{TTL: 3s, Skew: 1s}
+let walkSecond = 1s
+let walkCells = []string{"x", "y", "z"}
+let walkSlots = 3
+
+let kLook = 0
+let kRequest = 1
+let kAck = 2
+let kAdvance = 3
+let kCrash = 4
+
+let walkWeights = []int{6, 10, 8, 4, 1}
+
+type wnode { Name owner.Name, Up bool, H owner.Holder, L Load, Last Loaded }
+
+type pwalk {
+	P             Pool,
+	Store         objstore.Store,
+	Rs            runners.Runners,
+	Clock         time.Manual,
+	Nodes         []wnode,
+	Slots         []string,
+	Cells         []owner.Cell,
+	Issued        int,
+	Crashes       int,
+	OverMax       bool,
+	UnderMin      bool,
+	StoppedOwning bool,
+	Thrash        bool,
+	BadAck        bool,
+	BadEpoch      bool,
+	Sealing       bool,
+	Flapped       bool,
+}
+
+// sig is a model step a code step made: the signal, its arguments as
+// JSON, and, for a start, the slot that is starting before the answer.
+type sig { Name string, Args string, Starting int }
+
+func one(name string, args string) []sig { []sig{sig{Name: name, Args: args, Starting: -1}} }
+
+func tag(prefix string, i int) string { "{\"_tag\":\"\(prefix)\(i)\"}" }
+
+func cellTag(c int) string { "{\"_tag\":\"" + (if c == 0 { "CX" } else if c == 1 { "CY" } else { "CZ" }) + "\"}" }
+
+func walkErr(reason string) objstore.Unavailable { objstore.Unavailable{Store: "walk", Reason: reason} }
+
+func walkPoolName() infra.Pool fails objstore.Unavailable {
+	infra.ParsePool("p") catch {
+	case Unsatisfied:
+		return walkErr("no pool p")
+	}
+}
+
+func newWalk(store objstore.Store, rs runners.Runners, clock time.Manual) pwalk fails objstore.Unavailable {
+	let mut cells = []owner.Cell{}
+	for c in walkCells {
+		cells = cells.Append(owner.ParseCell(c) catch {
+		case Unsatisfied:
+			return walkErr("no cell " + c)
+		})
+	}
+	pwalk{
+		P:             New(try walkPoolName(), walkPolicy, "n"),
+		Store:         store,
+		Rs:            rs,
+		Clock:         clock,
+		Nodes:         []wnode{},
+		Slots:         []string{"", "", ""},
+		Cells:         cells,
+		Issued:        0,
+		Crashes:       0,
+		OverMax:       false,
+		UnderMin:      false,
+		StoppedOwning: false,
+		Thrash:        false,
+		BadAck:        false,
+		BadEpoch:      false,
+		Sealing:       false,
+		Flapped:       false,
+	}
+}
+
+func nodeIndex(w pwalk, name string) int {
+	for i, n in w.Nodes {
+		if string(n.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+func slotIndex(w pwalk, name string) int {
+	for i, s in w.Slots {
+		if s == name {
+			return i
+		}
+	}
+	-1
+}
+
+func setWNode(w pwalk, i int, n wnode) pwalk {
+	let mut ns = []wnode{}
+	for j, m in w.Nodes {
+		ns = ns.Append(if j == i { n } else { m })
+	}
+	pwalk{..w, Nodes: ns}
+}
+
+func setSlot(w pwalk, i int, name string) pwalk {
+	let mut out = []string{}
+	for j, s in w.Slots {
+		out = out.Append(if j == i { name } else { s })
+	}
+	pwalk{..w, Slots: out}
+}
+
+func memberOf(w pwalk, name string) option.Option[Member] {
+	for m in w.P.Members {
+		if string(m.Node) == name {
+			return option.Some[Member]{Value: m}
+		}
+	}
+	option.None
+}
+
+func sealedNode(w pwalk, name string) bool {
+	match memberOf(w, name) {
+	case option.Some{m}:
+		m.Sealed
+	case option.None:
+		false
+	}
+}
+
+func activeMembers(w pwalk) int {
+	let mut n = 0
+	for m in w.P.Members {
+		if !m.Sealed {
+			n = n + 1
+		}
+	}
+	n
+}
+
+// liveOwner is the walk node that owns cell by its record: up, named by
+// it, of its incarnation; -1 none.
+func liveOwner(w pwalk, cell owner.Cell) int fails objstore.Unavailable needs owner.Ownership {
+	match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		-1
+	case owner.Present as p:
+		let i = nodeIndex(w, string(p.Record.Owner))
+		if i >= 0 && w.Nodes[i].Up && w.Nodes[i].H.Inc == p.Record.Inc { i } else { -1 }
+	}
+}
+
+func phaseBusy(p owner.Phase) bool {
+	match p {
+	case owner.Idle:
+		false
+	case owner.Applied, owner.Proved, owner.Confirmed:
+		true
+	}
+}
+
+func walkWrite(id int) owner.Write {
+	let pad = "w\(id)" + strings.Repeat(".", 8)
+	owner.Write{Id: "\(id)", Bytes: owner.EncodePages(owner.Pages{Size: 8, Count: 1, List: []owner.Page{owner.Page{No: 1, Bytes: strings.Slice(pad, 0, 8)}}})}
+}
+
+func launchOf(node owner.Name) infra.Launch { infra.Launch{Args: []string{"node", string(node)}, Env: Map[string, string]{}} }
+
+func look(w pwalk) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownership | infra.Runner | time.Clock {
+	let (p, d, _) = try Look(w.P, w.Store) catch {
+	case infra.Failed as f:
+		return walkErr(f.Reason)
+	}
+	let w1 = pwalk{..w, P: p}
+	match d {
+	case Hold:
+		(w1, []sig{})
+	case StartOne:
+		let (p2, m) = Start(w1.P, launchOf) catch {
+		case infra.Failed as f:
+			return walkErr(f.Reason)
+		}
+		let h = try owner.Start(m.Node, walkConfig) catch {
+		case owner.StillLeased:
+			return walkErr("a new node's name is leased")
+		}
+		let l = Started(h.Inc, nowMs())
+		let last = try Report(w1.Store, m.Node, l, NoLoad)
+		let mut slot = -1
+		for i, s in w1.Slots {
+			if slot < 0 && s == "" {
+				slot = i
+			}
+		}
+		let w2 = setSlot(pwalk{..w1, P: p2, Nodes: w1.Nodes.Append(wnode{Name: m.Node, Up: true, H: h, L: l, Last: last})}, slot, string(m.Node))
+		(pwalk{..w2, OverMax: w2.OverMax || w2.P.Members.Len() > walkPolicy.Max, Flapped: w2.Flapped || w2.Sealing}, []sig{sig{Name: "PStart", Args: "{}", Starting: slot}, sig{Name: "PAnswer", Args: "{\"r\":\(tag("R", slot))}", Starting: -1}})
+	case SealOne as s:
+		let i = nodeIndex(w1, string(s.Node))
+		let n = w1.Nodes[i]
+		let (h, _) = try owner.SealAll(n.H) catch {
+		case owner.NotServing:
+			return (w1, []sig{})
+		}
+		let w2 = setWNode(pwalk{..w1, P: MarkSealed(w1.P, s.Node)}, i, wnode{..n, H: h})
+		(pwalk{..w2, UnderMin: w2.UnderMin || activeMembers(w2) < walkPolicy.Min, Sealing: true}, one("PSeal", "{\"r\":\(tag("R", slotIndex(w2, string(s.Node))))}"))
+	case StopOne as s:
+		let i = nodeIndex(w1, string(s.Node))
+		let n = w1.Nodes[i]
+		let mut owning = n.H.Cells.Len() > 0
+		for c in w1.Cells {
+			if try liveOwner(w1, c) == i {
+				owning = true
+			}
+		}
+		let thrash = n.L.Served == 0 && !Idle(walkPolicy, n.L, nowMs())
+		let before = activeMembers(w1)
+		let p2 = Stop(w1.P, s.Node) catch {
+		case infra.Failed as f:
+			return walkErr(f.Reason)
+		}
+		let slot = slotIndex(w1, string(s.Node))
+		let w2 = setSlot(setWNode(pwalk{..w1, P: p2}, i, wnode{..n, Up: false}), slot, "")
+		let under = activeMembers(w2) < before && activeMembers(w2) < walkPolicy.Min
+		(pwalk{..w2, StoppedOwning: w2.StoppedOwning || owning, Thrash: w2.Thrash || thrash, UnderMin: w2.UnderMin || under}, one("PStop", "{\"r\":\(tag("R", slot))}"))
+	}
+}
+
+func request(w pwalk, c int, r rand.PCG) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let cell = w.Cells[c]
+	let mut ingresses = []int{}
+	for i, n in w.Nodes {
+		if n.Up && !sealedNode(w, string(n.Name)) {
+			ingresses = ingresses.Append(i)
+		}
+	}
+	if ingresses.Len() == 0 {
+		return (w, []sig{})
+	}
+	let o = try liveOwner(w, cell)
+	if o >= 0 {
+		let n = w.Nodes[o]
+		let h = owner.Accept(n.H, cell, walkWrite(w.Issued+1)) catch {
+		case owner.NotServing:
+			return (w, []sig{})
+		}
+		return (setWNode(pwalk{..w, Issued: w.Issued + 1}, o, wnode{..n, H: h}), one("PRequest", "{\"c\":\(cellTag(c))}"))
+	}
+	let i = ingresses[r.IntN(ingresses.Len())]
+	let n = w.Nodes[i]
+	let sealedAt = match try owner.Ownership.Record(cell) {
+	case owner.Absent:
+		-1
+	case owner.Present as p:
+		if p.Record.Inc == owner.SealedInc { p.Record.Epoch } else { -1 }
+	}
+	let (h, ok) = try owner.Serve(n.H, cell)
+	if !ok {
+		return (setWNode(w, i, wnode{..n, H: h}), []sig{})
+	}
+	let epoch = match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Epoch
+	case option.None:
+		0
+	}
+	let bad = sealedAt >= 0 && epoch != sealedAt+1
+	let claimed = one("PClaim", "{\"c\":\(cellTag(c)),\"r\":\(tag("R", slotIndex(w, string(n.Name))))}")
+	let w1 = setWNode(pwalk{..w, BadEpoch: w.BadEpoch || bad, Sealing: false}, i, wnode{..n, H: h})
+	let h2 = owner.Accept(h, cell, walkWrite(w1.Issued+1)) catch {
+	case owner.NotServing:
+		return (w1, claimed)
+	}
+	(setWNode(pwalk{..w1, Issued: w1.Issued + 1}, i, wnode{..n, H: h2}), claimed.Append(sig{Name: "PRequest", Args: "{\"c\":\(cellTag(c))}", Starting: -1}))
+}
+
+func ack(w pwalk, c int) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let cell = w.Cells[c]
+	for i, n in w.Nodes {
+		if !n.Up {
+			continue
+		}
+		match n.H.Cells.Get(cell) {
+		case option.None:
+		case option.Some{x}:
+			if phaseBusy(x.Phase) {
+				let put = try owner.Put(n.H, cell) catch {
+				case owner.NotServing:
+					return (w, []sig{})
+				}
+				let (reread, _) = try owner.Reread(put, cell) catch {
+				case owner.NotServing:
+					return (w, []sig{})
+				}
+				let mine = try liveOwner(w, cell) == i
+				let (h, _) = owner.Ack(reread, cell, func() string { owner.Durable.Covered().W.Id }) catch {
+				case owner.NotServing:
+					return (setWNode(w, i, wnode{..n, H: reread}), one("PAck", "{\"c\":\(cellTag(c))}"))
+				}
+				let l = Served(n.L, h.Cells.Len(), nowMs())
+				let last = try Report(w.Store, n.Name, l, n.Last)
+				return (setWNode(pwalk{..w, BadAck: w.BadAck || !mine, Sealing: false}, i, wnode{..n, H: h, L: l, Last: last}), one("PAck", "{\"c\":\(cellTag(c))}"))
+			}
+		}
+	}
+	(w, []sig{})
+}
+
+func idleSlots(w pwalk) []bool needs time.Clock {
+	let mut out = []bool{}
+	for s in w.Slots {
+		let i = nodeIndex(w, s)
+		out = out.Append(s != "" && i >= 0 && Idle(walkPolicy, w.Nodes[i].L, nowMs()))
+	}
+	out
+}
+
+func advance(w pwalk) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownership | time.Clock {
+	let before = idleSlots(w)
+	w.Clock.Advance(walkSecond)
+	let mut out = w
+	for i, n in w.Nodes {
+		if n.Up {
+			let h = try owner.Renew(n.H) catch {
+			case owner.LeaseExpired:
+				return walkErr("a live node's lease ran out")
+			}
+			out = setWNode(out, i, wnode{..n, H: h})
+		}
+	}
+	let after = idleSlots(out)
+	let mut sigs = []sig{}
+	for i in 0..walkSlots {
+		if after[i] && !before[i] {
+			sigs = sigs.Append(sig{Name: "PQuiet", Args: "{\"r\":\(tag("R", i))}", Starting: -1})
+		}
+	}
+	(out, sigs)
+}
+
+func crash(w pwalk, r rand.PCG) (pwalk, []sig) {
+	if w.Crashes >= 1 {
+		return (w, []sig{})
+	}
+	let mut up = []int{}
+	for i, n in w.Nodes {
+		if n.Up {
+			up = up.Append(i)
+		}
+	}
+	if up.Len() == 0 {
+		return (w, []sig{})
+	}
+	let i = up[r.IntN(up.Len())]
+	let n = w.Nodes[i]
+	match memberOf(w, string(n.Name)) {
+	case option.Some{m}:
+		w.Rs.Exit(w.P.Name, m.Runner)
+	case option.None:
+	}
+	let slot = slotIndex(w, string(n.Name))
+	(setSlot(setWNode(pwalk{..w, Crashes: w.Crashes + 1, Sealing: false}, i, wnode{..n, Up: false}), slot, ""), one("PCrash", "{\"r\":\(tag("R", slot))}"))
+}
+
+func drawKind(r rand.PCG) int {
+	let mut total = 0
+	for x in walkWeights {
+		total = total + x
+	}
+	let mut pick = r.IntN(total)
+	for k, x in walkWeights {
+		if pick < x {
+			return k
+		}
+		pick = pick - x
+	}
+	0
+}
+
+func stepWalk(w pwalk, k int, r rand.PCG) (pwalk, []sig) fails objstore.Unavailable needs owner.Ownership | infra.Runner | time.Clock {
+	if k == kLook {
+		return try look(w)
+	}
+	if k == kRequest {
+		return try request(w, r.IntN(walkCells.Len()), r)
+	}
+	if k == kAck {
+		return try ack(w, r.IntN(walkCells.Len()))
+	}
+	if k == kAdvance {
+		return try advance(w)
+	}
+	crash(w, r)
+}
+
+// walkOn runs the schedule of seed and gives each step's walk and model
+// steps to visit, which stops the run by returning false.
+func walkOn(seed int, visit func(w pwalk, sigs []sig) bool fails objstore.Unavailable needs owner.Ownership | time.Clock) bool fails objstore.Unavailable {
+	let store = memory.New()
+	let rs = runners.NewRunners()
+	let clock = time.NewManual(0)
+	with context { owner.Ownership: bucket.New(store), infra.Runner: rs, time.Clock: clock } {
+		let r = rand.Seeded(uint64(seed))
+		let mut w = try newWalk(store, rs, clock)
+		if !try visit(w, []sig{}) {
+			return false
+		}
+		for _ in 0..walkSteps {
+			let (next, sigs) = try stepWalk(w, drawKind(r), r)
+			w = next
+			if !try visit(w, sigs) {
+				return false
+			}
+		}
+		// The fair end: looks and seconds with no request, until the pool
+		// settles; it is back at Min.
+		for _ in 0..2*(walkPolicy.Max+2) {
+			let (a, s1) = try look(w)
+			if !try visit(a, s1) {
+				return false
+			}
+			let (b, s2) = try advance(a)
+			w = b
+			if !try visit(w, s2) {
+				return false
+			}
+		}
+		activeMembers(w) >= walkPolicy.Min
+	}
+}
+
+func ghostsClear(w pwalk) bool { !w.OverMax && !w.UnderMin && !w.StoppedOwning && !w.Thrash && !w.BadAck && !w.BadEpoch && !w.Flapped }
+
+// The laws are models/fleet's PoolDesign's, run on Look, Decide, Start,
+// MarkSealed, Stop, owner.SealAll and the load records over the memory
+// store and the memory Runner, each on the schedule its seed draws.
+
+// PoolWithinMax: the pool's runners never exceed Max.
+law PoolWithinMax(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.OverMax }) }
+
+// PoolKeepsMin: no seal or stop of the pool takes its active runners
+// under Min, and after the schedule the fair looks bring them back to
+// Min (MinRestored, bounded).
+law PoolKeepsMin(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.UnderMin }) }
+
+// StoppedOwnsNothing and NoThrash: a runner is stopped only when it
+// holds no cell and no record names it, and after it served or the idle
+// bound passed.
+law StoppedOwnsNothing(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.StoppedOwning && !w.Thrash }) }
+
+// SealedNeverWritten: every acknowledgement is by its cell's record
+// owner, and a sealed cell is claimed at the epoch after its seal.
+law SealedNeverWritten(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.BadAck && !w.BadEpoch }) }
+
+// NoFlap: no start follows a seal while no write was acknowledged, no
+// cell claimed and no runner crashed since.
+law NoFlap(seed int) { try walkOn(seed, func(w pwalk, _ []sig) bool { !w.Flapped }) }

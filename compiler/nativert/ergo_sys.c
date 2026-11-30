@@ -5,6 +5,10 @@
 #endif
 
 enum {
+    SYS_READ = 0,
+    SYS_CLOSE = 3,
+    SYS_OPENAT = 257,
+    AT_FDCWD = -100,
     SYS_WRITE = 1,
     SYS_MMAP = 9,
     SYS_MUNMAP = 11,
@@ -32,6 +36,18 @@ static inline int64_t sys6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d
 
 int64_t ergo_sys_write(int32_t fd, const void *p, size_t n) {
     return sys6(SYS_WRITE, fd, (int64_t)(uintptr_t)p, (int64_t)n, 0, 0, 0);
+}
+
+int64_t ergo_sys_read(int32_t fd, void *p, size_t n) {
+    return sys6(SYS_READ, fd, (int64_t)(uintptr_t)p, (int64_t)n, 0, 0, 0);
+}
+
+int64_t ergo_sys_open(const char *path, int32_t flags, uint32_t mode) {
+    return sys6(SYS_OPENAT, AT_FDCWD, (int64_t)(uintptr_t)path, flags, mode, 0, 0);
+}
+
+int64_t ergo_sys_close(int32_t fd) {
+    return sys6(SYS_CLOSE, fd, 0, 0, 0, 0, 0);
 }
 
 void *ergo_sys_mmap(size_t len) {
