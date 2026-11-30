@@ -804,6 +804,24 @@
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
     {
+      "name": "eval-closure-concurrent-call-shares-locals",
+      "origin": "wf10 MODULE-CHECK-REDS item 1",
+      "file": "internal/sketch/eval/expr.go",
+      "from": "\t\tif vars.calls > 0 {\n\t\t\tvars = vars.snapshot()",
+      "to": "\t\tif false && vars.calls > 0 {\n\t\t\tvars = vars.snapshot()",
+      "rule": "Each call of a function literal value has its own parameters and locals, as each Go call has its own frame: two tasks calling one literal at once never see each other's.",
+      "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    },
+    {
+      "name": "eval-bindat-overwrites-held-slot",
+      "origin": "wf10 MODULE-CHECK-REDS item 1",
+      "file": "internal/sketch/eval/vars.go",
+      "from": "\t\tif t.held {\n\t\t\tt.put(i, &slot{v: val})\n\t\t} else {\n\t\t\t*t.at(i) = slot{v: val}\n\t\t}\n\t\t*hint = int32(i)",
+      "to": "\t\t*t.at(i) = slot{v: val}\n\t\t*hint = int32(i)",
+      "rule": "A compiled form's binding of a local again makes a new slot in a held table, as the walk's bind does, so a literal or another call holding the old slot keeps its binding.",
+      "killers": ["internal/sketch/eval:TestPreparedEvalAgrees"]
+    },
+    {
       "name": "eval-closure-caps-inferred-row-captured",
       "origin": "wf10 MODULE-CHECK-REDS item 0 (EVAL-CLOSURE-CAPS)",
       "file": "internal/sketch/eval/expr.go",
