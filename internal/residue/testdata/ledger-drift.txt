@@ -48,13 +48,6 @@ row	compiler/cmd/ergo	driver-cli-check-drops-expr-diags	from	59652c0e21
 row	compiler/cmd/nativeab	foreign-attributed-to-ergo	from	3ae7851eec
 row	compiler/cmd/rccost	baseline-drop-once	from	0613ad0411
 row	compiler/ir	ir-read-escape-dropped	killer	-
-row	compiler/nativeabi	nativeabi-sched-tls-worker-off	from	fbaf4282a2
-row	compiler/nativelower	native-switch-default-first	from	b4a1ccf4c4
-row	compiler/nativelower	nativelower-link-drops-runtime	from	f676ca8160
-row	compiler/nativelower	nativelower-record-field-order	from	f676ca8160
-row	compiler/nativelower	nativelower-union-words-not-max	from	f676ca8160
-row	compiler/nativelower	nativelower-write-pointer	from	f676ca8160
-row	compiler/nativelower	nativert-stdout-unbuffered	from	f676ca8160
 row	compiler/objfmt	objfmt-link-pc32-drops-place	killer	-
 row	compiler/objfmt	objfmt-link-reloc-uncounted	killer	-
 row	compiler/objfmt	objfmt-link-section-copied-twice	killer	-
@@ -191,11 +184,10 @@ row	internal/sketch/lower	lawctx-listed-draws	from	5ad6cf6135
 row	internal/sketch/lower	lawctx-noparams-draws	from	5ad6cf6135
 row	internal/sketch/lower	lawrel-before-last-op	from	5ad6cf6135
 row	internal/sketch/lower	lawrel-skipped	from	5ad6cf6135
-row	internal/sketch/lower	lower-head-text-missing	from	85199f970a
 row	internal/sketch/lower	mono-wrong-argument-in-nested-instance	from	6fd5f742ab
 row	internal/sketch/lower	mq-tell-not-a-sink	from	b83aa00f2b
-row	internal/sketch/lower	option-cycle-never	from	aae3f80de2
-row	internal/sketch/lower	option-never-flat	from	aae3f80de2
+row	internal/sketch/lower	option-cycle-never	from	100f64336e
+row	internal/sketch/lower	option-never-flat	from	100f64336e
 row	internal/sketch/lower	own-lower-1-negate-if-std.go:201	from	18c067ffd8
 row	internal/sketch/lower	own-read-pass-cycle-final	from	0e364c619e
 row	internal/sketch/lower	parse-escape-ignored	from	3ae7851eec
