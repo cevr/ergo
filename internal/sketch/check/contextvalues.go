@@ -125,7 +125,7 @@ func (c *checker) contextConversion(x syntax.Expr, want *Named, row *Row) (opera
 		order[i] = i
 		keys[i], _ = keyOf(cap)
 	}
-	sort.Slice(order, func(a, b int) bool { return keys[order[a]].compare(keys[order[b]]) < 0 })
+	sort.Slice(order, func(a, b int) bool { return keys[order[a]].byName(keys[order[b]]) < 0 })
 	caps, entries := fact.Discharged, fact.Entries
 	fact.Discharged, fact.Entries = nil, nil
 	for _, i := range order {

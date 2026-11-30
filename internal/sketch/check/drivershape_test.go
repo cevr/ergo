@@ -15,6 +15,7 @@ import (
 	"ergo.local/prototype/internal/gobind"
 	"ergo.local/prototype/internal/sketch/check"
 	"ergo.local/prototype/internal/sketch/std/gostd"
+	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
@@ -42,7 +43,12 @@ func (r *Rows) Close() error                    { return nil }
 
 type drvImporter struct{ set *check.GoBindings }
 
+// Import gives std's packages, which a binding imports (Option and Seq
+// are std option's and core's, not the prelude's), and no other.
 func (drvImporter) Import(path string) (*check.Package, error) {
+	if _, ok := stdlib.Package(path); ok {
+		return check.Std.Import(path)
+	}
 	return nil, fmt.Errorf("no Ergo package %s", path)
 }
 

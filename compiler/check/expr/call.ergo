@@ -894,10 +894,15 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 			t.deferLitDiag = true
 		}
 		let pUnm = infer.Unmarked(*s, renamed[i+m])
-		let atRes = if ok && isFree(want) && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, pUnm) == store.KSig {
+		// A function literal with its parameter types written is a typed
+		// argument (call.go funcArg): its own text types it, an expected type
+		// gives only its unwritten rows, and it then unifies with the
+		// parameter, so a row an earlier argument bound widens to cover it.
+		let litArg = ok && !all && syntax.KindOf(tr, a) == syntax.KFuncLit && !hasOmittedFuncParams(tr, a) && store.KindOfType(*s, pUnm) == store.KSig && infer.Mentions(*s, t.frame, frame, renamed[i+m])
+		let atRes = if litArg {
 			let deferHere = t.deferBranchHint
 			t.deferBranchHint = false
-			let litRes = typed(s, k, t, a, Exactly{T: pUnm})
+			let litRes = typed(s, k, t, a, if isFree(want) { Exactly{T: pUnm} } else { want })
 			t.deferBranchHint = deferHere
 			litRes
 		} else {

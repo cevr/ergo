@@ -13,6 +13,7 @@
                       (ENVHEX: the entries joined by NUL, the envp)
      getwd            stdin-all        stdin-lines
      --laws           the laws that need no Go
+     --big            ReadFile of a 5 GiB sparse file (full tier)
 
    A text is written as its length, ':', its bytes. The arguments and
    environment the primitives read are the ones it gives ergo_rt_init: the
@@ -146,6 +147,27 @@ static int batch(void) {
     return 0;
 }
 
+/* A sparse file of size bytes, 'A' first and 'Z' last, read whole as Go's
+   os.ReadFile reads it: its length, both ends and a zero from the hole;
+   1 when any differs. read(2) writes the hole's zeros into the block, so
+   the run holds size bytes resident (--big: 5 GiB). */
+static int sparse_read(int64_t size) {
+    char path[] = "/tmp/ergo_host_test_sparseXXXXXX";
+    int fd = mkstemp(path);
+    if (fd < 0) {
+        return 1;
+    }
+    int bad = ftruncate(fd, (off_t)size) != 0;
+    bad |= pwrite(fd, "A", 1, 0) != 1 || pwrite(fd, "Z", 1, (off_t)(size - 1)) != 1;
+    close(fd);
+    ErgoHostText r = ergo_fs_read_file((const uint8_t *)path, (int64_t)strlen(path));
+    unlink(path);
+    bad |= r.err != 0 || r.v.len != size;
+    bad |= r.v.len == size && (r.v.ptr[0] != 'A' || r.v.ptr[size - 1] != 'Z' || r.v.ptr[size / 2] != 0);
+    drop_text(r.v);
+    return bad;
+}
+
 static int laws(void) {
     int bad = 0;
     /* ReadFile of an empty name and of one with a NUL: ENOENT, EINVAL. */
@@ -165,39 +187,26 @@ static int laws(void) {
     c = ergo_fs_confine((const uint8_t *)"/nonexistent/loop-probe-x", 25, (const uint8_t *)"a//b/./../c/", 12);
     bad |= c.ok != 1 || c.v.len != 29 || memcmp(c.v.ptr, "/nonexistent/loop-probe-x/a/c", 29) != 0;
     drop_text(c.v);
-    /* The read's size arithmetic at the block bound (2^32 - 1), around
-       2^31 and 2^32: never past the bound, never wrapping, always growing
-       until the bound, then refused. */
-    const int64_t lim = (int64_t)0xFFFFFFFF;
-    for (int64_t base = (int64_t)1 << 31; base <= ((int64_t)1 << 33); base <<= 1) {
+    /* The read's size arithmetic around 2^31, 2^32 (the RC block's wide
+       form), 2^62 (where Go's doubling passes int) and the largest int:
+       Go's os.ReadFile first capacity, and a growth that always grows and
+       never wraps: past int it is cap + 1, as Go's nextslicecap. */
+    const int64_t bases[] = {(int64_t)1 << 31, (int64_t)1 << 32, (int64_t)1 << 62, INT64_MAX - 3};
+    for (int b = 0; b < 4; b++) {
         for (int64_t d = -3; d <= 3; d++) {
-            int64_t s = base + d;
+            int64_t s = bases[b] + d;
+            if (d > 0 && s < bases[b]) {
+                continue;
+            }
             int64_t cap = ergo_host_read_cap(s);
-            bad |= s >= lim ? cap != -1 : cap != s + 1;
+            bad |= s == INT64_MAX ? cap != 512 : cap != s + 1;
             int64_t g = ergo_host_read_grow(s);
-            bad |= s >= lim ? g != -1 : (g <= s || g > lim);
+            bad |= s < INT64_MAX && g <= s;
+            bad |= s >= ((int64_t)1 << 62) && s < INT64_MAX && g != s + 1;
         }
     }
-    bad |= ergo_host_read_cap(-1) != 512 || ergo_host_read_cap(lim - 1) != lim || ergo_host_read_grow(lim - 1) != lim;
-    for (int64_t cap = 512, steps = 0; cap > 0; steps++) {
-        int64_t g = ergo_host_read_grow(cap);
-        bad |= steps > 200 || (g != -1 && g <= cap);
-        cap = g;
-    }
-    /* A sparse file of 2^32 bytes (one past what a block holds): ReadFile
-       fails EFBIG before it keeps a byte, and leaks nothing. */
-    char big[] = "/tmp/ergo_host_test_bigXXXXXX";
-    int bf = mkstemp(big);
-    if (bf >= 0) {
-        bad |= ftruncate(bf, (off_t)lim + 1) != 0;
-        close(bf);
-        r = ergo_fs_read_file((const uint8_t *)big, (int64_t)strlen(big));
-        bad |= r.err != 27 || r.v.len != 0;
-        drop_text(r.v);
-        unlink(big);
-    } else {
-        bad = 1;
-    }
+    bad |= ergo_host_read_cap(-1) != 512 || ergo_host_read_cap(0) != 512 || ergo_host_read_grow(1024) != 1024 + 448 || ergo_host_read_grow(0) != 1;
+    bad |= sparse_read((int64_t)3 << 20);
     /* Every block the laws made is dropped. */
     ErgoAllocStats st = ergo_alloc_stats();
     bad |= st.live_blocks != 0;
@@ -222,6 +231,13 @@ int main(int argc, char **argv, char **envp) {
     }
     if (strcmp(m, "--laws") == 0) {
         return laws();
+    }
+    if (strcmp(m, "--big") == 0) {
+        /* A 5 GiB sparse file read whole (full tier: 5 GiB resident). */
+        int bad = sparse_read((int64_t)5 << 30);
+        bad |= ergo_alloc_stats().live_blocks != 0;
+        printf(bad ? "host_test --big: FAIL\n" : "host_test --big: 5 GiB read\n");
+        return bad;
     }
     if (strcmp(m, "bench") == 0 && argc == 5) {
         /* bench OP HEX N: OP N times, for an instruction count per call. */

@@ -1083,6 +1083,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			}
 		}
 		if !found {
+			if x.V.Len() > 4294967295 {
+				return nativeplan.Refuse("lower", "ConstStr", "a string literal of 4 GiB or more: its static block header holds a 32-bit size")
+			}
 			let _ = objfmt.AppendRodataBytes(o, staticHeader(x.V.Len()), uint32(8))
 			let off = objfmt.AppendRodataCString(o, x.V)
 			sym = objfmt.AddLocalRodata(o, ".L.str\(objfmt.SymCount(*o))", uint64(off), uint64(x.V.Len()))
@@ -1113,6 +1116,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.RecordLit as x:
 		let t = c.f.Slots[x.Dst]
+		if slices.Contains(c.pinned, x.Dst) {
+			// Frame memory owns what it holds (as for Zero): the references
+			// it held go before the values move in.
+			try dropSlot(a, o, c.p, c.f, c.fr, x.Dst)
+		}
 		// One parallel copy of every field's words: a word of Dst may share
 		// a register with a word of a later field.
 		let mut ws = []wordCopy{}
@@ -1398,12 +1406,42 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		let d = dstOr(c.fr, x.Dst, 0, rax)
 		objfmt.LeaRipSym(a, d, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
 		storeWord(a, c.fr, x.Dst, 0, d)
+	case nativeobj.SliceOp as x:
+		try emitStrSub(a, o, *c, x)
 	case nativeobj.Trap as x:
 		writeConst(a, o, 2, "panic: "+x.Why+"\n")
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, TrapExitSym))
 	case _:
 		return nativeplan.Refuse("lower", nativeplan.OpName(op), "op not lowered yet")
 	}
+}
+
+// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert
+// ergo_str_sub): Go's bounds defect, else the part in a block of its own.
+let StrSubSym = "ergo_str_sub"
+
+// emitStrSub lowers a string's SliceOp as the runtime's StrSubSym: the
+// source's two words, then the bounds (an absent low bound is 0, an absent
+// high one the length), the part back in rax:rdx.
+func emitStrSub(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.SliceOp) fails nativeplan.NotLowered {
+	if slotKind(c, x.Dst) != nativeobj.KString {
+		return nativeplan.Refuse("lower", "SliceOp", "a part of a slice is not lowered yet")
+	}
+	loadWord(a, c.fr, x.Src, 0, objfmt.X64Rdi)
+	loadWord(a, c.fr, x.Src, 1, objfmt.X64Rsi)
+	if x.Lo >= 0 {
+		loadWord(a, c.fr, x.Lo, 0, rdx)
+	} else {
+		objfmt.MovImm64(a, rdx, uint64(0))
+	}
+	if x.Hi >= 0 {
+		loadWord(a, c.fr, x.Hi, 0, rcx)
+	} else {
+		objfmt.MovRR(a, rcx, objfmt.X64Rsi)
+	}
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, StrSubSym))
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	storeWord(a, c.fr, x.Dst, 1, rdx)
 }
 
 func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {
@@ -1545,15 +1583,8 @@ func emitConcat(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj
 	objfmt.AddRR(a, rax, rcx)
 	objfmt.CmpImm32(a, rax, 0)
 	objfmt.Je(a, empty)
-	// A block's payload size is 32 bits (ErgoRCHeader.payload_size); std's
-	// blocks stop at 2^31-1 bytes (std_buffer), and so does this: a longer
-	// result is the out-of-memory defect, never a size cut short.
-	let fits = objfmt.NewLabel(a)
-	objfmt.MovImm64(a, rdx, uint64(0x7FFFFFFF))
-	objfmt.CmpRR(a, rax, rdx)
-	objfmt.Jcc(a, rcBelowOrEqual, fits)
-	objfmt.CallSym(a, c.oom)
-	objfmt.BindLabel(a, fits)
+	// Two lengths below 2^63 sum below 2^64: the sum never wraps, and a size
+	// no block holds is ergo_rc_alloc's NULL, the out-of-memory defect.
 	objfmt.MovRR(a, rdi, rax)
 	objfmt.MovImm64(a, rsi, uint64(0))
 	objfmt.MovImm64(a, rdx, uint64(0))
@@ -1651,6 +1682,58 @@ func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, 
 		objfmt.LoadMem(a, objfmt.X64Rdi, rcx, 8*r.Word)
 		callDrop(a, o, r)
 	}
+}
+
+func sizeWriteIsFullWidth(t []byte, e int) bool {
+	let regMove = (byteBefore(t, e, 3) == 72 || byteBefore(t, e, 3) == 76) && byteBefore(t, e, 2) == 137 && (byteBefore(t, e, 1)&199) == 199
+	let imm32 = byteBefore(t, e, 5) == 191
+	let immSx = byteBefore(t, e, 7) == 72 && byteBefore(t, e, 6) == 199 && byteBefore(t, e, 5) == 199
+	let imm64 = byteBefore(t, e, 10) == 72 && byteBefore(t, e, 9) == 191
+	regMove || imm32 || immSx || imm64
+}
+
+func byteBefore(t []byte, e int, k int) int {
+	if e-k >= 0 && e-k < t.Len() { int(t[e-k]) } else { -1 }
+}
+
+func allocSizesAreFullWidth(src string) string {
+	let p = Checked("prog", "prog.ergo", src) catch {
+	case nativeplan.NotLowered as n:
+		return "not lowered: " + n.Why
+	}
+	let o = LowerPackage(p) catch {
+	case nativeplan.NotLowered as n:
+		return "not lowered: " + n.Why
+	}
+	let mut calls = 0
+	for i in 0..o.RelocOff.Len() {
+		if o.RelocSec[i] == objfmt.SecText && objfmt.SymName(o, o.RelocSym[i]) == "ergo_rc_alloc" {
+			let c = int(o.RelocOff[i]) - 1
+			let zeros = []int{190, 0, 0, 0, 0, 186, 0, 0, 0, 0}
+			let mut tagged = true
+			for j, z in zeros {
+				tagged = tagged && byteBefore(o.Text, c, 10-j) == z
+			}
+			if !tagged || !sizeWriteIsFullWidth(o.Text, c-10) {
+				return "the ergo_rc_alloc call at \(c) does not set a full-width size:\n" + src
+			}
+			calls = calls + 1
+		}
+	}
+	if calls < 2 { "fewer than two ergo_rc_alloc calls lowered:\n" + src } else { "" }
+}
+
+// AllocSizeIsFullWidth: every lowered call of ergo_rc_alloc (a slice
+// literal's, a concatenation's) writes all 64 bits of the size register,
+// so a size of 4 GiB or more reaches the runtime whole and a smaller one
+// carries no stale upper half.
+law AllocSizeIsFullWidth(k uint8) {
+	let n = int(k%9) + 1
+	let mut elems = "x"
+	for j in 1..n {
+		elems = elems + ", \(j)"
+	}
+	allocSizesAreFullWidth("func Cat(a string, b string) string {\n\ta + b\n}\n\nfunc Make(x int) []int {\n\t[]int{\(elems)}\n}\n") == ""
 }
 
 // placeAt is the file and column of f's op i: Places[i], or f's file

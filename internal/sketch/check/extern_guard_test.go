@@ -84,6 +84,7 @@ var externPlaceRows = map[string]externPlaceRow{
 	"MachineType.Work":         {guardValue, machineGuard("initial: Idle,\n\tstep: step,\n\twork: @Upper,")},
 	"MachineType.Exit":         {guardValue, machineGuard("initial: Idle,\n\tstep: step,\n\texit: @Upper,")},
 	"LawReach.Pred":            {guardValue, machineGuard("initial: Idle,\n\tstep: step,\n\tlaw L always @Upper,")},
+	"LawReach.To":              {guardValue, machineGuard("initial: Idle,\n\tstep: step,\n\tlaw L leadsto ready @Upper,") + "func ready(s S) bool { true }\n"},
 	"ParenExpr.X":              {guardValue, "func main() {\n\t_ = (@Upper)\n}\n"},
 	"RangeStmt.X":              {guardValue, "func main() {\n\tfor x in @Upper { _ = x }\n}\n"},
 	"ReturnStmt.Results":       {guardValue, "func get() func(string) string { return @Upper }\n"},
@@ -126,6 +127,9 @@ var externPlaceRows = map[string]externPlaceRow{
 	"StarExpr.X":          {guardType, "func f(p mut @Upper) {}\n"},
 	"TypeDecl.Spec":       {guardType, "type T = @Upper\n"},
 	"TypeDecl.Implements": {guardType, "type T {} implements @Upper\n"},
+	// A harness names a function of the package: the extern there is the
+	// harness shape's one S108.
+	"Harness.Name": {guardType, "type Op {\n\tF() int,\n\ttest @Upper,\n}\n"},
 	// A where reads only its subject and literals (refine.go): an extern
 	// there is its one S108, as a name in a type position is.
 	"TypeDecl.Where":  {guardType, "type T int where @Upper > 0\n"},
