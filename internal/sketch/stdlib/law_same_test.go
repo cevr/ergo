@@ -47,15 +47,87 @@ func stdLawSources(t *testing.T) (map[string]string, map[string]bool) {
 	return out, rewrites
 }
 
-// literal is a string, rune or raw string literal of a law's text.
-var literal = regexp.MustCompile("\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`[^`]*`")
+// literalSpans are the string, rune and raw string literals of a law's
+// text, [start, end) each. A string's interpolation \( … ) is part of its
+// literal, strings inside it too: a quote in an interpolation does not end
+// the string (WordSearchAgreesWithGo's \(strings.Count(t, "")), which a
+// regular expression split there).
+func literalSpans(s string) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(s); {
+		end := 0
+		switch s[i] {
+		case '"':
+			end = stringEnd(s, i)
+		case '\'':
+			end = i + 1
+			for end < len(s) && s[end] != '\'' {
+				if s[end] == '\\' {
+					end++
+				}
+				end++
+			}
+			end = min(end+1, len(s))
+		case '`':
+			end = len(s) - 1
+			if j := strings.IndexByte(s[i+1:], '`'); j >= 0 {
+				end = i + 1 + j
+			}
+			end++
+		default:
+			i++
+			continue
+		}
+		out = append(out, [2]int{i, end})
+		i = end
+	}
+	return out
+}
+
+// stringEnd is the end of the string literal that starts at s[i].
+func stringEnd(s string, i int) int {
+	for k := i + 1; k < len(s); {
+		switch {
+		case s[k] == '\\' && k+1 < len(s) && s[k+1] == '(':
+			k = interpolationEnd(s, k+1)
+		case s[k] == '\\':
+			k += 2
+		case s[k] == '"':
+			return k + 1
+		default:
+			k++
+		}
+	}
+	return len(s)
+}
+
+// interpolationEnd is the end of the interpolation whose "(" is s[open].
+func interpolationEnd(s string, open int) int {
+	depth := 0
+	for k := open; k < len(s); {
+		switch s[k] {
+		case '"':
+			k = stringEnd(s, k)
+			continue
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return k + 1
+			}
+		}
+		k++
+	}
+	return len(s)
+}
 
 // outsideLiterals is s with edit applied to each stretch outside its
 // literals.
 func outsideLiterals(s string, edit func(string) string) string {
 	var b strings.Builder
 	at := 0
-	for _, m := range literal.FindAllStringIndex(s, -1) {
+	for _, m := range literalSpans(s) {
 		b.WriteString(edit(s[at:m[0]]))
 		b.WriteString(s[m[0]:m[1]])
 		at = m[1]
@@ -165,17 +237,13 @@ func TestLawledgerSameIsTheFormatters(t *testing.T) {
 		// each run, inside literals too), a new space is not.
 		// An interpolation's code is tokens, so a space in it is no edit.
 		var gaps []int
-		for _, m := range literal.FindAllStringIndex(statement, -1) {
-			depth := 0
+		for _, m := range literalSpans(statement) {
 			for p := m[0] + 1; p < m[1]-1; p++ {
-				switch {
-				case depth == 0 && statement[p-1] == '\\' && statement[p] == '(':
-					depth = 1
-				case depth > 0 && statement[p] == '(':
-					depth++
-				case depth > 0 && statement[p] == ')':
-					depth--
-				case depth == 0 && statement[p-1] != ' ' && statement[p] != ' ':
+				if statement[p-1] == '\\' && statement[p] == '(' && statement[m[0]] == '"' {
+					p = interpolationEnd(statement, p) - 1
+					continue
+				}
+				if statement[p-1] != ' ' && statement[p] != ' ' {
 					gaps = append(gaps, p)
 				}
 			}

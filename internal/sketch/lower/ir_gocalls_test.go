@@ -9,7 +9,8 @@ import (
 // kept their source body take IR bodies, and the Go of both lowerings
 // type-checks (typecheckGo).
 //   - sql: database/sql's provider calls (PORT E-SQL): sql.Open and
-//     DB.Query, whose results are go.Refs; DB.Exec and Rows.Scan, variadic
+//     DB.Query, whose results are a go.Ref and an Option of one (the
+//     binder does not prove Query's pointer non-nil, GOBIND-NIL); DB.Exec and Rows.Scan, variadic
 //     over go.Any (`args ...any`); go.New[sql.NullInt64]() for Scan's
 //     destination.
 //   - goerror: go.Is, go.As[T] on a go.Error, go.Zero, and go.New(v).
@@ -59,9 +60,12 @@ func scan(rows go.Ref[sql.Rows]) int fails go.Error needs go.Foreign {
 
 func count(db go.Ref[sql.DB], min int) int fails go.Error needs go.Foreign {
 	try db.Exec("insert into t values (?, ?)", []go.Any{min, "x"})
-	let rows = try db.Query("select n from t where n > ?", []go.Any{min})
-	let _ = rows.Next()
-	0
+	match try db.Query("select n from t where n > ?", []go.Any{min}) {
+	case Some{Value: r}:
+		if r.Next() { 1 } else { 0 }
+	case None:
+		0
+	}
 }
 
 func main() needs go.Foreign {
