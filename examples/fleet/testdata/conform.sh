@@ -6,7 +6,9 @@
 #   - fleet trace SEED: the ownership protocol (modules/fleet/owner),
 #     against Design;
 #   - fleet trace SEED route: the ingress (modules/fleet/route), against
-#     RouteDesign.
+#     RouteDesign;
+#   - fleet trace SEED pool: the pool (modules/fleet/pool, on the memory
+#     Runner), against PoolDesign.
 # A failing seed prints the seed, the trace's path and the replay command.
 #
 # Why the CLI and not a law: models/fleet is a model folder with no
@@ -24,9 +26,10 @@ n=$3
 out=${4:-${TMPDIR:-/tmp}/fleet-conform}
 mkdir -p "$out"
 bad=0
-for machine in Design RouteDesign; do
+for machine in Design RouteDesign PoolDesign; do
 	mode=""
 	[ "$machine" = RouteDesign ] && mode=route
+	[ "$machine" = PoolDesign ] && mode=pool
 	seed=1
 	taken=""
 	while [ "$seed" -le "$n" ]; do

@@ -11,22 +11,24 @@ import sync
 // LandFailed is a land the lander could not do (a base it cannot read or write), and why: no refusal of the change, a fault of the lander.
 type LandFailed { Reason string }
 
-// Refused is a change the lander will not merge: it conflicts with what landed since it started, or it writes outside its paths.
+// Refused is a change the lander will not integrate: it conflicts with what the batch holds since the unit started, or it writes outside its paths.
 type Refused { Why memory.LandRefusal }
 
 // NotForward is a batch the base cannot fast-forward to: the base moved past the batch's base to Head.
 type NotForward { Head string }
 
-// Batch is one unit's change merged onto the base in a workspace of its own: the unit, the base head it merged onto, its head, its folder (where the land's checks run) and the paths it changed, sorted.
+// Source is a unit's change as a lander takes it: its whole tree against the head it started from, or its lane (a git checkout of the base whose HEAD holds the unit's commits).
+type Source = FromTree{From string, Tree Map[string, string]} | FromLane{Dir string}
+
+// Batch is a head of a batch: changes integrated one after another onto the base head Base in the folder Dir (where the batch's checks run), up to Head; Touched are the paths the last integration changed, sorted.
 type Batch {
-	Unit    string,
 	Base    string,
 	Head    string,
 	Dir     string,
 	Touched []string,
 }
 
-// Lander lands units' changes on one base: it merges a unit's tree onto the base in a batch of its own, against the base head the unit started from, and fast-forwards the base to a batch, never anything else. A batch is never seen on the base until it is forwarded.
+// Lander lands units' changes on one base: it integrates them one after another into a batch beside the base, and fast-forwards the base to a batch's head with the base head the batch started from as its lease, never anything else. A batch is never seen on the base until it is forwarded; a tip dropped from a batch (a later integration onto an earlier head of it) is never forwarded.
 type Lander {
 	// Origin is the base's folder, which the units' workspaces copy.
 	Origin() string,
@@ -34,19 +36,19 @@ type Lander {
 	// Head is the base's head.
 	Head() string fails LandFailed,
 
-	// Tree is what head holds: each path's text.
+	// Tree is what head of the base holds: each path's text.
 	Tree(head string) Map[string, string] fails LandFailed,
 
-	// Merge is unit's change merged onto the base's head in a batch: the paths where tree (the unit's whole workspace) differs from from (the head the unit started at) and from the head; refused when such a path also changed on the base since from, or lies outside writes.
-	Merge(unit string, from string, tree Map[string, string], writes []string) Batch fails LandFailed | Refused,
+	// Integrate is unit's change integrated into the batch at dir on top of onto (the base's head, where a batch starts, or an earlier head of that batch, which drops what came after it): the paths the change makes differ from onto; refused when such a path also changed in onto since the unit started, or lies outside writes. Integrating again (after a crash) gives the same head.
+	Integrate(dir string, onto string, unit string, change Source, writes []string) Batch fails LandFailed | Refused,
 
-	// Forward moves the base to b's head when the base is still at b's base: fast-forward only.
+	// Forward moves the base to b's head when the base is still at b's base (the expected head, its lease): fast-forward only.
 	Forward(b Batch) fails LandFailed | NotForward,
 
-	// Discard removes b's batch; the base never holds it.
-	Discard(b Batch) fails LandFailed,
+	// Discard removes the batch at dir; the base never holds what only it held.
+	Discard(dir string) fails LandFailed,
 
-	// ALandIsTheChangeOnTheBase: a merged change is not on the base until it is forwarded, and then the base holds exactly the unit's tree; a change equal to the base is no change.
+	// ALandIsTheChangeOnTheBase: an integrated change is not on the base until it is forwarded, and then the base holds exactly the unit's tree; a change equal to the base is no change.
 	law ALandIsTheChangeOnTheBase(k int, text string) {
 		let h0 = Head() catch {
 		case LandFailed:
@@ -58,7 +60,8 @@ type Lander {
 		}
 		let path = "land/f\(posMod(k, 5)).txt"
 		let mine = t0.Put(path, "\(text)!")
-		let b = Merge("u-a", h0, mine, []string{"land"}) catch {
+		let dir = Origin() + ".batch/law-a"
+		let b = Integrate(dir, h0, "u-a", FromTree{From: h0, Tree: mine}, []string{"land"}) catch {
 		case LandFailed, Refused:
 			return false
 		}
@@ -78,14 +81,14 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		let same = Merge("u-b", after, landed, []string{"land"}) catch {
+		let same = Integrate(Origin()+".batch/law-b", after, "u-b", FromTree{From: after, Tree: landed}, []string{"land"}) catch {
 		case LandFailed, Refused:
 			return false
 		}
 		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && sameTree(landed, mine) && same.Touched.Len() == 0
 	},
 
-	// AForwardIsFastForwardOnly: two batches merged on one head land one at a time; the second does not forward over the first, which stays.
+	// AForwardIsFastForwardOnly: two batches started on one head land one at a time; the second does not forward over the first, which stays: the base head a batch started from is its lease.
 	law AForwardIsFastForwardOnly(k int) {
 		let h0 = Head() catch {
 		case LandFailed:
@@ -95,11 +98,11 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		let a = Merge("u-a", h0, t0.Put("a/x\(posMod(k, 3)).txt", "a"), []string{"a"}) catch {
+		let a = Integrate(Origin()+".batch/law-a", h0, "u-a", FromTree{From: h0, Tree: t0.Put("a/x\(posMod(k, 3)).txt", "a")}, []string{"a"}) catch {
 		case LandFailed, Refused:
 			return false
 		}
-		let b = Merge("u-b", h0, t0.Put("b/y.txt", "b"), []string{"b"}) catch {
+		let b = Integrate(Origin()+".batch/law-b", h0, "u-b", FromTree{From: h0, Tree: t0.Put("b/y.txt", "b")}, []string{"b"}) catch {
 		case LandFailed, Refused:
 			return false
 		}
@@ -118,7 +121,7 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		Discard(b) catch {
+		Discard(b.Dir) catch {
 		case LandFailed:
 			return false
 		}
@@ -135,7 +138,7 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		let first = Merge("u-a", h0, t0.Put("c/same.txt", "first \(text)"), []string{"c"}) catch {
+		let first = Integrate(Origin()+".batch/law-a", h0, "u-a", FromTree{From: h0, Tree: t0.Put("c/same.txt", "first \(text)")}, []string{"c"}) catch {
 		case LandFailed, Refused:
 			return false
 		}
@@ -144,7 +147,7 @@ type Lander {
 			return false
 		}
 		let mut conflict = "merged"
-		let _ = Merge("u-b", h0, t0.Put("c/same.txt", "second \(text)"), []string{"c"}) catch {
+		let _ = Integrate(Origin()+".batch/law-b", first.Head, "u-b", FromTree{From: h0, Tree: t0.Put("c/same.txt", "second \(text)")}, []string{"c"}) catch {
 		case Refused as e:
 			conflict = refusalName(e.Why)
 			first
@@ -152,7 +155,7 @@ type Lander {
 			return false
 		}
 		let mut outside = "merged"
-		let _ = Merge("u-c", first.Head, t0.Put("d/out.txt", "x"), []string{"c"}) catch {
+		let _ = Integrate(Origin()+".batch/law-c", first.Head, "u-c", FromTree{From: first.Head, Tree: t0.Put("d/out.txt", "x")}, []string{"c"}) catch {
 		case Refused as e:
 			outside = refusalName(e.Why)
 			first
@@ -164,6 +167,53 @@ type Lander {
 			return false
 		}
 		conflict == "conflict" && outside == "outside" && head == first.Head
+	},
+
+	// ADroppedTipLeavesTheRest: in one batch, a second tip that conflicts with the first is refused; a tip integrated onto the first's head drops a tip integrated after it; the base forwarded to the batch holds the first and the last tip, never the dropped one.
+	law ADroppedTipLeavesTheRest(k int) {
+		let h0 = Head() catch {
+		case LandFailed:
+			return false
+		}
+		let t0 = Tree(h0) catch {
+		case LandFailed:
+			return false
+		}
+		let dir = Origin() + ".batch/law-drop"
+		let n = posMod(k, 4)
+		let a = Integrate(dir, h0, "u-a", FromTree{From: h0, Tree: t0.Put("a/f.txt", "a \(n)")}, []string{"a"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		let mut clash = "merged"
+		let _ = Integrate(dir, a.Head, "u-x", FromTree{From: h0, Tree: t0.Put("a/f.txt", "x \(n)")}, []string{"a"}) catch {
+		case Refused as e:
+			clash = refusalName(e.Why)
+			a
+		case LandFailed:
+			return false
+		}
+		let b = Integrate(dir, a.Head, "u-b", FromTree{From: h0, Tree: t0.Put("b/f.txt", "b")}, []string{"b"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		let c = Integrate(dir, a.Head, "u-c", FromTree{From: h0, Tree: t0.Put("c/f.txt", "c \(n)")}, []string{"c"}) catch {
+		case LandFailed, Refused:
+			return false
+		}
+		Forward(Batch{Base: h0, Head: c.Head, Dir: dir, Touched: c.Touched}) catch {
+		case LandFailed, NotForward:
+			return false
+		}
+		let landed = Tree(c.Head) catch {
+		case LandFailed:
+			return false
+		}
+		let head = Head() catch {
+		case LandFailed:
+			return false
+		}
+		clash == "conflict" && b.Base == a.Head && c.Base == a.Head && head == c.Head && landed.Get("a/f.txt") == option.Some[string]{Value: "a \(n)"} && landed.Get("c/f.txt") == option.Some[string]{Value: "c \(n)"} && !has(landed, "b/f.txt")
 	},
 }
 
@@ -371,22 +421,27 @@ func Tree(l MemoryLander, head string) Map[string, string] fails LandFailed {
 	}
 }
 
-func Merge(l MemoryLander, unit string, from string, tree Map[string, string], writes []string) Batch fails LandFailed | Refused {
-	let base = l.head.Get()
-	let c = ChangeOf(try l.Tree(from), try l.Tree(base), tree, writes)
+func Integrate(l MemoryLander, dir string, onto string, unit string, change Source, writes []string) Batch fails LandFailed | Refused {
+	let tree = match change {
+	case FromTree as t:
+		t
+	case FromLane as lane:
+		return LandFailed{Reason: "a memory lander takes trees, not the lane at \(lane.Dir)"}
+	}
+	let ontoTree = try l.Tree(onto)
+	let c = ChangeOf(try l.Tree(tree.From), ontoTree, tree.Tree, writes)
 	match Refusal(c) {
 	case option.Some[memory.LandRefusal] as r:
 		return Refused{Why: r.Value}
 	case option.None:
 	}
-	let merged = Applied(try l.Tree(base), tree, c.Touched)
-	let head = "m-" + unitrun.Digest(base+"\n"+digest(merged))
+	let merged = Applied(ontoTree, tree.Tree, c.Touched)
+	let head = "m-" + unitrun.Digest(onto+"\n"+unit+"\n"+digest(merged))
 	l.commits.Update(func(m Map[string, Map[string, string]]) Map[string, Map[string, string]] { m.Put(head, merged) })
-	let dir = l.origin + ".batch/" + unit
 	with context { fs.Files: l.mem, fs.Writes: l.mem } {
 		try WriteTree(dir, merged)
 	}
-	Batch{Unit: unit, Base: base, Head: head, Dir: dir, Touched: c.Touched}
+	Batch{Base: onto, Head: head, Dir: dir, Touched: c.Touched}
 }
 
 func Forward(l MemoryLander, b Batch) fails LandFailed | NotForward {
@@ -401,11 +456,11 @@ func Forward(l MemoryLander, b Batch) fails LandFailed | NotForward {
 	}
 }
 
-func Discard(l MemoryLander, b Batch) fails LandFailed {
+func Discard(l MemoryLander, dir string) fails LandFailed {
 	with context { fs.Files: l.mem, fs.Writes: l.mem } {
-		fs.RemoveAll(b.Dir) catch {
+		fs.RemoveAll(dir) catch {
 		case fs.Denied, fs.Failed:
-			return LandFailed{Reason: "cannot remove \(b.Dir)"}
+			return LandFailed{Reason: "cannot remove \(dir)"}
 		}
 	}
 }

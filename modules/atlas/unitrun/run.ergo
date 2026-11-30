@@ -272,7 +272,8 @@ func perform(b Brief, run string, briefPath string, ws Workspace, hands Hands, s
 	case DoTurn as t:
 		let dir = workspaceOf(steps)
 		let script = if t.Script == "" { "" } else { Beside(briefPath, t.Script) }
-		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: t.Prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left})
+		let prompt = if t.Role == "verifier" { "\(t.Prompt)\n\nThe implementor's change, in its workspace \(dir), against its origin:\n\(try changeOf(ws, dir))" } else { t.Prompt }
+		let done = try hands.Turn(TurnAsk{Role: t.Role, Unit: b.Unit, Family: t.Family, Model: t.Model, Script: script, Round: t.Round, Prompt: prompt, Workspace: dir, Session: "\(run)-\(t.Role)", Left: t.Left})
 		let head = ws.Head(dir) catch {
 		case WorkspaceFailed as f:
 			return UnitFailed{Reason: f.Reason}
@@ -399,8 +400,8 @@ func StepLine(s memory.UnitStep) string {
 	match s {
 	case memory.UnitAsked as a:
 		"asked: unit \(a.Unit)"
-	case memory.UnitWorkspaceMade:
-		"workspace made at its origin's head"
+	case memory.UnitWorkspaceMade as m:
+		"workspace \(m.Path) made at its origin's head"
 	case memory.UnitTurnDone as t:
 		let on = if t.Model == "" { t.Family } else { "\(t.Family) \(t.Model)" }
 		let stop = if t.Bounded { ", stopped at the spend bound" } else { "" }
@@ -449,6 +450,7 @@ func lawRepo(mem fstest.Memory, fixRound int, verdict int, rounds int, bound int
 }
 
 type lawRun {
+	told   string,
 	state  RunState,
 	steps  []memory.UnitStep,
 	copies int,
@@ -456,10 +458,13 @@ type lawRun {
 	checks int,
 }
 
-func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], nets LiveNets) Hands {
+func countedHands(mem fstest.Memory, turns sync.Ref[int], checks sync.Ref[int], told sync.Ref[string], nets LiveNets) Hands {
 	Hands{
 		Turn: func(a TurnAsk) TurnDone fails UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 			turns.Update(func(n int) int { n + 1 })
+			if a.Role == "verifier" {
+				told.Set(a.Prompt)
+			}
 			try TurnOn(nets, a)
 		},
 		Check: func(c CheckBrief, dir string) CheckExit needs exec.Runner {
@@ -489,7 +494,8 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	let ws = MemoryWorkspacesOn(mem, "/repo", "/work")
 	let turns = sync.NewRef(0)
 	let checks = sync.NewRef(0)
-	let hands = countedHands(mem, turns, checks, try goLawNets())
+	let told = sync.NewRef("")
+	let hands = countedHands(mem, turns, checks, told, try goLawNets())
 	let mut state RunState = RunStopped{Run: "", Next: ""}
 	with context {
 		fs.Files:         mem,
@@ -540,7 +546,7 @@ func lawDrive(fixRound int, verdict int, rounds int, stops []int, holdAt bool, b
 	case memory.StoreFailed as f:
 		return UnitFailed{Reason: f.Reason}
 	}
-	lawRun{state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get()}
+	lawRun{told: told.Get(), state: state, steps: steps, copies: Copies(ws), turns: turns.Get(), checks: checks.Get()}
 }
 
 // AnAskRunsNoTurn: asking for a unit run, fresh or after any seeded steps of it, records at most the ask (only when the run has none), runs no thread turn and no check, and says the run ended exactly when it did.
@@ -559,7 +565,7 @@ law AnAskRunsNoTurn(seed int) {
 	case UnitFailed:
 		return false
 	}
-	let hands = countedHands(mem, turns, checks, nets)
+	let hands = countedHands(mem, turns, checks, sync.NewRef(""), nets)
 	with context {
 		fs.Files:         mem,
 		fs.Writes:        mem,
@@ -702,4 +708,76 @@ law ASpendBoundHoldsAcrossRestarts(seed int) {
 		false
 	}
 	outcomeOk && resumed.state == whole.state && resumed.steps == whole.steps && resumed.turns == whole.turns
+}
+
+// changeOf is what the workspace at dir changes: a lane's commits and edits against its origin's head (git diff, and the files git does not track yet), or a copy's files against its origin.
+func changeOf(ws Workspace, dir string) string fails UnitFailed needs fs.Files | exec.Runner {
+	let isGit = fs.Files.Stat(dir + "/.git") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		let text = ChangeText(ws.Origin(), dir) catch {
+		case WorkspaceFailed as f:
+			return UnitFailed{Reason: f.Reason}
+		}
+		return if text == "" { "(no change)" } else { text }
+	}
+	let _ = isGit
+	let at = exec.Runner.Run(exec.New("git", []string{"-C", ws.Origin(), "rev-parse", "HEAD"})) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return UnitFailed{Reason: "git rev-parse cannot run in \(ws.Origin())"}
+	}
+	let diff = exec.Runner.Run(exec.New("git", []string{"-C", dir, "diff", strings.TrimSpace(at.Stdout)})) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return UnitFailed{Reason: "git diff cannot run in \(dir)"}
+	}
+	let added = exec.Runner.Run(exec.New("git", []string{"-C", dir, "ls-files", "--others", "--exclude-standard"})) catch {
+	case exec.NotFound, exec.Denied, exec.Failed:
+		return UnitFailed{Reason: "git ls-files cannot run in \(dir)"}
+	}
+	let untracked = strings.TrimSpace(added.Stdout)
+	diff.Stdout + (if untracked == "" { "" } else { "new files git does not track yet:\n\(untracked)\n" })
+}
+
+// AVerifierIsToldTheChange: the verifier of a run is told the implementor's change (its workspace's path, and each changed line against the origin), so it judges what was done, not a file it takes for unchanged.
+law AVerifierIsToldTheChange(seed int) {
+	let fix = 1 + ((seed%2)+2)%2
+	let r = lawDrive(fix, 1, 2, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	strings.Contains(r.told, "/work/greet") && strings.Contains(r.told, "--- src/greet.txt\n-hello\n+hello, world\n")
+}
+
+// StepLines are a run's steps as lines, its hand-back saying where a ready change is: the workspace it was made in (read it there, or diff it against the origin at the head it was made at).
+func StepLines(steps []memory.UnitStep) []string {
+	let mut where = ""
+	let mut out = []string{}
+	for _, s in steps {
+		match s {
+		case memory.UnitWorkspaceMade as m:
+			where = m.Path
+		case memory.UnitHandedBack as h:
+			match h.Outcome {
+			case memory.UnitReady:
+				if where != "" {
+					out = out.Append("\(StepLine(s)); the change is in \(where)")
+					continue
+				}
+			case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+			}
+		case memory.UnitAsked, memory.UnitTurnDone, memory.UnitCheckExited:
+		}
+		out = out.Append(StepLine(s))
+	}
+	out
+}
+
+// AReadyRunSaysWhereItsChangeIs: a run that hands back ready says, in its last line, the workspace that holds its change, so the asker can read and diff it.
+law AReadyRunSaysWhereItsChangeIs(seed int) {
+	let fix = 1 + ((seed%2)+2)%2
+	let r = lawDrive(fix, 1, 2, []int{1000}, false, 0) catch {
+	case UnitFailed:
+		return false
+	}
+	let lines = StepLines(r.steps)
+	lines.Len() > 0 && strings.HasSuffix(lines[lines.Len()-1], "passed; the change is in /work/greet")
 }

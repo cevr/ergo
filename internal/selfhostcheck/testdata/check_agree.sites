@@ -1462,11 +1462,13 @@ case program models/free
 case program models/gatebudget
 case program models/host
 case program models/infra
+case program models/mailbox
 case program models/region
 case program models/registry
 case program models/replica
 case program models/runner
 case program models/sched
+case program models/scopes
 case program models/supervise
 case program models/uiboundary
 case program models/uiloop

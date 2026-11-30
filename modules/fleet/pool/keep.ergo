@@ -1,0 +1,99 @@
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/memory
+import github.com/cevr/ergo/modules/objstore/objstore
+import rand
+import sync
+import task
+import time
+
+// Reporter is a node's load record path: from its first record, every
+// period it reads what the node served (served: the requests answered
+// and the cells held) and, when that count changed since its last write,
+// writes the record once (Report). An idle node writes nothing. It ends
+// only when the store fails.
+func Reporter(store objstore.Store, node owner.Name, inc int, first Loaded, every duration, served func() (int, int) needs time.Scheduler) fails objstore.Unavailable needs time.Clock | time.Scheduler {
+	let mut last = first
+	let mut reported = 0
+	for {
+		time.Scheduler.Sleep(every)
+		let (count, cells) = served()
+		if count != reported {
+			last = try Report(store, node, Load{Inc: inc, Served: count, Cells: cells, At: nowMs()}, last)
+			reported = count
+		}
+	}
+}
+
+// Keep runs a pool node's two background paths, each its own task: the
+// lease's renewal (route.Renewer: one compare-and-swap of the lease every
+// third of its time to live, behind no write) and the load record
+// (Reporter). However long a load write takes (its store's lock, its
+// sync), it never delays a renewal: LoadNeverDelaysTheLease. Keep ends
+// when the renewal fails (LeaseExpired: the node fences itself), and
+// stops the reporter first.
+func Keep(n route.Node, store objstore.Store, first Loaded, every duration, served own func() (int, int) needs time.Scheduler) fails owner.LeaseExpired | objstore.Unavailable needs owner.Ownership | time.Clock | time.Scheduler {
+	let h = route.Now(n).H
+	// A local, not the parameter: the lowering of a task block that
+	// captures an operation-type parameter fails Go's build today
+	// (FLEET-POOL r3 follow-up).
+	let load = store
+	let reporter = task.Go() {
+		try Reporter(load, h.Name, h.Inc, first, every, served)
+		true
+	}
+	route.Renewer(n) catch {
+	case owner.LeaseExpired as e:
+		reporter.Stop()
+		return e
+	case objstore.Unavailable as u:
+		reporter.Stop()
+		return u
+	}
+}
+
+// LoadNeverDelaysTheLease: a node whose bucket answers keeps its lease
+// however long its load path takes. On a time.Manual, Keep runs a node
+// (time to live 3 s) whose load path takes 1 to 20 ticks of a twelfth of
+// the time to live each time it runs (drawn from the seed: up to 5/3 of
+// the time to live, past the lease's deadline), and after every tick of
+// 240 the lease is live. A load write on the renewal's path (the round-2
+// node: renew, then report, in one loop) lets the lease run out here.
+law LoadNeverDelaysTheLease(seed int) { try keepsLease(seed) }
+
+func keepsLease(seed int) bool fails owner.StillLeased | objstore.Unavailable {
+	let m = time.NewManual(0)
+	let store = memory.New()
+	with context { owner.Ownership: bucket.New(store), time.Clock: m, time.Scheduler: m } {
+		let name = owner.ParseName("a") catch {
+		case Unsatisfied:
+			return false
+		}
+		let c = owner.Config{TTL: 3s, Skew: 1s}
+		let h = try owner.Start(name, c)
+		let n = route.NewNode(h, route.NewRouter([]owner.Cell{}))
+		let tick = duration(int64(c.TTL) / 12)
+		let r = rand.Seeded(uint64(seed))
+		let first = try Report(store, name, Started(h.Inc, nowMs()), NoLoad)
+		let count = sync.NewRef[int](0)
+		let slow = func() (int, int) needs time.Scheduler {
+			time.Scheduler.Sleep(duration(int64(tick) * int64(1+r.IntN(20))))
+			count.Update(func(x int) int { x + 1 })
+			(count.Get(), 0)
+		}
+		let kept = task.Go() {
+			Keep(n, store, first, tick, slow) catch {
+			case owner.LeaseExpired, objstore.Unavailable:
+			}
+			true
+		}
+		let mut ok = true
+		for _ in 0..240 {
+			m.Advance(tick)
+			ok = ok && time.Clock.Now().Milliseconds() < route.Now(n).H.Lease.Lease.Until
+		}
+		kept.Stop()
+		ok
+	}
+}
