@@ -1472,10 +1472,10 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // and their range), the exit report of runtime/v1's failure records, the
 // Go IR's memo tables of a pure function (the address of an element of a
 // global table and its Ready cell). Another text needs the orchestrator's
-// ruling.
+// ruling. Today seeds 1, 2 and 3 all stop first at the memo table of
+// yes(bool) in run, before their []string and the exit report.
 var hostWaits = []string{
-	"lower type slice of string", // []string: os.Process.Args, fs.Files.ReadDir and their range
-	"address of index",           // a memo table: (&ergo__tabyesK[k]).Ready() for the pure yes(bool)
+	"address of index", // a memo table: (&ergo__tabyesK[k]).Ready() for the pure yes(bool)
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and
