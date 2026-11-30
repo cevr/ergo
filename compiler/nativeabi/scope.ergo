@@ -26,8 +26,9 @@
 // worker, at the same time as its parent and its siblings. Before
 // ergo_task_go publishes a task, the lowering marks shared
 // (ERGO_RC_FLAG_SHARED: atomic counts) every cell the task's env reaches:
-// its captures, a context's boxes included; and before a task's exit
-// publishes its value, the cells the value reaches. The walk stops at a
+// its captures, a context's boxes included (nativelower share.ergo). A
+// task's value needs none: its joiner reads it after the task ended, so
+// it moves, never counted by two fibers at once. The walk stops at a
 // cell already shared; a value with no pointers needs none; a cell no
 // other fiber reaches stays non-atomic. It is the rule actor.ergo states
 // for a message ("Ownership at the boundary"), for the same reason: a
@@ -36,7 +37,9 @@
 // scope corpus on many workers, 2026-11-30). A runtime built with
 // ERGO_RC_CHECK (nativert's ASan twins) traps on the first dup or drop of
 // a cell not shared from a fiber other than the one that allocated it,
-// naming the cell (compiler/nativert heap_test.c, test-heap-check).
+// naming the cell, unless that fiber has ended (a task's result, read by
+// its joiner, is a move: compiler/nativert ergo_rc.c, heap_test.c,
+// test-heap-check).
 //
 // Reductions. No call counts a reduction: the lowered caller's prologue
 // and loop back-edges count them (sched.ergo). A call that parks keeps the

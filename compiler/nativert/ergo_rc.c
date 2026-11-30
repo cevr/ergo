@@ -29,26 +29,51 @@ static const ErgoRCHeader *rc_hdr_const(const void *p) {
 
 #if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
 /* The checked build (-DERGO_RC_CHECK; the ASan twins): a cell that is not
-   shared is one fiber's. Each heap cell carries, in 16 bytes before its
-   header, the fiber that allocated it; a dup or drop of a cell that is
-   not shared, on another fiber, traps with a message naming the cell.
-   Fibers move between workers, so a cell another fiber touches is one
-   two workers may count at once: it must be shared before it crosses (a
-   capture, a task's result, a message), even when the crossing is a move
-   (a count of 1 is no proof of a move: a borrowed reference touches it
-   too). Outside a fiber (before or after ergo_sched_run, or a program with
-   no scheduler) nothing is checked; on macOS neither (no weak undefined
+   shared is one fiber's. Each heap cell carries, in 32 bytes before its
+   header, the fiber that owns it (its record, id and scheduler); a dup or
+   drop of a cell that is not shared, on another fiber, while its owner
+   has not ended, traps with a message naming the cell. Fibers move
+   between workers, so two fibers that both run may count it at once: it
+   must be shared before it crosses (a capture, a message). After its
+   owner ended, the cell moved (a task's result, read by its joiner after
+   the join): the fiber that touches it takes it. A count of 1 proves no
+   move (a borrowed reference touches it too); the owner's end does.
+   Outside a fiber (before or after ergo_sched_run, or a program with no
+   scheduler) nothing is checked, nor a cell allocated there; on macOS neither (no weak undefined
    symbols). Release builds have none of it. */
-extern void *ergo_fiber_current(void) __attribute__((weak));
+#include "fiber.h"
 
-enum { RC_PREFIX = 16u };
+#pragma weak ergo_fiber_current
 
-static void *rc_fiber(void) {
+enum { RC_PREFIX = 32u };
+
+typedef struct RcOwner {
+    _Atomic(ErgoFiber *) fiber;
+    uint64_t id;
+    ErgoSched *sched;
+    uint64_t pad;
+} RcOwner;
+
+static ErgoFiber *rc_fiber(void) {
     return ergo_fiber_current != NULL ? ergo_fiber_current() : NULL;
 }
 
-static _Atomic(void *) *rc_owner(ErgoRCHeader *hdr) {
-    return (_Atomic(void *) *)((uint8_t *)hdr - RC_PREFIX);
+static RcOwner *rc_owner(ErgoRCHeader *hdr) {
+    return (RcOwner *)((uint8_t *)hdr - RC_PREFIX);
+}
+
+static void rc_own(ErgoRCHeader *hdr, ErgoFiber *f) {
+    RcOwner *o = rc_owner(hdr);
+    o->id = f != NULL ? f->id : 0u;
+    o->sched = f != NULL ? f->sched : NULL;
+    atomic_store_explicit(&o->fiber, f, memory_order_relaxed);
+}
+
+/* The owner runs still: same scheduler run (its stacks are mapped), the
+   same fiber in its record (not a later one in the slot), not ended. */
+static bool rc_owner_runs(const RcOwner *o, ErgoFiber *owner, ErgoFiber *me) {
+    return o->sched == me->sched && owner->id == o->id &&
+           atomic_load_explicit(&owner->state, memory_order_acquire) != ERGO_FIBER_ENDED;
 }
 
 static void rc_hex(char *b, uint64_t v) {
@@ -59,9 +84,17 @@ static void rc_hex(char *b, uint64_t v) {
 }
 
 static void rc_check(ErgoRCHeader *hdr, const char *op) {
-    void *me = rc_fiber();
-    void *owner = atomic_load_explicit(rc_owner(hdr), memory_order_relaxed);
-    if (me == NULL || owner == NULL || owner == me) {
+    ErgoFiber *me = rc_fiber();
+    if (me == NULL) {
+        return;
+    }
+    RcOwner *o = rc_owner(hdr);
+    ErgoFiber *owner = atomic_load_explicit(&o->fiber, memory_order_relaxed);
+    if (owner == NULL || owner == me) {
+        return;
+    }
+    if (!rc_owner_runs(o, owner, me)) {
+        rc_own(hdr, me);
         return;
     }
     char m[160];
@@ -105,7 +138,7 @@ void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags) {
     }
     ErgoRCHeader *hdr = (ErgoRCHeader *)(base + RC_PREFIX);
 #if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
-    atomic_init(rc_owner(hdr), rc_fiber());
+    rc_own(hdr, rc_fiber());
 #endif
     __builtin_memset(hdr, 0, total);
     atomic_init(&hdr->rc, 1u);
