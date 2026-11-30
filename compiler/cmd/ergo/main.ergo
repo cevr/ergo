@@ -57,7 +57,7 @@ func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling need
 	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
 	let root = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
 	let store = match lawcache.Open(files, files, root, identity) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		lawcache.Memory(identity)

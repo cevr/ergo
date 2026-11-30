@@ -402,7 +402,7 @@ func loadLintWorkspace(
 	}
 	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 		match done.Get(driver.PackageDir(store, u)) {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			r
 		case option.None:
 			try readLintPackage(store, u, workDir, copiesOnly)

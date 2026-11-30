@@ -137,7 +137,7 @@ func fields(text string) option.Option[[]string] {
 		out = out.Append(text[start : start+n])
 		i = start + n
 	}
-	option.Some[[]string]{Value: out}
+	option.Some[[]string]{out}
 }
 
 func atoiOr(s string) int {
@@ -175,7 +175,7 @@ func findingAt(parts []string, at int) modcheck.Finding {
 
 func decodeFacts(text string) option.Option[fileFacts] {
 	let parts = match fields(text) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
@@ -187,7 +187,7 @@ func decodeFacts(text string) option.Option[fileFacts] {
 	if n < 0 || parts.Len() != 10+n {
 		return option.None
 	}
-	option.Some[fileFacts]{Value: fileFacts{Imports: parts[10:parts.Len()], Failed: parts[2] == "1", Fail: findingAt(parts, 3), Formatted: parts[1] == "1"}}
+	option.Some[fileFacts]{fileFacts{Imports: parts[10:parts.Len()], Failed: parts[2] == "1", Fail: findingAt(parts, 3), Formatted: parts[1] == "1"}}
 }
 
 func encodeFindings(schema string, xs []modcheck.Finding) string {
@@ -202,7 +202,7 @@ func encodeFindings(schema string, xs []modcheck.Finding) string {
 
 func decodeFindings(schema string, text string) option.Option[[]modcheck.Finding] {
 	let parts = match fields(text) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
@@ -218,7 +218,7 @@ func decodeFindings(schema string, text string) option.Option[[]modcheck.Finding
 	for k in 0..n {
 		out = out.Append(findingAt(parts, 2+6*k))
 	}
-	option.Some[[]modcheck.Finding]{Value: out}
+	option.Some[[]modcheck.Finding]{out}
 }
 
 // factsOf is the facts of text, whose parse is parsed, displayed as disp.
@@ -258,13 +258,13 @@ func sources(run CheckRun, paths []string, workDir string, counts mut CheckCount
 	let mut out = []src{}
 	for i, p in paths {
 		let stored = match storedOf(run, fileKey(run.Tool, digests[i])) {
-		case option.Some{Value: text}:
+		case option.Some{text}:
 			decodeFacts(text)
 		case option.None:
 			option.None
 		}
 		match stored {
-		case option.Some{Value: f}:
+		case option.Some{f}:
 			let mut fixed = f
 			if fixed.Failed {
 				fixed.Fail.File = modcheck.DisplayPath(workDir, p)
@@ -283,12 +283,12 @@ func sources(run CheckRun, paths []string, workDir string, counts mut CheckCount
 // needs it.
 func treeOf(srcs mut []src, i int, counts mut CheckCounts) syntax.Parsed {
 	match (*srcs)[i].Tree {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		(*counts).Parsed = (*counts).Parsed + 1
 		let t = syntax.Parse((*srcs)[i].Text)
-		(*srcs)[i].Tree = option.Some[syntax.Parsed]{Value: t}
+		(*srcs)[i].Tree = option.Some[syntax.Parsed]{t}
 		t
 	}
 }
@@ -313,7 +313,7 @@ func unformatted(run CheckRun, s src) bool { run.Select.Format && s.Known && !s.
 // parsedOf is s's tree, or its parse when the run did not keep one.
 func parsedOf(s src) syntax.Parsed {
 	match s.Tree {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		syntax.Parse(s.Text)
@@ -327,7 +327,7 @@ func parsedOf(s src) syntax.Parsed {
 func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs.Writes {
 	let disp = modcheck.DisplayPath(workDir, s.Path)
 	if !run.Write {
-		return fileDone{S: s, Parsed: 0, Rewrote: false, Left: option.Some[Remaining]{Value: Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted (CI is set, so ergo check reports instead of rewriting)"}}}
+		return fileDone{S: s, Parsed: 0, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted (CI is set, so ergo check reports instead of rewriting)"}}}
 	}
 	let had = match s.Tree {
 	case option.Some:
@@ -336,7 +336,7 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 		1
 	}
 	let tree = parsedOf(s)
-	let kept = src{..s, Tree: option.Some[syntax.Parsed]{Value: tree}}
+	let kept = src{..s, Tree: option.Some[syntax.Parsed]{tree}}
 	let out = format.PrintParsed(tree, s.Text, 0) catch {
 	case format.SyntaxFailure, format.OutputLimit:
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.None}
@@ -346,17 +346,17 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 		""
 	}
 	if report.Revision(now) != s.Digest {
-		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Value: Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
+		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
 	}
 	fs.Writes.WriteFile(s.Path, out.Text) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Value: Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted, and the file cannot be written"}}}
+		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted, and the file cannot be written"}}}
 	}
 	let newTree = syntax.Parse(out.Text)
 	let digest = report.Revision(out.Text)
 	let f = factsOf(newTree, out.Text, disp)
 	lawcache.Keep(run.Store, fileKey(run.Tool, digest), encodeFacts(f))
-	fileDone{S: src{Path: s.Path, Text: out.Text, Digest: digest, Facts: f, Known: true, Tree: option.Some[syntax.Parsed]{Value: newTree}}, Parsed: had + 1, Rewrote: true, Left: option.None}
+	fileDone{S: src{Path: s.Path, Text: out.Text, Digest: digest, Facts: f, Known: true, Tree: option.Some[syntax.Parsed]{newTree}}, Parsed: had + 1, Rewrote: true, Left: option.None}
 }
 
 // prepareGroup is one worker's share of prepare: each file of g parsed
@@ -374,7 +374,7 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		if !s.Known || g.Lint >= 0 || (run.Write && unformatted(run, s)) {
 			let tree = syntax.Parse(s.Text)
 			parsed = 1
-			cur.Tree = option.Some[syntax.Parsed]{Value: tree}
+			cur.Tree = option.Some[syntax.Parsed]{tree}
 			if !s.Known {
 				cur.Facts = factsOf(tree, s.Text, modcheck.DisplayPath(workDir, s.Path))
 				cur.Known = true
@@ -389,7 +389,7 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		}
 	}
 	let read = if g.Lint >= 0 {
-		option.Some[lintPackageRead]{Value: lintPackageOf(lintStore, uint32(g.Lint), workDir, copiesOnly, slices.Transform(files, func(d fileDone) string { d.S.Text }), slices.Transform(files, func(d fileDone) syntax.Parsed { parsedOf(d.S) }))}
+		option.Some[lintPackageRead]{lintPackageOf(lintStore, uint32(g.Lint), workDir, copiesOnly, slices.Transform(files, func(d fileDone) string { d.S.Text }), slices.Transform(files, func(d fileDone) syntax.Parsed { parsedOf(d.S) }))}
 	} else {
 		option.None
 	}
@@ -424,13 +424,13 @@ func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool
 				(*counts).Rewritten = (*counts).Rewritten + 1
 			}
 			match d.Left {
-			case option.Some{Value: l}:
+			case option.Some{l}:
 				*left = (*left).Append(l)
 			case option.None:
 			}
 		}
 		match r.Lint {
-		case option.Some{Value: lr}:
+		case option.Some{lr}:
 			*done = (*done).Put(driver.PackageDir(lintStore, uint32(g.Lint)), lr)
 		case option.None:
 		}
@@ -570,13 +570,13 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 		keyOf[int(uid)] = key
 		keys = keys.Append(key)
 		let stored = match storedOf(run, key) {
-		case option.Some{Value: text}:
+		case option.Some{text}:
 			decodeFindings(CheckSchema, text)
 		case option.None:
 			option.None
 		}
 		match stored {
-		case option.Some{Value: got}:
+		case option.Some{got}:
 			results = results.Append(got)
 			miss = miss.Append(false)
 			(*counts).Hits = (*counts).Hits + 1
@@ -676,7 +676,7 @@ func encodeLint(r lintRun) string {
 
 func decodeLint(text string) option.Option[lintRun] {
 	let parts = match fields(text) {
-	case option.Some{Value: v}:
+	case option.Some{v}:
 		v
 	case option.None:
 		return option.None
@@ -693,7 +693,7 @@ func decodeLint(text string) option.Option[lintRun] {
 		let at = 3 + 5*k
 		lines = lines.Append(Remaining{File: parts[at], Line: atoiOr(parts[at+1]), Column: atoiOr(parts[at+2]), Code: parts[at+3], Text: parts[at+4]})
 	}
-	option.Some[lintRun]{Value: lintRun{Lines: lines, Passed: parts[1] == "1"}}
+	option.Some[lintRun]{lintRun{Lines: lines, Passed: parts[1] == "1"}}
 }
 
 // readOr is the text of path, or a marker that says it could not be read.
@@ -714,7 +714,7 @@ func readOr(path string) string needs fs.Files {
 func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []src, workDir string, paths []string, glossaries Map[string, string], std string, counts mut CheckCounts) string needs fs.Files {
 	let mut parts = []string{LintSchema, run.Tool, workDir, strings.Join(paths, "\x00"), std}
 	let cfgDir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		filepath.Clean(workDir)
@@ -764,7 +764,7 @@ func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []sr
 // lintStoredOf is the lint run stored under key, if any.
 func lintStoredOf(run CheckRun, key string) option.Option[lintRun] {
 	match storedOf(run, key) {
-	case option.Some{Value: text}:
+	case option.Some{text}:
 		decodeLint(text)
 	case option.None:
 		option.None
@@ -856,7 +856,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		let now = if rewritten.Len() > 0 { lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts) } else { key }
 		let again = if now != key { lintStoredOf(run, now) } else { stored }
 		let lr = match again {
-		case option.Some{Value: r}:
+		case option.Some{r}:
 			counts.Hits = counts.Hits + 1
 			r
 		case option.None:
