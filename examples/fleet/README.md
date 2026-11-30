@@ -64,7 +64,7 @@ The case `remote-call-framed` runs the same steps, with the same output, over th
 
 `testdata/gate.sh` holds the type rule: a caller whose row leaves out the two failures does not check (`sh examples/fleet/testdata/gate.sh ERGO` from the repository's root).
 
-All five cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
+All six cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 
 ## Cost
 
