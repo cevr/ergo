@@ -250,6 +250,14 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		// A string's concatenation: both operands are read, the result is a
 		// new block.
 		try readInto(rb, p, f, i, x.Dst, []int{x.A, x.B}, true)
+	case nativeobj.SliceOp as x:
+		// A string's part: the source is read, the result is a block of its
+		// own (a string's data word is its block's payload). A slice's part
+		// would share its source's block: not planned.
+		if p.Types[f.Slots[x.Dst]].Kind != nativeobj.KString {
+			return Refuse("rc", "SliceOp", "a part of a slice of references is not planned yet")
+		}
+		try readInto(rb, p, f, i, x.Dst, []int{x.Src}, true)
 	case nativeobj.Append as x:
 		// The slice's reference moves to the result (the target appends in
 		// place when its block is unique and has room, else copies and drops
@@ -618,8 +626,10 @@ law PlanRCPlansAnAddressOfAPlainSlot(k int) {
 
 // rcView is f as compiler/perceus plans it: a pinned slot is typed as an
 // integer, which it does not follow, and any op that names one but
-// AddrOf, a Zero of it (the target drops what it held first) and a
-// FieldGet from it (the target dups what it reads) is refused.
+// AddrOf, a Zero of it (the target drops what it held first), a FieldGet
+// from it (the target dups what it reads) and a RecordLit into it of
+// slots that are not pinned (the target drops what it held first; the
+// values move into its memory, as a FieldSet's) is refused.
 func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) nativeobj.Func fails NotLowered {
 	if pinned.Len() == 0 {
 		return f
@@ -641,6 +651,14 @@ func rcView(p nativeobj.Package, f nativeobj.Func, pinned Map[int, bool]) native
 			continue
 		case nativeobj.FieldGet as x:
 			if pinned.Get(x.Dst) == option.None {
+				continue
+			}
+		case nativeobj.RecordLit as x:
+			let mut vals = false
+			for v in x.Vals {
+				vals = vals || pinned.Get(v) != option.None
+			}
+			if !vals {
 				continue
 			}
 		case _:
@@ -797,9 +815,9 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 					rb.addrOf = rb.addrOf.Put(x.Dst, x.Of)
 				}
 			case _:
-			if usesRC(p, f, op) {
-				try rcOpFor(&rb, p, f, i, op)
-			}
+				if usesRC(p, f, op) {
+					try rcOpFor(&rb, p, f, i, op)
+				}
 			}
 		}
 	}

@@ -1100,6 +1100,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.RecordLit as x:
 		let t = c.f.Slots[x.Dst]
+		if slices.Contains(c.pinned, x.Dst) {
+			// Frame memory owns what it holds (as for Zero): the references
+			// it held go before the values move in.
+			try dropSlot(a, o, c.p, c.f, c.fr, x.Dst)
+		}
 		// One parallel copy of every field's words: a word of Dst may share
 		// a register with a word of a later field.
 		let mut ws = []wordCopy{}
@@ -1385,12 +1390,42 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		let d = dstOr(c.fr, x.Dst, 0, rax)
 		objfmt.LeaRipSym(a, d, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
 		storeWord(a, c.fr, x.Dst, 0, d)
+	case nativeobj.SliceOp as x:
+		try emitStrSub(a, o, *c, x)
 	case nativeobj.Trap as x:
 		writeConst(a, o, 2, "panic: "+x.Why+"\n")
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, TrapExitSym))
 	case _:
 		return nativeplan.Refuse("lower", nativeplan.OpName(op), "op not lowered yet")
 	}
+}
+
+// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert
+// ergo_str_sub): Go's bounds defect, else the part in a block of its own.
+let StrSubSym = "ergo_str_sub"
+
+// emitStrSub lowers a string's SliceOp as the runtime's StrSubSym: the
+// source's two words, then the bounds (an absent low bound is 0, an absent
+// high one the length), the part back in rax:rdx.
+func emitStrSub(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.SliceOp) fails nativeplan.NotLowered {
+	if slotKind(c, x.Dst) != nativeobj.KString {
+		return nativeplan.Refuse("lower", "SliceOp", "a part of a slice is not lowered yet")
+	}
+	loadWord(a, c.fr, x.Src, 0, objfmt.X64Rdi)
+	loadWord(a, c.fr, x.Src, 1, objfmt.X64Rsi)
+	if x.Lo >= 0 {
+		loadWord(a, c.fr, x.Lo, 0, rdx)
+	} else {
+		objfmt.MovImm64(a, rdx, uint64(0))
+	}
+	if x.Hi >= 0 {
+		loadWord(a, c.fr, x.Hi, 0, rcx)
+	} else {
+		objfmt.MovRR(a, rcx, objfmt.X64Rsi)
+	}
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, StrSubSym))
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	storeWord(a, c.fr, x.Dst, 1, rdx)
 }
 
 func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {

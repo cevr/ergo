@@ -2,6 +2,7 @@ import compiler/native
 import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
+import slices
 
 // The stack-address rule. A function's frame holds its slots; AddrOf
 // takes the address of one (a local, a record literal's temp: "&x",
@@ -16,8 +17,9 @@ import compiler/nativeplan
 // outlive its frame, naming the construct.
 //
 // The rule is over-approximate: a slot's addresses are the union over
-// every definition, a pointer taken from more than one slot may reach any
-// of the frame's addressed slots, and a value loaded through a caller's
+// every definition (the frame's slots it may point to, or any of the
+// frame's addressed slots once an address's slot is not known: a task's
+// captures, a call's result), and a value loaded through a caller's
 // pointer may hold any of the caller's addresses. Ergo's own rules make
 // the refusal unreachable from checked source today: a function literal
 // does not capture the capabilities of its context (its row is its own,
@@ -77,11 +79,14 @@ func holdsAddr(p nativeobj.Package, t int) bool {
 }
 
 type escState {
-	p      nativeobj.Package,
-	f      nativeobj.Func,
-	sums   []escSum,
-	t      []uint64,
-	ptrOf  []int,
+	p    nativeobj.Package,
+	f    nativeobj.Func,
+	sums []escSum,
+	t    []uint64,
+	// to are the frame's slots a slot may hold the address of (with
+	// frameBit in t); toAll says it may hold any addressed slot's.
+	to     [][]int,
+	toAll  []bool,
 	addr   []bool,
 	rets   uint64,
 	leaks  uint64,
@@ -105,28 +110,18 @@ func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, stri
 		return nativeplan.Refuse("escape", "parameters", "\(f.Name) has more than 62 parameters")
 	}
 	let n = f.Slots.Len()
-	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, ptrOf: []int{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}
-	let mut defs = []int{}
+	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, to: [][]int{}, toAll: []bool{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}
 	for s in 0..n {
 		st.t = st.t.Append(if s < f.Params.Len() && holdsAddr(p, f.Slots[s]) { paramBit(s) } else { uint64(0) })
-		st.ptrOf = st.ptrOf.Append(-1)
+		st.to = st.to.Append([]int{})
+		st.toAll = st.toAll.Append(false)
 		st.addr = st.addr.Append(false)
-		defs = defs.Append(0)
 	}
 	for op in f.Ops {
-		for d in nativeobj.OpDefs(op) {
-			defs[d] = defs[d] + 1
-		}
 		match op {
 		case nativeobj.AddrOf as x:
 			st.addr[x.Of] = true
-			st.ptrOf[x.Dst] = x.Of
 		case _:
-		}
-	}
-	for s in 0..n {
-		if defs[s] != 1 {
-			st.ptrOf[s] = -1
 		}
 	}
 	for {
@@ -152,24 +147,52 @@ func gain(st mut escState, s int, bits uint64) {
 	}
 }
 
-// framed is what a slot of the frame may hold, through an address of the
-// frame that names no one slot: any addressed slot's.
-func framed(st escState) uint64 {
-	let mut m = uint64(0)
-	for s, a in st.addr {
-		if a {
-			m = m | st.t[s]
+// gainTo adds the frame's slots slots (all: any addressed slot) to what s
+// may point to.
+func gainTo(st mut escState, s int, slots []int, all bool) {
+	if !holdsAddr(st.p, st.f.Slots[s]) || st.toAll[s] {
+		return
+	}
+	if all {
+		st.toAll[s] = true
+		st.change = true
+		return
+	}
+	for x in slots {
+		if !slices.Contains(st.to[s], x) {
+			st.to[s] = st.to[s].Append(x)
+			st.change = true
 		}
 	}
-	m
 }
 
-// loaded is what a read through the pointer slot ptr may hold.
-func loaded(st escState, ptr int) uint64 {
-	let pt = st.t[ptr]
-	let at = st.ptrOf[ptr]
-	let own = if at >= 0 { st.t[at] } else if pt&frameBit != 0 { framed(st) } else { uint64(0) }
-	own | (pt & ^frameBit)
+// flow is a copy of what src holds into dst.
+func flow(st mut escState, dst int, src int) {
+	gain(st, dst, st.t[src])
+	gainTo(st, dst, st.to[src], st.toAll[src])
+}
+
+// targets are the frame's slots the pointer slot ptr may point to.
+func targets(st escState, ptr int) []int {
+	if !st.toAll[ptr] {
+		return st.to[ptr]
+	}
+	let mut out = []int{}
+	for s, a in st.addr {
+		if a {
+			out = out.Append(s)
+		}
+	}
+	out
+}
+
+// loadInto is a read through the pointer slot ptr into dst: what the
+// slots it points to hold, and a caller's addresses it holds.
+func loadInto(st mut escState, dst int, ptr int) {
+	for s in targets(*st, ptr) {
+		flow(st, dst, s)
+	}
+	gain(st, dst, st.t[ptr] & ^frameBit)
 }
 
 // keep records that bits leave the call: a frame address escapes (the
@@ -192,15 +215,8 @@ func stored(st mut escState, ptr int, val int, what string) {
 		return
 	}
 	let pt = st.t[ptr]
-	let at = st.ptrOf[ptr]
-	if at >= 0 {
-		gain(st, at, v)
-	} else if pt&frameBit != 0 {
-		for s, a in st.addr {
-			if a {
-				gain(st, s, v)
-			}
-		}
+	for s in targets(*st, ptr) {
+		flow(st, s, val)
 	}
 	if pt & ^frameBit != uint64(0) || pt == uint64(0) {
 		keep(st, v, what)
@@ -211,15 +227,16 @@ func escOp(st mut escState, op nativeobj.Op) {
 	match op {
 	case nativeobj.AddrOf as x:
 		gain(st, x.Dst, frameBit)
+		gainTo(st, x.Dst, []int{x.Of}, false)
 	case nativeobj.Convert as x:
-		gain(st, x.Dst, st.t[x.Src])
+		flow(st, x.Dst, x.Src)
 	case nativeobj.Load as x:
-		gain(st, x.Dst, loaded(*st, x.Ptr))
+		loadInto(st, x.Dst, x.Ptr)
 	case nativeobj.FieldGet as x:
 		if st.p.Types[st.f.Slots[x.Base]].Kind == nativeobj.KPtr {
-			gain(st, x.Dst, loaded(*st, x.Base))
+			loadInto(st, x.Dst, x.Base)
 		} else {
-			gain(st, x.Dst, st.t[x.Base])
+			flow(st, x.Dst, x.Base)
 		}
 	case nativeobj.Store as x:
 		stored(st, x.Ptr, x.Val, "a store through a pointer the frame does not own (Store)")
@@ -229,16 +246,16 @@ func escOp(st mut escState, op nativeobj.Op) {
 		stored(st, x.Ptr, x.Val, "a field store through a pointer the frame does not own (FieldSet)")
 	case nativeobj.RecordLit as x:
 		for v in x.Vals {
-			gain(st, x.Dst, st.t[v])
+			flow(st, x.Dst, v)
 		}
 	case nativeobj.MakeIface as x:
-		gain(st, x.Dst, st.t[x.Src])
+		flow(st, x.Dst, x.Src)
 	case nativeobj.IfaceData as x:
-		gain(st, x.Dst, st.t[x.Iface])
+		flow(st, x.Dst, x.Iface)
 	case nativeobj.MakeUnion as x:
-		gain(st, x.Dst, st.t[x.Src])
+		flow(st, x.Dst, x.Src)
 	case nativeobj.UnionData as x:
-		gain(st, x.Dst, st.t[x.Src])
+		flow(st, x.Dst, x.Src)
 	case nativeobj.SetGlobal as x:
 		keep(st, st.t[x.Src], "a global set to it (SetGlobal)")
 	case nativeobj.Append as x:
@@ -266,6 +283,7 @@ func escOp(st mut escState, op nativeobj.Op) {
 			// ABI, so it is held as an address of the frame itself.
 			for d in x.Dsts {
 				gain(st, d, frameBit)
+				gainTo(st, d, []int{}, true)
 			}
 			return
 		}
@@ -294,6 +312,9 @@ func escOp(st mut escState, op nativeobj.Op) {
 		}
 		for d in x.Dsts {
 			gain(st, d, out)
+			if out&frameBit != uint64(0) {
+				gainTo(st, d, []int{}, true)
+			}
 		}
 	case nativeobj.Return as x:
 		for v in x.Vals {
