@@ -723,6 +723,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.JumpIf as x:
 		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
 	case nativeobj.Call as x:
+		let ho = handOverArg(x.Target)
+		if ho >= 0 && ho < x.Args.Len() {
+			let mut want = []int{}
+			try emitShareArg(a, o, *c, x.Args[ho], &want)
+		}
 		if !emitFloatPrimitive(a, *c, x) {
 			try emitCall(a, o, *c, x)
 		}
@@ -1165,15 +1170,19 @@ func LowerPackage(p0 nativeobj.Package) objfmt.Object fails nativeplan.NotLowere
 // lowerWithObs is LowerPackage's object and the observability table of
 // its functions: a definition per function and its sites.
 func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
-	try lowerWithObsIn(p0, regPool)
+	let (o, obs, _) = try lowerWithObsIn(p0, regPool, nativeplan.Owning())
+	(o, obs)
 }
 
-func lowerWithObsIn(p0 nativeobj.Package, pool []uint8) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
+// lowerWithObsIn is lowerWithObs with the registers pool, a call of an
+// imported package's function in the modes imported (nativeplan
+// LendsOfWith); its third result is imported and p0's own modes.
+func lowerWithObsIn(p0 nativeobj.Package, pool []uint8, imported nativeplan.Lends) (objfmt.Object, debug.Obs, nativeplan.Lends) fails nativeplan.NotLowered {
 	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
-	let lends = nativeplan.LendsOf(p)
+	let lends = nativeplan.LendsOfWith(p, imported)
 	for f in p.Funcs {
 		let sites = try lowerFuncIn(&o, p, f, lends, pool)
 		let def = debug.AddDef(&obs, defOf(p, f))
@@ -1182,9 +1191,10 @@ func lowerWithObsIn(p0 nativeobj.Package, pool []uint8) (objfmt.Object, debug.Ob
 		}
 	}
 	try emitDefects(&o)
+	try emitShares(&o, p, try shareWants(p))
 	try emitBoxDrops(&o, p)
 	bindLocalCalls(&o)
-	(o, obs)
+	(o, obs, lends)
 }
 
 func bindLocalCalls(o mut objfmt.Object) {
@@ -1238,16 +1248,16 @@ func EntryOf(p nativeobj.Package) uint8 fails nativeplan.NotLowered {
 // in RDI): its int result is the exit status, its string result is written
 // to fd 1 through compiler/nativert's ergo_write and the status is 0.
 func Executable(p nativeobj.Package) []byte fails nativeplan.NotLowered {
-	try executableOf(p, []nativeobj.Package{p})
+	try executableOf(p, []nativeobj.Package{p}, nativeplan.Owning())
 }
 
-func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nativeplan.NotLowered {
-	try executableOfIn(p, all, regPool)
+func executableOf(p nativeobj.Package, all []nativeobj.Package, imported nativeplan.Lends) []byte fails nativeplan.NotLowered {
+	try executableOfIn(p, all, regPool, imported)
 }
 
-func executableOfIn(p nativeobj.Package, all []nativeobj.Package, pool []uint8) []byte fails nativeplan.NotLowered {
+func executableOfIn(p nativeobj.Package, all []nativeobj.Package, pool []uint8, imported nativeplan.Lends) []byte fails nativeplan.NotLowered {
 	let entry = try EntryOf(p)
-	let (lo, obs) = try lowerWithObsIn(p, pool)
+	let (lo, obs, _) = try lowerWithObsIn(p, pool, imported)
 	let mut o = lo
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
@@ -1312,13 +1322,22 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 // each as an ELF64 relocatable object, in CheckedProgram's order; the last
 // package, which imports the rest, carries the C-ABI main of its entry.
 func BuildProgram(pkgs []Source) [][]byte fails nativeplan.NotLowered {
-	let ps = try CheckedPackages(pkgs)
+	try packageObjects(try CheckedPackages(pkgs), true)
+}
+
+// packageObjects lowers and writes each package of ps (CheckedPackages's
+// order, a package after those it imports), the last as the executable
+// when entry says so. A call of an earlier package's function passes its
+// arguments in that package's modes (nativeplan.LendsOfWith).
+func packageObjects(ps []nativeobj.Package, entry bool) [][]byte fails nativeplan.NotLowered {
 	let mut out = slices.WithCapacity[[]byte](ps.Len())
+	let mut lends = nativeplan.Owning()
 	for i, p in ps {
-		if i == ps.Len()-1 {
-			out = out.Append(try executableOf(p, ps))
+		if entry && i == ps.Len()-1 {
+			out = out.Append(try executableOf(p, ps, lends))
 		} else {
-			let (lo, obs) = try lowerWithObs(p)
+			let (lo, obs, ls) = try lowerWithObsIn(p, regPool, lends)
+			lends = ls
 			let mut o = lo
 			bindLocalCalls(&o)
 			out = out.Append(try writeObject(o, obs))

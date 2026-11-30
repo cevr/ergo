@@ -163,6 +163,11 @@ _Static_assert(offsetof(ErgoRCHeader, type_tag) == 12, "ErgoRCHeader.type_tag of
 typedef void (*ErgoDropFn)(void *payload);
 
 void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags);
+/* Marks p's cell shared (atomic counts from now on) and returns 1, or
+   returns 0 for NULL, a static cell or one already shared: where a walk
+   of a value handed to another thread stops. Only the thread that holds
+   the cell unshared calls it, before the hand-over publishes the cell. */
+uint32_t ergo_rc_share(void *p);
 void *ergo_rc_dup(void *p);
 void ergo_rc_drop(void *p, ErgoDropFn drop_fn);
 bool ergo_rc_is_unique(const void *p);

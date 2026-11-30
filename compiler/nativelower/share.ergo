@@ -1,0 +1,267 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import slices
+
+// Ownership at the boundary (compiler/nativeabi/actor.ergo): a value
+// handed to another worker (a task's captures, a scope's exit action's
+// env) is reached from two threads, which dup and drop its counted cells
+// at once. Before the hand-over, the lowering marks every counted cell
+// the value reaches shared (ERGO_RC_FLAG_SHARED: atomic counts), the
+// walk stopping at a cell already shared or static. A cell no hand-over
+// reaches keeps its plain counts.
+//
+// The walk is by type: a string's or slice's block is marked (its bytes
+// or plain elements hold no reference); an interface's box is marked and,
+// when it was not shared before, its payload walked by its type word; a
+// pointer (a frame's record, a heap record) is followed, and what it
+// points to walked. Values are immutable, so a pointer graph has no
+// cycle, and a cell shared once stays shared.
+
+// ShareSym marks the counted cell in rdi shared and says, in eax,
+// whether it was not before (compiler/nativert, ergo_rc_share).
+let ShareSym = "ergo_rc_share"
+
+// IfaceShareSym walks an interface's box: rdi the box word, rsi the type
+// word.
+let IfaceShareSym = "ergo.iface.share"
+
+// handOvers are the scope ABI's calls that give a value to code another
+// worker may run, and the index of that value's argument (its env).
+let handOverSyms = []string{"ergo_task_go", "ergo_scope_on_exit", "ergo_tasks_all", "ergo_tasks_race"}
+
+let handOverEnv = []int{3, 2, 4, 4}
+
+// handOverArg is the index of the argument a call of target hands to
+// another worker, or -1.
+func handOverArg(target string) int {
+	for i, s in handOverSyms {
+		if s == target {
+			return handOverEnv[i]
+		}
+	}
+	-1
+}
+
+// shareRef is one word of a value the walk reads: Kind 0 a string's or
+// slice's block, 1 an interface's box (Type the index of its type word),
+// 2 a pointer to a value of type Elem.
+type shareRef { Kind int, Word int, Type int, Elem int }
+
+// shareRefs are the words of a value of type t, starting at word base,
+// that the walk reads.
+func shareRefs(p nativeobj.Package, t int, base int) []shareRef fails nativeplan.NotLowered {
+	let td = p.Types[t]
+	let k = td.Kind
+	if k == nativeobj.KString {
+		return []shareRef{shareRef{Kind: 0, Word: base, Type: -1, Elem: -1}}
+	}
+	if k == nativeobj.KSlice {
+		if needsShare(p, td.Elem, []int{}) {
+			return nativeplan.Refuse("lower", "share", "a slice of values that hold references or pointers handed to another worker")
+		}
+		return []shareRef{shareRef{Kind: 0, Word: base, Type: -1, Elem: -1}}
+	}
+	if k == nativeobj.KIface {
+		return []shareRef{shareRef{Kind: 1, Word: base + 1, Type: base, Elem: -1}}
+	}
+	if k == nativeobj.KPtr {
+		if !needsShare(p, td.Elem, []int{t}) {
+			return []shareRef{}
+		}
+		return []shareRef{shareRef{Kind: 2, Word: base, Type: -1, Elem: td.Elem}}
+	}
+	if k == nativeobj.KUnion {
+		if needsShare(p, t, []int{}) {
+			return nativeplan.Refuse("lower", "share", "a flat union that holds references handed to another worker")
+		}
+		return []shareRef{}
+	}
+	let mut out = []shareRef{}
+	if k == nativeobj.KStruct {
+		let mut at = base
+		for fd in td.Fields {
+			out = out.Concat(try shareRefs(p, fd.Type, at))
+			at = at + try nativeplan.SlotWords(p, fd.Type)
+		}
+	}
+	out
+}
+
+// needsShare says a value of type t holds a counted word or a pointer to
+// one; seen are the types the question is already about (a pointer back
+// to one of them adds nothing).
+func needsShare(p nativeobj.Package, t int, seen []int) bool {
+	if slices.Contains(seen, t) {
+		return false
+	}
+	let td = p.Types[t]
+	let k = td.Kind
+	if k == nativeobj.KString || k == nativeobj.KSlice || k == nativeobj.KIface {
+		return true
+	}
+	if k == nativeobj.KPtr {
+		return needsShare(p, td.Elem, seen.Append(t))
+	}
+	if k == nativeobj.KStruct || k == nativeobj.KUnion {
+		for fd in td.Fields {
+			if needsShare(p, fd.Type, seen.Append(t)) {
+				return true
+			}
+		}
+		for v in td.Params {
+			if needsShare(p, v, seen.Append(t)) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func shareSym(t int) string { "ergo.share.\(t)" }
+
+// emitShareRef walks the word ref, whose value is in rdi (and for a box
+// its type word in rsi), noting the pointees' types in want.
+func emitShareRef(a mut objfmt.Amd64Asm, o mut objfmt.Object, ref shareRef, want mut []int) {
+	if ref.Kind == 0 {
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ShareSym))
+	} else if ref.Kind == 1 {
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, IfaceShareSym))
+	} else {
+		let skip = objfmt.NewLabel(a)
+		objfmt.CmpImm32(a, objfmt.X64Rdi, 0)
+		objfmt.Je(a, skip)
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, shareSym(ref.Elem)))
+		objfmt.BindLabel(a, skip)
+		if !slices.Contains(*want, ref.Elem) {
+			*want = (*want).Append(ref.Elem)
+		}
+	}
+}
+
+// emitShareArg marks shared what the slot s, handed to another worker,
+// reaches. It notes in want the types whose walk it calls.
+func emitShareArg(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, want mut []int) fails nativeplan.NotLowered {
+	for ref in try shareRefs(c.p, c.f.Slots[s], 0) {
+		if ref.Kind == 1 {
+			loadWord(a, c.fr, s, ref.Type, objfmt.X64Rsi)
+		}
+		loadWord(a, c.fr, s, ref.Word, objfmt.X64Rdi)
+		emitShareRef(a, o, ref, want)
+	}
+}
+
+// emitShares emits the walks of the types in want (each ShareSym's
+// pointee, its value at rdi) and, when a box is walked, IfaceShareSym
+// over p's boxed types, each once.
+func emitShares(o mut objfmt.Object, p nativeobj.Package, want0 []int) fails nativeplan.NotLowered {
+	let mut want = want0
+	let mut done = 0
+	let mut boxes = false
+	for {
+		if done < want.Len() {
+			let t = want[done]
+			done = done + 1
+			let mut r = objfmt.NewAmd64Asm()
+			objfmt.Prologue(&r, uint32(16))
+			objfmt.StoreMem(&r, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+			for ref in try shareRefs(p, t, 0) {
+				objfmt.LoadMem(&r, rcx, objfmt.X64Rbp, -8)
+				if ref.Kind == 1 {
+					objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, 8*ref.Type)
+				}
+				objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, 8*ref.Word)
+				emitShareRef(&r, o, ref, &want)
+			}
+			objfmt.Epilogue(&r, uint32(16))
+			try emitRoutine(o, shareSym(t), &r)
+			continue
+		}
+		if !boxes && symUndef(*o, IfaceShareSym) && !symDefined(*o, IfaceShareSym) {
+			boxes = true
+			try emitIfaceShare(o, p, &want)
+			continue
+		}
+		break
+	}
+}
+
+// emitIfaceShare emits IfaceShareSym: the box marked shared, and, when it
+// was not before, its payload walked by the type word, over p's boxed
+// types that need it. It notes the walks it calls in want.
+func emitIfaceShare(o mut objfmt.Object, p nativeobj.Package, want mut []int) fails nativeplan.NotLowered {
+	let mut d = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&d, uint32(16))
+	let done = objfmt.NewLabel(&d)
+	objfmt.CmpImm32(&d, objfmt.X64Rdi, 0)
+	objfmt.Je(&d, done)
+	objfmt.StoreMem(&d, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(&d, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+	objfmt.CallSym(&d, objfmt.EnsureUndefSym(o, ShareSym))
+	objfmt.CmpImm32(&d, rax, 0)
+	objfmt.Je(&d, done)
+	let mut seen = []int{}
+	for t in shareBoxed(p) {
+		let tw = TypeWord(p, t)
+		if slices.Contains(seen, tw) {
+			continue
+		}
+		seen = seen.Append(tw)
+		let next = objfmt.NewLabel(&d)
+		objfmt.LoadMem(&d, objfmt.X64Rsi, objfmt.X64Rbp, -16)
+		objfmt.MovImm64(&d, rcx, uint64(tw))
+		objfmt.CmpRR(&d, objfmt.X64Rsi, rcx)
+		objfmt.Jne(&d, next)
+		objfmt.LoadMem(&d, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+		objfmt.CallSym(&d, objfmt.EnsureUndefSym(o, shareSym(t)))
+		objfmt.Jmp(&d, done)
+		objfmt.BindLabel(&d, next)
+		if !slices.Contains(*want, t) {
+			*want = (*want).Append(t)
+		}
+	}
+	objfmt.BindLabel(&d, done)
+	objfmt.Epilogue(&d, uint32(16))
+	try emitRoutine(o, IfaceShareSym, &d)
+}
+
+// shareWants are the types whose walks p's hand-overs call: each
+// pointer's pointee in a handed value.
+func shareWants(p nativeobj.Package) []int fails nativeplan.NotLowered {
+	let mut out = []int{}
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.Call as x:
+				let k = handOverArg(x.Target)
+				if k >= 0 && k < x.Args.Len() {
+					for ref in try shareRefs(p, f.Slots[x.Args[k]], 0) {
+						if ref.Kind == 2 && !slices.Contains(out, ref.Elem) {
+							out = out.Append(ref.Elem)
+						}
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// shareBoxed are the types p boxes whose payload the walk reads.
+func shareBoxed(p nativeobj.Package) []int {
+	let mut out = []int{}
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.MakeIface as x:
+				let t = f.Slots[x.Src]
+				if p.Types[t].Kind != nativeobj.KIface && needsShare(p, t, []int{}) && !slices.Contains(out, t) {
+					out = out.Append(t)
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
