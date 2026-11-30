@@ -1,0 +1,200 @@
+import fs
+import github.com/cevr/ergo/modules/atlas/land
+import github.com/cevr/ergo/modules/atlas/unitrun
+import json
+import slices
+import strings
+
+// FamilyCap is how many units of a provider family run at once, at most.
+type FamilyCap {
+	Family string,
+	Cap    int,
+}
+
+// LandCheck is one check of a plan: its name, its program and arguments, and the surfaces (paths, or folders) whose change makes a land run it; a unit's checks also run in its own rounds.
+type LandCheck {
+	Name     string,
+	Argv     []string,
+	Surfaces []string,
+}
+
+// PlanUnit is one unit of a plan: its name, the units whose land it waits for, the paths it may write, its Done line (the implementor's prompt), its threads (a script may name its round as {round}), its checks and its spend bound per round.
+type PlanUnit {
+	Unit        string,
+	Requires    []string,
+	Writes      []string,
+	Prompt      string,
+	Implementor unitrun.ThreadBrief,
+	Verifier    []unitrun.ThreadBrief,
+	Checks      []LandCheck,
+	Spend       unitrun.SpendBound,
+}
+
+// Plan is what the orchestrator loop runs: its name, the base repository it lands on (beside the plan file unless absolute), how many units run at once and how many of each family, how many rounds a unit gets before it is stuck (0: three, the first and twice more), the spend bound of the whole plan, the land lease's length, the end-to-end checks every land runs, and its units, a DAG by their requirements.
+type Plan {
+	Plan       string,
+	Repo       string,
+	Max        int,
+	Rounds     int,
+	FamilyCaps []FamilyCap,
+	Spend      unitrun.SpendBound,
+	LeaseMs    int,
+	E2e        []LandCheck,
+	Units      []PlanUnit,
+}
+
+// BadPlan is a plan that cannot be read, decoded or run, and why.
+type BadPlan { Reason string }
+
+// ParsePlan decodes a plan's JSON.
+func ParsePlan(text string) Plan fails BadPlan {
+	json.Decode(json.Codec[Plan]{MaxBytes: 1048576, MaxDepth: 16}, text) catch {
+	case json.Malformed as e:
+		return BadPlan{Reason: "the plan is not JSON: \(e.Reason)"}
+	case _:
+		return BadPlan{Reason: "the plan is not a plan"}
+	}
+}
+
+// ReadPlan reads, decodes and checks the plan at path.
+func ReadPlan(path string) Plan fails BadPlan needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return BadPlan{Reason: "cannot read the plan \(path)"}
+	}
+	let p = try ParsePlan(text)
+	let why = PlanRefusal(p)
+	if why != "" {
+		return BadPlan{Reason: why}
+	}
+	p
+}
+
+// RoundsOf is how many rounds p gives a unit.
+func RoundsOf(p Plan) int { if p.Rounds > 0 { p.Rounds } else { 3 } }
+
+// MaxOf is how many units p runs at once.
+func MaxOf(p Plan) int { if p.Max > 0 { p.Max } else { 1 } }
+
+// LeaseOf is the land lease's length in milliseconds.
+func LeaseOf(p Plan) int64 { if p.LeaseMs > 0 { int64(p.LeaseMs) } else { int64(600000) } }
+
+func unitNamed(p Plan, name string) []PlanUnit {
+	let mut out = []PlanUnit{}
+	for _, u in p.Units {
+		if u.Unit == name {
+			out = out.Append(u)
+		}
+	}
+	out
+}
+
+// PlanRefusal is why p cannot run, or "": a plan name a run takes, units with distinct names, requirements that name units of the plan and make no cycle, and every unit's first round a brief unit-run admits.
+func PlanRefusal(p Plan) string {
+	if !unitrun.ValidUnit(p.Plan) {
+		return "plan \(p.Plan) is not a run name (lower-case letters, digits and dashes)"
+	}
+	if p.Units.Len() == 0 {
+		return "the plan has no unit"
+	}
+	for _, u in p.Units {
+		if unitNamed(p, u.Unit).Len() != 1 {
+			return "unit \(u.Unit) is named twice"
+		}
+		for _, r in u.Requires {
+			if unitNamed(p, r).Len() != 1 {
+				return "unit \(u.Unit) requires \(r), which the plan does not have"
+			}
+		}
+		if u.Writes.Len() == 0 {
+			return "unit \(u.Unit) declares no path it writes"
+		}
+		let why = unitrun.BriefRefusal(BriefOf(p, u, 1, "", unitrun.SpendBound{Input: 0, Output: 0}))
+		if why != "" {
+			return "unit \(u.Unit): \(why)"
+		}
+	}
+	let order = Order(p)
+	if order.Len() != p.Units.Len() {
+		return "the units' requirements make a cycle"
+	}
+	""
+}
+
+// Order is p's units in an order where each comes after what it requires (plan order among the ready); a unit in a cycle is left out.
+func Order(p Plan) []string {
+	let mut done = []string{}
+	let mut moved = true
+	for moved {
+		moved = false
+		for _, u in p.Units {
+			if !slices.Contains(done, u.Unit) && allIn(u.Requires, done) {
+				done = done.Append(u.Unit)
+				moved = true
+			}
+		}
+	}
+	done
+}
+
+// RunName is the unit-run that is unit's round of plan.
+func RunName(plan string, unit string, round int) string { "plan-\(plan)-\(unit)-r\(round)" }
+
+func withRound(t unitrun.ThreadBrief, round int) unitrun.ThreadBrief {
+	unitrun.ThreadBrief{..t, Script: strings.ReplaceAll(t.Script, "{round}", "\(round)")}
+}
+
+// CheckBriefs are checks as a unit-run runs them.
+func CheckBriefs(checks []LandCheck) []unitrun.CheckBrief {
+	let mut out = []unitrun.CheckBrief{}
+	for _, c in checks {
+		out = out.Append(unitrun.CheckBrief{Name: c.Name, Argv: c.Argv})
+	}
+	out
+}
+
+// BriefOf is the brief of u's round in p: its Done line, and from the second round what kept the last round from landing (findings), one implementor round of its own, under spend.
+func BriefOf(p Plan, u PlanUnit, round int, findings string, spend unitrun.SpendBound) unitrun.Brief {
+	let prompt = if findings == "" { u.Prompt } else { "\(u.Prompt)\n\nRound \(round): round \(round - 1) did not land: \(findings). Fix it." }
+	let mut verifiers = []unitrun.ThreadBrief{}
+	for _, v in u.Verifier {
+		verifiers = verifiers.Append(withRound(v, round))
+	}
+	unitrun.Brief{Unit: u.Unit, Repo: p.Repo, Workspace: "temp", Base: "", Prompt: prompt, Implementor: withRound(u.Implementor, round), Checks: CheckBriefs(u.Checks), Verifier: verifiers, MaxRounds: 1, Spend: spend}
+}
+
+// Affected are the checks a land of a change touching touched runs: every end-to-end check, then each unit's check whose surfaces the change touches, once each, in plan order.
+func Affected(p Plan, touched []string) []LandCheck {
+	let mut out = p.E2e
+	let mut names = []string{}
+	for _, c in p.E2e {
+		names = names.Append(c.Name)
+	}
+	for _, u in p.Units {
+		for _, c in u.Checks {
+			if !slices.Contains(names, c.Name) && touches(touched, c.Surfaces) {
+				out = out.Append(c)
+				names = names.Append(c.Name)
+			}
+		}
+	}
+	out
+}
+
+func touches(touched []string, surfaces []string) bool {
+	for _, path in touched {
+		if land.Allowed(path, surfaces) {
+			return true
+		}
+	}
+	false
+}
+
+func allIn(xs []string, set []string) bool {
+	for _, x in xs {
+		if !slices.Contains(set, x) {
+			return false
+		}
+	}
+	true
+}

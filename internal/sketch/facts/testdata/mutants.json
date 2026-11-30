@@ -136,6 +136,9 @@
       "killers": [
         "internal/sketch/facts:TestTablesAgreeWithScanOnExamples"
       ]
-    }
+    },
+    {"name":"facts-alias-home-dropped","origin":"wf10 MAIN-REDS-2 r2 (U-CODE-ALIAS)","file":"internal/sketch/facts/build.go","decl":"builder.typeHandle","from":"\tif h, ok := b.homes[o]; ok {\n\t\treturn h\n\t}\n\treturn o.Pkg.Path","to":"\treturn o.Pkg.Path","rule":"code.md, Handles 2: a prelude type a std package re-exports by ergo:alias is named by that package (codec.WireWrongKind, time.Scheduler), so reach --of the spelling a user writes answers.","killers":["cmd/ergo:TestCodeAnswersAgreeWithTheTables"]},
+    {"name":"facts-builtin-export-dropped","origin":"wf10 MAIN-REDS-2 r2 (U-CODE-ALIAS)","file":"internal/sketch/facts/build.go","decl":"builder.exportedOf","from":"\tfor name, o := range p.ReExports() {\n\t\tm[name] = o\n\t}\n","to":"","rule":"code.md, Handles 2: a builtin a std package exports by a name (codec.Decode, the builtin decode) is a call site at that name, and a catch around its call discharges what it raises.","killers":["cmd/ergo:TestCodeAnswersAgreeWithTheTables"]},
+    {"name":"facts-func-takes-type-handle","origin":"wf10 MAIN-REDS-2 r2 (U-CODE-ALIAS)","file":"internal/sketch/facts/build.go","decl":"builder.funcSymbol","from":"\t\t\tnames[tn.Name] += 2\n","to":"","rule":"code.md, Handles 2: a function of a name its package's type also has (orchestrate's UnitOpen) takes its first parameter's type before its name, so the type and the function have two handles.","gap":"Owed: its killer is the orchestrate example of TestCodeAnswersAgreeWithTheTables (reach --of orchestrate.AlreadyExists answered the type UnitOpen for the function), a run of over 30 minutes; not judged under the crunch.","killers":["cmd/ergo:TestCodeAnswersAgreeWithTheTables"]}
   ]
 }

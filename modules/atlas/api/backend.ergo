@@ -12,6 +12,7 @@ import github.com/cevr/ergo/modules/atlas/turn
 import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/host
 import github.com/cevr/ergo/modules/atlas/hold
+import github.com/cevr/ergo/modules/atlas/loop
 import json
 import option
 import rand
@@ -66,6 +67,9 @@ func WithDesk(s Service, d refusal.Desk) Service { Service{..s, desk: d} }
 
 // WithUnits is s running units on h.
 func WithUnits(s Service, h host.Host) Service { Service{..s, units: h} }
+
+// UnitsOf is where s runs units: its worker drives the work s's calls leave.
+func UnitsOf(s Service) host.Host { s.units }
 
 // WithCaller is s acting for who: the sender of its steers and the party of its acknowledgements. A service is the owner's until a composition root says otherwise (a thread's /mcp is its thread's).
 func WithCaller(s Service, who string) Service { Service{..s, caller: who} }
@@ -1310,6 +1314,7 @@ func HoldDown(s Service, input HoldDownInput) HoldOutput fails memory.InvalidInp
 // HoldRelease releases the owner's hold as s's caller.
 func HoldRelease(s Service, input HoldReleaseInput) HoldOutput fails memory.InvalidInput | memory.StoreFailed {
 	let _ = try hold.Release(s.store, s.caller, host.NowOf(s.units))
+	host.Ring(s.units)
 	holdOutput(try s.store.GetOwnerHold())
 }
 
@@ -1330,30 +1335,67 @@ func Login(s Service, input LoginInput) LoginOutput fails memory.InvalidInput | 
 	LoginOutput{Family: family, Source: if input.FromOpenCode { "opencode" } else { "file" }, Families: families}
 }
 
-// UnitRun runs input.Brief's unit on s's units host.
+func sessionOr(s Service, session json.Optional[string]) string { optStringOr(session, s.caller) }
+
+// UnitRun asks for input.Brief's unit on s's units host and returns at once.
 func UnitRun(s Service, input UnitRunInput) UnitRunOutput fails memory.InvalidInput | memory.StoreFailed {
 	let path = try requireText("brief", input.Brief)
-	let state = host.RunBrief(s.store, s.units, path) catch {
+	let asked = host.AskUnit(s.store, s.units, path, sessionOr(s, input.Session)) catch {
 	case unitrun.UnitFailed as f:
 		return memory.InvalidInput{Field: "brief", Reason: f.Reason}
 	}
 	let mut run = ""
 	let mut status UnitRunStatus = UnitRunEnded{Outcome: memory.UnitBlocked{Refusal: ""}}
-	match state {
-	case unitrun.RunEnded as e:
+	match asked {
+	case unitrun.AskedEnded as e:
 		run = e.Run
 		status = UnitRunEnded{Outcome: e.Outcome}
-	case unitrun.RunHeld as h:
+	case unitrun.AskedHeld as h:
 		run = h.Run
 		status = UnitRunHeld{Who: h.Hold.Who, Why: h.Hold.Why, SinceMs: h.Hold.SinceMs, Next: h.Next}
-	case unitrun.RunStopped as st:
-		return memory.StoreFailed{Reason: "unit run \(st.Run) stopped at \(st.Next)"}
+	case unitrun.AskedWorking as w:
+		run = w.Run
+		status = UnitRunWorking{Handle: host.JobOf(w.Run)}
 	}
 	let mut lines = []string{}
 	for _, step in try s.store.GetUnitSteps(run) {
 		lines = lines.Append(unitrun.StepLine(step))
 	}
+	host.Ring(s.units)
 	UnitRunOutput{Run: run, Status: status, Steps: lines}
+}
+
+// PlanRun asks for the plan at input.Plan on s's units host and returns at once.
+func PlanRun(s Service, input PlanRunInput) PlanRunOutput fails memory.InvalidInput | memory.StoreFailed {
+	let path = try requireText("plan", input.Plan)
+	let (name, _) = host.AskPlan(s.store, s.units, path, sessionOr(s, input.Session)) catch {
+	case unitrun.UnitFailed as f:
+		return memory.InvalidInput{Field: "plan", Reason: f.Reason}
+	}
+	let out = try PlanStatus(s, PlanStatusInput{Plan: name})
+	host.Ring(s.units)
+	out
+}
+
+// PlanStatus reads input.Plan's status and event list from s's ledger.
+func PlanStatus(s Service, input PlanStatusInput) PlanRunOutput fails memory.InvalidInput | memory.StoreFailed {
+	let name = try requireText("plan", input.Plan)
+	let steps = try s.store.GetPlanSteps(name)
+	if steps.Len() == 0 {
+		return memory.InvalidInput{Field: "plan", Reason: "no plan \(name) was asked for"}
+	}
+	let mut lines = []string{}
+	for _, step in steps {
+		lines = lines.Append(loop.StepLine(step))
+	}
+	let held = holdOutput(try s.store.GetOwnerHold())
+	let status = match steps[steps.Len()-1] {
+	case memory.PlanEnded as e:
+		PlanRunEnded{Landed: e.Landed, Stuck: e.Stuck, Waiting: e.Waiting}
+	case _:
+		if held.Held { PlanRunHeld{Who: held.Who, Why: held.Why, SinceMs: held.SinceMs, Next: ""} } else { PlanRunWorking{Handle: host.JobOf("plan-" + name)} }
+	}
+	PlanRunOutput{Plan: name, Status: status, Steps: lines}
 }
 
 // ContextMeter reports input.Scope's context usage from s's ledger.
