@@ -30,7 +30,7 @@ type MainProgram struct {
 }
 
 // MainKinds lists every scenario a run of seeds must reach.
-var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable"}
+var MainKinds = []string{"owned", "tasks", "clock", "stop", "stdin", "args", "stderr", "exit", "range-place", "funcs", "machine", "borrows", "seq", "actor", "kids", "bits", "maps", "deadline", "codec", "durable", "caller-caps"}
 
 const mainPrelude = `import actor
 import bits
@@ -62,6 +62,16 @@ func flush() needs Console {
 }
 
 type Res { name string } implements Closer
+
+type Shelf { Name() string }
+
+type shelf { n string } implements Shelf
+
+func Name(s shelf) string { s.n }
+
+func onShelf(n string, f func() string needs Shelf) string {
+	with context { Shelf: shelf{n: n} } { f() }
+}
 
 type Pt { X int8, Label string }
 type Circle { R float64 }
@@ -423,7 +433,9 @@ func GenerateMain(seed uint64) MainProgram {
 	}
 	n := 3 + g.r.IntN(4)
 	for k := range n {
-		switch g.r.IntN(19) {
+		switch g.r.IntN(20) {
+		case 19:
+			g.callerCaps(k)
 		case 18:
 			g.durable(k)
 		case 17:
@@ -725,6 +737,37 @@ func (g *mainGen) funcs(k int) {
 		n = n*2 + i
 	}
 	fmt.Fprintf(&g.out, "s%d %d %s %s\n", k, n, b, strings.ToUpper(a))
+}
+
+// callerCaps: a function literal that uses Shelf, made under one with and
+// called under a nearer one by onShelf: it reads the nearer one, the
+// caller's, whether its needs row is written or inferred from the
+// parameter it is passed to, inline or through a let.
+func (g *mainGen) callerCaps(k int) {
+	g.kinds["caller-caps"]++
+	outer, inner := fmt.Sprintf("o%d", g.r.IntN(9)), fmt.Sprintf("i%d", g.r.IntN(9))
+	lit := []string{
+		"func() string { Shelf.Name() }",
+		"func() string needs Shelf { Shelf.Name() }",
+		"func() string { strings.ToUpper(Shelf.Name()) }",
+	}[g.r.IntN(3)]
+	g.line("")
+	g.line("func s%d() needs Console {", k)
+	g.line("\twith context { Shelf: shelf{n: %q} } {", outer)
+	if g.r.IntN(2) == 0 {
+		g.line("\t\tlet f = %s", lit)
+		g.line("\t\tConsole.Println(\"s%d \\(Shelf.Name()) \\(onShelf(%q, f))\")", k, inner)
+	} else {
+		g.line("\t\tConsole.Println(\"s%d \\(Shelf.Name()) \\(onShelf(%q, %s))\")", k, inner, lit)
+	}
+	g.line("\t}")
+	g.line("}")
+	g.calls = append(g.calls, fmt.Sprintf("s%d()", k))
+	got := inner
+	if strings.Contains(lit, "ToUpper") {
+		got = strings.ToUpper(inner)
+	}
+	fmt.Fprintf(&g.out, "s%d %s %s\n", k, outer, got)
 }
 
 // machine: a machine declaration's value, converted to the prelude's

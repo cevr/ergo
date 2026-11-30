@@ -1348,12 +1348,13 @@ func (in *interp) callClosure(fr *frame, at *syntax.CallExpr, c *closure, args [
 }
 
 // callerCaps is the capabilities a call of c from fr runs with: a
-// capability the literal's own type names (`func(...) needs C`) is the
-// caller's, as for a declared function's needs; any other the body uses
-// is the one bound where the literal was made.
+// capability the literal's type names, written (`func(...) needs C`) or
+// inferred from where the literal is passed, is the caller's, as for a
+// declared function's needs; any other the body uses is the one bound
+// where the literal was made.
 func (c *closure) callerCaps(fr *frame) *capEnv {
 	caps := c.caps
-	if c.lit == nil || c.lit.Type == nil || c.lit.Type.Needs == nil {
+	if c.lit == nil {
 		return caps
 	}
 	sig, ok := c.home.info.Types[c.lit].(*check.Signature)
