@@ -149,7 +149,7 @@ func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended:
 func runWorker(store memory.Store, w worker, term rexTerm, epoch int) needs io.Console | os.Ambient | time.Scheduler {
 	let h = w.units
 	let out = io.NewHost()
-	let shown = sync.NewRef(Map[string, termstatus.Record]{})
+	let shown = sync.NewRef(termstatus.NewWatch())
 	for !w.stopping.Get() {
 		let lines = host.WorkPass(store, h, w.stopping, func(s host.Saw) { showSaw(term, store, shown, epoch, s) }) catch {
 		case unitrun.UnitFailed as f:
@@ -191,9 +191,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	scope.OnExit() { working.Stop() }
 	let sig = stops.Next()
 	if sig != signal.User1 {
-		if sig == signal.Interrupt {
-			tellForgotten(d.Term, "stopped by the owner")
-		}
+		tellEnd(d.Term, termstatus.EndOf(sig))
 		server.Stop()
 		let holder = holderOf(d)
 		try endTerminals(holder, d.Me, children)
@@ -233,9 +231,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 	let mut reason = ""
 	match outcome {
 	case waitStopped as st:
-		if st.Kind == signal.Interrupt {
-			tellForgotten(d.Term, "stopped by the owner")
-		}
+		tellEnd(d.Term, termstatus.EndOf(st.Kind))
 		daemon.DropHandover(offered)
 		server.Stop()
 		keep.Close()
@@ -252,7 +248,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		if handed {
 			keep.Close()
 			out.Println("handed over: \(said)")
-			tellForgotten(d.Term, "handed over to its successor")
+			tellEnd(d.Term, termstatus.HandedOver)
 			ctl.SetUnlinkOnClose(false)
 			out.Println("old write fenced: \(daemon.OldWriteFenced(d.Store, d.Lease, d.NowMs))")
 			try endTerminals(holderOf(d), cutover.OwnerNew, children)

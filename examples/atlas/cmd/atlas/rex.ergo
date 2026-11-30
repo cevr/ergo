@@ -61,14 +61,23 @@ func tellServing(t rexTerm, epoch int, addr string) {
 	termstatus.Show(t.Board, termstatus.Set{termstatus.Root([]termstatus.Record{}, servingLine(epoch))})
 }
 
-// tellForgotten tells the terminal not to resume this daemon: the owner ended it, or a successor serves in its place. A terminal that ends (SIGHUP, SIGTERM) is told nothing, as the resume page requires, since that is when the record is needed.
-func tellForgotten(t rexTerm, line string) {
-	termstatus.Tell(t.Board, termstatus.Forget{Pid: t.Pid, Time: t.Now() / int64(1000)}, t.Token)
-	termstatus.Show(t.Board, termstatus.Set{termstatus.Record{ID: "", App: termstatus.App(), Title: "", State: termstatus.Idle, Msg: line}})
+// tellEnd tells the terminal what this daemon's end e says (termstatus.AtEnd): forgotten and at rest when the owner ended it or a successor serves in its place; nothing when its terminal ends it.
+func tellEnd(t rexTerm, e termstatus.End) {
+	let said = termstatus.AtEnd(e, t.Pid, t.Now()/int64(1000))
+	match said.Resume {
+	case option.Some[termstatus.Restart] as r:
+		termstatus.Tell(t.Board, r.Value, t.Token)
+	case option.None:
+	}
+	match said.Root {
+	case option.Some[termstatus.Record] as r:
+		termstatus.Show(t.Board, termstatus.Set{r.Value})
+	case option.None:
+	}
 }
 
-// showSaw shows what the worker saw as it sees it: the piece of work's record when it changes, then the root (working while any work goes on). shown holds each record shown, by id.
-func showSaw(t rexTerm, store memory.Store, shown sync.Ref[Map[string, termstatus.Record]], epoch int, s host.Saw) {
+// showSaw shows what the worker saw as it sees it (termstatus.Step). watch holds what was shown.
+func showSaw(t rexTerm, store memory.Store, watch sync.Ref[termstatus.Watch], epoch int, s host.Saw) {
 	if !termstatus.Live(t.Board) {
 		return
 	}
@@ -76,27 +85,9 @@ func showSaw(t rexTerm, store memory.Store, shown sync.Ref[Map[string, termstatu
 	case memory.StoreFailed:
 		[]memory.AsyncQuestion{}
 	}
-	let id = match s {
-	case host.SawTakenUp as u:
-		u.ID
-	case host.SawPlan as p:
-		p.ID
-	case host.SawRun as r:
-		r.ID
-	}
-	match termstatus.Of(s, open, shown.Get().Get(id)) {
-	case option.None:
-	case option.Some[termstatus.Record] as r:
-		shown.Update(func(m Map[string, termstatus.Record]) Map[string, termstatus.Record] {
-			let mut next = m
-			next[id] = r.Value
-			next
-		})
-		termstatus.Show(t.Board, termstatus.Set{r.Value})
-		let mut all = []termstatus.Record{}
-		for _, each in shown.Get() {
-			all = all.Append(each)
-		}
-		termstatus.Show(t.Board, termstatus.Set{termstatus.Root(all, servingLine(epoch))})
+	let (next, shown) = termstatus.Step(watch.Get(), s, open, servingLine(epoch))
+	watch.Set(next)
+	for _, r in shown {
+		termstatus.Show(t.Board, termstatus.Set{r})
 	}
 }

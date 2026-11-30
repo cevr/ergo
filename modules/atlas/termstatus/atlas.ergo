@@ -2,6 +2,7 @@ import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/loop
 import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/refusal
+import github.com/cevr/ergo/modules/atlas/session
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/unitrun
 import github.com/cevr/ergo/modules/atlas/unitrun/host
@@ -37,7 +38,7 @@ func NeedLine(n Need) string {
 	case Steer as s:
 		"start \(s.Start) refused: \(s.Reason); steer it or let its hold end"
 	case Login as l:
-		"login \(l.Login) rejected: \(l.Reason)"
+		"login \(session.MaskLogin(l.Login)) rejected: \(l.Reason)"
 	}
 }
 
@@ -56,7 +57,7 @@ func HeldID(start string) string { "held/" + start }
 // OfHeld is the record of a start held on the desk: blocked on its need, under its own id.
 func OfHeld(r refusal.Refusal) Record {
 	let n = NeedOfHeld(r)
-	Record{ID: HeldID(r.StartID), App: "", Title: r.Login, State: Blocked{Kind: KindOf(n), Progress: Unknown}, Msg: NeedLine(n)}
+	Record{ID: HeldID(r.StartID), App: "", Title: session.MaskLogin(r.Login), State: Blocked{Kind: KindOf(n), Progress: Unknown}, Msg: NeedLine(n)}
 }
 
 // ownerAsked is the first open question of any of threads that only the owner answers, if one is open.

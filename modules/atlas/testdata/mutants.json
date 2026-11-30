@@ -3927,13 +3927,11 @@
       "rule": "Work waiting on a question only the owner answers is blocked with kind question.",
       "anchor": {
         "tests": [
-          "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked",
-          "examples:atlas"
+          "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked"
         ]
       },
       "killers": [
-        "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked",
-        "examples:atlas"
+        "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked"
       ]
     },
     {
@@ -4009,23 +4007,6 @@
       ]
     },
     {
-      "name": "atlas-rex-osc-workpass-hides-runs",
-      "origin": "ATLAS-REX-OSC",
-      "file": "modules/atlas/unitrun/host/work.ergo",
-      "decl": "WorkPass",
-      "from": "\t\t\t\tsee(SawRun{ID: r.ID, State: state})\n",
-      "to": "",
-      "rule": "The worker tells where each unit run it drove stood as it leaves it, so its terminal record moves.",
-      "anchor": {
-        "tests": [
-          "examples:atlas"
-        ]
-      },
-      "killers": [
-        "examples:atlas"
-      ]
-    },
-    {
       "name": "atlas-rex-osc-answered-wait-stays-blocked",
       "origin": "ATLAS-REX-OSC",
       "file": "modules/atlas/termstatus/atlas.ergo",
@@ -4035,13 +4016,11 @@
       "rule": "Work blocked on the owner's question is working from the moment its answered act starts, not when the act ends.",
       "anchor": {
         "tests": [
-          "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce",
-          "examples:atlas"
+          "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce"
         ]
       },
       "killers": [
-        "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce",
-        "examples:atlas"
+        "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce"
       ]
     },
     {
@@ -4075,6 +4054,74 @@
           "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"
         ]
       }
+    },
+    {
+      "name": "atlas-rex-osc-sigterm-clears-resume",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "AtEnd",
+      "from": "\tcase EndedWithTerminal:\n\t\tEnding{Resume: option.None, Root: option.None}\n",
+      "to": "\tcase EndedWithTerminal:\n\t\tEnding{Resume: forget, Root: option.None}\n",
+      "rule": "A program MUST NOT send clear when it exits on SIGHUP or SIGTERM: the terminal needs the resume record then.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-sigterm-is-the-owners",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "EndOf",
+      "from": "\tcase signal.Terminate, signal.Hangup, signal.User1, signal.User2:\n\t\tEndedWithTerminal\n",
+      "to": "\tcase signal.Terminate, signal.Hangup, signal.User1, signal.User2:\n\t\tEndedByOwner\n",
+      "rule": "Only SIGINT is the owner's end; SIGTERM and SIGHUP end with the terminal.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-step-hides-runs",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "Step",
+      "from": "\t\t(Watch{next}, []Record{r.Value, Root(all, line)})\n",
+      "to": "\t\t(Watch{next}, []Record{Root(all, line)})\n",
+      "rule": "Each new state the worker leaves a run in is shown as that run's record, at once.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:EveryStateIsShown"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:EveryStateIsShown"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-step-repeats",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "Step",
+      "from": "\t\t\treturn (w, []Record{})\n",
+      "to": "\t\t\tlet _ = 0\n",
+      "rule": "A state already shown shows nothing again.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:EveryStateIsShown"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:EveryStateIsShown"
+      ]
     }
   ]
 }
