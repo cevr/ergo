@@ -17,11 +17,17 @@ func at(h Host, path string) string fails Denied {
 	if h.root == "" {
 		return path
 	}
-	try confine(h.root, path)
+	try confine(h, path)
 }
 
-func confine(root string, path string) string fails Denied {
-	let (p, ok) = rawConfine(root, path)
+func confine(h Host, path string) string fails Denied {
+	let (p, ok) = rawConfine(h.root, path)
+	try confinedOf(path, p, ok)
+}
+
+// confinedOf is a confinement's answer from its primitive's: the resolved
+// path p, or Denied naming path as written.
+func confinedOf(path string, p string, ok bool) string fails Denied {
 	if !ok {
 		return Denied{Path: path}
 	}
@@ -38,45 +44,41 @@ func atLast(h Host, path string) string fails Denied {
 	if h.root == "" {
 		return path
 	}
-	try confineLast(h.root, path)
+	try confineLast(h, path)
 }
 
-func confineLast(root string, path string) string fails Denied {
-	let (p, ok) = rawConfineLast(root, path)
-	if !ok {
-		return Denied{Path: path}
-	}
-	p
+func confineLast(h Host, path string) string fails Denied {
+	let (p, ok) = rawConfineLast(h.root, path)
+	try confinedOf(path, p, ok)
 }
 
 // ConfineAgreesWithGo: the bodies over the host primitives give what
 // Go's bindings give, Denied included, for the paths of seed k in a
 // folder that need not exist (the primitives' agreement on a seeded
 // tree with links: internal/selfhostcheck
-// TestNativeHostPrimitivesAgreeWithGo).
+// TestNativeHostPrimitivesAgreeWithGo). The law calls the primitives and
+// Go's bindings itself: a law holds no host provider.
 law ConfineAgreesWithGo(k int) {
 	let paths = []string{"", ".", "..", "../x", "a//b/./../c/", "/", "/nonexistent/loop-probe-x/y", "/proc/self/cwd", "x/../../y", "/nonexistent/loop-probe-xy"}
 	let p = paths[((k%paths.Len())+paths.Len())%paths.Len()]
 	let root = "/nonexistent/loop-probe-x"
-	assert confineText(root, p, false, false) == confineText(root, p, false, true)
-	assert confineText(root, p, true, false) == confineText(root, p, true, true)
+	assert confineOutcome(func() string fails Denied {
+		let (q, ok) = rawConfine(root, p)
+		try confinedOf(p, q, ok)
+	}) == confineOutcome(func() string fails Denied { try goConfine(root, p) })
+	assert confineOutcome(func() string fails Denied {
+		let (q, ok) = rawConfineLast(root, p)
+		try confinedOf(p, q, ok)
+	}) == confineOutcome(func() string fails Denied { try goConfineLast(root, p) })
 	true
 }
 
-func confineText(root string, p string, last bool, goRoute bool) string {
-	let c = confineOf(root, p, last, goRoute) catch {
+func confineOutcome(f func() string fails Denied) string {
+	let c = f() catch {
 	case Denied as d:
 		return "Denied \(d.Path)"
 	}
 	"ok \(c)"
-}
-
-func confineOf(root string, p string, last bool, goRoute bool) string fails Denied {
-	if last {
-		if goRoute { try goConfineLast(root, p) } else { try confineLast(root, p) }
-	} else {
-		if goRoute { try goConfine(root, p) } else { try confine(root, p) }
-	}
 }
 
 extern go ergo.local/prototype/runtime/v1.FSHostConfineLast func rawConfineLast(root string, path string) (string, bool)

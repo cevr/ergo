@@ -410,6 +410,8 @@ fs Writes.MkdirThenExists	TestFSMemoryAgreesWithHost
 fs Writes.RemoveThenNotFound	TestFSMemoryAgreesWithHost
 fs Writes.RenameMoves	TestFSMemoryAgreesWithHost
 fs rootOpeningCheck.OpeningIsConfined	none
+fs ConfineAgreesWithGo	none
+fs HostBodiesAgreeWithGo	none
 fs/mapped Maps.BoundedIsTheText	TestStdMappedLawsRun
 fs/mapped Maps.DescriptorMapsTheFile	TestStdMappedLawsRun
 fs/mapped Maps.DirIsNotRegular	TestStdMappedLawsRun
@@ -768,6 +770,9 @@ os Process.GetwdIsAbsolute	TestStdHostLawsHold
 os Process.GetwdIsStable	TestStdHostLawsHold
 os Self.DirsAreAbsolute	TestStdHostLawsHold
 os Self.PidIsPositive	TestStdHostLawsHold
+os EnvironAgreesWithGo	none
+os ErrnoTextIsGos	none
+os GetwdAgreesWithGo	none
 os/host CPUPercentInvariants	TestStdHostLawsRun
 os/host CmdlineParsing	TestStdHostLawsRun
 os/host FindProcessFindsOrFails	TestStdHostLawsRun

@@ -803,7 +803,7 @@ func ReadDirPage(h Host, path string, from DirCursor, limit int) DirPage fails N
 
 // ReadFile is the whole text of the file at path.
 func ReadFile(h Host, path string) string fails NotFound | Denied | Failed {
-	try hostReadFile(try at(h, path))
+	try hostReadFile(h, try at(h, path))
 }
 
 // Text is the text of a Mapped: a borrow of it (types.md, Borrows 8). It
@@ -910,17 +910,17 @@ law MapTextIsText(s string) {
 
 // ReadDir is the names of the entries of the directory at path, sorted.
 func ReadDir(h Host, path string) []string fails NotFound | Denied | Failed {
-	try hostReadDir(try at(h, path))
+	try hostReadDir(h, try at(h, path))
 }
 
 // Stat describes the file at path, after symbolic links.
 func Stat(h Host, path string) Info fails NotFound | Denied | Failed {
-	try hostStat(try at(h, path))
+	try hostStat(h, try at(h, path))
 }
 
 // Lstat is Stat of path itself: a symbolic link is not followed.
 func Lstat(h Host, path string) Info fails NotFound | Denied | Failed {
-	try hostLstat(try atLast(h, path))
+	try hostLstat(h, try atLast(h, path))
 }
 
 // ReadEntry returns rich non-following metadata (Lstat semantics) for path.
@@ -1067,8 +1067,14 @@ func UnlockFile(_ Host, l FileLock) { hostUnlockFile(l.fd) }
 
 extern go ergo.local/prototype/runtime/v1.FSLockFile func hostLockFile(path string, wait duration) int fails NotFound | Denied | Failed
 extern go ergo.local/prototype/runtime/v1.FSUnlockFile func hostUnlockFile(fd int)
-func hostReadFile(path string) string fails NotFound | Denied | Failed {
+func hostReadFile(_ Host, path string) string fails NotFound | Denied | Failed {
 	let (text, e) = rawReadFile(path)
+	try readFileOf(path, text, e)
+}
+
+// readFileOf is ReadFile's answer from its primitive's: the text, or the
+// failure errno e names.
+func readFileOf(path string, text string, e int) string fails NotFound | Denied | Failed {
 	try errnoFails(path, e)
 	text
 }
@@ -1085,25 +1091,30 @@ func errnoFails(path string, e int) fails NotFound | Denied | Failed {
 	}
 }
 
-func hostReadDir(path string) []string fails NotFound | Denied | Failed {
+func hostReadDir(_ Host, path string) []string fails NotFound | Denied | Failed {
 	let (names, e) = rawReadDir(path)
+	try readDirOf(path, names, e)
+}
+
+func readDirOf(path string, names []string, e int) []string fails NotFound | Denied | Failed {
 	try errnoFails(path, e)
 	names
 }
 
-func hostStat(path string) Info fails NotFound | Denied | Failed {
+func hostStat(_ Host, path string) Info fails NotFound | Denied | Failed {
 	let (size, mode, _, _, e) = rawStat(path)
-	try errnoFails(path, e)
-	infoOf(path, size, mode)
+	try statOf(path, size, mode, e)
 }
 
-func hostLstat(path string) Info fails NotFound | Denied | Failed {
+func hostLstat(_ Host, path string) Info fails NotFound | Denied | Failed {
 	let (size, mode, _, _, e) = rawLstat(path)
-	try errnoFails(path, e)
-	infoOf(path, size, mode)
+	try statOf(path, size, mode, e)
 }
 
-func infoOf(path string, size int, mode int) Info {
+// statOf is Stat's answer from its primitive's: Go's os.FileInfo of the
+// file (its Name the path's last element), or the failure errno e names.
+func statOf(path string, size int, mode int, e int) Info fails NotFound | Denied | Failed {
+	try errnoFails(path, e)
 	Info{Name: statName(path), Size: size, Dir: (mode & 0xF000) == 0x4000, Perm: mode & 0x1FF}
 }
 
@@ -1122,12 +1133,27 @@ func statName(path string) string {
 // HostBodiesAgreeWithGo: the Ergo bodies over the host primitives give
 // what Go's bindings give, the failure included, on the paths of seed k
 // (each primitive's own agreement with Go: internal/selfhostcheck
-// TestNativeHostPrimitivesAgreeWithGo).
+// TestNativeHostPrimitivesAgreeWithGo). The law calls the primitives and
+// Go's bindings itself: a law holds no host provider to call the bodies
+// with.
 law HostBodiesAgreeWithGo(k int) {
 	for p in hostLawPaths(k) {
-		for op in 0..4 {
-			assert hostText(p, op, false) == hostText(p, op, true)
-		}
+		assert outcome(func() string fails NotFound | Denied | Failed {
+			let (t, e) = rawReadFile(p)
+			try readFileOf(p, t, e)
+		}) == outcome(func() string fails NotFound | Denied | Failed { try goReadFile(p) })
+		assert outcome(func() string fails NotFound | Denied | Failed {
+			let (ns, e) = rawReadDir(p)
+			strings.Join(try readDirOf(p, ns, e), "|")
+		}) == outcome(func() string fails NotFound | Denied | Failed { strings.Join(try goReadDir(p), "|") })
+		assert outcome(func() string fails NotFound | Denied | Failed {
+			let (size, mode, _, _, e) = rawStat(p)
+			infoText(try statOf(p, size, mode, e))
+		}) == outcome(func() string fails NotFound | Denied | Failed { infoText(try goStat(p)) })
+		assert outcome(func() string fails NotFound | Denied | Failed {
+			let (size, mode, _, _, e) = rawLstat(p)
+			infoText(try statOf(p, size, mode, e))
+		}) == outcome(func() string fails NotFound | Denied | Failed { infoText(try goLstat(p)) })
 	}
 	true
 }
@@ -1137,27 +1163,21 @@ func hostLawPaths(k int) []string {
 	[]string{all[((k%all.Len())+all.Len())%all.Len()], all[((k/7%all.Len())+all.Len())%all.Len()]}
 }
 
-func hostText(p string, op int, goRoute bool) string {
-	let t = hostOp(p, op, goRoute) catch {
-	case NotFound as f:
-		return "NotFound \(f.Path)"
-	case Denied as f:
-		return "Denied \(f.Path)"
-	case Failed as f:
-		return "Failed \(f.Path) \(f.Reason)"
-	}
-	"ok \(t)"
+func infoText(i Info) string {
+	"\(i.Name) \(i.Size) \(i.Dir) \(i.Perm)"
 }
 
-func hostOp(p string, op int, goRoute bool) string fails NotFound | Denied | Failed {
-	if op == 0 {
-		return if goRoute { try goReadFile(p) } else { try hostReadFile(p) }
+// outcome is f's answer as text: its value or its failure.
+func outcome(f func() string fails NotFound | Denied | Failed) string {
+	let t = f() catch {
+	case NotFound as n:
+		return "NotFound \(n.Path)"
+	case Denied as d:
+		return "Denied \(d.Path)"
+	case Failed as x:
+		return "Failed \(x.Path) \(x.Reason)"
 	}
-	if op == 1 {
-		return strings.Join(if goRoute { try goReadDir(p) } else { try hostReadDir(p) }, "|")
-	}
-	let i = if op == 2 { if goRoute { try goStat(p) } else { try hostStat(p) } } else { if goRoute { try goLstat(p) } else { try hostLstat(p) } }
-	"\(i.Name) \(i.Size) \(i.Dir) \(i.Perm)"
+	"ok \(t)"
 }
 
 extern go ergo.local/prototype/runtime/v1.FSHostReadFile func rawReadFile(path string) (string, int)
