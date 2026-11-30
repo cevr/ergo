@@ -3,7 +3,8 @@ import option
 import strings
 
 // Lends are the parameter modes PlanRCLending plans calls with: for each
-// function of the package by name, whether each parameter is lent (the
+// function of the package by its symbol (nativeobj.SymName, a call's
+// target), whether each parameter is lent (the
 // callee only reads it: the caller keeps its reference, no dup before the
 // call and no drop at the callee's end; Perceus's borrowed parameters),
 // and whether a call of the runtime (a target starting RuntimePrefix)
@@ -32,13 +33,13 @@ func LendsOf(p nativeobj.Package) Lends {
 		for k in 0..fn.Params.Len() {
 			m = m.Append(IsRC(p, fn.Slots[k]))
 		}
-		modes[fn.Name] = m
+		modes[nativeobj.SymName(p, fn.Name)] = m
 	}
 	let mut changed = true
 	for changed {
 		changed = false
 		for fn in p.Funcs {
-			let had = modeOf(modes, fn.Name)
+			let had = modeOf(modes, nativeobj.SymName(p, fn.Name))
 			let mut m = had
 			for k in 0..had.Len() {
 				if had[k] && takes(p, fn, k, Lends{Params: modes, Runtime: true}) {
@@ -46,7 +47,7 @@ func LendsOf(p nativeobj.Package) Lends {
 					changed = true
 				}
 			}
-			modes[fn.Name] = m
+			modes[nativeobj.SymName(p, fn.Name)] = m
 		}
 	}
 	Lends{Params: modes, Runtime: true}
@@ -152,16 +153,16 @@ law LentParamsAreReadOnly(k int) {
 	let i = nativeobj.TInt
 	let size = lawFunc("size", []int{sl}, []int{i}, []int{sl, i}, []nativeobj.Op{nativeobj.Len{Dst: 1, Src: 0}, nativeobj.Return{Vals: []int{1}}})
 	let keep = lawFunc("keep", []int{sl}, []int{sl}, []int{sl}, []nativeobj.Op{nativeobj.Return{Vals: []int{0}}})
-	let on = lawFunc("on", []int{sl}, []int{i}, []int{sl, i}, []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "size", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
+	let on = lawFunc("on", []int{sl}, []int{i}, []int{sl, i}, []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: nativeobj.SymName(p0, "size"), Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
 	let twice = lawFunc("twice", []int{sl}, []int{i}, []int{sl, i, i, i}, []nativeobj.Op{
-		nativeobj.Call{Dsts: []int{1}, Target: if k%2 == 0 { "size" } else { "on" }, Args: []int{0}},
+		nativeobj.Call{Dsts: []int{1}, Target: nativeobj.SymName(p0, if k%2 == 0 { "size" } else { "on" }), Args: []int{0}},
 		nativeobj.Len{Dst: 2, Src: 0},
 		nativeobj.Arith{Dst: 3, Kind: nativeobj.AAdd, A: 1, B: 2},
 		nativeobj.Return{Vals: []int{3}},
 	})
 	let p = nativeobj.Package{..p0, Funcs: []nativeobj.Func{size, keep, on, twice}}
 	let l = LendsOf(p)
-	let modes = Lent(l, "size", 0) && Lent(l, "on", 0) && Lent(l, "twice", 0) && !Lent(l, "keep", 0) && Lent(l, "ergo_io_print", 0) && !Lent(l, "elsewhere", 0)
+	let modes = Lent(l, nativeobj.SymName(p, "size"), 0) && Lent(l, nativeobj.SymName(p, "on"), 0) && Lent(l, nativeobj.SymName(p, "twice"), 0) && !Lent(l, nativeobj.SymName(p, "keep"), 0) && Lent(l, "ergo_io_print", 0) && !Lent(l, "elsewhere", 0)
 	let s = PlanRCLending(p, size, l) catch {
 	case NotLowered:
 		return false

@@ -699,7 +699,7 @@ func PlanRC(p nativeobj.Package, f0 nativeobj.Func) RCPlan fails NotLowered {
 // and a call passes a lent argument without its reference.
 func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan fails NotLowered {
 	let pinned = PinnedSlots(p, f0)
-	let own = modeOf(lends.Params, f0.Name)
+	let own = modeOf(lends.Params, nativeobj.SymName(p, f0.Name))
 	let f = try lentView(p, try rcView(p, f0, pinned), own)
 	let mut slots = []int{}
 	for s, t in f.Slots {
