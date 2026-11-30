@@ -421,6 +421,16 @@ func (c *checker) collect() {
 				if c.deriveRes.ReplacedDecls != nil && c.deriveRes.ReplacedDecls[d] {
 					continue
 				}
+				if isContentMapperDerive(d) && c.derive == nil {
+					// Checked without the content-mapper pass (check.go
+					// runs it first): the plan is not expanded, so the
+					// type has no body; refused as expandDerives refuses
+					// it with no expander.
+					c.errorf(d.Derive, CodeType, "content mapper expander is not registered")
+					tn := &TypeName{Name: d.Name.Name, Pkg: c.pkg, Pos: d.Name.Pos(), Type: invalid, Decl: d, file: fi, id: newID()}
+					c.declare(d.Name, tn)
+					continue
+				}
 				if d.Derive != nil && c.derive != nil && c.derive.RefusedRoots[d.Name.Name] {
 					tn := &TypeName{Name: d.Name.Name, Pkg: c.pkg, Pos: d.Name.Pos(), Type: invalid, Decl: d, file: fi, id: newID()}
 					c.declare(d.Name, tn)

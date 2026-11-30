@@ -146,6 +146,9 @@ type Suite struct {
 	// commands by name (Ledger.Commands): its tests, which run only where
 	// a row names them.
 	Commands map[string][]string
+	// Scoped, set for the make suite, runs each test in a memory scope
+	// rather than under RLIMIT_DATA (execTest).
+	Scoped bool
 	// Families are the Named tests of a Go suite that are no test but a
 	// family split into parts, TestXPart0, TestXPart1 … (a test split to
 	// fit the gate's step limit): the runner runs a family as every one of
@@ -176,6 +179,49 @@ func partsPattern(name string) string {
 
 // commandSuite is the name of the suite of the ledgers' commands.
 const commandSuite = "command"
+
+// makeSuite is the name of the suite of the make targets the ledgers name
+// (make:DIR:TARGET): a command suite whose test DIR:TARGET runs
+// make -C DIR TARGET in the copy, in a scope (Suite.Scoped).
+const makeSuite = "make"
+
+// makeWords are the words of the make suite's test DIR:TARGET.
+func makeWords(test string) []string {
+	dir, target, _ := strings.Cut(test, ":")
+	return []string{"make", "-C", "{root}/" + dir, target}
+}
+
+// makeTarget says why test (DIR:TARGET) names no target of a Makefile of
+// DIR in the checkout at root, or "" when it does: a rule line whose
+// targets hold TARGET.
+func makeTarget(root, test string) string {
+	dir, target, ok := strings.Cut(test, ":")
+	if !ok || dir == "" || target == "" || strings.ContainsAny(target, ": ") {
+		return "want make:DIR:TARGET"
+	}
+	for _, name := range []string{"GNUmakefile", "makefile", "Makefile"} {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(dir), name))
+		if err != nil {
+			continue
+		}
+		rule := regexp.MustCompile(`(?m)^([^\s:#=][^:#=]*\s)?` + regexp.QuoteMeta(target) + `(\s[^:#=]*)?:([^=]|$)`)
+		if rule.Match(data) {
+			return ""
+		}
+		return name + " of " + dir + " has no rule for " + target
+	}
+	return "no Makefile in " + dir
+}
+
+// scopeWords bound a scoped suite's command: a cgroup scope whose memory
+// the kernel caps at limit, swap off, where systemd-run is on PATH; else
+// none, and the command runs under RLIMIT_DATA as every other child.
+func scopeWords(limit uint64, env []string) []string {
+	if limit == 0 || lookPathIn("systemd-run", env) == "systemd-run" {
+		return nil
+	}
+	return []string{"systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=" + strconv.FormatUint(limit, 10), "-p", "MemorySwapMax=0", "--"}
+}
 
 // Deadlines of the mutant pass, derived from the coverage pass: a child may
 // take deadlineFactor times as long as the same test or build took there,
@@ -708,6 +754,31 @@ var execTokens atomic.Uint64
 // execStarted is exec of a child that prints startLine when the test it
 // runs starts ("" for none): outcome.started says whether it did.
 func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
+	return e.execLimited(ctx, dir, argv, env, deadline, startLine, e.cfg.Memory)
+}
+
+// execTest runs test of suite s as execStarted does. A scoped suite's
+// command runs in a scope whose memory the kernel caps at the run's limit
+// (scopeWords) and with no RLIMIT_DATA, which a sanitizer build cannot
+// run under: its shadow memory is a reservation of terabytes that
+// RLIMIT_DATA counts (measured: make test-host under prlimit --data=2GiB,
+// "ReserveShadowMemoryRange failed"). Where no scope can be made it runs
+// under RLIMIT_DATA, and a sanitizer target fails on the unmutated tree:
+// its rows are unjudged, never judged unbounded.
+func (e *engine) execTest(ctx context.Context, s *Suite, dir string, argv, env []string, deadline time.Duration, startLine string) outcome {
+	if !s.Scoped {
+		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+	}
+	scope := scopeWords(e.cfg.Memory, env)
+	if scope == nil {
+		return e.execStarted(ctx, dir, argv, env, deadline, startLine)
+	}
+	return e.execLimited(ctx, dir, append(scope, argv...), env, deadline, startLine, 0)
+}
+
+// execLimited is execStarted with the RLIMIT_DATA limit of the child (0:
+// none).
+func (e *engine) execLimited(ctx context.Context, dir string, argv, env []string, deadline time.Duration, startLine string, limit uint64) outcome {
 	start := time.Now()
 	out := &tail{needles: []string{timeoutPanic, startLine}}
 	cmd := exec.Command(lookPathIn(argv[0], env), argv[1:]...)
@@ -741,7 +812,7 @@ func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string
 	ownGroup(cmd)
 	subreaper()
 	unlock := starting()
-	if err := proclimit.Start(cmd, e.cfg.Memory); err != nil {
+	if err := proclimit.Start(cmd, limit); err != nil {
 		unlock()
 		return outcome{reason: "fail", tail: err.Error()}
 	}
@@ -778,7 +849,7 @@ func (e *engine) execStarted(ctx context.Context, dir string, argv, env []string
 	untrack(cmd.Process.Pid)
 	reapAfter(token)
 	o := outcome{seconds: time.Since(start).Seconds(), tail: out.String()}
-	o.reason = childReason(err, timedOut, e.cfg.Memory, watch.Stderr())
+	o.reason = childReason(err, timedOut, limit, watch.Stderr())
 	o.timeout = o.reason == "deadline" || o.reason == "fail" && out.saw(0)
 	if o.timeout {
 		// One reason whichever clock fired: the test's own -test.timeout

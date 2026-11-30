@@ -1491,6 +1491,7 @@ test TestDeriveOperatorsDuplicatesAndStrict {
 		Rule:       "dup",
 		Killers:    []string{},
 		Gap:        "",
+		Hangs:      "",
 		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
 		Refused:    false,
 		Regenerate: option.None,

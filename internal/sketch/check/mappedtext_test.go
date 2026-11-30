@@ -72,14 +72,14 @@ func TestMappedTextRows(t *testing.T) {
 	}
 }
 
-// TestMappedTextLenMethod verifies that t.Len() and fs.Len(t) work on fs.Text
+// TestMappedTextLenMethod verifies that t.Len() works on fs.Text
 // while preserving Borrows 8 lifetime checks (use-after-close and escaping
 // method values remain refused S108).
 func TestMappedTextLenMethod(t *testing.T) {
 	const okSrc = `import fs
 
 func count(t fs.Text) int {
-	t.Len() + fs.Len(t) + t[0:1].Len()
+	t.Len() + t[0:1].Len()
 }
 
 func fromMapped() int {

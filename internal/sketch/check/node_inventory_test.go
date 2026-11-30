@@ -281,3 +281,76 @@ func TestDecidedNodeInventory(t *testing.T) {
 		}
 	}
 }
+
+// inspectSkips are the fields Inspect does not walk by its contract: the
+// comments (walk.go: comments are not visited), and the patterns as
+// written, which only the formatter reads; the passes read the expansion
+// in List (orpattern.go).
+var inspectSkips = map[string]bool{
+	"Doc": true, "Comments": true, "CaseClause.Written": true, "CatchArm.Written": true,
+}
+
+// TestInspectVisitsEveryNode: syntax.Inspect visits every node the parser
+// builds. The rows of decidedCases build every node type and field
+// (TestDecidedNodeInventory); each node reachable through a row's tree by
+// reflection must be one Inspect calls its function on, so a walk that
+// skips a node kind fails here by name, not as a panic of a pass that
+// reports at it (the owner map is built by Inspect: ~comparable reported
+// at a *TypeTerm of no file).
+//
+// Mutant: inspect-skips-type-term.
+func TestInspectVisitsEveryNode(t *testing.T) {
+	nodeType := reflect.TypeFor[syntax.Node]()
+	missed := map[string]string{}
+	for _, tc := range decidedCases {
+		file, err := syntax.Parse(tc.src)
+		if err != nil {
+			continue // TestDecidedNodeInventory names it
+		}
+		visited := map[syntax.Node]bool{}
+		syntax.Inspect(file, func(n syntax.Node) bool {
+			visited[n] = true
+			return true
+		})
+		var reach func(v reflect.Value, seen map[uintptr]bool)
+		reach = func(v reflect.Value, seen map[uintptr]bool) {
+			switch v.Kind() {
+			case reflect.Pointer:
+				if v.IsNil() || seen[v.Pointer()] {
+					return
+				}
+				seen[v.Pointer()] = true
+				if v.Type().Implements(nodeType) {
+					n := v.Interface().(syntax.Node)
+					if !visited[n] && missed[v.Type().String()] == "" {
+						missed[v.Type().String()] = tc.name
+					}
+				}
+				reach(v.Elem(), seen)
+			case reflect.Interface:
+				if !v.IsNil() {
+					reach(v.Elem(), seen)
+				}
+			case reflect.Slice:
+				for i := range v.Len() {
+					reach(v.Index(i), seen)
+				}
+			case reflect.Struct:
+				for i := range v.NumField() {
+					if f := v.Type().Field(i); f.IsExported() && !inspectSkips[f.Name] && !inspectSkips[v.Type().Name()+"."+f.Name] {
+						reach(v.Field(i), seen)
+					}
+				}
+			}
+		}
+		reach(reflect.ValueOf(file), map[uintptr]bool{})
+	}
+	var names []string
+	for k := range missed {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		t.Errorf("syntax.Inspect does not visit the %s of row %q", k, missed[k])
+	}
+}

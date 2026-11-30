@@ -1014,12 +1014,21 @@ type preludeState struct {
 
 var preludeOnce preludeState
 
+// preludeImp is the importer that checked the prelude's bootstrap packages
+// (isBootstrapStd) from source, or nil. The prelude is one per process, so
+// they are too: another importer takes them from it, or its packages would
+// meet the prelude's types as distinct ones (option.Option[T] and the
+// prelude's Option[T]) and core's ergo:alias re-exports would stay
+// unresolved.
+var preludeImp *stdImporter
+
 // prelude checks the embedded prelude once per process. Its exported
 // declarations form the scope above the universe for every other package.
 func prelude() preludeResult {
 	preludeOnce.Do(func() {
 		u := universe()
 		imp := Std.(*stdImporter)
+		preludeImp = imp
 		optPkg, err := imp.importPreludeDep("option")
 		if err != nil {
 			panic("check: std option does not check: " + err.Error())
@@ -1201,6 +1210,9 @@ func (s *stdImporter) importPreludeDep(path string) (*Package, error) {
 func (s *stdImporter) Import(path string) (*Package, error) {
 	if s.affected != nil && !s.affected[path] {
 		return Std.Import(path)
+	}
+	if p := preludeImp; p != nil && p != s && s.affected == nil && isBootstrapStd(path) && preludeOnce.done.Load() {
+		return p.Import(path)
 	}
 	s.mu.Lock()
 	e := s.entries[path]

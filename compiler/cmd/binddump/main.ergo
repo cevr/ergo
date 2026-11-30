@@ -89,6 +89,62 @@ func replacesOf(d string) []Replace needs fs.Files {
 }
 
 // moduleOf finds the ergo.mod in d or a folder above it.
+// graph is a module's package graph as task.Model reads it: each
+// package's imports among the module's packages and its source bytes.
+type graph { paths []string, imports [][]int, weights []int }
+
+// moduleGraph is the graph of the packages of the module named module
+// at root: a folder of .ergo files outside testdata is a package, and
+// its import lines name the others.
+func moduleGraph(root string, module string) graph fails os.Exit needs fs.Files {
+	let mut paths = []string{}
+	let mut lines = [][]string{}
+	let mut weights = []int{}
+	let mut dirs = []string{""}
+	for dirs.Len() > 0 {
+		let rel = dirs[dirs.Len()-1]
+		dirs = dirs[0 : dirs.Len()-1]
+		let d = if rel == "" { root } else { root + "/" + rel }
+		let names = fs.Files.ReadDir(d) catch {
+		case _:
+			return os.Exit{Code: 1, Message: "binddump: cannot read the folder \(d)"}
+		}
+		let mut bytes = 0
+		let mut imps = []string{}
+		for name in names {
+			let at = d + "/" + name
+			if strings.HasSuffix(name, ".ergo") {
+				let src = try read(at)
+				bytes = bytes + src.Len()
+				for l in strings.Split(src, "\n") {
+					if strings.HasPrefix(l, "import ") {
+						imps = imps.Append(strings.TrimSpace(l[7:l.Len()]))
+					}
+				}
+			} else if name != "testdata" && !strings.HasPrefix(name, ".") && fs.IsDir(at) {
+				dirs = dirs.Append(if rel == "" { name } else { rel + "/" + name })
+			}
+		}
+		if bytes > 0 {
+			paths = paths.Append(if rel == "" { module } else { module + "/" + rel })
+			lines = lines.Append(imps)
+			weights = weights.Append(bytes)
+		}
+	}
+	let mut imports = [][]int{}
+	for imps in lines {
+		let mut own = []int{}
+		for path in imps {
+			let j = slices.Index(paths, path)
+			if j >= 0 && !slices.Contains(own, j) {
+				own = own.Append(j)
+			}
+		}
+		imports = imports.Append(own)
+	}
+	graph{paths: paths, imports: imports, weights: weights}
+}
+
 func moduleOf(d string) option.Option[Module] needs fs.Files {
 	let mut at = d
 	for {
@@ -255,6 +311,12 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 			}
 		}
 		rest = rest[2:rest.Len()]
+	}
+	if rest.Len() == 3 && rest[0] == "-model" {
+		let g = try moduleGraph(rest[1], rest[2])
+		let m = task.Model(g.imports, g.weights, threads)
+		io.Stdout.Print("packages \(g.paths.Len()) threads \(threads) ready \(m.Ready) idle \(m.Idle) waves \(m.Waves) wavesidle \(m.WavesIdle) path \(m.Path) total \(m.Total)\n")
+		return
 	}
 	if rest.Len() > 0 && rest[0] == "-unused" {
 		let mut b = strings.NewBuilder()

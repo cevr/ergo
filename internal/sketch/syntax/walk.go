@@ -71,13 +71,15 @@ func Inspect(n Node, f func(Node) bool) {
 	case *LawDecl:
 		walk(n.Name, n.TypeParams, n.Params, n.Body)
 		if n.Reach != nil {
-			idents(n.Reach.Targets)
-			if n.Reach.Pred != nil {
-				walk(n.Reach.Pred)
-			}
-			if n.Reach.To != nil {
-				walk(n.Reach.To)
-			}
+			Inspect(n.Reach, f)
+		}
+	case *LawReach:
+		idents(n.Targets)
+		if n.Pred != nil {
+			walk(n.Pred)
+		}
+		if n.To != nil {
+			walk(n.To)
 		}
 	case *AssertStmt:
 		walk(n.X)
@@ -116,6 +118,8 @@ func Inspect(n Node, f func(Node) bool) {
 		walk(n.Type, n.Key, n.Where)
 	case *FieldList:
 		fields(n)
+	case *TypeTerm:
+		walk(n.Type)
 	case *NeedsClause:
 		exprs(n.Names)
 	case *FactClause:
@@ -188,7 +192,7 @@ func Inspect(n Node, f func(Node) bool) {
 			Inspect(h, f)
 		}
 		for _, t := range n.Terms {
-			Inspect(t.Type, f)
+			Inspect(t, f)
 		}
 		exprs(n.Union)
 	case *ErrorRow:

@@ -675,7 +675,7 @@ func (w *With) discharge(cap Type, e *ContextEntry) {
 	}
 	i := sort.Search(len(w.Discharged), func(i int) bool {
 		dk, _ := keyOf(w.Discharged[i])
-		return dk.compare(k) > 0
+		return dk.byName(k) > 0
 	})
 	w.Discharged = append(w.Discharged, nil)
 	copy(w.Discharged[i+1:], w.Discharged[i:])

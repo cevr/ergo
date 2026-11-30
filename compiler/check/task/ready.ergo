@@ -1,0 +1,622 @@
+import compiler/check/bind
+import compiler/check/store
+import compiler/syntax
+import option
+import queue
+import scope
+import slices
+import sync
+import task
+import tasks
+
+// ready is the ready queue of a program's package tasks (Parcel v3's
+// request tracker): a package is ready once every package it imports has
+// ended, and a ready package starts as soon as a slot is free, at most
+// threads at once. No package waits for a wave. Of the ready packages the
+// one with the heaviest path of importers above it starts first (rank:
+// its weight plus its heaviest importer's rank; HLFET list scheduling),
+// the lowest index on a tie, so the longest chain is never started late.
+// When none runs and none is ready while some are left, those left (an
+// import cycle and every package that imports one, directly or not) are
+// released together, as the wave form's last wave. idle counts, at each
+// wait for a package to end, the free slots while a package is ready: the
+// work it fails to conserve, 0 by construction.
+type ready {
+	// state[i] is 0 while i waits on an import, 1 when it is ready, 2
+	// once it has started.
+	state     []int,
+	waiting   []int,
+	importers [][]int,
+	rank      []int,
+	nready    int,
+	running   int,
+	threads   int,
+	left      int,
+	released  bool,
+	idle      int,
+}
+
+// importsOf is, for each package, the indices of the packages it imports
+// that the program holds, in its import list's order.
+func importsOf(pkgs []Package) [][]int {
+	let mut out = [][]int{}
+	for p in pkgs {
+		let mut own = []int{}
+		for path in bind.Imports(p.Files) {
+			let i = indexOf(pkgs, path)
+			if i >= 0 {
+				own = own.Append(i)
+			}
+		}
+		out = out.Append(own)
+	}
+	out
+}
+
+// weightOf is a package's weight for its rank: its syntax nodes, the
+// work its task does in proportion.
+func weightOf(p Package) int {
+	let mut n = 1
+	for f in p.Files {
+		n = n + syntax.NumNodes(f.Parsed.Tree)
+	}
+	n
+}
+
+func newReady(imports [][]int, weights []int, threads int) ready {
+	let n = imports.Len()
+	let mut q = ready{state: slices.Repeat([]int{0}, n), waiting: slices.Repeat([]int{0}, n), importers: [][]int{}, rank: slices.Repeat([]int{0}, n), nready: 0, running: 0, threads: if threads < 1 { 1 } else { threads }, left: n, released: false, idle: 0}
+	for _ in 0..n {
+		q.importers = q.importers.Append([]int{})
+	}
+	for i, own in imports {
+		q.waiting[i] = own.Len()
+		for j in own {
+			q.importers[j] = q.importers[j].Append(i)
+		}
+	}
+	// Ranks from the top wave down: an importer sits in a higher wave
+	// than each package it imports. A package that never freezes ranks
+	// by its weight alone.
+	let level = levels(imports)
+	let mut top = 0
+	for l in level {
+		if l > top {
+			top = l
+		}
+	}
+	for i in 0..n {
+		q.rank[i] = weights[i]
+	}
+	let mut l = top
+	for l >= 0 {
+		for i in 0..n {
+			if level[i] == l {
+				let mut best = 0
+				for k in q.importers[i] {
+					if level[k] > l && q.rank[k] > best {
+						best = q.rank[k]
+					}
+				}
+				q.rank[i] = weights[i] + best
+			}
+		}
+		l = l - 1
+	}
+	for i in 0..n {
+		if q.waiting[i] == 0 {
+			q.state[i] = 1
+			q.nready = q.nready + 1
+		}
+	}
+	q
+}
+
+// take starts the ready package of the highest rank, the lowest index on
+// a tie, when a slot is free, and is -1 when none may start now.
+func take(q mut ready) int {
+	if q.running >= q.threads || q.nready == 0 {
+		return -1
+	}
+	let mut best = -1
+	for i in 0..q.state.Len() {
+		if q.state[i] == 1 && (best < 0 || q.rank[i] > q.rank[best]) {
+			best = i
+		}
+	}
+	q.state[best] = 2
+	q.nready = q.nready - 1
+	q.running = q.running + 1
+	best
+}
+
+// finish ends package i: each importer that waited on it alone becomes
+// ready. A released package readies nothing: what imports it was
+// released with it.
+func finish(q mut ready, i int) {
+	q.running = q.running - 1
+	q.left = q.left - 1
+	if q.released {
+		return
+	}
+	for k in q.importers[i] {
+		q.waiting[k] = q.waiting[k] - 1
+		if q.waiting[k] == 0 && q.state[k] == 0 {
+			q.state[k] = 1
+			q.nready = q.nready + 1
+		}
+	}
+}
+
+// release readies every package left when none runs and none is ready:
+// the packages that can never freeze. It is the packages it readied, in
+// the program's order, and none once it has released them.
+func release(q mut ready) []int {
+	let mut out = []int{}
+	if q.released || q.running > 0 || q.nready > 0 {
+		return out
+	}
+	q.released = true
+	for i in 0..q.state.Len() {
+		if q.state[i] == 0 {
+			q.state[i] = 1
+			q.nready = q.nready + 1
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// waited records a wait for a running package to end: the slots free
+// while a package is ready are idle.
+func waited(q mut ready) {
+	let free = q.threads - q.running
+	q.idle = q.idle + if free < q.nready { free } else { q.nready }
+}
+
+// ended is a package task's result, by the package's index.
+type ended { At int, C Checked }
+
+// run checks pkgs through the ready queue: one runs each package as a
+// task of a Set this frame owns, against the frozen interfaces of its
+// imports (depsOf); this frame collects each result into the package's
+// place, so the result is in the program's order whatever order the tasks
+// end in. A released package binds against the interfaces done when it
+// was released, as the wave form's last wave does. A stop of the caller
+// stops every task and waits for each before run returns.
+func run(pkgs []Package, threads int, one own func(p Package, deps []store.Frozen) Checked) []Checked {
+	let n = pkgs.Len()
+	let mut weights = []int{}
+	for p in pkgs {
+		weights = weights.Append(weightOf(p))
+	}
+	let mut q = newReady(importsOf(pkgs), weights, threads)
+	let mut done = []option.Option[Checked]{}
+	for _ in 0..n {
+		done = done.Append(option.None)
+	}
+	let mut held = Map[int, []store.Frozen]{}
+	let results = queue.New[ended](n)
+	let crew = tasks.NewSet[queue.Closed](tasks.FailFast)
+	for q.left > 0 {
+		let mut i = take(&q)
+		for i >= 0 {
+			let deps = match held.Get(i) {
+			case option.Some{Value: d}:
+				d
+			case option.None:
+				depsOf(pkgs[i], pkgs, done)
+			}
+			let p = pkgs[i]
+			let at = i
+			tasks.Go(crew) { try results.Push(ended{At: at, C: one(p, deps)}) } catch {
+			case tasks.Closed:
+				Unreachable("check/task: the package Set closed while packages were left")
+			}
+			i = take(&q)
+		}
+		if q.running == 0 {
+			for k in release(&q) {
+				held[k] = depsOf(pkgs[k], pkgs, done)
+			}
+			continue
+		}
+		waited(&q)
+		let e = results.Pop() catch {
+		case queue.Closed:
+			Unreachable("check/task: the result queue closed while packages ran")
+			return []Checked{}
+		}
+		done[e.At] = option.Some{Value: e.C}
+		finish(&q, e.At)
+	}
+	crew.Wait() catch {
+	case queue.Closed:
+		Unreachable("check/task: a package task failed to hand its result over")
+	}
+	let mut result = []Checked{}
+	for d in done {
+		match d {
+		case option.Some{Value: c}:
+			result = result.Append(c)
+		case option.None:
+		}
+	}
+	result
+}
+
+// levels is the wave form's order: levels[i] is the wave of package i,
+// one more than the highest wave of the packages it imports. A package
+// that can never freeze gets -1.
+func levels(imports [][]int) []int {
+	let mut level = slices.Repeat([]int{-1}, imports.Len())
+	// Each pass places the packages whose imports are all placed; a pass
+	// that places none leaves the cycles at -1.
+	let mut placed = true
+	for placed {
+		placed = false
+		for i in 0..imports.Len() {
+			if level[i] >= 0 {
+				continue
+			}
+			let mut top = 0
+			let mut ok = true
+			for j in imports[i] {
+				if level[j] < 0 {
+					ok = false
+				} else if level[j]+1 > top {
+					top = level[j] + 1
+				}
+			}
+			if ok {
+				level[i] = top
+				placed = true
+			}
+		}
+	}
+	level
+}
+
+// checkWaves is the wave form Check had before the ready queue, the
+// reference of ReadyQueueAgreesWithWaves: wave by wave, each wave's
+// packages as tasks, the packages that never freeze last.
+func checkWaves(pkgs []Package, threads int) []Checked {
+	let level = levels(importsOf(pkgs))
+	let mut done = []option.Option[Checked]{}
+	let mut top = 0
+	for i in 0..pkgs.Len() {
+		done = done.Append(option.None)
+		if level[i] > top {
+			top = level[i]
+		}
+	}
+	for w in 0..top+2 {
+		let wave = if w <= top { w } else { -1 }
+		let mut members = []int{}
+		for i in 0..pkgs.Len() {
+			if level[i] == wave {
+				members = members.Append(i)
+			}
+		}
+		if members.Len() == 0 {
+			continue
+		}
+		let frozen = done
+		let out = tasks.Transform(members, threads, func(i int) Checked { CheckOne(pkgs[i], depsOf(pkgs[i], pkgs, frozen), threads) })
+		for k, i in members {
+			done[i] = option.Some{Value: out[k]}
+		}
+	}
+	let mut result = []Checked{}
+	for d in done {
+		match d {
+		case option.Some{Value: c}:
+			result = result.Append(c)
+		case option.None:
+		}
+	}
+	result
+}
+
+// modelled is a modelled run: the time its last package ends when package
+// i takes weights[i], and the slots it left idle while a package was
+// ready.
+type modelled { Makespan int, Idle int }
+
+// simulate is the ready queue's modelled run at threads: the same ready
+// as run, with each package's end at its start plus its weight; of the
+// running packages the one that ends first ends next, the lowest index on
+// a tie.
+func simulate(imports [][]int, weights []int, threads int) modelled {
+	let n = imports.Len()
+	let mut q = newReady(imports, weights, threads)
+	let mut ends = slices.Repeat([]int{-1}, n)
+	let mut now = 0
+	for q.left > 0 {
+		let mut i = take(&q)
+		for i >= 0 {
+			ends[i] = now + weights[i]
+			i = take(&q)
+		}
+		if q.running == 0 {
+			let _ = release(&q)
+			continue
+		}
+		waited(&q)
+		let mut next = -1
+		for k in 0..n {
+			if ends[k] >= 0 && (next < 0 || ends[k] < ends[next]) {
+				next = k
+			}
+		}
+		now = ends[next]
+		ends[next] = -1
+		finish(&q, next)
+	}
+	modelled{Makespan: now, Idle: q.idle}
+}
+
+// simulateWaves is the wave form's modelled run: a wave's packages start
+// in the program's order as slots free, and the next wave only once the
+// whole wave has ended. Idle counts the free slots, at each wait, while a
+// package of a later wave has all its imports ended.
+func simulateWaves(imports [][]int, weights []int, threads int) modelled {
+	let n = imports.Len()
+	let level = levels(imports)
+	let mut top = 0
+	for l in level {
+		if l > top {
+			top = l
+		}
+	}
+	let mut state = slices.Repeat([]int{0}, n)
+	let mut ends = slices.Repeat([]int{-1}, n)
+	let mut now = 0
+	let mut idle = 0
+	for w in 0..top+2 {
+		let wave = if w <= top { w } else { -1 }
+		let mut running = 0
+		let mut more = true
+		for more {
+			for i in 0..n {
+				if running < threads && level[i] == wave && state[i] == 0 {
+					state[i] = 1
+					ends[i] = now + weights[i]
+					running = running + 1
+				}
+			}
+			if running == 0 {
+				more = false
+				continue
+			}
+			let mut ready = 0
+			for i in 0..n {
+				if state[i] == 0 && level[i] >= 0 {
+					let mut ok = true
+					for j in imports[i] {
+						ok = ok && state[j] == 2
+					}
+					if ok {
+						ready = ready + 1
+					}
+				}
+			}
+			let free = threads - running
+			idle = idle + if free < ready { free } else { ready }
+			let mut next = -1
+			for k in 0..n {
+				if ends[k] >= 0 && (next < 0 || ends[k] < ends[next]) {
+					next = k
+				}
+			}
+			now = ends[next]
+			ends[next] = -1
+			state[next] = 2
+			running = running - 1
+		}
+	}
+	modelled{Makespan: now, Idle: idle}
+}
+
+func modOf(x int, n int) int { ((x % n) + n) % n }
+
+// dagOf is a seeded program of 2 to 9 packages m/p0..: each pick past the
+// first adds an import of one package by another, a cycle or a
+// self-import included. Each package's F sums its imports' F, so a
+// selector reads an import's interface.
+func dagOf(picks []int) []Package {
+	let n = if picks.Len() == 0 { 2 } else { 2 + modOf(picks[0], 8) }
+	let mut imports = [][]int{}
+	for _ in 0..n {
+		imports = imports.Append([]int{})
+	}
+	for k, v in picks {
+		if k == 0 {
+			continue
+		}
+		let from = modOf(v, n)
+		let to = modOf(v/n, n)
+		if !slices.Contains(imports[from], to) {
+			imports[from] = imports[from].Append(to)
+		}
+	}
+	let mut pkgs = []Package{}
+	for i in 0..n {
+		let mut src = ""
+		let mut body = "1"
+		for j in imports[i] {
+			src = src + "import m/p\(j)\n"
+			body = body + " + p\(j).F()"
+		}
+		src = src + "\nfunc F() int { " + body + " }\n"
+		pkgs = pkgs.Append(Package{Path: "m/p\(i)", Files: []bind.File{file("p.ergo", src)}})
+	}
+	pkgs
+}
+
+// weightsOf is a seeded weight from 1 to 9 for each of n packages.
+func weightsOf(picks []int, n int) []int {
+	let mut out = []int{}
+	for i in 0..n {
+		let w = if picks.Len() == 0 { 1 } else { picks[i%picks.Len()] + 7*i }
+		out = out.Append(1 + modOf(w, 9))
+	}
+	out
+}
+
+// sameChecked is whether a and b check pkgs alike: each package in pkgs'
+// order, its declarations and imports, and every node's resolution.
+func sameChecked(pkgs []Package, a []Checked, b []Checked) bool {
+	let mut ok = a.Len() == b.Len() && a.Len() == pkgs.Len()
+	for k, c in a {
+		if !ok {
+			break
+		}
+		let d = b[k]
+		let sc = store.Of(c.Store)
+		let sd = store.Of(d.Store)
+		ok = c.Path == d.Path && c.Path == pkgs[k].Path && store.NumDecls(sc) == store.NumDecls(sd) && store.ImportPaths(sc) == store.ImportPaths(sd)
+		for f, file in pkgs[k].Files {
+			let t = file.Parsed.Tree
+			for i in 0..syntax.NumNodes(t) {
+				let x = bind.PNodeOf(c.Parents, f, syntax.NodeAt(t, i))
+				ok = ok && same(bind.ResolutionOf(c.Uses, c.Parents, x), bind.ResolutionOf(d.Uses, d.Parents, x))
+			}
+		}
+	}
+	ok
+}
+
+// ReadyQueueAgreesWithWaves: on a seeded package graph, cycles and
+// self-imports included, the ready queue checks every package as the wave
+// form does, in the program's order, on one task, on two to four and on
+// five to nine; the modelled run of the same graph never leaves a slot
+// idle while a package is ready, at each of those counts.
+law ReadyQueueAgreesWithWaves(picks []int, n int) {
+	let pkgs = dagOf(picks)
+	let want = checkWaves(pkgs, 1)
+	let imports = importsOf(pkgs)
+	let weights = weightsOf(picks, pkgs.Len())
+	let mut ok = true
+	for threads in []int{1, 2 + modOf(n, 3), 5 + modOf(n, 5)} {
+		ok = ok && sameChecked(pkgs, want, Check(pkgs, threads)) && simulate(imports, weights, threads).Idle == 0
+	}
+	ok
+}
+
+// UnfrozenImportsHoldTheirDependents: a package that can never freeze (on
+// an import cycle, or importing one directly or not) starts only after
+// every package that can has ended, and binds against an empty interface
+// for each import that cannot freeze, as the wave form's last wave; a
+// package that can freeze starts after each of its imports ended.
+law UnfrozenImportsHoldTheirDependents(picks []int, n int) {
+	let pkgs = dagOf(picks)
+	let imports = importsOf(pkgs)
+	let level = levels(imports)
+	let log = sync.NewRef[[]int]([]int{})
+	let empty = sync.NewRef[bool](true)
+	let threads = 1 + modOf(n, 4)
+	let _ = run(pkgs, threads, func(p Package, deps []store.Frozen) Checked {
+		let i = indexOf(pkgs, p.Path)
+		log.Update(func(v []int) []int { v.Append(i) })
+		if level[i] < 0 {
+			for d in deps {
+				let j = indexOf(pkgs, store.PathOf(store.Of(d)))
+				if j >= 0 && level[j] < 0 && store.NumDecls(store.Of(d)) > 0 {
+					empty.Set(false)
+				}
+			}
+		}
+		let c = CheckOne(p, deps, 1)
+		log.Update(func(v []int) []int { v.Append(-1 - i) })
+		c
+	})
+	let events = log.Get()
+	let mut ok = empty.Get() && events.Len() == 2*pkgs.Len()
+	for k, e in events {
+		if e < 0 {
+			continue
+		}
+		for m in 0..events.Len() {
+			let other = events[m]
+			if other >= 0 || m < k {
+				continue
+			}
+			// No package that e waits for ends after e starts.
+			let j = -1 - other
+			ok = ok && !(level[e] < 0 && level[j] >= 0) && !(level[e] >= 0 && slices.Contains(imports[e], j))
+		}
+	}
+	ok
+}
+
+// StopEndsEveryPackageTask: a stop of the task that runs Check, at a
+// seeded package task, ends every package task before the stop returns:
+// none is left running, and none starts after it.
+law StopEndsEveryPackageTask(picks []int, n int, at int) {
+	let pkgs = dagOf(picks)
+	let live = sync.NewRef[int](0)
+	let starts = sync.NewRef[int](0)
+	let reached = sync.NewLatch()
+	let never = sync.NewLatch()
+	let stopAt = 1 + modOf(at, pkgs.Len())
+	let threads = 1 + modOf(n, 4)
+	let t = task.Go() {
+		let _ = run(pkgs, threads, func(p Package, deps []store.Frozen) Checked {
+			live.Update(func(v int) int { v + 1 })
+			scope.OnExit() {
+				live.Update(func(v int) int { v - 1 })
+			}
+			let k = sync.Modify(starts, func(v int) (int, int) { (v + 1, v + 1) })
+			if k == stopAt {
+				let _ = reached.Open()
+				never.Await()
+			}
+			CheckOne(p, deps, 1)
+		})
+		true
+	}
+	reached.Await()
+	t.Stop()
+	let after = starts.Get()
+	live.Get() == 0 && after >= stopAt && after < stopAt+threads && starts.Get() == after
+}
+
+// Modelled is a package graph's modelled runs at some slots, package i
+// taking weights[i] and importing the packages imports[i] names: the time
+// the ready queue's run ends (Ready) and the slots it left idle while a
+// package was ready (Idle), and the same of the wave form's run (Waves,
+// WavesIdle). No schedule ends before Path, the heaviest chain of
+// imports, nor before Total, the whole weight, is shared by the slots.
+// binddump -model prints it for a module.
+type Modelled { Ready int, Idle int, Waves int, WavesIdle int, Path int, Total int }
+
+// Model is the modelled runs of the graph imports, weighted by weights,
+// at threads slots.
+func Model(imports [][]int, weights []int, threads int) Modelled {
+	let r = simulate(imports, weights, threads)
+	let w = simulateWaves(imports, weights, threads)
+	let q = newReady(imports, weights, threads)
+	let mut path = 0
+	let mut total = 0
+	for i, k in q.rank {
+		total = total + weights[i]
+		if k > path {
+			path = k
+		}
+	}
+	Modelled{Ready: r.Makespan, Idle: r.Idle, Waves: w.Makespan, WavesIdle: w.Idle, Path: path, Total: total}
+}
+
+// ReadyQueueModelIsBounded: on a seeded graph whose packages all freeze,
+// the ready queue's modelled run ends no sooner than Path and Total over
+// the slots allow, and no later than Graham's bound for a list schedule
+// that never idles: Total over the slots plus Path times (1 - 1/threads).
+law ReadyQueueModelIsBounded(picks []int, n int) {
+	let pkgs = dagOf(picks)
+	let imports = importsOf(pkgs)
+	let threads = 1 + modOf(n, 6)
+	let m = Model(imports, weightsOf(picks, pkgs.Len()), threads)
+	let frozen = !slices.Contains(levels(imports), -1)
+	m.Idle == 0 && (!frozen || m.Ready >= m.Path && m.Ready*threads >= m.Total && m.Ready*threads <= m.Total+(threads-1)*m.Path)
+}

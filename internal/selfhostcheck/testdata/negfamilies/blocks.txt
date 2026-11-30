@@ -1,0 +1,60 @@
+type Oops {}
+func work(n int) fails Oops needs Console {
+	if n < 0 {
+		return Oops
+	}
+	Console.Println("w")
+}
+func main() needs Console {
+	let _ = with context { } { work(1) } catch {
+	case Oops:
+		return
+	}
+}
+---
+import actor
+import machines
+
+type Screen = Editing{N int}
+type Edit = Type{}
+
+func editStep(s Screen, e Edit) Decision[Screen, int] { Emit[Screen, int]{Next: s, Output: 1} }
+
+type Editor machine[Screen, Edit] { initial: Editing{N: 0}, step: editStep }
+
+type Phase = Open{} | Closed{}
+type Nav = Saved{N int}
+
+func toNav(n int) Nav { Saved{N: n} }
+
+func routerWork(s Phase) Option[machines.Work[Nav, Scheduler]] {
+	match s {
+	case Open:
+		Some{machines.Work{Start: func(send entry func(e Nav)) needs Scheduler {
+
+		}}}
+	case Closed:
+		None
+	}
+}
+
+func routerStep(s Phase, e Nav) Decision[Phase, string] { Ignore }
+
+type Router machine[Phase, Nav] { initial: Open, step: routerStep, work: routerWork }
+
+func main() needs Scheduler {
+	let r = actor.StartMachine(Router{}, 1, func(o string) {})
+	r.Stop()
+	let _ = actor.Child(func(e Nav) {}, Editor{}, 1, toNav)
+}
+---
+extern go ergo.local/prototype/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
+
+func one() int { 1 }
+
+let n = if one() > 0 {
+	OnExit() { }
+	1
+} else {
+	2
+}
