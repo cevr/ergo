@@ -338,10 +338,12 @@ law RCWideFormHolds(flagsRaw uint8, pick uint8, delta uint32) {
 	let h = EncodeRCHeader(uint32(flagsRaw), size)
 	let wide = (h.Flags & RCFlagWide) != uint32(0)
 	let sizeOk = DecodeRCSize(h) == size
-	let capOk = if wide { DecodeRCCap(h) == size } else { DecodeRCCap(h) <= size && size-DecodeRCCap(h) < (uint64(1) << uint64(RCCapPageShift)) }
+	let capOk = if wide { DecodeRCCap(h) == size } else { DecodeRCCap(h) <= size && size-DecodeRCCap(h) < (uint64(1)<<uint64(RCCapPageShift)) }
 	let bytesOk = match RCAllocBytes(size) {
-	case option.Some{Value: n}: size <= RCMaxPayload && n > size
-	case option.None: size > RCMaxPayload
+	case option.Some{Value: n}:
+		size <= RCMaxPayload && n > size
+	case option.None:
+		size > RCMaxPayload
 	}
 	sizeOk && capOk && bytesOk && wide == (size > uint64(RCWideSize)) && DecodeRCUserFlags(h.Flags) == user
 }
