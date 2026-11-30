@@ -418,6 +418,35 @@ func StringSource(k int) string {
 	b.String()
 }
 
+// Shares are the corpus kinds of func main programs whose tasks, on many
+// workers at once, dup and drop the counted cells their captures reach
+// (the context's io.Stdout box): the leak check finds a lost count
+// unless the hand-over marked those cells shared (atomic counts).
+func Shares() []string { []string{"share"} }
+
+// ShareSource is the seeded func main of seed k: rounds of a few tasks,
+// each printing nothing many times through the captured io.Stdout while
+// the others and the starting task do the same.
+func ShareSource(k int) string {
+	let tasks = 2 + k % 4
+	let rounds = 1200 + 100 * (k % 8)
+	let iters = 10 + k % 20
+	let mut b = strings.NewBuilder()
+	b.WriteString("import io\nimport task\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func work(k int) int needs io.Stdout {\n\tlet mut v = k\n\tfor i in 0..\(iters) {\n\t\tio.Stdout.Print(\"\")\n\t\tv = (v * 7 + i) % 1009\n\t}\n\tv\n}\n\n")
+	b.WriteString("func round(r int) int needs io.Stdout {\n")
+	for t in 0..tasks {
+		b.WriteString("\tlet t\(t) = task.Go() { work(r + \(t)) }\n")
+	}
+	b.WriteString("\tio.Stdout.Print(\"\")\n\tlet mut v = 0\n")
+	for t in 0..tasks {
+		b.WriteString("\tv = v + t\(t).Wait()\n")
+	}
+	b.WriteString("\tv\n}\n\n")
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n\t\tlet mut v = \(k % 17)\n\t\tfor r in 0..\(rounds) {\n\t\t\tv = (v + round(r)) % 1000\n\t\t}\n\t\tio.Stdout.Print(\"summed\\n\")\n\t\treturn Stop{Code: v % 50 + 1}\n\t}\n}\n")
+	b.String()
+}
+
 // Floats are the corpus kinds of func main programs over float64 and
 // float32: the four operations, negation, IEEE compares with a NaN and
 // signed zeros, conversions both ways (Ergo's saturating float to
