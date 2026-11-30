@@ -42,11 +42,39 @@ import (
 // eval-time-format-is-gos, eval-time-parse-is-gos,
 // eval-time-expanded-year-unpadded,
 // eval-sortfunc-equal-on-greater, eval-repeat-drops-one,
+// eval-stream-bytes-high-byte-first, eval-stream-bytes-negative-not-defect,
 // ST4's st4-* rows but st4-native-missing (nativespure.go), and the
 // runtime/v1 bodies' rows whose laws run in place on these natives
 // (ergotests -std): sconv-to*, d2-bits-*, nappend-*, fs-clone-short
 // (runtime/v1) and d3-sha* (runtime/v1/digest).
 // The tests read the natives through loadedNatives, which builds them.
+
+// streamOperations is the exported operations std's rand.Stream declares,
+// read from the checked operation type.
+func streamOperations(t *testing.T) []string {
+	t.Helper()
+	p, err := check.Std.Import("rand")
+	if err != nil {
+		t.Fatalf("check.Std.Import(\"rand\"): %v", err)
+	}
+	for _, tn := range p.Types {
+		if tn.Name != "Stream" {
+			continue
+		}
+		var ops []string
+		for _, m := range tn.Type.(*check.Named).Underlying().(*check.Interface).Methods {
+			if m.Name[0] >= 'A' && m.Name[0] <= 'Z' {
+				ops = append(ops, m.Name)
+			}
+		}
+		if len(ops) == 0 {
+			t.Fatal("rand.Stream declares no operation")
+		}
+		return ops
+	}
+	t.Fatal("std rand declares no Stream")
+	return nil
+}
 
 // byteSliceV is b as the evaluator holds a []byte: a slice of uint8s.
 func byteSliceV(b []byte) Value {
@@ -95,6 +123,7 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 		}
 		return newSlice(vs)
 	}
+	streamOps := streamOperations(t)
 	in := &interp{budget: DefaultBudget()}
 	fr := in.newFrame(pkg, pkg.Tests[0].Decl)
 	for seed := first; seed < first+uint64(n); seed++ {
@@ -117,26 +146,34 @@ func TestNativesAgreeWithRuntime(t *testing.T) {
 					seed, c.name, describeArgs(c.args), got, want, seed)
 			}
 		}
-		// The rand stream, draw for draw.
+		// The rand stream, draw for draw, over every operation std's
+		// rand.Stream declares: one this test has no case for fails it.
 		s := r.Uint64N(1 << 20)
 		st, _ := loadedNatives().std["rand.newStream"](in, fr, fr.decl, nil, []Value{s})
 		ref := v1rand.NewStream(s)
 		for k := 0; k < 20; k++ {
+			op := streamOps[r.IntN(len(streamOps))]
+			call := func(args ...Value) string {
+				return outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, op, args) })
+			}
 			var got, want string
-			switch r.IntN(3) {
-			case 0:
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "Uint64", nil) })
-				want = describe(ref.Uint64())
-			case 1:
+			switch op {
+			case "Uint64":
+				got, want = call(), describe(ref.Uint64())
+			case "IntN":
 				m := int64(r.IntN(40)) + 1
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "IntN", []Value{m}) })
-				want = describe(int64(ref.IntN(int(m))))
+				got, want = call(m), describe(int64(ref.IntN(int(m))))
+			case "Float64":
+				got, want = call(), describe(ref.Float64())
+			case "Bytes":
+				m := int64(r.IntN(43)) - 2
+				got = call(m)
+				want = runtimeOutcome(nil, func() any { return ref.Bytes(int(m)) })
 			default:
-				got = outcome(func() (Value, *abrupt) { return st.(opObject).opCall(in, fr, fr.decl, "Float64", nil) })
-				want = describe(ref.Float64())
+				t.Fatalf("rand.Stream's operation %s has no case in this test", op)
 			}
 			if got != want {
-				t.Fatalf("seed %d: rand stream %d draw %d: the evaluator gives %s, runtime/v1 %s", seed, s, k, got, want)
+				t.Fatalf("seed %d: rand stream %d draw %d (%s): the evaluator gives %s, runtime/v1 %s\nreplay: ERGO_EVAL_NATIVE_SEED=%d go test -run TestNativesAgreeWithRuntime ./internal/sketch/eval", seed, s, k, op, got, want, seed)
 			}
 		}
 	}

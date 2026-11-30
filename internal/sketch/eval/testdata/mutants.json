@@ -786,6 +786,51 @@
       "killers": ["internal/sketch/eval:TestLiteralNeedsAreTheCallers"]
     },
     {
+      "name": "eval-stream-bytes-high-byte-first",
+      "origin": "wf10 MODULE-CHECK-REDS item 2",
+      "file": "internal/sketch/eval/natives.go",
+      "from": "\t\t\t\tb[j] = byte(v)\n\t\t\t\tv >>= 8",
+      "to": "\t\t\t\tb[j] = byte(v >> 56)\n\t\t\t\tv <<= 8",
+      "rule": "rand.Stream's Bytes takes eight bytes from each 64-bit draw, low byte first, as runtime/v1 does.",
+      "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
+    },
+    {
+      "name": "eval-stream-bytes-negative-not-defect",
+      "origin": "wf10 MODULE-CHECK-REDS item 2",
+      "file": "internal/sketch/eval/natives.go",
+      "from": "\t\tif n < 0 {\n\t\t\treturn nil, fr.defect(at, \"runtime error: makeslice: len out of range\")",
+      "to": "\t\tif n < -1 {\n\t\t\treturn nil, fr.defect(at, \"runtime error: makeslice: len out of range\")",
+      "rule": "rand.Stream's Bytes of a negative count is a defect with Go's makeslice text.",
+      "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
+    },
+    {
+      "name": "eval-closure-concurrent-call-shares-locals",
+      "origin": "wf10 MODULE-CHECK-REDS item 1",
+      "file": "internal/sketch/eval/expr.go",
+      "from": "\t\tif vars.calls > 0 {\n\t\t\tvars = vars.snapshot()",
+      "to": "\t\tif false && vars.calls > 0 {\n\t\t\tvars = vars.snapshot()",
+      "rule": "Each call of a function literal value has its own parameters and locals, as each Go call has its own frame: two tasks calling one literal at once never see each other's.",
+      "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    },
+    {
+      "name": "eval-bindat-overwrites-held-slot",
+      "origin": "wf10 MODULE-CHECK-REDS item 1",
+      "file": "internal/sketch/eval/vars.go",
+      "from": "\t\tif t.held {\n\t\t\tt.put(i, &slot{v: val})\n\t\t} else {\n\t\t\t*t.at(i) = slot{v: val}\n\t\t}\n\t\t*hint = int32(i)",
+      "to": "\t\t*t.at(i) = slot{v: val}\n\t\t*hint = int32(i)",
+      "rule": "A compiled form's binding of a local again makes a new slot in a held table, as the walk's bind does, so a literal or another call holding the old slot keeps its binding.",
+      "killers": ["internal/sketch/eval:TestPreparedEvalAgrees"]
+    },
+    {
+      "name": "eval-closure-caps-inferred-row-captured",
+      "origin": "wf10 MODULE-CHECK-REDS item 0 (EVAL-CLOSURE-CAPS)",
+      "file": "internal/sketch/eval/expr.go",
+      "from": "\tif c.lit == nil {\n\t\treturn caps\n\t}\n\tsig, ok := c.home.info.Types[c.lit]",
+      "to": "\tif c.lit == nil || c.lit.Type == nil || c.lit.Type.Needs == nil {\n\t\treturn caps\n\t}\n\tsig, ok := c.home.info.Types[c.lit]",
+      "rule": "A capability in a function literal's needs row is its caller's whether the row is written or inferred from where the literal is passed, as the built program has it.",
+      "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
+    },
+    {
       "name": "oracle-o28-root-link-not-spliced",
       "origin": "wf10 ORACLE O28",
       "file": "internal/sketch/eval/links.go",

@@ -246,6 +246,9 @@ type closure struct {
 	// outer is the frame whose entries the body's frame reads (own.go),
 	// when it is not home: a task's root (tasks.go).
 	outer *frame
+	// inline marks a literal called where it is written, over the slots
+	// of the frame around it, which no other call shares.
+	inline bool
 }
 
 // bareValue is the value of x, a bare record name (facts.bare).
@@ -1304,7 +1307,7 @@ func (in *interp) stackArgs(fr *frame, x *syntax.CallExpr, c *check.Call, xf *fa
 // body reads and writes the slots of the frame around it, in place.
 func (in *interp) callLiteral(fr *frame, at *syntax.CallExpr, lit *syntax.FuncLit, args []Value) (Value, *abrupt) {
 	fr.escaped = true
-	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps}
+	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, inline: true}
 	return in.callClosure(fr, at, c, args)
 }
 
@@ -1319,7 +1322,18 @@ func (in *interp) callClosure(fr *frame, at *syntax.CallExpr, c *closure, args [
 	if c.outer != nil {
 		outer = c.outer
 	}
-	callee := &frame{pkg: c.home.pkg, info: c.home.info, decl: c.home.decl, key: c.key, vars: c.vars, env: c.env, owner: c.home.owner, lawOwn: c.home.lawOwn, tab: c.home.tab, caps: c.callerCaps(fr), outer: outer}
+	// A call made while another runs over the table (another task's call
+	// of the same value) binds its parameters and locals in a snapshot of
+	// its own, as each Go call has its own frame: the captured variables'
+	// slots stay shared.
+	vars := c.vars
+	if !c.inline {
+		if vars.calls > 0 {
+			vars = vars.snapshot()
+		}
+		vars.calls++
+	}
+	callee := &frame{pkg: c.home.pkg, info: c.home.info, decl: c.home.decl, key: c.key, vars: vars, env: c.env, owner: c.home.owner, lawOwn: c.home.lawOwn, tab: c.home.tab, caps: c.callerCaps(fr), outer: outer}
 	var params []*check.Var
 	if c.params != nil {
 		for _, field := range c.params.List {
@@ -1344,16 +1358,21 @@ func (in *interp) callClosure(fr *frame, at *syntax.CallExpr, c *closure, args [
 	for _, p := range params {
 		in.ownVar(callee, p, c.key) // a taken parameter (R8)
 	}
-	return in.runFrame(fr, at, callee, "literal", c.body.List)
+	v, ab := in.runFrame(fr, at, callee, "literal", c.body.List)
+	if !c.inline {
+		vars.calls--
+	}
+	return v, ab
 }
 
 // callerCaps is the capabilities a call of c from fr runs with: a
-// capability the literal's own type names (`func(...) needs C`) is the
-// caller's, as for a declared function's needs; any other the body uses
-// is the one bound where the literal was made.
+// capability the literal's type names, written (`func(...) needs C`) or
+// inferred from where the literal is passed, is the caller's, as for a
+// declared function's needs; any other the body uses is the one bound
+// where the literal was made.
 func (c *closure) callerCaps(fr *frame) *capEnv {
 	caps := c.caps
-	if c.lit == nil || c.lit.Type == nil || c.lit.Type.Needs == nil {
+	if c.lit == nil {
 		return caps
 	}
 	sig, ok := c.home.info.Types[c.lit].(*check.Signature)
