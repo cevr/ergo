@@ -34,7 +34,7 @@ The program is a module of packages (`ergo.mod`: `module search`), in the Go lay
 - **Runner-owned timer (`after`).** The pause is `Typing`'s timer. A key re-enters `Typing` with `Enter`, so the pause starts again: the debounce needs no counter.
 - **Observers (MU12) on a settled clock (fua-b).** A watcher task reads the actor's `Changes`: every state the actor commits, once each, in order, stamped with the clock's time. `time.Advance` returns only when every task of the clock's domain waits again, one instant at a time, so `Play` reads no timer of its own: it moves the clock, asks, settles with `Advance(0s)`, and shows the states and outputs of each instant.
 - **`Emit` (q28).** The result of a search moves to `Showing` and tells `Shown` in one decision. A choice tells `Pinned`.
-- **Input-initial (V4).** The machine's input is the pins it begins with: `machines.Start(Finder{}, []Entry{})`.
+- **Input-initial (V4).** The machine's input is the pins it begins with: `machines.Start(Finder, []Entry{})`.
 - **Exhaustive `match`.** `Step` names all eight signals, and each arm whose answer depends on the state names all five states. A result in a state that has no work is `Ignore`. The only `case _` arms are over a script word and in a law.
 - **Typed failures.** `IndexDown` (a failure of the work and a signal), `NoSuchHit` (a step failure: `Ask` gives it to the asker and the actor goes on) and `BadLine`.
 

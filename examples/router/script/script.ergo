@@ -100,7 +100,7 @@ func Recover(j journal.Journal[route.Router, route.Signal]) route.Router fails j
 	case option.None:
 		route.Initial
 	}
-	let o = machines.From(route.Routing{}, from, log.Signals) catch {
+	let o = machines.From(route.Routing, from, log.Signals) catch {
 	case machines.Rejected as r:
 		return journal.Failed{Reason: "signal \(r.At) of the journal is rejected"}
 	}
@@ -126,7 +126,7 @@ func Open(j journal.Journal[route.Router, route.Signal], sink own func(o route.O
 // route.Unknown.
 func OpenLive(j journal.Journal[route.Router, route.Signal], sink own func(o route.Output), beforeCheck own func() defects) actor.Actor[route.Router, route.Signal, machines.Decision[route.Router, route.Output]] fails journal.Failed needs route.Registry | time.Scheduler {
 	let kept = sync.NewRef(0)
-	let live = actor.LiveWithWork(route.Routing{}, route.LiveWork(beforeCheck))
+	let live = actor.LiveWithWork(route.Routing, route.LiveWork(beforeCheck))
 	try actor.SuperviseDurableLive(live, 8, sink, tasks.Restart{Limit: Budget}, func() option.Option[route.Router] fails journal.Failed {
 		kept.Set((try j.Load()).Signals.Len())
 		option.Some[route.Router]{Value: try Recover(j)}

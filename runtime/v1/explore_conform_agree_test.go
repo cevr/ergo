@@ -108,7 +108,7 @@ func childrenModelVerdicts(t *testing.T, traces [][]v1.ChildrenAction) []int {
 	driver := `import explore
 
 func ergoChildrenAgree() string {
-	let g = explore.Taken(Design{}, []Act{` + strings.Join(sigs, ", ") + `})
+	let g = explore.Taken(Design, []Act{` + strings.Join(sigs, ", ") + `})
 	let laws = []explore.Invariant[World]{explore.Invariant[World]{Name: "Safe", Holds: safe}}
 	let mut out = ""
 	for text in []string{` + strings.Join(texts, ", ") + `} {

@@ -39,7 +39,7 @@ func crashProperties(reports crash.Reports) []temporal.Formula[ui.ExploreSnapsho
 func exploreLabOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let a = actor.StartMachine(lab.Bench{}, 16, func(_ core.Never) {})
+		let a = actor.StartMachine(lab.Bench, 16, func(_ core.Never) {})
 		let mut h = ui.NewTestHost(a, lab.Screen, clock, 64) catch {
 		case ui.BadPatch as bp:
 			a.Stop()
@@ -55,7 +55,7 @@ func exploreCrashOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let reports = crash.NewReports()
 	with context { time.Scheduler: clock } {
-		let mut h = ui.NewAppTestHost(crash.App{}, 4, crash.View, crash.Crashes(reports), clock, 16) catch {
+		let mut h = ui.NewAppTestHost(crash.App, 4, crash.View, crash.Crashes(reports), clock, 16) catch {
 		case ui.BadPatch as bp:
 			return ui.Found{Script: []ui.Act{}, Step: 0, Violation: bp.Why}
 		}

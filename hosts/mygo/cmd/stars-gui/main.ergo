@@ -102,7 +102,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "stars-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(machines.Start(window.App{}, window.Opening{Rows: rows, Height: o.rows}), 8, func(r catalog.Refused) {})
+		let a = actor.StartMachine(machines.Start(window.App, window.Opening{Rows: rows, Height: o.rows}), 8, func(r catalog.Refused) {})
 		desktop.Run(w, a, window.View) catch {
 		case ui.Closed:
 		case actor.Stopped:
@@ -142,7 +142,7 @@ func headless(rows []catalog.Star, height int, how Layout) fails os.Exit needs o
 			return os.Exit{Code: 1, Message: "stars-gui: \(e.Text)"}
 		}
 		let refused = sync.NewRef[[]catalog.Refused]([]catalog.Refused{})
-		let a = actor.StartMachine(machines.Start(window.App{}, window.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
+		let a = actor.StartMachine(machines.Start(window.App, window.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
 			refused.Update(func(old []catalog.Refused) []catalog.Refused { old.Append(r) })
 		})
 		let mut d = desktop.New(w, a, window.View, 64) catch {

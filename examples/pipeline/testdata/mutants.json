@@ -501,8 +501,8 @@
       "name": "pl-late-view",
       "origin": "wf10/lang PIPELINE-LEND",
       "file": "examples/pipeline/surfaces/laws.ergo",
-      "from": "\twith context { pipeline.Pipeline: m } {\n\t\tlet a = actor.StartMachine(screen.Life{}, 8, func(r screen.Reply) {})\n\t\tlet mut h = ui.NewTestHost(a, view.View, clock, 8) catch {\n\t\tcase ui.BadPatch:\n\t\t\treturn []string{\"the screen did not start\"}\n\t\t}\n",
-      "to": "\tlet a = actor.StartMachine(screen.Life{}, 8, func(r screen.Reply) {})\n\tlet mut h = with context { pipeline.Pipeline: m } { ui.NewTestHost(a, view.View, clock, 8) } catch {\n\tcase ui.BadPatch:\n\t\treturn []string{\"the screen did not start\"}\n\t}\n\twith context { pipeline.Pipeline: m } {\n",
+      "from": "\twith context { pipeline.Pipeline: m } {\n\t\tlet a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})\n\t\tlet mut h = ui.NewTestHost(a, view.View, clock, 8) catch {\n\t\tcase ui.BadPatch:\n\t\t\treturn []string{\"the screen did not start\"}\n\t\t}\n",
+      "to": "\tlet a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})\n\tlet mut h = with context { pipeline.Pipeline: m } { ui.NewTestHost(a, view.View, clock, 8) } catch {\n\tcase ui.BadPatch:\n\t\treturn []string{\"the screen did not start\"}\n\t}\n\twith context { pipeline.Pipeline: m } {\n",
       "rule": "A view holds the Model a with lends no longer than the block: a screen played after that with ended is the held-context defect, so SurfacesAgree fails (and, once LEND-ESCAPES-CHECKED lands, the checker refuses the host leaving the block).",
       "anchor": {
         "tests": [

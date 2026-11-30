@@ -206,7 +206,7 @@ law TicksAtEachCallArrive(s int64, legs []int64) {
 	for t in calls {
 		ticks = ticks.Append(Tick{At: t})
 	}
-	let run = machines.Run(machines.Start(Trip{}, calls), ticks) catch {
+	let run = machines.Run(machines.Start(Trip, calls), ticks) catch {
 	case machines.Rejected:
 		return false
 	}

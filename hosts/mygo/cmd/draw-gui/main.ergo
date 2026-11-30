@@ -90,7 +90,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "draw-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(machines.Start(window.App{}, pic), 8, func(out canvas.Output) {})
+		let a = actor.StartMachine(machines.Start(window.App, pic), 8, func(out canvas.Output) {})
 		desktop.Run(w, a, window.View) catch {
 		case ui.Closed:
 		case actor.Stopped:
@@ -116,7 +116,7 @@ func headless(pic canvas.Picture, name string, check bool) fails os.Exit needs c
 			return os.Exit{Code: 1, Message: "draw-gui: \(e.Text)"}
 		}
 		let outputs = sync.NewRef[[]canvas.Output]([]canvas.Output{})
-		let a = actor.StartMachine(machines.Start(window.App{}, pic), 8, func(o canvas.Output) {
+		let a = actor.StartMachine(machines.Start(window.App, pic), 8, func(o canvas.Output) {
 			outputs.Update(func(old []canvas.Output) []canvas.Output { old.Append(o) })
 		})
 		let mut d = desktop.New(w, a, window.View, 8) catch {

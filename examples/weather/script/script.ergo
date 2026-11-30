@@ -88,7 +88,7 @@ func Run(clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler | w
 		io.Console.Println("? line \(b.Line): \(b.Why)")
 		return 1
 	}
-	let app = actor.StartMachine(weather.Weather{}, 8, func(o weather.Never) {})
+	let app = actor.StartMachine(weather.Weather, 8, func(o weather.Never) {})
 	let status = play(app, clock, script) catch {
 	case actor.Stopped:
 		io.Console.Println("? the lookup stopped")

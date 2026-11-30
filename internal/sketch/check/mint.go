@@ -31,8 +31,8 @@ const (
 	MintZeroField
 	// MintZeroLet is the zero value of a let with a type and no value.
 	MintZeroLet
-	// MintZeroRecord is a record with no fields written bare as a value
-	// (spec D-B2): the record is its own value.
+	// MintZeroRecord is a record with no fields, or a machine, written bare
+	// as a value (spec D-B2): the type is its own value.
 	MintZeroRecord
 	// MintConversion is a conversion `T(x)`.
 	MintConversion
@@ -341,7 +341,7 @@ func mintForm(x syntax.Expr, info *Info) (MintForm, bool) {
 	case *syntax.Ident:
 		// A record with no fields written bare is its own value; a
 		// variable, function or parameter moves a value made elsewhere.
-		if _, ok := info.Uses[x].(*TypeName); ok && typed && isZeroRecord(t) {
+		if _, ok := info.Uses[x].(*TypeName); ok && typed && isBareValue(t) {
 			return MintZeroRecord, true
 		}
 		if constant {
@@ -351,14 +351,14 @@ func mintForm(x syntax.Expr, info *Info) (MintForm, bool) {
 	case *syntax.SelectorExpr:
 		// pkg.R: a record of another package with no fields; a field or
 		// an operation moves a value.
-		if typed && isZeroRecord(t) && namesType(x, info) {
+		if typed && isBareValue(t) && namesType(x, info) {
 			return MintZeroRecord, true
 		}
 		return 0, true
 	case *syntax.IndexExpr:
 		// R[A]: an instance of a generic record with no fields; an index
 		// moves an element.
-		if typed && isZeroRecord(t) && namesType(x.X, info) {
+		if typed && isBareValue(t) && namesType(x.X, info) {
 			return MintZeroRecord, true
 		}
 		return 0, true

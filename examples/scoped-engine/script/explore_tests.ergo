@@ -29,7 +29,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let pool = memory.OnClock(clock, BootTakes())
 	with context { time.Scheduler: clock, engine.Engines: pool } {
-		let app = actor.StartMachine(engine.Panel{}, 4, func(_ core.Never) {})
+		let app = actor.StartMachine(engine.Panel, 4, func(_ core.Never) {})
 		let mut h = ui.NewTestHost(app, screen.Screen, clock, 4) catch {
 		case ui.BadPatch as bp:
 			app.Stop()

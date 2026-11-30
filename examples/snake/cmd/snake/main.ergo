@@ -38,7 +38,7 @@ func run(args []string) fails os.Exit needs io.Stdin | io.Stdout | time.Schedule
 		let last = if liveFlag.Get(v) {
 			play.Live(w, h, time.Times(1ms, tickFlag.Get(v)))
 		} else {
-			play.Script(machines.Initial(machines.Start(game.Snake{}, game.Board{Width: w, Height: h})))
+			play.Script(machines.Initial(machines.Start(game.Snake, game.Board{Width: w, Height: h})))
 		}
 		io.Stdout.Println("final score \(game.ScoreOf(last))")
 	}

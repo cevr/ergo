@@ -117,8 +117,8 @@
       "name": "gent-e1-replay-loses-limits",
       "origin": "wf10/gent-e1",
       "file": "examples/gent/agent/run.ergo",
-      "from": "machines.Run(machines.Start(Agent{}, r.Limits), r.Signals)",
-      "to": "machines.Run(machines.Start(Agent{}, Limits{MaxSteps: 1, MaxRetries: 0}), r.Signals)",
+      "from": "machines.Run(machines.Start(Agent, r.Limits), r.Signals)",
+      "to": "machines.Run(machines.Start(Agent, Limits{MaxSteps: 1, MaxRetries: 0}), r.Signals)",
       "rule": "A replay folds under the limits the run started with (law ReplayIsTheRun).",
       "anchor": {
         "tests": [

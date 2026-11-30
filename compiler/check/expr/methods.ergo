@@ -275,7 +275,23 @@ func opReceiver(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) 
 // bare (Absent, IntT).
 func bare(s store.Store, k Pkg, name string) bool {
 	let r = recOf(s, k, name)
-	r >= 0 && !k.Recs[r].Op && k.Recs[r].Fields.Len() == 0 && k.Recs[r].Params.Len() == 0
+	if r >= 0 {
+		return !k.Recs[r].Op && k.Recs[r].Fields.Len() == 0 && k.Recs[r].Params.Len() == 0
+	}
+	isMachineName(s, k, name)
+}
+
+// isMachineName reports whether name is a machine declared in k: it has
+// no fields, so its one value is written bare (runtime.md, Machines and
+// actors 8).
+func isMachineName(s store.Store, k Pkg, name string) bool {
+	match store.Lookup(s, name) {
+	case option.Some{Value: d}:
+		let di = dense.Index(d)
+		di >= 0 && di < k.facts.decls.Len() && k.facts.decls[di].isMachine
+	case option.None:
+		false
+	}
 }
 
 // bareRecord is the type of the name x, declared at the package node at,

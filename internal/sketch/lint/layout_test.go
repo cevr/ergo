@@ -69,7 +69,8 @@ func layoutFindings(t *testing.T, dir string, conf *lint.Configuration) []string
 // shows each rule firing where the layout is broken, and only there: a
 // kind-suffixed file and a with that picks a program implementation
 // outside the entry file; not the same with in a function the options
-// list, in a file of tests, or in cmd/NAME/main.ergo, nor a with of a
+// list, in a file of tests, or in the binary's package (cmd/NAME/main.ergo
+// and its sibling drill.ergo; a package below it, sub, is reported), nor a with of a
 // capability value passed down. A named context picks as a with does:
 // reported by its own entries (Picked), through a context it embeds
 // (Wide), when exported in a file of contexts only (Shared) and when
@@ -78,11 +79,15 @@ func layoutFindings(t *testing.T, dir string, conf *lint.Configuration) []string
 // (inTests) or unexported in a file of contexts only (fixedStore), or of
 // contexts and the unexported lets they need (viaLet), whose with in a
 // function is reported at that with (ViaTests). A let its contexts do not
-// name (stray), or an exported one (seeded), makes the file no test file.
+// name (stray), or an exported one (seeded), makes the file no test file;
+// an unexported type with its functions and an unexported function the
+// contexts reach do not (viaDouble), an exported function does (twelve).
 // Mutants: lint-context-unchecked, lint-context-no-embedding,
 // lint-context-any-type, lint-testfile-exported, lint-testfile-funcs,
 // lint-testfile-contexts-only, lint-testfile-let-any, lint-testfile-let-unneeded,
-// lint-testfile-let-exported.
+// lint-testfile-let-exported, lint-testfile-helper-type-refused,
+// lint-testfile-helper-func-exported, lint-testfile-method-unowned,
+// lint1-wae-entry, lint-wae-entry-below-cmd.
 func TestLayoutPresetOnExamples(t *testing.T) {
 	conf := layoutConf(t, nil)
 	modules, err := filepath.Glob(filepath.Join("..", "..", "..", "examples", "*", "ergo.mod"))
@@ -146,12 +151,16 @@ func ViaTests() int {
 	}
 }
 `,
-		"run/bindings.ergo": "import app/store\n\nlet fixedStore = context { store.Store: store.Fixed{N: 7} }\n",
-		"run/shared.ergo":   "import app/store\n\nlet Shared = context { store.Store: store.Fixed{N: 8} }\n",
-		"run/wired.ergo":    "import app/store\n\nlet twelve = store.Fixed{N: twelveN}\n\nlet twelveN = 12\n\nlet viaLet = context { store.Store: twelve }\n",
-		"run/stray.ergo":    "import app/store\n\nlet spare = 13\n\nlet stray = context { store.Store: store.Fixed{N: 14} }\n",
-		"run/seeded.ergo":   "import app/store\n\nlet Seed = store.Fixed{N: 15}\n\nlet seeded = context { store.Store: Seed }\n",
-		"run/helpers.ergo":  "import app/store\n\nlet local = context { store.Store: store.Fixed{N: 11} }\n\nfunc viaLocal() int {\n\twith local {\n\t\tCount()\n\t}\n}\n",
+		"run/bindings.ergo":    "import app/store\n\nlet fixedStore = context { store.Store: store.Fixed{N: 7} }\n",
+		"run/shared.ergo":      "import app/store\n\nlet Shared = context { store.Store: store.Fixed{N: 8} }\n",
+		"run/wired.ergo":       "import app/store\n\nlet twelve = store.Fixed{N: twelveN}\n\nlet twelveN = 12\n\nlet viaLet = context { store.Store: twelve }\n",
+		"run/stray.ergo":       "import app/store\n\nlet spare = 13\n\nlet stray = context { store.Store: store.Fixed{N: 14} }\n",
+		"run/seeded.ergo":      "import app/store\n\nlet Seed = store.Fixed{N: 15}\n\nlet seeded = context { store.Store: Seed }\n",
+		"run/double.ergo":      "import app/store\n\ntype fake {} implements store.Store\n\nfunc Get(f fake) int { seven() }\n\nfunc seven() int { 7 }\n\nlet viaDouble = context { store.Store: fake }\n",
+		"run/twelve.ergo":      "import app/store\n\nfunc Twelve() store.Fixed { store.Fixed{N: 12} }\n\nlet viaExported = context { store.Store: Twelve() }\n",
+		"cmd/app/drill.ergo":   "import app/run\nimport app/store\n\nfunc drill() int {\n\twith context { store.Store: store.Fixed{N: 16} } {\n\t\trun.Count()\n\t}\n}\n",
+		"cmd/app/sub/sub.ergo": "import app/run\nimport app/store\n\nfunc Drill() int {\n\twith context { store.Store: store.Fixed{N: 17} } {\n\t\trun.Count()\n\t}\n}\n",
+		"run/helpers.ergo":     "import app/store\n\nlet local = context { store.Store: store.Fixed{N: 11} }\n\nfunc viaLocal() int {\n\twith local {\n\t\tCount()\n\t}\n}\n",
 		"run/tests.ergo": `import app/store
 
 let inTests = context { store.Store: store.Fixed{N: 9} }
@@ -189,9 +198,11 @@ func main() needs Console {
 		}
 	}
 	want := []string{
+		"cmd/app/sub/sub.ergo:5 with-at-entry",
 		"run/helpers.ergo:3 with-at-entry", "run/helpers.ergo:6 with-at-entry",
 		"run/run.ergo:26 with-at-entry", "run/run.ergo:28 with-at-entry", "run/run.ergo:33 with-at-entry", "run/run.ergo:9 with-at-entry",
 		"run/seeded.ergo:5 with-at-entry", "run/shared.ergo:3 with-at-entry", "run/stray.ergo:5 with-at-entry",
+		"run/twelve.ergo:5 with-at-entry",
 		"store/store_service.ergo:1 concept-file-names",
 	}
 	if got := layoutFindings(t, dir, layoutConf(t, []string{"run.Listed"})); !slices.Equal(got, want) {

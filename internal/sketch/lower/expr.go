@@ -516,8 +516,8 @@ func (fc *funcCtx) bareRecord(x syntax.Expr) (string, bool) {
 		tn = n.Obj
 	}
 	td := fc.l.typeDecl(tn, x)
-	if td.kind != kindRecord || len(td.fields) != 0 {
-		ice(x, "a bare value of %s is not a record with no fields", tn.Name)
+	if td.kind != kindMachine && (td.kind != kindRecord || len(td.fields) != 0) {
+		ice(x, "a bare value of %s is not a record with no fields or a machine", tn.Name)
 	}
 	return fc.goType(fc.typeOf(x)) + "{}", true
 }
@@ -799,11 +799,6 @@ func (fc *funcCtx) composite(x *syntax.CompositeLit, t check.Type) string {
 			return fc.scriptLit(u, x) // a Script sets no field (script.go)
 		}
 		td := fc.l.typeDecl(u.Obj, x)
-		if td.kind == kindMachine {
-			// A machine value has no fields (the checker refuses any): the
-			// plan's zero-size value (machine.go).
-			return goType + "{}"
-		}
 		if td.kind != kindRecord && (td.kind != kindDefined || td.fieldName == nil) {
 			unreachable(x, ruleAccepted, "a record-shaped literal of %s, which is not a record", t)
 		}

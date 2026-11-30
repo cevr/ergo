@@ -292,7 +292,7 @@ func nestWork(s Nest) Option[machines.Work[NestSig, Scheduler]] {
 	match s {
 	case Busy as b:
 		Some{machines.Work[NestSig, Scheduler]{Start: func(send entry func(e NestSig)) needs Scheduler {
-			let c = actor.ChildIn(send, b.kid, machines.Start(Kids{}, b.n), 2, func(o int) NestSig { Got{v: o} })
+			let c = actor.ChildIn(send, b.kid, machines.Start(Kids, b.n), 2, func(o int) NestSig { Got{v: o} })
 			hop(c, b.n + 1)
 		}}}
 	case Idle:
@@ -384,8 +384,8 @@ func imports() needs Scheduler | time.Clock {
 	let _ = testing.NewVirtualClock(0)
 	Scheduler.Sleep(0s)
 	let _ = time.Clock.Now()
-	let _ = machines.Initial(machines.Start(Counter{}, 1))
-	let _ = actor.StartMachine(machines.Start(Tally{}, 1), 0, func(o int) {})
+	let _ = machines.Initial(machines.Start(Counter, 1))
+	let _ = actor.StartMachine(machines.Start(Tally, 1), 0, func(o int) {})
 	let _ = bits.Len(1)
 	let _ = sha256.Sum("")
 	let _ = slices.Repeat([]int{}, 1)
@@ -831,7 +831,7 @@ func (g *mainGen) machine(k int) {
 	}
 	g.line("")
 	g.line("func s%d() needs Console {", k)
-	g.line("\tlet m = machines.Start(Counter{}, %d)", limit)
+	g.line("\tlet m = machines.Start(Counter, %d)", limit)
 	g.line("\tlet o = machines.Run(m, []Sig{%s}) catch {", strings.Join(sigs, ", "))
 	g.line("\tcase machines.Rejected as r:")
 	g.line("\t\tConsole.Println(\"s%d rejected \\(r.At)\")", k)
@@ -924,7 +924,7 @@ func (g *mainGen) actor(k int) {
 	g.line("}")
 	g.line("")
 	g.line("func actor%d() needs Console | Scheduler {", k)
-	g.line("\tlet a = actor.StartMachine(machines.Start(Tally{}, %d), %d, func(o int) { note(\"s%d out \\(o)\") })", limit, capacity, k)
+	g.line("\tlet a = actor.StartMachine(machines.Start(Tally, %d), %d, func(o int) { note(\"s%d out \\(o)\") })", limit, capacity, k)
 	g.line("\ta.Send(%s) catch {", first.lit)
 	g.line("\tcase actor.Stopped:")
 	g.line("\t\tConsole.Println(\"s%d send stopped\")", k)
@@ -1000,7 +1000,7 @@ func (g *mainGen) actor(k int) {
 // number of sends for actorLagModel.
 func (g *mainGen) actorLag(k int) (room, sends int) {
 	room, sends = 1+g.r.IntN(4), 1+g.r.IntN(9)
-	g.line("\tlet b = actor.StartMachine(machines.Start(Tally{}, 100), 0, func(o int) {})")
+	g.line("\tlet b = actor.StartMachine(machines.Start(Tally, 100), 0, func(o int) {})")
 	g.line("\tlet w = actor.WaitFor(b, func(s Ctr) bool { s.n == 0 }) catch {")
 	g.line("\tcase actor.Stopped:")
 	g.line("\t\tCtr{n: -1, limit: 0}")
@@ -1250,7 +1250,7 @@ func (g *mainGen) durable(k int) {
 	g.line("")
 	g.line("func durable%d() needs Console | Scheduler {", k)
 	g.line("\tlet j = sync.NewRef[[]NestSig]([]NestSig{Spawn{n: %d}})", n0)
-	g.line("\tlet a = actor.StartDurable(machines.Start(Nester{}, 0), %d, func(o int) { note(\"s%d out \\(o)\") }, func() Option[Nest] fails Lost {", capacity, k)
+	g.line("\tlet a = actor.StartDurable(machines.Start(Nester, 0), %d, func(o int) { note(\"s%d out \\(o)\") }, func() Option[Nest] fails Lost {", capacity, k)
 	g.line("\t\tlet sigs = j.Get()")
 	g.line("\t\tif len(sigs) == 0 {")
 	g.line("\t\t\treturn Lost")
@@ -1309,7 +1309,7 @@ func (g *mainGen) kids(k int) {
 	g.line("}")
 	g.line("")
 	g.line("func kids%d() needs Console | Scheduler {", k)
-	g.line("\tlet a = actor.StartMachine(machines.Start(Nester{}, 0), %d, func(o int) { note(\"s%d out \\(o)\") })", capacity, k)
+	g.line("\tlet a = actor.StartMachine(machines.Start(Nester, 0), %d, func(o int) { note(\"s%d out \\(o)\") })", capacity, k)
 	rounds := 1 + g.r.IntN(3)
 	for r := 1; r <= rounds; r++ {
 		n := 1 + g.r.IntN(4)

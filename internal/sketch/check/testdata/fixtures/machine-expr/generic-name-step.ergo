@@ -17,7 +17,7 @@ func stepT[T](s Sw[T], e E) Decision[Sw[T], T] {
 type Toggle[T] machine[Sw[T], E] { initial: OffT[T]{Seen: []T{}}, step: stepT[T] }
 
 func run() machines.Outcome[Sw[int], int] fails machines.Rejected {
-	try machines.Run(Toggle[int]{}, []E{Flip, Flip, Flip})
+	try machines.Run(Toggle[int], []E{Flip, Flip, Flip})
 }
 
 func main() {}

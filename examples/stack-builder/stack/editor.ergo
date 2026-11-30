@@ -182,7 +182,7 @@ func editWork(s Edit) option.Option[machines.Work[EditSignal, time.Scheduler]] {
 	match s {
 	case Nested as n:
 		option.Some{machines.Work{Start: func(send entry func(e EditSignal)) needs time.Scheduler {
-			let _ = actor.ChildIn(send, n.Sub, machines.Start(Editor{}, n.Choice), 4, toSub)
+			let _ = actor.ChildIn(send, n.Sub, machines.Start(Editor, n.Choice), 4, toSub)
 		}}}
 	case Choosing:
 		option.None

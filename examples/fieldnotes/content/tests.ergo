@@ -29,7 +29,7 @@ test EndFlushesPendingLines {
 	let done journal.Entry = try Finish(next)
 	let want = journal.Entry{..e, Body: []string{"Earlier.", "one two three four"}}
 	assert journal.Same(done, want)
-	match try machines.From(Reader{}, next, []Signal{End}) {
+	match try machines.From(Reader, next, []Signal{End}) {
 	case machines.Finished[Part, journal.Entry] as f:
 		assert journal.Same(f.Output, want)
 	case machines.Running[Part, journal.Entry]:
