@@ -225,6 +225,26 @@
       "to": "int64(nativelower.TypeWord(c.p, x.ConcreteType)+1)",
       "rule": "An interface holds its concrete type's type word, the one nativelower writes.",
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-slice-lit-of-strings-accepted",
+      "origin": "NB-4 native []string",
+      "file": "compiler/wasmlower/heap.ergo",
+      "decl": "emitSliceLit",
+      "from": "\ttry oneWordElems(c.p, c.f.Slots[x.Dst], \"SliceLit\")\n",
+      "to": "",
+      "rule": "A slice literal whose element is wider than one word (a []string) is refused: laid out a word per element, it would be accepted and wrong.",
+      "killers": ["compiler/wasmlower:law:WideSliceElementsAreRefused"]
+    },
+    {
+      "name": "wasmlower-index-of-strings-accepted",
+      "origin": "NB-4 native []string",
+      "file": "compiler/wasmlower/heap.ergo",
+      "decl": "emitIndex",
+      "from": "\ttry oneWordElems(c.p, c.f.Slots[x.Slice], \"Index\")\n",
+      "to": "",
+      "rule": "An Index into a slice whose element is wider than one word (a []string parameter's) is refused: read as one word, it would be accepted and wrong.",
+      "killers": ["compiler/wasmlower:law:WideSliceElementsAreRefused"]
     }
   ]
 }
