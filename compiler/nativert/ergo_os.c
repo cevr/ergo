@@ -91,10 +91,7 @@ static int64_t cstr_len(const char *s) {
 
 /* A static block holding the n bytes at p: its dup and drop do nothing. */
 static ErgoStr static_text(const uint8_t *p, int64_t n) {
-    if (n > (int64_t)0xFFFFFFFF) {
-        os_oom();
-    }
-    uint8_t *q = ergo_rc_alloc((uint32_t)(n == 0 ? 1 : n), HOST_BYTES, ERGO_RC_FLAG_STATIC);
+    uint8_t *q = ergo_rc_alloc((uint64_t)(n == 0 ? 1 : n), HOST_BYTES, ERGO_RC_FLAG_STATIC);
     if (q == NULL) {
         os_oom();
     }

@@ -494,11 +494,14 @@ type fstate {
 	hoisted        []nativeobj.Func,
 	loopTop        []int,
 	loopEnd        []int,
-	forms          Map[string, string],
-	scope          int,
-	scopeEnds      bool,
-	raiseLbl       int,
-	boundary       bool,
+	// named are the labels of the function's labeled blocks, by name: a
+	// goto's target, made at the first goto or block that names it.
+	named     Map[string, int],
+	forms     Map[string, string],
+	scope     int,
+	scopeEnds bool,
+	raiseLbl  int,
+	boundary  bool,
 }
 
 func refuse(st mut fstate, why string) nativeobj.Refused {
@@ -917,7 +920,7 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	if strings.HasPrefix(form, "convert:") {
 		return try convertPcall(st, form.Slice(8, form.Len()), id, dstSlots)
 	}
-	if form != "" {
+	if form != "" && form != "untask" {
 		return try scopePcall(st, form, id, dstSlots)
 	}
 	let ci = match (*st).callees.Get(key) {
@@ -926,7 +929,10 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	case option.None:
 		return refuse(st, "call of \(key), not exported by imported package")
 	}
-	let argNodes = try list(st, try word(st, id, 4))
+	let all = try list(st, try word(st, id, 4))
+	// "untask": the call passes the running task first, which the extern's
+	// C function does not take (nativelower taskForms).
+	let argNodes = if form == "untask" && all.Len() > 0 { all.Slice(1, all.Len()) } else { all }
 	try invokeCalleeWithDsts(st, key, ci, argNodes, dstSlots, wantResult, posOf(st, id))
 }
 
@@ -1429,7 +1435,9 @@ func collectStmtRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 	case "tdef":
 		try collectExprRefs(st, try word(st, id, 0), used, defined)
 		for l in try list(st, try word(st, id, 1)) {
-			appendUniqueInt(defined, int(int32(l)))
+			if int(int32(l)) >= 0 {
+				appendUniqueInt(defined, int(int32(l)))
+			}
 		}
 	case "set":
 		appendUniqueInt(used, int(int32(try word(st, id, 0))))
@@ -1592,6 +1600,7 @@ func hoistLitAs(st mut fstate, id uint32, capsAsParams bool, action bool) litHoi
 		hoisted:        (*st).hoisted,
 		loopTop:        []int{},
 		loopEnd:        []int{},
+		named:          Map[string, int]{},
 		forms:          (*st).forms,
 		scope:          -1,
 		scopeEnds:      false,
@@ -1725,6 +1734,23 @@ func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 		return refuse(st, "slice bounds must be integers")
 	}
 	let d = temp(st, srcT)
+	if sk == nativeobj.KString {
+		// The bounds as ints, the words the target passes (a string's part
+		// is the runtime's copy: nativelower, StrSubSym).
+		let it = try intT(st)
+		let mut bounds = []int{}
+		for b in []int{lo, hi} {
+			if (*st).slots[b] == it {
+				bounds = bounds.Append(b)
+			} else {
+				let w = temp(st, it)
+				emit(st, nativeobj.Convert{Dst: w, Src: b}, at)
+				bounds = bounds.Append(w)
+			}
+		}
+		emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: bounds[0], Hi: bounds[1]}, at)
+		return d
+	}
 	emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: lo, Hi: hi}, at)
 	d
 }
@@ -2353,6 +2379,19 @@ func block(st mut fstate, q uint32) fails nativeobj.Refused | nativeobj.Malforme
 	try stmtList(st, try list(st, q))
 }
 
+// namedLabel is the label of the labeled block name: a goto jumps to its
+// start (the IR's match tree: a shared arm, the tree's end).
+func namedLabel(st mut fstate, name string) int {
+	match (*st).named.Get(name) {
+	case option.Some as l:
+		l.Value
+	case option.None:
+		let l = label(st)
+		(*st).named[name] = l
+		l
+	}
+}
+
 func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
 	let at = posOf(st, id)
@@ -2363,6 +2402,27 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 	case "def":
 		let dst = try local(st, try word(st, id, 0))
 		move(st, dst, try value(st, try word(st, id, 1)), at)
+	case "tdef":
+		// l0, l1, … := X: a call's results, one local each (an extern's
+		// result list, a Go function's tuple).
+		let mut dsts = []int{}
+		for l in try list(st, try word(st, id, 1)) {
+			// A blank (_) is local -1: the result is not kept.
+			dsts = dsts.Append(if int(int32(l)) < 0 { -1 } else { try local(st, l) })
+		}
+		let xNode = try word(st, id, 0)
+		let xk = kindName(st, xNode)
+		if xk == "call" {
+			let _ = try callExprWithDsts(st, xNode, dsts, false)
+		} else if xk == "pcall" {
+			let _ = try pcallExprWithDsts(st, xNode, dsts, false)
+		} else if xk == "mcall" {
+			let _ = try mcallExprWithDsts(st, xNode, dsts, false)
+		} else if xk == "vcall" {
+			let _ = try vcallExprWithDsts(st, xNode, dsts, false)
+		} else {
+			return refuse(st, "a tuple definition of \(xk)")
+		}
 	case "def2":
 		let d0 = try local(st, try word(st, id, 0))
 		let w1 = try word(st, id, 1)
@@ -2568,6 +2628,16 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		let x = try word(st, id, 0)
 		let why = if kindName(st, x) == "const" {
 			try text(st, try word(st, x, 1))
+		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0)) + "." + try text(st, try word(st, x, 3))) == "unreachable" {
+			// runtime/v1's UnreachableAt(reason, at): its text, as Go's
+			// entry reports the defect (data.go, String).
+			let args = try list(st, try word(st, x, 4))
+			if args.Len() != 2 || kindName(st, args[0]) != "const" || kindName(st, args[1]) != "const" {
+				return refuse(st, "an unreachable defect of computed text")
+			}
+			let reason = try text(st, try word(st, args[0], 1))
+			let where = try text(st, try word(st, args[1], 1))
+			if where == "" { "unreachable: " + reason } else { "unreachable at " + where + ": " + reason }
 		} else {
 			let _ = try value(st, x)
 			"panic"
@@ -2576,7 +2646,13 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 	case "expr", "discard":
 		try evalIgnored(st, try word(st, id, 0))
 	case "block":
+		let name = try text(st, try word(st, id, 2))
+		if name != "" {
+			emit(st, nativeobj.Label{Id: namedLabel(st, name)}, at)
+		}
 		try block(st, try word(st, id, 0))
+	case "goto":
+		emit(st, nativeobj.Jump{To: namedLabel(st, try text(st, try word(st, id, 0)))}, at)
 	case "if":
 		let els = try list(st, try word(st, id, 2))
 		let yes = label(st)
@@ -2831,6 +2907,7 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 		hoisted:        *hoisted,
 		loopTop:        []int{},
 		loopEnd:        []int{},
+		named:          Map[string, int]{},
 		forms:          formsOf(u),
 		scope:          -1,
 		scopeEnds:      false,

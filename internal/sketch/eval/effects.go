@@ -78,7 +78,7 @@ func (in *interp) toOperation(fr *frame, at syntax.Node, v Value, conv check.Con
 func (in *interp) dispatch(fr *frame, at *syntax.CallExpr, recv Value, name string, args []Value) (Value, *abrupt) {
 	switch r := recv.(type) {
 	case opObject:
-		return r.opCall(in, fr, at, name, args)
+		return r.opCall(in, fr, siteOf(at), name, args)
 	case *operation:
 		fn := r.conv.Table[name]
 		if fn == nil {
@@ -98,7 +98,7 @@ func (in *interp) dispatch(fr *frame, at *syntax.CallExpr, recv Value, name stri
 		}
 		return in.callResolved(fr, at, fn, targs, append([]Value{r.recv(fn)}, args...))
 	}
-	return nil, fr.unsupported(at, "an operation of %s, a provider the evaluator did not build", describe(recv))
+	return nil, fr.unsupported(siteOf(at), "an operation of %s, a provider the evaluator did not build", describe(recv))
 }
 
 // providerCall runs a capability's operation on the provider the nearest

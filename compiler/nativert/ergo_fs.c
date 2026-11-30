@@ -21,7 +21,6 @@ enum {
     HOST_PATH_MAX = 4096,
     H_EINTR = 4,
     H_ENOTDIR = 20,
-    H_EFBIG = 27,
     H_EINVAL = 22,
     H_ENAMETOOLONG = 36,
     H_AT_FDCWD = -100,
@@ -112,10 +111,10 @@ static _Noreturn void host_oom(void) {
 
 /* A fresh byte block of cap bytes (at least one), the caller's to drop. */
 uint8_t *ergo_host_block(int64_t cap) {
-    if (cap < 0 || cap > (int64_t)0xFFFFFFFF) {
+    if (cap < 0) {
         host_oom();
     }
-    uint8_t *q = ergo_rc_alloc((uint32_t)(cap == 0 ? 1 : cap), HOST_BYTES, 0u);
+    uint8_t *q = ergo_rc_alloc((uint64_t)(cap == 0 ? 1 : cap), HOST_BYTES, 0u);
     if (q == NULL) {
         host_oom();
     }
@@ -168,38 +167,38 @@ static int64_t host_open(const char *c, int32_t flags) {
         }
     }
 }
-/* The most bytes one block holds: the RC header's payload size is a
-   uint32 (ergo_rt.h ErgoRCHeader), the block form every native string
-   shares with the lowering. */
-#define HOST_BLOCK_MAX ((int64_t)0xFFFFFFFF)
-
 /* The first capacity of a read of a file whose stat size is size (Go's
-   os.ReadFile: size + 1, at least 512), or -1 past HOST_BLOCK_MAX. */
+   os.ReadFile: size + 1, at least 512; Go's size++ of the largest int
+   wraps below 512, so it is 512). */
 int64_t ergo_host_read_cap(int64_t size) {
-    if (size < 0) {
-        size = 0;
-    }
-    if (size >= HOST_BLOCK_MAX) {
-        return -1;
+    if (size < 0 || size == INT64_MAX) {
+        return 512;
     }
     int64_t cap = size + 1;
     return cap < 512 ? 512 : cap;
 }
 
-/* The capacity after a full one, as Go's append grows a []byte (double
-   below 256, then by a quarter and 192 bytes), clamped to
-   HOST_BLOCK_MAX; -1 once cap is HOST_BLOCK_MAX already. */
+/* The capacity after a full one, as Go's append of one byte grows a
+   []byte (nextslicecap: double below 256, then by a quarter and 192
+   bytes); where Go's doubling or step passes int it gives cap + 1, as Go's
+   does, and a capacity no block holds is ergo_host_block's out-of-memory
+   defect. */
 int64_t ergo_host_read_grow(int64_t cap) {
-    if (cap >= HOST_BLOCK_MAX) {
-        return -1;
+    if (cap == INT64_MAX) {
+        return cap;
     }
-    int64_t n = cap < 256 ? cap * 2 : cap + (cap + 3 * 256) / 4;
-    return n > HOST_BLOCK_MAX ? HOST_BLOCK_MAX : n;
+    if (cap >= ((int64_t)1 << 62) || cap + 1 > 2 * cap) {
+        return cap + 1;
+    }
+    if (cap < 256) {
+        return cap * 2;
+    }
+    uint64_t n = (uint64_t)cap + (((uint64_t)cap + 3u * 256u) >> 2);
+    return n > (uint64_t)INT64_MAX ? cap + 1 : (int64_t)n;
 }
 
-/* Go's os.ReadFile: the whole file, read into one block. A file larger
-   than one block holds fails EFBIG ("file too large") before any byte is
-   kept: the Go route reads it (see HOST_BLOCK_MAX). */
+/* Go's os.ReadFile: the whole file, read into one block, as large as
+   memory allows. */
 ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
     char c[HOST_PATH_MAX];
     int64_t e = ergo_host_cpath(p, n, c);
@@ -216,20 +215,11 @@ ErgoHostText ergo_fs_read_file(const uint8_t *p, int64_t n) {
         size = st.size;
     }
     int64_t cap = ergo_host_read_cap(size);
-    if (cap < 0) {
-        (void)ergo_sys_close((int32_t)fd);
-        return text_fail(H_EFBIG);
-    }
     uint8_t *buf = ergo_host_block(cap);
     int64_t len = 0;
     for (;;) {
         if (len == cap) {
             int64_t ncap = ergo_host_read_grow(cap);
-            if (ncap < 0) {
-                (void)ergo_sys_close((int32_t)fd);
-                ergo_rc_drop(buf, NULL);
-                return text_fail(H_EFBIG);
-            }
             uint8_t *nb = ergo_host_block(ncap);
             __builtin_memcpy(nb, buf, (size_t)len);
             ergo_rc_drop(buf, NULL);

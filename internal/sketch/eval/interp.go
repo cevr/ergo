@@ -282,6 +282,16 @@ func (fr *frame) abrupt(kind ctlKind, at syntax.Node, val Value, msg string) *ab
 	return &abrupt{kind: kind, val: val, msg: msg, pkg: fr.pkg, decl: fr.decl, at: pos}
 }
 
+// siteOf is a call site as a node: no node when there is no call (a
+// release dispatches its Close with none), never a nil *syntax.CallExpr
+// inside a non-nil syntax.Node, whose Pos would fault.
+func siteOf(at *syntax.CallExpr) syntax.Node {
+	if at == nil {
+		return nil
+	}
+	return at
+}
+
 func (fr *frame) defect(at syntax.Node, format string, args ...any) *abrupt {
 	return fr.abrupt(ctlDefect, at, nil, fmt.Sprintf(format, args...))
 }
@@ -448,7 +458,7 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 		argOrigs = in.track.popArgs(len(args))
 	}
 	if p.appendsString {
-		if ab := in.charge(fr, at, 1); ab != nil {
+		if ab := in.charge(fr, siteOf(at), 1); ab != nil {
 			return nil, ab
 		}
 		xs, isSlice := args[0].(sliceV)
@@ -486,7 +496,11 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 				}
 			}
 			if isTerm(v) && in.sym != nil {
-				return nil, in.symStop(fr, at, v)
+				var x syntax.Expr
+				if at != nil {
+					x = at
+				}
+				return nil, in.symStop(fr, x, v)
 			}
 			return evalLenValue(v), nil
 		}
@@ -524,12 +538,12 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 		} else if in.sym != nil {
 			v, why := externTerm(fn, args)
 			if why != "" {
-				return nil, fr.abrupt(ctlUnsupported, at, nil, why)
+				return nil, fr.abrupt(ctlUnsupported, siteOf(at), nil, why)
 			}
 			return v, nil
 		}
 		if in.strictMapper && fn != nil && ((fn.Pkg != nil && fn.Pkg.Host()) || goNativeOf(fn) != nil) && stdPureGoNativeOf(fn) == nil {
-			return nil, fr.unsupported(at, "foreign Go function (%s) during check-time mapper execution", fn.Name)
+			return nil, fr.unsupported(siteOf(at), "foreign Go function (%s) during check-time mapper execution", fn.Name)
 		}
 		if p.nat != nil {
 			var site syntax.Node = fr.decl
@@ -542,11 +556,11 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 			}
 			return v, ab
 		}
-		return nil, fr.unsupported(at, "a Go function (%s), even a pure one", fn.Name)
+		return nil, fr.unsupported(siteOf(at), "a Go function (%s), even a pure one", fn.Name)
 	}
 	if in.sym != nil {
 		if !rowless(fn) {
-			return nil, fr.abrupt(ctlUnsupported, at, nil, fn.Name+" has a needs or fails row")
+			return nil, fr.abrupt(ctlUnsupported, siteOf(at), nil, fn.Name+" has a needs or fails row")
 		}
 		in.sym.mark(fn.Pkg.Info, fn.Decl.Body)
 	}
@@ -626,7 +640,7 @@ func (in *interp) runFrameBody(fr *frame, at *syntax.CallExpr, callee *frame, na
 		if in.strictMapper && name != "" {
 			in.mapperLastFrame = name
 		}
-		return nil, fr.abrupt(ctlExhausted, at, nil, fmt.Sprintf("the call depth reached its bound of %d", in.budget.Depth))
+		return nil, fr.abrupt(ctlExhausted, siteOf(at), nil, fmt.Sprintf("the call depth reached its bound of %d", in.budget.Depth))
 	}
 	in.depth++
 	if in.strictMapper {
