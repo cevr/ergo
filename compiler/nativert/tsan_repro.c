@@ -21,6 +21,7 @@
 #include <sanitizer/tsan_interface.h>
 
 #include "sched.h"
+#include "fiber.h"
 
 static ucontext_t main_uc, fib_uc;
 static void *main_fiber, *fib_fiber;
@@ -59,6 +60,10 @@ static void closer(void *arg) {
         for (int i = 0; i < yields; i++) {
             if (mode == 4) {
                 ergo_yield();
+                if (__tsan_get_current_fiber() != ergo_fiber_self()->tsan_fiber) {
+                    fprintf(stderr, "MISMATCH at yield %d\n", i);
+                    _exit(3);
+                }
             } else {
                 (void)ergo_sleep(0u);
             }
