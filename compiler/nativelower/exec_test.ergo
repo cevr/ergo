@@ -593,8 +593,8 @@ func freeSchedulerRuns() string needs fs.Files | fs.Writes | exec.Runner | os.Se
 	if rt.Err != "" {
 		return rt.Err
 	}
-	let drv = compileC("sched_driver.c", schedDriver.Text())
-	let drvScope = compileC("sched_driver_scope.c", schedDriverScope.Text())
+	let drv = compileC("sched_driver.c", schedDriver)
+	let drvScope = compileC("sched_driver_scope.c", schedDriverScope)
 	if drv.Err != "" || drvScope.Err != "" {
 		return drv.Err + drvScope.Err
 	}
@@ -617,7 +617,7 @@ func beforeInitTraps() ran needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	if rt.Err != "" {
 		return ran{Status: -1, Stdout: "", Stderr: "", Err: rt.Err}
 	}
-	let prog = compileC("before_init.c", beforeInit.Text())
+	let prog = compileC("before_init.c", beforeInit)
 	if prog.Err != "" {
 		return ran{Status: -1, Stdout: "", Stderr: "", Err: prog.Err}
 	}
