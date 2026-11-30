@@ -57,7 +57,11 @@ func savedRegs(w mut objfmt.Buf, rg archRegs, arch objfmt.Arch) {
 }
 
 func frameRule(w mut objfmt.Buf, rg archRegs, arch objfmt.Arch, kind uint8, prev uint8) {
-	if kind == objfmt.FramePushed {
+	if kind >= uint8(16) {
+		// DW_CFA_offset: the register's word is CFA-24-8j, factored by -8.
+		objfmt.U8(w, uint32(0x80)|uint32(objfmt.FrameSavedReg(kind)))
+		putULEB(w, uint64(3+objfmt.FrameSavedSlot(kind)))
+	} else if kind == objfmt.FramePushed {
 		objfmt.U8(w, uint32(0x0e))
 		putULEB(w, uint64(16))
 		savedRegs(w, rg, arch)
@@ -142,7 +146,9 @@ func ehFrame(o objfmt.Object, resolved bool, textAddr uint64) ([]byte, relocs) {
 			advanceLoc(&w, uint64(pc-loc)/rg.codeAlign)
 			loc = pc
 			frameRule(&w, rg, o.Arch, o.FrameKind[i], prev)
-			prev = o.FrameKind[i]
+			if o.FrameKind[i] < uint8(16) {
+				prev = o.FrameKind[i]
+			}
 		}
 		padNops(&w, start)
 		objfmt.Put32(&w, start, uint32(objfmt.Size(w)-start-4))
