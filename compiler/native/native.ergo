@@ -125,6 +125,8 @@ func basicKindForSpelling(s string) (string, int) {
 	if s == "uint64" { return ("uint64", nativeobj.KUint64) }
 	if s == "uintptr" { return ("uintptr", nativeobj.KUintptr) }
 	if s == "string" { return ("string", nativeobj.KString) }
+	if s == "float64" { return ("float64", nativeobj.KFloat64) }
+	if s == "float32" { return ("float32", nativeobj.KFloat32) }
 	("", -1)
 }
 
@@ -912,6 +914,9 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	let name = try text(st, try word(st, id, 3))
 	let key = impPath + "." + name
 	let form = formOf(st, key)
+	if strings.HasPrefix(form, "convert:") {
+		return try convertPcall(st, form.Slice(8, form.Len()), id, dstSlots)
+	}
 	if form != "" {
 		return try scopePcall(st, form, id, dstSlots)
 	}
@@ -1303,7 +1308,8 @@ func validConvert(defs []nativeobj.TypeDef, dt int, stType int) bool {
 	if dt == stType && (nativeobj.KindIsInt(dk) || dk == nativeobj.KBool || dk == nativeobj.KString) {
 		return true
 	}
-	nativeobj.KindIsInt(dk) && nativeobj.KindIsInt(sk)
+	let numeric = nativeobj.KindIsInt(dk) || nativeobj.KindIsFloat(dk)
+	(nativeobj.KindIsInt(dk) && nativeobj.KindIsInt(sk)) || (numeric && (nativeobj.KindIsFloat(sk) || nativeobj.KindIsInt(sk)) && (nativeobj.KindIsFloat(dk) || nativeobj.KindIsFloat(sk)))
 }
 
 func globalLookup(st mut fstate, name string) int fails nativeobj.Refused {
@@ -1771,6 +1777,11 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 			emit(st, nativeobj.Const{Dst: d, V: bVal}, at)
 			return d
 		}
+		if nativeobj.KindIsFloat(kd) {
+			let d = temp(st, t)
+			emit(st, nativeobj.Const{Dst: d, V: try floatConst(st, vStr, kd)}, at)
+			return d
+		}
 		if !nativeobj.KindIsInt(kd) {
 			return refuse(st, "constant of type \(ts)")
 		}
@@ -1814,6 +1825,17 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 		let x = try value(st, inner)
 		let xt = (*st).slots[x]
 		let xk = (*st).tp.defs[xt].Kind
+		if nativeobj.KindIsFloat(xk) && (op == "-" || op == "+") {
+			if op == "+" {
+				return x
+			}
+			// IEEE negation: the sign bit flipped (a NaN's too, as Go's).
+			let sb = temp(st, xt)
+			emit(st, nativeobj.Const{Dst: sb, V: if xk == nativeobj.KFloat32 { 0x80000000 } else { -9223372036854775807 - 1 }}, at)
+			let d = temp(st, xt)
+			emit(st, nativeobj.Arith{Dst: d, Kind: nativeobj.AXor, A: x, B: sb}, at)
+			return d
+		}
 		if !nativeobj.KindIsInt(xk) {
 			return refuse(st, "unary operator \(op) on non-int")
 		}
@@ -1849,6 +1871,10 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 		if kind == nativeobj.AShl || kind == nativeobj.AShr {
 			if !nativeobj.KindIsInt(ak) || !nativeobj.KindIsInt(bk) {
 				return refuse(st, "shift on non-integer")
+			}
+		} else if nativeobj.KindIsFloat(ak) && (*st).slots[b] == atT {
+			if kind != nativeobj.AAdd && kind != nativeobj.ASub && kind != nativeobj.AMul && kind != nativeobj.ADiv {
+				return refuse(st, "operator \(op) on a float")
 			}
 		} else if !(nativeobj.KindIsInt(ak) && (*st).slots[b] == atT) && !(kind == nativeobj.AAdd && ak == nativeobj.KString && bk == nativeobj.KString) {
 			return refuse(st, "operator \(op) type mismatch")
@@ -2052,7 +2078,7 @@ func branch(st mut fstate, id uint32, yes int, no int) fails nativeobj.Refused |
 		if (*st).slots[a] != (*st).slots[b] {
 			return refuse(st, "comparison operand type mismatch")
 		}
-		if !nativeobj.KindIsInt(ak) && ak != nativeobj.KString && !((op == "==" || op == "!=") && (ak == nativeobj.KBool || ak == nativeobj.KPtr || ak == nativeobj.KFunc || ak == nativeobj.KIface)) {
+		if !nativeobj.KindIsInt(ak) && ak != nativeobj.KString && !nativeobj.KindIsFloat(ak) && !((op == "==" || op == "!=") && (ak == nativeobj.KBool || ak == nativeobj.KPtr || ak == nativeobj.KFunc || ak == nativeobj.KIface)) {
 			return refuse(st, "comparison \(op) on unsupported kind")
 		}
 		let j = match op {

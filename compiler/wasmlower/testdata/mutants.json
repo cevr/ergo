@@ -182,21 +182,39 @@
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
-      "name": "wasmlower-concat-not-kept",
+      "name": "wasmlower-literal-not-static",
       "origin": "NB-6B-WASM-LOWER",
-      "file": "compiler/wasmlower/heap.ergo", "decl": "emitConcat",
-      "from": "\twasm.LocalGet(&c.code, c.ptr)\n\twasm.Call(&c.code, g.rt.keep)\n\tget(c, x.A, 1)\n",
-      "to": "\tget(c, x.A, 1)\n",
-      "rule": "A concatenated string's block is kept static, outside the count of live blocks, since the plan counts no string.",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "textOf",
+      "from": "for v in []int{1, int(nativeabi.RCFlagStatic), s.Len(), 0} {",
+      "to": "for v in []int{1, 0, s.Len(), 0} {",
+      "rule": "A string literal's header marks it static, so the plan's dups and drops of it do nothing and it is never freed.",
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
       "name": "wasmlower-frame-slots-ignored",
       "origin": "NB-6B-WASM-LOWER",
       "file": "compiler/wasmlower/lower.ergo", "decl": "viaSlots",
-      "from": "if defs[x.Dst] == 1 && framed.Get(x.Of) == option.None {",
-      "to": "if defs[x.Dst] == 1 && (framed.Len() < 0 || true) {",
+      "from": "if framed.Get(x.Of) != option.None {",
+      "to": "if framed.Get(x.Of) != option.None && false {",
       "rule": "A slot nativeplan.FrameSlots names lives in the frame: its address reaches a call, so it is never kept in locals.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-via-store-offset-dropped",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "storeThrough",
+      "from": "\t\t\tset(c, c.via[ptr], off+w)\n",
+      "to": "\t\t\tset(c, c.via[ptr], w)\n",
+      "rule": "A store through the address of a slot kept in locals writes the field's own words.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
+      "name": "wasmlower-via-load-offset-dropped",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "wordThrough",
+      "from": "\t\tget(c, c.via[ptr], k)\n",
+      "to": "\t\tget(c, c.via[ptr], 0)\n",
+      "rule": "A load through the address of a slot kept in locals reads the field's own words.",
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {

@@ -1,0 +1,234 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+
+// Floats live in their slots as their bits (nativeobj.KFloat32's in the
+// low 32 bits, zero above). An op loads its operands' bits to rax, rcx
+// and rdx, moves them to the float registers 0 to 2 (objfmt's float
+// forms), and moves the result's bits back: no float register is live
+// across an op, so calls and the slots' homes see words only.
+
+func isDouble(k int) bool { k == nativeobj.KFloat64 }
+
+func emitFloatArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
+	let k = slotKind(c, x.Dst)
+	let d = isDouble(k)
+	loadWord(a, c.fr, x.A, 0, rax)
+	loadWord(a, c.fr, x.B, 0, rcx)
+	if x.Kind == nativeobj.AXor {
+		// On the bits: a negation's sign flip.
+		aluRR(a, uint32(0x31), rax, rcx)
+		storeWord(a, c.fr, x.Dst, 0, rax)
+		return
+	}
+	let op = if x.Kind == nativeobj.AAdd { objfmt.ArithAdd } else if x.Kind == nativeobj.ASub { objfmt.ArithSub } else if x.Kind == nativeobj.AMul { objfmt.ArithMul } else if x.Kind == nativeobj.ADiv { objfmt.FloatDiv } else { -1 }
+	if op < 0 {
+		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only + - * / and negation of a float are lowered")
+	}
+	a.FloatFromBits(uint8(0), rax, d)
+	a.FloatFromBits(uint8(1), rcx, d)
+	a.FloatArith(op, uint8(0), uint8(1), d)
+	a.FloatToBits(rax, uint8(0), d)
+	storeWord(a, c.fr, x.Dst, 0, rax)
+}
+
+// emitFloatJumpIf branches as the IEEE compare of nativeobj's JumpIf on
+// floats: CLt and CGe are both false with a NaN.
+func emitFloatJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) {
+	let d = isDouble(slotKind(c, x.A))
+	loadWord(a, c.fr, x.A, 0, rax)
+	loadWord(a, c.fr, x.B, 0, rcx)
+	a.FloatFromBits(uint8(0), rax, d)
+	a.FloatFromBits(uint8(1), rcx, d)
+	let rel = if x.Cond == nativeobj.CLt { objfmt.CondLt } else if x.Cond == nativeobj.CGe { objfmt.CondGe } else if x.Cond == nativeobj.CEq { objfmt.CondEq } else { objfmt.CondNe }
+	a.FloatJumpIf(rel, uint8(0), uint8(1), d, to)
+}
+
+func isUnsigned64(k int) bool { k == nativeobj.KUint || k == nativeobj.KUint64 || k == nativeobj.KUintptr }
+
+// emitFloatConvert converts between the floats, and between a float and
+// an integer: an integer to a float rounded to nearest as Go does on
+// amd64 (an unsigned one of 64 bits at or above 2^63 halved with its low
+// bit kept, converted, and doubled: one rounding); a float to an integer
+// as Ergo does (runtime/v1 FloatToInt64 and the rest): toward zero,
+// saturated at the integer's bounds, NaN 0.
+func emitFloatConvert(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Convert, dk int, sk int) {
+	loadWord(a, c.fr, x.Src, 0, rax)
+	if nativeobj.KindIsFloat(dk) && nativeobj.KindIsFloat(sk) {
+		a.FloatFromBits(uint8(0), rax, isDouble(sk))
+		a.FloatResize(uint8(0), uint8(0), isDouble(dk))
+		a.FloatToBits(rax, uint8(0), isDouble(dk))
+	} else if nativeobj.KindIsFloat(dk) {
+		let d = isDouble(dk)
+		if isUnsigned64(sk) {
+			let big = objfmt.NewLabel(a)
+			let done = objfmt.NewLabel(a)
+			a.CompareImm(rax, 0)
+			a.JumpIf(objfmt.CondLt, big)
+			a.IntToFloat(uint8(0), rax, d)
+			a.Jump(done)
+			a.Place(big)
+			objfmt.MovRR(a, rcx, rax)
+			a.ShiftImm(objfmt.ShiftRight, rcx, 1)
+			a.MoveImm(rdx, uint64(1))
+			a.Arith(objfmt.ArithAnd, rax, rdx)
+			a.Arith(objfmt.ArithOr, rcx, rax)
+			a.IntToFloat(uint8(0), rcx, d)
+			a.FloatArith(objfmt.ArithAdd, uint8(0), uint8(0), d)
+			a.Place(done)
+		} else {
+			a.IntToFloat(uint8(0), rax, d)
+		}
+		a.FloatToBits(rax, uint8(0), d)
+	} else {
+		a.FloatFromBits(uint8(0), rax, isDouble(sk))
+		if !isDouble(sk) {
+			a.FloatResize(uint8(0), uint8(0), true)
+		}
+		if isUnsigned64(dk) {
+			emitFloatToUint64(a)
+		} else {
+			emitFloatToInt64(a)
+			clampTo(a, dk)
+		}
+	}
+	storeWord(a, c.fr, x.Dst, 0, rax)
+}
+
+// The bits of the binary64 constants the conversions compare against.
+let f64TwoTo63 uint64 = 0x43E0000000000000
+let f64TwoTo64 uint64 = 0x43F0000000000000
+let f64MinusOne uint64 = 0xBFF0000000000000
+
+// floatAbove0 puts in rax, for the double in float register 0 outside
+// the integer's range, hi when it is above zero, else 0 (a NaN too).
+func floatAbove0(a mut objfmt.Amd64Asm, hi uint64, done uint32) {
+	let pos = objfmt.NewLabel(a)
+	a.MoveImm(rcx, uint64(0))
+	a.FloatFromBits(uint8(1), rcx, true)
+	a.FloatJumpIf(objfmt.CondGt, uint8(0), uint8(1), true, pos)
+	a.MoveImm(rax, uint64(0))
+	a.Jump(done)
+	a.Place(pos)
+	a.MoveImm(rax, hi)
+	a.Jump(done)
+}
+
+// emitFloatToInt64 is Ergo's int64(f) (runtime/v1 FloatToInt64) of the
+// double in float register 0, in rax: toward zero, saturated, NaN 0.
+// CVTTSD2SI gives the least integer below -2^63 already.
+func emitFloatToInt64(a mut objfmt.Amd64Asm) {
+	let inRange = objfmt.NewLabel(a)
+	let done = objfmt.NewLabel(a)
+	a.MoveImm(rcx, f64TwoTo63)
+	a.FloatFromBits(uint8(1), rcx, true)
+	a.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, inRange)
+	floatAbove0(a, uint64(0x7FFFFFFFFFFFFFFF), done)
+	a.Place(inRange)
+	a.FloatToInt(rax, uint8(0), true)
+	a.Place(done)
+}
+
+// emitFloatToUint64 is Ergo's uint64(f) (FloatToUint64): in (-1, 2^64)
+// Go's conversion (at or above 2^63, less 2^63 and its top bit set
+// after), else saturated, NaN 0.
+func emitFloatToUint64(a mut objfmt.Amd64Asm) {
+	let above = objfmt.NewLabel(a)
+	let inRange = objfmt.NewLabel(a)
+	let outside = objfmt.NewLabel(a)
+	let small = objfmt.NewLabel(a)
+	let done = objfmt.NewLabel(a)
+	a.MoveImm(rcx, f64MinusOne)
+	a.FloatFromBits(uint8(1), rcx, true)
+	a.FloatJumpIf(objfmt.CondGt, uint8(0), uint8(1), true, above)
+	a.Jump(outside)
+	a.Place(above)
+	a.MoveImm(rcx, f64TwoTo64)
+	a.FloatFromBits(uint8(1), rcx, true)
+	a.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, inRange)
+	a.Place(outside)
+	let all uint64 = 0xFFFFFFFFFFFFFFFF
+	floatAbove0(a, all, done)
+	a.Place(inRange)
+	a.MoveImm(rcx, f64TwoTo63)
+	a.FloatFromBits(uint8(1), rcx, true)
+	a.FloatJumpIf(objfmt.CondLt, uint8(0), uint8(1), true, small)
+	a.FloatArith(objfmt.ArithSub, uint8(0), uint8(1), true)
+	a.FloatToInt(rax, uint8(0), true)
+	let top uint64 = 0x8000000000000000
+	a.MoveImm(rcx, top)
+	a.Arith(objfmt.ArithXor, rax, rcx)
+	a.Jump(done)
+	a.Place(small)
+	a.FloatToInt(rax, uint8(0), true)
+	a.Place(done)
+}
+
+// clampTo saturates the int64 in rax to the integer kind k's range (the
+// unsigned ones from 0), as runtime/v1's min(max(...)) does.
+func clampTo(a mut objfmt.Amd64Asm, k int) {
+	let w = nativeplan.IntWidth(k)
+	if w == 8 {
+		return
+	}
+	let bitsW = uint64(8 * w)
+	let signed = nativeplan.IntSigned(k)
+	let hi = if signed { (uint64(1) << (bitsW - uint64(1))) - uint64(1) } else { (uint64(1) << bitsW) - uint64(1) }
+	let lo = if signed { uint64(0) - (uint64(1) << (bitsW - uint64(1))) } else { uint64(0) }
+	let okHi = objfmt.NewLabel(a)
+	let okLo = objfmt.NewLabel(a)
+	a.MoveImm(rcx, hi)
+	a.Compare(rax, rcx)
+	a.JumpIf(objfmt.CondLe, okHi)
+	a.Move(rax, rcx)
+	a.Place(okHi)
+	a.MoveImm(rcx, lo)
+	a.Compare(rax, rcx)
+	a.JumpIf(objfmt.CondGe, okLo)
+	a.Move(rax, rcx)
+	a.Place(okLo)
+}
+
+// floatPrimitives are the runtime's float primitives (compiler/nativert
+// ergo_std.c, std's native.externs rows) the lowering makes the
+// instruction itself: the bit casts a move of the word, Sqrt SQRTSD and
+// FMA VFMADD231SD, as Go makes them.
+let floatPrimitives = []string{"ergo_std_float64_bits", "ergo_std_float64_frombits", "ergo_std_float32_bits", "ergo_std_float32_frombits", "ergo_std_sqrt", "ergo_std_fma"}
+
+// emitFloatPrimitive lowers a call of one of floatPrimitives and says so;
+// any other call is left to emitCall.
+func emitFloatPrimitive(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Call) bool {
+	let mut i = -1
+	for j, sym in floatPrimitives {
+		if sym == x.Target {
+			i = j
+		}
+	}
+	if i < 0 || x.Dsts.Len() != 1 {
+		return false
+	}
+	let regs = []uint8{rax, rcx, rdx}
+	if x.Args.Len() > regs.Len() {
+		return false
+	}
+	for j, s in x.Args {
+		loadWord(a, c.fr, s, 0, regs[j])
+	}
+	if i >= 4 {
+		for j in 0..x.Args.Len() {
+			a.FloatFromBits(uint8(j), regs[j], true)
+		}
+		if i == 4 {
+			a.FloatSqrt(uint8(0), uint8(0), true)
+		} else {
+			// FMA(x, y, z) = x*y + z: z's register is the addend.
+			a.FloatFMA(uint8(2), uint8(0), uint8(1), true)
+			a.FloatToBits(rax, uint8(2), true)
+			storeWord(a, c.fr, x.Dsts[0], 0, rax)
+			return true
+		}
+		a.FloatToBits(rax, uint8(0), true)
+	}
+	storeWord(a, c.fr, x.Dsts[0], 0, rax)
+	true
+}

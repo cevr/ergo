@@ -1,0 +1,108 @@
+import compiler/nativeobj
+import strconv
+
+// floatConst is the bits of the float constant text v of kind kd
+// (KFloat32 or KFloat64), the IR's shortest round-trip spelling: read as
+// a float64 (strconv.ParseFloat, correctly rounded), a float32 rounded
+// from that.
+func floatConst(st mut fstate, v string, kd int) int fails nativeobj.Refused | nativeobj.Malformed {
+	let f = strconv.ParseFloat(v) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return refuse(st, "float constant \(v)")
+	}
+	if kd == nativeobj.KFloat32 {
+		return int(floatBits(float64(float32(f)), 24, 8))
+	}
+	int(floatBits(f, 53, 11))
+}
+
+// convertPcall lowers the call id of a convert form (nativert
+// ConvertForms) as a Convert of its one argument to the integer type ts.
+func convertPcall(st mut fstate, ts string, id uint32, dstSlots []int) int fails nativeobj.Refused | nativeobj.Malformed {
+	let args = try list(st, try word(st, id, 4))
+	if args.Len() != 1 {
+		return nativeobj.Malformed{Why: "\(st.fname): a float conversion of \(args.Len()) arguments"}
+	}
+	let src = try value(st, args[0])
+	let t = try resolveType(&st.tp, ts)
+	let d = temp(st, t)
+	emit(st, nativeobj.Convert{Dst: d, Src: src}, posOf(st, id))
+	if dstSlots.Len() > 0 && dstSlots[0] >= 0 {
+		move(st, dstSlots[0], d, posOf(st, id))
+		return -1
+	}
+	d
+}
+
+// floatBits is the IEEE encoding of f, which a binary format of mant
+// significand bits (the hidden one counted) and exp exponent bits holds
+// exactly: f scaled by powers of two, each exact, until its significand
+// is an integer of mant bits.
+func floatBits(f float64, mant int, exp int) uint64 {
+	let bias = (1 << uint64(exp-1)) - 1
+	let top = uint64(1) << uint64(mant-1)
+	let signBit = uint64(1) << uint64(mant-1+exp)
+	let neg = f < 0.0 || (f == 0.0 && 1.0/f < 0.0)
+	let sign = if neg { signBit } else { uint64(0) }
+	let maxExp = (1 << uint64(exp)) - 1
+	if f != f {
+		return (uint64(maxExp) * top) | (top >> uint64(1))
+	}
+	let mut a = if neg { -f } else { f }
+	if a == 0.0 {
+		return sign
+	}
+	if a > 1.7976931348623157e308 {
+		return sign | uint64(maxExp)*top
+	}
+	let lo = float64(top)
+	let hi = lo * 2.0
+	let mut e = 0
+	for {
+		if a < hi {
+			break
+		}
+		a = a / 2.0
+		e = e + 1
+	}
+	for {
+		if a >= lo {
+			break
+		}
+		a = a * 2.0
+		e = e - 1
+	}
+	let biased = e + mant - 1 + bias
+	if biased >= maxExp {
+		return sign | uint64(maxExp)*top
+	}
+	if biased >= 1 {
+		return sign | (uint64(biased) * top) | (uint64(a) - top)
+	}
+	sign | (uint64(a) >> uint64(1-biased))
+}
+
+// FloatBitsAgree: floatBits of a float64 built from the bits b (by
+// halving and doubling 1.0, each exact) is b, for normal and subnormal
+// values, zeros and infinities.
+law FloatBitsAgree(k int) {
+	let m = uint64(((k%1048576)+1048576)%1048576) * uint64(4294967291)
+	let frac = m & ((uint64(1) << uint64(52)) - uint64(1))
+	let e = ((k/7)%2047 + 2047) % 2047
+	let neg = k%2 == 0
+	let f = if e == 0 { float64(frac) / 4503599627370496.0 } else { 1.0 + float64(frac)/4503599627370496.0 }
+	let target = if e == 0 { -1022 } else { e - 1023 }
+	let mut s = 1.0
+	if target >= 0 {
+		for _ in 0..target {
+			s = s * 2.0
+		}
+	} else {
+		for _ in 0..(0 - target) {
+			s = s / 2.0
+		}
+	}
+	let v = if neg { -(f * s) } else { f * s }
+	let want = (if neg { uint64(1) << uint64(63) } else { uint64(0) }) | (uint64(e) << uint64(52)) | frac
+	floatBits(v, 53, 11) == want
+}

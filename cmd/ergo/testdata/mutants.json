@@ -1,6 +1,7 @@
 {
   "about": "Host context interruption acceptance mutants. Run the named CLI killer; it builds emitted programs because the contract is a live foreign wait and completed cleanup.",
   "mutants": [
+    {"name":"cmd-test-selection-skips-evaluator","origin":"wf10 MODULE-CHECK-REDS r2","file":"cmd/ergo/evaluated.go","from":"\t\topts.skipLaw != \"\" || opts.filter != \"\"","to":"\t\topts.law != \"\" || opts.run != \"\" || opts.skipLaw != \"\" || opts.filter != \"\"","rule":"A run that --law or --run selects takes the tiers the whole run takes, so ergo check's replay line runs the evaluator that refuted the case.","killers":["cmd/ergo:TestCheckReplayReplays"]},
     {"name":"readme-quote-drifts","origin":"wf10 README","file":"README.md","from":"\tanswer.Addr\n","to":"\tanswer.Name\n","rule":"A README quote reproduces the identified source lines, even if the edited block still parses.","killers":["cmd/ergo:TestReadmeSmoke"]},
     {"name":"readme-diagnostic-drifts","origin":"wf10 README","file":"README.md","from":"this match is not total: no case handles Reset","to":"this match is not total: no case handles Inc","rule":"A shown refusal matches the diagnostics the fixture actually emits, not only its diagnostic code.","killers":["cmd/ergo:TestReadmeSmoke"]},
     {"name":"readme-receipt-ratio-drifts","origin":"wf10 README","file":"README.md","from":"**0.91**","to":"**0.90**","rule":"A displayed instruction ratio equals its tracked receipt rounded to two decimal places.","killers":["cmd/ergo:TestReadmeSmoke"]},

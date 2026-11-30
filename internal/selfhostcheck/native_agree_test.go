@@ -115,11 +115,10 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		}
 	}
 	rtObjs := compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))
-	linkArgs := append([]string{"link", "-o", corpus}, rtObjs...)
+	linkArgs := append(append(append([]string{"link", "-o", corpus}, rtObjs...), "-sched"), compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched"))...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
 	}
-	linkHosted(t, ctx, corpus, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched")))
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
@@ -625,13 +624,17 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
-// C functions, as STD-EXTERNS-NATIVE's rows would add them.
+// C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
+// rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
+// which compiler/nativelower lowers as the instruction.
 const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
-	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n"
+	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
+	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
+	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -802,31 +805,6 @@ func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []str
 		objs = append(objs, obj)
 	}
 	return objs
-}
-
-// linkHosted links each program nativeagree link left to the harness (a
-// NAME.hosted marker: it runs on the scheduler, which the in-process link
-// refuses until a freestanding one exists, NB-5A), and its leak check,
-// with the hosted runtime and scheduler objects rt: cc -static -pthread,
-// libc's. Only this harness links so; ergo build refuses the program.
-func linkHosted(t *testing.T, ctx context.Context, corpus string, rt []string) {
-	t.Helper()
-	marks, err := filepath.Glob(filepath.Join(corpus, "*.hosted"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range marks {
-		name := strings.TrimSuffix(m, ".hosted")
-		for _, exe := range []string{name, name + ".leak"} {
-			if _, err := os.Stat(exe + ".o"); err != nil {
-				continue
-			}
-			args := append([]string{"-static", "-pthread", "-o", exe, exe + ".o"}, rt...)
-			if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
-				t.Fatalf("cc -o %s: %v\n%s", exe, err, out)
-			}
-		}
-	}
 }
 
 func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEntry) nativeObs {

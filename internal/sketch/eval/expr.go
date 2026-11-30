@@ -223,7 +223,7 @@ func (in *interp) exprFacts(fr *frame, x syntax.Expr, f *facts) (Value, *abrupt)
 		// It runs where it is written, or where a native the evaluator
 		// runs calls it (sync.Ref's Update, natives.go).
 		fr.escaped = true
-		return &closure{lit: x, key: x, params: x.Type.Params, body: x.Body, vars: fr.vars.snapshot(), env: fr.env, home: fr, caps: fr.caps}, nil
+		return &closure{lit: x, key: x, params: x.Type.Params, body: x.Body, vars: fr.vars.capture(), env: fr.env, home: fr, caps: fr.caps, uses: in.literalUses(fr, x)}, nil
 	case *syntax.StarExpr:
 		return in.deref(fr, x.X)
 	}
@@ -246,9 +246,12 @@ type closure struct {
 	// outer is the frame whose entries the body's frame reads (own.go),
 	// when it is not home: a task's root (tasks.go).
 	outer *frame
-	// inline marks a literal called where it is written, over the slots
-	// of the frame around it, which no other call shares.
+	// inline marks a literal called where it is written, or a native's
+	// trailing block, over the slots of the frame around it, which no
+	// other call shares (a task copies them).
 	inline bool
+	// uses are the literal's named capabilities (literalUses).
+	uses []check.Type
 }
 
 // bareValue is the value of x, a bare record name (facts.bare).
@@ -1191,7 +1194,7 @@ func (in *interp) callOf(fr *frame, x *syntax.CallExpr, xf *facts) (Value, *abru
 			// The block is the native's last argument: a function of its
 			// own, run where the native runs it (task.Go, scope.OnExit).
 			fr.escaped = true
-			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps})
+			args = append(args, &closure{key: x.Trailing, body: x.Trailing, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, inline: true})
 		}
 		var v Value
 		if len(c.Func.Sig.TParams) == 0 {
@@ -1307,7 +1310,7 @@ func (in *interp) stackArgs(fr *frame, x *syntax.CallExpr, c *check.Call, xf *fa
 // body reads and writes the slots of the frame around it, in place.
 func (in *interp) callLiteral(fr *frame, at *syntax.CallExpr, lit *syntax.FuncLit, args []Value) (Value, *abrupt) {
 	fr.escaped = true
-	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, inline: true}
+	c := &closure{lit: lit, key: lit, params: lit.Type.Params, body: lit.Body, vars: fr.vars, env: fr.env, home: fr, caps: fr.caps, uses: in.literalUses(fr, lit), inline: true}
 	return in.callClosure(fr, at, c, args)
 }
 
@@ -1372,23 +1375,31 @@ func (in *interp) callClosure(fr *frame, at *syntax.CallExpr, c *closure, args [
 // where the literal was made.
 func (c *closure) callerCaps(fr *frame) *capEnv {
 	caps := c.caps
-	if c.lit == nil {
-		return caps
-	}
-	sig, ok := c.home.info.Types[c.lit].(*check.Signature)
-	if !ok {
-		return caps
-	}
-	for _, t := range sig.Uses.Elems() {
-		if _, named := t.(*check.Named); !named {
-			continue // a row variable: the capabilities it stands for were bound where the literal was made
-		}
+	for _, t := range c.uses {
 		key := typeKey(c.home.rt(t))
 		if op, ok := fr.caps.lookup(key); ok {
 			caps = &capEnv{key: key, op: op, next: caps}
 		}
 	}
 	return caps
+}
+
+// literalUses is the named capabilities of x's checked type, read once
+// per literal: a row variable's capabilities were bound where the literal
+// was made, so it names none.
+func (in *interp) literalUses(fr *frame, x *syntax.FuncLit) []check.Type {
+	f := in.fx(fr, x)
+	if !f.capUsesSeen {
+		f.capUsesSeen = true
+		if sig, ok := f.typ.(*check.Signature); ok {
+			for _, t := range sig.Uses.Elems() {
+				if _, named := t.(*check.Named); named {
+					f.capUses = append(f.capUses, t)
+				}
+			}
+		}
+	}
+	return f.capUses
 }
 
 // valueOpKind classifies a primitive slice or Map operation from its Go
