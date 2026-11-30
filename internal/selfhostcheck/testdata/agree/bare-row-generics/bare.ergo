@@ -1,0 +1,49 @@
+// A row-only generic type written bare is its empty-row instance in a
+// type position; a bare literal or variant pattern takes its rows from
+// the expected type or the subject (types.md, Generics 7).
+
+type Lost {}
+
+type Hook[F, R] { run func() fails F, wait func() needs R }
+
+type Slot[F, R] =
+	| Held[F, R]{h Hook[F, R]}
+	| Free{}
+
+func hook[F, R](run own func() fails F, wait own func() needs R) Hook[F, R] {
+	Hook{run: run, wait: wait}
+}
+
+func quiet(h Hook) Hook { h }
+
+func keep[F, R](h Hook[F, R]) Hook[F, R] {
+	Hook{..h, run: h.run}
+}
+
+func held[F, R](s Slot[F, R]) int {
+	match s {
+	case Held as x:
+		let _ = x.h
+		1
+	case Free:
+		0
+	}
+}
+
+func plain() Hook {
+	Hook{run: func() {}, wait: func() {}}
+}
+
+func lossy() Hook[Lost] {
+	Hook{run: func() fails Lost { Lost }, wait: func() {}}
+}
+
+func main() {
+	let mut v = hook(func() {}, func() {})
+	v = quiet(v)
+	let w Hook = hook(func() {}, func() {})
+	let _ = quiet(w)
+	let _ = keep(lossy())
+	let _ = plain()
+	let _ = held(Held{h: w})
+}

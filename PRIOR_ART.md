@@ -621,6 +621,16 @@ How each language orders a user type and lowers the call (the spec's decision 7)
 | MoonBit (inferred; rows 117, 118) | `trait Compare`, `derive(Compare)` | Monomorphised; impls in the type's or the trait's package. | Taken: static dispatch. Not taken: implicit instance search, derive attributes. |
 Lowering paths: monomorphisation (Rust, MoonBit, GHC's specialise) is the only path in the table that reaches the concrete floor, so Ergo's default is a copy per instance (C4). Dictionary or witness passing (Go, Swift, Haskell) stays as the reference lowering and for open instances. None of the peers states laws in the contract and runs them for each instance.
 
+### An omitted type argument (RSI-EMPTY-ROW-GENERICS, 2026-11-30)
+What a language reads when a generic type's argument is left out ([types.md, Generics 7](docs/spec/types.md#generics)). All rows are inferred from each language's documentation (not pinned to a revision).
+| Source | Read it for | Compare with |
+| TypeScript and Effect | `type Effect<A, E = never, R = never>`: a parameter with a default may be left out, and a type whose every parameter has one may be named bare; a parameter with no default is required. | Taken: a left-out row is the empty row, Effect's `never`, and a type of rows alone may be named bare. Not taken: a written default; the empty row is the only default, so a declaration writes none. |
+| Rust | `struct Foo<T = i32>`: `Foo` in a type position is `Foo<i32>`; an expression path (`Foo::new()`) infers and does not use the default. | The same split: a bare type position is the empty row, a bare literal infers from the expected type or its fields. |
+| Koka | An effect row left out of a function type is total, `<>`; effect inference fills the rest. | The empty row as the reading of an unwritten row. |
+| OCaml, ReScript | Type constructors are applied fully; row variables (`..`, `[> …]`) are anonymous. | No left-out argument; Ergo's rows have names, so the empty one can be left out by position. |
+| Swift | Generic parameters have no defaults; a bare generic name is inferred from an initializer or refused. | Refusal for a type parameter, as Ergo's mixed case. |
+| Go, Gleam, Elixir | No defaults and no rows. | Nothing to compare; rows are erased in Ergo's Go, so the rule changes no emitted Go. |
+
 ## Patterns
 
 | Pattern | Adopted direction | Boundary / receipt |

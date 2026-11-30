@@ -1676,8 +1676,7 @@ func (c *checker) typExpr(x syntax.Expr, ctx *typeCtx) Type {
 		return invalid
 	}
 	if n, ok := t.(*Named); ok && n.Orig == nil && len(n.TParams) > 0 {
-		c.errorf(x, CodeType, "generic type %s needs type arguments", n)
-		return invalid
+		return c.bareGenericType(n, x, ctx)
 	}
 	if tp, ok := t.(*TypeParam); ok && tp.conflict {
 		return invalid
@@ -2148,6 +2147,31 @@ func (c *checker) instantiateExprs(n *Named, args []syntax.Expr, at syntax.Node,
 		}
 	}
 	return inst
+}
+
+// bareGenericType is the type a generic type's bare name n writes in a type
+// position: the instance with every row empty when all its parameters
+// are rows (types.md, Generics 7), so ChildSpec is ChildSpec[R] with R
+// empty. A type with a type parameter is S108, which writes the form to
+// use: its parameters up to the last type parameter, the rows after it
+// left out.
+func (c *checker) bareGenericType(n *Named, x syntax.Expr, ctx *typeCtx) Type {
+	c.resolveNamed(n)
+	if trailingRows(n.TParams) {
+		return c.instantiateExprs(n, nil, x, ctx)
+	}
+	last := 0
+	for i, tp := range n.TParams {
+		if tp.Kind == KindType {
+			last = i
+		}
+	}
+	names := make([]string, last+1)
+	for i := range names {
+		names[i] = n.TParams[i].Name
+	}
+	c.errorf(x, CodeType, "generic type %s needs type arguments: write %s[%s] (types.md, Generics 7)", n, n, strings.Join(names, ", "))
+	return invalid
 }
 
 // trailingRows reports whether every parameter of left, the parameters
