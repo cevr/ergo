@@ -53,8 +53,8 @@ func Inlined(p nativeobj.Package) nativeobj.Package {
 	let mut ready = []callee{}
 	let mut plain = []callee{}
 	for f in p.Funcs {
-		ready = ready.Append(callee{ok: false, fn: f, written: []bool{}, first: []bool{}})
-		plain = plain.Append(callee{ok: false, fn: f, written: []bool{}, first: []bool{}})
+		ready = ready.Append(callee{ok: false, fn: f})
+		plain = plain.Append(callee{ok: false, fn: f})
 	}
 	for members in comps {
 		let mut dids = []bool{}
@@ -289,18 +289,18 @@ func newSlot(b mut body, t int) int {
 	b.slots.Len() - 1
 }
 
-// callee is what splice reads of a function that may be inlined (ok):
-// its body fn, the slots it writes or takes the address of, and the slots
-// it may read before writing.
-type callee { ok bool, fn nativeobj.Func, written []bool, first []bool }
+// callee is a function's body fn and whether it may be inlined (ok).
+// splice works out what it writes and reads first only for a body it
+// copies: most functions are never copied.
+type callee { ok bool, fn nativeobj.Func }
 
 // calleeOf is f as a callee: ok when it may be copied into a caller
 // (inlinable) and owns no counted reference in frame memory (ownsCounted).
 func calleeOf(p nativeobj.Package, f nativeobj.Func) callee {
 	if !inlinable(f) || ownsCounted(p, f) || mergesCounted(p, f) {
-		return callee{ok: false, fn: f, written: []bool{}, first: []bool{}}
+		return callee{ok: false, fn: f}
 	}
-	callee{ok: true, fn: f, written: written(f), first: readFirst(f)}
+	callee{ok: true, fn: f}
 }
 
 // fits says the call of g.fn made by f may be replaced by g's body: g may
@@ -547,8 +547,8 @@ func readFirst(g nativeobj.Func) []bool {
 // f at line and place.
 func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line int, place nativeobj.Place, files mut []string) {
 	let g = gi.fn
-	let w = gi.written
-	let first = gi.first
+	let w = written(g)
+	let first = readFirst(g)
 	let mut to = []int{}
 	for s in 0..g.Params.Len() {
 		let a = call.Args[s]
