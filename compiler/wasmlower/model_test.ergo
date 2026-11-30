@@ -270,8 +270,6 @@ func runFunc(v mut model, fi int, args []uint64) []uint64 fails nativeplan.NotLo
 			v.mem[off[x.Dst]] = if v.mem[off[x.Iface]] == uint64(nativelower.TypeWord(p, x.ConcreteType)) { uint64(1) } else { uint64(0) }
 		case nativeobj.IfaceData as x:
 			copyMem(v, off[x.Dst], int(v.mem[off[x.Iface]+1]), nw[x.Dst])
-		case nativeobj.Alloc as x:
-			v.mem[off[x.Dst]] = uint64(heapNew(v, try nativeplan.SlotWords(p, p.Types[f.Slots[x.Dst]].Elem)))
 		case nativeobj.RecordLit as x:
 			let mut at = 0
 			for s in x.Vals {
