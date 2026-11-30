@@ -1,4 +1,3 @@
-import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
@@ -6,7 +5,6 @@ import compiler/objfmt/debug
 import compiler/ssaopt
 import option
 import slices
-import strings
 
 let rax = objfmt.X64Rax
 let rcx = objfmt.X64Rcx
@@ -1290,7 +1288,10 @@ func LinkDev(prog []byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 // LinkProgram links a program's package objects progs (BuildProgram's
 // output) with compiler/nativert's objects rt as LinkDev does. Its start
 // calls nativert's ergo_rt_init before main: the runtime's thread block
-// (compiler/nativeabi/thread.ergo) is set before any code reads it.
+// (compiler/nativeabi/thread.ergo) is set before any code reads it. rt may
+// hold the scheduler's objects (nativert.FreeScheduler) for every
+// program: the link keeps only the objects the program reaches, so one
+// that starts no task carries no scheduler.
 func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
 	case objfmt.ObjError as e:
@@ -1302,38 +1303,9 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
-		for sym in schedulerSyms() {
-			if n.Op == "symbol" && strings.HasSuffix(n.Reason, "undefined symbol "+sym) {
-				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)): link it with nativert.FreeScheduler's objects too (LinkScheduled)")
-			}
-		}
 		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
-}
-
-// LinkScheduled links progs as LinkProgram does with rt, and a program
-// that runs on the scheduler with rt and sched, compiler/nativert's
-// FreeScheduler objects: a program that starts no task carries no
-// scheduler (the in-process link keeps every section it is given).
-func LinkScheduled(progs [][]byte, rt [][]byte, sched [][]byte) []byte fails nativeplan.NotLowered {
-	LinkProgram(progs, rt) catch {
-	case nativeplan.NotLowered as n:
-		if n.Stage != "link" || n.Kind != "scheduler" {
-			return n
-		}
-		return try LinkProgram(progs, rt.Concat(sched))
-	}
-}
-
-// schedulerSyms are the symbols of a program that runs on the scheduler:
-// the scope ABI's (nativeabi.ScopeCalls) and the scheduler's entry.
-func schedulerSyms() []string {
-	let mut out = []string{SchedRunSym}
-	for sc in nativeabi.ScopeCalls() {
-		out = out.Append(sc.Symbol)
-	}
-	out
 }
 
 // BuildProgram checks and lowers every package of a program and writes

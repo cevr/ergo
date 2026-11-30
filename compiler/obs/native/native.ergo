@@ -95,7 +95,7 @@ func build(n Recorder, path string, abs string) (string, []byte, string, []strin
 	}
 	let rt = try runtimeObjects(n, path, nativert.Freestanding())
 	let sched = try runtimeObjects(n, path, nativert.FreeScheduler())
-	let image = nativelower.LinkScheduled(objs, rt, sched) catch {
+	let image = nativelower.LinkProgram(objs, rt.Concat(sched)) catch {
 	case nativeplan.NotLowered as e:
 		return refuse(path, obs.NotLowered{Path: path, Reason: e.Stage + " " + e.Kind + ": " + e.Why, Fix: fixNative})
 	}

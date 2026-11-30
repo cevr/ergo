@@ -508,18 +508,6 @@
       ]
     },
     {
-      "name": "nativelower-link-scheduler-unnamed",
-      "origin": "nativelower scopes",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "LinkProgram",
-      "from": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \"+sym) {",
-      "to": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) && false {",
-      "rule": "A program that runs on the scheduler is told apart at the link as 'scheduler', so LinkScheduled links it again with nativert.FreeScheduler's objects; without it each of the 16 scope programs is refused as an undefined symbol. Killed by hand (2026-11-30).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
       "name": "nativelower-link-no-runtime-init",
       "origin": "wf10 NB-5A (not-run-crunch)",
       "file": "compiler/nativelower/lower.ergo",

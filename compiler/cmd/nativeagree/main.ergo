@@ -83,7 +83,7 @@ func writeRuntime(dir string) fails os.Exit needs fs.Writes {
 
 // writeSchedRuntime writes, under dir, the freestanding scheduler
 // (nativert.FreeScheduler) a program of the scope kind links with, in
-// process (nativelower.LinkScheduled), and the flags to compile it by.
+// process (nativelower.LinkProgram), and the flags to compile it by.
 func writeSchedRuntime(dir string) fails os.Exit needs fs.Writes {
 	fs.Writes.MkdirAll(dir) catch {
 	case fs.Denied, fs.Failed:
@@ -140,7 +140,7 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			}
 			objs = objs.Append(obj.Bytes())
 		}
-		let exe = nativelower.LinkScheduled(objs, rt, sched) catch {
+		let exe = nativelower.LinkProgram(objs, rt.Concat(sched)) catch {
 		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
@@ -153,7 +153,7 @@ func link(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			continue
 		}
-		let lexe = nativelower.LinkScheduled([][]byte{leak.Bytes()}, rt, sched) catch {
+		let lexe = nativelower.LinkProgram([][]byte{leak.Bytes()}, rt.Concat(sched)) catch {
 		case nativeplan.NotLowered as n:
 			try write(dir+"/"+name+".refused", n.Stage+" "+n.Kind+": "+n.Why)
 			continue
