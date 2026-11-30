@@ -1,0 +1,25 @@
+// odd and even are the failures pick raises.
+type odd { N int }
+
+// even is pick's failure for an even n.
+type even { N int }
+
+// pick fails with n's parity.
+func pick(n int) int fails odd | even {
+	if n % 2 == 1 {
+		return odd{N: n}
+	}
+	return even{N: n}
+}
+
+// run's literal's fails row is the failures its try raises.
+func run[E](f func() int fails E) int fails E { try f() }
+
+// L: a literal binds E by its try; the result is int, not string.
+func L() string fails odd | even { run(func() int { try pick(1) }) }
+
+// keep binds E by its trailing block.
+func keep[A, E](f func() A fails E) A fails E { try f() }
+
+// K: a trailing block binds E by its try.
+func K() string fails odd | even { keep() { try pick(2) } }
