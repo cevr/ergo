@@ -4,12 +4,19 @@ import strings
 import sync
 
 // Screen is where atlas's reports go: its standard output, which is a terminal or not (a pipe, a file). The pages detect nothing else to write a report: Program Status needs no query ("a program MAY send reports without querying first, for example when it cannot read replies"; atlas reads no reply), and Program Resume is on exactly when OSC7577_TOKEN is set.
-// law-exempt: a terminal has no read operation here, so no law over its own operations can observe a write; the recording provider Tape carries the law (TapeKeepsEveryWrite), and Board's laws read through it.
+// A screen has no read operation, so its writes are observed through the recording provider Tape (TapeKeepsEveryWrite), and Board's laws read through it.
 type Screen {
 	// IsTerminal reports whether the screen is a terminal.
 	IsTerminal() bool,
 	// Write writes text as it is, in one write.
 	Write(text string),
+
+	// WritingLeavesItATerminal: whether a screen is a terminal is fixed: a write does not change the answer, so a board that asked once, when made, still writes where the answer holds.
+	law WritingLeavesItATerminal(text string) {
+		let before = IsTerminal()
+		Write(text)
+		IsTerminal() == before
+	},
 }
 
 // Tape is a screen that keeps what is written to it (a test's terminal, or its pipe).

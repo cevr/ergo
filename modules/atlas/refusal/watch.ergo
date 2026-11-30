@@ -2,12 +2,22 @@ import github.com/cevr/ergo/modules/atlas/memory
 import sync
 
 // Watcher is told, in the order the desk decides them, each start the desk holds (before Answer returns, so before its turn waits in AwaitHeld) and each held start's end (once its phase moved, before its waiter wakes). A desk has one, given when it is made.
-// law-exempt: Watcher has no read operation, so no law over its own operations can observe a call; the desk's laws HoldIsToldBeforeItsEnd and ARestartTellsTheStartsStillHeld hold the order every provider is told in, read through Tally.
+// Watcher has no read operation, so the order it is told in is held by the desk's laws HoldIsToldBeforeItsEnd and ARestartTellsTheStartsStillHeld, read through Tally.
 type Watcher {
 	// Held is told that start r.StartID waits on the desk until untilMs or a steer.
 	Held(r Refusal, untilMs int64),
 	// Ended is told that the held start id no longer waits.
 	Ended(id string),
+
+	// TellingAlwaysReturns: the desk tells its watcher inside its own gate, so a watcher returns from any telling: a hold, its end, an end told again, an end of a start it was never told of.
+	law TellingAlwaysReturns(id string, untilMs int64) {
+		let r = restored(memory.HeldStartRecord{StartID: id, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", UntilMs: untilMs, Ended: false, EndedBy: "", EndNote: ""})
+		Ended(id + "-never-held")
+		Held(r, untilMs)
+		Ended(id)
+		Ended(id)
+		true
+	},
 }
 
 // Unwatched is the watcher of a desk nobody watches: it does nothing.

@@ -4043,6 +4043,38 @@
         "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce",
         "examples:atlas"
       ]
+    },
+    {
+      "name": "atlas-rex-osc-tape-turns-off",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/board.ergo",
+      "from": "func IsTerminal(t Tape) bool { t.terminal }\n",
+      "to": "func IsTerminal(t Tape) bool { t.terminal && Written(t) == \"\" }\n",
+      "rule": "Whether a screen is a terminal does not change when it is written to.",
+      "killers": [
+        "modules/atlas/termstatus:law:Screen.WritingLeavesItATerminal"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:Screen.WritingLeavesItATerminal"
+        ]
+      }
+    },
+    {
+      "name": "atlas-rex-osc-watcher-dies-on-unknown-end",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/refusal/watch.ergo",
+      "from": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{ID: id}) }) }\n",
+      "to": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Slice(0, xs.Len()-1).Append(ToldEnded{ID: id}) }) }\n",
+      "rule": "A watcher returns from any telling, an end of a start it was never told of included.",
+      "killers": [
+        "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"
+        ]
+      }
     }
   ]
 }
