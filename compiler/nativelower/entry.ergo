@@ -290,8 +290,8 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 		callEntry(&a, sym, entry.EnvWords)
 		if entry.Fails {
 			objfmt.MovRR(&a, objfmt.X64Rdi, rdx)
-			objfmt.MovImm64(&a, objfmt.X64Rsi, uint64(0))
-			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, DropSym))
+			objfmt.MovRR(&a, objfmt.X64Rsi, rax)
+			objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, IfaceDropSym))
 		}
 		leaRbp(&a, objfmt.X64Rdi, -stats)
 		objfmt.CallSym(&a, objfmt.EnsureUndefSym(&o, StatsSym))
@@ -328,6 +328,7 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	case objfmt.UndefinedLabel as u:
 		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
+	try emitBoxDrops(&o, p)
 	bindLocalCalls(&o)
 	try writeObject(o, obs)
 }
