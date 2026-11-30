@@ -174,7 +174,7 @@ func runMCPCmd(store sqlite.Store, service orchestrate.Service, sys host.System,
 		return os.Exit{Code: 2, Message: "orchestrate mcp: unknown argument \(args[0])"}
 	}
 	let notifier = mcp.NewNotifier(64)
-	let hub = server.NewControlHub(store, service, sys, clock, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: notifier}, option.None)
+	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, sys, clock, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: notifier}, option.None) }
 	let sched = time.NewLiveScheduler()
 	let stopQ = queue.New[int](4)
 	let tr = stdio.New()
@@ -229,7 +229,7 @@ func runHTTPServeLoop(
 func runServeCmd(store sqlite.Store, service orchestrate.Service, sys host.System, clock time.Clock, args []string) fails os.Exit needs os.Ambient | go.Foreign {
 	let (addr, policy, interval) = try parseServeCommand(args)
 	let sess = httpmcp.NewSessions(rand.NewSecureHost())
-	let hub = server.NewControlHub(store, service, sys, clock, policy, option.None, option.Some[httpmcp.Sessions]{Value: sess})
+	let hub = with context { orchestrate.Api: service } { server.NewControlHub(store, service, sys, clock, policy, option.None, option.Some[httpmcp.Sessions]{Value: sess}) }
 	let ep = httpmcp.NewFull(hub.Full, httpmcp.Options{
 		AllowedOrigins: []string{},
 		MaxBodyBytes:   1048576,

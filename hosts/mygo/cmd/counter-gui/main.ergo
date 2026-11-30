@@ -41,7 +41,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "counter-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
 		if drive != "" {
 			let l = try listen(drive)
 			desktop.Drive(w, a, view.View, l, parse, counter.Summary) catch {
@@ -97,7 +97,7 @@ func answer(addr string) fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "counter-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(counter.Counter{}, 8, func(_ counter.Count) {})
+		let a = actor.StartMachine(counter.Counter, 8, func(_ counter.Count) {})
 		let mut d = desktop.New(w, a, view.View, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "counter-gui: \(b.Why)"}
@@ -164,7 +164,7 @@ func play(acts []ui.Act, tree bool, picture string) fails os.Exit needs os.Ambie
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "counter-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(counter.Counter{}, 8, func(c counter.Count) {})
+		let a = actor.StartMachine(counter.Counter, 8, func(c counter.Count) {})
 		let mut d = desktop.New(w, a, view.View, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "counter-gui: \(b.Why)"}

@@ -258,8 +258,11 @@ type closure struct {
 func (in *interp) bareValue(fr *frame, x syntax.Expr, f *facts) Value {
 	t := fr.rt(f.typ)
 	n, ok := t.t.(*check.Named)
+	if _, machine := t.under().t.(*check.MachineType); ok && machine {
+		return &machinePlan{tn: n.Obj} // a machine written bare (machinevalue.go)
+	}
 	if !ok || structOf(n) == nil || len(structOf(n).Fields) != 0 {
-		ice("a bare value of %s is not a record with no fields", f.bare.Name)
+		ice("a bare value of %s is not a record with no fields or a machine", f.bare.Name)
 	}
 	return &record{t: n, key: argsKey(n, t.env)}
 }

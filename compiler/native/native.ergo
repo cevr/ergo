@@ -2057,6 +2057,36 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 	}
 }
 
+// branchEqual jumps to yes when the values in slots a and b, of one type,
+// are equal as Go's == finds them, else to no: a record field by field in
+// declaration order (an Option's tag, then its payload), each by its
+// kind's comparison; an interface field is refused (Go compares the value
+// it holds, the two words would not). A union reaches here as the Go route's record (its
+// tag, then each variant's fields), so it compares as one.
+func branchEqual(st mut fstate, a int, b int, yes int, no int, at pos) fails nativeobj.Refused | nativeobj.Malformed {
+	let t = (*st).slots[a]
+	let td = (*st).tp.defs[t]
+	let k = td.Kind
+	if k == nativeobj.KStruct {
+		for i, f in td.Fields {
+			let fa = temp(st, f.Type)
+			emit(st, nativeobj.FieldGet{Dst: fa, Base: a, Field: i}, at)
+			let fb = temp(st, f.Type)
+			emit(st, nativeobj.FieldGet{Dst: fb, Base: b, Field: i}, at)
+			let next = label(st)
+			try branchEqual(st, fa, fb, next, no, at)
+			emit(st, nativeobj.Label{Id: next}, at)
+		}
+		emit(st, nativeobj.Jump{To: yes}, at)
+		return
+	}
+	if !nativeobj.KindIsInt(k) && k != nativeobj.KString && !nativeobj.KindIsFloat(k) && k != nativeobj.KBool && k != nativeobj.KPtr {
+		return refuse(st, "comparison == of a record with a field of kind \(k)")
+	}
+	emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: a, B: b, To: no}, at)
+	emit(st, nativeobj.Jump{To: yes}, at)
+}
+
 func branch(st mut fstate, id uint32, yes int, no int) fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
 	let at = posOf(st, id)
@@ -2103,6 +2133,14 @@ func branch(st mut fstate, id uint32, yes int, no int) fails nativeobj.Refused |
 		let ak = (*st).tp.defs[(*st).slots[a]].Kind
 		if (*st).slots[a] != (*st).slots[b] {
 			return refuse(st, "comparison operand type mismatch")
+		}
+		if ak == nativeobj.KStruct && (op == "==" || op == "!=") {
+			if op == "==" {
+				try branchEqual(st, a, b, yes, no, at)
+			} else {
+				try branchEqual(st, a, b, no, yes, at)
+			}
+			return
 		}
 		if !nativeobj.KindIsInt(ak) && ak != nativeobj.KString && !nativeobj.KindIsFloat(ak) && !((op == "==" || op == "!=") && (ak == nativeobj.KBool || ak == nativeobj.KPtr || ak == nativeobj.KFunc || ak == nativeobj.KIface)) {
 			return refuse(st, "comparison \(op) on unsupported kind")
@@ -2628,7 +2666,7 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		let x = try word(st, id, 0)
 		let why = if kindName(st, x) == "const" {
 			try text(st, try word(st, x, 1))
-		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0)) + "." + try text(st, try word(st, x, 3))) == "unreachable" {
+		} else if kindName(st, x) == "pcall" && formOf(st, try text(st, try word(st, x, 0))+"."+try text(st, try word(st, x, 3))) == "unreachable" {
 			// runtime/v1's UnreachableAt(reason, at): its text, as Go's
 			// entry reports the defect (data.go, String).
 			let args = try list(st, try word(st, x, 4))

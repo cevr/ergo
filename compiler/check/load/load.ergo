@@ -76,7 +76,8 @@ func ModuleOf(d string) option.Option[Module] needs fs.Files {
 }
 
 // FolderOf is the folder of the package at import path: in the module m,
-// in one of its replaces, else under std.
+// in one of its replaces, else under std (the prelude is std's own
+// folder: its builtin.ergo and prelude.ergo).
 func FolderOf(path string, m option.Option[Module], std string) string {
 	match m {
 	case option.Some[Module] as mod:
@@ -95,6 +96,9 @@ func FolderOf(path string, m option.Option[Module], std string) string {
 			}
 		}
 	case option.None:
+	}
+	if path == "prelude" {
+		return std
 	}
 	std + "/" + path
 }

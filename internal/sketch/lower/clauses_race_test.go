@@ -162,7 +162,7 @@ var clauseTemplates = []clauseTemplate{
 	"\(n) \(len(seen)) \(status)"`},
 	{keys: []string{"actor.start.out"}, imports: []string{"actor"}, needs: "Scheduler", resource: true, body: `
 	R
-	let a = actor.StartMachine(Counter{}, 64, func(o int) {
+	let a = actor.StartMachine(Counter, 64, func(o int) {
 		CB
 	})
 	for i in 0..256 {

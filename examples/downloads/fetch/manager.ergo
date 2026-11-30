@@ -201,7 +201,7 @@ func hosting(m Manager) option.Option[machines.Work[Order, Source | time.Schedul
 	match m {
 	case Running as r:
 		option.Some{machines.Work{Start: func(send entry func(o Order)) needs Source | time.Scheduler {
-			let _ = actor.ChildIn(send, r.File, machines.Start(Download{}, r.Url), 4, ended)
+			let _ = actor.ChildIn(send, r.File, machines.Start(Download, r.Url), 4, ended)
 		}}}
 	case Idle:
 		option.None

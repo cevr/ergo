@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1574,11 +1575,73 @@ func hostRuns(seed uint64, paths []string) []hostRun {
 // for a form of hostWaits is logged and its native half waits on it; any
 // other refusal fails, and so does a line of hostWaits no program meets
 // (the list only shrinks as the lowering lane lowers its forms).
+// hostHeadAgrees holds the host program's cached IR file (ir, the JSON
+// form the Go route's single build writes) to its binary form: irpack
+// packs it into bin and reads both back equal (heads whole: Ergo, Text,
+// Entry.Failures and Tabs included). It returns how many of the head's
+// Entry.Failures name a declared type with an Ergo name, and fails a
+// failure the head does not declare.
+func hostHeadAgrees(t *testing.T, ctx context.Context, irpack, ir, bin string, seed uint64) int {
+	t.Helper()
+	if out, err := runCompiler(t, ctx, irpack, "pack", ir, bin); err != nil {
+		t.Fatalf("seed %d: irpack pack %s: %v\n%s", seed, ir, err, out)
+	}
+	if out, err := runCompiler(t, ctx, irpack, "agree", ir, bin); err != nil {
+		t.Fatalf("seed %d: the IR file's JSON and binary forms read back differently: %v\n%s", seed, err, out)
+	}
+	data, err := os.ReadFile(ir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Head struct {
+			Types []struct {
+				Name string `json:"name"`
+				Ergo string `json:"ergo"`
+			} `json:"types"`
+			Entry *struct {
+				Failures []string `json:"failures"`
+			} `json:"entry"`
+		} `json:"head"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Head.Entry == nil {
+		return 0
+	}
+	ergo := map[string]string{}
+	for _, ty := range f.Head.Types {
+		ergo[ty.Name] = ty.Ergo
+	}
+	n := 0
+	for _, name := range f.Head.Entry.Failures {
+		e, ok := ergo[name]
+		if !ok {
+			t.Fatalf("seed %d: the head names the failure %s and declares no such type", seed, name)
+		}
+		if e != "" {
+			n++
+		}
+	}
+	return n
+}
+
 func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	root := filepath.Join(tmp, "host-tree")
 	paths := seedHostTree(t, root, 2)
 	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
 	met := make([]bool, len(hostWaits))
+	irpack := filepath.Join(tmp, "irpack")
+	if out, err := runCompiler(t, ctx, cli, "build", "-o", irpack, "./cmd/irpack"); err != nil {
+		t.Fatalf("ergo build ./cmd/irpack: %v\n%s", err, out)
+	}
+	reports := 0
+	defer func() {
+		if reports == 0 && !t.Failed() {
+			t.Errorf("no host program's IR head names a failure report: the binary agreement reaches no Entry.Failures")
+		}
+	}()
 	defer func() {
 		for i, m := range met {
 			if !m && !t.Failed() {
@@ -1601,7 +1664,9 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 			t.Fatalf("seed %d: ergo build: %v\n%s\n%s\n%s", seed, err, out, src, replay)
 		}
 		native := filepath.Join(dir, "host")
-		why := nativeIRProgram(t, ctx, tool, dir, "host", singleIR(t, ctx, cli, dir, dir), rt, rows)
+		irFile := singleIR(t, ctx, cli, dir, dir)
+		reports += hostHeadAgrees(t, ctx, irpack, irFile, filepath.Join(dir, "ergoir.bin"), seed)
+		why := nativeIRProgram(t, ctx, tool, dir, "host", irFile, rt, rows)
 		waits := -1
 		for i, w := range hostWaits {
 			if why != "" && strings.Contains(why, w) {
@@ -1634,11 +1699,17 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // hostWaits are the refusals (their texts) of the forms the host programs
 // reach that the native route does not lower yet, which the lowering lane
 // owes (NB-4): a program's first refusal is one of them or the test fails.
-// The route names a program's first refusal only, so the forms behind it
-// ([]string: Args, ReadDir and their range; the exit report of runtime/v1's
-// failure records) wait behind this line.
+// The route names a program's first refusal only, so the list holds one
+// line for each frontier some program stops at first, and only frontiers
+// named in advance, in this order (orchestrator, 2026-11-30): a record's
+// and an option's == (done), []string (os.Process.Args, fs.Files.ReadDir
+// and their range), the exit report of runtime/v1's failure records, the
+// Go IR's memo tables of a pure function (the address of an element of a
+// global table and its Ready cell). Another text needs the orchestrator's
+// ruling. Today seeds 1, 2 and 3 all stop first at the memo table of
+// yes(bool) in run, before their []string and the exit report.
 var hostWaits = []string{
-	"comparison == on unsupported kind", // os.Process.Getenv(k) == option.None: a record's ==
+	"address of index", // a memo table: (&ergo__tabyesK[k]).Ready() for the pure yes(bool)
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and

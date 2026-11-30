@@ -154,6 +154,11 @@ func prepare(u Unit, arts Map[string, option.Option[Art]], have0 []types.Iface, 
 	artOf(u, loadOne(u, arts, have0, threads))
 }
 
+// TypingPaths is the packages a package at path whose imports are imports
+// reads as it is typed: the prelude, option, collections and core (unless
+// it is one of them or a bootstrap package), then its imports.
+func TypingPaths(path string, imports []string) []string { typingPaths(path, imports) }
+
 func typingPaths(path string, imports []string) []string {
 	let mut out = []string{}
 	if !isBootstrapStd(path) {

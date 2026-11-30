@@ -343,6 +343,22 @@ func isZeroRecord(t Type) bool {
 	return ok && len(s.Fields) == 0
 }
 
+// isMachineName reports whether t is a declared machine type: it has no
+// fields, so its one value is written bare, `Counter`, as a record with
+// no fields is (runtime.md, Machines and actors 8).
+func isMachineName(t Type) bool {
+	n, ok := t.(*Named)
+	if !ok {
+		return false
+	}
+	_, ok = n.underlying().(*MachineType)
+	return ok
+}
+
+// isBareValue reports whether a value of t is written by its type's name
+// alone: a record with no fields or a machine.
+func isBareValue(t Type) bool { return isZeroRecord(t) || isMachineName(t) }
+
 // isRecordName reports whether t is a declared record (not a defined type
 // over one).
 func isRecordName(t Type) bool {

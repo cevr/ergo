@@ -50,6 +50,12 @@ let kUnhandled = 2
 let kInfallible = 3
 let kUsesAt = 4
 
+// kCaughtArg is an argument's unhandled failure at the call a catch
+// catches, which itself can fail; kCaughtArgOnly is one at a call that
+// cannot (handlers.go catchValid, rows.md Catch 5).
+let kCaughtArg = 5
+let kCaughtArgOnly = 6
+
 // site is one place where a site exceeds a clause of kind: its node and
 // the elements outside the written clause.
 type site { at dense.ID[syntax.Node], kind int, extra []dense.ID[store.TKey], lit bool, block bool, depth int, decl []dense.ID[store.TKey] }
@@ -109,6 +115,14 @@ type walker {
 	frames [][]dense.ID[store.TKey],
 	// withs is the body's with facts.
 	withs []WithFact,
+	// catching is the call a catch catches while its operand is walked:
+	// its own failures are the catch's, its arguments' are not.
+	catching option.Option[dense.ID[syntax.Node]],
+	// catchFails is whether the call catching names can fail.
+	catchFails bool,
+	// caughtBy is the call of each kCaughtArg site's argument, by the
+	// argument's node index.
+	caughtBy Map[int, dense.ID[syntax.Node]],
 }
 
 type declItem { decl uint32, fnIdx int, file int, pos int }
@@ -383,24 +397,27 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 func checkRange(env rowEnv, s store.Store, k expr.Pkg, items []declItem, from int, to int, bodyCap uint32) []bodyResult {
 	let mut out = slices.WithCapacity[bodyResult](to - from)
 	let mut w = walker{
-		file:     0,
-		errs:     []dense.ID[store.TKey]{},
-		uses:     []dense.ID[store.TKey]{},
-		errIDs:   []uint32{},
-		useIDs:   []uint32{},
-		known:    []bool{false, false},
-		tries:    0,
-		quiet:    0,
-		sites:    []site{},
-		lit:      false,
-		block:    false,
-		depth:    0,
-		result:   option.None,
-		meter:    store.NewMeter(bodyCap),
-		declSigs: false,
-		escaped:  []dense.ID[store.TKey]{},
-		frames:   [][]dense.ID[store.TKey]{},
-		withs:    []WithFact{},
+		file:       0,
+		errs:       []dense.ID[store.TKey]{},
+		uses:       []dense.ID[store.TKey]{},
+		errIDs:     []uint32{},
+		useIDs:     []uint32{},
+		known:      []bool{false, false},
+		tries:      0,
+		quiet:      0,
+		sites:      []site{},
+		lit:        false,
+		block:      false,
+		depth:      0,
+		result:     option.None,
+		meter:      store.NewMeter(bodyCap),
+		declSigs:   false,
+		escaped:    []dense.ID[store.TKey]{},
+		frames:     [][]dense.ID[store.TKey]{},
+		withs:      []WithFact{},
+		catching:   option.None,
+		catchFails: false,
+		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
 	}
 	for idx in from..to {
 		out = out.Append(checkBody(env, &w, s, k, items[idx], bodyCap))
@@ -959,19 +976,55 @@ func tryCatch(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[sy
 }
 
 // walkNoEscape walks a catch's operand: its calls charge, and its
-// failures are the catch's, so a call there escapes nothing.
+// failures are the catch's, so a call there escapes nothing. When the
+// operand is a call, its arguments' failures are not the catch's: the
+// first argument with one is a kCaughtArg site, or kCaughtArgOnly when the
+// call itself cannot fail (handlers.go catchValid, rows.md Catch 5).
 func walkNoEscape(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax.Node]) {
 	if w.meter.Out {
 		return
 	}
 	let tr = k.Parsed[w.file].Tree
-	w.quiet = w.quiet + 1
-	if syntax.KindOf(tr, un(tr, x)) == syntax.KCallExpr {
-		call(env, w, s, k, un(tr, x), option.None)
-	} else {
+	let op = un(tr, x)
+	if syntax.KindOf(tr, op) != syntax.KCallExpr {
+		w.quiet = w.quiet + 1
 		walk(env, w, s, k, x)
+		w.quiet = w.quiet - 1
+		return
 	}
-	w.quiet = w.quiet - 1
+	let (catching, catchFails) = (w.catching, w.catchFails)
+	w.catching = option.Some[dense.ID[syntax.Node]]{Value: op}
+	w.catchFails = true
+	let from = w.sites.Len()
+	call(env, w, s, k, op, option.None)
+	if !w.catchFails {
+		for i in from..w.sites.Len() {
+			let mut st = w.sites[i]
+			if st.kind != kCaughtArg {
+				continue
+			}
+			match w.caughtBy.Get(dense.Index(st.at)) {
+			case option.Some{Value: c}:
+				if c == op {
+					st.kind = kCaughtArgOnly
+					w.sites[i] = st
+				}
+			case option.None:
+			}
+		}
+	}
+	w.catching = catching
+	w.catchFails = catchFails
+}
+
+// isCatching is whether x is the call a catch catches (walkNoEscape).
+func isCatching(w walker, x dense.ID[syntax.Node]) bool {
+	match w.catching {
+	case option.Some{Value: c}:
+		c == x
+	case option.None:
+		false
+	}
 }
 
 // call walks the call x: its callee and arguments, then what it charges
@@ -1001,6 +1054,8 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 	case option.None:
 	}
 	walk(env, w, s, k, c.Fun)
+	let caught = isCatching(*w, x)
+	let mut argCaught = false
 	for i in 0..syntax.Len(c.Args) {
 		if w.meter.Out {
 			return
@@ -1010,6 +1065,21 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			// Under try an argument's failure escapes at the argument
 			// (handled, argValue).
 			call(env, w, s, k, un(tr, a), option.Some[dense.ID[syntax.Node]]{Value: a})
+		} else if caught && !argCaught {
+			// The first argument whose failure is unhandled at the call a
+			// catch catches is reported with the catch (walkNoEscape).
+			let from = w.sites.Len()
+			walk(env, w, s, k, a)
+			for j in from..w.sites.Len() {
+				let mut st = w.sites[j]
+				if st.kind == kUnhandled && st.at == un(tr, a) {
+					st.kind = kCaughtArg
+					w.sites[j] = st
+					w.caughtBy[dense.Index(st.at)] = x
+					argCaught = true
+					break
+				}
+			}
 		} else {
 			walk(env, w, s, k, a)
 		}
@@ -1072,7 +1142,9 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 			}
 		case option.None:
 			let errs = boundRow(env, w, s, k, x, ops, row)
-			if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
+			if caught {
+				w.catchFails = errs.Len() > 0
+			} else if w.quiet == 0 && errs.Len() > 0 && checkSimple(w, s, errs) {
 				w.sites = w.sites.Append(site{at: x, kind: kUnhandled, extra: errs, lit: w.lit, block: w.block, depth: w.depth, decl: []dense.ID[store.TKey]{}})
 			}
 		}

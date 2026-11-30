@@ -38,7 +38,7 @@ type Bells machine[Ledger[int, int], Bell] {
 // or -1 when it did not ring by end, or -3 when the run's outputs are not
 // the receipts of positions 1, 2, ….
 func rung(trace []machines.Timed[Bell], end duration) int needs time.Clock | time.Scheduler {
-	let o = machines.RunTimed(Bells{}, trace, end) catch {
+	let o = machines.RunTimed(Bells, trace, end) catch {
 	case machines.Rejected:
 		return -2
 	}

@@ -5,6 +5,7 @@ import compiler/lint
 import compiler/syntax
 import option
 import slices
+import strings
 
 func buildGlossaries(pairs []string) Map[string, string] {
 	let mut out = Map[string, string]{}
@@ -46,6 +47,14 @@ func LintRuleReach(name string) string {
 	case (_, false):
 		""
 	}
+}
+
+// LintRuleNames is the name of every built-in rule of the Ergo linter
+// (lint.BuiltinRules), one per line: the one list of rule names a
+// suppression may name. The Go linter's suppression check reads it
+// (through LintRuleReach) and its test reads this.
+func LintRuleNames() string {
+	strings.Join(slices.Transform(lint.BuiltinRules(), func(m lint.RuleMeta) string { m.Name }), "\n")
 }
 
 // LintFileCasePath normalizes a module-relative path under a configured file-name-case style.

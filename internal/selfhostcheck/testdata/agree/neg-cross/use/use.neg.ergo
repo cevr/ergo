@@ -1,0 +1,37 @@
+import agreenegcross/lib
+
+func read(q lib.Q) int { q.inner }
+
+func build() lib.P { lib.P{A: 1} }
+
+func keyed() lib.Q { lib.Q{Units: 1, inner: 2} }
+
+func pat(q lib.Q) int {
+	match q {
+	case lib.Q{Units: 1, inner: 2}:
+		1
+	case _:
+		0
+	}
+}
+
+func call(o lib.Ops) int { o.inner() }
+
+func hidden() int { lib.helper() }
+
+func ctx() int {
+	with lib.ctx { 1 }
+}
+
+func notCtx() int {
+	with lib.Nope { 1 }
+}
+
+func failing() int fails lib.U { 1 }
+
+func noValue() int {
+	let v = lib.Act
+	0
+}
+
+type Inc { ..lib.P }

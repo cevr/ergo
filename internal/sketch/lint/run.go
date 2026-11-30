@@ -131,6 +131,14 @@ func (c *Configuration) suppress(d directive, checked bool, statuses map[string]
 	}
 	st := statuses[d.rule]
 	if st == nil {
+		// A rule only the Ergo linter has (its registry, compiler/lint
+		// BuiltinRules, read through ClaimedReach) is known: this linter
+		// does not run it, so the suppression is not evaluated here.
+		if _, ok := ClaimedReach(d.rule); ok {
+			s.Status, s.Reason = NotEvaluated, ReasonErgoLinterRule
+			res.Suppressions = append(res.Suppressions, s)
+			return ""
+		}
 		return fmt.Sprintf("unknown lint rule %s in a suppression", d.rule)
 	}
 	switch {

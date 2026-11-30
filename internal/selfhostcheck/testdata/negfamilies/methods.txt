@@ -1,0 +1,25 @@
+type Ints []int
+func f(xs Ints) {
+	_ = xs.Append(1)
+}
+---
+func f(xs []int) {
+	let g = xs.Append
+	_ = g
+}
+---
+type Box { N int }
+func Pick[T](b Box, x T) T { x }
+func f(b Box) {
+	let g = b.Pick
+	_ = g
+}
+---
+type Codec {
+	Encode(v int) string,
+
+	law Value(v int) {
+		let f = Encode // want S108
+		f(v) == ""
+	},
+}
