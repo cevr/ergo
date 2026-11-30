@@ -1,15 +1,21 @@
 import exec
 import option
 import sync
+import time
 
-// Bench is a Runner for laws and drills that runs nothing: each run of a script (the command's first argument) gives that script's next queued result, and a script with none left exits 127.
+// Bench is a Runner for laws and drills that runs nothing: each run of a script (the command's first argument) gives that script's next queued result, and a script with none left is not found; on a timed bench each run moves its clock on by its step.
 type Bench {
 	queued sync.Ref[Map[string, []exec.Result]],
 	ran    sync.Ref[int],
+	clock  option.Option[time.Manual],
+	stepMs int,
 } implements exec.Runner
 
 // NewBench is a bench with no result queued.
-func NewBench() Bench { Bench{queued: sync.NewRef(Map[string, []exec.Result]{}), ran: sync.NewRef(0)} }
+func NewBench() Bench { Bench{queued: sync.NewRef(Map[string, []exec.Result]{}), ran: sync.NewRef(0), clock: option.None, stepMs: 0} }
+
+// NewTimedBench is a bench on which every script takes stepMs of clock's time.
+func NewTimedBench(clock time.Manual, stepMs int) Bench { Bench{..NewBench(), clock: option.Some[time.Manual]{Value: clock}, stepMs: stepMs} }
 
 // Queue adds r as script's next result after those already queued.
 func Queue(b Bench, script string, r exec.Result) {
@@ -48,18 +54,28 @@ func scriptOf(c exec.Command) string { if c.Args.Len() > 0 { c.Args[0] } else { 
 func Run(b Bench, c exec.Command) exec.Result fails exec.NotFound | exec.Denied | exec.Failed {
 	let key = scriptOf(c)
 	b.ran.Update(func(n int) int { n + 1 })
-	let none = Exit(127, "\(key): nothing queued")
-	sync.Modify(b.queued, func(m Map[string, []exec.Result]) (exec.Result, Map[string, []exec.Result]) {
+	match b.clock {
+	case option.Some[time.Manual] as clk:
+		clk.Value.Advance(time.Times(1ms, b.stepMs))
+	case option.None:
+	}
+	let next = sync.Modify(b.queued, func(m Map[string, []exec.Result]) (option.Option[exec.Result], Map[string, []exec.Result]) {
 		match m.Get(key) {
 		case option.Some[[]exec.Result] as x:
 			if x.Value.Len() == 0 {
-				return (none, m)
+				return (option.None, m)
 			}
-			(x.Value[0], m.Put(key, x.Value.Slice(1, x.Value.Len())))
+			(option.Some[exec.Result]{Value: x.Value[0]}, m.Put(key, x.Value.Slice(1, x.Value.Len())))
 		case option.None:
-			(none, m)
+			(option.None, m)
 		}
 	})
+	match next {
+	case option.Some[exec.Result] as r:
+		r.Value
+	case option.None:
+		exec.NotFound{Name: c.Name}
+	}
 }
 
 func Start(b Bench, c exec.Command, s exec.Streams) exec.Running fails exec.NotFound | exec.Denied | exec.Failed {

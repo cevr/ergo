@@ -93,8 +93,11 @@ type NoWorkspace { Unit string }
 // LedgerFailed is a ledger or workspace that failed under a run.
 type LedgerFailed { Reason string }
 
-// Refused is every reason the engine does not run: another command, a changed measure, no metric, no segment, a pause, a spent budget, the host's measuring slot held by another, no workspace, or a failed ledger.
-type Refused = OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | NoWorkspace | LedgerFailed
+// SlotLost refuses to record a run whose measure outlasted the host's measuring slot: another holder may have measured meanwhile, so the run is voided, not logged as a run.
+type SlotLost { Host string }
+
+// Refused is every reason the engine does not run or record a run: another command, a changed measure, no metric, no segment, a pause, a spent budget, the host's measuring slot held by another or lost mid-run, no workspace, or a failed ledger.
+type Refused = OtherCommand | MeasureChanged | NoMetric | NoSegment | Paused | BudgetSpent | HostBusy | SlotLost | NoWorkspace | LedgerFailed
 
 // HookBytes is the most of a hook's output a record keeps.
 func HookBytes() int { 8192 }
@@ -447,6 +450,15 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 			memory.ExpRun{..rated, Status: memory.ExpDiscarded{Reason: memory.ExpNoise}, Learned: joinLearned(ask.Learned, "noise: no confirming rerun")}
 		}
 	}
+	let fenceAt = NowMs()
+	let fenced = pool.Holds(e.Store, seg.Host, e.Unit, fenceAt) catch {
+	case memory.StoreFailed as f:
+		return failed(f.Reason)
+	}
+	if !fenced {
+		try appendRecord(e, memory.ExpVoided{V: memory.ExpVersion(), Run: run, Why: "the measuring slot of \(seg.Host) ran out mid-run (held \(e.SlotTtlMs) ms); another run may have measured meanwhile", AtMs: fenceAt}, fenceAt)
+		return SlotLost{Host: seg.Host}
+	}
 	let after = runHook(e, "after", e.Hooks.After, run, "{\"run\":\(run),\"status\":\(strconv.Quote(statusName(rec.Status)))}")
 	match rec.Status {
 	case memory.ExpKept:
@@ -478,7 +490,9 @@ type rig {
 	port  tools.ScriptedKernelPort,
 }
 
-func newRig(outcomes Map[string, kernel.ScriptedOutcome]) rig {
+func newRig(outcomes Map[string, kernel.ScriptedOutcome]) rig { newTimedRig(outcomes, 0) }
+
+func newTimedRig(outcomes Map[string, kernel.ScriptedOutcome], stepMs int) rig {
 	let mem = fstest.NewMemory()
 	with context { fs.Writes: mem } {
 		fs.Writes.MkdirAll("/repo/src") catch {
@@ -495,7 +509,8 @@ func newRig(outcomes Map[string, kernel.ScriptedOutcome]) rig {
 	case unitrun.WorkspaceFailed:
 		""
 	}
-	rig{mem: mem, ws: ws, bench: NewBench(), clock: time.NewManual(int64(1764145200)), port: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(outcomes)}}
+	let clock = time.NewManual(int64(1764145200))
+	rig{mem: mem, ws: ws, bench: NewTimedBench(clock, stepMs), clock: clock, port: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(outcomes)}}
 }
 
 func lawSetup(b memory.ExpBudget) Setup {
@@ -719,6 +734,41 @@ law TheMeasureIsPinned(seed int) {
 		let second = try rigInit(r, e, lawSetup(noBudget()))
 		let o = try rigRun(r, e, ask("new baseline"))
 		first == 1 && refused && second == 2 && o.State == Kept{Run: 2}
+	}
+	ok() catch {
+	case _:
+		false
+	}
+}
+
+// EachRecordSplitsItsTime: a run's record splits its time into the measure's, the checks' and the rest, read from the clock; and a measure that outlasts the host's measuring slot is voided and refused with SlotLost, never logged as a run (another unit may have measured meanwhile).
+law EachRecordSplitsItsTime(seed int) {
+	let step = 100 + ((seed%1000)+1000)%1000
+	let r = newTimedRig(Map[string, kernel.ScriptedOutcome]{}, step)
+	let store = memory.NewMemStore()
+	let e = Engine{..lawEngine(store, Hooks{Before: "", After: ""}), SlotTtlMs: int64(3 * step)}
+	r.bench.Queue("measure.sh", Metric("ms", "10"))
+	r.bench.Queue("checks.sh", exec.Result{Status: 0, Stdout: "", Stderr: ""})
+	r.bench.Queue("measure.sh", Metric("ms", "5"))
+	let ok = func() bool fails Refused | NoWorkspace | LedgerFailed {
+		let _ = try rigInit(r, e, lawSetup(noBudget()))
+		let o = try rigRun(r, e, ask("base"))
+		let split = o.Record.RunMs == int64(step) && o.Record.ChecksMs == int64(step) && o.Record.OtherMs == int64(0)
+		let short = Engine{..e, SlotTtlMs: int64(step / 2)}
+		let lostSlot = match refusalOf(r, short, ask("slow")) {
+		case SlotLost:
+			let log = try logOf(e)
+			let voided = match log[log.Len()-1] {
+			case memory.ExpVoided:
+				true
+			case _:
+				false
+			}
+			voided && Fold(log).Runs == 1
+		case _:
+			false
+		}
+		split && lostSlot
 	}
 	ok() catch {
 	case _:

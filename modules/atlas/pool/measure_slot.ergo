@@ -33,6 +33,16 @@ func GiveMeasuring(store memory.Store, host string, holder string, ref string, a
 	}
 }
 
+// Holds reports whether holder still holds host's measuring slot at atMs: a result measured under a slot that ran out (another holder may have measured meanwhile) is not recorded.
+func Holds(store memory.Store, host string, holder string, atMs int64) bool fails memory.StoreFailed {
+	match try store.GetMeasureSlot(host) {
+	case option.Some[memory.MeasureSlot] as s:
+		s.Value.Holder == holder && atMs < s.Value.UntilMs
+	case option.None:
+		false
+	}
+}
+
 func takes(store memory.Store, host string, holder string, atMs int64, ttlMs int64) bool { takesAs(store, host, holder, "\(atMs)", atMs, ttlMs) }
 
 func takesAs(store memory.Store, host string, holder string, ref string, atMs int64, ttlMs int64) bool {
