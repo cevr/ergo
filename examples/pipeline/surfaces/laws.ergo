@@ -86,7 +86,7 @@ func onModel(rs []Request, m pipeline.Model) []string {
 // is what a refresh loads, a run what "show" loads.
 func onScreen(rs []Request, m pipeline.Model, clock time.Manual) []string needs time.Scheduler {
 	with context { pipeline.Pipeline: m } {
-		let a = actor.StartMachine(screen.Life{}, 8, func(r screen.Reply) {})
+		let a = actor.StartMachine(screen.Life, 8, func(r screen.Reply) {})
 		let mut h = ui.NewTestHost(a, view.View, clock, 8) catch {
 		case ui.BadPatch:
 			return []string{"the screen did not start"}

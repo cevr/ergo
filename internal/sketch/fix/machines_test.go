@@ -318,13 +318,13 @@ func genMachinesProgram(r *rand.Rand) (src string, wantExact, wantAbsent []strin
 	b.WriteString("func takeInput(im InputMachine[int, State, Ev, int], seed int) State { im.Start(seed) }\n\n")
 	b.WriteString("func main() needs io.Console {\n")
 	if preMachines {
-		b.WriteString("\tlet _ = machines.Initial(Counter{})\n")
+		b.WriteString("\tlet _ = machines.Initial(Counter)\n")
 	}
 	if preTime {
 		b.WriteString("\tlet _ = time.NewManual(0)\n")
 	}
-	b.WriteString("\tlet a = takeMachine(Counter{})\n")
-	fmt.Fprintf(&b, "\tlet b = takeInput(Seeded{}, %d)\n", base)
+	b.WriteString("\tlet a = takeMachine(Counter)\n")
+	fmt.Fprintf(&b, "\tlet b = takeInput(Seeded, %d)\n", base)
 	fmt.Fprintf(&b, "\tlet total = describe(step(b, Go{N: %d})) + describe(step(b, Bump{N: 1})) + describe(step(b, Loud{N: 2})) + describe(step(b, Whisper{N: 3})) + describe(step(b, Skip)) + describe(step(b, Bad)) + describe(step(b, Stop))\n", delta)
 	b.WriteString("\tio.Console.Println(\"\\(a) \\(b.V) \\(total)\")\n")
 	b.WriteString("}\n")

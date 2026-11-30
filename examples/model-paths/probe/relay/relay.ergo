@@ -31,7 +31,7 @@ type running {
 
 func Open(_ Relay, id int, released sync.Ref[[]int]) session.Session fails session.Fault {
 	let a = with context { time.Scheduler: time.NewManual(0) } {
-		actor.StartMachine(counter{}, 1, func(_ core.Never) {})
+		actor.StartMachine(counter, 1, func(_ core.Never) {})
 	}
 	running{a: a, released: released, id: id}
 }

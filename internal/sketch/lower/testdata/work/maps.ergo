@@ -69,7 +69,7 @@ func show(s Phase) string {
 // the conversion dropped it, the actor would wait on LatestChanges forever, so
 // the program says so and ends instead.
 func run(q string) string needs Scheduler | Catalog {
-	let m = machines.Start(Finder{}, q)
+	let m = machines.Start(Finder, q)
 	match m.Work(m.Initial) {
 	case None:
 		return "no work"

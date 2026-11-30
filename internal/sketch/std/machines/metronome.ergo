@@ -60,7 +60,7 @@ law EveryCarriesTheReading(gaps []int) {
 			at = at + time.Times(1ms, ((g%20)+20)%20)
 			trace = trace.Append(Timed[Pulse]{At: at, Signal: Nudge{At: start.Add(at)}})
 		}
-		let o = RunTimed(Start(Metronome{}, start), trace, at+time.Times(Tempo, 3)) catch {
+		let o = RunTimed(Start(Metronome, start), trace, at+time.Times(Tempo, 3)) catch {
 		case Rejected:
 			return false
 		}

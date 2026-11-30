@@ -59,7 +59,10 @@ type ClauseFix struct {
 	Function string
 	Row      []string
 	InsertAt int
-	Text     string
+	// Replace, when not zero, is the number of bytes at InsertAt that Text
+	// replaces: an edit of a spelling, with Clause empty (replaceFix).
+	Replace int
+	Text    string
 	// Open, when not zero, is where "(" goes, with ")" at InsertAt before
 	// Text: a lone result of function type would otherwise take the
 	// clause as its own row (`func m() (func()) needs C`).
@@ -74,6 +77,37 @@ type ClauseFix struct {
 	// hidden are the prelude type names a type of the package hides that
 	// the clause must name (spell): it cannot be written there.
 	hidden []string
+}
+
+// replaceFix attaches to the diagnostic just reported at n, if any, the
+// edit that replaces n's source with text: ergo fix writes the spelling
+// the diagnostic names.
+func (c *checker) replaceFix(before int, n syntax.Node, text string) {
+	if len(c.diags) == before || c.cur == nil {
+		return
+	}
+	c.diags[len(c.diags)-1].Fix = &ClauseFix{File: c.cur.index, InsertAt: int(n.Pos()), Replace: int(n.End() - n.Pos()), Text: text}
+}
+
+// keysFix attaches to the diagnostic just reported at x, a positional
+// literal of a record of s's fields, the edit that writes each value's
+// key: Pair{1, 2} becomes Pair{A: 1, B: 2}. The text between the values,
+// comments and line breaks too, is kept.
+func (c *checker) keysFix(before int, x *syntax.CompositeLit, s *Struct) {
+	if len(c.diags) == before || c.cur == nil || len(x.Elts) != len(s.Fields) {
+		return
+	}
+	src := c.cur.syntax.Src
+	start := int(x.Elts[0].Pos())
+	var b strings.Builder
+	at := start
+	for i, e := range x.Elts {
+		b.WriteString(src[at:int(e.Pos())])
+		b.WriteString(s.Fields[i].Name + ": ")
+		b.WriteString(src[int(e.Pos()):int(e.End())])
+		at = int(e.End())
+	}
+	c.diags[len(c.diags)-1].Fix = &ClauseFix{File: c.cur.index, InsertAt: start, Replace: at - start, Text: b.String()}
 }
 
 // pendingClause is one site where a function's body exceeds a written

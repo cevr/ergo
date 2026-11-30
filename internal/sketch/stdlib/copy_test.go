@@ -650,7 +650,7 @@ func copyCall(pkg string, f *check.Func, arg string) (string, bool) {
 	var decl, use []string
 	for i, p := range params {
 		if pure[i] {
-			use = append(use, "CopyMachine{}")
+			use = append(use, "CopyMachine")
 			continue
 		}
 		decl = append(decl, fmt.Sprintf("p%d %s", i, strings.TrimSpace(p)))
@@ -748,7 +748,7 @@ func copyMain(path string, refs []string) string {
 		b.WriteString("import " + p + "\n")
 	}
 	b.WriteString("\n")
-	machine := slices.ContainsFunc(refs, func(r string) bool { return strings.Contains(r, "CopyMachine{}") })
+	machine := slices.ContainsFunc(refs, func(r string) bool { return strings.Contains(r, "CopyMachine") })
 	if machine || slices.ContainsFunc(refs, func(r string) bool { return regexp.MustCompile(`\b` + copyError + `\b`).MatchString(r) }) {
 		b.WriteString("type " + copyError + " {}\n\n")
 	}

@@ -29,7 +29,7 @@ func work(s S) Option[machines.Work[Sig, Codes]] {
 type M machine[S, Sig] { initial: Idle, step: step, work: work }
 
 law FoldNeedsNoCodes(n int) {
-	let o = machines.Run(M{}, []Sig{Go{N: n}, Finish}) catch {
+	let o = machines.Run(M, []Sig{Go{N: n}, Finish}) catch {
 	case machines.Rejected:
 		return false
 	}

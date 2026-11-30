@@ -155,7 +155,7 @@ func CallsOf(s State) floors.Set {
 // Run steps the car from its initial state through sigs and gives each
 // state it reaches, a refused signal leaving the state as it was.
 func Run(sigs []Signal) []State {
-	let mut s = machines.Initial(Car{})
+	let mut s = machines.Initial(Car)
 	let mut seen = []State{s}
 	for sig in sigs {
 		let d = Step(s, sig) catch {

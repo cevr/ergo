@@ -294,6 +294,14 @@ func infoGaps(file *syntax.File, src string, info *Info) []string {
 				if inst := info.Instances[n]; !calledIndex[n] && (inst == nil || len(inst.TypeArgs) != len(n.Indices)) {
 					at(n, "an instantiation used as a value with no Instances entry of its type arguments")
 				}
+			} else if id, ok := unparen(n.X).(*syntax.Ident); ok {
+				// A bare value of a generic type, Keeper[string] (a machine
+				// or a record with no fields): the brackets hold types.
+				if _, isType := info.Uses[id].(*TypeName); isType {
+					for _, ix := range n.Indices {
+						skip(ix, false)
+					}
+				}
 			}
 		case *syntax.TypeSwitchStmt:
 			if info.Matches[n] == nil {

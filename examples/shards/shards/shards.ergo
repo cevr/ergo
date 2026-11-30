@@ -329,7 +329,7 @@ func work(s Job) option.Option[machines.Work[Signal, Targets | time.Scheduler]] 
 	match s {
 	case Writing as p:
 		option.Some{machines.Work{Start: func(send entry func(e Signal)) needs Targets | time.Scheduler {
-			actor.Child(send, machines.Start(Runner{}, p.Shares), 1, outcome)
+			actor.Child(send, machines.Start(Runner, p.Shares), 1, outcome)
 		}}}
 	case RollingBack as v:
 		option.Some{machines.Do(func() Signal needs Targets | time.Scheduler {

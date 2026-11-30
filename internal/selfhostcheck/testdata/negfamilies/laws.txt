@@ -1,0 +1,52 @@
+type $W {
+	law $L(x int) { x == x },
+}
+---
+law $L() { true }
+
+law $L() { true }
+---
+law $A() { true }
+
+test $A {
+	assert true
+}
+---
+type $S {
+	$G() int,
+	law $G() { true },
+}
+---
+type $S {
+	$G() int,
+	law $L() { true },
+	law $L() { false },
+}
+---
+law $L() {
+	let x = 1
+}
+---
+func $f() {
+	skip "no"
+}
+---
+func $f(x int) bool {
+	always x > 0
+	true
+}
+---
+func $f(x int) bool {
+	sometimes x > 0
+	true
+}
+---
+law $L(x int) {
+	always x
+	true
+}
+---
+law $L(x int) {
+	sometimes x
+	true
+}

@@ -23,7 +23,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let shelf = memory.NewShelf()
 	with context { time.Scheduler: clock, canvas.Store: shelf } {
-		let a = actor.StartMachine(machines.Start(window.App{}, canvas.Empty()), 8, func(_ canvas.Output) {})
+		let a = actor.StartMachine(machines.Start(window.App, canvas.Empty()), 8, func(_ canvas.Output) {})
 		let mut h = ui.NewTestHost(a, window.View, clock, 4) catch {
 		case ui.BadPatch as bp:
 			a.Stop()

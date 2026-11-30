@@ -316,13 +316,13 @@ func told(o machines.Outcome[St, int]) string {
 }
 
 `)
-	fmt.Fprintf(&b, "func run(signals []Sig) string%s {\n\tlet o = machines.Run(M{}, signals) catch {\n%s\t}\n\ttold(o)\n}\n\n", runRows, catch)
-	fmt.Fprintf(&b, "func from(s St, signals []Sig) string%s {\n\tlet o = machines.From(M{}, s, signals) catch {\n%s\t}\n\ttold(o)\n}\n\n", runRows, catch)
+	fmt.Fprintf(&b, "func run(signals []Sig) string%s {\n\tlet o = machines.Run(M, signals) catch {\n%s\t}\n\ttold(o)\n}\n\n", runRows, catch)
+	fmt.Fprintf(&b, "func from(s St, signals []Sig) string%s {\n\tlet o = machines.From(M, s, signals) catch {\n%s\t}\n\ttold(o)\n}\n\n", runRows, catch)
 	timedRows := " needs time.Clock | Scheduler"
 	if runRows != "" {
 		timedRows = runRows + " | time.Clock | Scheduler"
 	}
-	fmt.Fprintf(&b, "func timed(signals []Sig) string%s {\n\tlet mut trace = []machines.Timed[Sig]{}\n\tfor e in signals {\n\t\ttrace = trace.Append(machines.Timed[Sig]{At: 0s, Signal: e})\n\t}\n\tlet o = machines.RunTimed(M{}, trace, 0s) catch {\n%s\t}\n\ttold(o)\n}\n\n", timedRows, catch)
+	fmt.Fprintf(&b, "func timed(signals []Sig) string%s {\n\tlet mut trace = []machines.Timed[Sig]{}\n\tfor e in signals {\n\t\ttrace = trace.Append(machines.Timed[Sig]{At: 0s, Signal: e})\n\t}\n\tlet o = machines.RunTimed(M, trace, 0s) catch {\n%s\t}\n\ttold(o)\n}\n\n", timedRows, catch)
 	// == of two signals, and of a signal and a variant (flatVariantValue).
 	fmt.Fprintf(&b, "func same(signals []Sig) int {\n\tlet mut n = 0\n\tfor e in signals {\n\t\tif e == (%s) {\n\t\t\tn = n + 1\n\t\t}\n\t\tif e == signals[0] {\n\t\t\tn = n + 10\n\t\t}\n\t}\n\tn\n}\n\n", g.sigLit(g.r.IntN(g.signals), "1"))
 	// RunTimed reads the context's one clock (clock-one): a virtual clock
@@ -641,7 +641,7 @@ type M machine[St, Sig] {
 }
 
 func Runs(sigs []Sig) int {
-	let o = machines.Run(M{}, sigs) catch {
+	let o = machines.Run(M, sigs) catch {
 	case machines.Rejected:
 		return -1
 	}
@@ -725,7 +725,7 @@ type M machine[St, Sig] {
 }
 
 func main() needs Console {
-	let o = machines.Run(M{}, []Sig{Tick{d: 1}, Tick{d: 2}, Tick{d: 0}}) catch {
+	let o = machines.Run(M, []Sig{Tick{d: 1}, Tick{d: 2}, Tick{d: 0}}) catch {
 	case machines.Rejected:
 		return
 	}
@@ -779,7 +779,7 @@ type Loop machine[St, Sig] {
 func main() needs Console {
 	let c = testing.NewVirtualClock(0)
 	with context { Scheduler: c, time.Clock: c } {
-		let o = machines.RunTimed(Loop{}, []machines.Timed[Sig]{}, duration(int64(100))) catch {
+		let o = machines.RunTimed(Loop, []machines.Timed[Sig]{}, duration(int64(100))) catch {
 		case machines.Rejected:
 			return
 		}

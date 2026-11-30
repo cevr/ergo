@@ -36,7 +36,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let echo = memory.NewEcho()
 	with context { time.Scheduler: clock, time.Clock: clock, talk.Channel: echo } {
-		let chat = actor.StartMachine(talk.Chat{}, 16, func(_ core.Never) {})
+		let chat = actor.StartMachine(talk.Chat, 16, func(_ core.Never) {})
 		let mut h = ui.NewTestHost(chat, screen.Screen, clock, 16) catch {
 		case ui.BadPatch as bp:
 			chat.Stop()

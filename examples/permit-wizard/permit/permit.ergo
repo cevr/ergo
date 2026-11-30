@@ -115,7 +115,7 @@ func filedAt(end duration) Stage needs time.Clock | time.Scheduler {
 	for sig in filing {
 		trace = trace.Append(machines.Timed[Signal]{At: 0s, Signal: sig})
 	}
-	let o = machines.RunTimed(Wizard{}, trace, end) catch {
+	let o = machines.RunTimed(Wizard, trace, end) catch {
 	case machines.Rejected:
 		return Start
 	}

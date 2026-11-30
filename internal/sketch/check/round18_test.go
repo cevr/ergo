@@ -144,8 +144,10 @@ func TestRecordLiteralLinear(t *testing.T) {
 			}
 			b.WriteString("} }\n")
 			diags, walk, _ := opsOf(t, decided(b.String()))
-			if len(diags) > 0 {
-				t.Fatalf("keyed=%v n=%d: want acceptance, got %v", keyed, n, diags[0])
+			// A positional literal of many fields is refused (types.md,
+			// Structs 2), and its values are still checked once each.
+			if keyed && len(diags) > 0 || !keyed && (len(diags) != 1 || !strings.Contains(diags[0].Message, "a record literal names its fields")) {
+				t.Fatalf("keyed=%v n=%d: got %v", keyed, n, diags)
 			}
 			counts[n] = walk
 		}

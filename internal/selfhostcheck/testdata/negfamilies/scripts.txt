@@ -1,0 +1,27 @@
+import testing
+
+type probe { Len() int }
+type Box { n int }
+type rec[S] derive Provider(Of[S](), Of[testing.Op](), Of[testing.NoArgs]())
+func f(s rec[Box]) {}
+---
+type Gone {}
+type probe { Get() int fails Gone }
+type WrapOp[A, G] { op string }
+func NewWrapOp[A, G](op string, faults []string) WrapOp[A, G] { WrapOp[A, G]{op: op} }
+func Wrap[A, G, T, E](r WrapOp[A, G], inner func() T fails E, failWith func(idx int) T fails E) T fails E { try inner() }
+func Draw[A, G](r WrapOp[A, G], n uint64) uint64 { uint64(0) }
+type None0 {}
+type W[S] derive Provider(Of[S](), Of[WrapOp](), Of[None0]())
+func f() W[probe] { W[probe]{} }
+---
+import testing
+
+type Count { Len() int }
+type Each { Each(f func(n int)) }
+type Spawn { Start() Task[int] }
+type More { Len() int, Cap() int }
+type Box { n int }
+func f() testing.Script[Count] {
+	testing.Script[Count]{Len: 1}
+}

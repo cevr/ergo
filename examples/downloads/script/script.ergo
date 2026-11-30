@@ -71,7 +71,7 @@ type Asked = Accepted{Get Get, At int} | Refused{Get Get} | Drained{}
 // file waits, Play moves the clock by the wait, so its timer fires; a
 // file to cancel is cancelled at its first wait instead.
 func Play(lines []Line, clock time.Manual) []string needs fetch.Source | time.Scheduler {
-	let m = actor.StartMachine(machines.Start(fetch.Downloader{}, []fetch.End{}), 8, func(r fetch.Report) {})
+	let m = actor.StartMachine(machines.Start(fetch.Downloader, []fetch.End{}), 8, func(r fetch.Report) {})
 	let mut asked = []Asked{}
 	let mut runs = 0
 	let mut drained = false
