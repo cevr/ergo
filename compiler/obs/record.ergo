@@ -83,7 +83,9 @@ func frameLocs(pc uint64, f int, frames []debug.Frame, defs debug.Obs, funcs mut
 			out = out.Append(Loc{Pc: pc, Fn: f, Line: int(fr.Line)})
 			continue
 		}
-		let g = if fr.Func == "" { noFn } else {
+		let g = if fr.Func == "" {
+			noFn
+		} else {
 			match (*index).Get(fr.Func) {
 			case Some[int] as found:
 				found.Value

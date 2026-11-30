@@ -617,7 +617,9 @@ func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line i
 			emitOp(b, renamed(op, to, base), gl, at)
 		}
 	}
-	let last = if g.Ops.Len() == 0 { false } else {
+	let last = if g.Ops.Len() == 0 {
+		false
+	} else {
 		match g.Ops[g.Ops.Len()-1] {
 		case nativeobj.Return:
 			false
@@ -753,7 +755,7 @@ type draws { s uint64 }
 let golden uint64 = 0x9E3779B97F4A7C15
 
 func drawsOf(seed int) draws {
-	draws{s: (uint64(seed) * golden) | uint64(1)}
+	draws{(uint64(seed) * golden) | uint64(1)}
 }
 
 func pick(d mut draws, n int) int {
@@ -1072,7 +1074,7 @@ law InlineAgreesWithCalls(seed int) {
 	}
 	let a = runDrawn(p, seed)
 	let b = runDrawn(q, seed)
-	let rec = "q.F\(p.Funcs.Len()-1)"
+	let rec = "q.F\(p.Funcs.Len() - 1)"
 	a.ok == b.ok && a.vals == b.vals && a.why == b.why && a.frames == b.frames && a.work == b.work && a.trace == b.trace && a.why != "out of fuel" && b.calls <= a.calls && (callsTo(p, rec) == 0 || callsTo(q, rec) < callsTo(p, rec))
 }
 
@@ -1298,10 +1300,15 @@ law InlineResultsLandInPlace(x int) {
 // InlineZeroesWhatTheBodyReadsFirst: F1(x) adds x to a slot it never set
 // first, which a frame starts at zero, and F0 calls it from a loop of
 // turns turns: inlined, the slot is zeroed on each turn, so every call
-// returns x and F0 returns the last, as the calls do.
-law InlineZeroesWhatTheBodyReadsFirst(x int, turns int) {
+// returns x and F0 returns the last, as the calls do; the same when F1
+// returns a copy of that slot (copied), which then lives in no result.
+law InlineZeroesWhatTheBodyReadsFirst(x int, turns int, copied bool) {
 	let n = (turns%4+4)%4 + 1
-	let ops1 = []nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Return{Vals: []int{1}}}
+	let ops1 = if copied {
+		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Convert{Dst: 2, Src: 1}, nativeobj.Return{Vals: []int{2}}}
+	} else {
+		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Return{Vals: []int{1}}}
+	}
 	let ops0 = []nativeobj.Op{
 		nativeobj.Const{Dst: 0, V: n},
 		nativeobj.Const{Dst: 1, V: 1},
@@ -1315,7 +1322,7 @@ law InlineZeroesWhatTheBodyReadsFirst(x int, turns int) {
 		nativeobj.Label{Id: 1},
 		nativeobj.Return{Vals: []int{3}},
 	}
-	let p = twoFuncs(ops0, 5, 0, 1, ops1, 2, 1, 1)
+	let p = twoFuncs(ops0, 5, 0, 1, ops1, 3, 1, 1)
 	let q = Inlined(p)
 	callsTo(q, "") == 0 && runDrawn(q, 0).vals == runDrawn(p, 0).vals && runDrawn(p, 0).vals == []int{wrap(x)}
 }

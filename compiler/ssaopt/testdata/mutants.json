@@ -151,9 +151,20 @@
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "splice",
-      "from": "\t\t\tif first[s] {\n",
-      "to": "\t\t\tif false && first[s] {\n",
+      "from": "\t\t\tif first[s] {\n\t\t\t\temitOp(b, nativeobj.Zero{Dst: into[s]}, line, place)\n",
+      "to": "\t\t\tif false && first[s] {\n\t\t\t\temitOp(b, nativeobj.Zero{Dst: into[s]}, line, place)\n",
       "rule": "A body slot read before it is written starts at zero on each inlined run, as a frame's does. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineZeroesWhatTheBodyReadsFirst"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-read-first-copy-not-zeroed",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "splice",
+      "from": "\t\t\tif first[s] {\n\t\t\t\temitOp(b, nativeobj.Zero{Dst: c}, line, place)\n",
+      "to": "\t\t\tif false && first[s] {\n\t\t\t\temitOp(b, nativeobj.Zero{Dst: c}, line, place)\n",
+      "rule": "A body slot read before it is written and living in no result starts at zero on each inlined run. Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineZeroesWhatTheBodyReadsFirst"],
       "gap": "not-run-crunch"
     },

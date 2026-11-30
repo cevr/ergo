@@ -38,7 +38,7 @@ func InlineSites(key string) []InlineSite {
 		if at < 0 {
 			continue
 		}
-		let lc = strings.Split(s[at+1 : s.Len()], ".")
+		let lc = strings.Split(s[at+1:s.Len()], ".")
 		if lc.Len() != 2 {
 			continue
 		}
