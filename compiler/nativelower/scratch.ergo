@@ -1,0 +1,271 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/ssaopt
+import option
+import slices
+
+// The per-op scratch model: the op forms use rax, rcx and rdx as scratch,
+// each only for some forms and some operands (a word in its frame, a
+// shift count, a divide). frameOf allocates twice: first over regPool,
+// which settles which slot words stay in their frame words; then, with
+// those words kept in memory, over regPool and resultPool, each op
+// reserving (ssaopt.Request.Reserve) the registers of resultPool its form
+// writes given that placement (scratchOf). The second allocation is used
+// when it keeps every register word of the first in a register, so the
+// forms are the ones scratchOf read.
+
+// resultPool are the registers the second allocation adds: the result
+// registers, in the order a result's words arrive in.
+let resultPool = []uint8{rax, rdx, rcx}
+
+// ResultMovesOfIR are, for each function of the IR file src lowered as
+// LowerPackage lowers it, a line of its name, the register to register
+// moves its returns and its calls' results take (a result word in a
+// register other than the result register it leaves or arrives in) and
+// its result words. The counted guard of result coalescing reads them.
+func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
+	let (u, _) = try UnitOfIR(src)
+	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows))))))
+	let lends = nativeplan.LendsOfWith(p, nativeplan.Owning())
+	let mut out = []string{}
+	for f0 in p.Funcs {
+		let f = promoteFunc(p, f0)
+		let plan = try nativeplan.PlanRCLending(p, f, lends)
+		let mut paramTypes = []int{}
+		for k in 0..f.Params.Len() {
+			paramTypes = paramTypes.Append(f.Slots[k])
+		}
+		let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results, true) { 1 } else { 0 }, true)
+		let fr = try frameOf(p, f, plan, places, regPool)
+		let mut moves = 0
+		let mut words = 0
+		for op in f.Ops {
+			let vals = match op {
+			case nativeobj.Return as x:
+				x.Vals
+			case nativeobj.Call as x:
+				x.Dsts
+			case _:
+				[]int{}
+			}
+			let mut rw = 0
+			for s in vals {
+				for w in 0..fr.words[s] {
+					let r = regAt(fr, s, w)
+					if r != ssaopt.Mem && rw < retRegs.Len() && r != retRegs[rw] {
+						moves = moves + 1
+					}
+					words = words + 1
+					rw = rw + 1
+				}
+			}
+		}
+		out = out.Append("\(f.Name) \(moves) \(words)")
+	}
+	out
+}
+
+let allScratch = []uint8{rax, rcx, rdx}
+
+// widened is the second allocation of req (see above) when it keeps every
+// register word of first in a register, else first. The allocator off
+// (an empty pool) has no second.
+func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ssaopt.Alloc, imm Map[int, int], addr Map[int, int], tests Map[int, remTest], lens Map[int, int], bounded Map[int, bool]) ssaopt.Alloc fails nativeplan.NotLowered {
+	if req.Pool.Len() == 0 {
+		return first
+	}
+	let k = f.Slots.Len()
+	let fr = frame{off: []int{0}.Repeat(k), words: req.Words, size: 0, sretOff: 0, alloc: first, imm: imm, addr: addr, saved: []uint8{}, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded}
+	let pinned = pinnedList(f, nativeplan.PinnedSlots(p, f))
+	let sret = try returnsInMemory(p, f.Results, true)
+	let mut reserve = [][]uint8{}
+	for i, op in f.Ops {
+		reserve = reserve.Append(scratchOf(p, f, fr, pinned, sret, i, op))
+	}
+	let mut fixed = req.Fixed.Clone()
+	for s in 0..k {
+		if ssaopt.InMemory(first, s, req.Words[s]) {
+			fixed[s] = true
+		}
+	}
+	let second = ssaopt.Allocate(ssaopt.Request{..req, Pool: req.Pool.Concat(resultPool), Fixed: fixed, Reserve: reserve})
+	for s in 0..k {
+		if ssaopt.InMemory(second, s, req.Words[s]) != ssaopt.InMemory(first, s, req.Words[s]) {
+			return first
+		}
+	}
+	second
+}
+
+// memWord says word w of slot s is in its frame word (or a constant or
+// an address) at a non-clobbering op of fr: a form reads it through
+// scratch.
+func memWord(fr frame, s int, w int) bool {
+	regAt(fr, s, w) == ssaopt.Mem
+}
+
+// copyScratch says copyMany of the n words dw.. of dst from sw.. of src
+// goes through rax: a word goes to a frame word from one not in a
+// register. Its register to register moves need no scratch (emitSwaps).
+func copyScratch(fr frame, dst int, dw int, src int, sw int, n int) bool {
+	for w in 0..n {
+		if memWord(fr, dst, dw+w) && memWord(fr, src, sw+w) {
+			return true
+		}
+	}
+	false
+}
+
+func kindOf(p nativeobj.Package, f nativeobj.Func, s int) int {
+	p.Types[f.Slots[s]].Kind
+}
+
+func raxIf(b bool) []uint8 {
+	if b { []uint8{rax} } else { []uint8{} }
+}
+
+// scratchOf are the registers of resultPool the form of op i writes
+// besides its own slots' registers, the slot words placed as in fr: none
+// for a jump, a label, a return or a call (whose moves go through
+// callerScratch), rax for a word through memory, rcx for a second operand
+// in memory, and all three for every form not read here. Op 0 reserves
+// rax too: the prologue moves the parameters and zeroes the counted slots
+// through it.
+func scratchOf(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sret bool, i int, op nativeobj.Op) []uint8 {
+	let own = opScratch(p, f, fr, pinned, sret, op)
+	if i == 0 && !slices.Contains(own, rax) { own.Append(rax) } else { own }
+}
+
+func opScratch(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sret bool, op nativeobj.Op) []uint8 {
+	match op {
+	case nativeobj.Label, nativeobj.Jump:
+		[]uint8{}
+	case nativeobj.Const as x:
+		raxIf(immOf(fr, x.Dst) == option.None && memWord(fr, x.Dst, 0))
+	case nativeobj.Zero as x:
+		if slices.Contains(pinned, x.Dst) {
+			return allScratch
+		}
+		let mut m = false
+		for w in 0..fr.words[x.Dst] {
+			m = m || memWord(fr, x.Dst, w)
+		}
+		raxIf(m)
+	case nativeobj.Arith as x:
+		if fr.tests.Get(x.Dst) != option.None {
+			return []uint8{}
+		}
+		let k = kindOf(p, f, x.Dst)
+		if nativeplan.IntWidth(k) == 0 || (aluExt(x.Kind) < 0 && x.Kind != nativeobj.AMul) {
+			return allScratch
+		}
+		// emitArithInPlace: rax for a result in memory (and a sub whose
+		// second operand shares the result's register), rcx for an operand
+		// in memory.
+		let (bImm, _) = imm32Of(fr, x.B)
+		if bImm {
+			return raxIf(memWord(fr, x.Dst, 0))
+		}
+		let mut out = raxIf(memWord(fr, x.Dst, 0) || x.Kind == nativeobj.ASub)
+		if memWord(fr, x.A, 0) || memWord(fr, x.B, 0) {
+			out = out.Append(rcx)
+		}
+		out
+	case nativeobj.RecordLit as x:
+		if slices.Contains(pinned, x.Dst) {
+			return allScratch
+		}
+		let mut m = false
+		let mut at = 0
+		for vs in x.Vals {
+			m = m || copyScratch(fr, x.Dst, at, vs, 0, fr.words[vs])
+			at = at + fr.words[vs]
+		}
+		raxIf(m)
+	case nativeobj.FieldGet as x:
+		let bt = f.Slots[x.Base]
+		if p.Types[bt].Kind != nativeobj.KStruct || nativeplan.IsRC(p, f.Slots[x.Dst]) {
+			return allScratch
+		}
+		let fw = nativeplan.FieldWord(p, bt, x.Field) catch {
+		case nativeplan.NotLowered:
+			return allScratch
+		}
+		raxIf(copyScratch(fr, x.Dst, 0, x.Base, fw, fr.words[x.Dst]))
+	case nativeobj.Convert as x:
+		let dk = kindOf(p, f, x.Dst)
+		let sk = kindOf(p, f, x.Src)
+		if nativeplan.IntWidth(dk) > 0 && nativeplan.IntWidth(sk) > 0 {
+			raxIf(memWord(fr, x.Dst, 0))
+		} else if dk == sk {
+			raxIf(copyScratch(fr, x.Dst, 0, x.Src, 0, fr.words[x.Dst]))
+		} else {
+			allScratch
+		}
+	case nativeobj.UnionData as x:
+		raxIf(copyScratch(fr, x.Dst, 0, x.Src, 1, fr.words[x.Dst]))
+	case nativeobj.MakeUnion as x:
+		let n = fr.words[x.Src]
+		let mut m = copyScratch(fr, x.Dst, 1, x.Src, 0, n) || memWord(fr, x.Dst, 0)
+		for w in 1+n..fr.words[x.Dst] {
+			m = m || memWord(fr, x.Dst, w)
+		}
+		raxIf(m)
+	case nativeobj.UnionTag as x:
+		raxIf(memWord(fr, x.Dst, 0) && memWord(fr, x.Src, 0))
+	case nativeobj.Len as x:
+		if fr.lens.Get(x.Dst) != option.None {
+			return []uint8{}
+		}
+		let k = kindOf(p, f, x.Src)
+		if k != nativeobj.KSlice && k != nativeobj.KString {
+			return allScratch
+		}
+		raxIf(memWord(fr, x.Dst, 0) && memWord(fr, x.Src, 1))
+	case nativeobj.JumpIf as x:
+		let k = kindOf(p, f, x.A)
+		let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
+		if (nativeplan.IntWidth(k) == 0 && !ptrEq) || fr.tests.Get(x.A) != option.None || fr.tests.Get(x.B) != option.None {
+			return allScratch
+		}
+		let (bImm, _) = imm32Of(fr, x.B)
+		let (aImm, _) = imm32Of(fr, x.A)
+		if bImm {
+			raxIf(memWord(fr, x.A, 0))
+		} else if aImm {
+			if memWord(fr, x.B, 0) { []uint8{rcx} } else { []uint8{} }
+		} else {
+			let out = raxIf(memWord(fr, x.A, 0))
+			if memWord(fr, x.B, 0) { out.Append(rcx) } else { out }
+		}
+	case nativeobj.Index as x:
+		if kindOf(p, f, x.Slice) != nativeobj.KSlice {
+			return allScratch
+		}
+		// The index (rax), the length for the bounds check (rcx) and the
+		// defect's argument moves (rdx), the result (rax), the base (rcx).
+		let mut out = raxIf(memWord(fr, x.Idx, 0) || memWord(fr, x.Dst, 0))
+		let checked = fr.bounded.Get(x.Dst) == option.None
+		if memWord(fr, x.Slice, 0) || (checked && memWord(fr, x.Slice, 1)) {
+			out = out.Append(rcx)
+		}
+		if checked { out.Append(rdx) } else { out }
+	case nativeobj.Return:
+		if sret || pinned.Len() > 0 { allScratch } else { []uint8{} }
+	case nativeobj.Call as x:
+		if handOverArg(x.Target) >= 0 || slices.Contains(floatPrimitives, x.Target) {
+			return allScratch
+		}
+		let mut dt = []int{}
+		for d in x.Dsts {
+			dt = dt.Append(f.Slots[d])
+		}
+		let inMem = returnsInMemory(p, dt, !isExternSym(x.Target)) catch {
+		case nativeplan.NotLowered:
+			true
+		}
+		if inMem { allScratch } else { []uint8{} }
+	case _:
+		allScratch
+	}
+}
