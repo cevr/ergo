@@ -99,6 +99,61 @@
       "rule": "A --json after \"--\" is a word of the command, not the global flag.",
       "anchor": {"tests": ["compiler/obs/host:law:GlobalsKeepTheWords"]},
       "killers": ["compiler/obs/host:law:GlobalsKeepTheWords"]
+    },
+    {
+      "name": "obs-hotspots-self-at-root",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/hotspots.ergo",
+      "decl": "Hotspots",
+      "from": "\t\tlet leaf = slot(s.Chain[0].Fn, n)\n",
+      "to": "\t\tlet leaf = slot(s.Chain[s.Chain.Len()-1].Fn, n)\n",
+      "rule": "A sample's instructions are its leaf's own (Self), so hotspots names the function that ran them, never the entry that called it.",
+      "killers": ["cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-hotspots-least-first",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/hotspots.ergo",
+      "decl": "Hotspots",
+      "from": "self[a] > self[b] || (self[a] == self[b] && total[a] > total[b])",
+      "to": "self[a] < self[b] || (self[a] == self[b] && total[a] > total[b])",
+      "rule": "Hotspots run from the most sampled function to the least.",
+      "killers": ["compiler/obs:law:HotspotsSumToTheSamples", "cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-function-off-by-one",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "field([]byte{}, 1, uint64(l.Fn+1))",
+      "to": "field([]byte{}, 1, uint64(l.Fn))",
+      "rule": "A location's line names its own function (pprof ids start at 1), so the export's names are the hotspots' names.",
+      "killers": ["compiler/obs:law:ProfileRoundTrips", "cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-pprof-second-type-is-samples",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/pprof.ergo",
+      "decl": "PprofProto",
+      "from": "\tout = msg(out, 1, field(field([]byte{}, 1, instrId), 2, countId))\n",
+      "to": "\tout = msg(out, 1, field(field([]byte{}, 1, samplesId), 2, countId))\n",
+      "rule": "The export's second sample value is instructions, as pprof readers name it; compiler/obs's own reader skips the types, so only profmd's read catches it.",
+      "killers": ["cmd/ergo:TestRecordExportsPprof"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-regions-count-backwards",
+      "origin": "wf10 NB-PROFILER",
+      "file": "compiler/obs/record.ergo",
+      "decl": "RegionsOf",
+      "from": "Instructions: diff(bi, ei)",
+      "to": "Instructions: diff(ei, bi)",
+      "rule": "A region's instructions are its end reading less its begin reading.",
+      "killers": ["compiler/obs:law:RegionsReadBack"],
+      "gap": "not-run-crunch"
     }
   ]
 }

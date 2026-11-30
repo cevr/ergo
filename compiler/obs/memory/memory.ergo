@@ -6,6 +6,7 @@
 
 import compiler/obs
 import fs
+import profile
 import sync
 
 type object { kind string, header string, segments string }
@@ -54,6 +55,11 @@ func Segments(s Store, id obs.Id) obs.Read fails obs.NoObject | obs.StoreFailed 
 	r
 }
 
+func Export(s Store, id obs.Id, name string, data []byte) string fails obs.NoObject | obs.StoreFailed {
+	let _ = try get(s, id)
+	"memory:" + string(id) + "/" + name
+}
+
 func Ids(s Store) []obs.Id fails obs.StoreFailed {
 	let mut out = []obs.Id{}
 	for id in s.state.Get().order {
@@ -94,6 +100,26 @@ func get(s Store, id obs.Id) object fails obs.NoObject {
 
 func missing(id obs.Id) obs.NoObject {
 	obs.NoObject{Id: string(id), Reason: "the store has no object " + string(id), Fix: "ergo query host lists the store's objects by kind"}
+}
+
+// Recorder answers the recording it was given for each path; any other
+// path, and a run it was given that is not whole (profile.Whole), is
+// refused NoObject.
+type Recorder { runs Map[string, obs.Recorded] } implements obs.Recorder
+
+// NewRecorder is a recorder that answers runs[path] for path.
+func NewRecorder(runs Map[string, obs.Recorded]) Recorder { Recorder{runs: runs} }
+
+func Record(r Recorder, path string, args []string) obs.Recorded fails obs.Refused {
+	match r.runs.Get(path) {
+	case Some[obs.Recorded] as found:
+		if !profile.Whole(found.Value.Run) {
+			return obs.Refused{Id: path, Kind: "record", Refusal: obs.NoObject{Id: path, Reason: "the run given for " + path + " is not whole", Fix: "give NewRecorder whole runs"}, Warnings: []string{}, Next: []string{}}
+		}
+		found.Value
+	case None:
+		obs.Refused{Id: path, Kind: "record", Refusal: obs.NoObject{Id: path, Reason: "the memory recorder was given no run of " + path, Fix: "give NewRecorder a run of it"}, Warnings: []string{}, Next: []string{}}
+	}
 }
 
 // Machine is a machine whose operating system, settings (host files by

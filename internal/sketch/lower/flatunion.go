@@ -438,6 +438,17 @@ func (l *lowerer) flatUnionSet() map[*check.TypeName]*flatUnion {
 			}
 		}
 	}
+	// A union is decided after the unions its variants hold: a held union
+	// that leaves the set is a 16-byte interface in its holder's layout, so
+	// a holder decided first would be judged at the held one's flat size
+	// and leave for good. Deciding inner first makes the set the same in
+	// any package order (a std package and its copy, which is the
+	// program's own and comes first; TestStdCopyAgrees lsp).
+	depth := map[*check.TypeName]int{}
+	for _, tn := range cands {
+		l.unionNest(tn, depth, map[*check.TypeName]bool{})
+	}
+	slices.SortStableFunc(cands, func(a, b *check.TypeName) int { return depth[a] - depth[b] })
 	// Steps 3 and 4, until no union changes.
 	for changed := true; changed; {
 		changed = false
@@ -491,6 +502,62 @@ func (l *lowerer) flatUnionSet() map[*check.TypeName]*flatUnion {
 		l.niche = l.nicheAdmitted(opt.Obj)
 	}
 	return l.flatSet
+}
+
+// unionNest is how deep tn holds the candidate unions of l.flatSet: 0
+// for a union that holds none, else one more than the deepest it holds,
+// through its variants' fields, records, tuples and arrays. A cycle counts
+// no deeper (the loop below breaks it).
+func (l *lowerer) unionNest(tn *check.TypeName, depth map[*check.TypeName]int, path map[*check.TypeName]bool) int {
+	if d, ok := depth[tn]; ok {
+		return d
+	}
+	if path[tn] {
+		return 0
+	}
+	path[tn] = true
+	defer delete(path, tn)
+	d := 0
+	var walk func(t check.Type, seen map[check.Type]bool)
+	walk = func(t check.Type, seen map[check.Type]bool) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch u := t.(type) {
+		case *check.Tuple:
+			for _, e := range u.Types {
+				walk(e, seen)
+			}
+		case *check.Array:
+			walk(u.Elem, seen)
+		case *check.Named:
+			obj := u.Obj
+			if u.Orig != nil {
+				obj = u.Orig.Obj
+			}
+			if obj != tn && l.flatSet[obj] != nil {
+				d = max(d, l.unionNest(obj, depth, path)+1)
+				return
+			}
+			if st, ok := u.Underlying().(*check.Struct); ok {
+				for _, f := range st.Fields {
+					walk(f.Type, seen)
+				}
+			}
+		}
+	}
+	for _, v := range l.flatSet[tn].variants {
+		if st, ok := v.Underlying().(*check.Struct); ok {
+			for _, f := range st.Fields {
+				walk(f.Type, map[check.Type]bool{})
+			}
+		}
+	}
+	if len(path) == 1 { // a nested answer may be cut by a cycle
+		depth[tn] = d
+	}
+	return d
 }
 
 // unionPkgs are the packages whose unions, machines and records the rule
@@ -1099,8 +1166,30 @@ func (l *lowerer) flatDecl(b interface{ WriteString(string) (int, error) }, td *
 			param, slot = "v", ", "+slotName(k)+": v"
 		}
 		b.WriteString("func (" + self + ") " + ofName(k) + "(" + param + " " + tc.goType(v) + ") " + self + " { return " + self + "{tag: " + strconv.Itoa(tag) + slot + "} }\n")
+		keys, elems := []string{"tag"}, []*irExpr{headTag(tag)}
+		if fu.slot[k] {
+			keys, elems = append(keys, slotName(k)), append(elems, &irExpr{K: "local", I: 1})
+		}
+		l.headFlatMethod(td.name+"."+ofName(k), self, keys, elems)
 	}
 	l.variantNamer(b, td, fu, tc, self)
+}
+
+// headTag is the IR of a flat union's tag constant.
+func headTag(tag int) *irExpr { return &irExpr{K: "const", T: "uint8", V: strconv.Itoa(tag)} }
+
+// headFlatMethod gives the IR file's head the body of a flat union's of or
+// as method (name, as the head signs it): return a literal of type t with
+// keys set to elems, over the method's locals (the receiver 0, the
+// variant 1). The IR has no body of these methods, which the Go text
+// writes; a reader of the IR alone (compiler/nativelower) lowers them as
+// any function, with no rule of its own for the union's layout.
+func (l *lowerer) headFlatMethod(name, t string, keys []string, elems []*irExpr) {
+	if l.ir == nil {
+		return
+	}
+	f := irFunc{Name: name, Body: []*irStmt{{K: "ret", X: &irExpr{K: "lit", T: t, Elems: elems, Keys: keys}}}}
+	l.ir.head.bodies = append(l.ir.head.bodies, f)
 }
 
 // variantNamer writes the union's ErgoVariant, in either form.
@@ -1166,6 +1255,19 @@ func (l *lowerer) sharedDecl(b interface{ WriteString(string) (int, error) }, td
 		b.WriteString("func (" + self + ") " + ofName(k) + "(" + param + " " + vt + ") " + self + " { return " + self + "{" + strings.Join(append([]string{"tag: " + strconv.Itoa(tag)}, into...), ", ") + "} }\n")
 		if len(fields) > 0 {
 			b.WriteString("func (u " + self + ") " + asName(k) + "() " + vt + " { return " + vt + "{" + strings.Join(from, ", ") + "} }\n")
+		}
+		ofKeys, ofElems := []string{"tag"}, []*irExpr{headTag(tag)}
+		var asKeys []string
+		var asElems []*irExpr
+		for i, fd := range fields {
+			sn := sharedName(fu.fieldSlot[k][i])
+			fn := vd.fieldName[fd.Name]
+			ofKeys, ofElems = append(ofKeys, sn), append(ofElems, &irExpr{K: "field", Name: fn, X: &irExpr{K: "local", I: 1}})
+			asKeys, asElems = append(asKeys, fn), append(asElems, &irExpr{K: "field", Name: sn, X: &irExpr{K: "local"}})
+		}
+		l.headFlatMethod(td.name+"."+ofName(k), self, ofKeys, ofElems)
+		if len(fields) > 0 {
+			l.headFlatMethod(td.name+"."+asName(k), vt, asKeys, asElems)
 		}
 	}
 	b.WriteString("\n")

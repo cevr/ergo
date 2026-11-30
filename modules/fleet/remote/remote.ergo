@@ -1,0 +1,290 @@
+// Package remote is the remote call of the fleet (models/fleet,
+// CallDesign; wf10 FLEET-REMOTE-CALL): a call of an Api's operation on an
+// actor in another cell is the same typed call as a local one, with two
+// failures more in its row. `ergo gen fleet DIR.OPTYPE` writes, over the
+// Api's hub, the client of the package `<pkg>fleet`: `Local(provider)` and
+// `Remote(link, cell)` are one Client, and each operation is one function
+// of it, whose row is the operation's row and exactly PeerUnreachable and
+// OutcomeUnknown. A caller that ignores them does not check.
+//
+// The rules the model proves, as the code keeps them:
+//   - A request is consumed by its send. Call is a resource and Send takes
+//     it, so a second send of one call does not check (resources R20).
+//     The transport never sends a call twice on its own: a retry is the
+//     caller's typed decision, a new call after it matched one of the two
+//     failures.
+//   - PeerUnreachable is a call that was provably not delivered: nothing
+//     accepted the connection, no node owns the cell, the owner answered
+//     that it does not hold the cell, or it could not read the call. So
+//     the operation did not run, and a retry is safe.
+//   - OutcomeUnknown is a call that was sent and not answered: the
+//     connection broke after the send (the owner died between the send
+//     and its reply), or the answer is no answer of this call. The
+//     operation may have run.
+//
+// Link is the wire. It has an unexported operation, so only this package
+// provides it: Loopback (in memory, the provider of the laws) and HTTP
+// (to a cell's owner through the fleet's bucket: the record names the
+// owner, route.Publish its address).
+
+import github.com/cevr/ergo/modules/fleet/bucket
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/route
+import github.com/cevr/ergo/modules/objstore/objstore
+import hex
+import http
+import option
+import os
+import strings
+import sync
+
+// PeerUnreachable is a call its cell's owner provably did not get, so its
+// operation did not run.
+type PeerUnreachable { Cell string, Reason string }
+
+// OutcomeUnknown is a call that was sent and not answered: its operation
+// may have run.
+type OutcomeUnknown { Cell string, Reason string }
+
+// Call is one call on its way to the owner of its cell: the cell and the
+// request's text. It is a resource: Send consumes it, so a caller that
+// sent it cannot send it again.
+type Call { cell owner.Cell, text string } implements Closer
+
+func Close(_ Call) {}
+
+// Prepare is the call of text to the actor of cell.
+func Prepare(cell owner.Cell, text string) Call { Call{cell: cell, text: text} }
+
+// Carried is what a link did with a call: Answered, the owner's answer;
+// NotSent, provably not delivered; Lost, sent and not answered.
+type Carried = Answered{Text string} | NotSent{Reason string} | Lost{Reason string}
+
+// Link carries a call's text to the owner of its cell and its answer back.
+// It has an unexported operation, so only this package provides it, and a
+// call reaches the wire only through Send, which consumes it.
+//
+// What Send needs of a provider, its law: a carry delivers its text at
+// most once (a retry inside a carry would run an operation the caller
+// called once, twice), and the answer is the one for this carry. The law
+// runs under the contexts of tests.ergo: Loopback, whose handler answers
+// each delivery with the count of deliveries, under each Fault; and HTTP
+// over a bucket in which no node owns the cell.
+type Link {
+	carry(cell owner.Cell, text string) Carried,
+	sealed(),
+
+	// CarriesOnce: a carry that is answered ran the handler once, and its
+	// answer is this carry's; one that was not sent, or was lost, is so
+	// again.
+	law CarriesOnce(text string) { carriesOnce(text) },
+}
+
+func carriesOnce(text string) bool needs Link {
+	match Link.carry("c", text) {
+	case Answered as a:
+		a.Text == "1 "+text && Link.carry("c", text) == Answered{Text: "2 " + text}
+	case NotSent:
+		match Link.carry("c", text) {
+		case NotSent:
+			true
+		case Answered, Lost:
+			false
+		}
+	case Lost:
+		match Link.carry("c", text) {
+		case Lost:
+			true
+		case Answered, NotSent:
+			false
+		}
+	}
+}
+
+// Send carries c over link and is its answer. It consumes c.
+func Send(c own Call, link Link) string fails PeerUnreachable | OutcomeUnknown {
+	let cell = c.cell
+	let text = c.text
+	c.Close()
+	match link.carry(cell, text) {
+	case Answered as a:
+		a.Text
+	case NotSent as n:
+		return PeerUnreachable{Cell: string(cell), Reason: n.Reason}
+	case Lost as l:
+		return OutcomeUnknown{Cell: string(cell), Reason: l.Reason}
+	}
+}
+
+// Fault is what Loopback does with a call: Delivered, its handler answers
+// it; Unreachable, nothing gets it; LostReply, the handler runs and its
+// answer is lost.
+type Fault = Delivered{} | Unreachable{} | LostReply{}
+
+// Loopback is Link in this process: handle answers every call, under the
+// fault.
+type Loopback { fault Fault, handle func(text string) string } implements Link
+
+// NewLoopback is the Link to handle under fault.
+func NewLoopback(fault Fault, handle own func(text string) string) Loopback { Loopback{fault: fault, handle: handle} }
+
+func sealed(_ Loopback) {}
+
+func carry(l Loopback, cell owner.Cell, text string) Carried {
+	match l.fault {
+	case Delivered:
+		Answered{Text: l.handle(text)}
+	case Unreachable:
+		NotSent{Reason: "loopback: " + string(cell) + " is unreachable"}
+	case LostReply:
+		let _ = l.handle(text)
+		Lost{Reason: "loopback: the answer of " + string(cell) + " was lost"}
+	}
+}
+
+// HTTP is Link over HTTP: the owner of a cell is the node its record in
+// the bucket names, and its address is the one it published
+// (route.Publish). A call is a POST /call to it. The address of each
+// cell's owner is kept until a call to it is not sent; then the record is
+// read again.
+type HTTP { net http.Remote, store objstore.Store, routes sync.Ref[Map[owner.Cell, string]] } implements Link
+
+let limits = http.Limits{MaxBodyBytes: 1048576, MaxHeaderBytes: 16384, IdleTimeout: 5s, ReadHeaderTimeout: 10s, ReadBodyTimeout: 30s}
+
+// NewHTTP is Link over HTTP, the owners' records and addresses in store.
+func NewHTTP(store objstore.Store) HTTP fails http.InvalidClient | http.InvalidLimits needs os.Ambient {
+	HTTP{net: try http.NewNet(http.AnyOrigin, limits, http.NoRedirects), store: store, routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})}
+}
+
+func sealed(_ HTTP) {}
+
+// carry posts the call to the cached address of cell's owner; a call that
+// was not sent there reads the record again, as the owner may have moved,
+// and posts it to the address found.
+func carry(p HTTP, cell owner.Cell, text string) Carried {
+	let body = hex.Encode(string(cell)) + " " + text
+	match p.routes.Get().Get(cell) {
+	case option.Some{addr}:
+		match post(p, addr, body) {
+		case Answered as a:
+			return a
+		case Lost as l:
+			return l
+		case NotSent:
+			p.routes.Update(func(m Map[owner.Cell, string]) Map[owner.Cell, string] { m.Delete(cell) })
+		}
+	case option.None:
+	}
+	let addr = resolve(p, cell) catch {
+	case NotSent as n:
+		return n
+	}
+	let c = post(p, addr, body)
+	match c {
+	case Answered:
+		p.routes.Update(func(m Map[owner.Cell, string]) Map[owner.Cell, string] { m.Put(cell, addr) })
+	case NotSent, Lost:
+	}
+	c
+}
+
+// resolve is the published address of the node the record of cell names.
+func resolve(p HTTP, cell owner.Cell) string fails NotSent {
+	let stamped = with context { owner.Ownership: bucket.New(p.store) } {
+		owner.Ownership.Record(cell) catch {
+		case objstore.Unavailable as u:
+			return NotSent{Reason: "the bucket is unavailable: " + u.Reason}
+		}
+	}
+	match stamped {
+	case owner.Absent:
+		NotSent{Reason: "no node owns " + string(cell)}
+	case owner.Present as x:
+		route.Address(p.store, x.Record.Owner) catch {
+		case objstore.NotFound, objstore.Unavailable:
+			return NotSent{Reason: "\(x.Record.Owner) published no address"}
+		}
+	}
+}
+
+// post sends body to addr. A connection nothing accepted is NotSent; a
+// break after the request started, a status other than 200 or an answer
+// it cannot read is Lost, since the owner may have run the call.
+func post(p HTTP, addr string, body string) Carried {
+	let r = http.URLRequest{URL: "http://" + addr + "/call", Method: "POST", Header: []http.Field{}, Credentials: []http.Credential{}, Body: body}
+	let resp = p.net.SendURL(r) catch {
+	case http.RequestFailed as f:
+		match f.Cause {
+		case http.Refused as x:
+			return NotSent{Reason: "refused: " + x.Reason}
+		case http.Transport as x:
+			return Lost{Reason: "the connection broke: " + x.Reason}
+		case http.TooLarge:
+			return Lost{Reason: "the answer is too large"}
+		case http.Malformed as x:
+			return Lost{Reason: "the answer is malformed: " + x.Reason}
+		}
+	case http.OriginRefused, http.Denied, http.RedirectLimit:
+		return NotSent{Reason: "the client's policy refused " + addr}
+	}
+	if resp.Status != 200 {
+		return Lost{Reason: "status \(resp.Status)"}
+	}
+	readReply(resp.Body)
+}
+
+// Incoming is a call as the owner reads it.
+type Incoming { Cell owner.Cell, Text string }
+
+// Malformed is a body that is no call, or a call's text that is no request
+// of the Api.
+type Malformed { Text string }
+
+// ReadCall is the call the body of a POST /call holds.
+func ReadCall(body string) Incoming fails Malformed {
+	let halves = match strings.Cut(body, " ") {
+	case option.Some{h}:
+		h
+	case option.None:
+		return Malformed{Text: body}
+	}
+	let name = hex.Decode(halves.Before) catch {
+	case hex.Malformed:
+		return Malformed{Text: body}
+	}
+	let cell = owner.ParseCell(name) catch {
+	case Unsatisfied:
+		return Malformed{Text: body}
+	}
+	Incoming{Cell: cell, Text: halves.After}
+}
+
+// Reply is the owner's answer to a call: Served, the generated Serve's
+// answer; NotHeld, as the node does not hold the cell; Unreadable, as the
+// call is no request of the Api. Neither of the last two ran it.
+type Reply = Served{Text string} | NotHeld{} | Unreadable{}
+
+// ReplyText is r as the body of the owner's response.
+func ReplyText(r Reply) string {
+	match r {
+	case Served as s:
+		"answered " + s.Text
+	case NotHeld:
+		"declined"
+	case Unreadable:
+		"unreadable"
+	}
+}
+
+func readReply(text string) Carried {
+	if strings.HasPrefix(text, "answered ") {
+		return Answered{Text: strings.TrimPrefix(text, "answered ")}
+	}
+	if text == "declined" {
+		return NotSent{Reason: "the owner does not hold the cell"}
+	}
+	if text == "unreadable" {
+		return NotSent{Reason: "the owner could not read the call"}
+	}
+	Lost{Reason: "no answer of a call: " + text}
+}

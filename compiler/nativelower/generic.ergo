@@ -1,0 +1,468 @@
+import compiler/ir
+import compiler/native
+import option
+import slices
+import strings
+
+// instanceRecords are the records of the generic struct instances the IR
+// file names (a local's, a field's or a signature's type such as
+// ergoFlat[int, Missing]): each the head's generic struct with its type
+// parameters replaced by the instance's arguments, named by the
+// instance's text as the IR spells it, and the instances their fields
+// name in turn. A generic struct's layout is its instance's: the native
+// route lays out and reads the instance as any record. So is a struct
+// type written in place (struct{F0 string; F1 int}, Go's spelling of a
+// tuple): a record named by its text, with its fields.
+func instanceRecords(head ir.Head, file ir.File) []native.RecordDecl {
+	let mut generics = Map[string, ir.HeadType]{}
+	for t in head.Types {
+		if t.Kind == "struct" && t.Params.Len() > 0 {
+			generics[t.Name] = t
+		}
+	}
+	let mut work = file.Strs
+	for f in head.Funcs {
+		work = work.Concat(f.Params).Concat(f.Results)
+	}
+	for t in head.Types {
+		for fd in t.Fields {
+			work = work.Append(fd.Type)
+		}
+	}
+	let mut seen = Map[string, bool]{}
+	let mut out = []native.RecordDecl{}
+	for work.Len() > 0 {
+		let s = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		for lit in structsIn(s) {
+			if seen.Get(lit) == (option.Some[bool]{Value: true}) {
+				continue
+			}
+			seen[lit] = true
+			let mut fields = []native.FieldDecl{}
+			for fd in structFields(lit) {
+				fields = fields.Append(fd)
+				work = work.Append(fd.Type)
+			}
+			out = out.Append(native.RecordDecl{Name: lit, PkgPath: "", Exported: false, Fields: fields})
+		}
+		for inst in instancesIn(generics, s) {
+			if seen.Get(inst) == (option.Some[bool]{Value: true}) {
+				continue
+			}
+			seen[inst] = true
+			let open = strings.Index(inst, "[")
+			let g = match generics.Get(inst[0:open]) {
+			case option.Some[ir.HeadType] as h:
+				h.Value
+			case option.None:
+				continue
+			}
+			let args = typeArgs(inst[open+1 : inst.Len()-1])
+			if args.Len() != g.Params.Len() {
+				continue
+			}
+			let mut names = []string{}
+			for p in g.Params {
+				let sp = strings.Index(p, " ")
+				names = names.Append(if sp > 0 { p[0:sp] } else { p })
+			}
+			let mut fields = []native.FieldDecl{}
+			for fd in g.Fields {
+				let ft = substituted(fd.Type, names, args)
+				fields = fields.Append(native.FieldDecl{Name: fd.Name, Type: ft, Exported: exportedName(fd.Name)})
+				work = work.Append(ft)
+			}
+			out = out.Append(native.RecordDecl{Name: inst, PkgPath: "", Exported: false, Fields: fields})
+		}
+	}
+	out
+}
+
+func identByte(c byte) bool {
+	c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_'
+}
+
+// instancesIn are the texts of the instances of generics that s names,
+// outermost first: NAME[ARGS] with NAME a whole identifier.
+func instancesIn(generics Map[string, ir.HeadType], s string) []string {
+	let mut out = []string{}
+	let mut i = 0
+	for i < s.Len() {
+		if !identByte(s[i]) || i > 0 && (identByte(s[i-1]) || s[i-1] == '.' || s[i-1] == '/') {
+			i = i + 1
+			continue
+		}
+		let mut j = i
+		for j < s.Len() && identByte(s[j]) {
+			j = j + 1
+		}
+		if j < s.Len() && s[j] == '[' && generics.Get(s[i:j]) != option.None {
+			let mut depth = 0
+			let mut k = j
+			for k < s.Len() {
+				if s[k] == '[' {
+					depth = depth + 1
+				} else if s[k] == ']' {
+					depth = depth - 1
+					if depth == 0 {
+						break
+					}
+				}
+				k = k + 1
+			}
+			if k < s.Len() {
+				out = out.Append(s[i : k+1])
+				for inner in instancesIn(generics, s[j+1:k]) {
+					out = out.Append(inner)
+				}
+				i = k + 1
+				continue
+			}
+		}
+		i = j
+	}
+	out
+}
+
+// typeArgs are the type arguments of an instance's bracket text, split
+// at its top-level commas.
+func typeArgs(s string) []string {
+	let mut out = []string{}
+	let mut depth = 0
+	let mut from = 0
+	for i in 0..s.Len() {
+		let c = s[i]
+		if c == '[' || c == '(' || c == '{' {
+			depth = depth + 1
+		} else if c == ']' || c == ')' || c == '}' {
+			depth = depth - 1
+		} else if c == ',' && depth == 0 {
+			out = out.Append(strings.TrimSpace(s[from:i]))
+			from = i + 1
+		}
+	}
+	out.Append(strings.TrimSpace(s[from:s.Len()]))
+}
+
+// substituted is the type text t with each whole identifier that names a
+// type parameter (names) replaced by its argument (args).
+func substituted(t string, names []string, args []string) string {
+	let mut b = strings.NewBuilder()
+	let mut i = 0
+	for i < t.Len() {
+		if !identByte(t[i]) {
+			b.WriteByte(t[i])
+			i = i + 1
+			continue
+		}
+		let mut j = i
+		for j < t.Len() && identByte(t[j]) {
+			j = j + 1
+		}
+		let word = t[i:j]
+		let qualified = i > 0 && (t[i-1] == '.' || t[i-1] == '/') || j < t.Len() && t[j] == '.'
+		let mut put = word
+		if !qualified {
+			for k, n in names {
+				if n == word {
+					put = args[k]
+				}
+			}
+		}
+		b.WriteString(put)
+		i = j
+	}
+	b.String()
+}
+
+// structsIn are the texts of the struct types written in place that s
+// names, outermost first: struct{...} with its braces balanced.
+func structsIn(s string) []string {
+	let mut out = []string{}
+	let mut from = 0
+	for {
+		let at = strings.Index(s[from:s.Len()], "struct{")
+		if at < 0 {
+			break
+		}
+		let i = from + at
+		if i > 0 && identByte(s[i-1]) {
+			from = i + 7
+			continue
+		}
+		let mut depth = 0
+		let mut k = i + 6
+		for k < s.Len() {
+			if s[k] == '{' {
+				depth = depth + 1
+			} else if s[k] == '}' {
+				depth = depth - 1
+				if depth == 0 {
+					break
+				}
+			}
+			k = k + 1
+		}
+		if k >= s.Len() {
+			break
+		}
+		out = out.Append(s[i : k+1])
+		for inner in structsIn(s[i+7 : k]) {
+			out = out.Append(inner)
+		}
+		from = k + 1
+	}
+	out
+}
+
+// structFields are the fields of the struct type text lit, "NAME TYPE"
+// separated by "; " at its top level.
+func structFields(lit string) []native.FieldDecl {
+	let body = lit[7 : lit.Len()-1]
+	let mut out = []native.FieldDecl{}
+	let mut depth = 0
+	let mut from = 0
+	for i in 0..body.Len()+1 {
+		let end = i == body.Len()
+		if !end {
+			let c = body[i]
+			if c == '[' || c == '(' || c == '{' {
+				depth = depth + 1
+			} else if c == ']' || c == ')' || c == '}' {
+				depth = depth - 1
+			}
+			if c != ';' || depth != 0 {
+				continue
+			}
+		}
+		let part = strings.TrimSpace(body[from:i])
+		from = i + 1
+		let sp = strings.Index(part, " ")
+		if sp > 0 {
+			let name = part[0:sp]
+			out = out.Append(native.FieldDecl{Name: name, Type: strings.TrimSpace(part[sp+1 : part.Len()]), Exported: exportedName(name)})
+		}
+	}
+	out
+}
+
+// instanceMethods are file and head with the methods of each generic
+// struct instance file names (option__Option[int].of0, of a body the head
+// gives as option__Option.of0 on a receiver option__Option[T]): the
+// generic method's IR with each type text (a row's t, a local's and a
+// formal's type) its type parameters replaced by the instance's
+// arguments, named by the instance's text, and its signature so
+// replaced. Go instantiates a generic method per instance; so does the
+// native route, as it lays out each instance's record. The generic
+// methods themselves are left out: no call names them. An instance whose
+// arguments name a type parameter (option__Some[T], spelled inside a
+// generic body) is no instance a run makes and is not made.
+func instanceMethods(head ir.Head, file ir.File) (ir.File, []ir.HeadFunc) {
+	let generics = genericStructs(head)
+	if generics.Len() == 0 {
+		return (file, []ir.HeadFunc{})
+	}
+	let mut tparams = Map[string, bool]{}
+	for _, g in generics {
+		for n in paramNames(g) {
+			tparams[n] = true
+		}
+	}
+	let mut sigOf = Map[string, ir.HeadFunc]{}
+	for f in head.Funcs {
+		if f.Recv != "" {
+			sigOf[f.Name] = f
+		}
+	}
+	// The generic methods by their generic's name.
+	let mut methods = Map[string, []int]{}
+	let mut out = file
+	out.Funcs = []ir.Func{}
+	for i, f in file.Funcs {
+		let g = match sigOf.Get(file.Strs[int(f.Name)]) {
+		case option.Some[ir.HeadFunc] as s:
+			recvGeneric(s.Value.Recv)
+		case option.None:
+			""
+		}
+		if g != "" && generics.Get(g) != option.None {
+			methods[g] = match methods.Get(g) {
+			case option.Some as xs:
+				xs.Value.Append(i)
+			case option.None:
+				[]int{i}
+			}
+		} else {
+			out.Funcs = out.Funcs.Append(f)
+		}
+	}
+	if methods.Len() == 0 {
+		return (file, []ir.HeadFunc{})
+	}
+	let mut index = Map[string, uint32]{}
+	for i, s in file.Strs {
+		if index.Get(s) == option.None {
+			index[s] = uint32(i)
+		}
+	}
+	let mut sigs = []ir.HeadFunc{}
+	let mut seen = Map[string, bool]{}
+	let mut at = 0
+	for at < out.Strs.Len() {
+		let s = out.Strs[at]
+		at = at + 1
+		for inst in instancesIn(generics, s) {
+			if seen.Get(inst) != option.None {
+				continue
+			}
+			seen[inst] = true
+			let open = strings.Index(inst, "[")
+			let gname = inst[0:open]
+			let ms = match methods.Get(gname) {
+			case option.Some as xs:
+				xs.Value
+			case option.None:
+				continue
+			}
+			let args = typeArgs(inst[open+1 : inst.Len()-1])
+			let names = match generics.Get(gname) {
+			case option.Some[ir.HeadType] as g:
+				paramNames(g.Value)
+			case option.None:
+				continue
+			}
+			if args.Len() != names.Len() || namesAny(args, tparams) {
+				continue
+			}
+			for i in ms {
+				let f = file.Funcs[i]
+				let gsig = match sigOf.Get(file.Strs[int(f.Name)]) {
+				case option.Some[ir.HeadFunc] as g:
+					g.Value
+				case option.None:
+					continue
+				}
+				let sub = func(t string) string { substituted(t, names, args) }
+				let name = instanceName(gsig.Name, gname, inst)
+				let nameAt = intern(&out, &index, name)
+				let mut formals = []ir.Local{}
+				for l in f.Formals {
+					formals = formals.Append(ir.Local{Name: l.Name, Type: intern(&out, &index, sub(file.Strs[int(l.Type)])), Pos: l.Pos})
+				}
+				let mut locals = []ir.Local{}
+				for l in f.Locals {
+					locals = locals.Append(ir.Local{Name: l.Name, Type: intern(&out, &index, sub(file.Strs[int(l.Type)])), Pos: l.Pos})
+				}
+				let b = f.Body
+				let mut a = slices.Clone(b.A)
+				let mut bb = slices.Clone(b.B)
+				let mut extra = slices.Clone(b.Extra)
+				for r in 0..b.Kind.Len() {
+					let k = ir.KindOf(b.Kind[r])
+					if k.Class != ir.TExpr {
+						continue
+					}
+					for j in 0..k.Slots.Len() {
+						if k.Slots[j] != uint8(3) {
+							continue
+						}
+						if j == 0 {
+							a[r] = intern(&out, &index, sub(file.Strs[int(b.A[r])]))
+						} else if k.Slots.Len() <= 2 {
+							bb[r] = intern(&out, &index, sub(file.Strs[int(b.B[r])]))
+						} else {
+							let e = int(b.B[r]) + j - 1
+							extra[e] = intern(&out, &index, sub(file.Strs[int(b.Extra[e])]))
+						}
+					}
+				}
+				out.Funcs = out.Funcs.Append(ir.Func{Name: nameAt, Pos: f.Pos, End: f.End, Formals: formals, Locals: locals, Body: ir.Body{Kind: b.Kind, A: a, B: bb, File: b.File, Line: b.Line, Col: b.Col, Extra: extra, Roots: b.Roots}})
+				let mut ps = []string{}
+				for p in gsig.Params {
+					ps = ps.Append(sub(p))
+				}
+				let mut rs = []string{}
+				for r in gsig.Results {
+					rs = rs.Append(sub(r))
+				}
+				sigs = sigs.Append(ir.HeadFunc{Name: name, Recv: sub(gsig.Recv), Params: ps, Results: rs})
+			}
+		}
+	}
+	(out, sigs)
+}
+
+// genericStructs are the head's generic struct types by name.
+func genericStructs(head ir.Head) Map[string, ir.HeadType] {
+	let mut generics = Map[string, ir.HeadType]{}
+	for t in head.Types {
+		if t.Kind == "struct" && t.Params.Len() > 0 {
+			generics[t.Name] = t
+		}
+	}
+	generics
+}
+
+// paramNames are a generic type's type parameter names ("T any" is T).
+func paramNames(g ir.HeadType) []string {
+	let mut names = []string{}
+	for p in g.Params {
+		let sp = strings.Index(p, " ")
+		names = names.Append(if sp > 0 { p[0:sp] } else { p })
+	}
+	names
+}
+
+// namesAny says whether a whole identifier of a text of ts is in names.
+func namesAny(ts []string, names Map[string, bool]) bool {
+	for t in ts {
+		let mut i = 0
+		for i < t.Len() {
+			if !identByte(t[i]) {
+				i = i + 1
+				continue
+			}
+			let mut j = i
+			for j < t.Len() && identByte(t[j]) {
+				j = j + 1
+			}
+			if names.Get(t[i:j]) != option.None {
+				return true
+			}
+			i = j
+		}
+	}
+	false
+}
+
+// recvGeneric is the generic type a receiver text names (option__Option
+// of option__Option[T] or *option__Option[T]), "" for one of no type
+// parameters.
+func recvGeneric(recv string) string {
+	let r = strings.TrimPrefix(recv, "*")
+	let open = strings.Index(r, "[")
+	if open > 0 { r[0:open] } else { "" }
+}
+
+// instanceName is the head name of generic method name (G.m or (*G).m)
+// on instance inst of g.
+func instanceName(name string, g string, inst string) string {
+	if strings.HasPrefix(name, "(*"+g+").") {
+		return "(*" + inst + ")." + name[g.Len()+3:name.Len()]
+	}
+	inst + name[g.Len():name.Len()]
+}
+
+// intern is the index of s in file's strings, appended when absent.
+func intern(file mut ir.File, index mut Map[string, uint32], s string) uint32 {
+	match (*index).Get(s) {
+	case option.Some[uint32] as i:
+		i.Value
+	case option.None:
+		let i = uint32((*file).Strs.Len())
+		(*file).Strs = (*file).Strs.Append(s)
+		(*index)[s] = i
+		i
+	}
+}

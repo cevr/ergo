@@ -1,0 +1,33 @@
+// Link's law on its two providers. On Loopback, under each Fault, a fresh
+// handler each case that answers a delivery with the count of its
+// deliveries. On HTTP, under overHTTP, over the test's loopback network
+// and a bucket in which no node owns the cell: every carry is NotSent and
+// delivers nothing. The delivery path at HTTP is the real-process case
+// remote-call of examples/fleet: two node processes and a kill between the
+// send and the reply.
+
+import fstest
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/objstore/memory
+import http
+import sync
+
+let delivered = context { Link: NewLoopback(Delivered, counting()) }
+
+let unreachable = context { Link: NewLoopback(Unreachable, counting()) }
+
+let lostReply = context { Link: NewLoopback(LostReply, counting()) }
+
+let overHTTP = context fails http.InvalidClient | http.InvalidLimits needs fstest.TestLoopback {
+	Link: HTTP{net: try http.NewTestNet(limits, http.NoRedirects), store: memory.New(), routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})},
+}
+
+// counting answers each text with the count of its deliveries so far,
+// this one included.
+func counting() func(text string) string {
+	let n = sync.NewRef[int](0)
+	func(text string) string {
+		n.Update(func(k int) int { k + 1 })
+		"\(n.Get()) " + text
+	}
+}

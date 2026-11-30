@@ -71,7 +71,9 @@ type builder struct {
 	// (FK7a) expand into patterns that copy a written name, one copy per
 	// combination, and the name is one site.
 	emitted map[[2]uint32]bool
-	n       Counts
+	// src is the current file's text.
+	src string
+	n   Counts
 	// funcNames counts the functions of each package by name, a type's
 	// name as two, to give a function of an overloaded name (196m), or of
 	// a type's name, its receiver type in its handle.
@@ -118,6 +120,7 @@ func Build(pkg *check.Package, files []File) (*Table, Counts) {
 			continue
 		}
 		b.file = uint16(fi)
+		b.src = f.Syntax.Src
 		for _, d := range f.Syntax.Decls {
 			if !Written(d) {
 				continue
@@ -156,6 +159,18 @@ func Written(d syntax.Decl) bool {
 		return d.Origin == nil
 	}
 	return true
+}
+
+// inText reports whether x is a name of the text src, at its offset: the
+// checker gives the names it makes (a harnessed test's Site field and
+// failure type at its keywords, a spilled assert operand) a position of
+// the source they stand for. A file with no text holds every name.
+func inText(src string, x *syntax.Ident) bool {
+	if src == "" {
+		return true
+	}
+	off := int(x.NamePos)
+	return off+len(x.Name) <= len(src) && src[off:off+len(x.Name)] == x.Name
 }
 
 // declare gives every top-level declaration its symbol before the walk,
@@ -233,8 +248,20 @@ func (b *builder) members(d *syntax.TypeDecl, owner string) {
 			b.owners[f.Origin()] = owner
 		}
 	case *check.Interface:
+		// An operation a member ..I includes is I's (opOf), whichever
+		// declaration the walk meets first (Store's ..Objects).
+		included := map[string]bool{}
+		for _, inc := range u.Includes() {
+			if ii, ok := inc.Underlying().(*check.Interface); ok {
+				for _, m := range ii.Methods {
+					included[m.Name] = true
+				}
+			}
+		}
 		for _, m := range u.Methods {
-			b.owners[m] = owner
+			if !included[m.Name] {
+				b.owners[m] = owner
+			}
 		}
 	case *check.Union:
 		for _, v := range u.Variants {
@@ -445,7 +472,20 @@ func (b *builder) selector(x *syntax.SelectorExpr) {
 	if c := b.calls[x]; c != nil {
 		switch {
 		case c.Op != nil:
-			if key, sym, ok := b.method(c.Op, b.info.Types[x.X]); ok {
+			// Through a type that includes the operation (..Store), the
+			// call names the declaring type's, as its def does (opOf);
+			// through a type parameter, its constraint's (S S3).
+			recv := deref(b.info.Types[x.X])
+			if tp, ok := recv.(*check.TypeParam); ok {
+				recv = tp.Constraint
+			}
+			call := b.method
+			if n := named(recv); n != nil {
+				if _, ok := n.Underlying().(*check.Interface); ok {
+					call = func(m *check.Method, _ check.Type) (any, Symbol, bool) { return b.opOf(m, n) }
+				}
+			}
+			if key, sym, ok := call(c.Op, recv); ok {
 				b.tgts[x.Sel] = target{key, sym}
 			}
 			return
@@ -521,6 +561,9 @@ func (b *builder) emit(id, off uint32, k SiteKind, flag uint8) {
 func (b *builder) ident(x *syntax.Ident) {
 	if b.emitted[[2]uint32{uint32(b.file), uint32(x.NamePos)}] {
 		return // a copy of a written name (emitted)
+	}
+	if !inText(b.src, x) {
+		return // a name the checker made (a harnessed test's rewrite, P1b)
 	}
 	m := b.marks[x]
 	if tg, ok := b.tgts[x]; ok {
@@ -734,12 +777,31 @@ func (b *builder) funcSymbol(f *check.Func) (any, Symbol, bool) {
 	}
 	h := f.Pkg.Path + "."
 	if names[f.Name] > 1 && f.Sig != nil && len(f.Sig.Params) > 0 {
-		if n := named(f.Sig.Params[0].Type); n != nil && n.Obj != nil {
-			h += n.Obj.Name + "."
+		if r := receiverLabel(f.Sig.Params[0].Type); r != "" {
+			h += r + "."
 		}
 	}
 	h += f.Name
 	return h, Symbol{Handle: h, Kind: Func, Name: f.Name, Exported: exported(f.Name)}, true
+}
+
+// receiverLabel names the receiver type t of an overloaded function in
+// its handle: a defined type's name, else its constructor's (core's Len
+// of a slice, a string and a Map are core.Slice.Len, core.string.Len and
+// core.Map.Len); "" for a type with no such name.
+func receiverLabel(t check.Type) string {
+	if n := named(t); n != nil && n.Obj != nil {
+		return n.Obj.Name
+	}
+	switch u := t.(type) {
+	case *check.Slice:
+		return "Slice"
+	case *check.Map:
+		return "Map"
+	case *check.Basic:
+		return u.Name
+	}
+	return ""
 }
 
 // method is the operation m of the operation type t.
@@ -792,7 +854,7 @@ func (b *builder) member(t check.Type, name string) (any, Symbol, bool) {
 	if i, ok := n.Underlying().(*check.Interface); ok {
 		for _, m := range i.Methods {
 			if m.Name == name {
-				return b.method(m, n)
+				return b.opOf(m, n)
 			}
 		}
 	}
