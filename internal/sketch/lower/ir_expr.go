@@ -385,6 +385,14 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 			}
 			return b.funcName(inst.Func, b.l.info.Types[x], x, p, inst) // ir_fnname.go
 		}
+		// A generic record with no fields named at its type arguments,
+		// cmp.Natural[int], is its value, as the bare name of one is.
+		if tn := typeNameOf(b.l.info, x.X); tn != nil {
+			if e := b.bareRecord(tn, t, x, p); e != nil { // ir_union.go
+				return e
+			}
+			irNo("index form")
+		}
 		if len(x.Indices) != 1 {
 			irNo("index form")
 		}

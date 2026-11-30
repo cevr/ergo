@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"ergo.local/prototype/internal/sketch/graphrows"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -110,9 +109,9 @@ func tangleFindings(g *programGraph, units []Unit, max int) ([]tangleFinding, er
 		}
 		var msg string
 		if t.CrossFile {
-			msg = fmt.Sprintf("%d declarations in %s are mutually dependent across %d files: %s", len(t.Members), t.Package, len(t.Files), strings.Join(t.Path, " -> "))
+			msg = fmt.Sprintf("%d declarations in %s are mutually dependent across %d files: %s", len(t.Members), t.Package, len(t.Files), listed(t.Path, " -> "))
 		} else {
-			msg = fmt.Sprintf("%d declarations in %s are mutually dependent (configured tangle max: %d): %s", len(t.Members), t.Package, max, strings.Join(t.Path, " -> "))
+			msg = fmt.Sprintf("%d declarations in %s are mutually dependent (configured tangle max: %d): %s", len(t.Members), t.Package, max, listed(t.Path, " -> "))
 		}
 		out = append(out, tangleFinding{file: at.File, off: syntax.Pos(at.Off), message: msg, related: related})
 	}

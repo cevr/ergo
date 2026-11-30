@@ -1,0 +1,21 @@
+old: serving epoch=1
+owner: plan-run: exit 0 {"plan":"p","status":{"_tag":"PlanRunWorking","handle":"job-plan-p"},"steps":["asked: plan by owner"]}
+old: work: plan p held before c round 1: hand-back
+owner: hold-release: exit 0 {"held":false,"who":"","why":"","sinceMs":0}
+old: cutover requested
+new: waiting for the handover
+old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
+old: handed over: committed epoch=2
+old: old write fenced: true
+old: exit 0
+new: adopted: atlas-handover epoch=1 terminals=0
+new: resumed from the image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
+new: serving epoch=2
+new: handover machine: phase=done h1=new h2=new h3=new commit=true old=false new=true wakes=1 cutovers=1
+new: work: plan p: plan ended: landed c, a, b; stuck d; waiting 
+owner: plan-status: exit 0 {"plan":"p","status":{"_tag":"PlanRunEnded","landed":["c","a","b"],"stuck":["d"],"waiting":[]},"steps":["asked: plan by owner","c round 1 started on the base at 7634643cc5","c round 1 handed back: ready, checks c-holds passed","c round 1 merged onto 7634643cc5 as 9716521626, touching src/c/f.txt","c land check c-holds: exit 0","batch at 9716521626 tier e2e: exit 0","c landed: the base is at 9716521626","a round 1 started on the base at 9716521626","a round 1 handed back: ready, checks a-ok passed","a round 1 merged onto 9716521626 as 309c188e36, touching src/a/f.txt","a land check a-ok: exit 0","batch at 309c188e36 tier e2e: exit 0","a landed: the base is at 309c188e36","b round 1 started on the base at 309c188e36","b round 1 handed back: ready, checks b-ok passed","b round 1 merged onto 309c188e36 as 4f7217e9c2, touching src/b/f.txt","b land check b-ok: exit 0","batch at 4f7217e9c2 tier e2e: exit 0","b landed: the base is at 4f7217e9c2","d round 1 started on the base at 4f7217e9c2","d round 1 handed back: check d-fails failed with exit 1","d round 2 started on the base at 4f7217e9c2","d round 2 handed back: check d-fails failed with exit 1","d stuck after 2 rounds","plan ended: landed c, a, b; stuck d; waiting "]}
+base: 4f7217e land b
+base: 309c188 land a
+base: 9716521 land c
+base: 7634643 base
+new: exit 143

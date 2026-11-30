@@ -64,9 +64,10 @@ func TestFSLockFileExcludes(t *testing.T) {
 // queued before it; the waiter takes the lock after one release, counted,
 // never timed, and the holder's new ask waits behind it. Then a waiter
 // that gives up holds nothing: no turn, no queue place, no descriptor,
-// counted. Mutants (runtime/v1 ledger): a release that hands the turn to
-// the newest waiter lets the re-asking holder barge (2 releases); a waiter
-// that gives up and keeps its queue place stays queued.
+// counted. Mutants (runtime/v1 ledger): fleet-route-filelock-newest-turn,
+// a release that hands the turn to the newest waiter, so the holder that
+// asks again barges (2 releases); fleet-route-filelock-gave-up-stays-queued,
+// a waiter that gives up and keeps its queue place.
 func TestFSLockFileTakesTurns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
 	hold, err := FSLockFile(path, 0)

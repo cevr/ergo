@@ -241,6 +241,11 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 	}
 	var collect, locals []string
 	for id, o := range info.Defs {
+		if reExport(o, root.Package) {
+			// A re-export binds the prelude's object, which bind
+			// declares in no package of the corpus.
+			continue
+		}
 		kind := ""
 		switch v := o.(type) {
 		case *check.Func:
@@ -279,6 +284,9 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 	}
 	defOf := map[check.Object]*syntax.Ident{}
 	for id, o := range info.Defs {
+		if reExport(o, root.Package) {
+			continue
+		}
 		if prev, ok := defOf[o]; !ok || id.Pos() < prev.Pos() {
 			defOf[o] = id
 		}
@@ -339,10 +347,20 @@ func importedUse(info *check.Info, x syntax.Expr, name string) (string, bool) {
 		return "", false
 	}
 	o := unexported(pn.Pkg.Scope, "names").MapIndex(reflect.ValueOf(name))
-	if !o.IsValid() || o.IsNil() {
+	if !o.IsValid() || o.IsNil() || reExport(o.Interface().(check.Object), pn.Pkg) {
 		return "", false
 	}
 	return fmt.Sprintf("import %s %s", pn.Pkg.Path, name), true
+}
+
+func reExport(o check.Object, pkg *check.Package) bool {
+	// A type re-export (`// ergo:alias`) names the prelude's object, and
+	// an XRef names only a declaration of the import (C0/plan.md §4): bind
+	// declares it nowhere (collect.ergo), so a use in pkg is outside and an
+	// importer's selector of it is no XRef. A function re-export has a
+	// body, which bind declares as pkg's.
+	tn, ok := o.(*check.TypeName)
+	return ok && tn.Pkg != nil && tn.Pkg != pkg
 }
 
 // canonical is the object a use names as bind sees it: a capability-row

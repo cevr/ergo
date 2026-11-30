@@ -39,11 +39,11 @@ const nopathSeeds = 8
 //     default run of test and check, as the module judgment requires
 //     (types.md, Laws), though no load of one package reports it.
 //
-// Mutants: nopath-default-folder, nopath-root-skips-work, nopath-root-vcs-
-// needs-own-mod, nopath-root-mod-before-vcs, nopath-ws-root-no-nested,
-// nopath-fmt-default-folder, nopath-fix-default-folder, nopath-build-
-// refuses-pattern, nopath-build-every-package, test-cacheable-skips-
-// module-judgment.
+// Mutants: nopath-default-folder, nopath-root-skips-work,
+// nopath-root-vcs-needs-own-mod, nopath-root-mod-before-vcs,
+// nopath-ws-root-no-nested, nopath-fmt-default-folder,
+// nopath-fix-default-folder, nopath-build-refuses-pattern,
+// nopath-build-every-package, test-cacheable-skips-module-judgment.
 func TestNoPathIsTheWorkspace(t *testing.T) {
 	seeds := []uint64{}
 	for s := range uint64(nopathSeeds) {

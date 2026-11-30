@@ -1,0 +1,179 @@
+// The frame scopes' ABI (compiler/nativert/scope.h, NB-5A r3): the records
+// and calls a lowered program uses for ergo.Scope, task.Go, Wait, Stop,
+// task.ExitOf, scope.OnExit, tasks.Transform and tasks.Race, with the rules
+// of the Go route (runtime/v1 task.go, runtime/rt), proved as a protocol in
+// models/scopes.
+//
+// Exits. Every lowered function that can fail, be interrupted or raise
+// returns a status word: ScopeOK; ScopeFailed, its typed failure in the
+// failure word its caller passed; or ScopeRaised, the cause (defects, an
+// interruption, or more than one reason) pending in the running task. A
+// caller that gets ScopeRaised returns ScopeRaised at once, except at a
+// boundary: the end of a frame scope (ergo_scope_end) takes the cause,
+// runs the releases and joins their causes; a task's block hands it to
+// the task's exit. This is the Go route's panic path as a return path
+// (runtime.md, Exit causes 7).
+//
+// Records. A lowered frame that owns a task or an exit action reserves a
+// Scope (ScopeSize bytes, ScopeAlign) in its own stack frame and opens it
+// at entry; every path out of the frame ends it, once. A Task is an opaque
+// pointer to a record in the first page of the task's fiber (FiberExtBytes
+// of it): a fork allocates no memory of its own, and a joined task's stack
+// slot goes back to its worker. A Cause is read only by a boundary that
+// keeps one (ergo_raised_take): a lowered catch sees only ScopeFailed.
+//
+// Reductions. No call counts a reduction: the lowered caller's prologue
+// and loop back-edges count them (sched.ergo). A call that parks keeps the
+// fiber's remaining quantum across the park. ScopeCalls says, per call,
+// whether it may park and whether it is an interruption point (I1).
+
+// ScopeOK is a frame's success.
+let ScopeOK = uint32(0)
+
+// ScopeFailed is a lone typed failure, in the failure word.
+let ScopeFailed = uint32(1)
+
+// ScopeRaised is a cause pending in the running task.
+let ScopeRaised = uint32(2)
+
+// The exits of task.ExitOf (its *kind when it returns ScopeOK).
+let ExitDone = uint32(1)
+let ExitFailed = uint32(2)
+let ExitDefected = uint32(3)
+let ExitStopped = uint32(4)
+
+// FiberExtBytes is the fiber record's area that holds the task record
+// (ERGO_FIBER_EXT_WORDS words).
+let FiberExtBytes = uint32(384)
+
+// ScopeSize is sizeof(ErgoScope), in the lowered frame.
+let ScopeSize = uint32(64)
+
+// ScopeAlign is _Alignof(ErgoScope).
+let ScopeAlign = uint32(8)
+
+// CauseSize is sizeof(ErgoCause): failures, interrupted, failure, first, last.
+let CauseSize = uint32(32)
+
+// CauseFailureOff is offsetof(ErgoCause, failure), the first typed failure.
+let CauseFailureOff = uint32(8)
+
+// CauseFirstOff is offsetof(ErgoCause, first), the defect list.
+let CauseFirstOff = uint32(16)
+
+// DefectSize is sizeof(ErgoDefect): next, reason, task.
+let DefectSize = uint32(24)
+
+// EntrySize is sizeof(ErgoEntry), one exit action of a scope's list.
+let EntrySize = uint32(40)
+
+// ScopeExitsOff is offsetof(ErgoScope, exits), the causes its releases
+// joined.
+let ScopeExitsOff = uint32(24)
+
+// ScopeEndedOff is offsetof(ErgoScope, ended): set by ergo_scope_end; a
+// fork onto an ended scope is refused (law R9).
+let ScopeEndedOff = uint32(60)
+
+// A call of the ABI: its C symbol and signature, whether it may park the
+// calling fiber, and whether it is an interruption point of the caller.
+type ScopeCall { Symbol string, Signature string, Parks bool, Interrupts bool }
+
+// ScopeCalls is the ABI's calls, in the order a frame uses them.
+func ScopeCalls() []ScopeCall {
+	[]ScopeCall{
+		ScopeCall{Symbol: "ergo_scope_open", Signature: "void(ErgoScope *s, bool plain)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_task_go", Signature: "ErgoTask *(ErgoScope *s, const char *span, uint32_t (*fn)(void *env, uint64_t *value, uint64_t *failure), void *env)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_scope_on_exit", Signature: "uint32_t(ErgoScope *s, uint32_t (*action)(void *env), void *env)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_task_wait", Signature: "uint32_t(ErgoTask *t, uint64_t *value, uint64_t *failure)", Parks: true, Interrupts: true},
+		ScopeCall{Symbol: "ergo_task_exit_of", Signature: "uint32_t(ErgoTask *t, uint32_t *kind, uint64_t *value, uint64_t *failure)", Parks: true, Interrupts: true},
+		ScopeCall{Symbol: "ergo_task_stop", Signature: "uint32_t(ErgoTask *t)", Parks: true, Interrupts: false},
+		ScopeCall{Symbol: "ergo_task_interrupt", Signature: "void(ErgoTask *t)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_tasks_all", Signature: "uint32_t(const char *span, uint32_t n, uint32_t limit, uint32_t (*fn)(void *env, uint32_t i, uint64_t *value, uint64_t *failure), void *env, uint64_t *values, uint64_t *failure)", Parks: true, Interrupts: true},
+		ScopeCall{Symbol: "ergo_tasks_race", Signature: "uint32_t(const char *span, uint32_t n, uint32_t (*fn)(void *env, uint32_t i, uint64_t *value, uint64_t *failure), void *env, uint64_t *value, uint64_t *failure)", Parks: true, Interrupts: true},
+		ScopeCall{Symbol: "ergo_check", Signature: "uint32_t(void)", Parks: false, Interrupts: true},
+		ScopeCall{Symbol: "ergo_defect", Signature: "uint32_t(const char *reason)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_mask", Signature: "void(void)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_unmask", Signature: "void(void)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_raised_take", Signature: "ErgoCause(void)", Parks: false, Interrupts: false},
+		ScopeCall{Symbol: "ergo_scope_end", Signature: "uint32_t(ErgoScope *s, uint32_t status, uint64_t *failure)", Parks: true, Interrupts: true},
+	}
+}
+
+// ScopeLayoutHolds checks the constants against the C11 layout of the
+// records scope.h declares (its _Static_asserts check the C side).
+law ScopeLayoutHolds() {
+	let cause = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "failures", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "interrupted", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "failure", Size: U64Size, Align: U64Align},
+		FieldSpec{Name: "first", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "last", Size: PtrSize, Align: PtrAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let scope = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "task", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "last", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "action", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "exits", Size: CauseSize, Align: PtrAlign},
+		FieldSpec{Name: "n", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "ended", Size: BoolSize, Align: BoolAlign},
+		FieldSpec{Name: "plain", Size: BoolSize, Align: BoolAlign},
+		FieldSpec{Name: "in_action", Size: BoolSize, Align: BoolAlign},
+		FieldSpec{Name: "_pad", Size: BoolSize, Align: BoolAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let defect = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "next", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "reason", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "task", Size: U64Size, Align: U64Align},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+	let entry = ComputeStructLayout([]FieldSpec{
+		FieldSpec{Name: "prev", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "next", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "kind", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "_pad", Size: U32Size, Align: U32Align},
+		FieldSpec{Name: "action", Size: PtrSize, Align: PtrAlign},
+		FieldSpec{Name: "env", Size: PtrSize, Align: PtrAlign},
+	}) catch {
+	case InvalidLayout:
+		return false
+	}
+		cause.Size == CauseSize && cause.FieldOffsets[2] == CauseFailureOff && cause.FieldOffsets[3] == CauseFirstOff &&
+		scope.Size == ScopeSize && scope.Align == ScopeAlign && scope.FieldOffsets[3] == ScopeExitsOff && scope.FieldOffsets[5] == ScopeEndedOff &&
+		defect.Size == DefectSize && entry.Size == EntrySize
+}
+
+// ScopeStatusesAreDistinct: a status word names one exit, and an
+// ExitOf kind one exit, so no caller mistakes one for another.
+law ScopeStatusesAreDistinct() {
+		ScopeOK != ScopeFailed && ScopeFailed != ScopeRaised && ScopeOK != ScopeRaised &&
+		ExitDone != ExitFailed && ExitFailed != ExitDefected && ExitDefected != ExitStopped && ExitDone != ExitStopped && ExitDone != ExitDefected && ExitFailed != ExitStopped &&
+		ExitDone != uint32(0)
+}
+
+// ScopeCallsAreNamedOnce: one row per symbol, and every call that may
+// park on a task's behalf for another task's end is an interruption
+// point unless it is a release (ergo_task_stop drains uninterruptibly).
+law ScopeCallsAreNamedOnce() {
+	let cs = ScopeCalls()
+	let mut ok = true
+	for i, a in cs {
+		for j, b in cs {
+			if i != j && a.Symbol == b.Symbol {
+				ok = false
+			}
+		}
+		if a.Parks && !a.Interrupts && a.Symbol != "ergo_task_stop" {
+			ok = false
+		}
+	}
+	ok
+}
