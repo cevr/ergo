@@ -456,6 +456,7 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	}
 	CheckOneFieldKey(inp, w, RuleSeverity(conf, "one-field-key"), &raw)
 	CheckRedundantTypeArgs(inp, w, RuleSeverity(conf, "redundant-type-args"), &raw)
+	CheckWorthlessTests(inp, w, RuleSeverity(conf, "worthless-test"), &raw)
 	let rows = RuleSeverity(conf, "table-rows")
 	let subsumed = RuleSeverity(conf, "subsumed-law")
 	let kills = RuleSeverity(conf, "duplicate-kill-set")
