@@ -8,11 +8,23 @@
 
 #include "sched.h"
 
+/* GCC names the sanitizers by macro; clang (macOS's cc) by __has_feature,
+   and some clang releases define no __SANITIZE_THREAD__: without this the
+   macOS TSan build told TSan of no fiber switch, so every fiber ran on its
+   worker's TSan state and that shadow stack overflowed (NB-5A r6). */
 #if defined(__SANITIZE_ADDRESS__)
 #define ERGO_ASAN 1
 #endif
 #if defined(__SANITIZE_THREAD__)
 #define ERGO_TSAN 1
+#endif
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) && !defined(ERGO_ASAN)
+#define ERGO_ASAN 1
+#endif
+#if __has_feature(thread_sanitizer) && !defined(ERGO_TSAN)
+#define ERGO_TSAN 1
+#endif
 #endif
 
 typedef struct ErgoSched ErgoSched;
