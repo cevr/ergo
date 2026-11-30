@@ -11,4 +11,8 @@ func Bare(p Pair) int { 0 }
 // ergo:was.
 func Retired(s spec.OldSpec) spec.Spec { spec.OldKeep(s) }
 
+// Unknown names members spec does not declare, in a type and a value
+// position (gobinding.go unknownMember).
+func Unknown(n spec.Nope) int { spec.Absent(n) }
+
 func main() {}

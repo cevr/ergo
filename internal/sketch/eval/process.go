@@ -362,7 +362,7 @@ func registerProcess(t nativeTables) {
 			return false, nil
 		})
 	}
-	t.reads["io.hostReadAll"] = ""
+	t.reads["io.hostReadAll"] = "*record"
 	hostNative(t, "io.hostReadAll", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		rest := h.stdin[h.read:]
 		h.read = len(h.stdin)
@@ -379,7 +379,7 @@ func registerProcess(t nativeTables) {
 	hostNative(t, "os.hostArgs", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return stringSlice(h.args), nil
 	})
-	t.reads["os.hostGetwd"] = ""
+	t.reads["os.hostGetwd"] = "*record"
 	hostNative(t, "os.hostGetwd", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return h.cwd, nil
 	})
@@ -392,7 +392,7 @@ func registerProcess(t nativeTables) {
 	hostNative(t, "os.hostGetenv", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return h.env[args[0].(string)], nil
 	})
-	t.reads["os.hostEnviron"] = ""
+	t.reads["os.hostEnviron"] = "*record"
 	hostNative(t, "os.hostEnviron", func(_ *interp, h *host, _ *frame, _ syntax.Node, _ *check.Func, _ []Value) (Value, *abrupt) {
 		env := newMap()
 		for name, value := range h.env {
@@ -446,9 +446,9 @@ func registerProcess(t nativeTables) {
 		}
 		return nil
 	}
-	t.reads["fs.hostReadFile"] = "string"
+	t.reads["fs.hostReadFile"] = "*record string"
 	hostNative(t, "fs.hostReadFile", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		given := args[0].(string)
+		given := args[1].(string)
 		_, f, kind, reason := h.resolve(given)
 		switch {
 		case kind != "":
@@ -461,9 +461,9 @@ func registerProcess(t nativeTables) {
 		}
 		return f.data, nil
 	})
-	t.reads["fs.hostReadDir"] = "string"
+	t.reads["fs.hostReadDir"] = "*record string"
 	hostNative(t, "fs.hostReadDir", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		given := args[0].(string)
+		given := args[1].(string)
 		p, f, kind, reason := h.resolve(given)
 		switch {
 		case kind != "":
@@ -473,9 +473,9 @@ func registerProcess(t nativeTables) {
 		}
 		return stringSlice(h.children(p)), nil
 	})
-	t.reads["fs.hostStat"] = "string"
+	t.reads["fs.hostStat"] = "*record string"
 	hostNative(t, "fs.hostStat", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
-		given := args[0].(string)
+		given := args[1].(string)
 		_, f, kind, reason := h.resolve(given)
 		if kind != "" {
 			return nil, fail(fn, fr, at, kind, given, reason)
