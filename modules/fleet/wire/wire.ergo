@@ -230,9 +230,17 @@ func name(r mut input, i int) string {
 
 func wrong(r mut input, want string) WireWrongKind { WireWrongKind{Path: Path(r), Want: want} }
 
-// Path is where the read is: "byte N", or "past the input" once a read
-// broke.
-func Path(r mut input) string { if r.broken { "past the input" } else { "byte \(r.at)" } }
+// Path is where the read is: "past the input" once a read broke, "the
+// end" at the input's end, else "byte N".
+func Path(r mut input) string {
+	if r.broken {
+		return "past the input"
+	}
+	if r.at == r.s.Len() {
+		return "the end"
+	}
+	"byte \(r.at)"
+}
 
 func TakeNull(r mut input) bool {
 	if code(r) == 0 {
@@ -458,7 +466,7 @@ func Decode[T wire](names Names, s string) T fails Malformed needs wired[T] {
 	case _:
 		return Malformed{Reason: "no value of its type at \(r.Path())"}
 	}
-	if r.Path() != "byte \(s.Len())" {
+	if r.Path() != "the end" {
 		return Malformed{Reason: "cut short, or bytes after its value, at \(r.Path())"}
 	}
 	v

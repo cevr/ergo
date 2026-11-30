@@ -118,11 +118,11 @@ The fleet client is 0.84× of Go on its own wire, so the extra cost is in the tr
 
 | Per remote call | Instructions | Over net/rpc | Bytes |
 | --- | ---: | ---: | ---: |
-| Go `net/rpc`, one caller | 40,418 | 1.00× | 57 |
-| the fleet client over framed TCP, one caller | 34,510 | 0.85× | 40 |
-| Go `net/rpc`, 64 callers | 33,331 | 1.00× | 57 |
-| the fleet client over framed TCP, 64 callers | 25,740 | 0.77× | 39 |
-| the fleet client over HTTP, one caller | 119,913 | 2.97× | 250 |
+| Go `net/rpc`, one caller | 39,968 | 1.00× | 57 |
+| the fleet client over framed TCP, one caller | 36,641 | 0.92× | 40 |
+| Go `net/rpc`, 64 callers | 33,489 | 1.00× | 57 |
+| the fleet client over framed TCP, 64 callers | 25,381 | 0.76× | 39 |
+| the fleet client over HTTP, one caller | 120,930 | 3.03× | 250 |
 
 At r1 the framed link cost 37,245 with JSON and 110 bytes, and the owner ran a connection's calls in order. A call's frame and its reply's are now 19 bytes each, header included (net/rpc: 27 and 27, after a type preamble of 155): one version byte, then each tag and key of the operation type as one byte from a table the generator writes (`wireNames`), and small integers as one byte. With 64 callers, the client's writer puts every frame queued when it runs into one write, so a call costs fewer system calls. The owner's reply writes are still one per call. Two builds whose payload versions differ cannot call each other: the owner answers the call unreadable and runs nothing. Rolling upgrades with additive fields are FLEET-WIRE-COMPAT.
 

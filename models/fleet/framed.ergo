@@ -1,3 +1,5 @@
+import slices
+
 // The framed link (wf10 FLEET-REMOTE-FRAMED): the caller's remote calls
 // to one peer share one connection, multiplexed by request id. A carry
 // registers its id in the connection's table of calls in flight, writes
@@ -71,17 +73,17 @@ func muxStart() MuxWorld {
 }
 
 func muxEnd(w MuxWorld, i int, out int) MuxWorld {
-	MuxWorld{..w, Ends: setInt(w.Ends, i, w.Ends[i]+1), Out: setInt(w.Out, i, out)}
+	MuxWorld{..w, Ends: slices.With(w.Ends, i, w.Ends[i]+1), Out: slices.With(w.Out, i, out)}
 }
 
-func muxPhase(w MuxWorld, i int, p int) MuxWorld { MuxWorld{..w, Phase: setInt(w.Phase, i, p)} }
+func muxPhase(w MuxWorld, i int, p int) MuxWorld { MuxWorld{..w, Phase: slices.With(w.Phase, i, p)} }
 
 // takeAll ends every call in the table Lost and empties it.
 func takeAll(w MuxWorld) MuxWorld {
 	let mut out = MuxWorld{..w, Taken: true}
 	for i in 0..2 {
 		if out.InTable[i] == 1 {
-			out = MuxWorld{..muxEnd(out, i, LostOut), InTable: setInt(out.InTable, i, 0)}
+			out = MuxWorld{..muxEnd(out, i, LostOut), InTable: slices.With(out.InTable, i, 0)}
 		}
 	}
 	out
@@ -97,7 +99,7 @@ func muxNext(f int, w MuxWorld, a MuxAct) Option[MuxWorld] {
 		if w.Phase[r.I.callIndex()] != MuxIdle || w.Taken && f != AfterTakeFault {
 			return None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, r.I.callIndex(), Registered), InTable: setInt(w.InTable, r.I.callIndex(), 1)}}
+		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, r.I.callIndex(), Registered), InTable: slices.With(w.InTable, r.I.callIndex(), 1)}}
 	case WriteFrame as x:
 		// A write to a broken connection fails; the take ends its call.
 		if w.Phase[x.I.callIndex()] != Registered {
@@ -112,7 +114,7 @@ func muxNext(f int, w MuxWorld, a MuxAct) Option[MuxWorld] {
 		if w.Phase[d.I.callIndex()] != Written || !w.Alive {
 			return None
 		}
-		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, d.I.callIndex(), Ran), Runs: setInt(w.Runs, d.I.callIndex(), w.Runs[d.I.callIndex()]+1)}}
+		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, d.I.callIndex(), Ran), Runs: slices.With(w.Runs, d.I.callIndex(), w.Runs[d.I.callIndex()]+1)}}
 	case ReplyFrame as y:
 		if w.Phase[y.I.callIndex()] != Ran || !w.Alive {
 			return None
@@ -128,7 +130,7 @@ func muxNext(f int, w MuxWorld, a MuxAct) Option[MuxWorld] {
 		if f == KeepsEntryFault {
 			return Some[MuxWorld]{Value: n}
 		}
-		Some[MuxWorld]{Value: MuxWorld{..n, InTable: setInt(n.InTable, r.I.callIndex(), 0)}}
+		Some[MuxWorld]{Value: MuxWorld{..n, InTable: slices.With(n.InTable, r.I.callIndex(), 0)}}
 	case CutConn:
 		if !w.Alive {
 			return None
@@ -267,7 +269,7 @@ func serveStart() ServeWorld {
 	ServeWorld{Phase: []int{0, 0}, Runs: []int{0, 0}, Other: []int{0, 0}, Unreadable: []int{0, 0}, Busy: 0, Released: false}
 }
 
-func servePhase(w ServeWorld, i int, p int) ServeWorld { ServeWorld{..w, Phase: setInt(w.Phase, i, p)} }
+func servePhase(w ServeWorld, i int, p int) ServeWorld { ServeWorld{..w, Phase: slices.With(w.Phase, i, p)} }
 
 // readBefore is whether every call sent before i was read: one
 // connection's bytes arrive in order.
@@ -286,7 +288,7 @@ func serveNext(f int, w ServeWorld, a ServeAct) Option[ServeWorld] {
 		if w.Phase[i] != ServeUnsent || i == 1 && w.Phase[0] == ServeUnsent {
 			return None
 		}
-		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Sent), Other: setInt(w.Other, i, 1)}}
+		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Sent), Other: slices.With(w.Other, i, 1)}}
 	case ReadFrame as r:
 		// The reader reads the next call only below the bound; in order,
 		// only when nothing runs.
@@ -296,9 +298,9 @@ func serveNext(f int, w ServeWorld, a ServeAct) Option[ServeWorld] {
 			return None
 		}
 		if w.Other[i] == 1 {
-			return Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Returned), Unreadable: setInt(w.Unreadable, i, 1), Busy: w.Busy + 1}}
+			return Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Returned), Unreadable: slices.With(w.Unreadable, i, 1), Busy: w.Busy + 1}}
 		}
-		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Running), Runs: setInt(w.Runs, i, w.Runs[i]+1), Busy: w.Busy + 1}}
+		Some[ServeWorld]{Value: ServeWorld{..servePhase(w, i, Running), Runs: slices.With(w.Runs, i, w.Runs[i]+1), Busy: w.Busy + 1}}
 	case HandlerReturns as r:
 		// The first call's handler blocks until it is released.
 		let i = r.I.callIndex()

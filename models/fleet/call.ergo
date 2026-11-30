@@ -1,3 +1,5 @@
+import slices
+
 // The remote call (wf10 FLEET-REMOTE-CALL): a call of an Api's operation
 // on an actor in another cell is the same typed call as a local one, with
 // two failures more in its row. The caller C sends one request to P, the
@@ -86,7 +88,7 @@ func callNext(f int, w CallWorld, a CallAct) Option[CallWorld] {
 		if w.Wire != RequestOnWire || !w.Up {
 			return None
 		}
-		Some[CallWorld]{Value: CallWorld{..w, Wire: AppliedAtPeer, Applies: setInt(w.Applies, w.Tries-1, w.Applies[w.Tries-1]+1)}}
+		Some[CallWorld]{Value: CallWorld{..w, Wire: AppliedAtPeer, Applies: slices.With(w.Applies, w.Tries-1, w.Applies[w.Tries-1]+1)}}
 	case ReplyCall:
 		if w.Wire != AppliedAtPeer || !w.Up {
 			return None
