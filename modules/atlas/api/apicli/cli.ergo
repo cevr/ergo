@@ -21,7 +21,7 @@ type Output = ergoapi.Output
 
 // Commands are the commands of api.Api, one per operation, in its order.
 func Commands() []flag.Command[Request] {
-	[]flag.Command[Request]{commandThreadCreate(), commandThreadGet(), commandThreadList(), commandThreadArchive(), commandDriverSwitch(), commandPromptEnqueue(), commandPromptDequeue(), commandTurnStart(), commandTurnStep(), commandSubagentTreeInit(), commandSubagentSpawn(), commandSubagentControlHandle(), commandSubagentSettleHandle(), commandSubagentHandBack(), commandSubagentTreeGet(), commandHandleOpen(), commandHandleSettle(), commandHandleList(), commandOwnerCallsRetire(), commandQuestionAsk(), commandQuestionAnswer(), commandQuestionWithdraw(), commandQuestionList(), commandPoolAccountUpsert(), commandPoolHoldOpen(), commandPoolHoldTransition(), commandStartSteer(), commandUnitSteer(), commandUnitNext(), commandNoticeTake(), commandNoticeAck(), commandUnitRun(), commandLogin(), commandHoldDown(), commandHoldRelease(), commandContextMeter(), commandPoolView(), commandKernelSnapshotSave(), commandKernelCutRecord(), commandKernelView(), commandLeaseAcquire(), commandBootReconcile(), commandBootStatus(), commandHostCapacityGet(), commandWellnessReportGet(), commandMcpTokenMint(), commandMcpTokenRevoke(), commandMcpTokenList()}
+	[]flag.Command[Request]{commandThreadCreate(), commandThreadGet(), commandThreadList(), commandThreadArchive(), commandDriverSwitch(), commandPromptEnqueue(), commandPromptDequeue(), commandTurnStart(), commandTurnStep(), commandSubagentTreeInit(), commandSubagentSpawn(), commandSubagentControlHandle(), commandSubagentSettleHandle(), commandSubagentHandBack(), commandSubagentTreeGet(), commandHandleOpen(), commandHandleSettle(), commandHandleList(), commandOwnerCallsRetire(), commandQuestionAsk(), commandQuestionAnswer(), commandQuestionWithdraw(), commandQuestionList(), commandPoolAccountUpsert(), commandPoolHoldOpen(), commandPoolHoldTransition(), commandStartSteer(), commandUnitSteer(), commandUnitNext(), commandNoticeTake(), commandNoticeAck(), commandUnitRun(), commandPlanRun(), commandPlanStatus(), commandLogin(), commandHoldDown(), commandHoldRelease(), commandContextMeter(), commandPoolView(), commandKernelSnapshotSave(), commandKernelCutRecord(), commandKernelView(), commandLeaseAcquire(), commandBootReconcile(), commandBootStatus(), commandHostCapacityGet(), commandWellnessReportGet(), commandMcpTokenMint(), commandMcpTokenRevoke(), commandMcpTokenList()}
 }
 
 func commandThreadCreate() flag.Command[Request] {
@@ -560,9 +560,39 @@ func commandNoticeAck() flag.Command[Request] {
 
 func commandUnitRun() flag.Command[Request] {
 	let f0 = flag.RequiredString("brief", "input.Brief (string)")
+	let f1 = flag.OptionalString("session", "input.Session (json.Optional[string])")
 	let usage = apiapi.Doc(apiapi.UnitRunOp)
-	flag.Command[Request]{Name: "unit-run", Usage: usage, Set: flag.Set{Name: "unit-run", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
-		apiapi.UnitRunRequest{Input: api.UnitRunInput{Brief: f0.Get(v)}}
+	flag.Command[Request]{Name: "unit-run", Usage: usage, Set: flag.Set{Name: "unit-run", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u2 = match f1.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		apiapi.UnitRunRequest{Input: api.UnitRunInput{Brief: f0.Get(v), Session: u2}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandPlanRun() flag.Command[Request] {
+	let f0 = flag.RequiredString("plan", "input.Plan (string)")
+	let f1 = flag.OptionalString("session", "input.Session (json.Optional[string])")
+	let usage = apiapi.Doc(apiapi.PlanRunOp)
+	flag.Command[Request]{Name: "plan-run", Usage: usage, Set: flag.Set{Name: "plan-run", Usage: usage, Flags: []flag.Flag{f0, f1}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		let u2 = match f1.Get(v) {
+		case option.Some[string] as s:
+			json.Present[string]{Value: s.Value}
+		case option.None:
+			json.Absent
+		}
+		apiapi.PlanRunRequest{Input: api.PlanRunInput{Plan: f0.Get(v), Session: u2}}
+	}, Commands: []flag.Command[Request]{}}
+}
+
+func commandPlanStatus() flag.Command[Request] {
+	let f0 = flag.RequiredString("plan", "input.Plan (string)")
+	let usage = apiapi.Doc(apiapi.PlanStatusOp)
+	flag.Command[Request]{Name: "plan-status", Usage: usage, Set: flag.Set{Name: "plan-status", Usage: usage, Flags: []flag.Flag{f0}, Args: []flag.ArgSpec{}}, Build: func(v flag.Values) Request fails flag.Failure {
+		apiapi.PlanStatusRequest{Input: api.PlanStatusInput{Plan: f0.Get(v)}}
 	}, Commands: []flag.Command[Request]{}}
 }
 
@@ -925,6 +955,14 @@ func Parse(args []string) Request fails flag.Failure {
 	case "unit-run":
 		let c = commandUnitRun()
 		let v = try flag.Parse(flag.Set{..c.Set, Name: "api unit-run"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "plan-run":
+		let c = commandPlanRun()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api plan-run"}, slices.Slice(args, 1, args.Len()))
+		try c.Build(v)
+	case "plan-status":
+		let c = commandPlanStatus()
+		let v = try flag.Parse(flag.Set{..c.Set, Name: "api plan-status"}, slices.Slice(args, 1, args.Len()))
 		try c.Build(v)
 	case "login":
 		let c = commandLogin()
@@ -1370,6 +1408,24 @@ func Print(r Request) []string {
 	case apiapi.UnitRunRequest as x:
 		let mut out = []string{"unit-run"}
 		out = out.Append("-brief=\(x.Input.Brief)")
+		match x.Input.Session {
+		case json.Present[string] as s:
+			out = out.Append("-session=\(s.Value)")
+		case json.Absent:
+		}
+		out
+	case apiapi.PlanRunRequest as x:
+		let mut out = []string{"plan-run"}
+		out = out.Append("-plan=\(x.Input.Plan)")
+		match x.Input.Session {
+		case json.Present[string] as s:
+			out = out.Append("-session=\(s.Value)")
+		case json.Absent:
+		}
+		out
+	case apiapi.PlanStatusRequest as x:
+		let mut out = []string{"plan-status"}
+		out = out.Append("-plan=\(x.Input.Plan)")
 		out
 	case apiapi.LoginRequest as x:
 		let mut out = []string{"login"}
@@ -1697,6 +1753,14 @@ func Show(o apiapi.Outcome, asJSON bool, p Policy) Output {
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
 			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.PlanRunReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
+		case apiapi.PlanStatusReply as reply:
+			let v = reply.Value
+			let encoded = rpc.Encode(v)
+			ergoapi.Answer(asJSON, encoded, encoded)
 		case apiapi.LoginReply as reply:
 			let v = reply.Value
 			let encoded = rpc.Encode(v)
@@ -1903,6 +1967,12 @@ func Read(r Request, out Output) apiapi.Outcome fails rpc.Transport {
 		case apiapi.UnitRunRequest:
 			let v = try rpc.Decode[api.UnitRunOutput]("value", text)
 			apiapi.Done{Reply: apiapi.UnitRunReply{Value: v}}
+		case apiapi.PlanRunRequest:
+			let v = try rpc.Decode[api.PlanRunOutput]("value", text)
+			apiapi.Done{Reply: apiapi.PlanRunReply{Value: v}}
+		case apiapi.PlanStatusRequest:
+			let v = try rpc.Decode[api.PlanRunOutput]("value", text)
+			apiapi.Done{Reply: apiapi.PlanStatusReply{Value: v}}
 		case apiapi.LoginRequest:
 			let v = try rpc.Decode[api.LoginOutput]("value", text)
 			apiapi.Done{Reply: apiapi.LoginReply{Value: v}}
@@ -3008,6 +3078,28 @@ func Read(r Request, out Output) apiapi.Outcome fails rpc.Transport {
 			case _:
 				return rpc.Transport{Reason: "the command line answered UnitRun with an undeclared failure: " + text}
 			}
+		case apiapi.PlanRunRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered PlanRun with an undeclared failure: " + text}
+			}
+		case apiapi.PlanStatusRequest:
+			match rpc.TagOf(text) {
+			case "InvalidInput":
+				let e = try rpc.Decode[memory.InvalidInput]("failure", text)
+				apiapi.Rejected{Failure: apiapi.InvalidInput{E: e}}
+			case "StoreFailed":
+				let e = try rpc.Decode[memory.StoreFailed]("failure", text)
+				apiapi.Rejected{Failure: apiapi.StoreFailed{E: e}}
+			case _:
+				return rpc.Transport{Reason: "the command line answered PlanStatus with an undeclared failure: " + text}
+			}
 		case apiapi.LoginRequest:
 			match rpc.TagOf(text) {
 			case "InvalidInput":
@@ -3387,7 +3479,7 @@ func RunOnTerminal(args []string, p Policy) Output needs api.Api | term.Terminal
 
 // Completion is the script that completes api's commands in shell.
 func Completion(shell ergoapi.Shell) string {
-	ergoapi.Completion("api", shell, []ergoapi.Entry{ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadCreateOp), Doc: apiapi.Doc(apiapi.ThreadCreateOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadGetOp), Doc: apiapi.Doc(apiapi.ThreadGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadListOp), Doc: apiapi.Doc(apiapi.ThreadListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadArchiveOp), Doc: apiapi.Doc(apiapi.ThreadArchiveOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.DriverSwitchOp), Doc: apiapi.Doc(apiapi.DriverSwitchOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PromptEnqueueOp), Doc: apiapi.Doc(apiapi.PromptEnqueueOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PromptDequeueOp), Doc: apiapi.Doc(apiapi.PromptDequeueOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.TurnStartOp), Doc: apiapi.Doc(apiapi.TurnStartOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.TurnStepOp), Doc: apiapi.Doc(apiapi.TurnStepOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentTreeInitOp), Doc: apiapi.Doc(apiapi.SubagentTreeInitOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentSpawnOp), Doc: apiapi.Doc(apiapi.SubagentSpawnOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentControlHandleOp), Doc: apiapi.Doc(apiapi.SubagentControlHandleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentSettleHandleOp), Doc: apiapi.Doc(apiapi.SubagentSettleHandleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentHandBackOp), Doc: apiapi.Doc(apiapi.SubagentHandBackOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentTreeGetOp), Doc: apiapi.Doc(apiapi.SubagentTreeGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleOpenOp), Doc: apiapi.Doc(apiapi.HandleOpenOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleSettleOp), Doc: apiapi.Doc(apiapi.HandleSettleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleListOp), Doc: apiapi.Doc(apiapi.HandleListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.OwnerCallsRetireOp), Doc: apiapi.Doc(apiapi.OwnerCallsRetireOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionAskOp), Doc: apiapi.Doc(apiapi.QuestionAskOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionAnswerOp), Doc: apiapi.Doc(apiapi.QuestionAnswerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionWithdrawOp), Doc: apiapi.Doc(apiapi.QuestionWithdrawOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionListOp), Doc: apiapi.Doc(apiapi.QuestionListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolAccountUpsertOp), Doc: apiapi.Doc(apiapi.PoolAccountUpsertOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolHoldOpenOp), Doc: apiapi.Doc(apiapi.PoolHoldOpenOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolHoldTransitionOp), Doc: apiapi.Doc(apiapi.PoolHoldTransitionOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.StartSteerOp), Doc: apiapi.Doc(apiapi.StartSteerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitSteerOp), Doc: apiapi.Doc(apiapi.UnitSteerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitNextOp), Doc: apiapi.Doc(apiapi.UnitNextOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.NoticeTakeOp), Doc: apiapi.Doc(apiapi.NoticeTakeOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.NoticeAckOp), Doc: apiapi.Doc(apiapi.NoticeAckOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitRunOp), Doc: apiapi.Doc(apiapi.UnitRunOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.LoginOp), Doc: apiapi.Doc(apiapi.LoginOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HoldDownOp), Doc: apiapi.Doc(apiapi.HoldDownOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HoldReleaseOp), Doc: apiapi.Doc(apiapi.HoldReleaseOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ContextMeterOp), Doc: apiapi.Doc(apiapi.ContextMeterOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolViewOp), Doc: apiapi.Doc(apiapi.PoolViewOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelSnapshotSaveOp), Doc: apiapi.Doc(apiapi.KernelSnapshotSaveOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelCutRecordOp), Doc: apiapi.Doc(apiapi.KernelCutRecordOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelViewOp), Doc: apiapi.Doc(apiapi.KernelViewOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.LeaseAcquireOp), Doc: apiapi.Doc(apiapi.LeaseAcquireOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.BootReconcileOp), Doc: apiapi.Doc(apiapi.BootReconcileOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.BootStatusOp), Doc: apiapi.Doc(apiapi.BootStatusOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HostCapacityGetOp), Doc: apiapi.Doc(apiapi.HostCapacityGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.WellnessReportGetOp), Doc: apiapi.Doc(apiapi.WellnessReportGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenMintOp), Doc: apiapi.Doc(apiapi.McpTokenMintOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenRevokeOp), Doc: apiapi.Doc(apiapi.McpTokenRevokeOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenListOp), Doc: apiapi.Doc(apiapi.McpTokenListOp)}})
+	ergoapi.Completion("api", shell, []ergoapi.Entry{ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadCreateOp), Doc: apiapi.Doc(apiapi.ThreadCreateOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadGetOp), Doc: apiapi.Doc(apiapi.ThreadGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadListOp), Doc: apiapi.Doc(apiapi.ThreadListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ThreadArchiveOp), Doc: apiapi.Doc(apiapi.ThreadArchiveOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.DriverSwitchOp), Doc: apiapi.Doc(apiapi.DriverSwitchOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PromptEnqueueOp), Doc: apiapi.Doc(apiapi.PromptEnqueueOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PromptDequeueOp), Doc: apiapi.Doc(apiapi.PromptDequeueOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.TurnStartOp), Doc: apiapi.Doc(apiapi.TurnStartOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.TurnStepOp), Doc: apiapi.Doc(apiapi.TurnStepOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentTreeInitOp), Doc: apiapi.Doc(apiapi.SubagentTreeInitOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentSpawnOp), Doc: apiapi.Doc(apiapi.SubagentSpawnOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentControlHandleOp), Doc: apiapi.Doc(apiapi.SubagentControlHandleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentSettleHandleOp), Doc: apiapi.Doc(apiapi.SubagentSettleHandleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentHandBackOp), Doc: apiapi.Doc(apiapi.SubagentHandBackOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.SubagentTreeGetOp), Doc: apiapi.Doc(apiapi.SubagentTreeGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleOpenOp), Doc: apiapi.Doc(apiapi.HandleOpenOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleSettleOp), Doc: apiapi.Doc(apiapi.HandleSettleOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HandleListOp), Doc: apiapi.Doc(apiapi.HandleListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.OwnerCallsRetireOp), Doc: apiapi.Doc(apiapi.OwnerCallsRetireOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionAskOp), Doc: apiapi.Doc(apiapi.QuestionAskOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionAnswerOp), Doc: apiapi.Doc(apiapi.QuestionAnswerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionWithdrawOp), Doc: apiapi.Doc(apiapi.QuestionWithdrawOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.QuestionListOp), Doc: apiapi.Doc(apiapi.QuestionListOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolAccountUpsertOp), Doc: apiapi.Doc(apiapi.PoolAccountUpsertOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolHoldOpenOp), Doc: apiapi.Doc(apiapi.PoolHoldOpenOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolHoldTransitionOp), Doc: apiapi.Doc(apiapi.PoolHoldTransitionOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.StartSteerOp), Doc: apiapi.Doc(apiapi.StartSteerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitSteerOp), Doc: apiapi.Doc(apiapi.UnitSteerOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitNextOp), Doc: apiapi.Doc(apiapi.UnitNextOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.NoticeTakeOp), Doc: apiapi.Doc(apiapi.NoticeTakeOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.NoticeAckOp), Doc: apiapi.Doc(apiapi.NoticeAckOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.UnitRunOp), Doc: apiapi.Doc(apiapi.UnitRunOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PlanRunOp), Doc: apiapi.Doc(apiapi.PlanRunOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PlanStatusOp), Doc: apiapi.Doc(apiapi.PlanStatusOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.LoginOp), Doc: apiapi.Doc(apiapi.LoginOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HoldDownOp), Doc: apiapi.Doc(apiapi.HoldDownOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HoldReleaseOp), Doc: apiapi.Doc(apiapi.HoldReleaseOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.ContextMeterOp), Doc: apiapi.Doc(apiapi.ContextMeterOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.PoolViewOp), Doc: apiapi.Doc(apiapi.PoolViewOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelSnapshotSaveOp), Doc: apiapi.Doc(apiapi.KernelSnapshotSaveOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelCutRecordOp), Doc: apiapi.Doc(apiapi.KernelCutRecordOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.KernelViewOp), Doc: apiapi.Doc(apiapi.KernelViewOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.LeaseAcquireOp), Doc: apiapi.Doc(apiapi.LeaseAcquireOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.BootReconcileOp), Doc: apiapi.Doc(apiapi.BootReconcileOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.BootStatusOp), Doc: apiapi.Doc(apiapi.BootStatusOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.HostCapacityGetOp), Doc: apiapi.Doc(apiapi.HostCapacityGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.WellnessReportGetOp), Doc: apiapi.Doc(apiapi.WellnessReportGetOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenMintOp), Doc: apiapi.Doc(apiapi.McpTokenMintOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenRevokeOp), Doc: apiapi.Doc(apiapi.McpTokenRevokeOp)}, ergoapi.Entry{Name: apiapi.Name(apiapi.McpTokenListOp), Doc: apiapi.Doc(apiapi.McpTokenListOp)}})
 }
 
 // Wire is the command line as a transport of the hub's calls.

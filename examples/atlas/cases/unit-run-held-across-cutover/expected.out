@@ -1,7 +1,9 @@
 old: serving epoch=1
-owner: unit-run: exit 0 {"run":"unit-greet","status":{"_tag":"UnitRunHeld","who":"owner","why":"the owner looks at the lane before its verifier","sinceMs":1764145200000,"next":"verifier round 1"},"steps":["asked: unit greet","workspace made at its origin's head","implementor round 1 on anthropic (20 in, 10 out): greeting set","check greeting round 1: exit 1, output kept","implementor round 2 on anthropic (20 in, 10 out): comma added","check greeting round 2: exit 0","check owner-holds round 2: exit 0"]}
+owner: unit-run: exit 0 {"run":"unit-greet","status":{"_tag":"UnitRunWorking","handle":"job-unit-greet"},"steps":["asked: unit greet"]}
+old: work: unit-greet held before verifier round 1
 held successor: exit 3 atlas serve: held down by owner since 1764145200000: the owner looks at the lane before its verifier; take-over does not start
 owner: hold-release: exit 0 {"held":false,"who":"","why":"","sinceMs":0}
+old: work: unit-greet handed back: ready, checks greeting, owner-holds passed
 new: waiting for the handover
 old: cutover requested
 old: wrote the state image: phase=transfer h1=new h2=old h3=old commit=false old=true new=true wakes=0 cutovers=0
