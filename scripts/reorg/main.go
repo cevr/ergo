@@ -218,16 +218,27 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 		return 0, fmt.Errorf("a quoted path opened by a slash is a suffix match, which the new path can widen; root-anchor these first, or accept the file in the table:\n  %s", strings.Join(hazards, "\n  "))
 	}
 
+	// An outer folder moves before the folders inside it, which then move
+	// from where it put them.
+	slices.SortStableFunc(moves, func(a, b rename) int { return len(a.old) - len(b.old) })
+	var done []rename
 	for _, r := range moves {
+		from := r.old
+		for _, d := range done {
+			if rest, ok := strings.CutPrefix(from, d.old+"/"); ok {
+				from = d.new + "/" + rest
+			}
+		}
 		if err := os.MkdirAll(filepath.Join(root, path.Dir(r.new)), 0o755); err != nil {
 			return 0, err
 		}
-		if _, err := git(root, "mv", r.old, r.new); err != nil {
+		if _, err := git(root, "mv", from, r.new); err != nil {
 			return 0, err
 		}
+		done = append(done, r)
 		n := 0
 		for _, f := range files {
-			if f == r.old || strings.HasPrefix(f, r.old+"/") {
+			if t.rowOf(f) == r.old {
 				n++
 			}
 		}

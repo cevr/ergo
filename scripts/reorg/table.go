@@ -124,6 +124,16 @@ func (t table) mapPath(p string) string {
 	return p
 }
 
+// rowOf is the old path of the row that moves p, "" for none.
+func (t table) rowOf(p string) string {
+	for _, r := range t.paths {
+		if p == r.old || strings.HasPrefix(p, r.old+"/") {
+			return r.old
+		}
+	}
+	return ""
+}
+
 // oldPaths are the texts the move retires: the module and every old path.
 func (t table) oldPaths() []string {
 	var out []string
