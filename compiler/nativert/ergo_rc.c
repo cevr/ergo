@@ -2,7 +2,7 @@
    their readers. Making and resizing a block, and its size, are
    ergo_rc_alloc.c's. */
 
-#include "ergo_rt.h"
+#include "ergo_rc_check.h"
 
 static ErgoRCHeader *rc_hdr_mut(void *p) {
     return ((ErgoRCHeader *)p) - 1;
@@ -35,6 +35,7 @@ void *ergo_rc_dup(void *p) {
     if ((hdr->flags & ERGO_RC_FLAG_SHARED) != 0) {
         atomic_fetch_add_explicit(&hdr->rc, 1u, memory_order_relaxed);
     } else {
+        RC_CHECK(hdr, "dup");
         uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
         atomic_store_explicit(&hdr->rc, cur + 1u, memory_order_relaxed);
     }
@@ -59,6 +60,7 @@ void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
             free_now = true;
         }
     } else {
+        RC_CHECK(hdr, "drop");
         uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
         if (cur <= 1u) {
             free_now = true;
@@ -70,7 +72,7 @@ void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
         if (drop_fn != NULL) {
             drop_fn(p);
         }
-        ergo_free(hdr);
+        ergo_free(RC_BASE(hdr));
     }
 }
 

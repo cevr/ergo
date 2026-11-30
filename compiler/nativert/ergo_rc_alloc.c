@@ -2,7 +2,7 @@
    readers of a block's size. Apart from ergo_rc.c (dup, drop, share), so a
    program that only drops what it was given links none of this. */
 
-#include "ergo_rt.h"
+#include "ergo_rc_check.h"
 
 /* The header's two forms (ergo_rt.h). A small block (payload under 4 GiB)
    keeps its size in payload_size and its capacity in the flags' upper
@@ -11,10 +11,6 @@
    payload_size and two words right before its header: its capacity, then
    its size. Only the cold paths look at them, so a small block costs what
    it did before the wide form (Lean 4's small and big objects). */
-
-static uint64_t *rc_wide_words(const ErgoRCHeader *hdr) {
-    return ((uint64_t *)(uintptr_t)hdr) - 2;
-}
 
 static uint32_t rc_header_cap(const ErgoRCHeader *hdr) {
     if ((hdr->flags & ERGO_RC_FLAG_STATIC) != 0 && (hdr->flags >> ERGO_RC_CAP_SHIFT) == 0u) {
@@ -42,29 +38,33 @@ static const ErgoRCHeader *rc_hdr_const(const void *p) {
    defect, never a size that wrapped. */
 static __attribute__((noinline, cold)) void *rc_alloc_big(uint64_t n, uint32_t type_tag, uint32_t flags) {
     uint32_t masked = flags & ERGO_RC_USER_FLAGS_MASK;
-    if (n > (uint64_t)INT64_MAX - 2u * sizeof(ErgoRCHeader)) {
+    if (n > (uint64_t)INT64_MAX - 2u * sizeof(ErgoRCHeader) - RC_PREFIX) {
         return NULL;
     }
     ErgoRCHeader *hdr;
     if (n <= (uint64_t)ERGO_RC_WIDE_SIZE) {
-        hdr = (ErgoRCHeader *)ergo_alloc(sizeof(ErgoRCHeader) + (size_t)n);
-        if (hdr == NULL) {
-            return NULL;
-        }
-        hdr->flags = masked | ERGO_RC_FLAG_CAP_SHIFTED | (((uint32_t)n >> ERGO_RC_CAP_PAGE_SHIFT) << ERGO_RC_CAP_SHIFT);
-        hdr->payload_size = (uint32_t)n;
-    } else {
-        uint8_t *base = (uint8_t *)ergo_alloc(2u * sizeof(ErgoRCHeader) + (size_t)n);
+        uint8_t *base = (uint8_t *)ergo_alloc(RC_PREFIX + sizeof(ErgoRCHeader) + (size_t)n);
         if (base == NULL) {
             return NULL;
         }
-        hdr = (ErgoRCHeader *)(base + sizeof(ErgoRCHeader));
+        hdr = (ErgoRCHeader *)(base + RC_PREFIX);
+        hdr->flags = masked | ERGO_RC_FLAG_CAP_SHIFTED | (((uint32_t)n >> ERGO_RC_CAP_PAGE_SHIFT) << ERGO_RC_CAP_SHIFT);
+        hdr->payload_size = (uint32_t)n;
+    } else {
+        uint8_t *base = (uint8_t *)ergo_alloc(RC_PREFIX + 2u * sizeof(ErgoRCHeader) + (size_t)n);
+        if (base == NULL) {
+            return NULL;
+        }
+        hdr = (ErgoRCHeader *)(base + RC_PREFIX + sizeof(ErgoRCHeader));
         rc_wide_words(hdr)[0] = n;
         rc_wide_words(hdr)[1] = n;
         hdr->flags = masked | ERGO_RC_FLAG_WIDE;
         hdr->payload_size = ERGO_RC_WIDE_SIZE;
     }
     atomic_init(&hdr->rc, 1u);
+#if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
+    rc_own(hdr, rc_fiber());
+#endif
     hdr->type_tag = type_tag;
     return (void *)(hdr + 1);
 }
@@ -74,15 +74,19 @@ void *ergo_rc_alloc(uint64_t payload_size, uint32_t type_tag, uint32_t flags) {
         return rc_alloc_big(payload_size, type_tag, flags);
     }
     size_t total = sizeof(ErgoRCHeader) + (size_t)payload_size;
-    ErgoRCHeader *hdr = (ErgoRCHeader *)ergo_alloc(total);
-    if (hdr == NULL) {
+    uint8_t *base = (uint8_t *)ergo_alloc(RC_PREFIX + total);
+    if (base == NULL) {
         return NULL;
     }
+    ErgoRCHeader *hdr = (ErgoRCHeader *)(base + RC_PREFIX);
     __builtin_memset(hdr, 0, total);
     atomic_init(&hdr->rc, 1u);
     hdr->flags = (flags & ERGO_RC_USER_FLAGS_MASK) | ((uint32_t)payload_size << ERGO_RC_CAP_SHIFT);
     hdr->payload_size = (uint32_t)payload_size;
     hdr->type_tag = type_tag;
+#if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
+    rc_own(hdr, rc_fiber());
+#endif
     return (void *)(hdr + 1);
 }
 
