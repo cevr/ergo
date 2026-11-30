@@ -1,0 +1,14 @@
+// A is failA's failure.
+type A {}
+
+// failA fails with A.
+func failA() int fails A { A }
+
+// idt is x, and may fail with A.
+func idt[T](x T) T fails A { x }
+
+// X: a mistyped try is reported once, at the try, not again at its call.
+func X() string fails A { try failA() }
+
+// Y: so is a generic call's.
+func Y() string fails A { try idt(1) }
