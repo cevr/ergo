@@ -582,6 +582,36 @@
       "killers": ["compiler/nativelower:FreeSchedulerLinksAndRuns"]
     },
     {
+      "name": "objfmt-link-keeps-all",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\tif !kept[i] {\n\t\t\tcontinue\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\tcontinue\n\t\t}\n",
+      "rule": "An object the entry does not reach adds no byte to the image.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-pulls-on-weak",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\tif d.SymShndx[s] != uint32(0) || d.SymBinds[s] == BindWeak {\n",
+      "to": "\t\t\tif d.SymShndx[s] != uint32(0) {\n",
+      "rule": "A weak reference does not pull the object that defines its symbol.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-link-one-pass",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2 (not-run-crunch)",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkReached",
+      "from": "\t\t\t\t\twork = work.Append(def.input)\n",
+      "to": "\t\t\t\t\twork = work\n",
+      "rule": "Reachability is a fixpoint: an object a pulled object references is pulled too.",
+      "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
       "name": "objfmt-amd64-float-div-as-mul",
       "origin": "objfmt floats",
       "file": "compiler/objfmt/amd64emit.ergo",
