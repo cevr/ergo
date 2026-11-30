@@ -13,6 +13,19 @@
         "internal/sketch/std/json:law:OptionOfUndoesOptional"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "sft-json-float-exponent-zero-kept",
+      "origin": "wf10 STD-FLOAT-TEXT",
+      "file": "internal/sketch/std/json/float.ergo",
+      "decl": "appendFloat",
+      "from": "\t\tif n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {",
+      "to": "\t\tif false {",
+      "rule": "A negative one-digit exponent has no leading zero (encoding/json's 1e-07 is 1e-7).",
+      "killers": [
+        "internal/sketch/std/json:law:AppendFloatAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }
