@@ -136,6 +136,34 @@ func ownsCounted(p nativeobj.Package, f nativeobj.Func) bool {
 	false
 }
 
+// mergesCounted says f returns a counted reference (nativeplan.HoldsRC)
+// from more than one Return: inlined, the paths that make it merge in the
+// caller's slot, and the reference plan copies and drops it on each path
+// where the call handed one owned value back (strloop's pick, a string
+// literal from either branch: on WASM 5.17G -> 5.81G instructions on Node,
+// 2.87G -> 3.20G on Bun; the same loop written by hand costs as much).
+// The rule stands until the plan treats such a merge as it treats a
+// call's result; its law (InlineLeavesMergedCountedResults) goes with it.
+func mergesCounted(p nativeobj.Package, f nativeobj.Func) bool {
+	let mut returns = 0
+	for op in f.Ops {
+		match op {
+		case nativeobj.Return:
+			returns = returns + 1
+		case _:
+		}
+	}
+	if returns < 2 {
+		return false
+	}
+	for t in f.Results {
+		if nativeplan.HoldsRC(p, t) {
+			return true
+		}
+	}
+	false
+}
+
 // holdsFrame says a call of target opens a scope or starts a task: the
 // scope ABI keeps the caller's frame (its span) until the scope ends.
 func holdsFrame(target string) bool {
@@ -269,7 +297,7 @@ type callee { ok bool, fn nativeobj.Func, written []bool, first []bool }
 // calleeOf is f as a callee: ok when it may be copied into a caller
 // (inlinable) and owns no counted reference in frame memory (ownsCounted).
 func calleeOf(p nativeobj.Package, f nativeobj.Func) callee {
-	if !inlinable(f) || ownsCounted(p, f) {
+	if !inlinable(f) || ownsCounted(p, f) || mergesCounted(p, f) {
 		return callee{ok: false, fn: f, written: []bool{}, first: []bool{}}
 	}
 	callee{ok: true, fn: f, written: written(f), first: readFirst(f)}
@@ -484,6 +512,48 @@ func addressLeaves(f nativeobj.Func, a int) bool {
 	false
 }
 
+// resultsInto are, for each slot of g, the call's result slot it may be
+// in place of, else -1: a slot of g, no parameter, that every Return of g
+// that names it returns as its j-th value (and whose address g never
+// takes) may live in the call's j-th result, which no argument the body
+// reads (params) and no pointer of f reaches: the body touches that slot
+// through no other name, so it holds the slot's value all along. Every Return of it is then no copy: the
+// reference plan sees the value made where it lands, as the call's result
+// was (strloop's pick: two copies and their drops a turn on WASM).
+func resultsInto(f nativeobj.Func, g nativeobj.Func, call nativeobj.Call, params []int) []int {
+	let n = g.Slots.Len()
+	let mut pos = []int{-2}.Repeat(n)
+	let taken = nativeobj.AddressTaken(g)
+	for op in g.Ops {
+		match op {
+		case nativeobj.Return as r:
+			for j, v in r.Vals {
+				if pos[v] == -2 || pos[v] == j {
+					pos[v] = j
+				} else {
+					pos[v] = -1
+				}
+			}
+		case _:
+		}
+	}
+	let pinned = nativeobj.AddressTaken(f)
+	let mut out = []int{-1}.Repeat(n)
+	let mut used = []int{}
+	for s in g.Params.Len()..n {
+		let j = pos[s]
+		if j < 0 || slices.Contains(taken, s) {
+			continue
+		}
+		let d = call.Dsts[j]
+		if f.Slots[d] == g.Slots[s] && !slices.Contains(params, d) && !slices.Contains(pinned, d) && !slices.Contains(used, d) {
+			out[s] = d
+			used = used.Append(d)
+		}
+	}
+	out
+}
+
 // readFirst are g's slots that some path from its entry reads before it
 // writes them.
 func readFirst(g nativeobj.Func) []bool {
@@ -509,16 +579,23 @@ func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line i
 	let w = gi.written
 	let first = gi.first
 	let mut to = []int{}
-	for s in 0..g.Slots.Len() {
-		if s < g.Params.Len() {
-			let a = call.Args[s]
-			if !w[s] && f.Slots[a] == g.Slots[s] && !addressLeaves(f, a) {
-				to = to.Append(a)
-			} else {
-				let c = newSlot(b, g.Slots[s])
-				emitOp(b, nativeobj.Convert{Dst: c, Src: a}, line, place)
-				to = to.Append(c)
+	for s in 0..g.Params.Len() {
+		let a = call.Args[s]
+		if !w[s] && f.Slots[a] == g.Slots[s] && !addressLeaves(f, a) {
+			to = to.Append(a)
+		} else {
+			let c = newSlot(b, g.Slots[s])
+			emitOp(b, nativeobj.Convert{Dst: c, Src: a}, line, place)
+			to = to.Append(c)
+		}
+	}
+	let into = resultsInto(f, g, call, to)
+	for s in g.Params.Len()..g.Slots.Len() {
+		if into[s] >= 0 {
+			if first[s] {
+				emitOp(b, nativeobj.Zero{Dst: into[s]}, line, place)
 			}
+			to = to.Append(into[s])
 		} else {
 			let c = newSlot(b, g.Slots[s])
 			if first[s] {
@@ -1188,6 +1265,30 @@ law InlineLeavesCountedOwners(taken bool, isString bool) {
 	(callsTo(Inlined(p), "") == 1) == (taken && isString)
 }
 
+// InlineLeavesMergedCountedResults: F1 returns its slot 1 from one Return
+// or from both arms of a branch; when the result is a counted reference
+// (a string) returned from two Returns, the call stays; otherwise it is
+// inlined.
+law InlineLeavesMergedCountedResults(isString bool, two bool) {
+	let ops1 = if two {
+		[]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CLt, A: 0, B: 0, To: 1}, nativeobj.Zero{Dst: 1}, nativeobj.Return{Vals: []int{1}}, nativeobj.Label{Id: 1}, nativeobj.Zero{Dst: 1}, nativeobj.Return{Vals: []int{1}}}
+	} else {
+		[]nativeobj.Op{nativeobj.Zero{Dst: 1}, nativeobj.Return{Vals: []int{1}}}
+	}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	let p0 = twoFuncs(ops0, 2, 0, 1, ops1, 2, 1, 1)
+	let p = if isString {
+		let q0 = counted(counted(p0, 0, 1), 1, 1)
+		let mut funcs = q0.Funcs
+		funcs[0] = nativeobj.Func{..funcs[0], Results: []int{1}}
+		funcs[1] = nativeobj.Func{..funcs[1], Results: []int{1}}
+		nativeobj.Package{..q0, Funcs: funcs}
+	} else {
+		p0
+	}
+	(callsTo(Inlined(p), "") == 1) == (isString && two)
+}
+
 // InlineKeepsCountedFrames: F0 zeroes its slot 2 and calls F1, which
 // loops or not; when slot 2 holds a counted reference (a string) whose
 // address F0 takes and F1 loops, the call stays; otherwise it is inlined.
@@ -1215,6 +1316,27 @@ law InlineFallsBackToTheWrittenBody(loop bool) {
 	let p = counted(p1, 0, 2)
 	let q = Inlined(p)
 	callsIn(q.Funcs[0], "q.F1") == 0 && callsIn(q.Funcs[0], "q.F2") == (if loop { 1 } else { 0 }) && runDrawn(q, 0).vals == runDrawn(p, 0).vals
+}
+
+// InlineResultsLandInPlace: F0 calls (x, y) = F1(x), and F1(p) makes 5
+// and then p + p and returns both. p + p lands in y where it is made, no
+// copy; 5 does not land in x, which the body still reads as p after 5
+// is made, so it is copied at the Return; F0 returns (5, 2x) as the
+// call does.
+law InlineResultsLandInPlace(x int) {
+	let ops1 = []nativeobj.Op{nativeobj.Const{Dst: 1, V: 5}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 0, B: 0}, nativeobj.Return{Vals: []int{1, 2}}}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: wrap(x)}, nativeobj.Call{Dsts: []int{0, 1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{0, 1}}}
+	let p = twoFuncs(ops0, 2, 0, 2, ops1, 3, 1, 2)
+	let q = Inlined(p)
+	let mut copies = 0
+	for op in q.Funcs[0].Ops {
+		match op {
+		case nativeobj.Convert:
+			copies = copies + 1
+		case _:
+		}
+	}
+	callsTo(q, "") == 0 && copies == 1 && runDrawn(q, 0).vals == runDrawn(p, 0).vals
 }
 
 // InlineZeroesWhatTheBodyReadsFirst: F1(x) adds x to a slot it never set

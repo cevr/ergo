@@ -96,7 +96,7 @@
       "origin": "ssaopt inline (moved from nativelower-inline-none, NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "calleeOf",
-      "from": "\tif !inlinable(f) || ownsCounted(p, f) {\n",
+      "from": "\tif !inlinable(f) || ownsCounted(p, f) || mergesCounted(p, f) {\n",
       "to": "\tif true {\n",
       "rule": "A call of a function within the budget, outside a cycle, lowers to no call: a capability call through its provider's forwarding adapter included (docs/receipts/native-capability-call.md). Killed by hand (InlineBudgetIsTheBound); the judging run is owed (crunch).",
       "killers": ["compiler/ssaopt:law:InlineBudgetIsTheBound", "compiler/ssaopt:law:InlineZeroesWhatTheBodyReadsFirst", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
@@ -184,8 +184,8 @@
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "calleeOf",
-      "from": "\tif !inlinable(f) || ownsCounted(p, f) {\n",
-      "to": "\tif !inlinable(f) {\n",
+      "from": "\tif !inlinable(f) || ownsCounted(p, f) || mergesCounted(p, f) {\n",
+      "to": "\tif !inlinable(f) || mergesCounted(p, f) {\n",
       "rule": "A callee that keeps a counted reference in frame memory stays a call (the RC plan copies it twice and drops it at the caller's exits). Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineLeavesCountedOwners"],
       "gap": "not-run-crunch"
@@ -210,6 +210,39 @@
       "to": "} else if false && fits(p, f, plain[g], call) {",
       "rule": "When a callee's inlined form does not fit, its written form is inlined, its own calls kept (sc2's task body). Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineFallsBackToTheWrittenBody"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-merged-counted-result-inlined",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "calleeOf",
+      "from": "\tif !inlinable(f) || ownsCounted(p, f) || mergesCounted(p, f) {\n",
+      "to": "\tif !inlinable(f) || ownsCounted(p, f) {\n",
+      "rule": "A callee returning a counted reference from two or more Returns stays a call (strloop on WASM: slower otherwise). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineLeavesMergedCountedResults"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-result-into-argument",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "resultsInto",
+      "from": " && !slices.Contains(params, d) && ",
+      "to": " && ",
+      "rule": "A callee's result slot lands in the call's result only when no argument the body reads lives there. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineResultsLandInPlace"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-results-always-copied",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "resultsInto",
+      "from": "\t\t\tout[s] = d\n",
+      "to": "\t\t\tout[s] = -1\n",
+      "rule": "A returned slot lands in the call's result where it is made, no copy at the Return. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineResultsLandInPlace"],
       "gap": "not-run-crunch"
     }
   ]
