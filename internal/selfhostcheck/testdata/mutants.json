@@ -3093,7 +3093,7 @@
       "name": "dod-floor-format-presize-dropped",
       "origin": "wf10 DOD-COMPILER-FLOOR",
       "file": "compiler/format/format.ergo",
-      "decl": "Print",
+      "decl": "PrintParsed",
       "from": "\t\tL:            NewLayoutFor(src.Len()),\n",
       "to": "\t\tL:            NewLayout(),\n",
       "rule": "Print pre-sizes Layout from source length to enforce the format allocation and memory floor.",

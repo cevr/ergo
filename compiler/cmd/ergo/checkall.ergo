@@ -60,9 +60,9 @@ let LintSchema = "ergo-check-lint/1"
 // parse failure and whether it is formatted.
 type fileFacts { Imports []string, Failed bool, Fail modcheck.Finding, Formatted bool }
 
-// src is one file of the run: its path, its text while the run still
-// needs it, its digest, its facts (Known once the store or a parse gave
-// them) and its parse while the run still needs it.
+// src is one file of the run: its path, its text (kept while a later
+// request reads it), its digest, its facts (Known once the store or a
+// parse gave them) and its parse (kept as long as its text).
 type src { Path string, Text string, Digest string, Facts fileFacts, Known bool, Tree option.Option[syntax.Parsed] }
 
 // CIWrites is false when environ names a CI environment: the variable CI

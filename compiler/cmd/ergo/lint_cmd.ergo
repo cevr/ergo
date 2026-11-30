@@ -257,7 +257,7 @@ func resolveLintConfiguration(
 		let startDir = resolveConfigSearchDir(workDir, paths)
 		let cfgDirOpt = findConfigDir(startDir)
 		match cfgDirOpt {
-		case option.Some{Value: cfgDir}:
+		case option.Some{cfgDir}:
 			let cfgPath = filepath.Join([]string{cfgDir, lint.ConfigFile})
 			if lintRegularFileExists(cfgPath) {
 				let data = fs.Files.ReadFile(cfgPath) catch {
@@ -323,17 +323,17 @@ func resolveConfigSearchDir(workDir string, paths []string) string needs fs.File
 
 func findConfigDir(startDir string) option.Option[string] needs fs.Files {
 	match driver.FindModuleDir(startDir) {
-	case option.Some{Value: modDir}:
-		return option.Some[string]{Value: modDir}
+	case option.Some{modDir}:
+		return option.Some[string]{modDir}
 	case option.None:
 	}
 	match driver.FindWorkRoot(startDir) {
-	case option.Some{Value: workRoot}:
-		return option.Some[string]{Value: workRoot}
+	case option.Some{workRoot}:
+		return option.Some[string]{workRoot}
 	case option.None:
 	}
 	if lintRegularFileExists(filepath.Join([]string{startDir, lint.ConfigFile})) {
-		return option.Some[string]{Value: startDir}
+		return option.Some[string]{startDir}
 	}
 	option.None
 }
@@ -349,7 +349,7 @@ func lintRegularFileExists(path string) bool needs fs.Files {
 func loadConfiguredGlossaries(doc lint.Config) Map[string, string] fails lintConfigFail needs fs.Files {
 	let mut glossaries = Map[string, string]{}
 	match doc.Rules.Get("banned-words") {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		if s.HasOptions {
 			match s.Options {
 			case lint.JObj as obj:
@@ -432,7 +432,7 @@ func loadLintWorkspace(
 				continue
 			}
 			match modcheck.BootstrapUnit(stdDir, bPath) {
-			case option.Some{Value: bu}:
+			case option.Some{bu}:
 				units = units.Append(bu)
 				allSrcs = allSrcs.Append([]string{})
 			case option.None:
@@ -561,7 +561,7 @@ func loadLintWorkspace(
 		for pi in 0..nUser {
 			let ui = bootstrapCount + pi
 			let typedOpt = if typedByUnit[ui] >= 0 {
-				option.Some[load.Typed]{Value: load.TypeAt(prog, typedByUnit[ui])}
+				option.Some[load.Typed]{load.TypeAt(prog, typedByUnit[ui])}
 			} else {
 				option.None
 			}
@@ -666,7 +666,7 @@ func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly b
 		Srcs:   srcs,
 		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
 		Deps:   deps,
-		Copies: option.Some[lint.Copies]{Value: copies},
+		Copies: option.Some[lint.Copies]{copies},
 	}
 }
 
@@ -694,7 +694,7 @@ func lintWorkspaceOf(
 		let mut imports = []int{}
 		for k in int(graph.Head[int(uid)])..int(graph.Head[int(uid)+1]) {
 			match at.Get(graph.Edges[k]) {
-			case option.Some{Value: q}:
+			case option.Some{q}:
 				imports = imports.Append(q)
 			case option.None:
 			}
@@ -767,7 +767,7 @@ func killSetsOf(dir string) string needs fs.Files {
 // count.
 func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configuration, res lint.Result) bool needs fs.Files | fs.Writes | io.Stderr {
 	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		filepath.Clean(workDir)
@@ -833,7 +833,7 @@ func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std
 	let mut out = []lint.UnitInput{}
 	for p in paths {
 		match modcheck.BootstrapUnit(stdDir, p) {
-		case option.Some{Value: bu}:
+		case option.Some{bu}:
 			out = out.Append(lint.UnitInput{
 				Module:     "",
 				Path:       p,
@@ -864,7 +864,7 @@ let ceilingRules = []string{"one-field-key"}
 // line each held rule prints.
 func holdCeilings(workDir string, paths []string, conf lint.Configuration, res lint.Result) (lint.Result, bool, []string) needs fs.Files | io.Stderr {
 	let dir = match findConfigDir(resolveConfigSearchDir(workDir, paths)) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		filepath.Clean(workDir)

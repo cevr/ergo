@@ -65,7 +65,7 @@
       "name": "driver-cli-check-cycle-silent",
       "origin": "wf10 SELFHOST-DRIVER-CLI",
       "file": "compiler/cmd/ergo/check_cmd.ergo",
-      "decl": "RunCheck",
+      "decl": "RunCheckWith",
       "from": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 1\n",
       "to": "\tcase driver.CycleError as ce:\n\t\temitCheckFailure(opts.Json, driver.FormatCycle(ce), \"E_CYCLE\", \"\")\n\t\treturn 0\n",
       "rule": "ergo check rejects import cycles with exit code 1.",

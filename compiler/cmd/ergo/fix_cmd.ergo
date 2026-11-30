@@ -316,7 +316,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 			}
 			for lf in lawRep.Updated {
 				let prev = match fileContents.Get(lf.Path) {
-				case option.Some{Value: v}:
+				case option.Some{v}:
 					v
 				case option.None:
 					""
@@ -390,7 +390,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		for f in lintRes.Findings {
 			if lintRes.Checked && f.HasFix && f.File != "" {
 				let prevList = match fixesByRel.Get(f.File) {
-				case option.Some{Value: xs}:
+				case option.Some{xs}:
 					xs
 				case option.None:
 					[]lint.Fix{}
@@ -627,7 +627,7 @@ func executeLenFix(store driver.PkgStore, workDir string, write bool) fixSummary
 		}
 		for f in res.Files {
 			let prev = match origMap.Get(f.Path) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				""
@@ -670,7 +670,7 @@ func executeQualifiedFix(store driver.PkgStore, workDir string, opts FixOptions,
 		}
 		for f in res.Files {
 			let prev = match origMap.Get(f.Path) {
-			case option.Some{Value: v}:
+			case option.Some{v}:
 				v
 			case option.None:
 				""
