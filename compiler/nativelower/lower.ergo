@@ -856,6 +856,9 @@ func emitStrCmp(a mut objfmt.Amd64Asm, c fnCtx, sa int, sb int) {
 	objfmt.BindLabel(a, decide)
 }
 
+// rcBelowOrEqual is x86's BE condition (JBE): unsigned at most.
+let rcBelowOrEqual = uint8(0x6)
+
 // emitConcat sets x.Dst to x.A's bytes then x.B's in a new block (an
 // empty result is the zero string): the operands are read before Dst is
 // written.
@@ -869,6 +872,15 @@ func emitConcat(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj
 	objfmt.AddRR(a, rax, rcx)
 	objfmt.CmpImm32(a, rax, 0)
 	objfmt.Je(a, empty)
+	// A block's payload size is 32 bits (ErgoRCHeader.payload_size); std's
+	// blocks stop at 2^31-1 bytes (std_buffer), and so does this: a longer
+	// result is the out-of-memory defect, never a size cut short.
+	let fits = objfmt.NewLabel(a)
+	objfmt.MovImm64(a, rdx, uint64(0x7FFFFFFF))
+	objfmt.CmpRR(a, rax, rdx)
+	objfmt.Jcc(a, rcBelowOrEqual, fits)
+	objfmt.CallSym(a, c.oom)
+	objfmt.BindLabel(a, fits)
 	objfmt.MovRR(a, rdi, rax)
 	objfmt.MovImm64(a, rsi, uint64(0))
 	objfmt.MovImm64(a, rdx, uint64(0))
@@ -1292,12 +1304,26 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 	case objfmt.NotLinked as n:
 		for sym in schedulerSyms() {
 			if n.Op == "symbol" && strings.HasSuffix(n.Reason, "undefined symbol "+sym) {
-				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)), and compiler/nativert has no freestanding scheduler the in-process link can take yet (NB-5A)")
+				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)): link it with nativert.FreeScheduler's objects too (LinkScheduled)")
 			}
 		}
 		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
+}
+
+// LinkScheduled links progs as LinkProgram does with rt, and a program
+// that runs on the scheduler with rt and sched, compiler/nativert's
+// FreeScheduler objects: a program that starts no task carries no
+// scheduler (the in-process link keeps every section it is given).
+func LinkScheduled(progs [][]byte, rt [][]byte, sched [][]byte) []byte fails nativeplan.NotLowered {
+	LinkProgram(progs, rt) catch {
+	case nativeplan.NotLowered as n:
+		if n.Stage != "link" || n.Kind != "scheduler" {
+			return n
+		}
+		return try LinkProgram(progs, rt.Concat(sched))
+	}
 }
 
 // schedulerSyms are the symbols of a program that runs on the scheduler:

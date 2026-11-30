@@ -115,11 +115,10 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 		}
 	}
 	rtObjs := compileNativeRuntime(t, ctx, filepath.Join(corpus, "rt"))
-	linkArgs := append([]string{"link", "-o", corpus}, rtObjs...)
+	linkArgs := append(append(append([]string{"link", "-o", corpus}, rtObjs...), "-sched"), compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched"))...)
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
 	}
-	linkHosted(t, ctx, corpus, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched")))
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
@@ -806,31 +805,6 @@ func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []str
 		objs = append(objs, obj)
 	}
 	return objs
-}
-
-// linkHosted links each program nativeagree link left to the harness (a
-// NAME.hosted marker: it runs on the scheduler, which the in-process link
-// refuses until a freestanding one exists, NB-5A), and its leak check,
-// with the hosted runtime and scheduler objects rt: cc -static -pthread,
-// libc's. Only this harness links so; ergo build refuses the program.
-func linkHosted(t *testing.T, ctx context.Context, corpus string, rt []string) {
-	t.Helper()
-	marks, err := filepath.Glob(filepath.Join(corpus, "*.hosted"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range marks {
-		name := strings.TrimSuffix(m, ".hosted")
-		for _, exe := range []string{name, name + ".leak"} {
-			if _, err := os.Stat(exe + ".o"); err != nil {
-				continue
-			}
-			args := append([]string{"-static", "-pthread", "-o", exe, exe + ".o"}, rt...)
-			if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
-				t.Fatalf("cc -o %s: %v\n%s", exe, err, out)
-			}
-		}
-	}
 }
 
 func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEntry) nativeObs {
