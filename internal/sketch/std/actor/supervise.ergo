@@ -20,6 +20,7 @@ type ChildID {
 func ChildName(id ChildID) string { id.name }
 
 // ChildSpec defines a supervised child's name, restart policy, and start factory, whose start needs the capability row R besides the scheduler; ChildSpec written bare is the spec whose start needs only the scheduler.
+// ergo:was ScopedChildSpec
 type ChildSpec[R] {
 	Name    string,
 	Restart RestartMode,
@@ -27,16 +28,19 @@ type ChildSpec[R] {
 }
 
 // PermanentChild constructs a ChildSpec whose child is always restarted on exit unless the supervisor shuts down.
+// ergo:was ScopedPermanentChild
 func PermanentChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Permanent, Start: start}
 }
 
 // TransientChild constructs a ChildSpec whose child is restarted only after an abnormal termination.
+// ergo:was ScopedTransientChild
 func TransientChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Transient, Start: start}
 }
 
 // TemporaryChild constructs a ChildSpec whose child is never automatically restarted and is dropped upon exit.
+// ergo:was ScopedTemporaryChild
 func TemporaryChild[R](name string, start own func() Target needs R | time.Scheduler) ChildSpec[R] {
 	ChildSpec[R]{Name: name, Restart: Temporary, Start: start}
 }
@@ -75,6 +79,7 @@ type supMsg[R] =
 	| supShutdown{Ack sync.Deferred[bool]}
 
 // DynamicSupervisor supervises a dynamic, ordered tree of sibling actors under OneForOne, RestForOne, or AllForOne restart strategies; its children's starts need the capability row R besides the scheduler, and DynamicSupervisor written bare supervises children that need only the scheduler.
+// ergo:was ScopedSupervisor
 type DynamicSupervisor[R] {
 	p   peer,
 	raw Actor[supState[R], supMsg[R], machines.Decision[supState[R], bool], tasks.GaveUp],
@@ -144,6 +149,7 @@ func startSupervisor[R](policy tasks.Supervision, _ func() needs R) DynamicSuper
 }
 
 // SuperviseSet starts an ordered set of sibling children described by specs under policy; startup order matches specs and shutdown order reverses it.
+// ergo:was StartScopedSupervisor
 func SuperviseSet[R](specs []ChildSpec[R], policy tasks.Supervision) DynamicSupervisor[R] fails Stopped | tasks.GaveUp needs R | time.Scheduler | time.Clock {
 	let sup = startSupervisor(policy, func() needs R {})
 	for spec in specs {
@@ -164,6 +170,7 @@ func shutdownQuiet[R](sup DynamicSupervisor[R]) {
 }
 
 // AddChild starts spec on sup in its dynamic child order and returns its assigned ChildID.
+// ergo:was AddScopedChild
 func AddChild[R](sup DynamicSupervisor[R], spec ChildSpec[R]) ChildID fails Stopped | tasks.GaveUp needs time.Scheduler {
 	let r = Reply[ChildID, tasks.GaveUp]{
 		slot:     sync.NewDeferred[replyOutcome[ChildID, tasks.GaveUp]](),
@@ -191,6 +198,7 @@ func AddChild[R](sup DynamicSupervisor[R], spec ChildSpec[R]) ChildID fails Stop
 }
 
 // StopChild terminates and removes child id from sup without triggering a restart.
+// ergo:was StopScopedChild
 func StopChild[R](sup DynamicSupervisor[R], id ChildID) fails Stopped {
 	let ack = sync.NewDeferred[bool]()
 	let _ = sup.raw.Ask(supStopChild{ID: id, Ack: ack}) catch {
@@ -203,6 +211,7 @@ func StopChild[R](sup DynamicSupervisor[R], id ChildID) fails Stopped {
 }
 
 // Children returns the active child IDs managed by sup in startup order.
+// ergo:was ScopedChildren
 func Children[R](sup DynamicSupervisor[R]) []ChildID {
 	let reply = sync.NewDeferred[[]ChildID]()
 	let _ = sup.raw.Ask(supChildren{Reply: reply}) catch {
@@ -220,6 +229,7 @@ func Count[R](sup DynamicSupervisor[R]) int {
 }
 
 // RestartsOf returns how many times child id has been restarted by sup.
+// ergo:was ScopedRestartsOf
 func RestartsOf[R](sup DynamicSupervisor[R], id ChildID) int {
 	let reply = sync.NewDeferred[int]()
 	let _ = sup.raw.Ask(supRestartsOf{ID: id, Reply: reply}) catch {
@@ -232,6 +242,7 @@ func RestartsOf[R](sup DynamicSupervisor[R], id ChildID) int {
 }
 
 // Shutdown cleanly stops all children of sup in reverse startup order and terminates sup.
+// ergo:was ShutdownScoped
 func Shutdown[R](sup DynamicSupervisor[R]) fails tasks.GaveUp {
 	if !sup.p.ended() {
 		let ack = sync.NewDeferred[bool]()

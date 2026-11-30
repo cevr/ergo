@@ -201,31 +201,11 @@ func (c *checker) unknownMember(x *syntax.SelectorExpr, pn *PkgName) {
 			return
 		}
 	}
-	if to, ok := RetiredStd[pn.Pkg.Path+"."+x.Sel.Name]; ok && pn.Pkg.Std() {
-		c.errorf(x.Sel, CodeUnknown, "%s.%s is retired: write %s.%s, the same declaration under its one name (types.md, Generics 7)", pn.Name, x.Sel.Name, pn.Name, to)
+	if to := Replacement(pn.Pkg, x.Sel.Name); to != "" {
+		c.errorf(x.Sel, CodeUnknown, "%s.%s is retired: write %s.%s, the declaration that replaces it (its doc says ergo:was %s)", pn.Name, x.Sel.Name, pn.Name, to, x.Sel.Name)
 		return
 	}
 	c.errorf(x.Sel, CodeUnknown, "%s.%s is not an exported declaration of package %s", pn.Name, x.Sel.Name, pn.Pkg.Path)
-}
-
-// RetiredStd maps a std declaration that a language change retired,
-// "path.Name", to the name in the same package that replaces it with the
-// same meaning, so a use of the old name is one S104 naming the new one
-// and the rewrite is a rename. The Scoped twins of std actor fold into
-// their row-generic names, since a bare row-only name is its empty-row
-// instance (RSI-EMPTY-ROW-GENERICS; types.md, Generics 7).
-var RetiredStd = map[string]string{
-	"actor.ScopedChildSpec":       "ChildSpec",
-	"actor.ScopedPermanentChild":  "PermanentChild",
-	"actor.ScopedTransientChild":  "TransientChild",
-	"actor.ScopedTemporaryChild":  "TemporaryChild",
-	"actor.ScopedSupervisor":      "DynamicSupervisor",
-	"actor.StartScopedSupervisor": "SuperviseSet",
-	"actor.AddScopedChild":        "AddChild",
-	"actor.StopScopedChild":       "StopChild",
-	"actor.ScopedChildren":        "Children",
-	"actor.ScopedRestartsOf":      "RestartsOf",
-	"actor.ShutdownScoped":        "Shutdown",
 }
 
 // hostSelector is x.Sel on a value of the host type n, or on a go.Ref[n]
