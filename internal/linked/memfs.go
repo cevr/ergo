@@ -64,7 +64,12 @@ func readModule(dir string, skip map[string]bool) (map[string]string, error) {
 			}
 			return nil
 		}
-		if path.Ext(rel) != ".ergo" && path.Base(rel) != "ergo.mod" {
+		if path.Ext(rel) != ".ergo" && path.Base(rel) != "ergo.mod" && !embeddable(rel) {
+			return nil
+		}
+		// A _test.ergo file is its package's test build's (its embeds read
+		// the package's testdata), never the library the binary links.
+		if strings.HasSuffix(rel, "_test.ergo") {
 			return nil
 		}
 		data, err := os.ReadFile(p)
@@ -75,4 +80,13 @@ func readModule(dir string, skip map[string]bool) (map[string]string, error) {
 		return nil
 	})
 	return out, err
+}
+
+// embeddable reports whether the module file rel is one a package embeds
+// beside its source (embed.File): a C source or header of a package
+// folder, as compiler/nativert carries the runtime it links. Test data is
+// no package's.
+func embeddable(rel string) bool {
+	ext := path.Ext(rel)
+	return (ext == ".c" || ext == ".h") && !strings.Contains("/"+rel, "/testdata/")
 }

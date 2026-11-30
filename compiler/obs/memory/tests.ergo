@@ -20,4 +20,4 @@ func oneRecording() Store {
 	s
 }
 
-let inMemory = context { obs.Store: New(), obs.Machine: linux, obs.Observe: obs.New(oneRecording(), linux) }
+let inMemory = context { obs.Store: New(), obs.Machine: linux, obs.Observe: obs.New(oneRecording(), linux, NewRecorder(Map[string, obs.Recorded]{})), obs.Recorder: NewRecorder(Map[string, obs.Recorded]{}) }

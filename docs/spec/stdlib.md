@@ -2259,6 +2259,21 @@ Std `bench` is the referee of `ergo bench` ([specs/bench.md](../specs/bench.md))
 
 *Prior art:* strobe (Rust, `src/stats.rs`) is the source of the method; `golang.org/x/perf/benchstat` tests unpaired samples (Mann-Whitney, inferred, not fetched); MoonBit's `moon bench` prints a mean and a deviation and compares nothing; Gleam, ReScript and Elixir have no paired verdict in their toolchains (Elixir's Benchee summarizes runs).
 
+## profile
+
+Std `profile` (NB-PROFILER) is the program's half of `ergo record` ([observability.md](../specs/native-backend/observability.md), Measure and compare): the counter tree a measuring process hands the program, the regions the program measures with it, and the sampler `ergo record` runs a program under. The host is `runtime/v1/profile` on the Go route and `compiler/nativert/ergo_profile.c` on the native route; both read `ERGO_PERF_FDS` (`instructions=FD,cache-misses=FD`, `internal/opcount`'s `Tree.Spec`) and write `ERGO_STAGE_REGIONS` in `internal/stage`'s regions format, each record with its parent.
+
+| Declaration | Meaning |
+| --- | --- |
+| `func Region[T, E, R](name string, body func() T fails E needs R) T fails E needs R \| Counters` | Measure `body` as the region `name`: the counter readings at both ends, nested under the open region. Off (no counter tree) it is one `On()` branch and the body. |
+| `type Counters { On() bool, Read() Reading, Begin(name string), End(), Spans() []Span }` | The counter tree. Laws `CountsAreMonotonic` (readings never fall) and `RegionsNest` (each span's parent began before it and ended after it). |
+| `type Reading { Instructions uint64, CacheMisses uint64 }`; `type Span { Name, Parent int, Begin, End Reading }`; `Delta`, `Nested`, `Text` | One reading, one region, and the regions format (`Text`, law `TextNamesEverySpan`). |
+| `type Sampler { Sample(path, args, env, dir) Run fails NoCounter \| NotOnThisOs \| Failed }` | Run a program under the counter tree with its user instructions sampled (frequency mode below `perf_event_max_sample_rate`, each sample weighed by its period, call chains leaf first, `CLOCK_MONOTONIC` times). Law `NoProgramIsAFailure`. `Run` carries the exit status, the counts, the samples, what the kernel lost or throttled, and the regions file's text. |
+| `type Host` (`NewHost() needs os.Ambient`, `NewTestHost() needs fstest.TestAmbient`) | Both on this host through `perf_event_open`; elsewhere `NotOnThisOs`. |
+| `profile/memory`: `New(on, instructions, misses)`, `NewSampler(runs)` | A counter tree that steps by fixed counts and a sampler that answers given runs, for laws. |
+
+The top-level law `DisabledProfilerCostsOneBranch` counts the provider's calls through an unexported tally: off, a region of any depth calls `On` once a level and nothing else. *Prior art:* Go's `runtime/pprof` labels and `trace.WithRegion` tag samples and regions with time only; Elixir's `:eprof`/`:fprof` and Gleam (on the BEAM) profile from outside the program with no region of its own; ReScript has none. Ergo's regions read the hardware counters, so a region's cost is counted, not timed.
+
 ## Process
 
 Package `process` runs a block as a process: a child task whose end is one typed value, never the caller's crash. It is plain Ergo over `task.Go`, `task.StopAfter` and `task.ExitOf` ([runtime.md](runtime.md#tasks) Tasks 13, 14): one child task, and for a time limit one alarm on the `Scheduler`'s clock, whose stop `ExitOf` gives as `Stopped`, which `Run` gives as `OverTime`. At the limit's instant the block's own events come first, so a block whose wait ends at the limit gives its value.

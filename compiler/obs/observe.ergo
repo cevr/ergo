@@ -57,13 +57,16 @@ type Observe {
 }
 
 // Tool is the Observe of a store and a machine.
-type Tool { store Store, host Machine } implements Observe
+type Tool { store Store, host Machine, recorder Recorder } implements Observe
 
-// New is the Observe over store on machine.
-func New(store Store, on Machine) Tool { Tool{store: store, host: on} }
+// New is the Observe over store on machine, whose programs recorder
+// runs.
+func New(store Store, on Machine, recorder Recorder) Tool { Tool{store: store, host: on, recorder: recorder} }
 
 func Record(t Tool, words []string) Answer fails Usage | Refused | ProgramFailed | Hung | Stopped {
-	try unbuilt("record", words, "NB-PROFILER", "ergo record writes events and samples to the store once the recorder lands")
+	with context { Store: t.store, Recorder: t.recorder } {
+		try record(words)
+	}
 }
 
 func Query(t Tool, words []string) Answer fails Usage | Refused {
@@ -130,8 +133,8 @@ let views = []viewRow{
 	v("waits", "OBS-TRACE", true, false, false),
 	v("machines", "OBS-TRACE", true, false, false),
 	v("actors", "OBS-TRACE", true, false, false),
-	v("hotspots", "NB-PROFILER", true, false, true),
-	v("regions", "NB-PROFILER", true, false, true),
+	v("hotspots", "", true, false, true),
+	v("regions", "", true, false, true),
 	v("allocs", "OBS-ALLOC", true, false, true),
 	v("rc", "OBS-ALLOC", true, false, true),
 	v("heap", "OBS-ALLOC", true, false, true),
@@ -143,7 +146,7 @@ let views = []viewRow{
 	v("in", "OBS-STOP", true, false, false),
 	v("out", "OBS-STOP", true, false, false),
 	viewRow{name: "host", unit: "", ofObject: false, ofAddress: false, alone: true, diffs: false},
-	v("pprof", "NB-PROFILER", true, false, false),
+	v("pprof", "", true, false, false),
 	v("otlp", "OBS-TRACE", true, false, false),
 	v("perfetto", "OBS-TRACE", true, false, false),
 }
@@ -195,6 +198,9 @@ func query(words []string) Answer fails Usage | Refused needs Store | Machine {
 		}
 		let a = try resolved(h.Value.Before, name)
 		let b = try resolved(h.Value.After, name)
+		if name == "hotspots" || name == "regions" {
+			return try profileDiff(a, b, name)
+		}
 		let unit = if x.unit == "" { "OBS-TRACE" } else { x.unit }
 		return try notRecorded(string(a)+".."+string(b), name, unit)
 	case None:
@@ -207,6 +213,9 @@ func query(words []string) Answer fails Usage | Refused needs Store | Machine {
 		let id = try resolved(first, name)
 		if x.unit != "" {
 			return try notRecorded(string(id), name, x.unit)
+		}
+		if name != "summary" {
+			return try profileView(id, name)
 		}
 		return try summary(id)
 	case None:
@@ -336,7 +345,7 @@ func hostAnswers() bool needs Observe {
 		match r {
 		case StoreRow:
 			store = true
-		case CounterRow, SettingRow, ObjectRow:
+		case CounterRow, SettingRow, ObjectRow, RunRow, HotspotRow, RegionRow, FileRow:
 		}
 	}
 	a.Id == "host" && store

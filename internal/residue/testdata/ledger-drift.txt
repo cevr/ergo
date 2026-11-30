@@ -308,8 +308,8 @@ row	modules/work	ws5e-lines-keep-removed	from	d52eacc939
 row	modules/work	ws5e-measured-not-marked	from	d52eacc939
 row	modules/work	ws5e-measured-takes-theirs	from	d52eacc939
 row	modules/work	ws5e-text-merge-blind	from	d52eacc939
-row	runtime	bs1-missing-import	from	265caa198d
-row	runtime	fusion-embed-drops-fuse	from	265caa198d
+row	runtime	bs1-missing-import	from	aa8dfb4473
+row	runtime	fusion-embed-drops-fuse	from	aa8dfb4473
 row	runtime/rt	virtual-alarm-now-never-runs	from	f2bdb3b535
 row	runtime/v1/exec	cu4-no-group-wait	from	db9707ef3d
 row	runtime/v1/exec	cu4b-checks-stopped-caller	from	db9707ef3d
