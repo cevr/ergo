@@ -1000,9 +1000,21 @@ func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
 	})
 	t.Run("getwd", func(t *testing.T) {
 		for _, dir := range []string{root, filepath.Join(root, "sub"), filepath.Join(root, "with space")} {
-			got := runHostDriver(t, ctx, drv, dir, nil, "", "getwd")
-			oracle := runHostDriver(t, ctx, os.Args[0], dir, []string{"ERGO_HOST_ORACLE=getwd"}, "", "-test.run=^TestNativeHostOracle$")
+			got := runHostDriver(t, ctx, drv, dir, nil, "", "getwd", "--")
+			oracle := runHostDriver(t, ctx, os.Args[0], dir, []string{"ERGO_HOST_ORACLE=getwd"}, "", "-test.run=^TestNativeHostOracle$", "--")
 			compareHostAnswers(t, got, oracle)
+		}
+		// A working directory over PATH_MAX: getcwd fails with
+		// ENAMETOOLONG and Go walks up through "..": found, and failing
+		// at an ancestor that cannot be read.
+		for _, deny := range []int{-1, 7} {
+			comps := deepFolder(t, root, fmt.Sprintf("deep%d", deny+1), 20, deny)
+			got := runHostDriver(t, ctx, drv, root, nil, "", append([]string{"getwd", "--"}, comps...)...)
+			oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=getwd"}, "", append([]string{"-test.run=^TestNativeHostOracle$", "--"}, comps...)...)
+			compareHostAnswers(t, got, oracle)
+			if deny < 0 && !strings.HasPrefix(got[0], "T 0 ") {
+				t.Fatalf("the deep folder's Getwd failed: %.300q", got[0])
+			}
 		}
 	})
 	t.Run("stdin", func(t *testing.T) {
@@ -1041,6 +1053,10 @@ func TestNativeHostPrimitivesAgreeWithGo(t *testing.T) {
 			t.Fatalf("stdin-lines on a closed pipe: %v", err)
 		}
 		compareHostAnswers(t, strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n"), linesOf("one\ntw"))
+		// IsTerminal of a pipe (no terminal here to hold the other answer).
+		got := runHostDriver(t, ctx, drv, root, nil, "x", "tty")
+		oracle := runHostDriver(t, ctx, os.Args[0], root, []string{"ERGO_HOST_ORACLE=tty"}, "x", "-test.run=^TestNativeHostOracle$")
+		compareHostAnswers(t, got, oracle)
 	})
 }
 
@@ -1105,9 +1121,17 @@ func TestNativeHostOracle(t *testing.T) {
 	case "get":
 		v := os.Getenv(string(key))
 		fmt.Fprintf(&out, "%d:%s\n", len(v), v)
+	case "tty":
+		fmt.Fprintf(&out, "T %d\n", map[bool]int{false: 0, true: 1}[v1.IOStdinIsTerminal()])
 	case "getwd":
-		d, err := syscall.Getwd()
-		fmt.Fprintf(&out, "T %d %d:%s\n", errnoOf(err), len(d), d)
+		for _, c := range os.Args[slices.Index(os.Args, "--")+1:] {
+			if err := os.Chdir(c); err != nil {
+				t.Fatal(err)
+			}
+		}
+		os.Unsetenv("PWD")
+		d, e := v1.OSHostGetwd()
+		fmt.Fprintf(&out, "T %d %d:%s\n", e, len(d), d)
 	}
 	os.Stdout.WriteString(out.String())
 	os.Exit(0)
@@ -1182,6 +1206,57 @@ func goHostAnswer(op, p, q string) string {
 
 // seedHostTree makes the law's tree at root and gives the paths it asks
 // about, relative to root (the driver runs there) and absolute.
+// deepFolder makes under root/top a chain of n folders of 250-byte names
+// (each beside a sibling, so a walk up must search), longer than PATH_MAX
+// in all, and gives the names to enter in turn from root. At level deny
+// (if not negative) the folder can be entered but not read, until the test
+// ends.
+func deepFolder(t *testing.T, root, top string, n, deny int) []string {
+	t.Helper()
+	comps := []string{top}
+	fd, err := syscall.Open(root, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkdirat(fd, top, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	next, err := syscall.Openat(fd, top, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+	syscall.Close(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd = next
+	defer syscall.Close(fd)
+	for i := range n {
+		name := fmt.Sprintf("%03d", i) + strings.Repeat("d", 247)
+		for _, s := range []string{"a" + name[1:], name} {
+			if err := syscall.Mkdirat(fd, s, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		next, err := syscall.Openat(fd, name, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == deny {
+			if err := syscall.Fchmod(next, 0o311); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				syscall.Fchmod(next, 0o755)
+				syscall.Close(next)
+			})
+		}
+		if i != deny {
+			defer syscall.Close(next)
+		}
+		comps = append(comps, name)
+		fd = next
+	}
+	return comps
+}
+
 func seedHostTree(t *testing.T, root string, seed uint64) []string {
 	t.Helper()
 	r := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))

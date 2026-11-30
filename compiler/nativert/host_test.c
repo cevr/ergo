@@ -46,6 +46,8 @@ ErgoSlice ergo_os_env_entries(void);
 ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
+int64_t ergo_host_read_cap(int64_t size);
+int64_t ergo_host_read_grow(int64_t cap);
 
 static void put_text(ErgoStr s) {
     printf("%lld:", (long long)s.len);
@@ -163,6 +165,39 @@ static int laws(void) {
     c = ergo_fs_confine((const uint8_t *)"/nonexistent/loop-probe-x", 25, (const uint8_t *)"a//b/./../c/", 12);
     bad |= c.ok != 1 || c.v.len != 29 || memcmp(c.v.ptr, "/nonexistent/loop-probe-x/a/c", 29) != 0;
     drop_text(c.v);
+    /* The read's size arithmetic at the block bound (2^32 - 1), around
+       2^31 and 2^32: never past the bound, never wrapping, always growing
+       until the bound, then refused. */
+    const int64_t lim = (int64_t)0xFFFFFFFF;
+    for (int64_t base = (int64_t)1 << 31; base <= ((int64_t)1 << 33); base <<= 1) {
+        for (int64_t d = -3; d <= 3; d++) {
+            int64_t s = base + d;
+            int64_t cap = ergo_host_read_cap(s);
+            bad |= s >= lim ? cap != -1 : cap != s + 1;
+            int64_t g = ergo_host_read_grow(s);
+            bad |= s >= lim ? g != -1 : (g <= s || g > lim);
+        }
+    }
+    bad |= ergo_host_read_cap(-1) != 512 || ergo_host_read_cap(lim - 1) != lim || ergo_host_read_grow(lim - 1) != lim;
+    for (int64_t cap = 512, steps = 0; cap > 0; steps++) {
+        int64_t g = ergo_host_read_grow(cap);
+        bad |= steps > 200 || (g != -1 && g <= cap);
+        cap = g;
+    }
+    /* A sparse file of 2^32 bytes (one past what a block holds): ReadFile
+       fails EFBIG before it keeps a byte, and leaks nothing. */
+    char big[] = "/tmp/ergo_host_test_bigXXXXXX";
+    int bf = mkstemp(big);
+    if (bf >= 0) {
+        bad |= ftruncate(bf, (off_t)lim + 1) != 0;
+        close(bf);
+        r = ergo_fs_read_file((const uint8_t *)big, (int64_t)strlen(big));
+        bad |= r.err != 27 || r.v.len != 0;
+        drop_text(r.v);
+        unlink(big);
+    } else {
+        bad = 1;
+    }
     /* Every block the laws made is dropped. */
     ErgoAllocStats st = ergo_alloc_stats();
     bad |= st.live_blocks != 0;
@@ -246,7 +281,19 @@ int main(int argc, char **argv, char **envp) {
         }
         return 0;
     }
+    if (strcmp(m, "tty") == 0) {
+        printf("T %lld\n", (long long)ergo_io_stdin_is_terminal());
+        return 0;
+    }
     if (strcmp(m, "getwd") == 0) {
+        /* getwd [--] DIR...: into each DIR in turn, so the folder may be
+           deeper than one path can name. */
+        for (int i = 2; i < argc; i++) {
+            if (strcmp(argv[i], "--") != 0 && chdir(argv[i]) != 0) {
+                perror(argv[i]);
+                return 1;
+            }
+        }
         ErgoHostText r = ergo_os_getcwd();
         printf("T %lld ", (long long)r.err);
         put_text(r.v);

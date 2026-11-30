@@ -414,6 +414,47 @@ static void test_sys(void) {
     CHECK(ergo_write(1, (const uint8_t *)"", 0) == 0);
 }
 
+/* ---- The environment's one reader (ergo_os.h) ---- */
+
+void ergo_rt_init(int argc, char **argv, char **envp);
+const char *ergo_os_env(const char *name);
+const char *ergo_os_env_n(const uint8_t *name, int64_t n);
+
+static bool same_text(const char *a, const char *b) {
+    if (a == NULL || b == NULL) {
+        return a == b;
+    }
+    while (*a != '\0' && *a == *b) {
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* Go's syscall rules: an entry's name ends at its first '=', a name's
+   first entry wins, an empty name and an entry with no '=' are never set,
+   and nothing is set before ergo_rt_init gives an envp. */
+static void test_env(void) {
+    int argc = ergo_rt_argc();
+    char **argv = ergo_rt_argv();
+    char **envp = ergo_rt_envp();
+    ergo_rt_init(argc, argv, NULL);
+    CHECK(ergo_os_env_n((const uint8_t *)"A", 1) == NULL);
+    char *fake[] = {"A=1", "A=2", "B=x=y", "NOEQ", "=empty", "C=", NULL};
+    ergo_rt_init(argc, argv, fake);
+    CHECK(same_text(ergo_os_env("A"), "1"));
+    CHECK(same_text(ergo_os_env("B"), "x=y"));
+    CHECK(ergo_os_env("B=x") == NULL);
+    CHECK(ergo_os_env("NOEQ") == NULL);
+    CHECK(ergo_os_env("") == NULL);
+    CHECK(ergo_os_env_n((const uint8_t *)"", 0) == NULL);
+    CHECK(same_text(ergo_os_env("C"), ""));
+    CHECK(ergo_os_env_n((const uint8_t *)"A\0", 2) == NULL);
+    CHECK(same_text(ergo_os_env_n((const uint8_t *)"AB", 1), "1"));
+    CHECK(ergo_os_env("D") == NULL);
+    ergo_rt_init(argc, argv, envp);
+}
+
 enum { ALLOC_MANY = 5000 };
 
 static void *g_many[ALLOC_MANY];
@@ -773,6 +814,7 @@ int main(int argc, char **argv) {
     bool verbose_layout = (argc > 1 && arg_is(argv[1], "--layout"));
     emit_and_check_layouts(verbose_layout);
     test_sys();
+    test_env();
     test_alloc();
     test_rc_dup_drop_recursive();
     test_rc_shared_and_static();
