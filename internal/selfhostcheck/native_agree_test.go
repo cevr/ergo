@@ -1402,13 +1402,21 @@ func hostRuns(seed uint64, paths []string) []hostRun {
 // non-UTF-8 names, links, a denied file, a folder of 10,000 entries) with
 // seeded arguments, environments and stdin shapes (hostRuns): stdout,
 // stderr and status are the Go route's. A program the native route refuses
-// for the multi-result extern call (`statement tdef`, the lowering lane's
-// seam: seam-tuple-results.md in HOST-EXTERNS-NATIVE's unit) is logged and
-// its native half waits on it; any other refusal fails.
+// for a form of hostWaits is logged and its native half waits on it; any
+// other refusal fails, and so does a line of hostWaits no program meets
+// (the list only shrinks as the lowering lane lowers its forms).
 func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	root := filepath.Join(tmp, "host-tree")
 	paths := seedHostTree(t, root, 2)
 	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
+	met := make([]bool, len(hostWaits))
+	defer func() {
+		for i, m := range met {
+			if !m && !t.Failed() {
+				t.Errorf("no host program is refused for %q any more: delete its line of hostWaits", hostWaits[i])
+			}
+		}
+	}()
 	for _, seed := range hostProgramSeeds {
 		src := hostProgram(seed)
 		replay := fmt.Sprintf("replay: go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/host$' (seed %d)", seed)
@@ -1425,11 +1433,18 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 		}
 		native := filepath.Join(dir, "host")
 		why := nativeIRProgram(t, ctx, tool, dir, "host", singleIR(t, ctx, cli, dir, dir), rt, rows)
-		if why != "" && !strings.Contains(why, "statement tdef") {
+		waits := -1
+		for i, w := range hostWaits {
+			if why != "" && strings.Contains(why, w) {
+				waits = i
+			}
+		}
+		if why != "" && waits < 0 {
 			t.Fatalf("seed %d: the native route refused the host program: %s\n%s\n%s", seed, why, src, replay)
 		}
 		if why != "" {
-			t.Logf("seed %d: native half waits on the multi-result extern call: %s", seed, why)
+			met[waits] = true
+			t.Logf("seed %d: native half waits on a form the lowering lane owes: %s", seed, why)
 		}
 		for i, run := range hostRuns(seed, paths) {
 			gout, gerr, gst := hostProgramRun(t, ctx, goBin, root, run)
@@ -1445,6 +1460,16 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 			}
 		}
 	}
+}
+
+// hostWaits are the refusals (their texts) of the forms the host programs
+// reach that the native route does not lower yet, which the lowering lane
+// owes (NB-4): a program's first refusal is one of them or the test fails.
+// The route names a program's first refusal only, so the forms behind it
+// ([]string: Args, ReadDir and their range; the exit report of runtime/v1's
+// failure records) wait behind this line.
+var hostWaits = []string{
+	"comparison == on unsupported kind", // os.Process.Getenv(k) == option.None: a record's ==
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and

@@ -1735,8 +1735,8 @@ func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 	}
 	let d = temp(st, srcT)
 	if sk == nativeobj.KString {
-		// A string's block is not shared by a part of it: the runtime
-		// copies the part (ergo_str_sub, Go's bounds defect first).
+		// The bounds as ints, the words the target passes (a string's part
+		// is the runtime's copy: nativelower, StrSubSym).
 		let it = try intT(st)
 		let mut bounds = []int{}
 		for b in []int{lo, hi} {
@@ -1748,15 +1748,12 @@ func sliceExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 				bounds = bounds.Append(w)
 			}
 		}
-		emit(st, nativeobj.Call{Dsts: []int{d}, Target: StrSubSym, Args: []int{src, bounds[0], bounds[1]}}, at)
+		emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: bounds[0], Hi: bounds[1]}, at)
 		return d
 	}
 	emit(st, nativeobj.SliceOp{Dst: d, Src: src, Lo: lo, Hi: hi}, at)
 	d
 }
-
-// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert).
-let StrSubSym = "ergo_str_sub"
 
 func appendExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
 	let at = posOf(st, id)
