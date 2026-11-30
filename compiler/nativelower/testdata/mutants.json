@@ -725,6 +725,30 @@
       ]
     },
     {
+      "name": "nativelower-promotion-skips-storeptr",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/promote.ergo",
+      "decl": "promotable",
+      "from": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && x.Val != x.Ptr",
+      "to": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif false && of[x.Ptr] >= 0 && x.Val != x.Ptr",
+      "rule": "A slot written whole through its address by StorePtr (a value with pointers, as compiler/native's move writes it) is promoted like one written by Store (NB-6C r3).",
+      "killers": [
+        "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "nativelower-promoted-store-reversed",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/promote.ergo",
+      "decl": "promoteFunc",
+      "from": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && ok[of[x.Ptr]] {\n\t\t\t\tout = nativeobj.Convert{Dst: of[x.Ptr], Src: x.Val}",
+      "to": "\t\tcase nativeobj.StorePtr as x:\n\t\t\tif of[x.Ptr] >= 0 && ok[of[x.Ptr]] {\n\t\t\t\tout = nativeobj.Convert{Dst: x.Val, Src: of[x.Ptr]}",
+      "rule": "A promoted StorePtr copies the stored value into the slot, and the reference counts see the copy (NB-6C r3).",
+      "killers": [
+        "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
       "name": "nativelower-leaf-defect-without-frame",
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
