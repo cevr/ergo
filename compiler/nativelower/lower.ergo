@@ -1211,10 +1211,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.SliceLit as x:
 		let n = x.Elems.Len()
+		let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Dst]].Elem)
 		if n == 0 {
 			objfmt.MovImm64(a, rax, uint64(0))
 		} else {
-			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
+			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*ew*n))
 			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
 			objfmt.MovImm64(a, rdx, uint64(0))
 			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
@@ -1224,8 +1225,10 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			objfmt.CallSym(a, c.oom)
 			objfmt.BindLabel(a, ok)
 			for i, e in x.Elems {
-				loadWord(a, c.fr, e, 0, rcx)
-				objfmt.StoreMem(a, rcx, rax, 8*i)
+				for w in 0..ew {
+					loadWord(a, c.fr, e, w, rcx)
+					objfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))
+				}
 			}
 		}
 		storeWord(a, c.fr, x.Dst, 0, rax)
@@ -1292,9 +1295,25 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			defectIndexOf(a, *c, ri, rl)
 			objfmt.BindLabel(a, ok)
 		}
-		let d = dstOr(c.fr, x.Dst, 0, rax)
-		a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
-		storeWord(a, c.fr, x.Dst, 0, d)
+		let ew = try nativeplan.SlotWords(c.p, c.f.Slots[x.Dst])
+		if ew == 1 {
+			let d = dstOr(c.fr, x.Dst, 0, rax)
+			a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
+			storeWord(a, c.fr, x.Dst, 0, d)
+			return
+		}
+		// An element of ew words (a []string's: data, length) starts at
+		// word idx*ew of the block.
+		objfmt.MovRR(a, rax, ri)
+		objfmt.MovImm64(a, rdx, uint64(ew))
+		objfmt.ImulRR(a, rax, rdx)
+		loadWord(a, c.fr, x.Slice, 0, rcx)
+		for w in 0..ew {
+			a.LoadIndex(rdx, rcx, rax, 8)
+			storeWord(a, c.fr, x.Dst, w, rdx)
+			objfmt.AddImm32(a, rax, 1)
+		}
+		try dupLoaded(a, o, *c, x.Dst)
 	case nativeobj.StorePtr as x:
 		if c.addrDst.Get(x.Ptr) == option.None {
 			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)

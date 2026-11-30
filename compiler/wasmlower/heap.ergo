@@ -121,7 +121,19 @@ func setPtr(c mut fnCtx, d int, w int) {
 	set(c, d, w)
 }
 
-func emitSliceLit(c mut fnCtx, g mut prog, x nativeobj.SliceLit) {
+// oneWordElems refuses a slice type t whose element is wider than one word
+// (a []string: data and length): emitSliceLit and emitIndex lay out and
+// read one word per element. nativeplan.SlotWords admits a []string for the
+// native route; this lowering does not lower it yet.
+func oneWordElems(p nativeobj.Package, t int, kind string) fails nativeplan.NotLowered {
+	let et = p.Types[t].Elem
+	if try nativeplan.SlotWords(p, et) != 1 {
+		return refuse(kind+" of a slice of "+kindText(p, et), "only slices of one-word elements are lowered yet")
+	}
+}
+
+func emitSliceLit(c mut fnCtx, g mut prog, x nativeobj.SliceLit) fails nativeplan.NotLowered {
+	try oneWordElems(c.p, c.f.Slots[x.Dst], "SliceLit")
 	let n = x.Elems.Len()
 	if n == 0 {
 		wasm.I64Const(&c.code, int64(0))
@@ -143,6 +155,7 @@ func emitIndex(c mut fnCtx, g prog, x nativeobj.Index) fails nativeplan.NotLower
 	if kindOf(*c, x.Slice) != nativeobj.KSlice {
 		return refuse("Index of "+kindText(c.p, c.f.Slots[x.Slice]), "only slice indexing is lowered")
 	}
+	try oneWordElems(c.p, c.f.Slots[x.Slice], "Index")
 	get(c, x.Idx, 0)
 	get(c, x.Slice, 1)
 	op(c, wasm.OpI64GeU)
@@ -160,6 +173,25 @@ func emitIndex(c mut fnCtx, g prog, x nativeobj.Index) fails nativeplan.NotLower
 	op(c, wasm.OpI32Add)
 	wasm.I64Load(&c.code, uint32(3), uint32(0))
 	set(c, x.Dst, 0)
+}
+
+// WideSliceElementsAreRefused: a slice of strings, built (SliceLit) or
+// indexed (Index, a parameter's), is refused with the element's kind in
+// the refusal, never lowered a word per element.
+law WideSliceElementsAreRefused(k int) {
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.BasicType(nativeobj.KString), nativeobj.SliceType(1)}
+	let ret = nativeobj.Return{Vals: []int{0}}
+	let main = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0, 1, 1, 2}, Ops: []nativeobj.Op{nativeobj.ConstStr{Dst: 1, V: "a"}, nativeobj.ConstStr{Dst: 2, V: "bc"}, nativeobj.SliceLit{Dst: 3, Elems: []int{1, 2}}, ret}, Lines: []int{2, 3, 4, 5}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let pick = nativeobj.Func{Name: "pick", Params: []int{0, 1}, Results: []int{0}, Slots: []int{2, 0, 1, 0}, Ops: []nativeobj.Op{nativeobj.Index{Dst: 2, Slice: 0, Idx: 1}, nativeobj.Len{Dst: 3, Src: 2}, nativeobj.Return{Vals: []int{3}}}, Lines: []int{2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let plain = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0}, Ops: []nativeobj.Op{ret}, Lines: []int{2}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let built = k%2 == 0
+	let funcs = if built { []nativeobj.Func{main} } else { []nativeobj.Func{plain, pick} }
+	let p = nativeobj.Package{Path: "prog", Name: "prog", File: "prog.ergo", Files: []string{"prog.ergo"}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: funcs, Inits: []int{}}
+	let _ = Emit([]nativeobj.Package{p}) catch {
+	case nativeplan.NotLowered as n:
+		return n.Kind == (if built { "SliceLit" } else { "Index" })+" of a slice of string"
+	}
+	false
 }
 
 func emitConcat(c mut fnCtx, g mut prog, x nativeobj.Arith) fails nativeplan.NotLowered {
