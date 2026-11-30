@@ -19,7 +19,8 @@ package lower
 //     table function is pure, so the method only forwards;
 //   - the roles a reader cannot see in a name: the task type, the
 //     environment's field that holds it and its poll method
-//     (rows.md, Capability rows 7), and the program's entry: the function Go's main
+//     (rows.md, Capability rows 7), the field that holds the scope of the
+//     owning with in force (inforce.go), and the program's entry: the function Go's main
 //     runs, the environment it builds and whether it fails.
 //
 // The head is additive: the derivative's ergoir decoder
@@ -52,6 +53,7 @@ type irHead struct {
 	Vars    []irHeadVar    `json:"vars"`
 	Bodies  []irFunc       `json:"bodies"`
 	Task    *irHeadTask    `json:"task,omitempty"`
+	Scope   *irHeadScope   `json:"scope,omitempty"`
 	Entry   *irHeadEntry   `json:"entry,omitempty"`
 }
 
@@ -105,6 +107,15 @@ type irHeadTask struct {
 	Type  string `json:"type"`
 	Field string `json:"field"`
 	Poll  string `json:"poll"`
+}
+
+// irHeadScope is the role of the environment's field that holds the scope
+// of the innermost owning with in force (inforce.go, envWith): its Go type,
+// a pointer to the runtime's frame scope, and the field. The program
+// carries it only when it holds a row.
+type irHeadScope struct {
+	Type  string `json:"type"`
+	Field string `json:"field"`
 }
 
 // irHeadEntry is the program's entry: Go's main builds the environment
@@ -162,6 +173,7 @@ func headExitTypes() (*irHeadExit, []irHeadType) {
 type irHeadExtras struct {
 	bodies []irFunc
 	task   *irHeadTask
+	scope  *irHeadScope
 	entry  *irHeadEntry
 	texts  map[string][]irHeadText
 }
@@ -281,7 +293,7 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 			}
 		}
 		if main {
-			h.Task, h.Entry = extras.task, extras.entry
+			h.Task, h.Scope, h.Entry = extras.task, extras.scope, extras.entry
 			if extras.entry != nil {
 				h.Entry = headEntryAsSigned(*extras.entry, h.Funcs)
 				if h.Entry.Fails {

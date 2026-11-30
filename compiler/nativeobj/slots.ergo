@@ -243,7 +243,7 @@ func drawn(codes []int) (Package, Func) {
 	for _ in ops {
 		lines = lines.Append(1)
 	}
-	(p, Func{Name: "F", Params: []int{}, Results: []int{}, Slots: slots, Ops: ops, Lines: lines, Line: 1, Col: 1, File: 0})
+	(p, Func{Name: "F", Params: []int{}, Results: []int{}, Slots: slots, Ops: ops, Lines: lines, Places: []Place{}, Line: 1, Col: 1, File: 0})
 }
 
 // LivenessAgrees: at every call of any drawn function, the dataflow's
