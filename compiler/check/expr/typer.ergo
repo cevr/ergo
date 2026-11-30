@@ -614,7 +614,7 @@ func patternType(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], sub
 	if kind != syntax.KIdent && kind != syntax.KSelectorExpr && kind != syntax.KIndexExpr {
 		return option.None
 	}
-	let ty = types.Resolve(s, envOf(*s, k, t), x)
+	let ty = types.Literal(s, envOf(*s, k, t), x)
 	if valid(*s, ty) {
 		return some(ty)
 	}

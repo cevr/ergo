@@ -1599,7 +1599,7 @@ func witnessText(sp mcPatSpace, s mut store.Store, k Pkg, t Typer, w []int, col 
 }
 
 func resolvePatternTypeNode(s mut store.Store, k Pkg, t Typer, x dense.ID[syntax.Node], subj option.Option[dense.ID[store.TKey]]) option.Option[dense.ID[store.TKey]] {
-	let ty = types.Resolve(s, envOf(*s, k, t), x)
+	let ty = types.Literal(s, envOf(*s, k, t), x)
 	if valid(*s, ty) {
 		return some(ty)
 	}
