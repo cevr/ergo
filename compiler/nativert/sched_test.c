@@ -287,7 +287,7 @@ static void trap_keeps_registers(void *arg) {
             "movq %[r9i], %%r9\n\t"
             "movq %[r10i], %%r10\n\t"
             "movq %[r11i], %%r11\n\t"
-            "subq $1, %%fs:ergo_sched_tls@tpoff\n\t"
+            "subq $1, " ERGO_STEPS_OPERAND "\n\t"
             "jns 1f\n\t"
             "leaq -128(%%rsp), %%rsp\n\t"
             "call ergo_steps_trap\n\t"

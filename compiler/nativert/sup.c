@@ -1,6 +1,3 @@
-#include <stdlib.h>
-#include <string.h>
-
 #include "actor.h"
 
 /* Supervisors (actor.h; NB-5A r5): std actor's DynamicSupervisor
@@ -69,7 +66,7 @@ static SupMsg tick_msg = {.kind = M_TICK};
 static void sup_drop(void *msg) {
     SupMsg *m = (SupMsg *)msg;
     if (m != NULL && m->heap != 0u) {
-        free(m);
+        ergo_os_free(m);
     }
 }
 
@@ -98,9 +95,9 @@ static void exit_notify(void *ctx, ErgoActor *ended, uint32_t kind, void *value)
     (void)ended;
     (void)value;
     ExitCtx *c = (ExitCtx *)ctx;
-    SupMsg *m = (SupMsg *)calloc(1u, sizeof *m);
+    SupMsg *m = (SupMsg *)ergo_os_calloc(1u, sizeof *m);
     if (m == NULL) {
-        abort();
+        ergo_os_abort();
     }
     m->kind = M_EXITED;
     m->heap = 1u;
@@ -108,16 +105,16 @@ static void exit_notify(void *ctx, ErgoActor *ended, uint32_t kind, void *value)
     m->gen = c->gen;
     m->abnormal = kind == ERGO_EXIT_FAILED || kind == ERGO_EXIT_DEFECTED;
     if (ergo_actor_send(c->sup, m) != ERGO_SEND_OK) {
-        free(m);
+        ergo_os_free(m);
     }
     ergo_actor_release(c->sup);
-    free(c);
+    ergo_os_free(c);
 }
 
 static void attach(SupState *s, ErgoActor *t, uint64_t seq, uint64_t gen) {
-    ExitCtx *c = (ExitCtx *)malloc(sizeof *c);
+    ExitCtx *c = (ExitCtx *)ergo_os_alloc(sizeof *c);
     if (c == NULL) {
-        abort();
+        ergo_os_abort();
     }
     ergo_actor_retain(s->self);
     c->sup = s->self;
@@ -334,9 +331,9 @@ static uint32_t sup_step(ErgoActor *self, uint64_t *state, void *msg, void **out
     case M_ADD: {
         if (s->n == s->cap) {
             s->cap = s->cap == 0u ? 8u : s->cap * 2u;
-            s->e = (Entry *)realloc(s->e, s->cap * sizeof(Entry));
+            s->e = (Entry *)ergo_os_realloc(s->e, s->cap * sizeof(Entry));
             if (s->e == NULL) {
-                abort();
+                ergo_os_abort();
             }
         }
         Entry *e = &s->e[s->n];
@@ -399,16 +396,16 @@ static const ErgoActorSpec sup_spec = {
 };
 
 ErgoSup *ergo_sup_start(const ErgoSupPolicy *policy) {
-    ErgoSup *sup = (ErgoSup *)calloc(1u, sizeof *sup);
-    SupState *s = (SupState *)calloc(1u, sizeof *s);
+    ErgoSup *sup = (ErgoSup *)ergo_os_calloc(1u, sizeof *sup);
+    SupState *s = (SupState *)ergo_os_calloc(1u, sizeof *s);
     if (sup == NULL || s == NULL) {
-        abort();
+        ergo_os_abort();
     }
     s->policy = *policy;
     s->origin = ergo_now();
-    s->past = (uint64_t *)calloc((size_t)policy->max + 1u, sizeof(uint64_t));
+    s->past = (uint64_t *)ergo_os_calloc((size_t)policy->max + 1u, sizeof(uint64_t));
     if (s->past == NULL) {
-        abort();
+        ergo_os_abort();
     }
     sup->st = s;
     sup->a = ergo_actor_spawn(&sup_spec, (uint64_t)(uintptr_t)s, 0u);
@@ -472,9 +469,9 @@ void ergo_sup_release(ErgoSup *s) {
     for (uint32_t i = 0; i < st->n; i++) {
         forget(&st->e[i]);
     }
-    free(st->e);
-    free(st->past);
-    free(st);
+    ergo_os_free(st->e);
+    ergo_os_free(st->past);
+    ergo_os_free(st);
     ergo_actor_release(s->a);
-    free(s);
+    ergo_os_free(s);
 }

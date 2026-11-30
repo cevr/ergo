@@ -4,7 +4,6 @@
 /* Internal to the scheduler: the fiber record, the stack pool and the
    context switch (fiber.c), shared with sched.c. */
 
-#include <pthread.h>
 
 #include "sched.h"
 
@@ -92,7 +91,7 @@ struct ErgoFiber {
    take 31 mappings. A slot given back past a worker's cache releases every
    page but its top one. */
 typedef struct ErgoStackPool {
-    pthread_mutex_t mu;
+    ErgoLock mu;
     size_t reserve;
     uint8_t *free_list;
     uint8_t *regions[64];

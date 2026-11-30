@@ -27,6 +27,7 @@ actor	exitKind	provider
 actor	failure	provider
 actor	feed	provider
 actor	final	provider
+actor	halt	provider
 actor	hasLatest	provider
 actor	keep	provider
 actor	latest	provider

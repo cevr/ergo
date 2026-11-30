@@ -19,16 +19,7 @@
    the read this ring keeps pending on the eventfd. That is the one wait
    the model's RingLostWake fault refutes splitting in two. */
 #if defined(__linux__)
-#define _GNU_SOURCE
-#include <errno.h>
 #include <linux/io_uring.h>
-#include <poll.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/eventfd.h>
-#include <sys/mman.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 
 #include "fiber.h"
 
@@ -64,12 +55,12 @@ typedef struct Uring {
 } Uring;
 
 static int sys_setup(unsigned entries, struct io_uring_params *p) {
-    return (int)syscall(__NR_io_uring_setup, entries, p);
+    return (int)ergo_os_uring_setup(entries, p);
 }
 
 static int sys_enter(Uring *u, unsigned submit, unsigned min, unsigned flags, const void *arg, size_t argsz) {
     u->sys++;
-    return (int)syscall(__NR_io_uring_enter, u->fd, submit, min, flags, arg, argsz);
+    return (int)ergo_os_uring_enter(u->fd, submit, min, flags, arg, argsz);
 }
 
 static void uring_destroy(void *state) {
@@ -78,34 +69,34 @@ static void uring_destroy(void *state) {
         return;
     }
     if (u->sqes != NULL) {
-        munmap(u->sqes, u->sqes_size);
+        ergo_os_unmap(u->sqes, u->sqes_size);
     }
     if (u->cq_map != NULL && u->cq_map != u->sq_map) {
-        munmap(u->cq_map, u->cq_size);
+        ergo_os_unmap(u->cq_map, u->cq_size);
     }
     if (u->sq_map != NULL) {
-        munmap(u->sq_map, u->sq_size);
+        ergo_os_unmap(u->sq_map, u->sq_size);
     }
     if (u->fd >= 0) {
-        close(u->fd);
+        (void)ergo_os_close(u->fd);
     }
     if (u->efd >= 0) {
-        close(u->efd);
+        (void)ergo_os_close(u->efd);
     }
-    free(u);
+    ergo_os_free(u);
 }
 
 static int uring_init(ErgoWorker *w, void **state) {
-    Uring *u = (Uring *)calloc(1, sizeof(Uring));
+    Uring *u = (Uring *)ergo_os_calloc(1, sizeof(Uring));
     if (u == NULL) {
         return -ENOMEM;
     }
     u->fd = -1;
     u->w = w;
-    u->efd = eventfd(0, EFD_CLOEXEC);
+    u->efd = (int)ergo_os_eventfd(0u, ERGO_O_CLOEXEC);
     if (u->efd < 0) {
-        int e = -errno;
-        free(u);
+        int e = u->efd;
+        ergo_os_free(u);
         return e;
     }
     struct io_uring_params p;
@@ -114,7 +105,7 @@ static int uring_init(ErgoWorker *w, void **state) {
     p.cq_entries = CQ_ENTRIES;
     u->fd = sys_setup(RING_ENTRIES, &p);
     if (u->fd < 0) {
-        int e = -errno;
+        int e = u->fd;
         uring_destroy(u);
         return e;
     }
@@ -123,8 +114,8 @@ static int uring_init(ErgoWorker *w, void **state) {
     if ((p.features & IORING_FEAT_SINGLE_MMAP) != 0u && u->cq_size > u->sq_size) {
         u->sq_size = u->cq_size;
     }
-    u->sq_map = mmap(NULL, u->sq_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, u->fd, IORING_OFF_SQ_RING);
-    if (u->sq_map == MAP_FAILED) {
+    u->sq_map = ergo_os_map_fd(u->sq_size, u->fd, IORING_OFF_SQ_RING);
+    if (u->sq_map == NULL) {
         u->sq_map = NULL;
         uring_destroy(u);
         return -ENOMEM;
@@ -132,16 +123,16 @@ static int uring_init(ErgoWorker *w, void **state) {
     if ((p.features & IORING_FEAT_SINGLE_MMAP) != 0u) {
         u->cq_map = u->sq_map;
     } else {
-        u->cq_map = mmap(NULL, u->cq_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, u->fd, IORING_OFF_CQ_RING);
-        if (u->cq_map == MAP_FAILED) {
+        u->cq_map = ergo_os_map_fd(u->cq_size, u->fd, IORING_OFF_CQ_RING);
+        if (u->cq_map == NULL) {
             u->cq_map = NULL;
             uring_destroy(u);
             return -ENOMEM;
         }
     }
     u->sqes_size = p.sq_entries * sizeof(struct io_uring_sqe);
-    u->sqes = (struct io_uring_sqe *)mmap(NULL, u->sqes_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_POPULATE, u->fd, IORING_OFF_SQES);
-    if (u->sqes == MAP_FAILED) {
+    u->sqes = (struct io_uring_sqe *)ergo_os_map_fd(u->sqes_size, u->fd, (int64_t)IORING_OFF_SQES);
+    if (u->sqes == NULL) {
         u->sqes = NULL;
         uring_destroy(u);
         return -ENOMEM;
@@ -165,11 +156,11 @@ static void flush(Uring *u, unsigned min, unsigned flags, const void *arg, size_
     u->to_submit = 0u;
     for (;;) {
         int r = sys_enter(u, n, min, flags, arg, argsz);
-        if (r >= 0 || errno == ETIME || errno == EINTR) {
+        if (r >= 0 || r == -ETIME || r == -EINTR) {
             return;
         }
-        if (errno != EAGAIN && errno != EBUSY) {
-            abort();
+        if (r != -EAGAIN && r != -EBUSY) {
+            ergo_os_abort();
         }
         /* The CQ is full: reap is the caller's next step; submit again. */
         return;
@@ -183,7 +174,7 @@ static struct io_uring_sqe *get_sqe(Uring *u) {
         flush(u, 0u, 0u, NULL, 0u);
         head = atomic_load_explicit(u->sq_head, memory_order_acquire);
         if (tail - head >= RING_ENTRIES) {
-            abort();
+            ergo_os_abort();
         }
     }
     uint32_t i = tail & u->sq_mask;
@@ -215,8 +206,8 @@ static void enable(Uring *u) {
         return;
     }
     u->sys++;
-    if (syscall(__NR_io_uring_register, u->fd, IORING_REGISTER_ENABLE_RINGS, NULL, 0) < 0) {
-        abort();
+    if (ergo_os_uring_register(u->fd, IORING_REGISTER_ENABLE_RINGS, NULL, 0u) < 0) {
+        ergo_os_abort();
     }
     u->enabled = true;
     arm_kick(u);
@@ -371,7 +362,7 @@ static void uring_kick(void *state) {
     Uring *u = (Uring *)state;
     uint64_t one = 1u;
     atomic_fetch_add_explicit(&u->kicks, 1u, memory_order_relaxed);
-    while (write(u->efd, &one, sizeof one) < 0 && errno == EINTR) {
+    while (ergo_os_write(u->efd, &one, sizeof one) == -EINTR) {
     }
 }
 
@@ -396,15 +387,16 @@ typedef struct NoRing {
 } NoRing;
 
 static int none_init(ErgoWorker *w, void **state) {
-    NoRing *n = (NoRing *)calloc(1, sizeof(NoRing));
+    NoRing *n = (NoRing *)ergo_os_calloc(1, sizeof(NoRing));
     if (n == NULL) {
         return -ENOMEM;
     }
     n->w = w;
-    n->efd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    n->efd = (int)ergo_os_eventfd(0u, ERGO_O_CLOEXEC | ERGO_O_NONBLOCK);
     if (n->efd < 0) {
-        free(n);
-        return -errno;
+        int e = n->efd;
+        ergo_os_free(n);
+        return e;
     }
     *state = n;
     return 0;
@@ -412,8 +404,8 @@ static int none_init(ErgoWorker *w, void **state) {
 
 static void none_destroy(void *state) {
     NoRing *n = (NoRing *)state;
-    close(n->efd);
-    free(n);
+    (void)ergo_os_close(n->efd);
+    ergo_os_free(n);
 }
 
 static void none_submit(void *state, ErgoIoOp *op) {
@@ -446,13 +438,11 @@ static bool none_ready(void *state) {
 static void none_wait(void *state, int64_t timeout_ns) {
     NoRing *n = (NoRing *)state;
     if (n->done == NULL) {
-        struct pollfd p = { n->efd, POLLIN, 0 };
-        int ms = timeout_ns < 0 ? -1 : (int)((timeout_ns + 999999) / 1000000);
         n->sys++;
-        poll(&p, 1, ms);
+        (void)ergo_os_wait_readable(n->efd, timeout_ns);
         uint64_t got;
         n->sys++;
-        if (read(n->efd, &got, sizeof got) < 0) {
+        if (ergo_os_read(n->efd, &got, sizeof got) < 0) {
             got = 0u;
         }
     }
@@ -462,7 +452,7 @@ static void none_wait(void *state, int64_t timeout_ns) {
 static void none_kick(void *state) {
     NoRing *n = (NoRing *)state;
     uint64_t one = 1u;
-    while (write(n->efd, &one, sizeof one) < 0 && errno == EINTR) {
+    while (ergo_os_write(n->efd, &one, sizeof one) == -EINTR) {
     }
 }
 
