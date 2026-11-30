@@ -122,7 +122,7 @@ test-diag-actor-%: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h 
 
 test-diag-repro: $(SCHED_SRCS) tsan_repro.c $(SCHED_HDRS)
 	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations $(SCHED_SRCS) tsan_repro.c -o tsan_repro_bin
-	for k in 1 2 3 4 5 6 7 8 9 10; do TSAN_OPTIONS=handle_segv=0 perl -e 'alarm 120; exec @ARGV' ./tsan_repro_bin 4 100000 2 1 > diag.out 2>&1; s=$$?; echo "Error try $$k status $$s"; if [ $$s -ne 0 ]; then break; fi; done; grep -v "^\s*$$" diag.out | grep -v "^==" | cut -c1-200 | head -40 | sed "s/^/Error /"
+	for a in "10 100 4 64" "10 800 4 64" "10 800 2 64" "10 5000 4 64" "4 800 4 64" "4 100 4 64"; do for k in 1 2; do TSAN_OPTIONS=handle_segv=0 perl -e 'alarm 120; exec @ARGV' ./tsan_repro_bin $$a > /dev/null 2>&1; echo "Error args $$a try $$k status $$?"; done; done
 
 test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin

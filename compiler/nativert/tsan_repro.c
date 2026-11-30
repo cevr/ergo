@@ -11,6 +11,7 @@
      7: as 5, but each fiber closes with close(2) itself.
      8: as 4, but each fiber sleeps 0 ns (ergo_sleep) 800 times. */
 #define _XOPEN_SOURCE 600
+#define _DEFAULT_SOURCE
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -190,6 +191,98 @@ static int mode_migrate(void) {
     return 0;
 }
 
+/* Mode 10 Y T N: nothing of ours. N ucontext fibers in one FIFO queue
+   that T pthreads take from: a thread switches to the fiber, the fiber
+   switches back, the thread queues it again; each fiber does this Y times,
+   then closes a descriptor and ends. Every switch is told to TSan. */
+typedef struct PF {
+    ucontext_t uc;
+    ucontext_t *ret;
+    void *ret_tsan;
+    void *tsan;
+    int left;
+    int done;
+} PF;
+
+static PF *pf;
+static int pf_n, pf_live;
+static int *pf_q, pf_head, pf_tail;
+static pthread_mutex_t pf_mu = PTHREAD_MUTEX_INITIALIZER;
+
+static void pf_back(PF *f) {
+    __tsan_switch_to_fiber(f->ret_tsan, 0);
+    swapcontext(&f->uc, f->ret);
+}
+
+static void pf_fn(int i) {
+    PF *f = &pf[i];
+    while (f->left-- > 0) {
+        pf_back(f);
+    }
+    int fd = dup(2);
+    close(fd);
+    f->done = 1;
+    pf_back(f);
+}
+
+static void *pf_thread(void *arg) {
+    (void)arg;
+    ucontext_t mine;
+    void *my_tsan = __tsan_get_current_fiber();
+    for (;;) {
+        pthread_mutex_lock(&pf_mu);
+        if (pf_live == 0) {
+            pthread_mutex_unlock(&pf_mu);
+            return NULL;
+        }
+        if (pf_head == pf_tail) {
+            pthread_mutex_unlock(&pf_mu);
+            sched_yield();
+            continue;
+        }
+        int i = pf_q[pf_head++ % pf_n];
+        pthread_mutex_unlock(&pf_mu);
+        PF *f = &pf[i];
+        f->ret = &mine;
+        f->ret_tsan = my_tsan;
+        __tsan_switch_to_fiber(f->tsan, 0);
+        swapcontext(&mine, &f->uc);
+        pthread_mutex_lock(&pf_mu);
+        if (f->done) {
+            pf_live--;
+            __tsan_destroy_fiber(f->tsan);
+        } else {
+            pf_q[pf_tail++ % pf_n] = i;
+        }
+        pthread_mutex_unlock(&pf_mu);
+    }
+}
+
+static int mode_pool(int y, int t, int n) {
+    size_t sz = 256u * 1024u;
+    pf = calloc((size_t)n, sizeof *pf);
+    pf_q = calloc((size_t)n, sizeof *pf_q);
+    pf_n = pf_live = n;
+    for (int i = 0; i < n; i++) {
+        pf[i].tsan = __tsan_create_fiber(0);
+        pf[i].left = y;
+        getcontext(&pf[i].uc);
+        pf[i].uc.uc_stack.ss_sp = malloc(sz);
+        pf[i].uc.uc_stack.ss_size = sz;
+        pf[i].uc.uc_link = NULL;
+        makecontext(&pf[i].uc, (void (*)(void))pf_fn, 1, i);
+        pf_q[pf_tail++] = i;
+    }
+    pthread_t th[16];
+    for (int i = 0; i < t; i++) {
+        pthread_create(&th[i], NULL, pf_thread, NULL);
+    }
+    for (int i = 0; i < t; i++) {
+        pthread_join(th[i], NULL);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     mode = argc > 1 ? atoi(argv[1]) : 1;
     if (mode == 1) {
@@ -197,6 +290,9 @@ int main(int argc, char **argv) {
     }
     if (mode == 9) {
         return mode_migrate();
+    }
+    if (mode == 10 && argc == 5) {
+        return mode_pool(atoi(argv[2]), atoi(argv[3]), atoi(argv[4]));
     }
     ErgoSchedConfig c;
     memset(&c, 0, sizeof c);
