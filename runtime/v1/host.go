@@ -1557,10 +1557,7 @@ func OSEnvEntries() []string { return os.Environ() }
 //ergo:wait none
 func OSHostGetwd() (string, int) {
 	dir, err := os.Getwd()
-	if err != nil {
-		return "", hostErrno(err)
-	}
-	return dir, 0
+	return dir, hostErrno(err)
 }
 
 // IOHostReadAll is IOReadAll's text on t, and the errno of a read

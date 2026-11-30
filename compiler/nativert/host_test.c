@@ -203,6 +203,25 @@ int main(int argc, char **argv, char **envp) {
     if (strcmp(m, "--laws") == 0) {
         return laws();
     }
+    if (strcmp(m, "bench") == 0 && argc == 5) {
+        /* bench OP HEX N: OP N times, for an instruction count per call. */
+        int64_t n = unhex(argv[3], a1, ARG_MAX_BYTES);
+        long times = atol(argv[4]);
+        for (long i = 0; i < times; i++) {
+            if (strcmp(argv[2], "readfile") == 0) {
+                drop_text(ergo_fs_read_file(a1, n).v);
+            } else if (strcmp(argv[2], "readdir") == 0) {
+                drop_names(ergo_fs_read_dir(a1, n).v);
+            } else if (strcmp(argv[2], "stat") == 0) {
+                (void)ergo_fs_stat(a1, n);
+            } else if (strcmp(argv[2], "args") == 0) {
+                ergo_rc_drop(ergo_os_args().ptr, NULL);
+            } else if (strcmp(argv[2], "has") == 0) {
+                (void)ergo_os_has_env(a1, n);
+            }
+        }
+        return 0;
+    }
     if (strcmp(m, "args") == 0) {
         ErgoSlice v = ergo_os_args();
         put_names(v);
