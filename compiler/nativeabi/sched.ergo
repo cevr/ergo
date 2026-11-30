@@ -11,8 +11,14 @@
 // also compares rsp with stack_limit, StackCheckAMD64 (15 bytes), when
 // its frame fits StackRedZone; a larger frame subtracts its size from a
 // scratch copy of rsp first. Lowered code uses no red zone below rsp.
+//
+// Where the block lives: in a program nativelower.LinkProgram links (no
+// libc), at ThreadBlockSchedOff from the thread pointer (thread.ergo), so
+// tpoff is that constant and no symbol is resolved; in the hosted runtime
+// (libc, the sanitizer build) it is the initial-exec TLS symbol
+// SchedTLSSymbol, and tpoff its thread-pointer offset.
 
-// SchedTLSSymbol is the thread-local ErgoSchedTLS block.
+// SchedTLSSymbol is the hosted runtime's thread-local ErgoSchedTLS block.
 let SchedTLSSymbol = "ergo_sched_tls"
 
 // StepsTrapSymbol is the slow path of the reduction count: it keeps every
