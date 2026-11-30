@@ -586,6 +586,17 @@ func suitesFor(root string, jobs []Job) ([]string, []Tool, []Suite, error) {
 					suites = append(suites, s)
 					i = len(suites) - 1
 				}
+				if i < 0 && name == makeSuite {
+					suites = append(suites, Suite{Name: makeSuite, Commands: map[string][]string{}, Only: []string{}, Scoped: true})
+					i = len(suites) - 1
+				}
+				if name == makeSuite {
+					if why := makeTarget(absRoot, test); why != "" {
+						unresolved = append(unresolved, fmt.Errorf("%s: mutant %q: %q: %s", j.Path, m.Name, id, why))
+						continue
+					}
+					suites[i].Commands[test] = makeWords(test)
+				}
 				if i < 0 {
 					s, need, ok := namedSuite(absRoot, name)
 					if !ok {

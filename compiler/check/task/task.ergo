@@ -2,14 +2,14 @@
 // S3c; C0/plan.md §3 and §4): a package task starts once every package it
 // imports has frozen its interface, collects and binds its package (its
 // bodies as body tasks, compiler/check/bind), and freezes its store, which
-// its importers then read with no lock. Packages whose imports are all
-// frozen run at once, at most threads at a time; the result is in the
-// program's package order, whatever order the tasks end in.
+// its importers then read with no lock. A package starts as soon as its
+// own imports have frozen (a ready queue, ready.ergo), at most threads at
+// a time; the result is in the program's package order, whatever order
+// the tasks end in.
 
 import compiler/check/bind
 import compiler/check/store
 import option
-import tasks
 import compiler/syntax
 import dense
 
@@ -19,51 +19,6 @@ type Package { Path string, Files []bind.File }
 // Checked is a package after its task: its frozen interface, its parent
 // column and its Uses.
 type Checked { Path string, Store store.Frozen, Parents bind.Parents, Uses bind.Uses }
-
-// levels is the order in which the packages run: levels[i] is the wave of
-// package i, one more than the highest wave of the packages it imports
-// (an import the program does not hold counts as none). A package in an
-// import cycle gets -1 and is not checked.
-func levels(pkgs []Package) []int {
-	let mut level = []int{}
-	let mut imports = [][]int{}
-	for p in pkgs {
-		level = level.Append(-1)
-		let mut own = []int{}
-		for path in bind.Imports(p.Files) {
-			let i = indexOf(pkgs, path)
-			if i >= 0 {
-				own = own.Append(i)
-			}
-		}
-		imports = imports.Append(own)
-	}
-	// Each pass places the packages whose imports are all placed; a pass
-	// that places none leaves the cycles at -1.
-	let mut placed = true
-	for placed {
-		placed = false
-		for i in 0..pkgs.Len() {
-			if level[i] >= 0 {
-				continue
-			}
-			let mut top = 0
-			let mut ready = true
-			for j in imports[i] {
-				if level[j] < 0 {
-					ready = false
-				} else if level[j]+1 > top {
-					top = level[j] + 1
-				}
-			}
-			if ready {
-				level[i] = top
-				placed = true
-			}
-		}
-	}
-	level
-}
 
 func indexOf(pkgs []Package, path string) int {
 	for i, p in pkgs {
@@ -111,47 +66,14 @@ func depsOf(p Package, pkgs []Package, done []option.Option[Checked]) []store.Fr
 	out
 }
 
-// Check checks the program's packages: wave by wave, each wave's packages
-// as tasks, at most threads at once; each package binds its bodies on up
-// to threads tasks too. The result has one Checked per package, in pkgs'
-// order. The packages of an import cycle run last, against empty
-// interfaces for the imports of the cycle.
+// Check checks the program's packages: each package as a task once every
+// package it imports has frozen, at most threads at once; each package
+// binds its bodies on up to threads tasks too. The result has one Checked
+// per package, in pkgs' order. The packages that can never freeze (an
+// import cycle and every package that imports one) run last, against
+// empty interfaces for those of their imports.
 func Check(pkgs []Package, threads int) []Checked {
-	let level = levels(pkgs)
-	let mut done = []option.Option[Checked]{}
-	let mut top = 0
-	for i in 0..pkgs.Len() {
-		done = done.Append(option.None)
-		if level[i] > top {
-			top = level[i]
-		}
-	}
-	for w in 0..top+2 {
-		let wave = if w <= top { w } else { -1 }
-		let mut members = []int{}
-		for i in 0..pkgs.Len() {
-			if level[i] == wave {
-				members = members.Append(i)
-			}
-		}
-		if members.Len() == 0 {
-			continue
-		}
-		let frozen = done
-		let out = tasks.Transform(members, threads, func(i int) Checked { CheckOne(pkgs[i], depsOf(pkgs[i], pkgs, frozen), threads) })
-		for k, i in members {
-			done[i] = option.Some{Value: out[k]}
-		}
-	}
-	let mut result = []Checked{}
-	for d in done {
-		match d {
-		case option.Some{Value: c}:
-			result = result.Append(c)
-		case option.None:
-		}
-	}
-	result
+	run(pkgs, threads, func(p Package, deps []store.Frozen) Checked { CheckOne(p, deps, threads) })
 }
 
 // ImportsNameTheirDeclarations: a name the binder resolves into an import

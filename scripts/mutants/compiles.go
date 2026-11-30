@@ -47,6 +47,9 @@ func (w *worker) compiles(ctx context.Context, m *Mutant, path string, original 
 	if c := w.e.sourceCheck(m.File); c != nil {
 		return w.sourceRefusal(ctx, c, m, path, original)
 	}
+	if cFile(m.File) {
+		return w.compilesC(ctx, m.File, path, original)
+	}
 	detail := w.compile(ctx, m.File)
 	if detail == "" || ctx.Err() != nil {
 		return ""

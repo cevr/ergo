@@ -29,6 +29,7 @@ type MutantRow {
 	Rule       string,
 	Killers    []string,
 	Gap        string,
+	Hangs      string,
 	Anchor     AnchorSpec,
 	Refused    bool,
 	Regenerate option.Option[RegenerateSpec],
@@ -199,6 +200,7 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 		Rule:       "",
 		Killers:    []string{},
 		Gap:        "",
+		Hangs:      "",
 		Anchor:     AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}},
 		Refused:    false,
 		Regenerate: option.None,
@@ -230,6 +232,8 @@ func parseOneRow(v json.Value, path string) MutantRow fails LedgerError {
 			}
 		} else if k == "gap" {
 			row.Gap = try asString(m.Value, "\(path).gap")
+		} else if k == "hangs" {
+			row.Hangs = try asString(m.Value, "\(path).hangs")
 		} else if k == "anchor" {
 			if !isNullValue(m.Value) {
 				row.Anchor = try parseAnchorSpec(m.Value, "\(path).anchor")
@@ -476,6 +480,9 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 	if r.Gap != "" {
 		n = n + 1
 	}
+	if r.Hangs != "" {
+		n = n + 1
+	}
 	if hasAnchor {
 		n = n + 1
 	}
@@ -517,6 +524,10 @@ func encodeMutantRow(t json.Text, r MutantRow) {
 	if r.Gap != "" {
 		t.Key("gap")
 		t.String(r.Gap)
+	}
+	if r.Hangs != "" {
+		t.Key("hangs")
+		t.String(r.Hangs)
 	}
 	if hasAnchor {
 		let mut an = 0
@@ -657,6 +668,7 @@ law LedgerRoundTripPreservesRows(about string, rowName string, file string, from
 				Rule:       "must kill",
 				Killers:    []string{"pkg:TestOne"},
 				Gap:        "",
+				Hangs:      "its call is never answered",
 				Anchor:     AnchorSpec{Files: []string{file}, Decls: []string{"Fn"}, Tests: []string{"pkg:TestOne"}},
 				Refused:    false,
 				Regenerate: option.None,
@@ -672,7 +684,7 @@ law LedgerRoundTripPreservesRows(about string, rowName string, file string, from
 		return false
 	}
 	let r = decoded.Rows[0]
-	r.Name == rowName && r.File == file && r.From == from && r.To == to && r.Decl == "Fn" && r.Rule == "must kill"
+	r.Name == rowName && r.File == file && r.From == from && r.To == to && r.Decl == "Fn" && r.Rule == "must kill" && r.Hangs == "its call is never answered"
 }
 
 // LedgerRejectsUnknownField checks that strict ledger parsing fails with UnknownField
