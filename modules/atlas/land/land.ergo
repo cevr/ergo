@@ -85,7 +85,7 @@ type Lander {
 		case LandFailed, Refused:
 			return false
 		}
-		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && sameTree(landed, mine) && same.Touched.Len() == 0
+		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && landed == mine && same.Touched.Len() == 0
 	},
 
 	// AForwardIsFastForwardOnly: two batches started on one head land one at a time; the second does not forward over the first, which stays: the base head a batch started from is its lease.
@@ -237,18 +237,6 @@ func has(m Map[string, string], k string) bool {
 	case option.None:
 		false
 	}
-}
-
-func sameTree(a Map[string, string], b Map[string, string]) bool {
-	if a.Len() != b.Len() {
-		return false
-	}
-	for k, v in a {
-		if b.Get(k) != (option.Some[string]{Value: v}) {
-			return false
-		}
-	}
-	true
 }
 
 // Allowed reports whether path lies under one of writes (a file, or a folder and everything below it).
