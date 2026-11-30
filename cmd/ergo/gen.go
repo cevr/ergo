@@ -26,6 +26,7 @@ const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 	"       ergo gen cli [--check] DIR.OPTYPE\n" +
 	"       ergo gen mcp [--check] DIR.OPTYPE\n" +
 	"       ergo gen llm [--check] DIR.OPTYPE\n" +
+	"       ergo gen fleet [--check] DIR.OPTYPE\n" +
 	"       ergo gen schema [--check] DIR.TYPE\n\n" +
 	"ergo gen api writes the hub of the operation type OPTYPE of the package\n" +
 	"in DIR (docs/spec/api.md): Ergo source in DIR/<pkg>api/api.ergo, the\n" +
@@ -50,6 +51,12 @@ const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 	"Request, Result and Answer from what it ends in to the message that\n" +
 	"answers it, and the laws CallRoundTrips and CallsFitTheirSpec\n" +
 	"(docs/spec/api.md, ergo gen llm).\n\n" +
+	"ergo gen fleet writes its fleet client: Ergo source over module fleet's\n" +
+	"package remote in DIR/<pkg>fleet/fleet.ergo, a Client that is Local (a\n" +
+	"provider in this process) or Remote (the owner of a cell, over a\n" +
+	"remote.Link), a function per operation whose row adds exactly\n" +
+	"remote.PeerUnreachable and remote.OutcomeUnknown, Serve for the owner,\n" +
+	"and the law Agrees (docs/spec/api.md, ergo gen fleet).\n\n" +
 	"ergo gen schema writes the JSON schema of a wire type's form: Ergo\n" +
 	"source over std jsonschema in DIR/<pkg>schema/<type>.ergo, the\n" +
 	"function TYPE() jsonschema.Schema and the law TYPEValuesFitTheSchema\n" +
@@ -69,8 +76,8 @@ const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
 // llm` (wf10 L7); and
 // `ergo gen schema [--check] DIR.TYPE` (wf10 JS0), a wire type's schema.
 func genCommand(args []string) error {
-	if len(args) == 0 || (args[0] != "api" && args[0] != "rpc" && args[0] != "cli" && args[0] != "mcp" && args[0] != "llm" && args[0] != "schema") {
-		return usageError{message: "ergo gen writes an operation type's hub or its RPC, CLI, MCP or model-tool glue, or a type's JSON schema: ergo gen api|rpc|cli|mcp|llm [--check] DIR.OPTYPE, ergo gen schema [--check] DIR.TYPE"}
+	if len(args) == 0 || (args[0] != "api" && args[0] != "rpc" && args[0] != "cli" && args[0] != "mcp" && args[0] != "llm" && args[0] != "fleet" && args[0] != "schema") {
+		return usageError{message: "ergo gen writes an operation type's hub or its RPC, CLI, MCP, model-tool or fleet glue, or a type's JSON schema: ergo gen api|rpc|cli|mcp|llm|fleet [--check] DIR.OPTYPE, ergo gen schema [--check] DIR.TYPE"}
 	}
 	kind := args[0]
 	name := "ergo gen " + kind
@@ -158,6 +165,8 @@ func genFiles(kind string, pkg *check.Package, dir, path, opName string) ([]rpcg
 		out, err = cligen.Generate(pkg, path, opName, apiPath)
 	case "llm":
 		out, err = llmgen.Generate(pkg, path, opName, apiPath)
+	case "fleet":
+		out, err = rpcgen.GenerateFleet(pkg, path, opName, apiPath)
 	default:
 		out, err = mcpgen.Generate(pkg, path, opName, apiPath)
 	}

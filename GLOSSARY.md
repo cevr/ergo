@@ -340,6 +340,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 ## Runtime and providers
 
+**Native body**: The Ergo function that does an `extern go` function's work on the native route, which links no Go. It has the extern's parameters and results, sits in its package's `native.ergo`, and an agreement law holds it equal to the Go binding on seeded inputs. When the body is no slower than the binding on the Go route, it replaces the binding on both routes and becomes ordinary Ergo. See [std externs](docs/specs/native-backend/std-externs.md).
+
+**Runtime primitive**: One of the small named set of operations that a native body is written over and that the native runtime provides itself: slice and text memory, the buffer pool, a bit cast, one-instruction arithmetic, a defect raise. Each one has a law. Counterpart: native body.
+
+**`native.externs`**: A module-root file of tab-separated rows, in the shape `compiler/nativert.ParseRows` reads. Each row sends one Go-bound extern to its native body (an Ergo function) or to a C symbol of the runtime. Its companion `native.laws` names the law that holds each one equal to the Go binding. A row exists only while the two routes must differ. Any module that declares Go-bound externs may ship one.
+
 **Lookup in flight**: In std `cache`, the call of a Get's lookup for a key while it runs. The cache holds one per key; every other Get of that key waits for it to end and then reads the entry it left, or, when it failed or its task stopped, runs its own. Go's `singleflight` call, Effect's pending `Deferred` of a `Cache` entry. See [stdlib](docs/spec/stdlib.md#cache).
 
 **Loose reader**: Std `json`'s `DecodeLoose`, which reads text that is nearly JSON, as a model writes it, into a typed value and returns every repair it made as a `Fix`. The repairs are syntax only (prose and fences around the value, trailing commas, bare and single-quoted keys and strings, comments, what the text's end left open, the first of several values); no value changes its kind. See [stdlib](docs/spec/stdlib.md#json), json 9.

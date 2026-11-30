@@ -11,6 +11,9 @@ SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c er
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
 FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
+# std's primitives (ergo_std.c), linked into both runtimes; their laws are
+# ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
+STD_SRCS = ergo_std.c
 OBJS = $(SRCS:.c=.o)
 
 # The scheduler (NB-5A): hosted, with pthreads. Each test run has a
@@ -81,6 +84,27 @@ test-sched-tsan: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) sched_test.c -o sched_test_tsan_bin
 	$(BOUND) ./sched_test_tsan_bin
 	rm -f sched_test_tsan_bin
+
+.PHONY: test-std test-std-asan test-std-freestanding test-std-compile
+
+test-std: test-std-asan test-std-freestanding
+
+# Compiles std's primitives and their laws alone, on a target the system
+# layer (ergo_sys.c) does not support yet, such as macOS.
+test-std-compile: $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) -c $(STD_SRCS) -o ergo_std_compile.o
+	$(CC) $(CFLAGS) -c ergo_std_test.c -o ergo_std_test_compile.o
+	rm -f ergo_std_compile.o ergo_std_test_compile.o
+
+test-std-asan: $(SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_asan_bin
+	$(BOUND) ./ergo_std_test_asan_bin
+	rm -f ergo_std_test_asan_bin
+
+test-std-freestanding: $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c ergo_rt.h
+	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) $(STD_SRCS) ergo_std_test.c -o ergo_std_test_free_bin
+	./ergo_std_test_free_bin
+	rm -f ergo_std_test_free_bin
 
 test-scope: $(SCOPE_SRCS) scope_test.c $(SCOPE_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCOPE_SRCS) scope_test.c -o scope_test_bin
