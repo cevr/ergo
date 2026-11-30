@@ -206,6 +206,13 @@ func (b *irBuilder) headRecord(t check.Type, site syntax.Node) {
 			b.headRecord(e, site)
 		}
 	case *check.Named:
+		if _, ok := check.GoRefElem(u); ok {
+			// go.Ref[T] is a Go *T the IR passes as is: no reader lays
+			// out T, and its fields name what the program may never
+			// name (an Option, another import), which the naming pass
+			// gave no name.
+			return
+		}
 		if len(u.TArgs) > 0 || len(u.TParams) > 0 {
 			for _, a := range u.TArgs {
 				b.headRecord(a, site)

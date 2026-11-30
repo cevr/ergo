@@ -496,7 +496,11 @@ func (in *interp) callPlanned(fr *frame, at *syntax.CallExpr, p *funcPlan, targs
 				}
 			}
 			if isTerm(v) && in.sym != nil {
-				return nil, in.symStop(fr, at, v)
+				var x syntax.Expr
+				if at != nil {
+					x = at
+				}
+				return nil, in.symStop(fr, x, v)
 			}
 			return evalLenValue(v), nil
 		}

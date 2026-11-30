@@ -38,8 +38,11 @@ func TestInterpolationRules(t *testing.T) {
 			}
 		}
 	})
-	n := 0
+	n, noGen := 0, 0
 	for _, tt := range textTypes() {
+		if tt.noGen {
+			noGen++
+		}
 		for _, body := range textBodies(tt) {
 			src, line, col := textProgram(tt, body.src)
 			_, diags := check.CheckSource(src)
@@ -50,7 +53,7 @@ func TestInterpolationRules(t *testing.T) {
 			n++
 		}
 	}
-	if n < 3*len(textTypes())-6 {
+	if n < 3*len(textTypes())-6-noGen {
 		t.Errorf("%d body cases for %d rows", n, len(textTypes()))
 	}
 }
@@ -62,10 +65,13 @@ func textBodies(tt textType) []struct{ name, src string } {
 	if tt.mk != "" {
 		out = append(out, struct{ name, src string }{"a test body", "test T {\n\t" + tt.mk + "\n\tassert \"<\\($V)>\" != \"\"\n}\n"})
 	}
-	out = append(out,
-		struct{ name, src string }{"a law body", "type Codec$TP {\n\tEnc(n int) string,\n\n\tlaw L(v $T) { \"<\\($V)>\" != \"\" },\n}\n"},
-		struct{ name, src string }{"a function literal", "func h$TP(w $T) int {\n\tlet k = func(v $T) string { \"<\\($V)>\" }\n\tlen(k(w))\n}\n"},
-	)
+	// A law parameter of a type with no generator makes its law unfed
+	// (S108, LAW-UNFED; types.md, Laws 10) whatever its body's text form:
+	// such a type has no law-body case.
+	if !tt.noGen {
+		out = append(out, struct{ name, src string }{"a law body", "type Codec$TP {\n\tEnc(n int) string,\n\n\tlaw L(v $T) { \"<\\($V)>\" != \"\" },\n}\n"})
+	}
+	out = append(out, struct{ name, src string }{"a function literal", "func h$TP(w $T) int {\n\tlet k = func(v $T) string { \"<\\($V)>\" }\n\tlen(k(w))\n}\n"})
 	return out
 }
 

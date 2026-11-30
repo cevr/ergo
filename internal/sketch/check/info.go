@@ -1583,7 +1583,7 @@ func (c *checker) recordWith(x *syntax.CallExpr, frames []*withFrame) {
 				order[i] = i
 				keys[i], _ = keyOf(cap)
 			}
-			sort.Slice(order, func(a, b int) bool { return keys[order[a]].compare(keys[order[b]]) < 0 })
+			sort.Slice(order, func(a, b int) bool { return keys[order[a]].byName(keys[order[b]]) < 0 })
 			for _, i := range order {
 				w.Discharged = append(w.Discharged, f.caps[i])
 				if w.Contexts != nil {
@@ -1629,44 +1629,30 @@ func (w *Context) EachProvider(f func(cap Type, e *ContextEntry) bool) {
 	if w.binds == nil {
 		return
 	}
-	if len(w.binds.extra) > 0 {
-		// Only inline contexts have an overlay. Merge it with embedded
-		// bindings in qualified-name order, suppressing overridden entries.
-		var nodes []*capNode
-		for _, n := range w.binds.extra {
-			nodes = append(nodes, n)
-		}
-		var collect func(*capNode)
-		collect = func(n *capNode) {
-			if n == nil {
-				return
-			}
+	// An inline context's overlay is merged with its embedded bindings,
+	// suppressing overridden entries; the set's own order is by hash
+	// (capKey.compare), so the nodes are sorted by name.
+	var nodes []*capNode
+	for _, n := range w.binds.extra {
+		nodes = append(nodes, n)
+	}
+	var collect func(*capNode)
+	collect = func(n *capNode) {
+		for n != nil {
 			collect(n.left)
 			if w.binds.extra[n.key] == nil {
 				nodes = append(nodes, n)
 			}
-			collect(n.right)
-		}
-		collect(w.binds.root)
-		sort.Slice(nodes, func(i, j int) bool { return nodes[i].key.compare(nodes[j].key) < 0 })
-		for _, n := range nodes {
-			if !f(n.t, n.entry) {
-				return
-			}
-		}
-		return
-	}
-	var walk func(n *capNode) bool
-	walk = func(n *capNode) bool {
-		for n != nil {
-			if !walk(n.left) || !f(n.t, n.entry) {
-				return false
-			}
 			n = n.right
 		}
-		return true
 	}
-	walk(w.binds.root)
+	collect(w.binds.root)
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].key.byName(nodes[j].key) < 0 })
+	for _, n := range nodes {
+		if !f(n.t, n.entry) {
+			return
+		}
+	}
 }
 
 // finishInfo resolves the rows Info holds once every body is final, so no

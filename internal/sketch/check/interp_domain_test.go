@@ -67,6 +67,8 @@ type textType struct {
 	name, typ, tparams, part string
 	class                    textClass
 	mk                       string
+	// noGen marks a type a law case cannot generate (types.md, Laws 10).
+	noGen bool
 }
 
 // textDecls are the declarations every program shares. Dk is a type
@@ -138,14 +140,14 @@ func textTypes() []textType {
 		textType{name: "a type over a record", typ: "DRec", class: textData, mk: "let v = DRec{N: 1}"},
 		textType{name: "a type over a slice", typ: "DSlice", class: textData, mk: "let v DSlice"},
 		textType{name: "a type over a tuple", typ: "DTuple", class: textData, mk: "let v DTuple"},
-		textType{name: "a function type", typ: "own func(n int) int", class: textNone, mk: "let v = func(n int) int { n }"},
+		textType{name: "a function type", typ: "own func(n int) int", class: textNone, mk: "let v = func(n int) int { n }", noGen: true},
 		// A non-escaping parameter: the text-form S108 alone, with no
 		// second, non-escaping S108 for the same part (escaping.go).
-		textType{name: "a non-escaping function type", typ: "func(n int) int", class: textNone},
-		textType{name: "a type over a function type", typ: "DFn", class: textNone, mk: "let v DFn = func(n int) int { n }"},
+		textType{name: "a non-escaping function type", typ: "func(n int) int", class: textNone, noGen: true},
+		textType{name: "a type over a function type", typ: "DFn", class: textNone, mk: "let v DFn = func(n int) int { n }", noGen: true},
 		textType{name: "an operation-type value", typ: "Store", class: textNone, mk: "let v Store = Mem"},
 		textType{name: "a Task", typ: "Task[int, Fault]", class: textNone, mk: "let v = start()"},
-		textType{name: "a pointer to a record", typ: "mut Rec", class: textNone},
+		textType{name: "a pointer to a record", typ: "mut Rec", class: textNone, noGen: true},
 		textType{name: "a type parameter", typ: "T", tparams: "[T]", class: textTypeParam},
 		textType{name: "an ordered type parameter", typ: "T", tparams: "[T ordered]", class: textTypeParam},
 		textType{name: "a comparable type parameter", typ: "T", tparams: "[T comparable]", class: textTypeParam},

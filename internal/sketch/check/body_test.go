@@ -32,6 +32,10 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 	stdPaths := map[string]string{}
 	type op struct{ typ, name string }
 	stdOps := map[op]check.OpBody{}
+	// externOf is the extern clause of a std type that binds a runtime Go
+	// type (`extern go …/v1.ChildProc type childProc`): its operations' body
+	// is the Go type's, so the user type binds the same one.
+	externOf := map[string]string{}
 	for _, p := range pkgs {
 		for _, f := range p.Funcs {
 			if b := check.BodyOf(f); b.Runtime != "" {
@@ -53,6 +57,10 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 					stdOps[op{tn.Name, m.Name}] = b
 				}
 			}
+			if _, ok := check.GoTypeOf(n); ok {
+				path, name := tn.Decl.Extern.Split()
+				externOf[tn.Name] = "extern go " + path + "." + name + " "
+			}
 		}
 	}
 	if len(stdFacts) == 0 || len(stdOps) == 0 {
@@ -73,7 +81,7 @@ func TestBodyFactsFollowTheBody(t *testing.T) {
 	}
 	for typ, ops := range opsOf {
 		sort.Strings(ops)
-		fmt.Fprintf(&src, "type %s { %s() }\n", typ, strings.Join(ops, "(), "))
+		fmt.Fprintf(&src, "%stype %s { %s() }\n", externOf[typ], typ, strings.Join(ops, "(), "))
 	}
 	user, ds := check.CheckSource(src.String())
 	if user == nil {

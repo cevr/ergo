@@ -1,0 +1,101 @@
+func $f[T, T](x T) int { 0 }
+---
+type $A {}
+type $U[T] = $A
+---
+type $P { A int, A int }
+---
+type $Box[T, T] { V T }
+---
+type $S { $G() int, $G() int }
+---
+type $A {}
+type $U = $A | $A
+---
+type $A {}
+type $U = $A | $V
+type $V = $A | $U
+---
+type $N int
+func $f(x $N[int]) int { 0 }
+---
+func $f(x error) int { 0 }
+---
+import strings
+func $f(x strings) int { 0 }
+---
+func $g() int { 1 }
+func $f(x $g) int { 0 }
+---
+type $U = $U
+---
+import strings
+func $f(x strings.Nope) int { 0 }
+---
+func $f[T int]() int { 0 }
+---
+type $Box[T] { V T }
+func $f(x $Box[int, int]) int { 0 }
+---
+func $f() fails Never { }
+---
+type $T {}
+type $T {}
+---
+let $v = 1
+let $v = 2
+---
+import func
+---
+type $P { A int }
+type $Q { A string }
+func $f(p $P) $Q {
+	$Q{..p}
+}
+---
+type $A { X int }
+type $B { ..$A, X int }
+---
+type $A {}
+type $B { ..$A }
+---
+type $A { ..$A }
+---
+type $B { ..int }
+---
+type $S { $G() int }
+type $T { ..$S, ..$S }
+---
+type $X {}
+type $T { ..$X }
+type $S { $G() int, ..$X }
+---
+type $N int
+type $S { $G() int, ..$N }
+---
+type $S { $G() int }
+type $M {} implements int
+---
+type $S { $G() int }
+type $M {} implements $S, $S
+func $G(m $M) int { 1 }
+---
+type $S { $G() int }
+type $C { ~$S }
+---
+func $f[T]() int { 0 }
+type $D[T] T
+---
+type $S { $G() int }
+type $D $S
+---
+type $A {}
+type $B {}
+type $U = $A | $B
+type $D $U
+---
+type $A { X [70000000000]int }
+---
+func $f() [3]int { [3]int{1: 2} }
+---
+func $f() [3]int { [3]int{1, 2} }
