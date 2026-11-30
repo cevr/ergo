@@ -222,9 +222,84 @@ func freeCount(free []bool) int {
 	n
 }
 
+// loopDepth is, for each op, the number of loops it is in: a loop is a
+// back edge (a jump from op j to a label at or before it, at t), and op i
+// is in it when t reaches i and i reaches j. An op on a path that leaves
+// the loop (a return inside its body) is not in it, though it sits between
+// t and j.
+func loopDepth(f nativeobj.Func) []int {
+	let n = f.Ops.Len()
+	let labels = labelOps(f)
+	let mut succs = [][]int{}
+	let mut preds = [][]int{[]int{}}.Repeat(n)
+	for i in 0..n {
+		let ss = nativeobj.Succs(f, labels, i)
+		succs = succs.Append(ss)
+		for t in ss {
+			preds[t] = preds[t].Append(i)
+		}
+	}
+	let mut depth = []int{0}.Repeat(n)
+	for j in 0..n {
+		for t in succs[j] {
+			if t <= j {
+				let fwd = reach(succs, t, n)
+				let bwd = reach(preds, j, n)
+				for i in 0..n {
+					if fwd[i] && bwd[i] {
+						depth[i] = depth[i] + 1
+					}
+				}
+			}
+		}
+	}
+	depth
+}
+
+func reach(edges [][]int, from int, n int) []bool {
+	let mut seen = []bool{false}.Repeat(n)
+	let mut work = []int{from}
+	seen[from] = true
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		for t in edges[i] {
+			if !seen[t] {
+				seen[t] = true
+				work = work.Append(t)
+			}
+		}
+	}
+	seen
+}
+
+// weights are each slot's spill cost: its reads and writes, each counted
+// 8^d for an op d loops deep (d at most 3), the estimate of how often
+// memory would be touched in its place.
+func weights(f nativeobj.Func, k int) []int {
+	let depth = loopDepth(f)
+	let mut w = []int{0}.Repeat(k)
+	for i, op in f.Ops {
+		let d = if depth[i] > 3 { 3 } else { depth[i] }
+		let c = if d == 0 { 1 } else if d == 1 { 8 } else if d == 2 { 64 } else { 512 }
+		for s in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
+			if s >= 0 && s < k {
+				w[s] = w[s] + c
+			}
+		}
+	}
+	w
+}
+
+// cheaper says slot a costs less to spill than b: a lower weight, or the
+// same weight and a later end (Poletto and Sarkar's furthest end).
+func cheaper(weight []int, end []int, a int, b int) bool {
+	weight[a] < weight[b] || (weight[a] == weight[b] && end[a] > end[b])
+}
+
 // Allocate gives each slot word of r.F a register of r.Pool or Mem. When
-// a slot starts and too few registers are free, the interval that ends
-// last among it and the active ones goes to memory, whole.
+// a slot starts and too few registers are free, the cheapest to spill
+// among it and the active ones goes to memory, whole.
 func Allocate(r Request) Alloc {
 	let f = r.F
 	let k = f.Slots.Len()
@@ -237,6 +312,7 @@ func Allocate(r Request) Alloc {
 	}
 	let ww = (k + 63) / 64
 	let (start, end, mem) = intervals(r, occupancy(f, k, ww), ww)
+	let weight = weights(f, k)
 	let mut byStart = [][]int{[]int{}}.Repeat(n)
 	for s in 0..k {
 		if !mem[s] {
@@ -264,11 +340,11 @@ func Allocate(r Request) Alloc {
 			for freeCount(free) < need && placed {
 				let mut far = -1
 				for i, a in active {
-					if far < 0 || end[a] > end[active[far]] {
+					if far < 0 || cheaper(weight, end, a, active[far]) {
 						far = i
 					}
 				}
-				if far < 0 || end[active[far]] <= end[s] {
+				if far < 0 || !cheaper(weight, end, active[far], s) {
 					placed = false
 				} else {
 					unhold(&regs, &free, r.Pool, first, r.Words, active[far], true)
@@ -421,10 +497,54 @@ law AllocationRespectsInterference(codes []int) {
 	respects(r, Allocate(r))
 }
 
+// LoopValuesKeepRegisters: a loop reads its bound k and its counter i on
+// every turn, and its body has a path out (a return) that holds more
+// values than the three registers, each read three times: k and i keep
+// registers and the values of the path out are the ones spilled, though
+// counted flat (loops ignored) each is read more than k.
+law LoopValuesKeepRegisters(m0 int) {
+	let m = (m0%3+3)%3 + 4
+	let k = 0
+	let i = 1
+	let one = 2
+	let acc = 3
+	let mut ops = []nativeobj.Op{
+		nativeobj.Const{Dst: k, V: 10},
+		nativeobj.Const{Dst: i, V: 0},
+		nativeobj.Label{Id: 1},
+		nativeobj.JumpIf{Cond: nativeobj.CLt, A: i, B: k, To: 2},
+		nativeobj.Return{Vals: []int{i}},
+		nativeobj.Label{Id: 2},
+		nativeobj.JumpIf{Cond: nativeobj.CNe, A: i, B: k, To: 3},
+	}
+	for j in 0..m {
+		ops = ops.Append(nativeobj.Const{Dst: 4 + j, V: j})
+	}
+	ops = ops.Append(nativeobj.Arith{Dst: acc, Kind: nativeobj.AAdd, A: 4, B: 4})
+	for _ in 0..3 {
+		for j in 0..m {
+			ops = ops.Append(nativeobj.Arith{Dst: acc, Kind: nativeobj.AAdd, A: acc, B: 4 + j})
+		}
+	}
+	ops = ops.Append(nativeobj.Return{Vals: []int{acc}})
+	ops = ops.Concat([]nativeobj.Op{
+		nativeobj.Label{Id: 3},
+		nativeobj.Const{Dst: one, V: 1},
+		nativeobj.Arith{Dst: i, Kind: nativeobj.AAdd, A: i, B: one},
+		nativeobj.Jump{To: 1},
+	})
+	let n = 4 + m
+	let f = nativeobj.Func{..lawFunc(ops, n), Params: []int{}}
+	let r = Request{F: f, Words: []int{1}.Repeat(n), Fixed: []bool{false}.Repeat(n), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(n), Hints: []uint8{}, Pool: lawPool}
+	let a = Allocate(r)
+	respects(r, a) && RegOf(a, k, 0) != Mem && RegOf(a, i, 0) != Mem
+}
+
 // SpillsWhatThePoolCannotHold: m constants all live until a chain of adds
-// reads them, m past the pool's three registers, keep the pool full (the
-// three that end first) and the rest in memory, and the allocation keeps
-// the interference rule; with the pool empty every slot is in memory.
+// reads them, m past the pool's three registers: the last ones go to
+// memory, the chain's sum (read and written most) keeps a register, and
+// the allocation keeps the interference rule; with the pool empty every
+// slot is in memory.
 law SpillsWhatThePoolCannotHold(m0 int) {
 	let m = (m0%6+6)%6 + 4
 	let acc = m
@@ -451,5 +571,5 @@ law SpillsWhatThePoolCannotHold(m0 int) {
 	for s in 0..m+1 {
 		allMem = allMem && RegOf(off, s, 0) == Mem
 	}
-	respects(r, a) && inRegs == lawPool.Len() && RegOf(a, 0, 0) != Mem && RegOf(a, m-1, 0) == Mem && allMem
+	respects(r, a) && inRegs >= 1 && inRegs < m && RegOf(a, acc, 0) != Mem && RegOf(a, m-1, 0) == Mem && allMem
 }
