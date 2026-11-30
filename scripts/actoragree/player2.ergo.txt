@@ -478,6 +478,212 @@ func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
 	}
 }
 
+// ---- children of an entry (rule 13) ----
+
+type KS { Sum int, Bad bool }
+
+type Kid2 = actor.Actor[KS, int, machines.Decision[KS, int], Fail]
+
+// k2Step: -1 enters a state whose timer is not positive (a defect of the
+// child); -2 fails; -3 is Done with the sum; any other e adds e and tells
+// e.
+func k2Step(s KS, e int) machines.Decision[KS, int] fails Fail {
+	if e == -1 {
+		return machines.Enter[KS]{Next: KS{..s, Bad: true}}
+	}
+	if e == -2 {
+		return Fail{Code: 2}
+	}
+	if e == -3 {
+		return machines.Done[int]{Output: s.Sum}
+	}
+	machines.Tell[KS, int]{Next: KS{..s, Sum: s.Sum + e}, Output: e}
+}
+
+func k2After(s KS) option.Option[machines.Timeout[int]] {
+	if s.Bad {
+		return option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 0s, Signal: 0}}
+	}
+	option.None
+}
+
+func k2Work(s KS) option.Option[func(send func(e int))] { option.None }
+
+func k2Exit(s KS) option.Option[func()] { option.None }
+
+func kidM() machines.Machine[KS, int, int, Fail] {
+	machines.Machine[KS, int, int, Fail]{Initial: KS{Sum: 0, Bad: false}, Step: k2Step, After: k2After, Work: k2Work, Exit: k2Exit}
+}
+
+type PS { Sum int, Gen int }
+
+// parStep: -5 re-enters (a new entry, so new children); 1000+o is a
+// child's output o.
+func parStep(s PS, e int) machines.Decision[PS, int] fails Fail defects {
+	if e == -5 {
+		return machines.Enter[PS]{Next: PS{..s, Gen: s.Gen + 1}}
+	}
+	machines.Stay[PS]{Next: PS{..s, Sum: s.Sum + e - 1000}}
+}
+
+func parAfter(s PS) option.Option[machines.Timeout[int]] { option.None }
+
+func parExit(s PS) option.Option[func() needs time.Scheduler] { option.None }
+
+func kindC(x actor.Exit[KS, int, Fail]) int {
+	match x {
+	case actor.Finished[KS, int]:
+		1
+	case actor.Halted[KS]:
+		2
+	case actor.Failed[Fail]:
+		3
+	case actor.Defected:
+		4
+	}
+}
+
+func kindPS(x actor.Exit[PS, int, Fail]) int {
+	match x {
+	case actor.Finished[PS, int]:
+		1
+	case actor.Halted[PS]:
+		2
+	case actor.Failed[Fail]:
+		3
+	case actor.Defected:
+		4
+	}
+}
+
+func waitReady(ready sync.Ref[int], gen int, log queue.Queue[Ev]) needs time.Scheduler {
+	for _ in 0..100000 {
+		if ready.Get() > gen {
+			return
+		}
+		time.Scheduler.Sleep(1ms)
+	}
+	emit(log, 8, gen, 0, 0)
+}
+
+// kids: the parent's capacity, the children's, their number, then the
+// ops as pairs (op, v): 0 Ask child v/8 with v%8+1; 1 Ask child v Done;
+// 2 child v fails; 3 the parent re-enters; 4 child v defects (the parent
+// ends); 5 the parent's State.
+func kids(xs []int, log queue.Queue[Ev]) needs time.Scheduler {
+	let nk = xs[3]
+	let ccap = xs[2]
+	let ready = sync.NewRef[int](0)
+	let mut slots = []sync.Ref[option.Option[Kid2]]{}
+	for _ in 0..nk {
+		slots = slots.Append(sync.NewRef[option.Option[Kid2]](option.None))
+	}
+	let lm = actor.LiveMachine[PS, int, int, Fail, time.Scheduler, time.Scheduler]{
+		Initial: PS{Sum: 0, Gen: 0},
+		Step:    parStep,
+		After:   parAfter,
+		Work:    func(s PS) option.Option[func(send entry func(e int)) needs time.Scheduler defects] {
+			let g = s.Gen
+			option.Some[func(send entry func(e int)) needs time.Scheduler defects]{Value: func(send entry func(e int)) needs time.Scheduler defects {
+				for i in 0..nk {
+					let c = actor.Child(send, kidM(), ccap, func(o int) int { 1000 + o })
+					slots[i].Set(option.Some[Kid2]{Value: c})
+				}
+				ready.Set(g + 1)
+			}}
+		},
+		Exit: parExit,
+	}
+	let a = actor.StartLive(lm, xs[1], func(o int) {})
+	waitReady(ready, 0, log)
+	let n = xs[4]
+	let mut ended = false
+	for i in 0..n {
+		let op = xs[5+2*i]
+		let v = xs[6+2*i]
+		if op == 3 {
+			let old = slotsNow(slots)
+			let g = a.State().Gen
+			let _ = a.Ask(-5) catch {
+			case actor.Stopped:
+				emit(log, 9, -1, 0, 0)
+				machines.Ignore
+			case Fail:
+				emit(log, 9, -1, 1, 0)
+				machines.Ignore
+			}
+			for j, c in old {
+				emit(log, 12, j, kindC(actor.ExitOf(c)), 0)
+				c.Send(1) catch {
+				case actor.Stopped:
+					emit(log, 15, j, 0, 0)
+				}
+			}
+			waitReady(ready, g+1, log)
+		} else if op == 5 {
+			let s = a.State()
+			emit(log, 2, s.Sum, s.Gen, 0)
+		} else {
+			let mut k = v
+			let mut e = -3
+			if op == 0 {
+				k = v / 8
+				e = v%8 + 1
+			}
+			match slots[k].Get() {
+			case option.Some[Kid2] as c:
+				if op == 0 || op == 1 {
+					let _ = c.Value.Ask(e) catch {
+					case actor.Stopped:
+						emit(log, 9, k, 0, 0)
+						machines.Ignore
+					case Fail:
+						emit(log, 9, k, 1, 0)
+						machines.Ignore
+					}
+					emit(log, 1, k, e, 0)
+				}
+				if op == 2 || op == 4 {
+					c.Value.Send(-1 - (4 - op) / 2) catch {
+					case actor.Stopped:
+						emit(log, 9, k, 2, 0)
+					}
+					emit(log, 13, k, kindC(actor.ExitOf(c.Value)), 0)
+				}
+				if op == 4 {
+					emit(log, 3, kindPS(actor.ExitOf(a)), 0, 0)
+					ended = true
+				}
+			case option.None:
+			}
+			if ended {
+				break
+			}
+		}
+	}
+	if !ended {
+		a.Stop() catch {
+		case Fail:
+		}
+		emit(log, 3, kindPS(actor.ExitOf(a)), 0, 0)
+	}
+	for j, c in slotsNow(slots) {
+		emit(log, 12, j, kindC(actor.ExitOf(c)), 0)
+	}
+}
+
+func slotsNow(slots []sync.Ref[option.Option[Kid2]]) []Kid2 {
+	let mut out = []Kid2{}
+	for r in slots {
+		match r.Get() {
+		case option.Some[Kid2] as c:
+			out = out.Append(c.Value)
+		case option.None:
+		}
+	}
+	out
+}
+
 func kindK(x actor.Exit[int, int, Fail]) int {
 	match x {
 	case actor.Finished[int, int]:
@@ -512,6 +718,9 @@ func main() fails os.Exit needs os.Ambient {
 		}
 		if xs[0] == 2 {
 			dyn(xs, log)
+		}
+		if xs[0] == 3 {
+			kids(xs, log)
 		}
 	}
 	log.End()

@@ -21,7 +21,10 @@ import (
 //     tasks.Restart{Limit}, past the limit included;
 //   - 2, a DynamicSupervisor: children of each restart kind under a
 //     strategy and an Intensity, crashed by a defect, a failure or a Done,
-//     or stopped, until the give-up or the end, then Shutdown.
+//     or stopped, until the give-up or the end, then Shutdown;
+//   - 3 (r6), children of an entry (rule 13): a parent whose entry's work
+//     starts children (actor.Child), their outputs, Done, failure and
+//     defect, the parent's re-entry and end (kids below).
 //
 // A crash of the supervisor family's driver knows its answer (dyn below,
 // the model of std actor's supervisor): a restart, the child gone, or the
@@ -32,7 +35,7 @@ import (
 // raised that defect as its own, and its Shutdown raised it.
 func gen2(r *rand.Rand) []int {
 	caps := []int{1, 2, 64}
-	switch r.IntN(3) {
+	switch r.IntN(4) {
 	case 0:
 		xs := []int{0, caps[r.IntN(3)]}
 		n := 1 + r.IntN(8)
@@ -66,7 +69,9 @@ func gen2(r *rand.Rand) []int {
 	case 1:
 		xs := []int{1, r.IntN(4), caps[r.IntN(3)]}
 		n := 1 + r.IntN(10)
-		xs = append(xs, n)
+		// A State read last, as in family 0: the player's Stop after a
+		// Send is a race on both routes.
+		xs = append(xs, n+1)
 		for range n {
 			op := r.IntN(4)
 			v := 0
@@ -75,10 +80,57 @@ func gen2(r *rand.Rand) []int {
 			}
 			xs = append(xs, op, v)
 		}
-		return xs
-	default:
+		return append(xs, 2, 0)
+	case 2:
 		return dyn(r)
+	default:
+		return kids(r)
 	}
+}
+
+// kids draws a script of family 3, children of an entry (rule 13): the
+// parent's capacity, the children's, their number, then ops as pairs: 0
+// an Ask of child v/8 with v%8+1 (a Tell, so an output to the parent); 1
+// an Ask of child v's Done; 2 child v fails; 3 the parent re-enters (its
+// children stop, last first, and new ones start); 4 child v defects, which
+// ends the parent, so the script ends; 5 the parent's State. A defect is
+// drawn only for a child that runs, else the parent would not end.
+func kids(r *rand.Rand) []int {
+	caps := []int{1, 2, 64}
+	nk := 1 + r.IntN(3)
+	xs := []int{3, caps[r.IntN(3)], caps[r.IntN(3)], nk}
+	alive := make([]bool, nk)
+	for i := range alive {
+		alive[i] = true
+	}
+	var ops []int
+	n := 1 + r.IntN(10)
+	for range n {
+		op, k := r.IntN(6), r.IntN(nk)
+		switch op {
+		case 0:
+			ops = append(ops, 0, k*8+r.IntN(8))
+		case 1, 2:
+			ops = append(ops, op, k)
+			alive[k] = false
+		case 3:
+			ops = append(ops, 3, 0)
+			for i := range alive {
+				alive[i] = true
+			}
+		case 4:
+			if alive[k] {
+				ops = append(ops, 4, k)
+				xs = append(xs, len(ops)/2)
+				return append(xs, ops...)
+			}
+			ops = append(ops, 5, 0)
+		default:
+			ops = append(ops, 5, 0)
+		}
+	}
+	xs = append(xs, len(ops)/2)
+	return append(xs, ops...)
 }
 
 // dyn draws a supervisor script and the answer of each op: 1 a restart of
@@ -201,7 +253,7 @@ func agree2(dir, ergo string, ss [][]int) int {
 	native := filepath.Join("compiler", "nativert", "actor_test_bin")
 	defer os.Remove(native)
 	bad, lines := 0, 0
-	fams := [3]int{}
+	fams := [4]int{}
 	for i, s := range ss {
 		fams[s[0]]++
 		goOut, err := run(prog, words(s)...)
@@ -223,7 +275,7 @@ func agree2(dir, ergo string, ss [][]int) int {
 			}
 		}
 	}
-	fmt.Printf("actoragree: %d second-family scripts (%d surface, %d supervised, %d supervisor), %d lines on the Go route, %d disagreements\n", len(ss), fams[0], fams[1], fams[2], lines, bad)
+	fmt.Printf("actoragree: %d second-family scripts (%d surface, %d supervised, %d supervisor, %d children), %d lines on the Go route, %d disagreements\n", len(ss), fams[0], fams[1], fams[2], fams[3], lines, bad)
 	if bad != 0 {
 		return 1
 	}
