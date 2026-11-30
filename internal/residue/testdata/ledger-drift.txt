@@ -40,8 +40,11 @@ row	compiler/check/expr	tuple-want-tuple-untyped	from	cd7edfa12f
 row	compiler/check/expr	type-argument-typed-as-value	from	cd7edfa12f
 row	compiler/check/expr	wire-empty-record-missing	from	fdc1fc4751
 row	compiler/check/expr	wire-union-tag-dropped	from	fdc1fc4751
-row	compiler/check/load	deps-not-given	from	59652c0e21
+row	compiler/check/load	deps-not-given	from	9c1440f7aa
+row	compiler/check/rows	r3i-catch-operand-loud	from	45137f3613
+row	compiler/check/rows	r3i-unhandled-dropped	from	45137f3613
 row	compiler/check/rows	r4-infallible-binary	from	b1c8ba3798
+row	compiler/check/rows	r4-machine-entry	from	45137f3613
 row	compiler/check/rows	r5-block-param	from	f16194aa6b
 row	compiler/check/types	foreign-union-not-expanded	from	1c36f89c3b
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
