@@ -233,8 +233,20 @@ func (b *builder) members(d *syntax.TypeDecl, owner string) {
 			b.owners[f.Origin()] = owner
 		}
 	case *check.Interface:
+		// An operation a member ..I includes is I's (opOf), whichever
+		// declaration the walk meets first (Store's ..Objects).
+		included := map[string]bool{}
+		for _, inc := range u.Includes() {
+			if ii, ok := inc.Underlying().(*check.Interface); ok {
+				for _, m := range ii.Methods {
+					included[m.Name] = true
+				}
+			}
+		}
 		for _, m := range u.Methods {
-			b.owners[m] = owner
+			if !included[m.Name] {
+				b.owners[m] = owner
+			}
 		}
 	case *check.Union:
 		for _, v := range u.Variants {
@@ -445,7 +457,20 @@ func (b *builder) selector(x *syntax.SelectorExpr) {
 	if c := b.calls[x]; c != nil {
 		switch {
 		case c.Op != nil:
-			if key, sym, ok := b.method(c.Op, b.info.Types[x.X]); ok {
+			// Through a type that includes the operation (..Store), the
+			// call names the declaring type's, as its def does (opOf);
+			// through a type parameter, its constraint's (S S3).
+			recv := deref(b.info.Types[x.X])
+			if tp, ok := recv.(*check.TypeParam); ok {
+				recv = tp.Constraint
+			}
+			call := b.method
+			if n := named(recv); n != nil {
+				if _, ok := n.Underlying().(*check.Interface); ok {
+					call = func(m *check.Method, _ check.Type) (any, Symbol, bool) { return b.opOf(m, n) }
+				}
+			}
+			if key, sym, ok := call(c.Op, recv); ok {
 				b.tgts[x.Sel] = target{key, sym}
 			}
 			return
@@ -811,7 +836,7 @@ func (b *builder) member(t check.Type, name string) (any, Symbol, bool) {
 	if i, ok := n.Underlying().(*check.Interface); ok {
 		for _, m := range i.Methods {
 			if m.Name == name {
-				return b.method(m, n)
+				return b.opOf(m, n)
 			}
 		}
 	}

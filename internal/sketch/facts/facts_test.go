@@ -588,6 +588,28 @@ func qualifiedObj(info *check.Info, parent map[syntax.Node]syntax.Node, pn *chec
 	return nil
 }
 
+// includer is the operation type of another package that declares the
+// operation name of n: n itself, or the type n includes (..core.Closer)
+// whose operation it is.
+func includer(n *check.Named, name string) *check.Named {
+	i, _ := n.Underlying().(*check.Interface)
+	if i == nil {
+		return n
+	}
+	for _, inc := range i.Includes() {
+		ii, _ := inc.Underlying().(*check.Interface)
+		if ii == nil || inc.Obj == nil {
+			continue
+		}
+		for _, m := range ii.Methods {
+			if m.Name == name {
+				return includer(inc, name)
+			}
+		}
+	}
+	return n
+}
+
 // enclosingType is the type declaration that holds id.
 func enclosingType(info *check.Info, parent map[syntax.Node]syntax.Node, id *syntax.Ident) *check.TypeName {
 	for n := parent[id]; n != nil; n = parent[n] {
@@ -621,7 +643,7 @@ func selected(info *check.Info, parent map[syntax.Node]syntax.Node, sel *syntax.
 			switch {
 			case c.Op != nil:
 				if n := namedOf(info.Types[sel.X]); n != nil {
-					return methodKey{n.Obj, c.Op.Name}, true
+					return methodKey{includer(n, c.Op.Name).Obj, c.Op.Name}, true
 				}
 				// A receiver of a type parameter: the operation is its
 				// constraint's (vt's Apply[S Screen] calls s.Print).
@@ -632,7 +654,14 @@ func selected(info *check.Info, parent map[syntax.Node]syntax.Node, sel *syntax.
 				}
 				if tp, ok := recv.(*check.TypeParam); ok {
 					if n := namedOf(tp.Constraint); n != nil {
-						return methodKey{n.Obj, c.Op.Name}, true
+						return methodKey{includer(n, c.Op.Name).Obj, c.Op.Name}, true
+					}
+				}
+				// A receiver of type Self, in a member law: the operation
+				// type that declares the law (atlas's PoolSqliteChecks).
+				if _, ok := recv.(*check.SelfType); ok {
+					if owner := enclosingType(info, parent, sel.Sel); owner != nil {
+						return methodKey{owner, c.Op.Name}, true
 					}
 				}
 				return c.Op, true
