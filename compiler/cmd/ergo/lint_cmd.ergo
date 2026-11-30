@@ -587,9 +587,10 @@ func loadLintWorkspace(
 
 	let _ = environ
 	let ws = if wantWorkspace {
-		lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
+		let w = lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
+		lint.Workspace{..w, Imported: if copiesOnly { []lint.UnitInput{} } else { importedStd(stdDir, pkgBinds, userSet, w.Std) }}
 	} else {
-		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}}
+		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []lint.UnitInput{}}
 	}
 	lintLoadOutcome{
 		Workspace: ws,
@@ -695,7 +696,7 @@ func lintWorkspaceOf(
 	if stdDir != "" {
 		stdPackages(stdDir, "", &std)
 	}
-	lint.Workspace{Packages: pkgs, Std: std}
+	lint.Workspace{Packages: pkgs, Std: std, Imported: []lint.UnitInput{}}
 }
 
 // stdPackages adds the package path of each folder under dir that holds
@@ -753,7 +754,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 	let key = strings.Join(slices.Sort(slices.Transform(if paths.Len() == 0 { []string{"."} } else { paths }, func(p string) string { lint.CleanSlashPath(p) })), ",")
 	let mut ok = true
 	for rule in lint.WorkspaceReachRules {
-		if lint.RuleSeverity(conf, rule) == lint.SeverityOff {
+		if lint.RuleSeverity(conf, rule) == lint.SeverityOff || slices.Contains(ceilingRules, rule) {
 			continue
 		}
 		let file = filepath.Join([]string{dir, RatchetFileOf(rule)})
@@ -790,6 +791,43 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		}
 	}
 	ok
+}
+
+// importedStd is the prelude and the std packages the linted packages
+// import, outside them, parsed from stdDir; none without a std folder.
+func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std Map[string, bool]) []lint.UnitInput needs fs.Files {
+	if stdDir == "" {
+		return []lint.UnitInput{}
+	}
+	let mut seen = Map[string, bool]{}
+	let mut paths = []string{"prelude"}
+	for files in binds {
+		for p in bind.Imports(files) {
+			if seen.Get(p) == option.None && user.Get(p) == option.None && std.Get(p) != option.None {
+				seen[p] = true
+				paths = paths.Append(p)
+			}
+		}
+	}
+	let mut out = []lint.UnitInput{}
+	for p in paths {
+		match modcheck.BootstrapUnit(stdDir, p) {
+		case option.Some{Value: bu}:
+			out = out.Append(lint.UnitInput{
+				Module:     "",
+				Path:       p,
+				Dir:        bu.Dir,
+				Name:       modcheck.PkgName(p),
+				Dependency: true,
+				HasEntry:   false,
+				Files:      slices.Transform(bu.Files, func(f bind.File) lint.FileInput { lint.FileInput{Rel: f.Name, Src: syntax.SourceOf(f.Parsed), Parsed: f.Parsed} }),
+				BindFiles:  bu.Files,
+				Typed:      option.None,
+			})
+		case option.None:
+		}
+	}
+	out
 }
 
 // ceilingRules are the rules a ceiling ratchet may hold: a file
