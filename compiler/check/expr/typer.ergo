@@ -69,8 +69,9 @@ type CapCall { Call dense.ID[store.PNode], T dense.ID[store.TKey] }
 type Conv { At dense.ID[store.PNode], From dense.ID[store.TKey], To dense.ID[store.TKey], Cell bool }
 
 // LitRows is the error and capability rows of the function literal at
-// At, each none when the literal infers it.
-type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]] }
+// At, each none when the literal infers it. Raised is the fails row it
+// infers, the failures its trys raise, when the typer reads them all.
+type LitRows { At dense.ID[store.PNode], Errs option.Option[dense.ID[store.TKey]], Uses option.Option[dense.ID[store.TKey]], Raised option.Option[dense.ID[store.TKey]] }
 
 // DecodeRow is a call decode[T](r) with its row, what T's wire form may
 // fail (wire.ergo; the Go checker's wireRow).
@@ -735,7 +736,8 @@ func funcLit(s mut store.Store, k Pkg, t mut Typer, at dense.ID[syntax.Node], fl
 	let n = ops.Len()
 	let errs = if writesErrors(p, ft) { some(ops[n-2]) } else { closedRow(*s, expected, 2) }
 	let uses = if ft.Needs != dense.NoID[syntax.Node]() { some(ops[n-1]) } else { closedRow(*s, expected, 1) }
-	t.Lits = t.Lits.Append(LitRows{At: pnode(k, t.file, at), Errs: errs, Uses: uses})
+	let inferred = if !isSome(errs) && raised.known { some(store.TRow(s, raised.errs)) } else { option.None }
+	t.Lits = t.Lits.Append(LitRows{At: pnode(k, t.file, at), Errs: errs, Uses: uses, Raised: inferred})
 	// A row the literal infers (its context's names a type parameter) is
 	// unknown to the rows pass; its type holds the failures its `try`s
 	// raise and the capabilities it writes, so a generic callee's row
