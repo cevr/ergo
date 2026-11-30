@@ -843,6 +843,26 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-strs-block-drops-no-elements",
+      "origin": "native []string",
+      "file": "compiler/nativelower/boxdrop.ergo",
+      "decl": "rcRefs",
+      "from": "\t\treturn []rcRef{rcRef{Word: base, Type: -1, Fn: StrsDropSym}}",
+      "to": "\t\treturn []rcRef{rcRef{Word: base, Type: -1, Fn: \"\"}}",
+      "rule": "A []string's block is dropped with its drop routine (ergo_strs_drop), which drops each element's data word: without it a directory's names and a literal's concatenated elements stay live. Killed by hand: 0 of 16 tuple programs end leak-free (2026-11-30).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-slice-lit-string-stride-one-word",
+      "origin": "native []string",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))",
+      "to": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(i+w))",
+      "rule": "A []string literal lays out each element in two words (data, length): one word per element overlaps them. Killed by hand: 16 of 16 tuple programs print other output than the Go route (2026-11-30).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }
