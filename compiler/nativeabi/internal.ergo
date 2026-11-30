@@ -1,0 +1,41 @@
+// The internal calling convention: how one lowered Ergo function calls
+// another on x86-64 (NB-6C r2). Calls into the C runtime and the C entry
+// keep System V's convention (RDI, RSI, RDX, RCX, R8, R9 for arguments;
+// RAX, RDX for two result words; a record, union or slice over two words
+// by memory), and every function keeps System V's callee-saved registers.
+// Between Ergo functions, the classes go:
+//
+//   - Arguments: each argument's words go in the next argument registers
+//     (InternalArgRegsAMD64) when all of them fit, whatever its kind, a
+//     slice's three words included; the rest go on the stack in order, as
+//     System V's do.
+//   - Results: up to InternalResultRegsAMD64's five words come back in
+//     those registers, in order; more go through a result pointer the
+//     caller passes in RDI (sret), as before.
+//
+// A result of up to two words is where System V puts it (RAX, RDX), so a
+// function the C entry calls (main, the test entry Main) needs no
+// wrapper. Five registers, where Go's ABIInternal takes nine: the result
+// registers are the ones the lowering's forms already use as argument or
+// scratch registers, so a returned value never displaces a value held
+// across the call (those sit in callee-saved registers), and R8 to R11
+// stay free as the scratch of the caller's parallel move into its slots.
+// Five words carry every record or union of up to four words with its
+// tag (an Option of a pair is three).
+//
+// Registers are x86-64 encoding numbers (RAX 0, RCX 1, RDX 2, RBX 3, RSI
+// 6, RDI 7, R8 to R15 8 to 15).
+
+// InternalArgRegsAMD64 are the argument registers of a call between Ergo
+// functions, in order: System V's.
+let InternalArgRegsAMD64 = []uint8{uint8(7), uint8(6), uint8(2), uint8(1), uint8(8), uint8(9)}
+
+// InternalResultRegsAMD64 are the result registers of a call between Ergo
+// functions, in order: RAX, RDX, RCX, RSI, RDI.
+let InternalResultRegsAMD64 = []uint8{uint8(0), uint8(2), uint8(1), uint8(6), uint8(7)}
+
+// CalleeSavedAMD64 are the registers every function keeps for its caller
+// (System V): a lowered function that holds a value in one saves it in
+// its frame at entry and restores it at each return, and the scheduler's
+// context switch saves them for a parked fiber.
+let CalleeSavedAMD64 = []uint8{uint8(3), uint8(12), uint8(13), uint8(14), uint8(15)}

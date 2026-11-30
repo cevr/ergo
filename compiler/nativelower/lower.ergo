@@ -1,3 +1,4 @@
+import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
@@ -38,6 +39,10 @@ type frame {
 	// hold no register and no frame word, and every read is the constant
 	// (an immediate operand, or a move of it into the reader's register).
 	imm Map[int, int],
+	// addr are the slots one AddrOf defines (of a slot in the frame) and
+	// nothing else writes: each read is a lea of the slot, so they hold
+	// no register and no frame word.
+	addr Map[int, int],
 	// saved are the callee-saved registers the function holds values in:
 	// saved[j] is kept at rbp-8(j+1) from entry to each return.
 	saved []uint8,
@@ -81,9 +86,42 @@ type fnCtx {
 }
 
 func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int, n int) {
+	let mut ws = []wordCopy{}
 	for w in 0..n {
-		moveWord(a, fr, dst, dw+w, src, sw+w)
+		ws = ws.Append(wordCopy{dst: dst, dw: dw + w, src: src, sw: sw + w})
 	}
+	copyMany(a, fr, ws)
+}
+
+// wordCopy is word dw of slot dst taking word sw of slot src.
+type wordCopy { dst int, dw int, src int, sw int }
+
+// copyMany makes the word copies ws as one parallel copy, whatever
+// registers the words share: first the words going to frame words (read
+// while every source register still holds its word), then the register
+// to register moves as one parallel move, then the register words whose
+// source is a frame word or a constant.
+func copyMany(a mut objfmt.Amd64Asm, fr frame, ws []wordCopy) {
+	let mut moves = []ssaopt.Move{}
+	for c in ws {
+		if ssaopt.RegOf(fr.alloc, c.dst, c.dw) == ssaopt.Mem {
+			storeWord(a, fr, c.dst, c.dw, regOr(a, fr, c.src, c.sw, rax))
+		} else if inReg(fr, c.src, c.sw) {
+			moves = moves.Append(ssaopt.Move{Dst: ssaopt.RegOf(fr.alloc, c.dst, c.dw), Src: ssaopt.RegOf(fr.alloc, c.src, c.sw)})
+		}
+	}
+	emitMoves(a, moves, []uint8{rax})
+	for c in ws {
+		if ssaopt.RegOf(fr.alloc, c.dst, c.dw) != ssaopt.Mem && !inReg(fr, c.src, c.sw) {
+			loadWord(a, fr, c.src, c.sw, ssaopt.RegOf(fr.alloc, c.dst, c.dw))
+		}
+	}
+}
+
+// inReg says word w of slot s is held in a register (not a frame word, a
+// constant or an address).
+func inReg(fr frame, s int, w int) bool {
+	ssaopt.RegOf(fr.alloc, s, w) != ssaopt.Mem && immOf(fr, s) == option.None && fr.addr.Get(s) == option.None
 }
 
 // moveWord copies word sw of slot src to word dw of slot dst: straight
@@ -145,6 +183,33 @@ func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
 func dstOr(fr frame, s int, w int, scratch uint8) uint8 {
 	let reg = ssaopt.RegOf(fr.alloc, s, w)
 	if reg != ssaopt.Mem { reg } else { scratch }
+}
+
+// rematAddrs are the slots of f that one AddrOf defines and nothing else
+// writes (no parameter, no slot the prologue writes, none pinned), each
+// to the slot it addresses: f reads them as a lea, which costs no more
+// than a move and keeps a register free across calls.
+func rematAddrs(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan) Map[int, int] {
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut defs = []int{0}.Repeat(f.Slots.Len())
+	let mut of = []int{-1}.Repeat(f.Slots.Len())
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+		match op {
+		case nativeobj.AddrOf as x:
+			of[x.Dst] = x.Of
+		case _:
+		}
+	}
+	let mut out = Map[int, int]{}
+	for s in f.Params.Len()..f.Slots.Len() {
+		if defs[s] == 1 && of[s] >= 0 && !slices.Contains(plan.Slots, s) && pinned.Get(s) == option.None {
+			out = out.Put(s, of[s])
+		}
+	}
+	out
 }
 
 // Immediates are the slots of f that one Const defines and nothing else
@@ -209,7 +274,7 @@ func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, add
 // hold (System V's rbx and r12 to r15; the scheduler's context switch
 // saves them, and no form uses them as scratch). A function saves each
 // one it holds at entry and restores it at every return.
-let savedRegs = []uint8{objfmt.X64Rbx, objfmt.X64R12, objfmt.X64R13, objfmt.X64R14, objfmt.X64R15}
+let savedRegs = nativeabi.CalleeSavedAMD64
 
 func rcOpSlots(ops []nativeplan.RCOp) []int {
 	let mut out = []int{}
@@ -227,15 +292,39 @@ func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i i
 		return false
 	}
 	match op {
-	case nativeobj.Const, nativeobj.Len, nativeobj.Index, nativeobj.UnionTag, nativeobj.IfaceIs:
+	case nativeobj.Const, nativeobj.Len, nativeobj.Index, nativeobj.UnionTag, nativeobj.IfaceIs, nativeobj.Call:
 		true
 	case nativeobj.Arith as x:
 		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0
 	case nativeobj.Convert as x:
-		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0 && nativeplan.IntWidth(p.Types[f.Slots[x.Src]].Kind) > 0
+		f.Slots[x.Dst] == f.Slots[x.Src] || (nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0 && nativeplan.IntWidth(p.Types[f.Slots[x.Src]].Kind) > 0)
+		// Word copies, made as one parallel copy (copyMany).
+	case nativeobj.RecordLit, nativeobj.UnionData, nativeobj.MakeUnion:
+		true
+	case nativeobj.FieldGet as x:
+		p.Types[f.Slots[x.Base]].Kind == nativeobj.KStruct && !nativeplan.IsRC(p, f.Slots[x.Dst])
 	case _:
 		false
 	}
+}
+
+// likeWords pairs words dw.. of slot dst with words sw.. of slot src (n
+// of them) as copy partners: each word with none yet takes the other.
+func likeWords(like0 []int, first []int, dst int, dw int, src int, sw int, n int) []int {
+	let mut like = like0
+	for w in 0..n {
+		let d = first[dst] + dw + w
+		let s = first[src] + sw + w
+		if d < like.Len() && s < like.Len() {
+			if like[d] < 0 {
+				like[d] = s
+			}
+			if like[s] < 0 {
+				like[s] = d
+			}
+		}
+	}
+	like
 }
 
 // allocRequest is what compiler/ssaopt needs of f. The slots whose
@@ -261,7 +350,8 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 	let mut clobber = []bool{}
 	let mut reuse = []bool{}
 	let mut extra = [][]int{}
-	let mut like = []int{-1}.Repeat(k)
+	let wfirst = ssaopt.FirstWords(words)
+	let mut like = []int{-1}.Repeat(if k == 0 { 0 } else { wfirst[k-1] + words[k-1] })
 	for i, op in f.Ops {
 		let mut ex = rcOpSlots(rcAt(plan.Before, i)).Concat(rcOpSlots(rcAt(plan.After, i))).Concat(rcOpSlots(rcAt(plan.Taken, i)))
 		if i == 0 {
@@ -276,14 +366,27 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 		reuse = reuse.Append(reusable(p, f, plan, i, op))
 		match op {
 		case nativeobj.Convert as x:
-			like[x.Dst] = x.Src
-			if like[x.Src] < 0 {
-				like[x.Src] = x.Dst
+			if words[x.Dst] == words[x.Src] {
+				like = likeWords(like, wfirst, x.Dst, 0, x.Src, 0, words[x.Dst])
+			} else {
+				like = likeWords(like, wfirst, x.Dst, 0, x.Src, 0, 1)
 			}
 		case nativeobj.Arith as x:
-			if like[x.Dst] < 0 {
-				like[x.Dst] = x.A
+			like = likeWords(like, wfirst, x.Dst, 0, x.A, 0, 1)
+		case nativeobj.RecordLit as x:
+			let mut at = 0
+			for vs in x.Vals {
+				like = likeWords(like, wfirst, x.Dst, at, vs, 0, words[vs])
+				at = at + words[vs]
 			}
+		case nativeobj.FieldGet as x:
+			if p.Types[f.Slots[x.Base]].Kind == nativeobj.KStruct {
+				like = likeWords(like, wfirst, x.Dst, 0, x.Base, try nativeplan.FieldWord(p, f.Slots[x.Base], x.Field), words[x.Dst])
+			}
+		case nativeobj.MakeUnion as x:
+			like = likeWords(like, wfirst, x.Dst, 1, x.Src, 0, words[x.Src])
+		case nativeobj.UnionData as x:
+			like = likeWords(like, wfirst, x.Dst, 0, x.Src, 1, words[x.Dst])
 		case _:
 		}
 		match op {
@@ -292,7 +395,7 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 			for d in x.Dsts {
 				dt = dt.Append(f.Slots[d])
 			}
-			if x.Dsts.Len() == 1 && try returnsInMemory(p, dt) {
+			if x.Dsts.Len() == 1 && try returnsInMemory(p, dt, !isExternSym(x.Target)) {
 				fixed[x.Dsts[0]] = true
 			}
 		case _:
@@ -321,11 +424,18 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		words = words.Append(try nativeplan.SlotWords(p, t))
 	}
 	let imm = immediates(p, f, plan)
-	let alloc = ssaopt.Allocate(try allocRequest(p, f, plan, words, places, pool, imm))
+	let addr = rematAddrs(p, f, plan)
+	let mut keep = imm
+	for s in 0..f.Slots.Len() {
+		if addr.Get(s) != option.None {
+			keep = keep.Put(s, 0)
+		}
+	}
+	let alloc = ssaopt.Allocate(try allocRequest(p, f, plan, words, places, pool, keep))
 	let saved = ssaopt.UsedSaved(alloc, savedRegs)
 	let mut c = 8 * saved.Len()
 	for s, w in words {
-		if ssaopt.InMemory(alloc, s, w) && imm.Get(s) == option.None {
+		if ssaopt.InMemory(alloc, s, w) && keep.Get(s) == option.None {
 			c = c + 8*w
 			off = off.Append(c)
 		} else {
@@ -333,11 +443,11 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		}
 	}
 	let mut sretOff = 0
-	if try returnsInMemory(p, f.Results) {
+	if try returnsInMemory(p, f.Results, true) {
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, saved: saved}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -345,24 +455,39 @@ func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
 	(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 2
 }
 
-func returnsInMemory(p nativeobj.Package, results []int) bool fails nativeplan.NotLowered {
-	if results.Len() == 1 {
+// retRegs are the registers of an Ergo function's result words (the
+// internal ABI, compiler/nativeabi's InternalResultRegs): System V's rax
+// and rdx, then rcx, rsi and rdi. A result of more words goes back in
+// memory through a pointer in rdi (sret).
+let retRegs = nativeabi.InternalResultRegsAMD64
+
+// returnsInMemory says results go back through a result pointer: by the C
+// ABI (internal false, a call into the runtime) a record, union or slice
+// over two words, or more than two words in all; by the internal ABI
+// more words than retRegs.
+func returnsInMemory(p nativeobj.Package, results []int, internal bool) bool fails nativeplan.NotLowered {
+	if results.Len() == 1 && !internal {
 		return try inMemory(p, results[0])
 	}
 	let mut n = 0
 	for t in results {
 		n = n + try nativeplan.SlotWords(p, t)
 	}
-	n > 2
+	let most = if internal { retRegs.Len() } else { 2 }
+	n > most
 }
 
-func argPlaces(p nativeobj.Package, types []int, firstReg int) ([]int, int) fails nativeplan.NotLowered {
+// argPlaces is where each argument goes: its first argument register, or
+// -(1 + its first stack word). By the C ABI a record, union or slice over
+// two words goes on the stack; by the internal ABI every argument whose
+// words fit the argument registers left goes in them.
+func argPlaces(p nativeobj.Package, types []int, firstReg int, internal bool) ([]int, int) fails nativeplan.NotLowered {
 	let mut places = slices.WithCapacity[int](types.Len())
 	let mut r = firstReg
 	let mut sw = 0
 	for t in types {
 		let n = try nativeplan.SlotWords(p, t)
-		if try inMemory(p, t) || r+n > argRegs.Len() {
+		if (!internal && try inMemory(p, t)) || r+n > argRegs.Len() {
 			places = places.Append(-(1 + sw))
 			sw = sw + n
 		} else {
@@ -382,6 +507,12 @@ func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 	match immOf(fr, slot) {
 	case option.Some as v:
 		objfmt.MovImm64(a, r, uint64(v.Value))
+		return
+	case option.None:
+	}
+	match fr.addr.Get(slot) {
+	case option.Some as of:
+		a.AddrOf(r, objfmt.X64Rbp, -fr.off[of.Value])
 		return
 	case option.None:
 	}
@@ -656,16 +787,17 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
 		return nativeplan.Refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
 	}
+	let internal = !isExternSym(x.Target)
 	let mut dstTypes = []int{}
 	for d in x.Dsts {
 		dstTypes = dstTypes.Append(c.f.Slots[d])
 	}
-	let sret = try returnsInMemory(c.p, dstTypes)
+	let sret = try returnsInMemory(c.p, dstTypes, internal)
 	let mut argTypes = []int{}
 	for s in x.Args {
 		argTypes = argTypes.Append(c.f.Slots[s])
 	}
-	let (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 })
+	let (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 }, internal)
 	let multi = sret && x.Dsts.Len() != 1
 	let mut resWords = 0
 	if multi {
@@ -711,15 +843,47 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 	if sret {
 		return
 	}
+	// The result words arrive in retRegs: those of slots in memory are
+	// stored first, then the register ones move as one parallel move.
+	let mut moves = []ssaopt.Move{}
 	let mut rw = 0
 	for d in x.Dsts {
 		for w in 0..c.fr.words[d] {
-			if rw >= 2 {
-				return nativeplan.Refuse("lower", "Call results", "more than two result words")
+			if rw >= retRegs.Len() || (!internal && rw >= 2) {
+				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
 			}
-			storeWord(a, c.fr, d, w, if rw == 0 { rax } else { rdx })
+			let r = ssaopt.RegOf(c.fr.alloc, d, w)
+			if r == ssaopt.Mem {
+				storeWord(a, c.fr, d, w, retRegs[rw])
+			} else {
+				moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})
+			}
 			rw = rw + 1
 		}
+	}
+	emitMoves(a, moves, callerScratch)
+}
+
+// callerScratch are the scratch registers of the parallel move right
+// after a call or right before a return: there no value lives in a
+// caller-saved register the moves do not name.
+let callerScratch = []uint8{objfmt.X64R11, objfmt.X64R10, objfmt.X64R9, objfmt.X64R8}
+
+// emitMoves emits moves as one parallel move; a cycle goes through the
+// last of free that no move writes or reads (free holds no live value).
+func emitMoves(a mut objfmt.Amd64Asm, moves []ssaopt.Move, free []uint8) {
+	let mut scratch = free[0]
+	for r in free {
+		let mut named = false
+		for m in moves {
+			named = named || m.Dst == r || m.Src == r
+		}
+		if !named {
+			scratch = r
+		}
+	}
+	for m in ssaopt.Sequence(moves, scratch) {
+		objfmt.MovRR(a, m.Dst, m.Src)
 	}
 }
 
@@ -775,12 +939,17 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 	case nativeobj.RecordLit as x:
 		let t = c.f.Slots[x.Dst]
+		// One parallel copy of every field's words: a word of Dst may share
+		// a register with a word of a later field.
+		let mut ws = []wordCopy{}
 		let mut at = 0
 		for vs in x.Vals {
-			let n = c.fr.words[vs]
-			copyWords(a, c.fr, x.Dst, at, vs, 0, n)
-			at = at + n
+			for w in 0..c.fr.words[vs] {
+				ws = ws.Append(wordCopy{dst: x.Dst, dw: at + w, src: vs, sw: w})
+			}
+			at = at + c.fr.words[vs]
 		}
+		copyMany(a, c.fr, ws)
 		if at != c.fr.words[x.Dst] || x.Vals.Len() != c.p.Types[t].Fields.Len() {
 			return nativeplan.Refuse("lower", "RecordLit", "record literal does not fill its fields")
 		}
@@ -812,9 +981,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		try dropReplaced(a, o, *c, x.Ptr, fw, x.Val)
 		storeThrough(a, c.fr, x.Ptr, fw, x.Val)
 	case nativeobj.AddrOf as x:
-		let d = dstOr(c.fr, x.Dst, 0, rax)
-		a.AddrOf(d, objfmt.X64Rbp, -c.fr.off[x.Of])
-		storeWord(a, c.fr, x.Dst, 0, d)
+		if c.fr.addr.Get(x.Dst) == option.None {
+			let d = dstOr(c.fr, x.Dst, 0, rax)
+			a.AddrOf(d, objfmt.X64Rbp, -c.fr.off[x.Of])
+			storeWord(a, c.fr, x.Dst, 0, d)
+		}
 	case nativeobj.Load as x:
 		let base = regOr(a, c.fr, x.Ptr, 0, rcx)
 		for w in 0..c.fr.words[x.Dst] {
@@ -981,25 +1152,45 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			leave(a, c.fr)
 			return
 		}
+		// Register words move to retRegs as one parallel move, then the
+		// words in memory (or constants) load into theirs.
+		let mut moves = []ssaopt.Move{}
 		let mut rw = 0
 		for s in x.Vals {
 			for w in 0..c.fr.words[s] {
-				if rw >= 2 {
-					return nativeplan.Refuse("lower", "Return results", "more than two result words")
+				if rw >= retRegs.Len() {
+					return nativeplan.Refuse("lower", "Return results", "more result words than result registers")
 				}
-				loadWord(a, c.fr, s, w, if rw == 0 { rax } else { rdx })
+				let r = ssaopt.RegOf(c.fr.alloc, s, w)
+				if r != ssaopt.Mem && immOf(c.fr, s) == option.None {
+					moves = moves.Append(ssaopt.Move{Dst: retRegs[rw], Src: r})
+				}
+				rw = rw + 1
+			}
+		}
+		emitMoves(a, moves, callerScratch)
+		rw = 0
+		for s in x.Vals {
+			for w in 0..c.fr.words[s] {
+				if ssaopt.RegOf(c.fr.alloc, s, w) == ssaopt.Mem || immOf(c.fr, s) != option.None {
+					loadWord(a, c.fr, s, w, retRegs[rw])
+				}
 				rw = rw + 1
 			}
 		}
 		leave(a, c.fr)
 	case nativeobj.MakeUnion as x:
+		// The payload first: a word of Dst may share a register with one of
+		// Src (the op reads its operand before it writes its result).
 		let n = c.fr.words[x.Src]
-		objfmt.MovImm64(a, rax, uint64(x.Tag))
-		storeWord(a, c.fr, x.Dst, 0, rax)
 		copyWords(a, c.fr, x.Dst, 1, x.Src, 0, n)
-		objfmt.MovImm64(a, rax, uint64(0))
+		let d = dstOr(c.fr, x.Dst, 0, rax)
+		objfmt.MovImm64(a, d, uint64(x.Tag))
+		storeWord(a, c.fr, x.Dst, 0, d)
 		for w in 1+n..c.fr.words[x.Dst] {
-			storeWord(a, c.fr, x.Dst, w, rax)
+			let z = dstOr(c.fr, x.Dst, w, rax)
+			objfmt.MovImm64(a, z, uint64(0))
+			storeWord(a, c.fr, x.Dst, w, z)
 		}
 	case nativeobj.UnionTag as x:
 		moveWord(a, c.fr, x.Dst, 0, x.Src, 0)
@@ -1260,13 +1451,14 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends
 // lowerFuncIn is lowerFunc with the registers pool for the slots' values
 // (an empty pool keeps every slot in its frame words: the allocator off,
 // for the tests only).
-func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
+func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
+	let f = promoteFunc(p, f0)
 	let plan = try nativeplan.PlanRCLending(p, f, lends)
 	let mut paramTypes = []int{}
 	for k in 0..f.Params.Len() {
 		paramTypes = paramTypes.Append(f.Slots[k])
 	}
-	let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results) { 1 } else { 0 })
+	let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results, true) { 1 } else { 0 }, true)
 	let fr = try frameOf(p, f, plan, places, pool)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
