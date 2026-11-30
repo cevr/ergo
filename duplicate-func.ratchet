@@ -1,4 +1,4 @@
-. exact 125 similar 110
+. exact 122 similar 110
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
 . group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/sketchfront/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
@@ -118,9 +118,6 @@
 . group exact models/sched/sched.ergo:front models/scopes/scopes.ergo:dropLast
 . group exact models/sched/sched.ergo:setQ models/scopes/scopes.ergo:setL
 . group exact modules/atlas/kernel/slots_usage.ergo:removeString modules/infra/memory/runners.ergo:without
-. group exact modules/atlas/land/git.ergo:baseName modules/atlas/unitrun/lanework/lanework.ergo:baseName
-. group exact modules/atlas/land/land.ergo:has modules/atlas/loop/drive.ergo:has
-. group exact modules/atlas/land/land.ergo:sameTree modules/work/memory/vcs.ergo:same
 . group exact modules/atlas/loop/drive.ergo:countWith modules/atlas/unitrun/questions.ergo:countHaving
 . group exact modules/fleet/pool/trace.ergo:bools modules/fleet/route/explore.ergo:bools
 . group exact modules/fleet/remote/tests.ergo:owned modules/fleet/tcp/tests.ergo:owned

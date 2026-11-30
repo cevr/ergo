@@ -1,0 +1,520 @@
+import compiler/nativeobj
+import option
+import strings
+
+// The frame-scope forms (Unit.Forms, nativert.ScopeForms): the front
+// lowers each onto the scope ABI's calls (compiler/nativeabi scope.ergo,
+// the exit convention of scope.h). A call that returns ScopeRaised makes
+// the function take its raise exit: a function that opened a frame scope
+// ends it there with ScopeRaised. The raise exit's tail is a marker
+// (RaiseMark): nativelower's Raised gives the function its status
+// parameter and makes the marker store ScopeRaised through it, and makes
+// every call of such a function check that status. A function the
+// runtime calls (an action, a task's body) is a boundary: its raise exit
+// returns ScopeRaised as its own result.
+
+// The marks are spelled as runtime calls (nativeobj.RuntimeCallPrefix),
+// which no symbol of the runtime is: a mark Raised did not take fails the
+// link, never passes it.
+
+// RaiseExitMark is the call that follows the label of a function's raise
+// exit: nativelower's Raised takes the label as the place a callee's
+// raise goes to, and drops the call.
+let RaiseExitMark = "ergo_raise_exit_mark"
+
+// RaiseMark is the call at the end of a raise exit that is not a
+// boundary's: nativelower's Raised stores ScopeRaised through the
+// function's status parameter in its place.
+let RaiseMark = "ergo_raise_mark"
+
+// statusRaised is nativeabi's ScopeRaised; statusFailed its ScopeFailed.
+let statusRaised = 2
+let statusFailed = 1
+
+func formsOf(u Unit) Map[string, string] {
+	let mut out = Map[string, string]{}
+	for f in u.Forms {
+		out[f.Key] = f.Kind
+	}
+	out
+}
+
+func formOf(st mut fstate, key string) string {
+	match (*st).forms.Get(key) {
+	case option.Some as k:
+		k.Value
+	case option.None:
+		""
+	}
+}
+
+// methodForm is the form of the method name of a receiver of type t (a
+// record or a pointer to one; a generic instance by its type's name).
+func methodForm(st mut fstate, t int, name string) string {
+	if (*st).forms.Len() == 0 {
+		return ""
+	}
+	let td = (*st).tp.defs[t]
+	let et = if td.Kind == nativeobj.KPtr { td.Elem } else { t }
+	let ed = (*st).tp.defs[et]
+	let mut tn = if ed.PkgPath == "" { ed.Name } else { ed.PkgPath + "." + ed.Name }
+	let br = strings.Index(tn, "[")
+	if br > 0 {
+		tn = tn[0:br]
+	}
+	formOf(st, tn+"."+name)
+}
+
+func intT(st mut fstate) int fails nativeobj.Refused | nativeobj.Malformed { try resolveType(&st.tp, "int") }
+
+func u32T(st mut fstate) int fails nativeobj.Refused | nativeobj.Malformed { try resolveType(&st.tp, "uint32") }
+
+func constOf(st mut fstate, t int, v int, at pos) int {
+	let d = temp(st, t)
+	emit(st, nativeobj.Const{Dst: d, V: v}, at)
+	d
+}
+
+// raiseLabel is the label of the function's raise exit.
+func raiseLabel(st mut fstate) int {
+	if (*st).raiseLbl < 0 {
+		st.raiseLbl = label(st)
+	}
+	(*st).raiseLbl
+}
+
+// statusOf is the scope status a C call left in raw (an int slot: the
+// call's eax, its upper half unspecified), as a uint32.
+func statusOf(st mut fstate, raw int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	let s = temp(st, try u32T(st))
+	emit(st, nativeobj.Convert{Dst: s, Src: raw}, at)
+	s
+}
+
+// raiseIf takes the raise exit when the status s (uint32) is not ScopeOK.
+func raiseIf(st mut fstate, s int, at pos) fails nativeobj.Refused | nativeobj.Malformed {
+	let z = constOf(st, try u32T(st), 0, at)
+	emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: s, B: z, To: raiseLabel(st)}, at)
+}
+
+// callStatus calls the scope ABI's sym with args and gives its status.
+func callStatus(st mut fstate, sym string, args []int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	let raw = temp(st, try intT(st))
+	emit(st, nativeobj.Call{Dsts: []int{raw}, Target: sym, Args: args}, at)
+	try statusOf(st, raw, at)
+}
+
+// plainWords says the record t holds only integers, bools and pointers:
+// nothing counted.
+func plainWords(st mut fstate, t int) bool {
+	let td = (*st).tp.defs[t]
+	if td.Kind != nativeobj.KStruct {
+		return false
+	}
+	for f in td.Fields {
+		let k = (*st).tp.defs[f.Type].Kind
+		if !(k == nativeobj.KPtr || nativeobj.KindIsInt(k) || k == nativeobj.KBool) {
+			return false
+		}
+	}
+	true
+}
+
+func oneWord(st mut fstate, t int) bool {
+	let k = (*st).tp.defs[t].Kind
+	if k == nativeobj.KPtr || nativeobj.KindIsInt(k) || k == nativeobj.KBool {
+		return true
+	}
+	if k == nativeobj.KStruct {
+		let fs = (*st).tp.defs[t].Fields
+		return fs.Len() == 1 && oneWord(st, fs[0].Type)
+	}
+	false
+}
+
+// scopeStatement lowers the statement id when it is a form's: the frame
+// scope's open (a "set" or "def" of the local the scope lives in), its
+// deferred end, and a "def" or "def2" of a form's result. It says whether
+// it did.
+func scopeStatement(st mut fstate, id uint32, k string) bool fails nativeobj.Refused | nativeobj.Malformed {
+	if (*st).forms.Len() == 0 {
+		return false
+	}
+	if k == "defer" {
+		let x = try word(st, id, 0)
+		if kindName(st, x) != "mcall" || try text(st, try word(st, x, 1)) != "End" {
+			return false
+		}
+		let recv = try word(st, x, 0)
+		if kindName(st, recv) != "addr" || kindName(st, try word(st, recv, 0)) != "local" {
+			return false
+		}
+		let s = try local(st, try word(st, try word(st, recv, 0), 0))
+		if methodForm(st, (*st).slots[s], "End") != "end" {
+			return false
+		}
+		if s != (*st).scope {
+			return refuse(st, "a frame scope's end of another local than the scope it opened")
+		}
+		st.scopeEnds = true
+		return true
+	}
+	if k != "set" && k != "def" && k != "def2" {
+		return false
+	}
+	let xNode = try word(st, id, if k == "def2" { 2 } else { 1 })
+	let xk = kindName(st, xNode)
+	if xk != "pcall" && xk != "mcall" {
+		return false
+	}
+	if k == "set" && try text(st, try word(st, id, 2)) != "" {
+		return false
+	}
+	let d0 = try local(st, try word(st, id, 0))
+	let mut dsts = []int{d0}
+	if k == "def2" {
+		let w1 = try word(st, id, 1)
+		dsts = dsts.Append(if w1 == 0 { -1 } else { try local(st, w1-1) })
+	}
+	if xk == "pcall" {
+		let key = try text(st, try word(st, xNode, 0)) + "." + try text(st, try word(st, xNode, 3))
+		let form = formOf(st, key)
+		if form == "" {
+			return false
+		}
+		let _ = try scopePcall(st, form, xNode, dsts)
+		return true
+	}
+	let mname = try text(st, try word(st, xNode, 1))
+	let recvNode = try word(st, xNode, 0)
+	let rt = if kindName(st, recvNode) == "addr" && kindName(st, try word(st, recvNode, 0)) == "local" {
+		ptrTypeOf(&st.tp, (*st).slots[try local(st, try word(st, try word(st, recvNode, 0), 0))])
+	} else {
+		try staticType(st, recvNode)
+	}
+	if rt < 0 || methodForm(st, rt, mname) == "" {
+		return false
+	}
+	let _ = try mcallExprWithDsts(st, xNode, dsts, false)
+	true
+}
+
+// scopePcall lowers the call id of the function form (a "pcall") into
+// dsts (none: its result is not kept, or is the call's value).
+func scopePcall(st mut fstate, form string, id uint32, dsts []int) int fails nativeobj.Refused | nativeobj.Malformed {
+	let at = posOf(st, id)
+	let args = try list(st, try word(st, id, 4))
+	let d0 = if dsts.Len() > 0 { dsts[0] } else { -1 }
+	match form {
+	case "open", "openPlain":
+		if d0 < 0 || (*st).scope >= 0 {
+			return refuse(st, "a frame scope opened other than once into a local")
+		}
+		st.scope = d0
+		let p = temp(st, ptrTypeOf(&st.tp, (*st).slots[d0]))
+		emit(st, nativeobj.AddrOf{Dst: p, Of: d0}, at)
+		let plain = constOf(st, try resolveType(&st.tp, "bool"), if form == "openPlain" { 1 } else { 0 }, at)
+		emit(st, nativeobj.Call{Dsts: []int{}, Target: "ergo_scope_open", Args: []int{p, plain}}, at)
+		-1
+	case "onExit":
+		if args.Len() != 2 || kindName(st, args[1]) != "func" {
+			return refuse(st, "scope.OnExit of a block that is not a function literal")
+		}
+		let s = try value(st, args[0])
+		let h = try hoistLit(st, args[1], true)
+		let env = if h.captures.Len() == 0 {
+			constOf(st, try intT(st), 0, at)
+		} else if h.captures.Len() == 1 && oneWord(st, (*st).outerSlotTypes[h.captures[0]]) {
+			try local(st, uint32(h.captures[0]))
+		} else {
+			return refuse(st, "scope.OnExit of a block that captures more than one word")
+		}
+		let fa = temp(st, try intT(st))
+		emit(st, nativeobj.FuncAddr{Dst: fa, Target: h.target}, at)
+		let st2 = try callStatus(st, "ergo_scope_on_exit", []int{s, fa, env}, at)
+		try raiseIf(st, st2, at)
+		-1
+	case "go":
+		try goForm(st, id, args, d0, at)
+	case "owning":
+		if args.Len() != 3 {
+			return nativeobj.Malformed{Why: "\(st.fname): Owning takes three arguments"}
+		}
+		if d0 < 0 {
+			return -1
+		}
+		move(st, d0, try value(st, args[1]), at)
+		d0
+	case "hand":
+		if args.Len() != 2 {
+			return nativeobj.Malformed{Why: "\(st.fname): Hand takes two arguments"}
+		}
+		let v = try value(st, args[1])
+		if d0 >= 0 {
+			move(st, d0, v, at)
+			return d0
+		}
+		v
+	case _:
+		return refuse(st, "scope form \(form) as a function")
+	}
+}
+
+// goForm lowers task.Go (GoWith(&fs, span, captures, block)): the block
+// as a task's body behind a wrapper of the ABI's ErgoTaskFn
+// (taskWrapper), the captures as the body's one-word env, ergo_task_go.
+// A NULL task is a raise (law R9).
+func goForm(st mut fstate, id uint32, args []uint32, d0 int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	if args.Len() != 4 || kindName(st, args[3]) != "func" {
+		return refuse(st, "task.Go of a block that is not a function literal")
+	}
+	if d0 < 0 {
+		return refuse(st, "task.Go whose task is not kept in a local")
+	}
+	let s = try value(st, args[0])
+	let span = try value(st, args[1])
+	let spanp = temp(st, try resolveType(&st.tp, "uintptr"))
+	emit(st, nativeobj.Convert{Dst: spanp, Src: span}, at)
+	let env = try value(st, args[2])
+	let envT = (*st).slots[env]
+	let byValue = oneWord(st, envT)
+	let mut envArg = env
+	if !byValue {
+		// Wider captures go to a block of the runtime's allocator, which
+		// the task's body copies out and frees before it runs the block:
+		// the task owns its copy, wherever it was started (a loop's next
+		// turn writes the frame's captures again). A counted capture is
+		// not handed over (its reference would go unduplicated).
+		if !plainWords(st, envT) {
+			return refuse(st, "task.Go of a block that captures a counted value in more than one word")
+		}
+		envArg = try heapCopy(st, env, at)
+	}
+	let h = try hoistLit(st, args[3], false)
+	if h.captures.Len() != 0 {
+		return refuse(st, "task.Go of a block that captures locals")
+	}
+	let ftd = (*st).tp.defs[h.funcT]
+	if ftd.Params.Len() != 2 || ftd.Results.Len() != 2 || !oneWord(st, ftd.Results[0]) {
+		return refuse(st, "task.Go of a block whose value is more than one word")
+	}
+	let wrapper = try taskWrapper(st, h, envT, byValue, at)
+	let fa = temp(st, try intT(st))
+	emit(st, nativeobj.FuncAddr{Dst: fa, Target: wrapper}, at)
+	let t = temp(st, (*st).slots[d0])
+	emit(st, nativeobj.Call{Dsts: []int{t}, Target: "ergo_task_go", Args: []int{s, spanp, fa, envArg}}, at)
+	let z = temp(st, (*st).slots[d0])
+	emit(st, nativeobj.Zero{Dst: z}, at)
+	emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: t, B: z, To: raiseLabel(st)}, at)
+	move(st, d0, t, at)
+	d0
+}
+
+// TaskEnvAlloc is the runtime call heapCopy takes a task's captures'
+// block from: it may hold addresses of the starting frame, which outlives
+// the task (escape analysis holds the block to the frame).
+let TaskEnvAlloc = "ergo_alloc"
+
+// heapCopy is a block of the runtime's allocator (ergo_alloc) holding a
+// copy of the record in slot env, its fields one word each (plainWords).
+func heapCopy(st mut fstate, env int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	let envT = (*st).slots[env]
+	let fs = (*st).tp.defs[envT].Fields
+	let envP = ptrTypeOf(&st.tp, envT)
+	let size = constOf(st, try intT(st), 8*fs.Len(), at)
+	let heap = temp(st, envP)
+	emit(st, nativeobj.Call{Dsts: []int{heap}, Target: TaskEnvAlloc, Args: []int{size}}, at)
+	let local = temp(st, envP)
+	emit(st, nativeobj.AddrOf{Dst: local, Of: env}, at)
+	for i, f in fs {
+		let v = temp(st, f.Type)
+		emit(st, nativeobj.FieldGet{Dst: v, Base: local, Field: i}, at)
+		emit(st, nativeobj.FieldSet{Ptr: heap, Field: i, Val: v}, at)
+	}
+	heap
+}
+
+// taskWrapper adds the task body of block h: uint32 (void *env, uint64_t
+// *value, uint64_t *failure), env the block's captures (a record of
+// envT: one word passed by value, else a block heapCopy made), the
+// block called with no task and the captures' address. Its value goes to *value. A typed failure of the
+// block is not lowered yet: the runtime keeps a failure word without
+// dropping it (for-nb5a-freestanding.md, ask 3), so the wrapper stops the
+// program at one.
+func taskWrapper(st mut fstate, h litHoist, envT int, byValue bool, at pos) string fails nativeobj.Refused | nativeobj.Malformed {
+	let ftd = (*st).tp.defs[h.funcT]
+	let valT = ftd.Results[0]
+	let errT = ftd.Results[1]
+	let name = "go.\((*st).topName).task\((*st).hoisted.Len())"
+	let valP = ptrTypeOf(&st.tp, valT)
+	let envP = ptrTypeOf(&st.tp, envT)
+	let it = try intT(st)
+	let mut w = fstate{..*st, fname: name, topName: name, slots: []int{if byValue { envT } else { envP }, valP, it}, localRemap: Map[int, int]{}, results: []int{it}, errSig: false, errType: -1, ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}, labels: 0, loopTop: []int{}, loopEnd: []int{}, scope: -1, scopeEnds: false, raiseLbl: -1, boundary: true}
+	let mut own = 0
+	if !byValue {
+		// The captures' block (heapCopy): copied into the body's frame
+		// and freed, before anything can leave the body.
+		let fs = (*st).tp.defs[envT].Fields
+		let mut vals = []int{}
+		for i, f in fs {
+			let v = temp(&w, f.Type)
+			emit(&w, nativeobj.FieldGet{Dst: v, Base: 0, Field: i}, at)
+			vals = vals.Append(v)
+		}
+		own = temp(&w, envT)
+		emit(&w, nativeobj.RecordLit{Dst: own, Vals: vals}, at)
+		emit(&w, nativeobj.Call{Dsts: []int{}, Target: "ergo_free", Args: []int{0}}, at)
+	}
+	let envp = temp(&w, envP)
+	emit(&w, nativeobj.AddrOf{Dst: envp, Of: own}, at)
+	let task = temp(&w, ftd.Params[0])
+	emit(&w, nativeobj.Zero{Dst: task}, at)
+	let v = temp(&w, valT)
+	let e = temp(&w, errT)
+	emit(&w, nativeobj.Call{Dsts: []int{v, e}, Target: h.target, Args: []int{task, envp}}, at)
+	let ze = temp(&w, errT)
+	emit(&w, nativeobj.Zero{Dst: ze}, at)
+	let ok = label(&w)
+	emit(&w, nativeobj.JumpIf{Cond: nativeobj.CEq, A: e, B: ze, To: ok}, at)
+	emit(&w, nativeobj.Trap{Why: "task.Go: a task's typed failure is not lowered on the native route yet"}, at)
+	emit(&w, nativeobj.Label{Id: ok}, at)
+	if (*st).tp.defs[valT].Kind == nativeobj.KPtr {
+		emit(&w, nativeobj.StorePtr{Ptr: 1, Val: v}, at)
+	} else {
+		emit(&w, nativeobj.Store{Ptr: 1, Val: v}, at)
+	}
+	let z = constOf(&w, try intT(&w), 0, at)
+	emit(&w, nativeobj.Return{Vals: []int{z}}, at)
+	let _ = raiseLabel(&w)
+	try finishScopes(&w, at)
+	st.tp = w.tp
+	st.foreign = w.foreign
+	st.hoisted = w.hoisted.Append(nativeobj.Func{Name: name, Params: []int{w.slots[0], w.slots[1], w.slots[2]}, Results: w.results, Slots: w.slots, Ops: w.ops, Lines: w.lines, Places: w.places, Line: at.line, Col: at.col, File: at.file})
+	"\((*st).path).\(name)"
+}
+
+// scopeMcall lowers the method form on the receiver recv with the
+// argument nodes rest into dsts.
+func scopeMcall(st mut fstate, form string, recv int, rest []uint32, dsts []int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	match form {
+	case "check":
+		let s = try callStatus(st, "ergo_check", []int{}, at)
+		try raiseIf(st, s, at)
+		-1
+	case "owner":
+		if dsts.Len() == 0 || dsts[0] < 0 {
+			return refuse(st, "a scope's Owner whose entry is not kept in a local")
+		}
+		emit(st, nativeobj.Zero{Dst: dsts[0]}, at)
+		dsts[0]
+	case "wait":
+		if dsts.Len() == 0 || dsts[0] < 0 {
+			return refuse(st, "a task's Wait whose value is not kept in a local")
+		}
+		let d0 = dsts[0]
+		let vp = temp(st, ptrTypeOf(&st.tp, (*st).slots[d0]))
+		emit(st, nativeobj.AddrOf{Dst: vp, Of: d0}, at)
+		let fw = constOf(st, try intT(st), 0, at)
+		let fwp = temp(st, ptrTypeOf(&st.tp, (*st).slots[fw]))
+		emit(st, nativeobj.AddrOf{Dst: fwp, Of: fw}, at)
+		let s = try callStatus(st, "ergo_task_wait", []int{recv, vp, fwp}, at)
+		let failed = constOf(st, try u32T(st), statusFailed, at)
+		let ok = label(st)
+		let notFailed = label(st)
+		emit(st, nativeobj.JumpIf{Cond: nativeobj.CNe, A: s, B: failed, To: notFailed}, at)
+		emit(st, nativeobj.Trap{Why: "task.Wait: a task's typed failure is not lowered on the native route yet"}, at)
+		emit(st, nativeobj.Label{Id: notFailed}, at)
+		try raiseIf(st, s, at)
+		emit(st, nativeobj.Label{Id: ok}, at)
+		if dsts.Len() > 1 && dsts[1] >= 0 {
+			emit(st, nativeobj.Zero{Dst: dsts[1]}, at)
+		}
+		d0
+	case _:
+		return refuse(st, "scope form \(form) as a method")
+	}
+}
+
+// finishScopes closes the function st built: with a frame scope, each
+// return first ends the scope (ergo_scope_end with the return's status:
+// ScopeFailed when it returns a failure), and a ScopeRaised end takes the
+// raise exit past the scope; a boundary's return gives ScopeOK. Then the
+// raise exit: its label and RaiseExitMark, the scope's end with
+// ScopeRaised, then a boundary's ScopeRaised result, or RaiseMark and a
+// return of zero values.
+func finishScopes(st mut fstate, at pos) fails nativeobj.Refused | nativeobj.Malformed {
+	if (*st).scope >= 0 && !(*st).scopeEnds {
+		return refuse(st, "a frame scope with no deferred end")
+	}
+	let ends = (*st).scope >= 0
+	if !ends && (*st).raiseLbl < 0 && !(*st).boundary {
+		return
+	}
+	let raised = label(st)
+	let ops = (*st).ops
+	let lines = (*st).lines
+	let places = (*st).places
+	st.ops = []nativeobj.Op{}
+	st.lines = []int{}
+	st.places = []nativeobj.Place{}
+	for i, op in ops {
+		let here = pos{line: lines[i], col: places[i].Col, file: places[i].File}
+		match op {
+		case nativeobj.Return as r:
+			if ends {
+				let s = constOf(st, try u32T(st), 0, here)
+				if (*st).errSig && r.Vals.Len() > 0 {
+					let e = r.Vals[r.Vals.Len()-1]
+					let ze = temp(st, (*st).slots[e])
+					emit(st, nativeobj.Zero{Dst: ze}, here)
+					let okL = label(st)
+					emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: e, B: ze, To: okL}, here)
+					emit(st, nativeobj.Const{Dst: s, V: statusFailed}, here)
+					emit(st, nativeobj.Label{Id: okL}, here)
+				}
+				let out = try endScope(st, s, here)
+				let two = constOf(st, try u32T(st), statusRaised, here)
+				emit(st, nativeobj.JumpIf{Cond: nativeobj.CEq, A: out, B: two, To: raised}, here)
+			}
+			if (*st).boundary && r.Vals.Len() == 0 {
+				let z = constOf(st, try intT(st), 0, here)
+				emit(st, nativeobj.Return{Vals: []int{z}}, here)
+			} else {
+				emit(st, op, here)
+			}
+		case _:
+			emit(st, op, here)
+		}
+	}
+	emit(st, nativeobj.Label{Id: raiseLabel(st)}, at)
+	emit(st, nativeobj.Call{Dsts: []int{}, Target: RaiseExitMark, Args: []int{}}, at)
+	if ends {
+		let _ = try endScope(st, constOf(st, try u32T(st), statusRaised, at), at)
+	}
+	emit(st, nativeobj.Label{Id: raised}, at)
+	if (*st).boundary {
+		emit(st, nativeobj.Return{Vals: []int{constOf(st, try intT(st), statusRaised, at)}}, at)
+		return
+	}
+	emit(st, nativeobj.Call{Dsts: []int{}, Target: RaiseMark, Args: []int{}}, at)
+	let mut zs = []int{}
+	for t in (*st).results {
+		let z = temp(st, t)
+		emit(st, nativeobj.Zero{Dst: z}, at)
+		zs = zs.Append(z)
+	}
+	emit(st, nativeobj.Return{Vals: zs}, at)
+}
+
+// endScope is ergo_scope_end of the frame's scope with status s; the
+// failure word is the frame's own (its failure stays in its slots: the
+// runtime only hands the word back).
+func endScope(st mut fstate, s int, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	let fs = (*st).scope
+	let p = temp(st, ptrTypeOf(&st.tp, (*st).slots[fs]))
+	emit(st, nativeobj.AddrOf{Dst: p, Of: fs}, at)
+	let fw = constOf(st, try intT(st), 0, at)
+	let fwp = temp(st, ptrTypeOf(&st.tp, (*st).slots[fw]))
+	emit(st, nativeobj.AddrOf{Dst: fwp, Of: fw}, at)
+	try callStatus(st, "ergo_scope_end", []int{p, s, fwp}, at)
+}
