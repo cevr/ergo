@@ -39,6 +39,7 @@ func fixture(t *testing.T, extra map[string]string) string {
 		"go.mod":                "module old.local/x\n\ngo 1.27\n",
 		"old/lib/lib.go":        "package lib\n\n// F is old/lib's function.\nfunc F() string { return \"a\" }\n",
 		"old/lib/lib_test.go":   "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestRead(t *testing.T) {\n\t_, _ = os.ReadFile(\"../../docs/x.md\")\n\t_, _ = os.ReadFile(\"../../nothere/x.md\")\n}\n",
+		"old/lib/inner/i.go":    "package inner\n",
 		"old/libfront/f.go":     "package libfront\n\n// G is old/libfront's.\nfunc G() string { return \"g\" }\n",
 		"main.go":               "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
 		"docs/x.md":             "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n",
@@ -46,6 +47,7 @@ func fixture(t *testing.T, extra map[string]string) string {
 		"testdata/mutants.json": "{\"mutants\": [\n  {\"name\": \"g\", \"file\": \"main.go\", \"from\": \"println(lib.F(), libfront.G())\", \"to\": \"println(lib.F())\", \"killers\": [\"old/libfront:TestG\"]}\n]}\n",
 		"reorg.table": `module old.local/x new.example/x
 path old/lib lib
+path old/lib/inner lib/core
 path old/libfront front
 gopackage front libfront front
 keep docs/decisions.md
@@ -94,13 +96,14 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 	want := map[string][]string{
 		"go.mod":                {"module new.example/x\n"},
 		"lib/lib.go":            {"// F is lib's function."},
+		"lib/core/i.go":         {"package inner\n"},
 		"lib/lib_test.go":       {`"../docs/x.md"`, `"../../nothere/x.md"`},
 		"front/f.go":            {"package front\n", "// G is front's."},
 		"main.go":               {`"new.example/x/lib"`, `"new.example/x/front"`, `filepath.Join("lib", "x")`, "front.G()"},
 		"docs/x.md":             {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go"},
 		"docs/decisions.md":     {"old/lib was"},
 		"testdata/mutants.json": {`"from": "println(lib.F(), front.G())"`, `"front:TestG"`},
-		"retired.txt":           {"\nold.local/x\nold/lib\nold/libfront\n"},
+		"retired.txt":           {"\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
 	}
 	for name, parts := range want {
 		got := read(t, dir, name)
@@ -113,7 +116,7 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 	if strings.Contains(read(t, dir, "main.go"), "libfront") {
 		t.Errorf("main.go still names libfront:\n%s", read(t, dir, "main.go"))
 	}
-	for _, gone := range []string{"old/lib/lib.go", "old/libfront/f.go"} {
+	for _, gone := range []string{"old/lib/lib.go", "old/libfront/f.go", "lib/inner/i.go"} {
 		if _, err := os.Stat(filepath.Join(dir, gone)); err == nil {
 			t.Errorf("%s was not moved", gone)
 		}
