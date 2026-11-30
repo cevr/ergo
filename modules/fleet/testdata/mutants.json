@@ -222,6 +222,14 @@
       "to": "\tif true {",
       "rule": "No database closes past the bound: a node opens one for every cell it ever served (law NoWriteReachesASupersededEpoch: at most MaxOpenCells open, over six cells).",
       "anchor": {"tests": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]}, "killers": ["modules/fleet/route:law:NoWriteReachesASupersededEpoch"]
+    },
+    {
+      "name": "ldf-epochof-unheld-reads-one", "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "modules/fleet/owner/lease.ergo", "decl": "EpochOf",
+      "from": "\t\tx.Epoch\n\tcase option.None:\n\t\t0\n",
+      "to": "\t\tx.Epoch\n\tcase option.None:\n\t\t1\n",
+      "rule": "A cell the holder does not hold is at epoch 0 (the route and the fleet example both read it so).",
+      "anchor": {"tests": ["modules/fleet/owner:law:EpochOfReadsTheHeldCell"]}, "killers": ["modules/fleet/owner:law:EpochOfReadsTheHeldCell"]
     }
   ]
 }
