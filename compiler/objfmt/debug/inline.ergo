@@ -1,0 +1,175 @@
+import strings
+
+// InlineTag marks a line table file name with the inline sites of the
+// code it names: FILE#ergo-inline-KEY, KEY the sites from the outermost,
+// each "FILE@LINE.COL", joined by ">". FILE is the inlined body's own
+// file; the outermost site is the call in the function the code is in.
+//
+// Why the file name and not DWARF's DW_TAG_inlined_subroutine or Go's
+// pclntab inline tree: the line table is the one table every reader here
+// already resolves an address through (the defect walk, the profiler,
+// perf's srcline), a row's file entry is the position of the code, and the
+// sites are the rest of that position, so one lookup gives every frame,
+// with no second tree to keep in step with the rows; the Go route and the
+// IR's own inliner write the same form.
+let InlineTag = "#ergo-inline-"
+
+// InlineSite is one inline site: the position of an inlined call.
+type InlineSite { File string, Line uint32, Col uint32 }
+
+// SplitInlineTag is a file name's base and its inline key ("" for none).
+func SplitInlineTag(name string) (string, string) {
+	let at = strings.Index(name, InlineTag)
+	if at < 0 {
+		return (name, "")
+	}
+	(name[0:at], name[at+InlineTag.Len() : name.Len()])
+}
+
+// InlineSites are the sites of an inline key, outermost first; a site the
+// key does not spell is left out.
+func InlineSites(key string) []InlineSite {
+	let mut out = []InlineSite{}
+	if key == "" {
+		return out
+	}
+	for s in strings.Split(key, ">") {
+		let at = strings.LastIndex(s, "@")
+		if at < 0 {
+			continue
+		}
+		let lc = strings.Split(s[at+1 : s.Len()], ".")
+		if lc.Len() != 2 {
+			continue
+		}
+		out = out.Append(InlineSite{File: s[0:at], Line: uint32(digits(lc[0])), Col: uint32(digits(lc[1]))})
+	}
+	out
+}
+
+func digits(s string) int {
+	let mut n = 0
+	for b in s.Bytes() {
+		if b < byte('0') || b > byte('9') {
+			return 0
+		}
+		n = n*10 + int(b-byte('0'))
+	}
+	n
+}
+
+// InlineName is the file name of code of file base inlined through sites,
+// outermost first.
+func InlineName(base string, sites []InlineSite) string {
+	if sites.Len() == 0 {
+		return base
+	}
+	let mut keys = []string{}
+	for s in sites {
+		keys = keys.Append(s.File + "@\(s.Line).\(s.Col)")
+	}
+	base + InlineTag + strings.Join(keys, ">")
+}
+
+// defHolding is the definition row of obs whose span in file holds line,
+// the latest starting one when spans nest; ok is false when none does.
+func defHolding(obs Obs, file string, line uint32) (int, bool) {
+	let mut best = -1
+	for d in 0..obs.DefSym.Len() {
+		if obs.DefFile[d] == file && obs.DefLine[d] <= line && line <= obs.DefEndLine[d] && (best < 0 || obs.DefLine[d] > obs.DefLine[best]) {
+			best = d
+		}
+	}
+	(best, best >= 0)
+}
+
+// InlineFrames are the Ergo frames fr stands for, innermost first: fr
+// itself when its file carries no inline site; else the inlined body's
+// frame at fr's base file, line and column, then a frame per site from the
+// innermost, each at the site's position, the outermost being fr's own
+// function. An inlined frame is named by the definition of obs whose span
+// holds its position (Func "" when none does), as the frame of a call that
+// was not inlined is named by its symbol.
+func InlineFrames(fr Frame, obs Obs) []Frame {
+	let (base, key) = SplitInlineTag(fr.File)
+	let sites = InlineSites(key)
+	if sites.Len() == 0 {
+		return []Frame{Frame{..fr, File: base}}
+	}
+	let mut out = []Frame{}
+	let mut file = base
+	let mut line = fr.Line
+	let mut col = fr.Col
+	let mut k = sites.Len()
+	for k >= 0 {
+		let mut f = Frame{Func: fr.Func, Def: fr.Def, File: file, Line: line, Col: col, Ok: fr.Ok}
+		if k > 0 {
+			let (d, ok) = defHolding(obs, file, line)
+			f = Frame{..f, Func: if ok { obs.DefSym[d] } else { "" }, Def: if ok { obs.DefId[d] } else { "" }}
+		}
+		out = out.Append(f)
+		if k > 0 {
+			file = sites[k-1].File
+			line = sites[k-1].Line
+			col = sites[k-1].Col
+		}
+		k = k - 1
+	}
+	out
+}
+
+// FramesAt are the Ergo frames of code address pc, innermost first: the
+// frame Symbolize names, with the frames of the calls inlined at pc
+// (InlineFrames).
+func FramesAt(img Image, pc uint64) []Frame {
+	let fr = Symbolize(img, pc)
+	if !fr.Ok {
+		return []Frame{fr}
+	}
+	InlineFrames(fr, img.Obs)
+}
+
+func drawnSite(r mut gen) InlineSite {
+	let names = []string{"a.ergo", "dir/b.ergo", "c-d.ergo", "e.f.ergo"}
+	InlineSite{File: names[intn(r, names.Len())], Line: uint32(1 + intn(r, 900)), Col: uint32(intn(r, 80))}
+}
+
+// InlineFramesReadTheSites: for seeded sites (one to four, files with
+// dots, dashes and directories), the name InlineName writes splits back
+// into its base and the same sites, and InlineFrames of a frame in it is
+// the body's position then each site, innermost first, each named by the
+// definition whose span holds it, the outermost by the frame's own
+// function; a name with no site is the frame alone.
+law InlineFramesReadTheSites(seed uint32) {
+	let mut r = newGen(seed)
+	let n = 1 + intn(&r, 4)
+	let mut sites = []InlineSite{}
+	for _ in 0..n {
+		sites = sites.Append(drawnSite(&r))
+	}
+	let body = drawnSite(&r)
+	let name = InlineName(body.File, sites)
+	let (base, key) = SplitInlineTag(name)
+	if base != body.File || InlineSites(key) != sites || InlineName(body.File, []InlineSite{}) != body.File {
+		return false
+	}
+	let mut obs = NewObs()
+	let all = sites.Append(body)
+	for i, s in all {
+		let _ = AddDef(&obs, Def{Sym: "q.f\(i)", Id: "q.f\(i)", Hash: "", Rev: "", File: s.File, Line: s.Line, Col: uint32(0), EndLine: s.Line, EndCol: uint32(0)})
+	}
+	let fr = Frame{Func: "q.outer", Def: "q.outer", File: name, Line: body.Line, Col: body.Col, Ok: true}
+	let got = InlineFrames(fr, obs)
+	if got.Len() != n+1 || InlineFrames(Frame{..fr, File: body.File}, obs) != []Frame{Frame{..fr, File: body.File}} {
+		return false
+	}
+	for j, g in got {
+		let s = all[n-j]
+		let (d, ok) = defHolding(obs, s.File, s.Line)
+		let want = if j == n { "q.outer" } else if ok { obs.DefSym[d] } else { "" }
+		if g.File != s.File || g.Line != s.Line || g.Col != s.Col || g.Func != want {
+			return false
+		}
+	}
+	true
+}
