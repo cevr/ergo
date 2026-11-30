@@ -1,0 +1,29 @@
+// Package account is the actor of the case remote-call: the account a
+// cell holds, as an Api (docs/domain.md rule 5). `ergo gen fleet
+// account.Account` writes its fleet client, accountfleet: one call site
+// calls it in this process or at the cell's owner, and a remote call's row
+// adds exactly remote.PeerUnreachable and remote.OutcomeUnknown.
+
+// Negative is a deposit of an amount under zero.
+type Negative { N int }
+
+// Account is a cell's balance.
+type Account {
+	// Deposit adds n to the balance and is the new balance.
+	Deposit(n int) int fails Negative,
+	// Balance is the balance.
+	Balance() int,
+
+	// DepositAdds: a deposit of n at least zero adds n and is the new
+	// balance; one under zero fails Negative and changes nothing.
+	law DepositAdds(n int) { depositAdds(n) },
+}
+
+func depositAdds(n int) bool needs Account {
+	let before = Account.Balance()
+	let after = Account.Deposit(n) catch {
+	case Negative as e:
+		return n < 0 && e.N == n && Account.Balance() == before
+	}
+	n >= 0 && after == before+n && Account.Balance() == after
+}

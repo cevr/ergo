@@ -164,6 +164,33 @@
       "rule": "A seal leaves the desire's runners: sealing an idle runner while the busy cells still want it stops it only to start another (law PoolDesign.NoFlap; the round-2 guard, refuted in 635 states). Judging is owed (backend crunch).",
       "killers": ["models/fleet:law:PoolDesign.NoFlap"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "fleet-call-send-keeps-request", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tlet held = f == KeptFault",
+      "to": "\t\tlet held = true",
+      "rule": "The send must consume the request: a caller that keeps it sends the same try again and the operation runs twice (law CallDesign.AppliedAtMostOncePerSend; the machine KeptRequest is this fault).",
+      "killers": ["models/fleet:law:CallDesign.AppliedAtMostOncePerSend"]
+    },
+    {
+      "name": "fleet-call-break-is-unreachable", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "callEnded(w, if f == BreakFault { UnreachableOut } else { UnknownCallOut })",
+      "to": "callEnded(w, UnreachableOut)",
+      "rule": "A connection that breaks after the send is OutcomeUnknown, never PeerUnreachable: the peer may have run the operation (law CallDesign.UnreachableNeverApplied; the machine BreakAsUnreachable is this fault).",
+      "killers": ["models/fleet:law:CallDesign.UnreachableNeverApplied"]
+    },
+    {
+      "name": "fleet-call-answer-without-reply", "origin": "wf10 FLEET-REMOTE-CALL",
+      "file": "models/fleet/call.ergo",
+      "decl": "callNext",
+      "from": "\t\tif w.Wire != ReplyOnWire || !w.Waiting {",
+      "to": "\t\tif w.Wire == 0 || !w.Waiting {",
+      "rule": "The caller is answered only by the peer's reply: an answer read before the apply claims an outcome the operation never had (law CallDesign.AnsweredWasApplied).",
+      "killers": ["models/fleet:law:CallDesign.AnsweredWasApplied"]
     }
   ]
 }
