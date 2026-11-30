@@ -1,0 +1,408 @@
+# Sites of TestCompilerCheckAgrees where the Ergo-written checker misses
+# what the Go checker reports (or reports it with another code, position
+# or text), found by the negative families (testdata/negfamilies). One
+# line each: "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane
+# removes a line with its fix; a line that is no longer a site fails.
+2026-11-30 silent miss: S101 missing in neg contexts seed 7: p.ergo 6:26+10: S101 context cq2 can fail with {Eq2} while it is built, which its header's fails row does not list: write fails Eq2 in its header, or catch it in the entry (rows.md, Context 4)
+2026-11-30 silent miss: S102 missing in neg contexts seed 11: p.ergo 5:26+6: S102 context cq0 requires Console while it is built, which its header's needs row does not list: write needs Console in its header (rows.md, Context 4)
+2026-11-30 silent miss: S102 missing in neg contexts seed 8: p.ergo 5:26+6: S102 context cq7 requires Console while it is built, which its header's needs row does not list: write needs Console in its header (rows.md, Context 4)
+2026-11-30 silent miss: S104 extra in neg calls seed 11: p.ergo 2:10+11: S104 unknown name Unreachable
+2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 Sq17 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
+2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 the capability Sq17 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 Sq1 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
+2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 the capability Sq1 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
+2026-11-30 silent miss: S104 extra in neg declarations seed 10: p.ergo 3:12+7: S104 unknown type strings
+2026-11-30 silent miss: S104 extra in neg declarations seed 11: p.ergo 2:12+3: S104 unknown type gq7
+2026-11-30 silent miss: S104 extra in neg declarations seed 19: p.ergo 1:8+4: S104 unknown package "func"
+2026-11-30 silent miss: S104 extra in neg declarations seed 38: p.ergo 2:12+3: S104 unknown type gq0
+2026-11-30 silent miss: S104 extra in neg declarations seed 39: p.ergo 6:13+7: S104 unknown type strings
+2026-11-30 silent miss: S104 extra in neg declarations seed 43: p.ergo 2:12+3: S104 unknown type gq1
+2026-11-30 silent miss: S104 extra in neg declarations seed 45: p.ergo 3:12+7: S104 unknown type strings
+2026-11-30 silent miss: S104 extra in neg declarations seed 53: p.ergo 4:13+4: S104 unknown type gq10
+2026-11-30 silent miss: S104 extra in neg declarations seed 54: p.ergo 3:12+7: S104 unknown type strings
+2026-11-30 silent miss: S104 missing in neg expressions seed 28: p.ergo 2:10+4: S104 the capability Console has no method Nope
+2026-11-30 silent miss: S105 missing in neg catch seed 2: p.ergo 5:6+5: S105 a catch handles the failures of hq8(…), not of its argument gq8(…); catch gq8(…) first (rows.md, Catch 5)
+2026-11-30 silent miss: S105 missing in neg catch seed 3: p.ergo 6:6+5: S105 the failure {Dq4} of this expression is not handled: use try, catch or return; the catch handles the failures of hq4(…), not of its argument gq4(…) (rows.md, Error rows 3; Catch 5)
+2026-11-30 silent miss: S105 missing in neg contexts seed 9: p.ergo 8:7+3: S105 context cq9 can fail with {Eq9} while it is built, and this with does not handle it: write with try cq9 (rows.md, With 6)
+2026-11-30 silent miss: S108 extra in neg declarations seed 23: p.ergo 1:6+3: S108 Aq0 contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)
+2026-11-30 silent miss: S108 extra in neg declarations seed 49: p.ergo 1:6+3: S108 Aq5 contains itself by value, through its fields or tuple elements; its size would be infinite (types.md, Structs 4)
+2026-11-30 silent miss: S108 extra in neg expressions seed 12: p.ergo 3:2+9: S108 Pq0{…} does not set A: a record literal names every field; write A: …, or copy it from a value with Pq0{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg expressions seed 22: p.ergo 2:2+8: S108 cannot use int as []int in the body's tail value
+2026-11-30 silent miss: S108 extra in neg expressions seed 26: p.ergo 2:5+3: S108 a string literal takes only a string type, not int
+2026-11-30 silent miss: S108 extra in neg expressions seed 29: p.ergo 4:10+3: S108 Pq6 has fields; write Pq6{…} (types.md, Structs 2)
+2026-11-30 silent miss: S108 extra in neg expressions seed 43: p.ergo 3:2+9: S108 Pq1{…} does not set A: a record literal names every field; write A: …, or copy it from a value with Pq1{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg expressions seed 51: p.ergo 6:2+8: S108 cannot use int as []int in the body's tail value
+2026-11-30 silent miss: S108 extra in neg expressions seed 53: p.ergo 7:2+10: S108 Pq10{…} does not set A: a record literal names every field; write A: …, or copy it from a value with Pq10{..v, …} (types.md, Zero values 2)
+2026-11-30 silent miss: S108 extra in neg operators seed 15: p.ergo 1:40+5: S108 mismatched types duration and int
+2026-11-30 silent miss: S108 extra in neg operators seed 18: p.ergo 1:20+1: S108 cannot use int as bool in the body's tail value
+2026-11-30 silent miss: S108 extra in neg operators seed 2: p.ergo 1:20+1: S108 cannot use int as bool in the body's tail value
+2026-11-30 silent miss: S108 extra in neg operators seed 6: p.ergo 1:40+5: S108 mismatched types duration and int
+2026-11-30 silent miss: S108 extra in neg operators seed 9: p.ergo 1:23+10: S108 the constant constant overflows int (types.md, Basic types 2)
+2026-11-30 silent miss: S108 extra in neg patterns seed 27: p.ergo 15:2+7: S108 this case is already covered by the earlier case `kq15` (unreachable)
+2026-11-30 silent miss: S108 extra in neg patterns seed 3: p.ergo 6:2+7: S108 this case is already covered by the earlier case `kq4` (unreachable)
+2026-11-30 silent miss: S108 extra in neg scopes seed 1: p.ergo 2:6+1: S108 a is already a parameter of an enclosing scope in this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 extra in neg scopes seed 4: p.ergo 7:7+3: S108 cq1 is already a local of an enclosing scope in this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 extra in neg scopes seed 5: p.ergo 9:6+1: S108 a is already a parameter of an enclosing scope in this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 extra in neg scopes seed 6: p.ergo 15:6+1: S108 a is already a parameter of an enclosing scope in this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 extra in neg scopes seed 6: p.ergo 7:7+3: S108 cq9 is already a local of an enclosing scope in this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 extra in neg statements seed 14: p.ergo 6:6+3: S108 cannot use Bq5 as Aq5 in assignment
+2026-11-30 silent miss: S108 extra in neg statements seed 18: p.ergo 2:14+5: S108 2 names for 1 value
+2026-11-30 silent miss: S108 extra in neg statements seed 1: p.ergo 2:5+1: S108 cannot use int as bool in the body's tail value
+2026-11-30 silent miss: S108 extra in neg statements seed 21: p.ergo 2:14+5: S108 2 names for 1 value
+2026-11-30 silent miss: S108 extra in neg statements seed 2: p.ergo 2:14+5: S108 2 names for 1 value
+2026-11-30 silent miss: S108 missing in neg calls seed 10: p.ergo 3:8+1: S108 a trailing block takes no parameters, but the parameter type func(int) int has 1; write a func literal
+2026-11-30 silent miss: S108 missing in neg calls seed 10: p.ergo 3:8+1: S108 this block cannot be func(int) int: the parameters or results differ
+2026-11-30 silent miss: S108 missing in neg calls seed 11: p.ergo 2:10+18: S108 Unreachable(…) takes the type its position expects, and nothing here expects one; write the type, as in let x T = Unreachable("why") (owner q29)
+2026-11-30 silent miss: S108 missing in neg calls seed 12: p.ergo 2:10+1: S108 len takes no block
+2026-11-30 silent miss: S108 missing in neg calls seed 13: p.ergo 1:26+11: S108 len takes one argument
+2026-11-30 silent miss: S108 missing in neg calls seed 14: p.ergo 1:22+1: S108 len takes a slice, an array, a Map or a string, not int
+2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 10:27+11: S108 len takes one argument
+2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
+2026-11-30 silent miss: S108 missing in neg calls seed 16: p.ergo 1:26+11: S108 len takes one argument
+2026-11-30 silent miss: S108 missing in neg calls seed 16: p.ergo 5:9+1: S108 a trailing block takes no parameters, but the parameter type func(int) int has 1; write a func literal
+2026-11-30 silent miss: S108 missing in neg calls seed 16: p.ergo 5:9+1: S108 this block cannot be func(int) int: the parameters or results differ
+2026-11-30 silent miss: S108 missing in neg calls seed 17: p.ergo 2:18+13: S108 gq5 takes 1 type arguments, not 2
+2026-11-30 silent miss: S108 missing in neg calls seed 17: p.ergo 6:10+1: S108 a trailing block is a function-literal argument, but the final parameter has type T
+2026-11-30 silent miss: S108 missing in neg calls seed 18: p.ergo 3:2+1: S108 cannot call k, a value of type int
+2026-11-30 silent miss: S108 missing in neg calls seed 18: p.ergo 7:10+1: S108 len takes no block
+2026-11-30 silent miss: S108 missing in neg calls seed 19: p.ergo 2:10+1: S108 len takes no block
+2026-11-30 silent miss: S108 missing in neg calls seed 19: p.ergo 9:9+1: S108 a trailing block takes no parameters, but the parameter type func(int) int has 1; write a func literal
+2026-11-30 silent miss: S108 missing in neg calls seed 19: p.ergo 9:9+1: S108 this block cannot be func(int) int: the parameters or results differ
+2026-11-30 silent miss: S108 missing in neg calls seed 1: p.ergo 2:10+5: S108 error is not a conversion
+2026-11-30 silent miss: S108 missing in neg calls seed 21: p.ergo 3:2+1: S108 cannot call k, a value of type int
+2026-11-30 silent miss: S108 missing in neg calls seed 21: p.ergo 6:27+11: S108 len takes one argument
+2026-11-30 silent miss: S108 missing in neg calls seed 2: p.ergo 3:2+1: S108 cannot call k, a value of type int
+2026-11-30 silent miss: S108 missing in neg calls seed 3: p.ergo 2:18+6: S108 not enough arguments: want 2, have 1
+2026-11-30 silent miss: S108 missing in neg calls seed 4: p.ergo 3:9+1: S108 a trailing block is a function-literal argument, but the final parameter has type int
+2026-11-30 silent miss: S108 missing in neg calls seed 5: p.ergo 3:9+1: S108 a trailing block is a function-literal argument, but the final parameter has type T
+2026-11-30 silent miss: S108 missing in neg calls seed 6: p.ergo 2:18+13: S108 gq1 takes 1 type arguments, not 2
+2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
+2026-11-30 silent miss: S108 missing in neg calls seed 9: p.ergo 2:22+1: S108 a is already a parameter
+2026-11-30 silent miss: S108 missing in neg catch seed 10: p.ergo 7:3+5: S108 a row value has no operator +: return it, match it, catch it, compare it or assign it to a union that lists its types (rows.md, Catch 7)
+2026-11-30 silent miss: S108 missing in neg catch seed 12: p.ergo 12:2+6: S108 catch on an expression that cannot fail (rows.md, Catch 1)
+2026-11-30 silent miss: S108 missing in neg catch seed 12: p.ergo 4:2+17: S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)
+2026-11-30 silent miss: S108 missing in neg catch seed 15: p.ergo 7:7+1: S108 this arm is unreachable: the arms before it handle every failure of the row {Eq1} (rows.md, Catch 2)
+2026-11-30 silent miss: S108 missing in neg catch seed 1: p.ergo 4:2+17: S108 try over a catch that handles every failure: nothing is left to propagate; drop the try (rows.md, Error rows 6)
+2026-11-30 silent miss: S108 missing in neg catch seed 4: p.ergo 3:2+5: S108 catch on an expression that cannot fail (rows.md, Catch 1)
+2026-11-30 silent miss: S108 missing in neg catch seed 5: p.ergo 7:7+1: S108 this arm is unreachable: the arms before it handle every failure of the row {Eq2} (rows.md, Catch 2)
+2026-11-30 silent miss: S108 missing in neg contexts seed 10: p.ergo 9:21+3: S108 the entries of context cq2 need each other (Sq2 -> Tq2 -> Sq2), so none can be built first (rows.md, Context 4 and 5)
+2026-11-30 silent miss: S108 missing in neg contexts seed 12: p.ergo 19:22+4: S108 the entries of context cq14 need each other (Sq14 -> Tq14 -> Sq14), so none can be built first (rows.md, Context 4 and 5)
+2026-11-30 silent miss: S108 missing in neg contexts seed 12: p.ergo 6:7+7: S108 try on a context whose build cannot fail: drop the try (rows.md, With 6)
+2026-11-30 silent miss: S108 missing in neg contexts seed 13: p.ergo 2:20+1: S108 a context entry names a capability, not a row parameter
+2026-11-30 silent miss: S108 missing in neg contexts seed 1: p.ergo 6:7+7: S108 try on a context whose build cannot fail: drop the try (rows.md, With 6)
+2026-11-30 silent miss: S108 missing in neg contexts seed 2: p.ergo 7:7+3: S108 with takes a context or a context value, and int is neither: int is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)
+2026-11-30 silent miss: S108 missing in neg contexts seed 4: p.ergo 9:21+3: S108 the entries of context cq1 need each other (Sq1 -> Tq1 -> Sq1), so none can be built first (rows.md, Context 4 and 5)
+2026-11-30 silent miss: S108 missing in neg contexts seed 5: p.ergo 2:20+1: S108 a context entry names a capability, not a row parameter
+2026-11-30 silent miss: S108 missing in neg declarations seed 10: p.ergo 3:12+7: S108 package strings is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 11: p.ergo 2:12+3: S108 gq7 is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 12: p.ergo 1:12+3: S108 the alias Uq0 names itself (types.md, Unions 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 14: p.ergo 1:12+3: S108 a constraint is an interface, not int
+2026-11-30 silent miss: S108 missing in neg declarations seed 15: p.ergo 2:12+15: S108 Bq4ox takes 1 type arguments, not 2
+2026-11-30 silent miss: S108 missing in neg declarations seed 16: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
+2026-11-30 silent miss: S108 missing in neg declarations seed 17: p.ergo 2:6+3: S108 Tq3 is already declared as a type in this package
+2026-11-30 silent miss: S108 missing in neg declarations seed 18: p.ergo 2:5+3: S108 vq1 is already declared in this package
+2026-11-30 silent miss: S108 missing in neg declarations seed 19: p.ergo 1:8+4: S108 func is a keyword; import the package under another name: import funcpkg func
+2026-11-30 silent miss: S108 missing in neg declarations seed 1: p.ergo 1:13+1: S108 type parameter T is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 20: p.ergo 4:8+1: S108 Qq5{..p} does not copy A: Pq5's A and Qq5's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg declarations seed 21: p.ergo 2:12+5: S108 ..Aq0 gives the field X, which an own field already gives; a name has one declaration in a record (types.md, Structs 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 22: p.ergo 2:12+5: S108 ..Aq4 includes no field: Aq4 has none; drop the member (types.md, Structs 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 23: p.ergo 1:12+5: S108 Aq0 includes itself through ..Aq0: a record must not contain itself (types.md, Structs 4 and 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 24: p.ergo 1:14+3: S108 ..int includes the fields of a record; int is not a record (types.md, Structs 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 25: p.ergo 2:21+3: S108 method Gq5 is declared twice: ..Sq5 includes it
+2026-11-30 silent miss: S108 missing in neg declarations seed 26: p.ergo 2:12+5: S108 ..Xq5 includes no field: Xq5 has none; drop the member (types.md, Structs 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 26: p.ergo 3:25+3: S108 ..Xq5 includes the operations of an operation type; Xq5 is a record (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 27: p.ergo 2:25+3: S108 ..Nq7 includes the operations of an operation type; Nq7 is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 28: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 29: p.ergo 2:29+3: S108 Sq6 is named twice in this implements clause
+2026-11-30 silent miss: S108 missing in neg declarations seed 2: p.ergo 2:9+3: S108 Uq8 is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 30: p.ergo 2:13+3: S108 a type-set term is a type with values; Sq5 is an operation type: include it with ..Sq5 (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg declarations seed 31: p.ergo 2:13+1: S108 a defined type is defined over a type, not the type parameter T (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 32: p.ergo 2:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq8 is an operation type; use Sq8 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 33: p.ergo 4:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq1 is a union; use Uq1 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 34: p.ergo 1:15+11: S108 the array length 70000000000 is larger than 2147483647; use a slice []T
+2026-11-30 silent miss: S108 missing in neg declarations seed 35: p.ergo 1:28+4: S108 an array literal lists its elements in order, with no index
+2026-11-30 silent miss: S108 missing in neg declarations seed 36: p.ergo 1:21+12: S108 a literal of [3]int lists all 3 elements, found 2
+2026-11-30 silent miss: S108 missing in neg declarations seed 37: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
+2026-11-30 silent miss: S108 missing in neg declarations seed 37: p.ergo 6:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq18 is a union; use Uq18 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 38: p.ergo 2:12+3: S108 gq0 is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 38: p.ergo 5:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq12 is an operation type; use Sq12 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 39: p.ergo 4:18+3: S108 variant Aq1 is listed twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 39: p.ergo 6:13+7: S108 package strings is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 2:18+3: S108 Uq8 lists Vq8, which lists Uq8 again: a union that lists itself has no variants (types.md, Unions 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 3:18+3: S108 Vq8 lists Uq8, which lists Vq8 again: a union that lists itself has no variants (types.md, Unions 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 40: p.ergo 5:16+11: S108 the array length 70000000000 is larger than 2147483647; use a slice []T
+2026-11-30 silent miss: S108 missing in neg declarations seed 41: p.ergo 3:23+3: S108 method Gq2 is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 42: p.ergo 2:12+8: S108 Nq2 is not a generic type
+2026-11-30 silent miss: S108 missing in neg declarations seed 42: p.ergo 7:9+1: S108 Qq14{..p} does not copy A: Pq14's A and Qq14's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg declarations seed 43: p.ergo 2:12+3: S108 gq1 is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 43: p.ergo 4:13+5: S108 error is only the head of an error row
+2026-11-30 silent miss: S108 missing in neg declarations seed 44: p.ergo 1:18+5: S108 Never is no error row: a function that never fails writes no fails (types.md, Never)
+2026-11-30 silent miss: S108 missing in neg declarations seed 44: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 45: p.ergo 3:12+7: S108 package strings is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 45: p.ergo 5:16+1: S108 type parameter T is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 1:12+3: S108 the alias Uq8 names itself (types.md, Unions 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 46: p.ergo 6:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq15 is a union; use Uq15 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 47: p.ergo 1:12+3: S108 the alias Uq4 names itself (types.md, Unions 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 47: p.ergo 3:13+3: S108 a constraint is an interface, not int
+2026-11-30 silent miss: S108 missing in neg declarations seed 48: p.ergo 8:11+4: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Uq11 is a union; use Uq11 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 49: p.ergo 1:12+5: S108 Aq5 includes itself through ..Aq5: a record must not contain itself (types.md, Structs 4 and 7)
+2026-11-30 silent miss: S108 missing in neg declarations seed 49: p.ergo 4:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 4: p.ergo 1:15+1: S108 type parameter T is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 50: p.ergo 2:24+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 50: p.ergo 5:14+4: S108 a type-set term is a type with values; Sq10 is an operation type: include it with ..Sq10 (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg declarations seed 51: p.ergo 2:12+8: S108 Nq9 is not a generic type
+2026-11-30 silent miss: S108 missing in neg declarations seed 51: p.ergo 7:9+1: S108 Qq19{..p} does not copy A: Pq19's A and Qq19's A are declared apart, and a spread copies only a field both take from one declaration; write A: p.A (types.md, Structs 3)
+2026-11-30 silent miss: S108 missing in neg declarations seed 52: p.ergo 2:10+3: S108 a defined type is over a basic, slice, Map, function, tuple or record type, and Sq6 is an operation type; use Sq6 directly (types.md, Defined types)
+2026-11-30 silent miss: S108 missing in neg declarations seed 52: p.ergo 5:14+4: S108 a type-set term is a type with values; Sq11 is an operation type: include it with ..Sq11 (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg declarations seed 53: p.ergo 1:12+5: S108 error is only the head of an error row
+2026-11-30 silent miss: S108 missing in neg declarations seed 53: p.ergo 4:13+4: S108 gq10 is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 54: p.ergo 3:12+7: S108 package strings is not a type
+2026-11-30 silent miss: S108 missing in neg declarations seed 54: p.ergo 6:25+3: S108 implements names operation types; int is not an operation type (types.md, Interface assignability 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 5: p.ergo 1:23+3: S108 method Gq2 is declared twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 6: p.ergo 2:18+3: S108 variant Aq1 is listed twice
+2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 2:18+3: S108 Uq2 lists Vq2, which lists Uq2 again: a union that lists itself has no variants (types.md, Unions 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 7: p.ergo 3:18+3: S108 Vq2 lists Uq2, which lists Vq2 again: a union that lists itself has no variants (types.md, Unions 1)
+2026-11-30 silent miss: S108 missing in neg declarations seed 8: p.ergo 2:12+8: S108 Nq7 is not a generic type
+2026-11-30 silent miss: S108 missing in neg declarations seed 9: p.ergo 1:12+5: S108 error is only the head of an error row
+2026-11-30 silent miss: S108 missing in neg expressions seed 10: p.ergo 2:2+1: S108 _ is not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 12: p.ergo 3:6+1: S108 a struct literal's key is a field name
+2026-11-30 silent miss: S108 missing in neg expressions seed 13: p.ergo 3:12+1: S108 field A is set twice
+2026-11-30 silent miss: S108 missing in neg expressions seed 14: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
+2026-11-30 silent miss: S108 missing in neg expressions seed 15: p.ergo 2:19+1: S108 a map literal's elements are key: value pairs
+2026-11-30 silent miss: S108 missing in neg expressions seed 16: p.ergo 3:10+5: S108 cannot infer the type argument T of Bq8ox: its literals take int and string; write Bq8ox[…] (D6)
+2026-11-30 silent miss: S108 missing in neg expressions seed 17: p.ergo 3:10+5: S108 the inferred type argument func() of Bq3ox does not satisfy comparable: func() is not comparable (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in neg expressions seed 18: p.ergo 3:10+3: S108 generic type Fq1 needs type arguments
+2026-11-30 silent miss: S108 missing in neg expressions seed 19: p.ergo 2:10+5: S108 cannot write a composite literal of int
+2026-11-30 silent miss: S108 missing in neg expressions seed 1: p.ergo 3:10+5: S108 this expression has no value
+2026-11-30 silent miss: S108 missing in neg expressions seed 20: p.ergo 2:10+3: S108 cannot write a composite literal of E
+2026-11-30 silent miss: S108 missing in neg expressions seed 21: p.ergo 2:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
+2026-11-30 silent miss: S108 missing in neg expressions seed 22: p.ergo 2:5+4: S108 []int is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range
+2026-11-30 silent miss: S108 missing in neg expressions seed 23: p.ergo 3:5+1: S108 index 5 is out of bounds of [3]int, whose length is 3
+2026-11-30 silent miss: S108 missing in neg expressions seed 24: p.ergo 2:8+1: S108 index 7 is out of bounds of a string of length 3
+2026-11-30 silent miss: S108 missing in neg expressions seed 25: p.ergo 2:2+4: S108 cannot index bool
+2026-11-30 silent miss: S108 missing in neg expressions seed 26: p.ergo 2:5+3: S108 an index must be an integer, not string
+2026-11-30 silent miss: S108 missing in neg expressions seed 27: p.ergo 2:5+2: S108 the index -1 is negative
+2026-11-30 silent miss: S108 missing in neg expressions seed 29: p.ergo 4:10+7: S108 Pq6.Gq6: a method expression is not part of the language; call the method on a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 2: p.ergo 3:10+3: S108 Nq8 is a type, not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 30: p.ergo 3:2+5: S108 an operation type is already a reference; call it on the value
+2026-11-30 silent miss: S108 missing in neg expressions seed 31: p.ergo 5:2+6: S108 Gq4 takes mut Pq4, and this expression is not addressable
+2026-11-30 silent miss: S108 missing in neg expressions seed 32: p.ergo 2:2+7: S108 one index expected
+2026-11-30 silent miss: S108 missing in neg expressions seed 33: p.ergo 2:2+4: S108 an index does not see through a pointer: write (*p)[i]
+2026-11-30 silent miss: S108 missing in neg expressions seed 34: p.ergo 2:10+1: S108 the slice bound 9 is out of bounds of length 3
+2026-11-30 silent miss: S108 missing in neg expressions seed 35: p.ergo 2:10+1: S108 the slice bounds are out of order: 1 is less than 2
+2026-11-30 silent miss: S108 missing in neg expressions seed 36: p.ergo 2:2+12: S108 a 3-index slice of a string
+2026-11-30 silent miss: S108 missing in neg expressions seed 37: p.ergo 2:2+6: S108 cannot slice bool
+2026-11-30 silent miss: S108 missing in neg expressions seed 38: p.ergo 3:10+5: S108 cannot infer the type argument T of Bq2ox: write Bq2ox[…] (D6)
+2026-11-30 silent miss: S108 missing in neg expressions seed 39: p.ergo 2:10+1: S108 E is an error row parameter, not a type
+2026-11-30 silent miss: S108 missing in neg expressions seed 3: p.ergo 4:10+7: S108 package strings is not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 40: p.ergo 2:2+2: S108 cannot indirect int
+2026-11-30 silent miss: S108 missing in neg expressions seed 40: p.ergo 6:2+12: S108 a 3-index slice of a string
+2026-11-30 silent miss: S108 missing in neg expressions seed 41: p.ergo 3:10+3: S108 the generic function gq2 is only called or instantiated
+2026-11-30 silent miss: S108 missing in neg expressions seed 41: p.ergo 8:19+1: S108 a map literal's elements are key: value pairs
+2026-11-30 silent miss: S108 missing in neg expressions seed 42: p.ergo 6:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
+2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 3:6+1: S108 a struct literal's key is a field name
+2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 7:2+1: S108 _ is not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 3:10+3: S108 generic type Fq5 needs type arguments
+2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 9:2+6: S108 an operation type is already a reference; call it on the value
+2026-11-30 silent miss: S108 missing in neg expressions seed 45: p.ergo 7:10+15: S108 a capability method is only called (types.md, Capabilities 2)
+2026-11-30 silent miss: S108 missing in neg expressions seed 46: p.ergo 3:12+1: S108 field A is set twice
+2026-11-30 silent miss: S108 missing in neg expressions seed 46: p.ergo 7:2+12: S108 a 3-index slice of a string
+2026-11-30 silent miss: S108 missing in neg expressions seed 47: p.ergo 3:12+1: S108 field A is set twice
+2026-11-30 silent miss: S108 missing in neg expressions seed 47: p.ergo 7:19+1: S108 a map literal's elements are key: value pairs
+2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
+2026-11-30 silent miss: S108 missing in neg expressions seed 48: p.ergo 6:10+1: S108 the slice bounds are out of order: 1 is less than 2
+2026-11-30 silent miss: S108 missing in neg expressions seed 49: p.ergo 2:2+4: S108 cannot index bool
+2026-11-30 silent miss: S108 missing in neg expressions seed 49: p.ergo 7:2+6: S108 an operation type is already a reference; call it on the value
+2026-11-30 silent miss: S108 missing in neg expressions seed 4: p.ergo 2:10+15: S108 a capability method is only called (types.md, Capabilities 2)
+2026-11-30 silent miss: S108 missing in neg expressions seed 50: p.ergo 5:2+6: S108 Gq1 takes mut Pq1, and this expression is not addressable
+2026-11-30 silent miss: S108 missing in neg expressions seed 50: p.ergo 9:2+4: S108 an index does not see through a pointer: write (*p)[i]
+2026-11-30 silent miss: S108 missing in neg expressions seed 51: p.ergo 6:5+4: S108 []int is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range
+2026-11-30 silent miss: S108 missing in neg expressions seed 52: p.ergo 2:10+1: S108 the slice bounds are out of order: 1 is less than 2
+2026-11-30 silent miss: S108 missing in neg expressions seed 52: p.ergo 6:2+7: S108 one index expected
+2026-11-30 silent miss: S108 missing in neg expressions seed 53: p.ergo 2:2+1: S108 _ is not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 53: p.ergo 7:7+1: S108 a struct literal's key is a field name
+2026-11-30 silent miss: S108 missing in neg expressions seed 54: p.ergo 8:2+6: S108 an operation type is already a reference; call it on the value
+2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 2:5+2: S108 the index -1 is negative
+2026-11-30 silent miss: S108 missing in neg expressions seed 55: p.ergo 6:10+5: S108 cannot write a composite literal of int
+2026-11-30 silent miss: S108 missing in neg expressions seed 56: p.ergo 10:10+7: S108 package strings is not a value
+2026-11-30 silent miss: S108 missing in neg expressions seed 56: p.ergo 5:10+3: S108 generic type Fq8 needs type arguments
+2026-11-30 silent miss: S108 missing in neg expressions seed 57: p.ergo 3:10+3: S108 the generic function gq4 is only called or instantiated
+2026-11-30 silent miss: S108 missing in neg expressions seed 57: p.ergo 8:19+1: S108 a map literal's elements are key: value pairs
+2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 2:27+3: S108 the key "a" appears twice in this map literal
+2026-11-30 silent miss: S108 missing in neg expressions seed 58: p.ergo 6:5+2: S108 the index -1 is negative
+2026-11-30 silent miss: S108 missing in neg expressions seed 5: p.ergo 2:10+3: S108 len is only called
+2026-11-30 silent miss: S108 missing in neg expressions seed 6: p.ergo 3:10+3: S108 the generic function gq1 is only called or instantiated
+2026-11-30 silent miss: S108 missing in neg expressions seed 7: p.ergo 2:2+2: S108 cannot indirect int
+2026-11-30 silent miss: S108 missing in neg expressions seed 8: p.ergo 2:5+1: S108 a value of type func() int has no text form; interpolate a value of a basic type or of a type defined over one (grammar.md, Literals 5)
+2026-11-30 silent miss: S108 missing in neg literals seed 1: p.ergo 1:18+2: S108 the integer literal 08 has a leading zero; Go would read it as octal, so write 0o8 for octal (grammar.md, Literals 1)
+2026-11-30 silent miss: S108 missing in neg literals seed 2: p.ergo 1:23+3: S108 the duration literal 01s has a leading zero
+2026-11-30 silent miss: S108 missing in neg literals seed 3: p.ergo 1:23+20: S108 the duration 9223372036854775807s overflows int64 nanoseconds (grammar.md, Literals 2)
+2026-11-30 silent miss: S108 missing in neg literals seed 4: p.ergo 1:21+4: S108 invalid escape in the string literal "\q" (grammar.md, Literals 3)
+2026-11-30 silent miss: S108 missing in neg literals seed 5: p.ergo 1:21+6: S108 invalid escape in the string literal "\400" (grammar.md, Literals 3)
+2026-11-30 silent miss: S108 missing in neg literals seed 6: p.ergo 1:18+2: S108 the integer literal 08 has a leading zero; Go would read it as octal, so write 0o8 for octal (grammar.md, Literals 1)
+2026-11-30 silent miss: S108 missing in neg literals seed 6: p.ergo 3:24+3: S108 the duration literal 01s has a leading zero
+2026-11-30 silent miss: S108 missing in neg literals seed 7: p.ergo 1:23+3: S108 the duration literal 01s has a leading zero
+2026-11-30 silent miss: S108 missing in neg loops seed 1: p.ergo 2:11+1: S108 a for over a Range counts integers, not string
+2026-11-30 silent miss: S108 missing in neg loops seed 2: p.ergo 2:11+8: S108 a range's bounds are integers, not string
+2026-11-30 silent miss: S108 missing in neg loops seed 3: p.ergo 1:12+4: S108 write the borrow as mut int: *T is Go's pointer, written only in a Go binding (types.md, Borrows 1)
+2026-11-30 silent miss: S108 missing in neg loops seed 5: p.ergo 1:12+4: S108 write the borrow as mut int: *T is Go's pointer, written only in a Go binding (types.md, Borrows 1)
+2026-11-30 silent miss: S108 missing in neg loops seed 5: p.ergo 8:11+1: S108 a for over a Range counts integers, not string
+2026-11-30 silent miss: S108 missing in neg loops seed 6: p.ergo 8:11+1: S108 a for over a Range counts integers, not string
+2026-11-30 silent miss: S108 missing in neg operators seed 10: p.ergo 1:20+11: S108 a conversion to int64 takes one value
+2026-11-30 silent miss: S108 missing in neg operators seed 11: p.ergo 1:22+4: S108 the constant 10000000000000000000000000000000000000000 overflows float32
+2026-11-30 silent miss: S108 missing in neg operators seed 12: p.ergo 1:20+22: S108 the constant 11/2 truncates to an integer
+2026-11-30 silent miss: S108 missing in neg operators seed 13: p.ergo 1:28+3: S108 a shift count must be an integer, not float64
+2026-11-30 silent miss: S108 missing in neg operators seed 14: p.ergo 1:28+3: S108 a shift count must be an integer, not float64
+2026-11-30 silent miss: S108 missing in neg operators seed 14: p.ergo 3:23+4: S108 the constant 10000000000000000000000000000000000000000 overflows float32
+2026-11-30 silent miss: S108 missing in neg operators seed 15: p.ergo 1:40+5: S108 a duration is not multiplied or divided by an integer; write duration(int64(d) * int64(n))
+2026-11-30 silent miss: S108 missing in neg operators seed 15: p.ergo 3:23+4: S108 the constant 10000000000000000000000000000000000000000 overflows float32
+2026-11-30 silent miss: S108 missing in neg operators seed 16: p.ergo 1:22+4: S108 the constant 10000000000000000000000000000000000000000 overflows float32
+2026-11-30 silent miss: S108 missing in neg operators seed 16: p.ergo 3:29+2: S108 negative shift count
+2026-11-30 silent miss: S108 missing in neg operators seed 17: p.ergo 1:23+11: S108 division by zero
+2026-11-30 silent miss: S108 missing in neg operators seed 17: p.ergo 3:19+5: S108 division by zero
+2026-11-30 silent miss: S108 missing in neg operators seed 18: p.ergo 1:19+2: S108 operator ! is not defined on int
+2026-11-30 silent miss: S108 missing in neg operators seed 18: p.ergo 3:21+11: S108 a conversion to int64 takes one value
+2026-11-30 silent miss: S108 missing in neg operators seed 1: p.ergo 2:10+8: S108 cannot take the address of this expression; a borrow &x names a variable, field or element
+2026-11-30 silent miss: S108 missing in neg operators seed 2: p.ergo 1:19+2: S108 operator ! is not defined on int
+2026-11-30 silent miss: S108 missing in neg operators seed 3: p.ergo 1:22+4: S108 operator ^ is not defined on float64
+2026-11-30 silent miss: S108 missing in neg operators seed 4: p.ergo 1:18+5: S108 division by zero
+2026-11-30 silent miss: S108 missing in neg operators seed 5: p.ergo 1:23+11: S108 division by zero
+2026-11-30 silent miss: S108 missing in neg operators seed 6: p.ergo 1:40+5: S108 a duration is not multiplied or divided by an integer; write duration(int64(d) * int64(n))
+2026-11-30 silent miss: S108 missing in neg operators seed 7: p.ergo 1:28+3: S108 a shift count must be an integer, not float64
+2026-11-30 silent miss: S108 missing in neg operators seed 8: p.ergo 1:28+2: S108 negative shift count
+2026-11-30 silent miss: S108 missing in neg operators seed 9: p.ergo 1:28+5: S108 shift count too large
+2026-11-30 silent miss: S108 missing in neg patterns seed 10: p.ergo 4:7+9: S108 Nq3 is not a record, so it has no fields to match; write case Nq3: (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 11: p.ergo 4:7+9: S108 a record pattern names its fields, Pq7{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 12: p.ergo 4:17+1: S108 field A is matched twice (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 13: p.ergo 3:7+6: S108 a tuple pattern matches a tuple, not int (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 14: p.ergo 3:7+9: S108 a tuple pattern of 3 elements does not match (int, int), a tuple of 2 (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 16: p.ergo 3:7+1: S108 a case of a match on 2 subjects is a tuple of 2 patterns
+2026-11-30 silent miss: S108 missing in neg patterns seed 17: p.ergo 6:25+1: S108 x is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 17: p.ergo 6:25+1: S108 y is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 18: p.ergo 6:25+1: S108 x is bound as int by the first pattern of its case and as string here, and the two have no join: a name the patterns of a case bind at several types binds at the row value of failures of the caught row, or at the one union that lists each (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 19: p.ergo 6:14+1: S108 x is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 1: p.ergo 4:20+1: S108 x is bound twice in this pattern (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 20: p.ergo 14:7+10: S108 Nq15 is not a record, so it has no fields to match; write case Nq15: (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 20: p.ergo 4:7+9: S108 a record pattern names its fields, Pq6{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 21: p.ergo 14:27+1: S108 x is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 21: p.ergo 14:27+1: S108 y is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 21: p.ergo 4:7+3: S108 a pattern name binds; gq6 already names a function: compare with if, or choose another name (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 22: p.ergo 16:7+10: S108 a record pattern names its fields, Pq18{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 22: p.ergo 6:7+5: S108 a record pattern with no fields tests the type: write case Aq3: (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 23: p.ergo 12:7+10: S108 Nq13 is not a record, so it has no fields to match; write case Nq13: (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 23: p.ergo 4:7+3: S108 a pattern name binds; gq4 already names a function: compare with if, or choose another name (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 24: p.ergo 4:7+9: S108 a record pattern names its fields, Pq7{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 25: p.ergo 13:7+1: S108 a case of a match on 2 subjects is a tuple of 2 patterns
+2026-11-30 silent miss: S108 missing in neg patterns seed 25: p.ergo 4:7+9: S108 a record pattern names its fields, Pq9{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 26: p.ergo 13:7+9: S108 a tuple pattern of 3 elements does not match (int, int), a tuple of 2 (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 26: p.ergo 4:7+9: S108 a record pattern names its fields, Pq0{F: p}; only a record of one field may omit the key (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 27: p.ergo 13:7+4: S108 a pattern name binds; kq15 already names a package value: compare with if, or choose another name (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 28: p.ergo 3:7+1: S108 a case of a match on 2 subjects is a tuple of 2 patterns
+2026-11-30 silent miss: S108 missing in neg patterns seed 2: p.ergo 4:7+3: S108 a pattern name binds; gq8 already names a function: compare with if, or choose another name (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 3: p.ergo 4:7+3: S108 a pattern name binds; kq4 already names a package value: compare with if, or choose another name (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg patterns seed 9: p.ergo 6:7+5: S108 a record pattern with no fields tests the type: write case Aq9: (rows.md, Totality 1)
+2026-11-30 silent miss: S108 missing in neg scopes seed 1: p.ergo 2:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 2: p.ergo 3:6+1: S108 x is already declared in this block; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 3: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 4: p.ergo 7:7+3: S108 cq1 is already bound in an enclosing scope of this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 5: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 5: p.ergo 9:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 6: p.ergo 15:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg scopes seed 6: p.ergo 7:7+3: S108 cq9 is already bound in an enclosing scope of this function; choose another name (no shadowing)
+2026-11-30 silent miss: S108 missing in neg statements seed 11: p.ergo 2:2+14: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal
+2026-11-30 silent miss: S108 missing in neg statements seed 12: p.ergo 2:6+1: S108 let x needs a type or a value: write let x T or let x = e
+2026-11-30 silent miss: S108 missing in neg statements seed 13: p.ergo 2:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
+2026-11-30 silent miss: S108 missing in neg statements seed 14: p.ergo 6:6+3: S108 u is typed Aq5 by its value; write let mut u Uq5 = Aq5 (rows.md, Totality 3)
+2026-11-30 silent miss: S108 missing in neg statements seed 15: p.ergo 2:9+1: S108 function fq1 returns no value
+2026-11-30 silent miss: S108 missing in neg statements seed 15: p.ergo 6:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
+2026-11-30 silent miss: S108 missing in neg statements seed 16: p.ergo 2:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
+2026-11-30 silent miss: S108 missing in neg statements seed 17: p.ergo 2:2+6: S108 missing return value of type int
+2026-11-30 silent miss: S108 missing in neg statements seed 17: p.ergo 6:2+8: S108 return is not allowed here
+2026-11-30 silent miss: S108 missing in neg statements seed 18: p.ergo 2:14+5: S108 2 values from one value
+2026-11-30 silent miss: S108 missing in neg statements seed 18: p.ergo 7:6+1: S108 let x needs a type or a value: write let x T or let x = e
+2026-11-30 silent miss: S108 missing in neg statements seed 19: p.ergo 2:6+1: S108 let x needs a type or a value: write let x T or let x = e
+2026-11-30 silent miss: S108 missing in neg statements seed 1: p.ergo 2:5+1: S108 a condition must be a bool, not int
+2026-11-30 silent miss: S108 missing in neg statements seed 20: p.ergo 4:9+5: S108 function fq6 returns no value, and this expression has one
+2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 2:14+5: S108 2 values from one value
+2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 7:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
+2026-11-30 silent miss: S108 missing in neg statements seed 2: p.ergo 2:14+5: S108 2 values from one value
+2026-11-30 silent miss: S108 missing in neg statements seed 3: p.ergo 2:2+1: S108 cannot assign to this expression
+2026-11-30 silent miss: S108 missing in neg statements seed 4: p.ergo 6:18+8: S108 return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)
+2026-11-30 silent miss: S108 missing in neg statements seed 5: p.ergo 2:2+8: S108 return is not allowed here
+2026-11-30 silent miss: S108 missing in neg statements seed 6: p.ergo 2:2+6: S108 missing return value of type int
+2026-11-30 silent miss: S108 missing in neg statements seed 7: p.ergo 2:9+1: S108 function fq2 returns no value
+2026-11-30 silent miss: S108 missing in neg statements seed 8: p.ergo 4:9+5: S108 function fq7 returns no value, and this expression has one
+2026-11-30 silent miss: S109 missing in neg contexts seed 11: p.ergo 11:18+10: S109 an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)
+2026-11-30 silent miss: S109 missing in neg contexts seed 6: p.ergo 5:18+9: S109 an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)
+2026-11-30 silent miss: S109 missing in neg expressions seed 42: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
+2026-11-30 silent miss: S109 missing in neg expressions seed 51: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
+2026-11-30 silent miss: S109 missing in neg expressions seed 9: p.ergo 2:5+1: S109 a value of type T has no text form yet: a type parameter has no text form in v1; interpolate a value of a basic type, or wait for derived text forms
+2026-11-30 silent miss: S110 extra in neg calls seed 1: p.ergo 2:6+1: S110 e is declared and not used
+2026-11-30 silent miss: S110 extra in neg catch seed 15: p.ergo 7:7+1: S110 the binding e is read nowhere in its arm; write case _ (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg catch seed 5: p.ergo 7:7+1: S110 the binding e is read nowhere in its arm; write case _ (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg contexts seed 13: p.ergo 2:6+1: S110 c is declared and not used
+2026-11-30 silent miss: S110 extra in neg contexts seed 5: p.ergo 2:6+1: S110 c is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 11: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 16: p.ergo 3:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 17: p.ergo 3:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 18: p.ergo 3:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 19: p.ergo 2:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 1: p.ergo 3:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 20: p.ergo 2:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 2: p.ergo 3:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 38: p.ergo 3:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 39: p.ergo 2:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 3: p.ergo 4:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 41: p.ergo 3:6+1: S110 h is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 44: p.ergo 3:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 45: p.ergo 7:6+1: S110 p is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 4: p.ergo 2:6+1: S110 p is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 54: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 55: p.ergo 6:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 10:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 56: p.ergo 5:6+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 57: p.ergo 3:6+1: S110 h is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 5: p.ergo 2:6+1: S110 l is declared and not used
+2026-11-30 silent miss: S110 extra in neg expressions seed 6: p.ergo 3:6+1: S110 h is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 1: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 2: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 3: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 4: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 5: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 5: p.ergo 8:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 6: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg loops seed 6: p.ergo 8:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg operators seed 1: p.ergo 2:6+1: S110 p is declared and not used
+2026-11-30 silent miss: S110 extra in neg patterns seed 17: p.ergo 6:14+1: S110 the binding x is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 18: p.ergo 6:14+1: S110 the binding x is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 19: p.ergo 6:14+1: S110 the binding x is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 1: p.ergo 4:14+1: S110 the binding x is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 21: p.ergo 14:15+1: S110 the binding x is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 21: p.ergo 4:7+3: S110 the binding gq6 is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 23: p.ergo 4:7+3: S110 the binding gq4 is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 27: p.ergo 13:7+4: S110 the binding kq15 is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 2: p.ergo 4:7+3: S110 the binding gq8 is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg patterns seed 3: p.ergo 4:7+3: S110 the binding kq4 is read nowhere in its arm; write _ in its place (rows.md, Totality 1)
+2026-11-30 silent miss: S110 extra in neg scopes seed 2: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg scopes seed 4: p.ergo 5:6+3: S110 cq1 is declared and not used
+2026-11-30 silent miss: S110 extra in neg scopes seed 6: p.ergo 5:6+3: S110 cq9 is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 12: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 13: p.ergo 2:10+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 15: p.ergo 6:10+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 16: p.ergo 2:10+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 18: p.ergo 7:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 19: p.ergo 2:6+1: S110 x is declared and not used
+2026-11-30 silent miss: S110 extra in neg statements seed 21: p.ergo 7:10+1: S110 b is declared and not used
+2026-11-30 silent miss: S110 missing in neg declarations seed 10: p.ergo 1:8+7: S110 package strings is imported and not used
+2026-11-30 silent miss: S110 missing in neg declarations seed 39: p.ergo 1:8+7: S110 package strings is imported and not used
+2026-11-30 silent miss: S110 missing in neg declarations seed 45: p.ergo 1:8+7: S110 package strings is imported and not used
+2026-11-30 silent miss: S110 missing in neg declarations seed 54: p.ergo 1:8+7: S110 package strings is imported and not used
+2026-11-30 silent miss: S110 missing in neg statements seed 10: p.ergo 2:2+7: S110 the conversion to int8 is not used
+2026-11-30 silent miss: S110 missing in neg statements seed 16: p.ergo 7:2+7: S110 the conversion to int8 is not used
+2026-11-30 silent miss: S110 missing in neg statements seed 19: p.ergo 7:2+7: S110 the conversion to int8 is not used
+2026-11-30 silent miss: S110 missing in neg statements seed 9: p.ergo 2:2+7: S110 the value of len is not used
+2026-11-30 silent miss: S113 missing in neg expressions seed 11: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
+2026-11-30 silent miss: S113 missing in neg expressions seed 45: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
+2026-11-30 silent miss: S113 missing in neg expressions seed 54: p.ergo 2:10+4: S113 main is called only by the host, so it is not a value (rows.md, Capability rows 4)
