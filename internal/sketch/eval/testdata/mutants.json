@@ -804,6 +804,15 @@
       "killers": ["internal/sketch/eval:TestNativesAgreeWithRuntime"]
     },
     {
+      "name": "eval-schedule-counter-spans-obligations",
+      "origin": "wf10 MODULE-CHECK-REDS r2 item 1",
+      "file": "internal/sketch/eval/interp.go",
+      "from": "\tin.stepsAt, in.bytesAt, in.perCase, in.bodies = in.steps, in.bytes, 0, 0",
+      "to": "\tin.stepsAt, in.bytesAt, in.perCase = in.steps, in.bytes, 0",
+      "rule": "A case's schedule seed is the run's seed, the obligation's name and the case's number: the case counter restarts at each obligation, so other laws cannot change a law's verdict.",
+      "killers": ["internal/sketch/eval:TestLawVerdictIsItsOwn"]
+    },
+    {
       "name": "eval-closure-concurrent-call-shares-locals",
       "origin": "wf10 MODULE-CHECK-REDS item 1",
       "file": "internal/sketch/eval/expr.go",

@@ -104,8 +104,13 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 			file = file[:strings.Index(file, ":")]
 		}
 		b.WriteString("\n\treplay: ergo test " + file + " --law " + r.title)
-		if r.form == formDrawn {
+		if r.form == formDrawn || r.Schedule != 0 {
 			b.WriteString(" --seed " + strconv.FormatUint(r.Seed, 10))
+		}
+		if r.Schedule != 0 {
+			// The case ran tasks: its schedule is the evaluator's; the
+			// compiled program's schedules are searched apart.
+			b.WriteString("\n\tsearch the compiled program's schedules: ergo test " + file + " --law " + r.title + " --explore dfs")
 		}
 	}
 	return b.String(), true
@@ -122,8 +127,9 @@ func VerdictLine(r Result, source string) (line string, ok bool) {
 //
 // ok is false unless the evaluator decides every result (VerdictLine): a
 // package with a skipped, incomplete, defective or machine-law obligation,
-// or with none at all, is the native runner's whole. Filters (--run,
-// --law, --skip-law) are the native runner's too.
+// or with none at all, is the native runner's whole. A run that --law or
+// --run selects is results' selected obligations; --skip-law and the
+// other filters are the native runner's.
 func Summary(results []Result, source string) (stdout []string, stderr string, exit int, ok bool) {
 	if len(results) == 0 {
 		return nil, "", 0, false
