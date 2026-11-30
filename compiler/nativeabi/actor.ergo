@@ -49,6 +49,18 @@ import strings
 // kinds, Intensity and a backoff; OTP inside a node, nothing across
 // nodes.
 //
+// Children (rule 13). ergo_actor_child, called in a work with that work,
+// spawns an actor that the work's entry owns; its Emit, Tell and Done
+// outputs reach the parent through the to_parent hook as signals of that
+// entry (stale once it ended). When the entry ends (an Enter, an Emit, a
+// crash, the end) its children stop, the last started first, each one's
+// own children first, before its work stops and its next entry opens. A
+// child's failure ends only the child; its defect ends the parent
+// (ActorReasonChild), pushed as a defect signal or, when it cannot be,
+// raised by the parent's stop of it. A child that starts after its entry
+// ended starts nothing (NULL). The parent holds ActorKidBytes per child
+// and its returned work's ActorWorkBytes, and no stack.
+//
 // Receive. The language has no selective receive: an actor's inbox is
 // FIFO and one task takes one signal at a time and steps it (rule 1, run
 // to completion); the step is total over its state and signal (rule 3),
@@ -144,6 +156,13 @@ let ActorExtBytes = uint32(48)
 // ActorTimerBytes is an armed After's timer record (it holds no fiber).
 let ActorTimerBytes = uint32(160)
 
+// ActorWorkBytes is an entry's work record, held until the entry ends
+// (its fiber is detached, so a work that returned holds no stack).
+let ActorWorkBytes = uint32(48)
+
+// ActorKidBytes is what a parent holds per child of its open entry.
+let ActorKidBytes = uint32(48)
+
 // ActorFirstChunk is the first chunk of an actor's heap, taken at its
 // first allocation.
 let ActorFirstChunk = uint32(256)
@@ -166,11 +185,12 @@ let ActorExitFailed = uint32(3)
 let ActorExitDefected = uint32(4)
 
 // A Defected exit's reason: a linked peer's exit, a defect of a work or a
-// source, or of a restart's fresh state.
+// source, or of a restart's fresh state, or of a child.
 let ActorReasonNone = uint32(0)
 let ActorReasonLinked = uint32(1)
 let ActorReasonWork = uint32(2)
 let ActorReasonFresh = uint32(3)
+let ActorReasonChild = uint32(4)
 
 // A send's, an Ask's, a Feed's and a State read's outcome; Failed is an
 // Ask's failed step.
@@ -210,6 +230,7 @@ func ActorCalls() []ActorCall {
 		ActorCall{Symbol: "ergo_actor_live_state", Signature: "uint32_t(ErgoActor *a, uint64_t out[2])", Parks: true},
 		ActorCall{Symbol: "ergo_actor_feed", Signature: "uint32_t(ErgoActor *a, ErgoActorSource run, void *env, ErgoActorDrop drop_env)", Parks: true},
 		ActorCall{Symbol: "ergo_actor_work_send", Signature: "uint32_t(ErgoActorWork *w, void *msg)", Parks: true},
+		ActorCall{Symbol: "ergo_actor_child", Signature: "ErgoActor *(ErgoActorWork *w, const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, ErgoActorToParent to_parent)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_work_actor", Signature: "ErgoActor *(ErgoActorWork *w)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_self", Signature: "ErgoActor *(void)", Parks: false},
 		ActorCall{Symbol: "ergo_actor_id", Signature: "uint64_t(const ErgoActor *a)", Parks: false},
@@ -279,7 +300,7 @@ law ActorLayoutHolds() {
 	}
 		rec.Size == ActorRecordBytes && rec.FieldOffsets[4] == ActorTailOff && rec.FieldOffsets[13] == ActorStateOff &&
 		rec.FieldOffsets[22] == ActorChunksOff && ActorRecordBytes <= ActorBudgetBytes &&
-		ActorRecordBytes+ActorExtBytes+ActorTimerBytes <= ActorBudgetBytes
+		ActorRecordBytes+ActorExtBytes+ActorTimerBytes+ActorWorkBytes+ActorKidBytes <= ActorBudgetBytes
 }
 
 // ActorWordsAreDistinct: a step's return, an exit kind, a send's
@@ -299,7 +320,7 @@ law ActorWordsAreDistinct() {
 	}
 	let steps = []uint32{ActorStepContinue, ActorStepFinished, ActorStepFailed, ActorStepDefected, ActorStepEntered}
 	let sends = []uint32{ActorSendOK, ActorSendStopped, ActorSendFailed}
-	let reasons = []uint32{ActorReasonNone, ActorReasonLinked, ActorReasonWork, ActorReasonFresh}
+	let reasons = []uint32{ActorReasonNone, ActorReasonLinked, ActorReasonWork, ActorReasonFresh, ActorReasonChild}
 	ok && ActorStepFinished == ActorExitFinished && ActorStepFailed == ActorExitFailed && ActorStepDefected == ActorExitDefected &&
 		distinct(steps) && distinct(sends) && distinct(reasons) && ActorSendFailed == ActorStepFailed && ActorNoTimer < int64(0) &&
 		distinct([]uint32{SupPermanent, SupTransient, SupTemporary}) && distinct([]uint32{SupOneForOne, SupAllForOne, SupRestForOne}) &&

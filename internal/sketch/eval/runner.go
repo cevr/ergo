@@ -178,6 +178,25 @@ func registerRunner(t nativeTables) {
 	natives["actor.Ended"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		return actorOf(args[0]).ended, nil
 	}
+	// halt is ActorHalt: Stop without its result (StopPeer's stop).
+	t.reads["actor.halt"] = "host:actor.Actor"
+	natives["actor.halt"] = func(in *interp, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+		a := actorOf(args[0])
+		if ab := in.charge(fr, at, 1); ab != nil {
+			return nil, ab
+		}
+		if a.task.state != done {
+			a.task.stopped = true
+		}
+		a.inbox.end()
+		in.mask(1)
+		ab := in.block(fr, at, "an actor to end", func() bool { return a.ended })
+		in.mask(-1)
+		if ab != nil {
+			return nil, ab
+		}
+		return unit{}, nil
+	}
 	// OnEnd is ActorOnEnd: f runs when the actor ends (rule 14b); after
 	// the end took its actions it fails Stopped.
 	t.reads["actor.OnEnd"] = "host:actor.Actor func/0"

@@ -40,8 +40,73 @@ let refused = context fails PeerDown needs fstest.TestLoopback { verdict: try ra
 
 let twoInFlight = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Dropping, "") }
 
+// slowFirst serves two calls on one connection: the first one's handler
+// blocks until the test releases it, after the second call was answered
+// (models/fleet ServeDesign, NoHeadOfLine). A Serve that ran a
+// connection's calls one at a time never answers the second: the run
+// hangs, and the test's deadline names it.
+let slowFirst = context fails PeerDown needs fstest.TestLoopback { overtaking: try ranSlowFirst() }
+
 // PeerDown is a loopback socket the test could not open.
 type PeerDown { Reason string }
+
+// overtaking is what slowFirst's run found.
+type overtaking {
+	Overtook() bool,
+	// NoHeadOfLine: a call whose handler blocks does not delay another
+	// call on the same connection, and both end Answered, each once.
+	law NoHeadOfLine() { overtaking.Overtook() },
+}
+
+type overtook { ok sync.Ref[bool] } implements overtaking
+
+func Overtook(o overtook) bool { o.ok.Get() }
+
+// ranSlowFirst sends "slow" and, once its handler holds it, "fast" on the
+// same connection; it releases "slow" only after "fast" is answered.
+func ranSlowFirst() overtook fails PeerDown needs fstest.TestLoopback {
+	let host = net.NewTestHost()
+	let l = host.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed as f:
+		return PeerDown{Reason: f.Reason}
+	case net.Denied:
+		return PeerDown{Reason: "loopback denied"}
+	}
+	let st = memory.New()
+	owned(st, l.Addr()) catch {
+	case objstore.Unavailable as u:
+		return PeerDown{Reason: u.Reason}
+	}
+	let arrived = queue.New[int](1)
+	let gate = queue.New[int](1)
+	let server = task.Go() {
+		Serve(l, func(_ owner.Cell, t string) remote.Reply {
+			if t == "slow" {
+				arrived.Offer(1) catch {
+				case queue.Closed, queue.Full:
+				}
+				let _ = gate.Pop() catch {
+				case queue.Closed:
+					0
+				}
+			}
+			remote.Served{Text: "done " + t}
+		})
+	}
+	let ok = Run(host, st, func(link TCP) bool {
+		let slow = task.Go() { link.Carry("c", "slow") }
+		let _ = arrived.Pop() catch {
+		case queue.Closed:
+			return false
+		}
+		let fast = link.Carry("c", "fast")
+		gate.Offer(1) catch {
+		case queue.Closed, queue.Full:
+		}
+		fast == remote.Answered{Text: "done fast"} && slow.Wait() == remote.Answered{Text: "done slow"}
+	})
+	overtook{ok: sync.NewRef[bool](ok)}
+}
 
 // verdict is what a path's run found.
 type verdict {

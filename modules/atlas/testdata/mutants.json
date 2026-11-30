@@ -3732,6 +3732,18 @@
       "killers": [
         "modules/atlas/unitrun/lanework:law:unitrun.Workspace.MadeOnce"
       ]
+    },
+    {
+      "name": "atlas-serve-core-land-before-start",
+      "origin": "ATLAS-SERVE-CORE",
+      "file": "modules/atlas/loop/next.ergo",
+      "decl": "NextAct",
+      "from": "\tif !bounded {\n\t\tfor _, name in Order(plan) {",
+      "to": "\tif !bounded && holds(seen) {\n\t\tfor _, name in Order(plan) {",
+      "rule": "A unit that may start starts before any land, so a ready unit waiting on the land lease never keeps it from starting.",
+      "killers": [
+        "modules/atlas/loop:law:AUnitThatMayStartStartsBeforeALand"
+      ]
     }
   ]
 }

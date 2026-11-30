@@ -1787,6 +1787,12 @@ func (a *Actor[S, E, D]) Stop(t *rt.Task) error {
 	// raises at its check, so no envelope is taken after the request, also
 	// one queued before it. A Send admitted between the two is queued
 	// before the close and released (dropped) by finish.
+	a.stopWait(t)
+	return a.result()
+}
+
+// stopWait is Stop without its result, shared with ActorHalt.
+func (a *Actor[S, E, D]) stopWait(t *rt.Task) {
 	rt.Point(t, rt.Op{Kind: rt.OpStop, On: a})
 	if a.task.Traced() {
 		a.traceStop("stop")
@@ -1794,7 +1800,16 @@ func (a *Actor[S, E, D]) Stop(t *rt.Task) error {
 	a.task.Interrupt()
 	a.inbox.Close()
 	a.waitEnd(t, nil)
-	return a.result()
+}
+
+// ActorHalt is std actor's halt(a): Stop that returns nothing. A peer's
+// stop (StopPeer: a supervisor's, a link's) ends a target that may have
+// ended by itself already, with a defect its own supervisor reads from its
+// exit; Stop would raise that defect in the stopper and end it too.
+//
+//ergo:wait end
+func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {
+	a.stopWait(t)
 }
 
 // Drain is a.Drain() (rule 12): it closes admission, so later Sends and
