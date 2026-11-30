@@ -3034,8 +3034,8 @@
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/unitrun/workspace.ergo",
       "decl": "MakeOnce",
-      "from": "\tif dirThere(path) {\n\t\treturn false",
-      "to": "\tif dirThere(path + \"-x\") {\n\t\treturn false",
+      "from": "\tif fs.IsDir(path) {\n\t\treturn false",
+      "to": "\tif fs.IsDir(path + \"-x\") {\n\t\treturn false",
       "rule": "A unit's workspace is made once: a second Make finds the one there.",
       "killers": [
         "modules/atlas/unitrun:law:Workspace.MadeOnce",
