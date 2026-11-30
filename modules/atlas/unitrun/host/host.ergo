@@ -11,7 +11,7 @@ import slices
 import strings
 
 // Host is where a service runs units: nowhere, or on this machine's files and programs with its clock, its live gateways (made at its start from the credential store's keys), its credential store, OpenCode's key, which the owner may import, and the bell its worker waits on.
-type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string, Nets unitrun.LiveNets, Keys credential.Keys, OpenCode credential.Source, Bell queue.Queue[int]}
+type Host = NoUnits{} | OnHost{Files fs.Host, Run exec.Host, Now func() int64, Lanework string, Lanes string, Nets unitrun.LiveNets, Keys credential.Keys, OpenCode credential.Source, Bell queue.Queue[int]}
 
 // NowOf is h's clock read now, 0 for no host.
 func NowOf(h Host) int64 {
@@ -27,7 +27,7 @@ func NowOf(h Host) int64 {
 func WorkspacesFor(o OnHost, b unitrun.Brief, briefPath string) unitrun.Workspace {
 	let origin = unitrun.Beside(briefPath, b.Repo)
 	if b.Workspace == "lanework" {
-		return lanework.Over(o.Run, o.Files, o.Lanework, origin, b.Base)
+		return lanework.OverIn(o.Run, o.Files, o.Lanework, origin, b.Base, o.Lanes)
 	}
 	unitrun.TempWorkspacesIn(o.Files, origin, unitrun.Beside(briefPath, "work"))
 }

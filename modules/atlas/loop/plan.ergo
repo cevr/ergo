@@ -182,7 +182,7 @@ func PlanRefusal(p Plan) string {
 		if u.Writes.Len() == 0 {
 			return "unit \(u.Unit) declares no path it writes"
 		}
-		let why = unitrun.BriefRefusal(BriefOf(p, u, 1, "", unitrun.SpendBound{Input: 0, Output: 0}))
+		let why = unitrun.BriefRefusal(BriefOf(p, u, 1, "", u.Spend))
 		if why != "" {
 			return "unit \(u.Unit): \(why)"
 		}

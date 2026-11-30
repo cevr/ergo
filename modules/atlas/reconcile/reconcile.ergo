@@ -231,6 +231,13 @@ func BootReconcile(snap BootSnapshot) ReconcilePlan {
 
 	let mut reconciledReqs = []turn.RequestState{}
 	for _, req in snap.OpenRequests {
+		// A question (ask_user_async) is durable: the asker went on with its assumption, and its answer is a wake in a later turn, so a boot keeps it open.
+		match req.Kind {
+		case turn.RequestQuestion:
+			reconciledReqs = reconciledReqs.Append(req)
+			continue
+		case turn.RequestApproval, turn.RequestAuth:
+		}
 		let nextReq = turn.StepRequest(req, turn.ReqReboot{Survives: snap.PendingRequestsSurviveBoot}) catch {
 		case _:
 			req
@@ -641,6 +648,29 @@ type BootReconcileLifecycle machine[BootWorld, BootAct] {
 
 	law PostRestartDurableAndForeignKept sometimes bootPostRestartDurableAndForeignKept,
 	law ChildFinishedAfterPostRestartJob sometimes bootChildFinishedAfterPostRestartJob,
+}
+
+// ABootKeepsAQuestionOpen: a boot keeps an open question (ask_user_async) as it was, so its answer still lands after a restart or a cutover, and expires an approval pending as before.
+law ABootKeepsAQuestionOpen(survives bool) {
+	let q = turn.NewRequest(turn.RequestID("q-1"), turn.RequestQuestion)
+	let a = turn.NewRequest(turn.RequestID("a-1"), turn.RequestApproval)
+	let plan = BootReconcile(BootSnapshot{
+		BootingOwner:               ownerA(),
+		LiveForeignOwners:          []handle.OwnerID{},
+		Registry:                   handle.EmptyRegistry(),
+		PendingWakes:               []WakeRecord{},
+		OpenTurns:                  []turn.TurnState{},
+		OpenRequests:               []turn.RequestState{q, a},
+		PendingRequestsSurviveBoot: survives,
+		AgentTree:                  subagent.NewTree(idRoot(), subagent.TreeBounds{MaxDepth: 1, MaxFanOut: 1, MaxBudget: 1}),
+	})
+	let expired = match plan.ReconciledRequests[1].Status {
+	case turn.RequestExpired:
+		true
+	case turn.RequestQueued, turn.RequestDispatched, turn.RequestAnswered, turn.RequestDelivered:
+		false
+	}
+	plan.ReconciledRequests.Len() == 2 && plan.ReconciledRequests[0] == q && expired
 }
 
 law ReconcileDeduplicatesWakesByDeliveryID(alreadyDelivered bool) {
