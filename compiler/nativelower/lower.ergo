@@ -1,4 +1,3 @@
-import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
@@ -6,7 +5,6 @@ import compiler/objfmt/debug
 import compiler/ssaopt
 import option
 import slices
-import strings
 
 let rax = objfmt.X64Rax
 let rcx = objfmt.X64Rcx
@@ -512,6 +510,8 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Arith as x:
 		if slotKind(*c, x.Dst) == nativeobj.KString && x.Kind == nativeobj.AAdd {
 			emitConcat(a, o, *c, x)
+		} else if nativeobj.KindIsFloat(slotKind(*c, x.Dst)) {
+			try emitFloatArith(a, *c, x)
 		} else {
 			try emitArith(a, *c, x)
 		}
@@ -590,6 +590,8 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				loadWord(a, c.fr, x.Src, w, rax)
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
+		} else if nativeobj.KindIsFloat(dk) || nativeobj.KindIsFloat(sk) {
+			emitFloatConvert(a, *c, x, dk, sk)
 		} else if sk == nativeobj.KString && dk == nativeobj.KUintptr {
 			// A string's bytes' address (a constant's is its NUL-ended
 			// rodata literal): a scope span's const char *.
@@ -721,7 +723,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.JumpIf as x:
 		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
 	case nativeobj.Call as x:
-		try emitCall(a, o, *c, x)
+		if !emitFloatPrimitive(a, *c, x) {
+			try emitCall(a, o, *c, x)
+		}
 	case nativeobj.Return as x:
 		for s in c.pinned {
 			try dropSlot(a, o, c.p, c.f, c.fr, s)
@@ -800,6 +804,10 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) f
 		objfmt.Jcc(a, condCode(x.Cond, false), to)
 		return
 	}
+	if nativeobj.KindIsFloat(k) {
+		emitFloatJumpIf(a, c, x, to)
+		return
+	}
 	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
 	if nativeplan.IntWidth(k) == 0 && !ptrEq {
 		return nativeplan.Refuse("lower", "JumpIf on "+nativeplan.KindName(k), "only integer, bool and pointer-equality comparisons are lowered")
@@ -846,6 +854,9 @@ func emitStrCmp(a mut objfmt.Amd64Asm, c fnCtx, sa int, sb int) {
 	objfmt.BindLabel(a, decide)
 }
 
+// rcBelowOrEqual is x86's BE condition (JBE): unsigned at most.
+let rcBelowOrEqual = uint8(0x6)
+
 // emitConcat sets x.Dst to x.A's bytes then x.B's in a new block (an
 // empty result is the zero string): the operands are read before Dst is
 // written.
@@ -859,6 +870,15 @@ func emitConcat(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj
 	objfmt.AddRR(a, rax, rcx)
 	objfmt.CmpImm32(a, rax, 0)
 	objfmt.Je(a, empty)
+	// A block's payload size is 32 bits (ErgoRCHeader.payload_size); std's
+	// blocks stop at 2^31-1 bytes (std_buffer), and so does this: a longer
+	// result is the out-of-memory defect, never a size cut short.
+	let fits = objfmt.NewLabel(a)
+	objfmt.MovImm64(a, rdx, uint64(0x7FFFFFFF))
+	objfmt.CmpRR(a, rax, rdx)
+	objfmt.Jcc(a, rcBelowOrEqual, fits)
+	objfmt.CallSym(a, c.oom)
+	objfmt.BindLabel(a, fits)
 	objfmt.MovRR(a, rdi, rax)
 	objfmt.MovImm64(a, rsi, uint64(0))
 	objfmt.MovImm64(a, rdx, uint64(0))
@@ -1268,7 +1288,10 @@ func LinkDev(prog []byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 // LinkProgram links a program's package objects progs (BuildProgram's
 // output) with compiler/nativert's objects rt as LinkDev does. Its start
 // calls nativert's ergo_rt_init before main: the runtime's thread block
-// (compiler/nativeabi/thread.ergo) is set before any code reads it.
+// (compiler/nativeabi/thread.ergo) is set before any code reads it. rt may
+// hold the scheduler's objects (nativert.FreeScheduler) for every
+// program: the link keeps only the objects the program reaches, so one
+// that starts no task carries no scheduler.
 func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered {
 	let start = objfmt.WriteELF64(objfmt.RuntimeStartX64("main", "ergo_rt_init")) catch {
 	case objfmt.ObjError as e:
@@ -1280,24 +1303,9 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
-		for sym in schedulerSyms() {
-			if n.Op == "symbol" && strings.HasSuffix(n.Reason, "undefined symbol "+sym) {
-				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)), and compiler/nativert has no freestanding scheduler the in-process link can take yet (NB-5A)")
-			}
-		}
 		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
-}
-
-// schedulerSyms are the symbols of a program that runs on the scheduler:
-// the scope ABI's (nativeabi.ScopeCalls) and the scheduler's entry.
-func schedulerSyms() []string {
-	let mut out = []string{SchedRunSym}
-	for sc in nativeabi.ScopeCalls() {
-		out = out.Append(sc.Symbol)
-	}
-	out
 }
 
 // BuildProgram checks and lowers every package of a program and writes

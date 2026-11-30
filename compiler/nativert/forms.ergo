@@ -44,6 +44,20 @@ func ScopeForms() []ScopeForm {
 	}
 }
 
+// ConvertForms are runtime/v1's float to integer conversions (numbers.go
+// FloatToInt and the rest, Ergo's saturating int(f)), which the native
+// route lowers as a nativeobj Convert: Form "convert:" and the integer
+// type's spelling.
+func ConvertForms() []ScopeForm {
+	let mut out = []ScopeForm{}
+	let names = []string{"Int", "Int8", "Int16", "Int32", "Int64", "Uint", "Uint8", "Uint16", "Uint32", "Uint64", "Uintptr"}
+	let types = []string{"int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr"}
+	for i, t in names {
+		out = out.Append(ScopeForm{Key: ScopeV1 + ".FloatTo" + t, Form: "convert:" + types[i]})
+	}
+	out
+}
+
 // ScopeType is a runtime/v1 type the forms take or give, as the native
 // route lays it out: a record of Words words (the frame's ErgoScope, 64
 // bytes), opaque (Words 0: only pointers to it are held), each instance

@@ -610,6 +610,30 @@
       "to": "\t\t\t\t\twork = work\n",
       "rule": "Reachability is a fixpoint: an object a pulled object references is pulled too.",
       "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
+    },
+    {
+      "name": "objfmt-amd64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "FloatArith",
+      "from": "op == FloatDiv { 0x5E }",
+      "to": "op == FloatDiv { 0x59 }",
+      "rule": "A float division is DIVSD/DIVSS (0F 5E), GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-arm64-float-div-as-mul",
+      "origin": "objfmt floats",
+      "file": "compiler/objfmt/arm64emit.ergo",
+      "decl": "FloatArith",
+      "from": "op == FloatDiv { 0x1800 }",
+      "to": "op == FloatDiv { 0x0800 }",
+      "rule": "A float division is FDIV, GNU as's bytes (Arm64FloatFormsEncode). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/objfmt:law:Arm64FloatFormsEncode"
+      ]
     }
   ]
 }

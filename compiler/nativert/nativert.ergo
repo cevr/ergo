@@ -90,7 +90,7 @@ func Actors() []Source {
 // and tasks (scope.c; compiler/nativeabi/scope.ergo) and the actors over
 // them (actor.c, and sup.c its supervisors; compiler/nativeabi/actor.ergo).
 // These are the hosted build's (libc and pthreads, under ASan and TSan in
-// the Makefile), compiled with HostedFlags beside Freestanding's files
+// the Makefile), compiled with its CFLAGS beside Freestanding's files
 // (ergo_thread.c, the hosted threads and thread block) and Headers;
 // FreeScheduler is the same code with no libc.
 func Scheduler() []Source {
@@ -140,13 +140,6 @@ func FreeScheduler() []Source {
 // because its canary would read %fs:0x28, inside that block.
 func FreestandingFlags() []string {
 	[]string{"-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O2", "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-fno-common", "-DERGO_FREESTANDING"}
-}
-
-// HostedFlags are the C compiler flags of a hosted runtime object (the
-// Makefile's CFLAGS, with pthreads): the scheduler's, which only the
-// agreement harness links, with libc, until a freestanding one exists.
-func HostedFlags() []string {
-	[]string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-pthread"}
 }
 
 // Extern is one extern the runtime implements: the function an IR body
