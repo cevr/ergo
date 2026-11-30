@@ -512,7 +512,7 @@
       "origin": "nativelower scopes",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "LinkProgram",
-      "from": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) {",
+      "from": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \"+sym) {",
       "to": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) && false {",
       "rule": "A program that runs on the scheduler is refused by the in-process link as 'scheduler', naming the missing freestanding scheduler (NB-5A), which the harness links hosted; without it each of the 16 scope programs is refused as an undefined symbol. Killed by hand (2026-11-30).",
       "killers": [
