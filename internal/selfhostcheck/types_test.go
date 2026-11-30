@@ -363,6 +363,16 @@ func visible(pkg *check.Package, f func(qual, name string, tn *check.TypeName)) 
 		}
 		s = next
 	}
+	// A name an alias directive declares is the prelude's (decl.go
+	// aliasDirective: time's Scheduler is Scheduler). It shadows the
+	// prelude's entry above, and the Ergo store declares no such name, so
+	// the table lists it as the prelude's, as an importer's lists it: else
+	// time.Manual's claim "implements Scheduler" reads as no type.
+	for name, o := range own {
+		if tn, ok := o.(*check.TypeName); ok && tn.Pkg != nil && tn.Pkg != pkg && tn.Pkg.Path == "prelude" {
+			f("-", name, tn)
+		}
+	}
 	// The prelude's hashTable is in no scope, yet a Map with a provider is
 	// an instance of it (Map[K, V, H]; types.preludeQual).
 	if prelude != nil && pkg != prelude {
