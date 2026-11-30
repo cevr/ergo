@@ -101,3 +101,14 @@ func $f() $T0 {
 	let z $T0
 	z
 }
+---
+type $A { ~int }
+type $B { ~string }
+type $C { ..$A, ..$B }
+---
+type $T0 {} implements Closer
+func Close(x $T0) {}
+func $k(m Map[$T0, int]) {}
+---
+type $S { $G() int }
+type $T { ..$S } implements $S

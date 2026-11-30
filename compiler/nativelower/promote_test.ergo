@@ -1,0 +1,47 @@
+import compiler/nativeobj
+import compiler/nativeplan
+
+// keepThrough writes parameter 0 into a local slot through the slot's
+// address (StorePtr, as compiler/native's move does for a value with
+// pointers), reads it back with a Load, and returns it and parameter 1.
+// Types: 0 int, 1 string, 2 *string.
+func keepThrough() nativeobj.Func {
+	nativeobj.Func{Name: "Keep", Params: []int{1, 1}, Results: []int{1}, Slots: []int{1, 1, 1, 2, 1}, Ops: []nativeobj.Op{nativeobj.AddrOf{Dst: 3, Of: 2}, nativeobj.StorePtr{Ptr: 3, Val: 0}, nativeobj.Load{Dst: 4, Ptr: 3}, nativeobj.Return{Vals: []int{4}}}, Lines: []int{1, 2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+}
+
+func keepPackage(f nativeobj.Func) nativeobj.Package {
+	let ty = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.BasicType(nativeobj.KString), nativeobj.PtrType(1)}
+	nativeobj.Package{..nativeobj.Tiny(1, 2, nativeobj.SampleDep()), Types: ty, Funcs: []nativeobj.Func{f}}
+}
+
+// rcCounts are the dups and drops PlanRC puts in f, or (-1, -1) if it
+// refuses f.
+func rcCounts(p nativeobj.Package, f nativeobj.Func) (int, int) {
+	let plan = nativeplan.PlanRC(p, f) catch {
+	case nativeplan.NotLowered:
+		return (-1, -1)
+	}
+	(plan.Dups, plan.Drops)
+}
+
+// PromotionKeepsTheCounts: a counted slot written through its address
+// (StorePtr) and read back through it (Load) is promoted, so no AddrOf
+// is left and the allocator may keep it in registers; and the promoted
+// function's dups and drops are the original's, so the value is counted
+// as before.
+test PromotionKeepsTheCounts {
+	let f = keepThrough()
+	let p = keepPackage(f)
+	let g = promoteFunc(p, f)
+	let mut addr = false
+	for op in g.Ops {
+		match op {
+		case nativeobj.AddrOf:
+			addr = true
+		case _:
+		}
+	}
+	assert !addr
+	assert rcCounts(p, f) != (-1, -1)
+	assert rcCounts(p, g) == rcCounts(p, f)
+}

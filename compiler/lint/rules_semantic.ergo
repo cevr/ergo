@@ -1711,7 +1711,7 @@ func CheckWithAtEntry(inp Input, g ProgramGraph, sev uint8, opts FunctionOptions
 		}
 		for fIdx, f in u.Files {
 			let fi = g.FileIndexes[uIdx][fIdx]
-			if f.Parsed.Failed || fi.TestFile || IsEntryFile(f.Rel) {
+			if f.Parsed.Failed || fi.TestFile || IsBinaryFile(f.Rel) {
 				continue
 			}
 			let t = f.Parsed.Tree

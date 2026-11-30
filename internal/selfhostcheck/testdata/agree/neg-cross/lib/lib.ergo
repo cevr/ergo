@@ -1,0 +1,13 @@
+// lib is the other package of the cross-package negatives: unexported
+// fields and operations, an unexported context, a union of plain records.
+type Q { Units int, inner int }
+type P { A int }
+type Ops { Run() int, inner() int }
+type U = X{} | Y{}
+type Act { Go() int }
+type Live {} implements Act
+func Go(l Live) int { 1 }
+let ctx = context { Act: Live }
+let Ctx = context { Act: Live }
+func helper() int { 1 }
+func NewQ() Q { Q{Units: 1, inner: 2} }
