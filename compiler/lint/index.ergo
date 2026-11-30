@@ -173,6 +173,22 @@ func IsEntryFile(rel string) bool {
 	mid.Len() > 0 && !strings.Contains(mid, "/")
 }
 
+// IsBinaryFile reports whether rel names a file of a binary's package, a
+// .ergo file directly in cmd/NAME (main.ergo and its siblings, not a
+// package below it), or a single-file input: where with-at-entry lets a
+// binary choose its implementations.
+func IsBinaryFile(rel string) bool {
+	if rel == "" {
+		return true
+	}
+	let clean = CleanSlashPath(rel)
+	if !strings.HasPrefix(clean, "cmd/") || !strings.HasSuffix(clean, ".ergo") {
+		return false
+	}
+	let parts = strings.Split(clean, "/")
+	parts.Len() == 3 && parts[1].Len() > 0 && parts[2].Len() > 5
+}
+
 func isGeneratedComment(txt string) bool {
 		strings.HasPrefix(txt, "// Code generated ") &&
 		strings.HasSuffix(txt, " DO NOT EDIT.") &&
@@ -361,8 +377,13 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 	if hasDerivedRefinementLaw(p, declNodes) {
 		return true
 	}
+	// A file of the test build's bindings: unexported contexts and the
+	// helpers they reach, as Go's _test.go files hold helpers: unexported
+	// immutable lets (by their value), unexported types with the functions
+	// declared on them, and unexported functions.
 	let mut contexts = []uint32{}
-	let mut letVals = Map[string, uint32]{}
+	let mut helpers = Map[string, []uint32]{}
+	let mut funcs = []uint32{}
 	for dn in declNodes {
 		let id = syntax.NodeAt(p.Tree, int(dn))
 		let k = syntax.KindOf(p.Tree, id)
@@ -392,16 +413,47 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 			}
 			match dense.Unpack(vs.Value) {
 			case option.Some{Value: val}:
-				letVals[name] = uint32(dense.Index(val))
+				addHelper(&helpers, name, uint32(dense.Index(val)))
 			case option.None:
 				return false
 			}
+			continue
+		}
+		if k == syntax.KTypeDecl {
+			let td = syntax.TypeDeclOf(p.Tree, id)
+			let name = NodeText(p, td.Name)
+			if dense.Unpack(td.Extern) != option.None || !isLowerStart(name) {
+				return false
+			}
+			addHelper(&helpers, name, dn)
+			continue
+		}
+		if k == syntax.KFuncDecl {
+			if dense.Unpack(syntax.FuncDeclOf(p.Tree, id).Extern) != option.None {
+				return false
+			}
+			funcs = funcs.Append(dn)
 			continue
 		}
 		return false
 	}
 	if contexts.Len() == 0 {
 		return false
+	}
+	// A function belongs to the helper type it is declared on; else it is
+	// a helper of its own, which must be unexported.
+	for dn in funcs {
+		let fd = syntax.FuncDeclOf(p.Tree, syntax.NodeAt(p.Tree, int(dn)))
+		let owner = helperOwnerOf(p, fd)
+		if owner != "" && helpers.Get(owner) != option.None {
+			addHelper(&helpers, owner, dn)
+			continue
+		}
+		let name = NodeText(p, fd.Name)
+		if !isLowerStart(name) {
+			return false
+		}
+		addHelper(&helpers, name, dn)
 	}
 	let mut used = Map[string, bool]{}
 	for c in contexts {
@@ -414,10 +466,12 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 	for queue.Len() > 0 {
 		let k = queue[queue.Len()-1]
 		queue = queue[:queue.Len()-1]
-		match letVals.Get(k) {
-		case option.Some{Value: vn}:
+		match helpers.Get(k) {
+		case option.Some{Value: nodes}:
 			let mut nextUsed = Map[string, bool]{}
-			collectContextLets(p, vn, &nextUsed)
+			for vn in nodes {
+				collectContextLets(p, vn, &nextUsed)
+			}
 			for nk, _ in nextUsed {
 				match used.Get(nk) {
 				case option.Some:
@@ -429,7 +483,7 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 		case option.None:
 		}
 	}
-	for name, _ in letVals {
+	for name, _ in helpers {
 		match used.Get(name) {
 		case option.Some:
 		case option.None:
@@ -437,6 +491,45 @@ func checkLawTestFile(p syntax.Parsed, declNodes []uint32) bool {
 		}
 	}
 	true
+}
+
+func addHelper(helpers mut Map[string, []uint32], name string, node uint32) {
+	let prev = match (*helpers).Get(name) {
+	case option.Some{Value: ns}:
+		ns
+	case option.None:
+		[]uint32{}
+	}
+	(*helpers)[name] = prev.Append(node)
+}
+
+// helperOwnerOf is the type name a function is declared on: its
+// receiver's type, else its first parameter's, when that is a plain name.
+func helperOwnerOf(p syntax.Parsed, fd syntax.FuncDecl) string {
+	let t = p.Tree
+	let list = match dense.Unpack(fd.Recv) {
+	case option.Some{Value: r}:
+		r
+	case option.None:
+		syntax.FuncTypeOf(t, fd.Type).Params
+	}
+	let fl = syntax.FieldListOf(t, list)
+	if syntax.Len(fl.List) == 0 {
+		return ""
+	}
+	match dense.Unpack(syntax.FieldOf(t, syntax.Item(t, fl.List, 0)).Type) {
+	case option.Some{Value: ty}:
+		let mut x = ty
+		if syntax.KindOf(t, x) == syntax.KStarExpr {
+			x = syntax.StarExprOf(t, x).X
+		}
+		if syntax.KindOf(t, x) == syntax.KIdent {
+			return NodeText(p, x)
+		}
+		""
+	case option.None:
+		""
+	}
 }
 
 type walkItem {

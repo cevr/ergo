@@ -2,6 +2,7 @@ import compiler/check/bind
 import compiler/check/diag
 import compiler/check/load
 import compiler/check/lowerfacts
+import compiler/check/task
 import compiler/check/types
 import compiler/contentmap
 import compiler/driver
@@ -138,37 +139,68 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 			}
 		}
 	}
+	// Each checked package types and diagnoses on its own task: it reads
+	// the loaded program and the resources, which no task writes, and
+	// its findings join in the packages' order.
+	let mut jobs = []int{}
+	let mut weights = []int{}
 	for i in 0..prog.Loaded.Len() {
 		let ui = prog.Units[i]
-		if ui < bootstrapCount || ui >= checkedEnd {
-			continue
+		if ui >= bootstrapCount && ui < checkedEnd {
+			jobs = jobs.Append(i)
+			weights = weights.Append(task.WeightOf(task.Package{Path: units[ui].Path, Files: units[ui].Files}))
 		}
-		let typed = load.TypeAt(prog, i)
-		if withFacts && typed.K.Files.Len() > 0 {
-			let dir = filepath.Dir(typed.K.Files[0].Name)
-			for l in lowerfacts.Lines(typed.S, typed.K, lowerfacts.Of(typed.S, typed.K, typed.T)) {
-				facts = facts.Append(dir + " " + l)
-			}
+	}
+	let typedOut = task.Ready(slices.Repeat([][]int{[]int{}}, jobs.Len()), weights, threads, task.Together, func(at int, _ []option.Option[typedPkg]) typedPkg {
+		typePkg(prog, jobs[at], units[prog.Units[jobs[at]]].Path, expanded, bootstrapCount, known, deps, withFacts)
+	})
+	for t in typedOut {
+		for l in t.facts {
+			facts = facts.Append(l)
 		}
-		let mut miss = []string{}
-		for imp in bind.Imports(typed.K.Files) {
-			if !isSome(known.Get(imp)) {
-				miss = miss.Append(imp)
-			}
-		}
-		let x = expanded[ui-bootstrapCount]
-		let mut lines = []syntax.Lines{}
-		for s in x.Srcs {
-			lines = lines.Append(syntax.LinesOf(s))
-		}
-		for g in Diags(typed, x, miss, deps) {
-			let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { units[ui].Path }
-			let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
-			findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
+		for f in t.findings {
+			findings = findings.Append(f)
 		}
 	}
 	let sorted = sortFindings(findings)
 	Report{Checked: sorted.Len() == 0, Packages: pkgNames, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: facts}
+}
+
+// typedPkg is one checked package typed: its facts' lines and its
+// findings.
+type typedPkg { facts []string, findings []Finding }
+
+// typePkg types the program's i-th loaded package (load.TypeAt) and
+// diagnoses it by every pass (Diags), with its facts for the lowering
+// when withFacts; path names a finding past its files.
+func typePkg(prog load.Program, i int, path string, expanded []contentmap.Expanded, bootstrapCount int, known Map[string, bool], deps Map[string, Map[string, bool]], withFacts bool) typedPkg {
+	let ui = prog.Units[i]
+	let typed = load.TypeAt(prog, i)
+	let mut facts = []string{}
+	if withFacts && typed.K.Files.Len() > 0 {
+		let dir = filepath.Dir(typed.K.Files[0].Name)
+		for l in lowerfacts.Lines(typed.S, typed.K, lowerfacts.Of(typed.S, typed.K, typed.T)) {
+			facts = facts.Append(dir + " " + l)
+		}
+	}
+	let mut miss = []string{}
+	for imp in bind.Imports(typed.K.Files) {
+		if !isSome(known.Get(imp)) {
+			miss = miss.Append(imp)
+		}
+	}
+	let x = expanded[ui-bootstrapCount]
+	let mut lines = []syntax.Lines{}
+	for s in x.Srcs {
+		lines = lines.Append(syntax.LinesOf(s))
+	}
+	let mut findings = []Finding{}
+	for g in Diags(typed, x, miss, deps) {
+		let disp = if g.File < typed.K.Files.Len() { typed.K.Files[g.File].Name } else { path }
+		let pos = if g.File < lines.Len() { syntax.PositionOf(lines[g.File], g.Offset) } else { syntax.Position{Line: 1, Column: 1} }
+		findings = findings.Append(Finding{Code: g.Code, File: disp, Line: pos.Line, Column: pos.Column, Length: g.Length, Message: g.Message})
+	}
+	typedPkg{facts: facts, findings: findings}
 }
 
 func isSome[T](o option.Option[T]) bool {

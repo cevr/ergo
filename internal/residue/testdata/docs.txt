@@ -132,6 +132,7 @@ docs/specs/atlas/prior-art.md	-	atlas prior-art synthesis covering T3 Code, Open
 docs/specs/atlas/questions.md	-	atlas closed decisions (N1 = atlas), K1 KERNEL-ENGINE-PROBE rules, and working defaults
 docs/specs/atlas/spec.md	-	atlas multi-machine harness specification (Meta and Direct paths, pool, kernel, TUI, restart durability)
 docs/specs/atlas/t3-decisions.md	-	source decisions read from pingdotgg/t3code for external harness adapters
+docs/specs/atlas/ui.md	-	the operator UI pi-autoresearch has that atlas keeps for experiment units, and what it leaves out
 docs/specs/atlas/units.md	-	ordered atlas build units starting with KERNEL-ENGINE-PROBE
 docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)

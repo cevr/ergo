@@ -38,6 +38,16 @@ func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 				}
 				let at = syntax.NodePos(p, id)
 				let me = shadowLocal{name: name, at: at, end: syntax.NodeEnd(p, id), from: if l.from > 0 { l.from } else { at }, row: id, scope: l.scope, top: l.top, param: l.param}
+				if innerCapBinder(p, l, name) {
+					// The function's written capability row binds its
+					// names in its frame (rows.go bindRequirements): an
+					// inner binder of one shadows it (bindings.go
+					// shadowed, capBinding). One in the frame itself is
+					// the typer's S104.
+					out = out.Append(Diag{File: f, Offset: at, Length: me.end - at, Code: CodeType, Message: "\(name) is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)"})
+					byName[name] = prior.Append(me)
+					continue
+				}
 				for o in prior {
 					if o.top == me.top && o.scope != me.scope && o.from <= at && o.at < at && syntax.NodePos(p, o.scope) <= at && at < syntax.NodeEnd(p, o.scope) {
 						let what = if o.param { "a parameter" } else { "a local" }
@@ -106,5 +116,45 @@ func shadowScope(p syntax.Parsed, ps bind.Parents, f int, n dense.ID[store.PNode
 			}
 			return option.Some{Value: shadowAt{from: from, scope: scope, top: top, param: param}}
 		}
+	}
+}
+
+// innerCapBinder is whether a local binder named name, at l, is inside a
+// scope nested in its function declaration's frame (not one of its
+// parameters, nor a let of its body's own block) and the declaration's
+// needs clause writes name.
+func innerCapBinder(p syntax.Parsed, l shadowAt, name string) bool {
+	let t = p.Tree
+	if name == "_" || syntax.KindOf(t, l.top) != syntax.KFuncDecl || l.scope == l.top {
+		return false
+	}
+	let fd = syntax.FuncDeclOf(t, l.top)
+	match dense.Unpack(fd.Body) {
+	case option.Some{Value: b}:
+		if l.scope == b {
+			return false
+		}
+	case option.None:
+	}
+	if syntax.KindOf(t, fd.Type) != syntax.KFuncType {
+		return false
+	}
+	match dense.Unpack(syntax.FuncTypeOf(t, fd.Type).Needs) {
+	case option.Some{Value: nc}:
+		if syntax.KindOf(t, nc) != syntax.KNeedsClause {
+			return false
+		}
+		let names = syntax.NeedsClauseOf(t, nc).Names
+		for i in 0..syntax.Len(names) {
+			let n = syntax.Item(t, names, i)
+			let nk = syntax.KindOf(t, n)
+			let bare = if nk == syntax.KIdent { textAt(p, n) } else if nk == syntax.KSelectorExpr { textAt(p, syntax.SelectorExprOf(t, n).Sel) } else { "" }
+			if bare == name {
+				return true
+			}
+		}
+		false
+	case option.None:
+		false
 	}
 }
