@@ -20,6 +20,19 @@
       "to": "if false && manyTargets.Get(x.Dst).IsSome() && IsRC(p, f.Slots[x.Of]) {",
       "rule": "PlanRC refuses a pointer set to the addresses of two reference-counted slots rather than follow the last one (the same last-target rule FrameSlots had). Killed by hand (2026-11-30).",
       "killers": ["compiler/nativeplan:law:PlanRCRefusesAPointerOfTwoSlots"]
+    },
+    {
+      "name": "nativeplan-call-refuses-plain-address",
+      "origin": "nativeplan form 3",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "rcOpFor",
+      "from": "\t\t\t\tif IsRC(p, f.Slots[t.Value]) {\n\t\t\t\t\treturn Refuse(\"rc\", \"Call\"",
+      "to": "\t\t\t\tif t.Value >= 0 {\n\t\t\t\t\treturn Refuse(\"rc\", \"Call\"",
+      "rule": "A call given the address of a slot that holds no reference (a failing function's flat result, lookupFlat(xs, k, &res)) is planned; only the address of a reference-counted slot is refused. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:PlanRCPlansAnAddressOfAPlainSlot",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
