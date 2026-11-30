@@ -201,8 +201,15 @@ func sameAsScan(tab *facts.Table, want map[any][]ref) string {
 				missing = append(missing, fmt.Sprintf("%d:%d %v", p.file, p.off, k))
 			}
 		}
+		var extra []string
+		for _, s := range tab.Sites {
+			if _, ok := keyAt[pos{s.File, s.Off}]; !ok {
+				extra = append(extra, fmt.Sprintf("%d:%d %s %q", s.File, s.Off, s.Kind, tab.Symbols[s.Sym].Handle))
+			}
+		}
 		slices.Sort(missing)
-		return fmt.Sprintf("the scan resolves %d names, the table has %d sites; not in the table: %v", n, len(tab.Sites), missing)
+		slices.Sort(extra)
+		return fmt.Sprintf("the scan resolves %d names, the table has %d sites; not in the table: %v; not in the scan: %v", n, len(tab.Sites), missing, extra)
 	}
 	for id := range tab.Symbols {
 		rows := tab.Refs(uint32(id))
@@ -489,6 +496,10 @@ func scan(pkg *check.Package, files []facts.File) map[any][]ref {
 						if k, ok := objKey(info, o, id, parent); ok {
 							add(k, id, kindOf(info, parent, id, o))
 						}
+					} else if r, ok := pn.Pkg.ReExports()[id.Name]; ok {
+						// A builtin the package re-exports under its own
+						// name (codec's Encode, the builtin encode).
+						add("reexport:"+pn.Pkg.Path+"."+id.Name, id, kindOf(info, parent, id, r))
 					}
 					continue
 				}
