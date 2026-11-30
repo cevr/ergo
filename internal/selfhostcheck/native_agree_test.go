@@ -624,17 +624,27 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share", "tuple"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
 // C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
 // rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
-// which compiler/nativelower lowers as the instruction.
+// which compiler/nativelower lowers as the instruction, and the tuple
+// kind's rows of several results.
 const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
 	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
 	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
-	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n"
+	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n" +
+	// The tuple kind's: results in rax:rdx and through memory.
+	"ergo.local/prototype/runtime/v1.BitsMul64\tc\tergo_std_mul64\tuint64,uint64\tuint64,uint64\n" +
+	"ergo.local/prototype/runtime/v1.BitsDiv64\tc\tergo_std_div64\tuint64,uint64,uint64\tuint64,uint64\n" +
+	"ergo.local/prototype/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostStat\tc\tergo_fs_stat\tstring\tint,int,int,int,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostLstat\tc\tergo_fs_lstat\tstring\tint,int,int,int,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostReadDir\tc\tergo_fs_read_dir\tstring\t[]string,int\n" +
+	"ergo.local/prototype/runtime/v1.FSHostConfine\tc\tergo_fs_confine\tstring,string\tstring,bool\n" +
+	"ergo.local/prototype/runtime/v1.FSHostConfineLast\tc\tergo_fs_confine_last\tstring,string\tstring,bool\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -776,7 +786,7 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
-	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share"):
+	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share" || e.Kind == "tuple"):
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
