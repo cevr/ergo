@@ -7,10 +7,10 @@ FREE_FLAGS = -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FRE
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c
+SRCS = ergo_sys.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c
+FREE_SRCS = ergo_sys.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
 STD_SRCS = ergo_std.c
@@ -43,17 +43,17 @@ test: test-hosted test-freestanding test-sched test-sched-asan test-sched-tsan t
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
 	./ergo_rt_test_bin --layout
-	rm -f ergo_rt_test_bin
+	rm -f ergo_rt_test_bin ergo_profile_test.*
 
 test-freestanding: $(FREE_SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(FREE_FLAGS) $(FREE_LDFLAGS) $(FREE_SRCS) ergo_rt_test.c -o ergo_rt_test_free_bin
 	./ergo_rt_test_free_bin --layout
-	rm -f ergo_rt_test_free_bin
+	rm -f ergo_rt_test_free_bin ergo_profile_test.*
 
 test-asan: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(ASAN_FLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_asan_bin
 	./ergo_rt_test_asan_bin --layout
-	rm -f ergo_rt_test_asan_bin
+	rm -f ergo_rt_test_asan_bin ergo_profile_test.*
 
 test-sched: $(SCHED_SRCS) sched_test.c $(SCHED_HDRS)
 	$(CC) $(CFLAGS) -pthread $(SCHED_SRCS) sched_test.c -o sched_test_bin

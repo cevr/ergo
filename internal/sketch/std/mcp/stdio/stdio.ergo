@@ -23,6 +23,7 @@ func New() Transport needs os.Ambient { Transport{input: io.NewStdin(), out: io.
 func NewFrom(input io.Stdin, out io.Stdout) Transport { Transport{input: input, out: out} }
 
 // Messages is the lines of standard input, until it ends.
+// seq-exempt: it is mcp.Transport's Messages, whose member law Transport.MessagesStops states its stop (under overText)
 func Messages(t Transport) core.Seq[string] { t.input.Lines() }
 
 // Send writes message and a line feed to standard output.

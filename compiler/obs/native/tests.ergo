@@ -1,0 +1,9 @@
+// The Recorder's laws on this host: builds under the case's folder.
+import compiler/obs
+import exec
+import fs
+import fstest
+import os
+import profile
+
+let onHost = context needs fstest.TestAmbient { obs.Recorder: New("store", fs.NewTestHost(), os.NewTestHost(), exec.NewTestHost(), profile.NewTestHost()) }

@@ -438,6 +438,17 @@ func (l *lowerer) flatUnionSet() map[*check.TypeName]*flatUnion {
 			}
 		}
 	}
+	// A union is decided after the unions its variants hold: a held union
+	// that leaves the set is a 16-byte interface in its holder's layout, so
+	// a holder decided first would be judged at the held one's flat size
+	// and leave for good. Deciding inner first makes the set the same in
+	// any package order (a std package and its copy, which is the
+	// program's own and comes first; TestStdCopyAgrees lsp).
+	depth := map[*check.TypeName]int{}
+	for _, tn := range cands {
+		l.unionNest(tn, depth, map[*check.TypeName]bool{})
+	}
+	slices.SortStableFunc(cands, func(a, b *check.TypeName) int { return depth[a] - depth[b] })
 	// Steps 3 and 4, until no union changes.
 	for changed := true; changed; {
 		changed = false
@@ -491,6 +502,62 @@ func (l *lowerer) flatUnionSet() map[*check.TypeName]*flatUnion {
 		l.niche = l.nicheAdmitted(opt.Obj)
 	}
 	return l.flatSet
+}
+
+// unionNest is how deep tn holds the candidate unions of l.flatSet: 0
+// for a union that holds none, else one more than the deepest it holds,
+// through its variants' fields, records, tuples and arrays. A cycle counts
+// no deeper (the loop below breaks it).
+func (l *lowerer) unionNest(tn *check.TypeName, depth map[*check.TypeName]int, path map[*check.TypeName]bool) int {
+	if d, ok := depth[tn]; ok {
+		return d
+	}
+	if path[tn] {
+		return 0
+	}
+	path[tn] = true
+	defer delete(path, tn)
+	d := 0
+	var walk func(t check.Type, seen map[check.Type]bool)
+	walk = func(t check.Type, seen map[check.Type]bool) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch u := t.(type) {
+		case *check.Tuple:
+			for _, e := range u.Types {
+				walk(e, seen)
+			}
+		case *check.Array:
+			walk(u.Elem, seen)
+		case *check.Named:
+			obj := u.Obj
+			if u.Orig != nil {
+				obj = u.Orig.Obj
+			}
+			if obj != tn && l.flatSet[obj] != nil {
+				d = max(d, l.unionNest(obj, depth, path)+1)
+				return
+			}
+			if st, ok := u.Underlying().(*check.Struct); ok {
+				for _, f := range st.Fields {
+					walk(f.Type, seen)
+				}
+			}
+		}
+	}
+	for _, v := range l.flatSet[tn].variants {
+		if st, ok := v.Underlying().(*check.Struct); ok {
+			for _, f := range st.Fields {
+				walk(f.Type, map[check.Type]bool{})
+			}
+		}
+	}
+	if len(path) == 1 { // a nested answer may be cut by a cycle
+		depth[tn] = d
+	}
+	return d
 }
 
 // unionPkgs are the packages whose unions, machines and records the rule

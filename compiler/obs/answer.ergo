@@ -8,7 +8,27 @@ import strings
 type Answer { Id string, Kind string, Rows []Row, Warnings []string, Next []string }
 
 // Row is one row of a view.
-type Row = CounterRow | SettingRow | StoreRow | ObjectRow
+type Row = CounterRow | SettingRow | StoreRow | ObjectRow | RunRow | HotspotRow | RegionRow | FileRow
+
+// RunRow is a recorded run: the executable, the route that built it, its
+// exit status, the counter tree's counts and the samples taken.
+type RunRow { Exe string, Route string, Status int, Instructions uint64, CacheMisses uint64, Samples int }
+
+// HotspotRow is one function of a recording's hotspots: its definition id
+// ("(unresolved)" for the samples no symbol held), its symbol, its
+// position, the instructions sampled in it (Self) and under it (Total),
+// its samples, and Self in thousandths of the sampled instructions. In a
+// diff, Base and BasePermille are its Self in the base recording.
+type HotspotRow { Function string, Symbol string, Position string, Self uint64, Total uint64, Samples int, Permille int, Base uint64, BasePermille int }
+
+// RegionRow is one region a program measured (std profile.Region): its
+// name, depth, parent's index and counts; in a diff, BaseInstructions
+// is the base recording's region of its name and depth.
+type RegionRow { Name string, Depth int, Parent int, Instructions uint64, CacheMisses uint64, BaseInstructions uint64 }
+
+// FileRow is a file an export wrote into the store: its path, its format
+// and its bytes.
+type FileRow { Path string, Format string, Bytes int }
 
 // CounterRow is a hardware or software counter of this host: whether the
 // recorder can open it for this user, by which source the host says so,
@@ -49,7 +69,7 @@ type Stopped { Id string }
 
 // Refusal is why a view or a verdict did not answer, which every view and
 // verdict matches: each carries its reason and its fix, never a number.
-type Refusal = NoCounter | Multiplexed | ClockUnsynced | PtraceDenied | NotOnThisOs | NoDebugFile | ReplayDiverged | ReplayForeignThread | Lossy | DifferentInputs | DifferentToolchain | NotEquivalent | NotRecorded | Ambiguous | NoObject | StoreFailed
+type Refusal = NoCounter | Multiplexed | ClockUnsynced | PtraceDenied | NotOnThisOs | NoDebugFile | ReplayDiverged | ReplayForeignThread | Lossy | DifferentInputs | DifferentToolchain | NotEquivalent | NotRecorded | NotLowered | Ambiguous | NoObject | StoreFailed
 
 // NoCounter is a counter the kernel would not open.
 type NoCounter { Event string, Reason string, Fix string }
@@ -94,6 +114,10 @@ type NotEquivalent { Reason string, Fix string }
 // the unit it needs.
 type NotRecorded { View string, Needs string, Reason string, Fix string }
 
+// NotLowered is a program the native route does not build yet: the
+// path, the stage and kind it stopped at, and the fix.
+type NotLowered { Path string, Reason string, Fix string }
+
 // Ambiguous is a store id prefix that starts more than one object's id:
 // every candidate.
 type Ambiguous { Prefix string, Candidates []string, Reason string, Fix string }
@@ -129,5 +153,20 @@ func rowText(r Row) string {
 	case ObjectRow as o:
 		let torn = if o.Torn == "" { "" } else { ", torn: " + o.Torn }
 		"object " + o.Id + " " + o.Kind + " \(o.Segments) segments \(o.Rows) rows" + torn + " header " + o.Header
+	case RunRow as run:
+		"run " + run.Exe + " (" + run.Route + ") status \(run.Status), \(run.Instructions) instructions, \(run.CacheMisses) cache misses, \(run.Samples) samples"
+	case HotspotRow as h:
+		let at = if h.Position == "" { "" } else { " " + h.Position }
+		let base = if h.Base == uint64(0) && h.BasePermille == 0 { "" } else { " (base \(h.Base), \(tenths(h.BasePermille))%)" }
+		"hotspot " + h.Function + at + " self \(h.Self) (\(tenths(h.Permille))%) total \(h.Total), \(h.Samples) samples" + base
+	case RegionRow as reg:
+		let base = if reg.BaseInstructions == uint64(0) { "" } else { " (base \(reg.BaseInstructions))" }
+		"region " + strings.Repeat("  ", reg.Depth) + reg.Name + " \(reg.Instructions) instructions, \(reg.CacheMisses) cache misses" + base
+	case FileRow as f:
+		"file " + f.Path + " " + f.Format + " \(f.Bytes) bytes"
 	}
+}
+
+func tenths(permille int) string {
+	"\(permille / 10).\(permille % 10)"
 }
