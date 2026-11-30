@@ -361,7 +361,7 @@ type memAdvPaths {} implements AdventurePaths
 
 func OpenSession(_ memAdvPaths, start advState) advSession fails advOpenErr {
 	let _ = start
-	advSession{live: sync.NewRef(advLive{State: machines.Initial(Play{}), Ended: ""})}
+	advSession{live: sync.NewRef(advLive{State: machines.Initial(Play), Ended: ""})}
 }
 
 // AdventureModelTemporal proves game.Step agrees with the castle model across
@@ -369,7 +369,7 @@ func OpenSession(_ memAdvPaths, start advState) advSession fails advOpenErr {
 law AdventureModelTemporal() {
 	let cfg = gen.Config{Seed: uint64(1), Cases: 24, Shrinks: 0, MaxDraws: 512, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
-		let live = sync.NewRef(advLive{State: machines.Initial(Play{}), Ended: ""})
+		let live = sync.NewRef(advLive{State: machines.Initial(Play), Ended: ""})
 		let mut st = advStart
 		let mut trace = []temporal.Seen[advObs]{temporal.Seen[advObs]{State: observeAdv(live.Get()), At: time.Unix(0, 0)}}
 		for stepIdx in 1..15 {

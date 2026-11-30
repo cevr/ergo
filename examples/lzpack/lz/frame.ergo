@@ -78,7 +78,7 @@ type Framing machine[Frame, Part] {
 			sum += n
 		}
 		parts = parts.Append(EndMark)
-		let o = machines.Run(Framing{}, parts) catch {
+		let o = machines.Run(Framing, parts) catch {
 		case machines.Rejected:
 			return false
 		}
@@ -94,7 +94,7 @@ type Framing machine[Frame, Part] {
 	// frame with BlockTooLong.
 	law LongBlockIsRefused(extra int) {
 		let n = BlockMax + 1 + (extra%1000+1000)%1000
-		let o = machines.Run(Framing{}, []Part{Opened{Ok: true}, Block{Raw: n}}) catch {
+		let o = machines.Run(Framing, []Part{Opened{Ok: true}, Block{Raw: n}}) catch {
 		case machines.Rejected:
 			return false
 		}

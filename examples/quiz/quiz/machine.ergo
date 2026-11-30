@@ -68,7 +68,7 @@ func AsQuiz(s Settled) Quiz { s }
 
 // Begin is the first settled state of a quiz over set: the machine's
 // start function, so the set is the machine's input (V4), and a program
-// runs a set with machines.Run(machines.Start(Picker{}, set), signals).
+// runs a set with machines.Run(machines.Start(Picker, set), signals).
 // Its first state is settled too: a set whose first question cannot
 // narrow starts at a later one.
 func Begin(set Set) Quiz { AsQuiz(Settle(Calculating{Set: set, Next: 0, Answers: []Answer{}})) }

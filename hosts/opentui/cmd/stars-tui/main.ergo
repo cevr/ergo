@@ -84,7 +84,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		return
 	}
 	with context { time.Scheduler: time.NewLiveScheduler(), term.Terminal: term.NewHost() } {
-		let a = actor.StartMachine(machines.Start(window.App{}, window.Opening{Rows: rows, Height: o.rows}), 8, func(r catalog.Refused) {})
+		let a = actor.StartMachine(machines.Start(window.App, window.Opening{Rows: rows, Height: o.rows}), 8, func(r catalog.Refused) {})
 		tui.RunTerminal(a, window.View, options()) catch {
 		// ergo-lint-disable-next-line silent-catch -- the app stopped: the program ends as the example's own binary does
 		case actor.Stopped:
@@ -123,7 +123,7 @@ func headless(rows []catalog.Star, height int) fails os.Exit needs os.Ambient | 
 	with context { time.Scheduler: time.NewManual(0) } {
 		tui.Headless(Cols, Lines, func(s go.Ref[screen.Screen]) fails os.Exit needs time.Scheduler | go.Foreign {
 			let refused = sync.NewRef[[]catalog.Refused]([]catalog.Refused{})
-			let a = actor.StartMachine(machines.Start(window.App{}, window.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
+			let a = actor.StartMachine(machines.Start(window.App, window.Opening{Rows: rows, Height: height}), 8, func(r catalog.Refused) {
 				refused.Update(func(old []catalog.Refused) []catalog.Refused { old.Append(r) })
 			})
 			let mut d = tui.NewWith(s, a, window.View, 64, options()) catch {

@@ -92,7 +92,7 @@ func Live(w int, h int, period duration) game.Mode needs io.Stdin | io.Stdout | 
 	let reader = task.Go() {
 		read(keys)
 	}
-	let title = machines.Initial(machines.Start(game.Snake{}, game.Board{Width: w, Height: h}))
+	let title = machines.Initial(machines.Start(game.Snake, game.Board{Width: w, Height: h}))
 	let mut at = machines.Next(title, game.Step(title, game.Begin))
 	draw(at)
 	for {

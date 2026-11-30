@@ -40,7 +40,7 @@ func exploreOnce(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	let bank = synth.Bank{Seed: 1}
 	with context { time.Scheduler: clock, feed.Sensors: bank } {
-		let a = actor.StartMachine(machines.Start(screen.App{}, feed.NewBoard()), 8, func(_ []feed.Notice) {})
+		let a = actor.StartMachine(machines.Start(screen.App, feed.NewBoard()), 8, func(_ []feed.Notice) {})
 		let mut h = ui.NewTestHost(a, screen.View, clock, 4) catch {
 		case ui.BadPatch as bp:
 			a.Stop() catch {

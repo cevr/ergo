@@ -380,6 +380,13 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			}
 		}
 	}
+	if os.Getenv(silentMissVariable) != "" {
+		srcs := map[string]string{}
+		for _, c := range cases {
+			srcs[c.name] = c.src
+		}
+		writeSilentMisses(t, names, sites, srcs)
+	}
 	sites, stale := withoutSilentMisses(t, names, sites)
 	if len(stale) > 0 {
 		t.Errorf("%d lines of %s are no longer sites: the miss is fixed, so remove each line with its fix:\n%s", len(stale), silentMissPath, strings.Join(stale, "\n"))
@@ -447,7 +454,15 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	sort.Strings(added)
 	sort.Strings(fewer)
 	if filter != "" {
-		gone = nil // a filtered run draws only its own cases
+		// A filtered run draws only its own cases: a case of the ratchet
+		// is gone only when the filter names it.
+		kept := gone[:0]
+		for _, n := range gone {
+			if only(n) {
+				kept = append(kept, n)
+			}
+		}
+		gone = kept
 		if write {
 			t.Fatalf("%s writes the ratchet only from a whole run; unset %s", ratchetCommand, onlyVariable)
 		}
@@ -472,8 +487,9 @@ func TestCompilerCheckAgrees(t *testing.T) {
 
 // onlyVariable restricts a run of TestCompilerCheckAgrees to the cases
 // whose names start with one of its comma-separated prefixes ("neg " for
-// the negative-family draws); a filtered run checks no program, drops no
-// case and writes no ratchet.
+// the negative-family draws); a filtered run checks no program and writes
+// no ratchet, and fails on a case of the ratchet it names that is no
+// longer drawn.
 const onlyVariable = "ERGO_AGREE_ONLY"
 
 // silentMissPath lists the sites where the Ergo-written checker accepts

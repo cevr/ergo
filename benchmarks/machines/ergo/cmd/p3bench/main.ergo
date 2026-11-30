@@ -60,7 +60,7 @@ func flips() []charts.Flip {
 }
 
 func foldS1(n int, sig []charts.Press) int fails os.Exit {
-	let m = charts.S1{}
+	let m = charts.S1
 	let mut s = machines.Initial(m)
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
@@ -78,7 +78,7 @@ func foldS1(n int, sig []charts.Press) int fails os.Exit {
 }
 
 func foldS2(n int, sig []charts.Inc) int fails os.Exit {
-	let m = charts.S2{}
+	let m = charts.S2
 	let mut s = machines.Initial(m)
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
@@ -96,7 +96,7 @@ func foldS2(n int, sig []charts.Inc) int fails os.Exit {
 }
 
 func foldS3(n int, sig []charts.Jump) int fails os.Exit {
-	let m = charts.S3{}
+	let m = charts.S3
 	let mut s = machines.Initial(m)
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
@@ -114,7 +114,7 @@ func foldS3(n int, sig []charts.Jump) int fails os.Exit {
 }
 
 func foldS4(n int, sig []charts.Flip) int fails os.Exit {
-	let m = charts.S4{}
+	let m = charts.S4
 	let mut s = machines.Initial(m)
 	for _ in 0..n/Chunk {
 		let r = machines.From(m, s, sig) catch {
@@ -132,7 +132,7 @@ func foldS4(n int, sig []charts.Flip) int fails os.Exit {
 }
 
 func stepS1(n int, sig []charts.Press) int {
-	let mut s = machines.Initial(charts.S1{})
+	let mut s = machines.Initial(charts.S1)
 	for i in 0..n {
 		s = machines.Next(s, charts.Toggle(s, sig[i%Chunk]))
 	}
@@ -140,7 +140,7 @@ func stepS1(n int, sig []charts.Press) int {
 }
 
 func stepS2(n int, sig []charts.Inc) int {
-	let mut s = machines.Initial(charts.S2{})
+	let mut s = machines.Initial(charts.S2)
 	for i in 0..n {
 		s = machines.Next(s, charts.CountStep(s, sig[i%Chunk]))
 	}
@@ -148,7 +148,7 @@ func stepS2(n int, sig []charts.Inc) int {
 }
 
 func stepS3(n int, sig []charts.Jump) int {
-	let mut s = machines.Initial(charts.S3{})
+	let mut s = machines.Initial(charts.S3)
 	for i in 0..n {
 		s = machines.Next(s, charts.JumpStep(s, sig[i%Chunk]))
 	}
@@ -156,7 +156,7 @@ func stepS3(n int, sig []charts.Jump) int {
 }
 
 func stepS4(n int, sig []charts.Flip) int {
-	let mut s = machines.Initial(charts.S4{})
+	let mut s = machines.Initial(charts.S4)
 	for i in 0..n {
 		s = machines.Next(s, charts.FlipStep(s, sig[i%Chunk]))
 	}
@@ -165,7 +165,7 @@ func stepS4(n int, sig []charts.Flip) int {
 
 func timedS7(n int) int fails os.Exit needs time.Clock | Scheduler {
 	let end = duration(int64(n) * 1000000000)
-	let r = machines.RunTimed(charts.S7{}, []machines.Timed[charts.Due]{}, end) catch {
+	let r = machines.RunTimed(charts.S7, []machines.Timed[charts.Due]{}, end) catch {
 	case machines.Rejected:
 		return os.Exit{Code: 1, Message: "p3bench: s7 rejected a signal"}
 	}
@@ -178,7 +178,7 @@ func timedS7(n int) int fails os.Exit needs time.Clock | Scheduler {
 }
 
 func actorS1(n int) int fails os.Exit needs Scheduler {
-	let a = actor.StartMachine(charts.S1{}, 16, func(o int) {})
+	let a = actor.StartMachine(charts.S1, 16, func(o int) {})
 	for _ in 0..n {
 		let _ = a.Ask(charts.Press) catch {
 		case actor.Stopped:
@@ -191,7 +191,7 @@ func actorS1(n int) int fails os.Exit needs Scheduler {
 }
 
 func actorS7(n int, clock time.Manual) int needs Scheduler {
-	let a = actor.StartMachine(charts.S7{}, 16, func(o int) {})
+	let a = actor.StartMachine(charts.S7, 16, func(o int) {})
 	for _ in 0..n {
 		clock.Advance(1s)
 	}

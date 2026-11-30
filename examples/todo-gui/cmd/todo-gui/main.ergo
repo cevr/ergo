@@ -67,7 +67,7 @@ func run(args []string, input io.Stdin) fails os.Exit needs io.Stdout {
 	}
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 		let mut h = ui.NewTestHost(a, view.View, clock, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "todo-gui: \(b.Why)"}

@@ -17,7 +17,7 @@ type Recorded { Limits Limits, Signals []Signal }
 // Replay is the state a recorded run ends in: a fold of its signals with
 // the pure step. It runs no work, reads no clock and asks no model.
 func Replay(r Recorded) State {
-	let o = machines.Run(machines.Start(Agent{}, r.Limits), r.Signals) catch {
+	let o = machines.Run(machines.Start(Agent, r.Limits), r.Signals) catch {
 	case machines.Rejected:
 		// Step never rejects.
 		return Start(r.Limits)
@@ -34,7 +34,7 @@ type Session { Agent actor.Actor[State, Signal, machines.Decision[State, core.Ne
 // timer waits on the Scheduler.
 func Open(l Limits) Session needs Model | Tools | exec.Runner | time.Scheduler {
 	let j = memory.New[State, Signal]()
-	let a = journal.StartNew(machines.Start(Agent{}, l), j, 0, 16, func(n core.Never) {})
+	let a = journal.StartNew(machines.Start(Agent, l), j, 0, 16, func(n core.Never) {})
 	Session{Agent: a, Journal: j, Limits: l}
 }
 
@@ -55,7 +55,7 @@ func Resume(l Limits, j journal.Journal[State, Signal]) Session fails journal.Fa
 		}
 		kept = kept + 1
 	}
-	let a = try journal.Start(machines.Start(Agent{}, l), j, 0, 16, func(n core.Never) {})
+	let a = try journal.Start(machines.Start(Agent, l), j, 0, 16, func(n core.Never) {})
 	Session{Agent: a, Journal: j, Limits: l}
 }
 

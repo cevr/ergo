@@ -121,7 +121,7 @@ type Quoting machine[Quote, Mark] {
 			case Close, Backslash, Newline:
 			}
 		}
-		let o = machines.Run(Quoting{}, marks) catch {
+		let o = machines.Run(Quoting, marks) catch {
 		case machines.Rejected:
 			return false
 		}

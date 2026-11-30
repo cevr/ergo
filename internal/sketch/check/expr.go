@@ -154,9 +154,9 @@ func (c *checker) needValue(op *operand) {
 	case modeNoValue:
 		c.errorf(op.expr, CodeType, "this expression has no value")
 	case modeType:
-		// A record with no fields is written bare in value position, and
-		// a record with fields keeps its braces (spec D-B2).
-		if isZeroRecord(op.typ) {
+		// A record with no fields, or a machine, is written bare in value
+		// position, and a record with fields keeps its braces (spec D-B2).
+		if isBareValue(op.typ) {
 			op.mode = modeValue
 			return
 		}
@@ -744,6 +744,20 @@ func (c *checker) compositeLit(x *syntax.CompositeLit, hint Type) operand {
 		if len(x.Elts) > 0 {
 			c.errorf(x, CodeType, "a machine value has no fields")
 			c.orphanElements(x, mark, lt())
+			break
+		}
+		// One form per job, as for a record with no fields (spec D-B2): a
+		// machine's one value is its name alone.
+		name := c.localTypeText(t)
+		if x.Type != nil {
+			if n := exprText(x.Type); n != "this expression" {
+				name = n
+			}
+		}
+		before := len(c.diags)
+		c.errorf(x, CodeType, "a machine is written bare: %s (runtime.md, Machines and actors 8)", name)
+		if x.Type != nil {
+			c.replaceFix(before, x, c.cur.syntax.Src[x.Type.Pos():x.Type.End()])
 		}
 	default:
 		c.errorf(x, CodeType, "cannot write a composite literal of %s", t)
@@ -852,7 +866,7 @@ func (c *checker) literalType(x *syntax.CompositeLit, hint Type) Type {
 			c.silent++
 			op := c.expr(val, nil)
 			c.silent--
-			if op.mode == modeType && isZeroRecord(op.typ) {
+			if op.mode == modeType && isBareValue(op.typ) {
 				op.mode = modeValue // a bare record with no fields is a value (D-B2)
 			}
 			if op.invalid() || op.mode == modeType {
@@ -950,8 +964,17 @@ func (c *checker) structLit(x *syntax.CompositeLit, t Type, s *Struct, mark int)
 	}
 	if len(x.Elts) > 0 {
 		if _, keyed := x.Elts[0].(*syntax.KeyValueExpr); !keyed {
-			if len(x.Elts) != len(s.Fields) {
-				c.errorf(x, CodeType, "a positional literal of %s lists all %d fields, not %d (types.md, Structs 2)", t, len(s.Fields), len(x.Elts))
+			// A literal mirrors its pattern: only a record of one field
+			// omits the key (types.md, Structs 2; rows.md, Totality 1).
+			keys := len(s.Fields) > 1 && isRecordName(t)
+			if keys || len(x.Elts) != len(s.Fields) {
+				before := len(c.diags)
+				if keys {
+					c.errorf(x, CodeType, "a record literal names its fields, %s{F: v}; only a record of one field may omit the key (types.md, Structs 2)", t)
+					c.keysFix(before, x, s)
+				} else {
+					c.errorf(x, CodeType, "a positional literal of %s lists all %d fields, not %d (types.md, Structs 2)", t, len(s.Fields), len(x.Elts))
+				}
 				for i, e := range x.Elts {
 					if i < len(s.Fields) {
 						op := c.fieldValue(e, s.Fields[i].Type)

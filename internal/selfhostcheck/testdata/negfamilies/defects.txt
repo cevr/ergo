@@ -1,0 +1,21 @@
+let $v int = $g()
+func $g() int defects {
+	die "x"
+}
+---
+type $E {}
+func $g() int fails $E { 1 }
+func $f() int defects {
+	$g() catch {
+	case $E:
+		die "x"
+	}
+}
+---
+func main() {
+	die "x"
+}
+---
+func $f() int {
+	die "x"
+}

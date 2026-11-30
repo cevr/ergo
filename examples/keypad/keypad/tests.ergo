@@ -62,7 +62,7 @@ test CodeFormRun {
 	// which ends a run, so this run leaves out the two refused signals.
 	// machines.From keeps every Emit's output, in order.
 	let accepted = []Signal{keys[0], keys[2], keys[3], keys[4], keys[5], keys[6], keys[8]}
-	match try machines.From(Keypad{}, start, accepted) {
+	match try machines.From(Keypad, start, accepted) {
 	case machines.Finished[Pad, Output] as f:
 		let mut emitted = []string{}
 		for o in f.Emitted {

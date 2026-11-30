@@ -34,7 +34,7 @@ type Pace { Frame duration, Dt duration }
 // frame. It returns the game when the player quits or the frames run
 // out.
 func Play(w world.World, keys string, frames int, pace Pace) Game needs time.Scheduler | time.Clock | Screen {
-	let game = machines.Start(Sim{}, w)
+	let game = machines.Start(Sim, w)
 	let mut phase = machines.Initial(game)
 	let mut owed = 0s
 	let mut last = time.Clock.Now()

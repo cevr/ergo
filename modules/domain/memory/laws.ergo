@@ -118,7 +118,7 @@ type host = actor.Actor[domain.Ledger[Tally, Event], domain.Envelope[Command], m
 
 // open starts the host of "tally" over log: it recovers from the log.
 func open(store domain.Store[Tally, domain.Envelope[Command], Event]) option.Option[host] needs time.Scheduler {
-	let a = actor.StartDurable(Tallies{}, 4, func(r domain.Receipt) {}, store.Recover, store.Save) catch {
+	let a = actor.StartDurable(Tallies, 4, func(r domain.Receipt) {}, store.Recover, store.Save) catch {
 	case _:
 		return option.None
 	}
@@ -255,7 +255,7 @@ type Ticks machine[domain.Ledger[int, int], Tick] {
 // segment starts the host of store (it recovers from the log), steps
 // each of ticks, and stops it; false when a step or the stop failed.
 func segment(store domain.Store[int, Tick, int], ticks []int) bool needs time.Scheduler {
-	let a = actor.StartDurable(Ticks{}, 4, func(r domain.Receipt) {}, store.Recover, store.Save) catch {
+	let a = actor.StartDurable(Ticks, 4, func(r domain.Receipt) {}, store.Recover, store.Save) catch {
 	case _:
 		return false
 	}

@@ -448,7 +448,7 @@ func Decode(_ Signals, text string) Signal fails journal.Failed {
 
 func run(host fs.Host, path string) fails journal.Failed | journal.Diverged needs Console | Scheduler {
 	let j = try file.Open(host, path, States, Signals)
-	let a = try journal.Start(Counter{}, j, 2, 4, func(o int) {})
+	let a = try journal.Start(Counter, j, 2, 4, func(o int) {})
 	for e in []Signal{Go, Bump, Bump} {
 		a.Send(e) catch {
 		case _:

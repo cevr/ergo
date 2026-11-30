@@ -10,6 +10,6 @@ type Box {
 	Scheduler     string,
 }
 func main() needs Console {
-	let value = Box{"Console", "Println", "with", "timeout", "After", "duration", "LiveScheduler", "Scheduler"}
+	let value = Box{Console: "Console", Println: "Println", with2: "with", timeout: "timeout", After: "After", duration: "duration", LiveScheduler: "LiveScheduler", Scheduler: "Scheduler"}
 	Console.Println("\(value.Console) \(value.Println) \(value.with2) \(value.timeout) \(value.After) \(value.duration) \(value.LiveScheduler) \(value.Scheduler)")
 }
