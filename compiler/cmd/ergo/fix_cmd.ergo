@@ -359,7 +359,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		lint.NeedsProgram(conf),
 		lint.WorkspaceRulesOn(conf),
 		false,
-		Map[string, modcheck.Source]{},
+		Map[string, preRead]{},
 	) catch {
 	case driver.DiscoverError as de:
 		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}

@@ -231,8 +231,12 @@ func storedOf(run CheckRun, key string) option.Option[string] {
 }
 
 // sources reads paths once each and gives each its facts: from the store
-// under its content's key, else from one parse of it (kept for the run).
-func sources(run CheckRun, paths []string, workDir string, counts mut CheckCounts) []src fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+// under its content's key, else from one parse of it. The run keeps the
+// tree of a file it parsed when held names it (the type check reads it)
+// or the file is not formatted; another file's tree dies with its facts,
+// so the run never holds every tree at once (lint parses such a file
+// again, a package at a time, as `ergo lint` does).
+func sources(run CheckRun, paths []string, held Map[string, bool], workDir string, counts mut CheckCounts) []src fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let mut texts = []string{}
 	for p in paths {
 		texts = texts.Append(try fs.Files.ReadFile(p))
@@ -261,17 +265,22 @@ func sources(run CheckRun, paths []string, workDir string, counts mut CheckCount
 		miss = miss.Append(i)
 		out = out.Append(src{Path: p, Text: texts[i], Digest: digests[i], Facts: fileFacts{Imports: []string{}, Failed: false, Fail: noFinding(), Formatted: true}, Tree: option.None})
 	}
-	let parsed = tasks.Transform(miss, run.Workers, func(i int) (syntax.Parsed, fileFacts) {
+	let parsed = tasks.Transform(miss, run.Workers, func(i int) (option.Option[syntax.Parsed], fileFacts) {
 		let tree = syntax.Parse(texts[i])
-		(tree, factsOf(tree, texts[i], modcheck.DisplayPath(workDir, paths[i])))
+		let f = factsOf(tree, texts[i], modcheck.DisplayPath(workDir, paths[i]))
+		lawcache.Keep(run.Store, fileKey(run.Tool, digests[i]), encodeFacts(f))
+		if held.Get(paths[i]) != option.None || !f.Formatted {
+			(option.Some[syntax.Parsed]{Value: tree}, f)
+		} else {
+			(option.None, f)
+		}
 	})
 	(*counts).Parsed = (*counts).Parsed + miss.Len()
 	(*counts).Misses = (*counts).Misses + miss.Len()
 	for k, i in miss {
 		let (tree, f) = parsed[k]
-		out[i].Tree = option.Some[syntax.Parsed]{Value: tree}
+		out[i].Tree = tree
 		out[i].Facts = f
-		lawcache.Keep(run.Store, fileKey(run.Tool, digests[i]), encodeFacts(f))
 	}
 	out
 }
@@ -647,9 +656,9 @@ func lintFiles(run CheckRun, workDir string, environ []string, paths []string, c
 	}
 	(*counts).Misses = (*counts).Misses + 1
 	(*counts).Linted = (*counts).Linted + 1
-	let mut known = Map[string, modcheck.Source]{}
+	let mut known = Map[string, preRead]{}
 	for i in 0..(*srcs).Len() {
-		known[(*srcs)[i].Path] = modcheck.Source{Path: (*srcs)[i].Path, Text: (*srcs)[i].Text, Parsed: treeOf(srcs, i, counts)}
+		known[(*srcs)[i].Path] = preRead{Text: (*srcs)[i].Text, Tree: (*srcs)[i].Tree}
 	}
 	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
@@ -685,6 +694,12 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		return lintConfigFail{Code: 2, Message: "default lint configuration"}
 	}, Map[string, string]{}) }
 	let lintStore = if run.Select.Lint && lint.WorkspaceRulesOn(conf) { try driver.DiscoverAcross(workDir, opts.Paths) } else { store }
+	let mut held = Map[string, bool]{}
+	for u in 0..int(store.PkgCount) {
+		for fp in driver.PackageFiles(store, uint32(u)) {
+			held[fp] = true
+		}
+	}
 	let mut paths = []string{}
 	let mut seen = Map[string, bool]{}
 	for st in []driver.PkgStore{store, lintStore} {
@@ -698,7 +713,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		}
 	}
 	paths = slices.Sort(paths)
-	let mut srcs = try sources(run, paths, workDir, &counts)
+	let mut srcs = try sources(run, paths, held, workDir, &counts)
 	let mut at = Map[string, int]{}
 	for i, p in paths {
 		at[p] = i
