@@ -1,0 +1,135 @@
+// remote.Link's law on TCP, at each of its paths: the law's own body
+// (remote.CarriedOnce) run over a loopback socket the test serves. A
+// context build cannot start a task that outlives it (S108: a task needs
+// a function's frame), so each path runs while its context is built, as
+// modules/fleet/route's overLivePeer does, and the law reads its verdict:
+//   - answering: the peer is Serve with a handler that answers each call
+//     with the count of its deliveries;
+//   - dropping: the peer reads a call, counts it and closes the
+//     connection with no reply: Lost, and the next carry dials again;
+//   - refused: nothing listens at the cell's address, and no node owns
+//     the cell in the bucket: NotSent;
+//   - twoInFlight: the peer reads two calls of two callers on its one
+//     connection and closes it: each of the two ends Lost.
+
+import fstest
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+import github.com/cevr/ergo/modules/objstore/memory
+import net
+import sync
+import task
+
+let answering = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Answering, "x") }
+
+let dropping = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Dropping, "x") }
+
+let refused = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(NoListener, "x") }
+
+let twoInFlight = context fails PeerDown needs fstest.TestLoopback { verdict: try ran(Dropping, "") }
+
+// PeerDown is a loopback socket the test could not open.
+type PeerDown { Reason string }
+
+// verdict is what a path's run found.
+type verdict {
+	Held() bool,
+	// CarriesOnceOverTCP: remote.Link.CarriesOnce held at TCP on the path
+	// its context ran; under twoInFlight, both calls in flight on the
+	// broken connection ended Lost.
+	law CarriesOnceOverTCP() { verdict.Held() },
+}
+
+// held is the verdict a context ran: a Ref has no generator, so the law
+// runs only under the contexts.
+type held { ok sync.Ref[bool] } implements verdict
+
+func Held(h held) bool { h.ok.Get() }
+
+// Peer is how the test's peer answers: Serve's, closing after the calls,
+// or not at all.
+type Peer = Answering{} | Dropping{} | NoListener{}
+
+// ran runs the path of peer: with text, the law's body; with "", two
+// callers at once.
+func ran(p Peer, text string) held fails PeerDown needs fstest.TestLoopback {
+	let host = net.NewTestHost()
+	let l = host.Listen("127.0.0.1:0") catch {
+	case net.ListenFailed as f:
+		return PeerDown{Reason: f.Reason}
+	case net.Denied:
+		return PeerDown{Reason: "loopback denied"}
+	}
+	let addr = l.Addr()
+	let deliveries = sync.NewRef[int](0)
+	let ok = match p {
+	case NoListener:
+		l.Close()
+		over(host, addr, text)
+	case Answering:
+		let server = task.Go() { Serve(l, func(_ owner.Cell, t string) remote.Reply { counted(deliveries, t) }) }
+		over(host, addr, text)
+	case Dropping:
+		let server = task.Go() { drop(l, deliveries, if text == "" { 2 } else { 1 }) }
+		over(host, addr, text)
+	}
+	held{ok: sync.NewRef[bool](ok)}
+}
+
+// over runs the law's body with text, or two callers at once with "", at
+// TCP with the cell c's owner at addr.
+func over(host net.Host, addr string, text string) bool {
+	Run(host, memory.New(), func(link TCP) bool {
+		link.routes.Update(func(m Map[owner.Cell, string]) Map[owner.Cell, string] { m.Put("c", addr) })
+		if text != "" {
+			return with context { remote.Link: link } { remote.CarriedOnce(text) }
+		}
+		let a = task.Go() { link.Carry("c", "a") }
+		let b = task.Go() { link.Carry("c", "b") }
+		lost(a.Wait()) && lost(b.Wait())
+	})
+}
+
+func lost(c remote.Carried) bool {
+	match c {
+	case remote.Lost:
+		true
+	case remote.Answered, remote.NotSent:
+		false
+	}
+}
+
+// counted answers t with the count of the deliveries so far, this one
+// included.
+func counted(deliveries sync.Ref[int], t string) remote.Reply {
+	remote.Served{Text: "\(sync.Modify(deliveries, func(k int) (int, int) { (k + 1, k + 1) })) " + t}
+}
+
+// drop reads calls calls on each connection it accepts, counts them and
+// closes the connection with no reply.
+func drop(l net.Listener, deliveries sync.Ref[int], calls int) {
+	for {
+		let c = l.Accept() catch {
+		case net.Failed:
+			return
+		}
+		let mut pending = ""
+		let mut read = 0
+		for read < calls {
+			let part = c.Read() catch {
+			case net.Failed:
+				break
+			}
+			if part == "" {
+				break
+			}
+			pending = pending + part
+			for frameEnd(pending, 0) > 0 {
+				let _ = counted(deliveries, "")
+				read = read + 1
+				pending = pending.Slice(frameEnd(pending, 0), pending.Len())
+			}
+		}
+		c.Close()
+	}
+}
