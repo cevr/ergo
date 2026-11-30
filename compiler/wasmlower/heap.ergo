@@ -66,8 +66,7 @@ func dropReplaced(c mut fnCtx, g prog, ptr int, off int, val int, always bool) f
 		return
 	}
 	for w in try nativeplan.RCWords(c.p, c.f.Slots[val]) {
-		at32(c, ptr)
-		wasm.I64Load(&c.code, uint32(3), uint32(8*(off+w)))
+		wordThrough(c, ptr, 0, off+w)
 		op(c, wasm.OpI32WrapI64)
 		wasm.Call(&c.code, g.rt.drop)
 	}
