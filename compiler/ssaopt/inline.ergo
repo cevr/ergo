@@ -51,21 +51,23 @@ func Inlined(p nativeobj.Package) nativeobj.Package {
 	let mut funcs = p.Funcs
 	let mut files = nativeobj.PkgFiles(p)
 	let mut ready = []callee{}
-	let mut changed = []bool{}
+	let mut plain = []callee{}
 	for f in p.Funcs {
 		ready = ready.Append(callee{ok: false, fn: f, written: []bool{}, first: []bool{}})
-		changed = changed.Append(false)
+		plain = plain.Append(callee{ok: false, fn: f, written: []bool{}, first: []bool{}})
 	}
 	for members in comps {
 		let mut dids = []bool{}
 		for i in members {
-			let (g, did) = inlineInto(p, funcs, index, i, ready, changed, &files)
+			let (g, did) = inlineInto(p, funcs, index, i, ready, plain, &files)
 			funcs[i] = g
 			dids = dids.Append(did)
 		}
 		for k, i in members {
 			ready[i] = calleeOf(p, funcs[i])
-			changed[i] = dids[k]
+			if dids[k] {
+				plain[i] = calleeOf(p, p.Funcs[i])
+			}
 		}
 	}
 	nativeobj.Package{..p, Funcs: funcs, Files: files}
@@ -285,11 +287,11 @@ func fits(p nativeobj.Package, f nativeobj.Func, g callee, call nativeobj.Call) 
 // done, so none of the caller's own component is: a cycle is never
 // copied into itself. The body is the callee with its own calls inlined
 // (ready) when that fits, else, when inlining changed the callee
-// (changed), the callee as written, whose calls stay calls: a cost rule or
+// (plain), the callee as written, whose calls stay calls: a cost rule or
 // the budget that leaves a callee's inlined loop out of a caller still
 // lets the call around the loop go (sc2's task body: work's loop stays
 // a call, the closure around it is inlined).
-func inlineInto(p nativeobj.Package, funcs []nativeobj.Func, index Map[string, int], i int, ready []callee, changed []bool, files mut []string) (nativeobj.Func, bool) {
+func inlineInto(p nativeobj.Package, funcs []nativeobj.Func, index Map[string, int], i int, ready []callee, plain []callee, files mut []string) (nativeobj.Func, bool) {
 	let f = funcs[i]
 	let mut b = body{slots: f.Slots, ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}, label: nextLabel(f)}
 	let mut did = false
@@ -313,11 +315,10 @@ func inlineInto(p nativeobj.Package, funcs []nativeobj.Func, index Map[string, i
 		case _:
 			nativeobj.Call{Dsts: []int{}, Target: "", Args: []int{}}
 		}
-		let plain = if g >= 0 && changed[g] { calleeOf(p, p.Funcs[g]) } else { callee{ok: false, fn: f, written: []bool{}, first: []bool{}} }
 		if g >= 0 && fits(p, f, ready[g], call) {
 			splice(&b, f, ready[g], call, line, place, files)
-		} else if fits(p, f, plain, call) {
-			splice(&b, f, plain, call, line, place, files)
+		} else if g >= 0 && fits(p, f, plain[g], call) {
+			splice(&b, f, plain[g], call, line, place, files)
 		} else {
 			emitOp(&b, op, line, place)
 			continue
