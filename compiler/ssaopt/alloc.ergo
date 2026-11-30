@@ -799,7 +799,7 @@ func copyChain(m int, keep bool) Request {
 	for j in 1..m {
 		ops = ops.Append(nativeobj.Convert{Dst: j, Src: j - 1})
 	}
-	ops = ops.Append(nativeobj.Return{Vals: if keep { []int{0, m - 1} } else { []int{m - 1} }})
+	ops = ops.Append(nativeobj.Return{if keep { []int{0, m - 1} } else { []int{m - 1} }})
 	let mut like = []int{-1}.Repeat(m)
 	for j in 0..m-1 {
 		like[j] = j + 1
