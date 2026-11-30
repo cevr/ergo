@@ -718,7 +718,7 @@ func firstCompileError(detail string) string {
 var testError = regexp.MustCompile(`(?m)^\s*(\S+\.go:\d+(:\d+)?: .*|panic: .*|FAIL \S+: .*)$`)
 
 // firstError is the first error line of a failed test's output, else its
-// first line that is neither go test's bookkeeping nor a passing or
+// first line that is neither go test's bookkeeping, make's directory lines, nor a passing or
 // skipped case of a command killer ("ok …", "skip …": I22's
 // clone-follows-links named the examples runner's full-tier skip line as
 // the failure); "" when it has none.
@@ -728,7 +728,7 @@ func firstError(out string) string {
 	}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || line == "FAIL" || strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "--- FAIL") || strings.HasPrefix(line, "ok ") || strings.HasPrefix(line, "skip ") {
+		if line == "" || line == "FAIL" || strings.Contains(line, ": Entering directory ") || strings.Contains(line, ": Leaving directory ") || strings.HasPrefix(line, "=== ") || strings.HasPrefix(line, "--- FAIL") || strings.HasPrefix(line, "ok ") || strings.HasPrefix(line, "skip ") {
 			continue
 		}
 		return line
