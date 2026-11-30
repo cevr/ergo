@@ -1,0 +1,195 @@
+type $P { A int, B int }
+func $f(p $P) int {
+	match p {
+	case $P{A: x, B: x}:
+		x
+	}
+}
+---
+func $g() int { 1 }
+func $f(n int) int {
+	match n {
+	case $g:
+		1
+	}
+}
+---
+let $k = 3
+func $f(n int) int {
+	match n {
+	case $k:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A {}
+type $B {}
+type $C {}
+type $AB = $A | $B
+type $U = $AB | $C
+type $W { V $U }
+func $f(w $W) int {
+	match w {
+	case $W{V: $AB}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A {}
+type $B { X Never }
+type $U = $A | $B
+func $f(u $U) int {
+	match u {
+	case $A:
+		1
+	case $B:
+		0
+	}
+}
+---
+type $S { $G() int }
+type $T {}
+func $f(s $S) int {
+	match s {
+	case $T:
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(x float64) int {
+	match x {
+	case 1.5:
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(x float64) int {
+	match x {
+	case 1:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A { X int }
+type $B {}
+type $U = $A | $B
+func $f(u $U) int {
+	match u {
+	case $A{}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $N int
+func $f(n $N) int {
+	match n {
+	case $N{V: 1}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $P { A int, B int }
+func $f(p $P) int {
+	match p {
+	case $P{1, 2}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $P { A int, B int }
+func $f(p $P) int {
+	match p {
+	case $P{A: 1, A: 2}:
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(n int) int {
+	match n {
+	case (1, 2):
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(t (int, int)) int {
+	match t {
+	case (1, 2, 3):
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(n int) int {
+	match n {
+	case _:
+		1
+	case _:
+		0
+	}
+}
+---
+func $f(n int, m int) int {
+	match (n, m) {
+	case 1:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A { X int }
+type $B { X int }
+type $U = $A | $B
+func $f(u $U) int {
+	match u {
+	case $A{X: x}, $B{X: y}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A { X int }
+type $B { X string }
+type $U = $A | $B
+func $f(u $U) int {
+	match u {
+	case $A{X: x}, $B{X: x}:
+		1
+	case _:
+		0
+	}
+}
+---
+type $A { X int }
+type $B {}
+type $U = $A | $B
+func $f(u $U) int {
+	match u {
+	case $A{X: x}, $B:
+		1
+	case _:
+		0
+	}
+}
