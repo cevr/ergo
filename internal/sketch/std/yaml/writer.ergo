@@ -14,6 +14,7 @@ type writer {
 	failPath string,
 } implements sink
 
+// law-exempt: only newWriter makes a sink, so a law cannot draw one; the package laws (EncodeRoundTrips, EncodeWritesBlockStyle) hold its writes through Encode.
 type sink {
 	..codec.Writer,
 	mut result() string fails Unrepresentable,
