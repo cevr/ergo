@@ -1425,5 +1425,8 @@ strings WordSearchAgreesWithGo	none
 strings PoolBodiesAgree	none
 slices CopyBodiesAgree	none
 math PureElementaryAgreesWithGo	none
-math PortableElementaryIsWithinAnUlpOfGo	none
+math ElementaryIsWithinAnUlpOfTheReference	none
+math ElementaryIsMonotonic	none
+math ElementaryIsNearGo	none
+math FMAIsTheSameInSoftware	none
 rpc TagOfAgreesWithGo	none

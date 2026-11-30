@@ -47,7 +47,6 @@ strings.Contains	strings	contains
 strings.ContainsRune	strings	containsRune
 strings.IndexAny	strings	indexAny
 strings.LastIndexAny	strings	lastIndexAny
-strings.Count	strings	count
 strings.Compare	strings	compare
 strings.Split	strings	split
 strings.SplitN	strings	splitN
@@ -88,9 +87,12 @@ math.Acos	math	acosBody
 math.Atan2	math	atan2Body
 math.Cbrt	math	cbrtBody
 math.Mod	math	modBody
-# Exp, Log, Log2, Log10, Pow and Hypot are Go's portable algorithms, the same bits on
-# every target (the spec's ruling): Go's amd64 route runs assembly for them and
-# may differ in the last bits, by design, until the Go route is retired.
+# Differs from Go on purpose: Exp, Log, Log2, Log10 and Pow are ARM's table-driven
+# routines and Hypot Borges's fused sqrt, under 1 ulp of the exact result and the same
+# bits on every target (ElementaryIsWithinAnUlpOfTheReference, ElementaryIsMonotonic).
+# Go's results depend on the machine (amd64 assembly for Exp, Log and Hypot, its Exp
+# switching on the CPU's FMA, arm64's fused multiply-adds) and are off by more than an
+# ulp in places; the routes agree within an ulp wherever Go is (ElementaryIsNearGo).
 math.Exp	math	expBody
 math.Log	math	logBody
 math.Log2	math	log2Body
@@ -131,6 +133,7 @@ ergo.local/prototype/runtime/v1.StringsHint	strings	hintBody
 ergo.local/prototype/runtime/v1.StringsBorrow	strings	borrowBody
 ergo.local/prototype/runtime/v1.StringsGive	strings	giveBody
 strings.Index	c	ergo_std_find_substring	string,string	int
+strings.Count	c	ergo_std_count_substring	string,string	int
 math/bits.OnesCount64	c	ergo_std_ones_count64	uint64	int
 math/bits.TrailingZeros64	c	ergo_std_trailing_zeros64	uint64	int
 math/bits.LeadingZeros64	c	ergo_std_leading_zeros64	uint64	int

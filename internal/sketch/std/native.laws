@@ -42,7 +42,6 @@ strings.Contains	strings.SearchAgreesWithGo
 strings.ContainsRune	strings.SearchAgreesWithGo
 strings.IndexAny	strings.SearchAgreesWithGo
 strings.LastIndexAny	strings.SearchAgreesWithGo
-strings.Count	strings.SearchAgreesWithGo
 strings.Compare	strings.SearchAgreesWithGo
 strings.Split	strings.SplitAgreesWithGo
 strings.SplitN	strings.SplitAgreesWithGo
@@ -57,6 +56,7 @@ strings.ToLower	strings.CaseAgreesWithGo
 strings.ToUpper	strings.CaseAgreesWithGo
 strings.EqualFold	strings.CaseAgreesWithGo
 strings.Index	strings.WordSearchAgreesWithGo	findsubstring
+strings.Count	strings.WordSearchAgreesWithGo	countsubstring
 math/bits.OnesCount64	bits.CountsAgreeWithGo	bits.onesCount64
 math/bits.TrailingZeros64	bits.CountsAgreeWithGo	bits.trailingZeros64
 math/bits.LeadingZeros64	bits.CountsAgreeWithGo	bits.leadingZeros64
@@ -97,12 +97,12 @@ math.Acos	math.PureElementaryAgreesWithGo
 math.Atan2	math.PureElementaryAgreesWithGo
 math.Cbrt	math.PureElementaryAgreesWithGo
 math.Mod	math.PureElementaryAgreesWithGo
-math.Exp	math.PortableElementaryIsWithinAnUlpOfGo
-math.Log	math.PortableElementaryIsWithinAnUlpOfGo
-math.Log2	math.PortableElementaryIsWithinAnUlpOfGo
-math.Log10	math.PortableElementaryIsWithinAnUlpOfGo
-math.Pow	math.PortableElementaryIsWithinAnUlpOfGo
-math.Hypot	math.PortableElementaryIsWithinAnUlpOfGo
+math.Exp	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log2	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log10	math.ElementaryIsWithinAnUlpOfTheReference
+math.Pow	math.ElementaryIsWithinAnUlpOfTheReference
+math.Hypot	math.ElementaryIsWithinAnUlpOfTheReference
 hash/crc32.ChecksumIEEE	crc32.ChecksumAgreesWithGo
 hash/crc32.Update	crc32.ChecksumAgreesWithGo
 sort.SearchInts	slices.SortsAgreeWithGo
