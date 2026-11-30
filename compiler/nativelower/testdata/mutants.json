@@ -9,7 +9,9 @@
       "from": "\tshiftImm(a, if nativeplan.IntSigned(k) { uint32(7) } else { uint32(5) }, r, n)\n",
       "to": "\tshiftImm(a, uint32(5), r, n)\n",
       "rule": "A narrow signed result is sign-extended (SAR), an unsigned one zero-extended (SHR).",
-      "killers": ["compiler/nativelower:NativeArithAgreesWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeArithAgreesWithEval"
+      ]
     },
     {
       "name": "nativelower-signed-less",
@@ -19,7 +21,9 @@
       "from": "\t\treturn if signed { objfmt.X64CondL } else { uint8(0x2) }\n",
       "to": "\t\treturn uint8(0x2)\n",
       "rule": "A signed less-than branches on JL, never the unsigned JB.",
-      "killers": ["compiler/nativelower:NativeControlAgreesWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeControlAgreesWithEval"
+      ]
     },
     {
       "name": "nativelower-second-result-register",
@@ -29,7 +33,9 @@
       "from": "\t\t\tstoreWord(a, c.fr, d, w, if rw == 0 { rax } else { rdx })\n",
       "to": "\t\t\tstoreWord(a, c.fr, d, w, rax)\n",
       "rule": "A two-word result comes back in RAX then RDX, as SysV returns a 16-byte value.",
-      "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeRecordsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-record-field-order",
@@ -39,7 +45,9 @@
       "from": "\t\tn = n + try SlotWords(p, p.Types[t].Fields[i].Type)\n",
       "to": "\t\tn = n + 0\n",
       "rule": "A field's word is the words of the fields before it.",
-      "killers": ["compiler/nativelower:NativeRecordsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeRecordsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-local-call-alias",
@@ -49,7 +57,9 @@
       "from": "\t\t\t\to.SymValue[i] = o.SymValue[j]\n",
       "to": "\t\t\t\to.SymValue[i] = uint64(0)\n",
       "rule": "A call of a function of the package resolves to that function's offset in .text.",
-      "killers": ["compiler/nativelower:NativeControlAgreesWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeControlAgreesWithEval"
+      ]
     },
     {
       "name": "nativelower-write-pointer",
@@ -59,7 +69,9 @@
       "from": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, rax)\n",
       "to": "\t\tobjfmt.MovRR(&a, objfmt.X64Rsi, objfmt.X64Rdx)\n",
       "rule": "The string entry writes Main's bytes: pointer in RSI, length in RDX, to ergo_write.",
-      "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
+      "killers": [
+        "compiler/nativelower:NativeHelloMatchesTheExampleCase"
+      ]
     },
     {
       "name": "nativelower-union-payload-offset",
@@ -69,7 +81,10 @@
       "from": "\t\tcopyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])\n",
       "to": "\t\tcopyWords(a, c.fr, x.Dst, 0, x.Src, 0, c.fr.words[x.Dst])\n",
       "rule": "A flat union's payload starts after its tag word; reading a variant takes words 1 onward.",
-      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "compiler/nativelower:NativeUnionsAgreeWithEval",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-union-tag-dropped",
@@ -79,7 +94,9 @@
       "from": "\t\tobjfmt.MovImm64(a, rax, uint64(x.Tag))\n",
       "to": "\t\tobjfmt.MovImm64(a, rax, uint64(0))\n",
       "rule": "An injection writes its variant's tag, which the match's tag switch reads.",
-      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeUnionsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-union-words-not-max",
@@ -89,7 +106,9 @@
       "from": "\t\treturn 1 + most\n",
       "to": "\t\treturn 2\n",
       "rule": "A flat union's slot holds its tag and the largest variant's payload words.",
-      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeUnionsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-memory-class-ignored",
@@ -99,7 +118,10 @@
       "from": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 2\n",
       "to": "\t(k == nativeobj.KStruct || k == nativeobj.KUnion || k == nativeobj.KSlice) && try nativeplan.SlotWords(p, t) > 3\n",
       "rule": "An aggregate over 16 bytes is in the SysV memory class: it passes on the stack and returns through the hidden pointer.",
-      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval", "compiler/nativelower:NativeUnionsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeWideRecordsAgreeWithEval",
+        "compiler/nativelower:NativeUnionsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-stack-arg-offset",
@@ -109,7 +131,9 @@
       "from": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 16+8*(-places[k]-1+w))\n",
       "to": "\t\t\t\tobjfmt.LoadMem(&a, rax, objfmt.X64Rbp, 8+8*(-places[k]-1+w))\n",
       "rule": "A stack argument sits above the saved RBP and the return address, at RBP+16 onward.",
-      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeWideRecordsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-sret-not-first-register",
@@ -119,7 +143,9 @@
       "from": "\tlet (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 })\n",
       "to": "\tlet (places, sw) = try argPlaces(c.p, argTypes, 0)\n",
       "rule": "The hidden result pointer takes RDI, so the arguments start at RSI.",
-      "killers": ["compiler/nativelower:NativeWideRecordsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeWideRecordsAgreeWithEval"
+      ]
     },
     {
       "name": "native-switch-default-first",
@@ -129,7 +155,9 @@
       "from": "\t\ttry stmtList(st, if hasDef { defStmts } else { fallback })\n",
       "to": "\t\ttry stmtList(st, fallback)\n",
       "rule": "A switch none of whose cases match runs its default arm (a match's `case _`), not the fallback defect.",
-      "killers": ["compiler/nativelower:NativeUnionsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeUnionsAgreeWithEval"
+      ]
     },
     {
       "name": "agree-fault-naming-swapped",
@@ -139,7 +167,9 @@
       "from": "\tcase gk == ek:\n\t\treturn \"the native route is the faulty one: the Go route and eval agree against it\"\n",
       "to": "\tcase gk == ek:\n\t\treturn \"\"\n",
       "rule": "When the Go route and eval agree against the native route, the compliance check fails and names the native route.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-link-drops-runtime",
@@ -149,7 +179,9 @@
       "from": "\tfor r in rt {\n\t\tobjs = objs.Append(r)\n\t}\n",
       "to": "",
       "rule": "The dev-tier link takes compiler/nativert's objects: ergo_write resolves to compiler/nativert's, never to nothing. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/nativelower:NativeHelloMatchesTheExampleCase"]
+      "killers": [
+        "compiler/nativelower:NativeHelloMatchesTheExampleCase"
+      ]
     },
     {
       "name": "nativelower-rc-drop-skipped",
@@ -159,7 +191,9 @@
       "from": "\t\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+\"rc_drop\"))\n",
       "to": "",
       "rule": "Every drop compiler/perceus places calls ergo_rc_drop: once Main returns no block is live. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/nativelower:NativeDropsFreeEverySlice"]
+      "killers": [
+        "compiler/nativelower:NativeDropsFreeEverySlice"
+      ]
     },
     {
       "name": "nativelower-index-unchecked",
@@ -169,7 +203,9 @@
       "from": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n",
       "to": "\t\tloadWord(a, c.fr, x.Slice, 1, rcx)\n\t\tobjfmt.CmpRR(a, rax, rcx)\n\t\tobjfmt.Jmp(a, ok)\n",
       "rule": "An index outside a slice's length is a defect (trap), as eval's. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/nativelower:NativeSlicesAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeSlicesAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-imports-refused",
@@ -179,7 +215,9 @@
       "from": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn true\n",
       "to": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn false\n",
       "rule": "A call of an imported package's function lowers to a call of its symbol, which the link resolves. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/nativelower:NativeProgramsAgreeWithEval"]
+      "killers": [
+        "compiler/nativelower:NativeProgramsAgreeWithEval"
+      ]
     },
     {
       "name": "nativelower-failing-main-status",
@@ -189,7 +227,9 @@
       "from": "\t\t\twriteConst(a, o, 2, \"}\\n\")\n\t\t\texitWith(a, 1)\n",
       "to": "\t\t\twriteConst(a, o, 2, \"}\\n\")\n\t\t\texitWith(a, 0)\n",
       "rule": "A typed failure leaving main exits 1 after its text, as the Go route's report. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["compiler/nativelower:NativeFailingMainExits"]
+      "killers": [
+        "compiler/nativelower:NativeFailingMainExits"
+      ]
     },
     {
       "name": "nativelower-dispatch-first-method",
@@ -199,7 +239,9 @@
       "from": "To: first + k})",
       "to": "To: first})",
       "rule": "An interface method call reaches the method of the type the interface holds, not the first type with a method of that name. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-pointer-typewords-collide",
@@ -209,7 +251,9 @@
       "from": "\t\treturn \"*\" + typeKey(p, td.Elem)\n",
       "to": "\t\treturn p.Path + \".ptr\"\n",
       "rule": "Pointer types have distinct type words, so an interface holding *A is not taken for *B. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-entry-env-not-passed",
@@ -219,7 +263,9 @@
       "from": "\t\tleaRbp(a, objfmt.X64Rdi, -16-8*envWords)\n",
       "to": "",
       "rule": "The entry the IR head states is passed the address of a zeroed environment, as Go's main passes &Env{}. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "store-skips-drop",
@@ -229,7 +275,9 @@
       "from": "\t\ttry dropReplaced(a, o, *c, x.Ptr, fw, x.Val)\n",
       "to": "",
       "rule": "A reference-counted value stored into a field through a pointer drops the value it replaces; no heap block is left after main. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-escape-closure-call-unchecked",
@@ -239,7 +287,9 @@
       "from": "\t\t\tkeep(st, st.t[a], \"a closure call given it (CallClosure)\")\n",
       "to": "",
       "rule": "A frame address given to a closure call is refused (escape stack address), never lowered as a pointer that can outlive its with frame. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-inline-none",
@@ -249,7 +299,9 @@
       "from": "\tfor _ in 0..3 {\n",
       "to": "\tfor _ in 0..0 {\n",
       "rule": "A capability call through its provider's forwarding adapter lowers to no call (docs/receipts/native-capability-call.md). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-poll-kept",
@@ -259,7 +311,9 @@
       "from": "\t\treturn g.Results.Len() == 0\n",
       "to": "\t\treturn false\n",
       "rule": "The task's poll, an empty function, lowers to no call. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-extern-absent-linked",
@@ -365,7 +419,9 @@
       "from": "\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, FramesSym))\n",
       "to": "",
       "rule": "A defect's report lists its frames after its first line (ergo_frames_report from the routine's frame), so the native frames name the Go route's (DefectFramesAgreeWithGoRoute). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-inline-site-dropped",
@@ -375,7 +431,9 @@
       "from": "File: inlinedFile(files, place, line, cp), Col: cp.Col})",
       "to": "File: place.File, Col: cp.Col})",
       "rule": "An op nativelower inlines is in a file named with the call's inline site, so the inlined call is a frame of the report as on the Go route (DefectFramesAgreeWithGoRoute, inlined). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
-      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     },
     {
       "name": "nativelower-captureless-env-read",
@@ -385,7 +443,9 @@
       "from": "\t\tif x.Env >= 0 {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
       "to": "\t\tif true {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
       "rule": "A closure with no environment (Env -1) is no escape: the escape check reads no slot for it (the survey's crash on examples/csvreport and qualify). Written in round 7 (2026-11-29); red before the fix, green after (measured).",
-      "killers": ["compiler/nativelower:EscapedTakesACapturelessClosure"]
+      "killers": [
+        "compiler/nativelower:EscapedTakesACapturelessClosure"
+      ]
     },
     {
       "name": "nativelower-instance-types-unsubstituted",
@@ -407,6 +467,54 @@
       "from": "\t\tobjfmt.LeaRipSym(&d, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, boxDropSym(p, t)), uint64(0))",
       "to": "\t\tobjfmt.MovImm64(&d, objfmt.X64Rsi, uint64(0))",
       "rule": "An interface's box of a value that holds strings drops them when it is freed (its type's drop routine): the leak check of a main that fails with Stop{Message} built by concatenation finds none left. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-raise-shift-misses-arith-b",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/raise.ergo",
+      "decl": "shiftedOp",
+      "from": "nativeobj.Arith{..x, Dst: up(x.Dst, at), A: up(x.A, at), B: up(x.B, at)}",
+      "to": "nativeobj.Arith{..x, Dst: up(x.Dst, at), A: up(x.A, at), B: x.B}",
+      "rule": "A raising function's status parameter moves every slot an op names up one, the second operand of an arithmetic op too (ShiftedOpMovesEverySlot). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativelower:law:ShiftedOpMovesEverySlot"
+      ]
+    },
+    {
+      "name": "nativelower-raise-call-unchecked",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/raise.ergo",
+      "decl": "raisedFunc",
+      "from": "\t\t\t\tput(&b, nativeobj.JumpIf{Cond: nativeobj.CNe, A: status, B: zero, To: exit}, line, place)\n",
+      "to": "",
+      "rule": "Each call of a raising function is followed by the check of its status that takes the caller's raise exit (RaisedChecksEveryRaisingCall). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativelower:law:RaisedChecksEveryRaisingCall"
+      ]
+    },
+    {
+      "name": "nativelower-escape-scope-call-kept",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "escOp",
+      "from": "\t\t\tif g < 0 && isScopeCall(x.Target) {",
+      "to": "\t\t\tif g < 0 && isScopeCall(x.Target) && false {",
+      "rule": "The scope ABI's calls hold the frame's ErgoScope and a task's captures no longer than the frame's ergo_scope_end, so they are no escape: every program of the scope kind lowers (each of the 16 refused, 'a call of ergo_scope_open, outside the package, given it'). Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-link-scheduler-unnamed",
+      "origin": "nativelower scopes",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "LinkProgram",
+      "from": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) {",
+      "to": "\t\t\tif n.Op == \"symbol\" && strings.HasSuffix(n.Reason, \"undefined symbol \" + sym) && false {",
+      "rule": "A program that runs on the scheduler is refused by the in-process link as 'scheduler', naming the missing freestanding scheduler (NB-5A), which the harness links hosted; without it each of the 16 scope programs is refused as an undefined symbol. Killed by hand (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]

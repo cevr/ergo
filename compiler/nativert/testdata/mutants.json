@@ -1,0 +1,17 @@
+{
+  "about": "compiler/nativert: the native runtime's tables (the frame-scope forms). Each row breaks one contract of a table and is killed by its law.",
+  "mutants": [
+    {
+      "name": "nativert-scope-words-short",
+      "origin": "nativert scopes",
+      "file": "compiler/nativert/forms.ergo",
+      "decl": "ScopeTypes",
+      "from": "ScopeType{Name: ScopeV1 + \".Scope\", Words: 8,",
+      "to": "ScopeType{Name: ScopeV1 + \".Scope\", Words: 7,",
+      "rule": "The frame's Scope is laid out as wide as the ABI's ErgoScope, nativeabi.ScopeSize (ScopeTypesLayTheABIsScope). Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativert:law:ScopeTypesLayTheABIsScope"
+      ]
+    }
+  ]
+}
