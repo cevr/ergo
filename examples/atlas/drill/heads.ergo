@@ -1,0 +1,50 @@
+import exec
+import strings
+
+func headsBrief(unit string, script string) string {
+	"{\"unit\":\"\(unit)\",\"repo\":\"repo\",\"workspace\":\"temp\",\"base\":\"\",\"prompt\":\"add the credential row\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"\(script)\"},\"checks\":[{\"name\":\"lists\",\"argv\":[\"grep\",\"-q\",\"credential\",\"src/greet.txt\"]}],\"verifier\":[],\"maxRounds\":1,\"spend\":{\"input\":0,\"output\":0}}"
+}
+
+func headsScript(row string) string {
+	"{\"rounds\":[[{\"text\":\"\",\"calls\":[\(editCall("e1", "hello", "hello\\\\n\(row)"))]},{\"text\":\"row added\",\"calls\":[]}]]}"
+}
+
+// HeadsDrillFiles are three briefs on one origin, each run in its own workspace: a and same add the same row, other adds a row one word apart.
+func HeadsDrillFiles(r UnitRig) Map[string, string] {
+	let d = r.Dir
+	Map[string, string]{
+		"\(d)/repo/src/greet.txt": "hello\n",
+		"\(d)/a.json":             headsScript("| credential | keys |"),
+		"\(d)/other.json":         headsScript("| credential | key |"),
+		"\(d)/ba.json":            headsBrief("a", "a.json"),
+		"\(d)/bsame.json":         headsBrief("same", "a.json"),
+		"\(d)/bother.json":        headsBrief("other", "other.json"),
+	}
+}
+
+func readyHead(text string) string {
+	let at = strings.Index(text, "\"head\":\"")
+	if at < 0 {
+		return ""
+	}
+	let rest = text.Slice(at+8, text.Len())
+	rest.Slice(0, strings.Index(rest, "\""))
+}
+
+// HeadsDrill runs the three briefs through `unit-run` in process and prints each ready head and whether two different edits gave two heads and the same edit the same head.
+func HeadsDrill(runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	try write(HeadsDrillFiles(r))
+	let mut heads = Map[string, string]{}
+	for _, u in []string{"a", "same", "other"} {
+		let res = runner.Run(exec.New(r.Exe, []string{"--store", r.StorePath, "unit-run", "--brief", "\(r.Dir)/b\(u).json"})) catch {
+		case exec.NotFound, exec.Denied, exec.Failed:
+			return startFailed("unit-run", "cannot run atlas")
+		}
+		let head = readyHead(res.Stdout)
+		heads[u] = head
+		out("unit \(u): exit \(res.Status), ready head \(head)")
+	}
+	let a = heads.Get("a")
+	out("two different edits, two heads: \(a != heads.Get("other"))")
+	out("the same edit, one head: \(a == heads.Get("same"))")
+}

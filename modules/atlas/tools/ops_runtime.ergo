@@ -2,6 +2,7 @@ import exec
 import github.com/cevr/ergo/modules/atlas/handle
 import github.com/cevr/ergo/modules/atlas/handles
 import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/questions
 import github.com/cevr/ergo/modules/atlas/subagent
 import github.com/cevr/ergo/modules/atlas/turn
@@ -494,7 +495,7 @@ func RunAskUserAsync(args AskUserAsyncArgs, state ToolState, ctx ToolContext) (T
 		HandleID:   hid,
 		Owner:      ctx.Owner,
 		Session:    ctx.SessionID,
-		Header:     args.Header,
+		Header:     if args.To == "owner" { memory.OwnerHeader(args.Header) } else { args.Header },
 		Prompt:     args.Prompt,
 		Assumption: args.Assumption,
 		Options:    args.Options,

@@ -201,6 +201,8 @@ func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fail
 					lines = lines.Append("\(r.ID) \(line)")
 				case unitrun.RunHeld as held:
 					lines = lines.Append("\(r.ID) held before \(held.Next)")
+				case unitrun.RunWaiting as w:
+					lines = lines.Append("\(r.ID) waits: \(w.Why)")
 				}
 			}
 		}
