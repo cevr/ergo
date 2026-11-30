@@ -1,9 +1,11 @@
+import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
 import compiler/objfmt/debug
 import option
 import slices
+import strings
 
 let rax = objfmt.X64Rax
 let rcx = objfmt.X64Rcx
@@ -484,6 +486,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				loadWord(a, c.fr, x.Src, w, rax)
 				storeWord(a, c.fr, x.Dst, w, rax)
 			}
+		} else if sk == nativeobj.KString && dk == nativeobj.KUintptr {
+			// A string's bytes' address (a constant's is its NUL-ended
+			// rodata literal): a scope span's const char *.
+			loadWord(a, c.fr, x.Src, 0, rax)
+			storeWord(a, c.fr, x.Dst, 0, rax)
 		} else {
 			return nativeplan.Refuse("lower", "Convert "+nativeplan.KindName(sk)+" to "+nativeplan.KindName(dk), "conversion not lowered")
 		}
@@ -654,6 +661,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		storeWord(a, c.fr, x.Dst, 0, rax)
 	case nativeobj.UnionData as x:
 		copyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])
+	case nativeobj.FuncAddr as x:
+		objfmt.LeaRipSym(a, rax, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
+		storeWord(a, c.fr, x.Dst, 0, rax)
 	case nativeobj.Trap as x:
 		writeConst(a, o, 2, "panic: "+x.Why+"\n")
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, TrapExitSym))
@@ -1012,7 +1022,7 @@ func LowerPackage(p0 nativeobj.Package) objfmt.Object fails nativeplan.NotLowere
 // lowerWithObs is LowerPackage's object and the observability table of
 // its functions: a definition per function and its sites.
 func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Dispatched(p0)))
+	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
@@ -1091,7 +1101,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nat
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None)
+		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None, false)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)
@@ -1137,9 +1147,24 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
+		for sym in schedulerSyms() {
+			if n.Op == "symbol" && strings.HasSuffix(n.Reason, "undefined symbol "+sym) {
+				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)), and compiler/nativert has no freestanding scheduler the in-process link can take yet (NB-5A)")
+			}
+		}
 		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
+}
+
+// schedulerSyms are the symbols of a program that runs on the scheduler:
+// the scope ABI's (nativeabi.ScopeCalls) and the scheduler's entry.
+func schedulerSyms() []string {
+	let mut out = []string{SchedRunSym}
+	for sc in nativeabi.ScopeCalls() {
+		out = out.Append(sc.Symbol)
+	}
+	out
 }
 
 // BuildProgram checks and lowers every package of a program and writes
