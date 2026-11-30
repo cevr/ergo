@@ -53,13 +53,14 @@ func rcRefs(p nativeobj.Package, t int, base int) []rcRef fails nativeplan.NotLo
 func callDrop(a mut objfmt.Amd64Asm, o mut objfmt.Object, r rcRef) {
 	if r.Type >= 0 {
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, IfaceDropSym))
-	} else if r.Fn != "" {
+		return
+	}
+	if r.Fn != "" {
 		objfmt.LeaRipSym(a, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, r.Fn), uint64(0))
-		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
 	} else {
 		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
-		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
 	}
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
 }
 
 // dropSlot drops the references slot s of f holds.
