@@ -1,0 +1,223 @@
+// The framed link (wf10 FLEET-REMOTE-FRAMED): the caller's remote calls
+// to one peer share one connection, multiplexed by request id. A carry
+// registers its id in the connection's table of calls in flight, writes
+// its frame and waits; the connection's reader takes each reply's id out
+// of the table and ends that call Answered. When the connection breaks,
+// the reader marks it taken and takes the whole table at once, ending each
+// call in it Lost (OutcomeUnknown). The step this adds to CallDesign is
+// the table: a call ends either by its reply or by the break, never both,
+// and a call that registers after the break is not left in a table no
+// reader reads.
+//
+// Laws of MuxDesign:
+//   - EndsOnce (always): every call ends at most once;
+//   - AppliedAtMostOnce, AnsweredWasApplied (always): the peer runs a call
+//     at most once, and an answered call ran;
+//   - InFlightEnds (leadsto, weak fairness on the wire, the reader and the
+//     take): every call in flight ends, whatever the connection does;
+//   - BothLostOnOneBreak, AnsweredAfterRedial (sometimes): one break ends
+//     two calls in flight, each once; a call after it dials again and is
+//     answered.
+//
+// Faults, each a machine whose law Breaks shows the break:
+//   - WriterEndsItself: a write that fails ends its own call and leaves it
+//     in the table, so the take ends it again (EndsOnce);
+//   - ReplyKeepsEntry: the reader ends a call by its reply and leaves its
+//     id in the table, so a later break ends it again (EndsOnce);
+//   - RegisterAfterTake: a carry registers in a connection whose table was
+//     taken: nothing ends it (InFlightEnds).
+//
+// The scope: two calls, one peer, one connection and one dial again.
+
+// MuxWorld is each call's phase (MuxIdle, Registered, Written, Ran,
+// Replied, ReplyRead), whether its id is in the table, its ends, its
+// outcome (0 none, AnsweredOut, LostOut) and its runs at the peer; whether
+// the connection is alive, whether its table was taken, and the dials
+// after the first.
+type MuxWorld { Phase []int, InTable []int, Ends []int, Out []int, Runs []int, Alive bool, Taken bool, Dials int }
+
+type MuxAct = Register{I Slot} | WriteFrame{I Slot} | DeliverFrame{I Slot} | ReplyFrame{I Slot} | ReadReply{I Slot} | CutConn{} | TakeTable{} | Redial{}
+
+// Slot is one of the two calls of the scope.
+type Slot = First{} | Second{}
+
+func callIndex(s Slot) int {
+	match s {
+	case First:
+		0
+	case Second:
+		1
+	}
+}
+
+let MuxSound = 0
+let WriterEndsFault = 1
+let KeepsEntryFault = 2
+let AfterTakeFault = 3
+
+let MaxRedials = 1
+
+let MuxIdle = 0
+let Registered = 1
+let Written = 2
+let Ran = 3
+let Replied = 4
+let ReplyRead = 5
+
+let LostOut = 2
+
+func muxStart() MuxWorld {
+	MuxWorld{Phase: []int{0, 0}, InTable: []int{0, 0}, Ends: []int{0, 0}, Out: []int{0, 0}, Runs: []int{0, 0}, Alive: true, Taken: false, Dials: 0}
+}
+
+func muxEnd(w MuxWorld, i int, out int) MuxWorld {
+	MuxWorld{..w, Ends: setInt(w.Ends, i, w.Ends[i]+1), Out: setInt(w.Out, i, out)}
+}
+
+func muxPhase(w MuxWorld, i int, p int) MuxWorld { MuxWorld{..w, Phase: setInt(w.Phase, i, p)} }
+
+// takeAll ends every call in the table Lost and empties it.
+func takeAll(w MuxWorld) MuxWorld {
+	let mut out = MuxWorld{..w, Taken: true}
+	for i in 0..2 {
+		if out.InTable[i] == 1 {
+			out = MuxWorld{..muxEnd(out, i, LostOut), InTable: setInt(out.InTable, i, 0)}
+		}
+	}
+	out
+}
+
+func tableEmpty(w MuxWorld) bool { w.InTable[0] == 0 && w.InTable[1] == 0 }
+
+// muxNext is w after a under the fault f, or None when a is not enabled.
+func muxNext(f int, w MuxWorld, a MuxAct) Option[MuxWorld] {
+	match a {
+	case Register as r:
+		// A carry registers only in a connection whose table no break took.
+		if w.Phase[r.I.callIndex()] != MuxIdle || w.Taken && f != AfterTakeFault {
+			return None
+		}
+		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, r.I.callIndex(), Registered), InTable: setInt(w.InTable, r.I.callIndex(), 1)}}
+	case WriteFrame as x:
+		// A write to a broken connection fails; the take ends its call.
+		if w.Phase[x.I.callIndex()] != Registered {
+			return None
+		}
+		let n = muxPhase(w, x.I.callIndex(), Written)
+		if !w.Alive && f == WriterEndsFault {
+			return Some[MuxWorld]{Value: muxEnd(n, x.I.callIndex(), LostOut)}
+		}
+		Some[MuxWorld]{Value: n}
+	case DeliverFrame as d:
+		if w.Phase[d.I.callIndex()] != Written || !w.Alive {
+			return None
+		}
+		Some[MuxWorld]{Value: MuxWorld{..muxPhase(w, d.I.callIndex(), Ran), Runs: setInt(w.Runs, d.I.callIndex(), w.Runs[d.I.callIndex()]+1)}}
+	case ReplyFrame as y:
+		if w.Phase[y.I.callIndex()] != Ran || !w.Alive {
+			return None
+		}
+		Some[MuxWorld]{Value: muxPhase(w, y.I.callIndex(), Replied)}
+	case ReadReply as r:
+		// The reader takes the reply's id out of the table and ends its
+		// call; a reply read before the break is still read.
+		if w.Phase[r.I.callIndex()] != Replied || w.InTable[r.I.callIndex()] == 0 || w.Taken {
+			return None
+		}
+		let n = muxEnd(muxPhase(w, r.I.callIndex(), ReplyRead), r.I.callIndex(), AnsweredOut)
+		if f == KeepsEntryFault {
+			return Some[MuxWorld]{Value: n}
+		}
+		Some[MuxWorld]{Value: MuxWorld{..n, InTable: setInt(n.InTable, r.I.callIndex(), 0)}}
+	case CutConn:
+		if !w.Alive {
+			return None
+		}
+		Some[MuxWorld]{Value: MuxWorld{..w, Alive: false}}
+	case TakeTable:
+		if w.Alive || w.Taken {
+			return None
+		}
+		Some[MuxWorld]{Value: takeAll(w)}
+	case Redial:
+		// A carry finds the connection taken and dials a new one, with an
+		// empty table.
+		if !w.Taken || w.Dials >= MaxRedials || !tableEmpty(w) {
+			return None
+		}
+		Some[MuxWorld]{Value: MuxWorld{..w, Alive: true, Taken: false, Dials: w.Dials + 1}}
+	}
+}
+
+func muxStep(f int, w MuxWorld, a MuxAct) Decision[MuxWorld, string] {
+	match muxNext(f, w, a) {
+	case None:
+		Ignore
+	case Some[MuxWorld] as n:
+		Enter[MuxWorld]{Next: n.Value}
+	}
+}
+
+func stepMux(s MuxWorld, a MuxAct) Decision[MuxWorld, string]               { muxStep(MuxSound, s, a) }
+func stepWriterEndsItself(s MuxWorld, a MuxAct) Decision[MuxWorld, string]  { muxStep(WriterEndsFault, s, a) }
+func stepReplyKeepsEntry(s MuxWorld, a MuxAct) Decision[MuxWorld, string]   { muxStep(KeepsEntryFault, s, a) }
+func stepRegisterAfterTake(s MuxWorld, a MuxAct) Decision[MuxWorld, string] { muxStep(AfterTakeFault, s, a) }
+
+func waitingAt(w MuxWorld, i int) bool { w.Phase[i] != MuxIdle && w.Ends[i] == 0 }
+
+func endsOnce(w MuxWorld) bool             { w.Ends[0] <= 1 && w.Ends[1] <= 1 }
+func endedTwice(w MuxWorld) bool           { !endsOnce(w) }
+func muxAppliedAtMostOnce(w MuxWorld) bool { w.Runs[0] <= 1 && w.Runs[1] <= 1 }
+func muxAnsweredRan(w MuxWorld) bool {
+	(w.Out[0] != AnsweredOut || w.Runs[0] == 1) && (w.Out[1] != AnsweredOut || w.Runs[1] == 1)
+}
+func inFlight(w MuxWorld) bool           { waitingAt(w, 0) || waitingAt(w, 1) }
+func noneInFlight(w MuxWorld) bool       { !inFlight(w) }
+func bothLostOnOneBreak(w MuxWorld) bool { w.Dials == 0 && w.Out[0] == LostOut && w.Out[1] == LostOut }
+func answeredAfterRedial(w MuxWorld) bool {
+	w.Dials == 1 && (w.Out[0] == AnsweredOut && w.Out[1] == LostOut || w.Out[1] == AnsweredOut && w.Out[0] == LostOut)
+}
+
+// MuxDesign keeps every law in the scope.
+type MuxDesign machine[MuxWorld, MuxAct] {
+	initial: muxStart(),
+	step:    stepMux,
+	fair weak WriteFrame,
+	fair weak DeliverFrame,
+	fair weak ReplyFrame,
+	fair weak ReadReply,
+	fair weak TakeTable,
+
+	law EndsOnce always endsOnce,
+	law AppliedAtMostOnce always muxAppliedAtMostOnce,
+	law AnsweredWasApplied always muxAnsweredRan,
+	law InFlightEnds leadsto inFlight noneInFlight,
+	law BothLostOnOneBreak sometimes bothLostOnOneBreak,
+	law AnsweredAfterRedial sometimes answeredAfterRedial,
+}
+
+type WriterEndsItself machine[MuxWorld, MuxAct] {
+	initial: muxStart(),
+	step:    stepWriterEndsItself,
+
+	law Breaks sometimes endedTwice,
+}
+
+type ReplyKeepsEntry machine[MuxWorld, MuxAct] {
+	initial: muxStart(),
+	step:    stepReplyKeepsEntry,
+
+	law Breaks sometimes endedTwice,
+}
+
+type RegisterAfterTake machine[MuxWorld, MuxAct] {
+	initial: muxStart(),
+	step:    stepRegisterAfterTake,
+	fair weak WriteFrame,
+	fair weak DeliverFrame,
+	fair weak ReplyFrame,
+	fair weak ReadReply,
+	fair weak TakeTable,
+
+	law Breaks never leadsto inFlight noneInFlight,
+}
