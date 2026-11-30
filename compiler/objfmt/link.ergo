@@ -278,6 +278,13 @@ func linkLay(ls mut linkSet, gotSlots int, page uint64) linkLayout fails NotLink
 			align[d] = uint64(8)
 		}
 	}
+	// An RW segment with no file bytes maps no file page: the kernel
+	// zero-maps it and each .bss page faults on its first touch. One zero
+	// byte of .data makes it file-backed: exec maps the page and clears
+	// its rest (.bss there is then free).
+	if size[d] == uint64(0) && size[int(lkBss)] > uint64(0) {
+		size[d] = uint64(1)
+	}
 	let eh = int(lkEh)
 	if size[eh] > uint64(0) {
 		size[eh] = AlignUpUint64(size[eh], uint32(4)) + uint64(4)
@@ -302,7 +309,7 @@ func linkLay(ls mut linkSet, gotSlots int, page uint64) linkLayout fails NotLink
 	addr[t] = LinkBase + fileOff[t]
 	addr[ro] = LinkBase + fileOff[ro]
 	addr[eh] = LinkBase + fileOff[eh]
-	fileOff[d] = AlignUpUint64(rxEnd, uint32(align[d]))
+	fileOff[d] = linkDataOff(rxEnd, size[d], align[d], size[b], align[b], page)
 	addr[d] = AlignUpUint64(LinkBase+rxEnd, uint32(page)) + (fileOff[d] % page)
 	fileOff[b] = fileOff[d] + size[d]
 	addr[b] = AlignUpUint64(addr[d]+size[d], uint32(align[b]))
@@ -313,6 +320,80 @@ func linkLay(ls mut linkSet, gotSlots int, page uint64) linkLayout fails NotLink
 		at = at + size[c]
 	}
 	linkLayout{size: size, align: align, fileOff: fileOff, addr: addr, gotOff: gotOff, noteOff: noteOff, rxEnd: rxEnd}
+}
+
+// linkRWPages is the number of pages the RW segment touches when .data
+// (dataSize bytes) starts at file offset off: its address keeps off's
+// offset in the page, .bss follows at its alignment.
+func linkRWPages(off uint64, dataSize uint64, bssSize uint64, bssAlign uint64, page uint64) uint64 {
+	let start = off % page
+	let end = AlignUpUint64(start+dataSize, uint32(bssAlign)) + bssSize
+	(end+page-uint64(1))/page - start/page
+}
+
+// linkDataOff is .data's file offset after the RX content ending at rxEnd:
+// the next offset at its alignment, or the next page when that spans the
+// RW segment over fewer pages (file bytes under a page, against a page the
+// program would fault in and keep). Exec maps the page holding .data's
+// end and clears its rest, so .bss there costs no fault; a page past it is
+// zero-mapped and faults on its first touch.
+func linkDataOff(rxEnd uint64, dataSize uint64, dataAlign uint64, bssSize uint64, bssAlign uint64, page uint64) uint64 {
+	let near = AlignUpUint64(rxEnd, uint32(dataAlign))
+	let paged = AlignUpUint64(rxEnd, uint32(page))
+	if linkRWPages(paged, dataSize, bssSize, bssAlign, page) < linkRWPages(near, dataSize, bssSize, bssAlign, page) {
+		return paged
+	}
+	near
+}
+
+// LinkMapsTheBssPage: a program whose objects hold .bss and no .data gets
+// an RW segment with file bytes (so exec maps the page and clears it, and
+// .bss there needs no fault) over the fewest pages its size allows.
+law LinkMapsTheBssPage(seed uint32) {
+	let mut start = DevStartX64("c0")
+	let _ = AllocBss(&start, uint64(1)+uint64(seed%uint32(6000)), uint32(8))
+	let rest = linkArchive(seed, true, false) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let first = WriteELF64(start) catch {
+	case ObjError:
+		return false
+	}
+	let l = LinkExecutable(LinkELF64, [][]byte{first}.Concat(rest[1:rest.Len()]), DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	let rw = 64 + 56
+	let word = func(at int) uint64 {
+		let mut v = uint64(0)
+		for i in 0..8 {
+			v = v | (uint64(l.Image[at+i]) << uint64(8*i))
+		}
+		v
+	}
+	let page = uint64(4096)
+	let vaddr = word(rw + 16)
+	let filesz = word(rw + 32)
+	let memsz = word(rw + 40)
+	assert l.Image[rw] == byte(1) && filesz > uint64(0) && memsz > filesz
+	assert (vaddr%page+memsz+page-uint64(1))/page == (memsz+page-uint64(1))/page
+	true
+}
+
+// LinkRWPagesAreFewest: .data's offset is the near one unless the page
+// one spans fewer RW pages, and then it spans fewer; either keeps the
+// RX content before it and .data at its alignment.
+law LinkRWPagesAreFewest(rx uint16, data uint16, bss uint16, bssShift uint8) {
+	let page = uint64(4096)
+	let bssAlign = uint64(1) << uint64(bssShift%uint8(7))
+	let rxEnd = uint64(rx) + uint64(64)
+	let off = linkDataOff(rxEnd, uint64(data), uint64(8), uint64(bss), bssAlign, page)
+	let near = AlignUpUint64(rxEnd, uint32(8))
+	assert off >= rxEnd && off%uint64(8) == uint64(0)
+	assert off == near || linkRWPages(off, uint64(data), uint64(bss), bssAlign, page) < linkRWPages(near, uint64(data), uint64(bss), bssAlign, page)
+	assert off == near || off%page == uint64(0)
+	true
 }
 
 func linkDefined(ls mut linkSet, lay linkLayout) {
