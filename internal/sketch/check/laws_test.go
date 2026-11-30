@@ -471,13 +471,15 @@ func TestLawSites(t *testing.T) {
 }
 `},
 		// escaping.go: a law's operation parameter decides, as a function's
-		// does; a law's parameter of a function type is non-escaping.
+		// does; a law's parameter of a function type is non-escaping. A
+		// function type has no generator, so each law is also unfed (S108,
+		// LAW-UNFED; types.md, Laws 10).
 		{"a non-escaping law parameter", `type Runner {
 	Apply(f func(int) int) bool,
 	Keep(f own func(int) int) bool,
 
-	law Applies(f func(int) int) { Apply(f) },
-	law Keeps(f func(int) int) { Keep(f) }, // want S108
+	law Applies(f func(int) int) { Apply(f) }, // want S108
+	law Keeps(f func(int) int) { Keep(f) }, // want S108 S108
 }
 `},
 		// withown.go capabilityCloses walks law bodies.
