@@ -48,11 +48,11 @@ ErgoHostText ergo_os_getcwd(void);
 ErgoHostText ergo_io_read_all(void);
 ErgoHostLine ergo_io_line(void);
 
-static int64_t t_argc;
+static int t_argc;
 static char **t_argv;
 static char **t_envp;
 
-int64_t ergo_rt_argc(void) { return t_argc; }
+int ergo_rt_argc(void) { return t_argc; }
 char **ergo_rt_argv(void) { return t_argv; }
 char **ergo_rt_envp(void) { return t_envp; }
 

@@ -39,7 +39,7 @@ typedef struct ErgoHostLine {
     int64_t err;
 } ErgoHostLine;
 
-int64_t ergo_rt_argc(void);
+int ergo_rt_argc(void);
 char **ergo_rt_argv(void);
 char **ergo_rt_envp(void);
 int64_t ergo_sys_getcwd(char *buf, size_t n);
