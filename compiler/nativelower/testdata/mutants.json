@@ -398,6 +398,18 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-box-drop-skips-fields",
+      "origin": "nativelower strings",
+      "file": "compiler/nativelower/boxdrop.ergo",
+      "decl": "emitBoxDrops",
+      "from": "\t\tobjfmt.LeaRipSym(&d, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, boxDropSym(p, t)), uint64(0))",
+      "to": "\t\tobjfmt.MovImm64(&d, objfmt.X64Rsi, uint64(0))",
+      "rule": "An interface's box of a value that holds strings drops them when it is freed (its type's drop routine): the leak check of a main that fails with Stop{Message} built by concatenation finds none left. Killed by hand (2026-11-30).",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }

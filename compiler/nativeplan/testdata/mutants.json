@@ -33,6 +33,56 @@
         "compiler/nativeplan:law:PlanRCPlansAnAddressOfAPlainSlot",
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativeplan-drop-inside-op-before",
+      "origin": "nativeplan strings",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "PlanRCLending",
+      "from": "} else if ins.Op == perceus.OpDrop && j > 0 && pos[j-1] == pos[j] {",
+      "to": "} else if ins.Op == perceus.OpDrop && j < 0 {",
+      "rule": "A drop that falls between two instructions of one op (a concatenation's first operand at its last use) runs after the op, never before it: before it, the op reads a dropped string. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:DropsInsideAnOpComeAfterIt",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativeplan-lent-params-followed",
+      "origin": "nativeplan borrowed parameters",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "lentView",
+      "from": "\t\tif own[k] && k < f.Params.Len() {",
+      "to": "\t\tif own[k] && k < 0 {",
+      "rule": "A lent parameter is not followed by the plan: its function neither dups nor drops it on any path, the caller keeps its reference. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:LentParamsAreReadOnly"
+      ]
+    },
+    {
+      "name": "nativeplan-strings-not-counted",
+      "origin": "nativeplan strings",
+      "file": "compiler/nativeplan/rc.ergo",
+      "decl": "IsRC",
+      "from": "if k == nativeobj.KSlice || k == nativeobj.KIface || k == nativeobj.KString {",
+      "to": "if k == nativeobj.KSlice || k == nativeobj.KIface {",
+      "rule": "A string is counted: a string parameter its function owns and does not keep is dropped. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:StringsAreCountedLiteralsAreNot"
+      ]
+    },
+    {
+      "name": "nativeplan-lends-keyed-by-name",
+      "origin": "nativeplan borrowed parameters",
+      "file": "compiler/nativeplan/borrow.ergo",
+      "decl": "LendsOf",
+      "from": "\t\tmodes[nativeobj.SymName(p, fn.Name)] = m\n\t}\n\tlet mut changed = true",
+      "to": "\t\tmodes[fn.Name] = m\n\t}\n\tlet mut changed = true",
+      "rule": "A function's parameter modes are keyed by its symbol, as its calls name it: a caller passes a lent argument without its reference (no dup), as the lent callee never drops it. Keyed by its bare name, the callee is lent and its callers own: a dup per call that nothing drops. Killed by hand (2026-11-30).",
+      "killers": [
+        "compiler/nativeplan:law:LentParamsAreReadOnly",
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
     }
   ]
 }
