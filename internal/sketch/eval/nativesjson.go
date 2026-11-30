@@ -37,6 +37,9 @@ func registerNativesjson(t nativeTables) {
 	natives["json.appendBool"] = jsonAppend(func(args []Value) string { return strconv.FormatBool(args[0].(bool)) })
 	t.reads["json.appendFloat"] = "sliceV float64"
 	natives["json.appendFloat"] = jsonAppend(func(args []Value) string { return jsonFloat(args[0].(float64)) })
+	// goAppendFloat is the oracle AppendFloatAgreesWithGo holds appendFloat to.
+	t.reads["json.goAppendFloat"] = "sliceV float64"
+	natives["json.goAppendFloat"] = jsonAppend(func(args []Value) string { return jsonFloat(args[0].(float64)) })
 	t.reads["json.bytesText"] = "sliceV"
 	natives["json.bytesText"] = bytesText
 	// std strings' borrowed buffer (NOPRIV-JSON): the evaluator keeps no

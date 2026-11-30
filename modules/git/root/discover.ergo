@@ -59,14 +59,6 @@ func checkPathTrust(path string, trust TrustPolicy) fails PathEscape | Untrusted
 	}
 }
 
-func isDir(path string) bool needs fs.Files {
-	let info = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return false
-	}
-	info.Dir
-}
-
 func fileExists(path string) bool needs fs.Files {
 	let _ = fs.Files.Lstat(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
@@ -104,8 +96,8 @@ func isGitDir(dir string) bool needs fs.Files {
 	if fileExists(filepath.Join([]string{dir, "commondir"})) {
 		return true
 	}
-	let hasObjects = isDir(filepath.Join([]string{dir, "objects"}))
-	let hasRefs = isDir(filepath.Join([]string{dir, "refs"})) || isDir(filepath.Join([]string{dir, "reftable"}))
+	let hasObjects = fs.IsDir(filepath.Join([]string{dir, "objects"}))
+	let hasRefs = fs.IsDir(filepath.Join([]string{dir, "refs"})) || fs.IsDir(filepath.Join([]string{dir, "reftable"}))
 	hasObjects && hasRefs
 }
 
@@ -154,7 +146,7 @@ func resolveCommonDir(gitDir string, trust TrustPolicy) string fails BadCommonDi
 	}
 	let resolved = filepath.AbsFrom(gitDir, rel)
 	try checkPathTrust(resolved, trust)
-	if !isDir(resolved) {
+	if !fs.IsDir(resolved) {
 		return BadCommonDir{Path: resolved, Reason: "commondir target is not a directory"}
 	}
 	resolved

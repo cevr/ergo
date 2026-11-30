@@ -5,7 +5,10 @@
 // until import go reads Go's ErrRange (GBX3), a catch of go.Error stops
 // boxing Go's error (Unquote) and the appender fact lands (FK2). Go's one error,
 // a *NumError with ErrSyntax or ErrRange, is two failures here, so a
-// caller tells "not a number" from "too big" with a match.
+// caller tells "not a number" from "too big" with a match. Float text
+// (FormatFloat, AppendFloat, ParseFloat) is Ergo: a port of Go's
+// internal/strconv (ftoa.ergo, atof.ergo, uscale.ergo, decimal.ergo), byte
+// for byte Go's text.
 
 import strings
 import go strconv
@@ -67,10 +70,6 @@ extern go ergo.local/prototype/runtime/v1.StrconvAtoi func Atoi(s string) int fa
 // bits outside those values is a defect.
 extern go ergo.local/prototype/runtime/v1.StrconvParseInt func ParseInt(s string, base int, bits int) int64 fails Malformed | OutOfRange
 
-// ParseFloat is the float64 in s, in Go's syntax (decimal, hexadecimal,
-// "Inf", "NaN"). A number too large for float64 fails OutOfRange.
-extern go ergo.local/prototype/runtime/v1.StrconvParseFloat func ParseFloat(s string) float64 fails Malformed | OutOfRange
-
 // ParseBool is the bool in s: 1, t, T, TRUE, true, True, 0, f, F, FALSE,
 // false or False. Any other text fails Malformed. It is Go's ParseBool
 // as an Ergo match: Go's failure is a *NumError it allocates, which a
@@ -89,11 +88,6 @@ func ParseBool(s string) bool fails Malformed {
 // FormatBool is "true" or "false".
 func FormatBool(b bool) string { strconv.FormatBool(b) }
 
-// FormatFloat is f in the format fmt ('e', 'E', 'f', 'g', 'G', 'b', 'x'
-// or 'X') with prec digits; prec -1 is the fewest digits that read back
-// as f exactly.
-func FormatFloat(f float64, fmt byte, prec int) string { strconv.FormatFloat(f, fmt, prec, 64) }
-
 // AppendInt is out with FormatInt(n, base) appended: Go's
 // strconv.AppendInt. It appends in place when out has room, so a writer
 // that holds its buffer (`t.out = AppendInt(t.out, n, 10)`) writes a
@@ -102,10 +96,6 @@ extern go ergo.local/prototype/runtime/v1.StrconvAppendInt func AppendInt(out []
 
 // AppendUint is out with n in base appended, as AppendInt.
 extern go ergo.local/prototype/runtime/v1.StrconvAppendUint func AppendUint(out []byte, n uint64, base int) []byte
-
-// AppendFloat is out with FormatFloat(f, fmt, prec) appended, as
-// AppendInt.
-extern go ergo.local/prototype/runtime/v1.StrconvAppendFloat func AppendFloat(out []byte, f float64, fmt byte, prec int) []byte
 
 // Quote is s as a double-quoted Go string literal, with Go escapes.
 func Quote(s string) string { strconv.Quote(s) }
