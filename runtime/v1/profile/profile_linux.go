@@ -255,6 +255,19 @@ func openSampler() (*sampler, error) {
 	return s, nil
 }
 
+// isClosed reports whether c is closed, without waiting.
+func isClosed(c chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// drainLoop empties the rings while the program runs. It is the sampler's
+// own goroutine, no task's: no task waits on it but ProfileSample, which
+// parks on the program's end and stops it after.
 func (s *sampler) drainLoop() {
 	defer close(s.stopped)
 	t := time.NewTicker(drainEvery)
@@ -421,17 +434,24 @@ func ProfileSample(t *rt.Task, path string, args []string, env map[string]string
 	}
 	// A stop of the caller's task kills the program's group; the group's id
 	// is the program's pid, which nothing reaps before Wait below.
-	waited := make(chan error, 1)
-	go func() { waited <- cmd.Wait() }()
-	stopped := false
+	// The caller's task parks on the program's end (rt.Park), so a clock's
+	// domain sees it wait: the program's waiter wakes it (rt.Wake).
+	waited := make(chan struct{})
 	var waitErr error
+	go func() {
+		err := cmd.Wait()
+		rt.Wake(t, waited, func() { waitErr = err; close(waited) })
+	}()
+	parked := rt.Park(t, waited, t.Done(), func() bool { return isClosed(waited) })
+	stopped := false
 	select {
-	case waitErr = <-waited:
+	case <-waited:
 	case <-t.Done():
 		stopped = true
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		waitErr = <-waited
+		<-waited
 	}
+	parked.Unpark()
 	close(s.stop)
 	<-s.stopped
 	if stopped {

@@ -1,4 +1,5 @@
 import exec
+import slices
 import strings
 
 func editAt(id string, path string, from string, to string) string {
@@ -87,7 +88,11 @@ func PlanDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func
 	let _ = echoUntil(old, "old", "", out)
 	out("old: exit \(old.Wait())")
 	let _ = echoUntilPrefix(next, "new", "work: plan p: plan ended", out)
-	try remote(runner, steer, url, "owner", []string{"plan-status", "--plan", "p"}, out)
+	let status = try runQuiet(runner, "status", r.Exe, []string{"--store", ":memory:", "remote", url, "plan-status", "--plan", "p"})
+	out("owner: plan-status: \(statusPart(status))")
+	for _, l in stepsByUnit(status, []string{"c", "a", "b", "d"}) {
+		out("owner: \(l)")
+	}
 	let log = try runQuiet(runner, "git", "git", []string{"-C", "\(r.Dir)/repo", "log", "--format=%h %s"})
 	for _, l in strings.Split(strings.TrimSpace(log), "\n") {
 		out("base: \(l)")
@@ -95,4 +100,33 @@ func PlanDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func
 	try signalDaemon(runner, "new", next, "TERM")
 	let _ = echoUntil(next, "new", "", out)
 	out("new: exit \(next.Wait())")
+}
+
+// stepsByUnit are a plan status's steps as lines: the plan's own steps (its ask, batches, tiers, base checks and end) in their order, then each unit's steps in their order, without the base a round started on (which land came first is the timing too). A unit's steps keep their order, and the plan's steps are the coordinator's alone, but how a unit's steps fall between the plan's is its worker's timing (a unit may run while another lands).
+func stepsByUnit(text string, units []string) []string {
+	let at = strings.Index(text, ",\"steps\":[\"")
+	let end = strings.LastIndex(text, "\"]")
+	if at < 0 || end < at {
+		return []string{strings.TrimSpace(text)}
+	}
+	let steps = strings.Split(text.Slice(at+11, end), "\",\"")
+	let mut own = []string{}
+	let mut out = []string{}
+	for _, s in steps {
+		let w = strings.Fields(s)
+		if w.Len() == 0 || !slices.Contains(units, w[0]) {
+			own = own.Append(s)
+		}
+	}
+	out = out.Append("plan steps: \(strings.Join(own, " | "))")
+	for _, u in units {
+		let mine = slices.Transform(slices.Filter(steps, func(s string) bool { strings.HasPrefix(s, u+" ") }), baseless)
+		out = out.Append("steps of \(u): \(strings.Join(mine, " | "))")
+	}
+	out
+}
+
+func baseless(s string) string {
+	let at = strings.Index(s, " started on the base at ")
+	if at < 0 { s } else { s.Slice(0, at) + " started" }
 }

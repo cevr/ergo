@@ -47,6 +47,8 @@ typedef struct Waiter {
     _Atomic uint32_t lk;
     uint32_t done;
     uint32_t granted;
+    /* A child's output: its entry's end turns it away (cut_kid_waiters). */
+    uint32_t kid;
 } Waiter;
 
 /* An Ask's or a State read's reply, on the asker's stack. */
@@ -81,30 +83,56 @@ typedef struct Feed {
     ErgoActor *a;
 } Feed;
 
-/* An entry's work, on its fiber. result and pushed are its end: a defect,
-   and whether it reached the mailbox. */
+/* An entry's work, on a detached fiber, so a work that returned holds no
+   stack while its entry lasts (a work that starts children and returns).
+   Under lk: over, result (a defect, with W_PUSHED when it reached the
+   mailbox) and joiner, the runner waiting for the end; f is valid while
+   over is 0. */
 struct ErgoActorWork {
     ErgoActor *a;
     void *env;
     ErgoFiber *f;
     uint32_t epoch;
     uint32_t result;
-    _Atomic uint32_t pushed;
-    _Atomic uint32_t over;
-    uint64_t _pad;
+    _Atomic uint32_t lk;
+    uint32_t over;
+    Waiter *joiner;
 };
 
-/* What an actor with a work, a source or a supervisor holds beyond its
-   record, taken at the first need. late: a source's defect that came when
-   admission had closed. */
+#define W_PUSHED 0x100u
+
+/* A child of an entry (rule 13), in its parent's list, the last started
+   first. child is NULL while its start runs. lost: its defect did not
+   reach the parent's mailbox, so the parent's stop of it raises it. */
+typedef struct Kid {
+    struct Kid *next;
+    _Atomic(ErgoActor *) child;
+    ErgoActor *parent;
+    ErgoActorToParent to_parent;
+    uint32_t epoch;
+    _Atomic uint32_t lost;
+    uint64_t _pad;
+} Kid;
+
+/* The open entry's children have stopped: no child starts until the next
+   entry opens. */
+#define KIDS_CLOSED ((Kid *)(uintptr_t)1)
+
+/* What an actor with a work, a source, a supervisor or children holds
+   beyond its record, taken at the first need. late: a source's defect
+   that came when admission had closed. A supervised actor is never a
+   child, so decide_ctx and up share a word. kids is under the lock. */
 typedef struct Ext {
     Feed *feeds;
     ErgoActorWork *work;
-    void *decide_ctx;
+    union {
+        void *decide_ctx;
+        Kid *up;
+    };
     _Atomic uint32_t late;
     _Atomic uint32_t restarts;
     uint64_t stale;
-    uint64_t _pad;
+    Kid *kids;
 } Ext;
 
 /* An armed timer, which holds no fiber (ergo_timer_arm). */
@@ -164,7 +192,7 @@ enum { CTR_HEAP = NCLS, CTR_STACKS, CTR_ACTIVATIONS, CTR_ACTORS, NCTR };
 static const uint32_t cls_size[NCLS] = {24u, 48u, ERGO_ACTOR_RECORD_BYTES, TIMER_CLASS};
 _Static_assert(sizeof(Node) <= 24, "a node fits its class");
 _Static_assert(sizeof(struct ErgoActorMonitor) <= 48 && sizeof(struct ErgoActorLink) <= 48, "small class");
-_Static_assert(sizeof(Feed) <= 48 && sizeof(struct ErgoActorWork) <= 48 && sizeof(Ext) <= 48, "small class");
+_Static_assert(sizeof(Feed) <= 48 && sizeof(struct ErgoActorWork) <= 48 && sizeof(Ext) <= 48 && sizeof(Kid) <= 48, "small class");
 /* compiler/nativeabi/actor.ergo, ActorExtBytes and ActorTimerBytes. */
 _Static_assert(TIMER_CLASS == 160u, "an armed timer is 160 bytes");
 
@@ -445,7 +473,7 @@ static Ext *ext_of(ErgoActor *a) {
     return a->ext;
 }
 
-static ErgoActor *spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, uint32_t flags, void *ctx) {
+static ErgoActor *spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, uint32_t flags, void *ctx, Kid *up) {
     atomic_store_explicit(&ergo_sched_park_hook, drainer_parks, memory_order_relaxed);
     ErgoActor *a = (ErgoActor *)pool_get(CLS_REC);
     memset(a, 0, sizeof *a);
@@ -462,17 +490,20 @@ static ErgoActor *spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, uin
     ctr_add(pool_tls(), CTR_ACTORS, 1);
     if ((flags & F_SUPERVISED) != 0u) {
         ext_of(a)->decide_ctx = ctx;
+    } else if (up != NULL) {
+        /* Before the first entry opens: its work may make the child step. */
+        ext_of(a)->up = up;
     }
     open_entry(a);
     return a;
 }
 
 ErgoActor *ergo_actor_spawn(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1) {
-    return spawn(spec, s0, s1, 0u, NULL);
+    return spawn(spec, s0, s1, 0u, NULL, NULL);
 }
 
 ErgoActor *ergo_actor_supervise(const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, void *decide_ctx) {
-    return spawn(spec, s0, s1, spec->decide != NULL ? F_SUPERVISED : 0u, decide_ctx);
+    return spawn(spec, s0, s1, spec->decide != NULL ? F_SUPERVISED : 0u, decide_ctx, NULL);
 }
 
 void ergo_actor_retain(ErgoActor *a) {
@@ -668,16 +699,20 @@ static bool take_free_slot(ErgoActor *a) {
    waiter count before it reads the slot count (so a runner that frees a
    slot after the read sees the announcement), takes a free slot only when
    no one is queued, and otherwise joins the queue's tail and parks until
-   the runner hands it a slot: first come, first served. */
-static bool reserve(ErgoActor *a) {
+   the runner hands it a slot: first come, first served. A child's output
+   (k) does not wait once its entry's children stop: the parent's runner,
+   which frees the slots, then waits for the child's end. */
+static bool reserve(ErgoActor *a, const Kid *k) {
     if (atomic_load_explicit(&a->waiters_n, memory_order_seq_cst) == 0u && take_free_slot(a)) {
         return true;
     }
     Waiter w;
     memset(&w, 0, sizeof w);
     w.f = ergo_fiber_self();
+    w.kid = k != NULL;
     spin_lock(&a->lock);
-    if ((atomic_load_explicit(&a->gate, memory_order_seq_cst) & GATE_CLOSED) != 0u) {
+    if ((atomic_load_explicit(&a->gate, memory_order_seq_cst) & GATE_CLOSED) != 0u ||
+        (k != NULL && (a->ext->kids == KIDS_CLOSED || atomic_load_explicit(&a->epoch, memory_order_relaxed) != k->epoch))) {
         spin_unlock(&a->lock);
         return false;
     }
@@ -772,10 +807,43 @@ static uint32_t push_reserved(ErgoActor *a, uint32_t kind, void *msg, uint32_t e
 }
 
 static uint32_t push(ErgoActor *a, uint32_t kind, void *msg, uint32_t epoch) {
-    if (a->capacity != 0u && !reserve(a)) {
+    if (a->capacity != 0u && !reserve(a, NULL)) {
         return ERGO_SEND_STOPPED;
     }
     return push_reserved(a, kind, msg, epoch);
+}
+
+/* A child's signal to its parent, tagged with the child's entry. */
+static uint32_t kid_push(const Kid *k, uint32_t kind, void *msg) {
+    ErgoActor *p = k->parent;
+    if (p->capacity != 0u && !reserve(p, k)) {
+        return ERGO_SEND_STOPPED;
+    }
+    return push_reserved(p, kind, msg, k->epoch);
+}
+
+/* Under a's lock: the children's outputs waiting for room are turned
+   away; they are of an entry that ended. */
+static void cut_kid_waiters(ErgoActor *a) {
+    for (;;) {
+        Waiter *t = a->waiters;
+        Waiter *found = NULL;
+        if (t != NULL) {
+            Waiter *p = t;
+            do {
+                if (p->kid != 0u) {
+                    found = p;
+                    break;
+                }
+                p = p->next;
+            } while (p != t);
+        }
+        if (found == NULL) {
+            return;
+        }
+        (void)waiters_remove(a, found);
+        waiter_wake(found);
+    }
 }
 
 uint32_t ergo_actor_send(ErgoActor *a, void *msg) {
@@ -903,12 +971,19 @@ static void arm_timer(ErgoActor *a, int64_t delay, void *signal) {
 
 static void work_main(void *arg) {
     ErgoActorWork *w = (ErgoActorWork *)arg;
-    w->result = w->a->spec->work_run(w, w->env);
-    if (w->result == ERGO_STEP_DEFECTED && push(w->a, K_DEFECT, (void *)(uintptr_t)ERGO_REASON_WORK, 0u) == ERGO_SEND_OK) {
-        atomic_store_explicit(&w->pushed, 1u, memory_order_release);
+    uint32_t res = w->a->spec->work_run(w, w->env);
+    if (res == ERGO_STEP_DEFECTED && push(w->a, K_DEFECT, (void *)(uintptr_t)ERGO_REASON_WORK, 0u) == ERGO_SEND_OK) {
+        res |= W_PUSHED;
     }
-    atomic_store_explicit(&w->over, 1u, memory_order_release);
     ctr_add(pool_tls(), CTR_STACKS, -1);
+    /* The last touch of w: after the unlock the runner may free it. */
+    spin_lock(&w->lk);
+    w->result = res;
+    w->over = 1u;
+    if (w->joiner != NULL) {
+        waiter_wake(w->joiner);
+    }
+    spin_unlock(&w->lk);
 }
 
 uint32_t ergo_actor_work_send(ErgoActorWork *w, void *msg) {
@@ -925,6 +1000,13 @@ ErgoActor *ergo_actor_work_actor(ErgoActorWork *w) {
 /* Opens the entry of the committed state: arms its timer, starts its work. */
 static void open_entry(ErgoActor *a) {
     const ErgoActorSpec *sp = a->spec;
+    if (a->ext != NULL) {
+        spin_lock(&a->lock);
+        if (a->ext->kids == KIDS_CLOSED) {
+            a->ext->kids = NULL;
+        }
+        spin_unlock(&a->lock);
+    }
     if (sp->after != NULL) {
         void *sig = NULL;
         int64_t d = sp->after(a->state, &sig);
@@ -940,7 +1022,13 @@ static void open_entry(ErgoActor *a) {
             w->env = env;
             w->epoch = atomic_load_explicit(&a->epoch, memory_order_relaxed);
             ext_of(a)->work = w;
-            w->f = spawn_counted(work_main, w);
+            /* f is read under lk only, so the store needs it too: the
+               work may end before this returns. */
+            ErgoFiber *f = spawn_counted(work_main, w);
+            spin_lock(&w->lk);
+            w->f = f;
+            spin_unlock(&w->lk);
+            ergo_detach(f);
         }
     }
 }
@@ -953,11 +1041,102 @@ static bool stop_work(ErgoActor *a) {
     }
     ErgoActorWork *w = a->ext->work;
     a->ext->work = NULL;
-    ergo_fiber_stop(w->f);
-    (void)ergo_join(w->f);
-    bool lost = w->result == ERGO_STEP_DEFECTED && atomic_load_explicit(&w->pushed, memory_order_acquire) == 0u;
+    spin_lock(&w->lk);
+    if (w->over == 0u) {
+        Waiter j;
+        memset(&j, 0, sizeof j);
+        j.f = ergo_fiber_self();
+        w->joiner = &j;
+        ergo_fiber_stop(w->f);
+        spin_unlock(&w->lk);
+        waiter_park(&j);
+        /* Its waker unlocks after the wake. */
+        spin_lock(&w->lk);
+    }
+    spin_unlock(&w->lk);
+    bool lost = w->result == ERGO_STEP_DEFECTED;
     pool_put(CLS_SMALL, w);
     return lost;
+}
+
+/* Stops the open entry's children (rule 13), the last started first, and
+   waits for each end; each child stops its own children first, in its
+   end. No child starts until the next entry opens, and the outputs that
+   wait for room are turned away. true: a child's defect did not reach the
+   mailbox, so it is the runner's. */
+static bool stop_kids(ErgoActor *a) {
+    Ext *x = a->ext;
+    if (x == NULL) {
+        return false;
+    }
+    spin_lock(&a->lock);
+    Kid *k = x->kids;
+    x->kids = KIDS_CLOSED;
+    if (k != NULL && k != KIDS_CLOSED) {
+        cut_kid_waiters(a);
+    }
+    spin_unlock(&a->lock);
+    if (k == KIDS_CLOSED) {
+        return false;
+    }
+    bool lost = false;
+    while (k != NULL) {
+        Kid *n = k->next;
+        ErgoActor *c;
+        while ((c = atomic_load_explicit(&k->child, memory_order_acquire)) == NULL) {
+            /* Its start runs on the work's fiber. */
+            ergo_yield();
+        }
+        ergo_actor_stop(c);
+        (void)ergo_actor_wait(c, NULL);
+        c->ext->up = NULL;
+        if (atomic_load_explicit(&k->lost, memory_order_acquire) != 0u) {
+            lost = true;
+        }
+        ergo_actor_release(c);
+        pool_put(CLS_SMALL, k);
+        k = n;
+    }
+    return lost;
+}
+
+ErgoActor *ergo_actor_child(ErgoActorWork *w, const ErgoActorSpec *spec, uint64_t s0, uint64_t s1, ErgoActorToParent to_parent) {
+    ErgoActor *p = w->a;
+    if (ergo_fiber_stopping()) {
+        return NULL;
+    }
+    Kid *k = (Kid *)pool_zget(CLS_SMALL);
+    k->parent = p;
+    k->to_parent = to_parent;
+    k->epoch = w->epoch;
+    spin_lock(&p->lock);
+    bool open = p->ext->kids != KIDS_CLOSED && atomic_load_explicit(&p->epoch, memory_order_relaxed) == w->epoch;
+    if (open) {
+        k->next = p->ext->kids;
+        p->ext->kids = k;
+    }
+    spin_unlock(&p->lock);
+    if (!open) {
+        pool_put(CLS_SMALL, k);
+        return NULL;
+    }
+    ErgoActor *c = spawn(spec, s0, s1, 0u, NULL, k);
+    /* The entry's reference. */
+    ergo_actor_retain(c);
+    atomic_store_explicit(&k->child, c, memory_order_release);
+    return c;
+}
+
+/* A child's output, to its parent as a signal of the child's entry. */
+static Kid *up_of(const ErgoActor *a) {
+    return (a->flags & F_SUPERVISED) == 0u && a->ext != NULL ? a->ext->up : NULL;
+}
+
+static void deliver(Kid *k, const void *out) {
+    void *m = k->to_parent(out);
+    if (m != NULL && kid_push(k, K_WORK, m) != ERGO_SEND_OK) {
+        drop_msg(k->parent, m);
+    }
 }
 
 static void feed_main(void *arg) {
@@ -1058,8 +1237,13 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
     }
     Ext *x = a->ext;
     if (x != NULL) {
-        /* The work, then the sources (rules 5 and 14): a defect of either
-           that did not reach the mailbox is the exit's. */
+        /* The children, the work, then the sources (rules 13, 5 and 14):
+           a defect of any of them that did not reach the mailbox is the
+           exit's. */
+        if (stop_kids(a) && normal_exit(kind)) {
+            kind = ERGO_EXIT_DEFECTED;
+            reason = ERGO_REASON_CHILD;
+        }
         if (stop_work(a) && normal_exit(kind)) {
             kind = ERGO_EXIT_DEFECTED;
             reason = ERGO_REASON_WORK;
@@ -1114,6 +1298,12 @@ static void finish(ErgoActor *a, uint32_t kind, void *value, uint32_t reason) {
         atomic_store_explicit(&a->tail, &a->stub, memory_order_relaxed);
     }
     heap_free(a);
+    Kid *up = up_of(a);
+    if (up != NULL && kind == ERGO_EXIT_DEFECTED &&
+        kid_push(up, K_DEFECT, (void *)(uintptr_t)ERGO_REASON_CHILD) != ERGO_SEND_OK) {
+        /* The parent is stopping it: the parent's stop raises it. */
+        atomic_store_explicit(&up->lost, 1u, memory_order_release);
+    }
     /* Dead and the monitors taken in one step under the lock; a monitor
        takes the same lock, so it is told by this end or at once. */
     spin_lock(&a->lock);
@@ -1160,6 +1350,9 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
             finish(a, ERGO_EXIT_DEFECTED, value, reason);
             return true;
         }
+        /* The incarnation's children, then its work: their defects are
+           the crash's. */
+        (void)stop_kids(a);
         (void)stop_work(a);
         /* What was queued before the crash: an envelope admitted after this
            look is the next incarnation's. */
@@ -1216,16 +1409,21 @@ static bool crash(ErgoActor *a, void *value, uint32_t reason) {
     }
 }
 
-/* A new entry (Enter, Emit): the old one's work stops, its timer goes
-   stale with the epoch, and the new one opens. true: the work defected
-   at its stop. */
-static bool enter(ErgoActor *a) {
+/* A new entry (Enter, Emit): the old one's children stop, then its work
+   (rule 13), its timer goes stale with the epoch, and the new one opens.
+   Not ERGO_REASON_NONE: a defect of a child or of the work that reached no
+   mailbox, the actor's own. */
+static uint32_t enter(ErgoActor *a) {
+    bool lost = stop_kids(a);
     if (stop_work(a)) {
-        return true;
+        return ERGO_REASON_WORK;
+    }
+    if (lost) {
+        return ERGO_REASON_CHILD;
     }
     atomic_store_explicit(&a->epoch, atomic_load_explicit(&a->epoch, memory_order_relaxed) + 1u, memory_order_release);
     open_entry(a);
-    return false;
+    return ERGO_REASON_NONE;
 }
 
 /* Steps one node; true when the actor ended. */
@@ -1262,17 +1460,25 @@ static bool handle(ErgoActor *a, Node *nd) {
     }
     void *o = NULL;
     uint32_t st = sp->step(a, a->state, m, &o);
+    if (o != NULL && (st == ERGO_STEP_CONTINUE || st == ERGO_STEP_ENTERED || st == ERGO_STEP_FINISHED)) {
+        /* A child's output goes to its parent first (rule 15). */
+        Kid *k = up_of(a);
+        if (k != NULL) {
+            deliver(k, o);
+        }
+    }
     switch (st) {
     case ERGO_STEP_CONTINUE:
-    case ERGO_STEP_ENTERED:
-        if (st == ERGO_STEP_ENTERED && enter(a)) {
+    case ERGO_STEP_ENTERED: {
+        uint32_t why = st == ERGO_STEP_ENTERED ? enter(a) : ERGO_REASON_NONE;
+        if (why != ERGO_REASON_NONE) {
             if (o != NULL && sp->drop_out != NULL) {
                 sp->drop_out(o);
             }
             if (r != NULL) {
                 answer(r, ERGO_SEND_STOPPED, NULL);
             }
-            return crash(a, NULL, ERGO_REASON_WORK);
+            return crash(a, NULL, why);
         }
         if (r != NULL) {
             answer(r, ERGO_SEND_OK, o);
@@ -1280,6 +1486,7 @@ static bool handle(ErgoActor *a, Node *nd) {
             sp->drop_out(o);
         }
         return false;
+    }
     case ERGO_STEP_FINISHED:
         /* Admission closes before the answer (rule 8): a caller that has
            the Done can no longer have a Send admitted and then dropped. */
