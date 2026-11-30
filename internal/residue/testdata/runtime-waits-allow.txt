@@ -50,7 +50,6 @@ runtime/v1/http/http_engine.go	engineListener.accept	no task: the engine's accep
 runtime/v1/http/http_engine.go	engineListener.handOver	no task: a connection goroutine hands its connection to net/http's accept goroutine
 runtime/v1/http/http_engine.go	engineConn.startBackgroundRead	no task: the background read goroutine hands its count to the connection goroutine
 runtime/v1/http/http_engine.go	engineConn.abortBackgroundRead	no task: the connection goroutine, between requests, waits for its background read, which a past read deadline ends
-runtime/v1/net/net.go	onStop	no task: the stop watcher goroutine of a blocking host call waits for the task's stop or the call's end
 
 # the host: the clock cannot see a process or an input (rt idle.go), so a
 # wait on one keeps an Advance waiting until the host answers

@@ -13,7 +13,7 @@
 //	fleet routecost STORE local|forward|unknown N
 //	fleet callnode STORE NAME HOLD [http|framed]
 //	fleet remotecall STORE [http|framed]
-//	fleet callcost STORE N [http|framed]
+//	fleet callcost STORE N [http|framed] [K]
 //	fleet pool STORE LOGS
 //	fleet loadcost STORE renew|report N
 //	fleet poolnode STORE NAME DIR POOL
@@ -177,7 +177,18 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		case strconv.Malformed, strconv.OutOfRange:
 			return fail("no count " + args[2])
 		}
-		try callCost(files, args[1], n, try wireOf(args, 3))
+		let k = if args.Len() >= 5 {
+			strconv.Atoi(args[4]) catch {
+			case strconv.Malformed, strconv.OutOfRange:
+				return fail("no count of callers " + args[4])
+			}
+		} else {
+			1
+		}
+		if k < 1 {
+			return fail("no count of callers " + args[4])
+		}
+		try callCost(files, args[1], n, k, try wireOf(args, 3))
 		return
 	}
 	if args.Len() == 3 && args[0] == "pool" {
@@ -259,7 +270,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD [http|framed] | fleet remotecall STORE [http|framed] | fleet callcost STORE N [http|framed] [K] | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

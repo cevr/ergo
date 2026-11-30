@@ -114,15 +114,17 @@ About 96 more are scheduler wake-ups (futex) around the fsyncs. This round repor
 
 The fleet client is 0.84× of Go on its own wire, so the extra cost is in the transport, not in the lowering. HTTP/1.1 builds and parses headers for every call, and the server starts a task and a response writer for each request. net/rpc writes gob frames on one stream.
 
-`fleet callcost STORE N framed` makes the same calls over `modules/fleet/tcp`, the framed link: one connection per peer, each call a length-prefixed frame with its request id, and the owner answering a connection's calls in order. Measured at FLEET-REMOTE-FRAMED r1, by the same method, in the same session as the two rows beside it:
+`fleet callcost STORE N framed [K]` makes the same calls over `modules/fleet/tcp`, the framed link: one connection per peer, each call a length-prefixed frame with its request id. K callers (default 1) call at once over the one connection; the owner runs up to 64 of a connection's calls at once and answers each when it ends. The payload is `modules/fleet/wire`, the binary form of the codec the compiler derives from the operation type; the HTTP link carries the same payload. Measured at FLEET-REMOTE-FRAMED r2 with the method above, in one session. Go `net/rpc`'s 64 is `netrpc rpc N 64`, 64 goroutines on one client. Bytes are what both processes write to their sockets per call (strace, 200 calls minus 100, over 100):
 
-| Per remote call | Instructions | Over net/rpc |
-| --- | ---: | ---: |
-| Go `net/rpc`, this session | 40,597 | 1.00× |
-| the fleet client over framed TCP and JSON (`fleet callcost … framed`) | 37,245 | 0.92× |
-| the fleet client over HTTP and JSON, this session | 121,493 | 2.99× |
+| Per remote call | Instructions | Over net/rpc | Bytes |
+| --- | ---: | ---: | ---: |
+| Go `net/rpc`, one caller | 39,968 | 1.00× | 57 |
+| the fleet client over framed TCP, one caller | 36,641 | 0.92× | 40 |
+| Go `net/rpc`, 64 callers | 33,489 | 1.00× | 57 |
+| the fleet client over framed TCP, 64 callers | 25,381 | 0.76× | 39 |
+| the fleet client over HTTP, one caller | 120,930 | 3.03× | 250 |
 
-Two changes took the framed link from 96,100 to 37,245. The owner runs a connection's calls inline, so a call starts no task, and a socket read or write no longer starts a goroutine to watch for its task's stop (runtime/v1/net uses `rt.Task.OnStop`, a hook the stop calls; 2 goroutines per write and read before, 0 after). The payload is still std JSON, about a third of the instructions of a call (`json.DecodeMono` and its `Cursor`, 32% of a symbolized profile's samples, both processes). A call is 44 bytes on the wire and its reply 66 to 67; net/rpc's gob is 27 and 27, after a one-time type preamble of 155 bytes.
+At r1 the framed link cost 37,245 with JSON and 110 bytes, and the owner ran a connection's calls in order. A call's frame and its reply's are now 19 bytes each, header included (net/rpc: 27 and 27, after a type preamble of 155): one version byte, then each tag and key of the operation type as one byte from a table the generator writes (`wireNames`), and small integers as one byte. With 64 callers, the client's writer puts every frame queued when it runs into one write, so a call costs fewer system calls. The owner's reply writes are still one per call. Two builds whose payload versions differ cannot call each other: the owner answers the call unreadable and runs nothing. Rolling upgrades with additive fields are FLEET-WIRE-COMPAT.
 
 The load record (FLEET-POOL r2, after routing r2: the renewal is `route.RenewDue`, one compare-and-swap of the lease off the write lock, every 500 ms): `fleet loadcost STORE renew|report N` renews a node's lease N times on the file store, alone (renew) or each time followed by its load record's write (report), as a node that served since its last renewal does. Measured as above (`GOMAXPROCS=1`, 2000 runs minus 1000, over 1000):
 
