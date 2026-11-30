@@ -493,6 +493,48 @@ func main() {
 }
 `,
 	// std cmp (CONSTRAINTS C3): an order a program writes.
+	// The operator operation types (DRAFT, OPS-ON-TYPES-PROTO): a
+	// program's type claims them, and generic code takes them.
+	"ops.Add": `import ops
+type Mine {} implements ops.Add
+func Add(a Mine, b Mine) Mine { a }
+func use[T ops.Add](a T) { _ = a + a }
+func main() {
+	use(Mine)
+}
+`,
+	"ops.Sub": `import ops
+type Mine {} implements ops.Sub
+func Sub(a Mine, b Mine) Mine { a }
+func use[T ops.Sub](a T) { _ = a - a }
+func main() {
+	use(Mine)
+}
+`,
+	"ops.Mul": `import ops
+type Mine {} implements ops.Mul
+func Mul(a Mine, b Mine) Mine { a }
+func use[T ops.Mul](a T) { _ = a * a }
+func main() {
+	use(Mine)
+}
+`,
+	"ops.Neg": `import ops
+type Mine {} implements ops.Neg
+func Neg(a Mine) Mine { a }
+func use[T ops.Neg](a T) { _ = -a }
+func main() {
+	use(Mine)
+}
+`,
+	"ops.Scale": `import ops
+type Mine {} implements ops.Scale[int]
+func Scale(a Mine, s int) Mine { a }
+func use[T ops.Scale[int]](a T) { _ = a * 2 }
+func main() {
+	use(Mine)
+}
+`,
 	"cmp.Order": `import cmp
 
 type Mine {} implements cmp.Order[int]
@@ -2569,6 +2611,11 @@ var openStd = map[string]bool{
 	"ui.Location": true,
 	// Constraints a program's own types implement (CONSTRAINTS C3, C5).
 	"cmp.Order":         true,
+	"ops.Add":           true,
+	"ops.Sub":           true,
+	"ops.Mul":           true,
+	"ops.Neg":           true,
+	"ops.Scale":         true,
 	"prelude.Hashing":   true,
 	"ui/layout.Measure": true,
 	"io.Source":         true,
