@@ -902,6 +902,11 @@ func identicalType(s store.Store, k Pkg, a dense.ID[store.TKey], b dense.ID[stor
 		case _:
 		}
 	}
+	// A row as a type argument and a row as a value are one set (Failed[E]
+	// of Outcome[A, E] and a written Failed[A | B]).
+	if (ak == store.KRow || ak == store.KRowValue) && (bk == store.KRow || bk == store.KRowValue) && ak != bk {
+		return rowSame(s, k, a, b)
+	}
 	if (ak == store.KRow || ak == store.KRowValue) && store.OperandsOf(s, a).Len() == 1 {
 		return identicalType(s, k, store.OperandsOf(s, a)[0], b)
 	}

@@ -219,7 +219,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
 				option.None
 			} else {
-				let i = fnOf(k, t, d.At)
+				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
 				if i >= 0 { option.Some[Fn]{Value: k.Fns[i]} } else if derivesParse(k, *t, fun) { parseFn(k, d.At) } else { option.None }
 			}
 		case _:
@@ -328,7 +328,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 		}
 		return option.None
 	}
-	let (blocked, bt) = trailingCall(s, k, t, c, callee, n, indexed)
+	let (blocked, bt) = trailingCall(s, k, t, x, c, callee, n, indexed)
 	if blocked {
 		return match bt {
 		case option.Some{Value: r}:
@@ -353,6 +353,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				let f = infer.Unmarked(*s, ft.Value)
 				if store.KindOfType(*s, f) == store.KSig {
 					let (params, r) = sigParts(*s, k, f, n)
+					t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 					arity(k, t, x, n, params.Len())
 					args(s, k, t, c, params)
 					return resultOf(*s, r)
@@ -401,7 +402,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 // the result names a type parameter, the result the block's tail binds
 // (blockResult). It is false for another callee or shape, which the
 // caller leaves untyped.
-func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
+func trailingCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c syntax.CallExpr, callee option.Option[Fn], n int, indexed bool) (bool, option.Option[dense.ID[store.TKey]]) {
 	let b = match dense.Unpack(c.Trailing) {
 	case option.Some{Value: v}:
 		v
@@ -431,24 +432,38 @@ func trailingCall(s mut store.Store, k Pkg, t mut Typer, c syntax.CallExpr, call
 		}
 	}
 	args(s, k, t, c, params[0:n])
-	if !generic {
-		expr(s, k, t, b, Unsure)
+	let bsig = infer.Unmarked(*s, params[n])
+	if !generic && f.Params.Len() > 0 && store.OperandsOf(*s, bsig).Len() == 3 {
+		// A row parameter only the block binds (retry[E] of an int fails E
+		// | B): the result is r, and the call's instantiated signature,
+		// which a `try` of it raises, is the block's (blockResult).
+		let _ = blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r)
 		return (true, some(r))
 	}
-	(true, blockResult(s, k, t, f, b, infer.Unmarked(*s, params[n]), r))
+	if !generic {
+		// The block's `try`s raise into the block, not the body around it.
+		openTries(t)
+		expr(s, k, t, b, Unsure)
+		let _ = closeTries(t)
+		return (true, some(r))
+	}
+	(true, blockResult(s, k, t, pnode(k, t.file, x), f, b, bsig, r))
 }
 
 // blockResult is the result r of a generic callee f whose type
 // parameters its trailing block b binds: the block's tail type unified
-// with the result of the block parameter bsig, a func() A fails E;
-// unbound row parameters are empty (call.go blockLit; Expressions 3):
+// with the result of the block parameter bsig, a func() A fails E, and E
+// with the failures its `try`s raise; other unbound row parameters are
+// empty (call.go blockLit: sig.Errors is t.errors; Expressions 3):
 // keep(1) { 2 } of keep[A, E](n int, f func() A fails E) A fails E is an
 // int.
-func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
+func blockResult(s mut store.Store, k Pkg, t mut Typer, at dense.ID[store.PNode], f Fn, b dense.ID[syntax.Node], bsig dense.ID[store.TKey], r dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] {
 	let bops = store.OperandsOf(*s, bsig)
 	let mut kk = sink{want: option.None, join: option.None, valued: false, bad: false, needValue: false}
+	openTries(t)
 	yieldBlock(s, k, t, b, &kk)
-	if kk.bad {
+	let raised = closeTries(t)
+	if kk.bad || !raised.known {
 		return option.None
 	}
 	let tail = match kk.join {
@@ -464,16 +479,56 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.
 	}
 	let frame = infer.Begin(&t.frame, f.Rows, base)
 	let mut out option.Option[dense.ID[store.TKey]] = option.None
-	if infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, false) {
+	if infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[0], rename), tail, false) && infer.Argument(s, &t.frame, k.Unions, frame, store.TSubst(s, bops[1], rename), store.TRow(s, raised.errs), false) {
 		let mut unbound = -1
 		match infer.Finish(s, &t.frame, frame, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
 		case option.Some{Value: targs}:
 			out = some(store.TSubst(s, r, targs))
+			// The call's instantiated signature, whose fails row a `try` of
+			// it raises (noteTry).
+			t.valueCalls = t.valueCalls.Append(fnValueCall{call: at, sig: store.TSubst(s, f.Sig, targs)})
 		case option.None:
 		}
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+// plainOfGroup is the function a plain call of k.Fns[i]'s name calls:
+// of functions sharing a name, each but one a member of its first
+// parameter's type of the package, the one whose first parameter is no
+// such type (types.md, Methods 3; decl.go: the package scope holds the
+// plain function), else i.
+func plainOfGroup(s store.Store, k Pkg, i int) int {
+	if i < 0 {
+		return i
+	}
+	let mut j = fnNamed(s, k, types.NameText(k.Parsed[k.Fns[i].File], k.Fns[i].Name))
+	if j < 0 || j == i && k.sameName[j] < 0 {
+		return i
+	}
+	let mut plain = -1
+	for j >= 0 {
+		if !onLocalType(s, k.Fns[j]) {
+			if plain >= 0 {
+				return i
+			}
+			plain = j
+		}
+		j = k.sameName[j]
+	}
+	if plain >= 0 { plain } else { i }
+}
+
+// onLocalType is whether f's first parameter is a type of the package.
+func onLocalType(s store.Store, f Fn) bool {
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() <= 3 {
+		return false
+	}
+	let b = receiverBase(s, ops[0])
+	let kind = store.KindOfType(s, b)
+	kind == store.KNamed || kind == store.KInstance && int(store.OriginOfType(s, b).Import) == 0
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
@@ -535,6 +590,7 @@ func valueCall(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c
 		note(k, t, fun, ft.Value)
 		let f = infer.Unmarked(*s, ft.Value)
 		if store.KindOfType(*s, f) == store.KSig {
+			t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: f})
 			let (params, r) = sigParts(*s, k, f, n)
 			arity(k, t, x, n, params.Len())
 			args(s, k, t, c, params)
@@ -699,6 +755,9 @@ func callMember(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], 
 		rows = rows.Append(rowSlot(*s, m.Sig, actual.Len()+i))
 	}
 	let sig = store.ReadAbstractSelf(s, m.Sig, subst, recv, op, m.Positions)
+	if m.Own.Len() == 0 {
+		t.valueCalls = t.valueCalls.Append(fnValueCall{call: pnode(k, t.file, x), sig: sig})
+	}
 	let (params, result) = sigParts(*s, k, sig, n)
 	arity(k, t, x, n, params.Len())
 	if m.Own.Len() == 0 {
