@@ -15,8 +15,8 @@ import (
 // unless it runs in a scope whose memory the kernel caps at the run's
 // limit (where systemd-run is on PATH).
 var makeRepoFiles = map[string]string{
-	"go.mod": "module make.test/repo\n\ngo 1.27\n",
-	"rt/add.c": "int add(int a, int b) {\n    return a + b;\n}\n",
+	"go.mod":        "module make.test/repo\n\ngo 1.27\n",
+	"rt/add.c":      "int add(int a, int b) {\n    return a + b;\n}\n",
 	"rt/add_test.c": "int add(int a, int b);\n\nint main(int argc, char **argv) {\n    (void)argv;\n    if (argc > 1) {\n        while (add(2, 3) != 5) {\n        }\n        return 0;\n    }\n    return add(2, 3) == 5 ? 0 : 1;\n}\n",
 	"rt/Makefile": `CC ?= cc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O0

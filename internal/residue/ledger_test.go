@@ -41,7 +41,7 @@ type ledgerFile struct {
 		Rule    string   `json:"rule"`
 		Killers []string `json:"killers"`
 		Gap     string   `json:"gap"`
-		Hangs   string   `json:"hangs"` // scripts/mutants Mutant.Hangs
+		Hangs   string   `json:"hangs"`   // scripts/mutants Mutant.Hangs
 		Refused string   `json:"refused"` // scripts/mutants Mutant.Refused
 		// Regenerate is scripts/mutants Mutant.Regenerate (MUT-REGEN).
 		Regenerate *struct {
