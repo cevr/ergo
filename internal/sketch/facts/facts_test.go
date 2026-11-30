@@ -832,9 +832,9 @@ func generate(seed uint64) map[string]string {
 	// only for a name clash), and its Helper is called beside lib's.
 	alias := r.IntN(2) == 0
 	q := "lib"
-	imp := "import gen/lib\n"
+	imp := "import plant/lib\n"
 	if alias {
-		imp += "import lx gen/x/lib\n"
+		imp += "import lx plant/x/lib\n"
 	}
 	lib := `type NotFound { Name string }
 
@@ -950,7 +950,7 @@ func wave() string {
 		fmt.Fprintf(&b, "\t%s\n}\n", strings.Join(append(tail, "rec.A"), " + "))
 	}
 	files := map[string]string{
-		"ergo.mod":     "module gen\n",
+		"ergo.mod":     "module plant\n",
 		"lib/lib.ergo": lib,
 		"plant.ergo":   b.String(),
 		"eval.ergo":    evalgen.Generate(seed).Source,
