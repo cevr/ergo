@@ -1367,7 +1367,8 @@ func warmEvict(mem fstest.Memory, pick int) {
 // swapped), each followed by nothing, an eviction of the store's files or
 // a cut of them, plain ergo lint through the copies store that kept every
 // earlier run's answer prints and exits as the same lint with no store
-// over the same edits: the entries are only a cache.
+// over the same edits: the entries are only a cache. The store holds a
+// file at the end exactly when the configuration reads only copies.
 law WarmLintIsFreshLint(ops []int, picks []int) {
 	let warm = duplicatesWorkspace()
 	let cold = duplicatesWorkspace()
@@ -1397,11 +1398,20 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 			return false
 		}
 	}
+	let copiesOnly = with context { fs.Files: cold } {
+		let (conf, _) = resolveLintConfiguration("/ws", []string{}, "", false, []string{}) catch {
+		case lintConfigFail:
+			return false
+		}
+		lint.ReadsOnlyCopies(conf)
+	}
 	let kept = warm.ReadDir("/cache/" + copystore.DirName) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound:
+		[]string{}
+	case fs.Denied, fs.Failed:
 		return false
 	}
-	kept.Len() > 0
+	(kept.Len() > 0) == copiesOnly
 }
 
 func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
