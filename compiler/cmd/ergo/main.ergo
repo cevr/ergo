@@ -25,7 +25,7 @@ func RunHost() fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files
 	case os.NoDir:
 		""
 	}
-	let code = DispatchExec(args, workDir, envList, HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid())})
+	let code = DispatchExec(args, workDir, envList, HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid()), Pid: os.Self.Pid()})
 	if code == 0 {
 		return
 	}

@@ -138,7 +138,7 @@ func RunLint(args []string, workDir string, environ []string, self HostSelf) int
 	}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)
-	let copies = if copiesOnly { copystore.Open(environ, self.Exe, self.UnderGoTest) } else { copystore.None() }
+	let copies = if copiesOnly { copystore.Open(environ, self.Exe, self.UnderGoTest, "\(self.Pid)") } else { copystore.None() }
 	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, copiesOnly, copies) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
@@ -398,9 +398,19 @@ func loadLintWorkspace(
 	for u in 0..int(store.PkgCount) {
 		ids = ids.Append(uint32(u))
 	}
-	let memo = if copiesOnly { copystore.Load(copies, store.Root) } else { copystore.Memo{Path: "", Entries: []copystore.Entry{}} }
-	let read = try slices.Transform(ids, func(u uint32) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh) })
-	copystore.Save(memo, slices.FilterMap(read, func(r lintPackageRead) option.Option[copystore.Entry] { r.Entry }))
+	let memo = if copiesOnly { copystore.Load(copies, store.Root) } else { copystore.NoMemo() }
+	let mut kept = copystore.Begin(memo)
+	let mut read = []lintPackageRead{}
+	for u in ids {
+		let r = try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh)
+		match r.Entry {
+		case option.Some{Value: e}:
+			copystore.Put(&kept, e)
+		case option.None:
+		}
+		read = read.Append(lintPackageRead{..r, Entry: option.None})
+	}
+	copystore.Finish(kept)
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -1250,7 +1260,7 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
 	}
-	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true}
+	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7}
 	let environ = []string{"ERGO_CACHE=/cache"}
 	let mut wf = warmFiles
 	let mut cf = warmFiles
@@ -1294,7 +1304,7 @@ func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
 // after a lint of all reads that package's entry, and keeps the others'.
 test WarmLintParsesOnlyWhatChanged {
 	let mem = duplicatesWorkspace()
-	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo"}
+	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7"}
 	assert warmLoad(mem, copies, []string{}) == warmFiles.Len()
 	assert warmLoad(mem, copies, []string{}) == 0
 	assert warmLoad(mem, copies, []string{"./a"}) == 0

@@ -319,9 +319,9 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "loadLintWorkspace",
-      "from": "\tcopystore.Save(memo, slices.FilterMap(read, func(r lintPackageRead) option.Option[copystore.Entry] { r.Entry }))\n",
+      "from": "\tcopystore.Finish(kept)\n",
       "to": "\n",
-      "rule": "A copies-only lint writes the module's file once at the end of its load, so the next lint is warm.",
+      "rule": "A copies-only lint ends the module's file it wrote as it read, so the next lint is warm.",
       "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged", "compiler/cmd/ergo:law:WarmLintIsFreshLint"],
       "gap": "not-run-crunch"
     },
