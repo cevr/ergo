@@ -89,25 +89,40 @@ static int64_t cstr_len(const char *s) {
     return n;
 }
 
-/* A static block holding the n bytes at p: its dup and drop do nothing. */
-static ErgoStr static_text(const uint8_t *p, int64_t n) {
-    uint8_t *q = ergo_rc_alloc((uint64_t)(n == 0 ? 1 : n), HOST_BYTES, ERGO_RC_FLAG_STATIC);
-    if (q == NULL) {
-        os_oom();
-    }
-    if (n > 0) {
-        __builtin_memcpy(q, p, (size_t)n);
-    }
-    ErgoStr s;
-    s.ptr = q;
-    s.len = n;
-    return s;
-}
+static size_t round16(size_t n) { return (n + 15u) & ~(size_t)15u; }
 
-static ErgoStr *static_table(int64_t n) {
-    ErgoStr *t = (ErgoStr *)ergo_alloc((size_t)(n == 0 ? 1 : n) * sizeof(ErgoStr));
-    if (t == NULL) {
+/* The process's strings s[0..n) copied once into static storage, the
+   form a string literal has in the binary: one mapping outside the
+   allocator holding the table of n headers and each string's cell, a
+   static RC header (ERGO_RC_STATIC_HEADER) then its bytes, so a dup or a
+   drop of one does nothing. Like Go's os.Args and environment, which the
+   runtime keeps for the process's life and never frees, it is not a
+   counted allocation: the allocator's leak check (ergo_alloc_stats)
+   counts the blocks a program makes and must drop, and these it never
+   may. A slice of them a program is given is a counted block
+   (fresh_slice). The mapping is the kernel's to reclaim at exit. */
+static ErgoStr *static_strings(char *const *s, int64_t n) {
+    size_t total = round16((size_t)n * sizeof(ErgoStr));
+    for (int64_t i = 0; i < n; i++) {
+        total += sizeof(ErgoRCHeader) + round16((size_t)cstr_len(s[i]) + 1u);
+    }
+    uint8_t *m = ergo_sys_mmap(total == 0 ? 16u : total);
+    if (m == NULL) {
         os_oom();
+    }
+    ErgoStr *t = (ErgoStr *)(void *)m;
+    uint8_t *at = m + round16((size_t)n * sizeof(ErgoStr));
+    for (int64_t i = 0; i < n; i++) {
+        int64_t len = cstr_len(s[i]);
+        ErgoRCHeader h = ERGO_RC_STATIC_HEADER(len == 0 ? 1 : len, HOST_BYTES);
+        __builtin_memcpy(at, &h, sizeof h);
+        uint8_t *p = at + sizeof(ErgoRCHeader);
+        if (len > 0) {
+            __builtin_memcpy(p, s[i], (size_t)len);
+        }
+        t[i].ptr = p;
+        t[i].len = len;
+        at = p + round16((size_t)len + 1u);
     }
     return t;
 }
@@ -138,10 +153,7 @@ ErgoSlice ergo_os_args(void) {
         int64_t argc = ergo_rt_argc();
         char **argv = ergo_rt_argv();
         args.n = argc > 1 ? argc - 1 : 0;
-        args.v = static_table(args.n);
-        for (int64_t i = 0; i < args.n; i++) {
-            args.v[i] = static_text((const uint8_t *)argv[i + 1], cstr_len(argv[i + 1]));
-        }
+        args.v = static_strings(argc > 1 ? argv + 1 : argv, args.n);
         args.made = true;
     }
     return fresh_slice(args.v, args.n);
@@ -171,10 +183,7 @@ static void env_make(void) {
             n++;
         }
         env.n = n;
-        env.entry = static_table(n);
-        for (int64_t i = 0; i < n; i++) {
-            env.entry[i] = static_text((const uint8_t *)envp[i], cstr_len(envp[i]));
-        }
+        env.entry = static_strings(envp, n);
         atomic_store_explicit(&env.made, true, memory_order_release);
     }
     ergo_unlock(&env_lock);
