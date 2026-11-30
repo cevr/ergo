@@ -4,7 +4,9 @@ A node of a fleet that shares one object store, by the ownership protocol of `mo
 
 | Package | What |
 | --- | --- |
-| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart`, `fleet route` and `fleet pool` (the cases; `fleet poolnode` is a runner of the pool), `fleet trace`, and `fleet commits`, `fleet routecost` and `fleet loadcost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, the local Runner and the pool's policy, and the memory store for `trace`. |
+| `cmd/fleet` | `fleet serve`, `fleet resume`, `fleet node`, `fleet takeover`, `fleet replicate`, `fleet restart`, `fleet route`, `fleet remotecall` and `fleet pool` (the cases; `fleet callnode` is the node of remotecall and `fleet poolnode` a runner of the pool), `fleet trace`, and `fleet commits`, `fleet routecost`, `fleet callcost` and `fleet loadcost` (the cost controls; `commits` also checks the wal laws' reference log against SQLite). It is the only place that chooses the providers: the file store, the host's files, clock and network, SQLite, the local Runner and the pool's policy, and the memory store for `trace`. |
+| `account` | The actor of the case `remote-call`: a cell's account as an Api, `Account` (`Deposit`, `Balance`) with its law `DepositAdds`. `account/accountapi` is its hub and `account/accountfleet` its fleet client, both by `ergo gen fleet account.Account`. |
+| `memory` | `account.Account` in memory. |
 | `local` | The node's database of its cell, `DIR/c.db`. It installs a restored base, commits a write, gives the write's pages from the log's tail, and checkpoints the log, which SQLite never does on its own (`wal_autocheckpoint 0`; the restart rule of `modules/fleet/wal`). |
 | `session` | A node's hold on its cell, saved to its own disk after each write it ships, with the log's shipped cursor, so `resume` wakes as the process that saved it. |
 
@@ -49,6 +51,17 @@ Any node serves any cell (`modules/fleet/route`). `fleet node STORE NAME DIR CEL
 
 Every request of the case is idempotent, so the applied-ids set is what step 4 checks across b's death.
 
+## The case `remote-call`
+
+A call of an actor in another cell is the same typed call as a local one (`modules/fleet/remote`). `fleet callnode STORE NAME HOLD` is a node that owns the cell `acct`: it claims it, keeps its lease, publishes its address, and answers `POST /call` through `accountfleet.Serve` on an account in memory. With `HOLD` n, it runs the n-th call and never replies. The case process is the caller, and `deposit` is its one call site: it matches the whole row and gives a typed decision (`Settled`, `Retry` or `Reconcile`).
+
+1. The call site deposits 5 locally, on an account in this process, and then 5 at b, over HTTP. Both are answered.
+2. b runs the deposit of 7 and holds its reply. It is killed with SIGKILL between the send and the reply. The call ends `OutcomeUnknown`, and the caller decides to reconcile before any retry.
+3. The reconcile reads the balance at the cell's owner. b is dead and nothing accepts the connection, so the read is `PeerUnreachable`: it did not run, so it is retried.
+4. b2 starts, waits out b's lease and claims `acct` at epoch 2. The read is answered (0: b's account died with its memory), and the caller's new deposit of 7 is answered.
+
+`testdata/gate.sh` holds the type rule: a caller whose row leaves out the two failures does not check (`sh examples/fleet/testdata/gate.sh ERGO` from the repository's root).
+
 ## The case `pool`
 
 Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/local`). `fleet pool STORE LOGS` runs the pool as a task of the case's process. Its runners are processes of this binary, `fleet poolnode STORE NAME DIR POOL`: a node of the case route's six cells with no cell at its start, which writes its load record, serves `POST /seal`, and calls the pool's `POST /ready` once it serves. It keeps a 6 s lease (`poolNodeConfig`), and its load record on a path of its own (`pool.Keep`). Their output is in LOGS. The policy is data in `main.ergo` (`poolPolicy`): Min 1, Max 3, PerRunner 2, IdleAfter 8 s; the pool looks every 250 ms.
@@ -62,7 +75,7 @@ Elastic capacity (`modules/fleet/pool`) on the local Runner (`modules/infra/loca
 
 A runner that ends by itself (its lease ran out) fails the case at once, and however the case ends it stops its runners: it never waits for an event that cannot come.
 
-All five cases wait on events only: a line on a node's output, an HTTP response, a node's ready call, the pool's starts, seals and stops, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
+All six cases wait on events only: a line on a node's output, an HTTP response, a node's ready call, the pool's starts, seals and stops, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
 
 ## Cost
 
@@ -87,6 +100,17 @@ Above the tail, `serve` spends 135,741 instructions a write, almost all of it in
 
 About 96 more are scheduler wake-ups (futex) around the fsyncs. This round reports this cost and does not cut it.
 
+### A remote call
+
+`fleet callcost STORE N` starts b and deposits 1, N times, through `accountfleet.Remote` over HTTP. Its Go floor is `testdata/netrpc`: the same Deposit between two processes, over Go's `net/rpc` (`netrpc rpc N`), and over `net/http` with `encoding/json` on the remote link's wire shape (`netrpc http N`). The method is the one above, with both processes counted (perf follows the child): `perf stat -e instructions:u`, `GOMAXPROCS=1`, a run of 2000 calls minus a run of 1000, divided by 1000, the median of three. Measured at FLEET-REMOTE-CALL r1:
+
+| Per remote call | Instructions | Over net/rpc |
+| --- | ---: | ---: |
+| Go `net/rpc` (gob on one connection), the floor | 40,884 | 1.00× |
+| the fleet client over HTTP and JSON (`fleet callcost`) | 119,766 | 2.93× |
+| Go `net/http` and `encoding/json`, the same wire | 142,323 | 3.48× |
+
+The fleet client is 0.84× of Go on its own wire, so the extra cost is in the transport, not in the lowering. HTTP/1.1 builds and parses headers for every call, and the server starts a task and a response writer for each request. net/rpc writes gob frames on one stream. A framed TCP link is the next unit.
 The load record (FLEET-POOL r2, after routing r2: the renewal is `route.RenewDue`, one compare-and-swap of the lease off the write lock, every 500 ms): `fleet loadcost STORE renew|report N` renews a node's lease N times on the file store, alone (renew) or each time followed by its load record's write (report), as a node that served since its last renewal does. Measured as above (`GOMAXPROCS=1`, 2000 runs minus 1000, over 1000):
 
 | Per renewal | Instructions | Puts |

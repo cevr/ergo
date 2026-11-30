@@ -11,6 +11,9 @@
 //	fleet node STORE NAME DIR CELL...
 //	fleet route STORE
 //	fleet routecost STORE local|forward|unknown N
+//	fleet callnode STORE NAME HOLD
+//	fleet remotecall STORE
+//	fleet callcost STORE N
 //	fleet pool STORE LOGS
 //	fleet loadcost STORE renew|report N
 //	fleet poolnode STORE NAME DIR POOL
@@ -31,7 +34,10 @@
 // restart.ergo); commits is the cost control (README, Cost). node is a
 // node of any of six cells with its ingress (modules/fleet/route), and
 // route the case of three of them, routecost the cost control of a routed
-// request (route.ergo). pool is the case of the pool on the local
+// request (route.ergo). callnode is a node that owns the cell acct and
+// answers the remote calls of its account (fleet/account), remotecall the
+// case of a caller and two such nodes, callcost the cost control of a
+// remote call (call.ergo). pool is the case of the pool on the local
 // Runner, poolnode one of its runners, loadcost the cost control of the
 // load record (pool.ergo). trace prints the trace of
 // a seed's schedule on the memory store, of the ownership protocol or,
@@ -154,6 +160,26 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		try routeCost(args[1], args[2], n)
 		return
 	}
+	if args.Len() == 2 && args[0] == "remotecall" {
+		try remoteCall(files, args[1])
+		return
+	}
+	if args.Len() == 4 && args[0] == "callnode" {
+		let hold = strconv.Atoi(args[3]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no call number " + args[3])
+		}
+		try callNode(files, args[1:], hold)
+		return
+	}
+	if args.Len() == 3 && args[0] == "callcost" {
+		let n = strconv.Atoi(args[2]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return fail("no count " + args[2])
+		}
+		try callCost(files, args[1], n)
+		return
+	}
 	if args.Len() == 3 && args[0] == "pool" {
 		try poolCase(files, args[1], args[2])
 		return
@@ -233,7 +259,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 		}
 		return
 	}
-	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
+	fail("usage: fleet serve [--every FRAMES] STORE NAME DIR hold|exit ID... | fleet resume STORE SESSION ID... | fleet takeover STORE | fleet replicate STORE N | fleet restart STORE N EVERY | fleet commits DIR N plain|tail|check [EVERY] | fleet node STORE NAME DIR CELL... | fleet route STORE | fleet routecost STORE local|forward|unknown N | fleet callnode STORE NAME HOLD | fleet remotecall STORE | fleet callcost STORE N | fleet pool STORE LOGS | fleet loadcost STORE renew|report N | fleet poolnode STORE NAME DIR POOL | fleet trace SEED [route|pool]")
 }
 
 // checkpointEvery is the frames past which a node checkpoints its log, as

@@ -1,0 +1,12 @@
+local deposit 5: answered, balance 5
+b: serving acct at epoch 1
+b: ready
+remote deposit 5: answered, balance 5
+b: applied call 2, holding its reply
+b: killed with SIGKILL (status 137)
+remote deposit 7: outcome unknown, so it may have run: reconcile before a retry
+balance: peer unreachable, so not applied: retry when an owner serves acct
+b2: serving acct at epoch 2
+b2: ready
+balance: answered 0, b's deposits died with its memory
+remote deposit 7: answered, balance 7

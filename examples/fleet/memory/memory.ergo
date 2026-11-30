@@ -1,0 +1,20 @@
+// Package memory is account.Account in memory: a node's account of the
+// cell it owns, lost with the process.
+
+import fleet/account
+import sync
+
+// Ledger is an account's balance in memory.
+type Ledger { balance sync.Ref[int] } implements account.Account
+
+// NewLedger is an account of balance 0.
+func NewLedger() Ledger { Ledger{balance: sync.NewRef[int](0)} }
+
+func Deposit(l Ledger, n int) int fails account.Negative {
+	if n < 0 {
+		return account.Negative{N: n}
+	}
+	sync.Modify(l.balance, func(b int) (int, int) { (b + n, b + n) })
+}
+
+func Balance(l Ledger) int { l.balance.Get() }
