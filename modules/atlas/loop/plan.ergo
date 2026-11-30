@@ -18,6 +18,13 @@ type LandCheck {
 	Surfaces []string,
 }
 
+// Tier is a check tier of a plan, run on a batch's head once its units are in, in the plan's order: its name and its program and arguments; an owed tier runs elsewhere (a background verifier) and never blocks a land: the loop records it owed at each landed head and never runs it.
+type Tier {
+	Name string,
+	Argv []string,
+	Owed bool,
+}
+
 // PlanUnit is one unit of a plan: its name, the units whose land it waits for, the paths it may write, its Done line (the implementor's prompt), its threads (a script may name its round as {round}), its checks and its spend bound per round.
 type PlanUnit {
 	Unit        string,
@@ -30,7 +37,7 @@ type PlanUnit {
 	Spend       unitrun.SpendBound,
 }
 
-// Plan is what the orchestrator loop runs: its name, the base repository it lands on (beside the plan file unless absolute), how many units run at once and how many of each family, how many rounds a unit gets before it is stuck (0: three, the first and twice more), the spend bound of the whole plan, the land lease's length, the end-to-end checks every land runs, and its units, a DAG by their requirements.
+// Plan is what the orchestrator loop runs: its name, the base repository it lands on (beside the plan file unless absolute), how many units run at once and how many of each family, how many rounds a unit gets before it is stuck (0: three, the first and twice more), the spend bound of the whole plan, the land lease's length, the end-to-end checks every batch head runs (its first tiers), its further check tiers, its units' workspaces ("lanework": lanes of the repository made by its lanework script, whose commits land; else copies of the base, whose trees land), and its units, a DAG by their requirements. A unit's own checks are its acceptance: they run in its rounds and on the batch once it is in.
 type Plan {
 	Plan       string,
 	Repo       string,
@@ -40,6 +47,8 @@ type Plan {
 	Spend      unitrun.SpendBound,
 	LeaseMs    int,
 	E2e        []LandCheck,
+	Tiers      json.Optional[[]Tier],
+	Workspace  json.Optional[string],
 	Units      []PlanUnit,
 }
 
@@ -75,6 +84,70 @@ func RoundsOf(p Plan) int { if p.Rounds > 0 { p.Rounds } else { 3 } }
 
 // MaxOf is how many units p runs at once.
 func MaxOf(p Plan) int { if p.Max > 0 { p.Max } else { 1 } }
+
+// WorkspaceOf is the kind of p's units' workspaces: "lanework" or "temp".
+func WorkspaceOf(p Plan) string {
+	match p.Workspace {
+	case json.Present[string] as w:
+		if w.Value == "lanework" { "lanework" } else { "temp" }
+	case json.Absent:
+		"temp"
+	}
+}
+
+func tiersOf(p Plan) []Tier {
+	let mut out = []Tier{}
+	for _, c in p.E2e {
+		out = out.Append(Tier{Name: c.Name, Argv: c.Argv, Owed: false})
+	}
+	match p.Tiers {
+	case json.Present[[]Tier] as ts:
+		for _, x in ts.Value {
+			out = out.Append(x)
+		}
+	case json.Absent:
+	}
+	out
+}
+
+// RunTiers are the tiers p runs on a batch's head, in order: its end-to-end checks, then its tiers not owed.
+func RunTiers(p Plan) []Tier {
+	let mut out = []Tier{}
+	for _, x in tiersOf(p) {
+		if !x.Owed {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// OwedTiers are the tiers p holds for a verifier elsewhere: recorded owed at each landed head, never run by the loop.
+func OwedTiers(p Plan) []Tier {
+	let mut out = []Tier{}
+	for _, x in tiersOf(p) {
+		if x.Owed {
+			out = out.Append(x)
+		}
+	}
+	out
+}
+
+// CheckNamed is the program of p's check or tier name, for a check of the base.
+func CheckNamed(p Plan, name string) []string {
+	for _, x in tiersOf(p) {
+		if x.Name == name {
+			return x.Argv
+		}
+	}
+	for _, u in p.Units {
+		for _, c in u.Checks {
+			if c.Name == name {
+				return c.Argv
+			}
+		}
+	}
+	[]string{}
+}
 
 // LeaseOf is the land lease's length in milliseconds.
 func LeaseOf(p Plan) int64 { if p.LeaseMs > 0 { int64(p.LeaseMs) } else { int64(600000) } }
@@ -160,16 +233,13 @@ func BriefOf(p Plan, u PlanUnit, round int, findings string, spend unitrun.Spend
 	for _, v in u.Verifier {
 		verifiers = verifiers.Append(withRound(v, round))
 	}
-	unitrun.Brief{Unit: u.Unit, Repo: p.Repo, Workspace: "temp", Base: "", Prompt: prompt, Implementor: withRound(u.Implementor, round), Checks: CheckBriefs(u.Checks), Verifier: verifiers, MaxRounds: 1, Spend: spend}
+	unitrun.Brief{Unit: u.Unit, Repo: p.Repo, Workspace: WorkspaceOf(p), Base: "", Prompt: prompt, Implementor: withRound(u.Implementor, round), Checks: CheckBriefs(u.Checks), Verifier: verifiers, MaxRounds: 1, Spend: spend}
 }
 
-// Affected are the checks a land of a change touching touched runs: every end-to-end check, then each unit's check whose surfaces the change touches, once each, in plan order.
+// Affected are the checks a unit's change touching touched runs once it is in a batch: each unit's check whose surfaces the change touches (its own acceptance among them), once each, in plan order.
 func Affected(p Plan, touched []string) []LandCheck {
-	let mut out = p.E2e
+	let mut out = []LandCheck{}
 	let mut names = []string{}
-	for _, c in p.E2e {
-		names = names.Append(c.Name)
-	}
 	for _, u in p.Units {
 		for _, c in u.Checks {
 			if !slices.Contains(names, c.Name) && touches(touched, c.Surfaces) {

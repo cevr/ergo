@@ -29,6 +29,7 @@ import scope
 import signal
 import strings
 import task
+import sync
 import time
 
 func parseExitCode(code int) os.Code {
@@ -271,8 +272,7 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	}
 	let storePath = if parsed.HasStoreFlag { parsed.StorePath } else { try defaultDBPath(process) }
 	let keys = keysOf(storePath)
-	let scratch = if keysPathOf(storePath) == "" { "/tmp/atlas-opencode-import" } else { keysPathOf(storePath) + ".import" }
-	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ()), scratch), Bell: units.Bell()}
+	let unitHost = units.OnHost{Files: fs.NewHost(), Run: exec.NewHost().InheritEnv(exec.PathOf(process.Environ())), Now: nowFn, Lanework: lanework, Nets: liveNetsOf(keys), Keys: keys, OpenCode: opencode.At(fs.NewHost(), opencode.DBPath(process.Environ())), Bell: units.Bell()}
 	let srv = serve.AtlasServer{..plain, Service: api.WithUnits(plain.Service, unitHost)}
 
 	let env = Env{Process: process, Parsed: parsed, Store: store, Srv: srv, Now: nowFn}
@@ -304,7 +304,7 @@ func opOf(rest []string) string {
 
 // drainWork is the CLI's worker: a unit run or a plan asked on the command line runs in this process until it ends or the owner holds atlas down, each line of what the worker saw on standard error; the CLI then asks again, which reads where it stands.
 func drainWork(store memory.Store, h units.Host) needs io.Console | os.Ambient {
-	let lines = units.WorkOnce(store, h, func() bool { false }) catch {
+	let lines = units.WorkOnce(store, h, sync.NewRef(false)) catch {
 	case unitrun.UnitFailed as f:
 		[]string{"work failed: \(f.Reason)"}
 	}

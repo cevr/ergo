@@ -41,7 +41,7 @@ func fn(name string, params []int, results []int, slots []int, ops []Op, line in
 	for i in 0..ops.Len() {
 		lines = lines.Append(line + 1 + i)
 	}
-	Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: line, Col: 1, File: 0}
+	Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []Place{}, Line: line, Col: 1, File: 0}
 }
 
 // Tiny is the fixture package for constants k1 and k2, importing the
@@ -127,7 +127,7 @@ func Stop1Sample(k int, dep Import) Package {
 		for i in 0..ops.Len() {
 			lines = lines.Append(line + 1 + i)
 		}
-		Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: line, Col: 1, File: file}
+		Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []Place{}, Line: line, Col: 1, File: file}
 	}
 	let funcs = []Func{
 		fnInFile(0, 4, "ScalarOps", []int{3, 4, 5, 2, 1}, []int{5},
@@ -228,7 +228,7 @@ func ExecSample(k int, dep Import) Package {
 		for i in 0..ops.Len() {
 			lines = lines.Append(line + 1 + i)
 		}
-		Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: line, Col: 1, File: file}
+		Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []Place{}, Line: line, Col: 1, File: file}
 	}
 	let funcs = []Func{
 		fnInFile(0, 5, "init", []int{}, []int{}, []int{3}, []Op{

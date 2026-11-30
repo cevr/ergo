@@ -12,10 +12,13 @@
 // RCHeaderSize 16, payload alignment 16) holds unchanged: wasm32 forces
 // no other width.
 //
-// A slot whose address AddrOf takes lives in the function's frame on a
-// shadow stack in linear memory (1 MiB below the data, its pointer a
-// global; a frame past it traps), as nativelower keeps such records on
-// its stack; Escaped has proven no such address outlives its frame.
+// A slot nativeplan.FrameSlots names (its address goes further than the
+// loads and stores through it) lives in the function's frame on a shadow
+// stack in linear memory (1 MiB below the data, its pointer a global; a
+// frame past it traps); Escaped has proven no such address outlives its
+// frame. Every other slot stays in locals, even where AddrOf takes its
+// address: the loads and stores through that address are the slot's own
+// local reads and writes.
 //
 // Slices, interface boxes, concatenated strings and allocated records
 // live on the module's own heap (runtime.ergo, compiler/nativeabi's
@@ -123,6 +126,7 @@ type fnCtx {
 	depth      uint32,
 	pc         uint32,
 	addr       []int,
+	via        []int,
 	frame      int,
 	fb         uint32,
 	tmp        uint32,
@@ -190,16 +194,56 @@ func at32(c mut fnCtx, s int) {
 	op(c, wasm.OpI32WrapI64)
 }
 
+func viaSlots(f nativeobj.Func) []int {
+	let framed = nativeplan.FrameSlots(f)
+	let mut defs = slices.WithCapacity[int](f.Slots.Len())
+	let mut via = slices.WithCapacity[int](f.Slots.Len())
+	for _ in f.Slots {
+		defs = defs.Append(0)
+		via = via.Append(-1)
+	}
+	for o in f.Ops {
+		for d in nativeobj.OpDefs(o) {
+			defs[d] = defs[d] + 1
+		}
+	}
+	for o in f.Ops {
+		match o {
+		case nativeobj.AddrOf as x:
+			if defs[x.Dst] == 1 && framed.Get(x.Of) == option.None {
+				via[x.Dst] = x.Of
+			}
+		case _:
+		}
+	}
+	via
+}
+
+func wordThrough(c mut fnCtx, ptr int, pw int, k int) {
+	if pw == 0 && c.via[ptr] >= 0 {
+		get(c, c.via[ptr], k)
+		return
+	}
+	get(c, ptr, pw)
+	op(c, wasm.OpI32WrapI64)
+	wasm.I64Load(&c.code, uint32(3), uint32(8*k))
+}
+
 func loadThrough(c mut fnCtx, dst int, ptr int, off int, pw int) {
 	for w in 0..c.nw[dst] {
-		get(c, ptr, pw)
-		op(c, wasm.OpI32WrapI64)
-		wasm.I64Load(&c.code, uint32(3), uint32(8*(off+w)))
+		wordThrough(c, ptr, pw, off+w)
 		set(c, dst, w)
 	}
 }
 
 func storeThrough(c mut fnCtx, ptr int, off int, val int) {
+	if c.via[ptr] >= 0 {
+		for w in 0..c.nw[val] {
+			get(c, val, w)
+			set(c, c.via[ptr], off+w)
+		}
+		return
+	}
 	for w in 0..c.nw[val] {
 		at32(c, ptr)
 		get(c, val, w)
@@ -479,6 +523,9 @@ func emitOp(c mut fnCtx, g mut prog, o nativeobj.Op) fails nativeplan.NotLowered
 		try dropReplaced(c, *g, x.Ptr, fw, x.Val, true)
 		storeThrough(c, x.Ptr, fw, x.Val)
 	case nativeobj.AddrOf as x:
+		if c.via[x.Dst] >= 0 {
+			return
+		}
 		if c.addr[x.Of] < 0 {
 			return refuse("AddrOf", "slot \(x.Of) is not in the frame")
 		}
@@ -581,6 +628,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 		case _:
 		}
 	}
+	let via = viaSlots(f)
 	let mut addr = slices.WithCapacity[int](f.Slots.Len())
 	for _ in f.Slots {
 		addr = addr.Append(-1)
@@ -589,7 +637,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	for o in f.Ops {
 		match o {
 		case nativeobj.AddrOf as x:
-			if addr[x.Of] < 0 {
+			if via[x.Dst] < 0 && addr[x.Of] < 0 {
 				addr[x.Of] = frame
 				frame = frame + 8*nw[x.Of]
 			}
@@ -614,7 +662,7 @@ func lowerFunc(m mut wasm.Module, g mut prog, p nativeobj.Package, f nativeobj.F
 	let pc = at
 	let fb = if dispatch { at + uint32(1) } else { at }
 	let ptr = fb + if frame > 0 { uint32(2) } else { uint32(0) }
-	let mut c = fnCtx{addrDst: nativeplan.AddrDsts(f, pinned), ptr: ptr, taken: []nativeplan.RCOp{}, pinned: pinList, p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, pos: labelPos(f), at: 0, structured: structured, sh: sh, stack: []int{}, count: g.opts.Count, rem: g.rem, over: g.over, code: wasm.NewCodeBuf()}
+	let mut c = fnCtx{addrDst: nativeplan.AddrDsts(f, pinned), ptr: ptr, taken: []nativeplan.RCOp{}, pinned: pinList, p: p, f: f, base: base, nw: nw, blocks: blocks, n: n, cur: 0, depth: uint32(0), pc: pc, addr: addr, via: via, frame: frame, fb: fb, tmp: fb + uint32(1), sp: g.sp, pos: labelPos(f), at: 0, structured: structured, sh: sh, stack: []int{}, count: g.opts.Count, rem: g.rem, over: g.over, code: wasm.NewCodeBuf()}
 	if frame > 0 {
 		wasm.GlobalGet(&c.code, g.sp)
 		wasm.I32Const(&c.code, int32(frame))

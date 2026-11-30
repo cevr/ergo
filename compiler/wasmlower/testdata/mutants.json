@@ -191,6 +191,15 @@
       "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
     },
     {
+      "name": "wasmlower-frame-slots-ignored",
+      "origin": "NB-6B-WASM-LOWER",
+      "file": "compiler/wasmlower/lower.ergo", "decl": "viaSlots",
+      "from": "if defs[x.Dst] == 1 && framed.Get(x.Of) == option.None {",
+      "to": "if defs[x.Dst] == 1 && (framed.Len() < 0 || true) {",
+      "rule": "A slot nativeplan.FrameSlots names lives in the frame: its address reaches a call, so it is never kept in locals.",
+      "killers": ["compiler/wasmlower:law:WasmRun.SeededProgramsAgreeOnBunAndNode"]
+    },
+    {
       "name": "wasmlower-iface-type-word-off",
       "origin": "NB-6B-WASM-LOWER",
       "file": "compiler/wasmlower/heap.ergo", "decl": "emitIfaceIs",
