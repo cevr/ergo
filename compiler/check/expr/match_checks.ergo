@@ -20,6 +20,10 @@ let mcBrLoop = 0
 let mcBrWith = 1
 let mcBrBarrier = 2
 
+// mcBrFunc is the base of a function literal's body: break and continue
+// cross it as a barrier, and a return stops there (call.go body).
+let mcBrFunc = 3
+
 // The proof's source limits (rows.md, Totality 5): max(200,000, 512*W)
 // work steps and max(200,000, 1024*W) cells, W the syntax nodes of the
 // written patterns plus the subjects (newPatSpace).
@@ -395,6 +399,9 @@ func walkStmtControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 		return
 	}
 	if kd == syntax.KReturnStmt {
+		if crossesBarrier(*br) {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)"})
+		}
 		match dense.Unpack(syntax.ReturnStmtOf(tr, x).Result) {
 		case option.Some{Value: r}:
 			walkExprControl(s, k, t, idx, r, br)
@@ -444,7 +451,7 @@ func walkExprControl(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense
 			case option.None:
 			}
 		}
-		let mut subBr = []int{mcBrBarrier}
+		let mut subBr = []int{mcBrFunc}
 		walkStmtControl(s, k, t, idx, fl.Body, &subBr)
 		return
 	}
@@ -516,7 +523,7 @@ func checkBranchStmt(k Pkg, t mut Typer, x dense.ID[syntax.Node], tok int, br []
 	let mut i = br.Len() - 1
 	for i >= 0 {
 		let kind = br[i]
-		if kind == mcBrBarrier || kind == mcBrWith {
+		if kind == mcBrBarrier || kind == mcBrWith || kind == mcBrFunc {
 			crossed = true
 			i = i - 1
 			continue
@@ -2901,4 +2908,21 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 	if !partial && uncovered.Len() > 0 {
 		t.ExactDiags = t.ExactDiags.Append(ExactDiag{File: t.file, Offset: syntax.TokPos(p, ce.Catch), Length: 5, Code: "S103", Message: "this catch does not handle \(formatCatchRow(*s, k, *t, uncovered)); a catch without try handles every error of the row (rows.md, Catch 4)"})
 	}
+}
+
+// crossesBarrier is whether a return at the top of br would leave a block
+// argument or a provider expression before it reaches its function: a
+// barrier above the nearest function literal (stmt.go returnStmt).
+func crossesBarrier(br []int) bool {
+	let mut i = br.Len() - 1
+	for i >= 0 {
+		if br[i] == mcBrFunc {
+			return false
+		}
+		if br[i] == mcBrBarrier {
+			return true
+		}
+		i = i - 1
+	}
+	false
 }

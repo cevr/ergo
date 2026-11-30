@@ -176,7 +176,6 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 19: p.ergo 2:10+5: S108 cannot write a composite literal of int
 2026-11-30 silent miss: S108 missing in neg expressions seed 1: p.ergo 3:10+5: S108 this expression has no value
 2026-11-30 silent miss: S108 missing in neg expressions seed 20: p.ergo 2:10+3: S108 cannot write a composite literal of E
-2026-11-30 silent miss: S108 missing in neg expressions seed 21: p.ergo 2:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
 2026-11-30 silent miss: S108 missing in neg expressions seed 22: p.ergo 2:5+4: S108 []int is indexed by an integer, not a range: Ergo has no sub-slice expression; build the part with a loop over the range
 2026-11-30 silent miss: S108 missing in neg expressions seed 23: p.ergo 3:5+1: S108 index 5 is out of bounds of [3]int, whose length is 3
 2026-11-30 silent miss: S108 missing in neg expressions seed 24: p.ergo 2:8+1: S108 index 7 is out of bounds of a string of length 3
@@ -200,7 +199,6 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 40: p.ergo 6:2+12: S108 a 3-index slice of a string
 2026-11-30 silent miss: S108 missing in neg expressions seed 41: p.ergo 3:10+3: S108 the generic function gq2 is only called or instantiated
 2026-11-30 silent miss: S108 missing in neg expressions seed 41: p.ergo 8:19+1: S108 a map literal's elements are key: value pairs
-2026-11-30 silent miss: S108 missing in neg expressions seed 42: p.ergo 6:2+6: S108 a Map read may miss; write m.Get(k), which returns an Option
 2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 3:6+1: S108 a struct literal's key is a field name
 2026-11-30 silent miss: S108 missing in neg expressions seed 43: p.ergo 7:2+1: S108 _ is not a value
 2026-11-30 silent miss: S108 missing in neg expressions seed 44: p.ergo 3:10+3: S108 generic type Fq5 needs type arguments
@@ -320,7 +318,6 @@
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 7:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
 2026-11-30 silent miss: S108 missing in neg statements seed 2: p.ergo 2:14+5: S108 2 values from one value
 2026-11-30 silent miss: S108 missing in neg statements seed 3: p.ergo 2:2+1: S108 cannot assign to this expression
-2026-11-30 silent miss: S108 missing in neg statements seed 4: p.ergo 6:18+8: S108 return cannot leave a block argument; the block yields its last expression (grammar.md, Statements 5)
 2026-11-30 silent miss: S108 missing in neg statements seed 5: p.ergo 2:2+8: S108 return is not allowed here
 2026-11-30 silent miss: S108 missing in neg statements seed 6: p.ergo 2:2+6: S108 missing return value of type int
 2026-11-30 silent miss: S108 missing in neg statements seed 7: p.ergo 2:9+1: S108 function fq2 returns no value
