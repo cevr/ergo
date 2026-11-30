@@ -58,6 +58,13 @@ func ConvertForms() []ScopeForm {
 	out
 }
 
+// DefectForms are runtime/v1's defect values a panic statement raises
+// (data.go UnreachableAt(reason, at)), which the native route lowers as
+// the defect itself: Form "unreachable", the report Go's entry writes.
+func DefectForms() []ScopeForm {
+	[]ScopeForm{ScopeForm{Key: ScopeV1 + ".UnreachableAt", Form: "unreachable"}}
+}
+
 // ScopeType is a runtime/v1 type the forms take or give, as the native
 // route lays it out: a record of Words words (the frame's ErgoScope, 64
 // bytes), opaque (Words 0: only pointers to it are held), each instance

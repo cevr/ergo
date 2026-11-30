@@ -3,7 +3,7 @@ import option
 import slices
 import strings
 
-// The binary form of the IR file (docs/specs/native-backend/ir-columns.md):
+// The binary form of the IR file (docs/specs/native-backend/architecture.md, "The IR file's binary form"):
 // the program ReadProgram reads, as columns of fixed-width little-endian
 // words and one string table, beside the JSON form. Every word of the
 // File is stored as it is, so reading is copying each column once and
@@ -553,6 +553,10 @@ func readHead(f binFile) Head fails Corrupt {
 			exit = option.Some[HeadExit]{Value: HeadExit{Type: ty, Code: code, Message: try hText(f, &c)}}
 		}
 		h.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit}}
+	}
+	for _ in 0..try hCount(&c) {
+		let fn = try hText(f, &c)
+		h.Reads = h.Reads.Append(HeadRead{Func: fn, Var: try hText(f, &c)})
 	}
 	if c.at != c.ws.Len() {
 		return Corrupt{At: c.at, Why: "words after the head"}
@@ -1140,7 +1144,8 @@ func blockColumns(f File, t mut strTable, identity bool) []colOut {
 // headWords are the head as words, every text a table id, in this order:
 // imports (count, then name and path each); types (count, then each: name,
 // kind, params, fields, methods, of, text); funcs (signatures); vars; the
-// task, the scope and the entry (0, or 1 and their words). A list is its
+// task, the scope and the entry (0, or 1 and their words); the reads (func
+// and var each). A list is its
 // count and then its elements; a signature is name, recv, params,
 // results.
 func headWords(h Head, t mut strTable) []uint32 {
@@ -1197,6 +1202,10 @@ func headWords(h Head, t mut strTable) []uint32 {
 		}
 	case option.None:
 		w = w.Append(uint32(0))
+	}
+	w = w.Append(uint32(h.Reads.Len()))
+	for x in h.Reads {
+		w = w.Append(intern(t, x.Func)).Append(intern(t, x.Var))
 	}
 	w
 }

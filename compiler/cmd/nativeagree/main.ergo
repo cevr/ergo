@@ -36,7 +36,7 @@ import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json | nativeagree frames EXE REPORT"}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops [-rows native.externs]... ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json | nativeagree frames EXE REPORT"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -298,11 +298,11 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			manifest.WriteString(try emitMain(dir, kind+"\(c)", kind, k, agree.MainKindSource(kind, k)))
 		}
 	}
-	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()).Concat(agree.Floats()).Concat(agree.Shares()) {
+	for kind in agree.Contexts().Concat(agree.Escapes()).Concat(agree.Externs()).Concat(agree.Exits()).Concat(agree.Envs()).Concat(agree.Generics()).Concat(agree.Strings()).Concat(agree.Scopes()).Concat(agree.Floats()).Concat(agree.Shares()).Concat(agree.Tuples()) {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "share" { agree.ShareSource(k) } else { agree.ContextSource(k) })
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "share" { agree.ShareSource(k) } else if kind == "tuple" { agree.TupleSource(k) } else { agree.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}
@@ -360,9 +360,13 @@ func main() fails os.Exit needs os.Ambient {
 			try link(args[1:args.Len()])
 		} else if args[0] == "ir" {
 			try irPrograms(args[1:args.Len()])
-		} else if args[0] == "ops" && args.Len() == 2 {
-			let text = try readBytes(args[1])
-			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: []nativert.Row{}}) catch {
+		} else if args[0] == "ops" && args.Len() >= 2 {
+			let (rows, rest) = try rowsOf(args[1:args.Len()])
+			if rest.Len() != 1 {
+				return usage()
+			}
+			let text = try readBytes(rest[0])
+			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}) catch {
 			case nativeplan.NotLowered as n:
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}

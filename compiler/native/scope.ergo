@@ -349,7 +349,7 @@ func taskWrapper(st mut fstate, h litHoist, envT int, byValue bool, at pos) stri
 	let valP = ptrTypeOf(&st.tp, valT)
 	let envP = ptrTypeOf(&st.tp, envT)
 	let it = try intT(st)
-	let mut w = fstate{..*st, fname: name, topName: name, slots: []int{if byValue { envT } else { envP }, valP, it}, localRemap: Map[int, int]{}, results: []int{it}, errSig: false, errType: -1, ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}, labels: 0, loopTop: []int{}, loopEnd: []int{}, scope: -1, scopeEnds: false, raiseLbl: -1, boundary: true}
+	let mut w = fstate{..*st, fname: name, topName: name, slots: []int{if byValue { envT } else { envP }, valP, it}, localRemap: Map[int, int]{}, results: []int{it}, errSig: false, errType: -1, ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}, labels: 0, loopTop: []int{}, loopEnd: []int{}, named: Map[string, int]{}, scope: -1, scopeEnds: false, raiseLbl: -1, boundary: true}
 	let mut own = 0
 	if !byValue {
 		// The captures' block (heapCopy): copied into the body's frame

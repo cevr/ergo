@@ -29,6 +29,7 @@ typedef struct ErgoU64Pair {
 } ErgoU64Pair;
 
 ErgoStr ergo_std_str_slice(const uint8_t *p, int64_t n, int64_t i, int64_t j);
+ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j);
 ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n);
 ErgoStr ergo_std_bytes_text(const uint8_t *p, int64_t len, int64_t cap);
 ErgoBytes ergo_std_append_str(uint8_t *p, int64_t len, int64_t cap, const uint8_t *s, int64_t n);
@@ -189,6 +190,27 @@ ErgoBytes ergo_std_str_bytes(const uint8_t *p, int64_t n) {
         __builtin_memcpy(q, p, (size_t)n);
     }
     return std_bytes(q, n, n);
+}
+
+/* s[i:j] of a string on the native route: Go's bounds defect, else the
+   bytes in a block of their own (a string's data word is its block's
+   payload, so a part cannot share its source's block), or the empty
+   string's nil when empty. */
+ErgoStr ergo_str_sub(const uint8_t *p, int64_t n, int64_t i, int64_t j) {
+    if (j < 0 || j > n || i < 0 || i > j) {
+        std_bounds(i, j, n);
+    }
+    ErgoStr s;
+    if (i == j) {
+        s.ptr = NULL;
+        s.len = 0;
+        return s;
+    }
+    uint8_t *q = std_buffer(j - i);
+    __builtin_memcpy(q, p + i, (size_t)(j - i));
+    s.ptr = q;
+    s.len = j - i;
+    return s;
 }
 
 ErgoStr ergo_std_bytes_text(const uint8_t *p, int64_t len, int64_t cap) {

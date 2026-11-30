@@ -1,5 +1,5 @@
 // irpack writes and reads the IR file's binary form
-// (docs/specs/native-backend/ir-columns.md):
+// (docs/specs/native-backend/architecture.md, "The IR file's binary form"):
 //
 //	irpack pack IN OUT       OUT is the binary form of the IR file IN
 //	                         (either form), as the native route reads it

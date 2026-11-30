@@ -484,6 +484,11 @@ func minus(s store.Store, a []dense.ID[store.TKey], b []dense.ID[store.TKey]) []
 // isParameterized).
 func mentions(s store.Store, f Frame, c Call, t dense.ID[store.TKey]) bool { walk(s, f, c, t, false) }
 
+// Mentions is whether t mentions a parameter of c, bound or free: a
+// function literal written against it is typed by its own text and then
+// unified, so a row an earlier argument bound is widened (call.go funcArg).
+func Mentions(s store.Store, f Frame, c Call, t dense.ID[store.TKey]) bool { mentions(s, f, c, t) }
+
 // hasFree is whether t mentions an unbound parameter of c.
 func hasFree(s store.Store, f Frame, c Call, t dense.ID[store.TKey]) bool { walk(s, f, c, t, true) }
 

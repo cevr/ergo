@@ -29,7 +29,7 @@
       "from": "out = out.Append(base + uint32(acc&mask))",
       "to": "out = out.Append(uint32(acc&mask))",
       "rule": "A segment's word is its stored bits plus the segment's base.",
-      "killers": ["compiler/ir:ReadUndoesWriteBinary"]
+      "killers": ["compiler/ir:law:ReadUndoesWriteBinary"]
     },
     {
       "name": "ir-binary-payload-unchecked",
@@ -39,7 +39,7 @@
       "from": "if crc32.Checksum(t[dirEnd:size]) != u32(t, 24) {",
       "to": "if false {",
       "rule": "A changed byte of the columns is refused by the payload checksum, never read.",
-      "killers": ["compiler/ir:BinaryRefusesDamage"]
+      "killers": ["compiler/ir:law:BinaryRefusesDamage"]
     },
     {
       "name": "ir-binary-version-unchecked",
@@ -49,7 +49,7 @@
       "from": "\tif version != BinaryVersion {\n",
       "to": "\tif false {\n",
       "rule": "A file of another version is WrongVersion, before any other check of its layout.",
-      "killers": ["compiler/ir:BinaryRefusesDamage"]
+      "killers": ["compiler/ir:law:BinaryRefusesDamage"]
     },
     {
       "name": "ir-binary-added-formals-dropped",
@@ -59,7 +59,7 @@
       "from": "\t\tformals = formals.Put(g.Name, fs)\n",
       "to": "",
       "rule": "A function the reader adds takes the formals of its added signature, as ReadProgram gives it.",
-      "killers": ["compiler/ir:BinaryAgreesWithJSON"]
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
     },
     {
       "name": "ir-open-binary-as-json",
@@ -69,7 +69,7 @@
       "from": "\tif IsBinary(text) {\n",
       "to": "\tif false {\n",
       "rule": "Open reads the binary form by its magic: the one place the native route picks the form.",
-      "killers": ["compiler/ir:BinaryAgreesWithJSON"]
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
     }
   ]
 }
