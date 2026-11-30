@@ -16,6 +16,8 @@ let sysC = embed.File[[]byte]("ergo_sys.c")
 let allocC = embed.File[[]byte]("ergo_alloc.c")
 let memC = embed.File[[]byte]("ergo_mem.c")
 let rcC = embed.File[[]byte]("ergo_rc.c")
+let rcAllocC = embed.File[[]byte]("ergo_rc_alloc.c")
+let rcCheckH = embed.File[[]byte]("ergo_rc_check.h")
 let arenaC = embed.File[[]byte]("ergo_arena.c")
 let ioC = embed.File[[]byte]("ergo_io.c")
 let actorC = embed.File[[]byte]("ergo_actor.c")
@@ -45,12 +47,14 @@ type Source { Name string, Bytes []byte }
 // Headers are the headers the runtime's C files include, ergo_rt.h first:
 // a build writes each beside them (and a cache keys on them too).
 // ergo_os.h is the operating-system seam and the thread block
-// (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers.
+// (compiler/nativeabi/thread.ergo); ergo_sysno.h the system-call numbers;
+// ergo_rc_check.h the block layout ergo_rc.c and ergo_rc_alloc.c share.
 func Headers() []Source {
 	[]Source{
 		Source{Name: "ergo_rt.h", Bytes: Header},
 		Source{Name: "ergo_os.h", Bytes: osH},
 		Source{Name: "ergo_sysno.h", Bytes: sysnoH},
+		Source{Name: "ergo_rc_check.h", Bytes: rcCheckH},
 	}
 }
 
@@ -71,6 +75,7 @@ func Freestanding() []Source {
 		Source{Name: "ergo_alloc.c", Bytes: allocC},
 		Source{Name: "ergo_mem.c", Bytes: memC},
 		Source{Name: "ergo_rc.c", Bytes: rcC},
+		Source{Name: "ergo_rc_alloc.c", Bytes: rcAllocC},
 		Source{Name: "ergo_arena.c", Bytes: arenaC},
 		Source{Name: "ergo_io.c", Bytes: ioC},
 		Source{Name: "ergo_frames.c", Bytes: framesC},

@@ -1,0 +1,138 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import option
+import slices
+
+// inBounds are the slots of f that an Index defines whose bounds check is
+// redundant (bounds-check elimination, as Go's prove pass does it for an
+// induction variable): the Index reads xs[i] where
+//
+//   - i never goes negative: every write of i is a constant of at least 0,
+//     a copy of one, or i + 1 (Arith AAdd of i and a constant 1). Starting
+//     at 0 or more and counting up by one, i would need 2^63 steps to wrap;
+//   - the Index follows, in the same straight run (no Label between, and
+//     nothing between writes i, xs or the length), a JumpIf that leaves
+//     when i >= len(xs) (signed): falling through it means i < len(xs);
+//   - the length is a Len of xs that lenAliases admits (defined once, xs
+//     written at most once), so it is xs's word 1 at the branch and at the
+//     Index alike.
+//
+// Then 0 <= i < len(xs) holds at the Index, and its unsigned check cannot
+// fail.
+func inBounds(p nativeobj.Package, f nativeobj.Func, lens Map[int, int]) Map[int, bool] {
+	let consts = nativeplan.ConstSlots(f)
+	let k = f.Slots.Len()
+	let mut defs = []int{0}.Repeat(k)
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+	}
+	let taken = nativeobj.AddressTaken(f)
+	let mut out = Map[int, bool]{}
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Index as x:
+			if defs[x.Dst] != 1 || !countsUp(p, f, consts, taken, x.Idx) {
+				continue
+			}
+			let mut j = i - 1
+			let mut clear = true
+			let mut found = false
+			for j >= 0 && clear && !found {
+				match f.Ops[j] {
+				case nativeobj.JumpIf as b:
+					if b.Cond == nativeobj.CGe && b.A == x.Idx && lens.Get(b.B) == (option.Some[int]{Value: x.Slice}) {
+						found = true
+					} else {
+						clear = false
+					}
+				case nativeobj.Label as l:
+					// A label only one JumpIf i < len(xs) enters, and no
+					// fall-through reaches.
+					found = j > 0 && noFallThrough(f.Ops[j-1]) && onlyEntry(f, l.Id, x.Idx, lens, x.Slice)
+					clear = found
+				case nativeobj.Jump, nativeobj.Return, nativeobj.Trap:
+					clear = false
+				case _:
+					let ds = nativeobj.OpDefs(f.Ops[j])
+					clear = !slices.Contains(ds, x.Idx) && !slices.Contains(ds, x.Slice)
+				}
+				j = j - 1
+			}
+			if found {
+				out = out.Put(x.Dst, true)
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// countsUp says slot s is a signed 64-bit integer, not a parameter and
+// not address-taken, that every write sets to a constant of at least 0 (or
+// a copy of one) or to s + 1.
+func countsUp(p nativeobj.Package, f nativeobj.Func, consts Map[int, int], taken []int, s int) bool {
+	let kind = p.Types[f.Slots[s]].Kind
+	if s < f.Params.Len() || slices.Contains(taken, s) || nativeplan.IntWidth(kind) != 8 || !nativeplan.IntSigned(kind) {
+		return false
+	}
+	let mut writes = 0
+	for op in f.Ops {
+		if !slices.Contains(nativeobj.OpDefs(op), s) {
+			continue
+		}
+		writes = writes + 1
+		let ok = match op {
+		case nativeobj.Const as x:
+			x.V >= 0
+		case nativeobj.Convert as x:
+			match consts.Get(x.Src) {
+			case option.Some as v:
+				v.Value >= 0
+			case option.None:
+				false
+			}
+		case nativeobj.Arith as x:
+			x.Kind == nativeobj.AAdd && ((x.A == s && consts.Get(x.B) == (option.Some[int]{Value: 1})) || (x.B == s && consts.Get(x.A) == (option.Some[int]{Value: 1})))
+		case _:
+			false
+		}
+		if !ok {
+			return false
+		}
+	}
+	writes > 0
+}
+
+// noFallThrough says control never runs past op into the next one.
+func noFallThrough(op nativeobj.Op) bool {
+	match op {
+	case nativeobj.Jump, nativeobj.Return, nativeobj.Trap:
+		true
+	case _:
+		false
+	}
+}
+
+// onlyEntry says the one jump to label id is a JumpIf taken when i <
+// len(xs) (signed), len(xs) a length alias of xs.
+func onlyEntry(f nativeobj.Func, id int, i int, lens Map[int, int], xs int) bool {
+	let mut n = 0
+	let mut ok = false
+	for op in f.Ops {
+		match op {
+		case nativeobj.Jump as x:
+			if x.To == id {
+				n = n + 1
+			}
+		case nativeobj.JumpIf as x:
+			if x.To == id {
+				n = n + 1
+				ok = x.Cond == nativeobj.CLt && x.A == i && lens.Get(x.B) == (option.Some[int]{Value: xs})
+			}
+		case _:
+		}
+	}
+	n == 1 && ok
+}

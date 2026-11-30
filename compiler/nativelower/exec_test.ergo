@@ -293,10 +293,10 @@ test CallsLendAcrossPackages {
 	assert rep == ""
 }
 
-// concatDriver calls prog.Cat with two strings whose lengths are 2^31
-// each and whose bytes are never read: their sum, 2^32, is past what a
-// block's 32-bit payload size holds.
-let concatDriver = "#include \"ergo_rt.h\"\n\nextern ErgoStr prog_cat(const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn) __asm__(\"prog.Cat\");\n\nint main(void) {\n    const uint8_t *none = (const uint8_t *)16;\n    ErgoStr r = prog_cat(none, (int64_t)1 << 31, none, (int64_t)1 << 31);\n    return (int)(r.len & 1);\n}\n"
+// concatDriver calls prog.Cat with two strings whose lengths are 2^62
+// each and whose bytes are never read: their sum, 2^63, is past what
+// any block holds (an int, and ergo_rc_alloc refuses it).
+let concatDriver = "#include \"ergo_rt.h\"\n\nextern ErgoStr prog_cat(const uint8_t *a, int64_t an, const uint8_t *b, int64_t bn) __asm__(\"prog.Cat\");\n\nint main(void) {\n    const uint8_t *none = (const uint8_t *)16;\n    ErgoStr r = prog_cat(none, (int64_t)1 << 62, none, (int64_t)1 << 62);\n    return (int)(r.len & 1);\n}\n"
 
 func concatPastLimit() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	let rt = compileRuntime()
@@ -328,11 +328,11 @@ func concatPastLimit() string needs fs.Files | fs.Writes | exec.Runner | os.Self
 }
 
 // ConcatPastThePayloadLimitDefects: a concatenation whose length is past
-// a block's payload size (2^31-1 bytes, ErgoRCHeader's 32 bits) is the
-// out-of-memory defect, never a block of the size cut to 32 bits that the
-// copy then overruns. Lengths of 2^31 each over bytes never read: the
-// claim is the size check's alone, so it needs no 2 GiB. It builds and
-// runs a native executable: the claim is about the machine code.
+// what any block holds (2^62 + 2^62, past an int) is the out-of-memory
+// defect, never a block of a size cut short that the copy then overruns.
+// Lengths of 2^62 each over bytes never read: the claim is the size's
+// path alone (no wrap, ergo_rc_alloc's NULL). It builds and runs a native
+// executable: the claim is about the machine code.
 test ConcatPastThePayloadLimitDefects {
 	let rep = with onExecHost { concatPastLimit() }
 	assert rep == ""

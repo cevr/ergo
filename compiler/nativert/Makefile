@@ -1,16 +1,16 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
-ASAN_FLAGS = -fsanitize=address,undefined -g
+ASAN_FLAGS = -fsanitize=address,undefined -g -DERGO_RC_CHECK
 # Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
 # libc's thread pointer), no libc or crt at link time.
 FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING
 FREE_LDFLAGS = -nostdlib -static -no-pie
 
 # The hosted runtime: actors keep libc's setjmp/longjmp, abort and TLS (NB-5).
-SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
+SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_actor.c ergo_die.c ergo_io.c ergo_profile.c
 # The freestanding runtime: no libc at all; ergo_mem.c gives the memory
 # routines the compiler may call.
-FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
+FREE_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_mem.c ergo_rc.c ergo_rc_alloc.c ergo_arena.c ergo_io.c ergo_frames.c ergo_profile.c
 # std's primitives (ergo_std.c), linked into both runtimes; their laws are
 # ergo_std_test.c, run hosted under ASan and UBSan and freestanding.
 STD_SRCS = ergo_std.c
@@ -35,7 +35,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
 
 all: libergort.a
 
@@ -45,7 +45,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -166,6 +166,28 @@ test-scope-free: $(FREE_SCHED_SRCS) scope.c scope_test.c $(SCOPE_HDRS) free_star
 	$(BOUND) ./scope_test_free_bin
 	rm -f scope_test_free_bin
 
+# The heap across workers (heap_test.c): live blocks after a run are those
+# before it. Linux only: the hosted allocator's system layer is ergo_sys.c.
+test-heap-free: $(FREE_SCHED_SRCS) scope.c heap_test.c $(SCOPE_HDRS) free_start.c free_test_libc.c
+	$(FREE_TEST) $(FREE_SCHED_SRCS) scope.c heap_test.c -o heap_test_free_bin
+	$(BOUND) ./heap_test_free_bin
+	rm -f heap_test_free_bin
+
+test-heap-tsan: $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c heap_test.c $(SCOPE_HDRS)
+	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c heap_test.c -o heap_test_tsan_bin
+	$(BOUND) ./heap_test_tsan_bin
+	rm -f heap_test_tsan_bin
+
+# The checked build (ERGO_RC_CHECK, in ASAN_FLAGS): the seeds run clean, and
+# a cell not shared that two workers' tasks count (--flags 0) traps on the
+# first run, naming the cell.
+test-heap-check: $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c heap_test.c $(SCOPE_HDRS)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c heap_test.c -o heap_test_check_bin
+	$(BOUND) ./heap_test_check_bin
+	! $(BOUND) ./heap_test_check_bin --flags 0 1 2> heap_test_check.err
+	grep -q "^ergo_rc: cell 0x[0-9a-f]* type 0000000000000007 [a-z]* on another fiber" heap_test_check.err
+	rm -f heap_test_check_bin heap_test_check.err
+
 test-actor-free: $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c -o actor_test_free_bin
 	$(BOUND) ./actor_test_free_bin
@@ -214,7 +236,7 @@ test-free-arm64: $(FREE_SCHED_SRCS) scope.c actor.c sup.c $(ACTOR_HDRS) free_sta
 # The host primitives (HOST-EXTERNS-NATIVE): std os's, io's and fs's host
 # bodies' C half, over direct system calls; host_test.c gives the
 # arguments and environment it reads through ergo_rt_init.
-HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
+HOST_SRCS = ergo_sys.c ergo_thread.c ergo_alloc.c ergo_rc.c ergo_rc_alloc.c ergo_io.c ergo_sys_fs.c ergo_fs.c ergo_os.c
 
 .PHONY: test-host
 
