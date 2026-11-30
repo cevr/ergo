@@ -8,6 +8,8 @@ import (
 	rt "ergo.local/prototype/runtime/rt"
 	ergo "ergo.local/prototype/runtime/v1"
 	ergorpc "ergo.local/prototype/runtime/v1/rpc"
+	go__math "math"
+	go__math_sbits "math/bits"
 	go__runtime "runtime"
 	slices "slices"
 	strconv "strconv"
@@ -13593,7 +13595,10 @@ func (t *json__text) Float(f float64) {
 	}
 inl:
 	_ = 0
-	(t).floatBody(f)
+	{
+		v := ergo__json__appendFloatOwned(t.out, f)
+		t.out = slices.Clone(v)
+	}
 	(t).setComma(true)
 	return
 }
@@ -13743,7 +13748,8 @@ func (t *json__text) bytesBody(b []uint8) {
 }
 
 func (t *json__text) floatBody(f float64) {
-	t.out = ergo.JSONAppendFloat(t.out, f)
+	v := ergo__json__appendFloatOwned(t.out, f)
+	t.out = slices.Clone(v)
 }
 
 func (t *json__text) finish(env *ergo__Env, hint int) string {
@@ -14788,6 +14794,60 @@ func flag__commandNamesMono_i3397375663(commands []flag__Command[compiler_sobs_s
 	return out
 }
 
+func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
+	var b []uint8 = out
+	var v float64
+	if f < float64((0.0)) {
+		v = (-f)
+	} else {
+		v = f
+	}
+	var a float64 = v
+	if f != f {
+		b = ergo.StringsBuilderAppend(b, "\"NaN\"")
+	} else {
+		if f > json__maxFinite {
+			b = ergo.StringsBuilderAppend(b, "\"Infinity\"")
+		} else {
+			if f < (-json__maxFinite) {
+				b = ergo.StringsBuilderAppend(b, "\"-Infinity\"")
+			} else {
+				if (a == float64((0.0))) || ((a >= float64((4722366482869645.0 / 4722366482869645213696))) && (a < float64((1000000000000000000000.0)))) {
+					var v_4 []uint8
+					{
+						var out_1 []uint8 = b
+						var fmt uint8 = uint8(102)
+						var prec int = int(-1)
+						v_4 = ergo__strconv__ftoaOwned(out_1, f, fmt, prec)
+
+					}
+					b = v_4
+				} else {
+					var v_6 []uint8
+					{
+						var out_2 []uint8 = b
+						var fmt_1 uint8 = uint8(101)
+						var prec_1 int = int(-1)
+						v_6 = ergo__strconv__ftoaOwned(out_2, f, fmt_1, prec_1)
+
+					}
+					b = v_6
+					v_8 := len(b)
+					if (((v_8 >= int(4)) && (b[(v_8-int(4))] == uint8(101))) && (b[(v_8-int(3))] == uint8(45))) && (b[(v_8-int(2))] == uint8(48)) {
+						b[(v_8 - int(2))] = b[(v_8 - int(1))]
+						b = b[int(0):(v_8 - int(1))]
+					}
+				}
+			}
+		}
+	}
+	return b
+}
+
+func json__appendFloat(out []uint8, f float64) []uint8 {
+	return ergo__json__appendFloatOwned(slices.Clone(out), f)
+}
+
 func json__plain(s string) bool {
 	v := len(s)
 	t := (ergo__Range[int]{Start: int(0), End: v})
@@ -15593,6 +15653,217 @@ func flag__commandHelpMono_i3397375663(name string, prefix string, commands []fl
 	return out
 }
 
+var json__maxFinite float64 = float64((1.7976931348623157e+308))
+
+func ergo__strconv__AppendFloatOwned(out []uint8, f float64, fmt uint8, prec int) []uint8 {
+	v := ergo__strconv__ftoaOwned(out, f, fmt, prec)
+	return v
+}
+
+func strconv__AppendFloat(out []uint8, f float64, fmt uint8, prec int) []uint8 {
+	return ergo__strconv__AppendFloatOwned(slices.Clone(out), f, fmt, prec)
+}
+
+func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
+	r := go__math.Float64bits(f)
+	var b uint64 = r
+	var neg bool = ((b >> uint64(63)) != uint64(0))
+	var biased int = (int((b >> uint64(52))) & int(2047))
+	var frac uint64 = (b & uint64(4503599627370495))
+	var v int
+	if biased == int(0) {
+		v = int(-1022)
+	} else {
+		v = (biased - int(1023))
+	}
+	var exp int = v
+	var v_1 uint64
+	if biased == int(0) {
+		v_1 = frac
+	} else {
+		v_1 = (frac | uint64(4503599627370496))
+	}
+	var mant uint64 = v_1
+	if biased == int(2047) {
+		t := dst
+		var v_2 string
+		if frac != uint64(0) {
+			v_2 = "NaN"
+		} else {
+			if neg {
+				v_2 = "-Inf"
+			} else {
+				v_2 = "+Inf"
+			}
+		}
+		v_3 := ergo__strconv__appendTextOwned(t, v_2)
+		return v_3
+	} else {
+		if fmt == uint8(98) {
+			v_4 := ergo__strconv__fmtBOwned(dst, neg, mant, (exp - int(52)))
+			return v_4
+		} else {
+			if (fmt == uint8(120)) || (fmt == uint8(88)) {
+				v_5 := ergo__strconv__fmtXOwned(dst, prec, fmt, neg, mant, exp)
+				return v_5
+			} else {
+				if prec < int(0) {
+					var buf [32]uint8 = [32]uint8{}
+					var dp int = int(0)
+					var nd int = int(0)
+					var digits int = int(-1)
+					if mant != uint64(0) {
+						v_6 := bits__Len64(mant)
+						var s int = (int(64) - v_6)
+						var d uint64
+						var p int
+						v_7 := strconv__shortFloat((mant << uint64(s)), ((exp - s) - int(52)))
+						d, p = v_7.F0, v_7.F1
+						var v_8 int
+						{
+							v_9 := bits__Len64(d)
+							v_8 = strconv__log10Pow2(v_9)
+							if d >= strconv__uint64pow10[v_8] {
+								v_8 = (v_8 + int(1))
+								goto inl
+							}
+
+						}
+					inl:
+						_ = 0
+						nd = strconv__putDigits((&buf), d, v_8)
+						dp = (v_8 + p)
+						if (fmt == uint8(101)) || (fmt == uint8(69)) {
+							var v_12 int
+							if nd > int(1) {
+								v_12 = (nd - int(1))
+							} else {
+								v_12 = int(0)
+							}
+							digits = v_12
+						} else {
+							if fmt == uint8(102) {
+								var v_13 int
+								if nd > dp {
+									v_13 = (nd - dp)
+								} else {
+									v_13 = int(0)
+								}
+								digits = v_13
+							} else {
+								if (fmt == uint8(103)) || (fmt == uint8(71)) {
+									digits = nd
+								}
+							}
+						}
+					}
+					v_14 := ergo__strconv__fmtEFGOwned(dst, neg, buf[int(0):int(32)], dp, nd, digits, fmt, true)
+					return v_14
+				} else {
+					var fprec int = prec
+					var digits_1 int = prec
+					if fmt == uint8(102) {
+						if exp >= int(0) {
+							v_15 := strconv__log10Pow2((int(1) + exp))
+							digits_1 = ((int(1) + v_15) + prec)
+						} else {
+							t_1 := (int(1) + prec)
+							v_16 := strconv__log10Pow2((-exp))
+							digits_1 = (t_1 - v_16)
+						}
+					} else {
+						if (fmt == uint8(101)) || (fmt == uint8(69)) {
+							digits_1 = (digits_1 + int(1))
+						} else {
+							if (fmt == uint8(103)) || (fmt == uint8(71)) {
+								if fprec == int(0) {
+									fprec = int(1)
+								}
+								digits_1 = fprec
+							} else {
+								digits_1 = int(1)
+							}
+						}
+					}
+					if (mant != uint64(0)) && (digits_1 > int(18)) {
+						var v_17 []uint8
+						{
+							var exp_1 int = (exp - int(52))
+							var prec0 int = fprec
+							var d_1 strconv__decimal = strconv__decimal{d: [800]uint8{}, nd: int(0), dp: int(0), neg: false, trunc: false}
+							(&d_1).assignDecimal(mant)
+							(&d_1).shiftDecimal(exp_1)
+							var prec_1 int = prec0
+							if (fmt == uint8(101)) || (fmt == uint8(69)) {
+								(&d_1).roundDecimal((prec_1 + int(1)))
+							} else {
+								if fmt == uint8(102) {
+									(&d_1).roundDecimal((d_1.dp + prec_1))
+								} else {
+									if (fmt == uint8(103)) || (fmt == uint8(71)) {
+										if prec_1 == int(0) {
+											prec_1 = int(1)
+										}
+										(&d_1).roundDecimal(prec_1)
+									}
+								}
+							}
+							v_17 = ergo__strconv__fmtEFGOwned(dst, neg, d_1.d[int(0):int(800)], d_1.dp, d_1.nd, prec_1, fmt, false)
+
+						}
+						return v_17
+					} else {
+						var buf_1 [32]uint8 = [32]uint8{}
+						var dp_1 int = int(0)
+						var nd_1 int = int(0)
+						if (mant != uint64(0)) && (digits_1 > int(0)) {
+							v_19 := bits__Len64(mant)
+							var s_1 int = (int(64) - v_19)
+							var d_2 uint64
+							var p_1 int
+							v_20 := strconv__fixedWidthFloat((mant << uint64(s_1)), ((exp - s_1) - int(52)), digits_1, fprec, fmt)
+							d_2, p_1 = v_20.F0, v_20.F1
+							if d_2 != uint64(0) {
+								var v_21 int
+								{
+									v_22 := bits__Len64(d_2)
+									v_21 = strconv__log10Pow2(v_22)
+									if d_2 >= strconv__uint64pow10[v_21] {
+										v_21 = (v_21 + int(1))
+										goto inl_2
+									}
+
+								}
+							inl_2:
+								_ = 0
+								nd_1 = strconv__putDigits((&buf_1), d_2, v_21)
+								dp_1 = (v_21 + p_1)
+							}
+						}
+						t_2 := dst
+						t_3 := neg
+						t_4 := buf_1[int(0):int(32)]
+						t_5 := dp_1
+						t_6 := nd_1
+						var v_25 int
+						if mant == uint64(0) {
+							v_25 = prec
+						} else {
+							v_25 = fprec
+						}
+						v_26 := ergo__strconv__fmtEFGOwned(t_2, t_3, t_4, t_5, t_6, v_25, fmt, false)
+						return v_26
+					}
+				}
+			}
+		}
+	}
+}
+
+func strconv__ftoa(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
+	return ergo__strconv__ftoaOwned(slices.Clone(dst), f, fmt, prec)
+}
+
 const json__kNull int = int(0)
 
 func (s *json__scan) num() json__tok {
@@ -15732,6 +16003,539 @@ func utf8__RuneText_1(r int32) string {
 	return v
 }
 
+func ergo__strconv__appendTextOwned(dst0 []uint8, s string) []uint8 {
+	var dst []uint8 = dst0
+	dst = ergo.StringsBuilderAppend(dst, s)
+	return dst
+}
+
+func strconv__appendText(dst0 []uint8, s string) []uint8 {
+	return ergo__strconv__appendTextOwned(slices.Clone(dst0), s)
+}
+
+func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
+	var dst []uint8 = dst0
+	if neg {
+		dst = ergo__Append[uint8](dst, uint8(45))
+	}
+	v_1 := ergo.StrconvAppendUint(dst, mant, int(10))
+	v_2 := ergo__Append[uint8](v_1, uint8(112))
+	dst = v_2
+	if exp >= int(0) {
+		dst = ergo__Append[uint8](dst, uint8(43))
+	}
+	v_4 := ergo.StrconvAppendInt(dst, int64(exp), int(10))
+	return v_4
+}
+
+func strconv__fmtB(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
+	return ergo__strconv__fmtBOwned(slices.Clone(dst0), neg, mant, exp)
+}
+
+func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
+	var v int
+	if mant0 == uint64(0) {
+		v = int(0)
+	} else {
+		v = exp0
+	}
+	var exp int = v
+	var mant uint64 = (mant0 << uint64(8))
+	for (mant != uint64(0)) && ((mant & uint64(1152921504606846976)) == uint64(0)) {
+		mant = (mant << uint64(1))
+		exp = (exp - int(1))
+	}
+	if (prec >= int(0)) && (prec < int(15)) {
+		var shift uint64 = uint64((prec * int(4)))
+		var extra uint64 = ((mant << shift) & uint64(1152921504606846975))
+		mant = (mant >> (uint64(60) - shift))
+		if (extra | (mant & uint64(1))) > uint64(576460752303423488) {
+			mant = (mant + uint64(1))
+		}
+		mant = (mant << (uint64(60) - shift))
+		if (mant & uint64(2305843009213693952)) != uint64(0) {
+			mant = (mant >> uint64(1))
+			exp = (exp + int(1))
+		}
+	}
+	var v_1 string
+	if fmt == uint8(88) {
+		v_1 = strconv__upperHexDigits
+	} else {
+		v_1 = strconv__lowerHexDigits
+	}
+	var hex string = v_1
+	var dst []uint8 = dst0
+	if neg {
+		dst = ergo__Append[uint8](dst, uint8(45))
+	}
+	v_3 := ergo__Append[uint8](dst, uint8(48))
+	v_4 := ergo__Append[uint8](v_3, fmt)
+	v_5 := ergo__Append[uint8](v_4, (uint8(48) + uint8(((mant >> uint64(60)) & uint64(1)))))
+	dst = v_5
+	mant = (mant << uint64(4))
+	if (prec < int(0)) && (mant != uint64(0)) {
+		dst = ergo__Append[uint8](dst, uint8(46))
+		for mant != uint64(0) {
+			dst = ergo__Append[uint8](dst, hex[int(((mant>>uint64(60))&uint64(15)))])
+			mant = (mant << uint64(4))
+		}
+	} else {
+		if prec > int(0) {
+			dst = ergo__Append[uint8](dst, uint8(46))
+			t := (ergo__Range[int]{Start: int(0), End: prec})
+			for i := t.Start; i < t.End; i++ {
+				dst = ergo__Append[uint8](dst, hex[int(((mant>>uint64(60))&uint64(15)))])
+				mant = (mant << uint64(4))
+			}
+		}
+	}
+	t_1 := dst
+	var v_10 uint8
+	if fmt == (fmt | uint8(32)) {
+		v_10 = uint8(112)
+	} else {
+		v_10 = uint8(80)
+	}
+	v_11 := ergo__Append[uint8](t_1, v_10)
+	dst = v_11
+	if exp < int(0) {
+		dst = ergo__Append[uint8](dst, uint8(45))
+		exp = (-exp)
+	} else {
+		dst = ergo__Append[uint8](dst, uint8(43))
+	}
+	if exp < int(100) {
+		v_14 := ergo__Append[uint8](dst, (uint8((exp / int(10))) + uint8(48)))
+		v_15 := ergo__Append[uint8](v_14, (uint8((exp % int(10))) + uint8(48)))
+		return v_15
+	}
+	if exp < int(1000) {
+		v_16 := ergo__Append[uint8](dst, (uint8((exp / int(100))) + uint8(48)))
+		v_17 := ergo__Append[uint8](v_16, (uint8(((exp / int(10)) % int(10))) + uint8(48)))
+		v_18 := ergo__Append[uint8](v_17, (uint8((exp % int(10))) + uint8(48)))
+		return v_18
+	}
+	v_19 := ergo__Append[uint8](dst, (uint8((exp / int(1000))) + uint8(48)))
+	v_20 := ergo__Append[uint8](v_19, ((uint8((exp / int(100))) % uint8(10)) + uint8(48)))
+	v_21 := ergo__Append[uint8](v_20, (uint8(((exp / int(10)) % int(10))) + uint8(48)))
+	v_22 := ergo__Append[uint8](v_21, (uint8((exp % int(10))) + uint8(48)))
+	return v_22
+}
+
+func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
+	return ergo__strconv__fmtXOwned(slices.Clone(dst0), prec, fmt, neg, mant0, exp0)
+}
+
+func bits__Len64(x uint64) int {
+	r := go__math_sbits.Len64(x)
+	return r
+}
+
+func strconv__shortFloat(m uint64, e int) struct {
+	F0 uint64
+	F1 int
+} {
+	var p int = int(0)
+	var lo uint64 = uint64(0)
+	var hi uint64 = uint64(0)
+	var odd uint64 = uint64(0)
+	if (m == uint64(9223372036854775808)) && (e > int(-1085)) {
+		v := strconv__skewed((e + int(11)))
+		p = (-v)
+		lo = (m - uint64(512))
+		hi = (m + uint64(1024))
+		odd = ((m >> uint64(11)) & uint64(1))
+	} else {
+		if e >= int(-1085) {
+			v_1 := strconv__log10Pow2((e + int(11)))
+			p = (-v_1)
+			lo = (m - uint64(1024))
+			hi = (m + uint64(1024))
+			odd = ((m >> uint64(11)) & uint64(1))
+		} else {
+			var z int = (int(11) + (int(-1085) - e))
+			v_2 := strconv__log10Pow2((e + z))
+			p = (-v_2)
+			lo = (m - (uint64(1) << uint64(((z - int(1)) & int(63)))))
+			hi = (m + (uint64(1) << uint64(((z - int(1)) & int(63)))))
+			odd = ((m >> uint64((z & int(63)))) & uint64(1))
+		}
+	}
+	var i int = (p - strconv__pow10Min)
+	var pmHi uint64 = strconv__pow10Hi[i]
+	var pmLo uint64 = strconv__pow10Lo[i]
+	t := e
+	v_3 := strconv__log2Pow10(p)
+	var s int = (-((t + v_3) + int(3)))
+	v_4 := strconv__uscale(lo, pmHi, pmLo, s)
+	v_5 := strconv__unCeil((v_4 + odd))
+	v_6 := strconv__uscale(hi, pmHi, pmLo, s)
+	v_7 := strconv__unFloor((v_6 - odd))
+	var d uint64 = (v_7 / uint64(10))
+	if (d * uint64(10)) >= v_5 {
+		return struct {
+			F0 uint64
+			F1 int
+		}{F0: d, F1: (-(p - int(1)))}
+	}
+	if v_5 < v_7 {
+		v_8 := strconv__uscale(m, pmHi, pmLo, s)
+		v_9 := strconv__unRound(v_8)
+		return struct {
+			F0 uint64
+			F1 int
+		}{F0: v_9, F1: (-p)}
+	}
+	return struct {
+		F0 uint64
+		F1 int
+	}{F0: v_5, F1: (-p)}
+}
+
+func strconv__log10Pow2(x int) int {
+	return ((x * int(78913)) >> int(18))
+}
+
+var strconv__uint64pow10 [20]uint64 = [20]uint64{uint64(1), uint64(10), uint64(100), uint64(1000), uint64(10000), uint64(100000), uint64(1000000), uint64(10000000), uint64(100000000), uint64(1000000000), uint64(10000000000), uint64(100000000000), uint64(1000000000000), uint64(10000000000000), uint64(100000000000000), uint64(1000000000000000), uint64(10000000000000000), uint64(100000000000000000), uint64(1000000000000000000), uint64(10000000000000000000)}
+
+func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
+	if nd > int(20) {
+		return int(0)
+	}
+	var i int = nd
+	var u uint64 = d
+	for i >= int(8) {
+		var x3210 uint32 = uint32((u % uint64(100000000)))
+		u = (u / uint64(100000000))
+		var x32 uint32 = (x3210 / uint32(10000))
+		var x10 uint32 = (x3210 % uint32(10000))
+		var x1 int = (int((x10 / uint32(100))) * int(2))
+		var x0 int = (int((x10 % uint32(100))) * int(2))
+		var x3 int = (int((x32 / uint32(100))) * int(2))
+		var x2 int = (int((x32 % uint32(100))) * int(2))
+		(*a)[(i - int(1))] = strconv__floatPairs[(x0 + int(1))]
+		(*a)[(i - int(2))] = strconv__floatPairs[x0]
+		(*a)[(i - int(3))] = strconv__floatPairs[(x1 + int(1))]
+		(*a)[(i - int(4))] = strconv__floatPairs[x1]
+		(*a)[(i - int(5))] = strconv__floatPairs[(x2 + int(1))]
+		(*a)[(i - int(6))] = strconv__floatPairs[x2]
+		(*a)[(i - int(7))] = strconv__floatPairs[(x3 + int(1))]
+		(*a)[(i - int(8))] = strconv__floatPairs[x3]
+		i = (i - int(8))
+	}
+	var x uint32 = uint32(u)
+	if i >= int(4) {
+		var x10_1 uint32 = (x % uint32(10000))
+		x = (x / uint32(10000))
+		var x1_1 int = (int((x10_1 / uint32(100))) * int(2))
+		var x0_1 int = (int((x10_1 % uint32(100))) * int(2))
+		(*a)[(i - int(1))] = strconv__floatPairs[(x0_1 + int(1))]
+		(*a)[(i - int(2))] = strconv__floatPairs[x0_1]
+		(*a)[(i - int(3))] = strconv__floatPairs[(x1_1 + int(1))]
+		(*a)[(i - int(4))] = strconv__floatPairs[x1_1]
+		i = (i - int(4))
+	}
+	if i >= int(2) {
+		var x0_2 int = (int((x % uint32(100))) * int(2))
+		x = (x / uint32(100))
+		(*a)[(i - int(1))] = strconv__floatPairs[(x0_2 + int(1))]
+		(*a)[(i - int(2))] = strconv__floatPairs[x0_2]
+		i = (i - int(2))
+	}
+	if i > int(0) {
+		(*a)[int(0)] = uint8((uint32(48) + x))
+	}
+	var n int = nd
+	for (n > int(0)) && ((*a)[(n-int(1))] == uint8(48)) {
+		n = (n - int(1))
+	}
+	return n
+}
+
+func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest bool) []uint8 {
+	var dst []uint8 = dst0
+	var prec int = prec0
+	var fmt uint8 = fmt0
+	if (fmt == uint8(103)) || (fmt == uint8(71)) {
+		var eprec int = prec
+		if (eprec > nd) && (nd >= dp) {
+			eprec = nd
+		}
+		if shortest {
+			eprec = int(6)
+		}
+		var exp int = (dp - int(1))
+		if (exp < int(-4)) || (exp >= eprec) {
+			if prec > nd {
+				prec = nd
+			}
+			prec = (prec - int(1))
+			fmt = ((fmt + uint8(101)) - uint8(103))
+		} else {
+			if prec > dp {
+				prec = nd
+			}
+			var v int
+			if (prec - dp) > int(0) {
+				v = (prec - dp)
+			} else {
+				v = int(0)
+			}
+			prec = v
+			fmt = uint8(102)
+		}
+	}
+	if (fmt == uint8(101)) || (fmt == uint8(69)) {
+		if neg {
+			dst = ergo__Append[uint8](dst, uint8(45))
+		}
+		t := dst
+		var v_2 uint8
+		if nd != int(0) {
+			v_2 = s[int(0)]
+		} else {
+			v_2 = uint8(48)
+		}
+		v_3 := ergo__Append[uint8](t, v_2)
+		dst = v_3
+		if prec > int(0) {
+			dst = ergo__Append[uint8](dst, uint8(46))
+			var v_5 int
+			if nd < (prec + int(1)) {
+				v_5 = nd
+			} else {
+				v_5 = (prec + int(1))
+			}
+			var m int = v_5
+			if m > int(1) {
+				dst = append(dst, s[int(1):m]...)
+			}
+			var v_7 int
+			if m > int(1) {
+				v_7 = m
+			} else {
+				v_7 = int(1)
+			}
+			t_1 := (ergo__Range[int]{Start: v_7, End: (prec + int(1))})
+			for i := t_1.Start; i < t_1.End; i++ {
+				dst = ergo__Append[uint8](dst, uint8(48))
+			}
+		}
+		dst = ergo__Append[uint8](dst, fmt)
+		var v_10 int
+		if nd == int(0) {
+			v_10 = int(0)
+		} else {
+			v_10 = (dp - int(1))
+		}
+		var exp_1 int = v_10
+		if exp_1 < int(0) {
+			dst = ergo__Append[uint8](dst, uint8(45))
+			exp_1 = (-exp_1)
+		} else {
+			dst = ergo__Append[uint8](dst, uint8(43))
+		}
+		if exp_1 < int(10) {
+			dst = append(dst, []uint8{uint8(48), (uint8(exp_1) + uint8(48))}...)
+		} else {
+			if exp_1 < int(100) {
+				dst = append(dst, []uint8{(uint8((exp_1 / int(10))) + uint8(48)), (uint8((exp_1 % int(10))) + uint8(48))}...)
+			} else {
+				dst = append(dst, []uint8{(uint8((exp_1 / int(100))) + uint8(48)), ((uint8((exp_1 / int(10))) % uint8(10)) + uint8(48)), (uint8((exp_1 % int(10))) + uint8(48))}...)
+			}
+		}
+	} else {
+		if fmt == uint8(102) {
+			if neg {
+				dst = ergo__Append[uint8](dst, uint8(45))
+			}
+			if dp > int(0) {
+				var v_17 int
+				if nd < dp {
+					v_17 = nd
+				} else {
+					v_17 = dp
+				}
+				var m_1 int = v_17
+				for _, v_18 := range s[int(0):m_1] {
+					var c uint8 = v_18
+					dst = ergo__Append[uint8](dst, c)
+				}
+				t_2 := (ergo__Range[int]{Start: m_1, End: dp})
+				for i_1 := t_2.Start; i_1 < t_2.End; i_1++ {
+					dst = ergo__Append[uint8](dst, uint8(48))
+				}
+			} else {
+				dst = ergo__Append[uint8](dst, uint8(48))
+			}
+			if prec > int(0) {
+				dst = ergo__Append[uint8](dst, uint8(46))
+				var v_23 int
+				if (-dp) > int(0) {
+					if prec < (-dp) {
+						v_23 = prec
+					} else {
+						v_23 = (-dp)
+					}
+				} else {
+					v_23 = int(0)
+				}
+				var lz int = v_23
+				var off int = (dp + lz)
+				var v_24 int
+				if (nd - off) > int(0) {
+					v_24 = (nd - off)
+				} else {
+					v_24 = int(0)
+				}
+				var left int = v_24
+				var v_25 int
+				if (prec - lz) < left {
+					v_25 = (prec - lz)
+				} else {
+					v_25 = left
+				}
+				var m_2 int = v_25
+				t_3 := (ergo__Range[int]{Start: int(0), End: lz})
+				for i_2 := t_3.Start; i_2 < t_3.End; i_2++ {
+					dst = ergo__Append[uint8](dst, uint8(48))
+				}
+				if m_2 > int(0) {
+					for _, v_27 := range s[off:(off + m_2)] {
+						var c_1 uint8 = v_27
+						dst = ergo__Append[uint8](dst, c_1)
+					}
+				}
+				t_4 := (ergo__Range[int]{Start: (lz + m_2), End: prec})
+				for i_3 := t_4.Start; i_3 < t_4.End; i_3++ {
+					dst = ergo__Append[uint8](dst, uint8(48))
+				}
+			}
+		} else {
+			v_30 := ergo__Append[uint8](dst, uint8(37))
+			v_31 := ergo__Append[uint8](v_30, fmt)
+			dst = v_31
+		}
+	}
+	return dst
+}
+
+func strconv__fmtEFG(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest bool) []uint8 {
+	return ergo__strconv__fmtEFGOwned(slices.Clone(dst0), neg, s, dp, nd, prec0, fmt0, shortest)
+}
+
+type strconv__decimal struct {
+	nd    int
+	dp    int
+	d     [800]uint8
+	neg   bool
+	trunc bool
+}
+
+func (a *strconv__decimal) assignDecimal(v0 uint64) {
+	var buf [24]uint8 = [24]uint8{}
+	var n int = int(0)
+	var v uint64 = v0
+	for v > uint64(0) {
+		var v1 uint64 = (v / uint64(10))
+		buf[n] = (uint8((v - (uint64(10) * v1))) + uint8(48))
+		n = (n + int(1))
+		v = v1
+	}
+	a.nd = int(0)
+	for n > int(0) {
+		n = (n - int(1))
+		a.d[a.nd] = buf[n]
+		a.nd = (a.nd + int(1))
+	}
+	a.dp = a.nd
+	(a).trimDecimal()
+	return
+}
+
+func (a *strconv__decimal) shiftDecimal(k0 int) {
+	if a.nd == int(0) {
+		return
+	}
+	var k int = k0
+	if k > int(0) {
+		for k > ergo.Let(strconv__maxShift) {
+			(a).leftShift(ergo.Let(strconv__maxShift))
+			k = (k - ergo.Let(strconv__maxShift))
+		}
+		(a).leftShift(k)
+		return
+	} else {
+		if k < int(0) {
+			for k < (-ergo.Let(strconv__maxShift)) {
+				(a).rightShift(uint64(ergo.Let(strconv__maxShift)))
+				k = (k + ergo.Let(strconv__maxShift))
+			}
+			(a).rightShift(uint64((-k)))
+			return
+		}
+	}
+}
+
+func (a *strconv__decimal) roundDecimal(nd int) {
+	if (nd < int(0)) || (nd >= a.nd) {
+		return
+	}
+	v := (a).roundsUp(nd)
+	if v {
+		var i int = (nd - int(1))
+		for i >= int(0) {
+			if a.d[i] < uint8(57) {
+				a.d[i] = (a.d[i] + uint8(1))
+				a.nd = (i + int(1))
+				return
+			}
+			i = (i - int(1))
+		}
+		a.d[int(0)] = uint8(49)
+		a.nd = int(1)
+		a.dp = (a.dp + int(1))
+		return
+	}
+	a.nd = nd
+	(a).trimDecimal()
+	return
+}
+
+func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struct {
+	F0 uint64
+	F1 int
+} {
+	t := (n - int(1))
+	v := strconv__log10Pow2((e + int(63)))
+	var p int = (t - v)
+	var i int = (p - strconv__pow10Min)
+	t_1 := m
+	t_2 := strconv__pow10Hi[i]
+	t_3 := strconv__pow10Lo[i]
+	t_4 := e
+	v_1 := strconv__log2Pow10(p)
+	v_2 := strconv__uscale(t_1, t_2, t_3, (-((t_4 + v_1) + int(3))))
+	t_5 := v_2
+	v_3 := strconv__unmin(strconv__uint64pow10[n])
+	if t_5 >= v_3 {
+		v_2 = strconv__unDiv(v_2, uint64(10))
+		p = (p - int(1))
+	}
+	if fmt == uint8(102) {
+		for p > prec {
+			v_2 = strconv__unDiv(v_2, uint64(10))
+			p = (p - int(1))
+		}
+	}
+	v_6 := strconv__unRound(v_2)
+	return struct {
+		F0 uint64
+		F1 int
+	}{F0: v_6, F1: (-p)}
+}
+
 func (s *json__scan) digitRun() int {
 	var n int = int(0)
 	for {
@@ -15759,6 +16563,244 @@ func (s *json__scan) digitRun() int {
 		}
 	}
 }
+
+const strconv__upperHexDigits string = "0123456789ABCDEF"
+
+const strconv__lowerHexDigits string = "0123456789abcdef"
+
+func strconv__skewed(e int) int {
+	return (((e * int(631305)) - int(261663)) >> int(21))
+}
+
+const strconv__pow10Min int = int(-348)
+
+var strconv__pow10Hi [696]uint64 = [696]uint64{uint64(18054884314459144841), uint64(11284302696536965526), uint64(14105378370671206907), uint64(17631722963339008633), uint64(11019826852086880396), uint64(13774783565108600495), uint64(17218479456385750619), uint64(10761549660241094137), uint64(13451937075301367671), uint64(16814921344126709588), uint64(10509325840079193493), uint64(13136657300098991866), uint64(16420821625123739832), uint64(10263013515702337395), uint64(12828766894627921744), uint64(16035958618284902180), uint64(10022474136428063863), uint64(12528092670535079828), uint64(15660115838168849785), uint64(9787572398855531116), uint64(12234465498569413895), uint64(15293081873211767369), uint64(9558176170757354606), uint64(11947720213446693257), uint64(14934650266808366571), uint64(9334156416755229107), uint64(11667695520944036384), uint64(14584619401180045479), uint64(18230774251475056849), uint64(11394233907171910531), uint64(14242792383964888163), uint64(17803490479956110204), uint64(11127181549972568878), uint64(13908976937465711097), uint64(17386221171832138871), uint64(10866388232395086795), uint64(13582985290493858493), uint64(16978731613117323116), uint64(10611707258198326948), uint64(13264634072747908685), uint64(16580792590934885856), uint64(10362995369334303660), uint64(12953744211667879575), uint64(16192180264584849469), uint64(10120112665365530918), uint64(12650140831706913648), uint64(15812676039633642059), uint64(9882922524771026287), uint64(12353653155963782859), uint64(15442066444954728574), uint64(9651291528096705359), uint64(12064114410120881698), uint64(15080143012651102123), uint64(9425089382906938827), uint64(11781361728633673533), uint64(14726702160792091917), uint64(18408377700990114896), uint64(11505236063118821810), uint64(14381545078898527262), uint64(17976931348623159078), uint64(11235582092889474424), uint64(14044477616111843030), uint64(17555597020139803787), uint64(10972248137587377367), uint64(13715310171984221709), uint64(17144137714980277136), uint64(10715086071862673210), uint64(13393857589828341512), uint64(16742321987285426890), uint64(10463951242053391807), uint64(13079939052566739758), uint64(16349923815708424698), uint64(10218702384817765436), uint64(12773377981022206795), uint64(15966722476277758494), uint64(9979201547673599059), uint64(12474001934591998823), uint64(15592502418239998529), uint64(9745314011399999081), uint64(12181642514249998851), uint64(15227053142812498564), uint64(9516908214257811602), uint64(11896135267822264503), uint64(14870169084777830628), uint64(9293855677986144143), uint64(11617319597482680179), uint64(14521649496853350223), uint64(18152061871066687779), uint64(11345038669416679862), uint64(14181298336770849827), uint64(17726622920963562284), uint64(11079139325602226428), uint64(13848924157002783034), uint64(17311155196253478793), uint64(10819471997658424246), uint64(13524339997073030307), uint64(16905424996341287884), uint64(10565890622713304928), uint64(13207363278391631159), uint64(16509204097989538949), uint64(10318252561243461843), uint64(12897815701554327304), uint64(16122269626942909130), uint64(10076418516839318206), uint64(12595523146049147758), uint64(15744403932561434697), uint64(9840252457850896686), uint64(12300315572313620857), uint64(15375394465392026071), uint64(9609621540870016295), uint64(12012026926087520368), uint64(15015033657609400460), uint64(9384396036005875288), uint64(11730495045007344110), uint64(14663118806259180137), uint64(18328898507823975171), uint64(11455561567389984482), uint64(14319451959237480603), uint64(17899314949046850753), uint64(11187071843154281721), uint64(13983839803942852151), uint64(17479799754928565189), uint64(10924874846830353243), uint64(13656093558537941554), uint64(17070116948172426942), uint64(10668823092607766839), uint64(13336028865759708549), uint64(16670036082199635686), uint64(10418772551374772304), uint64(13023465689218465380), uint64(16279332111523081724), uint64(10174582569701926078), uint64(12718228212127407597), uint64(15897785265159259496), uint64(9936115790724537185), uint64(12420144738405671482), uint64(15525180923007089352), uint64(9703238076879430845), uint64(12129047596099288556), uint64(15161309495124110695), uint64(9475818434452569185), uint64(11844773043065711481), uint64(14805966303832139351), uint64(9253728939895087095), uint64(11567161174868858868), uint64(14458951468586073585), uint64(18073689335732591981), uint64(11296055834832869988), uint64(14120069793541087485), uint64(17650087241926359356), uint64(11031304526203974598), uint64(13789130657754968247), uint64(17236413322193710309), uint64(10772758326371068943), uint64(13465947907963836179), uint64(16832434884954795224), uint64(10520271803096747015), uint64(13150339753870933769), uint64(16437924692338667211), uint64(10273702932711667007), uint64(12842128665889583758), uint64(16052660832361979698), uint64(10032913020226237311), uint64(12541141275282796639), uint64(15676426594103495799), uint64(9797766621314684874), uint64(12247208276643356093), uint64(15309010345804195116), uint64(9568131466127621948), uint64(11960164332659527434), uint64(14950205415824409293), uint64(9343878384890255808), uint64(11679847981112819760), uint64(14599809976391024700), uint64(18249762470488780875), uint64(11406101544055488047), uint64(14257626930069360059), uint64(17822033662586700073), uint64(11138771039116687546), uint64(13923463798895859432), uint64(17404329748619824290), uint64(10877706092887390182), uint64(13597132616109237727), uint64(16996415770136547159), uint64(10622759856335341974), uint64(13278449820419177468), uint64(16598062275523971835), uint64(10373788922202482397), uint64(12967236152753102996), uint64(16209045190941378745), uint64(10130653244338361716), uint64(12663316555422952144), uint64(15829145694278690180), uint64(9893216058924181363), uint64(12366520073655226704), uint64(15458150092069033379), uint64(9661343807543145862), uint64(12076679759428932328), uint64(15095849699286165409), uint64(9434906062053853381), uint64(11793632577567316726), uint64(14742040721959145908), uint64(18427550902448932384), uint64(11517219314030582740), uint64(14396524142538228425), uint64(17995655178172785532), uint64(11247284486357990958), uint64(14059105607947488697), uint64(17573882009934360871), uint64(10983676256208975544), uint64(13729595320261219430), uint64(17161994150326524288), uint64(10726246343954077680), uint64(13407807929942597100), uint64(16759759912428246375), uint64(10474849945267653985), uint64(13093562431584567481), uint64(16366953039480709351), uint64(10229345649675443344), uint64(12786682062094304180), uint64(15983352577617880225), uint64(9989595361011175141), uint64(12486994201263968926), uint64(15608742751579961157), uint64(9755464219737475724), uint64(12194330274671844654), uint64(15242912843339805818), uint64(9526820527087378636), uint64(11908525658859223295), uint64(14885657073574029119), uint64(9303535670983768200), uint64(11629419588729710249), uint64(14536774485912137811), uint64(18170968107390172264), uint64(11356855067118857665), uint64(14196068833898572082), uint64(17745086042373215102), uint64(11090678776483259439), uint64(13863348470604074298), uint64(17329185588255092873), uint64(10830740992659433046), uint64(13538426240824291307), uint64(16923032801030364134), uint64(10576895500643977584), uint64(13221119375804971980), uint64(16526399219756214974), uint64(10328999512347634359), uint64(12911249390434542949), uint64(16139061738043178686), uint64(10086913586276986679), uint64(12608641982846233348), uint64(15760802478557791685), uint64(9850501549098619804), uint64(12313126936373274754), uint64(15391408670466593443), uint64(9619630419041620902), uint64(12024538023802026127), uint64(15030672529752532659), uint64(9394170331095332912), uint64(11742712913869166140), uint64(14678391142336457675), uint64(18347988927920572093), uint64(11467493079950357559), uint64(14334366349937946948), uint64(17917957937422433685), uint64(11198723710889021053), uint64(13998404638611276316), uint64(17498005798264095395), uint64(10936253623915059622), uint64(13670317029893824528), uint64(17087896287367280660), uint64(10679935179604550412), uint64(13349918974505688015), uint64(16687398718132110019), uint64(10429624198832568762), uint64(13037030248540710953), uint64(16296287810675888691), uint64(10185179881672430432), uint64(12731474852090538040), uint64(15914343565113172549), uint64(9946464728195732844), uint64(12433080910244666054), uint64(15541351137805832568), uint64(9713344461128645355), uint64(12141680576410806694), uint64(15177100720513508367), uint64(9485687950320942730), uint64(11857109937901178412), uint64(14821387422376473015), uint64(9263367138985295634), uint64(11579208923731619543), uint64(14474011154664524428), uint64(18092513943330655535), uint64(11307821214581659710), uint64(14134776518227074637), uint64(17668470647783843296), uint64(11042794154864902060), uint64(13803492693581127575), uint64(17254365866976409469), uint64(10783978666860255918), uint64(13479973333575319898), uint64(16849966666969149872), uint64(10531229166855718670), uint64(13164036458569648338), uint64(16455045573212060422), uint64(10284403483257537764), uint64(12855504354071922205), uint64(16069380442589902756), uint64(10043362776618689223), uint64(12554203470773361528), uint64(15692754338466701910), uint64(9807971461541688694), uint64(12259964326927110867), uint64(15324955408658888584), uint64(9578097130411805365), uint64(11972621413014756706), uint64(14965776766268445883), uint64(9353610478917778677), uint64(11692013098647223346), uint64(14615016373309029183), uint64(18268770466636286478), uint64(11417981541647679049), uint64(14272476927059598811), uint64(17840596158824498514), uint64(11150372599265311571), uint64(13937965749081639464), uint64(17422457186352049330), uint64(10889035741470030831), uint64(13611294676837538539), uint64(17014118346046923174), uint64(10633823966279326984), uint64(13292279957849158730), uint64(16615349947311448412), uint64(10384593717069655258), uint64(12980742146337069072), uint64(16225927682921336340), uint64(10141204801825835212), uint64(12676506002282294015), uint64(15845632502852867519), uint64(9903520314283042200), uint64(12379400392853802749), uint64(15474250491067253437), uint64(9671406556917033398), uint64(12089258196146291748), uint64(15111572745182864684), uint64(9444732965739290428), uint64(11805916207174113035), uint64(14757395258967641293), uint64(9223372036854775808), uint64(11529215046068469760), uint64(14411518807585587200), uint64(18014398509481984000), uint64(11258999068426240000), uint64(14073748835532800000), uint64(17592186044416000000), uint64(10995116277760000000), uint64(13743895347200000000), uint64(17179869184000000000), uint64(10737418240000000000), uint64(13421772800000000000), uint64(16777216000000000000), uint64(10485760000000000000), uint64(13107200000000000000), uint64(16384000000000000000), uint64(10240000000000000000), uint64(12800000000000000000), uint64(16000000000000000000), uint64(10000000000000000000), uint64(12500000000000000000), uint64(15625000000000000000), uint64(9765625000000000000), uint64(12207031250000000000), uint64(15258789062500000000), uint64(9536743164062500000), uint64(11920928955078125000), uint64(14901161193847656250), uint64(9313225746154785157), uint64(11641532182693481446), uint64(14551915228366851807), uint64(18189894035458564759), uint64(11368683772161602974), uint64(14210854715202003718), uint64(17763568394002504647), uint64(11102230246251565405), uint64(13877787807814456756), uint64(17347234759768070945), uint64(10842021724855044341), uint64(13552527156068805426), uint64(16940658945086006782), uint64(10587911840678754239), uint64(13234889800848442798), uint64(16543612251060553498), uint64(10339757656912845936), uint64(12924697071141057420), uint64(16155871338926321775), uint64(10097419586828951110), uint64(12621774483536188887), uint64(15777218104420236109), uint64(9860761315262647568), uint64(12325951644078309460), uint64(15407439555097886825), uint64(9629649721936179266), uint64(12037062152420224082), uint64(15046327690525280102), uint64(9403954806578300064), uint64(11754943508222875080), uint64(14693679385278593850), uint64(18367099231598242313), uint64(11479437019748901446), uint64(14349296274686126807), uint64(17936620343357658508), uint64(11210387714598536568), uint64(14012984643248170710), uint64(17516230804060213387), uint64(10947644252537633367), uint64(13684555315672041709), uint64(17105694144590052136), uint64(10691058840368782585), uint64(13363823550460978231), uint64(16704779438076222789), uint64(10440487148797639243), uint64(13050608935997049054), uint64(16313261169996311317), uint64(10195788231247694573), uint64(12744735289059618217), uint64(15930919111324522771), uint64(9956824444577826732), uint64(12446030555722283415), uint64(15557538194652854268), uint64(9723461371658033918), uint64(12154326714572542397), uint64(15192908393215677996), uint64(9495567745759798748), uint64(11869459682199748435), uint64(14836824602749685543), uint64(9273015376718553465), uint64(11591269220898191831), uint64(14489086526122739789), uint64(18111358157653424736), uint64(11319598848533390460), uint64(14149498560666738075), uint64(17686873200833422593), uint64(11054295750520889121), uint64(13817869688151111401), uint64(17272337110188889251), uint64(10795210693868055782), uint64(13494013367335069728), uint64(16867516709168837159), uint64(10542197943230523225), uint64(13177747429038154031), uint64(16472184286297692539), uint64(10295115178936057837), uint64(12868893973670072296), uint64(16086117467087590370), uint64(10053823416929743981), uint64(12567279271162179976), uint64(15709099088952724970), uint64(9818186930595453107), uint64(12272733663244316383), uint64(15340917079055395479), uint64(9588073174409622175), uint64(11985091468012027718), uint64(14981364335015034647), uint64(9363352709384396655), uint64(11704190886730495818), uint64(14630238608413119773), uint64(18287798260516399716), uint64(11429873912822749823), uint64(14287342391028437278), uint64(17859177988785546598), uint64(11161986242990966624), uint64(13952482803738708280), uint64(17440603504673385349), uint64(10900377190420865843), uint64(13625471488026082304), uint64(17031839360032602880), uint64(10644899600020376800), uint64(13306124500025471000), uint64(16632655625031838750), uint64(10395409765644899219), uint64(12994262207056124024), uint64(16242827758820155029), uint64(10151767349262596894), uint64(12689709186578246117), uint64(15862136483222807646), uint64(9913835302014254779), uint64(12392294127517818474), uint64(15490367659397273092), uint64(9681479787123295683), uint64(12101849733904119603), uint64(15127312167380149504), uint64(9454570104612593440), uint64(11818212630765741800), uint64(14772765788457177250), uint64(9232978617785735781), uint64(11541223272232169726), uint64(14426529090290212158), uint64(18033161362862765197), uint64(11270725851789228248), uint64(14088407314736535310), uint64(17610509143420669138), uint64(11006568214637918211), uint64(13758210268297397764), uint64(17197762835371747205), uint64(10748601772107342003), uint64(13435752215134177504), uint64(16794690268917721880), uint64(10496681418073576175), uint64(13120851772591970219), uint64(16401064715739962773), uint64(10250665447337476734), uint64(12813331809171845917), uint64(16016664761464807396), uint64(10010415475915504623), uint64(12513019344894380778), uint64(15641274181117975973), uint64(9775796363198734983), uint64(12219745453998418729), uint64(15274681817498023411), uint64(9546676135936264632), uint64(11933345169920330790), uint64(14916681462400413487), uint64(9322925914000258430), uint64(11653657392500323037), uint64(14567071740625403796), uint64(18208839675781754745), uint64(11380524797363596716), uint64(14225655996704495895), uint64(17782069995880619868), uint64(11113793747425387418), uint64(13892242184281734272), uint64(17365302730352167840), uint64(10853314206470104900), uint64(13566642758087631125), uint64(16958303447609538906), uint64(10598939654755961817), uint64(13248674568444952271), uint64(16560843210556190338), uint64(10350527006597618961), uint64(12938158758247023702), uint64(16172698447808779627), uint64(10107936529880487267), uint64(12634920662350609084), uint64(15793650827938261355), uint64(9871031767461413347), uint64(12338789709326766683), uint64(15423487136658458354), uint64(9639679460411536471), uint64(12049599325514420589), uint64(15061999156893025736), uint64(9413749473058141085), uint64(11767186841322676357), uint64(14708983551653345446), uint64(18386229439566681807), uint64(11491393399729176130), uint64(14364241749661470162), uint64(17955302187076837702), uint64(11222063866923023564), uint64(14027579833653779455), uint64(17534474792067224319), uint64(10959046745042015199), uint64(13698808431302518999), uint64(17123510539128148749), uint64(10702194086955092968), uint64(13377742608693866210), uint64(16722178260867332762), uint64(10451361413042082977), uint64(13064201766302603721), uint64(16330252207878254651), uint64(10206407629923909157), uint64(12758009537404886446), uint64(15947511921756108057), uint64(9967194951097567536), uint64(12458993688871959420), uint64(15573742111089949275), uint64(9733588819431218297), uint64(12166986024289022871), uint64(15208732530361278589), uint64(9505457831475799118), uint64(11881822289344748897), uint64(14852277861680936122), uint64(9282673663550585076), uint64(11603342079438231345), uint64(14504177599297789181), uint64(18130221999122236477), uint64(11331388749451397798), uint64(14164235936814247247), uint64(17705294921017809059), uint64(11065809325636130662), uint64(13832261657045163328), uint64(17290327071306454159), uint64(10806454419566533850), uint64(13508068024458167312), uint64(16885085030572709140), uint64(10553178144107943213), uint64(13191472680134929016), uint64(16489340850168661270), uint64(10305838031355413294), uint64(12882297539194266617), uint64(16102871923992833271), uint64(10064294952495520795), uint64(12580368690619400993), uint64(15725460863274251241), uint64(9828413039546407026), uint64(12285516299433008782), uint64(15356895374291260978), uint64(9598059608932038111), uint64(11997574511165047639), uint64(14996968138956309549), uint64(9373105086847693468), uint64(11716381358559616835), uint64(14645476698199521044), uint64(18306845872749401304), uint64(11441778670468375815), uint64(14302223338085469769), uint64(17877779172606837211), uint64(11173611982879273257), uint64(13967014978599091571), uint64(17458768723248864464), uint64(10911730452030540290), uint64(13639663065038175363), uint64(17049578831297719203), uint64(10655986769561074502), uint64(13319983461951343128), uint64(16649979327439178910), uint64(10406237079649486819), uint64(13007796349561858523), uint64(16259745436952323154), uint64(10162340898095201971), uint64(12702926122619002464), uint64(15878657653273753080), uint64(9924161033296095675), uint64(12405201291620119594), uint64(15506501614525149492), uint64(9691563509078218433), uint64(12114454386347773041), uint64(15143067982934716301), uint64(9464417489334197688), uint64(11830521861667747110), uint64(14788152327084683888), uint64(9242595204427927430), uint64(11553244005534909287), uint64(14441555006918636609), uint64(18051943758648295761), uint64(11282464849155184851), uint64(14103081061443981064), uint64(17628851326804976329), uint64(11018032079253110206), uint64(13772540099066387757), uint64(17215675123832984697), uint64(10759796952395615436), uint64(13449746190494519294), uint64(16812182738118149118), uint64(10507614211323843199), uint64(13134517764154803998), uint64(16418147205193504998), uint64(10261342003245940624), uint64(12826677504057425780), uint64(16033346880071782224), uint64(10020841800044863890), uint64(12526052250056079863), uint64(15657565312570099829), uint64(9785978320356312393), uint64(12232472900445390491), uint64(15290591125556738114), uint64(9556619453472961321), uint64(11945774316841201652), uint64(14932217896051502064), uint64(9332636185032188790), uint64(11665795231290235988), uint64(14582244039112794985), uint64(18227805048890993731), uint64(11392378155556871082), uint64(14240472694446088852), uint64(17800590868057611065), uint64(11125369292536006916), uint64(13906711615670008645), uint64(17383389519587510806), uint64(10864618449742194254), uint64(13580773062177742817), uint64(16975966327722178521), uint64(10609978954826361576), uint64(13262473693532951970), uint64(16578092116916189962), uint64(10361307573072618727), uint64(12951634466340773408), uint64(16189543082925966760), uint64(10118464426828729225), uint64(12648080533535911531), uint64(15810100666919889414), uint64(9881312916824930884), uint64(12351641146031163605), uint64(15439551432538954506), uint64(9649719645336846566), uint64(12062149556671058208), uint64(15077686945838822760)}
+
+var strconv__pow10Lo [696]uint64 = [696]uint64{uint64(16775125305258875820), uint64(17401982343427879243), uint64(12529105892430073246), uint64(1826324310255427846), uint64(8058981721550724259), uint64(10073727151938405324), uint64(17203844958350394560), uint64(13058246108182690552), uint64(11711121616800975286), uint64(803843965719055395), uint64(9725774515429185430), uint64(7545532125859093883), uint64(208543120469091546), uint64(130339450293182216), uint64(4774610331293865674), uint64(5968262914117332093), uint64(12953536358178108366), uint64(2356862392440471746), uint64(2946077990550589682), uint64(8758827771735200407), uint64(10948534714669000509), uint64(18297354411763638541), uint64(18353375534993355944), uint64(13718347381886919122), uint64(12536248208931260998), uint64(10140998139795732076), uint64(17287933693172052999), uint64(3163173042755514633), uint64(8565652321871781195), uint64(12271061728810945103), uint64(1503769105731517666), uint64(6491397400591784987), uint64(13280495412224641425), uint64(7377247228426025973), uint64(4609873017105144562), uint64(14410385681759185111), uint64(4177924046916817677), uint64(610719040218634193), uint64(9605071436991422178), uint64(12006339296239277723), uint64(10396238101871709250), uint64(6497648813669818281), uint64(8122061017087272851), uint64(14764262289786478968), uint64(6921820921902855403), uint64(17875648189233345062), uint64(3897816162832129711), uint64(4741978110983775021), uint64(10539158657157106681), uint64(17785634339873771255), uint64(15727707480848494938), uint64(5824576295778454961), uint64(16504092406577844510), uint64(12620900763324846770), uint64(1941067898873894751), uint64(16261392928874532151), uint64(15715055142665777285), uint64(9821909464166110803), uint64(3054014793352862696), uint64(13040890528545854178), uint64(12762242598768546765), uint64(15952803248460683456), uint64(10717632023721078512), uint64(9004363024039368022), uint64(15867139798476597932), uint64(15222238729668359511), uint64(9513899206042724694), uint64(2669001970698630060), uint64(3336252463373287575), uint64(15920215844890468446), uint64(6065211750830921845), uint64(16804886725393428115), uint64(5891368184943504668), uint64(7364210231179380835), uint64(13816948807401613948), uint64(13247279023053396621), uint64(2724040723534582064), uint64(8016736922845615485), uint64(11927989604419591534), uint64(10298300987097101513), uint64(17484562252298764796), uint64(1704479370831952189), uint64(11353971250394716045), uint64(357406007711231344), uint64(9446750791674295398), uint64(16420124508020257151), uint64(6690097579743157727), uint64(12974307993106335063), uint64(10414785504905153366), uint64(3795109844276665900), uint64(9355573323773220279), uint64(15070605364213038482), uint64(391512631556746487), uint64(9712762826300708917), uint64(12988005794079024929), uint64(7011635205744005353), uint64(13376230025607394595), uint64(17583515802859397430), uint64(3532650679864695172), uint64(9027499368258256869), uint64(3336344095947716591), uint64(8782116138362033642), uint64(10977645172952542053), uint64(2249342214667950879), uint64(12035049805189714407), uint64(5820440219632367201), uint64(10555304164911311356), uint64(3970758169284363388), uint64(351761693178066331), uint64(11749066104304761216), uint64(851274575098787809), uint64(1064093218873484761), uint64(9888430298650703783), uint64(12360537873313379729), uint64(6227300304786948854), uint64(3172439362556298163), uint64(4288617610811380304), uint64(14584144050369001188), uint64(4395122007679087773), uint64(9664480282440511714), uint64(7468914334623251739), uint64(13947828936706452578), uint64(6411550076227838909), uint64(12626123613712186540), uint64(6559282480285457367), uint64(8711237568605798758), uint64(15500732979184636352), uint64(14764230205553407536), uint64(13839329896898267614), uint64(17299162371122834518), uint64(3177208890193991531), uint64(11209127593226020515), uint64(4788037454677749836), uint64(1373360799919799391), uint64(858350499949874619), uint64(14907996180219506986), uint64(9411623188419607924), uint64(5882264492762254952), uint64(2741144597525430787), uint64(3426430746906788484), uint64(13670734262885212562), uint64(12476731810179127799), uint64(10984228744296521844), uint64(18394358011253795913), uint64(9157889458785081179), uint64(11447361823481351474), uint64(9697516260924301438), uint64(3755104653863994447), uint64(4693880817329993059), uint64(1255665003235103419), uint64(10008162663876715445), uint64(3286831292991118498), uint64(8720225134666286027), uint64(3144297699952734815), uint64(8542058143368306422), uint64(15289258697637770932), uint64(9555786686023606832), uint64(16556419375956896445), uint64(16083838201518732652), uint64(12358241885162901859), uint64(1612744301171463612), uint64(11239302413319105323), uint64(2412877989897052923), uint64(7627783505798704058), uint64(14146415400675767976), uint64(1923980597781273129), uint64(11628347784081367219), uint64(9923748711674321120), uint64(15425714981651226508), uint64(835399653354481519), uint64(10267621603547877707), uint64(4111420493003729615), uint64(5139275616254662019), uint64(6424094520318327523), uint64(8030118150397909404), uint64(7324666853212387329), uint64(13767519584942872066), uint64(3374341425896426371), uint64(9026492418826348337), uint64(2059743486678159614), uint64(2574679358347699518), uint64(15444232654249475910), uint64(10081918780957069080), uint64(17214084494623724254), uint64(3841273781498745803), uint64(14024964263728208061), uint64(17531205329660260077), uint64(13262846340251356500), uint64(11966871906886807721), uint64(14958589883608509651), uint64(16266647704896400388), uint64(1886565557410948869), uint64(2358206946763686086), uint64(10697251378582079612), uint64(17983250241654987419), uint64(4032318728359182658), uint64(4826042214438183113), uint64(15255924804902504699), uint64(623161932418579258), uint64(7307005235402693892), uint64(4522070525825979461), uint64(14875960194137250135), uint64(148206168962011053), uint64(92628855601256908), uint64(115786069501571135), uint64(13979790642159127631), uint64(17960741188204230577), uint64(13227554448400512413), uint64(11922757042073252613), uint64(534194123654701027), uint64(667742654568376284), uint64(10058050355065246163), uint64(6286281471915778851), uint64(7857851839894723564), uint64(9822314799868404456), uint64(17668161795986222545), uint64(17473516226555390277), uint64(17230209264766849942), uint64(3851351762838199358), uint64(4814189703547749197), uint64(6017737129434686497), uint64(10678614733537760916), uint64(8736582398494813241), uint64(1697355961263740744), uint64(17201748540285695629), uint64(3055441601647567920), uint64(13042674038914235708), uint64(3539985255894009413), uint64(4424981569867511767), uint64(10142912980761777613), uint64(17868535659044580768), uint64(3888925500096174344), uint64(249470856692830026), uint64(4923524589293425437), uint64(3077202868308390898), uint64(17681561640667652334), uint64(12878580013979789610), uint64(12660798527164756410), uint64(1990940103673781801), uint64(11712047166447003059), uint64(14237558506670458768), uint64(8573576096483297652), uint64(15328656139031509969), uint64(14192096105322081634), uint64(17740120131652602043), uint64(3728406090856200938), uint64(6941939825212513490), uint64(13289110799943029766), uint64(11999702481501399304), uint64(12111500069365762469), uint64(1304317031425039374), uint64(1630396289281299218), uint64(17159898745296669675), uint64(3003129357911285478), uint64(12977283734243882656), uint64(10416645343116120612), uint64(3797434642040374957), uint64(9358479320977856600), uint64(8154892584824854327), uint64(10193615731031067909), uint64(12742019663788834886), uint64(2092466524453879895), uint64(17448692642279532598), uint64(7975807747567252036), uint64(9969759684459065045), uint64(3925256793573221701), uint64(294884973539139223), uint64(368606216923924028), uint64(2536221894791146469), uint64(12393649405343708895), uint64(15492061756679636119), uint64(459166561069996766), uint64(573958201337495958), uint64(5329133770099257851), uint64(5636551615525730109), uint64(16269061556261938444), uint64(15724640926900035151), uint64(12133743588526215921), uint64(15167179485657769902), uint64(512230283362660762), uint64(16461044991597520640), uint64(2129562165787349184), uint64(11885324744088962288), uint64(7428327965055601430), uint64(13897095974746889691), uint64(8147997931578836306), uint64(16621713753305242451), uint64(11553770154776777256), uint64(14442212693470971570), uint64(2108853905778275375), uint64(11859439419077620027), uint64(989241218564861322), uint64(1236551523206076653), uint64(12302059748072267668), uint64(6154202648235558777), uint64(3081067291867060567), uint64(1925667057416912854), uint64(2407083821771141068), uint64(7620540795641314239), uint64(2456994988062127447), uint64(12294615771932435117), uint64(6144897678060768089), uint64(3840561048787980055), uint64(14024073347839750877), uint64(8306719647944912789), uint64(9803385798392958397), uint64(12254232247991197996), uint64(10706104291561609591), uint64(15914687219080781802), uint64(6058300968568813541), uint64(7572876210711016926), uint64(9344733650121773483), uint64(2457545025797441046), uint64(7683617300674189211), uint64(4802260812921368257), uint64(1391139997724322417), uint64(10962297034010178829), uint64(9157278655470055720), uint64(6834912300910181746), uint64(17767012412992502991), uint64(8373707460958465027), uint64(9845253181526428546), uint64(7694880458480647778), uint64(14230286591528197627), uint64(4282243101277735613), uint64(9964489895024557420), uint64(12455612368780696775), uint64(3173071712060547580), uint64(8578025658503072379), uint64(15334218091556228378), uint64(14195572325650030640), uint64(17744465407062538301), uint64(12957209721973397068), uint64(17321628113088148975), uint64(12428663104505410411), uint64(15535828880631763014), uint64(486521013540076076), uint64(608151266925095095), uint64(5371875102083756772), uint64(14886636984870817743), uint64(161552157378970562), uint64(14036998252005876915), uint64(6467280898289979120), uint64(17307473159717249708), uint64(3187597375937010519), uint64(11215620396815407382), uint64(14019525496019259228), uint64(3689348814741910323), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(0), uint64(13835058055282163712), uint64(12682136550675316736), uint64(6629298651489370112), uint64(12898309332789100544), uint64(1143914305352105984), uint64(10653264918544908288), uint64(4093209111326359552), uint64(14087470740647444480), uint64(12997652407381917696), uint64(16247065509227397120), uint64(17071944970908205056), uint64(16728245195207868416), uint64(11686934457155059712), uint64(11916020054149300224), uint64(1059967012404461568), uint64(10548330802360352768), uint64(1981020733047832576), uint64(2476275916309790720), uint64(3095344895387238400), uint64(13463805605685493760), uint64(7606384970252091392), uint64(14119667231242502144), uint64(6518949010312869888), uint64(8148686262891087360), uint64(10185857828613859200), uint64(13283690170524743856), uint64(7381240676301154012), uint64(3178808521666707), uint64(4613672773753429595), uint64(5767090967191786994), uint64(7208863708989733743), uint64(18234451673091942987), uint64(18314061323323546223), uint64(13669204617299656970), uint64(3251447716342407501), uint64(11255526859568780496), uint64(14069408574460975620), uint64(8363388681221443717), uint64(7532960934977096275), uint64(14027887187148758248), uint64(12923172965508559906), uint64(8076983103442849941), uint64(5484542860876174523), uint64(11467364594522606057), uint64(4861259862362934834), uint64(10688260846381056446), uint64(4136954021121544750), uint64(279753253987271517), uint64(14184749622766253108), uint64(13119251010030428481), uint64(10505374890482711752), uint64(13131718613103389691), uint64(2579590211097073401), uint64(10835615918790446684), uint64(4321147861633282547), uint64(789748808614215279), uint64(9716965042238660357), uint64(12146206302798325447), uint64(1347699823215743097), uint64(12371527435578309195), uint64(10852723276045498590), uint64(18177590113484261142), uint64(18110301623427938524), uint64(11318938514642461577), uint64(14148673143303076971), uint64(3850783373846682502), uint64(9324268636295258420), uint64(7043649776941685121), uint64(4192876202749718497), uint64(4926390635932268013), uint64(15381360331770110824), uint64(779956341003086914), uint64(12016687759195399081), uint64(10409173680566860947), uint64(17623153119135964088), uint64(13320313708673671507), uint64(12038706117414701480), uint64(15048382646768376850), uint64(4793553135802847627), uint64(1380255401326171630), uint64(1725319251657714538), uint64(14913382587568235298), uint64(4806670179178130410), uint64(10620023742400050917), uint64(18166729885068501583), uint64(8873354301053463267), uint64(1868320839462053276), uint64(12696915570732253057), uint64(2036086408133152610), uint64(11768480047021216570), uint64(10098914040349132809), uint64(15535193312072983813), uint64(5583933584809066055), uint64(16203289017866108377), uint64(14738741654593705639), uint64(18423427068242132049), uint64(4582539761593113445), uint64(558244341782001951), uint64(5309491445654890343), uint64(6636864307068612929), uint64(4148040191917883080), uint64(5185050239897353851), uint64(6481312799871692314), uint64(8662506518347195600), uint64(15439819166361382404), uint64(853029884242176389), uint64(16674044742147217907), uint64(11619183890829246576), uint64(9912293845109170316), uint64(10806869671620619351), uint64(18120273107953162093), uint64(13426969348086676809), uint64(17615227879408948813), uint64(8183976793979022305), uint64(14841657010901165785), uint64(9276035631813228615), uint64(11595044539766535769), uint64(14493805674708169712), uint64(4446942528265218166), uint64(946992141904134803), uint64(10407112214234944312), uint64(3785518230938904582), uint64(60105885123121412), uint64(75132356403901765), uint64(9317287482359653014), uint64(1211618658047395230), uint64(6126209340986631941), uint64(7657761676233289927), uint64(2480258038432112252), uint64(7712008566467528219), uint64(9640010708084410274), uint64(6025006692552756421), uint64(12142944384118333430), uint64(1343622424865753076), uint64(16980665080036953336), uint64(12002459313191415863), uint64(10391388123061881924), uint64(15717989613768452011), uint64(5812428961928401301), uint64(16488908239265277435), uint64(7999724640327104445), uint64(14611341818836268460), uint64(13652491255117947671), uint64(10838650043662411246), uint64(13548312554578014058), uint64(7712018656367741764), uint64(16349226706298308362), uint64(11213161346018109645), uint64(9404765664095249153), uint64(11755957080119061441), uint64(14265002202715495256), uint64(17831252753394369071), uint64(8454007886460797626), uint64(14507126965892774324), uint64(8910536670511192098), uint64(11138170838138990122), uint64(6961356773836868826), uint64(8701695967296086033), uint64(6265433940692719637), uint64(17750954268215113485), uint64(17577006816841503952), uint64(8136200465769716229), uint64(473439272678684739), uint64(14426857146130519635), uint64(8810199395808373736), uint64(7812217631593927537), uint64(14376958057919797325), uint64(17971197572399746657), uint64(13537841491963535612), uint64(3087243809672255804), uint64(8470740780517707659), uint64(682526969396179382), uint64(5464844730172612132), uint64(2219369894288377261), uint64(1387106183930235788), uint64(15568940785194958447), uint64(14849489963066310155), uint64(9338490416978111886), uint64(17365771556679789689), uint64(12483842408994961303), uint64(6381430974388925821), uint64(8600080377420466542), uint64(10750100471775583178), uint64(18049311608146866876), uint64(4363290727450709941), uint64(10065799427740775331), uint64(17193935303103357068), uint64(8440366555225904215), uint64(10550458194032380269), uint64(3964700705685699528), uint64(16312995996335725917), uint64(15779558976992269492), uint64(15112762702812948962), uint64(11751319698471787053), uint64(10077463604662345912), uint64(3373457468973156582), uint64(9025939945749304720), uint64(11282424932186630900), uint64(14103031165233288625), uint64(11120237487484499342), uint64(9288610840928236274), uint64(16222449569587683247), uint64(7833187971778608077), uint64(568112927868484288), uint64(14545199215117769073), uint64(4479063491021217766), uint64(5598829363776522208), uint64(2386850686293264856), uint64(16818621413148744782), uint64(8205795374004271537), uint64(1033872180650563613), uint64(5904026244240592420), uint64(5995859411864064214), uint64(16718196301684856076), uint64(2451001303396518479), uint64(13061090860691293809), uint64(7102991539009341454), uint64(8878739423761676818), uint64(14772584176705823819), uint64(13854044202454891870), uint64(17317555253068614837), uint64(15435158051595272177), uint64(10070575527639314413), uint64(7976533391121755113), uint64(16514548415519566705), uint64(6808127464117294670), uint64(3898473311719230433), uint64(9354074847465600877), uint64(2469221522477225288), uint64(12309898939951307418), uint64(3082000819042179232), uint64(8464187042230111944), uint64(15191919821215027834), uint64(7189106879045698444), uint64(8986383598807123056), uint64(15844665516936291724), uint64(1359087822460813039), uint64(849429889038008149), uint64(5673473379724898090), uint64(2480155706228734709), uint64(3855940325606653145), uint64(208239388580928527), uint64(4871985254153548563), uint64(3044990783845967852), uint64(13029610516662235623), uint64(2451955090545630817), uint64(3838314940804713212), uint64(14021265712860667324), uint64(17526582141075834155), uint64(15565799856599784250), uint64(5622191765467566601), uint64(11639425725261846156), uint64(2662955059861265943), uint64(7940379843253970333), uint64(9925474804067462916), uint64(6203421752542164322), uint64(12365963209105093307), uint64(6234081974526590826), uint64(13119673270933895074), uint64(11787905570239980939), uint64(10123195944372588270), uint64(4021154456019173716), uint64(5026443070023967146), uint64(15506425874384734740), uint64(9691516171490459212), uint64(2891023177508298208), uint64(8225464990312760664), uint64(5670145219463562926), uint64(10461369789805808684), uint64(17688398255684648759), uint64(3663753745896259333), uint64(9207375118826243939), uint64(2285846861678029116), uint64(16692366632379700107), uint64(17350258172878394423), uint64(3241078642388441413), uint64(13274720339840327574), uint64(12908386230827592638), uint64(2300424733252327085), uint64(12098902953420184665), uint64(12173500364315003319), uint64(15216875455393754149), uint64(574350245532641070), uint64(358968903457900669), uint64(9672083166177151644), uint64(16701789976148827459), uint64(8132775725879323210), uint64(5554283638921766109), uint64(11554540567079595540), uint64(2609901835997359308), uint64(17097435350278862847), uint64(2925050114139026943), uint64(1828156321336891839), uint64(11508567438525890607), uint64(14385709298157363259), uint64(13370450604269316170), uint64(10662374636882016558), uint64(4104596259247744890), uint64(5130745324059681112), uint64(10124244855178382551), uint64(12655306068972978189), uint64(11207446567788834832), uint64(11616340123295409674), uint64(5297053117264486285), uint64(2009630378153219952), uint64(8173548013986844326), uint64(10216935017483555407), uint64(3547796734999668451), uint64(16052431014656956494), uint64(6230480713039031906), uint64(7788100891298789882), uint64(4867563057061743676), uint64(1472767802899791691), uint64(6452645772052127518), uint64(8644589625959967603), uint64(10805737032449959503), uint64(8895485272135061475), uint64(947992276657025518), uint64(10408362382676057706), uint64(13010452978345072132)}
+
+func strconv__log2Pow10(x int) int {
+	return ((x * int(108853)) >> int(15))
+}
+
+func strconv__unCeil(u uint64) uint64 {
+	return ((u + uint64(3)) >> uint64(2))
+}
+
+func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
+	var hi uint64
+	var mid uint64
+	r, r_1 := go__math_sbits.Mul64(x, pmHi)
+	p := struct {
+		F0 uint64
+		F1 uint64
+	}{F0: r, F1: r_1}
+	hi, mid = p.F0, p.F1
+	var s uint64 = uint64((s0 & int(63)))
+	if ((hi >> s) << s) != hi {
+		return ((hi >> s) | uint64(1))
+	}
+	var mid2 uint64
+	r_2, r_3 := go__math_sbits.Mul64(x, pmLo)
+	p_1 := struct {
+		F0 uint64
+		F1 uint64
+	}{F0: r_2, F1: r_3}
+	mid2, _ = p_1.F0, p_1.F1
+	var diff uint64
+	var below uint64
+	r_4, r_5 := go__math_sbits.Sub64(mid, mid2, uint64(0))
+	p_2 := struct {
+		F0 uint64
+		F1 uint64
+	}{F0: r_4, F1: r_5}
+	diff, below = p_2.F0, p_2.F1
+	var sticky uint64
+	r_6, r_7 := go__math_sbits.Sub64(uint64(1), diff, uint64(0))
+	p_3 := struct {
+		F0 uint64
+		F1 uint64
+	}{F0: r_6, F1: r_7}
+	_, sticky = p_3.F0, p_3.F1
+	return (((hi - below) >> s) | sticky)
+}
+
+func strconv__unFloor(u uint64) uint64 {
+	return (u >> uint64(2))
+}
+
+func strconv__unRound(u uint64) uint64 {
+	return (((u + uint64(1)) + ((u >> uint64(2)) & uint64(1))) >> uint64(2))
+}
+
+const strconv__floatPairs string = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+
+func (a *strconv__decimal) trimDecimal() {
+	for (a.nd > int(0)) && (a.d[(a.nd-int(1))] == uint8(48)) {
+		a.nd = (a.nd - int(1))
+	}
+	if a.nd == int(0) {
+		a.dp = int(0)
+	}
+}
+
+const strconv__maxShift int = int(60)
+
+func (a *strconv__decimal) leftShift(k int) {
+	var delta int = strconv__leftDelta[k]
+	v := (a).digitsBelow(strconv__leftCutoff[k])
+	if v {
+		delta = (delta - int(1))
+	}
+	var nd int = a.nd
+	if nd == int(0) {
+		return
+	}
+	_ = a.d[(nd - int(1))]
+	var r int = (nd - int(1))
+	var w int = (nd + delta)
+	var n uint64 = uint64(0)
+	var sh uint64 = uint64((k & int(63)))
+	for r >= int(0) {
+		n = (n + ((uint64(a.d[r]) - uint64(48)) << sh))
+		var quo uint64 = (n / uint64(10))
+		var rem uint64 = (n - (uint64(10) * quo))
+		w = (w - int(1))
+		if w < int(800) {
+			a.d[w] = (uint8(rem) + uint8(48))
+		} else {
+			if rem != uint64(0) {
+				a.trunc = true
+			}
+		}
+		n = quo
+		r = (r - int(1))
+	}
+	for n > uint64(0) {
+		var quo_1 uint64 = (n / uint64(10))
+		var rem_1 uint64 = (n - (uint64(10) * quo_1))
+		w = (w - int(1))
+		if w < int(800) {
+			a.d[w] = (uint8(rem_1) + uint8(48))
+		} else {
+			if rem_1 != uint64(0) {
+				a.trunc = true
+			}
+		}
+		n = quo_1
+	}
+	a.nd = (a.nd + delta)
+	if a.nd >= int(800) {
+		a.nd = int(800)
+	}
+	a.dp = (a.dp + delta)
+	(a).trimDecimal()
+	return
+}
+
+func (a *strconv__decimal) rightShift(k uint64) {
+	var r int = int(0)
+	var w int = int(0)
+	var n uint64 = uint64(0)
+	var scanning bool = true
+	for scanning && ((n >> k) == uint64(0)) {
+		if r >= a.nd {
+			if n == uint64(0) {
+				a.nd = int(0)
+				return
+			}
+			for (n >> k) == uint64(0) {
+				n = (n * uint64(10))
+				r = (r + int(1))
+			}
+			scanning = false
+		} else {
+			n = (((n * uint64(10)) + uint64(a.d[r])) - uint64(48))
+			r = (r + int(1))
+		}
+	}
+	a.dp = (a.dp - (r - int(1)))
+	var mask uint64 = ((uint64(1) << k) - uint64(1))
+	for r < a.nd {
+		var c uint64 = uint64(a.d[r])
+		var dig uint64 = (n >> k)
+		n = (n & mask)
+		a.d[w] = (uint8(dig) + uint8(48))
+		w = (w + int(1))
+		n = (((n * uint64(10)) + c) - uint64(48))
+		r = (r + int(1))
+	}
+	for n > uint64(0) {
+		var dig_1 uint64 = (n >> k)
+		n = (n & mask)
+		if w < int(800) {
+			a.d[w] = (uint8(dig_1) + uint8(48))
+			w = (w + int(1))
+		} else {
+			if dig_1 > uint64(0) {
+				a.trunc = true
+			}
+		}
+		n = (n * uint64(10))
+	}
+	a.nd = w
+	(a).trimDecimal()
+	return
+}
+
+func (a *strconv__decimal) roundsUp(nd int) bool {
+	if (nd < int(0)) || (nd >= a.nd) {
+		return false
+	}
+	if (a.d[nd] == uint8(53)) && ((nd + int(1)) == a.nd) {
+		if a.trunc {
+			return true
+		}
+		return ((nd > int(0)) && (((a.d[(nd-int(1))] - uint8(48)) % uint8(2)) != uint8(0)))
+	}
+	return (a.d[nd] >= uint8(53))
+}
+
+func strconv__unmin(x uint64) uint64 {
+	return ((x << uint64(2)) - uint64(2))
+}
+
+func strconv__unDiv(u uint64, d uint64) uint64 {
+	var sticky uint64
+	r, r_1 := go__math_sbits.Sub64(uint64(0), (u % d), uint64(0))
+	p := struct {
+		F0 uint64
+		F1 uint64
+	}{F0: r, F1: r_1}
+	_, sticky = p.F0, p.F1
+	return (((u / d) | (u & uint64(1))) | sticky)
+}
+
+var strconv__leftDelta []int = []int{int(0), int(1), int(1), int(1), int(2), int(2), int(2), int(3), int(3), int(3), int(4), int(4), int(4), int(4), int(5), int(5), int(5), int(6), int(6), int(6), int(7), int(7), int(7), int(7), int(8), int(8), int(8), int(9), int(9), int(9), int(10), int(10), int(10), int(10), int(11), int(11), int(11), int(12), int(12), int(12), int(13), int(13), int(13), int(13), int(14), int(14), int(14), int(15), int(15), int(15), int(16), int(16), int(16), int(16), int(17), int(17), int(17), int(18), int(18), int(18), int(19)}
+
+func (a *strconv__decimal) digitsBelow(s string) bool {
+	var v int
+	v_1 := len(s)
+	if v_1 < int(800) {
+		v_2 := len(s)
+		v = v_2
+	} else {
+		v = int(800)
+	}
+	var n int = v
+	t := (ergo__Range[int]{Start: int(0), End: n})
+	for i := t.Start; i < t.End; i++ {
+		var i_1 int = i
+		if i_1 >= a.nd {
+			return true
+		}
+		if a.d[i_1] != s[i_1] {
+			return (a.d[i_1] < s[i_1])
+		}
+	}
+	return false
+}
+
+var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
 type ergo__Ambient interface {
 	ambient(*rt.Task)
