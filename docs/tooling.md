@@ -153,7 +153,7 @@ Not followed: a call of a function value or of an operation of an operation-type
 
 ## ergo check: the pipeline
 
-The Ergo-written CLI's `ergo check [PATH...]` (`compiler/cmd/ergo/checkall.ergo`, `CheckAll`) is format, lint and type check in one run (owner, 2026-11-30; [decisions](decisions.md#owner-direction-2026-11-30)). It reads every file of the checked packages (and of the packages a workspace-reach lint rule reads) once, and parses a file at most once; the format, lint and type-check requests read those trees. Each request's result lives in the one store (`compiler/lawcache`, under `laws/v1` of `ERGO_CACHE`, else `XDG_CACHE_HOME/ergo`, else the user's cache folder), named by the running ergo's identity (the SHA-256 of its executable) and a key of exactly what the request reads:
+The Ergo-written CLI's `ergo check [PATH...]` (`compiler/cmd/ergo/checkall.ergo`, `CheckAll`) is format, lint and type check in one run (owner, 2026-11-30; [decisions](decisions.md#owner-direction-2026-11-30)). It reads every file of the checked packages (and of the packages a workspace-reach lint rule reads) once and parses a file of the checked packages at most once; the format, lint and type-check requests read those trees. A file only lint reads keeps its facts and drops its tree, and a lint run that is not stored parses it again a package at a time, as `ergo lint` does, so the run never holds every tree of the workspace at once. Each request's result lives in the one store (`compiler/lawcache`, under `laws/v1` of `ERGO_CACHE`, else `XDG_CACHE_HOME/ergo`, else the user's cache folder), named by the running ergo's identity (the SHA-256 of its executable) and a key of exactly what the request reads:
 
 | Request | Key |
 | --- | --- |

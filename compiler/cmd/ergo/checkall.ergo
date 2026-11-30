@@ -1017,7 +1017,7 @@ test CheckAllLeavesAFileChangedWhileItRan {
 	let run = CheckRun{Store: lawcache.Memory("process:stale"), Tool: "process:stale", Workers: 1, Write: true, Fresh: false, Select: Selection{Format: true, Lint: false, Types: false}}
 	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0}
 	let mut srcs = with context { fs.Files: mem } {
-		sources(run, []string{checkPath("a")}, "/ws", &counts) catch {
+		sources(run, []string{checkPath("a")}, Map[string, bool]{}, "/ws", &counts) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			[]src{}
 		}
