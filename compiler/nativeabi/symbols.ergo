@@ -127,6 +127,7 @@ func BuiltinRuntimeSymbols() RuntimeSymbolTable {
 	let mut t = newSymbolTable()
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_alloc", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypeU64, ABITypeU32, ABITypeU32}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_dup", group: SymGroupRC, ret: ABITypePtr, mayTrap: false, params: []uint8{ABITypePtr}})
+	pushSymbol(&t, symbolSpec{name: "ergo_rc_share", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_drop", group: SymGroupRC, ret: ABITypeVoid, mayTrap: false, params: []uint8{ABITypePtr, ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_is_unique", group: SymGroupRC, ret: ABITypeBool, mayTrap: false, params: []uint8{ABITypePtr}})
 	pushSymbol(&t, symbolSpec{name: "ergo_rc_count", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})
@@ -208,7 +209,7 @@ law RuntimeSymbolsMatchContract(idx uint8) {
 test BuiltinRuntimeSymbolsCoverEveryRuntimeEntry {
 	let tbl = BuiltinRuntimeSymbols()
 	let required = []string{
-		"ergo_rc_alloc", "ergo_rc_dup", "ergo_rc_drop", "ergo_rc_is_unique",
+		"ergo_rc_alloc", "ergo_rc_dup", "ergo_rc_share", "ergo_rc_drop", "ergo_rc_is_unique",
 		"ergo_rc_count", "ergo_rc_reuse_or_alloc", "ergo_rc_type_tag",
 		"ergo_rc_payload_size", "ergo_rc_capacity", "ergo_rc_flags",
 		"ergo_arena_create", "ergo_arena_alloc", "ergo_arena_mark",
