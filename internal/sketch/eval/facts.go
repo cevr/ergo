@@ -54,6 +54,11 @@ type facts struct {
 	// call is the prelude's Unreachable (ORACLE O34).
 	plan        *funcPlan
 	unreachable bool
+	// capUses are a function literal's named capabilities, written or
+	// inferred (its checked type's Uses), which a call takes from its
+	// caller (callerCaps); read once, capUsesSeen.
+	capUses     []check.Type
+	capUsesSeen bool
 	// assertShown is an assert's comparison when its report shows the
 	// operands, read once (assertSeen) from the checked types, which no
 	// substitution changes (assert.go; TESTSPEED FT1).

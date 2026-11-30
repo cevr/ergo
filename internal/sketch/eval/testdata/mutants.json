@@ -834,8 +834,8 @@
       "name": "eval-closure-caps-inferred-row-captured",
       "origin": "wf10 MODULE-CHECK-REDS item 0 (EVAL-CLOSURE-CAPS)",
       "file": "internal/sketch/eval/expr.go",
-      "from": "\tif c.lit == nil {\n\t\treturn caps\n\t}\n\tsig, ok := c.home.info.Types[c.lit]",
-      "to": "\tif c.lit == nil || c.lit.Type == nil || c.lit.Type.Needs == nil {\n\t\treturn caps\n\t}\n\tsig, ok := c.home.info.Types[c.lit]",
+      "from": "\t\tif sig, ok := f.typ.(*check.Signature); ok {\n\t\t\tfor _, t := range sig.Uses.Elems() {",
+      "to": "\t\tif sig, ok := f.typ.(*check.Signature); ok && x.Type.Needs != nil {\n\t\t\tfor _, t := range sig.Uses.Elems() {",
       "rule": "A capability in a function literal's needs row is its caller's whether the row is written or inferred from where the literal is passed, as the built program has it.",
       "killers": ["internal/sketch/eval:TestEvalAgreesWithLowering"]
     },
