@@ -160,7 +160,7 @@ func onSummary(s shards.Job) bool {
 // Run plays the script on standard input against a write that covers
 // through the Targets in the context, on clock.
 func Run(clock time.Manual) needs io.Console | io.Stdin | shards.Targets | time.Scheduler {
-	let a = actor.StartMachine(machines.Start(shards.Shards{}, []shards.Part{}), 8, func(r shards.Result) {})
+	let a = actor.StartMachine(machines.Start(shards.Shards, []shards.Part{}), 8, func(r shards.Result) {})
 	io.Console.Println("screen: \(Show(a.State()))")
 	let mut ended = false
 	for line in io.Stdin.Lines() {

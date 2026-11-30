@@ -196,7 +196,7 @@ func typing(codes []int) []term.Key {
 
 test TyperMatchesModel(fallback string, codes []int) {
 	let ks = if len(codes) % 2 == 0 { keys(codes) } else { typing(codes) }
-	let got = machines.Run(machines.Start(prompt.Typer{}, prompt.Text{Message: "m", Default: fallback, Masked: false}), ks) catch {
+	let got = machines.Run(machines.Start(prompt.Typer, prompt.Text{Message: "m", Default: fallback, Masked: false}), ks) catch {
 	case machines.Rejected:
 		return
 	}
@@ -205,7 +205,7 @@ test TyperMatchesModel(fallback string, codes []int) {
 
 test PickerMatchesModel(n int, codes []int) {
 	let ks = keys(codes)
-	let got = machines.Run(machines.Start(prompt.Picker{}, prompt.Choice{Message: "m", Options: optionsOf(n)}), ks) catch {
+	let got = machines.Run(machines.Start(prompt.Picker, prompt.Choice{Message: "m", Options: optionsOf(n)}), ks) catch {
 	case machines.Rejected:
 		assert pickModel(size(n), ks) == "rejected"
 		return
@@ -215,7 +215,7 @@ test PickerMatchesModel(n int, codes []int) {
 
 test MarkerMatchesModel(n int, codes []int) {
 	let ks = keys(codes)
-	let got = machines.Run(machines.Start(prompt.Marker{}, prompt.Choice{Message: "m", Options: optionsOf(n)}), ks) catch {
+	let got = machines.Run(machines.Start(prompt.Marker, prompt.Choice{Message: "m", Options: optionsOf(n)}), ks) catch {
 	case machines.Rejected:
 		return
 	}
@@ -224,7 +224,7 @@ test MarkerMatchesModel(n int, codes []int) {
 
 test AskerMatchesModel(fallback bool, codes []int) {
 	let ks = keys(codes)
-	let got = machines.Run(machines.Start(prompt.Asker{}, prompt.Question{Message: "m", Default: fallback}), ks) catch {
+	let got = machines.Run(machines.Start(prompt.Asker, prompt.Question{Message: "m", Default: fallback}), ks) catch {
 	case machines.Rejected:
 		return
 	}
@@ -334,7 +334,7 @@ test SecretFramesHideTyping(codes []int) {
 
 test MarkedAnswerIsSorted(n int, codes []int) {
 	let options = optionsOf(n)
-	let o = machines.Run(machines.Start(prompt.Marker{}, prompt.Choice{Message: "mark", Options: options}), keys(codes)) catch {
+	let o = machines.Run(machines.Start(prompt.Marker, prompt.Choice{Message: "mark", Options: options}), keys(codes)) catch {
 	case machines.Rejected:
 		return
 	}

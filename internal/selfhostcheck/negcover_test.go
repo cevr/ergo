@@ -21,7 +21,7 @@ import (
 // TestCompilerCheckAgrees reaches. It only rises: a change that leaves a
 // template unasked of the Ergo-written checker fails
 // TestNegativeTemplatesReached.
-const negReachedFloor = 332
+const negReachedFloor = 505
 
 // negTemplate is one errorf call of the Go checker whose format is a
 // string literal: its code, its file and line, and the regexp of the
@@ -145,7 +145,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 	}
 	type count struct{ total, hit, dead int }
 	per := map[string]*count{}
-	reached, dead := 0, 0
+	reached, dead, stage0 := 0, 0, 0
 	var unreached, deadHit []string
 	for _, tp := range ts {
 		n := per[tp.code]
@@ -168,6 +168,9 @@ func TestNegativeTemplatesReached(t *testing.T) {
 			dead++
 		default:
 			unreached = append(unreached, fmt.Sprintf("%s\t%s:%d\t%q", tp.code, tp.file, tp.line, tp.format))
+			if stage0Files[tp.file] {
+				stage0++
+			}
 		}
 	}
 	var codes []string
@@ -180,7 +183,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 		table = append(table, fmt.Sprintf("%s templates %d reached %d dead %d", c, per[c].total, per[c].hit, per[c].dead))
 	}
 	sort.Strings(unreached)
-	t.Logf("reached %d of %d templates (%d dead, %d unreached; %d Go messages):\n%s\nunreached:\n%s", reached, len(ts), dead, len(unreached), len(msgs), strings.Join(table, "\n"), strings.Join(unreached, "\n"))
+	t.Logf("reached %d of %d templates (%d dead, %d unreached, %d of them Stage-0 Go interop; %d Go messages):\n%s\nunreached:\n%s", reached, len(ts), dead, len(unreached), stage0, len(msgs), strings.Join(table, "\n"), strings.Join(unreached, "\n"))
 	if len(deadHit) > 0 {
 		t.Errorf("%d templates listed in negDead are reached; take them off the list:\n%s", len(deadHit), strings.Join(deadHit, "\n"))
 	}
@@ -191,18 +194,35 @@ func TestNegativeTemplatesReached(t *testing.T) {
 	}
 }
 
+// stage0Files are the Go checker's files of Go interop: import go, extern
+// go, go.New, go.Zero, go.As and the Go and C binding files, Stage-0 only
+// and deleted at NB-7 (docs/specs/native-backend/architecture.md, lines
+// 235 and 259: Stage-0 Go Interop Disposition). The counter counts their
+// templates as any other; it prints how many of the unreached are theirs.
+// The binding files' templates fire only while a binding loads through a
+// GoBindings importer, which no single-file draw has.
+var stage0Files = map[string]bool{
+	"gofacts.go": true, "gobinding.go": true, "gowrites.go": true, "hostclauses.go": true,
+	"cbind.go": true, "cbind_cb.go": true, "gonew.go": true, "goerror.go": true, "goany.go": true,
+}
+
 // negDead lists the templates no program reaches, keyed by file and
 // format ("decl.go\t%s is …"), each with its proof: the pass that
 // rejects every program first, or the condition no caller sets. Each is a
 // finding for the Go checker's lane (dead code), not deleted here.
 var negDead = map[string]string{
-	"stmt.go\t%d names and %d values":                       "syntax/decode.go (kVarSpec) gives a let spec at most one value, so varDecl's cases no value, one value per name and one value cover every spec",
-	"stmt.go\t%d values returned, %d expected":              "syntax/decode.go (kReturnStmt) builds a return of at most one result",
-	"patterns.go\t%s is not produced by the decided parser": "undecided names the nodes the decided parser never builds (syntax TestDecidedOnly); only a hand-built tree reaches it",
-	"literals.go\tmalformed integer literal %s":             "the scanner rejects a malformed integer literal first (S001: digits, separators, prefixes)",
-	"literals.go\tmalformed rune literal %s":                "the scanner rejects a rune literal of no or several runes, or a bad escape, first (S001 invalid rune literal)",
-	"literals.go\tmalformed float literal %s":               "the scanner rejects a malformed float literal first (S001: suffix, hexadecimal float)",
-	"literals.go\tunexpected literal":                       "the scanner makes only INT, FLOAT, DURATION, STRING and RUNE literals; an imaginary literal is S001",
+	"stmt.go\t%d names and %d values":                                                                          "syntax/decode.go (kVarSpec) gives a let spec at most one value, so varDecl's cases no value, one value per name and one value cover every spec",
+	"stmt.go\t%d values returned, %d expected":                                                                 "syntax/decode.go (kReturnStmt) builds a return of at most one result",
+	"patterns.go\t%s is not produced by the decided parser":                                                    "undecided names the nodes the decided parser never builds (syntax TestDecidedOnly); only a hand-built tree reaches it",
+	"literals.go\tmalformed integer literal %s":                                                                "the scanner rejects a malformed integer literal first (S001: digits, separators, prefixes)",
+	"literals.go\tmalformed rune literal %s":                                                                   "the scanner rejects a rune literal of no or several runes, or a bad escape, first (S001 invalid rune literal)",
+	"literals.go\tmalformed float literal %s":                                                                  "the scanner rejects a malformed float literal first (S001: suffix, hexadecimal float)",
+	"literals.go\tunexpected literal":                                                                          "the scanner makes only INT, FLOAT, DURATION, STRING and RUNE literals; an imaginary literal is S001",
+	"match.go\ta record pattern names its type: T{F: p} (rows.md, Totality 1)":                                 "compiler/syntax parse_expr.ergo parsePatternCore builds a record pattern only after a type name (parseRecordPattern(p, typ) with some(typ)); `case {A: 1}` is S001 \"expected a pattern\"",
+	"match.go\ta record pattern names its fields, %s{F: p} (rows.md, Totality 1)":                              "parseRecordPattern takes a key only as an identifier and refuses keyed and positional fields together (S001 \"a record pattern mixes keyed and positional fields\"), so a pattern whose first field is keyed has only identifier keys",
+	"match.go\ta pattern is a literal, a type, a record, a tuple or a name, not a value (rows.md, Totality 1)": "constant is called only on a basic literal, a minus before a numeric literal (parsePatternCore) or a name of a *Const (match.go patternNameTests), each a constant: an invalid one returns before",
+	"entry.go\tmachine %s declares both initial and step (runtime.md, Machines and actors 1)":                  "compiler/syntax parse_decl.ergo refuses a machine without initial or step first (S001 \"a machine sets initial and step\")",
+	"expr.go\tx.(type) is not an expression; write match x { case T: … }":                                      "the parser builds no TypeGuard node: `.(` after an expression is the S001 habit habitTypeSwitch / habitTypeAssert (compiler/syntax parse_expr.ergo)",
 }
 
 // formatRegexp is a regexp matching the messages the fmt format writes.

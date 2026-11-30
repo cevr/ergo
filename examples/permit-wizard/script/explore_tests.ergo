@@ -20,7 +20,7 @@ func noIgnoredEntries(entries []desk.Entry) bool {
 func exploreWizard(steps int) ui.Finding needs gen.Draws {
 	let clock = time.NewManual(0)
 	with context { time.Scheduler: clock } {
-		let clerk = actor.StartMachine(desk.Inspector{}, 16, func(o core.Never) { let _ = o })
+		let clerk = actor.StartMachine(desk.Inspector, 16, func(o core.Never) { let _ = o })
 		let mut h = ui.NewTestHost(clerk, screen.Screen, clock, 64) catch {
 		case ui.BadPatch as bp:
 			clerk.Stop()

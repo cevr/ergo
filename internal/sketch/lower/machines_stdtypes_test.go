@@ -93,9 +93,9 @@ func runSeeded(im machines.InputMachine[int, State, Ev, int], seed int, sigs []E
 
 func main() needs io.Console {
 	let sigs = []Ev{Go{N: 3}, Bump{N: 2}, Loud{N: 4}, Whisper{N: 1}, Skip, Stop}
-	let r1 = runIt(Counter{}, sigs)
-	let r2 = runSeeded(Seeded{}, 5, sigs)
-	let r3 = runIt(Counter{}, []Ev{Bad})
+	let r1 = runIt(Counter, sigs)
+	let r2 = runSeeded(Seeded, 5, sigs)
+	let r3 = runIt(Counter, []Ev{Bad})
 	let d = describe(step(State{V: 1}, Go{N: 2})) + describe(step(State{V: 1}, Bump{N: 3})) + describe(step(State{V: 1}, Loud{N: 4})) + describe(step(State{V: 1}, Whisper{N: 5})) + describe(step(State{V: 1}, Skip)) + describe(step(State{V: 1}, Bad)) + describe(step(State{V: 1}, Stop))
 	io.Console.Println("\(r1) \(r2) \(r3) \(d)")
 }

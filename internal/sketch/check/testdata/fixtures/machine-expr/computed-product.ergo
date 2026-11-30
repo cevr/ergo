@@ -29,7 +29,7 @@ type Two machine[Pair[S, S], E] {
 }
 
 func run() machines.Outcome[Pair[S, S], Pair[S, S]] fails machines.Rejected {
-	try machines.Run(Two{}, []E{Flip, Flip})
+	try machines.Run(Two, []E{Flip, Flip})
 }
 
 func main() {}

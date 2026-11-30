@@ -31,7 +31,7 @@ type Frame { Top []string, Rows []string, Actions []string, Counts ui.StepCounts
 // there. Each frame goes to show as it is
 // read, so a long script keeps none.
 func PlayScreen[R](lines []Line, end duration, clock time.Manual, show func(f Frame) needs R) fails actor.Stopped | ui.BadPatch needs R | time.Scheduler {
-	let app = with context { time.Clock: clock } { actor.StartMachine(desk.Desks{}, 16, func(o core.Never) {}) }
+	let app = with context { time.Clock: clock } { actor.StartMachine(desk.Desks, 16, func(o core.Never) {}) }
 	played(app, lines, end, clock, show) catch {
 	case err:
 		app.Stop()

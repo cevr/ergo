@@ -97,7 +97,7 @@ func scriptOf(codes []int) []Command {
 // played is the state after the lines of script from the start, each line
 // that fails changing nothing, up to the end of the game.
 func played(script []Command) State {
-	let mut s = machines.Initial(Play{})
+	let mut s = machines.Initial(Play)
 	for c in script {
 		let d = Step(s, Said{Line: Text(c)}) catch {
 		case Refusal:

@@ -21,7 +21,7 @@ func every(s S) Option[machines.Every[Sig]] { Some{machines.Every[Sig]{In: 1ms, 
 type M machine[S, Sig] { initial: Idle, step: step, after: every }
 
 law FoldNeedsNoClock(n int) {
-	let o = machines.Run(M{}, []Sig{Go}) catch {
+	let o = machines.Run(M, []Sig{Go}) catch {
 	case machines.Rejected:
 		return false
 	}

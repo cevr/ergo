@@ -207,7 +207,7 @@ type Zero machine[St, Sig] {
 func timed(end int) string needs Console {
 	let c = testing.NewVirtualClock(0)
 	with context { Scheduler: c, time.Clock: c } {
-		let o = machines.RunTimed(Loop{}, []machines.Timed[Sig]{}, duration(int64(end) * 1000000000)) catch {
+		let o = machines.RunTimed(Loop, []machines.Timed[Sig]{}, duration(int64(end) * 1000000000)) catch {
 		case machines.Rejected:
 			return "rejected"
 		}
@@ -223,7 +223,7 @@ func timed(end int) string needs Console {
 func timedZero() needs Console {
 	let c = testing.NewVirtualClock(0)
 	with context { Scheduler: c, time.Clock: c } {
-		let _ = machines.RunTimed(Zero{}, []machines.Timed[Sig]{}, 10s) catch {
+		let _ = machines.RunTimed(Zero, []machines.Timed[Sig]{}, 10s) catch {
 		case machines.Rejected:
 			return
 		}

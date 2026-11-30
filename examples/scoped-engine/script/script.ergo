@@ -126,7 +126,7 @@ type Seen { Before engine.Mode, Mode engine.Mode, Held int, Booted int }
 // press, then after end once the screen has stopped: every engine is back
 // by then.
 func Play(lines []Line, end duration, clock time.Manual, pool memory.Pool) []Seen needs time.Scheduler | engine.Engines {
-	let screen = actor.StartMachine(engine.Panel{}, 4, func(n core.Never) {})
+	let screen = actor.StartMachine(engine.Panel, 4, func(n core.Never) {})
 	let mut out = []Seen{}
 	let mut now = 0s
 	for l in lines {

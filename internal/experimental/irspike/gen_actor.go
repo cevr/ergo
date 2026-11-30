@@ -25,7 +25,7 @@ func GenerateActor(seed uint64) string {
 	emit, ignore, done := 2+g.n(3), 30+g.n(20), 200+g.n(300)
 	fmt.Fprintf(&b, "func stepA(s St, e Sig) Decision[St, int] {\n\tif e.v %% %d == 0 {\n\t\treturn Emit[St, int]{Next: St{n: s.n + e.v}, Output: s.n}\n\t}\n\tif e.v > %d {\n\t\treturn Ignore\n\t}\n\tif s.n > %d {\n\t\treturn Done[int]{Output: s.n - e.v}\n\t}\n\tEnter[St]{Next: St{n: s.n*2 + e.v}}\n}\n\n", emit, ignore, done)
 	fmt.Fprintf(&b, "type A machine[St, Sig] {\n\tinitial: St{n: %d},\n\tstep:    stepA,\n}\n\n", 1+g.n(9))
-	b.WriteString("func planA() Machine[St, Sig, int] { A{} }\n\n")
+	b.WriteString("func planA() Machine[St, Sig, int] { A }\n\n")
 	b.WriteString("func runA(signals []Sig) string needs Scheduler {\n\tlet a = actor.StartMachine(planA(), 1, func(o int) {})\n\tlet mut refused = 0\n\tfor e in signals {\n\t\ta.Send(e) catch {\n\t\tcase actor.Stopped:\n\t\t\trefused = refused + 1\n\t\t}\n\t}\n\tlet s = a.State()\n\ta.Stop()\n\t\"actor \\(s.n) refused \\(refused)\"\n}\n\n")
 	// W's work is the only sender: it sends seeded signals, then -1, whose
 	// step is Done; every other step Stays or Ignores, which keep the
@@ -39,7 +39,7 @@ func GenerateActor(seed uint64) string {
 	fmt.Fprintf(&b, "func stepW(s St, e Sig) Decision[St, int] {\n\tif e.v < 0 {\n\t\treturn Done[int]{Output: s.n}\n\t}\n\tif e.v %% %d == 0 {\n\t\treturn Ignore\n\t}\n\tStay[St]{Next: St{n: s.n*3 + e.v}}\n}\n\n", keep)
 	fmt.Fprintf(&b, "func workW(s St) Option[machines.Work[Sig, Scheduler]] {\n\tSome[machines.Work[Sig, Scheduler]]{Value: machines.Work[Sig, Scheduler]{Start: func(send entry func(e Sig)) needs Scheduler {\n\t\tfor v in []int{%s, -1} {\n\t\t\tsend(Sig{v: v})\n\t\t}\n\t}}}\n}\n\n", strings.Join(ws, ", "))
 	fmt.Fprintf(&b, "type W machine[St, Sig] {\n\tinitial: St{n: %d},\n\tstep:    stepW,\n\twork:    workW,\n}\n\n", 1+g.n(9))
-	b.WriteString("func runW() string needs Scheduler {\n\tlet q = queue.New[int](1)\n\tlet a = actor.StartMachine(W{}, 1, func(o int) {\n\t\tq.Push(o) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t})\n\tlet n = q.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n\ta.Stop()\n\t\"work \\(n)\"\n}\n\n")
+	b.WriteString("func runW() string needs Scheduler {\n\tlet q = queue.New[int](1)\n\tlet a = actor.StartMachine(W, 1, func(o int) {\n\t\tq.Push(o) catch {\n\t\tcase queue.Closed:\n\t\t}\n\t})\n\tlet n = q.Pop() catch {\n\tcase queue.Closed:\n\t\t-1\n\t}\n\ta.Stop()\n\t\"work \\(n)\"\n}\n\n")
 	b.WriteString("func main() needs Console | Ambient {\n")
 	b.WriteString("\twith context { Scheduler: NewLiveScheduler() } {\n")
 	for i := 0; i < 3; i++ {

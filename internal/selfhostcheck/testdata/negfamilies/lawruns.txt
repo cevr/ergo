@@ -1,0 +1,70 @@
+type Bang {}
+
+func Error(b Bang) string { "bang" }
+
+func main() {
+	let _ = Error(Bang)
+}
+
+test T {
+	let f = func() int fails Bang { return Bang }
+	let v = f() catch {
+	case Bang:
+		1
+	}
+	assert v == 1
+}
+---
+import go strings
+
+law ForeignLen(s string) { strings.ToUpper(s).Len() } == { s.Len() }
+---
+type Shape {
+	Area() int,
+	law Positive() { Area() > 0 },
+}
+type Fn { F func(int) int } implements Shape
+func Area(s Fn) int { s.F(1) }
+---
+law Applies(f func(int) int) { f(1) == f(1) }
+---
+type S = Idle{} | Busy{}
+type E = Ping{N int}
+func step(s S, e E) Decision[S, int] { Ignore }
+func p(s S) bool { true }
+type M machine[S, E] {
+	initial: Idle,
+	step: step,
+	law L leadsto p p,
+}
+func main() {}
+---
+type Box[T] {
+	Put(v T),
+	law Keeps(v T) { true },
+}
+type Fns {} implements Box[func(int) int]
+func Put(_ Fns, v own func(int) int) {}
+---
+type Shape {
+	Area() int,
+	law Positive() { Area() > 0 },
+}
+type Fn { F func(int) int } implements Shape
+func Area(s Fn) int { s.F(1) }
+---
+type S = Idle{} | Busy{}
+type E = Ping{}
+type Other {}
+func step(s S, e E) Decision[S, int] { Ignore }
+func q(s S) bool { true }
+func p(s S) bool {
+	let f = q
+	f(s)
+}
+type M machine[S, E] {
+	initial: Idle,
+	step: step,
+	law L always p,
+}
+func main() {}

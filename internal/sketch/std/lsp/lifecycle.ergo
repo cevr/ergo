@@ -177,7 +177,7 @@ law LifecycleGraphComplete() {
 		PhaseExitedDirty,
 	}
 	let cleanPath = []LifecycleSignal{SigInitialize, SigInitialized, SigShutdown, SigExit}
-	let cleanRun = machines.Run(Lifecycle{}, cleanPath) catch {
+	let cleanRun = machines.Run(Lifecycle, cleanPath) catch {
 	case machines.Rejected:
 		return false
 	}
@@ -185,7 +185,7 @@ law LifecycleGraphComplete() {
 	if cleanState != PhaseExitedClean || ExitCodeOf(cleanState) != 0 {
 		return false
 	}
-	let dirtyRun = machines.Run(Lifecycle{}, []LifecycleSignal{SigInitialize, SigExit}) catch {
+	let dirtyRun = machines.Run(Lifecycle, []LifecycleSignal{SigInitialize, SigExit}) catch {
 	case machines.Rejected:
 		return false
 	}
@@ -193,7 +193,7 @@ law LifecycleGraphComplete() {
 	if dirtyState != PhaseExitedDirty || ExitCodeOf(dirtyState) != 1 {
 		return false
 	}
-	let uninitDirty = machines.Run(Lifecycle{}, []LifecycleSignal{SigExit}) catch {
+	let uninitDirty = machines.Run(Lifecycle, []LifecycleSignal{SigExit}) catch {
 	case machines.Rejected:
 		return false
 	}
@@ -292,7 +292,7 @@ law OnlyExitAfterShutdown(signals []LifecycleSignal) {
 }
 
 law ShutdownIsFinal(signals []LifecycleSignal) {
-	let _ = machines.Run(Lifecycle{}, signals) catch {
+	let _ = machines.Run(Lifecycle, signals) catch {
 	case machines.Rejected:
 		return false
 	}

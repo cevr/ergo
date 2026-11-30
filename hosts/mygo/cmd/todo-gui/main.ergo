@@ -40,7 +40,7 @@ func main() fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "todo-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 		if drive != "" {
 			let ln = try listen(drive)
 			desktop.Drive(w, a, view.View, ln, parse, todo.Summary) catch {
@@ -96,7 +96,7 @@ func answer(addr string) fails os.Exit needs os.Ambient | go.Foreign {
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "todo-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(todo.Todo{}, 8, func(_ todo.List) {})
+		let a = actor.StartMachine(todo.Todo, 8, func(_ todo.List) {})
 		let mut d = desktop.New(w, a, view.View, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "todo-gui: \(b.Why)"}
@@ -164,7 +164,7 @@ func play(acts []ui.Act, tree bool, picture string) fails os.Exit needs os.Ambie
 		case go.Error as e:
 			return os.Exit{Code: 1, Message: "todo-gui: \(e.Text)"}
 		}
-		let a = actor.StartMachine(todo.Todo{}, 8, func(l todo.List) {})
+		let a = actor.StartMachine(todo.Todo, 8, func(l todo.List) {})
 		let mut d = desktop.New(w, a, view.View, 64) catch {
 		case ui.BadPatch as b:
 			return os.Exit{Code: 1, Message: "todo-gui: \(b.Why)"}

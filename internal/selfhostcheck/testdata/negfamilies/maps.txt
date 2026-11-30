@@ -1,0 +1,25 @@
+type $H { m int } implements Hashing[int]
+func Hash(p $H, k int) uint64 { hash(k) }
+func Equal(p $H, a int, b int) bool { a == b }
+func $f() int {
+	let m = Map[int, int, $H]{}
+	0
+}
+---
+func $f() uint64 {
+	hash(1, 2)
+}
+---
+func $f(x []int) uint64 {
+	hash(x)
+}
+---
+type $H {} implements Hashing[int]
+func Hash(p $H, k int) uint64 { hash(k) }
+func Equal(p $H, a int, b int) bool { a == b }
+func $g() Map[int, int, $H] { Map[int, int, $H]{} }
+func $f() int {
+	let mut m = Map[int, int, $H]{}
+	$g()[1] = 2
+	0
+}

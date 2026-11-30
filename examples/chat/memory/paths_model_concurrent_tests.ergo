@@ -272,7 +272,7 @@ law ChatRoomActorConcurrentLinearizable() {
 	let cfg = gen.Config{Seed: uint64(1), Cases: 16, Shrinks: 0, MaxDraws: 256, MaxRejected: 10}
 	let outcome = gen.Check(cfg, func() bool fails gen.Rejected needs gen.Draws {
 		with context { time.Scheduler: time.NewManual(0) } {
-			let a = actor.StartMachine(room.Room{}, 8, func(evs []room.Event) { let _ = evs })
+			let a = actor.StartMachine(room.Room, 8, func(evs []room.Event) { let _ = evs })
 			let plans = [][]chatPathAct{
 				[]chatPathAct{ChatActJoin{Name: "ada"}, ChatActSay{From: "ada"}, ChatActLeave{Name: "ada"}},
 				[]chatPathAct{ChatActJoin{Name: "bob"}, ChatActJoin{Name: "ada"}, ChatActSay{From: "bob"}},
