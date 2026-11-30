@@ -238,6 +238,8 @@ func UsageOf(driver adapter.DriverKind, u llm.Usage, seen UsageSeen, body string
 }
 
 func noteUsage(c DirectClient, t llm.Turn, seen UsageSeen, body string) {
+	let add = SpendOf(t.Usage)
+	c.spent.Update(func(s Spend) Spend { Spend{Input: s.Input + add.Input, Output: s.Output + add.Output} })
 	let u = UsageOf(c.policy.Driver, t.Usage, seen, body)
 	c.usages.Update(func(us []meter.ProviderUsage) []meter.ProviderUsage { us.Append(u) })
 }

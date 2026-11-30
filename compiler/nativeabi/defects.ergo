@@ -23,7 +23,7 @@ let IndexDefectNegTail = "]\n"
 let OOMDefectText = "fatal error: runtime: out of memory\n"
 
 func evalDefect(body string) string {
-	let r = agree.Eval("func Main(argc int) int {\n" + body + "}\n", "int")
+	let r = agree.Eval("func Main(argc int) int {\n"+body+"}\n", "int")
 	if !r.Defect {
 		return ""
 	}
@@ -43,7 +43,7 @@ law DefectTextsAreTheGoRoutes(i uint8) {
 	let k = n + int(i/7%5)
 	let div = evalDefect("\tlet z = argc - 1\n\targc / z\n")
 	let idx = evalDefect("\tlet xs = []int{\(slicesOf(n))}\n\txs[argc + \(k - 1)]\n")
-	div == DivDefectText && idx == IndexDefectHead + "\(k)" + IndexDefectLength + "\(n)" + IndexDefectTail
+	div == DivDefectText && idx == IndexDefectHead+"\(k)"+IndexDefectLength+"\(n)"+IndexDefectTail
 }
 
 func slicesOf(n int) string {

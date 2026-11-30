@@ -459,6 +459,20 @@ type UnitRunOutput {
 	Steps  []string,
 }
 
+// LoginInput names the family to log in to (opencode-go) and where its key comes from: KeyFile, a file holding the key on its first line, or FromOpenCode, OpenCode's own credential for the family on this host; exactly one.
+type LoginInput {
+	Family       string,
+	KeyFile      string,
+	FromOpenCode bool,
+}
+
+// LoginOutput is the family logged in to, where its key came from, and every family with a key; never a key.
+type LoginOutput {
+	Family   string,
+	Source   string,
+	Families []string,
+}
+
 // HoldDownInput is why the owner holds atlas down.
 type HoldDownInput {
 	Why string,

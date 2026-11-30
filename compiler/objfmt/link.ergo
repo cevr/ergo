@@ -189,8 +189,11 @@ func linkDecode(objs [][]byte) []linkIn fails NotLinked {
 		case DecodeError as e:
 			return linkRefuse("decode", "input \(i): \(e.Reason) at offset \(e.Offset)")
 		}
-		if d.Machine != ElfMachineX86_64 {
-			return linkRefuse("machine", "input \(i): only x86-64 ELF objects are linked in process yet")
+		if d.Machine != ElfMachineX86_64 && d.Machine != ElfMachineAArch64 {
+			return linkRefuse("machine", "input \(i): ELF machine \(d.Machine) is not linked in process")
+		}
+		if i > 0 && d.Machine != ins[0].d.Machine {
+			return linkRefuse("machine", "input \(i): ELF machine \(d.Machine) differs from input 0's")
 		}
 		let n = int(d.ShNum)
 		let mut class = MakeSlice[uint8](n)
@@ -238,7 +241,7 @@ func linkAssignGot(ls mut linkSet) int {
 	n
 }
 
-func linkLay(ls mut linkSet, gotSlots int) linkLayout fails NotLinked {
+func linkLay(ls mut linkSet, gotSlots int, page uint64) linkLayout fails NotLinked {
 	let mut size = MakeSlice[uint64](lkClasses)
 	let mut align = MakeSlice[uint64](lkClasses)
 	for _ in 0..lkClasses {
@@ -255,7 +258,7 @@ func linkLay(ls mut linkSet, gotSlots int) linkLayout fails NotLinked {
 			if a == uint64(0) {
 				a = uint64(1)
 			}
-			if a > linkPage {
+			if a > page {
 				return linkRefuse("layout", "input \(i): section \(ls.ins[i].d.SecNames[s]) asks for alignment \(a), above the page")
 			}
 			let at = AlignUpUint64(size[c], uint32(a))
@@ -300,7 +303,7 @@ func linkLay(ls mut linkSet, gotSlots int) linkLayout fails NotLinked {
 	addr[ro] = LinkBase + fileOff[ro]
 	addr[eh] = LinkBase + fileOff[eh]
 	fileOff[d] = AlignUpUint64(rxEnd, uint32(align[d]))
-	addr[d] = AlignUpUint64(LinkBase+rxEnd, uint32(linkPage)) + (fileOff[d] % linkPage)
+	addr[d] = AlignUpUint64(LinkBase+rxEnd, uint32(page)) + (fileOff[d] % page)
 	fileOff[b] = fileOff[d] + size[d]
 	addr[b] = AlignUpUint64(addr[d]+size[d], uint32(align[b]))
 	let mut at = fileOff[d] + size[d]
@@ -392,6 +395,22 @@ func fitsS32(v uint64) bool {
 	((v + uint64(0x80000000)) >> uint64(32)) == uint64(0)
 }
 
+func linkA64Kind(t uint32) uint8 {
+	if t == RAArch64Call26 {
+		return RelocCall
+	}
+	if t == RAArch64Jump26 {
+		return RelocJump
+	}
+	if t == RAArch64AdrPrelPgHi21 {
+		return RelocArm64Page21
+	}
+	if t == RAArch64AddAbsLo12Nc {
+		return RelocArm64PageOff12
+	}
+	uint8(255)
+}
+
 func linkPatch32(w mut Buf, at int, v uint64) {
 	w.Put32(at, uint32(v&uint64(0xffffffff)))
 }
@@ -444,6 +463,32 @@ func linkApply(w mut Buf, ins []linkIn, lay linkLayout, st mut LinkStats) fails 
 					return linkRefuse("reloc", "input \(i): GOT relocation \(r) overflows 32 bits")
 				}
 				linkPatch32(w, at, v)
+			} else if t == RAArch64Abs64 && d.Machine == ElfMachineAArch64 {
+				w.Put64(at, s+a)
+			} else if t == RAArch64Abs32 && d.Machine == ElfMachineAArch64 {
+				let v = s + a
+				if v > uint64(0xffffffff) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) overflows 32 bits")
+				}
+				linkPatch32(w, at, v)
+			} else if t == RAArch64Prel32 && d.Machine == ElfMachineAArch64 {
+				let rel = s + a - p
+				if !fitsS32(rel) {
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) overflows 32 bits")
+				}
+				linkPatch32(w, at, rel)
+			} else if d.Machine == ElfMachineAArch64 && linkA64Kind(t) != uint8(255) {
+				let word = ReadU32At(w.b, at) catch {
+				case Short:
+					return linkRefuse("reloc", "input \(i): relocation \(r) is past its section")
+				}
+				let patched = A64Resolve(linkA64Kind(t), word, s+a, p) catch {
+				case Unencodable as u:
+					return linkRefuse("reloc", "input \(i): relocation \(r) to \(d.SymNames[sym]) does not fit: \(u.Field) \(u.Value)")
+				case NotA64 as n:
+					return linkRefuse("reloc", "input \(i): relocation \(r) patches \(n.Word), not an instruction of its kind")
+				}
+				w.Put32(at, patched)
 			} else {
 				return linkRefuse("reloc", "input \(i): relocation type \(t) is not linked in process yet")
 			}
@@ -470,13 +515,13 @@ func linkCopyClass(w mut Buf, ins []linkIn, lay linkLayout, c uint8, st mut Link
 	}
 }
 
-func linkWriteHeader(w mut Buf, entry uint64, shoff uint64, shnum uint32) {
+func linkWriteHeader(w mut Buf, elfMachine uint32, entry uint64, shoff uint64, shnum uint32) {
 	w.Put32(0, uint32(0x464c457f))
 	w.b[4] = byte(2)
 	w.b[5] = byte(1)
 	w.b[6] = byte(1)
 	w.Put16(16, uint32(2))
-	w.Put16(18, ElfMachineX86_64)
+	w.Put16(18, elfMachine)
 	w.Put32(20, uint32(1))
 	w.Put64(24, entry)
 	w.Put64(32, uint64(64))
@@ -500,13 +545,13 @@ func linkPhdr(w mut Buf, at int, kind uint32, flags uint32, off uint64, addr uin
 	w.Put64(at+48, align)
 }
 
-func linkWritePhdrs(w mut Buf, lay linkLayout) {
+func linkWritePhdrs(w mut Buf, lay linkLayout, page uint64) {
 	let d = int(lkData)
 	let b = int(lkBss)
-	linkPhdr(w, 64, uint32(1), uint32(5), uint64(0), LinkBase, lay.rxEnd, lay.rxEnd, linkPage)
+	linkPhdr(w, 64, uint32(1), uint32(5), uint64(0), LinkBase, lay.rxEnd, lay.rxEnd, page)
 	let rwMem = lay.addr[b] + lay.size[b] - lay.addr[d]
 	if rwMem > uint64(0) {
-		linkPhdr(w, 64+56, uint32(1), uint32(6), lay.fileOff[d], lay.addr[d], lay.size[d], rwMem, linkPage)
+		linkPhdr(w, 64+56, uint32(1), uint32(6), lay.fileOff[d], lay.addr[d], lay.size[d], rwMem, page)
 	}
 	linkPhdr(w, 64+112, uint32(0x6474e551), uint32(6), uint64(0), uint64(0), uint64(0), uint64(0), uint64(16))
 }
@@ -601,9 +646,14 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 			}
 		}
 	}
+	if ins.Len() == 0 {
+		return linkRefuse("input", "no objects to link")
+	}
+	let elfMachine = ins[0].d.Machine
+	let page = if elfMachine == ElfMachineAArch64 { uint64(65536) } else { linkPage }
 	let mut ls = linkSet{ins: ins}
 	st.GotSlots = linkAssignGot(&ls)
-	let lay = try linkLay(&ls, st.GotSlots)
+	let lay = try linkLay(&ls, st.GotSlots, page)
 	linkDefined(&ls, lay)
 	let defs = try linkGlobals(ls.ins)
 	try linkResolve(&ls, defs)
@@ -667,8 +717,8 @@ func linkELF64(objs [][]byte, entry string) Linked fails NotLinked {
 	linkSecHdr(&w, nameOffs[lkClasses], ShtSymtab, uint64(0), uint64(0), symOff, symSize, shnum-uint32(2), uint32(1+nLocal), uint64(8), uint64(24))
 	linkSecHdr(&w, nameOffs[lkClasses+1], ShtStrtab, uint64(0), uint64(0), strOff, uint64(names.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
 	linkSecHdr(&w, nameOffs[lkClasses+2], ShtStrtab, uint64(0), uint64(0), shstrOff, uint64(shstr.Data.Len()), uint32(0), uint32(0), uint64(1), uint64(0))
-	linkWriteHeader(&w, entryAt, shoff, shnum)
-	linkWritePhdrs(&w, lay)
+	linkWriteHeader(&w, elfMachine, entryAt, shoff, shnum)
+	linkWritePhdrs(&w, lay, page)
 	let id = linkDigest(w.b)
 	for k in 0..20 {
 		w.b[int(lay.noteOff)+16+k] = id[k]
@@ -696,8 +746,9 @@ func linkDigest(image []byte) []byte {
 // capability, so it starts no process (no cc, no ld). Each loaded input
 // section is copied into the image once and each relocation is applied once,
 // so the link's work is linear in the inputs' bytes and relocations (see
-// LinkStats). ELF64 x86-64 is linked; a Mach-O64 executable, an arm64
-// object, thread-local storage, constructors and common symbols are a typed
+// LinkStats). ELF64 x86-64 and AArch64 are linked (an AArch64 image
+// aligns its segments to 64 KiB, the largest Linux arm64 page); a Mach-O64
+// executable, objects of two machines, thread-local storage, constructors and common symbols are a typed
 // NotLinked.
 func LinkExecutable(format LinkFormat, objs [][]byte, entry string) Linked fails NotLinked {
 	match format {
@@ -802,6 +853,104 @@ law LinkStartsNoProcess(seed uint32) {
 	}
 		calls && entryOk && st.InputRelocs == relocs && st.RelocsApplied == relocs &&
 		st.InputSections == 3*(k+1) && st.SectionsCopied == st.InputSections && st.BytesCopied == st.InputBytes
+}
+
+func linkSym(l Linked, name string) uint64 {
+	match l.Syms.Get(name) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		uint64(0)
+	}
+}
+
+func linkA64At(l Linked, addr uint64) A64Inst fails Short | NotA64 {
+	try DecodeA64(try ReadU32At(l.Image, int(addr-LinkBase)))
+}
+
+// linkA64Lands is whether every call and ADRP+ADD pair of o, whose text
+// starts at base in l, decodes to its target: a call to its callee's linked
+// address, a pair to the corpus table word its addend names.
+func linkA64Lands(l Linked, o Object, base uint64) bool fails Short | NotA64 {
+	for r in 0..o.RelocKind.Len() {
+		let p = base + uint64(o.RelocOff[r])
+		let k = o.RelocKind[r]
+		if k == RelocCall {
+			let i = try linkA64At(l, p)
+			if i.Form != A64Bl || p+uint64(i.Imm) != linkSym(l, o.SymName(o.RelocSym[r])) {
+				return false
+			}
+		} else if k == RelocArm64Page21 {
+			let hi = try linkA64At(l, p)
+			let lo = try linkA64At(l, p+uint64(4))
+			if hi.Form != A64Adrp || lo.Form != A64AddImm || lo.Rn != hi.Rd {
+				return false
+			}
+			let addr = (p & ^uint64(0xfff)) + uint64(hi.Imm*4096) + uint64(lo.Imm)
+			let slot = int(o.RelocAddend[r] / uint64(8))
+			if try ReadU64At(l.Image, int(addr-LinkBase)) != corpusTable[slot] {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// LinkResolvesArm64: an AArch64 dev-tier link of the start object, a
+// seeded corpus object (functions that load .rodata through ADRP and ADD
+// pairs with addends) and a driver object that calls them and write across
+// objects applies every relocation, and decoding the linked words shows
+// each: every BL lands on its callee's linked address, and every ADRP+ADD
+// pair addresses the table word its addend names.
+law LinkResolvesArm64(seed uint64) {
+	let fns = corpusFns(seed, 1+int(seed%uint64(2)))
+	let start = DevStartArm64("main") catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let lib = corpusObject(ArchARM64, fns, "", false) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let drv = corpusObject(ArchARM64, fns, "", true) catch {
+	case UndefinedLabel:
+		return false
+	case Unencodable:
+		return false
+	}
+	let mut objs = [][]byte{}
+	for o in []Object{start, lib, drv} {
+		let raw = WriteELF64(o) catch {
+		case ObjError:
+			return false
+		}
+		objs = objs.Append(raw)
+	}
+	let l = LinkExecutable(LinkELF64, objs, DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	let libLands = linkA64Lands(l, lib, linkSym(l, "corpus0")) catch {
+	case Short:
+		return false
+	case NotA64:
+		return false
+	}
+	let drvLands = linkA64Lands(l, drv, linkSym(l, "main")) catch {
+	case Short:
+		return false
+	case NotA64:
+		return false
+	}
+	let em = ReadU16At(l.Image, 18) catch {
+	case Short:
+		return false
+	}
+	libLands && drvLands && l.Stats.RelocsApplied == l.Stats.InputRelocs && em == uint16(ElfMachineAArch64)
 }
 
 test LinkRefusesWhatItDoesNotLink {

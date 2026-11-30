@@ -516,6 +516,9 @@ type State {
 	RunLives      Map[string, RunLife],
 	OwnerHold     option.Option[OwnerHold],
 	UnitRuns      Map[string, []UnitStep],
+	Plans         Map[string, []PlanStep],
+	LandLease     option.Option[LandLease],
+	LandToken     int,
 }
 
 // InitialState constructs an empty State with Seq 0.
@@ -560,6 +563,9 @@ func InitialState() State {
 		RunLives:      Map[string, RunLife]{},
 		OwnerHold:     option.None,
 		UnitRuns:      Map[string, []UnitStep]{},
+		Plans:         Map[string, []PlanStep]{},
+		LandLease:     option.None,
+		LandToken:     0,
 	}
 }
 

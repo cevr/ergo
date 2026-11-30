@@ -45,6 +45,7 @@ docs/receipts/runtime-199.md	-	delete: DEL-DEAD
 docs/receipts/self-host.md	-	delete: DEL-DEAD
 docs/receipts/self-layout.md	-	delete: DEL-DEAD
 docs/receipts/std-count.md	-	delete: STD-TABLES (moves to testdata)
+docs/receipts/wasm-speed.md	-	the WASM route's module against Go's wasip1 module on Node and Bun, before and after the stackifier (NB-6B r3)
 docs/receipts/work-locks.md	-	delete: RECEIPTS
 docs/receipts/work-race.md	-	delete: RECEIPTS
 docs/receipts/work-snapshot.md	-	delete: RECEIPTS

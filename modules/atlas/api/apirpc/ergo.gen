@@ -1,5 +1,5 @@
 kind rpc
 generator ergo gen rpc
 subject github.com/cevr/ergo/modules/atlas/api.Api
-contract sha256:c078ea6f9aa84176e2f78a8b734fca56614ca7af3f011632cd536525423804b5
-digest sha256:71b42a2be73cb485e83cb017487b12ce9426e97a21275ffaef73fc9154b94744
+contract sha256:ef01a956a3800fc0295eb33d51fa13dc627913ab62696e4df9ffe737483ded6b
+digest sha256:9974222ffcbe758d8ffce9c4def4cf83276ca03843f952ee45151c77f2b883ec

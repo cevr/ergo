@@ -86,8 +86,9 @@ type Amd64Asm {
 	FixupPc    []uint32,
 	FixupLabel []uint32,
 	Relocs     []AsmReloc,
+	Refused    []Unencodable,
 	Dbg        AsmDebug,
-}
+} implements Emitter
 
 // AsmDebug is what an assembler records for the debug tables while it
 // emits a function: the source position each code offset starts (Pos) and
@@ -146,6 +147,7 @@ func NewAmd64Asm() Amd64Asm {
 		FixupPc:    []uint32{},
 		FixupLabel: []uint32{},
 		Relocs:     []AsmReloc{},
+		Refused:    []Unencodable{},
 		Dbg:        newAsmDebug(),
 	}
 }
