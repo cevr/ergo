@@ -1,0 +1,23 @@
+func $f(r Range[string]) int {
+	for x in r {
+	}
+	0
+}
+---
+func $f() int {
+	for x in "a".."b" {
+	}
+	0
+}
+---
+func $f(p *int) int {
+	for x in p {
+	}
+	0
+}
+---
+func $f(b bool) int {
+	for x in b {
+	}
+	0
+}
