@@ -290,11 +290,14 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 		let ims = bind.Imports(files)
 		imports = imports.Append(ims)
-		if std != "" && needsOutside(ims, heldSet) {
+		// The prelude and the bases are read as every package is typed,
+		// whether the manifest names them or not (load.TypingPaths).
+		let reads = load.TypingPaths(sp.path, ims)
+		if std != "" && needsOutside(reads, heldSet) {
 			let tab = load.TablesOf(try read(sp.ext), try read(sp.foreign))
 			let dir = if sp.files.Len() > 0 { load.Dir(sp.files[0]) } else { "." }
 			let prev = held.Len()
-			let (h, o, a) = load.OutsideArts(ims, dir, tab, held, outside, outsideArts, std, threads)
+			let (h, o, a) = load.OutsideArts(reads, dir, tab, held, outside, outsideArts, std, threads)
 			held = h
 			outside = o
 			outsideArts = a
@@ -368,7 +371,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 			let u = x.Unit
 			let keep = plan.Last[i] >= 0
 			let path = u.Path
-			let st = load.Step(u, load.WithOutside(u.Files, arts, outsideArts), outside, threads, keep)
+			let st = load.Step(u, load.WithOutside(u.Path, u.Files, arts, outsideArts), outside, threads, keep)
 			blocks[i] = dumpOne(i, x, missingOf(imports[i], known), st.T, resDeps)
 			match st.A {
 			case option.Some{Value: a}:

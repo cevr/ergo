@@ -22,7 +22,7 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 	let names = types.Names{Params: f.Params, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
 	let mut missing = [][]dense.ID[store.TKey]{[]dense.ID[store.TKey]{}, []dense.ID[store.TKey]{}}
 	for st in w.sites {
-		if st.lit || st.kind == kUnhandled || st.kind == kInfallible {
+		if st.lit || isUnhandled(st.kind) || st.kind == kInfallible {
 			continue
 		}
 		let mk = if st.kind == kUsesAt { kUses } else { st.kind }
@@ -47,8 +47,8 @@ func report(w mut walker, s store.Store, k expr.Pkg, f expr.Fn, fd syntax.FuncDe
 			out = out.Append(infallible(f.File, at, length))
 			continue
 		}
-		if st.kind == kUnhandled {
-			out = out.Append(unhandled(s, names, f.File, at, length, st.extra))
+		if isUnhandled(st.kind) {
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, length, st))
 			continue
 		}
 		if st.lit {
@@ -94,8 +94,8 @@ func reportTest(w mut walker, s store.Store, k expr.Pkg, f expr.Fn) []diag.Diag 
 			out = out.Append(infallible(f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at))))
 			continue
 		}
-		if st.kind == kUnhandled {
-			out = out.Append(unhandled(s, names, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.extra))
+		if isUnhandled(st.kind) {
+			out = out.Append(unhandledSite(s, names, w.caughtBy, p, f.File, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
 			continue
 		}
 		if st.kind == kErrors {
@@ -138,6 +138,54 @@ func spanLen(p syntax.Parsed, at int, end int) int { diag.FirstLine(p, at, end-a
 // rowText is a row as a message writes it, in braces (typeops.go rowText).
 func unhandled(s store.Store, names types.Names, file int, at int, length int, errs []dense.ID[store.TKey]) diag.Diag {
 	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: "the failure \(rowText(s, names, errs)) of this expression is not handled: use try, catch or return (rows.md, Error rows 3)"}
+}
+
+// isUnhandled is whether a site of kind is an unhandled failure.
+func isUnhandled(kind int) bool { kind == kUnhandled || kind == kCaughtArg || kind == kCaughtArgOnly }
+
+// unhandledSite is the S105 of an unhandled site st at its span: an
+// argument's of a call a catch catches names both calls (handlers.go
+// catchValid, rows.md Catch 5).
+func unhandledSite(s store.Store, names types.Names, caughtBy Map[int, dense.ID[syntax.Node]], p syntax.Parsed, file int, at int, length int, st site) diag.Diag {
+	if st.kind == kUnhandled {
+		return unhandled(s, names, file, at, length, st.extra)
+	}
+	let callee = match caughtBy.Get(dense.Index(st.at)) {
+	case option.Some{Value: c}:
+		funText(p, c)
+	case option.None:
+		"this expression"
+	}
+	let arg = funText(p, st.at)
+	let msg = if st.kind == kCaughtArg {
+		"the failure \(rowText(s, names, st.extra)) of this expression is not handled: use try, catch or return; the catch handles the failures of \(callee)(…), not of its argument \(arg)(…) (rows.md, Error rows 3; Catch 5)"
+	} else {
+		"a catch handles the failures of \(callee)(…), not of its argument \(arg)(…); catch \(arg)(…) first (rows.md, Catch 5)"
+	}
+	diag.Diag{File: file, Offset: at, Length: length, Code: "S105", Message: msg}
+}
+
+// funText is the Go checker's text of the callee of the call x (expr.go
+// exprText): a name, or a selector path of one; else "this expression".
+func funText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	if syntax.KindOf(p.Tree, x) != syntax.KCallExpr {
+		return "this expression"
+	}
+	pathText(p, syntax.CallExprOf(p.Tree, x).Fun)
+}
+
+func pathText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
+	let kind = syntax.KindOf(p.Tree, x)
+	if kind == syntax.KIdent {
+		types.NameText(p, x)
+	} else if kind == syntax.KSelectorExpr {
+		let se = syntax.SelectorExprOf(p.Tree, x)
+		pathText(p, se.X) + "." + types.NameText(p, se.Sel)
+	} else if kind == syntax.KParenExpr {
+		pathText(p, syntax.ParenExprOf(p.Tree, x).X)
+	} else {
+		"this expression"
+	}
 }
 
 func infallible(file int, at int, length int) diag.Diag {

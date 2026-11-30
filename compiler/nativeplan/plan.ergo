@@ -153,8 +153,8 @@ func SlotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KSlice {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if IntWidth(ek) == 0 {
-			return Refuse("lower", "type slice of "+KindName(ek), "only slices of integers are lowered yet")
+		if IntWidth(ek) == 0 && ek != nativeobj.KString {
+			return Refuse("lower", "type slice of "+KindName(ek), "only slices of integers and strings are lowered yet")
 		}
 		return 3
 	}

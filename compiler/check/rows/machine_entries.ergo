@@ -23,24 +23,27 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
 			case syntax.MachineEntry as me:
 				let mut w = walker{
-					file:     f,
-					errs:     []dense.ID[store.TKey]{},
-					uses:     []dense.ID[store.TKey]{},
-					errIDs:   []uint32{},
-					useIDs:   []uint32{},
-					known:    []bool{false, false},
-					tries:    0,
-					quiet:    0,
-					sites:    []site{},
-					lit:      false,
-					block:    false,
-					depth:    0,
-					result:   option.None,
-					meter:    store.NewMeter(bodyCap),
-					declSigs: true,
-					escaped:  []dense.ID[store.TKey]{},
-					frames:   [][]dense.ID[store.TKey]{},
-					withs:    []WithFact{},
+					file:       f,
+					errs:       []dense.ID[store.TKey]{},
+					uses:       []dense.ID[store.TKey]{},
+					errIDs:     []uint32{},
+					useIDs:     []uint32{},
+					known:      []bool{false, false},
+					tries:      0,
+					quiet:      0,
+					sites:      []site{},
+					lit:        false,
+					block:      false,
+					depth:      0,
+					result:     option.None,
+					meter:      store.NewMeter(bodyCap),
+					declSigs:   true,
+					escaped:    []dense.ID[store.TKey]{},
+					frames:     [][]dense.ID[store.TKey]{},
+					withs:      []WithFact{},
+					catching:   option.None,
+					catchFails: false,
+					caughtBy:   Map[int, dense.ID[syntax.Node]]{},
 				}
 				walk(env, &w, s, k, me.Value)
 				if w.meter.Out {
@@ -52,9 +55,9 @@ func machineEntries(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []dia
 				case option.None:
 				}
 				for st in w.sites {
-					if st.kind == kUnhandled && !st.lit {
+					if isUnhandled(st.kind) && !st.lit {
 						let at = syntax.NodePos(p, st.at)
-						out = out.Append(unhandled(s, names, f, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st.extra))
+						out = out.Append(unhandledSite(s, names, w.caughtBy, p, f, at, spanLen(p, at, syntax.NodeEnd(p, st.at)), st))
 					}
 				}
 			case _:
