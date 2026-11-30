@@ -1,3 +1,5 @@
+import compiler/native
+import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 
@@ -258,10 +260,27 @@ func escOp(st mut escState, op nativeobj.Op) {
 			keep(st, st.t[a], "an interface method call given it (CallIface)")
 		}
 	case nativeobj.Call as x:
+		if x.Target == native.TaskEnvAlloc {
+			// A task's captures' block (native heapCopy): what is stored
+			// in it may be the frame's, and it goes only to the scope
+			// ABI, so it is held as an address of the frame itself.
+			for d in x.Dsts {
+				gain(st, d, frameBit)
+			}
+			return
+		}
 		let g = funcIndex(st.p, x.Target)
 		let mut out = uint64(0)
 		for j, a in x.Args {
 			let bits = st.t[a]
+			if g < 0 && isScopeCall(x.Target) {
+				// The scope ABI holds what it is given (the frame's
+				// ErgoScope, a task's captures) at most until the frame's
+				// ergo_scope_end, which runs on every path out of the frame
+				// (native finishScopes): its children and actions have
+				// ended by then.
+				continue
+			}
 			if g < 0 {
 				keep(st, bits, "a call of \(x.Target), outside the package, given it")
 			} else {
@@ -290,4 +309,14 @@ func escOp(st mut escState, op nativeobj.Op) {
 		}
 	case _:
 	}
+}
+
+// isScopeCall says target is a call of the scope ABI (nativeabi.ScopeCalls).
+func isScopeCall(target string) bool {
+	for sc in nativeabi.ScopeCalls() {
+		if sc.Symbol == target {
+			return true
+		}
+	}
+	false
 }

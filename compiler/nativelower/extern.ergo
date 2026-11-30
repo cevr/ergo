@@ -37,6 +37,9 @@ func externsUsed(file ir.File, rows []nativert.Row) []nativert.Extern fails nati
 			}
 			let path = file.Strs[int(b.A[at])]
 			let name = file.Strs[int(b.Extra[int(b.B[at])+2])]
+			if isScopeForm(path + "." + name) {
+				continue
+			}
 			let mut found = -1
 			for k, e in table {
 				if e.Path == path && e.Name == name {

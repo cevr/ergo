@@ -418,6 +418,50 @@ func StringSource(k int) string {
 	b.String()
 }
 
+// Scopes are the corpus kinds of func main programs that run on the
+// scheduler: a frame scope with exit actions, tasks that are waited, one
+// that writes, and a callee with a frame scope of its own; the scope's
+// exit runs the actions last registered first, after its tasks ended.
+func Scopes() []string { []string{"scope"} }
+
+// ScopeSource is the seeded func main of seed k: k%4 exit actions on
+// main's frame, two or three tasks over work of seeded sizes (the second
+// writes a line when k is odd), and, for k%3 == 0, a callee whose own
+// frame registers an exit action and waits a task of its own; main
+// writes "summed" and fails with Stop{Code}.
+func ScopeSource(k int) string {
+	let m = 3 + k % 5
+	let n0 = 2 + k % 7
+	let n1 = 1 + k / 7 % 9
+	let n2 = k / 3 % 6
+	let mut b = strings.NewBuilder()
+	b.WriteString(if k % 4 == 0 && k % 3 != 0 { "import io\nimport task\n\n" } else { "import io\nimport scope\nimport task\n\n" })
+	b.WriteString("type Stop { Code int }\n\n")
+	b.WriteString("func work(n int) int {\n\tlet mut v = 0\n\tfor i in 0..n {\n\t\tv = v + i * \(m) % 11\n\t}\n\tv\n}\n\n")
+	if k % 3 == 0 {
+		b.WriteString("func side(n int) int needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
+		b.WriteString("\t\tscope.OnExit() {\n\t\t\tio.Stdout.Print(\"side exit\\n\")\n\t\t}\n")
+		b.WriteString("\t\tlet t = task.Go() { work(n + 1) }\n\t\tt.Wait() + 1\n\t}\n}\n\n")
+	}
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
+	for e in 0..k % 4 {
+		b.WriteString("\t\tscope.OnExit() {\n\t\t\tio.Stdout.Print(\"exit \(e)\\n\")\n\t\t}\n")
+	}
+	b.WriteString("\t\tlet a = task.Go() { work(\(n0)) }\n")
+	if k % 2 == 1 {
+		b.WriteString("\t\tlet b = task.Go() {\n\t\t\tio.Stdout.Print(\"child\\n\")\n\t\t\twork(\(n1))\n\t\t}\n")
+	} else {
+		b.WriteString("\t\tlet b = task.Go() { work(\(n1)) }\n")
+	}
+	if k % 3 == 0 {
+		b.WriteString("\t\tlet v = b.Wait() * 3 + a.Wait() + side(\(n2))\n")
+	} else {
+		b.WriteString("\t\tlet v = b.Wait() * 3 + a.Wait()\n")
+	}
+	b.WriteString("\t\tio.Stdout.Print(\"summed\\n\")\n\t\treturn Stop{Code: v % 50 + 1}\n\t}\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {
