@@ -713,6 +713,18 @@
       ]
     },
     {
+      "name": "nativelower-leaf-defect-without-frame",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "callDefect",
+      "from": "\tif !leaf {\n",
+      "to": "\tif true {\n",
+      "rule": "A defect call in a leaf without a frame opens one first, so the defect's frame walk names the leaf's caller (NB-6C step 4).",
+      "killers": [
+        "compiler/nativelower:LeafDefectsReportEveryFrame"
+      ]
+    },
+    {
       "name": "nativelower-bce-counter-below-zero",
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/bce.ergo",

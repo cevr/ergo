@@ -152,6 +152,47 @@ func acrossAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
 	""
 }
 
+// leafDefectSource calls, through n frames of a recursive function (n
+// from 1 to 4), a leaf that divides or takes a remainder and defects for a
+// zero divisor. The leaf loops, so the lowering calls it rather than
+// inlining it (lower/inline.ergo), and it has no frame of its own
+// (isLeaf).
+func leafDefectSource(k int) string {
+	let n = k%4 + 1
+	let c = (k / 4) % 3
+	let leaf = "func leaf(a int, b int) int {\n\tlet mut s = 0\n\tfor i in 0..\(c + 2) {\n\t\ts = s + i\n\t}\n\ts + a \(if (k/20)%2 == 0 { "/" } else { "%" }) b\n}\n"
+	let chain = "func down(x int, d int) int {\n\tif d <= 0 {\n\t\treturn leaf(x * 7, x - \(c)) * 5 + 1\n\t}\n\tdown(x + 1, d - 1)\n}\n"
+	"\(leaf)\n\(chain)\nfunc Main(argc int) int {\n\tdown(argc - \(n), \(n - 1))\n}\n"
+}
+
+func leafAll() string needs fs.Files | fs.Writes | exec.Runner | os.Self {
+	let rt = compileRuntime()
+	let mut defects = 0
+	for i in 0..agree.Cases {
+		let k = agree.Seed(i)
+		let src = leafDefectSource(k)
+		let on = runIn("regon", src, regPool, rt)
+		let off = runIn("regoff", src, []uint8{}, rt)
+		if samePc(on) != samePc(off) || on.Err != "" {
+			return "source:\n\(src)\nallocator on: status \(on.Status) \(on.Err) \(on.Stderr) [\(on.Stdout)]\nallocator off: status \(off.Status) \(off.Err) \(off.Stderr) [\(off.Stdout)]\nreplay (from the repository root): bin/ergo test compiler/nativelower --run LeafDefectsReportEveryFrame (case k=\(k))"
+		}
+		if on.Status == DefectStatus {
+			defects = defects + 1
+		}
+	}
+	if defects == 0 { "no seed defected: the leaf's defect path never ran" } else { "" }
+}
+
+// LeafDefectsReportEveryFrame: a defect in a leaf without a frame reports
+// as many frames as the same program with every function framed (the
+// allocator off): the leaf opens a frame before its defect call, so the
+// frame walk loses no caller. It builds and runs native executables: the
+// report is the machine code's frame walk.
+test LeafDefectsReportEveryFrame {
+	let rep = with onExecHost { leafAll() }
+	assert rep == ""
+}
+
 // ValuesLiveAcrossCallsAgreeWithEval: a value live across a call is the
 // same after it. A loop keeps more values live across two calls than
 // there are callee-saved registers, so some hold callee-saved registers

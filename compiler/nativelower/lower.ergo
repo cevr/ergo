@@ -527,8 +527,24 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 	let alloc = ssaopt.Allocate(req)
 	let saved = ssaopt.UsedSaved(alloc, savedRegs)
 	let mut c = 8 * saved.Len()
+	// A slot no op names (a dead local the IR keeps) needs no frame words.
+	let mut named = []bool{false}.Repeat(f.Slots.Len())
+	for s in 0..f.Params.Len() {
+		named[s] = true
+	}
+	for s in nativeobj.AddressTaken(f) {
+		named[s] = true
+	}
+	for op in f.Ops {
+		for s in nativeobj.OpDefs(op) {
+			named[s] = true
+		}
+		for s in nativeobj.OpUses(op) {
+			named[s] = true
+		}
+	}
 	for s, w in words {
-		if ssaopt.HasHome(alloc, s, w) && keep.Get(s) == option.None {
+		if named[s] && ssaopt.HasHome(alloc, s, w) && keep.Get(s) == option.None {
 			c = c + 8*w
 			off = off.Append(c)
 		} else {
