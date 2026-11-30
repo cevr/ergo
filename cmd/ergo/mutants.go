@@ -1236,6 +1236,19 @@ func obligationReaches(ob *mutantObligation, absFile string, span declLineSpan) 
 	return false
 }
 
+// baselineTimeout stops only a hung run on the unmutated tree: a killer's
+// baseline runs to its end, and its time is the base of its deadline on
+// the mutant. A fixed 15 s here timed out the WASM lane's engine law
+// (WasmRun.SeededProgramsAgreeOnBunAndNode) on every run, so its rows
+// never ran it (MUTANTS-MAKE-KILLER). ERGO_MUTANT_TIMEOUT still sets
+// every deadline.
+func (r *mutantRunner) baselineTimeout() time.Duration {
+	if r.timeoutExplicit {
+		return r.timeout
+	}
+	return time.Hour
+}
+
 func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 	if got, ok := r.baseCache[ob.id]; ok {
 		return got
@@ -1247,7 +1260,7 @@ func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 		r.baseCache[ob.id] = out
 		return out
 	}
-	status, detail := r.runObligationAnalysis(ob, info.analysis, nil, r.timeout, true)
+	status, detail := r.runObligationAnalysis(ob, info.analysis, nil, r.baselineTimeout(), true)
 	out := baselineOutcome{
 		passed:   status == "passed",
 		timedOut: status == "timeout",
@@ -1273,9 +1286,9 @@ func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay sketc
 	mutDigest, extraDecls = mutatedObligationDigest(a, ob)
 	timeout := r.timeout
 	if !r.timeoutExplicit && baseDur > 0 {
-		if tight := max(5*time.Second, 6*baseDur); tight < timeout {
-			timeout = tight
-		}
+		// Derived from the run on the unmutated tree, uncapped: a law that
+		// takes a minute there is not stopped at the default.
+		timeout = max(5*time.Second, 6*baseDur)
 	}
 	status, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, false)
 	return status, kind, mutDigest, extraDecls
@@ -1501,7 +1514,7 @@ func (r *mutantRunner) checkExampleBaseline(ex *exampleCaseTarget) baselineOutco
 		return got
 	}
 	start := time.Now()
-	st, detail := r.runExample(ex, nil, r.timeout, true)
+	st, detail := r.runExample(ex, nil, r.baselineTimeout(), true)
 	out := baselineOutcome{
 		passed:   st == "passed",
 		timedOut: st == "timeout",

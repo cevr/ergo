@@ -308,7 +308,10 @@ func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantV
 			r.Status = Invalid
 		}
 	case "unjudged":
-		if strings.Contains(strings.ToLower(v.Detail), "timed out") {
+		// Only a killer that timed out on the mutant is hung; one that
+		// timed out on the unmutated tree is a red baseline (its detail
+		// names it), which judges nothing.
+		if strings.HasPrefix(v.Detail, "killer timed out") {
 			r.Status = Hung
 		} else {
 			r.Status = Unjudged
