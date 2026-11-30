@@ -1,6 +1,7 @@
 import codec
 import strconv
 
+// law-exempt: only readerAt makes a cursor, from a parsed table, so a law cannot draw one; the package laws (AgreesWithJSON, SpecFormsRead) hold its reads through Decode.
 type cursor {
 	..codec.Reader,
 	mut rest() int,
