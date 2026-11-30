@@ -179,6 +179,23 @@ func (in *interp) table(info *check.Info) factTable {
 	return in.facts
 }
 
+// typeNameOf is the type x names, a bare Name or pkg.Name, or nil.
+func typeNameOf(info *check.Info, x syntax.Expr) *check.TypeName {
+	switch h := unparen(x).(type) {
+	case *syntax.Ident:
+		tn, _ := info.Uses[h].(*check.TypeName)
+		return tn
+	case *syntax.SelectorExpr:
+		if id, ok := unparen(h.X).(*syntax.Ident); ok {
+			if pn, ok := info.Uses[id].(*check.PkgName); ok && pn.Pkg != nil {
+				tn, _ := pn.Pkg.Lookup(h.Sel.Name).(*check.TypeName)
+				return tn
+			}
+		}
+	}
+	return nil
+}
+
 // of is the facts of x, an expression of info's package, gathered at its
 // first use.
 func (t factTable) of(info *check.Info, x syntax.Expr) *facts {
@@ -200,6 +217,13 @@ func (t factTable) of(info *check.Info, x syntax.Expr) *facts {
 				if named, isNamed := f.typ.(*check.Named); isNamed && pn.Pkg.Lookup(h.Sel.Name) == named.Obj {
 					f.bare = named.Obj
 				}
+			}
+		}
+	case *syntax.IndexExpr:
+		// A generic record's instance named bare: Natural[int].
+		if named, isNamed := f.typ.(*check.Named); isNamed && info.Instances[x] == nil {
+			if tn := typeNameOf(info, h.X); tn != nil && tn == named.Obj {
+				f.bare = named.Obj
 			}
 		}
 	case *syntax.CallExpr:

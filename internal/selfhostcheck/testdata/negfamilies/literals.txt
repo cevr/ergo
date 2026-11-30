@@ -1,0 +1,9 @@
+func $f() int { 08 }
+---
+func $f() duration { 01s }
+---
+func $f() duration { 9223372036854775807s }
+---
+func $f() string { "\q" }
+---
+func $f() string { "\400" }

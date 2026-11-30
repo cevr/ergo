@@ -10,10 +10,11 @@ import (
 // TestStdRedGuard: what fails on its own source, and a std law with no Go
 // runner that did not run there (a skip, one provider's skip, no
 // verdict), needs a line in the red list in the class it fails in, and
-// fails by name without one; a line of another class is a new failure;
+// fails by name without one; a law with no verdict at all fails even
+// when listed (no run ran or refuted it: the runner dropped it); a line of another class is a new failure;
 // a listed key that passes, or names nothing, fails too, so the list only
 // shrinks. Mutants (testdata/mutants.json): nl-skip-counts-as-run,
-// nl-failure-unlisted-passes, nl-listed-pass-kept, nl-class-change-hidden.
+// nl-failure-unlisted-passes, nl-listed-pass-kept, nl-class-change-hidden, nl-no-verdict-listed.
 func TestStdRedGuard(t *testing.T) {
 	bare := []string{"a Passes", "a Skips", "a Unseen", "a ListedPasses", "a OneProviderSkips"}
 	run := stdRun{
@@ -34,12 +35,12 @@ func TestStdRedGuard(t *testing.T) {
 		"f Moved":        {"refuted", "was refuted", "R5"},
 	}
 	got := strings.Join(redProblems(bare, run, listed), "\n")
-	for _, want := range []string{"a Skips is not run", "a OneProviderSkips is not run", "b Refuted is refuted", "c * is internal error", "lists a ListedPasses", "lists e Gone", "f Moved is internal error on its own source, and"} {
+	for _, want := range []string{"a Skips is not run", "a OneProviderSkips is not run", "b Refuted is refuted", "c * is internal error", "lists a ListedPasses", "lists e Gone", "f Moved is internal error on its own source, and", "a Unseen has no verdict"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the problems do not name %q:\n%s", want, got)
 		}
 	}
-	for _, quiet := range []string{"a Passes", "a Unseen", "d Listed"} {
+	for _, quiet := range []string{"a Passes", "d Listed"} {
 		if strings.Contains(got, quiet) {
 			t.Errorf("the problems name %q, which ran or is listed in its class:\n%s", quiet, got)
 		}
@@ -76,7 +77,7 @@ func TestStdRedCreditsProviders(t *testing.T) {
 		t.Errorf("a package's own member law Hashing.Own was credited elsewhere: %v", run.verdicts)
 	}
 	got := strings.Join(redProblems([]string{"w Store.Kept", "w Store.Unrun", "w Store.Broken", "prelude Hashing.Kept"}, run, map[string]redLine{}), "\n")
-	for _, want := range []string{"w Store.Unrun is not run", "w Store.Broken is refuted"} {
+	for _, want := range []string{"w Store.Unrun has no verdict", "w Store.Broken is refuted"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the problems do not name %q:\n%s", want, got)
 		}

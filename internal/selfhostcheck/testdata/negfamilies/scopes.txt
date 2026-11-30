@@ -1,0 +1,30 @@
+func $f(a int) int {
+	let a = 2
+	a
+}
+---
+func $f() int {
+	let x = 1
+	let x = 2
+	x
+}
+---
+func $f() needs Console {
+	if true {
+		let Console = 1
+		let _ = Console
+	}
+}
+---
+type $S { $G() int }
+type $M {} implements $S
+func $G(m $M) int { 1 }
+func $f() int {
+	let $c = context { $S: $M }
+	if true {
+		let $c = 1
+		$c
+	} else {
+		0
+	}
+}
