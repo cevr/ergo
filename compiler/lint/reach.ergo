@@ -18,7 +18,7 @@ let fileReachRules = []string{
 }
 
 // WorkspaceReachRules is the built-in rules of WorkspaceReach, by name.
-let WorkspaceReachRules = []string{"duplicate-func", "duplicate-kill-set", "one-field-key", "subsumed-law", "table-rows"}
+let WorkspaceReachRules = []string{"duplicate-func", "duplicate-kill-set", "one-field-key", "redundant-type-args", "subsumed-law", "table-rows"}
 
 // ReachOf is the reach of a built-in rule by its name.
 func ReachOf(name string) Reach {
