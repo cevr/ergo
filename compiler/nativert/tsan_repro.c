@@ -24,6 +24,7 @@
 static ucontext_t main_uc, fib_uc;
 static void *main_fiber, *fib_fiber;
 static int mode;
+static int yields = 800, nfib = 64;
 
 static void fib_fn(void) {
     int fd = dup(2);
@@ -54,7 +55,7 @@ static int mode_uc(void) {
 static void closer(void *arg) {
     (void)arg;
     if (mode == 4 || mode == 8) {
-        for (int i = 0; i < 800; i++) {
+        for (int i = 0; i < yields; i++) {
             if (mode == 4) {
                 ergo_yield();
             } else {
@@ -98,7 +99,7 @@ static void root(void *arg) {
         closer(NULL);
         return;
     }
-    ErgoFiber *fs[64];
+    ErgoFiber *fs[256];
     Pong ps[64];
     for (int i = 0; i < 64; i += 2) {
         int a[2], b[2];
@@ -108,10 +109,10 @@ static void root(void *arg) {
         ps[i] = (Pong){b[0], a[1], 1};
         ps[i + 1] = (Pong){a[0], b[1], 0};
     }
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < (mode == 4 ? nfib : 64); i++) {
         fs[i] = mode >= 5 && mode <= 7 ? ergo_spawn(pong, &ps[i]) : ergo_spawn(closer, NULL);
     }
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < (mode == 4 ? nfib : 64); i++) {
         (void)ergo_join(fs[i]);
     }
 }
@@ -200,5 +201,10 @@ int main(int argc, char **argv) {
     ErgoSchedConfig c;
     memset(&c, 0, sizeof c);
     c.workers = mode == 2 || mode == 6 ? 1u : 4u;
+    if (mode == 4 && argc == 5) {
+        yields = atoi(argv[2]);
+        c.workers = (uint32_t)atoi(argv[3]);
+        nfib = atoi(argv[4]);
+    }
     return ergo_sched_run(&c, root, NULL, NULL) != 0;
 }
