@@ -734,12 +734,31 @@ func (b *builder) funcSymbol(f *check.Func) (any, Symbol, bool) {
 	}
 	h := f.Pkg.Path + "."
 	if names[f.Name] > 1 && f.Sig != nil && len(f.Sig.Params) > 0 {
-		if n := named(f.Sig.Params[0].Type); n != nil && n.Obj != nil {
-			h += n.Obj.Name + "."
+		if r := receiverLabel(f.Sig.Params[0].Type); r != "" {
+			h += r + "."
 		}
 	}
 	h += f.Name
 	return h, Symbol{Handle: h, Kind: Func, Name: f.Name, Exported: exported(f.Name)}, true
+}
+
+// receiverLabel names the receiver type t of an overloaded function in
+// its handle: a defined type's name, else its constructor's (core's Len
+// of a slice, a string and a Map are core.Slice.Len, core.string.Len and
+// core.Map.Len); "" for a type with no such name.
+func receiverLabel(t check.Type) string {
+	if n := named(t); n != nil && n.Obj != nil {
+		return n.Obj.Name
+	}
+	switch u := t.(type) {
+	case *check.Slice:
+		return "Slice"
+	case *check.Map:
+		return "Map"
+	case *check.Basic:
+		return u.Name
+	}
+	return ""
 }
 
 // method is the operation m of the operation type t.
