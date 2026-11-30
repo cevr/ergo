@@ -294,13 +294,10 @@
 2026-11-30 silent miss: S108 missing in neg patterns seed 9: p.ergo 6:7+5: S108 a record pattern with no fields tests the type: write case Aq9: (rows.md, Totality 1)
 2026-11-30 silent miss: S108 missing in neg scopes seed 1: p.ergo 2:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
 2026-11-30 silent miss: S108 missing in neg scopes seed 2: p.ergo 3:6+1: S108 x is already declared in this block; choose another name (no shadowing)
-2026-11-30 silent miss: S108 missing in neg scopes seed 3: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
 2026-11-30 silent miss: S108 missing in neg scopes seed 4: p.ergo 7:7+3: S108 cq1 is already bound in an enclosing scope of this function; choose another name (no shadowing)
-2026-11-30 silent miss: S108 missing in neg scopes seed 5: p.ergo 3:7+7: S108 Console is in this function's capability row, so an inner binder cannot reuse the name; choose another name (no shadowing)
 2026-11-30 silent miss: S108 missing in neg scopes seed 5: p.ergo 9:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
 2026-11-30 silent miss: S108 missing in neg scopes seed 6: p.ergo 15:6+1: S108 a is already a parameter of this function; choose another name (no shadowing)
 2026-11-30 silent miss: S108 missing in neg scopes seed 6: p.ergo 7:7+3: S108 cq9 is already bound in an enclosing scope of this function; choose another name (no shadowing)
-2026-11-30 silent miss: S108 missing in neg statements seed 11: p.ergo 2:2+14: S108 an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at a literal
 2026-11-30 silent miss: S108 missing in neg statements seed 12: p.ergo 2:6+1: S108 let x needs a type or a value: write let x T or let x = e
 2026-11-30 silent miss: S108 missing in neg statements seed 13: p.ergo 2:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
 2026-11-30 silent miss: S108 missing in neg statements seed 14: p.ergo 6:6+3: S108 u is typed Aq5 by its value; write let mut u Uq5 = Aq5 (rows.md, Totality 3)
@@ -317,7 +314,6 @@
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 2:14+5: S108 2 values from one value
 2026-11-30 silent miss: S108 missing in neg statements seed 21: p.ergo 7:6+6: S108 a let with a pattern needs a value: let P = e (grammar.md, Statements 1)
 2026-11-30 silent miss: S108 missing in neg statements seed 2: p.ergo 2:14+5: S108 2 values from one value
-2026-11-30 silent miss: S108 missing in neg statements seed 3: p.ergo 2:2+1: S108 cannot assign to this expression
 2026-11-30 silent miss: S108 missing in neg statements seed 5: p.ergo 2:2+8: S108 return is not allowed here
 2026-11-30 silent miss: S108 missing in neg statements seed 6: p.ergo 2:2+6: S108 missing return value of type int
 2026-11-30 silent miss: S108 missing in neg statements seed 7: p.ergo 2:9+1: S108 function fq2 returns no value

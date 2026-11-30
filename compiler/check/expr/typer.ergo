@@ -1159,7 +1159,15 @@ func stmt(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) {
 		}
 		let lt = expr(s, k, t, a.Lhs, Free)
 		t.writeTarget = savedTarget
-		if assignsImmutable(*s, k, *t, a.Lhs) {
+		let notAddr = if isSome(lt) { unassignable(k.Parsed[t.file], a.Lhs) } else { "" }
+		let otherRoot = if isSome(lt) && notAddr == "" { rootOtherText(tr, assignRootOf(tr, a.Lhs)) } else { "" }
+		if notAddr != "" {
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: notAddr})
+		} else if otherRoot != "" {
+			// `xs()[0] = 5`, `[]int{1, 2}[0] = 3`: the write is lost
+			// (bindings.go checkRoot, Q2).
+			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: a.Lhs, Code: "S108", Message: "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at \(otherRoot)"})
+		} else if assignsImmutable(*s, k, *t, a.Lhs) {
 			report(k, t, a.Lhs)
 			if isSome(lt) || assignRootOf(tr, unparen(tr, a.Lhs)) == unparen(tr, a.Lhs) {
 				let msg = immutableMessage(k, *t, a.Lhs)

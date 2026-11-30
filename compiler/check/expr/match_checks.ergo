@@ -24,6 +24,10 @@ let mcBrBarrier = 2
 // cross it as a barrier, and a return stops there (call.go body).
 let mcBrFunc = 3
 
+// mcBrPackage is the base of a package let's value: break and continue
+// cross it as a barrier, and a return there is no function's.
+let mcBrPackage = 4
+
 // The proof's source limits (rows.md, Totality 5): max(200,000, 512*W)
 // work steps and max(200,000, 1024*W) cells, W the syntax nodes of the
 // written patterns plus the subjects (newPatSpace).
@@ -215,7 +219,7 @@ func checkMatchTotalityAndControl(s mut store.Store, k Pkg, t mut Typer) {
 		checkVarSpecPattern(s, k, t, idx, vs)
 		match dense.Unpack(vs.Value) {
 		case option.Some{Value: val}:
-			let mut br = []int{mcBrBarrier}
+			let mut br = []int{mcBrPackage}
 			walkExprControl(s, k, t, idx, val, &br)
 		case option.None:
 		}
@@ -523,7 +527,7 @@ func checkBranchStmt(k Pkg, t mut Typer, x dense.ID[syntax.Node], tok int, br []
 	let mut i = br.Len() - 1
 	for i >= 0 {
 		let kind = br[i]
-		if kind == mcBrBarrier || kind == mcBrWith || kind == mcBrFunc {
+		if kind == mcBrBarrier || kind == mcBrWith || kind == mcBrFunc || kind == mcBrPackage {
 			crossed = true
 			i = i - 1
 			continue
@@ -2916,7 +2920,7 @@ func checkCatchExpr(s mut store.Store, k Pkg, t mut Typer, idx mcIndex, x dense.
 func crossesBarrier(br []int) bool {
 	let mut i = br.Len() - 1
 	for i >= 0 {
-		if br[i] == mcBrFunc {
+		if br[i] == mcBrFunc || br[i] == mcBrPackage {
 			return false
 		}
 		if br[i] == mcBrBarrier {
