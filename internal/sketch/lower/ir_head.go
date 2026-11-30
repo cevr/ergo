@@ -36,13 +36,15 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"path"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/syntax"
 	v1 "ergo.local/prototype/runtime/v1"
 )
 
@@ -179,111 +181,60 @@ func headExitTypes() (*irHeadExit, []irHeadType) {
 	return &irHeadExit{Type: spell(t), Code: code.Name, Message: message.Name}, types
 }
 
-// hostRecords are runtime/v1's types std declares as its own records
-// (`extern go ergo.local/prototype/runtime/v1.X type T { ... }`), by X:
-// the IR names them (a failure, a flat worker's ergoFlat[V, X], a
-// result) and the Go text's runtime declares them, so the head declares
-// each one the file names (headHostTypes), as reflect reads it.
-// TestHostRecordsCoverStd holds the table to std's declarations.
-var hostRecords = map[string]reflect.Type{
-	"ActorStopped":        reflect.TypeFor[v1.ActorStopped](),
-	"ChildLine":           reflect.TypeFor[v1.ChildLine](),
-	"ChildStatus":         reflect.TypeFor[v1.ChildStatus](),
-	"Closed":              reflect.TypeFor[v1.Closed](),
-	"CrossDevice":         reflect.TypeFor[v1.CrossDevice](),
-	"Decoded":             reflect.TypeFor[v1.Decoded](),
-	"Denied":              reflect.TypeFor[v1.Denied](),
-	"Escapes":             reflect.TypeFor[v1.Escapes](),
-	"Exists":              reflect.TypeFor[v1.Exists](),
-	"Expired":             reflect.TypeFor[v1.Expired](),
-	"Failed":              reflect.TypeFor[v1.Failed](),
-	"Full":                reflect.TypeFor[v1.Full](),
-	"Info":                reflect.TypeFor[v1.Info](),
-	"JSONMalformed":       reflect.TypeFor[v1.JSONMalformed](),
-	"Malformed":           reflect.TypeFor[v1.Malformed](),
-	"MathOutOfRange":      reflect.TypeFor[v1.MathOutOfRange](),
-	"NoDir":               reflect.TypeFor[v1.NoDir](),
-	"NoWorkdir":           reflect.TypeFor[v1.NoWorkdir](),
-	"NotFound":            reflect.TypeFor[v1.NotFound](),
-	"NotRegular":          reflect.TypeFor[v1.NotRegular](),
-	"NotRelative":         reflect.TypeFor[v1.NotRelative](),
-	"OutOfRange":          reflect.TypeFor[v1.OutOfRange](),
-	"ParseError":          reflect.TypeFor[v1.ParseError](),
-	"ProcessStartFailed":  reflect.TypeFor[v1.ProcessStartFailed](),
-	"ReadFailed":          reflect.TypeFor[v1.ReadFailed](),
-	"Reading":             reflect.TypeFor[v1.Reading](),
-	"TOMLMalformed":       reflect.TypeFor[v1.TOMLMalformed](),
-	"TOMLUnrepresentable": reflect.TypeFor[v1.TOMLUnrepresentable](),
-	"TasksClosed":         reflect.TypeFor[v1.TasksClosed](),
-	"TermNotTerminal":     reflect.TypeFor[v1.TermNotTerminal](),
-	"TermPeeked":          reflect.TypeFor[v1.TermPeeked](),
-	"TermWindow":          reflect.TypeFor[v1.TermWindow](),
-	"TooLarge":            reflect.TypeFor[v1.TooLarge](),
-}
-
-// headSpell is t as the IR spells a Go type: a predeclared type by its
-// name, a package's by path.Name.
-func headSpell(t reflect.Type) string {
-	if t.PkgPath() == "" {
-		return t.Name()
+// headRecord records, for the head, the declaration of each Go package's
+// type t names that the program's Go text does not declare (a type of the
+// runtime or of a Go package an extern binds: a failure record, a result),
+// from the checker's resolution of it: a record as a struct of its fields
+// (each field's type spelled as the IR spells it, and recorded in turn), a
+// defined type over a basic one as that. A reader of the IR then lays the
+// record out as any of the program's own (a flat worker's
+// ergoFlat[V, path.Denied], a host failure, a result of fs.Info).
+func (b *irBuilder) headRecord(t check.Type, site syntax.Node) {
+	if b.l.ir == nil {
+		return
 	}
-	return t.PkgPath() + "." + t.Name()
-}
-
-// headRecordTypes are the head types that declare the struct t: t with
-// its fields, and each field type of a package as the defined type of
-// its basic kind. ok is false when a field is of a kind the head cannot
-// declare that way (a pointer, a slice, an interface, an unexported
-// field): the record stays undeclared and a reader refuses it by name.
-func headRecordTypes(t reflect.Type) (types []irHeadType, ok bool) {
-	if t.Kind() != reflect.Struct {
-		return nil, false
-	}
-	var fields []irHeadVar
-	for i := range t.NumField() {
-		f := t.Field(i)
-		if !f.IsExported() {
-			return nil, false
+	switch u := t.(type) {
+	case *check.Slice:
+		b.headRecord(u.Elem, site)
+	case *check.Pointer:
+		b.headRecord(u.Elem, site)
+	case *check.Map:
+		b.headRecord(u.Key, site)
+		b.headRecord(u.Elem, site)
+	case *check.Tuple:
+		for _, e := range u.Types {
+			b.headRecord(e, site)
 		}
-		switch f.Type.Kind() {
-		case reflect.Bool, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-			reflect.Float32, reflect.Float64, reflect.String:
-		default:
-			return nil, false
-		}
-		if f.Type.PkgPath() != "" {
-			types = append(types, irHeadType{Name: headSpell(f.Type), Kind: "defined", Of: f.Type.Kind().String()})
-		}
-		fields = append(fields, irHeadVar{Name: f.Name, Type: headSpell(f.Type)})
-	}
-	return append(types, irHeadType{Name: headSpell(t), Kind: "struct", Fields: fields}), true
-}
-
-// hostRecordRef matches a runtime/v1 type the IR file names by its path.
-var hostRecordRef = regexp.MustCompile(regexp.QuoteMeta(runtimeImport) + `\.([A-Za-z_][A-Za-z0-9_]*)`)
-
-// headHostTypes are the head types that declare each of hostRecords the
-// IR file data names and the head does not declare yet (declared).
-func headHostTypes(data []byte, declared map[string]bool) []irHeadType {
-	var out []irHeadType
-	for _, m := range hostRecordRef.FindAllSubmatch(data, -1) {
-		t, ok := hostRecords[string(m[1])]
-		if !ok || declared[headSpell(t)] {
-			continue
-		}
-		types, ok := headRecordTypes(t)
-		if !ok {
-			continue
-		}
-		for _, ht := range types {
-			if !declared[ht.Name] {
-				declared[ht.Name] = true
-				out = append(out, ht)
+	case *check.Named:
+		if len(u.TArgs) > 0 || len(u.TParams) > 0 {
+			for _, a := range u.TArgs {
+				b.headRecord(a, site)
 			}
+			return
+		}
+		name := b.spelling(b.fc.goType(u))
+		if !strings.Contains(name, "/") {
+			return // the program's own Go text declares it
+		}
+		h := &b.l.ir.head
+		if h.records == nil {
+			h.records = map[string]irHeadType{}
+		}
+		if _, ok := h.records[name]; ok {
+			return
+		}
+		switch under := u.Underlying().(type) {
+		case *check.Struct:
+			h.records[name] = irHeadType{Name: name, Kind: "struct", Fields: []irHeadVar{}}
+			fields := []irHeadVar{}
+			for _, f := range under.Fields {
+				fields = append(fields, irHeadVar{Name: f.Name, Type: b.goType(f.Type, site)})
+			}
+			h.records[name] = irHeadType{Name: name, Kind: "struct", Fields: fields}
+		case *check.Basic:
+			h.records[name] = irHeadType{Name: name, Kind: "defined", Of: b.goType(under, site)}
 		}
 	}
-	return out
 }
 
 // irHeadExtras are what the builder records for the head while it lowers:
@@ -295,6 +246,9 @@ type irHeadExtras struct {
 	entry  *irHeadEntry
 	texts  map[string][]irHeadText
 	reads  map[string]string
+	// records are the Go package types the IR names and the Go text does
+	// not declare, by their IR spelling (headRecord).
+	records map[string]irHeadType
 }
 
 // headText records the text of the record type goType (as the Go text
@@ -443,8 +397,21 @@ func headedFiles(files []File, extras irHeadExtras) []File {
 		for _, t := range h.Types {
 			declared[t.Name] = true
 		}
-		pre, _ := json.Marshal(h)
-		h.Types = append(h.Types, headHostTypes(slices.Concat(f.Data, pre), declared)...)
+		// The Go package types the file names (its bodies and locals, the
+		// head's signatures, a record added here), each declared once.
+		names := slices.Sorted(maps.Keys(extras.records))
+		for added := true; added; {
+			added = false
+			pre, _ := json.Marshal(h)
+			text := slices.Concat(f.Data, pre)
+			for _, n := range names {
+				if !declared[n] && bytes.Contains(text, []byte(n)) {
+					declared[n] = true
+					h.Types = append(h.Types, extras.records[n])
+					added = true
+				}
+			}
+		}
 		sortHead(&h)
 		data, err := json.Marshal(h)
 		if err != nil || len(f.Data) < 2 || f.Data[len(f.Data)-1] != '}' {

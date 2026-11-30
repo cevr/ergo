@@ -1,0 +1,9 @@
+// counted is the plain function of the name: its first parameter is no
+// type of the package, so a plain call names it (types.md, Methods 3).
+func counted(times int, of string) string { if times > 0 { of } else { "" } }
+
+// Twice is a plain call of counted beside the member on parser.
+func Twice(of string) string { counted(2, of) }
+
+// Count is the member's call on a parser.
+func Count(p parser) int { p.counted() }

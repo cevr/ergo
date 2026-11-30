@@ -1,0 +1,87 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import option
+import slices
+
+// remTest is a remainder by a power of two whose only use is a branch on
+// it being zero: x % 2^k == 0 (or != 0) is x & (2^k - 1) == 0 whatever
+// x's sign, so the branch tests x's low bits (test x, mask) and the
+// remainder is never computed (Go's SSA rules do the same). src is x,
+// mask is 2^k - 1, at is the branch's op.
+type remTest { src int, mask int, at int }
+
+// remTests are f's remainders the branch that reads them tests directly,
+// by the remainder's slot: one Arith ARem by a constant power of two that
+// defines it, one JumpIf (== or != a constant zero) in the same straight
+// run that reads it, and no op between them that writes x.
+func remTests(p nativeobj.Package, f nativeobj.Func) Map[int, remTest] {
+	let consts = nativeplan.ConstSlots(f)
+	let k = f.Slots.Len()
+	let mut defs = []int{0}.Repeat(k)
+	let mut uses = []int{0}.Repeat(k)
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+		for u in nativeobj.OpUses(op) {
+			uses[u] = uses[u] + 1
+		}
+	}
+	let mut out = Map[int, remTest]{}
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Arith as x:
+			let pw = match consts.Get(x.B) {
+			case option.Some as v:
+				powerOfTwo(v.Value)
+			case option.None:
+				-1
+			}
+			let t = x.Dst
+			if x.Kind != nativeobj.ARem || pw < 1 || t == x.A || t < f.Params.Len() || defs[t] != 1 || uses[t] != 1 || nativeplan.IntWidth(p.Types[f.Slots[t]].Kind) == 0 {
+				continue
+			}
+			let mut j = i + 1
+			let mut clear = true
+			for j < f.Ops.Len() && !slices.Contains(nativeobj.OpUses(f.Ops[j]), t) {
+				let o = f.Ops[j]
+				clear = clear && !slices.Contains(nativeobj.OpDefs(o), x.A)
+				match o {
+				case nativeobj.Label, nativeobj.Jump, nativeobj.JumpIf, nativeobj.Return, nativeobj.Trap:
+					clear = false
+				case _:
+				}
+				j = j + 1
+			}
+			if !clear || j >= f.Ops.Len() {
+				continue
+			}
+			match f.Ops[j] {
+			case nativeobj.JumpIf as b:
+				let other = if b.A == t { b.B } else { b.A }
+				if (b.Cond == nativeobj.CEq || b.Cond == nativeobj.CNe) && other != t && consts.Get(other) == (option.Some[int]{Value: 0}) {
+					out = out.Put(t, remTest{src: x.A, mask: (1 << pw) - 1, at: j})
+				}
+			case _:
+			}
+		case _:
+		}
+	}
+	out
+}
+
+// emitRemTest branches to to when x.Cond holds of the remainder r tests
+// (flipped by neg): test src, mask, then je or jne.
+func emitRemTest(a mut objfmt.Amd64Asm, fr frame, r remTest, cond int, to uint32, flip uint8) {
+	let s = regOr(a, fr, r.src, 0, rax)
+	if fitsImm32(r.mask) {
+		// test r/m64, imm32: REX.W F7 /0 id
+		raw(a, []uint32{rexW(uint32(0), s), uint32(0xF7), modRR(uint32(0), s)})
+		objfmt.U32(&a.Code, uint32(r.mask))
+	} else {
+		objfmt.MovImm64(a, rcx, uint64(r.mask))
+		aluRR(a, uint32(0x85), s, rcx)
+	}
+	objfmt.Jcc(a, condCode(cond, false)^flip, to)
+}

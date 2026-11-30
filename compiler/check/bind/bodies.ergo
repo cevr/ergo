@@ -19,10 +19,19 @@ type Uses {
 	defs  dense.Side[store.PNode, uint8],
 	names dense.Side[store.PNode, dense.Opt[dense.Str]],
 	ext   dense.Side[store.PNode, store.XRef],
+	// Missing is each selector of an import that names no exported
+	// declaration of it, in the order the bodies met them (diag.Members
+	// of imports; gobinding.go unknownMember).
+	Missing []Missing,
 }
 
+// Missing is the selector At, Pkg.Name, of the file's import Import (one
+// based, the store's import order) that names no exported declaration of
+// the package it imports.
+type Missing { At dense.ID[store.PNode], Import int, Pkg string, Name string }
+
 func newUses() Uses {
-	Uses{at: dense.NewSide[store.PNode, uint32](uint32(notUse)), defs: dense.NewSide[store.PNode, uint8](uint8(0)), names: dense.NewSide[store.PNode, dense.Opt[dense.Str]](dense.NoID[dense.Str]()), ext: dense.NewSide[store.PNode, store.XRef](noXRef)}
+	Uses{at: dense.NewSide[store.PNode, uint32](uint32(notUse)), defs: dense.NewSide[store.PNode, uint8](uint8(0)), names: dense.NewSide[store.PNode, dense.Opt[dense.Str]](dense.NoID[dense.Str]()), ext: dense.NewSide[store.PNode, store.XRef](noXRef), Missing: []Missing{}}
 }
 
 // NoUses is an empty use table.
@@ -109,6 +118,7 @@ type Body {
 	defs    []def,
 	names   []localName,
 	ext     []extUse,
+	missing []Missing,
 	overlay dense.Strings,
 	texts   []string,
 }
@@ -273,7 +283,7 @@ func selector(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) 
 	if n.over || innerOf(*b, n) > 0 {
 		return
 	}
-	importSelector(b, n, sel)
+	importSelector(b, n, text(b.p, x), sel)
 }
 
 // typeQualifier is whether the Name row x, a qualifier in a type
@@ -302,20 +312,27 @@ func typedOpt(b mut binder, o dense.Opt[syntax.Node]) {
 }
 
 // importSelector records sel as a use of the declaration of the import
-// the name n reads, when its interface declares sel's text, exported.
-func importSelector(b mut binder, n nm, sel dense.ID[syntax.Node]) {
+// the name n (written pkg) reads, when its interface declares sel's text,
+// exported; else as a Missing member.
+func importSelector(b mut binder, n nm, pkg string, sel dense.ID[syntax.Node]) {
 	let imp = fileImport(*b, n.id)
 	if imp == 0 || imp > b.deps.Len() {
 		return
 	}
 	let t = text(b.p, sel)
-	if t.Len() == 0 || t[0] < 65 || t[0] > 90 {
+	if t.Len() == 0 {
+		return
+	}
+	let missed = Missing{At: pnode(*b, sel), Import: imp, Pkg: pkg, Name: t}
+	if t[0] < 65 || t[0] > 90 {
+		b.body.missing = b.body.missing.Append(missed)
 		return
 	}
 	match depDecl(b.deps, imp, t) {
 	case option.Some{Value: d}:
 		b.body.ext = b.body.ext.Append(extUse{at: pnode(*b, sel), ref: store.XRef{Import: uint32(imp), Decl: uint32(dense.Index(d))}})
 	case option.None:
+		b.body.missing = b.body.missing.Append(missed)
 	}
 }
 
@@ -479,7 +496,7 @@ func fileImport(b binder, n dense.ID[dense.Str]) int {
 // reads s, ps and files and writes only its Body.
 func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
 	let (imps, impFrom) = importsByFile(s, files.Len())
-	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0}
+	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, missing: []Missing{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0}
 	for i in from..to {
 		let t = tops[i]
 		// A file's tree is set once per file: a bound tree is a copy.
@@ -513,6 +530,9 @@ func Join(s mut store.Store, bodies []Body) Uses {
 		}
 		for e in body.ext {
 			dense.SideSet(&u.ext, e.at, e.ref)
+		}
+		for m in body.missing {
+			u.Missing = u.Missing.Append(m)
 		}
 		for e in body.names {
 			let id = if e.name.over { remap[dense.Index(e.name.id)] } else { e.name.id }
@@ -812,7 +832,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 		if typeQualifier(b, e.X) {
 			// The import, not a local: the qualifier reads outside.
 			b.body.uses = b.body.uses.Append(use32{at: pnode(*b, e.X), v: uint32(outside)})
-			importSelector(b, nameID(b, text(b.p, e.X)), e.Sel)
+			importSelector(b, nameID(b, text(b.p, e.X)), text(b.p, e.X), e.Sel)
 		} else {
 			walk(b, e.X)
 			selector(b, e.X, e.Sel)

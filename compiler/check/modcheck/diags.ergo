@@ -115,6 +115,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	let srcs = x.Srcs
 	let held = diag.Held(d.S, d.K, d.T, deps)
 	let mut ds = diag.UnknownImports(d.K.Files, miss)
+	for g in diag.ImportedMembers(d.S, d.K) {
+		ds = ds.Append(g)
+	}
 	for g in diag.OwnMarks(d.S, d.K, d.T) {
 		ds = ds.Append(g)
 	}

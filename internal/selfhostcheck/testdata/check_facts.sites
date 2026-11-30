@@ -673,32 +673,22 @@ case fact seed 96
 case fact seed 97
 case fact seed 98
 case fact seed 99
-site conv extra in examples/adventure/game: conv paths_model_tests.ergo 347:9 advSession -> explore.PathSession[advAct, explore.Observed[advObs, advOut, Never], advDriveErr] cell=false
 site conv extra in examples/atlas/cmd/atlas: conv main.ergo 71:12 os.Exit -> api.HostCapacity cell=false
 site conv extra in examples/atlas/settings: conv settings.ergo 182:3 ConfigError -> api.HostCapacity cell=false
-site conv extra in examples/backups/memory: conv paths_model_tests.ergo 205:9 bkSession -> explore.PathSession[bkAct, explore.Observed[bkObs, bkOut, Never], bkDriveErr] cell=false
 site conv extra in examples/board/cmd/board: conv main.ergo 73:11 os.Exit -> time.Clock cell=false
 site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 110:10 os.Exit -> config.Redacted[settings.Credentials] cell=false
 site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 118:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
 site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 120:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
 site conv extra in examples/bookmarks/cmd/bookmarks: conv main.ergo 122:11 os.Exit -> config.Redacted[settings.Credentials] cell=false
-site conv extra in examples/bookmarks/disk: conv paths_faulty_tests.ergo 196:9 bmSession -> explore.PathSession[bmAct, explore.Observed[bmObs, bmOut, Never], bmDriveErr] cell=false
-site conv extra in examples/catalog/catalog: conv paths_model_tests.ergo 174:9 catSession -> explore.PathSession[catAct, explore.Observed[catObs, catOut, Never], catDriveErr] cell=false
-site conv extra in examples/chat/memory: conv paths_model_concurrent_tests.ergo 196:9 chatPathSession -> explore.PathSession[chatPathAct, explore.Observed[chatPathObs, chatPathOut, Never], chatPathDriveErr] cell=false
 site conv extra in examples/fetchpool/pool: conv pool.ergo 79:2 domain.Offline -> domain.Conn cell=false
 site conv extra in examples/fleet/cmd/fleet: conv takeover.ergo 17:10 os.Exit -> exec.Running cell=false
 site conv extra in examples/fleet/cmd/fleet: conv takeover.ergo 21:10 os.Exit -> exec.Running cell=false
 site conv extra in examples/jobs/cmd/jobs: conv main.ergo 108:10 os.Exit -> net.Listener cell=false
-site conv extra in examples/lru/memory: conv paths_model_tests.ergo 209:9 lruSession -> explore.PathSession[lruPathAct, explore.Observed[lruPathObs, lruPathOut, Never], lruPathDriveErr] cell=false
 site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 59:11 os.Exit -> time.Clock cell=false
 site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 76:11 os.Exit -> host.System cell=false
 site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 80:11 os.Exit -> host.System cell=false
 site conv extra in examples/orchestrate/cmd/orchestrate: conv main.ergo 84:11 os.Exit -> host.System cell=false
-site conv extra in examples/router/memory: conv paths_model_tests.ergo 295:9 rtSession -> explore.PathSession[rtPathAct, explore.Observed[rtPathObs, rtPathOut, Never], rtPathDriveErr] cell=false
 site conv extra in examples/station-stats/weather: conv faulty_gen_laws.ergo 15:2 Unreadable -> fs.Mapped cell=false
-site conv extra in examples/timetable/timetable: conv paths_model_tests.ergo 342:9 tripSession -> explore.PathSession[tripAct, explore.Observed[tripObs, tripOut, Never], tripDriveErr] cell=false
-site conv extra in examples/weather/web: conv openmeteo.ergo 33:19 http.Remote -> http.Network cell=false
-site conv extra in examples/weather/web: conv tests.ergo 18:19 http.Local -> http.Network cell=false
 site conv extra in examples/work/cmd/work: conv main.ergo 85:11 os.Exit -> time.Clock cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 86:42 Gate -> jobs.Gate cell=false
 site conv missing in examples/admit/memory: conv paths_faulty_concurrent_tests.ergo 92:38 testing.Faulty[jobs.Gate] -> jobs.Gate cell=false

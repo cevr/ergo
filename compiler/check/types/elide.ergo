@@ -182,3 +182,29 @@ func hasInt(xs []int, x int) bool {
 	}
 	false
 }
+
+// TypeParamNames is the names of the type parameters of the type tname
+// that files declare, none when it declares no generic type of the name.
+func TypeParamNames(files []syntax.Parsed, tname string) []string {
+	for p in files {
+		if p.Failed {
+			continue
+		}
+		for d in topDecls(p) {
+			if syntax.KindOf(p.Tree, d) != syntax.KTypeDecl {
+				continue
+			}
+			let td = syntax.TypeDeclOf(p.Tree, d)
+			if nameText(p, td.Name) != tname {
+				continue
+			}
+			match dense.Unpack(td.TypeParams) {
+			case option.Some{Value: tp}:
+				return BracketNames(p, tp)
+			case option.None:
+				return []string{}
+			}
+		}
+	}
+	[]string{}
+}
