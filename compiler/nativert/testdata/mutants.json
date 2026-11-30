@@ -25,6 +25,96 @@
         "compiler/nativelower:FreeSchedulerLinksAndRuns",
         "compiler/nativelower:NativeRuntimeFreesWhatItCounts"
       ]
+    },
+    {
+      "name": "rc-alloc-wide-boundary",
+      "origin": "wf10 NATIVE-RC-WIDE",
+      "file": "compiler/nativert/ergo_rc_alloc.c",
+      "from": "    if (n <= (uint64_t)ERGO_RC_WIDE_SIZE) {\n",
+      "to": "    if (n < (uint64_t)ERGO_RC_WIDE_SIZE) {\n",
+      "rule": "A payload of exactly 2^32-1 bytes keeps the small form with a shifted capacity; only a larger one is wide (ergo_rt.h, the RC block's wide form).",
+      "killers": ["make:compiler/nativert:test-hosted"]
+    },
+    {
+      "name": "rc-alloc-big-no-overflow-check",
+      "origin": "wf10 NATIVE-RC-WIDE",
+      "file": "compiler/nativert/ergo_rc_alloc.c",
+      "from": "    if (n > (uint64_t)INT64_MAX - 2u * sizeof(ErgoRCHeader) - RC_PREFIX) {\n        return NULL;\n    }\n",
+      "to": "",
+      "rule": "A payload the address space cannot hold is NULL (the caller's out-of-memory defect), never a size that wrapped to a small block.",
+      "killers": ["make:compiler/nativert:test-hosted"]
+    },
+    {
+      "name": "rc-wide-size-reader-ignores-sentinel",
+      "origin": "wf10 NATIVE-RC-WIDE",
+      "file": "compiler/nativert/ergo_rc_alloc.c",
+      "from": "        return rc_wide_words(hdr)[1];\n",
+      "to": "        return hdr->payload_size;\n",
+      "rule": "A wide block's payload_size field holds the sentinel ERGO_RC_WIDE_SIZE; its size is the 64-bit word before the header.",
+      "killers": ["make:compiler/nativert:test-hosted"]
+    },
+    {
+      "name": "rc-reuse-slow-skips-wide",
+      "origin": "wf10 NATIVE-RC-WIDE",
+      "file": "compiler/nativert/ergo_rc_alloc.c",
+      "from": "    if (!is_static && (hdr->flags & ERGO_RC_FLAG_WIDE) != 0 && ergo_rc_count(old_ptr) == 1u &&",
+      "to": "    if (false && !is_static && (hdr->flags & ERGO_RC_FLAG_WIDE) != 0 && ergo_rc_count(old_ptr) == 1u &&",
+      "rule": "A unique wide block whose capacity word holds the new size is reused in place, never dropped for a fresh multi-GiB block.",
+      "killers": ["make:compiler/nativert:test-hosted"]
+    },
+    {
+      "name": "rc-alloc-small-threshold",
+      "origin": "wf10 NATIVE-RC-WIDE",
+      "file": "compiler/nativert/ergo_rc_alloc.c",
+      "from": "    if (payload_size > ERGO_RC_CAP_MAX_EXACT) {\n",
+      "to": "    if (payload_size > ERGO_RC_WIDE_SIZE) {\n",
+      "rule": "A payload above ERGO_RC_CAP_MAX_EXACT takes the big path's shifted capacity: the exact capacity bits cannot hold it, and capacity would read them wrong.",
+      "killers": ["make:compiler/nativert:test-hosted"]
+    },
+    {
+      "name": "rc-check-owner-never-runs",
+      "origin": "wf10 NB-5A r8",
+      "file": "compiler/nativert/ergo_rc_check.h",
+      "from": "    return o->sched == me->sched && owner->id == o->id &&\n",
+      "to": "    return false && o->sched == me->sched && owner->id == o->id &&\n",
+      "rule": "The checked build (ERGO_RC_CHECK) traps a non-shared cell touched by a second fiber while its owner runs, naming the cell.",
+      "killers": ["make:compiler/nativert:test-heap-check"]
+    },
+    {
+      "name": "rc-check-no-adoption",
+      "origin": "wf10 NB-5A r8",
+      "file": "compiler/nativert/ergo_rc_check.h",
+      "from": "owner->id == o->id &&\n           atomic_load_explicit(&owner->state, memory_order_acquire) != ERGO_FIBER_ENDED;",
+      "to": "owner->id == o->id;",
+      "rule": "After its owner ended, the fiber that touches a cell takes it (a task's result read by its joiner is a move): only a running owner's cell traps.",
+      "killers": ["make:compiler/nativert:test-host"]
+    },
+    {
+      "name": "host-env-last-wins",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "compiler/nativert/ergo_thread.c",
+      "from": "    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            return a + n + 1;\n        }\n    }\n    return NULL;\n",
+      "to": "    const char *last = NULL;\n    for (char **e = g_envp; *e != NULL; e++) {\n        const char *a = *e;\n        int64_t i = 0;\n        while (i < n && a[i] != '\\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {\n            i++;\n        }\n        if (i == n && a[i] == '=') {\n            last = a + n + 1;\n        }\n    }\n    return last;\n",
+      "rule": "A name set twice in the environment reads its first entry, as Go's syscall copyenv and Getenv.",
+      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+    },
+    {
+      "name": "host-read-dir-not-directory",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    int64_t fd = host_open(c, H_O_DIRECTORY);\n",
+      "to": "    int64_t fd = host_open(c, 0);\n",
+      "rule": "ReadDir opens with O_DIRECTORY, as Go's os.openDir: a path that is no directory fails at the open with ENOTDIR.",
+      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
+    },
+    {
+      "name": "host-confine-prefix-no-slash",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "compiler/nativert/ergo_fs.c",
+      "from": "    return p[k] == '/';\n",
+      "to": "    return true;\n",
+      "rule": "A path is in the root's folder only when the root is followed by a separator: /root-other is not in /root.",
+      "killers": ["internal/selfhostcheck:TestNativeHostPrimitivesAgreeWithGo"]
     }
   ]
 }

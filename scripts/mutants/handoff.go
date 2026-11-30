@@ -29,6 +29,10 @@ type nativeMutantVerdict struct {
 	ReachedBy  []string `json:"reachedBy,omitempty"`
 	External   []string `json:"externalKillers,omitempty"`
 	DurationMs int64    `json:"durationMs"`
+	// KillerRuns counts the killer runs on the mutant that ended killed
+	// or passed: a killed (not cached) or survived verdict with none
+	// judged nothing.
+	KillerRuns int `json:"killerRuns"`
 }
 
 type nativeMutantReport struct {
@@ -128,7 +132,9 @@ func canDelegateRow(absRoot string, j Job, m *Mutant) bool {
 	if !strings.HasSuffix(m.File, ".ergo") {
 		return false
 	}
-	if m.Regenerate != nil || len(j.Ledger.Env) > 0 {
+	// A row that hangs stays here: this runner's deadline kills it by
+	// name (hangKill); ergo test --mutants calls a timeout unjudged.
+	if m.Regenerate != nil || m.Hangs != "" || len(j.Ledger.Env) > 0 {
 		return false
 	}
 	ids := killerIDs(m)
@@ -157,7 +163,7 @@ func canDelegateRow(absRoot string, j Job, m *Mutant) bool {
 
 func isNativeErgoKiller(absRoot, id string) bool {
 	suite, name := splitID(id)
-	if suite == "" || name == "" || suite == commandSuite {
+	if suite == "" || name == "" || suite == commandSuite || suite == makeSuite {
 		return false
 	}
 	if suite == "examples" {
@@ -270,6 +276,14 @@ func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantV
 		Detail:  v.Detail,
 	}
 	known := killerIDs(m)
+	if (v.Status == "killed" && !v.Cached || v.Status == "survived" && (len(known) > 0 || len(v.ReachedBy) > 0)) && v.KillerRuns == 0 {
+		// No killer ran on it: an ergo that counts no run (one built
+		// before the count) or a verdict that rests on nothing (NB-6B-WASM
+		// r6: law rows survived after 0 runs of their law).
+		r.Status, r.Detail = Unjudged, "ergo test --mutants counted no killer run on it ("+v.Status+", killerRuns 0)"
+		r.Ran = slices.Clone(v.ReachedBy)
+		return r
+	}
 	switch v.Status {
 	case "killed":
 		killer := normalizeDelegatedKiller(v.Killer, known)
@@ -280,13 +294,9 @@ func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantV
 		r.Ran = []string{killer}
 		r.Covering = max(1, len(known))
 	case "survived", "gap":
-		switch {
-		case len(v.ReachedBy) == 0 && len(known) == 0:
+		if len(v.ReachedBy) == 0 && len(known) == 0 {
 			r.Status = Uncovered
-		case len(v.ReachedBy) == 0:
-			// Its killers ran no test: nothing judged it.
-			r.Status, r.Detail = Unjudged, noTestRan
-		default:
+		} else {
 			r.Status = Survived
 		}
 		r.Ran = slices.Clone(v.ReachedBy)
@@ -298,7 +308,10 @@ func convertNativeVerdict(absRoot, ledgerPath string, m *Mutant, v nativeMutantV
 			r.Status = Invalid
 		}
 	case "unjudged":
-		if strings.Contains(strings.ToLower(v.Detail), "timed out") {
+		// Only a killer that timed out on the mutant is hung; one that
+		// timed out on the unmutated tree is a red baseline (its detail
+		// names it), which judges nothing.
+		if strings.HasPrefix(v.Detail, "killer timed out") {
 			r.Status = Hung
 		} else {
 			r.Status = Unjudged
