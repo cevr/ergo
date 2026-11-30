@@ -129,8 +129,8 @@
       "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
       "file": "models/fleet/pool.ergo",
       "decl": "poolNext",
-      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin {",
-      "to": "\t\tif r.St != Up || active(w) <= PoolMin {",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || active(w) <= PoolMin || active(w) <= desired(w) {",
       "rule": "Only an idle runner is sealed: a runner started and sealed before it served or idled is stopped at once (law PoolDesign.NoThrash). Judging is owed (backend crunch).",
       "killers": ["models/fleet:law:PoolDesign.NoThrash"],
       "gap": "not-run-crunch"
@@ -139,9 +139,9 @@
       "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
       "file": "models/fleet/pool.ergo",
       "decl": "poolNext",
-      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin {",
-      "to": "\t\tif r.St != Up || !r.Idle || active(w) < PoolMin {",
-      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (law PoolDesign.PoolKeepsMin). Judging is owed (backend crunch).",
+      "from": "\t\tif r.St != Up || !r.Idle || active(w) <= PoolMin || active(w) <= desired(w) {",
+      "to": "\t\tif r.St != Up || !r.Idle || active(w) < PoolMin || active(w) < desired(w) {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (desired is never under Min, so the fault moves both bounds; law PoolDesign.PoolKeepsMin). Judging is owed (backend crunch).",
       "killers": ["models/fleet:law:PoolDesign.PoolKeepsMin"],
       "gap": "not-run-crunch"
     },

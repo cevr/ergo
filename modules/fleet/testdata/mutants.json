@@ -247,16 +247,16 @@
       "from": "\t\t\tif Idle(p, l, now) {",
       "to": "\t\t\tif true {",
       "rule": "A runner is sealed only past the idle bound: sealing a busy one, or one just started, thrashes (laws DecideStopsOnlySealed, StoppedOwnsNothing's NoThrash; examples/fleet case pool seals n2 before its requests). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing", "examples/fleet:case:pool"],
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing", "examples:fleet"],
       "gap": "not-run-crunch"
     },
     {
       "name": "fleet-pool-seal-under-min", "origin": "wf10 FLEET-POOL",
       "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
       "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
-      "to": "\tif active >= p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
-      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (laws DecideKeepsMin, PoolKeepsMin; examples/fleet case pool stops n1). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:DecideKeepsMin"]}, "killers": ["modules/fleet/pool:law:DecideKeepsMin", "modules/fleet/pool:law:PoolKeepsMin", "examples/fleet:case:pool"],
+      "to": "\tif active >= p.Min && active >= Want(p, rs, now) && rs.Len() > 0 {",
+      "rule": "A seal leaves Min active runners: sealing the last one takes the pool under Min by its own decision (Want is never under Min, so the fault moves both bounds; laws DecideKeepsMin, PoolKeepsMin; examples/fleet case pool stops n1). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideKeepsMin"]}, "killers": ["modules/fleet/pool:law:DecideKeepsMin", "modules/fleet/pool:law:PoolKeepsMin", "examples:fleet"],
       "gap": "not-run-crunch"
     },
     {
@@ -292,7 +292,7 @@
       "from": "Inc: SealedInc, Epoch: held.Epoch}",
       "to": "Inc: SealedInc, Epoch: held.Epoch + 1}",
       "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten, its epoch check; examples/fleet case pool: n1 claims c4 at epoch 2). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples/fleet:case:pool"],
+      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples:fleet"],
       "gap": "not-run-crunch"
     },
     {
@@ -310,7 +310,7 @@
       "from": "\tif active > p.Min && active > Want(p, rs, now) && rs.Len() > 0 {",
       "to": "\tif active > p.Min && rs.Len() > 0 {",
       "rule": "PoolDesign's NoFlap in code: sealing an idle runner while the busy cells still want it starts another after its stop (law NoFlap; examples/fleet case pool started n4 after n3 in 2 of 30 runs at load 38). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:NoFlap"]}, "killers": ["modules/fleet/pool:law:NoFlap", "examples/fleet:case:pool"],
+      "anchor": {"tests": ["modules/fleet/pool:law:NoFlap"]}, "killers": ["modules/fleet/pool:law:NoFlap", "examples:fleet"],
       "gap": "not-run-crunch"
     }
   ]
