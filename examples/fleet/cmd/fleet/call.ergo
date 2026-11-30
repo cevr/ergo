@@ -291,13 +291,23 @@ func remoteCallOver(dir string, wire Wire, link remote.Link) fails os.Exit needs
 	let (b2, _) = try startCallNode(dir, "b2", "0", wire)
 	let again = at.Balance() catch {
 	case remote.PeerUnreachable as e:
-		return fail("b2 did not answer: peer unreachable: " + e.Reason)
+		return notAnswered(b2, "peer unreachable: "+e.Reason)
 	case remote.OutcomeUnknown as e:
-		return fail("b2 did not answer: outcome unknown: " + e.Reason)
+		return notAnswered(b2, "outcome unknown: "+e.Reason)
 	}
 	io.Console.Println("balance: answered \(again), b's deposits died with its memory")
 	let _ = said(deposit("remote", at, 7))
 	let _ = b2.Stop()
+}
+
+// notAnswered is the failure of a call b2 did not answer, with b2's
+// status once stopped: a signal's (128 and more) if it still ran, so the
+// call missed a live owner; its own exit otherwise (3: its lease expired
+// and it fenced itself; 1: it failed).
+func notAnswered(b2 own exec.Running, why string) os.Exit {
+	let status = b2.Stop()
+	let state = if status >= 128 { "b2 still ran (stopped: status \(status))" } else { "b2 had ended, status \(status)" }
+	fail("b2 did not answer: " + why + "; " + state)
 }
 
 // callCost is fleet callcost STORE N [LINK], the cost control of a remote
