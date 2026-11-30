@@ -39,7 +39,10 @@ func TestCheckWorkGrowsWithImports(t *testing.T) {
 	}
 	// A std path always resolves through Std (importSpec), so the check
 	// gets a fresh Std. The test is not parallel: no other test of the
-	// package runs while it holds the swap.
+	// package runs while it holds the swap. The prelude is checked first,
+	// through the process's Std, so the count is the same whether or not
+	// a test before this one checked it.
+	prelude()
 	imp := newStdImporter()
 	saved := Std
 	Std = imp
@@ -48,7 +51,9 @@ func TestCheckWorkGrowsWithImports(t *testing.T) {
 	if _, diags := Check("main", []*syntax.File{f}, nil); len(diags) > 0 {
 		t.Fatalf("the budget program does not check: %v", diags)
 	}
-	closure := stdClosure(t, "time")
+	// The prelude's bootstrap packages are the process's (preludeImp), so
+	// a check counts the rest of the closure.
+	closure := slices.DeleteFunc(stdClosure(t, "time"), isBootstrapStd)
 	files := int64(0)
 	for _, p := range closure {
 		srcs, _ := stdlib.Package(p)
