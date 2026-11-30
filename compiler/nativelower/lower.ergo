@@ -6,6 +6,7 @@ import compiler/objfmt/debug
 import compiler/ssaopt
 import option
 import slices
+import strings
 
 let rax = objfmt.X64Rax
 let rcx = objfmt.X64Rcx
@@ -35,6 +36,11 @@ type frame {
 	sretOff int,
 	// alloc is the register of each slot word compiler/ssaopt chose, or ssaopt.Mem.
 	alloc ssaopt.Alloc,
+	// clob says the op being lowered clobbers: a split slot is in its
+	// frame words there (regAt).
+	clob bool,
+	// clobs are the clobbering ops (ssaopt.Request.Clobber).
+	clobs []bool,
 	// imm are the slots one Const defines and nothing else writes: they
 	// hold no register and no frame word, and every read is the constant
 	// (an immediate operand, or a move of it into the reader's register).
@@ -104,16 +110,23 @@ type wordCopy { dst int, dw int, src int, sw int }
 func copyMany(a mut objfmt.Amd64Asm, fr frame, ws []wordCopy) {
 	let mut moves = []ssaopt.Move{}
 	for c in ws {
-		if ssaopt.RegOf(fr.alloc, c.dst, c.dw) == ssaopt.Mem {
+		if regAt(fr, c.dst, c.dw) == ssaopt.Mem {
 			storeWord(a, fr, c.dst, c.dw, regOr(a, fr, c.src, c.sw, rax))
 		} else if inReg(fr, c.src, c.sw) {
-			moves = moves.Append(ssaopt.Move{Dst: ssaopt.RegOf(fr.alloc, c.dst, c.dw), Src: ssaopt.RegOf(fr.alloc, c.src, c.sw)})
+			moves = moves.Append(ssaopt.Move{Dst: regAt(fr, c.dst, c.dw), Src: regAt(fr, c.src, c.sw)})
 		}
 	}
 	emitMoves(a, moves, []uint8{rax})
 	for c in ws {
-		if ssaopt.RegOf(fr.alloc, c.dst, c.dw) != ssaopt.Mem && !inReg(fr, c.src, c.sw) {
-			loadWord(a, fr, c.src, c.sw, ssaopt.RegOf(fr.alloc, c.dst, c.dw))
+		if regAt(fr, c.dst, c.dw) != ssaopt.Mem && !inReg(fr, c.src, c.sw) {
+			loadWord(a, fr, c.src, c.sw, regAt(fr, c.dst, c.dw))
+		}
+	}
+	// A split slot's register words go to its frame words too.
+	for c in ws {
+		let d = regAt(fr, c.dst, c.dw)
+		if d != ssaopt.Mem {
+			storeWord(a, fr, c.dst, c.dw, d)
 		}
 	}
 }
@@ -121,16 +134,17 @@ func copyMany(a mut objfmt.Amd64Asm, fr frame, ws []wordCopy) {
 // inReg says word w of slot s is held in a register (not a frame word, a
 // constant or an address).
 func inReg(fr frame, s int, w int) bool {
-	ssaopt.RegOf(fr.alloc, s, w) != ssaopt.Mem && immOf(fr, s) == option.None && fr.addr.Get(s) == option.None
+	regAt(fr, s, w) != ssaopt.Mem && immOf(fr, s) == option.None && fr.addr.Get(s) == option.None
 }
 
 // moveWord copies word sw of slot src to word dw of slot dst: straight
 // into dst's register when it has one, else from src's register (or
 // through rax) to dst's frame word.
 func moveWord(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int) {
-	let d = ssaopt.RegOf(fr.alloc, dst, dw)
+	let d = regAt(fr, dst, dw)
 	if d != ssaopt.Mem {
 		loadWord(a, fr, src, sw, d)
+		storeWord(a, fr, dst, dw, d)
 	} else {
 		storeWord(a, fr, dst, dw, regOr(a, fr, src, sw, rax))
 	}
@@ -169,7 +183,7 @@ func imm32Of(fr frame, s int) (bool, int) {
 // regOr is the register word w of slot s is in: its own register, else
 // scratch after loading the word (or its constant) there.
 func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
-	let reg = ssaopt.RegOf(fr.alloc, s, w)
+	let reg = regAt(fr, s, w)
 	if reg != ssaopt.Mem {
 		return reg
 	}
@@ -181,7 +195,7 @@ func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
 // its own register, else scratch, which storeWord then writes to the
 // frame word.
 func dstOr(fr frame, s int, w int, scratch uint8) uint8 {
-	let reg = ssaopt.RegOf(fr.alloc, s, w)
+	let reg = regAt(fr, s, w)
 	if reg != ssaopt.Mem { reg } else { scratch }
 }
 
@@ -288,7 +302,8 @@ func rcOpSlots(ops []nativeplan.RCOp) []int {
 // result word, with no reference-count call at it: its result may take
 // the register of an operand that dies there.
 func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i int, op nativeobj.Op) bool {
-	if !quietAt(plan, i) {
+	// The reference-count calls after the last op clobber at its out point.
+	if !quietAt(plan, i) || (i == f.Ops.Len()-1 && rcAt(plan.Before, i+1).Len() > 0) {
 		return false
 	}
 	match op {
@@ -431,11 +446,12 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 			keep = keep.Put(s, 0)
 		}
 	}
-	let alloc = ssaopt.Allocate(try allocRequest(p, f, plan, words, places, pool, keep))
+	let req = try allocRequest(p, f, plan, words, places, pool, keep)
+	let alloc = ssaopt.Allocate(req)
 	let saved = ssaopt.UsedSaved(alloc, savedRegs)
 	let mut c = 8 * saved.Len()
 	for s, w in words {
-		if ssaopt.InMemory(alloc, s, w) && keep.Get(s) == option.None {
+		if ssaopt.HasHome(alloc, s, w) && keep.Get(s) == option.None {
 			c = c + 8*w
 			off = off.Append(c)
 		} else {
@@ -447,7 +463,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -516,7 +532,7 @@ func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 		return
 	case option.None:
 	}
-	let reg = ssaopt.RegOf(fr.alloc, slot, w)
+	let reg = regAt(fr, slot, w)
 	if reg == ssaopt.Mem {
 		objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
 	} else if reg != r {
@@ -525,11 +541,38 @@ func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 }
 
 func storeWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
-	let reg = ssaopt.RegOf(fr.alloc, slot, w)
+	let reg = regAt(fr, slot, w)
 	if reg == ssaopt.Mem {
 		objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
-	} else if reg != r {
+		return
+	}
+	if reg != r {
 		objfmt.MovRR(a, reg, r)
+	}
+	if ssaopt.IsSplit(fr.alloc, slot) {
+		objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+	}
+}
+
+// regAt is the register of word w of slot s at the op being lowered, or
+// Mem: a split slot is in its frame words at a clobbering op (fr.clob).
+func regAt(fr frame, s int, w int) uint8 {
+	if fr.clob && ssaopt.IsSplit(fr.alloc, s) {
+		return ssaopt.Mem
+	}
+	ssaopt.RegOf(fr.alloc, s, w)
+}
+
+// reloadAfter loads the split slots live out of clobbering op i back into
+// their registers (ssaopt.Alloc.Reload).
+func reloadAfter(a mut objfmt.Amd64Asm, fr frame, i int) {
+	if i >= fr.alloc.Reload.Len() {
+		return
+	}
+	for s in fr.alloc.Reload[i] {
+		for w in 0..fr.words[s] {
+			objfmt.LoadMem(a, ssaopt.RegOf(fr.alloc, s, w), objfmt.X64Rbp, -fr.off[s]+8*w)
+		}
 	}
 }
 
@@ -667,8 +710,8 @@ func aluOpcode(ext int) uint32 {
 // commutative kind applies A instead, and sub goes through rax.
 func emitArithInPlace(a mut objfmt.Amd64Asm, fr frame, x nativeobj.Arith, k int, ext int) {
 	let d = dstOr(fr, x.Dst, 0, rax)
-	let ra = ssaopt.RegOf(fr.alloc, x.A, 0)
-	let rb0 = ssaopt.RegOf(fr.alloc, x.B, 0)
+	let ra = regAt(fr, x.A, 0)
+	let rb0 = regAt(fr, x.B, 0)
 	let (isImm, v) = imm32Of(fr, x.B)
 	if isImm {
 		if x.Kind == nativeobj.AMul {
@@ -764,6 +807,20 @@ func labelOf(c fnCtx, id int) uint32 fails nativeplan.NotLowered {
 	}
 }
 
+// sameInBothABIs says the C ABI passes f's arguments and results as the
+// internal convention does, so C code may call it through its address.
+func sameInBothABIs(p nativeobj.Package, f nativeobj.Func) bool fails nativeplan.NotLowered {
+	let sret = try returnsInMemory(p, f.Results, true)
+	if sret != try returnsInMemory(p, f.Results, false) {
+		return false
+	}
+	let first = if sret { 1 } else { 0 }
+	let types = f.Slots[0:f.Params.Len()]
+	let (ip, _) = try argPlaces(p, types, first, true)
+	let (cp, _) = try argPlaces(p, types, first, false)
+	ip == cp
+}
+
 func targetIndex(p nativeobj.Package, name string) int {
 	for i, f in p.Funcs {
 		if nativeobj.SymName(p, f.Name) == name {
@@ -852,7 +909,7 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 			if rw >= retRegs.Len() || (!internal && rw >= 2) {
 				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
 			}
-			let r = ssaopt.RegOf(c.fr.alloc, d, w)
+			let r = regAt(c.fr, d, w)
 			if r == ssaopt.Mem {
 				storeWord(a, c.fr, d, w, retRegs[rw])
 			} else {
@@ -1013,6 +1070,10 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			storeWord(a, c.fr, x.Dst, 0, d)
 		} else if dk == sk {
 			copyWords(a, c.fr, x.Dst, 0, x.Src, 0, c.fr.words[x.Dst])
+		} else if sk == nativeobj.KString && dk == nativeobj.KUintptr {
+			// A string's bytes' address (a constant's is its NUL-ended
+			// rodata literal): a scope span's const char *.
+			moveWord(a, c.fr, x.Dst, 0, x.Src, 0)
 		} else {
 			return nativeplan.Refuse("lower", "Convert "+nativeplan.KindName(sk)+" to "+nativeplan.KindName(dk), "conversion not lowered")
 		}
@@ -1161,7 +1222,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				if rw >= retRegs.Len() {
 					return nativeplan.Refuse("lower", "Return results", "more result words than result registers")
 				}
-				let r = ssaopt.RegOf(c.fr.alloc, s, w)
+				let r = regAt(c.fr, s, w)
 				if r != ssaopt.Mem && immOf(c.fr, s) == option.None {
 					moves = moves.Append(ssaopt.Move{Dst: retRegs[rw], Src: r})
 				}
@@ -1172,7 +1233,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		rw = 0
 		for s in x.Vals {
 			for w in 0..c.fr.words[s] {
-				if ssaopt.RegOf(c.fr.alloc, s, w) == ssaopt.Mem || immOf(c.fr, s) != option.None {
+				if regAt(c.fr, s, w) == ssaopt.Mem || immOf(c.fr, s) != option.None {
 					loadWord(a, c.fr, s, w, retRegs[rw])
 				}
 				rw = rw + 1
@@ -1196,6 +1257,16 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		moveWord(a, c.fr, x.Dst, 0, x.Src, 0)
 	case nativeobj.UnionData as x:
 		copyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])
+	case nativeobj.FuncAddr as x:
+		// The runtime calls the function by the C ABI: it must be one the
+		// internal convention passes the same way (compiler/nativeabi).
+		let ti = targetIndex(c.p, x.Target)
+		if ti >= 0 && !(try sameInBothABIs(c.p, c.p.Funcs[ti])) {
+			return nativeplan.Refuse("lower", "FuncAddr", "address of \(x.Target), whose arguments or results the C ABI passes otherwise")
+		}
+		let d = dstOr(c.fr, x.Dst, 0, rax)
+		objfmt.LeaRipSym(a, d, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
+		storeWord(a, c.fr, x.Dst, 0, d)
 	case nativeobj.Trap as x:
 		writeConst(a, o, 2, "panic: "+x.Why+"\n")
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, TrapExitSym))
@@ -1459,7 +1530,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		paramTypes = paramTypes.Append(f.Slots[k])
 	}
 	let (places, _) = try argPlaces(p, paramTypes, if try returnsInMemory(p, f.Results, true) { 1 } else { 0 }, true)
-	let fr = try frameOf(p, f, plan, places, pool)
+	let mut fr = try frameOf(p, f, plan, places, pool)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
 	for op in f.Ops {
@@ -1539,6 +1610,8 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			wasCol = pl.Col
 			wasFile = pl.File
 		}
+		fr.clob = i < fr.clobs.Len() && fr.clobs[i]
+		c.fr.clob = fr.clob
 		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
 		let pc = uint32(a.Code.Size())
 		match op {
@@ -1572,7 +1645,11 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			try emitOp(&a, o, &c, op)
 		}
 		try emitRC(&a, o, p, f, fr, rcAt(plan.After, i))
+		if fr.clob {
+			reloadAfter(&a, fr, i)
+		}
 	}
+	fr.clob = true
 	try emitRC(&a, o, p, f, fr, rcAt(plan.Before, f.Ops.Len()))
 	leave(&a, fr)
 	for st in stubs {
@@ -1665,7 +1742,7 @@ func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativep
 }
 
 func lowerWithObsIn(p0 nativeobj.Package, pool []uint8) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Dispatched(p0)))
+	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
@@ -1748,7 +1825,7 @@ func executableOfIn(p nativeobj.Package, all []nativeobj.Package, pool []uint8) 
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
-		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None)
+		try emitFailEntry(&a, &o, all, mainSym, 0, NoExit(), p, option.None, false)
 	} else {
 		objfmt.Prologue(&a, uint32(0))
 		objfmt.CallSym(&a, mainSym)
@@ -1794,9 +1871,24 @@ func LinkProgram(progs [][]byte, rt [][]byte) []byte fails nativeplan.NotLowered
 	}
 	let l = objfmt.LinkExecutable(objfmt.LinkELF64, objs, objfmt.DevStartSym) catch {
 	case objfmt.NotLinked as n:
+		for sym in schedulerSyms() {
+			if n.Op == "symbol" && strings.HasSuffix(n.Reason, "undefined symbol "+sym) {
+				return nativeplan.Refuse("link", "scheduler", "the program runs on the scheduler (it calls \(sym)), and compiler/nativert has no freestanding scheduler the in-process link can take yet (NB-5A)")
+			}
+		}
 		return nativeplan.Refuse("link", n.Op, n.Reason)
 	}
 	l.Image
+}
+
+// schedulerSyms are the symbols of a program that runs on the scheduler:
+// the scope ABI's (nativeabi.ScopeCalls) and the scheduler's entry.
+func schedulerSyms() []string {
+	let mut out = []string{SchedRunSym}
+	for sc in nativeabi.ScopeCalls() {
+		out = out.Append(sc.Symbol)
+	}
+	out
 }
 
 // BuildProgram checks and lowers every package of a program and writes

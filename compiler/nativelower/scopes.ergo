@@ -1,0 +1,135 @@
+import compiler/ir
+import compiler/native
+import compiler/nativert
+import option
+import strings
+
+// isScopeForm says key (PATH.NAME of a "pcall") is one of nativert's
+// scope forms, which the front lowers onto the scope ABI: never an extern.
+func isScopeForm(key string) bool {
+	for f in nativert.ScopeForms() {
+		if f.Key == key {
+			return true
+		}
+	}
+	false
+}
+
+// callsScopeForm says a body of file calls a scope form: the program then
+// runs on the scheduler, and its task poll is ergo_check.
+func callsScopeForm(file ir.File) bool {
+	for f in file.Funcs {
+		let b = f.Body
+		for at in 0..b.Kind.Len() {
+			if ir.KindOf(b.Kind[at]).Name == "pcall" && isScopeForm(file.Strs[int(b.A[at])]+"."+file.Strs[int(b.Extra[int(b.B[at])+2])]) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// scopeForms are the unit's forms (native.Form) when file calls one: the
+// table's, and the head's task poll as "check" (the poll's receiver, the
+// task's type without its pointer, then the poll's name); none otherwise.
+func scopeForms(file ir.File, head ir.Head) []native.Form {
+	if !callsScopeForm(file) {
+		return []native.Form{}
+	}
+	let mut out = []native.Form{}
+	for f in nativert.ScopeForms() {
+		out = out.Append(native.Form{Key: f.Key, Kind: f.Form})
+	}
+	match head.Task {
+	case option.Some[ir.HeadTask] as t:
+		if strings.HasPrefix(t.Value.Type, "*") {
+			out = out.Append(native.Form{Key: t.Value.Type[1:t.Value.Type.Len()] + "." + t.Value.Poll, Kind: "check"})
+		}
+	case option.None:
+	}
+	out
+}
+
+// scopeDecls are the records and aliases of the forms' types that file
+// spells (nativert.ScopeTypes): a record of its words, an opaque record
+// (each instance of a generic one), an alias; and the task's type as its
+// package's path spells it, an alias of the head's spelling (IMPORT.NAME).
+func scopeDecls(file ir.File, head ir.Head) ([]native.RecordDecl, []native.AliasDecl) {
+	let mut recs = []native.RecordDecl{}
+	let mut aliases = []native.AliasDecl{}
+	if !callsScopeForm(file) {
+		return (recs, aliases)
+	}
+	for t in nativert.ScopeTypes() {
+		if t.Of != "" {
+			aliases = aliases.Append(native.AliasDecl{Name: t.Name, Of: t.Of})
+		} else if t.Generic {
+			for inst in instancesOf(file.Strs, t.Name) {
+				recs = recs.Append(native.RecordDecl{Name: inst, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
+			}
+		} else {
+			let mut fields = []native.FieldDecl{}
+			for w in 0..t.Words {
+				fields = fields.Append(native.FieldDecl{Name: "w\(w)", Type: "uint64", Exported: false})
+			}
+			recs = recs.Append(native.RecordDecl{Name: t.Name, PkgPath: "", Exported: false, Fields: fields})
+		}
+	}
+	match head.Task {
+	case option.Some[ir.HeadTask] as t:
+		let elem = if strings.HasPrefix(t.Value.Type, "*") { t.Value.Type[1:t.Value.Type.Len()] } else { t.Value.Type }
+		let dot = strings.Index(elem, ".")
+		if dot > 0 {
+			for imp in head.Imports {
+				if imp.Name == elem[0:dot] {
+					aliases = aliases.Append(native.AliasDecl{Name: imp.Path + elem[dot:elem.Len()], Of: elem})
+				}
+			}
+		}
+	case option.None:
+	}
+	(recs, aliases)
+}
+
+// instancesOf are the instances NAME[...] of the generic type name that
+// the strings spell, each once.
+func instancesOf(strs []string, name string) []string {
+	let mut out = []string{}
+	let open = name + "["
+	for s in strs {
+		let mut from = 0
+		for {
+			let i = strings.Index(s[from:s.Len()], open)
+			if i < 0 {
+				break
+			}
+			let start = from + i
+			let mut depth = 0
+			let mut end = -1
+			for j in start+open.Len()-1..s.Len() {
+				if s[j] == '[' {
+					depth = depth + 1
+				} else if s[j] == ']' {
+					depth = depth - 1
+					if depth == 0 {
+						end = j + 1
+						break
+					}
+				}
+			}
+			if end < 0 {
+				break
+			}
+			let inst = s[start:end]
+			let mut seen = false
+			for o in out {
+				seen = seen || o == inst
+			}
+			if !seen {
+				out = out.Append(inst)
+			}
+			from = end
+		}
+	}
+	out
+}

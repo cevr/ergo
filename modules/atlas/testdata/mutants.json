@@ -3568,8 +3568,7 @@
       "to": "acc = acc + \"\\(p.Len()):\\(p)\\(text.Len()):\"",
       "rule": "A tree's head names its files' bytes: two trees that differ in a file's text have two heads.",
       "killers": [
-        "modules/atlas/unitrun:law:ATreeHeadSaysWhatTheFilesHold",
-        "examples:atlas"
+        "modules/atlas/unitrun:law:ATreeHeadSaysWhatTheFilesHold"
       ]
     },
     {
@@ -3593,8 +3592,7 @@
       "to": "if false && IsOwnerHeader(q.Header) && env.Actor != OwnerRole() {",
       "rule": "A question only the owner answers refuses any other actor's answer.",
       "killers": [
-        "modules/atlas/unitrun:law:AnOwnerQuestionWaitsForTheOwner",
-        "examples:atlas"
+        "modules/atlas/unitrun:law:AnOwnerQuestionWaitsForTheOwner"
       ]
     },
     {
@@ -3642,8 +3640,7 @@
       "to": "\t\tcase turn.RequestQuestion, turn.RequestApproval, turn.RequestAuth:",
       "rule": "A boot keeps an open question open, so its answer still lands after a restart or a cutover.",
       "killers": [
-        "modules/atlas/reconcile:law:ABootKeepsAQuestionOpen",
-        "examples:atlas"
+        "modules/atlas/reconcile:law:ABootKeepsAQuestionOpen"
       ]
     },
     {
@@ -3655,8 +3652,7 @@
       "to": "\t\tif s.State == \"landed!\" {",
       "rule": "plan-from skips a unit whose round is on main.",
       "killers": [
-        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
-        "examples:atlas"
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
       ]
     },
     {
@@ -3668,8 +3664,7 @@
       "to": "\t\t} else if s.State == \"rest!\" {",
       "rule": "plan-from skips a unit at rest (handed back).",
       "killers": [
-        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
-        "examples:atlas"
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
       ]
     },
     {
@@ -3717,8 +3712,7 @@
       "to": "let why = unitrun.BriefRefusal(BriefOf(p, u, 1, \"\", unitrun.SpendBound{Input: 0, Output: 0}))",
       "rule": "A plan of live units under a spend bound reads back as a plan atlas runs.",
       "killers": [
-        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone",
-        "examples:atlas"
+        "modules/atlas/planfrom:law:APlanFromTheRunSkipsWhatIsDone"
       ]
     },
     {

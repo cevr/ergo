@@ -56,10 +56,26 @@ type Request {
 }
 
 // Alloc is where each slot word of a function lives: Regs[First[s]+w] is
-// word w of slot s, a register of the Pool or Saved, or Mem.
+// word w of slot s, a register of the Pool or Saved, or Mem. A split slot
+// (Split[s]) has its frame words too: it is in its register at every op
+// but the clobbering ones, where it is in its frame words; every write of
+// it goes to both, and Reload[i] are the split slots to load back into
+// their registers right after op i (a clobbering op they live out of).
 type Alloc {
-	Regs  []uint8,
-	First []int,
+	Regs   []uint8,
+	First  []int,
+	Split  []bool,
+	Reload [][]int,
+}
+
+// IsSplit says slot s of a is split (see Alloc).
+func IsSplit(a Alloc, s int) bool {
+	s >= 0 && s < a.Split.Len() && a.Split[s]
+}
+
+// HasHome says slot s of a has frame words: it is in memory, or split.
+func HasHome(a Alloc, s int, words int) bool {
+	InMemory(a, s, words) || IsSplit(a, s)
 }
 
 // RegOf is the register of word w of slot s, or Mem.
@@ -300,19 +316,27 @@ func reach(edges [][]int, from int, n int) []bool {
 // weights are each slot's spill cost: its reads and writes, each counted
 // 8^d for an op d loops deep (d at most 3), the estimate of how often
 // memory would be touched in its place.
-func weights(f nativeobj.Func, k int) []int {
-	let depth = loopDepth(f)
+func weights(f nativeobj.Func, k int, costs []int) []int {
 	let mut w = []int{0}.Repeat(k)
 	for i, op in f.Ops {
-		let d = if depth[i] > 3 { 3 } else { depth[i] }
-		let c = if d == 0 { 1 } else if d == 1 { 8 } else if d == 2 { 64 } else { 512 }
 		for s in nativeobj.OpUses(op).Concat(nativeobj.OpDefs(op)) {
 			if s >= 0 && s < k {
-				w[s] = w[s] + c
+				w[s] = w[s] + costs[i]
 			}
 		}
 	}
 	w
+}
+
+// opCosts are how often each op is estimated to run: 8^d for an op d
+// loops deep, d at most 3.
+func opCosts(f nativeobj.Func) []int {
+	let mut out = []int{}
+	for d0 in loopDepth(f) {
+		let d = if d0 > 3 { 3 } else { d0 }
+		out = out.Append(if d == 0 { 1 } else if d == 1 { 8 } else if d == 2 { 64 } else { 512 })
+	}
+	out
 }
 
 // before says slot a is placed before b: a heavier weight, or the same
@@ -351,13 +375,17 @@ func Allocate(r Request) Alloc {
 	let first = FirstWords(r.Words)
 	let total = if k == 0 { 0 } else { first[k-1] + r.Words[k-1] }
 	let mut regs = []uint8{Mem}.Repeat(total)
+	let mut split = []bool{false}.Repeat(k)
+	let mut reload = [][]int{[]int{}}.Repeat(n)
 	let all = r.Pool.Concat(r.Saved)
 	if all.Len() == 0 || k == 0 || n == 0 {
-		return Alloc{Regs: regs, First: first}
+		return Alloc{Regs: regs, First: first, Split: split, Reload: reload}
 	}
 	let ww = (k + 63) / 64
 	let pl = slotPoints(r, occupancy(r, k, ww), ww)
-	let weight = weights(f, k)
+	let costs = opCosts(f)
+	let weight = weights(f, k, costs)
+	let clob = clobberedPoints(r, pl.pw)
 	let mut held = []uint64{uint64(0)}.Repeat(all.Len() * pl.pw)
 	let mut opened = []bool{false}.Repeat(all.Len())
 	let mut todo = []int{}
@@ -373,14 +401,11 @@ func Allocate(r Request) Alloc {
 			let lw = first[s] + w
 			let like = if lw < r.Like.Len() && r.Like[lw] >= 0 { slices.Index(all, regs[r.Like[lw]]) } else { -1 }
 			let mut pick = -1
-			for pass in 0..3 {
-				for i in 0..all.Len() {
-					let c = if pass == 0 { h } else if pass == 1 { like } else { i }
-					let saved = c >= r.Pool.Len()
-					let ok = c >= 0 && slices.Index(got, c) < 0 && !overlaps(held, c, pl, s) && (saved || !pl.crosses[s]) && (!saved || opened[c] || weight[s] >= worthSaving)
-					if pick < 0 && ok {
-						pick = c
-					}
+			for i in -2..all.Len() {
+				let c = if i == -2 { h } else if i == -1 { like } else { i }
+				let saved = c >= r.Pool.Len()
+				if pick < 0 && c >= 0 && slices.Index(got, c) < 0 && !overlaps(held, c, pl, s) && (saved || !pl.crosses[s]) && (!saved || opened[c] || weight[s] >= worthSaving) {
+					pick = c
 				}
 			}
 			if pick >= 0 {
@@ -395,9 +420,113 @@ func Allocate(r Request) Alloc {
 					held[c*pl.pw+j] = held[c*pl.pw+j] | pl.pts[s*pl.pw+j]
 				}
 			}
+		} else if pl.crosses[s] {
+			// Split: a pool register at every point but the clobbered ones,
+			// when the reads it saves (those at ops that do not clobber)
+			// outweigh the reloads it costs (writes still go to memory).
+			let at = reloadsOf(r, pl, s)
+			let mut cost = 0
+			for i in at {
+				cost = cost + costs[i]
+			}
+			let mut gain = 0
+			for i, op in f.Ops {
+				if !(i < r.Clobber.Len() && r.Clobber[i]) && slices.Contains(nativeobj.OpUses(op), s) {
+					gain = gain + costs[i]
+				}
+			}
+			if gain > cost && splittable(r, pl, s) {
+				let mut pts = pl.pts[s*pl.pw : (s+1)*pl.pw].Clone()
+				for j in 0..pl.pw {
+					pts[j] = pts[j] &^ clob[j]
+				}
+				let mut sgot = []int{}
+				for w in 0..r.Words[s] {
+					let lw = first[s] + w
+					let like = if lw < r.Like.Len() && r.Like[lw] >= 0 { slices.Index(r.Pool, regs[r.Like[lw]]) } else { -1 }
+					let mut pick = -1
+					if like >= 0 && slices.Index(sgot, like) < 0 && !overlapsRow(held, like, pts) {
+						pick = like
+					}
+					for c in 0..r.Pool.Len() {
+						if pick < 0 && slices.Index(sgot, c) < 0 && !overlapsRow(held, c, pts) {
+							pick = c
+						}
+					}
+					if pick >= 0 {
+						sgot = sgot.Append(pick)
+					}
+				}
+				if sgot.Len() == r.Words[s] {
+					split[s] = true
+					for i in at {
+						reload[i] = reload[i].Append(s)
+					}
+					for w, c in sgot {
+						regs[first[s]+w] = all[c]
+						for j in 0..pl.pw {
+							held[c*pl.pw+j] = held[c*pl.pw+j] | pts[j]
+						}
+					}
+				}
+			}
 		}
 	}
-	Alloc{Regs: regs, First: first}
+	Alloc{Regs: regs, First: first, Split: split, Reload: reload}
+}
+
+// overlapsRow says register row reg is held at a point of pts.
+func overlapsRow(held []uint64, reg int, pts []uint64) bool {
+	let pw = pts.Len()
+	for j in 0..pw {
+		if held[reg*pw+j]&pts[j] != uint64(0) {
+			return true
+		}
+	}
+	false
+}
+
+// clobberedPoints are the points of the clobbering ops, both of each (a
+// row of pw words): where a split slot is in memory.
+func clobberedPoints(r Request, pw int) []uint64 {
+	let mut row = []uint64{uint64(0)}.Repeat(pw)
+	for i in 0..r.F.Ops.Len() {
+		if i < r.Clobber.Len() && r.Clobber[i] {
+			setBit(&row, 0, 2*i)
+			setBit(&row, 0, 2*i+1)
+		}
+	}
+	row
+}
+
+// reloadsOf are the clobbering ops slot s is occupied at the out point
+// of: after each, a split s is loaded back into its registers.
+func reloadsOf(r Request, pl placed, s int) []int {
+	let mut out = []int{}
+	for i in 0..r.F.Ops.Len() {
+		if i < r.Clobber.Len() && r.Clobber[i] && hasBit(pl.pts, s*pl.pw, 2*i+1) {
+			out = out.Append(i)
+		}
+	}
+	out
+}
+
+// splittable says slot s may be split: it is no parameter and not
+// written at entry (the prologue puts those in one place), and no
+// clobbering op it lives out of branches or returns, so a reload right
+// after each such op reaches every path on.
+func splittable(r Request, pl placed, s int) bool {
+	if s < r.F.Params.Len() || (s < r.Entry.Len() && r.Entry[s]) {
+		return false
+	}
+	for i in reloadsOf(r, pl, s) {
+		match r.F.Ops[i] {
+		case nativeobj.Jump, nativeobj.JumpIf, nativeobj.Return, nativeobj.Trap:
+			return false
+		case _:
+		}
+	}
+	true
 }
 
 // sortSlots is xs in before's order (a merge sort).
@@ -511,7 +640,10 @@ func drawnRequest(codes []int) Request {
 // parameters and the entry slots) and at its out point (the slots live
 // out of it and its results), the slots hold pairwise different
 // registers of r.Pool or r.Saved, and at a clobbering op only r.Saved
-// ones; a fixed slot, or one wider than three words, is in memory.
+// ones; a fixed slot, or one wider than three words, is in memory. A
+// split slot is no parameter nor entry slot, holds no register at a
+// clobbering op, and is reloaded right after each one it lives out of,
+// whose only successor is the next op.
 func respects(r Request, a Alloc) bool {
 	let f = r.F
 	let k = f.Slots.Len()
@@ -529,7 +661,13 @@ func respects(r Request, a Alloc) bool {
 				} else {
 					after[i][s] || isDef
 				}
-				if at {
+				// A split slot is in its frame words at a clobbering op, and
+				// is loaded back right after one it lives out of.
+				if IsSplit(a, s) && r.Clobber[i] {
+					if pt == 1 && after[i][s] && (!slices.Contains(a.Reload[i], s) || nativeobj.Succs(f, labelOps(f), i) != []int{i + 1}) {
+						return false
+					}
+				} else if at {
 					for w in 0..r.Words[s] {
 						let reg = RegOf(a, s, w)
 						if reg != Mem {
@@ -546,6 +684,9 @@ func respects(r Request, a Alloc) bool {
 	}
 	for s in 0..k {
 		if (r.Fixed[s] || r.Words[s] > 3) && !InMemory(a, s, r.Words[s]) {
+			return false
+		}
+		if IsSplit(a, s) && (s < f.Params.Len() || r.Entry[s]) {
 			return false
 		}
 	}
@@ -606,7 +747,10 @@ law LoopValuesKeepRegisters(m0 int) {
 // SavedRegistersHoldAcrossCalls: a loop whose body calls reads its bound
 // and its counter across the call on every turn: with callee-saved
 // registers both hold one (and the call's result, read once, may not
-// take a caller-saved one), and with none they stay in memory.
+// take a caller-saved one); with none the counter, read by two ops a
+// turn besides the call, is split (a caller-saved register, in memory at
+// the call and loaded back after it) and the bound, read once a turn,
+// stays in memory.
 law SavedRegistersHoldAcrossCalls(m0 int) {
 	let bound = (m0%5+5)%5 + 2
 	let k = 0
@@ -634,7 +778,7 @@ law SavedRegistersHoldAcrossCalls(m0 int) {
 	let a = Allocate(r)
 	let none = Allocate(Request{..r, Saved: []uint8{}})
 
-	respects(r, a) && respects(Request{..r, Saved: []uint8{}}, none) && slices.Index(lawSaved, RegOf(a, k, 0)) >= 0 && slices.Index(lawSaved, RegOf(a, i, 0)) >= 0 && RegOf(none, k, 0) == Mem && RegOf(none, i, 0) == Mem && slices.Index(lawPool, RegOf(a, got, 0)) < 0
+	respects(r, a) && respects(Request{..r, Saved: []uint8{}}, none) && slices.Index(lawSaved, RegOf(a, k, 0)) >= 0 && slices.Index(lawSaved, RegOf(a, i, 0)) >= 0 && RegOf(none, k, 0) == Mem && !IsSplit(none, k) && IsSplit(none, i) && slices.Index(lawPool, RegOf(none, i, 0)) >= 0 && slices.Contains(none.Reload[7], i) && slices.Index(lawPool, RegOf(a, got, 0)) < 0
 }
 
 // SpillsWhatThePoolCannotHold: m constants all live until a chain of adds

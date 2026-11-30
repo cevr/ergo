@@ -109,8 +109,12 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		}
 	}
 	records = records.Concat(instanceRecords(head, file))
+	let (scopeRecs, scopeAliases) = scopeDecls(file, head)
+	records = records.Concat(scopeRecs)
+	aliases = aliases.Concat(scopeAliases)
+	let forms = scopeForms(file, head)
 	let imports = externImports(if reach { try externsUsed(file, src.Rows) } else { externsKnown(file, src.Rows) })
-	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases}
+	let u = native.Unit{Path: src.Path, Name: base(src.Path), File: if file.Files.Len() > 0 { file.Files[0] } else { "main.ergo" }, IR: file, Sigs: sigs, Records: records, Unions: []native.UnionDecl{}, Interfaces: ifaces, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imports, Aliases: aliases, Forms: forms}
 	if !reach {
 		return (u, head)
 	}
@@ -126,7 +130,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 // function, its name then its ops' names. The counted guards read it.
 func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
-	let p = Coalesced(Inlined(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))))
+	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows))))))
 	let mut out = []string{}
 	for f in p.Funcs {
 		let mut b = strings.NewBuilder()
@@ -476,7 +480,7 @@ func externRefusal(file ir.File, rows []nativert.Row) string {
 // lowerEach is, for each function of the unit sub, the refusal of the
 // lowering of its ops ("" when they lower), when the package lowers.
 func lowerEach(sub native.Unit, rows []nativert.Row) []string fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows)))))
+	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows))))))
 	try Escaped(p)
 	let mut out = slices.Repeat[string]([]string{""}, sub.IR.Funcs.Len())
 	let lends = nativeplan.LendsOf(p)

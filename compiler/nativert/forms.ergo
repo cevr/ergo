@@ -1,0 +1,84 @@
+import compiler/nativeabi
+
+// The frame-scope forms: the runtime/v1 functions and methods of the Go
+// route's scopes and tasks (runtime/v1 task.go) that the native route
+// lowers onto the scope ABI (compiler/nativeabi scope.ergo, scope.h)
+// instead of linking them as externs. The table is data keyed by the Go
+// route's paths, as Externs is: the lowering compares no package path or
+// type name of its own.
+
+// ScopeV1 is the Go route's runtime package that holds the forms.
+let ScopeV1 = "ergo.local/prototype/runtime/v1"
+
+// ScopeForm is one form: Key is a function PATH.NAME, or a method
+// PATH.TYPE.NAME of the type's receiver (a generic type by its name
+// without its arguments); Form is what the lowering makes of it:
+//
+//   - "open", "openPlain": NewScope and NewOwnerScope, ergo_scope_open on
+//     the frame's ErgoScope;
+//   - "end": the deferred Scope.End, ergo_scope_end on every path out;
+//   - "onExit": OnExit, ergo_scope_on_exit with the block as its action;
+//   - "go": GoWith, ergo_task_go with the block as the task's body;
+//   - "wait": Task.Wait, ergo_task_wait;
+//   - "owner", "owning", "hand": Scope.Owner, Owning and Hand, the
+//     owner entry of a task, which ergo_task_go registers and
+//     ergo_task_wait removes: no code of their own;
+//   - "release": ReleaseTask, a task owner's release, in the block
+//     Owning registers: ergo_scope_end stops and drains the task itself,
+//     so the block is never lowered.
+type ScopeForm { Key string, Form string }
+
+// ScopeForms are the forms the native route lowers.
+func ScopeForms() []ScopeForm {
+	[]ScopeForm{
+		ScopeForm{Key: ScopeV1 + ".NewScope", Form: "open"},
+		ScopeForm{Key: ScopeV1 + ".NewOwnerScope", Form: "openPlain"},
+		ScopeForm{Key: ScopeV1 + ".Scope.End", Form: "end"},
+		ScopeForm{Key: ScopeV1 + ".OnExit", Form: "onExit"},
+		ScopeForm{Key: ScopeV1 + ".GoWith", Form: "go"},
+		ScopeForm{Key: ScopeV1 + ".Task.Wait", Form: "wait"},
+		ScopeForm{Key: ScopeV1 + ".Scope.Owner", Form: "owner"},
+		ScopeForm{Key: ScopeV1 + ".Owning", Form: "owning"},
+		ScopeForm{Key: ScopeV1 + ".Hand", Form: "hand"},
+		ScopeForm{Key: ScopeV1 + ".ReleaseTask", Form: "release"},
+	}
+}
+
+// ScopeType is a runtime/v1 type the forms take or give, as the native
+// route lays it out: a record of Words words (the frame's ErgoScope, 64
+// bytes), opaque (Words 0: only pointers to it are held), each instance
+// of a generic type by its name (Generic), or an alias of the type Of.
+type ScopeType { Name string, Words int, Generic bool, Of string }
+
+// ScopeTypes are the forms' types.
+func ScopeTypes() []ScopeType {
+	[]ScopeType{
+		ScopeType{Name: ScopeV1 + ".Scope", Words: 8, Generic: false, Of: ""},
+		ScopeType{Name: ScopeV1 + ".Owned", Words: 0, Generic: false, Of: ""},
+		ScopeType{Name: ScopeV1 + ".Task", Words: 0, Generic: true, Of: ""},
+		ScopeType{Name: ScopeV1 + ".Site", Words: 0, Generic: false, Of: "string"},
+	}
+}
+
+// ScopeTypesLayTheABIsScope: the frame's Scope is as wide as the ABI's
+// ErgoScope (nativeabi.ScopeSize), and no form or type is named twice.
+law ScopeTypesLayTheABIsScope(k int) {
+	let types = ScopeTypes()
+	let forms = ScopeForms()
+	let t = types[((k%types.Len())+types.Len())%types.Len()]
+	let mut named = 0
+	for u in types {
+		if u.Name == t.Name {
+			named = named + 1
+		}
+	}
+	let fm = forms[((k%forms.Len())+forms.Len())%forms.Len()]
+	let mut keyed = 0
+	for g in forms {
+		if g.Key == fm.Key {
+			keyed = keyed + 1
+		}
+	}
+	let wide = t.Name != ScopeV1+".Scope" || uint32(t.Words*8) == nativeabi.ScopeSize
+	wide && named == 1 && keyed == 1
+}

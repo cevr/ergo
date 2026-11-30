@@ -58,7 +58,15 @@ type Unit {
 	Inits      []string,
 	Imports    []ImportUnit,
 	Aliases    []AliasDecl,
+	Forms      []Form,
 }
+
+// Form is a call the unit lowers onto the scope ABI instead of calling
+// it: Key is the callee as a "pcall" names it (PATH.NAME) or a method of
+// a receiver's type (TYPE.NAME, a generic type without its arguments),
+// and Kind the form (nativert.ScopeForm's, and "check", the head's task
+// poll of a program that runs on the scheduler: ergo_check).
+type Form { Key string, Kind string }
 
 // AliasDecl is a type alias the unit's IR spells: Name is the type Of
 // (the IR head's alias types).
@@ -484,6 +492,11 @@ type fstate {
 	hoisted        []nativeobj.Func,
 	loopTop        []int,
 	loopEnd        []int,
+	forms          Map[string, string],
+	scope          int,
+	scopeEnds      bool,
+	raiseLbl       int,
+	boundary       bool,
 }
 
 func refuse(st mut fstate, why string) nativeobj.Refused {
@@ -823,12 +836,22 @@ func invokeCalleeWithDsts(st mut fstate, name string, ci calleeInfo, argNodes []
 		return nativeobj.Malformed{Why: "\(st.fname): call of \(name) passes \(argNodes.Len()) of \(ci.params.Len()) arguments"}
 	}
 	let mut args = slices.WithCapacity[int](argNodes.Len())
-	for k, a in argNodes {
-		let argSlot = try value(st, a)
+	for a in argNodes {
+		args = args.Append(try value(st, a))
+	}
+	try invokeSlotsWithDsts(st, name, ci, args, dstSlots, wantResult, at)
+}
+
+// invokeSlotsWithDsts calls ci with the argument slots args, its results
+// as invokeCalleeWithDsts gives them.
+func invokeSlotsWithDsts(st mut fstate, name string, ci calleeInfo, args []int, dstSlots []int, wantResult bool, at pos) int fails nativeobj.Refused | nativeobj.Malformed {
+	if args.Len() != ci.params.Len() {
+		return nativeobj.Malformed{Why: "\(st.fname): call of \(name) passes \(args.Len()) of \(ci.params.Len()) arguments"}
+	}
+	for k, argSlot in args {
 		if (*st).slots[argSlot] != ci.params[k] {
 			return refuse(st, "call of \(name) argument \(k) type mismatch")
 		}
-		args = args.Append(argSlot)
 	}
 	recordForeign(st, ci)
 	if ci.results.Len() == 0 {
@@ -888,6 +911,10 @@ func pcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	let impPath = try text(st, try word(st, id, 0))
 	let name = try text(st, try word(st, id, 3))
 	let key = impPath + "." + name
+	let form = formOf(st, key)
+	if form != "" {
+		return try scopePcall(st, form, id, dstSlots)
+	}
 	let ci = match (*st).callees.Get(key) {
 	case option.Some as c:
 		c.Value
@@ -903,7 +930,28 @@ func pcallExpr(st mut fstate, id uint32, wantResult bool) int fails nativeobj.Re
 }
 
 func vcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool) int fails nativeobj.Refused | nativeobj.Malformed {
-	let fnSlot = try value(st, try word(st, id, 0))
+	let fnNode = try word(st, id, 0)
+	let mut fnSlot = -1
+	if kindName(st, fnNode) == "func" {
+		// A literal called where it is written: a call of the hoisted
+		// function itself, its captures passed after its arguments, with
+		// no closure value (and no environment to allocate).
+		let h = try hoistLitAs(st, fnNode, true, false)
+		let hft = (*st).tp.defs[h.funcT]
+		let mut params = hft.Params
+		let mut args = []int{}
+		for a in try list(st, try word(st, id, 1)) {
+			args = args.Append(try value(st, a))
+		}
+		for c in h.captures {
+			params = params.Append((*st).outerSlotTypes[c])
+			args = args.Append(try local(st, uint32(c)))
+		}
+		let ci = calleeInfo{target: h.target, shortName: "", impIdx: -1, params: params, results: hft.Results}
+		return try invokeSlotsWithDsts(st, h.target, ci, args, dstSlots, wantResult, posOf(st, id))
+	} else {
+		fnSlot = try value(st, fnNode)
+	}
 	let argNodes = try list(st, try word(st, id, 1))
 	let ft = (*st).tp.defs[(*st).slots[fnSlot]]
 	if ft.Kind != nativeobj.KFunc {
@@ -984,6 +1032,10 @@ func mcallExprWithDsts(st mut fstate, id uint32, dstSlots []int, wantResult bool
 	let recvSlot = try value(st, recvNode)
 	let rt = (*st).slots[recvSlot]
 	let td = (*st).tp.defs[rt]
+	let mform = methodForm(st, rt, mname)
+	if mform != "" {
+		return try scopeMcall(st, mform, recvSlot, restNodes, dstSlots, at)
+	}
 	if td.Kind == nativeobj.KUnion {
 		if !strings.HasPrefix(mname, "as") || restNodes.Len() != 0 || dstSlots.Len() > 1 {
 			return refuse(st, "method .\(mname) of a flat union")
@@ -1437,6 +1489,45 @@ func internEnvStruct(tp mut typePool, fields []nativeobj.FieldDef) int {
 }
 
 func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
+	try closureOf(st, try hoistLit(st, id, false), posOf(st, id))
+}
+
+// closureOf is the closure value of the hoisted literal h: its target and
+// an environment of its captures (none: no environment).
+func closureOf(st mut fstate, h litHoist, at pos) int fails nativeobj.Malformed {
+	let d = temp(st, h.funcT)
+	if h.captures.Len() == 0 {
+		emit(st, nativeobj.MakeClosure{Dst: d, Target: h.target, Env: -1}, at)
+		return d
+	}
+	let envSlot = temp(st, h.envPtrT)
+	emit(st, nativeobj.Alloc{Dst: envSlot}, at)
+	for ci, capOrig in h.captures {
+		let valSlot = try local(st, uint32(capOrig))
+		emit(st, nativeobj.FieldSet{Ptr: envSlot, Field: 1 + ci, Val: valSlot}, at)
+	}
+	emit(st, nativeobj.MakeClosure{Dst: d, Target: h.target, Env: envSlot}, at)
+	d
+}
+
+// litHoist is a hoisted function literal: its symbol, the outer locals
+// it captures (in order), its environment's pointer type (-1 without
+// captures) and the literal's function type.
+type litHoist { target string, captures []int, envPtrT int, funcT int }
+
+// hoistLit hoists the function literal id as a function of the package.
+// A closure reads its captures from its environment (ClosureEnv); an
+// action (the block of a scope form, called by the runtime) takes them
+// as parameters after its own and returns a scope status (nativeabi
+// ScopeOK, ScopeRaised): its raise exit returns ScopeRaised.
+func hoistLit(st mut fstate, id uint32, action bool) litHoist fails nativeobj.Refused | nativeobj.Malformed {
+	hoistLitAs(st, id, action, action)
+}
+
+// hoistLitAs hoists the literal id as hoistLit does; capsAsParams takes
+// the captures as parameters after the literal's own (an action, or a
+// literal called where it is written), else from a closure environment.
+func hoistLitAs(st mut fstate, id uint32, capsAsParams bool, action bool) litHoist fails nativeobj.Refused | nativeobj.Malformed {
 	let at = posOf(st, id)
 	let ts = try text(st, try word(st, id, 0))
 	let funcT = try resolveType(&st.tp, ts)
@@ -1495,13 +1586,33 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 		hoisted:        (*st).hoisted,
 		loopTop:        []int{},
 		loopEnd:        []int{},
+		forms:          (*st).forms,
+		scope:          -1,
+		scopeEnds:      false,
+		raiseLbl:       -1,
+		boundary:       action,
 	}
 	for k, pt in ftd.Params {
 		cSt.slots = cSt.slots.Append(pt)
 		cSt.localRemap[paramOrigs[k]] = k
 	}
+	let mut litParams = ftd.Params
+	let mut litResults = ftd.Results
 	let mut envPtrT = -1
-	if captures.Len() > 0 {
+	if capsAsParams {
+		for capOrig in captures {
+			if capOrig < 0 || capOrig >= (*st).outerSlotTypes.Len() {
+				return nativeobj.Malformed{Why: "\(st.fname): captured local \(capOrig) out of range"}
+			}
+			let ct = (*st).outerSlotTypes[capOrig]
+			cSt.localRemap[capOrig] = cSt.slots.Len()
+			cSt.slots = cSt.slots.Append(ct)
+			litParams = litParams.Append(ct)
+		}
+		if action {
+			litResults = []int{try resolveType(&cSt.tp, "int")}
+		}
+	} else if captures.Len() > 0 {
 		let uptrT = try resolveType(&cSt.tp, "uintptr")
 		let mut eFields = []nativeobj.FieldDef{nativeobj.FieldDef{Name: "Fn", Type: uptrT, Exported: false}}
 		for ci, capOrig in captures {
@@ -1549,10 +1660,11 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 			emit(&cSt, nativeobj.Jump{To: stay}, at)
 		}
 	}
+	try finishScopes(&cSt, at)
 	cSt.hoisted[hoistPos] = nativeobj.Func{
 		Name:    fnName,
-		Params:  ftd.Params,
-		Results: ftd.Results,
+		Params:  litParams,
+		Results: litResults,
 		Slots:   cSt.slots,
 		Ops:     cSt.ops,
 		Lines:   cSt.lines,
@@ -1564,19 +1676,7 @@ func funcExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.
 	st.tp = cSt.tp
 	st.foreign = cSt.foreign
 	st.hoisted = cSt.hoisted
-	let d = temp(st, funcT)
-	if captures.Len() == 0 {
-		emit(st, nativeobj.MakeClosure{Dst: d, Target: targetSym, Env: -1}, at)
-		return d
-	}
-	let envSlot = temp(st, envPtrT)
-	emit(st, nativeobj.Alloc{Dst: envSlot}, at)
-	for ci, capOrig in captures {
-		let valSlot = try local(st, uint32(capOrig))
-		emit(st, nativeobj.FieldSet{Ptr: envSlot, Field: 1 + ci, Val: valSlot}, at)
-	}
-	emit(st, nativeobj.MakeClosure{Dst: d, Target: targetSym, Env: envSlot}, at)
-	d
+	litHoist{target: targetSym, captures: captures, envPtrT: envPtrT, funcT: funcT}
 }
 
 func indexExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Malformed {
@@ -2127,6 +2227,14 @@ func resultCount(st mut fstate, x uint32, xk string) int fails nativeobj.Refused
 			-1
 		}
 	}
+	if xk == "vcall" {
+		let fnNode = try word(st, x, 0)
+		if kindName(st, fnNode) != "func" {
+			return -1
+		}
+		let ft = try resolveType(&st.tp, try text(st, try word(st, fnNode, 0)))
+		return (*st).tp.defs[ft].Results.Len()
+	}
 	if xk == "pcall" {
 		let key = try text(st, try word(st, x, 0)) + "." + try text(st, try word(st, x, 3))
 		return match (*st).callees.Get(key) {
@@ -2222,6 +2330,9 @@ func block(st mut fstate, q uint32) fails nativeobj.Refused | nativeobj.Malforme
 func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Malformed {
 	let k = kindName(st, id)
 	let at = posOf(st, id)
+	if try scopeStatement(st, id, k) {
+		return
+	}
 	match k {
 	case "def":
 		let dst = try local(st, try word(st, id, 0))
@@ -2694,6 +2805,11 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 		hoisted:        *hoisted,
 		loopTop:        []int{},
 		loopEnd:        []int{},
+		forms:          formsOf(u),
+		scope:          -1,
+		scopeEnds:      false,
+		raiseLbl:       -1,
+		boundary:       false,
 	}
 	if name == "init" {
 		return refuse(&st, "init function")
@@ -2752,6 +2868,7 @@ func function(u Unit, tp mut typePool, callees Map[string, calleeInfo], globals 
 			emit(&st, nativeobj.Jump{To: stay}, last)
 		}
 	}
+	try finishScopes(&st, last)
 	*tp = st.tp
 	*foreign = st.foreign
 	*hoisted = st.hoisted
@@ -3106,7 +3223,7 @@ func sampleUnit(k int) Unit fails ir.Malformed {
 		Sig{Params: []string{"int"}, Results: []string{}},
 		Sig{Params: []string{"int", "int"}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
+	Unit{Path: "ergo.local/native/calc", Name: "calc", File: "calc.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}, Forms: []Form{}}
 }
 
 func stop1Unit(k int) Unit fails ir.Malformed {
@@ -3214,6 +3331,7 @@ func stop1Unit(k int) Unit fails ir.Malformed {
 			},
 		},
 		Aliases: []AliasDecl{},
+		Forms:   []Form{},
 	}
 }
 
@@ -3286,7 +3404,7 @@ func initDeclUnit() Unit fails ir.Malformed {
 	let _ = ir.FileOf(&b, "bad.ergo")
 	try ir.Begin(&b, "init", samplePos(1), samplePos(2))
 	try ir.End(&b, 0)
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}, Forms: []Form{}}
 }
 
 func unitCallAsValueUnit() Unit fails ir.Malformed {
@@ -3302,7 +3420,7 @@ func unitCallAsValueUnit() Unit fails ir.Malformed {
 		Sig{Params: []string{}, Results: []string{}},
 		Sig{Params: []string{}, Results: []string{"int"}},
 	}
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: sigs, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}, Forms: []Form{}}
 }
 
 func foreignCallUnit() Unit fails ir.Malformed {
@@ -3312,7 +3430,7 @@ func foreignCallUnit() Unit fails ir.Malformed {
 	let callOther = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePos(2), []uint32{ir.Text(&b, ""), ir.Text(&b, "Unknown"), ir.List(&b, []uint32{})})
 	let ret = try ir.Row(&b, ir.KindCode(ir.TStmt, "ret"), samplePos(2), []uint32{callOther})
 	try ir.End(&b, ir.List(&b, []uint32{ret}))
-	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}}
+	Unit{Path: "ergo.local/native/bad", Name: "bad", File: "bad.ergo", IR: try ir.Finish(b), Sigs: []Sig{Sig{Params: []string{}, Results: []string{"int"}}}, Records: []RecordDecl{}, Unions: []UnionDecl{}, Interfaces: []IfaceDecl{}, Globals: []GlobalDecl{}, Inits: []string{}, Imports: []ImportUnit{}, Aliases: []AliasDecl{}, Forms: []Form{}}
 }
 
 // HandoffRoundTrips proves checked integer units lower to valid nativeobj packages and decode via EIR v1.
@@ -3638,6 +3756,7 @@ func execUnit(k int) Unit fails ir.Malformed {
 			},
 		},
 		Aliases: []AliasDecl{},
+		Forms:   []Form{},
 	}
 }
 
