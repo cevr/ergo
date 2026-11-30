@@ -852,5 +852,5 @@ func formatDecimal(u uint64, neg bool) string {
 		i = i - 1
 		a[i&31] = '-'
 	}
-	utf8.String(a[i&31:32])
+	utf8.String(a[i&31 : 32])
 }

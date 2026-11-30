@@ -112,7 +112,6 @@ row	internal/selfhostcheck	lower-shapes2-ordinary-imported-failure-refused	from	
 row	internal/selfhostcheck	lower-shapes2-user-runtime-failure-refused	from	48a5de9c43
 row	internal/selfhostcheck	lower-stop-sourced-leaf-call	from	9072ef3820
 row	internal/selfhostcheck	lower-union-native-type-uses-wrong-declaration	from	dd287284d5
-row	internal/selfhostcheck	pool-case-silently-dropped	from	be49c57b1b
 row	internal/selfhostcheck	sh-format-include-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-format-own-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-implements-dropped	from	ab573b5623

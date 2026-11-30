@@ -31,7 +31,7 @@ func Times(d duration, n int) duration {
 	let p = x * m
 	// The quotient check misses only the smallest duration by -1, whose
 	// product wraps to itself; the sign check catches it.
-	if p / m == x && (p < 0) == ((x < 0) != (m < 0)) {
+	if p/m == x && (p < 0) == ((x < 0) != (m < 0)) {
 		duration(p)
 	} else if (x < 0) != (m < 0) {
 		duration(minDuration)

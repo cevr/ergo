@@ -94,8 +94,9 @@ func TestFormatParseRoundTrip(t *testing.T) {
 }
 
 // formattedRoots are the folders whose .ergo files the repository keeps
-// formatted (`ergo fmt --check` of the gate and of compiler/'s lane).
-var formattedRoots = []string{"compiler", "examples"}
+// formatted (`ergo fmt --check` of the gate and of compiler/'s lane): every
+// tree of Ergo source the repository ships.
+var formattedRoots = []string{"compiler", "examples", filepath.Join("internal", "sketch", "std"), "modules"}
 
 // TestFormatIsTheCorpusFixpoint: every file of the corpus that parses
 // round-trips (as in TestFormatParseRoundTrip), and a file under
