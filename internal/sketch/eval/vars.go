@@ -25,6 +25,10 @@ type varTable struct {
 	// (snapshot): binding a bound local again then makes a new slot, so
 	// the literal keeps the binding it saw.
 	held bool
+	// calls counts the calls of a function literal running over the
+	// table: a call made while one runs (another task's) binds its
+	// parameters and locals in a snapshot of its own (callClosure).
+	calls int
 }
 
 const inlineVars = 4
@@ -99,12 +103,18 @@ func (t *varTable) getAt(v *check.Var, hint *int32) (*slot, bool) {
 
 // bindAt is bind from a compiled form, with getAt's hint.
 func (t *varTable) bindAt(v *check.Var, val Value, hint *int32) {
-	if i := int(*hint); t.keyAt(i) == v {
-		*t.at(i) = slot{v: val}
-		return
+	i := int(*hint)
+	if t.keyAt(i) != v {
+		i = t.find(v)
 	}
-	if i := t.find(v); i >= 0 {
-		*t.at(i) = slot{v: val} // as bind: the old binding has ended
+	if i >= 0 {
+		// As bind: the old binding has ended; a held slot stays the
+		// holder's.
+		if t.held {
+			t.put(i, &slot{v: val})
+		} else {
+			*t.at(i) = slot{v: val}
+		}
 		*hint = int32(i)
 		return
 	}

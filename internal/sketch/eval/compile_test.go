@@ -29,8 +29,8 @@ import (
 // do not depend on Go's map order.
 //
 // It is TESTSPEED FT4's agreement property. Mutants only it kills
-// (testdata/mutants.json): ft-step-not-counted-in-fast-path and the
-// oracle-o34-* rows that name it.
+// (testdata/mutants.json): ft-step-not-counted-in-fast-path,
+// eval-bindat-overwrites-held-slot and the oracle-o34-* rows that name it.
 func TestPreparedEvalAgrees(t *testing.T) {
 	n := 160
 	if testing.Short() {
