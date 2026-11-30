@@ -227,7 +227,16 @@ func lastIndexAny(s string, chars string) int {
 	-1
 }
 
-func count(s string, sub string) int {
+// count is Go's Count through count substring, a runtime primitive
+// (ergo_std_count_substring; Go's assembly, a vector compare and a
+// population count, on the Go route). wordCount is its Ergo reference,
+// which WordSearchAgreesWithGo holds it (and the primitive) to.
+func count(s string, sub string) int { strings.Count(s, sub) }
+
+// wordCount is the number of non-overlapping sub in s: the runes plus one
+// for an empty sub, a word-at-a-time count for one byte, else Index
+// repeated past each match.
+func wordCount(s string, sub string) int {
 	if sub.Len() == 0 {
 		return utf8.RuneCount(s) + 1
 	}
@@ -515,7 +524,7 @@ func toValidUTF8(s string, replacement string) string {
 // pieces are the texts a law joins into its inputs, so a search finds a
 // match, a split a separator and a trim a run: invalid bytes, U+FFFD, a
 // two-, three- and four-byte rune and the white space runes.
-let pieces = []string{"", "a", "ab", "\xFF", "\xEF\xBF\xBD", "é", "€", "😀", " ", "\t\n", "\u0085", "\u00A0", "\u3000", "\xE2\x82", "aa", "ba"}
+let pieces = []string{"", "a", "ab", "\xFF", "\xEF\xBF\xBD", "é", "€", "😀", " ", "\t\n", "\r\v", "\u0085", "\u00A0", "\u3000", "\xE2\x82", "aa", "ba"}
 
 // mix is a text of the drawn pieces, s between them.
 func mix(s string, ks []int) string {
@@ -856,7 +865,8 @@ func wordText(ks []int, c byte) string {
 
 // WordSearchAgreesWithGo: the SWAR searches equal Go's on texts where a
 // match, its false neighbours and the word edges meet: indexByteFrom from
-// a drawn start, countByte, a one-byte Split, a two-byte Index.
+// a drawn start, countByte, wordCount of one, two and no bytes, a
+// one-byte Split, a two-byte Index.
 law WordSearchAgreesWithGo(ks []int, c byte, f int) {
 	let t = wordText(ks, c)
 	let from = ((f % (t.Len() + 1)) + t.Len() + 1) % (t.Len() + 1)
@@ -865,7 +875,7 @@ law WordSearchAgreesWithGo(ks []int, c byte, f int) {
 	let pair = if t.Len() < 2 { one + one } else { t.Slice(m, m+2) }
 	let goFrom = strings.IndexByte(t.Slice(from, t.Len()), c)
 	let goAt = if goFrom < 0 { -1 } else { goFrom + from }
-	assert "\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(parts(split(t, one))) \(index(t, pair)) \(wordIndex(t, pair)) \(wordIndex(t, one))" == "\(goAt) \(strings.Count(t, one)) \(parts(strings.Split(t, one))) \(strings.Index(t, pair)) \(strings.Index(t, pair)) \(strings.Index(t, one))"
+	assert "\(indexByteFrom(t, c, from)) \(countByte(t, c)) \(wordCount(t, one)) \(wordCount(t, pair)) \(wordCount(t, "")) \(count(t, pair)) \(parts(split(t, one))) \(index(t, pair)) \(wordIndex(t, pair)) \(wordIndex(t, one))" == "\(goAt) \(strings.Count(t, one)) \(strings.Count(t, one)) \(strings.Count(t, pair)) \(strings.Count(t, "")) \(strings.Count(t, pair)) \(parts(strings.Split(t, one))) \(strings.Index(t, pair)) \(strings.Index(t, pair)) \(strings.Index(t, one))"
 	true
 }
 

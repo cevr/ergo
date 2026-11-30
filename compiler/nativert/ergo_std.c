@@ -48,6 +48,7 @@ int64_t ergo_std_leading_zeros64(uint64_t x);
 ErgoU64Pair ergo_std_mul64(uint64_t x, uint64_t y);
 ErgoU64Pair ergo_std_div64(uint64_t hi, uint64_t lo, uint64_t y);
 int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
+int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
 
 /* Defects: Go's report, exit 2. */
 
@@ -603,4 +604,77 @@ int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub,
         i = at + 1;
     }
     return -1;
+}
+
+/* Count substring: Go's strings.Count, the number of non-overlapping sub
+   in s; an empty sub counts the runes of s plus one, a rune being what
+   Go's UTF-8 decoder takes in one step (an invalid byte is one). One
+   byte is counted a word at a time with the exact zero-byte mask (no
+   borrow between bytes) and a population count; a longer sub is find
+   substring repeated past each match. */
+
+static int64_t std_rune_len(const uint8_t *s, int64_t n) {
+    uint8_t c = s[0];
+    if (c < 0xC2u || c > 0xF4u || n < 2) {
+        return 1;
+    }
+    uint8_t lo = 0x80u, hi = 0xBFu;
+    if (c == 0xE0u) {
+        lo = 0xA0u;
+    } else if (c == 0xEDu) {
+        hi = 0x9Fu;
+    } else if (c == 0xF0u) {
+        lo = 0x90u;
+    } else if (c == 0xF4u) {
+        hi = 0x8Fu;
+    }
+    if (s[1] < lo || s[1] > hi) {
+        return 1;
+    }
+    if (c < 0xE0u) {
+        return 2;
+    }
+    if (n < 3 || s[2] < 0x80u || s[2] > 0xBFu) {
+        return 1;
+    }
+    if (c < 0xF0u) {
+        return 3;
+    }
+    if (n < 4 || s[3] < 0x80u || s[3] > 0xBFu) {
+        return 1;
+    }
+    return 4;
+}
+
+int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m) {
+    if (m == 0) {
+        int64_t k = 0;
+        for (int64_t i = 0; i < n; i += std_rune_len(s + i, n - i)) {
+            k++;
+        }
+        return k + 1;
+    }
+    if (m == 1) {
+        const uint64_t lsb = 0x0101010101010101ull, low = 0x7F7F7F7F7F7F7F7Full;
+        uint64_t pat = (uint64_t)sub[0] * lsb;
+        int64_t k = 0, i = 0;
+        for (; i + 8 <= n; i += 8) {
+            uint64_t x = std_load64(s + i) ^ pat;
+            k += ergo_std_ones_count64(~(((x & low) + low) | x | low));
+        }
+        for (; i < n; i++) {
+            k += s[i] == sub[0];
+        }
+        return k;
+    }
+    int64_t k = 0;
+    for (;;) {
+        int64_t at = ergo_std_find_substring(s, n, sub, m);
+        if (at < 0) {
+            return k;
+        }
+        k++;
+        s += at + m;
+        n -= at + m;
+    }
 }

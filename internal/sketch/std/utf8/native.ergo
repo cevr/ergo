@@ -268,6 +268,10 @@ func isSpace(r rune) bool {
 
 // classRune is a rune of the drawn kind: ASCII, Latin-1, the BMP, the
 // planes past it, or past U+10FFFF and negative.
+// spaceEdges are the runes at the ends of unicode.IsSpace's runs and
+// beside them.
+let spaceEdges = []rune{rune(0x08), rune(0x09), rune(0x0D), rune(0x0E), rune(0x1F), rune(0x20), rune(0x21), rune(0x84), rune(0x85), rune(0x86), rune(0x9F), rune(0xA0), rune(0xA1), rune(0x167F), rune(0x1680), rune(0x1FFF), rune(0x2000), rune(0x200A), rune(0x200B), rune(0x2027), rune(0x2028), rune(0x2029), rune(0x202A), rune(0x202F), rune(0x205F), rune(0x3000), rune(0x3001)}
+
 func classRune(r rune, k int) rune {
 	let i = ((k % 5) + 5) % 5
 	let m = if r < rune(0) { -(r + rune(1)) } else { r }
@@ -292,9 +296,13 @@ func classGo(r rune) string { "\(unicode.IsLetter(r)) \(unicode.IsDigit(r)) \(un
 
 // ClassesAgreeWithGo: the class tests equal Go's unicode on runes of
 // every range, invalid ones included (the tables are this toolchain's,
-// held by TestUnicodeTablesAreCurrent).
+// held by TestUnicodeTablesAreCurrent), and on each edge of the space
+// class.
 law ClassesAgreeWithGo(r rune, k int) {
 	assert classBody(classRune(r, k)) == classGo(classRune(r, k))
+	for e in spaceEdges {
+		assert classBody(e) == classGo(e)
+	}
 	true
 }
 

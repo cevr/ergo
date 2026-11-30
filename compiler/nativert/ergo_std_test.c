@@ -34,6 +34,7 @@ int64_t ergo_std_leading_zeros64(uint64_t x);
 ErgoU64Pair ergo_std_mul64(uint64_t x, uint64_t y);
 ErgoU64Pair ergo_std_div64(uint64_t hi, uint64_t lo, uint64_t y);
 int64_t ergo_std_find_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
+int64_t ergo_std_count_substring(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m);
 
 static int g_failures = 0;
 static uint64_t g_seed = 0x9E3779B97F4A7C15ull;
@@ -268,6 +269,79 @@ static void law_find(void) {
     }
 }
 
+/* The rune length a decoder takes at s: the longest L in 4, 3, 2 whose
+   bytes have UTF-8's shape and whose code point needs L bytes, is no
+   surrogate and is at most U+10FFFF; else 1. */
+static int64_t slow_rune_len(const uint8_t *s, int64_t n) {
+    static const uint8_t lead_mask[5] = {0, 0, 0x1Fu, 0x0Fu, 0x07u};
+    static const uint8_t lead_tag[5] = {0, 0, 0xC0u, 0xE0u, 0xF0u};
+    static const uint32_t least[5] = {0, 0, 0x80u, 0x800u, 0x10000u};
+    for (int64_t l = 4; l >= 2; l--) {
+        if (n < l || (s[0] & (uint8_t)~lead_mask[l]) != lead_tag[l]) {
+            continue;
+        }
+        uint32_t v = s[0] & lead_mask[l];
+        int ok = 1;
+        for (int64_t j = 1; j < l; j++) {
+            ok = ok && (s[j] & 0xC0u) == 0x80u;
+            v = (v << 6) | (s[j] & 0x3Fu);
+        }
+        if (ok && v >= least[l] && v <= 0x10FFFFu && (v < 0xD800u || v > 0xDFFFu)) {
+            return l;
+        }
+    }
+    return 1;
+}
+
+static int64_t slow_count(const uint8_t *s, int64_t n, const uint8_t *sub, int64_t m) {
+    int64_t k = 0;
+    if (m == 0) {
+        for (int64_t i = 0; i < n; i += slow_rune_len(s + i, n - i)) {
+            k++;
+        }
+        return k + 1;
+    }
+    for (int64_t i = 0; i + m <= n;) {
+        if (same(s + i, sub, m)) {
+            k++;
+            i += m;
+        } else {
+            i++;
+        }
+    }
+    return k;
+}
+
+/* strings.WordSearchAgreesWithGo (count substring): the count is the
+   byte-by-byte count of non-overlapping matches, at every alignment; one
+   byte over its one-bit neighbours (c^1, c^0x80, c+1: what a borrowing
+   word compare mistakes for c); an empty sub over UTF-8's edge bytes
+   (overlong, surrogate and beyond-U+10FFFF leads, truncated tails). */
+static void law_count(void) {
+    static const uint8_t edges[] = {'a', 0x80u, 0x8Fu, 0x90u, 0x9Fu, 0xA0u, 0xBFu, 0xC0u, 0xC2u, 0xDFu, 0xE0u, 0xEDu, 0xEFu, 0xF0u, 0xF4u, 0xF5u, 0xFFu};
+    uint8_t buf[96], sub[12];
+    for (int k = 0; k < CASES * 4; k++) {
+        int64_t off = (int64_t)(next() % 8u);
+        int64_t n = (int64_t)(next() % 80u);
+        int64_t m = (int64_t)(next() % 4u);
+        uint8_t c = (uint8_t)next();
+        uint8_t alpha[5] = {c, (uint8_t)(c ^ 1u), (uint8_t)(c ^ 0x80u), (uint8_t)(c + 1u), 'a'};
+        for (int64_t i = 0; i < off + n; i++) {
+            uint64_t r = next();
+            buf[i] = m == 0 ? edges[r % sizeof edges] : m == 1 ? alpha[r % 5u] : (uint8_t)('a' + r % 2u);
+        }
+        sub[0] = c;
+        for (int64_t i = 1; i < m; i++) {
+            sub[i] = (uint8_t)('a' + next() % 2u);
+        }
+        if (m > 1) {
+            sub[0] = (uint8_t)('a' + next() % 2u);
+        }
+        const uint8_t *s = buf + off;
+        LAW("strings.WordSearchAgreesWithGo", k, ergo_std_count_substring(s, n, sub, m) == slow_count(s, n, sub, m));
+    }
+}
+
 static int64_t slow_rune(int32_t r, uint8_t out[4]) {
     uint32_t u = (uint32_t)r;
     if (r < 0 || u > 0x10FFFFu || (u >= 0xD800u && u <= 0xDFFFu)) {
@@ -400,6 +474,7 @@ int main(void) {
     law_bitcasts();
     law_sqrt_fma();
     law_find();
+    law_count();
     law_text();
     ErgoAllocStats st = ergo_alloc_stats();
     if (st.live_blocks != 0u) {
