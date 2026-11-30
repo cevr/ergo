@@ -132,6 +132,10 @@ ErgoAllocStats ergo_alloc_stats(void);
 /* Perceus reference-counting header and unique-reuse */
 
 enum {
+    /* The count is atomic. A cell's count is otherwise one thread's: a cell
+       another thread may dup or drop (a task's capture on another worker,
+       an actor message) must carry it before it crosses, else two threads'
+       updates are lost (a leak or a double free; heap_test.c --flags 0). */
     ERGO_RC_FLAG_SHARED = 1u << 0,
     ERGO_RC_FLAG_STATIC = 1u << 1,
     ERGO_RC_FLAG_CAP_SHIFTED = 1u << 2,
