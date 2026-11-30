@@ -437,22 +437,6 @@ static void law_text(void) {
     }
 }
 
-#if defined(ERGO_FREESTANDING) && defined(__x86_64__)
-/* Freestanding: the process entry libc's crt1 would supply, as
-   ergo_rt_test.c's. */
-__asm__(
-    ".text\n"
-    ".globl _start\n"
-    "_start:\n"
-    "\txor %ebp, %ebp\n"
-    "\tand $-16, %rsp\n"
-    "\tcall main\n"
-    "\tmov %eax, %edi\n"
-    "\tmov $231, %eax\n"
-    "\tsyscall\n"
-    "\thlt\n");
-#endif
-
 /* The rune edges: each length's ends, the surrogates' ends, the last
    rune and the first past it, a negative. */
 static void law_rune_edges(void) {
