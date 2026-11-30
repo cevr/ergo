@@ -190,6 +190,16 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
       "killers": ["pkg:law:AddLaw"]
     },
     {
+      "name": "m-norun-reached",
+      "origin": "test",
+      "file": "pkg/lib.ergo",
+      "decl": "Add",
+      "from": "a + b",
+      "to": "b + a + 1 - 1",
+      "rule": "survived with no killer run",
+      "killers": ["pkg:law:AddLaw"]
+    },
+    {
       "name": "m-hung",
       "origin": "test",
       "file": "pkg/lib.ergo",
@@ -215,9 +225,10 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
   "unjudged": 1,
   "gap": 1,
   "results": [
-    {"name": "m-killed", "file": "pkg/lib.ergo", "decl": "Add", "status": "killed", "killer": "pkg:law AddLaw for Impl", "runner": "eval", "durationMs": 50},
+    {"name": "m-killed", "file": "pkg/lib.ergo", "decl": "Add", "status": "killed", "killer": "pkg:law AddLaw for Impl", "runner": "eval", "killerRuns": 1, "durationMs": 50},
     {"name": "m-gap", "file": "pkg/lib.ergo", "decl": "Add", "status": "gap", "detail": "known gap", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 20},
-    {"name": "m-survived", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 30},
+    {"name": "m-survived", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "reachedBy": ["pkg:law:AddLaw"], "killerRuns": 1, "durationMs": 30},
+    {"name": "m-norun-reached", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 0},
     {"name": "m-invalid", "file": "pkg/lib.ergo", "decl": "Add", "status": "invalid", "detail": "the compiler refuses the mutated source (FK12a)", "durationMs": 10},
     {"name": "m-unrun", "file": "pkg/lib.ergo", "decl": "Add", "status": "survived", "durationMs": 5},
     {"name": "m-hung", "file": "pkg/lib.ergo", "decl": "Add", "status": "unjudged", "detail": "killer timed out (timeouts never count as kills)", "durationMs": 1000}
@@ -245,8 +256,13 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
 		}
 		gotByName[r.Name] = r
 	}
-	if len(gotByName) != 6 {
-		t.Fatalf("expected 6 results, got %d: %+v", len(gotByName), gotByName)
+	if len(gotByName) != 7 {
+		t.Fatalf("expected 7 results, got %d: %+v", len(gotByName), gotByName)
+	}
+	// A verdict that counts no killer run judged nothing, whatever it
+	// says reached the row (handoff-survived-without-killer-runs).
+	if r := gotByName["m-norun-reached"]; r.Status != Unjudged {
+		t.Errorf("m-norun-reached: got %+v, want status unjudged", r)
 	}
 	if r := gotByName["m-killed"]; r.Status != Killed || r.Killer != "pkg:law:AddLaw" {
 		t.Errorf("m-killed: got %+v, want killed by canonical pkg:law:AddLaw", r)
@@ -280,7 +296,7 @@ func TestHandoffDelegatesAndPreservesAllVerdicts(t *testing.T) {
   "killed": 1,
   "gap": 1,
   "results": [
-    {"name": "m-killed", "file": "pkg/lib.ergo", "decl": "Add", "status": "killed", "killer": "pkg:law:AddLaw", "runner": "eval", "durationMs": 10},
+    {"name": "m-killed", "file": "pkg/lib.ergo", "decl": "Add", "status": "killed", "killer": "pkg:law:AddLaw", "runner": "eval", "killerRuns": 1, "durationMs": 10},
     {"name": "m-gap", "file": "pkg/lib.ergo", "decl": "Add", "status": "gap", "detail": "known gap", "reachedBy": ["pkg:law:AddLaw"], "durationMs": 10}
   ]
 }`
@@ -363,7 +379,7 @@ func TestHandoffMixedGoAndErgoAndFallbackWhenErgoAbsent(t *testing.T) {
   "ledgers": ["` + ledgerFile + `"],
   "killed": 1,
   "results": [
-    {"name": "m-ergo-double", "file": "epkg/lib.ergo", "decl": "Double", "status": "killed", "killer": "epkg:law:DoubleLaw", "runner": "eval", "durationMs": 5}
+    {"name": "m-ergo-double", "file": "epkg/lib.ergo", "decl": "Double", "status": "killed", "killer": "epkg:law:DoubleLaw", "runner": "eval", "killerRuns": 1, "durationMs": 5}
   ]
 }`
 	fakeErgo := writeFakeErgoScript(t, t.TempDir(), fakeReport, 0)

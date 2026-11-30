@@ -1015,6 +1015,7 @@ case internal/selfhostcheck/testdata/agree/imported-resource/res
 case internal/selfhostcheck/testdata/agree/len-method
 case internal/selfhostcheck/testdata/agree/lit-infallible
 case internal/selfhostcheck/testdata/agree/literal-row
+case internal/selfhostcheck/testdata/agree/literal-widen
 case internal/selfhostcheck/testdata/agree/plain-call
 case internal/selfhostcheck/testdata/agree/provider-empty-row
 case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
