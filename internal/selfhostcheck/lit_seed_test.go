@@ -8,7 +8,8 @@ import (
 
 // literalProgram is the seeded program of the function-literal draws of
 // TestCompilerCheckAgrees (as "literal seed N"): calls of generic callees
-// whose row parameters (needs R, fails E) and value parameter T a function
+// whose row parameters (the needs row R and the fails row E) and value
+// parameter T a function
 // literal or a named function binds, in tail, let and typed-let
 // positions of functions whose result is an int or a string. The
 // literal's open rows are what it writes and what its trys raise (the Go
