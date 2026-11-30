@@ -1,0 +1,153 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import slices
+
+// IfaceDropSym is the routine that drops an interface's box: rdi the box
+// word, rsi the type word. A box of a value that holds references owns
+// them, so its drop routine (boxDropSym) drops them when the box's count
+// reaches zero; every other box is a block of plain words.
+let IfaceDropSym = "ergo.iface.drop"
+
+// rcRef is a counted word of a value: its index, and for an interface's
+// box word the index of its type word (-1 for any other reference).
+type rcRef { Word int, Type int }
+
+// rcRefs are the counted words of a value of type t that starts at word
+// base, in RCWords' order.
+func rcRefs(p nativeobj.Package, t int, base int) []rcRef fails nativeplan.NotLowered {
+	let k = p.Types[t].Kind
+	if k == nativeobj.KSlice || k == nativeobj.KString {
+		return []rcRef{rcRef{Word: base, Type: -1}}
+	}
+	if k == nativeobj.KIface {
+		return []rcRef{rcRef{Word: base + 1, Type: base}}
+	}
+	let mut out = []rcRef{}
+	if k == nativeobj.KStruct {
+		let mut at = base
+		for fd in p.Types[t].Fields {
+			if nativeplan.IsRC(p, fd.Type) {
+				for r in try rcRefs(p, fd.Type, at) {
+					out = out.Append(r)
+				}
+			}
+			at = at + try nativeplan.SlotWords(p, fd.Type)
+		}
+	}
+	out
+}
+
+// callDrop drops the reference in rdi: through IfaceDropSym, with the type
+// word in rsi, for an interface's box, else with no drop routine.
+func callDrop(a mut objfmt.Amd64Asm, o mut objfmt.Object, r rcRef) {
+	if r.Type >= 0 {
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, IfaceDropSym))
+	} else {
+		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
+	}
+}
+
+// dropSlot drops the references slot s of f holds.
+func dropSlot(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, fr frame, s int) fails nativeplan.NotLowered {
+	for r in try rcRefs(p, f.Slots[s], 0) {
+		if r.Type >= 0 {
+			loadWord(a, fr, s, r.Type, objfmt.X64Rsi)
+		}
+		loadWord(a, fr, s, r.Word, objfmt.X64Rdi)
+		callDrop(a, o, r)
+	}
+}
+
+// boxed are the types p boxes that hold references: each MakeIface's
+// source type that is counted.
+func boxed(p nativeobj.Package) []int {
+	let mut out = []int{}
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.MakeIface as x:
+				let t = f.Slots[x.Src]
+				if p.Types[t].Kind != nativeobj.KIface && nativeplan.IsRC(p, t) && !slices.Contains(out, t) {
+					out = out.Append(t)
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+func boxDropSym(p nativeobj.Package, t int) string { IfaceDropSym + ".\(TypeWord(p, t))" }
+
+// emitBoxDrops emits IfaceDropSym for p's boxes, and each boxed type's
+// drop routine (its payload in rdi: drop each reference it holds), when o
+// calls IfaceDropSym and does not define it yet.
+func emitBoxDrops(o mut objfmt.Object, p nativeobj.Package) fails nativeplan.NotLowered {
+	if !symUndef(*o, IfaceDropSym) || symDefined(*o, IfaceDropSym) {
+		return
+	}
+	let types = boxed(p)
+	let mut d = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&d, uint32(0))
+	let mut seen = []int{}
+	for t in types {
+		let tw = TypeWord(p, t)
+		if slices.Contains(seen, tw) {
+			continue
+		}
+		seen = seen.Append(tw)
+		let next = objfmt.NewLabel(&d)
+		objfmt.MovImm64(&d, rcx, uint64(tw))
+		objfmt.CmpRR(&d, objfmt.X64Rsi, rcx)
+		objfmt.Jne(&d, next)
+		objfmt.LeaRipSym(&d, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, boxDropSym(p, t)), uint64(0))
+		objfmt.CallSym(&d, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
+		objfmt.Epilogue(&d, uint32(0))
+		objfmt.BindLabel(&d, next)
+	}
+	objfmt.MovImm64(&d, objfmt.X64Rsi, uint64(0))
+	objfmt.CallSym(&d, objfmt.EnsureUndefSym(o, nativeplan.RuntimePrefix+"rc_drop"))
+	objfmt.Epilogue(&d, uint32(0))
+	try emitRoutine(o, IfaceDropSym, &d)
+	let mut done = []int{}
+	for t in types {
+		let tw = TypeWord(p, t)
+		if slices.Contains(done, tw) {
+			continue
+		}
+		done = done.Append(tw)
+		let mut r = objfmt.NewAmd64Asm()
+		objfmt.Prologue(&r, uint32(16))
+		objfmt.StoreMem(&r, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+		for ref in try rcRefs(p, t, 0) {
+			objfmt.LoadMem(&r, rcx, objfmt.X64Rbp, -8)
+			if ref.Type >= 0 {
+				objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, 8*ref.Type)
+			}
+			objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, 8*ref.Word)
+			callDrop(&r, o, ref)
+		}
+		objfmt.Epilogue(&r, uint32(16))
+		try emitRoutine(o, boxDropSym(p, t), &r)
+	}
+}
+
+func symUndef(o objfmt.Object, name string) bool {
+	for i in 0..o.SymNameID.Len() {
+		if o.SymSec[i] == objfmt.SecUndef && o.Names.At(o.SymNameID[i]) == name {
+			return true
+		}
+	}
+	false
+}
+
+func symDefined(o objfmt.Object, name string) bool {
+	for i in 0..o.SymNameID.Len() {
+		if o.SymSec[i] == objfmt.SecText && o.Names.At(o.SymNameID[i]) == name {
+			return true
+		}
+	}
+	false
+}
