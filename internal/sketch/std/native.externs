@@ -155,3 +155,16 @@ ergo.local/prototype/runtime/v1.StringsBuilderText	c	ergo_std_bytes_text	[]uint8
 ergo.local/prototype/runtime/v1.UTF8String	c	ergo_std_bytes_text	[]uint8	string
 ergo.local/prototype/runtime/v1.UTF8RuneText	c	ergo_std_rune_text	int32	string
 ergo.local/prototype/runtime/v1.CivilText	c	ergo_std_bytes_text	[]uint8	string
+ergo.local/prototype/runtime/v1.FSHostReadFile	c	ergo_fs_read_file	string	string,int
+ergo.local/prototype/runtime/v1.FSHostReadDir	c	ergo_fs_read_dir	string	[]string,int
+ergo.local/prototype/runtime/v1.FSHostStat	c	ergo_fs_stat	string	int,int,int,int,int
+ergo.local/prototype/runtime/v1.FSHostLstat	c	ergo_fs_lstat	string	int,int,int,int,int
+ergo.local/prototype/runtime/v1.FSHostConfine	c	ergo_fs_confine	string,string	string,bool
+ergo.local/prototype/runtime/v1.FSHostConfineLast	c	ergo_fs_confine_last	string,string	string,bool
+ergo.local/prototype/runtime/v1.OSArgs	c	ergo_os_args		[]string
+ergo.local/prototype/runtime/v1.OSHasEnv	c	ergo_os_has_env	string	bool
+ergo.local/prototype/runtime/v1.OSGetenv	c	ergo_os_getenv	string	string
+ergo.local/prototype/runtime/v1.OSEnvEntries	c	ergo_os_env_entries		[]string
+ergo.local/prototype/runtime/v1.OSHostGetwd	c	ergo_os_getcwd		string,int
+ergo.local/prototype/runtime/v1.IOHostReadAll	c	ergo_io_read_all		string,int
+ergo.local/prototype/runtime/v1.IOStdinIsTerminal	c	ergo_io_stdin_is_terminal		bool

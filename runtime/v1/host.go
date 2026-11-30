@@ -1550,14 +1550,25 @@ func FSHostConfineLast(root string, path string) (string, bool) {
 //ergo:wait none
 func OSEnvEntries() []string { return os.Environ() }
 
-// OSHostGetwd is os.Getwd after its $PWD step, and the errno of its
-// getcwd: std os's Getwd asks $PWD first itself.
+// OSHostGetwd is os.Getwd after its $PWD step (std os's Getwd asks $PWD
+// first itself): the folder, or the operation its error names ("getwd",
+// or a step of its walk up, "open ../.." or "stat /") and the errno.
 //
 //ergo:host
 //ergo:wait none
 func OSHostGetwd() (string, int) {
 	dir, err := os.Getwd()
-	return dir, hostErrno(err)
+	var se *os.SyscallError
+	var pe *fs.PathError
+	switch {
+	case err == nil:
+		return dir, 0
+	case errors.As(err, &se):
+		return se.Syscall, hostErrno(err)
+	case errors.As(err, &pe):
+		return pe.Op + " " + pe.Path, hostErrno(err)
+	}
+	return "getwd", hostErrno(err)
 }
 
 // IOHostReadAll is IOReadAll's text on t, and the errno of a read
