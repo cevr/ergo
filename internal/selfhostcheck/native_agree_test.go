@@ -620,7 +620,7 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
