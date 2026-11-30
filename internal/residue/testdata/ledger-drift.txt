@@ -298,7 +298,7 @@ row	runtime/v1/exec	cu4b-checks-stopped-caller	from	db9707ef3d
 row	runtime/v1/exec	cu4b-invented-status	from	db9707ef3d
 row	runtime/v1/exec	cu4b-skips-reap	from	db9707ef3d
 row	runtime/v1/exec	cu4b-skips-shutdown	from	db9707ef3d
-row	scripts/ergotests	lawkiller-law-name-ignored	from	db62040682
+row	scripts/ergotests	lawkiller-law-name-ignored	from	34a70d3577
 row	scripts/examples	module-run-with-full-tier	from	1271184094
 row	scripts/examples	one-module-per-package	from	1271184094
-row	scripts/mutants	xpkg-note-kept	from	facdd0e4f9
+row	scripts/mutants	xpkg-note-kept	from	9055ce312b
