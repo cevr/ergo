@@ -3905,7 +3905,7 @@
       "origin": "ATLAS-REX-OSC",
       "file": "modules/atlas/termstatus/board.ergo",
       "decl": "Show",
-      "from": "\t\t\tif b.shown.Get().Get(key) == (option.Some[string]{Value: seq}) {\n\t\t\t\treturn\n\t\t\t}\n",
+      "from": "\t\t\tif b.shown.Get().Get(key) == (option.Some[string]{seq}) {\n\t\t\t\treturn\n\t\t\t}\n",
       "to": "\t\t\tif false {\n\t\t\t\treturn\n\t\t\t}\n",
       "rule": "A report is written at a change, never repeated.",
       "anchor": {
@@ -3922,7 +3922,7 @@
       "origin": "ATLAS-REX-OSC",
       "file": "modules/atlas/termstatus/atlas.ergo",
       "decl": "ownerAsked",
-      "from": "\t\t\treturn option.Some[Need]{Value: Answer{Prompt: q.Prompt}}\n",
+      "from": "\t\t\treturn option.Some[Need]{Answer{q.Prompt}}\n",
       "to": "\t\t\treturn option.None\n",
       "rule": "Work waiting on a question only the owner answers is blocked with kind question.",
       "anchor": {
@@ -4064,8 +4064,8 @@
       "name": "atlas-rex-osc-watcher-dies-on-unknown-end",
       "origin": "ATLAS-REX-OSC",
       "file": "modules/atlas/refusal/watch.ergo",
-      "from": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{ID: id}) }) }\n",
-      "to": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Slice(0, xs.Len()-1).Append(ToldEnded{ID: id}) }) }\n",
+      "from": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{id}) }) }\n",
+      "to": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Slice(0, xs.Len()-1).Append(ToldEnded{id}) }) }\n",
       "rule": "A watcher returns from any telling, an end of a start it was never told of included.",
       "killers": [
         "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"

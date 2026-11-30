@@ -207,7 +207,7 @@ func textIs(sent Sent, key string, want string) bool {
 
 // StatusFollowsTheGrammar: every report of every record reads back by the page's grammar (ReadSent, the reference model) as OSC 7501 within its 4096-byte limit, with no key the page does not name and none twice; its state is the record's; kind is there exactly when it is blocked, progress exactly when a working or blocked record has a percentage (0..100); the id, app, title and message read back as IDOf, AppOf and Line make them.
 law StatusFollowsTheGrammar(r Record) {
-	let seq = Status(Set{Record: r})
+	let seq = Status(Set{r})
 	let sent = ReadSent(seq) catch {
 	case Unreadable:
 		return false
@@ -244,13 +244,13 @@ law StatusFollowsTheGrammar(r Record) {
 // FreeTextCannotInject: a message holding the bytes that end a pair, a value or the sequence (";", ":", "=", ESC, BEL, a newline) still reads back as one msg pair, Line of the text, and the sequence holds exactly the two ESCs of its opener and terminator; text with no control character and within the limit reads back exactly.
 law FreeTextCannotInject(a string, b string) {
 	let msg = a + ";:=\x1b\\\x07\n" + b
-	let seq = Status(Set{Record: Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: msg}})
+	let seq = Status(Set{Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: msg}})
 	let sent = ReadSent(seq) catch {
 	case Unreadable:
 		return false
 	}
 	let clean = Line(a, a.Len()) + ";:=" + Line(b, b.Len())
-	let exact = Status(Set{Record: Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: clean}})
+	let exact = Status(Set{Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: clean}})
 	let exactSent = ReadSent(exact) catch {
 	case Unreadable:
 		return false
@@ -260,7 +260,7 @@ law FreeTextCannotInject(a string, b string) {
 
 // ClearNamesOnlyItsRecord: a clear reads back as state=clear with the record's id, or with no id (every record) for the root.
 law ClearNamesOnlyItsRecord(id string) {
-	let sent = ReadSent(Status(Clear{ID: id})) catch {
+	let sent = ReadSent(Status(Clear{id})) catch {
 	case Unreadable:
 		return false
 	}

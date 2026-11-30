@@ -36,13 +36,13 @@ type Told = ToldHeld{ID string, UntilMs int64} | ToldEnded{ID string}
 type Tally { told sync.Ref[[]Told] } implements Watcher
 
 // NewTally is a tally told nothing yet.
-func NewTally() Tally { Tally{told: sync.NewRef[[]Told]([]Told{})} }
+func NewTally() Tally { Tally{sync.NewRef[[]Told]([]Told{})} }
 
 // Held keeps the hold.
 func Held(t Tally, r Refusal, untilMs int64) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldHeld{ID: r.StartID, UntilMs: untilMs}) }) }
 
 // Ended keeps the end.
-func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{ID: id}) }) }
+func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{id}) }) }
 
 // ToldOf is what t was told, in order.
 func ToldOf(t Tally) []Told { t.told.Get() }

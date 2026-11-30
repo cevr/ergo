@@ -449,7 +449,7 @@ func runServe(plain serve.AtlasServer, store sqlite.Store, parsed settings.Parse
 		""
 	}
 	let term = openRexTerm(parsed, control, nowFn)
-	let desk = refusal.OpenWatchedDesk(store, nowFn(), termstatus.DeskBoard{Board: term.Board}) catch {
+	let desk = refusal.OpenWatchedDesk(store, nowFn(), termstatus.DeskBoard{term.Board}) catch {
 	case memory.StoreFailed as e:
 		return failExit(1, "atlas serve: the refusal desk: \(e.Reason)")
 	}

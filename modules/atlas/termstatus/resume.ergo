@@ -42,14 +42,14 @@ func TokenOf(value option.Option[string]) Token fails NoToken {
 		s.Value
 	}
 	if v.Len() < 22 || v.Len() > 64 {
-		return TokenMalformed{Length: v.Len()}
+		return TokenMalformed{v.Len()}
 	}
 	for i in 0..v.Len() {
 		if !isTokenByte(v[i]) {
-			return TokenMalformed{Length: v.Len()}
+			return TokenMalformed{v.Len()}
 		}
 	}
-	Token{secret: config.NewRedacted(v)}
+	Token{config.NewRedacted(v)}
 }
 
 // Command is a resume command: the owning process, the report's time in Unix seconds, the argv that brings the program back (argv[0] a bare command name or an absolute path), and the absolute working directory to resume in ("" for none).
@@ -136,11 +136,11 @@ func commandSeq(c Command, t Token) string {
 }
 
 func dummy() option.Option[Token] {
-	let t = TokenOf(option.Some[string]{Value: "dummy-token-replace-me"}) catch {
+	let t = TokenOf(option.Some[string]{"dummy-token-replace-me"}) catch {
 	case NoToken:
 		return option.None
 	}
-	option.Some[Token]{Value: t}
+	option.Some[Token]{t}
 }
 
 // ResumeMatchesThePagesVectors: the three reports of the page's examples (token dummy-token-replace-me) come out byte for byte, macs included. Each mac was recomputed independently on 2026-11-30 with sha256sum over the body, ":" and the token (printf '%s' 'pid=74877:time=1795543200:clear=1:dummy-token-replace-me' | sha256sum gives c30603369f98fef581a4098be889175b0c74f0641e49f8b25f4326cb38f97c93; the nvim body gives 9dbb99bfb856749a87563839d7ce9062818d78cf25909db93f309e0cd3b1909b; the lazygit body with cwd gives 35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1).
@@ -171,11 +171,11 @@ func tokenFrom(raw string) string {
 
 func withToken(raw string) (string, option.Option[Token]) {
 	let v = tokenFrom(raw)
-	let t = TokenOf(option.Some[string]{Value: v}) catch {
+	let t = TokenOf(option.Some[string]{v}) catch {
 	case NoToken:
 		return (v, option.None)
 	}
-	(v, option.Some[Token]{Value: t})
+	(v, option.Some[Token]{t})
 }
 
 func resumeKeys() []string { []string{"pid", "time", "argv", "cwd", "clear", "mac"} }
@@ -281,7 +281,7 @@ law TheTokenNeverShows(raw string, argv []string, cwd string) {
 	let long = value + value + value
 	let mut told = true
 	for _, v in []string{bad, long} {
-		TokenOf(option.Some[string]{Value: v}) catch {
+		TokenOf(option.Some[string]{v}) catch {
 		case NoToken as n:
 			told = told && !strings.Contains(DescribeNoToken(n), v)
 		}

@@ -178,7 +178,7 @@ func RexDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, token strin
 	try remote(runner, steer, url, "owner", []string{"unit-run", "--brief", "\(r.Dir)/b.json"}, out)
 	let _ = watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "status state=blocked id=unit-greet") }, out)
 	try remote(runner, steer, url, "owner", answerArgs(1, "owner", "unit-greet/implementor/r1/q1", "as assumed: yes"), out)
-	let _ = watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "status state=idle") }, out)
+	let _ = watchScreen(tty, buf, v, "first", told, func(l string) bool { strings.HasPrefix(l, "work: unit-greet handed back") }, out)
 	try endOnScreen(runner, "first", first, tty, buf, v, told, "TERM", out)
 	let (second, tty2) = try startOnScreen(sessions, r, token, "second")
 	let v2 = screenView{Pid: second.Pid(), Exe: r.Exe, Addr: sync.NewRef(""), Cwd: cwd, Token: token}

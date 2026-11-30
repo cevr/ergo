@@ -17,7 +17,7 @@ type Sent {
 // Unreadable is a sequence the grammar does not admit, and why.
 type Unreadable { Reason string }
 
-func unreadable(why string) Unreadable { Unreadable{Reason: why} }
+func unreadable(why string) Unreadable { Unreadable{why} }
 
 func isKeyByte(c byte) bool { c >= 'a' && c <= 'z' }
 

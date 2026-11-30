@@ -82,7 +82,7 @@ func Show(b Board, r Report) {
 	sync.With(b.gate, func() {
 		match r {
 		case Set:
-			if b.shown.Get().Get(key) == (option.Some[string]{Value: seq}) {
+			if b.shown.Get().Get(key) == (option.Some[string]{seq}) {
 				return
 			}
 			b.shown.Update(func(m Map[string, string]) Map[string, string] {
@@ -121,20 +121,20 @@ func Tell(b Board, r Restart, token option.Option[Token]) {
 type DeskBoard { Board Board } implements refusal.Watcher
 
 // Held shows the held start blocked.
-func Held(d DeskBoard, r refusal.Refusal, _ int64) { Show(d.Board, Set{Record: OfHeld(r)}) }
+func Held(d DeskBoard, r refusal.Refusal, _ int64) { Show(d.Board, Set{OfHeld(r)}) }
 
 // Ended clears the held start's record.
-func Ended(d DeskBoard, id string) { Show(d.Board, Clear{ID: HeldID(id)}) }
+func Ended(d DeskBoard, id string) { Show(d.Board, Clear{HeldID(id)}) }
 
-func lawRecord(id string, msg string) Record { Record{ID: id, App: "", Title: "", State: Working{Progress: Unknown}, Msg: msg} }
+func lawRecord(id string, msg string) Record { Record{ID: id, App: "", Title: "", State: Working{Unknown}, Msg: msg} }
 
 // NotATerminalGetsNothing: on a screen that is not a terminal (a pipe, a file, the ledger's log) a board writes no byte, whatever it is shown or told.
 law NotATerminalGetsNothing(id string, msg string, raw string) {
 	let t = NewTape(false)
 	let b = NewBoard(t)
 	let (_, token) = withToken(raw)
-	Show(b, Set{Record: lawRecord(id, msg)})
-	Show(b, Clear{ID: id})
+	Show(b, Set{lawRecord(id, msg)})
+	Show(b, Clear{id})
 	Tell(b, Forget{Pid: 1, Time: int64(1)}, token)
 	Written(t) == ""
 }
@@ -143,14 +143,14 @@ law NotATerminalGetsNothing(id string, msg string, raw string) {
 law ChangesAreShownOnceInOrder(id string, a string, b string) {
 	let t = NewTape(true)
 	let board = NewBoard(t)
-	let first = Set{Record: lawRecord(id, a)}
-	let second = Set{Record: lawRecord(id, a+"!"+b)}
+	let first = Set{lawRecord(id, a)}
+	let second = Set{lawRecord(id, a+"!"+b)}
 	Show(board, first)
 	Show(board, first)
 	Show(board, second)
-	Show(board, Clear{ID: id})
+	Show(board, Clear{id})
 	Show(board, second)
-	Written(t) == Status(first)+Status(second)+Status(Clear{ID: id})+Status(second)
+	Written(t) == Status(first)+Status(second)+Status(Clear{id})+Status(second)
 }
 
 // AHeldStartIsShownAndCleared: a desk watched by a board shows a start it holds as blocked under held/<start>, before Answer returns, and clears it when the start is steered.
@@ -158,14 +158,14 @@ law AHeldStartIsShownAndCleared(start string) {
 	let id = if start == "" { "s1" } else { start }
 	let t = NewTape(true)
 	let board = NewBoard(t)
-	let desk = refusal.NewWatchedDesk(DeskBoard{Board: board})
+	let desk = refusal.NewWatchedDesk(DeskBoard{board})
 	let ev = refusal.Evidence{AtlasHold: false, Kind: "turn", Status: 401, ErrorType: "", WindowRejected: false, PoolRejected: false, UntilMs: int64(5000), HeaderNames: []string{}}
 	let r = refusal.Refusal{StartID: id, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", Given: "", Reason: "rejected", Evidence: ev}
 	let _ = refusal.Answer(desk, r, int64(1000))
-	let held = Written(t) == Status(Set{Record: OfHeld(r)})
+	let held = Written(t) == Status(Set{OfHeld(r)})
 	refusal.SteerStart(desk, id, refusal.SteerCancel{By: "owner"}) catch {
 	case refusal.NotHeld:
 		return false
 	}
-	held && Written(t) == Status(Set{Record: OfHeld(r)})+Status(Clear{ID: HeldID(id)})
+	held && Written(t) == Status(Set{OfHeld(r)})+Status(Clear{HeldID(id)})
 }

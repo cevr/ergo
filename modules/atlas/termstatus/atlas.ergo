@@ -63,7 +63,7 @@ func OfHeld(r refusal.Refusal) Record {
 func ownerAsked(open []memory.AsyncQuestion, threads []string) option.Option[Need] {
 	for _, q in open {
 		if q.Status == memory.QuestionOpen && strings.HasPrefix(q.Header, memory.OwnerHeader("")) && slices.Contains(threads, string(q.ThreadID)) {
-			return option.Some[Need]{Value: Answer{Prompt: q.Prompt}}
+			return option.Some[Need]{Answer{q.Prompt}}
 		}
 	}
 	option.None
@@ -74,7 +74,7 @@ func waiting(id string, why string, asked option.Option[Need], p Progress) Recor
 	case option.Some[Need] as n:
 		Record{ID: id, App: "", Title: id, State: Blocked{Kind: KindOf(n.Value), Progress: p}, Msg: NeedLine(n.Value)}
 	case option.None:
-		Record{ID: id, App: "", Title: id, State: Working{Progress: p}, Msg: why}
+		Record{ID: id, App: "", Title: id, State: Working{p}, Msg: why}
 	}
 }
 
@@ -96,29 +96,29 @@ func OfOutcome(o memory.UnitOutcome) (State, string) {
 func OfRun(id string, s unitrun.RunState, open []memory.AsyncQuestion) Record {
 	match s {
 	case unitrun.RunStopped as r:
-		Record{ID: id, App: "", Title: id, State: Working{Progress: Unknown}, Msg: "next: \(r.Next)"}
+		Record{ID: id, App: "", Title: id, State: Working{Unknown}, Msg: "next: \(r.Next)"}
 	case unitrun.RunWaiting as w:
 		waiting(id, w.Why, ownerAsked(open, []string{id}), Unknown)
 	case unitrun.RunHeld as h:
-		waiting(id, "", option.Some[Need]{Value: Release{Hold: h.Hold}}, Unknown)
+		waiting(id, "", option.Some[Need]{Release{h.Hold}}, Unknown)
 	case unitrun.RunEnded as e:
 		let (state, line) = OfOutcome(e.Outcome)
 		Record{ID: id, App: "", Title: id, State: state, Msg: line}
 	}
 }
 
-func percentOf(settled int, units int) Progress { if units <= 0 { Unknown } else { Percent{N: settled * 100 / units} } }
+func percentOf(settled int, units int) Progress { if units <= 0 { Unknown } else { Percent{settled * 100 / units} } }
 
 // OfPlan is a plan's record as a pass left it, with the percentage of its units settled (landed or stuck): running is working; waiting is blocked on the owner when one of its running rounds has a question only the owner answers open, else working (the land lease, the pool); held by the owner is blocked for the release; ended is done when no unit is stuck, else failed.
 func OfPlan(id string, s loop.LoopState, runs []string, settled int, units int, open []memory.AsyncQuestion) Record {
 	let p = percentOf(settled, units)
 	match s {
 	case loop.LoopStopped as r:
-		Record{ID: id, App: "", Title: id, State: Working{Progress: p}, Msg: "next: \(r.Next)"}
+		Record{ID: id, App: "", Title: id, State: Working{p}, Msg: "next: \(r.Next)"}
 	case loop.LoopWaiting as w:
 		waiting(id, w.Why, ownerAsked(open, runs), p)
 	case loop.LoopHeld as h:
-		waiting(id, "", option.Some[Need]{Value: Release{Hold: h.Hold}}, p)
+		waiting(id, "", option.Some[Need]{Release{h.Hold}}, p)
 	case loop.PlanDone as d:
 		let line = "landed \(strings.Join(d.End.Landed, ", ")); stuck \(strings.Join(d.End.Stuck, ", "))"
 		Record{ID: id, App: "", Title: id, State: if d.End.Stuck.Len() == 0 { Done } else { Failed }, Msg: line}
@@ -131,9 +131,9 @@ func Of(s host.Saw, open []memory.AsyncQuestion, last option.Option[Record]) opt
 	case host.SawTakenUp as t:
 		TakenUp(t.ID, t.Runs, open, last)
 	case host.SawPlan as p:
-		option.Some[Record]{Value: OfPlan(p.ID, p.State, p.Runs, p.Settled, p.Units, open)}
+		option.Some[Record]{OfPlan(p.ID, p.State, p.Runs, p.Settled, p.Units, open)}
 	case host.SawRun as r:
-		option.Some[Record]{Value: OfRun(r.ID, r.State, open)}
+		option.Some[Record]{OfRun(r.ID, r.State, open)}
 	}
 }
 
@@ -142,7 +142,7 @@ func TakenUp(id string, runs []string, open []memory.AsyncQuestion, last option.
 	if ownerAsked(open, runs) != option.None {
 		return option.None
 	}
-	let up = option.Some[Record]{Value: Record{ID: id, App: "", Title: id, State: Working{Progress: Unknown}, Msg: "taken up"}}
+	let up = option.Some[Record]{Record{ID: id, App: "", Title: id, State: Working{Unknown}, Msg: "taken up"}}
 	match last {
 	case option.None:
 		up
@@ -174,7 +174,7 @@ func Root(work []Record, line string) Record {
 	for _, r in work {
 		busy = busy || Busy(r)
 	}
-	Record{ID: "", App: App(), Title: "", State: if busy { Working{Progress: Unknown} } else { Idle }, Msg: line}
+	Record{ID: "", App: App(), Title: "", State: if busy { Working{Unknown} } else { Idle }, Msg: line}
 }
 
 func lawHold() memory.OwnerHold { memory.OwnerHold{Who: "owner", Why: "look first", SinceMs: int64(1)} }
@@ -235,8 +235,8 @@ law AnAnsweredWaitWorksAtOnce(id string, prompt string, other string) {
 	let elsewhere = lawQuestion(thread+"-other"+other, memory.OwnerHeader("Question"), prompt, memory.QuestionOpen)
 	let asked = Record{ID: thread, App: "", Title: thread, State: Blocked{Kind: Question, Progress: Unknown}, Msg: prompt}
 	let held = Record{..asked, State: Blocked{Kind: Permission, Progress: Unknown}}
-	let going = Record{..asked, State: Working{Progress: Unknown}}
-	let some = func(r Record) option.Option[Record] { option.Some[Record]{Value: r} }
+	let going = Record{..asked, State: Working{Unknown}}
+	let some = func(r Record) option.Option[Record] { option.Some[Record]{r} }
 	let shownWorking = func(o option.Option[Record]) bool {
 		match o {
 		case option.Some[Record] as r:

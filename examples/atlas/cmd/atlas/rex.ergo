@@ -32,7 +32,7 @@ func openRexTerm(parsed settings.ParsedArgs, control string, nowFn own func() in
 	case termstatus.NoToken:
 		return rexTermOf(process, parsed, control, nowFn, option.None)
 	}
-	rexTermOf(process, parsed, control, nowFn, option.Some[termstatus.Token]{Value: token})
+	rexTermOf(process, parsed, control, nowFn, option.Some[termstatus.Token]{token})
 }
 
 func rexTermOf(process os.Host, parsed settings.ParsedArgs, control string, nowFn own func() int64, token option.Option[termstatus.Token]) rexTerm needs os.Ambient {
@@ -44,7 +44,7 @@ func rexTermOf(process os.Host, parsed settings.ParsedArgs, control string, nowF
 	case os.NoWorkdir:
 		""
 	}
-	rexTerm{Board: termstatus.NewBoard(tty{out: io.NewHost()}), Token: token, Pid: process.Pid(), Now: nowFn, Exe: exe, Store: if parsed.HasStoreFlag { parsed.StorePath } else { "" }, Control: control, Cwd: cwd}
+	rexTerm{Board: termstatus.NewBoard(tty{io.NewHost()}), Token: token, Pid: process.Pid(), Now: nowFn, Exe: exe, Store: if parsed.HasStoreFlag { parsed.StorePath } else { "" }, Control: control, Cwd: cwd}
 }
 
 // resumeArgv is the command that brings this daemon back after its terminal restarts: a plain `serve` on the same store, address and control socket (a successor that took over is resumed as a server of its own, since its predecessor is gone by then).
@@ -58,13 +58,13 @@ func servingLine(epoch int) string { "serving epoch=\(epoch)" }
 // tellServing is what a daemon tells its terminal when it starts serving an epoch (a start, a take-over, a rollback): how to resume it, reported again at each one, and its root record at rest (its worker moves it).
 func tellServing(t rexTerm, epoch int, addr string) {
 	termstatus.Tell(t.Board, termstatus.Command{Pid: t.Pid, Time: t.Now() / int64(1000), Argv: resumeArgv(t, addr), Cwd: t.Cwd}, t.Token)
-	termstatus.Show(t.Board, termstatus.Set{Record: termstatus.Root([]termstatus.Record{}, servingLine(epoch))})
+	termstatus.Show(t.Board, termstatus.Set{termstatus.Root([]termstatus.Record{}, servingLine(epoch))})
 }
 
 // tellForgotten tells the terminal not to resume this daemon: the owner ended it, or a successor serves in its place. A terminal that ends (SIGHUP, SIGTERM) is told nothing, as the resume page requires, since that is when the record is needed.
 func tellForgotten(t rexTerm, line string) {
 	termstatus.Tell(t.Board, termstatus.Forget{Pid: t.Pid, Time: t.Now() / int64(1000)}, t.Token)
-	termstatus.Show(t.Board, termstatus.Set{Record: termstatus.Record{ID: "", App: termstatus.App(), Title: "", State: termstatus.Idle, Msg: line}})
+	termstatus.Show(t.Board, termstatus.Set{termstatus.Record{ID: "", App: termstatus.App(), Title: "", State: termstatus.Idle, Msg: line}})
 }
 
 // showSaw shows what the worker saw as it sees it: the piece of work's record when it changes, then the root (working while any work goes on). shown holds each record shown, by id.
@@ -72,7 +72,7 @@ func showSaw(t rexTerm, store memory.Store, shown sync.Ref[Map[string, termstatu
 	if !termstatus.Live(t.Board) {
 		return
 	}
-	let open = store.GetQuestions(memory.QuestionFilter{ThreadID: option.None, Status: option.Some[memory.QuestionStatus]{Value: memory.QuestionOpen}}) catch {
+	let open = store.GetQuestions(memory.QuestionFilter{ThreadID: option.None, Status: option.Some[memory.QuestionStatus]{memory.QuestionOpen}}) catch {
 	case memory.StoreFailed:
 		[]memory.AsyncQuestion{}
 	}
@@ -92,11 +92,11 @@ func showSaw(t rexTerm, store memory.Store, shown sync.Ref[Map[string, termstatu
 			next[id] = r.Value
 			next
 		})
-		termstatus.Show(t.Board, termstatus.Set{Record: r.Value})
+		termstatus.Show(t.Board, termstatus.Set{r.Value})
 		let mut all = []termstatus.Record{}
 		for _, each in shown.Get() {
 			all = all.Append(each)
 		}
-		termstatus.Show(t.Board, termstatus.Set{Record: termstatus.Root(all, servingLine(epoch))})
+		termstatus.Show(t.Board, termstatus.Set{termstatus.Root(all, servingLine(epoch))})
 	}
 }
