@@ -519,6 +519,8 @@ type State {
 	Plans         Map[string, []PlanStep],
 	LandLease     option.Option[LandLease],
 	LandToken     int,
+	Experiments   Map[string, []ExpRecord],
+	MeasureSlots  Map[string, MeasureSlot],
 }
 
 // InitialState constructs an empty State with Seq 0.
@@ -566,6 +568,8 @@ func InitialState() State {
 		Plans:         Map[string, []PlanStep]{},
 		LandLease:     option.None,
 		LandToken:     0,
+		Experiments:   Map[string, []ExpRecord]{},
+		MeasureSlots:  Map[string, MeasureSlot]{},
 	}
 }
 

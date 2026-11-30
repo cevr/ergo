@@ -266,7 +266,7 @@ func loadStateTx() memory.State fails memory.StoreFailed needs sql.Tx {
 	let s2 = try loadThreadsAndTreesTx(s1)
 	let s3 = try loadRegistryAndWakesTx(s2)
 	let s4 = try loadQuestionsAndPoolTx(s3)
-	try loadPlanStateTx(try loadUnitStateTx(try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4)))))
+	try loadExperimentStateTx(try loadPlanStateTx(try loadUnitStateTx(try loadRunLivesTx(try loadMeterStateTx(try loadKernelAndLeasesTx(s4))))))
 }
 
 func queryLandLeaseTx() (option.Option[memory.LandLease], int) fails memory.StoreFailed needs sql.Tx {

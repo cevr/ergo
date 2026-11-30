@@ -1,0 +1,174 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import math
+import option
+import slices
+
+// Verdict is what the numbers say of a run whose measure gave its metric: keep it, discard it with a reason, rerun the measure once to confirm it, or its guard checks were red.
+type Verdict = Keep{} | Discard{Reason memory.ExpReason} | Confirm{} | ChecksRed{}
+
+// Decision is everything a verdict is computed from: the segment's kept values in order, the new value and a confirming rerun's (once there is one), which way is better, the margin a keep must clear over the segment's best, the confidence bar, the stated noise floor, and whether the guard checks were green.
+type Decision {
+	Kept        []float64,
+	Value       float64,
+	Confirm     option.Option[float64],
+	Direction   memory.ExpDirection,
+	Margin      float64,
+	Bar         float64,
+	Floor       float64,
+	ChecksGreen bool,
+}
+
+// Rating is a run's confidence: its gain over the segment's best divided by the noise floor, and the floor used; it is rated only when the floor is above 0.
+type Rating {
+	Confidence float64,
+	Rated      bool,
+	Floor      float64,
+}
+
+// Gain is how much better v is than best in direction d (negative when worse).
+func Gain(d memory.ExpDirection, best float64, v float64) float64 {
+	match d {
+	case memory.ExpLower:
+		best - v
+	case memory.ExpHigher:
+		v - best
+	}
+}
+
+// Best is the best of the kept values in direction d (0 when none is kept).
+func Best(d memory.ExpDirection, kept []float64) float64 {
+	if kept.Len() == 0 {
+		return 0.0
+	}
+	let mut b = kept[0]
+	for _, v in kept {
+		if Gain(d, b, v) > 0.0 {
+			b = v
+		}
+	}
+	b
+}
+
+func ascending(xs []float64) []float64 {
+	slices.SortFunc(slices.Clone(xs), func(a float64, b float64) int { if a < b { -1 } else if a > b { 1 } else { 0 } })
+}
+
+// Median is the middle of xs (the mean of the two middle values when their count is even; 0 when empty).
+func Median(xs []float64) float64 {
+	if xs.Len() == 0 {
+		return 0.0
+	}
+	let s = ascending(xs)
+	let n = s.Len()
+	if n%2 == 1 { s[n/2] } else { (s[n/2-1] + s[n/2]) / 2.0 }
+}
+
+// Mad is the median absolute deviation of xs from their median, or 0 below three values (too few to say what the noise is).
+func Mad(xs []float64) float64 {
+	if xs.Len() < 3 {
+		return 0.0
+	}
+	let m = Median(xs)
+	let mut dev = []float64{}
+	for _, x in xs {
+		dev = dev.Append(math.Abs(x - m))
+	}
+	Median(dev)
+}
+
+// NoiseFloor is the floor a gain is divided by: the stated floor, or the segment's MAD when that is larger.
+func NoiseFloor(kept []float64, stated float64) float64 {
+	let mad = Mad(kept)
+	if mad > stated { mad } else { stated }
+}
+
+// Rate is in's confidence against the segment's best.
+func Rate(d Decision) Rating {
+	let floor = NoiseFloor(d.Kept, d.Floor)
+	let gain = Gain(d.Direction, Best(d.Direction, d.Kept), d.Value)
+	if floor > 0.0 { Rating{Confidence: gain / floor, Rated: true, Floor: floor} } else { Rating{Confidence: 0.0, Rated: false, Floor: floor} }
+}
+
+// clears reports whether v beats best by the margin: strictly better, and by at least the margin.
+func clears(d Decision, best float64, v float64) bool {
+	let g = Gain(d.Direction, best, v)
+	g > 0.0 && g >= d.Margin
+}
+
+// Decide is the verdict on a run: checks red are never kept; the segment's first green run is its baseline; a run that does not beat the best by the margin is discarded as not better; one that does is kept only when its confidence is at or above the bar, or, under the bar, when a confirming rerun beats the best by the margin too: until there is one it asks for one, and a rerun that does not agree discards it as noise.
+func Decide(d Decision) Verdict {
+	if !d.ChecksGreen {
+		return ChecksRed
+	}
+	if d.Kept.Len() == 0 {
+		return Keep
+	}
+	let best = Best(d.Direction, d.Kept)
+	if !clears(d, best, d.Value) {
+		return Discard{memory.ExpNotBetter}
+	}
+	let r = Rate(d)
+	if r.Rated && r.Confidence >= d.Bar {
+		return Keep
+	}
+	match d.Confirm {
+	case option.None:
+		Confirm
+	case option.Some[float64] as c:
+		if clears(d, best, c.Value) { Keep } else { Discard{memory.ExpNoise} }
+	}
+}
+
+// KeptValue is the value a kept run adds to its segment: the worse of the value and its confirming rerun, so a lucky first reading never raises the bar the next run must clear.
+func KeptValue(d memory.ExpDirection, value float64, confirm option.Option[float64]) float64 {
+	match confirm {
+	case option.None:
+		value
+	case option.Some[float64] as c:
+		if Gain(d, value, c.Value) > 0.0 { value } else { c.Value }
+	}
+}
+
+// decisionOf draws a decision from seed: four to six kept values around 100 (lower is better), a stated floor, and a gain over the best.
+func decisionOf(seed int, gainTenths int) Decision {
+	let k = ((seed % 10007) + 10007) % 10007
+	let n = 4 + k%3
+	let mut kept = []float64{}
+	for i in 0..n {
+		kept = kept.Append(100.0 - float64(i) - float64((k/(i+1))%5)/10.0)
+	}
+	let best = Best(memory.ExpLower, kept)
+	Decision{Kept: kept, Value: best - float64(gainTenths)/10.0, Confirm: option.None, Direction: memory.ExpLower, Margin: 0.1, Bar: 2.0, Floor: 0.5 + float64(k%4)/10.0, ChecksGreen: true}
+}
+
+// NoKeepUnderTheBar: a run that beats the best by the margin but whose confidence is under the bar is never kept on its own reading: the decision asks for a confirming rerun, keeps it only when the rerun beats the best by the margin too, and discards it as noise when the rerun does not.
+law NoKeepUnderTheBar(seed int) {
+	let d = decisionOf(seed, 2)
+	let r = Rate(d)
+	let under = r.Rated && r.Confidence < d.Bar
+	let best = Best(d.Direction, d.Kept)
+	let agreed = Decide(Decision{..d, Confirm: option.Some[float64]{d.Value}})
+	let noisy = Decide(Decision{..d, Confirm: option.Some[float64]{best + 1.0}})
+	under && Decide(d) == Confirm && agreed == Keep && noisy == Discard{memory.ExpNoise}
+}
+
+// AClearGainIsKept: a run that beats the best by a gain well over the bar times the floor is kept on its own reading, and a run no better than the best is discarded as not better.
+law AClearGainIsKept(seed int) {
+	let d = decisionOf(seed, 300)
+	let worse = Decision{..d, Value: Best(d.Direction, d.Kept) + 0.5}
+	Decide(d) == Keep && Decide(worse) == Discard{memory.ExpNotBetter}
+}
+
+// ChecksRedIsNeverKept: whatever the numbers, a run whose guard checks were red is never kept, a baseline included.
+law ChecksRedIsNeverKept(seed int, gain int) {
+	let d = Decision{..decisionOf(seed, ((gain%500)+500)%500), ChecksGreen: false}
+	Decide(d) == ChecksRed && Decide(Decision{..d, Kept: []float64{}}) == ChecksRed
+}
+
+// TheFloorIsTheSegmentsSpread: the noise floor is never under the stated floor nor under the segment's MAD, so a segment whose values spread widely needs a larger gain to be kept on one reading.
+law TheFloorIsTheSegmentsSpread(seed int) {
+	let d = decisionOf(seed, 2)
+	let wide = Decision{..d, Kept: []float64{100.0, 90.0, 80.0, 95.0, 85.0}}
+	let f = NoiseFloor(d.Kept, d.Floor)
+	f >= d.Floor && f >= Mad(d.Kept) && NoiseFloor(wide.Kept, wide.Floor) == 5.0
+}
