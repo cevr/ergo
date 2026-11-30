@@ -1170,7 +1170,11 @@ func IOStderrIsTerminal() bool {
 //ergo:host
 //ergo:wait caller
 func IOReadAll(t *rt.Task) (string, error) {
-	return stdinReader().readAll(t)
+	s, err := stdinReader().readAll(t)
+	if err != nil {
+		return "", ReadFailed{Reason: fsReason(err)}
+	}
+	return s, nil
 }
 
 // IOLines is the body of io.Host's Lines on t, the iterating task: the
@@ -1363,7 +1367,8 @@ func stdinReader() *lineReader {
 // readAll is the rest of the input, read on t, and the end of the input
 // after it, so the next read starts there. A stop of t puts back what it
 // read, in front of what the buffer holds, and raises rt.Interrupted. A
-// read failure after some bytes fails the whole: the bytes are dropped.
+// read failure after some bytes fails the whole: the bytes are dropped,
+// and the read's error is the result.
 //
 // The text is built in a strings.Builder, whose String is its own bytes
 // with no copy: each landed read is copied into it once and the result is
@@ -1392,7 +1397,7 @@ func (l *lineReader) readAll(t *rt.Task) (string, error) {
 			err := l.err
 			l.err = nil
 			if err != io.EOF {
-				return "", ReadFailed{Reason: fsReason(err)}
+				return "", err
 			}
 			return all.String(), nil
 		}
@@ -1438,4 +1443,132 @@ func (l *lineReader) lines(t *rt.Task) iter.Seq[string] {
 			}
 		}
 	}
+}
+
+// The host primitives (HOST-EXTERNS-NATIVE): the Go route's twins of
+// compiler/nativert's ergo_fs.c and ergo_os.c. std's host bodies are Ergo
+// over them (fs.hostReadFile, os.hostGetwd, io.hostReadAll …), so one body
+// makes the same failure of the same errno on both routes, with the text of
+// std os's ErrnoText. Each answers a value and an errno, 0 on success.
+
+// hostErrno is err's errno, 0 for nil. Every error the os calls below
+// give on a Unix host wraps a syscall.Errno; any other is a defect.
+func hostErrno(err error) int {
+	if err == nil {
+		return 0
+	}
+	var e syscall.Errno
+	if errors.As(err, &e) {
+		return int(e)
+	}
+	panic("runtime/v1: a host call failed with no errno: " + err.Error())
+}
+
+// OSErrnoGoText is Go's text of errno e (syscall.Errno's Error): the
+// oracle std os's law ErrnoTextIsGos holds ErrnoText to.
+//
+//ergo:host
+//ergo:wait none
+func OSErrnoGoText(e int) string { return syscall.Errno(e).Error() }
+
+// FSHostReadFile is os.ReadFile(path) as text, and its errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostReadFile(path string) (string, int) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	return string(b), 0
+}
+
+// FSHostStat is os.Stat(path)'s size, mode bits (st_mode), device and
+// inode, and its errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostStat(path string) (int, int, int, int, int) {
+	return hostStat(os.Stat(path))
+}
+
+// FSHostLstat is FSHostStat by os.Lstat: a link is described itself.
+//
+//ergo:host
+//ergo:wait none
+func FSHostLstat(path string) (int, int, int, int, int) {
+	return hostStat(os.Lstat(path))
+}
+
+func hostStat(fi os.FileInfo, err error) (int, int, int, int, int) {
+	if err != nil {
+		return 0, 0, 0, 0, hostErrno(err)
+	}
+	st := fi.Sys().(*syscall.Stat_t)
+	return int(st.Size), int(st.Mode), int(st.Dev), int(st.Ino), 0
+}
+
+// FSHostReadDir is os.ReadDir(path)'s names, sorted, and its errno.
+//
+//ergo:host
+//ergo:wait none
+func FSHostReadDir(path string) ([]string, int) {
+	es, err := os.ReadDir(path)
+	if err != nil {
+		return []string{}, hostErrno(err)
+	}
+	names := make([]string, len(es))
+	for i, e := range es {
+		names[i] = e.Name()
+	}
+	return names, 0
+}
+
+// FSHostConfine is FSConfine(root, path): the path resolved in root, and
+// false when it leads out.
+//
+//ergo:host
+//ergo:wait none
+func FSHostConfine(root string, path string) (string, bool) {
+	p, err := FSConfine(root, path)
+	return p, err == nil
+}
+
+// FSHostConfineLast is FSConfineLast(root, path), as FSHostConfine.
+//
+//ergo:host
+//ergo:wait none
+func FSHostConfineLast(root string, path string) (string, bool) {
+	p, err := FSConfineLast(root, path)
+	return p, err == nil
+}
+
+// OSEnvEntries is every entry of the process's environment (os.Environ),
+// in order: std os's Environ makes its map from them.
+//
+//ergo:host
+//ergo:wait none
+func OSEnvEntries() []string { return os.Environ() }
+
+// OSHostGetwd is os.Getwd after its $PWD step, and the errno of its
+// getcwd: std os's Getwd asks $PWD first itself.
+//
+//ergo:host
+//ergo:wait none
+func OSHostGetwd() (string, int) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", hostErrno(err)
+	}
+	return dir, 0
+}
+
+// IOHostReadAll is IOReadAll's text on t, and the errno of a read
+// failure (the text dropped).
+//
+//ergo:host
+//ergo:wait caller
+func IOHostReadAll(t *rt.Task) (string, int) {
+	s, err := stdinReader().readAll(t)
+	return s, hostErrno(err)
 }
