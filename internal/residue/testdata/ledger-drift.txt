@@ -40,7 +40,7 @@ row	compiler/check/expr	tuple-want-tuple-untyped	from	cd7edfa12f
 row	compiler/check/expr	type-argument-typed-as-value	from	cd7edfa12f
 row	compiler/check/expr	wire-empty-record-missing	from	fdc1fc4751
 row	compiler/check/expr	wire-union-tag-dropped	from	fdc1fc4751
-row	compiler/check/load	deps-not-given	from	59652c0e21
+row	compiler/check/load	deps-not-given	from	92e1364138
 row	compiler/check/rows	r4-infallible-binary	from	b1c8ba3798
 row	compiler/check/rows	r5-block-param	from	f16194aa6b
 row	compiler/check/types	foreign-union-not-expanded	from	1c36f89c3b
@@ -225,17 +225,10 @@ row	internal/sketch/stdlib	jdp-holm-first-two	from	3ae7851eec
 row	internal/sketch/stdlib	journal-file-append-unchecked	from	3ae7851eec
 row	internal/sketch/stdlib	jsonschema-ref-loop-fits	from	3ae7851eec
 row	internal/sketch/stdlib	jt-tagfirst-text	from	3ae7851eec
-row	internal/sketch/stdlib	m1p2-padleft-short	from	3ae3def1da
 row	internal/sketch/stdlib	mc-set-grow-loses	from	3ae7851eec
-row	internal/sketch/stdlib	np4f3-padleft-after	from	3ae3def1da
-row	internal/sketch/stdlib	np4f3-padright-space	from	3ae3def1da
-row	internal/sketch/stdlib	np4f7-times-no-quotient-check	from	3ae3def1da
-row	internal/sketch/stdlib	np4f7-times-sign-check	from	3ae3def1da
-row	internal/sketch/stdlib	np4f7-times-wraps	from	3ae3def1da
 row	internal/sketch/stdlib	proc1-lookpath-noexec	from	3ae7851eec
 row	internal/sketch/stdlib	run-ignores-time-limit	from	c9b034f4c6
 row	internal/sketch/stdlib	runner-needs-work-row	from	7d64627327
-row	internal/sketch/stdlib	sen-hypot-range	from	3ae3def1da
 row	internal/sketch/stdlib	slot-sourced-only	from	1b876e8e4e
 row	internal/sketch/stdlib	st1-wait-grants-unslept	from	3ae7851eec
 row	internal/sketch/stdlib	st2-enqueue-ready-late	from	3ae7851eec
