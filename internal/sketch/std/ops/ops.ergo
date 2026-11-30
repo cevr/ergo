@@ -1,0 +1,28 @@
+// Package ops holds the operation types behind the arithmetic operators
+// on a user type (DRAFT, docs/spec/operators-on-types.md). The language
+// fixes the table, + Add, - Sub, * Mul, unary - Neg, * with a scalar on the
+// right Scale, and reads it by the operation's name and shape in any
+// operation type a type declares, so these are ordinary library types:
+// a type names them in its implements clause, and generic code takes
+// [T ops.Add]. Each claims one operation and no algebra: float vectors
+// are not associative.
+
+// Add is the operation behind a + b.
+// law-exempt: + claims no algebra (float addition is not associative); a claim with laws is its own operation type.
+type Add { Add(b Self) Self }
+
+// Sub is the operation behind a - b.
+// law-exempt: - claims no algebra.
+type Sub { Sub(b Self) Self }
+
+// Mul is the operation behind a * b with operands of one type.
+// law-exempt: * claims no algebra.
+type Mul { Mul(b Self) Self }
+
+// Neg is the operation behind -a.
+// law-exempt: Neg(Neg(a)) == a fails for a NaN component, so it is claimed by the type that holds it.
+type Neg { Neg() Self }
+
+// Scale is the operation behind a * s, s of the scalar type S on the right.
+// law-exempt: scaling claims no algebra.
+type Scale[S] { Scale(s S) Self }

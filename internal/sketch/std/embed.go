@@ -18,7 +18,7 @@ import "embed"
 //go:embed io/*.ergo term/*.ergo prompt/*.ergo
 //go:embed utf8/*.ergo url/*.ergo
 //go:embed flag/*.ergo api/*.ergo
-//go:embed maps/*.ergo cmp/*.ergo set/*.ergo
+//go:embed maps/*.ergo cmp/*.ergo set/*.ergo ops/*.ergo
 //go:embed rand/*.ergo
 //go:embed sync/*.ergo
 //go:embed embed/*.ergo
