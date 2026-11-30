@@ -14,6 +14,9 @@
 #endif
 #if defined(ERGO_TSAN)
 #include <sanitizer/tsan_interface.h>
+#ifndef ERGO_TSAN_SWITCH
+#define ERGO_TSAN_SWITCH 0
+#endif
 #endif
 
 _Thread_local ErgoSchedTLS ergo_sched_tls __attribute__((tls_model("initial-exec")));
@@ -240,7 +243,7 @@ static void switch_to_fiber(ErgoWorker *w, ErgoFiber *f) {
     __sanitizer_start_switch_fiber(&w->fake_stack, f->slot, w->s->pool.reserve);
 #endif
 #if defined(ERGO_TSAN)
-    __tsan_switch_to_fiber(f->tsan_fiber, 0);
+    __tsan_switch_to_fiber(f->tsan_fiber, ERGO_TSAN_SWITCH);
 #endif
     ergo_ctx_switch(&w->sp, f->sp);
 #if defined(ERGO_ASAN)
@@ -260,7 +263,7 @@ static void switch_to_worker(ErgoFiber *f, uint32_t after) {
     __sanitizer_start_switch_fiber(after == AFTER_EXIT ? NULL : &fake, w->stack_bottom, w->stack_size);
 #endif
 #if defined(ERGO_TSAN)
-    __tsan_switch_to_fiber(w->tsan_fiber, 0);
+    __tsan_switch_to_fiber(w->tsan_fiber, ERGO_TSAN_SWITCH);
 #endif
     ergo_ctx_switch(&f->sp, w->sp);
 #if defined(ERGO_ASAN)
@@ -388,7 +391,7 @@ static void make_ready(ErgoFiber *f) {
 /* ---- Fibers ---- */
 
 static void free_fiber(ErgoWorker *w, ErgoFiber *f) {
-#if defined(ERGO_TSAN)
+#if defined(ERGO_TSAN) && !defined(ERGO_TSAN_KEEP)
     __tsan_destroy_fiber(f->tsan_fiber);
 #endif
     ergo_slot_put(&f->sched->pool, w != NULL ? &w->cache : NULL, f->slot);
