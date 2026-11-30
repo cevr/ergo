@@ -38,3 +38,28 @@ A program that uses no scheduler, no thread block and no arguments needs none of
 Skipping it is a decision of the lowering: start through `DevStartX64` when the linked objects never reach the block. That saves the 40 instructions, not the bytes. The bytes would also need objfmt's linker to drop unreferenced sections (it keeps every object's .text whole today). Follow-up for the lowering lane, not built here.
 
 Rerun: `sh rtinit-r7.sh` in the NB-5A unit directory (base sources from `git show 913b81ae3:compiler/nativert/...`, head from the tree).
+
+## Since the linker keeps only reached objects (HOST-EXTERNS-NATIVE r2)
+
+2026-11-30. Since f2e266fd14, objfmt's in-process link keeps only the objects the entry reaches. The runtime's objects are `nativert.Freestanding`, and since this round that includes the host's `ergo_sys_fs.c`, `ergo_fs.c` and `ergo_os.c`. The same three C mains are linked by `nativelower.LinkProgram` (`nativeagree link`), not by gcc and ld. Page faults are perf's `page-faults` for the whole process, averaged over 20 runs (`perf stat -r 20`).
+
+| program | instructions:u | page faults | file bytes |
+| --- | ---: | ---: | ---: |
+| hello, every object (before f2e266fd14) | 178 | 1 | 49,640 |
+| hello, reached objects | 180 | 3 | 13,192 |
+| hello, reached objects and the RW page rule | 178 | 1 | 13,200 |
+| never allocates, every object | 53 | 1 | 49,608 |
+| never allocates, reached objects | 56 | 4 | 11,400 |
+| never allocates, and the RW page rule | 53 | 1 | 11,736 |
+| one ergo_alloc + ergo_free, every object | 265 | 2 | 49,640 |
+| one ergo_alloc + ergo_free, reached objects | 268 | 5 | 11,440 |
+| one ergo_alloc + ergo_free, and the RW page rule | 266 | 2 | 11,736 |
+
+- **Why the reached link faulted more.** The dropped objects held all of `.data`. The RW segment then had no file bytes (`p_filesz` 0), so the kernel zero-mapped it, and each `.bss` page faulted on its first touch: thread 0's block, the allocator's heap words and stdout's buffer.
+- **The RW page rule** (`compiler/objfmt/link.ergo`, `linkLay` and `linkDataOff`; laws `LinkMapsTheBssPage` and `LinkRWPagesAreFewest`) has two parts:
+  - An RW segment that holds `.bss` gets at least one zero byte of `.data`. Exec then maps its page from the file and clears the rest of it, so `.bss` there needs no fault.
+  - `.data` starts on the next page when that spans the RW segment over fewer pages. This costs file bytes under one page (336 B for the two small programs), in exchange for a page the program would fault in and keep.
+- Hello's `.bss` (4,712 B: thread 0's block and stdout's 4,136 B buffer) spans two pages either way, so it takes the 1-byte rule only.
+- None of the host objects is linked into these programs: none reaches a host extern. With every object linked, they would add about 15 KB.
+
+Rerun: `/tmp/opencode/henlink/pf.sh` in the unit's run. It builds `nativeagree` from the tree, compiles the runtime's freestanding objects, and links and counts the three programs.

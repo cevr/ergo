@@ -612,6 +612,26 @@
       "killers": ["compiler/objfmt:law:LinkKeepsWhatIsReached"]
     },
     {
+      "name": "objfmt-link-bss-unmapped",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkLay",
+      "from": "\t\tsize[d] = uint64(1)\n",
+      "to": "\t\tsize[d] = uint64(0)\n",
+      "rule": "An RW segment holding .bss has file bytes, so exec maps its page and .bss there costs no fault.",
+      "killers": ["compiler/objfmt:law:LinkMapsTheBssPage"]
+    },
+    {
+      "name": "objfmt-link-rw-straddles",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r2",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkDataOff",
+      "from": "\tif linkRWPages(paged, dataSize, bssSize, bssAlign, page) < linkRWPages(near, dataSize, bssSize, bssAlign, page) {\n",
+      "to": "\tif false {\n",
+      "rule": "The RW segment starts on a page when that spans it over fewer pages.",
+      "killers": ["compiler/objfmt:law:LinkMapsTheBssPage"]
+    },
+    {
       "name": "objfmt-amd64-float-div-as-mul",
       "origin": "objfmt floats",
       "file": "compiler/objfmt/amd64emit.ergo",
