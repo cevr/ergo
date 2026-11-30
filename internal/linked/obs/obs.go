@@ -20844,7 +20844,7 @@ func slices__WithCapacityMono_i2515107422(n int) []int {
 
 //line obs.go:4388
 
-func ergo__EqualSlice_65(a, b []int) bool {
+func ergo__EqualSlice_66(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22611,7 +22611,7 @@ func ergo__EqualMap_4(a, b map[uint32]dense__ID[compiler_scheck_sstore__TKey]) b
 	return true
 }
 
-func ergo__EqualSlice_59(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
+func ergo__EqualSlice_60(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22629,7 +22629,7 @@ func ergo__EqualMap_3(a, b map[uint32][]dense__ID[compiler_scheck_sstore__TKey])
 	}
 	for k, v := range a {
 		w, ok := b[k]
-		if !ok || !ergo__EqualSlice_59(v, w) {
+		if !ok || !ergo__EqualSlice_60(v, w) {
 			return false
 		}
 	}
@@ -25179,7 +25179,7 @@ func ergo__EqualOption_9(a, b option__Option[compiler_slower__importedRecordType
 	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_9(a.as0(), b.as0()))
 }
 
-func ergo__EqualSlice_66(a, b []string) bool {
+func ergo__EqualSlice_67(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25191,7 +25191,7 @@ func ergo__EqualSlice_66(a, b []string) bool {
 	return true
 }
 
-func ergo__EqualSlice_67(a, b []uint32) bool {
+func ergo__EqualSlice_68(a, b []uint32) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25204,10 +25204,10 @@ func ergo__EqualSlice_67(a, b []uint32) bool {
 }
 
 func ergo__EqualStrings(a, b dense__Strings) bool {
-	return (a.text == b.text) && ergo__EqualSlice_66(a.tail, b.tail) && (a.pending == b.pending) && ergo__EqualSlice_67(a.spans, b.spans) && ergo__EqualSlice_67(a.slots, b.slots) && (a.used == b.used)
+	return (a.text == b.text) && ergo__EqualSlice_67(a.tail, b.tail) && (a.pending == b.pending) && ergo__EqualSlice_68(a.spans, b.spans) && ergo__EqualSlice_68(a.slots, b.slots) && (a.used == b.used)
 }
 
-func ergo__EqualSlice_61(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
+func ergo__EqualSlice_62(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25220,7 +25220,7 @@ func ergo__EqualSlice_61(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
 }
 
 func ergo__EqualCol_11(a, b dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]]) bool {
-	return ergo__EqualSlice_61(a.xs, b.xs)
+	return ergo__EqualSlice_62(a.xs, b.xs)
 }
 
 func ergo__EqualSlice_25(a, b []compiler_scheck_sstore__Decl) bool {
@@ -25449,7 +25449,7 @@ func ergo__EqualSide_8(a, b dense__Side[compiler_scheck_sstore__TKey, compiler_s
 }
 
 func ergo__EqualClaimLayout(a, b compiler_scheck_sstore__ClaimLayout) bool {
-	return (a.Op == b.Op) && ergo__EqualSlice_65(a.Positions, b.Positions)
+	return (a.Op == b.Op) && ergo__EqualSlice_66(a.Positions, b.Positions)
 }
 
 func ergo__EqualSlice_21(a, b []compiler_scheck_sstore__ClaimLayout) bool {
@@ -25485,7 +25485,7 @@ func ergo__EqualSide_7(a, b dense__Side[compiler_scheck_sstore__TKey, bool]) boo
 }
 
 func ergo__EqualCol_6(a, b dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]]) bool {
-	return ergo__EqualSlice_59(a.xs, b.xs)
+	return ergo__EqualSlice_60(a.xs, b.xs)
 }
 
 func ergo__EqualSlice_1(a, b [][]bool) bool {
@@ -25509,7 +25509,7 @@ func ergo__EqualSlice_8(a, b [][]int) bool {
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_65(a[i], b[i]) {
+		if !ergo__EqualSlice_66(a[i], b[i]) {
 			return false
 		}
 	}
@@ -25592,7 +25592,7 @@ func ergo__EqualCol_5(a, b dense__Col[compiler_scheck_sstore__FunctionClaim, boo
 	return ergo__EqualSlice_9(a.xs, b.xs)
 }
 
-func ergo__EqualSlice_58(a, b []dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
+func ergo__EqualSlice_59(a, b []dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25609,7 +25609,7 @@ func ergo__EqualSlice_6(a, b [][]dense__ID[compiler_scheck_sstore__FunctionClaim
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_58(a[i], b[i]) {
+		if !ergo__EqualSlice_59(a[i], b[i]) {
 			return false
 		}
 	}
@@ -25617,7 +25617,7 @@ func ergo__EqualSlice_6(a, b [][]dense__ID[compiler_scheck_sstore__FunctionClaim
 }
 
 func ergo__EqualSide_6(a, b dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]) bool {
-	return ergo__EqualSlice_6(a.xs, b.xs) && ergo__EqualSlice_58(a.zero, b.zero)
+	return ergo__EqualSlice_6(a.xs, b.xs) && ergo__EqualSlice_59(a.zero, b.zero)
 }
 
 func ergo__EqualFunctionClaims(a, b compiler_scheck_sstore__FunctionClaims) bool {
@@ -25625,14 +25625,14 @@ func ergo__EqualFunctionClaims(a, b compiler_scheck_sstore__FunctionClaims) bool
 }
 
 func ergo__EqualPool(a, b compiler_scheck_sstore__Pool) bool {
-	return ergo__EqualInterner(a.keys, b.keys) && ergo__EqualCol_9(a.open, b.open) && ergo__EqualSide_8(a.origin, b.origin) && ergo__EqualSlice_59(a.extra, b.extra) && ergo__EqualStrings(a.lists, b.lists) && ergo__EqualSlice_67(a.starts, b.starts) && ergo__EqualSide_5(a.layouts, b.layouts) && ergo__EqualSide_7(a.sigDefects, b.sigDefects) && ergo__EqualFunctionClaims(a.functionClaims, b.functionClaims) && (a.meter == b.meter) && (a.unset == b.unset)
+	return ergo__EqualInterner(a.keys, b.keys) && ergo__EqualCol_9(a.open, b.open) && ergo__EqualSide_8(a.origin, b.origin) && ergo__EqualSlice_60(a.extra, b.extra) && ergo__EqualStrings(a.lists, b.lists) && ergo__EqualSlice_68(a.starts, b.starts) && ergo__EqualSide_5(a.layouts, b.layouts) && ergo__EqualSide_7(a.sigDefects, b.sigDefects) && ergo__EqualFunctionClaims(a.functionClaims, b.functionClaims) && (a.meter == b.meter) && (a.unset == b.unset)
 }
 
 func ergo__EqualStore(a, b compiler_scheck_sstore__Store) bool {
-	return (a.path == b.path) && ergo__EqualSlice_66(a.imports, b.imports) && ergo__EqualStrings(a.names, b.names) && ergo__EqualCol_11(a.scope, b.scope) && ergo__EqualTable_2(a.decls, b.decls) && ergo__EqualCol(a.prints, b.prints) && ergo__EqualObjects(a.objects, b.objects) && ergo__EqualPool(a.pool, b.pool)
+	return (a.path == b.path) && ergo__EqualSlice_67(a.imports, b.imports) && ergo__EqualStrings(a.names, b.names) && ergo__EqualCol_11(a.scope, b.scope) && ergo__EqualTable_2(a.decls, b.decls) && ergo__EqualCol(a.prints, b.prints) && ergo__EqualObjects(a.objects, b.objects) && ergo__EqualPool(a.pool, b.pool)
 }
 
-func ergo__EqualSlice_69(a, b []uint8) bool {
+func ergo__EqualSlice_70(a, b []uint8) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25645,11 +25645,11 @@ func ergo__EqualSlice_69(a, b []uint8) bool {
 }
 
 func ergo__EqualTree(a, b compiler_ssyntax__Tree) bool {
-	return (a.ids == b.ids) && (a.n == b.n) && ergo__EqualSlice_69(a.kind, b.kind) && ergo__EqualSlice_67(a.tok, b.tok) && ergo__EqualSlice_67(a.a, b.a) && ergo__EqualSlice_67(a.b, b.b) && ergo__EqualSlice_67(a.extra, b.extra) && (a.ne == b.ne) && ergo__EqualSlice_67(a.stack, b.stack) && (a.top == b.top)
+	return (a.ids == b.ids) && (a.n == b.n) && ergo__EqualSlice_70(a.kind, b.kind) && ergo__EqualSlice_68(a.tok, b.tok) && ergo__EqualSlice_68(a.a, b.a) && ergo__EqualSlice_68(a.b, b.b) && ergo__EqualSlice_68(a.extra, b.extra) && (a.ne == b.ne) && ergo__EqualSlice_68(a.stack, b.stack) && (a.top == b.top)
 }
 
 func ergo__EqualCol_10(a, b dense__Col[compiler_ssyntax__Cmt, uint32]) bool {
-	return ergo__EqualSlice_67(a.xs, b.xs)
+	return ergo__EqualSlice_68(a.xs, b.xs)
 }
 
 func ergo__EqualComments(a, b compiler_ssyntax__Comments) bool {
@@ -25657,7 +25657,7 @@ func ergo__EqualComments(a, b compiler_ssyntax__Comments) bool {
 }
 
 func ergo__EqualParsed(a, b compiler_ssyntax__Parsed) bool {
-	return ergo__EqualTree(a.Tree, b.Tree) && (a.Failed == b.Failed) && (a.Code == b.Code) && (a.Message == b.Message) && (a.Offset == b.Offset) && (a.Length == b.Length) && (a.Line == b.Line) && (a.Column == b.Column) && (a.src == b.src) && ergo__EqualSlice_69(a.kinds, b.kinds) && ergo__EqualSlice_67(a.starts, b.starts) && ergo__EqualSlice_67(a.ends, b.ends) && ergo__EqualComments(a.cmts, b.cmts) && ergo__EqualSlice_67(a.gFirst, b.gFirst) && ergo__EqualSlice_67(a.gLast, b.gLast) && (a.cmt0 == b.cmt0) && (a.HasFix == b.HasFix) && (a.FixOffset == b.FixOffset) && (a.FixLength == b.FixLength) && (a.FixText == b.FixText)
+	return ergo__EqualTree(a.Tree, b.Tree) && (a.Failed == b.Failed) && (a.Code == b.Code) && (a.Message == b.Message) && (a.Offset == b.Offset) && (a.Length == b.Length) && (a.Line == b.Line) && (a.Column == b.Column) && (a.src == b.src) && ergo__EqualSlice_70(a.kinds, b.kinds) && ergo__EqualSlice_68(a.starts, b.starts) && ergo__EqualSlice_68(a.ends, b.ends) && ergo__EqualComments(a.cmts, b.cmts) && ergo__EqualSlice_68(a.gFirst, b.gFirst) && ergo__EqualSlice_68(a.gLast, b.gLast) && (a.cmt0 == b.cmt0) && (a.HasFix == b.HasFix) && (a.FixOffset == b.FixOffset) && (a.FixLength == b.FixLength) && (a.FixText == b.FixText)
 }
 
 func ergo__EqualFile(a, b compiler_scheck_sbind__File) bool {
@@ -25676,7 +25676,7 @@ func ergo__EqualSlice_10(a, b []compiler_scheck_sbind__File) bool {
 	return true
 }
 
-func ergo__EqualSlice_57(a, b []compiler_ssyntax__Parsed) bool {
+func ergo__EqualSlice_58(a, b []compiler_ssyntax__Parsed) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25689,14 +25689,14 @@ func ergo__EqualSlice_57(a, b []compiler_ssyntax__Parsed) bool {
 }
 
 func ergo__EqualSide_3(a, b dense__Side[compiler_scheck_sstore__PNode, uint32]) bool {
-	return ergo__EqualSlice_67(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_68(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSide_4(a, b dense__Side[compiler_scheck_sstore__PNode, uint8]) bool {
-	return ergo__EqualSlice_69(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_70(a.xs, b.xs) && (a.zero == b.zero)
 }
 
-func ergo__EqualSlice_64(a, b []dense__Opt[dense__Str]) bool {
+func ergo__EqualSlice_65(a, b []dense__Opt[dense__Str]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25709,7 +25709,7 @@ func ergo__EqualSlice_64(a, b []dense__Opt[dense__Str]) bool {
 }
 
 func ergo__EqualSide_2(a, b dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]]) bool {
-	return ergo__EqualSlice_64(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_65(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSide_1(a, b dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef]) bool {
@@ -25732,7 +25732,7 @@ func ergo__EqualUses(a, b compiler_scheck_sbind__Uses) bool {
 	return ergo__EqualSide_3(a.at, b.at) && ergo__EqualSide_4(a.defs, b.defs) && ergo__EqualSide_2(a.names, b.names) && ergo__EqualSide_1(a.ext, b.ext) && ergo__EqualSlice_11(a.Missing, b.Missing)
 }
 
-func ergo__EqualSlice_62(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool {
+func ergo__EqualSlice_63(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25745,23 +25745,23 @@ func ergo__EqualSlice_62(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool 
 }
 
 func ergo__EqualCol_7(a, b dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]]) bool {
-	return ergo__EqualSlice_62(a.xs, b.xs)
+	return ergo__EqualSlice_63(a.xs, b.xs)
 }
 
 func ergo__EqualParents(a, b compiler_scheck_sbind__Parents) bool {
-	return ergo__EqualSlice_67(a.base, b.base) && (a.ids == b.ids) && ergo__EqualCol_7(a.up, b.up) && ergo__EqualSlice_67(a.first, b.first) && ergo__EqualSlice_67(a.kids, b.kids) && (a.written == b.written)
+	return ergo__EqualSlice_68(a.base, b.base) && (a.ids == b.ids) && ergo__EqualCol_7(a.up, b.up) && ergo__EqualSlice_68(a.first, b.first) && ergo__EqualSlice_68(a.kids, b.kids) && (a.written == b.written)
 }
 
 func ergo__EqualSide(a, b dense__Side[compiler_scheck_sstore__Decl, int]) bool {
-	return ergo__EqualSlice_65(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_66(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualKinds(a, b compiler_scheck_stypes__Kinds) bool {
-	return ergo__EqualSlice_66(a.Names, b.Names) && ergo__EqualSlice_8(a.Of, b.Of) && ergo__EqualSlice_8(a.Raw, b.Raw) && (a.Steps == b.Steps) && ergo__EqualSide(a.at, b.at)
+	return ergo__EqualSlice_67(a.Names, b.Names) && ergo__EqualSlice_8(a.Of, b.Of) && ergo__EqualSlice_8(a.Raw, b.Raw) && (a.Steps == b.Steps) && ergo__EqualSide(a.at, b.at)
 }
 
 func ergo__EqualExt(a, b compiler_scheck_stypes__Ext) bool {
-	return (a.Head == b.Head) && ergo__EqualSlice_65(a.Kinds, b.Kinds)
+	return (a.Head == b.Head) && ergo__EqualSlice_66(a.Kinds, b.Kinds)
 }
 
 func ergo__EqualSlice_38(a, b []compiler_scheck_stypes__Ext) bool {
@@ -25777,7 +25777,7 @@ func ergo__EqualSlice_38(a, b []compiler_scheck_stypes__Ext) bool {
 }
 
 func ergo__EqualForeign(a, b compiler_scheck_stypes__Foreign) bool {
-	return (a.Qual == b.Qual) && (a.Name == b.Name) && (a.Arity == b.Arity) && (a.Path == b.Path) && (a.Print == b.Print) && (a.Key == b.Key) && ergo__EqualSlice_65(a.Variants, b.Variants)
+	return (a.Qual == b.Qual) && (a.Name == b.Name) && (a.Arity == b.Arity) && (a.Path == b.Path) && (a.Print == b.Print) && (a.Key == b.Key) && ergo__EqualSlice_66(a.Variants, b.Variants)
 }
 
 func ergo__EqualSlice_39(a, b []compiler_scheck_stypes__Foreign) bool {
@@ -25793,7 +25793,7 @@ func ergo__EqualSlice_39(a, b []compiler_scheck_stypes__Foreign) bool {
 }
 
 func ergo__EqualIfaceDecl(a, b compiler_scheck_stypes__IfaceDecl) bool {
-	return (a.Name == b.Name) && (a.Type == b.Type) && ergo__EqualSlice_65(a.Kinds, b.Kinds) && ergo__EqualSlice_65(a.Variants, b.Variants) && (a.Alias == b.Alias) && (a.Print == b.Print) && (a.Key == b.Key) && (a.Harness == b.Harness) && (a.Extern == b.Extern) && (a.Generic == b.Generic)
+	return (a.Name == b.Name) && (a.Type == b.Type) && ergo__EqualSlice_66(a.Kinds, b.Kinds) && ergo__EqualSlice_66(a.Variants, b.Variants) && (a.Alias == b.Alias) && (a.Print == b.Print) && (a.Key == b.Key) && (a.Harness == b.Harness) && (a.Extern == b.Extern) && (a.Generic == b.Generic)
 }
 
 func ergo__EqualSlice_41(a, b []compiler_scheck_stypes__IfaceDecl) bool {
@@ -25821,7 +25821,7 @@ func ergo__EqualSlice_36(a, b []compiler_scheck_stypes__Bracket) bool {
 }
 
 func ergo__EqualRoleMember(a, b compiler_scheck_stypes__RoleMember) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_36(a.Own, b.Own) && (a.Mut == b.Mut) && (a.Fallible == b.Fallible) && (a.Sig == b.Sig) && ergo__EqualSlice_65(a.Positions, b.Positions)
+	return (a.Name == b.Name) && ergo__EqualSlice_36(a.Own, b.Own) && (a.Mut == b.Mut) && (a.Fallible == b.Fallible) && (a.Sig == b.Sig) && ergo__EqualSlice_66(a.Positions, b.Positions)
 }
 
 func ergo__EqualSlice_44(a, b []compiler_scheck_stypes__RoleMember) bool {
@@ -25837,7 +25837,7 @@ func ergo__EqualSlice_44(a, b []compiler_scheck_stypes__RoleMember) bool {
 }
 
 func ergo__EqualRole(a, b compiler_scheck_stypes__Role) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_36(a.Params, b.Params) && ergo__EqualSlice_44(a.Members, b.Members) && (a.Self == b.Self) && ergo__EqualSlice_59(a.Includes, b.Includes)
+	return (a.Name == b.Name) && ergo__EqualSlice_36(a.Params, b.Params) && ergo__EqualSlice_44(a.Members, b.Members) && (a.Self == b.Self) && ergo__EqualSlice_60(a.Includes, b.Includes)
 }
 
 func ergo__EqualSlice_43(a, b []compiler_scheck_stypes__Role) bool {
@@ -25892,7 +25892,7 @@ func ergo__EqualSlice_40(a, b []compiler_scheck_stypes__Iface) bool {
 	return true
 }
 
-func ergo__EqualSlice_63(a, b []dense__Opt[compiler_ssyntax__Node]) bool {
+func ergo__EqualSlice_64(a, b []dense__Opt[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25917,7 +25917,7 @@ func ergo__EqualSlice_46(a, b []compiler_scheck_stypes__SelfBound) bool {
 }
 
 func ergo__EqualFn(a, b compiler_scheck_sexpr__Fn) bool {
-	return (a.File == b.File) && (a.Decl == b.Decl) && (a.Name == b.Name) && ergo__EqualSlice_66(a.Params, b.Params) && ergo__EqualSlice_9(a.Rows, b.Rows) && ergo__EqualSlice_9(a.Own, b.Own) && ergo__EqualSlice_63(a.Names, b.Names) && (a.Sig == b.Sig) && (a.Body == b.Body) && ergo__EqualSlice_9(a.Takes, b.Takes) && ergo__EqualSlice_66(a.Pnames, b.Pnames) && (a.Close == b.Close) && ergo__EqualSlice_46(a.SelfBounds, b.SelfBounds) && (a.SelfArity == b.SelfArity) && (a.SelfRole == b.SelfRole) && (a.fromDep == b.fromDep)
+	return (a.File == b.File) && (a.Decl == b.Decl) && (a.Name == b.Name) && ergo__EqualSlice_67(a.Params, b.Params) && ergo__EqualSlice_9(a.Rows, b.Rows) && ergo__EqualSlice_9(a.Own, b.Own) && ergo__EqualSlice_64(a.Names, b.Names) && (a.Sig == b.Sig) && (a.Body == b.Body) && ergo__EqualSlice_9(a.Takes, b.Takes) && ergo__EqualSlice_67(a.Pnames, b.Pnames) && (a.Close == b.Close) && ergo__EqualSlice_46(a.SelfBounds, b.SelfBounds) && (a.SelfArity == b.SelfArity) && (a.SelfRole == b.SelfRole) && (a.fromDep == b.fromDep)
 }
 
 func ergo__EqualSlice_15(a, b []compiler_scheck_sexpr__Fn) bool {
@@ -25933,7 +25933,7 @@ func ergo__EqualSlice_15(a, b []compiler_scheck_sexpr__Fn) bool {
 }
 
 func ergo__EqualRec(a, b compiler_scheck_sexpr__Rec) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_66(a.Params, b.Params) && ergo__EqualSlice_14(a.Fields, b.Fields) && (a.Op == b.Op) && (a.Derived == b.Derived)
+	return (a.Name == b.Name) && ergo__EqualSlice_67(a.Params, b.Params) && ergo__EqualSlice_14(a.Fields, b.Fields) && (a.Op == b.Op) && (a.Derived == b.Derived)
 }
 
 func ergo__EqualSlice_17(a, b []compiler_scheck_sexpr__Rec) bool {
@@ -25997,7 +25997,7 @@ func ergo__EqualSlice_13(a, b []compiler_scheck_sexpr__Dep) bool {
 }
 
 func ergo__EqualSide_9(a, b dense__Side[compiler_scheck_sstore__TKey, int]) bool {
-	return ergo__EqualSlice_65(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_66(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSlice_7(a, b [][]dense__ID[compiler_scheck_sstore__TKey]) bool {
@@ -26005,7 +26005,7 @@ func ergo__EqualSlice_7(a, b [][]dense__ID[compiler_scheck_sstore__TKey]) bool {
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_59(a[i], b[i]) {
+		if !ergo__EqualSlice_60(a[i], b[i]) {
 			return false
 		}
 	}
@@ -26017,11 +26017,11 @@ func ergo__EqualUnions(a, b compiler_scheck_sinfer__Unions) bool {
 }
 
 func ergo__EqualCol_8(a, b dense__Col[compiler_scheck_sstore__PNode, int]) bool {
-	return ergo__EqualSlice_65(a.xs, b.xs)
+	return ergo__EqualSlice_66(a.xs, b.xs)
 }
 
 func ergo__EqualSide_10(a, b dense__Side[dense__Str, int]) bool {
-	return ergo__EqualSlice_65(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_66(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSlice_20(a, b []compiler_scheck_sexpr__tsTerm) bool {
@@ -26053,7 +26053,7 @@ func ergo__EqualSlice_19(a, b []compiler_scheck_sexpr__paramCons) bool {
 }
 
 func ergo__EqualdeclFact(a, b compiler_scheck_sexpr__declFact) bool {
-	return (a.file == b.file) && (a.decl == b.decl) && (a.isStruct == b.isStruct) && (a.isOp == b.isOp) && (a.isUnion == b.isUnion) && (a.isMachine == b.isMachine) && (a.refined == b.refined) && (a.whereText == b.whereText) && (a.parseName == b.parseName) && (a.specNode == b.specNode) && (a.underT == b.underT) && ergo__EqualSlice_59(a.variants, b.variants) && ergo__EqualSlice_19(a.params, b.params) && ergo__EqualSlice_59(a.claims, b.claims)
+	return (a.file == b.file) && (a.decl == b.decl) && (a.isStruct == b.isStruct) && (a.isOp == b.isOp) && (a.isUnion == b.isUnion) && (a.isMachine == b.isMachine) && (a.refined == b.refined) && (a.whereText == b.whereText) && (a.parseName == b.parseName) && (a.specNode == b.specNode) && (a.underT == b.underT) && ergo__EqualSlice_60(a.variants, b.variants) && ergo__EqualSlice_19(a.params, b.params) && ergo__EqualSlice_60(a.claims, b.claims)
 }
 
 func ergo__EqualSlice_18(a, b []compiler_scheck_sexpr__declFact) bool {
@@ -26085,7 +26085,7 @@ func ergo__EqualtypeFacts(a, b compiler_scheck_sexpr__typeFacts) bool {
 }
 
 func ergo__EqualPkg(a, b compiler_scheck_sexpr__Pkg) bool {
-	return ergo__EqualSlice_10(a.Files, b.Files) && ergo__EqualSlice_57(a.Parsed, b.Parsed) && ergo__EqualUses(a.U, b.U) && ergo__EqualParents(a.Ps, b.Ps) && ergo__EqualKinds(a.Kinds, b.Kinds) && ergo__EqualSlice_38(a.Ext, b.Ext) && ergo__EqualSlice_39(a.Foreign, b.Foreign) && ergo__EqualSlice_40(a.Ifaces, b.Ifaces) && ergo__EqualSlice_15(a.Fns, b.Fns) && ergo__EqualSlice_17(a.Recs, b.Recs) && ergo__EqualSlice_16(a.Parses, b.Parses) && ergo__EqualSlice_12(a.Claims, b.Claims) && ergo__EqualSlice_37(a.FunctionClaimIssues, b.FunctionClaimIssues) && ergo__EqualSlice_43(a.Roles, b.Roles) && ergo__EqualSlice_13(a.Deps, b.Deps) && ergo__EqualUnions(a.Unions, b.Unions) && ergo__EqualCol_8(a.fnBy, b.fnBy) && ergo__EqualSide_10(a.named, b.named) && ergo__EqualSlice_65(a.sameName, b.sameName) && ergo__EqualSide(a.recBy, b.recBy) && ergo__EqualtypeFacts(a.facts, b.facts)
+	return ergo__EqualSlice_10(a.Files, b.Files) && ergo__EqualSlice_58(a.Parsed, b.Parsed) && ergo__EqualUses(a.U, b.U) && ergo__EqualParents(a.Ps, b.Ps) && ergo__EqualKinds(a.Kinds, b.Kinds) && ergo__EqualSlice_38(a.Ext, b.Ext) && ergo__EqualSlice_39(a.Foreign, b.Foreign) && ergo__EqualSlice_40(a.Ifaces, b.Ifaces) && ergo__EqualSlice_15(a.Fns, b.Fns) && ergo__EqualSlice_17(a.Recs, b.Recs) && ergo__EqualSlice_16(a.Parses, b.Parses) && ergo__EqualSlice_12(a.Claims, b.Claims) && ergo__EqualSlice_37(a.FunctionClaimIssues, b.FunctionClaimIssues) && ergo__EqualSlice_43(a.Roles, b.Roles) && ergo__EqualSlice_13(a.Deps, b.Deps) && ergo__EqualUnions(a.Unions, b.Unions) && ergo__EqualCol_8(a.fnBy, b.fnBy) && ergo__EqualSide_10(a.named, b.named) && ergo__EqualSlice_66(a.sameName, b.sameName) && ergo__EqualSide(a.recBy, b.recBy) && ergo__EqualtypeFacts(a.facts, b.facts)
 }
 
 func ergo__EqualDep(a, b compiler_scheck_sexpr__Dep) bool {
@@ -27134,7 +27134,7 @@ func strconv__FormatInt(n int64, base int) string {
 
 //line obs.go:6948
 
-func ergo__EqualSlice_60(a, b []dense__ID[compiler_ssyntax__Node]) bool {
+func ergo__EqualSlice_61(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27147,10 +27147,10 @@ func ergo__EqualSlice_60(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 }
 
 func ergo__EqualfailureExit(a, b compiler_slower__failureExit) bool {
-	return (a.at == b.at) && ergo__EqualSlice_60(a.operands, b.operands)
+	return (a.at == b.at) && ergo__EqualSlice_61(a.operands, b.operands)
 }
 
-func ergo__EqualSlice_56(a, b []compiler_slower__failureExit) bool {
+func ergo__EqualSlice_57(a, b []compiler_slower__failureExit) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -27163,7 +27163,7 @@ func ergo__EqualSlice_56(a, b []compiler_slower__failureExit) bool {
 }
 
 func ergo__EqualfalliblePlan(a, b compiler_slower__falliblePlan) bool {
-	return ergo__EqualSlice_56(a.exits, b.exits) && (a.flat == b.flat)
+	return ergo__EqualSlice_57(a.exits, b.exits) && (a.flat == b.flat)
 }
 
 func ergo__EqualSome_8(a, b option__Some[compiler_slower__falliblePlan]) bool {
@@ -28063,7 +28063,7 @@ func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__P
 //line obs.go:7107
 
 func ergo__EqualSome_3(a, b option__Some[[]dense__ID[compiler_ssyntax__Node]]) bool {
-	return ergo__EqualSlice_60(a.Value, b.Value)
+	return ergo__EqualSlice_61(a.Value, b.Value)
 }
 
 func ergo__EqualOption_3(a, b option__Option[[]dense__ID[compiler_ssyntax__Node]]) bool {
@@ -29375,7 +29375,7 @@ func ergo__ClonecontrolPlan(v compiler_slower__controlPlan) compiler_slower__con
 }
 
 func ergo__EqualmergeEntry(a, b compiler_slower__mergeEntry) bool {
-	return (a.name == b.name) && ergo__EqualSlice_66(a.args, b.args) && (a.slot == b.slot)
+	return (a.name == b.name) && ergo__EqualSlice_67(a.args, b.args) && (a.slot == b.slot)
 }
 
 func ergo__EqualSome_10(a, b option__Some[compiler_slower__mergeEntry]) bool {
@@ -29386,7 +29386,7 @@ func ergo__EqualOption_10(a, b option__Option[compiler_slower__mergeEntry]) bool
 	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_10(a.as0(), b.as0()))
 }
 
-func ergo__EqualSlice_55(a, b []compiler_slower__aPCallArg) bool {
+func ergo__EqualSlice_56(a, b []compiler_slower__aPCallArg) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -29399,7 +29399,7 @@ func ergo__EqualSlice_55(a, b []compiler_slower__aPCallArg) bool {
 }
 
 func ergo__EqualaPCall(a, b compiler_slower__aPCall) bool {
-	return (a.path == b.path) && (a.name == b.name) && ergo__EqualSlice_55(a.args, b.args)
+	return (a.path == b.path) && (a.name == b.name) && ergo__EqualSlice_56(a.args, b.args)
 }
 
 func ergo__EqualSome_7(a, b option__Some[compiler_slower__aPCall]) bool {
@@ -171726,7 +171726,7 @@ func (p compiler_snativeobj__Package) checkOp(f compiler_snativeobj__Func, op co
 			/*line nativeobj/check.ergo:353:3*/ return compiler_snativeobj__bad(f.Name + ": make-closure unknown target " + mc.Target)
 		}
 		/*line nativeobj/check.ergo:355:2*/ dt_1 := p.Types[f.slotType(mc.Dst)]
-		/*line nativeobj/check.ergo:356:2*/ if !ergo__EqualSlice_65(dt_1.Params, p.Funcs[ti].Params) || !ergo__EqualSlice_65(dt_1.Results, p.Funcs[ti].Results) {
+		/*line nativeobj/check.ergo:356:2*/ if !ergo__EqualSlice_66(dt_1.Params, p.Funcs[ti].Params) || !ergo__EqualSlice_66(dt_1.Results, p.Funcs[ti].Results) {
 			/*line nativeobj/check.ergo:357:3*/ return compiler_snativeobj__bad(f.Name + ": make-closure target signature mismatch")
 		}
 		/*line nativeobj/check.ergo:359:2*/ if mc.Env >= 0 {
@@ -287299,7 +287299,7 @@ func compiler_snativelower__sameInBothABIsFlat(p compiler_snativeobj__Package, f
 	}
 	/*line nativelower/lower.ergo:940:1*/ p_2 := v_1
 	/*line nativelower/lower.ergo:940:1*/ cp := p_2.F0
-	/*line nativelower/lower.ergo:941:1*/ out.Val = ergo__EqualSlice_65(ip, cp)
+	/*line nativelower/lower.ergo:941:1*/ out.Val = ergo__EqualSlice_66(ip, cp)
 	/*line nativelower/lower.ergo:941:1*/ return false
 }
 

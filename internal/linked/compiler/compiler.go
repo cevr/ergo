@@ -1506,7 +1506,7 @@ func ergo__textcompiler_sformat__OutputLimit(v compiler_sformat__OutputLimit) st
 	return "{" + "Limit:" + ergo.TextInt(int64(v.Limit)) + " Built:" + ergo.TextInt(int64(v.Built)) + "}"
 }
 
-func ergo__EqualSlice_11(a, b []string) bool {
+func ergo__EqualSlice_12(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -4162,7 +4162,7 @@ func cmp__CompareMono_i848563180(a uint32, b uint32) int {
 
 //line compiler.go:2549
 
-func ergo__EqualSlice_12(a, b []uint32) bool {
+func ergo__EqualSlice_13(a, b []uint32) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -4175,7 +4175,7 @@ func ergo__EqualSlice_12(a, b []uint32) bool {
 }
 
 func ergo__EqualSome_3(a, b option__Some[[]uint32]) bool {
-	return ergo__EqualSlice_12(a.Value, b.Value)
+	return ergo__EqualSlice_13(a.Value, b.Value)
 }
 
 func ergo__EqualOption_3(a, b option__Option[[]uint32]) bool {
@@ -5305,7 +5305,7 @@ func (f codegraph__FileLength) LongFile(max_1 int) bool {
 //line compiler.go:3030
 
 func ergo__EqualSome_2(a, b option__Some[[]string]) bool {
-	return ergo__EqualSlice_11(a.Value, b.Value)
+	return ergo__EqualSlice_12(a.Value, b.Value)
 }
 
 func ergo__EqualOption_2(a, b option__Option[[]string]) bool {
@@ -5446,7 +5446,7 @@ func (d codegraph__Directory) WideDirectory(max_1 int) bool {
 
 //line compiler.go:3053
 
-func ergo__EqualSlice_10(a, b []int) bool {
+func ergo__EqualSlice_11(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -5459,7 +5459,7 @@ func ergo__EqualSlice_10(a, b []int) bool {
 }
 
 func ergo__EqualSome_1(a, b option__Some[[]int]) bool {
-	return ergo__EqualSlice_10(a.Value, b.Value)
+	return ergo__EqualSlice_11(a.Value, b.Value)
 }
 
 func ergo__EqualOption_1(a, b option__Option[[]int]) bool {
@@ -55200,7 +55200,7 @@ func compiler_sformat__CommentsHold(env *ergo__Env, src string) bool {
 		}
 	}
 	/*line format/laws.ergo:44:1*/ after := compiler_ssyntax__Parse(out)
-	/*line format/laws.ergo:45:1*/ return !after.Failed && ergo__EqualSlice_11(compiler_sformat__Comments(compiler_ssyntax__Parse(src)), compiler_sformat__Comments(after))
+	/*line format/laws.ergo:45:1*/ return !after.Failed && ergo__EqualSlice_12(compiler_sformat__Comments(compiler_ssyntax__Parse(src)), compiler_sformat__Comments(after))
 }
 
 //line format/laws.ergo:40
