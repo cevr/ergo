@@ -95,9 +95,9 @@
       "name": "ssaopt-inline-none",
       "origin": "ssaopt inline (moved from nativelower-inline-none, NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
-      "decl": "Inlined",
-      "from": "\t\t\tif inlinable(funcs[i]) {\n",
-      "to": "\t\t\tif false && inlinable(funcs[i]) {\n",
+      "decl": "calleeOf",
+      "from": "\tif !inlinable(f) || ownsCounted(p, f) {\n",
+      "to": "\tif true {\n",
       "rule": "A call of a function within the budget, outside a cycle, lowers to no call: a capability call through its provider's forwarding adapter included (docs/receipts/native-capability-call.md). Killed by hand (InlineBudgetIsTheBound); the judging run is owed (crunch).",
       "killers": ["compiler/ssaopt:law:InlineBudgetIsTheBound", "compiler/ssaopt:law:InlineZeroesWhatTheBodyReadsFirst", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
       "gap": "not-run-crunch"
@@ -166,6 +166,50 @@
       "to": "if nativeobj.FuncHasClosureEnv(f) {",
       "rule": "A function over InlineBudget stays a call. Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineBudgetIsTheBound"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-pinned-argument-inlined",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "fits",
+      "from": " && !pinsArgument(f, g.fn, call)",
+      "to": "",
+      "rule": "A looping callee whose register parameter would become a frame slot of the caller stays a call (genb, cap: slower otherwise). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineKeepsRegisterParameters"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-counted-owner-inlined",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "calleeOf",
+      "from": "\tif !inlinable(f) || ownsCounted(p, f) {\n",
+      "to": "\tif !inlinable(f) {\n",
+      "rule": "A callee that keeps a counted reference in frame memory stays a call (the RC plan copies it twice and drops it at the caller's exits). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineLeavesCountedOwners"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-loop-beside-counted-frame-inlined",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "fits",
+      "from": " && !loopsOverCounted(p, f, g.fn)",
+      "to": "",
+      "rule": "A looping callee stays a call in a caller that keeps a counted reference in frame memory (sc2: slower otherwise). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineKeepsCountedFrames", "compiler/ssaopt:law:InlineFallsBackToTheWrittenBody"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-written-body-fallback-dropped",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "inlineInto",
+      "from": "let plain = if g >= 0 && changed[g] {",
+      "to": "let plain = if false && g >= 0 && changed[g] {",
+      "rule": "When a callee's inlined form does not fit, its written form is inlined, its own calls kept (sc2's task body). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:InlineFallsBackToTheWrittenBody"],
       "gap": "not-run-crunch"
     }
   ]
