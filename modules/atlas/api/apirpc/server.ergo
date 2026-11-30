@@ -371,6 +371,20 @@ func handle[R](tag string, payload string, answer func(r Request) apiapi.Outcome
 				return rpc.Refuse[string](u)
 			}
 			rpc.Encode(v)
+		case apiapi.PlanRunReply as reply:
+			let v = reply.Value
+			exactApiPlanRunOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
+		case apiapi.PlanStatusReply as reply:
+			let v = reply.Value
+			exactApiPlanRunOutput(v) catch {
+			case rpc.Unrepresentable as u:
+				return rpc.Refuse[string](u)
+			}
+			rpc.Encode(v)
 		case apiapi.LoginReply as reply:
 			let v = reply.Value
 			rpc.Encode(v)
@@ -845,6 +859,16 @@ func Fits(r Request, o apiapi.Outcome) bool {
 		case apiapi.NoticeAckReply:
 		case apiapi.UnitRunReply as reply:
 			exactApiUnitRunOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.PlanRunReply as reply:
+			exactApiPlanRunOutput(reply.Value) catch {
+			case rpc.Unrepresentable:
+				return false
+			}
+		case apiapi.PlanStatusReply as reply:
+			exactApiPlanRunOutput(reply.Value) catch {
 			case rpc.Unrepresentable:
 				return false
 			}

@@ -1,0 +1,98 @@
+import exec
+import strings
+
+func editAt(id string, path string, from string, to string) string {
+	"{\"id\":\"\(id)\",\"name\":\"edit\",\"args\":\"{\\\"path\\\":\\\"\(path)\\\",\\\"old_string\\\":\\\"\(from)\\\",\\\"new_string\\\":\\\"\(to)\\\"}\"}"
+}
+
+// editScript is a scripted implementor that edits its unit's file once, from todo to says, and answers done.
+func editScript(unit string, says string) string {
+	"{\"rounds\":[[{\"text\":\"\",\"calls\":[\(editAt("e-\(unit)", "src/\(unit)/f.txt", "todo", says))]},{\"text\":\"\(unit) done\",\"calls\":[]}]]}"
+}
+
+func planCheck(name string, words []string, surface string) string {
+	"{\"name\":\"\(name)\",\"argv\":\(argv(words)),\"surfaces\":[\"\(surface)\"]}"
+}
+
+func planUnit(unit string, requires []string, script string, check string) string {
+	let mut req = []string{}
+	for _, r in requires {
+		req = req.Append(quoted(r))
+	}
+	"{\"unit\":\"\(unit)\",\"requires\":[\(strings.Join(req, ","))],\"writes\":[\"src/\(unit)\"],\"prompt\":\"make src/\(unit)/f.txt say \(unit) done\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"\(script)\"},\"verifier\":[],\"checks\":[\(check)],\"spend\":{\"input\":0,\"output\":0}}"
+}
+
+// PlanDrillFiles are the plan's repository (src/a, src/b, src/c and src/d, each saying todo), its plan and its scripts: one unit runs at a time, c first (so its event list has one order; the parallel drill runs two at once); b requires a; each unit's scripted implementor edits its file; c's check has the owner hold atlas down through the daemon at url once; d's check always fails, so d gets its two rounds and is stuck; the end-to-end check every land runs, at its first run, asks the daemon that runs it ($PPID) to cut over and waits for the drill's word on the go pipe, so the cutover comes mid-land.
+func PlanDrillFiles(r UnitRig, url string) Map[string, string] {
+	let d = r.Dir
+	let holds = argv([]string{"sh", "-c", "if [ ! -e \(d)/held ]; then : > \(d)/held; \(r.Exe) --store :memory: remote \(url) hold-down --why 'the owner looks at c before it lands' > /dev/null; fi"})
+	let e2e = "{\"name\":\"e2e\",\"argv\":\(argv([]string{"sh", "-c", "if [ ! -e \(d)/cut ]; then : > \(d)/cut; kill -USR1 $PPID; cat \(d)/go > /dev/null; fi"})),\"surfaces\":[]}"
+	let units = []string{
+		"{\"unit\":\"c\",\"requires\":[],\"writes\":[\"src/c\"],\"prompt\":\"make src/c/f.txt say c done\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"c.json\"},\"verifier\":[],\"checks\":[{\"name\":\"c-holds\",\"argv\":\(holds),\"surfaces\":[\"src/c\"]}],\"spend\":{\"input\":0,\"output\":0}}",
+		planUnit("a", []string{}, "a.json", planCheck("a-ok", []string{"grep", "-q", "a done", "src/a/f.txt"}, "src/a")),
+		planUnit("b", []string{"a"}, "b.json", planCheck("b-ok", []string{"grep", "-q", "b done", "src/b/f.txt"}, "src/b")),
+		planUnit("d", []string{}, "d-r{round}.json", planCheck("d-fails", []string{"false"}, "src/d")),
+	}
+	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":1,\"rounds\":2,\"familyCaps\":[{\"family\":\"anthropic\",\"cap\":2}],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[\(e2e)],\"units\":[\(strings.Join(units, ","))]}"
+	Map[string, string]{
+		"\(d)/a.json":    editScript("a", "a done"),
+		"\(d)/b.json":    editScript("b", "b done"),
+		"\(d)/c.json":    editScript("c", "c done"),
+		"\(d)/d-r1.json": editScript("d", "d try 1"),
+		"\(d)/d-r2.json": editScript("d", "d try 2"),
+		"\(d)/plan.json": plan,
+	}
+}
+
+// PlanRepo is the tree the plan's base starts with.
+func PlanRepo() Map[string, string] {
+	Map[string, string]{"README.md": "base\n", "src/a/f.txt": "todo\n", "src/b/f.txt": "todo\n", "src/c/f.txt": "todo\n", "src/d/f.txt": "todo\n"}
+}
+
+func runQuiet(runner exec.Runner, role string, name string, args []string) string fails DrillFailed {
+	let res = runner.Run(exec.New(name, args)) catch {
+	case exec.NotFound as e:
+		return startFailed(role, "not found: \(e.Name)")
+	case exec.Denied as e:
+		return startFailed(role, "denied: \(e.Name)")
+	case exec.Failed as e:
+		return startFailed(role, e.Reason)
+	}
+	if res.Status != 0 {
+		return startFailed(role, "\(name) exited \(res.Status): \(strings.TrimSpace(res.Stderr))")
+	}
+	res.Stdout
+}
+
+// PlanDrill runs the orchestrator loop through `serve --control` on scripted providers: the owner asks for plan p over RPC and the call returns at once; the daemon's worker runs the units one at a time, and c's check holds atlas down, so the loop stops before its next act until the owner releases the hold; c's land's end-to-end check has the daemon cut over to its successor mid-land; the successor goes on with that land, from the act its ledger records, lands a and then b, which requires it, gives d its second round and records it stuck, and ends the plan. The owner reads the plan's event list, and the base's history shows the three landed heads.
+func PlanDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, initRepo func(origin string, tree Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
+	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
+	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}
+	let old = try startServe(sessions, rig, "old", []string{"--http", "127.0.0.1:0", "--control", r.Control})
+	let addr = echoUntil(old, "old", "serving epoch=1", out)
+	if addr == "" {
+		return startFailed("old", "no address")
+	}
+	let url = "http://\(addr)/rpc"
+	try write(PlanDrillFiles(r, url))
+	try initRepo("\(r.Dir)/repo", PlanRepo())
+	let _ = try runQuiet(runner, "fifo", "mkfifo", []string{"\(r.Dir)/go"})
+	try remote(runner, steer, url, "owner", []string{"plan-run", "--plan", "\(r.Dir)/plan.json"}, out)
+	let _ = echoUntilPrefix(old, "old", "work: plan p held before", out)
+	try remote(runner, steer, url, "owner", []string{"hold-release", "--note", "seen"}, out)
+	let _ = echoUntil(old, "old", "cutover requested", out)
+	let next = try startServe(sessions, rig, "new", []string{"--take-over", r.Control})
+	let _ = echoUntil(next, "new", "waiting for the handover", out)
+	let _ = try runQuiet(runner, "go", "sh", []string{"-c", "echo go > \(r.Dir)/go"})
+	let _ = echoUntil(old, "old", "", out)
+	out("old: exit \(old.Wait())")
+	let _ = echoUntilPrefix(next, "new", "work: plan p: plan ended", out)
+	try remote(runner, steer, url, "owner", []string{"plan-status", "--plan", "p"}, out)
+	let log = try runQuiet(runner, "git", "git", []string{"-C", "\(r.Dir)/repo", "log", "--format=%h %s"})
+	for _, l in strings.Split(strings.TrimSpace(log), "\n") {
+		out("base: \(l)")
+	}
+	try signalDaemon(runner, "new", next, "TERM")
+	let _ = echoUntil(next, "new", "", out)
+	out("new: exit \(next.Wait())")
+}

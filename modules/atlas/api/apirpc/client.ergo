@@ -1850,6 +1850,72 @@ func UnitRun(client Client, input api.UnitRunInput) api.UnitRunOutput fails memo
 	}
 }
 
+// PlanRunChecked calls api.Api's PlanRun on the server; the wire's failures are
+// typed failures.
+func PlanRunChecked(client Client, input api.PlanRunInput) api.PlanRunOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.PlanRunRequest{Input: input}
+	let text = try rpc.Call(client.conn, "PlanRun", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "PlanRun failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[api.PlanRunOutput]("value", text)
+	try exactApiPlanRunOutput(v)
+	v
+}
+
+// PlanRun calls api.Api's PlanRun on the server, as PlanRunChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func PlanRun(client Client, input api.PlanRunInput) api.PlanRunOutput fails memory.InvalidInput | memory.StoreFailed {
+	try PlanRunChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[api.PlanRunOutput](u)
+	case rpc.Transport as t:
+		return rpc.Lost[api.PlanRunOutput](t)
+	}
+}
+
+// PlanStatusChecked calls api.Api's PlanStatus on the server; the wire's failures are
+// typed failures.
+func PlanStatusChecked(client Client, input api.PlanStatusInput) api.PlanRunOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Unrepresentable | rpc.Transport {
+	let p = apiapi.PlanStatusRequest{Input: input}
+	let text = try rpc.Call(client.conn, "PlanStatus", rpc.Encode(p)) catch {
+	case rpc.Failed as f:
+		match rpc.TagOf(f.Text) {
+		case "InvalidInput":
+			let e = try rpc.Decode[memory.InvalidInput]("failure", f.Text)
+			return e
+		case "StoreFailed":
+			let e = try rpc.Decode[memory.StoreFailed]("failure", f.Text)
+			return e
+		case _:
+			return rpc.Transport{Reason: "PlanStatus failed with a failure the contract does not name: \(f.Text)"}
+		}
+	}
+	let v = try rpc.Decode[api.PlanRunOutput]("value", text)
+	try exactApiPlanRunOutput(v)
+	v
+}
+
+// PlanStatus calls api.Api's PlanStatus on the server, as PlanStatusChecked does; an int the
+// wire cannot carry and a failure of the wire are defects.
+func PlanStatus(client Client, input api.PlanStatusInput) api.PlanRunOutput fails memory.InvalidInput | memory.StoreFailed {
+	try PlanStatusChecked(client, input) catch {
+	case rpc.Unrepresentable as u:
+		return rpc.Refuse[api.PlanRunOutput](u)
+	case rpc.Transport as t:
+		return rpc.Lost[api.PlanRunOutput](t)
+	}
+}
+
 // LoginChecked calls api.Api's Login on the server; the wire's failures are
 // typed failures.
 func LoginChecked(client Client, input api.LoginInput) api.LoginOutput fails memory.InvalidInput | memory.StoreFailed | rpc.Transport {

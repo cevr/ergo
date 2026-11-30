@@ -11,6 +11,8 @@ import github.com/cevr/ergo/modules/atlas/memory
 import github.com/cevr/ergo/modules/atlas/providers/direct
 import github.com/cevr/ergo/modules/atlas/refusal
 import github.com/cevr/ergo/modules/atlas/sqlite
+import github.com/cevr/ergo/modules/atlas/unitrun
+import github.com/cevr/ergo/modules/atlas/unitrun/host
 import http
 import io
 import net
@@ -19,6 +21,7 @@ import queue
 import scope
 import signal
 import slices
+import sync
 import task
 import time
 
@@ -132,6 +135,47 @@ func serveUntilSignal(d servingDaemon, world daemon.HandoverWorld, ln own net.Li
 	}
 }
 
+// worker is the daemon's worker: a task that does the ledger's open work (resumed at its start, so a restart or a take-over goes on with it) and then waits for the bell an Api call or a hold's release rings, or for the earliest timer the ledger holds (a lease's end, a pool limit's end) to come due; Stop has it end after the act it is in, never in one, and waits for that.
+type worker {
+	stopping sync.Ref[bool],
+	ended    queue.Queue[int],
+	units    host.Host,
+}
+
+func newWorker(h host.Host) worker { worker{stopping: sync.NewRef(false), ended: queue.New[int](1), units: h} }
+
+func runWorker(store memory.Store, w worker) needs io.Console | os.Ambient | time.Scheduler {
+	let h = w.units
+	let out = io.NewHost()
+	for !w.stopping.Get() {
+		let lines = host.WorkOnce(store, h, w.stopping) catch {
+		case unitrun.UnitFailed as f:
+			[]string{"failed: \(f.Reason)"}
+		}
+		for _, l in lines {
+			out.Println("work: \(l)")
+		}
+		if !w.stopping.Get() {
+			host.WaitFor(h, store)
+		}
+	}
+	w.ended.Push(0) catch {
+	case queue.Closed:
+	}
+}
+
+func stopWorker(w worker) {
+	if w.stopping.Get() {
+		return
+	}
+	w.stopping.Set(true)
+	host.Ring(w.units)
+	let _ = w.ended.Pop() catch {
+	case queue.Closed:
+		0
+	}
+}
+
 func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watched, ln own net.Listener, ctl own net.UnixListener, children own []daemon.TerminalChild) fails os.Exit needs os.Ambient | io.Console | go.Foreign | time.Scheduler {
 	let out = io.NewHost()
 	let server = task.Go() {
@@ -139,6 +183,9 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		case http.InvalidLimits:
 		}
 	}
+	let work = newWorker(api.UnitsOf(d.Srv.Service))
+	let working = task.Go() { runWorker(d.Store, work) }
+	scope.OnExit() { working.Stop() }
 	let sig = stops.Next()
 	if sig != signal.User1 {
 		server.Stop()
@@ -189,7 +236,10 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		daemon.DropHandover(offered)
 		reason = f.Reason
 	case successorCame{Conn: conn}:
-		let (handed, said) = handOverTo(conn, offered, func() { server.Stop() })
+		let (handed, said) = handOverTo(conn, offered, func() {
+			server.Stop()
+			stopWorker(work)
+		})
 		if handed {
 			keep.Close()
 			out.Println("handed over: \(said)")
@@ -201,6 +251,7 @@ func serveRound(d servingDaemon, world daemon.HandoverWorld, stops signal.Watche
 		reason = said
 	}
 	server.Stop()
+	stopWorker(work)
 	out.Println("rolled back: \(reason)")
 	tellDaemonRefusal(d.Srv, refusal.DeclinedCutover, "the cutover was declined, epoch=\(d.Epoch) keeps serving: \(reason)")
 	let again = daemon.RollBackListener(keep) catch {

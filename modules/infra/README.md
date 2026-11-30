@@ -5,7 +5,12 @@ An Ergo module of this repository (`modules/`, MK0): infrastructure as code in d
 | Package | What |
 | --- | --- |
 | `infra` | `Driver[P, A]` with its four laws and their checks over `Calls`, `Kind[P, A]`, `State[P]` and `Lock` with their laws, `Pass` (one plan, refreshing plan or apply), `Engine` (a kind in a pass), `Step`, `Begin`, `Finish` (the sweep), `Destroy`; `Deploy`, `WriteOutputs`, `OutputsSpec` (IA4); `Run`, `Exec`, `Deployment`, `Bound` (the command line, IA3) |
-| `infra/memory` | a cloud of directories and files with a driver per kind, a state store, a lock, and a `Fuse` that fails a chosen call as a crash would |
+| `infra/memory` | a cloud of directories and files with a driver per kind, a state store, a lock, and a `Fuse` that fails a chosen call as a crash would; `Runners`, a `Runner` that runs nothing, with `Exit` for a runner that ends by itself |
+| `infra/local` | `Runners`, the `Runner` of child processes of this machine (std exec's `Spawner`): copies of one image, each in a process group of its own, stopped by pid and start time, so only a process it started is signalled |
+
+## Runner: elastic capacity (FLEET-POOL)
+
+`Runner` is FLAME's backend as one contract: `Start(pool, launch)` starts a copy of the provider's one image with its arguments and environment and gives the runner's name, `Stop(pool, name)` ends it and returns once it has ended, `List(pool)` is the runners of a pool that have not ended, and `Ended(pool)` reports each end once, stopped or exited. A cloud is a provider of it, never a requirement; `cmd/<name>/main.ergo` chooses one. Laws, run for `memory.Runners` and `local.Runners`: `ListedUntilStopped`, `StopIsIdempotent` (a second Stop is no failure; the end is reported once), `NamesAreUniquePerPool`, `StopStaysInItsPool` (a Stop in one pool, of another pool's name or a name never started, touches nothing else); and beside each provider `ExitIsReportedOnce`, and for `local` `StopSignalsOnlyItsOwn`. The pool that drives it is `modules/fleet/pool`.
 
 ## The row's protocol
 

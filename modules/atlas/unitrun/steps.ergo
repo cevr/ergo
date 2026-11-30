@@ -71,7 +71,8 @@ func boundedTurn(steps []memory.UnitStep) bool {
 	false
 }
 
-func lastHead(steps []memory.UnitStep) string {
+// LastHead is the head the last turn of steps left, or the workspace's when no turn ran.
+func LastHead(steps []memory.UnitStep) string {
 	let mut head = ""
 	for _, st in steps {
 		match st {
@@ -171,7 +172,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 	let spent = SpentOf(steps)
 	let left = LeftOf(b.Spend, spent)
 	if Exhausted(b.Spend, spent) || boundedTurn(steps) {
-		return DoHandBack{Outcome: memory.SpendBoundReached{Head: lastHead(steps), Input: spent.Input, Output: spent.Output}}
+		return DoHandBack{Outcome: memory.SpendBoundReached{Head: LastHead(steps), Input: spent.Input, Output: spent.Output}}
 	}
 	let turns = implementorTurns(steps)
 	if turns.Len() == 0 {

@@ -1,0 +1,102 @@
+// Package pool is elastic capacity for a fleet (wf10 FLEET-POOL, after
+// FLAME's pool; the design model is models/fleet's PoolDesign): runners
+// started and stopped through infra.Runner, so a cloud is a provider of
+// it and never a requirement, and decided from the load records the
+// nodes write to the fleet's bucket (Load), with no membership protocol.
+//
+// The pool looks (Look): it drops the runners whose end the provider
+// reports, reads each node's load record, and takes one Decision by its
+// Policy (Decide). It starts a runner as a node of the fleet (Start),
+// seals the cells of an idle one through the node itself (the node calls
+// owner.SealAll under its lock; then MarkSealed), and stops a sealed one
+// (Stop), which owns no cell: its cells were handed off at their next
+// epoch. A node that ends by itself (a crash, a self-fence) is reported
+// by the provider and replaced while the pool is under Min.
+
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/infra
+import github.com/cevr/ergo/modules/objstore/objstore
+import option
+import time
+
+// Member is a runner of the pool: the provider's name of it, its node's
+// name in the fleet, and whether the pool sealed it.
+type Member { Runner string, Node owner.Name, Sealed bool }
+
+// Pool is a pool's state: its name, its policy, the prefix of its nodes'
+// names (a node is the prefix and a number, never one used before), and
+// its members, oldest first.
+type Pool { Name infra.Pool, Policy Policy, Prefix string, Next int, Members []Member }
+
+// New is a pool with no runner.
+func New(name infra.Pool, p Policy, prefix string) Pool { Pool{Name: name, Policy: p, Prefix: prefix, Next: 0, Members: []Member{}} }
+
+// Ended is a member whose end the provider reported.
+type Ended { M Member, Stopped bool }
+
+func nowMs() int64 needs time.Clock { time.Clock.Now().Milliseconds() }
+
+// Look drops the members whose end the provider reports, reads the load
+// records in store, and decides. It gives the pool, the decision, and
+// the members that ended by themselves.
+func Look(p Pool, store objstore.Store) (Pool, Decision, []Member) fails infra.Failed | objstore.Unavailable needs infra.Runner | time.Clock {
+	let ends = try infra.Runner.Ended(p.Name)
+	let mut kept = []Member{}
+	let mut gone = []Member{}
+	for m in p.Members {
+		match infra.Reported(ends, m.Runner) {
+		case option.Some{e}:
+			if !e.Stopped {
+				gone = gone.Append(m)
+			}
+		case option.None:
+			kept = kept.Append(m)
+		}
+	}
+	let mut seen = []Seen{}
+	for m in kept {
+		let l = match try ReadLoad(store, m.Node) {
+		case NoLoad:
+			option.None
+		case Has as h:
+			option.Some[Load]{Value: h.L}
+		}
+		seen = seen.Append(Seen{Node: m.Node, Load: l, Sealed: m.Sealed})
+	}
+	let q = Pool{..p, Members: kept}
+	(q, Decide(p.Policy, seen, nowMs()), gone)
+}
+
+// Start starts a runner as the pool's next node, with the launch the
+// function gives for its name.
+func Start(p Pool, launch func(node owner.Name) infra.Launch) (Pool, Member) fails infra.Failed needs infra.Runner {
+	let node = owner.ParseName(p.Prefix + "\(p.Next + 1)") catch {
+	case Unsatisfied:
+		return infra.Failed{ID: p.Prefix, Reason: "no node name from the prefix " + p.Prefix}
+	}
+	let name = try infra.Runner.Start(p.Name, launch(node))
+	let m = Member{Runner: name, Node: node, Sealed: false}
+	(Pool{..p, Next: p.Next + 1, Members: p.Members.Append(m)}, m)
+}
+
+// MarkSealed records that node sealed its cells.
+func MarkSealed(p Pool, node owner.Name) Pool {
+	let mut ms = []Member{}
+	for m in p.Members {
+		ms = ms.Append(if m.Node == node { Member{..m, Sealed: true} } else { m })
+	}
+	Pool{..p, Members: ms}
+}
+
+// Stop stops node's runner and forgets it.
+func Stop(p Pool, node owner.Name) Pool fails infra.Failed needs infra.Runner {
+	let mut ms = []Member{}
+	for m in p.Members {
+		if m.Node == node {
+			try infra.Runner.Stop(p.Name, m.Runner)
+		} else {
+			ms = ms.Append(m)
+		}
+	}
+	Pool{..p, Members: ms}
+}

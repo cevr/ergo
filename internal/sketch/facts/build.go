@@ -72,9 +72,9 @@ type builder struct {
 	// combination, and the name is one site.
 	emitted map[[2]uint32]bool
 	n       Counts
-	// funcNames counts the functions of each package by name, to give a
-	// function of an overloaded name (196m) its receiver type in its
-	// handle.
+	// funcNames counts the functions of each package by name, a type's
+	// name as two, to give a function of an overloaded name (196m), or of
+	// a type's name, its receiver type in its handle.
 	funcNames map[*check.Package]map[string]int
 	// charges and withs are what each call charges and each with's block
 	// (rows.go).
@@ -84,6 +84,10 @@ type builder struct {
 	// entryPkg is the package that declares each context entry a with
 	// of pkg binds, by its context (rows.go).
 	entryPkg map[*check.ContextEntry]*check.Package
+	// homes is the handle of each prelude object or builtin a package of
+	// pkg's import closure re-exports (check.Package.ReExports), by the
+	// package that re-exports it: the name its importers spell.
+	homes map[check.Object]string
 }
 
 // Build writes the fact tables of pkg from the checker's result, in one
@@ -103,6 +107,7 @@ func Build(pkg *check.Package, files []File) (*Table, Counts) {
 		ctxPos:    map[syntax.Expr]bool{},
 		exported:  map[*check.Package]map[string]check.Object{},
 		funcNames: map[*check.Package]map[string]int{},
+		homes:     homesOf(pkg),
 	}
 	for _, f := range files {
 		b.t.Files = append(b.t.Files, f.Name)
@@ -638,7 +643,7 @@ func (b *builder) symbol(o check.Object, at *syntax.Ident, def bool) (any, Symbo
 			// A predeclared type: its handle is its name.
 			return o.Name, Symbol{Handle: o.Name, Kind: Type, Name: o.Name, Exported: true}, true
 		}
-		h := o.Pkg.Path + "." + o.Name
+		h := b.typeHandle(o)
 		return h, Symbol{Handle: h, Kind: typeKind(o), Name: o.Name, Exported: exported(o.Name)}, true
 	case *check.Var:
 		if id, ok := b.ids[o]; ok {
@@ -689,7 +694,12 @@ func (b *builder) symbol(o check.Object, at *syntax.Ident, def bool) (any, Symbo
 		}
 		h := o.Pkg.Path
 		return h, Symbol{Handle: h, Kind: Package, Name: o.Pkg.Name, Exported: true}, true
-	case *check.Builtin, *check.Const:
+	case *check.Builtin:
+		if h, ok := b.homes[o]; ok {
+			return h, Symbol{Handle: h, Kind: Func, Name: h[strings.LastIndexByte(h, '.')+1:], Exported: true}, true
+		}
+		return nil, Symbol{}, false
+	case *check.Const:
 		return nil, Symbol{}, false
 	}
 	// A capability named in a body (a binding of the frame's needs row):
@@ -706,11 +716,19 @@ func (b *builder) funcSymbol(f *check.Func) (any, Symbol, bool) {
 	if f.Pkg == nil {
 		return nil, Symbol{}, false
 	}
+	if h, ok := b.homes[f]; ok {
+		return h, Symbol{Handle: h, Kind: Func, Name: f.Name, Exported: exported(f.Name)}, true
+	}
 	names := b.funcNames[f.Pkg]
 	if names == nil {
 		names = map[string]int{}
 		for _, g := range f.Pkg.Funcs {
 			names[g.Name]++
+		}
+		// A member of its first parameter's type may share a type's name
+		// (types.md, Methods 3); the type keeps the bare handle.
+		for _, tn := range f.Pkg.Types {
+			names[tn.Name] += 2
 		}
 		b.funcNames[f.Pkg] = names
 	}
@@ -731,7 +749,7 @@ func (b *builder) method(m *check.Method, t check.Type) (any, Symbol, bool) {
 		return h, Symbol{Handle: h, Kind: Operation, Name: m.Name, Exported: exported(m.Name)}, true
 	}
 	if n := named(t); n != nil && n.Obj != nil && n.Obj.Pkg != nil {
-		h := n.Obj.Pkg.Path + "." + n.Obj.Name + "." + m.Name
+		h := b.typeHandle(n.Obj) + "." + m.Name
 		return h, Symbol{Handle: h, Kind: Operation, Name: m.Name, Exported: exported(m.Name)}, true
 	}
 	return m, Symbol{Kind: Operation, Name: m.Name, Exported: exported(m.Name)}, true
@@ -807,7 +825,7 @@ func (b *builder) field(t check.Type, name string) (any, Symbol, bool) {
 			if n.Orig != nil && n.Orig.Obj != nil {
 				o = n.Orig.Obj
 			}
-			h := o.Pkg.Path + "." + o.Name + "." + name
+			h := b.typeHandle(o) + "." + name
 			return h, Symbol{Handle: h, Kind: Field, Name: name, Exported: exported(name)}, true
 		}
 		return f, Symbol{Kind: Field, Name: name, Exported: exported(name)}, true
@@ -827,6 +845,11 @@ func (b *builder) exportedOf(p *check.Package) map[string]check.Object {
 		if n := objName(o); n != "" {
 			m[n] = o
 		}
+	}
+	// A builtin's name is not the name it is exported under (codec's
+	// Decode is the builtin decode), so re-exports are read by their name.
+	for name, o := range p.ReExports() {
+		m[name] = o
 	}
 	b.exported[p] = m
 	return m
@@ -858,6 +881,54 @@ func (b *builder) qualified(at *syntax.Ident) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// typeHandle is the handle of the declared type o: its home when a
+// package re-exports it, else its package's path and its name.
+func (b *builder) typeHandle(o *check.TypeName) string {
+	if h, ok := b.homes[o]; ok {
+		return h
+	}
+	return o.Pkg.Path + "." + o.Name
+}
+
+// homesOf is the home of each prelude object and builtin that a package
+// of pkg's import closure, other than the prelude, re-exports: that
+// package's path and the name it exports it under. A name the prelude
+// and a std package both give, through its ergo:alias, is the std
+// package's, the spelling the prelude's deletion keeps (NOPRE); when two
+// packages re-export one object, the least path is its home.
+func homesOf(pkg *check.Package) map[check.Object]string {
+	homes := map[check.Object]string{}
+	seen := map[*check.Package]bool{}
+	var walk func(p *check.Package)
+	walk = func(p *check.Package) {
+		if p == nil || seen[p] {
+			return
+		}
+		seen[p] = true
+		if p != pkg && !p.Prelude() {
+			for name, o := range p.ReExports() {
+				if tn, ok := o.(*check.TypeName); ok && !tn.Pkg.Prelude() {
+					continue
+				}
+				if fn, ok := o.(*check.Func); ok && !fn.Pkg.Prelude() {
+					continue
+				}
+				h := p.Path + "." + name
+				if old, ok := homes[o]; !ok || h < old {
+					homes[o] = h
+				}
+			}
+		}
+		for _, f := range p.Files() {
+			for _, im := range p.ImportsOf(f) {
+				walk(im.Pkg)
+			}
+		}
+	}
+	walk(pkg)
+	return homes
 }
 
 // typeKind is a declared type's kind. The checker declares an inline

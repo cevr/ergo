@@ -1,0 +1,55 @@
+{
+  "about": "The frame scope protocol model (wf10 NB-5A r3, compiler/nativert/scope.c): each mutant removes one rule of the design and a Design or JoinAll law refutes it.",
+  "mutants": [
+    {
+      "name": "scopes-release-runs-action-twice",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/scopes/scopes.ergo",
+      "decl": "release",
+      "from": "\tlet keep = fault == FinalizerTwiceFault && e == ExitAction\n",
+      "to": "\tlet keep = e == ExitAction\n",
+      "rule": "A scope's end takes each entry out of its list before it releases it, so an exit action runs exactly once (Scope.release).",
+      "killers": ["models/scopes:law:Design.FinalizerOnce"]
+    },
+    {
+      "name": "scopes-release-skips-drain",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/scopes/scopes.ergo",
+      "decl": "release",
+      "from": "\t\tif w.St[r] != Ended {\n\t\t\treturn None\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn None\n\t\t}\n",
+      "rule": "A task entry's release stops the task and waits until it ended (Task.Close); without the wait the scope closes with a running task.",
+      "killers": ["models/scopes:law:Design.NoOutlive"]
+    },
+    {
+      "name": "scopes-cancel-never-sent",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/scopes/scopes.ergo",
+      "decl": "next",
+      "from": "\t\tif fault == CancelLostFault || w.St[t] != ParkedIo || !w.Op[t] || !w.Stop[t] {\n",
+      "to": "\t\tif true || w.St[t] != ParkedIo || !w.Op[t] || !w.Stop[t] {\n",
+      "rule": "A stop of a task waiting in the ring cancels its operation (the I1 path of models/sched); without the cancel an idle socket keeps it forever.",
+      "killers": ["models/scopes:law:Design.CancelReaches"]
+    },
+    {
+      "name": "scopes-join-ignores-failure",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/scopes/scopes.ergo",
+      "decl": "joinStep",
+      "from": "\t\tlet res = if w.Stop[0] { Stopped } else { firstOut(w) }\n",
+      "to": "\t\tlet res = if w.Stop[0] { Stopped } else { Done }\n",
+      "rule": "Join all's exit is the first exit that is not a success, in the order the children ended (rt MapSpan).",
+      "killers": ["models/scopes:law:JoinAll.FirstFailureWins"]
+    },
+    {
+      "name": "scopes-join-keeps-sibling-running",
+      "origin": "wf10 NB-5A (not-run-crunch)",
+      "file": "models/scopes/scopes.ergo",
+      "decl": "joinStep",
+      "from": "\tif (w.Stop[0] || bad1 || bad2) && !(w.Stop[1] && w.Stop[2]) {\n",
+      "to": "\tif w.Stop[0] && !(w.Stop[1] && w.Stop[2]) {\n",
+      "rule": "A child's failure ends the join: the others are stopped, then drained (rt MapSpan); a join that waits for them waits on a sibling parked in the ring forever.",
+      "killers": ["models/scopes:law:JoinAll.JoinEnds"]
+    }
+  ]
+}
