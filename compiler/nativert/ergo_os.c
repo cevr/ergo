@@ -17,7 +17,7 @@
    One thread: the native program runs on one worker (NB-4); the scheduler
    lane's freestanding port owns making these lazy tables thread-safe. */
 
-#include "sched.h"
+#include "ergo_os.h"
 
 enum {
     HOST_BYTES = 0x5354u,
@@ -439,7 +439,17 @@ static struct {
 
 /* The scheduler's read and running fiber, weak: a program that links no
    scheduler resolves both to 0 (objfmt and the system linker alike) and
-   pulls no scheduler object for standard input. */
+   pulls no scheduler object for standard input. Their types are sched.h's,
+   restated: a freestanding build writes only Headers() beside this file
+   (compiler/nativert/nativert.ergo); host_sched_test.c, which includes
+   sched.h, holds the two to one layout by reading through them. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { ERGO_IO_OK = 0, ERGO_IO_CANCELED = 1, ERGO_IO_UNSUPPORTED = 2 };
 __attribute__((weak)) ErgoFiber *ergo_fiber_current(void);
 __attribute__((weak)) ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off);
 
