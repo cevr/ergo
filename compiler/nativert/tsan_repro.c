@@ -57,6 +57,9 @@ static int mode_uc(void) {
 static void closer(void *arg) {
     (void)arg;
     ErgoFiber *me0 = ergo_fiber_self();
+    if (mode == 4 && __tsan_get_current_fiber() != me0->tsan_fiber) {
+        _exit(6);
+    }
     if (mode == 4 || mode == 8) {
         for (int i = 0; i < yields; i++) {
             if (mode == 4) {
@@ -64,7 +67,7 @@ static void closer(void *arg) {
                 int bad_tsan = __tsan_get_current_fiber() != me0->tsan_fiber;
                 int bad_tls = ergo_fiber_self() != me0;
                 if (bad_tsan || bad_tls) {
-                    _exit(bad_tsan && bad_tls ? 5 : bad_tsan ? 3 : 4);
+                    _exit((bad_tsan && bad_tls ? 5 : bad_tsan ? 3 : 4) + (i == 0 ? 0 : 10));
                 }
             } else {
                 (void)ergo_sleep(0u);
