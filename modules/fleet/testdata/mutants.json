@@ -245,9 +245,9 @@
       "name": "fleet-pool-seal-busy", "origin": "wf10 FLEET-POOL",
       "file": "modules/fleet/pool/policy.ergo", "decl": "Decide",
       "from": "\t\t\tif Idle(p, l, now) {",
-      "to": "\t\t\tif true {",
-      "rule": "A runner is sealed only past the idle bound: sealing a busy one, or one just started, thrashes (laws DecideStopsOnlySealed, StoppedOwnsNothing's NoThrash; examples/fleet case pool seals n2 before its requests). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing", "examples:fleet"],
+      "to": "\t\t\tif Idle(p, l, now) || true {",
+      "rule": "A runner is sealed only past the idle bound: sealing a busy one, or one just started, thrashes (laws DecideStopsOnlySealed, StoppedOwnsNothing's NoThrash; the r1 edit `if true` left l unread, S110, so it never compiled and no law ran on it: FLEET-POOL r5). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:DecideStopsOnlySealed"]}, "killers": ["modules/fleet/pool:law:DecideStopsOnlySealed", "modules/fleet/pool:law:StoppedOwnsNothing"],
       "gap": "not-run-crunch"
     },
     {
@@ -291,8 +291,8 @@
       "file": "modules/fleet/owner/seal.ergo", "decl": "Seal",
       "from": "Inc: SealedInc, Epoch: held.Epoch}",
       "to": "Inc: SealedInc, Epoch: held.Epoch + 1}",
-      "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten, its epoch check; examples/fleet case pool: n1 claims c4 at epoch 2). Judging is owed (backend crunch).",
-      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten", "examples:fleet"],
+      "rule": "A sealed cell is claimed at the epoch after its seal: a seal that writes a later epoch makes the next owner skip one (law modules/fleet/pool SealedNeverWritten: since FLEET-POOL r5 its walk checks the sealed record names the sealer's own epoch; before, it compared the claim with the record, which the edit moves too). Judging is owed (backend crunch).",
+      "anchor": {"tests": ["modules/fleet/pool:law:SealedNeverWritten"]}, "killers": ["modules/fleet/pool:law:SealedNeverWritten"],
       "gap": "not-run-crunch"
     },
     {
