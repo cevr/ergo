@@ -459,13 +459,15 @@ func Tuples() []string { []string{"tuple"} }
 // on every third seed, a path that does not exist, whose failure (built
 // from the C function's errno) the program catches; then a part of the
 // text (a string's slice, the runtime's copy), past its end on every
-// seventh seed: the bounds defect.
+// seventh seed: the bounds defect; and records and unions compared with
+// == and != (field by field: a string's bytes, a nested record's fields; a
+// union's tag, then its variants' fields, Hit and Near alike in shape).
 func TupleSource(k int) string {
 	let a = k*7919 + 3
 	let c = k%13 + 2
 	let path = if k%3 == 0 { "/nonexistent/loop-probe-x\(k)" } else { "/proc/sys/kernel/ostype" }
 	let mut b = strings.NewBuilder()
-	b.WriteString("import bits\nimport fs\nimport io\nimport os\n\ntype Stop { Code int }\n\n")
+	b.WriteString("import bits\nimport fs\nimport io\nimport os\n\ntype Stop { Code int }\n\ntype Tag { On bool, W int }\n\ntype Pair { N int, S string, T Tag }\n\ntype Mark =\n\t| Hit{N int}\n\t| Near{N int}\n\t| Miss{S string, T Tag}\n\nfunc mark(n int, s string) Mark {\n\tif n % 2 == 0 {\n\t\treturn Hit{N: n % 3}\n\t}\n\tif n % 3 == 1 {\n\t\treturn Near{N: n % 3}\n\t}\n\tMiss{S: s, T: Tag{On: n % 3 == 0, W: n}}\n}\n\n")
 	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost() } {\n")
 	b.WriteString("\t\tlet p = os.Current()\n\t\tio.Stdout.Print(p.OS + \"/\" + p.Arch + \"\\n\")\n")
 	b.WriteString("\t\tlet (hi, lo) = bits.Mul64(uint64(\(a)), uint64(\(k + 1)) << 40)\n")
@@ -477,6 +479,11 @@ func TupleSource(k int) string {
 	b.WriteString("\t\tlet text = fs.Files.ReadFile(\"\(path)\") catch {\n\t\tcase fs.NotFound as n:\n\t\t\t\"missing \" + n.Path + \"\\n\"\n\t\tcase fs.Denied:\n\t\t\t\"denied\\n\"\n\t\tcase fs.Failed:\n\t\t\t\"failed\\n\"\n\t\t}\n\t\tio.Stdout.Print(text)\n")
 	let hi = if k % 7 == 0 { 100 } else { 3 + k % 4 }
 	b.WriteString("\t\tio.Stdout.Print(text[\(k % 3):\(hi)] + \"|\\n\")\n")
+	b.WriteString("\t\tlet pa = Pair{N: \(k % 5), S: text, T: Tag{On: \(k % 2 == 0), W: \(k % 4)}}\n")
+	b.WriteString("\t\tif pa == (Pair{N: \(k % 5), S: \"Linux\\n\", T: Tag{On: \(k % 2 == 0), W: \(k % 4)}}) {\n\t\t\tio.Stdout.Print(\"same\\n\")\n\t\t} else {\n\t\t\tio.Stdout.Print(\"other\\n\")\n\t\t}\n")
+	b.WriteString("\t\tif pa != (Pair{N: \(k % 5), S: text, T: Tag{On: \(k % 3 == 0), W: \(k % 4)}}) {\n\t\t\tio.Stdout.Print(\"tag differs\\n\")\n\t\t}\n")
+	b.WriteString("\t\tif mark(\(k % 4), text) == mark(\(k % 5), \"Linux\\n\") {\n\t\t\tio.Stdout.Print(\"mark same\\n\")\n\t\t}\n")
+	b.WriteString("\t\tif mark(\(k % 3), text) != mark(\(k % 6), text) {\n\t\t\tio.Stdout.Print(\"mark differs\\n\")\n\t\t}\n")
 	b.WriteString("\t\treturn Stop{Code: int((q + r) % uint64(50)) + 1}\n\t}\n}\n")
 	b.String()
 }

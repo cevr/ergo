@@ -1465,11 +1465,14 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // hostWaits are the refusals (their texts) of the forms the host programs
 // reach that the native route does not lower yet, which the lowering lane
 // owes (NB-4): a program's first refusal is one of them or the test fails.
-// The route names a program's first refusal only, so the forms behind it
-// ([]string: Args, ReadDir and their range; the exit report of runtime/v1's
-// failure records) wait behind this line.
+// The route names a program's first refusal only, so the list holds at
+// most one line, and only one of the three frontiers named in advance, in
+// this order (orchestrator, 2026-11-30): a record's and an option's ==
+// (done), []string (os.Process.Args, fs.Files.ReadDir and their range),
+// the exit report of runtime/v1's failure records. A fourth text needs the
+// orchestrator's ruling.
 var hostWaits = []string{
-	"comparison == on unsupported kind", // os.Process.Getenv(k) == option.None: a record's ==
+	"lower type slice of string", // []string: os.Process.Args, fs.Files.ReadDir and their range
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and
