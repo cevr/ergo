@@ -225,6 +225,133 @@ func callEntry(a mut objfmt.Amd64Asm, sym uint32, envWords int) {
 	objfmt.CallSym(a, sym)
 }
 
+// raisedFrame is the frame bytes an entry adds when its function raises
+// (Raised): the status word, and the cause it takes (nativeabi CauseSize).
+let raisedFrame = 48
+
+// callRaising is callEntry of an entry function that raises: its status
+// word, at the frame's bottom (frame bytes), zero, goes as the argument
+// after the environment's; a raised status ends the program as
+// runtime/v1's report does (raisedExit). The cause sits above the word.
+func callRaising(a mut objfmt.Amd64Asm, o mut objfmt.Object, sym uint32, envWords int, frame int) {
+	objfmt.MovImm64(a, rax, uint64(0))
+	objfmt.StoreMem(a, rax, objfmt.X64Rbp, -frame)
+	leaRbp(a, if envWords > 0 { objfmt.X64Rsi } else { objfmt.X64Rdi }, -frame)
+	callEntry(a, sym, envWords)
+	let ok = objfmt.NewLabel(a)
+	objfmt.LoadMem(a, rcx, objfmt.X64Rbp, -frame)
+	objfmt.CmpImm32(a, rcx, 0)
+	objfmt.Je(a, ok)
+	raisedExit(a, o, -frame+8)
+	objfmt.BindLabel(a, ok)
+}
+
+// raisedExit ends the program with the running task's raised cause
+// (ergo_raised_take into the 32 bytes at rbp+cause), as runtime/v1's
+// report does: a defect as "panic: REASON" (its first) and DefectStatus,
+// an interruption alone as "interrupted" and its status, 130. The Go
+// route also writes the defect's frames and task chain; the native report
+// writes the reason only.
+func raisedExit(a mut objfmt.Amd64Asm, o mut objfmt.Object, cause int) {
+	leaRbp(a, objfmt.X64Rdi, cause)
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_raised_take"))
+	leaRbp(a, objfmt.X64Rdi, cause)
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_cause_defects"))
+	let interrupted = objfmt.NewLabel(a)
+	objfmt.CmpImm32(a, rax, 0)
+	objfmt.Je(a, interrupted)
+	writeConst(a, o, 2, "panic: ")
+	objfmt.LoadMem(a, rcx, objfmt.X64Rbp, cause+int(nativeabi.CauseFirstOff))
+	objfmt.LoadMem(a, objfmt.X64Rsi, rcx, 8)
+	objfmt.MovImm64(a, rdx, uint64(0))
+	let scan = objfmt.NewLabel(a)
+	let done = objfmt.NewLabel(a)
+	objfmt.BindLabel(a, scan)
+	raw(a, []uint32{uint32(0x80), uint32(0x3C), uint32(0x16), uint32(0x00)})
+	objfmt.Je(a, done)
+	raw(a, []uint32{uint32(0x48), uint32(0xFF), uint32(0xC2)})
+	objfmt.Jmp(a, scan)
+	objfmt.BindLabel(a, done)
+	objfmt.MovImm64(a, objfmt.X64Rdi, uint64(2))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, WriteSym))
+	writeConst(a, o, 2, "\n")
+	exitWith(a, DefectStatus)
+	objfmt.BindLabel(a, interrupted)
+	writeConst(a, o, 2, "interrupted\n")
+	exitWith(a, InterruptedStatus)
+}
+
+// InterruptedStatus is the exit status of a program its interruption
+// ended, the Go route's (runtime/v1 interruptedExit).
+let InterruptedStatus = 130
+
+// SchedRunSym is the scheduler's entry (sched.h): main's fiber runs on
+// it, and it returns when every fiber has ended.
+let SchedRunSym = "ergo_sched_run"
+
+// mainFiberSym is the fiber main runs the program on: it stores the
+// program's exit status through its argument.
+let mainFiberSym = "ergo.main.fiber"
+
+// schedConfigBytes is an upper bound of sizeof(ErgoSchedConfig) (80 on
+// amd64, sched.h), zeroed: every field's default.
+let schedConfigBytes = 128
+
+// usesScheduler says p calls the scope ABI (nativeabi.ScopeCalls): the
+// program then runs on the scheduler.
+func usesScheduler(p nativeobj.Package) bool {
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.Call as c:
+				if isScopeCall(c.Target) {
+					return true
+				}
+			case _:
+			}
+		}
+	}
+	false
+}
+
+// emitSchedMain is main on the scheduler: ergo_sched_run(&config, the
+// main fiber, &status, NULL), standard output flushed, then the status.
+func emitSchedMain(o mut objfmt.Object) fails nativeplan.NotLowered {
+	let mut f = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&f, uint32(16))
+	objfmt.StoreMem(&f, objfmt.X64Rdi, objfmt.X64Rbp, -8)
+	objfmt.CallSym(&f, objfmt.EnsureUndefSym(o, runSym))
+	objfmt.LoadMem(&f, rcx, objfmt.X64Rbp, -8)
+	objfmt.StoreMem(&f, rax, rcx, 0)
+	objfmt.Epilogue(&f, uint32(16))
+	try emitRoutine(o, mainFiberSym, &f)
+	let frame = 16 + schedConfigBytes
+	let mut m = objfmt.NewAmd64Asm()
+	objfmt.Prologue(&m, uint32(frame))
+	objfmt.MovImm64(&m, rax, uint64(0))
+	for w in 0..schedConfigBytes/8 {
+		objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -frame+8*w)
+	}
+	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -8)
+	// One worker (ErgoSchedConfig.workers, its first word; quantum 0 the
+	// high half): the runtime's allocator and output buffer are one
+	// thread's (ergo_rt.h), so tasks interleave on it, never in parallel.
+	objfmt.MovImm64(&m, rax, uint64(1))
+	objfmt.StoreMem(&m, rax, objfmt.X64Rbp, -frame)
+	leaRbp(&m, objfmt.X64Rdi, -frame)
+	objfmt.LeaRipSym(&m, objfmt.X64Rsi, objfmt.EnsureUndefSym(o, mainFiberSym), uint64(0))
+	leaRbp(&m, rdx, -8)
+	objfmt.MovImm64(&m, rcx, uint64(0))
+	objfmt.CallSym(&m, objfmt.EnsureUndefSym(o, SchedRunSym))
+	objfmt.CallSym(&m, objfmt.EnsureUndefSym(o, FlushSym))
+	objfmt.LoadMem(&m, rax, objfmt.X64Rbp, -8)
+	objfmt.Epilogue(&m, uint32(frame))
+	let _ = objfmt.EmitAmd64Func(o, "main", objfmt.BindGlobal, &m) catch {
+	case objfmt.UndefinedLabel as u:
+		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
+	}
+}
+
 // EntrySpec is an executable's entry as the IR head states it: the
 // function Go's main calls, the words of the environment it passes (0:
 // none), and whether it returns the program's failure. Count builds the
@@ -284,10 +411,16 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 	let mut o = lo
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
 	let mut a = objfmt.NewAmd64Asm()
+	let raises = try EntryRaises(p, entry.Func)
+	let extra = if raises { raisedFrame } else { 0 }
 	if entry.Count {
 		let stats = 16 + 8*entry.EnvWords + 48
-		objfmt.Prologue(&a, uint32(stats))
-		callEntry(&a, sym, entry.EnvWords)
+		objfmt.Prologue(&a, uint32(stats+extra))
+		if raises {
+			callRaising(&a, &o, sym, entry.EnvWords, stats+extra)
+		} else {
+			callEntry(&a, sym, entry.EnvWords)
+		}
 		if entry.Fails {
 			objfmt.MovRR(&a, objfmt.X64Rdi, rdx)
 			objfmt.MovRR(&a, objfmt.X64Rsi, rax)
@@ -310,13 +443,23 @@ func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpe
 		objfmt.BindLabel(&a, within)
 		exitWith(&a, 0)
 	} else if entry.Fails {
-		try emitFailEntry(&a, &o, all, sym, entry.EnvWords, entry.Exit, p, entry.Texts)
+		try emitFailEntry(&a, &o, all, sym, entry.EnvWords, entry.Exit, p, entry.Texts, raises)
 	} else {
-		objfmt.Prologue(&a, uint32(16+8*entry.EnvWords))
-		callEntry(&a, sym, entry.EnvWords)
+		objfmt.Prologue(&a, uint32(16+8*entry.EnvWords+extra))
+		if raises {
+			callRaising(&a, &o, sym, entry.EnvWords, 16+8*entry.EnvWords+extra)
+		} else {
+			callEntry(&a, sym, entry.EnvWords)
+		}
 		exitWith(&a, 0)
 	}
 	try emitRoutine(&o, runSym, &a)
+	if usesScheduler(p) {
+		try emitSchedMain(&o)
+		try emitBoxDrops(&o, p)
+		bindLocalCalls(&o)
+		return try writeObject(o, obs)
+	}
 	let mut m = objfmt.NewAmd64Asm()
 	objfmt.Prologue(&m, uint32(16))
 	objfmt.CallSym(&m, objfmt.EnsureUndefSym(&o, runSym))
@@ -364,9 +507,14 @@ func emitExitCause(a mut objfmt.Amd64Asm, o mut objfmt.Object, p nativeobj.Packa
 	objfmt.BindLabel(a, next)
 }
 
-func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int, exit ExitSpec, ep nativeobj.Package, texts option.Option[[]RecordText]) fails nativeplan.NotLowered {
-	objfmt.Prologue(a, uint32(16+8*envWords))
-	callEntry(a, mainSym, envWords)
+func emitFailEntry(a mut objfmt.Amd64Asm, o mut objfmt.Object, ps []nativeobj.Package, mainSym uint32, envWords int, exit ExitSpec, ep nativeobj.Package, texts option.Option[[]RecordText], raises bool) fails nativeplan.NotLowered {
+	let frame = 16 + 8*envWords + if raises { raisedFrame } else { 0 }
+	objfmt.Prologue(a, uint32(frame))
+	if raises {
+		callRaising(a, o, mainSym, envWords, frame)
+	} else {
+		callEntry(a, mainSym, envWords)
+	}
 	let failed = objfmt.NewLabel(a)
 	objfmt.CmpImm32(a, rax, 0)
 	objfmt.Jne(a, failed)

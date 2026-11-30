@@ -14,6 +14,7 @@
 // rows.
 
 import compiler/nativeobj
+import slices
 
 // Mem is the register of a slot word that lives in its frame word.
 let Mem = uint8(255)
@@ -442,15 +443,6 @@ func drawnRequest(codes []int) Request {
 	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool}
 }
 
-func slotIn(xs []int, s int) bool {
-	for x in xs {
-		if x == s {
-			return true
-		}
-	}
-	false
-}
-
 // respects says a keeps r by nativeobj.LiveAfter, the independent
 // dataflow: at every op, the slots live into it, out of it or written by
 // it hold pairwise different registers, all of r.Pool, and at a
@@ -467,7 +459,7 @@ func respects(r Request, a Alloc) bool {
 		let mut held = []uint8{}
 		for s in 0..k {
 			let atEntry = i == 0 && (s < f.Params.Len() || r.Entry[s])
-			let live = after[i][s] || slotIn(uses, s) || slotIn(defs, s)
+			let live = after[i][s] || slices.Contains(uses, s) || slices.Contains(defs, s)
 			if live || atEntry {
 				for w in 0..r.Words[s] {
 					let reg = RegOf(a, s, w)

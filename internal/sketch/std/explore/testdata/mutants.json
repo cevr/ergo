@@ -100,6 +100,26 @@
       "to": "\t\t\t\t\t\tnext = next.Append(dstID)\n\t\t\t\t\t} else if maxDepth < 0 || curDepth+1 < maxDepth {\n\t\t\t\t\t\tst.Expansions = st.Expansions + 1\n\t\t\t\t\t\tfor ev2 in 0..len(sigIndex) {\n\t\t\t\t\t\t\tlet _ = g.Step(t, g.Signals[sigIndex[ev2]])\n\t\t\t\t\t\t\tst.StepAttempts = satAdd(st.StepAttempts, 1)\n\t\t\t\t\t\t}\n\t\t\t\t\t}",
       "rule": "Path planning expands each unique exact state's adjacency once rather than recomputing adjacency per converging history.",
       "killers": ["internal/sketch/std/explore:law:PlanningReuseDoesNotRestepJoins"]
+    },
+    {
+      "name": "conform-ignore-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "internal/sketch/std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Ignore:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Ignore:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a disabled action as a stutter: an Ignore would explain any trace line by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["internal/sketch/std/explore:law:DisabledLineMismatches"]
+    },
+    {
+      "name": "conform-reject-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "internal/sketch/std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Reject:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Reject:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a rejected action as a stutter: a Reject would explain the line naming it by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["internal/sketch/std/explore:law:DisabledLineMismatches"]
     }
   ]
 }

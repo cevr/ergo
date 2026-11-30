@@ -115,6 +115,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	if out, err := runCompiler(t, ctx, tool, linkArgs...); err != nil {
 		t.Fatalf("nativeagree link: %v\n%s", err, out)
 	}
+	linkHosted(t, ctx, corpus, compileNativeRuntime(t, ctx, filepath.Join(corpus, "rtsched")))
 
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
@@ -620,7 +621,7 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
@@ -759,7 +760,7 @@ func boundedRun(t *testing.T, ctx context.Context, prog string, args ...string) 
 
 // observeRun is a route's observation of one run. A func main's program
 // ("main" result) is observed as its exit: the status and the first line
-// of stderr, with its stdout for the kinds that print (extern, env).
+// of stderr, with its stdout for the kinds that print (extern, env, scope).
 // Otherwise a defect is status 2 with a "panic: " report (both
 // routes: runtime/v1's report, compiler/nativelower's defect routines),
 // observed by its first line.
@@ -768,7 +769,7 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
-	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env"):
+	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope"):
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
@@ -777,8 +778,9 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 }
 
 // compileNativeRuntime compiles each C file nativeagree wrote to rtDir
-// (compiler/nativert's freestanding runtime) with the flags it wrote, to an
-// object only: the link is nativeagree's, in process.
+// (compiler/nativert's freestanding runtime, or under rtsched the hosted
+// runtime with the scheduler) with the flags it wrote, to an object only:
+// the link is nativeagree's, in process, or linkHosted's.
 func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []string {
 	t.Helper()
 	flags := strings.Fields(readText(t, filepath.Join(rtDir, "flags")))
@@ -796,6 +798,31 @@ func compileNativeRuntime(t *testing.T, ctx context.Context, rtDir string) []str
 		objs = append(objs, obj)
 	}
 	return objs
+}
+
+// linkHosted links each program nativeagree link left to the harness (a
+// NAME.hosted marker: it runs on the scheduler, which the in-process link
+// refuses until a freestanding one exists, NB-5A), and its leak check,
+// with the hosted runtime and scheduler objects rt: cc -static -pthread,
+// libc's. Only this harness links so; ergo build refuses the program.
+func linkHosted(t *testing.T, ctx context.Context, corpus string, rt []string) {
+	t.Helper()
+	marks, err := filepath.Glob(filepath.Join(corpus, "*.hosted"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range marks {
+		name := strings.TrimSuffix(m, ".hosted")
+		for _, exe := range []string{name, name + ".leak"} {
+			if _, err := os.Stat(exe + ".o"); err != nil {
+				continue
+			}
+			args := append([]string{"-static", "-pthread", "-o", exe, exe + ".o"}, rt...)
+			if out, err := exec.CommandContext(ctx, "/usr/bin/cc", args...).CombinedOutput(); err != nil {
+				t.Fatalf("cc -o %s: %v\n%s", exe, err, out)
+			}
+		}
+	}
 }
 
 func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEntry) nativeObs {
