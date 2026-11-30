@@ -75,7 +75,7 @@
       "name": "nativeplan-lends-keyed-by-name",
       "origin": "nativeplan borrowed parameters",
       "file": "compiler/nativeplan/borrow.ergo",
-      "decl": "LendsOf",
+      "decl": "LendsOfWith",
       "from": "\t\tmodes[nativeobj.SymName(p, fn.Name)] = m\n\t}\n\tlet mut changed = true",
       "to": "\t\tmodes[fn.Name] = m\n\t}\n\tlet mut changed = true",
       "rule": "A function's parameter modes are keyed by its symbol, as its calls name it: a caller passes a lent argument without its reference (no dup), as the lent callee never drops it. Keyed by its bare name, the callee is lent and its callers own: a dup per call that nothing drops. Killed by hand (2026-11-30).",
