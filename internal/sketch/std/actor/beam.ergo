@@ -94,12 +94,7 @@ func makeActorPeer[S, E, O, F](a Actor[S, E, machines.Decision[S, O], F]) peer {
 				fn()
 			})
 		},
-		stop: func() {
-			a.Stop() catch {
-			case _:
-				let _ = 0
-			}
-		},
+		stop: func() { halt(a) },
 	}
 }
 
@@ -403,6 +398,9 @@ func PeerExit(t Target) ExitReason {
 }
 
 // StopPeer requests termination of target and waits until it has stopped.
+// It never fails and never raises: a target that ended by a defect before
+// the stop keeps it as its exit (PeerExit reads it as AbnormalExit), and
+// the caller goes on.
 func StopPeer(t Target) {
 	t.asPeer().stop()
 }

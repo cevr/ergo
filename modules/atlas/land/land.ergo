@@ -85,7 +85,7 @@ type Lander {
 		case LandFailed, Refused:
 			return false
 		}
-		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && sameTree(landed, mine) && same.Touched.Len() == 0
+		before == h0 && after == b.Head && b.Base == h0 && b.Touched == []string{path} && landed == mine && same.Touched.Len() == 0
 	},
 
 	// AForwardIsFastForwardOnly: two batches started on one head land one at a time; the second does not forward over the first, which stays: the base head a batch started from is its lease.
@@ -213,7 +213,7 @@ type Lander {
 		case LandFailed:
 			return false
 		}
-		clash == "conflict" && b.Base == a.Head && c.Base == a.Head && head == c.Head && landed.Get("a/f.txt") == option.Some[string]{Value: "a \(n)"} && landed.Get("c/f.txt") == option.Some[string]{Value: "c \(n)"} && !has(landed, "b/f.txt")
+		clash == "conflict" && b.Base == a.Head && c.Base == a.Head && head == c.Head && landed.Get("a/f.txt") == option.Some[string]{Value: "a \(n)"} && landed.Get("c/f.txt") == option.Some[string]{Value: "c \(n)"} && landed.Get("b/f.txt") == option.None
 	},
 }
 
@@ -229,27 +229,6 @@ func refusalName(why memory.LandRefusal) string {
 }
 
 func posMod(n int, m int) int { ((n % m) + m) % m }
-
-func has(m Map[string, string], k string) bool {
-	match m.Get(k) {
-	case option.Some[string]:
-		true
-	case option.None:
-		false
-	}
-}
-
-func sameTree(a Map[string, string], b Map[string, string]) bool {
-	if a.Len() != b.Len() {
-		return false
-	}
-	for k, v in a {
-		if b.Get(k) != (option.Some[string]{Value: v}) {
-			return false
-		}
-	}
-	true
-}
 
 // Allowed reports whether path lies under one of writes (a file, or a folder and everything below it).
 func Allowed(path string, writes []string) bool {
@@ -276,12 +255,12 @@ func ChangeOf(from Map[string, string], head Map[string, string], tree Map[strin
 		paths = paths.Append(p)
 	}
 	for p, _ in from {
-		if !has(tree, p) {
+		if tree.Get(p) == option.None {
 			paths = paths.Append(p)
 		}
 	}
 	for p, _ in head {
-		if !has(tree, p) && !has(from, p) {
+		if tree.Get(p) == option.None && from.Get(p) == option.None {
 			paths = paths.Append(p)
 		}
 	}
@@ -353,7 +332,7 @@ func WriteTree(dir string, tree Map[string, string]) fails LandFailed needs fs.F
 	}
 	let old = try ReadTree(dir)
 	for p, _ in old {
-		if !has(tree, p) {
+		if tree.Get(p) == option.None {
 			fs.Writes.Remove(dir + "/" + p) catch {
 			case fs.NotFound:
 			case fs.Denied, fs.Failed:
