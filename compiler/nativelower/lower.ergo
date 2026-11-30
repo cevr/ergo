@@ -48,6 +48,9 @@ type frame {
 	// lens are the length aliases (lenAliases): a read of one is word 1
 	// of the value it measures.
 	lens Map[int, int],
+	// bounded are the Index results whose bounds check cannot fail
+	// (inBounds): the Index loads without it.
+	bounded Map[int, bool],
 	// imm are the slots one Const defines and nothing else writes: they
 	// hold no register and no frame word, and every read is the constant
 	// (an immediate operand, or a move of it into the reader's register).
@@ -537,7 +540,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: inBounds(p, f, lens)}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -1251,13 +1254,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		if slotKind(*c, x.Slice) != nativeobj.KSlice {
 			return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
 		}
-		let ok = objfmt.NewLabel(a)
 		let ri = regOr(a, c.fr, x.Idx, 0, rax)
-		let rl = regOr(a, c.fr, x.Slice, 1, rcx)
-		objfmt.CmpRR(a, ri, rl)
-		objfmt.Jcc(a, uint8(0x2), ok)
-		defectIndexOf(a, *c, ri, rl)
-		objfmt.BindLabel(a, ok)
+		if c.fr.bounded.Get(x.Dst) == option.None {
+			let ok = objfmt.NewLabel(a)
+			let rl = regOr(a, c.fr, x.Slice, 1, rcx)
+			objfmt.CmpRR(a, ri, rl)
+			objfmt.Jcc(a, uint8(0x2), ok)
+			defectIndexOf(a, *c, ri, rl)
+			objfmt.BindLabel(a, ok)
+		}
 		let d = dstOr(c.fr, x.Dst, 0, rax)
 		a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
 		storeWord(a, c.fr, x.Dst, 0, d)

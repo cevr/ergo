@@ -200,8 +200,8 @@
       "origin": "nativelower slices",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitOp",
-      "from": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
-      "to": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jmp(a, ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
+      "from": "\t\t\tobjfmt.CmpRR(a, ri, rl)\n\t\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n\t\t\tdefectIndexOf(a, *c, ri, rl)\n",
+      "to": "\t\t\tobjfmt.CmpRR(a, ri, rl)\n\t\t\tobjfmt.Jmp(a, ok)\n\t\t\tdefectIndexOf(a, *c, ri, rl)\n",
       "rule": "An index outside a slice's length is a defect (trap), as eval's. Written unjudged in the backend crunch (2026-11-29).",
       "killers": [
         "compiler/nativelower:NativeSlicesAgreeWithEval"
@@ -710,6 +710,66 @@
       "rule": "A length alias reads word 1 of the slice or string it measures.",
       "killers": [
         "compiler/nativelower:InternalConventionAgreesWithEval"
+      ]
+    },
+    {
+      "name": "nativelower-bce-counter-below-zero",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "countsUp",
+      "from": "\t\t\tx.V >= 0\n",
+      "to": "\t\t\tx.V >= -1\n",
+      "rule": "A counter proves its index in bounds only if it starts at 0 or more (NB-6C step 5).",
+      "killers": [
+        "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
+      ]
+    },
+    {
+      "name": "nativelower-bce-other-slice",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "inBounds",
+      "from": "b.A == x.Idx && lens.Get(b.B) == (option.Some[int]{Value: x.Slice})",
+      "to": "b.A == x.Idx",
+      "rule": "The guard bounds the index by the indexed slice's own length (NB-6C step 5).",
+      "killers": [
+        "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
+      ]
+    },
+    {
+      "name": "nativelower-bce-write-between",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "inBounds",
+      "from": "clear = !slices.Contains(ds, x.Idx) && !slices.Contains(ds, x.Slice)",
+      "to": "clear = !slices.Contains(ds, x.Slice)",
+      "rule": "A write of the index between the guard and the Index voids the guard (NB-6C step 5).",
+      "killers": [
+        "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
+      ]
+    },
+    {
+      "name": "nativelower-bce-label-fallen-into",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "inBounds",
+      "from": "j > 0 && noFallThrough(f.Ops[j-1]) && ",
+      "to": "j > 0 && ",
+      "rule": "A label the guard enters proves the index only if no fall-through reaches it (NB-6C step 5).",
+      "killers": [
+        "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
+      ]
+    },
+    {
+      "name": "nativelower-bce-label-second-entry",
+      "origin": "nativelower regalloc",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "onlyEntry",
+      "from": "\tn == 1 && ok\n",
+      "to": "\tok\n",
+      "rule": "A label the guard enters proves the index only if no other jump enters it (NB-6C step 5).",
+      "killers": [
+        "compiler/nativelower:InBoundsProvesOnlyGuardedCounters"
       ]
     }
   ]
