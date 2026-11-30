@@ -519,7 +519,9 @@ func imports(p syntax.Parsed) []anImport {
 			case option.Some[dense.ID[syntax.Node]] as nm:
 				let alias = textAt(p, nm.Value)
 				let name = if alias == "go" { last } else { alias }
-				out = out.Append(anImport{name: name, last: last, path: path, isGo: alias == "go", alias: alias != "go", at: syntax.NodePos(p, nm.Value), pathAt: pathAt, end: end})
+				// import go NAME PATH: the go word is its NamePos.
+				let isGo = alias == "go" || is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
+				out = out.Append(anImport{name: name, last: last, path: path, isGo: isGo, alias: alias != "go", at: syntax.NodePos(p, nm.Value), pathAt: pathAt, end: end})
 			case option.None:
 				// import go PATH: the go word is its NamePos, with no name.
 				if is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go {

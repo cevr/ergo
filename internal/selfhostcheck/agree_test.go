@@ -416,6 +416,12 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			continue // left out by name, with its reason (programExcluded)
 		}
 		if !nowCases[n] {
+			if sourceRemoved(n) {
+				// Its source left the tree (a landing removed the program):
+				// the list shrinks with it, as a fixed site's does.
+				t.Logf("case %s: its source holds no .ergo file now; the ratchet drops it on regeneration", n)
+				continue
+			}
 			gone = append(gone, n)
 		}
 	}
@@ -447,6 +453,49 @@ func TestCompilerCheckAgrees(t *testing.T) {
 	}
 	if len(fewer) > 0 {
 		t.Logf("%d sites of the ratchet are gone; regenerate: %s", len(fewer), ratchetCommand)
+	}
+}
+
+// sourceRemoved is whether the ratchet case named n reads a path of the
+// tree (a folder, a program root, an unused file's file) that holds no
+// .ergo source now. A case of no path (a seed, a fixture) is never removed:
+// its loss is a fault of the draw.
+func sourceRemoved(n string) bool {
+	path := strings.TrimPrefix(strings.TrimPrefix(n, "program "), "unused ")
+	path = strings.TrimSuffix(path, "/...")
+	if !strings.Contains(path, "/") || strings.Contains(path, " ") {
+		return false
+	}
+	full := filepath.Join(repoRoot(), filepath.FromSlash(path))
+	if _, err := os.Stat(full); err != nil {
+		return os.IsNotExist(err)
+	}
+	found := false
+	_ = filepath.WalkDir(full, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && strings.HasSuffix(p, ".ergo") {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return !found
+}
+
+// TestRatchetSourceRemoved: a case whose source left the tree is dropped,
+// one whose source holds .ergo files or that names no path is not
+// (mutants r9-ratchet-source-removed, r9-ratchet-source-kept).
+func TestRatchetSourceRemoved(t *testing.T) {
+	for n, want := range map[string]bool{
+		"program nonexistent/loop-probe-x":       true,
+		"unused nonexistent/loop-probe-x/a.ergo": true,
+		"program benchmarks/where/probes":        true,
+		"examples/regex/syntax":                  false,
+		"program examples/regex/...":             false,
+		"flow seed 3":                            false,
+	} {
+		if got := sourceRemoved(n); got != want {
+			t.Errorf("sourceRemoved(%q) = %v, want %v", n, got, want)
+		}
 	}
 }
 
