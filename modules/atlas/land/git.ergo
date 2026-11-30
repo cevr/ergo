@@ -1,3 +1,4 @@
+import filepath
 import exec
 import fs
 import github.com/cevr/ergo/modules/atlas/memory
@@ -79,7 +80,7 @@ func lines(text string) []string {
 // batchAt readies the batch at dir (beside the base, in its .batch folder) at onto: a batch starting at the base's head is a fresh clone of the base; a later integration goes back to onto in the batch it already has.
 func batchAt(l GitLander, dir string, onto string) fails LandFailed {
 	let parent = l.origin + ".batch"
-	if dir != parent+"/"+baseName(dir) {
+	if dir != parent+"/"+filepath.Base(dir) {
 		return LandFailed{Reason: "a batch lives in \(parent), not at \(dir)"}
 	}
 	let base = try l.Head()
@@ -98,7 +99,7 @@ func batchAt(l GitLander, dir string, onto string) fails LandFailed {
 				return LandFailed{Reason: "cannot make \(parent)"}
 			}
 		}
-		let _ = try gitIn(l, parent, []string{"clone", "-q", "../" + baseName(l.origin), baseName(dir)})
+		let _ = try gitIn(l, parent, []string{"clone", "-q", "../" + filepath.Base(l.origin), filepath.Base(dir)})
 	}
 	let _ = try gitIn(l, dir, []string{"checkout", "-q", "--detach", onto})
 }
@@ -148,11 +149,6 @@ func Integrate(l GitLander, dir string, onto string, unit string, change Source,
 	}
 }
 
-func baseName(path string) string {
-	let cut = strings.LastIndex(path, "/")
-	if cut < 0 { path } else { path.Slice(cut+1, path.Len()) }
-}
-
 // Forward fetches b's head from its batch and moves the base's branch to it only if the branch is still at b's base (git update-ref's expected old value: the lease), then brings the base's checkout along.
 func Forward(l GitLander, b Batch) fails LandFailed | NotForward {
 	let now = try l.Head()
@@ -160,7 +156,7 @@ func Forward(l GitLander, b Batch) fails LandFailed | NotForward {
 		return NotForward{Head: now}
 	}
 	let _ = try gitIn(l, b.Dir, []string{"checkout", "-q", "--detach", b.Head})
-	let _ = try gitIn(l, l.origin, []string{"fetch", "-q", "../" + baseName(l.origin) + ".batch/" + baseName(b.Dir), "HEAD"})
+	let _ = try gitIn(l, l.origin, []string{"fetch", "-q", "../" + filepath.Base(l.origin) + ".batch/" + filepath.Base(b.Dir), "HEAD"})
 	let branch = strings.TrimSpace(try gitIn(l, l.origin, []string{"symbolic-ref", "-q", "HEAD"}))
 	let moved = try gitRaw(l, l.origin, []string{"update-ref", branch, b.Head, b.Base})
 	if moved.Status != 0 {
