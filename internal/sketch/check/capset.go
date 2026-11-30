@@ -197,6 +197,16 @@ func keyOf(t Type) (k capKey, ok bool) {
 	return k, true
 }
 
+// byName orders keys by package path, then name: the order of the lists
+// Info shows (With.Discharged, Context.EachProvider), which compare's hash
+// order, the sets' internal order, must not leak into.
+func (a capKey) byName(b capKey) int {
+	if c := strings.Compare(a.path, b.path); c != 0 {
+		return c
+	}
+	return strings.Compare(a.name, b.name)
+}
+
 func (a capKey) compare(b capKey) int {
 	if a.hash < b.hash {
 		return -1
