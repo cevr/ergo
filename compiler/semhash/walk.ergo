@@ -361,8 +361,7 @@ func op(w mut walker, j int) { str(w, tokText(w.p, j)) }
 // tokens a formatter may move (braces, parens, commas) are never written.
 func enc(w mut walker, n dense.ID[syntax.Node]) {
 	w.visits = w.visits + 1
-	let t = w.p.Tree
-	let k = syntax.KindOf(t, n)
+	let k = syntax.KindOf(w.p.Tree, n)
 	if k == syntax.KIdent {
 		tag(w, k)
 		ident(w, n)
@@ -370,11 +369,11 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 	}
 	if k == syntax.KParenExpr {
 		// Parentheses group what the tree already groups.
-		enc(w, syntax.ParenExprOf(t, n).X)
+		enc(w, syntax.ParenExprOf(w.p.Tree, n).X)
 		return
 	}
 	tag(w, k)
-	match syntax.ViewOf(t, n) {
+	match syntax.ViewOf(w.p.Tree, n) {
 	case syntax.File as v:
 		list(w, v.Decls)
 	case syntax.ImportDecl as v:
@@ -495,7 +494,7 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 	case syntax.SelectorExpr as v:
 		match qualifier(*w, v.X) {
 		case option.Some{Value: path}:
-			imported(w, syntax.NodePos(w.p, n), path, tokText(w.p, syntax.NameOf(t, v.Sel).Tok))
+			imported(w, syntax.NodePos(w.p, n), path, tokText(w.p, syntax.NameOf(w.p.Tree, v.Sel).Tok))
 		case option.None:
 			enc(w, v.X)
 			enc(w, v.Sel)
@@ -630,10 +629,9 @@ func lawRest(w mut walker, v syntax.LawDecl) {
 // bodies under two names write the same bytes.
 func top(w mut walker, n dense.ID[syntax.Node]) {
 	w.visits = w.visits + 1
-	let t = w.p.Tree
-	let k = syntax.KindOf(t, n)
+	let k = syntax.KindOf(w.p.Tree, n)
 	tag(w, k)
-	match syntax.ViewOf(t, n) {
+	match syntax.ViewOf(w.p.Tree, n) {
 	case syntax.FuncDecl as v:
 		opt(w, v.Extern)
 		opt(w, v.Recv)
@@ -660,7 +658,7 @@ func top(w mut walker, n dense.ID[syntax.Node]) {
 	case syntax.VarDecl as v:
 		opt(w, v.Extern)
 		has(w, v.Mut)
-		match syntax.ViewOf(t, v.Spec) {
+		match syntax.ViewOf(w.p.Tree, v.Spec) {
 		case syntax.VarSpec as vs:
 			num(w, syntax.Len(vs.Names))
 			opt(w, vs.Pattern)

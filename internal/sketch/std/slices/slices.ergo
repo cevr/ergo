@@ -331,6 +331,38 @@ func withReplaces(xs []int, i int, x int) bool {
 	ok
 }
 
+// Drop is a copy of xs without its first n elements (Effect's
+// Array.drop): an n of 0 or less gives a copy of xs, an n of len(xs) or
+// more an empty slice. The result has its own array, so neither a write
+// nor an Append to it ever reaches xs. One allocation of the kept length.
+func Drop[T](xs []T, n int) []T {
+	if n <= 0 {
+		return xs.Clone()
+	}
+	if n >= xs.Len() {
+		return WithCapacity[T](0)
+	}
+	xs.Slice(n, xs.Len()).Clone()
+}
+
+// DropKeepsTheRest: Drop(xs, n) holds max(0, len(xs) - max(0, n))
+// elements, those of xs from max(0, n) on, and a write to it leaves xs
+// as it was.
+law DropKeepsTheRest(xs []int, n int, x int) {
+	let k = if n < 0 { 0 } else { n }
+	let want = if k >= xs.Len() { 0 } else { xs.Len() - k }
+	let before = Clone(xs)
+	let mut out = Drop(xs, n)
+	let mut ok = out.Len() == want
+	for j, y in out {
+		ok = ok && y == xs[k+j]
+	}
+	if out.Len() > 0 {
+		out[0] = x
+	}
+	ok && Equal(xs, before)
+}
+
 // Index is the index of the first x in xs, or -1.
 //
 // Scans: xs, element by element until it finds x.
