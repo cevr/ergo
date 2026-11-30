@@ -1467,3 +1467,11 @@ math ElementaryIsMonotonic	none
 math ElementaryIsNearGo	none
 math FMAIsTheSameInSoftware	none
 rpc TagOfAgreesWithGo	none
+json AppendFloatAgreesWithGo	none
+strconv FormatFloatAgreesAtTheEdges	none
+strconv FormatFloatAgreesOnDrawnFloats	none
+strconv FormatFloatAgreesWithGo	none
+strconv FormatOfParseIsCanonical	none
+strconv ParseFloatAgreesAtTheEdges	none
+strconv ParseFloatAgreesWithGo	none
+strconv ShortestFormatsReadBack	none
