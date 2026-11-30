@@ -124,7 +124,7 @@ test-diag-repro: $(SCHED_SRCS) tsan_repro.c $(SCHED_HDRS)
 	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations $(SCHED_SRCS) tsan_repro.c -o tsan_repro_bin
 	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations -DERGO_TSAN_KEEP $(SCHED_SRCS) tsan_repro.c -o tsan_keep_bin
 	$(CC) -std=c11 -O2 -fsanitize=thread -g -pthread -Wno-deprecated-declarations -DERGO_TSAN_SWITCH=1 $(SCHED_SRCS) tsan_repro.c -o tsan_nosync_bin
-	for b in tsan_repro_bin tsan_keep_bin tsan_nosync_bin; do for k in 1 2; do TSAN_OPTIONS=handle_segv=0 perl -e 'alarm 120; exec @ARGV' ./$$b 4 800 4 64 > /dev/null 2>&1; echo "Error $$b try $$k status $$?"; done; done
+	for a in "10 800 4 64" "10 800 2 8" "4 800 2 8" "4 100 1 64" "4 800 2 2"; do for k in 1 2; do TSAN_OPTIONS=handle_segv=0 perl -e 'alarm 120; exec @ARGV' ./tsan_repro_bin $$a > /dev/null 2>&1; echo "Error $$a try $$k status $$?"; done; done
 
 test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin

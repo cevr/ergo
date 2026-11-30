@@ -225,6 +225,9 @@ static void pf_fn(int i) {
     PF *f = &pf[i];
     while (f->left-- > 0) {
         pf_back(f);
+        if (__tsan_get_current_fiber() != f->tsan) {
+            _exit(3);
+        }
     }
     int fd = dup(2);
     close(fd);
