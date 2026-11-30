@@ -144,7 +144,7 @@ law AnExperimentLogOnlyGrows(n int) {
 	let store = NewMemStore()
 	let seg ExpRecord = ExpSegment{V: ExpVersion(), Segment: 1, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: ExpLower, Margin: 0.0, Bar: 2.0, Floor: 0.0, Host: "h1", Load: "quiet", Budget: ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, AtMs: int64(1)}
 	let begun ExpRecord = ExpBegun{V: ExpVersion(), Run: 1, Segment: 1, Description: "d", AtMs: int64(2)}
-	let silent ExpRecord = ExpRun{V: ExpVersion(), Run: 1, Segment: 1, Status: ExpDiscarded{Reason: ExpNoise}, Value: 1.0, Confirm: 1.0, Confirmed: true, Confidence: 0.5, Rated: true, Floor: 1.0, Description: "d", Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []ExpHookNote{}, AtMs: int64(3)}
+	let silent ExpRecord = ExpRun{V: ExpVersion(), Run: 1, Segment: 1, Status: ExpDiscarded{ExpNoise}, Value: 1.0, Confirm: 1.0, Confirmed: true, Confidence: 0.5, Rated: true, Floor: 1.0, Description: "d", Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []ExpHookNote{}, AtMs: int64(3)}
 	let put = func(id string, idx int, r ExpRecord) bool {
 		let _ = store.Execute(Envelope{ID: CommandID(id), Actor: "experiment", AtMs: int64(10), LeaseFence: option.None, Command: CmdRecordExperiment{Unit: "u", Index: idx, Record: r}}) catch {
 		case _:
@@ -200,7 +200,7 @@ func decideExperimentCmd(s State, env Envelope) []Event fails Refusal {
 			}
 			return InvalidTransition{From: "measuring slot of \(c.Host) held by \(by)", Action: "take the measuring slot"}
 		}
-		[]Event{EvMeasureSlotTaken{Slot: MeasureSlot{Host: c.Host, Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs}}}
+		[]Event{EvMeasureSlotTaken{MeasureSlot{Host: c.Host, Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs}}}
 	case CmdGiveMeasureSlot as c:
 		match MeasureSlotOf(s, c.Host) {
 		case option.Some[MeasureSlot] as m:

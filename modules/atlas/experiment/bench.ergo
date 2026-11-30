@@ -15,7 +15,7 @@ type Bench {
 func NewBench() Bench { Bench{queued: sync.NewRef(Map[string, []exec.Result]{}), ran: sync.NewRef(0), clock: option.None, stepMs: 0} }
 
 // NewTimedBench is a bench on which every script takes stepMs of clock's time.
-func NewTimedBench(clock time.Manual, stepMs int) Bench { Bench{..NewBench(), clock: option.Some[time.Manual]{Value: clock}, stepMs: stepMs} }
+func NewTimedBench(clock time.Manual, stepMs int) Bench { Bench{..NewBench(), clock: option.Some[time.Manual]{clock}, stepMs: stepMs} }
 
 // Queue adds r as script's next result after those already queued.
 func Queue(b Bench, script string, r exec.Result) {
@@ -65,7 +65,7 @@ func Run(b Bench, c exec.Command) exec.Result fails exec.NotFound | exec.Denied 
 			if x.Value.Len() == 0 {
 				return (option.None, m)
 			}
-			(option.Some[exec.Result]{Value: x.Value[0]}, m.Put(key, x.Value.Slice(1, x.Value.Len())))
+			(option.Some[exec.Result]{x.Value[0]}, m.Put(key, x.Value.Slice(1, x.Value.Len())))
 		case option.None:
 			(option.None, m)
 		}
@@ -74,7 +74,7 @@ func Run(b Bench, c exec.Command) exec.Result fails exec.NotFound | exec.Denied 
 	case option.Some[exec.Result] as r:
 		r.Value
 	case option.None:
-		exec.NotFound{Name: c.Name}
+		exec.NotFound{c.Name}
 	}
 }
 

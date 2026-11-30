@@ -3757,8 +3757,8 @@
       "origin": "ATLAS-EXPERIMENT",
       "file": "modules/atlas/experiment/decide.ergo",
       "decl": "Decide",
-      "from": "if clears(d, best, c.Value) { Keep } else { Discard{Reason: memory.ExpNoise} }",
-      "to": "if true { Keep } else { Discard{Reason: memory.ExpNoise} }",
+      "from": "if clears(d, best, c.Value) { Keep } else { Discard{memory.ExpNoise} }",
+      "to": "if true { Keep } else { Discard{memory.ExpNoise} }",
       "rule": "A run under the bar whose confirming rerun does not beat the best by the margin is discarded as noise.",
       "killers": [
         "modules/atlas/experiment:law:NoKeepUnderTheBar"

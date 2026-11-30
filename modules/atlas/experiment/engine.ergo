@@ -108,7 +108,7 @@ func NowMs() int64 needs time.Clock {
 	t.UnixSeconds()*int64(1000) + t.Nanosecond()/int64(1000000)
 }
 
-func failed(reason string) LedgerFailed { LedgerFailed{Reason: reason} }
+func failed(reason string) LedgerFailed { LedgerFailed{reason} }
 
 func logOf(e Engine) []memory.ExpRecord fails LedgerFailed {
 	e.Store.GetExperimentLog(e.Unit) catch {
@@ -151,7 +151,7 @@ func wsOf(e Engine) string fails NoWorkspace needs unitrun.Workspace {
 	case option.Some[string] as p:
 		p.Value
 	case option.None:
-		NoWorkspace{Unit: e.Unit}
+		NoWorkspace{e.Unit}
 	}
 }
 
@@ -282,7 +282,7 @@ func finite(text string) option.Option[float64] {
 	case strconv.Malformed, strconv.OutOfRange:
 		return option.None
 	}
-	if v == v && math.Abs(v) < 1.0e300 { option.Some[float64]{Value: v} } else { option.None }
+	if v == v && math.Abs(v) < 1.0e300 { option.Some[float64]{v} } else { option.None }
 }
 
 func tail(s string, n int) string { if s.Len() <= n { s } else { s.Slice(s.Len()-n, s.Len()) } }
@@ -315,10 +315,10 @@ func runHook(e Engine, point string, code string, run int, input string) option.
 	let req = kernel.EvalRequest{CellID: "exp-\(e.Unit)-\(run)-\(point)", SessionID: handle.SessionID("exp-\(e.Unit)"), ThreadID: handle.ThreadID("exp-\(e.Unit)"), RootThreadID: handle.ThreadID("exp-\(e.Unit)"), Owner: owner, Role: subagent.RoleWorker, Code: HookCell(input, code), ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: true, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}}
 	let (_, res) = tools.KernelPort.RunCell(handles.NewRegistry(), req) catch {
 	case kernel.KernelError:
-		return option.Some[memory.ExpHookNote]{Value: memory.ExpHookNote{Point: point, Status: "error", Text: "the hook cell was refused"}}
+		return option.Some[memory.ExpHookNote]{memory.ExpHookNote{Point: point, Status: "error", Text: "the hook cell was refused"}}
 	}
 	let text = if res.Logs == "" { res.ValueJSON } else { res.ValueJSON + "\n" + res.Logs }
-	option.Some[memory.ExpHookNote]{Value: memory.ExpHookNote{Point: point, Status: evalName(res.Status), Text: tail(text, HookBytes())}}
+	option.Some[memory.ExpHookNote]{memory.ExpHookNote{Point: point, Status: evalName(res.Status), Text: tail(text, HookBytes())}}
 }
 
 func notes(a option.Option[memory.ExpHookNote], b option.Option[memory.ExpHookNote]) []memory.ExpHookNote {
@@ -383,7 +383,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 	let run = v.NextRun
 	pool.TakeMeasuring(e.Store, seg.Host, e.Unit, "rec-\(v.Records)", start, e.SlotTtlMs) catch {
 	case pool.SlotHeld as h:
-		return HostBusy{Cause: h}
+		return HostBusy{h}
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
 	}
@@ -422,7 +422,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 			case option.None:
 				Best(seg.Direction, v.Kept)
 			}
-			confirm = option.Some[float64]{Value: c}
+			confirm = option.Some[float64]{c}
 			verdict = Decide(Decision{..d, Confirm: confirm})
 		}
 		let (cval, confirmed) = match confirm {
@@ -457,7 +457,7 @@ func Run(e Engine, ask Ask) Outcome fails Refused needs unitrun.Workspace | fs.F
 	}
 	if !fenced {
 		try appendRecord(e, memory.ExpVoided{V: memory.ExpVersion(), Run: run, Why: "the measuring slot of \(seg.Host) ran out mid-run (held \(e.SlotTtlMs) ms); another run may have measured meanwhile", AtMs: fenceAt}, fenceAt)
-		return SlotLost{Host: seg.Host}
+		return SlotLost{seg.Host}
 	}
 	let after = runHook(e, "after", e.Hooks.After, run, "{\"run\":\(run),\"status\":\(strconv.Quote(statusName(rec.Status)))}")
 	match rec.Status {
@@ -539,7 +539,7 @@ func refusalOf(r rig, e Engine, a Ask) Refused {
 	case x:
 		return x
 	}
-	LedgerFailed{Reason: "it ran"}
+	LedgerFailed{"it ran"}
 }
 
 // rigEdit is the agent's change to the workspace before a run.
@@ -632,7 +632,7 @@ law TheEngineWritesTheVerdict(seed int) {
 		case _:
 			false
 		}
-		seg == 1 && o1.State == Kept{Run: 1} && o2.State == Kept{Run: 2} && o3.State == Discarded{Run: 3, Reason: memory.ExpNoise} && o3.Record.Confirmed && restored && o4.State == ChecksFailed{Run: 4} && o5.State == Crashed{Run: 5} && strings.Contains(o5.Record.Learned, "exited 2") && o3.Record.Learned != "" && each && other && noMetric && busy
+		seg == 1 && o1.State == Kept{1} && o2.State == Kept{2} && o3.State == Discarded{Run: 3, Reason: memory.ExpNoise} && o3.Record.Confirmed && restored && o4.State == ChecksFailed{4} && o5.State == Crashed{5} && strings.Contains(o5.Record.Learned, "exited 2") && o3.Record.Learned != "" && each && other && noMetric && busy
 	}
 	ok() catch {
 	case _:
@@ -690,7 +690,7 @@ law ARestartMidRunIsSettled(seed int) {
 		let at = with context { time.Clock: r.clock } { NowMs() }
 		try appendRecord(e, memory.ExpBegun{V: memory.ExpVersion(), Run: 2, Segment: 1, Description: "stopped", AtMs: at}, at)
 		rigEdit(r, "half-written \(k)\n")
-		let mid = Status(try logOf(e), at) == Measured{Run: 2}
+		let mid = Status(try logOf(e), at) == Measured{2}
 		let o = try rigRun(r, lawEngine(store, Hooks{Before: "", After: ""}), ask("after restart"))
 		let log = try logOf(e)
 		let settled = match log[4] {
@@ -733,7 +733,7 @@ law TheMeasureIsPinned(seed int) {
 		}
 		let second = try rigInit(r, e, lawSetup(noBudget()))
 		let o = try rigRun(r, e, ask("new baseline"))
-		first == 1 && refused && second == 2 && o.State == Kept{Run: 2}
+		first == 1 && refused && second == 2 && o.State == Kept{2}
 	}
 	ok() catch {
 	case _:

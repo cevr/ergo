@@ -41,17 +41,17 @@ func decodeMeasureSlot(text string) memory.MeasureSlot fails memory.StoreFailed 
 func applyExperimentEventSQL(ev memory.Event) fails memory.StoreFailed needs sql.Tx {
 	match ev {
 	case memory.EvExperimentRecorded as e:
-		let _ = try execTx("INSERT INTO experiment_log (unit, idx, record_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{S: e.Unit}, sql.Int{N: int64(e.Index)}, sql.Text{S: encodeWire(e.Record)}})
+		let _ = try execTx("INSERT INTO experiment_log (unit, idx, record_json) VALUES (?, ?, ?)", []sql.Value{sql.Text{e.Unit}, sql.Int{int64(e.Index)}, sql.Text{encodeWire(e.Record)}})
 	case memory.EvMeasureSlotTaken as e:
-		let _ = try execTx("INSERT OR REPLACE INTO measure_slots (host, slot_json) VALUES (?, ?)", []sql.Value{sql.Text{S: e.Slot.Host}, sql.Text{S: encodeWire(e.Slot)}})
+		let _ = try execTx("INSERT OR REPLACE INTO measure_slots (host, slot_json) VALUES (?, ?)", []sql.Value{sql.Text{e.Slot.Host}, sql.Text{encodeWire(e.Slot)}})
 	case memory.EvMeasureSlotGiven as e:
-		let _ = try execTx("DELETE FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{S: e.Host}})
+		let _ = try execTx("DELETE FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{e.Host}})
 	case _:
 	}
 }
 
 func queryExperimentLogTx(unit string) []memory.ExpRecord fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT record_json FROM experiment_log WHERE unit = ? ORDER BY idx ASC", []sql.Value{sql.Text{S: unit}})
+	let rows = try queryTx("SELECT record_json FROM experiment_log WHERE unit = ? ORDER BY idx ASC", []sql.Value{sql.Text{unit}})
 	let mut out = []memory.ExpRecord{}
 	for _, row in rows {
 		out = out.Append(try decodeExpRecord(try textAt(row, 0)))
@@ -60,11 +60,11 @@ func queryExperimentLogTx(unit string) []memory.ExpRecord fails memory.StoreFail
 }
 
 func queryMeasureSlotTx(host string) option.Option[memory.MeasureSlot] fails memory.StoreFailed needs sql.Tx {
-	let rows = try queryTx("SELECT slot_json FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{S: host}})
+	let rows = try queryTx("SELECT slot_json FROM measure_slots WHERE host = ?", []sql.Value{sql.Text{host}})
 	if rows.Len() == 0 {
 		return option.None
 	}
-	option.Some[memory.MeasureSlot]{Value: try decodeMeasureSlot(try textAt(rows[0], 0))}
+	option.Some[memory.MeasureSlot]{try decodeMeasureSlot(try textAt(rows[0], 0))}
 }
 
 func loadExperimentStateTx(s memory.State) memory.State fails memory.StoreFailed needs sql.Tx {

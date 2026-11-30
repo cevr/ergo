@@ -643,11 +643,11 @@ func GetLandLease(f failingStoreStub) option.Option[memory.LandLease] fails memo
 }
 
 func GetExperimentLog(f failingStoreStub, unit string) []memory.ExpRecord fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetMeasureSlot(f failingStoreStub, host string) option.Option[memory.MeasureSlot] fails memory.StoreFailed {
-	return memory.StoreFailed{Reason: "store unavailable"}
+	return memory.StoreFailed{"store unavailable"}
 }
 
 func GetOpenWork(f failingStoreStub) memory.OpenWork fails memory.StoreFailed {

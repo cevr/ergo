@@ -120,7 +120,7 @@ func expMeasure(w ExpWorld, m Measure, f expFaults) machines.Decision[ExpWorld, 
 	let mut verdict = Decide(d)
 	let mut confirm option.Option[float64] = option.None
 	if verdict == Confirm {
-		confirm = option.Some[float64]{Value: if m.Agree { value } else { best + 1.0 }}
+		confirm = option.Some[float64]{if m.Agree { value } else { best + 1.0 }}
 		verdict = Decide(Decision{..d, Confirm: confirm})
 	}
 	let run = Fold(w.Log).NextRun
@@ -142,7 +142,7 @@ func expMeasure(w ExpWorld, m Measure, f expFaults) machines.Decision[ExpWorld, 
 		n.KeptRed = w.KeptRed || !m.Pass
 		n.SegKept = w.SegKept.Append(KeptValue(memory.ExpLower, value, confirm))
 		n.Discards = 0
-		n.Last = Kept{Run: run}
+		n.Last = Kept{run}
 		memory.ExpKept
 	case Discard as dis:
 		n.Discards = w.Discards + 1
@@ -150,7 +150,7 @@ func expMeasure(w ExpWorld, m Measure, f expFaults) machines.Decision[ExpWorld, 
 		n.SawNoise = w.SawNoise || dis.Reason == memory.ExpNoise
 		memory.ExpDiscarded{Reason: dis.Reason}
 	case ChecksRed:
-		n.Last = ChecksFailed{Run: run}
+		n.Last = ChecksFailed{run}
 		memory.ExpChecksFailed{Exit: 1}
 	case Confirm:
 		n.Discards = w.Discards + 1
@@ -175,7 +175,7 @@ func expStep(w ExpWorld, a ExpAct, f expFaults) machines.Decision[ExpWorld, stri
 		let run = Fold(w.Log).NextRun
 		n.Log = w.Log.Append(memory.ExpBegun{V: memory.ExpVersion(), Run: run, Segment: w.Segment, Description: "model", AtMs: int64(0)})
 		n.Open = true
-		n.State = Measured{Run: run}
+		n.State = Measured{run}
 	case Restart:
 		if !w.Open {
 			return machines.Ignore
@@ -184,7 +184,7 @@ func expStep(w ExpWorld, a ExpAct, f expFaults) machines.Decision[ExpWorld, stri
 		n.Log = w.Log.Append(expRun(run, w.Segment, memory.ExpCrashed{Exit: -1}, 0.0, option.None, RestartLearned()))
 		n.Open = false
 		n.Runs = w.Runs + 1
-		n.Last = Crashed{Run: run}
+		n.Last = Crashed{run}
 		n.State = spentOr(n, n.Last)
 	case PauseRun:
 		if w.Open || w.Paused {

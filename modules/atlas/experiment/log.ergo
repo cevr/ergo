@@ -59,27 +59,27 @@ func Next(v View, r memory.ExpRecord) View {
 	let w = View{..v, Records: v.Records + 1, FirstMs: first}
 	match r {
 	case memory.ExpSegment as s:
-		View{..w, Segment: option.Some[memory.ExpSegment]{Value: s}, Kept: []float64{}, Last: NoBaseline}
+		View{..w, Segment: option.Some[memory.ExpSegment]{s}, Kept: []float64{}, Last: NoBaseline}
 	case memory.ExpBegun as b:
-		View{..w, Open: option.Some[memory.ExpBegun]{Value: b}}
+		View{..w, Open: option.Some[memory.ExpBegun]{b}}
 	case memory.ExpVoided:
 		View{..w, Open: option.None}
 	case memory.ExpPaused as p:
-		View{..w, Pause: option.Some[memory.ExpPaused]{Value: p}}
+		View{..w, Pause: option.Some[memory.ExpPaused]{p}}
 	case memory.ExpResumed:
 		View{..w, Pause: option.None}
 	case memory.ExpRun as x:
 		let counted = View{..w, Open: option.None, Runs: w.Runs + 1, Tokens: w.Tokens + x.Tokens, NextRun: x.Run + 1}
 		match x.Status {
 		case memory.ExpKept:
-			let confirm = if x.Confirmed { option.Some[float64]{Value: x.Confirm} } else { option.None }
-			View{..counted, Kept: w.Kept.Append(KeptValue(directionOf(w), x.Value, confirm)), Discards: 0, Last: Kept{Run: x.Run}, KeptRun: x.Run}
+			let confirm = if x.Confirmed { option.Some[float64]{x.Confirm} } else { option.None }
+			View{..counted, Kept: w.Kept.Append(KeptValue(directionOf(w), x.Value, confirm)), Discards: 0, Last: Kept{x.Run}, KeptRun: x.Run}
 		case memory.ExpDiscarded as d:
 			View{..counted, Discards: w.Discards + 1, Last: Discarded{Run: x.Run, Reason: d.Reason}}
 		case memory.ExpCrashed:
-			View{..counted, Last: Crashed{Run: x.Run}}
+			View{..counted, Last: Crashed{x.Run}}
 		case memory.ExpChecksFailed:
-			View{..counted, Last: ChecksFailed{Run: x.Run}}
+			View{..counted, Last: ChecksFailed{x.Run}}
 		}
 	}
 }
@@ -101,16 +101,16 @@ func Spent(v View, nowMs int64) option.Option[BudgetSpent] {
 	case option.Some[memory.ExpSegment] as s:
 		let b = s.Value.Budget
 		if b.Runs > 0 && v.Runs >= b.Runs {
-			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "runs", Used: int64(v.Runs), Limit: int64(b.Runs)}}
+			return option.Some[BudgetSpent]{BudgetSpent{Which: "runs", Used: int64(v.Runs), Limit: int64(b.Runs)}}
 		}
 		if b.WallMs > int64(0) && v.Records > 0 && nowMs-v.FirstMs >= b.WallMs {
-			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "wall time", Used: nowMs - v.FirstMs, Limit: b.WallMs}}
+			return option.Some[BudgetSpent]{BudgetSpent{Which: "wall time", Used: nowMs - v.FirstMs, Limit: b.WallMs}}
 		}
 		if b.Tokens > 0 && v.Tokens >= b.Tokens {
-			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "tokens", Used: int64(v.Tokens), Limit: int64(b.Tokens)}}
+			return option.Some[BudgetSpent]{BudgetSpent{Which: "tokens", Used: int64(v.Tokens), Limit: int64(b.Tokens)}}
 		}
 		if b.DiscardsInARow > 0 && v.Discards >= b.DiscardsInARow {
-			return option.Some[BudgetSpent]{Value: BudgetSpent{Which: "discards in a row", Used: int64(v.Discards), Limit: int64(b.DiscardsInARow)}}
+			return option.Some[BudgetSpent]{BudgetSpent{Which: "discards in a row", Used: int64(v.Discards), Limit: int64(b.DiscardsInARow)}}
 		}
 		option.None
 	}
@@ -120,7 +120,7 @@ func Spent(v View, nowMs int64) option.Option[BudgetSpent] {
 func StatusOf(v View, nowMs int64) State {
 	match v.Open {
 	case option.Some[memory.ExpBegun] as b:
-		return Measured{Run: b.Value.Run}
+		return Measured{b.Value.Run}
 	case option.None:
 	}
 	match v.Pause {
@@ -252,5 +252,5 @@ law ASpentBudgetIsTheStatus(seed int) {
 	case _:
 		false
 	}
-	Status(one, int64(10)) == Kept{Run: 1} && spent
+	Status(one, int64(10)) == Kept{1} && spent
 }

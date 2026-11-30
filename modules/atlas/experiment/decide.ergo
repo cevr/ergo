@@ -105,7 +105,7 @@ func Decide(d Decision) Verdict {
 	}
 	let best = Best(d.Direction, d.Kept)
 	if !clears(d, best, d.Value) {
-		return Discard{Reason: memory.ExpNotBetter}
+		return Discard{memory.ExpNotBetter}
 	}
 	let r = Rate(d)
 	if r.Rated && r.Confidence >= d.Bar {
@@ -115,7 +115,7 @@ func Decide(d Decision) Verdict {
 	case option.None:
 		Confirm
 	case option.Some[float64] as c:
-		if clears(d, best, c.Value) { Keep } else { Discard{Reason: memory.ExpNoise} }
+		if clears(d, best, c.Value) { Keep } else { Discard{memory.ExpNoise} }
 	}
 }
 
@@ -147,16 +147,16 @@ law NoKeepUnderTheBar(seed int) {
 	let r = Rate(d)
 	let under = r.Rated && r.Confidence < d.Bar
 	let best = Best(d.Direction, d.Kept)
-	let agreed = Decide(Decision{..d, Confirm: option.Some[float64]{Value: d.Value}})
-	let noisy = Decide(Decision{..d, Confirm: option.Some[float64]{Value: best + 1.0}})
-	under && Decide(d) == Confirm && agreed == Keep && noisy == Discard{Reason: memory.ExpNoise}
+	let agreed = Decide(Decision{..d, Confirm: option.Some[float64]{d.Value}})
+	let noisy = Decide(Decision{..d, Confirm: option.Some[float64]{best + 1.0}})
+	under && Decide(d) == Confirm && agreed == Keep && noisy == Discard{memory.ExpNoise}
 }
 
 // AClearGainIsKept: a run that beats the best by a gain well over the bar times the floor is kept on its own reading, and a run no better than the best is discarded as not better.
 law AClearGainIsKept(seed int) {
 	let d = decisionOf(seed, 300)
 	let worse = Decision{..d, Value: Best(d.Direction, d.Kept) + 0.5}
-	Decide(d) == Keep && Decide(worse) == Discard{Reason: memory.ExpNotBetter}
+	Decide(d) == Keep && Decide(worse) == Discard{memory.ExpNotBetter}
 }
 
 // ChecksRedIsNeverKept: whatever the numbers, a run whose guard checks were red is never kept, a baseline included.
