@@ -207,14 +207,15 @@ func closedWhileLent(cf capFile, b syntax.BlockStmt, res Map[string, bool]) []Di
 		for j in i+1..n {
 			let st = syntax.Item(c.p.Tree, b.List, j)
 			match dotCallOn(c.p, st) {
-			case option.Some{Value: (recv, method, callAt)}:
+			case option.Some{Value: (recv, method, _)}:
 				let rname = textAt(c.p, recv)
 				if rname == tname && (method == "Stop" || method == "Wait") {
 					break
 				}
 				if method == "Close" && rname != tname && mentionsName(c, v, recv) && resourceLocal(c, recv, res) {
-					let at = syntax.NodePos(c.p, callAt)
-					out = out.Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, callAt) - at, Code: CodeType, Message: "\(rname) is lent to a task or closure that may still run (resources R28, R32); stop or wait for its keeper before taking or replacing it"})
+					// At the receiver, as the Go checker reports it (lend.go).
+					let at = syntax.NodePos(c.p, recv)
+					out = out.Append(Diag{File: c.f, Offset: at, Length: syntax.NodeEnd(c.p, recv) - at, Code: CodeType, Message: "\(rname) is lent to a task or closure that may still run (resources R28, R32); stop or wait for its keeper before taking or replacing it"})
 				}
 			case option.None:
 			}

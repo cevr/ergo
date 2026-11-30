@@ -3,7 +3,7 @@
 // TestCompilerCheckAgrees, S3-AGREE):
 //
 //	checkdump [-std DIR] [-threads N] -corpus MANIFEST
-//	checkdump [-std DIR] [-threads N] -program ROOT TARGET...
+//	checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET...
 //
 // The manifest is exprdump's: one package per line, "PATH EXT FOREIGN
 // FILE...", its import path (a checked root's is main), the tables the Go
@@ -13,14 +13,16 @@
 // once (default 1). The output is the same at any N.
 //
 // Each package's lines follow its "@pkg I" line: one JSON object per
-// diagnostic, {"file","line","col","code","message"}, in the Go checker's
+// diagnostic, {"file","line","col","len","code","message"}, in the Go checker's
 // order (diag.Before): every pass of modcheck.Diags. A code the Ergo
 // checker does not report yet is the agreement's ratchet.
 //
 // -program checks each TARGET (a folder, or DIR/... for the packages
 // below it) as `ergo check TARGET` run in ROOT does (modcheck.Check, no
 // tables: the route a user's check takes), after its "@prog TARGET" line,
-// the files relative to ROOT.
+// the files relative to ROOT. With -facts, each checked package's facts
+// for the lowering follow its findings, one "@fact DIR LINE" line each
+// (lowerfacts.Lines).
 
 import compiler/check/bind
 import compiler/check/diag
@@ -119,11 +121,11 @@ func dumpOne(i int, x contentmap.Expanded, miss []string, d load.Typed, deps Map
 // TARGET" line, then each finding of `ergo check TARGET` run in the
 // folder root (modcheck.Check), its file relative to root, as a JSON line, or one "@error"
 // line when the check cannot run.
-func programs(root string, dirs []string, std string, threads int) string needs fs.Files {
+func programs(root string, dirs []string, std string, threads int, facts bool) string needs fs.Files {
 	let mut b = strings.NewBuilder()
 	for dir in dirs {
 		b.WriteString("@prog \(dir)\n")
-		let r = programOf(root, dir, std, threads) catch {
+		let r = programOf(root, dir, std, threads, facts) catch {
 		case driver.DiscoverError as e:
 			b.WriteString("@error discover \(e.Path): \(e.Reason)\n")
 			continue
@@ -144,14 +146,20 @@ func programs(root string, dirs []string, std string, threads int) string needs 
 			continue
 		}
 		for f in r.Diagnostics {
-			b.WriteString(line(f.File, syntax.Position{Line: f.Line, Column: f.Column}, diag.Diag{File: 0, Offset: 0, Length: 0, Code: f.Code, Message: f.Message}) + "\n")
+			b.WriteString(line(f.File, syntax.Position{Line: f.Line, Column: f.Column}, diag.Diag{File: 0, Offset: 0, Length: f.Length, Code: f.Code, Message: f.Message}) + "\n")
+		}
+		for l in r.Facts {
+			b.WriteString("@fact \(l)\n")
 		}
 	}
 	b.String()
 }
 
-func programOf(root string, target string, std string, threads int) modcheck.Report fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func programOf(root string, target string, std string, threads int, facts bool) modcheck.Report fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = try driver.Discover(root, []string{target})
+	if facts {
+		return try modcheck.CheckFacts(store, root, std, threads)
+	}
 	try modcheck.Check(store, root, std, false, []string{}, threads)
 }
 
@@ -187,13 +195,15 @@ func derivedOf(i int, x contentmap.Expanded) string {
 // line is one diagnostic as its JSON object.
 func line(name string, at syntax.Position, g diag.Diag) string {
 	let t = json.NewText()
-	t.BeginObject(5)
+	t.BeginObject(6)
 	t.Key("file")
 	t.String(name)
 	t.Key("line")
 	t.Int(int64(at.Line))
 	t.Key("col")
 	t.Int(int64(at.Column))
+	t.Key("len")
+	t.Int(int64(g.Length))
 	t.Key("code")
 	t.String(g.Code)
 	t.Key("message")
@@ -215,14 +225,16 @@ func threadsOf(s string) int {
 }
 
 func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
-	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] -program ROOT TARGET..."}
+	let usage = os.Exit{Code: 2, Message: "usage: checkdump [-std DIR] [-threads N] [-derived] -corpus MANIFEST | checkdump [-std DIR] [-threads N] [-facts] -program ROOT TARGET..."}
 	let mut std = ""
 	let mut threads = 1
 	let mut argv = argv0
 	let mut derived = false
-	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived") {
-		if argv[0] == "-derived" {
-			derived = true
+	let mut facts = false
+	for argv.Len() > 1 && (argv[0] == "-std" || argv[0] == "-threads" || argv[0] == "-derived" || argv[0] == "-facts") {
+		if argv[0] == "-derived" || argv[0] == "-facts" {
+			derived = derived || argv[0] == "-derived"
+			facts = facts || argv[0] == "-facts"
 			argv = argv[1:argv.Len()]
 			continue
 		}
@@ -237,7 +249,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		argv = argv[2:argv.Len()]
 	}
 	if argv.Len() > 2 && argv[0] == "-program" {
-		io.Stdout.Print(programs(argv[1], argv[2:argv.Len()], std, threads))
+		io.Stdout.Print(programs(argv[1], argv[2:argv.Len()], std, threads, facts))
 		return
 	}
 	if argv.Len() != 2 || argv[0] != "-corpus" {

@@ -2,8 +2,8 @@ import github.com/cevr/ergo/modules/atlas/memory
 import machines
 import strings
 
-// Next is the step a run takes next, read from its recorded steps alone: record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt and what is left of the spend bound), run a check in a round, hand back with an outcome, or nothing (it handed back).
-type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Family string, Model string, Script string, Round int, Prompt string, Left SpendBound} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome}
+// Next is the step a run takes next, read from its recorded steps (and, for DoWait and a revision's round, its answers): record the ask, make the workspace, run a thread's turn (implementor or verifier, by round, with its prompt and what is left of the spend bound), run a check in a round, hand back with an outcome, nothing (it handed back), or wait for an answer only the owner gives.
+type Next = DoAsk{} | DoMakeWorkspace{} | DoTurn{Role string, Family string, Model string, Script string, Round int, Prompt string, Left SpendBound} | DoCheck{Index int, Round int} | DoHandBack{Outcome memory.UnitOutcome} | Finished{Outcome memory.UnitOutcome} | DoWait{Why string}
 
 func implementorTurns(steps []memory.UnitStep) []memory.UnitTurnDone {
 	let mut out = []memory.UnitTurnDone{}
@@ -133,7 +133,7 @@ func VerifyPrompt(b Brief) string {
 	for _, c in b.Checks {
 		names = names.Append(c.Name)
 	}
-	"Verify unit \(b.Unit) by running it: \(b.Prompt)\nIts checks passed: \(strings.Join(names, ", ")). Answer `ready`, or `blocked: why`."
+	"Verify unit \(b.Unit) by running it: \(b.Prompt)\nIts checks passed: \(strings.Join(names, ", ")). Answer `ready: ` and one line of what you read and ran to judge it, or `blocked: why`."
 }
 
 func checkNames(b Brief) []string {
@@ -144,10 +144,13 @@ func checkNames(b Brief) []string {
 	names
 }
 
-// Verdict is the outcome a verifier's answer gives: ready on the head when it begins with "ready", blocked with its words otherwise.
+// Verdict is the outcome a verifier's answer gives: ready on the head when it begins with "ready" and says what it checked, blocked with its words otherwise; a bare "ready" is blocked, so the asker can tell a verifier that read the change from one that did not.
 func Verdict(b Brief, head string, text string) memory.UnitOutcome {
 	let t = strings.ToLower(strings.TrimSpace(text))
 	if strings.HasPrefix(t, "ready") {
+		if strings.TrimRight(strings.TrimLeft(t.Slice(5, t.Len()), " \t\n:;,.-"), " \t\n:;,.-") == "" {
+			return memory.UnitBlocked{Refusal: "the verifier said ready without saying what it checked"}
+		}
 		return memory.UnitReady{Head: head, Checks: checkNames(b)}
 	}
 	memory.UnitBlocked{Refusal: "the verifier: \(strings.TrimSpace(text))"}
@@ -198,7 +201,7 @@ func NextStep(b Brief, steps []memory.UnitStep) Next {
 		if said.Len() == 0 {
 			return DoTurn{Role: "verifier", Family: v.Family, Model: v.Model, Script: v.Script, Round: 1, Prompt: VerifyPrompt(b), Left: left}
 		}
-		return DoHandBack{Outcome: Verdict(b, head, said[0].Text)}
+		return DoHandBack{Outcome: Verdict(b, head, said[said.Len()-1].Text)}
 	}
 	DoHandBack{Outcome: memory.UnitReady{Head: head, Checks: checkNames(b)}}
 }
@@ -311,4 +314,23 @@ type WorkspaceMadeTwice machine[StepWorld, StepAct] {
 	initial: firstSteps(),
 	step:    stepsMakeAgain,
 	law Breaks sometimes madeTwice,
+}
+
+// AReadyVerdictSaysWhatItChecked: a verifier's "ready" with a line of what it checked is ready, a bare "ready" (with or without punctuation) is blocked, and a "blocked: why" is blocked with its words.
+law AReadyVerdictSaysWhatItChecked(seed int) {
+	let b = Brief{Unit: "u", Repo: "repo", Workspace: "temp", Base: "", Prompt: "p", Implementor: ThreadBrief{Family: "anthropic", Model: "", Script: ""}, Checks: []CheckBrief{}, Verifier: []ThreadBrief{}, MaxRounds: 0, Spend: SpendBound{Input: 0, Output: 0}}
+	let bare = if seed%2 == 0 { "ready" } else { " Ready. " }
+	let ready = match Verdict(b, "h", "ready: read README.md's diff and ran the checks \(seed)") {
+	case memory.UnitReady:
+		true
+	case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+		false
+	}
+	let refused = match Verdict(b, "h", bare) {
+	case memory.UnitBlocked as r:
+		strings.Contains(r.Refusal, "without saying what it checked")
+	case memory.UnitReady, memory.UnitCheckFailed, memory.SpendBoundReached:
+		false
+	}
+	ready && refused
 }

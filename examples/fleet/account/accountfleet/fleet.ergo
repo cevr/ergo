@@ -1,0 +1,146 @@
+import json
+import sync
+import fleet/account
+import fleet/account/accountapi
+import github.com/cevr/ergo/modules/fleet/owner
+import github.com/cevr/ergo/modules/fleet/remote
+
+// Client calls account.Account where it lives: in this process (Local) or at the
+// owner of a cell over a remote.Link (Remote). One call site,
+// client.Op(args), serves both: each operation's row is its own and
+// remote.PeerUnreachable | remote.OutcomeUnknown, which a local call never fails.
+type Client { at string, send func(r accountapi.Request) accountapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown }
+
+// Local is the Client of inner, in this process.
+func Local(inner account.Account) Client {
+	Client{at: "", send: func(r accountapi.Request) accountapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown { with context { account.Account: inner } { accountapi.Call(r) } }}
+}
+
+// Remote is the Client of the actor of cell, at its owner over link. A
+// call is the request's JSON, consumed by its send (remote.Send).
+func Remote(link remote.Link, cell owner.Cell) Client {
+	Client{at: string(cell), send: func(r accountapi.Request) accountapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown {
+		let text = try remote.Send(remote.Prepare(cell, json.Encode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, r)), link)
+		json.Decode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+		case _:
+			return remote.OutcomeUnknown{Cell: string(cell), Reason: "accountfleet: the answer is no outcome of account.Account: " + text}
+		}
+	}}
+}
+
+// Serve answers the text of a remote call on the bound account.Account, through
+// the hub's Call; a text that is no request of it fails remote.Malformed,
+// and nothing runs.
+func Serve(text string) string fails remote.Malformed needs account.Account {
+	let r = json.Decode(json.Codec[accountapi.Request]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return remote.Malformed{Text: text}
+	}
+	json.Encode(json.Codec[accountapi.Outcome]{MaxBytes: 0, MaxDepth: 0}, accountapi.Call(r))
+}
+
+// Deposit calls account.Account's Deposit through client.
+func Deposit(client Client, n int) int fails account.Negative | remote.PeerUnreachable | remote.OutcomeUnknown {
+	match try client.send(accountapi.DepositRequest{N: n}) {
+	case accountapi.Done as done:
+		match done.Reply {
+		case accountapi.DepositReply as reply:
+			reply.Value
+		case _:
+			return remote.OutcomeUnknown{Cell: client.at, Reason: "accountfleet: Deposit was answered with the value of another operation"}
+		}
+	case accountapi.Rejected as rejected:
+		match rejected.Failure {
+		case accountapi.Negative as failure:
+			return failure.E
+		}
+	}
+}
+
+// Balance calls account.Account's Balance through client.
+func Balance(client Client) int fails remote.PeerUnreachable | remote.OutcomeUnknown {
+	match try client.send(accountapi.BalanceRequest) {
+	case accountapi.Done as done:
+		match done.Reply {
+		case accountapi.BalanceReply as reply:
+			reply.Value
+		case _:
+			return remote.OutcomeUnknown{Cell: client.at, Reason: "accountfleet: Balance was answered with the value of another operation"}
+		}
+	case accountapi.Rejected:
+		return remote.OutcomeUnknown{Cell: client.at, Reason: "accountfleet: Balance was answered with a failure outside its row"}
+	}
+}
+
+type scripted { given func() accountapi.Given, runs sync.Ref[int] } implements account.Account
+
+func Deposit(script scripted, n int) int fails account.Negative {
+	script.runs.Update(func(k int) int { k + 1 })
+	let given = script.given()
+	if given.Failing {
+		match given.Failure {
+		case accountapi.Negative as err:
+			return err.E
+		}
+	}
+	given.Values.Deposit
+}
+
+func Balance(script scripted) int {
+	script.runs.Update(func(k int) int { k + 1 })
+	let given = script.given()
+	given.Values.Balance
+}
+
+func callAt(client Client, r accountapi.Request) accountapi.Outcome fails remote.PeerUnreachable | remote.OutcomeUnknown {
+	match r {
+	case accountapi.DepositRequest as x:
+		let v = client.Deposit(x.N) catch {
+		case account.Negative as e:
+			return accountapi.Rejected{Failure: accountapi.Negative{E: e}}
+		case remote.PeerUnreachable as e:
+			return e
+		case remote.OutcomeUnknown as e:
+			return e
+		}
+		accountapi.Done{Reply: accountapi.DepositReply{Value: v}}
+	case accountapi.BalanceRequest:
+		let v = client.Balance() catch {
+		case remote.PeerUnreachable as e:
+			return e
+		case remote.OutcomeUnknown as e:
+			return e
+		}
+		accountapi.Done{Reply: accountapi.BalanceReply{Value: v}}
+	}
+}
+
+// Agrees: a call at a cell's owner, over a remote.Loopback under fault,
+// answers what the same call answers in this process, but for the two
+// failures the wire adds (models/fleet, CallDesign): PeerUnreachable only
+// when the owner's provider never ran it, and OutcomeUnknown only when it
+// ran it once and the answer was lost.
+law Agrees(r accountapi.Request, g accountapi.Given, fault remote.Fault) {
+	let near = sync.NewRef[int](0)
+	let want = callAt(Local(scripted{given: func() accountapi.Given { g }, runs: near}), r) catch {
+	case remote.PeerUnreachable, remote.OutcomeUnknown:
+		return false
+	}
+	let far = sync.NewRef[int](0)
+	let at = scripted{given: func() accountapi.Given { g }, runs: far}
+	let link = remote.NewLoopback(fault, func(text string) string {
+		with context { account.Account: at } {
+			Serve(text) catch {
+			case remote.Malformed:
+				""
+			}
+		}
+	})
+	let got = callAt(Remote(link, "c"), r) catch {
+	case remote.PeerUnreachable:
+		return fault == remote.Unreachable && far.Get() == 0
+	case remote.OutcomeUnknown:
+		return fault == remote.LostReply && far.Get() == 1
+	}
+	fault == remote.Delivered && want == accountapi.OutcomeOf(r, g) && got == want && near.Get() == 1 && far.Get() == 1
+}

@@ -21,12 +21,61 @@ import (
 type Waiter struct {
 	p    parker
 	next *Waiter // in moreWaits, under its lock
+	hook *stopHook
 }
 
 // Wake ends the park of w, or leaves the wake for its next one. Any
 // goroutine may call it, after the change the waiter looks for is
-// visible.
-func (w *Waiter) Wake() { w.p.unpark() }
+// visible. The Waiter of an OnStop runs its function instead.
+func (w *Waiter) Wake() {
+	if w.hook != nil {
+		w.hook.fire()
+		return
+	}
+	w.p.unpark()
+}
+
+// stopHook is the function of an OnStop, which runs at most once.
+type stopHook struct {
+	f    func()
+	done atomic.Bool
+}
+
+func (h *stopHook) fire() {
+	if h.done.CompareAndSwap(false, true) {
+		h.f()
+	}
+}
+
+// OnStop registers f to run once when a stop of t is requested, as Go's
+// context.AfterFunc, with no goroutine of its own: a blocking host call
+// (a socket's Read) that a stop must end sets its deadline in f. f runs
+// on the goroutine that requests the stop, under t's lock, so it must not
+// wait or take a lock a stop can hold. When the stop was requested
+// already, f runs now. A task holds any number of them beside its waits
+// (the slot and moreWaits of a Waiter's park), and beside an OnInterrupt
+// wake. release removes f; after it returns, a stop no longer calls f,
+// though a call that a stop began before it may still be running, so f's
+// own state says whether it fired. Call it from t's own goroutine.
+func (t *Task) OnStop(f func()) (release func()) {
+	w := &Waiter{hook: &stopHook{f: f}}
+	// As in Park: the registration is written before the stop flag is
+	// read, and Interrupt sets the flag before it reads the registrations.
+	slot := t.waiting.CompareAndSwap(nil, w)
+	if !slot {
+		moreWaits.add(t, w)
+	}
+	if t.stopped.Load() {
+		w.hook.fire()
+	}
+	return func() {
+		if slot {
+			t.waiting.CompareAndSwap(w, nil)
+		} else {
+			moreWaits.remove(t, w)
+		}
+	}
+}
 
 // Park parks the calling goroutine, which runs t, on w until a Wake, or a
 // stop of t when stoppable (a wait outside a mask). It may return for a
