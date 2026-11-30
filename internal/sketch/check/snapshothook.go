@@ -290,6 +290,7 @@ func DeferredRowForTest() (base *stdBase, solution func(*stdBase) string, err er
 func ResetStdForTest() {
 	universeOnce = universeState{}
 	preludeOnce = preludeState{}
+	preludeImp = nil
 	Std = newStdImporter()
 	nextID.Lock()
 	nextID.n = 0
