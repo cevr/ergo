@@ -648,8 +648,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		copyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])
 	case nativeobj.Trap as x:
 		writeConst(a, o, 2, "panic: "+x.Why+"\n")
-		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(DefectStatus))
-		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, ExitSym))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, TrapExitSym))
 	case _:
 		return nativeplan.Refuse("lower", nativeplan.OpName(op), "op not lowered yet")
 	}
@@ -752,7 +751,16 @@ func dropReplaced(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, ptr int, 
 	}
 }
 
-func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails nativeplan.NotLowered {
+// placeAt is the file and column of f's op i: Places[i], or f's file
+// and no column when f carries no places.
+func placeAt(f nativeobj.Func, i int) nativeobj.Place {
+	if i < f.Places.Len() { f.Places[i] } else { nativeobj.Place{File: f.File, Col: 0} }
+}
+
+// lowerFunc lowers f into o with its source positions and frame rules,
+// and gives its observable sites (an extern call, an allocation): Def is
+// left 0 for the caller to set.
+func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) []debug.Site fails nativeplan.NotLowered {
 	let fr = try frameOf(p, f)
 	let mut a = objfmt.NewAmd64Asm()
 	let mut labels = Map[int, uint32]{}
@@ -765,6 +773,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	}
 	let pinned = nativeplan.PinnedSlots(p, f)
 	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f)}
+	a.Pos(fileName(p, f.File), uint32(f.Line), uint32(f.Col), true)
 	objfmt.Prologue(&a, uint32(fr.size))
 	let sret = fr.sretOff > 0
 	if sret {
@@ -801,14 +810,30 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	}
 	try emitRC(&a, o, p, f, fr, plan.Start)
 	let mut stubs = []rcStub{}
-	let file = sourceOf(p, f)
-	let mut line = 0
+	let mut wasLine = f.Line
+	let mut wasCol = f.Col
+	let mut wasFile = f.File
+	let mut sites = []debug.Site{}
 	for i, op in f.Ops {
-		if i < f.Lines.Len() && f.Lines[i] > 0 && f.Lines[i] != line {
-			line = f.Lines[i]
-			a.Pos(file, uint32(line), uint32(1), true)
+		let line = if i < f.Lines.Len() { f.Lines[i] } else { wasLine }
+		let pl = placeAt(f, i)
+		if line != wasLine || pl.Col != wasCol || pl.File != wasFile {
+			a.Pos(fileName(p, pl.File), uint32(line), uint32(pl.Col), line != wasLine || pl.File != wasFile)
+			wasLine = line
+			wasCol = pl.Col
+			wasFile = pl.File
 		}
 		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
+		let pc = uint32(a.Code.Size())
+		match op {
+		case nativeobj.Call as x:
+			if isExternSym(x.Target) {
+				sites = sites.Append(debug.Site{Def: uint32(0), Pc: pc, Op: debug.SiteExtern, Name: x.Target, Line: uint32(wasLine), Col: uint32(wasCol)})
+			}
+		case nativeobj.Alloc:
+			sites = sites.Append(debug.Site{Def: uint32(0), Pc: pc, Op: debug.SiteAlloc, Name: "Alloc", Line: uint32(wasLine), Col: uint32(wasCol)})
+		case _:
+		}
 		let taken = rcAt(plan.Taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
@@ -835,20 +860,62 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func) fails
 	case objfmt.UndefinedLabel as u:
 		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
+	sites
+}
+
+// fileName is p's file at index i, or p.File past p.Files.
+func fileName(p nativeobj.Package, i int) string {
+	if i >= 0 && i < p.Files.Len() { p.Files[i] } else { p.File }
+}
+
+// defOf is f's row of the observability table: its symbol, its
+// definition id (the package path and the function's name), its file and
+// its span. The IR carries no semantic hash or source revision, so Hash
+// and Rev are empty.
+func defOf(p nativeobj.Package, f nativeobj.Func) debug.Def {
+	let file = fileName(p, f.File)
+	let mut end = f.Line
+	for l in f.Lines {
+		if l > end {
+			end = l
+		}
+	}
+	debug.Def{Sym: nativeobj.SymName(p, f.Name), Id: p.Path + "." + f.Name, Hash: "", Rev: "", File: file, Line: uint32(f.Line), Col: uint32(f.Col), EndLine: uint32(end), EndCol: uint32(0)}
+}
+
+// writeObject is o as an ELF64 object with its debug and observability
+// tables (compiler/objfmt/debug): DWARF lines, .eh_frame and .ergo_obs.
+func writeObject(o objfmt.Object, obs debug.Obs) []byte fails nativeplan.NotLowered {
+	debug.WriteELF64(o, obs) catch {
+	case objfmt.ObjError as e:
+		return nativeplan.Refuse("object", e.Op, e.Reason)
+	}
 }
 
 // LowerPackage lowers every function of p to SysV AMD64 machine code in one
 // relocatable object; a kind it does not lower is nativeplan.NotLowered naming the kind.
 func LowerPackage(p0 nativeobj.Package) objfmt.Object fails nativeplan.NotLowered {
+	let (o, _) = try lowerWithObs(p0)
+	o
+}
+
+// lowerWithObs is LowerPackage's object and the observability table of
+// its functions: a definition per function and its sites.
+func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativeplan.NotLowered {
 	let p = Coalesced(Inlined(try Dispatched(p0)))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
+	let mut obs = debug.NewObs()
 	for f in p.Funcs {
-		try lowerFunc(&o, p, f)
+		let sites = try lowerFunc(&o, p, f)
+		let def = debug.AddDef(&obs, defOf(p, f))
+		for s in sites {
+			debug.AddSite(&obs, debug.Site{..s, Def: def})
+		}
 	}
 	try emitDefects(&o)
 	bindLocalCalls(&o)
-	o
+	(o, obs)
 }
 
 func bindLocalCalls(o mut objfmt.Object) {
@@ -907,7 +974,8 @@ func Executable(p nativeobj.Package) []byte fails nativeplan.NotLowered {
 
 func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nativeplan.NotLowered {
 	let entry = try EntryOf(p)
-	let mut o = try LowerPackage(p)
+	let (lo, obs) = try lowerWithObs(p)
+	let mut o = lo
 	let mainSym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, if entry == EntryMain || entry == EntryFail { "main" } else { "Main" }))
 	let mut a = objfmt.NewAmd64Asm()
 	if entry == EntryFail {
@@ -931,10 +999,7 @@ func executableOf(p nativeobj.Package, all []nativeobj.Package) []byte fails nat
 		return nativeplan.Refuse("lower", "Label", "unbound label \(u.Label)")
 	}
 	bindLocalCalls(&o)
-	debug.WriteELF64(o, TablesOf(p)) catch {
-	case objfmt.ObjError as e:
-		return nativeplan.Refuse("object", e.Op, e.Reason)
-	}
+	try writeObject(o, obs)
 }
 
 // LinkDev links the program object prog (Build's output) with
@@ -975,12 +1040,10 @@ func BuildProgram(pkgs []Source) [][]byte fails nativeplan.NotLowered {
 		if i == ps.Len()-1 {
 			out = out.Append(try executableOf(p, ps))
 		} else {
-			let mut o = try LowerPackage(p)
+			let (lo, obs) = try lowerWithObs(p)
+			let mut o = lo
 			bindLocalCalls(&o)
-			out = out.Append(debug.WriteELF64(o, TablesOf(p)) catch {
-			case objfmt.ObjError as e:
-				return nativeplan.Refuse("object", e.Op, e.Reason)
-			})
+			out = out.Append(try writeObject(o, obs))
 		}
 	}
 	out

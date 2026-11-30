@@ -310,6 +310,45 @@ func ExitSource(k int) string {
 	head + tail + fail + "}\n"
 }
 
+// Envs are the corpus kinds of func main programs whose environment
+// holds the host's capabilities beside the program's own: std io's Stdin
+// and Stdout, os's Process and fs's Files, by their hosts. The host's
+// IsTerminal of each stream is an extern a row of the build's
+// native.externs gives (the oracle's hostRows); Process and Files ride in
+// the environment uncalled, as most programs' do.
+func Envs() []string { []string{"env"} }
+
+// EnvSource is the seeded func main of seed k: a provider of the
+// program's own operation type Counter and a subset, picked by the seed,
+// of the host capabilities in one "with context", read by a function
+// whose row needs Counter and the streams; it prints whether each stream
+// is a terminal and fails with Stop{Code} unless the count divides by 3.
+func EnvSource(k int) string {
+	let step = k%7 + 1
+	let process = k/7%2 == 1
+	let files = k/14%2 == 1
+	let stdin = k/28%2 == 1
+	let mut b = strings.NewBuilder()
+	b.WriteString((if files { "import fs\n" } else { "" }) + "import io\n" + (if process { "import os\n" } else { "" }) + "\ntype Counter {\n\tNext(n int) int,\n}\n\ntype Adder { Step int } implements Counter\n\nfunc Next(a Adder, n int) int {\n\tn + a.Step\n}\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func probe(x int) int needs Counter | io.Stdout" + (if stdin { " | io.Stdin" } else { "" }) + " {\n\tlet mut v = Counter.Next(x)\n\tif io.Stdout.IsTerminal() {\n\t\tio.Stdout.Print(\"out terminal\\n\")\n\t\tv = v + 1\n\t} else {\n\t\tio.Stdout.Print(\"out piped\\n\")\n\t}\n")
+	if stdin {
+		b.WriteString("\tif io.Stdin.IsTerminal() {\n\t\tio.Stdout.Print(\"in terminal\\n\")\n\t\tv = v + 2\n\t}\n")
+	}
+	b.WriteString("\tv\n}\n\n")
+	let mut caps = "io.Stdout: io.NewHost(), Counter: Adder{Step: \(step)}"
+	if stdin {
+		caps = "io.Stdin: io.NewStdin(), " + caps
+	}
+	if process {
+		caps = caps + ", os.Process: os.NewHost()"
+	}
+	if files {
+		caps = caps + ", fs.Files: fs.NewHost()"
+	}
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { \(caps) } {\n\t\tlet mut v = 0\n\t\tfor i in 0..\(k%3 + 1) {\n\t\t\tv = v + probe(i + \(k % 11))\n\t\t}\n\t\tif v % 3 != 0 {\n\t\t\treturn Stop{Code: v}\n\t\t}\n\t}\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {

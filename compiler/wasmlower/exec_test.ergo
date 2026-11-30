@@ -267,7 +267,7 @@ func handFunc(name string, params []int, results []int, slots []int, ops []nativ
 	for i in 0..ops.Len() {
 		lines = lines.Append(2 + i)
 	}
-	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Line: 1, Col: 1, File: 0}
+	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 }
 
 func handPackage(types []nativeobj.TypeDef, f nativeobj.Func) nativeobj.Package {
