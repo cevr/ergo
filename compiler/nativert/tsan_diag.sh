@@ -10,7 +10,7 @@ for try in 1 2 3 4 5; do
   t0=$(date +%s)
   TSAN_OPTIONS=handle_segv=0:handle_sigbus=0 script -q diag.out perl -e 'alarm 240; exec @ARGV' ./$bin > /dev/null 2>&1
   st=$?
-  if grep -q "SEGV\|DEADLYSIGNAL\|Segmentation\|Bus error\|ThreadSanitizer" diag.out || [ $st -gt 128 ]; then
+  if grep -q "SEGV\|DEADLYSIGNAL\|Segmentation\|Bus error\|ThreadSanitizer" diag.out || [ $st -ne 0 ]; then
     echo "Error try $try status $st"
     tr -d '\r' < diag.out | grep -v '^\s*$' | tail -3 | cut -c1-200 | sed 's/^/Error last: /'
     sleep 8
