@@ -88,7 +88,8 @@ func laneName(s string) string {
 // ValidUnit reports whether unit is a name a workspace takes: lower-case letters, digits and dashes.
 func ValidUnit(unit string) bool { unit != "" && laneName(unit) == "u-"+unit }
 
-func treeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.Files {
+// TreeFiles is the files under dir+rel, each as its path from dir with a leading slash, sorted, .atlas and .git left out.
+func TreeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.Files {
 	let names = fs.Files.ReadDir(dir + rel) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return WorkspaceFailed{Reason: "cannot read \(dir + rel)"}
@@ -104,7 +105,7 @@ func treeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.F
 			return WorkspaceFailed{Reason: "cannot stat \(dir + p)"}
 		}
 		if info.Dir {
-			out = slices.Concat(out, try treeFiles(dir, p))
+			out = slices.Concat(out, try TreeFiles(dir, p))
 		} else {
 			out = out.Append(p)
 		}
@@ -115,15 +116,18 @@ func treeFiles(dir string, rel string) []string fails WorkspaceFailed needs fs.F
 // TreeHead is the digest of the files under dir (their paths and texts; .atlas and .git left out).
 func TreeHead(dir string) string fails WorkspaceFailed needs fs.Files {
 	let mut acc = ""
-	for _, p in try treeFiles(dir, "") {
+	for _, p in try TreeFiles(dir, "") {
 		let text = fs.Files.ReadFile(dir + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return WorkspaceFailed{Reason: "cannot read \(dir + p)"}
 		}
 		acc = acc + p + "\n" + strconv.Itoa(int(crc32.Checksum(text))) + "\n"
 	}
-	"t" + strconv.Itoa(int(crc32.Checksum(acc)))
+	"t" + Digest(acc)
 }
+
+// Digest is text's checksum as decimal text.
+func Digest(text string) string { strconv.Itoa(int(crc32.Checksum(text))) }
 
 // CopyTree copies the files under from to to (.atlas and .git left out), making to's folders.
 func CopyTree(from string, to string) fails WorkspaceFailed needs fs.Files | fs.Writes {
@@ -131,7 +135,7 @@ func CopyTree(from string, to string) fails WorkspaceFailed needs fs.Files | fs.
 	case fs.Denied, fs.Failed:
 		return WorkspaceFailed{Reason: "cannot make \(to)"}
 	}
-	for _, p in try treeFiles(from, "") {
+	for _, p in try TreeFiles(from, "") {
 		let text = fs.Files.ReadFile(from + p) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			return WorkspaceFailed{Reason: "cannot read \(from + p)"}

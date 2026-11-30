@@ -3,8 +3,6 @@ package lint
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
-	"strings"
 
 	"ergo.local/prototype/internal/sketch/graphrows"
 	"ergo.local/prototype/internal/sketch/syntax"
@@ -23,38 +21,7 @@ var seamEntrypoints = &Rule{
 	Instead: "import an allowed entry package of the seam instead of its internal package",
 	Default: Hint,
 	Check:   checkSeamEntrypoints,
-	Options: options(func() seamOptions { return seamOptions{} }, func(o seamOptions) error {
-		for i, s := range o.Seams {
-			if s.Root == "" && len(s.Packages) == 0 {
-				return fmt.Errorf("seams[%d] needs root or packages", i)
-			}
-			for _, p := range s.Packages {
-				if p == "" {
-					return fmt.Errorf("seams[%d].packages holds an empty package path", i)
-				}
-			}
-			if len(s.Entries) == 0 {
-				return fmt.Errorf("seams[%d] needs at least one entry package", i)
-			}
-			for _, e := range s.Entries {
-				if e == "" {
-					return fmt.Errorf("seams[%d].entries holds an empty package path", i)
-				}
-				if !inSeamArea(e, s) {
-					return fmt.Errorf("seams[%d]: entry %q is outside the seam area", i, e)
-				}
-			}
-			for _, ts := range s.TestSupport {
-				if ts == "" {
-					return fmt.Errorf("seams[%d].testSupport holds an empty package path", i)
-				}
-				if !inSeamArea(ts, s) {
-					return fmt.Errorf("seams[%d]: testSupport %q is outside the seam area", i, ts)
-				}
-			}
-		}
-		return nil
-	}),
+	Options: options(func() seamOptions { return seamOptions{} }, validSeamOptions),
 }
 
 type seamConfig struct {
@@ -67,13 +34,6 @@ type seamConfig struct {
 
 type seamOptions struct {
 	Seams []seamConfig `json:"seams"`
-}
-
-func inSeamArea(pkg string, s seamConfig) bool {
-	if slices.Contains(s.Packages, pkg) {
-		return true
-	}
-	return s.Root != "" && (pkg == s.Root || strings.HasPrefix(pkg, s.Root+"/"))
 }
 
 type seamViolationRow struct {
@@ -154,11 +114,8 @@ func seamFindings(g *programGraph, units []Unit, opts seamOptions) ([]seamFindin
 			continue
 		}
 		seam := opts.Seams[v.Seam]
-		label := seam.Root
-		if label == "" {
-			label = seam.Entries[0]
-		}
-		entries := strings.Join(seam.Entries, " or ")
+		label := seamLabel(seam)
+		entries := listed(seam.Entries, " or ")
 		var msg string
 		if v.Inside {
 			msg = fmt.Sprintf("test in %s enters %s at internal package %s; enter at %s", v.CallerPkg, label, v.TargetPkg, entries)

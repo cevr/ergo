@@ -70,8 +70,10 @@ func dispatchFunc(p nativeobj.Package, f nativeobj.Func, boolT int) nativeobj.Fu
 	let mut slots = f.Slots
 	let mut ops = []nativeobj.Op{}
 	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
 	for i, op in f.Ops {
 		let line = f.Lines[i]
+		let place = placeAt(f, i)
 		match op {
 		case nativeobj.CallIface as x:
 			let it = p.Types[f.Slots[x.Iface]]
@@ -101,6 +103,7 @@ func dispatchFunc(p nativeobj.Package, f nativeobj.Func, boolT int) nativeobj.Fu
 			slots = slots.Append(boolT)
 			ops = ops.Append(nativeobj.Const{Dst: one, V: 1})
 			lines = lines.Append(line)
+			places = places.Append(place)
 			let end = next
 			next = next + 1
 			let first = next
@@ -111,35 +114,43 @@ func dispatchFunc(p nativeobj.Package, f nativeobj.Func, boolT int) nativeobj.Fu
 				ops = ops.Append(nativeobj.IfaceIs{Dst: is, Iface: x.Iface, ConcreteType: c})
 				ops = ops.Append(nativeobj.JumpIf{Cond: nativeobj.CEq, A: is, B: one, To: first + k})
 				lines = lines.Append(line).Append(line)
+				places = places.Append(place).Append(place)
 			}
 			next = next + cases.Len()
 			ops = ops.Append(nativeobj.Trap{Why: NilIfaceWhy})
 			lines = lines.Append(line)
+			places = places.Append(place)
 			for k, cs in cases {
 				let (c, r, name, viaPtr) = cs
 				ops = ops.Append(nativeobj.Label{Id: first + k})
 				lines = lines.Append(line)
+				places = places.Append(place)
 				let data = slots.Len()
 				slots = slots.Append(c)
 				ops = ops.Append(nativeobj.IfaceData{Dst: data, Iface: x.Iface})
 				lines = lines.Append(line)
+				places = places.Append(place)
 				let mut recv = data
 				if viaPtr {
 					recv = slots.Len()
 					slots = slots.Append(r)
 					ops = ops.Append(nativeobj.Load{Dst: recv, Ptr: data})
 					lines = lines.Append(line)
+					places = places.Append(place)
 				}
 				ops = ops.Append(nativeobj.Call{Dsts: x.Dsts, Target: nativeobj.SymName(p, name), Args: []int{recv}.Concat(x.Args)})
 				ops = ops.Append(nativeobj.Jump{To: end})
 				lines = lines.Append(line).Append(line)
+				places = places.Append(place).Append(place)
 			}
 			ops = ops.Append(nativeobj.Label{Id: end})
 			lines = lines.Append(line)
+			places = places.Append(place)
 		case _:
 			ops = ops.Append(op)
 			lines = lines.Append(line)
+			places = places.Append(place)
 		}
 	}
-	nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines}
+	nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines, Places: places}
 }

@@ -17,3 +17,4 @@ abi	ir_golib.go:irBuilder.goBuiltin	the IR's go.New, go.Zero, go.Is and go.As, b
 abi	library.go:hostProvides	the host entry's capabilities Console and Ambient (rows.md, Entry 4)
 abi	module.go:lowerer.hostFields	the host entry's capabilities Console and Ambient (rows.md, Entry 4)
 abi	types.go:lowerer.foreignOwner	the std package that owns a runtime type representation (prelude types are the program's)
+abi	flatunion.go:lowerer.layoutOf	std option's Option has the flat layout of the prelude's unions: a runtime type representation (57ac26a39; dies with the Go route)

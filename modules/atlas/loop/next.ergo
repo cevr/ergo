@@ -1,0 +1,715 @@
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/unitrun
+import option
+import slices
+import strings
+
+// Act is the one thing a plan's loop does next, read from the ledger alone: record the ask, start a unit's round, advance a running round by one step, record a round's hand-back, end a running round at the plan's spend bound, record that bound reached, take the land lease, integrate a ready unit's change into the batch, run a tip's own check (its index among the affected checks) on the batch, run a tier (its index) on the batch head, check the base with a named check, refuse a tip, close a batch whose tier failed, record a tier owed, forward the base, record a forward done but not recorded, discard a half-done batch the base moved past, record a unit stuck, wait until a time (the pool's limit) with nothing else to do, end the plan, or nothing (it ended).
+type Act = DoAsk{} | DoStart{Unit string, Round int} | DoAdvance{Unit string, Round int} | DoEnd{Unit string, Round int, Outcome memory.UnitOutcome} | DoEndAtBound{Unit string, Round int} | DoBound{Input int, Output int} | DoTakeLease{} | DoMerge{Unit string, Round int} | DoLandCheck{Unit string, Round int, Index int} | DoBatchCheck{Index int} | DoBaseCheck{Unit string, Round int, Name string} | DoRefuse{Unit string, Round int, Why memory.LandRefusal} | DoBatchRed{Name string, Units []string} | DoOwe{Name string} | DoForward{Units []string} | DoRecordForward{Units []string} | DoDiscard{Unit string} | DoStuck{Unit string, Rounds int} | DoWait{Why string, UntilMs int64} | DoPlanEnd{Landed []string, Stuck []string, Waiting []string} | Finished{}
+
+// Seen is what the loop reads besides its plan's steps: each started round's run steps, the base's head, the land lease and who the loop is (its lander) at what time, the pool's free accounts per family, and per family the earliest time a limited account of it is free again.
+type Seen {
+	Runs   Map[string, []memory.UnitStep],
+	Head   string,
+	Lease  option.Option[memory.LandLease],
+	Me     string,
+	NowMs  int64,
+	Pool   Map[string, int],
+	FreeAt Map[string, int64],
+}
+
+// Tip is one unit's change integrated into the open batch: where its step is, the unit's round, the batch head it went onto, the head it made and the paths it touched.
+type Tip {
+	At      int,
+	Unit    string,
+	Round   int,
+	Onto    string,
+	Head    string,
+	Touched []string,
+}
+
+// OpenBatch is a batch begun and not yet forwarded, discarded or closed red: its lander, the base head it started at (the forward's lease), its name (its first unit's, naming its folder) and the tips still in it; a refused tip leaves it, and a batch left with no tip is no batch.
+type OpenBatch {
+	Lander string,
+	Base   string,
+	Name   string,
+	Tips   []Tip,
+}
+
+// HeadOf is b's head: its last tip's, or its base when it has none.
+func HeadOf(b OpenBatch) string { if b.Tips.Len() == 0 { b.Base } else { b.Tips[b.Tips.Len()-1].Head } }
+
+// UnitsIn are the units of b's tips, in the order they went in.
+func UnitsIn(b OpenBatch) []string {
+	let mut out = []string{}
+	for _, t in b.Tips {
+		out = out.Append(t.Unit)
+	}
+	out
+}
+
+// Batched is the open batch in steps, if one is open.
+func Batched(steps []memory.PlanStep) option.Option[OpenBatch] {
+	let mut open option.Option[OpenBatch] = option.None
+	for i, s in steps {
+		match s {
+		case memory.LandMerged as m:
+			let tip = Tip{At: i, Unit: m.Unit, Round: m.Round, Onto: m.Base, Head: m.Head, Touched: m.Touched}
+			open = match open {
+			case option.Some[OpenBatch] as b:
+				option.Some[OpenBatch]{Value: OpenBatch{..b.Value, Tips: b.Value.Tips.Append(tip)}}
+			case option.None:
+				option.Some[OpenBatch]{Value: OpenBatch{Lander: m.Lander, Base: m.Base, Name: m.Unit, Tips: []Tip{tip}}}
+			}
+		case memory.LandRefused as r:
+			match open {
+			case option.Some[OpenBatch] as b:
+				let n = b.Value.Tips.Len()
+				if n > 0 && b.Value.Tips[n-1].Unit == r.Unit && b.Value.Tips[n-1].Round == r.Round {
+					open = if n == 1 { option.None } else { option.Some[OpenBatch]{Value: OpenBatch{..b.Value, Tips: b.Value.Tips.Slice(0, n-1)}} }
+				}
+			case option.None:
+			}
+		case memory.BatchRed, memory.LandForwarded, memory.LandDiscarded:
+			open = option.None
+		case _:
+		}
+	}
+	open
+}
+
+// solo reports whether unit's round was in a batch whose tier failed: it then lands only in a batch of its own, so a failing tip is found and dropped and the rest land.
+func solo(steps []memory.PlanStep, unit string, round int) bool {
+	let mut started = false
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted as u:
+			if u.Unit == unit && u.Round == round {
+				started = true
+			}
+		case memory.BatchRed as b:
+			if started && slices.Contains(b.Units, unit) {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+func readyRound(steps []memory.PlanStep, unit string) int {
+	let r = Started(steps, unit)
+	if r == 0 || isLanded(steps, unit) || isStuck(steps, unit) || refusedOf(steps, unit, r) != option.None {
+		return 0
+	}
+	match endedOf(steps, unit, r) {
+	case option.Some[memory.UnitOutcome] as o:
+		match o.Value {
+		case memory.UnitReady:
+			r
+		case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+			0
+		}
+	case option.None:
+		0
+	}
+}
+
+// nextTip is the next ready unit that goes into the open batch b, in plan order: none when a tip of b must land alone, and a unit that must land alone never joins a batch.
+func nextTip(plan Plan, steps []memory.PlanStep, b OpenBatch) option.Option[(string, int)] {
+	for _, t in b.Tips {
+		if solo(steps, t.Unit, t.Round) {
+			return option.None
+		}
+	}
+	let inside = UnitsIn(b)
+	for _, u in plan.Units {
+		let r = readyRound(steps, u.Unit)
+		if r > 0 && !slices.Contains(inside, u.Unit) && !solo(steps, u.Unit, r) {
+			return option.Some[(string, int)]{Value: (u.Unit, r)}
+		}
+	}
+	option.None
+}
+
+func batchCheckAfter(steps []memory.PlanStep, at int, head string, name string) option.Option[memory.BatchChecked] {
+	for i, s in steps {
+		match s {
+		case memory.BatchChecked as c:
+			if i > at && c.Head == head && c.Name == name {
+				return option.Some[memory.BatchChecked]{Value: c}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+func owedAfter(steps []memory.PlanStep, at int, head string, name string) bool {
+	for i, s in steps {
+		match s {
+		case memory.TierOwed as o:
+			if i > at && o.Head == head && o.Name == name {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// refuseOrBase is the act after check name failed on a batch with exit and its output at spill: check the base with it first, then refuse the tip for the base being red, or for its change.
+func refuseOrBase(steps []memory.PlanStep, base string, t Tip, name string, exit int, spill string) Act {
+	match baseCheck(steps, base, name) {
+	case option.None:
+		DoBaseCheck{Unit: t.Unit, Round: t.Round, Name: name}
+	case option.Some[int] as e:
+		if e.Value != 0 {
+			DoRefuse{Unit: t.Unit, Round: t.Round, Why: memory.LandBaseRed{Head: base, Name: name, Exit: e.Value}}
+		} else {
+			DoRefuse{Unit: t.Unit, Round: t.Round, Why: memory.LandCheckRed{Name: name, Exit: exit, SpillPath: spill}}
+		}
+	}
+}
+
+// batchAct is what the open batch b does next: the lander takes the lease, records a forward done and not recorded, or discards a batch the base moved past; its last tip's own checks run on the batch (a red one drops it, or names the base red); the next ready unit goes in; then the plan's tiers run on the batch head in order (a red tier drops a lone tip, or closes a batch of several so each of them lands alone), each owed tier is recorded owed, never run here, and the base is forwarded.
+func batchAct(plan Plan, steps []memory.PlanStep, seen Seen, b OpenBatch) Act {
+	let head = HeadOf(b)
+	if !holds(seen) {
+		return DoTakeLease
+	}
+	if seen.Head == head && head != b.Base {
+		return DoRecordForward{Units: UnitsIn(b)}
+	}
+	if seen.Head != b.Base {
+		return DoDiscard{Unit: b.Name}
+	}
+	let t = b.Tips[b.Tips.Len()-1]
+	for i, c in Affected(plan, t.Touched) {
+		match landCheckAfter(steps, t.At, t.Unit, t.Round, c.Name) {
+		case option.None:
+			return DoLandCheck{Unit: t.Unit, Round: t.Round, Index: i}
+		case option.Some[memory.LandChecked] as done:
+			if done.Value.Exit != 0 {
+				return refuseOrBase(steps, b.Base, t, c.Name, done.Value.Exit, done.Value.SpillPath)
+			}
+		}
+	}
+	match nextTip(plan, steps, b) {
+	case option.Some[(string, int)] as n:
+		let (unit, round) = n.Value
+		return DoMerge{Unit: unit, Round: round}
+	case option.None:
+	}
+	for i, tier in RunTiers(plan) {
+		match batchCheckAfter(steps, t.At, head, tier.Name) {
+		case option.None:
+			return DoBatchCheck{Index: i}
+		case option.Some[memory.BatchChecked] as done:
+			if done.Value.Exit != 0 {
+				return if b.Tips.Len() == 1 { refuseOrBase(steps, b.Base, t, tier.Name, done.Value.Exit, done.Value.SpillPath) } else { DoBatchRed{Name: tier.Name, Units: UnitsIn(b)} }
+			}
+		}
+	}
+	for _, tier in OwedTiers(plan) {
+		if !owedAfter(steps, t.At, head, tier.Name) {
+			return DoOwe{Name: tier.Name}
+		}
+	}
+	DoForward{Units: UnitsIn(b)}
+}
+
+// Started is the last round of unit started in steps, 0 for none.
+func Started(steps []memory.PlanStep, unit string) int {
+	let mut r = 0
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted as st:
+			if st.Unit == unit && st.Round > r {
+				r = st.Round
+			}
+		case _:
+		}
+	}
+	r
+}
+
+// StartBase is the base head unit's first round started at: where its workspace was copied from.
+func StartBase(steps []memory.PlanStep, unit string) string {
+	for _, s in steps {
+		match s {
+		case memory.UnitStarted as st:
+			if st.Unit == unit {
+				return st.Base
+			}
+		case _:
+		}
+	}
+	""
+}
+
+func endedOf(steps []memory.PlanStep, unit string, round int) option.Option[memory.UnitOutcome] {
+	for _, s in steps {
+		match s {
+		case memory.UnitEnded as e:
+			if e.Unit == unit && e.Round == round {
+				return option.Some[memory.UnitOutcome]{Value: e.Outcome}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// Landed is the head unit landed at, if it landed.
+func Landed(steps []memory.PlanStep, unit string) option.Option[string] {
+	for _, s in steps {
+		match s {
+		case memory.LandForwarded as f:
+			if slices.Contains(f.Units, unit) {
+				return option.Some[string]{Value: f.Head}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+func isLanded(steps []memory.PlanStep, unit string) bool {
+	match Landed(steps, unit) {
+	case option.Some[string]:
+		true
+	case option.None:
+		false
+	}
+}
+
+func refusedOf(steps []memory.PlanStep, unit string, round int) option.Option[memory.LandRefusal] {
+	for _, s in steps {
+		match s {
+		case memory.LandRefused as r:
+			if r.Unit == unit && r.Round == round {
+				return option.Some[memory.LandRefusal]{Value: r.Why}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+func isStuck(steps []memory.PlanStep, unit string) bool {
+	for _, s in steps {
+		match s {
+		case memory.UnitStuck as st:
+			if st.Unit == unit {
+				return true
+			}
+		case _:
+		}
+	}
+	false
+}
+
+// BoundReached reports whether the plan recorded its spend bound reached.
+func BoundReached(steps []memory.PlanStep) bool {
+	for _, s in steps {
+		match s {
+		case memory.PlanBoundReached:
+			return true
+		case _:
+		}
+	}
+	false
+}
+
+func ended(steps []memory.PlanStep) bool {
+	for _, s in steps {
+		match s {
+		case memory.PlanEnded:
+			return true
+		case _:
+		}
+	}
+	false
+}
+
+func landCheckAfter(steps []memory.PlanStep, at int, unit string, round int, name string) option.Option[memory.LandChecked] {
+	for i, s in steps {
+		match s {
+		case memory.LandChecked as c:
+			if i > at && c.Unit == unit && c.Round == round && c.Name == name {
+				return option.Some[memory.LandChecked]{Value: c}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+func baseCheck(steps []memory.PlanStep, head string, name string) option.Option[int] {
+	for _, s in steps {
+		match s {
+		case memory.BaseChecked as b:
+			if b.Head == head && b.Name == name {
+				return option.Some[int]{Value: b.Exit}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// RedBase is the check the base at head failed, if one did: the base is then its own unit, which no land waits out.
+func RedBase(steps []memory.PlanStep, head string) option.Option[memory.BaseChecked] {
+	for _, s in steps {
+		match s {
+		case memory.BaseChecked as b:
+			if b.Head == head && b.Exit != 0 {
+				return option.Some[memory.BaseChecked]{Value: b}
+			}
+		case _:
+		}
+	}
+	option.None
+}
+
+// PlanSpent is what every round of plan spent, from its runs' recorded turns.
+func PlanSpent(plan Plan, steps []memory.PlanStep, runs Map[string, []memory.UnitStep]) unitrun.SpendBound {
+	let mut s = unitrun.SpendBound{Input: 0, Output: 0}
+	for _, st in steps {
+		match st {
+		case memory.UnitStarted as u:
+			let spent = unitrun.SpentOf(stepsOf(runs, u.Run))
+			s = unitrun.SpendBound{Input: s.Input + spent.Input, Output: s.Output + spent.Output}
+		case _:
+		}
+	}
+	s
+}
+
+func stepsOf(runs Map[string, []memory.UnitStep], run string) []memory.UnitStep {
+	match runs.Get(run) {
+	case option.Some[[]memory.UnitStep] as r:
+		r.Value
+	case option.None:
+		[]memory.UnitStep{}
+	}
+}
+
+func handedBackOf(steps []memory.UnitStep) option.Option[memory.UnitOutcome] {
+	for _, s in steps {
+		match s {
+		case memory.UnitHandedBack as h:
+			return option.Some[memory.UnitOutcome]{Value: h.Outcome}
+		case _:
+		}
+	}
+	option.None
+}
+
+// Running are the rounds started and not ended, in plan order.
+func Running(plan Plan, steps []memory.PlanStep) [](string, int) {
+	let mut out = [](string, int){}
+	for _, u in plan.Units {
+		let r = Started(steps, u.Unit)
+		if r > 0 && endedOf(steps, u.Unit, r) == option.None {
+			out = out.Append((u.Unit, r))
+		}
+	}
+	out
+}
+
+func holds(seen Seen) bool { memory.HoldsLandLease(seen.Lease, seen.Me, seen.NowMs) }
+
+// CapOf is how many units of family the loop runs at once: the plan's declared cap, lowered to the pool's healthy and unlimited accounts of the family when the pool has accounts of it.
+func CapOf(plan Plan, family string, pool Map[string, int]) int {
+	let mut cap = MaxOf(plan)
+	for _, c in plan.FamilyCaps {
+		if c.Family == family && c.Cap < cap {
+			cap = c.Cap
+		}
+	}
+	match pool.Get(family) {
+	case option.Some[int] as n:
+		if n.Value < cap { n.Value } else { cap }
+	case option.None:
+		cap
+	}
+}
+
+func mayStart(plan Plan, steps []memory.PlanStep, u PlanUnit, pool Map[string, int]) bool {
+	let running = Running(plan, steps)
+	if running.Len() >= MaxOf(plan) {
+		return false
+	}
+	let mut same = 0
+	for _, r in running {
+		let (name, _) = r
+		for _, v in unitNamed(plan, name) {
+			if v.Implementor.Family == u.Implementor.Family {
+				same = same + 1
+			}
+		}
+	}
+	same < CapOf(plan, u.Implementor.Family, pool)
+}
+
+// Findings is why unit's round did not land, for its next round: its check's output, its verifier's words, or its land's refusal.
+func Findings(steps []memory.PlanStep, unit string, round int) string {
+	match refusedOf(steps, unit, round) {
+	case option.Some[memory.LandRefusal] as r:
+		return match r.Value {
+		case memory.LandConflict as c:
+			"its change conflicts with the base: \(c.Reason)"
+		case memory.LandWroteOutside as w:
+			"it wrote \(w.Path), outside its paths"
+		case memory.LandCheckRed as c:
+			"the land's check \(c.Name) failed with exit \(c.Exit); its output is in \(c.SpillPath)"
+		case memory.LandBaseRed as b:
+			"the base is red (\(b.Name) exits \(b.Exit))"
+		}
+	case option.None:
+	}
+	match endedOf(steps, unit, round) {
+	case option.Some[memory.UnitOutcome] as o:
+		match o.Value {
+		case memory.UnitCheckFailed as c:
+			"its check \(c.Name) failed with exit \(c.Exit); its output is in \(c.SpillPath)"
+		case memory.UnitBlocked as b:
+			"it was blocked: \(b.Refusal)"
+		case memory.SpendBoundReached:
+			"it reached its spend bound"
+		case memory.UnitReady:
+			""
+		}
+	case option.None:
+		""
+	}
+}
+
+// NextAct is what plan's loop does next from its recorded steps and what it sees, so a loop resumed by another process (a restart, a cutover) does the act it was in and none it did: rounds handed back are recorded ended (so a unit ready meanwhile can join an open batch), an open batch goes on (or is recorded forwarded, or discarded when the base moved past it), the plan's spend bound ends it, a ready unit starts a batch unless the base is red, a round that did not land gets the next round with its findings (or the unit is stuck), units whose requirements landed start within the caps, the running round with the fewest steps advances, and when nothing is left the plan ends.
+func NextAct(plan Plan, steps []memory.PlanStep, seen Seen) Act {
+	if steps.Len() == 0 {
+		return DoAsk
+	}
+	if ended(steps) {
+		return Finished
+	}
+	for _, r in Running(plan, steps) {
+		let (unit, round) = r
+		match handedBackOf(stepsOf(seen.Runs, RunName(plan.Plan, unit, round))) {
+		case option.Some[memory.UnitOutcome] as o:
+			return DoEnd{Unit: unit, Round: round, Outcome: o.Value}
+		case option.None:
+		}
+	}
+	match Batched(steps) {
+	case option.Some[OpenBatch] as b:
+		return batchAct(plan, steps, seen, b.Value)
+	case option.None:
+	}
+	let spent = PlanSpent(plan, steps, seen.Runs)
+	let bounded = BoundReached(steps)
+	if !bounded && unitrun.Exhausted(plan.Spend, spent) {
+		return DoBound{Input: spent.Input, Output: spent.Output}
+	}
+	for _, r in Running(plan, steps) {
+		let (unit, round) = r
+		match handedBackOf(stepsOf(seen.Runs, RunName(plan.Plan, unit, round))) {
+		case option.Some[memory.UnitOutcome] as o:
+			return DoEnd{Unit: unit, Round: round, Outcome: o.Value}
+		case option.None:
+			if bounded {
+				return DoEndAtBound{Unit: unit, Round: round}
+			}
+		}
+	}
+	let red = RedBase(steps, seen.Head)
+	let mut blocked = ""
+	for _, u in plan.Units {
+		let r = Started(steps, u.Unit)
+		if r == 0 || isLanded(steps, u.Unit) || isStuck(steps, u.Unit) {
+			continue
+		}
+		match endedOf(steps, u.Unit, r) {
+		case option.None:
+		case option.Some[memory.UnitOutcome] as o:
+			let refused = refusedOf(steps, u.Unit, r)
+			let ready = match o.Value {
+			case memory.UnitReady:
+				true
+			case memory.UnitBlocked, memory.UnitCheckFailed, memory.SpendBoundReached:
+				false
+			}
+			let baseRed = match refused {
+			case option.Some[memory.LandRefusal] as w:
+				match w.Value {
+				case memory.LandBaseRed:
+					true
+				case memory.LandConflict, memory.LandWroteOutside, memory.LandCheckRed:
+					false
+				}
+			case option.None:
+				false
+			}
+			if ready && refused == option.None {
+				if red == option.None {
+					return if holds(seen) { DoMerge{Unit: u.Unit, Round: r} } else { DoTakeLease }
+				}
+			} else if !baseRed && !bounded {
+				if r < RoundsOf(plan) {
+					if mayStart(plan, steps, u, seen.Pool) {
+						return DoStart{Unit: u.Unit, Round: r + 1}
+					}
+					blocked = u.Implementor.Family
+				} else {
+					return DoStuck{Unit: u.Unit, Rounds: r}
+				}
+			}
+		}
+	}
+	if !bounded {
+		for _, name in Order(plan) {
+			for _, u in unitNamed(plan, name) {
+				if Started(steps, u.Unit) == 0 && allIn(u.Requires, landedNames(plan, steps)) {
+					if mayStart(plan, steps, u, seen.Pool) {
+						return DoStart{Unit: u.Unit, Round: 1}
+					}
+					blocked = u.Implementor.Family
+				}
+			}
+		}
+	}
+	let running = Running(plan, steps)
+	if running.Len() > 0 {
+		let mut best = running[0]
+		let mut fewest = -1
+		for _, r in running {
+			let (unit, round) = r
+			let n = stepsOf(seen.Runs, RunName(plan.Plan, unit, round)).Len()
+			if fewest < 0 || n < fewest {
+				best = r
+				fewest = n
+			}
+		}
+		let (unit, round) = best
+		return DoAdvance{Unit: unit, Round: round}
+	}
+	match seen.FreeAt.Get(blocked) {
+	case option.Some[int64] as at:
+		return DoWait{Why: "the pool's \(blocked) accounts are limited", UntilMs: at.Value}
+	case option.None:
+	}
+	let landed = landedNames(plan, steps)
+	let mut stuck = []string{}
+	let mut waiting = []string{}
+	for _, u in plan.Units {
+		if isStuck(steps, u.Unit) {
+			stuck = stuck.Append(u.Unit)
+		} else if !slices.Contains(landed, u.Unit) {
+			waiting = waiting.Append(u.Unit)
+		}
+	}
+	match red {
+	case option.Some[memory.BaseChecked] as b:
+		stuck = stuck.Append("base-red-\(b.Value.Name)")
+	case option.None:
+	}
+	DoPlanEnd{Landed: landed, Stuck: stuck, Waiting: waiting}
+}
+
+func landedNames(plan Plan, steps []memory.PlanStep) []string {
+	let mut out = []string{}
+	for _, u in plan.Units {
+		if isLanded(steps, u.Unit) {
+			out = out.Append(u.Unit)
+		}
+	}
+	out
+}
+
+// ActName is how an act is named in a held or stopped loop's report.
+func ActName(a Act) string {
+	match a {
+	case DoAsk:
+		"ask"
+	case DoStart as s:
+		"start \(s.Unit) round \(s.Round)"
+	case DoAdvance as s:
+		"advance \(s.Unit) round \(s.Round)"
+	case DoEnd as s:
+		"end \(s.Unit) round \(s.Round)"
+	case DoEndAtBound as s:
+		"end \(s.Unit) round \(s.Round) at the plan's bound"
+	case DoBound:
+		"the plan's spend bound"
+	case DoTakeLease:
+		"take the land lease"
+	case DoMerge as s:
+		"merge \(s.Unit) round \(s.Round)"
+	case DoLandCheck as s:
+		"land check \(s.Index + 1) of \(s.Unit)"
+	case DoBatchCheck as s:
+		"tier \(s.Index + 1) of the batch"
+	case DoBaseCheck as s:
+		"base check \(s.Name) for \(s.Unit)"
+	case DoRefuse as s:
+		"refuse the land of \(s.Unit)"
+	case DoBatchRed as s:
+		"close the batch of \(strings.Join(s.Units, ", "))"
+	case DoOwe as s:
+		"owe tier \(s.Name)"
+	case DoForward as s:
+		"forward \(strings.Join(s.Units, ", "))"
+	case DoRecordForward as s:
+		"record the forward of \(strings.Join(s.Units, ", "))"
+	case DoDiscard as s:
+		"discard the batch of \(s.Unit)"
+	case DoWait as s:
+		"wait until \(s.UntilMs): \(s.Why)"
+	case DoStuck as s:
+		"stuck \(s.Unit)"
+	case DoPlanEnd:
+		"end the plan"
+	case Finished:
+		"none"
+	}
+}
+
+// StepLine is one plan step as a line of the plan's event list.
+func StepLine(s memory.PlanStep) string {
+	match s {
+	case memory.PlanAsked as a:
+		"asked: plan by \(a.Caller)"
+	case memory.UnitStarted as u:
+		"\(u.Unit) round \(u.Round) started on the base at \(short(u.Base))"
+	case memory.UnitEnded as e:
+		"\(e.Unit) round \(e.Round) handed back: \(unitrun.OutcomeLine(e.Outcome))"
+	case memory.BaseChecked as b:
+		"base at \(short(b.Head)) check \(b.Name): exit \(b.Exit)"
+	case memory.LandMerged as m:
+		"\(m.Unit) round \(m.Round) merged onto \(short(m.Base)) as \(short(m.Head)), touching \(strings.Join(m.Touched, ", "))"
+	case memory.LandChecked as c:
+		"\(c.Unit) land check \(c.Name): exit \(c.Exit)"
+	case memory.BatchChecked as c:
+		"batch at \(short(c.Head)) tier \(c.Name): exit \(c.Exit)"
+	case memory.TierOwed as o:
+		"tier \(o.Name) owed at \(short(o.Head))"
+	case memory.BatchRed as b:
+		"batch of \(strings.Join(b.Units, ", ")) at \(short(b.Head)) closed: tier \(b.Name) failed; each lands alone"
+	case memory.LandForwarded as f:
+		"\(strings.Join(f.Units, ", ")) landed: the base is at \(short(f.Head))"
+	case memory.LandRefused as r:
+		"\(r.Unit) round \(r.Round) land refused: \(Findings([]memory.PlanStep{s}, r.Unit, r.Round))"
+	case memory.LandDiscarded as d:
+		"the half-done batch of \(d.Unit) by \(d.Lander) discarded"
+	case memory.UnitStuck as st:
+		"\(st.Unit) stuck after \(st.Rounds) rounds"
+	case memory.PlanBoundReached as b:
+		"the plan's spend bound reached at \(b.Input) input and \(b.Output) output tokens"
+	case memory.PlanEnded as e:
+		"plan ended: landed \(strings.Join(e.Landed, ", ")); stuck \(strings.Join(e.Stuck, ", ")); waiting \(strings.Join(e.Waiting, ", "))"
+	}
+}
+
+func short(head string) string { if head.Len() > 10 { head.Slice(0, 10) } else { head } }

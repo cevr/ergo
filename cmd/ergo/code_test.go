@@ -69,7 +69,7 @@ func codeRunOn(t *testing.T, tables string, args ...string) (int, string, string
 //     declaration that calls a parameter or a local (a function value) is
 //     asked.
 //
-// Every example program, in an order the seed draws; full tier only. ERGO_CODE_SEED=N replays a seed. Mutants code-root-main,
+// Every example program, in an order the seed draws; full tier only. ERGO_CODE_SEED=N replays a seed, and ERGO_CODE_PROGRAM=DIR runs only the programs whose folder holds DIR (a run over the largest examples is hours long: each question decodes and indexes the whole tables again). Mutants code-root-main,
 // code-short-first, code-call-value-dropped
 // (cmd/ergo/testdata/mutants.json).
 func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
@@ -97,7 +97,11 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 	slices.Sort(programs)
 	r.Shuffle(len(programs), func(i, j int) { programs[i], programs[j] = programs[j], programs[i] })
 	perPackage := 2
+	only := os.Getenv("ERGO_CODE_PROGRAM")
 	for _, dir := range programs {
+		if !strings.Contains(dir, only) {
+			continue
+		}
 		// A Go binary of an example (lintpack's policy-lint) has no Ergo.
 		if src, _ := filepath.Glob(filepath.Join(dir, "*.ergo")); len(src) == 0 {
 			continue
@@ -112,7 +116,7 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 		}
 		fail := func(format string, args ...any) {
 			t.Helper()
-			t.Fatalf("seed %d, %s: %s (replay: ERGO_CODE_SEED=%d go test -run TestCodeAnswersAgreeWithTheTables ./cmd/ergo)", seed, dir, fmt.Sprintf(format, args...), seed)
+			t.Fatalf("seed %d, %s: %s (replay: ERGO_CODE_SEED=%d ERGO_CODE_PROGRAM=%s go test -run TestCodeAnswersAgreeWithTheTables ./cmd/ergo)", seed, dir, fmt.Sprintf(format, args...), seed, dir)
 		}
 		agreeOnProgram(t, a, r, perPackage, fail)
 	}
@@ -450,6 +454,29 @@ func machinesAgree(t *testing.T, a sketchfront.Analysis, text string, fail func(
 	}
 }
 
+// exportedBuiltin reports a call of a builtin through the name a package
+// exports it under (codec.Decode[T], the builtin decode).
+func exportedBuiltin(info *check.Info, y *syntax.CallExpr) bool {
+	fun := y.Fun
+	if ix, ok := fun.(*syntax.IndexExpr); ok {
+		fun = ix.X
+	}
+	sel, ok := fun.(*syntax.SelectorExpr)
+	if !ok {
+		return false
+	}
+	q, ok := sel.X.(*syntax.Ident)
+	if !ok {
+		return false
+	}
+	pn, ok := info.Uses[q].(*check.PkgName)
+	if !ok || pn.Pkg == nil {
+		return false
+	}
+	_, ok = pn.Pkg.ReExports()[sel.Sel.Name].(*check.Builtin)
+	return ok
+}
+
 // reachAgrees holds `ergo code reach` to the checker on the program a,
 // for each capability a with of it discharges, each failure a catch of it
 // handles, each provider a with of it binds, and up to three more the seed
@@ -484,6 +511,41 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 	for _, p := range a.Packages() {
 		root = p.Path
 	}
+	// home: a prelude type or function a std package re-exports by its
+	// ergo:alias is named as that package spells it (time.Scheduler), the
+	// one name the prelude's deletion keeps; read from the scopes of every
+	// package the program loads.
+	home := map[check.Object]string{}
+	seen := map[*check.Package]bool{}
+	var load func(p *check.Package)
+	load = func(p *check.Package) {
+		if p == nil || seen[p] {
+			return
+		}
+		seen[p] = true
+		for name, o := range p.ReExports() {
+			var of *check.Package
+			switch x := o.(type) {
+			case *check.TypeName:
+				of = x.Pkg
+			case *check.Func:
+				of = x.Pkg
+			}
+			if p.Std() && !p.Prelude() && of.Prelude() {
+				if h, ok := home[o]; !ok || p.Path+"."+name < h {
+					home[o] = p.Path + "." + name
+				}
+			}
+		}
+		for _, f := range p.Files() {
+			for _, im := range p.ImportsOf(f) {
+				load(im.Pkg)
+			}
+		}
+	}
+	for _, p := range a.Packages() {
+		load(p.Package)
+	}
 	capOf := func(ty check.Type) string {
 		if p, ok := ty.(*check.Pointer); ok {
 			ty = p.Elem
@@ -494,6 +556,9 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 		}
 		if n == nil || n.Obj == nil {
 			return ""
+		}
+		if h, ok := home[n.Obj]; ok {
+			return h
 		}
 		if n.Obj.Pkg == nil || n.Obj.Pkg.Path == "" {
 			return n.Obj.Name
@@ -557,6 +622,9 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 	handleOf := func(o check.Object) string {
 		switch x := o.(type) {
 		case *check.Func:
+			if h, ok := home[x]; ok {
+				return h
+			}
 			if x.Pkg != nil && x.Pkg.Path == "main" {
 				return root + "." + x.Name
 			} else if x.Pkg != nil && x.Decl != nil && x.Decl.Recv == nil {
@@ -645,7 +713,9 @@ func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand
 					// A call of no declared function (a builtin such as
 					// decode[T], a function value) has no address in the
 					// tables: what it raises, the function raises itself.
-					if info.Calls[y].Func == nil && info.Calls[y].Op == nil {
+					// A builtin a package exports by name (codec.Decode)
+					// has that name's.
+					if info.Calls[y].Func == nil && info.Calls[y].Op == nil && !exportedBuiltin(info, y) {
 						return true
 					}
 					if name := callName(y.Fun); name != nil {

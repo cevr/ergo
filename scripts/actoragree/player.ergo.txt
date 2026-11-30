@@ -1,0 +1,283 @@
+// Written by scripts/actoragree: the Go route's player of its actor
+// scripts. The script comes as numbers: the capacity; the actors and their
+// modes; the senders and their targets; the links; the monitors before the
+// sends and after the ends (scripts/actoragree, script.ints).
+
+import actor
+import io
+import machines
+import option
+import os
+import queue
+import strconv
+import tasks
+import testing
+import time
+
+type Fail { Code int }
+
+type Ev { C int, A int, B int, D int }
+
+type Cell = actor.Actor[int, int, machines.Decision[int, int], Fail]
+
+func emit(log queue.Queue[Ev], c int, a int, b int, d int) {
+	log.Offer(Ev{C: c, A: a, B: b, D: d}) catch {
+	case queue.Full:
+	case queue.Closed:
+	}
+}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+// cell steps a message s*1000+q of sender s: it logs it, and ends after
+// mode messages when mode > 0; a negative message fails it.
+func cell(log queue.Queue[Ev], id int, mode int) machines.Machine[int, int, int, Fail] {
+	machines.Machine[int, int, int, Fail]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails Fail {
+			if e < 0 {
+				return Fail{Code: id}
+			}
+			emit(log, 1, id, e/1000, e%1000)
+			if mode > 0 && s+1 == mode {
+				return machines.Done[int]{Output: s + 1}
+			}
+			machines.Enter[int]{Next: s + 1}
+		},
+		After: untimed,
+		Work:  unworked,
+		Exit:  unexited,
+	}
+}
+
+// watcher logs each report a*10+kind and ends after n.
+func watcher(log queue.Queue[Ev], n int) machines.Machine[int, int, int, Fail] {
+	machines.Machine[int, int, int, Fail]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails Fail {
+			emit(log, 3, e/10, e%10, 0)
+			if s+1 == n {
+				return machines.Done[int]{Output: s + 1}
+			}
+			machines.Enter[int]{Next: s + 1}
+		},
+		After: untimed,
+		Work:  unworked,
+		Exit:  unexited,
+	}
+}
+
+func kind(x actor.Exit[int, int, Fail]) int {
+	match x {
+	case actor.Finished[int, int]:
+		1
+	case actor.Halted[int]:
+		2
+	case actor.Failed[Fail]:
+		3
+	case actor.Defected:
+		4
+	}
+}
+
+func reason(x actor.Exit[int, int, Fail]) int {
+	match x {
+	case actor.Defected as d:
+		match actor.ReasonAs[actor.LinkedExit](d) {
+		case option.Some:
+			1
+		case option.None:
+			0
+		}
+	case _:
+		0
+	}
+}
+
+func exited(log queue.Queue[Ev], cells []Cell, i int) {
+	let x = actor.ExitOf(cells[i])
+	emit(log, 2, i, kind(x), reason(x))
+}
+
+func linkedPeer(links []int, i int) bool {
+	for k in 0..len(links)/2 {
+		if links[2*k+1] == i {
+			return true
+		}
+	}
+	false
+}
+
+func watch(w Cell, cells []Cell, i int) {
+	actor.Watch(w, cells[i], func(x actor.Exit[int, int, Fail]) int { i*10 + kind(x) }) catch {
+	case actor.Stopped:
+	}
+}
+
+func play(xs []int, log queue.Queue[Ev]) needs time.Scheduler {
+	let mut p = 0
+	let capacity = xs[p]
+	p = p + 1
+	let na = xs[p]
+	p = p + 1
+	let mut modes = []int{}
+	for _ in 0..na {
+		modes = modes.Append(xs[p])
+		p = p + 1
+	}
+	let ns = xs[p]
+	p = p + 1
+	let mut sends = [][]int{}
+	for _ in 0..ns {
+		let n = xs[p]
+		p = p + 1
+		let mut ts = []int{}
+		for _ in 0..n {
+			ts = ts.Append(xs[p])
+			p = p + 1
+		}
+		sends = sends.Append(ts)
+	}
+	let nl = xs[p]
+	p = p + 1
+	let mut links = []int{}
+	for _ in 0..nl*2 {
+		links = links.Append(xs[p])
+		p = p + 1
+	}
+	let ne = xs[p]
+	p = p + 1
+	let mut early = []int{}
+	for _ in 0..ne {
+		early = early.Append(xs[p])
+		p = p + 1
+	}
+	let nz = xs[p]
+	p = p + 1
+	let mut late = []int{}
+	for _ in 0..nz {
+		late = late.Append(xs[p])
+		p = p + 1
+	}
+	let mut cells = []Cell{}
+	for i, m in modes {
+		cells = cells.Append(actor.StartMachine(cell(log, i, m), capacity, func(o int) {}))
+	}
+	let w = actor.StartMachine(watcher(log, ne+nz), capacity, func(o int) {})
+	for k in 0..nl {
+		let _ = actor.Link(actor.FromActor(cells[links[2*k]]), actor.FromActor(cells[links[2*k+1]]))
+	}
+	for i in early {
+		watch(w, cells, i)
+	}
+	// The senders run as tasks of their own, all at once.
+	let mut ids = []int{}
+	for s, _ in sends {
+		ids = ids.Append(s)
+	}
+	let _ = tasks.Transform(ids, len(ids)+1, func(s int) int {
+		for q, t in sends[s] {
+			cells[t].Send(s*1000 + q) catch {
+			case actor.Stopped:
+				emit(log, 9, t, s, q)
+			}
+		}
+		0
+	})
+	// State waits until every admitted message is stepped: what each
+	// actor stepped before a fail, a link or a stop ends it.
+	for i, m in modes {
+		if m <= 0 {
+			emit(log, 5, i, cells[i].State(), 0)
+		}
+	}
+	for i, m in modes {
+		if m < 0 {
+			cells[i].Send(-1) catch {
+			case actor.Stopped:
+				emit(log, 9, i, -1, 0)
+			}
+			exited(log, cells, i)
+		}
+	}
+	for i, m in modes {
+		if m == 0 && linkedPeer(links, i) {
+			exited(log, cells, i)
+		}
+	}
+	for i, m in modes {
+		if m == 0 && !linkedPeer(links, i) {
+			cells[i].Stop() catch {
+			case _:
+			}
+			exited(log, cells, i)
+		}
+	}
+	for i, m in modes {
+		if m > 0 {
+			exited(log, cells, i)
+		}
+	}
+	for i in late {
+		watch(w, cells, i)
+	}
+	if ne+nz > 0 {
+		let _ = actor.ExitOf(w)
+	} else {
+		w.Stop() catch {
+		case _:
+		}
+	}
+	for i, _ in modes {
+		let mut out = 0
+		cells[i].Send(7) catch {
+		case actor.Stopped:
+			out = 1
+		}
+		emit(log, 4, i, out, 0)
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let mut xs = []int{}
+	for a in args {
+		let v = strconv.Atoi(a) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "actoragree: not a number"}
+		}
+		xs = xs.Append(v)
+	}
+	let log = queue.New[Ev](100000)
+	let c = testing.NewVirtualClock(0)
+	with context { time.Clock: c, time.Scheduler: c } {
+		play(xs, log)
+	}
+	log.End()
+	with context { io.Stdout: io.NewHost() } {
+		for e in log.Values() {
+			if e.C == 1 {
+				io.Stdout.Print("d \(e.A) \(e.B) \(e.D)\n")
+			}
+			if e.C == 2 {
+				io.Stdout.Print("x \(e.A) \(e.B) \(e.D)\n")
+			}
+			if e.C == 3 {
+				io.Stdout.Print("m \(e.A) \(e.B)\n")
+			}
+			if e.C == 4 {
+				io.Stdout.Print("s \(e.A) \(e.B)\n")
+			}
+			if e.C == 5 {
+				io.Stdout.Print("q \(e.A) \(e.B)\n")
+			}
+			if e.C == 9 {
+				io.Stdout.Print("refused \(e.A) \(e.B) \(e.D)\n")
+			}
+		}
+	}
+}

@@ -6,4 +6,4 @@ credential store mode: 0600
 stored key is OpenCode's opencode-go key: true
 another provider's entry imported: false
 an output held a key: false
-OpenCode's database unchanged: true; its copy left behind: false; the stdin spool left behind: false
+OpenCode's database unchanged: true; read in place, no copy made: true; the stdin spool left behind: false
