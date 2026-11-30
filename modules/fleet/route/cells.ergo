@@ -117,10 +117,10 @@ law NoWriteReachesASupersededEpoch(seed int) {
 		}
 		let k = r.IntN(6)
 		if k == 0 {
-			let (n, _) = Installed(c, cell, top + 1)
+			let (n, _) = Installed(c, cell, top+1)
 			c = n
-			epochs = epochs.Put(cell, top + 1)
-			latest = latest.Put(cell, top + 1)
+			epochs = epochs.Put(cell, top+1)
+			latest = latest.Put(cell, top+1)
 		} else if k == 1 {
 			c = Lost(c, cell)
 			latest = latest.Put(cell, -1)
@@ -156,7 +156,7 @@ law NoWriteReachesASupersededEpoch(seed int) {
 // OneOpenPerCell is the counted guard of the open databases: n writes to
 // one cell at one epoch, after its install, open its database once.
 law OneOpenPerCell(n int) {
-	let writes = 1 + (n % 50 + 50) % 50
+	let writes = 1 + (n%50+50)%50
 	let (installed, _) = Installed(NewCells(), "x", 1)
 	let mut c = installed
 	for _ in 0..writes {
