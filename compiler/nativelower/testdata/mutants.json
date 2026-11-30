@@ -581,15 +581,27 @@
       ]
     },
     {
-      "name": "nativelower-concat-size-unchecked",
-      "origin": "nativelower strings",
+      "name": "nativelower-concat-alloc-unchecked",
+      "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitConcat",
-      "from": "\tobjfmt.Jcc(a, rcBelowOrEqual, fits)\n",
-      "to": "\tobjfmt.Jmp(a, fits)\n",
-      "rule": "A concatenation longer than a block's payload size (2^31-1) is the out-of-memory defect: without the check two 2^31-byte strings get a block of the size cut to 32 bits and the copy overruns it (status 139). Killed by hand (2026-11-30).",
+      "from": "\tobjfmt.Jne(a, ok)\n\tobjfmt.CallSym(a, c.oom)\n",
+      "to": "\tobjfmt.Jmp(a, ok)\n\tobjfmt.CallSym(a, c.oom)\n",
+      "rule": "A concatenation past what any block holds (2^62 + 2^62) is the out-of-memory defect from ergo_rc_alloc's NULL: without the check the copy writes through NULL (status 139).",
       "killers": [
         "compiler/nativelower:ConcatPastThePayloadLimitDefects"
+      ]
+    },
+    {
+      "name": "nativelower-concat-size-32bit",
+      "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitConcat",
+      "from": "\tobjfmt.MovRR(a, rdi, rax)\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
+      "to": "\traw(a, []uint32{uint32(0x89), uint32(0xC7)})\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
+      "rule": "The size ergo_rc_alloc takes is 64 bits: a 32-bit move cuts a concatenation of 4 GiB or more to a small block the copy overruns.",
+      "killers": [
+        "compiler/nativelower:law:AllocSizeIsFullWidth"
       ]
     },
     {

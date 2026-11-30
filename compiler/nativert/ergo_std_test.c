@@ -450,8 +450,35 @@ static void law_rune_edges(void) {
     }
 }
 
+/* The growth of an append past its capacity, around 2^31, 2^32, 2^62 and
+   INT64_MAX: it always holds what is needed and is an int (never a size
+   that wrapped short), doubles a small buffer, and gives need when a
+   step would pass int, as Go's nextslicecap. */
+int64_t ergo_std_grown(int64_t cap, int64_t need);
+
+static void law_grown(void) {
+    static const int64_t bases[] = {(int64_t)1 << 31, (int64_t)1 << 32, (int64_t)1 << 62, INT64_MAX - 8};
+    int k = 0;
+    for (int b = 0; b < 4; b++) {
+        for (int64_t d = -3; d <= 3; d++) {
+            int64_t cap = bases[b] + (d < 0 ? d : 0);
+            int64_t need = cap + 1 + (int64_t)(next() % 8u);
+            if (need < cap) {
+                need = INT64_MAX;
+            }
+            int64_t g = ergo_std_grown(cap, need);
+            LAW("slices.TextPrimitivesAgree", k, g >= need && g > 0);
+            k++;
+        }
+    }
+    LAW("slices.TextPrimitivesAgree", k, ergo_std_grown(100, 101) == 200 && ergo_std_grown(100, 300) == 300);
+    LAW("slices.TextPrimitivesAgree", k + 1, ergo_std_grown(1024, 1025) == 1024 + (1024 + 768) / 4);
+    LAW("slices.TextPrimitivesAgree", k + 2, ergo_std_grown((int64_t)1 << 62, ((int64_t)1 << 62) + 1) == ((int64_t)1 << 62) + 1);
+}
+
 int main(void) {
     g_state = g_seed;
+    law_grown();
     law_rune_edges();
     law_counts();
     law_wide();

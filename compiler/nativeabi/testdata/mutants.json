@@ -82,6 +82,16 @@
       "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
     },
     {
+      "name": "nativeabi-symbols-rc-share-missing",
+      "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
+      "file": "compiler/nativeabi/symbols.ergo",
+      "decl": "BuiltinRuntimeSymbols",
+      "from": "\tpushSymbol(&t, symbolSpec{name: \"ergo_rc_share\", group: SymGroupRC, ret: ABITypeU32, mayTrap: false, params: []uint8{ABITypePtr}})\n",
+      "to": "",
+      "rule": "The runtime symbol table names every RC entry of ergo_rt.h, ergo_rc_share (a task capture's hand-over) with them.",
+      "killers": ["compiler/nativeabi:BuiltinRuntimeSymbolsCoverEveryRuntimeEntry"]
+    },
+    {
       "name": "nativeabi-rc-encode-mask-dropped",
       "origin": "nativeabi",
       "file": "compiler/nativeabi/abi.ergo",
