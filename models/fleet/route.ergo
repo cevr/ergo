@@ -148,14 +148,6 @@ func slot(t Try) int {
 	}
 }
 
-func setBool(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func setMsg(xs []Msg, i int, v Msg) []Msg {
 	let mut out = []Msg{}
 	for j, x in xs {
@@ -170,7 +162,7 @@ func setMsg(xs []Msg, i int, v Msg) []Msg {
 // under DedupeInMemory, where it is i's memory.
 func applyAt(f int, w RouteWorld, i int) RouteWorld {
 	let seen = if f == MemFault { w.Mem[i] } else { w.Count > 0 }
-	let mem = if f == MemFault { setBool(w.Mem, i, true) } else { w.Mem }
+	let mem = if f == MemFault { slices.With(w.Mem, i, true) } else { w.Mem }
 	if w.Idem && seen {
 		return RouteWorld{..w, Mem: mem, Deduped: true}
 	}
@@ -303,7 +295,7 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		for m in w.Msgs {
 			msgs = msgs.Append(if m.To == i && (m.St == OnWire || m.St == AtOwner) { Msg{To: -1, St: 0} } else { m })
 		}
-		let w2 = RouteWorld{..w, Up: setBool(w.Up, i, false), Cache: slices.With(w.Cache, i, -1), Mem: setBool(w.Mem, i, false), Msgs: msgs}
+		let w2 = RouteWorld{..w, Up: slices.With(w.Up, i, false), Cache: slices.With(w.Cache, i, -1), Mem: slices.With(w.Mem, i, false), Msgs: msgs}
 		if w.At == i {
 			return Some[RouteWorld]{Value: answered(w2, UnknownOut)}
 		}
@@ -314,14 +306,14 @@ func routeNext(f int, w RouteWorld, a RouteAct) Option[RouteWorld] {
 		if !w.Up[i] || !w.Lease[i] {
 			return None
 		}
-		Some[RouteWorld]{Value: RouteWorld{..w, Lease: setBool(w.Lease, i, false)}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
 	case Lapse as x:
 		// A dead node's lease runs out: no one renews it.
 		let i = peer(x.N)
 		if w.Up[i] || !w.Lease[i] {
 			return None
 		}
-		Some[RouteWorld]{Value: RouteWorld{..w, Lease: setBool(w.Lease, i, false)}}
+		Some[RouteWorld]{Value: RouteWorld{..w, Lease: slices.With(w.Lease, i, false)}}
 	}
 }
 

@@ -122,14 +122,6 @@ func fix(f Fid) int {
 	}
 }
 
-func setB(xs []bool, i int, v bool) []bool {
-	let mut out = []bool{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func setQ(qs [][]int, i int, q []int) [][]int {
 	let mut out = [][]int{}
 	for j, x in qs {
@@ -190,7 +182,7 @@ func invalidate(w World, v int) World {
 	let mut ok = w.LookOk
 	for i, l in w.Look {
 		if l == v {
-			ok = setB(ok, i, false)
+			ok = slices.With(ok, i, false)
 		}
 	}
 	World{..w, LookOk: ok}
@@ -270,7 +262,7 @@ func notifyCheck(w World) int {
 func notifyWake(w World) World {
 	for i, f in w.Flag {
 		if f {
-			return World{..w, Flag: setB(w.Flag, i, false), Tok: setB(w.Tok, i, true)}
+			return World{..w, Flag: slices.With(w.Flag, i, false), Tok: slices.With(w.Tok, i, true)}
 		}
 	}
 	w
@@ -322,7 +314,7 @@ func yieldStep(fault int, w World, i int) Option[World] {
 		w
 	}
 	let w2 = push(w1, i, w.Run[i])
-	Some[World]{Value: World{..w2, WS: slices.With(w2.WS, i, SearchFifo), Run: slices.With(w2.Run, i, -1), Alt: setB(w2.Alt, i, !w2.Alt[i])}}
+	Some[World]{Value: World{..w2, WS: slices.With(w2.WS, i, SearchFifo), Run: slices.With(w2.Run, i, -1), Alt: slices.With(w2.Alt, i, !w2.Alt[i])}}
 }
 
 func sysStep(fault int, w World, k SysKind, i int) Option[World] {
@@ -359,13 +351,13 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) == 0 {
 			return None
 		}
-		Some[World]{Value: World{..w, Look: slices.With(w.Look, i, v), LookIt: slices.With(w.LookIt, i, w.Q[v][0]), LookOk: setB(w.LookOk, i, true)}}
+		Some[World]{Value: World{..w, Look: slices.With(w.Look, i, v), LookIt: slices.With(w.LookIt, i, w.Q[v][0]), LookOk: slices.With(w.LookOk, i, true)}}
 	case StealTake:
 		if w.Look[i] < 0 {
 			return None
 		}
 		let it = w.LookIt[i]
-		let cleared = World{..w, Look: slices.With(w.Look, i, -1), LookIt: slices.With(w.LookIt, i, -1), LookOk: setB(w.LookOk, i, false)}
+		let cleared = World{..w, Look: slices.With(w.Look, i, -1), LookIt: slices.With(w.LookIt, i, -1), LookOk: slices.With(w.LookOk, i, false)}
 		if fault == DoubleStealFault {
 			let q = w.Q[v]
 			let rest = if len(q) > 0 && q[0] == it { tail(q) } else { q }
@@ -384,10 +376,10 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		if fault == LostWakeFault {
 			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Checked)}}
 		}
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Rechecking), Flag: setB(w.Flag, i, true)}}
+		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Rechecking), Flag: slices.With(w.Flag, i, true)}}
 	case Recheck:
 		if s == Checked {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep), Flag: setB(w.Flag, i, true)}}
+			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep), Flag: slices.With(w.Flag, i, true)}}
 		}
 		if s != Rechecking {
 			return None
@@ -396,16 +388,16 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Asleep)}}
 		}
 		if w.Flag[i] {
-			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Flag: setB(w.Flag, i, false)}}
+			return Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Search), Flag: slices.With(w.Flag, i, false)}}
 		}
 		// A notify took the flag and counted this worker searching: it
 		// reads the token and hunts.
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
+		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: slices.With(w.Tok, i, false)}}
 	case Wakeup:
 		if s != Asleep || !w.Tok[i] {
 			return None
 		}
-		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
+		Some[World]{Value: World{..w, WS: slices.With(w.WS, i, Hunt), Tok: slices.With(w.Tok, i, false)}}
 	}
 }
 
