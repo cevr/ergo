@@ -723,6 +723,11 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.JumpIf as x:
 		try emitJumpIf(a, *c, x, try labelOf(*c, x.To))
 	case nativeobj.Call as x:
+		let ho = handOverArg(x.Target)
+		if ho >= 0 && ho < x.Args.Len() {
+			let mut want = []int{}
+			try emitShareArg(a, o, *c, x.Args[ho], &want)
+		}
 		if !emitFloatPrimitive(a, *c, x) {
 			try emitCall(a, o, *c, x)
 		}
@@ -1186,6 +1191,7 @@ func lowerWithObsIn(p0 nativeobj.Package, pool []uint8, imported nativeplan.Lend
 		}
 	}
 	try emitDefects(&o)
+	try emitShares(&o, p, try shareWants(p))
 	try emitBoxDrops(&o, p)
 	bindLocalCalls(&o)
 	(o, obs, lends)
