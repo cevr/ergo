@@ -10,6 +10,11 @@ let OblKindTest = uint8(1)
 // OblKindLaw marks a property law obligation.
 let OblKindLaw = uint8(2)
 
+// OblKindMake marks a make target, make:DIR:TARGET (a C row's killer):
+// run by make -C DIR TARGET, not by ergo test, so no obligation of a
+// package names it.
+let OblKindMake = uint8(3)
+
 // OriginHand marks a hand-authored mutant ledger row.
 let OriginHand = uint8(1)
 
@@ -93,20 +98,31 @@ type ExecutionPlan {
 	Groups       []PkgWorkGroup,
 }
 
-// ObligationFullID formats the canonical identifier DIR:Name or DIR:law:Name.
+// ObligationFullID formats the canonical identifier DIR:Name, DIR:law:Name
+// or make:DIR:Name.
 func ObligationFullID(pkg string, kind uint8, name string) string {
 	if kind == OblKindLaw {
 		"\(pkg):law:\(name)"
+	} else if kind == OblKindMake {
+		"make:\(pkg):\(name)"
 	} else {
 		"\(pkg):\(name)"
 	}
 }
 
-// ParseKillerSpec parses DIR:TestName or DIR:law:LawName, rejecting empty fields
-// and explicit DIR:test:Name spellings.
+// ParseKillerSpec parses DIR:TestName, DIR:law:LawName or make:DIR:TARGET,
+// rejecting empty fields and explicit DIR:test:Name spellings.
 func ParseKillerSpec(raw string) NamedKillerTarget fails KillerFormatError {
 	if raw == "" {
 		return KillerFormatError{Raw: raw, Reason: "killer entry must not be empty"}
+	}
+	if strings.HasPrefix(raw, "make:") {
+		let rest = raw[5:raw.Len()]
+		let colon = strings.IndexByte(rest, ':')
+		if colon <= 0 || colon+1 >= rest.Len() || strings.IndexByte(rest[colon+1:rest.Len()], ':') >= 0 {
+			return KillerFormatError{Raw: raw, Reason: "expected make:DIR:TARGET"}
+		}
+		return NamedKillerTarget{Raw: raw, Pkg: rest[0:colon], Kind: OblKindMake, Name: rest[colon+1 : rest.Len()]}
 	}
 	let first = strings.IndexByte(raw, ':')
 	if first <= 0 {
@@ -147,6 +163,11 @@ func ResolveKillers(killers []string, known []ObligationSpec) []string fails Pla
 			return e
 		}
 		let full = ObligationFullID(parsed.Pkg, parsed.Kind, parsed.Name)
+		if parsed.Kind == OblKindMake {
+			// The make tool runs it (scripts/mutants): no package obligation.
+			resolved = resolved.Append(full)
+			continue
+		}
 		match dense.FindText(knownSet, full) {
 		case option.Some[dense.ID[dense.Str]]:
 			resolved = resolved.Append(full)
@@ -383,12 +404,18 @@ test TestPlannerGroupingAndKillerResolution {
 		ObligationSpec{Pkg: "p1", Name: "LawOne", Kind: OblKindLaw, Covered: []CoveredLineRange{CoveredLineRange{File: "p1/a.ergo", StartLine: 10, EndLine: 20}}},
 		ObligationSpec{Pkg: "p1", Name: "TestOne", Kind: OblKindTest, Covered: []CoveredLineRange{CoveredLineRange{File: "p1/a.ergo", StartLine: 10, EndLine: 20}}},
 	}
-	let res = ResolveKillers([]string{"p1:TestOne", "p1:law:LawOne"}, known) catch {
+	let okMake = ParseKillerSpec("make:compiler/nativert:test-host") catch {
+	case KillerFormatError:
+		assert false
+		return
+	}
+	assert okMake.Kind == OblKindMake && okMake.Pkg == "compiler/nativert" && okMake.Name == "test-host"
+	let res = ResolveKillers([]string{"p1:TestOne", "p1:law:LawOne", "make:p1:test"}, known) catch {
 	case PlanError:
 		assert false
 		return
 	}
-	assert res.Len() == 2
+	assert res.Len() == 3 && res[2] == "make:p1:test"
 	let mut missHit = false
 	let _ = ResolveKillers([]string{"p1:TestMissing"}, known) catch {
 	case PlanError as e:
@@ -405,8 +432,8 @@ test TestPlannerGroupingAndKillerResolution {
 		Env:      []string{},
 		Commands: []NamedCommand{},
 		Rows:     []MutantRow{
-			MutantRow{Name: "m1", Origin: "h", File: "p1/a.ergo", Decl: "F", From: "<", To: "<=", Rule: "r1", Killers: []string{"p1:TestOne"}, Gap: "", Anchor: AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}}, Refused: false, Regenerate: option.None},
-			MutantRow{Name: "m2", Origin: "h", File: "p1/a.ergo", Decl: "F", From: ">", To: ">=", Rule: "r2", Killers: []string{}, Gap: "todo", Anchor: AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}}, Refused: false, Regenerate: option.None},
+			MutantRow{Name: "m1", Origin: "h", File: "p1/a.ergo", Decl: "F", From: "<", To: "<=", Rule: "r1", Killers: []string{"p1:TestOne"}, Gap: "", Hangs: "", Anchor: AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}}, Refused: false, Regenerate: option.None},
+			MutantRow{Name: "m2", Origin: "h", File: "p1/a.ergo", Decl: "F", From: ">", To: ">=", Rule: "r2", Killers: []string{}, Gap: "todo", Hangs: "", Anchor: AnchorSpec{Files: []string{}, Decls: []string{}, Tests: []string{}}, Refused: false, Regenerate: option.None},
 		},
 	}
 	let dm = DerivedMutant{ID: "derived:p1/a.ergo:F:cmp-swap:L12:1", File: "p1/a.ergo", Decl: "F", Op: OpCmpSwap, Line: 12, Col: 5, Seq: 1, Offset: 10, End: 11, From: "<", To: "<=", Rule: "swap", NormalizedHash: "h1"}

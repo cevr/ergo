@@ -172,12 +172,20 @@ func runPickedThen(w io.Writer, patterns []string, match func(string) bool, ok f
 		dirs = append(dirs, ds...)
 	}
 	code, selected := 0, 0
+	// A whole run also holds that every declared law has a verdict.
+	var vs *verdicts
+	if match == nil {
+		vs = newVerdicts()
+	}
 	for _, dir := range dirs {
-		n, ok := runDir(w, dir, match, ok)
+		n, ok := runDir(w, dir, match, ok, vs)
 		selected += n
 		if !ok {
 			code = 1
 		}
+	}
+	if vs != nil && !vs.report(w) {
+		code = 1
 	}
 	if match != nil && selected == 0 {
 		fmt.Fprintf(w, "ergotests: %s selects no test or law of %s\n", desc, strings.Join(patterns, " "))
@@ -219,19 +227,29 @@ func hasErgo(dir string) bool {
 
 // runDir checks dir, evaluates it and reports each selected obligation. It
 // returns how many it selected and whether they all hold.
-func runDir(w io.Writer, dir string, match func(string) bool, judge func(dir string, r eval.Result) bool) (int, bool) {
+func runDir(w io.Writer, dir string, match func(string) bool, judge func(dir string, r eval.Result) bool, vs *verdicts) (int, bool) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		fmt.Fprintf(w, "FAIL %s: %v\n", dir, err)
 		return 0, false
 	}
-	rep, err := evaluate(abs)
+	pkg, rep, err := evaluatePkg(abs)
 	if err != nil {
 		fmt.Fprintf(w, "FAIL %s: %v\n", dir, err)
 		return 0, false
 	}
+	results := rep.Results
+	if vs != nil {
+		lic, err := licenceResults(pkg)
+		if err != nil {
+			fmt.Fprintf(w, "FAIL %s: %v\n", dir, err)
+			return 0, false
+		}
+		results = withLicences(results, lic)
+		vs.add(pkg, results)
+	}
 	n, ok := 0, true
-	for _, r := range rep.Results {
+	for _, r := range results {
 		if match != nil && !match(r.Name) {
 			continue
 		}
@@ -258,21 +276,29 @@ const stdRoot = "internal/sketch/std"
 // runner builds this binary in the mutated copy, so it embeds the mutant.
 // Any other package is checked as `ergo check` checks a folder.
 func evaluate(abs string) (eval.Report, error) {
+	_, rep, err := evaluatePkg(abs)
+	return rep, err
+}
+
+// evaluatePkg is evaluate with the checked package it ran.
+func evaluatePkg(abs string) (*check.Package, eval.Report, error) {
 	if rel, ok := stdPath(abs); ok {
 		pkg, err := check.Std.Import(rel)
 		if err != nil {
-			return eval.Report{}, err
+			return nil, eval.Report{}, err
 		}
-		return eval.Run(pkg, eval.DefaultBudget())
+		rep, err := eval.Run(pkg, eval.DefaultBudget())
+		return pkg, rep, err
 	}
 	a, err := sketchfront.CheckDir(abs)
 	if err != nil {
-		return eval.Report{}, err
+		return nil, eval.Report{}, err
 	}
 	if len(a.Diagnostics) != 0 {
-		return eval.Report{}, fmt.Errorf("does not check: %v", a.Diagnostics)
+		return nil, eval.Report{}, fmt.Errorf("does not check: %v", a.Diagnostics)
 	}
-	return a.Evaluate(eval.DefaultBudget())
+	rep, err := a.Evaluate(eval.DefaultBudget())
+	return a.Root().Package, rep, err
 }
 
 // stdPath is the std import path of the directory abs, when it is one.

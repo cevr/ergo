@@ -117,25 +117,7 @@ row	internal/selfhostcheck	sh-format-include-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-format-own-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-implements-dropped	from	ab573b5623
 row	internal/selfhostcheck	sh-one-line-body-holds-two	from	ab573b5623
-row	internal/sketch/check	L8-A1 takes naming no parameter admitted	from	1d50c8ed44
-row	internal/sketch/check	ctxn-testambient-charged	from	386f0c16c4
-row	internal/sketch/check	ev4b-machine-law-pkg-nil	from	ab573b5623
-row	internal/sketch/check	exc1-include-depth-two	from	0fe9a12e01
-row	internal/sketch/check	exm1-own-fn-taken	from	1d50c8ed44
-row	internal/sketch/check	ffi-check-reads-unread	from	23c902e2b0
 row	internal/sketch/check	function-claim-clause-double-diagnoses-invalid-type	killer	-
-row	internal/sketch/check	fusion-format-drops-tparams	from	ab573b5623
-row	internal/sketch/check	fusion-impure-param-admitted	from	a14fd03bae
-row	internal/sketch/check	fusion-tparam-value-class	from	a14fd03bae
-row	internal/sketch/check	g7-part-needs-admitted	from	5f93d41a4f
-row	internal/sketch/check	lu-fed-by-importing-package-ignored	from	440cd227db
-row	internal/sketch/check	lu-std-no-module	from	440cd227db
-row	internal/sketch/check	own-check-12-negate-if-typeops.go:179	from	5f93d41a4f
-row	internal/sketch/check	stz-carried-any	from	cc8952f614
-row	internal/sketch/check	stz-carried-never	from	cc8952f614
-row	internal/sketch/check	tskip-admit-anywhere	from	5ad6cf6135
-row	internal/sketch/check	tskip-literal-admits	from	5ad6cf6135
-row	internal/sketch/check	tskip-rewrite-admits	from	5ad6cf6135
 row	internal/sketch/eval	append-all-refuses-shared-range	from	afdb1103b1
 row	internal/sketch/eval	append-refuses-shared-range	from	afdb1103b1
 row	internal/sketch/eval	c5-table-delete-hole	from	5f93d41a4f
@@ -151,8 +133,6 @@ row	internal/sketch/eval	oracle-o23-preflight-go-extern	from	5f93d41a4f
 row	internal/sketch/eval	oracle-o3-virtual-time-skips-wake	from	ca81897826
 row	internal/sketch/eval	oracle-o31-reported-arguments-dropped	from	5ad6cf6135
 row	internal/sketch/eval	reseed-per-case	from	5ad6cf6135
-row	internal/sketch/fix	rel4-seed-sig-errors	from	bcc8434743
-row	internal/sketch/fix	rel4-seed-sig-uses	from	bcc8434743
 row	internal/sketch/lint	layout-width-padding-clears-finding	from	70e8b7ff61
 row	internal/sketch/lower	alias-carries-blind	from	0e364c619e
 row	internal/sketch/lower	arena-has-ignores-generation	from	3ae7851eec
