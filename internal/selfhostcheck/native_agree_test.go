@@ -629,9 +629,13 @@ var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic"
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
-// C functions, as STD-EXTERNS-NATIVE's rows would add them.
+// C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
+// rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
+// which compiler/nativelower lowers as the instruction.
 const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
-	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n"
+	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
+	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
+	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
