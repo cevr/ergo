@@ -116,10 +116,86 @@ static void root(void *arg) {
     }
 }
 
+/* Mode 9: nothing of ours. One ucontext fiber that two pthreads take
+   turns to run, 800 times, each run told to TSan; then it closes. */
+#include <pthread.h>
+
+static struct {
+    ucontext_t uc;
+    ucontext_t *ret;
+    void *ret_tsan;
+    void *tsan;
+    int done;
+} mf;
+static pthread_mutex_t mf_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t mf_cv = PTHREAD_COND_INITIALIZER;
+static int mf_turn;
+
+static void mf_back(void) {
+    __tsan_switch_to_fiber(mf.ret_tsan, 0);
+    swapcontext(&mf.uc, mf.ret);
+}
+
+static void mf_fn(void) {
+    for (int i = 0; i < 800; i++) {
+        mf_back();
+    }
+    int fd = dup(2);
+    close(fd);
+    mf.done = 1;
+    mf_back();
+}
+
+static void *mf_thread(void *arg) {
+    int me = (int)(intptr_t)arg;
+    ucontext_t mine;
+    void *my_tsan = __tsan_get_current_fiber();
+    for (;;) {
+        pthread_mutex_lock(&mf_mu);
+        while (mf_turn != me && !mf.done) {
+            pthread_cond_wait(&mf_cv, &mf_mu);
+        }
+        int done = mf.done;
+        pthread_mutex_unlock(&mf_mu);
+        if (done) {
+            break;
+        }
+        mf.ret = &mine;
+        mf.ret_tsan = my_tsan;
+        __tsan_switch_to_fiber(mf.tsan, 0);
+        swapcontext(&mine, &mf.uc);
+        pthread_mutex_lock(&mf_mu);
+        mf_turn = 1 - me;
+        pthread_cond_broadcast(&mf_cv);
+        pthread_mutex_unlock(&mf_mu);
+    }
+    return NULL;
+}
+
+static int mode_migrate(void) {
+    size_t sz = 256u * 1024u;
+    mf.tsan = __tsan_create_fiber(0);
+    getcontext(&mf.uc);
+    mf.uc.uc_stack.ss_sp = malloc(sz);
+    mf.uc.uc_stack.ss_size = sz;
+    mf.uc.uc_link = NULL;
+    makecontext(&mf.uc, mf_fn, 0);
+    pthread_t a, b;
+    pthread_create(&a, NULL, mf_thread, (void *)(intptr_t)0);
+    pthread_create(&b, NULL, mf_thread, (void *)(intptr_t)1);
+    pthread_join(a, NULL);
+    pthread_join(b, NULL);
+    __tsan_destroy_fiber(mf.tsan);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     mode = argc > 1 ? atoi(argv[1]) : 1;
     if (mode == 1) {
         return mode_uc();
+    }
+    if (mode == 9) {
+        return mode_migrate();
     }
     ErgoSchedConfig c;
     memset(&c, 0, sizeof c);
