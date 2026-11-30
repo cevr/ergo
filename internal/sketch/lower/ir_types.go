@@ -31,6 +31,7 @@ func (b *irBuilder) goType(t check.Type, site syntax.Node) string {
 		}
 	}
 	b.admit(t, 0)
+	b.headRecord(t, site)             // ir_head.go
 	return b.spelling(b.fc.goType(t)) // ir_pkg.go
 }
 
