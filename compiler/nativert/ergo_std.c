@@ -109,31 +109,41 @@ _Noreturn static void std_bounds(int64_t i, int64_t j, int64_t n) {
     ergo_sys_exit(2);
 }
 
+/* A buffer of cap bytes: as large as memory allows, as in Go; a size the
+   heap cannot hold (ergo_rc_alloc's NULL) is the out-of-memory defect. */
 static uint8_t *std_buffer(int64_t cap) {
-    if (cap < 0 || cap > (int64_t)0x7FFFFFFF) {
+    if (cap < 0) {
         std_defect("fatal error: runtime: out of memory\n");
     }
-    uint8_t *p = ergo_rc_alloc((uint32_t)(cap == 0 ? 1 : cap), ERGO_STD_BYTES, 0u);
+    uint8_t *p = ergo_rc_alloc((uint64_t)(cap == 0 ? 1 : cap), ERGO_STD_BYTES, 0u);
     if (p == NULL) {
         std_defect("fatal error: runtime: out of memory\n");
     }
     return p;
 }
 
-/* Go's growslice capacity for one-byte elements: double a small slice,
-   grow a large one by a quarter and 192, until it holds need. */
-static int64_t std_grown(int64_t cap, int64_t need) {
-    int64_t c = cap;
-    if (need > 2 * c) {
+/* Go's growslice capacity for one-byte elements (runtime/slice.go
+   nextslicecap): double a small slice, grow a large one by a quarter and
+   192 until it holds need. Go's int arithmetic wraps: a doubled capacity
+   past int is negative, so need is the answer, and so it is when a step
+   passes int. Here the steps are unsigned (cap and need are below 2^63,
+   so none wraps) and the doubling wraps as Go's does. */
+int64_t ergo_std_grown(int64_t cap, int64_t need) {
+    uint64_t c = (uint64_t)cap;
+    int64_t dbl = (int64_t)(c + c);
+    if (need > dbl) {
         return need;
     }
-    if (c < 256) {
-        return 2 * c;
+    if (cap < 256) {
+        return dbl;
     }
-    while (c < need) {
-        c += (c + 3 * 256) / 4;
+    while (c < (uint64_t)need) {
+        c += (c + 3u * 256u) >> 2;
     }
-    return c;
+    if (c > (uint64_t)INT64_MAX) {
+        return need;
+    }
+    return (int64_t)c;
 }
 
 static ErgoBytes std_bytes(uint8_t *p, int64_t len, int64_t cap) {
@@ -147,10 +157,16 @@ static ErgoBytes std_bytes(uint8_t *p, int64_t len, int64_t cap) {
 /* Room for n more bytes after len: p itself when its capacity holds them,
    else a grown copy of its len bytes. */
 static ErgoBytes std_room(uint8_t *p, int64_t len, int64_t cap, int64_t n) {
-    if (len + n <= cap) {
+    if (n <= cap - len) {
         return std_bytes(p, len, cap);
     }
-    int64_t c = std_grown(cap, len + n);
+    /* A length past int is more than memory holds: the out-of-memory
+       defect, as Go's append runs out of memory first. */
+    int64_t need;
+    if (__builtin_add_overflow(len, n, &need)) {
+        std_defect("fatal error: runtime: out of memory\n");
+    }
+    int64_t c = ergo_std_grown(cap, need);
     uint8_t *q = std_buffer(c);
     if (len > 0) {
         __builtin_memcpy(q, p, (size_t)len);
@@ -252,7 +268,12 @@ ErgoBytes ergo_std_grow_bytes(uint8_t *p, int64_t len, int64_t cap, int64_t n) {
     if (cap - len >= n) {
         return std_bytes(p, len, cap);
     }
-    int64_t c = 2 * cap + n;
+    /* Go's make([]byte, len, 2*cap+n): a capacity past int is makeslice's
+       panic, never a wrapped small buffer. */
+    int64_t c;
+    if (__builtin_mul_overflow(cap, (int64_t)2, &c) || __builtin_add_overflow(c, n, &c)) {
+        std_defect("panic: runtime error: makeslice: cap out of range\n");
+    }
     uint8_t *q = std_buffer(c);
     if (len > 0) {
         __builtin_memcpy(q, p, (size_t)len);

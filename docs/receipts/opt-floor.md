@@ -43,3 +43,57 @@ arm64: the allocator is target-neutral (it takes the pool as register numbers), 
 ## Compile cost
 
 Measured at d56680c32, before the three-word change, which adds no pass. `nativeagree corpus` (the native oracle corpus, lowered and written): 2,419,038,301 instructions with the allocator and 2,397,330,869 without (+0.9%). `nativeagree ir` of genb (five functions): 30,805,116 against 29,879,536 (+0.93 M, about 0.19 M a function). Both fit the budget: cold build at most 3,000 M, one-function edit at most 3 M.
+
+## Round 2 (NB-6C r2)
+
+Measured at fd309cec5, merged with main 0a43b7f2f. Counts are `perf stat -e instructions:u` on the workbox (amd64).
+
+| Program | r1 | r2 | Go |
+| --- | ---: | ---: | ---: |
+| genb | 303,889,837 | 105,112,088 | 59,159,501 |
+| genm | 303,889,831 | 105,112,093 | 59,053,870 |
+| Capability call | 41,000,938 | 18,000,959 | 47,734,021 |
+| Five sample functions, 1,000 rounds | 614,382 | 202,160 | 887,209 |
+
+Static instruction counts of the five sample functions, counted within each symbol's size:
+
+| Function | r2 | Go |
+| --- | ---: | ---: |
+| add | 4 | 2 |
+| sumTo | 14 | 9 |
+| max2 | 6 | 5 |
+| mix | 14 | 5 |
+| divmod | 32 | 17 |
+
+What changed in round 2:
+
+- Op forms read and write registers in place. Constants are immediates, and an address that one AddrOf defines is rematerialized as a lea.
+- Branches are inverted to fall through.
+- Values stay in registers across calls:
+  - callee-saved registers, with their frame rules;
+  - interval splitting: a value split around a call is stored to a frame home at every write and reloaded after each call it lives across.
+- Results come back in up to 5 registers (RAX, RDX, RCX, RSI, RDI), and arguments of any kind go in registers. The internal convention is in compiler/nativeabi/internal.ergo; the C ABI stays for extern calls.
+- Promotion turns non-counted memory slots into registers.
+- Word copies are one parallel move.
+- A leaf function has no frame.
+- Division and remainder by a power of two use shifts, and `x % 2^k == 0` is a bit test.
+- A length read is an alias of the slice's word 1.
+- Bounds-check elimination: the bounds check is dropped for a counter that starts at 0 or more, counts up by one, and is guarded by the indexed slice's own length (bce.ergo).
+
+genb's remaining 105.1 M, from the executed paths of the r2 code: the loop's own work (index, `%9`, compare, adds) takes 48.8 M. Go's whole loop takes 59.0 M. The rest is overhead:
+
+| Cause | Instructions | Owner |
+| --- | ---: | --- |
+| Arguments and parameter copies | 13.0 M | inlining |
+| Call frames of pick and lookupFlat | 9.0 M | inlining |
+| Register moves and dead zero stores around pick's Option return | 18.0 M | the allocator's move coalescing; the dead stores go with inlining |
+| lookupFlat's failure through an out-parameter | 11.3 M | the lowering's out-parameter form |
+| Loop rotation | 3.7 M | |
+| The bounds check lookup keeps for a parameter index | 1.3 M | Go keeps it too |
+
+Compile cost:
+
+| Build | Instructions | Budget |
+| --- | ---: | --- |
+| `nativeagree corpus` | 2,674 M | 3,000 M cold |
+| `nativeagree ir` of genb | 1.05 M | 3 M per one-function edit |
