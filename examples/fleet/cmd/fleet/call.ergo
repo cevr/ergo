@@ -289,8 +289,10 @@ func remoteCallOver(dir string, wire Wire, link remote.Link) fails os.Exit needs
 	}
 	let (b2, _) = try startCallNode(dir, "b2", "0", wire)
 	let again = at.Balance() catch {
-	case remote.PeerUnreachable, remote.OutcomeUnknown:
-		return fail("b2 did not answer")
+	case remote.PeerUnreachable as e:
+		return fail("b2 did not answer: peer unreachable: " + e.Reason)
+	case remote.OutcomeUnknown as e:
+		return fail("b2 did not answer: outcome unknown: " + e.Reason)
 	}
 	io.Console.Println("balance: answered \(again), b's deposits died with its memory")
 	let _ = said(deposit("remote", at, 7))

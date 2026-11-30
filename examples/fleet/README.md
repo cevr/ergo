@@ -60,6 +60,8 @@ A call of an actor in another cell is the same typed call as a local one (`modul
 3. The reconcile reads the balance at the cell's owner. b is dead and nothing accepts the connection, so the read is `PeerUnreachable`: it did not run, so it is retried.
 4. b2 starts, waits out b's lease and claims `acct` at epoch 2. The read is answered (0: b's account died with its memory), and the caller's new deposit of 7 is answered.
 
+The case `remote-call-framed` runs the same steps, with the same output, over the framed TCP link (`fleet remotecall STORE framed`; `fleet callnode … framed` answers through `tcp.Serve`): the deposit of 7 in flight when b's connection breaks ends `OutcomeUnknown`, and the read of the dead owner, whose socket nothing accepts, is `PeerUnreachable`.
+
 `testdata/gate.sh` holds the type rule: a caller whose row leaves out the two failures does not check (`sh examples/fleet/testdata/gate.sh ERGO` from the repository's root).
 
 All five cases wait on events only: a line on a node's output, or a process's exit. They run under the harness's memory limit, which the node processes inherit.
@@ -97,7 +99,17 @@ About 96 more are scheduler wake-ups (futex) around the fsyncs. This round repor
 | the fleet client over HTTP and JSON (`fleet callcost`) | 119,766 | 2.93× |
 | Go `net/http` and `encoding/json`, the same wire | 142,323 | 3.48× |
 
-The fleet client is 0.84× of Go on its own wire, so the extra cost is in the transport, not in the lowering. HTTP/1.1 builds and parses headers for every call, and the server starts a task and a response writer for each request. net/rpc writes gob frames on one stream. A framed TCP link is the next unit.
+The fleet client is 0.84× of Go on its own wire, so the extra cost is in the transport, not in the lowering. HTTP/1.1 builds and parses headers for every call, and the server starts a task and a response writer for each request. net/rpc writes gob frames on one stream.
+
+`fleet callcost STORE N framed` makes the same calls over `modules/fleet/tcp`, the framed link: one connection per peer, each call a length-prefixed frame with its request id, and the owner answering a connection's calls in order. Measured at FLEET-REMOTE-FRAMED r1, by the same method, in the same session as the two rows beside it:
+
+| Per remote call | Instructions | Over net/rpc |
+| --- | ---: | ---: |
+| Go `net/rpc`, this session | 40,597 | 1.00× |
+| the fleet client over framed TCP and JSON (`fleet callcost … framed`) | 37,245 | 0.92× |
+| the fleet client over HTTP and JSON, this session | 121,493 | 2.99× |
+
+Two changes took the framed link from 96,100 to 37,245. The owner runs a connection's calls inline, so a call starts no task, and a socket read or write no longer starts a goroutine to watch for its task's stop (runtime/v1/net uses `rt.Task.OnStop`, a hook the stop calls; 2 goroutines per write and read before, 0 after). The payload is still std JSON, about a third of the instructions of a call (`json.DecodeMono` and its `Cursor`, 32% of a symbolized profile's samples, both processes). A call is 44 bytes on the wire and its reply 66 to 67; net/rpc's gob is 27 and 27, after a one-time type preamble of 155 bytes.
 
 ## Conformance
 
