@@ -103,6 +103,31 @@ func Fence(h Holder) []Write {
 	failed
 }
 
+// EpochOf is the epoch at which h holds cell, 0 when h does not hold it.
+func EpochOf(h Holder, cell Cell) int {
+	match h.Cells.Get(cell) {
+	case option.Some{x}:
+		x.Epoch
+	case option.None:
+		0
+	}
+}
+
+// EpochOfReadsTheHeldCell: EpochOf is the epoch h holds a cell at, and 0
+// for a cell h does not hold.
+law EpochOfReadsTheHeldCell(epoch int) {
+	let held = ParseCell("held") catch {
+	case Unsatisfied:
+		return false
+	}
+	let other = ParseCell("other") catch {
+	case Unsatisfied:
+		return false
+	}
+	let h = Holder{Name: "n", Inc: 0, Config: Config{TTL: 1s, Skew: 0s}, Lease: Leased{Lease: Lease{Inc: 0, Until: 0}, Tag: ""}, Seen: Map[Cell, Stamped]{}, Cells: Map[Cell, Held]{}.Put(held, Held{Epoch: epoch, Restored: false, Seq: 0, Phase: Idle, Base: State{Ids: []string{}, Pages: NoPages()}})}
+	EpochOf(h, held) == epoch && EpochOf(h, other) == 0
+}
+
 func inFlight(p Phase) option.Option[Write] {
 	match p {
 	case Idle:

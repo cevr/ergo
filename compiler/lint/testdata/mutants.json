@@ -205,7 +205,7 @@
       "name": "dup-min-lines-ignored",
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/duplicates.ergo",
-      "decl": "copiesOf",
+      "decl": "CopiesOf",
       "from": "d.Lines < DuplicateMinLines ||",
       "to": "d.Lines < 1 ||",
       "rule": "duplicate-func weighs functions of at least DuplicateMinLines lines.",
@@ -215,8 +215,8 @@
       "name": "dup-generated-read",
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/duplicates.ergo",
-      "decl": "copiesOf",
-      "from": " || IsGeneratedSource(u.Files[d.File].Src) {",
+      "decl": "CopiesOf",
+      "from": " || generated[d.File] {",
       "to": " {",
       "rule": "A file a generator wrote (its Code generated header) is not read.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
@@ -256,10 +256,70 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/lint/duplicates.ergo",
       "decl": "Ratcheted",
-      "from": "\t\t\treturn (r, true)\n",
-      "to": "\t\t\treturn (Ratchet{Lines: r.Lines.Put(paths, now)}, true)\n",
-      "rule": "A ratchet count may only fall: a rise keeps the recorded line.",
+      "from": "\t\t\treturn (r, arrived)\n",
+      "to": "\t\t\treturn (Ratchet{Lines: r.Lines.Put(paths, counts), Groups: r.Groups.Put(paths, slices.Transform(now, func(g RatchetGroup) string { g.Id }))}, arrived)\n",
+      "rule": "A ratchet record may only fall: a run with an arrival keeps the record.",
       "killers": ["compiler/lint:law:RatchetOnlyFalls"]
+    },
+    {
+      "name": "ldf-workspace-only-drops-suppressions",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/run.ergo",
+      "decl": "RunWithWorkspace",
+      "from": "applySuppressions(statuses, inp, option.None, raw, wsNamesOf(inp, option.Some[Workspace]{Value: ws}))",
+      "to": "(raw, []Suppression{})",
+      "rule": "A run of workspace rules alone, with no ProgramGraph, still applies the suppression directives.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"]
+    },
+    {
+      "name": "ldf-ratchet-arrival-by-count",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "Ratcheted",
+      "from": "\t\t\tslices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })\n",
+      "to": "\t\t\tif counts.Exact > was.Exact || counts.Similar > was.Similar { now } else { []RatchetGroup{} }\n",
+      "rule": "A group the record does not name arrives even when another left, so the counts stay.",
+      "killers": ["compiler/lint:law:RatchetOnlyFalls", "compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ldf-destination-ignores-own-types",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "destinationOf",
+      "from": "\t\t\treturn Nowhere{Why: \"it uses \\(ws.Packages[m.pkg].Path)'s own \\(kind) \\(name)\"}\n",
+      "to": "",
+      "rule": "A copy bound to a type of its own package has no destination; std is never named for it.",
+      "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
+    },
+    {
+      "name": "ldf-destination-no-used-tiebreak",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "destinationOf",
+      "from": "\tif lowest.Len() == 1 || usedLowest.Len() == 1 {\n",
+      "to": "\tif lowest.Len() == 1 {\n",
+      "rule": "Of several lowest candidates, the one package the copies use is the destination.",
+      "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
+    },
+    {
+      "name": "ldf-own-binding-not-transitive",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "ownBinding",
+      "from": "\t\t\t\t\twork = work.Append(i)\n",
+      "to": "",
+      "rule": "A copy is bound to what the functions of its package it calls are bound to.",
+      "killers": ["compiler/lint:DuplicateDestinationIsTheLowestCommonPackage"]
+    },
+    {
+      "name": "ldf-duplicate-func-off-by-default",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/registry.ergo",
+      "decl": "builtinPresetMap",
+      "from": "\tRecommended: []string{\"duplicate-func\"},\n",
+      "to": "\tRecommended: []string{},\n",
+      "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
     {
       "name": "reach-file-unproven",
@@ -413,6 +473,28 @@
     },
     {"name":"lint-unbuilt-variant-old-store","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"markVariantTKeyBuilt","from":"\t\t\tmarkVariantTKeyBuilt(inp, unitByPkg, uIdx, grown, uPath, imps, varKeyMap, variants, visited, vt, true, depth+1)\n","to":"\t\t\tmarkVariantTKeyBuilt(inp, unitByPkg, uIdx, td, uPath, imps, varKeyMap, variants, visited, vt, true, depth+1)\n","rule":"A union instance's variants are types of the store their substitution grew; read with the unit's own store, a fresh ID is past its pool (lintdump's index out of range on std, atlas, aws and objstore).","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]},
     {"name":"lint-union-shape-old-store","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"CheckDuplicateShape","from":"\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(grown, uPath, v))\n","to":"\t\t\t\t\tvkeys = vkeys.Append(unionVariantKey(typed, uPath, v))\n","rule":"A union's variant keys are read in the store VariantsOf grew.","gap":"Owed: no corpus measured yet has a generic union instance at this site; not judged under the crunch.","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]},
-    {"name":"lint-unbuilt-variant-memo-fresh","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"markVariantTKeyBuilt","from":"\tif tid < unitTypeCount(inp, uIdx) {\n","to":"\tif true {\n","rule":"A fresh type ID of one grown copy of a unit's store may name another type in another copy, so only the unit's own types are memoized as visited.","gap":"Owed: not judged under the crunch; its killer would be a corpus where two copies give one ID to two types.","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]}
+    {"name":"lint-unbuilt-variant-memo-fresh","origin":"wf10 MAIN-REDS-2 r2 (U-LINT-AGREE)","file":"compiler/lint/shape.ergo","decl":"markVariantTKeyBuilt","from":"\tif tid < unitTypeCount(inp, uIdx) {\n","to":"\tif true {\n","rule":"A fresh type ID of one grown copy of a unit's store may name another type in another copy, so only the unit's own types are memoized as visited.","gap":"Owed: not judged under the crunch; its killer would be a corpus where two copies give one ID to two types.","killers":["internal/selfhostcheck:TestCompilerLintAgrees"]},
+    {
+      "name": "ldf-carried-copies-ignored",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/duplicates.ergo",
+      "decl": "workspaceCopies",
+      "from": "\t\tcase option.Some{Value: c}:\n\t\t\tc\n",
+      "to": "\t\tcase option.Some{Value: c}:\n\t\t\tCopiesOf(inp.Units[p.Unit])\n",
+      "rule": "A package that carries its Copies is weighed by them: its trees may be gone.",
+      "killers": ["compiler/lint:law:CopiesStandInForTrees"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-keeps-tree-without-directives",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "compiler/lint/run.ergo",
+      "decl": "KeepsTree",
+      "from": "\tf.Parsed.Failed || strings.Contains(f.Src, DirectiveWord)\n",
+      "to": "\tf.Parsed.Failed\n",
+      "rule": "A file holding a suppression keeps its tree, so the suppression is read.",
+      "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"],
+      "gap": "not-run-crunch"
+    }
   ]
 }

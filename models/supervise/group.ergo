@@ -153,14 +153,6 @@ func chosen(g Group, f int, j int) bool {
 	named(g.Strat, f, j)
 }
 
-func set(xs []int, i int, v int) []int {
-	let mut out = []int{}
-	for j, x in xs {
-		out = out.Append(if j == i { v } else { x })
-	}
-	out
-}
-
 func rest(q []Ex) []Ex {
 	let mut out = []Ex{}
 	for i, x in q {
@@ -221,8 +213,8 @@ func restart(g Group, f int, stale bool) Group {
 	for k in 0..Members {
 		let j = if g.Mutant == StartsReversedMutant { Members - 1 - k } else { k }
 		if chosen(g, f, j) && before[j] != Finished {
-			st = set(st, j, Running)
-			inc = set(inc, j, inc[j]+1)
+			st = slices.With(st, j, Running)
+			inc = slices.With(inc, j, inc[j]+1)
 			log = log.Append(j + 1)
 		}
 	}
@@ -252,7 +244,7 @@ func giveUp(g Group) Group {
 	for k in 0..Members {
 		let j = Members - 1 - k
 		if st[j] == Running {
-			st = set(st, j, Finished)
+			st = slices.With(st, j, Finished)
 		}
 	}
 	let full = len(slices.Filter(g.Recent, func(t int) bool { t > g.Now-Period && t <= g.Now })) >= Max
@@ -283,13 +275,13 @@ func gnext(g Group, a GAct) Option[Group] {
 		if g.Ended || g.State[i] != Running {
 			return None
 		}
-		Some[Group]{Value: Group{..g, State: set(g.State, i, Crashed), Exits: g.Exits.Append(Ex{M: i, Inc: g.Inc[i]})}}
+		Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Crashed), Exits: g.Exits.Append(Ex{M: i, Inc: g.Inc[i]})}}
 	case Finish as f:
 		let i = index(f.M)
 		if g.Ended || g.State[i] != Running {
 			return None
 		}
-		Some[Group]{Value: Group{..g, State: set(g.State, i, Finished)}}
+		Some[Group]{Value: Group{..g, State: slices.With(g.State, i, Finished)}}
 	case React:
 		react(g)
 	case Tick:

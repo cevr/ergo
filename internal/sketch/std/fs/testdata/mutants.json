@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
+  "mutants": [
+    {
+      "name": "ldf-isdir-true-for-files",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "internal/sketch/std/fs/trees.ergo",
+      "decl": "IsDir",
+      "from": "\tinfo.Dir\n}",
+      "to": "\ttrue\n}",
+      "rule": "IsDir is false at a file: only a directory is one.",
+      "killers": [
+        "internal/sketch/std/fstest:law:IsDirOnlyForDirectories"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-isdir-missing-is-true",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "internal/sketch/std/fs/trees.ergo",
+      "decl": "IsDir",
+      "from": "\t\treturn false\n\t}\n\tinfo.Dir",
+      "to": "\t\treturn true\n\t}\n\tinfo.Dir",
+      "rule": "Nothing at a path is no directory.",
+      "killers": [
+        "internal/sketch/std/fstest:law:IsDirOnlyForDirectories"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

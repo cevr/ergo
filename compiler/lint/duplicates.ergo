@@ -18,7 +18,9 @@ type Workspace { Packages []WorkspacePackage, Std Map[string, bool] }
 // whether a generator's marker covers its folder (ergo.gen) or it is a
 // binary's entry, the packages of the Workspace it imports, and its files'
 // paths as the command line names them, in the order of the unit's files,
-// and the text of its testdata/killsets.json ("" when it has none).
+// and the text of its testdata/killsets.json ("" when it has none); and
+// its Copies when they were read as the package was (CopiesOf), else none
+// and the rule reads them from the unit's trees.
 type WorkspacePackage {
 	Unit      int,
 	Module    string,
@@ -29,6 +31,7 @@ type WorkspacePackage {
 	Imports   []int,
 	Files     []string,
 	KillSets  string,
+	Copies    option.Option[Copies],
 }
 
 // DuplicateMinLines is the fewest lines a function has for the
@@ -47,9 +50,15 @@ type Destination = IntoStd{Paths []string} | IntoPackage{Pkg int} | Ambiguous{Pk
 // apart.
 type Similarity = Same{} | Literals{} | Callees{}
 
-// copyOf is one function of the workspace the rule weighs: its package
-// and its hashes.
-type copyOf { pkg int, d semhash.Decl }
+// copyOf is one function of the workspace the rule weighs: its package,
+// its hashes, the kind and name of a declaration of its package it is
+// bound to (ownBinding) and the byte offset of its name in its file.
+type copyOf { pkg int, d semhash.Decl, own option.Option[(string, string)], at int }
+
+// Copies is the functions of one package the duplicate-func rule weighs,
+// read from its trees once (CopiesOf): a run handed a package's Copies
+// reads its trees no more.
+type Copies { list []copyOf }
 
 // Duplicate is one group the rule reports: how its members agree, the
 // members and the destination named for them.
@@ -60,7 +69,7 @@ type Duplicate { Kind Similarity, Members []copyOf, Dest Destination }
 // of one Open hash and those of one Shape hash whose members hold two
 // Exact hashes or more. A generated package or file is not read.
 func DuplicateGroups(inp Input, ws Workspace) []Duplicate {
-	let copies = copiesOf(inp, ws)
+	let copies = workspaceCopies(inp, ws)
 	let mut out = []Duplicate{}
 	for kind in []Similarity{Same, Callees, Literals} {
 		for g in groupBy(copies, kind) {
@@ -71,33 +80,100 @@ func DuplicateGroups(inp Input, ws Workspace) []Duplicate {
 	out
 }
 
-func copiesOf(inp Input, ws Workspace) []copyOf {
+// workspaceCopies is the copies of every package of ws but a generated
+// one, from its Copies when it carries them, else from its unit's trees.
+func workspaceCopies(inp Input, ws Workspace) []copyOf {
 	let mut out = []copyOf{}
 	for pi, p in ws.Packages {
-		if p.Generated || p.Unit < 0 || p.Unit >= inp.Units.Len() {
+		if p.Generated {
 			continue
 		}
-		let u = inp.Units[p.Unit]
-		let files = if u.BindFiles.Len() == u.Files.Len() {
-			u.BindFiles
-		} else {
-			slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
-		}
-		let h = semhash.Of(files)
-		for d in h.Decls {
-			if d.Kind != "func" || d.Lines < DuplicateMinLines || IsGeneratedSource(u.Files[d.File].Src) {
+		let cs = match p.Copies {
+		case option.Some{Value: c}:
+			c
+		case option.None:
+			if p.Unit < 0 || p.Unit >= inp.Units.Len() {
 				continue
 			}
-			out = out.Append(copyOf{pkg: pi, d: d})
+			CopiesOf(inp.Units[p.Unit])
+		}
+		for c in cs.list {
+			out = out.Append(copyOf{..c, pkg: pi})
 		}
 	}
 	out
 }
 
+// CopiesOf is the Copies of u: each function of DuplicateMinLines lines or
+// more outside a generated file, with its hashes, the offset of its name
+// and the declaration of u it is bound to (ownBinding).
+func CopiesOf(u UnitInput) Copies {
+	let files = if u.BindFiles.Len() == u.Files.Len() {
+		u.BindFiles
+	} else {
+		slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
+	}
+	let h = semhash.Of(files)
+	let mut byName = Map[string, int]{}
+	for i, d in h.Decls {
+		if byName.Get(d.Name) == option.None {
+			byName[d.Name] = i
+		}
+	}
+	let generated = slices.Transform(u.Files, func(f FileInput) bool { IsGeneratedSource(f.Src) })
+	let mut out = []copyOf{}
+	for d in h.Decls {
+		if d.Kind != "func" || d.Lines < DuplicateMinLines || generated[d.File] {
+			continue
+		}
+		let p = files[d.File].Parsed
+		let at = syntax.NodePos(p, syntax.FuncDeclOf(p.Tree, d.Row).Name)
+		out = out.Append(copyOf{pkg: -1, d: d, own: ownBinding(h.Decls, byName, d), at: at})
+	}
+	Copies{list: out}
+}
+
+func ownBinding(decls []semhash.Decl, byName Map[string, int], d semhash.Decl) option.Option[(string, string)] {
+	let mut seen = Map[string, bool]{d.Name: true}
+	let mut work = []int{}
+	let mut spots = d.Spots
+	for true {
+		for s in spots {
+			match s.Kind {
+			case semhash.Sibling:
+				if seen.Get(s.Text) != option.None {
+					continue
+				}
+				seen[s.Text] = true
+				match byName.Get(s.Text) {
+				case option.Some{Value: i}:
+					let o = decls[i]
+					if o.Kind != "func" && o.Kind != "let" {
+						return option.Some[(string, string)]{Value: (o.Kind, o.Name)}
+					}
+					work = work.Append(i)
+				case option.None:
+				}
+			case semhash.Literal, semhash.Imported:
+			}
+		}
+		if work.Len() == 0 {
+			break
+		}
+		spots = decls[work[work.Len()-1]].Spots
+		work = work[0 : work.Len()-1]
+	}
+	option.None
+}
+
 // IsGeneratedSource reports a file a generator wrote: a line "// Code
 // generated … DO NOT EDIT." before its first declaration.
 func IsGeneratedSource(src string) bool {
-	for line in strings.Split(src, "\n") {
+	let mut rest = src
+	for rest != "" {
+		let nl = strings.Index(rest, "\n")
+		let line = if nl < 0 { rest } else { rest[0:nl] }
+		rest = if nl < 0 { "" } else { rest[nl+1 : rest.Len()] }
 		let t = strings.TrimSpace(line)
 		if t == "" {
 			continue
@@ -165,10 +241,21 @@ func groupBy(copies []copyOf, kind Similarity) [][]int {
 // destinationOf names where the members belong: std when every import
 // they reach is std's; else the lowest package that every member's
 // package reaches (itself included) and that may import every linted
-// package they use, none of those reaching it; else nowhere, saying why.
+// package they use, none of those reaching it, of several such the one
+// package the copies use when only one of them is (a tie-break: a move
+// there adds no import); else nowhere, saying why: a copy bound to a type
+// (or other declaration) of its own package has none.
 func destinationOf(ws Workspace, ms []copyOf) Destination {
 	let mut used = []int{}
 	let mut std = []string{}
+	for m in ms {
+		match m.own {
+		case option.Some{Value: o}:
+			let (kind, name) = o
+			return Nowhere{Why: "it uses \(ws.Packages[m.pkg].Path)'s own \(kind) \(name)"}
+		case option.None:
+		}
+	}
 	for m in ms {
 		for name in m.d.Imports {
 			let path = name[0:strings.LastIndex(name, ".")]
@@ -221,8 +308,9 @@ func destinationOf(ws Workspace, ms []copyOf) Destination {
 			lowest = lowest.Append(d)
 		}
 	}
-	if lowest.Len() == 1 {
-		return IntoPackage{Pkg: lowest[0]}
+	let usedLowest = slices.Filter(lowest, func(d int) bool { slices.Contains(needed, d) })
+	if lowest.Len() == 1 || usedLowest.Len() == 1 {
+		return IntoPackage{Pkg: if usedLowest.Len() == 1 { usedLowest[0] } else { lowest[0] }}
 	}
 	if lowest.Len() > 1 {
 		return Ambiguous{Pkgs: lowest}
@@ -288,7 +376,7 @@ func CheckDuplicateFuncs(inp Input, ws Workspace, sev uint8, out mut []Finding) 
 }
 
 func duplicateFinding(inp Input, ws Workspace, g Duplicate, i int, m copyOf, sev uint8) Finding {
-	let (rel, at, length) = nameSpan(inp, ws, m)
+	let (rel, at, length) = nameSpan(ws, m)
 	let others = g.Members.Len() - 1
 	let pkgs = slices.Dedupe(slices.Sort(slices.Transform(g.Members, func(c copyOf) int { c.pkg }))).Len()
 	let dest = DestinationText(ws, g.Dest)
@@ -306,7 +394,7 @@ func duplicateFinding(inp Input, ws Workspace, g Duplicate, i int, m copyOf, sev
 		if j == i {
 			continue
 		}
-		let (orel, oat, olen) = nameSpan(inp, ws, o)
+		let (orel, oat, olen) = nameSpan(ws, o)
 		let osrc = inp.Units[ws.Packages[o.pkg].Unit].Files[o.d.File].Src
 		let opos = syntax.PositionOf(syntax.LinesOf(osrc), oat)
 		related = related.Append(Related{Message: "a copy", File: orel, Offset: oat, Length: olen, Line: opos.Line, Column: opos.Column})
@@ -370,11 +458,8 @@ func placeOf(inp Input, ws Workspace, c copyOf) string {
 
 // nameSpan is the file (as the workspace names it), offset and length of
 // a member's name.
-func nameSpan(inp Input, ws Workspace, c copyOf) (string, int, int) {
-	let f = inp.Units[ws.Packages[c.pkg].Unit].Files[c.d.File]
-	let t = f.Parsed.Tree
-	let name = syntax.FuncDeclOf(t, c.d.Row).Name
-	(ws.Packages[c.pkg].Files[c.d.File], syntax.NodePos(f.Parsed, name), c.d.Name.Len())
+func nameSpan(ws Workspace, c copyOf) (string, int, int) {
+	(ws.Packages[c.pkg].Files[c.d.File], c.at, c.d.Name.Len())
 }
 
 // DuplicateCounts is the count of groups by tier: one Exact hash, and
@@ -399,41 +484,88 @@ func CountDuplicates(gs []Duplicate) DuplicateCounts {
 // workspace-reach rule), a group being its members' places (a finding and its related
 // copies); a suppressed finding does not count.
 func DuplicateCountsOf(fs []Finding, rule string) DuplicateCounts {
+	CountsOfGroups(RatchetGroupsOf(fs, rule))
+}
+
+// RatchetGroup is one group behind a run's findings of a workspace-reach
+// rule: Id, the tier and the members as "FILE:NAME", sorted, which the
+// ratchet records; Sites, each member as FILE:LINE NAME; Dest, where the
+// rule says the group belongs.
+type RatchetGroup { Id string, Similar bool, Sites string, Dest string }
+
+// RatchetGroupsOf is the groups behind a run's findings of rule, a group
+// being its members' places (a finding and its related copies), in the
+// order of their first finding; a suppressed finding does not count. A
+// member is named by the first word of its own finding, or by its line
+// when it has none.
+func RatchetGroupsOf(fs []Finding, rule string) []RatchetGroup {
+	let mine = slices.Filter(fs, func(f Finding) bool { f.Rule == rule })
+	let mut names = Map[string, string]{}
+	for f in mine {
+		names["\(f.File):\(f.Offset)"] = strings.Fields(f.Message + " ?")[0]
+	}
 	let mut seen = Map[string, bool]{}
-	let mut c = DuplicateCounts{Exact: 0, Similar: 0}
-	for f in fs {
-		if f.Rule != rule {
-			continue
-		}
-		let mut places = []string{"\(f.File):\(f.Offset)"}
+	let mut out = []RatchetGroup{}
+	for f in mine {
+		let mut ms = [](string, int, int){(f.File, f.Offset, f.Line)}
 		for r in f.Related {
-			places = places.Append("\(r.File):\(r.Offset)")
+			ms = ms.Append((r.File, r.Offset, r.Line))
 		}
 		let hint = f.Severity == SeverityHint
-		let key = "\(hint) " + strings.Join(slices.Sort(places), " ")
+		let key = "\(hint) " + strings.Join(slices.Sort(slices.Transform(ms, func(m (string, int, int)) string {
+			let (file, at, _) = m
+			"\(file):\(at)"
+		})), " ")
 		if seen.Get(key) != option.None {
 			continue
 		}
 		seen[key] = true
-		if hint {
-			c.Similar += 1
-		} else {
-			c.Exact += 1
-		}
+		let named = slices.Transform(ms, func(m (string, int, int)) (string, string) {
+			let (file, at, line) = m
+			let name = maps.GetOr(names, "\(file):\(at)", "line \(line)")
+			("\(file):\(name)", "\(file):\(line) \(name)")
+		})
+		let ids = slices.Transform(named, func(n (string, string)) string {
+			let (id, _) = n
+			id
+		})
+		let sites = slices.Transform(named, func(n (string, string)) string {
+			let (_, site) = n
+			site
+		})
+		let at = strings.LastIndex(f.Message, "; ")
+		out = out.Append(RatchetGroup{
+			Id:      (if hint { "similar " } else { "exact " }) + strings.Join(slices.Sort(ids), " "),
+			Similar: hint,
+			Sites:   strings.Join(sites, ", "),
+			Dest:    if at < 0 { f.Message } else { f.Message[at+2 : f.Message.Len()] },
+		})
 	}
-	c
+	out
 }
 
-// Ratchet is the counts a ratchet file records for each set of linted
-// paths, one line "PATHS exact N similar M" each, PATHS joined by commas.
-type Ratchet { Lines Map[string, DuplicateCounts] }
+// CountsOfGroups counts groups by tier.
+func CountsOfGroups(gs []RatchetGroup) DuplicateCounts {
+	let similar = slices.Filter(gs, func(g RatchetGroup) bool { g.Similar }).Len()
+	DuplicateCounts{Exact: gs.Len() - similar, Similar: similar}
+}
+
+// Ratchet is what a ratchet file records for each set of linted paths:
+// a line "PATHS exact N similar M", the counts, and a line "PATHS group
+// ID" for each group, PATHS joined by commas.
+type Ratchet { Lines Map[string, DuplicateCounts], Groups Map[string, []string] }
 
 // ParseRatchet reads a ratchet file's text; a line it cannot read counts
 // as no line.
 func ParseRatchet(text string) Ratchet {
 	let mut lines = Map[string, DuplicateCounts]{}
+	let mut groups = Map[string, []string]{}
 	for line in strings.Split(text, "\n") {
 		let f = strings.Fields(line)
+		if f.Len() > 2 && f[1] == "group" {
+			groups[f[0]] = maps.GetOr(groups, f[0], []string{}).Append(strings.Join(f[2:f.Len()], " "))
+			continue
+		}
 		if f.Len() != 5 || f[1] != "exact" || f[3] != "similar" {
 			continue
 		}
@@ -447,60 +579,99 @@ func ParseRatchet(text string) Ratchet {
 		}
 		lines[f[0]] = DuplicateCounts{Exact: e, Similar: s}
 	}
-	Ratchet{Lines: lines}
+	Ratchet{Lines: lines, Groups: groups}
 }
 
-// FormatRatchet writes a ratchet's lines sorted by their paths.
+// FormatRatchet writes a ratchet's lines sorted by their paths, each
+// count line before its groups, sorted.
 func FormatRatchet(r Ratchet) string {
 	let mut keys = []string{}
 	for k, _ in r.Lines {
 		keys = keys.Append(k)
 	}
-	let mut out = ""
+	let mut out = strings.NewBuilder()
 	for k in slices.Sort(keys) {
 		let c = maps.GetOr(r.Lines, k, DuplicateCounts{Exact: 0, Similar: 0})
-		out = out + "\(k) exact \(c.Exact) similar \(c.Similar)\n"
+		out.WriteString("\(k) exact \(c.Exact) similar \(c.Similar)\n")
+		for id in slices.Sort(maps.GetOr(r.Groups, k, []string{})) {
+			out.WriteString("\(k) group \(id)\n")
+		}
 	}
-	out
+	out.String()
 }
 
-// Ratcheted is the ratchet after a run counted now over paths, and
-// whether a count rose above the one recorded: a count may only fall, so
-// a rise keeps the recorded line, and a fall or a first run records now.
-func Ratcheted(r Ratchet, paths string, now DuplicateCounts) (Ratchet, bool) {
+// Ratcheted is the ratchet after a run found now over paths, and the
+// groups of now that arrived: those the record does not name, or every
+// group when a record that names none counts fewer. A run with an
+// arrival keeps the record; any other run, a first one included, records
+// now, so the record only falls.
+func Ratcheted(r Ratchet, paths string, now []RatchetGroup) (Ratchet, []RatchetGroup) {
+	let counts = CountsOfGroups(now)
 	match r.Lines.Get(paths) {
 	case option.Some{Value: was}:
-		if now.Exact > was.Exact || now.Similar > was.Similar {
-			return (r, true)
+		let named = maps.GetOr(r.Groups, paths, []string{})
+		let arrived = if named.Len() == 0 {
+			if counts.Exact > was.Exact || counts.Similar > was.Similar { now } else { []RatchetGroup{} }
+		} else {
+			slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(named, g.Id) })
+		}
+		if arrived.Len() > 0 {
+			return (r, arrived)
 		}
 	case option.None:
 	}
-	(Ratchet{Lines: r.Lines.Put(paths, now)}, false)
+	let ids = slices.Dedupe(slices.Sort(slices.Transform(now, func(g RatchetGroup) string { g.Id })))
+	(Ratchet{Lines: r.Lines.Put(paths, counts), Groups: r.Groups.Put(paths, ids)}, []RatchetGroup{})
 }
 
-// RatchetOnlyFalls: whatever the runs count, a recorded count never rises
-// and a run that counts more than the record is refused.
+// RatchetOnlyFalls: whatever groups the runs find, the record read back
+// never gains a group, and a run is refused exactly when it finds a group
+// the record does not name, the refusal naming those.
 law RatchetOnlyFalls(runs []int) {
-	let mut r = Ratchet{Lines: Map[string, DuplicateCounts]{}}
-	let mut last option.Option[DuplicateCounts] = option.None
+	let mut r = Ratchet{Lines: Map[string, DuplicateCounts]{}, Groups: Map[string, []string]{}}
+	let mut last option.Option[[]string] = option.None
 	for v in runs {
-		let now = DuplicateCounts{Exact: ((v % 7) + 7) % 7, Similar: ((v / 7 % 5) + 5) % 5}
-		let (next, rose) = Ratcheted(r, "a,b", now)
-		let back = maps.GetOr(ParseRatchet(FormatRatchet(next)).Lines, "a,b", DuplicateCounts{Exact: -1, Similar: -1})
+		let now = ratchetRun(v)
+		let (next, arrived) = Ratcheted(r, "a,b", now)
+		let back = ParseRatchet(FormatRatchet(next))
+		let kept = maps.GetOr(back.Groups, "a,b", []string{})
+		let counts = maps.GetOr(back.Lines, "a,b", DuplicateCounts{Exact: -1, Similar: -1})
+		if counts != CountsOfGroups(slices.Filter(ratchetUniverse, func(g RatchetGroup) bool { slices.Contains(kept, g.Id) })) {
+			return false
+		}
 		match last {
 		case option.Some{Value: was}:
-			if rose != (now.Exact > was.Exact || now.Similar > was.Similar) || back.Exact > was.Exact || back.Similar > was.Similar {
+			let fresh = slices.Filter(now, func(g RatchetGroup) bool { !slices.Contains(was, g.Id) })
+			if !slices.Equal(slices.Transform(arrived, func(g RatchetGroup) string { g.Id }), slices.Transform(fresh, func(g RatchetGroup) string { g.Id })) || slices.Any(kept, func(id string) bool { !slices.Contains(was, id) }) {
 				return false
 			}
 		case option.None:
-			if rose {
+			if arrived.Len() > 0 {
 				return false
 			}
 		}
-		last = option.Some[DuplicateCounts]{Value: back}
+		last = option.Some[[]string]{Value: kept}
 		r = next
 	}
 	true
+}
+
+let ratchetUniverse = []RatchetGroup{
+	RatchetGroup{Id: "exact a/x.ergo:f b/y.ergo:f", Similar: false, Sites: "a/x.ergo:3 f, b/y.ergo:9 f", Dest: "hoist it into std"},
+	RatchetGroup{Id: "exact a/x.ergo:g c/z.ergo:g", Similar: false, Sites: "a/x.ergo:7 g, c/z.ergo:2 g", Dest: "hoist it into m/c"},
+	RatchetGroup{Id: "similar a/x.ergo:h b/y.ergo:k", Similar: true, Sites: "a/x.ergo:12 h, b/y.ergo:20 k", Dest: "hoist it into std"},
+	RatchetGroup{Id: "similar b/y.ergo:m c/z.ergo:m", Similar: true, Sites: "b/y.ergo:30 m, c/z.ergo:8 m", Dest: "no destination: it uses m/b's own type T"},
+}
+
+func ratchetRun(v int) []RatchetGroup {
+	let bits = ((v % 16) + 16) % 16
+	let mut out = []RatchetGroup{}
+	for i, g in ratchetUniverse {
+		if bits/(1<<i)%2 == 1 {
+			out = out.Append(g)
+		}
+	}
+	out
 }
 
 // wsPkg is one package of a test workspace: its path, the indices of the
@@ -539,6 +710,7 @@ func workspaceOf(pkgs []wsPkg, std []string) (Input, Workspace) {
 			Imports:   p.imports,
 			Files:     slices.Transform(files, func(f FileInput) string { "ws/" + f.Rel }),
 			KillSets:  "",
+			Copies:    option.None,
 		})
 	}
 	let mut stdSet = Map[string, bool]{}
@@ -605,6 +777,32 @@ test DuplicateFuncsReportTiersAndDestinations {
 	assert res.Suppressions.Len() == 1 && res.Suppressions[0].Status == SuppressionApplied && res.Suppressions[0].File == "ws/b/b.ergo"
 }
 
+// CopiesStandInForTrees: a run whose packages carry their Copies, each
+// file's tree dropped unless KeepsTree, finds and suppresses what the run
+// over the trees does, whichever packages carry them.
+law CopiesStandInForTrees(pick int) {
+	let (inp, ws) = workspaceOf(dupPkgs, []string{"strings"})
+	let conf = Configure(Config{..DefaultConfig(), Rules: Map[string, Setting]{"duplicate-func": Setting{Severity: SeverityWarning, HasSeverity: true, HasOptions: false, Options: JNull}}}, []string{}, Map[string, string]{}) catch {
+	case BadConfig:
+		return false
+	}
+	let bits = ((pick % 32) + 32) % 32
+	let mut units = inp.Units
+	let mut pkgs = ws.Packages
+	for pi, p in ws.Packages {
+		if bits/(1<<pi)%2 == 0 {
+			continue
+		}
+		let u = inp.Units[p.Unit]
+		pkgs[pi] = WorkspacePackage{..p, Copies: option.Some[Copies]{Value: CopiesOf(u)}}
+		let files = slices.Transform(u.Files, func(f FileInput) FileInput { if KeepsTree(f) { f } else { FileInput{..f, Parsed: syntax.Parse("")} } })
+		units[p.Unit] = UnitInput{..u, Files: files, BindFiles: slices.Transform(files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })}
+	}
+	let whole = RunWithWorkspace(conf, inp, ws)
+	let read = RunWithWorkspace(conf, Input{..inp, Units: units}, Workspace{..ws, Packages: pkgs})
+	whole.Findings.Len() > 0 && FormatResultJSON(read) == FormatResultJSON(whole)
+}
+
 // The destination is the lowest package every copy's package reaches that
 // other, are named both; one copy's package is no candidate for another
 // when it does not reach it.
@@ -635,4 +833,17 @@ test DuplicateDestinationIsTheLowestCommonPackage {
 		wsPkg{path: "m/q", imports: []int{}, entry: false, files: [](string, string){("q/q.ergo", use)}},
 	}, []string{})
 	assert DestinationText(w4, DuplicateGroups(i4, w4)[0].Dest) == "no destination: m/x is outside the linted paths"
+	let useOne = "import m/x\nimport m/y\n\nfunc f(a int) int {\n\tlet b = x.F(a)\n\tlet c = b + 1\n\tc\n}\n"
+	let mut usedTie = twoLow
+	usedTie[2] = wsPkg{..twoLow[2], files: [](string, string){("p/p.ergo", useOne)}}
+	usedTie[3] = wsPkg{..twoLow[3], files: [](string, string){("q/q.ergo", useOne)}}
+	let (i6, w6) = workspaceOf(usedTie, []string{})
+	assert DestinationText(w6, DuplicateGroups(i6, w6)[0].Dest) == "hoist it into m/x"
+	let own = "type Item { N int }\n\nfunc first(xs []Item) int {\n\tlet x = xs[0]\n\tlet n = x.N\n\tn\n}\n\nfunc sum(xs []Item) int {\n\tlet a = first(xs)\n\tlet b = a + 1\n\tb\n}\n"
+	let (i5, w5) = workspaceOf([]wsPkg{
+		wsPkg{path: "m/p", imports: []int{}, entry: false, files: [](string, string){("p/p.ergo", own)}},
+		wsPkg{path: "m/q", imports: []int{}, entry: false, files: [](string, string){("q/q.ergo", own)}},
+	}, []string{})
+	let g5 = DuplicateGroups(i5, w5)
+	assert g5.Len() == 2 && slices.All(g5, func(g Duplicate) bool { DestinationText(w5, g.Dest) == "no destination: it uses m/p's own type Item" })
 }

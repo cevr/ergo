@@ -1,4 +1,5 @@
 import github.com/cevr/ergo/modules/objstore/objstore
+import json
 import option
 import rand
 import slices
@@ -131,13 +132,7 @@ func abstract(w walk) view fails objstore.Unavailable needs Ownership | time.Clo
 
 func who(i int) string { if i == 0 { "{\"_tag\":\"A\"}" } else { "{\"_tag\":\"B\"}" } }
 
-func list(xs []int) string {
-	let mut parts = []string{}
-	for x in xs {
-		parts = parts.Append("\(x)")
-	}
-	"[" + strings.Join(parts, ",") + "]"
-}
+let intsCodec = json.Codec[[]int]{MaxBytes: 0, MaxDepth: 0}
 
 func flag(b bool) string { if b { "true" } else { "false" } }
 
@@ -152,9 +147,9 @@ func tailOf(n nodeView) string { if n.Phase == 1 { "[\(n.Wid)]" } else { "[]" } 
 func worldJSON(v view) string {
 	let mut eps = []string{}
 	for e in v.Eps {
-		eps = eps.Append("{\"hasBase\":\(flag(e.HasBase)),\"base\":\(list(e.Base)),\"segs\":\(list(e.Segs))}")
+		eps = eps.Append("{\"hasBase\":\(flag(e.HasBase)),\"base\":\(json.Encode(intsCodec, e.Base)),\"segs\":\(json.Encode(intsCodec, e.Segs))}")
 	}
-	"{\"rec\":{\"owner\":\(who(v.Owner)),\"inc\":\(v.Inc),\"epoch\":\(v.Epoch)},\"leaseA\":{\"valid\":\(flag(v.Leases[0]))},\"leaseB\":{\"valid\":\(flag(v.Leases[1]))},\"eps\":[\(strings.Join(eps, ","))],\"na\":\(nodeJSON(v.Nodes[0])),\"nb\":\(nodeJSON(v.Nodes[1])),\"issued\":\(v.Issued),\"acked\":\(list(v.Acked)),\"staleAck\":\(flag(v.StaleAck)),\"fell\":\(flag(v.Fell))}"
+	"{\"rec\":{\"owner\":\(who(v.Owner)),\"inc\":\(v.Inc),\"epoch\":\(v.Epoch)},\"leaseA\":{\"valid\":\(flag(v.Leases[0]))},\"leaseB\":{\"valid\":\(flag(v.Leases[1]))},\"eps\":[\(strings.Join(eps, ","))],\"na\":\(nodeJSON(v.Nodes[0])),\"nb\":\(nodeJSON(v.Nodes[1])),\"issued\":\(v.Issued),\"acked\":\(json.Encode(intsCodec, v.Acked)),\"staleAck\":\(flag(v.StaleAck)),\"fell\":\(flag(v.Fell))}"
 }
 
 func traceLine(signal string, i int, v view) string {
