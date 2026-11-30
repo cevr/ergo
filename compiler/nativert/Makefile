@@ -1,6 +1,6 @@
 CC ?= gcc
 CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O2
-ASAN_FLAGS = -fsanitize=address,undefined -g
+ASAN_FLAGS = -fsanitize=address,undefined -g -DERGO_RC_CHECK
 # Freestanding: no libc headers' wrappers, no stack-protector canary (it reads
 # libc's thread pointer), no libc or crt at link time.
 FREE_FLAGS = -std=gnu11 -ffreestanding -fno-stack-protector -fno-pie -fno-common -DERGO_FREESTANDING
@@ -35,7 +35,7 @@ FREE_SCHED_SRCS = $(FREE_SRCS) fiber.c sched.c io_linux_uring.c io_fake.c
 FREE_TEST = $(CC) $(CFLAGS) $(FREE_FLAGS) -U_FORTIFY_SOURCE $(FREE_LDFLAGS) free_start.c free_test_libc.c
 BOUND ?= $(shell command -v systemd-run >/dev/null 2>&1 && echo systemd-run --user --scope -q -p MemoryMax=2G -p MemorySwapMax=0 --)
 
-.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
+.PHONY: all test test-hosted test-freestanding test-heap-free test-heap-tsan test-heap-check test-free-arm64 bench-alloc test-sched-free test-io-free test-scope-free test-actor-free test-asan test-sched test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan clean
 
 all: libergort.a
 
@@ -45,7 +45,7 @@ all: libergort.a
 libergort.a: $(OBJS)
 	$(AR) rcs $@ $(OBJS)
 
-test: test-hosted test-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
+test: test-hosted test-freestanding test-sched test-sched-free test-io-free test-scope-free test-actor-free test-heap-free test-heap-tsan test-heap-check test-sched-asan test-sched-tsan test-io test-io-asan test-io-tsan test-scope test-scope-asan test-scope-tsan test-actor test-actor-asan test-actor-tsan
 
 test-hosted: $(SRCS) ergo_rt_test.c ergo_rt.h
 	$(CC) $(CFLAGS) $(SRCS) ergo_rt_test.c -o ergo_rt_test_bin
@@ -177,6 +177,16 @@ test-heap-tsan: $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c heap_test.c $(SC
 	$(CC) $(CFLAGS) -fsanitize=thread -DERGO_WANT_TSAN -g -pthread $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c heap_test.c -o heap_test_tsan_bin
 	$(BOUND) ./heap_test_tsan_bin
 	rm -f heap_test_tsan_bin
+
+# The checked build (ERGO_RC_CHECK, in ASAN_FLAGS): the seeds run clean, and
+# a cell not shared that two workers' tasks count (--flags 0) traps on the
+# first run, naming the cell.
+test-heap-check: $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c heap_test.c $(SCOPE_HDRS)
+	$(CC) $(CFLAGS) $(ASAN_FLAGS) -pthread $(SCOPE_SRCS) ergo_sys.c ergo_alloc.c ergo_rc.c heap_test.c -o heap_test_check_bin
+	$(BOUND) ./heap_test_check_bin
+	! $(BOUND) ./heap_test_check_bin --flags 0 1 2> heap_test_check.err
+	grep -q "^ergo_rc: cell 0x[0-9a-f]* type 0000000000000007 [a-z]* on another fiber" heap_test_check.err
+	rm -f heap_test_check_bin heap_test_check.err
 
 test-actor-free: $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS) free_start.c free_test_libc.c
 	$(FREE_TEST) $(FREE_SCHED_SRCS) actor.c sup.c actor_test.c actor_surface_test.c -o actor_test_free_bin

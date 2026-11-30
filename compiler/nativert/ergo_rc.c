@@ -27,12 +27,86 @@ static const ErgoRCHeader *rc_hdr_const(const void *p) {
     return ((const ErgoRCHeader *)p) - 1;
 }
 
+#if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
+/* The checked build (-DERGO_RC_CHECK; the ASan twins): a cell that is not
+   shared is one fiber's. Each heap cell carries, in 16 bytes before its
+   header, the fiber that allocated it; a dup or drop of a cell that is
+   not shared, on another fiber, traps with a message naming the cell.
+   Fibers move between workers, so a cell another fiber touches is one
+   two workers may count at once: it must be shared before it crosses (a
+   capture, a task's result, a message), even when the crossing is a move
+   (a count of 1 is no proof of a move: a borrowed reference touches it
+   too). Outside a fiber (before or after ergo_sched_run, or a program with
+   no scheduler) nothing is checked; on macOS neither (no weak undefined
+   symbols). Release builds have none of it. */
+extern void *ergo_fiber_current(void) __attribute__((weak));
+
+enum { RC_PREFIX = 16u };
+
+static void *rc_fiber(void) {
+    return ergo_fiber_current != NULL ? ergo_fiber_current() : NULL;
+}
+
+static _Atomic(void *) *rc_owner(ErgoRCHeader *hdr) {
+    return (_Atomic(void *) *)((uint8_t *)hdr - RC_PREFIX);
+}
+
+static void rc_hex(char *b, uint64_t v) {
+    for (int i = 0; i < 16; i++) {
+        uint32_t d = (uint32_t)(v >> (60 - 4 * i)) & 15u;
+        b[i] = (char)(d < 10u ? '0' + d : 'a' + d - 10u);
+    }
+}
+
+static void rc_check(ErgoRCHeader *hdr, const char *op) {
+    void *me = rc_fiber();
+    void *owner = atomic_load_explicit(rc_owner(hdr), memory_order_relaxed);
+    if (me == NULL || owner == NULL || owner == me) {
+        return;
+    }
+    char m[160];
+    int n = 0;
+    const char *a = "ergo_rc: cell 0x";
+    while (*a != '\0') {
+        m[n++] = *a++;
+    }
+    rc_hex(m + n, (uint64_t)(uintptr_t)(hdr + 1));
+    n += 16;
+    a = " type ";
+    while (*a != '\0') {
+        m[n++] = *a++;
+    }
+    rc_hex(m + n, hdr->type_tag);
+    n += 16;
+    m[n++] = ' ';
+    while (*op != '\0') {
+        m[n++] = *op++;
+    }
+    a = " on another fiber than its owner, and not shared (ERGO_RC_FLAG_SHARED)\n";
+    while (*a != '\0') {
+        m[n++] = *a++;
+    }
+    (void)ergo_sys_write(2, m, (size_t)n);
+    __builtin_trap();
+}
+#define RC_CHECK(hdr, op) rc_check((hdr), (op))
+#define RC_BASE(hdr) ((uint8_t *)(hdr) - RC_PREFIX)
+#else
+enum { RC_PREFIX = 0u };
+#define RC_CHECK(hdr, op) ((void)0)
+#define RC_BASE(hdr) ((void *)(hdr))
+#endif
+
 void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags) {
     size_t total = sizeof(ErgoRCHeader) + (size_t)payload_size;
-    ErgoRCHeader *hdr = (ErgoRCHeader *)ergo_alloc(total);
-    if (hdr == NULL) {
+    uint8_t *base = (uint8_t *)ergo_alloc(RC_PREFIX + total);
+    if (base == NULL) {
         return NULL;
     }
+    ErgoRCHeader *hdr = (ErgoRCHeader *)(base + RC_PREFIX);
+#if defined(ERGO_RC_CHECK) && !defined(__APPLE__)
+    atomic_init(rc_owner(hdr), rc_fiber());
+#endif
     __builtin_memset(hdr, 0, total);
     atomic_init(&hdr->rc, 1u);
     hdr->flags = rc_encode_flags(flags, payload_size);
@@ -52,6 +126,7 @@ void *ergo_rc_dup(void *p) {
     if ((hdr->flags & ERGO_RC_FLAG_SHARED) != 0) {
         atomic_fetch_add_explicit(&hdr->rc, 1u, memory_order_relaxed);
     } else {
+        RC_CHECK(hdr, "dup");
         uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
         atomic_store_explicit(&hdr->rc, cur + 1u, memory_order_relaxed);
     }
@@ -74,6 +149,7 @@ void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
             free_now = true;
         }
     } else {
+        RC_CHECK(hdr, "drop");
         uint32_t cur = atomic_load_explicit(&hdr->rc, memory_order_relaxed);
         if (cur <= 1u) {
             free_now = true;
@@ -85,7 +161,7 @@ void ergo_rc_drop(void *p, ErgoDropFn drop_fn) {
         if (drop_fn != NULL) {
             drop_fn(p);
         }
-        ergo_free(hdr);
+        ergo_free(RC_BASE(hdr));
     }
 }
 

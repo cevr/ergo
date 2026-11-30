@@ -135,7 +135,11 @@ enum {
     /* The count is atomic. A cell's count is otherwise one thread's: a cell
        another thread may dup or drop (a task's capture on another worker,
        an actor message) must carry it before it crosses, else two threads'
-       updates are lost (a leak or a double free; heap_test.c --flags 0). */
+       updates are lost (a leak or a double free; heap_test.c --flags 0).
+       The lowering marks a task's captures and result, and a message,
+       before they cross (nativeabi scope.ergo "Sharing", actor.ergo
+       "Ownership at the boundary"); a runtime built with ERGO_RC_CHECK
+       traps on a cell not shared touched by a second fiber. */
     ERGO_RC_FLAG_SHARED = 1u << 0,
     ERGO_RC_FLAG_STATIC = 1u << 1,
     ERGO_RC_FLAG_CAP_SHIFTED = 1u << 2,

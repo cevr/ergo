@@ -11,9 +11,11 @@
    make test-heap-free runs it freestanding; test-heap-tsan hosted under
    TSan (Linux: the hosted allocator's system layer is Linux's).
    --flags F N allocates the cells with flags F and runs N seeds, printing
-   the seeds whose count is off: with F 0 (not shared) it shows the leak
-   and the double free a lost count update makes (the lowering lane's
-   2026-11-30 finding), for the receipt, not as a check. */
+   the seeds whose count is off. F 0 (not shared) breaks the contract: a
+   release build loses count updates, a leak or a double free now and then
+   (the lowering lane's 2026-11-30 finding: 3 in 4,000 runs); the checked
+   build (ERGO_RC_CHECK, ergo_rc.c) traps on the first run naming the cell,
+   which test-heap-check holds it to. */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
