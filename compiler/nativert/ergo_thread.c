@@ -67,7 +67,21 @@ void ergo_tb_give(ErgoThreadBlock *b) {
     ergo_unlock(&g_tb_mu);
 }
 
+static int g_argc;
+static char **g_argv;
 static char **g_envp;
+
+int ergo_rt_argc(void) {
+    return g_argc;
+}
+
+char **ergo_rt_argv(void) {
+    return g_argv;
+}
+
+char **ergo_rt_envp(void) {
+    return g_envp;
+}
 
 const char *ergo_os_getenv(const char *name) {
 #if !defined(ERGO_FREESTANDING)
@@ -127,15 +141,15 @@ enum { NR_FCNTL = 25 };
 static ErgoThreadBlock g_tb0 __attribute__((aligned(64)));
 
 void ergo_rt_init(int argc, char **argv, char **envp) {
-    (void)argc;
-    (void)argv;
+    g_argc = argc;
+    g_argv = argv;
     g_envp = envp;
     if (g_tb0.self == NULL) {
         g_tb0.self = &g_tb0;
         tb_register(&g_tb0);
     }
 #if defined(__x86_64__)
-    (void)ergo_sys6(ERGO_NR_ARCH_PRCTL, ARCH_SET_FS, (int64_t)(uintptr_t)&g_tb0, 0, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_ARCH_PRCTL, ARCH_SET_FS, (int64_t)(uintptr_t)&g_tb0, 0, 0, 0, 0);
 #else
     __asm__ __volatile__("msr tpidr_el0, %0" ::"r"(&g_tb0) : "memory");
 #endif
@@ -248,7 +262,7 @@ void ergo_thread_join(ErgoThread *t) {
             break;
         }
         /* The kernel's wake at the thread's end is a shared futex's. */
-        (void)ergo_sys6(ERGO_NR_FUTEX, (int64_t)(uintptr_t)&t->tid, FUTEX_WAIT_SHARED, v, 0, 0, 0);
+        (void)ergo_sys_call6(ERGO_NR_FUTEX, (int64_t)(uintptr_t)&t->tid, FUTEX_WAIT_SHARED, v, 0, 0, 0);
     }
     ergo_os_unmap(t->stack, t->stack_len);
     ergo_tb_give(t->block);
@@ -256,19 +270,19 @@ void ergo_thread_join(ErgoThread *t) {
 
 uint64_t ergo_os_mono_ns(void) {
     int64_t ts[2] = {0, 0};
-    (void)ergo_sys6(ERGO_NR_CLOCK_GETTIME, CLOCK_MONOTONIC, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_CLOCK_GETTIME, CLOCK_MONOTONIC, (int64_t)(uintptr_t)ts, 0, 0, 0, 0);
     return (uint64_t)ts[0] * 1000000000u + (uint64_t)ts[1];
 }
 
 _Noreturn void ergo_os_abort(void) {
-    int64_t pid = ergo_sys6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0);
-    int64_t tid = ergo_sys6(ERGO_NR_GETTID, 0, 0, 0, 0, 0, 0);
-    (void)ergo_sys6(ERGO_NR_TGKILL, pid, tid, SIGABRT, 0, 0, 0);
+    int64_t pid = ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0);
+    int64_t tid = ergo_sys_call6(ERGO_NR_GETTID, 0, 0, 0, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_TGKILL, pid, tid, SIGABRT, 0, 0, 0);
     ergo_sys_exit(134);
 }
 
 void ergo_os_yield(void) {
-    (void)ergo_sys6(ERGO_NR_SCHED_YIELD, 0, 0, 0, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_SCHED_YIELD, 0, 0, 0, 0, 0, 0);
 }
 
 void *ergo_os_alloc(size_t n) {
@@ -322,7 +336,7 @@ static void *map_result(int64_t r) {
 
 void *ergo_os_map(size_t len, bool noreserve) {
     int64_t flags = MAP_PRIVATE_ANON | (noreserve ? MAP_NORESERVE : 0);
-    return map_result(ergo_sys6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, flags, -1, 0));
+    return map_result(ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, flags, -1, 0));
 }
 
 void ergo_os_unmap(void *p, size_t len) {
@@ -330,14 +344,14 @@ void ergo_os_unmap(void *p, size_t len) {
 }
 
 void ergo_os_drop_pages(void *p, size_t len) {
-    (void)ergo_sys6(ERGO_NR_MADVISE, (int64_t)(uintptr_t)p, (int64_t)len, MADV_DONTNEED, 0, 0, 0);
+    (void)ergo_sys_call6(ERGO_NR_MADVISE, (int64_t)(uintptr_t)p, (int64_t)len, MADV_DONTNEED, 0, 0, 0);
 }
 
 enum { CPU_MASK_BYTES = 128 };
 
 uint32_t ergo_os_cpus(void) {
     uint64_t m[CPU_MASK_BYTES / 8] = {0};
-    int64_t r = ergo_sys6(ERGO_NR_SCHED_GETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
+    int64_t r = ergo_sys_call6(ERGO_NR_SCHED_GETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
     if (r <= 0) {
         return 1u;
     }
@@ -353,7 +367,7 @@ uint32_t ergo_os_cpus(void) {
 
 bool ergo_os_pin(uint32_t i) {
     uint64_t m[CPU_MASK_BYTES / 8] = {0};
-    int64_t r = ergo_sys6(ERGO_NR_SCHED_GETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
+    int64_t r = ergo_sys_call6(ERGO_NR_SCHED_GETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)m, 0, 0, 0);
     if (r <= 0) {
         return false;
     }
@@ -364,7 +378,7 @@ bool ergo_os_pin(uint32_t i) {
             if (k == want) {
                 uint64_t one[CPU_MASK_BYTES / 8] = {0};
                 one[c / 64u] = (uint64_t)1u << (c % 64u);
-                return ergo_sys6(ERGO_NR_SCHED_SETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)one, 0, 0, 0) == 0;
+                return ergo_sys_call6(ERGO_NR_SCHED_SETAFFINITY, 0, CPU_MASK_BYTES, (int64_t)(uintptr_t)one, 0, 0, 0) == 0;
             }
             k++;
         }
@@ -389,15 +403,15 @@ int64_t ergo_os_close(int32_t fd) {
 }
 
 int64_t ergo_os_pipe(int32_t fds[2]) {
-    int64_t r = ergo_sys6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, O_CLOEXEC_, 0, 0, 0, 0);
+    int64_t r = ergo_sys_call6(ERGO_NR_PIPE2, (int64_t)(uintptr_t)fds, O_CLOEXEC_, 0, 0, 0, 0);
     if (r < 0) {
         return r;
     }
-    return ergo_sys6(NR_FCNTL, fds[1], F_SETFL, O_NONBLOCK_, 0, 0, 0);
+    return ergo_sys_call6(NR_FCNTL, fds[1], F_SETFL, O_NONBLOCK_, 0, 0, 0);
 }
 
 int64_t ergo_os_eventfd(uint32_t init, int32_t flags) {
-    return ergo_sys6(ERGO_NR_EVENTFD2, init, flags, 0, 0, 0, 0);
+    return ergo_sys_call6(ERGO_NR_EVENTFD2, init, flags, 0, 0, 0, 0);
 }
 
 int64_t ergo_os_wait_readable(int32_t fd, int64_t timeout_ns) {
@@ -407,23 +421,23 @@ int64_t ergo_os_wait_readable(int32_t fd, int64_t timeout_ns) {
         int16_t revents;
     } p = {fd, 1 /* POLLIN */, 0};
     int64_t ts[2] = {timeout_ns / 1000000000, timeout_ns % 1000000000};
-    return ergo_sys6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)&p, 1, timeout_ns < 0 ? 0 : (int64_t)(uintptr_t)ts, 0, 0, 0);
+    return ergo_sys_call6(ERGO_NR_PPOLL, (int64_t)(uintptr_t)&p, 1, timeout_ns < 0 ? 0 : (int64_t)(uintptr_t)ts, 0, 0, 0);
 }
 
 int64_t ergo_os_uring_setup(uint32_t entries, void *params) {
-    return ergo_sys6(ERGO_NR_IO_URING_SETUP, entries, (int64_t)(uintptr_t)params, 0, 0, 0, 0);
+    return ergo_sys_call6(ERGO_NR_IO_URING_SETUP, entries, (int64_t)(uintptr_t)params, 0, 0, 0, 0);
 }
 
 int64_t ergo_os_uring_enter(int32_t fd, uint32_t submit, uint32_t min, uint32_t flags, const void *sig, size_t sigsz) {
-    return ergo_sys6(ERGO_NR_IO_URING_ENTER, fd, submit, min, flags, (int64_t)(uintptr_t)sig, (int64_t)sigsz);
+    return ergo_sys_call6(ERGO_NR_IO_URING_ENTER, fd, submit, min, flags, (int64_t)(uintptr_t)sig, (int64_t)sigsz);
 }
 
 int64_t ergo_os_uring_register(int32_t fd, uint32_t op, void *arg, uint32_t n) {
-    return ergo_sys6(ERGO_NR_IO_URING_REGISTER, fd, op, (int64_t)(uintptr_t)arg, n, 0, 0);
+    return ergo_sys_call6(ERGO_NR_IO_URING_REGISTER, fd, op, (int64_t)(uintptr_t)arg, n, 0, 0);
 }
 
 void *ergo_os_map_fd(size_t len, int32_t fd, int64_t off) {
-    return map_result(ergo_sys6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, MAP_SHARED_POPULATE, fd, off));
+    return map_result(ergo_sys_call6(ERGO_NR_MMAP, 0, (int64_t)len, PROT_RW, MAP_SHARED_POPULATE, fd, off));
 }
 
 #else
@@ -456,8 +470,8 @@ ErgoThreadBlock *ergo_tb_slow(void) {
 }
 
 void ergo_rt_init(int argc, char **argv, char **envp) {
-    (void)argc;
-    (void)argv;
+    g_argc = argc;
+    g_argv = argv;
     g_envp = envp;
 }
 

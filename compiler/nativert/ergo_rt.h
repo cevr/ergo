@@ -98,7 +98,13 @@ int64_t ergo_sys_futex_wait(_Atomic uint32_t *addr, uint32_t expected);
 /* Wakes up to count waiters on addr; returns how many woke. */
 int64_t ergo_sys_futex_wake(_Atomic uint32_t *addr, uint32_t count);
 /* System call n (ergo_sysno.h) with six arguments. */
-int64_t ergo_sys6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
+int64_t ergo_sys_call6(int64_t n, int64_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f);
+/* The process's arguments and environment as the start passed them to
+   ergo_rt_init (ergo_os.h); 0 and NULL before it ran (a hosted program
+   need not call it). */
+int ergo_rt_argc(void);
+char **ergo_rt_argv(void);
+char **ergo_rt_envp(void);
 
 /* Allocator: size classes over 64 KiB chunks carved from mmap'd segments,
    and a mapping of its own for a block above the largest class. A block

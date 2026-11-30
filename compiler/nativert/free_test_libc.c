@@ -44,7 +44,7 @@ static long sys_ret(int64_t r) {
     return (long)r;
 }
 
-#define SYS(n, a, b, c, d, e, f) sys_ret(ergo_sys6((n), (int64_t)(a), (int64_t)(b), (int64_t)(c), (int64_t)(d), (int64_t)(e), (int64_t)(f)))
+#define SYS(n, a, b, c, d, e, f) sys_ret(ergo_sys_call6((n), (int64_t)(a), (int64_t)(b), (int64_t)(c), (int64_t)(d), (int64_t)(e), (int64_t)(f)))
 
 /* Numbers not in ergo_sysno.h, which holds only the runtime's. */
 #if defined(__x86_64__)
@@ -475,7 +475,7 @@ void free(void *p) {
 }
 
 void *mmap(void *addr, size_t len, int prot, int flags, int fd, off_t off) {
-    int64_t r = ergo_sys6(ERGO_NR_MMAP, (int64_t)(uintptr_t)addr, (int64_t)len, prot, flags, fd, off);
+    int64_t r = ergo_sys_call6(ERGO_NR_MMAP, (int64_t)(uintptr_t)addr, (int64_t)len, prot, flags, fd, off);
     if (r < 0 && r > -4096) {
         g_errno = (int)-r;
         return MAP_FAILED;
@@ -506,7 +506,7 @@ _Noreturn void _exit(int code) {
 }
 
 pid_t getpid(void) {
-    return (pid_t)ergo_sys6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0);
+    return (pid_t)ergo_sys_call6(ERGO_NR_GETPID, 0, 0, 0, 0, 0, 0);
 }
 
 int kill(pid_t pid, int sig) {
@@ -695,7 +695,7 @@ int pthread_sigmask(int how, const sigset_t *restrict set, sigset_t *restrict ol
     if (old != NULL) {
         memset(old, 0, sizeof *old);
     }
-    int64_t r = ergo_sys6(NR_RT_SIGPROCMASK, how, (int64_t)(uintptr_t)set, (int64_t)(uintptr_t)old, 8, 0, 0);
+    int64_t r = ergo_sys_call6(NR_RT_SIGPROCMASK, how, (int64_t)(uintptr_t)set, (int64_t)(uintptr_t)old, 8, 0, 0);
     return r < 0 ? (int)-r : 0;
 }
 

@@ -92,7 +92,9 @@ func writeSchedRuntime(dir string) fails os.Exit needs fs.Writes {
 	case fs.Denied, fs.Failed:
 		return os.Exit{Code: 1, Message: "nativeagree: cannot make \(dir)"}
 	}
-	try write(dir+"/ergo_rt.h", nativert.Header.Text())
+	for h in nativert.Headers() {
+		try write(dir+"/"+h.Name, h.Bytes.Text())
+	}
 	for s in nativert.Freestanding().Concat(nativert.Scheduler()) {
 		if s.Name != "ergo_mem.c" {
 			try write(dir+"/"+s.Name, s.Bytes.Text())
