@@ -430,6 +430,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Trace evidence**: The answer of a trace query (`sketchc trace`, later `ergo trace` and MCP `code.trace`): the `trace-evidence-1` envelope with the fields of the review evidence schema, then the tasks, the capability calls with their spans, the resolved events and the cause trace. The query validates the trace before it answers and refuses a malformed one with the reason.
 
+**Runner**: The operation type `infra.Runner` (modules/infra) of elastic capacity, FLAME's shape: a provider bound to one image starts a copy of it with arguments and environment in a named pool (`Start`), stops one (`Stop`, idempotent, never outside its pool), lists a pool's live copies (`List`) and reports each end once (`Ended`). Its providers are `memory.Runners` and `local.Runners`, child processes the local provider started, known by pid and start time, so a reused pid is never signalled. A cloud is one more provider, never a requirement.
+
+**Pool** (fleet): The elastic capacity of `modules/fleet/pool` (models/fleet `PoolDesign`): runners started and stopped through a Runner by a policy that is declared data (`Min`, `Max`, `PerRunner`, `IdleAfter`), decided from the load records the nodes write to the fleet's bucket, with no membership protocol. It scales down by a seal, then a stop.
+
+**Seal** (fleet): A node's hand-off of a cell it holds (`owner.Seal`): its record is rewritten to name an incarnation no lease has, so the cell is claimable at once at the next epoch, and the node drops it and never writes it again. The pool stops a runner only after its node sealed every cell.
+
 ## Domain modeling
 
 The building blocks of domain-driven design, as Ergo writes them. [docs/domain.md](docs/domain.md) states each as a rule and quotes it from `examples/pipeline`. *Pattern* means a shape of ordinary Ergo code, with no construct or std package of its own.
