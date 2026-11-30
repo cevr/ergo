@@ -110,9 +110,9 @@ func Trace(sc Scene, r geom.Ray, s mut rand.SplitMix64) geom.Vec {
 		let e = bounce(sc, &ray, &through, s)
 		match e {
 		case Escaped as x:
-			color = geom.Add(color, geom.Mul(through, x.Sky))
+			color += through * x.Sky
 		case Emitted as x:
-			color = geom.Add(color, geom.Mul(through, x.Glow))
+			color += through * x.Glow
 		case Absorbed, Scattered:
 		}
 		match PathStep(p, e) {
@@ -131,7 +131,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 	match geom.Nearest(sc.Tree, r, Near, Far) {
 	case option.None:
 		let t = 0.5 * (geom.Unit(r.Dir).Y + 1.0)
-		Escaped{Sky: geom.Add(geom.Scale(geom.V(1.0, 1.0, 1.0), 1.0-t), geom.Scale(geom.V(0.5, 0.7, 1.0), t))}
+		Escaped{Sky: geom.V(1.0, 1.0, 1.0)*(1.0-t) + geom.V(0.5, 0.7, 1.0)*t}
 	case option.Some[geom.Hit] as h:
 		let shape = sc.Tree.Shapes[h.Value.Shape]
 		let at = geom.At(r, h.Value.T)
@@ -139,26 +139,26 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 		let front = geom.Dot(r.Dir, outward) < 0.0
 		let mut n = outward
 		if !front {
-			n = geom.Neg(outward)
+			n = -outward
 		}
 		match sc.Materials[geom.MaterialOf(shape)] {
 		case Light as l:
 			Emitted{Glow: l.Emit}
 		case Diffuse as d:
-			let mut dir = geom.Add(n, OnSphere(s))
+			let mut dir = n + OnSphere(s)
 			if geom.Dot(dir, dir) < 1e-16 {
 				dir = n
 			}
 			*ray = geom.Ray{Origin: at, Dir: dir}
-			*through = geom.Mul(*through, d.Albedo)
+			*through *= d.Albedo
 			Scattered
 		case Metal as m:
-			let dir = geom.Add(reflect(geom.Unit(r.Dir), n), geom.Scale(InBall(s), m.Fuzz))
+			let dir = reflect(geom.Unit(r.Dir), n) + InBall(s)*m.Fuzz
 			if geom.Dot(dir, n) <= 0.0 {
 				return Absorbed
 			}
 			*ray = geom.Ray{Origin: at, Dir: dir}
-			*through = geom.Mul(*through, m.Albedo)
+			*through *= m.Albedo
 			Scattered
 		case Glass as g:
 			let mut ratio = g.Index
@@ -177,9 +177,9 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 			let sin = math.Sqrt(k)
 			let mut dir = reflect(u, n)
 			if ratio*sin <= 1.0 && schlick(cos, ratio) <= s.Float64() {
-				let perp = geom.Scale(geom.Add(u, geom.Scale(n, cos)), ratio)
-				let along = geom.Scale(n, -math.Sqrt(math.Abs(1.0-geom.Dot(perp, perp))))
-				dir = geom.Add(perp, along)
+				let perp = (u + n*cos) * ratio
+				let along = n * -math.Sqrt(math.Abs(1.0-geom.Dot(perp, perp)))
+				dir = perp + along
 			}
 			*ray = geom.Ray{Origin: at, Dir: dir}
 			Scattered
@@ -188,7 +188,7 @@ func bounce(sc Scene, ray mut geom.Ray, through mut geom.Vec, s mut rand.SplitMi
 }
 
 // reflect is v mirrored about the surface of normal n.
-func reflect(v geom.Vec, n geom.Vec) geom.Vec { geom.Sub(v, geom.Scale(n, 2.0*geom.Dot(v, n))) }
+func reflect(v geom.Vec, n geom.Vec) geom.Vec { v - n*(2.0*geom.Dot(v, n)) }
 
 // schlick is the share of light glass reflects at the angle of cosine cos.
 func schlick(cos float64, ratio float64) float64 {

@@ -16,19 +16,19 @@ let ViewHeight = 0.7279404685324047
 // LookAt is the camera at from, looking at at, the view aspect wide (width
 // over height); up is +Y.
 func LookAt(from geom.Vec, at geom.Vec, aspect float64) Camera {
-	let w = geom.Unit(geom.Sub(from, at))
+	let w = geom.Unit(from - at)
 	let u = geom.Unit(geom.Cross(geom.V(0.0, 1.0, 0.0), w))
 	let v = geom.Cross(w, u)
-	let horiz = geom.Scale(u, aspect*ViewHeight)
-	let vert = geom.Scale(v, ViewHeight)
-	let corner = geom.Sub(geom.Sub(geom.Sub(from, geom.Scale(horiz, 0.5)), geom.Scale(vert, 0.5)), w)
+	let horiz = u * (aspect * ViewHeight)
+	let vert = v * ViewHeight
+	let corner = from - horiz*0.5 - vert*0.5 - w
 	Camera{Origin: from, Corner: corner, Horiz: horiz, Vert: vert}
 }
 
 // Through is the ray through the view at (u, v), each from 0 to 1.
 func Through(c Camera, u float64, v float64) geom.Ray {
-	let to = geom.Add(geom.Add(c.Corner, geom.Scale(c.Horiz, u)), geom.Scale(c.Vert, v))
-	geom.Ray{Origin: c.Origin, Dir: geom.Sub(to, c.Origin)}
+	let to = c.Corner + c.Horiz*u + c.Vert*v
+	geom.Ray{Origin: c.Origin, Dir: to - c.Origin}
 }
 
 // Pixel is the light of pixel (x, y) of a w×h image, y down from the top:
@@ -42,9 +42,9 @@ func Pixel(sc Scene, x int, y int, w int, h int, spp int, seed uint64) geom.Vec 
 		let dv = s.Float64()
 		let u = (float64(x) + du) / float64(w)
 		let v = (float64(h-1-y) + dv) / float64(h)
-		sum = geom.Add(sum, Trace(sc, Through(sc.Camera, u, v), &s))
+		sum += Trace(sc, Through(sc.Camera, u, v), &s)
 	}
-	geom.Scale(sum, 1.0/float64(spp))
+	sum * (1.0 / float64(spp))
 }
 
 // Level is the byte of a channel's light: gamma 2, clamped to 0..255.

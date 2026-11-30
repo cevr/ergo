@@ -3,9 +3,10 @@
 // shape a ray hits.
 
 import math
+import ops
 
 // Vec is a point, a direction or a color: three float64 components.
-type Vec { X float64, Y float64, Z float64 }
+type Vec { X float64, Y float64, Z float64 } implements ops.Add, ops.Sub, ops.Mul, ops.Neg, ops.Scale[float64]
 
 // V is the vector (x, y, z).
 func V(x float64, y float64, z float64) Vec { Vec{X: x, Y: y, Z: z} }
@@ -37,7 +38,7 @@ func Cross(a Vec, b Vec) Vec {
 func Length(a Vec) float64 { math.Sqrt(Dot(a, a)) }
 
 // Unit is a scaled to length 1. a is not zero.
-func Unit(a Vec) Vec { Scale(a, 1.0/Length(a)) }
+func Unit(a Vec) Vec { a * (1.0 / Length(a)) }
 
 // Axis is a's component on axis k: 0 is X, 1 is Y, 2 is Z.
 func Axis(a Vec, k int) float64 {
@@ -54,4 +55,4 @@ func Axis(a Vec, k int) float64 {
 type Ray { Origin Vec, Dir Vec }
 
 // At is the point of r at t.
-func At(r Ray, t float64) Vec { Add(r.Origin, Scale(r.Dir, t)) }
+func At(r Ray, t float64) Vec { r.Origin + r.Dir*t }

@@ -14,7 +14,7 @@ let Miss = -1.0
 func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 	match s {
 	case Sphere as sp:
-		let oc = Sub(r.Origin, sp.Center)
+		let oc = r.Origin - sp.Center
 		let a = Dot(r.Dir, r.Dir)
 		let hb = Dot(oc, r.Dir)
 		let c = Dot(oc, oc) - sp.Radius*sp.Radius
@@ -35,15 +35,15 @@ func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 	case Triangle as tr:
 		// Möller and Trumbore: a degenerate triangle has det 0 and is
 		// never hit.
-		let e1 = Sub(tr.B, tr.A)
-		let e2 = Sub(tr.C, tr.A)
+		let e1 = tr.B - tr.A
+		let e2 = tr.C - tr.A
 		let p = Cross(r.Dir, e2)
 		let det = Dot(e1, p)
 		if det > -1e-12 && det < 1e-12 {
 			return Miss
 		}
 		let inv = 1.0 / det
-		let s0 = Sub(r.Origin, tr.A)
+		let s0 = r.Origin - tr.A
 		let u = Dot(s0, p) * inv
 		if u < 0.0 || u > 1.0 {
 			return Miss
@@ -65,9 +65,9 @@ func Intersect(s Shape, r Ray, lo float64, hi float64) float64 {
 func Normal(s Shape, p Vec) Vec {
 	match s {
 	case Sphere as sp:
-		Scale(Sub(p, sp.Center), 1.0/sp.Radius)
+		(p - sp.Center) * (1.0 / sp.Radius)
 	case Triangle as tr:
-		Unit(Cross(Sub(tr.B, tr.A), Sub(tr.C, tr.A)))
+		Unit(Cross(tr.B-tr.A, tr.C-tr.A))
 	}
 }
 
@@ -93,7 +93,7 @@ func Bounds(s Shape) Box {
 	match s {
 	case Sphere as sp:
 		let r = V(sp.Radius, sp.Radius, sp.Radius)
-		padded(Box{Min: Sub(sp.Center, r), Max: Add(sp.Center, r)})
+		padded(Box{Min: sp.Center - r, Max: sp.Center + r})
 	case Triangle as tr:
 		padded(Union(Union(Box{Min: tr.A, Max: tr.A}, Box{Min: tr.B, Max: tr.B}), Box{Min: tr.C, Max: tr.C}))
 	}
@@ -104,7 +104,7 @@ func Bounds(s Shape) Box {
 func padded(b Box) Box {
 	let m = 1.0 + largest(math.Abs(b.Min.X), math.Abs(b.Min.Y), math.Abs(b.Min.Z), math.Abs(b.Max.X), math.Abs(b.Max.Y), math.Abs(b.Max.Z))
 	let e = V(m*Pad, m*Pad, m*Pad)
-	Box{Min: Sub(b.Min, e), Max: Add(b.Max, e)}
+	Box{Min: b.Min - e, Max: b.Max + e}
 }
 
 // largest is the largest of six numbers.
@@ -140,7 +140,7 @@ func higher(a float64, b float64) float64 {
 // Centroid is the middle of s's box.
 func Centroid(s Shape) Vec {
 	let b = Bounds(s)
-	Scale(Add(b.Min, b.Max), 0.5)
+	(b.Min + b.Max) * 0.5
 }
 
 // Crosses reports whether r passes through b between lo and hi. An axis

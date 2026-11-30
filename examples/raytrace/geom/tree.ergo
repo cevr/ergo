@@ -65,7 +65,7 @@ func grow(b mut building, items []int) int {
 		lo = V(lower(lo.X, c.X), lower(lo.Y, c.Y), lower(lo.Z, c.Z))
 		hi = V(higher(hi.X, c.X), higher(hi.Y, c.Y), higher(hi.Z, c.Z))
 	}
-	let spread = Sub(hi, lo)
+	let spread = hi - lo
 	let mut axis = 0
 	if spread.Y > spread.X {
 		axis = 1
