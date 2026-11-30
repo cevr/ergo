@@ -575,13 +575,13 @@ func main() {
 
 type Mine {} implements journal.Journal[int, int]
 
-func Append(_ Mine, e int) fails journal.Failed {}
+func Append(_ Mine, e int, expected int) fails journal.Stale | journal.Failed {}
 func Snapshot(_ Mine, s int) fails journal.Failed {}
 func Load(_ Mine) journal.Log[int, int] fails journal.Failed { journal.Log[int, int]{Snapshot: None, Signals: []int{}} }
 
 func use(j journal.Journal[int, int]) {
-	j.Append(1) catch {
-	case journal.Failed:
+	j.Append(1, 0) catch {
+	case journal.Stale, journal.Failed:
 	}
 }
 
@@ -1277,7 +1277,7 @@ func Fd(_ Mine) int { -1 }
 func DupFD(_ Mine) int fails exec.Failed | exec.Unsupported { -1 }
 func SlavePath(_ Mine) string { "" }
 func CloseSlave(_ Mine) {}
-func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{} }
+func Size(_ Mine) exec.Winsize fails exec.Failed | exec.Unsupported { exec.Winsize{Rows: 0, Cols: 0, XPixels: 0, YPixels: 0} }
 func Resize(_ Mine, _ exec.Winsize) fails exec.Failed | exec.Unsupported {}
 func Read(_ Mine) string fails exec.Failed | exec.Unsupported { "" }
 func Write(_ Mine, _ string) fails exec.Failed | exec.Unsupported {}
@@ -1310,13 +1310,13 @@ import option
 
 type Mine {} implements Closer
 
-func Info(_ Mine) exec.Detached { exec.Detached{} }
+func Info(_ Mine) exec.Detached { exec.Detached{Pid: 0, Start: 0, Name: ""} }
 func BufferedStdout(_ Mine) string { "" }
 func BufferedStderr(_ Mine) string { "" }
 func TakeStdin(_ Mine) option.Option[exec.Pipe] { option.None }
 func TakeStdout(_ Mine) option.Option[exec.Pipe] { option.None }
 func TakeStderr(_ Mine) option.Option[exec.Pipe] { option.None }
-func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{} }
+func IntoDetached(m own Mine) exec.Detached { Close(m); exec.Detached{Pid: 0, Start: 0, Name: ""} }
 func Close(_ Mine) {}
 
 func use(d exec.DetachedRun) { _ = d.Info() }
@@ -1336,8 +1336,8 @@ func StartInteractive(_ Mine, _ exec.Command, _ exec.Streams) exec.Running fails
 func OpenPipe(_ Mine) (exec.Pipe, exec.Pipe) fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
 func ReattachPTY(_ Mine, _ int) exec.PTY fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
 func ReattachPipe(_ Mine, _ int) exec.Pipe fails exec.Failed | exec.Denied | exec.Unsupported { exec.Failed{Name: "", Reason: ""} }
-func PollDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning{} }
-func WaitDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning{} }
+func PollDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning }
+func WaitDetached(_ Mine, _ exec.Detached) exec.ExitOutcome fails exec.Denied | exec.Unsupported { exec.StillRunning }
 
 func use(s exec.Sessions) { _ = s }
 
@@ -1362,6 +1362,7 @@ func main() {
 `,
 	"fs/mapped.Maps": `import fs
 import fs/mapped
+import net
 
 type Mine {} implements mapped.Maps
 
@@ -1379,6 +1380,8 @@ func Rename(_ Mine, from string, to string) fails fs.NotFound | fs.Denied | fs.F
 func Remove(_ Mine, path string) fails fs.NotFound | fs.Denied | fs.Failed {}
 func Mkdir(_ Mine, path string, mode fs.Mode) fails fs.NotFound | fs.Denied | fs.Failed | fs.Exists {}
 func MapBounded(_ Mine, path string, limit int) fs.Mapped fails fs.NotFound | fs.Denied | fs.Failed | fs.NotRegular | fs.TooLarge { fs.MapText("") }
+func OpenFD(_ Mine, path string) net.FD fails net.Failed | net.Denied | net.Unsupported { net.Failed{Reason: ""} }
+func MapFD(_ Mine, fd int, limit int) fs.Mapped fails fs.Failed | fs.NotRegular | fs.TooLarge { fs.MapText("") }
 func SameAs(_ Mine, m fs.Mapped, path string) bool fails fs.NotFound | fs.Denied | fs.Failed { false }
 
 func use(m mapped.Maps) { _ = m.SameAs }
@@ -2120,70 +2123,447 @@ func main() {
 	use(Mine)
 }
 `,
+	// Only actor's own types are a Target: asPeer is unexported.
+	"actor.Target": `import actor
+
+type Mine {}
+
+func asPeer(_ Mine) int { 0 }
+
+func use(_ actor.Target) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"queue.OpenQueue": `import queue
+
+type Mine {}
+
+func Push(_ Mine, v int) {}
+func Pop(_ Mine) int { 0 }
+func Poll(_ Mine) Option[int] { None }
+func Offer(_ Mine, v int) fails queue.Full {}
+func Cap(_ Mine) int { 0 }
+func Len(_ Mine) int { 0 }
+
+func use(q queue.OpenQueue[int]) { _ = q.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"task.Alarm": `import task
+
+type Mine {} implements Closer
+
+func Cancel(_ Mine) bool { false }
+func Close(_ Mine) {}
+
+func use(a task.Alarm) { _ = a.Cancel() }
+
+func main() {
+	use(Mine)
+}
+`,
+	// Only the runtime makes a case's folder (caseFolderOnly).
+	"prelude.TestDirectory": `type Mine {}
+
+func Name(_ Mine) string { "" }
+func caseFolderOnly(_ Mine) {}
+
+func use(d TestDirectory) { _ = d.Name() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"prelude.TestLoopback": `type Mine {}
+
+func loopbackOnly(_ Mine) {}
+
+func use(_ TestLoopback) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.Lengthed": `import core
+
+type Mine {} implements core.Lengthed
+
+func Len(_ Mine) int { 0 }
+
+func use[M core.Lengthed](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.Joins": `import core
+
+type Mine {} implements core.Joins
+
+func Len(_ Mine) int { 0 }
+func Concat(_ Mine, other Mine) Mine { other }
+func Repeat(m Mine, n int) Mine { m }
+
+func use[M core.Joins](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.Lookup": `import core
+import option
+
+type Mine {} implements core.Lookup[int, int]
+
+func Len(_ Mine) int { 0 }
+func Get(_ Mine, k int) option.Option[int] { option.None }
+
+func use[M core.Lookup[int, int]](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.MapWriter": `import core
+import option
+
+type Mine {} implements core.MapWriter[int, int]
+
+func Len(_ Mine) int { 0 }
+func Get(_ Mine, k int) option.Option[int] { option.None }
+func Put(m Mine, k int, v int) Mine { m }
+func Delete(m Mine, k int) Mine { m }
+func Take(m Mine, k int) (option.Option[int], Mine) { (option.None, m) }
+func Clone(m Mine) Mine { m }
+
+func use[M core.MapWriter[int, int]](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.View": `import core
+
+type Mine {} implements core.View[int]
+
+func Len(_ Mine) int { 0 }
+func At(_ Mine, i int) int { 0 }
+func Slice(m Mine, i int, j int) Mine { m }
+func TakeAt(m Mine, i int) (int, Mine) { (0, m) }
+
+func use[M core.View[int]](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"core.Appender": `import core
+
+type Mine {} implements core.Appender[int]
+
+func Len(_ Mine) int { 0 }
+func Append(m Mine, e int) Mine { m }
+func Reserve(m Mine, extra int) Mine { m }
+
+func use[M core.Appender[int]](x M) { _ = x.Len() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"collections.Foldable": `import collections
+
+type Mine {} implements collections.Foldable[int]
+
+func Fold[A, E, R](_ Mine, init A, f func(acc A, x int) A fails E needs R) A fails E needs R { init }
+
+func use[M collections.Foldable[int]](x M) {}
+
+func main() {
+	use(Mine)
+}
+`,
+	"collections.Mappable": `import collections
+
+type Mine[T] {} implements collections.Mappable[T]
+
+func Map[T, U, E, R](_ Mine[T], f func(x T) U fails E needs R) Mine[U] fails E needs R { Mine[U] }
+
+func use[M collections.Mappable[int]](x M) {}
+
+func main() {
+	use(Mine[int])
+}
+`,
+	"collections.Chainable": `import collections
+
+type Mine[T] {} implements collections.Chainable[T]
+
+func Map[T, U, E, R](_ Mine[T], f func(x T) U fails E needs R) Mine[U] fails E needs R { Mine[U] }
+func Then[T, U, E, R](_ Mine[T], f func(x T) Mine[U] fails E needs R) Mine[U] fails E needs R { Mine[U] }
+
+func use[M collections.Chainable[int]](x M) {}
+
+func main() {
+	use(Mine[int])
+}
+`,
+	"collections.MapFold": `import collections
+
+type Mine[T] {} implements collections.MapFold[T]
+
+func Map[T, U, E, R](_ Mine[T], f func(x T) U fails E needs R) Mine[U] fails E needs R { Mine[U] }
+func Fold[T, A, E, R](_ Mine[T], init A, f func(acc A, x T) A fails E needs R) A fails E needs R { init }
+
+func use[M collections.MapFold[int]](x M) {}
+
+func main() {
+	use(Mine[int])
+}
+`,
+	"explore.PathSession": `import explore
+
+type Bad {}
+
+type Mine {} implements explore.PathSession[int, int, Bad]
+
+func Read(_ Mine) int fails Bad { 0 }
+func Apply(_ Mine, input int) int fails Bad { input }
+func Close(_ Mine) {}
+
+func use(s explore.PathSession[int, int, Bad]) { _ = s }
+
+func main() {
+	use(Mine)
+}
+`,
+	"gen.Draws": `import gen
+
+type Mine {} implements gen.Draws
+
+func Draw(_ Mine, n uint64) uint64 { 0 }
+func CaseSize(_ Mine) int { 0 }
+func Begin(_ Mine, label string) {}
+func End(_ Mine) {}
+func Show(_ Mine, label string, text string) {}
+
+func use(d gen.Draws) { _ = d.CaseSize() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"glob.Matcher": `import glob
+
+type Mine {} implements glob.Matcher
+
+func CompilePattern(_ Mine, pattern string) glob.Pattern fails glob.InvalidPattern { glob.InvalidPattern{Pattern: pattern, Offset: 0, Reason: ""} }
+func MatchPath(_ Mine, p glob.Pattern, path string) bool { false }
+func MatchText(_ Mine, pattern string, path string) bool fails glob.InvalidPattern { false }
+
+func use(m glob.Matcher) { _ = m.MatchPath }
+
+func main() {
+	use(Mine)
+}
+`,
+	"lsp.Transport": `import lsp
+import option
+
+type Mine {} implements lsp.Transport
+
+func Read(_ Mine) option.Option[string] fails lsp.TransportError { option.None }
+func Send(_ Mine, payload string) fails lsp.TransportError {}
+func Close(_ Mine) {}
+
+func use(t lsp.Transport) { t.Close() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"metric.Sink": `import metric
+
+type Mine {} implements metric.Sink
+
+func Enabled(_ Mine) bool { false }
+func Apply(_ Mine, u metric.Update) fails metric.InvalidDelta | metric.BudgetExceeded {}
+
+func use(s metric.Sink) { _ = s.Enabled() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"trace.Sink": `import trace
+
+type Mine {} implements trace.Sink
+
+func Enabled(_ Mine) bool { false }
+func Emit(_ Mine, e trace.WideEvent) {}
+
+func use(s trace.Sink) { _ = s.Enabled() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"process.Runner": `import process
+import time
+
+type Mine {} implements process.Runner
+
+func Play(_ Mine, l process.Limits, s process.Script, on time.Scheduler) process.Report { process.Report{Ended: process.Gives{Value: 0}, Cleaned: 0} }
+
+func use(r process.Runner) { _ = r.Play }
+
+func main() {
+	use(Mine)
+}
+`,
+	"profile.Counters": `import profile
+
+type Mine {} implements profile.Counters
+
+func On(_ Mine) bool { false }
+func Read(_ Mine) profile.Reading { profile.Reading{Instructions: 0, CacheMisses: 0} }
+func Begin(_ Mine, name string) {}
+func End(_ Mine) {}
+func Spans(_ Mine) []profile.Span { []profile.Span{} }
+
+func use(c profile.Counters) { _ = c.On() }
+
+func main() {
+	use(Mine)
+}
+`,
+	"profile.Sampler": `import profile
+
+type Mine {} implements profile.Sampler
+
+func Sample(_ Mine, path string, args []string, env Map[string, string], dir string) profile.Run fails profile.NoCounter | profile.NotOnThisOs | profile.Failed { profile.Failed{Name: path, Reason: ""} }
+
+func use(s profile.Sampler) { _ = s.Sample }
+
+func main() {
+	use(Mine)
+}
+`,
+	"workflow.Store": `import option
+import time
+import workflow
+
+type Mine {} implements workflow.Store
+
+func Create(_ Mine, run workflow.RunID, first workflow.Event, now time.Time) bool fails workflow.Failed { workflow.Failed{Reason: ""} }
+func Admit(_ Mine, run workflow.RunID, key string, signal string, value string, now time.Time) workflow.Admission fails workflow.Failed { workflow.Failed{Reason: ""} }
+func Load(_ Mine, run workflow.RunID, from workflow.Cursor) workflow.Loaded fails workflow.Failed { workflow.Failed{Reason: ""} }
+func Claim(_ Mine, now time.Time, lease duration) option.Option[workflow.Grant] fails workflow.Failed { option.None }
+func Commit(_ Mine, c workflow.Claimed, expected workflow.Cursor, events []workflow.Event, next option.Option[time.Time]) workflow.Cursor fails workflow.Conflict | workflow.Fenced | workflow.Failed { workflow.Failed{Reason: ""} }
+func Settle(_ Mine, c own workflow.Claimed) fails workflow.Fenced | workflow.Failed { c.Close() }
+func GiveBack(_ Mine, g workflow.Grant) fails workflow.Failed {}
+func Close(_ Mine) {}
+
+func use(s workflow.Store) { _ = s }
+
+func main() {
+	use(Mine)
+}
+`,
 }
 
 // unexportedStd is the std operation types sealed by an unexported
 // operation: a program value is refused at the use line by the sealedBy
 // text. The other runtime protocols declare runtimeOnly for the same rule.
 var unexportedStd = map[string]string{
-	"prelude.Ambient":     "ambient is an unexported operation of prelude.Ambient, so only a type of package prelude implements it",
-	"prelude.TestAmbient": "folder is an unexported operation of prelude.TestAmbient, so only a type of package prelude implements it",
-	"prelude.Keeping":     "drain is an unexported operation of prelude.Keeping, so only a type of package prelude implements it",
-	"http.Streaming":      "open is an unexported operation of http.Streaming, so only a type of package http implements it",
-	"fs.HostRoot":         "hostRooted is an unexported operation of fs.HostRoot, so only a type of package fs implements it",
-	"http.BodyFile":       "partOnly is an unexported operation of http.BodyFile, so only a type of package http implements it",
-	"json.Text":           "raw is an unexported operation of json.Text, so only a type of package json implements it",
-	"xml.Text":            "raw is an unexported operation of xml.Text, so only a type of package xml implements it",
-	"explore.Hasher":      "size is an unexported operation of explore.Hasher, so only a type of package explore implements it",
-	"sql.Tx":              "bound is an unexported operation of sql.Tx, so only a type of package sql implements it",
+	"prelude.Ambient":       "ambient is an unexported operation of prelude.Ambient, so only a type of package prelude implements it",
+	"prelude.TestAmbient":   "folder is an unexported operation of prelude.TestAmbient, so only a type of package prelude implements it",
+	"prelude.Keeping":       "drain is an unexported operation of prelude.Keeping, so only a type of package prelude implements it",
+	"http.Streaming":        "open is an unexported operation of http.Streaming, so only a type of package http implements it",
+	"fs.HostRoot":           "hostRooted is an unexported operation of fs.HostRoot, so only a type of package fs implements it",
+	"http.BodyFile":         "partOnly is an unexported operation of http.BodyFile, so only a type of package http implements it",
+	"json.Text":             "raw is an unexported operation of json.Text, so only a type of package json implements it",
+	"xml.Text":              "raw is an unexported operation of xml.Text, so only a type of package xml implements it",
+	"explore.Hasher":        "size is an unexported operation of explore.Hasher, so only a type of package explore implements it",
+	"sql.Tx":                "bound is an unexported operation of sql.Tx, so only a type of package sql implements it",
+	"actor.Target":          "asPeer is an unexported operation of actor.Target, so only a type of package actor implements it",
+	"prelude.TestDirectory": "caseFolderOnly is an unexported operation of prelude.TestDirectory, so only a type of package prelude implements it",
+	"prelude.TestLoopback":  "loopbackOnly is an unexported operation of prelude.TestLoopback, so only a type of package prelude implements it",
 }
 
 // openStd records the operation types that did not use the old implicit
 // std seal at the migration base. Some already have private operations,
 // listed in unexportedStd. Every other entry now declares its seal.
 var openStd = map[string]bool{
-	"api.Transport":     true, // open: each generated transport package (ergo gen rpc, cli, mcp) provides it as its Wire, in the program's own module
-	"prelude.Closer":    true,
-	"prelude.Console":   true,
-	"prelude.Scheduler": true,
-	"time.Clock":        true,
-	"testing.Stage":     true,
-	"prelude.Random":    true,
-	"rand.Secure":       true,
-	"prelude.Writer":    true,
-	"prelude.Reader":    true,
-	"os.Process":        true,
-	"os.Self":           true,
-	"os/host.System":    true,
-	"os/host.Volumes":   true,
-	"fs/mapped.Maps":    true, // open: a program may provide its own store of mapped files (CAP-FILE), as fs.Files and fs.Writes are open
-	"signal.Stops":      true,
-	"fs.Entries":        true,
-	"fs.Scans":          true,
-	"fs.Owns":           true,
-	"fs.Pages":          true,
-	"fs.Files":          true,
-	"fs.Writes":         true,
-	"fs.Root":           true,
-	"net.Network":       true,
-	"net.UnixNetwork":   true,
-	"fstest.Confined":   true,
-	"io.Stdout":         true,
-	"io.Stderr":         true,
-	"io.Stdin":          true,
-	"exec.Runner":       true,
-	"exec.Spawner":      true,
-	"exec.Sessions":     true,
-	"ui.Clipboard":      true,
-	"ui.Measure":        true,
-	"ui.Host":           true,
-	"journal.Journal":   true,
-	"journal.Codec":     true,
-	"http.Streaming":    true,
-	"http.Net":          true,
-	"http.Network":      true,
-	"config.Config":     true,
-	"term.Terminal":     true,
+	"api.Transport": true, // open: each generated transport package (ergo gen rpc, cli, mcp) provides it as its Wire, in the program's own module
+	// Open: the function-form contracts a program's type may implement as
+	// std's slices and Maps do (NO-PRELUDE), and contracts with laws whose
+	// std providers a program may write too.
+	"core.Lengthed":         true,
+	"core.Joins":            true,
+	"core.Lookup":           true,
+	"core.MapWriter":        true,
+	"core.View":             true,
+	"core.Appender":         true,
+	"collections.Foldable":  true,
+	"collections.Mappable":  true,
+	"collections.Chainable": true,
+	"collections.MapFold":   true,
+	"explore.PathSession":   true,
+	"gen.Draws":             true,
+	"glob.Matcher":          true,
+	"lsp.Transport":         true,
+	"metric.Sink":           true,
+	"trace.Sink":            true,
+	"process.Runner":        true,
+	"profile.Counters":      true,
+	"profile.Sampler":       true,
+	"workflow.Store":        true,
+	"prelude.Closer":        true,
+	"prelude.Console":       true,
+	"prelude.Scheduler":     true,
+	"time.Clock":            true,
+	"testing.Stage":         true,
+	"prelude.Random":        true,
+	"rand.Secure":           true,
+	"prelude.Writer":        true,
+	"prelude.Reader":        true,
+	"os.Process":            true,
+	"os.Self":               true,
+	"os/host.System":        true,
+	"os/host.Volumes":       true,
+	"fs/mapped.Maps":        true, // open: a program may provide its own store of mapped files (CAP-FILE), as fs.Files and fs.Writes are open
+	"signal.Stops":          true,
+	"fs.Entries":            true,
+	"fs.Scans":              true,
+	"fs.Owns":               true,
+	"fs.Pages":              true,
+	"fs.Files":              true,
+	"fs.Writes":             true,
+	"fs.Root":               true,
+	"net.Network":           true,
+	"net.UnixNetwork":       true,
+	"fstest.Confined":       true,
+	"io.Stdout":             true,
+	"io.Stderr":             true,
+	"io.Stdin":              true,
+	"exec.Runner":           true,
+	"exec.Spawner":          true,
+	"exec.Sessions":         true,
+	"ui.Clipboard":          true,
+	"ui.Measure":            true,
+	"ui.Host":               true,
+	"journal.Journal":       true,
+	"journal.Codec":         true,
+	"http.Streaming":        true,
+	"http.Net":              true,
+	"http.Network":          true,
+	"config.Config":         true,
+	"term.Terminal":         true,
 	// Declared after the migration with no private operation: a program
 	// provides each one, and cmd/<name>/main.ergo binds it.
 	"ui.Location": true,
