@@ -21,7 +21,7 @@ func testRunCLI(t *testing.T, binary, directory, xdg, tmp string, args ...string
 	t.Helper()
 	command := exec.Command(binary, args...)
 	command.Dir = directory
-	command.Env = append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp)
+	command.Env = append(os.Environ(), "XDG_CACHE_HOME="+xdg, "TMPDIR="+tmp, sharedIRC(t))
 	stdout, stderr, code := runSmokeCommand(t, command)
 	return string(stdout), string(stderr), code
 }
