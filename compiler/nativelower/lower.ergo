@@ -1672,7 +1672,7 @@ func allocSizesAreFullWidth(src string) string {
 // so a size of 4 GiB or more reaches the runtime whole and a smaller one
 // carries no stale upper half.
 law AllocSizeIsFullWidth(k uint8) {
-	let n = int(k % 9) + 1
+	let n = int(k%9) + 1
 	let mut elems = "x"
 	for j in 1..n {
 		elems = elems + ", \(j)"

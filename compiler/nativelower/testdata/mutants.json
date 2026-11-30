@@ -597,8 +597,8 @@
       "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "emitConcat",
-      "from": "\tobjfmt.MovRR(a, rdi, rax)\n",
-      "to": "\traw(a, []uint32{uint32(0x89), uint32(0xC7)})\n",
+      "from": "\tobjfmt.MovRR(a, rdi, rax)\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
+      "to": "\traw(a, []uint32{uint32(0x89), uint32(0xC7)})\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
       "rule": "The size ergo_rc_alloc takes is 64 bits: a 32-bit move cuts a concatenation of 4 GiB or more to a small block the copy overruns.",
       "killers": [
         "compiler/nativelower:law:AllocSizeIsFullWidth"
