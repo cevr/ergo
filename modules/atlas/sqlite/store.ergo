@@ -396,6 +396,16 @@ func GetPlanSteps(w WALStore, plan string) []memory.PlanStep fails memory.StoreF
 	try readOn(w.db, w.err, func() []memory.PlanStep fails memory.StoreFailed needs sql.Tx { try queryPlanStepsTx(plan) })
 }
 
+// GetOpenWork queries the open plans and unit runs from Store.
+func GetOpenWork(s Store) memory.OpenWork fails memory.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() memory.OpenWork fails memory.StoreFailed needs sql.Tx { try queryOpenWorkTx() })
+}
+
+// GetOpenWork queries the open plans and unit runs from WALStore.
+func GetOpenWork(w WALStore) memory.OpenWork fails memory.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() memory.OpenWork fails memory.StoreFailed needs sql.Tx { try queryOpenWorkTx() })
+}
+
 // GetLandLease queries the land lease from Store.
 func GetLandLease(s Store) option.Option[memory.LandLease] fails memory.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() option.Option[memory.LandLease] fails memory.StoreFailed needs sql.Tx {

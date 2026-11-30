@@ -344,6 +344,48 @@
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
+    },
+    {
+      "name": "nativelower-scope-role-ignored",
+      "origin": "nativelower env",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "unitOf",
+      "from": "\t\trecords = records.Append(native.RecordDecl{Name: sc.Value.Type[1:sc.Value.Type.Len()], PkgPath: \"\", Exported: false, Fields: []native.FieldDecl{}})\n",
+      "to": "",
+      "rule": "The head's scope role declares the frame scope's type, so an environment that carries the owning with's scope field lowers (env-held-forms: use lowers). Written in the backend crunch (2026-11-29); killed by hand, the judging run is owed.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-frames-not-reported",
+      "origin": "nativelower obs",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "exitDefect",
+      "from": "\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, FramesSym))\n",
+      "to": "",
+      "rule": "A defect's report lists its frames after its first line (ergo_frames_report from the routine's frame), so the native frames name the Go route's (DefectFramesAgreeWithGoRoute). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-inline-site-dropped",
+      "origin": "nativelower obs",
+      "file": "compiler/nativelower/inline.ergo",
+      "decl": "inlineCalls",
+      "from": "File: inlinedFile(files, place, line, cp), Col: cp.Col})",
+      "to": "File: place.File, Col: cp.Col})",
+      "rule": "An op nativelower inlines is in a file named with the call's inline site, so the inlined call is a frame of the report as on the Go route (DefectFramesAgreeWithGoRoute, inlined). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-captureless-env-read",
+      "origin": "nativelower survey",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "escOp",
+      "from": "\t\tif x.Env >= 0 {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
+      "to": "\t\tif true {\n\t\t\tkeep(st, st.t[x.Env], \"a closure holding it (MakeClosure)\")\n",
+      "rule": "A closure with no environment (Env -1) is no escape: the escape check reads no slot for it (the survey's crash on examples/csvreport and qualify). Written in round 7 (2026-11-29); red before the fix, green after (measured).",
+      "killers": ["compiler/nativelower:EscapedTakesACapturelessClosure"]
     }
   ]
 }

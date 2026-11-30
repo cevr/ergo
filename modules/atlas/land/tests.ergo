@@ -1,0 +1,17 @@
+// The Lander laws on a real git repository in a folder of each case's own (TestAmbient): every case lands with git.
+
+import exec
+import fs
+import fstest
+import os
+
+let onGit = context needs fstest.TestAmbient { Lander: gitInTestFolder() }
+
+func gitInTestFolder() GitLander needs fstest.TestAmbient {
+	let run = exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))
+	let files = fs.NewTestHost()
+	InitBase(run, files, "base", "@1764145200 +0000", Map[string, string]{"README.md": "base\n"}) catch {
+	case LandFailed:
+	}
+	GitLanderAt(run, files, "base", "@1764145200 +0000")
+}

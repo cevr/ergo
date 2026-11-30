@@ -356,6 +356,8 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 
 **Runnext**: The one slot of a native worker for the fiber its running fiber last woke, taken before the worker's deque and by no thief, so a hand-off between two fibers stays on one worker; a yield moves it to the deque.
 
+**Reactor** (native): The kernel half of a native worker's waits (`ErgoReactorOps`, `compiler/nativert/fiber.h`). Each worker has its own: an io_uring on Linux, a kqueue on macOS, and a fake in the deterministic mode. A fiber that starts an operation or a timer parks until its worker reaps the completion; a stop cancels the operation through the owner's inbox (models/sched, IoDesign).
+
 **Host-driven program** (direction; owner direction 2026-11-02): A program whose control loop a host owns, such as a game engine, a GUI window or a TUI screen that calls it each frame or event on the host's thread through a declared entry signature, while its capabilities stay separate services provided by a context rather than one platform owning them all.
 
 **Frame (ui)**: std `ui.Frame[E]`, the composer a view writes into: a view is `func(f *ui.Frame[E], s S)`, an explicit borrow and not a capability. The frame holds the retained tree, its view-local cells and its loads; `ui.Render` runs one pass and reconciles what it wrote into a patch (`[]ui.Op[E]`). `E` is the program's signal type.
@@ -427,6 +429,12 @@ An entry defines a term and carries no status; a construct's status is in [docs/
 **Unencodable**: The typed refusal of an Emitter form, or of `A64Encode`, that a target cannot encode: an immediate or displacement past its field, a branch past its reach, a register the form does not take. It names the form, the field and the value; `Finish` fails with the first one recorded.
 
 **Trace evidence**: The answer of a trace query (`sketchc trace`, later `ergo trace` and MCP `code.trace`): the `trace-evidence-1` envelope with the fields of the review evidence schema, then the tasks, the capability calls with their spans, the resolved events and the cause trace. The query validates the trace before it answers and refuses a malformed one with the reason.
+
+**Runner**: The operation type `infra.Runner` (modules/infra) of elastic capacity, FLAME's shape: a provider bound to one image starts a copy of it with arguments and environment in a named pool (`Start`), stops one (`Stop`, idempotent, never outside its pool), lists a pool's live copies (`List`) and reports each end once (`Ended`). Its providers are `memory.Runners` and `local.Runners`, child processes the local provider started, known by pid and start time, so a reused pid is never signalled. A cloud is one more provider, never a requirement.
+
+**Pool** (fleet): The elastic capacity of `modules/fleet/pool` (models/fleet `PoolDesign`): runners started and stopped through a Runner by a policy that is declared data (`Min`, `Max`, `PerRunner`, `IdleAfter`), decided from the load records the nodes write to the fleet's bucket, with no membership protocol. It scales down by a seal, then a stop.
+
+**Seal** (fleet): A node's hand-off of a cell it holds (`owner.Seal`): its record is rewritten to name an incarnation no lease has, so the cell is claimable at once at the next epoch, and the node drops it and never writes it again. The pool stops a runner only after its node sealed every cell.
 
 ## Domain modeling
 

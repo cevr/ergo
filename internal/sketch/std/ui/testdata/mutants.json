@@ -54,7 +54,7 @@
       "origin": "wf10 PROPERTY-TESTING P5",
       "file": "internal/sketch/std/ui/explore.ergo",
       "decl": "filterSwarm",
-      "from": "\tif len(out) == 0 {\n\t\treturn offersOfKind(offers, offers[0].Kind)\n\t}\n",
+      "from": "\tif out.Len() == 0 {\n\t\treturn offersOfKind(offers, offers[0].Kind)\n\t}\n",
       "to": "\tlet _ = offersOfKind(offers, offers[0].Kind)\n",
       "rule": "Swarm subsetting never leaves zero offers when the screen has at least one actionable offer (SwarmNeverLeavesNone).",
       "killers": [

@@ -328,6 +328,35 @@ func (s *Scope) insert(name string, o Object) {
 	s.names[name] = o
 }
 
+// ReExports is each exported name of p's scope that names an object p does
+// not declare (a `// ergo:alias` re-export of a prelude type or function)
+// or a builtin a `// ergo:builtin` directive declares, by name: the names
+// p's importers spell for objects whose own package is elsewhere or none.
+func (p *Package) ReExports() map[string]Object {
+	out := map[string]Object{}
+	if p == nil || p.Scope == nil {
+		return out
+	}
+	for name, o := range p.Scope.names {
+		if !isExported(name) {
+			continue
+		}
+		switch o := o.(type) {
+		case *Builtin:
+			out[name] = o
+		case *TypeName:
+			if o.Pkg != nil && o.Pkg != p {
+				out[name] = o
+			}
+		case *Func:
+			if o.Pkg != nil && o.Pkg != p {
+				out[name] = o
+			}
+		}
+	}
+	return out
+}
+
 // Exported returns the package's exported objects, sorted by name: its
 // summary for importers (grammar.md, Visibility 2).
 func (p *Package) Exported() []Object {
