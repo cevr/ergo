@@ -7,10 +7,12 @@ import (
 	"math/rand/v2"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -199,6 +201,24 @@ func registerNatives(t nativeTables) {
 
 	t.reads["unicode/utf8.RuneCountInString"] = "string"
 	goPure("unicode/utf8.RuneCountInString", func(a []Value) Value { return int64(utf8.RuneCountInString(str(a[0]))) })
+	// The Go oracles std's native bodies are held to by law, each beside
+	// its twin: utf8.DecodePairAgreesWithGo and ClassesAgreeWithGo,
+	// slices.SortsAgreeWithGo.
+	t.reads["unicode/utf8.DecodeRuneInString"] = "string"
+	goPure("unicode/utf8.DecodeRuneInString", func(a []Value) Value {
+		r, n := utf8.DecodeRuneInString(str(a[0]))
+		return tuple{elems: []Value{int32(r), int64(n)}}
+	})
+	t.reads["unicode.IsPunct"] = "int32"
+	goPure("unicode.IsPunct", func(a []Value) Value { return unicode.IsPunct(rune(a[0].(int32))) })
+	t.reads["unicode.IsSymbol"] = "int32"
+	goPure("unicode.IsSymbol", func(a []Value) Value { return unicode.IsSymbol(rune(a[0].(int32))) })
+	t.reads["sort.SearchInts"] = "sliceV int64"
+	goPure("sort.SearchInts", func(a []Value) Value {
+		xs := a[0].(sliceV).elems()
+		x := a[1].(int64)
+		return int64(sort.Search(len(xs), func(i int) bool { return xs[i].(int64) >= x }))
+	})
 	t.reads["utf8.RuneText"] = "int32"
 	pure("utf8.RuneText", func(a []Value) Value { return string(rune(a[0].(int32))) })
 	t.reads["utf8.AppendRune"] = "sliceV int32"
