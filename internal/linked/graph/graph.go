@@ -18229,7 +18229,7 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 					var buf [32]uint8 = [32]uint8{}
 					var dp int = int(0)
 					var nd int = int(0)
-					var digits int = int(-1)
+					var digits_1 int = int(-1)
 					if mant != uint64(0) {
 						v_6 := bits__Len64(mant)
 						var s int = (int(64) - v_6)
@@ -18247,7 +18247,7 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 							} else {
 								v_10 = int(0)
 							}
-							digits = v_10
+							digits_1 = v_10
 						} else {
 							if fmt == uint8(102) {
 								var v_11 int
@@ -18256,55 +18256,55 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 								} else {
 									v_11 = int(0)
 								}
-								digits = v_11
+								digits_1 = v_11
 							} else {
 								if (fmt == uint8(103)) || (fmt == uint8(71)) {
-									digits = nd
+									digits_1 = nd
 								}
 							}
 						}
 					}
-					v_12 := ergo__strconv__fmtEFGOwned(dst, neg, buf[int(0):int(32)], dp, nd, digits, fmt, true)
+					v_12 := ergo__strconv__fmtEFGOwned(dst, neg, buf[int(0):int(32)], dp, nd, digits_1, fmt, true)
 					return v_12
 				} else {
 					var fprec int = prec
-					var digits_1 int = prec
+					var digits_2 int = prec
 					if fmt == uint8(102) {
 						if exp >= int(0) {
 							v_13 := strconv__log10Pow2((int(1) + exp))
-							digits_1 = ((int(1) + v_13) + prec)
+							digits_2 = ((int(1) + v_13) + prec)
 						} else {
 							t_1 := (int(1) + prec)
 							v_14 := strconv__log10Pow2((-exp))
-							digits_1 = (t_1 - v_14)
+							digits_2 = (t_1 - v_14)
 						}
 					} else {
 						if (fmt == uint8(101)) || (fmt == uint8(69)) {
-							digits_1 = (digits_1 + int(1))
+							digits_2 = (digits_2 + int(1))
 						} else {
 							if (fmt == uint8(103)) || (fmt == uint8(71)) {
 								if fprec == int(0) {
 									fprec = int(1)
 								}
-								digits_1 = fprec
+								digits_2 = fprec
 							} else {
-								digits_1 = int(1)
+								digits_2 = int(1)
 							}
 						}
 					}
-					if (mant != uint64(0)) && (digits_1 > int(18)) {
+					if (mant != uint64(0)) && (digits_2 > int(18)) {
 						v_15 := ergo__strconv__fmtExactOwned(dst, neg, mant, (exp - int(52)), fprec, fmt)
 						return v_15
 					} else {
 						var buf_1 [32]uint8 = [32]uint8{}
 						var dp_1 int = int(0)
 						var nd_1 int = int(0)
-						if (mant != uint64(0)) && (digits_1 > int(0)) {
+						if (mant != uint64(0)) && (digits_2 > int(0)) {
 							v_16 := bits__Len64(mant)
 							var s_1 int = (int(64) - v_16)
 							var d_1 uint64
 							var p_1 int
-							v_17 := strconv__fixedWidthFloat((mant << uint64(s_1)), ((exp - s_1) - int(52)), digits_1, fprec, fmt)
+							v_17 := strconv__fixedWidthFloat((mant << uint64(s_1)), ((exp - s_1) - int(52)), digits_2, fprec, fmt)
 							d_1, p_1 = v_17.F0, v_17.F1
 							if d_1 != uint64(0) {
 								v_18 := strconv__numDigits(d_1)
