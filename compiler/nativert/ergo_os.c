@@ -17,16 +17,37 @@
    One thread: the native program runs on one worker (NB-4); the scheduler
    lane's freestanding port owns making these lazy tables thread-safe. */
 
-#include "ergo_rt.h"
+#include "ergo_os.h"
 
 enum {
     HOST_BYTES = 0x5354u,
     H_EINTR = 4,
+    H_ECANCELED = 125,
     H_ENOENT = 2,
     H_EINVAL = 22,
+    H_ENOMEM = 12,
+    H_ERANGE = 34,
+    H_ENAMETOOLONG = 36,
+    H_AT_FDCWD = -100,
+    H_O_RDONLY_CLOEXEC = 02000000,
+    H_O_DIRECTORY = 0200000,
     HOST_CWD_MAX = 4096,
     HOST_READ_CHUNK = 65536
 };
+
+typedef struct ErgoHostStat {
+    int64_t size;
+    int64_t mode;
+    int64_t dev;
+    int64_t ino;
+    int64_t err;
+} ErgoHostStat;
+
+ErgoHostStat ergo_fs_stat(const uint8_t *p, int64_t n);
+ErgoHostStat ergo_fs_lstat(const uint8_t *p, int64_t n);
+int64_t ergo_host_fstat_id(int32_t fd, int64_t *dev, int64_t *ino);
+int64_t ergo_sys_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode);
+int64_t ergo_sys_getdents64(int32_t fd, void *buf, size_t n);
 
 typedef struct ErgoHostText {
     ErgoStr v;
@@ -70,7 +91,7 @@ static int64_t cstr_len(const char *s) {
 
 /* A static block holding the n bytes at p: its dup and drop do nothing. */
 static ErgoStr static_text(const uint8_t *p, int64_t n) {
-    if (n > (int64_t)0x7FFFFFFF) {
+    if (n > (int64_t)0xFFFFFFFF) {
         os_oom();
     }
     uint8_t *q = ergo_rc_alloc((uint32_t)(n == 0 ? 1 : n), HOST_BYTES, ERGO_RC_FLAG_STATIC);
@@ -129,79 +150,51 @@ ErgoSlice ergo_os_args(void) {
     return fresh_slice(args.v, args.n);
 }
 
-/* The environment as Go's syscall package reads it (env_unix.go copyenv):
-   every entry, and for each the length of its name (-1 when it has no
-   '=') and its value; a name's first entry is the one Getenv reads. */
+/* The environment's entries as the process started with them, copied once
+   into static blocks (Environ's map is built from them in Ergo). A lookup
+   is the runtime's one reader, ergo_os_env_n (ergo_thread.c), by Go's
+   syscall rules: first entry wins, an empty name is never set. */
 static struct {
-    bool made;
+    _Atomic(bool) made;
     int64_t n;
     ErgoStr *entry;
-    ErgoStr *value;
-    int64_t *name;
 } env;
 
+static ErgoLock env_lock = ERGO_LOCK_INIT;
+
 static void env_make(void) {
-    if (env.made) {
+    if (atomic_load_explicit(&env.made, memory_order_acquire)) {
         return;
     }
-    char **envp = ergo_rt_envp();
-    int64_t n = 0;
-    while (envp != NULL && envp[n] != NULL) {
-        n++;
-    }
-    env.n = n;
-    env.entry = static_table(n);
-    env.value = static_table(n);
-    env.name = (int64_t *)ergo_alloc((size_t)(n == 0 ? 1 : n) * sizeof(int64_t));
-    if (env.name == NULL) {
-        os_oom();
-    }
-    for (int64_t i = 0; i < n; i++) {
-        int64_t len = cstr_len(envp[i]);
-        env.entry[i] = static_text((const uint8_t *)envp[i], len);
-        int64_t eq = -1;
-        for (int64_t j = 0; j < len; j++) {
-            if (envp[i][j] == '=') {
-                eq = j;
-                break;
-            }
+    ergo_lock(&env_lock);
+    if (!atomic_load_explicit(&env.made, memory_order_relaxed)) {
+        char **envp = ergo_rt_envp();
+        int64_t n = 0;
+        while (envp != NULL && envp[n] != NULL) {
+            n++;
         }
-        env.name[i] = eq;
-        env.value[i] = eq < 0 ? env.entry[i] : static_text((const uint8_t *)envp[i] + eq + 1, len - eq - 1);
-    }
-    env.made = true;
-}
-
-/* The index of key's first entry, or -1: an empty key is never set. */
-static int64_t env_find(const uint8_t *k, int64_t kn) {
-    env_make();
-    if (kn == 0) {
-        return -1;
-    }
-    for (int64_t i = 0; i < env.n; i++) {
-        if (env.name[i] == kn && __builtin_memcmp(env.entry[i].ptr, k, (size_t)kn) == 0) {
-            return i;
+        env.n = n;
+        env.entry = static_table(n);
+        for (int64_t i = 0; i < n; i++) {
+            env.entry[i] = static_text((const uint8_t *)envp[i], cstr_len(envp[i]));
         }
+        atomic_store_explicit(&env.made, true, memory_order_release);
     }
-    return -1;
+    ergo_unlock(&env_lock);
 }
 
 /* Go's os.LookupEnv(key) found, even when its value is empty. */
 int64_t ergo_os_has_env(const uint8_t *k, int64_t kn) {
-    return env_find(k, kn) >= 0 ? 1 : 0;
+    return ergo_os_env_n(k, kn) != NULL ? 1 : 0;
 }
 
 /* Go's os.Getenv(key): "" when unset. */
 ErgoStr ergo_os_getenv(const uint8_t *k, int64_t kn) {
-    static ErgoStr unset;
-    int64_t i = env_find(k, kn);
-    if (i >= 0) {
-        return env.value[i];
+    const char *v = ergo_os_env_n(k, kn);
+    if (v == NULL) {
+        return ergo_host_text((const uint8_t *)"", 0);
     }
-    if (unset.ptr == NULL) {
-        unset = static_text((const uint8_t *)"", 0);
-    }
-    return unset;
+    return ergo_host_text((const uint8_t *)v, cstr_len(v));
 }
 
 /* Every entry of the environment as the process started with it, in
@@ -212,24 +205,222 @@ ErgoSlice ergo_os_env_entries(void) {
     return fresh_slice(env.entry, env.n);
 }
 
-/* Go's syscall.Getwd: getcwd into a PATH_MAX buffer; EINVAL for a result
-   with no NUL, ENOENT for one that is not absolute ("(unreachable)"). */
+/* A failure of Getwd: the operation as Go's error names it ("getwd",
+   "open ../..", "stat /") and its errno; std os writes "op: text". */
+static ErgoHostText getwd_fail(const char *op, int64_t on, int64_t e) {
+    ErgoHostText r;
+    r.v = ergo_host_text((const uint8_t *)op, on);
+    r.err = e;
+    return r;
+}
+
+typedef struct HostId {
+    int64_t dev;
+    int64_t ino;
+    int64_t err;
+} HostId;
+
+static HostId id_of(const char *p, int64_t n, bool link) {
+    ErgoHostStat s = link ? ergo_fs_lstat((const uint8_t *)p, n) : ergo_fs_stat((const uint8_t *)p, n);
+    HostId r = {s.dev, s.ino, s.err};
+    return r;
+}
+
+/* The path Getwd's walk found last (Go's getwdCache), a hint. */
+static struct {
+    char *dir;
+    int64_t n;
+} wd_cache;
+static ErgoLock wd_lock = ERGO_LOCK_INIT;
+
+/* Go's os.Getwd past its getcwd failing with ENAMETOOLONG (a working
+   directory over PATH_MAX): the cached answer if it still names ".";
+   else "/" or the walk up "..", "../..", ..., each step finding in the
+   parent the name whose lstat is the folder below (getdents64 order), to
+   the root. Its errors are Go's: "stat ." or "stat /", "open PARENT",
+   "stat PARENT" (the opened parent's fstat), and ENAMETOOLONG as "getwd"
+   for a name not found or a parent path of 1024 bytes. */
+static ErgoHostText getwd_walk(void) {
+    HostId dot = id_of(".", 1, false);
+    if (dot.err != 0) {
+        return getwd_fail("stat .", 6, dot.err);
+    }
+    ergo_lock(&wd_lock);
+    if (wd_cache.dir != NULL) {
+        HostId d = id_of(wd_cache.dir, wd_cache.n, false);
+        if (d.err == 0 && d.dev == dot.dev && d.ino == dot.ino) {
+            ErgoHostText r;
+            r.v = ergo_host_text((const uint8_t *)wd_cache.dir, wd_cache.n);
+            r.err = 0;
+            ergo_unlock(&wd_lock);
+            return r;
+        }
+    }
+    ergo_unlock(&wd_lock);
+    HostId root = id_of("/", 1, false);
+    if (root.err != 0) {
+        return getwd_fail("stat /", 6, root.err);
+    }
+    if (root.dev == dot.dev && root.ino == dot.ino) {
+        ErgoHostText r;
+        r.v = ergo_host_text((const uint8_t *)"/", 1);
+        r.err = 0;
+        return r;
+    }
+    char parent[1024 + 8];
+    char probe[1024 + 8 + 256 + 2];
+    int64_t pn = 0;
+    /* dir is built from its end: [at, cap) of buf. */
+    int64_t cap = 8192;
+    char *buf = (char *)ergo_alloc((size_t)cap);
+    if (buf == NULL) {
+        os_oom();
+    }
+    int64_t at = cap;
+    for (;;) {
+        if (pn == 0) {
+            parent[0] = '.';
+            parent[1] = '.';
+            pn = 2;
+        } else {
+            __builtin_memmove(parent + 3, parent, (size_t)pn);
+            parent[0] = '.';
+            parent[1] = '.';
+            parent[2] = '/';
+            pn += 3;
+        }
+        if (pn >= 1024) {
+            ergo_free(buf);
+            return getwd_fail("getwd", 5, H_ENAMETOOLONG);
+        }
+        parent[pn] = 0;
+        int64_t fd;
+        do {
+            fd = ergo_sys_openat(H_AT_FDCWD, parent, H_O_RDONLY_CLOEXEC | H_O_DIRECTORY, 0);
+        } while (fd == -H_EINTR);
+        if (fd < 0) {
+            char op[1024 + 8];
+            __builtin_memcpy(op, "open ", 5);
+            __builtin_memcpy(op + 5, parent, (size_t)pn);
+            ergo_free(buf);
+            return getwd_fail(op, pn + 5, -fd);
+        }
+        bool found = false;
+        _Alignas(8) uint8_t ents[8192];
+        while (!found) {
+            int64_t r = ergo_sys_getdents64((int32_t)fd, ents, sizeof ents);
+            if (r == -H_EINTR) {
+                continue;
+            }
+            if (r <= 0) {
+                break;
+            }
+            for (int64_t e = 0; e < r && !found;) {
+                uint64_t ino;
+                uint16_t reclen;
+                __builtin_memcpy(&ino, ents + e, 8);
+                __builtin_memcpy(&reclen, ents + e + 16, 2);
+                const char *name = (const char *)ents + e + 19;
+                int64_t nl = 0;
+                while (19 + nl < reclen && name[nl] != 0) {
+                    nl++;
+                }
+                e += reclen;
+                if (ino == 0 || (nl == 1 && name[0] == '.') || (nl == 2 && name[0] == '.' && name[1] == '.')) {
+                    continue;
+                }
+                __builtin_memcpy(probe, parent, (size_t)pn);
+                probe[pn] = '/';
+                __builtin_memcpy(probe + pn + 1, name, (size_t)nl);
+                HostId d = id_of(probe, pn + 1 + nl, true);
+                if (d.err == 0 && d.dev == dot.dev && d.ino == dot.ino) {
+                    if (at < nl + 1) {
+                        int64_t ncap = cap * 2;
+                        char *nb = (char *)ergo_alloc((size_t)ncap);
+                        if (nb == NULL) {
+                            os_oom();
+                        }
+                        __builtin_memcpy(nb + ncap - (cap - at), buf + at, (size_t)(cap - at));
+                        at = ncap - (cap - at);
+                        ergo_free(buf);
+                        buf = nb;
+                        cap = ncap;
+                    }
+                    at -= nl;
+                    __builtin_memcpy(buf + at, name, (size_t)nl);
+                    buf[--at] = '/';
+                    found = true;
+                }
+            }
+        }
+        if (!found) {
+            (void)ergo_sys_close((int32_t)fd);
+            ergo_free(buf);
+            return getwd_fail("getwd", 5, H_ENAMETOOLONG);
+        }
+        int64_t pdev = 0;
+        int64_t pino = 0;
+        int64_t se = ergo_host_fstat_id((int32_t)fd, &pdev, &pino);
+        (void)ergo_sys_close((int32_t)fd);
+        if (se != 0) {
+            char op[1024 + 8];
+            __builtin_memcpy(op, "stat ", 5);
+            __builtin_memcpy(op + 5, parent, (size_t)pn);
+            ergo_free(buf);
+            return getwd_fail(op, pn + 5, -se);
+        }
+        if (pdev == root.dev && pino == root.ino) {
+            break;
+        }
+        dot.dev = pdev;
+        dot.ino = pino;
+    }
+    ErgoHostText r;
+    r.v = ergo_host_text((const uint8_t *)buf + at, cap - at);
+    r.err = 0;
+    ergo_lock(&wd_lock);
+    char *keep = (char *)ergo_alloc((size_t)(cap - at));
+    if (keep != NULL) {
+        __builtin_memcpy(keep, buf + at, (size_t)(cap - at));
+        if (wd_cache.dir != NULL) {
+            ergo_free(wd_cache.dir);
+        }
+        wd_cache.dir = keep;
+        wd_cache.n = cap - at;
+    }
+    ergo_unlock(&wd_lock);
+    ergo_free(buf);
+    return r;
+}
+
+/* Go's os.Getwd after its $PWD step (std os's body takes that step):
+   getcwd into a PATH_MAX buffer, retried on EINTR; EINVAL for a result
+   with no NUL, ENOENT for one that is not absolute ("(unreachable)");
+   on ENAMETOOLONG (a working directory longer than PATH_MAX) Go's walk.
+   A failure's v is the operation Go's error names. */
 ErgoHostText ergo_os_getcwd(void) {
     char buf[HOST_CWD_MAX];
     int64_t n;
     do {
         n = ergo_sys_getcwd(buf, sizeof buf);
     } while (n == -H_EINTR);
-    ErgoHostText r;
-    r.err = 0;
+    int64_t e = 0;
     if (n < 0) {
-        r.err = -n;
+        e = -n;
     } else if (n < 1 || n > HOST_CWD_MAX || buf[n - 1] != 0) {
-        r.err = H_EINVAL;
+        e = H_EINVAL;
     } else if (buf[0] != '/') {
-        r.err = H_ENOENT;
+        e = H_ENOENT;
     }
-    r.v = r.err == 0 ? ergo_host_text((const uint8_t *)buf, n - 1) : ergo_host_text((const uint8_t *)"", 0);
+    if (e == H_ENAMETOOLONG || e == H_EINVAL || e == H_ERANGE || e == H_ENOMEM) {
+        return getwd_walk();
+    }
+    if (e != 0) {
+        return getwd_fail("getwd", 5, e);
+    }
+    ErgoHostText r;
+    r.v = ergo_host_text((const uint8_t *)buf, n - 1);
+    r.err = 0;
     return r;
 }
 
@@ -245,6 +436,45 @@ static struct {
     bool ended;
     int64_t err;
 } in;
+
+/* The scheduler's read and running fiber, weak: a program that links no
+   scheduler resolves both to 0 (objfmt and the system linker alike) and
+   pulls no scheduler object for standard input. Their types are sched.h's,
+   restated: a freestanding build writes only Headers() beside this file
+   (compiler/nativert/nativert.ergo); host_sched_test.c, which includes
+   sched.h, holds the two to one layout by reading through them. */
+typedef struct ErgoFiber ErgoFiber;
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+enum { ERGO_IO_OK = 0, ERGO_IO_CANCELED = 1, ERGO_IO_UNSUPPORTED = 2 };
+__attribute__((weak)) ErgoFiber *ergo_fiber_current(void);
+__attribute__((weak)) ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off);
+
+/* One read of standard input into buf (HOST_READ_CHUNK bytes free): the
+   bytes read, 0 at the end, or a negated errno. On a fiber it is the
+   reactor's read (io_uring), so the fiber's stop cancels it: -ECANCELED,
+   no byte lost (a read that completed before the cancel gives its
+   bytes; the next read of a stopped fiber cancels at once). Off a fiber,
+   or with no reactor, the read system call, EINTR retried. */
+static int64_t in_read_once(uint8_t *buf) {
+    if (ergo_io_read != NULL && ergo_fiber_current != NULL && ergo_fiber_current() != NULL) {
+        ErgoIoResult x = ergo_io_read(0, buf, HOST_READ_CHUNK, -1);
+        if (x.status != ERGO_IO_UNSUPPORTED) {
+            if (x.status == ERGO_IO_CANCELED && x.res <= 0) {
+                return -H_ECANCELED;
+            }
+            return x.res == -H_EINTR ? in_read_once(buf) : x.res;
+        }
+    }
+    int64_t r;
+    do {
+        r = ergo_sys_read(0, buf, HOST_READ_CHUNK);
+    } while (r == -H_EINTR);
+    return r;
+}
 
 /* One read of at most HOST_READ_CHUNK bytes onto the end of in.buf. */
 static void in_read(void) {
@@ -273,10 +503,7 @@ static void in_read(void) {
         in.start = 0;
         in.end = held;
     }
-    int64_t r;
-    do {
-        r = ergo_sys_read(0, in.buf + in.end, HOST_READ_CHUNK);
-    } while (r == -H_EINTR);
+    int64_t r = in_read_once(in.buf + in.end);
     if (r > 0) {
         in.end += r;
     } else {
@@ -296,7 +523,11 @@ ErgoHostText ergo_io_read_all(void) {
     in.ended = false;
     in.err = 0;
     if (r.err != 0) {
-        in.start = in.end = 0;
+        /* A stopped read keeps what it read for the next reader; any
+           other failure fails the whole. */
+        if (r.err != H_ECANCELED) {
+            in.start = in.end = 0;
+        }
         r.v = ergo_host_text((const uint8_t *)"", 0);
         return r;
     }
@@ -328,7 +559,8 @@ ErgoHostLine ergo_io_line(void) {
         in_read();
         scanned = in.start + held;
     }
-    if (in.end > in.start) {
+    /* A stopped read is no end: the unfinished line stays held. */
+    if (in.end > in.start && in.err != H_ECANCELED) {
         r.v = ergo_host_text(in.buf + in.start, in.end - in.start);
         r.ok = 1;
         r.err = 0;

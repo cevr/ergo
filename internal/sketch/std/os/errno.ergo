@@ -8,7 +8,22 @@ import go runtime
 // (fs.Failed's Reason, NoWorkdir's Message, io's ReadFailed) uses it.
 func ErrnoText(e int) string {
 	let t = if runtime.GOOS == "darwin" { darwinErrnoText(e) } else { linuxErrnoText(e) }
-	if t == "" { "errno \(e)" } else { t }
+	if t == "" { "errno " + decimal(e) } else { t }
+}
+
+// decimal is n in base 10, as Go's internal/itoa writes it; spelled out
+// so a native program formats it with no extern (an interpolation calls
+// strconv.FormatInt).
+func decimal(n int) string {
+	if n < 0 { "-" + negDecimal(n) } else { negDecimal(0 - n) }
+}
+
+// negDecimal is -n in base 10 for n <= 0: a negative n holds every
+// magnitude, the least int's included.
+func negDecimal(n int) string {
+	let k = 0 - n%10
+	let d = "0123456789"[k : k+1]
+	if n > -10 { d } else { negDecimal(n/10) + d }
 }
 
 // ErrnoTextIsGos: ErrnoText is Go's syscall.Errno text for every errno up

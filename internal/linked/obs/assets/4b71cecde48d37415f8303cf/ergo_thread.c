@@ -83,27 +83,38 @@ char **ergo_rt_envp(void) {
     return g_envp;
 }
 
+/* The environment's one reader, by Go's syscall rules (env_unix.go
+   copyenv): an entry's name ends at its first '=', a name's first entry
+   wins, an empty name is never set. The value of the n bytes at name, or
+   NULL. */
+const char *ergo_os_env_n(const uint8_t *name, int64_t n) {
+    if (g_envp == NULL || n <= 0) {
+        return NULL;
+    }
+    for (char **e = g_envp; *e != NULL; e++) {
+        const char *a = *e;
+        int64_t i = 0;
+        while (i < n && a[i] != '\0' && a[i] != '=' && (uint8_t)a[i] == name[i]) {
+            i++;
+        }
+        if (i == n && a[i] == '=') {
+            return a + n + 1;
+        }
+    }
+    return NULL;
+}
+
 const char *ergo_os_env(const char *name) {
 #if !defined(ERGO_FREESTANDING)
     if (g_envp == NULL) {
         return getenv(name);
     }
 #endif
-    if (g_envp == NULL) {
-        return NULL;
+    int64_t n = 0;
+    while (name[n] != '\0') {
+        n++;
     }
-    for (char **e = g_envp; *e != NULL; e++) {
-        const char *a = *e;
-        const char *n = name;
-        while (*n != '\0' && *a == *n) {
-            a++;
-            n++;
-        }
-        if (*n == '\0' && *a == '=') {
-            return a + 1;
-        }
-    }
-    return NULL;
+    return ergo_os_env_n((const uint8_t *)name, n);
 }
 
 #if defined(ERGO_FREESTANDING)
