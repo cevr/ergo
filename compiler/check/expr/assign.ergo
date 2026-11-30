@@ -3572,6 +3572,64 @@ func checkPropertyParams(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed,
 	}
 }
 
+// bareGeneric reports S108 at the type x, the generic type name written
+// bare (written as the source names it), when it has a type parameter:
+// its bare name is its empty-row instance only when every parameter is a
+// row (types.md, Generics 7). The message writes the form to use, its
+// parameters up to the last type parameter (decl.go bareGenericType).
+func bareGeneric(s mut store.Store, k Pkg, t mut Typer, env types.Env, x dense.ID[syntax.Node], name string, written string) {
+	// A literal's type written bare takes its arguments from the values
+	// or the expected type (types.md, Generics 6; types.Literal).
+	match dense.Unpack(bind.ParentOf(k.Ps, pnode(k, t.file, x))) {
+	case option.Some{Value: up}:
+		let (_, row) = bind.RowOf(k.Ps, up)
+		let tr = k.Parsed[t.file].Tree
+		let ux = syntax.NodeAt(tr, row)
+		if syntax.KindOf(tr, ux) == syntax.KCompositeLit && syntax.CompositeLitOf(tr, ux).Type == dense.OptOf(x) {
+			return
+		}
+	case option.None:
+	}
+	let b = match types.BareOf(*s, env, x) {
+	case option.Some{Value: v}:
+		v
+	case option.None:
+		return
+	}
+	let mut last = -1
+	for i, row in b.Rows {
+		if !row {
+			last = i
+		}
+	}
+	if last < 0 {
+		return
+	}
+	let mut files = k.Parsed
+	if b.Ref.Import > uint32(0) {
+		let paths = store.ImportPaths(*s)
+		let i = int(b.Ref.Import) - 1
+		if i >= paths.Len() {
+			return
+		}
+		let di = depIdxForPath(k, paths[i])
+		if di < 0 {
+			return
+		}
+		files = k.Deps[di].K.Parsed
+	}
+	let names = types.TypeParamNames(files, name)
+	if names.Len() <= last {
+		return
+	}
+	let mut args = ""
+	for i in 0..last+1 {
+		args = if i > 0 { args + ", " + names[i] } else { names[i] }
+	}
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "generic type \(written) needs type arguments: write \(written)[\(args)] (types.md, Generics 7)"})
+	markBadNode(k, t, x, uint8(1))
+}
+
 func walkTypeAst(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pnames []string, ownMap bool, env types.Env, pcons []paramCons, root dense.ID[syntax.Node], initInType bool) {
 	let initMode = if initInType { astModeType } else { astModeExpr }
 	walkTypeAstMode(s, k, t, p, pnames, ownMap, env, pcons, root, initMode)
@@ -3689,6 +3747,16 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "unknown type \(nm)"})
 					markBadNode(k, t, x, uint8(1))
 				}
+			} else {
+				bareGeneric(s, k, t, env, x, nm, nm)
+			}
+			continue
+		}
+		if kd == syntax.KSelectorExpr && mode == astModeType {
+			let se = syntax.SelectorExprOf(tr, x)
+			if syntax.KindOf(tr, se.X) == syntax.KIdent {
+				let sel = types.NameText(p, se.Sel)
+				bareGeneric(s, k, t, env, x, sel, "\(types.NameText(p, se.X)).\(sel)")
 			}
 			continue
 		}
