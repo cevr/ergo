@@ -181,7 +181,7 @@ func IsReservedRuleName(name string) bool {
 }
 
 let builtinPresetMap = Map[string, []string]{
-	Recommended: []string{},
+	Recommended: []string{"duplicate-func"},
 	Justifiers:  []string{
 		"silent-catch", "foreign-error-public", "foreign-where-std",
 		"deprecated", "unbounded-collect", "race-for-timeout",

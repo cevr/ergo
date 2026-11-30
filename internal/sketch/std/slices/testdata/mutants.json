@@ -39,6 +39,32 @@
         "internal/sketch/std/slices:law:WithReplacesOne"
       ],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-drop-shares-array",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "decl": "Drop",
+      "from": "\txs.Slice(n, xs.Len()).Clone()",
+      "to": "\txs.Slice(n, xs.Len())",
+      "rule": "Drop's result has its own array: a write to it never reaches xs.",
+      "killers": [
+        "internal/sketch/std/slices:law:DropKeepsTheRest"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-drop-off-by-one",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "internal/sketch/std/slices/slices.ergo",
+      "decl": "Drop",
+      "from": "\tif n >= xs.Len() {",
+      "to": "\tif n >= xs.Len()-1 {",
+      "rule": "Drop keeps every element from n on; only an n of len(xs) or more leaves none.",
+      "killers": [
+        "internal/sketch/std/slices:law:DropKeepsTheRest"
+      ],
+      "gap": "not-run-crunch"
     }
   ]
 }

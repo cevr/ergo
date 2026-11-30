@@ -1,0 +1,223 @@
+// Float text by unrounded scaling: Go's internal/strconv/uscale.go
+// ("Floating-Point Printing and Parsing Can Be Simple And Fast",
+// https://research.swtch.com/fp), for float64. An unrounded value is a
+// uint64 holding a number times 4: its low two bits say whether the rest is
+// below, at or above a half, and whether anything was cut off, so one
+// rounding at the end gives the correctly rounded result.
+
+import bits
+import go math
+import go gobits math/bits
+
+// uint64pow10 is 10^i for i up to 19.
+let uint64pow10 = [20]uint64{1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000, 10000000000, 100000000000, 1000000000000, 10000000000000, 100000000000000, 1000000000000000, 10000000000000000, 100000000000000000, 1000000000000000000, 10000000000000000000}
+
+// floatPairs is 00 to 99, two bytes each.
+let floatPairs = "00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899"
+
+func unFloor(u uint64) uint64 { u >> uint64(2) }
+
+func unRound(u uint64) uint64 { (u + uint64(1) + ((u >> uint64(2)) & uint64(1))) >> uint64(2) }
+
+func unCeil(u uint64) uint64 { (u + uint64(3)) >> uint64(2) }
+
+// unDiv is u / d, sticky: a remainder sets the low bit.
+func unDiv(u uint64, d uint64) uint64 {
+	let (_, sticky) = gobits.Sub64(uint64(0), u%d, uint64(0))
+	(u / d) | (u & uint64(1)) | sticky
+}
+
+// unmin is the least unrounded value that rounds to x.
+func unmin(x uint64) uint64 { (x << uint64(2)) - uint64(2) }
+
+// log10Pow2 is floor(x * log10(2)).
+func log10Pow2(x int) int { (x * 78913) >> 18 }
+
+// log2Pow10 is floor(x * log2(10)).
+func log2Pow10(x int) int { (x * 108853) >> 15 }
+
+// skewed is floor(log10(3/4 * 2^e)).
+func skewed(e int) int { (e*631305 - 261663) >> 21 }
+
+// uscale is the unrounded x * 2^e * 10^p, where pmHi and pmLo are 10^p's
+// table words and s is -(e + log2Pow10(p) + 3); x has its high bit set.
+func uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
+	let (hi, mid) = gobits.Mul64(x, pmHi)
+	let s = uint64(s0 & 63)
+	if (hi>>s)<<s != hi {
+		return (hi >> s) | uint64(1)
+	}
+	let (mid2, _) = gobits.Mul64(x, pmLo)
+	let (diff, below) = gobits.Sub64(mid, mid2, uint64(0))
+	let (_, sticky) = gobits.Sub64(uint64(1), diff, uint64(0))
+	((hi - below) >> s) | sticky
+}
+
+// shortFloat is the shortest d * 10^p that reads back as m * 2^e, m
+// left-justified (its high bit set): the digits d and the exponent p.
+// As Go's, the two normal cases keep z a constant (11) so their shifts
+// are constant; only a subnormal shifts by a computed z.
+func shortFloat(m uint64, e int) (uint64, int) {
+	let mut p = 0
+	let mut lo = uint64(0)
+	let mut hi = uint64(0)
+	let mut odd = uint64(0)
+	if m == uint64(1)<<uint64(63) && e > -1085 {
+		p = -skewed(e + 11)
+		lo = m - (uint64(1) << uint64(9))
+		hi = m + (uint64(1) << uint64(10))
+		odd = (m >> uint64(11)) & uint64(1)
+	} else if e >= -1085 {
+		p = -log10Pow2(e + 11)
+		lo = m - (uint64(1) << uint64(10))
+		hi = m + (uint64(1) << uint64(10))
+		odd = (m >> uint64(11)) & uint64(1)
+	} else {
+		let z = 11 + (-1085 - e)
+		p = -log10Pow2(e + z)
+		lo = m - (uint64(1) << uint64((z-1)&63))
+		hi = m + (uint64(1) << uint64((z-1)&63))
+		odd = (m >> uint64(z&63)) & uint64(1)
+	}
+	let i = p - pow10Min
+	let pmHi = pow10Hi[i]
+	let pmLo = pow10Lo[i]
+	let s = -(e + log2Pow10(p) + 3)
+	let dmin = unCeil(uscale(lo, pmHi, pmLo, s) + odd)
+	let dmax = unFloor(uscale(hi, pmHi, pmLo, s) - odd)
+	let d = dmax / uint64(10)
+	if d*uint64(10) >= dmin {
+		return (d, -(p - 1))
+	}
+	if dmin < dmax {
+		return (unRound(uscale(m, pmHi, pmLo, s)), -p)
+	}
+	(dmin, -p)
+}
+
+// fixedWidthFloat is the n-digit d * 10^p nearest m * 2^e, m
+// left-justified, n at most 18; for 'f', n is an estimate and digits past
+// prec after the point are dropped.
+func fixedWidthFloat(m uint64, e int, n int, prec int, fmt byte) (uint64, int) {
+	let mut p = n - 1 - log10Pow2(e+63)
+	let i = p - pow10Min
+	let mut u = uscale(m, pow10Hi[i], pow10Lo[i], -(e + log2Pow10(p) + 3))
+	if u >= unmin(uint64pow10[n]) {
+		u = unDiv(u, uint64(10))
+		p = p - 1
+	}
+	if fmt == 'f' {
+		for p > prec {
+			u = unDiv(u, uint64(10))
+			p = p - 1
+		}
+	}
+	(unRound(u), -p)
+}
+
+// parsed is a float64 read from text and whether it rounded to an
+// infinity.
+type parsed {
+	F    float64,
+	Over bool,
+}
+
+// parseFloat64 is d * 10^p rounded to the nearest float64, with the sign
+// bit sign; d has at most 19 digits and p lies in -345..310.
+func parseFloat64(d uint64, p int, sign uint64) parsed {
+	let b = bits.Len64(d)
+	let lp = log2Pow10(p)
+	let mut e = 53 - b - lp
+	if e > 1074 {
+		e = 1074
+	}
+	let s = -((e - (64 - b)) + lp + 3)
+	if s >= 64 {
+		return parsed{F: math.Float64frombits(sign), Over: false}
+	}
+	let i = p - pow10Min
+	let mut u = uscale(d<<uint64(64-b), pow10Hi[i], pow10Lo[i], s)
+	if u >= unmin(uint64(1)<<uint64(53)) {
+		u = (u >> uint64(1)) | (u & uint64(1))
+		e = e - 1
+	}
+	pack64(sign|unRound(u), -e)
+}
+
+// pack64 is m * 2^e: m holds a sign bit and a 53-bit mantissa whose top
+// bit is clear for a subnormal.
+func pack64(m uint64, e int) parsed {
+	if m&(uint64(1)<<uint64(52)) == uint64(0) {
+		return parsed{F: math.Float64frombits(m), Over: false}
+	}
+	if e >= 0x7FF-1075 {
+		return parsed{F: math.Float64frombits((m & (uint64(1) << uint64(63))) | (uint64(0x7FF) << uint64(52))), Over: true}
+	}
+	parsed{F: math.Float64frombits((m & ^(uint64(1) << uint64(52))) | (uint64(1075+e) << uint64(52))), Over: false}
+}
+
+// numDigits is the number of decimal digits of d, d at least 1.
+func numDigits(d uint64) int {
+	let nd = log10Pow2(bits.Len64(d))
+	if d >= uint64pow10[nd] {
+		return nd + 1
+	}
+	nd
+}
+
+// putDigits writes the nd decimal digits of d, at most 20, at the start
+// of a, and is nd less their trailing zeros (Go's setDigits). nd is
+// checked against 20 first, so Go indexes a with no bounds check.
+func putDigits(a mut [32]byte, d uint64, nd int) int {
+	if nd > 20 {
+		return 0
+	}
+	let mut i = nd
+	let mut u = d
+	for i >= 8 {
+		let x3210 = uint32(u % uint64(100000000))
+		u = u / uint64(100000000)
+		let x32 = x3210 / uint32(10000)
+		let x10 = x3210 % uint32(10000)
+		let x1 = int(x10/uint32(100)) * 2
+		let x0 = int(x10%uint32(100)) * 2
+		let x3 = int(x32/uint32(100)) * 2
+		let x2 = int(x32%uint32(100)) * 2
+		(*a)[i-1] = floatPairs[x0+1]
+		(*a)[i-2] = floatPairs[x0]
+		(*a)[i-3] = floatPairs[x1+1]
+		(*a)[i-4] = floatPairs[x1]
+		(*a)[i-5] = floatPairs[x2+1]
+		(*a)[i-6] = floatPairs[x2]
+		(*a)[i-7] = floatPairs[x3+1]
+		(*a)[i-8] = floatPairs[x3]
+		i = i - 8
+	}
+	let mut x = uint32(u)
+	if i >= 4 {
+		let x10 = x % uint32(10000)
+		x = x / uint32(10000)
+		let x1 = int(x10/uint32(100)) * 2
+		let x0 = int(x10%uint32(100)) * 2
+		(*a)[i-1] = floatPairs[x0+1]
+		(*a)[i-2] = floatPairs[x0]
+		(*a)[i-3] = floatPairs[x1+1]
+		(*a)[i-4] = floatPairs[x1]
+		i = i - 4
+	}
+	if i >= 2 {
+		let x0 = int(x%uint32(100)) * 2
+		x = x / uint32(100)
+		(*a)[i-1] = floatPairs[x0+1]
+		(*a)[i-2] = floatPairs[x0]
+		i = i - 2
+	}
+	if i > 0 {
+		(*a)[0] = byte(uint32('0') + x)
+	}
+	let mut n = nd
+	for n > 0 && (*a)[n-1] == '0' {
+		n = n - 1
+	}
+	n
+}
