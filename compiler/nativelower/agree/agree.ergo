@@ -388,6 +388,36 @@ func GenericSource(k int) string {
 	b.String()
 }
 
+// Strings are the corpus kinds of func main programs whose values are
+// strings: literals and concatenations, compared byte by byte and by
+// length, held in records, passed and returned, and carried by a failure
+// that is caught (its field read out of its box) or returned from main
+// (its box dropped by the leak check's entry).
+func Strings() []string { []string{"string"} }
+
+// StringSource is the seeded func main of seed k: words picked by the
+// seed, joined, compared against one another and a literal, a record's
+// field, a failure's text caught; it fails with Stop{Code, Message}.
+func StringSource(k int) string {
+	let words = []string{"", "a", "ab", "b", "ba", "abc", "zz", "a b"}
+	let w0 = words[k % 8]
+	let w1 = words[k / 8 % 8]
+	let w2 = words[(k * 5 + 3) % 8]
+	let cmp = []string{"<", ">=", "==", "!="}[k % 4]
+	let mut b = strings.NewBuilder()
+	b.WriteString("type Stop { Code int, Message string }\n\ntype Named { Name string, N int }\n\ntype Bad { Why string }\n\n")
+	b.WriteString("func join(a string, b string) string { a + \"-\" + b }\n\n")
+	b.WriteString("func size(s string) int { s.Len() }\n\n")
+	b.WriteString("func name(n Named) string { n.Name }\n\n")
+	b.WriteString("func check(s string) int fails Bad {\n\tif s.Len() > \(k % 5) {\n\t\treturn Bad{Why: s + \"!\"}\n\t}\n\ts.Len()\n}\n\n")
+	b.WriteString("func pick(k int) string {\n\tif k > \(k % 3) {\n\t\treturn \"\(w0)\"\n\t}\n\t\"\(w1)\"\n}\n\n")
+	b.WriteString("func main() fails Stop {\n\tlet a = pick(\(k % 4))\n\tlet j = join(a, \"\(w2)\")\n\tlet n = Named{Name: j + a, N: size(j)}\n\tlet mut v = n.N + name(n).Len() * 3\n")
+	b.WriteString("\tif a \(cmp) \"\(w2)\" {\n\t\tv = v + 100\n\t}\n\tif j < name(n) {\n\t\tv = v + 10\n\t}\n")
+	b.WriteString("\tlet got = check(j) catch {\n\tcase Bad as e:\n\t\te.Why.Len() * 7\n\t}\n\tv = v + got\n")
+	b.WriteString("\treturn Stop{Code: v % 200 + 1, Message: name(n) + \"/\" + j}\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {
