@@ -166,6 +166,9 @@ func TestClaimLookupNative(t *testing.T) {
 		filepath.Join(root, "sibling-import"),
 		filepath.Join(root, "ambiguous"),
 		filepath.Join(root, "plain-func"),
+		// The manifest names no std package: the prelude's slice
+		// methods are still read (load.FolderOf, TypingPaths).
+		filepath.Join(root, "prelude-method"),
 	}
 	tmp := t.TempDir()
 	var manifest []string

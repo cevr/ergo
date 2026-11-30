@@ -156,7 +156,8 @@ func OutsideArts(imports []string, dir string, tab Tables, held []string, have [
 	(h, ifs, out)
 }
 
-// OutsideUnits is the packages the units' imports reach that no unit is,
+// OutsideUnits is the packages the units read (TypingPaths: the prelude,
+// the bases and their imports) reach that no unit is,
 // loaded from std (Imported), as units of the run: each with the tables of
 // the unit that first reaches it and its own path. A run holding them
 // binds and loads them with its own (LoadAll), so an importer types its
@@ -168,7 +169,7 @@ func OutsideUnits(units []Unit, std string) []Unit needs fs.Files {
 	}
 	let mut out = []Unit{}
 	for u in units {
-		for p in outsidePkgs(bind.Imports(u.Files), u.Dir, held, std) {
+		for p in outsidePkgs(typingPaths(u.Path, bind.Imports(u.Files)), u.Dir, held, std) {
 			held = held.Append(p.Path)
 			out = out.Append(outsideUnit(p, u.Tab))
 		}
@@ -200,12 +201,13 @@ func outsidePkgs(imports []string, dir string, held []string, std string) []task
 	Imported(imports, held, ModuleOf(dir), std)
 }
 
-// WithOutside is arts with the Arts of outside whose paths the files'
-// imports reach, transitively: a package reads only the outside packages
-// it imports, whichever unit loaded them first.
-func WithOutside(files []bind.File, arts Map[string, option.Option[Art]], outside Map[string, option.Option[Art]]) Map[string, option.Option[Art]] {
+// WithOutside is arts with the Arts of outside whose paths the package at
+// at reads (TypingPaths: the prelude and the bases, then its files'
+// imports) reach, transitively: a package reads only the outside
+// packages it reads, whichever unit loaded them first.
+func WithOutside(at string, files []bind.File, arts Map[string, option.Option[Art]], outside Map[string, option.Option[Art]]) Map[string, option.Option[Art]] {
 	let mut out = arts
-	let mut queue = bind.Imports(files)
+	let mut queue = typingPaths(at, bind.Imports(files))
 	let mut i = 0
 	for i < queue.Len() {
 		let path = queue[i]
