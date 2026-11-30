@@ -888,6 +888,23 @@ func (s *streamV) opCall(in *interp, fr *frame, at syntax.Node, name string, arg
 		return int64(s.r.IntN(int(n))), nil
 	case "Float64":
 		return s.r.Float64(), nil
+	case "Bytes":
+		n := args[0].(int64)
+		if n < 0 {
+			return nil, fr.defect(at, "runtime error: makeslice: len out of range")
+		}
+		if ab := in.build(fr, at, (n+7)/8, 0, n); ab != nil {
+			return nil, ab
+		}
+		b := make([]byte, n)
+		for i := int64(0); i < n; i += 8 {
+			v := s.r.Uint64()
+			for j := i; j < n && j < i+8; j++ {
+				b[j] = byte(v)
+				v >>= 8
+			}
+		}
+		return string(b), nil
 	}
 	ice("the rand.Stream operation %s", name)
 	return nil, nil

@@ -152,3 +152,11 @@ ergo.local/prototype/runtime/v1.StringsGive	strings.PoolBodiesAgree
 ergo.local/prototype/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
 ergo.local/prototype/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
 ergo.local/prototype/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
+ergo.local/prototype/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_read_file
+ergo.local/prototype/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
+ergo.local/prototype/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
+ergo.local/prototype/runtime/v1.FSHostLstat	fs.HostBodiesAgreeWithGo	ergo_fs_lstat
+ergo.local/prototype/runtime/v1.FSHostConfine	fs.ConfineAgreesWithGo	ergo_fs_confine
+ergo.local/prototype/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs_confine_last
+ergo.local/prototype/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
+ergo.local/prototype/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
