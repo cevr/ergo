@@ -1,6 +1,7 @@
 {
   "about": "compiler/lint: self-hosted DoD linter invariants across tables, strict JSON, config layering, filecase, file index, metrics, CSR graph, graph layout, policy, comments, suppressions, AST shapes, and semantic checks.",
   "mutants": [
+    {"name": "rsi-redundant-type-args-any-value", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/redundant_type_args.ergo", "decl": "argsGiven", "from": "if evidentType(p, value) != args[whole] {", "to": "if false {", "rule": "A type argument is redundant only when a value's own type gives it; Box[int64]{4} keeps its argument.", "killers": ["compiler/lint:RedundantTypeArgsFixRechecksClean"], "gap": "not-run-crunch"},
     {"name": "rsi-one-field-key-fix-keeps-key", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/one_field_key.ergo", "decl": "oneFieldKeys", "from": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: at, Replace: end - at, Text: \"\"},", "to": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: at, Replace: 0, Text: \"\"},", "rule": "The fix deletes the key and its colon, so the fixed program holds no finding.", "killers": ["compiler/lint:OneFieldKeyFixRechecksClean"], "gap": "not-run-crunch"},
     {
       "name": "lint-selfhost-byte-mask-lookup",

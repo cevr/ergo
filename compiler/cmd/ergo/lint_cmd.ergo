@@ -793,14 +793,15 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 	ok
 }
 
-// importedStd is the prelude and the std packages the linted packages
+// importedStd is the packages every program sees (the prelude, core,
+// option and collections) and the std packages the linted packages
 // import, outside them, parsed from stdDir; none without a std folder.
 func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std Map[string, bool]) []lint.UnitInput needs fs.Files {
 	if stdDir == "" {
 		return []lint.UnitInput{}
 	}
-	let mut seen = Map[string, bool]{}
-	let mut paths = []string{"prelude"}
+	let mut paths = []string{"collections", "option", "core", "prelude"}
+	let mut seen = Map[string, bool]{"collections": true, "option": true, "core": true, "prelude": true}
 	for files in binds {
 		for p in bind.Imports(files) {
 			if seen.Get(p) == option.None && user.Get(p) == option.None && std.Get(p) != option.None {
@@ -836,7 +837,7 @@ func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std
 // line for the rule in place of its findings; above N it fails. A run
 // whose count falls leaves the file: only the unit that adopts the rule
 // lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS).
-let ceilingRules = []string{"one-field-key"}
+let ceilingRules = []string{"one-field-key", "redundant-type-args"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the

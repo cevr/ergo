@@ -1,0 +1,202 @@
+import compiler/syntax
+import dense
+import option
+import strings
+
+// CheckRedundantTypeArgs emits redundant-type-args (L179) findings over
+// the workspace's packages: the type arguments of a generic record
+// literal, `Some[int]{4}`, when the values alone give each of them, so
+// the literal without them, `Some{4}`, is the same value of the same type
+// (types.md, Structs 2). A type argument is given when every field whose
+// type is that parameter holds a value whose type its text says: an
+// integer, float or string literal (int, float64, string), true or false
+// (bool), or a literal whose written type is the argument's text. A
+// literal with a field whose type holds a parameter inside another type,
+// with a base, or with a parameter no field gives is never one. The
+// record is found as one-field-key finds it; the fix deletes the
+// brackets and what they hold. It reads source alone.
+func CheckRedundantTypeArgs(inp Input, w Workspace, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	let ix = recordIndexOf(inp, w)
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
+			continue
+		}
+		for fIdx, f in inp.Units[wp.Unit].Files {
+			if f.Parsed.Failed || fIdx >= wp.Files.Len() {
+				continue
+			}
+			redundantTypeArgs(f, wp.Files[fIdx], wp.Path, ix, sev, out)
+		}
+	}
+}
+
+func redundantTypeArgs(f FileInput, rel string, path string, ix recordIndex, sev uint8, out mut []Finding) {
+	let p = f.Parsed
+	let t = p.Tree
+	let imports = fileImportAliasesDecls(p)
+	let lines = syntax.LinesOf(f.Src)
+	for i in 0..syntax.NumNodes(t) {
+		let node = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, node) != syntax.KCompositeLit {
+			continue
+		}
+		let cl = syntax.CompositeLitOf(t, node)
+		if dense.Unpack(cl.Base) != option.None {
+			continue
+		}
+		let ty = match dense.Unpack(cl.Type) {
+		case option.Some{x}:
+			x
+		case option.None:
+			continue
+		}
+		if syntax.KindOf(t, ty) != syntax.KIndexExpr {
+			continue
+		}
+		let ie = syntax.IndexExprOf(t, ty)
+		let shape = match writtenRecordKey(p, cl, path, imports, ix) {
+		case option.Some{rk}:
+			match ix.recs.Get(rk) {
+			case option.Some{s}:
+				s
+			case option.None:
+				continue
+			}
+		case option.None:
+			continue
+		}
+		let mut args = []string{}
+		for j in 0..syntax.Len(ie.Indices) {
+			args = args.Append(NodeText(p, syntax.Item(t, ie.Indices, j)))
+		}
+		if !shape.plain || args.Len() != shape.params.Len() || args.Len() == 0 || !argsGiven(p, cl, shape, args) {
+			continue
+		}
+		let at = syntax.TokPos(p, ie.Lbrack)
+		let end = syntax.TokEnd(p, ie.Rbrack)
+		let pos = syntax.PositionOf(lines, at)
+		*out = (*out).Append(stampFinding("redundant-type-args", sev, Finding{
+			..EmptyFinding(),
+			File:    rel,
+			Offset:  at,
+			Length:  end - at,
+			Line:    pos.Line,
+			Column:  pos.Column,
+			Message: "the values give the type arguments [\(strings.Join(args, ", "))]: write the literal without them",
+			HasFix:  true,
+			Fix:     Fix{Rule: "redundant-type-args", InsertAt: at, Replace: end - at, Text: ""},
+		}))
+	}
+}
+
+func argsGiven(p syntax.Parsed, cl syntax.CompositeLit, shape recordShape, args []string) bool {
+	let t = p.Tree
+	let mut given = []bool{}
+	for _ in args {
+		given = given.Append(false)
+	}
+	for j in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(t, cl.Elts, j)
+		let (field, value) = if syntax.KindOf(t, e) == syntax.KKeyValueExpr {
+			let kv = syntax.KeyValueExprOf(t, e)
+			(NodeText(p, kv.Key), kv.Value)
+		} else {
+			if j >= shape.fields.Len() {
+				return false
+			}
+			(shape.fields[j].name, e)
+		}
+		let mut typ = ""
+		let mut found = false
+		for fs in shape.fields {
+			if fs.name == field {
+				typ = fs.typ
+				found = true
+			}
+		}
+		if !found {
+			return false
+		}
+		let mut whole = -1
+		for k, pr in shape.params {
+			if typ == pr {
+				whole = k
+			} else if mentionsName(typ, pr) {
+				return false
+			}
+		}
+		if whole < 0 {
+			continue
+		}
+		if evidentType(p, value) != args[whole] {
+			return false
+		}
+		given[whole] = true
+	}
+	for g in given {
+		if !g {
+			return false
+		}
+	}
+	true
+}
+
+func mentionsName(text string, name string) bool {
+	let mut start = 0
+	for i in 0..text.Len()+1 {
+		let c = if i < text.Len() { text[i] } else { byte(' ') }
+		if c == byte('_') || (c >= byte('a') && c <= byte('z')) || (c >= byte('A') && c <= byte('Z')) || (c >= byte('0') && c <= byte('9')) {
+			continue
+		}
+		if text[start:i] == name {
+			return true
+		}
+		start = i + 1
+	}
+	false
+}
+
+func evidentType(p syntax.Parsed, v dense.ID[syntax.Node]) string {
+	let t = p.Tree
+	let k = syntax.KindOf(t, v)
+	if k == syntax.KBasicLit {
+		let tk = syntax.TokKind(p, syntax.BasicLitOf(t, v).Tok)
+		return if tk == syntax.Int { "int" } else if tk == syntax.Float { "float64" } else if tk == syntax.String { "string" } else { "" }
+	}
+	if k == syntax.KIdent {
+		let name = NodeText(p, v)
+		return if name == "true" || name == "false" { "bool" } else { "" }
+	}
+	if k == syntax.KCompositeLit {
+		match dense.Unpack(syntax.CompositeLitOf(t, v).Type) {
+		case option.Some{n}:
+			return NodeText(p, n)
+		case option.None:
+		}
+	}
+	""
+}
+
+let redundantTypeArgsSource = "type Box[T] { Value T }\ntype Two[A, B] { X A, Y B }\ntype Id { Text string }\ntype Wrap[T] { Items []T }\nfunc a() Box[int] { Box[int]{3} }\nfunc b() Box[string] { Box[string]{Value: \"s\"} }\nfunc c() Box[Id] { Box[Id]{Id{\"x\"}} }\nfunc d() Two[bool, float64] { Two[bool, float64]{X: true, Y: 1.5} }\nfunc e() Box[int64] { Box[int64]{4} }\nfunc g(n int) Box[int] { Box[int]{n} }\nfunc h() Wrap[int] { Wrap[int]{[]int{1}} }\nfunc k() Two[int, int] { Two[int, int]{X: 1, Y: 2} }\nfunc m() Two[int, string] { Two[int, string]{X: 1, Y: g(2).Value} }\n"
+
+test RedundantTypeArgsFixRechecksClean {
+	let (diags, inp, ws) = sourceRuleInput(redundantTypeArgsSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckRedundantTypeArgs(inp, ws, SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L179"
+	}
+	assert lines == []int{5, 6, 7, 8, 12}
+	let fixed = fixedSource(redundantTypeArgsSource, fs)
+	assert strings.Contains(fixed, "{ Box{3} }") && strings.Contains(fixed, "{ Two{X: true, Y: 1.5} }") && strings.Contains(fixed, "Box[int64]{4}") && strings.Contains(fixed, "Wrap[int]{[]int{1}}")
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckRedundantTypeArgs(inp2, ws2, SeverityWarning, &again)
+	assert after == 0 && again.Len() == 0
+}
