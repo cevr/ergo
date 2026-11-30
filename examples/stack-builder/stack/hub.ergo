@@ -298,7 +298,7 @@ func hubWork(h Hub) option.Option[machines.Work[HubSignal, time.Scheduler]] {
 	match h.Screen {
 	case Editing as ed:
 		option.Some{machines.Work{Start: func(send entry func(e HubSignal)) needs time.Scheduler {
-			let _ = actor.ChildIn(send, ed.Editor, machines.Start(Editor{}, ed.Part), 4, toHub)
+			let _ = actor.ChildIn(send, ed.Editor, machines.Start(Editor, ed.Part), 4, toHub)
 		}}}
 	case Browsing:
 		option.None

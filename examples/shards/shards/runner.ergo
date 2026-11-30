@@ -99,7 +99,7 @@ func runWork(s Run) option.Option[machines.Work[RunSignal, Targets | time.Schedu
 	case Running as r:
 		option.Some{machines.Work{Start: func(send entry func(e RunSignal)) needs Targets | time.Scheduler {
 			for i in 0..r.Shares.Len() {
-				actor.Child(send, machines.Start(Writer{}, (i, r.Shares[i])), 1, func(a Answer) RunSignal { Answered{A: a} })
+				actor.Child(send, machines.Start(Writer, (i, r.Shares[i])), 1, func(a Answer) RunSignal { Answered{A: a} })
 			}
 		}}}
 	}

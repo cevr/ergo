@@ -788,12 +788,12 @@ func Head[T, E](l List[T, E]) fails E { return l.Run() }`},
 type S {} implements I[int]
 func M(_ S, x int) {}
 type Box[T comparable, V I[T]] { X T, Y V }
-func F() { _ = Box{1, S} }`},
+func F() { _ = Box{X: 1, Y: S} }`},
 	{"dependent-constraint-explicit", "", `type I[T] { M(T) }
 type S {} implements I[int]
 func M(_ S, x int) {}
 type Box[T comparable, V I[T]] { X T, Y V }
-func F() { _ = Box[int, S]{1, S} }`},
+func F() { _ = Box[int, S]{X: 1, Y: S} }`},
 	// T is bound only by a literal and V's constraint mentions it: the
 	// literal's default binds T (196u rule 6), and S satisfies I[int]; a
 	// string literal binds T to string, which S does not satisfy. T is
@@ -823,7 +823,7 @@ func F() func(int, S) { return Use[int, S] }`},
 type S {}
 func M(_ S, x int) {}
 type Box[T comparable, V I[T]] { X T, Y V }
-func F() { _ = Box{"s", S} }`},
+func F() { _ = Box{X: "s", Y: S} }`},
 	{"dependent-constraint-call-unsatisfied", "S108", `type I[T] { M(T) }
 type S {}
 func M(_ S, x int) {}

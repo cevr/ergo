@@ -58,7 +58,7 @@ let Height = ui.Length(600.0)
 // that the entry binds as the chat's talk.Channel; the script plays the
 // server's acts on it.
 func Run(echo memory.Echo, clock time.Manual) int needs io.Console | io.Stdin | time.Scheduler | time.Clock | talk.Channel {
-	let chat = actor.StartMachine(talk.Chat{}, 16, func(n core.Never) {})
+	let chat = actor.StartMachine(talk.Chat, 16, func(n core.Never) {})
 	let status = play(chat, echo, clock) catch {
 	case actor.Stopped:
 		io.Console.Println("? the chat stopped")

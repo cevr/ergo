@@ -70,14 +70,14 @@ const pureStep = `{
 // first impure call of the step with its position. Mutant: without the
 // rule each refused row is accepted.
 func TestDurableStepIsPure(t *testing.T) {
-	const start = "journal.Start(Counter{}, j, 2, 1, func(o int) {})"
+	const start = "journal.Start(Counter, j, 2, 1, func(o int) {})"
 	const literal = "Machine[State, Signal, int]{Initial: Idle, Step: step, After: func(s State) Option[Timeout[Signal]] { None }, Work: func(s State) Option[func(send func(e Signal))] { None }, Exit: func(s State) Option[func()] { None }}"
 	for _, c := range []struct {
 		name, step, helpers, call, want string
 	}{
 		{name: "pure", step: pureStep, call: start},
-		{name: "input machine", step: pureStep, call: "journal.Start(machines.Start(Counted{}, 3), j, 2, 1, func(o int) {})"},
-		{name: "hooks", step: pureStep, call: "actor.StartDurable(Counter{}, 1, func(o int) {}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })"},
+		{name: "input machine", step: pureStep, call: "journal.Start(machines.Start(Counted, 3), j, 2, 1, func(o int) {})"},
+		{name: "hooks", step: pureStep, call: "actor.StartDurable(Counter, 1, func(o int) {}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })"},
 		{
 			name: "capability", step: "needs Console {\n\tConsole.Println(\"x\")\n\tIgnore\n}", call: start,
 			want: "journal.Start requires its parameter m to be pure: step step calls the capability operation Console.Println at 11:2",
@@ -94,17 +94,17 @@ func TestDurableStepIsPure(t *testing.T) {
 		},
 		{
 			name: "input machine impure", step: "needs Console {\n\tConsole.Println(\"x\")\n\tIgnore\n}",
-			call: "journal.Start(machines.Start(Counted{}, 3), j, 2, 1, func(o int) {})",
+			call: "journal.Start(machines.Start(Counted, 3), j, 2, 1, func(o int) {})",
 			want: "step step calls the capability operation Console.Println at 11:2",
 		},
 		{
 			name: "hooks impure", step: "needs Console {\n\tConsole.Println(\"x\")\n\tIgnore\n}",
-			call: "actor.StartDurable(Counter{}, 1, func(o int) {}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })",
+			call: "actor.StartDurable(Counter, 1, func(o int) {}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })",
 			want: "actor.StartDurable requires its parameter m to be pure: step step calls",
 		},
 		{
 			name: "supervised impure", step: "needs Console {\n\tConsole.Println(\"x\")\n\tIgnore\n}",
-			call: "actor.SuperviseDurable(Counter{}, 1, func(o int) {}, tasks.Restart{Limit: 1}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })",
+			call: "actor.SuperviseDurable(Counter, 1, func(o int) {}, tasks.Restart{Limit: 1}, func() Option[State] fails journal.Failed { None }, func(p State, n State, e Signal) fails journal.Failed { try j.Append(e, 0) catch { case journal.Stale: } })",
 			want: "actor.SuperviseDurable requires its parameter m to be pure: step step calls",
 		},
 		{name: "literal", step: pureStep, call: "journal.Start(" + literal + ", j, 2, 1, func(o int) {})"},
@@ -121,14 +121,14 @@ func TestDurableStepIsPure(t *testing.T) {
 			// Mutant pure-forward-any-param: a parameter not written pure
 			// forwards nothing, so its use is refused in the wrapper.
 			name: "parameter not pure", step: pureStep, helpers: strings.ReplaceAll(opaqueHelper, "RUNNER", "journal.Start"),
-			call: "opaque(Counter{}, j, 2, 1, func(o int) {})",
+			call: "opaque(Counter, j, 2, 1, func(o int) {})",
 			want: "journal.Start requires its parameter m to be pure, so the checker must see its step",
 		},
 		{
 			// A body of two statements is not seen through.
-			name: "value", step: pureStep, helpers: "\nfunc counter() Machine[State, Signal, int] {\n\tlet m = Counter{}\n\tm\n}\n",
+			name: "value", step: pureStep, helpers: "\nfunc counter() Machine[State, Signal, int] {\n\tlet m = Counter\n\tm\n}\n",
 			call: "journal.Start(counter(), j, 2, 1, func(o int) {})",
-			want: "journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X{} whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)",
+			want: "journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -164,10 +164,10 @@ func loudStep[S, E](s S, e E) Decision[S, int] fails Loud needs Console {
 
 func log() needs Console { Console.Println("x") }
 
-func counter() Machine[State, Signal, int] { Counter{} }
+func counter() Machine[State, Signal, int] { Counter }
 
 func hidden() Machine[State, Signal, int] {
-	let m = Counter{}
+	let m = Counter
 	m
 }
 
@@ -202,8 +202,8 @@ var pureRunnerSteps = []string{
 // input machine started, a call seen through, a call not seen through,
 // and literals whose Step names a pure or an impure generic function.
 var pureRunnerMachines = []string{
-	"Counter{}",
-	"machines.Start(Counted{}, 3)",
+	"Counter",
+	"machines.Start(Counted, 3)",
 	"counter()",
 	"hidden()",
 	"Machine[State, Signal, int]{Initial: Idle, Step: keepStep[State, Signal], After: func(s State) Option[Timeout[Signal]] { None }, Work: func(s State) Option[func(send func(e Signal))] { None }, Exit: func(s State) Option[func()] { None }}",

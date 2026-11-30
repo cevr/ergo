@@ -19,7 +19,7 @@ Tag: `default`. It is an original program on the shape of survey E6 (nested chil
 
 ## What it shows
 
-- **Children per entry, nested (MU5).** `Writing`'s work calls `actor.Child(send, machines.Start(Runner{}, plan), 1, outcome)`. The runner's work calls `actor.Child` once per share. `outcome` maps the runner's `Outcome` to a write `Signal`, and the `send` parameter makes the checker hold that map's result to the entry's signal type. The children belong to the entry that started them: when it ends they stop, the last started first, before the next entry opens, and an answer that comes after its entry ended is dropped.
+- **Children per entry, nested (MU5).** `Writing`'s work calls `actor.Child(send, machines.Start(Runner, plan), 1, outcome)`. The runner's work calls `actor.Child` once per share. `outcome` maps the runner's `Outcome` to a write `Signal`, and the `send` parameter makes the checker hold that map's result to the entry's signal type. The children belong to the entry that started them: when it ends they stop, the last started first, before the next entry opens, and an answer that comes after its entry ended is dropped.
 - **Several children of one machine.** One `Writer` per share: the children are kept apart by identity, with no names.
 - **Work with typed failures.** `Writer`'s work fails `Refused`, which is a signal, so it needs no failure map. `RollingBack`'s work erases the writes that were taken.
 - **Timers.** A write gives up after 30 s with no answer (`NoAnswer`). The summary closes after 60 s with no touch; a touch re-enters the summary (`Enter`), so its timer starts again.

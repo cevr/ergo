@@ -30,7 +30,7 @@ test TourWorkIsBounded {
 			assert false
 			return
 		}
-		let clerk = actor.StartMachine(desk.Inspector{}, 16, func(n core.Never) {})
+		let clerk = actor.StartMachine(desk.Inspector, 16, func(n core.Never) {})
 		let mut h = ui.NewTestHost(clerk, screen.Screen, clock, 16) catch {
 		case _:
 			assert false

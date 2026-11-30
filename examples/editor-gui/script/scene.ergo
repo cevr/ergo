@@ -30,7 +30,7 @@ import ui
 // copying and pasting through clip, and plays lines.
 func Scene(text string, name string, store edit.Store, clip ui.Clipboard, lines core.Seq[string], clock time.Manual) fails ui.BadPatch | actor.Stopped needs time.Scheduler | io.Stdout {
 	let notes = sync.NewRef[[]screen.Note]([]screen.Note{})
-	let a = actor.StartMachine(machines.Start(screen.App{}, screen.Opening{Text: text, Name: name}), 8, func(n screen.Note) {
+	let a = actor.StartMachine(machines.Start(screen.App, screen.Opening{Text: text, Name: name}), 8, func(n screen.Note) {
 		notes.Update(func(old []screen.Note) []screen.Note { old.Append(n) })
 	})
 	let mut h = try ui.NewTestHost(a, screen.Viewer(store, clip), clock, 4)

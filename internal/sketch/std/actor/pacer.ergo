@@ -43,7 +43,7 @@ type Pacer machine[Paces, time.Time] { initial: paceAt, step: paceStep, after: p
 // its entry's opening plus Pace.
 func pacedOn(m time.Manual, n int) bool needs time.Clock | time.Scheduler {
 	let beats = 1 + ((n%4)+4)%4
-	let a = StartMachine(machines.Start(Pacer{}, time.Clock.Now()), 1, func(o core.Never) {})
+	let a = StartMachine(machines.Start(Pacer, time.Clock.Now()), 1, func(o core.Never) {})
 	for _ in 0..beats {
 		time.Advance(m, Pace)
 	}
@@ -190,9 +190,9 @@ func exitsRan(signals []int, drain bool, durable bool) []int {
 	let log = exitLog{seen: sync.NewRef[[]int]([]int{})}
 	with context { time.Scheduler: time.NewManual(0), exitSeen: log } {
 		let a = if durable {
-			StartDurable(machines.Start(exitCounter{}, 0), 1, func(o int) {}, func() option.Option[exitCount] { option.None }, func(prev exitCount, next exitCount, sig exitTick) {})
+			StartDurable(machines.Start(exitCounter, 0), 1, func(o int) {}, func() option.Option[exitCount] { option.None }, func(prev exitCount, next exitCount, sig exitTick) {})
 		} else {
-			StartMachine(machines.Start(exitCounter{}, 0), 1, func(o int) {})
+			StartMachine(machines.Start(exitCounter, 0), 1, func(o int) {})
 		}
 		for e in signals {
 			a.Send(exitTick{K: e}) catch {

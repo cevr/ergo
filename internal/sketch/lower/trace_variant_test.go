@@ -51,7 +51,7 @@ func main() {
 	let _ = Go{Y: 2}
 	let _ = Box[int]{W: 3}
 	with context { Scheduler: time.NewManual(0) } {
-		let a = actor.StartMachine(lib.M{}, 0, func(o int) {})
+		let a = actor.StartMachine(lib.M, 0, func(o int) {})
 		a.Stop()
 	}
 }

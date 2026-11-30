@@ -1898,6 +1898,15 @@ func ident(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]) optio
 			let pk = syntax.KindOf(q.Tree, syntax.NodeAt(q.Tree, row))
 			let text = nameAt(k, *t, x)
 			let r = recOf(*s, k, text)
+			if pk == syntax.KTypeDecl && r < 0 && isMachineName(*s, k, text) {
+				// A machine has no fields: its one value is its name alone
+				// (runtime.md, Machines and actors 8).
+				match store.Lookup(*s, text) {
+				case option.Some{Value: decl}:
+					return some(store.TNamed(s, decl))
+				case option.None:
+				}
+			}
 			if (pk == syntax.KTypeDecl || pk == syntax.KVariantSpec) && r >= 0 {
 				if k.Recs[r].Op {
 					t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S104", Message: "the capability \(text) is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)"})

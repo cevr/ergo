@@ -440,7 +440,7 @@ func makeLawMetrics(loadOne float64, memAvail float64, diskPct float64) HostMetr
 }
 
 func runReadinessTrace(policy ReadinessPolicy, trace []ReadinessSample) (ReadinessTracker, []ReadinessChanged) {
-	let outcome = machines.Run(machines.Start(ReadinessMachine{}, policy), trace) catch {
+	let outcome = machines.Run(machines.Start(ReadinessMachine, policy), trace) catch {
 	case machines.Rejected:
 		return (NewReadinessTracker(policy), []ReadinessChanged{})
 	}

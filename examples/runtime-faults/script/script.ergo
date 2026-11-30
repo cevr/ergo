@@ -167,7 +167,7 @@ func playCrash(lines []Line, clock time.Manual) []string fails BadLine needs tim
 
 // playLab plays lines on the lab.
 func playLab(lines []Line, clock time.Manual) []string fails BadLine needs time.Scheduler {
-	let a = actor.StartMachine(lab.Bench{}, 16, func(o core.Never) {})
+	let a = actor.StartMachine(lab.Bench, 16, func(o core.Never) {})
 	let mut h = ui.NewTestHost(a, lab.Screen, clock, 64) catch {
 	case ui.BadPatch:
 		return BadLine{Line: 1, Why: "the first screen's patch is refused"}

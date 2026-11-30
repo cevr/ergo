@@ -86,7 +86,7 @@ type Frame { Head string, Asks []string, Lines []string, Counts ui.StepCounts }
 
 func PlayScreen[R](s Script, clock time.Manual, show func(f Frame) needs R) fails actor.Stopped | ui.BadPatch needs R | time.Clock | time.Scheduler | gallery.Drafts {
 	let gone = queue.New[[]gallery.Action](64)
-	let site = actor.StartMachine(gallery.Gallerist{}, 16, func(cs []gallery.Action) {
+	let site = actor.StartMachine(gallery.Gallerist, 16, func(cs []gallery.Action) {
 		gone.Push(cs) catch {
 		case queue.Closed:
 		}

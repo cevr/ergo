@@ -32,7 +32,7 @@ func New() Board { Board{Items: []Item{}, Next: 0} }
 // a second owner of the actors, which the lent board's release stops.
 func Start(b mut Board) needs time.Scheduler {
 	let f = transfer.FileFor(b.Next)
-	let child = actor.StartMachine(machines.Start(transfer.Sender{}, f.MB), 4, func(n core.Never) {})
+	let child = actor.StartMachine(machines.Start(transfer.Sender, f.MB), 4, func(n core.Never) {})
 	b.Items = b.Items.Append(Item{ID: b.Next, File: f, Child: child})
 	b.Next = b.Next + 1
 }

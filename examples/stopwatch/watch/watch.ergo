@@ -325,7 +325,7 @@ func Replay(trace []machines.Timed[Button], end duration) Watch needs time.Clock
 	for p in trace {
 		signals = signals.Append(machines.Timed[Signal]{At: p.At, Signal: Pressed{Button: p.Signal, At: start.Add(p.At)}})
 	}
-	let o = machines.RunTimed(Stopwatch{}, signals, end) catch {
+	let o = machines.RunTimed(Stopwatch, signals, end) catch {
 	case machines.Rejected:
 		return Initial()
 	}

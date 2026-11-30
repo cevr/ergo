@@ -199,7 +199,7 @@ func Get(_ H) int { 1 }
 		{"literal", "func f() H { H{root: \"/\"} }\n", []string{"literal fixture.H @func f [F]"}},
 		{"elided literal in a slice", "func f() []H { []H{{root: \"/\"}} }\n", []string{"literal []fixture.H @func f [F]", "literal fixture.H @func f [F]"}},
 		{"record update", "func f(h H) H { H{..h, root: \"x\"} }\n", []string{"update fixture.H @func f [F]"}},
-		{"positional literal sets every field", "func f(h H) W { W{h, 1} }\n", []string{"literal fixture.W @func f [F]"}},
+		{"positional literal of one field", "func f() H { H{\"/\"} }\n", []string{"literal fixture.H @func f [F]"}},
 		{"let's zero value", "func f() N {\n\tlet n N\n\tn\n}\n", []string{"zero-let fixture.N @func f [F]"}},
 		{"package let's zero value", "let Z N\n", []string{"zero-let fixture.N @let Z []"}},
 		{"bare record", "func f() U { U }\n", []string{"bare fixture.U @func f [F]"}},
