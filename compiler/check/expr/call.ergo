@@ -219,7 +219,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
 				option.None
 			} else {
-				let i = fnOf(k, t, d.At)
+				let i = plainOfGroup(*s, k, fnOf(k, t, d.At))
 				if i >= 0 { option.Some[Fn]{Value: k.Fns[i]} } else if derivesParse(k, *t, fun) { parseFn(k, d.At) } else { option.None }
 			}
 		case _:
@@ -474,6 +474,43 @@ func blockResult(s mut store.Store, k Pkg, t mut Typer, f Fn, b dense.ID[syntax.
 	}
 	infer.End(&t.frame, frame)
 	out
+}
+
+// plainOfGroup is the function a plain call of k.Fns[i]'s name calls:
+// of functions sharing a name, each but one a member of its first
+// parameter's type of the package, the one whose first parameter is no
+// such type (types.md, Methods 3; decl.go: the package scope holds the
+// plain function), else i.
+func plainOfGroup(s store.Store, k Pkg, i int) int {
+	if i < 0 {
+		return i
+	}
+	let mut j = fnNamed(s, k, types.NameText(k.Parsed[k.Fns[i].File], k.Fns[i].Name))
+	if j < 0 || j == i && k.sameName[j] < 0 {
+		return i
+	}
+	let mut plain = -1
+	for j >= 0 {
+		if !onLocalType(s, k.Fns[j]) {
+			if plain >= 0 {
+				return i
+			}
+			plain = j
+		}
+		j = k.sameName[j]
+	}
+	if plain >= 0 { plain } else { i }
+}
+
+// onLocalType is whether f's first parameter is a type of the package.
+func onLocalType(s store.Store, f Fn) bool {
+	let ops = store.OperandsOf(s, f.Sig)
+	if ops.Len() <= 3 {
+		return false
+	}
+	let b = receiverBase(s, ops[0])
+	let kind = store.KindOfType(s, b)
+	kind == store.KNamed || kind == store.KInstance && int(store.OriginOfType(s, b).Import) == 0
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map
