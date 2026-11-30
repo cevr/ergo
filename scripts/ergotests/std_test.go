@@ -28,8 +28,8 @@ func TestStdLawsRunInPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	out.Reset()
-	if code := runKiller(&out, []string{json}, "law:StreamRoundTrips", ergo); code != 1 {
-		t.Errorf("-killer law:StreamRoundTrips (skipped at check time): exit %d, want 1\n%s", code, out.String())
+	if code := runKiller(&out, []string{json}, "law:Text.SepAfterSet", ergo); code != 1 {
+		t.Errorf("-killer law:Text.SepAfterSet (skipped at check time: tested, not proved): exit %d, want 1\n%s", code, out.String())
 	}
 	if _, err := os.Stat(log); err == nil {
 		t.Error("a std law undecided at check time asked ergo test, which cannot check a std folder")

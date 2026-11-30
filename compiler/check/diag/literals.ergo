@@ -1,0 +1,109 @@
+import compiler/syntax
+import strconv
+
+// Literals is S108 for each basic literal whose text Go would read
+// otherwise or not at all (the Go checker's basicLit,
+// internal/sketch/check/literals.go): an integer or a duration literal
+// with a leading zero (Go reads 08 as octal), a duration past int64
+// nanoseconds, and a string literal with an invalid escape (grammar.md,
+// Literals 1 to 3).
+func Literals(k []syntax.Parsed) []Diag {
+	let mut out = []Diag{}
+	for f, p in k {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let id = syntax.NodeAt(p.Tree, i)
+			if syntax.KindOf(p.Tree, id) != syntax.KBasicLit {
+				continue
+			}
+			let tok = syntax.BasicLitOf(p.Tree, id).Tok
+			let msg = literalFault(syntax.TokKind(p, tok), syntax.TokText(p, tok))
+			if msg != "" {
+				let at = syntax.NodePos(p, id)
+				out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, id) - at, Code: CodeType, Message: msg})
+			}
+		}
+	}
+	out
+}
+
+// literalFault is the S108 message for a literal of token kind tk and
+// text value, or "" for a well-formed one.
+func literalFault(tk uint8, value string) string {
+	if tk == syntax.Int {
+		if legacyOctal(value) {
+			return "the integer literal \(value) has a leading zero; Go would read it as octal, so write 0o\(trimZeros(value)) for octal (grammar.md, Literals 1)"
+		}
+	} else if tk == syntax.Duration {
+		let mut i = 0
+		for i < value.Len() && (value[i] >= '0' && value[i] <= '9' || value[i] == '_') {
+			i = i + 1
+		}
+		if legacyOctal(value[0:i]) {
+			return "the duration literal \(value) has a leading zero"
+		}
+		if !durationFits(value[0:i], value[i:value.Len()]) {
+			return "the duration \(value) overflows int64 nanoseconds (grammar.md, Literals 2)"
+		}
+	} else if tk == syntax.String {
+		if !unquotes(value) {
+			return "invalid escape in the string literal \(value) (grammar.md, Literals 3)"
+		}
+	}
+	""
+}
+
+// unquotes is whether value is a Go string literal strconv reads.
+func unquotes(value string) bool {
+	let _ = strconv.Unquote(value) catch {
+	case _:
+		return false
+	}
+	true
+}
+
+// legacyOctal is whether the decimal digits lit start with a zero and have
+// more than one digit (07, 0_7), which Go reads as octal. A literal with a
+// base prefix (0x, 0o, 0b) is not one.
+func legacyOctal(lit string) bool {
+	if lit.Len() < 2 || lit[0] != '0' {
+		return false
+	}
+	let c = lit[1]
+	!(c == 'x' || c == 'X' || c == 'o' || c == 'O' || c == 'b' || c == 'B')
+}
+
+// trimZeros is lit without its leading zeros and underscores (Go's
+// strings.TrimLeft(lit, "0_")).
+func trimZeros(lit string) string {
+	let mut i = 0
+	for i < lit.Len() && (lit[i] == '0' || lit[i] == '_') {
+		i = i + 1
+	}
+	lit[i:lit.Len()]
+}
+
+// durationFits is whether digits of unit are at most int64 nanoseconds.
+// An unknown unit scales by 0, as Go's table gives.
+func durationFits(digits string, unit string) bool {
+	let scale = if unit == "ns" { uint64(1) } else if unit == "us" { uint64(1000) } else if unit == "ms" { uint64(1000000) } else if unit == "s" { uint64(1000000000) } else if unit == "m" { uint64(60000000000) } else if unit == "h" { uint64(3600000000000) } else { uint64(0) }
+	if scale == 0 {
+		return true
+	}
+	let limit = uint64(9223372036854775807) / scale
+	let mut n = uint64(0)
+	for i in 0..digits.Len() {
+		let c = digits[i]
+		if c == '_' {
+			continue
+		}
+		let d = uint64(c - '0')
+		if n > (limit-d)/10 {
+			return false
+		}
+		n = n*10 + d
+	}
+	true
+}
