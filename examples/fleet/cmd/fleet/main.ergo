@@ -81,10 +81,14 @@ let loadEvery = 1s
 
 // poolNodeConfig is the lease of a pool's runner. Its nodes all write
 // through one store lock (the file store's kernel lock, each write two
-// syncs), and the case lives 15 s and more: at load 38 on 16 cores, 6 of
-// 30 runs at fleetConfig's 1.5 s lapsed a runner's lease behind that lock
-// (FLEET-POOL r3), so a runner keeps the case route's first lease, 6 s,
-// renewed every 2 s.
+// syncs), and the case lives 15 s and more. With the load record already
+// off the renewal's path (pool.Keep), 30 loaded runs (FLEET-POOL r4, load
+// 22 to 33 on 16 cores) failed 5 times at 1.5 s and 2 times at 3 s, each
+// a runner lost (most logged "the lease expired"), and
+// none at 6 s (60 runs, load 30 to 40). So a runner keeps the case
+// route's first lease, 6 s, renewed every 2 s. Its cost: a dead runner's
+// cells wait up to TTL + Skew, 7 s, for another node to claim them
+// (1.8 s at 1.5 s).
 let poolNodeConfig = owner.Config{TTL: 6s, Skew: 1s}
 
 func fail(message string) os.Exit { os.Exit{Code: 1, Message: "fleet: " + message} }
