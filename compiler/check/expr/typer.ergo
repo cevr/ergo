@@ -1671,7 +1671,10 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		}
 		some(store.TBasic(s, bString))
 	case syntax.TryExpr as te:
-		let out = expr(s, k, t, te.X, w)
+		// The try is checked against w where it stands, its operand typed
+		// in w but not checked again (handlers.go try: one report, at the
+		// try).
+		let out = typed(s, k, t, te.X, w)
 		noteTry(s, k, t, te.X)
 		out
 	case syntax.IndexExpr as ie:
