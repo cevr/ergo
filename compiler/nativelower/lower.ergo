@@ -1949,7 +1949,7 @@ func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativep
 // imported package's function in the modes imported (nativeplan
 // LendsOfWith); its third result is imported and p0's own modes.
 func lowerWithObsIn(p0 nativeobj.Package, pool []uint8, imported nativeplan.Lends) (objfmt.Object, debug.Obs, nativeplan.Lends) fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
+	let p = Coalesced(ssaopt.Inlined(try Raised(try Dispatched(p0))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
