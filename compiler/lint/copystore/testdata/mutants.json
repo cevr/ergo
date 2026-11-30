@@ -1,0 +1,49 @@
+{
+  "about": "compiler/lint/copystore: the store of each package's lint.PackageCopies under the key of its files' bytes and the tool.",
+  "mutants": [
+    {
+      "name": "copystore-key-drops-bytes",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Key",
+      "from": "Value: hex.Encode(sha256.Sum(f.Src))",
+      "to": "Value: \"\"",
+      "rule": "A file's bytes are in the key: an edited package is read again.",
+      "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead", "compiler/lint/copystore:WarmReadParsesNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-key-drops-tool",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Key",
+      "from": "cachekey.Field{Name: \"tool\", Value: s.Tool},",
+      "to": "cachekey.Field{Name: \"tool\", Value: \"\"},",
+      "rule": "Another compiler's entry is another key.",
+      "killers": ["compiler/lint/copystore:WarmReadParsesNothing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-hit-drops-kept-trees",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Read",
+      "from": "\t\t\t\t\tif p.Keep[i] {\n",
+      "to": "\t\t\t\t\tif false {\n",
+      "rule": "A stored package still parses each file that keeps its tree (a suppression, a parse failure).",
+      "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "copystore-fresh-reads-entry",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Read",
+      "from": "if key != \"\" && !fresh {",
+      "to": "if key != \"\" {",
+      "rule": "--fresh reads past the store.",
+      "killers": ["compiler/lint/copystore:WarmReadParsesNothing"],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

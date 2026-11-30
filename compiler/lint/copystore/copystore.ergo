@@ -1,0 +1,248 @@
+// Package copystore keeps each package's lint.PackageCopies on disk under
+// the key of its files' bytes, so a run whose rules read only copies
+// (lint.ReadsOnlyCopies: duplicate-func by default) parses, binds and
+// hashes only the packages whose files changed since the last run.
+
+import compiler/build
+import compiler/cachekey
+import compiler/check/bind
+import compiler/lint
+import compiler/syntax
+import filepath
+import fs
+import fstest
+import hex
+import option
+import sha256
+import slices
+import strconv
+import strings
+
+// Store is where entries are kept: Dir the folder that holds them and
+// Tool the identity of the program that computed them (a digest of its
+// executable), so another compiler's entry is another key. Dir "" keeps
+// and reads nothing.
+type Store { Dir string, Tool string }
+
+// Source is one file of a package: its path as lint names it (Rel), as
+// the command line names it (Name), and its bytes.
+type Source { Rel string, Name string, Src string }
+
+// Package is one package as a copies-only run reads it: each file's tree
+// (an empty tree for a file whose tree the run does not keep), its
+// PackageCopies, and how many files were parsed to give them: 0 when the
+// store held the entry and no file keeps its tree.
+type Package { Parsed []syntax.Parsed, Copies lint.PackageCopies, Parses int }
+
+// None is the Store that keeps nothing: every read parses.
+func None() Store { Store{Dir: "", Tool: ""} }
+
+// DirName is the folder of the entries under the build cache's root.
+let DirName = "lint"
+
+// Open is the store of the program whose executable is at exe, under the
+// build cache's root as build.ResolveRoot finds it in environ (ERGO_CACHE,
+// else the user's cache; none under a Go test without ERGO_CACHE). Its
+// tool is the digest of the executable's bytes. No root or no readable
+// executable is None.
+func Open(environ []string, exe string, underGoTest bool) Store needs fs.Files {
+	if exe == "" {
+		return None()
+	}
+	let root = build.ResolveRoot(environ, envValue(environ, "HOME"), envValue(environ, "XDG_CACHE_HOME"), underGoTest) catch {
+	case build.BuildError:
+		return None()
+	}
+	let image = fs.Files.ReadFile(exe) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return None()
+	}
+	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image))}
+}
+
+func envValue(environ []string, name string) string {
+	let set = slices.Filter(environ, func(kv string) bool { strings.HasPrefix(kv, name+"=") })
+	if set.Len() == 0 { "" } else { strings.TrimPrefix(set[0], name+"=") }
+}
+
+// Key is the store's key of a package of files: the store's tool, the
+// text form's version and each file's names and bytes (by their digest),
+// in order, each part framed by its length (cachekey.Fields).
+func Key(s Store, files []Source) string {
+	let mut fields = []cachekey.Field{
+		cachekey.Field{Name: "version", Value: lint.CopiesTextVersion},
+		cachekey.Field{Name: "tool", Value: s.Tool},
+		cachekey.Field{Name: "files", Value: strconv.Itoa(files.Len())},
+	}
+	for f in files {
+		fields = fields.Append(cachekey.Field{Name: "rel", Value: f.Rel})
+		fields = fields.Append(cachekey.Field{Name: "name", Value: f.Name})
+		fields = fields.Append(cachekey.Field{Name: "src", Value: hex.Encode(sha256.Sum(f.Src))})
+	}
+	cachekey.Fields(fields)
+}
+
+// Read is the package of files: from the store's entry under Key when it
+// holds one and fresh is false, else from the files' trees, then kept
+// under Key. A file whose entry says it keeps its tree is parsed either
+// way. An entry that cannot be read or written is no entry: the answer
+// is the trees', and the next run computes it again.
+func Read(s Store, files []Source, fresh bool) Package needs fs.Files | fs.Writes {
+	let key = if s.Dir == "" { "" } else { Key(s, files) }
+	if key != "" && !fresh {
+		match lookup(s, key) {
+		case option.Some{Value: p}:
+			if p.Keep.Len() == files.Len() {
+				let mut parses = 0
+				let mut parsed = []syntax.Parsed{}
+				let empty = syntax.Parse("")
+				for i, f in files {
+					if p.Keep[i] {
+						parsed = parsed.Append(syntax.Parse(f.Src))
+						parses = parses + 1
+					} else {
+						parsed = parsed.Append(empty)
+					}
+				}
+				return Package{Parsed: parsed, Copies: p, Parses: parses}
+			}
+		case option.None:
+		}
+	}
+	let mut inputs = []lint.FileInput{}
+	let mut binds = []bind.File{}
+	for f in files {
+		let parsed = syntax.Parse(f.Src)
+		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: parsed})
+		binds = binds.Append(bind.File{Name: f.Name, Parsed: parsed})
+	}
+	let unit = lint.UnitInput{
+		Module:     "",
+		Path:       "",
+		Dir:        "",
+		Name:       "",
+		Dependency: false,
+		HasEntry:   false,
+		Files:      inputs,
+		BindFiles:  binds,
+		Typed:      option.None,
+	}
+	let p = lint.PackageCopiesOf(unit)
+	if key != "" {
+		keep(s, key, lint.EncodePackageCopies(p))
+	}
+	let empty = syntax.Parse("")
+	Package{
+		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
+		Copies: p,
+		Parses: files.Len(),
+	}
+}
+
+func entryPath(s Store, key string) string { filepath.Join([]string{s.Dir, key[0:2], key}) }
+
+func lookup(s Store, key string) option.Option[lint.PackageCopies] needs fs.Files {
+	let text = fs.Files.ReadFile(entryPath(s, key)) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return option.None
+	}
+	lint.DecodePackageCopies(text)
+}
+
+func keep(s Store, key string, text string) needs fs.Files | fs.Writes {
+	let path = entryPath(s, key)
+	fs.Writes.MkdirAll(filepath.Dir(path)) catch {
+	case fs.Denied, fs.Failed:
+		return
+	}
+	let tmp = path + ".tmp." + hex.Encode(sha256.Sum(text))[0:16]
+	fs.Writes.WriteFile(tmp, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	fs.Writes.Rename(tmp, path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+		fs.Writes.Remove(tmp) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+}
+
+let seedSources = []string{
+	"import strings\n\nfunc twice(s string) string {\n\tlet t = strings.TrimSpace(s)\n\tlet u = t + t\n\tu\n}\n",
+	"import strings\n\n// ergo-lint-disable-next-line duplicate-func -- kept apart\nfunc again(v string) string {\n\tlet w = strings.TrimSpace(v)\n\tlet z = w + w\n\tz\n}\n",
+	"type Item { N int }\n\nfunc total(xs []Item) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s + x.N\n\t}\n\ts\n}\n",
+	"func step(n int) int { n + 1 }\n\nfunc run(n int) int {\n\tlet a = step(n)\n\tlet b = step(a)\n\ta + b\n}\n",
+	"func broken( {\n",
+}
+
+func storeEdit(files []Source, op int, j int, k int, round int) []Source {
+	let mut out = files
+	let a = j % out.Len()
+	let b = k % out.Len()
+	match op % 4 {
+	case 0:
+		out[a] = Source{..out[a], Src: out[a].Src + "\nfunc added\(round)(n int) int {\n\tlet m = n * \(round)\n\tlet o = m + 1\n\to\n}\n"}
+	case 1:
+		out[a] = Source{..out[a], Rel: "moved\(round).ergo", Name: "ws/moved\(round).ergo"}
+	case 2:
+		if out.Len() > 1 {
+			out = slices.Concat(out[0:a], out[a+1:out.Len()])
+		}
+	case _:
+		let sa = out[a].Src
+		out[a] = Source{..out[a], Src: out[b].Src}
+		out[b] = Source{..out[b], Src: sa}
+	}
+	out
+}
+
+// StoredReadIsTheFreshRead: over a seeded sequence of edits to a package
+// (a file's bytes changed, a file moved, a file deleted, two files'
+// bytes swapped), a read through a store that kept every earlier answer
+// gives the read with no store, trees and copies alike; and a second
+// read with nothing changed parses only the files that keep their tree.
+law StoredReadIsTheFreshRead(ops []int, picks []int) {
+	let mem = fstest.NewMemory()
+	let s = Store{Dir: "/cache/lint", Tool: "t"}
+	let mut files = []Source{}
+	for i, src in seedSources {
+		files = files.Append(Source{Rel: "f\(i).ergo", Name: "ws/f\(i).ergo", Src: src})
+	}
+	with context { fs.Files: mem, fs.Writes: mem } {
+		for round in 0..ops.Len()+1 {
+			if round > 0 {
+				let p = if picks.Len() > 0 { picks[round%picks.Len()] } else { round }
+				files = storeEdit(files, (ops[round-1]%4+4)%4, (p%7+7)%7, (p/7%7+7)%7, round)
+			}
+			let stored = Read(s, files, false)
+			let fresh = Read(None(), files, false)
+			if stored.Copies != fresh.Copies || stored.Parsed != fresh.Parsed {
+				return false
+			}
+			let again = Read(s, files, false)
+			if again.Parses != slices.Filter(fresh.Copies.Keep, func(k bool) bool { k }).Len() || again.Copies != fresh.Copies {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// A warm read of an unchanged package parses none of its files (none
+// keeps its tree); after one file's bytes change, the next read parses
+// the package again; --fresh reads past the entry.
+test WarmReadParsesNothing {
+	let mem = fstest.NewMemory()
+	let s = Store{Dir: "/cache/lint", Tool: "t"}
+	let files = slices.Transform([]int{0, 2, 3}, func(i int) Source { Source{Rel: "f\(i).ergo", Name: "ws/f\(i).ergo", Src: seedSources[i]} })
+	with context { fs.Files: mem, fs.Writes: mem } {
+		assert Read(s, files, false).Parses == 3
+		assert Read(s, files, false).Parses == 0
+		assert Read(s, files, true).Parses == 3
+		let edited = storeEdit(files, 0, 1, 0, 1)
+		assert Read(s, edited, false).Parses == 3
+		assert Read(s, edited, false).Parses == 0
+		assert Read(Store{..s, Tool: "u"}, edited, false).Parses == 3
+	}
+}

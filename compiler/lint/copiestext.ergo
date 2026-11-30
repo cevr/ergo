@@ -1,0 +1,277 @@
+import compiler/check/bind
+import compiler/semhash
+import compiler/syntax
+import dense
+import option
+import slices
+import strconv
+import strings
+
+// CopiesTextVersion names the form EncodePackageCopies writes: a change
+// of the form or of what PackageCopiesOf computes is a new version, and a
+// text of another version decodes to none.
+let CopiesTextVersion = "ergo-lint-copies/1"
+
+// PackageCopies is what a run whose rules read only copies (ReadsOnlyCopies)
+// takes from a package's trees: the paths it imports, which of its files
+// keep their tree (KeepsTree, in file order) and its Copies. A store keeps
+// it in place of the trees, keyed by the files' bytes.
+type PackageCopies { Imports []string, Keep []bool, Copies Copies }
+
+// PackageCopiesOf is u's PackageCopies, read from its trees.
+func PackageCopiesOf(u UnitInput) PackageCopies {
+	let files = if u.BindFiles.Len() == u.Files.Len() {
+		u.BindFiles
+	} else {
+		slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
+	}
+	PackageCopies{Imports: bind.Imports(files), Keep: slices.Transform(u.Files, KeepsTree), Copies: CopiesOf(u)}
+}
+
+// EncodePackageCopies is p as text DecodePackageCopies reads back: every
+// field written "<len>:<bytes>", so no field's bytes run into the next,
+// and the text closes with an end field, so a cut text is none.
+func EncodePackageCopies(p PackageCopies) string {
+	let c = p.Copies
+	let mut b = []string{}
+	putField(&b, CopiesTextVersion)
+	putInt(&b, p.Imports.Len())
+	for imp in p.Imports {
+		putField(&b, imp)
+	}
+	putInt(&b, p.Keep.Len())
+	for k in p.Keep {
+		putField(&b, if k { "1" } else { "0" })
+	}
+	putInt(&b, c.list.Len())
+	for x in c.list {
+		putInt(&b, x.pkg)
+		putInt(&b, x.at)
+		match x.own {
+		case option.Some{Value: o}:
+			let (kind, name) = o
+			putField(&b, "1")
+			putField(&b, kind)
+			putField(&b, name)
+		case option.None:
+			putField(&b, "0")
+		}
+		let d = x.d
+		putInt(&b, d.File)
+		putInt(&b, dense.Index(d.Row))
+		putField(&b, d.Kind)
+		putField(&b, d.Name)
+		putInt(&b, d.Line)
+		putInt(&b, d.Lines)
+		putField(&b, d.Exact)
+		putField(&b, d.Shape)
+		putField(&b, d.Open)
+		putInt(&b, d.Imports.Len())
+		for imp in d.Imports {
+			putField(&b, imp)
+		}
+		putInt(&b, d.Spots.Len())
+		for s in d.Spots {
+			putField(&b, spotKindText(s.Kind))
+			putInt(&b, s.At)
+			putField(&b, s.Text)
+			putField(&b, s.Key)
+		}
+	}
+	putField(&b, "end")
+	strings.Join(b, "")
+}
+
+// DecodePackageCopies is the PackageCopies EncodePackageCopies wrote as
+// text, or none when text is not such a text whole: another version, a
+// cut or a changed byte that breaks a field.
+func DecodePackageCopies(text string) option.Option[PackageCopies] {
+	let mut r = copiesReader{text: text, at: 0}
+	let p = readPackageCopies(&r) catch {
+	case badCopiesText:
+		return option.None
+	}
+	if r.at != text.Len() {
+		return option.None
+	}
+	option.Some[PackageCopies]{Value: p}
+}
+
+type badCopiesText {}
+
+type copiesReader { text string, at int }
+
+func putField(b mut []string, s string) {
+	*b = (*b).Append("\(s.Len()):")
+	*b = (*b).Append(s)
+}
+
+func putInt(b mut []string, n int) { putField(b, strconv.Itoa(n)) }
+
+func spotKindText(k semhash.SpotKind) string {
+	match k {
+	case semhash.Literal:
+		"l"
+	case semhash.Sibling:
+		"s"
+	case semhash.Imported:
+		"i"
+	}
+}
+
+func readField(r mut copiesReader) string fails badCopiesText {
+	let rest = r.text[r.at:r.text.Len()]
+	let colon = strings.Index(rest, ":")
+	if colon <= 0 {
+		return badCopiesText
+	}
+	let n = strconv.Atoi(rest[0:colon]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return badCopiesText
+	}
+	let start = r.at + colon + 1
+	if n < 0 || n > r.text.Len()-start {
+		return badCopiesText
+	}
+	r.at = start + n
+	r.text[start:start+n]
+}
+
+func readInt(r mut copiesReader) int fails badCopiesText {
+	let s = try readField(r)
+	strconv.Atoi(s) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return badCopiesText
+	}
+}
+
+func readCount(r mut copiesReader) int fails badCopiesText {
+	let n = try readInt(r)
+	if n < 0 || n > r.text.Len() {
+		return badCopiesText
+	}
+	n
+}
+
+func readSpotKind(r mut copiesReader) semhash.SpotKind fails badCopiesText {
+	match try readField(r) {
+	case "l":
+		semhash.Literal
+	case "s":
+		semhash.Sibling
+	case "i":
+		semhash.Imported
+	case _:
+		badCopiesText
+	}
+}
+
+func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
+	if try readField(r) != CopiesTextVersion {
+		return badCopiesText
+	}
+	let nImports = try readCount(r)
+	let mut pkgImports = []string{}
+	for _ in 0..nImports {
+		pkgImports = pkgImports.Append(try readField(r))
+	}
+	let nKeep = try readCount(r)
+	let mut keep = []bool{}
+	for _ in 0..nKeep {
+		keep = keep.Append(match try readField(r) {
+		case "1":
+			true
+		case "0":
+			false
+		case _:
+			return badCopiesText
+		})
+	}
+	let n = try readCount(r)
+	let mut raws = []rawCopy{}
+	let mut maxRow = -1
+	for _ in 0..n {
+		let pkg = try readInt(r)
+		let at = try readInt(r)
+		let own = match try readField(r) {
+		case "1":
+			let kind = try readField(r)
+			let name = try readField(r)
+			option.Some[(string, string)]{Value: (kind, name)}
+		case "0":
+			option.None
+		case _:
+			return badCopiesText
+		}
+		let file = try readInt(r)
+		let row = try readCount(r)
+		let kind = try readField(r)
+		let name = try readField(r)
+		let line = try readInt(r)
+		let lines = try readInt(r)
+		let exact = try readField(r)
+		let shape = try readField(r)
+		let open = try readField(r)
+		let ni = try readCount(r)
+		let mut imports = []string{}
+		for _ in 0..ni {
+			imports = imports.Append(try readField(r))
+		}
+		let ns = try readCount(r)
+		let mut spots = []semhash.Spot{}
+		for _ in 0..ns {
+			let sk = try readSpotKind(r)
+			let sat = try readInt(r)
+			let stext = try readField(r)
+			let skey = try readField(r)
+			spots = spots.Append(semhash.Spot{Kind: sk, At: sat, Text: stext, Key: skey})
+		}
+		if row > maxRow {
+			maxRow = row
+		}
+		raws = raws.Append(rawCopy{pkg: pkg, at: at, own: own, row: row, file: file, kind: kind, name: name, line: line, lines: lines, exact: exact, shape: shape, open: open, imports: imports, spots: spots})
+	}
+	if try readField(r) != "end" {
+		return badCopiesText
+	}
+	let mut count = dense.NewCount[syntax.Node]()
+	for _ in 0..maxRow+1 {
+		let _ = dense.Next(&count)
+	}
+	let list = slices.Transform(raws, func(x rawCopy) copyOf {
+		let d = semhash.Decl{File: x.file, Row: dense.IDAt(count, x.row), Kind: x.kind, Name: x.name, Line: x.line, Lines: x.lines, Exact: x.exact, Shape: x.shape, Open: x.open, Imports: x.imports, Spots: x.spots}
+		copyOf{pkg: x.pkg, d: d, own: x.own, at: x.at}
+	})
+	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}}
+}
+
+// rawCopy is a copyOf as its text holds it, its row a position the
+// decoder turns into a row id once it knows the highest.
+type rawCopy {
+	pkg     int,
+	at      int,
+	own     option.Option[(string, string)],
+	row     int,
+	file    int,
+	kind    string,
+	name    string,
+	line    int,
+	lines   int,
+	exact   string,
+	shape   string,
+	open    string,
+	imports []string,
+	spots   []semhash.Spot,
+}
+
+// CopiesTextRoundTrips: the text of a package's PackageCopies decodes to
+// them, and every cut of it decodes to none, so a store that kept the
+// text gives back what PackageCopiesOf gave or nothing.
+law CopiesTextRoundTrips(pick int, cut int) {
+	let (inp, ws) = workspaceOf(dupPkgs, []string{"strings"})
+	let p = ws.Packages[((pick % ws.Packages.Len()) + ws.Packages.Len()) % ws.Packages.Len()]
+	let c = PackageCopiesOf(inp.Units[p.Unit])
+	let text = EncodePackageCopies(c)
+	let k = ((cut % text.Len()) + text.Len()) % text.Len()
+	DecodePackageCopies(text) == option.Some[PackageCopies]{Value: c} && DecodePackageCopies(text[0:k]) == option.None
+}
