@@ -21331,7 +21331,7 @@ func ergo__EqualMap_4(a, b map[uint32]dense__ID[compiler_scheck_sstore__TKey]) b
 	return true
 }
 
-func ergo__EqualSlice_49(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
+func ergo__EqualSlice_52(a, b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -21349,7 +21349,7 @@ func ergo__EqualMap_3(a, b map[uint32][]dense__ID[compiler_scheck_sstore__TKey])
 	}
 	for k, v := range a {
 		w, ok := b[k]
-		if !ok || !ergo__EqualSlice_49(v, w) {
+		if !ok || !ergo__EqualSlice_52(v, w) {
 			return false
 		}
 	}
@@ -21360,12 +21360,12 @@ func ergo__EqualpkgFlatIndex(a, b compiler_slower__pkgFlatIndex) bool {
 	return (a.valid == b.valid) && ergo__EqualMap_2(a.declCounts, b.declCounts) && ergo__EqualMap_1(a.pkgDecls, b.pkgDecls) && ergo__EqualMap_2(a.ordinaryRecs, b.ordinaryRecs) && ergo__EqualMap_2(a.unionRecs, b.unionRecs) && ergo__EqualMap_4(a.namedKeys, b.namedKeys) && ergo__EqualMap_3(a.unionVars, b.unionVars)
 }
 
-func ergo__EqualSome_9(a, b option__Some[compiler_slower__pkgFlatIndex]) bool {
+func ergo__EqualSome_10(a, b option__Some[compiler_slower__pkgFlatIndex]) bool {
 	return ergo__EqualpkgFlatIndex(a.Value, b.Value)
 }
 
-func ergo__EqualOption_9(a, b option__Option[compiler_slower__pkgFlatIndex]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_9(a.as0(), b.as0()))
+func ergo__EqualOption_10(a, b option__Option[compiler_slower__pkgFlatIndex]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_10(a.as0(), b.as0()))
 }
 
 func slices__WithCapacityMono_i452535162(n int) []compiler_slower__callRange {
@@ -22316,7 +22316,7 @@ func dense__SideSideOfMono_i3570656575(s dense__Side[compiler_scheck_sstore__TKe
 
 //line obs.go:4973
 
-func ergo__EqualSlice_55(a, b []int) bool {
+func ergo__EqualSlice_58(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22837,7 +22837,7 @@ func dense__ColOfMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, in
 
 //line obs.go:5197
 
-func ergo__CloneTuple_123(v struct {
+func ergo__CloneTuple_124(v struct {
 	F0 int
 	F1 []dense__ID[compiler_scheck_sstore__TKey]
 }) struct {
@@ -22894,15 +22894,15 @@ func ergo__EqualimportedRecordType(a, b compiler_slower__importedRecordType) boo
 	return (a.typ == b.typ) && ergo__EqualSlice_13(a.fields, b.fields)
 }
 
-func ergo__EqualSome_7(a, b option__Some[compiler_slower__importedRecordType]) bool {
+func ergo__EqualSome_8(a, b option__Some[compiler_slower__importedRecordType]) bool {
 	return ergo__EqualimportedRecordType(a.Value, b.Value)
 }
 
-func ergo__EqualOption_7(a, b option__Option[compiler_slower__importedRecordType]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_7(a.as0(), b.as0()))
+func ergo__EqualOption_8(a, b option__Option[compiler_slower__importedRecordType]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_8(a.as0(), b.as0()))
 }
 
-func ergo__EqualSlice_56(a, b []string) bool {
+func ergo__EqualSlice_59(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22914,7 +22914,7 @@ func ergo__EqualSlice_56(a, b []string) bool {
 	return true
 }
 
-func ergo__EqualSlice_57(a, b []uint32) bool {
+func ergo__EqualSlice_60(a, b []uint32) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22927,10 +22927,10 @@ func ergo__EqualSlice_57(a, b []uint32) bool {
 }
 
 func ergo__EqualStrings(a, b dense__Strings) bool {
-	return (a.text == b.text) && ergo__EqualSlice_56(a.tail, b.tail) && (a.pending == b.pending) && ergo__EqualSlice_57(a.spans, b.spans) && ergo__EqualSlice_57(a.slots, b.slots) && (a.used == b.used)
+	return (a.text == b.text) && ergo__EqualSlice_59(a.tail, b.tail) && (a.pending == b.pending) && ergo__EqualSlice_60(a.spans, b.spans) && ergo__EqualSlice_60(a.slots, b.slots) && (a.used == b.used)
 }
 
-func ergo__EqualSlice_51(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
+func ergo__EqualSlice_54(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -22943,7 +22943,7 @@ func ergo__EqualSlice_51(a, b []dense__Opt[compiler_scheck_sstore__Decl]) bool {
 }
 
 func ergo__EqualCol_11(a, b dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]]) bool {
-	return ergo__EqualSlice_51(a.xs, b.xs)
+	return ergo__EqualSlice_54(a.xs, b.xs)
 }
 
 func ergo__EqualSlice_24(a, b []compiler_scheck_sstore__Decl) bool {
@@ -23172,7 +23172,7 @@ func ergo__EqualSide_8(a, b dense__Side[compiler_scheck_sstore__TKey, compiler_s
 }
 
 func ergo__EqualClaimLayout(a, b compiler_scheck_sstore__ClaimLayout) bool {
-	return (a.Op == b.Op) && ergo__EqualSlice_55(a.Positions, b.Positions)
+	return (a.Op == b.Op) && ergo__EqualSlice_58(a.Positions, b.Positions)
 }
 
 func ergo__EqualSlice_20(a, b []compiler_scheck_sstore__ClaimLayout) bool {
@@ -23208,7 +23208,7 @@ func ergo__EqualSide_7(a, b dense__Side[compiler_scheck_sstore__TKey, bool]) boo
 }
 
 func ergo__EqualCol_6(a, b dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]]) bool {
-	return ergo__EqualSlice_49(a.xs, b.xs)
+	return ergo__EqualSlice_52(a.xs, b.xs)
 }
 
 func ergo__EqualSlice_1(a, b [][]bool) bool {
@@ -23232,7 +23232,7 @@ func ergo__EqualSlice_8(a, b [][]int) bool {
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_55(a[i], b[i]) {
+		if !ergo__EqualSlice_58(a[i], b[i]) {
 			return false
 		}
 	}
@@ -23315,7 +23315,7 @@ func ergo__EqualCol_5(a, b dense__Col[compiler_scheck_sstore__FunctionClaim, boo
 	return ergo__EqualSlice_9(a.xs, b.xs)
 }
 
-func ergo__EqualSlice_48(a, b []dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
+func ergo__EqualSlice_51(a, b []dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23332,7 +23332,7 @@ func ergo__EqualSlice_6(a, b [][]dense__ID[compiler_scheck_sstore__FunctionClaim
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_48(a[i], b[i]) {
+		if !ergo__EqualSlice_51(a[i], b[i]) {
 			return false
 		}
 	}
@@ -23340,7 +23340,7 @@ func ergo__EqualSlice_6(a, b [][]dense__ID[compiler_scheck_sstore__FunctionClaim
 }
 
 func ergo__EqualSide_6(a, b dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]) bool {
-	return ergo__EqualSlice_6(a.xs, b.xs) && ergo__EqualSlice_48(a.zero, b.zero)
+	return ergo__EqualSlice_6(a.xs, b.xs) && ergo__EqualSlice_51(a.zero, b.zero)
 }
 
 func ergo__EqualFunctionClaims(a, b compiler_scheck_sstore__FunctionClaims) bool {
@@ -23348,14 +23348,14 @@ func ergo__EqualFunctionClaims(a, b compiler_scheck_sstore__FunctionClaims) bool
 }
 
 func ergo__EqualPool(a, b compiler_scheck_sstore__Pool) bool {
-	return ergo__EqualInterner(a.keys, b.keys) && ergo__EqualCol_9(a.open, b.open) && ergo__EqualSide_8(a.origin, b.origin) && ergo__EqualSlice_49(a.extra, b.extra) && ergo__EqualStrings(a.lists, b.lists) && ergo__EqualSlice_57(a.starts, b.starts) && ergo__EqualSide_5(a.layouts, b.layouts) && ergo__EqualSide_7(a.sigDefects, b.sigDefects) && ergo__EqualFunctionClaims(a.functionClaims, b.functionClaims) && (a.meter == b.meter) && (a.unset == b.unset)
+	return ergo__EqualInterner(a.keys, b.keys) && ergo__EqualCol_9(a.open, b.open) && ergo__EqualSide_8(a.origin, b.origin) && ergo__EqualSlice_52(a.extra, b.extra) && ergo__EqualStrings(a.lists, b.lists) && ergo__EqualSlice_60(a.starts, b.starts) && ergo__EqualSide_5(a.layouts, b.layouts) && ergo__EqualSide_7(a.sigDefects, b.sigDefects) && ergo__EqualFunctionClaims(a.functionClaims, b.functionClaims) && (a.meter == b.meter) && (a.unset == b.unset)
 }
 
 func ergo__EqualStore(a, b compiler_scheck_sstore__Store) bool {
-	return (a.path == b.path) && ergo__EqualSlice_56(a.imports, b.imports) && ergo__EqualStrings(a.names, b.names) && ergo__EqualCol_11(a.scope, b.scope) && ergo__EqualTable_2(a.decls, b.decls) && ergo__EqualCol(a.prints, b.prints) && ergo__EqualObjects(a.objects, b.objects) && ergo__EqualPool(a.pool, b.pool)
+	return (a.path == b.path) && ergo__EqualSlice_59(a.imports, b.imports) && ergo__EqualStrings(a.names, b.names) && ergo__EqualCol_11(a.scope, b.scope) && ergo__EqualTable_2(a.decls, b.decls) && ergo__EqualCol(a.prints, b.prints) && ergo__EqualObjects(a.objects, b.objects) && ergo__EqualPool(a.pool, b.pool)
 }
 
-func ergo__EqualSlice_59(a, b []uint8) bool {
+func ergo__EqualSlice_62(a, b []uint8) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23368,11 +23368,11 @@ func ergo__EqualSlice_59(a, b []uint8) bool {
 }
 
 func ergo__EqualTree(a, b compiler_ssyntax__Tree) bool {
-	return (a.ids == b.ids) && (a.n == b.n) && ergo__EqualSlice_59(a.kind, b.kind) && ergo__EqualSlice_57(a.tok, b.tok) && ergo__EqualSlice_57(a.a, b.a) && ergo__EqualSlice_57(a.b, b.b) && ergo__EqualSlice_57(a.extra, b.extra) && (a.ne == b.ne) && ergo__EqualSlice_57(a.stack, b.stack) && (a.top == b.top)
+	return (a.ids == b.ids) && (a.n == b.n) && ergo__EqualSlice_62(a.kind, b.kind) && ergo__EqualSlice_60(a.tok, b.tok) && ergo__EqualSlice_60(a.a, b.a) && ergo__EqualSlice_60(a.b, b.b) && ergo__EqualSlice_60(a.extra, b.extra) && (a.ne == b.ne) && ergo__EqualSlice_60(a.stack, b.stack) && (a.top == b.top)
 }
 
 func ergo__EqualCol_10(a, b dense__Col[compiler_ssyntax__Cmt, uint32]) bool {
-	return ergo__EqualSlice_57(a.xs, b.xs)
+	return ergo__EqualSlice_60(a.xs, b.xs)
 }
 
 func ergo__EqualComments(a, b compiler_ssyntax__Comments) bool {
@@ -23380,7 +23380,7 @@ func ergo__EqualComments(a, b compiler_ssyntax__Comments) bool {
 }
 
 func ergo__EqualParsed(a, b compiler_ssyntax__Parsed) bool {
-	return ergo__EqualTree(a.Tree, b.Tree) && (a.Failed == b.Failed) && (a.Code == b.Code) && (a.Message == b.Message) && (a.Offset == b.Offset) && (a.Length == b.Length) && (a.Line == b.Line) && (a.Column == b.Column) && (a.src == b.src) && ergo__EqualSlice_59(a.kinds, b.kinds) && ergo__EqualSlice_57(a.starts, b.starts) && ergo__EqualSlice_57(a.ends, b.ends) && ergo__EqualComments(a.cmts, b.cmts) && ergo__EqualSlice_57(a.gFirst, b.gFirst) && ergo__EqualSlice_57(a.gLast, b.gLast) && (a.cmt0 == b.cmt0) && (a.HasFix == b.HasFix) && (a.FixOffset == b.FixOffset) && (a.FixLength == b.FixLength) && (a.FixText == b.FixText)
+	return ergo__EqualTree(a.Tree, b.Tree) && (a.Failed == b.Failed) && (a.Code == b.Code) && (a.Message == b.Message) && (a.Offset == b.Offset) && (a.Length == b.Length) && (a.Line == b.Line) && (a.Column == b.Column) && (a.src == b.src) && ergo__EqualSlice_62(a.kinds, b.kinds) && ergo__EqualSlice_60(a.starts, b.starts) && ergo__EqualSlice_60(a.ends, b.ends) && ergo__EqualComments(a.cmts, b.cmts) && ergo__EqualSlice_60(a.gFirst, b.gFirst) && ergo__EqualSlice_60(a.gLast, b.gLast) && (a.cmt0 == b.cmt0) && (a.HasFix == b.HasFix) && (a.FixOffset == b.FixOffset) && (a.FixLength == b.FixLength) && (a.FixText == b.FixText)
 }
 
 func ergo__EqualFile(a, b compiler_scheck_sbind__File) bool {
@@ -23399,7 +23399,7 @@ func ergo__EqualSlice_10(a, b []compiler_scheck_sbind__File) bool {
 	return true
 }
 
-func ergo__EqualSlice_47(a, b []compiler_ssyntax__Parsed) bool {
+func ergo__EqualSlice_50(a, b []compiler_ssyntax__Parsed) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23412,14 +23412,14 @@ func ergo__EqualSlice_47(a, b []compiler_ssyntax__Parsed) bool {
 }
 
 func ergo__EqualSide_3(a, b dense__Side[compiler_scheck_sstore__PNode, uint32]) bool {
-	return ergo__EqualSlice_57(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_60(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSide_4(a, b dense__Side[compiler_scheck_sstore__PNode, uint8]) bool {
-	return ergo__EqualSlice_59(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_62(a.xs, b.xs) && (a.zero == b.zero)
 }
 
-func ergo__EqualSlice_54(a, b []dense__Opt[dense__Str]) bool {
+func ergo__EqualSlice_57(a, b []dense__Opt[dense__Str]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23432,7 +23432,7 @@ func ergo__EqualSlice_54(a, b []dense__Opt[dense__Str]) bool {
 }
 
 func ergo__EqualSide_2(a, b dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]]) bool {
-	return ergo__EqualSlice_54(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_57(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSide_1(a, b dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef]) bool {
@@ -23443,7 +23443,7 @@ func ergo__EqualUses(a, b compiler_scheck_sbind__Uses) bool {
 	return ergo__EqualSide_3(a.at, b.at) && ergo__EqualSide_4(a.defs, b.defs) && ergo__EqualSide_2(a.names, b.names) && ergo__EqualSide_1(a.ext, b.ext)
 }
 
-func ergo__EqualSlice_52(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool {
+func ergo__EqualSlice_55(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23456,23 +23456,23 @@ func ergo__EqualSlice_52(a, b []dense__Opt[compiler_scheck_sstore__PNode]) bool 
 }
 
 func ergo__EqualCol_7(a, b dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]]) bool {
-	return ergo__EqualSlice_52(a.xs, b.xs)
+	return ergo__EqualSlice_55(a.xs, b.xs)
 }
 
 func ergo__EqualParents(a, b compiler_scheck_sbind__Parents) bool {
-	return ergo__EqualSlice_57(a.base, b.base) && (a.ids == b.ids) && ergo__EqualCol_7(a.up, b.up) && ergo__EqualSlice_57(a.first, b.first) && ergo__EqualSlice_57(a.kids, b.kids) && (a.written == b.written)
+	return ergo__EqualSlice_60(a.base, b.base) && (a.ids == b.ids) && ergo__EqualCol_7(a.up, b.up) && ergo__EqualSlice_60(a.first, b.first) && ergo__EqualSlice_60(a.kids, b.kids) && (a.written == b.written)
 }
 
 func ergo__EqualSide(a, b dense__Side[compiler_scheck_sstore__Decl, int]) bool {
-	return ergo__EqualSlice_55(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_58(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualKinds(a, b compiler_scheck_stypes__Kinds) bool {
-	return ergo__EqualSlice_56(a.Names, b.Names) && ergo__EqualSlice_8(a.Of, b.Of) && ergo__EqualSlice_8(a.Raw, b.Raw) && (a.Steps == b.Steps) && ergo__EqualSide(a.at, b.at)
+	return ergo__EqualSlice_59(a.Names, b.Names) && ergo__EqualSlice_8(a.Of, b.Of) && ergo__EqualSlice_8(a.Raw, b.Raw) && (a.Steps == b.Steps) && ergo__EqualSide(a.at, b.at)
 }
 
 func ergo__EqualExt(a, b compiler_scheck_stypes__Ext) bool {
-	return (a.Head == b.Head) && ergo__EqualSlice_55(a.Kinds, b.Kinds)
+	return (a.Head == b.Head) && ergo__EqualSlice_58(a.Kinds, b.Kinds)
 }
 
 func ergo__EqualSlice_37(a, b []compiler_scheck_stypes__Ext) bool {
@@ -23488,7 +23488,7 @@ func ergo__EqualSlice_37(a, b []compiler_scheck_stypes__Ext) bool {
 }
 
 func ergo__EqualForeign(a, b compiler_scheck_stypes__Foreign) bool {
-	return (a.Qual == b.Qual) && (a.Name == b.Name) && (a.Arity == b.Arity) && (a.Path == b.Path) && (a.Print == b.Print) && (a.Key == b.Key) && ergo__EqualSlice_55(a.Variants, b.Variants)
+	return (a.Qual == b.Qual) && (a.Name == b.Name) && (a.Arity == b.Arity) && (a.Path == b.Path) && (a.Print == b.Print) && (a.Key == b.Key) && ergo__EqualSlice_58(a.Variants, b.Variants)
 }
 
 func ergo__EqualSlice_38(a, b []compiler_scheck_stypes__Foreign) bool {
@@ -23504,7 +23504,7 @@ func ergo__EqualSlice_38(a, b []compiler_scheck_stypes__Foreign) bool {
 }
 
 func ergo__EqualIfaceDecl(a, b compiler_scheck_stypes__IfaceDecl) bool {
-	return (a.Name == b.Name) && (a.Type == b.Type) && ergo__EqualSlice_55(a.Kinds, b.Kinds) && ergo__EqualSlice_55(a.Variants, b.Variants) && (a.Alias == b.Alias) && (a.Print == b.Print) && (a.Key == b.Key) && (a.Harness == b.Harness) && (a.Extern == b.Extern) && (a.Generic == b.Generic)
+	return (a.Name == b.Name) && (a.Type == b.Type) && ergo__EqualSlice_58(a.Kinds, b.Kinds) && ergo__EqualSlice_58(a.Variants, b.Variants) && (a.Alias == b.Alias) && (a.Print == b.Print) && (a.Key == b.Key) && (a.Harness == b.Harness) && (a.Extern == b.Extern) && (a.Generic == b.Generic)
 }
 
 func ergo__EqualSlice_40(a, b []compiler_scheck_stypes__IfaceDecl) bool {
@@ -23532,7 +23532,7 @@ func ergo__EqualSlice_35(a, b []compiler_scheck_stypes__Bracket) bool {
 }
 
 func ergo__EqualRoleMember(a, b compiler_scheck_stypes__RoleMember) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_35(a.Own, b.Own) && (a.Mut == b.Mut) && (a.Fallible == b.Fallible) && (a.Sig == b.Sig) && ergo__EqualSlice_55(a.Positions, b.Positions)
+	return (a.Name == b.Name) && ergo__EqualSlice_35(a.Own, b.Own) && (a.Mut == b.Mut) && (a.Fallible == b.Fallible) && (a.Sig == b.Sig) && ergo__EqualSlice_58(a.Positions, b.Positions)
 }
 
 func ergo__EqualSlice_42(a, b []compiler_scheck_stypes__RoleMember) bool {
@@ -23548,7 +23548,7 @@ func ergo__EqualSlice_42(a, b []compiler_scheck_stypes__RoleMember) bool {
 }
 
 func ergo__EqualRole(a, b compiler_scheck_stypes__Role) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_35(a.Params, b.Params) && ergo__EqualSlice_42(a.Members, b.Members) && (a.Self == b.Self) && ergo__EqualSlice_49(a.Includes, b.Includes)
+	return (a.Name == b.Name) && ergo__EqualSlice_35(a.Params, b.Params) && ergo__EqualSlice_42(a.Members, b.Members) && (a.Self == b.Self) && ergo__EqualSlice_52(a.Includes, b.Includes)
 }
 
 func ergo__EqualSlice_41(a, b []compiler_scheck_stypes__Role) bool {
@@ -23591,7 +23591,7 @@ func ergo__EqualSlice_39(a, b []compiler_scheck_stypes__Iface) bool {
 	return true
 }
 
-func ergo__EqualSlice_53(a, b []dense__Opt[compiler_ssyntax__Node]) bool {
+func ergo__EqualSlice_56(a, b []dense__Opt[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -23616,7 +23616,7 @@ func ergo__EqualSlice_44(a, b []compiler_scheck_stypes__SelfBound) bool {
 }
 
 func ergo__EqualFn(a, b compiler_scheck_sexpr__Fn) bool {
-	return (a.File == b.File) && (a.Decl == b.Decl) && (a.Name == b.Name) && ergo__EqualSlice_56(a.Params, b.Params) && ergo__EqualSlice_9(a.Rows, b.Rows) && ergo__EqualSlice_9(a.Own, b.Own) && ergo__EqualSlice_53(a.Names, b.Names) && (a.Sig == b.Sig) && (a.Body == b.Body) && ergo__EqualSlice_9(a.Takes, b.Takes) && ergo__EqualSlice_56(a.Pnames, b.Pnames) && (a.Close == b.Close) && ergo__EqualSlice_44(a.SelfBounds, b.SelfBounds) && (a.SelfArity == b.SelfArity) && (a.SelfRole == b.SelfRole) && (a.fromDep == b.fromDep)
+	return (a.File == b.File) && (a.Decl == b.Decl) && (a.Name == b.Name) && ergo__EqualSlice_59(a.Params, b.Params) && ergo__EqualSlice_9(a.Rows, b.Rows) && ergo__EqualSlice_9(a.Own, b.Own) && ergo__EqualSlice_56(a.Names, b.Names) && (a.Sig == b.Sig) && (a.Body == b.Body) && ergo__EqualSlice_9(a.Takes, b.Takes) && ergo__EqualSlice_59(a.Pnames, b.Pnames) && (a.Close == b.Close) && ergo__EqualSlice_44(a.SelfBounds, b.SelfBounds) && (a.SelfArity == b.SelfArity) && (a.SelfRole == b.SelfRole) && (a.fromDep == b.fromDep)
 }
 
 func ergo__EqualSlice_14(a, b []compiler_scheck_sexpr__Fn) bool {
@@ -23632,7 +23632,7 @@ func ergo__EqualSlice_14(a, b []compiler_scheck_sexpr__Fn) bool {
 }
 
 func ergo__EqualRec(a, b compiler_scheck_sexpr__Rec) bool {
-	return (a.Name == b.Name) && ergo__EqualSlice_56(a.Params, b.Params) && ergo__EqualSlice_13(a.Fields, b.Fields) && (a.Op == b.Op) && (a.Derived == b.Derived)
+	return (a.Name == b.Name) && ergo__EqualSlice_59(a.Params, b.Params) && ergo__EqualSlice_13(a.Fields, b.Fields) && (a.Op == b.Op) && (a.Derived == b.Derived)
 }
 
 func ergo__EqualSlice_16(a, b []compiler_scheck_sexpr__Rec) bool {
@@ -23696,7 +23696,7 @@ func ergo__EqualSlice_12(a, b []compiler_scheck_sexpr__Dep) bool {
 }
 
 func ergo__EqualSide_9(a, b dense__Side[compiler_scheck_sstore__TKey, int]) bool {
-	return ergo__EqualSlice_55(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_58(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSlice_7(a, b [][]dense__ID[compiler_scheck_sstore__TKey]) bool {
@@ -23704,7 +23704,7 @@ func ergo__EqualSlice_7(a, b [][]dense__ID[compiler_scheck_sstore__TKey]) bool {
 		return false
 	}
 	for i := range a {
-		if !ergo__EqualSlice_49(a[i], b[i]) {
+		if !ergo__EqualSlice_52(a[i], b[i]) {
 			return false
 		}
 	}
@@ -23716,11 +23716,11 @@ func ergo__EqualUnions(a, b compiler_scheck_sinfer__Unions) bool {
 }
 
 func ergo__EqualCol_8(a, b dense__Col[compiler_scheck_sstore__PNode, int]) bool {
-	return ergo__EqualSlice_55(a.xs, b.xs)
+	return ergo__EqualSlice_58(a.xs, b.xs)
 }
 
 func ergo__EqualSide_10(a, b dense__Side[dense__Str, int]) bool {
-	return ergo__EqualSlice_55(a.xs, b.xs) && (a.zero == b.zero)
+	return ergo__EqualSlice_58(a.xs, b.xs) && (a.zero == b.zero)
 }
 
 func ergo__EqualSlice_19(a, b []compiler_scheck_sexpr__tsTerm) bool {
@@ -23752,7 +23752,7 @@ func ergo__EqualSlice_18(a, b []compiler_scheck_sexpr__paramCons) bool {
 }
 
 func ergo__EqualdeclFact(a, b compiler_scheck_sexpr__declFact) bool {
-	return (a.file == b.file) && (a.decl == b.decl) && (a.isStruct == b.isStruct) && (a.isOp == b.isOp) && (a.isUnion == b.isUnion) && (a.isMachine == b.isMachine) && (a.refined == b.refined) && (a.whereText == b.whereText) && (a.parseName == b.parseName) && (a.specNode == b.specNode) && (a.underT == b.underT) && ergo__EqualSlice_49(a.variants, b.variants) && ergo__EqualSlice_18(a.params, b.params) && ergo__EqualSlice_49(a.claims, b.claims)
+	return (a.file == b.file) && (a.decl == b.decl) && (a.isStruct == b.isStruct) && (a.isOp == b.isOp) && (a.isUnion == b.isUnion) && (a.isMachine == b.isMachine) && (a.refined == b.refined) && (a.whereText == b.whereText) && (a.parseName == b.parseName) && (a.specNode == b.specNode) && (a.underT == b.underT) && ergo__EqualSlice_52(a.variants, b.variants) && ergo__EqualSlice_18(a.params, b.params) && ergo__EqualSlice_52(a.claims, b.claims)
 }
 
 func ergo__EqualSlice_17(a, b []compiler_scheck_sexpr__declFact) bool {
@@ -23784,7 +23784,7 @@ func ergo__EqualtypeFacts(a, b compiler_scheck_sexpr__typeFacts) bool {
 }
 
 func ergo__EqualPkg(a, b compiler_scheck_sexpr__Pkg) bool {
-	return ergo__EqualSlice_10(a.Files, b.Files) && ergo__EqualSlice_47(a.Parsed, b.Parsed) && ergo__EqualUses(a.U, b.U) && ergo__EqualParents(a.Ps, b.Ps) && ergo__EqualKinds(a.Kinds, b.Kinds) && ergo__EqualSlice_37(a.Ext, b.Ext) && ergo__EqualSlice_38(a.Foreign, b.Foreign) && ergo__EqualSlice_39(a.Ifaces, b.Ifaces) && ergo__EqualSlice_14(a.Fns, b.Fns) && ergo__EqualSlice_16(a.Recs, b.Recs) && ergo__EqualSlice_15(a.Parses, b.Parses) && ergo__EqualSlice_11(a.Claims, b.Claims) && ergo__EqualSlice_36(a.FunctionClaimIssues, b.FunctionClaimIssues) && ergo__EqualSlice_41(a.Roles, b.Roles) && ergo__EqualSlice_12(a.Deps, b.Deps) && ergo__EqualUnions(a.Unions, b.Unions) && ergo__EqualCol_8(a.fnBy, b.fnBy) && ergo__EqualSide_10(a.named, b.named) && ergo__EqualSlice_55(a.sameName, b.sameName) && ergo__EqualSide(a.recBy, b.recBy) && ergo__EqualtypeFacts(a.facts, b.facts)
+	return ergo__EqualSlice_10(a.Files, b.Files) && ergo__EqualSlice_50(a.Parsed, b.Parsed) && ergo__EqualUses(a.U, b.U) && ergo__EqualParents(a.Ps, b.Ps) && ergo__EqualKinds(a.Kinds, b.Kinds) && ergo__EqualSlice_37(a.Ext, b.Ext) && ergo__EqualSlice_38(a.Foreign, b.Foreign) && ergo__EqualSlice_39(a.Ifaces, b.Ifaces) && ergo__EqualSlice_14(a.Fns, b.Fns) && ergo__EqualSlice_16(a.Recs, b.Recs) && ergo__EqualSlice_15(a.Parses, b.Parses) && ergo__EqualSlice_11(a.Claims, b.Claims) && ergo__EqualSlice_36(a.FunctionClaimIssues, b.FunctionClaimIssues) && ergo__EqualSlice_41(a.Roles, b.Roles) && ergo__EqualSlice_12(a.Deps, b.Deps) && ergo__EqualUnions(a.Unions, b.Unions) && ergo__EqualCol_8(a.fnBy, b.fnBy) && ergo__EqualSide_10(a.named, b.named) && ergo__EqualSlice_58(a.sameName, b.sameName) && ergo__EqualSide(a.recBy, b.recBy) && ergo__EqualtypeFacts(a.facts, b.facts)
 }
 
 func ergo__EqualDep(a, b compiler_scheck_sexpr__Dep) bool {
@@ -24315,7 +24315,7 @@ func strconv__FormatInt(n int64, base int) string {
 
 //line obs.go:6378
 
-func ergo__EqualSlice_50(a, b []dense__ID[compiler_ssyntax__Node]) bool {
+func ergo__EqualSlice_53(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -24328,10 +24328,10 @@ func ergo__EqualSlice_50(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 }
 
 func ergo__EqualfailureExit(a, b compiler_slower__failureExit) bool {
-	return (a.at == b.at) && ergo__EqualSlice_50(a.operands, b.operands)
+	return (a.at == b.at) && ergo__EqualSlice_53(a.operands, b.operands)
 }
 
-func ergo__EqualSlice_46(a, b []compiler_slower__failureExit) bool {
+func ergo__EqualSlice_49(a, b []compiler_slower__failureExit) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -24344,15 +24344,15 @@ func ergo__EqualSlice_46(a, b []compiler_slower__failureExit) bool {
 }
 
 func ergo__EqualfalliblePlan(a, b compiler_slower__falliblePlan) bool {
-	return ergo__EqualSlice_46(a.exits, b.exits) && (a.flat == b.flat)
+	return ergo__EqualSlice_49(a.exits, b.exits) && (a.flat == b.flat)
 }
 
-func ergo__EqualSome_6(a, b option__Some[compiler_slower__falliblePlan]) bool {
+func ergo__EqualSome_7(a, b option__Some[compiler_slower__falliblePlan]) bool {
 	return ergo__EqualfalliblePlan(a.Value, b.Value)
 }
 
-func ergo__EqualOption_6(a, b option__Option[compiler_slower__falliblePlan]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_6(a.as0(), b.as0()))
+func ergo__EqualOption_7(a, b option__Option[compiler_slower__falliblePlan]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_7(a.as0(), b.as0()))
 }
 
 func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
@@ -24504,7 +24504,7 @@ func ergo__CloneTuple_35(v struct {
 	return c
 }
 
-func ergo__CloneTuple_160(v struct {
+func ergo__CloneTuple_161(v struct {
 	F0 string
 	F1 string
 	F2 []dense__ID[compiler_scheck_sstore__TKey]
@@ -24549,7 +24549,7 @@ func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__P
 //line obs.go:6494
 
 func ergo__EqualSome_3(a, b option__Some[[]dense__ID[compiler_ssyntax__Node]]) bool {
-	return ergo__EqualSlice_50(a.Value, b.Value)
+	return ergo__EqualSlice_53(a.Value, b.Value)
 }
 
 func ergo__EqualOption_3(a, b option__Option[[]dense__ID[compiler_ssyntax__Node]]) bool {
@@ -25014,18 +25014,18 @@ func ergo__ClonecontrolPlan(v compiler_slower__controlPlan) compiler_slower__con
 }
 
 func ergo__EqualmergeEntry(a, b compiler_slower__mergeEntry) bool {
-	return (a.name == b.name) && ergo__EqualSlice_56(a.args, b.args) && (a.slot == b.slot)
+	return (a.name == b.name) && ergo__EqualSlice_59(a.args, b.args) && (a.slot == b.slot)
 }
 
-func ergo__EqualSome_8(a, b option__Some[compiler_slower__mergeEntry]) bool {
+func ergo__EqualSome_9(a, b option__Some[compiler_slower__mergeEntry]) bool {
 	return ergo__EqualmergeEntry(a.Value, b.Value)
 }
 
-func ergo__EqualOption_8(a, b option__Option[compiler_slower__mergeEntry]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_8(a.as0(), b.as0()))
+func ergo__EqualOption_9(a, b option__Option[compiler_slower__mergeEntry]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_9(a.as0(), b.as0()))
 }
 
-func ergo__EqualSlice_45(a, b []compiler_slower__aPCallArg) bool {
+func ergo__EqualSlice_48(a, b []compiler_slower__aPCallArg) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -25038,15 +25038,15 @@ func ergo__EqualSlice_45(a, b []compiler_slower__aPCallArg) bool {
 }
 
 func ergo__EqualaPCall(a, b compiler_slower__aPCall) bool {
-	return (a.path == b.path) && (a.name == b.name) && ergo__EqualSlice_45(a.args, b.args)
+	return (a.path == b.path) && (a.name == b.name) && ergo__EqualSlice_48(a.args, b.args)
 }
 
-func ergo__EqualSome_5(a, b option__Some[compiler_slower__aPCall]) bool {
+func ergo__EqualSome_6(a, b option__Some[compiler_slower__aPCall]) bool {
 	return ergo__EqualaPCall(a.Value, b.Value)
 }
 
-func ergo__EqualOption_5(a, b option__Option[compiler_slower__aPCall]) bool {
-	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_5(a.as0(), b.as0()))
+func ergo__EqualOption_6(a, b option__Option[compiler_slower__aPCall]) bool {
+	return (a.tag == b.tag) && (a.tag != 0 || ergo__EqualSome_6(a.as0(), b.as0()))
 }
 
 func ergo__CloneaCall(v compiler_slower__aCall) compiler_slower__aCall {
@@ -26957,16 +26957,16 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "rcBuild.labelBlock", File: "nativeplan/rc.ergo", Line: 145, End: 154},
 	{Name: "usesRC", File: "nativeplan/rc.ergo", Line: 156, End: 163},
 	{Name: "rcBuild.rcArgs", File: "nativeplan/rc.ergo", Line: 165, End: 173},
-	{Name: "rcBuild.rcOpFor", File: "nativeplan/rc.ergo", Line: 175, End: 261},
-	{Name: "rcBuild.storeRC", File: "nativeplan/rc.ergo", Line: 263, End: 272},
-	{Name: "rcBuild.closeBr", File: "nativeplan/rc.ergo", Line: 274, End: 278},
-	{Name: "appendAt", File: "nativeplan/rc.ergo", Line: 280, End: 288},
-	{Name: "rcOps", File: "nativeplan/rc.ergo", Line: 290, End: 308},
-	{Name: "PinnedSlots", File: "nativeplan/rc.ergo", Line: 326, End: 334},
-	{Name: "FrameSlots", File: "nativeplan/rc.ergo", Line: 345, End: 392},
-	{Name: "pointersOfMany", File: "nativeplan/rc.ergo", Line: 432, End: 450},
-	{Name: "rcView", File: "nativeplan/rc.ergo", Line: 481, End: 513},
-	{Name: "PlanRC", File: "nativeplan/rc.ergo", Line: 518, End: 696},
+	{Name: "rcBuild.rcOpFor", File: "nativeplan/rc.ergo", Line: 175, End: 265},
+	{Name: "rcBuild.storeRC", File: "nativeplan/rc.ergo", Line: 267, End: 276},
+	{Name: "rcBuild.closeBr", File: "nativeplan/rc.ergo", Line: 278, End: 282},
+	{Name: "appendAt", File: "nativeplan/rc.ergo", Line: 284, End: 292},
+	{Name: "rcOps", File: "nativeplan/rc.ergo", Line: 294, End: 312},
+	{Name: "PinnedSlots", File: "nativeplan/rc.ergo", Line: 330, End: 338},
+	{Name: "FrameSlots", File: "nativeplan/rc.ergo", Line: 349, End: 396},
+	{Name: "pointersOfMany", File: "nativeplan/rc.ergo", Line: 436, End: 454},
+	{Name: "rcView", File: "nativeplan/rc.ergo", Line: 512, End: 544},
+	{Name: "PlanRC", File: "nativeplan/rc.ergo", Line: 549, End: 727},
 	{Name: "Header", File: "nativert/nativert.ergo", Line: 10, End: 10},
 	{Name: "X64Rax", File: "objfmt/amd64.ergo", Line: 2, End: 2},
 	{Name: "X64Rcx", File: "objfmt/amd64.ergo", Line: 5, End: 5},
@@ -34765,9 +34765,9 @@ var ergoInlines = [...]struct {
 	{Key: "nativeplan/rc.ergo@210.3", Call: 16220, Parent: ""},
 	{Key: "nativeplan/rc.ergo@213.3", Call: 16223, Parent: ""},
 	{Key: "nativeplan/rc.ergo@216.3", Call: 16226, Parent: ""},
-	{Key: "nativeplan/rc.ergo@254.11", Call: 16251, Parent: ""},
-	{Key: "nativeplan/rc.ergo@270.11", Call: 16263, Parent: ""},
-	{Key: "nativeplan/rc.ergo@276.2", Call: 16266, Parent: ""},
+	{Key: "nativeplan/rc.ergo@258.11", Call: 16251, Parent: ""},
+	{Key: "nativeplan/rc.ergo@274.11", Call: 16263, Parent: ""},
+	{Key: "nativeplan/rc.ergo@280.2", Call: 16266, Parent: ""},
 	{Key: "objfmt/amd64.ergo@133.3", Call: 16381, Parent: ""},
 	{Key: "objfmt/amd64.ergo@194.2", Call: 16393, Parent: ""},
 	{Key: "objfmt/amd64.ergo@198.2", Call: 16395, Parent: ""},
@@ -53872,130 +53872,130 @@ var ergoCalls = [...]ergoCall{
 	{Func: 3456, Callee: 3465, File: 3437, Line: 237, Column: 7},
 	{Func: 3456, Callee: 3314, File: 3437, Line: 241, Column: 7},
 	{Func: 3456, Callee: 666, File: 3437, Line: 242, Column: 14},
-	{Func: 3456, Callee: 3433, File: 3437, Line: 246, Column: 7},
-	{Func: 3456, Callee: 349, File: 3437, Line: 250, Column: 6},
-	{Func: 3456, Callee: 3457, File: 3437, Line: 253, Column: 3},
-	{Func: 3456, Callee: 3458, File: 3437, Line: 254, Column: 11},
-	{Func: 3456, Callee: 3460, File: 3437, Line: 254, Column: 70},
-	{Func: 3456, Callee: 3459, File: 3437, Line: 254, Column: 106},
-	{Func: 3456, Callee: 349, File: 3437, Line: 254, Column: 160},
-	{Func: 3456, Callee: 349, File: 3437, Line: 255, Column: 6},
-	{Func: 3456, Callee: 3451, File: 3437, Line: 256, Column: 4},
-	{Func: 3456, Callee: 3308, File: 3437, Line: 259, Column: 23},
-	{Func: 3466, Callee: 3457, File: 3437, Line: 266, Column: 3},
-	{Func: 3466, Callee: 3451, File: 3437, Line: 267, Column: 3},
-	{Func: 3466, Callee: 3462, File: 3437, Line: 267, Column: 25},
-	{Func: 3466, Callee: 3446, File: 3437, Line: 267, Column: 64},
-	{Func: 3466, Callee: 3457, File: 3437, Line: 269, Column: 3},
-	{Func: 3466, Callee: 3458, File: 3437, Line: 270, Column: 11},
-	{Func: 3466, Callee: 3446, File: 3437, Line: 270, Column: 79},
-	{Func: 3467, Callee: 3457, File: 3437, Line: 275, Column: 2},
-	{Func: 3467, Callee: 3468, File: 3437, Line: 276, Column: 2},
-	{Func: 3467, Callee: 3469, File: 3437, Line: 276, Column: 78},
-	{Func: 3470, Callee: 3471, File: 3437, Line: 287, Column: 2},
-	{Func: 3470, Callee: 3472, File: 3437, Line: 287, Column: 11},
-	{Func: 3473, Callee: 3474, File: 3437, Line: 291, Column: 10},
-	{Func: 3473, Callee: 3475, File: 3437, Line: 294, Column: 13},
-	{Func: 3473, Callee: 3476, File: 3437, Line: 300, Column: 25},
-	{Func: 3473, Callee: 3477, File: 3437, Line: 302, Column: 10},
-	{Func: 3478, Callee: 3479, File: 3437, Line: 328, Column: 14},
-	{Func: 3478, Callee: 3314, File: 3437, Line: 329, Column: 6},
-	{Func: 3478, Callee: 3435, File: 3437, Line: 330, Column: 10},
-	{Func: 3480, Callee: 3481, File: 3437, Line: 356, Column: 9},
-	{Func: 3480, Callee: 666, File: 3437, Line: 356, Column: 23},
-	{Func: 3480, Callee: 3073, File: 3437, Line: 377, Column: 12},
-	{Func: 3480, Callee: 3435, File: 3437, Line: 385, Column: 12},
-	{Func: 3482, Callee: 3435, File: 3437, Line: 441, Column: 12},
-	{Func: 3482, Callee: 3432, File: 3437, Line: 444, Column: 13},
-	{Func: 3483, Callee: 3484, File: 3437, Line: 482, Column: 5},
-	{Func: 3483, Callee: 1847, File: 3437, Line: 500, Column: 12},
-	{Func: 3483, Callee: 3073, File: 3437, Line: 500, Column: 12},
-	{Func: 3483, Callee: 3072, File: 3437, Line: 500, Column: 40},
-	{Func: 3483, Callee: 3301, File: 3437, Line: 501, Column: 7},
-	{Func: 3483, Callee: 3308, File: 3437, Line: 502, Column: 25},
-	{Func: 3483, Callee: 349, File: 3437, Line: 507, Column: 14},
-	{Func: 3483, Callee: 3301, File: 3437, Line: 508, Column: 6},
-	{Func: 3485, Callee: 3321, File: 3437, Line: 519, Column: 15},
-	{Func: 3485, Callee: 3486, File: 3437, Line: 520, Column: 14},
-	{Func: 3485, Callee: 3314, File: 3437, Line: 523, Column: 6},
-	{Func: 3485, Callee: 666, File: 3437, Line: 524, Column: 12},
-	{Func: 3485, Callee: 349, File: 3437, Line: 527, Column: 5},
-	{Func: 3485, Callee: 3487, File: 3437, Line: 528, Column: 10},
-	{Func: 3485, Callee: 3488, File: 3437, Line: 530, Column: 20},
-	{Func: 3485, Callee: 349, File: 3437, Line: 534, Column: 10},
-	{Func: 3485, Callee: 3489, File: 3437, Line: 535, Column: 12},
-	{Func: 3485, Callee: 3320, File: 3437, Line: 536, Column: 13},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 537, Column: 17},
-	{Func: 3485, Callee: 3448, File: 3437, Line: 540, Column: 12},
-	{Func: 3485, Callee: 3320, File: 3437, Line: 545, Column: 13},
-	{Func: 3485, Callee: 3457, File: 3437, Line: 547, Column: 4},
-	{Func: 3485, Callee: 3451, File: 3437, Line: 548, Column: 4},
-	{Func: 3485, Callee: 3464, File: 3437, Line: 548, Column: 21},
-	{Func: 3485, Callee: 3448, File: 3437, Line: 551, Column: 14},
-	{Func: 3485, Callee: 3490, File: 3437, Line: 552, Column: 6},
-	{Func: 3485, Callee: 3449, File: 3437, Line: 553, Column: 2},
-	{Func: 3485, Callee: 3491, File: 3437, Line: 560, Column: 14},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 562, Column: 12},
-	{Func: 3485, Callee: 3490, File: 3437, Line: 563, Column: 9},
-	{Func: 3485, Callee: 3449, File: 3437, Line: 565, Column: 4},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 567, Column: 11},
-	{Func: 3485, Callee: 3490, File: 3437, Line: 568, Column: 8},
-	{Func: 3485, Callee: 3491, File: 3437, Line: 568, Column: 28},
-	{Func: 3485, Callee: 218, File: 3437, Line: 569, Column: 11},
-	{Func: 3485, Callee: 3492, File: 3437, Line: 569, Column: 23},
-	{Func: 3485, Callee: 3491, File: 3437, Line: 571, Column: 16},
-	{Func: 3485, Callee: 3314, File: 3437, Line: 573, Column: 8},
-	{Func: 3485, Callee: 3457, File: 3437, Line: 574, Column: 6},
-	{Func: 3485, Callee: 3463, File: 3437, Line: 575, Column: 6},
-	{Func: 3485, Callee: 3446, File: 3437, Line: 575, Column: 47},
+	{Func: 3456, Callee: 3314, File: 3437, Line: 248, Column: 8},
+	{Func: 3456, Callee: 349, File: 3437, Line: 254, Column: 6},
+	{Func: 3456, Callee: 3457, File: 3437, Line: 257, Column: 3},
+	{Func: 3456, Callee: 3458, File: 3437, Line: 258, Column: 11},
+	{Func: 3456, Callee: 3460, File: 3437, Line: 258, Column: 70},
+	{Func: 3456, Callee: 3459, File: 3437, Line: 258, Column: 106},
+	{Func: 3456, Callee: 349, File: 3437, Line: 258, Column: 160},
+	{Func: 3456, Callee: 349, File: 3437, Line: 259, Column: 6},
+	{Func: 3456, Callee: 3451, File: 3437, Line: 260, Column: 4},
+	{Func: 3456, Callee: 3308, File: 3437, Line: 263, Column: 23},
+	{Func: 3466, Callee: 3457, File: 3437, Line: 270, Column: 3},
+	{Func: 3466, Callee: 3451, File: 3437, Line: 271, Column: 3},
+	{Func: 3466, Callee: 3462, File: 3437, Line: 271, Column: 25},
+	{Func: 3466, Callee: 3446, File: 3437, Line: 271, Column: 64},
+	{Func: 3466, Callee: 3457, File: 3437, Line: 273, Column: 3},
+	{Func: 3466, Callee: 3458, File: 3437, Line: 274, Column: 11},
+	{Func: 3466, Callee: 3446, File: 3437, Line: 274, Column: 79},
+	{Func: 3467, Callee: 3457, File: 3437, Line: 279, Column: 2},
+	{Func: 3467, Callee: 3468, File: 3437, Line: 280, Column: 2},
+	{Func: 3467, Callee: 3469, File: 3437, Line: 280, Column: 78},
+	{Func: 3470, Callee: 3471, File: 3437, Line: 291, Column: 2},
+	{Func: 3470, Callee: 3472, File: 3437, Line: 291, Column: 11},
+	{Func: 3473, Callee: 3474, File: 3437, Line: 295, Column: 10},
+	{Func: 3473, Callee: 3475, File: 3437, Line: 298, Column: 13},
+	{Func: 3473, Callee: 3476, File: 3437, Line: 304, Column: 25},
+	{Func: 3473, Callee: 3477, File: 3437, Line: 306, Column: 10},
+	{Func: 3478, Callee: 3479, File: 3437, Line: 332, Column: 14},
+	{Func: 3478, Callee: 3314, File: 3437, Line: 333, Column: 6},
+	{Func: 3478, Callee: 3435, File: 3437, Line: 334, Column: 10},
+	{Func: 3480, Callee: 3481, File: 3437, Line: 360, Column: 9},
+	{Func: 3480, Callee: 666, File: 3437, Line: 360, Column: 23},
+	{Func: 3480, Callee: 3073, File: 3437, Line: 381, Column: 12},
+	{Func: 3480, Callee: 3435, File: 3437, Line: 389, Column: 12},
+	{Func: 3482, Callee: 3435, File: 3437, Line: 445, Column: 12},
+	{Func: 3482, Callee: 3432, File: 3437, Line: 448, Column: 13},
+	{Func: 3483, Callee: 3484, File: 3437, Line: 513, Column: 5},
+	{Func: 3483, Callee: 1847, File: 3437, Line: 531, Column: 12},
+	{Func: 3483, Callee: 3073, File: 3437, Line: 531, Column: 12},
+	{Func: 3483, Callee: 3072, File: 3437, Line: 531, Column: 40},
+	{Func: 3483, Callee: 3301, File: 3437, Line: 532, Column: 7},
+	{Func: 3483, Callee: 3308, File: 3437, Line: 533, Column: 25},
+	{Func: 3483, Callee: 349, File: 3437, Line: 538, Column: 14},
+	{Func: 3483, Callee: 3301, File: 3437, Line: 539, Column: 6},
+	{Func: 3485, Callee: 3321, File: 3437, Line: 550, Column: 15},
+	{Func: 3485, Callee: 3486, File: 3437, Line: 551, Column: 14},
+	{Func: 3485, Callee: 3314, File: 3437, Line: 554, Column: 6},
+	{Func: 3485, Callee: 666, File: 3437, Line: 555, Column: 12},
+	{Func: 3485, Callee: 349, File: 3437, Line: 558, Column: 5},
+	{Func: 3485, Callee: 3487, File: 3437, Line: 559, Column: 10},
+	{Func: 3485, Callee: 3488, File: 3437, Line: 561, Column: 20},
+	{Func: 3485, Callee: 349, File: 3437, Line: 565, Column: 10},
+	{Func: 3485, Callee: 3489, File: 3437, Line: 566, Column: 12},
+	{Func: 3485, Callee: 3320, File: 3437, Line: 567, Column: 13},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 568, Column: 17},
+	{Func: 3485, Callee: 3448, File: 3437, Line: 571, Column: 12},
+	{Func: 3485, Callee: 3320, File: 3437, Line: 576, Column: 13},
 	{Func: 3485, Callee: 3457, File: 3437, Line: 578, Column: 4},
-	{Func: 3485, Callee: 3493, File: 3437, Line: 579, Column: 12},
-	{Func: 3485, Callee: 3469, File: 3437, Line: 580, Column: 19},
-	{Func: 3485, Callee: 3448, File: 3437, Line: 582, Column: 15},
-	{Func: 3485, Callee: 3457, File: 3437, Line: 583, Column: 4},
-	{Func: 3485, Callee: 3494, File: 3437, Line: 584, Column: 4},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 585, Column: 13},
-	{Func: 3485, Callee: 3449, File: 3437, Line: 586, Column: 4},
-	{Func: 3485, Callee: 3457, File: 3437, Line: 588, Column: 4},
-	{Func: 3485, Callee: 3495, File: 3437, Line: 589, Column: 4},
-	{Func: 3485, Callee: 3460, File: 3437, Line: 589, Column: 42},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 590, Column: 11},
-	{Func: 3485, Callee: 218, File: 3437, Line: 591, Column: 11},
-	{Func: 3485, Callee: 3492, File: 3437, Line: 591, Column: 23},
-	{Func: 3485, Callee: 3496, File: 3437, Line: 595, Column: 8},
-	{Func: 3485, Callee: 3301, File: 3437, Line: 595, Column: 8},
-	{Func: 3485, Callee: 3314, File: 3437, Line: 595, Column: 43},
-	{Func: 3485, Callee: 3497, File: 3437, Line: 600, Column: 7},
-	{Func: 3485, Callee: 3498, File: 3437, Line: 601, Column: 9},
-	{Func: 3485, Callee: 3301, File: 3437, Line: 605, Column: 9},
-	{Func: 3485, Callee: 3432, File: 3437, Line: 606, Column: 19},
-	{Func: 3485, Callee: 3457, File: 3437, Line: 614, Column: 3},
-	{Func: 3485, Callee: 3002, File: 3437, Line: 614, Column: 13},
-	{Func: 3485, Callee: 3495, File: 3437, Line: 615, Column: 3},
-	{Func: 3485, Callee: 3443, File: 3437, Line: 616, Column: 10},
-	{Func: 3485, Callee: 3002, File: 3437, Line: 616, Column: 27},
-	{Func: 3485, Callee: 3499, File: 3437, Line: 618, Column: 12},
-	{Func: 3485, Callee: 3500, File: 3437, Line: 619, Column: 12},
-	{Func: 3485, Callee: 3084, File: 3437, Line: 621, Column: 10},
-	{Func: 3485, Callee: 3501, File: 3437, Line: 623, Column: 14},
-	{Func: 3485, Callee: 3487, File: 3437, Line: 624, Column: 26},
-	{Func: 3485, Callee: 183, File: 3437, Line: 626, Column: 6},
-	{Func: 3485, Callee: 3474, File: 3437, Line: 629, Column: 13},
-	{Func: 3485, Callee: 3441, File: 3437, Line: 630, Column: 21},
-	{Func: 3485, Callee: 3475, File: 3437, Line: 633, Column: 14},
-	{Func: 3485, Callee: 349, File: 3437, Line: 635, Column: 13},
-	{Func: 3485, Callee: 3472, File: 3437, Line: 646, Column: 19},
-	{Func: 3485, Callee: 3502, File: 3437, Line: 648, Column: 20},
-	{Func: 3485, Callee: 3476, File: 3437, Line: 651, Column: 25},
-	{Func: 3485, Callee: 349, File: 3437, Line: 656, Column: 11},
-	{Func: 3485, Callee: 3084, File: 3437, Line: 657, Column: 11},
-	{Func: 3485, Callee: 3503, File: 3437, Line: 664, Column: 29},
-	{Func: 3485, Callee: 3472, File: 3437, Line: 669, Column: 18},
-	{Func: 3485, Callee: 3502, File: 3437, Line: 674, Column: 20},
-	{Func: 3485, Callee: 3502, File: 3437, Line: 676, Column: 20},
-	{Func: 3485, Callee: 3502, File: 3437, Line: 681, Column: 21},
-	{Func: 3485, Callee: 3503, File: 3437, Line: 690, Column: 22},
-	{Func: 3485, Callee: 3472, File: 3437, Line: 691, Column: 16},
+	{Func: 3485, Callee: 3451, File: 3437, Line: 579, Column: 4},
+	{Func: 3485, Callee: 3464, File: 3437, Line: 579, Column: 21},
+	{Func: 3485, Callee: 3448, File: 3437, Line: 582, Column: 14},
+	{Func: 3485, Callee: 3490, File: 3437, Line: 583, Column: 6},
+	{Func: 3485, Callee: 3449, File: 3437, Line: 584, Column: 2},
+	{Func: 3485, Callee: 3491, File: 3437, Line: 591, Column: 14},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 593, Column: 12},
+	{Func: 3485, Callee: 3490, File: 3437, Line: 594, Column: 9},
+	{Func: 3485, Callee: 3449, File: 3437, Line: 596, Column: 4},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 598, Column: 11},
+	{Func: 3485, Callee: 3490, File: 3437, Line: 599, Column: 8},
+	{Func: 3485, Callee: 3491, File: 3437, Line: 599, Column: 28},
+	{Func: 3485, Callee: 218, File: 3437, Line: 600, Column: 11},
+	{Func: 3485, Callee: 3492, File: 3437, Line: 600, Column: 23},
+	{Func: 3485, Callee: 3491, File: 3437, Line: 602, Column: 16},
+	{Func: 3485, Callee: 3314, File: 3437, Line: 604, Column: 8},
+	{Func: 3485, Callee: 3457, File: 3437, Line: 605, Column: 6},
+	{Func: 3485, Callee: 3463, File: 3437, Line: 606, Column: 6},
+	{Func: 3485, Callee: 3446, File: 3437, Line: 606, Column: 47},
+	{Func: 3485, Callee: 3457, File: 3437, Line: 609, Column: 4},
+	{Func: 3485, Callee: 3493, File: 3437, Line: 610, Column: 12},
+	{Func: 3485, Callee: 3469, File: 3437, Line: 611, Column: 19},
+	{Func: 3485, Callee: 3448, File: 3437, Line: 613, Column: 15},
+	{Func: 3485, Callee: 3457, File: 3437, Line: 614, Column: 4},
+	{Func: 3485, Callee: 3494, File: 3437, Line: 615, Column: 4},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 616, Column: 13},
+	{Func: 3485, Callee: 3449, File: 3437, Line: 617, Column: 4},
+	{Func: 3485, Callee: 3457, File: 3437, Line: 619, Column: 4},
+	{Func: 3485, Callee: 3495, File: 3437, Line: 620, Column: 4},
+	{Func: 3485, Callee: 3460, File: 3437, Line: 620, Column: 42},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 621, Column: 11},
+	{Func: 3485, Callee: 218, File: 3437, Line: 622, Column: 11},
+	{Func: 3485, Callee: 3492, File: 3437, Line: 622, Column: 23},
+	{Func: 3485, Callee: 3496, File: 3437, Line: 626, Column: 8},
+	{Func: 3485, Callee: 3301, File: 3437, Line: 626, Column: 8},
+	{Func: 3485, Callee: 3314, File: 3437, Line: 626, Column: 43},
+	{Func: 3485, Callee: 3497, File: 3437, Line: 631, Column: 7},
+	{Func: 3485, Callee: 3498, File: 3437, Line: 632, Column: 9},
+	{Func: 3485, Callee: 3301, File: 3437, Line: 636, Column: 9},
+	{Func: 3485, Callee: 3432, File: 3437, Line: 637, Column: 19},
+	{Func: 3485, Callee: 3457, File: 3437, Line: 645, Column: 3},
+	{Func: 3485, Callee: 3002, File: 3437, Line: 645, Column: 13},
+	{Func: 3485, Callee: 3495, File: 3437, Line: 646, Column: 3},
+	{Func: 3485, Callee: 3443, File: 3437, Line: 647, Column: 10},
+	{Func: 3485, Callee: 3002, File: 3437, Line: 647, Column: 27},
+	{Func: 3485, Callee: 3499, File: 3437, Line: 649, Column: 12},
+	{Func: 3485, Callee: 3500, File: 3437, Line: 650, Column: 12},
+	{Func: 3485, Callee: 3084, File: 3437, Line: 652, Column: 10},
+	{Func: 3485, Callee: 3501, File: 3437, Line: 654, Column: 14},
+	{Func: 3485, Callee: 3487, File: 3437, Line: 655, Column: 26},
+	{Func: 3485, Callee: 183, File: 3437, Line: 657, Column: 6},
+	{Func: 3485, Callee: 3474, File: 3437, Line: 660, Column: 13},
+	{Func: 3485, Callee: 3441, File: 3437, Line: 661, Column: 21},
+	{Func: 3485, Callee: 3475, File: 3437, Line: 664, Column: 14},
+	{Func: 3485, Callee: 349, File: 3437, Line: 666, Column: 13},
+	{Func: 3485, Callee: 3472, File: 3437, Line: 677, Column: 19},
+	{Func: 3485, Callee: 3502, File: 3437, Line: 679, Column: 20},
+	{Func: 3485, Callee: 3476, File: 3437, Line: 682, Column: 25},
+	{Func: 3485, Callee: 349, File: 3437, Line: 687, Column: 11},
+	{Func: 3485, Callee: 3084, File: 3437, Line: 688, Column: 11},
+	{Func: 3485, Callee: 3503, File: 3437, Line: 695, Column: 29},
+	{Func: 3485, Callee: 3472, File: 3437, Line: 700, Column: 18},
+	{Func: 3485, Callee: 3502, File: 3437, Line: 705, Column: 20},
+	{Func: 3485, Callee: 3502, File: 3437, Line: 707, Column: 20},
+	{Func: 3485, Callee: 3502, File: 3437, Line: 712, Column: 21},
+	{Func: 3485, Callee: 3503, File: 3437, Line: 721, Column: 22},
+	{Func: 3485, Callee: 3472, File: 3437, Line: 722, Column: 16},
 	{Func: 3504, Callee: 212, File: 3505, Line: 111, Column: 10},
 	{Func: 3504, Callee: 218, File: 3505, Line: 119, Column: 12},
 	{Func: 3504, Callee: 17, File: 3505, Line: 120, Column: 14},
@@ -73297,21 +73297,21 @@ func compiler_snativelower__frameOf(p compiler_snativeobj__Package, f compiler_s
 
 //line nativelower/lower.ergo:64
 
-//line nativeplan/rc.ergo:326:1
+//line nativeplan/rc.ergo:330:1
 func compiler_snativeplan__PinnedSlots(p compiler_snativeobj__Package, f compiler_snativeobj__Func) map[int]bool {
-	/*line nativeplan/rc.ergo:326:1*/ f_Slots := f.Slots
-	/*line nativeplan/rc.ergo:327:1*/ out := map[int]bool{}
-	/*line nativeplan/rc.ergo:328:1*/ for s, _ := range compiler_snativeplan__FrameSlots(f) {
-		/*line nativeplan/rc.ergo:329:2*/ if compiler_snativeplan__IsRC(p, f_Slots[s]) {
-			/*line nativeplan/rc.ergo:330:9*/ m := out
-			/*line nativeplan/rc.ergo:330:9*/ m[s] = true
-			/*line nativeplan/rc.ergo:330:3*/ out = m
+	/*line nativeplan/rc.ergo:330:1*/ f_Slots := f.Slots
+	/*line nativeplan/rc.ergo:331:1*/ out := map[int]bool{}
+	/*line nativeplan/rc.ergo:332:1*/ for s, _ := range compiler_snativeplan__FrameSlots(f) {
+		/*line nativeplan/rc.ergo:333:2*/ if compiler_snativeplan__IsRC(p, f_Slots[s]) {
+			/*line nativeplan/rc.ergo:334:9*/ m := out
+			/*line nativeplan/rc.ergo:334:9*/ m[s] = true
+			/*line nativeplan/rc.ergo:334:3*/ out = m
 		}
 	}
-	/*line nativeplan/rc.ergo:333:1*/ return out
+	/*line nativeplan/rc.ergo:337:1*/ return out
 }
 
-//line nativeplan/rc.ergo:327
+//line nativeplan/rc.ergo:331
 
 //line nativelower/lower.ergo:36:1
 type compiler_snativelower__fnCtx struct {
@@ -73558,16 +73558,16 @@ type compiler_snativeplan__RCPlan struct {
 	/*line nativeplan/rc.ergo:15:1*/
 }
 
-//line nativeplan/rc.ergo:518:1
+//line nativeplan/rc.ergo:549:1
 func compiler_snativeplan__PlanRC(p compiler_snativeobj__Package, f0 compiler_snativeobj__Func) (compiler_snativeplan__RCPlan, error) {
-	/*line nativeplan/rc.ergo:518:1*/ var res_1 ergoFlat[compiler_snativeplan__RCPlan, compiler_snativeplan__NotLowered]
-	/*line nativeplan/rc.ergo:518:1*/ if compiler_snativeplan__PlanRCFlat(p, f0, &res_1) {
-		/*line nativeplan/rc.ergo:518:1*/ return compiler_snativeplan__RCPlan{}, res_1.Err
+	/*line nativeplan/rc.ergo:549:1*/ var res_1 ergoFlat[compiler_snativeplan__RCPlan, compiler_snativeplan__NotLowered]
+	/*line nativeplan/rc.ergo:549:1*/ if compiler_snativeplan__PlanRCFlat(p, f0, &res_1) {
+		/*line nativeplan/rc.ergo:549:1*/ return compiler_snativeplan__RCPlan{}, res_1.Err
 	}
-	/*line nativeplan/rc.ergo:696:1*/ return res_1.Val, nil
+	/*line nativeplan/rc.ergo:727:1*/ return res_1.Val, nil
 }
 
-//line nativeplan/rc.ergo:519
+//line nativeplan/rc.ergo:550
 
 //line nativelower/lower.ergo:703:1
 func compiler_snativelower__emitRC(a *compiler_sobjfmt__Amd64Asm, o *compiler_sobjfmt__Object, p compiler_snativeobj__Package, f compiler_snativeobj__Func, fr compiler_snativelower__frame, ops []compiler_snativeplan__RCOp) error {
@@ -84000,72 +84000,72 @@ func compiler_snativelower__returnsInMemory(p compiler_snativeobj__Package, resu
 
 //line nativelower/lower.ergo:87
 
-//line nativeplan/rc.ergo:345:1
+//line nativeplan/rc.ergo:349:1
 func compiler_snativeplan__FrameSlots(f compiler_snativeobj__Func) map[int]bool {
-	/*line nativeplan/rc.ergo:346:1*/ to := ergo.NewIntMap[int, []int](0)
-	/*line nativeplan/rc.ergo:347:1*/ for _, op := range f.Ops {
-		/*line nativeplan/rc.ergo:348:2*/ s3 := op
-		/*line nativeplan/rc.ergo:348:2*/ switch s3.(type) {
+	/*line nativeplan/rc.ergo:350:1*/ to := ergo.NewIntMap[int, []int](0)
+	/*line nativeplan/rc.ergo:351:1*/ for _, op := range f.Ops {
+		/*line nativeplan/rc.ergo:352:2*/ s3 := op
+		/*line nativeplan/rc.ergo:352:2*/ switch s3.(type) {
 		case compiler_snativeobj__AddrOf:
-			/*line nativeplan/rc.ergo:349:2*/ x := s3.(compiler_snativeobj__AddrOf)
-			/*line nativeplan/rc.ergo:350:13*/ var m5 []int
-			/*line nativeplan/rc.ergo:350:13*/ v, ok := to.Get(x.Dst)
-			/*line nativeplan/rc.ergo:350:13*/ if ok {
-				/*line nativeplan/rc.ergo:351:3*/ t_1 := option__Some[[]int]{Value: v}
-				/*line nativeplan/rc.ergo:352:4*/ m5 = t_1.Value
+			/*line nativeplan/rc.ergo:353:2*/ x := s3.(compiler_snativeobj__AddrOf)
+			/*line nativeplan/rc.ergo:354:13*/ var m5 []int
+			/*line nativeplan/rc.ergo:354:13*/ v, ok := to.Get(x.Dst)
+			/*line nativeplan/rc.ergo:354:13*/ if ok {
+				/*line nativeplan/rc.ergo:355:3*/ t_1 := option__Some[[]int]{Value: v}
+				/*line nativeplan/rc.ergo:356:4*/ m5 = t_1.Value
 			} else {
-				/*line nativeplan/rc.ergo:354:4*/ m5 = []int{}
+				/*line nativeplan/rc.ergo:358:4*/ m5 = []int{}
 			}
-			/*line nativeplan/rc.ergo:350:3*/ had := m5
-			/*line nativeplan/rc.ergo:356:8*/ t_2 := to
-			/*line nativeplan/rc.ergo:356:8*/ t_2.Put(x.Dst, append(slices.Clip[[]int, int](had), x.Of))
-			/*line nativeplan/rc.ergo:356:3*/ to = t_2
+			/*line nativeplan/rc.ergo:354:3*/ had := m5
+			/*line nativeplan/rc.ergo:360:8*/ t_2 := to
+			/*line nativeplan/rc.ergo:360:8*/ t_2.Put(x.Dst, append(slices.Clip[[]int, int](had), x.Of))
+			/*line nativeplan/rc.ergo:360:3*/ to = t_2
 		default:
 		}
 	}
-	/*line nativeplan/rc.ergo:360:1*/ out := map[int]bool{}
-	/*line nativeplan/rc.ergo:361:1*/ for _, op_1 := range f.Ops {
-		/*line nativeplan/rc.ergo:362:2*/ through := (-1)
-		/*line nativeplan/rc.ergo:363:2*/ s14 := op_1
-		/*line nativeplan/rc.ergo:363:2*/ switch s14.(type) {
+	/*line nativeplan/rc.ergo:364:1*/ out := map[int]bool{}
+	/*line nativeplan/rc.ergo:365:1*/ for _, op_1 := range f.Ops {
+		/*line nativeplan/rc.ergo:366:2*/ through := (-1)
+		/*line nativeplan/rc.ergo:367:2*/ s14 := op_1
+		/*line nativeplan/rc.ergo:367:2*/ switch s14.(type) {
 		case compiler_snativeobj__Load:
-			/*line nativeplan/rc.ergo:364:2*/ x_1 := s14.(compiler_snativeobj__Load)
-			/*line nativeplan/rc.ergo:365:3*/ through = x_1.Ptr
+			/*line nativeplan/rc.ergo:368:2*/ x_1 := s14.(compiler_snativeobj__Load)
+			/*line nativeplan/rc.ergo:369:3*/ through = x_1.Ptr
 		case compiler_snativeobj__Store:
-			/*line nativeplan/rc.ergo:366:2*/ x_2 := s14.(compiler_snativeobj__Store)
-			/*line nativeplan/rc.ergo:367:3*/ through = x_2.Ptr
+			/*line nativeplan/rc.ergo:370:2*/ x_2 := s14.(compiler_snativeobj__Store)
+			/*line nativeplan/rc.ergo:371:3*/ through = x_2.Ptr
 		case compiler_snativeobj__StorePtr:
-			/*line nativeplan/rc.ergo:368:2*/ x_3 := s14.(compiler_snativeobj__StorePtr)
-			/*line nativeplan/rc.ergo:369:3*/ through = x_3.Ptr
+			/*line nativeplan/rc.ergo:372:2*/ x_3 := s14.(compiler_snativeobj__StorePtr)
+			/*line nativeplan/rc.ergo:373:3*/ through = x_3.Ptr
 		case compiler_snativeobj__FieldGet:
-			/*line nativeplan/rc.ergo:370:2*/ x_4 := s14.(compiler_snativeobj__FieldGet)
-			/*line nativeplan/rc.ergo:371:3*/ through = x_4.Base
+			/*line nativeplan/rc.ergo:374:2*/ x_4 := s14.(compiler_snativeobj__FieldGet)
+			/*line nativeplan/rc.ergo:375:3*/ through = x_4.Base
 		case compiler_snativeobj__FieldSet:
-			/*line nativeplan/rc.ergo:372:2*/ x_5 := s14.(compiler_snativeobj__FieldSet)
-			/*line nativeplan/rc.ergo:373:3*/ through = x_5.Ptr
+			/*line nativeplan/rc.ergo:376:2*/ x_5 := s14.(compiler_snativeobj__FieldSet)
+			/*line nativeplan/rc.ergo:377:3*/ through = x_5.Ptr
 		default:
 		}
-		/*line nativeplan/rc.ergo:376:2*/ skipped := false
-		/*line nativeplan/rc.ergo:377:2*/ for _, u := range compiler_snativeobj__OpUses(op_1) {
-			/*line nativeplan/rc.ergo:378:3*/ if u == through && !skipped {
-				/*line nativeplan/rc.ergo:379:4*/ skipped = true
-				/*line nativeplan/rc.ergo:380:4*/ continue
+		/*line nativeplan/rc.ergo:380:2*/ skipped := false
+		/*line nativeplan/rc.ergo:381:2*/ for _, u := range compiler_snativeobj__OpUses(op_1) {
+			/*line nativeplan/rc.ergo:382:3*/ if u == through && !skipped {
+				/*line nativeplan/rc.ergo:383:4*/ skipped = true
+				/*line nativeplan/rc.ergo:384:4*/ continue
 			}
-			/*line nativeplan/rc.ergo:382:3*/ v_1, ok_1 := to.Get(u)
-			/*line nativeplan/rc.ergo:382:3*/ if ok_1 {
-				/*line nativeplan/rc.ergo:383:3*/ ts_1 := option__Some[[]int]{Value: v_1}
-				/*line nativeplan/rc.ergo:384:4*/ for _, t := range ts_1.Value {
-					/*line nativeplan/rc.ergo:385:11*/ m := out
-					/*line nativeplan/rc.ergo:385:11*/ m[t] = true
-					/*line nativeplan/rc.ergo:385:5*/ out = m
+			/*line nativeplan/rc.ergo:386:3*/ v_1, ok_1 := to.Get(u)
+			/*line nativeplan/rc.ergo:386:3*/ if ok_1 {
+				/*line nativeplan/rc.ergo:387:3*/ ts_1 := option__Some[[]int]{Value: v_1}
+				/*line nativeplan/rc.ergo:388:4*/ for _, t := range ts_1.Value {
+					/*line nativeplan/rc.ergo:389:11*/ m := out
+					/*line nativeplan/rc.ergo:389:11*/ m[t] = true
+					/*line nativeplan/rc.ergo:389:5*/ out = m
 				}
 			}
 		}
 	}
-	/*line nativeplan/rc.ergo:391:1*/ return out
+	/*line nativeplan/rc.ergo:395:1*/ return out
 }
 
-//line nativeplan/rc.ergo:346
+//line nativeplan/rc.ergo:350
 
 //line nativeplan/rc.ergo:38:1
 func compiler_snativeplan__IsRC(p compiler_snativeobj__Package, t int) bool {
@@ -84127,16 +84127,16 @@ const compiler_sobjfmt__X64R8 uint8 = uint8(8)
 //line objfmt/amd64.ergo:29:5
 const compiler_sobjfmt__X64R9 uint8 = uint8(9)
 
-//line nativeplan/rc.ergo:481:1
+//line nativeplan/rc.ergo:512:1
 func compiler_snativeplan__rcView(p compiler_snativeobj__Package, f compiler_snativeobj__Func, pinned map[int]bool) (compiler_snativeobj__Func, error) {
-	/*line nativeplan/rc.ergo:481:1*/ var res ergoFlat[compiler_snativeobj__Func, compiler_snativeplan__NotLowered]
-	/*line nativeplan/rc.ergo:481:1*/ if compiler_snativeplan__rcViewFlat(p, f, pinned, &res) {
-		/*line nativeplan/rc.ergo:481:1*/ return compiler_snativeobj__Func{}, res.Err
+	/*line nativeplan/rc.ergo:512:1*/ var res ergoFlat[compiler_snativeobj__Func, compiler_snativeplan__NotLowered]
+	/*line nativeplan/rc.ergo:512:1*/ if compiler_snativeplan__rcViewFlat(p, f, pinned, &res) {
+		/*line nativeplan/rc.ergo:512:1*/ return compiler_snativeobj__Func{}, res.Err
 	}
-	/*line nativeplan/rc.ergo:513:1*/ return res.Val, nil
+	/*line nativeplan/rc.ergo:544:1*/ return res.Val, nil
 }
 
-//line nativeplan/rc.ergo:482
+//line nativeplan/rc.ergo:513
 
 //line nativeplan/rc.ergo:97:1
 func compiler_snativeplan__noRC() compiler_snativeplan__RCPlan {
@@ -84145,35 +84145,35 @@ func compiler_snativeplan__noRC() compiler_snativeplan__RCPlan {
 
 //line nativeplan/rc.ergo:98
 
-//line nativeplan/rc.ergo:432:1
+//line nativeplan/rc.ergo:436:1
 func compiler_snativeplan__pointersOfMany(f compiler_snativeobj__Func) map[int]bool {
-	/*line nativeplan/rc.ergo:433:1*/ first := map[int]int{}
-	/*line nativeplan/rc.ergo:434:1*/ out := map[int]bool{}
-	/*line nativeplan/rc.ergo:435:1*/ for _, op := range f.Ops {
-		/*line nativeplan/rc.ergo:436:2*/ s4 := op
-		/*line nativeplan/rc.ergo:436:2*/ switch s4.(type) {
+	/*line nativeplan/rc.ergo:437:1*/ first := map[int]int{}
+	/*line nativeplan/rc.ergo:438:1*/ out := map[int]bool{}
+	/*line nativeplan/rc.ergo:439:1*/ for _, op := range f.Ops {
+		/*line nativeplan/rc.ergo:440:2*/ s4 := op
+		/*line nativeplan/rc.ergo:440:2*/ switch s4.(type) {
 		case compiler_snativeobj__AddrOf:
-			/*line nativeplan/rc.ergo:437:2*/ x := s4.(compiler_snativeobj__AddrOf)
-			/*line nativeplan/rc.ergo:438:3*/ v, ok := first[x.Dst]
-			/*line nativeplan/rc.ergo:438:3*/ if ok {
-				/*line nativeplan/rc.ergo:439:3*/ t_1 := option__Some[int]{Value: v}
-				/*line nativeplan/rc.ergo:440:4*/ if t_1.Value != x.Of {
-					/*line nativeplan/rc.ergo:441:11*/ m := out
-					/*line nativeplan/rc.ergo:441:11*/ m[x.Dst] = true
-					/*line nativeplan/rc.ergo:441:5*/ out = m
+			/*line nativeplan/rc.ergo:441:2*/ x := s4.(compiler_snativeobj__AddrOf)
+			/*line nativeplan/rc.ergo:442:3*/ v, ok := first[x.Dst]
+			/*line nativeplan/rc.ergo:442:3*/ if ok {
+				/*line nativeplan/rc.ergo:443:3*/ t_1 := option__Some[int]{Value: v}
+				/*line nativeplan/rc.ergo:444:4*/ if t_1.Value != x.Of {
+					/*line nativeplan/rc.ergo:445:11*/ m := out
+					/*line nativeplan/rc.ergo:445:11*/ m[x.Dst] = true
+					/*line nativeplan/rc.ergo:445:5*/ out = m
 				}
 			} else {
-				/*line nativeplan/rc.ergo:444:12*/ m_1 := first
-				/*line nativeplan/rc.ergo:444:12*/ m_1[x.Dst] = x.Of
-				/*line nativeplan/rc.ergo:444:4*/ first = m_1
+				/*line nativeplan/rc.ergo:448:12*/ m_1 := first
+				/*line nativeplan/rc.ergo:448:12*/ m_1[x.Dst] = x.Of
+				/*line nativeplan/rc.ergo:448:4*/ first = m_1
 			}
 		default:
 		}
 	}
-	/*line nativeplan/rc.ergo:449:1*/ return out
+	/*line nativeplan/rc.ergo:453:1*/ return out
 }
 
-//line nativeplan/rc.ergo:433
+//line nativeplan/rc.ergo:437
 
 //line nativeplan/rc.ergo:25:1
 type compiler_snativeplan__rcBuild struct {
@@ -84302,31 +84302,31 @@ func (b *compiler_sperceus__Builder) EmitImmortal(blk uint32, tag uint32) uint32
 
 //line perceus/cfg.ergo:570
 
-//line nativeplan/rc.ergo:274:1
+//line nativeplan/rc.ergo:278:1
 func (rb *compiler_snativeplan__rcBuild) closeBr(slots []int, target uint32, at int) error {
-	/*line nativeplan/rc.ergo:275:1*/ rb.note(at)
-	/*line nativeplan/rc.ergo:276:16*/ arg := &rb.b
-	/*line nativeplan/rc.ergo:276:26*/ arg_1 := rb.blk
-	/*line nativeplan/rc.ergo:276:77*/ v, err := ergo__ClonercBuild(*rb).edgeArgs(slots)
-	/*line nativeplan/rc.ergo:276:77*/ if err != nil {
-		/*line nativeplan/rc.ergo:276:77*/ return err
+	/*line nativeplan/rc.ergo:279:1*/ rb.note(at)
+	/*line nativeplan/rc.ergo:280:16*/ arg := &rb.b
+	/*line nativeplan/rc.ergo:280:26*/ arg_1 := rb.blk
+	/*line nativeplan/rc.ergo:280:77*/ v, err := ergo__ClonercBuild(*rb).edgeArgs(slots)
+	/*line nativeplan/rc.ergo:280:77*/ if err != nil {
+		/*line nativeplan/rc.ergo:280:77*/ return err
 	}
-	/*line nativeplan/rc.ergo:276:77*/ {
-		/*line nativeplan/rc.ergo:276:31*/ p2_inl0 := compiler_sperceus__BranchTarget{Block: target, Args: v}
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:669:1*/ arg.linkInst(arg_1, compiler_sperceus__Inst{Op: uint8(13), Dst: uint32(4294967295), Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: uint32(0), Aux1: uint32(0), ArgStart: uint32(0), ArgLen: uint32(0)})
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:670:1*/ bi_inl0 := int(arg_1)
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:671:1*/ arg.blkSucc0[bi_inl0] = p2_inl0.Block
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:672:1*/ p_inl0 := arg.appendEdgeArgs(p2_inl0.Args)
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:672:1*/ s0s_inl0 := p_inl0.F0
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:672:1*/ s0n_inl0 := p_inl0.F1
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:673:1*/ arg.blkS0Start[bi_inl0] = s0s_inl0
-		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@276.2:674:1*/ arg.blkS0Len[bi_inl0] = s0n_inl0
+	/*line nativeplan/rc.ergo:280:77*/ {
+		/*line nativeplan/rc.ergo:280:31*/ p2_inl0 := compiler_sperceus__BranchTarget{Block: target, Args: v}
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:669:1*/ arg.linkInst(arg_1, compiler_sperceus__Inst{Op: uint8(13), Dst: uint32(4294967295), Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: uint32(0), Aux1: uint32(0), ArgStart: uint32(0), ArgLen: uint32(0)})
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:670:1*/ bi_inl0 := int(arg_1)
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:671:1*/ arg.blkSucc0[bi_inl0] = p2_inl0.Block
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:672:1*/ p_inl0 := arg.appendEdgeArgs(p2_inl0.Args)
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:672:1*/ s0s_inl0 := p_inl0.F0
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:672:1*/ s0n_inl0 := p_inl0.F1
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:673:1*/ arg.blkS0Start[bi_inl0] = s0s_inl0
+		/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@280.2:674:1*/ arg.blkS0Len[bi_inl0] = s0n_inl0
 	}
-	/*line nativeplan/rc.ergo:277:1*/ rb.open = false
-	/*line nativeplan/rc.ergo:278:1*/ return nil
+	/*line nativeplan/rc.ergo:281:1*/ rb.open = false
+	/*line nativeplan/rc.ergo:282:1*/ return nil
 }
 
-//line nativeplan/rc.ergo:275
+//line nativeplan/rc.ergo:279
 
 //line nativeplan/rc.ergo:137:1
 func (rb *compiler_snativeplan__rcBuild) enter(blk uint32, slots []int) {
@@ -84680,52 +84680,51 @@ func (rb *compiler_snativeplan__rcBuild) rcOpFor(p compiler_snativeobj__Package,
 			}
 		}
 		/*line nativeplan/rc.ergo:245:2*/ for _, s := range x_15.Args {
-			/*line nativeplan/rc.ergo:246:6*/ value, found := rb.addrOf[s]
-			/*line nativeplan/rc.ergo:246:6*/ entry := option__Option[int]{}.of1(option__None{})
-			/*line nativeplan/rc.ergo:246:6*/ if found {
-				/*line nativeplan/rc.ergo:246:6*/ entry = option__Option[int]{}.of0(option__Some[int]{Value: value})
+			/*line nativeplan/rc.ergo:246:3*/ v_10, ok_1 := rb.addrOf[s]
+			/*line nativeplan/rc.ergo:246:3*/ if ok_1 {
+				/*line nativeplan/rc.ergo:247:3*/ t_1 := option__Some[int]{Value: v_10}
+				/*line nativeplan/rc.ergo:248:4*/ if compiler_snativeplan__IsRC(p, f_Slots[t_1.Value]) {
+					/*line nativeplan/rc.ergo:249:5*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: "Call", Why: "a call given the address of a reference-counted slot"}
+				}
 			}
-			/*line nativeplan/rc.ergo:246:6*/ if entry != (option__Option[int]{}).of1((option__None{})) {
-				/*line nativeplan/rc.ergo:247:4*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: "Call", Why: "a call given the address of a reference-counted slot"}
-			}
 		}
-		/*line nativeplan/rc.ergo:250:2*/ if len(rcDsts) > 1 {
-			/*line nativeplan/rc.ergo:251:3*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: "Call", Why: "a call with two reference-counted results"}
+		/*line nativeplan/rc.ergo:254:2*/ if len(rcDsts) > 1 {
+			/*line nativeplan/rc.ergo:255:3*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: "Call", Why: "a call with two reference-counted results"}
 		}
-		/*line nativeplan/rc.ergo:253:2*/ rb.note(i)
-		/*line nativeplan/rc.ergo:254:27*/ arg_21 := &rb.b
-		/*line nativeplan/rc.ergo:254:37*/ arg_22 := rb.blk
-		/*line nativeplan/rc.ergo:254:69*/ v_10, err_11 := ergo__ClonercBuild(*rb).rcArgs(p, f, x_15.Args)
-		/*line nativeplan/rc.ergo:254:69*/ if err_11 != nil {
-			/*line nativeplan/rc.ergo:254:69*/ return err_11
+		/*line nativeplan/rc.ergo:257:2*/ rb.note(i)
+		/*line nativeplan/rc.ergo:258:27*/ arg_21 := &rb.b
+		/*line nativeplan/rc.ergo:258:37*/ arg_22 := rb.blk
+		/*line nativeplan/rc.ergo:258:69*/ v_11, err_11 := ergo__ClonercBuild(*rb).rcArgs(p, f, x_15.Args)
+		/*line nativeplan/rc.ergo:258:69*/ if err_11 != nil {
+			/*line nativeplan/rc.ergo:258:69*/ return err_11
 		}
-		/*line nativeplan/rc.ergo:254:2*/ var r_1 uint32
-		/*line nativeplan/rc.ergo:254:69*/ {
-			/*line nativeplan/rc.ergo:254:42*/ p2_inl6 := compiler_sperceus__CallSpec{Args: v_10, DstSpec: compiler_snativeplan__rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: len(rcDsts) == 1}
-			/*line nativeplan/rc.ergo:254:69*/ if p2_inl6.HasDst {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:642:28*/ r_1 = arg_21.allocVal(p2_inl6.DstSpec, false)
+		/*line nativeplan/rc.ergo:258:2*/ var r_1 uint32
+		/*line nativeplan/rc.ergo:258:69*/ {
+			/*line nativeplan/rc.ergo:258:42*/ p2_inl6 := compiler_sperceus__CallSpec{Args: v_11, DstSpec: compiler_snativeplan__rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: len(rcDsts) == 1}
+			/*line nativeplan/rc.ergo:258:69*/ if p2_inl6.HasDst {
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:642:28*/ r_1 = arg_21.allocVal(p2_inl6.DstSpec, false)
 			} else {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:642:70*/ r_1 = uint32(4294967295)
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:642:70*/ r_1 = uint32(4294967295)
 			}
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:643:1*/ p_inl6 := arg_21.appendCallArgs(p2_inl6.Args)
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:643:1*/ start_inl6 := p_inl6.F0
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:643:1*/ n_inl6 := p_inl6.F1
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:644:11*/ var esc_inl6 uint32
-			/*line nativeplan/rc.ergo:254:69*/ if p2_inl6.Escapes {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:644:29*/ esc_inl6 = uint32(1)
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:643:1*/ p_inl6 := arg_21.appendCallArgs(p2_inl6.Args)
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:643:1*/ start_inl6 := p_inl6.F0
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:643:1*/ n_inl6 := p_inl6.F1
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:644:11*/ var esc_inl6 uint32
+			/*line nativeplan/rc.ergo:258:69*/ if p2_inl6.Escapes {
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:644:29*/ esc_inl6 = uint32(1)
 			} else {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:644:48*/ esc_inl6 = uint32(0)
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:644:48*/ esc_inl6 = uint32(0)
 			}
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@254.11:645:1*/ arg_21.linkInst(arg_22, compiler_sperceus__Inst{Op: uint8(11), Dst: r_1, Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: esc_inl6, Aux1: uint32(0), ArgStart: start_inl6, ArgLen: n_inl6})
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@258.11:645:1*/ arg_21.linkInst(arg_22, compiler_sperceus__Inst{Op: uint8(11), Dst: r_1, Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: esc_inl6, Aux1: uint32(0), ArgStart: start_inl6, ArgLen: n_inl6})
 		}
-		/*line nativeplan/rc.ergo:255:2*/ if len(rcDsts) == 1 {
-			/*line nativeplan/rc.ergo:256:3*/ rb.bindSlot(rcDsts[0], r_1)
+		/*line nativeplan/rc.ergo:259:2*/ if len(rcDsts) == 1 {
+			/*line nativeplan/rc.ergo:260:3*/ rb.bindSlot(rcDsts[0], r_1)
 		}
 	default:
-		/*line nativeplan/rc.ergo:259:22*/ hole := compiler_snativeplan__OpName(op)
-		/*line nativeplan/rc.ergo:259:2*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: hole, Why: "a reference-counted slot in this op is not lowered yet"}
+		/*line nativeplan/rc.ergo:263:22*/ hole := compiler_snativeplan__OpName(op)
+		/*line nativeplan/rc.ergo:263:2*/ return compiler_snativeplan__NotLowered{Stage: "rc", Kind: hole, Why: "a reference-counted slot in this op is not lowered yet"}
 	}
-	/*line nativeplan/rc.ergo:261:1*/ return nil
+	/*line nativeplan/rc.ergo:265:1*/ return nil
 }
 
 //line nativeplan/rc.ergo:176
@@ -84997,23 +84996,23 @@ type compiler_sperceus__Inst struct {
 	/*line perceus/cfg.ergo:161:1*/
 }
 
-//line nativeplan/rc.ergo:280:1
+//line nativeplan/rc.ergo:284:1
 func compiler_snativeplan__appendAt(m map[int][]compiler_snativeplan__RCOp, k int, xs []compiler_snativeplan__RCOp) map[int][]compiler_snativeplan__RCOp {
-	/*line nativeplan/rc.ergo:281:12*/ var m3 []compiler_snativeplan__RCOp
-	/*line nativeplan/rc.ergo:281:12*/ v_1, ok := m[k]
-	/*line nativeplan/rc.ergo:281:12*/ if ok {
-		/*line nativeplan/rc.ergo:282:1*/ v_2 := option__Some[[]compiler_snativeplan__RCOp]{Value: v_1}
-		/*line nativeplan/rc.ergo:283:2*/ m3 = v_2.Value
+	/*line nativeplan/rc.ergo:285:12*/ var m3 []compiler_snativeplan__RCOp
+	/*line nativeplan/rc.ergo:285:12*/ v_1, ok := m[k]
+	/*line nativeplan/rc.ergo:285:12*/ if ok {
+		/*line nativeplan/rc.ergo:286:1*/ v_2 := option__Some[[]compiler_snativeplan__RCOp]{Value: v_1}
+		/*line nativeplan/rc.ergo:287:2*/ m3 = v_2.Value
 	} else {
-		/*line nativeplan/rc.ergo:285:2*/ m3 = []compiler_snativeplan__RCOp{}
+		/*line nativeplan/rc.ergo:289:2*/ m3 = []compiler_snativeplan__RCOp{}
 	}
-	/*line nativeplan/rc.ergo:281:1*/ have := m3
-	/*line nativeplan/rc.ergo:287:1*/ m_1 := maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](m)
-	/*line nativeplan/rc.ergo:287:1*/ m_1[k] = ergo.SlicesConcat[compiler_snativeplan__RCOp](slices.Clip[[]compiler_snativeplan__RCOp, compiler_snativeplan__RCOp](have), xs)
-	/*line nativeplan/rc.ergo:287:1*/ return m_1
+	/*line nativeplan/rc.ergo:285:1*/ have := m3
+	/*line nativeplan/rc.ergo:291:1*/ m_1 := maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](m)
+	/*line nativeplan/rc.ergo:291:1*/ m_1[k] = ergo.SlicesConcat[compiler_snativeplan__RCOp](slices.Clip[[]compiler_snativeplan__RCOp, compiler_snativeplan__RCOp](have), xs)
+	/*line nativeplan/rc.ergo:291:1*/ return m_1
 }
 
-//line nativeplan/rc.ergo:281
+//line nativeplan/rc.ergo:285
 
 //line perceus/cfg.ergo:102:1
 func compiler_sperceus__OpName(op uint8) string {
@@ -85055,56 +85054,56 @@ func compiler_sperceus__OpName(op uint8) string {
 
 //line perceus/cfg.ergo:103
 
-//line nativeplan/rc.ergo:290:1
+//line nativeplan/rc.ergo:294:1
 func compiler_snativeplan__rcOps(out compiler_sperceus__Program, valSlot map[uint32]int, blk uint32) (struct {
-	/*line nativeplan/rc.ergo:290:1*/ F0 []compiler_snativeplan__RCOp
-	/*line nativeplan/rc.ergo:290:1*/ F1 bool
-	/*line nativeplan/rc.ergo:290:1*/
+	/*line nativeplan/rc.ergo:294:1*/ F0 []compiler_snativeplan__RCOp
+	/*line nativeplan/rc.ergo:294:1*/ F1 bool
+	/*line nativeplan/rc.ergo:294:1*/
 }, error) {
-	/*line nativeplan/rc.ergo:291:1*/ b := out.BlockAt(blk)
-	/*line nativeplan/rc.ergo:292:1*/ ops := []compiler_snativeplan__RCOp{}
-	/*line nativeplan/rc.ergo:293:1*/ r := ergo__Range[int]{Start: int(b.InstStart), End: int(b.InstStart) + int(b.InstLen)}
-	/*line nativeplan/rc.ergo:293:1*/ for k := r.Start; k < r.End; k++ {
-		/*line nativeplan/rc.ergo:294:2*/ ins := out.InstAt(uint32(k))
-		/*line nativeplan/rc.ergo:295:2*/ if ins.Op == uint8(2) || ins.Op == uint8(3) {
-			/*line nativeplan/rc.ergo:296:14*/ var m8 int
-			/*line nativeplan/rc.ergo:296:14*/ v, ok := valSlot[ins.Arg0]
-			/*line nativeplan/rc.ergo:296:14*/ if ok {
-				/*line nativeplan/rc.ergo:297:3*/ s_1 := option__Some[int]{Value: v}
-				/*line nativeplan/rc.ergo:298:4*/ m8 = s_1.Value
+	/*line nativeplan/rc.ergo:295:1*/ b := out.BlockAt(blk)
+	/*line nativeplan/rc.ergo:296:1*/ ops := []compiler_snativeplan__RCOp{}
+	/*line nativeplan/rc.ergo:297:1*/ r := ergo__Range[int]{Start: int(b.InstStart), End: int(b.InstStart) + int(b.InstLen)}
+	/*line nativeplan/rc.ergo:297:1*/ for k := r.Start; k < r.End; k++ {
+		/*line nativeplan/rc.ergo:298:2*/ ins := out.InstAt(uint32(k))
+		/*line nativeplan/rc.ergo:299:2*/ if ins.Op == uint8(2) || ins.Op == uint8(3) {
+			/*line nativeplan/rc.ergo:300:14*/ var m8 int
+			/*line nativeplan/rc.ergo:300:14*/ v, ok := valSlot[ins.Arg0]
+			/*line nativeplan/rc.ergo:300:14*/ if ok {
+				/*line nativeplan/rc.ergo:301:3*/ s_1 := option__Some[int]{Value: v}
+				/*line nativeplan/rc.ergo:302:4*/ m8 = s_1.Value
 			} else {
-				/*line nativeplan/rc.ergo:300:24*/ a := ins.Op
-				/*line nativeplan/rc.ergo:300:24*/ i := 0
-				/*line nativeplan/rc.ergo:300:24*/ i = i*256 + int(a)
-				/*line nativeplan/rc.ergo:300:24*/ var v_1 string
-				/*line nativeplan/rc.ergo:300:24*/ if (&ergo__compiler_sperceus__tabOpNameK[i]).Ready() {
-					/*line nativeplan/rc.ergo:300:24*/ v_1 = ergo__compiler_sperceus__tabOpNameV[i]
+				/*line nativeplan/rc.ergo:304:24*/ a := ins.Op
+				/*line nativeplan/rc.ergo:304:24*/ i := 0
+				/*line nativeplan/rc.ergo:304:24*/ i = i*256 + int(a)
+				/*line nativeplan/rc.ergo:304:24*/ var v_1 string
+				/*line nativeplan/rc.ergo:304:24*/ if (&ergo__compiler_sperceus__tabOpNameK[i]).Ready() {
+					/*line nativeplan/rc.ergo:304:24*/ v_1 = ergo__compiler_sperceus__tabOpNameV[i]
 				} else {
-					/*line nativeplan/rc.ergo:300:24*/ v_1 = ergo__compiler_sperceus__tabOpNameFill(i, a)
+					/*line nativeplan/rc.ergo:304:24*/ v_1 = ergo__compiler_sperceus__tabOpNameFill(i, a)
 				}
-				/*line nativeplan/rc.ergo:300:4*/ return struct {
+				/*line nativeplan/rc.ergo:304:4*/ return struct {
 					F0 []compiler_snativeplan__RCOp
 					F1 bool
 				}{}, compiler_snativeplan__NotLowered{Stage: "rc", Kind: v_1, Why: "an RC op on a value with no slot"}
 			}
-			/*line nativeplan/rc.ergo:296:3*/ slot := m8
-			/*line nativeplan/rc.ergo:302:3*/ ops = append(ops, compiler_snativeplan__RCOp{Dup: ins.Op == uint8(2), Slot: slot})
+			/*line nativeplan/rc.ergo:300:3*/ slot := m8
+			/*line nativeplan/rc.ergo:306:3*/ ops = append(ops, compiler_snativeplan__RCOp{Dup: ins.Op == uint8(2), Slot: slot})
 		} else {
-			/*line nativeplan/rc.ergo:303:9*/ if ins.Op != uint8(13) {
-				/*line nativeplan/rc.ergo:304:3*/ return struct {
+			/*line nativeplan/rc.ergo:307:9*/ if ins.Op != uint8(13) {
+				/*line nativeplan/rc.ergo:308:3*/ return struct {
 					F0 []compiler_snativeplan__RCOp
 					F1 bool
 				}{F0: ops, F1: false}, nil
 			}
 		}
 	}
-	/*line nativeplan/rc.ergo:307:1*/ return struct {
+	/*line nativeplan/rc.ergo:311:1*/ return struct {
 		F0 []compiler_snativeplan__RCOp
 		F1 bool
 	}{F0: ops, F1: true}, nil
 }
 
-//line nativeplan/rc.ergo:291
+//line nativeplan/rc.ergo:295
 
 //line perceus/transform.ergo:4:1
 type compiler_sperceus__TransformStats struct {
@@ -102535,53 +102534,53 @@ func (b *compiler_sperceus__Builder) EmitMoveUse(blk uint32, val uint32, spec co
 
 //line perceus/cfg.ergo:618
 
-//line nativeplan/rc.ergo:263:1
+//line nativeplan/rc.ergo:267:1
 func (rb *compiler_snativeplan__rcBuild) storeRC(i int, ptr int, val int) error {
-	/*line nativeplan/rc.ergo:264:1*/ v, ok := rb.addrOf[ptr]
-	/*line nativeplan/rc.ergo:264:1*/ if ok {
-		/*line nativeplan/rc.ergo:265:1*/ s_1 := option__Some[int]{Value: v}
-		/*line nativeplan/rc.ergo:266:2*/ rb.note(i)
-		/*line nativeplan/rc.ergo:267:17*/ arg_2 := s_1.Value
-		/*line nativeplan/rc.ergo:267:44*/ arg := &rb.b
-		/*line nativeplan/rc.ergo:267:54*/ arg_1 := rb.blk
-		/*line nativeplan/rc.ergo:267:63*/ v_1, err := ergo__ClonercBuild(*rb).curOf(val)
-		/*line nativeplan/rc.ergo:267:63*/ if err != nil {
-			/*line nativeplan/rc.ergo:267:63*/ return err
+	/*line nativeplan/rc.ergo:268:1*/ v, ok := rb.addrOf[ptr]
+	/*line nativeplan/rc.ergo:268:1*/ if ok {
+		/*line nativeplan/rc.ergo:269:1*/ s_1 := option__Some[int]{Value: v}
+		/*line nativeplan/rc.ergo:270:2*/ rb.note(i)
+		/*line nativeplan/rc.ergo:271:17*/ arg_2 := s_1.Value
+		/*line nativeplan/rc.ergo:271:44*/ arg := &rb.b
+		/*line nativeplan/rc.ergo:271:54*/ arg_1 := rb.blk
+		/*line nativeplan/rc.ergo:271:63*/ v_1, err := ergo__ClonercBuild(*rb).curOf(val)
+		/*line nativeplan/rc.ergo:271:63*/ if err != nil {
+			/*line nativeplan/rc.ergo:271:63*/ return err
 		}
-		/*line nativeplan/rc.ergo:267:2*/ rb.bindSlot(arg_2, arg.EmitMoveUse(arg_1, v_1, compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)}))
+		/*line nativeplan/rc.ergo:271:2*/ rb.bindSlot(arg_2, arg.EmitMoveUse(arg_1, v_1, compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)}))
 	} else {
-		/*line nativeplan/rc.ergo:269:2*/ rb.note(i)
-		/*line nativeplan/rc.ergo:270:27*/ arg_3 := &rb.b
-		/*line nativeplan/rc.ergo:270:37*/ arg_4 := rb.blk
-		/*line nativeplan/rc.ergo:270:78*/ v_2, err_1 := ergo__ClonercBuild(*rb).curOf(val)
-		/*line nativeplan/rc.ergo:270:78*/ if err_1 != nil {
-			/*line nativeplan/rc.ergo:270:78*/ return err_1
+		/*line nativeplan/rc.ergo:273:2*/ rb.note(i)
+		/*line nativeplan/rc.ergo:274:27*/ arg_3 := &rb.b
+		/*line nativeplan/rc.ergo:274:37*/ arg_4 := rb.blk
+		/*line nativeplan/rc.ergo:274:78*/ v_2, err_1 := ergo__ClonercBuild(*rb).curOf(val)
+		/*line nativeplan/rc.ergo:274:78*/ if err_1 != nil {
+			/*line nativeplan/rc.ergo:274:78*/ return err_1
 		}
-		/*line nativeplan/rc.ergo:270:78*/ {
-			/*line nativeplan/rc.ergo:270:42*/ p2_inl0 := compiler_sperceus__CallSpec{Args: []uint32{v_2}, DstSpec: compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)}, Escapes: true, MayFail: false, HasDst: false}
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:642:11*/ var dst_inl0 uint32
-			/*line nativeplan/rc.ergo:270:78*/ if p2_inl0.HasDst {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:642:28*/ dst_inl0 = arg_3.allocVal(p2_inl0.DstSpec, false)
+		/*line nativeplan/rc.ergo:274:78*/ {
+			/*line nativeplan/rc.ergo:274:42*/ p2_inl0 := compiler_sperceus__CallSpec{Args: []uint32{v_2}, DstSpec: compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)}, Escapes: true, MayFail: false, HasDst: false}
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:642:11*/ var dst_inl0 uint32
+			/*line nativeplan/rc.ergo:274:78*/ if p2_inl0.HasDst {
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:642:28*/ dst_inl0 = arg_3.allocVal(p2_inl0.DstSpec, false)
 			} else {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:642:70*/ dst_inl0 = uint32(4294967295)
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:642:70*/ dst_inl0 = uint32(4294967295)
 			}
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:643:1*/ p_inl0 := arg_3.appendCallArgs(p2_inl0.Args)
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:643:1*/ start_inl0 := p_inl0.F0
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:643:1*/ n_inl0 := p_inl0.F1
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:644:11*/ var esc_inl0 uint32
-			/*line nativeplan/rc.ergo:270:78*/ if p2_inl0.Escapes {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:644:29*/ esc_inl0 = uint32(1)
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:643:1*/ p_inl0 := arg_3.appendCallArgs(p2_inl0.Args)
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:643:1*/ start_inl0 := p_inl0.F0
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:643:1*/ n_inl0 := p_inl0.F1
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:644:11*/ var esc_inl0 uint32
+			/*line nativeplan/rc.ergo:274:78*/ if p2_inl0.Escapes {
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:644:29*/ esc_inl0 = uint32(1)
 			} else {
-				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:644:48*/ esc_inl0 = uint32(0)
+				/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:644:48*/ esc_inl0 = uint32(0)
 			}
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:645:1*/ arg_3.linkInst(arg_4, compiler_sperceus__Inst{Op: uint8(11), Dst: dst_inl0, Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: esc_inl0, Aux1: uint32(0), ArgStart: start_inl0, ArgLen: n_inl0})
-			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@270.11:646:1*/ _ = dst_inl0
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:645:1*/ arg_3.linkInst(arg_4, compiler_sperceus__Inst{Op: uint8(11), Dst: dst_inl0, Arg0: uint32(4294967295), Arg1: uint32(4294967295), Aux0: esc_inl0, Aux1: uint32(0), ArgStart: start_inl0, ArgLen: n_inl0})
+			/*line perceus/cfg.ergo#ergo-inline-nativeplan/rc.ergo@274.11:646:1*/ _ = dst_inl0
 		}
 	}
-	/*line nativeplan/rc.ergo:272:1*/ return nil
+	/*line nativeplan/rc.ergo:276:1*/ return nil
 }
 
-//line nativeplan/rc.ergo:264
+//line nativeplan/rc.ergo:268
 
 //line perceus/cfg.ergo:864:1
 func (p compiler_sperceus__Program) ValidateProgram() error {
@@ -124597,7 +124596,7 @@ func compiler_slower__buildDepIndexes(env *ergo__Env, k compiler_scheck_sexpr__P
 		/*line lower/cache.ergo:234:5*/ if found {
 			/*line lower/cache.ergo:234:5*/ entry = option__Option[compiler_slower__pkgFlatIndex]{}.of0(option__Some[compiler_slower__pkgFlatIndex]{Value: value_1})
 		}
-		/*line lower/cache.ergo:234:5*/ if ergo__EqualOption_9(entry, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
+		/*line lower/cache.ergo:234:5*/ if ergo__EqualOption_10(entry, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
 			/*line lower/cache.ergo:235:19*/ arg := d.Path
 			/*line lower/cache.ergo:235:25*/ v := compiler_slower__buildPkgFlatIndex(env, d.K, d.S)
 			/*line lower/cache.ergo:235:9*/ m := out
@@ -124612,7 +124611,7 @@ func compiler_slower__buildDepIndexes(env *ergo__Env, k compiler_scheck_sexpr__P
 		/*line lower/cache.ergo:239:5*/ if found_1 {
 			/*line lower/cache.ergo:239:5*/ entry_1 = option__Option[compiler_slower__pkgFlatIndex]{}.of0(option__Some[compiler_slower__pkgFlatIndex]{Value: value_2})
 		}
-		/*line lower/cache.ergo:239:5*/ if ergo__EqualOption_9(entry_1, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
+		/*line lower/cache.ergo:239:5*/ if ergo__EqualOption_10(entry_1, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
 			/*line lower/cache.ergo:240:3*/ v_1, ok := shapeImports[p]
 			/*line lower/cache.ergo:240:3*/ if ok {
 				/*line lower/cache.ergo:241:3*/ d_1 := v_1
@@ -124633,7 +124632,7 @@ func compiler_slower__buildDepIndexes(env *ergo__Env, k compiler_scheck_sexpr__P
 		/*line lower/cache.ergo:249:5*/ if found_2 {
 			/*line lower/cache.ergo:249:5*/ entry_2 = option__Option[compiler_slower__pkgFlatIndex]{}.of0(option__Some[compiler_slower__pkgFlatIndex]{Value: value_3})
 		}
-		/*line lower/cache.ergo:249:5*/ if ergo__EqualOption_9(entry_2, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
+		/*line lower/cache.ergo:249:5*/ if ergo__EqualOption_10(entry_2, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
 			/*line lower/cache.ergo:250:19*/ arg_2 := d_2.Path
 			/*line lower/cache.ergo:250:25*/ v_4 := compiler_slower__buildPkgFlatIndex(env, d_2.K, d_2.S)
 			/*line lower/cache.ergo:250:9*/ m_2 := out
@@ -124647,7 +124646,7 @@ func compiler_slower__buildDepIndexes(env *ergo__Env, k compiler_scheck_sexpr__P
 		/*line lower/cache.ergo:255:5*/ if found_3 {
 			/*line lower/cache.ergo:255:5*/ entry_3 = option__Option[compiler_slower__pkgFlatIndex]{}.of0(option__Some[compiler_slower__pkgFlatIndex]{Value: value_4})
 		}
-		/*line lower/cache.ergo:255:5*/ if ergo__EqualOption_9(entry_3, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
+		/*line lower/cache.ergo:255:5*/ if ergo__EqualOption_10(entry_3, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
 			/*line lower/cache.ergo:256:19*/ arg_3 := d_3.Path
 			/*line lower/cache.ergo:256:25*/ v_5 := compiler_slower__buildPkgFlatIndex(env, d_3.K, d_3.S)
 			/*line lower/cache.ergo:256:9*/ m_3 := out
@@ -124704,7 +124703,7 @@ func (st compiler_slower__fnb) buildUnionLayoutCache(env *ergo__Env, rootIdx com
 			/*line lower/cache.ergo:1558:6*/ if found {
 				/*line lower/cache.ergo:1558:6*/ entry = option__Option[compiler_slower__pkgFlatIndex]{}.of0(option__Some[compiler_slower__pkgFlatIndex]{Value: value_1})
 			}
-			/*line lower/cache.ergo:1558:6*/ if ergo__EqualOption_9(entry, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
+			/*line lower/cache.ergo:1558:6*/ if ergo__EqualOption_10(entry, (option__Option[compiler_slower__pkgFlatIndex]{}).of1((option__None{}))) {
 				/*line lower/cache.ergo:1559:36*/ arg := dep.Path
 				/*line lower/cache.ergo:1559:42*/ v := compiler_slower__buildPkgFlatIndex(env, dep.K, dep.S)
 				/*line lower/cache.ergo:1559:17*/ m_2 := fullDepIdx
@@ -151483,7 +151482,7 @@ func (p compiler_snativeobj__Package) checkOp(f compiler_snativeobj__Func, op co
 			/*line nativeobj/check.ergo:345:3*/ return compiler_snativeobj__bad(f.Name + ": make-closure unknown target " + mc.Target)
 		}
 		/*line nativeobj/check.ergo:347:2*/ dt_1 := p.Types[f.slotType(mc.Dst)]
-		/*line nativeobj/check.ergo:348:2*/ if !ergo__EqualSlice_55(dt_1.Params, p.Funcs[ti].Params) || !ergo__EqualSlice_55(dt_1.Results, p.Funcs[ti].Results) {
+		/*line nativeobj/check.ergo:348:2*/ if !ergo__EqualSlice_58(dt_1.Params, p.Funcs[ti].Params) || !ergo__EqualSlice_58(dt_1.Results, p.Funcs[ti].Results) {
 			/*line nativeobj/check.ergo:349:3*/ return compiler_snativeobj__bad(f.Name + ": make-closure target signature mismatch")
 		}
 		/*line nativeobj/check.ergo:351:2*/ if mc.Env >= 0 {
@@ -162983,7 +162982,7 @@ func compiler_scheck_sexpr__zeroAuthorityText(env *ergo__Env, s *compiler_scheck
 			F1 string
 		}{F0: "", F1: ""}
 	}
-	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:142:1*/ p_1 := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:142:1*/ r := p_1.F0
 	/*line check/expr/value_rules.ergo:142:1*/ targs := p_1.F1
 	/*line check/expr/value_rules.ergo:143:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -163232,7 +163231,7 @@ func compiler_scheck_sexpr__hasZeroValue(env *ergo__Env, s *compiler_scheck_ssto
 			}
 		}
 	}
-	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:224:1*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:224:1*/ r := p.F0
 	/*line check/expr/value_rules.ergo:224:1*/ targs := p.F1
 	/*line check/expr/value_rules.ergo:225:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -168536,7 +168535,7 @@ func (st compiler_slower__fnb) frameImportedMemberAdmitted(member dense__ID[comp
 		case uint8(0):
 			/*line lower/frame_imported_member_hook.ergo:11:2*/ n_1_1 := s6.as0()
 			/*line lower/frame_imported_member_hook.ergo:11:2*/ t := n_1_1.Value
-			/*line lower/frame_imported_member_hook.ergo:13:3*/ return !ergo__EqualOption_7(owner.importedRecord(t), option__Option[compiler_slower__importedRecordType]{}.of1(option__None{}))
+			/*line lower/frame_imported_member_hook.ergo:13:3*/ return !ergo__EqualOption_8(owner.importedRecord(t), option__Option[compiler_slower__importedRecordType]{}.of1(option__None{}))
 		case uint8(1):
 			/*line lower/frame_imported_member_hook.ergo:11:2*/ n_1_2 := option__None{}
 			/*line lower/frame_imported_member_hook.ergo:11:2*/ _ = n_1_2
@@ -182959,7 +182958,7 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 						}
 						/*line check/expr/assign.ergo:2636:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:2638:6*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:2638:6*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:2638:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:2638:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:2639:6*/ if ri >= 0 {
@@ -199404,7 +199403,7 @@ func (st compiler_slower__fnb) foldTyped(x dense__ID[compiler_ssyntax__Node], fa
 //line lower/places.ergo:115:1
 func (st compiler_slower__fnb) fixedBorrowScalar(env *ergo__Env, binds compiler_slower__localBinds, x dense__ID[compiler_ssyntax__Node]) option__Option[compiler_slower__fixedBorrowField] {
 	/*line lower/places.ergo:115:1*/ env.task.Check()
-	/*line lower/places.ergo:116:1*/ if st.frame.env >= 0 || !ergo__EqualOption_6(st.frame.fallible, (option__Option[compiler_slower__falliblePlan]{}).of1((option__None{}))) {
+	/*line lower/places.ergo:116:1*/ if st.frame.env >= 0 || !ergo__EqualOption_7(st.frame.fallible, (option__Option[compiler_slower__falliblePlan]{}).of1((option__None{}))) {
 		/*line lower/places.ergo:117:2*/ return option__Option[compiler_slower__fixedBorrowField]{}.of1(option__None{})
 	}
 	/*line lower/places.ergo:119:13*/ v, err := st.planBorrowField(env, binds, x, st.frame.slots)
@@ -207980,7 +207979,7 @@ func compiler_scheck_sexpr__PropertyParamWhy(env *ergo__Env, s *compiler_scheck_
 		/*line check/expr/value_rules.ergo:368:1*/ n_2 := option__None{}
 		/*line check/expr/value_rules.ergo:368:1*/ _ = n_2
 	}
-	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/value_rules.ergo:373:1*/ p_2 := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/value_rules.ergo:373:1*/ r := p_2.F0
 	/*line check/expr/value_rules.ergo:373:1*/ targs := p_2.F1
 	/*line check/expr/value_rules.ergo:374:1*/ if r >= 0 && len(targs) == len(k.Recs[r].Params) && !k.Recs[r].Op && !k.Recs[r].Derived {
@@ -210258,7 +210257,7 @@ func compiler_scheck_sexpr__composite(env *ergo__Env, s *compiler_scheck_sstore_
 			/*line check/expr/call.ergo:1209:3*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of1(option__None{})
 		}
 		/*line check/expr/call.ergo:1211:2*/ if cl.Base == dense__NoIDMono_i1428406671() && !compiler_scheck_sexpr__outsideRec(*s, k, rt_1.Value) && !compiler_scheck_sexpr__hasInvalidT(*s, rt_1.Value, 0) {
-			/*line check/expr/call.ergo:1212:3*/ p_1 := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
+			/*line check/expr/call.ergo:1212:3*/ p_1 := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, rt_1.Value))
 			/*line check/expr/call.ergo:1212:3*/ r_2 := p_1.F0
 			/*line check/expr/call.ergo:1212:3*/ targs := p_1.F1
 			/*line check/expr/call.ergo:1213:3*/ if r_2 >= 0 && len(targs) == len(k.Recs[r_2].Params) && !k.Recs[r_2].Op && !k.Recs[r_2].Derived {
@@ -213582,7 +213581,7 @@ func compiler_scheck_stypes__Join(env *ergo__Env, s *compiler_scheck_sstore__Sto
 func compiler_scheck_sexpr__importJoin(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, cur dense__ID[compiler_scheck_sstore__TKey], next dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/values.ergo:311:1*/ env.task.Check()
 	/*line check/expr/values.ergo:311:1*/ k_Ifaces := k.Ifaces
-	/*line check/expr/values.ergo:312:1*/ p := ergo__CloneTuple_160(compiler_scheck_sexpr__importedRec(*s, k, cur))
+	/*line check/expr/values.ergo:312:1*/ p := ergo__CloneTuple_161(compiler_scheck_sexpr__importedRec(*s, k, cur))
 	/*line check/expr/values.ergo:312:1*/ path := p.F0
 	/*line check/expr/values.ergo:312:1*/ rec := p.F1
 	/*line check/expr/values.ergo:313:10*/ var di int
@@ -214106,7 +214105,7 @@ func compiler_scheck_sexpr__fieldType(env *ergo__Env, s *compiler_scheck_sstore_
 		/*line check/expr/call.ergo:994:9*/ v := compiler_scheck_sexpr__fieldType(env, s, k, (*s).OperandsOf(ty)[0], name, at)
 		/*line check/expr/call.ergo:994:2*/ return v
 	}
-	/*line check/expr/call.ergo:996:1*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/call.ergo:996:1*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/call.ergo:996:1*/ r := p.F0
 	/*line check/expr/call.ergo:996:1*/ targs := p.F1
 	/*line check/expr/call.ergo:997:1*/ if r < 0 {
@@ -215104,7 +215103,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 	/*line check/expr/match_checks.ergo:847:1*/ inl0:
 	/*line check/expr/match_checks.ergo:847:1*/ {
 	}
-	/*line check/expr/match_checks.ergo:848:1*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, u))
+	/*line check/expr/match_checks.ergo:848:1*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, u))
 	/*line check/expr/match_checks.ergo:848:1*/ r := p.F0
 	/*line check/expr/match_checks.ergo:848:1*/ targs := p.F1
 	/*line check/expr/match_checks.ergo:849:1*/ if r >= 0 {
@@ -215118,7 +215117,7 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 		}
 		/*line check/expr/match_checks.ergo:858:2*/ return option__Option[[]compiler_scheck_sexpr__mcFieldSpec]{}.of0(option__Some[[]compiler_scheck_sexpr__mcFieldSpec]{Value: out})
 	}
-	/*line check/expr/match_checks.ergo:860:1*/ p_1 := ergo__CloneTuple_160(compiler_scheck_sexpr__importedRec(*s, k, u))
+	/*line check/expr/match_checks.ergo:860:1*/ p_1 := ergo__CloneTuple_161(compiler_scheck_sexpr__importedRec(*s, k, u))
 	/*line check/expr/match_checks.ergo:860:1*/ path := p_1.F0
 	/*line check/expr/match_checks.ergo:860:1*/ rec := p_1.F1
 	/*line check/expr/match_checks.ergo:860:1*/ iargs := p_1.F2
@@ -226717,7 +226716,7 @@ func compiler_scheck_sexpr__wireStructFields(env *ergo__Env, s *compiler_scheck_
 } {
 	/*line check/expr/wire_reason.ergo:237:1*/ env.task.Check()
 	/*line check/expr/wire_reason.ergo:237:1*/ k_Deps := k.Deps
-	/*line check/expr/wire_reason.ergo:238:1*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire_reason.ergo:238:1*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire_reason.ergo:238:1*/ r := p.F0
 	/*line check/expr/wire_reason.ergo:238:1*/ targs := p.F1
 	/*line check/expr/wire_reason.ergo:239:1*/ if r >= 0 {
@@ -235622,7 +235621,7 @@ func compiler_scheck_stypes__Elided(env *ergo__Env, s *compiler_scheck_sstore__S
 //line check/expr/deps.ergo:223:1
 func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, ty dense__ID[compiler_scheck_sstore__TKey], name string, at int) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line check/expr/deps.ergo:223:1*/ env.task.Check()
-	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_160(compiler_scheck_sexpr__importedRec(*s, k, ty))
+	/*line check/expr/deps.ergo:224:1*/ p_1 := ergo__CloneTuple_161(compiler_scheck_sexpr__importedRec(*s, k, ty))
 	/*line check/expr/deps.ergo:224:1*/ path := p_1.F0
 	/*line check/expr/deps.ergo:224:1*/ rec := p_1.F1
 	/*line check/expr/deps.ergo:224:1*/ targs := p_1.F2
@@ -240545,7 +240544,7 @@ func (st compiler_slower__fnb) controlObserve(env *ergo__Env, binds compiler_slo
 					/*line lower/control.ergo:1064:13*/ if err_27 != nil {
 						/*line lower/control.ergo:1064:13*/ return err_27
 					}
-					/*line lower/control.ergo:1064:59*/ b_6 := !ergo__EqualOption_8(v_21, option__Option[compiler_slower__mergeEntry]{}.of1(option__None{}))
+					/*line lower/control.ergo:1064:59*/ b_6 := !ergo__EqualOption_9(v_21, option__Option[compiler_slower__mergeEntry]{}.of1(option__None{}))
 					/*line lower/control.ergo:1064:59*/ if b_6 {
 						/*line lower/control.ergo:1064:73*/ arg_2 := *p
 						/*line lower/control.ergo:1064:81*/ v_22, err_28 := st.mergeKey(env, binds, *p, call)
@@ -240690,7 +240689,7 @@ func (st compiler_slower__fnb) mergeEntryOf(env *ergo__Env, binds compiler_slowe
 		/*line lower/inline.ergo:97:10*/ if err != nil {
 			/*line lower/inline.ergo:97:10*/ return err
 		}
-		/*line lower/inline.ergo:97:10*/ if v != (option__Option[compiler_slower__aBuiltin]{}).of1((option__None{})) || !ergo__EqualOption_5(st.pcallOf(binds, x, ce), (option__Option[compiler_slower__aPCall]{}).of1((option__None{}))) {
+		/*line lower/inline.ergo:97:10*/ if v != (option__Option[compiler_slower__aBuiltin]{}).of1((option__None{})) || !ergo__EqualOption_6(st.pcallOf(binds, x, ce), (option__Option[compiler_slower__aPCall]{}).of1((option__None{}))) {
 			/*line lower/inline.ergo:98:3*/ return nil
 		}
 		/*line lower/inline.ergo:100:32*/ arg := *p
@@ -244940,7 +244939,7 @@ func compiler_scheck_sexpr__wireEach(env *ergo__Env, s *compiler_scheck_sstore__
 		}
 		/*line check/expr/wire.ergo:194:2*/ return
 	}
-	/*line check/expr/wire.ergo:196:1*/ p_2 := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, ty))
+	/*line check/expr/wire.ergo:196:1*/ p_2 := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, ty))
 	/*line check/expr/wire.ergo:196:1*/ r := p_2.F0
 	/*line check/expr/wire.ergo:197:1*/ if r >= 0 {
 		/*line check/expr/wire.ergo:198:2*/ if k.Recs[r].Op || len(k.Recs[r].Params) > 0 {
@@ -248311,7 +248310,7 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 						}
 						/*line check/expr/assign.ergo:2507:6*/ handled = true
 					} else {
-						/*line check/expr/assign.ergo:2509:6*/ p := ergo__CloneTuple_123(compiler_scheck_sexpr__recordOf(*s, k, u))
+						/*line check/expr/assign.ergo:2509:6*/ p := ergo__CloneTuple_124(compiler_scheck_sexpr__recordOf(*s, k, u))
 						/*line check/expr/assign.ergo:2509:6*/ ri := p.F0
 						/*line check/expr/assign.ergo:2509:6*/ targs := p.F1
 						/*line check/expr/assign.ergo:2510:6*/ if ri >= 0 {
@@ -262506,318 +262505,318 @@ func compiler_snativeplan__FieldWordFlat(p compiler_snativeobj__Package, t int, 
 
 //line nativeplan/plan.ergo:174
 
-//line nativeplan/rc.ergo:518:1
+//line nativeplan/rc.ergo:549:1
 func compiler_snativeplan__PlanRCFlat(p compiler_snativeobj__Package, f0 compiler_snativeobj__Func, out_1 *ergoFlat[compiler_snativeplan__RCPlan, compiler_snativeplan__NotLowered]) bool {
-	/*line nativeplan/rc.ergo:519:1*/ pinned := compiler_snativeplan__PinnedSlots(p, f0)
-	/*line nativeplan/rc.ergo:520:13*/ var res ergoFlat[compiler_snativeobj__Func, compiler_snativeplan__NotLowered]
-	/*line nativeplan/rc.ergo:520:13*/ if compiler_snativeplan__rcViewFlat(p, f0, pinned, &res) {
-		/*line nativeplan/rc.ergo:520:13*/ out_1.Err = res.Err
-		/*line nativeplan/rc.ergo:520:13*/ return true
+	/*line nativeplan/rc.ergo:550:1*/ pinned := compiler_snativeplan__PinnedSlots(p, f0)
+	/*line nativeplan/rc.ergo:551:13*/ var res ergoFlat[compiler_snativeobj__Func, compiler_snativeplan__NotLowered]
+	/*line nativeplan/rc.ergo:551:13*/ if compiler_snativeplan__rcViewFlat(p, f0, pinned, &res) {
+		/*line nativeplan/rc.ergo:551:13*/ out_1.Err = res.Err
+		/*line nativeplan/rc.ergo:551:13*/ return true
 	}
-	/*line nativeplan/rc.ergo:520:1*/ f := res.Val
-	/*line nativeplan/rc.ergo:521:1*/ slots := []int{}
-	/*line nativeplan/rc.ergo:522:1*/ for s, t := range f.Slots {
-		/*line nativeplan/rc.ergo:523:2*/ if compiler_snativeplan__IsRC(p, t) {
-			/*line nativeplan/rc.ergo:524:3*/ slots = append(slots, s)
+	/*line nativeplan/rc.ergo:551:1*/ f := res.Val
+	/*line nativeplan/rc.ergo:552:1*/ slots := []int{}
+	/*line nativeplan/rc.ergo:553:1*/ for s, t := range f.Slots {
+		/*line nativeplan/rc.ergo:554:2*/ if compiler_snativeplan__IsRC(p, t) {
+			/*line nativeplan/rc.ergo:555:3*/ slots = append(slots, s)
 		}
 	}
-	/*line nativeplan/rc.ergo:527:1*/ if len(slots) == 0 {
-		/*line nativeplan/rc.ergo:528:2*/ out_1.Val = compiler_snativeplan__noRC()
-		/*line nativeplan/rc.ergo:528:2*/ return false
+	/*line nativeplan/rc.ergo:558:1*/ if len(slots) == 0 {
+		/*line nativeplan/rc.ergo:559:2*/ out_1.Val = compiler_snativeplan__noRC()
+		/*line nativeplan/rc.ergo:559:2*/ return false
 	}
-	/*line nativeplan/rc.ergo:530:1*/ manyTargets := compiler_snativeplan__pointersOfMany(f)
-	/*line nativeplan/rc.ergo:531:1*/ rb := compiler_snativeplan__rcBuild{b: compiler_sperceus__Builder{entry: uint32(4294967295), params: []uint32{}, valKind: []uint8{}, valTypeTag: []uint32{}, valSize: []uint32{}, valParam: []bool{}, blkKind: []uint8{}, blkSucc0: []uint32{}, blkSucc1: []uint32{}, blkUnwind: []uint32{}, blkS0Start: []uint32{}, blkS0Len: []uint32{}, blkS1Start: []uint32{}, blkS1Len: []uint32{}, blkUwStart: []uint32{}, blkUwLen: []uint32{}, edgeArgPool: []uint32{}, blkInstHead: []uint32{}, blkInstTail: []uint32{}, blkInstLen: []uint32{}, instNext: []uint32{}, instOp: []uint8{}, instDst: []uint32{}, instArg0: []uint32{}, instArg1: []uint32{}, instAux0: []uint32{}, instAux1: []uint32{}, instArgStart: []uint32{}, instArgLen: []uint32{}, callArgPool: []uint32{}, blkParamHead: []uint32{}, blkParamTail: []uint32{}, blkParamLen: []uint32{}, paramNext: []uint32{}, paramVal: []uint32{}}, cur: map[int]uint32{}, valSlot: map[uint32]int{}, pos: [][]int{}, labels: map[int]uint32{}, addrOf: map[int]int{}, blk: uint32(0), open: false}
-	/*line nativeplan/rc.ergo:532:1*/ params := map[int]uint32{}
-	/*line nativeplan/rc.ergo:533:1*/ for _, s_1 := range slots {
-		/*line nativeplan/rc.ergo:534:2*/ if s_1 < len(f.Params) {
-			/*line nativeplan/rc.ergo:535:3*/ v := (&rb.b).AddParam(compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)})
-			/*line nativeplan/rc.ergo:536:12*/ m := params
-			/*line nativeplan/rc.ergo:536:12*/ m[s_1] = v
-			/*line nativeplan/rc.ergo:536:3*/ params = m
-			/*line nativeplan/rc.ergo:537:16*/ m_1 := rb.valSlot
-			/*line nativeplan/rc.ergo:537:16*/ m_1[v] = s_1
+	/*line nativeplan/rc.ergo:561:1*/ manyTargets := compiler_snativeplan__pointersOfMany(f)
+	/*line nativeplan/rc.ergo:562:1*/ rb := compiler_snativeplan__rcBuild{b: compiler_sperceus__Builder{entry: uint32(4294967295), params: []uint32{}, valKind: []uint8{}, valTypeTag: []uint32{}, valSize: []uint32{}, valParam: []bool{}, blkKind: []uint8{}, blkSucc0: []uint32{}, blkSucc1: []uint32{}, blkUnwind: []uint32{}, blkS0Start: []uint32{}, blkS0Len: []uint32{}, blkS1Start: []uint32{}, blkS1Len: []uint32{}, blkUwStart: []uint32{}, blkUwLen: []uint32{}, edgeArgPool: []uint32{}, blkInstHead: []uint32{}, blkInstTail: []uint32{}, blkInstLen: []uint32{}, instNext: []uint32{}, instOp: []uint8{}, instDst: []uint32{}, instArg0: []uint32{}, instArg1: []uint32{}, instAux0: []uint32{}, instAux1: []uint32{}, instArgStart: []uint32{}, instArgLen: []uint32{}, callArgPool: []uint32{}, blkParamHead: []uint32{}, blkParamTail: []uint32{}, blkParamLen: []uint32{}, paramNext: []uint32{}, paramVal: []uint32{}}, cur: map[int]uint32{}, valSlot: map[uint32]int{}, pos: [][]int{}, labels: map[int]uint32{}, addrOf: map[int]int{}, blk: uint32(0), open: false}
+	/*line nativeplan/rc.ergo:563:1*/ params := map[int]uint32{}
+	/*line nativeplan/rc.ergo:564:1*/ for _, s_1 := range slots {
+		/*line nativeplan/rc.ergo:565:2*/ if s_1 < len(f.Params) {
+			/*line nativeplan/rc.ergo:566:3*/ v := (&rb.b).AddParam(compiler_sperceus__ValueSpec{Kind: uint8(1), TypeTag: uint32(0), Size: uint32(24)})
+			/*line nativeplan/rc.ergo:567:12*/ m := params
+			/*line nativeplan/rc.ergo:567:12*/ m[s_1] = v
+			/*line nativeplan/rc.ergo:567:3*/ params = m
+			/*line nativeplan/rc.ergo:568:16*/ m_1 := rb.valSlot
+			/*line nativeplan/rc.ergo:568:16*/ m_1[v] = s_1
 		}
 	}
-	/*line nativeplan/rc.ergo:540:1*/ pre := (&rb.b).NewBlock(uint8(1))
-	/*line nativeplan/rc.ergo:541:1*/ rb.blk = pre
-	/*line nativeplan/rc.ergo:542:1*/ for _, s_2 := range slots {
-		/*line nativeplan/rc.ergo:543:2*/ v_1, ok := params[s_2]
-		/*line nativeplan/rc.ergo:543:2*/ if ok {
-			/*line nativeplan/rc.ergo:544:2*/ v_2 := option__Some[uint32]{Value: v_1}
-			/*line nativeplan/rc.ergo:545:12*/ m_2 := rb.cur
-			/*line nativeplan/rc.ergo:545:12*/ m_2[s_2] = v_2.Value
+	/*line nativeplan/rc.ergo:571:1*/ pre := (&rb.b).NewBlock(uint8(1))
+	/*line nativeplan/rc.ergo:572:1*/ rb.blk = pre
+	/*line nativeplan/rc.ergo:573:1*/ for _, s_2 := range slots {
+		/*line nativeplan/rc.ergo:574:2*/ v_1, ok := params[s_2]
+		/*line nativeplan/rc.ergo:574:2*/ if ok {
+			/*line nativeplan/rc.ergo:575:2*/ v_2 := option__Some[uint32]{Value: v_1}
+			/*line nativeplan/rc.ergo:576:12*/ m_2 := rb.cur
+			/*line nativeplan/rc.ergo:576:12*/ m_2[s_2] = v_2.Value
 		} else {
-			/*line nativeplan/rc.ergo:547:3*/ (&rb).note((-1))
-			/*line nativeplan/rc.ergo:548:3*/ (&rb).bindSlot(s_2, (&rb.b).EmitImmortal(pre, uint32(0)))
+			/*line nativeplan/rc.ergo:578:3*/ (&rb).note((-1))
+			/*line nativeplan/rc.ergo:579:3*/ (&rb).bindSlot(s_2, (&rb.b).EmitImmortal(pre, uint32(0)))
 		}
 	}
-	/*line nativeplan/rc.ergo:551:1*/ first := (&rb.b).NewBlock(uint8(0))
-	/*line nativeplan/rc.ergo:552:5*/ err := (&rb).closeBr(slots, first, (-1))
-	/*line nativeplan/rc.ergo:552:5*/ if err != nil {
-		/*line nativeplan/rc.ergo:552:5*/ out_1.Err = err.(compiler_snativeplan__NotLowered)
-		/*line nativeplan/rc.ergo:552:5*/ return true
+	/*line nativeplan/rc.ergo:582:1*/ first := (&rb.b).NewBlock(uint8(0))
+	/*line nativeplan/rc.ergo:583:5*/ err := (&rb).closeBr(slots, first, (-1))
+	/*line nativeplan/rc.ergo:583:5*/ if err != nil {
+		/*line nativeplan/rc.ergo:583:5*/ out_1.Err = err.(compiler_snativeplan__NotLowered)
+		/*line nativeplan/rc.ergo:583:5*/ return true
 	}
-	/*line nativeplan/rc.ergo:553:1*/ (&rb).enter(first, slots)
-	/*line nativeplan/rc.ergo:554:1*/ term := map[uint32]int{}
-	/*line nativeplan/rc.ergo:555:1*/ condAt := map[uint32]int{}
-	/*line nativeplan/rc.ergo:556:1*/ dead := []uint32{}
-	/*line nativeplan/rc.ergo:557:1*/ for i, op := range f.Ops {
-		/*line nativeplan/rc.ergo:558:2*/ s28 := op
-		/*line nativeplan/rc.ergo:558:2*/ switch s28.(type) {
+	/*line nativeplan/rc.ergo:584:1*/ (&rb).enter(first, slots)
+	/*line nativeplan/rc.ergo:585:1*/ term := map[uint32]int{}
+	/*line nativeplan/rc.ergo:586:1*/ condAt := map[uint32]int{}
+	/*line nativeplan/rc.ergo:587:1*/ dead := []uint32{}
+	/*line nativeplan/rc.ergo:588:1*/ for i, op := range f.Ops {
+		/*line nativeplan/rc.ergo:589:2*/ s28 := op
+		/*line nativeplan/rc.ergo:589:2*/ switch s28.(type) {
 		case compiler_snativeobj__Label:
-			/*line nativeplan/rc.ergo:559:2*/ l := s28.(compiler_snativeobj__Label)
-			/*line nativeplan/rc.ergo:560:3*/ blk := (&rb).labelBlock(l.Id)
-			/*line nativeplan/rc.ergo:561:3*/ if rb.open {
-				/*line nativeplan/rc.ergo:562:11*/ m_3 := term
-				/*line nativeplan/rc.ergo:562:11*/ m_3[rb.blk] = i
-				/*line nativeplan/rc.ergo:562:4*/ term = m_3
-				/*line nativeplan/rc.ergo:563:8*/ err_1 := (&rb).closeBr(slots, blk, i)
-				/*line nativeplan/rc.ergo:563:8*/ if err_1 != nil {
-					/*line nativeplan/rc.ergo:563:8*/ out_1.Err = err_1.(compiler_snativeplan__NotLowered)
-					/*line nativeplan/rc.ergo:563:8*/ return true
+			/*line nativeplan/rc.ergo:590:2*/ l := s28.(compiler_snativeobj__Label)
+			/*line nativeplan/rc.ergo:591:3*/ blk := (&rb).labelBlock(l.Id)
+			/*line nativeplan/rc.ergo:592:3*/ if rb.open {
+				/*line nativeplan/rc.ergo:593:11*/ m_3 := term
+				/*line nativeplan/rc.ergo:593:11*/ m_3[rb.blk] = i
+				/*line nativeplan/rc.ergo:593:4*/ term = m_3
+				/*line nativeplan/rc.ergo:594:8*/ err_1 := (&rb).closeBr(slots, blk, i)
+				/*line nativeplan/rc.ergo:594:8*/ if err_1 != nil {
+					/*line nativeplan/rc.ergo:594:8*/ out_1.Err = err_1.(compiler_snativeplan__NotLowered)
+					/*line nativeplan/rc.ergo:594:8*/ return true
 				}
 			}
-			/*line nativeplan/rc.ergo:565:3*/ (&rb).enter(blk, slots)
+			/*line nativeplan/rc.ergo:596:3*/ (&rb).enter(blk, slots)
 		case compiler_snativeobj__Jump:
-			/*line nativeplan/rc.ergo:566:2*/ j := s28.(compiler_snativeobj__Jump)
-			/*line nativeplan/rc.ergo:567:10*/ m_4 := term
-			/*line nativeplan/rc.ergo:567:10*/ m_4[rb.blk] = i
-			/*line nativeplan/rc.ergo:567:3*/ term = m_4
-			/*line nativeplan/rc.ergo:568:7*/ err_2 := (&rb).closeBr(slots, (&rb).labelBlock(j.To), i)
-			/*line nativeplan/rc.ergo:568:7*/ if err_2 != nil {
-				/*line nativeplan/rc.ergo:568:7*/ out_1.Err = err_2.(compiler_snativeplan__NotLowered)
-				/*line nativeplan/rc.ergo:568:7*/ return true
+			/*line nativeplan/rc.ergo:597:2*/ j := s28.(compiler_snativeobj__Jump)
+			/*line nativeplan/rc.ergo:598:10*/ m_4 := term
+			/*line nativeplan/rc.ergo:598:10*/ m_4[rb.blk] = i
+			/*line nativeplan/rc.ergo:598:3*/ term = m_4
+			/*line nativeplan/rc.ergo:599:7*/ err_2 := (&rb).closeBr(slots, (&rb).labelBlock(j.To), i)
+			/*line nativeplan/rc.ergo:599:7*/ if err_2 != nil {
+				/*line nativeplan/rc.ergo:599:7*/ out_1.Err = err_2.(compiler_snativeplan__NotLowered)
+				/*line nativeplan/rc.ergo:599:7*/ return true
 			}
-			/*line nativeplan/rc.ergo:569:3*/ dead = append(dead, (&rb).newBlock(slots))
+			/*line nativeplan/rc.ergo:600:3*/ dead = append(dead, (&rb).newBlock(slots))
 		case compiler_snativeobj__JumpIf:
-			/*line nativeplan/rc.ergo:570:2*/ j_1 := s28.(compiler_snativeobj__JumpIf)
-			/*line nativeplan/rc.ergo:571:3*/ taken := (&rb).labelBlock(j_1.To)
-			/*line nativeplan/rc.ergo:572:3*/ for _, s_3 := range []int{j_1.A, j_1.B} {
-				/*line nativeplan/rc.ergo:573:4*/ if compiler_snativeplan__IsRC(p, f.Slots[s_3]) {
-					/*line nativeplan/rc.ergo:574:5*/ (&rb).note(i)
-					/*line nativeplan/rc.ergo:575:27*/ arg := &rb.b
-					/*line nativeplan/rc.ergo:575:37*/ arg_1 := rb.blk
-					/*line nativeplan/rc.ergo:575:46*/ v_3, err_3 := ergo__ClonercBuild(rb).curOf(s_3)
-					/*line nativeplan/rc.ergo:575:46*/ if err_3 != nil {
-						/*line nativeplan/rc.ergo:575:46*/ out_1.Err = err_3.(compiler_snativeplan__NotLowered)
-						/*line nativeplan/rc.ergo:575:46*/ return true
+			/*line nativeplan/rc.ergo:601:2*/ j_1 := s28.(compiler_snativeobj__JumpIf)
+			/*line nativeplan/rc.ergo:602:3*/ taken := (&rb).labelBlock(j_1.To)
+			/*line nativeplan/rc.ergo:603:3*/ for _, s_3 := range []int{j_1.A, j_1.B} {
+				/*line nativeplan/rc.ergo:604:4*/ if compiler_snativeplan__IsRC(p, f.Slots[s_3]) {
+					/*line nativeplan/rc.ergo:605:5*/ (&rb).note(i)
+					/*line nativeplan/rc.ergo:606:27*/ arg := &rb.b
+					/*line nativeplan/rc.ergo:606:37*/ arg_1 := rb.blk
+					/*line nativeplan/rc.ergo:606:46*/ v_3, err_3 := ergo__ClonercBuild(rb).curOf(s_3)
+					/*line nativeplan/rc.ergo:606:46*/ if err_3 != nil {
+						/*line nativeplan/rc.ergo:606:46*/ out_1.Err = err_3.(compiler_snativeplan__NotLowered)
+						/*line nativeplan/rc.ergo:606:46*/ return true
 					}
-					/*line nativeplan/rc.ergo:575:5*/ arg.EmitBorrowUse(arg_1, v_3)
+					/*line nativeplan/rc.ergo:606:5*/ arg.EmitBorrowUse(arg_1, v_3)
 				}
 			}
-			/*line nativeplan/rc.ergo:578:3*/ (&rb).note(i)
-			/*line nativeplan/rc.ergo:579:3*/ c := (&rb.b).EmitConstScalar(rb.blk, uint32(0))
-			/*line nativeplan/rc.ergo:580:18*/ v_4, err_4 := ergo__ClonercBuild(rb).edgeArgs(slots)
-			/*line nativeplan/rc.ergo:580:18*/ if err_4 != nil {
-				/*line nativeplan/rc.ergo:580:18*/ out_1.Err = err_4.(compiler_snativeplan__NotLowered)
-				/*line nativeplan/rc.ergo:580:18*/ return true
+			/*line nativeplan/rc.ergo:609:3*/ (&rb).note(i)
+			/*line nativeplan/rc.ergo:610:3*/ c := (&rb.b).EmitConstScalar(rb.blk, uint32(0))
+			/*line nativeplan/rc.ergo:611:18*/ v_4, err_4 := ergo__ClonercBuild(rb).edgeArgs(slots)
+			/*line nativeplan/rc.ergo:611:18*/ if err_4 != nil {
+				/*line nativeplan/rc.ergo:611:18*/ out_1.Err = err_4.(compiler_snativeplan__NotLowered)
+				/*line nativeplan/rc.ergo:611:18*/ return true
 			}
-			/*line nativeplan/rc.ergo:580:3*/ args := v_4
-			/*line nativeplan/rc.ergo:581:3*/ from := rb.blk
-			/*line nativeplan/rc.ergo:582:3*/ fall := (&rb.b).NewBlock(uint8(0))
-			/*line nativeplan/rc.ergo:583:3*/ (&rb).note(i)
-			/*line nativeplan/rc.ergo:584:3*/ (&rb.b).EmitCondBr(from, c, compiler_sperceus__BranchTarget{Block: taken, Args: args}, compiler_sperceus__BranchTarget{Block: fall, Args: args})
-			/*line nativeplan/rc.ergo:585:12*/ m_5 := condAt
-			/*line nativeplan/rc.ergo:585:12*/ m_5[from] = i
-			/*line nativeplan/rc.ergo:585:3*/ condAt = m_5
-			/*line nativeplan/rc.ergo:586:3*/ (&rb).enter(fall, slots)
+			/*line nativeplan/rc.ergo:611:3*/ args := v_4
+			/*line nativeplan/rc.ergo:612:3*/ from := rb.blk
+			/*line nativeplan/rc.ergo:613:3*/ fall := (&rb.b).NewBlock(uint8(0))
+			/*line nativeplan/rc.ergo:614:3*/ (&rb).note(i)
+			/*line nativeplan/rc.ergo:615:3*/ (&rb.b).EmitCondBr(from, c, compiler_sperceus__BranchTarget{Block: taken, Args: args}, compiler_sperceus__BranchTarget{Block: fall, Args: args})
+			/*line nativeplan/rc.ergo:616:12*/ m_5 := condAt
+			/*line nativeplan/rc.ergo:616:12*/ m_5[from] = i
+			/*line nativeplan/rc.ergo:616:3*/ condAt = m_5
+			/*line nativeplan/rc.ergo:617:3*/ (&rb).enter(fall, slots)
 		case compiler_snativeobj__Return:
-			/*line nativeplan/rc.ergo:587:2*/ r := s28.(compiler_snativeobj__Return)
-			/*line nativeplan/rc.ergo:588:3*/ (&rb).note(i)
-			/*line nativeplan/rc.ergo:589:22*/ arg_2 := &rb.b
-			/*line nativeplan/rc.ergo:589:32*/ arg_3 := rb.blk
-			/*line nativeplan/rc.ergo:589:41*/ v_5, err_5 := ergo__ClonercBuild(rb).rcArgs(p, f, r.Vals)
-			/*line nativeplan/rc.ergo:589:41*/ if err_5 != nil {
-				/*line nativeplan/rc.ergo:589:41*/ out_1.Err = err_5.(compiler_snativeplan__NotLowered)
-				/*line nativeplan/rc.ergo:589:41*/ return true
+			/*line nativeplan/rc.ergo:618:2*/ r := s28.(compiler_snativeobj__Return)
+			/*line nativeplan/rc.ergo:619:3*/ (&rb).note(i)
+			/*line nativeplan/rc.ergo:620:22*/ arg_2 := &rb.b
+			/*line nativeplan/rc.ergo:620:32*/ arg_3 := rb.blk
+			/*line nativeplan/rc.ergo:620:41*/ v_5, err_5 := ergo__ClonercBuild(rb).rcArgs(p, f, r.Vals)
+			/*line nativeplan/rc.ergo:620:41*/ if err_5 != nil {
+				/*line nativeplan/rc.ergo:620:41*/ out_1.Err = err_5.(compiler_snativeplan__NotLowered)
+				/*line nativeplan/rc.ergo:620:41*/ return true
 			}
-			/*line nativeplan/rc.ergo:589:3*/ arg_2.EmitReturn(arg_3, v_5)
-			/*line nativeplan/rc.ergo:590:10*/ m_6 := term
-			/*line nativeplan/rc.ergo:590:10*/ m_6[rb.blk] = i
-			/*line nativeplan/rc.ergo:590:3*/ term = m_6
-			/*line nativeplan/rc.ergo:591:3*/ dead = append(dead, (&rb).newBlock(slots))
+			/*line nativeplan/rc.ergo:620:3*/ arg_2.EmitReturn(arg_3, v_5)
+			/*line nativeplan/rc.ergo:621:10*/ m_6 := term
+			/*line nativeplan/rc.ergo:621:10*/ m_6[rb.blk] = i
+			/*line nativeplan/rc.ergo:621:3*/ term = m_6
+			/*line nativeplan/rc.ergo:622:3*/ dead = append(dead, (&rb).newBlock(slots))
 		default:
-			/*line nativeplan/rc.ergo:593:3*/ s56 := op
-			/*line nativeplan/rc.ergo:593:3*/ switch s56.(type) {
+			/*line nativeplan/rc.ergo:624:3*/ s56 := op
+			/*line nativeplan/rc.ergo:624:3*/ switch s56.(type) {
 			case compiler_snativeobj__AddrOf:
-				/*line nativeplan/rc.ergo:594:3*/ x := s56.(compiler_snativeobj__AddrOf)
-				/*line nativeplan/rc.ergo:595:7*/ value, found := manyTargets[x.Dst]
-				/*line nativeplan/rc.ergo:595:7*/ entry := option__Option[bool]{}.of1(option__None{})
-				/*line nativeplan/rc.ergo:595:7*/ if found {
-					/*line nativeplan/rc.ergo:595:7*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
+				/*line nativeplan/rc.ergo:625:3*/ x := s56.(compiler_snativeobj__AddrOf)
+				/*line nativeplan/rc.ergo:626:7*/ value, found := manyTargets[x.Dst]
+				/*line nativeplan/rc.ergo:626:7*/ entry := option__Option[bool]{}.of1(option__None{})
+				/*line nativeplan/rc.ergo:626:7*/ if found {
+					/*line nativeplan/rc.ergo:626:7*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
 				}
-				/*line nativeplan/rc.ergo:595:7*/ if option__IsSomeMono_i3365180733(entry) && compiler_snativeplan__IsRC(p, f.Slots[x.Of]) {
-					/*line nativeplan/rc.ergo:596:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "AddrOf", Why: "a pointer slot set to the addresses of two reference-counted slots is not planned yet"}
-					/*line nativeplan/rc.ergo:596:5*/ return true
+				/*line nativeplan/rc.ergo:626:7*/ if option__IsSomeMono_i3365180733(entry) && compiler_snativeplan__IsRC(p, f.Slots[x.Of]) {
+					/*line nativeplan/rc.ergo:627:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "AddrOf", Why: "a pointer slot set to the addresses of two reference-counted slots is not planned yet"}
+					/*line nativeplan/rc.ergo:627:5*/ return true
 				}
 			default:
 			}
-			/*line nativeplan/rc.ergo:600:3*/ if compiler_snativeplan__usesRC(p, f, op) {
-				/*line nativeplan/rc.ergo:601:8*/ err_6 := (&rb).rcOpFor(p, f, i, op)
-				/*line nativeplan/rc.ergo:601:8*/ if err_6 != nil {
-					/*line nativeplan/rc.ergo:601:8*/ out_1.Err = err_6.(compiler_snativeplan__NotLowered)
-					/*line nativeplan/rc.ergo:601:8*/ return true
+			/*line nativeplan/rc.ergo:631:3*/ if compiler_snativeplan__usesRC(p, f, op) {
+				/*line nativeplan/rc.ergo:632:8*/ err_6 := (&rb).rcOpFor(p, f, i, op)
+				/*line nativeplan/rc.ergo:632:8*/ if err_6 != nil {
+					/*line nativeplan/rc.ergo:632:8*/ out_1.Err = err_6.(compiler_snativeplan__NotLowered)
+					/*line nativeplan/rc.ergo:632:8*/ return true
 				}
 			} else {
-				/*line nativeplan/rc.ergo:603:4*/ s62 := op
-				/*line nativeplan/rc.ergo:603:4*/ switch s62.(type) {
+				/*line nativeplan/rc.ergo:634:4*/ s62 := op
+				/*line nativeplan/rc.ergo:634:4*/ switch s62.(type) {
 				case compiler_snativeobj__AddrOf:
-					/*line nativeplan/rc.ergo:604:4*/ x_1 := s62.(compiler_snativeobj__AddrOf)
-					/*line nativeplan/rc.ergo:605:8*/ value_1, found_1 := pinned[x_1.Of]
-					/*line nativeplan/rc.ergo:605:8*/ entry_1 := option__Option[bool]{}.of1(option__None{})
-					/*line nativeplan/rc.ergo:605:8*/ if found_1 {
-						/*line nativeplan/rc.ergo:605:8*/ entry_1 = option__Option[bool]{}.of0(option__Some[bool]{Value: value_1})
+					/*line nativeplan/rc.ergo:635:4*/ x_1 := s62.(compiler_snativeobj__AddrOf)
+					/*line nativeplan/rc.ergo:636:8*/ value_1, found_1 := pinned[x_1.Of]
+					/*line nativeplan/rc.ergo:636:8*/ entry_1 := option__Option[bool]{}.of1(option__None{})
+					/*line nativeplan/rc.ergo:636:8*/ if found_1 {
+						/*line nativeplan/rc.ergo:636:8*/ entry_1 = option__Option[bool]{}.of0(option__Some[bool]{Value: value_1})
 					}
-					/*line nativeplan/rc.ergo:605:8*/ if entry_1 == (option__Option[bool]{}).of1((option__None{})) {
-						/*line nativeplan/rc.ergo:606:18*/ m_7 := rb.addrOf
-						/*line nativeplan/rc.ergo:606:18*/ m_7[x_1.Dst] = x_1.Of
+					/*line nativeplan/rc.ergo:636:8*/ if entry_1 == (option__Option[bool]{}).of1((option__None{})) {
+						/*line nativeplan/rc.ergo:637:18*/ m_7 := rb.addrOf
+						/*line nativeplan/rc.ergo:637:18*/ m_7[x_1.Dst] = x_1.Of
 					}
 				default:
 				}
 			}
 		}
 	}
-	/*line nativeplan/rc.ergo:613:1*/ if rb.open {
-		/*line nativeplan/rc.ergo:614:2*/ (&rb).note(len(f.Ops))
-		/*line nativeplan/rc.ergo:615:2*/ (&rb.b).EmitReturn(rb.blk, []uint32{})
-		/*line nativeplan/rc.ergo:616:9*/ m_8 := term
-		/*line nativeplan/rc.ergo:616:9*/ m_8[rb.blk] = len(f.Ops)
-		/*line nativeplan/rc.ergo:616:2*/ term = m_8
+	/*line nativeplan/rc.ergo:644:1*/ if rb.open {
+		/*line nativeplan/rc.ergo:645:2*/ (&rb).note(len(f.Ops))
+		/*line nativeplan/rc.ergo:646:2*/ (&rb.b).EmitReturn(rb.blk, []uint32{})
+		/*line nativeplan/rc.ergo:647:9*/ m_8 := term
+		/*line nativeplan/rc.ergo:647:9*/ m_8[rb.blk] = len(f.Ops)
+		/*line nativeplan/rc.ergo:647:2*/ term = m_8
 	}
-	/*line nativeplan/rc.ergo:618:1*/ src := rb.b.BuildProgram()
-	/*line nativeplan/rc.ergo:619:11*/ v_6, err_7 := src.LowerProgram()
-	/*line nativeplan/rc.ergo:619:37*/ if err_7 != nil {
-		/*line nativeplan/rc.ergo:619:37*/ switch err_7.(type) {
+	/*line nativeplan/rc.ergo:649:1*/ src := rb.b.BuildProgram()
+	/*line nativeplan/rc.ergo:650:11*/ v_6, err_7 := src.LowerProgram()
+	/*line nativeplan/rc.ergo:650:37*/ if err_7 != nil {
+		/*line nativeplan/rc.ergo:650:37*/ switch err_7.(type) {
 		case compiler_sperceus__InvalidCFG:
-			/*line nativeplan/rc.ergo:620:1*/ e := err_7.(compiler_sperceus__InvalidCFG)
-			/*line nativeplan/rc.ergo:621:2*/ out_1.Err = compiler_snativeplan__Refuse("rc", "perceus", e.Message)
-			/*line nativeplan/rc.ergo:621:2*/ return true
+			/*line nativeplan/rc.ergo:651:1*/ e := err_7.(compiler_sperceus__InvalidCFG)
+			/*line nativeplan/rc.ergo:652:2*/ out_1.Err = compiler_snativeplan__Refuse("rc", "perceus", e.Message)
+			/*line nativeplan/rc.ergo:652:2*/ return true
 		default:
-			/*line nativeplan/rc.ergo:622:1*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "rc.ergo:619:12"))
+			/*line nativeplan/rc.ergo:653:1*/ panic(ergo.UnreachableAt("a failure no catch arm takes", "rc.ergo:650:12"))
 		}
 	}
-	/*line nativeplan/rc.ergo:619:1*/ out := v_6
-	/*line nativeplan/rc.ergo:623:1*/ nOrig := src.NumBlocks()
-	/*line nativeplan/rc.ergo:624:16*/ base := compiler_snativeplan__noRC()
-	/*line nativeplan/rc.ergo:624:1*/ plan := compiler_snativeplan__RCPlan{Slots: slices.Clone[[]int, int](slots), Start: base.Start, Before: base.Before, After: base.After, Taken: base.Taken, Dups: base.Dups, Drops: base.Drops}
-	/*line nativeplan/rc.ergo:625:1*/ r_1 := ergo__Range[int]{Start: 0, End: nOrig}
-	/*line nativeplan/rc.ergo:625:1*/ for bi := r_1.Start; bi < r_1.End; bi++ {
-		/*line nativeplan/rc.ergo:626:2*/ if slices__ContainsMono_i848563180(dead, uint32(bi)) {
-			/*line nativeplan/rc.ergo:627:3*/ continue
+	/*line nativeplan/rc.ergo:650:1*/ out := v_6
+	/*line nativeplan/rc.ergo:654:1*/ nOrig := src.NumBlocks()
+	/*line nativeplan/rc.ergo:655:16*/ base := compiler_snativeplan__noRC()
+	/*line nativeplan/rc.ergo:655:1*/ plan := compiler_snativeplan__RCPlan{Slots: slices.Clone[[]int, int](slots), Start: base.Start, Before: base.Before, After: base.After, Taken: base.Taken, Dups: base.Dups, Drops: base.Drops}
+	/*line nativeplan/rc.ergo:656:1*/ r_1 := ergo__Range[int]{Start: 0, End: nOrig}
+	/*line nativeplan/rc.ergo:656:1*/ for bi := r_1.Start; bi < r_1.End; bi++ {
+		/*line nativeplan/rc.ergo:657:2*/ if slices__ContainsMono_i848563180(dead, uint32(bi)) {
+			/*line nativeplan/rc.ergo:658:3*/ continue
 		}
-		/*line nativeplan/rc.ergo:629:2*/ blk_1 := out.Program.BlockAt(uint32(bi))
-		/*line nativeplan/rc.ergo:630:12*/ var if81 []int
-		/*line nativeplan/rc.ergo:630:12*/ if bi < len(rb.pos) {
-			/*line nativeplan/rc.ergo:630:35*/ if81 = rb.pos[bi]
+		/*line nativeplan/rc.ergo:660:2*/ blk_1 := out.Program.BlockAt(uint32(bi))
+		/*line nativeplan/rc.ergo:661:12*/ var if81 []int
+		/*line nativeplan/rc.ergo:661:12*/ if bi < len(rb.pos) {
+			/*line nativeplan/rc.ergo:661:35*/ if81 = rb.pos[bi]
 		} else {
-			/*line nativeplan/rc.ergo:630:55*/ if81 = []int{}
+			/*line nativeplan/rc.ergo:661:55*/ if81 = []int{}
 		}
-		/*line nativeplan/rc.ergo:630:2*/ pos := if81
-		/*line nativeplan/rc.ergo:631:2*/ j_2 := 0
-		/*line nativeplan/rc.ergo:632:2*/ r_2 := ergo__Range[int]{Start: int(blk_1.InstStart), End: int(blk_1.InstStart) + int(blk_1.InstLen)}
-		/*line nativeplan/rc.ergo:632:2*/ for k := r_2.Start; k < r_2.End; k++ {
-			/*line nativeplan/rc.ergo:633:3*/ ins := out.Program.InstAt(uint32(k))
-			/*line nativeplan/rc.ergo:634:3*/ if ins.Op == uint8(2) || ins.Op == uint8(3) {
-				/*line nativeplan/rc.ergo:635:4*/ if j_2 >= len(pos) {
-					/*line nativeplan/rc.ergo:636:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an RC op after the block's terminator"}
-					/*line nativeplan/rc.ergo:636:5*/ return true
+		/*line nativeplan/rc.ergo:661:2*/ pos := if81
+		/*line nativeplan/rc.ergo:662:2*/ j_2 := 0
+		/*line nativeplan/rc.ergo:663:2*/ r_2 := ergo__Range[int]{Start: int(blk_1.InstStart), End: int(blk_1.InstStart) + int(blk_1.InstLen)}
+		/*line nativeplan/rc.ergo:663:2*/ for k := r_2.Start; k < r_2.End; k++ {
+			/*line nativeplan/rc.ergo:664:3*/ ins := out.Program.InstAt(uint32(k))
+			/*line nativeplan/rc.ergo:665:3*/ if ins.Op == uint8(2) || ins.Op == uint8(3) {
+				/*line nativeplan/rc.ergo:666:4*/ if j_2 >= len(pos) {
+					/*line nativeplan/rc.ergo:667:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an RC op after the block's terminator"}
+					/*line nativeplan/rc.ergo:667:5*/ return true
 				}
-				/*line nativeplan/rc.ergo:638:15*/ var m87 int
-				/*line nativeplan/rc.ergo:638:15*/ v_7, ok_1 := rb.valSlot[ins.Arg0]
-				/*line nativeplan/rc.ergo:638:15*/ if ok_1 {
-					/*line nativeplan/rc.ergo:639:4*/ s_4 := option__Some[int]{Value: v_7}
-					/*line nativeplan/rc.ergo:640:5*/ m87 = s_4.Value
+				/*line nativeplan/rc.ergo:669:15*/ var m87 int
+				/*line nativeplan/rc.ergo:669:15*/ v_7, ok_1 := rb.valSlot[ins.Arg0]
+				/*line nativeplan/rc.ergo:669:15*/ if ok_1 {
+					/*line nativeplan/rc.ergo:670:4*/ s_4 := option__Some[int]{Value: v_7}
+					/*line nativeplan/rc.ergo:671:5*/ m87 = s_4.Value
 				} else {
-					/*line nativeplan/rc.ergo:642:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an RC op on a value with no slot"}
-					/*line nativeplan/rc.ergo:642:5*/ return true
+					/*line nativeplan/rc.ergo:673:5*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an RC op on a value with no slot"}
+					/*line nativeplan/rc.ergo:673:5*/ return true
 				}
-				/*line nativeplan/rc.ergo:638:4*/ slot := m87
-				/*line nativeplan/rc.ergo:644:4*/ r_3 := []compiler_snativeplan__RCOp{compiler_snativeplan__RCOp{Dup: ins.Op == uint8(2), Slot: slot}}
-				/*line nativeplan/rc.ergo:645:4*/ if pos[j_2] < 0 {
-					/*line nativeplan/rc.ergo:646:5*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](plan.Start, r_3)
+				/*line nativeplan/rc.ergo:669:4*/ slot := m87
+				/*line nativeplan/rc.ergo:675:4*/ r_3 := []compiler_snativeplan__RCOp{compiler_snativeplan__RCOp{Dup: ins.Op == uint8(2), Slot: slot}}
+				/*line nativeplan/rc.ergo:676:4*/ if pos[j_2] < 0 {
+					/*line nativeplan/rc.ergo:677:5*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](plan.Start, r_3)
 				} else {
-					/*line nativeplan/rc.ergo:648:5*/ plan.Before = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Before, pos[j_2], r_3))
+					/*line nativeplan/rc.ergo:679:5*/ plan.Before = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Before, pos[j_2], r_3))
 				}
 			} else {
-				/*line nativeplan/rc.ergo:650:10*/ if ins.Op == uint8(4) || ins.Op == uint8(6) || ins.Op == uint8(5) || ins.Op == uint8(7) {
-					/*line nativeplan/rc.ergo:651:24*/ a := ins.Op
-					/*line nativeplan/rc.ergo:651:24*/ i_1 := 0
-					/*line nativeplan/rc.ergo:651:24*/ i_1 = i_1*256 + int(a)
-					/*line nativeplan/rc.ergo:651:24*/ var v_8 string
-					/*line nativeplan/rc.ergo:651:24*/ if (&ergo__compiler_sperceus__tabOpNameK[i_1]).Ready() {
-						/*line nativeplan/rc.ergo:651:24*/ v_8 = ergo__compiler_sperceus__tabOpNameV[i_1]
+				/*line nativeplan/rc.ergo:681:10*/ if ins.Op == uint8(4) || ins.Op == uint8(6) || ins.Op == uint8(5) || ins.Op == uint8(7) {
+					/*line nativeplan/rc.ergo:682:24*/ a := ins.Op
+					/*line nativeplan/rc.ergo:682:24*/ i_1 := 0
+					/*line nativeplan/rc.ergo:682:24*/ i_1 = i_1*256 + int(a)
+					/*line nativeplan/rc.ergo:682:24*/ var v_8 string
+					/*line nativeplan/rc.ergo:682:24*/ if (&ergo__compiler_sperceus__tabOpNameK[i_1]).Ready() {
+						/*line nativeplan/rc.ergo:682:24*/ v_8 = ergo__compiler_sperceus__tabOpNameV[i_1]
 					} else {
-						/*line nativeplan/rc.ergo:651:24*/ v_8 = ergo__compiler_sperceus__tabOpNameFill(i_1, a)
+						/*line nativeplan/rc.ergo:682:24*/ v_8 = ergo__compiler_sperceus__tabOpNameFill(i_1, a)
 					}
-					/*line nativeplan/rc.ergo:651:4*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: v_8, Why: "reuse and arenas are not lowered yet"}
-					/*line nativeplan/rc.ergo:651:4*/ return true
+					/*line nativeplan/rc.ergo:682:4*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: v_8, Why: "reuse and arenas are not lowered yet"}
+					/*line nativeplan/rc.ergo:682:4*/ return true
 				} else {
-					/*line nativeplan/rc.ergo:653:4*/ j_2 = j_2 + 1
+					/*line nativeplan/rc.ergo:684:4*/ j_2 = j_2 + 1
 				}
 			}
 		}
-		/*line nativeplan/rc.ergo:656:2*/ if j_2 != len(pos) {
-			/*line nativeplan/rc.ergo:657:3*/ out_1.Err = compiler_snativeplan__Refuse("rc", "perceus", "the lowered block "+strconv.FormatInt(int64(bi), 10)+" lost an instruction")
-			/*line nativeplan/rc.ergo:657:3*/ return true
+		/*line nativeplan/rc.ergo:687:2*/ if j_2 != len(pos) {
+			/*line nativeplan/rc.ergo:688:3*/ out_1.Err = compiler_snativeplan__Refuse("rc", "perceus", "the lowered block "+strconv.FormatInt(int64(bi), 10)+" lost an instruction")
+			/*line nativeplan/rc.ergo:688:3*/ return true
 		}
-		/*line nativeplan/rc.ergo:659:2*/ succs := []uint32{blk_1.Succ0, blk_1.Succ1}
-		/*line nativeplan/rc.ergo:660:2*/ for si, sb := range succs {
-			/*line nativeplan/rc.ergo:661:3*/ if sb == uint32(4294967295) || int(sb) < nOrig {
-				/*line nativeplan/rc.ergo:662:4*/ continue
+		/*line nativeplan/rc.ergo:690:2*/ succs := []uint32{blk_1.Succ0, blk_1.Succ1}
+		/*line nativeplan/rc.ergo:691:2*/ for si, sb := range succs {
+			/*line nativeplan/rc.ergo:692:3*/ if sb == uint32(4294967295) || int(sb) < nOrig {
+				/*line nativeplan/rc.ergo:693:4*/ continue
 			}
-			/*line nativeplan/rc.ergo:664:28*/ v_9, err_8 := compiler_snativeplan__rcOps(out.Program, rb.valSlot, sb)
-			/*line nativeplan/rc.ergo:664:28*/ if err_8 != nil {
-				/*line nativeplan/rc.ergo:664:28*/ out_1.Err = err_8.(compiler_snativeplan__NotLowered)
-				/*line nativeplan/rc.ergo:664:28*/ return true
+			/*line nativeplan/rc.ergo:695:28*/ v_9, err_8 := compiler_snativeplan__rcOps(out.Program, rb.valSlot, sb)
+			/*line nativeplan/rc.ergo:695:28*/ if err_8 != nil {
+				/*line nativeplan/rc.ergo:695:28*/ out_1.Err = err_8.(compiler_snativeplan__NotLowered)
+				/*line nativeplan/rc.ergo:695:28*/ return true
 			}
-			/*line nativeplan/rc.ergo:664:3*/ p_1 := v_9
-			/*line nativeplan/rc.ergo:664:3*/ comp := p_1.F0
-			/*line nativeplan/rc.ergo:664:3*/ isComp := p_1.F1
-			/*line nativeplan/rc.ergo:665:3*/ if !isComp {
-				/*line nativeplan/rc.ergo:666:4*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an edge into a block that is not a compensation block"}
-				/*line nativeplan/rc.ergo:666:4*/ return true
+			/*line nativeplan/rc.ergo:695:3*/ p_1 := v_9
+			/*line nativeplan/rc.ergo:695:3*/ comp := p_1.F0
+			/*line nativeplan/rc.ergo:695:3*/ isComp := p_1.F1
+			/*line nativeplan/rc.ergo:696:3*/ if !isComp {
+				/*line nativeplan/rc.ergo:697:4*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an edge into a block that is not a compensation block"}
+				/*line nativeplan/rc.ergo:697:4*/ return true
 			}
-			/*line nativeplan/rc.ergo:668:3*/ if uint32(bi) == pre {
-				/*line nativeplan/rc.ergo:669:4*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](plan.Start, comp)
+			/*line nativeplan/rc.ergo:699:3*/ if uint32(bi) == pre {
+				/*line nativeplan/rc.ergo:700:4*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](plan.Start, comp)
 			} else {
-				/*line nativeplan/rc.ergo:671:4*/ v_10, ok_2 := condAt[uint32(bi)]
-				/*line nativeplan/rc.ergo:671:4*/ if ok_2 {
-					/*line nativeplan/rc.ergo:672:4*/ at_1 := option__Some[int]{Value: v_10}
-					/*line nativeplan/rc.ergo:673:5*/ if si == 0 {
-						/*line nativeplan/rc.ergo:674:6*/ plan.Taken = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Taken, at_1.Value, comp))
+				/*line nativeplan/rc.ergo:702:4*/ v_10, ok_2 := condAt[uint32(bi)]
+				/*line nativeplan/rc.ergo:702:4*/ if ok_2 {
+					/*line nativeplan/rc.ergo:703:4*/ at_1 := option__Some[int]{Value: v_10}
+					/*line nativeplan/rc.ergo:704:5*/ if si == 0 {
+						/*line nativeplan/rc.ergo:705:6*/ plan.Taken = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Taken, at_1.Value, comp))
 					} else {
-						/*line nativeplan/rc.ergo:676:6*/ plan.After = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.After, at_1.Value, comp))
+						/*line nativeplan/rc.ergo:707:6*/ plan.After = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.After, at_1.Value, comp))
 					}
 				} else {
-					/*line nativeplan/rc.ergo:679:5*/ v_11, ok_3 := term[uint32(bi)]
-					/*line nativeplan/rc.ergo:679:5*/ if ok_3 {
-						/*line nativeplan/rc.ergo:680:5*/ at_2 := option__Some[int]{Value: v_11}
-						/*line nativeplan/rc.ergo:681:6*/ plan.Before = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Before, at_2.Value, comp))
+					/*line nativeplan/rc.ergo:710:5*/ v_11, ok_3 := term[uint32(bi)]
+					/*line nativeplan/rc.ergo:710:5*/ if ok_3 {
+						/*line nativeplan/rc.ergo:711:5*/ at_2 := option__Some[int]{Value: v_11}
+						/*line nativeplan/rc.ergo:712:6*/ plan.Before = maps.Clone[map[int][]compiler_snativeplan__RCOp, int, []compiler_snativeplan__RCOp](compiler_snativeplan__appendAt(plan.Before, at_2.Value, comp))
 					} else {
-						/*line nativeplan/rc.ergo:683:6*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an edge compensation on a block with no terminator op"}
-						/*line nativeplan/rc.ergo:683:6*/ return true
+						/*line nativeplan/rc.ergo:714:6*/ out_1.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "perceus", Why: "an edge compensation on a block with no terminator op"}
+						/*line nativeplan/rc.ergo:714:6*/ return true
 					}
 				}
 			}
 		}
 	}
-	/*line nativeplan/rc.ergo:689:1*/ if out.Program.Entry != src.Entry {
-		/*line nativeplan/rc.ergo:690:21*/ v_12, err_9 := compiler_snativeplan__rcOps(out.Program, rb.valSlot, out.Program.Entry)
-		/*line nativeplan/rc.ergo:690:21*/ if err_9 != nil {
-			/*line nativeplan/rc.ergo:690:21*/ out_1.Err = err_9.(compiler_snativeplan__NotLowered)
-			/*line nativeplan/rc.ergo:690:21*/ return true
+	/*line nativeplan/rc.ergo:720:1*/ if out.Program.Entry != src.Entry {
+		/*line nativeplan/rc.ergo:721:21*/ v_12, err_9 := compiler_snativeplan__rcOps(out.Program, rb.valSlot, out.Program.Entry)
+		/*line nativeplan/rc.ergo:721:21*/ if err_9 != nil {
+			/*line nativeplan/rc.ergo:721:21*/ out_1.Err = err_9.(compiler_snativeplan__NotLowered)
+			/*line nativeplan/rc.ergo:721:21*/ return true
 		}
-		/*line nativeplan/rc.ergo:690:2*/ p_2 := v_12
-		/*line nativeplan/rc.ergo:690:2*/ pro := p_2.F0
-		/*line nativeplan/rc.ergo:691:2*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](pro, slices.Clone[[]compiler_snativeplan__RCOp, compiler_snativeplan__RCOp](plan.Start))
+		/*line nativeplan/rc.ergo:721:2*/ p_2 := v_12
+		/*line nativeplan/rc.ergo:721:2*/ pro := p_2.F0
+		/*line nativeplan/rc.ergo:722:2*/ plan.Start = ergo.SlicesConcatOwned[compiler_snativeplan__RCOp](pro, slices.Clone[[]compiler_snativeplan__RCOp, compiler_snativeplan__RCOp](plan.Start))
 	}
-	/*line nativeplan/rc.ergo:693:1*/ plan.Dups = out.Stats.DupsInserted
-	/*line nativeplan/rc.ergo:694:1*/ plan.Drops = out.Stats.DropsInserted
-	/*line nativeplan/rc.ergo:695:1*/ out_1.Val = plan
-	/*line nativeplan/rc.ergo:695:1*/ return false
+	/*line nativeplan/rc.ergo:724:1*/ plan.Dups = out.Stats.DupsInserted
+	/*line nativeplan/rc.ergo:725:1*/ plan.Drops = out.Stats.DropsInserted
+	/*line nativeplan/rc.ergo:726:1*/ out_1.Val = plan
+	/*line nativeplan/rc.ergo:726:1*/ return false
 }
 
-//line nativeplan/rc.ergo:519
+//line nativeplan/rc.ergo:550
 
 //line nativeplan/rc.ergo:56:1
 func compiler_snativeplan__RCWordsFlat(p compiler_snativeobj__Package, t int, out_1 *ergoFlat[[]int, compiler_snativeplan__NotLowered]) bool {
@@ -262924,61 +262923,61 @@ func compiler_snativeplan__SlotWordsFlat(p compiler_snativeobj__Package, t int, 
 
 //line nativeplan/plan.ergo:128
 
-//line nativeplan/rc.ergo:481:1
+//line nativeplan/rc.ergo:512:1
 func compiler_snativeplan__rcViewFlat(p compiler_snativeobj__Package, f compiler_snativeobj__Func, pinned map[int]bool, out *ergoFlat[compiler_snativeobj__Func, compiler_snativeplan__NotLowered]) bool {
-	/*line nativeplan/rc.ergo:481:1*/ f_Name := f.Name
-	/*line nativeplan/rc.ergo:482:1*/ if len(pinned) == 0 {
-		/*line nativeplan/rc.ergo:483:2*/ out.Val = f
-		/*line nativeplan/rc.ergo:483:2*/ return false
+	/*line nativeplan/rc.ergo:512:1*/ f_Name := f.Name
+	/*line nativeplan/rc.ergo:513:1*/ if len(pinned) == 0 {
+		/*line nativeplan/rc.ergo:514:2*/ out.Val = f
+		/*line nativeplan/rc.ergo:514:2*/ return false
 	}
-	/*line nativeplan/rc.ergo:485:1*/ intT := (-1)
-	/*line nativeplan/rc.ergo:486:1*/ for t, td := range p.Types {
-		/*line nativeplan/rc.ergo:487:2*/ if td.Kind == 0 && intT < 0 {
-			/*line nativeplan/rc.ergo:488:3*/ intT = t
+	/*line nativeplan/rc.ergo:516:1*/ intT := (-1)
+	/*line nativeplan/rc.ergo:517:1*/ for t, td := range p.Types {
+		/*line nativeplan/rc.ergo:518:2*/ if td.Kind == 0 && intT < 0 {
+			/*line nativeplan/rc.ergo:519:3*/ intT = t
 		}
 	}
-	/*line nativeplan/rc.ergo:491:1*/ if intT < 0 {
-		/*line nativeplan/rc.ergo:492:2*/ out.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "pinned", Why: "no integer type to stand for a pinned slot"}
-		/*line nativeplan/rc.ergo:492:2*/ return true
+	/*line nativeplan/rc.ergo:522:1*/ if intT < 0 {
+		/*line nativeplan/rc.ergo:523:2*/ out.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: "pinned", Why: "no integer type to stand for a pinned slot"}
+		/*line nativeplan/rc.ergo:523:2*/ return true
 	}
-	/*line nativeplan/rc.ergo:494:1*/ for _, op := range f.Ops {
-		/*line nativeplan/rc.ergo:495:2*/ s7 := op
-		/*line nativeplan/rc.ergo:495:2*/ switch s7.(type) {
+	/*line nativeplan/rc.ergo:525:1*/ for _, op := range f.Ops {
+		/*line nativeplan/rc.ergo:526:2*/ s7 := op
+		/*line nativeplan/rc.ergo:526:2*/ switch s7.(type) {
 		case compiler_snativeobj__AddrOf:
-			/*line nativeplan/rc.ergo:497:3*/ continue
+			/*line nativeplan/rc.ergo:528:3*/ continue
 		default:
 		}
-		/*line nativeplan/rc.ergo:500:2*/ for _, s := range ergo.SlicesConcat[int](slices.Clip[[]int, int](compiler_snativeobj__OpUses(op)), compiler_snativeobj__OpDefs(op)) {
-			/*line nativeplan/rc.ergo:501:6*/ value, found := pinned[s]
-			/*line nativeplan/rc.ergo:501:6*/ entry := option__Option[bool]{}.of1(option__None{})
-			/*line nativeplan/rc.ergo:501:6*/ if found {
-				/*line nativeplan/rc.ergo:501:6*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
+		/*line nativeplan/rc.ergo:531:2*/ for _, s := range ergo.SlicesConcat[int](slices.Clip[[]int, int](compiler_snativeobj__OpUses(op)), compiler_snativeobj__OpDefs(op)) {
+			/*line nativeplan/rc.ergo:532:6*/ value, found := pinned[s]
+			/*line nativeplan/rc.ergo:532:6*/ entry := option__Option[bool]{}.of1(option__None{})
+			/*line nativeplan/rc.ergo:532:6*/ if found {
+				/*line nativeplan/rc.ergo:532:6*/ entry = option__Option[bool]{}.of0(option__Some[bool]{Value: value})
 			}
-			/*line nativeplan/rc.ergo:501:6*/ if entry != (option__Option[bool]{}).of1((option__None{})) {
-				/*line nativeplan/rc.ergo:502:24*/ hole := compiler_snativeplan__OpName(op)
-				/*line nativeplan/rc.ergo:502:36*/ hole_1 := f_Name + " reads or writes a slot whose address it passes on other than through it"
-				/*line nativeplan/rc.ergo:502:4*/ out.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: hole, Why: hole_1}
-				/*line nativeplan/rc.ergo:502:4*/ return true
+			/*line nativeplan/rc.ergo:532:6*/ if entry != (option__Option[bool]{}).of1((option__None{})) {
+				/*line nativeplan/rc.ergo:533:24*/ hole := compiler_snativeplan__OpName(op)
+				/*line nativeplan/rc.ergo:533:36*/ hole_1 := f_Name + " reads or writes a slot whose address it passes on other than through it"
+				/*line nativeplan/rc.ergo:533:4*/ out.Err = compiler_snativeplan__NotLowered{Stage: "rc", Kind: hole, Why: hole_1}
+				/*line nativeplan/rc.ergo:533:4*/ return true
 			}
 		}
 	}
-	/*line nativeplan/rc.ergo:506:1*/ slots := slices.Clone[[]int, int](f.Slots)
-	/*line nativeplan/rc.ergo:507:1*/ r := ergo__Range[int]{Start: 0, End: len(f.Slots)}
-	/*line nativeplan/rc.ergo:507:1*/ for s_1 := r.Start; s_1 < r.End; s_1++ {
-		/*line nativeplan/rc.ergo:508:5*/ value_1, found_1 := pinned[s_1]
-		/*line nativeplan/rc.ergo:508:5*/ entry_1 := option__Option[bool]{}.of1(option__None{})
-		/*line nativeplan/rc.ergo:508:5*/ if found_1 {
-			/*line nativeplan/rc.ergo:508:5*/ entry_1 = option__Option[bool]{}.of0(option__Some[bool]{Value: value_1})
+	/*line nativeplan/rc.ergo:537:1*/ slots := slices.Clone[[]int, int](f.Slots)
+	/*line nativeplan/rc.ergo:538:1*/ r := ergo__Range[int]{Start: 0, End: len(f.Slots)}
+	/*line nativeplan/rc.ergo:538:1*/ for s_1 := r.Start; s_1 < r.End; s_1++ {
+		/*line nativeplan/rc.ergo:539:5*/ value_1, found_1 := pinned[s_1]
+		/*line nativeplan/rc.ergo:539:5*/ entry_1 := option__Option[bool]{}.of1(option__None{})
+		/*line nativeplan/rc.ergo:539:5*/ if found_1 {
+			/*line nativeplan/rc.ergo:539:5*/ entry_1 = option__Option[bool]{}.of0(option__Some[bool]{Value: value_1})
 		}
-		/*line nativeplan/rc.ergo:508:5*/ if entry_1 != (option__Option[bool]{}).of1((option__None{})) {
-			/*line nativeplan/rc.ergo:509:3*/ slots[s_1] = intT
+		/*line nativeplan/rc.ergo:539:5*/ if entry_1 != (option__Option[bool]{}).of1((option__None{})) {
+			/*line nativeplan/rc.ergo:540:3*/ slots[s_1] = intT
 		}
 	}
-	/*line nativeplan/rc.ergo:512:1*/ out.Val = compiler_snativeobj__Func{Slots: slots, Name: f.Name, Params: f.Params, Results: f.Results, Ops: f.Ops, Lines: f.Lines, Places: f.Places, Line: f.Line, Col: f.Col, File: f.File}
-	/*line nativeplan/rc.ergo:512:1*/ return false
+	/*line nativeplan/rc.ergo:543:1*/ out.Val = compiler_snativeobj__Func{Slots: slots, Name: f.Name, Params: f.Params, Results: f.Results, Ops: f.Ops, Lines: f.Lines, Places: f.Places, Line: f.Line, Col: f.Col, File: f.File}
+	/*line nativeplan/rc.ergo:543:1*/ return false
 }
 
-//line nativeplan/rc.ergo:482
+//line nativeplan/rc.ergo:513
 
 //line objfmt/arm64.ergo:335:1
 func compiler_sobjfmt__DecodeA64Flat(w uint32, out *ergoFlat[compiler_sobjfmt__A64Inst, compiler_sobjfmt__NotA64]) bool {
