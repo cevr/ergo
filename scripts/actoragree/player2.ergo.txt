@@ -393,10 +393,38 @@ func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
 	let n = xs[p]
 	for i in 0..n {
 		let op = xs[p+1+2*i]
-		let k = xs[p+2+2*i]
+		let mut k = xs[p+2+2*i]
+		let mut j2 = -1
+		if op == 4 {
+			j2 = k % 8
+			k = k / 8
+		}
 		let want = xs[p+1+2*n+i]
 		let before = actor.RestartsOf(sup, ids[k])
-		if op == 3 {
+		let mut before2 = 0
+		if op == 4 {
+			before2 = actor.RestartsOf(sup, ids[j2])
+			// Both children are taken before either defect, so a restart
+			// cannot swap one in between.
+			match slots[k].Get() {
+			case option.Some[Kid] as c1:
+				match slots[j2].Get() {
+				case option.Some[Kid] as c2:
+					c1.Value.Send(-1) catch {
+					case actor.Stopped:
+						emit(log, 9, k, 1, 0)
+					}
+					// The supervisor may have stopped it already: no line.
+					c2.Value.Send(-1) catch {
+					case actor.Stopped:
+					}
+					let _ = actor.ExitOf(c1.Value)
+					let _ = actor.ExitOf(c2.Value)
+				case option.None:
+				}
+			case option.None:
+			}
+		} else if op == 3 {
 			actor.StopChild(sup, ids[k]) catch {
 			case actor.Stopped:
 				emit(log, 9, k, 0, 0)
@@ -415,7 +443,7 @@ func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
 		// want: 1 a restart of k, 2 k gone, 3 the give-up: no child is left.
 		let mut ok = false
 		for _ in 0..100000 {
-			if want == 1 && actor.RestartsOf(sup, ids[k]) > before || want == 2 && !has(actor.Children(sup), ids[k]) || want == 3 && actor.Children(sup).Len() == 0 {
+			if want == 1 && actor.RestartsOf(sup, ids[k]) > before || want == 4 && actor.RestartsOf(sup, ids[k]) > before && actor.RestartsOf(sup, ids[j2]) > before2 || want == 2 && !has(actor.Children(sup), ids[k]) || want == 3 && actor.Children(sup).Len() == 0 {
 				ok = true
 				break
 			}

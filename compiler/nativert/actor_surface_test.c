@@ -1171,9 +1171,31 @@ static void play_dyn(void) {
     for (int i = 0; i < n; i++) {
         int op = (int)pl_x[at + 1 + 2 * i];
         int k = (int)pl_x[at + 2 + 2 * i];
+        int j2 = 0;
+        if (op == 4) {
+            j2 = k % 8;
+            k /= 8;
+        }
         int want = (int)pl_x[at + 1 + 2 * n + i];
         uint32_t before = ergo_sup_restarts_of(sup, ids[k]);
-        if (op == 3) {
+        uint32_t before2 = op == 4 ? ergo_sup_restarts_of(sup, ids[j2]) : 0u;
+        if (op == 4) {
+            /* Both children are taken before either defect. */
+            ErgoActor *c1 = atomic_load(&slots[k].cur);
+            ErgoActor *c2 = atomic_load(&slots[j2].cur);
+            if (c1 != NULL && c2 != NULL) {
+                ergo_actor_retain(c1);
+                ergo_actor_retain(c2);
+                if (ergo_actor_send(c1, (void *)(intptr_t)(-1)) != ERGO_SEND_OK) {
+                    line(9, k, 1, 0);
+                }
+                (void)ergo_actor_send(c2, (void *)(intptr_t)(-1));
+                (void)ergo_actor_wait(c1, NULL);
+                (void)ergo_actor_wait(c2, NULL);
+                ergo_actor_release(c1);
+                ergo_actor_release(c2);
+            }
+        } else if (op == 3) {
             if (ergo_sup_stop_child(sup, ids[k]) != ERGO_SEND_OK) {
                 line(9, k, 0, 0);
             }
@@ -1191,7 +1213,9 @@ static void play_dyn(void) {
         bool ok = false;
         for (int t = 0; t < 100000 && !ok; t++) {
             uint32_t m = ergo_sup_children(sup, now, 64u);
-            ok = (want == 1 && ergo_sup_restarts_of(sup, ids[k]) > before) || (want == 2 && !has_id(now, m, ids[k])) ||
+            ok = (want == 1 && ergo_sup_restarts_of(sup, ids[k]) > before) ||
+                 (want == 4 && ergo_sup_restarts_of(sup, ids[k]) > before && ergo_sup_restarts_of(sup, ids[j2]) > before2) ||
+                 (want == 2 && !has_id(now, m, ids[k])) ||
                  (want == 3 && m == 0u);
             if (!ok) {
                 (void)ergo_sleep(1000000u);

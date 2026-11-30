@@ -1797,6 +1797,22 @@ func (a *Actor[S, E, D]) Stop(t *rt.Task) error {
 	return a.result()
 }
 
+// ActorHalt is std actor's halt(a): Stop that returns nothing. A peer's
+// stop (StopPeer: a supervisor's, a link's) ends a target that may have
+// ended by itself already, with a defect its own supervisor reads from its
+// exit; Stop would raise that defect in the stopper and end it too.
+//
+//ergo:wait end
+func ActorHalt[S, E, D any](t *rt.Task, a *Actor[S, E, D]) {
+	rt.Point(t, rt.Op{Kind: rt.OpStop, On: a})
+	if a.task.Traced() {
+		a.traceStop("stop")
+	}
+	a.task.Interrupt()
+	a.inbox.Close()
+	a.waitEnd(t, nil)
+}
+
 // Drain is a.Drain() (rule 12): it closes admission, so later Sends and
 // Asks fail ActorStopped, and waits, uninterruptibly, until the runner has
 // stepped every signal queued before it, in order (its Asks answered),
