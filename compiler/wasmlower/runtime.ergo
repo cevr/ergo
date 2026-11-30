@@ -4,7 +4,7 @@ import compiler/objfmt/wasm
 let classes = 64
 let tableBytes = 256
 
-type rtFuncs { alloc uint32, dup uint32, drop uint32, live uint32, keep uint32, index uint32 }
+type rtFuncs { alloc uint32, dup uint32, drop uint32, live uint32, index uint32 }
 
 type asm { c wasm.CodeBuf }
 
@@ -241,22 +241,6 @@ func dropCode(tab int, live uint32) wasm.CodeBuf {
 	a.c
 }
 
-func keepCode(live uint32) wasm.CodeBuf {
-	let mut a = newAsm()
-	skipNilOrStatic(&a)
-	lg(&a, 1)
-	lg(&a, 1)
-	ld(&a, nativeabi.RCHeaderFlagsOff)
-	k(&a, int(nativeabi.RCFlagStatic))
-	b(&a, wasm.OpI32Or)
-	st(&a, nativeabi.RCHeaderFlagsOff)
-	wasm.GlobalGet(&a.c, live)
-	k(&a, 1)
-	b(&a, wasm.OpI32Sub)
-	wasm.GlobalSet(&a.c, live)
-	a.c
-}
-
 func liveCode(live uint32) wasm.CodeBuf {
 	let mut a = newAsm()
 	wasm.GlobalGet(&a.c, live)
@@ -281,8 +265,7 @@ func addRuntime(m mut wasm.Module, heapBase int) rtFuncs fails wasm.WasmError {
 	let dup = try m.AddFunc(sink, i32s(1), dupCode())
 	let drop = try m.AddFunc(sink, i32s(4), dropCode(heapBase, live))
 	let lv = try m.AddFunc(count, []byte{}, liveCode(live))
-	let keep = try m.AddFunc(sink, i32s(1), keepCode(live))
-	rtFuncs{alloc: alloc, dup: dup, drop: drop, live: lv, keep: keep, index: keep + uint32(1)}
+	rtFuncs{alloc: alloc, dup: dup, drop: drop, live: lv, index: lv + uint32(1)}
 }
 
 // Runtime is the heap runtime alone, as a module that exports its memory
@@ -297,6 +280,5 @@ func Runtime(maxPages uint32) wasm.Module fails wasm.WasmError {
 	m.AddExportFunc("dup", r.dup)
 	m.AddExportFunc("drop", r.drop)
 	m.AddExportFunc("live", r.live)
-	m.AddExportFunc("keep", r.keep)
 	m
 }
