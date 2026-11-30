@@ -32,8 +32,9 @@ of the package DIR (std explore.Conform; docs/spec/stdlib.md, Testing).
 The trace is JSON Lines, one observation per line, every key optional:
 {"signal": "Save", "args": {"who": "a"}, "state": {"memory": 1}}. A field
 left out is any value; values are read with the machine's own codecs, so a
-value of the wrong kind is a trace error, never a silent mismatch. The
-machine's always and never-reaches laws are checked on the behaviours
+value of the wrong kind is a trace error, never a silent mismatch. A line
+is a step the machine takes in that state: an Ignore or a Reject explains
+no line (write Stay to keep the state on a signal taken). The machine's always and never-reaches laws are checked on the behaviours
 that explain the trace. It runs in process at check time, with no Go
 build; M's signals must be listable and M must start from its initial
 state.
@@ -319,7 +320,7 @@ func conformSource(root *check.Package, name, trace string, hidden int, stutter 
 	var b strings.Builder
 	b.WriteString("// Added by ergo conform; not a file of the package.\n\nimport explore\nimport json\n\n")
 	fmt.Fprintf(&b, "func %s() string {\n", conformEntry)
-	fmt.Fprintf(&b, "\tlet g = explore.OfMachine(%s{}, []%s{%s})\n", name, signalText, strings.Join(sigs, ", "))
+	fmt.Fprintf(&b, "\tlet g = explore.Taken(%s{}, []%s{%s})\n", name, signalText, strings.Join(sigs, ", "))
 	fmt.Fprintf(&b, "\tlet c = json.Codec[explore.Conformance]{MaxBytes: 0, MaxDepth: 0}\n")
 	fmt.Fprintf(&b, "\tlet trace = explore.ReadTrace(%s) catch {\n\tcase explore.TraceError as t:\n\t\tlet v explore.Conformance = t\n\t\treturn json.Encode(c, v)\n\t}\n", strconv.Quote(trace))
 	fmt.Fprintf(&b, "\tlet v = explore.Conform(g, trace, explore.Options{Hidden: %d, Stutter: %s, Limit: %d}, []explore.Invariant[%s]{%s})\n", hidden, stut, limit, stateText, strings.Join(invs, ", "))

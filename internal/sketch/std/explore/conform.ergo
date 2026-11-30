@@ -18,7 +18,9 @@
 // closes the set under up to Hidden unobserved steps; an observation's
 // step goes from each candidate by each signal the observation allows to
 // a state that fits it; with Stutter, an observation that names no signal
-// may also leave the state as it is. The verdicts: Conforms (a matching
+// may also leave the state as it is. A machine's trace is read on Taken's
+// graph, where an Ignore or a Reject is no edge, so a line names a step
+// the model takes there, never a self-loop. The verdicts: Conforms (a matching
 // behaviour, as a Run), Mismatch (the first line no candidate can explain,
 // with what the model allowed there), Broken (every behaviour that
 // explains the trace so far breaks a named property at some state of its
@@ -41,6 +43,7 @@ import codec
 import dense
 import gen
 import json
+import machines
 import option
 import strconv
 import strings
@@ -1163,6 +1166,104 @@ law ConformBreaksWithReference() {
 		match got {
 		case Conforms:
 			true
+		case _:
+			false
+		}
+	})) == ""
+	true
+}
+
+func dDecision(t int) machines.Decision[CState, int] {
+	if t >= 0 {
+		machines.Enter[CState]{Next: cState(t)}
+	} else if t == -1 {
+		machines.Done[int]{Output: 0}
+	} else if t == -2 {
+		machines.Ignore
+	} else {
+		machines.Reject
+	}
+}
+
+func dMachine(table []int, k int) machines.Machine[CState, CSig, int] {
+	machines.Machine[CState, CSig, int]{
+		Initial: cState(0),
+		Step:    func(s CState, e CSig) machines.Decision[CState, int] {
+			let i = match e {
+			case Go as g:
+				g.K
+			case Tick:
+				k - 1
+			}
+			dDecision(table[cIndex(s)*k+i])
+		},
+		After: func(_ CState) option.Option[machines.Timeout[CSig]] { option.None },
+		Work:  func(_ CState) option.Option[func(send func(e CSig))] { option.None },
+		Exit:  func(_ CState) option.Option[func()] { option.None },
+	}
+}
+
+func drawDecisions(n int, k int) []int needs gen.Draws {
+	let mut out = []int{}
+	let bound = uint64(n * 8)
+	for _ in 0..n*k {
+		let r = gen.Below(bound)
+		out = out.Append(if r < uint64(n) { -1 - int(r%uint64(3)) } else { int(r % uint64(n)) })
+	}
+	out
+}
+
+// DisabledLineMismatches (CONFORM-IGNORE): on the graph Taken makes of a
+// generated machine, a real run's trace, each line naming its signal and
+// its fields and the state whole, conforms; the trace cut after line i,
+// with line i replaced by a signal the state before it does not take (an
+// Ignore or a Reject there) and the state left as it was, is a Mismatch at
+// that line: no line is explained by a self-loop.
+law DisabledLineMismatches() {
+	assert gen.Report(gen.Check(gen.Defaults(), func() bool fails gen.Rejected needs gen.Draws {
+		let n = gen.Named("n", showInt, func() int needs gen.Draws { gen.IntIn(1, 12) })
+		let k = gen.Named("k", showInt, func() int needs gen.Draws { gen.IntIn(1, 4) })
+		let length = gen.Named("length", showInt, func() int needs gen.Draws { gen.IntIn(0, 6) })
+		let table = gen.Named("table", showIntSlice, func() []int needs gen.Draws { drawDecisions(n, k) })
+		let run = gen.Named("run", showCRun, func() cRun needs gen.Draws { cDrawWalk(table, k, length) })
+		let which = gen.Named("which", showInt, func() int needs gen.Draws { gen.IntIn(0, 255) })
+		let mut sigs = []CSig{}
+		for e in 0..k {
+			sigs = sigs.Append(cSig(e, k))
+		}
+		let g = Taken(dMachine(table, k), sigs)
+		let obs = cProject(run, k, uint64(1152921504606846975), uint64(0), 0)
+		let whole = ReadTrace(cText(obs)) catch {
+		case TraceError:
+			return false
+		}
+		match Conform(g, whole, Options{Hidden: 0, Stutter: false, Limit: 0}, []Invariant[CState]{}) {
+		case Conforms:
+		case _:
+			return false
+		}
+		let i = which % (obs.Len() + 1)
+		let s = run.States[i]
+		let mut off = []int{}
+		for e in 0..k {
+			if table[s*k+e] < -1 {
+				off = off.Append(e)
+			}
+		}
+		if off.Len() == 0 {
+			return true
+		}
+		let e = off[which%off.Len()]
+		let st = cState(s)
+		let mut cut = obs[0:i]
+		cut = cut.Append(CObs{Variant: if e == k-1 { 1 } else { 0 }, Arg: if e == k-1 { -1 } else { e }, Mask: 7, A: st.A, B: st.B, C: st.C})
+		let tr = ReadTrace(cText(cut)) catch {
+		case TraceError:
+			return false
+		}
+		match Conform(g, tr, Options{Hidden: 0, Stutter: false, Limit: 0}, []Invariant[CState]{}) {
+		case Mismatch as m:
+			m.Line == i+1
 		case _:
 			false
 		}
