@@ -169,6 +169,26 @@
       "anchor": {
         "tests": ["compiler/mutants:law:StrictRejectsAnyDerivedSurvivor"]
       }
+    },
+    {
+      "name": "selfhost-mutants-make-killer-missing",
+      "origin": "wf10 MUTANTS-MAKE-KILLER",
+      "file": "compiler/mutants/plan.ergo",
+      "decl": "ResolveKillers",
+      "from": "\t\tif parsed.Kind == OblKindMake {\n",
+      "to": "\t\tif false {\n",
+      "rule": "A make:DIR:TARGET killer is the make tool's, not a package obligation: it resolves as written, as scripts/mutants runs it.",
+      "killers": ["compiler/mutants:TestPlannerGroupingAndKillerResolution"]
+    },
+    {
+      "name": "selfhost-mutants-hangs-dropped",
+      "origin": "wf10 MUTANTS-MAKE-KILLER",
+      "file": "compiler/mutants/ledger.ergo",
+      "decl": "encodeMutantRow",
+      "from": "\tif r.Hangs != \"\" {\n\t\tt.Key(\"hangs\")\n",
+      "to": "\tif false {\n\t\tt.Key(\"hangs\")\n",
+      "rule": "A row's hangs (scripts/mutants Mutant.Hangs) survives a round trip of the ledger.",
+      "killers": ["compiler/mutants:law:LedgerRoundTripPreservesRows"]
     }
   ]
 }

@@ -53,12 +53,21 @@ type Mutant struct {
 	// Rule is the rule of the language or the tool that the edit breaks.
 	Rule string `json:"rule"`
 	// Killers are the tests known to kill the mutant, as SUITE:NAME; the
-	// runner tries them first. An empty list with no Gap is a mutant the
+	// runner tries them first. make:DIR:TARGET is the make target TARGET
+	// of DIR's Makefile (a C file's killer: make:compiler/nativert:test-host),
+	// run as make -C DIR TARGET; a failure kills. An empty list with no Gap is a mutant the
 	// runner has not judged yet.
 	Killers []string `json:"killers"`
 	// Gap, when set, says why no test kills the mutant: a known survivor,
 	// a gap of the suite that a new test may name. It is not a failure.
 	Gap string `json:"gap,omitempty"`
+	// Hangs, when set, says why the mutant makes its killers hang rather
+	// than fail (a call never answered, a worker never woken): a named
+	// killer stopped by the runner's deadline kills the row, with reason
+	// deadline and the killer named. Without it a deadline kills nothing
+	// and the row is hung. The deadline is the runner's, derived from the
+	// killer's run on the unmutated tree: the ledger holds no time.
+	Hangs string `json:"hangs,omitempty"`
 	// Anchor is set for an edit that has no coverage block of its own (a
 	// string literal: an emitted Go template, a rule-text constant).
 	Anchor *Anchor `json:"anchor,omitempty"`
