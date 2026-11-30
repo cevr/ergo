@@ -111,6 +111,15 @@ test-actor-asan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(
 	$(BOUND) ./actor_test_asan_bin
 	rm -f actor_test_asan_bin
 
+# Temporary (NB-5A r6): windows of the TSan reports on macOS.
+test-diag-io-%: $(SCHED_SRCS) io_test.c $(SCHED_HDRS)
+	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(SCHED_SRCS) io_test.c -o io_test_tsan_bin
+	sh tsan_diag.sh io_test_tsan_bin $*
+
+test-diag-actor-%: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
+	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
+	sh tsan_diag.sh actor_test_tsan_bin $*
+
 test-actor-tsan: $(ACTOR_SRCS) actor_test.c actor_surface_test.c actor_test.h $(ACTOR_HDRS)
 	$(CC) $(CFLAGS) -fsanitize=thread -g -pthread $(ACTOR_SRCS) actor_test.c actor_surface_test.c -o actor_test_tsan_bin
 	$(BOUND) ./actor_test_tsan_bin
