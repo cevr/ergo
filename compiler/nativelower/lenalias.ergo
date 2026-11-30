@@ -1,0 +1,40 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import option
+import slices
+
+// lenAliases are the slots of f that one Len of a slice or string defines
+// and nothing else writes, each to the slice or string it measures, when
+// that is written at most once and its address is never taken: the
+// length is the measured value's word 1 wherever both live, so a read of
+// the slot reads that word (regAt, loadWord) and the Len copies nothing.
+// The measured value stays live at each read of the slot (the reads join
+// the allocation request's Extra).
+func lenAliases(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan) Map[int, int] {
+	let k = f.Slots.Len()
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut defs = []int{0}.Repeat(k)
+	for op in f.Ops {
+		for d in nativeobj.OpDefs(op) {
+			defs[d] = defs[d] + 1
+		}
+	}
+	let mut taken = []bool{false}.Repeat(k)
+	for s in nativeobj.AddressTaken(f) {
+		taken[s] = true
+	}
+	let mut out = Map[int, int]{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.Len as x:
+			let d = x.Dst
+			let s = x.Src
+			let sk = p.Types[f.Slots[s]].Kind
+			if (sk == nativeobj.KSlice || sk == nativeobj.KString) && d >= f.Params.Len() && d != s && defs[d] == 1 && defs[s] == (if s < f.Params.Len() { 0 } else { 1 }) && !taken[s] && !taken[d] && pinned.Get(d) == option.None && pinned.Get(s) == option.None && !slices.Contains(plan.Slots, d) {
+				out = out.Put(d, s)
+			}
+		case _:
+		}
+	}
+	out
+}

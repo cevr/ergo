@@ -110,7 +110,10 @@ char **ergo_rt_envp(void);
 /* Allocator: size classes over 64 KiB chunks carved from mmap'd segments,
    and a mapping of its own for a block above the largest class. A block
    finds its chunk header by masking its address, so ergo_free takes no
-   size. Blocks are 16-byte aligned and uninitialized. Thread-safe: each
+   size. Blocks are 16-byte aligned and uninitialized, except a block
+   above the largest class: a fresh mapping, zero, which ergo_free takes
+   by any address inside its first 64 KiB (the RC header's wide form puts
+   its header 16 bytes in). Thread-safe: each
    thread allocates from its own heap (ergo_os.h's thread block), and a
    block another thread frees returns to its owner through its chunk's
    remote list. */
@@ -144,12 +147,20 @@ enum {
     ERGO_RC_FLAG_SHARED = 1u << 0,
     ERGO_RC_FLAG_STATIC = 1u << 1,
     ERGO_RC_FLAG_CAP_SHIFTED = 1u << 2,
+    ERGO_RC_FLAG_WIDE = 1u << 3,
     ERGO_RC_FLAGS_MASK = 0x3Fu,
     ERGO_RC_USER_FLAGS_MASK = ERGO_RC_FLAG_SHARED | ERGO_RC_FLAG_STATIC,
     ERGO_RC_CAP_SHIFT = 6u,
     ERGO_RC_CAP_MAX_EXACT = 0x03FFFFFFu,
     ERGO_RC_CAP_PAGE_SHIFT = 12u
 };
+
+/* A block allocated with a payload of 4 GiB or more is wide: its flags
+   hold ERGO_RC_FLAG_WIDE and no capacity, its payload_size holds
+   ERGO_RC_WIDE_SIZE, and the two 64-bit words right before its header
+   are its capacity and its size. Every other block is small and has
+   neither the flag nor the words. */
+#define ERGO_RC_WIDE_SIZE 0xFFFFFFFFu
 
 typedef struct ErgoRCHeader {
     _Atomic uint32_t rc;
@@ -171,7 +182,7 @@ _Static_assert(offsetof(ErgoRCHeader, type_tag) == 12, "ErgoRCHeader.type_tag of
 
 typedef void (*ErgoDropFn)(void *payload);
 
-void *ergo_rc_alloc(uint32_t payload_size, uint32_t type_tag, uint32_t flags);
+void *ergo_rc_alloc(uint64_t payload_size, uint32_t type_tag, uint32_t flags);
 /* Marks p's cell shared (atomic counts from now on) and returns 1, or
    returns 0 for NULL, a static cell or one already shared: where a walk
    of a value handed to another thread stops. Only the thread that holds
@@ -181,11 +192,11 @@ void *ergo_rc_dup(void *p);
 void ergo_rc_drop(void *p, ErgoDropFn drop_fn);
 bool ergo_rc_is_unique(const void *p);
 uint32_t ergo_rc_count(const void *p);
-void *ergo_rc_reuse_or_alloc(void *old_ptr, uint32_t new_size, uint32_t new_type_tag, ErgoDropFn drop_old);
+void *ergo_rc_reuse_or_alloc(void *old_ptr, uint64_t new_size, uint32_t new_type_tag, ErgoDropFn drop_old);
 
 uint32_t ergo_rc_type_tag(const void *p);
-uint32_t ergo_rc_payload_size(const void *p);
-uint32_t ergo_rc_capacity(const void *p);
+uint64_t ergo_rc_payload_size(const void *p);
+uint64_t ergo_rc_capacity(const void *p);
 uint32_t ergo_rc_flags(const void *p);
 
 /* Scoped O(1) chunked bump arena */

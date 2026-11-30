@@ -1,54 +1,54 @@
 {
-  "about": "compiler/ssaopt: register allocation for the native route's own code (NB-6C). Rows written in round 1 (2026-11-30) under the backend crunch; the judging run is owed.",
+  "about": "compiler/ssaopt: register allocation for the native route's own code (NB-6C). Rows written in round 1 (2026-11-30) and re-anchored in round 2 on the priority-colouring allocator (exact liveness, callee-saved registers, split slots).",
   "mutants": [
     {
-      "name": "ssaopt-expire-at-its-last-op",
+      "name": "ssaopt-interference-ignored",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
       "decl": "Allocate",
-      "from": "\t\t\tif end[a] < t {\n",
-      "to": "\t\t\tif end[a] <= t {\n",
-      "rule": "An interval frees its registers only after its last op: a slot read at op t and one written there never share a register.",
+      "from": " && !overlaps(held, c, pl, s) && ",
+      "to": " && ",
+      "rule": "A word takes a register only when no slot placed before holds it at a point the slot is occupied: two slots live at one point never share a register.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
     {
       "name": "ssaopt-clobbering-op-ignored",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
-      "decl": "intervals",
+      "decl": "slotPoints",
       "from": "\t\t\t\t\tif clob {\n",
       "to": "\t\t\t\t\tif false && clob {\n",
-      "rule": "A slot live into, out of or written by an op that calls stays in memory: no pool register survives a call.",
+      "rule": "A slot occupied at a clobbering op crosses it: it takes a callee-saved register, is split, or stays in memory, never a caller-saved register there.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
     {
       "name": "ssaopt-fixed-slot-in-a-register",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
-      "decl": "intervals",
-      "from": " || (s < r.Fixed.Len() && r.Fixed[s]) {\n",
-      "to": " {\n",
+      "decl": "slotPoints",
+      "from": " || (s < r.Fixed.Len() && r.Fixed[s])\n",
+      "to": "\n",
       "rule": "A fixed slot (its address is taken, or an RC op names it) stays in its frame words.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
     {
-      "name": "ssaopt-spill-keeps-the-register",
+      "name": "ssaopt-crossing-slot-takes-caller-saved",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
       "decl": "Allocate",
-      "from": "\t\t\t\t\tunhold(&regs, &free, r.Pool, first, r.Words, active[far], true)\n",
-      "to": "\t\t\t\t\tunhold(&regs, &free, r.Pool, first, r.Words, active[far], false)\n",
-      "rule": "A spilled interval goes to memory whole: it does not keep the register it gives up.",
-      "killers": ["compiler/ssaopt:law:AllocationRespectsInterference", "compiler/ssaopt:law:SpillsWhatThePoolCannotHold"]
+      "from": " && (saved || !pl.crosses[s]) && ",
+      "to": " && ",
+      "rule": "A slot live across a clobbering op holds only a callee-saved register for its whole life.",
+      "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
     {
-      "name": "ssaopt-hint-taken-when-held",
+      "name": "ssaopt-words-share-a-register",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
       "decl": "Allocate",
-      "from": "if h >= 0 && free[h] { h } else { -1 }",
-      "to": "if h >= 0 { h } else { -1 }",
-      "rule": "A hint is taken only when its register is free.",
+      "from": "if pick < 0 && c >= 0 && slices.Index(got, c) < 0 && ",
+      "to": "if pick < 0 && c >= 0 && ",
+      "rule": "The words of one slot hold different registers.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
     {
@@ -56,8 +56,8 @@
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
       "decl": "occupancy",
-      "from": "\t\t\t\t\to = o | liveIn[t*ww+j]\n",
-      "to": "\t\t\t\t\to = o\n",
+      "from": "\t\t\t\tfor t in succs[i] {\n",
+      "to": "\t\t\t\tfor t in succs[i][0:0] {\n",
       "rule": "A slot is live out of an op when a successor reads it before writing it, across jumps both ways.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     },
@@ -65,11 +65,21 @@
       "name": "ssaopt-spill-weight-flat",
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
-      "decl": "weights",
-      "from": "let c = if d == 0 { 1 } else if d == 1 { 8 } else if d == 2 { 64 } else { 512 }",
-      "to": "let c = if d == 0 { 1 } else { 1 }",
-      "rule": "A read or write inside a loop counts more toward a slot's spill cost than one on a path out of it: loop values keep their registers. Killed by hand (2026-11-30).",
-      "killers": ["compiler/ssaopt:law:LoopValuesKeepRegisters"]
+      "decl": "opCosts",
+      "from": "if d == 0 { 1 } else if d == 1 { 8 }",
+      "to": "if d >= 0 { 1 } else if d == 1 { 8 }",
+      "rule": "An op d loops deep counts 8^d: the values a loop reads on every turn keep registers ahead of values read more often on a path out of it.",
+      "killers": ["compiler/ssaopt:law:SavedRegistersHoldAcrossCalls"]
+    },
+    {
+      "name": "ssaopt-split-without-reload",
+      "origin": "ssaopt alloc",
+      "file": "compiler/ssaopt/alloc.ergo",
+      "decl": "Allocate",
+      "from": "reload[i] = reload[i].Append(s)",
+      "to": "reload[i] = reload[i]",
+      "rule": "A split slot is loaded back into its register right after each clobbering op it lives out of.",
+      "killers": ["compiler/ssaopt:law:SavedRegistersHoldAcrossCalls"]
     },
     {
       "name": "ssaopt-sequence-cycle-not-rewritten",

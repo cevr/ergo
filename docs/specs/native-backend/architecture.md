@@ -90,6 +90,7 @@ The binary contract between compiler codegen (`compiler/nativeabi/`) and the C r
 - **Linux & macOS arm64:** AAPCS64 (`X0..X7`, `V0..V7`, Homogeneous Floating-point Aggregates in `V0..V3`, Darwin variadic stack spill rules — matching the classification already modeled in [`compiler/bindc/abi.ergo`](../../../compiler/bindc/abi.ergo)).
 - **Effect & Task Context:**
   - Pure Ergo functions (`needs` empty, no `fails`) have **exact C ABI signatures** matching external C functions and `ergo build --lib` exports directly.
+  - Between lowered Ergo functions on x86-64 the internal convention of [`compiler/nativeabi/internal.ergo`](../../../compiler/nativeabi/internal.ergo) applies (NB-6C r2): an argument of any kind whose words fit the argument registers goes in them, and up to five result words come back in `RAX, RDX, RCX, RSI, RDI` (more through an sret pointer). It agrees with System V for one- and two-word arguments and results, so the C entry calls `main` directly; a function whose address the runtime takes (a scope or task body) must be one the two pass alike, or the lowering refuses it. Calls into the C runtime keep the C ABI.
   - Effectful functions (`needs R` / fiber-capable) take an explicit hidden first argument `ErgoFiber *fiber` (carrying current actor heap, scoped arena pointer, step/reduction counter, and mask/cancel word).
   - Error-returning functions (`fails E`) return a compact tagged result struct in registers `(uint64_t err_tag, payload)` (or sret pointer for >16B payloads): `err_tag == 0` is success, `err_tag != 0` is a typed failure of `E`. Normal `fails`/`try`/`catch` uses a single register test and branch with **zero DWARF stack unwinding**.
 
@@ -249,6 +250,7 @@ Ergo provides one symmetric, zero-GC FFI boundary in both directions, plus RPC f
     3. **Strict `.d.ts` declarations:** preserves closed discriminated unions, branded/nominal wrappers, and `Option` without `any` escape hatches.
 - **Browser & Edge `.wasm` (`ergo build --platform wasm32`):**
   - Emits compact `.wasm` binaries (linear memory + Perceus RC + bump arena; no Go runtime megabytes) plus typed `.d.ts` + ESM loader glue for browser and edge front-ends.
+  - Differs from the 64-bit targets: linear memory is 32-bit, so a string or slice there stays under 4 GiB by the platform and a block keeps only the small RC header form (the wide form, `ERGO_RC_FLAG_WIDE`, is the 64-bit targets').
 - **Network / IPC Boundaries (`tsproj`):**
   - `internal/tsproj` (`ergo tsmap` / `std/rpc`) stays the contract-driven HTTP/NDJSON/WebSocket RPC generator whenever the boundary crosses a network or OS process boundary rather than in-process memory.
 

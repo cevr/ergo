@@ -1,0 +1,47 @@
+import compiler/objfmt
+
+// Division and remainder of a signed 64-bit value by a power of two,
+// without idiv (strength reduction, as Go's SSA rules do it): shifts that
+// round toward zero. The dividend is in rax, the result goes to rax; rdx
+// and rcx are scratch. Another constant divisor keeps idiv: a magic
+// multiplier (Hacker's Delight 10-1) runs faster than idiv but takes some
+// five more instructions, and the native route is measured by
+// instructions.
+
+// powerOfTwo is k when d is 2^k (k from 1 to 62), else -1.
+func powerOfTwo(d int) int {
+	if d < 2 {
+		return -1
+	}
+	for k in 1..63 {
+		if d == 1<<k {
+			return k
+		}
+	}
+	-1
+}
+
+// emitDivPow2 divides (isDiv) or takes the remainder of rax by 2^k.
+func emitDivPow2(a mut objfmt.Amd64Asm, isDiv bool, k int) {
+	// t = (n >> 63) >>> (64 - k): 2^k - 1 for a negative n, else 0 (for
+	// k = 1 the sign bit alone).
+	objfmt.MovRR(a, rdx, rax)
+	if k > 1 {
+		shiftImm(a, uint32(7), rdx, 63)
+	}
+	shiftImm(a, uint32(5), rdx, 64-k)
+	objfmt.AddRR(a, rdx, rax)
+	if isDiv {
+		shiftImm(a, uint32(7), rdx, k)
+		objfmt.MovRR(a, rax, rdx)
+		return
+	}
+	// n - ((n + t) & -2^k)
+	if k <= 31 {
+		aluImm(a, uint32(4), rdx, -(1 << k))
+	} else {
+		objfmt.MovImm64(a, rcx, uint64(-(1 << k)))
+		aluRR(a, uint32(0x21), rdx, rcx)
+	}
+	objfmt.SubRR(a, rax, rdx)
+}
