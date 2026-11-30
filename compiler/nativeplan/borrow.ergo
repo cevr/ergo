@@ -1,0 +1,178 @@
+import compiler/nativeobj
+import option
+import strings
+
+// Lends are the parameter modes PlanRCLending plans calls with: for each
+// function of the package by name, whether each parameter is lent (the
+// callee only reads it: the caller keeps its reference, no dup before the
+// call and no drop at the callee's end; Perceus's borrowed parameters),
+// and whether a call of the runtime (a target starting RuntimePrefix)
+// lends every argument, as compiler/nativert's C routines only read them.
+type Lends { Params Map[string, []bool], Runtime bool }
+
+// RuntimePrefix starts every symbol of compiler/nativert's runtime (its
+// SymbolPrefix): a call target with it is a C routine.
+let RuntimePrefix = "ergo_"
+
+// Owning are the modes under which every parameter is owned: PlanRC's.
+func Owning() Lends { Lends{Params: Map[string, []bool]{}, Runtime: false} }
+
+// LendsOf infers the lent parameters of p's functions: a counted
+// parameter is lent when no op of its function defines its slot or takes
+// its reference (a return, a store, a record's or a slice's element, an
+// interface's box, an Append's operand, a closure's capture, or an
+// argument the callee owns). Calls among the package's functions make it
+// a greatest fixed point: every counted parameter starts lent, and one
+// that a function takes, or passes where a callee owns, becomes owned,
+// until nothing changes. A call of the runtime lends its arguments.
+func LendsOf(p nativeobj.Package) Lends {
+	let mut modes = Map[string, []bool]{}
+	for fn in p.Funcs {
+		let mut m = []bool{}
+		for k in 0..fn.Params.Len() {
+			m = m.Append(IsRC(p, fn.Slots[k]))
+		}
+		modes[fn.Name] = m
+	}
+	let mut changed = true
+	for changed {
+		changed = false
+		for fn in p.Funcs {
+			let had = modeOf(modes, fn.Name)
+			let mut m = had
+			for k in 0..had.Len() {
+				if had[k] && takes(p, fn, k, Lends{Params: modes, Runtime: true}) {
+					m[k] = false
+					changed = true
+				}
+			}
+			modes[fn.Name] = m
+		}
+	}
+	Lends{Params: modes, Runtime: true}
+}
+
+func modeOf(modes Map[string, []bool], name string) []bool {
+	match modes.Get(name) {
+	case option.Some as m:
+		m.Value
+	case option.None:
+		[]bool{}
+	}
+}
+
+// Lent says the k-th argument of a call of target is lent under l.
+func Lent(l Lends, target string, k int) bool {
+	match l.Params.Get(target) {
+	case option.Some as m:
+		k < m.Value.Len() && m.Value[k]
+	case option.None:
+		l.Runtime && strings.HasPrefix(target, RuntimePrefix)
+	}
+}
+
+// takes says fn defines slot s or takes its reference at some op, under
+// the modes l of its callees.
+func takes(p nativeobj.Package, fn nativeobj.Func, s int, l Lends) bool {
+	for op in fn.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			if x.Of == s {
+				return true
+			}
+		case _:
+		}
+		for d in nativeobj.OpDefs(op) {
+			if d == s {
+				return true
+			}
+		}
+		let mut used = false
+		for u in nativeobj.OpUses(op) {
+			if u == s {
+				used = true
+			}
+		}
+		if used && !readsOnly(op, s, l) {
+			return true
+		}
+	}
+	false
+}
+
+// readsOnly says op reads slot s without taking its reference.
+func readsOnly(op nativeobj.Op, s int, l Lends) bool {
+	match op {
+	case nativeobj.Index, nativeobj.Len, nativeobj.StringIndex, nativeobj.IfaceIs, nativeobj.JumpIf, nativeobj.Arith, nativeobj.FieldGet:
+		true
+	case nativeobj.Load:
+		true
+	case nativeobj.Store as x:
+		x.Val != s
+	case nativeobj.StorePtr as x:
+		x.Val != s
+	case nativeobj.FieldSet as x:
+		x.Val != s
+	case nativeobj.Call as x:
+		for k, a in x.Args {
+			if a == s && !Lent(l, x.Target, k) {
+				return false
+			}
+		}
+		true
+	case _:
+		false
+	}
+}
+
+// lawPkg is a package of Tiny's types and a string, a slice of ints and
+// a pointer to an int after them, with funcs.
+func lawPkg(funcs []nativeobj.Func) (nativeobj.Package, int, int, int) {
+	let tiny = nativeobj.Tiny(1, 2, nativeobj.SampleDep())
+	let base = tiny.Types.Len()
+	let types = tiny.Types.Append(nativeobj.BasicType(nativeobj.KString)).Append(nativeobj.SliceType(nativeobj.TInt)).Append(nativeobj.PtrType(nativeobj.TInt))
+	(nativeobj.Package{..tiny, Types: types, Funcs: funcs}, base, base + 1, base + 2)
+}
+
+func lawFunc(name string, params []int, results []int, slots []int, ops []nativeobj.Op) nativeobj.Func {
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	nativeobj.Func{Name: name, Params: params, Results: results, Slots: slots, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+}
+
+// LentParamsAreReadOnly: LendsOf lends a counted parameter its function
+// only reads (a slice's length, a call that lends it on), and owns one it
+// returns or passes where a callee owns it; under those modes, a lent
+// parameter is never dropped by its function, and a caller that reads its
+// own slice after lending it plans no dup for the call.
+law LentParamsAreReadOnly(k int) {
+	let (p0, _, sl, _) = lawPkg([]nativeobj.Func{})
+	let i = nativeobj.TInt
+	let size = lawFunc("size", []int{sl}, []int{i}, []int{sl, i}, []nativeobj.Op{nativeobj.Len{Dst: 1, Src: 0}, nativeobj.Return{Vals: []int{1}}})
+	let keep = lawFunc("keep", []int{sl}, []int{sl}, []int{sl}, []nativeobj.Op{nativeobj.Return{Vals: []int{0}}})
+	let on = lawFunc("on", []int{sl}, []int{i}, []int{sl, i}, []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "size", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
+	let twice = lawFunc("twice", []int{sl}, []int{i}, []int{sl, i, i, i}, []nativeobj.Op{
+		nativeobj.Call{Dsts: []int{1}, Target: if k%2 == 0 { "size" } else { "on" }, Args: []int{0}},
+		nativeobj.Len{Dst: 2, Src: 0},
+		nativeobj.Arith{Dst: 3, Kind: nativeobj.AAdd, A: 1, B: 2},
+		nativeobj.Return{Vals: []int{3}},
+	})
+	let p = nativeobj.Package{..p0, Funcs: []nativeobj.Func{size, keep, on, twice}}
+	let l = LendsOf(p)
+	let modes = Lent(l, "size", 0) && Lent(l, "on", 0) && Lent(l, "twice", 0) && !Lent(l, "keep", 0) && Lent(l, "ergo_io_print", 0) && !Lent(l, "elsewhere", 0)
+	let s = PlanRCLending(p, size, l) catch {
+	case NotLowered:
+		return false
+	}
+	let t = PlanRCLending(p, twice, l) catch {
+	case NotLowered:
+		return false
+	}
+	let owned = PlanRC(p, twice) catch {
+	case NotLowered:
+		return false
+	}
+	modes && s.Drops == 0 && s.Dups == 0 && t.Dups == 0 && t.Drops == 0 && owned.Dups == 1
+}
