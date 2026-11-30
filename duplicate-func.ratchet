@@ -1,4 +1,4 @@
-. exact 112 similar 106
+. exact 125 similar 110
 . group exact compiler/bindc/contract.ergo:joinJSONPath compiler/cases/ledger.ergo:PropertyKey
 . group exact compiler/bindc/parse.ergo:containsUint32 compiler/gobind/map.ergo:hasSeenU32 compiler/sketchfront/tree.ergo:isRootID
 . group exact compiler/budget/decide.ergo:jsonStr compiler/producer/identity.ergo:decodeString
@@ -12,9 +12,10 @@
 . group exact compiler/check/diag/overlap.ergo:unparen compiler/cmd/inferdump/main.ergo:unparen
 . group exact compiler/check/diag/own.ergo:topDecls compiler/check/providing/providing.ergo:topDecls
 . group exact compiler/check/diag/refine_uses.ergo:srcTextOf compiler/check/expr/assign.ergo:nodeSrcText compiler/check/expr/claim_lookup.ergo:nodeText
-. group exact compiler/check/diag/unused.ergo:isSome compiler/check/expr/call.ergo:isSome compiler/check/load/program.ergo:isSome compiler/check/providing/providing.ergo:isSome compiler/check/rows/rows.ergo:isSome compiler/check/types/join.ergo:isSome compiler/cmd/checkdump/main.ergo:isSome compiler/mutants/ledger.ergo:isSomeOpt
+. group exact compiler/check/diag/unused.ergo:isSome compiler/check/expr/call.ergo:isSome compiler/check/load/program.ergo:isSome compiler/check/lowerfacts/lowerfacts.ergo:isSome compiler/check/providing/providing.ergo:isSome compiler/check/rows/rows.ergo:isSome compiler/check/types/join.ergo:isSome compiler/cmd/checkdump/main.ergo:isSome compiler/mutants/ledger.ergo:isSomeOpt
 . group exact compiler/check/expr/methods.ergo:receiverBase compiler/check/providing/providing.ergo:receiverBase
 . group exact compiler/check/expr/wire_reason.ergo:wireSeenHas compiler/check/types/join.ergo:Has compiler/lower/fail_frame.ergo:failureMember
+. group exact compiler/check/facts/refine.ergo:importPath compiler/check/rows/withfacts.ergo:importPath
 . group exact compiler/check/facts/refine.ergo:isSome compiler/check/summary/extract.ergo:hasOptNode compiler/syntax/dump/parse.ergo:isSome
 . group exact compiler/check/load/load.ergo:Dir compiler/cmd/binddump/main.ergo:dir
 . group exact compiler/check/load/load.ergo:FolderOf compiler/cmd/binddump/main.ergo:folderOf
@@ -26,7 +27,7 @@
 . group exact compiler/check/providing/providing.ergo:names compiler/check/types/roles.ergo:roleNames
 . group exact compiler/check/rows/rows.ergo:packageNodes compiler/eval/compile.ergo:countPackagePNodes
 . group exact compiler/check/summary/extract.ergo:findExprFnIdx compiler/mutants/derive.ergo:findFnIndex
-. group exact compiler/check/types/elide.ergo:hasInt compiler/native/native.ergo:hasIntItem compiler/nativeobj/slots.ergo:has
+. group exact compiler/check/types/elide.ergo:hasInt compiler/native/native.ergo:hasIntItem compiler/nativeobj/slots.ergo:has models/mailbox/mailbox.ergo:has
 . group exact compiler/cmd/binddump/main.ergo:base compiler/cmd/checkdump/main.ergo:base compiler/cmd/evaldump/main.ergo:baseName compiler/cmd/exprdump/main.ergo:base compiler/cmd/folddump/main.ergo:base compiler/cmd/footdump/main.ergo:base compiler/cmd/inferdump/main.ergo:base compiler/cmd/irdump/main.ergo:base compiler/cmd/nativeab/capture.ergo:base compiler/cmd/nativebuild/main.ergo:base compiler/cmd/typedump/main.ergo:base compiler/gen/text.ergo:LastElem compiler/gobind/binding.ergo:lastElem compiler/mutants/derive.ergo:baseName
 . group exact compiler/cmd/ergo/fmt_cmd.ergo:fmtExistsFile compiler/driver/discover.ergo:existsRegularFile compiler/front/loader.ergo:isFilePath compiler/front/stdindex.ergo:isRegularFile compiler/front/workspace.ergo:fileExistsRegular compiler/lawledger/killer.ergo:existsFile
 . group exact compiler/cmd/irdump/imports.ergo:hasSources compiler/cmd/nativebuild/main.ergo:hasSources
@@ -111,7 +112,20 @@
 . group exact hosts/mygo/desktop/canvas.ergo:compose hosts/opentui/tui/canvas.ergo:compose
 . group exact hosts/mygo/desktop/canvas.ergo:flatten hosts/opentui/tui/canvas.ergo:flatten
 . group exact hosts/mygo/desktop/canvas.ergo:insert hosts/opentui/tui/canvas.ergo:insert
+. group exact models/fleet/pool.ergo:setAt models/mailbox/mailbox.ergo:setI models/scopes/scopes.ergo:setI
+. group exact models/fleet/pool.ergo:setHold models/scopes/scopes.ergo:setB
+. group exact models/fleet/pool.ergo:setRunner modules/fleet/pool/trace.ergo:setSlotView
+. group exact models/sched/sched.ergo:front models/scopes/scopes.ergo:dropLast
+. group exact models/sched/sched.ergo:setQ models/scopes/scopes.ergo:setL
+. group exact modules/atlas/kernel/slots_usage.ergo:removeString modules/infra/memory/runners.ergo:without
+. group exact modules/atlas/land/git.ergo:baseName modules/atlas/unitrun/lanework/lanework.ergo:baseName
+. group exact modules/atlas/land/land.ergo:has modules/atlas/loop/drive.ergo:has
+. group exact modules/atlas/land/land.ergo:sameTree modules/work/memory/vcs.ergo:same
+. group exact modules/atlas/loop/drive.ergo:countWith modules/atlas/unitrun/questions.ergo:countHaving
+. group exact modules/fleet/pool/trace.ergo:bools modules/fleet/route/explore.ergo:bools
+. group exact modules/fleet/remote/tests.ergo:owned modules/fleet/tcp/tests.ergo:owned
 . group similar benchmarks/apifirst/mcp/ergo/cmd/mcpbench/main.ergo:lines compiler/testexec/plan.ergo:KnownPlatforms
+. group similar benchmarks/apifirst/session/ergo/cmd/sessionbench/main.ergo:cycle modules/atlas/planfrom/planfrom.ergo:Conventions
 . group similar benchmarks/wirereaders/cmd/readerbench/main.ergo:Wire examples/calc/ast/expr.ergo:TypeName
 . group similar compiler/bindc/names.ergo:IsGoPredeclared modules/tn1/ts/nodes.ergo:keyword
 . group similar compiler/build/toolchain.ergo:TargetLevel examples/tn1/suite/score.ergo:Least modules/image/raster/image.ergo:SampleBytes
@@ -200,13 +214,16 @@
 . group similar models/children/children.ergo:stepWith models/infra/infra.ergo:stepWith
 . group similar models/dev/dev.ergo:release models/gatebudget/cores.ergo:width models/gatebudget/mem.ergo:mWidth
 . group similar models/domainsearch/domainsearch.ergo:stepWith models/gatebudget/gatebudget.ergo:stepWith models/uiboundary/uiboundary.ergo:stepWith models/uiloop/uiloop.ergo:step models/workflow/workflow.ergo:stepWith
+. group similar models/fleet/framed.ergo:callIndex models/replica/replica.ergo:slot
 . group similar models/free/free.ergo:stepWith models/region/region.ergo:stepWith
 . group similar models/free/free.ergo:stepWitness models/region/region.ergo:stepWitness
+. group similar models/mailbox/mailbox.ergo:stepWith models/sched/sched.ergo:stepWith models/scopes/scopes.ergo:stepWith
 . group similar modules/atlas/api/wellness.ergo:ParseWellnessSeverity modules/atlas/api/wellness.ergo:ParseWellnessStatus modules/atlas/memory/state.ergo:ParseBranchKind modules/atlas/memory/state.ergo:ParseHoldStatus modules/atlas/memory/state.ergo:line 149 modules/orchestrate/orchestrate/ledger_types.ergo:ParseDecisionStatus modules/orchestrate/orchestrate/types.ergo:line 245
 . group similar modules/atlas/handles/store_bridge.ergo:BridgeEnvelope modules/atlas/kernel/store_bridge.ergo:kernelEnvelope modules/atlas/questions/questions.ergo:questionEnvelope modules/atlas/queue/queue.ergo:queueEnvelope
 . group similar modules/atlas/kernel/store_bridge.ergo:makeKernelThreadSpec modules/atlas/questions/questions.ergo:makeSeedThreadSpec
 . group similar modules/board/board/decide.ergo:Fold modules/orchestrate/orchestrate/events.ergo:ApplyAll
 . group similar modules/fleet/owner/explore.ergo:drawList modules/fleet/route/explore.ergo:drawList
+. group similar modules/fleet/pool/load.ergo:loadKey modules/fleet/route/forward.ergo:addressKey
 . group similar modules/git/delta/delta_test.ergo:makeRevisionText modules/git/midx/midx_test.ergo:makeRevisionText modules/git/pack/pack_test.ergo:makeRevisionText
 . group similar modules/git/local/transfer.ergo:readObjectChecked modules/git/tree/object.ergo:readStoreObject
 . group similar modules/git/loose/loose_test.ergo:makeBinaryBytes modules/git/oid/oid_test.ergo:makeMultiKBPayload
