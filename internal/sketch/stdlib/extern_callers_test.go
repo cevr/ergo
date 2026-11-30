@@ -263,12 +263,12 @@ func TestStdExternCallersHoldAuthority(t *testing.T) {
 	slices.Sort(hosts)
 	want := []string{
 		"exec.confine", "exec.confineSink", "exec.hostAlive", "exec.hostKill", "exec.hostOpenPTY", "exec.hostOpenPipe", "exec.hostPollDetached", "exec.hostReattachPTY", "exec.hostReattachPipe", "exec.hostReplace", "exec.hostRun", "exec.hostRunIn", "exec.hostSpawn", "exec.hostSpawnWithPTY", "exec.hostStart", "exec.hostStartIn", "exec.hostStartInteractive", "exec.hostStartInteractiveIn", "exec.hostStartWithPTY", "exec.hostWaitDetached",
-		"fs.OpenRoot", "fs.OpenTestRoot", "fs.confine", "fs.confineLast", "fs.hostAppendFile", "fs.hostChmod", "fs.hostExchange", "fs.hostIsLink", "fs.hostLink", "fs.hostLockFile", "fs.hostLstat", "fs.hostLstatEntry", "fs.hostMapBounded", "fs.hostMapFile", "fs.hostMkdir", "fs.hostMkdirAll", "fs.hostMkdirAllMode", "fs.hostOwnership", "fs.hostReadDir", "fs.hostReadDirPage", "fs.hostReadFile", "fs.hostReadlink", "fs.hostRemove", "fs.hostRename", "fs.hostResolve", "fs.hostSameAs", "fs.hostSameFile", "fs.hostScanDir", "fs.hostStat", "fs.hostSymlink", "fs.hostUnlockFile", "fs.hostWriteFile", "fs.hostWriteFileMode",
+		"fs.OpenRoot", "fs.OpenTestRoot", "fs.goConfine", "fs.goConfineLast", "fs.goLstat", "fs.goReadDir", "fs.goReadFile", "fs.goStat", "fs.hostAppendFile", "fs.hostChmod", "fs.hostExchange", "fs.hostIsLink", "fs.hostLink", "fs.hostLockFile", "fs.hostLstatEntry", "fs.hostMapBounded", "fs.hostMapFile", "fs.hostMkdir", "fs.hostMkdirAll", "fs.hostMkdirAllMode", "fs.hostOwnership", "fs.hostReadDirPage", "fs.hostReadlink", "fs.hostRemove", "fs.hostRename", "fs.hostResolve", "fs.hostSameAs", "fs.hostSameFile", "fs.hostScanDir", "fs.hostSymlink", "fs.hostUnlockFile", "fs.hostWriteFile", "fs.hostWriteFileMode", "fs.rawConfine", "fs.rawConfineLast", "fs.rawLstat", "fs.rawReadDir", "fs.rawReadFile", "fs.rawStat",
 		"host.hostEnv", "host.hostLocal", "host.hostZone",
 		"http.IntoFile", "http.Listen", "http.fetch", "http.fetchInto", "http.send", "http.sendInto", "http.serve",
-		"io.hostEprint", "io.hostIsTerminal", "io.hostLines", "io.hostPrint", "io.hostRead", "io.hostReadAll", "io.hostStderrIsTerminal", "io.hostStdinIsTerminal",
+		"io.hostEprint", "io.hostIsTerminal", "io.hostLines", "io.hostPrint", "io.hostRead", "io.hostStderrIsTerminal", "io.hostStdinIsTerminal", "io.rawReadAll",
 		"net.confineUnix", "net.hostAdoptFD", "net.hostDial", "net.hostDialUnix", "net.hostListen", "net.hostListenUnix", "net.hostOpenFileFD",
-		"os.hostArgs", "os.hostCacheDir", "os.hostConfigDir", "os.hostEnviron", "os.hostExecutable", "os.hostGetenv", "os.hostGetwd", "os.hostHasEnv", "os.hostHomeDir", "os.hostPid",
+		"os.goEnviron", "os.goErrnoText", "os.goGetwd", "os.hostArgs", "os.hostCacheDir", "os.hostConfigDir", "os.hostEnvEntries", "os.hostExecutable", "os.hostGetenv", "os.hostHasEnv", "os.hostHomeDir", "os.hostPid", "os.rawGetwd", "os.rawStat",
 		"prelude.Sleep", "prelude.hostAlarms",
 		"process.hostStartProc",
 		"profile.hostRead", "profile.hostRegionsPath", "profile.hostSample", "profile.hostWriteRegions",

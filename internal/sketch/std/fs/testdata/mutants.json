@@ -57,9 +57,9 @@
       "name": "hen-confine-denies-the-resolved-path",
       "origin": "wf10 HOST-EXTERNS-NATIVE",
       "file": "internal/sketch/std/fs/confined.ergo",
-      "decl": "confine",
-      "from": "\tlet (p, ok) = rawConfine(root, path)\n\tif !ok {\n\t\treturn Denied{Path: path}",
-      "to": "\tlet (p, ok) = rawConfine(root, path)\n\tif !ok {\n\t\treturn Denied{Path: p}",
+      "decl": "confinedOf",
+      "from": "\tif !ok {\n\t\treturn Denied{Path: path}\n\t}\n\tp\n}",
+      "to": "\tif !ok {\n\t\treturn Denied{Path: p}\n\t}\n\tp\n}",
       "rule": "Denied names the path as written, not its resolution.",
       "killers": [
         "internal/sketch/std/fs:law:ConfineAgreesWithGo"

@@ -108,7 +108,7 @@ func Println(_ Host, line string) { hostPrint(line + "\n") }
 func IsTerminal(_ Host) bool { hostIsTerminal() }
 
 // ReadAll is the rest of standard input.
-func ReadAll(_ In) string fails ReadFailed { try hostReadAll() }
+func ReadAll(s In) string fails ReadFailed { try hostReadAll(s) }
 
 // Lines is the rest of standard input, one line at a time.
 // seq-exempt: it reads the host's standard input, which a law cannot generate or read twice; TestIOStdinRest (lower) holds a break on the host, and Input's Lines carries the stop law (InputLinesStops).
@@ -263,7 +263,7 @@ extern go ergo.local/prototype/runtime/v1.IOEprint func hostEprint(text string)
 extern go ergo.local/prototype/runtime/v1.IOIsTerminal func hostIsTerminal() bool
 extern go ergo.local/prototype/runtime/v1.IOStdinIsTerminal func hostStdinIsTerminal() bool
 extern go ergo.local/prototype/runtime/v1.IOStderrIsTerminal func hostStderrIsTerminal() bool
-func hostReadAll() string fails ReadFailed {
+func hostReadAll(_ In) string fails ReadFailed {
 	let (text, e) = rawReadAll()
 	if e != 0 {
 		return ReadFailed{Reason: os.ErrnoText(e)}
