@@ -254,7 +254,11 @@ law AnAnsweredWaitWorksAtOnce(id string, prompt string, other string) {
 }
 
 // ARejectedLoginIsAuth: a start held because the provider rejected its credential (401, 403, an authentication or permission error) is blocked with kind auth; any other held start with kind permission (a steer); its record is a child of the root under held/.
-law ARejectedLoginIsAuth(status int, errorType string, start string) {
+law ARejectedLoginIsAuth(seed int, start string) {
+	let statuses = []int{401, 403, 429, 500, 529, 400}
+	let errorTypes = []string{"authentication_error", "permission_error", "rate_limit_error", "overloaded_error", ""}
+	let status = statuses[((seed%6)+6)%6]
+	let errorType = errorTypes[((seed/6%5)+5)%5]
 	let ev = refusal.Evidence{AtlasHold: false, Kind: "turn", Status: status, ErrorType: errorType, WindowRejected: false, PoolRejected: false, UntilMs: int64(9), HeaderNames: []string{}}
 	let r = OfHeld(refusal.Refusal{StartID: start, Session: "s", Orchestrator: "o", Login: "L", Asked: "m", Given: "", Reason: "why", Evidence: ev})
 	let rejected = status == 401 || status == 403 || errorType == "authentication_error" || errorType == "permission_error"

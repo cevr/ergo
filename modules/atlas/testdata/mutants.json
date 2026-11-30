@@ -3768,11 +3768,13 @@
       "rule": "Decoded msg and title hold no control character, or the terminal discards the whole report.",
       "anchor": {
         "tests": [
-          "modules/atlas/termstatus:law:FreeTextCannotInject"
+          "modules/atlas/termstatus:law:FreeTextCannotInject",
+          "modules/atlas/termstatus:law:ArgvCarriesTheSeparators"
         ]
       },
       "killers": [
-        "modules/atlas/termstatus:law:FreeTextCannotInject"
+        "modules/atlas/termstatus:law:FreeTextCannotInject",
+        "modules/atlas/termstatus:law:ArgvCarriesTheSeparators"
       ]
     },
     {
@@ -3995,7 +3997,7 @@
       "file": "modules/atlas/refusal/desk.ergo",
       "decl": "OpenWatchedDesk",
       "from": "\t\t\tw.Held(restored(e.Value.Record), e.Value.Record.UntilMs)\n",
-      "to": "",
+      "to": "\t\t\tw.Ended(e.Value.Record.StartID)\n",
       "rule": "A desk reopened after a restart tells its watcher each start still held.",
       "anchor": {
         "tests": [
@@ -4012,7 +4014,7 @@
       "file": "modules/atlas/termstatus/atlas.ergo",
       "decl": "TakenUp",
       "from": "\t\t\tif b.Kind == Question { up } else { option.None }\n",
-      "to": "\t\t\toption.None\n",
+      "to": "\t\t\tif b.Kind == Question { option.None } else { option.None }\n",
       "rule": "Work blocked on the owner's question is working from the moment its answered act starts, not when the act ends.",
       "anchor": {
         "tests": [

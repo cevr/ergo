@@ -241,7 +241,7 @@ law StatusFollowsTheGrammar(r Record) {
 	sent.Number == "7501" && seq.Len() <= 4096 && state == StateName(r.State) && kindOK && progressOK && idOK && appOK && textIs(sent, "title", Line(r.Title, MaxTitle())) && textIs(sent, "msg", Line(r.Msg, MaxMsg()))
 }
 
-// FreeTextCannotInject: a message holding the bytes that end a pair, a value or the sequence (";", ":", "=", ESC, BEL, a newline) still reads back as one msg pair, Line of the text, and the sequence holds exactly the two ESCs of its opener and terminator; text with no control character and within the limit reads back exactly.
+// FreeTextCannotInject: a message holding the bytes that end a pair, a value or the sequence (";", ":", "=", ESC, BEL, a newline) still reads back as one msg pair, Line of the text, and the sequence holds exactly the two ESCs of its opener and terminator; text with no control character and within the limit reads back exactly, and each control character as one space.
 law FreeTextCannotInject(a string, b string) {
 	let msg = a + ";:=\x1b\\\x07\n" + b
 	let seq = Status(Set{Record{ID: "", App: "atlas", Title: "", State: Idle, Msg: msg}})
@@ -255,7 +255,8 @@ law FreeTextCannotInject(a string, b string) {
 	case Unreadable:
 		return false
 	}
-	strings.Count(seq, "\x1b") == 2 && textIs(sent, "msg", Line(msg, MaxMsg())) && (clean.Len() > MaxMsg() || textIs(exactSent, "msg", clean))
+	let spaced = Line(a, MaxMsg()) + ";:= \\  " + Line(b, MaxMsg())
+	strings.Count(seq, "\x1b") == 2 && textIs(sent, "msg", Line(msg, MaxMsg())) && (clean.Len() > MaxMsg() || textIs(exactSent, "msg", clean)) && (spaced.Len() > MaxMsg() || textIs(sent, "msg", spaced))
 }
 
 // ClearNamesOnlyItsRecord: a clear reads back as state=clear with the record's id, or with no id (every record) for the root.
