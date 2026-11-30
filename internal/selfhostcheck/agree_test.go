@@ -380,6 +380,13 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			}
 		}
 	}
+	if os.Getenv(silentMissVariable) != "" {
+		srcs := map[string]string{}
+		for _, c := range cases {
+			srcs[c.name] = c.src
+		}
+		writeSilentMisses(t, sites, srcs)
+	}
 	sites, stale := withoutSilentMisses(t, names, sites)
 	if len(stale) > 0 {
 		t.Errorf("%d lines of %s are no longer sites: the miss is fixed, so remove each line with its fix:\n%s", len(stale), silentMissPath, strings.Join(stale, "\n"))
