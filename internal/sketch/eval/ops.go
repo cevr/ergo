@@ -47,7 +47,9 @@ func (in *interp) binop(fr *frame, at syntax.Node, op syntax.Token, a, b Value) 
 		_, sb := b.(string)
 		if op != syntax.ADD || !(sa || stringTerm(a)) || !(sb || stringTerm(b)) {
 			in.sym.blame(a, b)
-			return nil, fr.abrupt(ctlUnsupported, at, nil, frameName(fr)+" computes with a symbol at "+in.siteText(fr, at.Pos()))
+			ab := fr.abrupt(ctlUnsupported, at, nil, frameName(fr)+" computes with a symbol at "+in.siteText(fr, at.Pos()))
+			ab.onTerm = true
+			return nil, ab
 		}
 		if ab := in.charge(fr, at, 1); ab != nil {
 			return nil, ab

@@ -250,15 +250,6 @@ func remember(rt Router, cell owner.Cell, id string) Router {
 // not hold the cell, so nothing was applied.
 type Admission = Fresh{} | Dup{Epoch int} | NotOwner{}
 
-func epochOf(h owner.Holder, cell owner.Cell) int {
-	match h.Cells.Get(cell) {
-	case option.Some{x}:
-		x.Epoch
-	case option.None:
-		0
-	}
-}
-
 // Admit is the owner's first step on a request with id for cell. A node
 // past its own lease deadline rereads the record first (owner.Read),
 // since another node may have claimed the cell; one that does not serve
@@ -270,7 +261,7 @@ func Admit(rt Router, h owner.Holder, cell owner.Cell, id string, idem bool) (ow
 		return (h2, NotOwner)
 	}
 	if idem && seen(rt, cell, id) {
-		return (h2, Dup{Epoch: epochOf(h2, cell)})
+		return (h2, Dup{Epoch: owner.EpochOf(h2, cell)})
 	}
 	(h2, Fresh)
 }

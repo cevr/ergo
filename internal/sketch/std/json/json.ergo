@@ -163,7 +163,6 @@ extern go ergo.local/prototype/runtime/v1.JSONAppendQuotedBytes func appendQuote
 extern go ergo.local/prototype/runtime/v1.JSONAppendInt func appendInt(out []byte, n int64) []byte
 extern go ergo.local/prototype/runtime/v1.JSONAppendUint func appendUint(out []byte, n uint64) []byte
 extern go ergo.local/prototype/runtime/v1.JSONAppendBool func appendBool(out []byte, b bool) []byte
-extern go ergo.local/prototype/runtime/v1.JSONAppendFloat func appendFloat(out []byte, f float64) []byte
 
 func raw(t mut text, s string) { t.out = appendString(t.out, s) }
 
