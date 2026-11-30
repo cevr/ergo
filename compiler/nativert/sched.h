@@ -53,7 +53,9 @@ enum {
     /* The fiber's end: normal, Limits.Steps (OverSteps{Limit}), past its reserve. */
     ERGO_FIBER_DONE = 0,
     ERGO_FIBER_OVER_STEPS = ERGO_STATUS_OVER_STEPS,
-    ERGO_FIBER_STACK_OVERFLOW = 5
+    ERGO_FIBER_STACK_OVERFLOW = 5,
+    /* The fiber returned after a stop (I1): it unwound. */
+    ERGO_FIBER_STOPPED = 6
 };
 
 typedef struct ErgoFiberResult {
@@ -69,7 +71,10 @@ typedef enum ErgoSchedEventKind {
     ERGO_EV_PARK = 3,
     ERGO_EV_WAKE = 4,
     ERGO_EV_YIELD = 5,
-    ERGO_EV_EXIT = 6
+    ERGO_EV_EXIT = 6,
+    ERGO_EV_IO = 7,
+    ERGO_EV_TICK = 8,
+    ERGO_EV_STOP = 9
 } ErgoSchedEventKind;
 
 typedef struct ErgoSchedEvent {
@@ -82,9 +87,23 @@ typedef struct ErgoSchedEvent {
 /* The --explore hook: pick chooses which of n ready fibers runs next
    (0 <= result < n); event sees every scheduling event. A NULL pick is
    the seeded pick of ErgoSchedConfig.seed. */
+/* The deterministic mode's pick also chooses among the fake reactor's
+   pending operations: an index past the ready fibers completes the
+   operation it names, with complete's result (a read's script fills
+   buf). A NULL complete gives every operation its length. */
+typedef struct ErgoIoDesc {
+    uint32_t kind;
+    int32_t fd;
+    void *buf;
+    uint32_t len;
+    uint32_t _pad;
+    uint64_t fiber;
+} ErgoIoDesc;
+
 typedef struct ErgoSchedHooks {
     uint32_t (*pick)(void *ctx, uint32_t n);
     void (*event)(void *ctx, const ErgoSchedEvent *ev);
+    int64_t (*complete)(void *ctx, const ErgoIoDesc *op);
     void *ctx;
 } ErgoSchedHooks;
 
@@ -101,7 +120,16 @@ typedef struct ErgoSchedConfig {
     bool deterministic;
     uint64_t seed;
     ErgoSchedHooks hooks;
+    /* The virtual clock's tick in the deterministic mode: when nothing
+       is ready the clock moves to the first tick at or after the
+       earliest timer (0: to the timer itself). */
+    uint64_t tick_ns;
+    /* ERGO_PIN_NONE (the default, and the tests'), or ERGO_PIN_CORES:
+       worker i runs on the i-th CPU of the process's affinity mask. */
+    uint32_t pin;
 } ErgoSchedConfig;
+
+enum { ERGO_PIN_NONE = 0, ERGO_PIN_CORES = 1 };
 
 typedef struct ErgoSchedStats {
     uint32_t workers;
@@ -114,6 +142,9 @@ typedef struct ErgoSchedStats {
     uint64_t stack_regions;
     uint64_t stack_slots;
     uint64_t fiber_record_bytes;
+    uint64_t io_ops;
+    uint64_t syscalls;
+    uint64_t timers;
 } ErgoSchedStats;
 
 /* Runs main as the first fiber and returns when every fiber has ended;
@@ -123,7 +154,8 @@ int ergo_sched_run(const ErgoSchedConfig *cfg, ErgoFiberFn main, void *arg, Ergo
 /* The worker count a config of workers 0 resolves to. */
 uint32_t ergo_sched_default_workers(void);
 
-/* Called on a fiber. A spawned fiber is joined once or detached. */
+/* Called on a fiber, or in a timer's fire (ergo_timer_arm). A spawned
+   fiber is joined once or detached. */
 ErgoFiber *ergo_spawn(ErgoFiberFn fn, void *arg);
 /* The same, under Limits.Steps: its limit_steps-th reduction is its last. */
 ErgoFiber *ergo_spawn_limited(ErgoFiberFn fn, void *arg, uint64_t limit_steps);
@@ -133,11 +165,78 @@ void ergo_detach(ErgoFiber *f);
 void ergo_park(void);
 /* Wakes f, from a fiber or from any other thread. */
 void ergo_wake(ErgoFiber *f);
+/* Called on a fiber that is about to park (its permit was empty): the
+   actor layer starts another drainer when a running actor blocks while
+   others wait for one (actor.c). NULL until an actor is spawned. */
+extern _Atomic(void (*)(ErgoFiber *f)) ergo_sched_park_hook;
 void ergo_yield(void);
 ErgoFiber *ergo_fiber_self(void);
 uint64_t ergo_fiber_id(const ErgoFiber *f);
 /* Reductions the running fiber has used. */
 uint64_t ergo_fiber_steps_used(void);
+
+/* ---- I/O and timers (the reactor: io_uring on Linux, kqueue on macOS) ----
+   Each call runs on a fiber, which parks until the operation's completion
+   is reaped on its worker; res is the kernel's (a negated errno on
+   failure). A stop that finds the fiber waiting cancels the operation;
+   the wait ends once the kernel is done with it, so its buffer is not
+   touched after the call returns: status ERGO_IO_CANCELED (res -ECANCELED,
+   or the operation's own when it completed before the cancel reached the
+   kernel), or ERGO_IO_OK when it completed before the stop's request was
+   drained. A stopped fiber starts no operation (ERGO_IO_CANCELED at once).
+   ERGO_IO_UNSUPPORTED: no reactor on this host. */
+enum { ERGO_IO_OK = 0, ERGO_IO_CANCELED = 1, ERGO_IO_UNSUPPORTED = 2 };
+
+typedef struct ErgoIoResult {
+    int64_t res;
+    uint32_t status;
+    uint32_t _pad;
+} ErgoIoResult;
+
+/* off -1: the file's position (pipes and sockets). */
+ErgoIoResult ergo_io_read(int32_t fd, void *buf, uint32_t len, int64_t off);
+ErgoIoResult ergo_io_write(int32_t fd, const void *buf, uint32_t len, int64_t off);
+/* addr and addrlen as accept4's (struct sockaddr *, socklen_t *), may be NULL. */
+ErgoIoResult ergo_io_accept(int32_t fd, void *addr, void *addrlen, int32_t flags);
+ErgoIoResult ergo_io_connect(int32_t fd, const void *addr, uint32_t addrlen);
+ErgoIoResult ergo_io_close(int32_t fd);
+ErgoIoResult ergo_io_openat(int32_t dirfd, const char *path, int32_t flags, uint32_t mode);
+/* statxbuf a struct statx (Linux); on macOS a struct stat, mask unused. */
+ErgoIoResult ergo_io_statx(int32_t dirfd, const char *path, int32_t flags, uint32_t mask, void *statxbuf);
+ErgoIoResult ergo_io_fsync(int32_t fd);
+/* msg a struct msghdr: SCM_RIGHTS passes descriptors. */
+ErgoIoResult ergo_io_sendmsg(int32_t fd, const void *msg, int32_t flags);
+ErgoIoResult ergo_io_recvmsg(int32_t fd, void *msg, int32_t flags);
+/* The kernel's own timeout operation; res 0 when it expires. */
+ErgoIoResult ergo_io_timeout(uint64_t ns);
+
+/* The scheduler's clock: CLOCK_MONOTONIC in nanoseconds, the virtual
+   clock in the deterministic mode. */
+uint64_t ergo_now(void);
+/* Parks until ergo_now() >= t: the worker's timer heap; status
+   ERGO_IO_CANCELED when the fiber is stopped first. */
+ErgoIoResult ergo_sleep_until(uint64_t t);
+ErgoIoResult ergo_sleep(uint64_t ns);
+/* A timer that holds no fiber (an actor's After, NB-5A r5): called on a
+   fiber or from another timer's fire, it runs fire(op, true) on this
+   worker's thread, outside any fiber, once ergo_now() >= t; fire must not
+   park, but may spawn. A timer still pending when the scheduler ends gets fire(op, false)
+   instead. It is never cancelled: its owner ignores a stale one. op is
+   the caller's memory, untouched by the scheduler after fire is called. */
+struct ErgoIoOp;
+void ergo_timer_arm(struct ErgoIoOp *op, uint64_t t, void (*fire)(struct ErgoIoOp *op, bool fired));
+
+/* I1: marks f stopped and cancels the wait it is in, if any (its wait
+   returns ERGO_IO_CANCELED); f unwinds and ends with ERGO_FIBER_STOPPED. */
+void ergo_fiber_stop(ErgoFiber *f);
+/* The running fiber, read afresh (a fiber migrates between threads). */
+ErgoFiber *ergo_fiber_current(void);
+/* An unmasked stop of the running fiber. */
+bool ergo_fiber_stopping(void);
+/* I2: a masked fiber records a stop and does not observe it; its waits
+   are not cancelled. Masks nest. */
+void ergo_mask(void);
+void ergo_unmask(void);
 
 /* The slow path of the reduction counter (C ABI; clobbers the caller-saved
    registers), and ergo_steps_trap, its entry for lowered code, which keeps
@@ -152,7 +251,7 @@ _Noreturn void ergo_stack_trap(void);
    library), so no address of the thread-local block outlives a yield that
    moves the fiber to another thread; the call skips the red zone. */
 static inline void ergo_step(void) {
-#if defined(__x86_64__)
+#if defined(__x86_64__) && defined(__linux__)
     uint64_t off;
     __asm__ volatile(
         "movq ergo_sched_tls@gottpoff(%%rip), %0\n\t"

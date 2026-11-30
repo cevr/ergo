@@ -22,18 +22,18 @@ func planUnit(unit string, requires []string, script string, check string) strin
 	"{\"unit\":\"\(unit)\",\"requires\":[\(strings.Join(req, ","))],\"writes\":[\"src/\(unit)\"],\"prompt\":\"make src/\(unit)/f.txt say \(unit) done\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"\(script)\"},\"verifier\":[],\"checks\":[\(check)],\"spend\":{\"input\":0,\"output\":0}}"
 }
 
-// PlanDrillFiles are the plan's repository (src/a, src/b, src/c and src/d, each saying todo), its plan and its scripts: a and c run first (at most two at once); b requires a; each unit's scripted implementor edits its file; c's check has the owner hold atlas down through the daemon at url once; d's check always fails, so d gets its two rounds and is stuck; the end-to-end check every land runs, at its first run, asks the daemon that runs it ($PPID) to cut over and waits for the drill's word on the go pipe, so the cutover comes mid-land.
+// PlanDrillFiles are the plan's repository (src/a, src/b, src/c and src/d, each saying todo), its plan and its scripts: one unit runs at a time, c first (so its event list has one order; the parallel drill runs two at once); b requires a; each unit's scripted implementor edits its file; c's check has the owner hold atlas down through the daemon at url once; d's check always fails, so d gets its two rounds and is stuck; the end-to-end check every land runs, at its first run, asks the daemon that runs it ($PPID) to cut over and waits for the drill's word on the go pipe, so the cutover comes mid-land.
 func PlanDrillFiles(r UnitRig, url string) Map[string, string] {
 	let d = r.Dir
 	let holds = argv([]string{"sh", "-c", "if [ ! -e \(d)/held ]; then : > \(d)/held; \(r.Exe) --store :memory: remote \(url) hold-down --why 'the owner looks at c before it lands' > /dev/null; fi"})
 	let e2e = "{\"name\":\"e2e\",\"argv\":\(argv([]string{"sh", "-c", "if [ ! -e \(d)/cut ]; then : > \(d)/cut; kill -USR1 $PPID; cat \(d)/go > /dev/null; fi"})),\"surfaces\":[]}"
 	let units = []string{
+		"{\"unit\":\"c\",\"requires\":[],\"writes\":[\"src/c\"],\"prompt\":\"make src/c/f.txt say c done\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"c.json\"},\"verifier\":[],\"checks\":[{\"name\":\"c-holds\",\"argv\":\(holds),\"surfaces\":[\"src/c\"]}],\"spend\":{\"input\":0,\"output\":0}}",
 		planUnit("a", []string{}, "a.json", planCheck("a-ok", []string{"grep", "-q", "a done", "src/a/f.txt"}, "src/a")),
 		planUnit("b", []string{"a"}, "b.json", planCheck("b-ok", []string{"grep", "-q", "b done", "src/b/f.txt"}, "src/b")),
-		"{\"unit\":\"c\",\"requires\":[],\"writes\":[\"src/c\"],\"prompt\":\"make src/c/f.txt say c done\",\"implementor\":{\"family\":\"anthropic\",\"model\":\"\",\"script\":\"c.json\"},\"verifier\":[],\"checks\":[{\"name\":\"c-holds\",\"argv\":\(holds),\"surfaces\":[\"src/c\"]}],\"spend\":{\"input\":0,\"output\":0}}",
 		planUnit("d", []string{}, "d-r{round}.json", planCheck("d-fails", []string{"false"}, "src/d")),
 	}
-	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":2,\"rounds\":2,\"familyCaps\":[{\"family\":\"anthropic\",\"cap\":2}],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[\(e2e)],\"units\":[\(strings.Join(units, ","))]}"
+	let plan = "{\"plan\":\"p\",\"repo\":\"repo\",\"max\":1,\"rounds\":2,\"familyCaps\":[{\"family\":\"anthropic\",\"cap\":2}],\"spend\":{\"input\":100000,\"output\":100000},\"leaseMs\":600000,\"e2e\":[\(e2e)],\"units\":[\(strings.Join(units, ","))]}"
 	Map[string, string]{
 		"\(d)/a.json":    editScript("a", "a done"),
 		"\(d)/b.json":    editScript("b", "b done"),
@@ -64,7 +64,7 @@ func runQuiet(runner exec.Runner, role string, name string, args []string) strin
 	res.Stdout
 }
 
-// PlanDrill runs the orchestrator loop through `serve --control` on scripted providers: the owner asks for plan p over RPC and the call returns at once; the daemon's worker runs a and c two at once, and c's check holds atlas down, so the loop stops before its next act until the owner releases the hold; a lands, and its land's end-to-end check has the daemon cut over to its successor mid-land; the successor goes on with that land, from the act its ledger records, lands b after a and c on its own, gives d its second round and records it stuck, and ends the plan. The owner reads the plan's event list, and the base's history shows the three landed heads.
+// PlanDrill runs the orchestrator loop through `serve --control` on scripted providers: the owner asks for plan p over RPC and the call returns at once; the daemon's worker runs the units one at a time, and c's check holds atlas down, so the loop stops before its next act until the owner releases the hold; c's land's end-to-end check has the daemon cut over to its successor mid-land; the successor goes on with that land, from the act its ledger records, lands a and then b, which requires it, gives d its second round and records it stuck, and ends the plan. The owner reads the plan's event list, and the base's history shows the three landed heads.
 func PlanDrill(sessions exec.Sessions, runner exec.Runner, r UnitRig, write func(files Map[string, string]) fails DrillFailed, initRepo func(origin string, tree Map[string, string]) fails DrillFailed, out func(line string)) fails DrillFailed {
 	let rig = ServeRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control, Terminal: "", Abort: false, Spoil: false}
 	let steer = SteerRig{Exe: r.Exe, StorePath: r.StorePath, Control: r.Control}

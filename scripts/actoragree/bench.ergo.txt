@@ -1,0 +1,296 @@
+// Written by scripts/actoragree -bench: the Go route's actor costs, for
+// docs/receipts/native-actors.md. Its argument is the mode and N: hop
+// passes a token N hops round a ring of 1,000 actors; stream sends N
+// messages to one actor; spawn starts, feeds and ends N actors one at a
+// time; idle starts N actors, leaves them idle, then ends them. NB-5A r5:
+// ask asks one actor N times; state reads its State N times; drain starts,
+// sends to and drains N actors; timer runs N entries whose timers fire;
+// restart restarts a supervised actor N times; sup has a supervisor
+// restart its child N times.
+
+import actor
+import io
+import machines
+import option
+import os
+import schedule
+import strconv
+import sync
+import tasks
+import testing
+import time
+
+type Cell = actor.Actor[int, int, machines.Decision[int, int], Never]
+
+type Never {}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworked(s int) option.Option[func(send func(e int))] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func relay(s int, e int) machines.Decision[int, int] fails Never {
+	machines.Emit[int, int]{Next: s + 1, Output: e}
+}
+
+func last(n int) func(s int, e int) machines.Decision[int, int] fails Never {
+	func(s int, e int) machines.Decision[int, int] fails Never {
+		if s+1 == n {
+			return machines.Done[int]{Output: s + 1}
+		}
+		machines.Enter[int]{Next: s + 1}
+	}
+}
+
+func mach(step own func(s int, e int) machines.Decision[int, int] fails Never) machines.Machine[int, int, int, Never] {
+	machines.Machine[int, int, int, Never]{Initial: 0, Step: step, After: untimed, Work: unworked, Exit: unexited}
+}
+
+func hop(n int) int needs time.Scheduler {
+	let size = 1000
+	let done = actor.StartMachine(mach(last(1)), 1, func(o int) {})
+	let ring = sync.NewRef([]Cell{})
+	let mut cells = []Cell{}
+	for i in 0..size {
+		cells = cells.Append(actor.StartMachine(mach(relay), 1, func(o int) {
+			if o == 0 {
+				done.Send(0) catch {
+				case actor.Stopped:
+				}
+				return
+			}
+			ring.Get()[(i+1)%size].Send(o - 1) catch {
+			case actor.Stopped:
+			}
+		}))
+	}
+	ring.Set(cells)
+	cells[0].Send(n) catch {
+	case actor.Stopped:
+	}
+	let _ = actor.ExitOf(done)
+	for c in ring.Get() {
+		c.Stop() catch {
+		case _:
+		}
+	}
+	n
+}
+
+func stream(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(mach(last(n)), 64, func(o int) {})
+	for i in 0..n {
+		a.Send(i) catch {
+		case actor.Stopped:
+		}
+	}
+	let _ = actor.ExitOf(a)
+	n
+}
+
+func spawn(n int) int needs time.Scheduler {
+	for _ in 0..n {
+		let a = actor.StartMachine(mach(last(1)), 1, func(o int) {})
+		a.Send(0) catch {
+		case actor.Stopped:
+		}
+		let _ = actor.ExitOf(a)
+	}
+	n
+}
+
+func idle(n int) int needs time.Scheduler {
+	let mut cells = []Cell{}
+	for _ in 0..n {
+		cells = cells.Append(actor.StartMachine(mach(last(1)), 1, func(o int) {}))
+	}
+	for c in cells {
+		c.Send(0) catch {
+		case actor.Stopped:
+		}
+	}
+	for c in cells {
+		let _ = actor.ExitOf(c)
+	}
+	n
+}
+
+func tally(s int, e int) machines.Decision[int, int] fails Never { machines.Stay[int]{Next: s + 1} }
+
+func ask(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(mach(tally), 64, func(o int) {})
+	for _ in 0..n {
+		let _ = a.Ask(1) catch {
+		case _:
+			machines.Ignore
+		}
+	}
+	a.Stop() catch {
+	case _:
+	}
+	n
+}
+
+func state(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(mach(tally), 64, func(o int) {})
+	let mut t = 0
+	for _ in 0..n {
+		t = t + a.State()
+	}
+	a.Stop() catch {
+	case _:
+	}
+	t + n
+}
+
+func drain(n int) int needs time.Scheduler {
+	for _ in 0..n {
+		let a = actor.StartMachine(mach(tally), 1, func(o int) {})
+		a.Send(0) catch {
+		case actor.Stopped:
+		}
+		a.Drain() catch {
+		case _:
+		}
+	}
+	n
+}
+
+// ticks: each entry's timer (1ns) moves it to the next entry, until n.
+func ticks(n int) machines.Machine[int, int, int, Never] {
+	machines.Machine[int, int, int, Never]{
+		Initial: 0,
+		Step:    func(s int, e int) machines.Decision[int, int] fails Never {
+			if s+1 == n {
+				return machines.Done[int]{Output: s + 1}
+			}
+			machines.Enter[int]{Next: s + 1}
+		},
+		After:   func(s int) option.Option[machines.Timeout[int]] {
+			option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 1ns, Signal: 1}}
+		},
+		Work:    unworked,
+		Exit:    unexited,
+	}
+}
+
+func timer(n int) int needs time.Scheduler {
+	let a = actor.StartMachine(ticks(n), 1, func(o int) {})
+	let _ = actor.ExitOf(a)
+	n
+}
+
+type injected {}
+
+func crashAll(s int, e int) machines.Decision[int, int] defects {
+	if e == 1 {
+		die injected
+	}
+	machines.Stay[int]{Next: s + 1}
+}
+
+func unworkedLive(s int) option.Option[func(send entry func(e int)) defects] { option.None }
+
+func restart(n int) int needs time.Scheduler {
+	let lm = actor.LiveMachine[int, int, int]{Initial: 0, Step: crashAll, After: untimed, Work: unworkedLive, Exit: unexited}
+	let a = actor.SuperviseLive(lm, 64, func(o int) {}, tasks.Restart{Limit: n})
+	for _ in 0..n {
+		let _ = a.Ask(1) catch {
+		case actor.Stopped:
+			machines.Ignore
+		}
+	}
+	let _ = a.Ask(0) catch {
+	case actor.Stopped:
+		machines.Ignore
+	}
+	a.Stop()
+	actor.Restarts(a)
+}
+
+type Kid = actor.Actor[int, int, machines.Decision[int, int], Never]
+
+func kid() actor.LiveMachine[int, int, int, Never] {
+	actor.LiveMachine[int, int, int, Never]{Initial: 0, Step: crashAll, After: untimed, Work: unworkedLive, Exit: unexited}
+}
+
+func sup(n int) int needs time.Scheduler | time.Clock {
+	let policy = tasks.Supervision{Strategy: tasks.OneForOne, Intensity: tasks.Intensity{Max: n + 1, Period: 1000000s}, Backoff: schedule.Forever()}
+	let s = actor.StartDynamicSupervisor(policy)
+	let slot = sync.NewRef[option.Option[Kid]](option.None)
+	let id = actor.AddChild(s, actor.PermanentChild("k", func() actor.Target needs time.Scheduler {
+		let c = actor.StartLive(kid(), 8, func(o int) {})
+		slot.Set(option.Some[Kid]{Value: c})
+		actor.FromActor(c)
+	})) catch {
+	case actor.Stopped, tasks.GaveUp:
+		return 0
+	}
+	for i in 0..n {
+		match slot.Get() {
+		case option.Some[Kid] as c:
+			c.Value.Send(1) catch {
+			case actor.Stopped:
+			}
+		case option.None:
+		}
+		for _ in 0..1000000 {
+			if actor.RestartsOf(s, id) > i {
+				break
+			}
+			time.Scheduler.Sleep(1ns)
+		}
+	}
+	let r = actor.RestartsOf(s, id)
+	actor.Shutdown(s) catch {
+	case tasks.GaveUp:
+	}
+	r
+}
+
+func more(m string, n int) int needs time.Scheduler | time.Clock {
+	match m {
+	case "ask":
+		ask(n)
+	case "state":
+		state(n)
+	case "drain":
+		drain(n)
+	case "timer":
+		timer(n)
+	case "restart":
+		restart(n)
+	case "sup":
+		sup(n)
+	case _:
+		idle(n)
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let n = strconv.Atoi(args[1]) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return os.Exit{Code: 2, Message: "bench: N"}
+	}
+	let c = testing.NewVirtualClock(0)
+	let r = with context { time.Clock: c, time.Scheduler: c } {
+		if args[0] == "hop" {
+			hop(n)
+		} else {
+			if args[0] == "stream" {
+				stream(n)
+			} else {
+				if args[0] == "spawn" {
+					spawn(n)
+				} else {
+					more(args[0], n)
+				}
+			}
+		}
+	}
+	with context { io.Stdout: io.NewHost() } {
+		io.Stdout.Print("\(r)\n")
+	}
+}

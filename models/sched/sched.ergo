@@ -1,7 +1,9 @@
 // The package sched is the design model of the native runtime's fiber
 // scheduler protocol (compiler/nativert/sched.c, NB-5A), checked by
 // `ergo test models/sched`: spawn, wake, park, yield, work stealing on
-// Chase-Lev deques and the workers' sleep on an eventfd.
+// Chase-Lev deques and the workers' sleep on an eventfd; and the reactor
+// (io_linux_uring.c, NB-5A r2): a fiber that starts an operation parks
+// until its completion, a stop cancels it, and timers expire.
 //
 // Scope: two workers, two fibers and one outside waker (a reactor or a
 // foreign thread, which wakes into the shared inject queue). Fiber 0
@@ -28,12 +30,43 @@
 //     count (Announce), looks at every queue again (Recheck) and only then
 //     blocks on its eventfd (Asleep), which a token ends (Wakeup).
 //
+// The reactor: each worker owns a ring (an io_uring; the kqueue on macOS)
+// and a heap of timers. A running fiber starts an operation on its
+// worker's ring (StartIo) or a timer in its worker's heap (StartTimer)
+// and parks. The kernel completes an operation when it likes (Kernel, no
+// fairness: a read of an idle pipe never completes) and once its cancel
+// is in the kernel (Cancelled, weakly fair); a timer expires (Expire,
+// weakly fair). Either puts an entry in the owner's completion queue,
+// which also ends the owner's sleep: it sleeps in the ring's wait, which
+// returns on any completion, on its eventfd's read and on its earliest
+// timer (the Kick). A stop (Stop) marks the fiber and, when it waits on
+// an operation, posts a cancel request to the owner's inbox and kicks
+// it: only the owner submits to its ring. The owner drains its inbox
+// (Drain: a cancel for an operation, the timer taken out of its heap)
+// and reaps its completions (Reap) before it takes work: each wakes the
+// operation's fiber into runnext by the wake rule above.
+//
 // Laws of the design:
 //   - OneWorker (always): a fiber runs on at most one worker at a time,
 //     and a running fiber sits in no queue.
 //   - NoReadyWhileAllAsleep (always): no fiber is ready while every
 //     worker sleeps with no token and no notify under way.
 //   - RunsF0, RunsF1 (leadsto): a ready fiber runs, on every fair run.
+//   - ExactlyOnce (always): a completion wakes its fiber once: the fiber
+//     waits on it when it is reaped.
+//   - BufferSafe (always): no fiber runs or is ready while the kernel
+//     holds its operation (and its buffer).
+//   - StopReturns (leadsto): a stopped fiber waiting on an operation or a
+//     timer runs again (with the typed cancel).
+//   - NoLostCompletion (always): no fiber is ready and no completion or
+//     cancel request waits while every worker sleeps with nothing to end
+//     a sleep.
+// The reactor's laws are checked in a second scope, IoDesign (fiber 1
+// starts operations and is stopped, no outside waker, no spawn), so the
+// scheduler's scope stays at its own size. A hunter that reaps or drains
+// leaves the hunt and takes its own sources again: a completion it reaped
+// goes to its runnext, which a hunter does not take (the first run of
+// this model starved the stopped fiber there).
 // The faults:
 //   - LostWake: the hunter checks the queues and then sleeps, with no
 //     recheck after the announce: a waker's notify sees it still
@@ -43,11 +76,18 @@
 //     compare-and-swap of top, so two workers run one fiber (Breaks).
 //   - RunnextLast: the yield leaves runnext in place and takes it last, so
 //     a fiber woken into runnext waits forever behind the deque (Starves).
-type Kind = Spawn{} | Wake{} | Park{}
-type SysKind = Quantum{} | Take{} | StealLook{} | StealTake{} | Announce{} | Recheck{} | Wakeup{} | NotifyCheck{} | NotifyWake{}
+//   - CancelResumes: the stop resumes the fiber at once instead of
+//     waiting for the operation's completion: the fiber runs while the
+//     kernel holds its buffer (TouchesBuffer) and the completion wakes it
+//     a second time (WakesTwice).
+//   - RingLostWake: the worker checks its ring and then sleeps on the
+//     eventfd alone, not in the ring's wait: a completion that lands in
+//     between is never reaped (Breaks, Starves).
+type Kind = Spawn{} | Wake{} | Park{} | StartIo{} | StartTimer{}
+type SysKind = Quantum{} | Take{} | StealLook{} | StealTake{} | Announce{} | Recheck{} | Wakeup{} | NotifyCheck{} | NotifyWake{} | Reap{} | Drain{}
 type Wid = W0{} | W1{}
 type Fid = F0{} | F1{}
-type Sig = Fib{K Kind, W Wid, F Fid} | Sys{K SysKind, W Wid} | Ext{F Fid} | ExtNotify{Wake bool}
+type Sig = Fib{K Kind, W Wid, F Fid} | Sys{K SysKind, W Wid} | Ext{F Fid} | ExtNotify{Wake bool} | Kernel{F Fid} | Cancelled{F Fid} | Expire{F Fid} | Stop{F Fid}
 
 // Worker states.
 let Busy = 0
@@ -63,6 +103,12 @@ let New = 0
 let Ready = 1
 let Running = 2
 let Parked = 3
+let ParkedIo = 4
+
+// Operation states.
+let NoOp = 0
+let InKernel = 1
+let Completed = 2
 
 // Notify obligations: none, the searching count to read, a sleeper to wake.
 let NoNotify = 0
@@ -74,6 +120,8 @@ let NoFault = 0
 let LostWakeFault = 1
 let DoubleStealFault = 2
 let RunnextLastFault = 3
+let CancelResumesFault = 4
+let RingLostWakeFault = 5
 
 type World {
 	WS     []int,
@@ -90,6 +138,15 @@ type World {
 	LookIt []int,
 	LookOk []bool,
 	FS     []int,
+	Op     []int,
+	OpW    []int,
+	Timer  []bool,
+	Stop   []bool,
+	Canc   []bool,
+	Inbox  []bool,
+	Kick   []bool,
+	Twice  bool,
+	Io     bool,
 }
 
 func first() World {
@@ -99,7 +156,18 @@ func first() World {
 		Q:    [][]int{[]int{}, []int{}}, R: []int{-1, -1}, Inj: []int{}, XPend: NoNotify,
 		Look: []int{-1, -1}, LookIt: []int{-1, -1}, LookOk: []bool{false, false},
 		FS:   []int{Running, New},
+		Op:   []int{NoOp, NoOp}, OpW: []int{-1, -1}, Timer: []bool{false, false}, Stop: []bool{false, false},
+		Canc: []bool{false, false}, Inbox: []bool{false, false}, Kick: []bool{false, false}, Twice: false, Io: false,
 	}
+}
+
+// firstIo is the reactor's scope: fiber 1 runs on worker 1 and is the one
+// that starts operations and timers and is stopped; fiber 0 runs on
+// worker 0. No outside waker, no spawn: the scheduler's own laws hold in
+// the first scope.
+func firstIo() World {
+	let w = first()
+	World{..w, WS: []int{Busy, Busy}, Run: []int{0, 1}, FS: []int{Running, Running}, Io: true}
 }
 
 func wix(w Wid) int {
@@ -176,10 +244,24 @@ func searching(w World) bool {
 	false
 }
 
-// anyWork is the recheck of worker i: the inject queue, every deque and
-// its own runnext.
-func anyWork(w World, i int) bool {
-	if len(w.Inj) > 0 || w.R[i] >= 0 {
+// completion is the fiber whose completion waits in worker i's queue, or -1.
+func completion(w World, i int) int {
+	for f, o in w.Op {
+		if o == Completed && w.OpW[f] == i {
+			return f
+		}
+	}
+	-1
+}
+
+// ownFirst is what worker i handles before it takes work: its inbox and
+// its completions.
+func ownFirst(w World, i int) bool { w.Inbox[i] || completion(w, i) >= 0 }
+
+// anyWork is the recheck of worker i: the inject queue, every deque, its
+// own runnext, inbox and completions (not those under RingLostWake).
+func anyWork(fault int, w World, i int) bool {
+	if len(w.Inj) > 0 || w.R[i] >= 0 || (fault != RingLostWakeFault && ownFirst(w, i)) {
 		return true
 	}
 	for q in w.Q {
@@ -291,6 +373,15 @@ func found(w World, i int, w2 World) World {
 	World{..w2, Pend: setI(w2.Pend, i, ReadSearching)}
 }
 
+// unhunt is a hunter that reaped or drained: it leaves the searching count
+// (notifying when it was the last) and takes its own sources again.
+func unhunt(w World, i int, w2 World) World {
+	if w.WS[i] != Hunt {
+		return w2
+	}
+	found(w, i, World{..w2, WS: setI(w2.WS, i, Search)})
+}
+
 func fiberStep(w World, k Kind, i int, g int) Option[World] {
 	let f = w.Run[i]
 	if w.WS[i] != Busy || w.Pend[i] != NoNotify {
@@ -312,7 +403,59 @@ func fiberStep(w World, k Kind, i int, g int) Option[World] {
 		Some[World]{Value: World{..w2, R: setI(w2.R, i, g), FS: setI(w2.FS, g, Ready)}}
 	case Park:
 		Some[World]{Value: World{..w, WS: setI(w.WS, i, Search), Run: setI(w.Run, i, -1), FS: setI(w.FS, f, Parked)}}
+	case StartIo:
+		startOp(w, i, f, false)
+	case StartTimer:
+		startOp(w, i, f, true)
 	}
+}
+
+// startOp is a running fiber's operation or timer on its worker: a
+// stopped fiber starts none (sched.c returns the cancel at once).
+func startOp(w World, i int, f int, timer bool) Option[World] {
+	if w.Stop[f] || !w.Io || f != 1 {
+		return None
+	}
+	Some[World]{Value: World{..w, WS: setI(w.WS, i, Search), Run: setI(w.Run, i, -1), FS: setI(w.FS, f, ParkedIo),
+		Op: setI(w.Op, f, InKernel), OpW: setI(w.OpW, f, i), Timer: setB(w.Timer, f, timer)}}
+}
+
+// complete puts f's completion in its owner's queue; it ends the owner's
+// sleep, except under RingLostWake, where the owner sleeps on the
+// eventfd alone.
+func complete(fault int, w World, f int) World {
+	let o = w.OpW[f]
+	let kick = if fault == RingLostWakeFault { w.Kick } else { setB(w.Kick, o, true) }
+	World{..w, Op: setI(w.Op, f, Completed), Kick: kick}
+}
+
+// reap wakes the fiber of worker i's completion into runnext; a fiber
+// that no longer waits on it is woken twice.
+func reap(w World, i int) Option[World] {
+	let f = completion(w, i)
+	if f < 0 || w.Pend[i] != NoNotify {
+		return None
+	}
+	let w1 = World{..w, Op: setI(w.Op, f, NoOp), OpW: setI(w.OpW, f, -1), Canc: setB(w.Canc, f, false)}
+	if w.FS[f] != ParkedIo {
+		return Some[World]{Value: World{..w1, Twice: true}}
+	}
+	let old = w.R[i]
+	let w2 = if old >= 0 { World{..push(w1, i, old), Pend: setI(w1.Pend, i, ReadSearching)} } else { w1 }
+	Some[World]{Value: World{..w2, R: setI(w2.R, i, f), FS: setI(w2.FS, f, Ready)}}
+}
+
+// drain takes worker i's cancel requests: a cancel for each stopped
+// fiber's operation, and a stopped fiber's timer out of the heap (its
+// completion, the cancel, at once).
+func drain(w World, i int) World {
+	let mut out = World{..w, Inbox: setB(w.Inbox, i, false)}
+	for f, o in w.Op {
+		if o == InKernel && w.OpW[f] == i && w.Stop[f] {
+			out = if w.Timer[f] { World{..out, Op: setI(out.Op, f, Completed)} } else { World{..out, Canc: setB(out.Canc, f, true)} }
+		}
+	}
+	out
 }
 
 // yieldStep is the quantum's end: runnext and then the fiber go to the
@@ -348,8 +491,23 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		}
 		let w2 = notifyWake(w)
 		Some[World]{Value: World{..w2, Pend: setI(w2.Pend, i, NoNotify)}}
+	case Reap:
+		if (s != Search && s != SearchFifo && s != Hunt) || w.Look[i] >= 0 {
+			return None
+		}
+		match reap(w, i) {
+		case Some as r:
+			Some[World]{Value: unhunt(w, i, r.Value)}
+		case None:
+			None
+		}
+	case Drain:
+		if (s != Search && s != SearchFifo && s != Hunt) || w.Look[i] >= 0 || !w.Inbox[i] {
+			return None
+		}
+		Some[World]{Value: unhunt(w, i, drain(w, i))}
 	case Take:
-		if w.Pend[i] != NoNotify || w.Look[i] >= 0 {
+		if w.Pend[i] != NoNotify || w.Look[i] >= 0 || ownFirst(w, i) {
 			return None
 		}
 		match take(w, i) {
@@ -362,7 +520,7 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		}
 		None
 	case StealLook:
-		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) == 0 {
+		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) == 0 || ownFirst(w, i) {
 			return None
 		}
 		Some[World]{Value: World{..w, Look: setI(w.Look, i, v), LookIt: setI(w.LookIt, i, w.Q[v][0]), LookOk: setB(w.LookOk, i, true)}}
@@ -384,7 +542,7 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		let w2 = invalidate(World{..cleared, Q: setQ(cleared.Q, v, tail(w.Q[v]))}, v)
 		Some[World]{Value: found(w, i, run(w2, i, it))}
 	case Announce:
-		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) > 0 || len(w.Inj) > 0 {
+		if s != Hunt || w.Look[i] >= 0 || len(w.Q[v]) > 0 || len(w.Inj) > 0 || ownFirst(w, i) {
 			return None
 		}
 		if fault == LostWakeFault {
@@ -398,7 +556,7 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		if s != Rechecking {
 			return None
 		}
-		if !anyWork(w, i) {
+		if !anyWork(fault, w, i) {
 			return Some[World]{Value: World{..w, WS: setI(w.WS, i, Asleep)}}
 		}
 		if w.Flag[i] {
@@ -408,10 +566,16 @@ func sysStep(fault int, w World, k SysKind, i int) Option[World] {
 		// reads the token and hunts.
 		Some[World]{Value: World{..w, WS: setI(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
 	case Wakeup:
-		if s != Asleep || !w.Tok[i] {
+		if s != Asleep || !(w.Tok[i] || w.Kick[i]) {
 			return None
 		}
-		Some[World]{Value: World{..w, WS: setI(w.WS, i, Hunt), Tok: setB(w.Tok, i, false)}}
+		let w1 = World{..w, Kick: setB(w.Kick, i, false)}
+		if w.Flag[i] {
+			// Its ring ended the sleep (a completion, a kick, a timer):
+			// it takes its flag back and is not counted searching.
+			return Some[World]{Value: World{..w1, WS: setI(w1.WS, i, Search), Flag: setB(w1.Flag, i, false)}}
+		}
+		Some[World]{Value: World{..w1, WS: setI(w1.WS, i, Hunt), Tok: setB(w1.Tok, i, false)}}
 	}
 }
 
@@ -423,7 +587,7 @@ func next(fault int, w World, e Sig) Option[World] {
 		sysStep(fault, w, x.K, wix(x.W))
 	case Ext as x:
 		let g = fix(x.F)
-		if w.XPend != NoNotify || w.FS[g] != Parked {
+		if w.Io || w.XPend != NoNotify || w.FS[g] != Parked {
 			return None
 		}
 		Some[World]{Value: World{..w, Inj: w.Inj.Append(g), FS: setI(w.FS, g, Ready), XPend: ReadSearching}}
@@ -438,6 +602,39 @@ func next(fault int, w World, e Sig) Option[World] {
 			return None
 		}
 		Some[World]{Value: World{..notifyWake(w), XPend: NoNotify}}
+	case Kernel as x:
+		let f = fix(x.F)
+		if w.Op[f] != InKernel || w.Timer[f] {
+			return None
+		}
+		Some[World]{Value: complete(fault, w, f)}
+	case Cancelled as x:
+		let f = fix(x.F)
+		if w.Op[f] != InKernel || !w.Canc[f] {
+			return None
+		}
+		Some[World]{Value: complete(fault, w, f)}
+	case Expire as x:
+		let f = fix(x.F)
+		if w.Op[f] != InKernel || !w.Timer[f] {
+			return None
+		}
+		Some[World]{Value: complete(fault, w, f)}
+	case Stop as x:
+		let f = fix(x.F)
+		if w.Stop[f] || !w.Io || f != 1 {
+			return None
+		}
+		let w1 = World{..w, Stop: setB(w.Stop, f, true)}
+		if w.FS[f] != ParkedIo {
+			return Some[World]{Value: w1}
+		}
+		let o = w.OpW[f]
+		let w2 = World{..w1, Inbox: setB(w1.Inbox, o, true), Kick: setB(w1.Kick, o, true)}
+		if fault == CancelResumesFault {
+			return Some[World]{Value: World{..w2, Inj: w2.Inj.Append(f), FS: setI(w2.FS, f, Ready), XPend: ReadSearching}}
+		}
+		Some[World]{Value: w2}
 	}
 }
 
@@ -450,10 +647,12 @@ func stepWith(fault int, w World, e Sig) Decision[World, string] {
 	}
 }
 
-func design(w World, e Sig) Decision[World, string]      { stepWith(NoFault, w, e) }
-func lostWake(w World, e Sig) Decision[World, string]    { stepWith(LostWakeFault, w, e) }
-func doubleSteal(w World, e Sig) Decision[World, string] { stepWith(DoubleStealFault, w, e) }
-func runnextLast(w World, e Sig) Decision[World, string] { stepWith(RunnextLastFault, w, e) }
+func design(w World, e Sig) Decision[World, string]        { stepWith(NoFault, w, e) }
+func lostWake(w World, e Sig) Decision[World, string]      { stepWith(LostWakeFault, w, e) }
+func doubleSteal(w World, e Sig) Decision[World, string]   { stepWith(DoubleStealFault, w, e) }
+func runnextLast(w World, e Sig) Decision[World, string]   { stepWith(RunnextLastFault, w, e) }
+func cancelResumes(w World, e Sig) Decision[World, string] { stepWith(CancelResumesFault, w, e) }
+func ringLostWake(w World, e Sig) Decision[World, string]  { stepWith(RingLostWakeFault, w, e) }
 
 func runsOnce(w World) bool {
 	for f, st in w.FS {
@@ -472,15 +671,21 @@ func runsOnce(w World) bool {
 
 func twoRun(w World) bool { !runsOnce(w) }
 
-// readyAllAsleep is the lost wake: a fiber is ready, every worker sleeps,
-// no eventfd holds a token and no notify is under way, so nothing runs it.
+// readyAllAsleep is the lost wake: a fiber is ready, or a completion or a
+// cancel request waits, while every worker sleeps, no eventfd holds a
+// token, no ring a kick and no notify is under way, so nothing runs it.
 func readyAllAsleep(w World) bool {
 	if w.XPend != NoNotify {
 		return false
 	}
 	for i, s in w.WS {
-		if s != Asleep || w.Tok[i] || w.Pend[i] != NoNotify {
+		if s != Asleep || w.Tok[i] || w.Kick[i] || w.Pend[i] != NoNotify {
 			return false
+		}
+	}
+	for i in 0..len(w.WS) {
+		if ownFirst(w, i) {
+			return true
 		}
 	}
 	for st in w.FS {
@@ -493,6 +698,22 @@ func readyAllAsleep(w World) bool {
 
 func noReadyAllAsleep(w World) bool { !readyAllAsleep(w) }
 
+func twiceWoken(w World) bool { w.Twice }
+func once(w World) bool       { !w.Twice }
+
+func bufferTouched(w World) bool {
+	for f, o in w.Op {
+		if o == InKernel && (w.FS[f] == Running || w.FS[f] == Ready) {
+			return true
+		}
+	}
+	false
+}
+
+func bufferSafe(w World) bool { !bufferTouched(w) }
+
+func stopped1(w World) bool { w.Stop[1] && w.FS[1] == ParkedIo }
+
 func ready0(w World) bool   { w.FS[0] == Ready }
 func running0(w World) bool { w.FS[0] == Running }
 func ready1(w World) bool   { w.FS[1] == Ready }
@@ -503,6 +724,8 @@ type Design machine[World, Sig] {
 	step:    design,
 	fair weak Sys,
 	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
 
 	law OneWorker always runsOnce,
 	law NoReadyWhileAllAsleep always noReadyAllAsleep,
@@ -510,11 +733,29 @@ type Design machine[World, Sig] {
 	law RunsF1 leadsto ready1 running1,
 }
 
+type IoDesign machine[World, Sig] {
+	initial: firstIo(),
+	step:    design,
+	fair weak Sys,
+	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
+
+	law OneWorker always runsOnce,
+	law NoLostCompletion always noReadyAllAsleep,
+	law ExactlyOnce always once,
+	law BufferSafe always bufferSafe,
+	law StopReturns leadsto stopped1 running1,
+	law RunsF0 leadsto ready0 running0,
+}
+
 type LostWake machine[World, Sig] {
 	initial: first(),
 	step:    lostWake,
 	fair weak Sys,
 	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
 
 	law Breaks sometimes readyAllAsleep,
 	law Starves never leadsto ready1 running1,
@@ -525,6 +766,8 @@ type DoubleSteal machine[World, Sig] {
 	step:    doubleSteal,
 	fair weak Sys,
 	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
 
 	law Breaks sometimes twoRun,
 }
@@ -534,6 +777,32 @@ type RunnextLast machine[World, Sig] {
 	step:    runnextLast,
 	fair weak Sys,
 	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
 
 	law Starves never leadsto ready1 running1,
+}
+
+type CancelResumes machine[World, Sig] {
+	initial: firstIo(),
+	step:    cancelResumes,
+	fair weak Sys,
+	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
+
+	law TouchesBuffer sometimes bufferTouched,
+	law WakesTwice sometimes twiceWoken,
+}
+
+type RingLostWake machine[World, Sig] {
+	initial: firstIo(),
+	step:    ringLostWake,
+	fair weak Sys,
+	fair weak ExtNotify,
+	fair weak Cancelled,
+	fair weak Expire,
+
+	law Breaks sometimes readyAllAsleep,
+	law Starves never leadsto stopped1 running1,
 }

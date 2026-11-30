@@ -1,0 +1,363 @@
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/hold
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import option
+import queue
+import strings
+import sync
+import task
+import time
+import timeout
+
+// Stopper says when a drive stops between acts: once its flag is set (a process that quiesces), or once it has allowed its budget of acts (-1: no budget). Every act asks it once, just before it is done.
+type Stopper {
+	Flag sync.Ref[bool],
+	Left sync.Ref[int],
+}
+
+// StopOnFlag stops once flag is set.
+func StopOnFlag(flag sync.Ref[bool]) Stopper { Stopper{Flag: flag, Left: sync.NewRef(-1)} }
+
+// StopAfterActs stops after n acts, as a process stopped between acts would.
+func StopAfterActs(n int) Stopper { Stopper{Flag: sync.NewRef(false), Left: sync.NewRef(n)} }
+
+// Stops reports whether the act about to be done must not be: s's flag is set, or its budget is spent (an act it allows uses one).
+func Stops(s Stopper) bool {
+	if s.Flag.Get() {
+		return true
+	}
+	sync.Modify(s.Left, func(n int) (bool, int) {
+		if n < 0 { (false, n) } else if n == 0 { (true, 0) } else { (false, n - 1) }
+	})
+}
+
+// assignment is a running round handed to a worker.
+type assignment {
+	Unit  string,
+	Round int,
+}
+
+// RoundLeft is how a worker's turn at a round ended: the round handed back (or the plan's bound ends it), the owner's hold stopped it before its next act, the loop stopped it between acts, or it failed.
+type RoundLeft = RoundOver{Run string} | RoundHeld{Run string, Hold memory.OwnerHold, Next string} | RoundStopped{Run string, Next string} | RoundFailed{Run string, Reason string}
+
+func runOf(e RoundLeft) string {
+	match e {
+	case RoundOver as o:
+		o.Run
+	case RoundHeld as h:
+		h.Run
+	case RoundStopped as s:
+		s.Run
+	case RoundFailed as f:
+		f.Run
+	}
+}
+
+// runRound does a's round one act at a time until it hands back, the plan reaches its bound, the owner holds atlas down, or halt or stop says to stop between acts; it never records a plan step, so it never races the coordinator for one.
+func runRound(r Rig, plan Plan, planPath string, a assignment, stop Stopper, halt sync.Ref[bool]) RoundLeft needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let run = RunName(plan.Plan, a.Unit, a.Round)
+	for {
+		if halt.Get() {
+			return RoundStopped{Run: run, Next: "\(a.Unit) round \(a.Round)"}
+		}
+		let steps = r.Store.GetPlanSteps(plan.Plan) catch {
+		case memory.StoreFailed as f:
+			return RoundFailed{Run: run, Reason: f.Reason}
+		}
+		if BoundReached(steps) {
+			return RoundOver{Run: run}
+		}
+		let seen = Look(r, plan, steps) catch {
+		case LoopFailed as f:
+			return RoundFailed{Run: run, Reason: f.Reason}
+		}
+		if handedBackOf(stepsOf(seen.Runs, run)) != option.None {
+			return RoundOver{Run: run}
+		}
+		if stop.Stops() {
+			halt.Set(true)
+			return RoundStopped{Run: run, Next: "\(a.Unit) round \(a.Round)"}
+		}
+		let state = advance(r, plan, planPath, steps, seen, a.Unit, a.Round) catch {
+		case LoopFailed as f:
+			return RoundFailed{Run: run, Reason: f.Reason}
+		}
+		match state {
+		case unitrun.RunHeld as h:
+			return RoundHeld{Run: run, Hold: h.Hold, Next: "\(a.Unit) round \(a.Round): \(h.Next)"}
+		case unitrun.RunEnded:
+			return RoundOver{Run: run}
+		case unitrun.RunStopped:
+		}
+	}
+}
+
+// worker takes rounds from todo and does each until it leaves it, telling done, until todo ends.
+func worker(r Rig, plan Plan, planPath string, todo queue.Queue[assignment], done queue.Queue[RoundLeft], stop Stopper, halt sync.Ref[bool]) needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	for {
+		let a = todo.Pop() catch {
+		case queue.Closed:
+			return
+		}
+		done.Push(runRound(r, plan, planPath, a, stop, halt)) catch {
+		case queue.Closed:
+			return
+		}
+	}
+}
+
+// crew runs n workers beside the coordinator and waits for each once the coordinator ends (it ends todo); a coordinator that fails stops them.
+func crew(n int, r Rig, plan Plan, planPath string, caller string, todo queue.Queue[assignment], done queue.Queue[RoundLeft], stop Stopper, halt sync.Ref[bool]) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	if n == 0 {
+		let s = coordinate(r, plan, planPath, caller, todo, done, stop, halt) catch {
+		case LoopFailed as f:
+			halt.Set(true)
+			todo.End()
+			return f
+		}
+		todo.End()
+		return s
+	}
+	let t = task.Go() { worker(r, plan, planPath, todo, done, stop, halt) }
+	let s = try crew(n-1, r, plan, planPath, caller, todo, done, stop, halt)
+	t.Wait()
+	s
+}
+
+// Parallel runs plan (read from planPath, asked by caller) as Drive does, with a worker per running round, at most the plan's Max at once: each round goes on one act at a time in its own worker, never two acts of one round at once and never an act twice, so a slow turn of one unit delays no other unit's next act; the coordinator alone records the plan's steps (starts, ends, lands) under the land lease, and waits for a worker's word when it has nothing else to do. stop is asked before every act, by the coordinator and by each worker: once it says stop, or the owner's hold or a failure ends the drive, every worker ends after the act it is in, never in one, and the drive gives where the plan stands.
+func Parallel(r Rig, plan Plan, planPath string, caller string, stop Stopper) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let todo = queue.New[assignment](plan.Units.Len() + 1)
+	let done = queue.New[RoundLeft](plan.Units.Len() + 1)
+	try crew(MaxOf(plan), r, plan, planPath, caller, todo, done, stop, sync.NewRef(false))
+}
+
+// coordinate is the coordinator of Parallel.
+func coordinate(r Rig, plan Plan, planPath string, caller string, todo queue.Queue[assignment], done queue.Queue[RoundLeft], stop Stopper, halt sync.Ref[bool]) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let mut assigned = []string{}
+	let mut ending option.Option[LoopState] = option.None
+	let mut failure = ""
+	for {
+		if ending != option.None || failure != "" {
+			if assigned.Len() == 0 {
+				if failure != "" {
+					return failed(failure)
+				}
+				match ending {
+				case option.Some[LoopState] as e:
+					return e.Value
+				case option.None:
+				}
+			}
+		} else {
+			let steps = r.Store.GetPlanSteps(plan.Plan) catch {
+			case memory.StoreFailed as f:
+				halt.Set(true)
+				failure = f.Reason
+				continue
+			}
+			let seen = Look(r, plan, steps) catch {
+			case LoopFailed as f:
+				halt.Set(true)
+				failure = f.Reason
+				continue
+			}
+			let act = NextAct(plan, steps, seen)
+			match act {
+			case Finished:
+				return try endOf(steps)
+			case _:
+			}
+			if !BoundReached(steps) {
+				for _, rr in Running(plan, steps) {
+					let (unit, round) = rr
+					let run = RunName(plan.Plan, unit, round)
+					if !hasRun(assigned, run) && handedBackOf(stepsOf(seen.Runs, run)) == option.None {
+						todo.Push(assignment{Unit: unit, Round: round}) catch {
+						case queue.Closed:
+							return failed("the workers are gone")
+						}
+						assigned = assigned.Append(run)
+					}
+				}
+			}
+			let waitsOnWorker = match act {
+			case DoAdvance:
+				true
+			case DoEndAtBound as s:
+				hasRun(assigned, RunName(plan.Plan, s.Unit, s.Round))
+			case _:
+				false
+			}
+			if waitsOnWorker && assigned.Len() == 0 {
+				return failed("no worker runs \(ActName(act))")
+			}
+			if !waitsOnWorker {
+				let mut held = false
+				hold.MayStart(r.Store, hold.StartUnitStep) catch {
+				case hold.HeldDown as h:
+					halt.Set(true)
+					ending = option.Some[LoopState]{Value: LoopHeld{Hold: h.Hold, Next: ActName(act)}}
+					held = true
+				case memory.StoreFailed as f:
+					halt.Set(true)
+					failure = f.Reason
+					held = true
+				}
+				if held {
+					continue
+				}
+				if stop.Stops() {
+					halt.Set(true)
+					ending = option.Some[LoopState]{Value: LoopStopped{Next: ActName(act)}}
+					continue
+				}
+				let did = DoAct(r, plan, planPath, caller, steps, seen, act) catch {
+				case LoopFailed as f:
+					halt.Set(true)
+					failure = f.Reason
+					continue
+				}
+				match did {
+				case WentOn:
+					continue
+				case Left as l:
+					match l.State {
+					case LoopWaiting:
+						if assigned.Len() == 0 {
+							return l.State
+						}
+					case PlanDone, LoopHeld, LoopStopped:
+						halt.Set(true)
+						ending = option.Some[LoopState]{Value: l.State}
+						continue
+					}
+				}
+			}
+		}
+		if assigned.Len() == 0 {
+			continue
+		}
+		let left = done.Pop() catch {
+		case queue.Closed:
+			return failed("the workers are gone")
+		}
+		assigned = without(assigned, runOf(left))
+		match left {
+		case RoundOver:
+		case RoundHeld as h:
+			halt.Set(true)
+			if ending == option.None {
+				ending = option.Some[LoopState]{Value: LoopHeld{Hold: h.Hold, Next: h.Next}}
+			}
+		case RoundStopped as s:
+			halt.Set(true)
+			if ending == option.None {
+				ending = option.Some[LoopState]{Value: LoopStopped{Next: s.Next}}
+			}
+		case RoundFailed as f:
+			halt.Set(true)
+			failure = "\(f.Run): \(f.Reason)"
+		}
+	}
+}
+
+func hasRun(runs []string, run string) bool {
+	for _, r in runs {
+		if r == run {
+			return true
+		}
+	}
+	false
+}
+
+func without(runs []string, run string) []string {
+	let mut out = []string{}
+	for _, r in runs {
+		if r != run {
+			out = out.Append(r)
+		}
+	}
+	out
+}
+
+// AParallelLoopEndsAsTheSequentialOne: the plan driven with a worker per running round, stopped after any seeded acts and resumed by fresh processes, ends as the sequential loop does: the same units land, the same are stuck and wait, every turn runs once (as many turns as the sequential loop's), two turns of one unit never run at once, at most the plan's Max units run at once, and the owed tier is never run.
+law AParallelLoopEndsAsTheSequentialOne(seed int) {
+	let x = posMod(seed, 1000000)
+	let red = x%5 == 0
+	let (whole, _, state) = lawRun([]int{100000}, 0, red, false) catch {
+	case LoopFailed:
+		return false
+	}
+	let (par, _, end) = lawRun([]int{x % 13, (x / 13) % 17, (x / 221) % 11, 100000}, 0, red, true) catch {
+	case LoopFailed:
+		return false
+	}
+	let steps = par.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	endsAs(state, expectedEnd(red)) && endsAs(end, expectedEnd(red)) && whole.turns.Get() == par.turns.Get() && par.overlap.Get() == 1 && mostAtOnce(steps) <= 2 && par.owedRuns.Get() == 0
+}
+
+// ASlowTurnDelaysNoOtherUnit: of two units running at once, one whose turn answers only once the other's change is on a batch (a provider that waits on a signal, giving up after an hour of a manual clock that moves only once every task waits) does not hold the other back: the slow turn never gives up, and the other's round goes on act by act, hands back and goes into a batch while the slow turn is in flight, and both land (the slow one in that batch or a later one).
+law ASlowTurnDelaysNoOtherUnit(seed int) {
+	let w = newLawWorld(false)
+	let base = lawPlan("p", 0)
+	let (slow, fast) = if posMod(seed, 2) == 0 { ("a", "c") } else { ("c", "a") }
+	let plan = Plan{..base, Units: []PlanUnit{base.Units[0], base.Units[2]}}
+	let signal = queue.New[int](4)
+	let m = time.NewManual(0)
+	let gaveUp = sync.NewRef(false)
+	let hands = unitrun.Hands{
+		Turn: func(a unitrun.TurnAsk) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			try lawTurn(w, a, func() {
+				if a.Unit == slow {
+					with context { time.Scheduler: m } {
+						let _ = timeout.PopWithin(signal, 1h) catch {
+						case timeout.Expired:
+							gaveUp.Set(true)
+							0
+						case queue.Closed:
+							0
+						}
+					}
+				}
+			})
+		},
+		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner {
+			if c.Name == "\(fast)-ok" && strings.Contains(dir, ".batch/") {
+				signal.Offer(1) catch {
+				case queue.Full, queue.Closed:
+				}
+			}
+			lawCheck(w, c, dir)
+		},
+	}
+	let drive = task.Go() {
+		lawDriveWith(w, plan, "p", -1, true, hands) catch {
+		case LoopFailed as f:
+			LoopStopped{Next: f.Reason}
+		}
+	}
+	m.Advance(0ms)
+	m.Advance(1h)
+	let state = drive.Wait()
+	let lines = lawLines(w, "p") catch {
+	case LoopFailed:
+		return false
+	}
+	let done = match state {
+	case PlanDone as d:
+		landedSet(d.End) == []string{"a", "c"}
+	case LoopHeld, LoopWaiting, LoopStopped:
+		false
+	}
+	let fastLanded = firstLanding(lines, fast)
+	!gaveUp.Get() && done && fastLanded > 0 && firstWith(lines, "\(fast) round 1 merged") < firstWith(lines, "\(slow) round 1 handed back") && firstLanding(lines, slow) >= fastLanded && w.overlap.Get() == 1
+}
+
+// ABoundEndsCleanlyWithTurnsInFlight: boundEndsCleanly with a worker per running round, where another unit's turn may be in flight when the bound is reached.
+law ABoundEndsCleanlyWithTurnsInFlight(seed int) { boundEndsCleanly(seed, true) }

@@ -1,0 +1,495 @@
+// Written by scripts/actoragree: the Go route's player of its second
+// script families (NB-5A r5): the actor surface (Ask, State, Drain, an
+// entry's After and Work, Feed), supervision (rule 16) and a
+// DynamicSupervisor. The script comes as numbers: the family, then its
+// fields (scripts/actoragree, surface.ints, superv.ints, dyn.ints). One
+// driver plays it in order, so every line is the language's.
+
+import actor
+import core
+import io
+import machines
+import option
+import os
+import queue
+import schedule
+import strconv
+import sync
+import tasks
+import testing
+import time
+
+type Fail { Code int }
+
+type Ev { C int, A int, B int, D int }
+
+type P { Sum int, Mode int, Works int, Target int }
+
+func emit(log queue.Queue[Ev], c int, a int, b int, d int) {
+	log.Offer(Ev{C: c, A: a, B: b, D: d}) catch {
+	case queue.Full:
+	case queue.Closed:
+	}
+}
+
+// ---- the surface ----
+
+// pStep: 0 fails; 1000 enters the timed entry (After 1s: 2000); 1002
+// enters the plain one; 1010+k enters a work of k sends of 3000; 2000 (the
+// timer) adds 100 and enters the plain entry; 3000 (the work) adds 7 and
+// stays; any other e adds e and tells e*2.
+func pStep(s P, e int) machines.Decision[P, int] fails Fail {
+	if e == 0 {
+		return Fail{Code: 0}
+	}
+	if e == 1000 {
+		return machines.Enter[P]{Next: P{..s, Mode: 1}}
+	}
+	if e == 1002 {
+		return machines.Enter[P]{Next: P{..s, Mode: 0}}
+	}
+	if e >= 1010 && e < 1020 {
+		return machines.Enter[P]{Next: P{..s, Mode: 2, Works: 0, Target: e - 1010}}
+	}
+	if e == 2000 {
+		return machines.Enter[P]{Next: P{..s, Sum: s.Sum + 100, Mode: 0}}
+	}
+	if e == 3000 {
+		return machines.Stay[P]{Next: P{..s, Sum: s.Sum + 7, Works: s.Works + 1}}
+	}
+	machines.Tell[P, int]{Next: P{..s, Sum: s.Sum + e}, Output: e * 2}
+}
+
+func pAfter(s P) option.Option[machines.Timeout[int]] {
+	if s.Mode == 1 {
+		return option.Some[machines.Timeout[int]]{Value: machines.Timeout[int]{In: 1s, Signal: 2000}}
+	}
+	option.None
+}
+
+func pWork(s P) option.Option[func(send func(e int))] {
+	if s.Mode != 2 {
+		return option.None
+	}
+	let n = s.Target
+	option.Some{Value: func(send func(e int)) {
+		for _ in 0..n {
+			send(3000)
+		}
+	}}
+}
+
+func pExit(s P) option.Option[func()] { option.None }
+
+type Surf = actor.Actor[P, int, machines.Decision[P, int], Fail]
+
+func kindP(x actor.Exit[P, int, Fail]) int {
+	match x {
+	case actor.Finished[P, int]:
+		1
+	case actor.Halted[P]:
+		2
+	case actor.Failed[Fail]:
+		3
+	case actor.Defected:
+		4
+	}
+}
+
+func showP(log queue.Queue[Ev], s P) { emit(log, 2, s.Sum, s.Mode, s.Works) }
+
+func ones(n int) core.Seq[int] {
+	core.Seq[int](func(yield func(v int) bool) {
+		for i in 1..n+1 {
+			if !yield(i) {
+				return
+			}
+		}
+	})
+}
+
+func waitSum(log queue.Queue[Ev], a Surf, want int) {
+	let s = actor.WaitFor(a, func(s P) bool { s.Sum >= want }) catch {
+	case actor.Stopped:
+		emit(log, 8, 0, 0, 0)
+		return
+	}
+	showP(log, s)
+}
+
+// surface: the capacity, then the ops as pairs (op, v): 0 Send v; 1 Ask
+// v; 2 State; 3 a timer that fires; 4 a timer made stale; 5 a work of v
+// sends; 6 a Feed of 1..v; 7 Drain after v Sends of 1; 8 Stop.
+func surface(xs []int, log queue.Queue[Ev]) needs time.Scheduler {
+	let m = machines.Machine[P, int, int, Fail]{Initial: P{Sum: 0, Mode: 0, Works: 0, Target: 0}, Step: pStep, After: pAfter, Work: pWork, Exit: pExit}
+	let a = actor.StartMachine(m, xs[1], func(o int) {})
+	let n = xs[2]
+	let mut sum = 0
+	for i in 0..n {
+		let op = xs[3+2*i]
+		let v = xs[4+2*i]
+		if op == 0 {
+			a.Send(v) catch {
+			case actor.Stopped:
+				emit(log, 9, 0, 0, 0)
+			}
+			sum = sum + v
+		}
+		if op == 1 {
+			let d = a.Ask(v) catch {
+			case actor.Stopped:
+				emit(log, 9, 1, 0, 0)
+				machines.Ignore
+			case Fail:
+				emit(log, 1, -1, 0, 0)
+				machines.Ignore
+			}
+			match d {
+			case machines.Tell[P, int] as t:
+				emit(log, 1, t.Output, 0, 0)
+				sum = sum + v
+			case _:
+			}
+		}
+		if op == 2 {
+			showP(log, a.State())
+		}
+		if op == 3 {
+			a.Send(1000) catch {
+			case actor.Stopped:
+			}
+			sum = sum + 100
+			waitSum(log, a, sum)
+		}
+		if op == 4 {
+			a.Send(1000) catch {
+			case actor.Stopped:
+			}
+			a.Send(1002) catch {
+			case actor.Stopped:
+			}
+			time.Scheduler.Sleep(5s)
+			showP(log, a.State())
+		}
+		if op == 5 {
+			a.Send(1010 + v) catch {
+			case actor.Stopped:
+			}
+			sum = sum + 7*v
+			waitSum(log, a, sum)
+		}
+		if op == 6 {
+			actor.Feed(a, ones(v)) catch {
+			case actor.Stopped:
+			}
+			sum = sum + v*(v+1)/2
+			waitSum(log, a, sum)
+		}
+		if op == 7 {
+			for _ in 0..v {
+				a.Send(1) catch {
+				case actor.Stopped:
+				}
+			}
+			a.Drain() catch {
+			case Fail:
+			}
+		}
+		if op == 8 {
+			a.Stop() catch {
+			case Fail:
+			}
+		}
+	}
+	emit(log, 3, kindP(actor.ExitOf(a)), 0, 0)
+	showP(log, a.State())
+	let mut out = 0
+	a.Send(1) catch {
+	case actor.Stopped:
+		out = 1
+	}
+	emit(log, 4, out, 0, 0)
+}
+
+// ---- supervision (rule 16) ----
+
+type injected { Signal int }
+
+// vStep: 99 is a defect; any other e adds e and tells e*2.
+func vStep(s int, e int) machines.Decision[int, int] defects {
+	if e == 99 {
+		die injected{Signal: e}
+	}
+	machines.Tell[int, int]{Next: s + e, Output: e * 2}
+}
+
+func untimed(s int) option.Option[machines.Timeout[int]] { option.None }
+
+func unworkedLive(s int) option.Option[func(send entry func(e int)) defects] { option.None }
+
+func unexited(s int) option.Option[func()] { option.None }
+
+func kindI[F](x actor.Exit[int, int, F]) int {
+	match x {
+	case actor.Finished[int, int]:
+		1
+	case actor.Halted[int]:
+		2
+	case actor.Defected:
+		4
+	case _:
+		3
+	}
+}
+
+// superv: the limit, then the ops as pairs: 0 Send v; 1 Ask v; 2 State; 3
+// a defect, waited for (a restart, or the end past the limit).
+func superv(xs []int, log queue.Queue[Ev]) needs time.Scheduler {
+	let limit = xs[1]
+	let lm = actor.LiveMachine[int, int, int]{Initial: 0, Step: vStep, After: untimed, Work: unworkedLive, Exit: unexited}
+	let a = actor.SuperviseLive(lm, xs[2], func(o int) {}, tasks.Restart{Limit: limit})
+	let n = xs[3]
+	let mut dies = 0
+	for i in 0..n {
+		let op = xs[4+2*i]
+		let v = xs[5+2*i]
+		if op == 0 {
+			a.Send(v) catch {
+			case actor.Stopped:
+				emit(log, 9, 0, 0, 0)
+			}
+		}
+		if op == 1 {
+			let d = a.Ask(v) catch {
+			case actor.Stopped:
+				emit(log, 9, 1, 0, 0)
+				machines.Ignore
+			}
+			match d {
+			case machines.Tell[int, int] as t:
+				emit(log, 1, t.Output, 0, 0)
+			case _:
+			}
+		}
+		if op == 2 {
+			emit(log, 2, a.State(), 0, 0)
+		}
+		if op == 3 {
+			a.Send(99) catch {
+			case actor.Stopped:
+				emit(log, 9, 0, 0, 0)
+			}
+			dies = dies + 1
+			if dies > limit {
+				let _ = actor.ExitOf(a)
+			} else {
+				let mut ok = false
+				for _ in 0..100000 {
+					if actor.Restarts(a) >= dies {
+						ok = true
+						break
+					}
+					time.Scheduler.Sleep(1ms)
+				}
+				if !ok {
+					emit(log, 8, 0, 0, 0)
+				}
+			}
+			emit(log, 5, actor.Restarts(a), 0, 0)
+		}
+	}
+	if dies <= limit {
+		a.Stop()
+	}
+	emit(log, 3, kindI(actor.ExitOf(a)), 0, 0)
+	emit(log, 2, a.State(), 0, 0)
+}
+
+// ---- a DynamicSupervisor ----
+
+type Kid = actor.Actor[int, int, machines.Decision[int, int], Fail]
+
+// kStep: -1 is a defect, -2 fails, -3 is Done; any other e counts.
+func kStep(s int, e int) machines.Decision[int, int] fails Fail defects {
+	if e == -1 {
+		die injected{Signal: e}
+	}
+	if e == -2 {
+		return Fail{Code: 2}
+	}
+	if e == -3 {
+		return machines.Done[int]{Output: s}
+	}
+	machines.Stay[int]{Next: s + 1}
+}
+
+func kid() actor.LiveMachine[int, int, int, Fail] {
+	actor.LiveMachine[int, int, int, Fail]{Initial: 0, Step: kStep, After: untimed, Work: unworkedLive, Exit: unexited}
+}
+
+func spec(k int, mode int, slot sync.Ref[option.Option[Kid]], starts sync.Ref[int]) actor.ChildSpec {
+	let start = func() actor.Target needs time.Scheduler {
+		let c = actor.StartLive(kid(), 8, func(o int) {})
+		slot.Set(option.Some[Kid]{Value: c})
+		starts.Set(starts.Get() + 1)
+		actor.FromActor(c)
+	}
+	if mode == 0 {
+		return actor.PermanentChild("k", start)
+	}
+	if mode == 1 {
+		return actor.TransientChild("k", start)
+	}
+	actor.TemporaryChild("k", start)
+}
+
+func strategyOf(s int) tasks.Strategy {
+	if s == 1 {
+		return tasks.AllForOne
+	}
+	if s == 2 {
+		return tasks.RestForOne
+	}
+	tasks.OneForOne
+}
+
+func has(ids []actor.ChildID, id actor.ChildID) bool {
+	for x in ids {
+		if x == id {
+			return true
+		}
+	}
+	false
+}
+
+// dyn: the strategy, the intensity's max, the children's restart modes,
+// then the ops as pairs (op, k): 0 a defect of child k, 1 its failure, 2
+// its Done, 3 StopChild; after each, the children present and their
+// restarts. The driver knows each op's answer (scripts/actoragree, dyn)
+// and waits for it: a restart of k, k gone, or the give-up.
+func dyn(xs []int, log queue.Queue[Ev]) needs time.Scheduler | time.Clock {
+	let policy = tasks.Supervision{Strategy: strategyOf(xs[1]), Intensity: tasks.Intensity{Max: xs[2], Period: 60s}, Backoff: schedule.Forever()}
+	let sup = actor.StartDynamicSupervisor(policy)
+	let nk = xs[3]
+	let mut ids = []actor.ChildID{}
+	let mut slots = []sync.Ref[option.Option[Kid]]{}
+	let mut starts = []sync.Ref[int]{}
+	for k in 0..nk {
+		let slot = sync.NewRef[option.Option[Kid]](option.None)
+		let st = sync.NewRef[int](0)
+		slots = slots.Append(slot)
+		starts = starts.Append(st)
+		let id = actor.AddChild(sup, spec(k, xs[4+k], slot, st)) catch {
+		case actor.Stopped:
+			emit(log, 9, k, 0, 0)
+			return
+		case tasks.GaveUp:
+			emit(log, 9, k, 1, 0)
+			return
+		}
+		ids = ids.Append(id)
+	}
+	let p = 4 + nk
+	let n = xs[p]
+	for i in 0..n {
+		let op = xs[p+1+2*i]
+		let k = xs[p+2+2*i]
+		let want = xs[p+1+2*n+i]
+		let before = actor.RestartsOf(sup, ids[k])
+		if op == 3 {
+			actor.StopChild(sup, ids[k]) catch {
+			case actor.Stopped:
+				emit(log, 9, k, 0, 0)
+			}
+		} else {
+			match slots[k].Get() {
+			case option.Some[Kid] as c:
+				c.Value.Send(-1 - op) catch {
+				case actor.Stopped:
+					emit(log, 9, k, 1, 0)
+				}
+				let _ = actor.ExitOf(c.Value)
+			case option.None:
+			}
+		}
+		// want: 1 a restart of k, 2 k gone, 3 the give-up: no child is left.
+		let mut ok = false
+		for _ in 0..100000 {
+			if want == 1 && actor.RestartsOf(sup, ids[k]) > before || want == 2 && !has(actor.Children(sup), ids[k]) || want == 3 && actor.Children(sup).Len() == 0 {
+				ok = true
+				break
+			}
+			time.Scheduler.Sleep(1ms)
+		}
+		if !ok {
+			emit(log, 8, k, 0, 0)
+		}
+		if want == 3 {
+			break
+		}
+		let now = actor.Children(sup)
+		for j, id in ids {
+			if has(now, id) {
+				emit(log, 6, j, actor.RestartsOf(sup, id), starts[j].Get())
+			}
+		}
+		emit(log, 7, now.Len(), 0, 0)
+	}
+	let mut gave = 0
+	actor.Shutdown(sup) catch {
+	case tasks.GaveUp:
+		gave = 1
+	}
+	emit(log, 10, gave, 0, 0)
+	for j, _ in ids {
+		match slots[j].Get() {
+		case option.Some[Kid] as c:
+			emit(log, 11, j, kindK(actor.ExitOf(c.Value)), starts[j].Get())
+		case option.None:
+		}
+	}
+}
+
+func kindK(x actor.Exit[int, int, Fail]) int {
+	match x {
+	case actor.Finished[int, int]:
+		1
+	case actor.Halted[int]:
+		2
+	case actor.Failed[Fail]:
+		3
+	case actor.Defected:
+		4
+	}
+}
+
+func main() fails os.Exit needs os.Ambient {
+	let args = with context { os.Process: os.NewHost() } { os.Process.Args() }
+	let mut xs = []int{}
+	for a in args {
+		let v = strconv.Atoi(a) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return os.Exit{Code: 2, Message: "actoragree: not a number"}
+		}
+		xs = xs.Append(v)
+	}
+	let log = queue.New[Ev](100000)
+	let c = testing.NewVirtualClock(0)
+	with context { time.Clock: c, time.Scheduler: c } {
+		if xs[0] == 0 {
+			surface(xs, log)
+		}
+		if xs[0] == 1 {
+			superv(xs, log)
+		}
+		if xs[0] == 2 {
+			dyn(xs, log)
+		}
+	}
+	log.End()
+	with context { io.Stdout: io.NewHost() } {
+		for e in log.Values() {
+			io.Stdout.Print("\(e.C) \(e.A) \(e.B) \(e.D)\n")
+		}
+	}
+}

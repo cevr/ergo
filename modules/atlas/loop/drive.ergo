@@ -1,6 +1,7 @@
 import exec
 import fs
 import fstest
+import json
 import github.com/cevr/ergo/modules/atlas/kernel
 import github.com/cevr/ergo/modules/atlas/hold
 import github.com/cevr/ergo/modules/atlas/land
@@ -17,10 +18,10 @@ import sync
 // LoopFailed is a loop that cannot go on (a ledger or a lander that fails), and why.
 type LoopFailed { Reason string }
 
-// LoopState is where a drive left a plan: ended (its last step), held down by the owner before its next act, waiting for the land lease another lander holds, or still running when the drive's act budget ran out (as a process stopped between acts leaves it).
-type LoopState = PlanDone{End memory.PlanEnded} | LoopHeld{Hold memory.OwnerHold, Next string} | LoopWaiting{Why string} | LoopStopped{Next string}
+// LoopState is where a drive left a plan: ended (its last step), held down by the owner before its next act, waiting (for the land lease another lander holds, or for the pool's limited accounts) until a time it names (0: none it knows), or still running when the drive was stopped between acts (its act budget ran out, or its process quiesces).
+type LoopState = PlanDone{End memory.PlanEnded} | LoopHeld{Hold memory.OwnerHold, Next string} | LoopWaiting{Why string, UntilMs int64} | LoopStopped{Next string}
 
-// Rig is what a plan's loop works with: its ledger, the lander of its base, the workspaces of its units (copies of the base), its hands (turns and checks), who it is as a lander, and its clock.
+// Rig is what a plan's loop works with: its ledger, the lander of its base, the workspaces of its units (copies of the base, or lanes), its hands (turns and checks), who it is as a lander, and its clock.
 type Rig {
 	Store  memory.Store,
 	Lander land.Lander,
@@ -55,18 +56,23 @@ func lease(r Rig, cmd memory.Command, id string) bool fails LoopFailed {
 	true
 }
 
-// PoolCaps is how many healthy accounts of each family the pool has free at nowMs.
-func PoolCaps(store memory.Store, nowMs int64) Map[string, int] fails LoopFailed {
+// PoolCaps is how many healthy accounts of each family the pool has free at nowMs, and per family the earliest time after nowMs a healthy account of it limited now is free again.
+func PoolCaps(store memory.Store, nowMs int64) (Map[string, int], Map[string, int64]) fails LoopFailed {
 	let view = store.GetPoolView(nowMs) catch {
 	case memory.StoreFailed as f:
 		return failed(f.Reason)
 	}
 	let mut out = Map[string, int]{}
+	let mut at = Map[string, int64]{}
 	for _, a in view.Accounts {
 		let free = if a.Healthy && a.LimitedUntilMs <= nowMs { 1 } else { 0 }
 		out = out.Put(a.Provider, maps.GetOr(out, a.Provider, 0)+free)
+		if a.Healthy && a.LimitedUntilMs > nowMs {
+			let first = maps.GetOr(at, a.Provider, a.LimitedUntilMs)
+			at = at.Put(a.Provider, if a.LimitedUntilMs < first { a.LimitedUntilMs } else { first })
+		}
 	}
-	out
+	(out, at)
 }
 
 // Look is what the loop of plan sees now.
@@ -92,7 +98,8 @@ func Look(r Rig, plan Plan, steps []memory.PlanStep) Seen fails LoopFailed {
 		return failed(f.Reason)
 	}
 	let now = r.Now()
-	Seen{Runs: runs, Head: head, Lease: held, Me: r.Me, NowMs: now, Pool: try PoolCaps(r.Store, now)}
+	let (pool, freeAt) = try PoolCaps(r.Store, now)
+	Seen{Runs: runs, Head: head, Lease: held, Me: r.Me, NowMs: now, Pool: pool, FreeAt: freeAt}
 }
 
 func unitOf(plan Plan, name string) PlanUnit fails LoopFailed {
@@ -127,9 +134,8 @@ func workspaceOf(steps []memory.UnitStep) string {
 	""
 }
 
-func batchOf(r Rig, l OpenLand) land.Batch {
-	land.Batch{Unit: l.Unit, Base: l.Base, Head: l.Head, Dir: r.Lander.Origin() + ".batch/" + l.Unit, Touched: l.Touched}
-}
+// BatchDir is the folder of the batch named name: beside the base, never in it.
+func BatchDir(r Rig, name string) string { r.Lander.Origin() + ".batch/" + name }
 
 // SpillOf is where a land check's output is kept: beside the base, never in it.
 func SpillOf(r Rig, unit string, round int, name string) string {
@@ -147,12 +153,12 @@ func spill(path string, text string) fails LoopFailed needs fs.Writes {
 	}
 }
 
-func openOr(steps []memory.PlanStep) OpenLand {
-	match openLand(steps) {
-	case option.Some[OpenLand] as l:
-		l.Value
+func openOr(steps []memory.PlanStep) OpenBatch {
+	match Batched(steps) {
+	case option.Some[OpenBatch] as b:
+		b.Value
 	case option.None:
-		OpenLand{At: 0, Unit: "", Round: 0, Lander: "", Base: "", Head: "", Touched: []string{}}
+		OpenBatch{Lander: "", Base: "", Name: "", Tips: []Tip{}}
 	}
 }
 
@@ -160,7 +166,179 @@ func release(r Rig, plan string, index int) fails LoopFailed {
 	let _ = try lease(r, memory.CmdReleaseLandLease{Holder: r.Me}, "\(plan)-release-\(index)")
 }
 
-// Drive runs plan (read from planPath, asked by caller) from the act its ledger records: before each act it asks the owner's hold (a plan's act is a starter), does the act once, and records it on the one event path before the next; it stops after budget acts, as a process stopped between acts would.
+func discard(r Rig, name string) fails LoopFailed {
+	r.Lander.Discard(BatchDir(r, name)) catch {
+	case land.LandFailed as f:
+		return failed(f.Reason)
+	}
+}
+
+// sourceOf is the change of unit's round as the lander takes it: its lane's commits, or its workspace's tree against the head it started from.
+func sourceOf(plan Plan, steps []memory.PlanStep, seen Seen, unit string, round int) land.Source fails LoopFailed needs fs.Files {
+	let ws = workspaceOf(stepsOf(seen.Runs, RunName(plan.Plan, unit, round)))
+	if WorkspaceOf(plan) == "lanework" {
+		return land.FromLane{Dir: ws}
+	}
+	let tree = land.ReadTree(ws) catch {
+	case land.LandFailed as f:
+		return failed(f.Reason)
+	}
+	land.FromTree{From: StartBase(steps, unit), Tree: tree}
+}
+
+func runCheck(r Rig, plan Plan, name string, argv []string, dir string, unit string, round int) (int, string) fails LoopFailed needs exec.Runner | fs.Writes {
+	let out = r.Hands.Check(unitrun.CheckBrief{Name: name, Argv: argv}, dir)
+	let path = if out.Exit == 0 { "" } else { SpillOf(r, unit, round, name) }
+	if out.Exit != 0 {
+		try spill(path, out.Output)
+	}
+	(out.Exit, path)
+}
+
+func leaseUntil(seen Seen) int64 {
+	match seen.Lease {
+	case option.Some[memory.LandLease] as l:
+		l.Value.UntilMs
+	case option.None:
+		int64(0)
+	}
+}
+
+// Did is what one act of the loop left: go on, or a state the drive ends in.
+type Did = WentOn{} | Left{State LoopState}
+
+// DoAct does act once (read from steps and seen) and records it on the one event path; DoAdvance runs one act of the unit's round.
+func DoAct(r Rig, plan Plan, planPath string, caller string, steps []memory.PlanStep, seen Seen, act Act) Did fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let at = steps.Len()
+	match act {
+	case DoAsk:
+		try record(r, plan.Plan, at, memory.PlanAsked{Path: planPath, Caller: caller})
+	case DoStart as s:
+		try record(r, plan.Plan, at, memory.UnitStarted{Unit: s.Unit, Round: s.Round, Run: RunName(plan.Plan, s.Unit, s.Round), Base: seen.Head})
+	case DoAdvance as s:
+		match try advance(r, plan, planPath, steps, seen, s.Unit, s.Round) {
+		case unitrun.RunHeld as h:
+			return Left{State: LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}}
+		case unitrun.RunEnded, unitrun.RunStopped:
+		}
+	case DoEnd as s:
+		try record(r, plan.Plan, at, memory.UnitEnded{Unit: s.Unit, Round: s.Round, Outcome: s.Outcome})
+	case DoEndAtBound as s:
+		let run = RunName(plan.Plan, s.Unit, s.Round)
+		let rs = stepsOf(seen.Runs, run)
+		let spent = unitrun.SpentOf(rs)
+		unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
+		case unitrun.UnitFailed as f:
+			return failed(f.Reason)
+		}
+	case DoBound as s:
+		try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output})
+	case DoTakeLease:
+		if !(try lease(r, memory.CmdTakeLandLease{Holder: r.Me, TtlMs: LeaseOf(plan)}, "\(plan.Plan)-lease-\(at)-\(r.Me)-\(seen.NowMs)")) {
+			return Left{State: LoopWaiting{Why: "the land lease is another lander's", UntilMs: leaseUntil(seen)}}
+		}
+	case DoMerge as s:
+		let u = try unitOf(plan, s.Unit)
+		let b = openOr(steps)
+		let name = if b.Tips.Len() == 0 { s.Unit } else { b.Name }
+		let onto = if b.Tips.Len() == 0 { seen.Head } else { HeadOf(b) }
+		let change = try sourceOf(plan, steps, seen, s.Unit, s.Round)
+		let merged = r.Lander.Integrate(BatchDir(r, name), onto, s.Unit, change, u.Writes) catch {
+		case land.Refused as e:
+			try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: e.Why})
+			if b.Tips.Len() == 0 {
+				try release(r, plan.Plan, at)
+			}
+			return WentOn
+		case land.LandFailed as f:
+			return failed(f.Reason)
+		}
+		try record(r, plan.Plan, at, memory.LandMerged{Unit: s.Unit, Round: s.Round, Lander: r.Me, Base: merged.Base, Head: merged.Head, Touched: merged.Touched})
+	case DoLandCheck as s:
+		let b = openOr(steps)
+		let t = b.Tips[b.Tips.Len()-1]
+		let c = Affected(plan, t.Touched)[s.Index]
+		let (exit, path) = try runCheck(r, plan, c.Name, c.Argv, BatchDir(r, b.Name), s.Unit, s.Round)
+		try record(r, plan.Plan, at, memory.LandChecked{Unit: s.Unit, Round: s.Round, Name: c.Name, Exit: exit, SpillPath: path})
+	case DoBatchCheck as s:
+		let b = openOr(steps)
+		let t = b.Tips[b.Tips.Len()-1]
+		let tier = RunTiers(plan)[s.Index]
+		let (exit, path) = try runCheck(r, plan, tier.Name, tier.Argv, BatchDir(r, b.Name), t.Unit, t.Round)
+		try record(r, plan.Plan, at, memory.BatchChecked{Head: HeadOf(b), Name: tier.Name, Exit: exit, SpillPath: path})
+	case DoBaseCheck as s:
+		let b = openOr(steps)
+		let out = r.Hands.Check(unitrun.CheckBrief{Name: s.Name, Argv: CheckNamed(plan, s.Name)}, r.Lander.Origin())
+		try record(r, plan.Plan, at, memory.BaseChecked{Head: b.Base, Name: s.Name, Exit: out.Exit})
+	case DoRefuse as s:
+		let b = openOr(steps)
+		if b.Tips.Len() <= 1 {
+			try discard(r, b.Name)
+		}
+		try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: s.Why})
+		if b.Tips.Len() <= 1 {
+			try release(r, plan.Plan, at)
+		}
+	case DoBatchRed as s:
+		let b = openOr(steps)
+		try discard(r, b.Name)
+		try record(r, plan.Plan, at, memory.BatchRed{Head: HeadOf(b), Name: s.Name, Units: s.Units})
+		try release(r, plan.Plan, at)
+	case DoOwe as s:
+		try record(r, plan.Plan, at, memory.TierOwed{Head: HeadOf(openOr(steps)), Name: s.Name})
+	case DoForward as s:
+		let b = openOr(steps)
+		r.Lander.Forward(land.Batch{Base: b.Base, Head: HeadOf(b), Dir: BatchDir(r, b.Name), Touched: []string{}}) catch {
+		case land.NotForward:
+			return WentOn
+		case land.LandFailed as f:
+			return failed(f.Reason)
+		}
+		try record(r, plan.Plan, at, memory.LandForwarded{Units: s.Units, Head: HeadOf(b)})
+		try discard(r, b.Name)
+		try release(r, plan.Plan, at)
+	case DoRecordForward as s:
+		let b = openOr(steps)
+		try record(r, plan.Plan, at, memory.LandForwarded{Units: s.Units, Head: HeadOf(b)})
+		try discard(r, b.Name)
+		try release(r, plan.Plan, at)
+	case DoDiscard:
+		let b = openOr(steps)
+		try discard(r, b.Name)
+		try record(r, plan.Plan, at, memory.LandDiscarded{Unit: b.Name, Round: b.Tips[0].Round, Lander: b.Lander})
+	case DoStuck as s:
+		try record(r, plan.Plan, at, memory.UnitStuck{Unit: s.Unit, Rounds: s.Rounds})
+	case DoWait as s:
+		return Left{State: LoopWaiting{Why: s.Why, UntilMs: s.UntilMs}}
+	case DoPlanEnd as s:
+		try record(r, plan.Plan, at, memory.PlanEnded{Landed: s.Landed, Stuck: s.Stuck, Waiting: s.Waiting})
+	case Finished:
+	}
+	WentOn
+}
+
+// advance runs one act of unit's round of plan, under the round's spend bound and with the findings of its last round.
+func advance(r Rig, plan Plan, planPath string, steps []memory.PlanStep, seen Seen, unit string, round int) unitrun.RunState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+	let u = try unitOf(plan, unit)
+	let run = RunName(plan.Plan, unit, round)
+	let findings = if round > 1 { Findings(steps, unit, round-1) } else { "" }
+	let b = BriefOf(plan, u, round, findings, SpendOf(plan, u, PlanSpent(plan, steps, seen.Runs), unitrun.SpentOf(stepsOf(seen.Runs, run))))
+	unitrun.DriveBrief(r.Store, r.Spaces, r.Hands, b, run, planPath, r.Now(), 1) catch {
+	case unitrun.UnitFailed as f:
+		return failed("\(unit) round \(round): \(f.Reason)")
+	}
+}
+
+func endOf(steps []memory.PlanStep) LoopState fails LoopFailed {
+	match steps[steps.Len()-1] {
+	case memory.PlanEnded as e:
+		PlanDone{End: e}
+	case _:
+		failed("the plan ended without its end")
+	}
+}
+
+// Drive runs plan (read from planPath, asked by caller) from the act its ledger records, one act at a time (the reference the parallel loop is held to): before each act it asks the owner's hold (a plan's act is a starter), does the act once, and records it on the one event path before the next; it stops after budget acts, as a process stopped between acts would.
 func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopState fails LoopFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
 	let mut done = 0
 	for {
@@ -172,12 +350,7 @@ func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopSta
 		let act = NextAct(plan, steps, seen)
 		match act {
 		case Finished:
-			match steps[steps.Len()-1] {
-			case memory.PlanEnded as e:
-				return PlanDone{End: e}
-			case _:
-				return failed("the plan ended without its end")
-			}
+			return try endOf(steps)
 		case _:
 		}
 		hold.MayStart(r.Store, hold.StartUnitStep) catch {
@@ -190,126 +363,10 @@ func Drive(r Rig, plan Plan, planPath string, caller string, budget int) LoopSta
 			return LoopStopped{Next: ActName(act)}
 		}
 		done = done + 1
-		let at = steps.Len()
-		match act {
-		case DoAsk:
-			try record(r, plan.Plan, at, memory.PlanAsked{Path: planPath, Caller: caller})
-		case DoStart as s:
-			try record(r, plan.Plan, at, memory.UnitStarted{Unit: s.Unit, Round: s.Round, Run: RunName(plan.Plan, s.Unit, s.Round), Base: seen.Head})
-		case DoAdvance as s:
-			let u = try unitOf(plan, s.Unit)
-			let run = RunName(plan.Plan, s.Unit, s.Round)
-			let findings = if s.Round > 1 { Findings(steps, s.Unit, s.Round-1) } else { "" }
-			let b = BriefOf(plan, u, s.Round, findings, SpendOf(plan, u, PlanSpent(plan, steps, seen.Runs), unitrun.SpentOf(stepsOf(seen.Runs, run))))
-			let state = unitrun.DriveBrief(r.Store, r.Spaces, r.Hands, b, run, planPath, r.Now(), 1) catch {
-			case unitrun.UnitFailed as f:
-				return failed("\(s.Unit) round \(s.Round): \(f.Reason)")
-			}
-			match state {
-			case unitrun.RunHeld as h:
-				return LoopHeld{Hold: h.Hold, Next: "\(s.Unit) round \(s.Round): \(h.Next)"}
-			case unitrun.RunEnded, unitrun.RunStopped:
-			}
-		case DoEnd as s:
-			try record(r, plan.Plan, at, memory.UnitEnded{Unit: s.Unit, Round: s.Round, Outcome: s.Outcome})
-		case DoEndAtBound as s:
-			let run = RunName(plan.Plan, s.Unit, s.Round)
-			let rs = stepsOf(seen.Runs, run)
-			let spent = unitrun.SpentOf(rs)
-			unitrun.RecordStep(r.Store, run, rs.Len(), memory.UnitHandedBack{Outcome: memory.SpendBoundReached{Head: unitrun.LastHead(rs), Input: spent.Input, Output: spent.Output}}, r.Now()) catch {
-			case unitrun.UnitFailed as f:
-				return failed(f.Reason)
-			}
-		case DoBound as s:
-			try record(r, plan.Plan, at, memory.PlanBoundReached{Input: s.Input, Output: s.Output})
-		case DoTakeLease:
-			if !(try lease(r, memory.CmdTakeLandLease{Holder: r.Me, TtlMs: LeaseOf(plan)}, "\(plan.Plan)-lease-\(at)-\(r.Me)-\(seen.NowMs)")) {
-				return LoopWaiting{Why: "the land lease is another lander's"}
-			}
-		case DoMerge as s:
-			let u = try unitOf(plan, s.Unit)
-			let tree = land.ReadTree(workspaceOf(stepsOf(seen.Runs, RunName(plan.Plan, s.Unit, s.Round)))) catch {
-			case land.LandFailed as f:
-				return failed(f.Reason)
-			}
-			let merged = r.Lander.Merge(s.Unit, StartBase(steps, s.Unit), tree, u.Writes) catch {
-			case land.Refused as e:
-				try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: e.Why})
-				try release(r, plan.Plan, at)
-				continue
-			case land.LandFailed as f:
-				return failed(f.Reason)
-			}
-			try record(r, plan.Plan, at, memory.LandMerged{Unit: s.Unit, Round: s.Round, Lander: r.Me, Base: merged.Base, Head: merged.Head, Touched: merged.Touched})
-		case DoLandCheck as s:
-			let l = openOr(steps)
-			let c = Affected(plan, l.Touched)[s.Index]
-			let out = r.Hands.Check(unitrun.CheckBrief{Name: c.Name, Argv: c.Argv}, batchOf(r, l).Dir)
-			let path = if out.Exit == 0 { "" } else { SpillOf(r, s.Unit, s.Round, c.Name) }
-			if out.Exit != 0 {
-				try spill(path, out.Output)
-			}
-			try record(r, plan.Plan, at, memory.LandChecked{Unit: s.Unit, Round: s.Round, Name: c.Name, Exit: out.Exit, SpillPath: path})
-		case DoBaseCheck as s:
-			let l = openOr(steps)
-			let c = Affected(plan, l.Touched)[s.Index]
-			let out = r.Hands.Check(unitrun.CheckBrief{Name: c.Name, Argv: c.Argv}, r.Lander.Origin())
-			try record(r, plan.Plan, at, memory.BaseChecked{Head: l.Base, Name: c.Name, Exit: out.Exit})
-		case DoRefuse as s:
-			match openLand(steps) {
-			case option.Some[OpenLand] as l:
-				r.Lander.Discard(batchOf(r, l.Value)) catch {
-				case land.LandFailed as f:
-					return failed(f.Reason)
-				}
-			case option.None:
-			}
-			try record(r, plan.Plan, at, memory.LandRefused{Unit: s.Unit, Round: s.Round, Why: s.Why})
-			try release(r, plan.Plan, at)
-		case DoForward as s:
-			match openLand(steps) {
-			case option.Some[OpenLand] as l:
-				let b = batchOf(r, l.Value)
-				r.Lander.Forward(b) catch {
-				case land.NotForward:
-					continue
-				case land.LandFailed as f:
-					return failed(f.Reason)
-				}
-				try record(r, plan.Plan, at, memory.LandForwarded{Unit: s.Unit, Round: s.Round, Head: l.Value.Head})
-				r.Lander.Discard(b) catch {
-				case land.LandFailed as f:
-					return failed(f.Reason)
-				}
-				try release(r, plan.Plan, at)
-			case option.None:
-			}
-		case DoRecordForward as s:
-			match openLand(steps) {
-			case option.Some[OpenLand] as l:
-				try record(r, plan.Plan, at, memory.LandForwarded{Unit: s.Unit, Round: s.Round, Head: l.Value.Head})
-				r.Lander.Discard(batchOf(r, l.Value)) catch {
-				case land.LandFailed as f:
-					return failed(f.Reason)
-				}
-				try release(r, plan.Plan, at)
-			case option.None:
-			}
-		case DoDiscard as s:
-			match openLand(steps) {
-			case option.Some[OpenLand] as l:
-				r.Lander.Discard(batchOf(r, l.Value)) catch {
-				case land.LandFailed as f:
-					return failed(f.Reason)
-				}
-				try record(r, plan.Plan, at, memory.LandDiscarded{Unit: s.Unit, Round: s.Round, Lander: l.Value.Lander})
-			case option.None:
-			}
-		case DoStuck as s:
-			try record(r, plan.Plan, at, memory.UnitStuck{Unit: s.Unit, Rounds: s.Rounds})
-		case DoPlanEnd as s:
-			try record(r, plan.Plan, at, memory.PlanEnded{Landed: s.Landed, Stuck: s.Stuck, Waiting: s.Waiting})
-		case Finished:
+		match try DoAct(r, plan, planPath, caller, steps, seen, act) {
+		case Left as l:
+			return l.State
+		case WentOn:
 		}
 	}
 }
@@ -330,56 +387,80 @@ func Ask(r Rig, plan Plan, planPath string, caller string) LoopState fails LoopF
 	try Drive(r, plan, planPath, caller, 0)
 }
 
-// lawPlan is a plan of four units on fake hands: a, then b which requires it, c on its own, and d whose check always fails, two at once, two rounds each, under bound input tokens (0: none).
+// lawPlan is a plan of four units on fake hands: a, then b which requires it, c on its own, and d whose check always fails, two at once, two rounds each, under bound input tokens (0: none); every batch head runs its end-to-end tier, and its full tier is owed.
 func lawPlan(name string, bound int) Plan {
 	let impl = unitrun.ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}
 	let unit = func(n string, requires []string, check string) PlanUnit {
 		PlanUnit{Unit: n, Requires: requires, Writes: []string{"src/\(n)"}, Prompt: "write src/\(n)", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: check, Argv: []string{"true"}, Surfaces: []string{"src/\(n)"}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0}}
 	}
-	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
+	Plan{Plan: name, Repo: "/base", Max: 2, Rounds: 2, FamilyCaps: []FamilyCap{}, Spend: unitrun.SpendBound{Input: bound, Output: 0}, LeaseMs: 1000, E2e: []LandCheck{LandCheck{Name: "e2e", Argv: []string{"true"}, Surfaces: []string{}}}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Workspace: json.Absent, Units: []PlanUnit{unit("a", []string{}, "a-ok"), unit("b", []string{"a"}, "b-ok"), unit("c", []string{}, "c-ok"), unit("d", []string{}, "d-fails")}}
 }
 
-// lawWorld is a plan's world that outlives its processes: the ledger, the files (the base, the workspaces), the base's lander, the clock, and counters of the turns and checks the hands did.
+// lawWorld is a plan's world that outlives its processes: the ledger, the files (the base, the workspaces), the base's lander, the clock, counters of the turns and checks the hands did (and of the owed tier run, which must stay 0), each unit's turns in flight and the most of one unit's turns ever in flight at once.
 type lawWorld {
-	store  memory.MemStore,
-	mem    fstest.Memory,
-	lander land.MemoryLander,
-	clock  sync.Ref[int64],
-	turns  sync.Ref[int],
-	checks sync.Ref[int],
-	red    bool,
+	store    memory.MemStore,
+	mem      fstest.Memory,
+	lander   land.MemoryLander,
+	clock    sync.Ref[int64],
+	turns    sync.Ref[int],
+	checks   sync.Ref[int],
+	owedRuns sync.Ref[int],
+	inflight sync.Ref[Map[string, int]],
+	overlap  sync.Ref[int],
+	red      bool,
 }
 
 func newLawWorld(red bool) lawWorld {
 	let mem = fstest.NewMemory()
-	lawWorld{store: memory.NewMemStore(), mem: mem, lander: land.MemoryLanderOn(mem, "/base", Map[string, string]{"README.md": "base\n"}), clock: sync.NewRef(int64(1000)), turns: sync.NewRef(0), checks: sync.NewRef(0), red: red}
+	lawWorld{store: memory.NewMemStore(), mem: mem, lander: land.MemoryLanderOn(mem, "/base", Map[string, string]{"README.md": "base\n"}), clock: sync.NewRef(int64(1000)), turns: sync.NewRef(0), checks: sync.NewRef(0), owedRuns: sync.NewRef(0), inflight: sync.NewRef(Map[string, int]{}), overlap: sync.NewRef(0), red: red}
 }
 
-// lawHands write each unit's file in its workspace (one turn, 100 input and 10 output tokens) and pass every check but d's (and the end-to-end check, on the batch and on the base, when the world's base is red).
+// lawTurn writes unit's file in its workspace (one turn, 100 input and 10 output tokens), counting the unit's turns in flight; wait runs in the middle of the turn.
+func lawTurn(w lawWorld, a unitrun.TurnAsk, wait func()) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes {
+	w.turns.Update(func(n int) int { n + 1 })
+	let now = sync.Modify(w.inflight, func(m Map[string, int]) (int, Map[string, int]) {
+		let n = maps.GetOr(m, a.Unit, 0) + 1
+		(n, m.Put(a.Unit, n))
+	})
+	w.overlap.Update(func(n int) int { if now > n { now } else { n } })
+	wait()
+	w.inflight.Update(func(m Map[string, int]) Map[string, int] { m.Put(a.Unit, maps.GetOr(m, a.Unit, 1)-1) })
+	fs.Writes.MkdirAll(a.Workspace + "/src/" + a.Unit) catch {
+	case fs.Denied, fs.Failed:
+		return unitrun.UnitFailed{Reason: "mkdir"}
+	}
+	fs.Writes.WriteFile(a.Workspace+"/src/"+a.Unit+"/f.txt", "\(a.Unit) round \(a.Round)\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return unitrun.UnitFailed{Reason: "write"}
+	}
+	unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false}
+}
+
+func lawCheck(w lawWorld, c unitrun.CheckBrief, dir string) unitrun.CheckExit {
+	w.checks.Update(func(n int) int { n + 1 })
+	if c.Name == "full" {
+		w.owedRuns.Update(func(n int) int { n + 1 })
+	}
+	if c.Name == "d-fails" || (w.red && c.Name == "e2e") { unitrun.CheckExit{Exit: 1, Output: "\(c.Name) fails in \(dir)"} } else { unitrun.CheckExit{Exit: 0, Output: ""} }
+}
+
+// lawHands do lawTurn and pass every check but d's (and the end-to-end tier, on the batch and on the base, when the world's base is red).
 func lawHands(w lawWorld) unitrun.Hands {
 	unitrun.Hands{
 		Turn: func(a unitrun.TurnAsk) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
-			w.turns.Update(func(n int) int { n + 1 })
-			fs.Writes.MkdirAll(a.Workspace + "/src/" + a.Unit) catch {
-			case fs.Denied, fs.Failed:
-				return unitrun.UnitFailed{Reason: "mkdir"}
-			}
-			fs.Writes.WriteFile(a.Workspace+"/src/"+a.Unit+"/f.txt", "\(a.Unit) round \(a.Round)\n") catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				return unitrun.UnitFailed{Reason: "write"}
-			}
-			unitrun.TurnDone{Text: "done", Input: 100, Output: 10, Bounded: false}
+			try lawTurn(w, a, func() {})
 		},
-		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner {
-			w.checks.Update(func(n int) int { n + 1 })
-			if c.Name == "d-fails" || (w.red && c.Name == "e2e") { unitrun.CheckExit{Exit: 1, Output: "\(c.Name) fails in \(dir)"} } else { unitrun.CheckExit{Exit: 0, Output: ""} }
-		},
+		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner { lawCheck(w, c, dir) },
 	}
 }
 
-// lawDrive drives plan in w as a process named me would, for budget acts.
-func lawDrive(w lawWorld, plan Plan, me string, budget int) LoopState fails LoopFailed {
-	let rig = Rig{Store: w.store, Lander: w.lander, Spaces: unitrun.MemoryWorkspacesOn(w.mem, "/base", "/work/"+plan.Plan), Hands: lawHands(w), Me: me, Now: func() int64 { w.clock.Get() }}
+func lawRig(w lawWorld, plan Plan, me string, hands unitrun.Hands) Rig {
+	Rig{Store: w.store, Lander: w.lander, Spaces: unitrun.MemoryWorkspacesOn(w.mem, "/base", "/work/"+plan.Plan), Hands: hands, Me: me, Now: func() int64 { w.clock.Get() }}
+}
+
+// lawDriveWith drives plan in w as a process named me would, with hands, for budget acts: one act at a time (Drive), or with a worker per running round (Parallel).
+func lawDriveWith(w lawWorld, plan Plan, me string, budget int, parallel bool, hands unitrun.Hands) LoopState fails LoopFailed {
+	let rig = lawRig(w, plan, me, hands)
 	with context {
 		fs.Files:         w.mem,
 		fs.Writes:        w.mem,
@@ -387,9 +468,15 @@ func lawDrive(w lawWorld, plan Plan, me string, budget int) LoopState fails Loop
 		tools.Approver:   tools.AlwaysApprove,
 		tools.KernelPort: tools.ScriptedKernelPort{Engine: kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})},
 	} {
-		try Drive(rig, plan, "/plan/\(plan.Plan).json", "owner", budget)
+		if parallel {
+			try Parallel(rig, plan, "/plan/\(plan.Plan).json", "owner", StopAfterActs(budget))
+		} else {
+			try Drive(rig, plan, "/plan/\(plan.Plan).json", "owner", budget)
+		}
 	}
 }
+
+func lawDrive(w lawWorld, plan Plan, me string, budget int) LoopState fails LoopFailed { try lawDriveWith(w, plan, me, budget, false, lawHands(w)) }
 
 func lawLines(w lawWorld, plan string) []string fails LoopFailed {
 	let steps = w.store.GetPlanSteps(plan) catch {
@@ -403,14 +490,13 @@ func lawLines(w lawWorld, plan string) []string fails LoopFailed {
 	out
 }
 
-// lawRun drives the plan in a fresh world through processes that each stop after their budget of acts (a restart, a cutover); each is the plan's loop, the one lander of the plan, so it goes on with a land the last left half done. It gives the world, the event list and the end.
-func lawRun(budgets []int, bound int, red bool) (lawWorld, []string, LoopState) fails LoopFailed {
+// lawRun drives the plan in a fresh world through processes that each stop after their budget of acts (a restart, a cutover), one act at a time or in parallel; each is the plan's loop, the one lander of the plan, so it goes on with a batch the last left half done. It gives the world, the event list and the end.
+func lawRun(budgets []int, bound int, red bool, parallel bool) (lawWorld, []string, LoopState) fails LoopFailed {
 	let w = newLawWorld(red)
 	let plan = lawPlan("p", bound)
 	let mut state LoopState = LoopStopped{Next: ""}
-	for i, b in budgets {
-		let _ = i
-		state = try lawDrive(w, plan, "p", b)
+	for _, b in budgets {
+		state = try lawDriveWith(w, plan, "p", b, parallel, lawHands(w))
 	}
 	(w, try lawLines(w, "p"), state)
 }
@@ -428,7 +514,7 @@ law AnAskOfAPlanRunsNothing(seed int) {
 		return false
 	}
 	let (t, c, f) = (w.turns.Get(), w.checks.Get(), land.Forwards(w.lander))
-	let rig = Rig{Store: w.store, Lander: w.lander, Spaces: unitrun.MemoryWorkspacesOn(w.mem, "/base", "/work/p"), Hands: lawHands(w), Me: "p", Now: func() int64 { w.clock.Get() }}
+	let rig = lawRig(w, plan, "p", lawHands(w))
 	let _ = with context {
 		fs.Files:         w.mem,
 		fs.Writes:        w.mem,
@@ -448,27 +534,45 @@ law AnAskOfAPlanRunsNothing(seed int) {
 	w.turns.Get() == t && w.checks.Get() == c && land.Forwards(w.lander) == f && after.Len() == before.Len()+(if before.Len() == 0 { unitrun.AskBound() } else { 0 })
 }
 
-// ALoopResumesAsTheUninterruptedOne: a plan's loop stopped after any seeded acts and resumed by fresh processes (a restart, a cutover) ends as the uninterrupted one, step for step: no unit starts twice, no turn or check runs again, and the base moves once per landed unit; a and c land, b lands after a, d is stuck after its two rounds; on a red base nothing lands, and the red base is the plan's own unit.
-law ALoopResumesAsTheUninterruptedOne(seed int) {
-	let x = posMod(seed, 1000000)
-	let red = x%5 == 0
-	let (whole, lines, state) = lawRun([]int{100000}, 0, red) catch {
-	case LoopFailed:
-		return false
-	}
-	let (resumed, again, end) = lawRun([]int{x % 13, (x / 13) % 17, (x / 221) % 11, 100000}, 0, red) catch {
-	case LoopFailed:
-		return false
-	}
-	let expected = if red { memory.PlanEnded{Landed: []string{}, Stuck: []string{"d", "base-red-e2e"}, Waiting: []string{"a", "b", "c"}} } else { memory.PlanEnded{Landed: []string{"a", "c", "b"}, Stuck: []string{"d"}, Waiting: []string{}} }
-	let landedOk = match state {
+// expectedEnd is how lawPlan ends: a, c and b land and d is stuck after its two rounds; on a red base nothing lands, and the red base is the plan's own unit.
+func expectedEnd(red bool) memory.PlanEnded {
+	if red { memory.PlanEnded{Landed: []string{}, Stuck: []string{"d", "base-red-e2e"}, Waiting: []string{"a", "b", "c"}} } else { memory.PlanEnded{Landed: []string{"a", "c", "b"}, Stuck: []string{"d"}, Waiting: []string{}} }
+}
+
+func endsAs(state LoopState, expected memory.PlanEnded) bool {
+	match state {
 	case PlanDone as d:
 		landedSet(d.End) == landedSet(expected) && d.End.Stuck == expected.Stuck && d.End.Waiting == expected.Waiting
 	case LoopHeld, LoopWaiting, LoopStopped:
 		false
 	}
-	let order = if red { firstWith(lines, "b round 1 started") < 0 } else { firstWith(lines, "b round 1 started") > firstWith(lines, "a landed") }
-	landedOk && order && countWith(lines, " merged onto ") == (if red { 1 } else { 3 }) && countWith(lines, "d round 2 started") == 1 && countWith(lines, "d round 3 started") == 0 && lines == again && state == end && whole.turns.Get() == resumed.turns.Get() && whole.checks.Get() == resumed.checks.Get() && land.Forwards(whole.lander) == land.Forwards(resumed.lander) && land.Forwards(whole.lander) == expected.Landed.Len()
+}
+
+// firstLanding is the index of the first line that lands unit, -1 for none.
+func firstLanding(lines []string, unit string) int {
+	for i, l in lines {
+		let cut = strings.Index(l, " landed: the base is at ")
+		if cut > 0 && slices.Contains(strings.Split(l.Slice(0, cut), ", "), unit) {
+			return i
+		}
+	}
+	-1
+}
+
+// ALoopResumesAsTheUninterruptedOne: a plan's loop stopped after any seeded acts and resumed by fresh processes (a restart, a cutover) ends as the uninterrupted one, step for step: no unit starts twice, no turn or check runs again, and the base moves once per landed batch; a, c and b land (b after a), d is stuck after its two rounds, and the owed tier is recorded at each landed head and never run; on a red base nothing lands, and the red base is the plan's own unit.
+law ALoopResumesAsTheUninterruptedOne(seed int) {
+	let x = posMod(seed, 1000000)
+	let red = x%5 == 0
+	let (whole, lines, state) = lawRun([]int{100000}, 0, red, false) catch {
+	case LoopFailed:
+		return false
+	}
+	let (resumed, again, end) = lawRun([]int{x % 13, (x / 13) % 17, (x / 221) % 11, 100000}, 0, red, false) catch {
+	case LoopFailed:
+		return false
+	}
+	let order = if red { firstWith(lines, "b round 1 started") < 0 } else { firstWith(lines, "b round 1 started") > firstLanding(lines, "a") && firstLanding(lines, "c") > 0 }
+	endsAs(state, expectedEnd(red)) && order && whole.owedRuns.Get() == 0 && countWith(lines, "tier full owed") == land.Forwards(whole.lander) && countWith(lines, " merged onto ") == (if red { 1 } else { 3 }) && countWith(lines, "d round 2 started") == 1 && countWith(lines, "d round 3 started") == 0 && lines == again && state == end && whole.turns.Get() == resumed.turns.Get() && whole.checks.Get() == resumed.checks.Get() && land.Forwards(whole.lander) == land.Forwards(resumed.lander) && land.Forwards(whole.lander) == expectedEnd(red).Landed.Len()
 }
 
 func firstWith(lines []string, part string) int {
@@ -516,7 +620,7 @@ func lawAccount(w lawWorld, id string, limitedUntil int64) bool {
 	true
 }
 
-// AtMostTheCapsRunAtOnce: a plan's loop runs at most its Max units at once, at most its declared cap of a family, and no more than the pool's healthy and unlimited accounts of the family when the pool has accounts of it (a limited account does not count); with three units ready at once, it runs exactly that many at once.
+// AtMostTheCapsRunAtOnce: a plan's loop runs at most its Max units at once, at most its declared cap of a family, and no more than the pool's healthy and unlimited accounts of the family when the pool has accounts of it (a limited account does not count); with three units ready at once, it runs exactly that many at once. When every account of the family is limited, the loop waits, naming the time the first is free again (its wake), and goes on once the clock reaches it.
 law AtMostTheCapsRunAtOnce(seed int) {
 	let declared = 1 + posMod(seed, 3)
 	let healthy = posMod(seed/3, 4)
@@ -528,11 +632,27 @@ law AtMostTheCapsRunAtOnce(seed int) {
 		}
 	}
 	for i in 0..limited {
-		if !lawAccount(w, "limited-\(i)", int64(1000000000)) {
+		if !lawAccount(w, "limited-\(i)", int64(1000000000)+int64(i)) {
 			return false
 		}
 	}
 	let plan = Plan{..lawPlan("p", 0), Max: 3, FamilyCaps: []FamilyCap{FamilyCap{Family: "anthropic", Cap: declared}}}
+	let first = lawDrive(w, plan, "p", 100000) catch {
+	case LoopFailed:
+		return false
+	}
+	let waits = healthy == 0 && limited > 0
+	let woke = match first {
+	case LoopWaiting as wt:
+		waits && wt.UntilMs == int64(1000000000)
+	case PlanDone:
+		!waits
+	case LoopHeld, LoopStopped:
+		false
+	}
+	if waits {
+		w.clock.Set(int64(1000000000))
+	}
 	let state = lawDrive(w, plan, "p", 100000) catch {
 	case LoopFailed:
 		return false
@@ -541,7 +661,7 @@ law AtMostTheCapsRunAtOnce(seed int) {
 	case memory.StoreFailed:
 		return false
 	}
-	let pool = if healthy+limited > 0 { healthy } else { 3 }
+	let pool = if healthy+limited == 0 { 3 } else if healthy > 0 { healthy } else { 1 }
 	let cap = if declared < pool { declared } else { pool }
 	let done = match state {
 	case PlanDone:
@@ -549,17 +669,17 @@ law AtMostTheCapsRunAtOnce(seed int) {
 	case LoopHeld, LoopWaiting, LoopStopped:
 		false
 	}
-	done && mostAtOnce(steps) == cap
+	woke && done && mostAtOnce(steps) == cap
 }
 
 func landedSet(e memory.PlanEnded) []string { slices.Sort(e.Landed) }
 
 func posMod(n int, m int) int { ((n % m) + m) % m }
 
-// APlanBoundEndsCleanly: once the plan's units spent its bound, the plan records it, its running units end at the bound, no unit starts after it, and the plan ends with what landed; under a bound it never reaches, it runs as unbounded.
-law APlanBoundEndsCleanly(seed int) {
+// boundEndsCleanly: once the plan's units spent its bound, the plan records it, its running units end at the bound (a turn in flight then ends first: no run has a step after its hand-back), no unit starts after it, and the plan ends with what landed; under a bound it never reaches, it runs as unbounded.
+func boundEndsCleanly(seed int, parallel bool) bool {
 	let bound = 100 * (1 + posMod(seed, 9))
-	let (w, _, state) = lawRun([]int{100000}, bound, false) catch {
+	let (w, _, state) = lawRun([]int{100000}, bound, false, parallel) catch {
 	case LoopFailed:
 		return false
 	}
@@ -579,13 +699,24 @@ law APlanBoundEndsCleanly(seed int) {
 		}
 	}
 	let mut runs = Map[string, []memory.UnitStep]{}
+	let mut afterHandBack = false
 	for _, s in steps {
 		match s {
 		case memory.UnitStarted as u:
-			runs = runs.Put(u.Run, w.store.GetUnitSteps(u.Run) catch {
+			let rs = w.store.GetUnitSteps(u.Run) catch {
 			case memory.StoreFailed:
 				[]memory.UnitStep{}
-			})
+			}
+			runs = runs.Put(u.Run, rs)
+			let mut handed = false
+			for _, x in rs {
+				afterHandBack = afterHandBack || handed
+				match x {
+				case memory.UnitHandedBack:
+					handed = true
+				case _:
+				}
+			}
 		case _:
 		}
 	}
@@ -596,10 +727,13 @@ law APlanBoundEndsCleanly(seed int) {
 	case LoopHeld, LoopWaiting, LoopStopped:
 		false
 	}
-	done && !startedAfter && Running(lawPlan("p", bound), steps).Len() == 0 && ((at >= 0) == (spent.Input >= bound))
+	done && !startedAfter && !afterHandBack && Running(lawPlan("p", bound), steps).Len() == 0 && ((at >= 0) == (spent.Input >= bound))
 }
 
-// ALanderThatDiedIsReplacedAfterItsLease: a plan's lander that stops after merging (its lease held, its land half done) holds off another plan's lander until its lease runs out; then the other lands, and the first, resumed, discards its half-done merge, which the base never holds, and lands again on the moved base.
+// APlanBoundEndsCleanly: boundEndsCleanly, one act at a time.
+law APlanBoundEndsCleanly(seed int) { boundEndsCleanly(seed, false) }
+
+// ALanderThatDiedIsReplacedAfterItsLease: a plan's lander that stops after merging (its lease held, its batch half done) holds off another plan's lander until its lease runs out, and the other waits naming that time (its wake); then the other lands, and the first, resumed, discards its half-done batch, which the base never holds, and lands again on the moved base.
 law ALanderThatDiedIsReplacedAfterItsLease(seed int) {
 	let w = newLawWorld(false)
 	let p = Plan{..lawPlan("p", 0), Units: []PlanUnit{lawPlan("p", 0).Units[0]}}
@@ -615,20 +749,30 @@ law ALanderThatDiedIsReplacedAfterItsLease(seed int) {
 		case memory.StoreFailed:
 			return false
 		}
-		match openLand(steps) {
-		case option.Some[OpenLand] as l:
-			merged = l.Value.Head
+		match Batched(steps) {
+		case option.Some[OpenBatch] as b:
+			merged = HeadOf(b.Value)
 			break
 		case option.None:
 		}
+	}
+	let held = w.store.GetLandLease() catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let until = match held {
+	case option.Some[memory.LandLease] as l:
+		l.Value.UntilMs
+	case option.None:
+		int64(-1)
 	}
 	let early = lawDrive(w, q, "q@1", 100000) catch {
 	case LoopFailed:
 		return false
 	}
 	let heldOff = match early {
-	case LoopWaiting:
-		true
+	case LoopWaiting as wt:
+		wt.UntilMs == until && until > w.clock.Get()
 	case PlanDone, LoopHeld, LoopStopped:
 		false
 	}
@@ -660,4 +804,105 @@ law ALanderThatDiedIsReplacedAfterItsLease(seed int) {
 		false
 	}
 	merged != "" && heldOff && ends && discarded && !land.HeldEver(w.lander, merged) && land.Forwards(w.lander) == 2
+}
+
+// ABatchLandsTheGreenAndDropsTheRest: three units ready at once go into one batch: one that conflicts with a tip already in it is dropped (refused, its findings name the conflict), one whose change turns a tier red closes the batch, so each of the rest lands alone and the red one is dropped (its findings name the tier and its spilled output), and the clean one lands; the owed tier is recorded at the landed head and never run.
+law ABatchLandsTheGreenAndDropsTheRest(seed int) {
+	let w = newLawWorld(false)
+	let impl = unitrun.ThreadBrief{Family: "anthropic", Model: "", Script: "i.json"}
+	let unit = func(n string, writes string) PlanUnit {
+		PlanUnit{Unit: n, Requires: []string{}, Writes: []string{writes}, Prompt: "write", Implementor: impl, Verifier: []unitrun.ThreadBrief{}, Checks: []LandCheck{LandCheck{Name: n + "-ok", Argv: []string{"true"}, Surfaces: []string{writes}}}, Spend: unitrun.SpendBound{Input: 0, Output: 0}}
+	}
+	let names = if posMod(seed, 2) == 0 { []string{"clean", "red", "clash"} } else { []string{"red", "clean", "clash"} }
+	let mut units = []PlanUnit{}
+	for _, n in names {
+		units = units.Append(unit(n, if n == "clash" { "src" } else { "src/\(n)" }))
+	}
+	let plan = Plan{..lawPlan("p", 0), Max: 3, Rounds: 1, E2e: []LandCheck{}, Tiers: json.Present[[]Tier]{Value: []Tier{Tier{Name: "gate", Argv: []string{"true"}, Owed: false}, Tier{Name: "full", Argv: []string{"true"}, Owed: true}}}, Units: units}
+	let hands = unitrun.Hands{
+		Turn: func(a unitrun.TurnAsk) unitrun.TurnDone fails unitrun.UnitFailed needs fs.Files | fs.Writes | exec.Runner | tools.Approver | tools.KernelPort {
+			let path = if a.Unit == "clash" { "/src/clean/f.txt" } else { "/src/\(a.Unit)/f.txt" }
+			fs.Writes.MkdirAll(unitrun.DirOf(a.Workspace + path)) catch {
+			case fs.Denied, fs.Failed:
+				return unitrun.UnitFailed{Reason: "mkdir"}
+			}
+			fs.Writes.WriteFile(a.Workspace+path, "\(a.Unit)\n") catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				return unitrun.UnitFailed{Reason: "write"}
+			}
+			unitrun.TurnDone{Text: "done", Input: 1, Output: 1, Bounded: false}
+		},
+		Check: func(c unitrun.CheckBrief, dir string) unitrun.CheckExit needs exec.Runner {
+			if c.Name == "full" {
+				w.owedRuns.Update(func(n int) int { n + 1 })
+			}
+			let red = with context { fs.Files: w.mem } {
+				let _ = fs.Files.ReadFile(dir + "/src/red/f.txt") catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+					return unitrun.CheckExit{Exit: 0, Output: ""}
+				}
+				true
+			}
+			if red && c.Name == "gate" { unitrun.CheckExit{Exit: 1, Output: "the gate fails in \(dir)"} } else { unitrun.CheckExit{Exit: 0, Output: ""} }
+		},
+	}
+	if !lawLease(w, "x", 5000) {
+		return false
+	}
+	let waited = lawDriveWith(w, plan, "p", 100000, true, hands) catch {
+	case LoopFailed:
+		return false
+	}
+	w.clock.Set(int64(6000))
+	let state = lawDriveWith(w, plan, "p", 100000, posMod(seed/2, 2) == 0, hands) catch {
+	case LoopFailed:
+		return false
+	}
+	let steps = w.store.GetPlanSteps("p") catch {
+	case memory.StoreFailed:
+		return false
+	}
+	let lines = lawLines(w, "p") catch {
+	case LoopFailed:
+		return false
+	}
+	let wasWaiting = match waited {
+	case LoopWaiting as wt:
+		wt.UntilMs == int64(6000)
+	case PlanDone, LoopHeld, LoopStopped:
+		false
+	}
+	let landed = wasWaiting && countWith(lines, " closed: tier gate failed") == 1 && match state {
+	case PlanDone as d:
+		d.End.Landed == []string{"clean"} && slices.Sort(d.End.Stuck) == []string{"clash", "red"}
+	case LoopHeld, LoopWaiting, LoopStopped:
+		false
+	}
+	let headNow = w.lander.Head() catch {
+	case land.LandFailed:
+		return false
+	}
+	let tree = w.lander.Tree(headNow) catch {
+	case land.LandFailed:
+		return false
+	}
+	landed && strings.Contains(Findings(steps, "clash", 1), "conflicts") && strings.Contains(Findings(steps, "red", 1), "gate failed") && countWith(lines, "tier full owed") == 1 && w.owedRuns.Get() == 0 && !has(tree, "src/red/f.txt") && tree.Get("src/clean/f.txt") == option.Some[string]{Value: "clean\n"} && land.Forwards(w.lander) == 1
+}
+
+// lawLease has holder take the land lease for ttl milliseconds at the world's time.
+func lawLease(w lawWorld, holder string, ttl int64) bool {
+	let _ = w.store.Execute(memory.Envelope{ID: memory.CommandID("lease-" + holder), Actor: "law", AtMs: w.clock.Get(), LeaseFence: option.None, Command: memory.CmdTakeLandLease{Holder: holder, TtlMs: ttl}}) catch {
+	case _:
+		return false
+	}
+	true
+}
+
+func has(m Map[string, string], k string) bool {
+	match m.Get(k) {
+	case option.Some[string]:
+		true
+	case option.None:
+		false
+	}
 }

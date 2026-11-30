@@ -1357,10 +1357,7 @@ func UnitRun(s Service, input UnitRunInput) UnitRunOutput fails memory.InvalidIn
 		run = w.Run
 		status = UnitRunWorking{Handle: host.JobOf(w.Run)}
 	}
-	let mut lines = []string{}
-	for _, step in try s.store.GetUnitSteps(run) {
-		lines = lines.Append(unitrun.StepLine(step))
-	}
+	let lines = unitrun.StepLines(try s.store.GetUnitSteps(run))
 	host.Ring(s.units)
 	UnitRunOutput{Run: run, Status: status, Steps: lines}
 }

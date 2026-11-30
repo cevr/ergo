@@ -5,8 +5,8 @@ import option
 // LandRefusal is why a land did not forward the base: the unit's change does not merge, it wrote outside the paths its plan gave it, a check of the merged change failed (its output's spill path), or the base itself is red, so nothing lands on it.
 type LandRefusal = LandConflict{Reason string} | LandWroteOutside{Path string} | LandCheckRed{Name string, Exit int, SpillPath string} | LandBaseRed{Head string, Name string, Exit int}
 
-// PlanStep is one step of a plan run, recorded once it is done: the ask, a unit's round started (its run, on which base head), a unit's round handed back with its outcome, a check of the base at a head, a unit's change merged onto the base in a batch workspace (by which lander, onto which base, to which head, touching which paths), a check of that batch, the base fast-forwarded to it, a land refused, a half-done land of a lander whose lease ran out discarded (never forwarded), a unit recorded stuck after its rounds, the plan's spend bound reached, and the plan's end with what landed, what is stuck and what waits.
-type PlanStep = PlanAsked{Path string, Caller string} | UnitStarted{Unit string, Round int, Run string, Base string} | UnitEnded{Unit string, Round int, Outcome UnitOutcome} | BaseChecked{Head string, Name string, Exit int} | LandMerged{Unit string, Round int, Lander string, Base string, Head string, Touched []string} | LandChecked{Unit string, Round int, Name string, Exit int, SpillPath string} | LandForwarded{Unit string, Round int, Head string} | LandRefused{Unit string, Round int, Why LandRefusal} | LandDiscarded{Unit string, Round int, Lander string} | UnitStuck{Unit string, Rounds int} | PlanBoundReached{Input int, Output int} | PlanEnded{Landed []string, Stuck []string, Waiting []string}
+// PlanStep is one step of a plan run, recorded once it is done: the ask, a unit's round started (its run, on which base head), a unit's round handed back with its outcome, a check of the base at a head, a unit's change integrated into the open batch (by which lander, onto which batch head, to which head, touching which paths), a unit's own check of the batch, a tier of the batch head, a tier owed at the batch head (run elsewhere, never blocking the land), a batch whose tier failed with several units in it (closed, so a smaller batch finds the unit to drop), the base fast-forwarded to the batch (its units), a unit's land refused (dropped from the batch), a half-done batch of a lander whose lease ran out discarded (never forwarded), a unit recorded stuck after its rounds, the plan's spend bound reached, and the plan's end with what landed, what is stuck and what waits.
+type PlanStep = PlanAsked{Path string, Caller string} | UnitStarted{Unit string, Round int, Run string, Base string} | UnitEnded{Unit string, Round int, Outcome UnitOutcome} | BaseChecked{Head string, Name string, Exit int} | LandMerged{Unit string, Round int, Lander string, Base string, Head string, Touched []string} | LandChecked{Unit string, Round int, Name string, Exit int, SpillPath string} | BatchChecked{Head string, Name string, Exit int, SpillPath string} | TierOwed{Head string, Name string} | BatchRed{Head string, Name string, Units []string} | LandForwarded{Units []string, Head string} | LandRefused{Unit string, Round int, Why LandRefusal} | LandDiscarded{Unit string, Round int, Lander string} | UnitStuck{Unit string, Rounds int} | PlanBoundReached{Input int, Output int} | PlanEnded{Landed []string, Stuck []string, Waiting []string}
 
 // CmdRecordPlanStep records Step as step Index of Plan, done by Lander: Index is the number of steps Plan has, so a step is recorded once; an ended plan takes no more; a new plan is refused while the owner holds atlas down; and a land's merge, check and forward are refused unless Lander holds the land lease.
 type CmdRecordPlanStep {
@@ -61,16 +61,16 @@ func planEnded(steps []PlanStep) bool {
 		match s {
 		case PlanEnded:
 			return true
-		case PlanAsked, UnitStarted, UnitEnded, BaseChecked, LandMerged, LandChecked, LandForwarded, LandRefused, LandDiscarded, UnitStuck, PlanBoundReached:
+		case PlanAsked, UnitStarted, UnitEnded, BaseChecked, LandMerged, LandChecked, BatchChecked, TierOwed, BatchRed, LandForwarded, LandRefused, LandDiscarded, UnitStuck, PlanBoundReached:
 		}
 	}
 	false
 }
 
-// IsLandStep reports whether step is a land's merge, check or forward, which only the land lease's holder records.
+// IsLandStep reports whether step is a batch's integration, check, owed tier, close or forward, which only the land lease's holder records.
 func IsLandStep(step PlanStep) bool {
 	match step {
-	case LandMerged, LandChecked, LandForwarded, LandDiscarded:
+	case LandMerged, LandChecked, BatchChecked, TierOwed, BatchRed, LandForwarded, LandDiscarded:
 		true
 	case PlanAsked, UnitStarted, UnitEnded, BaseChecked, LandRefused, UnitStuck, PlanBoundReached, PlanEnded:
 		false
@@ -107,7 +107,7 @@ func decidePlanCmd(s State, env Envelope) []Event fails Refusal {
 				return InvalidTransition{From: "held down by \(h.Value.Who): \(h.Value.Why)", Action: "start plan"}
 			case option.None:
 			}
-		case UnitStarted, UnitEnded, BaseChecked, LandMerged, LandChecked, LandForwarded, LandRefused, LandDiscarded, UnitStuck, PlanBoundReached, PlanEnded:
+		case UnitStarted, UnitEnded, BaseChecked, LandMerged, LandChecked, BatchChecked, TierOwed, BatchRed, LandForwarded, LandRefused, LandDiscarded, UnitStuck, PlanBoundReached, PlanEnded:
 		}
 		if IsLandStep(c.Step) && !HoldsLandLease(s.LandLease, c.Lander, env.AtMs) {
 			return InvalidTransition{From: "the land lease is not \(c.Lander)'s", Action: "record a land step of \(c.Plan)"}
