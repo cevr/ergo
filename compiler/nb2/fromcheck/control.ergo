@@ -1,0 +1,388 @@
+import compiler/check/bind
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// lowerBody lowers a function's body: its statements, and its tail as the
+// result unless the result is unit.
+func lowerBody(pb mut Pb, fb mut Fb, body dense.ID[syntax.Node]) fails Refused {
+	if fb.result == mir.TUnit {
+		try stmt(pb, fb, body)
+		emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		return
+	}
+	let v = try valueOf(pb, fb, body, fb.result)
+	try retValue(pb, fb, v)
+}
+
+// retValue returns l: as the result when it is (or widens to) the
+// result's type, else as the failure of the function's fails row it is.
+func retValue(pb mut Pb, fb mut Fb, l int) fails Refused {
+	let have = fb.locals[l]
+	for i, f in fb.failset {
+		if have == f && have != fb.result {
+			emit(fb, ins(mir.OFail, -1, l, i, -1))
+			return
+		}
+	}
+	let r = try coerce(pb, fb, l, fb.result)
+	emit(fb, ins(mir.ORet, -1, if fb.result == mir.TUnit { -1 } else { r }, -1, -1))
+}
+
+// valueOf is the value of the statement or expression n, as want (-1:
+// its own type): a block's tail, an if's or a match's arm.
+func valueOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.BlockStmt as b:
+		let k = syntax.Len(b.List)
+		if k == 0 {
+			return unitLocal(fb)
+		}
+		for i in 0..k-1 {
+			try stmt(pb, fb, syntax.Item(tr, b.List, i))
+		}
+		try valueOf(pb, fb, syntax.Item(tr, b.List, k-1), want)
+	case syntax.ExprStmt as es:
+		try exprTo(pb, fb, es.X, want)
+	case syntax.IfStmt as is:
+		try ifValue(pb, fb, n, is, want)
+	case syntax.TypeSwitchStmt as ts:
+		try matchValue(pb, fb, n, ts, want)
+	case syntax.ReturnStmt:
+		try stmt(pb, fb, n)
+		deadLocal(fb, want)
+	case syntax.BranchStmt:
+		try stmt(pb, fb, n)
+		deadLocal(fb, want)
+	case _:
+		try stmt(pb, fb, n)
+		unitLocal(fb)
+	}
+}
+
+func unitLocal(fb mut Fb) int { newLocal(fb, mir.TUnit) }
+
+// deadLocal is a local of type want no path past a jump reads.
+func deadLocal(fb mut Fb, want int) int { newLocal(fb, if want >= 0 { want } else { mir.TUnit }) }
+
+// armsJoin is the local an if's or a match's arms write: of type want, or
+// of the checker's type of n.
+func joinLocal(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int {
+	if want >= 0 {
+		return newLocal(fb, want)
+	}
+	newLocal(fb, optType(pb, *fb, n))
+}
+
+// armInto lowers an arm's value into the join local d; the first arm to
+// give a type sets d's when no one knew it.
+func armInto(pb mut Pb, fb mut Fb, d int, arm dense.ID[syntax.Node]) fails Refused {
+	let want = fb.locals[d]
+	let v = try valueOf(pb, fb, arm, want)
+	if want < 0 {
+		fb.locals[d] = fb.locals[v]
+	}
+	let c = try coerce(pb, fb, v, fb.locals[d])
+	emit(fb, ins(mir.OMove, d, c, -1, -1))
+}
+
+func ifValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], is syntax.IfStmt, want int) int fails Refused {
+	let d = joinLocal(pb, fb, n, want)
+	let c = try exprTo(pb, fb, is.Cond, mir.TBool)
+	let th = newLabel(fb)
+	let el = newLabel(fb)
+	let end = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, th, el))
+	label(fb, th)
+	try armInto(pb, fb, d, is.Body)
+	jump(fb, end)
+	label(fb, el)
+	match dense.Unpack(is.Else) {
+	case option.Some as e:
+		try armInto(pb, fb, d, e.Value)
+	case option.None:
+		if fb.locals[d] != mir.TUnit && fb.locals[d] >= 0 {
+			return refuse("if: a value with no else")
+		}
+	}
+	label(fb, end)
+	if fb.locals[d] < 0 {
+		fb.locals[d] = mir.TUnit
+	}
+	d
+}
+
+// stmt lowers the statement n, for its effect.
+func stmt(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.BlockStmt as b:
+		for i in 0..syntax.Len(b.List) {
+			try stmt(pb, fb, syntax.Item(tr, b.List, i))
+		}
+	case syntax.ExprStmt as es:
+		let _ = try lowerExpr(pb, fb, es.X, -1)
+	case syntax.DeclStmt as ds:
+		try letStmt(pb, fb, ds.Decl)
+	case syntax.AssignStmt as a:
+		try assign(pb, fb, a)
+	case syntax.ReturnStmt as r:
+		match dense.Unpack(r.Result) {
+		case option.Some as x:
+			let want = if fb.result == mir.TUnit && fb.failset.Len() == 1 { fb.failset[0] } else { fb.result }
+			let v = try lowerExpr(pb, fb, x.Value, want)
+			try retValue(pb, fb, v)
+		case option.None:
+			emit(fb, ins(mir.ORet, -1, -1, -1, -1))
+		}
+	case syntax.BranchStmt as br:
+		if fb.loops.Len() == 0 {
+			return refuse("branch: outside a loop")
+		}
+		let lp = fb.loops[fb.loops.Len()-1]
+		let tk = syntax.TokKind(fb.p, br.Tok)
+		jump(fb, if tk == syntax.Break { lp.brk } else { lp.cont })
+	case syntax.IfStmt as is:
+		let _ = try ifValue(pb, fb, n, is, mir.TUnit)
+	case syntax.TypeSwitchStmt as ts:
+		let _ = try matchValue(pb, fb, n, ts, mir.TUnit)
+	case syntax.ForStmt as fs:
+		try forStmt(pb, fb, fs)
+	case syntax.RangeStmt as rs:
+		try rangeStmt(pb, fb, rs)
+	case syntax.DieStmt as ds:
+		let _ = try lowerExpr(pb, fb, ds.X, -1)
+		emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: die"), -1, -1))
+	case _:
+		refuse("statement: kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+// letStmt binds a let's names to new locals: each a copy (value
+// semantics: a later update of the source does not reach it).
+func letStmt(pb mut Pb, fb mut Fb, decl dense.ID[syntax.Node]) fails Refused {
+	let tr = fb.p.Tree
+	let spec = match syntax.ViewOf(tr, decl) {
+	case syntax.VarDecl as vd:
+		vd.Spec
+	case _:
+		return refuse("let: declaration kind \(syntax.KindOf(tr, decl))")
+	}
+	let vs = match syntax.ViewOf(tr, spec) {
+	case syntax.VarSpec as v:
+		v
+	case _:
+		return refuse("let: spec")
+	}
+	if dense.Unpack(vs.Pattern) != option.None {
+		return refuse("let: pattern")
+	}
+	let value = match dense.Unpack(vs.Value) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		return refuse("let: no value")
+	}
+	let k = syntax.Len(vs.Names)
+	if k == 1 {
+		let nm = syntax.Item(tr, vs.Names, 0)
+		let want = optType(pb, *fb, nm)
+		let v = try exprTo(pb, fb, value, want)
+		if text(*fb, nm) == "_" {
+			return
+		}
+		let l = newLocal(fb, if want >= 0 { want } else { fb.locals[v] })
+		emit(fb, ins(mir.OMove, l, v, -1, -1))
+		fb.vars = fb.vars.Put(pnodeIx(*fb, nm), l)
+		return
+	}
+	let v = try lowerExpr(pb, fb, value, -1)
+	let tt = pb.tab.Types[fb.locals[v]]
+	if tt.Kind != mir.KTuple || tt.Fields.Len() != k {
+		return refuse("let: \(k) names of a \(tt.Name)")
+	}
+	for i in 0..k {
+		let nm = syntax.Item(tr, vs.Names, i)
+		if text(*fb, nm) == "_" {
+			continue
+		}
+		let l = newLocal(fb, tt.Fields[i].T)
+		emit(fb, ins(mir.OField, l, v, i, -1))
+		fb.vars = fb.vars.Put(pnodeIx(*fb, nm), l)
+	}
+}
+
+// varOf is the local a name assigns.
+func varOf(fb Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(fb, n)) {
+	case bind.Declared as dc:
+		match fb.vars.Get(dense.Index(dc.At)) {
+		case option.Some as l:
+			return l.Value
+		case option.None:
+		}
+	case _:
+	}
+	refuse("assign: \(text(fb, n)) is no local (global?)")
+}
+
+func assign(pb mut Pb, fb mut Fb, a syntax.AssignStmt) fails Refused {
+	let tr = fb.p.Tree
+	let tk = syntax.TokKind(fb.p, a.Tok)
+	let op = if tk == syntax.Assign { 0 } else { binOp(tk) }
+	match syntax.ViewOf(tr, a.Lhs) {
+	case syntax.Name:
+		if text(*fb, a.Lhs) == "_" {
+			let _ = try lowerExpr(pb, fb, a.Rhs, -1)
+			return
+		}
+		let l = try varOf(*fb, a.Lhs)
+		let t = fb.locals[l]
+		let v = try exprTo(pb, fb, a.Rhs, if op == mir.BShl || op == mir.BShr { -1 } else { t })
+		if op == 0 {
+			emit(fb, ins(mir.OMove, l, v, -1, -1))
+		} else {
+			emit(fb, ins(mir.OBin, l, l, v, op))
+		}
+	case syntax.SelectorExpr as se:
+		let base = try placeOf(pb, fb, se.X)
+		let fi = try fieldIndex(pb, *fb, fb.locals[base], text(*fb, se.Sel))
+		let ft = pb.tab.Types[fb.locals[base]].Fields[fi].T
+		let mut v = try exprTo(pb, fb, a.Rhs, ft)
+		if op != 0 {
+			let cur = newLocal(fb, ft)
+			emit(fb, ins(mir.OField, cur, base, fi, -1))
+			let d = newLocal(fb, ft)
+			emit(fb, ins(mir.OBin, d, cur, v, op))
+			v = d
+		}
+		emit(fb, ins(mir.OSetField, base, v, fi, -1))
+	case syntax.IndexExpr as ie:
+		let base = try placeOf(pb, fb, ie.X)
+		let bt = pb.tab.Types[fb.locals[base]]
+		if bt.Kind != mir.KSlice || syntax.Len(ie.Indices) != 1 {
+			return refuse("assign: index of a \(bt.Name)")
+		}
+		let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+		let mut v = try exprTo(pb, fb, a.Rhs, bt.Elem)
+		if op != 0 {
+			let cur = newLocal(fb, bt.Elem)
+			emit(fb, ins(mir.OIndex, cur, base, i, -1))
+			let d = newLocal(fb, bt.Elem)
+			emit(fb, ins(mir.OBin, d, cur, v, op))
+			v = d
+		}
+		emit(fb, ins(mir.OSetIndex, base, v, i, -1))
+	case _:
+		refuse("assign: target kind \(syntax.KindOf(tr, a.Lhs))")
+	}
+}
+
+// placeOf is the local an assignment's base names: a local variable
+// (one level: a.F = v, xs[i] = v).
+func placeOf(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node]) int fails Refused {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.Name:
+		try varOf(*fb, n)
+	case syntax.ParenExpr as pe:
+		try placeOf(pb, fb, pe.X)
+	case _:
+		refuse("assign: a nested place")
+	}
+}
+
+func forStmt(pb mut Pb, fb mut Fb, fs syntax.ForStmt) fails Refused {
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let end = newLabel(fb)
+	label(fb, top)
+	match dense.Unpack(fs.Cond) {
+	case option.Some as c:
+		let v = try exprTo(pb, fb, c.Value, mir.TBool)
+		emit(fb, ins(mir.OBranch, -1, v, body, end))
+	case option.None:
+	}
+	label(fb, body)
+	fb.loops = fb.loops.Append(loop{brk: end, cont: top})
+	try stmt(pb, fb, fs.Body)
+	fb.loops = fb.loops[0 : fb.loops.Len()-1]
+	jump(fb, top)
+	label(fb, end)
+}
+
+func rangeStmt(pb mut Pb, fb mut Fb, rs syntax.RangeStmt) fails Refused {
+	let tr = fb.p.Tree
+	let top = newLabel(fb)
+	let body = newLabel(fb)
+	let cont = newLabel(fb)
+	let end = newLabel(fb)
+	let mut lo = -1
+	let mut hi = -1
+	let mut seq = -1
+	match syntax.ViewOf(tr, rs.X) {
+	case syntax.BinaryExpr as b:
+		if syntax.TokKind(fb.p, b.Op) == syntax.DotDot {
+			let t0 = optType(pb, *fb, b.X)
+			let t1 = optType(pb, *fb, b.Y)
+			let it = if t0 >= 0 { t0 } else if t1 >= 0 { t1 } else { mir.TInt }
+			lo = try exprTo(pb, fb, b.X, it)
+			hi = try exprTo(pb, fb, b.Y, it)
+		}
+	case _:
+	}
+	if lo < 0 {
+		seq = try lowerExpr(pb, fb, rs.X, -1)
+		let st = pb.tab.Types[fb.locals[seq]]
+		if st.Kind != mir.KSlice {
+			return refuse("range: over a \(st.Name)")
+		}
+		lo = constInt(fb, mir.TInt, 0)
+		hi = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OLen, hi, seq, -1, -1))
+	}
+	let i = newLocal(fb, fb.locals[lo])
+	emit(fb, ins(mir.OMove, i, lo, -1, -1))
+	label(fb, top)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, i, hi, mir.BLt))
+	emit(fb, ins(mir.OBranch, -1, c, body, end))
+	label(fb, body)
+	if seq < 0 {
+		try bindName(fb, rs.Value, i)
+	} else {
+		let et = pb.tab.Types[fb.locals[seq]].Elem
+		let x = newLocal(fb, et)
+		emit(fb, ins(mir.OIndex, x, seq, i, -1))
+		match dense.Unpack(rs.Key) {
+		case option.Some as k:
+			try bindName(fb, k.Value, i)
+		case option.None:
+		}
+		try bindName(fb, rs.Value, x)
+	}
+	fb.loops = fb.loops.Append(loop{brk: end, cont: cont})
+	try stmt(pb, fb, rs.Body)
+	fb.loops = fb.loops[0 : fb.loops.Len()-1]
+	label(fb, cont)
+	let one = constInt(fb, fb.locals[i], 1)
+	emit(fb, ins(mir.OBin, i, i, one, mir.BAdd))
+	jump(fb, top)
+	label(fb, end)
+}
+
+// bindName binds the name n to a copy of l for one loop turn.
+func bindName(fb mut Fb, n dense.ID[syntax.Node], l int) fails Refused {
+	match syntax.ViewOf(fb.p.Tree, n) {
+	case syntax.Name:
+		if text(*fb, n) == "_" {
+			return
+		}
+		let c = newLocal(fb, fb.locals[l])
+		emit(fb, ins(mir.OMove, c, l, -1, -1))
+		fb.vars = fb.vars.Put(pnodeIx(*fb, n), c)
+	case _:
+		refuse("range: a pattern binding")
+	}
+}

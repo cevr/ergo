@@ -677,6 +677,11 @@ func typedShape(m int) (int, int, int) {
 // package node at, -1 when none is.
 func FnAt(k Pkg, at dense.ID[store.PNode]) int { if dense.In(k.fnBy, at) { dense.Of(k.fnBy, at) } else { -1 } }
 
+// DepOf is the index in the typing package's Deps of the package that
+// declares f, a resolved callee (Typer.Calls); -1 when the typing package
+// declares it itself.
+func DepOf(f Fn) int { f.fromDep }
+
 // recOf is the index in k.Recs of the record named name, -1 when none is.
 func recOf(s store.Store, k Pkg, name string) int {
 	match store.Lookup(s, name) {
