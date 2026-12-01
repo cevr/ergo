@@ -15,10 +15,12 @@ import (
 const fsEntryNativeTestSrc = `import fs
 import fs/mapped
 import fstest
+import net
 import time
 
 type hostBox {
 	Host() fs.Host,
+	Net() net.Host,
 
 	law HostEntryWorks() {
 		let h = Host()
@@ -35,15 +37,17 @@ type hostBox {
 	},
 }
 
-type realHostBox { h fs.Host } implements hostBox
+type realHostBox { h fs.Host, n net.Host } implements hostBox
 
 func Host(b realHostBox) fs.Host { b.h }
+
+func Net(b realHostBox) net.Host { b.n }
 
 let onDiskEntries = context needs fstest.TestAmbient {
 	fs.Files:   fs.NewTestHost(),
 	fs.Writes:  fs.NewTestHost(),
 	fs.Entries: fs.NewTestHost(),
-	hostBox:    realHostBox{h: fs.NewTestHost()},
+	hostBox:    realHostBox{h: fs.NewTestHost(), n: net.NewTestUnixHost()},
 }
 
 type probeProvider { h fs.Host } implements fs.Entries
@@ -233,7 +237,7 @@ test HostEntryAndAgreement {
 	with onDiskEntries {
 		let h = hostBox.Host()
 		let prov = probeProvider{h: h}
-		let mh = mapped.NewHost(h)
+		let mh = mapped.NewHost(h, hostBox.Net())
 		with context { fs.Files: h, fs.Writes: h, fs.Entries: prov } {
 			try populateAgreementTree()
 			let mut big = ""
@@ -312,6 +316,7 @@ test HostEntryAndAgreement {
 const fsEntryOracleSrc = `import fs
 import fs/mapped
 import io
+import net
 import os
 import time
 
@@ -353,7 +358,7 @@ func probeLine(h fs.Host, p string) string needs fs.Entries {
 
 func main() needs Ambient | Console {
 	let h = fs.NewHost()
-	let mh = mapped.NewHost(h)
+	let mh = mapped.NewHost(h, net.NewHost())
 	let args = os.Args(os.NewHost())
 	if args.Len() < 3 {
 		io.Console.Println("usage")
