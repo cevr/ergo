@@ -75,6 +75,9 @@ test R11MatchArms {
 	assert fixture("func f(a int) int {\n\tmatch a { case 1: return 2\n\tcase _: return 0 }\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1:\n\t\treturn 2\n\tcase _:\n\t\treturn 0\n\t}\n}\n")
 	// A case's alternatives keep the separator the source writes.
 	assert fixture("func f(a int) int {\n\tmatch a {\n\tcase 1|2 , 3:\n\t\treturn 2\n\t}\n\t0\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1 | 2, 3:\n\t\treturn 2\n\t}\n\t0\n}\n")
+	// A broken line of alternatives ends with its bar, which the parser
+	// reads.
+	assert fixture("func f(e E) int {\n\tmatch e {\n\tcase driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | io.ClosedPipe:\n\t\treturn 2\n\t}\n\t0\n}\n", "func f(e E) int {\n\tmatch e {\n\tcase driver.DiscoverError |\n\t\tdriver.ParseError |\n\t\tdriver.CycleError |\n\t\tfs.NotFound |\n\t\tfs.Denied |\n\t\tio.ClosedPipe:\n\t\treturn 2\n\t}\n\t0\n}\n")
 }
 
 // R8: a statement that is a binary chain starts at the statement's

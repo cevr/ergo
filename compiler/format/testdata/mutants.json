@@ -166,6 +166,17 @@
       "gap": "not-run-crunch"
     },
     {
+      "name": "format-r11-case-bar-leads-broken-line",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCaseHead",
+      "from": "\t\t\t\t\tp.dspace()\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n\t\t\t\t\tp.dline(false)\n",
+      "to": "\t\t\t\t\tp.dline(false)\n\t\t\t\t\tp.dtok(p.tp(sep), \"|\")\n\t\t\t\t\tp.dspace()\n",
+      "rule": "R11: a broken line of a case's alternatives ends with its bar; a line that starts with one does not parse.",
+      "killers": ["compiler/format:R11MatchArms", "compiler/format:law:TreePreserved"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "format-r12-catch-always-block",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",

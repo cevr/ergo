@@ -1415,13 +1415,14 @@ func rsCaseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 		p.dind()
 		for i in 0..n {
 			if i > 0 {
-				// The separator the source writes: `A | B` (a broken line
-				// leads with the bar, as a union's does) or `A, B`.
+				// The separator the source writes: `A | B` or `A, B`. A
+				// broken line ends with it: the parser reads no line break
+				// before a case's `|`.
 				let sep = syntax.TokAtOrAfter(p.P, p.stop(p.nth(patterns, i-1)))
 				if int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {
-					p.dline(false)
-					p.dtok(p.tp(sep), "|")
 					p.dspace()
+					p.dtok(p.tp(sep), "|")
+					p.dline(false)
 				} else {
 					p.dsynth(",")
 					p.dline(false)
