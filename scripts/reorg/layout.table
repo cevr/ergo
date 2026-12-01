@@ -16,8 +16,8 @@ path compiler/sketchfront            compiler/stage0front
 path compiler/cmd/sketchfrontdump    compiler/cmd/stage0frontdump
 path compiler/sketchtest             compiler/fixtures
 
-gopackage internal/stage0front      sketchfront stage0front
-gopackage internal/stage0/fixtures  sketchtest  fixtures
+gopackage internal/stage0front      sketchfront stage0front  stage0frontpkg
+gopackage internal/stage0/fixtures  sketchtest  fixtures     stage0fixtures
 ergopackage compiler/stage0front    sketchfront stage0front
 ergopackage compiler/fixtures       sketchtest  fixtures
 
