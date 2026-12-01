@@ -256,9 +256,23 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 		}
 		if imports[lit] {
 			text(at, end, "go import", false)
-		} else {
-			text(at, end, "go string", appended[lit])
+			return true
 		}
+		// A renamed package's own generator writes its package clause
+		// from a literal.
+		for _, p := range t.gopkgs {
+			if path.Dir(j.new) != p.dir {
+				continue
+			}
+			if v, n := packageClauseIn(lit.Value, p.old, p.new); n > 0 {
+				out, _, _ := t.rewriteText(v)
+				edits = append(edits, edit{at, end, out})
+				subs = append(subs, sub{old: lit.Value, new: out})
+				c.add("go package clause in a literal", n)
+				return true
+			}
+		}
+		text(at, end, "go string", appended[lit])
 		return true
 	})
 	for _, g := range f.Comments {

@@ -174,6 +174,35 @@ func requalifyLedger(s string, subs map[string][]sub) (string, int) {
 	return strings.Join(lines, ""), total
 }
 
+// packageClauseIn renames "package old" (a whole word) in s.
+func packageClauseIn(s, old, new string) (string, int) {
+	word := "package " + old
+	n := 0
+	var b strings.Builder
+	last := 0
+	for from := 0; ; {
+		i := strings.Index(s[from:], word)
+		if i < 0 {
+			break
+		}
+		at := from + i
+		end := at + len(word)
+		from = end
+		if end < len(s) && identByte(s[end]) && !strings.HasPrefix(s[end:], "_test") {
+			continue
+		}
+		b.WriteString(s[last:at])
+		b.WriteString("package " + new)
+		last = end
+		n++
+	}
+	if n == 0 {
+		return s, 0
+	}
+	b.WriteString(s[last:])
+	return b.String(), n
+}
+
 // rewriteQualifier replaces the qualifier old. by new. where old is a whole
 // identifier: not preceded by an identifier byte or a dot.
 func rewriteQualifier(s, old, new string) (string, int) {
