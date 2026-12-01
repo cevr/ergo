@@ -690,6 +690,18 @@
       "killers": [
         "compiler/objfmt:law:Amd64FloatFormsEncode"
       ]
+    },
+    {
+      "name": "objfmt-weak-loser-keeps-its-own-address",
+      "origin": "wf10 NB2-RT r1",
+      "file": "compiler/objfmt/link.ergo",
+      "decl": "linkResolve",
+      "from": "\t\t\t\t\t\tif def.input != i {\n",
+      "to": "\t\t\t\t\t\tif false && def.input != i {\n",
+      "rule": "A weak definition another input's definition won is that one: every reference to a type descriptor two objects emit reaches one address.",
+      "killers": [
+        "compiler/objfmt:law:OneDescriptorPerType"
+      ]
     }
   ]
 }
