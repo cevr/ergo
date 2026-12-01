@@ -91,6 +91,24 @@ var scalarInt64Payloads = map[string]bool{
 	"compiler/build/store_cap.ergo:DirItem.Size":                    true,
 	"compiler/build/store_cap.ergo:StoreStat.Size":                  true,
 	"compiler/build/store_cap.ergo:memState.NowSec":                 true,
+	// compiler/evict: a store's bytes and caps pass 4 GiB; times are nanoseconds.
+	"compiler/evict/disk.ergo:Item.Size":               true,
+	"compiler/evict/disk.ergo:Item.MTime":              true,
+	"compiler/evict/evict.ergo:capSuffix.mult":         true,
+	"compiler/evict/evict.ergo:Entry.Bytes":            true,
+	"compiler/evict/evict.ergo:Entry.Used":             true,
+	"compiler/evict/evict.ergo:KindBytes.Bytes":        true,
+	"compiler/evict/evict.ergo:KindBytes.LiveBytes":    true,
+	"compiler/evict/evict.ergo:KindBytes.RemovedBytes": true,
+	"compiler/evict/evict.ergo:OverCap.Cap":            true,
+	"compiler/evict/evict.ergo:OverCap.Bytes":          true,
+	"compiler/evict/evict.ergo:Result.Cap":             true,
+	"compiler/evict/evict.ergo:Result.Before":          true,
+	"compiler/evict/evict.ergo:Result.After":           true,
+	"compiler/evict/evict.ergo:model.cap":              true,
+	"compiler/evict/ledger.ergo:Store.cap":             true,
+	"compiler/evict/ledger.ergo:ledger.size":           true,
+	"compiler/evict/ledger.ergo:ledger.floor":          true,
 }
 
 func isFloorOwnedFile(rel string) bool {

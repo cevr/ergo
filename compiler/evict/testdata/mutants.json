@@ -50,8 +50,8 @@
       "origin": "wf10 STORE-EVICT-SELFHOST",
       "file": "compiler/evict/evict.ergo",
       "decl": "lockedAt",
-      "from": "\tmatch d.Lock(path) {\n\tcase option.Some{Value: h}:\n\t\tlet now",
-      "to": "\tmatch option.Some[Held]{Value: Held{Path: path, lock: option.None}} {\n\tcase option.Some{Value: h}:\n\t\tlet now",
+      "from": "\tmatch d.Lock(path) {\n\tcase option.Some{h}:\n\t\tlet now",
+      "to": "\tmatch option.Some[Held]{Held{Path: path, lock: option.None}} {\n\tcase option.Some{h}:\n\t\tlet now",
       "rule": "A folder a build holds (its flock) is passed over, never renamed aside under it.",
       "killers": ["compiler/evict:law:EvictionKeepsLiveHeads"],
       "gap": "not-run-crunch"

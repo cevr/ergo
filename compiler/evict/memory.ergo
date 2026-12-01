@@ -15,12 +15,12 @@ type memState {
 	texts   Map[string, string],
 	locks   Map[string, bool],
 	nextIno uint64,
-	tick    int64,
+	tick    uint32,
 }
 
 // NewMemoryDisk is an empty MemoryDisk.
 func NewMemoryDisk() MemoryDisk {
-	MemoryDisk{sync.NewRef[memState](memState{items: Map[string, Item]{}, texts: Map[string, string]{}, locks: Map[string, bool]{}, nextIno: uint64(1), tick: int64(1)})}
+	MemoryDisk{sync.NewRef[memState](memState{items: Map[string, Item]{}, texts: Map[string, string]{}, locks: Map[string, bool]{}, nextIno: uint64(1), tick: uint32(1)})}
 }
 
 // PutDir records the folder path (and its parents) with mtime.
@@ -183,7 +183,7 @@ func Replace(m MemoryDisk, path string, text string) fails Unread {
 
 func write(m MemoryDisk, path string, text string) {
 	let mut st = m.state.Get()
-	st.tick = st.tick + int64(1)
+	st.tick = st.tick + uint32(1)
 	let ino = match st.items.Get(path) {
 	case option.Some{it}:
 		it.Ino
@@ -192,7 +192,7 @@ func write(m MemoryDisk, path string, text string) {
 		st.nextIno = fresh + uint64(1)
 		fresh
 	}
-	st.items = st.items.Put(path, Item{Name: filepath.Base(path), Dir: false, Regular: true, Size: int64(text.Len()), MTime: st.tick, Dev: uint64(1), Ino: ino})
+	st.items = st.items.Put(path, Item{Name: filepath.Base(path), Dir: false, Regular: true, Size: int64(text.Len()), MTime: int64(st.tick), Dev: uint64(1), Ino: ino})
 	st.texts = st.texts.Put(path, text)
 	m.state.Set(st)
 }

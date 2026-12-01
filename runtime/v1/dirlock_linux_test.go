@@ -45,8 +45,8 @@ func TestDirLockHelper(t *testing.T) {
 // not a second open in this one, because the lock is shared by two tools
 // in two processes and that is the exclusion the store's eviction rests
 // on: a build of either tool holding its folder is passed over by the
-// other's eviction. Mutant (runtime/v1 ledger): a directory left as the
-// EISDIR failure of the read-write open.
+// other's eviction. Mutant store-evict-dirlock-eisdir (runtime/v1 ledger):
+// a directory left as the EISDIR failure of the first open.
 func TestFSLockFileLocksAFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "entry")
 	if err := os.Mkdir(dir, 0o755); err != nil {

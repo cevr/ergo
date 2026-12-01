@@ -19,7 +19,7 @@ let ledgerName = "store.size"
 
 let claimName = "store.lock"
 
-let ledgerLines = int64(4096)
+let ledgerLines = uint32(4096)
 
 // Said is what a writer's eviction has to say, once: the store over its
 // cap with only live entries left, or a cap that is no size.
@@ -131,7 +131,7 @@ law WritersLoseNoLiveEntry(seed uint64) {
 	Wrote(s, int64(1))
 	let kept = slices.All(m.entries, func(e modelEntry) bool { !(e.live || e.held) || present(m.disk, e.path) })
 	let l = readLedger(m.disk.Read(m.root + "/" + ledgerName) catch { case Unread: "" })
-	untouched && kept && l.measured && l.lines == int64(1)
+	untouched && kept && l.measured && l.lines == uint32(1)
 }
 
 // Run is the eviction of s to its cap, as a write over the cap runs it,
@@ -166,15 +166,15 @@ func withClaim(s Store, fn func()) {
 	}
 }
 
-type ledger { measured bool, size int64, floor int64, lines int64 }
+type ledger { measured bool, size int64, floor int64, lines uint32 }
 
 func readLedger(text string) ledger {
-	let mut l = ledger{measured: false, size: int64(0), floor: int64(0), lines: int64(0)}
+	let mut l = ledger{measured: false, size: int64(0), floor: int64(0), lines: uint32(0)}
 	for i, line in strings.Split(text, "\n") {
 		if line == "" {
 			continue
 		}
-		l.lines = l.lines + int64(1)
+		l.lines = l.lines + uint32(1)
 		if i == 0 && strings.HasPrefix(line, "=") {
 			let f = strings.Fields(line[1:line.Len()])
 			if f.Len() == 2 {
@@ -215,5 +215,5 @@ law LedgerSumsItsWrites(size uint32, floor uint32, writes []uint16) {
 	}
 	let l = readLedger(text)
 	let torn = readLedger("=\(size)\n+1\n")
-	l.measured && l.size == sum && l.floor == int64(floor) && l.lines == int64(writes.Len()+1) && !torn.measured
+	l.measured && l.size == sum && l.floor == int64(floor) && l.lines == uint32(writes.Len()+1) && !torn.measured
 }
