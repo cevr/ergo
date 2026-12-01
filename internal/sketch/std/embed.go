@@ -52,7 +52,7 @@ import "embed"
 //go:embed llm/*.ergo llm/memory/*.ergo
 //go:embed lint/*.ergo
 //go:embed bench/*.ergo
-//go:embed ui/layout/*.ergo
+//go:embed ui/layout/*.ergo ui/scene/*.ergo
 //go:embed semver/*.ergo
 //go:embed code/*.ergo
 //go:embed graph/*.ergo codegraph/*.ergo
