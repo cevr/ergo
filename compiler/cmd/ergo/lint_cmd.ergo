@@ -222,17 +222,17 @@ law LintSaysCheckedOnlyWithTheCheck(seed int) {
 		"func Broken( int {\n",
 	}
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/p") catch { case fs.Denied, fs.Failed: }
-	mem.WriteFile("/ws/ergo.mod", "module m\n") catch { case fs.NotFound, fs.Denied, fs.Failed: }
-	mem.WriteFile("/ws/p/p.ergo", bodies[s%bodies.Len()]) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+	mem.MkdirAll("/ws/p") catch { case fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/ergo.mod", "module m\n") catch { case fs.NotFound | fs.Denied | fs.Failed: }
+	mem.WriteFile("/ws/p/p.ergo", bodies[s%bodies.Len()]) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	if (s/bodies.Len())%2 == 1 {
-		mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"rules":{"no-comments":"warning"}}`) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+		mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"rules":{"no-comments":"warning"}}`) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	let quiet = io.NewRecorder()
 	let none = CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}
 	let checked = with context { fs.Files: mem, fs.Writes: mem, io.Stderr: quiet } {
 		executeCheck(CheckOptions{Paths: []string{}, Strict: false, Json: false, Fresh: false, Jobs: 1, JobsSet: true, Seed: 0, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, "/ws", []string{}) catch {
-		case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 			none
 		}
 	}
@@ -980,7 +980,7 @@ func importedStd(
 // lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
 // rule here with no file (worthless-test, at 0) is an ordinary rule whose
 // findings fail the run, with no group ratchet.
-let ceilingRules = []string{"compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
+let ceilingRules = []string{"case-commas", "compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the
