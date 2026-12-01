@@ -2,32 +2,33 @@ import core
 import exec
 import fs
 import io
+import maps
 import os
 import slices
 import strconv
 import compiler/build
 import compiler/evict
 import compiler/obs/host
+import compiler/report
+import compiler/lint/copystore
+import filepath
+import hex
+import sha256
+import go runtime
 
-// RunHost runs the self-hosted ergo CLI against ambient host capabilities;
-// its store writers evict on disk, the host's file system.
-func RunHost(disk fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+// RunHost runs the self-hosted ergo CLI against ambient host capabilities,
+// on a machine of cores cores; its store writers evict on files, the
+// host's file system.
+func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	let args = os.Process.Args()
-	let workDir = os.Process.Getwd() catch {
-	case os.NoWorkdir:
-		"."
-	}
+	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let envMap = os.Process.Environ()
 	let mut envList = []string{}
 	for k, v in envMap {
 		envList = envList.Append(k + "=" + v)
 	}
 	envList = slices.Sort(envList)
-	let exe = os.Self.Executable() catch {
-	case os.NoDir:
-		""
-	}
-	let code = DispatchExec(args, workDir, envList, HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid()), Pid: os.Self.Pid(), Disk: evict.NewHostDisk(disk, "\(os.Self.Pid())")})
+	let code = DispatchExec(args, workDir, envList, HostTooling(envMap, cores, files))
 	if code == 0 {
 		return
 	}
@@ -36,6 +37,26 @@ func RunHost(disk fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runne
 		return os.Exit{Code: 1, Message: ""}
 	}
 	os.Exit{Code: parsed, Message: ""}
+}
+
+// HostTooling is the running ergo's tooling: its identity is the digest of
+// its executable (a "process:" identity when that cannot be read, which
+// keeps nothing on disk), its store the one under ergo's cache root
+// (ERGO_CACHE, else XDG_CACHE_HOME/ergo, else the user's cache folder),
+// its workers the machine's cores. files reads and writes the store, and
+// its writers evict on it (compiler/evict).
+func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling needs os.Self | fs.Files {
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
+	let bytes = if exe == "" {
+		""
+	} else {
+		fs.Files.ReadFile(exe) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
+	}
+	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
+	let root = if bytes == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
+	let self = HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid()), Pid: os.Self.Pid(), Disk: evict.NewHostDisk(files, "\(os.Self.Pid())")}
+	let copies = if root == "" { copystore.None() } else { copystore.Store{Dir: filepath.Join([]string{root, copystore.DirName}), Tool: hex.Encode(sha256.Sum(bytes)), Exe: exe, Run: "\(self.Pid)", Evict: evict.Open(self.Disk, root, maps.GetOr(env, evict.CapVariable, ""))} }
+	Tooling{Identity: identity, Cache: root, Workers: cores, Self: self, Copies: copies}
 }
 
 func main() fails os.Exit needs os.Ambient {
@@ -47,10 +68,7 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stdout.Print(out[1])
 			io.Stderr.Eprint(out[2])
 		}
-		let code = strconv.Atoi(out[0]) catch {
-		case strconv.Malformed, strconv.OutOfRange:
-			1
-		}
+		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed | strconv.OutOfRange: 1 }
 		if code == 0 {
 			return
 		}
@@ -71,6 +89,6 @@ func main() fails os.Exit needs os.Ambient {
 		io.Stderr:   io.NewErrors(),
 		io.Stdin:    io.NewStdin(),
 	} {
-		try RunHost(fs.NewHost())
+		try RunHost(runtime.NumCPU(), fs.NewHost())
 	}
 }

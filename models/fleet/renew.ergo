@@ -108,11 +108,11 @@ func renewStep(f int, w RenewWorld, a RenewAct) Decision[RenewWorld, string] {
 func stepRenew(s RenewWorld, a RenewAct) Decision[RenewWorld, string]  { renewStep(RenewSound, s, a) }
 func stepQueued(s RenewWorld, a RenewAct) Decision[RenewWorld, string] { renewStep(QueuedFault, s, a) }
 
-func due(w RenewWorld) bool          { w.Due }
-func notDue(w RenewWorld) bool       { !w.Due }
-func leaseLeft(w RenewWorld) bool    { w.Left > 0 }
-func lapsed(w RenewWorld) bool       { w.Left == 0 }
-func duringWrite(w RenewWorld) bool  { w.DuringWrite }
+func due(w RenewWorld) bool         { w.Due }
+func notDue(w RenewWorld) bool      { !w.Due }
+func leaseLeft(w RenewWorld) bool   { w.Left > 0 }
+func lapsed(w RenewWorld) bool      { w.Left == 0 }
+func duringWrite(w RenewWorld) bool { w.DuringWrite }
 
 // RenewDesign keeps the lease whatever the writes do.
 type RenewDesign machine[RenewWorld, RenewAct] {

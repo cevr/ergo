@@ -598,6 +598,16 @@
       "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
     },
-    {"name": "std-short-path-any-folder", "origin": "wf10 REPO-RENAME-SKETCH-PREP", "file": "compiler/lint/rules_semantic.ergo", "decl": "stdShortPath", "from": "\tif strings.HasPrefix(path, stdModule+\"/\") {\n\t\treturn path[stdModule.Len()+1 : path.Len()]\n\t}\n", "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5:path.Len()]\n\t}\n", "rule": "A package is std's only under std's module path; a folder named std elsewhere is not the standard library.", "killers": ["compiler/lint:StdShortPathTakesOnlyStdsModule"], "gap": "not-run-crunch"}
+    {"name": "std-short-path-any-folder", "origin": "wf10 REPO-RENAME-SKETCH-PREP", "file": "compiler/lint/rules_semantic.ergo", "decl": "stdShortPath", "from": "\tif strings.HasPrefix(path, stdModule+\"/\") {\n\t\treturn path[stdModule.Len()+1 : path.Len()]\n\t}\n", "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5:path.Len()]\n\t}\n", "rule": "A package is std's only under std's module path; a folder named std elsewhere is not the standard library.", "killers": ["compiler/lint:StdShortPathTakesOnlyStdsModule"], "gap": "not-run-crunch"},
+    {
+      "name": "hoist-leaves-third-copy",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/lint/hoist.ergo",
+      "decl": "planHoist",
+      "from": "\tfor m in g.Members {\n\t\tlet f = memberFile(inp, ws, m)\n\t\tlet path = ws.Packages[m.pkg].Files[m.d.File]\n\t\tlet mut fe = maps.GetOr(byFile, path, newFileEdits(path, f))\n\t\tlet s0",
+      "to": "\tfor m in g.Members[0:2] {\n\t\tlet f = memberFile(inp, ws, m)\n\t\tlet path = ws.Packages[m.pkg].Files[m.d.File]\n\t\tlet mut fe = maps.GetOr(byFile, path, newFileEdits(path, f))\n\t\tlet s0",
+      "rule": "A hoist moves every copy of the group: each caller calls the hoisted function, of the copy's meaning, and no duplicate is left.",
+      "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
+    }
   ]
 }

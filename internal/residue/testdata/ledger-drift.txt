@@ -14,6 +14,9 @@ row	cmd/ergo	ws-graph-no-module-rows	from	bf57b788e2
 row	compiler/check/bind	former-recorded	from	592175eeff
 row	compiler/check/bind	param-where-walked	from	592175eeff
 row	compiler/check/bind	params-not-declared	from	592175eeff
+row	compiler/check/bind	former-recorded	from	7a2c20fd3a
+row	compiler/check/bind	param-where-walked	from	7a2c20fd3a
+row	compiler/check/bind	params-not-declared	from	7a2c20fd3a
 row	compiler/check/diag	arm-binding-skipped	from	71afcb884b
 row	compiler/check/diag	flow-gap42-return-silent	from	3ae7851eec
 row	compiler/check/diag	flow-return-ends-path	from	3ae7851eec
@@ -52,7 +55,6 @@ row	compiler/check/types	foreign-union-not-expanded	from	9b11d68728
 row	compiler/check/types	generic-join-unbound	from	f16194aa6b
 row	compiler/check/types	union-member-type-dropped	from	9b11d68728
 row	compiler/check/types	wired-param-ignored	from	9b11d68728
-row	compiler/cmd/ergo	driver-cli-check-drops-expr-diags	from	59652c0e21
 row	compiler/cmd/nativeab	foreign-attributed-to-ergo	from	3ae7851eec
 row	compiler/cmd/rccost	baseline-drop-once	from	0613ad0411
 row	compiler/ir	ir-read-escape-dropped	killer	-
