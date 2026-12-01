@@ -51,7 +51,7 @@ func TestSelfHostedTestAgreesWithErgo(t *testing.T) {
 		}
 		seeds = append(seeds, n)
 	} else {
-		for s := uint64(1); s <= 24; s++ {
+		for s := uint64(1); s <= 48; s++ {
 			seeds = append(seeds, s)
 		}
 	}
@@ -178,7 +178,7 @@ const evaluatedMark = " (evaluated)"
 func testexecDisagreement(self, ref testexecRun) string {
 	refErr := withoutNotes(ref.stderr)
 	if self.exit == 2 && (strings.Contains(self.stderr, ": refused: ") || strings.Contains(self.stderr, "needs the compiled test runner")) {
-		if strings.Contains(ref.stdout, evaluatedMark) {
+		if evaluatedRun(ref.stdout) {
 			return "the self-hosted runner refused a run bin/ergo answered from its evaluator"
 		}
 		return ""
@@ -186,17 +186,33 @@ func testexecDisagreement(self, ref testexecRun) string {
 	if self.exit != ref.exit {
 		return fmt.Sprintf("exit %d, bin/ergo exit %d", self.exit, ref.exit)
 	}
-	if strings.Contains(ref.stdout, evaluatedMark) {
-		if self.stdout != ref.stdout {
-			return "stdout differs where both answered from the evaluator"
-		}
-	} else if strings.ReplaceAll(self.stdout, evaluatedMark, "") != ref.stdout {
-		return "stdout differs from bin/ergo's compiled answer, the evaluated mark aside"
+	if strings.ReplaceAll(self.stdout, evaluatedMark, "") != strings.ReplaceAll(ref.stdout, evaluatedMark, "") {
+		return "stdout differs, the evaluated mark aside"
+	}
+	if self.stdout != "" && !strings.HasPrefix(self.stdout, "FAIL no ") && !evaluatedRun(self.stdout) {
+		return "the self-hosted runner printed a verdict it did not evaluate"
 	}
 	if self.stderr != refErr {
 		return "stderr differs"
 	}
 	return ""
+}
+
+// evaluatedRun reports whether every verdict line of stdout carries the
+// evaluated mark: bin/ergo's compiled binary marks only the law verdicts it
+// reuses from the evaluator, so a run with an unmarked verdict went to its
+// compiled tier.
+func evaluatedRun(stdout string) bool {
+	verdicts := 0
+	for _, line := range strings.Split(stdout, "\n") {
+		if strings.HasPrefix(line, "ok ") || (strings.HasPrefix(line, "FAIL ") && !strings.HasPrefix(line, "FAIL (")) {
+			verdicts++
+			if !strings.HasSuffix(line, evaluatedMark) {
+				return false
+			}
+		}
+	}
+	return verdicts > 0
 }
 
 // withoutNotes is bin/ergo's stderr without its "ergo test: …" notes of
