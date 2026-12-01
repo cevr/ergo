@@ -4,6 +4,7 @@ import compiler/syntax
 import dense
 import option
 import strconv
+import strings
 import utf8
 
 func buildAssertMeta(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, stmtNode dense.ID[syntax.Node], exprNode dense.ID[syntax.Node]) uint32 {
@@ -883,18 +884,92 @@ func CompilePatternList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	let tr = ctx.K.Parsed[int(fb.File)].Tree
 	let n = syntax.Len(list)
 	if n == 0 {
-		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if n == 1 {
 		return CompilePatternNode(prog, ctx, fb, syntax.Item(tr, list, 0), subjT)
 	}
 	let mut children = []uint32{}
+	let mut shared = Map[string, uint32]{}
 	for i in 0..n {
-		children = children.Append(CompilePatternNode(prog, ctx, fb, syntax.Item(tr, list, i), subjT))
+		let c = CompilePatternNode(prog, ctx, fb, syntax.Item(tr, list, i), subjT)
+		shareAltBinders(prog, fb, c, &shared)
+		children = children.Append(c)
 	}
 	let cStart = uint32(prog.PatChildren.Len())
 	for c in children { prog.PatChildren = prog.PatChildren.Append(c) }
-	appendPatNode(prog, PatNode{Kind: PatOr, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(children.Len()), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+	appendPatNode(prog, PatNode{Kind: PatOr, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(children.Len()), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
+}
+
+// A field pattern binds what the field read gives (wf10, 2026-12-01: a
+// positional field pattern bound nothing, and the second alternative of
+// `case A{n}, B{n}` bound a slot the arm never read, so both read 0): for
+// a union of two records of 1 to 3 int fields, matching the second
+// variant by a positional or keyed pattern, alone or after an alternative,
+// binds field k to the value b.Fk reads.
+law FieldPatternBindsTheFieldRead(fields uint8, k uint8, keyed bool, alt bool, x int16) {
+	let n = 1 + int(fields%uint8(3))
+	let at = int(k) % n
+	let mut decl = []string{}
+	let mut lit = []string{}
+	let mut pat = []string{}
+	for i in 0..n {
+		decl = decl.Append("F\(i) int")
+		lit = lit.Append("F\(i): \(int(x) + i)")
+		let binder = if i == at { "v" } else { "_" }
+		pat = pat.Append(if keyed { "F\(i): \(binder)" } else { binder })
+	}
+	let fs = strings.Join(decl, ", ")
+	let ps = strings.Join(pat, ", ")
+	let arm = if alt { "case A{\(ps)}, B{\(ps)}:" } else { "case A{\(ps)}:\n\t\t-1\n\tcase B{\(ps)}:" }
+	let src = "type W = A{\(fs)} | B{\(fs)}\n\nfunc get(w W) int {\n\tmatch w {\n\t\(arm)\n\t\tv\n\t}\n}\n\ntest Binds {\n\tlet b = B{\(strings.Join(lit, ", "))}\n\tassert get(b) == b.F\(at)\n}\n"
+	let lines = verdictLinesOf(src)
+	lines.Len() == 1 && lines[0] == "ok Binds"
+}
+
+// The smallest repro of the one-field variant pattern binding 0 (wf10
+// RSI-MUT-SLICE-AND-PATTERNS repros/one-field-positional).
+test OneFieldVariantPatternsBindTheField {
+	let src = "type Wide = Small{N int} | Big{N int}\n\nfunc two(w Wide) int {\n\tmatch w {\n\tcase Small{n}:\n\t\tn\n\tcase Big{n}:\n\t\tn\n\t}\n}\n\nfunc keyed(w Wide) int {\n\tmatch w {\n\tcase Small{N: n}, Big{N: n}:\n\t\tn\n\t}\n}\n\ntest Two {\n\tassert two(Big{2}) == 2\n}\n\ntest Keyed {\n\tassert keyed(Big{2}) == 2\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 2
+	assert lines[0] == "ok Two"
+	assert lines[1] == "ok Keyed"
+}
+
+// shareAltBinders gives each name pattern idx binds the slot the first
+// alternative gave that name, so the arm's body reads the name from one
+// slot whichever alternative matched.
+func shareAltBinders(prog mut Program, fb mut FnBuilder, idx uint32, shared mut Map[string, uint32]) {
+	let pat = prog.Pats[int(idx)]
+	if (pat.Kind == PatBind || pat.Kind == PatAs) && pat.Binds != "" {
+		match (*shared).Get(pat.Binds) {
+		case option.Some{s}:
+			if s != pat.Slot {
+				for k, v in fb.LocalByDef {
+					if v == pat.Slot {
+						fb.LocalByDef[k] = s
+					}
+				}
+				prog.Pats[int(idx)].Slot = s
+			}
+		case option.None:
+			(*shared)[pat.Binds] = pat.Slot
+		}
+	}
+	if pat.Kind == PatAs {
+		shareAltBinders(prog, fb, pat.ChildStart, shared)
+	}
+	if pat.Kind == PatOr || pat.Kind == PatTuple {
+		for i in 0..int(pat.ChildCount) {
+			shareAltBinders(prog, fb, prog.PatChildren[int(pat.ChildStart)+i], shared)
+		}
+	}
+	if pat.Kind == PatRecord {
+		for i in 0..int(pat.FieldCount) {
+			shareAltBinders(prog, fb, prog.PatFields[int(pat.FieldStart)+i].PatIdx, shared)
+		}
+	}
 }
 
 func compilePatternConstVal(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id dense.ID[syntax.Node], subjT uint32) (uint32, bool) {
@@ -1073,7 +1148,7 @@ func CompilePatternNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 			subjT
 		}
 		let slot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), ap.Name)), vt, false)
-		return appendPatNode(prog, PatNode{Kind: PatAs, TypeIdx: vt, ConstIdx: uint32(0), Slot: slot, ChildStart: subPat, ChildCount: uint32(1), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatAs, TypeIdx: vt, ConstIdx: uint32(0), Slot: slot, ChildStart: subPat, ChildCount: uint32(1), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: nm})
 	}
 	if kd == syntax.KTupleExpr {
 		let te = syntax.TupleExprOf(tr, id)
@@ -1090,7 +1165,7 @@ func CompilePatternNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 		}
 		let cStart = uint32(prog.PatChildren.Len())
 		for c in cs { prog.PatChildren = prog.PatChildren.Append(c) }
-		return appendPatNode(prog, PatNode{Kind: PatTuple, TypeIdx: subjT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(n), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatTuple, TypeIdx: subjT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(n), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if kd == syntax.KCompositeLit {
 		let cl = syntax.CompositeLitOf(tr, id)
@@ -1121,27 +1196,34 @@ func CompilePatternNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 				}
 				let fPat = CompilePatternNode(prog, ctx, fb, kv.Value, ft)
 				fields = fields.Append(PatField{Name: fnm, FieldIdx: if fi >= 0 { uint32(fi) } else { uint32(0xffffffff) }, PatIdx: fPat})
+			} else {
+				let ru = UnwrapType(prog.Types, recT)
+				let known = recT != TypeVoid && int(ru) < prog.Types.Kind.Len() && i < int(prog.Types.Count[int(ru)])
+				let ft = if known { prog.Types.FieldType[int(prog.Types.Aux[int(ru)])+i] } else { TypeVoid }
+				let fnm = if known { prog.Types.FieldName[int(prog.Types.Aux[int(ru)])+i] } else { "" }
+				let fPat = CompilePatternNode(prog, ctx, fb, el, ft)
+				fields = fields.Append(PatField{Name: fnm, FieldIdx: uint32(i), PatIdx: fPat})
 			}
 		}
 		let fStart = uint32(prog.PatFields.Len())
 		for pf in fields { prog.PatFields = prog.PatFields.Append(pf) }
-		return appendPatNode(prog, PatNode{Kind: PatRecord, TypeIdx: recT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: fStart, FieldCount: uint32(fields.Len()), PkgIdx: pkg, BareName: bare})
+		return appendPatNode(prog, PatNode{Kind: PatRecord, TypeIdx: recT, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: fStart, FieldCount: uint32(fields.Len()), PkgIdx: pkg, BareName: bare, Binds: ""})
 	}
 	let (cIdx, isConstVal) = compilePatternConstVal(prog, ctx, *fb, id, subjT)
 	if isConstVal {
-		return appendPatNode(prog, PatNode{Kind: PatConst, TypeIdx: subjT, ConstIdx: cIdx, Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatConst, TypeIdx: subjT, ConstIdx: cIdx, Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if kd == syntax.KIdent && textOfNameNode(p, id) == "_" {
-		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if isPatternTypeRef(*ctx, fb.File, id) {
 		let (pt, bare, pkg) = resolvePatternTypeNode(prog, ctx, *fb, id, subjT)
-		return appendPatNode(prog, PatNode{Kind: PatType, TypeIdx: pt, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: pkg, BareName: bare})
+		return appendPatNode(prog, PatNode{Kind: PatType, TypeIdx: pt, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: pkg, BareName: bare, Binds: ""})
 	}
 	if kd == syntax.KIdent {
 		let bt = if LookupNodeType(*ctx, fb.File, id) != TypeVoid { LookupNodeType(*ctx, fb.File, id) } else { subjT }
 		let slot = AllocLocalSlot(fb, dense.OptOf(bind.PNodeOf(ctx.K.Ps, int(fb.File), id)), bt, false)
-		return appendPatNode(prog, PatNode{Kind: PatBind, TypeIdx: bt, ConstIdx: uint32(0), Slot: slot, ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+		return appendPatNode(prog, PatNode{Kind: PatBind, TypeIdx: bt, ConstIdx: uint32(0), Slot: slot, ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: textOfNameNode(p, id)})
 	}
-	appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: ""})
+	appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 }
