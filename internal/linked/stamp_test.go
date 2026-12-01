@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cevr/ergo/internal/testinputs"
@@ -62,5 +65,94 @@ func TestStampVouchesOnlyForItsGeneration(t *testing.T) {
 			t.Fatalf("seed %d: a stamp vouches for a missing %s", seed, rel)
 		}
 		disk[rel] = saved
+	}
+}
+
+// The checked-in generation is the pinned stage0 (docs/specs/stage0-bump.md),
+// on this repository's real generator inputs: a commit that edits only
+// compiler/** or std/** Ergo (every such file at once, with the std
+// snapshot its tools rewrite) leaves the generator digest, so generated.sum
+// stays as it is and TestLinkedGoIsFresh green; a commit that edits one Go
+// file of the generator's closure (each of std's, go.mod, a linked module
+// kept in internal/linked, and seeded others) without regenerating changes
+// it, so TestLinkedGoIsFresh fails. Mutants linked-compiler-not-pinned,
+// linked-std-ergo-not-pinned, linked-snapshot-not-pinned (the first half),
+// linked-std-go-pinned and linked-lags-everything (the second).
+func TestErgoEditsKeepTheStage0Pin(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := generatorInputs(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func(edited func(rel string) bool) string {
+		read := func(f string) ([]byte, error) {
+			data, err := os.ReadFile(f)
+			rel, _ := filepath.Rel(root, f)
+			if err == nil && edited(filepath.ToSlash(rel)) {
+				data = append(data, "\n// edited\n"...)
+			}
+			return data, err
+		}
+		d, err := digestOf(root, files, read)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	pinned := digest(func(string) bool { return false })
+	ergoCommit := func(rel string) bool {
+		switch rel {
+		case "internal/stage0front/stdsnap/std.snap", "internal/stage0front/stdsnap_gen.go":
+			return true
+		}
+		if !strings.HasPrefix(rel, "compiler/") && !strings.HasPrefix(rel, "std/") {
+			return false
+		}
+		return slices.Contains([]string{".ergo", ".laws", ".cases", ".mod", ".gen"}, filepath.Ext(rel))
+	}
+	var compilerErgo, stdErgo int
+	for _, f := range files {
+		rel, _ := filepath.Rel(root, f)
+		switch rel = filepath.ToSlash(rel); {
+		case strings.HasPrefix(rel, "compiler/") && strings.HasSuffix(rel, ".ergo"):
+			compilerErgo++
+		case strings.HasPrefix(rel, "std/") && strings.HasSuffix(rel, ".ergo"):
+			stdErgo++
+		}
+	}
+	if compilerErgo == 0 || stdErgo == 0 {
+		t.Fatalf("the generator's inputs hold %d compiler and %d std Ergo files: the law tests nothing", compilerErgo, stdErgo)
+	}
+	if digest(ergoCommit) != pinned {
+		t.Fatal("an edit of compiler/** and std/** Ergo alone changes the generator digest: generated.sum would change and TestLinkedGoIsFresh fail on every compiler commit")
+	}
+	var goFiles, picked []string
+	module := false
+	for _, f := range files {
+		rel, _ := filepath.Rel(root, f)
+		rel = filepath.ToSlash(rel)
+		switch {
+		case rel == "go.mod":
+			picked = append(picked, rel)
+		case strings.HasPrefix(rel, "internal/linked/code/ergo/") && !module:
+			module = true
+			picked = append(picked, rel)
+		case strings.HasSuffix(rel, ".go") && strings.HasPrefix(rel, "std/"):
+			picked = append(picked, rel)
+		case strings.HasSuffix(rel, ".go") && !ergoCommit(rel):
+			goFiles = append(goFiles, rel)
+		}
+	}
+	r := rand.New(rand.NewPCG(20261201, 5))
+	for range 6 {
+		picked = append(picked, goFiles[r.IntN(len(goFiles))])
+	}
+	for _, rel := range picked {
+		if digest(func(f string) bool { return f == rel }) == pinned {
+			t.Errorf("an edit of %s, a generator input, leaves the generator digest: TestLinkedGoIsFresh would pass a stale generation", rel)
+		}
 	}
 }
