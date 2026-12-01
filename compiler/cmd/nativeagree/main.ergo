@@ -36,7 +36,7 @@ import os
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops [-rows native.externs]... ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json | nativeagree frames EXE REPORT"}
+	os.Exit{Code: 2, Message: "usage: nativeagree corpus -o DIR [-pkg NAME=FILE.ergo]... | nativeagree link -o DIR RUNTIME.o... | nativeagree ir -o DIR [-rows native.externs]... NAME=ergoir.json... | nativeagree ops [-rows native.externs]... ergoir.json | nativeagree moves [-rows native.externs]... ergoir.json | nativeagree forms [-rows native.externs]... ergoir.json | nativeagree externs ergoir.json | nativeagree frames EXE REPORT"}
 }
 
 let exeMode = fs.Mode{Owner: fs.ReadWriteExecute, Group: fs.NoAccess, Other: fs.NoAccess}
@@ -367,6 +367,17 @@ func main() fails os.Exit needs os.Ambient {
 			}
 			let text = try readBytes(rest[0])
 			let lines = nativelower.OpsOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}) catch {
+			case nativeplan.NotLowered as n:
+				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
+			}
+			io.Stdout.Print(strings.Join(lines, "\n") + "\n")
+		} else if args[0] == "moves" && args.Len() >= 2 {
+			let (rows, rest) = try rowsOf(args[1:args.Len()])
+			if rest.Len() != 1 {
+				return usage()
+			}
+			let text = try readBytes(rest[0])
+			let lines = nativelower.ResultMovesOfIR(nativelower.IRSource{Path: "main", Text: text.Text(), Rows: rows}) catch {
 			case nativeplan.NotLowered as n:
 				return os.Exit{Code: 1, Message: "nativeagree: " + n.Stage + " " + n.Kind + ": " + n.Why}
 			}

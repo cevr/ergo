@@ -6,56 +6,80 @@ import dense
 import option
 import slices
 
-type recordIndex { recs Map[string, recordShape], types Map[string, bool] }
+// RecordFacts is what the record-literal rules (one-field-key,
+// redundant-type-args) read of one package, apart from where the package
+// sits: the names of its types, the shape of each of its records, and
+// each literal of a written record type that one of the rules may report.
+// A rule reads another package only through its RecordFacts, so a run
+// that keeps no tree reads the facts a store kept in the package's
+// PackageCopies, any other run reads them from the trees
+// (RecordFactsOf), and both give the same findings; a record that gains a
+// field in one package changes the findings of another through its facts
+// alone.
+type RecordFacts { types []string, records []namedShape, sites []literalSite }
+
+// ImportedPackage is a package the linted packages import from outside
+// the workspace (std, the prelude among them), by its path, with its
+// RecordFacts: what a record-literal rule reads of it.
+type ImportedPackage { Path string, Facts RecordFacts }
+
+type namedShape { name string, shape recordShape }
 
 type recordShape { params []string, fields []fieldShape, plain bool }
 
 type fieldShape { name string, typ string }
 
-func recordIndexOf(inp Input, w Workspace) recordIndex {
-	let mut ix = recordIndex{recs: Map[string, recordShape]{}, types: Map[string, bool]{}}
-	let mut paths = slices.Repeat([]string{""}, inp.Units.Len())
-	for wp in w.Packages {
-		if wp.Unit >= 0 && wp.Unit < inp.Units.Len() {
-			paths[wp.Unit] = wp.Path
-		}
-	}
-	for ui, u in inp.Units {
-		indexRecords(&ix, if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }, u)
-	}
-	for u in w.Imported {
-		indexRecords(&ix, u.Path, u)
-	}
-	ix
-}
+// literalSite is a literal in file file of the package whose written type
+// names the record name, bare (pkg "") or of the package pkg an import
+// names; one is its key when it holds one keyed element whose key is a
+// name; args are the texts of its type arguments, with the brackets' span
+// and its elements, when its type has them.
+type literalSite { file int, pkg string, name string, one option.Option[keySite], args []string, brackets span, elts []eltFact }
 
-func indexRecords(ix mut recordIndex, path string, u UnitInput) {
-	if path == "" {
-		return
-	}
-	let short = stdShortPath(path)
-	for f in u.Files {
-		if f.Parsed.Failed {
+type keySite { key string, at span }
+
+type span { at int, end int, line int, column int }
+
+// eltFact is an element of a literal with type arguments: its key ("" and
+// keyed false when it has none) and the type its value's text says
+// (evidentType).
+type eltFact { keyed bool, key string, evident string }
+
+type recordIndex { recs Map[string, recordShape], types Map[string, bool] }
+
+// RecordFactsOf is u's RecordFacts, read from its trees: its bind files'
+// when it has one per file, else its files'. A package outside the
+// workspace (Dependency) has no literal the rules report, so its sites
+// are not read.
+func RecordFactsOf(u UnitInput) RecordFacts {
+	let mut names = []string{}
+	let mut records = []namedShape{}
+	let mut sites = []literalSite{}
+	let binds = u.BindFiles.Len() == u.Files.Len()
+	for fIdx, f in u.Files {
+		let p = if binds { u.BindFiles[fIdx].Parsed } else { f.Parsed }
+		if p.Failed {
 			continue
 		}
-		let t = f.Parsed.Tree
+		let t = p.Tree
 		let fl = syntax.FileOf(t, syntax.Root(t))
 		for i in 0..syntax.Len(fl.Decls) {
 			match syntax.ViewOf(t, syntax.Item(t, fl.Decls, i)) {
 			case syntax.TypeDecl as td:
-				(*ix).types[path+"\x00"+types.NameText(f.Parsed, td.Name)] = true
+				names = names.Append(types.NameText(p, td.Name))
 			case _:
 			}
 		}
-		for r in types.Records(f.Parsed, path == "prelude") {
-			(*ix).types[path+"\x00"+r.Name] = true
-			let shape = recordShapeOf(f.Parsed, r)
-			(*ix).recs[path+"\x00"+r.Name] = shape
-			if short != "" {
-				(*ix).recs[short+"\x00"+r.Name] = shape
-			}
+		for r in types.Records(p, u.Path == "prelude") {
+			names = names.Append(r.Name)
+			let shape = recordShapeOf(p, r)
+			records = records.Append(namedShape{name: r.Name, shape: shape})
+		}
+		if !u.Dependency {
+			literalSites(p, f.Src, fIdx, &sites)
 		}
 	}
+	RecordFacts{types: names, records: records, sites: sites}
 }
 
 func recordShapeOf(p syntax.Parsed, r types.Record) recordShape {
@@ -90,28 +114,90 @@ func recordShapeOf(p syntax.Parsed, r types.Record) recordShape {
 	recordShape{params: r.Params, fields: fields, plain: plain}
 }
 
-func writtenRecordKey(p syntax.Parsed, cl syntax.CompositeLit, path string, imports Map[string, string], ix recordIndex) option.Option[string] {
+// literalSites appends f's literals that a record-literal rule may
+// report: those with a written record type and no base that hold one
+// element keyed by a name (one-field-key) or whose type has type
+// arguments (redundant-type-args).
+func literalSites(p syntax.Parsed, src string, fIdx int, out mut []literalSite) {
 	let t = p.Tree
-	let mut n = match dense.Unpack(cl.Type) {
-	case option.Some{x}:
-		x
-	case option.None:
-		return option.None
-	}
-	if syntax.KindOf(t, n) == syntax.KIndexExpr {
-		n = syntax.IndexExprOf(t, n).X
-	}
-	if syntax.KindOf(t, n) == syntax.KIdent {
-		let local = path + "\x00" + NodeText(p, n)
-		if ix.types.Get(local) != option.None {
-			return option.Some{local}
+	let imports = fileImportAliasesDecls(p)
+	let lines = syntax.LinesOf(src)
+	for i in 0..syntax.NumNodes(t) {
+		let node = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, node) != syntax.KCompositeLit {
+			continue
 		}
-		for b in []string{"prelude", "core", "option", "collections"} {
-			if ix.types.Get(b + "\x00" + NodeText(p, n)) != option.None {
-				return option.Some{b + "\x00" + NodeText(p, n)}
+		let cl = syntax.CompositeLitOf(t, node)
+		if dense.Unpack(cl.Base) != option.None {
+			continue
+		}
+		let ty = match dense.Unpack(cl.Type) {
+		case option.Some{x}:
+			x
+		case option.None:
+			continue
+		}
+		let (pkg, name) = match writtenRecord(p, ty, imports) {
+		case option.Some{r}:
+			r
+		case option.None:
+			continue
+		}
+		let one = oneKeyOf(p, cl, lines)
+		let mut args = []string{}
+		let mut brackets = span{at: 0, end: 0, line: 0, column: 0}
+		let mut elts = []eltFact{}
+		if syntax.KindOf(t, ty) == syntax.KIndexExpr {
+			let ie = syntax.IndexExprOf(t, ty)
+			for j in 0..syntax.Len(ie.Indices) {
+				args = args.Append(NodeText(p, syntax.Item(t, ie.Indices, j)))
+			}
+			brackets = spanOf(lines, syntax.TokPos(p, ie.Lbrack), syntax.TokEnd(p, ie.Rbrack))
+			for j in 0..syntax.Len(cl.Elts) {
+				let e = syntax.Item(t, cl.Elts, j)
+				elts = elts.Append(if syntax.KindOf(t, e) == syntax.KKeyValueExpr {
+					let kv = syntax.KeyValueExprOf(t, e)
+					eltFact{keyed: true, key: NodeText(p, kv.Key), evident: evidentType(p, kv.Value)}
+				} else {
+					eltFact{keyed: false, key: "", evident: evidentType(p, e)}
+				})
 			}
 		}
+		if one != option.None || args.Len() > 0 {
+			*out = (*out).Append(literalSite{file: fIdx, pkg: pkg, name: name, one: one, args: args, brackets: brackets, elts: elts})
+		}
+	}
+}
+
+func oneKeyOf(p syntax.Parsed, cl syntax.CompositeLit, lines syntax.Lines) option.Option[keySite] {
+	let t = p.Tree
+	if syntax.Len(cl.Elts) != 1 {
 		return option.None
+	}
+	let e = syntax.Item(t, cl.Elts, 0)
+	if syntax.KindOf(t, e) != syntax.KKeyValueExpr {
+		return option.None
+	}
+	let kv = syntax.KeyValueExprOf(t, e)
+	if syntax.KindOf(t, kv.Key) != syntax.KIdent {
+		return option.None
+	}
+	option.Some{keySite{key: NodeText(p, kv.Key), at: spanOf(lines, syntax.NodePos(p, kv.Key), syntax.NodePos(p, kv.Value))}}
+}
+
+func spanOf(lines syntax.Lines, at int, end int) span {
+	let pos = syntax.PositionOf(lines, at)
+	span{at: at, end: end, line: pos.Line, column: pos.Column}
+}
+
+// writtenRecord is the record a literal's written type ty names: ("", T)
+// for T or T[A], (path, T) for pkg.T or pkg.T[A] with pkg imported as
+// path; none for any other type.
+func writtenRecord(p syntax.Parsed, ty dense.ID[syntax.Node], imports Map[string, string]) option.Option[(string, string)] {
+	let t = p.Tree
+	let n = if syntax.KindOf(t, ty) == syntax.KIndexExpr { syntax.IndexExprOf(t, ty).X } else { ty }
+	if syntax.KindOf(t, n) == syntax.KIdent {
+		return option.Some{("", NodeText(p, n))}
 	}
 	if syntax.KindOf(t, n) != syntax.KSelectorExpr {
 		return option.None
@@ -122,16 +208,127 @@ func writtenRecordKey(p syntax.Parsed, cl syntax.CompositeLit, path string, impo
 	}
 	match imports.Get(NodeText(p, sel.X)) {
 	case option.Some{ip}:
-		option.Some{ip + "\x00" + NodeText(p, sel.Sel)}
+		option.Some{(ip, NodeText(p, sel.Sel))}
 	case option.None:
 		option.None
+	}
+}
+
+// readFacts is the record facts read from the trees of each unit of inp
+// whose package carries none (at gives each unit's place in them, -1 for
+// one that carries its own), and the index of the records of every unit
+// and of w's imported packages, by each package's path. Facts a package
+// carries are read where they are, never copied.
+func readFacts(inp Input, w Workspace) ([]RecordFacts, []int, recordIndex) {
+	let mut ix = recordIndex{recs: Map[string, recordShape]{}, types: Map[string, bool]{}}
+	let mut paths = slices.Repeat([]string{""}, inp.Units.Len())
+	let mut carrier = slices.Repeat([]int{-1}, inp.Units.Len())
+	for pi, wp in w.Packages {
+		if wp.Unit >= 0 && wp.Unit < inp.Units.Len() {
+			paths[wp.Unit] = wp.Path
+			if wp.Copies != option.None {
+				carrier[wp.Unit] = pi
+			}
+		}
+	}
+	let mut fresh = []RecordFacts{}
+	let mut at = slices.Repeat([]int{-1}, inp.Units.Len())
+	for ui, u in inp.Units {
+		let path = if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }
+		if carrier[ui] >= 0 {
+			match w.Packages[carrier[ui]].Copies {
+			case option.Some{c}:
+				indexRecords(&ix, path, c.Records)
+			case option.None:
+			}
+		} else {
+			at[ui] = fresh.Len()
+			fresh = fresh.Append(RecordFactsOf(u))
+			indexRecords(&ix, path, fresh[at[ui]])
+		}
+	}
+	for ip in w.Imported {
+		indexRecords(&ix, ip.Path, ip.Facts)
+	}
+	(fresh, at, ix)
+}
+
+func indexRecords(ix mut recordIndex, path string, fx RecordFacts) {
+	if path == "" {
+		return
+	}
+	let short = stdShortPath(path)
+	for n in fx.types {
+		(*ix).types[path+"\x00"+n] = true
+	}
+	for r in fx.records {
+		(*ix).recs[path+"\x00"+r.name] = r.shape
+		if short != "" {
+			(*ix).recs[short+"\x00"+r.name] = r.shape
+		}
+	}
+}
+
+// recordOf is the shape of the record site's written type names, read in
+// the package at path: a bare name is the package's own type, else one of
+// the packages every program sees.
+func recordOf(s literalSite, path string, ix recordIndex) option.Option[recordShape] {
+	if s.pkg != "" {
+		return ix.recs.Get(s.pkg + "\x00" + s.name)
+	}
+	for b in []string{path, "prelude", "core", "option", "collections"} {
+		if ix.types.Get(b+"\x00"+s.name) != option.None {
+			return ix.recs.Get(b + "\x00" + s.name)
+		}
+	}
+	option.None
+}
+
+// CheckRecordLiterals emits the findings of the record-literal rules over
+// the workspace's packages, each at its severity: one-field-key (L178)
+// and redundant-type-args (L179). A generated package is not read.
+func CheckRecordLiterals(inp Input, w Workspace, oneSev uint8, argsSev uint8, out mut []Finding) {
+	if oneSev == SeverityOff && argsSev == SeverityOff {
+		return
+	}
+	let (fresh, at, ix) = readFacts(inp, w)
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= at.Len() {
+			continue
+		}
+		match wp.Copies {
+		case option.Some{c}:
+			judgeSites(c.Records.sites, wp, ix, oneSev, argsSev, out)
+		case option.None:
+			if at[wp.Unit] >= 0 {
+				judgeSites(fresh[at[wp.Unit]].sites, wp, ix, oneSev, argsSev, out)
+			}
+		}
+	}
+}
+
+func judgeSites(sites []literalSite, wp WorkspacePackage, ix recordIndex, oneSev uint8, argsSev uint8, out mut []Finding) {
+	for s in sites {
+		if s.file >= wp.Files.Len() {
+			continue
+		}
+		match recordOf(s, wp.Path, ix) {
+		case option.Some{shape}:
+			if oneSev != SeverityOff {
+				oneFieldKey(s, shape, wp.Files[s.file], oneSev, out)
+			}
+			if argsSev != SeverityOff {
+				redundantTypeArgs(s, shape, wp.Files[s.file], argsSev, out)
+			}
+		case option.None:
+		}
 	}
 }
 
 func sourceRuleInput(src string) (int, Input, Workspace) {
 	let p = syntax.Parse(src)
 	if p.Failed {
-		return (-1, Input{Checked: false, Closed: false, ModuleDirs: Map[string, string]{}, Glossaries: Map[string, string]{}, Units: []UnitInput{}}, Workspace{Packages: []WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []UnitInput{}})
+		return (-1, Input{Checked: false, Closed: false, ModuleDirs: Map[string, string]{}, Glossaries: Map[string, string]{}, Units: []UnitInput{}}, Workspace{Packages: []WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []ImportedPackage{}})
 	}
 	let bfiles = []bind.File{bind.File{Name: "a.ergo", Parsed: p}}
 	let mut lu = load.UnitOf(load.TablesOf("", ""), bfiles, []string{"p/a.ergo"})
@@ -156,7 +353,7 @@ func sourceRuleInput(src string) (int, Input, Workspace) {
 			BindFiles:  bfiles, Typed: option.Some{typed},
 		}},
 	}
-	let ws = Workspace{Packages: []WorkspacePackage{WorkspacePackage{Unit: 0, Module: "m", Path: "m/p", Dir: "p", Generated: false, Entry: false, Imports: []int{}, Files: []string{"p/a.ergo"}, KillSets: "", Copies: option.None}}, Std: Map[string, bool]{}, Imported: []UnitInput{}}
+	let ws = Workspace{Packages: []WorkspacePackage{WorkspacePackage{Unit: 0, Module: "m", Path: "m/p", Dir: "p", Generated: false, Entry: false, Imports: []int{}, Files: []string{"p/a.ergo"}, KillSets: "", Copies: option.None}}, Std: Map[string, bool]{}, Imported: []ImportedPackage{}}
 	(typed.T.LookupDiags.Len(), inp, ws)
 }
 

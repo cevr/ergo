@@ -1209,7 +1209,9 @@ func irNoCalls(list []*irExpr) bool {
 // backing array), a function literal or an address.
 func irCallsOrWrites(e *irExpr) bool {
 	switch e.K {
-	case "call", "pcall", "mcall", "vcall", "builtin", "recover", "append", "func", "addr":
+	case "mcall":
+		return !e.Narrow // a shared-slot narrow reads its receiver alone
+	case "call", "pcall", "vcall", "builtin", "recover", "append", "func", "addr":
 		return true
 	}
 	return false

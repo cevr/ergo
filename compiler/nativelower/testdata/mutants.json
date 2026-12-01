@@ -633,7 +633,7 @@
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "copyMany",
-      "from": "\temitMoves(a, moves, []uint8{rax})\n",
+      "from": "\temitSwaps(a, moves)\n",
       "to": "\tfor m in moves {\n\t\tobjfmt.MovRR(a, m.Dst, m.Src)\n\t}\n",
       "rule": "A record's, union's or copy's register words move as one parallel move: a word of the result may share a register with a source word read later.",
       "killers": [
@@ -734,6 +734,66 @@
       "rule": "A promoted StorePtr copies the stored value into the slot, and the reference counts see the copy (NB-6C r3).",
       "killers": [
         "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "nativelower-swap-reads-overwritten",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/swaps.ergo",
+      "decl": "swapSequence",
+      "from": "let src = if q.Src == m.Dst { m.Src } else { q.Src }",
+      "to": "let src = q.Src",
+      "rule": "After an exchange breaks a cycle of copies, the copy that read the exchanged Dst reads its old value where it went (the Src).",
+      "killers": [
+        "compiler/nativelower:law:SwapsAreParallel"
+      ]
+    },
+    {
+      "name": "nativelower-result-pool-dropped",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "widened",
+      "from": "Pool: req.Pool.Concat(resultPool), ",
+      "to": "Pool: req.Pool, ",
+      "rule": "The second allocation adds the result registers: a result is built and read where it is returned and arrives.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-result-hints-dropped",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "allocRequest",
+      "from": "\t\t\t\t\thints[first[s]+w] = retRegs[rw]\n",
+      "to": "",
+      "rule": "A returned value's words and a call's result words are hinted the result registers they leave or arrive in.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-scratch-unreserved",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "opScratch",
+      "from": "\tcase _:\n\t\tallScratch\n",
+      "to": "\tcase _:\n\t\t[]uint8{}\n",
+      "rule": "An op form scratchOf does not read reserves rax, rcx and rdx: no slot occupied there holds one.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-arith-operand-scratch-unreserved",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "opScratch",
+      "from": "\t\tif memWord(fr, x.A, 0) || memWord(fr, x.B, 0) {\n\t\t\tout = out.Append(rcx)\n",
+      "to": "\t\tif false {\n\t\t\tout = out.Append(rcx)\n",
+      "rule": "An in-place arithmetic op with an operand in memory loads it through rcx: no slot occupied there holds rcx.",
+      "killers": [
+        "compiler/nativelower:SpilledSlotsAgreeWithEval"
       ]
     },
     {
@@ -898,6 +958,56 @@
       "from": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))",
       "to": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(i+w))",
       "rule": "A []string literal lays out each element in two words (data, length): one word per element overlaps them. Killed by hand: 16 of 16 tuple programs print other output than the Go route (2026-11-30).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-fail-report-prints-go-name",
+      "origin": "nativelower exit report",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "emitFailEntry",
+      "from": "writeConst(a, o, 2, \"error: \"+text.Name+\"{\")",
+      "to": "writeConst(a, o, 2, \"error: \"+td.Name+\"{\")",
+      "rule": "A failure of main is reported by the name the IR head's Ergo gives it (fs.NotFound), as the Go route's report prints, not the Go type's name (runtime/v1.NotFound).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-failure-without-ergo-name-reported",
+      "origin": "nativelower exit report",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "failuresReported",
+      "from": "named = named || ht.Name == name && ht.Ergo != \"\"",
+      "to": "named = named || ht.Name == name",
+      "rule": "A member of main's failure row that the head gives no Ergo name (and is not the exit cause) is refused when the program builds, never a trap at run time (FailuresNeedAnErgoName).",
+      "killers": ["compiler/nativelower:law:FailuresNeedAnErgoName"]
+    },
+    {
+      "name": "nativelower-tabs-ready-true",
+      "origin": "nativelower memo tables",
+      "file": "compiler/nativelower/tabs.ergo",
+      "decl": "TabsFolded",
+      "from": "let vFalse = strOf(&strs, \"false\")",
+      "to": "let vFalse = strOf(&strs, \"true\")",
+      "rule": "A memo table's Ready folds to false: every call computes its value. Folded to true the call reads a table no one fills (the zero of its element) and its output is not the Go route's.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-tabs-fill-keeps-index",
+      "origin": "nativelower memo tables",
+      "file": "compiler/nativelower/tabs.ergo",
+      "decl": "TabsFolded",
+      "from": "for k in 2..n+1 {",
+      "to": "for k in 1..n+1 {",
+      "rule": "A fill(i, args…) folds to a call of the function on args alone: its first argument, the table index, is dropped.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-prune-skips-live-chain",
+      "origin": "nativelower prune",
+      "file": "compiler/nativelower/prune.ergo",
+      "decl": "liveSlots",
+      "from": "if candidate(p, f, op) && anyLive(nativeobj.OpDefs(op), live) {",
+      "to": "if false {",
+      "rule": "A value-only op whose result feeds a live slot through other value-only ops is live: Pruned removes only the ops no effect, call, return or address reaches.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     },
     {

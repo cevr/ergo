@@ -420,18 +420,26 @@ func RunWithWorkspace(conf Configuration, inp Input, ws Workspace) Result {
 }
 
 // ReadsOnlyCopies reports that a RunWithWorkspace of conf reads a
-// package's files no further than its Copies and the trees KeepsTree
-// keeps: no rule of conf reads a file or the program, and no rule over
-// the workspace's tests runs.
+// package's files no further than its PackageCopies and the trees
+// KeepsTree keeps: every rule conf turns on declares it reads no more
+// (RuleMeta.Stored).
 func ReadsOnlyCopies(conf Configuration) bool {
-	!NeedsProgram(conf) && slices.All([]string{"table-rows", "subsumed-law", "duplicate-kill-set", "one-field-key", "redundant-type-args"}, func(r string) bool { RuleSeverity(conf, r) == SeverityOff })
+	if NeedsProgram(conf) {
+		return false
+	}
+	for i, meta in allRulesList {
+		if conf.Severities[i] != SeverityOff && !meta.Stored {
+			return false
+		}
+	}
+	true
 }
 
 // KeepsTree reports a file whose tree a run that ReadsOnlyCopies still
 // reads: one that failed to parse, or one holding a suppression directive.
-func KeepsTree(f FileInput) bool {
-	f.Parsed.Failed || strings.Contains(f.Src, DirectiveWord)
-}
+func KeepsTree(f FileInput) bool { keepsTreeOf(f.Parsed, f.Src) }
+
+func keepsTreeOf(p syntax.Parsed, src string) bool { p.Failed || strings.Contains(src, DirectiveWord) }
 
 func wsNamesOf(inp Input, ws option.Option[Workspace]) [][]string {
 	let mut wsNames = slices.Repeat([][]string{[]string{}}, inp.Units.Len())
@@ -454,8 +462,7 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 		CheckDuplicateFuncs(inp, w, conf.Severities[idx], &raw)
 	case option.None:
 	}
-	CheckOneFieldKey(inp, w, RuleSeverity(conf, "one-field-key"), &raw)
-	CheckRedundantTypeArgs(inp, w, RuleSeverity(conf, "redundant-type-args"), &raw)
+	CheckRecordLiterals(inp, w, RuleSeverity(conf, "one-field-key"), RuleSeverity(conf, "redundant-type-args"), &raw)
 	let rows = RuleSeverity(conf, "table-rows")
 	let subsumed = RuleSeverity(conf, "subsumed-law")
 	let kills = RuleSeverity(conf, "duplicate-kill-set")

@@ -10,22 +10,29 @@ import strings
 // CopiesTextVersion names the form EncodePackageCopies writes: a change
 // of the form or of what PackageCopiesOf computes is a new version, and a
 // text of another version decodes to none.
-let CopiesTextVersion = "ergo-lint-copies/1"
+let CopiesTextVersion = "ergo-lint-copies/2"
 
 // PackageCopies is what a run whose rules read only copies (ReadsOnlyCopies)
 // takes from a package's trees: the paths it imports, which of its files
-// keep their tree (KeepsTree, in file order) and its Copies. A store keeps
-// it in place of the trees, keyed by the files' bytes.
-type PackageCopies { Imports []string, Keep []bool, Copies Copies }
+// keep their tree (KeepsTree, in file order), its Copies and its
+// RecordFacts. A store keeps it in place of the trees, keyed by the files'
+// bytes.
+type PackageCopies { Imports []string, Keep []bool, Copies Copies, Records RecordFacts }
 
-// PackageCopiesOf is u's PackageCopies, read from its trees.
+// PackageCopiesOf is u's PackageCopies, read from its trees. A package
+// outside the workspace (Dependency) has no copies a rule weighs and
+// keeps no tree.
 func PackageCopiesOf(u UnitInput) PackageCopies {
 	let files = if u.BindFiles.Len() == u.Files.Len() {
 		u.BindFiles
 	} else {
 		slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
 	}
-	PackageCopies{Imports: bind.Imports(files), Keep: slices.Transform(u.Files, KeepsTree), Copies: CopiesOf(u)}
+	let mut keep = []bool{}
+	for i, f in u.Files {
+		keep = keep.Append(!u.Dependency && keepsTreeOf(files[i].Parsed, f.Src))
+	}
+	PackageCopies{Imports: bind.Imports(files), Keep: keep, Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u)}
 }
 
 // EncodePackageCopies is p as text DecodePackageCopies reads back: every
@@ -78,8 +85,135 @@ func EncodePackageCopies(p PackageCopies) string {
 			PutField(&b, s.Key)
 		}
 	}
+	putRecordFacts(&b, p.Records)
 	PutField(&b, "end")
 	b.String()
+}
+
+func putRecordFacts(b mut strings.Builder, fx RecordFacts) {
+	putStrings(b, fx.types)
+	putInt(b, fx.records.Len())
+	for r in fx.records {
+		PutField(b, r.name)
+		putStrings(b, r.shape.params)
+		putInt(b, r.shape.fields.Len())
+		for f in r.shape.fields {
+			PutField(b, f.name)
+			PutField(b, f.typ)
+		}
+		putBool(b, r.shape.plain)
+	}
+	putInt(b, fx.sites.Len())
+	for s in fx.sites {
+		putInt(b, s.file)
+		PutField(b, s.pkg)
+		PutField(b, s.name)
+		match s.one {
+		case option.Some{k}:
+			putBool(b, true)
+			PutField(b, k.key)
+			putSpan(b, k.at)
+		case option.None:
+			putBool(b, false)
+		}
+		putStrings(b, s.args)
+		putSpan(b, s.brackets)
+		putInt(b, s.elts.Len())
+		for e in s.elts {
+			putBool(b, e.keyed)
+			PutField(b, e.key)
+			PutField(b, e.evident)
+		}
+	}
+}
+
+func putStrings(b mut strings.Builder, xs []string) {
+	putInt(b, xs.Len())
+	for x in xs {
+		PutField(b, x)
+	}
+}
+
+func putBool(b mut strings.Builder, v bool) { PutField(b, if v { "1" } else { "0" }) }
+
+func putSpan(b mut strings.Builder, s span) {
+	putInt(b, s.at)
+	putInt(b, s.end)
+	putInt(b, s.line)
+	putInt(b, s.column)
+}
+
+func readRecordFacts(r mut copiesReader) RecordFacts fails badCopiesText {
+	let names = try readStrings(r)
+	let nr = try readCount(r)
+	let mut records = []namedShape{}
+	for _ in 0..nr {
+		let name = try readField(r)
+		let params = try readStrings(r)
+		let nf = try readCount(r)
+		let mut fields = []fieldShape{}
+		for _ in 0..nf {
+			let fname = try readField(r)
+			let ftyp = try readField(r)
+			fields = fields.Append(fieldShape{name: fname, typ: ftyp})
+		}
+		let plain = try readBool(r)
+		records = records.Append(namedShape{name: name, shape: recordShape{params: params, fields: fields, plain: plain}})
+	}
+	let ns = try readCount(r)
+	let mut sites = []literalSite{}
+	for _ in 0..ns {
+		let file = try readInt(r)
+		let pkg = try readField(r)
+		let name = try readField(r)
+		let one = if try readBool(r) {
+			let key = try readField(r)
+			let at = try readSpan(r)
+			option.Some{keySite{key: key, at: at}}
+		} else {
+			option.None
+		}
+		let args = try readStrings(r)
+		let brackets = try readSpan(r)
+		let ne = try readCount(r)
+		let mut elts = []eltFact{}
+		for _ in 0..ne {
+			let keyed = try readBool(r)
+			let key = try readField(r)
+			let evident = try readField(r)
+			elts = elts.Append(eltFact{keyed: keyed, key: key, evident: evident})
+		}
+		sites = sites.Append(literalSite{file: file, pkg: pkg, name: name, one: one, args: args, brackets: brackets, elts: elts})
+	}
+	RecordFacts{types: names, records: records, sites: sites}
+}
+
+func readStrings(r mut copiesReader) []string fails badCopiesText {
+	let n = try readCount(r)
+	let mut out = []string{}
+	for _ in 0..n {
+		out = out.Append(try readField(r))
+	}
+	out
+}
+
+func readBool(r mut copiesReader) bool fails badCopiesText {
+	match try readField(r) {
+	case "1":
+		true
+	case "0":
+		false
+	case _:
+		badCopiesText
+	}
+}
+
+func readSpan(r mut copiesReader) span fails badCopiesText {
+	let at = try readInt(r)
+	let end = try readInt(r)
+	let line = try readInt(r)
+	let column = try readInt(r)
+	span{at: at, end: end, line: line, column: column}
 }
 
 // DecodePackageCopies is the PackageCopies EncodePackageCopies wrote as
@@ -138,7 +272,7 @@ func readField(r mut copiesReader) string fails badCopiesText {
 		return badCopiesText
 	}
 	r.at = start + n
-	r.text[start:start+n]
+	r.text[start : start+n]
 }
 
 func readInt(r mut copiesReader) int fails badCopiesText {
@@ -235,6 +369,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		}
 		raws = raws.Append(rawCopy{pkg: pkg, at: at, own: own, row: row, file: file, kind: kind, name: name, line: line, lines: lines, exact: exact, shape: shape, open: open, imports: imports, spots: spots})
 	}
+	let records = try readRecordFacts(r)
 	if try readField(r) != "end" {
 		return badCopiesText
 	}
@@ -246,7 +381,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		let d = semhash.Decl{File: x.file, Row: dense.IDAt(count, x.row), Kind: x.kind, Name: x.name, Line: x.line, Lines: x.lines, Exact: x.exact, Shape: x.shape, Open: x.open, Imports: x.imports, Spots: x.spots}
 		copyOf{pkg: x.pkg, d: d, own: x.own, at: x.at}
 	})
-	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}}
+	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records}
 }
 
 // rawCopy is a copyOf as its text holds it, its row a position the
@@ -269,11 +404,12 @@ type rawCopy {
 }
 
 // CopiesTextRoundTrips: the text of a package's PackageCopies decodes to
-// them, and every cut of it decodes to none, so a store that kept the
-// text gives back what PackageCopiesOf gave or nothing.
+// them, its RecordFacts among them, and every cut of it decodes to none,
+// so a store that kept the text gives back what PackageCopiesOf gave or
+// nothing.
 law CopiesTextRoundTrips(pick int, cut int) {
-	let (inp, ws) = workspaceOf(dupPkgs, []string{"strings"})
-	let p = ws.Packages[((pick % ws.Packages.Len()) + ws.Packages.Len()) % ws.Packages.Len()]
+	let (inp, ws) = workspaceOf(copiesPkgs, []string{"strings"})
+	let p = ws.Packages[((pick%ws.Packages.Len())+ws.Packages.Len())%ws.Packages.Len()]
 	let c = PackageCopiesOf(inp.Units[p.Unit])
 	let text = EncodePackageCopies(c)
 	let k = ((cut % text.Len()) + text.Len()) % text.Len()

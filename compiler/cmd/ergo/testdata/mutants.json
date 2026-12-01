@@ -2,6 +2,17 @@
   "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
   "mutants": [
     {
+      "name": "lint-dup-warm-driver-drops-copies",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "Copies: option.Some{read.Copies}",
+      "to": "Copies: option.None",
+      "rule": "A copies-only run hands each package's PackageCopies to the rules, whose trees it dropped.",
+      "killers": ["compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "driver-cli-help-leaks-native-flag",
       "origin": "wf10 SELFHOST-DRIVER-CLI",
       "file": "compiler/cmd/ergo/help.ergo",
