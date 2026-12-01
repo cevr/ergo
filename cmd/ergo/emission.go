@@ -3,8 +3,8 @@ package main
 import (
 	"os"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // fallbackOff reports whether IR lowering refuses bodies that fall back to
@@ -42,8 +42,8 @@ func fallbackKey(opts fileOptions) string {
 // an edit of the IR lowering replayed the examples runner's old verdicts
 // (gate-speed GS32c). The caller adds what only a build needs (output,
 // cache, toolchain, reuse).
-func emissionRequest(opts fileOptions, l loaded, mode build.Mode) sketchfront.BuildRequest {
-	req := sketchfront.BuildRequest{Mode: mode, Source: l.source.Admitted(), IR: true}
+func emissionRequest(opts fileOptions, l loaded, mode build.Mode) stage0front.BuildRequest {
+	req := stage0front.BuildRequest{Mode: mode, Source: l.source.Admitted(), IR: true}
 	req.NoViews, req.Rewrites = opts.noViews, opts.rewrites
 	req.NoFallback = fallbackOff(opts)
 	if mode == build.ModeBuild {

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // fakePS puts a ps on PATH that prints the given lines, then prints nothing

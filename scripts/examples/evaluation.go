@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/report"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // checkTarget uses the same package and default seed as the native test

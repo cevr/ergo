@@ -2,7 +2,7 @@
 // reads and the Go checker records in its Info (check/info.go): the
 // program's entry, each operations conversion and each with's bindings.
 // They are the input of a with's lowering and of the known-provider
-// fixpoint (internal/sketch/lower ir_with.go, provider.go):
+// fixpoint (internal/stage0/lower ir_with.go, provider.go):
 //   - Entry: main's error and capability rows, and whether its error row
 //     holds os.Exit, the exit cause (spec, Exit causes);
 //   - Convs: where a value goes into an operation type, its type, the

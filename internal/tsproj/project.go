@@ -12,10 +12,10 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 type Options struct {

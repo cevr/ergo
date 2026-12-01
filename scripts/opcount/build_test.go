@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // write puts each file (path relative to dir) into dir.

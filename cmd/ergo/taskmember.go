@@ -9,10 +9,10 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // memberGen is a package `ergo gen` wrote in a member: its kind, the
@@ -64,7 +64,7 @@ func memberGens(root, dir string, nested map[string]bool, elsewhere *[]Elsewhere
 		if !d.IsDir() {
 			return nil
 		}
-		if rel != dir && (nested[rel] || !sketchfront.AdmitFolder(d.Name())) {
+		if rel != dir && (nested[rel] || !stage0front.AdmitFolder(d.Name())) {
 			return filepath.SkipDir
 		}
 		kind, from, name, ok, err := readGenMarker(p)
@@ -132,7 +132,7 @@ func ownedElsewhere(r *task.Runner, nodes []task.Node, pkgs []Elsewhere) (map[st
 // declaration order already respects the requires edges; after one, a
 // member's run is ordered by what it read as every node is.
 func memberNodes(root string) (nodes []task.Node, elsewhere []Elsewhere, err error) {
-	ws, err := sketchfront.DiscoverWorkspace(nil, root)
+	ws, err := stage0front.DiscoverWorkspace(nil, root)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -236,7 +236,7 @@ func walkInputs(root, dir string, in *task.Inputs) error {
 // in the tree at root.
 func regenerate(root string, g memberGen) error {
 	dir := filepath.Join(root, filepath.FromSlash(g.contract))
-	analysis, err := sketchfront.CheckDir(dir)
+	analysis, err := stage0front.CheckDir(dir)
 	if err != nil {
 		return err
 	}

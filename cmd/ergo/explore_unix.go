@@ -7,9 +7,9 @@ import (
 	"os/exec"
 	"syscall"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/runtime/explore/sched"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/runtime/explore/sched"
 )
 
 // startWorker starts the explored test binary as a worker (sched.Serve in

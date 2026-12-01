@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The Go runners of std testing (docs/spec/stdlib.md, Testing; batch-12

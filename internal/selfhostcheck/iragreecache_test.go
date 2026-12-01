@@ -15,12 +15,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // The IR agreement run keeps each side's answer in the lawcache store
-// (internal/sketch/lawcache, the one result store) when
+// (internal/stage0/lawcache, the one result store) when
 // irAgreeCacheVariable names the store's root: the Go builder's lowering
 // of each program, and irdump's whole output for the manifest. A key is
 // the contents of every file the answer may read, never a path outside

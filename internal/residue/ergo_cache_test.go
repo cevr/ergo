@@ -1,7 +1,7 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/sketch/build"
+	"github.com/cevr/ergo/internal/stage0/build"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -17,7 +17,7 @@ import (
 // process stands for all of them. Before, tests and gate steps wrote 18,357
 // entries (20 GB) into ~/.cache/ergo/modules in a day (measured
 // 2026-11-12). With the variable cleared, DefaultRoot refuses the user's
-// cache under a test (internal/sketch/build, root_linux.go). Mutants:
+// cache under a test (internal/stage0/build, root_linux.go). Mutants:
 // testinputs sets no private cache (cache-bound-tests-share-user-cache);
 // DefaultRoot ignores the variable (cache-bound-root-variable-ignored);
 // the test rule off (cache-bound-forgotten-not-refused).

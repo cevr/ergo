@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
 )
 
 // A Step is one node of a task (docs/spec/build.md, Tasks): a step of

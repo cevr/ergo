@@ -1,4 +1,4 @@
-// Command mdtables writes internal/sketch/std/markdown/tables.ergo, the
+// Command mdtables writes std/markdown/tables.ergo, the
 // Unicode and HTML tables std markdown reads. Run it from the repository
 // root when an input changes:
 //
@@ -32,7 +32,7 @@ import (
 )
 
 func main() {
-	dir := flag.String("dir", filepath.Join("internal", "sketch", "std", "markdown"), "the markdown package")
+	dir := flag.String("dir", filepath.Join("std", "markdown"), "the markdown package")
 	check := flag.Bool("check", false, "compare with tables.ergo instead of writing it")
 	flag.Parse()
 	out, err := generate(*dir)

@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // selfBuiltBuild holds the Ergo-written CLI's build and run to the native
@@ -39,10 +39,10 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 	// The modules sit below a folder that holds the repository's std, so
 	// the self-built CLI checks a std import as it does in the repository
 	// and an IR-route-only program meets the route's own first refusal.
-	if err := os.MkdirAll(filepath.Join(tmp, "self", "internal", "sketch"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmp, "self", "internal", "stage0"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(repoRoot(), "internal", "sketch", "std"), filepath.Join(tmp, "self", "internal", "sketch", "std")); err != nil {
+	if err := os.Symlink(filepath.Join(repoRoot(), "std"), filepath.Join(tmp, "self", "std")); err != nil {
 		t.Fatal(err)
 	}
 	irReasons := map[string][]string{}

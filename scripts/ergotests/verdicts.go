@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
 )
 
 // licenceResults runs the licence run of each rewrite law pkg declares or

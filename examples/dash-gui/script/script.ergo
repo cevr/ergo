@@ -5,9 +5,9 @@
 // script and stop when it ends.
 
 import core
-import ergo.local/prototype/examples/dashgui/feed
-import ergo.local/prototype/examples/dashgui/panel
-import ergo.local/prototype/examples/dashgui/synth
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/panel
+import github.com/cevr/ergo/examples/dashgui/synth
 import io
 import pace
 import queue

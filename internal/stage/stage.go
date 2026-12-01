@@ -3,7 +3,7 @@
 // actions run and reused, processes started, bytes hashed and written.
 // The counters are process-wide and only ever grow; a command writes them,
 // with the checker's std work (check.WorkDone), to the file that
-// ERGO_STAGE_REPORT names (sketchfront.WriteStageReport). They count work,
+// ERGO_STAGE_REPORT names (stage0front.WriteStageReport). They count work,
 // never time: a receipt or a test compares counts, which are the same on
 // any host.
 package stage
@@ -25,7 +25,7 @@ const (
 	// PackagesChecked counts the program's own packages checked, and
 	// DeclsChecked their top-level declarations; std's are in check.Work.
 	// PackagesReused counts the packages a check took from its cache
-	// (sketchfront.CheckCache) instead of checking them.
+	// (stage0front.CheckCache) instead of checking them.
 	PackagesChecked
 	DeclsChecked
 	PackagesReused

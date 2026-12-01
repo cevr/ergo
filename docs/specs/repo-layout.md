@@ -6,13 +6,13 @@ The target layout of this repository and how it is reached: one table, one tool,
 
 | Before | After | Why |
 |---|---|---|
-| module `ergo.local/prototype` | `github.com/cevr/ergo` | the repository's address (README clones it); `go install github.com/cevr/ergo/cmd/ergo` resolves only under it |
-| `internal/sketch/std` | `std` | the standard library, the one part of the old tree every user and document names; it outlives the Go backend |
-| `internal/sketch` | `internal/stage0` | the Go backend, frozen and deleted at NB-7; [units.md](native-backend/units.md) calls it Stage-0. Same depth, so every relative path its tests climb stays right |
-| `internal/sketch/sketchtest` | `internal/stage0/fixtures` | its fixtures, named like their Ergo twin |
-| `internal/sketchfront` | `internal/stage0front` (package `stage0front`) | the Go CLI's front end, Stage-0 too; `driver` would collide with `compiler/driver` and the glossary's Driver |
-| `compiler/sketchfront`, `compiler/cmd/sketchfrontdump` | `compiler/stage0front`, `compiler/cmd/stage0frontdump` | the Ergo twin of the Go front: its only importer is the dump command, whose only reader is the agreement test `internal/selfhostcheck/sketchfront_agree_test.go`; the Ergo command line uses `compiler/front` and `compiler/driver`, so it goes with the Go front |
-| `compiler/sketchtest` | `compiler/fixtures` | test fixtures of the language |
+| module `github.com/cevr/ergo` | `github.com/cevr/ergo` | the repository's address (README clones it); `go install github.com/cevr/ergo/cmd/ergo` resolves only under it |
+| `std` | `std` | the standard library, the one part of the old tree every user and document names; it outlives the Go backend |
+| `internal/stage0` | `internal/stage0` | the Go backend, frozen and deleted at NB-7; [units.md](native-backend/units.md) calls it Stage-0. Same depth, so every relative path its tests climb stays right |
+| `internal/stage0/fixtures` | `internal/stage0/fixtures` | its fixtures, named like their Ergo twin |
+| `internal/stage0front` | `internal/stage0front` (package `stage0front`) | the Go CLI's front end, Stage-0 too; `driver` would collide with `compiler/driver` and the glossary's Driver |
+| `compiler/stage0front`, `compiler/cmd/stage0frontdump` | `compiler/stage0front`, `compiler/cmd/stage0frontdump` | the Ergo twin of the Go front: its only importer is the dump command, whose only reader is the agreement test `internal/selfhostcheck/sketchfront_agree_test.go`; the Ergo command line uses `compiler/front` and `compiler/driver`, so it goes with the Go front |
+| `compiler/fixtures` | `compiler/fixtures` | test fixtures of the language |
 | the flat `internal/*` folders | unchanged until NB-7 | most are Go originals of packages already ported under `compiler/` and go at NB-7; what remains is grouped then, once |
 
 ## The move

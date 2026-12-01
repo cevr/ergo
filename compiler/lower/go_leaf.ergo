@@ -333,7 +333,7 @@ func goLeafEdgeKind(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax
 	if ix > 0 {
 		let to = st.calls[ix-1]
 		let target = fnOwnerTarget(st, to.Callee)
-		if target == "ergo.local/prototype/runtime/v1.StringsJoin" && !to.Recv && syntax.Len(ce.Args) == 2 {
+		if target == "github.com/cevr/ergo/runtime/v1.StringsJoin" && !to.Recv && syntax.Len(ce.Args) == 2 {
 			match pureRuntimeArgSlice(st, binds, syntax.Item(st.p.Tree, ce.Args, 0), "string") {
 			case option.Some:
 				match pureBasicArgType(st, binds, syntax.Item(st.p.Tree, ce.Args, 1)) {
@@ -347,16 +347,16 @@ func goLeafEdgeKind(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax
 			}
 			return (0, false)
 		}
-		if target == "ergo.local/prototype/runtime/v1.UTF8String" && !to.Recv && syntax.Len(ce.Args) == 1 {
+		if target == "github.com/cevr/ergo/runtime/v1.UTF8String" && !to.Recv && syntax.Len(ce.Args) == 1 {
 			if pureRuntimeArgSlice(st, binds, syntax.Item(st.p.Tree, ce.Args, 0), "uint8") != option.None {
 				return (-3, true)
 			}
 			return (0, false)
 		}
-		if target == "ergo.local/prototype/runtime/v1.StringsSlice" && ((to.Recv && syntax.Len(ce.Args) == 2) || (!to.Recv && syntax.Len(ce.Args) == 3)) {
+		if target == "github.com/cevr/ergo/runtime/v1.StringsSlice" && ((to.Recv && syntax.Len(ce.Args) == 2) || (!to.Recv && syntax.Len(ce.Args) == 3)) {
 			return if pureRuntimeArgsStringsSlice(st, binds, ce, to.Recv) { (if to.Recv { -4 } else { -3 }, true) } else { (0, false) }
 		}
-		if target == "ergo.local/prototype/runtime/v1.UTF8RuneText" && ((to.Recv && syntax.Len(ce.Args) == 0) || (!to.Recv && syntax.Len(ce.Args) == 1)) {
+		if target == "github.com/cevr/ergo/runtime/v1.UTF8RuneText" && ((to.Recv && syntax.Len(ce.Args) == 0) || (!to.Recv && syntax.Len(ce.Args) == 1)) {
 			let arg = if to.Recv {
 				match syntax.ViewOf(st.p.Tree, ce.Fun) {
 				case syntax.SelectorExpr as se:
@@ -533,7 +533,7 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 	}
 	let to = st.calls[ix-1]
 	let target = fnOwnerTarget(st, to.Callee)
-	if target == "ergo.local/prototype/runtime/v1.StringsJoin" && !to.Recv && syntax.Len(ce.Args) == 2 {
+	if target == "github.com/cevr/ergo/runtime/v1.StringsJoin" && !to.Recv && syntax.Len(ce.Args) == 2 {
 		let a0 = syntax.Item(st.p.Tree, ce.Args, 0)
 		let a1 = syntax.Item(st.p.Tree, ce.Args, 1)
 		if pureRuntimeArgSlice(st, binds, a0, "string") == option.None {
@@ -547,16 +547,16 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "ergo.local/prototype/runtime/v1", name: "StringsJoin", args: []aPCallArg{PCallExpr{Node: a0}, PCallExpr{Node: a1}}}}
+		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsJoin", args: []aPCallArg{PCallExpr{Node: a0}, PCallExpr{Node: a1}}}}
 	}
-	if target == "ergo.local/prototype/runtime/v1.UTF8String" && !to.Recv && syntax.Len(ce.Args) == 1 {
+	if target == "github.com/cevr/ergo/runtime/v1.UTF8String" && !to.Recv && syntax.Len(ce.Args) == 1 {
 		let a0 = syntax.Item(st.p.Tree, ce.Args, 0)
 		if pureRuntimeArgSlice(st, binds, a0, "uint8") == option.None {
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "ergo.local/prototype/runtime/v1", name: "UTF8String", args: []aPCallArg{PCallExpr{Node: a0}}}}
+		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8String", args: []aPCallArg{PCallExpr{Node: a0}}}}
 	}
-	if target == "ergo.local/prototype/runtime/v1.StringsSlice" && ((to.Recv && syntax.Len(ce.Args) == 2) || (!to.Recv && syntax.Len(ce.Args) == 3)) {
+	if target == "github.com/cevr/ergo/runtime/v1.StringsSlice" && ((to.Recv && syntax.Len(ce.Args) == 2) || (!to.Recv && syntax.Len(ce.Args) == 3)) {
 		if !pureRuntimeArgsStringsSlice(st, binds, ce, to.Recv) {
 			return option.None
 		}
@@ -572,9 +572,9 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		for j in 0..syntax.Len(ce.Args) {
 			args = args.Append(PCallExpr{Node: syntax.Item(st.p.Tree, ce.Args, j)})
 		}
-		return option.Some{Value: aPCall{path: "ergo.local/prototype/runtime/v1", name: "StringsSlice", args: args}}
+		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsSlice", args: args}}
 	}
-	if target == "ergo.local/prototype/runtime/v1.UTF8RuneText" && ((to.Recv && syntax.Len(ce.Args) == 0) || (!to.Recv && syntax.Len(ce.Args) == 1)) {
+	if target == "github.com/cevr/ergo/runtime/v1.UTF8RuneText" && ((to.Recv && syntax.Len(ce.Args) == 0) || (!to.Recv && syntax.Len(ce.Args) == 1)) {
 		let a0 = if to.Recv {
 			match syntax.ViewOf(st.p.Tree, ce.Fun) {
 			case syntax.SelectorExpr as se:
@@ -593,7 +593,7 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "ergo.local/prototype/runtime/v1", name: "UTF8RuneText", args: []aPCallArg{PCallExpr{Node: a0}}}}
+		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8RuneText", args: []aPCallArg{PCallExpr{Node: a0}}}}
 	}
 	option.None
 }
@@ -716,7 +716,7 @@ func isPreludeAppendCall(st fnb, x dense.ID[syntax.Node]) option.Option[(dense.I
 		return option.None
 	}
 	let target = fnOwnerTarget(st, st.calls[ci-1].Callee)
-	if target != "ergo.local/prototype/runtime/v1.Append" {
+	if target != "github.com/cevr/ergo/runtime/v1.Append" {
 		return option.None
 	}
 	option.Some{Value: (se.X, syntax.Item(st.p.Tree, ce.Args, 0))}

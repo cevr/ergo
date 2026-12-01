@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerIncLawsRun runs the law of compiler/check/inc (capstone S3e,
@@ -34,8 +34,8 @@ func TestCompilerIncLawsRun(t *testing.T) {
 
 // TestIncPlanWorkWithinGoCache (S3E-MODEL S3) compares the work of
 // compiler/check/inc's plan (cmd/incdump) with the Go checker's package
-// cache (sketchfront.CheckCache) on the Go twin's program and edits
-// (internal/sketchfront's TestIncrementalCheckAgrees): after each edit
+// cache (stage0front.CheckCache) on the Go twin's program and edits
+// (internal/stage0front's TestIncrementalCheckAgrees): after each edit
 // that leaves the program free of diagnostics, the packages with a row the
 // plan checks again are no more than the packages the Go cache checks,
 // and the plan's rows equal the rows from scratch. Work is counted in
@@ -79,7 +79,7 @@ func incWorkSeed(t *testing.T, ctx context.Context, dump string, seed uint64) in
 	root := t.TempDir()
 	goDir := filepath.Join(root, "go")
 	var p incTwin
-	cache := sketchfront.NewCheckCache()
+	cache := stage0front.NewCheckCache()
 	var manifest strings.Builder
 	var edits []string
 	var goChecked []int64
@@ -137,7 +137,7 @@ func incWorkSeed(t *testing.T, ctx context.Context, dump string, seed uint64) in
 	return fewer
 }
 
-// incTwin is the Go twin's program (internal/sketchfront incProgram): a
+// incTwin is the Go twin's program (internal/stage0front incProgram): a
 // module of four packages, a, c, b (imports a) and the root cmd/inc
 // (imports b and c, and a when mainA), written from edit flags.
 type incTwin struct {

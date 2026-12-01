@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	linked "ergo.local/prototype/internal/linked/compiler"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
 )
 
 // cases are lexerror_test.go's lexErrorCases: a source, the offset of the

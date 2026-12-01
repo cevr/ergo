@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // TestMain observes what the tests read (testinputs), so Go's test cache

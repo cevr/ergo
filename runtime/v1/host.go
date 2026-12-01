@@ -17,7 +17,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The bodies of std os (docs/spec/stdlib.md, host packages). Each is a

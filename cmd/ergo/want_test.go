@@ -10,10 +10,10 @@ import (
 
 // checkerFixtures is the folder of the checker's diagnostic fixtures, a
 // folder per family.
-var checkerFixtures = filepath.Join("..", "..", "internal", "sketch", "check", "testdata", "fixtures")
+var checkerFixtures = filepath.Join("..", "..", "internal", "stage0", "check", "testdata", "fixtures")
 
 // TestCheckerFixtures runs `ergo check --want` over every family folder of
-// the checker's fixtures (internal/sketch/check/testdata/fixtures/*): the
+// the checker's fixtures (internal/stage0/check/testdata/fixtures/*): the
 // checker's diagnostics tests, which were Go tables of `// want` rows
 // until TP-DIAG moved them into files. In process; it builds nothing. It
 // is the bridge that runs them in the gate and for the mutant ledgers

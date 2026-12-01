@@ -1,7 +1,7 @@
 import compiler/syntax/dump
 
 // Scan is dump.Scan: the dump of one scan of src, which
-// internal/sketch/syntax's scanner tests read.
+// internal/stage0/syntax's scanner tests read.
 func Scan(src string) string { dump.Scan(src) }
 
 // Parse is dump.Parse: the canonical dump of one parse of src, which the
@@ -9,7 +9,7 @@ func Scan(src string) string { dump.Scan(src) }
 func Parse(src string) string { dump.Parse(src) }
 
 // Columns is dump.Columns: the parse of src packed for the Go decoder
-// (internal/sketch/syntax/decode.go).
+// (internal/stage0/syntax/decode.go).
 func Columns(src string) []uint32 { dump.Columns(src) }
 
 // ColumnsAll is dump.ColumnsAll: Columns of each source, in order, each

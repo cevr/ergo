@@ -29,7 +29,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // DefaultCapacity is the number of events a recorder keeps unless told

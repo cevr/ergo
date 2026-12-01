@@ -7,8 +7,8 @@ import (
 	"runtime"
 	"testing"
 
-	"ergo.local/prototype/runtime/explore/sched"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/explore/sched"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // pipeWorker is a worker in process: workerServe on pipes. Close ends it

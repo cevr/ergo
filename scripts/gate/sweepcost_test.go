@@ -38,7 +38,7 @@ func TestStaleSweepRewritesItsRow(t *testing.T) {
 // package with no record is stale once its run took a third of the hang
 // floor; the note names the record command. A recorded sweep weighs the
 // step at least its recorded wall (sweepWeight), so the step's timeout,
-// hangDeadline of its weight, outlasts it: internal/sketchfront recorded 2
+// hangDeadline of its weight, outlasts it: internal/stage0front recorded 2
 // s of tests and swept in 16 to 30 minutes (GS23). A stale row is rewritten
 // from the run, scaled (rewriteStaleSweeps). It catches gs23-stale-never,
 // gs23-stale-unrecorded-silent, gs23-weight-ignores-record and
@@ -56,11 +56,11 @@ func TestSweepCostChecksTheRecordAgainstTheRun(t *testing.T) {
 		{sweepCost{}, 60, false},
 		{sweepCost{}, 1800, true},
 	} {
-		note := sweepCostStale("internal/sketchfront", c.recorded, c.ran)
+		note := sweepCostStale("internal/stage0front", c.recorded, c.ran)
 		if (note != "") != c.stale {
 			t.Errorf("recorded %+v, ran %vs: note %q; want stale %t", c.recorded, c.ran, note, c.stale)
 		}
-		if c.stale && !strings.Contains(note, "-record-durations -sweeps internal/sketchfront") {
+		if c.stale && !strings.Contains(note, "-record-durations -sweeps internal/stage0front") {
 			t.Errorf("the note %q does not name the record command", note)
 		}
 	}
@@ -78,11 +78,11 @@ func TestSweepCostChecksTheRecordAgainstTheRun(t *testing.T) {
 	if !maps.Equal(table, want) {
 		t.Fatalf("rewritten table %v; want %v (a scaled, b kept, c new)", table, want)
 	}
-	durations := map[string]map[string]float64{"m/internal/sketchfront": {"TestA": 0.5}}
-	if got := sweepWeight(durations, "m/internal/sketchfront", "", recorded); got != 1200 {
+	durations := map[string]map[string]float64{"m/internal/stage0front": {"TestA": 0.5}}
+	if got := sweepWeight(durations, "m/internal/stage0front", "", recorded); got != 1200 {
 		t.Errorf("sweepWeight with a recorded sweep of 1200 s = %v; want 1200", got)
 	}
-	if got := sweepWeight(durations, "m/internal/sketchfront", "", sweepCost{}); got != sweepWeightFactor*0.5 {
+	if got := sweepWeight(durations, "m/internal/stage0front", "", sweepCost{}); got != sweepWeightFactor*0.5 {
 		t.Errorf("sweepWeight with no record = %v; want %v", got, sweepWeightFactor*0.5)
 	}
 }

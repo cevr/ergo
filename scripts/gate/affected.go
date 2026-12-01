@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/scripts/gate/bodyedit"
-	"ergo.local/prototype/scripts/gate/replay"
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/gate/bodyedit"
+	"github.com/cevr/ergo/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // The round tier (CI-SELECT CS-ROUND): `./scripts/gate.sh --affected

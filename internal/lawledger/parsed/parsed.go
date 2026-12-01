@@ -14,9 +14,9 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 var spaces = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`\s+`) })

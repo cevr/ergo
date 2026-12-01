@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/ergoversion"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/ergoversion"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // TestVersionNamesErgo (SPLIT E1): `ergo version` prints ergo's own

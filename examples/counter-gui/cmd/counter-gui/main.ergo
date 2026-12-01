@@ -12,9 +12,9 @@
 // It is the only place that chooses: the test host and its clock.
 
 import actor
-import ergo.local/prototype/examples/countergui/counter
-import ergo.local/prototype/examples/countergui/script
-import ergo.local/prototype/examples/countergui/view
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/script
+import github.com/cevr/ergo/examples/countergui/view
 import flag
 import io
 import os

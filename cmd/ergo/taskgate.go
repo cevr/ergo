@@ -10,10 +10,10 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // planned is one step of a task's plan: a built-in verb at a member
@@ -21,7 +21,7 @@ import (
 // line's generator, or the generators (all of them, writing).
 type planned struct {
 	task   string
-	step   sketchfront.WorkStep
+	step   stage0front.WorkStep
 	member int
 	// env are the variables the task's env lines name.
 	env []string
@@ -35,7 +35,7 @@ type planned struct {
 // plan, and a built-in step at each member in the workspace's order (each
 // member after the members it reaches). A task runs once per plan, the
 // first time it is reached.
-func taskPlan(work sketchfront.WorkDecl, name string, order []int) ([]planned, error) {
+func taskPlan(work stage0front.WorkDecl, name string, order []int) ([]planned, error) {
 	var out []planned
 	done := map[string][]int{}
 	var expand func(name string, inherited []int) ([]int, error)
@@ -43,13 +43,13 @@ func taskPlan(work sketchfront.WorkDecl, name string, order []int) ([]planned, e
 		if indexes, ok := done[name]; ok {
 			return indexes, nil
 		}
-		var t sketchfront.WorkTask
-		if name == sketchfront.GenTask {
-			t.Steps = []sketchfront.WorkStep{{Words: []string{"gen"}, Verb: "gen"}}
+		var t stage0front.WorkTask
+		if name == stage0front.GenTask {
+			t.Steps = []stage0front.WorkStep{{Words: []string{"gen"}, Verb: "gen"}}
 		} else {
 			var ok bool
 			if t, ok = work.Task(name); !ok {
-				return nil, fmt.Errorf("no task %s: %s names %s", name, sketchfront.WorkFile, taskNames(work))
+				return nil, fmt.Errorf("no task %s: %s names %s", name, stage0front.WorkFile, taskNames(work))
 			}
 		}
 		after := slices.Clone(inherited)
@@ -61,7 +61,7 @@ func taskPlan(work sketchfront.WorkDecl, name string, order []int) ([]planned, e
 			after = append(after, require...)
 		}
 		results := slices.Clone(after)
-		add := func(step sketchfront.WorkStep, member int) {
+		add := func(step stage0front.WorkStep, member int) {
 			results = append(results, len(out))
 			out = append(out, planned{task: name, step: step, member: member, env: t.Env, after: after})
 		}
@@ -89,19 +89,19 @@ func taskPlan(work sketchfront.WorkDecl, name string, order []int) ([]planned, e
 }
 
 // taskNames are the tasks work declares, for an error.
-func taskNames(work sketchfront.WorkDecl) string {
+func taskNames(work stage0front.WorkDecl) string {
 	var names []string
 	for _, t := range work.Tasks {
 		names = append(names, t.Name)
 	}
-	return strings.Join(append(names, sketchfront.GenTask), ", ")
+	return strings.Join(append(names, stage0front.GenTask), ", ")
 }
 
 // taskRun is what runTask needs besides the plan.
 type taskRun struct {
 	root   string
-	work   sketchfront.WorkDecl
-	ws     sketchfront.Workspace
+	work   stage0front.WorkDecl
+	ws     stage0front.Workspace
 	gate   *gateWorkspace
 	runner *task.Runner
 	fresh  bool
@@ -153,7 +153,7 @@ func (r *taskRun) steps(plan []planned) []task.Step {
 			// A generator step: gen --check over every generator, a gen
 			// line's, or the generators, writing. Its own store replays
 			// each generator whose inputs hold.
-			check := p.step.Verb == "gen" && p.task != sketchfront.GenTask
+			check := p.step.Verb == "gen" && p.task != stage0front.GenTask
 			var names []string
 			if p.step.Gen != "" {
 				names = []string{p.step.Gen}

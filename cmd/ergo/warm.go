@@ -11,14 +11,14 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
-// warm is one request's warm answer (sketchfront.WarmLookup; docs/spec/
+// warm is one request's warm answer (stage0front.WarmLookup; docs/spec/
 // build.md, Warm answer): `ergo build` and `ergo check` of a package
 // folder answer from the store when every input they read last time still
 // has its bytes. A program of one file, `-work`, and ERGO_BUILD=full take
@@ -31,10 +31,10 @@ type warm struct {
 	module string
 	// parts are the request's key parts but the extra ones (recordAs).
 	parts  []string
-	answer sketchfront.WarmAnswer
+	answer stage0front.WarmAnswer
 	hit    bool
 	// rec is the normal path's file system on a miss.
-	rec *sketchfront.Recorder
+	rec *stage0front.Recorder
 }
 
 // startWarm looks the request up; nil when the warm answer does not apply.
@@ -49,10 +49,10 @@ func startWarm(opts fileOptions, tc *build.Toolchain, extra ...string) *warm {
 	if opts.fresh {
 		// --fresh reads no stored answer; the normal path's answer is
 		// still kept.
-		w.rec = sketchfront.NewRecorder()
+		w.rec = stage0front.NewRecorder()
 		return w
 	}
-	w.answer, w.rec, w.hit = sketchfront.WarmLookup(w.cache, w.key, w.module, valid)
+	w.answer, w.rec, w.hit = stage0front.WarmLookup(w.cache, w.key, w.module, valid)
 	return w
 }
 
@@ -60,7 +60,7 @@ func startWarm(opts fileOptions, tc *build.Toolchain, extra ...string) *warm {
 // answer must pass; nil when the warm answer does not apply (-work,
 // -report copies and -go-text print or write what only a build that runs
 // makes).
-func prepareWarm(opts fileOptions, tc *build.Toolchain, extra ...string) (*warm, func(sketchfront.WarmAnswer) bool) {
+func prepareWarm(opts fileOptions, tc *build.Toolchain, extra ...string) (*warm, func(stage0front.WarmAnswer) bool) {
 	building := opts.command == "build" || opts.command == "run"
 	linking := opts.command != "check"
 	// A recursive request (`ergo test ./...`, CS8) is the folder it walks.
@@ -70,7 +70,7 @@ func prepareWarm(opts fileOptions, tc *build.Toolchain, extra ...string) (*warm,
 	} else if !isPackageFolder(folder) {
 		return nil, nil
 	}
-	if !sketchfront.WarmEnabled() || opts.work || opts.report != "" || opts.goText != "" || linking && tc == nil {
+	if !stage0front.WarmEnabled() || opts.work || opts.report != "" || opts.goText != "" || linking && tc == nil {
 		return nil, nil
 	}
 	source, err := receipt.LocateSource(folder)
@@ -115,12 +115,12 @@ func prepareWarm(opts fileOptions, tc *build.Toolchain, extra ...string) (*warm,
 		}
 		parts = append(parts, stamp, tc.Root, target, tc.GOFLAGS, strings.Join(tc.Tags, ","), strconv.FormatBool(tc.GoBuild)+" "+strconv.FormatBool(tc.Strip)+" "+string(tc.Profile))
 	}
-	key := sketchfront.WarmKey(append(slices.Clone(parts), extra...)...)
+	key := stage0front.WarmKey(append(slices.Clone(parts), extra...)...)
 	if key == "" {
 		return nil, nil
 	}
 	w := &warm{cache: build.Cache{Root: root}, key: key, module: module, parts: parts}
-	valid := func(a sketchfront.WarmAnswer) bool {
+	valid := func(a stage0front.WarmAnswer) bool {
 		if opts.command == "test" {
 			return a.Test != nil
 		}
@@ -178,7 +178,7 @@ func goStamp(goCommand string) (string, bool) {
 
 // fsys is the file system of the request's normal path: the Recorder on a
 // miss, the host's without a warm answer.
-func (w *warm) fsys() sketchfront.FS {
+func (w *warm) fsys() stage0front.FS {
 	if w == nil || w.rec == nil {
 		return nil
 	}
@@ -189,17 +189,17 @@ func (w *warm) fsys() sketchfront.FS {
 // under the key of its parts and extra as they are now: a test run writes
 // the law ledger it is keyed on, so the next run finds the ledger this one
 // left.
-func (w *warm) recordAs(answer sketchfront.WarmAnswer, extra ...string) {
+func (w *warm) recordAs(answer stage0front.WarmAnswer, extra ...string) {
 	if w == nil || w.rec == nil {
 		return
 	}
-	if key := sketchfront.WarmKey(append(slices.Clone(w.parts), extra...)...); key != "" {
+	if key := stage0front.WarmKey(append(slices.Clone(w.parts), extra...)...); key != "" {
 		_ = w.rec.Record(w.cache, key, w.module, answer)
 	}
 }
 
 // record stores the answer of a request whose normal path succeeded.
-func (w *warm) record(answer sketchfront.WarmAnswer) {
+func (w *warm) record(answer stage0front.WarmAnswer) {
 	if w == nil || w.rec == nil {
 		return
 	}

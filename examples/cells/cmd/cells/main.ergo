@@ -13,13 +13,13 @@
 // and its size, the test clock, and the app.
 
 import actor
-import ergo.local/prototype/examples/cells/host
-import ergo.local/prototype/examples/countergui/counter
-import ergo.local/prototype/examples/countergui/script
-import ergo.local/prototype/examples/countergui/view
-import ergo.local/prototype/examples/todogui/todo
-import todoscript ergo.local/prototype/examples/todogui/script
-import todoview ergo.local/prototype/examples/todogui/view
+import github.com/cevr/ergo/examples/cells/host
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/script
+import github.com/cevr/ergo/examples/countergui/view
+import github.com/cevr/ergo/examples/todogui/todo
+import todoscript github.com/cevr/ergo/examples/todogui/script
+import todoview github.com/cevr/ergo/examples/todogui/view
 import flag
 import io
 import os

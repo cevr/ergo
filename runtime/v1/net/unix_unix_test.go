@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 func shortTempDir(t *testing.T) string {

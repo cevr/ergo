@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The body of std exec (docs/spec/stdlib.md, exec): ExecRun runs one

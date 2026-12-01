@@ -1,9 +1,9 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/ergoversion"
 	"fmt"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/ergoversion"
 	"go/ast"
 	"go/token"
 	"os"

@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The bodies of std fs's bounded mapping (CAP-FILE): MapBounded opens a

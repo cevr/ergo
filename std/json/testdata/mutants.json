@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std json, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-optionof-forgets",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/json/fields.ergo",
+      "decl": "OptionOf",
+      "from": "\t\toption.Some[T]{Value: p.Value}",
+      "to": "\t\toption.None",
+      "rule": "A present field is Some.",
+      "killers": [
+        "std/json:law:OptionOfUndoesOptional"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sft-json-float-exponent-zero-kept",
+      "origin": "wf10 STD-FLOAT-TEXT",
+      "file": "std/json/float.ergo",
+      "decl": "appendFloat",
+      "from": "\t\tif n >= 4 && b[n-4] == 'e' && b[n-3] == '-' && b[n-2] == '0' {",
+      "to": "\t\tif false {",
+      "rule": "A negative one-digit exponent has no leading zero (encoding/json's 1e-07 is 1e-7).",
+      "killers": [
+        "std/json:law:AppendFloatAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

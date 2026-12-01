@@ -485,7 +485,7 @@ func headSample(k int, failing bool) string fails Malformed {
 	let body = try Finish(b)
 	let params = if k%2 == 0 { []string{} } else { []string{"T any"} }
 	let h = Head{
-		Imports: []HeadImport{HeadImport{Name: "rt", Path: "ergo.local/prototype/runtime/rt"}},
+		Imports: []HeadImport{HeadImport{Name: "rt", Path: "github.com/cevr/ergo/runtime/rt"}},
 		Types:   []HeadType{
 			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: "", Text: []HeadText{HeadText{Label: "env", Field: "env"}, HeadText{Label: "v", Field: "v"}}, Ergo: if failing { "fs." + n } else { "" }},
 			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", TParams: []string{}, Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: "", Text: []HeadText{}, Ergo: ""},

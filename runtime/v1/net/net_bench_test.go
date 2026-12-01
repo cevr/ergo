@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // BenchmarkNetRoundTrip is one 64-byte message and its echo per op, on a

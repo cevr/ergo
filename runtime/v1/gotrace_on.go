@@ -7,8 +7,8 @@ import (
 	"runtime/trace"
 	"strings"
 
-	"ergo.local/prototype/runtime/obs"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/obs"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // goTraceSink is the Go-trace sink of a build made with --go-trace

@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // The body of std exec's Start (docs/spec/stdlib.md, exec 9 to 12): a

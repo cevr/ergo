@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // CountSelf runs f; off Linux it counts nothing (-1).

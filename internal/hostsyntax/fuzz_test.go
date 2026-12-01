@@ -3,8 +3,8 @@ package hostsyntax
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // FuzzFormat: for every input that parses, the output parses, formatting is
@@ -12,11 +12,11 @@ import (
 // (contracts). The corpus, the spec fences
 // and the fixture tables are the seeds.
 func FuzzFormat(f *testing.F) {
-	positive, err := sketchtest.Positive()
+	positive, err := fixtures.Positive()
 	if err != nil {
 		f.Fatal(err)
 	}
-	_, superseded, err := sketchtest.Corpus()
+	_, superseded, err := fixtures.Corpus()
 	if err != nil {
 		f.Fatal(err)
 	}

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"weak"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Fork-tree defects (docs/spec/runtime.md, G2; runtime-199 stage 4b): a

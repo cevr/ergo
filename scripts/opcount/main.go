@@ -67,12 +67,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 func main() {
@@ -813,7 +813,7 @@ func patchedRelease(log io.Writer) (toolchain.Patched, error) {
 	if err != nil {
 		return toolchain.Patched{}, err
 	}
-	return sketchfront.PinnedRelease(selected, root, &pins, log)
+	return stage0front.PinnedRelease(selected, root, &pins, log)
 }
 
 var goLinePattern = regexp.MustCompile(`(?m)^go [0-9.]+$`)

@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // vtSeeds is how many seeds TestVTAgreesWithControl plays.

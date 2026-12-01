@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/runtime/explore/sched"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/runtime/explore/sched"
 )
 
 // The search modes of `ergo test --explore MODE` (runtime.md, Explored

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // seedVariable replays one seed of TestApiHubAgrees.
@@ -53,7 +53,7 @@ func hubAgrees(t *testing.T, seed uint64) {
 		writeFile(t, filepath.Join(dir, name), text)
 	}
 	replay := fmt.Sprintf("replay: %s=%d go test -count=1 -run '^TestApiHubAgrees$' ./internal/apigen", seedVariable, seed)
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "c0"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "c0"))
 	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("seed %d: the contract does not check: %v %v\n%s", seed, err, a.Diagnostics, sources(files))
 	}
@@ -65,7 +65,7 @@ func hubAgrees(t *testing.T, seed uint64) {
 		writeFile(t, filepath.Join(dir, "c0", out.Dir, name), text)
 		files["c0/"+out.Dir+"/"+name] = text
 	}
-	hub, err := sketchfront.CheckDir(filepath.Join(dir, "c0", out.Dir))
+	hub, err := stage0front.CheckDir(filepath.Join(dir, "c0", out.Dir))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestApiRefusesTwoFailuresOfOneName(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "c0", "run", "run.ergo"), "type Closed { Run string }\n")
 	writeFile(t, filepath.Join(dir, "c0", "board", "board.ergo"), "type Closed { Board string }\n")
 	writeFile(t, filepath.Join(dir, "c0", "contract.ergo"), "import loop/c0/board\nimport loop/c0/run\n\ntype Svc {\n\tStart(id string) fails run.Closed,\n\tPin(id string) fails board.Closed,\n}\n")
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "c0"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "c0"))
 	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("the contract does not check: %v %v", err, a.Diagnostics)
 	}
@@ -140,7 +140,7 @@ func TestApiHubCheckedClientRefusesMismatch(t *testing.T) {
 		"}",
 		"",
 	}, "\n"))
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "svc"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "svc"))
 	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("contract does not check: %v %v", err, a.Diagnostics)
 	}
@@ -187,7 +187,7 @@ func TestApiHubCheckedClientRefusesMismatch(t *testing.T) {
 		"}",
 		"",
 	}, "\n"))
-	hub, err := sketchfront.CheckDir(filepath.Join(dir, "svc", out.Dir))
+	hub, err := stage0front.CheckDir(filepath.Join(dir, "svc", out.Dir))
 	if err != nil {
 		t.Fatal(err)
 	}

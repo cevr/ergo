@@ -11,7 +11,7 @@ import (
 	"encoding/hex"
 	"strings"
 
-	"ergo.local/prototype/internal/producer"
+	"github.com/cevr/ergo/internal/producer"
 )
 
 // CheckSchemaVersion versions the check envelope and the snapshot

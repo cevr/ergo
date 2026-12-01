@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // The screen's failure algebra. Every error an exported function or

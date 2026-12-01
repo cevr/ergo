@@ -2,9 +2,9 @@ package main
 
 import (
 	"encoding/json"
-	"ergo.local/prototype/scripts/dodfloor/static"
 	"flag"
 	"fmt"
+	"github.com/cevr/ergo/scripts/dodfloor/static"
 	"os"
 	"os/exec"
 	"strings"

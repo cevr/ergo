@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/syntax"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // Header is the first line of every binding file.

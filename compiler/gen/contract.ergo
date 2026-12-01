@@ -34,7 +34,7 @@ type LoadedProgram {
 // RefinedEntry records one refined type declaration name in a unit.
 type RefinedEntry { Name string }
 
-// ResolveStdDir finds the internal/sketch/std directory starting from startDir
+// ResolveStdDir finds the std directory starting from startDir
 // or returns explicit when provided.
 func ResolveStdDir(explicit string, startDir string) string needs fs.Files {
 	if explicit != "" {
@@ -42,7 +42,7 @@ func ResolveStdDir(explicit string, startDir string) string needs fs.Files {
 	}
 	let mut cur = filepath.Clean(startDir)
 	for true {
-		let cand = filepath.Join([]string{cur, "internal", "sketch", "std"})
+		let cand = filepath.Join([]string{cur, "std"})
 		let st = fs.Files.Stat(cand) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 			fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}

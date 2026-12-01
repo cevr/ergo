@@ -4,7 +4,7 @@
 // gives (ui.Reach); the root lays out inside the insets (ui.Insets). A
 // finger on an Area is the Area's pointer, as the mouse is.
 
-import go ergo.local/prototype/hosts/mygo/screen
+import go github.com/cevr/ergo/hosts/mygo/screen
 import actor
 import option
 import ui

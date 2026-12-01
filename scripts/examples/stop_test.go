@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // Every exit path of a command stops the process group the runner started

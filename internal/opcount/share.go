@@ -48,9 +48,9 @@ func (p Part) Counter() string {
 
 // ergoRuntime is the package path prefix of Ergo's runtime as an emitted
 // program links it: runtime/v1 and runtime/rt under the module path the
-// emitted module replaces with its copy (ergo.local/prototype), not the
+// emitted module replaces with its copy (github.com/cevr/ergo), not the
 // copy's folder (ergo/runtime/v1 of module ergo.local/program).
-const ergoRuntime = "ergo.local/prototype/runtime/"
+const ergoRuntime = "github.com/cevr/ergo/runtime/"
 
 // Classify is the part of a function of the binary, by its Go symbol name.
 // The runtime's names are matched by family, first match wins: a write

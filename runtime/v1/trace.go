@@ -3,8 +3,8 @@ package v1
 import (
 	"os"
 
-	"ergo.local/prototype/runtime/rt"
-	"ergo.local/prototype/runtime/rt/rttrace"
+	"github.com/cevr/ergo/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt/rttrace"
 )
 
 // TraceEnv names the environment variable that binds a trace sink to a

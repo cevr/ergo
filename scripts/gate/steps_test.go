@@ -47,7 +47,7 @@ func TestCheckAndLowerShardByTheCPUBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sharded := []string{"./internal/sketch/check", "./internal/sketch/lower"}
+	sharded := []string{"./internal/stage0/check", "./internal/stage0/lower"}
 	var packages []string
 	for _, pkg := range sharded {
 		if !slices.Contains(slowPackages, pkg) {
@@ -150,7 +150,7 @@ func TestCLIPackagesRunTheCLIThisRunBuilt(t *testing.T) {
 				// the binary is built from, so an edit of the CLI or of
 				// the compiler under it runs the step again.
 				if tier == fastTier {
-					for _, source := range []string{"cmd/ergo/main.go", "cmd/ergo/build.go", "internal/sketch/check/check.go"} {
+					for _, source := range []string{"cmd/ergo/main.go", "cmd/ergo/build.go", "internal/stage0/check/check.go"} {
 						if step.Package == nil || !step.Package.Covers(source) {
 							t.Errorf("fast tier: the key of %s does not cover %s, a source of the bin/ergo its tests run: an edit of it would replay a stale pass", step.Name, source)
 						}
@@ -175,7 +175,7 @@ func TestCLIPathIsInTheStepKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	step := func(env []string) *Step {
-		return &Step{Name: "go test ./internal/sketch/lower [1/8]", Argv: []string{"go", "test", "./internal/sketch/lower"}, Env: env, Inputs: &Inputs{Paths: []string{"src/"}}}
+		return &Step{Name: "go test ./internal/stage0/lower [1/8]", Argv: []string{"go", "test", "./internal/stage0/lower"}, Env: env, Inputs: &Inputs{Paths: []string{"src/"}}}
 	}
 	this, other := step(cliTestEnvironment), step([]string{"ERGO_TEST_CLI=bin/other"})
 	thisKey, err := g.key(this)

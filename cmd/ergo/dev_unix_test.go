@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // devDaemon is one `ergo dev` the test started, in a process group

@@ -163,7 +163,7 @@ func TestRecordFastCPUBuildsTheCLIFirst(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "go.mod", "module example.test/cli\n\ngo 1.24\n")
 	write(t, root, "cmd/ergo/main.go", "package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"fresh\") }\n")
-	write(t, root, "internal/sketch/lower/cli_test.go", `package lower
+	write(t, root, "internal/stage0/lower/cli_test.go", `package lower
 
 import (
 	"os"
@@ -191,14 +191,14 @@ func TestRunsTheBuiltCLI(t *testing.T) {
 	write(t, root, "scripts/authored_examples.txt", "go.mod\n")
 	write(t, root, fastCPUFile, "{}\n")
 	var out strings.Builder
-	if err := (&gate{root: root}).recordDurations(&out, []string{"./internal/sketch/lower"}, true); err != nil {
+	if err := (&gate{root: root}).recordDurations(&out, []string{"./internal/stage0/lower"}, true); err != nil {
 		t.Fatalf("%v; output %q", err, out.String())
 	}
 	table, err := readFastCPU(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cpu, ok := table["example.test/cli/internal/sketch/lower"]; !ok || cpu <= 0 || len(table) != 1 {
+	if cpu, ok := table["example.test/cli/internal/stage0/lower"]; !ok || cpu <= 0 || len(table) != 1 {
 		t.Errorf("fast CPU table %v; want one positive row for the lowering", table)
 	}
 }

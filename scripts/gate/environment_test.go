@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs/testenv"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
 )
 
 // GODEBUG=inittrace=1 leaves a Go program's bytes unchanged but adds lines to

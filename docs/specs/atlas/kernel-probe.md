@@ -11,7 +11,7 @@ Benchmark and architecture probe comparing **`psychoscript`**, **`Luau`**, and *
 - Uniform C ABI (`native/include/kp_abi.h`) + `dlopen` cgo bridge (`native_cgo.go`, zero `import "unsafe"` in Go, pure-Go `!cgo` stub in `native_stub.go` returning `ErrNativeUnavailable`):
   - **Candidate (a) `psychoscript`**: cloned `https://github.com/anomalyco/psychoscript` (`68598e5`, MIT License) -> C ABI crate `native/psychoscript_c`.
   - **Candidate (b) `Luau`**: cloned `https://github.com/luau-lang/luau` (`97b2f4b`, MIT License) -> C++17 static/shared wrapper `native/luau_c`.
-  - **Candidate (c) `ergoscript`**: minimal AST spike (`ergoscript.go`, `ErgoScriptDesignNote`) over `internal/sketch/syntax.Parse` + static role/closure/import checks.
+  - **Candidate (c) `ergoscript`**: minimal AST spike (`ergoscript.go`, `ErgoScriptDesignNote`) over `internal/stage0/syntax.Parse` + static role/closure/import checks.
 - Benchmark & automated verifier CLI: `internal/experimental/kernelprobe/cmd/kernelprobe` (`bench`, `eval`, `prompts`).
 
 ## 2. Candidate (a) `psychoscript` Inspection
@@ -57,7 +57,7 @@ Baseline sizes for Metric 5: `baseline_purego` (`CGO_ENABLED=0`, `encoding/json`
 
 Captured verbatim in `ergoscript.go` (`ErgoScriptDesignNote`):
 
-1. **Front-end reuse**: Parse cells via `internal/sketch/syntax.Parse` (`compiler/syntax`) and type/effect-check cells against a `CellTools` capability row once connected to `compiler/check`.
+1. **Front-end reuse**: Parse cells via `internal/stage0/syntax.Parse` (`compiler/syntax`) and type/effect-check cells against a `CellTools` capability row once connected to `compiler/check`.
 2. **Static guarantees**: Refuses ambient imports (`StaticCapabilityError`), worker calls to root-only tools (`StaticRoleDenied`), and closures assigned into persistent session bindings (`NonSerializableBinding`) *before* execution starts.
 3. **Observed ergonomics gaps in spike**: Ergo currently forbids untyped object literals (`{k: v}` -> requires `Args{k: v}`), treats `map` and `default` as global reserved keywords (`tools.Map` and `"default": "yes"` needed in Tasks 8–9), and requires `[]any{...}` slice syntax. Any production `ergoscript` kernel would first add lightweight cell record/array sugar to keep LLM retry rates competitive.
 

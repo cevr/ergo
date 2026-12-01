@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // mapKeyIRBodies is the body coverage required by both the in-process

@@ -40,7 +40,7 @@ A test of what the checker reports is a fixture file, not a test: a program whos
 func f(o Option[A | B]) {} // want S104 "A is not an error type"
 ```
 
-The checker's own families live in `internal/sketch/check/testdata/fixtures`, one folder each with a README.md that names the rule and its mutants.
+The checker's own families live in `internal/stage0/check/testdata/fixtures`, one folder each with a README.md that names the rule and its mutants.
 
 ## Running
 
@@ -72,7 +72,7 @@ Integers shrink by their value, not by the generator's choice of small values or
 ### Two tiers: the evaluator and the test binary
 
 `ergo test PKG` first asks the check-time evaluator (the one `ergo check`
-runs, `internal/sketch/eval`). When it decides every test and law run of
+runs, `internal/stage0/eval`). When it decides every test and law run of
 the package, `ergo test` prints the native test binary's output from it,
 line for line, with ` (evaluated)` after each verdict line, and exits with
 the binary's status (and its `error: K of N tests failed` line). Nothing
@@ -88,7 +88,7 @@ binary's words, or a host it does not have. `--native` always runs the
 binary; the gate and CI use it. So do `--receipt`, `--explore`, a
 schedule search and the selections `--law`, `--skip-law` and `--run`.
 `ergo test DIR/...` still runs the module's one test binary (TEST-one).
-`TestTiersAgree` (internal/sketch/eval) holds `ergo test` to
+`TestTiersAgree` (internal/stage0/eval) holds `ergo test` to
 `ergo test --native`: the same output but the marks, the same exit status
 and error line. The stage report counts `obligations_evaluated` and
 `eval_steps`.
@@ -112,7 +112,7 @@ linked it, so another toolchain does not read it, and the evaluator
 release `ergo` would build with now (not under `ERGO_GO=system` or a path).
 `ergo test --native`, which the gate and CI run, reads no stored verdict:
 every test and law runs in the binary (it still stores what held, for
-the next default run). `TestStoredVerdictsAgree` (internal/sketchfront)
+the next default run). `TestStoredVerdictsAgree` (internal/stage0front)
 holds the stored answers to a full evaluation under seeded edits. The
 stage report counts `obligations_stored` and `packages_routed`.
 
@@ -196,7 +196,7 @@ ergo test ./... --fresh   # run everything and read no stored answer or proof
 flags as minimal as possible"). Each obligation (a `test` block or a law run)
 that passes is kept as a proof in the shared verdict store, the one every
 lane and command of this compiler reads, under the key of the full input of
-its verdict (`sketchfront.ProofKey`):
+its verdict (`stage0front.ProofKey`):
 
 - its semantic digest (`lower.ProofReach`): its declaration and every
   function, type, package `let` and named context it reaches at any depth and
@@ -249,14 +249,14 @@ the default.
 ### What ergo fmt and ergo check skip
 
 `ergo fmt` and `ergo check DIR/...` keep proofs in the same store under the
-same key (`sketchfront.ProofKey`), each kind with its reach in one function:
+same key (`stage0front.ProofKey`), each kind with its reach in one function:
 
-- fmt (`sketchfront.FormatProof`): the file's bytes and the formatter's
+- fmt (`stage0front.FormatProof`): the file's bytes and the formatter's
   identity. The formatter is syntax-only, so nothing else can change its
   answer. A file the formatter left unchanged is kept as formatted; a file
   whose bytes hold a proof is not formatted again. Stderr says how many
   files were skipped; `--json` names each file's proof (`proof`).
-- check (`sketchfront.CheckProof`): the package's own source fingerprint,
+- check (`stage0front.CheckProof`): the package's own source fingerprint,
   the request's options and environment, and the tool. Every package is
   checked again on every run, and one whose check has a diagnostic takes no
   proof, so an import's interface is not in the key: an edit of it that
@@ -282,7 +282,7 @@ proof answers after the configuration or the tool changed.
 
 `ergo lint PATH...` and the lint pass of `ergo fix PATH...` keep each
 built-in rule's findings in the same store under the same key, one proof
-per piece of the rule's reach (`internal/sketch/lint`, `reach.go`):
+per piece of the rule's reach (`internal/stage0/lint`, `reach.go`):
 
 - file: the file's name and bytes. The rule runs again only over a file
   that changed.
@@ -308,7 +308,7 @@ entry was dropped. `--fresh` reads no proof and still keeps them.
 
 The laws are as follows:
 
-- `TestDeclaredReachHolds` (`internal/sketch/lint`) runs every registered
+- `TestDeclaredReachHolds` (`internal/stage0/lint`) runs every registered
   rule over seeded edits of a planted module and of example modules. It
   checks that each rule reads no more than its reach:
   - a file rule's findings in a file do not change when another file is
@@ -334,18 +334,18 @@ does not name that file.
 
 | store | where | key | under `--fresh` |
 |---|---|---|---|
-| law verdicts (lawcache, `law run`) | `internal/sketchfront/lawverdicts.go`, opened by `cmd/ergo/test.go` (`lawStoreOf`) | the run's label, its digest (`lower.RunTarget`), seed and states; a machine's runner; the toolchain for a test binary's verdict; under the compiler's identity | `Store.Fresh`: Get reads only what this process Put since the call |
-| test verdicts and route notes (lawcache, `test`, `route`) | `internal/sketchfront/storedtests.go` | the test's name, reach digest (`lower.TestDigest`) and seed | `Store.Fresh`, as above |
-| test and law proofs (`ProofKey`, test/law) | `cmd/ergo/affected.go` | `sketchfront.ProofKey` over `Analysis.ProofPlan` | every obligation runs (`opts.fresh`) |
-| check proofs (`ProofKey`, check) | `cmd/ergo/checkcut.go` | `sketchfront.CheckProof` and the check tree's entries | `checkTree.freshRun` reads none |
-| fmt proofs | `cmd/ergo/fmtproof.go` | `sketchfront.FormatProof` | `fmtProofs.fresh` reads none |
-| lint and fix proofs | `internal/sketch/lint/reach.go` | each rule's reach piece (`ProofKey`, lint) | `lint.Proofs.Fresh` reads none |
-| warm answers | `cmd/ergo/warm.go`, `internal/sketchfront/warm.go` | the request's warm key and the bytes it read | `startWarm` does no lookup; `ergo dev` serves no `--fresh` request |
+| law verdicts (lawcache, `law run`) | `internal/stage0front/lawverdicts.go`, opened by `cmd/ergo/test.go` (`lawStoreOf`) | the run's label, its digest (`lower.RunTarget`), seed and states; a machine's runner; the toolchain for a test binary's verdict; under the compiler's identity | `Store.Fresh`: Get reads only what this process Put since the call |
+| test verdicts and route notes (lawcache, `test`, `route`) | `internal/stage0front/storedtests.go` | the test's name, reach digest (`lower.TestDigest`) and seed | `Store.Fresh`, as above |
+| test and law proofs (`ProofKey`, test/law) | `cmd/ergo/affected.go` | `stage0front.ProofKey` over `Analysis.ProofPlan` | every obligation runs (`opts.fresh`) |
+| check proofs (`ProofKey`, check) | `cmd/ergo/checkcut.go` | `stage0front.CheckProof` and the check tree's entries | `checkTree.freshRun` reads none |
+| fmt proofs | `cmd/ergo/fmtproof.go` | `stage0front.FormatProof` | `fmtProofs.fresh` reads none |
+| lint and fix proofs | `internal/stage0/lint/reach.go` | each rule's reach piece (`ProofKey`, lint) | `lint.Proofs.Fresh` reads none |
+| warm answers | `cmd/ergo/warm.go`, `internal/stage0front/warm.go` | the request's warm key and the bytes it read | `startWarm` does no lookup; `ergo dev` serves no `--fresh` request |
 | test result cache | `cmd/ergo/test.go` (`req.Reuse`) | the test binary's result key | `req.Reuse` returns false |
 | mutant verdicts | `cmd/ergo/mutants.go`, `cmd/ergo/mutants_derived.go` | `mutantRowKey` | `!r.opts.fresh` |
 | task results (`ergo task`, `ergo gen`; not a test/check/fmt/lint/fix answer) | `cmd/ergo/task.go`, `internal/task/gen.go` | the task's key under `task.StoreIdentity` | `task.Mode.Fresh` |
 | observability objects (`ergo record`, `query`, `replay`, `bench`; never a test, check, fmt, lint or fix answer) | `compiler/obs/file` (Ergo; the Go ergo links it as `internal/linked/obs`), listed by `internal/store` as the kind `obs object` | the object's store id (`rec_`, `exp_`, `pt_` and the digest of its header) | not read: an object is asked for by its id, and only `ergo query` answers from it |
-| derived facts, never an answer: the checked std snapshot, foreign keys, content-mapper outputs, `scripts/stdlaws` | `internal/sketchfront/stdcache.go`, `internal/sketchfront/assets.go`, `scripts/stdlaws/main.go` | the full inputs of the fact | read; each is a pure function of its key |
+| derived facts, never an answer: the checked std snapshot, foreign keys, content-mapper outputs, `scripts/stdlaws` | `internal/stage0front/stdcache.go`, `internal/stage0front/assets.go`, `scripts/stdlaws/main.go` | the full inputs of the fact | read; each is a pure function of its key |
 
 **Cached and evaluated verdicts.** A verdict line that ends `(cached)` was
 kept by another run. A line that ends `(evaluated)` was computed by this
@@ -450,7 +450,7 @@ The rules are the rules of `ergo test`, not a second test language:
 
 **Effects run through providers.** A capability runs through the provider the nearest `with` binds, as in `ergo test`: an inline, a local or a named context builds its providers (`With.Acquired`, in order) and binds each capability its block needs; a function that needs a capability takes its caller's provider; a value converted to an operation type (`via(t)` where `via` takes a `Store`) calls the provider's functions. A member law runs with its provider bound to its own operation type, and a law under a named context that binds its owner (types.md, Laws 10) builds that context for each of its 100 cases. A `with` that acquires a resource releases each provider it built when its block ends, on every exit (the normal end, a return, a typed failure, a defect), last built first, each once, in the environment outside it, and a failure while it builds releases the providers built before (resources.md, Context ownership as built); a law case under a context releases what its build acquired after the law's last operation. A release's defect is the outcome unless the block's own outcome is a defect. A `with` of a context value (`with log.Annotate(k, v) { … }`) binds its text for the block, and `log.Annotation` and the `trace` reads see the innermost binding; a `Context[R]` value builds its providers where it is made, and a `with` of it binds them. A provider is an Ergo value, so running one changes only the evaluator's values: `io.Recorder`, `io.Input`, `fstest.Memory`, `rand.Seeded` and a program's own memory providers run; a host provider (`io.NewHost()`, `fs.NewHost()`) reaches a host function, and that obligation is skipped at the call.
 
-**Natives.** A std function with no Ergo body runs only when the evaluator has its own implementation of it (`internal/sketch/eval/natives.go`), written from the std's spec and Go's standard library, never by calling `runtime/v1`: the pure `strings`, `strconv`, `utf8`, `filepath`, `hex`, `cmp`, `slices` and `maps` functions the examples call, the pure `time` duration functions (`DurationText`, `Times`, `Divide`, `Count`, `ParseDuration`, and the `Sub` of two readings), `sync.NewRef`, `sync.Modify` and a Ref's operations, the stream of `rand.Seeded`, `bits` (Go's `math/bits`), `sha256.Sum` and `slices.Repeat` (`nativesbits.go`), and time's `Format` and `Parse` in UTC (`nativestime.go`). `embedded[T](pattern)` is the checker's asset snapshot: a string or a `[]byte` of the file, or an `embed.FS` read with Go's embed rules, and `embed.NewEmpty` is an empty one (`nativesembed.go`). `slices.WithCapacity`, `SortStableFunc` and `Max`, `math.Trunc`, arena's storage and a machine timer's defect are natives too (`nativesmore.go`). `timeout.After` races its body against a deadline on the run's Scheduler (`nativestimeout.go`), and the simulated process has no terminal: `term`'s modes fail `NotTerminal`. `encode` and `decode[T]` walk `T` at run time by the Codecs rules (`codecwalk.go`): the events of rule 2 on the `Writer` or `Reader` operations, the declared codec forms, by-name pairs and refinements through their functions. std json's `Text` and `Cursor` and `open` are natives (`nativesjson.go`): `open` parses the checked text into a tree and fails `Malformed` at the first byte that breaks a rule, and a `Cursor` walks the tree; `TestJSONAgreesWithRuntime` holds open's verdicts, a cursor's answers along a decode-shaped walk and a `Text`'s bytes to `runtime/v1`. std config's key spellings and `Redacted` are natives (`nativesconfig.go`). std `math` and a program's own extern of Go's `math.Log`, `math.Exp` or `strings.TrimRight` call the same Go function (`nativesgo.go`); any other program extern is a skip. So do the pure functions of Go's standard library that compiler/syntax calls through `import go`: `unicode.IsLetter` and `IsDigit`, and `strconv.Quote`, `QuoteRune`, `Itoa` and `FormatInt`. Any other `import go` function is a skip. A program's extern of Go's builtin `append` runs as append does, and std strings' `Builder` and `Bytes`/`FromBytes` and `cmp.Max`/`Min` are natives (`nativesbuilder.go`, `natives.go`). std http's checks before the network are natives (`nativeshttp.go`): a network policy's origins and limits, a fetch's malformed request or refused origin, and a `Listen` address that cannot bind (Go's own text); `TestHTTPPolicyAgreesWithRuntime` holds them to `runtime/v1/http`. The simulated process has no network: an exchange, a bound listener and a body file a fetch fills are skips. `fs.OpenRoot` opens a directory of the simulated file system; a read through the root is a skip. `TestNativesAgreeWithRuntime` holds each one to `runtime/v1`'s body on generated inputs. The task, queue and clock externs below are natives too.
+**Natives.** A std function with no Ergo body runs only when the evaluator has its own implementation of it (`internal/stage0/eval/natives.go`), written from the std's spec and Go's standard library, never by calling `runtime/v1`: the pure `strings`, `strconv`, `utf8`, `filepath`, `hex`, `cmp`, `slices` and `maps` functions the examples call, the pure `time` duration functions (`DurationText`, `Times`, `Divide`, `Count`, `ParseDuration`, and the `Sub` of two readings), `sync.NewRef`, `sync.Modify` and a Ref's operations, the stream of `rand.Seeded`, `bits` (Go's `math/bits`), `sha256.Sum` and `slices.Repeat` (`nativesbits.go`), and time's `Format` and `Parse` in UTC (`nativestime.go`). `embedded[T](pattern)` is the checker's asset snapshot: a string or a `[]byte` of the file, or an `embed.FS` read with Go's embed rules, and `embed.NewEmpty` is an empty one (`nativesembed.go`). `slices.WithCapacity`, `SortStableFunc` and `Max`, `math.Trunc`, arena's storage and a machine timer's defect are natives too (`nativesmore.go`). `timeout.After` races its body against a deadline on the run's Scheduler (`nativestimeout.go`), and the simulated process has no terminal: `term`'s modes fail `NotTerminal`. `encode` and `decode[T]` walk `T` at run time by the Codecs rules (`codecwalk.go`): the events of rule 2 on the `Writer` or `Reader` operations, the declared codec forms, by-name pairs and refinements through their functions. std json's `Text` and `Cursor` and `open` are natives (`nativesjson.go`): `open` parses the checked text into a tree and fails `Malformed` at the first byte that breaks a rule, and a `Cursor` walks the tree; `TestJSONAgreesWithRuntime` holds open's verdicts, a cursor's answers along a decode-shaped walk and a `Text`'s bytes to `runtime/v1`. std config's key spellings and `Redacted` are natives (`nativesconfig.go`). std `math` and a program's own extern of Go's `math.Log`, `math.Exp` or `strings.TrimRight` call the same Go function (`nativesgo.go`); any other program extern is a skip. So do the pure functions of Go's standard library that compiler/syntax calls through `import go`: `unicode.IsLetter` and `IsDigit`, and `strconv.Quote`, `QuoteRune`, `Itoa` and `FormatInt`. Any other `import go` function is a skip. A program's extern of Go's builtin `append` runs as append does, and std strings' `Builder` and `Bytes`/`FromBytes` and `cmp.Max`/`Min` are natives (`nativesbuilder.go`, `natives.go`). std http's checks before the network are natives (`nativeshttp.go`): a network policy's origins and limits, a fetch's malformed request or refused origin, and a `Listen` address that cannot bind (Go's own text); `TestHTTPPolicyAgreesWithRuntime` holds them to `runtime/v1/http`. The simulated process has no network: an exchange, a bound listener and a body file a fetch fills are skips. `fs.OpenRoot` opens a directory of the simulated file system; a read through the root is a skip. `TestNativesAgreeWithRuntime` holds each one to `runtime/v1`'s body on generated inputs. The task, queue and clock externs below are natives too.
 
 **Owned values.** A value a frame owns outside a `with` (an owned local or taken parameter, a temporary a statement owns, a pattern's bindings, a task's moved captures) is released where the checker's release plan says, as in the built program: at its scope's end and at each exit that leaves it, last owned first, each once, masked. A use that hands it off (a `takes` parameter, a move, a returned value) ends the frame's ownership there, and an exit action (`scope.OnExit`) runs in the same last-first list as the function's owned values.
 
@@ -458,7 +458,7 @@ The rules are the rules of `ergo test`, not a second test language:
 
 **Borrows.** A `*T` parameter holds a borrow of its caller's place (`&x`, or a dot call's implicit borrow of its receiver): a read through it reads the place as it is now, and a write through it writes the place, as the Go target's pointer does. The checker keeps a borrow from being stored, returned or captured, and two borrows of a call from overlapping ([types.md](spec/types.md#borrows)), so the evaluator's borrow is the place itself.
 
-**Actors.** std actor's Go body `start` is run by the evaluator's own runner (`internal/sketch/eval/runner.go`), on the tasks of the schedule: one runner task steps one envelope at a time from one FIFO inbox (Sends, Asks, State reads, timer and work signals, Feeds); the sink gets an Emit's or a Done's output before anything else sees the decision; an entry's timer sleeps on the starter's Scheduler and its work runs on a task of its own, both stopped before the next entry opens, and a signal of an ended entry is dropped; Stop, Drain, Changes, ExitOf, Latest, Feed and Supervise's restarts follow the std package's contracts. A Work literal builds its `Start` from Run or Listen and its maps. Children (`Child`, `ChildIn`) and hosts (`NewHost`, `Get`) run as the std package states (`runnerkids.go`): a child's outputs are its owner entry's signals, its defect ends the parent, and the entry's end stops its children, last started first, before its timer and work; a host belongs to the entry its step enters or keeps, and the entry is shown once its work filled its hosts, waited or ended. A durable actor's recover runs with its hosts unbound, and the recovered actor's first entry binds each one its first state holds and closes the rest, as a supervised restart's fresh does (`runnerdurable.go`); a save runs in the step before the commit. A failed save or fresh (a defect that writes the failure's Go text), a `Child` no entry owns and a `ChildIn` on a host its entry cannot fill (defects whose text names the Go build's call site) are not run yet (a skip).
+**Actors.** std actor's Go body `start` is run by the evaluator's own runner (`internal/stage0/eval/runner.go`), on the tasks of the schedule: one runner task steps one envelope at a time from one FIFO inbox (Sends, Asks, State reads, timer and work signals, Feeds); the sink gets an Emit's or a Done's output before anything else sees the decision; an entry's timer sleeps on the starter's Scheduler and its work runs on a task of its own, both stopped before the next entry opens, and a signal of an ended entry is dropped; Stop, Drain, Changes, ExitOf, Latest, Feed and Supervise's restarts follow the std package's contracts. A Work literal builds its `Start` from Run or Listen and its maps. Children (`Child`, `ChildIn`) and hosts (`NewHost`, `Get`) run as the std package states (`runnerkids.go`): a child's outputs are its owner entry's signals, its defect ends the parent, and the entry's end stops its children, last started first, before its timer and work; a host belongs to the entry its step enters or keeps, and the entry is shown once its work filled its hosts, waited or ended. A durable actor's recover runs with its hosts unbound, and the recovered actor's first entry binds each one its first state holds and closes the rest, as a supervised restart's fresh does (`runnerdurable.go`); a save runs in the step before the commit. A failed save or fresh (a defect that writes the failure's Go text), a `Child` no entry owns and a `ChildIn` on a host its entry cannot fill (defects whose text names the Go build's call site) are not run yet (a skip).
 
 **A program's main (the reference).** `eval.RunMain` runs a program's `main` as the built program would, against a process the evaluator simulates: the arguments, environment and standard input it is given, the standard output and error it records, a working directory (also `$HOME`) in a file system of its own, empty or seeded with `Process.Files`, and a clock that moves only when every task waits. The host's `Console` and `Ambient` are bound as a build binds them, and the std host functions of `io`, `os`, `config`, `fs`, the host clock and the live `Sleep` run against that process; a terminal's raw mode, a child process and the host's random source stay skips; the network is a loopback of the process's own listeners (`http.Listen`, `http.Serve` and a Client's send, over Go's net/http on an in-memory pipe), and any other host, TLS or a streamed body stays a skip. An `os.Exit` that leaves `main` writes its message to standard error and exits with its code; a defect writes `panic: ` and its message (the built program adds a stack) and exits 2. `ergo check` never uses it: under check a host function is still a skip. Two tests hold it to the built program. `TestEvalAgreesWithLowering` runs seeded `main` programs (owned resources, tasks over a queue, sleeps on a virtual clock, a stopped task, standard input, arguments, standard error, an exit code) and requires the model's streams and status in every tier, and in the full tier the same from the program `ergo build` makes. `TestEvalAgreesOnExamples` (full tier) runs each example case, its `setup.sh` first (run with `sh` in an empty directory, whose tree, symbolic links included, seeds the simulated one; a special file there is a skip), and requires its recorded `expected.out`, `expected.err` and `expected.status`; a case that reaches a skip is listed with its reason and counted, never passed, and the log's census line gives the counts. `TestEvalSharesNoLowering` holds the evaluator to its own code: its packages reach no package of the lowering, and import `runtime/v1` nowhere.
 

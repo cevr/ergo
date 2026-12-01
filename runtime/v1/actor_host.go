@@ -3,7 +3,7 @@ package v1
 import (
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Hosts (rule 15 of the runner contract in actor.go; std actor.Host, the

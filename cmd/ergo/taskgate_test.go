@@ -15,10 +15,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // gateWork are the stage counters of work a replayed verdict must not
@@ -94,7 +94,7 @@ func TestTaskGateReplaysWhatHolds(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("ERGO_CACHE", "")
 	t.Setenv("ERGO_LAWCACHE", "")
-	t.Setenv(sketchfront.WarmVariable, "")
+	t.Setenv(stage0front.WarmVariable, "")
 	mod := t.TempDir()
 	smokeWrite(t, mod, "ergo.mod", "module mod\n")
 	smokeWrite(t, mod, "api/api.ergo", "// Package api is the gate test's contract.\n\n// Item is what Read answers.\ntype Item { Count int }\n\n// API reads items.\ntype API { Read(key string) Item }\n")
@@ -223,8 +223,8 @@ func TestTaskGateReplaysWhatHolds(t *testing.T) {
 // It kills task-after-ignored, task-step-task-ignored and task-after-runs-on-failure.
 func TestTaskPlanOrder(t *testing.T) {
 	root := t.TempDir()
-	smokeWrite(t, root, sketchfront.WorkFile, "version 3\ntask lints lint\ntask ci gate\ntask ci check\nafter ci lints\ntask gate test\n")
-	work, err := sketchfront.ReadWork(root)
+	smokeWrite(t, root, stage0front.WorkFile, "version 3\ntask lints lint\ntask ci gate\ntask ci check\nafter ci lints\ntask gate test\n")
+	work, err := stage0front.ReadWork(root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestTaskPlanOrder(t *testing.T) {
 		t.Errorf("ci's plan is\n%s\nwant\n%s", strings.Join(got, " "), want)
 	}
 	t.Setenv("ERGO_CACHE", t.TempDir())
-	smokeWrite(t, root, sketchfront.WorkFile, "version 3\ntask prep fmt --check\nafter ci prep\ntask ci validate\ntask validate check\ntask ci lint\n")
+	smokeWrite(t, root, stage0front.WorkFile, "version 3\ntask prep fmt --check\nafter ci prep\ntask ci validate\ntask validate check\ntask ci lint\n")
 	smokeWrite(t, root, "ergo.mod", "module task-order\n")
 	smokeWrite(t, root, "p/p.ergo", "func V()  int { 1 }\n")
 	gotRun := runTaskJSON(t, "ci", root)
@@ -408,7 +408,7 @@ func TestTaskGateAgreesWithRunningEverything(t *testing.T) {
 	}
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("ERGO_CACHE", "")
-	t.Setenv(sketchfront.WarmVariable, "")
+	t.Setenv(stage0front.WarmVariable, "")
 	for seed := uint64(1); seed <= 2; seed++ {
 		r := rand.New(rand.NewPCG(seed, 23))
 		n := 3 + r.IntN(4)

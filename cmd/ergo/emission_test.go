@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
+	"github.com/cevr/ergo/internal/stage0/build"
 )
 
 // TestEmittedDigestNamesTheLinkedModule: the digest `ergo build --emitted`
@@ -68,7 +68,7 @@ func TestEmittedDigestNamesTheLinkedModule(t *testing.T) {
 	}
 }
 
-// moduleDigest is sketchfront.EmittedDigest read back from a module
+// moduleDigest is stage0front.EmittedDigest read back from a module
 // folder: the mode, then each file but the cache's manifest by path order,
 // as length-prefixed path and bytes.
 func moduleDigest(t *testing.T, dir string, mode build.Mode) string {

@@ -121,11 +121,11 @@ func checkCanonicalKiller(t *testing.T) {
 	root := t.TempDir()
 	for name, text := range map[string]string{
 		"go.mod":                      "module fake.test/m\n\ngo 1.27\n",
-		"internal/sketch/stdlib/f.go": "package stdlib\n\nfunc value() int { return 1 }\n",
-		"internal/sketch/stdlib/f_test.go": "package stdlib\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n" +
+		"internal/stage0/stdlib/f.go": "package stdlib\n\nfunc value() int { return 1 }\n",
+		"internal/stage0/stdlib/f_test.go": "package stdlib\n\nimport \"testing\"\n\nfunc TestValue(t *testing.T) {\n" +
 			"\tif value() != 1 { t.Fatal(\"value changed\") }\n}\n",
-		"internal/sketch/stdlib/testdata/mutants.json": `{"about":"suite identity","mutants":[{
-			"name":"value","file":"internal/sketch/stdlib/f.go","from":"return 1","to":"return 2",
+		"internal/stage0/stdlib/testdata/mutants.json": `{"about":"suite identity","mutants":[{
+			"name":"value","file":"internal/stage0/stdlib/f.go","from":"return 1","to":"return 2",
 			"killers":["std:TestValue"]}]}`,
 	} {
 		writeFile(t, filepath.Join(root, name), text)
@@ -135,8 +135,8 @@ func checkCanonicalKiller(t *testing.T) {
 	git(t, root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fake")
 	var stdout, stderr strings.Builder
 	code := run([]string{"-root", root, "-work", t.TempDir(), "-fresh", "-resume=false", "-all",
-		filepath.Join(root, "internal/sketch/stdlib")}, &stdout, &stderr)
-	if code != 0 || !strings.Contains(stdout.String(), "by internal/sketch/stdlib:TestValue") ||
+		filepath.Join(root, "internal/stage0/stdlib")}, &stdout, &stderr)
+	if code != 0 || !strings.Contains(stdout.String(), "by internal/stage0/stdlib:TestValue") ||
 		!strings.Contains(stdout.String(), "1 tests run on mutants") ||
 		strings.Contains(stdout.String(), "killer moved") {
 		t.Fatalf("alias killer and coverage must identify one test, exit %d:\n%s\n%s", code, stdout.String(), stderr.String())

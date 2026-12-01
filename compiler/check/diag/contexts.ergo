@@ -3,7 +3,7 @@ import dense
 import option
 
 // Contexts is the part of the Go checker's context rules that the
-// context's text decides (internal/sketch/check/context.go, contextsum.go):
+// context's text decides (internal/stage0/check/context.go, contextsum.go):
 //   - S109 at an inline context's needs clause: it waits for context
 //     header checking (rows.md, Context 8);
 //   - S109 at an inline or a local context's fails clause: its entries'

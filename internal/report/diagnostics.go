@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	sdk "ergo.local/prototype/lint"
+	sdk "github.com/cevr/ergo/lint"
 )
 
 // DiagnosticReportSchemaVersion versions the diagnostic report. Version 2

@@ -3,7 +3,7 @@ package irspike
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRWitnessCopiesMatchSource is the seeded property over copies for a

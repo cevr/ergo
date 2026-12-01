@@ -15,9 +15,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/testinputs/genprogram"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/testinputs/genprogram"
 )
 
 // cellOrder is the order of a build's cells (stage.Cell*), the residual

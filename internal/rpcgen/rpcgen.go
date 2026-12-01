@@ -28,11 +28,11 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/genmark"
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/fix"
-	"ergo.local/prototype/internal/sketch/stdlib"
+	"github.com/cevr/ergo/internal/genmark"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/fix"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
 // Files is the generated package: its folder name, relative to the
