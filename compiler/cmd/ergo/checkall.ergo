@@ -926,14 +926,15 @@ func withTrees(inp lint.Input, ws lint.Workspace, workDir string, need []int) li
 	lint.Input{..inp, Units: units}
 }
 
-// hoistEdits is the edits of each of hoists whose every file the run read
-// (at), by file (cleaned absolute path): a move is applied whole or not at
-// all.
-func hoistEdits(hoists []lint.Hoist, workDir string, at Map[string, int]) Map[string, []lint.Fix] {
+// hoistEdits is the edits of each of hoists whose every file the run
+// type-checks (checked: the files of its own packages, not lint's wider
+// reach), by file (cleaned absolute path): a move is applied whole or not
+// at all, and the type check that follows sees every file it touched.
+func hoistEdits(hoists []lint.Hoist, workDir string, checked Map[string, bool]) Map[string, []lint.Fix] {
 	let mut out = Map[string, []lint.Fix]{}
 	for h in hoists {
 		let abs = func(e lint.Edit) string { filepath.Clean(filepath.AbsFrom(workDir, e.File)) }
-		if slices.Any(h.Edits, func(e lint.Edit) bool { at.Get(abs(e)) == option.None }) {
+		if slices.Any(h.Edits, func(e lint.Edit) bool { checked.Get(abs(e)) == option.None }) {
 			continue
 		}
 		for e in h.Edits {
@@ -1057,7 +1058,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 				// each move whose files the run read, all its edits to one
 				// file applied at once; the next round lints what they left.
 				if run.Write && round < 4 {
-					let moved = hoistEdits(hoists, workDir, at)
+					let moved = hoistEdits(hoists, workDir, keep)
 					let mut files = []string{}
 					for fp, _ in moved {
 						files = files.Append(fp)
@@ -1196,6 +1197,34 @@ func memoryOf(files Map[string, string]) fstest.Memory {
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	mem
+}
+
+// ergo check moves a group of copies only when it type-checks every file
+// the move touches: run at the root, whose type check stops at the nested
+// module sub that lint reaches, it leaves sub's copies; run over sub, it
+// moves them (the bug: a root check rewrote modules/fleet and
+// compiler/check, which no type check of that run saw, and left them
+// broken).
+test CheckMovesOnlyWhatItChecks {
+	let copy = func(p string) string { "import s/app\nimport s/util\n\n" + hoistBody(0, "app.", []string{"acc", "it"}) + "\nfunc Use" + p + "(xs []app.Item) int { total(xs) }\n" }
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":              "module r\n",
+		"/ws/top/top.ergo":          "func Top() int { 1 }\n",
+		"/ws/sub/ergo.mod":          "module s\n",
+		"/ws/sub/util/util.ergo":    "func Add(a int, b int) int { a + b }\n",
+		"/ws/sub/app/app.ergo":      "import s/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n",
+		"/ws/sub/a/a.ergo":          copy("a"),
+		"/ws/sub/b/b.ergo":          copy("b"),
+	})
+	let run = func(paths []string) {
+		let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+			RunCheckWith(paths, "/ws", []string{}, MemoryTooling("process:check"))
+		}
+	}
+	run([]string{"./..."})
+	assert filesOf(mem, []string{"/ws/sub/a/a.ergo"}) == copy("a")
+	run([]string{"./sub/..."})
+	assert strings.Contains(filesOf(mem, []string{"/ws/sub/a/a.ergo"}), "app.Total(xs)")
 }
 
 // filesOf is the text of each of paths in mem, joined.

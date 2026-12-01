@@ -218,12 +218,16 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 			}
 		}
 	}
-	// An import only the deleted copies used is dropped.
+	// An import only the deleted copies used is dropped, unless it is the
+	// destination's and a use in the file now calls the destination.
 	for m in g.Members {
 		let f = memberFile(inp, ws, m)
 		let path = ws.Packages[m.pkg].Files[m.d.File]
 		let mut fe = maps.GetOr(byFile, path, newFileEdits(path, f))
 		for im in fe.imports {
+			if im.Path == dest.Path && fe.swaps.Len() > 0 {
+				continue
+			}
 			if !usedOutside(f, im, fe.cuts) && slices.Any(m.d.Spots, func(s semhash.Spot) bool { strings.HasPrefix(s.Text, im.Path+".") }) && !slices.Contains(fe.drops, im.Path) {
 				fe.drops = fe.drops.Append(im.Path)
 			}
