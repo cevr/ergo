@@ -3,7 +3,7 @@
 // the selection's colour; a shape being drawn or a band being dragged is
 // drawn over the picture.
 
-import ergo.local/prototype/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/canvas
 import slices
 import ui
 

@@ -6,7 +6,7 @@ import (
 	"context"
 	"os/exec"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 func runBoundedChild(ctx context.Context, cmd *exec.Cmd, memLimit uint64) error {

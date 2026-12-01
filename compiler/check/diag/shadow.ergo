@@ -8,7 +8,7 @@ type shadowLocal { name string, at int, end int, from int, row dense.ID[syntax.N
 
 // Shadowed is S108 for each local binder that reuses the name of a local
 // of an enclosing scope in the same function, a function literal's
-// included (the Go checker's shadowed, internal/sketch/check/bindings.go,
+// included (the Go checker's shadowed, internal/stage0/check/bindings.go,
 // D-D2): the scopes are a block for its lets, a function for its
 // parameters, a for for its binding, an arm for its bindings.
 func Shadowed(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {

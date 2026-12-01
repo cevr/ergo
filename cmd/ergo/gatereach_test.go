@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // TestGateKeyReachesReplacedModules is GATE-KEY-REACHES's red check: app
@@ -16,7 +16,7 @@ func TestGateKeyReachesReplacedModules(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("ERGO_CACHE", "")
 	t.Setenv("ERGO_LAWCACHE", "")
-	t.Setenv(sketchfront.WarmVariable, "")
+	t.Setenv(stage0front.WarmVariable, "")
 	root := t.TempDir()
 	deps := [][]int{nil, {0}}
 	writeTaskWorkspace(t, root, []taskEdit{{c: 1}, {c: 1}}, deps)

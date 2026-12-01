@@ -4,7 +4,7 @@ import (
 	"embed"
 	"io/fs"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // FS is an immutable embedded tree. It exposes no writer and opens no host

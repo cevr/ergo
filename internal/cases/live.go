@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // live is what one run owns and must undo on every exit path it controls:

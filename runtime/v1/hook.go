@@ -7,7 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Named points (std testing's At and Point; RT-HOOK). A library marks a

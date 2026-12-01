@@ -5,7 +5,7 @@ import (
 	"sync"
 	"syscall"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // MemSessions is the in-memory provider of exec.Sessions and exec.Spawner

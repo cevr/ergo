@@ -10,7 +10,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // formGenerators are the generators whose programs the forms properties

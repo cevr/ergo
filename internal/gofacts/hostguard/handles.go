@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"ergo.local/prototype/runtime/v1/hostfs"
+	"github.com/cevr/ergo/runtime/v1/hostfs"
 )
 
 // The guard of the open-file rows (HOST-ROW-3 slice 2; gofacts.Hosts):

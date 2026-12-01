@@ -3,18 +3,18 @@
 //
 //	go run ./scripts/exportgen [-check]
 //
-// It writes internal/sketch/check/snapshot/codec_gen.go,
-// internal/sketch/check/codec_access_gen.go and
-// internal/sketch/syntax/codec_gen.go. With -check it writes nothing and
+// It writes internal/stage0/check/snapshot/codec_gen.go,
+// internal/stage0/check/codec_access_gen.go and
+// internal/stage0/syntax/codec_gen.go. With -check it writes nothing and
 // exits 1 when a file differs from what it would write.
 //
 // It is the regeneration entry that builds nothing it generates for: it
-// imports internal/sketch/exportgen only, which type-checks check from its
+// imports internal/stage0/exportgen only, which type-checks check from its
 // source without the generated accessors (exportgen.Generate). So it runs
 // after a merge that changed check's types and left codec_access_gen.go
 // stale, when package check, and so the freshness test
 // TestExportCodecsAreCurrent in check/snapshot, no longer compiles.
-// TestEntryBuildsNoGeneratedPackage (internal/sketch/exportgen) holds that
+// TestEntryBuildsNoGeneratedPackage (internal/stage0/exportgen) holds that
 // it imports neither.
 package main
 
@@ -26,7 +26,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"ergo.local/prototype/internal/sketch/exportgen"
+	"github.com/cevr/ergo/internal/stage0/exportgen"
 )
 
 func main() {

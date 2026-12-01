@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/linked/obs"
-	"ergo.local/prototype/internal/profmd"
+	"github.com/cevr/ergo/internal/linked/obs"
+	"github.com/cevr/ergo/internal/profmd"
 )
 
 // TestRecordExportsPprof is NB-PROFILER's Done line through the command

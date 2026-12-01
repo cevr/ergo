@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
 )
 
 // seedVariable selects the seed of the generated inputs; the default is
@@ -20,16 +20,16 @@ const seedVariable = "ERGO_SELFHOST_SEED"
 
 // sourceInputs are the repository's sources and their edits: every
 // examples/**/*.ergo and compiler/ .ergo file (an invalid one is compared
-// as a failure), sketchtest.Positive(), a whitespace perturbation of each,
+// as a failure), fixtures.Positive(), a whitespace perturbation of each,
 // and seeded edits: truncations, invalid UTF-8 inside comments and
 // strings, random bytes, and random byte strings. Each input is keyed by
 // its own name: a source's edit and perturbation draw from the seed and a
 // hash of its name, a random string from the seed and its index, so a
 // file added to or edited in the tree adds or changes only its own inputs
 // (TestSourceInputsAreKeyedByName).
-func sourceInputs(t *testing.T, seed uint64) []sketchtest.Input {
+func sourceInputs(t *testing.T, seed uint64) []fixtures.Input {
 	t.Helper()
-	var inputs []sketchtest.Input
+	var inputs []fixtures.Input
 	root := repoRoot()
 	for _, dir := range []string{filepath.Join(root, "examples"), filepath.Join(root, "compiler")} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -42,7 +42,7 @@ func sourceInputs(t *testing.T, seed uint64) []sketchtest.Input {
 					return err
 				}
 				rel, _ := filepath.Rel(root, path)
-				inputs = append(inputs, sketchtest.Input{Name: filepath.ToSlash(rel), Src: string(src)})
+				inputs = append(inputs, fixtures.Input{Name: filepath.ToSlash(rel), Src: string(src)})
 			}
 			return nil
 		})
@@ -50,7 +50,7 @@ func sourceInputs(t *testing.T, seed uint64) []sketchtest.Input {
 			t.Fatal(err)
 		}
 	}
-	positive, err := sketchtest.Positive()
+	positive, err := fixtures.Positive()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,16 +60,16 @@ func sourceInputs(t *testing.T, seed uint64) []sketchtest.Input {
 
 // derivedInputs are each source's perturbation and edit, keyed by its
 // name, then the random strings, keyed by their index.
-func derivedInputs(sources []sketchtest.Input, seed uint64) []sketchtest.Input {
-	var inputs []sketchtest.Input
+func derivedInputs(sources []fixtures.Input, seed uint64) []fixtures.Input {
+	var inputs []fixtures.Input
 	for _, in := range sources {
 		h := fnv.New64a()
 		h.Write([]byte(in.Name))
 		key := h.Sum64()
-		if p, ok := sketchtest.Perturb(in.Src, seed^key); ok {
-			inputs = append(inputs, sketchtest.Input{Name: in.Name + "/perturbed", Src: p})
+		if p, ok := fixtures.Perturb(in.Src, seed^key); ok {
+			inputs = append(inputs, fixtures.Input{Name: in.Name + "/perturbed", Src: p})
 		}
-		inputs = append(inputs, sketchtest.Input{Name: in.Name + "/edited", Src: edit(rand.New(rand.NewPCG(seed, key)), in.Src)})
+		inputs = append(inputs, fixtures.Input{Name: in.Name + "/edited", Src: edit(rand.New(rand.NewPCG(seed, key)), in.Src)})
 	}
 	for i := range 64 {
 		r := rand.New(rand.NewPCG(seed, 0x5e1f0000+uint64(i)))
@@ -77,7 +77,7 @@ func derivedInputs(sources []sketchtest.Input, seed uint64) []sketchtest.Input {
 		for j := range b {
 			b[j] = byte(r.IntN(256))
 		}
-		inputs = append(inputs, sketchtest.Input{Name: "random/" + strconv.Itoa(i), Src: string(b)})
+		inputs = append(inputs, fixtures.Input{Name: "random/" + strconv.Itoa(i), Src: string(b)})
 	}
 	return inputs
 }

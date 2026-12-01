@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // The memory budget, tested through the gate's run as a caller sees it:

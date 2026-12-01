@@ -9,9 +9,9 @@ import (
 	"runtime"
 	"strings"
 
-	"ergo.local/prototype/internal/pinset"
-	"ergo.local/prototype/toolchain/ir"
-	"ergo.local/prototype/toolchain/pin"
+	"github.com/cevr/ergo/internal/pinset"
+	"github.com/cevr/ergo/toolchain/ir"
+	"github.com/cevr/ergo/toolchain/pin"
 )
 
 // PinSource is the pin sets of ergo's cache directory: installed under

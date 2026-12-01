@@ -2,7 +2,7 @@
 
 package v1
 
-import "ergo.local/prototype/runtime/rt"
+import "github.com/cevr/ergo/runtime/rt"
 
 // abortExplored stops the active explored run (rt.AbortExplore), so a
 // watchdog (within) frees the explorer for the next test; it reports

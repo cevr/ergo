@@ -21,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testinputs"
-	"ergo.local/prototype/internal/testinputs/testenv"
+	"github.com/cevr/ergo/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
 )
 
 // allowance is one declared input of a test package outside the directories
@@ -102,87 +102,87 @@ var declared = map[string][]allowance{
 		{"internal/bindc", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/gobind", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 		{"internal/report", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketchfront", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketch/syntax", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketch/format", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketch/check", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketch/lower", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
-		{"internal/sketch/machinegraph", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0front", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0/syntax", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0/format", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0/check", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0/lower", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
+		{"internal/stage0/machinegraph", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 	},
 	"internal/residue": {
 		{".", subtree, "the law of the residue rules (TestMemoKeepsWhatARuleReads) runs them over every tracked file by design: git ls-files and Go's reads of each file"},
 	},
 	"scripts/gs25-move-std-api": {
-		{".", subtree, "TestCheckoutKeepsStdALeaf walks every Go file of the checkout for importers of internal/sketch/std (GS25)"},
+		{".", subtree, "TestCheckoutKeepsStdALeaf walks every Go file of the checkout for importers of std (GS25)"},
 	},
 	"internal/testinputs/guard": {
 		{".", subtree, "the guard lists every directory and reads every test file, so a test package added anywhere reruns it"},
 	},
-	"internal/sketch/check": declare(
-		glob("internal/sketch/testdata/*.ergo", "the corpus globs (check_test.go corpus, info_test.go, round19_test.go) check every source of the shared corpus"),
-		glob("internal/sketch/testdata/*/*.ergo", "the corpus globs check every source of the shared corpus one directory down"),
-		glob("internal/sketch/syntax/testdata/corpus/*/*.ergo", "the corpus globs check every sketch-eval source"),
-		glob("internal/sketch/syntax/testdata/corpus/*/*/*.ergo", "the corpus globs check every sketch-eval source one directory down"),
+	"internal/stage0/check": declare(
+		glob("internal/stage0/testdata/*.ergo", "the corpus globs (check_test.go corpus, info_test.go, round19_test.go) check every source of the shared corpus"),
+		glob("internal/stage0/testdata/*/*.ergo", "the corpus globs check every source of the shared corpus one directory down"),
+		glob("internal/stage0/syntax/testdata/corpus/*/*.ergo", "the corpus globs check every sketch-eval source"),
+		glob("internal/stage0/syntax/testdata/corpus/*/*/*.ergo", "the corpus globs check every sketch-eval source one directory down"),
 		glob("examples/*/*/*.ergo", "round19 checks every example program"),
 		glob("examples/*/*/*/*.ergo", "TestCheckOnePass checks every example source of a package folder one directory further down"),
-		glob("internal/sketch/sketchtest/testdata/migrated/*.ergo", "round19 checks the migrated examples"),
+		glob("internal/stage0/fixtures/testdata/migrated/*.ergo", "round19 checks the migrated examples"),
 		[]allowance{{"docs/spec/diagnostics.md", file, "TestRegistry: the spec's code rows and the code table agree"}},
 	),
 	"examples/lintpack/policy": exactly("the in-process fixture tests run the example pack over its fixtures under its configurations, as `ergo lint test` does; loading the manifest admits (stats) the program it names",
 		"examples/lintpack/policy.json", "examples/lintpack/provider.lint.json", "examples/lintpack/failure.lint.json", "examples/lintpack/bin/policy-lint",
 		"examples/lintpack/testdata/provider_boundary.ergo", "examples/lintpack/testdata/provider_boundary.lint.json",
 		"examples/lintpack/testdata/forbidden_failure.ergo", "examples/lintpack/testdata/forbidden_failure.lint.json"),
-	"internal/sketch/lint/features": {
+	"internal/stage0/lint/features": {
 		{"examples", subtree, "TestRecordSurvivesWhitespace draws corpus files by seed from every example (filepath.WalkDir)"},
 		{"modules/tn1/testdata/vectors", subtree, "TestVectorRecordsRegenerate reads the conformance vectors' sources and records, which the Ergo module tn1 checks its engine against"},
 	},
-	"internal/sketch/lint": {
+	"internal/stage0/lint": {
 		{"examples", subtree, "TestLayoutPresetOnExamples lints every example module under the layout preset (DiscoverPackages walks each, the loader reads its sources)"},
 		{"modules", subtree, "TestLayoutPresetOnExamples: examples import the bundled modules (ergo.dev/domain, xml), which their ergo.mod replaces with modules/, and the loader reads each module's sources"},
 	},
-	"internal/sketch/lower": declare(
+	"internal/stage0/lower": declare(
 		[]allowance{
 			{"cmd/ergo", program, "the tests drive the public CLI, built once per process"},
-			{"internal/sketch/check/testdata", subtree, "the accepted and refusal inventories walk the checker's fixtures (filepath.WalkDir), lowering each"},
-			{"internal/sketch/testdata", subtree, "the accepted and refusal inventories and TestCorpusProbesRun walk the shared corpus (filepath.WalkDir), lowering each"},
+			{"internal/stage0/check/testdata", subtree, "the accepted and refusal inventories walk the checker's fixtures (filepath.WalkDir), lowering each"},
+			{"internal/stage0/testdata", subtree, "the accepted and refusal inventories and TestCorpusProbesRun walk the shared corpus (filepath.WalkDir), lowering each"},
 			{"examples", subtree, "the accepted and refusal inventories walk the example programs (filepath.WalkDir), lowering each"},
 			{"docs/spec/support.md", file, "TestSupportTableIsCurrent compares the support table with the one the family inventory generates"},
 			{"internal/lawledger/testdata/runners.txt", file, "the std law runners pass their laws to lawledger.Run, which reads the runner file to hold each runner to its lines"},
 		},
 	),
-	// The std tests import internal/sketch/lower (TestStdCopyAgrees lowers
+	// The std tests import internal/stage0/lower (TestStdCopyAgrees lowers
 	// each std package and its copy), so lower's files, its test files
 	// among them, are in the package's closure: TestStdLawLedger's read of
 	// them (runnerPackages) needs no grant.
-	"internal/sketch/stdlib": declare(
+	"internal/stage0/stdlib": declare(
 		[]allowance{
 			{"internal/lawledger/testdata/runners.txt", file, "TestStdLawLedger reads the runner file of the std laws"},
 		},
-		[]allowance{{"internal/sketch/stdlib/pkgs/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): pkgs runs the laws of single std packages"}},
+		[]allowance{{"internal/stage0/stdlib/pkgs/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): pkgs runs the laws of single std packages"}},
 		[]allowance{{"runtime/v1/digest/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf digest runs the SHA-256 streaming laws"}},
 		[]allowance{{"runtime/v1/exec/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf exec runs the exec laws"}},
 		[]allowance{{"runtime/v1/rand/*_test.go", files, "TestStdLawLedger reads the test files of the runner packages (runnerPackages): the leaf rand runs the rand laws"}},
 	),
 	// The tests of single std packages, apart from the whole guard above
 	// (gate wholeTestLimit).
-	"internal/sketch/stdlib/pkgs": declare(
+	"internal/stage0/stdlib/pkgs": declare(
 		[]allowance{
 			{"internal/lawledger/testdata/runners.txt", file, "the host law runner reads the runner file of the std laws"},
 			{"docs/spec/stdlib.md", file, "TestStdStrengthsTable reads the strengths table (std-better SB0)"},
 			// The CLI's compiled closure holds the directories of
-			// internal/sketch/lower and internal/rpcgen, so it covers
+			// internal/stage0/lower and internal/rpcgen, so it covers
 			// TestStdStrengthsTable's read of internal/rpcgen's test files
 			// for the rpc row's benchmark (benchmarkIndex).
 			{"cmd/ergo", program, "TestDenseAgreesWithModel builds the ergo CLI once per process and builds its model program with it (DN1)"},
-			{"internal/sketch/std/markdown/testdata/spec.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the CommonMark 0.31.2 spec corpus"},
-			{"internal/sketch/std/markdown/testdata/gfm.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the GFM extensions fixture"},
+			{"std/markdown/testdata/spec.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the CommonMark 0.31.2 spec corpus"},
+			{"std/markdown/testdata/gfm.json", file, "TestStdMarkdownSpec and TestStdMarkdownNative hold std markdown to the GFM extensions fixture"},
 		},
 		[]allowance{{"docs/receipts/std-count.md", file, "TestStdStrengthsTable holds the counted: cells of the strengths table to the std count receipt's packages (std-better SB0)"}},
 		[]allowance{{"runtime/v1/csv/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf csv for the benchmark its table names"}},
 		[]allowance{{"runtime/v1/http/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf http for the benchmark its table names"}},
 		[]allowance{{"runtime/v1/net/*_test.go", files, "TestStdStrengthsTable reads the test files of the leaf net for the benchmark its table names"}},
 	),
-	"internal/sketch/eval": {
+	"internal/stage0/eval": {
 		{"cmd/ergo", program, "TestEvalAgreesWithLowering builds the ergo CLI and builds each generated program with it"},
 		{"runtime/v1/testdata/toml-test/corpus.json", file, "the toml native's tests hold the evaluator to the public toml-test corpus that runtime/v1's tests use (nativestoml_test.go)"},
 		{"examples", subtree, "TestEvalAgreesOnExamples walks every example program and its cases (filepath.WalkDir) and runs each case in the evaluator"},
@@ -200,31 +200,31 @@ var declared = map[string][]allowance{
 	"runtime/v1/rand": {
 		{"internal/lawledger/testdata/runners.txt", file, "TestRandLaws passes its laws to lawledger.Run, which reads the runner file"},
 	},
-	"internal/sketch/syntax": declare(
-		glob("internal/sketch/testdata/*.ergo", "decidedInputs parses every source of the shared corpus"),
-		glob("internal/sketch/testdata/*/*.ergo", "decidedInputs parses every source of the shared corpus one directory down"),
+	"internal/stage0/syntax": declare(
+		glob("internal/stage0/testdata/*.ergo", "decidedInputs parses every source of the shared corpus"),
+		glob("internal/stage0/testdata/*/*.ergo", "decidedInputs parses every source of the shared corpus one directory down"),
 		glob("docs/spec/*.md", "every go fence of the language spec parses (sketchtest.SpecFences); grammar.md is read by name too"),
-		glob("internal/sketch/sketchtest/testdata/migrated/*.ergo", "the migrated examples parse (sketchtest.Repository)"),
+		glob("internal/stage0/fixtures/testdata/migrated/*.ergo", "the migrated examples parse (sketchtest.Repository)"),
 		[]allowance{
 			{"examples/editions/sketch/main.ergo", file, "the 2026 example program parses (sketchtest.Repository)"},
 		},
 	),
 	"internal/hostsyntax": declare(
-		[]allowance{{"internal/sketch/syntax/testdata/corpus", subtree, "the formatter round-trips the parser's corpus: sketchtest.Corpus walks it (filepath.WalkDir)"}},
-		glob("internal/sketch/syntax/testdata/decided/*.ergo", "the formatter round-trips the decided-syntax fixtures"),
-		glob("internal/sketch/syntax/testdata/edge/*.ergo", "the formatter round-trips the edge fixtures"),
+		[]allowance{{"internal/stage0/syntax/testdata/corpus", subtree, "the formatter round-trips the parser's corpus: sketchtest.Corpus walks it (filepath.WalkDir)"}},
+		glob("internal/stage0/syntax/testdata/decided/*.ergo", "the formatter round-trips the decided-syntax fixtures"),
+		glob("internal/stage0/syntax/testdata/edge/*.ergo", "the formatter round-trips the edge fixtures"),
 		glob("docs/spec/*.md", "the formatter round-trips every go fence of the language spec (sketchtest.SpecFences)"),
-		glob("internal/sketch/sketchtest/testdata/migrated/*.ergo", "the formatter round-trips the migrated examples (sketchtest.Repository)"),
+		glob("internal/stage0/fixtures/testdata/migrated/*.ergo", "the formatter round-trips the migrated examples (sketchtest.Repository)"),
 		[]allowance{{"examples/editions/sketch/main.ergo", file, "the formatter round-trips the 2026 example program (sketchtest.Repository)"}},
 	),
 	"internal/selfhostcheck": declare(
 		[]allowance{
 			{"examples", subtree, "TestSelfhostFormatLaws formats every examples/**/*.ergo on both sides (sourceInputs walks it with filepath.WalkDir)"},
-			{"internal/sketch/syntax/testdata/corpus", subtree, "the format property's inputs include sketchtest.Positive, whose Corpus walks the parser's corpus (filepath.WalkDir)"},
+			{"internal/stage0/syntax/testdata/corpus", subtree, "the format property's inputs include sketchtest.Positive, whose Corpus walks the parser's corpus (filepath.WalkDir)"},
 			{"internal/hostsyntax/testdata/fuzz/FuzzFormat", subtree, "TestSelfhostFormatLaws's inputs include the formatter's checked-in fuzz seeds (fuzzSeeds reads the folder)"},
 		},
 		glob("docs/spec/*.md", "the format property's inputs include every go fence of the language spec (sketchtest.SpecFences)"),
-		glob("internal/sketch/sketchtest/testdata/migrated/*.ergo", "the format property's inputs include the migrated examples (sketchtest.Repository)"),
+		glob("internal/stage0/fixtures/testdata/migrated/*.ergo", "the format property's inputs include the migrated examples (sketchtest.Repository)"),
 		[]allowance{{"compiler", subtree, "the format property's inputs include every compiler/**/*.ergo (sourceInputs walks it)"}},
 	),
 	"cmd/ergo": {
@@ -242,22 +242,22 @@ var declared = map[string][]allowance{
 	},
 	"internal/experimental/irspike": {
 		{"examples", subtree, "TestIRCoverage and TestIRAgreesOnExamples walk every example program (ExampleTargets, filepath.WalkDir) and lower, build and run each, with its cases"},
-		{"internal/sketch/lower/testdata", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
-		{"internal/sketch/check/testdata/v1", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
-		{"internal/sketch/check/testdata/fixtures/positive", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
-		{"internal/sketch/check/testdata/fixtures/spec", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
-		{"internal/sketch/testdata/probes", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
+		{"internal/stage0/lower/testdata", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
+		{"internal/stage0/check/testdata/v1", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
+		{"internal/stage0/check/testdata/fixtures/positive", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
+		{"internal/stage0/check/testdata/fixtures/spec", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
+		{"internal/stage0/testdata/probes", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
 		{"benchmarks", subtree, "TestIRCoverage walks the lowering corpus (CorpusDirs)"},
 		{"ergo.mod", file, "loading a program folder looks up the module file in each folder above it, up to the repository root"},
 		{"modules", subtree, "TestIRCoverage and TestIRAgreesOnExamples: examples import the bundled modules (ergo.dev/domain, xml), which their ergo.mod replaces with modules/, and the loader reads each module's sources"},
 	},
-	"internal/sketchfront": {
+	"internal/stage0front": {
 		{"examples/editions/sketch/main.ergo", file, "TestSketchBuildRunsProgram and the lease test build the 2026 example program"},
 		{"examples/editions/sketch/expected.out", file, "TestSketchBuildRunsProgram compares the run with the expected output"},
 		{"examples", subtree, "TestExamplesOutputIsAFunctionOfInput walks every example package folder (filepath.WalkDir) and checks and lowers each, in this process and in two children; TestDirectMatchesGoBuild walks the example programs and builds each by the direct path and by go build"},
 		{"ergo.mod", file, "CheckDir of a one-folder example looks for its module upward and stats the checkout root's ergo.mod (absent); adding one makes the example a package of it"},
 		{"modules", subtree, "TestPathsRoundTrip checks every example program, and since B7e every one exports, so the examples that import the bundled modules (ergo.dev/domain, xml; their ergo.mod replaces them with modules/) are checked through, and the loader reads each module's sources"},
-		{"internal/sketch/check/testdata/corpus", subtree, "TestStdSnapshotAgrees checks the checker's corpus with std from source and from each snapshot (stdCorpus globs its archives)"},
+		{"internal/stage0/check/testdata/corpus", subtree, "TestStdSnapshotAgrees checks the checker's corpus with std from source and from each snapshot (stdCorpus globs its archives)"},
 	},
 	"internal/testinputs": declare(
 		[]allowance{
@@ -286,9 +286,9 @@ var declared = map[string][]allowance{
 		// the worktree's read of the file uses as the clone's reads do
 		// (TestGitMetadataVerdictIsTheLayoutsOwn).
 		{".git", members, "the mapping asks git whether evidence is tracked (git ls-files reads .git, a file in a worktree and the repository's metadata directory in a clone, one level deep)"},
-		{"internal/sketch/lower/*_test.go", files, "the mapping parses each evidence test file to find the subtest of its case (fu-conf-pending); every evidence file is a test of the lowering today"},
+		{"internal/stage0/lower/*_test.go", files, "the mapping parses each evidence test file to find the subtest of its case (fu-conf-pending); every evidence file is a test of the lowering today"},
 	},
-	"internal/sketch/facts": {
+	"internal/stage0/facts": {
 		{"examples", subtree, "TestTablesAgreeWithScanOnExamples checks every example program (examples/*/cmd/*), and the loader reads each package it imports, so a changed example reruns it"},
 		{"modules", subtree, "TestTablesAgreeWithScanOnExamples: examples import the bundled modules (ergo.dev/domain, xml), which their ergo.mod replaces with modules/, and the loader reads each module's sources"},
 	},
@@ -562,7 +562,7 @@ func TestClosureClassifiesInputs(t *testing.T) {
 		{"stat", ".git"},                    // version-control state
 		{"open", "conformance/upstream/x"},  // a tree walk
 		{"stat", "scripts/gate/budget.go"},  // a git grep
-		{"open", "internal/sketch/check/x"}, // an unrelated package
+		{"open", "internal/stage0/check/x"}, // an unrelated package
 		{"open", "internal/go.work"},        // a module file read, not looked up
 		{"list", "vendor"},                  // a vendor directory listed
 		{"link", "internal/link"},           // a link in an ancestor
@@ -698,7 +698,7 @@ func TestDeclaredAllowanceIsWellFormed(t *testing.T) {
 	// The checker and the lowerer must stay cached across an edit of an
 	// unrelated document (speed plan U2): no entry of theirs covers it, nor
 	// a listing of its directory, which an atomic save changes.
-	for _, dir := range []string{"internal/sketch/check", "internal/sketch/lower"} {
+	for _, dir := range []string{"internal/stage0/check", "internal/stage0/lower"} {
 		for _, a := range append(slices.Clone(everyPackage), declared[dir]...) {
 			for _, e := range []entry{{opOpen, "docs/tooling.md"}, {opStat, "docs/tooling.md"}, {opOpen, "docs"}} {
 				if covers(a, e) {
@@ -1196,7 +1196,7 @@ func runPackage(root, protect string, roots []string, dir, binary, stem string, 
 // directories stay its own. Each run had its own empty GOCACHE until gl-
 // sweep-cache, so each one built again what the tests build (the lowering's
 // native tests build every program with the runtime): 9 runs of
-// internal/sketch/lower took 1546 CPU-s where 4 took 1277 (fu-sweep-deadline,
+// internal/stage0/lower took 1546 CPU-s where 4 took 1277 (fu-sweep-deadline,
 // measured). A build that a run takes from the cache reads none of what the
 // build read: those reads are in the log of the run of this package that
 // made the entry, so the union of the runs, which the closure checks, has

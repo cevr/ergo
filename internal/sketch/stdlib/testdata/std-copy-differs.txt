@@ -1,8 +1,0 @@
-# The std packages whose user copy lowers differently on the Go route,
-# held by TestStdCopyAgrees: path<TAB>stage<TAB>first difference.
-# Written by ERGO_WRITE_RATCHET=1 go test -count=1 -run '^TestStdCopyAgrees$' ./internal/sketch/stdlib; it only shrinks.
-# Replay one: ERGO_STD_COPY_PKG=<path> go test -run 'TestStdCopyAgrees$' ./internal/sketch/stdlib
-json	lower	std "*w = ergo__WriteValue_#0(env, *w, member.Value)", copy "*w = ergo__WriteValue_entry_#0(env, *w, member.Value)"
-testing	lower	std "case testing__Diverged_#0[int, int]:", copy "case testing__Diverged_#0[testing__apiExploreReq_#0, testing__ApiObs_#0[int]]:"
-ui	lower	std "c.Kids = ergo__CloneSlice_#10[E](v.Kids)", copy "c.Kids = ergo__CloneSlice_#12[E](v.Kids)"
-yaml	lower	std "Direct0\tfunc(*Env_#0, json__text_#0, int64) json__text_#0", copy "Direct0\tfunc(*Env_#0, yaml__writer_#0, int64) yaml__writer_#0"

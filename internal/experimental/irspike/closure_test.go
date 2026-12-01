@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRClosuresMatchSource is IRG6's agreement property for function

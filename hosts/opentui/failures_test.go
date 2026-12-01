@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/hosts/opentui/screen"
+	"github.com/cevr/ergo/hosts/opentui/screen"
 )
 
 var failSeed = flag.Uint64("fail.seed", 0, "run TestTuiFailuresAgree on this seed only")

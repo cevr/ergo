@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRWriteAgreesWithGo holds the IR of the self-hosted compiler
@@ -212,7 +212,7 @@ func irPrograms(t *testing.T) []string {
 	return dirs
 }
 
-// The mirror of internal/sketch/lower's IR types (ir.go, ir_fail.go): the
+// The mirror of internal/stage0/lower's IR types (ir.go, ir_fail.go): the
 // same fields, in the same order, with the same tags. The corpus leg
 // checks that it writes the builder's files again. The field order is
 // also compiler/ir's field index (compiler/ir/ir.ergo, stmtFields...).

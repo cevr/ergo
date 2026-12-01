@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // events records a traced tree's events.

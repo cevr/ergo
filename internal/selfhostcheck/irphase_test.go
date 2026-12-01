@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // irDumpResult is irdump's output lines, or why there are none, and its

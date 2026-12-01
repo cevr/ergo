@@ -299,7 +299,7 @@ var externLine = regexp.MustCompile(`^extern go (\S+) func `)
 // and reached.
 func stdExterns(root string, ex, comp map[string]bool) {
 	declared := map[string]string{}
-	std := filepath.Join(root, "internal", "sketch", "std")
+	std := filepath.Join(root, "std")
 	must(filepath.WalkDir(std, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ergo") || strings.HasSuffix(p, "_test.ergo") {
 			return err
@@ -380,7 +380,7 @@ func need(x string) string {
 	if dot < 0 {
 		return "pure"
 	}
-	p, name := strings.TrimPrefix(x[:dot], "ergo.local/prototype/"), x[dot+1:]
+	p, name := strings.TrimPrefix(x[:dot], "github.com/cevr/ergo/"), x[dot+1:]
 	switch {
 	case needSQL.MatchString(p) || strings.Contains(name, "Sql"):
 		return "sqlite-or-c"

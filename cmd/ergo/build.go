@@ -16,17 +16,17 @@ import (
 	"sync"
 	"syscall"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/pinset"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/pinset"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 const runHelp = "usage: ergo run [PATH] [--locked] [--debug] [--json] [--] [ARGS...]\n\n" +
@@ -81,7 +81,7 @@ func buildCommand(args []string) error {
 
 // printEmitted is build's and test's --emitted: it checks the source as
 // the command does and prints "emitted <digest>", the digest of the Go
-// module the command would link for mode (sketchfront.EmittedDigest), with
+// module the command would link for mode (stage0front.EmittedDigest), with
 // the platform it links for. It builds and writes nothing. A source that
 // does not check is refused as the command refuses it.
 func printEmitted(opts fileOptions, mode build.Mode) error {
@@ -92,7 +92,7 @@ func printEmitted(opts fileOptions, mode build.Mode) error {
 	if !checked.result.Checked {
 		return refuseUnchecked(checked, opts)
 	}
-	digest, err := sketchfront.EmittedDigest(checked.analysis, emissionRequest(opts, checked, mode))
+	digest, err := stage0front.EmittedDigest(checked.analysis, emissionRequest(opts, checked, mode))
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func buildPhone(opts fileOptions) error {
 	if err != nil {
 		return err
 	}
-	module, err := sketchfront.Build(l.analysis, sketchfront.BuildRequest{
+	module, err := stage0front.Build(l.analysis, stage0front.BuildRequest{
 		Mode:      build.ModeBuild,
 		Source:    l.source.Admitted(),
 		Cache:     build.Cache{Root: root},
@@ -228,7 +228,7 @@ func runCommand(args []string) error {
 // names for the executable's name and -o. A source that does not check
 // prints its check envelope and builds nothing; that refusal acquires the
 // producer identity to print its facts. The generated Go module comes from
-// the emission cache (internal/sketch/build), whose key includes the
+// the emission cache (internal/stage0/build), whose key includes the
 // producer identity (build.CompilerIdentity), acquired once, when the cache
 // first needs the key. A process-scoped identity builds the module
 // privately and never publishes it.
@@ -266,7 +266,7 @@ func buildSource(opts fileOptions, place func(name, output string) string) (rece
 	req := emissionRequest(opts, l, build.ModeBuild)
 	req.Output, req.Cache, req.Toolchain = output.Path(), build.Cache{Root: root}, tc
 	req.Stderr, req.Report, req.Inputs = stderr, &report, w.fsys()
-	module, err := sketchfront.Build(l.analysis, req)
+	module, err := stage0front.Build(l.analysis, req)
 	if opts.work && module.Dir != "" {
 		fmt.Fprintf(os.Stderr, "WORK=%s\n", module.Dir)
 		fmt.Fprintf(os.Stderr, "LINK=%s\n", report)
@@ -277,7 +277,7 @@ func buildSource(opts fileOptions, place func(name, output string) string) (rece
 	if opts.report == "copies" {
 		// The copy report (OWN1, REUSE RU0): every copy and hand-over site
 		// of the run build, lowered in process, one line each on stderr.
-		report, err := sketchfront.CopyReport(l.analysis, l.source.Admitted())
+		report, err := stage0front.CopyReport(l.analysis, l.source.Admitted())
 		if err != nil {
 			return receipt.Location{}, err
 		}
@@ -290,7 +290,7 @@ func buildSource(opts fileOptions, place func(name, output string) string) (rece
 		}
 	}
 	if report.Direct && report.Executable != "" && !stderr.written {
-		w.record(sketchfront.WarmAnswer{Executable: report.Executable})
+		w.record(stage0front.WarmAnswer{Executable: report.Executable})
 	}
 	return output, nil
 }
@@ -315,7 +315,7 @@ func buildGoText(l loaded, opts fileOptions, output receipt.Location) error {
 	if err != nil {
 		return err
 	}
-	unit, err := sketchfront.IRSpikeUnit(l.analysis, l.source.Admitted())
+	unit, err := stage0front.IRSpikeUnit(l.analysis, l.source.Admitted())
 	if err != nil {
 		return err
 	}
@@ -474,7 +474,7 @@ func patchedCompile(selected toolchain.Toolchain, pins *pinset.Source) (toolchai
 	if err != nil {
 		return toolchain.Patched{}, err
 	}
-	return sketchfront.PinnedRelease(selected, root, pins, os.Stderr)
+	return stage0front.PinnedRelease(selected, root, pins, os.Stderr)
 }
 
 // goCommand is the go command every build and `ergo bind go` run

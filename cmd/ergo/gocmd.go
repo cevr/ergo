@@ -7,12 +7,12 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/gocmd"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gocmd"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const goHelp = "usage: ergo go VERB [ARGS...]\n\n" +
@@ -72,7 +72,7 @@ func ergoGoCommand(args []string) error {
 	for _, p := range pkgs {
 		names[p.ImportPath] = p.Name
 	}
-	files, err := sketchfront.GoPackages(l.analysis, names)
+	files, err := stage0front.GoPackages(l.analysis, names)
 	if err != nil {
 		return fmt.Errorf("ergo go: %s: %w", m.Path, err)
 	}
@@ -97,7 +97,7 @@ func ergoGoCommand(args []string) error {
 }
 
 // loadGoModule checks the Ergo packages pkgs of the Go module m together
-// (sketchfront.CheckGoModule), as load checks a package folder: one
+// (stage0front.CheckGoModule), as load checks a package folder: one
 // lowering places each at its folder, so Go sees one copy of each.
 func loadGoModule(m gocmd.Module, pkgs []gocmd.ErgoPackage) (loaded, error) {
 	source, err := receipt.LocateSource(m.Root)
@@ -112,7 +112,7 @@ func loadGoModule(m gocmd.Module, pkgs []gocmd.ErgoPackage) (loaded, error) {
 	for _, p := range pkgs {
 		dirs = append(dirs, p.Dir)
 	}
-	analysis, err := sketchfront.CheckGoModule(source.Admitted(), m.Path, dirs)
+	analysis, err := stage0front.CheckGoModule(source.Admitted(), m.Path, dirs)
 	if err != nil {
 		return loaded{}, err
 	}

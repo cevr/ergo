@@ -12,12 +12,12 @@ import (
 	"runtime"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // builder builds the three sides as scripts/opcount builds a program and
@@ -50,7 +50,7 @@ func newBuilder(root, work, ergo string, memory uint64, log io.Writer) (builder,
 	if err != nil {
 		return b, err
 	}
-	b.release, err = sketchfront.PinnedRelease(selected, broot, &pins, log)
+	b.release, err = stage0front.PinnedRelease(selected, broot, &pins, log)
 	return b, err
 }
 

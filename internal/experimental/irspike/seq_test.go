@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRSeqLoopsMatchSource is PORT-FORIN's property (GenerateSeq): a

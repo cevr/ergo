@@ -9,11 +9,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketchfront"
-	sourcefile "ergo.local/prototype/internal/source"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/report"
+	sourcefile "github.com/cevr/ergo/internal/source"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const (
@@ -259,7 +259,7 @@ func formatCommand(args []string) error {
 // expandFormatFolders replaces each operand that names a folder
 // (isPackageFolder: not a .ergo path) with the .ergo files in it and in the
 // folders below it, in lexical order, as gofmt walks a directory. A folder
-// sketchfront.AdmitFolder refuses (hidden, "_", testdata, node_modules,
+// stage0front.AdmitFolder refuses (hidden, "_", testdata, node_modules,
 // vendor, ergo.bind) and a folder with a current generation marker are
 // skipped. A symbolic link is not followed. A plain folder with no .ergo
 // file and no marked output is an invocation error.
@@ -275,7 +275,7 @@ func expandFormatFolders(opts *fmtOptions) error {
 			if err != nil {
 				return err
 			}
-			packages, err := sketchfront.DiscoverPackages(root)
+			packages, err := stage0front.DiscoverPackages(root)
 			if err != nil {
 				return err
 			}
@@ -322,7 +322,7 @@ func expandFormatFolders(opts *fmtOptions) error {
 			}
 			name := entry.Name()
 			if entry.IsDir() {
-				if path != operand && !sketchfront.AdmitFolder(name) {
+				if path != operand && !stage0front.AdmitFolder(name) {
 					return filepath.SkipDir
 				}
 				if path != operand && genmark.Held(path) {
@@ -356,7 +356,7 @@ func newFormatReport(opts fmtOptions) formatReport {
 	return formatReport{
 		Producer:         producer.Current(),
 		SchemaVersion:    report.FormatterSchemaVersion,
-		FormatterVersion: sketchfront.FormatterIdentity,
+		FormatterVersion: stage0front.FormatterIdentity,
 		Mode:             mode,
 		Success:          true,
 		Files:            []formatFileReport{},
@@ -372,7 +372,7 @@ func formatStdin() error {
 	if len(input) > maxFormatInputBytes {
 		return exitStatusError{code: 2, message: (&formatAdapterError{code: "EFMT_INPUT_LIMIT", message: fmt.Sprintf("stdin exceeds %d-byte limit", maxFormatInputBytes)}).Error()}
 	}
-	result, err := sketchfront.Format(string(input), maxFormatOutputBytes)
+	result, err := stage0front.Format(string(input), maxFormatOutputBytes)
 	if err != nil {
 		return exitStatusError{code: 2, message: formatSourceError("", err).Error()}
 	}
@@ -441,7 +441,7 @@ func formatFiles(opts fmtOptions) (formatReport, error) {
 			return formatPlanFailure(&report, &formatAdapterError{code: "EFMT_INPUT_LIMIT", path: displayPath, message: fmt.Sprintf("request exceeds %d-byte aggregate input limit", maxFormatTotalInput)})
 		}
 
-		fileReport := formatFileReport{Path: displayPath, RequestedPaths: []string{displayPath}, FormatterVersion: sketchfront.FormatterIdentity}
+		fileReport := formatFileReport{Path: displayPath, RequestedPaths: []string{displayPath}, FormatterVersion: stage0front.FormatterIdentity}
 		remainingOutput := maxFormatTotalOutput - outputTotal
 		aggregateOutputBound := remainingOutput < maxFormatOutputBytes
 		formatOutputBound := remainingOutput
@@ -459,7 +459,7 @@ func formatFiles(opts fmtOptions) (formatReport, error) {
 			proved, proof = false, ""
 		}
 		if !proved {
-			result, err = sketchfront.Format(string(source), formatOutputBound)
+			result, err = stage0front.Format(string(source), formatOutputBound)
 			if err == nil {
 				opts.proofs.keep(string(source), result)
 			}
@@ -545,7 +545,7 @@ func isFormatLimit(err error) bool {
 func formatSourceError(path string, err error) *formatAdapterError {
 	var failure report.FormatFailure
 	if errors.As(err, &failure) {
-		return &formatAdapterError{code: "EFMT_SYNTAX", path: path, message: sketchfront.FailureMessage(failure), diagnostics: failure.Diagnostics}
+		return &formatAdapterError{code: "EFMT_SYNTAX", path: path, message: stage0front.FailureMessage(failure), diagnostics: failure.Diagnostics}
 	}
 	var limit report.FormatLimitError
 	if errors.As(err, &limit) {

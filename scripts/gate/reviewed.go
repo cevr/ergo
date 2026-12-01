@@ -51,7 +51,7 @@ var (
 		text: `bin=${1:-$(mktemp -d)/provenance} && mkdir -p "$(dirname "$bin")" &&
 go test -C tools/provenance -count=1 ` + testTimeout + ` ./... &&
 go build -C tools/provenance -buildvcs=false -o "$bin" ./cmd/provenance &&
-"$bin" -test=false -manifest "$2" ./internal/sketch/check`,
+"$bin" -test=false -manifest "$2" ./internal/stage0/check`,
 	}
 )
 

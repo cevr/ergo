@@ -14,7 +14,7 @@ import (
 	"maps"
 	"slices"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 func acceptIdentity[T any](p T) T { return p }

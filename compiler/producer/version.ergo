@@ -138,7 +138,7 @@ law VersionOfPseudoAlwaysValid(hexByte uint8, dirty bool) {
 	let mod = if dirty { "true" } else { "false" }
 	let info = BuildInfo{
 		GoVersion:   "go1.27.4",
-		MainPath:    "ergo.local/prototype",
+		MainPath:    "github.com/cevr/ergo",
 		MainVersion: "(devel)",
 		Settings:    []BuildSetting{
 			BuildSetting{Key: "vcs.revision", Value: rev},
@@ -160,7 +160,7 @@ test TestVersionValidationAndDerivation {
 
 	let info = BuildInfo{
 		GoVersion:   "go1.27.4",
-		MainPath:    "ergo.local/prototype",
+		MainPath:    "github.com/cevr/ergo",
 		MainVersion: "(devel)",
 		Settings:    []BuildSetting{
 			BuildSetting{Key: "vcs.revision", Value: "b83aa00f2b4298b8b760bf57370ea94c41c95460"},

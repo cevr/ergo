@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The laws of docs/research/lawful-runtime-contract.md that apply to

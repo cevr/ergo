@@ -5,7 +5,7 @@ import (
 	"runtime"
 	"time"
 
-	"ergo.local/prototype/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 func instructionsCounted() bool {

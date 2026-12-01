@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Deadline is timeout.Deadline (docs/spec/runtime.md, Timeouts 10-11): one

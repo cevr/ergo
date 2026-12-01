@@ -1,6 +1,6 @@
 # Retirement of the earlier `.ef` language
 
-[#205](https://github.com/cevr/ergo/issues/205) removed the earlier `.ef` language and its compiler, `internal/compiler`. Every `ergo` command now runs on the one front end, `internal/sketchfront`. This record keeps what was removed, at base commit `dbf135bff09901e85385945593113f35b300199c` (`dbf135bf`). Read any removed file with `git show dbf135bf:<path>`, or browse it at `https://github.com/cevr/ergo/tree/dbf135bff09901e85385945593113f35b300199c/<path>`.
+[#205](https://github.com/cevr/ergo/issues/205) removed the earlier `.ef` language and its compiler, `internal/compiler`. Every `ergo` command now runs on the one front end, `internal/stage0front`. This record keeps what was removed, at base commit `dbf135bff09901e85385945593113f35b300199c` (`dbf135bf`). Read any removed file with `git show dbf135bf:<path>`, or browse it at `https://github.com/cevr/ergo/tree/dbf135bff09901e85385945593113f35b300199c/<path>`.
 
 ## What was removed
 

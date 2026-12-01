@@ -12,9 +12,9 @@
 // It is the only place that chooses: the test host and its clock.
 
 import actor
-import ergo.local/prototype/examples/todogui/script
-import ergo.local/prototype/examples/todogui/todo
-import ergo.local/prototype/examples/todogui/view
+import github.com/cevr/ergo/examples/todogui/script
+import github.com/cevr/ergo/examples/todogui/todo
+import github.com/cevr/ergo/examples/todogui/view
 import flag
 import io
 import os

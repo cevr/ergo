@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestGoTraceRoot: in a --go-trace build, ERGO_GO_TRACE=FILE writes a Go

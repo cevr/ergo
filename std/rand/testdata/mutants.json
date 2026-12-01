@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std rand, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-splitmix-shift",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/rand/splitmix.ergo",
+      "decl": "Uint64",
+      "from": "z = (z ^ (z >> 27)) * 0x94D049BB133111EB",
+      "to": "z = (z ^ (z >> 28)) * 0x94D049BB133111EB",
+      "rule": "The mix is splitmix64.c's.",
+      "killers": [
+        "std/rand:law:SplitMixMatchesTheReference"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-splitmix-float-range",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/rand/splitmix.ergo",
+      "decl": "Float64",
+      "from": "float64(m.Uint64()>>11)",
+      "to": "float64(m.Uint64()>>10)",
+      "rule": "Float64 stays below 1.",
+      "killers": [
+        "std/rand:law:SplitMixMatchesTheReference"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

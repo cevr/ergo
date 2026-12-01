@@ -190,9 +190,9 @@
       ]
     },
     "diagnostics": {
-      "goTest": "internal/sketch/syntax:TestLexicalErrorInLookahead",
+      "goTest": "internal/stage0/syntax:TestLexicalErrorInLookahead",
       "about": "Sources that end in a lexical error after a parser lookahead has started: the token stream keeps its invariant, and the parse fails with S001 at the right offset with the message.",
-      "package": "./internal/sketch/syntax",
+      "package": "./internal/stage0/syntax",
       "subject": "compiler/syntax",
       "edit": {
         "file": "compiler/syntax/scan.ergo",
@@ -207,7 +207,7 @@
       ],
       "inputs": [
         "compiler/syntax",
-        "internal/sketch/syntax",
+        "internal/stage0/syntax",
         "internal/linked/compiler"
       ],
       "forms": {
@@ -257,7 +257,7 @@
               "test",
               "-run",
               "^TestLexicalErrorInLookahead$",
-              "./internal/sketch/syntax"
+              "./internal/stage0/syntax"
             ]
           ],
           "relink": true
@@ -348,8 +348,8 @@
         "internal/selfhostcheck",
         "internal/hostsyntax",
         "internal/linked/compiler",
-        "internal/sketch/syntax",
-        "internal/sketch/sketchtest"
+        "internal/stage0/syntax",
+        "internal/stage0/fixtures"
       ],
       "copies": [
         {

@@ -4,7 +4,7 @@ import option
 
 // ErrorMethods is S108 for a function Error whose first parameter is an
 // error type of the program (the Go checker's checkErrorMethods,
-// internal/sketch/check/entry.go; types.md, Methods 6): a record that a
+// internal/stage0/check/entry.go; types.md, Methods 6): a record that a
 // failure row outside the tests names, directly or as a variant of a
 // union the row names, gets its text from its fields.
 func ErrorMethods(k []syntax.Parsed) []Diag {

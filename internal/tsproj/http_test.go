@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestHttpTableRefusesAmbiguousContracts pins projection diagnostics. It kills
@@ -35,7 +35,7 @@ let Failures = []http.FailureStatus{http.FailureStatus{Tag: "Bad", Status: 422}}
 		t.Run(row.name, func(t *testing.T) {
 			// This row describes a projection refusal, not a checker refusal.
 			src := strings.ReplaceAll(row.source, `}\nlet`, "}\nlet")
-			a := sketchfront.Check(src)
+			a := stage0front.Check(src)
 			if len(a.Diagnostics) != 0 {
 				t.Fatal(a.Diagnostics)
 			}
@@ -71,7 +71,7 @@ let Routes = []http.Route[Endpoint]{http.Route{Value: Read, Method: "POST", Path
 		{"HEAD failure", strings.Replace(prelude, `Method: "POST"`, `Method: "HEAD"`, 1) + table, "HEAD cannot carry a tagged failure body"},
 	} {
 		t.Run(row.name, func(t *testing.T) {
-			a := sketchfront.Check(row.source)
+			a := stage0front.Check(row.source)
 			if len(a.Diagnostics) != 0 {
 				t.Fatal(a.Diagnostics)
 			}

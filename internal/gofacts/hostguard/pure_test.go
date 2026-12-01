@@ -18,7 +18,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 var updateMembers = flag.Bool("update-members", false, "rewrite members_gen.go from the toolchain's source")

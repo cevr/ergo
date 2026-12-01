@@ -19,9 +19,9 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testwait"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // nativeProgramMemory is the kernel memory bound of each program the
@@ -571,8 +571,8 @@ func externAbsentRefused(t *testing.T, ctx context.Context, cli, tool, tmp strin
 		t.Fatal(err)
 	}
 	why := nativeIRProgram(t, ctx, tool, dir, "absent", singleIR(t, ctx, cli, dir, dir), rt)
-	if !strings.Contains(why, "extern ergo.local/prototype/runtime/v1.IOIsTerminal") {
-		t.Fatalf("native route: %q, want a refusal that names the extern ergo.local/prototype/runtime/v1.IOIsTerminal", why)
+	if !strings.Contains(why, "extern github.com/cevr/ergo/runtime/v1.IOIsTerminal") {
+		t.Fatalf("native route: %q, want a refusal that names the extern github.com/cevr/ergo/runtime/v1.IOIsTerminal", why)
 	}
 }
 
@@ -580,9 +580,9 @@ func externAbsentRefused(t *testing.T, ctx context.Context, cli, tool, tmp strin
 // row of a file another lane owns adds an extern, here IOIsTerminal by
 // nativert's ergo_io_is_terminal, without an edit of the code table; a
 // row that implements it by an Ergo function is refused by name.
-const externRowC = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n"
+const externRowC = "github.com/cevr/ergo/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n"
 
-const externRowErgo = "ergo.local/prototype/runtime/v1.IOIsTerminal\tio\tisTerminal\n"
+const externRowErgo = "github.com/cevr/ergo/runtime/v1.IOIsTerminal\tio\tisTerminal\n"
 
 // externRow holds the seam: externAbsentFixture with the c row lowers and
 // agrees with the Go route (standard output is a pipe: no line); with the
@@ -912,22 +912,22 @@ var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic"
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
 // C functions, as STD-EXTERNS-NATIVE's rows would add them, and std's
-// rows (internal/sketch/std/native.externs) for math's Sqrt and FMA,
+// rows (std/native.externs) for math's Sqrt and FMA,
 // which compiler/nativelower lowers as the instruction, and the tuple
 // kind's rows of several results.
-const hostRows = "ergo.local/prototype/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
-	"ergo.local/prototype/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
+const hostRows = "github.com/cevr/ergo/runtime/v1.IOIsTerminal\tc\tergo_io_is_terminal\t\tbool\n" +
+	"github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal\tc\tergo_io_stdin_is_terminal\t\tbool\n" +
 	"math.Sqrt\tc\tergo_std_sqrt\tfloat64\tfloat64\n" +
 	"math.FMA\tc\tergo_std_fma\tfloat64,float64,float64\tfloat64\n" +
 	// The tuple kind's: results in rax:rdx and through memory.
-	"ergo.local/prototype/runtime/v1.BitsMul64\tc\tergo_std_mul64\tuint64,uint64\tuint64,uint64\n" +
-	"ergo.local/prototype/runtime/v1.BitsDiv64\tc\tergo_std_div64\tuint64,uint64,uint64\tuint64,uint64\n" +
-	"ergo.local/prototype/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n" +
-	"ergo.local/prototype/runtime/v1.FSHostStat\tc\tergo_fs_stat\tstring\tint,int,int,int,int\n" +
-	"ergo.local/prototype/runtime/v1.FSHostLstat\tc\tergo_fs_lstat\tstring\tint,int,int,int,int\n" +
-	"ergo.local/prototype/runtime/v1.FSHostReadDir\tc\tergo_fs_read_dir\tstring\t[]string,int\n" +
-	"ergo.local/prototype/runtime/v1.FSHostConfine\tc\tergo_fs_confine\tstring,string\tstring,bool\n" +
-	"ergo.local/prototype/runtime/v1.FSHostConfineLast\tc\tergo_fs_confine_last\tstring,string\tstring,bool\n"
+	"github.com/cevr/ergo/runtime/v1.BitsMul64\tc\tergo_std_mul64\tuint64,uint64\tuint64,uint64\n" +
+	"github.com/cevr/ergo/runtime/v1.BitsDiv64\tc\tergo_std_div64\tuint64,uint64,uint64\tuint64,uint64\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostReadFile\tc\tergo_fs_read_file\tstring\tstring,int\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostStat\tc\tergo_fs_stat\tstring\tint,int,int,int,int\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostLstat\tc\tergo_fs_lstat\tstring\tint,int,int,int,int\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostReadDir\tc\tergo_fs_read_dir\tstring\t[]string,int\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostConfine\tc\tergo_fs_confine\tstring,string\tstring,bool\n" +
+	"github.com/cevr/ergo/runtime/v1.FSHostConfineLast\tc\tergo_fs_confine_last\tstring,string\tstring,bool\n"
 
 // buildIRFiles builds each program of a kind of headKinds with
 // `ERGO_LOWER=single ergo build -work` (singleIR), whose work directory
@@ -1749,7 +1749,7 @@ func hostHeadAgrees(t *testing.T, ctx context.Context, irpack, ir, bin string, s
 func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	root := filepath.Join(tmp, "host-tree")
 	paths := seedHostTree(t, root, 2)
-	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
+	rows := filepath.Join(repoRoot(), "std", "native.externs")
 	met := make([]bool, len(hostWaits))
 	waiting := make([]int, len(hostWaits))
 	irpack := filepath.Join(tmp, "irpack")

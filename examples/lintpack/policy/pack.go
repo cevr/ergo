@@ -8,7 +8,7 @@ package policy
 import (
 	"fmt"
 
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/lint"
 )
 
 // Pack is the example pack. Its manifest (policy.json) is Pack.Manifest of

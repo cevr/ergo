@@ -5,7 +5,7 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // ExecDetached is exec.Detached: a program started to outlive the code

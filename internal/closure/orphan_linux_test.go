@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // A process of a run whose parent ends becomes the child of the run's

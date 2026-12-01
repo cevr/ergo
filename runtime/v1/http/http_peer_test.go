@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestHTTPWatcherSeesWhatTheReadSees holds the server's peer-close watcher

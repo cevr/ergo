@@ -1,7 +1,7 @@
 // Package memory is a Shelf provider over catalogue texts held in memory,
 // for tests: a catalogue is named by a key.
 
-import ergo.local/prototype/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/catalog
 import option
 
 // Texts holds the catalogues by name.

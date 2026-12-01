@@ -18,7 +18,7 @@ is 2. The kill line that was to decide S1c is past, because S1c landed. So this 
 The Go product's ratio comes from the S1d receipt below, which measured it before the Go formatter
 was deleted.
 
-**Targets.** `internal/sketch/std`, `compiler/`, and each folder of `examples/` that has Ergo
+**Targets.** `std`, `compiler/`, and each folder of `examples/` that has Ergo
 sources (testdata excluded). Every `.ergo` file of a target is formatted once per round.
 
 **Columns.**
@@ -33,7 +33,7 @@ sources (testdata excluded). Every `.ergo` file of a target is formatted once pe
 | --- | --- |
 | all 98 targets, weighted by bytes (6,285,816 bytes) | fmt 191.5, parse 69.5 |
 | median target | fmt 234.6, parse 83.8 |
-| `internal/sketch/std` (2.9 MB) | fmt 142.8, parse 54.5, GC 7.5% |
+| `std` (2.9 MB) | fmt 142.8, parse 54.5, GC 7.5% |
 | `compiler/` | fmt 265.4, parse 85.7, GC 10.8% |
 | smallest folders (under 1 KB) | up to 403: a fixed cost per file, spread over few bytes |
 
@@ -52,7 +52,7 @@ sources (testdata excluded). Every `.ergo` file of a target is formatted once pe
 
 ```
 target                              files     bytes      fmt    parse   fmt-gc     gc% allocs/B  bytes/B
-internal/sketch/std                   334   2938418   142.81    54.54   154.35    7.5%    0.044    21.04
+std                   334   2938418   142.81    54.54   154.35    7.5%    0.044    21.04
 compiler                               34    336286   265.39    85.70   297.52   10.8%    0.078    37.38
 examples/adventure                     11     21999   234.24    82.60   233.20   -0.4%    0.091    31.25
 examples/backups                       14     38107   229.43    83.15   227.73   -0.7%    0.082    33.03

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/sketch/fix"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/stage0/fix"
 )
 
 // TestGenCheckReadsThePackage catches r3b-spell (the generated marker

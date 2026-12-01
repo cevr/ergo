@@ -46,7 +46,7 @@ copies the threads.
 The example found a bug: a law's body decided no copies, so in
 `ThreadsApart` `let before = b` shared `b`'s Maps and the filing through
 `&b` reached `before`. Laws now decide their copies as functions do
-(`TestLawBodyCopies`, internal/sketch/lower).
+(`TestLawBodyCopies`, internal/stage0/lower).
 
 Counted receipt: allocations of one `File` into a thread of an inbox of n
 messages in seven threads (scratch harness, Go's `runtime.MemStats`):

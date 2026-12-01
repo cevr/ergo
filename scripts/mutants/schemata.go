@@ -13,8 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/internal/schemata"
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/internal/schemata"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 // Builds counts the suite builds of a run (the count guard of

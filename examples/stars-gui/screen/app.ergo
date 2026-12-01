@@ -4,7 +4,7 @@
 // virtual list (ui.Rows), so a pass writes the rows the viewport shows
 // and not the 100,000 rows of the catalogue.
 
-import ergo.local/prototype/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/catalog
 import machines
 import strings
 

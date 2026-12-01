@@ -4,7 +4,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // CBufferGuard is one guard-page copy of a C FFI input or output buffer

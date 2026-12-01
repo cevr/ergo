@@ -125,7 +125,7 @@ func runtimeRecordType(owner fnb, name string) string {
 		return ""
 	}
 	let path = target[:dot]
-	let rt = "ergo.local/prototype/runtime/v1"
+	let rt = "github.com/cevr/ergo/runtime/v1"
 	if path == rt || strings.HasPrefix(path, rt+"/") { target } else { "" }
 }
 
@@ -200,7 +200,7 @@ func runtimeTypeDecl(owner fnb, name string) (string, bool, bool) {
 		return ("", false, false)
 	}
 	let path = target[:dot]
-	let rt = "ergo.local/prototype/runtime/v1"
+	let rt = "github.com/cevr/ergo/runtime/v1"
 	if path != rt && !strings.HasPrefix(path, rt+"/") {
 		return ("", false, false)
 	}
@@ -312,7 +312,7 @@ func hostShapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 		let f = st.k.Foreign[i]
 		if f.Qual == "go" && f.Arity == 0 {
 			if f.Name == "Error" {
-				return "ergo.local/prototype/runtime/v1.GoError"
+				return "github.com/cevr/ergo/runtime/v1.GoError"
 			}
 			if f.Name == "Any" {
 				return "any"

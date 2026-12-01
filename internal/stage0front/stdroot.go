@@ -1,0 +1,41 @@
+package stage0front
+
+import (
+	"fmt"
+	"path"
+
+	"github.com/cevr/ergo/internal/stage0/testplan"
+)
+
+// stdRootDir is the folder a std package's files are named under when the
+// package is the root of a test build (CheckStd): /std/<import path>/<file>.
+const stdRootDir = "/std"
+
+// CheckStd is the std package at importPath as the root of a program: the
+// package as std is checked (check.Std, in-package, with std's authority),
+// so a test build of the analysis runs the package's own laws and tests
+// natively, as `ergo test` runs a user package's (NATIVE-LAWS slice 2: a
+// std law runs on its own source). A folder check of a std package checks
+// it as a user package, which std's own declarations refuse (S108). The
+// files are named stdRootDir/<importPath>/<file>; the other std packages it
+// imports stay std, which every program imports.
+func CheckStd(importPath string) (Analysis, testplan.NativeRoot, error) {
+	pkg, sources, plan, err := stdTestSource(importPath)
+	if err != nil {
+		return Analysis{}, testplan.NativeRoot{}, err
+	}
+	dir := path.Join(stdRootDir, importPath)
+	root := &loadedPackage{path: importPath, dir: dir, pkg: pkg}
+	texts := map[string]string{}
+	for _, f := range pkg.Files() {
+		text, ok := sources[f.Name]
+		if !ok {
+			return Analysis{}, testplan.NativeRoot{}, fmt.Errorf("sketchfront: std %s has no source for its file %q", importPath, f.Name)
+		}
+		rel := path.Join(importPath, f.Name)
+		root.files = append(root.files, loadedFile{rel: rel, abs: path.Join(dir, f.Name), text: text, syntax: f})
+		texts[rel] = text
+	}
+	p := &program{root: root, texts: texts, dir: stdRootDir, platform: hostPlatform()}
+	return Analysis{program: p, pkg: pkg}, plan, nil
+}

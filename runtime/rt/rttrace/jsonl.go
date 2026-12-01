@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Schema names the JSON Lines format WriteJSONL writes.

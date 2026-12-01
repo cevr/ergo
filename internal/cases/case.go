@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // Files are the files a case folder may hold; expected.out is the only

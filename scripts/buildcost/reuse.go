@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/fingerprint"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/fingerprint"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // reuse counts, in process, what the incremental check would reuse (CS5a;
@@ -62,7 +62,7 @@ func (r runner) reuse(label, dir, main, leaf string) {
 // reuseCheck checks the program at pkg and prints its counted line
 // against the fingerprints of the check before, prev.
 func reuseCheck(label, step, pkg string, prev []fingerprint.Package) ([]fingerprint.Package, bool) {
-	a, err := sketchfront.CheckDir(pkg)
+	a, err := stage0front.CheckDir(pkg)
 	if err != nil {
 		fmt.Printf("%s %s: %v\n", label, step, err)
 		return nil, false

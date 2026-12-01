@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // buildAll is `ergo build DIR/...`, which `ergo build` with no PATH is in a
@@ -79,15 +79,15 @@ func buildAll(opts fileOptions) error {
 }
 
 // buildPlan is what `ergo build DIR/...` builds: the packages
-// sketchfront.DiscoverPackages selects at DIR (every member's at a
+// stage0front.DiscoverPackages selects at DIR (every member's at a
 // workspace root) that declare a func main, in selection order. A file
 // that does not parse keeps its package in: its build reports it.
-func buildPlan(pattern string) ([]sketchfront.PackageTarget, error) {
-	packages, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(pattern)))
+func buildPlan(pattern string) ([]stage0front.PackageTarget, error) {
+	packages, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(pattern)))
 	if err != nil {
 		return nil, err
 	}
-	var out []sketchfront.PackageTarget
+	var out []stage0front.PackageTarget
 	for _, pkg := range packages {
 		entries, err := os.ReadDir(pkg.Dir)
 		if err != nil {

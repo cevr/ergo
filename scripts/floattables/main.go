@@ -1,4 +1,4 @@
-// Command floattables writes internal/sketch/std/strconv/pow10.ergo, the
+// Command floattables writes std/strconv/pow10.ergo, the
 // table of 128-bit mantissas of 10^-348 to 10^347 that std strconv's float
 // text scales by (uscale.ergo). It is Go's internal/strconv/pow10gen.go
 // computed the same way, with math/big, and written as Ergo. Run it from
@@ -27,7 +27,7 @@ const (
 	maxExp = 347
 )
 
-const out = "internal/sketch/std/strconv/pow10.ergo"
+const out = "std/strconv/pow10.ergo"
 
 func main() {
 	check := flag.Bool("check", false, "exit 1 when the file is not what this writes")

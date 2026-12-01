@@ -13,8 +13,8 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/runtime/explore/sched"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/explore/sched"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // exploreMain runs main's body under the controlled scheduler (runtime.md,

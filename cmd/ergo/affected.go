@@ -14,16 +14,16 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // Affected by default (AFFECTED-BY-DEFAULT; docs/testing.md, "What ergo
 // test runs"). A plain `ergo test PATH` runs only the obligations, test
 // blocks and law runs, that the change since their last proof can reach:
-// each obligation whose proof key (sketchfront.ProofKey over proofInput)
+// each obligation whose proof key (stage0front.ProofKey over proofInput)
 // holds a proof in the shared verdict store prints the proof's line,
 // marked with the proof and its input digest, and does not run; the
 // others run, by the check-time evaluator or the test binary, and each
@@ -42,7 +42,7 @@ import (
 // verdict reads what no key holds runs every time, with its reason: a test
 // grant (TestAmbient, TestLoopback: a folder, the network), and every
 // obligation of a package whose run prints lines no obligation names
-// (sketchfront.Analysis.ProofPlan).
+// (stage0front.Analysis.ProofPlan).
 //
 // The flags that change a verdict are in the key (--seed, --states, the
 // platform) or run without proofs (--law, --skip-law, --run, -k, --skip,
@@ -83,10 +83,10 @@ func proofBypass(opts fileOptions) string {
 // proofItem is one obligation of a package's plan: its input, and the
 // proof that answers it or the reason it runs.
 type proofItem struct {
-	ob     sketchfront.Obligation
-	input  sketchfront.ProofInput
+	ob     stage0front.Obligation
+	input  stage0front.ProofInput
 	key    string
-	proof  *sketchfront.Proof
+	proof  *stage0front.Proof
 	reason string
 }
 
@@ -115,7 +115,7 @@ func (p proofPlan) runs() []proofItem {
 func proofConfig(opts fileOptions) []string {
 	seed, states := cmpOr(opts.seed, "1"), cmpOr(opts.states, "default")
 	parts := []string{"seed " + seed, "states " + states, "platform " + opts.platform.String(), "toolchain " + pinnedToolchain(opts.platform)}
-	for _, kv := range lawcache.Environ(os.Environ(), sketchfront.StageReportVariable) {
+	for _, kv := range lawcache.Environ(os.Environ(), stage0front.StageReportVariable) {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
 		case "GOMAXPROCS", "GOCACHE", "GOTMPDIR", "GOPATH", "GOMODCACHE", "GOFLAGS_CACHE", "ERGO_CACHE", "ERGO_GATE_CACHE":
@@ -159,7 +159,7 @@ func proofSurface(l loaded) string {
 	}
 	root, ok := moduleRoot(dir)
 	if ok {
-		for _, name := range []string{sketchfront.ModFile, sketchfront.GoModFile, sketchfront.GoSumFile, sketchfront.CorpusFile, expectedSkipsFile} {
+		for _, name := range []string{stage0front.ModFile, stage0front.GoModFile, stage0front.GoSumFile, stage0front.CorpusFile, expectedSkipsFile} {
 			add(filepath.Join(root, name))
 		}
 	}
@@ -203,14 +203,14 @@ func planProofs(opts fileOptions, l loaded, store *lawcache.Store) proofPlan {
 	namer := declNamer{pkgPath: pkg, dirs: packageDirs(l)}
 	namer.root, _ = moduleRoot(namer.dirs[pkg])
 	for _, o := range obligations {
-		in := sketchfront.ProofInput{Kind: o.Kind, Unit: pkg + "\x00" + o.Label, Digest: o.Proof.Digest, Surface: surface, Config: config}
-		it := proofItem{ob: o, input: in, key: sketchfront.ProofKey(in)}
+		in := stage0front.ProofInput{Kind: o.Kind, Unit: pkg + "\x00" + o.Label, Digest: o.Proof.Digest, Surface: surface, Config: config}
+		it := proofItem{ob: o, input: in, key: stage0front.ProofKey(in)}
 		switch {
 		case o.Proof.Ambient != "":
 			it.reason = "runs: it builds a context with the test runner's grant, " + o.Proof.Ambient + ", which no proof's input holds"
 		default:
 			if text, ok := store.Get(it.key); ok {
-				p, err := sketchfront.DecodeProof(text, in)
+				p, err := stage0front.DecodeProof(text, in)
 				if err == nil {
 					it.proof = &p
 					it.reason = "skipped: proof " + it.key[:12] + " at input " + short(in.Digest) + " " + short(surface)
@@ -227,9 +227,9 @@ func planProofs(opts fileOptions, l loaded, store *lawcache.Store) proofPlan {
 }
 
 // missReason is why no proof holds in's key: what changed since the
-// unit's last proof (sketchfront.ProofIndex).
-func missReason(store *lawcache.Store, in sketchfront.ProofInput, o sketchfront.Obligation, n declNamer) string {
-	idx, ok := sketchfront.ReadProofIndex(store, in.Kind, in.Unit)
+// unit's last proof (stage0front.ProofIndex).
+func missReason(store *lawcache.Store, in stage0front.ProofInput, o stage0front.Obligation, n declNamer) string {
+	idx, ok := stage0front.ReadProofIndex(store, in.Kind, in.Unit)
 	if !ok {
 		return "no proof of it is kept"
 	}
@@ -358,10 +358,10 @@ func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fi
 		err = partialTestRun(opts, l, runs, tee, errW, store, run)
 	}
 	if err == nil {
-		passed := sketchfront.PassedLines(out.String(), plan.items2obligations())
+		passed := stage0front.PassedLines(out.String(), plan.items2obligations())
 		for _, it := range runs {
 			if line, ok := passed[it.ob.Line]; ok && it.ob.Proof.Ambient == "" {
-				sketchfront.KeepProof(store, it.input, it.ob, sketchfront.Proof{Digest: it.input.Digest, Surface: it.input.Surface, Line: line})
+				stage0front.KeepProof(store, it.input, it.ob, stage0front.Proof{Digest: it.input.Digest, Surface: it.input.Surface, Line: line})
 			}
 		}
 		if keep != nil && !opts.fresh {
@@ -376,8 +376,8 @@ func provenTestRun(opts fileOptions, l loaded, outW, errW io.Writer, run func(fi
 	return true, err
 }
 
-func (p proofPlan) items2obligations() []sketchfront.Obligation {
-	out := make([]sketchfront.Obligation, len(p.items))
+func (p proofPlan) items2obligations() []stage0front.Obligation {
+	out := make([]stage0front.Obligation, len(p.items))
 	for i, it := range p.items {
 		out[i] = it.ob
 	}
@@ -496,7 +496,7 @@ func shortKey(key, pkgPath string) string {
 // moduleRoot is the folder of the nearest ergo.mod at or above dir.
 func moduleRoot(dir string) (string, bool) {
 	for d := dir; ; d = filepath.Dir(d) {
-		if info, err := os.Stat(filepath.Join(d, sketchfront.ModFile)); err == nil && info.Mode().IsRegular() {
+		if info, err := os.Stat(filepath.Join(d, stage0front.ModFile)); err == nil && info.Mode().IsRegular() {
 			return d, true
 		}
 		if filepath.Dir(d) == d {

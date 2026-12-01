@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/std/gostd"
+	"github.com/cevr/ergo/internal/gobind"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/std/gostd"
 )
 
 // TestBindMappingProperty generates Go packages whose declarations draw on
@@ -133,7 +133,7 @@ func TestGoStdBindingsMatchToolchain(t *testing.T) {
 	}
 	stamp, _ := gostd.Binding("strings")
 	if !strings.Contains(stamp, " "+v+" ") {
-		t.Skipf("the bindings are of another toolchain than %s; go generate ./internal/sketch/std/gostd regenerates them", v)
+		t.Skipf("the bindings are of another toolchain than %s; go generate ./std/gostd regenerates them", v)
 	}
 	// The package's directory, in the toolchain's module: StdBindings also
 	// binds runtime/v1/hostfs (HOST-ROW-3), which go list finds only there.
@@ -147,11 +147,11 @@ func TestGoStdBindingsMatchToolchain(t *testing.T) {
 	}
 	sort.Strings(paths)
 	if strings.Join(paths, " ") != strings.Join(embedded, " ") {
-		t.Errorf("the toolchain binds other packages than the embedded set; run go generate ./internal/sketch/std/gostd")
+		t.Errorf("the toolchain binds other packages than the embedded set; run go generate ./std/gostd")
 	}
 	for _, p := range paths {
 		if got, _ := gostd.Binding(p); got != files[p] {
-			t.Errorf("the embedded binding of %s differs from the toolchain's; run go generate ./internal/sketch/std/gostd", p)
+			t.Errorf("the embedded binding of %s differs from the toolchain's; run go generate ./std/gostd", p)
 		}
 	}
 }

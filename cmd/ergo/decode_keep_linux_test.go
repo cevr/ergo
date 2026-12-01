@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // keepKeysSource keeps keepKeys decoded values, each from a text of its

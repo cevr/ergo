@@ -23,7 +23,7 @@ import (
 )
 
 // Path is the package's import path.
-const Path = "ergo.local/prototype/runtime/v1/hostfs"
+const Path = "github.com/cevr/ergo/runtime/v1/hostfs"
 
 // Info is one file's metadata, as fs.FileInfo's methods give it.
 type Info struct {

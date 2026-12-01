@@ -464,7 +464,7 @@
       "file": "scripts/mutants/ergolines.go",
       "from": "\t\treturn stdTree + rest, true",
       "to": "\t\treturn \"std/\" + rest, true",
-      "rule": "A cover mark's std/… path is the checkout's internal/sketch/std/….",
+      "rule": "A cover mark's std/… path is the checkout's std/….",
       "killers": [
         "scripts/mutants:TestErgoLinesFollowTheDirectives"
       ]

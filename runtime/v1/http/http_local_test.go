@@ -15,7 +15,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // localCase is one seeded exchange of TestHTTPLocalMatchesLoopback.

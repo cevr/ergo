@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestHandoverGrowsLinearly is the counted growth guard of OWN1's
-// hand-over (internal/sketch/lower/handover.go): a program that grows one
+// hand-over (internal/stage0/lower/handover.go): a program that grows one
 // value step by step does work linear in its size, as hand Go's append
 // does, never quadratic. Three programs, each at sizes n, 2n and 4n:
 //
@@ -99,7 +99,7 @@ import (
 //
 // Red on the reference: OWN_GROWTH_CLI=<an ergo binary> runs the guard on
 // that binary's builds; an ergo built with
-// -ldflags=-X=ergo.local/prototype/internal/sketch/lower.valueLowering=copy
+// -ldflags=-X=github.com/cevr/ergo/internal/stage0/lower.valueLowering=copy
 // (the copying lowering, which takes no hand-over) fails: with the
 // collector off, ownring's copies exhaust its 2 GiB bound ("runtime: out
 // of memory"), while the head's ownring stays near a megabyte

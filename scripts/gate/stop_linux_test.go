@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // stopVariable names the tier the helper gate of TestGateStopsItsStepsOnSignal

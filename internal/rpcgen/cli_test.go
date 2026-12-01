@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/cligen"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/cligen"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // cliSeedVariable replays one seed of TestCliArgsRoundTrip.
@@ -82,7 +82,7 @@ func roundTrip(t *testing.T, seed uint64, cache string) {
 	replay := fmt.Sprintf("replay: %s=%d go test -count=1 -run '^TestCliArgsRoundTrip$' ./internal/rpcgen", cliSeedVariable, seed)
 	for _, c := range p.contracts {
 		pkgDir := filepath.Join(dir, c.pkg())
-		a, err := sketchfront.CheckDir(pkgDir)
+		a, err := stage0front.CheckDir(pkgDir)
 		if err != nil || a.Root().Package == nil {
 			t.Fatalf("seed %d: contract %s does not check: %v %v\n%s", seed, c.pkg(), err, a.Diagnostics, sources(files))
 		}
@@ -114,7 +114,7 @@ func roundTrip(t *testing.T, seed uint64, cache string) {
 		}
 	}
 	probe := filepath.Join(dir, "probe")
-	a, err := sketchfront.CheckDir(probe)
+	a, err := stage0front.CheckDir(probe)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func roundTrip(t *testing.T, seed uint64, cache string) {
 	}
 	exe := filepath.Join(dir, "probe.test")
 	var stderr bytes.Buffer
-	if _, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	if _, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode:      build.ModeTest,
 		Source:    probe,
 		Output:    exe,

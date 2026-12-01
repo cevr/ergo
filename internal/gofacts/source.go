@@ -19,7 +19,7 @@ import (
 // toolchainModule is the Go module of Ergo's toolchain: a row of one of
 // its packages (runtime/v1/hostfs) hashes the declaration in this tree,
 // not in goroot.
-const toolchainModule = "ergo.local/prototype"
+const toolchainModule = "github.com/cevr/ergo"
 
 // pkgDir is the source directory of the Go package pkg: under goroot/src,
 // or in this module's tree for a package of toolchainModule.

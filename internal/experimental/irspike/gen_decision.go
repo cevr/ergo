@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/sketch/std"
+	"github.com/cevr/ergo/std"
 )
 
 // decisionVariant is one variant of the prelude's Decision[S, O], read
