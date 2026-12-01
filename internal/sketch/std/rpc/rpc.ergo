@@ -143,9 +143,44 @@ extern go ergo.local/prototype/runtime/v1/rpc.RPCExitLines func exitLines[R](env
 type Conn { post func(tag string, payload string) string fails Failed | Unrepresentable | Transport }
 
 // Dial is the server at url, the URL its mount answers (no request is
-// made until a Call).
-func Dial(url string) Conn needs os.Ambient {
-	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try call(url, tag, payload) }}
+// made until a Call): DialWith with no header.
+func Dial(url string) Conn needs os.Ambient { DialWith(url, []http.Field{}) }
+
+// DialWith is the server at url, as Dial is, whose every request carries
+// each field of header, in order, after the protocol's Content-Type: a
+// credential or a session's selector the server reads (a field named
+// Content-Type is the protocol's, and is not sent).
+func DialWith(url string, header []http.Field) Conn needs os.Ambient {
+	let sent = requestHeader(header)
+	Conn{post: func(tag string, payload string) string fails Failed | Unrepresentable | Transport { try call(url, sent, tag, payload) }}
+}
+
+// requestHeader is header without a field named Content-Type, which the
+// protocol sets.
+func requestHeader(header []http.Field) []http.Field {
+	let mut out = []http.Field{}
+	for f in header {
+		if strings.ToLower(f.Name) != "content-type" {
+			out = out.Append(f)
+		}
+	}
+	out
+}
+
+// RequestHeaderDropsOnlyContentType: DialWith sends every given field but
+// one named Content-Type (in any case), in order.
+law RequestHeaderDropsOnlyContentType(names []bool, values []string) {
+	let mut given = []http.Field{}
+	let mut kept = []http.Field{}
+	for i, v in values {
+		let protocol = i < names.Len() && names[i]
+		let f = http.Field{Name: if protocol { if i%2 == 0 { "content-type" } else { "Content-Type" } } else { "X-Field-\(i)" }, Value: v}
+		given = given.Append(f)
+		if !protocol {
+			kept = kept.Append(f)
+		}
+	}
+	requestHeader(given) == kept
 }
 
 // Loopback is handle served in this process, as Serve serves it: each
@@ -196,7 +231,7 @@ func Call(c Conn, tag string, payload string) string fails Failed | Unrepresenta
 	try c.post(tag, payload)
 }
 
-extern go ergo.local/prototype/runtime/v1/rpc.RPCCall func call(url string, tag string, payload string) string fails Failed | Unrepresentable | Transport
+extern go ergo.local/prototype/runtime/v1/rpc.RPCCall func call(url string, header []http.Field, tag string, payload string) string fails Failed | Unrepresentable | Transport
 
 // Tagged is object, a JSON object's text, with "_tag": tag as its first
 // member: the wire form of a typed failure and of a request.
