@@ -1,7 +1,7 @@
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
-import compiler/ssaopt
+import compiler/regalloc
 import option
 
 // The lowering of slices: literals, an element by index, and a length.
@@ -83,7 +83,7 @@ func emitLen(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeob
 // defectIndexOf calls the index defect with the index in ri and the
 // length in rl (either may be the other's argument register).
 func defectIndexOf(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, rl uint8) {
-	for m in ssaopt.Sequence([]ssaopt.Move{ssaopt.Move{Dst: objfmt.X64Rdi, Src: ri}, ssaopt.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
+	for m in regalloc.Sequence([]regalloc.Move{regalloc.Move{Dst: objfmt.X64Rdi, Src: ri}, regalloc.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
 		objfmt.MovRR(a, m.Dst, m.Src)
 	}
 	callDefect(a, c.index, c.fr.leaf)
