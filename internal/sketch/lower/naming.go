@@ -395,6 +395,7 @@ func opsSource(from check.Type) (named *check.Named, ptr, ok bool) {
 // transitively, ordered by path.
 func (l *lowerer) libraryPackages() []*check.Package {
 	seen := map[*check.Package]bool{l.pkg: true}
+	deep := map[*check.TypeName]bool{} // the Go structs hostPkgsDeep walked
 	var out []*check.Package
 	var add func(p *check.Package)
 	add = func(p *check.Package) {
@@ -451,8 +452,9 @@ func (l *lowerer) libraryPackages() []*check.Package {
 			// A Go type anywhere inside an expression's type
 			// (go.Ref[url.URL], Option[go.Ref[bufio.Reader]], the
 			// []fs.DirEntry of os.ReadDir) is Go's, named through its
-			// package's import, which the program need not write.
-			for _, h := range hostPkgsIn(t, nil) {
+			// package's import, which the program need not write; and a
+			// field's of such a Go struct, which the IR head declares.
+			for _, h := range hostPkgsDeep(t, deep, nil) {
 				add(h)
 			}
 		}

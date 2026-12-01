@@ -92,6 +92,52 @@ func hostPkgsIn(t check.Type, out []*check.Package) []*check.Package {
 	return out
 }
 
+// hostPkgsDeep is hostPkgsIn and, for each Go struct it reaches, the
+// packages of its fields' types, at any depth: the IR head declares such a
+// record with its fields (ir_head.go headRecord), so a field's package
+// (io/fs's FileMode in hostfs's FileInfo) is one main.go names though the
+// program names no value of it.
+func hostPkgsDeep(t check.Type, seen map[*check.TypeName]bool, out []*check.Package) []*check.Package {
+	for _, n := range hostNamedIn(t, nil) {
+		if seen[n.Obj] {
+			continue
+		}
+		seen[n.Obj] = true
+		out = append(out, n.Obj.Pkg)
+		if s, ok := n.Underlying().(*check.Struct); ok {
+			for _, f := range s.Fields {
+				out = hostPkgsDeep(f.Type, seen, out)
+			}
+		}
+	}
+	return hostPkgsIn(t, out)
+}
+
+// hostNamedIn is the Go named types t holds, as hostPkgsIn walks it.
+func hostNamedIn(t check.Type, out []*check.Named) []*check.Named {
+	switch t := t.(type) {
+	case *check.Named:
+		if t.Obj.Pkg.Host() {
+			out = append(out, t)
+		}
+		for _, a := range t.TArgs {
+			out = hostNamedIn(a, out)
+		}
+	case *check.Slice:
+		out = hostNamedIn(t.Elem, out)
+	case *check.Map:
+		out = hostNamedIn(t.Key, out)
+		out = hostNamedIn(t.Elem, out)
+	case *check.Pointer:
+		out = hostNamedIn(t.Elem, out)
+	case *check.Tuple:
+		for _, e := range t.Types {
+			out = hostNamedIn(e, out)
+		}
+	}
+	return out
+}
+
 // goShared reports an operand type whose value Go could write or keep: a
 // Map or a slice (a Go type over one included, url.Values).
 func goShared(t check.Type) bool {
