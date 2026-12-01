@@ -1,0 +1,6 @@
+{
+  "about": "compiler/lower: the Ergo-written lowering's guards.",
+  "mutants": [
+    {"name": "std-site-any-folder", "origin": "wf10 REPO-RENAME-SKETCH-PREP", "file": "compiler/lower/match.ergo", "decl": "stdRelative", "from": "\tif root == \"\" || !strings.HasPrefix(file, root+\"/\") {\n", "to": "\tif root == \"\" || !strings.Contains(file, \"/std/\") {\n", "rule": "A match's defect site names std only for a file under the std root its sources were read from; a folder named std elsewhere is not std.", "killers": ["compiler/lower:StdSiteIsUnderTheStdRootOnly"], "gap": "not-run-crunch"}
+  ]
+}

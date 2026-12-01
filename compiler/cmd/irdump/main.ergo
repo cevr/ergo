@@ -168,7 +168,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		let depFacts = if j < order.Ready { directCallFacts(d.K.Deps, exact, summaries) } else { []lower.ImportCallFacts{} }
 		let mode = if testMode { lower.Test } else { lower.Production }
 		let plan = lower.PlanGeneratedBodies(d.K, mode, root)
-		let out = lower.PackageInProgram(d.S, d.K, d.T, units[ui].Paths, units[ui].Path, root, program.Imports, program.Root, depFacts, shapeImports(p, i, shapeUnits), plan, folds)
+		let out = lower.PackageInProgram(d.S, d.K, d.T, units[ui].Paths, std, units[ui].Path, root, program.Imports, program.Root, depFacts, shapeImports(p, i, shapeUnits), plan, folds)
 		if j < order.Ready && exactLoadedUnit(exact, p.Loaded[i].Path) == i && hasSources(p.Loaded[i]) && lower.HasCallFacts(out.CallFacts) {
 			summaries[i] = option.Some[lower.CallFacts]{Value: out.CallFacts}
 		}
