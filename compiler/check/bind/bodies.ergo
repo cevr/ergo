@@ -264,7 +264,7 @@ func resolveText(b mut binder, t string) uint32 {
 		return uint32(dense.Index(dense.Since(b.locals, 0)[l-1].at) + 2)
 	}
 	match b.plain.Get(t) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		return r
 	case option.None:
 	}
@@ -415,7 +415,7 @@ func qualifiers(b mut binder, x dense.ID[syntax.Node]) {
 // scope). They are no declarations here: only the scope gains them.
 func includedOps(b mut binder, t dense.Opt[syntax.Node], seen []string) {
 	let r = match dense.Unpack(t) {
-	case option.Some{Value: x}:
+	case option.Some{x}:
 		x
 	case option.None:
 		return
@@ -436,7 +436,7 @@ func includedOps(b mut binder, t dense.Opt[syntax.Node], seen []string) {
 		return
 	}
 	let row = match store.ScopeOf(b.s, n.id) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		store.DeclOf(b.s, d)
 	case option.None:
 		return
@@ -448,7 +448,7 @@ func includedOps(b mut binder, t dense.Opt[syntax.Node], seen []string) {
 	let q = b.files[f].Parsed
 	// The declaration stands at its Name row; its parent is the TypeDecl.
 	let decl = match dense.Unpack(ParentOf(b.ps, PNodeOf(b.ps, f, syntax.NodeAt(q.Tree, int(row.Node))))) {
-	case option.Some{Value: up}:
+	case option.Some{up}:
 		let (_, at) = RowOf(b.ps, up)
 		syntax.NodeAt(q.Tree, at)
 	case option.None:
@@ -457,7 +457,7 @@ func includedOps(b mut binder, t dense.Opt[syntax.Node], seen []string) {
 	let spec = match syntax.ViewOf(q.Tree, decl) {
 	case syntax.TypeDecl as td:
 		match dense.Unpack(td.Spec) {
-		case option.Some{Value: s}:
+		case option.Some{s}:
 			s
 		case option.None:
 			return
@@ -520,16 +520,16 @@ func plainFuncs(ps Parents, files []File) Map[string, uint32] {
 		for d in topDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
-				if isSome(dense.Unpack(fd.Recv)) {
+				if option.IsSome(dense.Unpack(fd.Recv)) {
 					continue
 				}
 				let name = text(p, fd.Name)
-				if countOf(count, name) == 0 {
+				if option.GetOr(count.Get(name), 0) == 0 {
 					names = names.Append(name)
 				}
-				count[name] = countOf(count, name) + 1
+				count[name] = option.GetOr(count.Get(name), 0) + 1
 				if !firstParamLocal(p, fd, local) {
-					plain[name] = countOf(plain, name) + 1
+					plain[name] = option.GetOr(plain.Get(name), 0) + 1
 					out[name] = uint32(int(ps.base[fi]) + dense.Index(fd.Name) + 2)
 				}
 			case _:
@@ -538,35 +538,15 @@ func plainFuncs(ps Parents, files []File) Map[string, uint32] {
 	}
 	let mut keep = Map[string, uint32]{}
 	for name in names {
-		if countOf(count, name) > 1 && countOf(plain, name) == 1 {
+		if option.GetOr(count.Get(name), 0) > 1 && option.GetOr(plain.Get(name), 0) == 1 {
 			match out.Get(name) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				keep[name] = r
 			case option.None:
 			}
 		}
 	}
 	keep
-}
-
-// isSome is whether o holds a value.
-func isSome[T](o option.Option[T]) bool {
-	match o {
-	case option.Some[T]:
-		true
-	case option.None:
-		false
-	}
-}
-
-// countOf is m's count for k, 0 when it holds none.
-func countOf(m Map[string, int], k string) int {
-	match m.Get(k) {
-	case option.Some{Value: n}:
-		n
-	case option.None:
-		0
-	}
 }
 
 // firstParamLocal is whether fd's first parameter's type is, through mut,
@@ -590,7 +570,7 @@ func firstParamLocal(p syntax.Parsed, fd syntax.FuncDecl, local Map[string, bool
 	let mut t = match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, list, 0)) {
 	case syntax.Field as fl:
 		match dense.Unpack(fl.Type) {
-		case option.Some{Value: x}:
+		case option.Some{x}:
 			x
 		case option.None:
 			return false
@@ -605,7 +585,7 @@ func firstParamLocal(p syntax.Parsed, fd syntax.FuncDecl, local Map[string, bool
 		case syntax.IndexExpr as e:
 			t = e.X
 		case syntax.Name:
-			return isSome(local.Get(text(p, t)))
+			return option.IsSome(local.Get(text(p, t)))
 		case _:
 			return false
 		}
