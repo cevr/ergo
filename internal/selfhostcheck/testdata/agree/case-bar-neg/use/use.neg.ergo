@@ -1,0 +1,13 @@
+// The alternatives of a case written with | bind the same names, as with
+// commas (rows.md, Totality 1).
+type Shape = Circle { R int } | Square { S int }
+
+// Size binds r in one alternative and s in the other.
+func Size(sh Shape) int {
+	match sh {
+	case Circle{r} | Square{s}:
+		r + s
+	}
+}
+
+func main() {}

@@ -1,14 +1,12 @@
 import compiler/syntax
 import dense
-import option
 import strings
 import utf8
 
-type catchSite { file int, braces span, text string }
-
 let compactWidth = 100
 
-func catchSites(p syntax.Parsed, src string, fIdx int, out mut []catchSite) {
+func catchSites(p syntax.Parsed, src string, fIdx int) []editSite {
+	let mut out = []editSite{}
 	let t = p.Tree
 	let lines = syntax.LinesOf(src)
 	let mut stack = []uint32{}
@@ -48,8 +46,9 @@ func catchSites(p syntax.Parsed, src string, fIdx int, out mut []catchSite) {
 		if strings.Contains(after, "}") || columns(before+text+after) > compactWidth {
 			continue
 		}
-		*out = (*out).Append(catchSite{file: fIdx, braces: spanOf(lines, lbrace, rbrace+1), text: text})
+		out = out.Append(editSite{file: fIdx, at: spanOf(lines, lbrace, rbrace+1), text: text})
 	}
+	out
 }
 
 func lineOf(lines syntax.Lines, at int) int { syntax.PositionOf(lines, at).Line }
@@ -107,51 +106,7 @@ func columns(line string) int { utf8.RuneCount(line) + 3*strings.Count(line, "\t
 // from its PackageCopies when the run kept them, else from its trees. A
 // generated package is not read.
 func CheckCompactCatch(inp Input, w Workspace, sev uint8, out mut []Finding) {
-	if sev == SeverityOff {
-		return
-	}
-	for wp in w.Packages {
-		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
-			continue
-		}
-		let sites = match wp.Copies {
-		case option.Some{c}:
-			c.Catches
-		case option.None:
-			catchSitesOf(inp.Units[wp.Unit])
-		}
-		for s in sites {
-			if s.file >= wp.Files.Len() {
-				continue
-			}
-			*out = (*out).Append(stampFinding("compact-catch", sev, Finding{
-				..EmptyFinding(),
-				File:    wp.Files[s.file],
-				Offset:  s.braces.at,
-				Length:  s.braces.end - s.braces.at,
-				Line:    s.braces.line,
-				Column:  s.braces.column,
-				Message: "a catch of one arm and one statement fits one line: write it there",
-				HasFix:  true,
-				Fix:     Fix{Rule: "compact-catch", InsertAt: s.braces.at, Replace: s.braces.end - s.braces.at, Text: s.text},
-			}))
-		}
-	}
-}
-
-func catchSitesOf(u UnitInput) []catchSite {
-	let mut sites = []catchSite{}
-	if u.Dependency {
-		return sites
-	}
-	let binds = u.BindFiles.Len() == u.Files.Len()
-	for fIdx, f in u.Files {
-		let p = if binds { u.BindFiles[fIdx].Parsed } else { f.Parsed }
-		if !p.Failed {
-			catchSites(p, f.Src, fIdx, &sites)
-		}
-	}
-	sites
+	editFindings(inp, w, "compact-catch", sev, "a catch of one arm and one statement fits one line: write it there", func(c PackageCopies) []editSite { c.Catches }, catchSites, out)
 }
 
 let compactCatchSource = "type Bad {}\ntype Worse {}\nfunc f(n int) int fails Bad | Worse {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tif n > 9 {\n\t\treturn Worse\n\t}\n\tn\n}\nfunc a() int {\n\tlet v = f(1) catch {\n\tcase Bad, Worse:\n\t\t0\n\t}\n\tv\n}\nfunc b() int {\n\tf(2) catch {\n\tcase Bad, Worse:\n\t\treturn 1\n\t}\n}\nfunc c() int {\n\tf(3) catch {\n\tcase Bad:\n\t\t1\n\tcase Worse:\n\t\t2\n\t}\n}\nfunc d() int {\n\tf(4) catch {\n\tcase Bad, Worse:\n\t\t// kept\n\t\t3\n\t}\n}\nfunc e() int {\n\tf(5) catch {\n\tcase Bad, Worse:\n\t\tmatch 1 {\n\t\tcase _:\n\t\t\t4\n\t\t}\n\t}\n}\n"
