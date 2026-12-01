@@ -112,18 +112,22 @@ func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ss
 }
 
 // memWord says word w of slot s is in its frame word (or a constant or
-// an address) at a non-clobbering op of fr: a form reads it through
-// scratch.
+// an address) or a float register at a non-clobbering op of fr: a form
+// reads it through scratch (regOr, dstOr).
 func memWord(fr frame, s int, w int) bool {
-	regAt(fr, s, w) == ssaopt.Mem
+	let r = regAt(fr, s, w)
+	r == ssaopt.Mem || ssaopt.IsFloatReg(r)
 }
 
 // copyScratch says copyMany of the n words dw.. of dst from sw.. of src
 // goes through rax: a word goes to a frame word from one not in a
-// register. Its register to register moves need no scratch (emitSwaps).
+// register, or to a float register from a constant or an address. Its
+// register to register moves need no scratch (emitSwaps).
 func copyScratch(fr frame, dst int, dw int, src int, sw int, n int) bool {
 	for w in 0..n {
-		if memWord(fr, dst, dw+w) && memWord(fr, src, sw+w) {
+		let d = regAt(fr, dst, dw+w)
+		let s = regAt(fr, src, sw+w)
+		if d == ssaopt.Mem && s == ssaopt.Mem || ssaopt.IsFloatReg(d) && (immOf(fr, src) != option.None || fr.addr.Get(src) != option.None) {
 			return true
 		}
 	}

@@ -176,7 +176,9 @@ func copyMany(a mut objfmt.Amd64Asm, fr frame, ws []wordCopy) {
 	let mut moves = []ssaopt.Move{}
 	for c in ws {
 		if regAt(fr, c.dst, c.dw) == ssaopt.Mem {
-			storeWord(a, fr, c.dst, c.dw, regOr(a, fr, c.src, c.sw, rax))
+			// A float register's word is stored from it directly.
+			let r = if inReg(fr, c.src, c.sw) { regAt(fr, c.src, c.sw) } else { regOr(a, fr, c.src, c.sw, rax) }
+			storeWord(a, fr, c.dst, c.dw, r)
 		} else if inReg(fr, c.src, c.sw) {
 			moves = moves.Append(ssaopt.Move{Dst: regAt(fr, c.dst, c.dw), Src: regAt(fr, c.src, c.sw)})
 		}
@@ -245,11 +247,12 @@ func imm32Of(fr frame, s int) (bool, int) {
 	}
 }
 
-// regOr is the register word w of slot s is in: its own register, else
-// scratch after loading the word (or its constant) there.
+// regOr is the general register word w of slot s is in: its own, else
+// scratch after loading the word (or its constant) there, from a frame
+// word or a float register.
 func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
 	let reg = regAt(fr, s, w)
-	if reg != ssaopt.Mem {
+	if reg != ssaopt.Mem && !ssaopt.IsFloatReg(reg) {
 		return reg
 	}
 	loadWord(a, fr, s, w, scratch)
@@ -257,11 +260,11 @@ func regOr(a mut objfmt.Amd64Asm, fr frame, s int, w int, scratch uint8) uint8 {
 }
 
 // dstOr is the register a result for word w of slot s is computed in:
-// its own register, else scratch, which storeWord then writes to the
-// frame word.
+// its own general register, else scratch, which storeWord then writes to
+// the frame word or the float register.
 func dstOr(fr frame, s int, w int, scratch uint8) uint8 {
 	let reg = regAt(fr, s, w)
-	if reg != ssaopt.Mem { reg } else { scratch }
+	if reg != ssaopt.Mem && !ssaopt.IsFloatReg(reg) { reg } else { scratch }
 }
 
 // rematAddrs are the slots of f that one AddrOf defines and nothing else
@@ -534,8 +537,22 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 			}
 		}
 	}
-	ssaopt.Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: pool, Saved: if pool.Len() == 0 { []uint8{} } else { savedRegs }, Reuse: reuse, Extra: extra, Like: like, Reserve: [][]uint8{}}
+	// A float of one word takes a float register; with the allocator off
+	// (an empty pool) none does.
+	let mut float = []bool{false}.Repeat(k)
+	if pool.Len() > 0 {
+		for s in 0..k {
+			float[s] = words[s] == 1 && nativeobj.KindIsFloat(p.Types[f.Slots[s]].Kind)
+		}
+	}
+	ssaopt.Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: pool, Saved: if pool.Len() == 0 { []uint8{} } else { savedRegs }, Reuse: reuse, Extra: extra, Like: like, Reserve: [][]uint8{}, Float: float, Floats: if pool.Len() == 0 { []uint8{} } else { floatPool }}
 }
+
+// floatPool are the float registers compiler/ssaopt gives float slots:
+// xmm3 to xmm15. xmm0 to xmm2 stay the float forms' scratch (float.ergo,
+// the swaps' exchange). SysV saves none of them, so a float slot occupied
+// at a call is split around it or kept in its frame word.
+let floatPool = []uint8{ssaopt.FloatReg(3), ssaopt.FloatReg(4), ssaopt.FloatReg(5), ssaopt.FloatReg(6), ssaopt.FloatReg(7), ssaopt.FloatReg(8), ssaopt.FloatReg(9), ssaopt.FloatReg(10), ssaopt.FloatReg(11), ssaopt.FloatReg(12), ssaopt.FloatReg(13), ssaopt.FloatReg(14), ssaopt.FloatReg(15)}
 
 func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, places []int, pool []uint8) frame fails nativeplan.NotLowered {
 	let mut off = slices.WithCapacity[int](f.Slots.Len())
@@ -664,7 +681,17 @@ func leaRbp(a mut objfmt.Amd64Asm, r uint8, disp int) {
 	objfmt.U32(&a.Code, uint32(disp))
 }
 
+// loadWord puts word w of slot into register r. Either may be a float
+// register (ssaopt.FloatReg): a float register home holds its slot's word
+// in its low 64 bits, as a general register does, so a word crosses the
+// classes by a 64-bit move (MOVQ). A constant or an address loaded into
+// a float register goes through rax.
 func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
+	if ssaopt.IsFloatReg(r) && (immOf(fr, slot) != option.None || fr.addr.Get(slot) != option.None) {
+		loadWord(a, fr, slot, w, rax)
+		a.FloatFromBits(ssaopt.XmmOf(r), rax, true)
+		return
+	}
 	match immOf(fr, slot) {
 	case option.Some as v:
 		objfmt.MovImm64(a, r, uint64(v.Value))
@@ -685,22 +712,50 @@ func loadWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 	}
 	let reg = regAt(fr, slot, w)
 	if reg == ssaopt.Mem {
-		objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+		if ssaopt.IsFloatReg(r) {
+			a.FloatLoadMem(ssaopt.XmmOf(r), objfmt.X64Rbp, -fr.off[slot]+8*w, true)
+		} else {
+			objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+		}
 	} else if reg != r {
-		objfmt.MovRR(a, r, reg)
+		moveReg(a, r, reg)
 	}
 }
 
+// moveReg copies register src to dst, either of them a float register.
+func moveReg(a mut objfmt.Amd64Asm, dst uint8, src uint8) {
+	if ssaopt.IsFloatReg(dst) && ssaopt.IsFloatReg(src) {
+		a.FloatMove(ssaopt.XmmOf(dst), ssaopt.XmmOf(src))
+	} else if ssaopt.IsFloatReg(dst) {
+		a.FloatFromBits(ssaopt.XmmOf(dst), src, true)
+	} else if ssaopt.IsFloatReg(src) {
+		a.FloatToBits(dst, ssaopt.XmmOf(src), true)
+	} else {
+		objfmt.MovRR(a, dst, src)
+	}
+}
+
+// storeWord writes register r (a float register too: see loadWord) to
+// word w of slot.
 func storeWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
 	let reg = regAt(fr, slot, w)
 	if reg == ssaopt.Mem {
-		objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
+		storeMemWord(a, fr, slot, w, r)
 		return
 	}
 	if reg != r {
-		objfmt.MovRR(a, reg, r)
+		moveReg(a, reg, r)
 	}
 	if ssaopt.IsSplit(fr.alloc, slot) {
+		storeMemWord(a, fr, slot, w, r)
+	}
+}
+
+// storeMemWord writes register r to the frame word w of slot.
+func storeMemWord(a mut objfmt.Amd64Asm, fr frame, slot int, w int, r uint8) {
+	if ssaopt.IsFloatReg(r) {
+		a.FloatStoreMem(ssaopt.XmmOf(r), objfmt.X64Rbp, -fr.off[slot]+8*w)
+	} else {
 		objfmt.StoreMem(a, r, objfmt.X64Rbp, -fr.off[slot]+8*w)
 	}
 }
@@ -727,7 +782,12 @@ func reloadAfter(a mut objfmt.Amd64Asm, fr frame, i int) {
 	}
 	for s in fr.alloc.Reload[i] {
 		for w in 0..fr.words[s] {
-			objfmt.LoadMem(a, ssaopt.RegOf(fr.alloc, s, w), objfmt.X64Rbp, -fr.off[s]+8*w)
+			let r = ssaopt.RegOf(fr.alloc, s, w)
+			if ssaopt.IsFloatReg(r) {
+				a.FloatLoadMem(ssaopt.XmmOf(r), objfmt.X64Rbp, -fr.off[s]+8*w, true)
+			} else {
+				objfmt.LoadMem(a, r, objfmt.X64Rbp, -fr.off[s]+8*w)
+			}
 		}
 	}
 }
@@ -1077,7 +1137,7 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
 			}
 			let r = regAt(c.fr, d, w)
-			if r == ssaopt.Mem {
+			if r == ssaopt.Mem || ssaopt.IsFloatReg(r) {
 				storeWord(a, c.fr, d, w, retRegs[rw])
 			} else {
 				moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})
@@ -1158,7 +1218,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		let mut zero = false
 		for w in 0..c.fr.words[x.Dst] {
 			let d = regAt(c.fr, x.Dst, w)
-			if d != ssaopt.Mem {
+			if d != ssaopt.Mem && !ssaopt.IsFloatReg(d) {
 				objfmt.MovImm64(a, d, uint64(0))
 				storeWord(a, c.fr, x.Dst, w, d)
 			} else {
@@ -1451,7 +1511,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 					return nativeplan.Refuse("lower", "Return results", "more result words than result registers")
 				}
 				let r = regAt(c.fr, s, w)
-				if r != ssaopt.Mem && immOf(c.fr, s) == option.None {
+				if r != ssaopt.Mem && !ssaopt.IsFloatReg(r) && immOf(c.fr, s) == option.None {
 					moves = moves.Append(ssaopt.Move{Dst: retRegs[rw], Src: r})
 				}
 				rw = rw + 1
@@ -1461,7 +1521,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		rw = 0
 		for s in x.Vals {
 			for w in 0..c.fr.words[s] {
-				if regAt(c.fr, s, w) == ssaopt.Mem || immOf(c.fr, s) != option.None {
+				if regAt(c.fr, s, w) == ssaopt.Mem || ssaopt.IsFloatReg(regAt(c.fr, s, w)) || immOf(c.fr, s) != option.None {
 					loadWord(a, c.fr, s, w, retRegs[rw])
 				}
 				rw = rw + 1
@@ -1885,7 +1945,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 	for k in 0..f.Params.Len() {
 		for w in 0..fr.words[k] {
 			let r = ssaopt.RegOf(fr.alloc, k, w)
-			if places[k] >= 0 && r == ssaopt.Mem {
+			if places[k] >= 0 && (r == ssaopt.Mem || ssaopt.IsFloatReg(r)) {
 				storeWord(&a, fr, k, w, argRegs[places[k]+w])
 			} else if places[k] >= 0 {
 				moves = moves.Append(ssaopt.Move{Dst: r, Src: argRegs[places[k]+w]})
@@ -1915,7 +1975,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 	for s in zeroSlots {
 		for w in 0..fr.words[s] {
 			let r = regAt(fr, s, w)
-			if r != ssaopt.Mem {
+			if r != ssaopt.Mem && !ssaopt.IsFloatReg(r) {
 				objfmt.MovImm64(&a, r, uint64(0))
 				storeWord(&a, fr, s, w, r)
 			} else {

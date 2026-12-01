@@ -58,13 +58,20 @@ func swapSequence(moves []ssaopt.Move) []swapStep {
 }
 
 // emitSwaps emits moves as one parallel move (swapSequence): an exchange
-// is xchg.
+// of two general registers is xchg; one with a float register goes
+// through float register 0, which holds no value between ops (the float
+// forms' scratch), and a move is moveReg.
 func emitSwaps(a mut objfmt.Amd64Asm, moves []ssaopt.Move) {
 	for st in swapSequence(moves) {
-		if st.Swap {
+		if st.Swap && !ssaopt.IsFloatReg(st.Dst) && !ssaopt.IsFloatReg(st.Src) {
 			aluRR(a, uint32(0x87), st.Dst, st.Src)
+		} else if st.Swap {
+			let t = ssaopt.FloatReg(0)
+			moveReg(a, t, st.Dst)
+			moveReg(a, st.Dst, st.Src)
+			moveReg(a, st.Src, t)
 		} else {
-			objfmt.MovRR(a, st.Dst, st.Src)
+			moveReg(a, st.Dst, st.Src)
 		}
 	}
 }

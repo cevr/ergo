@@ -5,18 +5,32 @@ import compiler/ssaopt
 import option
 
 // Floats live in their slots as their bits (nativeobj.KFloat32's in the
-// low 32 bits, zero above). An op reads its operands where they live: a
-// constant from its .rodata word, a frame word as the SSE instruction's
-// memory operand, a register by a move to a float register (0 to 2,
-// objfmt's float forms); its result goes straight to the destination's
-// home. No float register is live across an op, so calls and the slots'
-// homes see words only.
+// low 32 bits, zero above). A float slot's home is a float register
+// (xmm3 to xmm15, compiler/ssaopt's float class: the word in its low 64
+// bits), a general register or a frame word. An op reads its operands
+// where they live: a float register as it is, a constant from its
+// .rodata word, a frame word as the SSE instruction's memory operand, a
+// general register by a move to a float register (0 to 2, the float
+// forms' scratch); its result goes straight to the destination's home.
+// A single's float register keeps zero above its 32 bits: it is only
+// written by a move of a word, MOVAPS from another such register, or a
+// scalar op on such a register, which keeps the bits above it.
 
 func isDouble(k int) bool { k == nativeobj.KFloat64 }
 
 // plainFloat says float slot s is read from its own home: neither an
 // address of the frame nor a length that another slot holds.
 func plainFloat(fr frame, s int) bool { fr.addr.Get(s) == option.None && fr.lens.Get(s) == option.None }
+
+// floatHome is the float register (0 to 15) slot s lives in at this op,
+// or -1.
+func floatHome(fr frame, s int) int {
+	if !plainFloat(fr, s) || immOf(fr, s) != option.None {
+		return -1
+	}
+	let r = regAt(fr, s, 0)
+	if ssaopt.IsFloatReg(r) { int(ssaopt.XmmOf(r)) } else { -1 }
+}
 
 // floatIn puts the float of slot s in float register x.
 func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8, d bool) {
@@ -31,6 +45,13 @@ func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8
 		a.FloatFromBits(x, rax, d)
 		return
 	}
+	let h = floatHome(c.fr, s)
+	if h >= 0 {
+		if uint8(h) != x {
+			a.FloatMove(x, uint8(h))
+		}
+		return
+	}
 	let r = regAt(c.fr, s, 0)
 	if r == ssaopt.Mem {
 		a.FloatLoadMem(x, objfmt.X64Rbp, -c.fr.off[s], d)
@@ -39,20 +60,30 @@ func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8
 	}
 }
 
-// floatApply is float register 0 = itself op the float of slot s.
-func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s int, d bool) {
+// floatReg is the float register slot s is read from: its home when that
+// is a float register, else scratch x after floatIn.
+func floatReg(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8, d bool) uint8 {
+	let h = floatHome(c.fr, s)
+	if h >= 0 {
+		return uint8(h)
+	}
+	floatIn(a, o, c, s, x, d)
+	x
+}
+
+// floatApply is float register fd = itself op the float of slot s.
+func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, fd uint8, s int, d bool) {
 	match immOf(c.fr, s) {
 	case option.Some as v:
-		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)
+		a.FloatArithSym(op, fd, objfmt.RodataWord(o, uint64(v.Value)), d)
 		return
 	case option.None:
 	}
 	if plainFloat(c.fr, s) && regAt(c.fr, s, 0) == ssaopt.Mem {
-		a.FloatArithMem(op, uint8(0), objfmt.X64Rbp, -c.fr.off[s], d)
+		a.FloatArithMem(op, fd, objfmt.X64Rbp, -c.fr.off[s], d)
 		return
 	}
-	floatIn(a, o, c, s, uint8(1), d)
-	a.FloatArith(op, uint8(0), uint8(1), d)
+	a.FloatArith(op, fd, floatReg(a, o, c, s, uint8(1), d), d)
 }
 
 // floatOut writes float register x to slot s's home, as storeWord
@@ -66,6 +97,10 @@ func floatOut(a mut objfmt.Amd64Asm, c fnCtx, s int, x uint8, d bool) {
 	if r == ssaopt.Mem {
 		a.FloatToBits(rax, x, false)
 		storeWord(a, c.fr, s, 0, rax)
+		return
+	}
+	if ssaopt.IsFloatReg(r) {
+		storeWord(a, c.fr, s, 0, ssaopt.FloatReg(int(x)))
 		return
 	}
 	a.FloatToBits(r, x, d)
@@ -89,8 +124,17 @@ func emitFloatArith(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativ
 	if op < 0 {
 		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only + - * / and negation of a float are lowered")
 	}
+	// In the result's own float register, unless B lives there and A
+	// would overwrite it first.
+	let hd = floatHome(c.fr, x.Dst)
+	if hd >= 0 && (floatHome(c.fr, x.B) != hd || x.A == x.B) {
+		floatIn(a, o, c, x.A, uint8(hd), d)
+		floatApply(a, o, c, op, uint8(hd), x.B, d)
+		storeWord(a, c.fr, x.Dst, 0, ssaopt.FloatReg(hd))
+		return
+	}
 	floatIn(a, o, c, x.A, uint8(0), d)
-	floatApply(a, o, c, op, x.B, d)
+	floatApply(a, o, c, op, uint8(0), x.B, d)
 	floatOut(a, c, x.Dst, uint8(0), d)
 }
 
@@ -99,13 +143,13 @@ func emitFloatArith(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativ
 // complement (both true with a NaN): never a jump over a jump.
 func emitFloatJumpIf(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) {
 	let d = isDouble(slotKind(c, x.A))
-	floatIn(a, o, c, x.A, uint8(0), d)
-	floatIn(a, o, c, x.B, uint8(1), d)
+	let fa = floatReg(a, o, c, x.A, uint8(0), d)
+	let fb = floatReg(a, o, c, x.B, uint8(1), d)
 	let rel = if x.Cond == nativeobj.CLt { objfmt.CondLt } else if x.Cond == nativeobj.CGe { objfmt.CondGe } else if x.Cond == nativeobj.CEq { objfmt.CondEq } else { objfmt.CondNe }
 	if neg {
-		a.FloatJumpUnless(rel, uint8(0), uint8(1), d, to)
+		a.FloatJumpUnless(rel, fa, fb, d, to)
 	} else {
-		a.FloatJumpIf(rel, uint8(0), uint8(1), d, to)
+		a.FloatJumpIf(rel, fa, fb, d, to)
 	}
 }
 

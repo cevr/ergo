@@ -539,6 +539,13 @@ func FloatArith(a mut Amd64Asm, op int, fd uint8, fs uint8, double bool) {
 	a.x64Sse("FloatArith", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(code)}, fd, fs)
 }
 
+// FloatMove is MOVAPS fd, fs: the whole register, so a value's word
+// moves as it is whatever its width (a float register home of the native
+// lowering holds its slot's word in its low 64 bits).
+func FloatMove(a mut Amd64Asm, fd uint8, fs uint8) {
+	a.x64Sse("FloatMove", uint32(0), false, []uint32{uint32(0x0F), uint32(0x28)}, fd, fs)
+}
+
 func FloatSqrt(a mut Amd64Asm, fd uint8, fs uint8, double bool) {
 	a.x64Sse("FloatSqrt", x64Scalar(double), false, []uint32{uint32(0x0F), uint32(0x51)}, fd, fs)
 }
@@ -705,6 +712,7 @@ law Amd64FloatFormsEncode(k int) {
 		"488b94c110000000", "4f898cdcf8ffffff", "488b84c500000000",
 		"660f2ec80f8600000000", "660f2ec10f8a060000000f8400000000", "660f2ec10f8a060000000f8500000000", "450f2ec10f8200000000",
 		"496bc607", "4c69cac8000000",
+		"410f28dc", "440f28e3", "0f28c1",
 	}
 	let i = ((k % rows.Len()) + rows.Len()) % rows.Len()
 	let mut a = NewAmd64Asm()
@@ -783,6 +791,12 @@ law Amd64FloatFormsEncode(k int) {
 		a.ImulImm(X64Rax, X64R14, 7)
 	case 43:
 		a.ImulImm(X64R9, X64Rdx, 200)
+	case 44:
+		a.FloatMove(uint8(3), uint8(12))
+	case 45:
+		a.FloatMove(uint8(12), uint8(3))
+	case 46:
+		a.FloatMove(uint8(0), uint8(1))
 	case 38, 39, 40, 41:
 		// The complement's compare and its jumps, to the label after them.
 		let l = a.NewLabel()
