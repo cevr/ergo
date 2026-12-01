@@ -1,4 +1,8 @@
-package main
+// Package static is dodfloor's static rules over compiler/**: maps keyed
+// by a borrow or a non-dense type, struct fields wider than the floor
+// allows, and scratch allocations. go run ./scripts/dodfloor -check and
+// go run ./scripts/residue (rule DodFloorStatic) both run them.
+package static
 
 import (
 	"fmt"
@@ -29,10 +33,48 @@ type StaticReport struct {
 	Findings        []StaticFinding
 }
 
-type parsedErgoFile struct {
+// File is one parsed .ergo file of the compiler: its path from the root,
+// its folder (root joined with the path's folder) and its syntax.
+type File struct {
 	rel    string
 	folder string
 	ast    *syntax.File
+}
+
+// Parse parses src, the file at rel (from root).
+func Parse(root, rel string, src []byte) (File, error) {
+	f, err := syntax.Parse(string(src))
+	if err != nil {
+		return File{}, fmt.Errorf("%s: %v", rel, err)
+	}
+	return File{rel: rel, folder: filepath.Join(root, filepath.Dir(filepath.FromSlash(rel))), ast: f}, nil
+}
+
+// Kind is a type a file declares, by its folder and name, with the kind
+// of map key it makes.
+type Kind struct{ Folder, Name, Kind string }
+
+// Kinds is the types f declares.
+func Kinds(f File) []Kind {
+	var out []Kind
+	for _, d := range f.ast.Decls {
+		if td, ok := d.(*syntax.TypeDecl); ok && td.Name != nil {
+			out = append(out, Kind{f.folder, td.Name.Name, declaredMapKeyKind(td.Spec)})
+		}
+	}
+	return out
+}
+
+// Check is the findings and counts of f, given every file's kinds, the
+// compiler's folder (root joined with "compiler") and its module.
+func Check(f File, kinds map[[2]string]string, compilerDir, module string) StaticReport {
+	var rep StaticReport
+	rep.FilesScanned = 1
+	folders, stdDense := collectImports(f.ast, compilerDir, module)
+	checkMapRules(f, folders, stdDense, kinds, &rep)
+	checkStructWidthRules(f, &rep)
+	checkScratchAllocRules(f, &rep)
+	return rep
 }
 
 var scalarInt64Payloads = map[string]bool{
@@ -63,19 +105,17 @@ func isFixtureOrLawFile(rel string) bool {
 	return base == "laws.ergo" || base == "fixture.ergo" || base == "lexerror.ergo" || base == "typeset.ergo"
 }
 
+// CheckStatic runs the static rules over every .ergo file below
+// root/compiler outside a testdata folder.
 func CheckStatic(root string) (StaticReport, error) {
 	compilerDir := filepath.Join(root, "compiler")
 	var rep StaticReport
 	module := ""
 	if data, err := os.ReadFile(filepath.Join(compilerDir, "ergo.mod")); err == nil {
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
-				module = strings.TrimSpace(name)
-			}
-		}
+		module = Module(data)
 	}
 
-	var files []parsedErgoFile
+	var files []File
 	kinds := map[[2]string]string{}
 	err := filepath.WalkDir(compilerDir, func(path string, e fs.DirEntry, err error) error {
 		if err != nil {
@@ -94,37 +134,54 @@ func CheckStatic(root string) (StaticReport, error) {
 		if rerr != nil {
 			return rerr
 		}
-		rel = filepath.ToSlash(rel)
 		src, rerr := os.ReadFile(path)
 		if rerr != nil {
 			return rerr
 		}
-		f, perr := syntax.Parse(string(src))
+		f, perr := Parse(root, filepath.ToSlash(rel), src)
 		if perr != nil {
-			return fmt.Errorf("%s: %v", rel, perr)
+			return perr
 		}
-		folder := filepath.Dir(path)
-		files = append(files, parsedErgoFile{rel: rel, folder: folder, ast: f})
-		rep.FilesScanned++
-		for _, d := range f.Decls {
-			if td, ok := d.(*syntax.TypeDecl); ok && td.Name != nil {
-				kinds[[2]string{folder, td.Name.Name}] = declaredMapKeyKind(td.Spec)
-			}
+		files = append(files, f)
+		for _, k := range Kinds(f) {
+			kinds[[2]string{k.Folder, k.Name}] = k.Kind
 		}
 		return nil
 	})
 	if err != nil {
 		return rep, err
 	}
-
 	for _, f := range files {
-		folders, stdDense := collectImports(f.ast, compilerDir, module)
-		checkMapRules(f, folders, stdDense, kinds, &rep)
-		checkStructWidthRules(f, &rep)
-		checkScratchAllocRules(f, &rep)
+		rep.Add(Check(f, kinds, compilerDir, module))
 	}
+	Sort(rep.Findings)
+	return rep, nil
+}
 
-	slices.SortFunc(rep.Findings, func(a, b StaticFinding) int {
+// Module is the module an ergo.mod's text names, "" when none.
+func Module(ergoMod []byte) string {
+	module := ""
+	for line := range strings.SplitSeq(string(ergoMod), "\n") {
+		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			module = strings.TrimSpace(name)
+		}
+	}
+	return module
+}
+
+// Add adds o's counts and findings to rep.
+func (rep *StaticReport) Add(o StaticReport) {
+	rep.FilesScanned += o.FilesScanned
+	rep.StructsScanned += o.StructsScanned
+	rep.FieldsScanned += o.FieldsScanned
+	rep.MapTypesScanned += o.MapTypesScanned
+	rep.FuncsScanned += o.FuncsScanned
+	rep.Findings = append(rep.Findings, o.Findings...)
+}
+
+// Sort sorts findings by file, line, column and rule.
+func Sort(findings []StaticFinding) {
+	slices.SortFunc(findings, func(a, b StaticFinding) int {
 		if a.File != b.File {
 			return strings.Compare(a.File, b.File)
 		}
@@ -136,7 +193,6 @@ func CheckStatic(root string) (StaticReport, error) {
 		}
 		return strings.Compare(a.Rule, b.Rule)
 	})
-	return rep, nil
 }
 
 func collectImports(f *syntax.File, compilerDir, module string) (map[string]string, string) {
@@ -200,7 +256,7 @@ func declaredMapKeyKind(spec syntax.Expr) string {
 	return "a defined type"
 }
 
-func checkMapRules(f parsedErgoFile, folders map[string]string, stdDense string, kinds map[[2]string]string, rep *StaticReport) {
+func checkMapRules(f File, folders map[string]string, stdDense string, kinds map[[2]string]string, rep *StaticReport) {
 	floorOwned := isFloorOwnedFile(f.rel) && !isFixtureOrLawFile(f.rel)
 	for _, d := range f.ast.Decls {
 		if _, isLaw := d.(*syntax.LawDecl); isLaw {
@@ -262,7 +318,7 @@ func checkMapRules(f parsedErgoFile, folders map[string]string, stdDense string,
 	}
 }
 
-func checkStructWidthRules(f parsedErgoFile, rep *StaticReport) {
+func checkStructWidthRules(f File, rep *StaticReport) {
 	floorOwned := isFloorOwnedFile(f.rel) && !isFixtureOrLawFile(f.rel)
 	checkFields := func(typeName string, fl *syntax.FieldList) {
 		if fl == nil {
@@ -343,7 +399,7 @@ func badFieldType(expr syntax.Expr, floorOwned bool, typeName string) string {
 	return ""
 }
 
-func checkScratchAllocRules(f parsedErgoFile, rep *StaticReport) {
+func checkScratchAllocRules(f File, rep *StaticReport) {
 	if !isFloorOwnedFile(f.rel) || isFixtureOrLawFile(f.rel) {
 		return
 	}

@@ -162,7 +162,7 @@ func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let p = Pruned(Coalesced(ssaopt.Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))), true)))
 	let mut out = []string{}
 	for f0 in p.Funcs {
-		let f = deadStores(p, promoteFunc(p, f0))
+		let f = deadStores(p, elemAddrs(p, promoteFunc(p, f0)))
 		let mut b = strings.NewBuilder()
 		b.WriteString(f.Name)
 		for op in f.Ops {

@@ -83,7 +83,14 @@ func ergoCLI(t *testing.T, ctx context.Context) string {
 // under the kernel memory limit; the test's deadline stops a hung run.
 func runCompiler(t *testing.T, ctx context.Context, prog string, args ...string) (string, error) {
 	t.Helper()
-	limit, err := proclimit.Limit(os.Environ(), proclimit.DefaultLimit)
+	return runCompilerUnder(t, ctx, proclimit.DefaultLimit, prog, args...)
+}
+
+// runCompilerUnder is runCompiler with def as the limit when
+// proclimit.Variable does not set one.
+func runCompilerUnder(t *testing.T, ctx context.Context, def uint64, prog string, args ...string) (string, error) {
+	t.Helper()
+	limit, err := proclimit.Limit(os.Environ(), def)
 	if err != nil {
 		t.Fatal(err)
 	}
