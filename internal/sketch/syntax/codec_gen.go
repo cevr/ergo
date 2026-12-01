@@ -1131,6 +1131,7 @@ func (e *encoder) encFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	e.encPos(v.Lbrace)
 	e.encT21(v.Clauses)
 	e.encPos(v.Rbrace)
+	e.encT1(v.From)
 }
 
 func (e *encoder) encTypeSwitchStmt(v TypeSwitchStmt) { e.encFieldsTypeSwitchStmt(&v) }
@@ -3168,6 +3169,7 @@ func (d *decoder) decFieldsTypeSwitchStmt(v *TypeSwitchStmt) {
 	v.Lbrace = d.decPos()
 	v.Clauses = d.decT21()
 	v.Rbrace = d.decPos()
+	v.From = d.decT1()
 }
 
 func (d *decoder) decTypeSwitchStmt() (v TypeSwitchStmt) {

@@ -231,6 +231,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	for g in diag.RefinementUses(d.S, d.K, d.T, refs) {
 		ds = ds.Append(g)
 	}
+	for g in diag.Alternatives(d.K.Files, d.K.U, d.K.Ps) {
+		ds = ds.Append(g)
+	}
 	for g in diag.UnusedWithDiags(d.K.Files, d.S, d.K.U, d.K.Ps, miss, providing.Quiet(d.S, d.K, held), d.T.UsedImports, ds) {
 		ds = ds.Append(g)
 	}
