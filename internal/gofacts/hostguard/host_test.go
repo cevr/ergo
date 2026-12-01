@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/gofacts"
+	"github.com/cevr/ergo/internal/gofacts"
 )
 
 // TestHostRowsHold is the guard of gofacts.Hosts (HOST-ROW): every row has

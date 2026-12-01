@@ -18,8 +18,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/scripts/gate/bodyedit"
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/bodyedit"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // Test-impact selection (gate-speed GS4). The fast tier runs, of the
@@ -46,7 +46,7 @@ import (
 // on a lower edit scripts/examples, sketchfront and tsproj took 42 CPU-s;
 // on a std edit bindc, scripts/examples, sketchfront, std, syntax and
 // gobind took 89).
-var selectPackages = []string{"internal/sketch/check", "internal/sketch/lower", "cmd/ergo", "scripts/examples", "internal/sketchfront", "internal/tsproj", "internal/bindc", "internal/sketch/stdlib", "internal/sketch/syntax", "internal/gobind"}
+var selectPackages = []string{"internal/stage0/check", "internal/stage0/lower", "cmd/ergo", "scripts/examples", "internal/stage0front", "internal/tsproj", "internal/bindc", "internal/stage0/stdlib", "internal/stage0/syntax", "internal/gobind"}
 
 // coverageVersion is the record format; a record of another version is
 // no record. Version 2 observes the embedded std files (observedEmbeds).
@@ -102,7 +102,7 @@ type recordedRead struct {
 // difference in them selects no test. GOFLAGS is compared without its -p.
 var performanceVariables = []string{"GOCACHE", "GOMAXPROCS", "GOGC", "GOMEMLIMIT", "TMPDIR", "GOTMPDIR", "GOCOVERDIR", testenvToolDigest, embedObserveVariable}
 
-// embedObserveVariable is internal/sketch/std's ObserveVariable: the record
+// embedObserveVariable is std's ObserveVariable: the record
 // sets it to the checkout root, and a package that observes its embedded
 // files then opens each one it reads at its checkout path, which the test
 // log names (gate-speed GS9). Only the record sets it; it changes no verdict.
@@ -125,7 +125,7 @@ var recordedCLIs = map[string]string{"cmd/ergo": "ERGO_TEST_CLI"}
 // embeds, even one in a folder below an observing package (std's gostd/src),
 // is not observed, and an embedded file added or removed still runs every
 // test.
-var observedEmbeds = []string{"internal/sketch/std"}
+var observedEmbeds = []string{"std"}
 
 // embeddingPackage is the package directory that compiles in rel: the
 // nearest directory above it that is a package of the closure (an embedded

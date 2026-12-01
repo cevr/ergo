@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerExprLawsRun runs the laws of compiler/check/expr (capstone

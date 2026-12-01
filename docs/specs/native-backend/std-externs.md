@@ -86,14 +86,14 @@ Sixteen mutants of `ergo_std.c` are all killed. Among them:
 
 The two routes must sometimes differ, and no build flag chooses between them: the route itself chooses. The Go route links the `extern go` declaration. The native route links the row's target and never reads the Go binding.
 
-The rows are data in a file named `native.externs` at a module's root. Any module that declares Go-bound externs can ship this file at its own root and give native bodies the same way; a board or atlas module that binds Go is an example. std's file is `internal/sketch/std/native.externs`, and it grants std nothing another module cannot have. The file is in the shape `compiler/nativert.ParseRows` reads, tab-separated:
+The rows are data in a file named `native.externs` at a module's root. Any module that declares Go-bound externs can ship this file at its own root and give native bodies the same way; a board or atlas module that binds Go is an example. std's file is `std/native.externs`, and it grants std nothing another module cannot have. The file is in the shape `compiler/nativert.ParseRows` reads, tab-separated:
 
 - **An Ergo row** has three fields: the extern (the IR `pcall`'s Go package path, `.`, the name), the package, and the function that has the extern's parameters and results.
 - **A C row** has five: `PATH.NAME`, `c`, an `ergo_` symbol that `ergo_std.c` defines, and the parameters and the results. The types are comma-separated in the IR's spelling (`string`, `int`, `uint64`, `float64`, `int32`, `[]uint8`).
 
 The laws are a second data file, `native.laws`, beside it. Each row gives the extern and the `PACKAGE.Law` that holds its implementation equal to the binding. A third field names the runtime primitive when no Ergo function implements the extern. A body that serves both routes has no row.
 
-`TestNativeExternRowsResolve` (`internal/sketch/std`) checks both files:
+`TestNativeExternRowsResolve` (`std`) checks both files:
 
 - every row names a declared extern;
 - every Ergo row names an existing function;
@@ -121,7 +121,7 @@ Go is the floor, not the ceiling (owner, 2026-11-29: "match go as the floor and 
 - **Exp, Log, Log2, Log10, Pow, Hypot: differ from Go on purpose.** Go's result here depends on the machine. Its amd64 route runs assembly for Exp, Log and Hypot, and so for Pow, Log2 and Log10, which call them. Its amd64 Exp switches algorithm on `cpu.X86.HasFMA` at run time. Its arm64 compiler fuses multiply-adds. Go's amd64 values are also more than an ulp wrong in places (measured below). So the bodies are better algorithms, the same bits on every target:
   - Exp, Log, Log2 and Pow are ARM's optimized-routines `exp.c`, `log.c`, `log2.c` and `pow.c` (musl's are the same code), written in Ergo. Log takes `pow.c`'s short table of 1/c, so that r = z·invc − 1 is exact from a split z. Log10 is Log2's form with k·log10(2) and 1/ln10. Pow keeps Go's special cases (the prologue of `pow.go`) in front of ARM's `log_inline` and `exp_inline`.
   - Hypot is Borges's algorithm with a fused sum of squares: sqrt(fma(2y, x, (x−y)²)) when 2y ≥ x, else sqrt(fma(x, x, y²)), on sides scaled by 2^∓600 outside [2^-480, 2^511] (glibc's `e_hypot.c`, its FMA kernel; Borges, "An Improved Algorithm for hypot(a,b)", arXiv:1904.09481, 2019).
-  - **Generated, not typed.** The tables (2^(i/128) and its tail; 1/c, −log(c), −log2(c), −log10(c) with low parts), the split constants and the Chebyshev-fitted polynomials come from `internal/sketch/std/elementary_tables_test.go`. It computes them with `math/big` at 256 bits and writes `math/elementary_tables.ergo`. `TestElementaryTablesAreCurrent` holds the file equal to its output; `-update-elementary-tables` rewrites it. The same tool writes the reference rows, `math/elementary_cases.ergo`.
+  - **Generated, not typed.** The tables (2^(i/128) and its tail; 1/c, −log(c), −log2(c), −log10(c) with low parts), the split constants and the Chebyshev-fitted polynomials come from `std/elementary_tables_test.go`. It computes them with `math/big` at 256 bits and writes `math/elementary_tables.ergo`. `TestElementaryTablesAreCurrent` holds the file equal to its output; `-update-elementary-tables` rewrites it. The same tool writes the reference rows, `math/elementary_cases.ergo`.
   - **Same bits on every target.** Every operation is one IEEE double operation, rounded to nearest, with no extended precision. std never relies on contraction: the lowering rounds each product on every target. A fused operation is written as `math.FMA`, the IEEE operation on every target; only Hypot uses one. Built for linux/arm64 and run under qemu, the six bodies give the same bits as on amd64 on all 1,200,000 values of the 200,000-input run. Go's own route differs between the two on Exp 282, Log 115, Log2 811, Log10 116, Pow 131 and Hypot 25 of them. The native route's own amd64-equals-arm64 law waits until the native route links Ergo rows (the extern seam, `nativeagree -rows`).
 
 **The laws.**

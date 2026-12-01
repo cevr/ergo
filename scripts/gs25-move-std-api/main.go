@@ -2,26 +2,26 @@
 // package that embeds its Ergo sources (gate-speed GS25).
 //
 // Go recompiles every package that imports a package whose embedded files
-// changed. internal/sketch/std embedded the std sources and held their API,
+// changed. std embedded the std sources and held their API,
 // so a std edit recompiled every importer: check, lower, eval, sketchfront,
 // tsproj, rpcgen and bindc, and each of their test variants (37 CPU-s for
 // the lower test binary alone after a std comment edit). Afterwards
-// internal/sketch/std holds only the embed (embed.go, std.Sources), and
-// its API is internal/sketch/stdlib. A std edit then recompiles std and
+// std holds only the embed (embed.go, std.Sources), and
+// its API is internal/stage0/stdlib. A std edit then recompiles std and
 // stdlib, whose compiled form does not change, and stops there.
 //
 // The move is a program so that it can be applied again: after a merge
 // brings in a lane that still edits the old layout, run it from the module
 // root and it moves what remains.
 //
-//   - every Go file of internal/sketch/std other than embed.go, and its
-//     testdata, moves to internal/sketch/stdlib (a file present in both is
+//   - every Go file of std other than embed.go, and its
+//     testdata, moves to internal/stage0/stdlib (a file present in both is
 //     an error to merge by hand);
 //   - each //go:embed line in stdlib, with the embed.FS variable under it,
 //     moves to std's embed.go, and stdlib reads std.Sources instead;
 //   - stdlib's package clauses become stdlib and stdlib_test;
-//   - every other file that imports internal/sketch/std imports
-//     internal/sketch/stdlib, and its std.X are stdlib.X. Only stdlib may
+//   - every other file that imports std imports
+//     internal/stage0/stdlib, and its std.X are stdlib.X. Only stdlib may
 //     read std.Sources.
 //
 // Usage: go run ./scripts/gs25-move-std-api [-check]. With -check it
@@ -47,9 +47,9 @@ import (
 )
 
 const (
-	module    = "ergo.local/prototype"
-	leafRel   = "internal/sketch/std"
-	apiRel    = "internal/sketch/stdlib"
+	module    = "github.com/cevr/ergo"
+	leafRel   = "std"
+	apiRel    = "internal/stage0/stdlib"
 	leafPath  = module + "/" + leafRel
 	apiPath   = module + "/" + apiRel
 	embedFile = "embed.go"
@@ -231,7 +231,7 @@ func leafSource(patterns []string) []byte {
 	var b strings.Builder
 	b.WriteString(`// Package std holds the Ergo source of the language's prelude and
 // standard library, embedded, and nothing else: its API is
-// internal/sketch/stdlib. Go recompiles every importer of a package whose
+// internal/stage0/stdlib. Go recompiles every importer of a package whose
 // embedded files changed, so the importer is only stdlib, whose compiled
 // form a std edit does not change; check, lower and the rest import stdlib
 // and are not recompiled (gate-speed GS25). scripts/gs25-move-std-api keeps

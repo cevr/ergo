@@ -43,7 +43,7 @@ func TestWallClockRule(t *testing.T) {
 			t.Errorf("%s: %s: %d comparisons flagged (%v), want %d", c.name, c.body, len(got), got, c.bad)
 		}
 	}
-	// In internal/sketch every nonzero constant is refused, whatever the
+	// In internal/stage0 every nonzero constant is refused, whatever the
 	// operator and the size; zero and the opt-out of benchmarks stay.
 	for _, c := range []struct {
 		body string
@@ -58,7 +58,7 @@ func TestWallClockRule(t *testing.T) {
 		{`if steps > 2*time.Second { t.Fatal() }`, 0, "no measurement in a sketch test"},
 	} {
 		src := "package p\n\nconst top = 20 * time.Second\n\nfunc TestX(t *testing.T) {\n\t" + c.body + "\n}\n"
-		if got := wallClockComparisons(t, "internal/sketch/check/p_test.go", []byte(src)); len(got) != c.bad {
+		if got := wallClockComparisons(t, "internal/stage0/check/p_test.go", []byte(src)); len(got) != c.bad {
 			t.Errorf("%s: %s: %d comparisons flagged (%v), want %d", c.name, c.body, len(got), got, c.bad)
 		}
 	}

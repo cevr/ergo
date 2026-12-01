@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestHTTPStreamFlushesEachPart holds a streamed response between two

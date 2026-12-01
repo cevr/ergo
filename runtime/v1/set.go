@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Set is tasks.Set[E], an owner of any number of tasks (docs/spec/

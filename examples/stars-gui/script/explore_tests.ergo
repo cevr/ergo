@@ -1,6 +1,6 @@
 import actor
-import ergo.local/prototype/examples/starsgui/catalog
-import ergo.local/prototype/examples/starsgui/screen
+import github.com/cevr/ergo/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/screen
 import gen
 import machines
 import temporal

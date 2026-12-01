@@ -6,7 +6,7 @@ import (
 	"os"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 var errPTYUnsupported = ExecUnsupported{Reason: "PTY, FD reattachment, and detached wait are not supported on this OS"}

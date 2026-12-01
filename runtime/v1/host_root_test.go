@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestFSRootKeepsOpenedDirectory is the smallest repro of the root-name

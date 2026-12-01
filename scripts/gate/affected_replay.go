@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // replayAffected replays the round tier over the first-parent tips of a

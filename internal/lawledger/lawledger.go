@@ -3,13 +3,13 @@
 //
 // Each line of the runner file names a std law by its key and the Go test
 // that runs it, or NoRunner. The law's statement is its source text in
-// internal/sketch/std (Statement). A runner calls Run with the laws it
+// std (Statement). A runner calls Run with the laws it
 // restates, each with the statement it restates and the check that runs
 // it. Run holds that the runner restates exactly the laws whose line names
 // it, each with the source's statement, so a runner named for a law it
 // does not run, or a law changed in source but not in its runner, fails
 // the runner. It then runs each law as a subtest named after the law.
-// TestStdLawLedger (internal/sketch/stdlib) holds that every std law has
+// TestStdLawLedger (internal/stage0/stdlib) holds that every std law has
 // one line and that every runner a line names calls Run.
 package lawledger
 
@@ -24,7 +24,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/stdlib"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
 // File is the runner file, from the module root: one line per std law,
@@ -164,7 +164,7 @@ func Statement(src, law string) (string, bool) {
 }
 
 // StdStatement is the statement of the std law key as its source in
-// internal/sketch/std states it, and whether the source has its text.
+// std states it, and whether the source has its text.
 func StdStatement(key string) (string, bool) {
 	pkg, law, _ := strings.Cut(key, " ")
 	var files map[string]string
@@ -204,7 +204,7 @@ func Normalize(statement string) string {
 func Same(a, b string) bool { return slices.Equal(tokens(a), tokens(b)) }
 
 // operators are the scanner's operators of more than one character
-// (internal/sketch/syntax/token.go), the longest first.
+// (internal/stage0/syntax/token.go), the longest first.
 var operators = []string{
 	"&^=", "<<=", ">>=", "...",
 	"!=", "%=", "&&", "&=", "&^", "*=", "++", "+=", "--", "-=", "..", "/=", ":=",

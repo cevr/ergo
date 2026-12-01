@@ -6,7 +6,7 @@
 // caret at a row and column of the window.
 
 import core
-import ergo.local/prototype/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/edit
 import io
 import machines
 import strconv

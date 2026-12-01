@@ -28,7 +28,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // The kinds of a node.

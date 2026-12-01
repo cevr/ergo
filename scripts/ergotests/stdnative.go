@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/testplan"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/testplan"
 )
 
 // nativeLine is a test binary's verdict line for a law: `ok law L …`,

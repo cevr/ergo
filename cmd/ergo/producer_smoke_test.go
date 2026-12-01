@@ -17,9 +17,9 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestProducerSmoke: the producer identity follows the executing artifact
@@ -116,7 +116,7 @@ func TestProducerSmoke(t *testing.T) {
 		directory := t.TempDir()
 		fixture := producerHostFixture(t, directory, filepath.Dir(ownerPath))
 		const host = `package main
-import("encoding/json";"os";"ergo.local/prototype/internal/producer")
+import("encoding/json";"os";"github.com/cevr/ergo/internal/producer")
 const marker="baseline"
 func main(){json.NewEncoder(os.Stdout).Encode(map[string]any{"marker":marker,"producer":producer.Current()})}
 `
@@ -158,7 +158,7 @@ func main(){json.NewEncoder(os.Stdout).Encode(map[string]any{"marker":marker,"pr
 		directory := t.TempDir()
 		fixture := producerHostFixture(t, directory, filepath.Dir(ownerPath))
 		const host = `package main
-import("bufio";"encoding/json";"os";"ergo.local/prototype/internal/producer")
+import("bufio";"encoding/json";"os";"github.com/cevr/ergo/internal/producer")
 const marker="baseline"
 func main(){bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout).Encode(map[string]any{"marker":marker,"producer":producer.Current()})}
 `
@@ -263,7 +263,7 @@ func main(){bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout
 			}
 			return callers
 		}
-		const cacheKey = "ergo.local/prototype/internal/sketch/build.CompilerIdentity"
+		const cacheKey = "github.com/cevr/ergo/internal/stage0/build.CompilerIdentity"
 		for _, phase := range []struct {
 			name string
 			args []string
@@ -310,7 +310,7 @@ func producerHostFixture(t *testing.T, directory, owner string) string {
 			smokeWrite(t, fixture, filepath.Join("internal", "producer", filepath.Base(source)), producerSmokeRead(t, source))
 		}
 	}
-	smokeWrite(t, fixture, "go.mod", "module ergo.local/prototype\n\ngo 1.27\n")
+	smokeWrite(t, fixture, "go.mod", "module github.com/cevr/ergo\n\ngo 1.27\n")
 	return fixture
 }
 

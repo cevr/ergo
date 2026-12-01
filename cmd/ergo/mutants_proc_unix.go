@@ -10,7 +10,7 @@ import (
 	"strings"
 	"syscall"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 func prepareBoundedChild(cmd *exec.Cmd) {

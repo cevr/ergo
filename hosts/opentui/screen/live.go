@@ -10,7 +10,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // Open is a screen on the process's terminal: it reads standard input and

@@ -102,8 +102,8 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/testinputs/testenv"
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // cacheVersion is part of every key; bump it when a step's meaning changes in

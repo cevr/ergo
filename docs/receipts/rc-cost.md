@@ -49,9 +49,9 @@ reach grows (a fall at equal reach is a bug with a named
 time.
 
 Per package, the rows with any emitted operation are the tool's output;
-the largest: `compiler/sketchtest` 99.5%, `compiler/fix` 98.4%,
+the largest: `compiler/fixtures` 99.5%, `compiler/fix` 98.4%,
 `compiler/front` 92.5% (84 + 77 baseline against 0 + 12),
-`compiler/sketchfront` 86.5%, `compiler/gen` 81.4%.
+`compiler/stage0front` 86.5%, `compiler/gen` 81.4%.
 
 ### What the counts do not cover yet
 

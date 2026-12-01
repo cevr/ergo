@@ -13,11 +13,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // negReachedFloor is the number of the Go checker's literal errorf
-// templates (internal/sketch/check) that a negative case of
+// templates (internal/stage0/check) that a negative case of
 // TestCompilerCheckAgrees reaches. It only rises: a change that leaves a
 // template unasked of the Ergo-written checker fails
 // TestNegativeTemplatesReached.
@@ -33,14 +33,14 @@ type negTemplate struct {
 	hit                int
 }
 
-// negTemplates is every errorf call of internal/sketch/check (tests left
+// negTemplates is every errorf call of internal/stage0/check (tests left
 // out) whose format is a literal with text besides its verbs (a bare
 // "%s" tells no message apart), in file and line order.
 func negTemplates(t *testing.T) []*negTemplate {
 	t.Helper()
 	codes := map[string]string{}
 	fset := token.NewFileSet()
-	dir := filepath.Join(repoRoot(), "internal", "sketch", "check")
+	dir := filepath.Join(repoRoot(), "internal", "stage0", "check")
 	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestNegativeTemplatesReached(t *testing.T) {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".neg.ergo") {
 			return err
 		}
-		a, err := sketchfront.CheckDir(filepath.Dir(p))
+		a, err := stage0front.CheckDir(filepath.Dir(p))
 		if err != nil {
 			return err
 		}

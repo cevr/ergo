@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 // TestLedgerRefusesAmbiguousSuite catches mut-ambiguous-alias-taken: a
@@ -16,7 +16,7 @@ func TestLedgerRefusesAmbiguousSuite(t *testing.T) {
 	writeFile(t, filepath.Join(root, "check/check_test.go"), "package check\n")
 	path := filepath.Join(root, "p/testdata/mutants.json")
 	ledger := `{"mutants":[{"name":"x","file":"p.go","from":"a","to":"b","killers":["SUITE:TestX"]}]}`
-	for _, suite := range []string{"./check", "internal/sketch/check", "runtime", "lint", "examples", "command"} {
+	for _, suite := range []string{"./check", "internal/stage0/check", "runtime", "lint", "examples", "command"} {
 		writeFile(t, path, strings.ReplaceAll(ledger, "SUITE", suite))
 		l, err := readLedger(root, path, nil)
 		if err != nil {
@@ -30,7 +30,7 @@ func TestLedgerRefusesAmbiguousSuite(t *testing.T) {
 	writeFile(t, path, strings.ReplaceAll(ledger, "SUITE", "check"))
 	_, err := readLedger(root, path, nil)
 	if err == nil || !strings.Contains(err.Error(), "./check:TestX") ||
-		!strings.Contains(err.Error(), "internal/sketch/check:TestX") {
+		!strings.Contains(err.Error(), "internal/stage0/check:TestX") {
 		t.Fatalf("want both candidates for check:TestX, got %v", err)
 	}
 }
@@ -44,8 +44,8 @@ func TestCanonicalKillerMigration(t *testing.T) {
    "anchor":{"tests":["lower:TestY","command:run"]}}
 ]}`)
 	want := []byte(`{"commands":{"run":["check:TestX"]},"mutants":[
-  {"name":"x","killers":["internal/sketch/stdlib:TestX (note)"],"from":"lower:TestY",
-   "anchor":{"tests":["internal/sketch/lower:TestY","command:run"]}}
+  {"name":"x","killers":["internal/stage0/stdlib:TestX (note)"],"from":"lower:TestY",
+   "anchor":{"tests":["internal/stage0/lower:TestY","command:run"]}}
 ]}`)
 	names := suitename.At(root)
 	got, n, err := rewriteKillerIDs(names, src)

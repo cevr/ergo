@@ -13,7 +13,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/hosts/opentui/screen"
+	"github.com/cevr/ergo/hosts/opentui/screen"
 )
 
 // ptyPair is a pseudo-terminal pair: the controlling side and the

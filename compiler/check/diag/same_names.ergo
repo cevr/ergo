@@ -6,7 +6,7 @@ type sameFunc { file int, name dense.ID[syntax.Node], key string, plain bool }
 
 // SameNames is S108 for each later function of a name whose group the
 // package cannot keep (the Go checker's collectSelfFuncs,
-// internal/sketch/check/decl.go; types.md, Methods 3): functions share a
+// internal/stage0/check/decl.go; types.md, Methods 3): functions share a
 // name only when each one's first parameter is a distinct named type
 // declared in this package, and one other may be a plain function. main
 // is never a member.

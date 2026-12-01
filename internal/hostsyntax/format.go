@@ -45,8 +45,8 @@ import (
 	"strconv"
 	"strings"
 
-	format "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/syntax"
+	format "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // Identity names this formatter on every surface (MCP formatterVersion,

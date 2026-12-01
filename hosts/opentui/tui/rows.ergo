@@ -7,7 +7,7 @@
 // box, the topmost Zone under the pointer, capture from a Down to an Up.
 
 import actor
-import go ergo.local/prototype/hosts/opentui/screen
+import go github.com/cevr/ergo/hosts/opentui/screen
 import option
 import ui
 

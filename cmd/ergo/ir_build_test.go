@@ -12,10 +12,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // irRun is one run of a built program: its input and what it did.
@@ -129,9 +129,9 @@ func TestBuildGoesThroughIR(t *testing.T) {
 func referenceBuild(t *testing.T, dir, target, out string) {
 	t.Helper()
 	path := filepath.Join(dir, target)
-	var a sketchfront.Analysis
+	var a stage0front.Analysis
 	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		if a, err = sketchfront.CheckDir(path); err != nil {
+		if a, err = stage0front.CheckDir(path); err != nil {
 			t.Fatal(err)
 		}
 	} else {
@@ -139,10 +139,10 @@ func referenceBuild(t *testing.T, dir, target, out string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a = sketchfront.Check(string(text))
+		a = stage0front.Check(string(text))
 	}
 	var stderr bytes.Buffer
-	_, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	_, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode:      build.ModeBuild,
 		Source:    path,
 		Output:    out,

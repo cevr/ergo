@@ -16,7 +16,7 @@ func patternUnit(src string) load.Unit {
 }
 
 // contentText is std content's declarations a mapper and the evaluator
-// read (internal/sketch/std/content), as a test's std holds them.
+// read (std/content), as a test's std holds them.
 let contentText = "type AssetOrigin =\n\t| FileAsset{Path string, Package string}\n\t| InlineDerive{Package string, File string, Target string, Line uint32, Col uint32}\n\ntype CompanionAsset { Path string, Bytes []byte }\n\ntype ContentInput { Target string, Origin AssetOrigin, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n\ntype SourceSpan { Start uint32, End uint32 }\n\ntype SpanMapping { Generated SourceSpan, Companion Option[uint32], Source SourceSpan, Label string }\n\ntype SourceSpanMap { Entries []SpanMapping }\n\ntype DiagSeverity = Error{} | Warning{}\n\ntype MapperDiag { Severity DiagSeverity, Companion Option[uint32], Span SourceSpan, Code string, Message string, Hint string }\n\ntype MappedErgo { Source string, Spans SourceSpanMap, Diags []MapperDiag, Digest []byte }\n\ntype Plan { Mapper func(ContentInput) MappedErgo, MediaKind string, Bytes []byte, Companions []CompanionAsset }\n"
 
 // recText is a std mapper: type T is a record of one field named by the

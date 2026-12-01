@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // Source reads (GATE2 GT8). A test that reads a file of the checkout, as
@@ -23,7 +23,7 @@ import (
 // package observes it (embedObserveVariable: std's .ergo sources and
 // gostd's bindings); a file a program the test starts reads is not.
 
-// embedObserveVariable is internal/sketch/stdlib's ObserveVariable (the
+// embedObserveVariable is internal/stage0/stdlib's ObserveVariable (the
 // gate's coverage record sets it too, gate-speed GS9): set to the root of
 // the coverage pass's copy, a package that embeds its sources (stdlib for
 // std, std/gostd) opens the copy's file of each embedded file it reads, so

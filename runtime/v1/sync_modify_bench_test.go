@@ -5,7 +5,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // BenchmarkModifyOwned: one owned sync.Modify of a small table (a map and

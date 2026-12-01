@@ -1,7 +1,7 @@
 // Package lower is the IR builder of the self-hosted compiler (capstone
 // S4): it reads a checked package (compiler/check: the store, bind's
 // uses and check/expr's types) and writes each function's IR body with
-// compiler/ir's Builder, as the Go IR builder (internal/sketch/lower,
+// compiler/ir's Builder, as the Go IR builder (internal/stage0/lower,
 // ir*.go) writes it. Every function is pure.
 //
 // The builder ports the Go builder slice by slice (selfhost S4c plan). A
@@ -245,7 +245,7 @@ func externDecl(st fnb) bool fails Unported {
 law UnreachedExternsChangeNothing(k uint8) {
 	let n = int(k%4) + 1
 	let body = "func f(a int, b int) int {\n\ta*\(n) + b\n}\n\nfunc g(x bool) bool {\n\t!x\n}\n"
-	let targets = []string{"strconv.Itoa func itoa", "strings.ToUpper func upper", "ergo.local/prototype/runtime/v1.StrconvAtoi func atoi"}
+	let targets = []string{"strconv.Itoa func itoa", "strings.ToUpper func upper", "github.com/cevr/ergo/runtime/v1.StrconvAtoi func atoi"}
 	let sigs = []string{"(v int) string", "(s string) string", "(s string) int"}
 	let mut decls = ""
 	for i in 0..n {

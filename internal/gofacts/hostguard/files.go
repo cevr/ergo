@@ -12,7 +12,7 @@ import (
 	"slices"
 	"syscall"
 
-	"ergo.local/prototype/runtime/v1/hostfs"
+	"github.com/cevr/ergo/runtime/v1/hostfs"
 )
 
 // The guard of the file rows (HOST-ROW-2; gofacts.Hosts): each call runs

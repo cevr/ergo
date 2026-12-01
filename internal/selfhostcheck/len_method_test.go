@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestLenMethod verifies the len-method fixture across Go check, evaluator,
@@ -24,7 +24,7 @@ func TestLenMethod(t *testing.T) {
 	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "len-method")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestLenMethod(t *testing.T) {
 	if !ok || exit != 0 || stderr != "" || !strings.Contains(want, "ok LenMethodNoImport") || !strings.Contains(want, "ok LenMethodGenericLengthed") {
 		t.Fatalf("evaluator failed len-method tests: %+v", oracle.Results)
 	}
-	u, err := sketchfront.LibraryUnit(a, filepath.Join(dir, "no_import.ergo"))
+	u, err := stage0front.LibraryUnit(a, filepath.Join(dir, "no_import.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLenMethod(t *testing.T) {
 	}
 	scratch := t.TempDir()
 	bin := filepath.Join(scratch, "len-method-text")
-	if _, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	if _, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode: build.ModeTest, Source: dir, Output: bin,
 		Cache: build.Cache{Root: filepath.Join(scratch, "cache")}, Toolchain: build.HostToolchain(), Stderr: os.Stderr,
 	}); err != nil {
@@ -188,7 +188,7 @@ func TestLenMethodE(t *testing.T) {
 			_, ext = goKinds(pkg)
 			_, foreign = goTypes(pkg)
 		case "lenmethod":
-			a, err := sketchfront.CheckDir(tc.dir)
+			a, err := stage0front.CheckDir(tc.dir)
 			if err != nil {
 				t.Fatalf("%s: %v", tc.path, err)
 			}

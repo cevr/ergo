@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/budget"
-	runtimeexec "ergo.local/prototype/runtime/v1/exec"
+	"github.com/cevr/ergo/internal/budget"
+	runtimeexec "github.com/cevr/ergo/runtime/v1/exec"
 )
 
 // ChildEnv is the whole environment a child of the runner sees: sorted

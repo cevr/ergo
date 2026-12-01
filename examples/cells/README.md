@@ -8,7 +8,7 @@ cells gen todo -seed 3 -n 10 | cells todo -frames                 # the frames, 
 cells live counter                                                 # on this terminal: Tab, Enter, + and -, Ctrl-C ends
 ```
 
-Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `ergo.local/prototype/examples/cells` and a replace to its folder.
+Tag: `default`. It is an original program, not a port. Other programs use the host as `counter-gui`'s view is used here: a `go.mod` require of `github.com/cevr/ergo/examples/cells` and a replace to its folder.
 
 ## Layout
 

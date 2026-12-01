@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // SchemaDir is the folder of the schema package of the package named

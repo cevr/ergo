@@ -13,7 +13,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"ergo.local/prototype/toolchain/ir"
+	"github.com/cevr/ergo/toolchain/ir"
 )
 
 // TestApplyPatchFindsMovedHunksAndRefusesChangedOnes: a hunk applies

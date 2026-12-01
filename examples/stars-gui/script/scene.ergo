@@ -16,8 +16,8 @@ import actor
 import core
 import io
 import machines
-import ergo.local/prototype/examples/starsgui/catalog
-import ergo.local/prototype/examples/starsgui/screen
+import github.com/cevr/ergo/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/screen
 import option
 import strings
 import sync

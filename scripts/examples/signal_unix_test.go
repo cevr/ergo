@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // SIGINT, SIGTERM or SIGHUP to the runner while a case runs: the runner stops

@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/gofacts"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/gofacts"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
 // TestPureTierActsOnlyValidated is LF2d's admission of a pure row

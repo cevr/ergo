@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The actor-speed benchmarks (MU18): Send, Ask, spawn and stop, and the

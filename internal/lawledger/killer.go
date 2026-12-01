@@ -10,7 +10,7 @@ import (
 )
 
 // stdDir is std's source folder, from the module root.
-const stdDir = "internal/sketch/std"
+const stdDir = "std"
 
 var importLine = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(`(?m)^import\s+(.+?)\s*$`) })
 

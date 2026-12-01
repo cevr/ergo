@@ -1,6 +1,6 @@
 // Command dupbodies counts the top-level Ergo functions whose bodies are
 // textually identical across at least three directories, over the trees the
-// duplicate survey reads (examples, modules, internal/sketch/std, benchmarks,
+// duplicate survey reads (examples, modules, std, benchmarks,
 // models). It prints one line per duplicated body (copies, lines, name, the
 // directories) and a summary line "bodies N lines M", where M is the lines
 // the copies beyond the first repeat.
@@ -22,7 +22,7 @@ import (
 	"strings"
 )
 
-var roots = []string{"examples", "modules", "internal/sketch/std", "benchmarks", "models"}
+var roots = []string{"examples", "modules", "std", "benchmarks", "models"}
 
 const (
 	minLines = 4 // a body shorter than this is not counted

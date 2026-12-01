@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // providesLine is whether l is a diagnostic of the providing check
@@ -86,7 +86,7 @@ func TestCompilerProvidesAgreesWithChecker(t *testing.T) {
 		return len(want)
 	}
 	fixtures := 0
-	for _, glob := range []string{"internal/sketch/check/testdata/fixtures/negative/*.ergo", "internal/sketch/check/testdata/v1/*.neg.ergo"} {
+	for _, glob := range []string{"internal/stage0/check/testdata/fixtures/negative/*.ergo", "internal/stage0/check/testdata/v1/*.neg.ergo"} {
 		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
 		if err != nil {
 			t.Fatal(err)

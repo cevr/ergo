@@ -1,4 +1,4 @@
-module ergo.local/prototype
+module github.com/cevr/ergo
 
 // Go 1.27 can stop a program at its RLIMIT_DATA with SIGSEGV in the
 // collector's span queue instead of an out-of-memory report

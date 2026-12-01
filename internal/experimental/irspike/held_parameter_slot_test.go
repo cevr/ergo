@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRHeldParameterSlotAgrees compares both owner representations with
@@ -120,8 +120,8 @@ import (
 	"strconv"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	ergo "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/runtime/rt"
+	ergo "github.com/cevr/ergo/runtime/v1"
 )
 
 func init() {

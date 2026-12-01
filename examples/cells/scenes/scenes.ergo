@@ -6,14 +6,14 @@
 // (script.Gen).
 
 import actor
-import ergo.local/prototype/examples/cells/grid
-import ergo.local/prototype/examples/cells/host
-import ergo.local/prototype/examples/countergui/counter
-import ergo.local/prototype/examples/countergui/view
-import ergo.local/prototype/examples/countergui/script
-import ergo.local/prototype/examples/todogui/todo
-import todoview ergo.local/prototype/examples/todogui/view
-import todoscript ergo.local/prototype/examples/todogui/script
+import github.com/cevr/ergo/examples/cells/grid
+import github.com/cevr/ergo/examples/cells/host
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/view
+import github.com/cevr/ergo/examples/countergui/script
+import github.com/cevr/ergo/examples/todogui/todo
+import todoview github.com/cevr/ergo/examples/todogui/view
+import todoscript github.com/cevr/ergo/examples/todogui/script
 import time
 import ui
 

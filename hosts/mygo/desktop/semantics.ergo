@@ -5,7 +5,7 @@
 // MyGo's tree has no field for LabelledBy, ActiveDescendant, Modal or
 // Pressed: those stay std ui's and the test host's.
 
-import go ergo.local/prototype/hosts/mygo/screen
+import go github.com/cevr/ergo/hosts/mygo/screen
 import option
 import ui
 import ui/layout

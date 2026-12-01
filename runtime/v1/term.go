@@ -4,7 +4,7 @@ import (
 	"io"
 	"os"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The bodies of std term (docs/spec/stdlib.md, term): the terminal of

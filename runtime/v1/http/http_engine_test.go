@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
-	ergonet "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	ergonet "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // -http.engine=false runs the package's tests (the servers serveOn

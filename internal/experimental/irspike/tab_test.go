@@ -8,8 +8,8 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/lower/tabgen"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/lower/tabgen"
 )
 
 // tabTabled matches the flags of the table of a generated function gJ in

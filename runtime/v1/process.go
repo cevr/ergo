@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 const (

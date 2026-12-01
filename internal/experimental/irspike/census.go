@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // Domain is where a censused body comes from.
@@ -141,11 +141,11 @@ func ExampleTargets(root string) (mains, tests []string, err error) {
 // CorpusDirs are the lowering corpus: the checker's and lowerer's program
 // fixtures and probes, and the benchmarks.
 var CorpusDirs = []string{
-	"internal/sketch/lower/testdata",
-	"internal/sketch/check/testdata/v1",
-	"internal/sketch/check/testdata/fixtures/positive",
-	"internal/sketch/check/testdata/fixtures/spec",
-	"internal/sketch/testdata/probes",
+	"internal/stage0/lower/testdata",
+	"internal/stage0/check/testdata/v1",
+	"internal/stage0/check/testdata/fixtures/positive",
+	"internal/stage0/check/testdata/fixtures/spec",
+	"internal/stage0/testdata/probes",
 	"benchmarks",
 }
 
@@ -232,11 +232,11 @@ func TakeCensus(root string, progress io.Writer) (*Census, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := sketchfront.Check("func main() {}\n")
+	a := stage0front.Check("func main() {}\n")
 	if len(a.Diagnostics) > 0 {
 		return nil, fmt.Errorf("the std census program does not check: %s", a.Diagnostics[0].Message)
 	}
-	u, err := sketchfront.IRSpikeUnit(a, filepath.Join(root, "std-census.ergo"))
+	u, err := stage0front.IRSpikeUnit(a, filepath.Join(root, "std-census.ergo"))
 	if err != nil {
 		return nil, err
 	}

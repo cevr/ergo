@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
 )
 
 // missing is the digest of a path that does not exist (or is a folder

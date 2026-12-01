@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 const libHelp = "usage: ergo lib FILE|DIR -o DIR\n\n" +
@@ -19,7 +19,7 @@ const libHelp = "usage: ergo lib FILE|DIR -o DIR\n\n" +
 	"name), with each exported function of the root package whose signature Go\n" +
 	"can spell as a Go function of the same name taking a context.Context first\n" +
 	"(docs/spec/interop.md, Go calls Ergo). A Go program requires NAME and\n" +
-	"ergo.local/prototype and replaces them with DIR and DIR/ergo. The library\n" +
+	"github.com/cevr/ergo and replaces them with DIR and DIR/ergo. The library\n" +
 	"is lowered through the IR and written as its Go text, which a stock go\n" +
 	"builds.\n\n" +
 	"Exit codes: 0 written; 1 the source does not check or cannot be written;\n" +
@@ -90,7 +90,7 @@ func writeLibrary(source, out, prefix string) error {
 // Go, as in ergo build; text fallback is refused by default unless
 // ERGO_FALLBACK=on allows it. Runtime's files go beside the module, as before.
 func irLibrary(l loaded) ([]lower.File, error) {
-	unit, err := sketchfront.LibraryUnit(l.analysis, l.source.Admitted())
+	unit, err := stage0front.LibraryUnit(l.analysis, l.source.Admitted())
 	if err != nil {
 		return nil, err
 	}

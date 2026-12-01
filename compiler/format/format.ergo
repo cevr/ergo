@@ -1,7 +1,7 @@
 // Package format is Ergo's formatter written in Ergo: one canonical layout
 // with no options, printed from compiler/syntax's parse, read through its
 // rows (the self-hosting capstone, S2c). It translated the Go formatter
-// (internal/sketch/format, deleted at S1c) rule for rule; the seed's
+// (internal/stage0/format, deleted at S1c) rule for rule; the seed's
 // formatter is its oracle since (TestFormatAgreesWithSeed).
 //
 // The layout is gofmt's for every construct Go has: tabs indent, spaces

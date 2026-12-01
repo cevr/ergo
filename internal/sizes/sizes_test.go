@@ -112,10 +112,10 @@ func TestRegistryFactsForbidTheRegistryOnly(t *testing.T) {
 		receipt := func(symbol string) Receipt {
 			return Receipt{Fixture: fixture, Binary: Binary{Size: 1, Stripped: 1, symbols: []string{"main.main", symbol}}}
 		}
-		if problems := one.Check([]Receipt{receipt("ergo.local/prototype/runtime/v1.VariantOf[go.shape.struct {}]")}); len(problems) != 0 {
+		if problems := one.Check([]Receipt{receipt("github.com/cevr/ergo/runtime/v1.VariantOf[go.shape.struct {}]")}); len(problems) != 0 {
 			t.Errorf("%s: a lazy VariantOf breaks %q; only the registry lowering should", fixture, problems)
 		}
-		if problems := one.Check([]Receipt{receipt("ergo.local/prototype/runtime/v1.RegisterMachine[go.shape.struct {},go.shape.struct {}]")}); len(problems) != 1 {
+		if problems := one.Check([]Receipt{receipt("github.com/cevr/ergo/runtime/v1.RegisterMachine[go.shape.struct {},go.shape.struct {}]")}); len(problems) != 1 {
 			t.Errorf("%s: RegisterMachine gives %q; want the registry fact", fixture, problems)
 		}
 	}

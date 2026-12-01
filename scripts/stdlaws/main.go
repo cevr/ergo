@@ -1,6 +1,6 @@
-// Command stdlaws writes the std law ledger, internal/sketch/std/ergo.laws
+// Command stdlaws writes the std law ledger, std/ergo.laws
 // (runtime.md, Tests 10), from a fresh run of std's rewrite laws
-// (sketchfront.FreshStdLedger) and of the fact guards. TestStdLedgerFresh
+// (stage0front.FreshStdLedger) and of the fact guards. TestStdLedgerFresh
 // fails while the file and a fresh run differ. Run it from the repository
 // root.
 package main
@@ -10,13 +10,13 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/gofacts/hostguard"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/gofacts/hostguard"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 func main() {
@@ -54,10 +54,10 @@ func main() {
 		if compiler, cerr := build.CompilerIdentity(); cerr == nil {
 			store = lawcache.Open(root, compiler)
 		}
-		text, err = sketchfront.FreshStdLedger(sketchfront.BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain(), Stderr: os.Stderr, Laws: store}, host)
+		text, err = stage0front.FreshStdLedger(stage0front.BuildRequest{Cache: build.Cache{Root: root}, Toolchain: build.HostToolchain(), Stderr: os.Stderr, Laws: store}, host)
 		build.Cache{Root: root}.LawsWritten(store.Wrote())
 		if err == nil {
-			err = os.WriteFile("internal/sketch/std/ergo.laws", []byte(text), 0o644)
+			err = os.WriteFile("std/ergo.laws", []byte(text), 0o644)
 		}
 	}
 	if err != nil {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // A canvas is a Box that shows a picture: RGBA pixels, two to a cell

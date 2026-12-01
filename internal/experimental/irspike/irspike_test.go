@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // programMemory bounds every program a test runs (the kernel enforces it).

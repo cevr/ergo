@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
-	ergohttp "ergo.local/prototype/runtime/v1/http"
+	"github.com/cevr/ergo/runtime/rt"
+	ergohttp "github.com/cevr/ergo/runtime/v1/http"
 )
 
 // transportHeaders are the fields Go's client and the protocol set on every

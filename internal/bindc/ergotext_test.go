@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/syntax"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // TestErgoTextParses: both golden Ergo texts parse with
-// internal/sketch/syntax and are in canonical internal/hostsyntax form;
+// internal/stage0/syntax and are in canonical internal/hostsyntax form;
 // each carries `// ergo:bind c <path> <header_sha256> <contract_sha256> <platforms>`,
 // `Load`, `Status` + status code constants, `implements Closer` on destroyable
 // handles, `// ergo:cdata` on flat records, one `extern go ... needs go.Foreign`
