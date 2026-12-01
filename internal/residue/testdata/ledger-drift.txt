@@ -14,9 +14,6 @@ row	cmd/ergo	ws-graph-no-module-rows	from	bf57b788e2
 row	compiler/check/bind	former-recorded	from	3fa11d9620
 row	compiler/check/bind	param-where-walked	from	3fa11d9620
 row	compiler/check/bind	params-not-declared	from	3fa11d9620
-row	compiler/check/bind	former-recorded	from	7a2c20fd3a
-row	compiler/check/bind	param-where-walked	from	7a2c20fd3a
-row	compiler/check/bind	params-not-declared	from	7a2c20fd3a
 row	compiler/check/diag	arm-binding-skipped	from	71afcb884b
 row	compiler/check/diag	flow-gap42-return-silent	from	3ae7851eec
 row	compiler/check/diag	flow-return-ends-path	from	3ae7851eec
