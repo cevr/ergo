@@ -290,8 +290,8 @@
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "inlineInto",
-      "from": "} else if g >= 0 && fits(p, promotes, f, plain[g], call) {",
-      "to": "} else if false && fits(p, promotes, f, plain[g], call) {",
+      "from": "} else if g >= 0 && fits(p, promotes, f, (*plain)[g], call) {",
+      "to": "} else if false && fits(p, promotes, f, (*plain)[g], call) {",
       "rule": "When a callee's inlined form does not fit, its written form is inlined, its own calls kept (sc2's task body). Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineFallsBackToTheWrittenBody"],
       "gap": "not-run-crunch"

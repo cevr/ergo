@@ -60,7 +60,7 @@ func Inlined(p nativeobj.Package, promotes bool) nativeobj.Package {
 	for members in comps {
 		let mut dids = []bool{}
 		for i in members {
-			let (g, did) = inlineInto(p, promotes, funcs, index, i, ready, plain, &files)
+			let (g, did) = inlineInto(p, promotes, funcs[i], index, &ready, &plain, &files)
 			funcs[i] = g
 			dids = dids.Append(did)
 		}
@@ -284,7 +284,7 @@ func fits(p nativeobj.Package, promotes bool, f nativeobj.Func, g callee, call n
 	g.ok && call.Args.Len() == g.fn.Params.Len() && call.Dsts.Len() == g.fn.Results.Len() && !loopsOverCounted(p, f, g.fn, call) && (promotes || !pinsArgument(f, g.fn, call) && !mergesResults(g.fn))
 }
 
-// inlineInto is funcs[i] with each call of a ready function replaced by
+// inlineInto is f with each call of a ready function replaced by
 // the function's body. A function is ready once its whole component is
 // done, so none of the caller's own component is: a cycle is never
 // copied into itself. The body is the callee with its own calls inlined
@@ -293,8 +293,7 @@ func fits(p nativeobj.Package, promotes bool, f nativeobj.Func, g callee, call n
 // the budget that leaves a callee's inlined loop out of a caller still
 // lets the call around the loop go (sc2's task body: work's loop stays
 // a call, the closure around it is inlined).
-func inlineInto(p nativeobj.Package, promotes bool, funcs []nativeobj.Func, index Map[string, int], i int, ready []callee, plain []callee, files mut []string) (nativeobj.Func, bool) {
-	let f = funcs[i]
+func inlineInto(p nativeobj.Package, promotes bool, f nativeobj.Func, index Map[string, int], ready mut []callee, plain mut []callee, files mut []string) (nativeobj.Func, bool) {
 	let mut b = body{slots: f.Slots, ops: []nativeobj.Op{}, lines: []int{}, places: []nativeobj.Place{}, label: nextLabel(f)}
 	let mut did = false
 	for k, op in f.Ops {
@@ -317,10 +316,10 @@ func inlineInto(p nativeobj.Package, promotes bool, funcs []nativeobj.Func, inde
 		case _:
 			nativeobj.Call{Dsts: []int{}, Target: "", Args: []int{}}
 		}
-		if g >= 0 && fits(p, promotes, f, ready[g], call) {
-			splice(&b, f, ready[g], call, line, place, files)
-		} else if g >= 0 && fits(p, promotes, f, plain[g], call) {
-			splice(&b, f, plain[g], call, line, place, files)
+		if g >= 0 && fits(p, promotes, f, (*ready)[g], call) {
+			splice(&b, f, (*ready)[g], call, line, place, files)
+		} else if g >= 0 && fits(p, promotes, f, (*plain)[g], call) {
+			splice(&b, f, (*plain)[g], call, line, place, files)
 		} else {
 			emitOp(&b, op, line, place)
 			continue
