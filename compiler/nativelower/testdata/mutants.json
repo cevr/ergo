@@ -633,7 +633,7 @@
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "copyMany",
-      "from": "\temitMoves(a, moves, []uint8{rax})\n",
+      "from": "\temitSwaps(a, moves)\n",
       "to": "\tfor m in moves {\n\t\tobjfmt.MovRR(a, m.Dst, m.Src)\n\t}\n",
       "rule": "A record's, union's or copy's register words move as one parallel move: a word of the result may share a register with a source word read later.",
       "killers": [
@@ -734,6 +734,66 @@
       "rule": "A promoted StorePtr copies the stored value into the slot, and the reference counts see the copy (NB-6C r3).",
       "killers": [
         "compiler/nativelower:PromotionKeepsTheCounts"
+      ]
+    },
+    {
+      "name": "nativelower-swap-reads-overwritten",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/swaps.ergo",
+      "decl": "swapSequence",
+      "from": "let src = if q.Src == m.Dst { m.Src } else { q.Src }",
+      "to": "let src = q.Src",
+      "rule": "After an exchange breaks a cycle of copies, the copy that read the exchanged Dst reads its old value where it went (the Src).",
+      "killers": [
+        "compiler/nativelower:law:SwapsAreParallel"
+      ]
+    },
+    {
+      "name": "nativelower-result-pool-dropped",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "widened",
+      "from": "Pool: req.Pool.Concat(resultPool), ",
+      "to": "Pool: req.Pool, ",
+      "rule": "The second allocation adds the result registers: a result is built and read where it is returned and arrives.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-result-hints-dropped",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "allocRequest",
+      "from": "\t\t\t\t\thints[first[s]+w] = retRegs[rw]\n",
+      "to": "",
+      "rule": "A returned value's words and a call's result words are hinted the result registers they leave or arrive in.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-scratch-unreserved",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "opScratch",
+      "from": "\tcase _:\n\t\tallScratch\n",
+      "to": "\tcase _:\n\t\t[]uint8{}\n",
+      "rule": "An op form scratchOf does not read reserves rax, rcx and rdx: no slot occupied there holds one.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-arith-operand-scratch-unreserved",
+      "origin": "nativelower coalescing (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "opScratch",
+      "from": "\t\tif memWord(fr, x.A, 0) || memWord(fr, x.B, 0) {\n\t\t\tout = out.Append(rcx)\n",
+      "to": "\t\tif false {\n\t\t\tout = out.Append(rcx)\n",
+      "rule": "An in-place arithmetic op with an operand in memory loads it through rcx: no slot occupied there holds rcx.",
+      "killers": [
+        "compiler/nativelower:SpilledSlotsAgreeWithEval"
       ]
     },
     {
