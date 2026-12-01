@@ -16,7 +16,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -624,6 +623,16 @@ func memoGlobs[R any](id string, inputs, globs []string, fn func() R) R {
 	if !memoState.on {
 		return fn()
 	}
+	recordNeeds(id, inputs, globs)
+	// One run answers a work once: a work many rules ask for (a file's
+	// tests) is made, or read from the store, once. Its id names one
+	// work, whichever rule asks.
+	once := id + "\x00" + strings.Join(inputs, "\x00") + "\x01" + strings.Join(globs, "\x00")
+	if v, ok := runAnswers.Load(once); ok {
+		if r, ok := v.(R); ok {
+			return r
+		}
+	}
 	roots := stackRoots()
 	keyID := id
 	if globs != nil {
@@ -634,6 +643,7 @@ func memoGlobs[R any](id string, inputs, globs []string, fn func() R) R {
 	if data, ok := memoGet(shard, key); ok {
 		var r R
 		if json.Unmarshal(data, &r) == nil {
+			runAnswers.Store(once, r)
 			return r
 		}
 	}
@@ -646,8 +656,12 @@ func memoGlobs[R any](id string, inputs, globs []string, fn func() R) R {
 	if data, err := json.Marshal(r); err == nil {
 		memoPut(shard, key, id, data)
 	}
+	runAnswers.Store(once, r)
 	return r
 }
+
+// runAnswers is this run's answers of works, by id and inputs (memoGlobs).
+var runAnswers sync.Map
 
 // The law's record: while it runs, each read of a file through readFile
 // that is not among the inputs of the work reading it, nor named by its
@@ -656,7 +670,7 @@ func memoGlobs[R any](id string, inputs, globs []string, fn func() R) R {
 var recording struct {
 	mu     sync.Mutex
 	on     bool
-	frames map[uint64]*recordFrame // the work reading now, by goroutine (a rule runs on one)
+	frames map[uint64]*recordFrame // the work reading now, by reader
 	faults []string
 }
 
@@ -666,18 +680,6 @@ type recordFrame struct {
 	inputs map[string]bool
 	globs  []string
 	where  string
-}
-
-// goroutine is the calling goroutine's number, as its stack's first line
-// says: the law runs the rules at once, each on its own goroutine, so a
-// read is the work's that its goroutine runs. Only the law asks.
-func goroutine() uint64 {
-	var buf [64]byte
-	line := string(buf[:runtime.Stack(buf[:], false)])
-	line, _ = strings.CutPrefix(line, "goroutine ")
-	id, _, _ := strings.Cut(line, " ")
-	n, _ := strconv.ParseUint(id, 10, 64)
-	return n
 }
 
 func recordInputs(inputs, globs []string, fn func()) { recordWork("", inputs, globs, fn) }
@@ -694,7 +696,7 @@ func recordWork(where string, inputs, globs []string, fn func()) {
 		set[p] = true
 	}
 	recording.mu.Lock()
-	g := goroutine()
+	g := reader()
 	outer := recording.frames[g]
 	frame := &recordFrame{inputs: set, globs: globs, where: where}
 	if outer != nil && where == "" {
@@ -717,6 +719,31 @@ func recordWork(where string, inputs, globs []string, fn func()) {
 	fn()
 }
 
+// recordNeeds, under the law, holds a work's inputs (and the files its
+// globs name) to the inputs of the work around it: a rule answered from
+// the store never runs the work, so its key must hold what the work reads.
+func recordNeeds(id string, inputs, globs []string) {
+	if !recording.on {
+		return
+	}
+	needs := inputs
+	if globs != nil {
+		needs = append(slices.Clone(inputs), inputsOf(globs)...)
+	}
+	g := reader()
+	recording.mu.Lock()
+	defer recording.mu.Unlock()
+	f := recording.frames[g]
+	if f == nil {
+		return
+	}
+	for _, rel := range needs {
+		if !f.inputs[rel] && !slices.ContainsFunc(f.globs, func(g string) bool { return globMatch(g, rel) }) {
+			recording.faults = append(recording.faults, f.where+" keeps work "+strings.ReplaceAll(id, "\x00", " ")+" on "+rel+", which its inputs do not name")
+		}
+	}
+}
+
 func noteRead(abs string) {
 	if !recording.on {
 		return
@@ -726,7 +753,7 @@ func noteRead(abs string) {
 		return
 	}
 	rel = filepath.ToSlash(rel)
-	g := goroutine()
+	g := reader()
 	recording.mu.Lock()
 	defer recording.mu.Unlock()
 	f := recording.frames[g]

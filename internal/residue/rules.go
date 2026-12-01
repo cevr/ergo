@@ -12,7 +12,7 @@ var Rules = []Rule{
 	{Name: "AtlasPrintersMaskLogins", Check: AtlasPrintersMaskLogins, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
 	{Name: "CheckerNamesNoStdPackage", Check: CheckerNamesNoStdPackage, Inputs: []string{"internal/sketch/check/*.go", "!*_test.go", td("std-names-allow.txt")}},
 	{Name: "CompilerHasNoPointerKeyedMaps", Check: CompilerHasNoPointerKeyedMaps, Inputs: []string{"compiler/"}},
-	{Name: "CompilerReadsNoStdMembership", Check: CompilerReadsNoStdMembership, Inputs: stdInputs(), Named: stdOutside},
+	{Name: "CompilerReadsNoStdMembership", Check: CompilerReadsNoStdMembership, Inputs: stdInputs(), Named: stdOutside, NamedReads: []string{"*.go"}},
 	{Name: "DocsAreListed", Check: DocsAreListed, Inputs: []string{"*.md", td("docs.txt")}},
 	{Name: "DocsShowNoWireConstruct", Check: DocsShowNoWireConstruct, Inputs: []string{"*.md"}},
 	{Name: "DodFloorStatic", Check: DodFloorStatic, Inputs: []string{"compiler/"}},

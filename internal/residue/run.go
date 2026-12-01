@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -34,12 +35,16 @@ type TB interface {
 // globMatch) that name every file it reads. A rule whose inputs are nil
 // reads nothing a glob can name (git's own state) and runs every time.
 // Named, when set, adds the files the inputs name inside them (the
-// files a ledger's rows name), as paths from the root.
+// files a ledger's rows name), as paths from the root; NamedReads is the
+// globs of the files Named reads to choose them. Named runs on every run
+// that lists the tree, so those files are not the key, but the work kept
+// on them is the rule's (the law allows it).
 type Rule struct {
-	Name   string
-	Check  func(TB)
-	Inputs []string
-	Named  func(root string) []string
+	Name       string
+	Check      func(TB)
+	Inputs     []string
+	Named      func(root string) []string
+	NamedReads []string
 }
 
 // Dir is this package's folder in the repository: the rules read their
@@ -86,6 +91,9 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 	if err := os.Chdir(filepath.Join(root, Dir)); err != nil {
 		return Result{}, err
 	}
+	// A run makes much short-lived garbage: collect less often.
+	defer debug.SetGCPercent(debug.SetGCPercent(400))
+	runAnswers.Clear()
 	if err := memoStart(root, opt.Store); err != nil {
 		return Result{}, err
 	}
@@ -155,13 +163,18 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 		ran[i] = true
 		run := func() {
 			defer wg.Done()
+			if opt.Law {
+				// The record knows a rule's reads by its thread (reader).
+				runtime.LockOSThread()
+				defer runtime.UnlockOSThread()
+			}
 			start := time.Now()
 			defer func() { took[i] = time.Since(start) }()
 			if r.Inputs == nil {
 				r.Check(t)
 				return
 			}
-			recordWork(r.Name, inputs, r.Inputs, func() { r.Check(t) })
+			recordWork(r.Name, inputs, append(slices.Clone(r.Inputs), r.NamedReads...), func() { r.Check(t) })
 		}
 		wg.Add(1)
 		go run()
