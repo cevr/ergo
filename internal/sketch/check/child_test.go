@@ -42,7 +42,7 @@ func routerStep(s Phase, e Nav) Decision[Phase, string] { Ignore }
 
 type Router machine[Phase, Nav] { initial: Open, step: routerStep, work: routerWork }
 ` + helpers + `
-func main() needs Scheduler {
+func serve() needs Scheduler {
 	let r = actor.StartMachine(Router, 1, func(o string) {})
 	r.Stop()
 ` + inMain + `
@@ -70,9 +70,9 @@ func TestChildTakesAnEntrySend(t *testing.T) {
 		{name: "a local bound to send", body: "\t\t\tlet k = send\n\t\t\tlet _ = " + strings.Replace(childCall, "@", "k", 1)},
 		{name: "a helper that takes an entry send", helpers: "\nfunc open(send entry func(e Nav)) needs Scheduler { let _ = " + strings.Replace(childCall, "@", "send", 1) + " }\n", body: "\t\t\topen(send)"},
 		{name: "a helper's plain send", helpers: "\nfunc open(send func(e Nav)) needs Scheduler { let _ = " + strings.Replace(childCall, "@", "@send", 1) + " }\n", body: "\t\t\topen(send)", want: refusal},
-		{name: "a function literal in main", inMain: "\tlet _ = " + strings.Replace(childCall, "@", "@func(e Nav) {}", 1), want: refusal},
+		{name: "a function literal in serve", inMain: "\tlet _ = " + strings.Replace(childCall, "@", "@func(e Nav) {}", 1), want: refusal},
 		// mu-host: ChildIn is a child start too.
-		{name: "ChildIn in main", inMain: "\tlet _ = actor.ChildIn(@func(e Nav) {}, actor.NewHost[actor.Actor[Screen, Edit, Decision[Screen, int]]](), Editor, 1, toNav)", want: refusal},
+		{name: "ChildIn in serve", inMain: "\tlet _ = actor.ChildIn(@func(e Nav) {}, actor.NewHost[actor.Actor[Screen, Edit, Decision[Screen, int]]](), Editor, 1, toNav)", want: refusal},
 		// A function that takes an entry send does not cross into a
 		// plain function type, whose caller could pass any send.
 		{name: "an entry taker as a plain function", helpers: "\nfunc open(send entry func(e Nav)) {}\n", inMain: "\tlet f func(s func(e Nav)) = @open\n\tf(func(e Nav) {})", want: "cannot"},

@@ -741,7 +741,7 @@ func (c *checker) checkEntry() {
 	}
 	if f.Sig != nil && f.Sig.Uses != nil {
 		for _, cap := range f.Sig.Uses.Elems() {
-			if HostProvides(cap) {
+			if isInvalid(cap) || HostProvides(cap) {
 				continue
 			}
 			c.errorf(d.Name, CodeOutside, "main needs %s, and the host provides only Console and Ambient; bind it with a with block inside main", cap)
