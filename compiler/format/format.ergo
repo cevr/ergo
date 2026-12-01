@@ -65,6 +65,8 @@ func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails Synt
 		ForceStack:   []uint32{},
 		Walks:        0,
 		ListIndented: false,
+		D:            newDoc(""),
+		Blank:        -1,
 	}
 	p.load()
 	p.printFile()

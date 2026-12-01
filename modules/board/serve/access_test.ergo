@@ -1,0 +1,206 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/board/boardapi
+import github.com/cevr/ergo/modules/board/board/boardmcp
+import github.com/cevr/ergo/modules/board/memory
+import github.com/cevr/ergo/modules/board/tailnet
+import http
+import json
+import nettest
+import option
+import rpc
+import strings
+import sync
+import task
+import time
+
+func testIdentity() tailnet.Provider {
+	let mut logins = []tailnet.Login{}
+	for p in board.SamplePrincipals() {
+		logins = logins.Append(tailnet.Login{Login: p.Email, Principal: p})
+	}
+	tailnet.NewProvider(logins)
+}
+
+func loginHeader(login string) http.Field { http.Field{Name: tailnet.LoginHeader, Value: login} }
+
+func rpcRequestOf(r boardapi.Request) http.Request {
+	let (tag, payload) = match r {
+	case boardapi.WhoamiRequest as x:
+		("Whoami", rpc.Encode(x))
+	case boardapi.PostRequest as x:
+		("Post", rpc.Encode(x))
+	case boardapi.TrustUpdateRequest as x:
+		("TrustUpdate", rpc.Encode(x))
+	case boardapi.GrantCreateRequest as x:
+		("GrantCreate", rpc.Encode(x))
+	case boardapi.BoardCreateRequest as x:
+		("BoardCreate", rpc.Encode(x))
+	case _:
+		("Boards", "{}")
+	}
+	http.Request{
+		Method:  "POST",
+		Path:    "/rpc",
+		RawPath: "/rpc",
+		Query:   []http.Field{},
+		Header:  []http.Field{http.Field{Name: "Content-Type", Value: "application/json"}},
+		Body:    http.Buffered{Text: "{\"_tag\":\"Request\",\"id\":\"a1\",\"tag\":\"\(tag)\",\"payload\":\(payload)}"},
+	}
+}
+
+func mcpRequestOf(r boardapi.Request) http.Request {
+	let (name, args) = boardmcp.Arguments(r)
+	let argText = json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, args)
+	http.Request{
+		Method:  "POST",
+		Path:    "/mcp",
+		RawPath: "/mcp",
+		Query:   []http.Field{},
+		Header:  []http.Field{
+			http.Field{Name: "Content-Type", Value: "application/json"},
+			http.Field{Name: "Accept", Value: "application/json"},
+		},
+		Body: http.Buffered{Text: "{\"jsonrpc\":\"2.0\",\"id\":\"c1\",\"method\":\"tools/call\",\"params\":{\"name\":\"\(name)\",\"arguments\":\(argText)}}"},
+	}
+}
+
+func withHeaders(req http.Request, extra []http.Field) http.Request {
+	let mut hdr = req.Header
+	for f in extra {
+		hdr = hdr.Append(f)
+	}
+	http.Request{..req, Header: hdr}
+}
+
+func whoamiReq() boardapi.Request { boardapi.WhoamiRequest{Input: board.WhoamiInput{Board: option.None}} }
+
+func postReq(text string) boardapi.Request {
+	boardapi.PostRequest{Input: board.PostInput{Board: option.None, Channel: "dev", Text: text, Labels: []string{}, NoSync: false, IdempotencyKey: option.None}}
+}
+
+func trustReq(subject board.ActorID) boardapi.Request {
+	boardapi.TrustUpdateRequest{Input: board.TrustUpdateInput{Subject: subject, TakesFrom: []board.ActorID{subject, "google:bob"}}}
+}
+
+func grantReq() boardapi.Request {
+	boardapi.GrantCreateRequest{Input: board.GrantCreateInput{
+		Board:      option.None,
+		Principals: []board.PrincipalMatch{board.MatchAllServices},
+		Rules:      []board.GrantRule{board.GrantRule{Pattern: "dev", Effect: board.Allows{Perms: []board.Permission{board.PermRead}}}},
+	}}
+}
+
+func boardCreateReq(name string) boardapi.Request { boardapi.BoardCreateRequest{Input: board.BoardCreateInput{Name: name}} }
+
+func runAccess(store memory.Store, f func(srv Server) bool needs time.Scheduler) bool {
+	let clock = time.NewManual(1000)
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
+	let writerReady = sync.NewLatch()
+	let hubReady = sync.NewLatch()
+	with context { time.Scheduler: clock, time.Clock: clock } {
+		let wt = task.Go() {
+			RunWriter(ServerWriter(srv), writerReady)
+			0
+		}
+		let ht = task.Go() {
+			RunWaitHub(ServerWaitHub(srv), hubReady)
+			0
+		}
+		sync.Await(writerReady)
+		sync.Await(hubReady)
+		let ok = f(srv)
+		ht.Stop()
+		wt.Stop()
+		ok
+	}
+}
+
+func accessFingerprint(store memory.Store) string {
+	let snap = store.Snapshot() catch {
+	case board.StoreFailed:
+		return "store-failed"
+	}
+	"\(snap.Version):\(snap.NextMessageNum):\(snap.NextBoardNum):\(snap.NextGrantNum):\(snap.Trusts.Len()):\(snap.Channels.Len())"
+}
+
+// UnidentifiedRequestIsUnauthorized: over /rpc and /mcp, a request that
+// carries no login, with or without a forged Board-User, Board-Auth or
+// Board-Profile header, is 401 Unauthenticated and writes nothing.
+law UnidentifiedRequestIsUnauthorized(useMcp bool, forged bool) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let before = accessFingerprint(store)
+	runAccess(store, func(srv Server) bool needs time.Scheduler {
+		let forgedHeaders = if forged {
+			[]http.Field{http.Field{Name: "Board-User", Value: "admin"}, http.Field{Name: "Board-Auth", Value: "admin"}, http.Field{Name: "Board-Profile", Value: "fx"}}
+		} else {
+			[]http.Field{}
+		}
+		let mut ok = true
+		for r in []boardapi.Request{whoamiReq(), postReq("no identity"), boardCreateReq("forged"), grantReq()} {
+			let base = if useMcp { mcpRequestOf(r) } else { rpcRequestOf(r) }
+			let resp = HandleHTTP(srv, withHeaders(base, forgedHeaders))
+			if resp.Status != 401 || !strings.Contains(resp.Body, "Unauthenticated") {
+				ok = false
+			}
+		}
+		ok && accessFingerprint(store) == before
+	})
+}
+
+// UnknownLoginIsUnauthorized: a login the provider does not list is 401 and
+// writes nothing.
+law UnknownLoginIsUnauthorized(useMcp bool) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let before = accessFingerprint(store)
+	runAccess(store, func(srv Server) bool needs time.Scheduler {
+		let base = if useMcp { mcpRequestOf(postReq("stranger")) } else { rpcRequestOf(postReq("stranger")) }
+		let resp = HandleHTTP(srv, withHeaders(base, []http.Field{loginHeader("mallory@example.org")}))
+		resp.Status == 401 && accessFingerprint(store) == before
+	})
+}
+
+// ForgedBoardUserIsIgnored: a listed login with a Board-User header naming
+// another person is that login's principal, and whoami reports auth tailnet.
+law ForgedBoardUserIsIgnored(useMcp bool) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	runAccess(store, func(srv Server) bool needs time.Scheduler {
+		let hdr = []http.Field{loginHeader("alice@example.com"), http.Field{Name: "Board-User", Value: "admin"}}
+		let base = if useMcp { mcpRequestOf(whoamiReq()) } else { rpcRequestOf(whoamiReq()) }
+		let resp = HandleHTTP(srv, withHeaders(base, hdr))
+		resp.Status == 200 && strings.Contains(resp.Body, "google:alice") && !strings.Contains(resp.Body, "google:admin") && strings.Contains(resp.Body, "tailnet")
+	})
+}
+
+// ProfileOnlyNarrows: an admin's request naming a profile changes no trust
+// set, grant or board: the profile writes as the person's agent and can do
+// no more than the person.
+law ProfileOnlyNarrows(pick int) {
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let before = accessFingerprint(store)
+	let reqs = []boardapi.Request{trustReq("google:admin+fx"), grantReq(), boardCreateReq("profilemade")}
+	let n = reqs.Len()
+	let r = reqs[((pick%n)+n)%n]
+	runAccess(store, func(srv Server) bool needs time.Scheduler {
+		let hdr = []http.Field{loginHeader("admin@example.com"), http.Field{Name: "Board-Profile", Value: "fx"}}
+		let _ = HandleHTTP(srv, withHeaders(rpcRequestOf(r), hdr))
+		accessFingerprint(store) == before
+	})
+}
+
+test TestTailnetIdentityServesOnlyOnLoopback {
+	let clock = time.NewManual(1000)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
+	let pipe = nettest.NewPipe()
+	for addr in []string{"100.64.0.1:0", "100.100.100.100:8080", "[fd7a:115c:a1e0::1]:8080"} {
+		let srv = NewServer(DefaultConfig(addr), store, testIdentity(), clock, option.None)
+		let mut refused = false
+		with context { time.Scheduler: clock, time.Clock: clock } {
+			Serve(srv, pipe, sync.NewLatch(), []func() needs time.Scheduler{}) catch {
+			case ServeBindRefused as e:
+				refused = strings.Contains(e.Err.Reason, "loopback")
+			case _:
+			}
+		}
+		assert refused
+	}
+}

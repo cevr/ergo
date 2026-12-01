@@ -13171,9 +13171,9 @@ func rpc__Encode[T any](env *ergo__Env, wT struct {
 		Empty   T
 	}
 }, v T) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__Encode[T](env, wT, json__Codec[T]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__Encode[T](env, wT, json__Codec[T]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1501
@@ -13200,9 +13200,9 @@ func rpc__EncodeMono_i684355128(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__Answer
 	}
 }, v compiler_sobs__Answer) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i684355128WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Answer]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i684355128WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Answer]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1524
@@ -14981,9 +14981,9 @@ func rpc__EncodeMono_i4050906217(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__Usage
 	}
 }, v compiler_sobs__Usage) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i4050906217WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Usage]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i4050906217WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Usage]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1798
@@ -15010,9 +15010,9 @@ func rpc__EncodeMono_i948486326(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__Refused
 	}
 }, v compiler_sobs__Refused) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i948486326WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Refused]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i948486326WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Refused]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1821
@@ -15039,9 +15039,9 @@ func rpc__EncodeMono_i1698400879(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__ProgramFailed
 	}
 }, v compiler_sobs__ProgramFailed) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i1698400879WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__ProgramFailed]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i1698400879WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__ProgramFailed]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1844
@@ -15068,9 +15068,9 @@ func rpc__EncodeMono_i3543473922(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__Hung
 	}
 }, v compiler_sobs__Hung) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i3543473922WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Hung]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i3543473922WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Hung]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1867
@@ -15097,9 +15097,9 @@ func rpc__EncodeMono_i403506515(env *ergo__Env, wT struct {
 		Empty   compiler_sobs__Stopped
 	}
 }, v compiler_sobs__Stopped) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i403506515WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Stopped]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i403506515WitnessField(env, wT.Direct0, json__Codec[compiler_sobs__Stopped]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:1890
@@ -36945,49 +36945,49 @@ type ergoFlat[V, E any] struct {
 }
 
 func rpc__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Answer) json__text, v compiler_sobs__Answer) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i684355128WitnessField(env, wT, json__Codec[compiler_sobs__Answer]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i684355128WitnessField(env, wT, json__Codec[compiler_sobs__Answer]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10238
 
 func rpc__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Usage) json__text, v compiler_sobs__Usage) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i4050906217WitnessField(env, wT, json__Codec[compiler_sobs__Usage]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i4050906217WitnessField(env, wT, json__Codec[compiler_sobs__Usage]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10240
 
 func rpc__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Refused) json__text, v compiler_sobs__Refused) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i948486326WitnessField(env, wT, json__Codec[compiler_sobs__Refused]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i948486326WitnessField(env, wT, json__Codec[compiler_sobs__Refused]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10242
 
 func rpc__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text, v compiler_sobs__ProgramFailed) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i1698400879WitnessField(env, wT, json__Codec[compiler_sobs__ProgramFailed]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i1698400879WitnessField(env, wT, json__Codec[compiler_sobs__ProgramFailed]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10244
 
 func rpc__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Hung) json__text, v compiler_sobs__Hung) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i3543473922WitnessField(env, wT, json__Codec[compiler_sobs__Hung]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i3543473922WitnessField(env, wT, json__Codec[compiler_sobs__Hung]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10246
 
 func rpc__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text, v compiler_sobs__Stopped) string {
-	/*line std/rpc/rpc.ergo:239:1*/ env.task.Check()
-	/*line std/rpc/rpc.ergo:240:1*/ v_1 := json__EncodeMono_i403506515WitnessField(env, wT, json__Codec[compiler_sobs__Stopped]{MaxBytes: 0, MaxDepth: 0}, v)
-	/*line std/rpc/rpc.ergo:240:1*/ return v_1
+	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
+	/*line std/rpc/rpc.ergo:275:1*/ v_1 := json__EncodeMono_i403506515WitnessField(env, wT, json__Codec[compiler_sobs__Stopped]{MaxBytes: 0, MaxDepth: 0}, v)
+	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
 //line obs.go:10248

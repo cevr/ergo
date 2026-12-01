@@ -22,7 +22,7 @@ type WriterOutcome =
 	| WriterClosed{Reason string}
 
 type writerKind =
-	| CommitWork{Board string, Expected board.Cursor, Events []board.Event}
+	| CommitWork{Expected board.Version, Events []board.Event}
 	| ExecuteWork{Cmd board.Command, Now board.Timestamp}
 	| CrashWork{Reason string}
 
@@ -115,15 +115,32 @@ func replyAndClear(active sync.Ref[option.Option[queue.Queue[WriterOutcome]]], q
 	replyWork(q, out)
 }
 
-func verifyWriterInvariant(w Writer, boardName string, expectedHead board.Cursor) fails board.StoreFailed defects {
+func lastStampedHeads(stamped []board.Event) Map[string, board.Cursor] {
+	let mut heads = Map[string, board.Cursor]{}
+	for e in stamped {
+		heads = heads.Put(e.Board, e.Seq)
+	}
+	heads
+}
+
+func verifyWriterInvariant(w Writer, stamped []board.Event) fails board.StoreFailed defects {
 	let snap = try w.store.Snapshot()
-	let actual = headOfBoard(snap, boardName)
-	if actual != expectedHead {
-		die WriterInvariantBroken{Board: boardName, ExpectedHead: expectedHead, ActualHead: actual, Reason: "snapshot head diverged from committed log"}
+	let mut firstBoard = board.DefaultBoard
+	let mut firstHead = 0
+	for b, want in lastStampedHeads(stamped) {
+		let actual = headOfBoard(snap, b)
+		if actual != want {
+			die WriterInvariantBroken{Board: b, ExpectedHead: want, ActualHead: actual, Reason: "snapshot head diverged from committed log"}
+		}
+		firstBoard = b
+		firstHead = want
+	}
+	if stamped.Len() > 0 && snap.Version != stamped[stamped.Len()-1].Pos {
+		die WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: "snapshot version diverged from committed positions"}
 	}
 	let inject = sync.Modify(w.faultLatch, func(armed bool) (bool, bool) { (armed, false) })
 	if inject {
-		die WriterInvariantBroken{Board: boardName, ExpectedHead: expectedHead, ActualHead: actual, Reason: "injected writer invariant breach"}
+		die WriterInvariantBroken{Board: firstBoard, ExpectedHead: firstHead, ActualHead: headOfBoard(snap, firstBoard), Reason: "injected writer invariant breach"}
 	}
 }
 
@@ -135,6 +152,41 @@ func recordCommitted(w Writer, evts []board.Event) {
 		}
 	case option.None:
 	}
+}
+
+func commitInWriter(w Writer, expected board.Version, events []board.Event, boardName string, otherwise board.Cursor) WriterOutcome defects {
+	let stamped = w.store.Commit(expected, events) catch {
+	case board.StalePosition as sp:
+		return WriterStale{Err: sp}
+	case board.StoreFailed as sf:
+		return WriterStoreErr{Err: sf}
+	}
+	verifyWriterInvariant(w, stamped) catch {
+	case board.StoreFailed as sf:
+		return WriterStoreErr{Err: sf}
+	}
+	recordCommitted(w, stamped)
+	w.state.Update(func(st writerState) writerState {
+		writerState{..st, committed: st.committed + 1}
+	})
+	let heads = lastStampedHeads(stamped)
+	for b, head in heads {
+		Publish(w.hub, b, head)
+	}
+	let head = match heads.Get(board.ResolveBoard(boardName)) {
+	case option.Some[board.Cursor] as c:
+		c.Value
+	case option.None:
+		otherwise
+	}
+	WriterCommitted{Head: head, Events: stamped}
+}
+
+func lastBoardOf(events []board.Event) string {
+	if events.Len() == 0 {
+		return board.DefaultBoard
+	}
+	board.ResolveBoard(events[events.Len()-1].Board)
 }
 
 // RunWriter runs w's single-writer actor loop until stopped or until a broken
@@ -176,29 +228,7 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 			replyAndClear(activeReply, work.reply, WriterClosed{Reason: cw.Reason})
 			die WriterInvariantBroken{Board: board.DefaultBoard, ExpectedHead: 0, ActualHead: -1, Reason: cw.Reason}
 		case CommitWork as cw:
-			let head = w.store.Commit(cw.Board, cw.Expected, cw.Events) catch {
-			case board.StalePosition as sp:
-				replyAndClear(activeReply, work.reply, WriterStale{Err: sp})
-				continue
-			case board.StoreFailed as sf:
-				replyAndClear(activeReply, work.reply, WriterStoreErr{Err: sf})
-				continue
-			}
-			verifyWriterInvariant(w, cw.Board, head) catch {
-			case board.StoreFailed as sf:
-				replyAndClear(activeReply, work.reply, WriterStoreErr{Err: sf})
-				continue
-			}
-			let committed = w.store.ReadEvents(cw.Board, cw.Expected) catch {
-			case board.StoreFailed:
-				cw.Events
-			}
-			recordCommitted(w, committed)
-			w.state.Update(func(st writerState) writerState {
-				writerState{..st, committed: st.committed + 1}
-			})
-			Publish(w.hub, cw.Board, head)
-			replyAndClear(activeReply, work.reply, WriterCommitted{Head: head, Events: committed})
+			replyAndClear(activeReply, work.reply, commitInWriter(w, cw.Expected, cw.Events, lastBoardOf(cw.Events), 0))
 		case ExecuteWork as ew:
 			let snap = w.store.Snapshot() catch {
 			case board.StoreFailed as sf:
@@ -206,39 +236,16 @@ func RunWriter(w Writer, ready sync.Latch) defects {
 				continue
 			}
 			let b = board.BoardOfCommand(ew.Cmd)
-			let expected = headOfBoard(snap, b)
 			let evts = board.Decide(snap, ew.Cmd, ew.Now) catch {
 			case board.Refusal as r:
 				replyAndClear(activeReply, work.reply, WriterRefused{Err: r})
 				continue
 			}
 			if evts.Len() == 0 {
-				replyAndClear(activeReply, work.reply, WriterCommitted{Head: expected, Events: []board.Event{}})
+				replyAndClear(activeReply, work.reply, WriterCommitted{Head: headOfBoard(snap, b), Events: []board.Event{}})
 				continue
 			}
-			let head = w.store.Commit(b, expected, evts) catch {
-			case board.StalePosition as sp:
-				replyAndClear(activeReply, work.reply, WriterStale{Err: sp})
-				continue
-			case board.StoreFailed as sf:
-				replyAndClear(activeReply, work.reply, WriterStoreErr{Err: sf})
-				continue
-			}
-			verifyWriterInvariant(w, b, head) catch {
-			case board.StoreFailed as sf:
-				replyAndClear(activeReply, work.reply, WriterStoreErr{Err: sf})
-				continue
-			}
-			let committed = w.store.ReadEvents(b, expected) catch {
-			case board.StoreFailed:
-				evts
-			}
-			recordCommitted(w, committed)
-			w.state.Update(func(st writerState) writerState {
-				writerState{..st, committed: st.committed + 1}
-			})
-			Publish(w.hub, b, head)
-			replyAndClear(activeReply, work.reply, WriterCommitted{Head: head, Events: committed})
+			replyAndClear(activeReply, work.reply, commitInWriter(w, snap.Version, evts, b, headOfBoard(snap, b)))
 		}
 	}
 }
@@ -261,11 +268,12 @@ func sendWork(w Writer, kind writerKind) WriterOutcome {
 	}
 }
 
-// WriterCommit submits a conditional Commit through the serialized writer actor.
-func WriterCommit(w Writer, boardName string, expected board.Cursor, events []board.Event) board.Cursor fails board.StalePosition | board.StoreFailed {
-	match sendWork(w, CommitWork{Board: boardName, Expected: expected, Events: events}) {
+// WriterCommit submits a conditional Commit at workspace version expected
+// through the serialized writer actor and returns the stamped events.
+func WriterCommit(w Writer, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	match sendWork(w, CommitWork{Expected: expected, Events: events}) {
 	case WriterCommitted as c:
-		c.Head
+		c.Events
 	case WriterStale as s:
 		return s.Err
 	case WriterStoreErr as e:
@@ -299,8 +307,8 @@ type WriterStore {
 // NewWriterStore returns a board.Store backed by writer.
 func NewWriterStore(writer Writer) WriterStore { WriterStore{writer: writer} }
 
-func Commit(s WriterStore, boardName string, expected board.Cursor, events []board.Event) board.Cursor fails board.StalePosition | board.StoreFailed {
-	try WriterCommit(s.writer, boardName, expected, events)
+func Commit(s WriterStore, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
+	try WriterCommit(s.writer, expected, events)
 }
 
 func ReadEvents(s WriterStore, boardName string, after board.Cursor) []board.Event fails board.StoreFailed {

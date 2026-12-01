@@ -119,7 +119,7 @@ func admittedByOtherGrant(grants []Grant, c Caller) bool {
 	for g in grants {
 		if bestPrincipalMatch(g.Principals, c) >= 2 {
 			for r in g.Rules {
-				if !r.Deny && r.Allow.Len() > 0 {
+				if !isDenyRule(r) && RuleAllows(r).Len() > 0 {
 					return true
 				}
 			}
@@ -153,10 +153,32 @@ func intersectPerms(a []Permission, b []Permission) []Permission {
 	out
 }
 
-func narrowedPermissionsFor(c Caller, channel string) []Permission {
+// narrowedTo is perms as a narrowing leaves them on channel: intersected
+// with its permissions there; perms itself when c is not narrowed.
+func narrowedTo(c Caller, channel string, perms []Permission) []Permission {
+	match c.Narrowing {
+	case NarrowedTo as n:
+		intersectPerms(perms, narrowedPermissionsFor(n.Can, channel))
+	case NotNarrowed:
+		perms
+	}
+}
+
+// narrowedAway reports whether c's narrowing names a profile other than
+// c's own, which leaves it no permission at all.
+func narrowedAway(c Caller) bool {
+	match c.Narrowing {
+	case NarrowedTo as n:
+		n.Profile != "" && c.Profile != n.Profile
+	case NotNarrowed:
+		false
+	}
+}
+
+func narrowedPermissionsFor(can Map[string, []Permission], channel string) []Permission {
 	let mut bestSpec = -1
 	let mut perms = []Permission{}
-	for pat, allow in c.NarrowedCan {
+	for pat, allow in can {
 		let sp = PatternSpecificity(pat, channel)
 		if sp < 0 {
 			continue
@@ -179,7 +201,7 @@ func EffectivePermissions(grants []Grant, c Caller, channel string) []Permission
 	if c.Principal == "" {
 		return []Permission{}
 	}
-	if c.Narrowed && c.NarrowedProfile != "" && c.Profile != c.NarrowedProfile {
+	if narrowedAway(c) {
 		return []Permission{}
 	}
 	let admitted = admittedByOtherGrant(grants, c)
@@ -206,10 +228,10 @@ func EffectivePermissions(grants []Grant, c Caller, channel string) []Permission
 				matchedAny = true
 				bestPat = patSpec
 				bestPrin = pSpec
-				out = if r.Deny { []Permission{} } else { r.Allow }
+				out = if isDenyRule(r) { []Permission{} } else { RuleAllows(r) }
 			} else if tied {
-				if !r.Deny {
-					out = unionPerms(out, r.Allow)
+				if !isDenyRule(r) {
+					out = unionPerms(out, RuleAllows(r))
 				}
 			}
 		}
@@ -223,10 +245,7 @@ func EffectivePermissions(grants []Grant, c Caller, channel string) []Permission
 		}
 		out = filtered
 	}
-	if c.Narrowed {
-		out = intersectPerms(out, narrowedPermissionsFor(c, channel))
-	}
-	out
+	narrowedTo(c, channel, out)
 }
 
 // Can reports whether caller c holds permission perm on channel under grants.
@@ -237,7 +256,7 @@ func Can(grants []Grant, c Caller, channel string, perm Permission) bool {
 // CanModifyAdminSettings reports whether caller c may change grants, trust
 // sets, boards, or principal roles (refused for profiles and narrowed tokens).
 func CanModifyAdminSettings(c Caller) bool {
-	c.Principal != "" && c.Profile == "" && !c.Narrowed
+	c.Principal != "" && c.Profile == "" && !IsNarrowed(c)
 }
 
 // PermissionName returns the wire name of a permission.
@@ -271,7 +290,7 @@ func refEffective(grants []Grant, c Caller, channel string) []Permission {
 	if c.Principal == "" {
 		return []Permission{}
 	}
-	if c.Narrowed && c.NarrowedProfile != "" && c.Profile != c.NarrowedProfile {
+	if narrowedAway(c) {
 		return []Permission{}
 	}
 	let mut hasNonEveryone = false
@@ -279,7 +298,7 @@ func refEffective(grants []Grant, c Caller, channel string) []Permission {
 		for m in g.Principals {
 			if PrincipalSpecificity(m, c) >= 2 {
 				for r in g.Rules {
-					if !r.Deny && r.Allow.Len() > 0 {
+					if !isDenyRule(r) && RuleAllows(r).Len() > 0 {
 						hasNonEveryone = true
 					}
 				}
@@ -321,8 +340,8 @@ func refEffective(grants []Grant, c Caller, channel string) []Permission {
 			continue
 		}
 		for r in g.Rules {
-			if PatternSpecificity(r.Pattern, channel) == maxPat && !r.Deny {
-				perms = unionPerms(perms, r.Allow)
+			if PatternSpecificity(r.Pattern, channel) == maxPat && !isDenyRule(r) {
+				perms = unionPerms(perms, RuleAllows(r))
 			}
 		}
 	}
@@ -335,25 +354,22 @@ func refEffective(grants []Grant, c Caller, channel string) []Permission {
 		}
 		perms = keep
 	}
-	if c.Narrowed {
-		perms = intersectPerms(perms, narrowedPermissionsFor(c, channel))
-	}
-	perms
+	narrowedTo(c, channel, perms)
 }
 
 func sampleCaller(k int) Caller {
 	let idx = ((k % 5) + 5) % 5
 	match idx {
 	case 0:
-		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 1:
-		Caller{Principal: "google:bob", Profile: "fx", Role: Admin, Kind: Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:bob", Profile: "fx", Role: Admin, Kind: Person, Email: "bob@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 2:
-		Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 3:
-		Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: true, NarrowedCan: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), NarrowedProfile: "bot", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}, Origin: NoOrigin, Auth: ""}
 	case _:
-		Caller{Principal: "google:carol", Profile: "", Role: Member, Kind: Person, Email: "carol@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:carol", Profile: "", Role: Member, Kind: Person, Email: "carol@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	}
 }
 
@@ -423,7 +439,7 @@ func buildGrants(specs []int) []Grant {
 		out = out.Append(Grant{
 			ID:         "g\(i + 1)",
 			Principals: []PrincipalMatch{m},
-			Rules:      []GrantRule{GrantRule{Pattern: pat, Allow: allow, Deny: deny}},
+			Rules:      []GrantRule{GrantRule{Pattern: pat, Effect: if deny { Denies } else { Allows{Perms: allow} }}},
 			CreatedBy:  "system",
 			CreatedAt:  0,
 			Revision:   1,
@@ -446,8 +462,8 @@ law GrantRuleMatchesReference(callerIdx int, chanIdx int, specs []int) {
 law NarrowedAccessIsASubset(chanIdx int, specs []int) {
 	let ch = sampleChannel(chanIdx)
 	let gs = buildGrants(specs)
-	let base = Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	let narrowed = Caller{..base, Narrowed: true, NarrowedCan: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), NarrowedProfile: "bot"}
+	let base = Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
+	let narrowed = Caller{..base, Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}, Origin: NoOrigin}
 	let basePerms = EffectivePermissions(gs, base, ch)
 	let narPerms = EffectivePermissions(gs, narrowed, ch)
 	for p in narPerms {
@@ -466,12 +482,12 @@ law EveryoneAloneAdmitsNoService(chanIdx int) {
 		Grant{
 			ID:         "g1",
 			Principals: []PrincipalMatch{MatchEveryone},
-			Rules:      []GrantRule{GrantRule{Pattern: "*", Allow: AllPermissions(), Deny: false}},
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: AllPermissions()}}},
 			CreatedBy:  "system",
 			CreatedAt:  0,
 			Revision:   1,
 		},
 	}
-	let svc = Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	let svc = Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	EffectivePermissions(gs, svc, ch).Len() == 0
 }

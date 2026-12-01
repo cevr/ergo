@@ -3,15 +3,13 @@ import json
 import strings
 import sync
 
-// TraceSnapshot holds the recorded JSONL trace streams formatted for
-// `ergo conform` against models/tasks.Design, models/ask.Design,
-// models/eventlog.Design, and models/boardtree.Design, plus domain events.
+// TraceSnapshot holds the recorded JSONL trace streams: the wait trace,
+// which conforms to models/eventlog.Design (explore.Conform, test
+// TestServeWaitConformsToTheEventLogModel), and the committed domain
+// events.
 type TraceSnapshot {
-	TaskLines      []string,
-	AskLines       []string,
-	EventLogLines  []string,
-	BoardTreeLines []string,
-	DomainLines    []string,
+	EventLogLines []string,
+	DomainLines   []string,
 }
 
 // TraceRecorder collects JSONL conformance observations in memory without
@@ -23,28 +21,16 @@ type TraceRecorder {
 // NewTraceRecorder returns an empty TraceRecorder.
 func NewTraceRecorder() TraceRecorder {
 	TraceRecorder{buf: sync.NewRef(TraceSnapshot{
-		TaskLines:      []string{},
-		AskLines:       []string{},
-		EventLogLines:  []string{},
-		BoardTreeLines: []string{},
-		DomainLines:    []string{},
+		EventLogLines: []string{},
+		DomainLines:   []string{},
 	})}
 }
 
 // Snapshot returns a copy of all recorded trace streams.
 func Snapshot(r TraceRecorder) TraceSnapshot { r.buf.Get() }
 
-// TaskTrace returns the newline-terminated JSONL trace for models/tasks.Design.
-func TaskTrace(r TraceRecorder) string { joinLines(r.buf.Get().TaskLines) }
-
-// AskTrace returns the newline-terminated JSONL trace for models/ask.Design.
-func AskTrace(r TraceRecorder) string { joinLines(r.buf.Get().AskLines) }
-
 // EventLogTrace returns the newline-terminated JSONL trace for models/eventlog.Design.
 func EventLogTrace(r TraceRecorder) string { joinLines(r.buf.Get().EventLogLines) }
-
-// BoardTreeTrace returns the newline-terminated JSONL trace for models/boardtree.Design.
-func BoardTreeTrace(r TraceRecorder) string { joinLines(r.buf.Get().BoardTreeLines) }
 
 // EventLogLineCount returns the number of recorded eventlog conformance lines.
 func EventLogLineCount(r TraceRecorder) int { r.buf.Get().EventLogLines.Len() }
@@ -60,31 +46,10 @@ func jsonString(s string) string {
 	json.Encode(json.Codec[string]{MaxBytes: 0, MaxDepth: 0}, s)
 }
 
-// RecordTaskLine appends one JSONL observation line for `ergo conform --machine Task`.
-func RecordTaskLine(r TraceRecorder, line string) {
-	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
-		TraceSnapshot{..s, TaskLines: s.TaskLines.Append(line)}
-	})
-}
-
-// RecordAskLine appends one JSONL observation line for `ergo conform --machine Ask`.
-func RecordAskLine(r TraceRecorder, line string) {
-	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
-		TraceSnapshot{..s, AskLines: s.AskLines.Append(line)}
-	})
-}
-
 // RecordEventLogLine appends one JSONL observation line for `ergo conform --machine Design` on eventlog.
 func RecordEventLogLine(r TraceRecorder, line string) {
 	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
 		TraceSnapshot{..s, EventLogLines: s.EventLogLines.Append(line)}
-	})
-}
-
-// RecordBoardTreeLine appends one JSONL observation line for `ergo conform --machine Design` on boardtree.
-func RecordBoardTreeLine(r TraceRecorder, line string) {
-	r.buf.Update(func(s TraceSnapshot) TraceSnapshot {
-		TraceSnapshot{..s, BoardTreeLines: s.BoardTreeLines.Append(line)}
 	})
 }
 
