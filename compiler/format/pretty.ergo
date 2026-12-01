@@ -17,6 +17,7 @@ func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
 	p.load()
 	p.rsFile()
 	p.dflush(p.EOF + 1)
+	p.D.flushShift()
 	p.D.render(&p.L)
 	let r = try p.L.Finish(limit)
 	r.Text
@@ -211,7 +212,7 @@ func spaceAfterComment(p mut Printer, text string) {
 	if text == "," || strings.HasPrefix(text, ")") && opener != '(' || text == "]" && opener != '[' {
 		return
 	}
-	p.D.add(eSpace, 0, 1)
+	p.D.space()
 }
 
 // dsynth is synth for the stream: a token at its source position when the
@@ -238,19 +239,19 @@ func dt(p mut Printer, at int, text string) {
 	p.dsynth(text)
 }
 
-func dspace(p mut Printer) { p.D.add(eSpace, 0, 1) }
+func dspace(p mut Printer) { p.D.space() }
 
-func dline(p mut Printer, noBlank bool) { p.D.add(eLine, if noBlank { 1 } else { 0 }, 1) }
+func dline(p mut Printer, noBlank bool) { p.D.add(eLine, if noBlank { fNoBlank } else { 0 }, 1, 0) }
 
-func dsoft(p mut Printer, noBlank bool) { p.D.add(eSoft, if noBlank { 1 } else { 0 }, 0) }
+func dsoft(p mut Printer, noBlank bool) { p.D.add(eSoft, if noBlank { fNoBlank } else { 0 }, 0, 0) }
 
-func dhard(p mut Printer, noBlank bool) { p.D.add(eHard, if noBlank { 1 } else { 0 }, 0) }
+func dhard(p mut Printer, noBlank bool) { p.D.add(eHard, if noBlank { fNoBlank } else { 0 }, 0, 0) }
 
-func dind(p mut Printer) { p.D.add(eIndent, 0, 0) }
+func dind(p mut Printer) { p.D.shift(1) }
 
-func dded(p mut Printer) { p.D.add(eDedent, 0, 0) }
+func dded(p mut Printer) { p.D.shift(-1) }
 
-func dsep(p mut Printer) { p.D.add(eSep, 0, 1) }
+func dsep(p mut Printer) { p.D.add(eSep, 0, 1, 0) }
 
 func dIfBreak(p mut Printer, text string) { p.D.addText(eIfBreak, text, false) }
 
@@ -462,7 +463,7 @@ func rsDecl(p mut Printer, d dense.ID[syntax.Node]) {
 			let body = the(x.Body)
 			if syntax.Len(syntax.BlockStmtOf(p.P.Tree, body).List) <= 1 {
 				// A one-line body aligns with the one-line bodies around it.
-				p.D.add(eSepNext, 0, 1)
+				p.D.add(eSepNext, 0, 1, 0)
 			} else {
 				p.dspace()
 			}
