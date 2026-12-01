@@ -163,6 +163,24 @@ func LoadIndex(a mut Amd64Asm, dst uint8, base uint8, idx uint8, width int) {
 	}
 }
 
+// WordAtIndex moves the word at base + idx*8 + disp to reg (store false:
+// MOV reg, [...]) or reg to it (store: MOV [...], reg), disp a 32-bit
+// displacement.
+func WordAtIndex(a mut Amd64Asm, store bool, reg uint8, base uint8, idx uint8, disp int) {
+	if !a.x64Ok("WordAtIndex", "reg", reg) || !a.x64Ok("WordAtIndex", "base", base) || !a.x64Ok("WordAtIndex", "idx", idx) || !a.x64Fits("WordAtIndex", "disp", disp) {
+		return
+	}
+	if idx == X64Rsp {
+		a.x64Refuse("WordAtIndex", "idx", int(idx))
+		return
+	}
+	emitRex(&a.Code, true, reg, idx, base)
+	a.Code.U8(if store { uint32(0x89) } else { uint32(0x8B) })
+	emitModRM(&a.Code, uint32(2), reg, uint8(4))
+	a.Code.U8((uint32(3) << uint32(6)) | ((uint32(idx) & uint32(7)) << uint32(3)) | (uint32(base) & uint32(7)))
+	a.Code.U32(uint32(disp))
+}
+
 func AddrOf(a mut Amd64Asm, dst uint8, base uint8, disp int) {
 	if !a.x64Ok("AddrOf", "dst", dst) || !a.x64Ok("AddrOf", "base", base) || !a.x64Fits("AddrOf", "disp", disp) {
 		return
@@ -412,6 +430,98 @@ func x64Sse(a mut Amd64Asm, op string, pfx uint32, wide bool, code []uint32, reg
 
 func x64Scalar(double bool) uint32 { if double { uint32(0xF2) } else { uint32(0xF3) } }
 
+// x64SseMem is x64Sse with its rm operand the memory at base + disp
+// (disp32), or, when sym >= 0, the RIP-relative word of symbol sym.
+func x64SseMem(a mut Amd64Asm, op string, pfx uint32, code []uint32, reg uint8, base uint8, disp int, sym int) {
+	if !a.x64Ok(op, "reg", reg) || sym < 0 && (!a.x64Ok(op, "base", base) || !a.x64Fits(op, "disp", disp)) {
+		return
+	}
+	a.Code.U8(pfx)
+	let rb = if sym >= 0 { uint32(0) } else { (uint32(base) >> uint32(3)) & uint32(1) }
+	let rex = uint32(0x40) | (((uint32(reg) >> uint32(3)) & uint32(1)) << uint32(2)) | rb
+	if rex != uint32(0x40) {
+		a.Code.U8(rex)
+	}
+	a.x64Bytes(code)
+	if sym >= 0 {
+		emitModRM(&a.Code, uint32(0), reg, uint8(5))
+		a.Relocs = a.Relocs.Append(AsmReloc{Off: uint32(a.Code.Size()), Kind: RelocPCRel32, Sym: uint32(sym), Addend: uint64(0)})
+		a.Code.U32(uint32(0))
+	} else {
+		emitMemDisp32(&a.Code, reg, base, disp)
+	}
+}
+
+func floatArithCode(op int) int {
+	if op == ArithAdd { 0x58 } else if op == ArithSub { 0x5C } else if op == ArithMul { 0x59 } else if op == FloatDiv { 0x5E } else { -1 }
+}
+
+// FloatArithMem is fd = fd op [base + disp] (ADDSD/SUBSD/MULSD/DIVSD and
+// the singles' forms with a memory operand).
+func FloatArithMem(a mut Amd64Asm, op int, fd uint8, base uint8, disp int, double bool) {
+	let code = floatArithCode(op)
+	if code < 0 {
+		a.x64Refuse("FloatArithMem", "op", op)
+		return
+	}
+	a.x64SseMem("FloatArithMem", x64Scalar(double), []uint32{uint32(0x0F), uint32(code)}, fd, base, disp, -1)
+}
+
+// FloatArithSym is fd = fd op the .rodata word of symbol sym, read
+// RIP-relative.
+func FloatArithSym(a mut Amd64Asm, op int, fd uint8, sym uint32, double bool) {
+	let code = floatArithCode(op)
+	if code < 0 {
+		a.x64Refuse("FloatArithSym", "op", op)
+		return
+	}
+	a.x64SseMem("FloatArithSym", x64Scalar(double), []uint32{uint32(0x0F), uint32(code)}, fd, uint8(0), 0, int(sym))
+}
+
+// FloatLoadMem is MOVSD/MOVSS fd, [base + disp].
+func FloatLoadMem(a mut Amd64Asm, fd uint8, base uint8, disp int, double bool) {
+	a.x64SseMem("FloatLoadMem", x64Scalar(double), []uint32{uint32(0x0F), uint32(0x10)}, fd, base, disp, -1)
+}
+
+// FloatLoadSym is MOVSD/MOVSS fd from the .rodata word of symbol sym.
+func FloatLoadSym(a mut Amd64Asm, fd uint8, sym uint32, double bool) {
+	a.x64SseMem("FloatLoadSym", x64Scalar(double), []uint32{uint32(0x0F), uint32(0x10)}, fd, uint8(0), 0, int(sym))
+}
+
+// FloatStoreMem is MOVSD [base + disp], fs: a double's whole word.
+func FloatStoreMem(a mut Amd64Asm, fs uint8, base uint8, disp int) {
+	a.x64SseMem("FloatStoreMem", uint32(0xF2), []uint32{uint32(0x0F), uint32(0x11)}, fs, base, disp, -1)
+}
+
+// FloatJumpUnless branches to l when fa rel fb does not hold, a NaN
+// operand included: the complement of FloatJumpIf's condition. After
+// UCOMISD an unordered pair sets ZF, PF and CF, so JBE and JB (the
+// complements of JA and JAE) are taken on it, and an equality's
+// complement is JP or JNE.
+func FloatJumpUnless(a mut Amd64Asm, rel uint8, fa uint8, fb uint8, double bool, l uint32) {
+	let pfx = if double { uint32(0x66) } else { uint32(0) }
+	let ucomi = []uint32{uint32(0x0F), uint32(0x2E)}
+	if rel == CondLt || rel == CondLe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fb, fa)
+		a.Jcc(if rel == CondLt { uint8(0x6) } else { uint8(0x2) }, l)
+	} else if rel == CondGt || rel == CondGe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		a.Jcc(if rel == CondGt { uint8(0x6) } else { uint8(0x2) }, l)
+	} else if rel == CondEq {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		a.Jcc(uint8(0xA), l)
+		a.Jcc(uint8(0x5), l)
+	} else if rel == CondNe {
+		a.x64Sse("FloatJumpUnless", pfx, false, ucomi, fa, fb)
+		let skip = a.NewLabel()
+		a.Jcc(uint8(0xA), skip)
+		a.Jcc(uint8(0x4), l)
+		a.BindLabel(skip)
+	} else {
+		a.x64Refuse("FloatJumpUnless", "rel", int(rel))
+	}
+}
+
 func FloatFromBits(a mut Amd64Asm, fd uint8, src uint8, double bool) {
 	a.x64Sse("FloatFromBits", uint32(0x66), double, []uint32{uint32(0x0F), uint32(0x6E)}, fd, src)
 }
@@ -421,7 +531,7 @@ func FloatToBits(a mut Amd64Asm, dst uint8, fs uint8, double bool) {
 }
 
 func FloatArith(a mut Amd64Asm, op int, fd uint8, fs uint8, double bool) {
-	let code = if op == ArithAdd { 0x58 } else if op == ArithSub { 0x5C } else if op == ArithMul { 0x59 } else if op == FloatDiv { 0x5E } else { -1 }
+	let code = floatArithCode(op)
 	if code < 0 {
 		a.x64Refuse("FloatArith", "op", op)
 		return
@@ -578,9 +688,10 @@ law Amd64EmitterIsTheEncoder(seed uint64, imm uint64, disp int) {
 	ec == dc && er == dr
 }
 
-// Amd64FloatFormsEncode: each float form's bytes are GNU as's for the
-// same instruction (as --64, objdump -d), row k of the table, with a
-// register above 7 in each place a REX or VEX bit carries.
+// Amd64FloatFormsEncode: each float form's bytes, and those of the
+// element addressing float loops use (WordAtIndex, ImulImm), are GNU as's
+// for the same instruction (as --64, objdump -d), row k of the table,
+// with a register above 7 in each place a REX or VEX bit carries.
 law Amd64FloatFormsEncode(k int) {
 	let rows = []string{
 		"66480f6ec0", "664d0f6ec9", "66480f7ec0", "664d0f7ec9",
@@ -588,6 +699,12 @@ law Amd64FloatFormsEncode(k int) {
 		"f20f51c1", "f3450f51c1", "c4e2f1b9c2", "c442b1b9c2", "c4e271b9c2",
 		"f2480f2ac0", "f24d0f2ac9", "f3480f2ac0", "f2480f2cc0", "f24d0f2cc9", "f3480f2cc0", "f30f5ac1", "f20f5ac1",
 		"660f2ec1", "66450f2ec1", "0f2ec1",
+		"f20f5985f0ffffff", "f2450f588c2408000000", "f30f5e8de0ffffff",
+		"f20f108df8ffffff", "f3450f1095f8ffffff", "f2440f1185e8ffffff",
+		"f20f590500000000", "f3440f100d00000000",
+		"488b94c110000000", "4f898cdcf8ffffff", "488b84c500000000",
+		"660f2ec80f8600000000", "660f2ec10f8a060000000f8400000000", "660f2ec10f8a060000000f8500000000", "450f2ec10f8200000000",
+		"496bc607", "4c69cac8000000",
 	}
 	let i = ((k % rows.Len()) + rows.Len()) % rows.Len()
 	let mut a = NewAmd64Asm()
@@ -640,6 +757,45 @@ law Amd64FloatFormsEncode(k int) {
 		a.FloatResize(uint8(0), uint8(1), true)
 	case 23:
 		a.FloatResize(uint8(0), uint8(1), false)
+	case 27:
+		a.FloatArithMem(ArithMul, uint8(0), X64Rbp, -16, true)
+	case 28:
+		a.FloatArithMem(ArithAdd, uint8(9), uint8(12), 8, true)
+	case 29:
+		a.FloatArithMem(FloatDiv, uint8(1), X64Rbp, -32, false)
+	case 30:
+		a.FloatLoadMem(uint8(1), X64Rbp, -8, true)
+	case 31:
+		a.FloatLoadMem(uint8(10), uint8(13), -8, false)
+	case 32:
+		a.FloatStoreMem(uint8(8), X64Rbp, -24)
+	case 33:
+		a.FloatArithSym(ArithMul, uint8(0), uint32(0), true)
+	case 34:
+		a.FloatLoadSym(uint8(9), uint32(0), false)
+	case 35:
+		a.WordAtIndex(false, X64Rdx, X64Rcx, X64Rax, 16)
+	case 36:
+		a.WordAtIndex(true, uint8(9), uint8(12), uint8(11), -8)
+	case 37:
+		a.WordAtIndex(false, X64Rax, X64Rbp, X64Rax, 0)
+	case 42:
+		a.ImulImm(X64Rax, X64R14, 7)
+	case 43:
+		a.ImulImm(X64R9, X64Rdx, 200)
+	case 38, 39, 40, 41:
+		// The complement's compare and its jumps, to the label after them.
+		let l = a.NewLabel()
+		if i == 38 {
+			a.FloatJumpUnless(CondLt, uint8(0), uint8(1), true, l)
+		} else if i == 39 {
+			a.FloatJumpUnless(CondNe, uint8(0), uint8(1), true, l)
+		} else if i == 40 {
+			a.FloatJumpUnless(CondEq, uint8(0), uint8(1), true, l)
+		} else {
+			a.FloatJumpUnless(CondGe, uint8(8), uint8(9), false, l)
+		}
+		a.BindLabel(l)
 	case _:
 		// The compare's own bytes: the jump follows them.
 		let l = a.NewLabel()
@@ -663,7 +819,7 @@ law Amd64FloatFormsEncode(k int) {
 	for b in code {
 		got = got + x64Hex(int(b))
 	}
-	got.Slice(0, want.Len()) == want
+	got.Len() >= want.Len() && got.Slice(0, want.Len()) == want
 }
 
 func x64Hex(b int) string {

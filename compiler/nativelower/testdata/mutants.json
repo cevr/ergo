@@ -585,8 +585,8 @@
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "lowerFuncIn",
-      "from": "try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)",
-      "to": "try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), false)",
+      "from": "try emitJumpIf(&a, o, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)",
+      "to": "try emitJumpIf(&a, o, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), false)",
       "rule": "A branch over a jump to the next label is one branch on the inverted condition to the jump's target (NB-6C step 1).",
       "killers": [
         "compiler/nativelower:NativeControlAgreesWithEval"
@@ -1014,6 +1014,136 @@
       "to": "\tlet mut known = false",
       "rule": "A call of a function value whose targets are known and keep nothing keeps nothing: a capture-free function value passed down a call is no refusal (ClosureTargetsKeepAsTheyDo, the precision direction).",
       "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
+    },
+    {
+      "name": "nativelower-float-memory-operand-offset",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "floatApply",
+      "from": "\t\ta.FloatArithMem(op, uint8(0), objfmt.X64Rbp, -c.fr.off[s], d)",
+      "to": "\t\ta.FloatArithMem(op, uint8(0), objfmt.X64Rbp, -c.fr.off[s]+8, d)",
+      "rule": "A float operand in its frame word is the SSE instruction's memory operand at that word's own offset. Unjudged (crunch): the floatexpr programs spill operands.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-float-constant-from-rodata",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "floatApply",
+      "from": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)",
+      "to": "\t\ta.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(0)), d)",
+      "rule": "A constant operand is read from the .rodata word holding its own bits. Unjudged (crunch).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-float-jump-complement",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/float.ergo",
+      "decl": "emitFloatJumpIf",
+      "from": "\tif neg {\n\t\ta.FloatJumpUnless(rel, uint8(0), uint8(1), d, to)",
+      "to": "\tif !neg {\n\t\ta.FloatJumpUnless(rel, uint8(0), uint8(1), d, to)",
+      "rule": "A float branch taken on the fall-through's complement uses the complement's condition, NaN included. Unjudged (crunch): floatexpr's rel compares every pair both ways.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-element-field-offset",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "emitIndexWords",
+      "from": "\t\ta.WordAtIndex(false, d, base, rax, 8*(off+w))",
+      "to": "\t\ta.WordAtIndex(false, d, base, rax, 8*w)",
+      "rule": "A field of a slice's record element is read at its own word of the element. Unjudged (crunch): floatexpr reads ps[j].Y.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-element-store-offset",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "emitSetIndex",
+      "from": "\t\ta.WordAtIndex(true, v, base, rax, 8*(off+w))",
+      "to": "\t\ta.WordAtIndex(true, v, base, rax, 8*w)",
+      "rule": "A store into a field of a slice's element writes that field's words only. Unjudged (crunch): floatexpr sets ps[j].X and divides ps[j].Y.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-element-stride-shift",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "elemBase",
+      "from": "\t\ta.ShiftImm(objfmt.ShiftLeft, rax, shift)",
+      "to": "\t\ta.ShiftImm(objfmt.ShiftLeft, rax, shift-1)",
+      "rule": "Element i of a slice of 2^k-word elements starts at word i<<k. Unjudged (crunch): floatexpr's P is two words.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-set-index-shift-skips-val",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/raise.ergo",
+      "decl": "shiftedOp",
+      "from": "\t\tnativeobj.SetIndex{..x, Slice: up(x.Slice, at), Idx: up(x.Idx, at), Val: up(x.Val, at)}",
+      "to": "\t\tnativeobj.SetIndex{..x, Slice: up(x.Slice, at), Idx: up(x.Idx, at)}",
+      "rule": "Raised's slot shift moves a SetIndex's value slot with the others.",
+      "killers": ["compiler/nativelower:law:ShiftedOpMovesEverySlot"]
+    },
+    {
+      "name": "nativelower-recheck-ignores-writes",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "rechecks",
+      "from": "\t\t\t\tif slices.Contains(ds, xs) || slices.Contains(ds, ix) {",
+      "to": "\t\t\t\tif slices.Contains(ds, xs) {",
+      "rule": "A check of xs[i] repeats an earlier one only while i is unwritten: i + 1 between needs its own check.",
+      "killers": ["compiler/nativelower:RechecksDropOnlyARepeatedCheck"]
+    },
+    {
+      "name": "nativelower-recheck-ignores-slice-writes",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "rechecks",
+      "from": "\t\t\t\tif slices.Contains(ds, xs) || slices.Contains(ds, ix) {",
+      "to": "\t\t\t\tif slices.Contains(ds, ix) {",
+      "rule": "A check of xs[i] repeats an earlier one only while xs (its length) is unwritten.",
+      "killers": ["compiler/nativelower:RechecksDropOnlyARepeatedCheck"]
+    },
+    {
+      "name": "nativelower-recheck-crosses-label",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "rechecks",
+      "from": "\t\t\tcase nativeobj.Label, nativeobj.Jump, nativeobj.Return, nativeobj.Trap:",
+      "to": "\t\t\tcase nativeobj.Jump, nativeobj.Return, nativeobj.Trap:",
+      "rule": "An earlier check holds only in its straight run: a Label is another way in.",
+      "killers": ["compiler/nativelower:RechecksDropOnlyARepeatedCheck"]
+    },
+    {
+      "name": "nativelower-recheck-any-slice",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/bce.ergo",
+      "decl": "rechecks",
+      "from": "\t\t\t\t\tif pok && pxs == xs && pix == ix {",
+      "to": "\t\t\t\t\tif pok && pix == ix {",
+      "rule": "Only a check of the same slice at the same index makes a later one redundant.",
+      "killers": ["compiler/nativelower:RechecksDropOnlyARepeatedCheck"]
+    },
+    {
+      "name": "nativelower-set-index-never-checks",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "emitOp",
+      "from": "\t\ttry emitSetIndex(a, *c, x, c.fr.rechecked.Get(c.at) == option.None)",
+      "to": "\t\ttry emitSetIndex(a, *c, x, false)",
+      "rule": "xs[i].F = v past the length stops with Go's index defect. Unjudged (crunch): measured by hand on a store past the end (oob, native == Go: index out of range [3] with length 3).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-element-base-ignores-stride",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/nativelower/setindex.ergo",
+      "decl": "elemBase",
+      "from": "\t\tobjfmt.ImulImm(a, rax, ri, ew)",
+      "to": "\t\tobjfmt.MovRR(a, rax, ri)",
+      "rule": "Element i of a slice of ew-word records starts at word i*ew. Unjudged (crunch): nbody's bodies would overlap.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }
