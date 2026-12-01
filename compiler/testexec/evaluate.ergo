@@ -1,0 +1,208 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
+import compiler/eval
+import compiler/syntax
+import option
+import strconv
+import strings
+
+// Undecided is an obligation of Package the evaluator does not decide,
+// by its verdict line's name ("" for the whole package), and why. bin/ergo
+// answers it with its compiled test binary; the self-hosted runner has no
+// compiled tier yet, so ergo test refuses the package with this, never a
+// verdict.
+type Undecided { Package string, Name string, Reason string }
+
+// EvalSelection is the obligations an evaluated run answers, as the test
+// binary selects them: Law runs every run of the law of that title and no
+// test, Run the one test or law of that name (a law by its title); both
+// empty run all.
+type EvalSelection { Law string, Run string }
+
+// EvalAnswer is one package's `ergo test` answered by the evaluator: what
+// bin/ergo's evaluated tier prints (its verdict lines, each marked
+// EvaluatedMark, and its summary line), its error line, its exit, the
+// obligations whose bodies ran (a verdict that took evaluator steps) and
+// the verdicts reported.
+type EvalAnswer { Stdout string, Stderr string, Exit int, Ran int, Reported int }
+
+// EvaluatedMark ends each verdict line the evaluator computed, as bin/ergo
+// marks its evaluated tier's lines.
+func EvaluatedMark() string {
+	" (evaluated)"
+}
+
+// SelectsLine reports whether the verdict line name runs under sel.
+func SelectsLine(sel EvalSelection, name string) bool {
+	let isLaw = strings.HasPrefix(name, "law ")
+	let mut title = if isLaw { name[4:name.Len()] } else { name }
+	if isLaw {
+		let sp = strings.Index(title, " ")
+		if sp >= 0 {
+			title = title[0:sp]
+		}
+	}
+	if sel.Law != "" && (!isLaw || title != sel.Law) {
+		return false
+	}
+	sel.Run == "" || title == sel.Run
+}
+
+// TestBudget is the evaluated tier's budget, bin/ergo's
+// (internal/sketch/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
+// a hundred cases a property.
+func TestBudget() eval.Budget {
+	eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}
+}
+
+func verdictName(prog eval.Program, fnIdx uint32) string {
+	let fm = prog.Fns[int(fnIdx)]
+	if fm.Kind != eval.FnKindLaw {
+		return fm.Name
+	}
+	let (lidx, has) = eval.FindLawMetaIndex(prog.Witnesses, fnIdx)
+	if has {
+		return prog.Witnesses.LawQualified[int(lidx)]
+	}
+	"law " + fm.Name
+}
+
+func pkgIndexOf(prog eval.Program, pkgPath string) int {
+	for i, p in prog.PkgPaths {
+		if p == pkgPath {
+			return i
+		}
+	}
+	-1
+}
+
+// EvaluatePackage answers `ergo test` for the package pkgPath of prog from
+// the evaluator: its tests, then its laws, each selected by sel, run under
+// TestBudget at seed, with replay lines naming source. want is the verdict
+// names the package declares under sel (its discovered obligations); the
+// evaluator must report exactly those, each decided, or the package is
+// Undecided.
+func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, seed uint64, source string) EvalAnswer fails Undecided {
+	let at = pkgIndexOf(*prog, pkgPath)
+	if at < 0 {
+		return Undecided{Package: pkgPath, Name: "", Reason: "the evaluator did not load the package"}
+	}
+	let pkgIdx = uint32(at)
+	let mut ordered = []uint32{}
+	for kind in []uint8{eval.FnKindTest, eval.FnKindLaw} {
+		for i, fm in (*prog).Fns {
+			if fm.Pkg == pkgIdx && fm.Kind == kind && SelectsLine(sel, verdictName(*prog, uint32(i))) {
+				ordered = ordered.Append(uint32(i))
+			}
+		}
+	}
+	let mut wanted = Map[string, bool]{}
+	for w in want {
+		wanted[w] = true
+	}
+	let budget = TestBudget()
+	let mut cfg = eval.DefaultLawRunConfig(budget, seed)
+	cfg.Source = source
+	cfg.CaseLimit = budget.CaseLimit
+	let mut results = []eval.LawVerdict{}
+	let mut seen = Map[string, bool]{}
+	let mut used = uint64(0)
+	let mut ran = 0
+	for fnIdx in ordered {
+		cfg.Budget = eval.Budget{Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }, Depth: budget.Depth, Bytes: budget.Bytes, CaseLimit: budget.CaseLimit}
+		let lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)
+		used = used + lv.Steps
+		if lv.Steps > uint64(0) {
+			ran = ran + 1
+		}
+		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted {
+			let why = if lv.Reason != "" { lv.Reason } else { lv.Message }
+			return Undecided{Package: pkgPath, Name: lv.Name, Reason: eval.StatusName(lv.Status) + ": " + why}
+		}
+		if wanted.Get(lv.Name) == option.None {
+			return Undecided{Package: pkgPath, Name: lv.Name, Reason: "the evaluator runs an obligation the package does not declare under that name"}
+		}
+		seen[lv.Name] = true
+		results = results.Append(lv)
+	}
+	for w in want {
+		if seen.Get(w) == option.None {
+			return Undecided{Package: pkgPath, Name: w, Reason: "the evaluator does not run it"}
+		}
+	}
+	let (lines, stderr, exit, ok) = eval.FormatSummary(results, source)
+	if !ok {
+		return Undecided{Package: pkgPath, Name: "", Reason: "the evaluator has no verdict line for an obligation"}
+	}
+	let mut b = strings.NewBuilder()
+	for i, line in lines {
+		if i == lines.Len()-1 {
+			b.WriteString(line + "\n")
+			break
+		}
+		let nl = strings.Index(line, "\n")
+		if nl < 0 {
+			b.WriteString(line + EvaluatedMark() + "\n")
+		} else {
+			b.WriteString(line[0:nl] + EvaluatedMark() + line[nl:line.Len()] + "\n")
+		}
+	}
+	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran, Reported: results.Len()}
+}
+
+func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fails Undecided {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	if errs.Len() > 0 {
+		return Undecided{Package: "main", Name: "", Reason: errs[0].Reason}
+	}
+	let mut prog = prog0
+	try EvaluatePackage(&prog, "main", want, sel, uint64(1), "")
+}
+
+// ReportedVerdictsRan: every verdict an evaluated run reports is a body
+// the evaluator ran (it took steps), and an assert's verdict is the
+// comparison's: a test asserting got == expect fails exactly when they
+// differ, with left and right on its line.
+law ReportedVerdictsRan(got uint8, expect uint8, withLaw bool) {
+	let lawSrc = if withLaw { "\nlaw Reflexive(x uint8) {\n\tx == x\n}\n" } else { "" }
+	let src = "func v() uint8 {\n\tuint8(" + strconv.Itoa(int(got)) + ")\n}\n\ntest Compares {\n\tassert v() == uint8(" + strconv.Itoa(int(expect)) + ")\n}\n" + lawSrc
+	let want = if withLaw { []string{"Compares", "law Reflexive"} } else { []string{"Compares"} }
+	let a = evaluateSource(src, want, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided:
+		return false
+	}
+	let failed = strings.Contains(a.Stdout, "FAIL Compares: ")
+		a.Reported == want.Len() && a.Ran == a.Reported && failed == (got != expect) && (a.Exit == 1) == (got != expect) &&
+		(got == expect || strings.Contains(a.Stdout, "left "+strconv.Itoa(int(got))+", right "+strconv.Itoa(int(expect))))
+}
+
+// SelectedRunReportsOnlyTheSelection: --run reports the one obligation it
+// names and runs no other body.
+law SelectedRunReportsOnlyTheSelection(pickLaw bool) {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n\nlaw Beta(x bool) {\n\tx == x\n}\n"
+	let sel = EvalSelection{Law: "", Run: if pickLaw { "Beta" } else { "Alpha" }}
+	let want = if pickLaw { []string{"law Beta"} } else { []string{"Alpha"} }
+	let a = evaluateSource(src, want, sel) catch {
+	case Undecided:
+		return false
+	}
+	a.Reported == 1 && a.Ran == 1 && strings.Contains(a.Stdout, "PASS (1 tests)")
+}
+
+test UndeclaredOrUndecidedIsRefused {
+	let src = "test Alpha {\n\tassert 1 == 1\n}\n"
+	let _ = evaluateSource(src, []string{"Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
+	case Undecided as u:
+		assert u.Name == "Gamma"
+		return
+	}
+	assert false
+}
