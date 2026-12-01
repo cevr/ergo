@@ -115,10 +115,10 @@
       "name": "format-r9-chains-break",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
-      "decl": "chainBreaks",
-      "from": "x dense.ID[syntax.Node]) bool { false }\n",
-      "to": "x dense.ID[syntax.Node]) bool { true }\n",
-      "rule": "R9 (departure): a selector chain never breaks.",
+      "decl": "rsSelector",
+      "from": "\tp.dsynth(\".\")\n\tp.rsIdent(s.Sel)\n",
+      "to": "\tp.dsynth(\".\")\n\tp.dsoft(false)\n\tp.rsIdent(s.Sel)\n",
+      "rule": "R9 (owner, 2026-12-01): a selector chain never breaks; only its arguments do.",
       "killers": ["compiler/format:R9ChainsStay"],
       "gap": "not-run-crunch"
     },
@@ -145,6 +145,17 @@
       "gap": "not-run-crunch"
     },
     {
+      "name": "format-r11-case-bar-becomes-comma",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCaseHead",
+      "from": "\t\t\t\tif int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {\n",
+      "to": "\t\t\t\tif false {\n",
+      "rule": "R11: a case's alternatives keep the separator the source writes, `|` or `,`.",
+      "killers": ["compiler/format:R11MatchArms"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "format-r12-catch-always-block",
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/pretty.ergo",
@@ -160,8 +171,8 @@
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/doc.ergo",
       "decl": "trailing",
-      "from": "\td.insertAt(i, []uint8{eCommentSep, ePut}",
-      "to": "\td.insertAt(i, []uint8{eSpace, ePut}",
+      "from": "\td.insert2(i, pack(eCommentSep, 0, 1, 0), pack(ePut, fString, w, ti))\n",
+      "to": "\td.insert2(i, pack(eSpace, 0, 1, 0), pack(ePut, fString, w, ti))\n",
       "rule": "R13: trailing comments on consecutive lines align.",
       "killers": ["compiler/format:R13Comments"],
       "gap": "not-run-crunch"

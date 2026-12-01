@@ -56,9 +56,11 @@ test R8BinaryChains {
 	assert fixture("let long = firstOperandName + secondOperandName*thirdOperandName - fourthOperandName + fifthOperand\n", "let long =\n\tfirstOperandName + secondOperandName * thirdOperandName - fourthOperandName + fifthOperand\n")
 }
 
-// R9 (departure, chainBreaks): a selector chain never breaks.
+// R9 (owner, 2026-12-01: "Never break chains"): a selector chain stays on
+// one line; only its arguments break, by width.
 test R9ChainsStay {
 	assert fixture("let s = items.filter(keep).mapped(twice).reduced(sum).text()\n", "let s = items.filter(keep).mapped(twice).reduced(sum).text()\n")
+	assert fixture("let s = itemsOfTheList.filtered(keepTheGoodOnes).mapped(doubleEachOfThem).reduced(sumThemAllUp).text(base)\n", "let s = itemsOfTheList.filtered(keepTheGoodOnes).mapped(doubleEachOfThem).reduced(\n\tsumThemAllUp,\n).text(base)\n")
 }
 
 // R10: an if whose blocks hold one statement each is one line when it
@@ -71,6 +73,8 @@ test R10Ifs {
 // R11: `case` at the match's indentation, the body below it.
 test R11MatchArms {
 	assert fixture("func f(a int) int {\n\tmatch a { case 1: return 2\n\tcase _: return 0 }\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1:\n\t\treturn 2\n\tcase _:\n\t\treturn 0\n\t}\n}\n")
+	// A case's alternatives keep the separator the source writes.
+	assert fixture("func f(a int) int {\n\tmatch a {\n\tcase 1|2 , 3:\n\t\treturn 2\n\t}\n\t0\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1 | 2, 3:\n\t\treturn 2\n\t}\n\t0\n}\n")
 }
 
 // R12: a one-arm catch of one statement is one line when it fits.
