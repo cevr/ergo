@@ -120,6 +120,26 @@
       "to": ".Append(intern(t, x.Vals)).Append(intern(t, x.Func))",
       "rule": "The binary form carries each memo table's fill, as the JSON form does.",
       "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
+    },
+    {
+      "name": "ir-head-sig-drops-tparams",
+      "origin": "ir head tparams",
+      "file": "compiler/ir/head.ergo",
+      "decl": "sigText",
+      "from": "\tlet tparams = if f.TParams.Len() == 0 { \"\" } else { \",\\\"tparams\\\":\" + quotedList(f.TParams) }",
+      "to": "\tlet tparams = \"\"",
+      "rule": "A generic function's signature in the head keeps its type parameters (tparams), as the Go IR builder writes them: WriteHead of ReadHead is the text again (HeadRoundTrips).",
+      "killers": ["compiler/ir:law:HeadRoundTrips"]
+    },
+    {
+      "name": "ir-binary-sig-skips-tparams",
+      "origin": "ir head tparams",
+      "file": "compiler/ir/binary.ergo",
+      "decl": "sigWords",
+      "from": "\ttextList(textList(textList(out, f.TParams, t), f.Params, t), f.Results, t)",
+      "to": "\ttextList(textList(out, f.Params, t), f.Results, t)",
+      "rule": "The binary form writes a signature's tparams where its reader (hSig) reads them: the JSON and binary forms read back equal (BinaryAgreesWithJSON).",
+      "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
     }
   ]
 }
