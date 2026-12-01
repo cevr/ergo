@@ -62,6 +62,9 @@ func TestIRWriteAgreesWithGo(t *testing.T) {
 			t.Fatalf("%s: IRWrite: %v", name, err)
 		}
 		text, ok := strings.CutPrefix(got, "ok\n")
+		if ok && f.Head != nil {
+			text, ok = irSpliceHead(t, name, text, want)
+		}
 		if ok && text == string(want) {
 			return
 		}
@@ -168,6 +171,23 @@ func TestIRWriteAgreesWithGo(t *testing.T) {
 	}
 }
 
+// irSpliceHead is body (compiler/ir's Write of a file's functions) with
+// the head compiler/ir reads from the file want and writes again
+// (api.IRWriteHead) spliced in as the Go IR builder splices its own
+// (lower's ir_head.go): the whole file as compiler/ir writes it.
+func irSpliceHead(t *testing.T, name, body string, want []byte) (string, bool) {
+	t.Helper()
+	got, err := linked.IRWriteHead(context.Background(), string(want))
+	if err != nil {
+		t.Fatalf("%s: IRWriteHead: %v", name, err)
+	}
+	head, ok := strings.CutPrefix(got, "ok\n")
+	if !ok || !strings.HasSuffix(body, "}") {
+		return got, false
+	}
+	return body[:len(body)-1] + `,"head":` + head + "}", true
+}
+
 // irPrograms is the cmd package of every examples/ module, as ergo build
 // lowers them.
 func irPrograms(t *testing.T) []string {
@@ -201,6 +221,9 @@ type irFile struct {
 	Files  []string `json:"files"`
 	Funcs  []irFunc `json:"funcs"`
 	Shared []string `json:"shared,omitempty"`
+	// Head is the IR head (lower's irHead), which the builder splices
+	// after the file's fields; compiler/ir writes it apart (WriteHead).
+	Head json.RawMessage `json:"head,omitempty"`
 }
 
 type irFunc struct {
