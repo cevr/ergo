@@ -1281,7 +1281,7 @@ func remainingLines(out CheckOutcome) string {
 func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 	with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
 		for f in files {
-			let _ = runFmtFiles([]string{f}, "/ws", FmtOptions{Paths: []string{f}, Check: false, Stdin: false, Json: false, Help: false, HelpAll: false})
+			let _ = runFmtFiles([]string{f}, "/ws", FmtOptions{Paths: []string{f}, Check: false, Stdin: false, Json: false, Help: false, HelpAll: false, Next: false, Laws: false})
 		}
 	}
 	let lintOut = io.NewRecorder()

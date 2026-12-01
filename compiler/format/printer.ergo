@@ -42,6 +42,11 @@ type Printer {
 	// already broken a line before the current item, so the item has a
 	// continuation level (go/printer's ws == ignore in parameters).
 	ListIndented bool,
+	// D is the element stream of Canonical (pretty.ergo); Blank, when not
+	// -1, is the blank line before the next text (1) or none (0), for the
+	// imports printed out of source order.
+	D     Doc,
+	Blank int,
 }
 
 // Walk is go/printer's walkBinary result for one binary expression.
