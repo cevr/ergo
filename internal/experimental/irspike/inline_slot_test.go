@@ -43,7 +43,7 @@ func lowerInlineSlot(t *testing.T, u lower.Unit, mode string) lower.IRReport {
 // Slot row whose Go type is known at the call (8: get and pass, pass's
 // own F now a Go type parameter of its body), 7 of their failures a field
 // of a local (get's `return e.Error`); pass keeps no source body; with
-// the case off none is copied and pass keeps its source body. A count,
+// the case off none is copied, and pass still takes the IR. A count,
 // not a time: the output is the same either way, so only the counters see
 // the exclusion put back or the field failure refused (mutants
 // inline-slot-excluded, fail-field-refused).
@@ -60,10 +60,9 @@ func TestIRInlineSlotCounts(t *testing.T) {
 		lower.SetFailTypedLoweringForTest(prev)
 		replay := "replay: ERGO_IRSPIKE_SEED=" + itoa(seed) + " ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRInlineSlotCounts$' ./internal/experimental/irspike"
 		// pass[F] passes its own Slot row on: its Go type parameter on the
-		// IR, a source body with the case off.
-		const reason = "generic call with a row type argument of the caller"
-		if on.InlinedSlots != 8 || off.InlinedSlots != 0 || on.FailFields != 7 || len(on.Fallback) != 0 || off.Fallback[reason] != 1 {
-			t.Errorf("seed %d: %d calls with a Slot row inlined (%d off), %d field failures, fallback %v (off %v); want 8, 0, 7, none (off: pass's source body)\n%s\n%s", seed, on.InlinedSlots, off.InlinedSlots, on.FailFields, on.Fallback, off.Fallback, replay, text)
+		// IR, with the case off too (the caller's row parameter, 2b5645f44b).
+		if on.InlinedSlots != 8 || off.InlinedSlots != 0 || on.FailFields != 7 || len(on.Fallback) != 0 || len(off.Fallback) != 0 {
+			t.Errorf("seed %d: %d calls with a Slot row inlined (%d off), %d field failures, fallback %v (off %v); want 8, 0, 7, none (none off)\n%s\n%s", seed, on.InlinedSlots, off.InlinedSlots, on.FailFields, on.Fallback, off.Fallback, replay, text)
 		}
 		// FAILJUMP-TYPED: the failures read from a field or a local whose
 		// Go type is a struct jump to their arm (get(one(i))'s and pass's

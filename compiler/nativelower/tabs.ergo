@@ -1,0 +1,174 @@
+import compiler/ir
+import slices
+import strings
+
+// TabsFolded is file with the Go route's memo tables (internal/sketch/lower
+// tabulate.go) folded away, by the IR head's Tabs: one record per table,
+// its pure function, the global of its flags, the global of its values and
+// its Fill. The Go text calls a tabulated function as
+//
+//	if (&flags[i]).Ready() { v = vals[i] } else { v = fill(i, args…) }
+//
+// where fill calls the function and publishes its result. Natively each
+// Ready on an element of a table's flags is the constant false, each read
+// of an element of its values (then never run) the zero of the element's
+// type, and each fill(i, args…) a call of the function on args: every
+// call computes its value. The function is pure, so the result, the output and any defect
+// are the Go route's (a table changes none of them, tabulate.go); no
+// global array, no address of an element and no atomic flag is left to
+// lower. A fill whose index is not a local or a constant (one whose
+// evaluation could do something) is left as it is.
+func TabsFolded(file ir.File, tabs []ir.HeadTab, vars []ir.HeadVar) ir.File {
+	if tabs.Len() == 0 {
+		return file
+	}
+	let mut strs = file.Strs
+	let tBool = strOf(&strs, "bool")
+	let vFalse = strOf(&strs, "false")
+	let constK = ir.KindCode(ir.TExpr, "const")
+	let zeroK = ir.KindCode(ir.TExpr, "zero")
+	let mut funcs = []ir.Func{}
+	for f in file.Funcs {
+		let mut b = f.Body
+		for at in 0..b.Kind.Len() {
+			let id = at + 1
+			let kind = ir.KindOf(b.Kind[at]).Name
+			if kind == "mcall" && strAt(strs, slotOf(b, id, 1)) == "Ready" && tabOfFlags(b, strs, tabs, slotOf(b, id, 0)) >= 0 {
+				b.Kind[at] = constK
+				b.A[at] = tBool
+				b.B[at] = uint32(b.Extra.Len())
+				b.Extra = b.Extra.Append(vFalse).Append(uint32(0))
+			} else if kind == "index" && tabOfVals(b, strs, tabs, slotOf(b, id, 0)) >= 0 {
+				let vals = tabs[tabOfVals(b, strs, tabs, slotOf(b, id, 0))].Vals
+				let elem = elemOf(vars, vals)
+				if elem != "" {
+					b.Kind[at] = zeroK
+					b.A[at] = strOf(&strs, elem)
+					b.B[at] = uint32(0)
+				}
+			} else if kind == "call" {
+				let t = tabOfFill(strs, tabs, strAt(strs, slotOf(b, id, 1)))
+				let args = int(slotOf(b, id, 2))
+				if t >= 0 && args > 0 && args < b.Extra.Len() && int(b.Extra[args]) >= 1 && plainIndex(b, b.Extra[args+1]) {
+					let n = int(b.Extra[args])
+					let list = b.Extra.Len()
+					b.Extra = b.Extra.Append(uint32(n - 1))
+					for k in 2..n+1 {
+						b.Extra = b.Extra.Append(b.Extra[args+k])
+					}
+					let name = strOf(&strs, tabs[t].Func)
+					b.B[at] = uint32(b.Extra.Len())
+					b.Extra = b.Extra.Append(name).Append(uint32(list))
+				}
+			}
+		}
+		funcs = funcs.Append(ir.Func{..f, Body: b})
+	}
+	ir.File{..file, Funcs: funcs, Strs: strs}
+}
+
+// strOf is the index of s in strs, appended when it is not there.
+func strOf(strs mut []string, s string) uint32 {
+	for i, x in *strs {
+		if x == s {
+			return uint32(i)
+		}
+	}
+	*strs = (*strs).Append(s)
+	uint32((*strs).Len() - 1)
+}
+
+func strAt(strs []string, i uint32) string {
+	if int(i) < strs.Len() { strs[int(i)] } else { "" }
+}
+
+// slotOf is row id's j-th slot (ir.Slot), 0 for a row or slot b does not
+// hold.
+func slotOf(b ir.Body, id int, j int) uint32 {
+	if id <= 0 || id > b.Kind.Len() {
+		return 0
+	}
+	let n = ir.KindOf(b.Kind[id-1]).Slots.Len()
+	if j >= n {
+		return 0
+	}
+	if j == 0 {
+		return b.A[id-1]
+	}
+	if n <= 2 {
+		return b.B[id-1]
+	}
+	let at = int(b.B[id-1]) + j - 1
+	if at <= 0 || at >= b.Extra.Len() { 0 } else { b.Extra[at] }
+}
+
+func kindAt(b ir.Body, id uint32) string {
+	if id == 0 || int(id) > b.Kind.Len() { "" } else { ir.KindOf(b.Kind[int(id)-1]).Name }
+}
+
+// tabOfFlags is the table whose flags row x takes an element's address of
+// (&flags[i]), -1 for none.
+func tabOfFlags(b ir.Body, strs []string, tabs []ir.HeadTab, x uint32) int {
+	if kindAt(b, x) != "addr" {
+		return -1
+	}
+	let ix = slotOf(b, int(x), 0)
+	if kindAt(b, ix) != "index" {
+		return -1
+	}
+	let g = slotOf(b, int(ix), 0)
+	if kindAt(b, g) != "global" {
+		return -1
+	}
+	let name = strAt(strs, slotOf(b, int(g), 0))
+	for i, t in tabs {
+		if t.Flags == name {
+			return i
+		}
+	}
+	-1
+}
+
+// tabOfVals is the table whose values global row x reads, -1 for none.
+func tabOfVals(b ir.Body, strs []string, tabs []ir.HeadTab, x uint32) int {
+	if kindAt(b, x) != "global" {
+		return -1
+	}
+	let name = strAt(strs, slotOf(b, int(x), 0))
+	for i, t in tabs {
+		if t.Vals == name {
+			return i
+		}
+	}
+	-1
+}
+
+// elemOf is the element type of the array global name of vars ([N]T: T),
+// "" when vars does not declare it so.
+func elemOf(vars []ir.HeadVar, name string) string {
+	for v in vars {
+		if v.Name == name && v.Type.Len() > 0 && v.Type[0:1] == "[" {
+			let close = strings.Index(v.Type, "]")
+			if close > 0 {
+				return v.Type[close+1 : v.Type.Len()]
+			}
+		}
+	}
+	""
+}
+
+// tabOfFill is the table whose Fill is name, -1 for none.
+func tabOfFill(strs []string, tabs []ir.HeadTab, name string) int {
+	for i, t in tabs {
+		if t.Fill == name {
+			return i
+		}
+	}
+	-1
+}
+
+// plainIndex says row x reads a local or is a constant: dropping it does
+// nothing.
+func plainIndex(b ir.Body, x uint32) bool {
+	slices.Contains([]string{"local", "const"}, kindAt(b, x))
+}

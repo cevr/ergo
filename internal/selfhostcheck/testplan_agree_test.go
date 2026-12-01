@@ -465,7 +465,7 @@ type Choice = Left{} | Right{ Flag bool }
 type Bit int where 2 <= it && it <= 4
 type AtCap int where 0 <= it && it <= 255
 type PastCap int where 0 <= it && it <= 256
-type CyNode { Next *CyNode }
+type CyNode { Next mut CyNode }
 type ZeroCtor { n int }
 func NewZeroCtor() ZeroCtor { ZeroCtor{n: 0} }
 type PlainCtor { n int }

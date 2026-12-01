@@ -38,9 +38,12 @@ let Mem = uint8(255)
 // the register of an operand that dies there; Extra[i] are the slots op i
 // reads besides its operands (the reference-count calls at it); Like[First[s] + w]
 // is a word (in the same layout) word w of s is copied from or to, or -1:
-// s would rather share its register when it is free, so that the copy
-// moves nothing. An empty
-// Pool and Saved is the allocator off.
+// the words Like joins, directly or through others, would rather share a
+// register, so that their copies move nothing (a word takes the register
+// of one placed before it when that register is free wherever s is
+// occupied); Reserve[i] are the Pool registers op i's form writes besides
+// its own slots' registers (its scratch): no slot occupied at op i holds
+// one. An empty Pool and Saved is the allocator off.
 type Request {
 	F       nativeobj.Func,
 	Words   []int,
@@ -53,6 +56,7 @@ type Request {
 	Reuse   []bool,
 	Extra   [][]int,
 	Like    []int,
+	Reserve [][]uint8,
 }
 
 // Alloc is where each slot word of a function lives: Regs[First[s]+w] is
@@ -387,6 +391,22 @@ func Allocate(r Request) Alloc {
 	let weight = weights(f, k, costs)
 	let clob = clobberedPoints(r, pl.pw)
 	let mut held = []uint64{uint64(0)}.Repeat(all.Len() * pl.pw)
+	// An op's scratch registers are held at both its points.
+	for i in 0..n {
+		if i < r.Reserve.Len() {
+			for reg in r.Reserve[i] {
+				let c = slices.Index(all, reg)
+				if c >= 0 {
+					setBit(&held, c*pl.pw, 2*i)
+					setBit(&held, c*pl.pw, 2*i+1)
+				}
+			}
+		}
+	}
+	let class = likeClasses(r.Like, total)
+	// A parameter's hint (its arrival register) is its own: a word joined
+	// to it does not take it first.
+	let paramWords = if f.Params.Len() >= k { total } else { first[f.Params.Len()] }
 	let mut opened = []bool{false}.Repeat(all.Len())
 	let mut todo = []int{}
 	for t in 0..k {
@@ -399,12 +419,27 @@ func Allocate(r Request) Alloc {
 		for w in 0..r.Words[s] {
 			let h = if first[s]+w < r.Hints.Len() { slices.Index(all, r.Hints[first[s]+w]) } else { -1 }
 			let lw = first[s] + w
-			let like = if lw < r.Like.Len() && r.Like[lw] >= 0 { slices.Index(all, regs[r.Like[lw]]) } else { -1 }
+			// The first register a word joined to this one holds that is
+			// free wherever s is occupied, else the first such register one
+			// of them that is no parameter is hinted.
+			let mut like = -1
+			for m in class[lw] {
+				let rc = if regs[m] == Mem { -1 } else { slices.Index(all, regs[m]) }
+				if like < 0 && rc >= 0 && !overlaps(held, rc, pl, s) {
+					like = rc
+				}
+			}
+			for m in class[lw] {
+				let hc = if m >= paramWords && m < r.Hints.Len() && r.Hints[m] != Mem { slices.Index(all, r.Hints[m]) } else { -1 }
+				if like < 0 && hc >= 0 && !overlaps(held, hc, pl, s) {
+					like = hc
+				}
+			}
 			let mut pick = -1
 			for i in -2..all.Len() {
 				let c = if i == -2 { h } else if i == -1 { like } else { i }
 				let saved = c >= r.Pool.Len()
-				if pick < 0 && c >= 0 && slices.Index(got, c) < 0 && !overlaps(held, c, pl, s) && (saved || !pl.crosses[s]) && (!saved || opened[c] || weight[s] >= worthSaving) {
+				if pick < 0 && c >= 0 && slices.Index(got, c) < 0 && (i == -1 || !overlaps(held, c, pl, s)) && (saved || !pl.crosses[s]) && (!saved || opened[c] || weight[s] >= worthSaving) {
 					pick = c
 				}
 			}
@@ -473,6 +508,44 @@ func Allocate(r Request) Alloc {
 		}
 	}
 	Alloc{Regs: regs, First: first, Split: split, Reload: reload}
+}
+
+// likeClasses are, for each of total words, the words like joins it to,
+// directly or through others (itself among them), in word order.
+func likeClasses(like []int, total int) [][]int {
+	let mut parent = []int{}
+	for x in 0..total {
+		parent = parent.Append(x)
+	}
+	for x in 0..total {
+		if x < like.Len() && like[x] >= 0 && like[x] < total {
+			let a = rootOf(parent, x)
+			let b = rootOf(parent, like[x])
+			if a != b {
+				parent[a] = b
+			}
+		}
+	}
+	let mut members = [][]int{[]int{}}.Repeat(total)
+	let mut roots = []int{}
+	for x in 0..total {
+		let t = rootOf(parent, x)
+		roots = roots.Append(t)
+		members[t] = members[t].Append(x)
+	}
+	let mut out = [][]int{}
+	for x in 0..total {
+		out = out.Append(members[roots[x]])
+	}
+	out
+}
+
+func rootOf(parent []int, x int) int {
+	let mut t = x
+	for parent[t] != t {
+		t = parent[t]
+	}
+	t
 }
 
 // overlapsRow says register row reg is held at a point of pts.
@@ -598,8 +671,9 @@ func drawnOp(kind int, i int, a int, b int, l int) nativeobj.Op {
 // drawnRequest is a function of nine slots (slots 1, 4 and 7 two words, slot 5
 // three, slot 8 four) drawn from codes, so that loops, branches, calls and more
 // live slots than the three pool registers come up; its calls clobber,
-// its AddrOf targets are fixed, slot 3 is written at entry and parameter
-// 0 asks for register 2.
+// its AddrOf targets are fixed, slot 3 is written at entry, parameter 0
+// asks for register 2, and words have drawn copy partners (Like) and ops
+// drawn scratch registers (Reserve).
 func drawnRequest(codes []int) Request {
 	let k = 9
 	let mut ops = []nativeobj.Op{}
@@ -629,9 +703,22 @@ func drawnRequest(codes []int) Request {
 	}
 	let mut entry = []bool{false}.Repeat(k)
 	entry[3] = true
-	let mut hints = []uint8{Mem}.Repeat(FirstWords(words)[k-1] + 4)
+	let total = FirstWords(words)[k-1] + 4
+	let mut hints = []uint8{Mem}.Repeat(total)
 	hints[0] = uint8(2)
-	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool, Saved: lawSaved, Reuse: reuse, Extra: [][]int{}, Like: []int{}}
+	// Copy partners and scratch registers drawn from the same codes: about
+	// one word in two has a partner, one op in three reserves a register.
+	let mut like = []int{-1}.Repeat(total)
+	let mut reserve = [][]uint8{}
+	for i, c0 in codes {
+		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
+		let x = i % total
+		if (c/13)%2 == 0 {
+			like[x] = (c / 17) % total
+		}
+		reserve = reserve.Append(if (c/19)%3 == 0 { []uint8{lawPool[(c/23)%3]} } else { []uint8{} })
+	}
+	Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: lawPool, Saved: lawSaved, Reuse: reuse, Extra: [][]int{}, Like: like, Reserve: reserve}
 }
 
 // respects says a keeps r by nativeobj.LiveAfter, the independent
@@ -639,8 +726,8 @@ func drawnRequest(codes []int) Request {
 // unless r.Reuse says it reads its operands first, and at op 0 the
 // parameters and the entry slots) and at its out point (the slots live
 // out of it and its results), the slots hold pairwise different
-// registers of r.Pool or r.Saved, and at a clobbering op only r.Saved
-// ones; a fixed slot, or one wider than three words, is in memory. A
+// registers of r.Pool or r.Saved, none of the op's r.Reserve, and at a
+// clobbering op only r.Saved ones; a fixed slot, or one wider than three words, is in memory. A
 // split slot is no parameter nor entry slot, holds no register at a
 // clobbering op, and is reloaded right after each one it lives out of,
 // whose only successor is the next op.
@@ -672,7 +759,7 @@ func respects(r Request, a Alloc) bool {
 						let reg = RegOf(a, s, w)
 						if reg != Mem {
 							let saved = slices.Index(r.Saved, reg) >= 0
-							if (r.Clobber[i] && (pt == 0 || !reuse) && !saved) || (slices.Index(r.Pool, reg) < 0 && !saved) || slices.Index(held, reg) >= 0 {
+							if (r.Clobber[i] && (pt == 0 || !reuse) && !saved) || (slices.Index(r.Pool, reg) < 0 && !saved) || slices.Index(held, reg) >= 0 || (i < r.Reserve.Len() && slices.Contains(r.Reserve[i], reg)) {
 								return false
 							}
 							held = held.Append(reg)
@@ -694,11 +781,56 @@ func respects(r Request, a Alloc) bool {
 }
 
 // AllocationRespectsInterference: on drawn functions with loops, calls,
-// address-taken slots and more live slots than registers, no two slots
-// live at the same op share a register, by the independent dataflow.
+// address-taken slots, more live slots than registers, copy partners and
+// scratch registers, no two slots live at the same op share a register
+// and no slot holds a scratch register of an op it is occupied at, by
+// the independent dataflow.
 law AllocationRespectsInterference(codes []int) {
 	let r = drawnRequest(codes)
 	respects(r, Allocate(r))
+}
+
+// copyChain is a constant copied m-1 times, each copy reading the one
+// before, its word joined to the next copy's, the constant hinted the
+// pool's last register; the return reads the last copy, and the constant
+// too when keep says so.
+func copyChain(m int, keep bool) Request {
+	let mut ops = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 1}}
+	for j in 1..m {
+		ops = ops.Append(nativeobj.Convert{Dst: j, Src: j - 1})
+	}
+	ops = ops.Append(nativeobj.Return{if keep { []int{0, m - 1} } else { []int{m - 1} }})
+	let mut like = []int{-1}.Repeat(m)
+	for j in 0..m-1 {
+		like[j] = j + 1
+	}
+	let mut hints = []uint8{Mem}.Repeat(m)
+	hints[0] = lawPool[2]
+	let f = nativeobj.Func{..lawFunc(ops, m), Params: []int{}}
+	Request{F: f, Words: []int{1}.Repeat(m), Fixed: []bool{false}.Repeat(m), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m), Hints: hints, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{true}.Repeat(ops.Len()), Extra: [][]int{}, Like: like, Reserve: [][]uint8{}}
+}
+
+// CopiesShareFreeRegisters: a chain of m copies, each reading the one
+// before (which dies there), its words joined each to the next copy's,
+// keeps the register its first value is hinted, though each copy's own
+// partner is placed after it: the words are joined through the chain.
+// When the first value stays live to the end, no copy takes its register
+// (it is not free there), and the copies share another.
+law CopiesShareFreeRegisters(m0 int) {
+	let m = (m0%4+4)%4 + 3
+	let free = copyChain(m, false)
+	let kept = copyChain(m, true)
+	let a = Allocate(free)
+	let b = Allocate(kept)
+	let mut shared = true
+	for j in 0..m {
+		shared = shared && RegOf(a, j, 0) == lawPool[2]
+	}
+	let mut others = true
+	for j in 2..m {
+		others = others && RegOf(b, j, 0) == RegOf(b, 1, 0)
+	}
+	respects(free, a) && respects(kept, b) && shared && RegOf(b, 0, 0) == lawPool[2] && RegOf(b, m-1, 0) != lawPool[2] && others
 }
 
 // LoopValuesKeepRegisters: a loop reads its bound k and its counter i on
@@ -739,7 +871,7 @@ law LoopValuesKeepRegisters(m0 int) {
 	})
 	let n = 4 + m
 	let f = nativeobj.Func{..lawFunc(ops, n), Params: []int{}}
-	let r = Request{F: f, Words: []int{1}.Repeat(n), Fixed: []bool{false}.Repeat(n), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(n), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}}
+	let r = Request{F: f, Words: []int{1}.Repeat(n), Fixed: []bool{false}.Repeat(n), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(n), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
 	let a = Allocate(r)
 	respects(r, a) && RegOf(a, k, 0) != Mem && RegOf(a, i, 0) != Mem
 }
@@ -774,7 +906,7 @@ law SavedRegistersHoldAcrossCalls(m0 int) {
 	for op in ops {
 		clobber = clobber.Append(nativeobj.IsCall(op))
 	}
-	let r = Request{F: f, Words: []int{1}.Repeat(4), Fixed: []bool{false}.Repeat(4), Clobber: clobber, Entry: []bool{false}.Repeat(4), Hints: []uint8{}, Pool: lawPool, Saved: lawSaved, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}}
+	let r = Request{F: f, Words: []int{1}.Repeat(4), Fixed: []bool{false}.Repeat(4), Clobber: clobber, Entry: []bool{false}.Repeat(4), Hints: []uint8{}, Pool: lawPool, Saved: lawSaved, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
 	let a = Allocate(r)
 	let none = Allocate(Request{..r, Saved: []uint8{}})
 
@@ -799,7 +931,7 @@ law SpillsWhatThePoolCannotHold(m0 int) {
 	}
 	ops = ops.Append(nativeobj.Return{Vals: []int{acc}})
 	let f = nativeobj.Func{..lawFunc(ops, m+1), Params: []int{}}
-	let r = Request{F: f, Words: []int{1}.Repeat(m + 1), Fixed: []bool{false}.Repeat(m + 1), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m + 1), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}}
+	let r = Request{F: f, Words: []int{1}.Repeat(m + 1), Fixed: []bool{false}.Repeat(m + 1), Clobber: []bool{false}.Repeat(ops.Len()), Entry: []bool{false}.Repeat(m + 1), Hints: []uint8{}, Pool: lawPool, Saved: []uint8{}, Reuse: []bool{}, Extra: [][]int{}, Like: []int{}, Reserve: [][]uint8{}}
 	let a = Allocate(r)
 	let mut inRegs = 0
 	for j in 0..m {

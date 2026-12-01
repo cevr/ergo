@@ -71,6 +71,8 @@ func listen(addr string) net.Listener fails os.Exit needs os.Ambient {
 	net.Listen(net.NewHost(), addr) catch {
 	case net.ListenFailed as f:
 		return os.Exit{Code: 1, Message: "counter-gui: cannot listen on \(f.Addr): \(f.Reason)"}
+	case net.Denied as d:
+		return os.Exit{Code: 1, Message: "counter-gui: may not listen on \(d.Addr)"}
 	}
 }
 

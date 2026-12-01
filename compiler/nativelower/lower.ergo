@@ -175,7 +175,7 @@ func copyMany(a mut objfmt.Amd64Asm, fr frame, ws []wordCopy) {
 			moves = moves.Append(ssaopt.Move{Dst: regAt(fr, c.dst, c.dw), Src: regAt(fr, c.src, c.sw)})
 		}
 	}
-	emitMoves(a, moves, []uint8{rax})
+	emitSwaps(a, moves)
 	for c in ws {
 		if regAt(fr, c.dst, c.dw) != ssaopt.Mem && !inReg(fr, c.src, c.sw) {
 			loadWord(a, fr, c.src, c.sw, regAt(fr, c.dst, c.dw))
@@ -382,23 +382,33 @@ func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i i
 	}
 }
 
-// likeWords pairs words dw.. of slot dst with words sw.. of slot src (n
-// of them) as copy partners: each word with none yet takes the other.
+// likeWords joins words dw.. of slot dst with words sw.. of slot src (n
+// of them) as copy partners (ssaopt.Request.Like): the last word of
+// dst's chain of partners points to the last of src's, so that every copy
+// joins the two classes.
 func likeWords(like0 []int, first []int, dst int, dw int, src int, sw int, n int) []int {
 	let mut like = like0
 	for w in 0..n {
-		let d = first[dst] + dw + w
-		let s = first[src] + sw + w
-		if d < like.Len() && s < like.Len() {
-			if like[d] < 0 {
-				like[d] = s
-			}
-			if like[s] < 0 {
-				like[s] = d
-			}
+		let d = lastLike(like, first[dst]+dw+w)
+		let s = lastLike(like, first[src]+sw+w)
+		if d >= 0 && s >= 0 && d != s {
+			like[d] = s
 		}
 	}
 	like
+}
+
+// lastLike is the word at the end of x's chain of partners, or -1 when x
+// is no word.
+func lastLike(like []int, x int) int {
+	if x < 0 || x >= like.Len() {
+		return -1
+	}
+	let mut t = x
+	for like[t] >= 0 {
+		t = like[t]
+	}
+	t
 }
 
 // allocRequest is what compiler/ssaopt needs of f. The slots whose
@@ -461,6 +471,8 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 			like = likeWords(like, wfirst, x.Dst, 1, x.Src, 0, words[x.Src])
 		case nativeobj.UnionData as x:
 			like = likeWords(like, wfirst, x.Dst, 0, x.Src, 1, words[x.Dst])
+		case nativeobj.UnionTag as x:
+			like = likeWords(like, wfirst, x.Dst, 0, x.Src, 0, 1)
 		case _:
 		}
 		match op {
@@ -488,7 +500,29 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 			}
 		}
 	}
-	ssaopt.Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: pool, Saved: if pool.Len() == 0 { []uint8{} } else { savedRegs }, Reuse: reuse, Extra: extra, Like: like}
+	// A value returned, or a call's result, would rather be in the result
+	// register it leaves or arrives in (a parameter keeps its own).
+	let sret = try returnsInMemory(p, f.Results, true)
+	for op in f.Ops {
+		let vals = match op {
+		case nativeobj.Return as x:
+			if sret { []int{} } else { x.Vals }
+		case nativeobj.Call as x:
+			x.Dsts
+		case _:
+			[]int{}
+		}
+		let mut rw = 0
+		for s in vals {
+			for w in 0..words[s] {
+				if rw < retRegs.Len() && s >= f.Params.Len() && hints[first[s]+w] == ssaopt.Mem {
+					hints[first[s]+w] = retRegs[rw]
+				}
+				rw = rw + 1
+			}
+		}
+	}
+	ssaopt.Request{F: f, Words: words, Fixed: fixed, Clobber: clobber, Entry: entry, Hints: hints, Pool: pool, Saved: if pool.Len() == 0 { []uint8{} } else { savedRegs }, Reuse: reuse, Extra: extra, Like: like, Reserve: [][]uint8{}}
 }
 
 func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, places []int, pool []uint8) frame fails nativeplan.NotLowered {
@@ -524,7 +558,8 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		}
 	}
 	let req = ssaopt.Request{..req0, Extra: extra}
-	let alloc = ssaopt.Allocate(req)
+	let bounded = inBounds(p, f, lens)
+	let alloc = try widened(p, f, req, ssaopt.Allocate(req), imm, addr, tests, lens, bounded)
 	let saved = ssaopt.UsedSaved(alloc, savedRegs)
 	let mut c = 8 * saved.Len()
 	// A slot no op names and the plan never counts (a dead local the IR
@@ -561,7 +596,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: inBounds(p, f, lens)}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -1107,9 +1142,20 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			// before the zeros.
 			try dropSlot(a, o, c.p, c.f, c.fr, x.Dst)
 		}
-		objfmt.MovImm64(a, rax, uint64(0))
+		// A register word takes its zero directly; the frame words through rax.
+		let mut zero = false
 		for w in 0..c.fr.words[x.Dst] {
-			storeWord(a, c.fr, x.Dst, w, rax)
+			let d = regAt(c.fr, x.Dst, w)
+			if d != ssaopt.Mem {
+				objfmt.MovImm64(a, d, uint64(0))
+				storeWord(a, c.fr, x.Dst, w, d)
+			} else {
+				if !zero {
+					objfmt.MovImm64(a, rax, uint64(0))
+					zero = true
+				}
+				storeWord(a, c.fr, x.Dst, w, rax)
+			}
 		}
 	case nativeobj.Arith as x:
 		if slotKind(*c, x.Dst) == nativeobj.KString && x.Kind == nativeobj.AAdd {
@@ -2024,7 +2070,7 @@ func lowerWithObs(p0 nativeobj.Package) (objfmt.Object, debug.Obs) fails nativep
 // imported package's function in the modes imported (nativeplan
 // LendsOfWith); its third result is imported and p0's own modes.
 func lowerWithObsIn(p0 nativeobj.Package, pool []uint8, imported nativeplan.Lends) (objfmt.Object, debug.Obs, nativeplan.Lends) fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Raised(try Dispatched(p0))))
+	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(p0)))))
 	try Escaped(p)
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()

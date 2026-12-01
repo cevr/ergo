@@ -339,6 +339,27 @@ func (g *irGo) stmt(b *strings.Builder, s *irgStmt, depth int) {
 		fmt.Fprintf(b, "%sfor %s := %s; %s < %s; %s++ {\n", in, l, g.expr(s.X), l, g.expr(s.Y), l)
 		g.stmts(b, s.Body, depth+1)
 		fmt.Fprintf(b, "%s}\n", in)
+	case "range":
+		k, v := "_", "_"
+		if s.Key != nil {
+			k = local(*s.Key)
+		}
+		if s.Val != nil {
+			v = local(*s.Val)
+		}
+		if s.Val == nil {
+			fmt.Fprintf(b, "%sfor %s := range %s {\n", in, k, g.expr(s.X))
+		} else {
+			fmt.Fprintf(b, "%sfor %s, %s := range %s {\n", in, k, v, g.expr(s.X))
+		}
+		if s.Key != nil {
+			fmt.Fprintf(b, "%s\t_ = %s\n", in, k)
+		}
+		if s.Val != nil {
+			fmt.Fprintf(b, "%s\t_ = %s\n", in, v)
+		}
+		g.stmts(b, s.Body, depth+1)
+		fmt.Fprintf(b, "%s}\n", in)
 	default:
 		fmt.Fprintf(b, "%sirgo_unknown_stmt_%s()\n", in, s.K)
 	}
@@ -387,6 +408,8 @@ func (g *irGo) expr(e *irgExpr) string {
 		return "*new(" + g.typ(e.T) + ")"
 	case "nil":
 		return "nil"
+	case "recover":
+		return "recover()"
 	case "pcall":
 		if e.Name == "GoWith" {
 			g.withs++

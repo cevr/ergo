@@ -604,14 +604,8 @@ debt	internal/sketch/lower/witspec.go:witArg	mark	"Host()"	witArg: a mark key th
 debt	internal/sketch/machinegraph/graph.go:reader.edgesOf	name	"Next"	reader.edgesOf: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/machinegraph/graph.go:reader.some	name	"Some"	reader.some: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketch/machinegraph/graph.go:reader.someOrNone	name	"None"	reader.someOrNone: a name key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
-debt	internal/sketch/mutantderive/derive.go:collectFlipSomeNone	flag	"isOptionType"	collectFlipSomeNone: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
-debt	internal/sketch/mutantderive/derive.go:collectFlipSomeNone	flag	"isSomeType"	collectFlipSomeNone: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
 debt	internal/sketch/mutantderive/derive.go:endsWithReturnOrUnreachable	name	"Unreachable"	endsWithReturnOrUnreachable: a name key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
-debt	internal/sketch/mutantderive/derive.go:isOptionType	flag	"isPreludeObj"	isOptionType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
 debt	internal/sketch/mutantderive/derive.go:isPreludeObj	mark	"stdlib.PreludePath"	isPreludeObj: a mark key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
-debt	internal/sketch/mutantderive/derive.go:isSomeType	flag	"isPreludeObj"	isSomeType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
-debt	internal/sketch/mutantderive/derive.go:unionZeroExpr	flag	"isPreludeObj"	unionZeroExpr: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
-debt	internal/sketch/mutantderive/derive.go:zeroExprForType	flag	"isPreludeObj"	zeroExprForType: a flag key taken on after PRIVILEGE-KEYS (1cff23a021); dies with the Go route	MR2-R3
 debt	internal/sketch/testplan/encoding.go:keyWhy	mark	"Host()"	keyWhy: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:InspectGo	flag	"ergoBody"	InspectGo: a flag key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	internal/sketchfront/inspect.go:InspectGo	mark	"Host()"	InspectGo: a mark key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
