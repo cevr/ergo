@@ -1,5 +1,6 @@
 {
   "about": "module work's mutants (SEMWS WS0, WS1, WS5a-early, WG0, WS9a, WG2, WG6a); each is judged by the module's tests and laws (scripts/examples -modules work) or by the cases of the binary that binds it (scripts/examples work), not by a compiler test. The law, test or case that kills each is named in its rule.",
+  "commands": {"residue": ["go", "run", "./scripts/residue"]},
   "mutants": [
     {
       "name": "settle-marker-alone",
@@ -2257,11 +2258,11 @@
       "rule": "The core reads a language only through the seam: no code import in modules/work/work (internal/residue TestWorkCoreReadsNoLanguage counts 0).",
       "anchor": {
         "tests": [
-          "internal/residue:TestWorkCoreReadsNoLanguage"
+          "command:residue"
         ]
       },
       "killers": [
-        "internal/residue:TestWorkCoreReadsNoLanguage"
+        "command:residue"
       ]
     },
     {
@@ -3345,11 +3346,11 @@
       "rule": "A script that runs work init, new or adopt keeps work's data in its scratch (internal/residue TestWorkScriptsKeepTheirRegistry).",
       "anchor": {
         "tests": [
-          "internal/residue:TestWorkScriptsKeepTheirRegistry"
+          "command:residue"
         ]
       },
       "killers": [
-        "internal/residue:TestWorkScriptsKeepTheirRegistry"
+        "command:residue"
       ]
     },
     {

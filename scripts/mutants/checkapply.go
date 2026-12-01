@@ -13,7 +13,7 @@ import (
 
 // checkApply is -check-apply (MN0; the rule LEDGER ROWS TRAVEL WITH THE
 // CODE): it judges nothing and only locates each selected row's edit, as
-// the runner and TestLedgerEditsApplyOnce do (anchor.Locate). For each row
+// the runner and LedgerEditsApplyOnce do (anchor.Locate). For each row
 // that does not apply it prints one line: the ledger, the row, its owner
 // (origin), why, and the last commit that changed how often its from occurs
 // in its file (git log -S), which is the commit that rewrote the code and

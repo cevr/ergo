@@ -1,6 +1,6 @@
 # Test functions that make a file or directory in the system temporary
 # directory and leave its removal to their caller
-# (TestTestsRemoveTheirTemporaryFiles; GS18). A row is `path<TAB>function`.
+# (TestsRemoveTheirTemporaryFiles; GS18). A row is `path<TAB>function`.
 # The test fails on a row that names no such function, so the list only
 # shrinks. Each row was read at the rule's start (2026-11-13): its caller
 # removes what it makes.

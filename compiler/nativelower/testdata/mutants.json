@@ -283,7 +283,7 @@
       "name": "nativelower-escape-closure-call-unchecked",
       "origin": "nativelower escape",
       "file": "compiler/nativelower/escape.ergo",
-      "decl": "escOp",
+      "decl": "closureCall",
       "from": "\t\t\tkeep(st, st.t[a], \"a closure call given it (CallClosure)\")\n",
       "to": "",
       "rule": "A frame address given to a closure call is refused (escape stack address), never lowered as a pointer that can outlive its with frame. Written unjudged in the backend crunch (2026-11-29).",
@@ -984,6 +984,36 @@
       "rule": "A function that emits no code because every call of it was inlined keeps its definition row: the defect report names its inlined frame (fixtures inlined and called, whose callees div and pick are unreached after inlining).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "nativelower-closure-target-keeps-not-kept",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "closureCall",
+      "from": "\t\t\tif st.sums[g].leaks&paramBit(j) != uint64(0) {\n\t\t\t\tkeep(st, bits, \"\\(st.p.Funcs[g].Name), a closure's target",
+      "to": "\t\t\tif false {\n\t\t\t\tkeep(st, bits, \"\\(st.p.Funcs[g].Name), a closure's target",
+      "rule": "A call of a function value whose targets are known keeps an argument when one of its targets keeps that parameter (ClosureTargetsKeepAsTheyDo, the soundness direction).",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
+    },
+    {
+      "name": "nativelower-closure-made-func-not-open",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "openFuncs",
+      "from": "\t\t\tcase nativeobj.MakeClosure as x:\n\t\t\t\tlet g = funcIndex(p, x.Target)\n\t\t\t\tif g >= 0 {\n\t\t\t\t\topen[g] = true",
+      "to": "\t\t\tcase nativeobj.MakeClosure as x:\n\t\t\t\tlet g = funcIndex(p, x.Target)\n\t\t\t\tif g >= 0 {\n\t\t\t\t\topen[g] = open[g]",
+      "rule": "A function the package makes a closure of may be called with any function value: its function-typed parameters' targets are unknown, and a call of them keeps every argument.",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
+    },
+    {
+      "name": "nativelower-closure-precise-keeps-all",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "closureCall",
+      "from": "\tlet mut known = !st.fnOpen[x.Fn]",
+      "to": "\tlet mut known = false",
+      "rule": "A call of a function value whose targets are known and keep nothing keeps nothing: a capture-free function value passed down a call is no refusal (ClosureTargetsKeepAsTheyDo, the precision direction).",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
     }
   ]
 }

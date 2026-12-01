@@ -4,7 +4,7 @@
 # path segment; "**/" is any depth. An exact row wins over a glob, and
 # names a tracked file. Budget "-" is a file not yet rewritten; a row
 # whose job starts "delete:" names the unit that removes the file.
-# TestDocsAreListed.
+# DocsAreListed.
 AGENTS.md	-	how an agent works in this repository: rules only
 GLOSSARY.md	-	one definition per term of the language and its tools as built
 NORTH_STAR.md	-	the principles, their order, the tiebreaks, what stays rejected
