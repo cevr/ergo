@@ -138,7 +138,7 @@ type omSess {
 	step   sync.Ref[int],
 	closes sync.Ref[int],
 	closed sync.Ref[bool],
-} implements explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr]
+} implements explore.PathSession[omCmd, explore.Observed[orchestrate.Observed, omReply, core.Never], OrchMemDriveErr], Closer
 
 func omObserveLive(st Store) orchestrate.Observed fails OrchMemDriveErr {
 	let evts = Events(st, 0) catch {

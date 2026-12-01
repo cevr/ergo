@@ -1,0 +1,697 @@
+cli commitment-add -actor string | input.Actor (string) (required)
+cli commitment-add -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-add -id string | input.ID (string) (required)
+cli commitment-add -kind string | input.Kind (string) (required)
+cli commitment-add -title string | input.Title (string) (required)
+cli commitment-assign -actor string | input.Actor (string) (required)
+cli commitment-assign -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-assign -id string | input.ID (string) (required)
+cli commitment-assign -lane string | input.Lane (string) (required)
+cli commitment-assign -owner string | input.Owner (string) (required)
+cli commitment-decide -actor string | input.Actor (string) (required)
+cli commitment-decide -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-decide -id string | input.ID (string) (required)
+cli commitment-decide -note string | input.Note (string) (required)
+cli commitment-decide -withdraw | input.Withdraw (bool)
+cli commitment-land -actor string | input.Actor (string) (required)
+cli commitment-land -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli commitment-land -id string | input.ID (string) (required)
+cli commitment-land -landed-sha string | input.LandedSHA (string) (required)
+cli commitment-list -owner string | input.Owner (json.Optional[string]) (optional)
+cli commitment-list -status string | input.Status (json.Optional[string]) (optional)
+cli decision-list -category string | input.Category (json.Optional[string]) (optional)
+cli decision-list -limit int | input.Limit (json.Optional[int]) (optional)
+cli decision-list -offset int | input.Offset (json.Optional[int]) (optional)
+cli decision-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli decision-list -run string | input.Run (json.Optional[string]) (optional)
+cli decision-list -scope string | input.Scope (json.Optional[string]) (optional)
+cli decision-list -status string | input.Status (json.Optional[string]) (optional)
+cli decision-list -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli decision-record -actor string | input.Actor (string) (required)
+cli decision-record -body string | input.Body (string) (required)
+cli decision-record -category string | input.Category (string) (required)
+cli decision-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli decision-record -created-at string | input.CreatedAt (json.Optional[string]) (optional)
+cli decision-record -id string | input.ID (string) (required)
+cli decision-record -repo string | input.Repo (string) (required)
+cli decision-record -run string | input.Run (string) (required)
+cli decision-record -scope string | input.Scope (string) (required)
+cli decision-record -status string | input.Status (json.Optional[string]) (optional)
+cli decision-record -supersedes string | input.Supersedes (json.Optional[string]) (optional)
+cli decision-record -title string | input.Title (string) (required)
+cli decision-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli event-log -actor string | input.Actor (json.Optional[string]) (optional)
+cli event-log -kind string | input.Kind (json.Optional[string]) (optional)
+cli event-log -limit int | input.Limit (json.Optional[int]) (optional)
+cli event-log -offset int | input.Offset (json.Optional[int]) (optional)
+cli event-log -order string | input.Order (json.Optional[string]) (optional)
+cli event-log -repo string | input.Repo (json.Optional[string]) (optional)
+cli event-log -run string | input.Run (json.Optional[string]) (optional)
+cli event-log -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli event-record -actor string | input.Actor (string) (required)
+cli event-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli event-record -created-at string | input.CreatedAt (json.Optional[string]) (optional)
+cli event-record -kind string | input.Kind (string) (required)
+cli event-record -repo string | input.Repo (string) (required)
+cli event-record -run string | input.Run (string) (required)
+cli event-record -source-key string | input.SourceKey (json.Optional[string]) (optional)
+cli event-record -summary string | input.Summary (string) (required)
+cli event-record -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli events-since -kind string | input.Kind (json.Optional[string]) (optional)
+cli events-since -limit int | input.Limit (json.Optional[int]) (optional)
+cli events-since -repo string | input.Repo (json.Optional[string]) (optional)
+cli events-since -run string | input.Run (json.Optional[string]) (optional)
+cli events-since -since int | input.Since (json.Optional[int]) (optional)
+cli events-since -source string | input.Source (json.Optional[string]) (optional)
+cli events-since -unit-id string | input.UnitID (json.Optional[string]) (optional)
+cli host-processes -comm string | input.Comm (json.Optional[string]) (optional)
+cli host-processes -limit int | input.Limit (json.Optional[int]) (optional)
+cli host-processes -pid int | input.PID (json.Optional[int]) (optional)
+cli host-readiness -max-disk-pct string | input.MaxDiskPct (json.Optional[string]) (optional)
+cli host-readiness -max-load string | input.MaxLoad (json.Optional[string]) (optional)
+cli host-readiness -min-mem-gi-b string | input.MinMemGiB (json.Optional[string]) (optional)
+cli host-readiness -previous-state string | input.PreviousState (json.Optional[string]) (optional)
+cli host-readiness -recovery-max-disk-pct string | input.RecoveryMaxDiskPct (json.Optional[string]) (optional)
+cli host-readiness -recovery-max-load string | input.RecoveryMaxLoad (json.Optional[string]) (optional)
+cli host-readiness -recovery-min-mem-gi-b string | input.RecoveryMinMemGiB (json.Optional[string]) (optional)
+cli host-readiness -volume string | input.Volume (json.Optional[string]) (optional)
+cli host-status -volumes string | input.Volumes ([]string) (repeated)
+cli import-plan -actor string | input.Actor (string) (required)
+cli import-plan -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli import-plan -repo string | input.Repo (string) (required)
+cli import-plan -run string | input.Run (string) (required)
+cli import-plan -text string | input.Text (string) (required)
+cli landing-begin -actor string | input.Actor (string) (required)
+cli landing-begin -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli landing-begin -expected-head string | input.ExpectedHead (string) (required)
+cli landing-begin -lifetime-seconds int | input.LifetimeSeconds (int) (required)
+cli landing-begin -repo string | input.Repo (string) (required)
+cli landing-begin -run string | input.Run (string) (required)
+cli landing-end -actor string | input.Actor (string) (required)
+cli landing-end -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli landing-end -new-head string | input.NewHead (string) (required)
+cli landing-end -repo string | input.Repo (string) (required)
+cli landing-end -run string | input.Run (string) (required)
+cli landing-list -limit int | input.Limit (json.Optional[int]) (optional)
+cli landing-list -offset int | input.Offset (json.Optional[int]) (optional)
+cli landing-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli landing-list -run string | input.Run (json.Optional[string]) (optional)
+cli landing-record -actor string | input.Actor (string) (required)
+cli landing-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli landing-record -group-id string | input.GroupID (string) (required)
+cli landing-record -head string | input.Head (string) (required)
+cli landing-record -landed-at string | input.LandedAt (json.Optional[string]) (optional)
+cli landing-record -landing-number int | input.LandingNumber (int) (required)
+cli landing-record -log-path string | input.LogPath (json.Optional[string]) (optional)
+cli landing-record -repo string | input.Repo (string) (required)
+cli landing-record -run string | input.Run (string) (required)
+cli landing-record -summary string | input.Summary (string) (required)
+cli landing-record -tips string | input.Tips ([]string) (repeated)
+cli query -limit int | input.Limit (json.Optional[int]) (optional)
+cli query -sql string | input.SQL (string) (required)
+cli question-answer -actor string | input.Actor (string) (required)
+cli question-answer -answer string | input.Answer (string) (required)
+cli question-answer -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli question-answer -id int | input.ID (int) (required)
+cli question-answer -withdraw | input.Withdraw (bool)
+cli question-ask -actor string | input.Actor (string) (required)
+cli question-ask -assumption string | input.Assumption (string) (required)
+cli question-ask -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli question-ask -concrete-action string | input.ConcreteAction (string) (required)
+cli question-ask -id int | input.ID (json.Optional[int]) (optional)
+cli question-ask -prompt string | input.Prompt (string) (required)
+cli question-list -open-only | input.OpenOnly (bool)
+cli queue-list -status string | input.Status (json.Optional[string]) (optional)
+cli queue-remove -actor string | input.Actor (string) (required)
+cli queue-remove -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli queue-remove -key string | input.Key (string) (required)
+cli queue-upsert -actor string | input.Actor (string) (required)
+cli queue-upsert -body string | input.Body (string) (required)
+cli queue-upsert -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli queue-upsert -key string | input.Key (string) (required)
+cli queue-upsert -priority int | input.Priority (int) (required)
+cli queue-upsert -status string | input.Status (string) (required)
+cli queue-upsert -tags string | input.Tags ([]string) (repeated)
+cli queue-upsert -title string | input.Title (string) (required)
+cli receipt-record -actor string | input.Actor (string) (required)
+cli receipt-record -command string | input.Command (string) (required)
+cli receipt-record -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli receipt-record -exit-code int | input.ExitCode (int) (required)
+cli receipt-record -exit-lines string | input.ExitLines (string) (required)
+cli receipt-record -head string | input.Head (string) (required)
+cli receipt-record -id string | input.ID (string) (required)
+cli receipt-record -kind string | input.Kind (string) (required)
+cli receipt-record -repo string | input.Repo (string) (required)
+cli receipt-record -run string | input.Run (string) (required)
+cli run-summary -landings-limit int | input.LandingsLimit (json.Optional[int]) (optional)
+cli run-summary -repo string | input.Repo (string) (required)
+cli run-summary -run string | input.Run (string) (required)
+cli session-report -actor string | input.Actor (string) (required)
+cli session-report -agent string | input.Agent (json.Optional[string]) (optional)
+cli session-report -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli session-report -ended string | input.Ended (json.Optional[string]) (optional)
+cli session-report -file string | input.File (json.Optional[string]) (optional)
+cli session-report -head string | input.Head (json.Optional[string]) (optional)
+cli session-report -host string | input.Host (json.Optional[string]) (optional)
+cli session-report -model string | input.Model (json.Optional[string]) (optional)
+cli session-report -outcome string | input.Outcome (json.Optional[string]) (optional)
+cli session-report -parent string | input.Parent (json.Optional[string]) (optional)
+cli session-report -repo string | input.Repo (json.Optional[string]) (optional)
+cli session-report -rev int | input.Rev (int) (required)
+cli session-report -role string | input.Role (json.Optional[string]) (optional)
+cli session-report -round int | input.Round (json.Optional[int]) (optional)
+cli session-report -run string | input.Run (json.Optional[string]) (optional)
+cli session-report -session string | input.Session (string) (required)
+cli session-report -started string | input.Started (json.Optional[string]) (optional)
+cli session-report -unit string | input.Unit (json.Optional[string]) (optional)
+cli session-report -verdict string | input.Verdict (json.Optional[string]) (optional)
+cli unit-accept -actor string | input.Actor (string) (required)
+cli unit-accept -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-accept -head string | input.Head (string) (required)
+cli unit-accept -id string | input.ID (string) (required)
+cli unit-accept -repo string | input.Repo (string) (required)
+cli unit-accept -run string | input.Run (string) (required)
+cli unit-close -actor string | input.Actor (string) (required)
+cli unit-close -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-close -id string | input.ID (string) (required)
+cli unit-close -repo string | input.Repo (string) (required)
+cli unit-close -run string | input.Run (string) (required)
+cli unit-land -actor string | input.Actor (string) (required)
+cli unit-land -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-land -head string | input.Head (string) (required)
+cli unit-land -id string | input.ID (string) (required)
+cli unit-land -repo string | input.Repo (string) (required)
+cli unit-land -run string | input.Run (string) (required)
+cli unit-list -limit int | input.Limit (json.Optional[int]) (optional)
+cli unit-list -offset int | input.Offset (json.Optional[int]) (optional)
+cli unit-list -repo string | input.Repo (json.Optional[string]) (optional)
+cli unit-list -run string | input.Run (json.Optional[string]) (optional)
+cli unit-list -status string | input.Status (json.Optional[string]) (optional)
+cli unit-open -actor string | input.Actor (string) (required)
+cli unit-open -branch string | input.Branch (json.Optional[string]) (optional)
+cli unit-open -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-open -id string | input.ID (string) (required)
+cli unit-open -lane string | input.Lane (json.Optional[string]) (optional)
+cli unit-open -repo string | input.Repo (string) (required)
+cli unit-open -requires string | input.Requires ([]string) (repeated)
+cli unit-open -run string | input.Run (string) (required)
+cli unit-open -title string | input.Title (string) (required)
+cli unit-state -id string | input.ID (string) (required)
+cli unit-state -repo string | input.Repo (string) (required)
+cli unit-state -run string | input.Run (string) (required)
+cli unit-transfer -actor string | input.Actor (string) (required)
+cli unit-transfer -command-id string | input.CommandID (orchestrate.CommandID) (required)
+cli unit-transfer -id string | input.ID (string) (required)
+cli unit-transfer -repo string | input.Repo (string) (required)
+cli unit-transfer -run string | input.Run (string) (required)
+cli unit-transfer -to string | input.To (string) (required)
+mcp commitment-add actor {"type":"string"} required
+mcp commitment-add commandID {"type":"string"} required
+mcp commitment-add id {"type":"string"} required
+mcp commitment-add kind {"type":"string"} required
+mcp commitment-add title {"type":"string"} required
+mcp commitment-assign actor {"type":"string"} required
+mcp commitment-assign commandID {"type":"string"} required
+mcp commitment-assign id {"type":"string"} required
+mcp commitment-assign lane {"type":"string"} required
+mcp commitment-assign owner {"type":"string"} required
+mcp commitment-decide actor {"type":"string"} required
+mcp commitment-decide commandID {"type":"string"} required
+mcp commitment-decide id {"type":"string"} required
+mcp commitment-decide note {"type":"string"} required
+mcp commitment-decide withdraw {"type":"boolean"} required
+mcp commitment-land actor {"type":"string"} required
+mcp commitment-land commandID {"type":"string"} required
+mcp commitment-land id {"type":"string"} required
+mcp commitment-land landedSHA {"type":"string"} required
+mcp commitment-list owner {"type":"string"}
+mcp commitment-list status {"type":"string"}
+mcp decision-list category {"type":"string"}
+mcp decision-list limit {"type":"integer"}
+mcp decision-list offset {"type":"integer"}
+mcp decision-list repo {"type":"string"}
+mcp decision-list run {"type":"string"}
+mcp decision-list scope {"type":"string"}
+mcp decision-list status {"type":"string"}
+mcp decision-list unitID {"type":"string"}
+mcp decision-record actor {"type":"string"} required
+mcp decision-record body {"type":"string"} required
+mcp decision-record category {"type":"string"} required
+mcp decision-record commandID {"type":"string"} required
+mcp decision-record createdAt {"type":"string"}
+mcp decision-record id {"type":"string"} required
+mcp decision-record repo {"type":"string"} required
+mcp decision-record run {"type":"string"} required
+mcp decision-record scope {"type":"string"} required
+mcp decision-record status {"type":"string"}
+mcp decision-record supersedes {"type":"string"}
+mcp decision-record title {"type":"string"} required
+mcp decision-record unitID {"type":"string"}
+mcp event-log actor {"type":"string"}
+mcp event-log kind {"type":"string"}
+mcp event-log limit {"type":"integer"}
+mcp event-log offset {"type":"integer"}
+mcp event-log order {"type":"string"}
+mcp event-log repo {"type":"string"}
+mcp event-log run {"type":"string"}
+mcp event-log unitID {"type":"string"}
+mcp event-record actor {"type":"string"} required
+mcp event-record commandID {"type":"string"} required
+mcp event-record createdAt {"type":"string"}
+mcp event-record kind {"type":"string"} required
+mcp event-record repo {"type":"string"} required
+mcp event-record run {"type":"string"} required
+mcp event-record sourceKey {"type":"string"}
+mcp event-record summary {"type":"string"} required
+mcp event-record unitID {"type":"string"}
+mcp events-since kind {"type":"string"}
+mcp events-since limit {"type":"integer"}
+mcp events-since repo {"type":"string"}
+mcp events-since run {"type":"string"}
+mcp events-since since {"type":"integer"}
+mcp events-since source {"type":"string"}
+mcp events-since unitID {"type":"string"}
+mcp host-processes comm {"type":"string"}
+mcp host-processes limit {"type":"integer"}
+mcp host-processes pid {"type":"integer"}
+mcp host-readiness maxDiskPct {"type":"string"}
+mcp host-readiness maxLoad {"type":"string"}
+mcp host-readiness minMemGiB {"type":"string"}
+mcp host-readiness previousState {"type":"string"}
+mcp host-readiness recoveryMaxDiskPct {"type":"string"}
+mcp host-readiness recoveryMaxLoad {"type":"string"}
+mcp host-readiness recoveryMinMemGiB {"type":"string"}
+mcp host-readiness volume {"type":"string"}
+mcp host-status volumes {"type":"array","items":{"type":"string"}} required
+mcp import-plan actor {"type":"string"} required
+mcp import-plan commandID {"type":"string"} required
+mcp import-plan repo {"type":"string"} required
+mcp import-plan run {"type":"string"} required
+mcp import-plan text {"type":"string"} required
+mcp landing-begin actor {"type":"string"} required
+mcp landing-begin commandID {"type":"string"} required
+mcp landing-begin expectedHead {"type":"string"} required
+mcp landing-begin lifetimeSeconds {"type":"integer"} required
+mcp landing-begin repo {"type":"string"} required
+mcp landing-begin run {"type":"string"} required
+mcp landing-end actor {"type":"string"} required
+mcp landing-end commandID {"type":"string"} required
+mcp landing-end newHead {"type":"string"} required
+mcp landing-end repo {"type":"string"} required
+mcp landing-end run {"type":"string"} required
+mcp landing-list limit {"type":"integer"}
+mcp landing-list offset {"type":"integer"}
+mcp landing-list repo {"type":"string"}
+mcp landing-list run {"type":"string"}
+mcp landing-record actor {"type":"string"} required
+mcp landing-record commandID {"type":"string"} required
+mcp landing-record groupID {"type":"string"} required
+mcp landing-record head {"type":"string"} required
+mcp landing-record landedAt {"type":"string"}
+mcp landing-record landingNumber {"type":"integer"} required
+mcp landing-record logPath {"type":"string"}
+mcp landing-record repo {"type":"string"} required
+mcp landing-record run {"type":"string"} required
+mcp landing-record summary {"type":"string"} required
+mcp landing-record tips {"type":"array","items":{"type":"string"}} required
+mcp query limit {"type":"integer"}
+mcp query sql {"type":"string"} required
+mcp question-answer actor {"type":"string"} required
+mcp question-answer answer {"type":"string"} required
+mcp question-answer commandID {"type":"string"} required
+mcp question-answer id {"type":"integer"} required
+mcp question-answer withdraw {"type":"boolean"} required
+mcp question-ask actor {"type":"string"} required
+mcp question-ask assumption {"type":"string"} required
+mcp question-ask commandID {"type":"string"} required
+mcp question-ask concreteAction {"type":"string"} required
+mcp question-ask id {"type":"integer"}
+mcp question-ask prompt {"type":"string"} required
+mcp question-list openOnly {"type":"boolean"} required
+mcp queue-list status {"type":"string"}
+mcp queue-remove actor {"type":"string"} required
+mcp queue-remove commandID {"type":"string"} required
+mcp queue-remove key {"type":"string"} required
+mcp queue-upsert actor {"type":"string"} required
+mcp queue-upsert body {"type":"string"} required
+mcp queue-upsert commandID {"type":"string"} required
+mcp queue-upsert key {"type":"string"} required
+mcp queue-upsert priority {"type":"integer"} required
+mcp queue-upsert status {"type":"string"} required
+mcp queue-upsert tags {"type":"array","items":{"type":"string"}} required
+mcp queue-upsert title {"type":"string"} required
+mcp receipt-record actor {"type":"string"} required
+mcp receipt-record command {"type":"string"} required
+mcp receipt-record commandID {"type":"string"} required
+mcp receipt-record exitCode {"type":"integer"} required
+mcp receipt-record exitLines {"type":"string"} required
+mcp receipt-record head {"type":"string"} required
+mcp receipt-record id {"type":"string"} required
+mcp receipt-record kind {"type":"string"} required
+mcp receipt-record repo {"type":"string"} required
+mcp receipt-record run {"type":"string"} required
+mcp run-summary landingsLimit {"type":"integer"}
+mcp run-summary repo {"type":"string"} required
+mcp run-summary run {"type":"string"} required
+mcp session-report actor {"type":"string"} required
+mcp session-report agent {"type":"string"}
+mcp session-report commandID {"type":"string"} required
+mcp session-report ended {"type":"string"}
+mcp session-report file {"type":"string"}
+mcp session-report head {"type":"string"}
+mcp session-report host {"type":"string"}
+mcp session-report model {"type":"string"}
+mcp session-report outcome {"type":"string"}
+mcp session-report parent {"type":"string"}
+mcp session-report repo {"type":"string"}
+mcp session-report rev {"type":"integer"} required
+mcp session-report role {"type":"string"}
+mcp session-report round {"type":"integer"}
+mcp session-report run {"type":"string"}
+mcp session-report session {"type":"string"} required
+mcp session-report started {"type":"string"}
+mcp session-report unit {"type":"string"}
+mcp session-report verdict {"type":"string"}
+mcp unit-accept actor {"type":"string"} required
+mcp unit-accept commandID {"type":"string"} required
+mcp unit-accept head {"type":"string"} required
+mcp unit-accept id {"type":"string"} required
+mcp unit-accept repo {"type":"string"} required
+mcp unit-accept run {"type":"string"} required
+mcp unit-close actor {"type":"string"} required
+mcp unit-close commandID {"type":"string"} required
+mcp unit-close id {"type":"string"} required
+mcp unit-close repo {"type":"string"} required
+mcp unit-close run {"type":"string"} required
+mcp unit-land actor {"type":"string"} required
+mcp unit-land commandID {"type":"string"} required
+mcp unit-land head {"type":"string"} required
+mcp unit-land id {"type":"string"} required
+mcp unit-land repo {"type":"string"} required
+mcp unit-land run {"type":"string"} required
+mcp unit-list limit {"type":"integer"}
+mcp unit-list offset {"type":"integer"}
+mcp unit-list repo {"type":"string"}
+mcp unit-list run {"type":"string"}
+mcp unit-list status {"type":"string"}
+mcp unit-open actor {"type":"string"} required
+mcp unit-open branch {"type":"string"}
+mcp unit-open commandID {"type":"string"} required
+mcp unit-open id {"type":"string"} required
+mcp unit-open lane {"type":"string"}
+mcp unit-open repo {"type":"string"} required
+mcp unit-open requires {"type":"array","items":{"type":"string"}} required
+mcp unit-open run {"type":"string"} required
+mcp unit-open title {"type":"string"} required
+mcp unit-state id {"type":"string"} required
+mcp unit-state repo {"type":"string"} required
+mcp unit-state run {"type":"string"} required
+mcp unit-transfer actor {"type":"string"} required
+mcp unit-transfer commandID {"type":"string"} required
+mcp unit-transfer id {"type":"string"} required
+mcp unit-transfer repo {"type":"string"} required
+mcp unit-transfer run {"type":"string"} required
+mcp unit-transfer to {"type":"string"} required
+out commitment-add $ object
+out commitment-add $.createdAt string
+out commitment-add $.decisionNote object
+out commitment-add $.decisionNote._tag string
+out commitment-add $.id string
+out commitment-add $.kind string
+out commitment-add $.landedSHA object
+out commitment-add $.landedSHA._tag string
+out commitment-add $.lane object
+out commitment-add $.lane._tag string
+out commitment-add $.owner object
+out commitment-add $.owner._tag string
+out commitment-add $.status object
+out commitment-add $.status._tag string
+out commitment-add $.title string
+out commitment-add $.updatedAt string
+out commitment-assign $ object
+out commitment-assign $.createdAt string
+out commitment-assign $.decisionNote object
+out commitment-assign $.decisionNote._tag string
+out commitment-assign $.id string
+out commitment-assign $.kind string
+out commitment-assign $.landedSHA object
+out commitment-assign $.landedSHA._tag string
+out commitment-assign $.lane object
+out commitment-assign $.lane._tag string
+out commitment-assign $.lane.value string
+out commitment-assign $.owner object
+out commitment-assign $.owner._tag string
+out commitment-assign $.owner.value string
+out commitment-assign $.status object
+out commitment-assign $.status._tag string
+out commitment-assign $.title string
+out commitment-assign $.updatedAt string
+out commitment-decide $ object
+out commitment-decide $.createdAt string
+out commitment-decide $.decisionNote object
+out commitment-decide $.decisionNote._tag string
+out commitment-decide $.decisionNote.value string
+out commitment-decide $.id string
+out commitment-decide $.kind string
+out commitment-decide $.landedSHA object
+out commitment-decide $.landedSHA._tag string
+out commitment-decide $.lane object
+out commitment-decide $.lane._tag string
+out commitment-decide $.owner object
+out commitment-decide $.owner._tag string
+out commitment-decide $.status object
+out commitment-decide $.status._tag string
+out commitment-decide $.title string
+out commitment-decide $.updatedAt string
+out commitment-land $ object
+out commitment-land $.createdAt string
+out commitment-land $.decisionNote object
+out commitment-land $.decisionNote._tag string
+out commitment-land $.id string
+out commitment-land $.kind string
+out commitment-land $.landedSHA object
+out commitment-land $.landedSHA._tag string
+out commitment-land $.landedSHA.value string
+out commitment-land $.lane object
+out commitment-land $.lane._tag string
+out commitment-land $.lane.value string
+out commitment-land $.owner object
+out commitment-land $.owner._tag string
+out commitment-land $.owner.value string
+out commitment-land $.status object
+out commitment-land $.status._tag string
+out commitment-land $.title string
+out commitment-land $.updatedAt string
+out commitment-list $ array
+out commitment-list $[] object
+out commitment-list $[].createdAt string
+out commitment-list $[].decisionNote object
+out commitment-list $[].decisionNote._tag string
+out commitment-list $[].decisionNote.value string
+out commitment-list $[].id string
+out commitment-list $[].kind string
+out commitment-list $[].landedSHA object
+out commitment-list $[].landedSHA._tag string
+out commitment-list $[].landedSHA.value string
+out commitment-list $[].lane object
+out commitment-list $[].lane._tag string
+out commitment-list $[].lane.value string
+out commitment-list $[].owner object
+out commitment-list $[].owner._tag string
+out commitment-list $[].owner.value string
+out commitment-list $[].status object
+out commitment-list $[].status._tag string
+out commitment-list $[].title string
+out commitment-list $[].updatedAt string
+out landing-begin $ object
+out landing-begin $.actor string
+out landing-begin $.baseHead string
+out landing-begin $.repo string
+out landing-begin $.run string
+out landing-begin $.since string
+out landing-begin $.until string
+out landing-end $ object
+out landing-end $.mainHead object
+out landing-end $.mainHead._tag string
+out landing-end $.mainHead.value string
+out landing-end $.repo string
+out landing-end $.run string
+out landing-end $.updatedAt string
+out query $ object
+out query $.columns array
+out query $.columns[] string
+out query $.rows array
+out query $.rows[] array
+out query $.rows[][] object
+out query $.rows[][]._tag string
+out query $.rows[][].hex string
+out query $.rows[][].value number
+out query $.rows[][].value string
+out query $.truncated boolean
+out queue-remove $ null
+out queue-upsert $ object
+out queue-upsert $.body string
+out queue-upsert $.key string
+out queue-upsert $.priority number
+out queue-upsert $.status string
+out queue-upsert $.tags array
+out queue-upsert $.tags[] string
+out queue-upsert $.title string
+out queue-upsert $.updatedAt string
+out receipt-record $ object
+out receipt-record $.command string
+out receipt-record $.exitCode number
+out receipt-record $.exitLines string
+out receipt-record $.head string
+out receipt-record $.id string
+out receipt-record $.kind string
+out receipt-record $.recordedAt string
+out receipt-record $.recordedBy string
+out receipt-record $.unit object
+out receipt-record $.unit.id string
+out receipt-record $.unit.repo string
+out receipt-record $.unit.run string
+out run-summary $ object
+out run-summary $.acceptedUnits number
+out run-summary $.closedUnits number
+out run-summary $.landedUnits number
+out run-summary $.mainHead object
+out run-summary $.mainHead._tag string
+out run-summary $.mainHead.value string
+out run-summary $.openCommitments number
+out run-summary $.openDecisions number
+out run-summary $.openQuestions number
+out run-summary $.openUnits number
+out run-summary $.recentLandings array
+out run-summary $.repo string
+out run-summary $.run string
+out run-summary $.totalUnits number
+out session-report $ object
+out session-report $.agent object
+out session-report $.agent._tag string
+out session-report $.agent.value string
+out session-report $.ended object
+out session-report $.ended._tag string
+out session-report $.ended.value string
+out session-report $.file object
+out session-report $.file._tag string
+out session-report $.file.value string
+out session-report $.head object
+out session-report $.head._tag string
+out session-report $.head.value string
+out session-report $.host object
+out session-report $.host._tag string
+out session-report $.host.value string
+out session-report $.id string
+out session-report $.model object
+out session-report $.model._tag string
+out session-report $.model.value string
+out session-report $.outcome object
+out session-report $.outcome._tag string
+out session-report $.outcome.value string
+out session-report $.parent object
+out session-report $.parent._tag string
+out session-report $.parent.value string
+out session-report $.repo object
+out session-report $.repo._tag string
+out session-report $.repo.value string
+out session-report $.rev number
+out session-report $.revs object
+out session-report $.revs.agent number
+out session-report $.revs.ended number
+out session-report $.revs.file number
+out session-report $.revs.head number
+out session-report $.revs.host number
+out session-report $.revs.model number
+out session-report $.revs.outcome number
+out session-report $.revs.parent number
+out session-report $.revs.repo number
+out session-report $.revs.role number
+out session-report $.revs.round number
+out session-report $.revs.run number
+out session-report $.revs.started number
+out session-report $.revs.unit number
+out session-report $.revs.verdict number
+out session-report $.role object
+out session-report $.role._tag string
+out session-report $.role.value string
+out session-report $.round object
+out session-report $.round._tag string
+out session-report $.round.value number
+out session-report $.run object
+out session-report $.run._tag string
+out session-report $.run.value string
+out session-report $.started object
+out session-report $.started._tag string
+out session-report $.started.value string
+out session-report $.unit object
+out session-report $.unit._tag string
+out session-report $.unit.value string
+out session-report $.verdict object
+out session-report $.verdict._tag string
+out session-report $.verdict.value string
+out unit-accept $ object
+out unit-accept $.branch object
+out unit-accept $.branch._tag string
+out unit-accept $.branch.value string
+out unit-accept $.createdAt string
+out unit-accept $.head object
+out unit-accept $.head._tag string
+out unit-accept $.head.value string
+out unit-accept $.key object
+out unit-accept $.key.id string
+out unit-accept $.key.repo string
+out unit-accept $.key.run string
+out unit-accept $.lane object
+out unit-accept $.lane._tag string
+out unit-accept $.lane.value string
+out unit-accept $.owner string
+out unit-accept $.requires array
+out unit-accept $.requires[] string
+out unit-accept $.status object
+out unit-accept $.status._tag string
+out unit-accept $.title string
+out unit-accept $.updatedAt string
+out unit-land $ object
+out unit-land $.branch object
+out unit-land $.branch._tag string
+out unit-land $.branch.value string
+out unit-land $.createdAt string
+out unit-land $.head object
+out unit-land $.head._tag string
+out unit-land $.head.value string
+out unit-land $.key object
+out unit-land $.key.id string
+out unit-land $.key.repo string
+out unit-land $.key.run string
+out unit-land $.lane object
+out unit-land $.lane._tag string
+out unit-land $.lane.value string
+out unit-land $.owner string
+out unit-land $.requires array
+out unit-land $.requires[] string
+out unit-land $.status object
+out unit-land $.status._tag string
+out unit-land $.title string
+out unit-land $.updatedAt string
+out unit-open $ object
+out unit-open $.branch object
+out unit-open $.branch._tag string
+out unit-open $.branch.value string
+out unit-open $.createdAt string
+out unit-open $.head object
+out unit-open $.head._tag string
+out unit-open $.key object
+out unit-open $.key.id string
+out unit-open $.key.repo string
+out unit-open $.key.run string
+out unit-open $.lane object
+out unit-open $.lane._tag string
+out unit-open $.lane.value string
+out unit-open $.owner string
+out unit-open $.requires array
+out unit-open $.requires[] string
+out unit-open $.status object
+out unit-open $.status._tag string
+out unit-open $.title string
+out unit-open $.updatedAt string
