@@ -17,9 +17,9 @@ func receipt(repo string, cs []Case, results []map[string]perOp, uses []int, rou
 	// The measured code: the compiler, the runtime and the harness, test
 	// files aside.
 	state := "clean"
-	for _, line := range strings.Split(gitOut(repo, "status", "--porcelain", "--", "runtime", "internal/sketch", "cmd/ergo", "scripts/stdcount"), "\n") {
+	for _, line := range strings.Split(gitOut(repo, "status", "--porcelain", "--", "runtime", "internal/stage0", "cmd/ergo", "scripts/stdcount"), "\n") {
 		if line != "" && !strings.HasSuffix(line, "_test.go") {
-			state = "with uncommitted changes in runtime, internal/sketch, cmd/ergo or scripts/stdcount"
+			state = "with uncommitted changes in runtime, internal/stage0, cmd/ergo or scripts/stdcount"
 		}
 	}
 	b.WriteString("# Std count: Ergo's std against Go's, in counted instructions and allocations\n\n")

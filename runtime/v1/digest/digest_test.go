@@ -10,7 +10,7 @@ import (
 	"math/rand/v2"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
+	"github.com/cevr/ergo/internal/lawledger"
 )
 
 // digestText is a byte string of every byte value, valid UTF-8 or not,

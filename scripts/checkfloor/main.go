@@ -5,7 +5,7 @@
 //
 //   - the self-hosted checker, compiler/cmd/exprprobe: compiler/syntax,
 //     check/bind, check/expr's Load and its typer, built by ergo build;
-//   - the Go checker, internal/sketch/check (the product's checker);
+//   - the Go checker, internal/stage0/check (the product's checker);
 //   - the floor: the least work a checker of the probe's language needs,
 //     written by hand (floor.go): one scan for the signatures, one pass per
 //     body that types each expression once, no tree.
@@ -44,9 +44,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // source is exprprobe's package of n shaped functions, byte for byte; bad

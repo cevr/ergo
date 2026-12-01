@@ -46,8 +46,8 @@ func TestReviewSymlinkDotDot(t *testing.T) {
 // TestReviewAllowanceBreadth: the checker's declaration of the migrated
 // examples does not grant a deep read below them.
 func TestReviewAllowanceBreadth(t *testing.T) {
-	c := newClosure("internal/sketch/check", nil, nil)
-	e := entry{"open", "internal/sketch/sketchtest/testdata/migrated/unused/deep/input.txt"}
+	c := newClosure("internal/stage0/check", nil, nil)
+	e := entry{"open", "internal/stage0/fixtures/testdata/migrated/unused/deep/input.txt"}
 	used := map[string]bool{}
 	if len(c.check([]entry{e}, used)) == 0 {
 		t.Fatalf("non-corpus content read accepted and marks declaration used: %v %v", e, used)

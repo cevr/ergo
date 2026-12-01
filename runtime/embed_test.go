@@ -80,8 +80,8 @@ const program = `package main
 import (
 	"fmt"
 
-	"ergo.local/prototype/runtime/rt"
-	ergo "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/runtime/rt"
+	ergo "github.com/cevr/ergo/runtime/v1"
 )
 
 func run(t *rt.Task) (err error) {

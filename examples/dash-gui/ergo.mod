@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/dashgui
+module github.com/cevr/ergo/examples/dashgui

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 var afterFuncSeed = flag.Uint64("afterfunc.seed", 0, "replay one seed of TestVirtualAfterFuncIsTimer")

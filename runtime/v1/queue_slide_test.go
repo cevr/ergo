@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestQueueSlideIsOneStep is the smallest repro of a slide built from two

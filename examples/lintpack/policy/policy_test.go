@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	sketchlint "ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/lint"
+	sketchlint "github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/lint"
 )
 
 // TestManifestIsThePack: the committed manifest is the pack's own metadata
@@ -118,7 +118,7 @@ func runConfig(t *testing.T, source string, data []byte, dir string) sketchlint.
 	conf.UsePackRunner(func(_ context.Context, c *lint.Configuration, _ string, snapshot *lint.Snapshot, _ lint.RunOptions) (lint.Report, error) {
 		return lint.Evaluate(Pack, c, snapshot)
 	})
-	in := sketchlint.InputOf(sketchfront.Check(string(text)))
+	in := sketchlint.InputOf(stage0front.Check(string(text)))
 	if !in.Checked {
 		t.Fatalf("%s does not check", source)
 	}

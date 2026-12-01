@@ -7,8 +7,8 @@
 package main
 
 import (
-	"ergo.local/prototype/examples/lintpack/policy"
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/examples/lintpack/policy"
+	"github.com/cevr/ergo/lint"
 )
 
 func main() { lint.Main(policy.Pack) }

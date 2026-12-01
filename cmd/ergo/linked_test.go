@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/linked"
+	"github.com/cevr/ergo/internal/linked"
 )
 
 // TestLinkedGoIsFresh: every file the generation of each linked package

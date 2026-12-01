@@ -19,10 +19,10 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testwait"
-	tstools "ergo.local/prototype/tools/ts"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
+	tstools "github.com/cevr/ergo/tools/ts"
 )
 
 // TestTsProjectionAgrees is the opt-in TS leg. It builds Go because only a

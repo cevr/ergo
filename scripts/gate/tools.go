@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // A tool fingerprint keys what a tool prints about itself and every byte the

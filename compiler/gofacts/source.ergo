@@ -388,11 +388,11 @@ func SourceHashDir(dir string, target string) string fails fs.NotFound | fs.Deni
 law SplitTargetShapes() {
 	let a = SplitTarget("bytes.Contains")
 	let b = SplitTarget("os.File.Write")
-	let c = SplitTarget("ergo.local/prototype/runtime/v1/hostfs.Stat")
+	let c = SplitTarget("github.com/cevr/ergo/runtime/v1/hostfs.Stat")
 	let d = SplitTarget("sync/atomic.Int64.CompareAndSwap")
 		a.Pkg == "bytes" && a.Recv == "" && a.Func == "Contains" &&
 		b.Pkg == "os" && b.Recv == "File" && b.Func == "Write" &&
-		c.Pkg == "ergo.local/prototype/runtime/v1/hostfs" && c.Recv == "" && c.Func == "Stat" &&
+		c.Pkg == "github.com/cevr/ergo/runtime/v1/hostfs" && c.Recv == "" && c.Func == "Stat" &&
 		d.Pkg == "sync/atomic" && d.Recv == "Int64" && d.Func == "CompareAndSwap"
 }
 
@@ -413,7 +413,7 @@ test SourceHashDirFixture {
 		case _:
 			assert false
 		}
-		let hash = SourceHashDir("hostfs", "ergo.local/prototype/runtime/v1/hostfs.Stat") catch {
+		let hash = SourceHashDir("hostfs", "github.com/cevr/ergo/runtime/v1/hostfs.Stat") catch {
 		case _:
 			assert false
 			return

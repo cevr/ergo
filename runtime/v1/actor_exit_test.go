@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The exit actions of a machine's entries (actor.go rule 18; runtime.md,

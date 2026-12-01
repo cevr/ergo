@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 // A mutant that does not compile is invalid, never killed (GT-COMPILE).

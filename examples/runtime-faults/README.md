@@ -37,7 +37,7 @@ Each workload is over one bound only. The patch's rows fit the view's bound, and
 - `lab` `StepFollowsTheModel`: drawn runs, clears, warnings of any counter, and the work's own signals are folded over the step. After every step, the lab matches a model of its workload, log, ids and rows. The log is cut to eight entries, and a counter that no phase bounds changes nothing.
 - `lab` `EachWorkloadWarnsItsPhase`: on the test host, drawn presses of the four workloads and of Clear give one warning per run, of that run's own phase. Each warning is over its bound and names the workload's button as its trigger. The screen shows the model's log. A Clear empties the log, and the screen says so. The rows stay mounted after the first patch run.
 
-The std laws `CrashShowsTheCrashView`, `ReloadIsInitial` (H6a) and `StatsCountEveryPhase` (H6b) in `internal/sketch/std/ui/laws_host.ergo` check the session itself.
+The std laws `CrashShowsTheCrashView`, `ReloadIsInitial` (H6a) and `StatsCountEveryPhase` (H6b) in `std/ui/laws_host.ergo` check the session itself.
 
 The mutants these kill are in `testdata/mutants.json`.
 

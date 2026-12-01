@@ -7,8 +7,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // emittedLine is one package's line of `ergo test --emitted --json`, in
@@ -39,12 +39,12 @@ type emittedLine struct {
 // package does not check, a law fails or a digest cannot be computed, as
 // check does; it builds and writes nothing.
 func printEmittedJSON(opts fileOptions) error {
-	var packages []sketchfront.PackageTarget
+	var packages []stage0front.PackageTarget
 	var loads []loaded
 	shared := false
 	if recursivePattern(opts.file) {
 		if packages, loads, shared = loadShared(opts, opts.platform); !shared {
-			found, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
+			found, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
 			if err != nil {
 				return invalidInvocation(err)
 			}
@@ -64,7 +64,7 @@ func printEmittedJSON(opts fileOptions) error {
 		if root := l.analysis.Root(); root.Package != nil {
 			path = root.Path
 		}
-		packages, loads = []sketchfront.PackageTarget{{Path: path, Dir: opts.file}}, []loaded{l}
+		packages, loads = []stage0front.PackageTarget{{Path: path, Dir: opts.file}}, []loaded{l}
 	}
 	failed := false
 	for i, l := range loads {
@@ -119,7 +119,7 @@ func emittedLineOf(opts fileOptions, path string, l loaded, shared bool) (emitte
 			return line, true, nil
 		}
 	}
-	digest, err := sketchfront.EmittedDigest(alone.analysis, emissionRequest(opts, alone, build.ModeTest))
+	digest, err := stage0front.EmittedDigest(alone.analysis, emissionRequest(opts, alone, build.ModeTest))
 	if err != nil {
 		line.Error = fmt.Sprintf("test: %v", err)
 		return line, true, nil
@@ -128,7 +128,7 @@ func emittedLineOf(opts fileOptions, path string, l loaded, shared bool) (emitte
 	if !hasMain(alone) {
 		return line, fail, nil
 	}
-	if digest, err = sketchfront.EmittedDigest(alone.analysis, emissionRequest(opts, alone, build.ModeBuild)); err != nil {
+	if digest, err = stage0front.EmittedDigest(alone.analysis, emissionRequest(opts, alone, build.ModeBuild)); err != nil {
 		line.Error = fmt.Sprintf("build: %v", err)
 		return line, true, nil
 	}

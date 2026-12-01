@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestIRCopiesMatchSource is the seeded property over the value rule's

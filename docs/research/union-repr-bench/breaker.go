@@ -27,7 +27,7 @@ type Open struct{ Endpoint string }
 type Failure struct{ Endpoint string }
 type Retry struct{}
 
-// The prelude's Decision variants (internal/sketch/lower emits them per
+// The prelude's Decision variants (internal/stage0/lower emits them per
 // program).
 type Enter[S any] struct{ Next S }
 type Stay[S any] struct{ Next S }

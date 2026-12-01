@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/fix"
+	"github.com/cevr/ergo/internal/stage0/fix"
 )
 
 func TestFixLintFileNameCaseE2E(t *testing.T) {

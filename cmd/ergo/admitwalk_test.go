@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // admitNames are the folder names the generated trees use: two package
@@ -19,7 +19,7 @@ import (
 var admitNames = []string{"a", "b", "testdata", "vendor", "node_modules", "ergo.bind", "_u", ".h"}
 
 // admitRefused is the model of build.md's Workspace rule, written apart
-// from sketchfront.AdmitFolder: hidden and underscored folders, testdata,
+// from stage0front.AdmitFolder: hidden and underscored folders, testdata,
 // node_modules, vendor and ergo.bind hold no package.
 func admitRefused(name string) bool {
 	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") ||
@@ -157,7 +157,7 @@ func TestDirWalksAgreeOnAdmittedFolders(t *testing.T) {
 			}
 		}
 
-		pkgs, err := sketchfront.DiscoverPackages(root)
+		pkgs, err := stage0front.DiscoverPackages(root)
 		if err != nil {
 			t.Fatalf("seed %d: check's discovery: %v", seed, err)
 		}
@@ -167,7 +167,7 @@ func TestDirWalksAgreeOnAdmittedFolders(t *testing.T) {
 		}
 		fail("check's package discovery", got, all)
 
-		ws, err := sketchfront.DiscoverWorkspace(nil, root)
+		ws, err := stage0front.DiscoverWorkspace(nil, root)
 		if err != nil {
 			t.Fatalf("seed %d: member discovery: %v", seed, err)
 		}

@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 func migrateKillerIDs(root string, write bool, stdout, stderr io.Writer) int {

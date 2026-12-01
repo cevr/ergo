@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // naiveLimit is the most schedules the naive reference enumerates: a

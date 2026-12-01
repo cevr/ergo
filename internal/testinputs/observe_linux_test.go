@@ -13,7 +13,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // run interprets the filter for one call, as the kernel's classic BPF

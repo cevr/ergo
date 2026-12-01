@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testinputs/testenv"
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // TestReceivedVariablesAreKeyed is a property over every variable of

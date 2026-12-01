@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/testplan"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/testplan"
 )
 
 // TestStdNativeTargetsTheBinding uses a module-shaped fixture: the law is

@@ -19,9 +19,9 @@ import option
 import os
 import rand
 import slices
-import ergo.local/prototype/examples/starsgui/catalog
-import ergo.local/prototype/examples/starsgui/files
-import ergo.local/prototype/examples/starsgui/script
+import github.com/cevr/ergo/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/files
+import github.com/cevr/ergo/examples/starsgui/script
 import time
 import ui
 

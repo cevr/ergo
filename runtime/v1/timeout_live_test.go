@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Live-scheduler tests of timeout.After: the deadline child sleeps on the

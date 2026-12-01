@@ -21,7 +21,7 @@ func CheckerNamesNoStdPackage(t TB) {
 	repo := strings.TrimSpace(string(root))
 	allow := readAllow(t, "testdata/std-names-allow.txt")
 	used := map[string]bool{}
-	files, err := filepath.Glob(filepath.Join(repo, "internal/sketch/check/*.go"))
+	files, err := filepath.Glob(filepath.Join(repo, "internal/stage0/check/*.go"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("checker files: %v", err)
 	}

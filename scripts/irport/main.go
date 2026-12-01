@@ -35,8 +35,8 @@ import (
 	"regexp"
 	"strings"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 func main() {

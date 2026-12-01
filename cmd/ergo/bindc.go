@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/bindc"
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/bindc"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // bindCCommand is `ergo bind c [-o DIR] HEADER CONTRACT` (CFFI-2).
@@ -71,7 +71,7 @@ func bindCCommand(args []string) error {
 
 	importPath := binding.Contract.Go.ImportPath
 	pkgName := binding.Contract.Go.Package
-	bindRel := filepath.FromSlash(pathpkg.Join(sketchfront.BindFolder, importPath, pathpkg.Base(importPath)+".ergo"))
+	bindRel := filepath.FromSlash(pathpkg.Join(stage0front.BindFolder, importPath, pathpkg.Base(importPath)+".ergo"))
 
 	var goOutPath, ergoOutPath string
 	if *out != "" {
@@ -83,7 +83,7 @@ func bindCCommand(args []string) error {
 			return exitStatusError{code: 1, message: "ergo bind c: " + err.Error()}
 		}
 		if module {
-			modPath, err := readGoModModulePath(filepath.Join(dir, sketchfront.GoModFile))
+			modPath, err := readGoModModulePath(filepath.Join(dir, stage0front.GoModFile))
 			if err != nil {
 				return exitStatusError{code: 1, message: "ergo bind c: " + err.Error()}
 			}

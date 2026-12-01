@@ -56,7 +56,7 @@ runs under `prlimit --data=4GiB`.
 ## The desktop host: `screen/`, `desktop/`
 
 This folder is also an Ergo module (`ergo.mod`, `module
-ergo.local/prototype/hosts/mygo`, the Go module's path, so another Ergo
+github.com/cevr/ergo/hosts/mygo`, the Go module's path, so another Ergo
 module can require it: grammar.md, Required modules) beside the Go module, as `internal/selfhostcheck/testdata/selfhost` is: an Ergo
 program binds Go only through `ergo bind go`, and a host outside the
 compiler cannot bind `runtime/v1` (STD-NOPRIV NP4e), so the Go half is a
@@ -84,7 +84,7 @@ package of this Go module and the Ergo half binds it.
   colours of fills and the ink of text; `-renderers.seed=N` replays one
   seed.
 - `ergo.bind/` is its committed binding (`ergo bind go
-  ergo.local/prototype/hosts/mygo/screen`, with Go 1.27.3: an `ergo` built
+  github.com/cevr/ergo/hosts/mygo/screen`, with Go 1.27.3: an `ergo` built
   with an older Go cannot read 1.27.3 export data).
 - `desktop/` (Ergo) is the driver: a `ui.Session` on one side, the window
   on the other. It keeps the tree from the session's patches, lays it out
@@ -187,7 +187,7 @@ of 120 steps each (`-examples.seed=N` replays one).
 
 ## The star table's window: `cmd/stars-gui` (GP1c)
 
-`examples/stars-gui` (module `ergo.local/prototype/examples/starsgui`) is
+`examples/stars-gui` (module `github.com/cevr/ergo/examples/starsgui`) is
 required the same way. `cmd/stars-gui [-headless] [-rows H] CATALOG`
 shows its table, app and view on the desktop driver; its 100,000 rows are
 a `ui.Rows` list, so a pass writes only the rows the window's viewport
@@ -252,7 +252,7 @@ skips, which is not a pass. The batch's Mac leg runs it with
 
 ## The editor's window: `cmd/editor-gui` (GP2d)
 
-`examples/editor-gui` (module `ergo.local/prototype/examples/editorgui`)
+`examples/editor-gui` (module `github.com/cevr/ergo/examples/editorgui`)
 is required the same way. `cmd/editor-gui [-headless [-check]] FILE`
 shows its editor, app and view on the desktop driver, saving to the host's
 files with a clipboard in memory. Headless, it plays the example's script
@@ -276,7 +276,7 @@ file (`-editor.seed=N` replays one).
 
 ## The drawing app's window: `cmd/draw-gui` (GP3c)
 
-`examples/draw-gui` (module `ergo.local/prototype/examples/drawgui`) is
+`examples/draw-gui` (module `github.com/cevr/ergo/examples/drawgui`) is
 required the same way. `cmd/draw-gui [-headless [-check]] FILE` shows its
 tool machine and view on the desktop driver, saving pictures to the
 host's files. Headless, it plays the example's script as a person gives
@@ -295,7 +295,7 @@ MyGo's `Painter`. `TestDrawGuiOnTheDesktop` holds both to the example's
 
 ## The dashboard's window: `cmd/dash-gui` (GP4c)
 
-`examples/dash-gui` (module `ergo.local/prototype/examples/dashgui`) is
+`examples/dash-gui` (module `github.com/cevr/ergo/examples/dashgui`) is
 required the same way. `cmd/dash-gui [-headless [-check] [-frames N]]
 [-seed S]` shows its app and view on the desktop driver over the seeded
 synthetic sensors. The view animates, so the window's display gives it a

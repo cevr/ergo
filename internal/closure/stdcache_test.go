@@ -65,7 +65,7 @@ type stdBuild struct {
 }
 
 // stdBuilds are the store's builds: the standard library with -trimpath
-// and cgo off for each platform a program links for (internal/sketch/build,
+// and cgo off for each platform a program links for (internal/stage0/build,
 // Toolchain.Command, with receipt.GoBuildFlags, whose other flags do not
 // change a compile). Every build has cgo off: a cgo build of std
 // (runtime/cgo, net) runs GNU ld, whose lookups in its working directory

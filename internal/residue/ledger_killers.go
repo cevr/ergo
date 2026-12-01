@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 // killerInputs is what judging a ledger's killers reads besides the

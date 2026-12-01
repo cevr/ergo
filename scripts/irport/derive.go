@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // writePatch writes the patch the source tree src makes (toolchain.

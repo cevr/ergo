@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/genmark"
+	"github.com/cevr/ergo/internal/genmark"
 )
 
 // stdSkip are standard-library packages with no binding: they build only

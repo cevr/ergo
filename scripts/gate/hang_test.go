@@ -45,7 +45,7 @@ func goTestTimeouts(step *Step) []string {
 
 // TestGoTestStepsHaveHangDeadlines: no gate step relies on go test's
 // default 15 minute timeout as a budget (gate16b-fix3: the heaviest shard
-// of internal/sketch/lower sat at it and load decided its verdict). Every
+// of internal/stage0/lower sat at it and load decided its verdict). Every
 // go test command of every step of both tiers passes -timeout, at least
 // ten times the step's recorded cost (Step.Weight) and at least 30
 // minutes, so a deadline only stops a hung test.
@@ -90,7 +90,7 @@ func TestGoTestStepsHaveHangDeadlines(t *testing.T) {
 // the full-tier shards of each package with rows in testCPUFile are within
 // 1.5 times their mean recorded CPU, each shard's CPU summed from the tests
 // its selection runs (-run names it, -skip the package's other tests).
-// Dealt by wall time, internal/sketch/lower's first shard took 948 CPU-s
+// Dealt by wall time, internal/stage0/lower's first shard took 948 CPU-s
 // where the others took 293 to 458 (gate16b-fix3). A test that grows until
 // no dealing balances the shards fails here: split it. A shard of one test
 // is exempt: no dealing splits a test.
@@ -113,9 +113,9 @@ func TestShardsBalanceTheirRecordedCPU(t *testing.T) {
 			shards[m[1]] = append(shards[m[1]], step)
 		}
 	}
-	lower := module + "/internal/sketch/lower"
-	if len(cpu[lower]) == 0 || len(shards["./internal/sketch/lower"]) < 2 {
-		t.Fatalf("internal/sketch/lower has %d rows in %s and %d shards; want both", len(cpu[lower]), testCPUFile, len(shards["./internal/sketch/lower"]))
+	lower := module + "/internal/stage0/lower"
+	if len(cpu[lower]) == 0 || len(shards["./internal/stage0/lower"]) < 2 {
+		t.Fatalf("internal/stage0/lower has %d rows in %s and %d shards; want both", len(cpu[lower]), testCPUFile, len(shards["./internal/stage0/lower"]))
 	}
 	for pkg, group := range shards {
 		rows := cpu[module+"/"+strings.TrimPrefix(pkg, "./")]

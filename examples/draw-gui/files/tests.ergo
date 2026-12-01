@@ -4,7 +4,7 @@
 // does (cmd/drawgui/main.ergo picks fs.NewHost). The context is
 // unexported, so only the test build's law runs read it.
 
-import ergo.local/prototype/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/canvas
 import fs
 import fstest
 

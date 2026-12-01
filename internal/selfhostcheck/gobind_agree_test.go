@@ -25,12 +25,12 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/gofacts"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/internal/toolchain"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/gofacts"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/internal/toolchain"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestCompilerGobindLawsRun runs the pure-Ergo tests and laws of compiler/gofacts,
@@ -62,7 +62,7 @@ func TestCompilerGobindAgrees(t *testing.T) {
 	}
 
 	root := repoRoot()
-	lawsPath := filepath.Join(root, "internal", "sketch", "std", "ergo.laws")
+	lawsPath := filepath.Join(root, "std", "ergo.laws")
 	lawsBytes, err := os.ReadFile(lawsPath)
 	if err != nil {
 		t.Fatal(err)
@@ -174,13 +174,13 @@ func agreeGofacts(t *testing.T, ctx context.Context, dump string, limit uint64, 
 
 	hostfsDir := filepath.Join(root, "runtime", "v1", "hostfs")
 	hostfsTargets := []string{
-		"ergo.local/prototype/runtime/v1/hostfs.Stat",
-		"ergo.local/prototype/runtime/v1/hostfs.Lstat",
-		"ergo.local/prototype/runtime/v1/hostfs.ReadDir",
-		"ergo.local/prototype/runtime/v1/hostfs.FileStat",
-		"ergo.local/prototype/runtime/v1/hostfs.FileReadDir",
-		"ergo.local/prototype/runtime/v1/hostfs.FileReaddir",
-		"ergo.local/prototype/runtime/v1/hostfs.Statfs",
+		"github.com/cevr/ergo/runtime/v1/hostfs.Stat",
+		"github.com/cevr/ergo/runtime/v1/hostfs.Lstat",
+		"github.com/cevr/ergo/runtime/v1/hostfs.ReadDir",
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileStat",
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir",
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir",
+		"github.com/cevr/ergo/runtime/v1/hostfs.Statfs",
 	}
 	shArgs := append([]string{"-sourcehash", hostfsDir}, hostfsTargets...)
 	shOut := runGobindDump(t, ctx, dump, limit, shArgs...)

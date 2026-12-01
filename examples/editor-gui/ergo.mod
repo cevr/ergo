@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/editorgui
+module github.com/cevr/ergo/examples/editorgui

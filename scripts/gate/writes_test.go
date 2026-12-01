@@ -17,7 +17,7 @@ import (
 // they are; the fast tier sweeps nothing, TestClosureSweepTier) and fails if a step that writes the checkout can run while a
 // closure sweep runs: every sweep starts only after every writer has ended.
 // The CLI's build writes bin/ergo, so it declares bin/ (batch-9 try4: the
-// merge tier's sweeps of internal/bindc, internal/sketchfront and
+// merge tier's sweeps of internal/bindc, internal/stage0front and
 // scripts/gate/replay failed with "bin/ergo changed during").
 func TestNoTierRunsASweepBesideAWriter(t *testing.T) {
 	host := sweepOS

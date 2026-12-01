@@ -1,5 +1,5 @@
 // Unification of a parameter type with an argument type, after the Go
-// checker's unify.go (internal/sketch/check), on the pool's ids: a type is
+// checker's unify.go (internal/stage0/check), on the pool's ids: a type is
 // its interned id, so identity is id equality and a row is a sorted run of
 // ids.
 //

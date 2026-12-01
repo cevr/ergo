@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 type bindcGoImporter struct {
@@ -42,7 +42,7 @@ func hasDiag(ds []check.Diagnostic, code, substr string) bool {
 }
 
 // TestCBindingEmittedGoldensCheck verifies that the checked Ergo C bindings
-// emitted by ErgoText for both fixture and opentui pass internal/sketch/check's
+// emitted by ErgoText for both fixture and opentui pass internal/stage0/check's
 // GoBindings.ResolveAll with zero diagnostics.
 func TestCBindingEmittedGoldensCheck(t *testing.T) {
 	for _, h := range headers {

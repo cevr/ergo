@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/hosts/opentui/ot/internal/otgen"
+	"github.com/cevr/ergo/hosts/opentui/ot/internal/otgen"
 )
 
 // TestFilesCurrent: opentui.go is what bindc writes from the pinned header

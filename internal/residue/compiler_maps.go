@@ -1,8 +1,8 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/sketch/syntax"
 	"fmt"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 	"io/fs"
 	"os"
 	"os/exec"

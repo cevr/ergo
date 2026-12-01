@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // check asserts the formatter's properties on one parseable input: the
@@ -44,9 +44,9 @@ func check(t *testing.T, name, src string, perturbations uint64) string {
 	if msg := contracts(src, out); msg != "" {
 		t.Errorf("%s: %s\n--- output\n%s", name, msg, out)
 	}
-	_, ok1 := sketchtest.Comments(src)
+	_, ok1 := fixtures.Comments(src)
 	for seed := uint64(1); seed <= perturbations && ok1; seed++ {
-		p, _ := sketchtest.Perturb(src, seed)
+		p, _ := fixtures.Perturb(src, seed)
 		got, err := Source(p)
 		if err != nil {
 			t.Errorf("%s: perturbation %d does not parse: %v", name, seed, err)
@@ -81,10 +81,10 @@ func contracts(src, out string) string {
 		lo := max(0, i-80)
 		return fmt.Sprintf("the tree changed at\n  in:  …%s\n  out: …%s", a[lo:min(len(a), i+80)], b[lo:min(len(b), i+80)])
 	}
-	s1, ok1 := sketchtest.Interleaved(src)
-	s2, ok2 := sketchtest.Interleaved(out)
+	s1, ok1 := fixtures.Interleaved(src)
+	s2, ok2 := fixtures.Interleaved(out)
 	if ok1 && ok2 {
-		if i, a, b := sketchtest.FirstDiff(s1, s2); i >= 0 {
+		if i, a, b := fixtures.FirstDiff(s1, s2); i >= 0 {
 			return fmt.Sprintf("token or comment %d changed: %q became %q", i+1, a, b)
 		}
 	}
@@ -105,12 +105,12 @@ func firstDiffLine(a, b string) int {
 // edge fixtures, and whitespace perturbations of each, the output parses,
 // keeps the tree, the tokens and the comments, and formats to itself.
 func TestFormatIdempotent(t *testing.T) {
-	inputs, err := sketchtest.Positive()
+	inputs, err := fixtures.Positive()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{"decided", "edge"} {
-		paths, _ := filepath.Glob(filepath.Join("..", "sketch", "syntax", "testdata", dir, "*.ergo"))
+		paths, _ := filepath.Glob(filepath.Join("..", "stage0", "syntax", "testdata", dir, "*.ergo"))
 		if len(paths) == 0 {
 			t.Fatalf("no syntax/testdata/%s fixtures", dir)
 		}
@@ -119,7 +119,7 @@ func TestFormatIdempotent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			inputs = append(inputs, sketchtest.Input{Name: dir + "/" + filepath.Base(p), Src: string(data)})
+			inputs = append(inputs, fixtures.Input{Name: dir + "/" + filepath.Base(p), Src: string(data)})
 		}
 	}
 	for _, in := range inputs {
@@ -128,7 +128,7 @@ func TestFormatIdempotent(t *testing.T) {
 }
 
 func TestSupersededInputs(t *testing.T) {
-	_, superseded, err := sketchtest.Corpus()
+	_, superseded, err := fixtures.Corpus()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestImportCommentSpacing(t *testing.T) {
 		{"import strings/* c */", "import strings /* c */\n", "/* c */"},
 		{"import strings /* c */", "import strings /* c */\n", "/* c */"},
 	} {
-		got, ok := sketchtest.Interleaved(c.src)
+		got, ok := fixtures.Interleaved(c.src)
 		if !ok || strings.Join(got, "\n") != "import\nstrings\ncomment "+c.comment {
 			t.Errorf("%q: token oracle got %q (ok %v), want a path then a comment", c.src, got, ok)
 		}
@@ -315,7 +315,7 @@ func TestOutputBound(t *testing.T) {
 // TestMalformedIsRefused: a malformed input gives no text and its
 // registered code.
 func TestMalformedIsRefused(t *testing.T) {
-	for _, m := range sketchtest.MalformedTable {
+	for _, m := range fixtures.MalformedTable {
 		src := m.Src
 		if m.Generate != nil {
 			src = m.Generate()

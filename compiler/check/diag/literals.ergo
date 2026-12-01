@@ -3,7 +3,7 @@ import strconv
 
 // Literals is S108 for each basic literal whose text Go would read
 // otherwise or not at all (the Go checker's basicLit,
-// internal/sketch/check/literals.go): an integer or a duration literal
+// internal/stage0/check/literals.go): an integer or a duration literal
 // with a leading zero (Go reads 08 as octal), a duration past int64
 // nanoseconds, and a string literal with an invalid escape (grammar.md,
 // Literals 1 to 3).

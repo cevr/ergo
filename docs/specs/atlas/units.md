@@ -62,7 +62,7 @@ HARNESS-SPEC r2 (done: spec + 14 checked Ergo models incl. cutover & restart)
 
 ## Audited Ergo Stdlib & Runtime Status (Baseline `e760a9bbc`)
 
-Direct source audit of `internal/sketch/std/{actor,machines,journal,net,exec,process,os,signal,tasks}`, `runtime/v1/`, and [`docs/research/actor-model-and-durability.md`](../../research/actor-model-and-durability.md):
+Direct source audit of `std/{actor,machines,journal,net,exec,process,os,signal,tasks}`, `runtime/v1/`, and [`docs/research/actor-model-and-durability.md`](../../research/actor-model-and-durability.md):
 
 ### What Already Exists on `main`
 
@@ -73,13 +73,13 @@ Direct source audit of `internal/sketch/std/{actor,machines,journal,net,exec,pro
 
 ### Audited Stdlib / Runtime Gaps Required Before `atlas-serve-core` & Cutover
 
-1. **`P1. std-net-unix-fd` (`std/net` + `runtime/v1/net`):** `internal/sketch/std/net/net.ergo` accepts only `"host:port"` TCP addresses (`ListenFailed` rejects non-`host:port`). Meanwhile `runtime/v1/exec/exec_sandbox_linux.go` already passes FDs across `*net.UnixConn` via `syscall.UnixRights` / `ParseUnixRights`, proving kernel mechanics exist internally. Missing: public `UnixNetwork` (`ListenUnix`, `DialUnix`) and `SCM_RIGHTS` FD transfer (`SendFDs`, `RecvFDs`) needed for passing listeners, MCP sockets, and harness/PTY FDs during live `atlas` cutover.
-2. **`P2. std-exec-pty-reattach` (`std/exec` + `std/term` + `runtime/v1/exec`):** `internal/sketch/std/exec/exec.ergo` `Detached` carries only `{ Pid, Start, Name }` with `Alive` and `Kill` (`ToCaller` fails `Spawn` with `"no caller outlives the program to read it"`). Missing: PTY allocation/resize (`std/term` handles current process terminal only), live `Detach` transition from a supervised child, reattaching transferred pipe/PTY FDs across server replacement, and exit-status waiting/collection on reattached PIDs.
+1. **`P1. std-net-unix-fd` (`std/net` + `runtime/v1/net`):** `std/net/net.ergo` accepts only `"host:port"` TCP addresses (`ListenFailed` rejects non-`host:port`). Meanwhile `runtime/v1/exec/exec_sandbox_linux.go` already passes FDs across `*net.UnixConn` via `syscall.UnixRights` / `ParseUnixRights`, proving kernel mechanics exist internally. Missing: public `UnixNetwork` (`ListenUnix`, `DialUnix`) and `SCM_RIGHTS` FD transfer (`SendFDs`, `RecvFDs`) needed for passing listeners, MCP sockets, and harness/PTY FDs during live `atlas` cutover.
+2. **`P2. std-exec-pty-reattach` (`std/exec` + `std/term` + `runtime/v1/exec`):** `std/exec/exec.ergo` `Detached` carries only `{ Pid, Start, Name }` with `Alive` and `Kill` (`ToCaller` fails `Spawn` with `"no caller outlives the program to read it"`). Missing: PTY allocation/resize (`std/term` handles current process terminal only), live `Detach` transition from a supervised child, reattaching transferred pipe/PTY FDs across server replacement, and exit-status waiting/collection on reattached PIDs.
 3. **`P3. std-actor-durable-supervision` (`std/actor` + `std/journal` + `runtime/v1/actor*`):**
    - **SQLite/outbox atomic step commit:** Bridge `std/actor`'s transition save hook (`Save(prev, next, sig, outbox)`) with `modules/sqlite` (`BEGIN IMMEDIATE`) so machine state, leased incarnation fence, and outbox wakes commit in one transaction rather than JSON/text `journal/file` alone.
    - **Dynamic actor supervision tree (`DynamicSupervisor` / `SuperviseSet` for actors):** `ChildIn` binds child actors to one parent state entry (`Actor.ergo`: `Host` closes on state change, so snapshotting machines with hosts is forbidden). Long-lived session/subagent trees need OTP-style dynamic supervision of sibling actors (`OneForOne`/`RestForOne`/`AllForOne`) plus lightweight bidirectional `Link` alongside `Watch`.
    - **Monotonic deadline preservation on restart:** `std/time` tracks `HasMono` / `TimeHostMono`, whereas `runtime/v1/actor.go` restarts actor timers via relative `timerSpan` without persisting/re-arming target deadlines across `SuperviseDurable` crashes or server upgrades (causing backoff/hold timers to drift or repeat full duration on recovery).
-4. **`P4. std-signal-reload` (`std/signal` + `runtime/v1/signal.go`):** `internal/sketch/std/signal/signal.ergo` `Stop` covers only `SIGINT`, `SIGTERM`, `SIGHUP`. Missing: graceful reload signal (`USR1` / `USR2`) to trigger live cutover handover cleanly.
+4. **`P4. std-signal-reload` (`std/signal` + `runtime/v1/signal.go`):** `std/signal/signal.ergo` `Stop` covers only `SIGINT`, `SIGTERM`, `SIGHUP`. Missing: graceful reload signal (`USR1` / `USR2`) to trigger live cutover handover cleanly.
 
 ---
 

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // TestEmitRunsTheBodies: a main that calls a function with constants

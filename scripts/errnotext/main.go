@@ -1,4 +1,4 @@
-// Command errnotext writes internal/sketch/std/os/errno.ergo, std's text of
+// Command errnotext writes std/os/errno.ergo, std's text of
 // each errno number: Go's own, read from the errors tables of syscall's
 // zerrors_linux_amd64.go and zerrors_darwin_arm64.go in the Go that runs it,
 // so a host failure's text (fs.Failed's Reason, os.NoWorkdir's Message, io's
@@ -27,7 +27,7 @@ import (
 	"strings"
 )
 
-const out = "internal/sketch/std/os/errno.ergo"
+const out = "std/os/errno.ergo"
 
 // Sources are the Go files whose errors tables the file is written from,
 // each with its GOOS and the Ergo function that holds its texts.
@@ -128,7 +128,7 @@ law ErrnoTextIsGos(e int) {
 	true
 }
 
-extern go ergo.local/prototype/runtime/v1.OSErrnoGoText func goErrnoText(e int) string
+extern go github.com/cevr/ergo/runtime/v1.OSErrnoGoText func goErrnoText(e int) string
 `)
 	for _, s := range Sources {
 		src, err := os.ReadFile(filepath.Join(dir, s.File))

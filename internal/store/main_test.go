@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // runHelperRole is set on Linux (processes_linux_test.go): a binary

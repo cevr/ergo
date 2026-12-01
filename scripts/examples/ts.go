@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/cases"
+	"github.com/cevr/ergo/internal/cases"
 )
 
 // The ts leg runs the programs tagged ts: an Ergo program with a

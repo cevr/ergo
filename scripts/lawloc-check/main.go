@@ -8,10 +8,10 @@
 //	go run ./scripts/lawloc-check compare OUT OUT2
 //
 // snapshot builds ergo from the tree and writes every law of examples/ and
-// internal/sketch/std by package and name, then each example module's
+// std by package and name, then each example module's
 // `ergo test` lines (timings dropped, sorted within each package), so a
 // law's place in a file does not matter. migrate builds ergo, runs `ergo
-// fix --std internal/sketch/std`, builds again (std is embedded, so the
+// fix --std std`, builds again (std is embedded, so the
 // examples check against the moved std) and runs `ergo fix` over each
 // example module; it fails when a file named for laws is left, or a law
 // names nothing in its package. compare exits 1 and prints the lines that
@@ -30,8 +30,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 func main() {
@@ -98,11 +98,11 @@ func modules() ([]string, error) {
 }
 
 // laws lists every law (top-level, member or machine) of the .ergo files
-// below examples/ and internal/sketch/std, outside testdata, as
+// below examples/ and std, outside testdata, as
 // "law DIR NAME", sorted.
 func laws() ([]string, error) {
 	var out []string
-	for _, root := range []string{"examples", "internal/sketch/std"} {
+	for _, root := range []string{"examples", "std"} {
 		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -205,7 +205,7 @@ func migrate() error {
 	if err != nil {
 		return err
 	}
-	all, err := run(bin, ".", "fix", "--std", "internal/sketch/std")
+	all, err := run(bin, ".", "fix", "--std", "std")
 	if err != nil {
 		return err
 	}
@@ -231,7 +231,7 @@ func migrate() error {
 			bad = append(bad, l)
 		}
 	}
-	for _, root := range []string{"examples", "internal/sketch/std"} {
+	for _, root := range []string{"examples", "std"} {
 		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && d.IsDir() && d.Name() == "testdata" {
 				return filepath.SkipDir

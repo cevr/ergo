@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // TestNewSyntaxOnTheSameLayoutTakesTwoStages: a std source that uses
@@ -20,12 +20,12 @@ import (
 // Mutant: linked-refusals-ignored (stages decides by the layout alone).
 func TestNewSyntaxOnTheSameLayoutTakesTwoStages(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"internal/sketch/std/p", "compiler"} {
+	for _, dir := range []string{"std/p", "compiler"} {
 		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(root, "internal", "sketch", "std", "p", "p.ergo")
+	path := filepath.Join(root, "std", "p", "p.ergo")
 	write := func(src string) {
 		t.Helper()
 		if err := os.WriteFile(path, []byte(src), 0o644); err != nil {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestTryParensIsIdempotent: generated programs hold (try …) in operand
@@ -85,7 +85,7 @@ func triedParens(src string) int {
 
 // oneText is the lowered Go of a program of one source text.
 func oneText(src string) (string, bool) {
-	return loweredText(sketchfront.Check(src), &src)
+	return loweredText(stage0front.Check(src), &src)
 }
 
 const tryParensPrelude = `type Bad { At string }

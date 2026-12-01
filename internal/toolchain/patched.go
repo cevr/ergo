@@ -15,9 +15,9 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/pinset"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/toolchain/ir"
+	"github.com/cevr/ergo/internal/pinset"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/toolchain/ir"
 )
 
 // The patched compile is the second artifact of the toolchain cache (owner

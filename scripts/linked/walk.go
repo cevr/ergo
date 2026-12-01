@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // compilerFile is the linked compiler's Go, whose parser ParseRows runs.

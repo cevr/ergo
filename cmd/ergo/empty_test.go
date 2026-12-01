@@ -9,9 +9,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestEmptyRunMatchesTheRunner holds emptyTestRun to its reference, the
@@ -36,7 +36,7 @@ func TestEmptyRunMatchesTheRunner(t *testing.T) {
 	}
 	binary := filepath.Join(t.TempDir(), "pkg.test")
 	var stderr bytes.Buffer
-	m, err := sketchfront.Build(l.analysis, sketchfront.BuildRequest{
+	m, err := stage0front.Build(l.analysis, stage0front.BuildRequest{
 		Mode: build.ModeTest, Source: l.source.Admitted(), Output: binary,
 		Cache: build.Cache{Root: t.TempDir()}, Toolchain: build.HostToolchain(), Stderr: &stderr,
 	})
