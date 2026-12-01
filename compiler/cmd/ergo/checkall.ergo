@@ -847,9 +847,16 @@ func lintCompute(run CheckRun, workDir string, environ []string, paths []string,
 	}
 	// duplicate-func's fix is a workspace move (lint.PlanHoists), planned
 	// only for a run that writes; a group the plan leaves stays a finding.
+	// Lint holds copies alone; the packages a move may touch get their
+	// trees first (lint.HoistReads), and only they.
 	let hoists = if run.Write && wantWorkspace && slices.Contains(SilentFixes, "duplicate-func") && lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
-		let (moves, _) = lint.PlanHoists(loaded.Input, loaded.Workspace)
-		moves
+		let need = lint.HoistReads(loaded.Input, loaded.Workspace)
+		if need.Len() == 0 {
+			[]lint.Hoist{}
+		} else {
+			let (moves, _) = lint.PlanHoists(try withTrees(loaded.Input, loaded.Workspace, workDir, need), loaded.Workspace)
+			moves
+		}
 	} else {
 		[]lint.Hoist{}
 	}
@@ -896,6 +903,27 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 	(*srcs)[i] = src{Path: s.Path, Text: if held { out } else { "" }, Digest: report.Revision(out), Facts: f, Known: true, Tree: if held { option.Some[syntax.Parsed]{tree} } else { option.None }}
 	*rewritten = (*rewritten).Append(disp + ": " + rule)
 	(*counts).Rewritten = (*counts).Rewritten + 1
+}
+
+// withTrees is inp with the units of ws's packages need read whole from
+// disk (each file's text, tree and bind file, named as lint names them).
+func withTrees(inp lint.Input, ws lint.Workspace, workDir string, need []int) lint.Input fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let mut units = inp.Units
+	for p in need {
+		let pkg = ws.Packages[p]
+		let modDir = maps.GetOr(inp.ModuleDirs, pkg.Module, "")
+		let mut files = []lint.FileInput{}
+		let mut binds = []bind.File{}
+		for disp in pkg.Files {
+			let fp = filepath.Clean(filepath.AbsFrom(workDir, disp))
+			let src = try fs.Files.ReadFile(fp)
+			let parsed = syntax.Parse(src)
+			files = files.Append(lint.FileInput{Rel: lintFileRelPath(workDir, modDir, fp), Src: src, Parsed: parsed})
+			binds = binds.Append(bind.File{Name: disp, Parsed: parsed})
+		}
+		units[pkg.Unit] = lint.UnitInput{..units[pkg.Unit], Files: files, BindFiles: binds}
+	}
+	lint.Input{..inp, Units: units}
 }
 
 // hoistEdits is the edits of each of hoists whose every file the run read

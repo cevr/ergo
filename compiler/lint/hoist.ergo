@@ -49,6 +49,62 @@ func PlanHoists(inp Input, ws Workspace) ([]Hoist, []Unmoved) {
 	(moves, left)
 }
 
+// HoistReads is the packages of ws (by index) whose files PlanHoists
+// reads past their copies: the members' and the destination's packages of
+// each group of one Exact hash that its copies alone do not refuse. A
+// run that holds copies alone gives those packages their trees before it
+// plans; no other package's tree is read.
+func HoistReads(inp Input, ws Workspace) []int {
+	let mut out = []int{}
+	for g in DuplicateGroups(inp, ws) {
+		let d = match g.Dest {
+		case IntoPackage as p:
+			p.Pkg
+		case _:
+			continue
+		}
+		if g.Kind != Same || refusedByCopies(ws, g, d) != option.None {
+			continue
+		}
+		for q in slices.Transform(g.Members, func(m copyOf) int { m.pkg }).Append(d) {
+			if !slices.Contains(out, q) {
+				out = out.Append(q)
+			}
+		}
+	}
+	out
+}
+
+// refusedByCopies is why the group g cannot move into the package d,
+// from its copies alone (names, places and spots), else None.
+func refusedByCopies(ws Workspace, g Duplicate, d int) option.Option[string] {
+	let dest = ws.Packages[d]
+	let name = g.Members[0].d.Name
+	if exportedName(name) == name {
+		return option.Some{"\(name) is exported or does not start with a lower case letter: callers may be in other packages"}
+	}
+	for m in g.Members {
+		if m.d.Name != name {
+			return option.Some{"the copies have more than one name (\(name), \(m.d.Name))"}
+		}
+		if m.pkg == d {
+			return option.Some{"a copy sits in the destination \(dest.Path)"}
+		}
+		for s in m.d.Spots {
+			match s.Kind {
+			case semhash.Sibling:
+				return option.Some{"\(name) uses \(s.Text) of its package"}
+			case semhash.Imported:
+				if s.Text == dest.Path {
+					return option.Some{"\(name) names the package \(dest.Path) alone"}
+				}
+			case semhash.Literal:
+			}
+		}
+	}
+	option.None
+}
+
 func unmoved(ws Workspace, g Duplicate, why string) Unmoved {
 	let m = g.Members[0]
 	Unmoved{Name: m.d.Name, File: ws.Packages[m.pkg].Files[m.d.File], Line: m.d.Line, Why: why}
@@ -70,32 +126,17 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 	let dest = ws.Packages[d]
 	let name = g.Members[0].d.Name
 	let exported = exportedName(name)
-	if exported == name {
-		return HoistRefused{Why: "\(name) is exported or does not start with a lower case letter: callers may be in other packages"}
+	match refusedByCopies(ws, g, d) {
+	case option.Some{why}:
+		return HoistRefused{Why: why}
+	case option.None:
 	}
 	for m in g.Members {
-		if m.d.Name != name {
-			return HoistRefused{Why: "the copies have more than one name (\(name), \(m.d.Name))"}
-		}
-		if m.pkg == d {
-			return HoistRefused{Why: "a copy sits in the destination \(dest.Path)"}
-		}
 		let f = memberFile(inp, ws, m)
 		match dense.Unpack(syntax.FuncDeclOf(f.Parsed.Tree, m.d.Row).Recv) {
 		case option.Some:
 			return HoistRefused{Why: "\(name) is a method"}
 		case option.None:
-		}
-		for s in m.d.Spots {
-			match s.Kind {
-			case semhash.Sibling:
-				return HoistRefused{Why: "\(name) uses \(s.Text) of its package"}
-			case semhash.Imported:
-				if s.Text == dest.Path {
-					return HoistRefused{Why: "\(name) names the package \(dest.Path) alone"}
-				}
-			case semhash.Literal:
-			}
 		}
 	}
 	let destFiles = inp.Units[dest.Unit].Files
