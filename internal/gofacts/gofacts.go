@@ -60,7 +60,7 @@ type Row struct {
 	// View allows the run build to pass a view of a string's bytes as the
 	// operand (LAWFFI LF2b; v1.BytesView): a memory-class change, so a row
 	// sets it only with a counted gain, and each such row has its line in
-	// internal/residue/testdata/unsafe.txt (TestUnsafeBodiesListed).
+	// internal/residue/testdata/unsafe.txt (UnsafeBodiesListed).
 	View bool
 }
 

@@ -100,6 +100,46 @@
       "to": "\tif false && strings.HasSuffix(explicitOut, \"/\") {\n\t\treturn PlanError{Code: \"E_OUTPUT\", Message: \"output \" + explicitOut + \" names a directory; name the file to write\"}\n\t}\n",
       "rule": "ResolveOutputPath rejects trailing-slash directory paths with PlanError E_OUTPUT.",
       "killers": ["compiler/testexec:law:OutputNamingAndLibValidation"]
+    },
+    {
+      "name": "testexec-runs-bodies-verdict-ignores-body",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "\t\tlet lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)\n",
+      "to": "\t\tlet lv = eval.LawVerdict{..eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg), Status: eval.StatusPassed, Evidence: \"evaluated\", Form: eval.CaseFormSingle, Steps: uint64(0)}\n",
+      "rule": "A reported verdict is the body's: no obligation is reported PASS whatever its body did (today's harness, 700243e3d, printed PASS for every selected obligation); bodies run == verdicts reported.",
+      "killers": ["compiler/testexec:law:ReportedVerdictsRan", "internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
+    },
+    {
+      "name": "testexec-runs-bodies-undeclared-obligation-dropped",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "\t\tif seen.Get(w) == option.None {\n",
+      "to": "\t\tif false && seen.Get(w) == option.None {\n",
+      "rule": "A declared obligation the evaluator does not run makes the package Undecided, never a shorter PASS.",
+      "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
+    },
+    {
+      "name": "testexec-runs-bodies-single-refusal-prints-fail",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/verdict.ergo",
+      "decl": "FormatHumanSummary",
+      "from": "\t\t\t\tif multi {\n\t\t\t\t\tlines = lines.Append(\"FAIL \" + o.Label + \" (exit \" + strconv.Itoa(o.ExitCode) + \")\")\n",
+      "to": "\t\t\t\tif true {\n\t\t\t\t\tlines = lines.Append(\"FAIL \" + o.Label + \" (exit \" + strconv.Itoa(o.ExitCode) + \")\")\n",
+      "rule": "A one-package run that ends in a usage error or a refusal prints nothing on stdout, as bin/ergo does.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-select-ignores-run",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "SelectsLine",
+      "from": "\tsel.Run == \"\" || title == sel.Run\n",
+      "to": "\ttrue\n",
+      "rule": "--run reports and runs only the obligation it names.",
+      "killers": ["compiler/testexec:law:SelectedRunReportsOnlyTheSelection", "compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     }
   ]
 }

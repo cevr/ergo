@@ -1,6 +1,6 @@
 # Source citations of a docs/spec item that does not exist:
 # file<TAB>citation<TAB>the spec file's rewrite unit, which fixes the
-# citation or restores the item. TestSpecCitationsResolve. The list is
+# citation or restores the item. SpecCitationsResolve. The list is
 # exact: it only shrinks.
 benchmarks/level/cmd/level/main.ergo	types.md, Numeric types 5	SPEC-TYPES
 compiler/check/types/elide.ergo	grammar.md, Patterns 6	SPEC-GRAMMAR-DIAG

@@ -29,7 +29,7 @@ let resultPool = []uint8{rax, rdx, rcx}
 // them.
 func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
-	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))))))
+	let p = Pruned(Coalesced(ssaopt.Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))), true)))
 	let lends = nativeplan.LendsOfWith(p, nativeplan.Owning())
 	let mut out = []string{}
 	for f0 in p.Funcs {

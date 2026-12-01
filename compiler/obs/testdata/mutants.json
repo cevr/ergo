@@ -154,6 +154,17 @@
       "rule": "A region's instructions are its end reading less its begin reading.",
       "killers": ["compiler/obs:law:RegionsReadBack"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "obs-inlined-sample-to-caller",
+      "origin": "wf10 NB-INLINE",
+      "file": "compiler/obs/record.ergo",
+      "decl": "frameLocs",
+      "from": "\t\tif k == frames.Len()-1 {\n",
+      "to": "\t\tif true || k == frames.Len()-1 {\n",
+      "rule": "A sample in an inlined body counts for the inlined function, a location per inlined call. Killed by hand.",
+      "killers": ["compiler/obs:law:InlinedSamplesCountForTheCallee"],
+      "gap": "not-run-crunch"
     }
   ]
 }

@@ -5,7 +5,7 @@
 #
 #   <file> <function> | invariant: <what makes it safe> | review: <who>, <date>
 #
-# TestUnsafeBodiesListed fails on a use of unsafe outside this list, on a
+# UnsafeBodiesListed fails on a use of unsafe outside this list, on a
 # line that names no such use, and on a line with no invariant or review.
 # The lowering selects an unsafe body from a fact, never from a std name.
 #
@@ -22,7 +22,7 @@
 # hints are set only from proved facts (q143, 2026-11-12). They are not
 # built yet: the unit that builds the flag adds its sites here with their
 # fact, their evidence label and their counted gain, and extends
-# TestUnsafeBodiesListed to read them.
+# UnsafeBodiesListed to read them.
 
 # runtime/v1: reviewed std bodies (q112).
 runtime/v1/digest/stream.go Hasher.Write | invariant: the slice is a read-only view of s's bytes for the one call of crypto/sha256's Write, which only reads its argument and keeps none of it (it copies a partial block into its own buffer); no byte is written through it and nothing holds it past the call; law sha256.PartsAreTheWhole (TestStdDigestLaws) checks the digest over every cut | review: UG CAP-HASH, 2026-11-20; verifier to confirm

@@ -223,8 +223,8 @@ func parseHex(s string) (uint64, bool) {
 
 // DefectFrames reads the frames a native defect report lists, one
 // "\tpc 0x<hex>" line each (the return addresses ergo_frames_report
-// walks), and names each by the call before it: Symbolize at the return
-// address minus one.
+// walks), and names each by the call before it: FramesAt the return
+// address minus one, so a call inlined at it is a frame of its own.
 func DefectFrames(img Image, report string) []Frame {
 	let mut out = []Frame{}
 	for line in strings.Split(report, "\n") {
@@ -234,7 +234,7 @@ func DefectFrames(img Image, report string) []Frame {
 		}
 		let (pc, ok) = parseHex(f[1])
 		if ok && pc > uint64(0) {
-			out = out.Append(Symbolize(img, pc-uint64(1)))
+			out = out.Concat(FramesAt(img, pc-uint64(1)))
 		}
 	}
 	out
