@@ -116,16 +116,16 @@ law ClosureTargetsKeepAsTheyDo(k int) {
 	if applyOpen {
 		userOps = userOps.Append(nativeobj.MakeClosure{Dst: 3, Target: nativeobj.SymName(base, "apply"), Env: -1})
 	}
-	userOps = userOps.Append(nativeobj.Return{Vals: []int{}})
+	userOps = userOps.Append(nativeobj.Return{[]int{}})
 	let mut funcs = []nativeobj.Func{
-		escLawFunc("keeper", []int{tp}, []int{tp}, []nativeobj.Op{nativeobj.SetGlobal{Global: 0, Src: 0}, nativeobj.Return{Vals: []int{}}}),
-		escLawFunc("reader", []int{tp}, []int{tp, ti}, []nativeobj.Op{nativeobj.Load{Dst: 1, Ptr: 0}, nativeobj.Return{Vals: []int{}}}),
-		escLawFunc("pick", []int{}, []int{tf}, []nativeobj.Op{nativeobj.MakeClosure{Dst: 0, Target: nativeobj.SymName(base, target), Env: -1}, nativeobj.Return{Vals: []int{0}}}),
-		escLawFunc("apply", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.CallClosure{Dsts: []int{}, Fn: 0, Args: []int{1}}, nativeobj.Return{Vals: []int{}}}),
+		escLawFunc("keeper", []int{tp}, []int{tp}, []nativeobj.Op{nativeobj.SetGlobal{Global: 0, Src: 0}, nativeobj.Return{[]int{}}}),
+		escLawFunc("reader", []int{tp}, []int{tp, ti}, []nativeobj.Op{nativeobj.Load{Dst: 1, Ptr: 0}, nativeobj.Return{[]int{}}}),
+		escLawFunc("pick", []int{}, []int{tf}, []nativeobj.Op{nativeobj.MakeClosure{Dst: 0, Target: nativeobj.SymName(base, target), Env: -1}, nativeobj.Return{[]int{0}}}),
+		escLawFunc("apply", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.CallClosure{Dsts: []int{}, Fn: 0, Args: []int{1}}, nativeobj.Return{[]int{}}}),
 		escLawFunc("user", []int{}, []int{ti, tp, tf, tf}, userOps),
 	}
 	if relayed {
-		funcs = funcs.Append(escLawFunc("relay", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.Call{Dsts: []int{}, Target: nativeobj.SymName(base, "apply"), Args: []int{0, 1}}, nativeobj.Return{Vals: []int{}}}))
+		funcs = funcs.Append(escLawFunc("relay", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.Call{Dsts: []int{}, Target: nativeobj.SymName(base, "apply"), Args: []int{0, 1}}, nativeobj.Return{[]int{}}}))
 	}
 	Escaped(nativeobj.Package{..base, Funcs: funcs}) catch {
 	case nativeplan.NotLowered:
