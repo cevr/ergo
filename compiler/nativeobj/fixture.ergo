@@ -158,7 +158,7 @@ func Stop1Sample(k int, dep Import) Package {
 				FieldSet{Ptr: 3, Field: 2, Val: 2},
 				SliceLit{Dst: 5, Elems: []int{4}},
 				Const{Dst: 6, V: 0},
-				Index{Dst: 7, Slice: 5, Idx: 6},
+				Index{Dst: 7, Slice: 5, Idx: 6, Fields: []int{}},
 				FieldGet{Dst: 8, Base: 7, Field: 2},
 				Arith{Dst: 8, Kind: AAdd, A: 8, B: 2},
 				Return{Vals: []int{5, 8}},
