@@ -93,7 +93,7 @@ func leave(a mut objfmt.Amd64Asm, fr frame) {
 // returns or jumps, and no reference-count op is planned after it.
 func endsUnreached(f nativeobj.Func, plan nativeplan.RCPlan) bool {
 	let n = f.Ops.Len()
-	if n == 0 || rcAt(plan.Before, n).Len() > 0 || rcAt(plan.After, n-1).Len() > 0 {
+	if n == 0 || nativeplan.RcAt(plan.Before, n).Len() > 0 || nativeplan.RcAt(plan.After, n-1).Len() > 0 {
 		return false
 	}
 	match f.Ops[n-1] {
@@ -320,7 +320,7 @@ let regPool = []uint8{objfmt.X64R10, objfmt.X64R11, objfmt.X64R8, objfmt.X64R9, 
 // calls something or writes a pool register: a slot live there stays in
 // memory. A defect call never returns, so it clobbers nothing that is read.
 func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, addrDst Map[int, bool], i int, op nativeobj.Op) bool {
-	if rcAt(plan.Before, i).Len() > 0 || rcAt(plan.After, i).Len() > 0 || rcAt(plan.Taken, i).Len() > 0 {
+	if nativeplan.RcAt(plan.Before, i).Len() > 0 || nativeplan.RcAt(plan.After, i).Len() > 0 || nativeplan.RcAt(plan.Taken, i).Len() > 0 {
 		return true
 	}
 	match op {
@@ -370,7 +370,7 @@ func rcOpSlots(ops []nativeplan.RCOp) []int {
 // the register of an operand that dies there.
 func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i int, op nativeobj.Op) bool {
 	// The reference-count calls after the last op clobber at its out point.
-	if !quietAt(plan, i) || (i == f.Ops.Len()-1 && rcAt(plan.Before, i+1).Len() > 0) {
+	if !quietAt(plan, i) || (i == f.Ops.Len()-1 && nativeplan.RcAt(plan.Before, i+1).Len() > 0) {
 		return false
 	}
 	match op {
@@ -449,13 +449,13 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 	let wfirst = ssaopt.FirstWords(words)
 	let mut like = []int{-1}.Repeat(if k == 0 { 0 } else { wfirst[k-1] + words[k-1] })
 	for i, op in f.Ops {
-		let mut ex = rcOpSlots(rcAt(plan.Before, i)).Concat(rcOpSlots(rcAt(plan.After, i))).Concat(rcOpSlots(rcAt(plan.Taken, i)))
+		let mut ex = rcOpSlots(nativeplan.RcAt(plan.Before, i)).Concat(rcOpSlots(nativeplan.RcAt(plan.After, i))).Concat(rcOpSlots(nativeplan.RcAt(plan.Taken, i)))
 		if i == 0 {
 			ex = ex.Concat(rcOpSlots(plan.Start))
 		}
-		let atEnd = i == n-1 && rcAt(plan.Before, n).Len() > 0
+		let atEnd = i == n-1 && nativeplan.RcAt(plan.Before, n).Len() > 0
 		if atEnd {
-			ex = ex.Concat(rcOpSlots(rcAt(plan.Before, n)))
+			ex = ex.Concat(rcOpSlots(nativeplan.RcAt(plan.Before, n)))
 		}
 		extra = extra.Append(ex)
 		clobber = clobber.Append(atEnd || (i == 0 && plan.Start.Len() > 0) || clobbers(p, f, plan, addrDst, i, op))
@@ -1308,15 +1308,6 @@ func invertible(c fnCtx, x nativeobj.JumpIf) bool {
 
 type rcStub { label uint32, to uint32, ops []nativeplan.RCOp }
 
-func rcAt(m Map[int, []nativeplan.RCOp], k int) []nativeplan.RCOp {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		[]nativeplan.RCOp{}
-	}
-}
-
 // DupSym and DropSym are compiler/nativert's reference-counting entries
 // the Perceus plan's dups and drops call.
 let DupSym = "ergo_rc_dup"
@@ -1538,7 +1529,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		fr.clob = i < fr.clobs.Len() && fr.clobs[i]
 		c.fr.clob = fr.clob
 		c.at = i
-		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
+		try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.Before, i))
 		let pc = uint32(a.Code.Size())
 		match op {
 		case nativeobj.Call as x:
@@ -1549,7 +1540,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			sites = sites.Append(debug.Site{Def: uint32(0), Pc: pc, Op: debug.SiteAlloc, Name: "Alloc", Line: uint32(wasLine), Col: uint32(wasCol)})
 		case _:
 		}
-		let taken = rcAt(plan.Taken, i)
+		let taken = nativeplan.RcAt(plan.Taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
 			if taken.Len() > 0 {
@@ -1570,13 +1561,13 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		case _:
 			try emitOp(&a, o, &c, op)
 		}
-		try emitRC(&a, o, p, f, fr, rcAt(plan.After, i))
+		try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.After, i))
 		if fr.clob {
 			reloadAfter(&a, fr, i)
 		}
 	}
 	fr.clob = true
-	try emitRC(&a, o, p, f, fr, rcAt(plan.Before, f.Ops.Len()))
+	try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.Before, f.Ops.Len()))
 	// The return at the end, unless the last op returns or jumps and no
 	// reference-count op follows it: then nothing reaches the end.
 	if !endsUnreached(f, plan) {
@@ -1597,13 +1588,13 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 // quietAt says plan puts no reference-count op before, after or on the
 // taken edge of op i.
 func quietAt(plan nativeplan.RCPlan, i int) bool {
-	rcAt(plan.Before, i).Len() == 0 && rcAt(plan.After, i).Len() == 0 && rcAt(plan.Taken, i).Len() == 0
+	nativeplan.RcAt(plan.Before, i).Len() == 0 && nativeplan.RcAt(plan.After, i).Len() == 0 && nativeplan.RcAt(plan.Taken, i).Len() == 0
 }
 
 // nextIsLabel says op i (a jump to label to) is followed by that label,
 // with no reference-count op between: the jump is a fall-through.
 func nextIsLabel(f nativeobj.Func, plan nativeplan.RCPlan, i int, to int) bool {
-	if i+1 >= f.Ops.Len() || !quietAt(plan, i) || rcAt(plan.Before, i+1).Len() > 0 {
+	if i+1 >= f.Ops.Len() || !quietAt(plan, i) || nativeplan.RcAt(plan.Before, i+1).Len() > 0 {
 		return false
 	}
 	match f.Ops[i+1] {

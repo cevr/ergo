@@ -2,6 +2,8 @@ property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98
 property main.CheckAllAgreesWithParts tape h1:HD3cM0YWKstfoMEdyThG7lw5zXdxdGmtHqNNfjBsy8Q= -
 property main.CheckAllLintParsesOnlyWhatAnEditReaches tape h1:7iQiyECgyVkJGAvWVpB6DP7mkh4csBV3zMIna9xG9zs= -
 property main.FixHoistKeepsMeaning tape h1:Lg1qlW1pm8bwoHmDPQxrLpcN54vpMjxtkj90zi4HjeI= 0,8
+property main.FixHoistKeepsMeaning tape h1:+jkBV1fELzsg3kX0JYbTI9NZxXy8Edcf8T53bXXaU8Q= 1,3d8c0803447b9395
+property main.FixHoistKeepsMeaning tape h1:qFj1EgKgN/D2OJjQKVi/97Q/OWbKnVYUv0BFF4UaK+c= 1,19960bc1065b4191
 property main.RacingSavesLeaveOneWholeFile tape h1:bD6j3SEqmjEhHIaXQkQtaZ6PQSTLe7DxXuyjpQUCi+4= 0,0,1,1,1
 property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
 property main.WarmLintIsFreshLint tape h1:Nok5M4sg6oIZTQE1Wiv8GS8sKm0KDIs7shd1OgBi2BE= 19bb8c7e0389b4,0,80,0,7

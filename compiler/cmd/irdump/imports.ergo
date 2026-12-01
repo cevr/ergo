@@ -75,18 +75,6 @@ func importUnits(p load.Program, units []load.Unit) Map[string, int] {
 	byPath
 }
 
-func hasSources(dep expr.Dep) bool {
-	if dep.K.Parsed.Len() == 0 {
-		return false
-	}
-	for parsed in dep.K.Parsed {
-		if parsed.Failed {
-			return false
-		}
-	}
-	true
-}
-
 // Program is the program a package is lowered with
 // (lower.PackageInProgram): every other package of it and its root's
 // import path, "" when the package is the root.
@@ -142,7 +130,7 @@ func programOf(p load.Program, units []load.Unit, at int, std string, closures [
 			if i == at || other == path || !underStd(units[p.Units[i]], std) {
 				continue
 			}
-			if loadedAt(available, other) != i || !hasSources(p.Loaded[i]) {
+			if loadedAt(available, other) != i || !expr.HasSources(p.Loaded[i]) {
 				return Program{Imports: option.None, Root: ""}
 			}
 			deps = deps.Append(p.Loaded[i])
@@ -186,7 +174,7 @@ func programOf(p load.Program, units []load.Unit, at int, std string, closures [
 func shapeImports(p load.Program, unit int, exact Map[string, int]) Map[string, expr.Dep] {
 	let source = p.Loaded[unit]
 	let mut deps = Map[string, expr.Dep]{}
-	if !hasSources(source) {
+	if !expr.HasSources(source) {
 		return deps
 	}
 	let mut paths = store.ImportPaths(source.S)
@@ -201,7 +189,7 @@ func shapeImports(p load.Program, unit int, exact Map[string, int]) Map[string, 
 			continue
 		}
 		let at = exactLoadedUnit(exact, path)
-		if at < 0 || !hasSources(p.Loaded[at]) {
+		if at < 0 || !expr.HasSources(p.Loaded[at]) {
 			continue
 		}
 		let dep = p.Loaded[at]
@@ -234,7 +222,7 @@ func rootImports(p load.Program, root int, available Map[string, int]) option.Op
 // its order, without a copy of their stores.
 func closureOf(p load.Program, root int, available Map[string, int]) option.Option[[]int] {
 	let first = p.Loaded[root]
-	if !hasSources(first) {
+	if !expr.HasSources(first) {
 		return option.None
 	}
 	let mut paths = []string{"prelude"}
@@ -252,7 +240,7 @@ func closureOf(p load.Program, root int, available Map[string, int]) option.Opti
 		}
 		seen = seen.Put(path, true)
 		let at = loadedAt(available, path)
-		if at < 0 || !hasSources(p.Loaded[at]) {
+		if at < 0 || !expr.HasSources(p.Loaded[at]) {
 			return option.None
 		}
 		ats = ats.Append(at)

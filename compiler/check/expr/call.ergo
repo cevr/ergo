@@ -536,7 +536,7 @@ func onLocalType(s store.Store, f Fn) bool {
 	if ops.Len() <= 3 {
 		return false
 	}
-	let b = receiverBase(s, ops[0])
+	let b = infer.ReceiverBase(s, ops[0])
 	let kind = store.KindOfType(s, b)
 	kind == store.KNamed || kind == store.KInstance && int(store.OriginOfType(s, b).Import) == 0
 }
@@ -698,9 +698,9 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 	t.Calls = t.Calls.Append(CallTo{Call: pnode(k, t.file, x), Callee: f, Recv: true})
 	if f.Params.Len() > 0 {
 		let mut recvT = xt
-		let rb = receiverBase(*s, xt)
+		let rb = infer.ReceiverBase(*s, xt)
 		let ops = store.OperandsOf(*s, f.Sig)
-		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, receiverBase(*s, ops[0])) == store.KSlice {
+		if store.KindOfType(*s, rb) == store.KArray && ops.Len() > 3 && store.KindOfType(*s, infer.ReceiverBase(*s, ops[0])) == store.KSlice {
 			recvT = store.TSlice(s, store.OperandsOf(*s, rb)[0])
 		}
 		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT))
@@ -915,8 +915,8 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 	case option.Some[dense.ID[store.TKey]] as rt:
 		argTypes = argTypes.Append(rt.Value)
 		if ok {
-			let p0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, renamed[0]) } else { renamed[0] }
-			let a0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { receiverBase(*s, rt.Value) } else { rt.Value }
+			let p0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { infer.ReceiverBase(*s, renamed[0]) } else { renamed[0] }
+			let a0 = if store.KindOfType(*s, renamed[0]) == store.KPointer || store.KindOfType(*s, rt.Value) == store.KPointer { infer.ReceiverBase(*s, rt.Value) } else { rt.Value }
 			ok = infer.Argument(s, &t.frame, k.Unions, frame, p0, a0, all)
 		}
 		ins = ins.Append(infer.Unknown)
