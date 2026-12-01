@@ -1,3 +1,5 @@
+import compiler/check/load
+import compiler/check/modcheck
 import compiler/driver
 import compiler/lint/copystore
 import filepath
@@ -248,6 +250,24 @@ func executeCheck(opts CheckOptions, workDir string, environ []string) CheckRepo
 		return fs.Failed{Path: workDir, Reason: "lint configuration"}
 	}
 	out.Report
+}
+
+// executeCheckLoaded is the type check of opts with the program it loaded
+// (modcheck.CheckLoaded), for a caller that runs that program: the test
+// command.
+func executeCheckLoaded(opts CheckOptions, workDir string, environ []string) (CheckReport, load.Program) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let store = try driver.Discover(workDir, opts.Paths)
+	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
+	let (r, prog) = try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	(checkReportOf(r), prog)
+}
+
+func checkReportOf(r modcheck.Report) CheckReport {
+	let mut ds = []CheckFinding{}
+	for f in r.Diagnostics {
+		ds = ds.Append(CheckFinding{Code: f.Code, File: f.File, Line: f.Line, Column: f.Column, Message: f.Message})
+	}
+	CheckReport{Checked: r.Checked, PolicyPassed: r.Checked, Packages: r.Packages, WaveCount: r.WaveCount, Revision: r.Revision, Diagnostics: ds}
 }
 
 func emitCheckReport(rep CheckReport, pretty bool) needs io.Stdout | io.Stderr {

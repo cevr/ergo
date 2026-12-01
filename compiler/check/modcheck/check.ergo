@@ -1,5 +1,6 @@
 import compiler/check/bind
 import compiler/check/diag
+import compiler/check/expr
 import compiler/check/load
 import compiler/check/lowerfacts
 import compiler/check/task
@@ -10,6 +11,7 @@ import compiler/report
 import compiler/syntax
 import filepath
 import fs
+import fstest
 import option
 import slices
 import strings
@@ -33,14 +35,67 @@ type Report { Checked bool, Packages []string, WaveCount uint32, Revision string
 // and diagnosed by every pass (Diags). strict and environ key the
 // revision's actions; threads binds on up to that many tasks.
 func Check(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let (r, _) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)
+	r
+}
+
+// CheckLoaded is Check with the program it loaded: the checked packages,
+// the bootstrap std packages and every std package their imports reach,
+// as load.LoadAll made it (no package when a file does not parse).
+func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	try checkWith(store, workDir, stdDir, strict, environ, threads, false)
+}
+
+test CheckLoadedReportsAsCheckDoes {
+	let mem = fstest.NewMemory()
+	mem.MkdirAll("/ws/app") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/app/a.ergo", "func Good() int { 1 }\n\nfunc Broken() int {\n\treturn unknownName\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let (plain, loaded, pkgs) = with context { fs.Files: mem } { bothReportsOf("/ws", "./app") }
+	assert strings.Contains(plain, "unknownName")
+	assert loaded == plain
+	assert pkgs > 0
+}
+
+func reportText(r Report) string {
+	let mut out = "checked=" + (if r.Checked { "true" } else { "false" }) + " rev=" + r.Revision + " pkgs=" + strings.Join(r.Packages, ",") + "\n"
+	for f in r.Diagnostics {
+		out = out + f.File + ":" + f.Code + ":" + f.Message + "\n"
+	}
+	out
+}
+
+func bothReportsOf(workDir string, target string) (string, string, int) needs fs.Files {
+	let st = driver.Discover(workDir, []string{target}) catch {
+	case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+		return ("", "", 0)
+	}
+	let p = Check(st, workDir, "", false, []string{}, 1) catch {
+	case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		return ("", "", 0)
+	}
+	let (l, lp) = CheckLoaded(st, workDir, "", false, []string{}, 1) catch {
+	case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		return ("", "", 0)
+	}
+	(reportText(p), reportText(l), lp.Loaded.Len())
 }
 
 // CheckFacts is Check with each checked package's facts for the lowering
 // in Facts: a line of lowerfacts.Lines after its package's folder as the
 // check displays it.
 func CheckFacts(store driver.PkgStore, workDir string, stdDir string, threads int) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
-	try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
+	let (r, _) = try checkWith(store, workDir, stdDir, false, []string{}, threads, true)
+	r
 }
 
 // Source is one file of a package as a check reads it: its path, its text
@@ -53,10 +108,11 @@ type Pkg { Path string, Dir string, Files []Source }
 
 // Diagnosed is Diagnose's result: each package's findings in file and
 // position order (none for a package it was not asked to diagnose) and,
-// when asked, the facts lines of the diagnosed packages.
-type Diagnosed { Findings [][]Finding, Facts []string }
+// when asked, the facts lines of the diagnosed packages, and the program
+// it loaded.
+type Diagnosed { Findings [][]Finding, Facts []string, Prog load.Program }
 
-func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) Report fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool, environ []string, threads int, withFacts bool) (Report, load.Program) fails driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let mut pkgs = []Pkg{}
 	let mut rawDeps = [][]uint32{}
 	for u in 0..int(store.PkgCount) {
@@ -78,7 +134,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 	let rev = Revision(names, slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { s.Path }) }), slices.Transform(ordered, func(p Pkg) []string { slices.Transform(p.Files, func(s Source) string { report.Revision(s.Text) }) }), strict, environ)
 	let failed = ParseFindings(ordered, workDir)
 	if failed.Len() > 0 {
-		return Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}
+		return (Report{Checked: false, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: failed, Facts: []string{}}, load.Program{Loaded: []expr.Dep{}, Units: []int{}})
 	}
 	let d = Diagnose(ordered, slices.Repeat([]bool{true}, ordered.Len()), workDir, stdDir, threads, withFacts)
 	let mut all = []Finding{}
@@ -86,7 +142,7 @@ func checkWith(store driver.PkgStore, workDir string, stdDir string, strict bool
 		all = all.Concat(found)
 	}
 	let sorted = sortFindings(all)
-	Report{Checked: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: d.Facts}
+	(Report{Checked: sorted.Len() == 0, Packages: names, WaveCount: sched.WaveCount, Revision: rev, Diagnostics: sorted, Facts: d.Facts}, d.Prog)
 }
 
 // Revision is the revision of a check of the packages at paths, in the
@@ -228,7 +284,7 @@ func Diagnose(pkgs []Pkg, diagnose []bool, workDir string, stdDir string, thread
 			per[pi] = per[pi].Append(f)
 		}
 	}
-	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts}
+	Diagnosed{Findings: slices.Transform(per, sortFindings), Facts: facts, Prog: prog}
 }
 
 // typedPkg is one checked package typed: its facts' lines and its

@@ -68,12 +68,73 @@ type Region { Name string, Parent int, Instructions uint64, CacheMisses uint64 }
 
 let noFn = -1
 
+// frameLocs are the locations of address pc in function f whose frames
+// (debug.InlineFrames, innermost first) are frames: one per frame, the
+// last f's, each inlined call's naming the function of its frame (added
+// to funcs when new; noFn when no definition holds it), so a sample in an
+// inlined body counts for the inlined function.
+func frameLocs(pc uint64, f int, frames []debug.Frame, defs debug.Obs, funcs mut []Fn, index mut Map[string, int]) []Loc {
+	let mut out = []Loc{}
+	for k, fr in frames {
+		if k == frames.Len()-1 {
+			if (*funcs)[f].File == "" && fr.File != "" {
+				(*funcs)[f] = Fn{..(*funcs)[f], File: fr.File}
+			}
+			out = out.Append(Loc{Pc: pc, Fn: f, Line: int(fr.Line)})
+			continue
+		}
+		let g = if fr.Func == "" {
+			noFn
+		} else {
+			match (*index).Get(fr.Func) {
+			case Some[int] as found:
+				found.Value
+			case None:
+				let (d, ok) = debug.DefOf(defs, fr.Func)
+				*funcs = (*funcs).Append(Fn{Symbol: fr.Func, Def: fr.Def, File: fr.File, Line: if ok { int(defs.DefLine[int(d)]) } else { 0 }})
+				*index = (*index).Put(fr.Func, (*funcs).Len()-1)
+				(*funcs).Len() - 1
+			}
+		}
+		out = out.Append(Loc{Pc: pc, Fn: g, Line: int(fr.Line)})
+	}
+	out
+}
+
+// InlinedSamplesCountForTheCallee: an address with an inline chain of
+// depth inlined frames in a function resolves to one location per frame,
+// innermost first: each inlined frame's names its own function, a new
+// row of Funcs whose symbol is the frame's, and the last names the
+// function the address is in, at the outermost call's line.
+law InlinedSamplesCountForTheCallee(depth uint8, line uint16) {
+	let n = int(depth) % 4
+	let mut frames = []debug.Frame{}
+	for k in 0..n {
+		frames = frames.Append(debug.Frame{Func: "q.f\(k)", Def: "q.f\(k)", File: "a.ergo", Line: uint32(line) + uint32(k), Col: uint32(1), Ok: true})
+	}
+	frames = frames.Append(debug.Frame{Func: "q.outer", Def: "q.outer", File: "b.ergo", Line: uint32(7), Col: uint32(2), Ok: true})
+	let mut funcs = []Fn{Fn{Symbol: "q.outer", Def: "q.outer", File: "", Line: 0}}
+	let mut index = Map[string, int]{}
+	index["q.outer"] = 0
+	let locs = frameLocs(uint64(64), 0, frames, debug.NewObs(), &funcs, &index)
+	if locs.Len() != n+1 || funcs.Len() != n+1 || locs[n] != (Loc{Pc: uint64(64), Fn: 0, Line: 7}) || funcs[0].File != "b.ergo" {
+		return false
+	}
+	for k in 0..n {
+		if funcs[locs[k].Fn].Symbol != "q.f\(k)" || locs[k].Line != int(line)+k || locs[k].Pc != uint64(64) {
+			return false
+		}
+	}
+	true
+}
+
 // ResolveRun is the profile of a run of the executable image: each sample's
 // chain resolved to functions by the image's symbol table (its symbols
 // alone when its other tables are in forms debug does not read), to definition
 // ids by its .ergo_obs and to lines by its line table. A return address
 // (every address of a chain after its leaf) is resolved at the call
-// before it, one byte back.
+// before it, one byte back. A call inlined at an address is a location of
+// its own, innermost first (frameLocs).
 func ResolveRun(r Recorded) Profile {
 	let img = debug.ReadImage(r.Image) catch {
 	case debug.BadTable:
@@ -110,12 +171,8 @@ func ResolveRun(r Recorded) Profile {
 				index[name] = funcs.Len() - 1
 				funcs.Len() - 1
 			}
-			let (row, has) = debug.RowAt(img.Lines, probe)
-			let line = if has { int(img.Lines.Line[row]) } else { 0 }
-			if has && funcs[f].File == "" {
-				funcs[f] = Fn{..funcs[f], File: img.Lines.File[row]}
-			}
-			chain = chain.Append(Loc{Pc: pc, Fn: f, Line: line})
+			let frames = debug.InlineFrames(debug.Symbolize(img, probe), img.Obs)
+			chain = chain.Concat(frameLocs(pc, f, frames, img.Obs, &funcs, &index))
 		}
 		if chain.Len() == 0 {
 			chain = chain.Append(Loc{Pc: leaf, Fn: noFn, Line: 0})

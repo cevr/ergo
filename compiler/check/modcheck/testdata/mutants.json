@@ -1,5 +1,5 @@
 {
-  "about": "compiler/check/modcheck: ergo check's type check: every package loaded on its own ready queue, its diagnostics from the typed package (Diags) and its parse failures (ParseFindings).",
+  "about": "compiler/check/modcheck: ergo check's type check and the self-hosted check as ergo test runs it: every package loaded on its own ready queue, its diagnostics from the typed package (Diags), its parse failures (ParseFindings), and the program CheckLoaded hands the test command.",
   "mutants": [
     {
       "name": "driver-cli-check-drops-expr-diags",
@@ -10,6 +10,16 @@
       "to": "\tfor g in d.T.LookupDiags {\n\t\tlet _ = g\n\t}\n",
       "rule": "ergo check reports expression type and binding diagnostics from compiler/check/expr.",
       "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
+    },
+    {
+      "name": "testexec-runs-bodies-checkloaded-skips-diagnostics",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/check/modcheck/check.ergo",
+      "decl": "CheckLoaded",
+      "from": "\ttry checkWith(store, workDir, stdDir, strict, environ, threads, false)\n",
+      "to": "\tlet (r, p) = try checkWith(store, workDir, stdDir, strict, environ, threads, false)\n\t(Report{..r, Checked: true, Diagnostics: []Finding{}}, p)\n",
+      "rule": "CheckLoaded reports as Check does on the same input: ergo test runs no body of a package its check refused.",
+      "killers": ["compiler/check/modcheck:CheckLoadedReportsAsCheckDoes"]
     }
   ]
 }

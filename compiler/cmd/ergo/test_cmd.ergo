@@ -1,6 +1,6 @@
 import compiler/driver
+import compiler/eval
 import compiler/testexec
-import exec
 import filepath
 import fs
 import fstest
@@ -180,13 +180,6 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 	opts
 }
 
-// RunTest executes `ergo test` using file system and stdio capabilities.
-func RunTest(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
-	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunTestExec(args, workDir, environ)
-	}
-}
-
 func emitTestError(asJSON bool, code int, msg string) needs io.Stdout | io.Stderr {
 	if asJSON {
 		let sum = testexec.VerdictSummary{
@@ -248,8 +241,8 @@ func envListToMap(environ []string) Map[string, string] {
 	out
 }
 
-// RunTestExec executes `ergo test` with driver discovery, DoD selection, LPT sharding, checking, harness planning, and exec.Runner execution.
-func RunTestExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+// RunTestExec executes `ergo test`: driver discovery, selection, LPT sharding, the check, and each selected package's tests and laws run by the evaluator (bin/ergo's evaluated tier); a package the evaluator does not decide is refused (exit 2), never given a verdict.
+func RunTestExec(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseTestOptions(args) catch {
 	case FlagError as fe:
 		emitTestError(hasJSONFlag(args), fe.Code, fe.Message)
@@ -351,7 +344,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 		allIDs
 	}
 
-	let checkRep = executeCheck(CheckOptions{
+	let (checkRep, loaded) = executeCheckLoaded(CheckOptions{
 		Paths:     effTargets,
 		Strict:    false,
 		Json:      opts.Json,
@@ -422,32 +415,6 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 		selections = selections.Append(sel)
 	}
 
-	let effSeed = uint64(if opts.Seed < 0 { 1 } else { opts.Seed })
-	let hOpts = testexec.HarnessOptions{
-		Seed:    effSeed,
-		States:  opts.States,
-		Locked:  opts.Locked,
-		Debug:   opts.Debug,
-		Release: false,
-		Trace:   opts.Trace,
-		Tapes:   opts.Tapes,
-	}
-
-	if opts.Emitted {
-		let mut unitMains = []string{}
-		for idx in 0..selectedTargetIDs.Len() {
-			unitMains = unitMains.Append(testexec.EmitSingleTestMainGo(pkgLabels[idx], obStore, selections[idx], hOpts))
-		}
-		let emittedFiles = testexec.EmitMultiTestModule("ergo.local/tests", "1.24", unitMains)
-		let digest = testexec.EmittedDigest(emittedFiles)
-		if opts.Json {
-			io.Stdout.Println("{\"emitted\":" + jsonQuote(digest) + ",\"packages\":" + strconv.Itoa(selectedTargetIDs.Len()) + "}")
-		} else {
-			io.Stdout.Println("emitted " + digest)
-		}
-		return 0
-	}
-
 	if opts.Filter != "" && !anyFilterMatched && selectedTargetIDs.Len() > 0 {
 		if opts.Json {
 			let sumFail = testexec.RollupVerdicts([]testexec.PackageOutcome{
@@ -460,58 +427,17 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 		return 1
 	}
 
-	let mut needBinary = false
-	for sel in selections {
-		if !sel.Empty && !sel.HasError {
-			needBinary = true
-			break
-		}
+	let compiledOnly = compiledTierFlag(opts)
+	if compiledOnly != "" {
+		emitTestError(opts.Json, 2, compiledOnly+" needs the compiled test runner, which is not self-hosted yet (the evaluator answers a run without it)")
+		return 2
 	}
 
-	let multiModule = selectedTargetIDs.Len() > 1
-	let modBuildDir = filepath.Join([]string{workDir, ".ergo-test-build"})
-	let binPath = filepath.Join([]string{modBuildDir, "ergotest.bin"})
-	let boundedEnv = testexec.BoundedChildEnv(environ, uint64(0))
-	let envMap = envListToMap(boundedEnv)
-
-	if needBinary {
-		let mut unitMains = []string{}
-		for idx, tid in selectedTargetIDs {
-			let _ = tid
-			unitMains = unitMains.Append(testexec.EmitSingleTestMainGo(pkgLabels[idx], obStore, selections[idx], hOpts))
-		}
-		let emitted = testexec.EmitMultiTestModule("ergo.local/tests", "1.24", unitMains)
-		for ef in emitted {
-			let fullPath = filepath.Join([]string{modBuildDir, ef.Path})
-			let parentDir = filepath.Dir(fullPath)
-			fs.Writes.MkdirAll(parentDir) catch {
-			case fs.Denied, fs.Failed:
-				emitTestError(opts.Json, 2, parentDir+": cannot prepare test harness directory")
-				return 2
-			}
-			fs.Writes.WriteFile(fullPath, ef.Content) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				emitTestError(opts.Json, 2, fullPath+": cannot write test harness")
-				return 2
-			}
-		}
-		let buildRes = exec.Runner.Run(exec.New("go", testexec.GoBuildArgs(binPath, opts.Debug, false)).WithDir(modBuildDir).WithEnvFrom(envMap)) catch {
-		case exec.NotFound:
-			emitTestError(opts.Json, 2, "go toolchain not found on PATH")
-			return 2
-		case exec.Denied as dn:
-			emitTestError(opts.Json, 2, dn.Name+": execution denied")
-			return 2
-		case exec.Failed as ff:
-			emitTestError(opts.Json, 2, ff.Name+": "+ff.Reason)
-			return 2
-		}
-		if buildRes.Status != 0 {
-			emitTestError(opts.Json, 1, strings.TrimSpace(buildRes.Stderr))
-			return 1
-		}
-	}
-
+	let effSeed = uint64(if opts.Seed <= 0 { 1 } else { opts.Seed })
+	let (evalProg0, compileErrs) = eval.CompileProgram(loaded)
+	let mut evalProg = evalProg0
+	let evalSel = testexec.EvalSelection{Law: opts.Law, Run: opts.Run}
+	let stored = storedCaseNames(filepath.Join([]string{pkgStore.Root, "ergo.cases"}))
 	let mut outcomes = []testexec.PackageOutcome{}
 	for idx, tid in selectedTargetIDs {
 		let sel = selections[idx]
@@ -529,22 +455,31 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 				emitTestError(opts.Json, 2, ff.Path+": "+ff.Reason)
 				return 2
 			}
+			if sel.HasError && sel.ErrorCode == 1 && opts.Law != "" {
+				outcomes = outcomes.Append(testexec.PackageOutcome{..emptyOut, Stderr: emptyOut.Stderr + "error: no law " + opts.Law + "\n"})
+				continue
+			}
 			outcomes = outcomes.Append(emptyOut)
 			continue
 		}
-		let cArgs = testexec.BuildTestChildArgs(idx, true, sel, effSeed, opts.States, opts.Receipt, opts.Tapes)
-		let runOut = testexec.ExecuteTestBinaryWithRunner(binPath, cArgs, label, tKey, workDir, envMap) catch {
-		case exec.NotFound as nf:
-			emitTestError(opts.Json, 2, nf.Name+": built test binary not found")
-			return 2
-		case exec.Denied as dn:
-			emitTestError(opts.Json, 2, dn.Name+": execution denied")
-			return 2
-		case exec.Failed as ff:
-			emitTestError(opts.Json, 2, ff.Name+": "+ff.Reason)
-			return 2
+		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
+		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
+		if compileErrs.Len() > 0 {
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: "", Reason: "the evaluator cannot compile the program: " + compileErrs[0].Reason}))
+			continue
 		}
-		outcomes = outcomes.Append(runOut)
+		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
+		let replayed = firstStored(stored, want)
+		if replayed != "" {
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: replayed, Reason: "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet"}))
+			continue
+		}
+		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source) catch {
+		case testexec.Undecided as u:
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, u))
+			continue
+		}
+		outcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))
 	}
 
 	if opts.UpdateTimings != "" {
@@ -577,10 +512,100 @@ func RunTestExec(args []string, workDir string, environ []string) int needs exec
 			io.Stderr.Eprint(o.Stderr)
 		}
 	}
-	if opts.Work && !multiModule {
-		io.Stderr.Eprintln("WORK=" + modBuildDir)
-	}
 	summary.ExitCode
+}
+
+// compiledTierFlag is the first flag of opts that bin/ergo answers only
+// with its compiled test binary (cmd/ergo/evaluated.go evaluatedTestRun),
+// or "".
+func compiledTierFlag(opts TestOptions) string {
+	if opts.Emitted {
+		return "--emitted"
+	}
+	if opts.SkipLaw != "" {
+		return "--skip-law"
+	}
+	if opts.Filter != "" {
+		return "--filter"
+	}
+	if opts.Skip != "" {
+		return "--skip"
+	}
+	if opts.Debug {
+		return "--debug"
+	}
+	if opts.Receipt != "" {
+		return "--receipt"
+	}
+	if opts.Work {
+		return "-work"
+	}
+	if opts.States > 0 {
+		return "--states"
+	}
+	if opts.Trace {
+		return "--trace"
+	}
+	if opts.Tapes {
+		return "--tapes"
+	}
+	""
+}
+
+func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testexec.EvalSelection) []string {
+	let mut out = []string{}
+	for id in testexec.PackageObligationIDs(obs, pkgID) {
+		let name = testexec.LabelAt(obs, id)
+		if testexec.SelectsLine(sel, name) {
+			out = out.Append(name)
+		}
+	}
+	out
+}
+
+func storedCaseNames(path string) Map[string, bool] needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return Map[string, bool]{}
+	}
+	let mut out = Map[string, bool]{}
+	for line in strings.Split(text, "\n") {
+		let words = strings.Fields(line)
+		if words.Len() >= 2 && words[0] == "property" {
+			let key = words[1]
+			let dot = strings.Index(key, ".")
+			out[if dot >= 0 { key[dot+1 : key.Len()] } else { key }] = true
+		}
+	}
+	out
+}
+
+func firstStored(stored Map[string, bool], want []string) string {
+	for w in want {
+		let title = if strings.HasPrefix(w, "law ") { w[4:w.Len()] } else { w }
+		let sp = strings.Index(title, " ")
+		let bare = if sp >= 0 { title[0:sp] } else { title }
+		if stored.Get(bare) != option.None || stored.Get(title) != option.None {
+			return w
+		}
+	}
+	""
+}
+
+func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
+	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	testexec.PackageOutcome{
+		Label:      label,
+		TimingKey:  timingKey,
+		Passed:     0,
+		Failed:     0,
+		Skipped:    0,
+		ExitCode:   2,
+		DurationMs: int64(0),
+		Replays:    []string{},
+		Stdout:     "",
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n",
+	}
 }
 
 // TestOptionsRejectInvalidFlags: retired backend flags and bad --shard specifications fail ParseTestOptions with exit code 2.
@@ -603,7 +628,21 @@ law TestOptionsRejectInvalidFlags(idx uint32) {
 	false
 }
 
-test TestCmdRunsEmptyEmittedScriptedAndSharded {
+func runTestIn(mem fstest.Memory, args []string) (int, string, string) {
+	let out = io.NewRecorder()
+	let errs = io.NewRecorder()
+	let code = with context {
+		fs.Files:  mem,
+		fs.Writes: mem,
+		io.Stdout: out,
+		io.Stderr: errs,
+	} {
+		RunTestExec(args, "/ws", []string{})
+	}
+	(code, out.Text(), errs.Text())
+}
+
+test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/empty") catch {
 	case fs.Denied, fs.Failed:
@@ -617,80 +656,61 @@ test TestCmdRunsEmptyEmittedScriptedAndSharded {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
-
-	let recEmpty = io.NewRecorder()
-	let codeEmpty = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: recEmpty,
-		io.Stderr: recEmpty,
-	} {
-		RunTest([]string{"./empty", "--json"}, "/ws", []string{})
-	}
+	let (codeEmpty, outEmpty, _) = runTestIn(mem, []string{"./empty", "--json"})
 	assert codeEmpty == 0
-	assert strings.Contains(recEmpty.Text(), "\"status\":\"PASS\"")
+	assert strings.Contains(outEmpty, "\"status\":\"PASS\"")
 
 	mem.MkdirAll("/ws/pkg") catch {
 	case fs.Denied, fs.Failed:
 		assert false
 	}
-	mem.WriteFile("/ws/pkg/p.ergo", "test Smoke {\n\tassert 1 == 1\n}\n") catch {
+	mem.WriteFile("/ws/pkg/p.ergo", "func two() int {\n\t2\n}\n\ntest Smoke {\n\tassert 1 == 1\n}\n\ntest OneIsTwo {\n\tassert two() == 1\n}\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
+	let (codeRun, outRun, errRun) = runTestIn(mem, []string{"./pkg", "--seed", "7", "--fresh"})
+	assert codeRun == 1
+	assert strings.Contains(outRun, "ok Smoke (evaluated)\n")
+	assert strings.Contains(outRun, "FAIL OneIsTwo: assert failed at ")
+	assert strings.Contains(outRun, "left 2, right 1 (evaluated)\n")
+	assert strings.Contains(outRun, "FAIL (1 of 2 tests)\n")
+	assert strings.Contains(errRun, "error: 1 of 2 tests failed")
 
-	let recEmit = io.NewRecorder()
-	let codeEmit = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: recEmit,
-		io.Stderr: recEmit,
-	} {
-		RunTest([]string{"./pkg", "--emitted"}, "/ws", []string{})
-	}
-	assert codeEmit == 0
-	assert strings.HasPrefix(recEmit.Text(), "emitted ")
+	let (codeOne, outOne, _) = runTestIn(mem, []string{"./pkg", "--run", "Smoke"})
+	assert codeOne == 0
+	assert outOne == "ok Smoke (evaluated)\nPASS (1 tests)\n"
 
-	let recBadFilter = io.NewRecorder()
-	let codeBadFilter = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: recBadFilter,
-		io.Stderr: recBadFilter,
-	} {
-		RunTest([]string{"./pkg", "-k", "[invalid"}, "/ws", []string{})
+	let (codeNoRun, outNoRun, errNoRun) = runTestIn(mem, []string{"./pkg", "--run", "Nope"})
+	assert codeNoRun == 2 && outNoRun == ""
+	assert strings.HasPrefix(errNoRun, "usage: --run NAME: no test or law is named \"Nope\"")
+
+	let (codeNoLaw, outNoLaw, errNoLaw) = runTestIn(mem, []string{"./pkg", "--law", "Nope"})
+	assert codeNoLaw == 1 && outNoLaw == "FAIL no law Nope in this package (--law)\n"
+	assert errNoLaw == "error: no law Nope\n"
+
+	mem.MkdirAll("/ws/stored") catch {
+	case fs.Denied, fs.Failed:
+		assert false
 	}
+	mem.WriteFile("/ws/stored/s.ergo", "law Small(x uint8) {\n\tx < uint8(250)\n}\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/ergo.cases", "property main.Small tape h1:AAAA fa\n") catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		assert false
+	}
+	let (codeStored, outStored, errStored) = runTestIn(mem, []string{"./stored"})
+	assert codeStored == 2 && outStored == ""
+	assert strings.Contains(errStored, "refused: law Small: ergo.cases holds a stored case for it")
+
+	let (codeEmit, _, errEmit) = runTestIn(mem, []string{"./pkg", "--emitted"})
+	assert codeEmit == 2
+	assert strings.Contains(errEmit, "--emitted needs the compiled test runner")
+
+	let (codeBadFilter, _, _) = runTestIn(mem, []string{"./pkg", "-k", "[invalid"})
 	assert codeBadFilter == 2
 
-	let recUnmatched = io.NewRecorder()
-	let codeUnmatched = with context {
-		fs.Files:  mem,
-		fs.Writes: mem,
-		io.Stdout: recUnmatched,
-		io.Stderr: recUnmatched,
-	} {
-		RunTest([]string{"./pkg", "--filter", "Nope"}, "/ws", []string{})
-	}
+	let (codeUnmatched, _, _) = runTestIn(mem, []string{"./pkg", "--filter", "Nope"})
 	assert codeUnmatched == 1
-
-	let binPath = "/ws/.ergo-test-build/ergotest.bin"
-	let buildCmd = exec.New("go", testexec.GoBuildArgs(binPath, false, false)).WithDir("/ws/.ergo-test-build")
-	let childArgs = []string{"--ergo-package", "0", "--seed", "7"}
-	let runCmd = exec.New(binPath, childArgs).WithDir("/ws")
-	let mut scriptRes = Map[string, exec.Result]{}
-	scriptRes = scriptRes.Put(exec.Key(buildCmd), exec.Result{Status: 0, Stdout: "", Stderr: ""})
-	scriptRes = scriptRes.Put(exec.Key(runCmd), exec.Result{Status: 0, Stdout: "PASS Smoke\nPASS (1 tests)\n", Stderr: ""})
-	let sc = exec.Script{Results: scriptRes}
-	let recRun = io.NewRecorder()
-	let codeRun = with context {
-		exec.Runner: sc,
-		fs.Files:    mem,
-		fs.Writes:   mem,
-		io.Stdout:   recRun,
-		io.Stderr:   recRun,
-	} {
-		RunTestExec([]string{"./pkg", "--seed", "7", "--fresh"}, "/ws", []string{})
-	}
-	assert codeRun == 0
-	assert strings.Contains(recRun.Text(), "PASS (1 tests)")
 }

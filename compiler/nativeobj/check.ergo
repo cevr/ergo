@@ -252,8 +252,29 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 		if kindOf(p, f, ix.Slice) != KSlice {
 			return bad("\(f.Name): index on non-slice slot \(ix.Slice)")
 		}
-		if slotType(f, ix.Dst) != p.Types[slotType(f, ix.Slice)].Elem || !KindIsInt(kindOf(p, f, ix.Idx)) {
+		let mut t = p.Types[slotType(f, ix.Slice)].Elem
+		for fi in ix.Fields {
+			if p.Types[t].Kind != KStruct || !inRange(fi, p.Types[t].Fields.Len()) {
+				return bad("\(f.Name): index field \(fi) of a non-record or out of range")
+			}
+			t = p.Types[t].Fields[fi].Type
+		}
+		if slotType(f, ix.Dst) != t || !KindIsInt(kindOf(p, f, ix.Idx)) {
 			return bad("\(f.Name): slice index dst or index type mismatch")
+		}
+	case SetIndex as si:
+		if kindOf(p, f, si.Slice) != KSlice || !KindIsInt(kindOf(p, f, si.Idx)) {
+			return bad("\(f.Name): element store on non-slice slot \(si.Slice) or a non-integer index")
+		}
+		let mut t = p.Types[slotType(f, si.Slice)].Elem
+		for fi in si.Fields {
+			if p.Types[t].Kind != KStruct || !inRange(fi, p.Types[t].Fields.Len()) {
+				return bad("\(f.Name): element store field \(fi) of a non-record or out of range")
+			}
+			t = p.Types[t].Fields[fi].Type
+		}
+		if slotType(f, si.Val) != t {
+			return bad("\(f.Name): element store val type mismatch")
 		}
 	case SliceLit as sl:
 		if kindOf(p, f, sl.Dst) != KSlice {

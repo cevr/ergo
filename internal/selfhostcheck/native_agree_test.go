@@ -197,8 +197,8 @@ func main() fails Stop {
 // and the task's poll cost no call and no frame, as on the Go route,
 // where Go inlines both. It counts ops; it never times.
 //
-// Mutants: nativelower-inline-none (Inlined returns p unchanged) and
-// nativelower-poll-kept (an empty callee is not inlinable).
+// Mutants: ssaopt-inline-none (no callee may be inlined) and
+// ssaopt-poll-kept (an empty callee is not inlinable).
 func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string) {
 	dir := filepath.Join(tmp, "ir", "capability-call-cost")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -795,7 +795,7 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share", "tuple"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "floatexpr", "share", "tuple"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
@@ -1716,13 +1716,13 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // named in advance (orchestrator, 2026-11-30 and 2026-12-01). A record's
 // and an option's ==, []string, the exit report of runtime/v1's failure
 // records and the Go IR's memo tables (folded by the head's Tabs,
-// nativelower's TabsFolded) are lowered. One frontier is left: the escape
-// rule takes a function value's call as keeping every address it is
-// given, so os.Process.Getwd (os__getwdWith hands the environment to its
-// capture-free func literals) keeps main's environment beyond the call.
-// Another text needs the orchestrator's ruling.
+// nativelower's TabsFolded) are lowered, and so is the escape of a
+// function value's call (its known targets' summaries). One frontier is
+// left: a slot of a function type (os.Process.Getwd's os__getwdWith takes
+// its capture-free func literals as parameters), which the native route
+// does not lower yet. Another text needs the orchestrator's ruling.
 var hostWaits = []string{
-	"keeps its parameter", // the escape rule: a CallClosure keeps its arguments (os__getwdWith's func literals)
+	"lower type func", // a slot of a function type: os__getwdWith's func literal parameters
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and
