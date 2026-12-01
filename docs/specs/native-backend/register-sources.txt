@@ -1,0 +1,285 @@
+r1:8	neon-round-1.md	## A. Code-Reading Audit (What Was Read vs. Not Read)
+r1:10	neon-round-1.md	### Path corrections to `brief-round-1.md:38`
+r1:14	neon-round-1.md	### Directly read
+r1:29	neon-round-1.md	### Explicitly NOT read
+r1:38	neon-round-1.md	## B. Top-10 Ranked Changes to Data Layout & Architecture
+r1:40	neon-round-1.md	### 1. Native Packed Sub-Word Layouts + Zero-Copy `ErgoStr` / `ErgoSlice` Slicing
+r1:54	neon-round-1.md	### 2. Stop the Implicit Deep-Copy Hemorrhage (1,115 `Clone`s in `compiler.go`) + Zero-String `store.Pool`
+r1:78	neon-round-1.md	### 3. Activate Real Perceus RC (Inline Fast Path, Reuse/Arenas, Uninit Alloc, Medium-Block Slab Cache, `ErgoTypeDesc*`)
+r1:100	neon-round-1.md	### 4. Split `semhash` Into 3 Keys + Hybrid Salsa-Style `ergo dev` Query DAG Backed by CAS + Dev-Layout In-Place Patching
+r1:115	neon-round-1.md	### 5. Collapse `nativelower`/`ssaopt`/`objfmt` Pass & Quadratic Bloat + Eliminate Double-Parse & Double-Typecheck
+r1:131	neon-round-1.md	### 6. Float Register Class in `ssaopt.Allocate` + Stack-Allocated Environments for Non-`own` Closures
+r1:146	neon-round-1.md	### 7. Fuse `compiler/check`'s 55+ AST Passes, Direct `Typer` Columns, O(1) Token Lookups, and Segmented Checked-`std` Snapshot
+r1:164	neon-round-1.md	### 8. Fix `ergo check` Cold/Warm Pipeline Overhead (17–20 s / 1 s) & `lint` Pipeline Bugs
+r1:184	neon-round-1.md	### 9. Shrink the 594 KB Native Host Binary Toward C's 31 KB
+r1:198	neon-round-1.md	### 10. Fix `compiler/evict` (21 GB -> <=10 GiB), Unify `format.Canonical` (267 -> <200 instr/B), & Pass `Program`/`VM` by Pointer in `compiler/eval`
+r1:216	neon-round-1.md	## C. Critique of the Orchestrator's 10 Ideas (Wrong, Incomplete, or Cargo-Culted)
+r1:218	neon-round-1.md	### 1. Ideas (3) `semhash`/`ReuseKey`, (4) No Function Grouping, & (9) Salsa-Like Query DB vs. CAS — **Your Core Architectural Fork**
+r1:236	neon-round-1.md	### 2. Ideas (1), (2), (8): Are Flat Rows Actually Paying Off in the Checker? + `dodfloor` Cargo-Culting
+r1:248	neon-round-1.md	### 3. Idea (7): Can Perceus RC + Your Allocator Reach Go's Floor on Allocation-Heavy Code (Memo-Table 733 M / 543 M vs Go 291 M)?
+r1:258	neon-round-1.md	### 4. The Float (2.0–2.9× Go) and Closure Gaps
+r1:262	neon-round-1.md	### 5. The Compile Budget's GC Share (135 M of 2,985 M)
+r1:266	neon-round-1.md	### 6. Brief Hits on Ideas (5), (6), (10)
+r1:273	neon-round-1.md	## D. Things You Have Not Thought Of At All
+r1:294	neon-round-1.md	## E. Three Questions Back Whose Answers Change My Advice
+r2:8	neon-round-2.md	## 1. Responses to Push-backs 1–5
+r2:10	neon-round-2.md	### Push-back 1 — What the Native Route Actually Does at the Top 10 Clone Sites
+r2:36	neon-round-2.md	### Push-back 2 — Quantifying Dev-Mode Inlining Fanout `k` and `K`
+r2:58	neon-round-2.md	### Push-back 3 — `semhash.Of`, `check/inc/inc.ergo` Negative Reads, and `ASTRAL-DATA-MODEL/report.md`
+r2:86	neon-round-2.md	### Push-back 4 — Confirming `[]byte` 8-Byte Stride vs. `string` 1-Byte Stride (+ Live ABI Bug)
+r2:102	neon-round-2.md	### Push-back 5 — Honest Comparison: 64 KiB Chunk-Base Lookup vs. 24 B / 32 B `owner` Layout
+r2:128	neon-round-2.md	## 2. Answer 3(b) — Proposed Lint Rule (`loop-value-copy`) & Count in `compiler/**`
+r2:130	neon-round-2.md	### Exact Rule Text
+r2:141	neon-round-2.md	### Measured Count in `compiler/**` Today
+r2:156	neon-round-2.md	## 3. Ask 1 — First Eight Units (Ranked by Gain/Effort + Parallelism Plan)
+r2:178	neon-round-2.md	## 4. Ask 2 — Smallest Two-Package Cross-Package Interface Drop / Share Repro & Proof
+r2:180	neon-round-2.md	### Why it leaks today (and what linker dedup implies)
+r2:186	neon-round-2.md	### Smallest two-package Ergo program (drop leak — works with today's built-in `fails` / `error` `KIface`, `front.ergo:95-97`, `native.ergo:2686`)
+r2:213	neon-round-2.md	### Observable proof
+r2:219	neon-round-2.md	## 5. Ask 3 — Concrete Two-Version Programs That Break `inc.Plan` / `semhash.ReuseKey`
+r2:221	neon-round-2.md	### Program 1 — Method call `b.Get()` (breaks **BOTH** `check/inc.Plan` **AND** `semhash.ReuseKey`!)
+r2:251	neon-round-2.md	### Program 2 — Prelude `Map` shadowing (compiles cleanly in BOTH V1 and V2; breaks `inc.Plan`)
+r2:268	neon-round-2.md	### Program 3 — Package declaration shadowing import qualifier `a.Val` (breaks `inc.Plan`)
+r2:299	neon-round-2.md	## 6. Ask 4 — Where Your Push-backs Are Wrong (Plainly)
+r2:310	neon-round-2.md	## 7. Ask 5 — Three Things I Would STOP Doing Right Now
+plan:9	neon-plan-round-1.md	## A. Reading Audit (Read vs. Not Read)
+plan:11	neon-plan-round-1.md	### Directly read
+plan:18	neon-plan-round-1.md	### Explicitly NOT read
+plan:23	neon-plan-round-1.md	## B. The Critical Path to NB-7 (Go Deleted)
+plan:25	neon-plan-round-1.md	### Core thesis: NB-7 as written bundles two incompatible milestones — split it into **NB-7a** and **NB-7b**
+plan:38	neon-plan-round-1.md	### Dependency Graph (What Must Be True, In Order)
+plan:87	neon-plan-round-1.md	### Blunt Audit of the 12 Active Lanes + Queued Items
+plan:109	neon-plan-round-1.md	## C. Critique of the Go Oracle
+plan:111	neon-plan-round-1.md	### 1. Is the current oracle sound and sufficient? **No — five concrete blind spots let a broken native compiler stay 100% green.**
+plan:131	neon-plan-round-1.md	### 2. What to Add and Drop in the Verification Strategy
+plan:151	neon-plan-round-1.md	### 3. Prior Art: How Other Languages Bootstrapped & Retired an Older Backend `[read: PRIOR_ART.md:1-94,451-649; inferred from public compiler history]`
+plan:162	neon-plan-round-1.md	### 4. What MUST Be Captured From Stage-0 Go BEFORE NB-7b Deletion (Irrecoverable After)
+plan:175	neon-plan-round-1.md	## D. Critique of the Stage Plan (`NB-1..NB-11`) & What Actually Blocks Self-Hosting
+plan:177	neon-plan-round-1.md	### 1. Exact Measured Inventory: What `compiler/**` Uses vs. What the Native Backend Can Compile Today
+plan:198	neon-plan-round-1.md	### 2. Verdict on Stage Order (`NB-1..NB-11`): **Self-Host Earlier (`NB-7a`), Optimize After**
+plan:219	neon-plan-round-1.md	## E. Next 15 Units, Lane Restructuring, 48-Hour Plan (8 Workers), & Parallelism Audit
+plan:221	neon-plan-round-1.md	### 1. Where Parallelism Is Actively Hurting You Right Now (Measured)
+plan:242	neon-plan-round-1.md	### 2. Lane Decisions (Stop / Park / Merge / Start)
+plan:258	neon-plan-round-1.md	### 3. Next 15 Units in Order (With One-Line `Done` Each)
+plan:293	neon-plan-round-1.md	### 4. 48-Hour Plan for 8 Parallel Workers (Disjoint Ownership, Minimal Merge Churn)
+plan:310	neon-plan-round-1.md	## F. Risks You Are Not Seeing (5 Risks + Cheapest Experiment Each)
+plan:330	neon-plan-round-1.md	## G. Three Questions Back to the Orchestrator
+wild:18	neon-wild-round-1.md	## 1. BLIND SPOTS
+wild:20	neon-wild-round-1.md	### 1A. Judging the 17 Candidate Families in Your Brief
+wild:44	neon-wild-round-1.md	### 1B. Seven Whole Families Missing Entirely from `PRIOR_ART.md` and `wf10/research`
+wild:91	neon-wild-round-1.md	## 2. WHAT ONLY ERGO CAN DO
+wild:106	neon-wild-round-1.md	### Idea 1: Compiler-Synthesized `seccomp-BPF` + Landlock Kernel Sandboxes Directly from `needs` Rows
+wild:111	neon-wild-round-1.md	### Idea 2: Acyclic E-Graphs Over Ergo's Own Verified Laws + Canary-Guarded Compiler Passes
+wild:117	neon-wild-round-1.md	### Idea 3: Compiler-Refused Complexity Contracts (`steps <= f(n)`) + Complexity Fuzzing + `Limits.Steps` Erasure
+wild:125	neon-wild-round-1.md	### Idea 4: Cheat-Proof Autonomous "Floor-Hunter" Evolution Loops (Compiler Counted-Work as an RL / Search Reward Signal)
+wild:132	neon-wild-round-1.md	### Idea 5: Zero-Cost Cold-Error ABI, `.eh_frame` Erasure, and Pointer-Tag Error Packing from Closed `fails` + `footprint.Dies`
+wild:139	neon-wild-round-1.md	### Idea 6: Compile-Time Partial Evaluation of Closed `with context` Graphs via `compiler/eval` (Pruning Impossible Provider Failures Too!)
+wild:145	neon-wild-round-1.md	### Idea 7: Laws + Mutant Ledgers as a Self-Synthesizing Whole-Program Differential Compiler Fuzzer
+wild:151	neon-wild-round-1.md	### Four Ideas I Think Are `[PROBABLY WRONG, WORTH A DAY]`
+wild:175	neon-wild-round-1.md	## 3. THE PROCESS AS AN OBJECT OF CREATIVITY (10×, Not 10%)
+wild:184	neon-wild-round-1.md	### 3A. Judging the 7 Process Ideas in Your Brief
+wild:196	neon-wild-round-1.md	### 3B. Five New 10× Process Ideas You Are Not Having
+wild:224	neon-wild-round-1.md	## 4. SPEED OF OUR OWN ENDEAVOUR: The Single Biggest Thing Slowing Us That We Treat As Normal
+wild:226	neon-wild-round-1.md	### The Diagnosis
+wild:237	neon-wild-round-1.md	### Why We Treat It As Normal
+wild:240	neon-wild-round-1.md	### The Two-Step Surgical Escape
+wild:246	neon-wild-round-1.md	## 5. MY FIVE FAVOURITE IDEAS OVERALL (One-Day Experiments)
+wild:252	neon-wild-round-1.md	### Experiment 1: Differential Compiler Red-Team Fuzzer + `syntax.Tree` Minimizer (`ergo-fuzz-oracle`)
+wild:261	neon-wild-round-1.md	### Experiment 2: Acyclic E-Graph Law-Rewrite & Peephole Pass in `compiler/ssaopt`
+wild:270	neon-wild-round-1.md	### Experiment 3: Compiler-Synthesized `seccomp-BPF` Kernel Sandbox from `needs` Rows (`--sandbox=auto`)
+wild:279	neon-wild-round-1.md	### Experiment 4: Semantic Landing Receipts + Batched Speculative Merge-Queue Replay
+wild:288	neon-wild-round-1.md	### Experiment 5: Cheat-Proof Autonomous "Floor-Hunter" Evolution Loop
+self:10	neon-wild-self-contracts.md	## 1. What Ergo Actually Invented — and Why It Stays Fast
+self:21	neon-wild-self-contracts.md	## 2. Five High-Leverage Frontiers That Stay Strictly First-Order & Fast
+self:23	neon-wild-self-contracts.md	### A. Wire the Contracts You *Already Wrote* in `std/core` & `std/collections` Into `compiler/ssaopt`
+self:35	neon-wild-self-contracts.md	### B. Law-Verified Default Operations on Contracts (Override-for-Speed Without Drift)
+self:39	neon-wild-self-contracts.md	### C. Flat Value-Struct `Cursor[T]` Contracts (Solving the Strict-vs-Lazy Fusion Gap)
+self:43	neon-wild-self-contracts.md	### D. Associated Output Types Fixed at `implements` (Zero Solver Overhead)
+self:47	neon-wild-self-contracts.md	### E. Acyclic E-Graph Execution of Contract Laws in `compiler/ssaopt`
+self:52	neon-wild-self-contracts.md	## 3. Five Red Lines That *Would* Slow Checking or Compiling (Never Cross)
+cons:10	neon-constructs-round-1.md	## Executive Map: What Ergo Proves vs. What Machine Code Sees Today
+cons:18	neon-constructs-round-1.md	## Construct 1: Laws Beside Declarations & on Contracts (Rewrite Laws, Member Laws, `ergo.laws`)
+cons:20	neon-constructs-round-1.md	### (a) What the language promises
+cons:26	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:33	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:40	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:66	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:70	neon-constructs-round-1.md	### (f) Proof without review
+cons:75	neon-constructs-round-1.md	### (g) Design timing: `WITH` (FactTable & cache edge) / `AFTER` (rewrite pass)
+cons:81	neon-constructs-round-1.md	## Construct 2: `Self`-Projected Contracts, `implements`, & Monomorph Instance Sharing
+cons:83	neon-constructs-round-1.md	### (a) What the language promises
+cons:89	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:95	neon-constructs-round-1.md	### (c) Where that fact dies today (5 exact NB-7a source-route blockers)
+cons:102	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:124	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:128	neon-constructs-round-1.md	### (f) Proof without review
+cons:132	neon-constructs-round-1.md	### (g) Design timing: `NOW`
+cons:137	neon-constructs-round-1.md	## Construct 3: Capability Rows (`needs`)
+cons:139	neon-constructs-round-1.md	### (a) What the language promises
+cons:144	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:149	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:155	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:181	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:185	neon-constructs-round-1.md	### (f) Proof without review
+cons:190	neon-constructs-round-1.md	### (g) Design timing: `NOW` (ABI rules) / `AFTER` (whole-program devirt & seccomp)
+cons:196	neon-constructs-round-1.md	## Construct 4: Typed Failures (`fails` Rows)
+cons:198	neon-constructs-round-1.md	### (a) What the language promises
+cons:203	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:208	neon-constructs-round-1.md	### (c) Where that fact dies today (and the cross-package drop bug + ABI blockers)
+cons:219	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:258	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:263	neon-constructs-round-1.md	### (f) Proof without review
+cons:268	neon-constructs-round-1.md	### (g) Design timing: `NOW`
+cons:273	neon-constructs-round-1.md	## Construct 5: Value Semantics (`mut`, `updates`, Perceus RC)
+cons:275	neon-constructs-round-1.md	### (a) What the language promises
+cons:281	neon-constructs-round-1.md	### (b) What the checker & Perceus IR already know at compile time
+cons:287	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:294	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:326	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:330	neon-constructs-round-1.md	### (f) Proof without review
+cons:335	neon-constructs-round-1.md	### (g) Design timing: `NOW` (header + `&mut`/RC-slice unblockers) / `AFTER` (reuse, arena, inline RC)
+cons:341	neon-constructs-round-1.md	## Construct 6: Exhaustive `match`, Unions, & Refinements (`where`, `given`)
+cons:343	neon-constructs-round-1.md	### (a) What the language promises
+cons:349	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:354	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:362	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:416	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:421	neon-constructs-round-1.md	### (f) Proof without review
+cons:426	neon-constructs-round-1.md	### (g) Design timing: `NOW` (byte layout + overlapped union ABI) / `WITH` (jump tables) / `AFTER` (niches, `SpanSummary`, `given`)
+cons:433	neon-constructs-round-1.md	## Construct 7: Machines (State Machines as Declarations) & Actors
+cons:435	neon-constructs-round-1.md	### (a) What the language promises
+cons:440	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:444	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:450	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:476	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:479	neon-constructs-round-1.md	### (f) Proof without review
+cons:483	neon-constructs-round-1.md	### (g) Design timing: `NOW` (verify `ErgoActorSpec` ABI) / `AFTER` (machine lowering)
+cons:489	neon-constructs-round-1.md	## Construct 8: Seeded Models, Mutant Ledgers, & Instruction Budgets as Compiler Inputs
+cons:491	neon-constructs-round-1.md	### (a) What the language promises
+cons:495	neon-constructs-round-1.md	### (b) What the compiler/toolchain already knows
+cons:501	neon-constructs-round-1.md	### (c) Where that fact dies today
+cons:507	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:525	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:529	neon-constructs-round-1.md	### (f) Proof without review
+cons:533	neon-constructs-round-1.md	### (g) Design timing: `WITH` (metadata & `.text.cold` section) / `AFTER` (VM PGO & clustering)
+cons:539	neon-constructs-round-1.md	## Construct 9: Underused Constructs Already Built (Not Listed in 1–8)
+cons:543	neon-constructs-round-1.md	### (a) What the language promises
+cons:549	neon-constructs-round-1.md	### (b) What the checker already knows at compile time
+cons:555	neon-constructs-round-1.md	### (c) Where those facts die today
+cons:561	neon-constructs-round-1.md	### (d) What the native backend can do that Go's cannot (before/after)
+cons:582	neon-constructs-round-1.md	### (e) Compile-time cost
+cons:585	neon-constructs-round-1.md	### (f) Proof without review
+cons:590	neon-constructs-round-1.md	### (g) Design timing: `WITH` (`ParamModeMask` bits) / `AFTER` (optimizations)
+cons:596	neon-constructs-round-1.md	## THE FACT PIPELINE: Unified Design, Byte Layouts, & Per-Function Cache Keys
+cons:598	neon-constructs-round-1.md	### Design Principle: Side-Table SoA (`FactTable`), Never Bloated Inline `Op` Fields
+cons:618	neon-constructs-round-1.md	### Exact Data Layouts in Bytes (Little-Endian, 8-Byte Aligned, Zero Pointers)
+cons:666	neon-constructs-round-1.md	### Per-Function Cache Keys & Exact Law/Fact Invalidation
+cons:692	neon-constructs-round-1.md	## Ranked List of Units (12 Units; Strict `NOW` / `WITH` / `AFTER` Under `NB-7a`)
+cons:713	neon-constructs-round-1.md	## THREE Things in the Current Native Design That Would BLOCK These Later If Built as Planned
+cons:715	neon-constructs-round-1.md	### Blocker 1: Raw 32-Bit FNV `TypeWord` in `KIface` Word 0 + Zeroed `ErgoRCHeader.type_tag` + `BindLocal` Per-Package Switches
+cons:723	neon-constructs-round-1.md	### Blocker 2: 8-Byte Word-Only `SlotWords` + Non-Overlapping Word-Tagged `KUnion` + Fact-Stripped IR Pipeline
+cons:730	neon-constructs-round-1.md	### Blocker 3: Go-Shaped `(T, 2-Word Error)` Return ABI + RFLAGS/Volatile-Clobbering Post-Call Lowering + Monolithic `.text`
+slate:8	neon-cleanslate-round-1.md	## A. Verdict — And the Strongest Case Against It
+slate:10	neon-cleanslate-round-1.md	### Verdict: **NO to deleting the repo; YES to a surgical Partial Clean Slate ("Frozen Stage-0 Today + Clean ~15k-line `compiler/nb2/` Direct Backend" gated by a 48-hour spike)**
+slate:14	neon-cleanslate-round-1.md	### Pushing Back on the Orchestrator's First View (`cleanslate-brief-round-1.md:11-15`)
+slate:19	neon-cleanslate-round-1.md	### Strongest Case AGAINST My Verdict
+slate:25	neon-cleanslate-round-1.md	## B. Subtree Inventory (`51e3109a82` Measured Counts & Disposition)
+slate:29	neon-cleanslate-round-1.md	### 1. Stage-0 Go, Generated Bridges, Harness & Repo Tooling
+slate:44	neon-cleanslate-round-1.md	### 2. Self-Hosted Ergo Compiler (`compiler/**` — 700 files, 338,892 lines, 597 laws, 1,859 mutants)
+slate:67	neon-cleanslate-round-1.md	### 3. Language Corpus, Specs, & Product Assets
+slate:79	neon-cleanslate-round-1.md	## C. The Clean Branch — How It Would Actually Work From Day 0
+slate:83	neon-cleanslate-round-1.md	### 1. Day-0 Bootstrap Chain (Zero `internal/linked`, Zero `go build ./cmd/ergo` Per Landing)
+slate:91	neon-cleanslate-round-1.md	### 2. Minimal Language Subset for `compiler/nb2/**` (Fastest Path to Self-Hosting)
+slate:96	neon-cleanslate-round-1.md	### 3. First 20 Units in Order (One-Line `Done` Each)
+slate:139	neon-cleanslate-round-1.md	### 4. Oracle at Each Step, Self-Host Milestone, Overtake Point, & Day-1 Parallelism
+slate:160	neon-cleanslate-round-1.md	## D. The Gates — Complete Cost/Catch Audit & What "No Gates" Lets Through
+slate:162	neon-cleanslate-round-1.md	### 1. Every Gate, Derived File, and Ratchet Paid Today
+slate:177	neon-cleanslate-round-1.md	### 2. What "No Gates" Would Let Through That You Will Regret (7 Real Incidents From Your Own Log)
+slate:198	neon-cleanslate-round-1.md	## E. The 100× Objective — Honest Physics & Structural Bounds Per Axis
+slate:219	neon-cleanslate-round-1.md	## F. The Middle Path — Concrete Cost & Timeline vs. Current `NB-7A-GAPS`
+slate:223	neon-cleanslate-round-1.md	### Lever 1 (DO TODAY regardless of Path A vs B — Cost: **1 day, 1 worker**, Risk: **Near Zero**)
+slate:229	neon-cleanslate-round-1.md	### Lever 2: `NB-7A-GAPS` In-Place vs. Clean `compiler/nb2/` Direct Backend Beside It
+slate:243	neon-cleanslate-round-1.md	## G. Underestimated Risks of a Clean Slate + Cheapest 2-Day Pass/Fail Experiment
+slate:245	neon-cleanslate-round-1.md	### 5 Risks an Excited Team Underestimates
+slate:252	neon-cleanslate-round-1.md	### The Cheapest 2-Day Pass/Fail Experiment (Decides Path 1 vs. Path 3 Empirically)
+tn1:9	neon-tn1-round-1.md	## Executive Verdict
+tn1:19	neon-tn1-round-1.md	## 1. TN1 As It Is (One-Page Technical Audit)
+tn1:21	neon-tn1-round-1.md	### Architecture & Parameter Count
+tn1:30	neon-tn1-round-1.md	### Input Features (and What Is Ignored)
+tn1:34	neon-tn1-round-1.md	### Training — Explicitly What Is Missing
+tn1:39	neon-tn1-round-1.md	### Output, Lint Integration, Testing & Regression Guards
+tn1:43	neon-tn1-round-1.md	### Per-File Cost (What the Repo States vs What Is Missing)
+tn1:51	neon-tn1-round-1.md	### What Is Good About TN1 — and Its Hard Ceiling
+tn1:60	neon-tn1-round-1.md	## 2. The Origin Article and Its Lineage
+tn1:62	neon-tn1-round-1.md	### Exact Origin Article & Direct Map to Ergo's Code
+tn1:67	neon-tn1-round-1.md	### Full Lineage (Checking All Candidate Concepts Named in the Brief)
+tn1:80	neon-tn1-round-1.md	### What the WSP Line Produced in November 2026 — and Why It Explains TN1's Ceiling
+tn1:90	neon-tn1-round-1.md	## 3. Candidate Approaches Evaluated Against the Constraint
+tn1:101	neon-tn1-round-1.md	### Ranked Comparison Table
+tn1:115	neon-tn1-round-1.md	### What Changes With an Integrated GPU or NPU (Apple Silicon Metal/ANE, Intel/AMD iGPU/NPU)?
+tn1:124	neon-tn1-round-1.md	## 4. Recommended Design
+tn1:126	neon-tn1-round-1.md	### 4.1 Honest Answer on "Model Proposes Deterministic Rules Offline, Rules Run at Lint Time"
+tn1:134	neon-tn1-round-1.md	### 4.2 Layer 1 (TN2): The Smallest Thing Clearly More Intelligent Than Rules Inside Budget
+tn1:172	neon-tn1-round-1.md	### 4.3 Offline vs Lint-Time Split
+tn1:181	neon-tn1-round-1.md	### 4.4 How Learned Findings Explain *Why* (Never "Flagged by a Local Network")
+tn1:191	neon-tn1-round-1.md	### 4.5 Evaluation Design — and an Empirical Verdict on Using Our Mutant Ledgers as Labelled Bugs
+tn1:207	neon-tn1-round-1.md	### 4.6 Verification Under Ergo's Rules (Laws, Seeded Properties, Mutants — No Review)
+tn1:218	neon-tn1-round-1.md	### 4.7 Shipping & Updating
+tn1:225	neon-tn1-round-1.md	## 5. Three One-Day Experiments (With Pass/Fail Decision Lines)
+tn1:229	neon-tn1-round-1.md	### Experiment 1 (Day 1): Offline LLM Rule Synthesis vs Fuzzy Residual Audit
+tn1:237	neon-tn1-round-1.md	### Experiment 2 (Day 2): Integer GBDT + Int8 Static Subword Embeddings + TreeSHAP on `narration` & `R13 silent-default`
+tn1:245	neon-tn1-round-1.md	### Experiment 3 (Day 3): V3 Graph Features + Optional Stage-2 3 MB Distilled Transformer Cascade
+tn1:256	neon-tn1-round-1.md	## 6. What Could Not Be Found or Opened
+nbp:11	neon-nb2-plan-round-1.md	## 0. Reading Audit (This Session)
+nbp:24	neon-nb2-plan-round-1.md	## 1. Attack on the Phases (Ordering, Missing Steps, Traps, B*, & Naive Emitter)
+nbp:28	neon-nb2-plan-round-1.md	### Trap 1: Missing Phase 0 — Bootstrap Closure Pruning (`8,000` funcs → `~3,000` funcs)
+nbp:37	neon-nb2-plan-round-1.md	### Trap 2: "One Lane per Family in `fromcheck` (12 Families)" Guarantees Merge Collisions
+nbp:45	neon-nb2-plan-round-1.md	### Trap 3: Missing Explicit Perceus RC Sub-Phase Between B/C and D
+nbp:52	neon-nb2-plan-round-1.md	### Trap 4: Milestone B* ("The Compiler Runs on `mir-interp`") — Accelerator or Detour?
+nbp:57	neon-nb2-plan-round-1.md	### Trap 5: Is a Naive Memory-Only Emitter First Right, or Does It Waste a Week?
+nbp:66	neon-nb2-plan-round-1.md	### Trap 6: Phase C's Per-Function Native Judge Can Become a 1-Week FFI Trap
+nbp:70	neon-nb2-plan-round-1.md	### Corrected Phase Order
+nbp:80	neon-nb2-plan-round-1.md	## 2. `mir` Itself: The 12 First-Head Decisions (Small Head 1, Zero Foreclosed Doors)
+nbp:84	neon-nb2-plan-round-1.md	### Decision 1 — SSA vs. Mutable Slots
+nbp:90	neon-nb2-plan-round-1.md	### Decision 2 — Block Arguments vs. Phi Nodes
+nbp:96	neon-nb2-plan-round-1.md	### Decision 3 — Where Layouts Live (Byte-Granular + String/Slice Parameterization)
+nbp:103	neon-nb2-plan-round-1.md	### Decision 4 — Failures (`fails` Rows, `try`, `catch`, `fail`)
+nbp:109	neon-nb2-plan-round-1.md	### Decision 5 — Capabilities (`needs` Rows, `with`, `context`)
+nbp:115	neon-nb2-plan-round-1.md	### Decision 6 — Generics & Monomorphization (`MonoKey`)
+nbp:121	neon-nb2-plan-round-1.md	### Decision 7 — Closures
+nbp:127	neon-nb2-plan-round-1.md	### Decision 8 — RC Ops, `borrow`/`own`/`unique`, & Explicit Copies
+nbp:133	neon-nb2-plan-round-1.md	### Decision 9 — Facts & Laws
+nbp:139	neon-nb2-plan-round-1.md	### Decision 10 — What Is a `mir` Op vs. a Runtime Call (`nativert`)?
+nbp:153	neon-nb2-plan-round-1.md	### Decision 11 — Source Positions & Debug Info
+nbp:159	neon-nb2-plan-round-1.md	### Decision 12 — Semantic Hash & Per-Function Cache Keys (`keep-in-mind #11`)
+nbp:166	neon-nb2-plan-round-1.md	### Head-1 Minimality Cut (Target: `<= 1,500` Lines for `compiler/nb2/mir` + `<= 1,200` Lines for `mir-interp`) `[guess]`
+nbp:172	neon-nb2-plan-round-1.md	## 3. The Breakdown: 8 Lanes, Checker `untyped` Map, Dependency Order, & First 25 Units
+nbp:174	neon-nb2-plan-round-1.md	### A. Where the Checker's `untyped` Work (`1,931` Functions in `untyped.tsv`) Must Land Per Family
+nbp:188	neon-nb2-plan-round-1.md	### B. The 8 Disjoint Lanes (Zero Shared-File Locks)
+nbp:201	neon-nb2-plan-round-1.md	### C. Dependency Order & First 25 Units (`N01`–`N25`, Day 0 → `NB-7a`)
+nbp:280	neon-nb2-plan-round-1.md	## 4. The Oracle: Layers, Single-Function Judging, Laws, Anti-Common-Mode, & Stage-0 Capture
+nbp:282	neon-nb2-plan-round-1.md	### 1. Critique of Your 4-Layer Picture — Add `L0` and `L2.5`
+nbp:294	neon-nb2-plan-round-1.md	### 2. Judging a Single Function (Zero `cgo` / `libffi`)
+nbp:300	neon-nb2-plan-round-1.md	### 3. Turning Laws Into the Corpus (`mir-interp` & Native Law Runner)
+nbp:306	neon-nb2-plan-round-1.md	### 4. Keeping the Oracle Honest Against Common-Mode Errors
+nbp:316	neon-nb2-plan-round-1.md	### 5. What MUST Be Captured From Stage-0 Go Before Deletion (`NB-7b`)
+nbp:327	neon-nb2-plan-round-1.md	## 5. The Loop: Concrete Design for Recursive Self-Improvement
+nbp:329	neon-nb2-plan-round-1.md	### 1. The Metrics (Deterministic, Counted, Stored in Git)
+nbp:345	neon-nb2-plan-round-1.md	### 2. The Ratchet Mechanism (`scripts/ratchet-nb2`)
+nbp:350	neon-nb2-plan-round-1.md	### 3. What the Overnight MacBook Lane Is Handed Each Night
+nbp:360	neon-nb2-plan-round-1.md	### 4. How a Speed-Up Is Proved Not to Change Semantics (5-Stage Automated Gauntlet)
+nbp:367	neon-nb2-plan-round-1.md	### 5. Avoiding Optimizing the Benchmark Instead of the Compiler (Anti-Goodhart)
+nbp:373	neon-nb2-plan-round-1.md	### 6. Order of the First 10 Speed Levers After Self-Hosting (With Estimated Gains on `ergo-stage2` Compiling Itself)
+nbp:392	neon-nb2-plan-round-1.md	## 6. Reuse Audit: `objfmt`, `nativert`, `perceus`, Regalloc, & `ssaopt` Under `mir`
+nbp:394	neon-nb2-plan-round-1.md	### Direct Answer to Your Architecture Question: Should `mir` Feed `nativeobj` or Should `emit` Read `mir` Directly?
+nbp:398	neon-nb2-plan-round-1.md	### Package-by-Package Reuse Verdict (Based on Direct Code Reading)
+nbp:413	neon-nb2-plan-round-1.md	## 7. Honest Date Estimates (8 Lanes, Top 3 Risks, & Earliest Signal We're Behind)
+nbp:426	neon-nb2-plan-round-1.md	## 8. Four Disagreements / Decisions for Round 2
+nbq:9	neon-nb2-plan-round-2.md	## 1. The Wall: `mir` Constructs vs. `nativeobj` (Brutally Honest Audit)
+nbq:29	neon-nb2-plan-round-2.md	### The Real Cost Comparison (Fixing BOTH Estimates!)
+nbq:36	neon-nb2-plan-round-2.md	## 2. Honest Full Line Count for Direct `AllMem` (`337 + 9` Kinds Agreeing Natively)
+nbq:55	neon-nb2-plan-round-2.md	## 3. With Post-RC `mir`, What Is Left of `nativeplan` / `boxdrop` / `share` — & The Thinnest Optimised Seam
+nbq:69	neon-nb2-plan-round-2.md	### Sketch of the Thinnest Seam (Zero Word Model, Zero Second IR!)
+nbq:96	neon-nb2-plan-round-2.md	## 4. Phase D on `AllMem` First: Instruction Count vs. Go-Built Tool & the `3,000 M` Budget
+nbq:116	neon-nb2-plan-round-2.md	## 5. Common-Mode Bugs Passing `{mir-interp, emit_1, emit_2}` (Top 3 & Cheapest Checks)
+nbq:128	neon-nb2-plan-round-2.md	## 6. One Thing BOTH Drafts Still Plan Before `NB-7a` That We Should CUT Until After `NB-7a`

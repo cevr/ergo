@@ -126,6 +126,8 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-4`. `compiler/nativelower` (Typed IR -> ELF64/Mach-O64 + Perceus & Arena Lowering)
 
+- **Superseded in part (2026-12-01):** the route through compiler/ir, compiler/native and nativelower is frozen; lowering is the direct backend's ([direct-backend.md](direct-backend.md)).
+
 - **Owns:** `compiler/nativelower/**` (`lower.ergo`, `perceus.ergo`, `reuse.ergo`, `arena.ergo`, `union.ergo`, `codegen_amd64.ergo`, `codegen_arm64.ergo`), `compiler/native/**`.
 - **Dependencies:** `NB-1`, `NB-2`, `compiler/ir`, `compiler/check/*`, `compiler/lower/*`.
 - **Scope:**
@@ -149,6 +151,8 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-5`. M:N Fiber Scheduler (`io_uring` / `kqueue` + `Limits.Steps` + Actors)
 
+- **Superseded in part (2026-12-01):** machines and actors lower after NB-7a, from mir ([direct-backend.md](direct-backend.md)).
+
 - **Owns:** `compiler/nativert/sched.c`, `compiler/nativert/fiber.c`, `compiler/nativert/io_linux_uring.c`, `compiler/nativert/io_darwin_kqueue.c`, `compiler/nativert/actor.c`, `compiler/nativert/explore.c`, plus native runtime bindings in `std/{task,actor,process,net,exec,signal,time}/**`.
 - **Dependencies:** `NB-2`, `NB-4`.
 - **Scope:**
@@ -169,6 +173,8 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-6`. WASM Target & Optimizing Release Tier
 
+- **Superseded in part (2026-12-01):** one optimised route, reading mir, is built after the memory-only emitter reaches NB-7a ([direct-backend.md](direct-backend.md)).
+
 - **Owns:** `compiler/objfmt/wasm/**` (`wasm32.ergo`, `encode.ergo`), `compiler/ssaopt/**` (or `compiler/nativelower/opt/**` + optimizing SSA backend adapter), `compiler/tsffi/wasm/**`, `runtime/wasm/**` (compact linear-memory Perceus RC + arena runtime).
 - **Dependencies:** `NB-3`, `NB-4`, `NB-5`.
 - **Scope:**
@@ -185,6 +191,8 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 ---
 
 ### `NB-7`. Stage-1 -> Stage-2 Native Bootstrap & Stage-0 Go Deletion
+
+- **Superseded in part (2026-12-01):** split into NB-7a (self-build on linux/amd64) and NB-7b (Go deleted) ([direct-backend.md](direct-backend.md)).
 
 - **Owns:** `compiler/cmd/ergo/**`, `compiler/driver/**`, `docs/spec/**` (`<250 KB` core spec audit), plus removal of frozen Stage-0 Go artifacts (`toolchain/ir/**`, `internal/gobind/**`, `std/gostd/**`, `internal/stage0/lower/**`, `runtime/v1/**`, `runtime/rt/**`, `internal/linked/**`, `compiler/nativeobj/goobj.ergo`).
 - **Dependencies:** `NB-1` through `NB-6`, plus language surface simplification (`RSI-*`) and self-hosted compiler readiness.

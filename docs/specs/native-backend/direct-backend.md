@@ -1,0 +1,105 @@
+# The direct backend
+
+This page is the road to the native backend from 2026-12-01 on. It supersedes the route parts of [units.md](units.md)'s NB-4 to NB-7 entries, as their pointer lines say. Every idea behind it, with its source, status and owning unit, is a row of [register.md](register.md).
+
+## What the owner said
+
+- 2026-12-01T19:02:27Z, q409 (verbatim): "Yes, split it". q410 (verbatim): "Pause all of it".
+- 2026-12-01T20:29:09Z, q411 (verbatim): "I mean, basically the goal is that we have a native background, a native backend. Whatever gets us to that goal faster, I mean, it doesn't have to be a clean slate"
+- 2026-12-01T20:47:45Z (verbatim): "Yeah, I want to do direct backend so that we can have our own back-end and forget number one and number two and I guess using Go as an Oracle we could make like comparable Go programs unless we really want to make Unless we want to compile down to Go and then have Go build these programs or whatever. I don't really see the point of an ergo written lowering"
+- 2026-12-01T20:57:35Z (verbatim): "Alright, let's make sure we encoded all the things that NEON has told us and that we've thought about in terms of speed improvements, laws and capabilities, and all the things that our compiler can kind of keep in mind. Let's encode that into our plans and our lane so that we don't lose sight of these things."
+
+"Number one" is road 1, Go's IR file fed to compiler/nativelower. "Number two" is road 2, the Ergo-written compiler/lower producing the Go-shaped IR. Both are dropped.
+
+## The pipeline
+
+```text
+compiler/syntax -> compiler/check (the checker's result: types, resolved calls, patterns, rows)
+  -> compiler/nb2 fromcheck -> mir (SSA, block arguments, byte layout table, fact table)
+       -> mir interpreter (the reference; first judge)
+       -> RC planned once on mir (perceus on block arguments) -> post-RC mir
+       -> compiler/nb2/emit -> compiler/objfmt (encoder, object writer, linker) + compiler/nativert (runtime)
+```
+
+The emitter reads mir directly and drives objfmt's emitter. It imports none of nativeobj, nativeplan or nativelower. The first emitter keeps every value in a frame slot at byte offsets from mir's layout table, behind a HomeOf seam (Stack, Imm, later Reg). It carries NB-7a. One optimised route, using ssaopt's allocator behind an input contract, is built after the memory-only emitter crosses stage 2 equals stage 3. Until NB-7a the failure return is an ordinary tagged union; the flag ABI and cold text come after. (Orchestrator's ruling, 2026-12-01T21:42:35Z, final, from backhalf-rebuttal.md and Neon's nb2 plan round 2.)
+
+**The Go route is the oracle only.** Stage 0 compiles the same Ergo program through Go and runs it; outputs are compared on whole values (TestNativeAgreesWithGoRoute and its kinds). Nothing compiles down to Go to ship.
+
+## What is frozen and what is live
+
+| Group | Packages | Rule |
+| --- | --- | --- |
+| Frozen | compiler/lower, compiler/ir, compiler/native, compiler/nativeobj, compiler/nativeplan, compiler/nativelower; Stage 0 (internal/stage0, internal/stage0front, cmd/, runtime/, toolchain/, internal/linked) | No more work. They stay in the tree; Stage 0 stays as the oracle, and internal/linked is the pin that lags compiler/ and std/ (STAGE0-FREEZE, option (a′)). Deleting them is a later unit, at NB-7b at the earliest. |
+| Live, kept | compiler/objfmt (with debug), compiler/nativert, compiler/nativeabi, compiler/perceus, compiler/ssaopt's allocator, moves and divconst | Kept as they are, with the changes the register names: one weak type descriptor per type, a map in the runtime, the allocator decoupled behind an input contract. |
+| Live, new | compiler/nb2 (mir, layout table, fact table, verifier, interpreter, fromcheck, rc, emit), compiler/cmd/ergo-nb2 | The road. bce and dse are rewritten on mir later; inline is rewritten on mir. |
+
+## Milestones
+
+- **NB-7a.** The compiler builds itself natively on linux/amd64 and reproduces itself: with no Go on PATH, stage 1 builds stage 2 and stage 2 builds stage 3, and stage 2 equals stage 3 byte for byte. Daily work moves to that binary. Go stays frozen as the oracle. The first target is the lean bootstrap binary compiler/cmd/ergo-nb2; the full CLI's groups fold in after.
+- **NB-7b.** Go is deleted: arm64 and Mach-O, the floors, and the six captures from Stage 0 (golden corpus, rewrite-law firing log, the Go checker's negative corpus, the stage-0-only lowerings with fixtures, performance receipts, a tagged last binary) come first.
+
+The phases between them (0, A, B, C, D, E), the oracle layers L0 to L4 and Neon's dates are rows R-NB2-01 to R-NB2-24 of the register.
+
+## Scoreboard
+
+| Count | Today | Whose measurement |
+| --- | --- | --- |
+| Compiler-closure functions that lower, IR route (road 1, dropped) | 310 of 8,544 declared (8,234 refused) | S4-LOWER-CUTOVER-R5, selfhost-gap.md, main 4f844e3ca |
+| Compiler-closure functions that lower, source route (road 2, dropped) | 295 built, 7,543 stopped | the same |
+| Oracle programs agreeing natively on the old route | 145 of 337 | the run's ledger, 20:29:09Z |
+| Lean-closure functions lowered to mir | 0 of about 3,000 (denominator from NB2-CLOSURE) | the merged plan, units/NB2/plan.md, 21:32:15Z |
+| Full-closure functions lowered to mir | 0 of about 8,000 | the same |
+| Oracle programs agreeing by the mir interpreter | 0 of 346 | the same |
+| Oracle programs agreeing natively through nb2 | 0 of 346 | the same |
+| Corpus compile on the Go-built compiler | about 2,983-2,987 M instructions against a 3,000 M budget | the orchestrator's measurement |
+
+## The 19 constraints
+
+Copied from the orchestrator's keep-in-mind list for every nb2 lane (units/NB2/keep-in-mind.md, 2026-12-01T20:57:35Z). A head that would close one of these doors says so before it is pushed.
+
+### Representation (decide once, in mir; expensive to change later)
+1. LAYOUTS ARE IN BYTES. No "every slot is 8 bytes". A []uint8 strides by 1 (the old route's wrong answer), records pack by field size, unions may overlap payloads and use niches (Option of a refined int, Option[bool] in 1 byte). Every size and offset comes from one layout function.
+2. ONE TYPE DESCRIPTOR per type, reachable from an interface value's first word and from the RC header: drop, share, identity, methods. No per-package switch over type words (cross-package drop/share must be right by construction). Slices of counted records and maps hash/drop through it.
+3. STRINGS AND SLICES carry what zero-copy needs: Neon recommends 24 B strings / 32 B slices with an explicit owner pointer (null owner = static/rodata/mmap); my standing answer is "by prototype": mir must not hardcode 16/24; the choice is one layout entry.
+4. FAILURES ARE A CLOSED SET known at compile time (fails rows): the return convention may carry them inline or by flag; mir keeps the set on the function type. Do not bake in "two-word boxed error".
+5. CAPABILITIES (needs rows) are resolved at compile time: mir keeps, per call, the resolved provider when known, and per function its row. A function with an empty row takes no environment. Leaves room for: direct calls instead of dispatch, dropping unused runtime (scheduler, poller), a sandbox generated from the row.
+6. GENERIC INSTANCES are keyed by layout, not by name (ten uint32 newtypes share one instance), with witnesses passed where behaviour differs.
+7. FACTS TRAVEL. What the checker proves is kept in a side table beside mir, not dropped: mut / own / updates (uniqueness, in-place update, borrowed parameters with zero RC), refinements and given facts (ranges: bounds and divide checks removable), exhaustive match (jump tables, no default arm), noalias for mut, the semantic hash of each function, and the laws that apply at a call (ledger-gated). Side table in struct-of-arrays, no pointers, hashed into the function's cache key.
+8. LAWS ARE COMPILER INPUT. Rewrite laws admitted by the ledger may fire as rewrites (Map.Map fusion, Reserve unobservable, lookup consistency -> CSE/LICM, Concat associativity -> one allocation); member laws of a contract apply to every claimant, not only built-ins. The Go route's rewrite decisions are part of what must be captured before Go is deleted. Never prove laws or run unbounded rewriting at build time.
+9. MACHINES AND ACTORS: a machine is a closed state enum with a transition table; keep that structure in mir so it can lower stackless onto actors (192 B idle actor today; budget 512 B).
+10. VALUE SEMANTICS: Perceus-style counts with reuse; uniqueness known statically where the facts say so; arenas for scoped allocation. mir keeps ownership per value (owned / borrowed / unique), not a blanket "counted".
+
+### Compile speed and incrementality (budgets: cold 3,000 M instructions, one-function edit 3 M, cache 10 GiB)
+11. PER-FUNCTION artifacts and keys from day one: a function's lowered form is cacheable alone; its key is split in three (check key, codegen key, behaviour key) and names exactly the dependencies it USED (a law edit invalidates the functions that used the law and no others). Known holes to not repeat: a method call must be a recorded read; prelude names shadowed by a package type; an import qualifier shadowed by a sibling let; a callee's exact hash must not leak into callers that only need its signature/layout.
+12. DEV versus RELEASE tiers: in dev, inlining is bounded by caller count (Neon's measured proposal: inline only helpers with at most 8 callers: keeps 82-89% of small helpers inlined, caps a one-function edit at 9 rebuilt); a named difference between tiers, not a silent one.
+13. A reverse-dependency index in the resident compiler so an edit visits its dependents, not all ~8,600 declarations; reparse by declaration range (the largest source file is ~150 KB: whole-file reparse cannot meet 3 M).
+14. No implicit deep copies on hot paths: 393 clone sites sit inside loops in the old compiler; the lint rule loop-value-copy is written (Neon round 2); mir lowering must make copies visible (an op), never implicit.
+15. Data layout of the compiler itself: struct-of-arrays, dense ids, no pointer-rich trees (dodfloor covers only syntax, format, ir today: nb2 packages join it when they land).
+
+### Verification (how nb2 is judged; no reviews)
+16. The Go route is the oracle on whole values (not modulo 256), refusals are never agreement, kinds include bytes, rcslice, append, reslice, global, closure, map, alias, ifacepkg. The mir interpreter is judged first; native output second; both by the same kinds.
+17. A standing differential fuzzer with a minimizer across Go / mir-interp / native (Neon wild, experiment 1) is the first experiment to run once mir interprets real programs.
+18. Translation validation (per-function equivalence of machine code to mir) is the long-term replacement for the oracle after Go is deleted: keep mir's semantics executable (the interpreter is the reference).
+19. Every difference from Go is named under "Differs from Go on purpose" or it is a defect.
+
+
+## Targets per axis
+
+From Neon's clean-slate round, section E (neon-cleanslate-round-1.md, "The 100× Objective"). The Go and Ergo columns are receipts of this repository as Neon read them ("ours measured" for Ergo, "theirs" for Go and BEAM); the target column is Neon's estimate.
+
+| Axis | Go (theirs, receipt) | Ergo today (ours measured, receipt) | Target vs Go (Neon's estimate) | Receipt cited by Neon |
+| --- | --- | --- | --- | --- |
+| Steady-state scalar compute | genb 59.1 M; PNG 1MP 286 M; float loop 19.8 M | genb 74.8 M (1.27x); PNG 291.7 M (1.02x); floats 2.0-2.9x | 0.5-0.85x Go's instructions; 4-8x only on vectorisable loops; 100x impossible | opt-floor.md, image-decode.md, architecture.md |
+| Allocation-heavy code | memo table 291 M | memo 733 M / 543 M (1.87-2.5x) | 3-15x typical; 50-100x only on fusible pipelines | Neon brief round 1; neon-round-1.md |
+| Process start | empty main 0.30 M; CLI 2.09-3.06 M | return 0: 53 instructions; hello: 178, one page fault | more than 1,000x user instructions (already 1,685-5,660x); 3-10x wall | compile-speed.md, native-start.md |
+| Binary size | hello about 1.5-2.2 MB; CLI about 30 MB | hello 13.2 KB; host CLI 594 KB | 100x-300x (already over 100x on hello) | compile-speed.md, native-start.md |
+| Memory per idle actor | StartMachine 7,344 B; goroutine with channel 2,785 B; BEAM 2,616 B | 192.2 B at 1,000,000 actors | 25-50x vs the Go route (already 38x); 15-25x vs a goroutine | native-actors.md |
+| Message passing and lifecycle | hop 3,258; stream 1,429; spawn 35,163; crash and restart 1,432,000 | hop 288; stream 200; spawn 1,392; crash and restart 1,255 | 10-40x on hops and spawns; over 1,000x on crash recovery (already 1,141x) | native-actors.md |
+| I/O throughput (16-client echo) | 5,015 instructions and 6.15 syscalls per message | 2,419 instructions and 0.12 syscalls | 2-4x user CPU; 50-100x fewer syscalls | native-io.md |
+| Cold compile | Go route 2-package store 81,109 M; g50 24,987 M | corpus 2,985 M on the Go-built compiler; native stage 2 unmeasured | 20-40x vs the Stage 0 Go route; 3-8x vs native go build | native-budgets.md, compile-speed.md |
+| Incremental compile (one body edit) | 857.5 M (2-package); 13,197 M (g50) | unmeasured; budget 3 M | 300x-4,000x | native-budgets.md, compile-speed.md |
+| Cache size on disk | Stage 0 cache 106-128 GB | 21 GB | 500x-1,000x | native-budgets.md, decisions.md |
+| Check, lint, format | fmt 336.3 instructions/B; cold lint 35 G; warm check 470-2,306 M | fmt 188-200 instructions/B; cold lint 26.7 G; warm check about 1 s | 2-8x cold; 100x-1,000x warm | self-host.md, compile-speed.md |
+| Test time | Go route 3,990-5,953 M cold, 76-80 M warm | mutant runner already 59x cold, 353x warm | 50x-500x warm; 5-20x cold | compile-speed.md, common.md |
+
+Neon's summary: a hundred times faster than Go is not possible on steady-state compute and I/O, partly possible on allocation-heavy code, and possible (in several cases already reached) on start-up, size, actors, compile, incremental compile and cache size. Targets are stated per axis, never as one number.
