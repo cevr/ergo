@@ -11,6 +11,6 @@
       "rule": "A file that does not parse is refused, never printed: ergo fmt and ergo check leave it as it is.",
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     },
-    {"origin":"wf10 RSI-MUT-SLICE-AND-PATTERNS item 5 (updates)","name":"rsi-updates-format-dropped","file":"compiler/format/nodes.ergo","decl":"Printer.decl","from":"\t\t\tp.token(p.tp(x.UpdatesPos), \"updates\")\n\t\t\tp.space()\n\t\t\tp.expr(the(x.Updates))\n","to":"\t\t\tp.token(p.tp(x.UpdatesPos), \"updates\")\n","rule":"The formatter prints an updates function as written: `updates G` after its signature.","killers":["compiler/format:law:UpdatesRoundTrips"],"gap":"not-run-crunch"}
+    {"origin":"wf10 RSI-MUT-SLICE-AND-PATTERNS item 5 (updates)","name":"rsi-updates-format-dropped","file":"compiler/format/nodes.ergo","decl":"decl","from":"\t\t\tp.token(p.tp(x.UpdatesPos), \"updates\")\n\t\t\tp.space()\n\t\t\tp.expr(the(x.Updates))\n","to":"\t\t\tp.token(p.tp(x.UpdatesPos), \"updates\")\n","rule":"The formatter prints an updates function as written: `updates G` after its signature.","killers":["compiler/format:law:UpdatesRoundTrips"],"gap":"not-run-crunch"}
   ]
 }

@@ -159,6 +159,7 @@ var externPlaceRows = map[string]externPlaceRow{
 	"Field.Names":              {guardBinder, "func f(@Upper int) int { Upper }\n"},
 	"Field.Key":                {guardBinder, "type R { Field string \"@Upper\" }\n"},
 	"FuncDecl.Name":            {guardBinder, "extern go strings.ToUpper func @Upper(s string) string\n"},
+	"FuncDecl.Updates":         {guardBinder, "type S {}\nfunc f(s mut S) updates @Upper\n"},
 	"ImportSpec.Name":          {guardBinder, "import go @Upper strings\n"},
 	"ImportSpec.Path":          {guardBinder, "import @Upper\n"},
 	"InterpolatedString.Texts": {guardBinder, "func main() {\n\t_ = \"@Upper \\(1)\"\n}\n"},

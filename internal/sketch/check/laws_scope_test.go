@@ -138,6 +138,7 @@ var lawNoBinder = map[string]string{
 	"FactClause.When":    "a keeps clause's when condition states a preservation guard; it binds nothing",
 	"CaseClause.Written": lawWritten, "CatchArm.Written": lawWritten, "OrPattern.Alts": lawWritten,
 	"KeyValueExpr.Key": "a record pattern's or literal's key " + lawMember,
+	"FuncDecl.Updates": "the function an updates declaration writes its place with " + lawMember,
 	"SelectorExpr.Sel": "a selector " + lawMember,
 	"SliceExpr.Max":    "a three-index slice " + lawNotParse,
 	"SwitchStmt.Tag":   "never set: a match on a value is a TypeSwitchStmt whose subject is a TypeGuard (escaping_e2_test.go)",

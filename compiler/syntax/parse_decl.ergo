@@ -968,7 +968,7 @@ func parseFuncDecl(p mut parser, doc uint32) uint32 {
 // updatesShape refuses an updates function (grammar.md, Declarations 20)
 // whose signature cannot be the update of its first parameter: that
 // parameter is mut, and the function has no result, fails nothing and
-// needs nothing, since it writes the place only with G's value.
+// needs nothing: it writes the place only with G's value.
 func updatesShape(p mut parser, ty uint32, at uint32) {
 	let first = firstParamType(p.t, ty)
 	if first == none || kindAt(p, first-uint32(1)) != KStarExpr || p.toks.kind[int(p.t.tok[int(first-uint32(1))])] != Mut {

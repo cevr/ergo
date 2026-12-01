@@ -147,6 +147,7 @@ var contextPlaceRows = map[string]externPlaceRow{
 	"Field.Names":              {guardBinder, "func f(@w int) int { w }\n"},
 	"Field.Key":                {guardBinder, "type R { Field string \"@w\" }\nfunc main() {\n\t$W\n}\n"},
 	"FuncDecl.Name":            {guardBinder, "func @w() {}\n"},
+	"FuncDecl.Updates":         {guardBinder, "func f(s mut Box) updates @w\n"},
 	"ImportSpec.Name":          {guardBinder, "import go @w strings\n"},
 	"ImportSpec.Path":          {guardBinder, "import @w\n"},
 	"InterpolatedString.Texts": {guardBinder, "func main() {\n\t$W\n\t_ = \"@w \\(1)\"\n}\n"},

@@ -93,14 +93,8 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 	if !emptyRow(*s, gops[gn+1]) || !emptyRow(*s, gops[gn+2]) {
 		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 20)")
 	}
-	let mut generic = false
-	for t in gops {
-		if mentionsParam(*s, t) {
-			generic = true
-		}
-	}
-	if generic {
-		return option.None
+	if gf.Params.Len() > 0 {
+		return option.None // a generic G: its types are in terms of its own parameters
 	}
 	let mut same = gn == n
 	for j in 1..n {
@@ -122,19 +116,6 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 // emptyRow is whether the row t lists nothing.
 func emptyRow(s store.Store, t dense.ID[store.TKey]) bool {
 	store.KindOfType(s, t) == store.KRow && store.OperandsOf(s, t).Len() == 0
-}
-
-// mentionsParam is whether t holds a type parameter.
-func mentionsParam(s store.Store, t dense.ID[store.TKey]) bool {
-	if store.KindOfType(s, t) == store.KParam {
-		return true
-	}
-	for o in store.OperandsOf(s, t) {
-		if mentionsParam(s, o) {
-			return true
-		}
-	}
-	false
 }
 
 // typesText is the types ts[from:to], as a parameter list writes them.

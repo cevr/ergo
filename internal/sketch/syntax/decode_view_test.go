@@ -153,7 +153,13 @@ func (d *dumper) node(depth int, n Node) {
 		d.node(c, x.Name)
 		d.node(c, x.TypeParams)
 		d.node(c, x.Type)
-		d.node(c, x.Body)
+		if x.Updates != nil {
+			// The decoder writes an updates function's body (updates.go);
+			// the parse has none.
+			d.node(c, nil)
+		} else {
+			d.node(c, x.Body)
+		}
 	case *ContextDecl:
 		d.line(depth, "ContextDecl %s doc=%d Let=%d Context=%d", at, d.doc(x.Doc), x.Let, x.Context)
 		d.node(c, x.Name)
