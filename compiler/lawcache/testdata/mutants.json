@@ -2,6 +2,17 @@
   "about": "Self-hosted Data-Oriented lawcache key framing, root rewriting, verdict supersede, eviction, and LRU trim mutants.",
   "mutants": [
     {
+      "name": "lawcache-write-skips-eviction",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/lawcache/store.ergo",
+      "decl": "writeAtomic",
+      "from": "\tevict.Wrote(s.evict, int64(text.Len()))\n",
+      "to": "\tlet _ = s.evict\n",
+      "rule": "A verdict written to disk is a write into the store: one that takes it over its cap evicts.",
+      "killers": ["compiler/lawcache:VerdictWriteCountsInTheStore"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "selfhost-lawcache-key-unframed",
       "origin": "selfhost-lawcache",
       "file": "compiler/lawcache/keys.ergo",

@@ -5,6 +5,7 @@ import compiler/check/modcheck
 import compiler/check/types
 import compiler/contentmap
 import compiler/driver
+import compiler/evict
 import compiler/gen
 import compiler/lint
 import compiler/lint/copystore
@@ -139,7 +140,7 @@ func RunLint(args []string, workDir string, environ []string, tooling Tooling) i
 	}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)
-	let copies = if copiesOnly { copystore.Open(environ, tooling.Self.Exe, tooling.Self.UnderGoTest, "\(tooling.Self.Pid)") } else { copystore.None() }
+	let copies = if copiesOnly { copystore.Open(environ, tooling.Self.Exe, tooling.Self.UnderGoTest, "\(tooling.Self.Pid)", tooling.Self.Disk) } else { copystore.None() }
 	let loaded = lintChecked(opts, workDir, environ, glossaries, conf, wantWorkspace, copiesOnly, copies, tooling) catch {
 	case driver.DiscoverError as de:
 		emitLintInvocationError(opts.Json, de.Path+": "+de.Reason)
@@ -160,6 +161,7 @@ func RunLint(args []string, workDir string, environ []string, tooling Tooling) i
 		emitLintInvocationError(opts.Json, ff.Path+": "+ff.Reason)
 		return 2
 	}
+	saySaid(evict.Drain(copies.Evict), opts.Json)
 	let res0 = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
 	let groups = if wantWorkspace { groupRatchets(workDir, opts.Paths, conf, res0) } else { ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}} }
 	for line in groups.refusals {
@@ -1539,7 +1541,7 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
-	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7}
+	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7, Disk: evict.NewMemoryDisk()}
 	let environ = []string{"ERGO_CACHE=/cache"}
 	for mem in []fstest.Memory{warm, cold} {
 		mem.WriteFile(warmLiteral, "import m/app\n\nfunc lit() app.Item { app.Item{N: 1} }\n") catch {
@@ -1595,7 +1597,7 @@ func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
 // after a lint of all reads that package's entry, and keeps the others'.
 test WarmLintParsesOnlyWhatChanged {
 	let mem = duplicatesWorkspace()
-	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7"}
+	let copies = copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7", Evict: evict.Off()}
 	assert warmLoad(mem, copies, []string{}) == warmFiles.Len()
 	assert warmLoad(mem, copies, []string{}) == 0
 	assert warmLoad(mem, copies, []string{"./a"}) == 0

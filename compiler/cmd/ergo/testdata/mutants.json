@@ -178,8 +178,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "runBuildCore",
-      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut) catch {\n\tcase nativeplan.NotLowered as n:\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut) catch {\n\tcase nativeplan.NotLowered:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
+      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut, st) catch {\n\tcase nativeplan.NotLowered as n:\n\t\tsaySaid(evict.Drain(st), opts.Json)\n\t\temitBuildError(cmdName, opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, absOut, st) catch {\n\tcase nativeplan.NotLowered:\n\t\tfs.Writes.WriteFile(absOut, \"ergo: banner\\n\") catch {\n\t\tcase fs.NotFound, fs.Denied, fs.Failed:\n\t\t}\n\t}\n",
       "rule": "ergo build exits 0 only when the native route lowered and linked this program; a refusal prints its text, exits 1 and writes no file (the stub of 700243e3d wrote a banner program and exited 0).",
       "killers": ["compiler/cmd/ergo:law:BuildSucceedsOnlyByTheNativeLink", "internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
       "gap": "not-run-crunch"
@@ -189,8 +189,8 @@
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/build_cmd.ergo",
       "decl": "RunRunExec",
-      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin) catch {\n\tcase nativeplan.NotLowered as n:\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
-      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin) catch {\n\tcase nativeplan.NotLowered:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
+      "from": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin, st) catch {\n\tcase nativeplan.NotLowered as n:\n\t\tsaySaid(evict.Drain(st), opts.Json)\n\t\temitBuildError(\"run\", opts.Json, 1, refusalText(n))\n\t\treturn 1\n\t}\n",
+      "to": "\tnativeExecutable(store, workDir, environ, plan.Platform, runBin, st) catch {\n\tcase nativeplan.NotLowered:\n\t\tio.Stdout.Println(\"ergo: banner\")\n\t\treturn 0\n\t}\n",
       "rule": "ergo run runs only a program the native route built; a refusal prints its text and exits 1.",
       "killers": ["compiler/cmd/ergo:law:BuildSucceedsOnlyByTheNativeLink"],
       "gap": "not-run-crunch"

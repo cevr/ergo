@@ -2,6 +2,7 @@ import compiler/cachekey
 import compiler/check/bind
 import compiler/check/modcheck
 import compiler/driver
+import compiler/evict
 import compiler/fix
 import compiler/format
 import compiler/gen
@@ -1347,7 +1348,7 @@ law CheckAllLintParsesOnlyWhatAnEditReaches(workers int) {
 		let after = runMemoryWith(mem, store, copies, n, true)
 		(if first.Passed { warm.Counts.Parsed } else { -1 }, after.Counts.Parsed, after.Counts.LintParsed)
 	}
-	let (warmKept, kept, keptLint) = parses(copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7"})
+	let (warmKept, kept, keptLint) = parses(copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7", Evict: evict.Open(evict.NewMemoryDisk(), "/cache", "")})
 	let (_, none, noneLint) = parses(copystore.None())
 	warmKept == 0 && kept == 3 && keptLint == 0 && none == 4 && noneLint == 3
 }

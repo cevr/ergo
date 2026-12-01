@@ -1045,7 +1045,9 @@ func SameFile(h Host, a string, b string) bool fails NotFound | Denied | Failed 
 type FileLock { fd int }
 
 // LockFile takes an exclusive kernel lock (flock) on the file at path,
-// made when it is missing, or None when another open of the file holds
+// made when it is missing, or on the directory at path, opened
+// read-only, so a folder's lock is the one another tool's flock of that
+// folder takes; or None when another open of the file holds
 // it for all of wait (0 tries once). Two LockFile calls exclude each
 // other whether they are in one process or two, and the host releases
 // the lock of a process that ends, however it ends, so a dead holder
