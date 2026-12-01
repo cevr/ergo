@@ -32,6 +32,11 @@ func TestDocsListedRules(t *testing.T) {
 		if got := docsListedProblems(c.tracked, rows); len(got) != c.problems {
 			t.Errorf("%s: %v, want %d problems", c.name, got, c.problems)
 		}
+		// The fix's law: what -fix writes leaves the check nothing to report.
+		fixed, problems := parseDocLedger(fixDocLedger(ledger, c.tracked, rows, "/nonexistent/residue-docs"))
+		if got := append(problems, docsListedProblems(c.tracked, fixed)...); len(got) != 0 {
+			t.Errorf("%s: after the fix: %v", c.name, got)
+		}
 	}
 	for _, c := range []struct {
 		ledger string

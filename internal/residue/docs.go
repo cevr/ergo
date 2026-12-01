@@ -86,6 +86,64 @@ func parseDocLedger(text string) ([]docRow, []string) {
 // row names a tracked Markdown file.
 func docsListedProblems(tracked []string, rows []docRow) []string {
 	var problems []string
+	missing, stale := docsUnlisted(tracked, rows)
+	for _, f := range missing {
+		problems = append(problems, fmt.Sprintf("%s: a document with no row in testdata/docs.txt: run go run ./scripts/residue -fix to add it, then write its job", f))
+	}
+	for _, path := range stale {
+		problems = append(problems, fmt.Sprintf("testdata/docs.txt: %s is not a tracked document: run go run ./scripts/residue -fix to drop its row", path))
+	}
+	return problems
+}
+
+// fixDocLedger is docs.txt with a row added for each unlisted document (its
+// job is its first heading, budget "-", in path order) and each exact row
+// of a document that is gone dropped (owner q393: a tool's fix is made,
+// not reported).
+func fixDocLedger(text string, tracked []string, rows []docRow, repo string) string {
+	missing, stale := docsUnlisted(tracked, rows)
+	gone := map[string]bool{}
+	for _, path := range stale {
+		gone[path] = true
+	}
+	var out []string
+	for _, line := range strings.SplitAfter(text, "\n") {
+		path, _, isRow := strings.Cut(line, "\t")
+		if isRow && !strings.HasPrefix(line, "#") {
+			if gone[path] {
+				continue
+			}
+			for len(missing) > 0 && missing[0] < path {
+				out = append(out, docRowFor(repo, missing[0]))
+				missing = missing[1:]
+			}
+		}
+		out = append(out, line)
+	}
+	for _, f := range missing {
+		out = append(out, docRowFor(repo, f))
+	}
+	return strings.Join(out, "")
+}
+
+// docRowFor is the docs.txt row the fix adds for a document: its first
+// heading is its job until a person writes one.
+func docRowFor(repo, path string) string {
+	job := "(no heading: write its one job)"
+	if data, err := readFile(filepath.Join(repo, path)); err == nil {
+		for line := range strings.SplitSeq(string(data), "\n") {
+			if h, ok := strings.CutPrefix(line, "# "); ok && strings.TrimSpace(h) != "" {
+				job = strings.TrimSpace(h)
+				break
+			}
+		}
+	}
+	return path + "\t-\t" + job + "\n"
+}
+
+// docsUnlisted is the tracked documents no row covers, sorted, and the
+// exact rows that name no tracked document.
+func docsUnlisted(tracked []string, rows []docRow) (missing, stale []string) {
 	exact := map[string]bool{}
 	for _, r := range rows {
 		if r.glob == nil {
@@ -109,15 +167,16 @@ func docsListedProblems(tracked []string, rows []docRow) []string {
 			}
 		}
 		if !listed {
-			problems = append(problems, fmt.Sprintf("%s: a document with no row in testdata/docs.txt: put a rule in its spec file and a measurement in the request instead", f))
+			missing = append(missing, f)
 		}
 	}
 	for _, r := range rows {
 		if r.glob == nil && !docs[r.path] {
-			problems = append(problems, fmt.Sprintf("testdata/docs.txt: %s is not a tracked document: delete its row", r.path))
+			stale = append(stale, r.path)
 		}
 	}
-	return problems
+	sort.Strings(missing)
+	return missing, stale
 }
 
 // gitFiles lists the checkout's tracked files.
@@ -144,7 +203,16 @@ func DocsAreListed(t TB) {
 		t.Fatal(err)
 	}
 	rows, problems := parseDocLedger(string(data))
-	problems = append(problems, docsListedProblems(gitFiles(t, specRoot(t)), rows)...)
+	repo := specRoot(t)
+	tracked := gitFiles(t, repo)
+	if fixing && len(problems) == 0 {
+		text := fixDocLedger(string(data), tracked, rows, repo)
+		if err := writeChanged("testdata/docs.txt", text); err != nil {
+			t.Fatal(err)
+		}
+		rows, problems = parseDocLedger(text)
+	}
+	problems = append(problems, docsListedProblems(tracked, rows)...)
 	for _, p := range problems {
 		t.Error(p)
 	}
