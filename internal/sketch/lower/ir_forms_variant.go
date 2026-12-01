@@ -49,6 +49,14 @@ var irKnownLowering string
 // IRKnownOn reports that the known-variant pass runs (the property's reach check).
 func IRKnownOn() bool { return irKnownLowering != "off" }
 
+// SetKnownLoweringForTest sets irKnownLowering for a test and returns the
+// previous mode.
+func SetKnownLoweringForTest(mode string) string {
+	old := irKnownLowering
+	irKnownLowering = mode
+	return old
+}
+
 // knownVariants applies the rewrite to list and every list nested in it,
 // outside function literals.
 func (in *irInliner) knownVariants(list []*irStmt) []*irStmt {

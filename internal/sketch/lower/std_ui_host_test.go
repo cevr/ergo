@@ -1614,9 +1614,9 @@ func paintFollows(seed int, steps int, m time.Manual) bool needs Scheduler {
 		}
 		ui.Canvas(f, "rest", 120, 80) func(p mut ui.Paint) {
 			paintProg(p, prog, s+1)
-			ui.Canvas(f, "inner", 40, 40) func(q mut ui.Paint) {
-				paintProg(q, prog, s+2)
-			}
+		}
+		ui.Canvas(f, "inner", 40, 40) func(q mut ui.Paint) {
+			paintProg(q, prog, s+2)
 		}
 	}
 	let a = actor.StartMachine(dialMachine(), 1, func(o int) {})

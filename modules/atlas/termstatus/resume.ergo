@@ -136,7 +136,7 @@ func commandSeq(c Command, t Token) string {
 }
 
 func dummy() option.Option[Token] {
-	let t = TokenOf(option.Some[string]{"dummy-token-replace-me"}) catch {
+	let t = TokenOf(option.Some{"dummy-token-replace-me"}) catch {
 	case NoToken:
 		return option.None
 	}

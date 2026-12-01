@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "worthless-test" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -84,6 +84,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("cause-dropped", "L136", SeverityWarning, "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false),
 		ruleDef("cognitive-complexity", "L107", SeverityWarning, "split it into functions that each do one thing", false, true),
 		ruleDef("commented-code", "L143", SeverityHint, "delete it; the history keeps it", false, false),
+		ruleDef("compact-catch", "L180", SeverityWarning, "write the catch on one line: f() catch { case Bad: 0 }", true, false),
 		ruleDef("concat-in-loop", "L147", SeverityHint, "append the parts to a []string and strings.Join them after the loop, or write them to a strings.Builder", false, false),
 		ruleDef("concept-file-names", "L113", SeverityWarning, "name it for what it holds (AGENTS.md, Go layout)", false, true),
 		ruleDef("console-outside-entry", "L134", SeverityWarning, "return the text to the caller and print it in the entry or a host package", false, false),
@@ -156,7 +157,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("wildcard-catch", "L173", SeverityWarning, "name the failures the arm handles (case NotFound:), or bind the failure (case err:) and carry it on", false, false),
 		ruleDef("wire-key-quote", "L161", SeverityWarning, "write the key alone: \"name\"", false, false),
 		ruleDef("with-at-entry", "L112", SeverityWarning, "bind it in the binary's package (cmd/NAME), or in a test file for the tests", false, true),
-		ruleDef("worthless-test", "L180", SeverityError, "delete it: nothing in it can change, or a stronger check already decides it (docs/spec/check-hierarchy.md)", true, false),
+		ruleDef("worthless-test", "L182", SeverityError, "delete it: nothing in it can change, or a stronger check already decides it (docs/spec/check-hierarchy.md)", true, false),
 	}
 }
 
@@ -193,7 +194,7 @@ func IsReservedRuleName(name string) bool {
 }
 
 let builtinPresetMap = Map[string, []string]{
-	Recommended: []string{"duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"},
+	Recommended: []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"},
 	Justifiers:  []string{
 		"silent-catch", "foreign-error-public", "foreign-where-std",
 		"deprecated", "unbounded-collect", "race-for-timeout",

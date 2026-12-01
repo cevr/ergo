@@ -5,7 +5,7 @@ import option
 import slices
 import strings
 
-// CheckWorthlessTests emits worthless-test (L180) findings over the
+// CheckWorthlessTests emits worthless-test (L182) findings over the
 // workspace's packages: a test or a top-level law whose verdict no change
 // to the code it claims to test can change, or that a stronger check
 // already decides (docs/spec/check-hierarchy.md). Each finding names its
@@ -971,7 +971,7 @@ test WorthlessTestFixDeletesOnlyTheWorthless {
 	CheckWorthlessTests(inp, ws, SeverityWarning, &fs)
 	let mut got = []string{}
 	for f in SortFindings(fs) {
-		assert f.HasFix && f.Code == "L180"
+		assert f.HasFix && f.Code == "L182"
 		got = got.Append(f.Message[0:strings.Index(f.Message, ":")] + " " + f.Message[strings.Index(f.Message, ": ")+2:strings.Index(f.Message, ": ")+6])
 	}
 	assert got == []string{"test Constant proves nothing cons", "test RestatesType proves nothing rest", "test RestatesDeclaration proves nothing rest", "test CoveredByLaw proves nothing cove", "test NoObservation proves nothing no-o", "test Shadowed proves nothing cons"}

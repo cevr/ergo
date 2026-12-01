@@ -221,6 +221,16 @@
       "killers": [
         "compiler/native:law:FloatBitsAgree"
       ]
+    },
+    {
+      "name": "native-if-const-false-takes-then",
+      "origin": "native constant if",
+      "file": "compiler/native/native.ergo",
+      "decl": "constBool",
+      "from": "else if v == \"false\" { 0 }",
+      "to": "else if v == \"false\" { 1 }",
+      "rule": "An if on the constant false lowers its else arm alone (a memo table's folded Ready): taking the then arm returns the table's unfilled zero.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }

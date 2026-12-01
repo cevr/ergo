@@ -408,13 +408,13 @@ func loadLintWorkspace(
 	let mut kept = copystore.Begin(memo)
 	let mut read = []lintPackageRead{}
 	for u in ids {
-		let r = try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh)
-		match r.Entry {
+		let (r, entry) = try readLintPackage(store, u, workDir, copiesOnly, copies, memo, opts.Fresh)
+		match entry {
 		case option.Some{e}:
 			copystore.Put(&kept, e)
 		case option.None:
 		}
-		read = read.Append(lintPackageRead{..r, Entry: option.None})
+		read = read.Append(r)
 	}
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
@@ -640,16 +640,16 @@ func loadLintWorkspace(
 // lintPackageRead is one package as the loader read it: its files' text
 // and trees, the packages it imports and, for a run that reads only
 // copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
-type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.PackageCopies], Parses int, Entry option.Option[copystore.Entry] }
+type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.PackageCopies], Parses int }
 
-func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, memo copystore.Memo, fresh bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, memo copystore.Memo, fresh bool) (lintPackageRead, option.Option[copystore.Entry]) fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let paths = driver.PackageFiles(store, u)
 	let srcs = try slices.Transform(paths, func(fp string) string fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files { try fs.Files.ReadFile(fp) })
 	if !copiesOnly {
 		let parsed = slices.Transform(srcs, syntax.Parse)
 		let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
 		let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
-		return lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: srcs.Len(), Entry: option.None}
+		return (lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: srcs.Len()}, option.None)
 	}
 	let modID = store.PkgModID[int(u)]
 	let modDir = if modID != driver.NoIndex() { store.ModDirs[int(modID)] } else { "" }
@@ -658,14 +658,8 @@ func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly
 		sources = sources.Append(copystore.Source{Rel: lintFileRelPath(workDir, modDir, fp), Name: modcheck.DisplayPath(workDir, fp), Src: srcs[i]})
 	}
 	let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)
-	lintPackageRead{
-		Srcs:   srcs,
-		Parsed: read.Parsed,
-		Deps:   slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
-		Copies: option.Some[lint.PackageCopies]{read.Copies},
-		Parses: read.Parses,
-		Entry:  option.Some[copystore.Entry]{read.Entry},
-	}
+	let deps = slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+	(lintPackageRead{Srcs: srcs, Parsed: read.Parsed, Deps: deps, Copies: option.Some{read.Copies}, Parses: read.Parses}, option.Some{read.Entry})
 }
 
 // lintWorkspaceOf is the Workspace of the linted packages, in the order of
@@ -872,7 +866,7 @@ func importedStd(
 // lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
 // rule here with no file (worthless-test, at 0) is an ordinary rule whose
 // findings fail the run, with no group ratchet.
-let ceilingRules = []string{"one-field-key", "redundant-type-args", "worthless-test"}
+let ceilingRules = []string{"compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the

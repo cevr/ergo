@@ -24,8 +24,10 @@
 
 import compiler/check/bind
 import compiler/check/diag
+import compiler/check/load
 import compiler/check/store
 import compiler/check/task
+import compiler/contentmap
 import compiler/syntax
 import dense
 import fs
@@ -341,12 +343,25 @@ func run(args []string) fails os.Exit needs fs.Files | io.Stdout {
 	let locals = rest.Len() > 0 && rest[0] == "-locals"
 	let names = rest.Len() > 0 && rest[0] == "-names"
 	let paths = if uses || locals || names { rest[1:rest.Len()] } else { rest }
-	let mut files = []bind.File{}
+	let mut read0 = []bind.File{}
+	let mut srcs = []string{}
 	for path in paths {
-		files = files.Append(bind.File{Name: base(path), Parsed: syntax.Parse(try read(path))})
+		let src = try read(path)
+		srcs = srcs.Append(src)
+		read0 = read0.Append(bind.File{Name: base(path), Parsed: syntax.Parse(src)})
 	}
 	let m = if paths.Len() > 0 { moduleOf(dir(paths[0])) } else { option.None }
-	let pkgs = program(task.Package{Path: if paths.Len() > 0 { rootPath(paths, m) } else { "main" }, Files: files}, m, std)
+	let rp = if paths.Len() > 0 { rootPath(paths, m) } else { "main" }
+	// With -std, the package's inline derives are expanded first, as the
+	// checker binds them (contentmap.ExpandUnit; modcheck): a derive
+	// becomes a shell of its offsets, its declarations generated files
+	// after the package's own.
+	let files = if paths.Len() > 0 && std != "" {
+		contentmap.ExpandUnit(load.Unit{Tab: load.TablesOf("", ""), Files: read0, Paths: paths, Path: rp, Dir: load.Dir(paths[0])}, srcs, std).Unit.Files
+	} else {
+		read0
+	}
+	let pkgs = program(task.Package{Path: rp, Files: files}, m, std)
 	let checked = task.Check(pkgs, threads)
 	let c = checked[checked.Len()-1]
 	let s = store.Of(c.Store)
