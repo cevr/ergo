@@ -1,8 +1,6 @@
 package residue
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -14,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+
+	"ergo.local/prototype/internal/residue/source"
 )
 
 // TB is what a rule reports through: a pin's *testing.T, or the T of one
@@ -50,9 +51,8 @@ const Dir = "internal/residue"
 const StoreDir = "residue"
 
 // Options are a Run's: Store is the file that keeps its answers ("" keeps
-// none); Fix lets the rules rewrite what a tool can fix; Law runs the
-// rules one at a time and reports each read of a file its rule's inputs do
-// not name.
+// none); Fix lets the rules rewrite what a tool can fix; Law reports
+// each read of a file its rule's inputs do not name.
 type Options struct {
 	Store string
 	Fix   bool
@@ -62,17 +62,22 @@ type Options struct {
 // Result is a Run's: the rules that found something, the bytes the store
 // grew by, and under Options.Law the reads no input names.
 type Result struct {
-	Failed int
-	Wrote  int64
-	Faults []string
+	Failed   int
+	Wrote    int64
+	Faults   []string
+	Ran      []string // the rules that ran, not answered from the store, with their time
+	Findings []Finding
 }
+
+// Finding is one line a rule reported.
+type Finding struct{ Rule, Text string }
 
 // Run runs every rule over the repository at root and writes each finding
 // to w as "RULE: text", in rule order. A rule fixes in place what a tool
 // can fix (a stale allow row, a missing list row, a derived list) when
 // opt.Fix, and reports only what a person must decide.
 //
-// A rule is answered from the store while the executable and the bytes of
+// A rule is answered from the store while its code (codekey.go) and the bytes of
 // every file its inputs name are those of its kept answer; a rule over
 // every Go file keeps its work per file too, so an edit reruns the rules
 // whose inputs it touches and reads only the files it changed. A run that
@@ -81,44 +86,77 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 	if err := os.Chdir(filepath.Join(root, Dir)); err != nil {
 		return Result{}, err
 	}
-	listing, err := treeListing(root)
-	if err != nil {
+	if err := memoStart(root, opt.Store); err != nil {
 		return Result{}, err
 	}
-	tool := ""
-	if exe, err := os.Executable(); err == nil {
-		if image, err := os.ReadFile(exe); err == nil {
-			sum := sha256.Sum256(image)
-			tool = hex.EncodeToString(sum[:])
-		}
-	}
-	memoStart(root, opt.Store, tool, listing)
 	defer func() { memoState.on = false }()
 	fixing = opt.Fix
 	fixed.Store(0)
-	recording.on, recording.faults, recording.frame = opt.Law, nil, nil
+	recording.on, recording.faults, recording.frames = opt.Law, nil, map[uint64]*recordFrame{}
 	defer func() { recording.on = false }()
 	results := make([]*T, len(Rules))
 	kept := make([]string, len(Rules))
-	keptInputs := make([][]string, len(Rules))
+	roots := make([][]string, len(Rules))
+	ran, took := make([]bool, len(Rules)), make([]time.Duration, len(Rules))
 	var wg sync.WaitGroup
+	// A tree the last whole run saw answers each rule by its kept key.
+	unchanged := memoUnchanged()
+	listed := false
+	list := func() error {
+		if listed {
+			return nil
+		}
+		listed = true
+		// The watch first: a path made while git lists changes it after.
+		watch, err := treeWatch(root)
+		if err != nil {
+			return err
+		}
+		listing, err := treeListing(root)
+		if err != nil {
+			return err
+		}
+		memoState.listing, memoState.fresh = dropGone(root, listing)
+		memoState.watch = watch
+		return nil
+	}
+	if !unchanged {
+		if err := list(); err != nil {
+			return Result{}, err
+		}
+	}
+	ruleKeys := map[string]string{}
 	for i, r := range Rules {
 		t := &T{name: r.Name}
 		results[i] = t
 		var inputs []string
+		roots[i] = []string{checkRoot(r.Check)}
+		if key := memoState.kept.RuleKeys[r.Name]; unchanged && key != "" {
+			if data, ok := memoGet(-1, key); ok && json.Unmarshal(data, t) == nil {
+				ruleKeys[r.Name] = key
+				continue
+			}
+		}
 		if r.Inputs != nil {
+			if err := list(); err != nil {
+				return Result{}, err
+			}
 			inputs = inputsOf(r.Inputs)
 			if r.Named != nil {
 				inputs = sortedCopy(append(slices.Clone(inputs), r.Named(root)...))
 			}
-			key := memoKey("rule\x00"+r.Name, inputs)
-			if data, ok := memoGet(key); ok && json.Unmarshal(data, t) == nil {
+			key := memoKey("rule\x00"+r.Name, roots[i], inputs)
+			ruleKeys[r.Name] = key
+			if data, ok := memoGet(-1, key); ok && json.Unmarshal(data, t) == nil {
 				continue
 			}
-			kept[i], keptInputs[i] = key, inputs
+			kept[i] = key
 		}
+		ran[i] = true
 		run := func() {
 			defer wg.Done()
+			start := time.Now()
+			defer func() { took[i] = time.Since(start) }()
 			if r.Inputs == nil {
 				r.Check(t)
 				return
@@ -126,54 +164,82 @@ func Run(root string, w io.Writer, opt Options) (Result, error) {
 			recordWork(r.Name, inputs, r.Inputs, func() { r.Check(t) })
 		}
 		wg.Add(1)
-		if opt.Law {
-			run() // one rule at a time: the record has one reader
-			continue
-		}
 		go run()
 	}
 	wg.Wait()
 	res := Result{Faults: recording.faults}
+	for i, r := range Rules {
+		if ran[i] {
+			res.Ran = append(res.Ran, fmt.Sprintf("%s %.2fs", r.Name, took[i].Seconds()))
+		}
+	}
 	for i, t := range results {
 		for _, line := range t.Lines {
 			fmt.Fprintf(w, "%s: %s\n", t.name, line)
+			res.Findings = append(res.Findings, Finding{Rule: t.name, Text: line})
 		}
 		if t.Failed {
 			res.Failed++
 		}
 		if kept[i] != "" && fixed.Load() == 0 {
 			if data, err := json.Marshal(t); err == nil {
-				memoPut(kept[i], "rule\x00"+Rules[i].Name, keptInputs[i], data)
+				memoPut(-1, kept[i], "rule\x00"+Rules[i].Name, data)
 			}
 		}
 	}
-	res.Wrote = memoFinish()
+	if fixed.Load() > 0 {
+		ruleKeys = nil
+	} else if listed {
+		memoState.dirty = true // the kept keys are of another tree
+	}
+	res.Wrote = memoFinish(ruleKeys)
 	return res, nil
 }
 
 // treeListing is every path git lists under root, tracked (but deleted in
 // the working tree) or untracked and not ignored, sorted.
 func treeListing(root string) ([]string, error) {
+	// One git run, tracked and untracked; a tracked path deleted in the
+	// working tree is still listed: listed drops it.
+	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "-c", "-o", "--exclude-standard")
+	ls.Dir = root
+	out, err := ls.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files: %v", err)
+	}
 	var names []string
-	gone := map[string]bool{}
-	for _, args := range [][]string{{"ls-files", "-z", "-d"}, {"ls-files", "-z"}, {"ls-files", "-z", "-o", "--exclude-standard"}} {
-		ls := exec.Command("git", append([]string{"--no-optional-locks"}, args...)...)
-		ls.Dir = root
-		out, err := ls.Output()
-		if err != nil {
-			return nil, fmt.Errorf("git %s: %v", strings.Join(args, " "), err)
-		}
-		for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-			switch {
-			case name == "":
-			case args[len(args)-1] == "-d":
-				gone[name] = true
-			case !gone[name]:
-				names = append(names, name)
-			}
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if name != "" {
+			names = append(names, name)
 		}
 	}
 	return sortedCopy(names), nil
+}
+
+// dropGone takes out of the listing each path with no file (a tracked
+// file deleted in the working tree), and answers each one's stat.
+func dropGone(root string, listing []string) ([]string, map[string]statKey) {
+	gone := make([]bool, len(listing))
+	keys := make([]statKey, len(listing))
+	source.StatAll(root, listing, func(i int, st statKey, err error) {
+		keys[i] = st
+		if err != nil {
+			if _, lerr := os.Lstat(filepath.Join(root, listing[i])); lerr != nil {
+				gone[i] = true
+			}
+		}
+	})
+	out := listing[:0:0]
+	stats := make(map[string]statKey, len(listing))
+	for i, p := range listing {
+		if !gone[i] {
+			out = append(out, p)
+			if keys[i] != (statKey{}) {
+				stats[p] = keys[i]
+			}
+		}
+	}
+	return out, stats
 }
 
 // fixing is set by Run's Options.Fix: a rule then rewrites what it can fix
