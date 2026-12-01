@@ -292,6 +292,7 @@ type State {
 	EventLogSourceKeys Map[EventSourceKey, int],
 	NextEventID        int,
 	Commands           Map[CommandID, Command],
+	Sessions           Map[string, Session],
 }
 
 // EmptyState is the initial projection before any events have been applied.
@@ -313,5 +314,6 @@ func EmptyState() State {
 		EventLogSourceKeys: Map[EventSourceKey, int]{},
 		NextEventID:        1,
 		Commands:           Map[CommandID, Command]{},
+		Sessions:           Map[string, Session]{},
 	}
 }

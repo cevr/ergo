@@ -18,15 +18,18 @@ missing or red at the head) or `NotAcceptedHead`.
     orchestrate serve --http ADDR [--store PATH]  Streamable HTTP MCP (/mcp SSE) + /readiness + /events
     orchestrate wait [THRESHOLD FLAGS] [--json]   Edge-triggered readiness wait with hysteresis
     orchestrate events [--repo R --run N] [--since CURSOR] [--follow] [--json]
+    orchestrate surface                     The compatibility surface, one line per flag, MCP property and --json field
     orchestrate [--store PATH] [--json] COMMAND ...
 
-Commands cover units (`unit-open`, `receipt-record`, `unit-state`, `unit-list`, `unit-accept`, `unit-land`, `unit-close`, `unit-transfer`), run summaries (`run-summary`), landing leases (`landing-begin`, `landing-end`: the only way a run head moves), structured decisions (`decision-record`, `decision-list`), integration landings (`landing-record`, `landing-list`), operational events and incremental streams (`event-record`, `event-log`, `events-since`), log import (`import-plan`), commitments (`commitment-add`, `commitment-assign`, `commitment-land`, `commitment-decide`, `commitment-list`), queue items (`queue-upsert`, `queue-remove`, `queue-list`), async questions (`question-ask`, `question-answer`, `question-list`), and host telemetry & readiness (`host-status`, `host-processes`, `host-readiness`).
+Commands cover units (`unit-open`, `receipt-record`, `unit-state`, `unit-list`, `unit-accept`, `unit-land`, `unit-close`, `unit-transfer`), run summaries (`run-summary`), landing leases (`landing-begin`, `landing-end`: the only way a run head moves), structured decisions (`decision-record`, `decision-list`), integration landings (`landing-record`, `landing-list`), operational events and incremental streams (`event-record`, `event-log`, `events-since`), log import (`import-plan`), commitments (`commitment-add`, `commitment-assign`, `commitment-land`, `commitment-decide`, `commitment-list`), queue items (`queue-upsert`, `queue-remove`, `queue-list`), async questions (`question-ask`, `question-answer`, `question-list`), host telemetry & readiness (`host-status`, `host-processes`, `host-readiness`), agent sessions (`session-report`, into the `sessions` table) and read-only SQL over the ledger's tables (`query --sql`: one `SELECT`, `WITH` or `VALUES` statement on a connection opened read-only; every write is refused). The MCP `query` tool's description carries the `CREATE TABLE` text of every table, read from the store it serves.
+
+The surface hooks and scripts depend on is pinned in `surface/surface.pin`, one line per CLI flag (`cli`), MCP input property (`mcp`) and `--json` output field of a scenario of the pinned operations (`out`); `orchestrate surface` prints the current one. The law `Surface.KeepsEveryPinnedLine` fails when a pinned line is gone (a command, flag, tool, property or field removed, or its type changed) and passes on an addition; after an addition, regenerate the pin with `orchestrate surface > surface/surface.pin`.
 MCP resources (`resources/list`, `resources/read`, `resources/subscribe`, `resources/unsubscribe`) expose `orchestrate://run/<repo>/<run>/summary`, `orchestrate://run/<repo>/<run>/events`, `orchestrate://host/readiness`, and `orchestrate://host/status`, pushing `notifications/resources/updated` and `notifications/message` on ledger state changes and readiness edges.
 
 The store is one SQLite file per host, written only by this binary:
 `--store PATH`, else `$XDG_STATE_HOME/orchestrate/ledger.db` (by default
-`~/.local/state/orchestrate/ledger.db`). Opening a v1 to v4 database migrates
-non-destructively to schema v5 (each unit gets the actor of its opening command as owner, else `unknown`; the landing lease moves into `run_meta`, keeping a lease held in the old `landing_leases` table); future schema versions are refused. A run with no head yet takes its first lease with `landing-begin --expected-head` set to the current main SHA, which becomes the run head. `:memory:` keeps a private store
+`~/.local/state/orchestrate/ledger.db`). Opening a v1 to v5 database migrates
+non-destructively to schema v6 (each unit gets the actor of its opening command as owner, else `unknown`; the landing lease moves into `run_meta`, keeping a lease held in the old `landing_leases` table; v6 adds the empty `sessions` table); future schema versions are refused. A run with no head yet takes its first lease with `landing-begin --expected-head` set to the current main SHA, which becomes the run head. `:memory:` keeps a private store
 for the life of the process. `ORCHESTRATE_NOW` (a Unix second) fixes the
 clock and `ORCHESTRATE_HOST_STATIC` (a JSON host snapshot) fixes `os/host.Static`
 for deterministic case runs; by default `os/host.NewHost()` reads live host telemetry.
@@ -44,4 +47,5 @@ against a deterministic `os/host.Static` snapshot. The cases `wait-ready`, `wait
 queries, and live MCP resource subscriptions/notifications. The case `mcp-tandem` drives two
 orchestrators over one ledger: B is refused `LaneHeld` on A's lane, `NotOwner` on A's unit and
 `LandingBusy` during A's lease; A's `landing-end` moves the head, and B's `landing-begin` from
-the old head is refused `StaleHead`.
+the old head is refused `StaleHead`. The case `query-select` lists the tables through `query`,
+`query-write-refused` is a `DELETE` refused as `InvalidInput`, and `session-report` reports an ended session.
