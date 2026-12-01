@@ -128,17 +128,8 @@ func overlapOf(c overlapCtx, call dense.ID[syntax.Node], a borrowPlace, b borrow
 	(true, mi, mj)
 }
 
-func unparen(p syntax.Parsed, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
-	match syntax.ViewOf(p.Tree, x) {
-	case syntax.ParenExpr as pe:
-		unparen(p, pe.X)
-	case _:
-		x
-	}
-}
-
 func constText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
-	let y = unparen(p, x)
+	let y = syntax.Unparen(p, x)
 	if syntax.KindOf(p.Tree, y) == syntax.KBasicLit { srcText(p, y) } else { "" }
 }
 
@@ -217,7 +208,7 @@ func declBorrow(c overlapCtx, d dense.ID[store.PNode]) bool {
 }
 
 func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
-	let y = unparen(c.p, x)
+	let y = syntax.Unparen(c.p, x)
 	match syntax.ViewOf(c.p.Tree, y) {
 	case syntax.Name:
 		match ovDeclOf(c, y) {
@@ -230,8 +221,8 @@ func pathKey(c overlapCtx, x dense.ID[syntax.Node], mutOK bool) string {
 			""
 		}
 	case syntax.SelectorExpr as s:
-		if !mutOK && syntax.KindOf(c.p.Tree, unparen(c.p, s.X)) == syntax.KIdent {
-			match ovDeclOf(c, unparen(c.p, s.X)) {
+		if !mutOK && syntax.KindOf(c.p.Tree, syntax.Unparen(c.p, s.X)) == syntax.KIdent {
+			match ovDeclOf(c, syntax.Unparen(c.p, s.X)) {
 			case option.Some{Value: d}:
 				if declBorrow(c, d) {
 					return ""
@@ -325,7 +316,7 @@ func opText(p syntax.Parsed, x dense.ID[syntax.Node]) string {
 }
 
 func ovParts(p syntax.Parsed, cond dense.ID[syntax.Node], op string) []dense.ID[syntax.Node] {
-	let y = unparen(p, cond)
+	let y = syntax.Unparen(p, cond)
 	match syntax.ViewOf(p.Tree, y) {
 	case syntax.BinaryExpr as b:
 		if syntax.TokText(p, b.Op) == op { ovParts(p, b.X, op).Concat(ovParts(p, b.Y, op)) } else { []dense.ID[syntax.Node]{y} }
@@ -336,7 +327,7 @@ func ovParts(p syntax.Parsed, cond dense.ID[syntax.Node], op string) []dense.ID[
 
 func proves(c overlapCtx, terms []dense.ID[syntax.Node], op string, x dense.ID[syntax.Node], y dense.ID[syntax.Node]) bool {
 	for t in terms {
-		let u = unparen(c.p, t)
+		let u = syntax.Unparen(c.p, t)
 		if opText(c.p, u) != op {
 			continue
 		}

@@ -524,8 +524,8 @@
       "origin": "wf10 CHECK-ALL-IN-ONE r1",
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "SilentFixes",
-      "from": "let SilentFixes = []string{\"one-field-key\"}",
-      "to": "let SilentFixes = []string{}",
+      "from": "let SilentFixes = []string{\"one-field-key\", \"duplicate-func\"}",
+      "to": "let SilentFixes = []string{\"duplicate-func\"}",
       "rule": "Check applies a lint fix whose law keeps the meaning (one-field-key) and leaves what lint reports over the fixed tree.",
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
       "gap": "not-run-crunch"
@@ -569,6 +569,26 @@
       "to": "\t\tcopystore.Save(saveTo, []copystore.Entry{})\n",
       "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",
       "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
+    },
+    {
+      "name": "check-all-in-one-check-moves-outside-its-type-check",
+      "origin": "wf10 CHECK-ALL-IN-ONE r4",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "CheckAll",
+      "from": "let moved = hoistEdits(hoists, workDir, keep)",
+      "to": "let moved = hoistEdits(hoists, workDir, slices.Fold(paths, Map[string, bool]{}, func(m Map[string, bool], p string) Map[string, bool] { m.Put(p, true) }))",
+      "rule": "ergo check moves duplicate functions only within the files its type check reads, never in lint's wider reach (a nested module).",
+      "killers": ["compiler/cmd/ergo:CheckMovesOnlyWhatItChecks"]
+    },
+    {
+      "name": "check-all-in-one-check-reports-the-hoist",
+      "origin": "wf10 CHECK-ALL-IN-ONE r4",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "SilentFixes",
+      "from": "let SilentFixes = []string{\"one-field-key\", \"duplicate-func\"}",
+      "to": "let SilentFixes = []string{\"one-field-key\"}",
+      "rule": "ergo check moves a group of exact copies itself instead of reporting it (the owner: a fixable finding is fixed, not reported).",
+      "killers": ["compiler/cmd/ergo:law:FixHoistKeepsMeaning"]
     }
   ]
 }

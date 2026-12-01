@@ -128,7 +128,7 @@ func operandBinds(k expr.Pkg, file int, a dense.ID[syntax.Node], depth int) opti
 		if syntax.KindOf(p.Tree, sel.X) != syntax.KIdent {
 			return option.None
 		}
-		let path = importPath(p, types.NameText(p, sel.X))
+		let path = types.ImportPath(p, types.NameText(p, sel.X))
 		for d in k.Deps {
 			if d.Path == path {
 				return declBinds(d.K, types.NameText(p, sel.Sel), depth)
@@ -235,7 +235,7 @@ func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth 
 	if kind == syntax.KSelectorExpr {
 		let sel = syntax.SelectorExprOf(p.Tree, kn)
 		if syntax.KindOf(p.Tree, sel.X) == syntax.KIdent {
-			let path = importPath(p, types.NameText(p, sel.X))
+			let path = types.ImportPath(p, types.NameText(p, sel.X))
 			for d in k.Deps {
 				if d.Path == path {
 					return declBinds(d.K, types.NameText(p, sel.Sel), depth+1)
@@ -244,32 +244,4 @@ func embeddedBinds(k expr.Pkg, p syntax.Parsed, kn dense.ID[syntax.Node], depth 
 		}
 	}
 	option.None
-}
-
-// importPath is the path of the import of file p named name, "" for none.
-func importPath(p syntax.Parsed, name string) string {
-	let decls = syntax.FileOf(p.Tree, syntax.Root(p.Tree)).Decls
-	for i in 0..syntax.Len(decls) {
-		let d = syntax.Item(p.Tree, decls, i)
-		if syntax.KindOf(p.Tree, d) != syntax.KImportDecl {
-			continue
-		}
-		let spec = syntax.ImportDeclOf(p.Tree, d).Spec
-		if syntax.KindOf(p.Tree, spec) != syntax.KImportSpec {
-			continue
-		}
-		let is = syntax.ImportSpecOf(p.Tree, spec)
-		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
-		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
-		let alias = match dense.Unpack(is.Name) {
-		case option.Some{Value: n}:
-			types.NameText(p, n)
-		case option.None:
-			path[strings.LastIndex(path, "/")+1 : path.Len()]
-		}
-		if alias == name {
-			return path
-		}
-	}
-	""
 }

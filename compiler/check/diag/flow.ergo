@@ -1684,7 +1684,7 @@ func letsHolding(w mut walker, s store.Store, k expr.Pkg, t expr.Typer) []int {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			if syntax.KindOf(p.Tree, d) != syntax.KVarDecl {
 				continue
 			}
