@@ -1,4 +1,5 @@
 import compiler/cachekey
+import compiler/evict
 import compiler/fingerprint
 import filepath
 import hex
@@ -65,8 +66,9 @@ func ModuleDir(root string, key string) string {
 	filepath.Clean(root + "/" + ModulesDirName + "/" + key)
 }
 
-// PublishModule atomically writes archiveBytes, exportBytes, and manifest metadata under root.
-func PublishModule(root string, sum Summary, archiveBytes []byte, exportBytes []byte) ModuleEntry fails BuildError needs Store | Locks | Clock {
+// PublishModule atomically writes archiveBytes, exportBytes, and manifest metadata under root,
+// the store st: a publish that takes st over its cap evicts (compiler/evict).
+func PublishModule(root string, sum Summary, archiveBytes []byte, exportBytes []byte, st evict.Store) ModuleEntry fails BuildError needs Store | Locks | Clock {
 	let inp = BuildInput(sum)
 	let dir = ModuleDir(root, inp.Key)
 	let lockPath = dir + ".lock"
@@ -112,6 +114,7 @@ func PublishModule(root string, sum Summary, archiveBytes []byte, exportBytes []
 	case StoreError:
 	}
 	Locks.Release(lk)
+	evict.Wrote(st, int64(archiveBytes.Len()+exportBytes.Len()+manText.Len()+dig.Len()))
 	ModuleEntry{
 		Key:         inp.Key,
 		Dir:         dir,
@@ -252,8 +255,8 @@ func ActiveLeasedKeys(root string) []string needs Store | Clock {
 	slices.Sort(out)
 }
 
-// PutResult caches an execution ResultRecord under root keyed by r.Key.
-func PutResult(root string, r ResultRecord) fails BuildError needs Store {
+// PutResult caches an execution ResultRecord under root keyed by r.Key, in the store st.
+func PutResult(root string, r ResultRecord, st evict.Store) fails BuildError needs Store {
 	let dir = filepath.Clean(root + "/" + ResultsDirName)
 	Store.MkdirAll(dir) catch {
 	case StoreError as e:
@@ -266,6 +269,7 @@ func PutResult(root string, r ResultRecord) fails BuildError needs Store {
 	case StoreError as e:
 		return BuildError{Op: "result-write", Target: p, Reason: storeMsg(e)}
 	}
+	evict.Wrote(st, int64(payload.Len()))
 }
 
 // GetResult loads and verifies a cached ResultRecord by key from root.
@@ -310,8 +314,8 @@ func GetResult(root string, key string) option.Option[ResultRecord] needs Store 
 	option.Some{Value: ResultRecord{Key: key, ExitCode: code, Stdout: stdout, Stderr: stderr, Digest: expected}}
 }
 
-// PutWarm caches a workspace WarmRecord under root using cachekey.WarmKey inputs.
-func PutWarm(root string, w WarmRecord) fails BuildError needs Store {
+// PutWarm caches a workspace WarmRecord under root using cachekey.WarmKey inputs, in the store st.
+func PutWarm(root string, w WarmRecord, st evict.Store) fails BuildError needs Store {
 	let dir = filepath.Clean(root + "/" + WarmDirName)
 	Store.MkdirAll(dir) catch {
 	case StoreError as e:
@@ -324,10 +328,12 @@ func PutWarm(root string, w WarmRecord) fails BuildError needs Store {
 		b.WriteString(sorted[i] + "\n")
 	}
 	let p = dir + "/" + w.Key + ".warm"
-	Store.WriteAtomic(p, b.String().Bytes(), 420) catch {
+	let text = b.String()
+	Store.WriteAtomic(p, text.Bytes(), 420) catch {
 	case StoreError as e:
 		return BuildError{Op: "warm-write", Target: p, Reason: storeMsg(e)}
 	}
+	evict.Wrote(st, int64(text.Len()))
 }
 
 // GetWarm loads a WarmRecord by warm key from root.
@@ -426,9 +432,21 @@ law ModulePublishLookupVerifyLaw(pkg string, body string) {
 		Environ:     []string{},
 		Experiments: []string{},
 	}
+	// The store the publish writes holds a dead blob over its cap: the
+	// publish evicts it (mutant build-publish-skips-eviction).
+	let disk = evict.NewMemoryDisk()
+	evict.PutDir(disk, "/cache", int64(1))
+	evict.PutFile(disk, "/cache/go/blobs/b", int64(1048576), "", int64(1), uint64(0))
 	with context { Store: st, Locks: lk, Clock: ck } {
-		let entry = PublishModule("/cache", sum, ("ARCHIVE:" + body).Bytes(), "EXPORT".Bytes()) catch {
+		let entry = PublishModule("/cache", sum, ("ARCHIVE:" + body).Bytes(), "EXPORT".Bytes(), evict.Open(disk, "/cache", "1024")) catch {
 		case BuildError:
+			return false
+		}
+		let evicted = disk.Read("/cache/go/blobs/b") catch {
+		case evict.Unread:
+			"gone"
+		}
+		if evicted != "gone" {
 			return false
 		}
 		let hit = LookupModule("/cache", sum) catch {
@@ -474,7 +492,7 @@ test LeaseResultWarmAndPlaceExecutable {
 
 		let rk = cachekey.TestResult("id1", "ledger", uint64(10), []string{}, []string{}, "")
 		let rec = ResultRecord{Key: rk, ExitCode: 0, Stdout: "PASS\n", Stderr: "", Digest: ""}
-		PutResult("/cache", rec) catch {
+		PutResult("/cache", rec, evict.Off()) catch {
 		case BuildError:
 			assert false
 			return
@@ -487,7 +505,7 @@ test LeaseResultWarmAndPlaceExecutable {
 		}
 
 		let wk = cachekey.WarmKey("ergo 1", []string{"p1"}, []string{}, []string{})
-		PutWarm("/cache", WarmRecord{Key: wk, PackageKeys: []string{"k2", "k1"}, CreatedUnix: int64(10120)}) catch {
+		PutWarm("/cache", WarmRecord{Key: wk, PackageKeys: []string{"k2", "k1"}, CreatedUnix: int64(10120)}, evict.Off()) catch {
 		case BuildError:
 			assert false
 			return
