@@ -13,3 +13,4 @@ A seed bump empties the table.
 | `clear, delete, min, max` | An extern target may name Go's builtin `delete`, so the list in the error names it. | OPT7 (abb541786) |
 | `unexpected character '~'` | `~` is a token since type sets (a constraint's `~T` member), so a stray `~` is a parse error at the same place (`expected …, found "~"`) where the seed's lexer refused the character. | CN ROW-PARAM r3 (e0878beb2) |
 | `catch { case ` | A `catch` with one arm of at most one statement, written on one line, stays on that line; the seed broke it into the block form ([tooling.md, Formatter](../docs/tooling.md#formatter)). | RSI-MUT-SLICE-AND-PATTERNS item 6 |
+| `the alternatives of a case are separated by commas` | `\|` separates a case's top-level alternatives as a comma does and gives the same pattern list ([grammar.md](../docs/spec/grammar.md), Nested alternatives), so the seed's S001 at `case A \| B:` is gone. | RSI-MUT-SLICE-AND-PATTERNS item 1 |

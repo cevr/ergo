@@ -256,6 +256,18 @@
       ]
     },
     {
+      "name": "rsi-case-bar-printed-as-comma",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\t\tif int(syntax.TokKind(p.P, sep)) == int(syntax.Or) {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A case's alternatives print with the separator the source writes; | is not turned into a comma.",
+      "killers": [
+        "compiler/format:law:CaseBarRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "rsi-compact-catch-two-arms",
       "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
       "file": "compiler/format/nodes.ergo",

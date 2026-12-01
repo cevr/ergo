@@ -386,7 +386,7 @@ func instanceMethods(head ir.Head, file ir.File) (ir.File, []ir.HeadFunc) {
 				for r in gsig.Results {
 					rs = rs.Append(sub(r))
 				}
-				sigs = sigs.Append(ir.HeadFunc{Name: name, Recv: sub(gsig.Recv), Params: ps, Results: rs})
+				sigs = sigs.Append(ir.HeadFunc{Name: name, Recv: sub(gsig.Recv), TParams: []string{}, Params: ps, Results: rs})
 			}
 		}
 	}
