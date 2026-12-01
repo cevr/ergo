@@ -738,25 +738,25 @@ func (b strings__Builder) String(env *ergo__Env) string {
 //line obs.go:487
 
 func (_p fs__Host) hostStat(env *ergo__Env, path string) (ergo.Info, error) {
-	/*line std/fs/fs.ergo:1104:1*/ env.task.Check()
-	/*line std/fs/fs.ergo:1105:29*/ size, mode, _, _, e := ergo.FSHostStat(path)
-	/*line std/fs/fs.ergo:1106:5*/ var v ergo.Info
-	/*line std/fs/fs.ergo:1106:5*/ var err error
-	/*line std/fs/fs.ergo:1106:5*/ {
-		/*line std/fs/fs.ergo:1106:5*/ err_inls0 := fs__errnoFails(path, e)
-		/*line std/fs/fs.ergo:1106:5*/ if err_inls0 != nil {
-			/*line std/fs/fs.ergo:1106:5*/ err = err_inls0
-			/*line std/fs/fs.ergo:1106:5*/ goto inls0
+	/*line std/fs/fs.ergo:1106:1*/ env.task.Check()
+	/*line std/fs/fs.ergo:1107:29*/ size, mode, _, _, e := ergo.FSHostStat(path)
+	/*line std/fs/fs.ergo:1108:5*/ var v ergo.Info
+	/*line std/fs/fs.ergo:1108:5*/ var err error
+	/*line std/fs/fs.ergo:1108:5*/ {
+		/*line std/fs/fs.ergo:1108:5*/ err_inls0 := fs__errnoFails(path, e)
+		/*line std/fs/fs.ergo:1108:5*/ if err_inls0 != nil {
+			/*line std/fs/fs.ergo:1108:5*/ err = err_inls0
+			/*line std/fs/fs.ergo:1108:5*/ goto inls0
 		}
-		/*line std/fs/fs.ergo:1106:5*/ v = ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}
+		/*line std/fs/fs.ergo:1108:5*/ v = ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}
 	}
-	/*line std/fs/fs.ergo:1106:5*/ inls0:
-	/*line std/fs/fs.ergo:1106:5*/ {
+	/*line std/fs/fs.ergo:1108:5*/ inls0:
+	/*line std/fs/fs.ergo:1108:5*/ {
 	}
-	/*line std/fs/fs.ergo:1106:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1106:5*/ return ergo.Info{}, err
+	/*line std/fs/fs.ergo:1108:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1108:5*/ return ergo.Info{}, err
 	}
-	/*line std/fs/fs.ergo:1106:1*/ return v, nil
+	/*line std/fs/fs.ergo:1108:1*/ return v, nil
 }
 
 //line obs.go:489
@@ -838,49 +838,49 @@ func ergo__textcompiler_sobs__NoObject(v compiler_sobs__NoObject) string {
 }
 
 func (_p fs__Host) hostReadFile(env *ergo__Env, path string) (string, error) {
-	/*line std/fs/fs.ergo:1070:1*/ env.task.Check()
-	/*line std/fs/fs.ergo:1071:17*/ text, e := ergo.FSHostReadFile(path)
-	/*line std/fs/fs.ergo:1072:5*/ var v string
-	/*line std/fs/fs.ergo:1072:5*/ var err error
-	/*line std/fs/fs.ergo:1072:5*/ {
-		/*line std/fs/fs.ergo:1072:5*/ err_inls0 := fs__errnoFails(path, e)
-		/*line std/fs/fs.ergo:1072:5*/ if err_inls0 != nil {
-			/*line std/fs/fs.ergo:1072:5*/ err = err_inls0
-			/*line std/fs/fs.ergo:1072:5*/ goto inls0
+	/*line std/fs/fs.ergo:1072:1*/ env.task.Check()
+	/*line std/fs/fs.ergo:1073:17*/ text, e := ergo.FSHostReadFile(path)
+	/*line std/fs/fs.ergo:1074:5*/ var v string
+	/*line std/fs/fs.ergo:1074:5*/ var err error
+	/*line std/fs/fs.ergo:1074:5*/ {
+		/*line std/fs/fs.ergo:1074:5*/ err_inls0 := fs__errnoFails(path, e)
+		/*line std/fs/fs.ergo:1074:5*/ if err_inls0 != nil {
+			/*line std/fs/fs.ergo:1074:5*/ err = err_inls0
+			/*line std/fs/fs.ergo:1074:5*/ goto inls0
 		}
-		/*line std/fs/fs.ergo:1072:5*/ v = text
+		/*line std/fs/fs.ergo:1074:5*/ v = text
 	}
-	/*line std/fs/fs.ergo:1072:5*/ inls0:
-	/*line std/fs/fs.ergo:1072:5*/ {
+	/*line std/fs/fs.ergo:1074:5*/ inls0:
+	/*line std/fs/fs.ergo:1074:5*/ {
 	}
-	/*line std/fs/fs.ergo:1072:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1072:5*/ return "", err
+	/*line std/fs/fs.ergo:1074:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1074:5*/ return "", err
 	}
-	/*line std/fs/fs.ergo:1072:1*/ return v, nil
+	/*line std/fs/fs.ergo:1074:1*/ return v, nil
 }
 
 //line obs.go:542
 
 func (_p fs__Host) hostReadDir(env *ergo__Env, path string) ([]string, error) {
-	/*line std/fs/fs.ergo:1094:1*/ env.task.Check()
-	/*line std/fs/fs.ergo:1095:18*/ names, e := ergo.FSHostReadDir(path)
-	/*line std/fs/fs.ergo:1096:5*/ var v []string
-	/*line std/fs/fs.ergo:1096:5*/ var err error
-	/*line std/fs/fs.ergo:1096:5*/ {
-		/*line std/fs/fs.ergo:1096:5*/ err_inls0 := fs__errnoFails(path, e)
-		/*line std/fs/fs.ergo:1096:5*/ if err_inls0 != nil {
-			/*line std/fs/fs.ergo:1096:5*/ err = err_inls0
-			/*line std/fs/fs.ergo:1096:5*/ goto inls0
+	/*line std/fs/fs.ergo:1096:1*/ env.task.Check()
+	/*line std/fs/fs.ergo:1097:18*/ names, e := ergo.FSHostReadDir(path)
+	/*line std/fs/fs.ergo:1098:5*/ var v []string
+	/*line std/fs/fs.ergo:1098:5*/ var err error
+	/*line std/fs/fs.ergo:1098:5*/ {
+		/*line std/fs/fs.ergo:1098:5*/ err_inls0 := fs__errnoFails(path, e)
+		/*line std/fs/fs.ergo:1098:5*/ if err_inls0 != nil {
+			/*line std/fs/fs.ergo:1098:5*/ err = err_inls0
+			/*line std/fs/fs.ergo:1098:5*/ goto inls0
 		}
-		/*line std/fs/fs.ergo:1096:5*/ v = names
+		/*line std/fs/fs.ergo:1098:5*/ v = names
 	}
-	/*line std/fs/fs.ergo:1096:5*/ inls0:
-	/*line std/fs/fs.ergo:1096:5*/ {
+	/*line std/fs/fs.ergo:1098:5*/ inls0:
+	/*line std/fs/fs.ergo:1098:5*/ {
 	}
-	/*line std/fs/fs.ergo:1096:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1096:5*/ return nil, err
+	/*line std/fs/fs.ergo:1098:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1098:5*/ return nil, err
 	}
-	/*line std/fs/fs.ergo:1096:1*/ return v, nil
+	/*line std/fs/fs.ergo:1098:1*/ return v, nil
 }
 
 //line obs.go:544
@@ -12515,11 +12515,11 @@ func strings__Bytes_1(s string) []uint8 {
 //line obs.go:1215
 
 func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
-	/*line std/fs/fs.ergo:1117:5*/ err := fs__errnoFails(path, e)
-	/*line std/fs/fs.ergo:1117:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1117:5*/ return ergo.Info{}, err
+	/*line std/fs/fs.ergo:1119:5*/ err := fs__errnoFails(path, e)
+	/*line std/fs/fs.ergo:1119:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1119:5*/ return ergo.Info{}, err
 	}
-	/*line std/fs/fs.ergo:1118:1*/ return ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}, nil
+	/*line std/fs/fs.ergo:1120:1*/ return ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}, nil
 }
 
 //line obs.go:1217
@@ -12586,11 +12586,11 @@ func (m fs__Mode) Perm() int {
 //line obs.go:1235
 
 func fs__readFileOf(path string, text string, e int) (string, error) {
-	/*line std/fs/fs.ergo:1078:5*/ err := fs__errnoFails(path, e)
-	/*line std/fs/fs.ergo:1078:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1078:5*/ return "", err
+	/*line std/fs/fs.ergo:1080:5*/ err := fs__errnoFails(path, e)
+	/*line std/fs/fs.ergo:1080:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1080:5*/ return "", err
 	}
-	/*line std/fs/fs.ergo:1079:1*/ return text, nil
+	/*line std/fs/fs.ergo:1081:1*/ return text, nil
 }
 
 //line obs.go:1237
@@ -12606,11 +12606,11 @@ type ergo__Range[T ergoOrdered] struct {
 }
 
 func fs__readDirOf(path string, names []string, e int) ([]string, error) {
-	/*line std/fs/fs.ergo:1100:5*/ err := fs__errnoFails(path, e)
-	/*line std/fs/fs.ergo:1100:5*/ if err != nil {
-		/*line std/fs/fs.ergo:1100:5*/ return nil, err
+	/*line std/fs/fs.ergo:1102:5*/ err := fs__errnoFails(path, e)
+	/*line std/fs/fs.ergo:1102:5*/ if err != nil {
+		/*line std/fs/fs.ergo:1102:5*/ return nil, err
 	}
-	/*line std/fs/fs.ergo:1101:1*/ return names, nil
+	/*line std/fs/fs.ergo:1103:1*/ return names, nil
 }
 
 //line obs.go:1249
@@ -15105,37 +15105,37 @@ func rpc__EncodeMono_i403506515(env *ergo__Env, wT struct {
 //line obs.go:1890
 
 func fs__errnoFails(path string, e int) error {
-	/*line std/fs/fs.ergo:1083:1*/ if e == 2 {
-		/*line std/fs/fs.ergo:1084:2*/ return ergo.NotFound{Path: path}
+	/*line std/fs/fs.ergo:1085:1*/ if e == 2 {
+		/*line std/fs/fs.ergo:1086:2*/ return ergo.NotFound{Path: path}
 	}
-	/*line std/fs/fs.ergo:1086:1*/ if e == 1 || e == 13 {
-		/*line std/fs/fs.ergo:1087:2*/ return ergo.Denied{Path: path}
+	/*line std/fs/fs.ergo:1088:1*/ if e == 1 || e == 13 {
+		/*line std/fs/fs.ergo:1089:2*/ return ergo.Denied{Path: path}
 	}
-	/*line std/fs/fs.ergo:1089:1*/ if e != 0 {
-		/*line std/fs/fs.ergo:1090:2*/ return ergo.Failed{Path: path, Reason: os__ErrnoText(e)}
+	/*line std/fs/fs.ergo:1091:1*/ if e != 0 {
+		/*line std/fs/fs.ergo:1092:2*/ return ergo.Failed{Path: path, Reason: os__ErrnoText(e)}
 	}
-	/*line std/fs/fs.ergo:1092:1*/ return nil
+	/*line std/fs/fs.ergo:1094:1*/ return nil
 }
 
 //line obs.go:1892
 
 func fs__statName(path string) string {
-	/*line std/fs/fs.ergo:1122:1*/ end := len(path)
-	/*line std/fs/fs.ergo:1123:1*/ for end > 1 && path[end-1] == uint8(47) {
-		/*line std/fs/fs.ergo:1124:2*/ end = end - 1
+	/*line std/fs/fs.ergo:1124:1*/ end := len(path)
+	/*line std/fs/fs.ergo:1125:1*/ for end > 1 && path[end-1] == uint8(47) {
+		/*line std/fs/fs.ergo:1126:2*/ end = end - 1
 	}
-	/*line std/fs/fs.ergo:1126:1*/ i := end - 2
-	/*line std/fs/fs.ergo:1127:1*/ for i >= 0 && path[i] != uint8(47) {
-		/*line std/fs/fs.ergo:1128:2*/ i = i - 1
+	/*line std/fs/fs.ergo:1128:1*/ i := end - 2
+	/*line std/fs/fs.ergo:1129:1*/ for i >= 0 && path[i] != uint8(47) {
+		/*line std/fs/fs.ergo:1130:2*/ i = i - 1
 	}
-	/*line std/fs/fs.ergo:1130:1*/ arg := path
-	/*line std/fs/fs.ergo:1130:6*/ var if3 int
-	/*line std/fs/fs.ergo:1130:6*/ if i < 0 {
-		/*line std/fs/fs.ergo:1130:17*/ if3 = 0
+	/*line std/fs/fs.ergo:1132:1*/ arg := path
+	/*line std/fs/fs.ergo:1132:6*/ var if3 int
+	/*line std/fs/fs.ergo:1132:6*/ if i < 0 {
+		/*line std/fs/fs.ergo:1132:17*/ if3 = 0
 	} else {
-		/*line std/fs/fs.ergo:1130:28*/ if3 = i + 1
+		/*line std/fs/fs.ergo:1132:28*/ if3 = i + 1
 	}
-	/*line std/fs/fs.ergo:1130:1*/ return arg[if3:end]
+	/*line std/fs/fs.ergo:1132:1*/ return arg[if3:end]
 }
 
 //line obs.go:1894

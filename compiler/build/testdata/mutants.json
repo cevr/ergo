@@ -1,6 +1,17 @@
 {
-  "about": "compiler/build mutants covering toolchain identity, action keys, gomod limits, pinsets, embed safety, store/locks, slots, root test guard, cache/lease/exec verification, trim bounds, and parallel wave planning",
+  "about": "compiler/build mutants covering toolchain identity, action keys, gomod limits, pinsets, embed safety, store/locks, slots, root test guard, cache/lease/exec verification, the store eviction of a publish, and parallel wave planning",
   "mutants": [
+    {
+      "name": "build-publish-skips-eviction",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/build/cache.ergo",
+      "decl": "PublishModule",
+      "from": "\tevict.Wrote(st, int64(archiveBytes.Len()+exportBytes.Len()+manText.Len()+dig.Len()))\n",
+      "to": "\tlet _ = st\n",
+      "rule": "A published module is a write into the store: one that takes it over its cap evicts.",
+      "killers": ["compiler/build:law:ModulePublishLookupVerifyLaw"],
+      "gap": "not-run-crunch"
+    },
     {
       "name": "selfhost-build-toolchain-drop-exe-digest",
       "origin": "wf10 SELFHOST-BUILD",
@@ -100,16 +111,6 @@
       "to": "\thex.Encode(sha256.Sum(arcBytes.Text())) != \"\" && strings.TrimSpace(digBytes.Text()) != \"\"\n",
       "rule": "VerifyModule must check the SHA-256 digest of archived bytes before admitting a cached module hit.",
       "killers": ["compiler/build:law:ModulePublishLookupVerifyLaw"]
-    },
-    {
-      "name": "selfhost-build-trim-evict-leased",
-      "origin": "wf10 SELFHOST-BUILD",
-      "file": "compiler/build/trim.ergo",
-      "decl": "TrimPass",
-      "from": "\t\tif slices.Contains(leased, it.Name) {\n\t\t\tkeptLeased = keptLeased + 1\n\t\t\tcontinue\n\t\t}\n",
-      "to": "\t\tif keptRecent < 0 && slices.Contains(leased, it.Name) {\n\t\t\tkeptLeased = keptLeased + 1\n\t\t\tcontinue\n\t\t}\n",
-      "rule": "TrimPass must never evict cache entries covered by an active lease.",
-      "killers": ["compiler/build:TrimRespectsLeasesAgeBudgetAndCap"]
     },
     {
       "name": "selfhost-build-plan-skip-wave-order",
