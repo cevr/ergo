@@ -32,8 +32,10 @@ import strings
 // or skips is never one, so a reported test reaches no declaration of the
 // package but its constant lets, and its deletion loses no mutant a ledger
 // row can name except a change of such a let's value. A finding depends on
-// its package's files alone. The fix deletes the test, with the comment
-// lines above it.
+// its package's files alone, so the rule reads a package no further than
+// its PackageCopies (RuleMeta.Stored): its WorthFacts, from the store
+// when the run kept them, else from its trees. The fix deletes the test,
+// with the comment lines above it.
 func CheckWorthlessTests(inp Input, w Workspace, sev uint8, out mut []Finding) {
 	if sev == SeverityOff {
 		return
@@ -42,15 +44,51 @@ func CheckWorthlessTests(inp Input, w Workspace, sev uint8, out mut []Finding) {
 		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
 			continue
 		}
-		let files = inp.Units[wp.Unit].Files
-		let env = worthEnvOf(files)
-		for fIdx, f in files {
-			if f.Parsed.Failed || fIdx >= wp.Files.Len() {
+		let facts = match wp.Copies {
+		case option.Some{c}:
+			c.Worth
+		case option.None:
+			WorthFactsOf(inp.Units[wp.Unit])
+		}
+		for x in facts {
+			if x.file >= wp.Files.Len() {
 				continue
 			}
-			worthlessIn(env, fIdx, wp.Files[fIdx], sev, out)
+			*out = (*out).Append(stampFinding("worthless-test", sev, Finding{
+				..EmptyFinding(),
+				File:    wp.Files[x.file],
+				Offset:  x.at,
+				Length:  x.length,
+				Line:    x.line,
+				Column:  x.column,
+				Message: x.message,
+				HasFix:  true,
+				Fix:     Fix{Rule: "worthless-test", InsertAt: x.fixAt, Replace: x.fixLen, Text: ""},
+			}))
 		}
 	}
+}
+
+// WorthFact is one worthless-test finding of a package before its file's
+// path and its severity: the file's index in the package, the span, the
+// message and the lines the fix deletes. A store keeps a package's in its
+// PackageCopies.
+type WorthFact { file int, at int, length int, line int, column int, message string, fixAt int, fixLen int }
+
+// WorthFactsOf is u's WorthFacts, read from its trees, in file order. A
+// package outside the workspace (Dependency) has none.
+func WorthFactsOf(u UnitInput) []WorthFact {
+	let mut found = []WorthFact{}
+	if u.Dependency {
+		return found
+	}
+	let env = worthEnvOf(u.Files)
+	for fIdx, f in u.Files {
+		if !f.Parsed.Failed {
+			worthlessIn(env, fIdx, &found)
+		}
+	}
+	found
 }
 
 type wtUnknown {}
@@ -302,7 +340,7 @@ func lawOfRow(p syntax.Parsed, fi int, d dense.ID[syntax.Node], enums Map[string
 	option.Some{wtLaw{file: fi, name: NodeText(p, ld.Name), params: params, domains: domains, expr: expr}}
 }
 
-func worthlessIn(env worthEnv, fIdx int, rel string, sev uint8, out mut []Finding) {
+func worthlessIn(env worthEnv, fIdx int, out mut []WorthFact) {
 	let f = env.files[fIdx]
 	let p = f.Parsed
 	let t = p.Tree
@@ -328,24 +366,14 @@ func worthlessIn(env worthEnv, fIdx int, rel string, sev uint8, out mut []Findin
 		}
 		let why = worthlessWhy(env, fIdx, kind == "law", params, b)
 		if why == "" {
-			worthlessAsserts(env, fIdx, rel, params, b, sev, out)
+			worthlessAsserts(env, fIdx, params, b, out)
 			continue
 		}
 		let tname = NodeText(p, name)
 		let at = syntax.NodePos(p, name)
 		let pos = syntax.PositionOf(syntax.LinesOf(f.Src), at)
 		let (s, e) = lineSpan(f.Src, syntax.NodePos(p, d), syntax.NodeEnd(p, d))
-		*out = (*out).Append(stampFinding("worthless-test", sev, Finding{
-			..EmptyFinding(),
-			File:    rel,
-			Offset:  at,
-			Length:  tname.Len(),
-			Line:    pos.Line,
-			Column:  pos.Column,
-			Message: "\(kind) \(tname) proves nothing: \(why)",
-			HasFix:  true,
-			Fix:     Fix{Rule: "worthless-test", InsertAt: s, Replace: e - s, Text: ""},
-		}))
+		*out = (*out).Append(WorthFact{file: fIdx, at: at, length: tname.Len(), line: pos.Line, column: pos.Column, message: "\(kind) \(tname) proves nothing: \(why)", fixAt: s, fixLen: e - s})
 	}
 }
 
@@ -354,7 +382,7 @@ func worthlessIn(env worthEnv, fIdx int, rel string, sev uint8, out mut []Findin
 // nothing, and the fix deletes its lines. A name the body binds by a let
 // it cannot fold, a let mut, a pattern or a tuple is unknown from there
 // on, so a later assert that reads it is never one.
-func worthlessAsserts(env worthEnv, fIdx int, rel string, params dense.Opt[syntax.Node], b dense.ID[syntax.Node], sev uint8, out mut []Finding) {
+func worthlessAsserts(env worthEnv, fIdx int, params dense.Opt[syntax.Node], b dense.ID[syntax.Node], out mut []WorthFact) {
 	let f = env.files[fIdx]
 	let p = f.Parsed
 	let t = p.Tree
@@ -410,17 +438,7 @@ func worthlessAsserts(env worthEnv, fIdx int, rel string, params dense.Opt[synta
 			let class = if u.pkgLet { "restates-declaration" } else if u.built { "restates-type" } else { "constant" }
 			let pos = syntax.PositionOf(syntax.LinesOf(f.Src), at)
 			let (cs, ce) = lineSpan(f.Src, at, end)
-			*out = (*out).Append(stampFinding("worthless-test", sev, Finding{
-				..EmptyFinding(),
-				File:    rel,
-				Offset:  at,
-				Length:  end - at,
-				Line:    pos.Line,
-				Column:  pos.Column,
-				Message: "assert proves nothing: \(class): it folds to true whatever the package does",
-				HasFix:  true,
-				Fix:     Fix{Rule: "worthless-test", InsertAt: cs, Replace: ce - cs, Text: ""},
-			}))
+			*out = (*out).Append(WorthFact{file: fIdx, at: at, length: end - at, line: pos.Line, column: pos.Column, message: "assert proves nothing: \(class): it folds to true whatever the package does", fixAt: cs, fixLen: ce - cs})
 		case _:
 		}
 	}

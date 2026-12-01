@@ -28,8 +28,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/reach.ergo",
       "decl": "storedRules",
-      "from": "let storedRules = []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
-      "to": "let storedRules = []string{\"duplicate-func\", \"one-field-key\"}",
+      "from": "let storedRules = []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\", \"worthless-test\"}",
+      "to": "let storedRules = []string{\"duplicate-func\", \"one-field-key\", \"worthless-test\"}",
       "rule": "The recommended preset reads only copies: each of its rules declares Stored.",
       "killers": ["compiler/lint:law:ReadsOnlyCopiesIsWhatTheRulesDeclare"],
       "gap": "not-run-crunch"
@@ -50,6 +50,8 @@
     {"name": "worthless-test-let-mut-folds", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless_test.ergo", "decl": "worthlessAsserts", "from": "let one = vd.Mut < 0 && syntax.Len(vs.Names) == 1", "to": "let one = syntax.Len(vs.Names) == 1", "rule": "A let mut may change after it binds, so an assert that reads it is never constant.", "killers": ["compiler/lint:WorthlessAssertsAreTheFoldedOnes"], "gap": "not-run-crunch"},
     {"name": "worthless-test-local-unbound", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless_test.ergo", "decl": "worthlessWhy", "from": "\t\t\tlocals[NodeText(p, syntax.Item(t, vs.Names, 0))] = v\n", "to": "\t\t\tlocals[\"_\"] = v\n", "rule": "A test's let shadows a package let of its name: test Shadowed folds its own Limit.", "killers": ["compiler/lint:WorthlessTestFixDeletesOnlyTheWorthless"], "gap": "not-run-crunch"},
     {"name": "worthless-test-golden-unclassed", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless_test.ergo", "decl": "nameWorth", "from": "\t\tif known(v) {\n\t\t\tu.pkgLet = true\n\t\t}\n", "to": "\t\tif known(v) {\n\t\t}\n", "rule": "A fold that reads a package let is a golden of a declaration, and its finding says so.", "killers": ["compiler/lint:WorthlessTestFixDeletesOnlyTheWorthless"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-stored-facts-dropped", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/worthless_test.ergo", "decl": "CheckWorthlessTests", "from": "\t\tcase option.Some{c}:\n\t\t\tc.Worth\n", "to": "\t\tcase option.Some{c}:\n\t\t\t[]WorthFact{}\n", "rule": "A run that keeps a package's PackageCopies in place of its trees finds the worthless tests the trees do.", "killers": ["compiler/lint:law:CopiesStandInForTrees"], "gap": "not-run-crunch"},
+    {"name": "worthless-test-copies-text-drops-message", "origin": "wf10 TEST-WORTH-LINT", "file": "compiler/lint/copiestext.ergo", "decl": "EncodePackageCopies", "from": "\t\tPutField(&b, x.message)\n", "to": "\t\tPutField(&b, \"\")\n", "rule": "The copies text gives back the WorthFacts PackageCopiesOf computed.", "killers": ["compiler/lint:law:CopiesTextRoundTrips"], "gap": "not-run-crunch"},
     {"name": "rsi-one-field-key-fix-keeps-key", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/one_field_key.ergo", "decl": "oneFieldKey", "from": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: k.at.end - k.at.at, Text: \"\"},", "to": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: 0, Text: \"\"},", "rule": "The fix deletes the key and its colon, so the fixed program holds no finding.", "killers": ["compiler/lint:OneFieldKeyFixRechecksClean"], "gap": "not-run-crunch"},
     {
       "name": "lint-selfhost-byte-mask-lookup",
@@ -366,8 +368,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
-      "to": "\tRecommended: []string{\"one-field-key\", \"redundant-type-args\"},\n",
+      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\", \"worthless-test\"},\n",
+      "to": "\tRecommended: []string{\"one-field-key\", \"redundant-type-args\", \"worthless-test\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
