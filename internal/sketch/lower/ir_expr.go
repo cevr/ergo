@@ -311,8 +311,9 @@ func (b *irBuilder) exprOf(x syntax.Expr) *irExpr {
 		case *check.Func:
 			return b.funcName(o, t, x, p, nil) // pkg.F as a value (ir_fnname.go)
 		case *check.TypeName:
-			// pkg.T of a record with no fields, as the bare name T is.
-			if e := b.bareRecord(o, t, x, p); e != nil {
+			// pkg.T of a record with no fields, as the bare name T is;
+			// an alias stands for its record (S109-ALIAS).
+			if e := b.bareRecord(unalias(o), t, x, p); e != nil {
 				return e
 			}
 			irNo("selector on a non-record")

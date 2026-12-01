@@ -57,8 +57,7 @@ func TestTestTakesSeveralTargets(t *testing.T) {
 // TestCheckTakesSeveralTargets runs `ergo check B A C/...` in process: B
 // does not check, A and the packages below C do. Each target prints its
 // own check envelopes in the order given (a pattern one per package), B's
-// failure does not stop the rest, and the run exits 1. Mutant
-// check-many-stops-at-a-failure (internal/sketch/lower/testdata/mutants.json).
+// failure does not stop the rest, and the run exits 1.
 func TestCheckTakesSeveralTargets(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{

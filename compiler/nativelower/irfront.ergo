@@ -85,7 +85,8 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
-	let (instanced, instanceSigs) = instanceMethods(head, whole)
+	let (methods, instanceSigs) = instanceMethods(head, whole)
+	let instanced = TabsFolded(methods, head.Tabs, head.Vars)
 	let file = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
 		if reach { Reached(instanced, e.Value.Func) } else { instanced }
@@ -157,7 +158,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 // function, its name then its ops' names. The counted guards read it.
 func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
-	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows))))))
+	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))))))
 	let mut out = []string{}
 	for f0 in p.Funcs {
 		let f = deadStores(p, promoteFunc(p, f0))
@@ -559,7 +560,7 @@ func externRefusal(file ir.File, rows []nativert.Row) string {
 // lowerEach is, for each function of the unit sub, the refusal of the
 // lowering of its ops ("" when they lower), when the package lowers.
 func lowerEach(sub native.Unit, rows []nativert.Row) []string fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows))))))
+	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows)))))))
 	try Escaped(p)
 	let mut out = slices.Repeat[string]([]string{""}, sub.IR.Funcs.Len())
 	let lends = nativeplan.LendsOf(p)

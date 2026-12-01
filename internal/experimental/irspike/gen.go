@@ -39,11 +39,11 @@ func GenerateN(seed uint64, n int) string {
 // The planted constructs and the census reason of each: constructs the IR
 // builder does not lower yet.
 const (
-	reasonFuncLit = "function literal with an unnamed parameter" // ir_closure.go gates it
-	reasonRange   = "operator .."
+	reasonRange = "operator .."
+	reasonText  = "interpolated named duration"
 )
 
-var plants = []struct{ reason string }{{reasonFuncLit}, {reasonRange}}
+var plants = []struct{ reason string }{{reasonText}, {reasonRange}}
 
 type gtype string
 
@@ -121,6 +121,7 @@ func (g *gen) program() string {
 	// the IR's "global".
 	fmt.Fprintf(&g.b, "let Steps = []int{%d, %d}\n\n", g.n(9), g.n(9)-4)
 	g.b.WriteString("type Rec { A int, B bool, S string, L []int }\n\n")
+	g.b.WriteString("type Wait duration // planted: a named duration's text\n\n")
 	g.b.WriteString("type Op {\n\tApply(a int, b int) int,\n}\n\n")
 	g.b.WriteString("type Prov {} implements Op\n\n")
 	k := 1 + g.n(4)
@@ -188,10 +189,8 @@ func (g *gen) function(i int) {
 					continue
 				}
 				switch p.reason {
-				case reasonFuncLit:
-					fmt.Fprintf(&g.b, "\tlet fl = func(_ int) int { %d }\n\tlet flv = fl(%s)\n", g.n(5), g.expr(tInt, 1))
-					g.scope = append(g.scope, gvar{name: "flv", t: tInt})
-					f.impure = true
+				case reasonText:
+					fmt.Fprintf(&g.b, "\tlet ks = \"\\(Wait(%dms))\"\n\tif len(ks) == 7 {\n\t\treturn %s\n\t}\n", g.n(9), g.expr(f.result, 1))
 				case reasonRange:
 					// The operator outside a loop's header: the header's
 					// a..b is a counting loop (IRG4b r2).
