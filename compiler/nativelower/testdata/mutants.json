@@ -30,8 +30,8 @@
       "origin": "nativelower",
       "file": "compiler/nativelower/calls.ergo",
       "decl": "emitCall",
-      "from": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})",
-      "to": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[0]})",
+      "from": "moves = moves.Append(regalloc.Move{Dst: r, Src: retRegs[rw]})",
+      "to": "moves = moves.Append(regalloc.Move{Dst: r, Src: retRegs[0]})",
       "rule": "A two-word result comes back in RAX then RDX, as SysV returns a 16-byte value.",
       "killers": [
         "compiler/nativelower:InternalConventionAgreesWithEval"
@@ -609,8 +609,8 @@
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",
       "decl": "storeWord",
-      "from": "\tif ssaopt.IsSplit(fr.alloc, slot) {\n",
-      "to": "\tif false && ssaopt.IsSplit(fr.alloc, slot) {\n",
+      "from": "\tif regalloc.IsSplit(fr.alloc, slot) {\n",
+      "to": "\tif false && regalloc.IsSplit(fr.alloc, slot) {\n",
       "rule": "Every write of a split slot goes to its frame words too, which a clobbering op reads and the reload after it loads back (NB-6C step 2).",
       "killers": [
         "compiler/nativelower:ValuesLiveAcrossCallsAgreeWithEval"

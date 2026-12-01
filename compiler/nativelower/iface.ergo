@@ -1,7 +1,7 @@
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
-import compiler/ssaopt
+import compiler/regalloc
 
 // The lowering of interfaces: boxing a value, testing a box's type and
 // reading its payload.
@@ -41,7 +41,7 @@ func emitMakeIface(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x na
 	// registers or all in memory, so rax is free when word 0 is in memory.
 	storeWord(a, c.fr, x.Dst, 1, rax)
 	let r0 = regAt(c.fr, x.Dst, 0)
-	let t = if r0 != ssaopt.Mem { r0 } else { rax }
+	let t = if r0 != regalloc.Mem { r0 } else { rax }
 	objfmt.MovImm64(a, t, uint64(TypeWord(c.p, st)))
 	storeWord(a, c.fr, x.Dst, 0, t)
 }

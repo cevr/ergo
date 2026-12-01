@@ -1,7 +1,7 @@
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
-import compiler/ssaopt
+import compiler/regalloc
 import option
 
 // Floats live in their slots as their bits (nativeobj.KFloat32's in the
@@ -32,7 +32,7 @@ func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8
 		return
 	}
 	let r = regAt(c.fr, s, 0)
-	if r == ssaopt.Mem {
+	if r == regalloc.Mem {
 		a.FloatLoadMem(x, objfmt.X64Rbp, -c.fr.off[s], d)
 	} else {
 		a.FloatFromBits(x, r, d)
@@ -47,7 +47,7 @@ func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s i
 		return
 	case option.None:
 	}
-	if plainFloat(c.fr, s) && regAt(c.fr, s, 0) == ssaopt.Mem {
+	if plainFloat(c.fr, s) && regAt(c.fr, s, 0) == regalloc.Mem {
 		a.FloatArithMem(op, uint8(0), objfmt.X64Rbp, -c.fr.off[s], d)
 		return
 	}
@@ -59,17 +59,17 @@ func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s i
 // writes a word: a single's bits zero-extended.
 func floatOut(a mut objfmt.Amd64Asm, c fnCtx, s int, x uint8, d bool) {
 	let r = regAt(c.fr, s, 0)
-	if r == ssaopt.Mem && d {
+	if r == regalloc.Mem && d {
 		a.FloatStoreMem(x, objfmt.X64Rbp, -c.fr.off[s])
 		return
 	}
-	if r == ssaopt.Mem {
+	if r == regalloc.Mem {
 		a.FloatToBits(rax, x, false)
 		storeWord(a, c.fr, s, 0, rax)
 		return
 	}
 	a.FloatToBits(r, x, d)
-	if ssaopt.IsSplit(c.fr.alloc, s) {
+	if regalloc.IsSplit(c.fr.alloc, s) {
 		objfmt.StoreMem(a, r, objfmt.X64Rbp, -c.fr.off[s])
 	}
 }
