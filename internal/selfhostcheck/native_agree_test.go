@@ -42,21 +42,15 @@ type nativeObs struct {
 	Text string
 }
 
-// key is the observation the three routes are compared on. The native int
-// entry reports its value as the exit status, so an int value is compared
-// modulo 256; the Go route and eval are also compared on the whole value.
-func (o nativeObs) key(result string) string {
+// key is the observation the three routes are compared on: a value whole
+// (an int entry's value as the native route shows it a byte at a time,
+// nativeShownValue), a defect by its kind (its first line is compared
+// apart, between the native route and the Go route).
+func (o nativeObs) key() string {
 	if o.Kind == "defect" {
 		return "defect"
 	}
-	if o.Kind != "value" || result != "int" {
-		return o.Kind + " " + o.Text
-	}
-	v, err := strconv.ParseInt(o.Text, 10, 64)
-	if err != nil {
-		return "value " + o.Text
-	}
-	return "exit " + strconv.FormatInt(((v%256)+256)%256, 10)
+	return o.Kind + " " + o.Text
 }
 
 func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text) }
@@ -65,21 +59,28 @@ func (o nativeObs) String() string { return o.Kind + " " + strconv.Quote(o.Text)
 // (docs/specs/native-backend/architecture.md, the Go route as the
 // compliance oracle; units.md, NB-4): each program of the seeded corpus
 // compiler/nativelower/agree writes (arith, control, record, union, wide,
-// slice; imports, programs of several packages; main and fail, programs
-// of a func main; context, escape, extern and exit, func main programs read
+// slice; imports, programs of several packages; the frontier kinds of
+// agree.Frontiers; main and fail, programs of a func main; context,
+// escape, extern, exit and the rest of headKinds, func main programs read
 // from the Go IR builder's IR file), and examples/native-hello's pure
 // package and its real command (nativeHelloCmd), is built by
 // the Go route (one dispatching binary, ergo build) and by the native
 // route (compiler/nativelower's ELF64 objects, linked with
 // compiler/nativert), and both run it: the entry Main(1), or the func
 // main. Their observations, and compiler/eval's where it runs the
-// program, must be equal: an int entry's value (the native exit status,
-// compared modulo 256), a string entry's stdout, a defect (status 2 and a
-// "panic: " report whose first line the native route and the Go route
-// share), or a func main's exit status and first line of stderr. When
-// two agree against one, the message names the faulty one. A failing
-// program prints its Ergo source, the three observations and the replay
-// command.
+// program, must be equal: an int entry's whole value (the native route
+// shows it a byte at a time, nativeShownValue), a string entry's stdout,
+// a defect (status 2 and a "panic: " report whose first line the native
+// route and the Go route share), or a func main's exit status and first
+// line of stderr. When two agree against one, the message names the
+// faulty one. A failing program prints its Ergo source, the three
+// observations and the replay command. A native refusal is its own
+// outcome, never agreement: each kind's line of the ratchet
+// (nativeKindsPath) says whether its programs lower and agree, may be
+// refused, or may disagree for a named reason; a program worse than its
+// kind's line fails, and a kind better than its line fails until the tool
+// rewrites the line, so the lines only get better. The Go route and eval
+// agree on a refused program too.
 //
 // It builds Go because the Go-built program is the oracle: the claim is
 // that two executables behave alike, which no in-process check runs.
@@ -135,19 +136,119 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("host", func(t *testing.T) { hostCorpus(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("self-built-build", func(t *testing.T) { selfBuiltBuild(t, ctx, cli, tmp, corpus, entries) })
 
+	routes := readNativeRoutes(t, ctx, cli, tmp)
+	names := []string{"native"}
+	for _, r := range routes {
+		names = append(names, r.name)
+	}
+	ratchet := readNativeRatchet(t, entries, names)
+	defer ratchet.judge(t)
+	for _, r := range routes {
+		t.Run("route-"+r.name, func(t *testing.T) { judgeRoute(t, ctx, r, tmp, corpus, goBin, entries, ratchet) })
+	}
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
 			src := readText(t, filepath.Join(corpus, e.Name+".ergo"))
 			native := nativeObserve(t, ctx, corpus, e)
 			goObs := goObserve(t, ctx, goBin, e)
 			evalObs := evalObserve(t, filepath.Join(corpus, e.Name+".eval"))
-			if msg := nativeLeak(t, ctx, corpus, e); msg != "" {
-				t.Fatalf("%s\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/%s$' (kind %s, seed %s)", msg, src, e.Name, e.Kind, e.Seed)
+			replay := fmt.Sprintf("replay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/%s$' (kind %s, seed %s)", e.Name, e.Kind, e.Seed)
+			if msg := oracleVerdict(goObs, evalObs); msg != "" {
+				t.Fatalf("%s\nsource:\n%s\ngo route: %v\neval: %v\n%s", msg, src, goObs, evalObs, replay)
 			}
-			if msg := nativeVerdict(e, native, goObs, evalObs); msg != "" {
-				t.Fatalf("%s\nsource:\n%s\nnative: %v\ngo route: %v\neval: %v\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/%s$' (kind %s, seed %s)",
-					msg, src, native, goObs, evalObs, e.Name, e.Kind, e.Seed)
+			leak := ""
+			if !refusedObs(native) {
+				leak = nativeLeak(t, ctx, corpus, e, native)
 			}
+			judgeOutcome(t, ratchet, "native "+e.Kind, native, goObs, evalObs, leak, src, replay)
+		})
+	}
+}
+
+// refusedObs is whether a route's observation is its refusal.
+func refusedObs(o nativeObs) bool {
+	return o.Kind == "error" && strings.HasPrefix(o.Text, "NotLowered ")
+}
+
+// judgeOutcome records a route's outcome on one program under key (ROUTE
+// KIND) and fails the program when the key's line does not admit it: a
+// refusal, an agreement, or a disagreement (with the Go route and eval,
+// or the leak check's message leak).
+func judgeOutcome(t *testing.T, ratchet *nativeRatchet, key string, obs, goObs, evalObs nativeObs, leak, src, replay string) {
+	t.Helper()
+	if refusedObs(obs) {
+		ratchet.record(key, nativeRefused)
+		if why := ratchet.allows(key, nativeRefused); why != "" {
+			t.Fatalf("%s\nthe route refused: %s\nsource:\n%s\n%s", why, obs.Text, src, replay)
+		}
+		return
+	}
+	msg := nativeVerdict(obs, goObs, evalObs)
+	if msg == "" {
+		msg = leak
+	}
+	if msg == "" {
+		ratchet.record(key, nativeLowers)
+		return
+	}
+	ratchet.record(key, nativeDisagrees)
+	report := fmt.Sprintf("%s\nsource:\n%s\n%s: %v\ngo route: %v\neval: %v\n%s", msg, src, key, obs, goObs, evalObs, replay)
+	if why := ratchet.allows(key, nativeDisagrees); why != "" {
+		t.Fatalf("%s\n%s", why, report)
+	}
+	t.Logf("disagrees (%s, listed): %s", key, report)
+}
+
+// nativeRoute is a consumer of nativeRoutesPath: its name and its built
+// command.
+type nativeRoute struct {
+	name, bin string
+}
+
+// nativeRoutesPath is the registry of the routes judged beside native
+// (its header says what a route's command does).
+var nativeRoutesPath = filepath.Join("testdata", "native_routes.txt")
+
+// readNativeRoutes builds each route of the registry.
+func readNativeRoutes(t *testing.T, ctx context.Context, cli, tmp string) []nativeRoute {
+	t.Helper()
+	var routes []nativeRoute
+	for _, l := range strings.Split(readText(t, nativeRoutesPath), "\n") {
+		f := strings.Fields(l)
+		if len(f) == 0 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		if len(f) != 2 || f[0] == "native" {
+			t.Fatalf("%s: line %q: want NAME PACKAGE, NAME not native", nativeRoutesPath, l)
+		}
+		bin := filepath.Join(tmp, "route-"+f[0])
+		if out, err := runCompiler(t, ctx, cli, "build", "-o", bin, "./"+strings.TrimPrefix(f[1], "./")); err != nil {
+			t.Fatalf("ergo build %s (route %s): %v\n%s", f[1], f[0], err, out)
+		}
+		routes = append(routes, nativeRoute{name: f[0], bin: bin})
+	}
+	return routes
+}
+
+// judgeRoute runs route r on every corpus program, from its module
+// (writeSelfModule), and judges each outcome as the native route's is
+// judged, under the key "r.name KIND".
+func judgeRoute(t *testing.T, ctx context.Context, r nativeRoute, tmp, corpus, goBin string, entries []nativeEntry, ratchet *nativeRatchet) {
+	for _, e := range entries {
+		t.Run(e.Name, func(t *testing.T) {
+			mod := filepath.Join(tmp, "routes", r.name, e.Name)
+			writeSelfModule(t, mod, corpus, e)
+			obs := exeObserve(t, ctx, e, r.bin, []string{mod})
+			if obs.Kind != "value" {
+				// The route's own refusal: status 1 and "refused: ".
+				if _, stderr, status, err := boundedRun(t, ctx, r.bin, mod); err == nil && status == 1 && strings.HasPrefix(stderr, "refused: ") {
+					first, _, _ := strings.Cut(stderr, "\n")
+					obs = nativeObs{Kind: "error", Text: "NotLowered " + strings.TrimPrefix(first, "refused: ")}
+				}
+			}
+			src := readText(t, filepath.Join(corpus, e.Name+".ergo"))
+			replay := fmt.Sprintf("replay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/route-%s/%s$' (kind %s, seed %s)", r.name, e.Name, e.Kind, e.Seed)
+			judgeOutcome(t, ratchet, r.name+" "+e.Kind, obs, goObserve(t, ctx, goBin, e), evalObserve(t, filepath.Join(corpus, e.Name+".eval")), "", src, replay)
 		})
 	}
 }
@@ -756,7 +857,7 @@ func nativeHelloCmd(t *testing.T, ctx context.Context, cli, tool, tmp string, rt
 	if _, err := os.Stat(filepath.Join(dir, "hello.leak")); err != nil {
 		t.Fatalf("no leak check was linked: %v", err)
 	}
-	if msg := nativeLeak(t, ctx, dir, nativeEntry{Name: "hello", Kind: "extern", Result: "main"}); msg != "" {
+	if msg := nativeLeak(t, ctx, dir, nativeEntry{Name: "hello", Kind: "extern", Result: "main"}, nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", nst, strings.SplitN(nerr, "\n", 2)[0])}); msg != "" {
 		t.Fatal(msg)
 	}
 }
@@ -766,20 +867,31 @@ func nativeHelloCmd(t *testing.T, ctx context.Context, cli, tool, tmp string, rt
 // it runs main, drops its failure and exits 0 when no heap block is
 // live, else 3; 4 when its standard output, held as runtime/v1 holds it,
 // reached the host in more writes than the buffer makes) leaves a block
-// live or writes more often. A program that defects stops before the
-// count and is not judged by it.
-func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry) string {
+// live or writes more often. A defect ends the leak check where it
+// stands, before the count, as it ends the program and as Go's unrecovered
+// panic does: no frame's values are dropped on either route, so the
+// blocks live then are no leak (docs/specs/native-backend/architecture.md,
+// the compliance oracle's Not observed). The leak check's
+// defect must be the program's own: the native run (native) ended by the
+// same defect, its first line equal.
+func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry, native nativeObs) string {
 	t.Helper()
 	exe := filepath.Join(corpus, e.Name+".leak")
 	if _, err := os.Stat(exe); err != nil {
 		return ""
 	}
 	stdout, stderr, status, err := boundedRun(t, ctx, exe)
+	first, _, _ := strings.Cut(stderr, "\n")
 	switch {
 	case err != nil:
 		return "the leak check did not run: " + err.Error()
-	case status == 0 || status == 2 && strings.HasPrefix(stderr, "panic: "):
+	case status == 0:
 		return ""
+	case status == 2 && strings.HasPrefix(first, "panic: "):
+		if native.Kind == "defect" && native.Text == first || native.Kind == "exit" && (native.Text == "2 "+first || strings.HasPrefix(native.Text, "2 "+first+", stdout ")) {
+			return ""
+		}
+		return fmt.Sprintf("the leak check ended by the defect %q, which the program's own run (%v) does not", first, native)
 	case status == 3:
 		return "a heap block the runtime allocated is live after main returns (the leak check)"
 	case status == 4:
@@ -791,14 +903,13 @@ func nativeLeak(t *testing.T, ctx context.Context, corpus string, e nativeEntry)
 // nativeVerdict is "" when the routes agree, else what disagrees and, when
 // two agree against one, which one is faulty. Eval is an oracle only where
 // it can run the program; where it cannot, the Go route is the oracle alone.
-func nativeVerdict(e nativeEntry, native, goObs, evalObs nativeObs) string {
-	if e.Kind == "escape" && native.Kind == "error" && strings.HasPrefix(native.Text, "NotLowered ") {
-		return ""
-	}
+// A native refusal is no observation: the caller judges it by the kind's
+// line of the ratchet (nativeRefused), never here.
+func nativeVerdict(native, goObs, evalObs nativeObs) string {
 	if goObs.Kind == "error" {
 		return "the Go route did not run the program"
 	}
-	nk, gk := native.key(e.Result), goObs.key(e.Result)
+	nk, gk := native.key(), goObs.key()
 	if native.Kind == "defect" && goObs.Kind == "defect" && native.Text != goObs.Text {
 		return "the native route reports the defect otherwise than the Go route"
 	}
@@ -808,7 +919,7 @@ func nativeVerdict(e nativeEntry, native, goObs, evalObs nativeObs) string {
 		}
 		return ""
 	}
-	ek := evalObs.key(e.Result)
+	ek := evalObs.key()
 	if goObs.Kind == "value" && evalObs.Kind == "value" && goObs.Text != evalObs.Text {
 		return "the Go route and eval give different values: one of them is faulty"
 	}
@@ -907,7 +1018,12 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "floatexpr", "share", "tuple"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "floatexpr", "share", "tuple", "bytes", "ifacepkg"}
+
+// frontierKinds are the corpus kinds of agree.Frontiers: pure programs of
+// what the native route is growing into, most refused today (the ratchet
+// holds each kind's state).
+var frontierKinds = []string{"map", "closure", "append", "reslice", "global", "alias", "rcslice"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's
@@ -944,12 +1060,24 @@ func buildIRFiles(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		writeIRModule(t, dir, corpus, e)
 		args = append(args, e.Name+"="+singleIR(t, ctx, cli, dir, dir))
 	}
 	return args
+}
+
+// writeIRModule writes e's program into dir for singleIR: its one file as
+// main.ergo, or, for a program of several packages (NAME.pkgs, paths
+// under "prog"), the module prog writeSelfModule writes.
+func writeIRModule(t *testing.T, dir, corpus string, e nativeEntry) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(corpus, e.Name+".pkgs")); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(readText(t, filepath.Join(corpus, e.Name+".ergo"))), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	writeSelfModule(t, dir, corpus, e)
 }
 
 // singleIR is the IR file of the program in dir, as the Go IR builder
@@ -1076,7 +1204,7 @@ func observeRun(e nativeEntry, stdout, stderr string, status int) (nativeObs, bo
 	switch {
 	case e.Result == "main" && stdout == "":
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s", status, first)}, true
-	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share" || e.Kind == "tuple"):
+	case e.Result == "main" && (e.Kind == "extern" || e.Kind == "env" || e.Kind == "scope" || e.Kind == "share" || e.Kind == "tuple" || e.Kind == "bytes"):
 		return nativeObs{Kind: "exit", Text: fmt.Sprintf("%d %s, stdout %q", status, first, stdout)}, true
 	case e.Result != "main" && status == 2 && strings.HasPrefix(stderr, "panic: "):
 		return nativeObs{Kind: "defect", Text: first}, true
@@ -1112,10 +1240,15 @@ func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEnt
 	if b, err := os.ReadFile(filepath.Join(corpus, e.Name+".refused")); err == nil {
 		return nativeObs{Kind: "error", Text: "NotLowered " + string(b)}
 	}
-	exe := filepath.Join(corpus, e.Name)
-	stdout, stderr, status, err := boundedRun(t, ctx, exe)
-	switch {
-	case err != nil:
+	return exeObserve(t, ctx, e, filepath.Join(corpus, e.Name), nil)
+}
+
+// exeObserve is the observation of one run of e's executable exe, given
+// the arguments pre before any of its own.
+func exeObserve(t *testing.T, ctx context.Context, e nativeEntry, exe string, pre []string) nativeObs {
+	t.Helper()
+	stdout, stderr, status, err := boundedRun(t, ctx, exe, pre...)
+	if err != nil {
 		return nativeObs{Kind: "error", Text: err.Error()}
 	}
 	if o, ok := observeRun(e, stdout, stderr, status); ok {
@@ -1125,9 +1258,27 @@ func nativeObserve(t *testing.T, ctx context.Context, corpus string, e nativeEnt
 	case e.Result == "string" && status == 0:
 		return nativeObs{Kind: "value", Text: stdout}
 	case e.Result == "int" && stdout == "" && stderr == "":
-		return nativeObs{Kind: "value", Text: strconv.Itoa(status)}
+		return nativeShownValue(t, ctx, exe, pre, status)
 	}
 	return nativeObs{Kind: "error", Text: fmt.Sprintf("status %d, stdout %q, stderr %q", status, stdout, stderr)}
+}
+
+// nativeShownValue is the whole value of the int entry exe (given pre
+// first), whose run with no argument of its own exited with low, its low byte: the corpus tool gives
+// such a Main agree.Shown's form, so a run with 8b more arguments exits
+// with the value's byte b. The eight bytes are the value, as the Go route
+// prints it and eval gives it.
+func nativeShownValue(t *testing.T, ctx context.Context, exe string, pre []string, low int) nativeObs {
+	t.Helper()
+	v := uint64(low)
+	for b := 1; b < 8; b++ {
+		stdout, stderr, status, err := boundedRun(t, ctx, exe, append(slices.Clone(pre), make([]string, 8*b)...)...)
+		if err != nil || stdout != "" || stderr != "" || status > 255 {
+			return nativeObs{Kind: "error", Text: fmt.Sprintf("byte %d: status %d, stdout %q, stderr %q, %v", b, status, stdout, stderr, err)}
+		}
+		v |= uint64(status) << (8 * b)
+	}
+	return nativeObs{Kind: "value", Text: strconv.FormatInt(int64(v), 10)}
 }
 
 func goObserve(t *testing.T, ctx context.Context, bin string, e nativeEntry) nativeObs {
@@ -1152,7 +1303,25 @@ func goObserve(t *testing.T, ctx context.Context, bin string, e nativeEntry) nat
 func evalObserve(t *testing.T, path string) nativeObs {
 	t.Helper()
 	kind, text, _ := strings.Cut(readText(t, path), "\n")
+	if kind == "defect" && strings.HasPrefix(text, "eval defect: unsupported ") {
+		// compiler/eval's own refusal of a form it does not run, reported
+		// as a defect: eval cannot run the program.
+		return nativeObs{Kind: "error", Text: text}
+	}
 	return nativeObs{Kind: kind, Text: text}
+}
+
+// oracleVerdict is "" when the Go route ran the program and eval, where it
+// runs it, agrees with it: the program a native refusal leaves unjudged
+// is still a program both oracles run alike.
+func oracleVerdict(goObs, evalObs nativeObs) string {
+	if goObs.Kind == "error" {
+		return "the Go route did not run the program"
+	}
+	if evalObs.Kind != "error" && (goObs.key() != evalObs.key() || goObs.Kind == "value" && goObs.Text != evalObs.Text) {
+		return "the Go route and eval disagree: one of them is faulty"
+	}
+	return ""
 }
 
 // hostSources are the C files the host primitives' driver is built from

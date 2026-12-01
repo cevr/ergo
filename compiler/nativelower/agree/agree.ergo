@@ -656,6 +656,173 @@ func ScopeSource(k int) string {
 	b.String()
 }
 
+// Shown is src, a program whose last declaration is func Main(argc int)
+// int, with that Main made to show its whole value through an exit
+// status, a byte at a time: Main(argc) is the program's value at argc 1
+// (argc 1, 9, 17 ... 57 compute it alike), shifted right by argc/8*8
+// bits and, past argc 8, cut to its low byte. A route that prints Main(1)
+// prints the value whole; a native executable, whose entry exits with
+// Main's int, is run with 0, 8 ... 56 more arguments and its eight
+// statuses are the value's bytes. Any other src is returned as it is.
+func Shown(src string) string {
+	let head = "func Main(argc int) int {\n"
+	let at = strings.LastIndex(src, head)
+	if at < 0 || !strings.HasSuffix(src, "\n}\n") {
+		return src
+	}
+	let body = src[at+head.Len() : src.Len()-3]
+	let tail = strings.LastIndex(body, "\n\t")
+	if tail < 0 {
+		return src
+	}
+	src[0:at] + "func Main(ergoArgc int) int {\n\tlet ergoShift = ergoArgc / 8 * 8\n\tlet ergoMask = (ergoShift + 63) / 64 * 256 - 1\n\tlet argc = ergoArgc - ergoShift\n" + body[0:tail+2] + "((" + body[tail+2:body.Len()] + ") >> ergoShift) & ergoMask\n}\n"
+}
+
+// Frontiers are the corpus kinds that reach what the native route is
+// growing into (NB-7a): Maps (insert, overwrite, delete, growth, a read
+// and the entries folded in no order), function values and their captures, an
+// Append that grows past its capacity, a slice of a slice, package lets
+// initialised across two packages, and two names of one slice or record
+// of which one is then written. Each program is a pure package (or two)
+// whose entry is Main(argc int) int, so compiler/eval is the third
+// oracle. The native route refuses most of them today; a program it
+// lowers must agree.
+func Frontiers() []string { []string{"map", "closure", "append", "reslice", "global", "alias", "rcslice"} }
+
+// FrontierProgram is the seeded program of a kind of Frontiers for seed
+// k: its packages, the root "prog" last.
+func FrontierProgram(kind string, k int) []Package {
+	if kind == "global" {
+		return globalProgram(k)
+	}
+	let src = if kind == "map" { mapSource(k) } else if kind == "closure" { closureSource(k) } else if kind == "append" { appendSource(k) } else if kind == "reslice" { resliceSource(k) } else if kind == "rcslice" { rcsliceSource(k) } else { aliasSource(k) }
+	[]Package{Package{Path: "prog", Text: src}}
+}
+
+// mapSource inserts seeded keys (enough on most seeds to grow the table
+// several times), overwrites one, deletes one present and one absent,
+// reads a present and an absent key, and folds the entries by a sum of
+// a mix of each, so each entry counts and the order does not (a for
+// visits a Map in an unspecified order: types.md, Loops and len 1); on
+// odd seeds the values are records, and a second Map is a copy
+// of the first that is then written (the first is unchanged).
+func mapSource(k int) string {
+	let n = 3 + (k*13)%200
+	let mul = pick([]string{"7", "13", "31", "1", "97"}, k)
+	let mo = 5 + k%89
+	let mut b = strings.NewBuilder()
+	b.WriteString("type P { A int, B int }\n\n")
+	let rec = k%2 == 1
+	let vt = if rec { "P" } else { "int" }
+	let val = if rec { "P{A: i * argc, B: i - \(k % 7)}" } else { "i * argc + \(k % 11)" }
+	let over = if rec { "P{A: -argc, B: \(k % 13)}" } else { "-\(k % 13) * argc" }
+	let fold = if rec { "v.A * 3 + v.B" } else { "v" }
+	b.WriteString("func Main(argc int) int {\n\tlet mut m = Map[int, \(vt)]{}\n\tfor i in 0..\(n) {\n\t\tm[(i * \(mul) + argc) % \(mo)] = \(val)\n\t}\n")
+	b.WriteString("\tm[\(k % mo)] = \(over)\n\tm = m.Delete(\((k / 3) % mo))\n\tm = m.Delete(\(mo + 5))\n")
+	b.WriteString("\tlet mut c = m\n\tc[\(mo + 1)] = \(over)\n\tc = c.Delete(\((k / 5) % mo))\n")
+	b.WriteString("\tlet mut acc = len(m) * 1000 + len(c)\n\tfor key, v in m {\n\t\tlet e = (key * 7 + \(fold)) * 2654435761 + key\n\t\tacc = acc + (e ^ (e >> 17)) * 31\n\t}\n\tfor key, v in c {\n\t\tlet e = (key * 5 + \(fold)) * 40503 + key\n\t\tacc = acc + (e ^ (e >> 13)) * 17\n\t}\n")
+	b.WriteString("\tmatch m.Get(\((k / 7) % mo)) {\n\tcase Some[\(vt)] as s:\n\t\tlet v = s.Value\n\t\tacc = acc + \(fold)\n\tcase None:\n\t\tacc = acc - 1\n\t}\n")
+	b.WriteString("\tmatch m.Get(-1) {\n\tcase Some[\(vt)]:\n\t\tacc = acc + 5\n\tcase None:\n\t\tacc = acc - 3\n\t}\n")
+	b.WriteString("\tacc\n}\n")
+	b.String()
+}
+
+// closureSource makes function values: a literal returned from a call,
+// capturing its parameter by value; literals made in a loop, each
+// capturing that iteration's variable, kept in a slice and called after;
+// a local frame that writes a captured let mut in place (the language's
+// mutable capture: the writes are seen by the enclosing frame); a let mut
+// captured by an escaping literal after its last write (a value capture);
+// and a function passed as an argument.
+func closureSource(k int) string {
+	let c = 2 + k%9
+	let n = 2 + k%5
+	let ops = []string{"+", "-", "*", "^"}
+	let o = pick(ops, k)
+	let mut b = strings.NewBuilder()
+	b.WriteString("func adder(a int) func(int) int {\n\tfunc(x int) int { x \(o) a }\n}\n\n")
+	b.WriteString("func apply(f func(int) int, x int) int {\n\tf(f(x))\n}\n\n")
+	b.WriteString("func Main(argc int) int {\n\tlet add = adder(argc * \(c))\n\tlet mut n = argc\n\tlet bump = func(d int) {\n\t\tn = n * 3 + d\n\t}\n")
+	b.WriteString("\tlet mut fs = []func(int) int{}\n\tfor i in 0..\(n) {\n\t\tbump(i)\n\t\tfs = fs.Append(func(x int) int { x * \(c) + i })\n\t}\n")
+	b.WriteString("\tlet mut w = n + \(k % 17)\n\tw = w * 2\n\tlet keep = func(x int) int { x - w }\n\tfs = fs.Append(keep)\n\tbump(add(\(k % 13)))\n")
+	b.WriteString("\tlet mut acc = n\n\tfor f in fs {\n\t\tacc = acc * 31 + f(acc % 1000)\n\t}\n\tacc * 7 + apply(add, n % 100) + apply(keep, \(k % 5))\n}\n")
+	b.String()
+}
+
+// appendSource grows slices by Append from empty, past their capacity
+// many times (ints, records and slices of ints), then appends to one
+// slice twice from the same source: neither result sees the other's
+// element, and the source keeps its length.
+func appendSource(k int) string {
+	let n = 1 + (k*7)%300
+	let m = 1 + k%40
+	let mut b = strings.NewBuilder()
+	b.WriteString("type P { A int, B int }\n\n")
+	b.WriteString("func Main(argc int) int {\n\tlet mut xs = []int{}\n\tlet mut ps = []P{}\n\tlet mut rows = [][]int{}\n")
+	b.WriteString("\tfor i in 0..\(n) {\n\t\txs = xs.Append(i * argc + \(k % 9))\n\t\tif i % \(m) == 0 {\n\t\t\tps = ps.Append(P{A: i, B: len(xs)})\n\t\t\trows = rows.Append(xs)\n\t\t}\n\t}\n")
+	b.WriteString("\tlet ys = xs.Append(-1)\n\tlet zs = xs.Append(-2)\n")
+	b.WriteString("\tlet mut acc = len(xs) * 1000000 + len(ys) * 1000 + len(zs)\n\tfor x in xs {\n\t\tacc = acc * 31 + x\n\t}\n")
+	b.WriteString("\tfor p in ps {\n\t\tacc = acc * 7 + p.A * 3 + p.B\n\t}\n\tfor r in rows {\n\t\tacc = acc * 5 + len(r) + r[len(r) - 1]\n\t}\n")
+	b.WriteString("\tacc * 3 + ys[len(ys) - 1] * 11 + zs[len(zs) - 1]\n}\n")
+	b.String()
+}
+
+// resliceSource cuts a slice into windows (with bounds that are run-time
+// values), writes through a let mut copy of a window and appends to it
+// (neither shows in the source), cuts a let mut slice in place from both
+// ends (a stack's pop), and cuts a string; on one seed in seven a bound
+// passes the length: the bounds defect, which every route reports alike.
+func resliceSource(k int) string {
+	let n = 4 + k%9
+	let lo = k % 3
+	let hi = lo + 1 + k%(n-lo-1)
+	let bad = if k%7 == 0 { n + 2 } else { n }
+	let mut b = strings.NewBuilder()
+	b.WriteString("func Main(argc int) int {\n\tlet mut xs = []int{}\n\tfor i in 0..\(n) {\n\t\txs = xs.Append(i * i * argc - \(k % 10))\n\t}\n")
+	b.WriteString("\tlet lo = argc * \(lo)\n\tlet hi = argc * \(hi)\n\tlet a = xs[lo:hi]\n\tlet mut w = xs[lo + 1 : \(bad) * argc]\n\tw[0] = -77\n\tw = w.Append(-88)\n")
+	b.WriteString("\tlet mut st = xs\n\tst = st[1:len(st)]\n\tst = st[0 : len(st) - 1]\n\tst = st.Append(-99)\n")
+	b.WriteString("\tlet s = \"reslice-text\"[lo : hi % 9 + 3]\n")
+	b.WriteString("\tlet mut acc = len(a) * 10000 + len(w) * 100 + len(st) + s.Len() * 7\n\tfor x in xs {\n\t\tacc = acc * 31 + x\n\t}\n\tfor x in a {\n\t\tacc = acc * 17 + x\n\t}\n\tfor x in w {\n\t\tacc = acc * 13 + x\n\t}\n\tfor x in st {\n\t\tacc = acc * 11 + x\n\t}\n\tacc + int(s[0])\n}\n")
+	b.String()
+}
+
+// globalProgram is two packages with package lets: prog/conf's lets
+// depend on a function and on a let declared after them, and prog's lets
+// depend on conf's and on one another out of declaration order, so each
+// route must run the initialisers in dependency order, an imported
+// package's first.
+func globalProgram(k int) []Package {
+	let a = k%23 + 1
+	let n = 2 + k%6
+	let conf = "let Total = sum(Table) + Base\n\nlet Table = table(\(n))\n\nlet Base = \(a) * 7\n\nfunc table(n int) []int {\n\tlet mut xs = []int{}\n\tfor i in 0..n {\n\t\txs = xs.Append(i * Base + 1)\n\t}\n\txs\n}\n\nfunc sum(xs []int) int {\n\tlet mut s = 0\n\tfor x in xs {\n\t\ts = s * 3 + x\n\t}\n\ts\n}\n\nfunc Scale(n int) int {\n\tn * Total + Table[n % \(n)]\n}\n"
+	let root = "import prog/conf\n\nlet Offset = conf.Total * 2 + Local\n\nlet Local = conf.Base - \(k % 5) + len(conf.Table)\n\nfunc Main(argc int) int {\n\tconf.Scale(argc + \(k % 4)) * 31 + Offset * 7 + Local\n}\n"
+	[]Package{Package{Path: "prog/conf", Text: conf}, Package{Path: "prog", Text: root}}
+}
+
+// aliasSource binds a slice and a record (that holds a slice) to two
+// names, writes through one (an element, a field, a field's element, an
+// Append), passes them to a function that writes its own copy and to one
+// that writes through a borrow, and folds every name: the copy-on-update
+// rule (types.md, Bindings) says each write is seen through its root
+// alone.
+func aliasSource(k int) string {
+	let n = 3 + k%6
+	let i = k % n
+	let mut b = strings.NewBuilder()
+	b.WriteString("type R { Xs []int, N int }\n\n")
+	b.WriteString("func poke(xs []int, v int) []int {\n\tlet mut ys = xs\n\tys[\(i)] = v\n\tys\n}\n\n")
+	b.WriteString("func set(r mut R, v int) {\n\tr.Xs[0] = v\n\tr.N = r.N + v\n}\n\n")
+	b.WriteString("func Main(argc int) int {\n\tlet mut a = []int{}\n\tfor j in 0..\(n) {\n\t\ta = a.Append(j * argc + \(k % 7))\n\t}\n")
+	b.WriteString("\tlet mut c = a\n\tc[\(i)] = -argc * 5\n\tlet r = R{Xs: a, N: argc}\n\tlet mut s = r\n\ts.Xs[\((i + 1) % n)] = 40\n\ts.N = 9\n\tlet mut t = s\n\tt.Xs = t.Xs.Append(77)\n")
+	b.WriteString("\tlet p = poke(a, -3)\n\tset(&s, \(k % 11 + 1))\n")
+	b.WriteString("\tlet mut acc = r.N * 100 + s.N * 10 + t.N + len(t.Xs)\n")
+	for name in []string{"a", "c", "r.Xs", "s.Xs", "t.Xs", "p"} {
+		b.WriteString("\tfor x in \(name) {\n\t\tacc = acc * 31 + x\n\t}\n")
+	}
+	b.WriteString("\tacc\n}\n")
+	b.String()
+}
+
 // MainKindSource is the source of a kind of Mains for seed k.
 func MainKindSource(kind string, k int) string {
 	if kind == "main" {
@@ -699,4 +866,70 @@ func EvalProgram(pkgs []Package, result string) Reference {
 		return Reference{Ok: false, Defect: out.Status == eval.StatusDefect, Text: "eval " + eval.StatusName(out.Status) + ": " + out.Reason}
 	}
 	Reference{Ok: true, Defect: false, Text: out.ValueText}
+}
+// Bytes are the corpus kinds of func main programs over []byte and
+// []int32 (rune) slices whose elements are packed (one byte, four bytes),
+// built by literals and by the runtime (a string's Bytes, a
+// strings.Builder's text), indexed, written in place, appended to and cut,
+// then handed back to the runtime as text (utf8.String). The native route
+// reads them through the Go IR builder's IR file: the front route reaches
+// no std.
+func Bytes() []string { []string{"bytes"} }
+
+// BytesSource is the seeded func main of seed k: it prints each slice's
+// text and fails with Stop{Code}, a fold of every element.
+func BytesSource(k int) string {
+	let words = []string{"hello", "native", "ab", "byte stride", "x"}
+	let w = pick(words, k)
+	let i = k % w.Len()
+	let lo = k % 2
+	let hi = lo + 1 + k%w.Len()
+	let n = 1 + k%20
+	let mut b = strings.NewBuilder()
+	b.WriteString("import io\nimport strings\nimport utf8\n\ntype Stop { Code int }\n\n")
+	b.WriteString("func fold(v int, bs []byte) int {\n\tlet mut acc = v\n\tfor x in bs {\n\t\tacc = acc * 31 + int(x)\n\t}\n\tacc + len(bs)\n}\n\n")
+	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
+	b.WriteString("\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k % 26))\n")
+	b.WriteString("\t\tfor j in 0..\(n) {\n\t\t\tb = b.Append(byte(97 + j % 26))\n\t\t}\n\t\tlet c = b[\(lo):\(hi)]\n")
+	b.WriteString("\t\tlet mut lit = []byte{104, 105, 33, \(48 + k % 10)}\n\t\tlit[0] = 72\n\t\tlit = lit.Append(first)\n")
+	b.WriteString("\t\tlet mut sb = strings.NewBuilder()\n\t\tsb.WriteString(\"\(w)\")\n\t\tsb.WriteByte(byte(\(97 + k % 26)))\n\t\tlet built = sb.String().Bytes()\n")
+	b.WriteString("\t\tlet mut rs = []int32{\(k % 1000), 65, 233, 8364}\n\t\trs[\(k % 4)] = int32(\(k % 70000))\n\t\trs = rs.Append(int32(-\(k % 9)))\n")
+	b.WriteString("\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(c) + \"|\" + utf8.String(lit) + \"|\" + utf8.String(built) + \"\\n\")\n")
+	b.WriteString("\t\tlet mut v = fold(fold(fold(fold(0, b), c), lit), built)\n\t\tfor r in rs {\n\t\t\tv = v * 7 + int(r)\n\t\t}\n")
+	b.WriteString("\t\tif b[\(i)] == byte(\(65 + k % 26)) && b[len(b) - 1] == byte(\(97 + (n - 1) % 26)) {\n\t\t\tv = v + 1\n\t\t}\n")
+	b.WriteString("\t\treturn Stop{Code: v}\n\t}\n}\n")
+	b.String()
+}
+
+// HeadPrograms are the corpus kinds of func main programs of several
+// packages, read from the Go IR builder's IR file of the module they make
+// (module prog): ifacepkg's failure is boxed in package prog/a, caught
+// and dropped in prog, and the leak check counts what the drops leave.
+func HeadPrograms() []string { []string{"ifacepkg"} }
+
+// HeadProgram is the seeded program of a kind of HeadPrograms for seed
+// k: its packages, the root "prog" last.
+func HeadProgram(kind string, k int) []Package {
+	let n = 3 + k%6
+	let a = "type Missing { Key int, Why string }\n\ntype Odd { N int }\n\nfunc Look(xs []int, k int) int fails Missing | Odd {\n\tif k >= len(xs) {\n\t\treturn Missing{Key: k, Why: \"past the end at \" + \"\(k % 7)\"}\n\t}\n\tif xs[k] % \(2 + k % 3) == 1 {\n\t\treturn Odd{N: xs[k]}\n\t}\n\txs[k]\n}\n"
+	let root = "import prog/a\n\ntype Stop { Code int }\n\nfunc main() fails Stop {\n\tlet mut xs = []int{}\n\tfor i in 0..\(n) {\n\t\txs = xs.Append(i * \(k % 11 + 1))\n\t}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n\t\tlet got = a.Look(xs, k) catch {\n\t\tcase a.Missing as m:\n\t\t\tm.Key * 3 + m.Why.Len()\n\t\tcase a.Odd as o:\n\t\t\to.N - 1\n\t\t}\n\t\tv = v * 31 + got\n\t}\n\treturn Stop{Code: v}\n}\n"
+	[]Package{Package{Path: "prog/a", Text: a}, Package{Path: "prog", Text: root}}
+}
+
+// rcsliceSource builds slices whose elements are counted (strings,
+// slices, records that hold both) by literals and Append, writes an
+// element of a copy (the source keeps its own), cuts them, and folds
+// every element's length and first byte.
+func rcsliceSource(k int) string {
+	let n = 2 + k%30
+	let m = 1 + k%9
+	let mut b = strings.NewBuilder()
+	b.WriteString("type R { S string, Xs []int }\n\n")
+	b.WriteString("func Main(argc int) int {\n\tlet mut ss = []string{\"a\", \"bc\", \"\"}\n\tfor i in 0..\(n) {\n\t\tss = ss.Append(ss[i % len(ss)] + \"x\")\n\t}\n")
+	b.WriteString("\tlet mut ts = ss\n\tts[\(k % 3)] = \"zz\"\n\tlet mut rows = [][]int{}\n\tfor i in 0..\(m) {\n\t\trows = rows.Append([]int{i, i * argc})\n\t}\n")
+	b.WriteString("\tlet mut rs = []R{}\n\tfor i in 0..\(m) {\n\t\trs = rs.Append(R{S: ss[i % len(ss)], Xs: rows[i]})\n\t}\n\tlet mut us = rs\n\tus[0] = R{S: \"q\", Xs: []int{-1}}\n\tlet cut = rs[\(k % m):len(rs)]\n")
+	b.WriteString("\tlet mut acc = len(ss) * 1000 + len(ts) + len(rs) * 7 + len(cut)\n")
+	b.WriteString("\tfor s in ss {\n\t\tacc = acc * 31 + s.Len()\n\t\tif s.Len() > 0 {\n\t\t\tacc = acc + int(s[0])\n\t\t}\n\t}\n\tfor s in ts {\n\t\tacc = acc * 17 + s.Len()\n\t}\n")
+	b.WriteString("\tfor r in rs {\n\t\tacc = acc * 13 + r.S.Len() + len(r.Xs) + r.Xs[len(r.Xs) - 1]\n\t}\n\tfor r in us {\n\t\tacc = acc * 11 + r.S.Len() + r.Xs[0]\n\t}\n\tfor r in cut {\n\t\tacc = acc * 5 + len(r.Xs)\n\t}\n\tacc\n}\n")
+	b.String()
 }
