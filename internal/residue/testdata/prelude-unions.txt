@@ -1,10 +1,10 @@
 # The compiler's mentions of the prelude's Option, Some and None
-# (TestLoweringNamesNoPreludeUnion; ADT-NOPRIV, design A, approved
+# (LoweringNamesNoPreludeUnion; ADT-NOPRIV, design A, approved
 # 2026-11-20). A line is
 # `dir/file.go:function<TAB>count<TAB>verdict<TAB>unit<TAB>reason`:
 # count is the function's string literals "Option", "Some", "None" or
 # "Timeout", and the field names Value, In and Signal a field accessor
-# reads (TestLoweringNamesNoPreludeUnion's preludeFieldNames);
+# reads (LoweringNamesNoPreludeUnion's preludeFieldNames);
 # verdict is `by name` (a decision keyed on the name), `language` (the
 # compiler builds the type there) or `debt` (another inventory holds the
 # row as debt); unit is the ADT-NOPRIV unit that removes it. The list only

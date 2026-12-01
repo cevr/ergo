@@ -209,6 +209,14 @@ func seedStore(t *testing.T, seed uint64) *fixture {
 		touch(e)
 		add(e)
 	}
+	for i := range 1 + r.IntN(3) {
+		p := filepath.Join(f.root, "residue", fmt.Sprintf("r%02d", i))
+		n := size()
+		writeSized(t, p, n, 'r')
+		e := &modelEntry{kind: "residue answers", paths: []string{p}, bytes: n, used: at()}
+		touch(e)
+		add(e)
+	}
 	n := size()
 	writeSized(t, filepath.Join(f.root, "laws", "v1", "ab", "v"), n, 'l')
 	add(&modelEntry{kind: "proof", paths: []string{filepath.Join(f.root, "laws")}, bytes: n, live: true})

@@ -24,7 +24,7 @@ import (
 // result holds no part of anything else. Any other return (a parameter, a
 // field, a call, a composite literal whose elements may share) leaves the
 // result shared. The fact reads the body's form only, never its name
-// (internal/residue, TestLoweringKeysOnNoStdName).
+// (internal/residue, LoweringKeysOnNoStdName).
 //
 // Prior art: Go's own escape analysis summarizes each function's results
 // ("leaking param content", "make(...) escapes to heap" for a new

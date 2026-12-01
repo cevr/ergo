@@ -2,7 +2,7 @@
 // docs/specs/custom-lint.md). A rule reads checked facts: the resolved
 // objects, types, rows and footprints of check.Info, and the syntax trees
 // the checker resolved. It never matches an identifier by its spelling
-// (internal/residue TestLintRulesReadNoSpelling). The runner owns what a
+// (scripts/residue LintRulesReadNoSpelling). The runner owns what a
 // rule does not: configured severities and presets, reasoned suppression
 // (L001) and rule failure (L000).
 //

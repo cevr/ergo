@@ -1,11 +1,14 @@
-// Package residue holds the checks that read the whole tracked tree: a
-// renamed construct or an old spelling may survive in any tracked file, so
-// each check runs git grep over every tracked path and matches what it
-// selects against an allowlist in testdata. It has no code of its own.
+// Package residue holds the rules of the tracked tree: what a document, a
+// list, a spelling or a file's place must be. A renamed construct or an
+// old spelling may survive in any tracked file, so a rule reads the tree
+// and matches what it finds against a list in testdata.
 //
-// The checks live here, and not beside the code they guard, because their
-// inputs are the whole tree by declaration (internal/closure). Go's test
-// cache reruns this package after an edit to any tracked file; every other
-// test package records only its own closure, so the same edit leaves it
-// cached.
+// The rules run outside go test, as one command, go run ./scripts/residue
+// (Run): it keeps each rule's answer, and a rule's work on each file, in
+// Ergo's store by the bytes it read, so after an edit it reruns only what
+// the edit reaches. With -fix it rewrites what a tool can fix (a stale
+// row, a derived list); without it, it writes no file. The package's own
+// tests are the pins of the rules' helpers and the store's law
+// (TestMemoKeepsWhatARuleReads), whose input is the whole tree by
+// declaration (internal/closure).
 package residue

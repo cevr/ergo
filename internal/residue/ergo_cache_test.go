@@ -1,13 +1,12 @@
-package residue_test
+package residue
 
 import (
+	"ergo.local/prototype/internal/sketch/build"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
-
-	"ergo.local/prototype/internal/sketch/build"
 )
 
 // TestTestsUseAPrivateErgoCache: a test process, and every ergo command it
