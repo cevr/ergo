@@ -339,11 +339,14 @@ func (x *AsPattern) Pos() Pos { return x.X.Pos() }
 func (x *AsPattern) End() Pos { return x.Name.End() }
 func (*AsPattern) exprNode()  {}
 
-// OrPattern is `P | Q` nested in a case's pattern: a tuple element, a
-// record pattern's field or a parenthesised pattern (FK7a; orpattern.go).
-// It matches when one alternative matches. The parser expands a case
-// whose patterns hold one into the case's list of patterns, so only the
-// formatter reads it (CaseClause.Written, CatchArm.Written).
+// OrPattern is `P | Q` in a case's pattern, nested in a tuple element, a
+// record pattern's field or a parenthesised pattern (FK7a; orpattern.go),
+// or in a local let's or a for's pattern (FK7b). It matches when one
+// alternative matches. The decoder expands a case whose patterns hold one
+// into the case's list of patterns, and makes such a let or for the match
+// it means, so only the written patterns hold it (CaseClause.Written,
+// CatchArm.Written), which the formatter and the checker's let wording
+// read.
 type OrPattern struct {
 	Alts []Expr
 	Bars []Pos // the `|` before each alternative after the first

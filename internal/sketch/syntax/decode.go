@@ -490,12 +490,12 @@ func (d *rowDecoder) node(r uint32) Node {
 		return x
 	case kCatchArm:
 		nl := int(d.fixed(r, 2, 0))
-		x := &CatchArm{Case: d.pos(t), Colon: d.pos(d.fixed(r, 2, 1)), Body: list[Stmt](d, r, nl, d.items(r, 2)-nl)}
+		x := &CatchArm{Case: d.pos(t), Colon: d.pos(d.fixed(r, 2, 1)), Body: letAlternatives(list[Stmt](d, r, nl, d.items(r, 2)-nl))}
 		x.Types, x.Written = expandList(list[Expr](d, r, 0, nl))
 		return x
 	case kCaseClause:
 		nl := int(d.fixed(r, 2, 0))
-		x := &CaseClause{Case: d.pos(t), Colon: d.pos(d.fixed(r, 2, 1)), Body: list[Stmt](d, r, nl, d.items(r, 2)-nl)}
+		x := &CaseClause{Case: d.pos(t), Colon: d.pos(d.fixed(r, 2, 1)), Body: letAlternatives(list[Stmt](d, r, nl, d.items(r, 2)-nl))}
 		x.List, x.Written = expandList(list[Expr](d, r, 0, nl))
 		return x
 	case kVariantSpec:
@@ -668,7 +668,7 @@ func (d *rowDecoder) node(r uint32) Node {
 	case kBranchStmt:
 		return &BranchStmt{TokPos: d.pos(t), Tok: d.toks[t].tok}
 	case kBlockStmt:
-		return &BlockStmt{Lbrace: d.pos(t), List: list[Stmt](d, r, 0, d.items(r, 1)), Rbrace: d.pos(d.fixed(r, 1, 0))}
+		return &BlockStmt{Lbrace: d.pos(t), List: letAlternatives(list[Stmt](d, r, 0, d.items(r, 1))), Rbrace: d.pos(d.fixed(r, 1, 0))}
 	case kIfStmt:
 		return &IfStmt{If: d.pos(t), Cond: one[Expr](d, d.fixed(r, 4, 0)), Body: one[*BlockStmt](d, d.fixed(r, 4, 1)), ElsePos: d.opos(d.fixed(r, 4, 2)), Else: opt[Stmt](d, d.fixed(r, 4, 3))}
 	case kSwitchStmt:
@@ -687,7 +687,9 @@ func (d *rowDecoder) node(r uint32) Node {
 	case kForStmt:
 		return &ForStmt{For: d.pos(t), Cond: opt[Expr](d, a), Body: one[*BlockStmt](d, b)}
 	case kRangeStmt:
-		return &RangeStmt{For: d.pos(t), Key: opt[Expr](d, d.fixed(r, 5, 0)), Value: one[Expr](d, d.fixed(r, 5, 1)), Tok: DEFINE, Range: d.pos(d.fixed(r, 5, 2)), X: one[Expr](d, d.fixed(r, 5, 3)), Body: one[*BlockStmt](d, d.fixed(r, 5, 4))}
+		x := &RangeStmt{For: d.pos(t), Key: opt[Expr](d, d.fixed(r, 5, 0)), Value: one[Expr](d, d.fixed(r, 5, 1)), Tok: DEFINE, Range: d.pos(d.fixed(r, 5, 2)), X: one[Expr](d, d.fixed(r, 5, 3)), Body: one[*BlockStmt](d, d.fixed(r, 5, 4))}
+		forAlternatives(x)
+		return x
 	case kAssertStmt:
 		return &AssertStmt{Assert: d.pos(t), X: one[Expr](d, a)}
 	case kSkipStmt:

@@ -735,10 +735,11 @@ type CodecFields_armVar struct {
 	F_name  **syntax.Ident
 	F_group **switchGroup
 	F_as    *bool
+	F_t     *Type
 }
 
 func CodecFieldsOf_armVar(v *armVar) CodecFields_armVar {
-	return CodecFields_armVar{F_name: &v.name, F_group: &v.group, F_as: &v.as}
+	return CodecFields_armVar{F_name: &v.name, F_group: &v.group, F_as: &v.as, F_t: &v.t}
 }
 
 type CodecFields_asBinding struct {
@@ -2180,6 +2181,7 @@ type CodecFields_patResolver struct {
 	F_bad      *bool
 	F_bindings *bool
 	F_letFor   *bool
+	F_inAlt    *map[*syntax.Ident]bool
 	F_local    *bool
 	F_own      *map[*syntax.Ident]bool
 	F_nested   *int
@@ -2187,7 +2189,7 @@ type CodecFields_patResolver struct {
 }
 
 func CodecFieldsOf_patResolver(v *patResolver) CodecFields_patResolver {
-	return CodecFields_patResolver{F_c: &v.c, F_sp: &v.sp, F_info: &v.info, F_resolve: &v.resolve, F_binds: &v.binds, F_bound: &v.bound, F_bad: &v.bad, F_bindings: &v.bindings, F_letFor: &v.letFor, F_local: &v.local, F_own: &v.own, F_nested: &v.nested, F_more: &v.more}
+	return CodecFields_patResolver{F_c: &v.c, F_sp: &v.sp, F_info: &v.info, F_resolve: &v.resolve, F_binds: &v.binds, F_bound: &v.bound, F_bad: &v.bad, F_bindings: &v.bindings, F_letFor: &v.letFor, F_inAlt: &v.inAlt, F_local: &v.local, F_own: &v.own, F_nested: &v.nested, F_more: &v.more}
 }
 
 type CodecFields_patSpace struct {

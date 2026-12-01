@@ -7910,6 +7910,7 @@ func (e *encoder) encFieldsarmVar(v *check.Codec_armVar) {
 	e.encPtrSyntax_Ident(*f.F_name)
 	e.encPtrswitchGroup(*f.F_group)
 	e.encT15(*f.F_as)
+	e.encType(*f.F_t)
 }
 
 func (e *encoder) encarmVar(v check.Codec_armVar) { e.encFieldsarmVar(&v) }
@@ -9406,6 +9407,7 @@ func (e *encoder) encFieldspatResolver(v *check.Codec_patResolver) {
 	e.encT15(*f.F_bad)
 	e.encT15(*f.F_bindings)
 	e.encT15(*f.F_letFor)
+	e.encT137(*f.F_inAlt)
 	e.encT15(*f.F_local)
 	e.encT137(*f.F_own)
 	e.encT1(*f.F_nested)
@@ -20498,6 +20500,7 @@ func (d *decoder) decFieldsarmVar(v *check.Codec_armVar) {
 	*f.F_name = d.decPtrSyntax_Ident()
 	*f.F_group = d.decPtrswitchGroup()
 	*f.F_as = d.decT15()
+	*f.F_t = d.decType()
 }
 
 func (d *decoder) decarmVar() (v check.Codec_armVar) {
@@ -22882,6 +22885,7 @@ func (d *decoder) decFieldspatResolver(v *check.Codec_patResolver) {
 	*f.F_bad = d.decT15()
 	*f.F_bindings = d.decT15()
 	*f.F_letFor = d.decT15()
+	*f.F_inAlt = d.decT137()
 	*f.F_local = d.decT15()
 	*f.F_own = d.decT137()
 	*f.F_nested = d.decT1()
