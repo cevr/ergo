@@ -1,0 +1,118 @@
+// The fixtures of RULESET v1: one before and after per rule, each a fixed
+// point of Canonical.
+
+// layoutOf is Canonical's text of src, or the refusal's name.
+func layoutOf(src string) string {
+	Canonical(src, 0) catch {
+	case SyntaxFailure as s:
+		"syntax \(s.Line):\(s.Column) \(s.Message)"
+	case OutputLimit:
+		"limit"
+	}
+}
+
+// fixture reports that before lays out as after and after as itself.
+func fixture(before string, after string) bool { layoutOf(before) == after && layoutOf(after) == after }
+
+// R1, R17: a call wider than 100 columns breaks one argument per line with
+// a trailing comma; a list that fits joins (R7).
+test R1WidthBreaksAList {
+	assert fixture("func f() {\n\tcompute(firstArgumentName, secondArgumentName, thirdArgumentName, fourthArgumentName, fifth, sixth)\n}\n", "func f() {\n\tcompute(\n\t\tfirstArgumentName,\n\t\tsecondArgumentName,\n\t\tthirdArgumentName,\n\t\tfourthArgumentName,\n\t\tfifth,\n\t\tsixth,\n\t)\n}\n")
+}
+
+// R3: at most one blank line between declarations.
+test R3BlankLinesBetweenDeclarations {
+	assert fixture("let a = 1\n\n\n\nlet b = 2\n", "let a = 1\n\nlet b = 2\n")
+}
+
+// R4: no blank line after `{` or before `}`; one kept between statements.
+test R4BlockSpacing {
+	assert fixture("func f() int {\n\n\tlet x = 1\n\n\n\tx\n\n}\n", "func f() int {\n\tlet x = 1\n\n\tx\n}\n")
+}
+
+// R5: a record type on one line when it fits; a union that does not fit,
+// one variant per line led by `|`.
+test R5RecordsAndUnions {
+	assert fixture("type P {\n\tX int,\n\tY int,\n}\n", "type P { X int, Y int }\n")
+	assert fixture("type Command = Go{Way world.Dir} | Take{Item string} | Drop{Item string} | Look{} | Inventory{} | Help{} | Quit{}\n", "type Command =\n\t| Go{Way world.Dir}\n\t| Take{Item string}\n\t| Drop{Item string}\n\t| Look{}\n\t| Inventory{}\n\t| Help{}\n\t| Quit{}\n")
+}
+
+// R6: a literal that fits is one line, no blanks inside its braces.
+test R6RecordLiterals {
+	assert fixture("let m = Map[string, int]{\"a\": 1,\n\t\"long-key\": 2}\n", "let m = Map[string, int]{\"a\": 1, \"long-key\": 2}\n")
+}
+
+// R7: arguments join when they fit; the last function literal hugs.
+test R7Calls {
+	assert fixture("func f() {\n\th(1,\n\t\t2, 3)\n}\n", "func f() { h(1, 2, 3) }\n")
+	assert fixture("func f() {\n\teach(items, func(x int) int {\n\t\tlet y = x\n\t\ty\n\t})\n}\n", "func f() {\n\teach(items, func(x int) int {\n\t\tlet y = x\n\t\ty\n\t})\n}\n")
+}
+
+// R8: uniform operator spacing, clarifying parentheses, a chain that does
+// not fit broken after its operators at one indent.
+test R8BinaryChains {
+	assert fixture("let v = a*b + c*a - (b<<2)&c\n", "let v = a * b + c * a - ((b << 2) & c)\n")
+	assert fixture("let w = x&m == 0 || p && q\n", "let w = (x & m) == 0 || (p && q)\n")
+	assert fixture("let long = firstOperandName + secondOperandName*thirdOperandName - fourthOperandName + fifthOperand\n", "let long =\n\tfirstOperandName + secondOperandName * thirdOperandName - fourthOperandName + fifthOperand\n")
+}
+
+// R9 (owner, 2026-12-01: "Never break chains"): a selector chain stays on
+// one line; only its arguments break, by width.
+test R9ChainsStay {
+	assert fixture("let s = items.filter(keep).mapped(twice).reduced(sum).text()\n", "let s = items.filter(keep).mapped(twice).reduced(sum).text()\n")
+	assert fixture("let s = itemsOfTheList.filtered(keepTheGoodOnes).mapped(doubleEachOfThem).reduced(sumThemAllUp).text(base)\n", "let s = itemsOfTheList.filtered(keepTheGoodOnes).mapped(doubleEachOfThem).reduced(\n\tsumThemAllUp,\n).text(base)\n")
+}
+
+// R10: an if whose blocks hold one statement each is one line when it
+// fits; `else if` stays flat.
+test R10Ifs {
+	assert fixture("func f(a int) int {\n\tif a > 0 {\n\t\treturn a\n\t}\n\t0\n}\n", "func f(a int) int {\n\tif a > 0 { return a }\n\t0\n}\n")
+	assert fixture("func f(a int) int {\n\tif a > 0 {\n\t\treturn a\n\t} else if a < 0 {\n\t\tlet b = a\n\t\treturn b\n\t}\n\t0\n}\n", "func f(a int) int {\n\tif a > 0 {\n\t\treturn a\n\t} else if a < 0 {\n\t\tlet b = a\n\t\treturn b\n\t}\n\t0\n}\n")
+}
+
+// R11: `case` at the match's indentation, the body below it.
+test R11MatchArms {
+	assert fixture("func f(a int) int {\n\tmatch a { case 1: return 2\n\tcase _: return 0 }\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1:\n\t\treturn 2\n\tcase _:\n\t\treturn 0\n\t}\n}\n")
+	// A case's alternatives keep the separator the source writes.
+	assert fixture("func f(a int) int {\n\tmatch a {\n\tcase 1|2 , 3:\n\t\treturn 2\n\t}\n\t0\n}\n", "func f(a int) int {\n\tmatch a {\n\tcase 1 | 2, 3:\n\t\treturn 2\n\t}\n\t0\n}\n")
+	// A broken line of alternatives ends with its bar, which the parser
+	// reads.
+	assert fixture("func f(e E) int {\n\tmatch e {\n\tcase driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | io.ClosedPipe:\n\t\treturn 2\n\t}\n\t0\n}\n", "func f(e E) int {\n\tmatch e {\n\tcase driver.DiscoverError |\n\t\tdriver.ParseError |\n\t\tdriver.CycleError |\n\t\tfs.NotFound |\n\t\tfs.Denied |\n\t\tio.ClosedPipe:\n\t\treturn 2\n\t}\n\t0\n}\n")
+}
+
+// R8: a statement that is a binary chain starts at the statement's
+// indentation; the lines it breaks are one indent in.
+test R8ChainStatements {
+	assert fixture("func f(us []U) int {\n\tfor v in us {\n\t\tg(v)\n\t}\n\tx + m\n}\n", "func f(us []U) int {\n\tfor v in us { g(v) }\n\tx + m\n}\n")
+	assert layoutOf("func f() int {\n\tfirstOperandName + secondOperandName * thirdOperandName - fourthOperandName + fifthOperandNameLonger\n}\n") == "func f() int {\n\tfirstOperandName +\n\t\tsecondOperandName * thirdOperandName -\n\t\tfourthOperandName +\n\t\tfifthOperandNameLonger\n}\n"
+}
+
+// R8, R11: a let's and a for's alternatives are spaced as a case's are.
+test R8LetAlternatives {
+	assert fixture("func f(u U, us []U) int {\n\tlet V0{x}|V1{x}|V2{x} = u\n\tlet (V0{x}|V1{x}, m) = (u, 1)\n\tfor V0{x}|V1{x} in us {\n\t\tg(x)\n\t}\n\tx + m\n}\n", "func f(u U, us []U) int {\n\tlet V0{x} | V1{x} | V2{x} = u\n\tlet (V0{x} | V1{x}, m) = (u, 1)\n\tfor V0{x} | V1{x} in us { g(x) }\n\tx + m\n}\n")
+}
+
+// R12: a one-arm catch of one statement is one line when it fits.
+test R12OneArmCatch {
+	assert fixture("func g() int {\n\tlet v = f() catch {\n\tcase Bad:\n\t\t0\n\t}\n\tv\n}\n", "func g() int {\n\tlet v = f() catch { case Bad: 0 }\n\tv\n}\n")
+}
+
+// R13: trailing comments break their group and align.
+test R13Comments {
+	assert fixture("type T { A int, // a\n\tLongName string, // name\n}\n", "type T {\n\tA        int,    // a\n\tLongName string, // name\n}\n")
+}
+
+// R14: imports sorted within their blank-line runs.
+test R14Imports {
+	assert fixture("import strings\nimport cmp\n\nimport slices\nimport compiler/syntax\n", "import cmp\nimport strings\n\nimport compiler/syntax\nimport slices\n")
+}
+
+// R15: a one-statement law body is one line when it fits.
+test R15Laws {
+	assert fixture("law Twice(n int) {\n\tn + n == 2 * n\n}\n", "law Twice(n int) { n + n == 2 * n }\n")
+}
+
+// R16: parentheses the tree does not need go.
+test R16RedundantParentheses {
+	assert fixture("let x = (a + b)\nlet y = (a) * c + (b * c)\n", "let x = a + b\nlet y = a * c + b * c\n")
+}

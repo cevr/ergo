@@ -590,17 +590,17 @@
       "origin": "BOARD-PILOT-BLOCKERS",
       "file": "modules/board/tailnet/tailnet.ergo",
       "from": "\tif !loopbackHost(host) {\n",
-      "to": "\tif false {\n",
+      "to": "\tif false && !loopbackHost(host) {\n",
       "rule": "The tailnet identity provider refuses every listener that is not loopback.",
       "anchor": {
         "tests": [
-          "modules/board/tailnet:test:TestAdmitsOnlyLoopback",
-          "modules/board/serve:test:TestTailnetIdentityServesOnlyOnLoopback"
+          "modules/board/tailnet:TestAdmitsOnlyLoopback",
+          "modules/board/serve:TestTailnetIdentityServesOnlyOnLoopback"
         ]
       },
       "killers": [
-        "modules/board/tailnet:test:TestAdmitsOnlyLoopback",
-        "modules/board/serve:test:TestTailnetIdentityServesOnlyOnLoopback"
+        "modules/board/tailnet:TestAdmitsOnlyLoopback",
+        "modules/board/serve:TestTailnetIdentityServesOnlyOnLoopback"
       ]
     },
     {
@@ -662,11 +662,11 @@
       "rule": "The wait trace the server records is a behaviour of models/eventlog.Design: a timeout is observed at the cursor the wait returns.",
       "anchor": {
         "tests": [
-          "modules/board/serve:test:TestServeWaitConformsToTheEventLogModel"
+          "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
         ]
       },
       "killers": [
-        "modules/board/serve:test:TestServeWaitConformsToTheEventLogModel"
+        "modules/board/serve:TestServeWaitConformsToTheEventLogModel"
       ]
     },
     {
