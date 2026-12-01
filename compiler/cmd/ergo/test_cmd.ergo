@@ -33,6 +33,7 @@ type TestOptions {
 	Work          bool,
 	Trace         bool,
 	Tapes         bool,
+	EvalKinds     bool,
 	Help          bool,
 	HelpAll       bool,
 }
@@ -62,6 +63,7 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 		Work:          false,
 		Trace:         false,
 		Tapes:         false,
+		EvalKinds:     false,
 		Help:          false,
 		HelpAll:       false,
 	}
@@ -127,6 +129,11 @@ func ParseTestOptions(args []string) TestOptions fails FlagError {
 			}
 			if arg == "--tapes" {
 				opts.Tapes = true
+				i = i + 1
+				continue
+			}
+			if arg == "--eval-kinds" {
+				opts.EvalKinds = true
 				i = i + 1
 				continue
 			}
@@ -256,6 +263,16 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		io.Stdout.Print(TestAllHelp())
 		return 0
 	}
+	// The self-hosted CLI carries no standard library of its own: it reads
+	// ERGO_STD, else the std above the work directory; with neither, every
+	// method of a builtin is unknown, so a failed check refuses.
+	let stdEnv = match envListToMap(environ).Get("ERGO_STD") {
+	case option.Some{dir}:
+		dir
+	case option.None:
+		""
+	}
+	let stdDir = resolveStdDir(stdEnv, workDir, workDir)
 
 	let effTargets = if opts.Paths.Len() == 0 {
 		[]string{driver.ResolveTargetDefault(workDir)}
@@ -352,7 +369,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		Jobs:      opts.Jobs,
 		JobsSet:   true,
 		Seed:      opts.Seed,
-		StdDir:    "",
+		StdDir:    stdDir,
 		EvalSteps: 0,
 		EvalBytes: 0,
 		Help:      false,
@@ -379,6 +396,10 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 	}
 
 	if !checkRep.Checked {
+		if stdDir == "" {
+			emitTestError(opts.Json, 2, workDir+": refused: the check failed with no standard library above it; set ERGO_STD to its directory")
+			return 2
+		}
 		if opts.Json {
 			emitCheckReport(checkRep, true)
 		} else {
@@ -467,6 +488,12 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		if compileErrs.Len() > 0 {
 			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
 			continue
+		}
+		if opts.EvalKinds {
+			let at = eval.PackageIndex(evalProg, pkgPath)
+			if at >= 0 {
+				io.Stderr.Eprintln("ergo test: evaluator compiled " + pkgPath + ": " + eval.KindsCompiled(evalProg, uint32(at)))
+			}
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
 		let replayed = firstStored(stored, want)
@@ -679,6 +706,19 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert strings.Contains(outRun, "left 2, right 1 (evaluated)\n")
 	assert strings.Contains(outRun, "FAIL (1 of 2 tests)\n")
 	assert strings.Contains(errRun, "error: 1 of 2 tests failed")
+
+	// With no standard library a builtin's method is unknown: the failed
+	// check refuses, never an S104 bin/ergo would not give.
+	mem.MkdirAll("/ws/nostd") catch {
+	case fs.Denied, fs.Failed:
+		assert false
+	}
+	mem.WriteFile("/ws/nostd/p.ergo", "test Len {\n\tassert \"ab\".Len() == 2\n}\n") catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		assert false
+	}
+	let (codeNoStd, _, errNoStd) = runTestIn(mem, []string{"./nostd"})
+	assert codeNoStd == 2 && strings.Contains(errNoStd, "refused: the check failed with no standard library")
 
 	let (codeOne, outOne, _) = runTestIn(mem, []string{"./pkg", "--run", "Smoke"})
 	assert codeOne == 0

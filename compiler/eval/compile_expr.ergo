@@ -1,5 +1,7 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -438,7 +440,44 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id 
 			}
 		}
 	}
+	if kd == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, id)
+		let bt = blockValueType(prog, ctx, fb, ifs.Body, wantType)
+		if bt != TypeVoid {
+			return bt
+		}
+		match dense.Unpack(ifs.Else) {
+		case option.Some{elseNode}:
+			return ResolveExprType(prog, ctx, fb, elseNode, wantType)
+		case option.None:
+		}
+	}
+	if kd == syntax.KBlockStmt {
+		let bt = blockValueType(prog, ctx, fb, id, wantType)
+		if bt != TypeVoid {
+			return bt
+		}
+	}
 	wantType
+}
+
+// blockValueType is the type of a block's value, its last statement's
+// expression, or TypeVoid when that is no expression statement.
+func blockValueType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, block dense.ID[syntax.Node], wantType uint32) uint32 {
+	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	if syntax.KindOf(tr, block) != syntax.KBlockStmt {
+		return TypeVoid
+	}
+	let l = syntax.BlockStmtOf(tr, block).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return TypeVoid
+	}
+	let last = syntax.Item(tr, l, n-1)
+	if syntax.KindOf(tr, last) != syntax.KExprStmt {
+		return TypeVoid
+	}
+	ResolveExprType(prog, ctx, fb, syntax.ExprStmtOf(tr, last).X, TypeVoid)
 }
 
 func isSomeU32Map(m Map[string, uint32], k string) bool {
@@ -501,6 +540,7 @@ func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KParenExpr {
 		CompileExprNode(prog, ctx, fb, syntax.ParenExprOf(tr, id).X, wantType, isTail)
 		return
@@ -802,7 +842,66 @@ func compileAddrExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 		CompileExprNode(prog, ctx, fb, syntax.StarExprOf(p.Tree, u).X, TypeVoid, false)
 		return
 	}
+	if placeRootedInLocal(*ctx, *fb, u) {
+		let t = ResolveExprType(prog, ctx, *fb, u, TypeVoid)
+		CompileExprNode(prog, ctx, fb, u, t, false)
+		let tmp = AllocLocalSlot(fb, dense.NoID[store.PNode](), t, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), tmp, uint32(0), uint32(0), fb.File, fullNode)
+		EmitOp(prog, OpAddrLocal, uint8(0), tmp, uint32(0), InternPointer(&prog.Types, t), fb.File, fullNode)
+		fb.Writebacks = fb.Writebacks.Append(Writeback{Slot: tmp, Place: u})
+		return
+	}
 	CompileExprNode(prog, ctx, fb, target, TypeVoid, false)
+}
+
+// placeRootedInLocal reports whether u is a field or index place (p.f,
+// xs[i], p.f[i].g) whose root is a local or a captured variable.
+func placeRootedInLocal(ctx CompileUnitCtx, fb FnBuilder, u dense.ID[syntax.Node]) bool {
+	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	let mut cur = u
+	let mut steps = 0
+	for {
+		cur = unparenNode(tr, cur)
+		let ck = syntax.KindOf(tr, cur)
+		if ck == syntax.KSelectorExpr {
+			cur = syntax.SelectorExprOf(tr, cur).X
+		} else if ck == syntax.KIndexExpr {
+			cur = syntax.IndexExprOf(tr, cur).X
+		} else {
+			break
+		}
+		steps = steps + 1
+	}
+	if steps == 0 || syntax.KindOf(tr, cur) != syntax.KIdent {
+		return false
+	}
+	match bind.ResolutionOf(ctx.K.U, ctx.K.Ps, bind.PNodeOf(ctx.K.Ps, int(fb.File), cur)) {
+	case bind.Declared as d:
+		let lk = LocalDefKey(d.At)
+		fb.LocalByDef.Get(lk) != option.None || fb.CapByDef.Get(lk) != option.None
+	case _:
+		false
+	}
+}
+
+// flushWritebacks copies each borrowed place's slot from the from-th on
+// back into its place, after the call that borrowed them.
+func flushWritebacks(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, from int, callNode dense.ID[syntax.Node]) {
+	if fb.Writebacks.Len() <= from {
+		return
+	}
+	let pending = fb.Writebacks[from:fb.Writebacks.Len()]
+	fb.Writebacks = fb.Writebacks[0:from]
+	for w in pending {
+		compilePlaceChainAssign(prog, ctx, fb, w.Place, w.Place, uint8(0), callNode, int64(w.Slot))
+	}
+	// An enclosing call's borrow copied its place before this call wrote
+	// it (pushW(&p.t, row(&p.t, …))): copy it in again.
+	for w in fb.Writebacks {
+		let t = fb.LocalTypes[int(w.Slot)]
+		CompileExprNode(prog, ctx, fb, w.Place, t, false)
+		EmitOp(prog, OpStoreLocal, uint8(0), w.Slot, uint32(0), uint32(0), fb.File, callNode)
+	}
 }
 
 func compileUnaryExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
@@ -913,6 +1012,11 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	let u = UnwrapType(prog.Types, litT)
 	let kind = if int(u) < prog.Types.Kind.Len() { prog.Types.Kind[int(u)] } else { KindRecord }
 	let n = syntax.Len(cl.Elts)
+	for i in 0..n {
+		if syntax.KindOf(tr, syntax.Item(tr, cl.Elts, i)) == syntax.KKeyValueExpr {
+			noteKind(prog, ctx.PkgIdx, int(syntax.KKeyValueExpr))
+		}
+	}
 	if kind == KindSlice || kind == KindArray {
 		let elemT = prog.Types.Elem[int(u)]
 		let mut hasKeyed = false
@@ -1377,6 +1481,12 @@ func compileSliceExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 }
 
 func compileCallExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
+	let from = fb.Writebacks.Len()
+	compileCallExprBody(prog, ctx, fb, id, wantType)
+	flushWritebacks(prog, ctx, fb, from, id)
+}
+
+func compileCallExprBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let ce = syntax.CallExprOf(tr, id)
@@ -1547,9 +1657,77 @@ func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list sy
 	}
 	if ik == syntax.KIdent {
 		let nm = textOfNameNode(p, item0)
+		for tpName in fb.TypeParams {
+			if tpName == nm {
+				return true
+			}
+		}
 		return store.KindOfName(ctx.S, nm) == 3
 	}
 	false
+}
+
+// The smallest repro of the parser's lost tree (wf10 TESTEXEC-RUNS-BODIES:
+// syntax.Parse gave a tree of 0 nodes in the self-built evaluator, and a
+// compiler/lint test failed that bin/ergo passes): a borrow of a field or
+// an element, &p.tree or &xs[i], passed a copy, so the callee's writes
+// were lost.
+test BorrowOfAPlaceReachesThePlace {
+	let src = "type Tree { n int, kind []int }\n\ntype Parser { tree Tree, i int }\n\nfunc row(t mut Tree, k int) int {\n\tlet i = t.n\n\tt.kind = t.kind.Append(k)\n\tt.n = i + 1\n\ti\n}\n\nfunc rec(t mut Tree, k int) int {\n\trow(t, k)\n}\n\nfunc step(p mut Parser) {\n\tlet _ = rec(&p.tree, 7)\n\tp.i = p.i + 1\n}\n\nfunc bump(n mut int) {\n\t*n = *n + 1\n}\n\nfunc push(t mut Tree, w int) {\n\tt.kind = t.kind.Append(w)\n}\n\ntest Borrows {\n\tlet mut p = Parser{tree: Tree{n: 0, kind: []int{}}, i: 0}\n\tstep(&p)\n\tstep(&p)\n\tpush(&p.tree, row(&p.tree, 9))\n\tlet mut xs = []int{1, 2}\n\tbump(&xs[1])\n\tassert p.tree.n == 3 && p.tree.kind.Len() == 4 && p.i == 2 && xs[1] == 3\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Borrows"
+}
+
+// The smallest repro of the scanner's split `>=` (wf10
+// TESTEXEC-RUNS-BODIES: syntax.Scan gave `>` then `=`, so semhash's law
+// test failed in the self-built evaluator): a local whose value is an if
+// expression had no type, so a rune constant compared with it was an
+// int32 and never equal.
+test IfExpressionLocalHasItsBranchType {
+	let src = "func eq(b bool) bool {\n\tlet c = if b { byte(61) } else { byte(0) }\n\tc == '='\n}\n\ntest IfLocal {\n\tassert eq(true)\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok IfLocal"
+}
+
+// The smallest repro of "unsupported binary operator 13 on () and int"
+// (wf10 TESTEXEC-RUNS-BODIES; 66 refusals in compiler/lint, semhash and
+// syntax): a field or an index read through a `mut` parameter read the
+// borrow, not the value, and gave unit.
+test FieldAndIndexReadThroughAMutParameter {
+	let src = "type T { xs []int, n int }\n\nfunc bump(t mut T) {\n\tt.xs[0] = t.n + t.xs[1]\n\tt.n = t.n + 1\n}\n\ntest Bumps {\n\tlet mut t = T{xs: []int{0, 5}, n: 2}\n\tbump(&t)\n\tassert t.xs[0] == 7 && t.n == 3\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Bumps"
+}
+
+// The smallest repro of "cannot index value" (wf10 TESTEXEC-RUNS-BODIES,
+// 63 of 93 refusals in compiler/lint, semhash and syntax): an explicit type
+// argument that is the caller's own type parameter, f[T](n), was compiled
+// as indexing the function value f.
+test TypeParameterAsTypeArgumentCalls {
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("// Mk is an empty slice.\nfunc Mk[T](n int) []T {\n\tlet out = []T{}\n\tout\n}\n")}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let src = "import lib\n\nfunc grow[T](xs []T) []T {\n\tlet mut out = lib.Mk[T](xs.Len())\n\tfor x in xs {\n\t\tout = out.Append(x)\n\t}\n\tout\n}\n\ntest Grows {\n\tassert grow([]string{\"a\", \"b\"}).Len() == 2\n}\n"
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	assert errs.Len() == 0
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert vs.Len() == 1
+	assert vs[0].VerdictLine == "ok Grows"
 }
 
 func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun dense.ID[syntax.Node]) bool {
