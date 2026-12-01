@@ -4,9 +4,9 @@ import dense
 import option
 
 // Sequences: slices and strings (literals, index, slicing, the Len,
-// Append and Concat builtins). Owned by the sequences/maps/RC lane.
+// Append, Concat, Slice, Clone, Repeat, TakeAt, MakeSlice, Reserve, and
+// byte/string builtins). Owned by the sequences/maps/RC lane.
 
-// sliceLit is the slice literal cl of slice type t.
 func sliceLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
 	let tr = fb.p.Tree
 	let mut xs = []int{}
@@ -24,41 +24,248 @@ func sliceLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Ref
 	d
 }
 
-// lenOf is len(x) of a slice or a string.
 func lenOf(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refused {
 	let v = try lowerExpr(pb, fb, x, -1)
+	let k = pb.tab.Types[fb.locals[v]].Kind
+	if k != mir.KSlice && k != mir.KString && k != mir.KMap {
+		return refuse("len: of a \(pb.tab.Types[fb.locals[v]].Name)")
+	}
 	let d = newLocal(fb, mir.TInt)
 	emit(fb, ins(mir.OLen, d, v, -1, -1))
 	d
 }
 
-// seqMethod is a builtin method of a sequence: x.Len(), x.Append(e),
-// x.Concat(y); rt is x's type.
-func seqMethod(pb mut Pb, fb mut Fb, ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
+func isByteSlice(tab mir.Table, t int) bool {
+	let tt = tab.Types[t]
+	if tt.Kind != mir.KSlice {
+		return false
+	}
+	let et = tab.Types[tt.Elem]
+	et.Kind == mir.KUint && et.Width == 1
+}
+
+func seqMethod(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
 	let tr = fb.p.Tree
 	let nargs = syntax.Len(ce.Args)
 	let k = pb.tab.Types[rt].Kind
+	if k == mir.KMap {
+		return try mapMethod(pb, fb, n, ce, se, name, rt)
+	}
 	if (k == mir.KSlice || k == mir.KString) && name == "Len" && nargs == 0 {
 		return try lenOf(pb, fb, se.X)
 	}
-	if k == mir.KSlice && name == "Append" && nargs == 1 {
+	if (k == mir.KSlice || k == mir.KString) && name == "Slice" && nargs == 2 {
 		let x = try lowerExpr(pb, fb, se.X, -1)
-		let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), pb.tab.Types[rt].Elem)
+		let lo = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+		let hi = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 1), mir.TInt)
 		let d = newLocal(fb, fb.locals[x])
-		emit(fb, ins(mir.OAppend, d, x, e, -1))
+		emit(fb, ins(mir.OSub, d, x, lo, hi))
 		return d
 	}
-	if k == mir.KSlice && name == "Concat" && nargs == 1 {
+	if k == mir.KSlice {
+		if name == "Append" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), pb.tab.Types[rt].Elem)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OAppend, d, x, e, -1))
+			return d
+		}
+		if name == "Concat" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+			return d
+		}
+		if name == "Clone" && nargs == 0 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceClone, d, x, -1, -1))
+			return d
+		}
+		if name == "Repeat" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceRepeat, d, x, cnt, -1))
+			return d
+		}
+		if name == "TakeAt" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let idx = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let tupT = mir.TupleOf(&pb.tab, []int{pb.tab.Types[fb.locals[x]].Elem, fb.locals[x]})
+			let d = newLocal(fb, tupT)
+			emit(fb, ins(mir.OSliceTakeAt, d, x, idx, -1))
+			return d
+		}
+		if name == "Reserve" && nargs == 1 {
+			let x = try lowerExpr(pb, fb, se.X, -1)
+			let extra = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, fb.locals[x])
+			emit(fb, ins(mir.OSliceGrow, d, x, extra, -1))
+			return d
+		}
+		if isByteSlice(pb.tab, rt) {
+			if name == "Text" && nargs == 0 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let d = newLocal(fb, mir.TString)
+				emit(fb, ins(mir.OBytesText, d, x, -1, -1))
+				return d
+			}
+			if name == "AppendString" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let s = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TString)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OBytesAppendStr, d, x, s, -1))
+				return d
+			}
+			if name == "AppendBytes" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+				return d
+			}
+			if name == "AppendFrom" && nargs == 2 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let st = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+				let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 1), mir.TInt)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OBytesAppendFrom, d, x, st, cnt))
+				return d
+			}
+			if name == "Grow" && nargs == 1 {
+				let x = try lowerExpr(pb, fb, se.X, -1)
+				let cnt = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+				let d = newLocal(fb, fb.locals[x])
+				emit(fb, ins(mir.OSliceGrow, d, x, cnt, -1))
+				return d
+			}
+		}
+	}
+	if k == mir.KString && name == "Bytes" && nargs == 0 {
 		let x = try lowerExpr(pb, fb, se.X, -1)
-		let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
-		let d = newLocal(fb, fb.locals[x])
-		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+		let bt = mir.SliceOf(&pb.tab, mir.Int(&pb.tab, 1, false))
+		let d = newLocal(fb, bt)
+		emit(fb, ins(mir.OStringBytes, d, x, -1, -1))
+		return d
+	}
+	if k == mir.KInt && pb.tab.Types[rt].Width == 4 && name == "RuneText" && nargs == 0 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OConv, d, x, -1, -1))
 		return d
 	}
 	refuse("call: builtin \(pb.tab.Types[rt].Name).\(name)")
 }
 
-// index is xs[i] of a slice or a string (a byte), bounds checked.
+func makeSliceCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, ix syntax.IndexExpr) int fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, ix.X) {
+	case syntax.Name:
+		if text(*fb, ix.X) == "MakeSlice" && syntax.Len(ce.Args) == 1 {
+			let to = try typeOf(pb, *fb, n)
+			let cap = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), mir.TInt)
+			let d = newLocal(fb, to)
+			emit(fb, ins(mir.OSliceMake, d, cap, -1, -1))
+			return d
+		}
+	case _:
+	}
+	refuse("call: of a value (first-class function)")
+}
+
+func isSeqExtern(pkgPath string, name string) bool {
+	if pkgPath == "core" {
+		return name == "Len" || name == "Append" || name == "reserveSlice" || name == "sliceWindow" || name == "sliceTakeAt" || name == "sliceConcat" || name == "sliceRepeat" || name == "mapGet" || name == "mapPut" || name == "Delete" || name == "mapTake" || name == "mapClone"
+	}
+	if pkgPath == "prelude" {
+		return name == "Append" || name == "Get" || name == "Delete" || name == "Put" || name == "Take" || name == "TakeAt" || name == "Slice" || name == "Clone" || name == "Concat" || name == "Repeat" || name == "Bytes" || name == "AppendString" || name == "AppendBytes" || name == "AppendFrom" || name == "Grow" || name == "Text" || name == "RuneText" || name == "MakeSlice"
+	}
+	false
+}
+
+func seqExtern(pb mut Pb, fb mut Fb, pkgPath string, name string, args []int, rt int) int fails Refused {
+	if name == "Len" && args.Len() == 1 {
+		let k = pb.tab.Types[fb.locals[args[0]]].Kind
+		if k != mir.KSlice && k != mir.KString && k != mir.KMap {
+			return refuse("len: of a \(pb.tab.Types[fb.locals[args[0]]].Name)")
+		}
+		let d = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OLen, d, args[0], -1, -1))
+		return d
+	}
+	if name == "MakeSlice" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceMake, d, args[0], -1, -1))
+		return d
+	}
+	if name == "RuneText" && args.Len() == 1 {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OConv, d, args[0], -1, -1))
+		return d
+	}
+	if args.Len() >= 1 && pb.tab.Types[fb.locals[args[0]]].Kind == mir.KMap {
+		return try mapExtern(pb, fb, name, args, rt)
+	}
+	if name == "Append" && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OAppend, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "Concat" || name == "sliceConcat" || name == "AppendBytes") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{args[0], args[1]}, S: "concat"})
+		return d
+	}
+	if (name == "Slice" || name == "sliceWindow") && args.Len() == 3 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSub, d, args[0], args[1], args[2]))
+		return d
+	}
+	if name == "Clone" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceClone, d, args[0], -1, -1))
+		return d
+	}
+	if (name == "Repeat" || name == "sliceRepeat") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceRepeat, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "TakeAt" || name == "sliceTakeAt") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceTakeAt, d, args[0], args[1], -1))
+		return d
+	}
+	if (name == "Grow" || name == "reserveSlice") && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OSliceGrow, d, args[0], args[1], -1))
+		return d
+	}
+	if name == "Bytes" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OStringBytes, d, args[0], -1, -1))
+		return d
+	}
+	if name == "Text" && args.Len() == 1 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesText, d, args[0], -1, -1))
+		return d
+	}
+	if name == "AppendString" && args.Len() == 2 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesAppendStr, d, args[0], args[1], -1))
+		return d
+	}
+	if name == "AppendFrom" && args.Len() == 3 {
+		let d = newLocal(fb, rt)
+		emit(fb, ins(mir.OBytesAppendFrom, d, args[0], args[1], args[2]))
+		return d
+	}
+	refuse("extern: \(pkgPath).\(name)")
+}
+
 func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) int fails Refused {
 	let tr = fb.p.Tree
 	if syntax.Len(ie.Indices) != 1 {
@@ -66,6 +273,9 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 	}
 	let x = try lowerExpr(pb, fb, ie.X, -1)
 	let xt = pb.tab.Types[fb.locals[x]]
+	if xt.Kind == mir.KMap {
+		return try mapIndex(pb, fb, x, xt, syntax.Item(tr, ie.Indices, 0))
+	}
 	let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
 	if xt.Kind == mir.KSlice {
 		let d = newLocal(fb, xt.Elem)
@@ -80,7 +290,6 @@ func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) i
 	refuse("index: of a \(xt.Name)")
 }
 
-// sliceExpr is xs[a:b] of a slice or a string.
 func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExpr) int fails Refused {
 	if se.Slice3 {
 		return refuse("slice: three indices")

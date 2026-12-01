@@ -74,6 +74,12 @@ func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, wan
 	}
 	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
 	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
+	if (pb.paths[pkg] == "prelude" || pb.paths[pkg] == "core") && dense.Unpack(cf.Body) == option.None {
+		let extName = nameText(cd.K.Parsed[cf.File], cf.Name)
+		if isSeqExtern(pb.paths[pkg], extName) {
+			return try seqExtern(pb, fb, pb.paths[pkg], extName, args, rt)
+		}
+	}
 	let r = try funcRef(pb, pkg, fi, targs)
 	let d = newLocal(fb, rt)
 	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
@@ -151,9 +157,11 @@ func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.Cal
 		let name = text(*fb, se.Sel)
 		let rt = optType(pb, *fb, se.X)
 		if rt >= 0 {
-			return try seqMethod(pb, fb, ce, se, name, rt)
+			return try seqMethod(pb, fb, n, ce, se, name, rt)
 		}
 		return refuse("call: unresolved selector \(name)")
+	case syntax.IndexExpr as ix:
+		try makeSliceCall(pb, fb, n, ce, ix)
 	case _:
 		refuse("call: of a value (first-class function)")
 	}
