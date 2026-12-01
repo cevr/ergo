@@ -86,7 +86,7 @@
 #      2 S108 decl.go:1910 "%s is the operation %s.%s here, which hides the type %s in the law; rename the operation or the type (types.md, Laws)"
 #      2 S108 decl.go:2058 "a constraint is an interface, not %s"
 #      2 S108 die.go:42 "%s is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf"
-#      2 S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)"
+#      4 S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)"
 #      2 S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)"
 #      2 S108 embed.go:34 "embedded takes one type and one path pattern: embedded[string](\"help.txt\")"
 #      2 S108 entry.go:502 "the after %sof machine %s must have the type %s, or Option[machines.Every[%s]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"
@@ -1268,7 +1268,7 @@
 2026-11-30 silent miss: S108 missing in neg defects seed 3: p.ergo 2:2+7: S108 die is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf
 2026-11-30 silent miss: S108 missing in neg defects seed 5: p.ergo 2:2+7: S108 die is not allowed directly in main: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf
 
-# == S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)": 2 sites; smallest program, neg durable seed 1:
+# == S108 durable.go:157 "%s requires its parameter %s to be pure, so the checker must see its %s: pass %s (rows.md, Footprints 6)": 4 sites; smallest program, neg durable seed 1:
 #   func gq7(f pure func(int) int) int { f(1) }
 #   func fq7(h func(int) int) int {
 #   	gq7(h)
@@ -1277,6 +1277,8 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg durable seed 1: p.ergo 3:6+1: S108 gq7 requires its parameter f to be pure, so the checker must see its function: pass a function's name, a call of a function whose body is one, or a parameter written pure (rows.md, Footprints 6)
 2026-11-30 silent miss: S108 missing in neg durable seed 4: p.ergo 5:6+1: S108 gq7 requires its parameter f to be pure, so the checker must see its function: pass a function's name, a call of a function whose body is one, or a parameter written pure (rows.md, Footprints 6)
+2026-12-01 silent miss: S108 missing in unused std/journal/memory/memory.ergo: p.ergo 127:28+7: S108 journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)
+2026-12-01 silent miss: S108 missing in unused std/journal/memory/memory.ergo: p.ergo 161:22+7: S108 journal.Start requires its parameter m to be pure, so the checker must see its step: pass a machine declaration's value X whose step names a function, a Machine literal whose Step names a function, a call of a function whose body is one of these, or a parameter written pure (rows.md, Footprints 6)
 
 # == S108 durable.go:168 "%s requires its parameter %s to be pure: %s (rows.md, Footprints 6)": 2 sites; smallest program, neg durable seed 2:
 #   import time
@@ -2071,8 +2073,8 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 16: p.ergo 28:9+47: S108 the value of this with holds Task[int, ], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
-2026-11-30 silent miss: S108 missing in neg contextvalues seed 8: p.ergo 12:9+47: S108 the value of this with holds Task[int, ], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 16: p.ergo 28:9+47: S108 the value of this with holds Task[int], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
+2026-11-30 silent miss: S108 missing in neg contextvalues seed 8: p.ergo 12:9+47: S108 the value of this with holds Task[int], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
 
 # == S110 stmt.go:237 "this value is not used; an expression statement is a call, try, catch or with": 2 sites; smallest program, neg typing seed 8:
 #   type y{}
