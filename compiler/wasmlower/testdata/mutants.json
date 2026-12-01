@@ -245,6 +245,16 @@
       "to": "",
       "rule": "An Index into a slice whose element is wider than one word (a []string parameter's) is refused: read as one word, it would be accepted and wrong.",
       "killers": ["compiler/wasmlower:law:WideSliceElementsAreRefused"]
+    },
+    {
+      "name": "wasmlower-index-of-element-field-accepted",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/wasmlower/heap.ergo",
+      "decl": "emitIndex",
+      "from": "\tif x.Fields.Len() > 0 {\n\t\treturn refuse(\"Index of a field of a slice's element\", \"only whole elements are read yet\")\n\t}\n",
+      "to": "",
+      "rule": "A read of xs[i].F is refused by name, never lowered as the whole element's word. Unjudged (crunch).",
+      "killers": ["compiler/wasmlower:law:ElementFieldOpsAreRefused"]
     }
   ]
 }

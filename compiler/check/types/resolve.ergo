@@ -536,6 +536,10 @@ func instance(s mut store.Store, e Env, h head, indices []dense.ID[syntax.Node])
 // row is the row the types xs write, in a capability row when uses: a
 // union stands for its variants (rowMembers), and wired[P] is its own
 // element.
+// RowElems is the failures the error row xs writes, each union written
+// there replaced by its members (rowElems).
+func RowElems(s mut store.Store, e Env, xs []dense.ID[syntax.Node]) []dense.ID[store.TKey] { rowElems(s, e, xs, false) }
+
 func row(s mut store.Store, e Env, xs []dense.ID[syntax.Node], uses bool) dense.ID[store.TKey] {
 	store.TRow(s, rowElems(s, e, xs, uses))
 }

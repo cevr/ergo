@@ -106,6 +106,16 @@ func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
 			t.file = f
 			t.fn = -1
 			walk(s, k, t, syntax.ContextDeclOf(p.Tree, d).Body)
+			let cd = syntax.ContextDeclOf(p.Tree, d)
+			match dense.Unpack(cd.Fails) {
+			case option.Some{Value: r}:
+				if syntax.KindOf(p.Tree, r) == syntax.KErrorRow {
+					let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+					let xs = rowItems(p, r)
+					t.Headers = t.Headers.Append(DecodeRow{Call: pnode(k, f, cd.Name), Errs: types.RowElems(s, env, xs)})
+				}
+			case option.None:
+			}
 		}
 	}
 	t.file = file
@@ -497,6 +507,16 @@ func caught(s mut store.Store, k Pkg, t mut Typer, ce syntax.CatchExpr, w Want, 
 
 // discarded types a statement list whose value is dropped: its last
 // expression is a statement too.
+// rowItems is the types the error row r writes, in order.
+func rowItems(p syntax.Parsed, r dense.ID[syntax.Node]) []dense.ID[syntax.Node] {
+	let l = syntax.ErrorRowOf(p.Tree, r).Types
+	let mut out = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(l) {
+		out = out.Append(syntax.Item(p.Tree, l, i))
+	}
+	out
+}
+
 func discarded(s mut store.Store, k Pkg, t mut Typer, l syntax.List) {
 	for i in 0..syntax.Len(l) {
 		stmt(s, k, t, syntax.Item(tree(k, t.file), l, i))

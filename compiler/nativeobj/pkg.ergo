@@ -236,8 +236,16 @@ type FieldGet { Dst int, Base int, Field int }
 // FieldSet writes Val to field index Field through pointer-to-record slot Ptr.
 type FieldSet { Ptr int, Field int, Val int }
 
-// Index reads element Idx from slice Slice into Dst with Go bounds checking.
-type Index { Dst int, Slice int, Idx int }
+// Index reads element Idx from slice Slice into Dst with Go bounds checking:
+// the element, or its field Fields[0], that record's field Fields[1] and so
+// on (only the words read are loaded).
+type Index { Dst int, Slice int, Idx int, Fields []int }
+
+// SetIndex writes Val into element Idx of slice Slice with Go bounds
+// checking: into the element's field Fields[0], that record's field
+// Fields[1] and so on (none: the whole element). The block is written in
+// place, as Go writes a slice's backing array; Val holds no counted word.
+type SetIndex { Slice int, Idx int, Fields []int, Val int }
 
 // SliceLit allocates and initializes a slice value from Elems into Dst.
 type SliceLit { Dst int, Elems []int }
@@ -315,7 +323,7 @@ type UnionData { Dst int, Src int, Tag int }
 type Trap { Why string }
 
 // Op is one instruction in a checked Func body.
-type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | FuncAddr | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
+type Op = Const | ConstStr | Zero | Arith | Convert | Len | Load | StorePtr | Store | AddrOf | RecordLit | FieldGet | FieldSet | Index | SetIndex | SliceLit | GetGlobal | SetGlobal | Call | CallClosure | Label | Jump | JumpIf | Return | ClosureEnv | Alloc | MakeClosure | FuncAddr | Append | SliceOp | StringIndex | MakeIface | IfaceIs | IfaceData | CallIface | MakeUnion | UnionTag | UnionData | Trap
 
 // Place is where an op comes from besides its line: its file, an index
 // of Package.Files (a file the IR names with an inline site tag when the
@@ -445,6 +453,8 @@ func OpUses(op Op) []int {
 		return []int{s.Ptr, s.Val}
 	case Index as idx:
 		return []int{idx.Slice, idx.Idx}
+	case SetIndex as si:
+		return []int{si.Slice, si.Idx, si.Val}
 	case SliceLit as sl:
 		return sl.Elems
 	case SetGlobal as s:

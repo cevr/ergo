@@ -26,7 +26,7 @@ import (
 // difference between the two is a difference of the sources. A link is
 // followed within the tree; one that leaves it reads the host. A
 // submodule is an empty folder. Every git call passes
-// --no-optional-locks (TestGitCallsTakeNoOptionalLocks). Close ends the one
+// --no-optional-locks (GitCallsTakeNoOptionalLocks). Close ends the one
 // git process a tree keeps for its reads.
 type GitTree struct {
 	top     string

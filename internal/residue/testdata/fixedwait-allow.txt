@@ -1,4 +1,4 @@
-# The tests that TestTestsWaitNoFixedTime admits: each waits a constant time
+# The tests that TestsWaitNoFixedTime admits: each waits a constant time
 # (time.After, time.Sleep, time.NewTimer or time.AfterFunc of a constant,
 # context.WithTimeout of one, a deadline of time.Now() plus one, a constant
 # WaitDelay or -timeout flag). A row is `path<TAB>function<TAB>reason`; a row

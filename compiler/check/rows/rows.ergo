@@ -71,8 +71,13 @@ type rowEnv {
 	// wired is the index in wiredRows of a call of a generic function whose
 	// error row writes wired[P], with that row instantiated (expr.Typer
 	// Wired); -1 for any other node.
-	wired      dense.Col[store.PNode, int],
-	wiredRows  []expr.DecodeRow,
+	wired     dense.Col[store.PNode, int],
+	wiredRows []expr.DecodeRow,
+	// builds is the typer's Builds: each with try C of a named context
+	// with its header's fails row.
+	builds []expr.DecodeRow,
+	// headers is the typer's Headers: each named context's header row.
+	headers    []expr.DecodeRow,
 	failures   []dense.ID[store.TKey],
 	failureSet Map[uint32, bool],
 	recSet     Map[string, bool],
@@ -322,6 +327,8 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		decRows:    t.Decodes,
 		wired:      ws,
 		wiredRows:  t.Wired,
+		builds:     t.Builds,
+		headers:    t.Headers,
 		failures:   failures,
 		failureSet: failureSet,
 		recSet:     recSet,
@@ -384,6 +391,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 	}
 	if !verdict.Refused {
 		out = out.Concat(machineEntries(env, s, k, bodyCap))
+		out = out.Concat(contextBuilds(env, s, k, bodyCap))
 	}
 	let mut withs = []WithFact{}
 	if !verdict.Refused {
@@ -1040,6 +1048,7 @@ func call(env rowEnv, w mut walker, s store.Store, k expr.Pkg, x dense.ID[syntax
 		if isWith(k.Parsed[w.file], c.Fun) && syntax.KindOf(tr, b.Value) == syntax.KBlockStmt {
 			for i in 0..syntax.Len(c.Args) {
 				chargeContext(env, w, s, k, syntax.Item(tr, c.Args, i))
+				buildFails(env, w, k, syntax.Item(tr, c.Args, i))
 			}
 			if env.facts {
 				withFacts(env, w, s, k, x, c, b.Value)

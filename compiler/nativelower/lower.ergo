@@ -51,6 +51,10 @@ type frame {
 	// bounded are the Index results whose bounds check cannot fail
 	// (inBounds): the Index loads without it.
 	bounded Map[int, bool],
+	// rechecked are the Index and SetIndex ops, by index, whose bounds
+	// check repeats one made earlier in the same straight run (rechecks):
+	// they load and store without it.
+	rechecked Map[int, bool],
 	// imm are the slots one Const defines and nothing else writes: they
 	// hold no register and no frame word, and every read is the constant
 	// (an immediate operand, or a move of it into the reader's register).
@@ -148,6 +152,8 @@ type fnCtx {
 	// pinned are the slots compiler/perceus does not follow (nativeplan.PinnedSlots):
 	// the function drops them when it returns.
 	pinned []int,
+	// at is the index of the op being lowered.
+	at int,
 }
 
 func copyWords(a mut objfmt.Amd64Asm, fr frame, dst int, dw int, src int, sw int, n int) {
@@ -318,10 +324,12 @@ func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, add
 		return true
 	}
 	match op {
-	case nativeobj.Const, nativeobj.ConstStr, nativeobj.Zero, nativeobj.Convert, nativeobj.Len, nativeobj.Index, nativeobj.StringIndex, nativeobj.RecordLit, nativeobj.AddrOf, nativeobj.Label, nativeobj.Jump, nativeobj.MakeUnion, nativeobj.UnionTag, nativeobj.UnionData, nativeobj.IfaceIs, nativeobj.IfaceData:
+	case nativeobj.Const, nativeobj.ConstStr, nativeobj.Zero, nativeobj.Convert, nativeobj.Len, nativeobj.Index, nativeobj.SetIndex, nativeobj.StringIndex, nativeobj.RecordLit, nativeobj.AddrOf, nativeobj.Label, nativeobj.Jump, nativeobj.MakeUnion, nativeobj.UnionTag, nativeobj.UnionData, nativeobj.IfaceIs, nativeobj.IfaceData:
 		false
 	case nativeobj.Arith as x:
-		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) == 0
+		// A string's concatenation calls the runtime; a float op uses the
+		// scratch registers only (float.ergo).
+		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) == 0 && !nativeobj.KindIsFloat(p.Types[f.Slots[x.Dst]].Kind)
 	case nativeobj.JumpIf as x:
 		p.Types[f.Slots[x.A]].Kind == nativeobj.KString
 	case nativeobj.FieldGet as x:
@@ -369,7 +377,7 @@ func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i i
 	case nativeobj.Const, nativeobj.Len, nativeobj.Index, nativeobj.UnionTag, nativeobj.IfaceIs, nativeobj.Call:
 		true
 	case nativeobj.Arith as x:
-		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0
+		nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0 || nativeobj.KindIsFloat(p.Types[f.Slots[x.Dst]].Kind)
 	case nativeobj.Convert as x:
 		f.Slots[x.Dst] == f.Slots[x.Src] || (nativeplan.IntWidth(p.Types[f.Slots[x.Dst]].Kind) > 0 && nativeplan.IntWidth(p.Types[f.Slots[x.Src]].Kind) > 0)
 		// Word copies, made as one parallel copy (copyMany).
@@ -596,7 +604,7 @@ func frameOf(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, plac
 		c = c + 8
 		sretOff = c
 	}
-	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded}
+	frame{off: off, words: words, size: (c + 15) / 16 * 16, sretOff: sretOff, alloc: alloc, imm: imm, addr: addr, saved: saved, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded, rechecked: rechecks(f)}
 }
 
 func inMemory(p nativeobj.Package, t int) bool fails nativeplan.NotLowered {
@@ -1161,7 +1169,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		if slotKind(*c, x.Dst) == nativeobj.KString && x.Kind == nativeobj.AAdd {
 			emitConcat(a, o, *c, x)
 		} else if nativeobj.KindIsFloat(slotKind(*c, x.Dst)) {
-			try emitFloatArith(a, *c, x)
+			try emitFloatArith(a, o, *c, x)
 		} else {
 			try emitArith(a, *c, x)
 		}
@@ -1333,7 +1341,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
 		}
 		let ri = regOr(a, c.fr, x.Idx, 0, rax)
-		if c.fr.bounded.Get(x.Dst) == option.None {
+		if c.fr.bounded.Get(x.Dst) == option.None && c.fr.rechecked.Get(c.at) == option.None {
 			let ok = objfmt.NewLabel(a)
 			let rl = regOr(a, c.fr, x.Slice, 1, rcx)
 			objfmt.CmpRR(a, ri, rl)
@@ -1341,25 +1349,20 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			defectIndexOf(a, *c, ri, rl)
 			objfmt.BindLabel(a, ok)
 		}
-		let ew = try nativeplan.SlotWords(c.p, c.f.Slots[x.Dst])
-		if ew == 1 {
+		let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem)
+		if ew == 1 && x.Fields.Len() == 0 {
 			let d = dstOr(c.fr, x.Dst, 0, rax)
 			a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
 			storeWord(a, c.fr, x.Dst, 0, d)
 			return
 		}
-		// An element of ew words (a []string's: data, length) starts at
-		// word idx*ew of the block.
-		objfmt.MovRR(a, rax, ri)
-		objfmt.MovImm64(a, rdx, uint64(ew))
-		objfmt.ImulRR(a, rax, rdx)
-		loadWord(a, c.fr, x.Slice, 0, rcx)
-		for w in 0..ew {
-			a.LoadIndex(rdx, rcx, rax, 8)
-			storeWord(a, c.fr, x.Dst, w, rdx)
-			objfmt.AddImm32(a, rax, 1)
-		}
+		// An element of ew words (a []string's: data, length; a record's
+		// fields) starts at word idx*ew of the block; only the words of
+		// the field read are loaded.
+		try emitIndexWords(a, *c, x, ri, ew)
 		try dupLoaded(a, o, *c, x.Dst)
+	case nativeobj.SetIndex as x:
+		try emitSetIndex(a, *c, x, c.fr.rechecked.Get(c.at) == option.None)
 	case nativeobj.StorePtr as x:
 		if c.addrDst.Get(x.Ptr) == option.None {
 			try dropReplaced(a, o, *c, x.Ptr, 0, x.Val)
@@ -1394,7 +1397,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.Jump as x:
 		objfmt.Jmp(a, try labelOf(*c, x.To))
 	case nativeobj.JumpIf as x:
-		try emitJumpIf(a, *c, x, try labelOf(*c, x.To), false)
+		try emitJumpIf(a, o, *c, x, try labelOf(*c, x.To), false)
 	case nativeobj.Call as x:
 		let ho = handOverArg(x.Target)
 		if ho >= 0 && ho < x.Args.Len() {
@@ -1514,7 +1517,7 @@ func emitStrSub(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj
 	storeWord(a, c.fr, x.Dst, 1, rdx)
 }
 
-func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {
+func emitJumpIf(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.A)
 	if k == nativeobj.KIface && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe) {
 		let skip = objfmt.NewLabel(a)
@@ -1541,15 +1544,8 @@ func emitJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32, n
 	}
 	if nativeobj.KindIsFloat(k) {
 		// A float comparison's negation is not the flipped condition (NaN
-		// is unordered): the inverted branch jumps over a jump to to.
-		if neg {
-			let skip = objfmt.NewLabel(a)
-			emitFloatJumpIf(a, c, x, skip)
-			objfmt.Jmp(a, to)
-			objfmt.BindLabel(a, skip)
-		} else {
-			emitFloatJumpIf(a, c, x, to)
-		}
+		// is unordered): its complement (objfmt.FloatJumpUnless).
+		emitFloatJumpIf(a, o, c, x, to, neg)
 		return
 	}
 	let ptrEq = k == nativeobj.KPtr && (x.Cond == nativeobj.CEq || x.Cond == nativeobj.CNe)
@@ -1859,7 +1855,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		}
 	}
 	let pinned = nativeplan.PinnedSlots(p, f)
-	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f)}
+	let mut c = fnCtx{p: p, f: f, fr: fr, labels: labels, strSym: []uint32{}, strs: []string{}, div: objfmt.EnsureUndefSym(o, DivDefectSym), index: objfmt.EnsureUndefSym(o, IndexDefectSym), oom: objfmt.EnsureUndefSym(o, OOMDefectSym), addrDst: nativeplan.AddrDsts(f, pinned), pinned: pinnedList(f, pinned), consts: nativeplan.ConstSlots(f), at: 0}
 	a.Pos(fileName(p, f.File), uint32(f.Line), uint32(f.Col), true)
 	if !fr.leaf {
 		objfmt.Prologue(&a, uint32(fr.size))
@@ -1932,6 +1928,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		}
 		fr.clob = i < fr.clobs.Len() && fr.clobs[i]
 		c.fr.clob = fr.clob
+		c.at = i
 		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
 		let pc = uint32(a.Code.Size())
 		match op {
@@ -1948,11 +1945,11 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		case nativeobj.JumpIf as x:
 			if taken.Len() > 0 {
 				let stub = objfmt.NewLabel(&a)
-				try emitJumpIf(&a, c, x, stub, false)
+				try emitJumpIf(&a, o, c, x, stub, false)
 				stubs = stubs.Append(rcStub{label: stub, to: try labelOf(c, x.To), ops: taken})
 			} else if invertible(c, x) && fallsTo(f, plan, i, x.To) >= 0 {
 				// jcc L1; jmp L2; L1: is jncc L2; L1:
-				try emitJumpIf(&a, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)
+				try emitJumpIf(&a, o, c, x, try labelOf(c, fallsTo(f, plan, i, x.To)), true)
 				skip = i + 1
 			} else {
 				try emitOp(&a, o, &c, op)

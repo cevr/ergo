@@ -1,4 +1,4 @@
-# The blocking waits in runtime/v1 that TestRuntimeWaitsPark admits
+# The blocking waits in runtime/v1 that RuntimeWaitsPark admits
 # unparked. A row is `path<TAB>function<TAB>reason`; a row that admits no
 # unparked wait fails the test. Every other blocking wait parks its task, so
 # a clock's domain sees it (runtime.md, Machines and actors 11.16).

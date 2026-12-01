@@ -26,7 +26,7 @@ package lower
 // missed reads poison and fails the program's own tests. The receipt of
 // a shortcut is its site count: Taken in the lowering's stats.
 //
-// internal/residue's TestShortcutsAreRegistered holds the registry to the
+// scripts/residue's ShortcutsAreRegistered holds the registry to the
 // source: every takes call names a row and sits in that row's admission
 // function, and every row has its admission, reference, agreement test
 // and mutant. TestTestBuildsTakeNoShortcut lowers a witness of each row
@@ -355,7 +355,7 @@ func shortcutNamed(name string) *shortcut {
 // test build, which lowers every site to its checking form, unless the
 // shortcut is one the test build takes too (inTests), and not when the
 // shortcut's reference lowering is selected. Only the shortcut's
-// admission function asks (TestShortcutsAreRegistered).
+// admission function asks (ShortcutsAreRegistered).
 func (l *lowerer) takes(name string) bool {
 	s := shortcutNamed(name)
 	if l.tests != nil && !s.inTests {

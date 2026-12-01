@@ -872,15 +872,10 @@
     "TestUTF16RangeCountsCodeUnitsAndNormalizesCRLF": 0
   },
   "ergo.local/prototype/internal/residue": {
-    "TestCompilerReadsNoStdMembership": 0.9,
     "TestContextResidue": 0.07,
+    "TestErgoDeclSpansMatchTheParser": 5.52,
     "TestGitCallRule": 0,
-    "TestGitCallsTakeNoOptionalLocks": 0.36,
-    "TestResidueCandidatesCover": 0,
-    "TestResidueGrepIsLiteral": 0,
-    "TestResidueGrepMissesNothing": 2.84,
-    "TestRowResidue": 0.17,
-    "TestTestsCompareNoWallClock": 0.26,
+    "TestMemoKeepsWhatARuleReads": 19.68,
     "TestWallClockRule": 0,
     "TestWallClockStaleRow": 0
   },
