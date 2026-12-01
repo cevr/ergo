@@ -742,10 +742,11 @@ let dupPkgs = []wsPkg{
 
 // recPkgs is two packages of a test workspace beside dupPkgs: m/rec
 // declares records, m/use writes literals of them, one key of a record of
-// one field (twice, one suppressed) and type arguments its values give.
+// one field (twice, one suppressed) and type arguments its values give,
+// and a catch of one arm compact-catch reports.
 let recPkgs = []wsPkg{
 	wsPkg{path: "m/rec", imports: []int{}, entry: false, files: [](string, string){("rec/rec.ergo", "type Id { Text string }\ntype Box[T] { Value T }\ntype Two { A int, B int }\n")}},
-	wsPkg{path: "m/use", imports: []int{5}, entry: false, files: [](string, string){("use/use.ergo", "import m/rec\n\nfunc f() int {\n\tlet id = rec.Id{Text: \"x\"}\n\t// ergo-lint-disable-next-line one-field-key -- kept\n\tlet j = rec.Id{Text: \"y\"}\n\tlet b = rec.Box[int]{Value: 3}\n\tlet t = rec.Two{A: 1}\n\tlet _ = id\n\tlet _ = j\n\tlet _ = t\n\tb.Value\n}\n")}},
+	wsPkg{path: "m/use", imports: []int{5}, entry: false, files: [](string, string){("use/use.ergo", "import m/rec\n\nfunc f() int {\n\tlet id = rec.Id{Text: \"x\"}\n\t// ergo-lint-disable-next-line one-field-key -- kept\n\tlet j = rec.Id{Text: \"y\"}\n\tlet b = rec.Box[int]{Value: 3}\n\tlet t = rec.Two{A: 1}\n\tlet _ = id\n\tlet _ = j\n\tlet _ = t\n\tb.Value\n}\n\ntype Bad {}\n\nfunc g(n int) int fails Bad {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc h() int {\n\tg(1) catch {\n\tcase Bad:\n\t\t0\n\t}\n}\n")}},
 }
 
 let copiesPkgs = slices.Concat(dupPkgs, recPkgs)
@@ -795,7 +796,8 @@ test DuplicateFuncsReportTiersAndDestinations {
 // KeepsTree, finds and suppresses what the run over the trees does,
 // whichever packages carry them: duplicate-func through the Copies, and
 // the record-literal rules through the RecordFacts, a package's literal
-// of another package's record among them.
+// of another package's record among them, and compact-catch through the
+// Catches.
 law CopiesStandInForTrees(pick int) {
 	let (inp, ws) = workspaceOf(copiesPkgs, []string{"strings"})
 	let conf = Configure(DefaultConfig(), []string{}, Map[string, string]{}) catch {

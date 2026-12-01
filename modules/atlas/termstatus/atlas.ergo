@@ -143,7 +143,7 @@ func TakenUp(id string, runs []string, open []memory.AsyncQuestion, last option.
 	if ownerAsked(open, runs) != option.None {
 		return option.None
 	}
-	let up = option.Some[Record]{Record{ID: id, App: "", Title: id, State: Working{Unknown}, Msg: "taken up"}}
+	let up = option.Some{Record{ID: id, App: "", Title: id, State: Working{Unknown}, Msg: "taken up"}}
 	match last {
 	case option.None:
 		up

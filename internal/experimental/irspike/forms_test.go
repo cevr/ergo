@@ -79,6 +79,11 @@ func lowerBoth(t *testing.T, c formCase) (formRun, bool) {
 		}
 	}
 	var r formRun
+	// The known-variant pass reads the erased forms (Was), so the
+	// reference, which builds none, never takes it: the erasure is
+	// compared without it (Order's calm, a match on a variant built in
+	// place, is one the pass takes).
+	defer lower.SetKnownLoweringForTest(lower.SetKnownLoweringForTest("off"))
 	u, err := Load(path)
 	if err != nil {
 		return r, false

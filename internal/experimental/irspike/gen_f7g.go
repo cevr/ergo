@@ -293,8 +293,9 @@ func (g *fgen) callsStmt(in string, budget, k int) {
 	case 2:
 		switch g.sub("calls2", 4) {
 		case 0:
-			// Positional: each element sets the field of its place.
-			g.shown(in, fmt.Sprintf("(Pt{%s, %s}).B - (Pt{%s, %s}).A", g.indexed(3), g.traced(), g.local(), g.expr(1)))
+			// Keyed: each element sets its field (a record literal names its
+			// fields since 6d07e6d722).
+			g.shown(in, fmt.Sprintf("(Pt{A: %s, B: %s}).B - (Pt{A: %s, B: %s}).A", g.indexed(3), g.traced(), g.local(), g.expr(1)))
 			return
 		case 1:
 			// A fallible call whose row is empty here, before a call.

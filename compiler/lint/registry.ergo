@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -84,6 +84,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("cause-dropped", "L136", SeverityWarning, "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false),
 		ruleDef("cognitive-complexity", "L107", SeverityWarning, "split it into functions that each do one thing", false, true),
 		ruleDef("commented-code", "L143", SeverityHint, "delete it; the history keeps it", false, false),
+		ruleDef("compact-catch", "L180", SeverityWarning, "write the catch on one line: f() catch { case Bad: 0 }", true, false),
 		ruleDef("concat-in-loop", "L147", SeverityHint, "append the parts to a []string and strings.Join them after the loop, or write them to a strings.Builder", false, false),
 		ruleDef("concept-file-names", "L113", SeverityWarning, "name it for what it holds (AGENTS.md, Go layout)", false, true),
 		ruleDef("console-outside-entry", "L134", SeverityWarning, "return the text to the caller and print it in the entry or a host package", false, false),
@@ -192,7 +193,7 @@ func IsReservedRuleName(name string) bool {
 }
 
 let builtinPresetMap = Map[string, []string]{
-	Recommended: []string{"duplicate-func", "one-field-key", "redundant-type-args"},
+	Recommended: []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args"},
 	Justifiers:  []string{
 		"silent-catch", "foreign-error-public", "foreign-where-std",
 		"deprecated", "unbounded-collect", "race-for-timeout",
@@ -241,7 +242,7 @@ func PresetRuleNames(name string) ([]string, bool) {
 }
 
 test RegistryHasAll72BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 78
+	assert allRulesList.Len() == 79
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)
