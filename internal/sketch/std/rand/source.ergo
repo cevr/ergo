@@ -1,7 +1,7 @@
-import os
 // The providers of Random: a seeded one for tests and replays, and the
 // host's (std-align S2c).
 
+import os
 
 // Stream is the state of a PCG provider: Go's *rand.Rand over a PCG
 // source, behind a lock, so tasks that share one provider draw from one

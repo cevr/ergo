@@ -8,9 +8,9 @@
 // law's fact on a repository they make, and the model's laws in memory.
 
 import exec
+import os
 import github.com/cevr/ergo/modules/work/git
 import github.com/cevr/ergo/modules/work/work
-import os
 
 let onHost = context needs os.TestAmbient { work.Vcs: Checkout(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))) }
 

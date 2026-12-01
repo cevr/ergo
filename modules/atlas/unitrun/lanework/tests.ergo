@@ -2,8 +2,8 @@
 
 import exec
 import fs
-import github.com/cevr/ergo/modules/atlas/unitrun
 import os
+import github.com/cevr/ergo/modules/atlas/unitrun
 
 let onScript = context needs os.TestAmbient { unitrun.Workspace: scriptedLanes() }
 

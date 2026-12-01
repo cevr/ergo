@@ -1,9 +1,9 @@
-import os
 // Secure: random bytes fit for keys, tokens and identifiers (std-spike
 // D3), apart from Random, whose draws are fast and replayable but
 // predictable. Go keeps the two apart as crypto/rand and math/rand/v2;
 // Effect has one Random, so a token drawn from it is guessable.
 
+import os
 
 // Secure draws bytes no one can predict: SecureHost is the operating
 // system's source (Go's crypto/rand). SeededSecure is a replayable
