@@ -1,4 +1,5 @@
 import json
+import option
 import strings
 
 // QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).
@@ -88,6 +89,42 @@ func ReadStatement(text string) string fails InvalidInput {
 		return strings.FromBytes(b[0:end])
 	}
 	text
+}
+
+// ReadStatementAdmitsOneRead verifies that ReadStatement admits exactly the texts that hold one SELECT, WITH or VALUES statement, whatever comments, strings or quoted names hold a semicolon, and returns each without its closing semicolon.
+law ReadStatementAdmitsOneRead(codes []int) {
+	let words = []string{"SELECT", "select", "WITH", "Values", "INSERT", "PRAGMA", "ATTACH", "DELETE", "explain"}
+	let bodies = []string{" 1", " 'a;b'", " \"c;d\"", " [e;f]", " `g;h`", " -- x;\n 2", " /* ; */ 3", " 'it''s;'"}
+	let leads = []string{"", "  ", "-- note\n", "/* c */ "}
+	let tails = []string{"", ";", "; ", ";\n-- end", "; DELETE FROM units", ";;"}
+	for c in codes {
+		let a = ((c % 100000) + 100000) % 100000
+		let word = words[a % words.Len()]
+		let body = bodies[(a / 9) % bodies.Len()]
+		let lead = leads[(a / 72) % leads.Len()]
+		let t = (a / 288) % tails.Len()
+		let upper = strings.ToUpper(word)
+		let admit = (upper == "SELECT" || upper == "WITH" || upper == "VALUES") && t < 4
+		match lawRead(lead + word + body + tails[t]) {
+		case option.Some[string] as got:
+			if !admit || got.Value != lead + word + body {
+				return false
+			}
+		case option.None:
+			if admit {
+				return false
+			}
+		}
+	}
+	true
+}
+
+func lawRead(text string) option.Option[string] {
+	let stmt = ReadStatement(text) catch {
+	case InvalidInput:
+		return option.None
+	}
+	option.Some[string]{Value: stmt}
 }
 
 func isSpace(ch byte) bool {

@@ -123,6 +123,123 @@ func cellOf(v sql.Value) orchestrate.Cell {
 	}
 }
 
+func CheckQueryNeverWrites(_ livePersistence) bool needs go.Foreign {
+	let (dir, name) = nextVerifyDBPath("query-ro") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let file = Open(dir + "/" + name) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let fileOK = queryNeverWritesOn(file, true)
+	file.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	cleanupVerifyDB(dir, name)
+	let memory = Open(":memory:") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let memoryOK = queryNeverWritesOn(memory, false)
+	memory.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	fileOK && memoryOK
+}
+
+// queryWrites is every kind of write a query might try: rows, schema,
+// pragmas, a second statement after a read, a write in a WITH, attaching
+// another database and lifting query_only.
+func queryWrites() []string {
+	[]string{
+		"INSERT INTO units (repo, run, id, title, requires_json, status, created_at, updated_at) VALUES ('repo', 'q', 'x', 't', '[]', 'open', 'a', 'a')",
+		"UPDATE units SET title = 'changed'",
+		"DELETE FROM units",
+		"DELETE FROM sessions",
+		"REPLACE INTO queue (key, priority, title, body, status, tags_json, updated_at) VALUES ('k', 1, 't', 'b', 'open', '[]', 'a')",
+		"INSERT INTO event_log SELECT * FROM event_log",
+		"DROP TABLE sessions",
+		"CREATE TABLE extra (a TEXT)",
+		"CREATE INDEX idx_extra ON units (title)",
+		"ALTER TABLE units ADD COLUMN extra TEXT",
+		"PRAGMA user_version = 99",
+		"PRAGMA query_only = 0",
+		"VACUUM",
+		"SELECT 1; DELETE FROM units",
+		"WITH x AS (SELECT 1) DELETE FROM units",
+		"WITH x AS (SELECT 1) INSERT INTO queue (key, priority, title, body, status, tags_json, updated_at) VALUES ('w', 1, 't', 'b', 'open', '[]', 'a')",
+		"ATTACH DATABASE ':memory:' AS scratch",
+		"CREATE TABLE scratch.t (a TEXT)",
+		"INSERT INTO units (repo, run, id, title, requires_json, status, created_at, updated_at) VALUES ('repo', 'q', 'y', 't', '[]', 'open', 'a', 'a')",
+		"DETACH DATABASE scratch",
+	}
+}
+
+func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
+	let u = func(id string) orchestrate.UnitKey { orchestrate.UnitKey{Repo: "repo", Run: "q", ID: id} }
+	let seeded = migExec(st, migEnv(1, "root", orchestrate.OpenUnit{Key: u("u2"), Title: "Two", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})) &&
+		migExec(st, migEnv(2, "root", orchestrate.OpenUnit{Key: u("u1"), Title: "One 'quoted'", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})) &&
+		migExec(st, migEnv(3, "root", orchestrate.OpenUnit{Key: u("u3"), Title: "Three", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})) &&
+		migExec(st, migEnv(4, "root", migReport("ses-q", 1)))
+	let before = migDump(st)
+	let svc = orchestrate.NewService(st, time.NewManual(0))
+	let mut refused = true
+	for stmt in queryWrites() {
+		let _ = svc.Query(orchestrate.QueryInput{SQL: stmt, Limit: json.Absent}) catch {
+		case orchestrate.InvalidInput:
+			orchestrate.QueryResult{Columns: []string{}, Rows: [][]orchestrate.Cell{}, Truncated: false}
+		case _:
+			refused = false
+			orchestrate.QueryResult{Columns: []string{}, Rows: [][]orchestrate.Cell{}, Truncated: false}
+		}
+		if bypass {
+			let lifts = strings.HasPrefix(stmt, "ATTACH") || strings.HasPrefix(stmt, "DETACH") || strings.HasPrefix(stmt, "PRAGMA query_only") || strings.Contains(stmt, "scratch.")
+			let ran = readerRows(st.reader, st.err, stmt) catch {
+			case _:
+				[]sql.Row{}
+			}
+			let _ = ran
+			let wrote = readerWrote(st)
+			refused = refused && (lifts || !wrote)
+		}
+	}
+	let unchanged = before.Len() > 0 && migDump(st) == before
+	let selected = svc.Query(orchestrate.QueryInput{SQL: "SELECT repo, run, id, title FROM units WHERE run = 'q' ORDER BY id;", Limit: json.Absent}) catch {
+	case _:
+		return false
+	}
+	let listed = svc.UnitList(orchestrate.UnitListInput{Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "q"}, Status: json.Absent, Limit: json.Absent, Offset: json.Absent}) catch {
+	case _:
+		return false
+	}
+	let mut same = selected.Columns == []string{"repo", "run", "id", "title"} && selected.Rows.Len() == listed.Items.Len() && !selected.Truncated
+	for i, item in listed.Items {
+		same = same && i < selected.Rows.Len() && selected.Rows[i] == []orchestrate.Cell{orchestrate.CellText{Value: item.Key.Repo}, orchestrate.CellText{Value: item.Key.Run}, orchestrate.CellText{Value: item.Key.ID}, orchestrate.CellText{Value: item.Title}}
+	}
+	let capped = svc.Query(orchestrate.QueryInput{SQL: "SELECT id FROM units WHERE run = 'q' ORDER BY id", Limit: json.Present[int]{Value: 2}}) catch {
+	case _:
+		return false
+	}
+	seeded && refused && unchanged && same && listed.Items.Len() == 3 && capped.Rows.Len() == 2 && capped.Truncated
+}
+
+// readerWrote is whether a statement run on the read-only connection left a trace
+// in the ledger a later read sees.
+func readerWrote(st Store) bool needs go.Foreign {
+	let probe = "SELECT (SELECT count(*) FROM units WHERE title = 'changed' OR run = 'q' AND id IN ('x', 'y')) + (SELECT count(*) FROM queue) + (SELECT count(*) FROM sqlite_master WHERE name IN ('extra', 'idx_extra')) + (SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM sessions) + (SELECT CASE WHEN count(*) = 3 THEN 0 ELSE 1 END FROM units WHERE run = 'q') + (SELECT CASE WHEN user_version = 6 THEN 0 ELSE 1 END FROM pragma_user_version)"
+	let rows = readOn(st.db, st.err, func() []sql.Row fails orchestrate.StoreFailed needs sql.Tx { try queryTx(probe, []sql.Value{}) }) catch {
+	case orchestrate.StoreFailed:
+		return true
+	}
+	let n = intAt(rows[0], 0, "probe") catch {
+	case orchestrate.StoreFailed:
+		return true
+	}
+	n != 0
+}
+
 // Session looks up one session row by its id.
 func Session(s Store, id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs go.Foreign {
 	try readOn(s.db, s.err, func() option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx { try querySessionTx(id) })
