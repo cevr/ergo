@@ -18,14 +18,14 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lawfix"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketch/testplan"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lawfix"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0/testplan"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerTestplanLawsRun runs the co-located tests and laws of the
@@ -49,8 +49,8 @@ func TestCompilerTestplanLawsRun(t *testing.T) {
 }
 
 // TestCompilerTestplanAgrees checks byte-for-byte parity between Go's
-// internal/cases, internal/lawledger, internal/sketch/testplan, and
-// internal/sketch/lawfix (+ check S115 placement) and the pure-Ergo
+// internal/cases, internal/lawledger, internal/stage0/testplan, and
+// internal/stage0/lawfix (+ check S115 placement) and the pure-Ergo
 // compiler/{cases,testplan,lawfix} packages via compiler/cmd/testplandump.
 func TestCompilerTestplanAgrees(t *testing.T) {
 	needsBuild(t)
@@ -746,8 +746,8 @@ func agreeTestplanCorpus(t *testing.T, ctx context.Context, dump string) {
 	for _, d := range dirs {
 		r := rel(d)
 		if strings.HasPrefix(r, "examples/calc") || strings.HasPrefix(r, "examples/counter") ||
-			strings.HasPrefix(r, "examples/kvstore") || strings.HasPrefix(r, "internal/sketch/std/option") ||
-			strings.HasPrefix(r, "internal/sketch/std/slices") {
+			strings.HasPrefix(r, "examples/kvstore") || strings.HasPrefix(r, "std/option") ||
+			strings.HasPrefix(r, "std/slices") {
 			picked = append(picked, d)
 		}
 	}

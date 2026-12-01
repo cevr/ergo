@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // The test result cache (g-b2), go test's cache of a passing result: the
@@ -59,7 +59,7 @@ func ledgerPart(path string) string {
 		b.WriteString("no ledger")
 	}
 	if path != "" {
-		casesPath := filepath.Join(filepath.Dir(path), sketchfront.CorpusFile)
+		casesPath := filepath.Join(filepath.Dir(path), stage0front.CorpusFile)
 		if data, err := os.ReadFile(casesPath); err == nil {
 			b.WriteString("\ncases ")
 			b.Write(data)
@@ -130,7 +130,7 @@ func testResultKey(opts fileOptions, tc build.Toolchain, args []string, limit ui
 	// A full run writes the law ledger; a run that finds another ledger
 	// than the stored run left is no hit. Where the stage report goes
 	// changes no verdict.
-	return lawcache.TestResultKey(toolchainIdentity(tc), ledgerPart(ledger), limit, args, os.Environ(), sketchfront.StageReportVariable)
+	return lawcache.TestResultKey(toolchainIdentity(tc), ledgerPart(ledger), limit, args, os.Environ(), stage0front.StageReportVariable)
 }
 
 // testResult is the output of a passing run.

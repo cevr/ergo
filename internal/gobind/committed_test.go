@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
+	"github.com/cevr/ergo/internal/gobind"
 )
 
 // TestCommittedBindingsAreCurrent regenerates every binding a module of

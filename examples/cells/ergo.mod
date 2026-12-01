@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/cells
+module github.com/cevr/ergo/examples/cells

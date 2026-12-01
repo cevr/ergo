@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The machine actor (actor.go; runtime.md, Machines and actors 11) against

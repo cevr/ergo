@@ -1,7 +1,7 @@
 import actor
-import ergo.local/prototype/examples/dashgui/feed
-import ergo.local/prototype/examples/dashgui/screen
-import ergo.local/prototype/examples/dashgui/synth
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/screen
+import github.com/cevr/ergo/examples/dashgui/synth
 import gen
 import machines
 import queue

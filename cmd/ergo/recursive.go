@@ -11,13 +11,13 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 func recursivePattern(path string) bool { return filepath.Base(filepath.Clean(path)) == "..." }
@@ -73,7 +73,7 @@ func recursiveTestCommand(opts fileOptions) error {
 	packages, loads, shared := loadSharedFS(opts, opts.platform, w.fsys())
 	if !shared {
 		var err error
-		packages, err = sketchfront.DiscoverPackagesThrough(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
+		packages, err = stage0front.DiscoverPackagesThrough(w.fsys(), filepath.Dir(filepath.Clean(opts.file)))
 		if err != nil {
 			return invalidInvocation(err)
 		}
@@ -155,7 +155,7 @@ func recursiveTestCommand(opts fileOptions) error {
 	}
 	if w != nil && complete {
 		if data, err := json.Marshal(finalKept); err == nil {
-			w.recordAs(sketchfront.WarmAnswer{Test: data}, ledgerPart(ledger))
+			w.recordAs(stage0front.WarmAnswer{Test: data}, ledgerPart(ledger))
 		}
 	}
 	if !anyMatched {
@@ -195,19 +195,19 @@ func (module moduleTestOptions) select_(one *fileOptions, l loaded) (bool, error
 }
 
 // loadShared loads the packages below opts.file with one load of each
-// module (sketchfront.CheckPackages; at a workspace root, one per member,
+// module (stage0front.CheckPackages; at a workspace root, one per member,
 // in selection order): each package as loadFolder loads it alone, the
 // same source, snapshot, analysis and result. ok is false when
 // they cannot share a load or a package does not check; the caller then
 // loads each package alone, which reports it as before.
-func loadShared(opts fileOptions, platform gobind.Platform) ([]sketchfront.PackageTarget, []loaded, bool) {
+func loadShared(opts fileOptions, platform gobind.Platform) ([]stage0front.PackageTarget, []loaded, bool) {
 	return loadSharedFS(opts, platform, nil)
 }
 
 // loadSharedFS is loadShared reading discovery and the load through fsys
 // (a warm request's Recorder); nil reads the host.
-func loadSharedFS(opts fileOptions, platform gobind.Platform, fsys sketchfront.FS) ([]sketchfront.PackageTarget, []loaded, bool) {
-	packages, err := sketchfront.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
+func loadSharedFS(opts fileOptions, platform gobind.Platform, fsys stage0front.FS) ([]stage0front.PackageTarget, []loaded, bool) {
+	packages, err := stage0front.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return nil, nil, false
 	}
@@ -219,18 +219,18 @@ func loadSharedFS(opts fileOptions, platform gobind.Platform, fsys sketchfront.F
 		}
 		dirs[i] = sources[i].Admitted()
 	}
-	var analyses []sketchfront.Analysis
+	var analyses []stage0front.Analysis
 	for start := 0; start < len(dirs); {
 		end := start + 1
 		for end < len(dirs) && packages[end].Root == packages[start].Root {
 			end++
 		}
-		var as []sketchfront.Analysis
+		var as []stage0front.Analysis
 		var err error
 		if fsys == nil {
-			as, err = sketchfront.CheckPackages(dirs[start:end], platform)
+			as, err = stage0front.CheckPackages(dirs[start:end], platform)
 		} else {
-			as, err = sketchfront.CheckPackagesFS(fsys, dirs[start:end], platform)
+			as, err = stage0front.CheckPackagesFS(fsys, dirs[start:end], platform)
 		}
 		if err != nil {
 			return nil, nil, false
@@ -252,7 +252,7 @@ func loadSharedFS(opts fileOptions, platform gobind.Platform, fsys sketchfront.F
 			result:   a.Result(a.Text(), opts.target),
 		}
 		// A package of a shared load does not check only by its module's
-		// judgment of its law bindings (sketchfront.CheckPackages, a law
+		// judgment of its law bindings (stage0front.CheckPackages, a law
 		// no package of the module feeds), which a load of it alone cannot
 		// make: it is reported here, and the others still run.
 		if !loads[i].result.Checked && len(a.Diagnostics) == 0 {
@@ -275,7 +275,7 @@ func recursiveCheckCommandIO(opts fileOptions, outW, errW io.Writer) error {
 	if shared, err := sharedCheckCommandIO(opts, outW, errW); shared {
 		return err
 	}
-	packages, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
+	packages, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return invalidInvocation(err)
 	}
@@ -391,7 +391,7 @@ func sharedCheckCommandIO(opts fileOptions, outW, errW io.Writer) (shared bool, 
 }
 
 // sharedTestCommand runs `ergo test DIR/...` with one load of the module
-// and one test binary (TEST-one; sketchfront.CheckPackages, BuildTests):
+// and one test binary (TEST-one; stage0front.CheckPackages, BuildTests):
 // the binary runs once per selected package, so each package prints what
 // its own test binary prints, under the same package line, with the same
 // exit status rules as recursiveCommand. It does not run (shared false)
@@ -416,7 +416,7 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 		index int // in the test module; -1 when the package does not run
 	}
 	runs := make([]selected, len(packages))
-	var built []sketchfront.Analysis
+	var built []stage0front.Analysis
 	refused := false
 	for i, l := range loads {
 		a := l.analysis
@@ -471,7 +471,7 @@ func sharedTestCommand(opts fileOptions, module moduleTestOptions) (shared bool,
 		// where it belongs, so its output is kept back but for one line
 		// saying the packages are tested alone (sharedFallback).
 		var held bytes.Buffer
-		if _, err := sketchfront.BuildTests(built, sketchfront.BuildRequest{
+		if _, err := stage0front.BuildTests(built, stage0front.BuildRequest{
 			Output:     binary,
 			Cache:      build.Cache{Root: root},
 			Toolchain:  tc,
@@ -549,7 +549,7 @@ func storedTestBinary(l loaded, output, root string, tc build.Toolchain) (string
 		return "", true
 	}
 	tc.Stored = true
-	_, err := sketchfront.Build(l.analysis, sketchfront.BuildRequest{
+	_, err := stage0front.Build(l.analysis, stage0front.BuildRequest{
 		Mode:      build.ModeTest,
 		Source:    l.source.Admitted(),
 		Output:    output,
@@ -619,7 +619,7 @@ func replayModuleVerdict(opts fileOptions, data []byte) error {
 
 // loadPackageThrough is load reading through fsys (a warm request's
 // Recorder); nil reads the host.
-func loadPackageThrough(fsys sketchfront.FS, path, target string) (loaded, error) {
+func loadPackageThrough(fsys stage0front.FS, path, target string) (loaded, error) {
 	platform, err := platformOf("", false, os.Getenv("GOOS"), os.Getenv("GOARCH"))
 	if err != nil {
 		return loaded{}, err
@@ -632,8 +632,8 @@ func loadPackageThrough(fsys sketchfront.FS, path, target string) (loaded, error
 // the run: the existing test command's stronger exit status is preserved.
 // fsys, when not nil, is the file system discovery reads through (a warm
 // request's Recorder).
-func recursiveCommand(opts fileOptions, fsys sketchfront.FS, run func(fileOptions) error) error {
-	packages, err := sketchfront.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
+func recursiveCommand(opts fileOptions, fsys stage0front.FS, run func(fileOptions) error) error {
+	packages, err := stage0front.DiscoverPackagesThrough(fsys, filepath.Dir(filepath.Clean(opts.file)))
 	if err != nil {
 		return invalidInvocation(err)
 	}

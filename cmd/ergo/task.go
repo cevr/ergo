@@ -13,12 +13,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/budget"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/budget"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 const taskHelp = `usage: ergo task --list [--affected BASE [--why]] [--json] [DIR]
@@ -140,7 +140,7 @@ func taskMain(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo task: " + err.Error()}
 	}
-	work, err := sketchfront.ReadWork(root)
+	work, err := stage0front.ReadWork(root)
 	if err != nil {
 		return exitStatusError{code: 2, message: "ergo task: " + err.Error()}
 	}
@@ -194,7 +194,7 @@ func taskMain(ctx context.Context, args []string, stdout io.Writer) error {
 		if err != nil {
 			return exitStatusError{code: 1, message: "ergo task: " + err.Error()}
 		}
-		ws, err := sketchfront.DiscoverWorkspace(nil, root)
+		ws, err := stage0front.DiscoverWorkspace(nil, root)
 		if err != nil {
 			return exitStatusError{code: 2, message: "ergo task: " + err.Error()}
 		}
@@ -240,7 +240,7 @@ func taskMain(ctx context.Context, args []string, stdout io.Writer) error {
 
 // taskNodes are the nodes of the gen lines, then the members' derived
 // ones, only those named when names is not empty.
-func taskNodes(gens []sketchfront.WorkGen, members []task.Node, names []string, env task.ChildEnv) ([]task.Node, error) {
+func taskNodes(gens []stage0front.WorkGen, members []task.Node, names []string, env task.ChildEnv) ([]task.Node, error) {
 	want := map[string]bool{}
 	for _, n := range names {
 		want[n] = true
@@ -253,7 +253,7 @@ func taskNodes(gens []sketchfront.WorkGen, members []task.Node, names []string, 
 		delete(want, g.Name)
 		n, err := task.GoNode(task.GoGen{Name: g.Name, Command: g.Command, Reads: g.Reads}, env)
 		if err != nil {
-			return nil, fmt.Errorf("%s:%d: %v", sketchfront.WorkFile, g.Line, err)
+			return nil, fmt.Errorf("%s:%d: %v", stage0front.WorkFile, g.Line, err)
 		}
 		nodes = append(nodes, n)
 	}
@@ -347,7 +347,7 @@ type taskPlanJSON struct {
 }
 
 // taskPlans are the plans of work's tasks over ws.
-func taskPlans(work sketchfront.WorkDecl, ws sketchfront.Workspace) ([]taskPlanJSON, error) {
+func taskPlans(work stage0front.WorkDecl, ws stage0front.Workspace) ([]taskPlanJSON, error) {
 	var out []taskPlanJSON
 	for _, t := range work.Tasks {
 		plan, err := taskPlan(work, t.Name, ws.Order())
@@ -449,14 +449,14 @@ func runTask(ctx context.Context, name string, args []string, f taskFlags, stdou
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo task: " + err.Error()}
 	}
-	work, err := sketchfront.ReadWork(root)
+	work, err := stage0front.ReadWork(root)
 	if err != nil {
 		return exitStatusError{code: 2, message: "ergo task: " + err.Error()}
 	}
 	if _, ok := work.Task(name); !ok {
-		return usageError{message: fmt.Sprintf("ergo task: no task %s; %s at %s has %s", name, sketchfront.WorkFile, dir, taskNames(work))}
+		return usageError{message: fmt.Sprintf("ergo task: no task %s; %s at %s has %s", name, stage0front.WorkFile, dir, taskNames(work))}
 	}
-	ws, err := sketchfront.DiscoverWorkspace(nil, root)
+	ws, err := stage0front.DiscoverWorkspace(nil, root)
 	if err != nil {
 		return exitStatusError{code: 2, message: "ergo task: " + err.Error()}
 	}

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 func TestMain(m *testing.M) {
@@ -131,7 +131,7 @@ func TestScopeIsTheLedgersPackage(t *testing.T) {
 // is DIR built with -tags=TAGS (runtime/v1's ergoexplore tests, whose
 // other tests hang without the explored worker: 4 h of deadlines); a
 // module directory is that package (eval's row killed by
-// internal/sketchfront, NONDET1); an ergo suite name is that suite, with
+// internal/stage0front, NONDET1); an ergo suite name is that suite, with
 // the tools it runs (lower runs the ergo CLI). A name that is neither is
 // refused: 45 rows named v1:, main:, sched:, tsproj: … and were never run
 // (fu-mutants-xpkg). Every suite records the tests the ledger names
@@ -141,7 +141,7 @@ func TestScopeIsTheLedgersPackage(t *testing.T) {
 // killers do not exist, and the other rows were run by hand.
 func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 	root := t.TempDir()
-	for _, dir := range []string{"runtime/v1", "internal/sketchfront", "examples/demo/memory"} {
+	for _, dir := range []string{"runtime/v1", "internal/stage0front", "examples/demo/memory"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -155,8 +155,8 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 	// error (hasTest).
 	for file, tests := range map[string]string{
 		"runtime/v1/v1_test.go":           "func TestA(t *testing.T) {}\nfunc TestB(t *testing.T) {}\nfunc TestC(t *testing.T) {}\nfunc TestOwn(t *testing.T) {}\n",
-		"internal/sketchfront/f_test.go":  "func TestF(t *testing.T) {}\n",
-		"internal/sketch/lower/l_test.go": "func TestL(t *testing.T) {}\n",
+		"internal/stage0front/f_test.go":  "func TestF(t *testing.T) {}\n",
+		"internal/stage0/lower/l_test.go": "func TestL(t *testing.T) {}\n",
 	} {
 		path := filepath.Join(root, filepath.FromSlash(file))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -197,8 +197,8 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 		t.Errorf("a nested module's ledger: cover %q, suites %+v, err %v; want its own suite ./p of module nested/m and no cover package", cover, suites, err)
 	}
 	ledger := &Ledger{Mutants: []*Mutant{
-		{Name: "a", Killers: []string{"runtime/v1[ergoexplore]:TestA", "runtime/v1:TestB", "internal/sketchfront:TestF"}},
-		{Name: "b", Killers: []string{"internal/sketch/lower:TestL", "runtime/v1:TestOwn (a note)"}, Anchor: &Anchor{Tests: []string{"runtime/v1[ergoexplore]:TestC"}}},
+		{Name: "a", Killers: []string{"runtime/v1[ergoexplore]:TestA", "runtime/v1:TestB", "internal/stage0front:TestF"}},
+		{Name: "b", Killers: []string{"internal/stage0/lower:TestL", "runtime/v1:TestOwn (a note)"}, Anchor: &Anchor{Tests: []string{"runtime/v1[ergoexplore]:TestC"}}},
 		{Name: "c", Killers: []string{"internal/closure:TestOther"}},
 	}}
 	path := ledgerPath(root, filepath.Join(root, "runtime", "v1"))
@@ -219,8 +219,8 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 		// ledger's own suite too (TM: irspike's 531 tests for one row).
 		{"runtime/v1", "./runtime/v1", "", []string{"TestB", "TestOwn"}, []string{"TestB", "TestOwn"}},
 		{"runtime/v1[ergoexplore]", "./runtime/v1", "ergoexplore", []string{"TestA", "TestC"}, []string{"TestA", "TestC"}},
-		{"internal/sketchfront", "./internal/sketchfront", "", []string{"TestF"}, []string{"TestF"}},
-		{"internal/sketch/lower", "./internal/sketch/lower", "", []string{"TestL"}, []string{"TestL"}},
+		{"internal/stage0front", "./internal/stage0front", "", []string{"TestF"}, []string{"TestF"}},
+		{"internal/stage0/lower", "./internal/stage0/lower", "", []string{"TestL"}, []string{"TestL"}},
 	}
 	same := len(have) == len(want)
 	for i := 0; same && i < len(want); i++ {
@@ -234,8 +234,8 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 	}
 	// A selected row whose killers are all in another suite builds
 	// nothing of the ledger's own package.
-	elsewhere := &Ledger{Mutants: []*Mutant{{Name: "own", Killers: []string{"runtime/v1:TestOwn"}}, {Name: "away", Killers: []string{"internal/sketch/lower:TestL"}}}}
-	if _, _, away, err := suitesFor(root, []Job{{Path: path, Ledger: elsewhere, Select: regexp.MustCompile("^away$")}}); err != nil || len(away) != 1 || away[0].Name != "internal/sketch/lower" {
+	elsewhere := &Ledger{Mutants: []*Mutant{{Name: "own", Killers: []string{"runtime/v1:TestOwn"}}, {Name: "away", Killers: []string{"internal/stage0/lower:TestL"}}}}
+	if _, _, away, err := suitesFor(root, []Job{{Path: path, Ledger: elsewhere, Select: regexp.MustCompile("^away$")}}); err != nil || len(away) != 1 || away[0].Name != "internal/stage0/lower" {
 		t.Errorf("-run away: suites %+v, err %v; want lower alone", away, err)
 	}
 	// A family a selection names is measured as its parts.
@@ -247,7 +247,7 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 	if _, _, all, err := suitesFor(root, []Job{{Path: path, Ledger: elsewhere}}); err != nil || len(all) != 2 || all[0].Name != "runtime/v1" || all[0].Only != nil {
 		t.Errorf("no selection: suites %+v, err %v; want runtime/v1 with every test, and lower", all, err)
 	}
-	for _, id := range []string{"v1:TestA", "runtime/v1:TestNone", "internal/sketch/lower:TestNone", "examples:nowhere", "runtime/v1[ergoexplore:TestA"} {
+	for _, id := range []string{"v1:TestA", "runtime/v1:TestNone", "internal/stage0/lower:TestNone", "examples:nowhere", "runtime/v1[ergoexplore:TestA"} {
 		bad := &Ledger{Mutants: []*Mutant{{Name: "d", Killers: []string{"runtime/v1:TestB", id}}}}
 		if _, _, _, err := suitesFor(root, []Job{{Path: path, Ledger: bad}}); err == nil || !strings.Contains(err.Error(), id) {
 			t.Errorf("killer %q: error %v, want one that names it", id, err)
@@ -264,7 +264,7 @@ func TestKillerInAnotherSuiteIsRun(t *testing.T) {
 func TestLedgerEnvReachesItsOwnSuite(t *testing.T) {
 	root := t.TempDir()
 	// Only a package with tests is a suite (suitesFor), so tsproj has one.
-	for _, f := range []string{"internal/sketch/lower/l_test.go", "internal/tsproj/p_test.go"} {
+	for _, f := range []string{"internal/stage0/lower/l_test.go", "internal/tsproj/p_test.go"} {
 		path := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -274,7 +274,7 @@ func TestLedgerEnvReachesItsOwnSuite(t *testing.T) {
 		}
 	}
 	env := []string{"ERGO_TS_TEST=1"}
-	own := &Ledger{Env: env, Mutants: []*Mutant{{Name: "a", Killers: []string{"internal/sketch/lower:TestL"}}}}
+	own := &Ledger{Env: env, Mutants: []*Mutant{{Name: "a", Killers: []string{"internal/stage0/lower:TestL"}}}}
 	_, _, suites, err := suitesFor(root, []Job{{Path: ledgerPath(root, filepath.Join(root, "internal", "tsproj")), Ledger: own}})
 	if err != nil {
 		t.Fatal(err)

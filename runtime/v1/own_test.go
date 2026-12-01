@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestReleaseErrorIsDefect is the seeded property of a frame's owned

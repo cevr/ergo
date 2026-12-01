@@ -45,10 +45,10 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 func main() {
@@ -369,7 +369,7 @@ func ledgerPath(root, arg string) string {
 	case strings.HasSuffix(arg, ".json"):
 		return arg
 	case arg == "check" || arg == "lower":
-		return filepath.Join(root, "internal", "sketch", arg, "testdata", "mutants.json")
+		return filepath.Join(root, "internal", "stage0", arg, "testdata", "mutants.json")
 	}
 	return filepath.Join(arg, "testdata", "mutants.json")
 }
@@ -401,7 +401,7 @@ func scopeOf(root, path string) scope {
 	}
 	rel = filepath.ToSlash(rel)
 	switch rel {
-	case "internal/sketch/check", "internal/sketch/lower":
+	case "internal/stage0/check", "internal/stage0/lower":
 		cover, tools, suites := ergoSuites()
 		return scope{cover, tools, suites}
 	}
@@ -442,7 +442,7 @@ var ergoSources = []SourceCheck{{
 // mutants: their own tests, the std tests (laws and guards), and the
 // default example programs, the end-to-end layer.
 func ergoSuites() ([]string, []Tool, []Suite) {
-	cover := []string{"./internal/sketch/check", "./internal/sketch/lower", "./internal/sketch/api", "./cmd/ergo"}
+	cover := []string{"./internal/stage0/check", "./internal/stage0/lower", "./internal/stage0/api", "./cmd/ergo"}
 	tools := []Tool{
 		{Name: "ergo", Package: "./cmd/ergo", Flags: ergobuild.Flags, Env: []string{ergobuild.Cgo}},
 		{Name: "examples", Package: "./scripts/examples", Flags: []string{"-buildvcs=false"}},

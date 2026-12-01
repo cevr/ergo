@@ -4,7 +4,7 @@
 // host's clock is a signal that moves the board a frame; each panel has a
 // pause button and a policy button, and a canvas that draws its samples.
 
-import ergo.local/prototype/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/feed
 import machines
 import queue
 

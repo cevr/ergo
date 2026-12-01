@@ -18,12 +18,12 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 type shardSpec struct {
@@ -338,7 +338,7 @@ func expandTestTargets(opts fileOptions) ([]testTarget, bool, error) {
 	var out []testTarget
 	for _, t := range rawTargets {
 		if recursivePattern(t) {
-			pkgs, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
+			pkgs, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
 			if err != nil {
 				return nil, multiMode, invalidInvocation(err)
 			}
@@ -381,7 +381,7 @@ func discoverSinglePackageIdentity(dir string) (modRoot, importPath string) {
 	if err != nil {
 		return "", ""
 	}
-	pkgs, err := sketchfront.DiscoverPackages(abs)
+	pkgs, err := stage0front.DiscoverPackages(abs)
 	if err == nil {
 		for _, p := range pkgs {
 			if filepath.Clean(p.Dir) == filepath.Clean(abs) {
@@ -460,12 +460,12 @@ func prepareSharedModuleRunners(opts fileOptions, selected []testTarget, multiMo
 		if !ok {
 			continue
 		}
-		analyses, err := sketchfront.CheckPackages(dirs, platform)
+		analyses, err := stage0front.CheckPackages(dirs, platform)
 		if err != nil || len(analyses) != len(idxs) {
 			continue
 		}
 		loads := make([]loaded, len(idxs))
-		var built []sketchfront.Analysis
+		var built []stage0front.Analysis
 		builtIdx := make([]int, len(idxs))
 		for k, a := range analyses {
 			uri, uerr := report.FileURI(dirs[k])
@@ -504,7 +504,7 @@ func prepareSharedModuleRunners(opts fileOptions, selected []testTarget, multiMo
 		binary := filepath.Join(tmpDir, "module.test")
 		if len(built) > 0 {
 			var held bytes.Buffer
-			if _, err := sketchfront.BuildTests(built, sketchfront.BuildRequest{
+			if _, err := stage0front.BuildTests(built, stage0front.BuildRequest{
 				Output:     binary,
 				Cache:      build.Cache{Root: root},
 				Toolchain:  tc,

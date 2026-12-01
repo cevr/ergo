@@ -86,7 +86,7 @@ func TestPhoneBuildsTheExamples(t *testing.T) {
 					t.Fatalf("phone printed no app under %s:\n%s", dir, tail(out))
 				}
 				exe := appExecutable(t, dir, p)
-				for _, sym := range []string{"main.main", "ergo.local/prototype/hosts/mygo/desktop."} {
+				for _, sym := range []string{"main.main", "github.com/cevr/ergo/hosts/mygo/desktop."} {
 					if !bytes.Contains(exe, []byte(sym)) {
 						t.Errorf("the app's executable holds no %q: not the Ergo program", sym)
 					}

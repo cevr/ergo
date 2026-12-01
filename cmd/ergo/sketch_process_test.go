@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // The sketch process tests drive the CLI's one front end on sketch sources

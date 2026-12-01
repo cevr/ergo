@@ -4,7 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // ledgerPath is the law ledger of the program at path (runtime.md, Tests

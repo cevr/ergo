@@ -8,7 +8,7 @@
       "from": "r.size = i / 4",
       "to": "r.size = i / 4; r.s = 0",
       "rule": "Case boundaries do not change the draw sequence.",
-      "killers": ["internal/sketch/eval:TestStreamCaseLaws"]
+      "killers": ["internal/stage0/eval:TestStreamCaseLaws"]
     },
     {
       "name": "case-retains-world",
@@ -17,7 +17,7 @@
       "from": "r.world = nil",
       "to": "_ = r.world",
       "rule": "A builder's value is shared within one case, never across cases.",
-      "killers": ["internal/sketch/eval:TestStreamCaseLaws"]
+      "killers": ["internal/stage0/eval:TestStreamCaseLaws"]
     },
     {
       "name": "l10b-integer-no-narrowing",
@@ -26,7 +26,7 @@
       "from": "mask := ^uint64(0) >> (64 - width)",
       "to": "mask := ^uint64(0)",
       "rule": "Record magnitude after narrowing, so a smaller integer width shrinks by value rather than wrapping.",
-      "killers": ["internal/sketch/lower:TestIntegerShrinksReachBoundary"]
+      "killers": ["internal/stage0/lower:TestIntegerShrinksReachBoundary"]
     },
     {
       "name": "c5-near-returns-source",

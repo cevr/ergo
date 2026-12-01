@@ -1,0 +1,31 @@
+{
+  "about": "Mutants of std hex, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-digit-drops-upper",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/hex/hex.ergo",
+      "decl": "Digit",
+      "from": "\t} else if c >= 'A' && c <= 'F' {\n\t\tint(c-'A') + 10",
+      "to": "\t} else if c >= 'A' && c <= 'F' {\n\t\t-1",
+      "rule": "Digit reads upper-case digits too.",
+      "killers": [
+        "std/hex:law:DigitReadsEncode"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "sh2-digit-letters-from-zero",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/hex/hex.ergo",
+      "decl": "Digit",
+      "from": "\t\tint(c-'a') + 10",
+      "to": "\t\tint(c-'a')",
+      "rule": "a is ten.",
+      "killers": [
+        "std/hex:law:DigitReadsEncode"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

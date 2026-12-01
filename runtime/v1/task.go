@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The bodies of the std packages task and scope (docs/spec/runtime.md,

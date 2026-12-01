@@ -10,14 +10,14 @@ import (
 	"slices"
 	"sync"
 
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // The warm answer of `ergo check DIR/...` by tokens (MONOREPO WS0;
@@ -71,7 +71,7 @@ type treeManifest struct {
 	// Root is the module's folder, which every text's Rel is relative to.
 	Root string `json:"root"`
 	// Inputs are what the load read but the packages' source files.
-	Inputs sketchfront.Inputs `json:"inputs"`
+	Inputs stage0front.Inputs `json:"inputs"`
 	// Packages are every local package the checks reached, each after
 	// its imports.
 	Packages []treePackage `json:"packages"`
@@ -149,7 +149,7 @@ type checkTree struct {
 	// spelled is the request's path as written, which its answer prints:
 	// a part of the manifest's key.
 	spelled string
-	rec     *sketchfront.Recorder
+	rec     *stage0front.Recorder
 	puts    int // the store's Puts when the normal path started
 	// kept are the selected packages' answers so far; complete is false
 	// once one cannot be kept.
@@ -168,13 +168,13 @@ type checkTree struct {
 }
 
 type treeKept struct {
-	a   sketchfront.Analysis
+	a   stage0front.Analysis
 	out []byte
 }
 
 // startTree is the request's warm answer: nil when it does not apply.
 func startTree(opts fileOptions) *checkTree {
-	if !sketchfront.WarmEnabled() || opts.work || opts.report != "" || opts.goText != "" {
+	if !stage0front.WarmEnabled() || opts.work || opts.report != "" || opts.goText != "" {
 		return nil
 	}
 	source, err := receipt.LocateSource(filepath.Dir(filepath.Clean(opts.file)))
@@ -189,7 +189,7 @@ func startTree(opts fileOptions) *checkTree {
 	// The packages' keys name no folder, so a package's answer is found
 	// again from another request that reaches it (a module of a
 	// workspace, WS2); the manifest is the request's.
-	base := sketchfront.WarmKey(treeSchema, warmOptions(opts))
+	base := stage0front.WarmKey(treeSchema, warmOptions(opts))
 	if tool := proofTool("check"); tool != "" && base != "" {
 		base = lawcache.Key(base, tool)
 	}
@@ -313,7 +313,7 @@ func renderTree(e treeEntry, root string, srcs map[string]string) ([]byte, bool)
 		}
 		texts[rel] = src
 	}
-	revision := report.Revision(sketchfront.ProgramText(texts))
+	revision := report.Revision(stage0front.ProgramText(texts))
 	env.Revision = revision
 	if env.Snapshot.Revision != "" {
 		env.Snapshot.Revision = revision
@@ -355,12 +355,12 @@ func renderTree(e treeEntry, root string, srcs map[string]string) ([]byte, bool)
 }
 
 // fsys is the file system the normal path reads through.
-func (t *checkTree) fsys() sketchfront.FS {
+func (t *checkTree) fsys() stage0front.FS {
 	if t == nil {
 		return nil
 	}
 	if t.rec == nil {
-		t.rec = sketchfront.NewRecorder()
+		t.rec = stage0front.NewRecorder()
 		t.puts = t.store.Puts()
 	}
 	return t.rec
@@ -368,7 +368,7 @@ func (t *checkTree) fsys() sketchfront.FS {
 
 // add keeps one selected package's printed answer; exit is its check's
 // exit status.
-func (t *checkTree) add(a sketchfront.Analysis, out []byte, exit error) {
+func (t *checkTree) add(a stage0front.Analysis, out []byte, exit error) {
 	if t == nil {
 		return
 	}
@@ -383,7 +383,7 @@ func (t *checkTree) add(a sketchfront.Analysis, out []byte, exit error) {
 // files (absolute) that declare a test or a law the root package runs at
 // that site: the evaluator names a site by the declaring file's name and
 // the declaration's position (eval's site).
-func declarationFiles(a sketchfront.Analysis, root string) map[string][]string {
+func declarationFiles(a stage0front.Analysis, root string) map[string][]string {
 	abs := map[*syntax.File]string{}
 	for _, p := range a.Packages() {
 		for _, f := range p.Files {
@@ -540,7 +540,7 @@ func (t *checkTree) keep() (why string) {
 
 // treeEntryOf is the kept answer of a package whose check printed out, or
 // why it cannot be printed again exactly (see the top of this file).
-func treeEntryOf(a sketchfront.Analysis, out []byte, root string, srcs map[string]string) (treeEntry, string) {
+func treeEntryOf(a stage0front.Analysis, out []byte, root string, srcs map[string]string) (treeEntry, string) {
 	var env report.CheckEnvelope
 	switch {
 	case json.Unmarshal(out, &env) != nil || !env.Checked || env.Evaluation == nil:

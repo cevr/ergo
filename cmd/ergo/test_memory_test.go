@@ -9,7 +9,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestTestProgramCollectsWithinItsLimit builds Go because only the emitted

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 	// The hostwalk leaf sets the walk of a recovered state (rt.Held), as a
 	// program that names ActorRecovering links it (binsize BS8).
-	_ "ergo.local/prototype/runtime/v1/hostwalk"
+	_ "github.com/cevr/ergo/runtime/v1/hostwalk"
 )
 
 // The recovered-hosts property (wf10 DH1; rule 15; runtime.md, Machines

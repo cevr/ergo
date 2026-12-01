@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // irText checks the Go text of the IR bodies (plan-tier §2, TXT;

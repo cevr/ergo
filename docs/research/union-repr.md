@@ -242,7 +242,7 @@ The clone plan per static type ([README](../spec/README.md) Gap 45): form A need
 
 What a Go caller would need with B, C or D: the struct's fields are unexported, so a caller needs constructors (`FromClosed(Closed) State`), narrowing accessors (`(State) Closed() (Closed, bool)`) and a `Kind()`. That is a larger API than today's, where Go code type-switches on the exported variant structs and builds them directly. **Recommendation (inferred):** keep form A as the exported view. When an exported signature exists (a host-driven entry, #240, or a future library build), the lowering emits the A view for it and converts at the edge (one box per crossing value), and the internal form stays the per-shape one. No such boundary exists yet, so R1 to R3 change only internal code.
 
-Every place the lowering reads the union form (measured by reading `internal/sketch/lower` at the base):
+Every place the lowering reads the union form (measured by reading `internal/stage0/lower` at the base):
 
 | Place | Today (form A) | With a tagged form |
 | --- | --- | --- |

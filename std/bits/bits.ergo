@@ -1,0 +1,133 @@
+// Package bits counts and moves the bits of unsigned integers (docs/spec/
+// stdlib.md, math and bits; std-text-runes). It is Go's math/bits, bound
+// through import go as a user binds it (NP4f): each function calls Go's of
+// the same name, which Go compiles to one instruction (POPCNT, LZCNT,
+// TZCNT, ROL) where the target has it.
+
+import go math/bits
+
+// OnesCount is the number of one bits in x.
+func OnesCount(x uint) int { bits.OnesCount(x) }
+
+// OnesCount64 is the number of one bits in x.
+func OnesCount64(x uint64) int { bits.OnesCount64(x) }
+
+// LeadingZeros is the number of zero bits above the highest one bit of
+// x; 64 for 0.
+func LeadingZeros(x uint) int { bits.LeadingZeros(x) }
+
+// LeadingZeros64 is LeadingZeros for a uint64.
+func LeadingZeros64(x uint64) int { bits.LeadingZeros64(x) }
+
+// TrailingZeros is the number of zero bits below the lowest one bit of
+// x; 64 for 0.
+func TrailingZeros(x uint) int { bits.TrailingZeros(x) }
+
+// TrailingZeros64 is TrailingZeros for a uint64.
+func TrailingZeros64(x uint64) int { bits.TrailingZeros64(x) }
+
+// Len is the number of bits needed to write x; 0 for 0.
+func Len(x uint) int { bits.Len(x) }
+
+// Len64 is Len for a uint64.
+func Len64(x uint64) int { bits.Len64(x) }
+
+// RotateLeft32 is x rotated left by k bits; a negative k rotates right.
+func RotateLeft32(x uint32, k int) uint32 { bits.RotateLeft32(x, k) }
+
+// RotateLeft64 is x rotated left by k bits; a negative k rotates right.
+func RotateLeft64(x uint64, k int) uint64 { bits.RotateLeft64(x, k) }
+
+// Add64 is x + y + carry (carry 0 or 1): the low 64 bits of the sum and
+// the carry out, 0 or 1. Two calls add 128-bit numbers.
+extern go github.com/cevr/ergo/runtime/v1.BitsAdd64 func Add64(x uint64, y uint64, carry uint64) (uint64, uint64)
+
+// Sub64 is x - y - borrow (borrow 0 or 1): the low 64 bits of the
+// difference and the borrow out, 0 or 1.
+extern go github.com/cevr/ergo/runtime/v1.BitsSub64 func Sub64(x uint64, y uint64, borrow uint64) (uint64, uint64)
+
+// Mul64 is the 128-bit product of x and y as its high and low halves.
+extern go github.com/cevr/ergo/runtime/v1.BitsMul64 func Mul64(x uint64, y uint64) (uint64, uint64)
+
+// Div64 is the quotient and remainder of the 128-bit number (hi, lo) by
+// y. As Go's, y must be above hi, so the quotient fits 64 bits: y of 0 or
+// at most hi is a defect (runtime.md, Defects), as an integer division
+// by zero is.
+extern go github.com/cevr/ergo/runtime/v1.BitsDiv64 func Div64(hi uint64, lo uint64, y uint64) (uint64, uint64)
+
+// SubUndoesAdd64: subtracting y with the borrow undoes adding it with the
+// carry, in 128 bits.
+law SubUndoesAdd64(xh uint64, xl uint64, y uint64) {
+	let (lo, c) = Add64(xl, y, 0)
+	let (hi, _) = Add64(xh, 0, c)
+	let (l2, b) = Sub64(lo, y, 0)
+	let (h2, _) = Sub64(hi, 0, b)
+	l2 == xl && h2 == xh
+}
+
+// DivUndoesMul64: the 128-bit product of x and y divided by y is x, with
+// no remainder, and a remainder under y adds back.
+law DivUndoesMul64(x uint64, y uint64, r uint64) {
+	if y == 0 {
+		return true
+	}
+	let (hi, lo) = Mul64(x, y)
+	let rem = r % y
+	let (lo2, c) = Add64(lo, rem, 0)
+	let (q, back) = Div64(hi+c, lo2, y)
+	q == x && back == rem
+}
+
+// RotateLeft64Inverts: rotating right by k undoes rotating left by k.
+law RotateLeft64Inverts(x uint64, k int) { RotateLeft64(RotateLeft64(x, k), -k) == x }
+
+// RotateLeft32Inverts: the same for a uint32.
+law RotateLeft32Inverts(x uint32, k int) { RotateLeft32(RotateLeft32(x, k), -k) == x }
+
+// RotateKeepsOnes: a rotation moves bits and loses none.
+law RotateKeepsOnes(x uint64, k int) { OnesCount64(RotateLeft64(x, k)) } == { OnesCount64(x) }
+
+// LenAndLeadingZeros: the bits of x are its length and the zeros above it.
+law LenAndLeadingZeros(x uint64) { Len64(x)+LeadingZeros64(x) == 64 }
+
+// Uint32BE is the four bytes of b from off, most significant first (Go's
+// binary.BigEndian.Uint32 of b[off:]). Fewer than four bytes from off is
+// a defect, as an index out of range is.
+func Uint32BE(b []byte, off int) uint32 {
+	(uint32(b[off]) << uint32(24)) | (uint32(b[off+1]) << uint32(16)) | (uint32(b[off+2]) << uint32(8)) | uint32(b[off+3])
+}
+
+// AppendUint16BE is b with v's two bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint16).
+func AppendUint16BE(b []byte, v uint16) []byte {
+	b.Append(byte((v >> uint16(8)) & uint16(0xff))).Append(byte(v & uint16(0xff)))
+}
+
+// AppendUint32BE is b with v's four bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint32).
+func AppendUint32BE(b []byte, v uint32) []byte {
+	b.Append(byte((v >> uint32(24)) & uint32(0xff))).Append(byte((v >> uint32(16)) & uint32(0xff))).Append(byte((v >> uint32(8)) & uint32(0xff))).Append(byte(v & uint32(0xff)))
+}
+
+// AppendUint64BE is b with v's eight bytes added, most significant first
+// (Go's binary.BigEndian.AppendUint64).
+func AppendUint64BE(b []byte, v uint64) []byte {
+	AppendUint32BE(AppendUint32BE(b, uint32((v>>uint64(32))&uint64(0xffffffff))), uint32(v&uint64(0xffffffff)))
+}
+
+// BigEndianPutsHighByteFirst: the first byte appended is the top one, the
+// last the bottom one, and Uint32BE reads back what AppendUint32BE wrote
+// after any prefix.
+law BigEndianPutsHighByteFirst(prefix []byte, v uint32) {
+	let b = AppendUint32BE(prefix, v)
+	let n = prefix.Len()
+	b.Len() == n+4 && b[n] == byte((v>>uint32(24))&uint32(0xff)) && b[n+3] == byte(v&uint32(0xff)) && Uint32BE(b, n) == v
+}
+
+// BigEndianWidthsAgree: the 16- and 64-bit appends are the low bytes and
+// the two 32-bit halves, in the same order.
+law BigEndianWidthsAgree(v uint64) {
+	let w = AppendUint64BE([]byte{}, v)
+	let h = AppendUint16BE([]byte{}, uint16(v&uint64(0xffff)))
+	Uint32BE(w, 0) == uint32((v>>uint64(32))&uint64(0xffffffff)) && Uint32BE(w, 4) == uint32(v&uint64(0xffffffff)) && h[0] == w[6] && h[1] == w[7]
+}

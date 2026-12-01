@@ -27,7 +27,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
 )
 
 // Class says what a node's key rests on, printed with every hit.

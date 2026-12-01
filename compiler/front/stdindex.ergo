@@ -158,11 +158,11 @@ func DiscoverStdIndex(root string) StdIndex fails fs.NotFound | fs.Denied | fs.F
 	idx
 }
 
-// FindStdRoot searches startDir and its ancestor directories for internal/sketch/std.
+// FindStdRoot searches startDir and its ancestor directories for std.
 func FindStdRoot(startDir string) string needs fs.Files {
 	let mut dir = if startDir == "" { "." } else { filepath.Clean(startDir) }
 	for {
-		let cand = filepath.Join([]string{dir, "internal", "sketch", "std"})
+		let cand = filepath.Join([]string{dir, "std"})
 		if isRegularFile(filepath.Join([]string{cand, "ergo.mod"})) && isRegularFile(filepath.Join([]string{cand, "builtin.ergo"})) {
 			return filepath.Clean(cand)
 		}
@@ -251,19 +251,19 @@ let onTestDisk = context needs TestAmbient {
 test DiscoverStdIndexOnMemoryAndTestHost {
 	let m = fstest.NewMemory()
 	with context { fs.Writes: m, fs.Files: m } {
-		try fs.Writes.MkdirAll("/repo/internal/sketch/std/prelude")
-		try fs.Writes.MkdirAll("/repo/internal/sketch/std/fs/mapped")
-		try fs.Writes.MkdirAll("/repo/internal/sketch/std/strings")
+		try fs.Writes.MkdirAll("/repo/std/prelude")
+		try fs.Writes.MkdirAll("/repo/std/fs/mapped")
+		try fs.Writes.MkdirAll("/repo/std/strings")
 		try fs.Writes.MkdirAll("/repo/examples/app")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/ergo.mod", "module std\n")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/builtin.ergo", "func nop() {}\n")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/prelude/prelude.ergo", "func pre() {}\n")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/fs/fs.ergo", "func open() {}\n")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/fs/mapped/mapped.ergo", "func mapfs() {}\n")
-		try fs.Writes.WriteFile("/repo/internal/sketch/std/strings/strings.ergo", "func join() {}\n")
+		try fs.Writes.WriteFile("/repo/std/ergo.mod", "module std\n")
+		try fs.Writes.WriteFile("/repo/std/builtin.ergo", "func nop() {}\n")
+		try fs.Writes.WriteFile("/repo/std/prelude/prelude.ergo", "func pre() {}\n")
+		try fs.Writes.WriteFile("/repo/std/fs/fs.ergo", "func open() {}\n")
+		try fs.Writes.WriteFile("/repo/std/fs/mapped/mapped.ergo", "func mapfs() {}\n")
+		try fs.Writes.WriteFile("/repo/std/strings/strings.ergo", "func join() {}\n")
 
 		let root = FindStdRoot("/repo/examples/app")
-		assert root == "/repo/internal/sketch/std"
+		assert root == "/repo/std"
 
 		let idx = try DiscoverStdIndex(root)
 		assert idx.Paths == []string{"fs", "fs/mapped", "strings"}
@@ -277,14 +277,14 @@ test DiscoverStdIndexOnMemoryAndTestHost {
 	}
 
 	with onTestDisk {
-		try fs.Writes.MkdirAll("internal/sketch/std/cmp")
+		try fs.Writes.MkdirAll("std/cmp")
 		try fs.Writes.MkdirAll("sub/pkg")
-		try fs.Writes.WriteFile("internal/sketch/std/ergo.mod", "module std\n")
-		try fs.Writes.WriteFile("internal/sketch/std/builtin.ergo", "func b() {}\n")
-		try fs.Writes.WriteFile("internal/sketch/std/cmp/cmp.ergo", "func lt() {}\n")
+		try fs.Writes.WriteFile("std/ergo.mod", "module std\n")
+		try fs.Writes.WriteFile("std/builtin.ergo", "func b() {}\n")
+		try fs.Writes.WriteFile("std/cmp/cmp.ergo", "func lt() {}\n")
 
 		let found = FindStdRoot("sub/pkg")
-		assert found == "internal/sketch/std"
+		assert found == "std"
 		let idx = try DiscoverStdIndex(found)
 		assert idx.Paths == []string{"cmp"}
 	}

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
+	"github.com/cevr/ergo/internal/lawledger"
 )
 
 func runErgoTestInProc(t *testing.T, args ...string) (stdout, stderr string, code int) {
@@ -260,7 +260,7 @@ func TestCasesStoreNativeRoundTrip(t *testing.T) {
 
 // TestCasesFileEditRunsModuleObligations is the case corpus as a proof's
 // input: a law proved before ergo.cases changed runs again after
-// (sketchfront.CorpusFile in proofSurface). Mutant proof-surface-unread.
+// (stage0front.CorpusFile in proofSurface). Mutant proof-surface-unread.
 func TestCasesFileEditRunsModuleObligations(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{

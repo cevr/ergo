@@ -4,8 +4,8 @@ package graph
 
 import (
 	go__context "context"
-	rt "ergo.local/prototype/runtime/rt"
-	ergo "ergo.local/prototype/runtime/v1"
+	rt "github.com/cevr/ergo/runtime/rt"
+	ergo "github.com/cevr/ergo/runtime/v1"
 	maps "maps"
 	go__math "math"
 	go__math_sbits "math/bits"

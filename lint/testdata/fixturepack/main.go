@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/lint"
 )
 
 var pack = &lint.Pack{

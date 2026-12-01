@@ -13,13 +13,13 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/ergoversion"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/testinputs"
-	"ergo.local/prototype/internal/testinputs/genprogram"
-	"ergo.local/prototype/internal/testinputs/testenv"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/ergoversion"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs/genprogram"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 func TestCompilerTestinputsLawsRun(t *testing.T) {

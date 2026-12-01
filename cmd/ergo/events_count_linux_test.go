@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/opcount/hooked"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount/hooked"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestEventsStreamCounts is the counted guard of json.Elements' per-value

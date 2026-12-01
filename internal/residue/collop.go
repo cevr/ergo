@@ -32,7 +32,7 @@ func ValueRuleReadsNoOperation(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(top))
-	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "internal/sketch/lower/*.go")
+	ls := exec.Command("git", "--no-optional-locks", "ls-files", "-z", "--", "internal/stage0/lower/*.go")
 	ls.Dir = repo
 	list, err := ls.Output()
 	if err != nil {
@@ -42,7 +42,7 @@ func ValueRuleReadsNoOperation(t TB) {
 	fset := sharedFset
 	files := 0
 	for _, name := range strings.Split(strings.TrimSuffix(string(list), "\x00"), "\x00") {
-		if name == "" || strings.HasSuffix(name, "_test.go") || filepath.Dir(name) != "internal/sketch/lower" {
+		if name == "" || strings.HasSuffix(name, "_test.go") || filepath.Dir(name) != "internal/stage0/lower" {
 			continue
 		}
 		f, err := parseGo(fset, filepath.Join(repo, name), nil, parser.SkipObjectResolution)

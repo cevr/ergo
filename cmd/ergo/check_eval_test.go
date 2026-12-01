@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // TestCheckEvaluatesWithoutBuild drives `ergo check` in process (the

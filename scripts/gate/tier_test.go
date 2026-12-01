@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // checkoutRoot is the real checkout's root, for a test that reads what the
@@ -225,8 +225,8 @@ func TestTheClosureTableParses(t *testing.T) {
 	if !slices.Contains(table["internal/residue"], replay.Allowance{Path: ".", Grant: replay.GrantSubtree}) {
 		t.Errorf("internal/residue: %v; want the whole checkout", table["internal/residue"])
 	}
-	if !slices.Contains(table["internal/sketch/lower"], replay.Allowance{Path: "cmd/ergo", Grant: replay.GrantProgram}) {
-		t.Errorf("internal/sketch/lower: %v; want the cmd/ergo program", table["internal/sketch/lower"])
+	if !slices.Contains(table["internal/stage0/lower"], replay.Allowance{Path: "cmd/ergo", Grant: replay.GrantProgram}) {
+		t.Errorf("internal/stage0/lower: %v; want the cmd/ergo program", table["internal/stage0/lower"])
 	}
 }
 
@@ -303,14 +303,14 @@ func TestFastTierReachOfAnEdit(t *testing.T) {
 		if grantsAll(p) {
 			wantDocs = append(wantDocs, p.dir)
 		}
-		compilesCheck := slices.Contains(p.closure.Deps, "internal/sketch/check")
+		compilesCheck := slices.Contains(p.closure.Deps, "internal/stage0/check")
 		for _, program := range p.closure.Programs {
-			compilesCheck = compilesCheck || slices.Contains(program.Deps, "internal/sketch/check")
+			compilesCheck = compilesCheck || slices.Contains(program.Deps, "internal/stage0/check")
 		}
 		// A subtree grant over the checker's directory reads its sources
 		// too (scripts/bootstrap walks each compiler package, GS29).
 		walksCheck := slices.ContainsFunc(p.closure.Declared, func(a replay.Allowance) bool {
-			return a.Grant == replay.GrantSubtree && strings.HasPrefix("internal/sketch/check/", a.Path+"/")
+			return a.Grant == replay.GrantSubtree && strings.HasPrefix("internal/stage0/check/", a.Path+"/")
 		})
 		if grantsAll(p) || compilesCheck || walksCheck {
 			wantCheck = append(wantCheck, p.dir)
@@ -358,13 +358,13 @@ func TestFastTierReachOfAnEdit(t *testing.T) {
 			t.Errorf("the examples step does not walk %s itself (Installed %q)", file, examples.Inputs.Installed)
 		}
 	}
-	check, tests := reach("internal/sketch/check/check.go")
-	if checkSteps := reachSteps("internal/sketch/check/check.go"); !slices.Equal(checkSteps, []string{examples.Name}) {
+	check, tests := reach("internal/stage0/check/check.go")
+	if checkSteps := reachSteps("internal/stage0/check/check.go"); !slices.Equal(checkSteps, []string{examples.Name}) {
 		t.Errorf("a checker edit reaches the steps %q; want %q", checkSteps, examples.Name)
 	}
 	// cmd/ergo, the lowering and the examples runner build on the checker;
 	// a checker edit that no longer reaches them has lost its closure.
-	for _, dir := range []string{"cmd/ergo", "internal/sketch/check", "internal/sketch/lower", "scripts/examples"} {
+	for _, dir := range []string{"cmd/ergo", "internal/stage0/check", "internal/stage0/lower", "scripts/examples"} {
 		if !slices.Contains(wantCheck, dir) {
 			t.Errorf("%s does not compile the checker by its closure (Deps): the reach rule lost it", dir)
 		}

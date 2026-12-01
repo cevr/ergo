@@ -4,7 +4,7 @@ import strconv
 
 // Columns is the parse of src as syntax.Columns packs it: the token
 // columns, the rows, the extra pool, the comments and their groups, for
-// the Go decoder (internal/sketch/syntax/decode.go).
+// the Go decoder (internal/stage0/syntax/decode.go).
 func Columns(src string) []uint32 { syntax.Columns(syntax.Parse(src)) }
 
 // ColumnsAll is Columns of each source, in the order of srcs, on at most

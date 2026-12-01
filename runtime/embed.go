@@ -57,7 +57,7 @@ var sources embed.FS
 
 // Module is the path of the runtime's Go module, which an emitted module
 // requires and replaces with the copied tree.
-const Module = "ergo.local/prototype"
+const Module = "github.com/cevr/ergo"
 
 // pkg is one runtime package: its directory under runtime/, the files of it
 // that an emitted module holds, and the runtime packages it imports.

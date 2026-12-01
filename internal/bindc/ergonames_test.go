@@ -17,13 +17,13 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // The Ergo names of a binding (names.go, Binding.ergoNames). The oracle of
-// these tests is the Ergo checker itself (internal/sketch/check, read
+// these tests is the Ergo checker itself (internal/stage0/check, read
 // only): an emitted text is conflict-free when the checker reports no
 // declaration in it as already declared or declared twice, it declares no
 // predeclared name,
@@ -55,7 +55,7 @@ func predeclaredOf(names []string) map[string]bool {
 func checkerDomain(t *testing.T) []string {
 	t.Helper()
 	set := map[string]bool{}
-	dir := filepath.Join("..", "sketch", "check")
+	dir := filepath.Join("..", "stage0", "check")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)

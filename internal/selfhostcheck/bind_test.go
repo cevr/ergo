@@ -14,11 +14,11 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerBindLawsRun runs the laws of compiler/check/bind (capstone
@@ -105,7 +105,7 @@ func TestCompilerBindAgreesWithChecker(t *testing.T) {
 // under the root, with dots for slashes ("." for the root itself).
 func corpusGroup(dir string) (string, string) {
 	r := rel(dir)
-	for _, root := range []struct{ group, path string }{{"cases", "internal/selfhostcheck/testdata/bind"}, {"examples", "examples"}, {"std", "internal/sketch/std"}} {
+	for _, root := range []struct{ group, path string }{{"cases", "internal/selfhostcheck/testdata/bind"}, {"examples", "examples"}, {"std", "std"}} {
 		if r == root.path {
 			return root.group, "."
 		}
@@ -126,9 +126,9 @@ func bindAgrees(t *testing.T, ctx context.Context, dump string, limit uint64, di
 	{
 		files := ergoFiles(t, dir)
 		for _, mode := range []string{"collect", "uses", "locals"} {
-			args := append([]string{"-std", filepath.Join(repoRoot(), "internal", "sketch", "std")}, files...)
+			args := append([]string{"-std", filepath.Join(repoRoot(), "std")}, files...)
 			if mode != "collect" {
-				args = append([]string{"-std", filepath.Join(repoRoot(), "internal", "sketch", "std"), "-" + mode}, files...)
+				args = append([]string{"-std", filepath.Join(repoRoot(), "std"), "-" + mode}, files...)
 			}
 			cmd := exec.CommandContext(ctx, dump, args...)
 			cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -165,7 +165,7 @@ func bindAgrees(t *testing.T, ctx context.Context, dump string, limit uint64, di
 func corpusDirs(t *testing.T) []string {
 	dirs := []string{filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "bind")}
 	seen := map[string]bool{dirs[0]: true}
-	for _, root := range []string{"examples", "internal/sketch/std"} {
+	for _, root := range []string{"examples", "std"} {
 		err := filepath.WalkDir(filepath.Join(repoRoot(), root), func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -223,7 +223,7 @@ func rel(dir string) string {
 // Identifiers inside a declaration a refinement derives reuse the source's
 // positions, so only written declarations count.
 func goBind(t *testing.T, dir string) (map[string][]string, bool) {
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		t.Fatalf("load %s: %v", dir, err)
 	}

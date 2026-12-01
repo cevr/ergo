@@ -1,6 +1,6 @@
 package irspike
 
-import "ergo.local/prototype/internal/sketch/lower"
+import "github.com/cevr/ergo/internal/stage0/lower"
 
 // Step is one measured build or run of one path.
 type Step struct {

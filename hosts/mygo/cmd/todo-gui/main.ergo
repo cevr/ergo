@@ -16,12 +16,12 @@
 //				debug.ergo.drive, screen.DriveAddr)
 
 import actor
-import ergo.local/prototype/examples/todogui/script
-import ergo.local/prototype/examples/todogui/todo
-import ergo.local/prototype/examples/todogui/view
-import ergo.local/prototype/hosts/mygo/desktop
+import github.com/cevr/ergo/examples/todogui/script
+import github.com/cevr/ergo/examples/todogui/todo
+import github.com/cevr/ergo/examples/todogui/view
+import github.com/cevr/ergo/hosts/mygo/desktop
 import fs
-import go ergo.local/prototype/hosts/mygo/screen
+import go github.com/cevr/ergo/hosts/mygo/screen
 import io
 import net
 import os

@@ -21,7 +21,7 @@ func movedGrants() []string {
 // fstest. is left. A file without `import fstest`, or one that names os
 // otherwise (`import go os`, an alias), is returned as it was. Its output
 // names no fstest grant, so a second run changes nothing. It is
-// internal/sketch/fix's Grants, line for line.
+// internal/stage0/fix's Grants, line for line.
 func GrantsSource(src string) GrantsResult {
 	let lines = strings.Split(src, "\n")
 	if !slices.Contains(lines, "import fstest") {

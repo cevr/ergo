@@ -8,7 +8,7 @@ import (
 // TestCheckOnDiskStdUI exercises the checkout manifest, not the shipped ui
 // import or a fixture that writes its own trust line.
 func TestCheckOnDiskStdUI(t *testing.T) {
-	const dir = "internal/sketch/std/ui"
+	const dir = "std/ui"
 	t.Chdir("../..")
 	t.Setenv("ERGO_DEV", "off")
 	t.Setenv("ERGO_BUILD", "full")

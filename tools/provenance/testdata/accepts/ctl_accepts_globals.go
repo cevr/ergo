@@ -5,7 +5,7 @@ package check
 // syntax.Node interface, and a slice and a map of node pointers, assigned
 // from a parse result at a listed Parse site.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 var (
 	acceptParsedFile  *syntax.File

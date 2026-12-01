@@ -23,4 +23,4 @@ To count a move:
 
 The receipt of each move lists kind, old and new instructions per call, the
 ratio and the load. A kind over 1.02 is not moved: its row in
-`internal/sketch/std/testdata/std-go-share.txt` keeps the extern and names the capability it waits on.
+`std/testdata/std-go-share.txt` keeps the extern and names the capability it waits on.

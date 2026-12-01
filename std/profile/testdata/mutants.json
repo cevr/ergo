@@ -1,0 +1,27 @@
+{
+  "about": "Mutants of std profile (NB-PROFILER): a region off costs one branch, the memory counter tree's readings rise.",
+  "mutants": [
+    {
+      "name": "profile-region-measures-when-off",
+      "origin": "wf10 NB-PROFILER",
+      "file": "std/profile/profile.ergo",
+      "decl": "Region",
+      "from": "\tif !Counters.On() {\n",
+      "to": "\tif false {\n",
+      "rule": "Off, a region is one On() branch and its body: it begins, ends and reads nothing.",
+      "killers": ["std/profile:law:DisabledProfilerCostsOneBranch"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "profile-memory-readings-fall",
+      "origin": "wf10 NB-PROFILER",
+      "file": "std/profile/memory/memory.ergo",
+      "decl": "Read",
+      "from": "Instructions: s.now.Instructions + step.Instructions",
+      "to": "Instructions: s.now.Instructions - step.Instructions",
+      "rule": "A counter tree's readings never fall.",
+      "killers": ["std/profile/memory:law:profile.Counters.CountsAreMonotonic under onCounters"],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

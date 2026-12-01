@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // lawFailed is the failure of a member in the Set laws.

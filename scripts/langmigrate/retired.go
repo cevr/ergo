@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // retiredTree renames, in each .ergo file under root, every use of a

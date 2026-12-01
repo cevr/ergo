@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
+	"github.com/cevr/ergo/internal/gobind"
 )
 
 // use is what a generated function does with one parameter, and the

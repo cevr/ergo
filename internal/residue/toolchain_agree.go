@@ -1,8 +1,8 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/toolchain"
-	"ergo.local/prototype/toolchain/ir"
+	"github.com/cevr/ergo/internal/toolchain"
+	"github.com/cevr/ergo/toolchain/ir"
 	"go/version"
 	"os/exec"
 	"path/filepath"

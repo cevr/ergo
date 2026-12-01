@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // The cap fixtures write an exact count of bytes on any host. BSD head, the

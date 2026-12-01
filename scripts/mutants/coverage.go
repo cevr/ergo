@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // The coverage format lives in covfile, which scripts/gate reads too

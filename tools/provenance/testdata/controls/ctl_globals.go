@@ -13,7 +13,7 @@ package check
 // a node type (TypeAssert), a channel receive (UnOp), and a Phi of node
 // values. Each is a value that holds a node, flagged where it is made.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 // The reviewer's zero global, its address a node.
 var globalIdent syntax.Ident // want `package variable globalIdent holds a Ident by value: storage outside made and clone whose addresses are nodes in no file`

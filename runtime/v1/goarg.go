@@ -44,9 +44,9 @@ var GoArgClauses = sync.OnceValue(func() map[string]map[int]GoArgClause {
 		// The targets of (*os.File).Stat, ReadDir and Readdir's bindings
 		// (S2-FILE-B; gobind.ValueResults): each calls the method once and
 		// copies its values into a new struct or slice.
-		"ergo.local/prototype/runtime/v1/hostfs.FileStat":    {0: {true, "runtime/v1/hostfs: calls f.Stat once and copies its values; keeps no f"}},
-		"ergo.local/prototype/runtime/v1/hostfs.FileReadDir": {0: {true, "runtime/v1/hostfs: calls f.ReadDir once and copies its entries; keeps no f"}},
-		"ergo.local/prototype/runtime/v1/hostfs.FileReaddir": {0: {true, "runtime/v1/hostfs: calls f.Readdir once and copies its values; keeps no f"}},
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileStat":    {0: {true, "runtime/v1/hostfs: calls f.Stat once and copies its values; keeps no f"}},
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir": {0: {true, "runtime/v1/hostfs: calls f.ReadDir once and copies its entries; keeps no f"}},
+		"github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir": {0: {true, "runtime/v1/hostfs: calls f.Readdir once and copies its values; keeps no f"}},
 	}
 })
 

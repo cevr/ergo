@@ -9,7 +9,7 @@ import option
 let CodeEntry = "S113"
 
 // Entry is S113 for the package's main (the Go checker's checkEntry and
-// its call of main, internal/sketch/check/entry.go and call.go): main
+// its call of main, internal/stage0/check/entry.go and call.go): main
 // takes no type parameters and no parameters, returns no value but an
 // error row, declares no defects, and only the host calls it.
 func Entry(k []syntax.Parsed) []Diag {

@@ -4,18 +4,18 @@
 # fails the test. Each row names the unit that removes it; none is added: a
 # new test that builds Go says why in its doc comment (AGENTS.md, Tests).
 
-internal/sketch/build/identity_test.go	linkVariant	existing build at T7: follow-up FU-sketch-build-why (no T unit owns internal/sketch/build) writes its builds Go because line
-internal/sketch/lower/main_test.go	ergoCLI	the CLI build helper the rule names (one build per test process): T3 (ts-fast-inproc) guards it with needsBuild
-internal/sketch/lower/record_update_test.go	goTestEmittedVerbose	existing build at T7: T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/std_gaps_test.go	buildGapProgram	existing build at T7 (runGapProgram's, moved here by fu-small fs5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/build/identity_test.go	linkVariant	existing build at T7: follow-up FU-sketch-build-why (no T unit owns internal/stage0/build) writes its builds Go because line
+internal/stage0/lower/main_test.go	ergoCLI	the CLI build helper the rule names (one build per test process): T3 (ts-fast-inproc) guards it with needsBuild
+internal/stage0/lower/record_update_test.go	goTestEmittedVerbose	existing build at T7: T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/std_gaps_test.go	buildGapProgram	existing build at T7 (runGapProgram's, moved here by fu-small fs5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
 
 # batch-12 tests that met T7 at the batch-12 integration (round 4)
-internal/sketch/lower/law_run_test.go	TestLawRunDefinedBool	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunFindsTheBrokenProvider	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunNoParams	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunSkips	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/std_stdin_stop_test.go	TestStdinStopRuns	batch-12 C3 io-stdin-stop, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunState	batch-12 fu-small fs4, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/machine_after_test.go	TestMachineTimerNotPositive	batch-12 fu-small fs2, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunOtherPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
-internal/sketch/lower/law_run_test.go	TestLawRunLeastPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunDefinedBool	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunFindsTheBrokenProvider	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunNoParams	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunSkips	batch-12 V1 law-run-1, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/std_stdin_stop_test.go	TestStdinStopRuns	batch-12 C3 io-stdin-stop, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunState	batch-12 fu-small fs4, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/machine_after_test.go	TestMachineTimerNotPositive	batch-12 fu-small fs2, merged with T7 at the batch-12 integration (round 4): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunOtherPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line
+internal/stage0/lower/law_run_test.go	TestLawRunLeastPackage	batch-13 law-xpkg, merged with T7 at the batch-12 integration (round 5): T5 (ts-cut-lower) cuts or folds it, or writes its builds Go because line

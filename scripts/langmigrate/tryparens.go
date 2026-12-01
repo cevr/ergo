@@ -13,9 +13,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // tryParensTree rewrites every package folder under root.
@@ -39,7 +39,7 @@ func tryParensTree(root string, out io.Writer) error {
 }
 
 // tryParensFolder rewrites the .ergo files of one package folder, each
-// checked and lowered with its package (sketchfront.CheckDirOverlay).
+// checked and lowered with its package (stage0front.CheckDirOverlay).
 func tryParensFolder(dir string, out io.Writer) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -59,7 +59,7 @@ func tryParensFolder(dir string, out io.Writer) error {
 			continue
 		}
 		lowered := func(src string) (string, bool) {
-			a, err := sketchfront.CheckDirOverlay(dir, map[string]string{file: src})
+			a, err := stage0front.CheckDirOverlay(dir, map[string]string{file: src})
 			if err != nil {
 				return "", false
 			}
@@ -238,7 +238,7 @@ func resolveCallNames(goText string) string {
 // LowerTests write it, without position comments; false when it has
 // diagnostics or neither lowering accepts it. source is the text of a
 // program of one source text (nil for a folder).
-func loweredText(a sketchfront.Analysis, source *string) (string, bool) {
+func loweredText(a stage0front.Analysis, source *string) (string, bool) {
 	if len(a.Diagnostics) > 0 {
 		return "", false
 	}
@@ -255,7 +255,7 @@ func loweredText(a sketchfront.Analysis, source *string) (string, bool) {
 			return "", false
 		}
 		texts := a.Files()
-		unitOf := func(p sketchfront.CheckedPackage) lower.Unit {
+		unitOf := func(p stage0front.CheckedPackage) lower.Unit {
 			u := lower.Unit{Package: p.Package}
 			for _, f := range p.Files {
 				u.Files = append(u.Files, f.Syntax)

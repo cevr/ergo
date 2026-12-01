@@ -13,7 +13,7 @@ import (
 )
 
 // A split cuts the domain of one large test into parts, as the checker's
-// and the lowering's splits do (internal/sketch/lower, split_test.go): each
+// and the lowering's splits do (internal/stage0/lower, split_test.go): each
 // part is a top-level test of its own, so the gate's duration shards
 // spread the parts over processes and no part runs long. The IR tests of
 // this package all build Go, so a split here has no short subset: its

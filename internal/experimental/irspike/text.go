@@ -15,9 +15,9 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/sketch/lower"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // GoText builds files (a LowerIR or LowerIRTests module) to out with the

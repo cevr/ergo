@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestFallbackDefaultRefusesFallback verifies that IR builds and tests refuse
@@ -117,7 +117,7 @@ test FirstReturnsHead {
 		req := emissionRequest(fileOptions{file: srcPath}, l, mode)
 		req.Output = filepath.Join(t.TempDir(), "out")
 		req.Cache = cache
-		_, err := sketchfront.Build(l.analysis, req)
+		_, err := stage0front.Build(l.analysis, req)
 		var refused *lower.FallbackRefused
 		if !errors.As(err, &refused) {
 			t.Fatalf("default sketchfront.Build(%v) did not refuse fallback: %v", mode, err)
@@ -127,11 +127,11 @@ test FirstReturnsHead {
 		}
 	}
 
-	analyses, err := sketchfront.CheckPackages([]string{dir}, gobind.Platform{})
+	analyses, err := stage0front.CheckPackages([]string{dir}, gobind.Platform{})
 	if err != nil {
 		t.Fatalf("CheckPackages: %v", err)
 	}
-	_, err = sketchfront.BuildTests(analyses, sketchfront.BuildRequest{
+	_, err = stage0front.BuildTests(analyses, stage0front.BuildRequest{
 		Output:     filepath.Join(t.TempDir(), "shared.test"),
 		Cache:      cache,
 		IR:         true,
@@ -145,7 +145,7 @@ test FirstReturnsHead {
 		t.Fatalf("default sketchfront.BuildTests refusal missing First:\n%s", err.Error())
 	}
 
-	u, err := sketchfront.IRSpikeUnit(l.analysis, l.source.Admitted())
+	u, err := stage0front.IRSpikeUnit(l.analysis, l.source.Admitted())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,7 @@ package check
 import (
 	"sync"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // The batch-8 shape (g2, #206): a package variable computed once by a

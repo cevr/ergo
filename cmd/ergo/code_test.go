@@ -12,23 +12,23 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/linked/code"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/facts"
-	"ergo.local/prototype/internal/sketch/machinegraph"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/linked/code"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/facts"
+	"github.com/cevr/ergo/internal/stage0/machinegraph"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // codeRun is `ergo code ARGS` over the checked program a, in process: its
 // status, standard output and standard error.
-func codeRun(t *testing.T, a sketchfront.Analysis, args ...string) (int, string, string) {
+func codeRun(t *testing.T, a stage0front.Analysis, args ...string) (int, string, string) {
 	t.Helper()
 	return codeRunOn(t, codeJSON(t, a), args...)
 }
 
 // codeJSON is the tables of the program a as ergo code passes them.
-func codeJSON(t *testing.T, a sketchfront.Analysis) string {
+func codeJSON(t *testing.T, a stage0front.Analysis) string {
 	t.Helper()
 	tables, err := json.Marshal(codeTablesOf(a))
 	if err != nil {
@@ -52,7 +52,7 @@ func codeRunOn(t *testing.T, tables string, args ...string) (int, string, string
 }
 
 // TestCodeAnswersAgreeWithTheTables: on example programs, `ergo code`
-// answers what the fact tables (internal/sketch/facts, held to the
+// answers what the fact tables (internal/stage0/facts, held to the
 // checker by TestTablesAgreeWithScan) say, through the whole path: the
 // tables as JSON, std code's Index, its generated command line, and back.
 // For seeded symbols of each package:
@@ -110,7 +110,7 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		a, err := sketchfront.CheckDir(abs)
+		a, err := stage0front.CheckDir(abs)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -122,7 +122,7 @@ func TestCodeAnswersAgreeWithTheTables(t *testing.T) {
 	}
 }
 
-func agreeOnProgram(t *testing.T, a sketchfront.Analysis, r *rand.Rand, perPackage int, fail func(string, ...any)) {
+func agreeOnProgram(t *testing.T, a stage0front.Analysis, r *rand.Rand, perPackage int, fail func(string, ...any)) {
 	t.Helper()
 	type pkgTable struct {
 		path  string
@@ -320,14 +320,14 @@ func agreeOnProgram(t *testing.T, a sketchfront.Analysis, r *rand.Rand, perPacka
 // Mutants machine-timer-dropped, machine-text-timer-dropped,
 // machine-exit-dropped, machine-text-exit-dropped
 // (cmd/ergo/testdata/mutants.json).
-func machinesAgree(t *testing.T, a sketchfront.Analysis, text string, fail func(string, ...any)) {
+func machinesAgree(t *testing.T, a stage0front.Analysis, text string, fail func(string, ...any)) {
 	t.Helper()
 	pkgs := a.Packages()
 	for _, p := range pkgs {
 		if p.Package == nil {
 			continue
 		}
-		fileOf := map[syntax.Node]sketchfront.CheckedFile{}
+		fileOf := map[syntax.Node]stage0front.CheckedFile{}
 		for _, cf := range p.Files {
 			if cf.Syntax == nil {
 				continue
@@ -505,7 +505,7 @@ func exportedBuiltin(info *check.Info, y *syntax.CallExpr) bool {
 // Mutants reach-with-ignored, reach-catch-ignored, reach-provider-dropped,
 // reach-catch-record-ignored, reach-provider-other-package,
 // reach-catch-record-partial-whole (cmd/ergo/testdata/mutants.json).
-func reachAgrees(t *testing.T, a sketchfront.Analysis, text string, r *rand.Rand, fail func(string, ...any)) {
+func reachAgrees(t *testing.T, a stage0front.Analysis, text string, r *rand.Rand, fail func(string, ...any)) {
 	t.Helper()
 	root := ""
 	for _, p := range a.Packages() {
@@ -981,7 +981,7 @@ func TestCodeFailureText(t *testing.T) {
 	write("cart/cart.ergo", "func Total(n int) int { n * 2 }\n")
 	write("stock/stock.ergo", "func Total(n int) int { n + 1 }\n\nfunc Broken() int { \"text\" }\n")
 	write("cmd/shop/main.ergo", "import shop/cart\n\nfunc main() needs Console { Console.Println(\"\\(cart.Total(2))\") }\n")
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "cmd", "shop"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "cmd", "shop"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1002,7 +1002,7 @@ func TestCodeFailureText(t *testing.T) {
 	// Two packages declare Total; the program imports one, so its check
 	// reads only cart: ask in a program that imports both.
 	write("cmd/both/main.ergo", "import shop/cart\nimport shop/stock\n\nfunc main() needs Console { Console.Println(\"\\(cart.Total(2) + stock.Total(1))\") }\n")
-	both, err := sketchfront.CheckDir(filepath.Join(dir, "cmd", "both"))
+	both, err := stage0front.CheckDir(filepath.Join(dir, "cmd", "both"))
 	if err != nil {
 		t.Fatal(err)
 	}

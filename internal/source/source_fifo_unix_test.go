@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 func TestReadRegularFileRejectsFIFOBeforeOpen(t *testing.T) {

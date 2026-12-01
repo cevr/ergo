@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestBoundHoldsFromTheFirstInstruction: a program is bounded before it

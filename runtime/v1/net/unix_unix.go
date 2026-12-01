@@ -10,7 +10,7 @@ import (
 	"os"
 	"syscall"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 type osUnixListener struct {

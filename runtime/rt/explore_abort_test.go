@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestExploreAbortReleasesTheRun: a run whose root waits where the

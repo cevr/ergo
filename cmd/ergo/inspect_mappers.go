@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const inspectMappersHelp = `Usage: ergo inspect mappers [--json] <path>
@@ -49,10 +49,10 @@ func inspectMappersCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	var a sketchfront.Analysis
+	var a stage0front.Analysis
 	info, statErr := os.Stat(abs)
 	if statErr == nil && info.IsDir() {
-		a, err = sketchfront.CheckDir(abs)
+		a, err = stage0front.CheckDir(abs)
 		if err != nil {
 			return err
 		}
@@ -61,7 +61,7 @@ func inspectMappersCommand(args []string) error {
 		if rErr != nil {
 			return rErr
 		}
-		a = sketchfront.Check(string(data))
+		a = stage0front.Check(string(data))
 	}
 
 	res := a.InspectMappers()
@@ -81,7 +81,7 @@ func inspectMappersCommand(args []string) error {
 	return nil
 }
 
-func writeInspectMappersText(w *os.File, res sketchfront.InspectMappersResult) {
+func writeInspectMappersText(w *os.File, res stage0front.InspectMappersResult) {
 	if len(res.Mappers) == 0 {
 		fmt.Fprintf(w, "no content mappers executed in %s\n", res.Package)
 		return

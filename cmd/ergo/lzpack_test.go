@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestLzpackAgreesWithControl is the agreement property of examples/lzpack

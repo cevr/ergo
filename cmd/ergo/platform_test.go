@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
 )
 
 // TestBuildCrossCompilesEveryPlatform: `ergo build --platform OS/ARCH`
