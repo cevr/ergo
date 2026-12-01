@@ -447,7 +447,7 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id 
 			return bt
 		}
 		match dense.Unpack(ifs.Else) {
-		case option.Some{Value: elseNode}:
+		case option.Some{elseNode}:
 			return ResolveExprType(prog, ctx, fb, elseNode, wantType)
 		case option.None:
 		}
@@ -540,6 +540,7 @@ func CompileExprNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KParenExpr {
 		CompileExprNode(prog, ctx, fb, syntax.ParenExprOf(tr, id).X, wantType, isTail)
 		return
@@ -1011,6 +1012,11 @@ func compileCompositeLitExpr(prog mut Program, ctx mut CompileUnitCtx, fb mut Fn
 	let u = UnwrapType(prog.Types, litT)
 	let kind = if int(u) < prog.Types.Kind.Len() { prog.Types.Kind[int(u)] } else { KindRecord }
 	let n = syntax.Len(cl.Elts)
+	for i in 0..n {
+		if syntax.KindOf(tr, syntax.Item(tr, cl.Elts, i)) == syntax.KKeyValueExpr {
+			noteKind(prog, ctx.PkgIdx, int(syntax.KKeyValueExpr))
+		}
+	}
 	if kind == KindSlice || kind == KindArray {
 		let elemT = prog.Types.Elem[int(u)]
 		let mut hasKeyed = false

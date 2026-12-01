@@ -71,6 +71,7 @@ func CompileBlockStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 		return
 	}
 	let _ = isTail
+	noteKind(prog, ctx.PkgIdx, int(syntax.KBlockStmt))
 	CompileStmtList(prog, ctx, fb, syntax.BlockStmtOf(tr, id).List, wantsVal, wantType)
 }
 
@@ -78,6 +79,7 @@ func CompileBlockStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBui
 func CompileTailStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], wantType uint32) {
 	let tr = ctx.K.Parsed[int(fb.File)].Tree
 	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KExprStmt {
 		CompileExprNode(prog, ctx, fb, syntax.ExprStmtOf(tr, id).X, wantType, true)
 		return
@@ -107,6 +109,7 @@ func CompileStmtNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder,
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
+	noteKind(prog, ctx.PkgIdx, int(kd))
 	if kd == syntax.KExprStmt {
 		CompileExprNode(prog, ctx, fb, syntax.ExprStmtOf(tr, id).X, TypeVoid, false)
 		EmitOp(prog, OpPop, uint8(0), uint32(0), uint32(0), uint32(0), fb.File, id)
@@ -900,6 +903,7 @@ func CompilePatternList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	}
 	let cStart = uint32(prog.PatChildren.Len())
 	for c in children { prog.PatChildren = prog.PatChildren.Append(c) }
+	noteKind(prog, ctx.PkgIdx, patternBase+int(PatOr))
 	appendPatNode(prog, PatNode{Kind: PatOr, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: cStart, ChildCount: uint32(children.Len()), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 }
 
@@ -1125,6 +1129,14 @@ func isPatternTypeRef(ctx CompileUnitCtx, file uint32, id dense.ID[syntax.Node])
 
 // CompilePatternNode compiles one pattern AST node into the Program.Pats pool.
 func CompilePatternNode(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) uint32 {
+	let idx = compilePatternNodeBody(prog, ctx, fb, id, subjT)
+	if int(idx) < prog.Pats.Len() {
+		noteKind(prog, ctx.PkgIdx, patternBase+int(prog.Pats[int(idx)].Kind))
+	}
+	idx
+}
+
+func compilePatternNodeBody(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuilder, id dense.ID[syntax.Node], subjT uint32) uint32 {
 	let p = ctx.K.Parsed[int(fb.File)]
 	let tr = p.Tree
 	let kd = syntax.KindOf(tr, id)
