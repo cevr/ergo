@@ -156,6 +156,9 @@ func emitIndex(c mut fnCtx, g prog, x nativeobj.Index) fails nativeplan.NotLower
 		return refuse("Index of "+kindText(c.p, c.f.Slots[x.Slice]), "only slice indexing is lowered")
 	}
 	try oneWordElems(c.p, c.f.Slots[x.Slice], "Index")
+	if x.Fields.Len() > 0 {
+		return refuse("Index of a field of a slice's element", "only whole elements are read yet")
+	}
 	get(c, x.Idx, 0)
 	get(c, x.Slice, 1)
 	op(c, wasm.OpI64GeU)
@@ -182,7 +185,7 @@ law WideSliceElementsAreRefused(k int) {
 	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.BasicType(nativeobj.KString), nativeobj.SliceType(1)}
 	let ret = nativeobj.Return{Vals: []int{0}}
 	let main = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0, 1, 1, 2}, Ops: []nativeobj.Op{nativeobj.ConstStr{Dst: 1, V: "a"}, nativeobj.ConstStr{Dst: 2, V: "bc"}, nativeobj.SliceLit{Dst: 3, Elems: []int{1, 2}}, ret}, Lines: []int{2, 3, 4, 5}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
-	let pick = nativeobj.Func{Name: "pick", Params: []int{0, 1}, Results: []int{0}, Slots: []int{2, 0, 1, 0}, Ops: []nativeobj.Op{nativeobj.Index{Dst: 2, Slice: 0, Idx: 1}, nativeobj.Len{Dst: 3, Src: 2}, nativeobj.Return{Vals: []int{3}}}, Lines: []int{2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let pick = nativeobj.Func{Name: "pick", Params: []int{0, 1}, Results: []int{0}, Slots: []int{2, 0, 1, 0}, Ops: []nativeobj.Op{nativeobj.Index{Dst: 2, Slice: 0, Idx: 1, Fields: []int{}}, nativeobj.Len{Dst: 3, Src: 2}, nativeobj.Return{Vals: []int{3}}}, Lines: []int{2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 	let plain = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0}, Ops: []nativeobj.Op{ret}, Lines: []int{2}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 	let built = k%2 == 0
 	let funcs = if built { []nativeobj.Func{main} } else { []nativeobj.Func{plain, pick} }
@@ -190,6 +193,24 @@ law WideSliceElementsAreRefused(k int) {
 	let _ = Emit([]nativeobj.Package{p}) catch {
 	case nativeplan.NotLowered as n:
 		return n.Kind == (if built { "SliceLit" } else { "Index" })+" of a slice of string"
+	}
+	false
+}
+
+// ElementFieldOpsAreRefused: a read of a field of a slice's element
+// (Index with Fields) and a store into an element (SetIndex) are refused
+// by name, never lowered as a whole element's word.
+law ElementFieldOpsAreRefused(k int) {
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("P", "prog", false, []nativeobj.FieldDef{nativeobj.FieldDef{Name: "A", Type: 0, Exported: false}}), nativeobj.SliceType(1)}
+	let ret = nativeobj.Return{[]int{0}}
+	let plain = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0}, Ops: []nativeobj.Op{ret}, Lines: []int{2}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let read = k%2 == 0
+	let op nativeobj.Op = if read { nativeobj.Index{Dst: 2, Slice: 0, Idx: 1, Fields: []int{0}} } else { nativeobj.SetIndex{Slice: 0, Idx: 1, Fields: []int{0}, Val: 2} }
+	let at = nativeobj.Func{Name: "at", Params: []int{0, 1, 2}, Results: []int{0}, Slots: []int{2, 0, 0}, Ops: []nativeobj.Op{op, nativeobj.Return{[]int{2}}}, Lines: []int{2, 3}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let p = nativeobj.Package{Path: "prog", Name: "prog", File: "prog.ergo", Files: []string{"prog.ergo"}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: []nativeobj.Func{plain, at}, Inits: []int{}}
+	let _ = Emit([]nativeobj.Package{p}) catch {
+	case nativeplan.NotLowered as n:
+		return n.Kind == (if read { "Index of a field of a slice's element" } else { "SetIndex" })
 	}
 	false
 }

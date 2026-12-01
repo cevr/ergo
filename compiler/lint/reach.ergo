@@ -18,14 +18,14 @@ let fileReachRules = []string{
 }
 
 // WorkspaceReachRules is the built-in rules of WorkspaceReach, by name.
-let WorkspaceReachRules = []string{"compact-catch", "duplicate-func", "duplicate-kill-set", "one-field-key", "redundant-type-args", "subsumed-law", "table-rows"}
+let WorkspaceReachRules = []string{"compact-catch", "duplicate-func", "duplicate-kill-set", "one-field-key", "redundant-type-args", "subsumed-law", "table-rows", "worthless-test"}
 
 // storedRules is the workspace-reach rules that read a package no
 // further than its PackageCopies, the form a store keeps in place of the
 // package's trees: duplicate-func its Copies, the record-literal rules its
-// RecordFacts, compact-catch its Catches. A rule outside it makes a run read the trees
-// (ReadsOnlyCopies).
-let storedRules = []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args"}
+// RecordFacts, compact-catch its Catches, worthless-test its WorthFacts.
+// A rule outside it makes a run read the trees (ReadsOnlyCopies).
+let storedRules = []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"}
 
 // ReachOf is the reach of a built-in rule by its name.
 func ReachOf(name string) Reach {

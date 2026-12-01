@@ -1,0 +1,54 @@
+// The rules on a named context's build (rows.md, Context 3, 4 and 9;
+// With 6): each declaration group below is one diagnostic, or none.
+
+type Ea {}
+type Eb {}
+type Eab = Ea | Eb
+type S { G() int }
+type M {} implements S
+func G(m M) int         { 1 }
+func makeA() M fails Ea { M }
+
+// S105: a context whose build can fail, used without try.
+let failing = context fails Ea { S: try makeA() }
+
+func untried() int {
+	with failing {
+		1
+	}
+}
+
+// S101: the build's failure escapes a function that does not list it.
+func escapes() int {
+	with try failing {
+		1
+	}
+}
+
+// S101: an entry's failure the header does not list.
+let unlisted = context { S: try makeA() }
+
+// S108: try on a context whose build cannot fail.
+let plain = context { S: M }
+
+func needless() int {
+	with try plain {
+		1
+	}
+}
+
+// S109: an inline or a local context's fails clause is not checked.
+func localFails() int {
+	let c = context fails S { S: M }
+	0
+}
+
+// None: a header union lists the entry's failure, and the function lists
+// the union.
+let byUnion = context fails Eab { S: try makeA() }
+
+func listed() int fails Eab {
+	with try byUnion {
+		1
+	}
+}

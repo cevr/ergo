@@ -1,0 +1,76 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+
+// fieldPath is the type at the end of the record field path fields from
+// type t, and the word of t at which it starts.
+func fieldPath(p nativeobj.Package, t int, fields []int) (int, int) fails nativeplan.NotLowered {
+	let mut at = t
+	let mut off = 0
+	for fi in fields {
+		off = off + try nativeplan.FieldWord(p, at, fi)
+		at = p.Types[at].Fields[fi].Type
+	}
+	(at, off)
+}
+
+// elemBase puts in rax the word index of element ri of a slice of ew-word
+// elements (a shift when ew is a power of two, else one three-operand
+// multiply) and is the register of the slice's data word (its own, else
+// rcx): the element's word w is at base + rax*8 + 8*w.
+func elemBase(a mut objfmt.Amd64Asm, c fnCtx, slice int, ri uint8, ew int) uint8 {
+	let shift = powerOfTwo(ew)
+	if ew != 1 && shift < 0 {
+		objfmt.ImulImm(a, rax, ri, ew)
+	} else {
+		if ri != rax {
+			objfmt.MovRR(a, rax, ri)
+		}
+		if shift > 0 {
+			a.ShiftImm(objfmt.ShiftLeft, rax, shift)
+		}
+	}
+	regOr(a, c.fr, slice, 0, rcx)
+}
+
+// emitIndexWords reads the words of x.Dst, the element ri of the slice or
+// the field x.Fields names in it, from an element of ew words.
+func emitIndexWords(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Index, ri uint8, ew int) fails nativeplan.NotLowered {
+	let (_, off) = try fieldPath(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem, x.Fields)
+	let dw = try nativeplan.SlotWords(c.p, c.f.Slots[x.Dst])
+	let base = elemBase(a, c, x.Slice, ri, ew)
+	for w in 0..dw {
+		let d = if dw == 1 { dstOr(c.fr, x.Dst, 0, rdx) } else { rdx }
+		a.WordAtIndex(false, d, base, rax, 8*(off+w))
+		storeWord(a, c.fr, x.Dst, w, d)
+	}
+}
+
+// emitSetIndex writes x.Val's words into element x.Idx of the slice (at
+// the word its field path names), after Go's bounds check unless check
+// is false (one already made in the same straight run: rechecks): the
+// block is written in place, as Go writes a backing array.
+func emitSetIndex(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.SetIndex, check bool) fails nativeplan.NotLowered {
+	let st = c.f.Slots[x.Slice]
+	if c.p.Types[st].Kind != nativeobj.KSlice {
+		return nativeplan.Refuse("lower", "SetIndex of "+nativeplan.KindName(c.p.Types[st].Kind), "only a slice's element is set")
+	}
+	let et = c.p.Types[st].Elem
+	let ew = try nativeplan.SlotWords(c.p, et)
+	let (t, off) = try fieldPath(c.p, et, x.Fields)
+	let vw = try nativeplan.SlotWords(c.p, t)
+	let ri = regOr(a, c.fr, x.Idx, 0, rax)
+	if check {
+		let ok = objfmt.NewLabel(a)
+		let rl = regOr(a, c.fr, x.Slice, 1, rcx)
+		objfmt.CmpRR(a, ri, rl)
+		objfmt.Jcc(a, uint8(0x2), ok)
+		defectIndexOf(a, c, ri, rl)
+		objfmt.BindLabel(a, ok)
+	}
+	let base = elemBase(a, c, x.Slice, ri, ew)
+	for w in 0..vw {
+		let v = regOr(a, c.fr, x.Val, w, rdx)
+		a.WordAtIndex(true, v, base, rax, 8*(off+w))
+	}
+}

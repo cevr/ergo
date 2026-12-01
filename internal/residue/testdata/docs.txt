@@ -105,6 +105,7 @@ docs/research/where-dispatch.md	-	delete: DEL-DEAD
 docs/spec/README.md	-	scope, conventions, reading order, generated status and surface tables
 docs/spec/api.md	-	operation-type hubs and their transports
 docs/spec/build.md	-	modules, workspaces, generators, pins
+docs/spec/check-hierarchy.md	-	the levels of checks and which one decides a fact; the worthless-test classes
 docs/spec/code.md	-	ergo code: the fact tables and their queries
 docs/spec/content-mappers.md	-	userland content mappers, inline derive unification, source maps and lawcache
 docs/spec/diagnostics.md	-	every diagnostic code, one row each
@@ -142,6 +143,7 @@ docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend 
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
 docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
+docs/specs/repo-layout.md	-	the repository's target layout, the scripts/reorg table that moves it in one landing, and how a lane merges across the move
 docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
 docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
 docs/testing.md	-	delete: TOOLING (merged into its home)

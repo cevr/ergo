@@ -113,6 +113,13 @@ type Typer {
 	// row of decode[A], A the argument for P (wirecall.go wireRow), when A's
 	// wire form is one Decodes reads.
 	Wired []DecodeRow,
+	// Builds is each with try C of a named context C whose header lists
+	// failures, with that fails row: the build's failures escape at the
+	// try (rows.md, With 6; contextneeds.go withBuildFails).
+	Builds []DecodeRow,
+	// Headers is each named context's header fails row, by the PNode of
+	// its name, unions replaced by their members (rows.md, Context 4).
+	Headers []DecodeRow,
 	// Outside is the values of a record literal of an import outside the
 	// run (outsideRec), whose fields' types the typer cannot read: they
 	// are typed with no expected type.
@@ -337,7 +344,7 @@ func checkAll(s mut store.Store, k Pkg, record bool) Typer {
 		states = states.Append(0)
 	}
 	let bad = if record { slices.Repeat([]uint8{uint8(0)}, rows) } else { []uint8{} }
-	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
+	let mut t = Typer{Entries: slices.WithCapacity[Entry](entries), Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: slices.WithCapacity[Inst](calls), Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: defs, lets: lets, letState: states, letAt: letAt, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: record, reserved: entries + rows + calls, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: bad, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}
 	if record {
 		checkTypeNodes(s, k, &t)
 	}
@@ -1269,7 +1276,8 @@ func letSpec(s mut store.Store, k Pkg, t mut Typer, spec dense.ID[syntax.Node]) 
 				written
 			case option.None:
 				if isLocalCtx {
-					walk(s, k, t, x.Value)
+					// Its header clauses are refused, not read (diag.Contexts).
+					walk(s, k, t, syntax.ContextLitOf(tr, unparenExpr(tr, x.Value)).Body)
 					option.None
 				} else {
 					expr(s, k, t, x.Value, Free)
@@ -1674,7 +1682,9 @@ func exprType(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], w 
 		if !allow {
 			t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "a context literal stands only after let x =, as a with operand, or where a Context[R] is expected"})
 		}
-		walk(s, k, t, x)
+		// Its fails and needs clauses are refused, not read (diag.Contexts;
+		// context.go contextHeader).
+		walk(s, k, t, syntax.ContextLitOf(tr, x).Body)
 		option.None
 	case syntax.InterpolatedString as is:
 		for i in 0..syntax.Len(is.Parts) {

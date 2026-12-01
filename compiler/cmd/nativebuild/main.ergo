@@ -307,7 +307,7 @@ func shapeImportsFor(p load.Program, unit int, available Map[string, int]) Map[s
 	deps
 }
 
-func checkAndLowerWith(p load.Program, at int, available Map[string, int], compiled Map[string, compiledDep], direct []lower.ImportCallFacts, files []string, path string) (native.Unit, load.Typed, option.Option[lower.CallFacts], []native.Sig) fails os.Exit {
+func checkAndLowerWith(p load.Program, at int, available Map[string, int], compiled Map[string, compiledDep], direct []lower.ImportCallFacts, files []string, std string, path string) (native.Unit, load.Typed, option.Option[lower.CallFacts], []native.Sig) fails os.Exit {
 	let d = load.TypeAt(p, at)
 	if d.T.Diags.Len() > 0 || d.T.SelfInference.Len() > 0 || d.T.BareSelfCalls.Len() > 0 || d.T.LookupDiags.Len() > 0 {
 		return fail("type error in \(path)")
@@ -315,7 +315,7 @@ func checkAndLowerWith(p load.Program, at int, available Map[string, int], compi
 	let rootImports = if bind.Imports(d.K.Files).Len() == 0 { option.Some[[]expr.Dep]{Value: []expr.Dep{}} } else { rootImportsFor(p, at, available) }
 	let shapes = shapeImportsFor(p, at, available)
 	let plan = lower.PlanGeneratedBodies(d.K, lower.Production, true)
-	let out = lower.PackageWithPlan(d.S, d.K, d.T, files, path, true, rootImports, direct, shapes, plan)
+	let out = lower.PackageWithPlan(d.S, d.K, d.T, files, std, path, true, rootImports, direct, shapes, plan)
 	if out.Stops.Len() > 0 {
 		let s = out.Stops[0]
 		return fail("refused: the lowering stops at \(files[s.File]) offset \(s.At): \(s.Cause) (\(out.Stops.Len()) stops)")
@@ -342,7 +342,7 @@ func checkAndLowerWith(p load.Program, at int, available Map[string, int], compi
 	(native.Unit{Path: path, Name: base(path), File: base(files[0]), IR: out.File, Sigs: sigs, Records: recs, Unions: []native.UnionDecl{}, Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps, Aliases: []native.AliasDecl{}, Forms: []native.Form{}}, d, facts, impSigs)
 }
 
-func checkAndLower(units []load.Unit, files []string, path string, outside []types.Iface) native.Unit fails os.Exit {
+func checkAndLower(units []load.Unit, files []string, std string, path string, outside []types.Iface) native.Unit fails os.Exit {
 	let p = load.LoadAll(units, outside, 4)
 	let mut at = -1
 	for i, ui in p.Units {
@@ -354,7 +354,7 @@ func checkAndLower(units []load.Unit, files []string, path string, outside []typ
 		return fail("\(path) did not load")
 	}
 	let available = Map[string, int]{path: at}
-	let (u, _, _, _) = try checkAndLowerWith(p, at, available, Map[string, compiledDep]{}, []lower.ImportCallFacts{}, files, path)
+	let (u, _, _, _) = try checkAndLowerWith(p, at, available, Map[string, compiledDep]{}, []lower.ImportCallFacts{}, files, std, path)
 	u
 }
 
@@ -469,7 +469,7 @@ func compileProgram(specs []pkgSpec, header string, outside []types.Iface) []com
 			case option.None:
 			}
 		}
-		let (u, typed, facts, impSigs) = try checkAndLowerWith(p, i, available, compiled, direct, sp.Files, sp.Path)
+		let (u, typed, facts, impSigs) = try checkAndLowerWith(p, i, available, compiled, direct, sp.Files, "", sp.Path)
 		let built = try archive(u, header)
 		let imp = try importUnitOf(sp, typed, u, impSigs, built)
 		let cd = compiledDep{Unit: u, Built: built, Imp: imp}
@@ -506,7 +506,7 @@ func unitOf(std string, path string, files []string, sources []string) native.Un
 	u.Path = path
 	let units = []load.Unit{u}
 	let outside = if bind.Imports(parsed).Len() == 0 { []types.Iface{} } else { load.Outside(units, std) }
-	try checkAndLower(units, files, path, outside)
+	try checkAndLower(units, files, std, path, outside)
 }
 
 func compileStandalone(path string, file string, src string) native.Unit fails os.Exit {
@@ -522,7 +522,7 @@ func compileStandalone(path string, file string, src string) native.Unit fails o
 	let files = []string{file}
 	let mut u = load.UnitOf(tab, parsed, files)
 	u.Path = path
-	try checkAndLower([]load.Unit{u}, files, path, []types.Iface{})
+	try checkAndLower([]load.Unit{u}, files, "", path, []types.Iface{})
 }
 
 func archive(u native.Unit, header string) nativeobj.Built fails os.Exit {
