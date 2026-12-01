@@ -777,8 +777,8 @@
       "origin": "nativelower dead stores (NB-6C r3)",
       "file": "compiler/nativelower/dse.ergo",
       "decl": "deadStores",
-      "from": "dst >= 0 && !after[i][dst] && ",
-      "to": "dst >= 0 && (after[i][dst] || true) && ",
+      "from": " && !hasBit(after, i*ww, bit[dst])\n",
+      "to": " && (hasBit(after, i*ww, bit[dst]) || true)\n",
       "rule": "Only a store no op reads is dropped: a Zero or Const read later stays.",
       "killers": [
         "compiler/nativelower:law:StoresDroppedAreUnread"
@@ -789,8 +789,8 @@
       "origin": "nativelower dead stores (NB-6C r3)",
       "file": "compiler/nativelower/dse.ergo",
       "decl": "deadStores",
-      "from": " && !slices.Contains(taken, dst) && ",
-      "to": " && (slices.Contains(taken, dst) || true) && ",
+      "from": "\t\tif !slices.Contains(taken, s) && pinned",
+      "to": "\t\tif (slices.Contains(taken, s) || true) && pinned",
       "rule": "A store to a slot whose address is taken stays: it is read through memory (genb's out-parameter, which lookup writes one field of).",
       "killers": [
         "compiler/nativelower:law:StoresDroppedAreUnread"

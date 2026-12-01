@@ -16,23 +16,43 @@ import slices
 // none: a dropped op reads no slot, and its slot is dead after it and so
 // dead before it, so no other op's liveness changes (law
 // StoresDroppedAreUnread checks a second pass drops nothing).
+//
+// Only the candidates' liveness is worked out (a bit each, in words): a
+// function with none is returned as it is.
 func deadStores(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
-	let after = nativeobj.LiveAfter(f)
+	let k = f.Slots.Len()
+	// bit[s] is candidate s's bit, or -1.
+	let mut bit = []int{-1}.Repeat(k)
+	let mut raw = []int{}
+	for op in f.Ops {
+		let d = storeDst(op)
+		if d >= 0 && !slices.Contains(raw, d) {
+			raw = raw.Append(d)
+		}
+	}
+	if raw.Len() == 0 {
+		return f
+	}
 	let taken = nativeobj.AddressTaken(f)
 	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut nc = 0
+	for s in raw {
+		if !slices.Contains(taken, s) && pinned.Get(s) == option.None && !nativeplan.HoldsRC(p, f.Slots[s]) {
+			bit[s] = nc
+			nc = nc + 1
+		}
+	}
+	if nc == 0 {
+		return f
+	}
+	let ww = (nc + 63) / 64
+	let after = liveCandidates(f, bit, ww)
 	let mut ops = []nativeobj.Op{}
 	let mut lines = []int{}
 	let mut places = []nativeobj.Place{}
 	for i, op in f.Ops {
-		let dst = match op {
-		case nativeobj.Zero as x:
-			x.Dst
-		case nativeobj.Const as x:
-			x.Dst
-		case _:
-			-1
-		}
-		let dead = dst >= 0 && !after[i][dst] && !slices.Contains(taken, dst) && pinned.Get(dst) == option.None && !nativeplan.HoldsRC(p, f.Slots[dst])
+		let dst = storeDst(op)
+		let dead = dst >= 0 && bit[dst] >= 0 && !hasBit(after, i*ww, bit[dst])
 		if dead {
 			continue
 		}
@@ -41,6 +61,78 @@ func deadStores(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
 		places = places.Append(placeAt(f, i))
 	}
 	nativeobj.Func{..f, Ops: ops, Lines: lines, Places: places}
+}
+
+// storeDst is the slot a Zero or Const writes, or -1.
+func storeDst(op nativeobj.Op) int {
+	match op {
+	case nativeobj.Zero as x:
+		x.Dst
+	case nativeobj.Const as x:
+		x.Dst
+	case _:
+		-1
+	}
+}
+
+func hasBit(xs []uint64, at int, b int) bool {
+	xs[at+b/64]&(uint64(1)<<uint64(b%64)) != uint64(0)
+}
+
+// liveCandidates is, for each op i, the candidates live right after it
+// (words ww*i to ww*i+ww-1, a bit per candidate as bit numbers them), by
+// backward dataflow to a fixed point over the uses and defs of
+// nativeobj.OpUses and OpDefs, as nativeobj.LiveAfter but only for the
+// candidates.
+func liveCandidates(f nativeobj.Func, bit []int, ww int) []uint64 {
+	let n = f.Ops.Len()
+	let mut labels = Map[int, int]{}
+	for i, op in f.Ops {
+		match op {
+		case nativeobj.Label as l:
+			labels[l.Id] = i
+		case _:
+		}
+	}
+	let mut succs = [][]int{}
+	let mut use = []uint64{uint64(0)}.Repeat(n * ww)
+	let mut def = []uint64{uint64(0)}.Repeat(n * ww)
+	for i, op in f.Ops {
+		succs = succs.Append(nativeobj.Succs(f, labels, i))
+		for s in nativeobj.OpUses(op) {
+			if s >= 0 && s < bit.Len() && bit[s] >= 0 {
+				use[i*ww+bit[s]/64] = use[i*ww+bit[s]/64] | (uint64(1) << uint64(bit[s]%64))
+			}
+		}
+		for s in nativeobj.OpDefs(op) {
+			if s >= 0 && s < bit.Len() && bit[s] >= 0 {
+				def[i*ww+bit[s]/64] = def[i*ww+bit[s]/64] | (uint64(1) << uint64(bit[s]%64))
+			}
+		}
+	}
+	let mut liveIn = []uint64{uint64(0)}.Repeat(n * ww)
+	let mut liveOut = []uint64{uint64(0)}.Repeat(n * ww)
+	let mut changed = true
+	for changed {
+		changed = false
+		let mut i = n - 1
+		for i >= 0 {
+			for j in 0..ww {
+				let mut out = uint64(0)
+				for s in succs[i] {
+					out = out | liveIn[s*ww+j]
+				}
+				let inn = use[i*ww+j] | (out &^ def[i*ww+j])
+				if out != liveOut[i*ww+j] || inn != liveIn[i*ww+j] {
+					liveOut[i*ww+j] = out
+					liveIn[i*ww+j] = inn
+					changed = true
+				}
+			}
+			i = i - 1
+		}
+	}
+	liveOut
 }
 
 // storeOp is drawn op c over four int slots (0 to 3) and two pointer
