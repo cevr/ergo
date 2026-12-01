@@ -315,10 +315,10 @@ func runHook(e Engine, point string, code string, run int, input string) option.
 	let req = kernel.EvalRequest{CellID: "exp-\(e.Unit)-\(run)-\(point)", SessionID: handle.SessionID("exp-\(e.Unit)"), ThreadID: handle.ThreadID("exp-\(e.Unit)"), RootThreadID: handle.ThreadID("exp-\(e.Unit)"), Owner: owner, Role: subagent.RoleWorker, Code: HookCell(input, code), ComputeMs: 0, WaitMs: 0, AskMs: 0, IsAutomation: true, ToolNames: []string{}, ActiveHandles: []handle.HandleID{}}
 	let (_, res) = tools.KernelPort.RunCell(handles.NewRegistry(), req) catch {
 	case kernel.KernelError:
-		return option.Some[memory.ExpHookNote]{memory.ExpHookNote{Point: point, Status: "error", Text: "the hook cell was refused"}}
+		return option.Some{memory.ExpHookNote{Point: point, Status: "error", Text: "the hook cell was refused"}}
 	}
 	let text = if res.Logs == "" { res.ValueJSON } else { res.ValueJSON + "\n" + res.Logs }
-	option.Some[memory.ExpHookNote]{memory.ExpHookNote{Point: point, Status: evalName(res.Status), Text: tail(text, HookBytes())}}
+	option.Some{memory.ExpHookNote{Point: point, Status: evalName(res.Status), Text: tail(text, HookBytes())}}
 }
 
 func notes(a option.Option[memory.ExpHookNote], b option.Option[memory.ExpHookNote]) []memory.ExpHookNote {
