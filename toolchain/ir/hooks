@@ -4,7 +4,7 @@
 # (the -ergoir reader, package cmd/compile/internal/ergoir, and noder's
 # adapter noder/ergoir_hook.go), which never conflict with a Go
 # release; a hunk in a file Go already has is a hook, a cost at every
-# rebase. internal/residue TestPatchHooksBudgeted holds this file to the
+# rebase. scripts/residue PatchHooksBudgeted holds this file to the
 # patch toolchain/ir/lock names: one line per hunk, its exact count, its
 # first changed line (a prefix, runs of spaces as one) and the reason gc
 # must call our code there, and the total. A unit that adds or grows a hook

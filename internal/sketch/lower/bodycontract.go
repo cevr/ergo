@@ -12,7 +12,7 @@ import (
 // as check/body.go is for the checker. A body's calling policy is the
 // directive lines on its Go declaration (//ergo:wait, //ergo:release,
 // //ergo:bridge), read with its signature, so no table of the lowering
-// names a body. TestCompilerReadsNoStdMembership exempts this file from the
+// names a body. CompilerReadsNoStdMembership exempts this file from the
 // rule on runtime/v1's fact reads and holds it to every other rule.
 //
 // Prior art: Go's compiler reads a runtime function's ABI from its

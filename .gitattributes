@@ -44,6 +44,6 @@ internal/sketchfront/stdsnap/std.snap merge=ergo-derived
 # text, by `go run ./scripts/irport -write`, the first step of the
 # regeneration order; TestIRPatchIsCurrent refuses a stale one. Edit the
 # files under _go, never the patch. toolchain/ir/hooks is written by hand
-# (the hooks' budget, TestPatchHooksBudgeted) and merges as text.
+# (the hooks' budget, PatchHooksBudgeted) and merges as text.
 toolchain/ir/lock merge=ergo-derived
 toolchain/ir/go1.27.0.patch merge=ergo-derived
