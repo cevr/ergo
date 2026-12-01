@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,7 +22,12 @@ import (
 // self-hosted CLI's `ergo test` (compiler/cmd/ergo, compiler/testexec)
 // with the Go-built bin/ergo, the reference model, over seeded generated
 // packages: tests that pass, fail by an assert and fail by an escaped
-// failure, laws that hold and that a drawn case refutes, run whole or
+// failure, tests over the forms the evaluator compiles (unions matched by
+// positional, keyed, as and alternative patterns, value matches, mut
+// parameters, borrows of fields and elements, loops over ranges, slices
+// and maps, closures, catch, tuples, slices, interpolation), each
+// asserting what the generator computed or one off it, laws that hold and
+// that a drawn case refutes, run whole or
 // selected by --run, --law and --skip-law (a name that matches and one that
 // does not). Each side runs in a fresh copy of the package (bin/ergo
 // writes ergo.cases after a refutation). Where the self-hosted runner
@@ -56,15 +62,60 @@ func TestSelfHostedTestAgreesWithErgo(t *testing.T) {
 			seeds = append(seeds, s)
 		}
 	}
+	compiled := map[string]int{}
 	for _, seed := range seeds {
 		src, args := genTestexecCase(seed)
-		self := runTestexecCase(t, ctx, selfCLI, src, args)
+		self := runTestexecCase(t, ctx, selfCLI, src, append(args, "--eval-kinds"))
+		self.stderr = takeKinds(self.stderr, compiled)
 		ref := runTestexecCase(t, ctx, goCLI, src, args)
 		if why := testexecDisagreement(self, ref); why != "" {
 			t.Errorf("seed %d: %s\nsource (p/p.ergo):\n%s\nargs: %v\n--- self-hosted (exit %d)\n%s--- stderr\n%s--- bin/ergo (exit %d)\n%s--- stderr\n%s\nreplay: ERGO_TESTEXEC_SEED=%d go test ./internal/selfhostcheck -run TestSelfHostedTestAgreesWithErgo",
 				seed, why, src, args, self.exit, self.stdout, self.stderr, ref.exit, ref.stdout, ref.stderr, seed)
 		}
 	}
+	// The coverage law: over the seeds, the evaluator compiled every kind
+	// the generator makes at least once, by the evaluator's own counter
+	// (--eval-kinds), so a kind cannot fall out of the generator unseen.
+	if len(seeds) > 1 {
+		for _, k := range testexecGenerated {
+			if compiled[k] == 0 {
+				t.Errorf("coverage: the evaluator compiled no %s over %d generated packages; compiled %v", k, len(seeds), compiled)
+			}
+		}
+	}
+}
+
+// testexecGenerated are the kinds of compiler/eval (eval.KindsCompiled's
+// names) the generator makes; the kinds it compiles that are not here are
+// the request's NOT COVERED list.
+var testexecGenerated = []string{
+	"KAssertStmt", "KExprStmt", "KDeclStmt", "KAssignStmt", "KReturnStmt", "KBlockStmt", "KIfStmt",
+	"KSwitchStmt", "KTypeSwitchStmt", "KForStmt", "KRangeStmt", "KBranchStmt",
+	"KIdent", "KBasicLit", "KBinaryExpr", "KUnaryExpr", "KStarExpr", "KParenExpr", "KCallExpr",
+	"KSelectorExpr", "KIndexExpr", "KSliceExpr", "KTupleExpr", "KCompositeLit", "KKeyValueExpr",
+	"KInterpolatedString", "KFuncLit", "KTryExpr", "KCatchExpr",
+	"PatWild", "PatBind", "PatConst", "PatRecord", "PatAs", "PatOr",
+}
+
+const kindsNote = "ergo test: evaluator compiled "
+
+// takeKinds is stderr without the --eval-kinds note, whose Name=count
+// pairs it adds to into.
+func takeKinds(stderr string, into map[string]int) string {
+	var keep []string
+	for _, line := range strings.SplitAfter(stderr, "\n") {
+		if !strings.HasPrefix(line, kindsNote) {
+			keep = append(keep, line)
+			continue
+		}
+		_, pairs, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, kindsNote)), ": ")
+		for _, p := range strings.Fields(pairs) {
+			name, n, _ := strings.Cut(p, "=")
+			c, _ := strconv.Atoi(n)
+			into[name] += c
+		}
+	}
+	return strings.Join(keep, "")
 }
 
 // selfCLIBuildLimit is the memory limit of the Go-built CLI's build of
@@ -93,23 +144,226 @@ type testexecRun struct {
 	exit           int
 }
 
+// testexecFeature is one family of generated test bodies: the
+// declarations it needs (by name, written once per package) and a body
+// whose asserts compare what the program computes with what the generator
+// computed (off by one in a drawn share, so failing asserts' text is
+// compared too).
+type testexecFeature struct {
+	decls []string
+	body  func(r *rand.Rand, want func(int) int) string
+}
+
+// testexecDecls are the declarations the features share, by name.
+var testexecDecls = map[string]string{
+	"Shape":     "type Shape = Sq{Side int} | Rect{W int, H int} | Dot{}\n",
+	"Two":       "type Two = A{N int} | B{N int}\n",
+	"Acc":       "type Acc { n int, xs []int }\n",
+	"Holder":    "type Holder { acc Acc, k int }\n",
+	"area":      "func area(s Shape) int {\n\tmatch s {\n\tcase Sq{n}:\n\t\tn * n\n\tcase Rect{W: w, H: h}:\n\t\tw * h\n\tcase Dot:\n\t\t0\n\t}\n}\n",
+	"width":     "func width(s Shape) int {\n\tmatch s {\n\tcase Rect as r:\n\t\tr.W\n\tcase _:\n\t\t-1\n\t}\n}\n",
+	"two":       "func two(t Two) int {\n\tmatch t {\n\tcase A{N: n}, B{N: n}:\n\t\tn\n\t}\n}\n",
+	"small":     "func small(n int) string {\n\tmatch n {\n\tcase 0:\n\t\t\"zero\"\n\tcase 1, 2:\n\t\t\"few\"\n\tcase _:\n\t\t\"many\"\n\t}\n}\n",
+	"bump":      "func bump(a mut Acc, k int) {\n\ta.n = a.n + k\n\ta.xs = a.xs.Append(k)\n}\n",
+	"readN":     "func readN(a mut Acc) int {\n\ta.n + a.xs.Len()\n}\n",
+	"row":       "func row(a mut Acc, k int) int {\n\tbump(a, k)\n\ta.n\n}\n",
+	"inc":       "func inc(n mut int) {\n\t*n = *n + 1\n}\n",
+	"sumTo":     "func sumTo(n int, skip int) int {\n\tlet mut s = 0\n\tfor i in 0..n {\n\t\tif i == skip {\n\t\t\tcontinue\n\t\t}\n\t\ts += i\n\t}\n\ts\n}\n",
+	"sumSlice":  "func sumSlice(xs []int) int {\n\tlet mut s = 0\n\tfor i, x in xs {\n\t\ts = s + x*(i+1)\n\t}\n\ts\n}\n",
+	"sumMap":    "func sumMap(m Map[string, int]) int {\n\tlet mut s = 0\n\tfor _, v in m {\n\t\ts = s + v\n\t}\n\ts\n}\n",
+	"firstOver": "func firstOver(xs []int, k int) int {\n\tlet mut i = 0\n\tfor {\n\t\tif i >= xs.Len() {\n\t\t\treturn -1\n\t\t}\n\t\tif xs[i] > k {\n\t\t\tbreak\n\t\t}\n\t\ti = i + 1\n\t}\n\txs[i]\n}\n",
+	"caught":    "func caught(n int) int {\n\tlet v = boom(n) catch {\n\tcase Boom as b:\n\t\treturn b.Code * 10\n\t}\n\tv\n}\n",
+	"eqRune":    "func eqRune(s string, i int) bool {\n\tlet c = if i < s.Len() { s[i] } else { byte(0) }\n\tc == '='\n}\n",
+}
+
+func ints(xs []int) string {
+	var parts []string
+	for _, x := range xs {
+		parts = append(parts, fmt.Sprint(x))
+	}
+	return "[]int{" + strings.Join(parts, ", ") + "}"
+}
+
+// testexecFeatures are the generated bodies beyond the base three, one per
+// kind the evaluator compiles (testexecCovered names which).
+var testexecFeatures = []testexecFeature{
+	{[]string{"Shape", "area"}, func(r *rand.Rand, want func(int) int) string {
+		switch r.IntN(3) {
+		case 0:
+			s := r.IntN(9)
+			return fmt.Sprintf("\tassert area(Sq{Side: %d}) == %d\n", s, want(s*s))
+		case 1:
+			w, h := r.IntN(9), r.IntN(9)
+			return fmt.Sprintf("\tassert area(Rect{W: %d, H: %d}) == %d\n", w, h, want(w*h))
+		}
+		return fmt.Sprintf("\tassert area(Dot) == %d\n", want(0))
+	}},
+	{[]string{"Shape", "width"}, func(r *rand.Rand, want func(int) int) string {
+		if r.IntN(2) == 0 {
+			w := r.IntN(9)
+			return fmt.Sprintf("\tassert width(Rect{W: %d, H: 1}) == %d\n", w, want(w))
+		}
+		return fmt.Sprintf("\tassert width(Sq{Side: 2}) == %d\n", want(-1))
+	}},
+	{[]string{"Two", "two"}, func(r *rand.Rand, want func(int) int) string {
+		n := r.IntN(50)
+		v := "A"
+		if r.IntN(2) == 0 {
+			v = "B"
+		}
+		return fmt.Sprintf("\tassert two(%s{N: %d}) == %d\n", v, n, want(n))
+	}},
+	{[]string{"small"}, func(r *rand.Rand, want func(int) int) string {
+		n := r.IntN(5)
+		s := "many"
+		if n == 0 {
+			s = "zero"
+		} else if n <= 2 {
+			s = "few"
+		}
+		if want(0) != 0 {
+			s += "!"
+		}
+		return fmt.Sprintf("\tassert small(%d) == %q\n", n, s)
+	}},
+	{[]string{"Acc", "bump", "readN"}, func(r *rand.Rand, want func(int) int) string {
+		k1, k2 := r.IntN(9), r.IntN(9)
+		return fmt.Sprintf("\tlet mut a = Acc{n: 0, xs: []int{}}\n\tbump(&a, %d)\n\tbump(&a, %d)\n\tassert readN(&a) == %d\n", k1, k2, want(k1+k2+2))
+	}},
+	{[]string{"Acc", "Holder", "bump", "row"}, func(r *rand.Rand, want func(int) int) string {
+		n0, k1, k2, k3 := r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9)
+		n := n0 + k1 + k2
+		n = 2 * (n + k3)
+		return fmt.Sprintf("\tlet mut h = Holder{acc: Acc{n: %d, xs: []int{}}, k: 0}\n\tbump(&h.acc, %d)\n\tlet _ = row(&h.acc, %d)\n\tbump(&h.acc, row(&h.acc, %d))\n\tassert h.acc.n == %d && h.acc.xs.Len() == 4\n", n0, k1, k2, k3, want(n))
+	}},
+	{[]string{"inc"}, func(r *rand.Rand, want func(int) int) string {
+		xs := []int{r.IntN(9), r.IntN(9), r.IntN(9)}
+		i := r.IntN(3)
+		return fmt.Sprintf("\tlet mut ys = %s\n\tinc(&ys[%d])\n\tassert ys[%d] == %d\n", ints(xs), i, i, want(xs[i]+1))
+	}},
+	{[]string{"sumTo"}, func(r *rand.Rand, want func(int) int) string {
+		n, skip := r.IntN(12), r.IntN(12)
+		s := 0
+		for i := 0; i < n; i++ {
+			if i != skip {
+				s += i
+			}
+		}
+		return fmt.Sprintf("\tassert sumTo(%d, %d) == %d\n", n, skip, want(s))
+	}},
+	{[]string{"sumSlice"}, func(r *rand.Rand, want func(int) int) string {
+		xs := make([]int, r.IntN(5))
+		s := 0
+		for i := range xs {
+			xs[i] = r.IntN(20)
+			s += xs[i] * (i + 1)
+		}
+		return fmt.Sprintf("\tassert sumSlice(%s) == %d\n", ints(xs), want(s))
+	}},
+	{[]string{"sumMap"}, func(r *rand.Rand, want func(int) int) string {
+		n := r.IntN(4)
+		var parts []string
+		s := 0
+		for i := 0; i < n; i++ {
+			v := r.IntN(30)
+			s += v
+			parts = append(parts, fmt.Sprintf("%q: %d", fmt.Sprintf("k%d", i), v))
+		}
+		return fmt.Sprintf("\tlet m = Map[string, int]{%s}\n\tassert sumMap(m) == %d\n", strings.Join(parts, ", "), want(s))
+	}},
+	{[]string{"firstOver"}, func(r *rand.Rand, want func(int) int) string {
+		xs := make([]int, r.IntN(5))
+		for i := range xs {
+			xs[i] = r.IntN(10)
+		}
+		k := r.IntN(10)
+		got := -1
+		for _, x := range xs {
+			if x > k {
+				got = x
+				break
+			}
+		}
+		return fmt.Sprintf("\tassert firstOver(%s, %d) == %d\n", ints(xs), k, want(got))
+	}},
+	{nil, func(r *rand.Rand, want func(int) int) string {
+		k, a, b := r.IntN(9), r.IntN(9), r.IntN(9)
+		return fmt.Sprintf("\tlet k = %d\n\tlet add = func(x int) int { x + k }\n\tlet mut total = 0\n\tlet acc = func(x int) { total = total + x }\n\tacc(add(%d))\n\tacc(add(%d))\n\tassert total == %d\n", k, a, b, want(2*k+a+b))
+	}},
+	{[]string{"caught"}, func(r *rand.Rand, want func(int) int) string {
+		n := r.IntN(4)
+		return fmt.Sprintf("\tassert caught(%d) == %d\n", n, want(n*10))
+	}},
+	{[]string{"eqRune"}, func(r *rand.Rand, want func(int) int) string {
+		src := []string{"a=b", "==", "x", "a>=b"}[r.IntN(4)]
+		i := r.IntN(4)
+		got := i < len(src) && src[i] == '='
+		if want(0) != 0 {
+			got = !got
+		}
+		neg := ""
+		if !got {
+			neg = "!"
+		}
+		return fmt.Sprintf("\tassert %seqRune(%q, %d)\n", neg, src, i)
+	}},
+	{nil, func(r *rand.Rand, want func(int) int) string {
+		p := r.IntN(9)
+		xs := []int{r.IntN(9), r.IntN(9), r.IntN(9), r.IntN(9)}
+		lo := r.IntN(3)
+		hi := lo + r.IntN(4-lo)
+		sum := 0
+		for _, x := range xs[lo:hi] {
+			sum += x
+		}
+		return fmt.Sprintf("\tlet (p, q) = (%d, \"x\")\n\tlet xs = %s\n\tlet ys = xs[%d:%d]\n\tlet mut s = 0\n\tfor y in ys {\n\t\ts += y\n\t}\n\tassert \"\\(p)\\(q)\" == \"%dx\" && (p + 1) * 2 == %d && s == %d && -p == %d\n", p, ints(xs), lo, hi, p, (p+1)*2, sum, want(-p))
+	}},
+}
+
 // genTestexecCase is seed's package source and its `ergo test` arguments.
 func genTestexecCase(seed uint64) (string, []string) {
 	r := rand.New(rand.NewPCG(seed, 0x7e57e8ec))
 	var b strings.Builder
 	b.WriteString("type Boom { Code int, Why string }\n\nfunc boom(n int) int fails Boom {\n\tif n > 0 {\n\t\treturn Boom{Code: n, Why: \"too big\"}\n\t}\n\tn\n}\n\nfunc v() int {\n\t3\n}\n")
 	var tests, laws []string
-	for i := range 1 + r.IntN(4) {
+	need := map[string]bool{}
+	var bodies []string
+	for i := range 1 + r.IntN(6) {
 		name := fmt.Sprintf("T%d", i)
 		tests = append(tests, name)
-		switch r.IntN(3) {
+		var body string
+		switch k := r.IntN(3 + len(testexecFeatures)); k {
 		case 0:
-			fmt.Fprintf(&b, "\ntest %s {\n\tassert v() == 3\n}\n", name)
+			body = "\tassert v() == 3\n"
 		case 1:
-			fmt.Fprintf(&b, "\ntest %s {\n\tassert v() == %d\n}\n", name, 4+r.IntN(5))
+			body = fmt.Sprintf("\tassert v() == %d\n", 4+r.IntN(5))
+		case 2:
+			body = fmt.Sprintf("\tlet x = try boom(%d)\n\tassert x == 0\n", r.IntN(3))
 		default:
-			fmt.Fprintf(&b, "\ntest %s {\n\tlet x = try boom(%d)\n\tassert x == 0\n}\n", name, r.IntN(3))
+			f := testexecFeatures[k-3]
+			for _, d := range f.decls {
+				need[d] = true
+			}
+			off := r.IntN(4) == 0
+			body = f.body(r, func(x int) int {
+				if off {
+					return x + 1
+				}
+				return x
+			})
 		}
+		bodies = append(bodies, fmt.Sprintf("\ntest %s {\n%s}\n", name, body))
+	}
+	var names []string
+	for d := range need {
+		names = append(names, d)
+	}
+	sort.Strings(names)
+	for _, d := range names {
+		b.WriteString("\n" + testexecDecls[d])
+	}
+	for _, body := range bodies {
+		b.WriteString(body)
 	}
 	for i := range r.IntN(4) {
 		name := fmt.Sprintf("L%d", i)
