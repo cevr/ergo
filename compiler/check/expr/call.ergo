@@ -292,7 +292,11 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				match bind.ResolutionOf(k.U, k.Ps, pnode(k, t.file, inner)) {
 				case bind.Declared as d:
 					if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
-						expr(s, k, t, inner, Free)
+						match expr(s, k, t, inner, Free) {
+						case option.Some{ty}:
+							withValue(s, k, t, inner, ty)
+						case option.None:
+						}
 					} else {
 						// A package-level declaration: a named context.
 						let arg = unparen(tr, syntax.Item(tr, c.Args, i))
@@ -537,6 +541,18 @@ func onLocalType(s store.Store, f Fn) bool {
 	kind == store.KNamed || kind == store.KInstance && int(store.OriginOfType(s, b).Import) == 0
 }
 
+// withValue refuses a with operand x of type ty that is no context value:
+// only a named type's own functions contextKey and contextText bind
+// (contextvalue.go contextBinding; runtime.md, G1).
+func withValue(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], ty dense.ID[store.TKey]) {
+	let kd = store.KindOfType(*s, ty)
+	if isInvalidT(*s, ty) || kd == store.KNamed || kd == store.KInstance || kd == store.KForeign || kd == store.KParam || kd == store.KSelf || kd == store.KReapplied {
+		return
+	}
+	let txt = typeText(*s, k, *t, ty)
+	t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: x, Code: "S108", Message: "with takes a context or a context value, and \(txt) is neither: \(txt) is not a named type (runtime.md, G1: a context value's type has the functions contextKey(v) string and contextText(v) string, with no needs and no failures)"})
+}
+
 // buildRow records, for the with operand try C (tried) of the package's
 // named context C, C's header's fails row resolved in C's file (Builds):
 // the build's failures escape at the try (rows.md, With 6).
@@ -552,7 +568,7 @@ func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node]
 					continue
 				}
 				let row = match dense.Unpack(cd.Fails) {
-				case option.Some{Value: r}:
+				case option.Some{r}:
 					r
 				case option.None:
 					return

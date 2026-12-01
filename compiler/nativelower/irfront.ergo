@@ -68,7 +68,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 		let elem = t.Value.Type[1:t.Value.Type.Len()]
 		let poll = elem + "." + t.Value.Poll
 		extras = extras.Append("{\"name\":" + ir.Quote(poll) + ",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}")
-		extraSigs = []ir.HeadFunc{ir.HeadFunc{Name: poll, Recv: t.Value.Type, Params: []string{}, Results: []string{}}}
+		extraSigs = []ir.HeadFunc{ir.HeadFunc{Name: poll, Recv: t.Value.Type, TParams: []string{}, Params: []string{}, Results: []string{}}}
 		records = records.Append(native.RecordDecl{Name: elem, PkgPath: "", Exported: false, Fields: []native.FieldDecl{}})
 	case option.None:
 	}
