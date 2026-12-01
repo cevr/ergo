@@ -44,9 +44,10 @@ Std `rpc` serves and calls an operation type over Effect RPC's HTTP protocol, so
 | --- | --- | --- |
 | `Answer` | `Answer[R](r http.Request, mount string, handle own func(tag string, payload string) string fails Failed needs R) http.Response needs R \| http.Streaming` | Ergo over `RPCParse`, `RPCExits`, `RPCExitLines` |
 | `Serve` | `Serve[R](l net.Listener, limits http.Limits, mount string, handle …) fails http.InvalidLimits needs R \| Scheduler` | Ergo: `http.Serve` with `Answer` |
-| `Dial` | `Dial(url string) Conn needs Ambient` | Ergo |
+| `Dial` | `Dial(url string) Conn needs Ambient`: `DialWith` with no header | Ergo |
+| `DialWith` | `DialWith(url string, header []http.Field) Conn needs Ambient`: each request carries each field of `header`, in order, after the protocol's Content-Type (a given Content-Type is dropped; law `RequestHeaderDropsOnlyContentType`, `TestRPCCallSendsExactlyTheGivenHeader`) | Ergo |
 | `Loopback` | `Loopback(handle own func(tag string, payload string) string fails Failed) Conn`: `handle` served in this process | Ergo: `Answer` under `http.NewRecorder()` |
-| `Call` | `Call(c Conn, tag string, payload string) string fails Failed \| Unrepresentable \| Transport` | `RPCCall` (Dial); Ergo (Loopback) |
+| `Call` | `Call(c Conn, tag string, payload string) string fails Failed \| Unrepresentable \| Transport` | `RPCCall` (Dial, DialWith); Ergo (Loopback) |
 | `Failed` | `Failed { Text string }`: a typed failure's tagged JSON | `RPCFailed` |
 | `Transport` | `Transport { Reason string }`: a call the transport did not carry | `RPCTransport` |
 | `Malformed`, `Envelope` | a body that is not Effect RPC's (its defect name and reason); one parsed envelope | `RPCMalformed`, `RPCEnvelope` |
