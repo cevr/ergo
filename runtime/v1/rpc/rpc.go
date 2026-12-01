@@ -13,6 +13,7 @@ import (
 
 	"ergo.local/prototype/runtime/rt"
 	v1 "ergo.local/prototype/runtime/v1"
+	ergohttp "ergo.local/prototype/runtime/v1/http"
 )
 
 // The bodies of std rpc (docs/spec/rpc.md; R1): Effect RPC 4.1.2's HTTP
@@ -570,14 +571,15 @@ var rpcIDs atomic.Uint64
 var rpcClient = &http.Client{}
 
 // RPCCall posts one Request for the operation tag with payload, a JSON
-// object's text, to url, and returns the Success value's text, as
+// object's text, to url, with each field of header added, in order, after
+// the protocol's Content-Type, and returns the Success value's text, as
 // rpcReadExit reads it. A URL the request cannot be made of and a lost
 // or refused connection are Transport. A stop of t aborts the request and
 // ends the call with the stop.
 //
 //ergo:host
 //ergo:wait caller
-func RPCCall(t *rt.Task, url string, tag string, payload string) (string, error) {
+func RPCCall(t *rt.Task, url string, header []ergohttp.HTTPField, tag string, payload string) (string, error) {
 	t.Check()
 	id := RPCNextID()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -587,6 +589,9 @@ func RPCCall(t *rt.Task, url string, tag string, payload string) (string, error)
 		return "", RPCTransport{Reason: err.Error()}
 	}
 	req.Header.Set("Content-Type", rpcJSON)
+	for _, f := range header {
+		req.Header.Add(f.Name, f.Value)
+	}
 	got := make(chan rpcResult, 1)
 	go func() { got <- rpcPost(rpcClient, req) }()
 	var res rpcResult

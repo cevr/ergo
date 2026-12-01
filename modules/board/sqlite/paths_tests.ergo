@@ -28,14 +28,14 @@ type BoardSqlOpenErr { Why string }
 type BoardSqlDriveErr { Why string }
 
 func bsAlphaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.AdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.SampleAdminCaller(), Limit: 20}
 }
 
 func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 	match cmd {
 	case bsPostAlpha:
 		board.PostMessage{
-			Caller:         board.AdminCaller(),
+			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "alpha roadmap \(step)",
@@ -46,7 +46,7 @@ func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 		}
 	case bsStaleCommit, bsReopen:
 		board.PostMessage{
-			Caller:         board.AdminCaller(),
+			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "stale attempt \(step)",
@@ -57,7 +57,7 @@ func bsCmdToBoard(cmd bsCmd, step int) board.Command {
 		}
 	case bsDeleteFirst:
 		board.DeleteMessage{
-			Caller:     board.AdminCaller(),
+			Caller:     board.SampleAdminCaller(),
 			Board:      board.DefaultBoard,
 			ID:         "msg_1",
 			IfRevision: 0,
@@ -83,7 +83,7 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 		let mut nextHead = head
 		for e in evts {
 			nextHead = nextHead + 1
-			let stamped = board.Event{..e, Seq: nextHead, Board: board.DefaultBoard}
+			let stamped = board.Event{..e, Seq: nextHead, Pos: nextHead, Board: board.DefaultBoard}
 			nextSt = board.Apply(nextSt, stamped)
 		}
 		(nextSt, nextHead, bsCommitted{Head: nextHead})
@@ -91,7 +91,7 @@ func bsApplyModel(st board.State, head int, cmd bsCmd, step int) (board.State, i
 }
 
 func bsFold(ops []bsCmd) (board.State, int) {
-	let mut st = board.InitialState([]board.Principal{board.DefaultAdmin()}, 0)
+	let mut st = board.InitialState([]board.Principal{board.SampleAdmin()}, 0)
 	let mut head = 0
 	for i, op in ops {
 		let (ns, nh, _) = bsApplyModel(st, head, op, i+1)
@@ -256,7 +256,7 @@ type BoardSQLitePathProvider {} implements BoardSQLitePaths
 
 func OpenSession(_ BoardSQLitePathProvider) int fails BoardSqlOpenErr needs go.Foreign {
 	let suite = NewFileSuite()
-	let st = OpenAt(suite, "paths", []board.Principal{board.DefaultAdmin()}, 0) catch {
+	let st = OpenAt(suite, "paths", []board.Principal{board.SampleAdmin()}, 0) catch {
 	case board.StoreFailed as e:
 		CleanUp(suite)
 		return BoardSqlOpenErr{Why: e.Reason}
@@ -295,7 +295,7 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 	match cmd {
 	case bsReopen:
 		CloseHandles(slot.suite)
-		let reopened = OpenAt(slot.suite, "paths", []board.Principal{board.DefaultAdmin()}, 0) catch {
+		let reopened = OpenAt(slot.suite, "paths", []board.Principal{board.SampleAdmin()}, 0) catch {
 		case board.StoreFailed as e:
 			return BoardSqlDriveErr{Why: "reopen failed: \(e.Reason)"}
 		}
@@ -310,11 +310,6 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 		}}
 	case bsStaleCommit:
 		let st = slot.store.Get()
-		let evts = ReadEvents(st, board.DefaultBoard, 0) catch {
-		case board.StoreFailed as e:
-			return BoardSqlDriveErr{Why: e.Reason}
-		}
-		let head = evts.Len()
 		let snap = Snapshot(st) catch {
 		case board.StoreFailed as e:
 			return BoardSqlDriveErr{Why: e.Reason}
@@ -325,11 +320,11 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 		}
 		let mut reply bsReply = bsRefused{Kind: "unexpected"}
 		let mut sawStale = false
-		let _ = st.Commit(board.DefaultBoard, head+3, planned) catch {
+		let _ = st.Commit(snap.Version+3, planned) catch {
 		case board.StalePosition as sp:
 			reply = bsStale{Expected: sp.Expected, Actual: sp.Actual}
 			sawStale = true
-			0
+			[]board.Event{}
 		case board.StoreFailed as e:
 			return BoardSqlDriveErr{Why: e.Reason}
 		}
@@ -374,12 +369,13 @@ func ApplySession(_ BoardSQLitePathProvider, id int, cmd bsCmd) explore.Observed
 				Terminal: false,
 			}}
 		}
-		let newHead = st.Commit(board.DefaultBoard, curEvts.Len(), decided) catch {
+		let stampedNow = st.Commit(snap.Version, decided) catch {
 		case board.StalePosition as sp:
 			return BoardSqlDriveErr{Why: "unexpected stale: \(sp.Expected) vs \(sp.Actual)"}
 		case board.StoreFailed as e:
 			return BoardSqlDriveErr{Why: e.Reason}
 		}
+		let newHead = if stampedNow.Len() > 0 { stampedNow[stampedNow.Len()-1].Seq } else { curEvts.Len() }
 		let obs = try bsObserveLive(st)
 		explore.StepResult[bsObs, bsReply, core.Never]{Step: explore.StepObs[bsObs, bsReply, core.Never]{
 			Kind:     explore.DisEmit,

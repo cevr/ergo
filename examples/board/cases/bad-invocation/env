@@ -1,2 +1,1 @@
-BOARD_NOW=1000
-BOARD_USER=alice
+BOARD_URL=http://127.0.0.1:1/rpc
