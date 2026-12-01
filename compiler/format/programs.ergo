@@ -1,0 +1,326 @@
+// Generated programs for the formatter's laws: a seeded source that
+// parses (it need not check), and re-breakings of a source's whitespace
+// that keep its token stream and comments.
+
+import compiler/syntax
+import strings
+
+type programGen { s uint64, b strings.Builder }
+
+func roll(g mut programGen, n int) int {
+	g.s = g.s*uint64(6364136223846793005) + uint64(1442695040888963407)
+	int((g.s >> 33) % uint64(n))
+}
+
+let genNames = []string{"a", "b", "x", "count", "value", "configurationValue", "anotherRatherLongIdentifierName", "items", "reportedOutcomeOfTheCall"}
+let genFuncs = []string{"f", "g", "compute", "strings.Join", "lookupTheValueInTheTable", "transformEverySingleElement"}
+let genDeclNames = []string{"f", "g", "compute", "join", "lookupTheValueInTheTable", "transformEverySingleElement"}
+let genTypes = []string{"int", "string", "bool", "[]int", "Map[string, int]", "Outcome"}
+let genOps = []string{"+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "&^", "==", "!=", "<", "<=", ">", ">=", "&&", "||"}
+let genImports = []string{"strings", "compiler/syntax", "slices", "cmp"}
+
+func put(g mut programGen, text string) { g.b.WriteString(text) }
+
+func pickOf(g mut programGen, xs []string) string { xs[g.roll(xs.Len())] }
+
+// line ends a line: a line break and a random indentation, which the
+// formatter never reads.
+func line(g mut programGen) {
+	g.put("\n")
+	for _ in 0..g.roll(3) {
+		g.put("\t")
+	}
+}
+
+func genExpr(g mut programGen, depth int) {
+	let k = if depth > 2 { g.roll(3) } else { g.roll(11) }
+	match k {
+	case 0, 1:
+		g.put(g.pickOf(genNames))
+	case 2:
+		if g.roll(2) == 0 {
+			g.put("\(g.roll(1000))")
+		} else {
+			g.put("\"text \(g.roll(9))\"")
+		}
+	case 3, 4:
+		g.genExpr(depth + 1)
+		g.put(" " + g.pickOf(genOps) + " ")
+		g.genExpr(depth + 1)
+	case 5:
+		g.put("(")
+		g.genExpr(depth + 1)
+		g.put(")")
+	case 6:
+		g.genCall(depth)
+	case 7:
+		g.put("Outcome{")
+		let n = g.roll(4)
+		for i in 0..n {
+			if i > 0 {
+				g.put(", ")
+			}
+			g.put(g.pickOf(genNames) + ": ")
+			g.genExpr(depth + 1)
+		}
+		g.put("}")
+	case 8:
+		g.put(g.pickOf(genNames) + "." + g.pickOf(genNames))
+		if g.roll(2) == 0 {
+			g.put("[")
+			g.genExpr(depth + 1)
+			g.put("]")
+		}
+	case 9:
+		g.put(if g.roll(2) == 0 { "-" } else { "!" })
+		g.genExpr(3)
+	case _:
+		g.put("[]int{")
+		let n = g.roll(5)
+		for i in 0..n {
+			if i > 0 {
+				g.put(", ")
+			}
+			g.genExpr(depth + 1)
+		}
+		g.put("}")
+	}
+}
+
+func genCall(g mut programGen, depth int) {
+	g.put(g.pickOf(genFuncs) + "(")
+	let n = g.roll(4)
+	for i in 0..n {
+		if i > 0 {
+			g.put(", ")
+		}
+		if i == n-1 && depth < 2 && g.roll(3) == 0 {
+			g.put("func(" + g.pickOf(genNames) + " int) int {")
+			g.genBlockBody(depth + 2)
+			g.put("}")
+		} else {
+			g.genExpr(depth + 1)
+		}
+	}
+	g.put(")")
+}
+
+func genBlockBody(g mut programGen, depth int) {
+	let n = if depth > 2 { 1 } else { 1 + g.roll(3) }
+	for _ in 0..n {
+		g.line()
+		g.genStmt(depth)
+	}
+	g.line()
+}
+
+func genStmt(g mut programGen, depth int) {
+	let k = if depth > 2 { g.roll(4) } else { g.roll(10) }
+	match k {
+	case 0:
+		g.put("let " + g.pickOf(genNames) + " = ")
+		g.genExpr(depth)
+	case 1:
+		g.put(g.pickOf(genNames) + " = ")
+		g.genExpr(depth)
+	case 2:
+		g.put("return ")
+		g.genExpr(depth)
+	case 3:
+		g.genCall(depth)
+		if g.roll(3) == 0 {
+			g.put(" // trailing note")
+		}
+	case 4, 5:
+		g.put("if ")
+		g.genCond(depth + 1)
+		g.put(" {")
+		g.genBlockBody(depth + 1)
+		g.put("}")
+		let e = g.roll(3)
+		if e == 1 {
+			g.put(" else {")
+			g.genBlockBody(depth + 1)
+			g.put("}")
+		} else if e == 2 {
+			g.put(" else if ")
+			g.genCond(depth + 1)
+			g.put(" {")
+			g.genBlockBody(depth + 1)
+			g.put("} else {")
+			g.genBlockBody(depth + 1)
+			g.put("}")
+		}
+	case 6:
+		g.put("for " + g.pickOf(genNames) + " in " + g.pickOf(genNames) + " {")
+		g.genBlockBody(depth + 1)
+		g.put("}")
+	case 7:
+		g.put("match " + g.pickOf(genNames) + " {")
+		let n = 1 + g.roll(3)
+		for i in 0..n {
+			g.line()
+			if i == n-1 {
+				g.put("case _:")
+			} else {
+				g.put("case Shape\(i), Other\(i):")
+			}
+			g.genBlockBody(depth + 1)
+		}
+		g.put("}")
+	case 8:
+		g.put("let " + g.pickOf(genNames) + " = ")
+		g.genCall(depth)
+		g.put(" catch {")
+		let n = 1 + g.roll(2)
+		for i in 0..n {
+			g.line()
+			g.put("case Failure\(i):")
+			g.line()
+			g.genStmt(3)
+		}
+		g.line()
+		g.put("}")
+	case _:
+		g.put("// an own-line note")
+		g.line()
+		g.genStmt(depth + 1)
+	}
+}
+
+// genCond is an expression with no composite literal, which an if's
+// condition cannot hold outside parentheses.
+func genCond(g mut programGen, depth int) {
+	let n = 1 + g.roll(3)
+	for i in 0..n {
+		if i > 0 {
+			g.put(" " + g.pickOf(genOps) + " ")
+		}
+		if g.roll(2) == 0 {
+			g.put(g.pickOf(genNames))
+		} else {
+			g.put(g.pickOf(genFuncs) + "(" + g.pickOf(genNames) + ")")
+		}
+	}
+}
+
+func genDecl(g mut programGen) {
+	match g.roll(5) {
+	case 0:
+		g.put("type Outcome {")
+		let n = 1 + g.roll(4)
+		for i in 0..n {
+			g.line()
+			g.put(g.pickOf(genNames) + "\(i) " + g.pickOf(genTypes) + ",")
+			if g.roll(3) == 0 {
+				g.put(" // field note")
+			}
+		}
+		g.line()
+		g.put("}")
+	case 1:
+		g.put("type Choice =")
+		let n = 2 + g.roll(6)
+		for i in 0..n {
+			g.put(" | Variant\(i){" + g.pickOf(genNames) + " " + g.pickOf(genTypes) + "}")
+		}
+	case 2:
+		g.put("let limit\(g.roll(9)) = ")
+		g.genExpr(1)
+	case _:
+		g.put("func " + g.pickOf(genDeclNames) + "\(g.roll(9))(")
+		let n = g.roll(4)
+		for i in 0..n {
+			if i > 0 {
+				g.put(", ")
+			}
+			g.put(g.pickOf(genNames) + "\(i) " + g.pickOf(genTypes))
+		}
+		g.put(") int {")
+		g.genBlockBody(0)
+		g.put("}")
+	}
+}
+
+// genProgram is the seeded program of seed: imports in no order, then
+// declarations, a blank line between some of them.
+func genProgram(seed int) string {
+	let mut g = programGen{s: uint64(seed)*uint64(2654435761) + uint64(1), b: strings.NewBuilder()}
+	let ni = g.roll(4)
+	for i in 0..ni {
+		g.put("import " + genImports[(i+g.roll(4))%genImports.Len()] + "\n")
+	}
+	let nd = 1 + g.roll(4)
+	for i in 0..nd {
+		g.put(if i == 0 || g.roll(2) == 0 { "\n" } else { "\n\n" })
+		g.genDecl()
+	}
+	g.put("\n")
+	g.b.String()
+}
+
+// endsStatement reports a token kind after which a line break inserts a
+// semicolon (Go's rule, compiler/syntax's semiRule).
+func endsStatement(k uint8) bool {
+	k >= syntax.Ident && k <= syntax.Path || k == syntax.StringTail || k == syntax.RParen || k == syntax.RBrack || k == syntax.RBrace || k == syntax.Inc || k == syntax.Dec || k == syntax.Return || k == syntax.Break || k == syntax.Continue
+}
+
+// rebreak is src with the whitespace of each free gap redrawn from seed: a
+// gap is free when it holds no comment and no blank line, and a line break
+// there inserts no semicolon, outside an import line and a string's
+// interpolation. The token stream and the comments are src's.
+func rebreak(src string, seed int) string {
+	let s = syntax.Scan(src)
+	if s.Failed {
+		return src
+	}
+	let mut g = programGen{s: uint64(seed)*uint64(40503) + uint64(7), b: strings.NewBuilder()}
+	let mut out = strings.NewBuilder()
+	let mut last = -1
+	let mut lastKind = uint8(0)
+	let mut importLine = false
+	for i in 0..syntax.NumToks(s.Toks) {
+		let id = syntax.TokAt(s.Toks, i)
+		let k = syntax.Kind(s.Toks, id)
+		let at = syntax.Start(s.Toks, id)
+		let end = syntax.TokEndOf(s.Toks, id)
+		if k == syntax.Semicolon && at == end || k == syntax.EOF {
+			continue
+		}
+		if last < 0 {
+			out.WriteString(src[:at])
+		} else {
+			let gap = src[last:at]
+			if strings.IndexByte(gap, '\n') >= 0 {
+				importLine = false
+			}
+			let fixed = importLine || k == syntax.Import || strings.IndexByte(gap, '/') >= 0 || strings.Count(gap, "\n") >= 2 || endsStatement(lastKind) || lastKind == syntax.StringHead || lastKind == syntax.StringMid || k == syntax.StringMid || k == syntax.StringTail
+			if fixed {
+				out.WriteString(gap)
+			} else {
+				let r = g.roll(4)
+				if gap == "" && r < 2 {
+					out.WriteString("")
+				} else if r == 0 {
+					out.WriteString(" ")
+				} else if r == 1 {
+					out.WriteString("  ")
+				} else if r == 2 {
+					out.WriteString("\n")
+				} else {
+					out.WriteString("\n\t\t ")
+				}
+			}
+		}
+		out.WriteString(src[at:end])
+		if k == syntax.Import {
+			importLine = true
+		}
+		last = end
+		lastKind = k
+	}
+	if last >= 0 {
+		out.WriteString(src[last:])
+	}
+	out.String()
+}
