@@ -28,7 +28,7 @@ func askAdmin() Principal {
 }
 
 func askCaller(id PrincipalID, email string) Caller {
-	Caller{Principal: id, Profile: "", Role: Member, Kind: Person, Email: email, Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	Caller{Principal: id, Profile: "", Role: Member, Kind: Person, Email: email, Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 }
 
 func askResponderIndex(r AskResponder) int {
@@ -67,7 +67,7 @@ func askApplyDecide(s State, cmd Command, now Timestamp) (State, []Event, bool) 
 func askInitial() AskWorld {
 	let asker = askAdmin()
 	let s0 = InitialState([]Principal{asker}, 100)
-	let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	let (s1, _, _) = askApplyDecide(s0, OpenAsk{
 		Caller:         askerCaller,
 		Board:          DefaultBoard,
@@ -100,7 +100,7 @@ func askRecordOf(w AskWorld) AskRecord {
 	case option.Some[AskRecord] as a:
 		a.Value
 	case option.None:
-		AskRecord{ID: "", Board: "", Channel: "", Root: "", Asker: "", AskerPrincipal: "", To: []ActorID{}, OnlyFromAsked: false, State: AskOpen, Answer: "", ExpiresAt: 0, CreatedAt: 0}
+		AskRecord{ID: "", Board: "", Channel: "", Root: "", Asker: "", AskerPrincipal: "", To: []ActorID{}, OnlyFromAsked: false, State: AskOpen, ExpiresAt: 0, CreatedAt: 0}
 	}
 }
 
@@ -155,7 +155,7 @@ func askStep(s AskWorld, act AskAct) machines.Decision[AskWorld, string] {
 			return machines.Ignore
 		}
 		let asker = askAdmin()
-		let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 		let (nextBoard, _, ok) = askApplyDecide(w.Board, WithdrawAsk{Caller: askerCaller, Board: DefaultBoard, ID: w.AskID}, 201)
 		if !ok {
 			return machines.Ignore
@@ -179,7 +179,7 @@ func askStep(s AskWorld, act AskAct) machines.Decision[AskWorld, string] {
 			return machines.Ignore
 		}
 		let asker = askAdmin()
-		let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		let askerCaller = Caller{Principal: asker.ID, Profile: "", Role: Admin, Kind: Person, Email: asker.Email, Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 		let (nextBoard, _, ok) = askApplyDecide(w.Board, EditMessage{Caller: askerCaller, Board: DefaultBoard, ID: w.AskID, Text: "Ready to ship? edit", IfRevision: 0}, 203)
 		if !ok {
 			return machines.Ignore
@@ -194,7 +194,7 @@ func askStep(s AskWorld, act AskAct) machines.Decision[AskWorld, string] {
 		w.TimedOut = true
 		return machines.Enter{w}
 	case AskAskerRead:
-		if rec.State != AskAnswered || w.Read {
+		if !isAskAnswered(rec.State) || w.Read {
 			return machines.Ignore
 		}
 		w.Read = true
@@ -204,10 +204,7 @@ func askStep(s AskWorld, act AskAct) machines.Decision[AskWorld, string] {
 
 func askOneAnswer(w AskWorld) bool {
 	let rec = askRecordOf(w)
-	if (rec.State == AskAnswered) != (rec.Answer != "") {
-		return false
-	}
-	if w.FirstAnswer != "" && rec.Answer != w.FirstAnswer {
+	if w.FirstAnswer != "" && AskAnswerOf(rec.State) != w.FirstAnswer {
 		return false
 	}
 	!w.Changed && w.AnswerNotes <= 1
@@ -217,11 +214,11 @@ func askMentionedOnce(w AskWorld) bool { w.MentionNotes == 1 }
 
 func askClosedStaysClosed(w AskWorld) bool {
 	let rec = askRecordOf(w)
-	!(w.Closed && rec.State == AskAnswered)
+	!(w.Closed && isAskAnswered(rec.State))
 }
 
-func askLoserIsAReply(w AskWorld) bool        { askRecordOf(w).State == AskAnswered && w.Replies == 2 }
-func askAnsweredAfterTimeout(w AskWorld) bool { w.TimedOut && askRecordOf(w).State == AskAnswered && w.Read }
+func askLoserIsAReply(w AskWorld) bool        { isAskAnswered(askRecordOf(w).State) && w.Replies == 2 }
+func askAnsweredAfterTimeout(w AskWorld) bool { w.TimedOut && isAskAnswered(askRecordOf(w).State) && w.Read }
 func askClosedUnanswered(w AskWorld) bool     { askRecordOf(w).State == AskWithdrawn && w.Replies == 1 }
 
 // Ask proves M5's invariants directly on board.Decide and board.Apply.
@@ -261,11 +258,11 @@ func accessAdminPrincipal() Principal {
 }
 
 func accessAdminCaller() Caller {
-	Caller{Principal: "google:admin", Profile: "", Role: Admin, Kind: Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	Caller{Principal: "google:admin", Profile: "", Role: Admin, Kind: Person, Email: "admin@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 }
 
 func accessMemberCaller() Caller {
-	Caller{Principal: "google:member", Profile: "", Role: Member, Kind: Person, Email: "member@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	Caller{Principal: "google:member", Profile: "", Role: Member, Kind: Person, Email: "member@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 }
 
 func accessAllowedNow(w AccessWorld) bool {
@@ -278,7 +275,7 @@ func accessInitial() AccessWorld {
 	let memberGrant = Grant{
 		ID:         "",
 		Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
-		Rules:      []GrantRule{GrantRule{Pattern: "priv", Allow: []Permission{PermRead, PermPost}, Deny: false}},
+		Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{Perms: []Permission{PermRead, PermPost}}}},
 		CreatedBy:  "",
 		CreatedAt:  0,
 		Revision:   1,
@@ -310,7 +307,7 @@ func accessStep(s AccessWorld, act AccessAct) machines.Decision[AccessWorld, str
 		let denyGrant = Grant{
 			ID:         "g5",
 			Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
-			Rules:      []GrantRule{GrantRule{Pattern: "priv", Allow: []Permission{}, Deny: true}},
+			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Denies}},
 			CreatedBy:  "google:admin",
 			CreatedAt:  102,
 			Revision:   1,
@@ -329,7 +326,7 @@ func accessStep(s AccessWorld, act AccessAct) machines.Decision[AccessWorld, str
 		let allowGrant = Grant{
 			ID:         "g5",
 			Principals: []PrincipalMatch{MatchEmail{Email: "member@example.com"}},
-			Rules:      []GrantRule{GrantRule{Pattern: "priv", Allow: []Permission{PermRead, PermPost}, Deny: false}},
+			Rules:      []GrantRule{GrantRule{Pattern: "priv", Effect: Allows{Perms: []Permission{PermRead, PermPost}}}},
 			CreatedBy:  "google:admin",
 			CreatedAt:  102,
 			Revision:   1,

@@ -1,32 +1,25 @@
 import api
 import filepath
+import flag
+import fs
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardcli
+import github.com/cevr/ergo/modules/board/board/boardrpc
+import github.com/cevr/ergo/modules/board/identity
 import github.com/cevr/ergo/modules/board/serve
 import github.com/cevr/ergo/modules/board/sqlite
 import github.com/cevr/ergo/modules/board/surfaces
+import github.com/cevr/ergo/modules/board/tailnet
+import http
 import io
 import net
 import option
 import os
+import rpc
 import strconv
 import strings
 import sync
 import time
-
-func callerFromEnv(user string, profile string, auth string) board.Caller {
-	if auth == "none" {
-		return board.Caller{Principal: "", Profile: "", Role: board.Member, Kind: board.Person, Email: "", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	}
-	match user {
-	case "admin":
-		board.Caller{Principal: "google:admin", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	case "bob":
-		board.Caller{Principal: "google:bob", Profile: profile, Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	case _:
-		board.Caller{Principal: "google:alice", Profile: profile, Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	}
-}
 
 func extractSessionProfile(args []string, envProfile string) (string, []string) fails os.Exit {
 	let mut profile = envProfile
@@ -87,63 +80,105 @@ func envOr(process os.Process, key string, def string) string {
 	}
 }
 
-func parseServeFlags(args []string, defaultAddr string, defaultSteps int) (string, int) fails os.Exit {
-	let mut addr = defaultAddr
-	let mut steps = defaultSteps
+type serveFlags {
+	addr   string,
+	steps  int,
+	logins string,
+}
+
+func parseServeFlags(args []string, defaults serveFlags) serveFlags fails os.Exit {
+	let mut out = defaults
 	let mut i = 0
 	for i < args.Len() {
 		let a = args[i]
-		if a == "--listen" || a == "-listen" {
-			if i+1 >= args.Len() {
-				return os.Exit{Code: 2, Message: "board serve: --listen requires an address"}
-			}
-			addr = args[i+1]
-			i = i + 2
-			continue
+		let (name, inline) = if strings.HasPrefix(a, "--") && strings.Contains(a, "=") {
+			let at = strings.Index(a, "=")
+			let v option.Option[string] = option.Some[string]{Value: a[at+1:]}
+			(a[0:at], v)
+		} else {
+			let none option.Option[string] = option.None
+			(a, none)
 		}
-		if strings.HasPrefix(a, "--listen=") {
-			addr = strings.TrimPrefix(a, "--listen=")
+		if name != "--listen" && name != "-listen" && name != "--steps" && name != "-steps" && name != "--logins" && name != "-logins" {
+			return os.Exit{Code: 2, Message: "board serve: unknown flag \(a)"}
+		}
+		let value = match inline {
+		case option.Some[string] as v:
 			i = i + 1
-			continue
-		}
-		if a == "--steps" || a == "-steps" {
+			v.Value
+		case option.None:
 			if i+1 >= args.Len() {
-				return os.Exit{Code: 2, Message: "board serve: --steps requires an integer"}
+				return os.Exit{Code: 2, Message: "board serve: \(name) requires a value"}
 			}
-			let n = strconv.ParseInt(args[i+1], 10, 64) catch {
+			i = i + 2
+			args[i-1]
+		}
+		if name == "--listen" || name == "-listen" {
+			out = serveFlags{..out, addr: value}
+		} else if name == "--logins" || name == "-logins" {
+			out = serveFlags{..out, logins: value}
+		} else {
+			let n = strconv.ParseInt(value, 10, 64) catch {
 			case strconv.Malformed, strconv.OutOfRange:
 				return os.Exit{Code: 2, Message: "board serve: --steps must be an integer"}
 			}
-			steps = int(n)
-			i = i + 2
-			continue
+			out = serveFlags{..out, steps: int(n)}
 		}
-		if strings.HasPrefix(a, "--steps=") {
-			let n = strconv.ParseInt(strings.TrimPrefix(a, "--steps="), 10, 64) catch {
-			case strconv.Malformed, strconv.OutOfRange:
-				return os.Exit{Code: 2, Message: "board serve: --steps must be an integer"}
-			}
-			steps = int(n)
-			i = i + 1
-			continue
-		}
-		return os.Exit{Code: 2, Message: "board serve: unknown flag \(a)"}
 	}
-	(addr, steps)
+	out
 }
 
-func runServe(store board.Store, clock time.Clock, user string, addr string, steps int) fails os.Exit needs os.Ambient {
-	let checkedAddr = serve.ValidateBindAddr(addr) catch {
+func readLogins(path string) []tailnet.Login fails os.Exit needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound:
+		return os.Exit{Code: 2, Message: "board serve: no login list at \(path) (set BOARD_LOGINS or --logins)"}
+	case fs.Denied:
+		return os.Exit{Code: 2, Message: "board serve: the login list at \(path) cannot be read"}
+	case fs.Failed as e:
+		return os.Exit{Code: 2, Message: "board serve: reading the login list at \(path) failed: \(e.Reason)"}
+	}
+	tailnet.Parse(text) catch {
+	case tailnet.Malformed as e:
+		return os.Exit{Code: 2, Message: "board serve: \(path):\(e.Line): \(e.Reason)"}
+	}
+}
+
+func admitted(ident identity.Identity, addr string) string fails os.Exit {
+	let checked = serve.ValidateBindAddr(addr) catch {
 	case serve.BindRefused as e:
 		return os.Exit{Code: 2, Message: "board serve: refused bind \(e.Addr): \(e.Reason)"}
 	}
-	let base = serve.DefaultConfig(checkedAddr)
-	let cfg = serve.Config{
-		..base,
-		RequestStepLimit: if steps > 0 { steps } else { base.RequestStepLimit },
-		DefaultUser:      user,
+	ident.Admit(checked) catch {
+	case identity.ListenerRefused as e:
+		return os.Exit{Code: 2, Message: "board serve: refused bind \(e.Addr): \(e.Reason)"}
 	}
-	let srv = serve.NewServer(cfg, store, clock, option.None)
+}
+
+func runServe(flags serveFlags, dbPath string, clock time.Clock) fails os.Exit needs os.Ambient | go.Foreign {
+	let logins = try with context { fs.Files: fs.NewHost() } { readLogins(flags.logins) }
+	let ident = tailnet.NewProvider(logins)
+	let addr = try admitted(ident, flags.addr)
+	let initNow = int(clock.Now().UnixSeconds() * 1000)
+	let (store, raw) = sqlite.OpenWithAdmins(dbPath, tailnet.Principals(logins), initNow) catch {
+	case board.StoreFailed as e:
+		return os.Exit{Code: 1, Message: "board serve: open store failed: \(e.Reason)"}
+	}
+	let base = serve.DefaultConfig(addr)
+	let cfg = serve.Config{..base, RequestStepLimit: if flags.steps > 0 { flags.steps } else { base.RequestStepLimit }}
+	let srv = serve.NewServer(cfg, store, ident, clock, option.None)
+	serveUntilStopped(srv, clock) catch {
+	case os.Exit as e:
+		sqlite.Close(raw) catch {
+		case board.StoreFailed:
+		}
+		return e
+	}
+	sqlite.Close(raw) catch {
+	case board.StoreFailed:
+	}
+}
+
+func serveUntilStopped(srv serve.Server, clock time.Clock) fails os.Exit needs os.Ambient {
 	let ready = sync.NewLatch()
 	let netw = net.NewHost()
 	with context { time.Clock: clock, time.Scheduler: time.NewLiveScheduler() } {
@@ -160,46 +195,88 @@ func runServe(store board.Store, clock time.Clock, user string, addr string, ste
 	}
 }
 
+func profileHeader(profile string) []http.Field {
+	if profile == "" {
+		return []http.Field{}
+	}
+	[]http.Field{http.Field{Name: "Board-Profile", Value: profile}}
+}
+
+func unauthenticated(args []string, why string) api.Output {
+	if args.Len() > 0 && (args[0] == "--json" || args[0] == "-json") {
+		return api.Output{Out: "{\"_tag\":\"Unauthenticated\"}\n", Err: "", Code: 3}
+	}
+	api.Output{Out: "", Err: "Unauthenticated: \(why)\n", Code: 3}
+}
+
+func parsesAsCommand(args []string) bool {
+	let _ = boardcli.Parse(args) catch {
+	case flag.Failure:
+		return false
+	}
+	true
+}
+
+func unreachable(client boardrpc.Client, where string, line []string) option.Option[api.Output] {
+	let _ = boardrpc.WhoamiChecked(client, board.WhoamiInput{Board: option.None}) catch {
+	case rpc.Transport as t:
+		if strings.Contains(t.Reason, "status 401") {
+			return option.Some[api.Output]{Value: unauthenticated(line, "the board server at \(where) did not identify you (reach it through tailscale serve, signed in to the tailnet)")}
+		}
+		return option.Some[api.Output]{Value: api.Output{Out: "", Err: "no board server answers at \(where): \(t.Reason)\n", Code: 1}}
+	case board.Unauthenticated, board.Gone, board.BoardNotFound, board.StoreFailed:
+		return option.None
+	}
+	option.None
+}
+
+// runClient runs one command line against the board server conn reaches,
+// as the signed-in person the server identifies. A command that parses is
+// preceded by a whoami, so a server that cannot identify the caller (HTTP
+// 401) ends with status 3 and one that does not answer with status 1, each
+// with a reason, before the command runs.
+func runClient(conn rpc.Conn, where string, args []string) api.Output {
+	let line = api.JSONFirst(args)
+	let client = boardrpc.NewClient(conn)
+	let mut rest = line
+	if rest.Len() > 0 && (rest[0] == "--json" || rest[0] == "-json") {
+		rest = rest[1:]
+	}
+	if parsesAsCommand(rest) {
+		match unreachable(client, where, line) {
+		case option.Some[api.Output] as o:
+			return o.Value
+		case option.None:
+		}
+	}
+	with context { board.Api: client } {
+		boardcli.Run(line, surfaces.CliPolicy())
+	}
+}
+
 func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let process = os.NewHost()
-	let clock = try clockOf(process.Getenv("BOARD_NOW"))
 	let envProfile = envOr(process, "BOARD_PROFILE", "")
 	let (profile, cliArgs) = try extractSessionProfile(process.Args(), envProfile)
-	let user = envOr(process, "BOARD_USER", "alice")
-	let auth = envOr(process, "BOARD_AUTH", "")
-	let caller = callerFromEnv(user, profile, auth)
-	let home = envOr(process, "HOME", ".")
-	let dbPath = envOr(process, "BOARD_DB", filepath.Join([]string{home, "board.db"}))
-	let initNow = int(clock.Now().UnixSeconds() * 1000)
-	let (store, raw) = sqlite.OpenWithAdmins(dbPath, board.DefaultAdmins(), initNow) catch {
-	case board.StoreFailed as e:
-		return os.Exit{Code: 1, Message: "board: open store failed: \(e.Reason)"}
-	}
 	if cliArgs.Len() > 0 && cliArgs[0] == "serve" {
-		let defaultAddr = envOr(process, "BOARD_LISTEN", "127.0.0.1:8080")
+		let clock = try clockOf(process.Getenv("BOARD_NOW"))
+		let home = envOr(process, "HOME", ".")
 		let defaultSteps = strconv.ParseInt(envOr(process, "BOARD_STEPS", "50000"), 10, 64) catch {
 		case strconv.Malformed, strconv.OutOfRange:
 			int64(50000)
 		}
-		let (addr, steps) = try parseServeFlags(cliArgs[1:], defaultAddr, int(defaultSteps))
-		runServe(store, clock, user, addr, steps) catch {
-		case os.Exit as e:
-			sqlite.Close(raw) catch {
-			case board.StoreFailed:
-			}
-			return e
+		let flags = try parseServeFlags(cliArgs[1:], serveFlags{
+			addr:   envOr(process, "BOARD_LISTEN", "127.0.0.1:8080"),
+			steps:  int(defaultSteps),
+			logins: envOr(process, "BOARD_LOGINS", filepath.Join([]string{home, "board.logins"})),
+		})
+		if profile != "" {
+			return os.Exit{Code: 2, Message: "board serve: a server has no session profile (--as is a client's)"}
 		}
-		sqlite.Close(raw) catch {
-		case board.StoreFailed:
-		}
+		try runServe(flags, envOr(process, "BOARD_DB", filepath.Join([]string{home, "board.db"})), clock)
 		return
 	}
-	let handler = board.NewHandler(store, caller, clock)
-	let out = with context { board.Api: handler } {
-		boardcli.Run(api.JSONFirst(cliArgs), surfaces.CliPolicy())
-	}
-	sqlite.Close(raw) catch {
-	case board.StoreFailed:
-	}
+	let url = envOr(process, "BOARD_URL", "http://127.0.0.1:8080/rpc")
+	let out = runClient(rpc.DialWith(url, profileHeader(profile)), url, cliArgs)
 	try api.ExitAs("board", out)
 }
