@@ -664,33 +664,28 @@ func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly
 }
 
 // lintPackageOf is package u of store as the loader reads it, from texts
-// srcs whose trees are parsed (a caller that already parsed them): its
-// imports and, for a run that reads only copies, its PackageCopies (whose
-// entry, under copies' key of the files, the store keeps), each tree
-// dropped that lint.KeepsTree does not keep.
-func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, srcs []string, parsed []syntax.Parsed) (lintPackageRead, option.Option[copystore.Entry]) {
+// srcs and binds, the files' trees named as lint names them (a caller that
+// already parsed them, binds[i] the tree of srcs[i]): its imports and, for
+// a run that reads only copies, its PackageCopies (whose entry, under
+// copies' key of the files, the store keeps), each tree dropped that
+// lint.KeepsTree does not keep (copystore.Computed, as a miss of
+// copystore.Read computes it).
+func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, srcs []string, binds []bind.File) (lintPackageRead, option.Option[copystore.Entry]) {
 	if !copiesOnly {
-		let files = slices.Transform(parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} })
-		let deps = slices.FilterMap(bind.Imports(files), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
-		return (lintPackageRead{Srcs: srcs, Parsed: parsed, Deps: deps, Copies: option.None, Parses: 0}, option.None)
+		let deps = slices.FilterMap(bind.Imports(binds), func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) })
+		return (lintPackageRead{Srcs: srcs, Parsed: slices.Transform(binds, func(b bind.File) syntax.Parsed { b.Parsed }), Deps: deps, Copies: option.None, Parses: 0}, option.None)
 	}
 	let sources = lintSourcesOf(store, u, workDir, srcs)
-	let mut inputs = []lint.FileInput{}
-	let mut binds = []bind.File{}
-	for i, f in sources {
-		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: parsed[i]})
-		binds = binds.Append(bind.File{Name: f.Name, Parsed: parsed[i]})
-	}
-	let p = lint.PackageCopiesOf(lint.UnitInput{Module: "", Path: "", Dir: "", Name: "", Dependency: false, HasEntry: false, Files: inputs, BindFiles: binds, Typed: option.None})
-	let empty = syntax.Parse("")
+	let pkg = driver.PackageDir(store, u)
+	let (p, kept) = copystore.Computed(pkg, sources, binds)
 	let key = if copies.Dir == "" { "" } else { copystore.Key(copies, sources) }
 	(lintPackageRead{
 		Srcs:   srcs,
-		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
+		Parsed: kept,
 		Deps:   slices.FilterMap(p.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
 		Copies: option.Some[lint.PackageCopies]{p},
 		Parses: 0,
-	}, option.Some{copystore.Entry{Pkg: driver.PackageDir(store, u), Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}})
+	}, option.Some{copystore.Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}})
 }
 
 // lintSourcesOf is package u's files with texts srcs, named as lint and

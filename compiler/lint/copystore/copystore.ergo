@@ -185,11 +185,27 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 			}
 		}
 	}
-	let mut inputs = []lint.FileInput{}
 	let mut binds = []bind.File{}
 	for f in files {
-		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: syntax.Parse("")})
 		binds = binds.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(f.Src)})
+	}
+	let (p, parsed) = Computed(pkg, files, binds)
+	Package{
+		Parsed: parsed,
+		Copies: p,
+		Parses: files.Len(),
+		Entry:  Entry{Pkg: pkg, Key: key, Text: if key == "" { "" } else { lint.EncodePackageCopies(p) }, Copies: option.None},
+	}
+}
+
+// Computed is what Read computes on a miss, from binds: the files' trees
+// (binds[i] is files[i] parsed, named by its Name), for a caller that
+// parsed them already. It is the package's PackageCopies and the trees
+// lint keeps of binds (an empty tree for each other file).
+func Computed(pkg string, files []Source, binds []bind.File) (lint.PackageCopies, []syntax.Parsed) {
+	let mut inputs = []lint.FileInput{}
+	for f in files {
+		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: syntax.Parse("")})
 	}
 	let std = if strings.HasPrefix(pkg, stdPrefix) { pkg[stdPrefix.Len():pkg.Len()] } else { "" }
 	let unit = lint.UnitInput{
@@ -208,12 +224,7 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 	for i, b in unit.BindFiles {
 		parsed = parsed.Append(if p.Keep[i] { b.Parsed } else { syntax.Parse("") })
 	}
-	Package{
-		Parsed: parsed,
-		Copies: p,
-		Parses: files.Len(),
-		Entry:  Entry{Pkg: pkg, Key: key, Text: if key == "" { "" } else { lint.EncodePackageCopies(p) }, Copies: option.None},
-	}
+	(p, parsed)
 }
 
 // StdPkg is the name Read takes for the std package at path, read as a

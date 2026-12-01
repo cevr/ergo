@@ -369,12 +369,13 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		if !s.Known || (g.Lint >= 0 && !copiesOnly) || (run.Write && unformatted(run, s)) {
 			let tree = syntax.Parse(s.Text)
 			parsed = 1
-			cur.Tree = option.Some[syntax.Parsed]{tree}
 			if !s.Known {
 				cur.Facts = factsOf(tree, s.Text, modcheck.DisplayPath(workDir, s.Path))
 				cur.Known = true
 				storeKeep(run.Store, fileKey(run.Tool, s.Digest), encodeFacts(cur.Facts))
 			}
+			// Last use of tree: the run keeps this one tree, not a copy.
+			cur.Tree = option.Some{tree}
 		}
 		if unformatted(run, cur) {
 			let f = formatOne(run, cur, workDir)
@@ -404,33 +405,35 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 			let e option.Option[copystore.Entry] = option.Some{p.Entry}
 			(r, e)
 		} else {
-			let mut trees = []syntax.Parsed{}
+			// Each tree goes into binds once; a file parsed here keeps its
+			// tree for the type check only when keep names it.
+			let mut binds = []bind.File{}
 			for k, d in files {
 				match d.S.Tree {
 				case option.Some{t}:
-					trees = trees.Append(t)
+					binds = binds.Append(bind.File{Name: sources[k].Name, Parsed: t})
 				case option.None:
-					trees = trees.Append(syntax.Parse(d.S.Text))
+					binds = binds.Append(bind.File{Name: sources[k].Name, Parsed: syntax.Parse(d.S.Text)})
 					lintParsed = lintParsed + 1
-					files[k].S.Tree = option.Some[syntax.Parsed]{trees[k]}
+					if keep.Get(d.S.Path) != option.None {
+						files[k].S.Tree = option.Some{binds[k].Parsed}
+					}
 				}
 			}
-			let (r, e) = lintPackageOf(lintStore, u, workDir, copiesOnly, run.Copies, texts, trees)
+			let (r, e) = lintPackageOf(lintStore, u, workDir, copiesOnly, run.Copies, texts, binds)
 			let some option.Option[lintPackageRead] = option.Some{r}
 			(some, e)
 		}
 	} else {
 		(noRead, noEntry)
 	}
-	let mut out = []fileDone{}
-	for d in files {
+	for k, d in files {
 		if keep.Get(d.S.Path) == option.None {
-			out = out.Append(fileDone{..d, S: src{..d.S, Text: "", Tree: option.None}})
-		} else {
-			out = out.Append(d)
+			files[k].S.Text = ""
+			files[k].S.Tree = option.None
 		}
 	}
-	groupDone{Files: out, Lint: read, Entry: entry, LintParsed: lintParsed}
+	groupDone{Files: files, Lint: read, Entry: entry, LintParsed: lintParsed}
 }
 
 // prepare runs groups on the run's workers and takes their results into
@@ -643,7 +646,11 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 		let mut files = []modcheck.Source{}
 		for p in filesOf[oi] {
 			let i = maps.GetOr(at, p, 0)
-			files = files.Append(modcheck.Source{Path: p, Text: (*srcs)[i].Text, Parsed: treeOf(srcs, i, counts)})
+			let tree = treeOf(srcs, i, counts)
+			// The type check holds the tree from here: the run lets its own
+			// go, so the two are never live at once.
+			(*srcs)[i].Tree = option.None
+			files = files.Append(modcheck.Source{Path: p, Text: (*srcs)[i].Text, Parsed: tree})
 		}
 		pkgs = pkgs.Append(modcheck.Pkg{Path: names[oi], Dir: driver.PackageDir(store, uid), Files: files})
 		diagnose = diagnose.Append(miss[oi])
