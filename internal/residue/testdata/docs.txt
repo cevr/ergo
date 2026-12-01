@@ -140,10 +140,13 @@ docs/specs/bench.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/custom-lint.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/formatting.md	-	delete: SPECS-CITED (merged into docs/spec)
 docs/specs/native-backend/architecture.md	-	native ELF64/Mach-O64/.wasm backend architecture, 16B Perceus RC ABI, arenas, actor heaps, fiber scheduler, C & TS FFI, and Stage-0 Go deletion criteria
+docs/specs/native-backend/direct-backend.md	-	the direct backend: the owner's words, the pipeline, what is frozen, NB-7a and NB-7b, the scoreboard, the 19 constraints, targets per axis
 docs/specs/native-backend/observability.md	-	native observability for agents: tracing, allocations, replay debugging, measurement and debug tables, with their cost when off
+docs/specs/native-backend/register.md	-	every research idea for the native backend as one row: sources, status, tag, owning unit (checked by scripts/registercheck)
 docs/specs/native-backend/std-externs.md	-	the rule that gives each Go-bound std extern a native body (Ergo, a runtime primitive, or C), native.externs rows, agreement laws and round 1's count
 docs/specs/native-backend/units.md	-	ordered native backend build units NB-1 through NB-7 with owned paths, dependencies, and verification gates
 docs/specs/repo-layout.md	-	the repository's target layout, the scripts/reorg table that moves it in one landing, and how a lane merges across the move
+docs/specs/stage0-bump.md	-	Stage0 bump
 docs/specs/supported-backends.md	-	what a supported backend is: the contracts, their laws, and the qualification receipt a provider row needs
 docs/specs/workspace.md	-	workspace defaults: discovery with no configuration, affected across modules, the repository as its own monorepo, workspace observability, one store; units WS-1 to WS-8
 docs/testing.md	-	delete: TOOLING (merged into its home)

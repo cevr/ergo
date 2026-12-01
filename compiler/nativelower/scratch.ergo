@@ -1,5 +1,6 @@
 import compiler/nativeobj
 import compiler/nativeplan
+import compiler/regalloc
 import compiler/ssaopt
 import option
 import slices
@@ -9,7 +10,7 @@ import slices
 // shift count, a divide). frameOf allocates twice: first over regPool,
 // which settles which slot words stay in their frame words; then, with
 // those words kept in memory, over regPool and resultPool, each op
-// reserving (ssaopt.Request.Reserve) the registers of resultPool its form
+// reserving (regalloc.Request.Reserve) the registers of resultPool its form
 // writes given that placement (scratchOf). The second allocation is used
 // when it keeps every register word of the first in a register, so the
 // forms are the ones scratchOf read.
@@ -58,7 +59,7 @@ func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
 			for s in vals {
 				for w in 0..fr.words[s] {
 					let r = regAt(fr, s, w)
-					wordsAt = wordsAt + (if rw == 0 { " @\(i)=" } else { "," }) + (if r == ssaopt.Mem { "M" } else { "r\(r)" })
+					wordsAt = wordsAt + (if rw == 0 { " @\(i)=" } else { "," }) + (if r == regalloc.Mem { "M" } else { "r\(r)" })
 					if rw < retRegs.Len() && r != retRegs[rw] {
 						moves = moves + 1
 					}
@@ -83,7 +84,7 @@ let allScratch = []uint8{rax, rcx, rdx}
 // widened is the second allocation of req (see above) when it keeps every
 // register word of first in a register, else first. The allocator off
 // (an empty pool) has no second.
-func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ssaopt.Alloc, imm Map[int, int], addr Map[int, int], tests Map[int, remTest], lens Map[int, int], bounded Map[int, bool]) ssaopt.Alloc fails nativeplan.NotLowered {
+func widened(p nativeobj.Package, f nativeobj.Func, req regalloc.Request, first regalloc.Alloc, imm Map[int, int], addr Map[int, int], tests Map[int, remTest], lens Map[int, int], bounded Map[int, bool]) regalloc.Alloc fails nativeplan.NotLowered {
 	if req.Pool.Len() == 0 {
 		return first
 	}
@@ -98,13 +99,13 @@ func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ss
 	}
 	let mut fixed = req.Fixed.Clone()
 	for s in 0..k {
-		if ssaopt.InMemory(first, s, req.Words[s]) {
+		if regalloc.InMemory(first, s, req.Words[s]) {
 			fixed[s] = true
 		}
 	}
-	let second = ssaopt.Allocate(ssaopt.Request{..req, Pool: req.Pool.Concat(resultPool), Fixed: fixed, Reserve: reserve})
+	let second = regalloc.Allocate(regalloc.Request{..req, Pool: req.Pool.Concat(resultPool), Fixed: fixed, Reserve: reserve})
 	for s in 0..k {
-		if ssaopt.InMemory(second, s, req.Words[s]) != ssaopt.InMemory(first, s, req.Words[s]) {
+		if regalloc.InMemory(second, s, req.Words[s]) != regalloc.InMemory(first, s, req.Words[s]) {
 			return first
 		}
 	}
@@ -115,7 +116,7 @@ func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ss
 // an address) at a non-clobbering op of fr: a form reads it through
 // scratch.
 func memWord(fr frame, s int, w int) bool {
-	regAt(fr, s, w) == ssaopt.Mem
+	regAt(fr, s, w) == regalloc.Mem
 }
 
 // copyScratch says copyMany of the n words dw.. of dst from sw.. of src
@@ -154,13 +155,13 @@ func scratchOf(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sr
 // word, or zeroes a frame word of a pinned slot or one the counting plan
 // zeroes (Entry). Register words it writes directly, and the parameters'
 // register moves go through emitSwaps.
-func prologueRax(f nativeobj.Func, req ssaopt.Request, fr frame, pinned []int) bool {
-	let first = ssaopt.FirstWords(req.Words)
+func prologueRax(f nativeobj.Func, req regalloc.Request, fr frame, pinned []int) bool {
+	let first = regalloc.FirstWords(req.Words)
 	for s in 0..f.Slots.Len() {
 		let param = s < f.Params.Len()
 		let zeroed = slices.Contains(pinned, s) || (!param && s < req.Entry.Len() && req.Entry[s])
 		for w in 0..req.Words[s] {
-			let stack = param && req.Hints[first[s]+w] == ssaopt.Mem
+			let stack = param && req.Hints[first[s]+w] == regalloc.Mem
 			if (zeroed || stack) && memWord(fr, s, w) {
 				return true
 			}

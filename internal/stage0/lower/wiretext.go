@@ -559,11 +559,15 @@ func (l *lowerer) cellRewriter(prov *check.Named) *rewriter {
 }
 
 // shippedEvidence is the evidence of the ledger shipped with the packages
-// the compiler ships (shippedLedger) for the laws one of them runs.
+// the compiler ships (shippedLedger) for the laws one of them runs. Its
+// laws are judged as any module's are (LedgerEvidence: the entry of the
+// law, the provider, the site's constants and the build, against the
+// shipped foreign keys), so a copy of a std package reading the same
+// entries rewrites as std does (owner, 2026-11-12: the standard library
+// gets no special treatment).
 type shippedEvidence struct {
 	entries map[string]LedgerEntry
-	rules   map[string]rwRule
-	digests map[string]string
+	ledger  *LedgerEvidence
 }
 
 // newShippedEvidence reads the shipped ledger for the laws of pkg.
@@ -572,36 +576,13 @@ func newShippedEvidence(pkg *check.Package) *shippedEvidence {
 	if err != nil {
 		ice(nil, "the shipped law ledger: %v", err)
 	}
-	e := &shippedEvidence{entries: entries, rules: map[string]rwRule{}, digests: map[string]string{}}
-	for prov, rules := range newRewriter(pkg, nil).rules {
-		for _, r := range rules {
-			e.rules[ledgerKey(LedgerNames(nil).law(r.law), LedgerNames(nil).provider(prov), "", "")] = r
-		}
-	}
-	return e
+	return &shippedEvidence{entries: entries, ledger: NewLedgerEvidence(pkg, nil, entries, ShippedForeignKeys())}
 }
 
-// Admit admits a law whose shipped ledger entry is current, with the
-// shipped foreign keys, and whose level admitLevel admits. A proved or
-// validated law holds at every instance, so in's constants are not looked
-// up.
+// Admit admits a law whose shipped entry for the site's constants and the
+// build is current and whose level admitLevel admits (LedgerEvidence.Admit).
+// A refuted shipped entry refuses the rewrite and stops nothing: the
+// compiler shipped it.
 func (e *shippedEvidence) Admit(law *check.Law, prov *check.Named, in RewriteInstance) (bool, string) {
-	key := ledgerKey(LedgerNames(nil).law(law), LedgerNames(nil).provider(prov), "", "")
-	entry, found := e.entries[key]
-	if !found {
-		return false, "the std law ledger has no " + key
-	}
-	d, ok := e.digests[key]
-	if !ok {
-		r := e.rules[key]
-		d, _, _ = LawDigest(law, prov, r.conv, r.ctor, "", ShippedForeignKeys())
-		e.digests[key] = d
-	}
-	if d != entry.Digest {
-		return false, "the std law ledger's " + key + " is stale"
-	}
-	if !admitLevel(entry.Verdict, entry.By, lawRewriteClass) {
-		return false, "law " + key + " is " + entry.Verdict + ", not proved: only proved laws change code"
-	}
-	return true, ""
+	return e.ledger.Admit(law, prov, in)
 }

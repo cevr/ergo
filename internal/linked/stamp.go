@@ -17,22 +17,35 @@ import (
 )
 
 // StampFile is the stamp `go run ./scripts/linked` writes after the
-// generation, by path from the repository root: the digest of the
-// generation's inputs (InputsDigest) on its first line, then one line
-// "<sha256> <path>" per file the generation wrote. It makes the check of
-// the generated files cheap (Fresh): while the inputs digest still holds,
-// the generator would write what the stamp lists, so the checked-in files
-// are fresh when their bytes hash as listed, and nothing regenerates.
+// generation, by path from the repository root: the generator's digest
+// (GeneratorDigest) on its first line, then one line "<sha256> <path>" per
+// file the generation wrote. It makes the check of the generated files
+// cheap (Fresh): while the generator's digest still holds, the checked-in
+// files are a generation of this generator, fresh when their bytes hash as
+// listed, and nothing regenerates.
 const StampFile = "internal/linked/generated.sum"
 
-// InputsDigest is the digest of everything the generation reads: the Go
-// version, go.mod, the source files (Go, assembly and embedded files) of
-// every module package the generator's import closure holds, which
-// includes the compiler, the lowering and the embedded std, and every
-// file under each package's Ergo module (internal/linked/<name>/ergo).
-// A miss costs a regeneration, never a wrong verdict: any input change
-// changes it.
-func InputsDigest(root string) (string, error) {
+// GeneratorDigest is the digest of the generation's inputs but the Ergo
+// sources it pins (Lags): the Go version, go.mod, the source files (Go,
+// assembly and embedded files) of every module package the generator's
+// import closure holds, which includes the stage0 checker and lowering, and
+// every file under each linked module kept in internal/linked
+// (internal/linked/<name>/ergo). The checked-in generation is the pinned
+// stage0 (docs/specs/stage0-bump.md): an edit of compiler/** or std/**
+// Ergo leaves it valid and the digest unchanged; a stage0 bump regenerates
+// it from the tree. Any other input change changes the digest, so a
+// generator edit without a regeneration is a miss, never a wrong verdict.
+func GeneratorDigest(root string) (string, error) {
+	files, err := generatorInputs(root)
+	if err != nil {
+		return "", err
+	}
+	return digestOf(root, files, os.ReadFile)
+}
+
+// generatorInputs are the generation's inputs, Lags or not, by absolute
+// path, sorted.
+func generatorInputs(root string) ([]string, error) {
 	cmd := exec.Command("go", "list", "-deps", "-f",
 		`{{if not .Standard}}{{.Dir}}{{range .GoFiles}} {{.}}{{end}}{{range .CgoFiles}} {{.}}{{end}}{{range .SFiles}} {{.}}{{end}}{{range .EmbedFiles}} {{.}}{{end}}{{end}}`,
 		Module+"/internal/linked")
@@ -41,7 +54,7 @@ func InputsDigest(root string) (string, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return "", fmt.Errorf("go list the generator's closure: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("go list the generator's closure: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	var files []string
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -58,7 +71,7 @@ func InputsDigest(root string) (string, error) {
 	files = append(files, filepath.Join(root, "go.mod"))
 	for _, p := range Packages {
 		// Its Ergo module: internal/linked/<name>/ergo, or its Source
-		// (the self-hosted compiler's module, compiler/).
+		// (the self-hosted compiler's module, compiler/, which Lags).
 		dir := filepath.Join(root, filepath.FromSlash(p.ModuleDir()))
 		err := filepath.WalkDir(dir, func(f string, d fs.DirEntry, err error) error {
 			if err != nil {
@@ -70,29 +83,59 @@ func InputsDigest(root string) (string, error) {
 			return nil
 		})
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	slices.Sort(files)
+	return files, nil
+}
+
+// digestOf is the digest of files (absolute paths, sorted) but those that
+// Lags, their bytes read by read.
+func digestOf(root string, files []string, read func(string) ([]byte, error)) (string, error) {
 	h := sha256.New()
 	fmt.Fprintf(h, "%s\n", runtime.Version())
 	for _, f := range files {
-		data, err := os.ReadFile(f)
-		if err != nil {
-			return "", err
-		}
 		rel, err := filepath.Rel(root, f)
 		if err != nil {
 			return "", err
 		}
+		rel = filepath.ToSlash(rel)
+		if Lags(rel) {
+			continue
+		}
+		data, err := read(f)
+		if err != nil {
+			return "", err
+		}
 		sum := sha256.Sum256(data)
-		fmt.Fprintf(h, "%s %s\n", hex.EncodeToString(sum[:]), filepath.ToSlash(rel))
+		fmt.Fprintf(h, "%s %s\n", hex.EncodeToString(sum[:]), rel)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// Stamp is StampFile's content for a generation with the inputs digest
-// inputs that wrote files.
+// Lags says whether rel, a path from the repository root, is an input the
+// checked-in generation may lag: the compiler's module (every file under
+// compiler/, which no Go package of the generator holds), std's Ergo
+// sources (any file under std/ but its Go and assembly source, which the
+// generator compiles), or the std snapshot derived from std
+// (internal/stage0front's std.snap and the digest stdsnap_gen.go records
+// of it). The generation read them at the pinned commit; a stage0 bump
+// reads them at the tree's.
+func Lags(rel string) bool {
+	switch {
+	case rel == "internal/stage0front/stdsnap/std.snap", rel == "internal/stage0front/stdsnap_gen.go":
+		return true
+	case strings.HasPrefix(rel, "compiler/"):
+		return true
+	case strings.HasPrefix(rel, "std/"):
+		return !strings.HasSuffix(rel, ".go") && !strings.HasSuffix(rel, ".s")
+	}
+	return false
+}
+
+// Stamp is StampFile's content for a generation with the generator's
+// digest inputs that wrote files.
 func Stamp(inputs string, files map[string][]byte) []byte {
 	var b bytes.Buffer
 	b.WriteString(inputs + "\n")
