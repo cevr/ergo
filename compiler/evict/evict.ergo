@@ -1,0 +1,937 @@
+// Package evict keeps Ergo's one store under its byte cap when the
+// Ergo-written tool writes it: the policy of Go's internal/store, written
+// in Ergo, on the same store, with the same kinds, liveness, size ledger
+// (Root/store.size) and claim (Root/store.lock), so both tools keep one
+// store while both exist (docs/specs/workspace.md, "Small: one store").
+//
+// Kinds declares every kind of entry the root holds: how its entries are
+// listed, how many bytes each holds exclusively, and what makes one live.
+// A write that takes the store over the cap (Wrote) runs an eviction: it
+// removes entries no live head reaches, the kinds with the most such bytes
+// first and, in a kind, the least recently used first, until the store is
+// under the cap. It never removes a live entry. When every entry left is
+// live and the store is still over, it says so once (OverCap) and removes
+// nothing more.
+//
+// A removal never corrupts a reader. A folder entry is renamed aside under
+// its exclusive flock, taken without waiting (fs.LockFile locks a folder),
+// so a folder a build of either tool holds is passed over; a file entry is
+// unlinked, and a reader that opened it keeps its bytes. A reader that
+// comes later sees a miss, never a part of an entry.
+//
+// Prior art: Go's build cache trims by age only; Cargo's automatic clean
+// removes by last use under a size limit; Nix's collector removes paths no
+// root reaches, which is the liveness here, with the cap deciding when.
+
+import filepath
+import hex
+import json
+import option
+import rand
+import sha256
+import slices
+import strconv
+import strings
+
+// CapVariable names the byte cap of the store: a count of bytes, or one
+// with a KiB, MiB, GiB or TiB suffix.
+let CapVariable = "ERGO_CACHE_MAX"
+
+// DefaultCap is the cap when CapVariable is unset: 10 GiB.
+let DefaultCap = int64(10737418240)
+
+// BadCap is the refusal of a cap that is no size: the cap stays
+// DefaultCap.
+type BadCap { Value string }
+
+// Cap is the byte cap the value of CapVariable names ("" for unset), or
+// its refusal.
+func Cap(value string) int64 fails BadCap {
+	let mut v = strings.TrimSpace(value)
+	if v == "" {
+		return DefaultCap
+	}
+	let mut mult = int64(1)
+	for s in []capSuffix{capSuffix{suffix: "KiB", mult: int64(1024)}, capSuffix{suffix: "MiB", mult: int64(1048576)}, capSuffix{suffix: "GiB", mult: int64(1073741824)}, capSuffix{suffix: "TiB", mult: int64(1099511627776)}} {
+		if strings.HasSuffix(v, s.suffix) {
+			v = strings.TrimSpace(strings.TrimSuffix(v, s.suffix))
+			mult = s.mult
+			break
+		}
+	}
+	let n = strconv.ParseInt(v, 10, 64) catch {
+	case strconv.Malformed, strconv.OutOfRange:
+		return BadCap{Value: value}
+	}
+	if n < int64(0) {
+		return BadCap{Value: value}
+	}
+	n * mult
+}
+
+type capSuffix { suffix string, mult int64 }
+
+// CapReadsSizes: a count of bytes and a suffixed count read as Go's
+// store.Cap reads them; a negative count or no number is refused.
+law CapReadsSizes(n uint16) {
+	let plain = Cap("\(n)") catch {
+	case BadCap:
+		return false
+	}
+	let kib = Cap(" \(n) KiB ") catch {
+	case BadCap:
+		return false
+	}
+	let mut refused = false
+	let _ = Cap("-1") catch {
+	case BadCap:
+		refused = true
+		int64(0)
+	}
+	plain == int64(n) && kib == int64(n)*int64(1024) && refused
+}
+
+// CapText is the line the tool prints for b, as Go's store prints it.
+func CapText(b BadCap) string {
+	"ergo: " + CapVariable + "=" + strconv.Quote(b.Value) + " is not a size (bytes, or KiB, MiB, GiB, TiB); the cap stays \(DefaultCap) bytes"
+}
+
+// Entry is one entry of the store: the paths that make it (one, or a
+// file's every hard link), the bytes it holds that no other entry holds,
+// its last use in Unix nanoseconds, and what its kind's liveness reads.
+type Entry {
+	Kind  string,
+	Paths []string,
+	Bytes int64,
+	Used  int64,
+	// Dir reports a folder entry, removed under its exclusive flock.
+	Dir  bool,
+	Meta string,
+	Live bool,
+}
+
+// Of names a kind of the table, for its listing and its liveness.
+type Of = ToolchainCopy{} | StdSnapshot{} | BuildOutput{} | GoBuildStep{} | LintCopies{} | ResidueAnswers{} | ToolchainRelease{} | Proof{} | Verdict{} | Download{} | ObsObject{} | HeadRecord{}
+
+// Kind is one kind of entry the root holds: its name, how an entry's
+// bytes are counted and what makes one live.
+type Kind { Of Of, Name string, Size string, Rule string }
+
+// Kinds is the declared table of the store's kinds, in the order a root's
+// top-level names are claimed: every name of the root belongs to the first
+// kind that lists it, and a name no kind lists is "other". It is Go's
+// internal/store Kinds, row for row.
+let Kinds = []Kind{
+	Kind{Of: ToolchainCopy, Name: "toolchain copy", Size: "the copy's files and links, its work folder beside it (irc/toolchain/R/work/patched-K) and a gocache inside an old copy, not the release they link to", Rule: "a shared IR compiler (irc/toolchain/R/patched-K) is live when a live head's lock ports its manifest's patch; a copy in the old root (toolchain/R/patched-K, baselink-K) never is"},
+	Kind{Of: StdSnapshot, Name: "std snapshot", Size: "one inode once: a snapshot shared by several tools (std/content) counts once, with every name that links it", Rule: "live when one of its names is under std/TAG of a live head's tool (Tag); a name in the old flat layout (std/KEY.snap) never is"},
+	Kind{Of: BuildOutput, Name: "build output", Size: "the published module's files (modules/KEY)", Rule: "live when its manifest's compiler is a live head's identity"},
+	Kind{Of: GoBuildStep, Name: "go build step", Size: "each file of go/plans, go/actions and go/blobs", Rule: "never live: an action keyed on its inputs that a build misses is compiled again"},
+	Kind{Of: LintCopies, Name: "lint copies", Size: "each module's file of lint copies (lint/NAME)", Rule: "never live: a lint that misses an entry reads the package's trees again"},
+	Kind{Of: ResidueAnswers, Name: "residue answers", Size: "each repository's file of the tree rules' answers (residue/NAME)", Rule: "never live: a run that misses an answer runs the rule again"},
+	Kind{Of: ToolchainRelease, Name: "toolchain release", Size: "the release tree (toolchain/R/release)", Rule: "live when a live head's lock ports the release"},
+	Kind{Of: Proof, Name: "proof", Size: "the laws folder, every verdict file of it", Rule: "always live: the writer's identity is hashed into the verdict's name"},
+	Kind{Of: Verdict, Name: "verdict", Size: "each top-level folder or file of results, warm, foreignkeys, seed and fix", Rule: "always live: bounded by the emission trim's age pass"},
+	Kind{Of: Download, Name: "download", Size: "the folder (gomod-examples, opentui, toolchain/pins, toolchain/probe-K)", Rule: "always live: a miss needs the network"},
+	Kind{Of: ObsObject, Name: "obs object", Size: "the object's folder (obs/ID)", Rule: "never live: recordings, experiments and stops go least recently used first under the cap"},
+	Kind{Of: HeadRecord, Name: headKind, Size: "each record of heads", Rule: "live while its head is (LoadHeads): a process holds it, or its executable is the file it recorded"},
+}
+
+let otherKind = "other"
+
+let headKind = "head"
+
+// Live reports whether e, of kind k, is reachable from a live head of h.
+func Live(k Of, e Entry, h Heads) bool {
+	match k {
+	case ToolchainCopy:
+		e.Meta != "" && h.Patches.Get(e.Meta) != option.None
+	case StdSnapshot:
+		slices.Any(e.Paths, func(p string) bool {
+			let tag = filepath.Base(filepath.Dir(p))
+			tag != "std" && tag != "content" && h.Tags.Get(tag) != option.None
+		})
+	case BuildOutput:
+		h.Identities.Get(e.Meta) != option.None
+	case GoBuildStep, LintCopies, ResidueAnswers, ObsObject:
+		false
+	case ToolchainRelease:
+		h.Releases.Get(e.Meta) != option.None
+	case Proof, Verdict, Download:
+		true
+	case HeadRecord:
+		e.Paths.Len() > 0 && h.dead.Get(e.Paths[0]) == option.None
+	}
+}
+
+func listOf(k Of, w mut walker) []Entry {
+	match k {
+	case ToolchainCopy:
+		listToolchainCopies(w)
+	case StdSnapshot:
+		listStdSnapshots(w)
+	case BuildOutput:
+		listModules(w)
+	case GoBuildStep:
+		listTop(w, []string{"go/plans", "go/actions", "go/blobs"})
+	case LintCopies:
+		listTop(w, []string{"lint"})
+	case ResidueAnswers:
+		listTop(w, []string{"residue"})
+	case ToolchainRelease:
+		listReleases(w)
+	case Proof:
+		listTop(w, []string{"laws"})
+	case Verdict:
+		listTop(w, []string{"results", "warm", "foreignkeys", "seed", "fix"})
+	case Download:
+		listDownloads(w)
+	case ObsObject:
+		listTop(w, []string{"obs"})
+	case HeadRecord:
+		listTop(w, []string{"heads"})
+	}
+}
+
+// KindBytes is one kind's line of a measurement.
+type KindBytes {
+	Kind      string,
+	Entries   int,
+	Bytes     int64,
+	LiveBytes int64,
+	// Removed is what the eviction removed (or, in a plan, would remove).
+	Removed      int,
+	RemovedBytes int64,
+}
+
+// OverCap is the store's one report when every entry left is live and the
+// store is still over its cap.
+type OverCap { Cap int64, Bytes int64, ByKind []KindBytes }
+
+// OverCapText is o as a line, the text Go's store prints.
+func OverCapText(o OverCap) string {
+	let mut b = "ergo: the store holds \(o.Bytes) bytes, over its cap of \(o.Cap) (" + CapVariable + "), and every entry left is live:"
+	for k in o.ByKind {
+		if k.Bytes > int64(0) {
+			b = b + " " + k.Kind + " \(k.Bytes);"
+		}
+	}
+	strings.TrimSuffix(b, ";")
+}
+
+// OverCapJSON is o as one JSON object, the one Go's store prints under
+// --json: {"_tag":"StoreOverCap","cap":…,"bytes":…,"byKind":[…]}.
+func OverCapJSON(o OverCap) string {
+	let mut kinds = []json.Value{}
+	for k in o.ByKind {
+		kinds = kinds.Append(json.Object{Members: []json.Member{
+			json.Member{Key: "kind", Value: json.Str{Value: k.Kind}},
+			json.Member{Key: "entries", Value: json.IntNumber(int64(k.Entries))},
+			json.Member{Key: "bytes", Value: json.IntNumber(k.Bytes)},
+			json.Member{Key: "liveBytes", Value: json.IntNumber(k.LiveBytes)},
+			json.Member{Key: "removed", Value: json.IntNumber(int64(k.Removed))},
+			json.Member{Key: "removedBytes", Value: json.IntNumber(k.RemovedBytes)},
+		}})
+	}
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: []json.Member{
+		json.Member{Key: "_tag", Value: json.Str{Value: "StoreOverCap"}},
+		json.Member{Key: "cap", Value: json.IntNumber(o.Cap)},
+		json.Member{Key: "bytes", Value: json.IntNumber(o.Bytes)},
+		json.Member{Key: "byKind", Value: json.Array{Items: kinds}},
+	}})
+}
+
+// Result is one eviction or plan of a root.
+type Result {
+	Cap    int64,
+	Before int64,
+	After  int64,
+	ByKind []KindBytes,
+	// Removed are the removed entries' first paths, in removal order.
+	Removed []string,
+	// Entries is how many entries the root holds; Examined counts the
+	// entries the eviction looked at, its listing and its removals.
+	Entries  int,
+	Examined int,
+	// Held counts entries passed over because a build held them.
+	Held int,
+	Over option.Option[OverCap],
+}
+
+// Measure lists root's entries on d by kind, each marked live by its
+// kind's rule against h. It removes nothing.
+func Measure(d Disk, root string, h Heads) []Entry {
+	let mut w = walker{disk: d, root: root, inodes: Map[string, bool]{}, listed: []string{}}
+	let mut claimed = Map[string, bool]{}
+	let mut all = []Entry{}
+	for k in Kinds {
+		for e in listOf(k.Of, &w) {
+			let mut x = e
+			x.Kind = k.Name
+			x.Live = Live(k.Of, x, h)
+			all = all.Append(x)
+			claimed = claimed.Put(topName(root, x.Paths[0]), true)
+		}
+	}
+	let names = d.List(root) catch {
+	case Unread:
+		[]Item{}
+	}
+	for n in names {
+		let path = filepath.Join([]string{root, n.Name})
+		if claimed.Get(n.Name) != option.None {
+			for r in rest(&w, path) {
+				all = all.Append(Entry{Kind: otherKind, Paths: []string{r}, Bytes: bytesOf(&w, r), Used: int64(0), Dir: false, Meta: "", Live: true})
+			}
+			continue
+		}
+		all = all.Append(Entry{Kind: otherKind, Paths: []string{path}, Bytes: bytesOf(&w, path), Used: int64(0), Dir: false, Meta: "", Live: true})
+	}
+	all
+}
+
+// Plan is the eviction of root's entries to cap against h, without
+// removing anything: what Evict would remove, by kind, and the size after.
+func Plan(d Disk, root string, h Heads, cap int64) Result {
+	evictEntries(Measure(d, root, h), cap, func(_ Entry) bool { true })
+}
+
+// Evict removes, from root on d, the entries an eviction to cap against h
+// takes. An entry a build holds stays, and the next one in the order goes
+// in its place.
+func Evict(d Disk, root string, h Heads, cap int64) Result {
+	evictEntries(Measure(d, root, h), cap, func(e Entry) bool { remove(d, root, e) })
+}
+
+// evictEntries is the eviction of entries to cap: it takes the non-live
+// ones, the kinds with the most non-live bytes first and the least
+// recently used first in a kind, while the total is over cap. take removes
+// one entry and reports whether it did; one it could not remove is held.
+func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
+	let mut kinds = []KindBytes{}
+	let mut at = Map[string, int]{}
+	let mut dead = []Entry{}
+	let mut before = int64(0)
+	for e in entries {
+		let i = match at.Get(e.Kind) {
+		case option.Some{Value: i}:
+			i
+		case option.None:
+			kinds = kinds.Append(KindBytes{Kind: e.Kind, Entries: 0, Bytes: int64(0), LiveBytes: int64(0), Removed: 0, RemovedBytes: int64(0)})
+			at = at.Put(e.Kind, kinds.Len()-1)
+			kinds.Len() - 1
+		}
+		kinds[i].Entries = kinds[i].Entries + 1
+		kinds[i].Bytes = kinds[i].Bytes + e.Bytes
+		before = before + e.Bytes
+		if e.Live {
+			kinds[i].LiveBytes = kinds[i].LiveBytes + e.Bytes
+		} else {
+			dead = dead.Append(e)
+		}
+	}
+	let deadOf = func(k string) int64 {
+		match at.Get(k) {
+		case option.Some{Value: i}:
+			kinds[i].Bytes - kinds[i].LiveBytes
+		case option.None:
+			int64(0)
+		}
+	}
+	let order = slices.SortStableFunc(dead, func(a Entry, b Entry) int {
+		let da = deadOf(a.Kind)
+		let db = deadOf(b.Kind)
+		if da != db {
+			return if db < da { -1 } else { 1 }
+		}
+		if a.Kind != b.Kind {
+			return strings.Compare(a.Kind, b.Kind)
+		}
+		if a.Used != b.Used {
+			return if a.Used < b.Used { -1 } else { 1 }
+		}
+		strings.Compare(a.Paths[0], b.Paths[0])
+	})
+	let mut after = before
+	let mut examined = entries.Len()
+	let mut held = 0
+	let mut removed = []string{}
+	for e in order {
+		if after <= cap {
+			break
+		}
+		examined = examined + 1
+		if !take(e) {
+			held = held + 1
+			continue
+		}
+		removed = removed.Append(e.Paths[0])
+		after = after - e.Bytes
+		match at.Get(e.Kind) {
+		case option.Some{Value: i}:
+			kinds[i].Removed = kinds[i].Removed + 1
+			kinds[i].RemovedBytes = kinds[i].RemovedBytes + e.Bytes
+		case option.None:
+		}
+	}
+	let byKind = slices.SortStableFunc(kinds, func(a KindBytes, b KindBytes) int {
+		if a.Bytes == b.Bytes { 0 } else if b.Bytes < a.Bytes { -1 } else { 1 }
+	})
+	let over = if after > cap { option.Some[OverCap]{Value: OverCap{Cap: cap, Bytes: after, ByKind: byKind}} } else { option.None }
+	Result{Cap: cap, Before: before, After: after, ByKind: byKind, Removed: removed, Entries: entries.Len(), Examined: examined, Held: held, Over: over}
+}
+
+// remove takes entry e out of root on d, and reports whether it did.
+func remove(d Disk, root string, e Entry) bool {
+	if e.Kind == headKind {
+		return removeRecord(d, e.Paths[0])
+	}
+	if !e.Dir {
+		let mut gone = false
+		for p in e.Paths {
+			d.Remove(p) catch {
+			case Unread:
+				continue
+			}
+			gone = true
+		}
+		return gone
+	}
+	if !takeAside(d, root, e.Paths[0]) {
+		return false
+	}
+	for p in e.Paths[1:e.Paths.Len()] {
+		let _ = takeAside(d, root, p)
+	}
+	true
+}
+
+// lockedAt takes path's lock when path is there, and reports the lock
+// only when path still names the file it locked.
+func lockedAt(d Disk, path string) option.Option[Held] {
+	let was = d.Look(path) catch {
+	case Unread:
+		return option.None
+	}
+	match d.Lock(path) {
+	case option.Some{Value: h}:
+		let now = d.Look(path) catch {
+		case Unread:
+			d.Unlock(h)
+			return option.None
+		}
+		if now.Dev != was.Dev || now.Ino != was.Ino {
+			d.Unlock(h)
+			return option.None
+		}
+		option.Some[Held]{Value: h}
+	case option.None:
+		option.None
+	}
+}
+
+// removeRecord removes the head record at path unless a process holds it.
+func removeRecord(d Disk, path string) bool {
+	match lockedAt(d, path) {
+	case option.Some{Value: h}:
+		let mut gone = true
+		d.Remove(path) catch {
+		case Unread:
+			gone = false
+		}
+		d.Unlock(h)
+		gone
+	case option.None:
+		false
+	}
+}
+
+// takeAside removes the folder entry at path when its exclusive flock is
+// free: under the lock, with path still naming the locked folder, it
+// renames the folder into Root/staging under a name no builder uses (the
+// folder's device and inode), then removes it.
+func takeAside(d Disk, root string, path string) bool {
+	let item = d.Look(path) catch {
+	case Unread:
+		return false
+	}
+	match lockedAt(d, path) {
+	case option.Some{Value: h}:
+		let staging = filepath.Join([]string{root, "staging"})
+		d.MakeDirs(staging) catch {
+		case Unread:
+			d.Unlock(h)
+			return false
+		}
+		let aside = filepath.Join([]string{staging, "removing-\(item.Dev)-\(item.Ino)"})
+		d.Move(path, aside) catch {
+		case Unread:
+			d.Unlock(h)
+			return false
+		}
+		d.Unlock(h)
+		d.RemoveTree(aside)
+		true
+	case option.None:
+		false
+	}
+}
+
+// Tag is the folder name of a tool's identity in the store: the first 16
+// hex digits of its digest.
+func Tag(identity string) string { hex.Encode(sha256.Sum(identity))[0:16] }
+
+func topName(root string, path string) string {
+	let rel = filepath.Rel(root, path) catch {
+	case filepath.NotRelative:
+		return ""
+	}
+	let parts = strings.Split(rel, "/")
+	parts[0]
+}
+
+// walker counts bytes under root, each inode once across one measurement,
+// and remembers the paths kinds listed.
+type walker { disk Disk, root string, inodes Map[string, bool], listed []string }
+
+func inodeKey(it Item) string { "\(it.Dev):\(it.Ino)" }
+
+// bytesOf is the apparent size of path's files and links, not following a
+// link, each inode not counted before.
+func bytesOf(w mut walker, path string) int64 {
+	let it = w.disk.Look(path) catch {
+	case Unread:
+		return int64(0)
+	}
+	walkBytes(w, path, it)
+}
+
+func walkBytes(w mut walker, path string, it Item) int64 {
+	if !it.Dir {
+		let k = inodeKey(it)
+		if w.inodes.Get(k) != option.None {
+			return int64(0)
+		}
+		w.inodes = w.inodes.Put(k, true)
+		return it.Size
+	}
+	let children = w.disk.List(path) catch {
+	case Unread:
+		return int64(0)
+	}
+	let mut n = int64(0)
+	for c in children {
+		n = n + walkBytes(w, filepath.Join([]string{path, c.Name}), c)
+	}
+	n
+}
+
+// entryAt is the entry at path of a kind, its bytes counted and its use
+// the later of its own modification time and used.
+func entryAt(w mut walker, path string, meta string, used int64) option.Option[Entry] {
+	let it = w.disk.Look(path) catch {
+	case Unread:
+		return option.None
+	}
+	w.listed = w.listed.Append(path)
+	let at = if used > it.MTime { used } else { it.MTime }
+	option.Some[Entry]{Value: Entry{Kind: "", Paths: []string{path}, Bytes: walkBytes(w, path, it), Used: at, Dir: it.Dir, Meta: meta, Live: false}}
+}
+
+// rest is what lies under the top-level folder path that no kind listed:
+// the names beside listed entries, at the depth of the listed ones'
+// parents.
+func rest(w mut walker, path string) []string {
+	let mut listed = Map[string, bool]{}
+	let mut parents = Map[string, bool]{}
+	for p in w.listed {
+		if p == path || strings.HasPrefix(p, path+"/") {
+			listed = listed.Put(p, true)
+			let mut dir = filepath.Dir(p)
+			for dir.Len() >= path.Len() {
+				parents = parents.Put(dir, true)
+				if dir == path {
+					break
+				}
+				dir = filepath.Dir(dir)
+			}
+		}
+	}
+	if parents.Get(path) != option.None && listed.Get(path) == option.None {
+		return restUnder(w.disk, path, listed, parents)
+	}
+	[]string{}
+}
+
+func restUnder(d Disk, dir string, listed Map[string, bool], parents Map[string, bool]) []string {
+	let names = d.List(dir) catch {
+	case Unread:
+		return []string{}
+	}
+	let mut out = []string{}
+	for n in names {
+		let p = filepath.Join([]string{dir, n.Name})
+		if listed.Get(p) != option.None {
+			continue
+		}
+		if parents.Get(p) != option.None {
+			out = out.Concat(restUnder(d, p, listed, parents))
+			continue
+		}
+		out = out.Append(p)
+	}
+	out
+}
+
+// matching is the paths of dir's children whose names start with prefix
+// and end with suffix, sorted; with dirs, only the folders.
+func matching(d Disk, dir string, prefix string, suffix string, dirs bool) []string {
+	let names = d.List(dir) catch {
+	case Unread:
+		return []string{}
+	}
+	let mut out = []string{}
+	for n in names {
+		if strings.HasPrefix(n.Name, prefix) && strings.HasSuffix(n.Name, suffix) && (!dirs || n.Dir) {
+			out = out.Append(filepath.Join([]string{dir, n.Name}))
+		}
+	}
+	out
+}
+
+// glob is filepath.Glob of dir/*/prefix*suffix: the matches under each
+// folder of dir, the folders in order.
+func glob(d Disk, dir string, prefix string, suffix string) []string {
+	let mut out = []string{}
+	for sub in matching(d, dir, "", "", true) {
+		out = out.Concat(matching(d, sub, prefix, suffix, false))
+	}
+	out
+}
+
+func listTop(w mut walker, dirs []string) []Entry {
+	let mut out = []Entry{}
+	for dir in dirs {
+		let full = filepath.Join([]string{w.root, dir})
+		let names = w.disk.List(full) catch {
+		case Unread:
+			continue
+		}
+		for n in names {
+			match entryAt(w, filepath.Join([]string{full, n.Name}), "", int64(0)) {
+			case option.Some{Value: e}:
+				out = out.Append(e)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func jsonString(v json.Value, path []string) string {
+	let mut at = v
+	for key in path {
+		match at {
+		case json.Object as o:
+			let found = slices.Filter(o.Members, func(m json.Member) bool { m.Key == key })
+			if found.Len() == 0 {
+				return ""
+			}
+			at = found[found.Len()-1].Value
+		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+			return ""
+		}
+	}
+	match at {
+	case json.Str as s:
+		s.Value
+	case json.Null, json.Boolean, json.Num, json.Object, json.Array:
+		""
+	}
+}
+
+func readJSON(d Disk, path string) json.Value {
+	let text = d.Read(path) catch {
+	case Unread:
+		return json.Null
+	}
+	json.Literal(text)
+}
+
+func listToolchainCopies(w mut walker) []Entry {
+	let mut out = []Entry{}
+	for p in glob(w.disk, filepath.Join([]string{w.root, "irc", "toolchain"}), "patched-", "") {
+		let patch = jsonString(readJSON(w.disk, filepath.Join([]string{p, "manifest.json"})), []string{"inputs", "patch"})
+		let usedAt = w.disk.Follow(filepath.Join([]string{filepath.Dir(p), "used", filepath.Base(p)})) catch {
+		case Unread:
+			Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+		}
+		match entryAt(w, p, patch, usedAt.MTime) {
+		case option.Some{Value: e}:
+			let mut x = e
+			let work = filepath.Join([]string{filepath.Dir(p), "work", filepath.Base(p)})
+			let mut there = true
+			let wi = w.disk.Look(work) catch {
+			case Unread:
+				there = false
+				Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+			}
+			if there {
+				w.listed = w.listed.Append(work)
+				x.Paths = x.Paths.Append(work)
+				x.Bytes = x.Bytes + walkBytes(w, work, wi)
+			}
+			out = out.Append(x)
+		case option.None:
+		}
+	}
+	for prefix in []string{"patched-", "baselink-"} {
+		for p in glob(w.disk, filepath.Join([]string{w.root, "toolchain"}), prefix, "") {
+			match entryAt(w, p, "", int64(0)) {
+			case option.Some{Value: e}:
+				out = out.Append(e)
+			case option.None:
+			}
+		}
+	}
+	out
+}
+
+func listReleases(w mut walker) []Entry {
+	let mut out = []Entry{}
+	for p in glob(w.disk, filepath.Join([]string{w.root, "toolchain"}), "release", "") {
+		if filepath.Base(p) != "release" {
+			continue
+		}
+		let name = filepath.Base(filepath.Dir(p))
+		let dot = strings.LastIndex(name, ".")
+		let release = if dot > 0 { name[0:dot] } else { name }
+		match entryAt(w, p, release, int64(0)) {
+		case option.Some{Value: e}:
+			out = out.Append(e)
+		case option.None:
+		}
+	}
+	out
+}
+
+func listDownloads(w mut walker) []Entry {
+	let mut out = []Entry{}
+	let mut paths = []string{}
+	for d in []string{"gomod-examples", "opentui", "toolchain/pins"} {
+		paths = paths.Append(filepath.Join([]string{w.root, d}))
+	}
+	paths = paths.Concat(matching(w.disk, filepath.Join([]string{w.root, "toolchain"}), "probe-", "", false))
+	for p in paths {
+		match entryAt(w, p, "", int64(0)) {
+		case option.Some{Value: e}:
+			out = out.Append(e)
+		case option.None:
+		}
+	}
+	out
+}
+
+func listModules(w mut walker) []Entry {
+	let mut out = []Entry{}
+	let dir = filepath.Join([]string{w.root, "modules"})
+	let names = w.disk.List(dir) catch {
+	case Unread:
+		return out
+	}
+	for n in names {
+		let p = filepath.Join([]string{dir, n.Name})
+		let compiler = jsonString(readJSON(w.disk, filepath.Join([]string{p, "ergo-manifest.json"})), []string{"input", "compiler"})
+		match entryAt(w, p, compiler, int64(0)) {
+		case option.Some{Value: e}:
+			out = out.Append(e)
+		case option.None:
+		}
+	}
+	out
+}
+
+func listStdSnapshots(w mut walker) []Entry {
+	let std = filepath.Join([]string{w.root, "std"})
+	let paths = slices.Sort(matching(w.disk, std, "", ".snap", false).Concat(glob(w.disk, std, "", ".snap")))
+	let mut groups = Map[string, int]{}
+	let mut out = []Entry{}
+	for p in paths {
+		let it = w.disk.Look(p) catch {
+		case Unread:
+			continue
+		}
+		if !it.Regular {
+			continue
+		}
+		w.listed = w.listed.Append(p)
+		let k = inodeKey(it)
+		match groups.Get(k) {
+		case option.Some{Value: i}:
+			out[i].Paths = out[i].Paths.Append(p)
+			if it.MTime > out[i].Used {
+				out[i].Used = it.MTime
+			}
+			continue
+		case option.None:
+		}
+		let counted = w.inodes.Get(k) != option.None
+		w.inodes = w.inodes.Put(k, true)
+		groups = groups.Put(k, out.Len())
+		out = out.Append(Entry{Kind: "", Paths: []string{p}, Bytes: if counted { int64(0) } else { it.Size }, Used: it.MTime, Dir: false, Meta: "", Live: false})
+	}
+	out
+}
+
+// EvictionKeepsLiveHeads: on a seeded store (entries of every kind, lane
+// heads live and removed, the running tool, folders a build holds, a
+// cap), Evict leaves every entry a live head reaches and every held
+// folder, as the model knows them from how it made the store.
+law EvictionKeepsLiveHeads(seed uint64) {
+	let m = seededStore(seed)
+	let _ = Evict(m.disk, m.root, LoadHeads(m.disk, m.root, []Head{m.self}), m.cap)
+	slices.All(m.entries, func(e modelEntry) bool { !(e.live || e.held) || present(m.disk, e.path) })
+}
+
+// StoreStaysUnderItsCap: after Evict on a seeded store, the store is under
+// its cap, or every entry left that no build holds is live.
+law StoreStaysUnderItsCap(seed uint64) {
+	let m = seededStore(seed)
+	let r = Evict(m.disk, m.root, LoadHeads(m.disk, m.root, []Head{m.self}), m.cap)
+	r.After <= m.cap || slices.All(m.entries, func(e modelEntry) bool { e.live || e.held || !present(m.disk, e.path) })
+}
+
+// EvictedReadsAsAMiss: every entry Evict removed reads as a miss, and every
+// file it kept reads its whole text as before.
+law EvictedReadsAsAMiss(seed uint64) {
+	let m = seededStore(seed)
+	let before = textsOf(m.disk)
+	let r = Evict(m.disk, m.root, LoadHeads(m.disk, m.root, []Head{m.self}), m.cap)
+	let gone = slices.All(r.Removed, func(p string) bool { !present(m.disk, p) })
+	gone && slices.All(before, func(t pathText) bool {
+		let now = m.disk.Read(t.path) catch {
+		case Unread:
+			return true
+		}
+		now == t.text
+	})
+}
+
+type modelEntry { path string, live bool, held bool }
+
+type model { disk MemoryDisk, root string, self Head, cap int64, entries []modelEntry }
+
+type pathText { path string, text string }
+
+type tool { head Head, live bool }
+
+func present(d MemoryDisk, path string) bool {
+	let _ = d.Look(path) catch {
+	case Unread:
+		return false
+	}
+	true
+}
+
+func textsOf(d MemoryDisk) []pathText {
+	let mut out = []pathText{}
+	for p in Paths(d) {
+		let t = d.Read(p) catch {
+		case Unread:
+			continue
+		}
+		out = out.Append(pathText{path: p, text: t})
+	}
+	out
+}
+
+// seededStore is the store of seed in memory: what Go's seedStore makes,
+// with each entry's liveness decided from the generator's own heads.
+func seededStore(seed uint64) model {
+	let r = rand.Seeded(seed)
+	let d = NewMemoryDisk()
+	let root = "/s"
+	PutDir(d, root, int64(1))
+	let at = func() int64 { int64(1000+r.IntN(10000)) * int64(60000000000) }
+	let size = func() int64 { int64(1 + r.IntN(4000)) }
+	let self = Head{Identity: "sha256:self", Exe: "", Patches: []string{"patch-self"}, Releases: []string{"go1.27.4"}}
+	let mut tools = []tool{tool{head: self, live: true}}
+	let mut entries = []modelEntry{}
+	for i in 0..(2 + r.IntN(4)) {
+		let exe = "/bin/ergo-\(i)"
+		PutFile(d, exe, int64(10), "xxxxxxxxxx", at(), uint64(0))
+		let h = Head{Identity: "sha256:lane\(i)", Exe: exe, Patches: []string{"patch-lane\(i)"}, Releases: []string{}}
+		let live = r.IntN(2) == 0
+		let st = d.Look(exe) catch {
+		case Unread:
+			Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+		}
+		let record = root + "/heads/" + Tag(h.Identity) + ".json"
+		let text = HeadRecordText(h, st)
+		PutFile(d, record, int64(text.Len()), text, at(), uint64(0))
+		if !live {
+			d.Remove(exe) catch {
+			case Unread:
+			}
+		}
+		tools = tools.Append(tool{head: h, live: live})
+		entries = entries.Append(modelEntry{path: record, live: live, held: false})
+	}
+	tools = tools.Append(tool{head: Head{Identity: "sha256:unrecorded", Exe: "", Patches: []string{"patch-unrecorded"}, Releases: []string{}}, live: false})
+	let pick = func() tool { tools[r.IntN(tools.Len())] }
+	for i in 0..(1 + r.IntN(4)) {
+		let t = pick()
+		let dir = root + "/irc/toolchain/go1.27.4.linux-amd64/patched-\(i)"
+		PutDir(d, dir, at())
+		let manifest = "{\"inputs\":{\"patch\":\"" + t.head.Patches[0] + "\"}}"
+		PutFile(d, dir+"/manifest.json", int64(manifest.Len()), manifest, at(), uint64(0))
+		PutFile(d, dir+"/goroot/compile", size(), "", at(), uint64(0))
+		PutFile(d, root+"/irc/toolchain/go1.27.4.linux-amd64/work/patched-\(i)/gocache/a", size(), "", at(), uint64(0))
+		entries = entries.Append(modelEntry{path: dir, live: t.live, held: false})
+	}
+	for i in 0..(1 + r.IntN(4)) {
+		let dir = root + "/toolchain/go1.27.4.linux-amd64/patched-\(i)"
+		PutFile(d, dir+"/src/f.go", size(), "", at(), uint64(0))
+		entries = entries.Append(modelEntry{path: dir, live: false, held: false})
+	}
+	for i in 0..(2 + r.IntN(8)) {
+		let t = pick()
+		let path = root + "/std/" + Tag(t.head.Identity) + "/k\(i).snap"
+		let text = "snapshot \(i)"
+		PutFile(d, path, size(), text, at(), uint64(0))
+		entries = entries.Append(modelEntry{path: path, live: t.live, held: false})
+	}
+	for i in 0..(1 + r.IntN(6)) {
+		let t = pick()
+		let dir = root + "/modules/m\(i)"
+		PutDir(d, dir, at())
+		let manifest = "{\"input\":{\"compiler\":\"" + t.head.Identity + "\"}}"
+		PutFile(d, dir+"/ergo-manifest.json", int64(manifest.Len()), manifest, at(), uint64(0))
+		PutFile(d, dir+"/main.go", size(), "", at(), uint64(0))
+		let held = !t.live && r.IntN(3) == 0
+		if held {
+			Hold(d, dir)
+		}
+		entries = entries.Append(modelEntry{path: dir, live: t.live, held: held})
+	}
+	for i in 0..(2 + r.IntN(10)) {
+		let p = root + "/go/blobs/b\(i)"
+		PutFile(d, p, size(), "blob \(i)", at(), uint64(0))
+		entries = entries.Append(modelEntry{path: p, live: false, held: false})
+	}
+	for i in 0..(1 + r.IntN(3)) {
+		let p = root + "/laws/v\(i)"
+		PutFile(d, p, size(), "proof \(i)", at(), uint64(0))
+		entries = entries.Append(modelEntry{path: p, live: true, held: false})
+	}
+	let mut total = int64(0)
+	for p in Paths(d) {
+		let it = d.Look(p) catch {
+		case Unread:
+			continue
+		}
+		if !it.Dir && strings.HasPrefix(p, root+"/") {
+			total = total + it.Size
+		}
+	}
+	model{disk: d, root: root, self: self, cap: int64(r.IntN(int(total) + 1)), entries: entries}
+}
