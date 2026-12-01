@@ -16,6 +16,11 @@ type ActorID = string
 // Cursor is a monotonic per-board event position (0 before the first event).
 type Cursor = int
 
+// Version is a workspace position: the number of events committed anywhere in
+// the workspace (0 before the first). Every decision is made on one Version
+// and commits only while the workspace is still at it.
+type Version = int
+
 // Timestamp is an instant in Unix milliseconds.
 type Timestamp = int
 
@@ -60,17 +65,52 @@ type Profile {
 	LastSeenAt  Timestamp,
 }
 
-// Caller is the authenticated actor issuing a command, with optional narrowing.
+// Caller is the authenticated actor issuing a command, with optional
+// narrowing, and Auth, the name of the identity provider that verified its
+// principal ("" for a caller built in process, never by a server).
 type Caller {
-	Principal       PrincipalID,
-	Profile         string,
-	Role            Role,
-	Kind            PrincipalKind,
-	Email           string,
-	Narrowed        bool,
-	NarrowedCan     Map[string, []Permission],
-	NarrowedProfile string,
-	NarrowedBoards  []string,
+	Principal PrincipalID,
+	Profile   string,
+	Role      Role,
+	Kind      PrincipalKind,
+	Email     string,
+	Narrowing Narrowing,
+	Auth      string,
+	Origin    Origin,
+}
+
+// Origin is the agent session that wrote a message (the host it ran on, its
+// harness, and the harness's session id), or none. The server sets a caller's
+// origin from its verified identity; no request input reaches it.
+type Origin = NoOrigin{} | SessionOrigin{Host string, Harness string, Session string}
+
+// IsAgent reports whether c writes as an agent: through a profile, or as a
+// service principal.
+func IsAgent(c Caller) bool { c.Profile != "" || c.Kind == Service }
+
+// OriginOf is the origin a message written by c records: c's origin when c is
+// an agent, and none for a person.
+func OriginOf(c Caller) Origin {
+	if IsAgent(c) {
+		return c.Origin
+	}
+	NoOrigin
+}
+
+// Narrowing is how a session token narrows its caller: not at all, or to
+// the permissions Can (by channel pattern), the one Profile ("": any) and
+// the Boards (none: every board) it names. A caller that is not narrowed
+// carries no narrowing facts.
+type Narrowing = NotNarrowed{} | NarrowedTo{Can Map[string, []Permission], Profile string, Boards []string}
+
+// IsNarrowed reports whether a session token narrows caller c.
+func IsNarrowed(c Caller) bool {
+	match c.Narrowing {
+	case NarrowedTo:
+		true
+	case NotNarrowed:
+		false
+	}
 }
 
 // ActorOf returns the canonical actor identifier for caller c.
@@ -97,11 +137,34 @@ func DefaultPeoplePermissions() []Permission {
 // PrincipalMatch selects the callers a grant applies to.
 type PrincipalMatch = MatchEmail{Email string} | MatchService{ID PrincipalID} | MatchAllPeople{} | MatchAllServices{} | MatchEveryone{}
 
-// GrantRule pairs a channel pattern with either allowed permissions or an explicit deny.
+// RuleEffect is what a grant rule does on the channels its pattern
+// matches: allow Perms, or deny every permission. A deny rule carries no
+// permissions to allow.
+type RuleEffect = Allows{Perms []Permission} | Denies{}
+
+// GrantRule pairs a channel pattern with its effect.
 type GrantRule {
 	Pattern string,
-	Allow   []Permission,
-	Deny    bool,
+	Effect  RuleEffect,
+}
+
+// RuleAllows is the permissions rule r allows: none for a deny rule.
+func RuleAllows(r GrantRule) []Permission {
+	match r.Effect {
+	case Allows as a:
+		a.Perms
+	case Denies:
+		[]Permission{}
+	}
+}
+
+func isDenyRule(r GrantRule) bool {
+	match r.Effect {
+	case Denies:
+		true
+	case Allows:
+		false
+	}
 }
 
 // Grant records who holds which permissions on which channel patterns.
@@ -154,10 +217,42 @@ type Message {
 	CreatedAt  Timestamp,
 	EditedAt   Timestamp,
 	Deleted    bool,
+	Origin     Origin,
 }
 
-// AskState is the lifecycle state of a question.
-type AskState = AskOpen{} | AskAnswered{} | AskWithdrawn{} | AskExpired{}
+// AskState is the lifecycle state of a question; an answered question
+// carries its one answer, so an open question with an answer or an
+// answered one without cannot be written down (M5 OneAnswer).
+type AskState = AskOpen{} | AskAnswered{Answer MessageID} | AskWithdrawn{} | AskExpired{}
+
+// AskAnswerOf is an answered question's answer, else "".
+func AskAnswerOf(st AskState) MessageID {
+	match st {
+	case AskAnswered as a:
+		a.Answer
+	case _:
+		""
+	}
+}
+
+// LegalAsk: an answered question names its answer.
+func LegalAsk(a AskRecord) bool {
+	match a.State {
+	case AskAnswered as x:
+		x.Answer != ""
+	case _:
+		true
+	}
+}
+
+func isAskAnswered(st AskState) bool {
+	match st {
+	case AskAnswered:
+		true
+	case _:
+		false
+	}
+}
 
 // AskRecord tracks a question message and its single answer.
 type AskRecord {
@@ -170,7 +265,6 @@ type AskRecord {
 	To             []ActorID,
 	OnlyFromAsked  bool,
 	State          AskState,
-	Answer         MessageID,
 	ExpiresAt      Timestamp,
 	CreatedAt      Timestamp,
 }
@@ -269,9 +363,11 @@ type EventPayload =
 	| TaskNeedsChanged{Board string, ID MessageID, Needs []MessageID, Ready bool, ReadyAt Timestamp}
 	| TaskCanceledEvent{Board string, ID MessageID, Reason string}
 
-// Event is one ordered entry in a board's event log.
+// Event is one ordered entry in a board's event log. Seq is its position in
+// its board's log; Pos is its position in the workspace's one total order.
 type Event {
 	Seq     Cursor,
+	Pos     Version,
 	Board   string,
 	At      Timestamp,
 	Actor   ActorID,
@@ -331,6 +427,7 @@ type State {
 	NextMessageNum int,
 	NextGrantNum   int,
 	Head           Map[string, Cursor],
+	Version        Version,
 }
 
 // InitialState constructs a fresh workspace with the default general board and
@@ -347,7 +444,7 @@ func InitialState(admins []Principal, now Timestamp) State {
 	let g1 = Grant{
 		ID:         "g1",
 		Principals: []PrincipalMatch{MatchAllPeople},
-		Rules:      []GrantRule{GrantRule{Pattern: "*", Allow: DefaultPeoplePermissions(), Deny: false}},
+		Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: DefaultPeoplePermissions()}}},
 		CreatedBy:  "system",
 		CreatedAt:  now,
 		Revision:   1,
@@ -358,7 +455,7 @@ func InitialState(admins []Principal, now Timestamp) State {
 		let g2 = Grant{
 			ID:         "g2",
 			Principals: adminMatches,
-			Rules:      []GrantRule{GrantRule{Pattern: "*", Allow: AllPermissions(), Deny: false}},
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: AllPermissions()}}},
 			CreatedBy:  "system",
 			CreatedAt:  now,
 			Revision:   1,
@@ -390,5 +487,6 @@ func InitialState(admins []Principal, now Timestamp) State {
 		NextMessageNum: 1,
 		NextGrantNum:   nextGrant,
 		Head:           Map[string, Cursor]{}.Put(DefaultBoard, 0),
+		Version:        0,
 	}
 }

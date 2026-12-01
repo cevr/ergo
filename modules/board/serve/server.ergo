@@ -1,6 +1,7 @@
 import github.com/cevr/ergo/modules/board/board
 import github.com/cevr/ergo/modules/board/board/boardmcp
 import github.com/cevr/ergo/modules/board/board/boardrpc
+import github.com/cevr/ergo/modules/board/identity
 import http
 import mcp
 import mcp/httpmcp
@@ -23,7 +24,6 @@ type Config {
 	RequestTimeout   duration,
 	MaxRestarts      int,
 	RestartPeriod    duration,
-	DefaultUser      string,
 	HttpLimits       http.Limits,
 }
 
@@ -36,7 +36,6 @@ func DefaultConfig(addr string) Config {
 		RequestTimeout:   30s,
 		MaxRestarts:      5,
 		RestartPeriod:    60s,
-		DefaultUser:      "alice",
 		HttpLimits:       http.Limits{
 			MaxBodyBytes:      1048576,
 			MaxHeaderBytes:    65536,
@@ -75,6 +74,7 @@ type Server {
 	writer    Writer,
 	hub       WaitHub,
 	store     WriterStore,
+	identity  identity.Identity,
 	clock     time.Clock,
 	trace     option.Option[TraceRecorder],
 	boundAddr sync.Ref[string],
@@ -82,8 +82,9 @@ type Server {
 	httpReady queue.Queue[int],
 }
 
-// NewServer constructs a Server over any provider-neutral board.Store.
-func NewServer(cfg Config, store board.Store, clock time.Clock, trace option.Option[TraceRecorder]) Server {
+// NewServer constructs a Server over any provider-neutral board.Store, whose
+// every /mcp and /rpc request is identified by ident before it runs.
+func NewServer(cfg Config, store board.Store, ident identity.Identity, clock time.Clock, trace option.Option[TraceRecorder]) Server {
 	let hub = NewWaitHub()
 	let writer = NewWriter(store, hub, trace)
 	Server{
@@ -91,6 +92,7 @@ func NewServer(cfg Config, store board.Store, clock time.Clock, trace option.Opt
 		writer:    writer,
 		hub:       hub,
 		store:     NewWriterStore(writer),
+		identity:  ident,
 		clock:     clock,
 		trace:     trace,
 		boundAddr: sync.NewRef(""),
@@ -123,46 +125,37 @@ func WaitServerGeneration(s Server, minGen int) bool {
 	true
 }
 
-func callerForHeader(defaultUser string, hdr []http.Field) board.Caller {
-	let auth = match http.Header(hdr, "Board-Auth") {
+// CallerOf is the board.Caller of a request whose principal an identity
+// provider (named auth) verified: the principal's own facts and the profile
+// the request's Board-Profile header names. The header only narrows: a
+// profile writes as its person's agent and changes no grant or trust set.
+func CallerOf(p board.Principal, req http.Request, auth string) board.Caller {
+	let profile = match http.Header(req.Header, "Board-Profile") {
 	case option.Some[string] as v:
 		strings.TrimSpace(v.Value)
 	case option.None:
 		""
 	}
-	if auth == "none" {
-		return board.Caller{
-			Principal:       "",
-			Profile:         "",
-			Role:            board.Member,
-			Kind:            board.Person,
-			Email:           "",
-			Narrowed:        false,
-			NarrowedCan:     Map[string, []board.Permission]{},
-			NarrowedProfile: "",
-			NarrowedBoards:  []string{},
-		}
+	board.Caller{
+		Principal: p.ID,
+		Profile:   profile,
+		Role:      p.Role,
+		Kind:      p.Kind,
+		Email:     p.Email,
+		Narrowing: board.NotNarrowed,
+		Origin:    board.NoOrigin,
+		Auth:      auth,
 	}
-	let user = match http.Header(hdr, "Board-User") {
-	case option.Some[string] as v:
-		let u = strings.TrimSpace(v.Value)
-		if u != "" { u } else { defaultUser }
-	case option.None:
-		defaultUser
-	}
-	let profile = match http.Header(hdr, "Board-Profile") {
-	case option.Some[string] as v:
-		strings.TrimSpace(v.Value)
-	case option.None:
-		""
-	}
-	match user {
-	case "admin":
-		board.Caller{Principal: "google:admin", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	case "bob":
-		board.Caller{Principal: "google:bob", Profile: profile, Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	case _:
-		board.Caller{Principal: "google:alice", Profile: profile, Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+}
+
+func unauthenticated(s Server) http.Response {
+	http.Response{
+		Status: 401,
+		Header: []http.Field{
+			http.Field{Name: "Content-Type", Value: "application/json"},
+			http.Field{Name: "WWW-Authenticate", Value: "\(s.identity.Name()) realm=\"board\""},
+		},
+		Body: "{\"_tag\":\"Unauthenticated\"}",
 	}
 }
 
@@ -173,29 +166,30 @@ func dispatchRequest(s Server, req http.Request) http.Response needs http.Stream
 		}
 		return http.JSON(503, "{\"ok\":false}")
 	}
+	if req.Path != "/mcp" && req.Path != "/rpc" && req.Path != "/rpc/" {
+		return http.JSON(404, "{\"error\":\"not_found\"}")
+	}
+	let principal = s.identity.Identify(req) catch {
+	case board.Unauthenticated:
+		return unauthenticated(s)
+	}
+	let handler = board.NewHandler(s.store, CallerOf(principal, req, s.identity.Name()), s.clock)
 	if req.Path == "/mcp" {
 		let opts = httpmcp.Options{
 			AllowedOrigins: []string{},
 			MaxBodyBytes:   s.cfg.HttpLimits.MaxBodyBytes,
 			Sessions:       httpmcp.Stateless,
 		}
-		return httpmcp.Dispatch(opts, req, func(r http.Request) httpmcp.Resolved {
-			let caller = callerForHeader(s.cfg.DefaultUser, r.Header)
-			let handler = board.NewHandler(s.store, caller, s.clock)
+		return httpmcp.Dispatch(opts, req, func(_ http.Request) httpmcp.Resolved {
 			let tools = with context { board.Api: handler } { boardmcp.Tools() }
 			httpmcp.Use{Server: mcp.Server{Name: "board", Version: "0.1.0", Tools: tools}}
 		})
 	}
-	if req.Path == "/rpc" || req.Path == "/rpc/" {
-		let caller = callerForHeader(s.cfg.DefaultUser, req.Header)
-		let handler = board.NewHandler(s.store, caller, s.clock)
-		return rpc.Answer(req, "/rpc", func(tag string, payload string) string fails rpc.Failed {
-			with context { board.Api: handler } {
-				try boardrpc.Handle(tag, payload)
-			}
-		})
-	}
-	http.JSON(404, "{\"error\":\"not_found\"}")
+	rpc.Answer(req, "/rpc", func(tag string, payload string) string fails rpc.Failed {
+		with context { board.Api: handler } {
+			try boardrpc.Handle(tag, payload)
+		}
+	})
 }
 
 // HandleHTTP serves one HTTP request (/healthz, /mcp, /rpc) inside a
@@ -228,18 +222,24 @@ type ServeError =
 	| ServeInvalidLimits{Reason string}
 	| ServeGaveUp{Err tasks.GaveUp}
 
-// Serve validates s.cfg.Addr against loopback/tailnet rules and runs the M10
-// supervision tree (RestForOne from writer -> wait hub -> OneForOne workers
-// including the HTTP listener) on netw until stopped or supervision gives up.
+// Serve validates s.cfg.Addr against the loopback-or-tailnet bind rules and
+// then against its identity provider (the tailnet provider admits only a
+// loopback listener), and runs the M10 supervision tree (RestForOne from
+// writer -> wait hub -> OneForOne workers including the HTTP listener) on
+// netw until stopped or supervision gives up.
 func Serve(
 	s Server,
 	netw net.Network,
 	ready sync.Latch,
 	extraWorkers []func() needs time.Scheduler,
 ) fails ServeError needs time.Scheduler | time.Clock {
-	let addr = ValidateBindAddr(s.cfg.Addr) catch {
+	let checked = ValidateBindAddr(s.cfg.Addr) catch {
 	case BindRefused as e:
 		return ServeBindRefused{Err: e}
+	}
+	let addr = s.identity.Admit(checked) catch {
+	case identity.ListenerRefused as e:
+		return ServeBindRefused{Err: BindRefused{Addr: e.Addr, Reason: e.Reason}}
 	}
 	let writerReady = sync.NewLatch()
 	let hubReady = sync.NewLatch()
