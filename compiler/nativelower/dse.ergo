@@ -1,0 +1,123 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import option
+import slices
+
+// Dead stores: a Zero or a Const whose slot no op reads before the next
+// write on any path (nativeobj.LiveAfter) writes nothing anyone sees, and
+// is dropped. The zeroing an Option's None and the IR's default values
+// leave are the common ones (genb's pick zeroes its result on both paths
+// before it builds it). A slot whose address is taken, one compiler/perceus
+// does not follow (pinned: the function drops it when it returns) and one
+// that holds a counted value are kept: their writes are read through
+// memory or by the reference-count plan.
+
+// deadStores is f without its dead Zero and Const ops, until none is
+// left (dropping one can leave the one before it dead).
+func deadStores(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
+	let mut g = f
+	for {
+		let h = deadStoresOnce(p, g)
+		if h.Ops.Len() == g.Ops.Len() {
+			return g
+		}
+		g = h
+	}
+	g
+}
+
+func deadStoresOnce(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
+	let after = nativeobj.LiveAfter(f)
+	let taken = nativeobj.AddressTaken(f)
+	let pinned = nativeplan.PinnedSlots(p, f)
+	let mut ops = []nativeobj.Op{}
+	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
+	for i, op in f.Ops {
+		let dst = match op {
+		case nativeobj.Zero as x:
+			x.Dst
+		case nativeobj.Const as x:
+			x.Dst
+		case _:
+			-1
+		}
+		let dead = dst >= 0 && !after[i][dst] && !slices.Contains(taken, dst) && pinned.Get(dst) == option.None && !nativeplan.HoldsRC(p, f.Slots[dst])
+		if dead {
+			continue
+		}
+		ops = ops.Append(op)
+		lines = lines.Append(if i < f.Lines.Len() { f.Lines[i] } else { f.Line })
+		places = places.Append(placeAt(f, i))
+	}
+	nativeobj.Func{..f, Ops: ops, Lines: lines, Places: places}
+}
+
+// storeOp is drawn op c over four int slots (0 to 3) and two pointer
+// slots (4, 5): a constant, a zero, a sum, an address, a load or a store
+// through a pointer.
+func storeOp(c int) nativeobj.Op {
+	let d = (c / 7) % 4
+	match c % 7 {
+	case 1:
+		nativeobj.Zero{d}
+	case 2:
+		nativeobj.Arith{Dst: d, Kind: nativeobj.AAdd, A: (c / 28) % 4, B: (c / 112) % 4}
+	case 3:
+		nativeobj.AddrOf{Dst: 4 + (c/7)%2, Of: (c / 14) % 4}
+	case 4:
+		nativeobj.Load{Dst: d, Ptr: 4 + (c/28)%2}
+	case 5:
+		nativeobj.Store{Ptr: 4 + (c/7)%2, Val: (c / 14) % 4}
+	case _:
+		nativeobj.Const{Dst: d, V: (c / 28) % 100}
+	}
+}
+
+// evalStores runs f's straight-line ops over the slots: a pointer slot
+// holds the index of the slot it points at. An int slot starts at a value
+// no op writes (1000 + its index), so a store dropped though read shows.
+// A pointer no AddrOf set points at a seventh cell no slot names.
+func evalStores(f nativeobj.Func) []int {
+	let mut v = []int{1000, 1001, 1002, 1003, 6, 6, 1006}
+	for op in f.Ops {
+		match op {
+		case nativeobj.Const as x:
+			v[x.Dst] = x.V
+		case nativeobj.Zero as x:
+			v[x.Dst] = 0
+		case nativeobj.Arith as x:
+			v[x.Dst] = v[x.A] + v[x.B]
+		case nativeobj.AddrOf as x:
+			v[x.Dst] = x.Of
+		case nativeobj.Load as x:
+			v[x.Dst] = v[v[x.Ptr]]
+		case nativeobj.Store as x:
+			v[v[x.Ptr]] = v[x.Val]
+		case nativeobj.Return as x:
+			let mut out = []int{}
+			for s in x.Vals {
+				out = out.Append(v[s])
+			}
+			return out
+		case _:
+		}
+	}
+	[]int{}
+}
+
+// StoresDroppedAreUnread: for drawn straight-line functions of constants,
+// zeros, sums, addresses, loads and stores through pointers, returning
+// slots 2 and 3, the function without its dead stores returns what the
+// function does. A store read only through a pointer (an address taken
+// after it, ergo_scope_end's failure word) is not dead.
+law StoresDroppedAreUnread(codes []int) {
+	let mut ops = []nativeobj.Op{}
+	for c0 in codes {
+		ops = ops.Append(storeOp(if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }))
+	}
+	ops = ops.Append(nativeobj.Return{[]int{2, 3}})
+	let p = nativeobj.Package{..nativeobj.Tiny(1, 2, nativeobj.SampleDep()), Types: []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.PtrType(0)}}
+	let f = nativeobj.Func{Name: "f", Params: []int{}, Results: []int{0, 0}, Slots: []int{0, 0, 0, 0, 1, 1}, Ops: ops, Lines: []int{}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	evalStores(deadStores(p, f)) == evalStores(f)
+}

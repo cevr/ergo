@@ -255,6 +255,15 @@ type Pair[A, B] { First A, Second B }
 
 type Stop { Code int }
 
+type Missing { Key int }
+
+func lookup(xs []int, k int) int fails Missing {
+	if k >= xs.Len() {
+		return Missing{Key: k}
+	}
+	xs[k]
+}
+
 func pick(xs []int, k int) option.Option[Pair[int, bool]] {
 	for i, x in xs {
 		if x == k {
@@ -268,6 +277,11 @@ func main() fails Stop {
 	let xs = []int{%s}
 	let mut v = 0
 	for r in 0..%d {
+		let got = lookup(xs, r %% 11) catch {
+		case Missing as m:
+			m.Key
+		}
+		v = v + got
 		match pick(xs, r %% %d) {
 		case option.Some[Pair[int, bool]] as s:
 			v = v + s.Value.First
@@ -291,11 +305,13 @@ func main() fails Stop {
 // return), and the caller moves at most one word of what arrives (the
 // tag, which the match copies while the Option is still live). Without
 // the result registers both returns moved every register word. It counts
-// moves; it never times.
+// moves; it never times. Dead-store elimination leaves pick one Zero
+// (the None's payload, which its Option carries); the zeroing of its
+// result on both paths is gone (nativeagree ops).
 //
 // Mutants: ssaopt-copy-partners-not-joined, nativelower-result-hints-dropped
 // (no Return or Call hint), nativelower-result-pool-dropped (the second
-// allocation never kept).
+// allocation never kept), nativelower-dead-store-kept.
 func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	for seed := 1; seed <= 4; seed++ {
 		dir := filepath.Join(tmp, "ir", "result-registers-"+strconv.Itoa(seed))
@@ -325,6 +341,18 @@ func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, r
 		}
 		if !seen["main_1"] || !seen["pick"] {
 			t.Fatalf("seed %d: nativeagree moves printed no main_1 or pick:\n%s", seed, moves)
+		}
+		ops, err := runCompiler(t, ctx, tool, "ops", ir)
+		if err != nil {
+			t.Fatalf("nativeagree ops: %v\n%s", err, ops)
+		}
+		for _, line := range strings.Split(ops, "\n") {
+			f := strings.Fields(line)
+			if len(f) > 0 && f[0] == "pick" {
+				if zeros := slices.Index(f, "Zero"); zeros >= 0 && slices.Contains(f[zeros+1:], "Zero") {
+					t.Fatalf("seed %d: pick keeps more than one Zero (only the None's payload is read):\n%s", seed, line)
+				}
+			}
 		}
 		if why := nativeIRProgram(t, ctx, tool, dir, "results", ir, rt); why != "" {
 			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)

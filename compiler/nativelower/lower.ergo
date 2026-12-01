@@ -1840,7 +1840,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends
 // (an empty pool keeps every slot in its frame words: the allocator off,
 // for the tests only).
 func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
-	let f = promoteFunc(p, f0)
+	let f = deadStores(p, promoteFunc(p, f0))
 	let plan = try nativeplan.PlanRCLending(p, f, lends)
 	let mut paramTypes = []int{}
 	for k in 0..f.Params.Len() {

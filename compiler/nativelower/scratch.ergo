@@ -29,7 +29,7 @@ func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let lends = nativeplan.LendsOfWith(p, nativeplan.Owning())
 	let mut out = []string{}
 	for f0 in p.Funcs {
-		let f = promoteFunc(p, f0)
+		let f = deadStores(p, promoteFunc(p, f0))
 		let plan = try nativeplan.PlanRCLending(p, f, lends)
 		let mut paramTypes = []int{}
 		for k in 0..f.Params.Len() {
