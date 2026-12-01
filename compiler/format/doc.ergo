@@ -52,6 +52,7 @@ let fString = uint64(0x800)
 let indentShift = uint64(12)
 let indentBits = uint64(0xf000)
 let widthShift = uint64(16)
+let widthBits = uint64(0xffff0000)
 let maxWidth = uint32(0xffff)
 let argShift = uint64(32)
 
@@ -66,8 +67,8 @@ let gUnknown = uint8(4)
 // Doc is the element stream of one print.
 type Doc {
 	Src string,
-	// Ascii reports a source of single-byte characters: a text's width is
-	// its length.
+	// Ascii reports a source of single-byte characters: no text of it
+	// needs a look for a wider one.
 	Ascii bool,
 	E     []uint64,
 	Texts []string,
@@ -200,16 +201,43 @@ func textWidth(text string) uint32 {
 	uint32(n)
 }
 
-// addSrc appends the text the source spells at [at, at+n).
+// addSrc appends the text the source spells at [at, at+n). Only a
+// one-line text of single-byte characters is kept as its offset, its
+// width its length; any other is a string.
 func addSrc(d mut Doc, k uint8, at int, n int, blank bool) {
-	let c = d.Src[at]
-	if !d.Ascii || n > int(maxWidth) || c == '`' {
-		d.addText(k, strings.Slice(d.Src, at, at+n), blank)
+	let src = d.Src
+	let mut plain = n <= int(maxWidth) && src[at] != '`'
+	if plain && !d.Ascii {
+		for i in at..at+n {
+			if src[i] >= 0x80 {
+				plain = false
+				break
+			}
+		}
+	}
+	if !plain {
+		d.addText(k, strings.Slice(src, at, at+n), blank)
 		return
+	}
+	d.Pos += uint32(n)
+	// A text the source spells right after the last element, with what
+	// the source has between them (nothing, or the blank asked for), joins
+	// it: one element, one write.
+	let last = d.E.Len() - 1
+	if last >= 0 && last == d.Out && d.Shift == 0 && !blank {
+		let e = d.E[last]
+		if (e & (uint64(0xff) | fString)) == uint64(eText) {
+			let end = int(argOf(e)) + int(widthOf(e))
+			let sp = (e & fSpace) != uint64(0)
+			let w = int(widthOf(e)) + n + (if sp { 1 } else { 0 })
+			if w <= int(maxWidth) && (!sp && end == at || sp && end+1 == at && d.Src[end] == ' ') {
+				d.E[last] = (e &^ (fSpace | widthBits)) | (uint64(w) << widthShift)
+				return
+			}
+		}
 	}
 	let s = d.takeShift()
 	d.E = d.E.Append(pack(k, if blank { fBlank } else { 0 }, uint32(n), uint32(at)) | s)
-	d.Pos += uint32(n)
 	d.Out = d.E.Len() - 1
 }
 

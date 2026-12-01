@@ -1578,7 +1578,6 @@ func rsFuncType(p mut Printer, t dense.ID[syntax.Node]) {
 	p.rsSignature(t)
 }
 
-
 func rsSelector(p mut Printer, x dense.ID[syntax.Node]) {
 	let s = syntax.SelectorExprOf(p.P.Tree, x)
 	p.rsExpr(s.X)
