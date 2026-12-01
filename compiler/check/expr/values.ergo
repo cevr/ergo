@@ -108,13 +108,41 @@ func packageContexts(s mut store.Store, k Pkg, t mut Typer) {
 			walk(s, k, t, syntax.ContextDeclOf(p.Tree, d).Body)
 			let cd = syntax.ContextDeclOf(p.Tree, d)
 			match dense.Unpack(cd.Fails) {
-			case option.Some{Value: r}:
+			case option.Some{r}:
 				if syntax.KindOf(p.Tree, r) == syntax.KErrorRow {
 					let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
 					let xs = rowItems(p, r)
 					t.Headers = t.Headers.Append(DecodeRow{Call: pnode(k, f, cd.Name), Errs: types.RowElems(s, env, xs)})
 				}
 			case option.None:
+			}
+			let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+			match dense.Unpack(cd.Needs) {
+			case option.Some{n}:
+				if syntax.KindOf(p.Tree, n) == syntax.KNeedsClause {
+					let names = syntax.NeedsClauseOf(p.Tree, n).Names
+					let mut caps = []dense.ID[store.TKey]{}
+					for j in 0..syntax.Len(names) {
+						caps = caps.Append(types.Resolve(s, env, syntax.Item(p.Tree, names, j)))
+					}
+					t.Provides = t.Provides.Append(DecodeRow{Call: pnode(k, f, n), Errs: caps})
+				}
+			case option.None:
+			}
+			match syntax.ViewOf(p.Tree, cd.Body) {
+			case syntax.ContextBody as cb:
+				for j in 0..syntax.Len(cb.Entries) {
+					let e = syntax.ContextEntryOf(p.Tree, syntax.Item(p.Tree, cb.Entries, j))
+					if !option.IsSome(dense.Unpack(e.Value)) {
+						continue
+					}
+					let mut caps = []dense.ID[store.TKey]{types.Resolve(s, env, e.Key)}
+					for x in 0..syntax.Len(e.Keys) {
+						caps = caps.Append(types.Resolve(s, env, syntax.Item(p.Tree, e.Keys, x)))
+					}
+					t.Provides = t.Provides.Append(DecodeRow{Call: pnode(k, f, e.Key), Errs: caps})
+				}
+			case _:
 			}
 		}
 	}

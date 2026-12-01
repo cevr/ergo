@@ -49,7 +49,7 @@ func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag
 func headerNames(p syntax.Parsed, clause dense.Opt[syntax.Node]) []string {
 	let mut out = []string{}
 	match dense.Unpack(clause) {
-	case option.Some{Value: r}:
+	case option.Some{r}:
 		if syntax.KindOf(p.Tree, r) != syntax.KErrorRow {
 			return out
 		}
@@ -60,6 +60,54 @@ func headerNames(p syntax.Parsed, clause dense.Opt[syntax.Node]) []string {
 	case option.None:
 	}
 	slices.Sort(out)
+}
+
+// provided is what a named context's build may use without its header
+// listing it as missing: the capabilities the header's needs row lists and
+// those its own entries provide (each is built from the others: Context
+// 5), as the typer resolved them; and whether it embeds another context,
+// whose entries are its own to know.
+func provided(env rowEnv, k expr.Pkg, f int, cd syntax.ContextDecl) ([]dense.ID[store.TKey], bool) {
+	let p = k.Parsed[f]
+	let tr = p.Tree
+	let mut at = []dense.ID[store.PNode]{}
+	match dense.Unpack(cd.Needs) {
+	case option.Some{n}:
+		at = at.Append(bind.PNodeOf(k.Ps, f, n))
+	case option.None:
+	}
+	let mut embeds = false
+	match syntax.ViewOf(tr, cd.Body) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			let e = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, i))
+			if option.IsSome(dense.Unpack(e.Value)) {
+				at = at.Append(bind.PNodeOf(k.Ps, f, e.Key))
+			} else {
+				embeds = true
+			}
+		}
+	case _:
+	}
+	let mut caps = []dense.ID[store.TKey]{}
+	for r in env.provides {
+		if slices.Contains(at, r.Call) {
+			caps = caps.Concat(r.Errs)
+		}
+	}
+	(caps, embeds)
+}
+
+// entryKeys is the capabilities the entry whose first key is key
+// provides, as the typer resolved them.
+func entryKeys(env rowEnv, k expr.Pkg, f int, key dense.ID[syntax.Node]) []dense.ID[store.TKey] {
+	let at = bind.PNodeOf(k.Ps, f, key)
+	for r in env.provides {
+		if r.Call == at {
+			return r.Errs
+		}
+	}
+	[]dense.ID[store.TKey]{}
 }
 
 // entryFails walks the entries of the named context cd as its build: a
@@ -82,7 +130,7 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		uses:       []dense.ID[store.TKey]{},
 		errIDs:     []uint32{},
 		useIDs:     []uint32{},
-		known:      []bool{true, false},
+		known:      []bool{true, true},
 		tries:      0,
 		quiet:      0,
 		sites:      []site{},
@@ -104,7 +152,21 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 	if w.meter.Out {
 		return out
 	}
+	// What the header's needs row lists, and what the context's own
+	// entries provide (each is built from the others: Context 5).
+	let (listed, embeds) = provided(env, k, f, cd)
 	for st in w.sites {
+		if st.kind == kUses && !st.lit && !embeds {
+			// A capability the build charges that the header's needs row
+			// does not list (rows.go charge, a context target).
+			for e in st.extra {
+				if !slices.Contains(listed, e) {
+					let cap = types.Text(s, names, e)
+					let at = syntax.NodePos(p, st.at)
+					out = out.Append(diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S102", Message: "context \(cname) requires \(cap) while it is built, which its header's needs row does not list: write needs \(cap) in its header (rows.md, Context 4)"})
+				}
+			}
+		}
 		if st.kind != kErrors || st.lit {
 			continue
 		}
@@ -122,7 +184,117 @@ func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int,
 		let at = syntax.NodePos(p, st.at)
 		out = out.Append(diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: "context \(cname) can fail with {\(row)} while it is built, which its header's fails row does not list: write fails \(row) in its header, or catch it in the entry (rows.md, Context 4)"})
 	}
+	out.Concat(entryCycle(env, k, f, cname, cd.Body, w.sites, s, names))
+}
+
+// built is one entry of a named context: the capabilities it provides,
+// where its first key stands, and the capabilities its provider charges
+// while it is built, in order. A replace entry's use of a capability it
+// provides itself is built over the embedded context's entry (context.go
+// wrapped), so it is no use here.
+type built { keys []dense.ID[store.TKey], at dense.ID[syntax.Node], uses []dense.ID[store.TKey] }
+
+// entryCycle is the S108 of a named context whose entries need each other
+// (context.go checkContextCycles): from each entry in order not yet seen,
+// a walk along the entries providing what it uses; the first cycle met
+// names the capabilities around it, at the key of its first entry.
+// Embedded contexts are left out: their entries are built in their own.
+func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[syntax.Node], sites []site, s store.Store, names types.Names) []diag.Diag {
+	let p = k.Parsed[f]
+	let tr = p.Tree
+	let mut es = []built{}
+	match syntax.ViewOf(tr, body) {
+	case syntax.ContextBody as cb:
+		for i in 0..syntax.Len(cb.Entries) {
+			let e = syntax.ContextEntryOf(tr, syntax.Item(tr, cb.Entries, i))
+			let v = match dense.Unpack(e.Value) {
+			case option.Some{x}:
+				x
+			case option.None:
+				continue
+			}
+			let keys = entryKeys(env, k, f, e.Key)
+			if keys.Len() == 0 {
+				continue
+			}
+			let (from, to) = (syntax.NodePos(p, v), syntax.NodeEnd(p, v))
+			let mut uses = []dense.ID[store.TKey]{}
+			for st in sites {
+				let at = syntax.NodePos(p, st.at)
+				if st.kind != kUses || at < from || at >= to {
+					continue
+				}
+				for c in st.extra {
+					if !slices.Contains(uses, c) && !(e.Replace >= 0 && slices.Contains(keys, c)) {
+						uses = uses.Append(c)
+					}
+				}
+			}
+			es = es.Append(built{keys: keys, at: e.Key, uses: uses})
+		}
+	case _:
+	}
+	// colour: 0 white, 1 grey, 2 black.
+	let mut colour = slices.Repeat([]int{0}, es.Len())
+	let mut out = []diag.Diag{}
+	for i in 0..es.Len() {
+		if colour[i] != 0 {
+			continue
+		}
+		let cycle = visitBuilt(es, &colour, []int{}, []dense.ID[store.TKey]{}, i, es[i].keys[0])
+		if cycle.Len() == 0 {
+			continue
+		}
+		let first = es[providerOf(es, cycle[0])]
+		let at = syntax.NodePos(p, first.at)
+		let parts = strings.Join(slices.Transform(cycle.Append(cycle[0]), func(c dense.ID[store.TKey]) string { types.Text(s, names, c) }), " -> ")
+		out = out.Append(diag.Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, first.at) - at, Code: "S108", Message: "the entries of context \(cname) need each other (\(parts)), so none can be built first (rows.md, Context 4 and 5)"})
+	}
 	out
+}
+
+// providerOf is the entry of es that provides cap, or -1.
+func providerOf(es []built, cap dense.ID[store.TKey]) int {
+	for i, e in es {
+		if slices.Contains(e.keys, cap) {
+			return i
+		}
+	}
+	-1
+}
+
+// visitBuilt walks from entry i, reached by its capability via, along the
+// entries providing what it uses; stack and vias are the walk so far. It
+// is the capabilities around the first cycle met, from the entry it
+// closes on, or none.
+func visitBuilt(es []built, colour mut []int, stack []int, vias []dense.ID[store.TKey], i int, via dense.ID[store.TKey]) []dense.ID[store.TKey] {
+	(*colour)[i] = 1
+	let st = stack.Append(i)
+	let vs = vias.Append(via)
+	for cap in es[i].uses {
+		let next = providerOf(es, cap)
+		if next < 0 {
+			continue
+		}
+		if (*colour)[next] == 1 {
+			for j, e in st {
+				if e == next {
+					let mut cycle = vs[j:vs.Len()]
+					cycle[0] = cap
+					(*colour)[i] = 2
+					return cycle
+				}
+			}
+		} else if (*colour)[next] == 0 {
+			let cycle = visitBuilt(es, colour, st, vs, next, cap)
+			if cycle.Len() > 0 {
+				(*colour)[i] = 2
+				return cycle
+			}
+		}
+	}
+	(*colour)[i] = 2
+	[]dense.ID[store.TKey]{}
 }
 
 // withBuild is the with operand a's rule on the build of the named
@@ -137,7 +309,7 @@ func withBuild(k expr.Pkg, ctxs Map[string, (int, syntax.ContextDecl)], f int, a
 		return []diag.Diag{}
 	}
 	let cd = match ctxs.Get(srcOf(p, op)) {
-	case option.Some{Value: d}:
+	case option.Some{d}:
 		d
 	case option.None:
 		return []diag.Diag{}

@@ -43,7 +43,7 @@ func Contexts(k []syntax.Parsed) []Diag {
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.ContextLit as cl:
 				match dense.Unpack(cl.Fails) {
-				case option.Some{Value: c}:
+				case option.Some{c}:
 					let at = syntax.NodePos(p, c)
 					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, c) - at, Code: "S109", Message: "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)"})
 				case option.None:
