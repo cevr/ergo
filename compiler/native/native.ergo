@@ -73,9 +73,12 @@ type Form { Key string, Kind string }
 type AliasDecl { Name string, Of string }
 
 // PkgAlias is the prefix the IR gives an imported package's members
-// (alias__Name): its path with '_', '/', '.' and '-' spelled "_u", "_s",
-// "_d" and "_h", and "ergo" itself "ergo_e".
-func PkgAlias(path string) string {
+// (alias__Name), pkgAlias's spelling of its path.
+func PkgAlias(path string) string { pkgAlias(path) }
+
+// pkgAlias spells path with '_', '/', '.' and '-' as "_u", "_s", "_d" and
+// "_h", and "ergo" itself as "ergo_e".
+func pkgAlias(path string) string {
 	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
 	if out == "ergo" { "ergo_e" } else { out }
 }
@@ -372,7 +375,7 @@ func registerRecords(tp mut typePool, u Unit) fails nativeobj.Refused {
 		ifaceDecls = ifaceDecls.Append(ic)
 	}
 	for impIdx, imp in u.Imports {
-		let alias = PkgAlias(imp.Path)
+		let alias = pkgAlias(imp.Path)
 		for r in imp.Records {
 			let idx = (*tp).defs.Len()
 			let ckey = imp.Path + "." + r.Name
@@ -2984,7 +2987,7 @@ func buildGlobals(u Unit, tp mut typePool) (globalTable, []nativeobj.Global) fai
 		byKey[u.Path+"."+g.Name] = idx
 	}
 	for k, imp in u.Imports {
-		let alias = PkgAlias(imp.Path)
+		let alias = pkgAlias(imp.Path)
 		for g in imp.Globals {
 			let gt = try resolveType(tp, g.Type)
 			let idx = raw.Len()
@@ -3034,7 +3037,7 @@ func buildCallees(u Unit, tp mut typePool) Map[string, calleeInfo] fails nativeo
 		out[name] = calleeInfo{target: u.Path + "." + name, shortName: if isInit { "init" } else { name }, impIdx: -1, params: ps, results: rs}
 	}
 	for impIdx, imp in u.Imports {
-		let alias = PkgAlias(imp.Path)
+		let alias = pkgAlias(imp.Path)
 		for ff in imp.Funcs {
 			let mut ps = slices.WithCapacity[int](ff.Sig.Params.Len())
 			for s in ff.Sig.Params {
@@ -3567,7 +3570,7 @@ func stop1Unit(k int) Unit fails ir.Malformed {
 	})
 	let defBox = try ir.Row(&b, ir.KindCode(ir.TStmt, "def"), samplePosInFile(1, 2), []uint32{2, boxLit})
 	let ln = try ir.Row(&b, ir.KindCode(ir.TExpr, "local"), samplePosInFile(1, 3), []uint32{1})
-	let callDep = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePosInFile(1, 3), []uint32{0, ir.Text(&b, PkgAlias(dep.Path)+"__Double"), ir.List(&b, []uint32{ln})})
+	let callDep = try ir.Row(&b, ir.KindCode(ir.TExpr, "call"), samplePosInFile(1, 3), []uint32{0, ir.Text(&b, pkgAlias(dep.Path)+"__Double"), ir.List(&b, []uint32{ln})})
 	let cTwo = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "uint32"), ir.Text(&b, "11"), 0})
 	let slLit = try ir.Row(&b, ir.KindCode(ir.TExpr, "lit"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "[]uint32"), ir.List(&b, []uint32{cOne, cTwo}), 0})
 	let cFalse = try ir.Row(&b, ir.KindCode(ir.TExpr, "const"), samplePosInFile(1, 4), []uint32{ir.Text(&b, "bool"), ir.Text(&b, "false"), 0})
