@@ -188,6 +188,16 @@ func ListEventLogSince(s Store, filter orchestrate.EventLogSinceFilter) orchestr
 	orchestrate.QueryEventLogSince(s.cell.Get().state, filter)
 }
 
+// Session looks up one session row by its id.
+func Session(s Store, id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed {
+	s.cell.Get().state.Sessions.Get(id)
+}
+
+// Query is refused: the memory store keeps no SQL tables.
+func Query(_ Store, _ string, _ int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed {
+	orchestrate.QueryUnsupported{Store: "memory"}
+}
+
 let overMemoryStore = context { orchestrate.Store: New() }
 
 func sampleHost() host.Static fails host.Malformed {

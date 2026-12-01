@@ -75,6 +75,12 @@ type Store {
 	// ListEventLogSince returns operational ledger events with ID strictly greater than filter.SinceID in ascending order.
 	ListEventLogSince(filter EventLogSinceFilter) EventPage fails StoreFailed,
 
+	// Session looks up one session row by its id.
+	Session(id string) option.Option[Session] fails StoreFailed,
+
+	// Query runs text, one statement ReadStatement admits, on a read-only connection and returns at most limit rows; a store with no SQL tables refuses it QueryUnsupported.
+	Query(text string, limit int) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
+
 	// StoreReplayMatchesSnapshot verifies that folding all persisted events reproduces Snapshot identically and sequence numbers are dense 1..N.
 	law StoreReplayMatchesSnapshot(steps []int) {
 		for i, code in steps {

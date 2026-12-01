@@ -1,0 +1,261 @@
+import api
+import embed
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratecli
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
+import github.com/cevr/ergo/modules/orchestrate/sqlite
+import flag
+import json
+import option
+import slices
+import strings
+import time
+
+// Pinned is the surface the binary has promised its callers (the hooks, the
+// skill's scripts, the MCP clients): one line per CLI flag, MCP input
+// property and --json output field. `orchestrate surface` prints the
+// current surface in the same form; a release may add lines, never drop one.
+let Pinned = embed.File[string]("surface.pin")
+
+// Surface is the compatibility surface of the orchestrate binary.
+type Surface {
+	// Lines is the binary's surface now, sorted, one line each:
+	// "cli <command> <flag line>", "mcp <tool> <property> <schema> [required]"
+	// and "out <command> <JSON path> <kind>".
+	Lines() []string,
+
+	// KeepsEveryPinnedLine verifies that every pinned line is still in the
+	// surface: a removed command, flag, tool, property or output field, or a
+	// changed type, fails it; an added one does not.
+	law KeepsEveryPinnedLine() {
+		Missing(PinnedLines(), Lines()).Len() == 0
+	},
+}
+
+// Live is the surface of the commands and tools this build carries.
+type Live {} implements Surface
+
+// PinnedLines is Pinned as its lines, without blank ones.
+func PinnedLines() []string {
+	let mut out = []string{}
+	for line in strings.Split(Pinned, "\n") {
+		if strings.TrimSpace(line) != "" {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// Missing is the lines of pinned that current does not hold, in pinned's order.
+func Missing(pinned []string, current []string) []string {
+	let mut have = Map[string, bool]{}
+	for line in current {
+		have = have.Put(line, true)
+	}
+	let mut out = []string{}
+	for line in pinned {
+		if have.Get(line) == option.None {
+			out = out.Append(line)
+		}
+	}
+	out
+}
+
+// MissingSeesRemovalsNotAdditions verifies that Missing finds a line the
+// current surface dropped and ignores a line it added.
+law MissingSeesRemovalsNotAdditions(lines []string, extra string) {
+	let grown = lines.Append(extra)
+	let dropped = Missing(grown, lines)
+	let known = Missing([]string{extra}, lines).Len() == 0
+	Missing(lines, grown).Len() == 0 && Missing(lines, lines).Len() == 0 && (known || dropped == []string{extra})
+}
+
+// Lines is the surface of this build, sorted.
+func Lines(_ Live) []string needs go.Foreign {
+	slices.Sorted(slices.Values(cliLines().Concat(mcpLines()).Concat(outLines())))
+}
+
+func cliLines() []string {
+	let mut out = []string{}
+	for cmd in orchestratecli.Commands() {
+		let mut current = ""
+		for line in strings.Split(flag.Defaults(cmd.Set.Flags), "\n") {
+			if strings.HasPrefix(line, "  -") {
+				if current != "" {
+					out = out.Append("cli " + cmd.Name + " " + current)
+				}
+				current = strings.TrimSpace(line)
+			} else if strings.TrimSpace(line) != "" {
+				current = current + " | " + strings.TrimSpace(line)
+			}
+		}
+		if current != "" {
+			out = out.Append("cli " + cmd.Name + " " + current)
+		}
+		if cmd.Set.Flags.Len() == 0 {
+			out = out.Append("cli " + cmd.Name)
+		}
+	}
+	out
+}
+
+func mcpLines() []string {
+	let mut out = []string{}
+	for name in orchestratemcp.Names {
+		let schema = orchestratemcp.Input(name)
+		let required = member(schema, "required")
+		let mut needed = Map[string, bool]{}
+		match required {
+		case json.Array as a:
+			for item in a.Items {
+				match item {
+				case json.Str as s:
+					needed = needed.Put(s.Value, true)
+				case _:
+				}
+			}
+		case _:
+		}
+		match member(schema, "properties") {
+		case json.Object as props:
+			if props.Members.Len() == 0 {
+				out = out.Append("mcp " + name)
+			}
+			for m in props.Members {
+				let mark = if needed.Get(m.Key) != option.None { " required" } else { "" }
+				out = out.Append("mcp " + name + " " + m.Key + " " + shape(m.Value) + mark)
+			}
+		case _:
+			out = out.Append("mcp " + name)
+		}
+	}
+	out
+}
+
+func member(v json.Value, key string) json.Value {
+	match v {
+	case json.Object as o:
+		for m in o.Members {
+			if m.Key == key {
+				return m.Value
+			}
+		}
+		json.Null
+	case _:
+		json.Null
+	}
+}
+
+// shape is a property's schema as JSON without its descriptions, the part
+// a change of type changes.
+func shape(v json.Value) string {
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, undescribed(v))
+}
+
+func undescribed(v json.Value) json.Value {
+	match v {
+	case json.Object as o:
+		let mut members = []json.Member{}
+		for m in o.Members {
+			if m.Key != "description" {
+				members = members.Append(json.Member{Key: m.Key, Value: undescribed(m.Value)})
+			}
+		}
+		json.Object{Members: members}
+	case json.Array as a:
+		let mut items = []json.Value{}
+		for item in a.Items {
+			items = items.Append(undescribed(item))
+		}
+		json.Array{Items: items}
+	case _:
+		v
+	}
+}
+
+// scenario is one session of every pinned operation, each with --json, on a
+// fresh store: a landed unit, a commitment's life, a queue item, a session
+// report, a query and the run summary.
+func scenario() [][]string {
+	let unit = []string{"--repo", "ergo", "--run", "pin", "--id", "u1"}
+	[][]string{
+		[]string{"unit-open", "--command-id", "c1", "--actor", "root", "--title", "Pinned", "--requires", "acceptance", "--lane", "/lanes/u1", "--branch", "u1"}.Concat(unit),
+		[]string{"receipt-record", "--command-id", "c2", "--actor", "root", "--kind", "acceptance", "--command", "ergo test", "--head", "h1", "--exit-code", "0", "--exit-lines", "ok"}.Concat(unit),
+		[]string{"unit-accept", "--command-id", "c3", "--actor", "root", "--head", "h1"}.Concat(unit),
+		[]string{"landing-begin", "--command-id", "c4", "--actor", "root", "--repo", "ergo", "--run", "pin", "--expected-head", "base", "--lifetime-seconds", "600"},
+		[]string{"unit-land", "--command-id", "c5", "--actor", "root", "--head", "h1"}.Concat(unit),
+		[]string{"landing-end", "--command-id", "c6", "--actor", "root", "--repo", "ergo", "--run", "pin", "--new-head", "h1"},
+		[]string{"commitment-add", "--command-id", "c7", "--actor", "root", "--id", "k1", "--title", "Keep", "--kind", "plan-part"},
+		[]string{"commitment-assign", "--command-id", "c8", "--actor", "root", "--id", "k1", "--owner", "peer", "--lane", "/lanes/u1"},
+		[]string{"commitment-land", "--command-id", "c9", "--actor", "root", "--id", "k1", "--landed-sha", "h1"},
+		[]string{"commitment-add", "--command-id", "c10", "--actor", "root", "--id", "k2", "--title", "Drop", "--kind", "plan-part"},
+		[]string{"commitment-decide", "--command-id", "c11", "--actor", "root", "--id", "k2", "--note", "dropped", "--withdraw"},
+		[]string{"commitment-list"},
+		[]string{"queue-upsert", "--command-id", "c12", "--actor", "root", "--key", "q1", "--priority", "1", "--title", "Next", "--body", "body", "--status", "open", "--tags", "t"},
+		[]string{"queue-remove", "--command-id", "c13", "--actor", "root", "--key", "q1"},
+		[]string{"session-report", "--command-id", "s1:1", "--actor", "root", "--session", "s1", "--rev", "1", "--repo", "ergo", "--run", "pin", "--unit", "u1", "--role", "implementor", "--round", "1", "--parent", "p0", "--agent", "opencode", "--model", "m", "--host", "box", "--started", "2026-12-01T00:00:00Z", "--ended", "2026-12-01T01:00:00Z", "--outcome", "succeeded", "--verdict", "ready", "--file", "/run/u1/r1.md", "--head", "h1"},
+		[]string{"query", "--sql", "SELECT 1 AS n, 'a' AS t, 1.5 AS r, NULL AS z, x'00' AS b", "--limit", "1"},
+		[]string{"run-summary", "--repo", "ergo", "--run", "pin"},
+	}
+}
+
+func outLines() []string needs go.Foreign {
+	let store = sqlite.OpenMemory() catch {
+	case orchestrate.StoreFailed as e:
+		return []string{"out store-failed " + e.Reason}
+	}
+	let service = orchestrate.NewService(store, time.NewManual(1764145200))
+	let mut out = []string{}
+	for args in scenario() {
+		let o = with context { orchestrate.Api: service } {
+			orchestratecli.Run(api.JSONFirst(args.Append("--json")), orchestratecli.Defaults())
+		}
+		if o.Code != 0 {
+			out = out.Append("out " + args[0] + " failed " + strings.TrimSpace(o.Out+o.Err))
+			continue
+		}
+		let value = json.Decode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, o.Out) catch {
+		case _:
+			out = out.Append("out " + args[0] + " not-json")
+			continue
+		}
+		for line in paths(args[0], "$", value) {
+			if !slices.Contains(out, line) {
+				out = out.Append(line)
+			}
+		}
+	}
+	store.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	out
+}
+
+func paths(cmd string, at string, v json.Value) []string {
+	match v {
+	case json.Null:
+		[]string{"out " + cmd + " " + at + " null"}
+	case json.Boolean:
+		[]string{"out " + cmd + " " + at + " boolean"}
+	case json.Num:
+		[]string{"out " + cmd + " " + at + " number"}
+	case json.Str:
+		[]string{"out " + cmd + " " + at + " string"}
+	case json.Array as a:
+		let mut out = []string{"out " + cmd + " " + at + " array"}
+		for item in a.Items {
+			for line in paths(cmd, at+"[]", item) {
+				if !slices.Contains(out, line) {
+					out = out.Append(line)
+				}
+			}
+		}
+		out
+	case json.Object as o:
+		let mut out = []string{"out " + cmd + " " + at + " object"}
+		for m in o.Members {
+			out = out.Concat(paths(cmd, at+"."+m.Key, m.Value))
+		}
+		out
+	}
+}
