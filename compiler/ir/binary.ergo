@@ -13,7 +13,7 @@ let binMagic = "ERGOIRCF"
 
 // BinaryVersion is the version of the binary form WriteBinary writes and
 // ReadBinary reads; a file of another version is WrongVersion.
-let BinaryVersion = uint32(2)
+let BinaryVersion = uint32(3)
 
 let endianMark = uint32(0x01020304)
 
@@ -480,8 +480,9 @@ func hTexts(f binFile, c mut hcur) []string fails Corrupt {
 func hSig(f binFile, c mut hcur) HeadFunc fails Corrupt {
 	let name = try hText(f, c)
 	let recv = try hText(f, c)
+	let tparams = try hTexts(f, c)
 	let params = try hTexts(f, c)
-	HeadFunc{Name: name, Recv: recv, Params: params, Results: try hTexts(f, c)}
+	HeadFunc{Name: name, Recv: recv, TParams: tparams, Params: params, Results: try hTexts(f, c)}
 }
 
 func hVar(f binFile, c mut hcur) HeadVar fails Corrupt {
@@ -640,7 +641,7 @@ law BinaryAgreesWithJSON(seed uint32) {
 	}
 	let added = seed%2 == 1
 	let extra = if added { "[{\"name\":\"T.Poll\",\"pos\":[0,0,0],\"end\":[0,0,0],\"body\":[]}]" } else { "[]" }
-	let sigs = if added { []HeadFunc{HeadFunc{Name: "T.Poll", Recv: "*T", Params: []string{}, Results: []string{}}} } else { []HeadFunc{} }
+	let sigs = if added { []HeadFunc{HeadFunc{Name: "T.Poll", Recv: "*T", TParams: []string{}, Params: []string{}, Results: []string{}}} } else { []HeadFunc{} }
 	let (j, jh) = ReadProgram(text, extra, sigs) catch {
 	case Malformed:
 		return false
@@ -709,7 +710,7 @@ func sampleProgram(seed uint32) (File, Head, string) fails Malformed {
 	let file = try Finish(b)
 	let headText = try headSample(pick(&r, 6), pick(&r, 2) == 0)
 	let mut head = try ReadHead("{\"v\":1,\"files\":[],\"funcs\":[],\"head\":" + headText + "}")
-	head.Funcs = head.Funcs.Append(HeadFunc{Name: "f0", Recv: "*T", Params: []string{"int"}, Results: []string{}})
+	head.Funcs = head.Funcs.Append(HeadFunc{Name: "f0", Recv: "*T", TParams: []string{}, Params: []string{"int"}, Results: []string{}})
 	let ht = try WriteHead(head)
 	let json = try Write(file)
 	(file, head, json[0:json.Len()-1] + ",\"head\":" + ht + "}")
@@ -1233,5 +1234,5 @@ func textList(w []uint32, xs []string, t mut strTable) []uint32 {
 
 func sigWords(w []uint32, f HeadFunc, t mut strTable) []uint32 {
 	let out = w.Append(intern(t, f.Name)).Append(intern(t, f.Recv))
-	textList(textList(out, f.Params, t), f.Results, t)
+	textList(textList(textList(out, f.TParams, t), f.Params, t), f.Results, t)
 }

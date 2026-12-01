@@ -554,9 +554,9 @@
       "origin": "wf10 CHECK-ALL-IN-ONE r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "checkDuplicateRatchets",
-      "from": "if written != text && (lower || was.Lines.Get(key) == option.None) {",
+      "from": "if written != text && lower {",
       "to": "if written != text {",
-      "rule": "ergo lint and ergo check never write a ratchet's fall: only the change that lowers it does (RATCHET RULE).",
+      "rule": "ergo lint and ergo check never write a ratchet, its first record or a fall: only ergo fix does (RATCHET RULE).",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
     {
