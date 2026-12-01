@@ -60,10 +60,10 @@ func TestHostAuthorityRuns(t *testing.T) {
 		{"process", "import os\n\n", "Console | os.Process", "os.Process"},
 		{"clock", "import time\n\n", "Console | time.Clock", "time.Clock"},
 	} {
-		// A refusal of the entry is an S109 (Refused).
+		// The entry's needs beyond the host are the checker's S109.
 		o := lowerSource("hostEntry_"+c.name, c.head+"func main() needs "+c.row+" {\n\tConsole.Println(\"x\")\n}\n", true)
 		want := "main needs " + c.cap + ", and the host provides only Console and Ambient; bind it with a with block inside main"
-		if len(o.diags) != 0 || len(o.refused) != 1 || o.refused[0].Message != want {
+		if len(o.refused) != 0 || len(o.diags) != 1 || o.diags[0].Code != "S109" || o.diags[0].Message != want {
 			t.Errorf("%s: want one S109 %q; got diags %v refused %+v err %v panicked %v", c.name, want, o.diags, o.refused, o.err, o.panicked)
 		}
 	}
