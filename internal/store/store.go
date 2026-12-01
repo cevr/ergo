@@ -149,6 +149,13 @@ var Kinds = []Kind{
 		Live: func(Entry, Heads) bool { return false },
 	},
 	{
+		Name: "residue answers",
+		Size: "each repository's file of the tree rules' answers (residue/NAME)",
+		Rule: "never live: a run that misses an answer runs the rule again, and its answer is the same",
+		List: listFiles("residue"),
+		Live: func(Entry, Heads) bool { return false },
+	},
+	{
 		Name: "toolchain release",
 		Size: "the release tree (toolchain/R/release)",
 		Rule: "live when a live head's lock ports the release",

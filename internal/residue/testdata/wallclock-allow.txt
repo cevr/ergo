@@ -1,4 +1,4 @@
-# The tests that TestTestsCompareNoWallClock admits: each compares a measured
+# The tests that TestsCompareNoWallClock admits: each compares a measured
 # duration with another measured duration or with a constant duration under
 # 10 s (wallClockFloor). A row is `path<TAB>function<TAB>reason`; a row that
 # admits no comparison fails the test. A reason that names a follow-up marks a

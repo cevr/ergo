@@ -51,7 +51,7 @@ import (
 // table.
 //
 // The owned form is a fact of the runtime body, not a std name (OPT6;
-// internal/residue, TestLoweringKeysOnNoStdName). A call of a std extern
+// internal/residue, LoweringKeysOnNoStdName). A call of a std extern
 // bound to the runtime/v1 function B, or of an operation of a std runtime
 // type bound to the method T.M, hands its callback the value over when
 // runtime/v1 declares B's owned form, the function BOwned (TMOwned for a

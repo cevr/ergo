@@ -357,7 +357,7 @@ cmd_trial() {
 # default) each merge driver its .gitattributes names and its
 # configuration lacks. work's own table is the source: `work doctor -here
 # -fix` registers its drivers in that clone (modules/work, DriverSettings;
-# TestDriverTableIsWorks holds the header's table to it). A driver it did
+# DriverTableIsWorks holds the header's table to it). A driver it did
 # not write (no work on PATH, a work too old for -here, a driver of no
 # class of work's) is written by the driver table in the attributes'
 # header. The gate refuses a lane without them (scripts/gate/drivers.go)

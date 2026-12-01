@@ -8,7 +8,7 @@ import (
 
 // The configured options of the layout rules seam-entrypoints and
 // production-uses-test-support: package paths of the configuration, read
-// as written, which no rule file compares (TestLintRulesReadNoSpelling).
+// as written, which no rule file compares (LintRulesReadNoSpelling).
 
 func validSeamOptions(o seamOptions) error {
 	for i, s := range o.Seams {

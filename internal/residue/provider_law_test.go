@@ -1,4 +1,4 @@
-package residue_test
+package residue
 
 import (
 	"os"

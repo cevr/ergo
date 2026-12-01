@@ -87,7 +87,7 @@ func stdBuilds() []stdBuild {
 // (internal/gobind), copied here so that this package does not import
 // gobind, which an edit of the checker reaches; the import put this
 // package in the checker edit's fast set (gate16b-fix2 r4).
-// TestStorePlatformsAreGobinds (internal/residue) reads both lists and
+// StorePlatformsAreGobinds (scripts/residue) reads both lists and
 // requires them equal.
 var storePlatforms = []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"}
 
