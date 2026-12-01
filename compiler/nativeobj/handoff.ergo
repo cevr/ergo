@@ -1298,7 +1298,7 @@ func encodePackageDraft(p Package, profile string, foreign []ForeignFunc, wireNa
 				for a in ci.Args {
 					operands = operands.Append(uint32(a + 1))
 				}
-			case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex:
+			case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex, ElemAddr, ElemGet, ElemSet:
 				return handoff.Malformed{Section: ir.HOps, Row: opRows.Len(), Why: "a flat union, trap, code-address or element-store op is native-only and has no EIR v1 row"}
 			case Jump as j:
 				opcode = ir.HOJump

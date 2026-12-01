@@ -1,0 +1,110 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import slices
+
+// elemAddrs is f with its element addresses reused, as Go computes &xs[i]
+// once: in a straight run, two or more one-word accesses of one record
+// element xs[i] (an Index of a field of it, a SetIndex of a field), with
+// nothing between them writing xs or i and neither slot address-taken,
+// compute the element's address once, at the first access (ElemAddr,
+// which makes the bounds check), and read and write through it (ElemGet,
+// ElemSet). Each access still names xs, so the reference plan keeps xs
+// live through the last of them: the address points into xs's block.
+func elemAddrs(p nativeobj.Package, f nativeobj.Func) nativeobj.Func {
+	let taken = nativeobj.AddressTaken(f)
+	let n = f.Ops.Len()
+	// lead[k] is the first access of k's group, k itself when it opens one;
+	// size[k] counts the accesses of the group k opens.
+	let mut lead = []int{-1}.Repeat(n)
+	let mut size = []int{0}.Repeat(n)
+	for k, op in f.Ops {
+		let (xs, ix, ok) = recordAccess(p, f, op)
+		if !ok || slices.Contains(taken, xs) || slices.Contains(taken, ix) {
+			continue
+		}
+		lead[k] = k
+		let mut j = k - 1
+		let mut open = true
+		for j >= 0 && open {
+			let prev = f.Ops[j]
+			match prev {
+			case nativeobj.Label, nativeobj.Jump, nativeobj.Return, nativeobj.Trap:
+				open = false
+			case _:
+				let ds = nativeobj.OpDefs(prev)
+				if slices.Contains(ds, xs) || slices.Contains(ds, ix) {
+					open = false
+				} else if lead[j] >= 0 {
+					let (pxs, pix, _) = recordAccess(p, f, prev)
+					if pxs == xs && pix == ix {
+						lead[k] = lead[j]
+						open = false
+					}
+				}
+			}
+			j = j - 1
+		}
+		size[lead[k]] = size[lead[k]] + 1
+	}
+	let mut slots = f.Slots
+	let mut addr = []int{-1}.Repeat(n)
+	let mut ops = []nativeobj.Op{}
+	let mut lines = []int{}
+	let mut places = []nativeobj.Place{}
+	let placed = f.Places.Len() == n
+	for k, op in f.Ops {
+		let line = if k < f.Lines.Len() { f.Lines[k] } else { f.Line }
+		let grouped = lead[k] >= 0 && size[lead[k]] >= 2
+		let (xs, ix, _) = recordAccess(p, f, op)
+		if grouped && lead[k] == k {
+			addr[k] = slots.Len()
+			slots = slots.Append(f.Slots[ix])
+			ops = ops.Append(nativeobj.ElemAddr{Dst: addr[k], Slice: xs, Idx: ix})
+			lines = lines.Append(line)
+			if placed {
+				places = places.Append(f.Places[k])
+			}
+		}
+		let at = if grouped { addr[lead[k]] } else { -1 }
+		let next nativeobj.Op = match op {
+		case nativeobj.Index as x:
+			if grouped { nativeobj.ElemGet{Dst: x.Dst, Addr: at, Slice: xs, Fields: x.Fields} } else { op }
+		case nativeobj.SetIndex as x:
+			if grouped { nativeobj.ElemSet{Addr: at, Slice: xs, Fields: x.Fields, Val: x.Val} } else { op }
+		case _:
+			op
+		}
+		ops = ops.Append(next)
+		lines = lines.Append(line)
+		if placed {
+			places = places.Append(f.Places[k])
+		}
+	}
+	nativeobj.Func{..f, Slots: slots, Ops: ops, Lines: lines, Places: places}
+}
+
+// recordAccess is the slice and index of an Index or SetIndex of a slice
+// whose element is a record, reading or writing one word.
+func recordAccess(p nativeobj.Package, f nativeobj.Func, op nativeobj.Op) (int, int, bool) {
+	let (xs, ix, ok) = indexed(op)
+	if !ok {
+		return (0, 0, false)
+	}
+	let st = p.Types[f.Slots[xs]]
+	if st.Kind != nativeobj.KSlice || p.Types[st.Elem].Kind != nativeobj.KStruct {
+		return (0, 0, false)
+	}
+	let v = match op {
+	case nativeobj.Index as x:
+		x.Dst
+	case nativeobj.SetIndex as x:
+		x.Val
+	case _:
+		-1
+	}
+	let w = nativeplan.SlotWords(p, f.Slots[v]) catch {
+	case nativeplan.NotLowered:
+		return (0, 0, false)
+	}
+	(xs, ix, w == 1)
+}

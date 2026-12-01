@@ -809,6 +809,12 @@ func renamed(op nativeobj.Op, to []int, base int) nativeobj.Op {
 		nativeobj.Index{Dst: slotTo(x.Dst, to), Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to), Fields: x.Fields}
 	case nativeobj.SetIndex as x:
 		nativeobj.SetIndex{Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to), Fields: x.Fields, Val: slotTo(x.Val, to)}
+	case nativeobj.ElemAddr as x:
+		nativeobj.ElemAddr{Dst: slotTo(x.Dst, to), Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to)}
+	case nativeobj.ElemGet as x:
+		nativeobj.ElemGet{Dst: slotTo(x.Dst, to), Addr: slotTo(x.Addr, to), Slice: slotTo(x.Slice, to), Fields: x.Fields}
+	case nativeobj.ElemSet as x:
+		nativeobj.ElemSet{Addr: slotTo(x.Addr, to), Slice: slotTo(x.Slice, to), Fields: x.Fields, Val: slotTo(x.Val, to)}
 	case nativeobj.SliceLit as x:
 		nativeobj.SliceLit{Dst: slotTo(x.Dst, to), Elems: slotsTo(x.Elems, to)}
 	case nativeobj.GetGlobal as x:
