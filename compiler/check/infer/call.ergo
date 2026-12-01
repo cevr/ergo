@@ -355,3 +355,8 @@ func Finish(s mut store.Store, f mut Frame, c Call, params []dense.ID[store.TKey
 	}
 	option.Some{Value: targs}
 }
+
+func ReceiverBase(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let u = Unmarked(s, t)
+	if store.KindOfType(s, u) == store.KPointer { store.OperandsOf(s, u)[0] } else { u }
+}

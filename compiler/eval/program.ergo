@@ -286,7 +286,9 @@ type PlaceStep {
 	NameStr  uint32,
 }
 
-// PatNode encodes one compiled pattern tree node in flat table form.
+// PatNode encodes one compiled pattern tree node in flat table form; Binds
+// is the name a PatBind or PatAs node binds, shared by the alternatives of
+// an or-pattern.
 type PatNode {
 	Kind       uint8,
 	TypeIdx    uint32,
@@ -298,6 +300,7 @@ type PatNode {
 	FieldCount uint32,
 	PkgIdx     uint32,
 	BareName   string,
+	Binds      string,
 }
 
 // PatField encodes one keyed field matcher inside a compiled record pattern.
@@ -367,6 +370,7 @@ type Program {
 	Types              TypePool,
 	Arena              ValArena,
 	PkgPaths           []string,
+	KindsSeen          []uint32,
 	FileNames          [][]string,
 	FileLines          [][]syntax.Lines,
 	FnByKey            Map[string, uint32],
@@ -413,6 +417,7 @@ func NewProgram() Program {
 		Types:              NewTypePool(),
 		Arena:              NewValArena(),
 		PkgPaths:           []string{},
+		KindsSeen:          []uint32{},
 		FileNames:          [][]string{},
 		FileLines:          [][]syntax.Lines{},
 		FnByKey:            Map[string, uint32]{},

@@ -1,3 +1,4 @@
+import strings
 import dense
 
 // The readers of a parse: its tokens, comment groups and node spans. A
@@ -97,3 +98,37 @@ func CommentEndAt(p Parsed, i int) int { int(dense.Of(p.cmts.end, CommentAt(p.cm
 // Children appends the child rows of node id to out, by row index (NodeAt
 // reads one): its list items, then the node words of its record.
 func Children(t Tree, id dense.ID[Node], out []uint32) []uint32 { children(t, uint32(dense.Index(id)), out) }
+
+func HasAliasDirective(p Parsed, g int) bool {
+	if g < 0 {
+		return false
+	}
+	let src = SourceOf(p)[GroupPos(p, g):GroupEnd(p, g)]
+	for l in strings.Split(src, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(l), "// ergo:alias ") {
+			return true
+		}
+	}
+	false
+}
+
+func Unparen(p Parsed, x dense.ID[Node]) dense.ID[Node] {
+	match ViewOf(p.Tree, x) {
+	case ParenExpr as pe:
+		Unparen(p, pe.X)
+	case _:
+		x
+	}
+}
+
+func TopDecls(p Parsed) []dense.ID[Node] {
+	let mut out = []dense.ID[Node]{}
+	match ViewOf(p.Tree, Root(p.Tree)) {
+	case File as root:
+		for i in 0..Len(root.Decls) {
+			out = out.Append(Item(p.Tree, root.Decls, i))
+		}
+	case _:
+	}
+	out
+}
