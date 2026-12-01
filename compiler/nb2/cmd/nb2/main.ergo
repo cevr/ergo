@@ -361,8 +361,12 @@ func readClosure(name string, path string) closure fails os.Exit needs fs.Files 
 // POLY, SEQ, CHECKER (a node the checker left untyped), MIR (the driver).
 func laneOf(why string) string {
 	let fam = if strings.Index(why, ":") > 0 { why[0:strings.Index(why, ":")] } else { why }
-	if fam == "untyped" {
+	if fam == "untyped" || why == "type: basic 0" {
 		return "CHECKER"
+	}
+	// A std function's call: std is read from summaries, not lowered.
+	if strings.HasPrefix(why, "call: unresolved selector") {
+		return "MIR"
 	}
 	if fam == "signature" && strings.Contains(why, "capability") {
 		return "POLY"
