@@ -48,10 +48,7 @@ func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bo
 
 test CheckLoadedReportsAsCheckDoes {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch {
-	case fs.Denied, fs.Failed:
-		assert false
-	}
+	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false

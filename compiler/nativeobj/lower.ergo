@@ -936,7 +936,7 @@ func LowerFuncWithStrs(p Package, layouts LayoutTable, f Func, strs mut []string
 			let it = p.Types[f.Slots[ci.Iface]]
 			let mt = p.Types[it.Methods[ci.Method].Type]
 			emitCallIface(&a, layouts, fr, plan, ci.Dsts, ci.Args, ci.Iface, ci.Method, mt.Params, mt.Results, smi)
-		case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex:
+		case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex, ElemAddr, ElemGet, ElemSet:
 			a.Code.U8(0x0F)
 			a.Code.U8(0x0B)
 		case Label as l:
