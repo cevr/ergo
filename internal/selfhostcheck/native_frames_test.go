@@ -10,10 +10,12 @@ import (
 )
 
 // defectFramesFixtures are programs that stop on a defect a few calls
-// deep: one whose calls the IR and compiler/nativelower inline (each
-// frame of the Go route's report is then an inline site in the native
-// line table), and one whose calls stay calls (each frame a return
-// address).
+// deep: one whose straight-line calls the IR and compiler/ssaopt inline
+// (each frame of the Go route's report is then an inline site in the
+// native line table) and one whose callee has a loop (inlined by
+// compiler/ssaopt, within its budget). A call through a function value
+// has no fixture: the native route refuses CallClosure on a counted
+// slot.
 var defectFramesFixtures = map[string]string{
 	"inlined": `func div(a int, b int) int {
 	a / b
@@ -84,10 +86,10 @@ func goReportFrames(t *testing.T, report string) []framePos {
 
 // nativeReportFrames are the frames nativeagree frames names from the
 // native executable's tables (debug.DefectFrames), innermost first, up to
-// the first frame with no source position (the entry's). A frame whose
-// file carries inline sites (FILE#ergo-inline-SITE>SITE..., each site
-// FILE@LINE.COL, outermost first) is the inlined body's frame followed by
-// a frame per site, innermost first, as the Go route reports them.
+// the first frame with no source position (the entry's). DefectFrames
+// itself reads a call inlined at an address into a frame of its own
+// (debug.InlineFrames), so the listing holds every frame the Go route
+// reports.
 func nativeReportFrames(t *testing.T, listing string) []framePos {
 	t.Helper()
 	var out []framePos
@@ -98,19 +100,7 @@ func nativeReportFrames(t *testing.T, listing string) []framePos {
 		}
 		line, _ := strconv.Atoi(f[2])
 		col, _ := strconv.Atoi(f[3])
-		base, sites, _ := strings.Cut(f[1], "#ergo-inline-")
-		out = append(out, framePos{file: base, line: line, col: col})
-		if sites == "" {
-			continue
-		}
-		ss := strings.Split(sites, ">")
-		for i := len(ss) - 1; i >= 0; i-- {
-			file, lc, _ := strings.Cut(ss[i], "@")
-			l, c, _ := strings.Cut(lc, ".")
-			sl, _ := strconv.Atoi(l)
-			sc, _ := strconv.Atoi(c)
-			out = append(out, framePos{file: file, line: sl, col: sc})
-		}
+		out = append(out, framePos{file: f[1], line: line, col: col})
 	}
 	return out
 }
@@ -123,8 +113,9 @@ func nativeReportFrames(t *testing.T, listing string) []framePos {
 // around it by file, line and column.
 //
 // Mutants: nativelower-frames-not-reported (the defect routines skip
-// ergo_frames_report), nativelower-inline-site-dropped (an inlined op
-// keeps the call's place), native-op-col-dropped (emit records no
+// ergo_frames_report), ssaopt-inline-site-dropped (an inlined op
+// keeps the callee's place), debug-inline-frames-flat (DefectFrames
+// reads no inline site), native-op-col-dropped (emit records no
 // column).
 func defectFramesAgree(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	for name, src := range defectFramesFixtures {

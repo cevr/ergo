@@ -21,6 +21,14 @@ import (
 // oracle that goes with the text path).
 var wireReadLowering = ""
 
+// SetWireReadLoweringForTest sets wireReadLowering for a test and returns
+// the previous mode.
+func SetWireReadLoweringForTest(mode string) string {
+	old := wireReadLowering
+	wireReadLowering = mode
+	return old
+}
+
 // wireReadForms are the forms wireRead builds (wireReadForm's names).
 func wireReadForms(form string) bool {
 	switch form {

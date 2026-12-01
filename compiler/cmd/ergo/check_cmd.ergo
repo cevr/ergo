@@ -1,3 +1,4 @@
+import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
 import filepath
@@ -165,7 +166,17 @@ func RunCheck(args []string, workDir string, environ []string) int needs fs.File
 func executeCheck(opts CheckOptions, workDir string, environ []string) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let store = try driver.Discover(workDir, opts.Paths)
 	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
-	let r = try modcheck.Check(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	checkReportOf(try modcheck.Check(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 }))
+}
+
+func executeCheckLoaded(opts CheckOptions, workDir string, environ []string) (CheckReport, load.Program) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let store = try driver.Discover(workDir, opts.Paths)
+	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
+	let (r, prog) = try modcheck.CheckLoaded(store, workDir, stdDir, opts.Strict, environ, if opts.Jobs > 0 { opts.Jobs } else { 1 })
+	(checkReportOf(r), prog)
+}
+
+func checkReportOf(r modcheck.Report) CheckReport {
 	let mut ds = []CheckFinding{}
 	for f in r.Diagnostics {
 		ds = ds.Append(CheckFinding{Code: f.Code, File: f.File, Line: f.Line, Column: f.Column, Message: f.Message})
