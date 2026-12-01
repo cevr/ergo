@@ -97,10 +97,50 @@
       "origin": "wf10 SELFHOST-TEST-RUNNER",
       "file": "compiler/cmd/ergo/test_cmd.ergo",
       "decl": "RunTestExec",
-      "from": "\t\treturn 1\n\t}\n\n\tlet mut needBinary = false\n",
-      "to": "\t\treturn 0\n\t}\n\n\tlet mut needBinary = false\n",
+      "from": "\t\treturn 1\n\t}\n\n\tlet compiledOnly = compiledTierFlag(opts)\n",
+      "to": "\t\treturn 0\n\t}\n\n\tlet compiledOnly = compiledTierFlag(opts)\n",
       "rule": "When --filter matches zero tests/laws across selected targets, ergo test fails with exit code 1.",
-      "killers": ["compiler/cmd/ergo:TestCmdRunsEmptyEmittedScriptedAndSharded"]
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-emitted-answers",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "compiledTierFlag",
+      "from": "\tif opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
+      "to": "\tif false && opts.Emitted {\n\t\treturn \"--emitted\"\n\t}\n",
+      "rule": "A flag bin/ergo answers only with its compiled test binary is refused (exit 2), never answered by the evaluator as if the flag were absent.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-stored-cases-ignored",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\tif replayed != \"\" {\n",
+      "to": "\t\tif false && replayed != \"\" {\n",
+      "rule": "A property with a stored case in ergo.cases is refused, never passed without replaying the case bin/ergo replays.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-no-law-stderr-dropped",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\t\tif sel.HasError && sel.ErrorCode == 1 && opts.Law != \"\" {\n",
+      "to": "\t\t\tif false && sel.HasError && sel.ErrorCode == 1 && opts.Law != \"\" {\n",
+      "rule": "--law naming no law prints bin/ergo's error line on stderr.",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-cmd-fake-harness",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/cmd/ergo/test_cmd.ergo",
+      "decl": "RunTestExec",
+      "from": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, a.Stdout, a.Stderr, a.Exit, int64(0)))\n",
+      "to": "\t\toutcomes = outcomes.Append(testexec.ParseChildTestOutput(label, tKey, \"PASS (\" + strconv.Itoa(want.Len()) + \" tests)\\n\", \"\", 0, int64(0)))\n",
+      "rule": "ergo test reports each package's verdicts from its bodies' runs, never PASS for every selected obligation (the harness of 700243e3d).",
+      "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier", "internal/selfhostcheck:TestSelfHostedTestAgreesWithErgo"]
     },
     {
       "name": "selfhost-test-runner-cmd-build-accepts-retired-native",

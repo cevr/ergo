@@ -1,5 +1,4 @@
 import compiler/driver
-import exec
 import filepath
 import fs
 import fstest
@@ -117,46 +116,6 @@ func CheckOutputNotDirectory(outPath string) fails PlanError needs fs.Files {
 	if info.Dir {
 		return PlanError{Code: "E_OUTPUT", Message: "output " + outPath + " is a directory; name the file to write"}
 	}
-}
-
-// GoBuildArgs constructs canonical Go compiler flags matching --debug and --release semantics.
-func GoBuildArgs(outputPath string, debug bool, release bool) []string {
-	let mut args = []string{"build", "-trimpath"}
-	if release && !debug {
-		args = args.Append("-ldflags=-s -w")
-	}
-	args = args.Append("-o").Append(outputPath).Append(".")
-	args
-}
-
-// BuildTestChildArgs builds the command-line arguments passed to one package execution inside a test binary.
-func BuildTestChildArgs(pkgIndex int, multiModule bool, sel SelectionResult, seed uint64, states int, receiptPath string, tapes bool) []string {
-	let mut args = []string{}
-	if multiModule {
-		args = args.Append(TestPackageFlag()).Append(strconv.Itoa(pkgIndex))
-	}
-	if sel.ResolvedRun != "" {
-		args = args.Append("--run").Append(sel.ResolvedRun)
-	}
-	if sel.ResolvedSkipLaw != "" {
-		args = args.Append("--skip-law").Append(sel.ResolvedSkipLaw)
-	}
-	if sel.ResolvedSelectNames != "" {
-		args = args.Append("--select").Append(sel.ResolvedSelectNames)
-	}
-	if seed > uint64(0) {
-		args = args.Append("--seed").Append(u64Decimal(seed))
-	}
-	if states > 0 {
-		args = args.Append("--states").Append(strconv.Itoa(states))
-	}
-	if receiptPath != "" {
-		args = args.Append("--receipt").Append(receiptPath)
-	}
-	if tapes {
-		args = args.Append("--tapes")
-	}
-	args
 }
 
 // BoundedChildEnv adds deterministic memory cap variables to child environments when memLimitBytes > 0.
@@ -335,13 +294,6 @@ func ExecuteEmptyTestTarget(pkgLabel string, timingKey string, revision string, 
 	}
 }
 
-// ExecuteTestBinaryWithRunner executes one built test target via exec.Runner and parses its structured outcome.
-func ExecuteTestBinaryWithRunner(binPath string, childArgs []string, pkgLabel string, timingKey string, workDir string, envMap Map[string, string]) PackageOutcome fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {
-	let cmd = exec.New(binPath, childArgs).WithDir(workDir).WithEnvFrom(envMap)
-	let res = try exec.Runner.Run(cmd)
-	ParseChildTestOutput(pkgLabel, timingKey, res.Stdout, res.Stderr, res.Status, int64(0))
-}
-
 // OutputNamingAndLibValidation: default outputs resolve to dist/<name>, trailing slashes fail E_OUTPUT, and ModeLib enforces -o and valid identifiers.
 law OutputNamingAndLibValidation(name string, badDir string) {
 	let cleanName = if name == "" { "app" } else { name }
@@ -463,18 +415,6 @@ test PlanBuildsLibRunAndRunner {
 	case PlanError:
 		let env = BoundedChildEnv([]string{"PATH=/bin"}, uint64(67108864))
 		assert slices.Contains(env, "ERGO_PROGRAM_MEMORY=67108864")
-		let runnerCmd = exec.New("/tmp/testbin", []string{"--seed", "3"}).WithDir("/ws")
-		let mut resMap = Map[string, exec.Result]{}
-		resMap = resMap.Put(exec.Key(runnerCmd), exec.Result{Status: 0, Stdout: "PASS Alpha\nPASS (1 tests)\n", Stderr: ""})
-		let sc = exec.Script{Results: resMap}
-		let binOut = with context { exec.Runner: sc } {
-			ExecuteTestBinaryWithRunner("/tmp/testbin", []string{"--seed", "3"}, "app/p", "app/p", "/ws", Map[string, string]{}) catch {
-			case exec.NotFound, exec.Denied, exec.Failed:
-				assert false
-				return
-			}
-		}
-		assert binOut.Passed == 1 && binOut.ExitCode == 0
 		return
 	}
 	assert false

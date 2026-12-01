@@ -1,4 +1,8 @@
+import compiler/check/bind
+import compiler/check/load
+import compiler/check/types
 import compiler/syntax
+import option
 import slices
 import go strconv
 import strings
@@ -50,19 +54,31 @@ func lawArgsEqual(a []LawArg, b []LawArg) bool {
 	true
 }
 
+func declStartOf(prog Program, fnIdx uint32, fm FnMeta) Site {
+	match prog.DeclStart.Get(fnIdx) {
+	case option.Some{Value: s}:
+		s
+	case option.None:
+		Site{File: fm.FileName, Line: fm.Line, Col: fm.Col}
+	}
+}
+
+func escapedMessage(prog Program, declSite Site, errVal Val) string {
+	"a failure escaped the test at " + NativeSiteText(declSite) + ": " + FailureText(prog.Types, prog.Arena, errVal)
+}
+
 func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, vals []Val, isLaw bool, mapDesc bool) (VM, bool, bool, bool, string, string, Site) {
 	let mut vm = NewVM(*prog, budget)
 	vm.MapDesc = mapDesc
-	let declSite = Site{File: fm.FileName, Line: fm.Line, Col: fm.Col}
+	let declSite = declStartOf(*prog, fnIdx, fm)
 	if !initAllGlobals(prog, &vm, fm.Pkg) {
 		let faultSite = resolveFaultSite(*prog, vm, fm)
 		if vm.Ctl == CtlDefect {
 			return (vm, false, false, false, vm.Reason, DefectMessage, faultSite)
 		}
 		if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
-			let desc = DescribeVal(prog.Types, prog.Arena, vm.ErrVal)
-			let reason = "uncaught " + desc
-			return (vm, false, true, false, reason, reason, faultSite)
+			let reason = escapedMessage(*prog, declSite, vm.ErrVal)
+			return (vm, false, true, false, reason, reason, declSite)
 		}
 		return (vm, false, false, false, vm.Reason, vm.Reason, faultSite)
 	}
@@ -70,8 +86,14 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 	let faultSite = resolveFaultSite(*prog, vm, fm)
 	if vm.Ctl == CtlNone || vm.Ctl == CtlReturn {
 		if isLaw && ret.Data == uint64(0) {
-			let msg = FormatLawFalseMessage(declSite, declSite)
-			return (vm, false, false, true, "the law is false", msg, declSite)
+			let resultSite = match prog.ResultSite.Get(fnIdx) {
+			case option.Some{Value: s}:
+				s
+			case option.None:
+				declSite
+			}
+			let msg = FormatLawFalseMessage(resultSite, declSite)
+			return (vm, false, false, true, "the law is false", msg, resultSite)
 		}
 		return (vm, true, false, false, "", "", declSite)
 	}
@@ -85,9 +107,8 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 		return (vm, false, false, false, reason, msg, faultSite)
 	}
 	if vm.Ctl == CtlFail || vm.Ctl == CtlEscape {
-		let desc = DescribeVal(prog.Types, prog.Arena, vm.ErrVal)
-		let reason = "uncaught " + desc
-		return (vm, false, true, false, reason, reason, faultSite)
+		let reason = escapedMessage(*prog, declSite, vm.ErrVal)
+		return (vm, false, true, false, reason, reason, declSite)
 	}
 	if vm.Ctl == CtlDefect {
 		return (vm, false, false, false, vm.Reason, DefectMessage, faultSite)
@@ -173,7 +194,7 @@ func RunPropertyTarget(prog mut Program, wt WitnessTable, refTab RefinementTable
 	let isLaw = fm.Kind == FnKindLaw
 	let title = fm.Name
 	let mut qualName = if isLaw { "law " + fm.Name } else { fm.Name }
-	let declSite = Site{File: fm.FileName, Line: fm.Line, Col: fm.Col}
+	let declSite = declStartOf(*prog, fnIdx, fm)
 	let mut skipWhy = ""
 	let mut isRewrite = fm.IsEqLaw
 	let mut isExistential = false
@@ -502,4 +523,34 @@ test LawRunnerFormatsProvedAndShrunkVerdictsCleanly {
 	assert res.Evidence == "proved"
 	assert res.CasesRun == uint32(2)
 	assert res.VerdictLine == "ok law BoolReflexive (proved: all 2 cases)"
+}
+
+func verdictLinesOf(src string) []string {
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	let mut out = []string{}
+	for v in vs {
+		out = out.Append(v.VerdictLine)
+	}
+	out
+}
+
+// The compiled runner's text, as bin/ergo prints it (measured
+// 2026-12-01): a refuted law at its result expression and its `law`
+// keyword; an escaped failure at the `test` keyword, written by its Error
+// method.
+test RefutedAndEscapedLinesNameBinErgosSites {
+	let src = "type Boom { Code int, Why string, Fs []float64 }\n\nfunc boom() int fails Boom {\n\tBoom{Code: 1, Why: \"a b\", Fs: []float64{1.5, 2.0}}\n}\n\ntest Escapes {\n\tlet _ = try boom()\n}\n\nlaw False(x bool) {\n\tlet y = x\n\ty && !y\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 2
+	assert lines[0] == "FAIL Escapes: a failure escaped the test at p.ergo:7:1: Boom{Code:1 Why:a b Fs:[1.5 2]}"
+	assert strings.HasSuffix(lines[1], ": law refuted at p.ergo:13:2: the law is false\n\tlaw declared at p.ergo:11:1\n\treplay: ergo test p.ergo --law False")
 }
