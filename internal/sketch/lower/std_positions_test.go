@@ -157,6 +157,11 @@ func useSource(c stdMatchFunc, method bool) string {
 		if s, ok := p.Type.(*check.Signature); ok && !s.NonEscaping {
 			params[i] = args[i] + " own " + p.Type.String()
 		}
+		// A taken parameter (Settle's c own Claimed) is handed off, so
+		// use's must be own too (resources R10, R17).
+		if _, fn := p.Type.(*check.Signature); !fn && slices.Contains(sig.Takes, i) {
+			params[i] = args[i] + " own " + p.Type.String()
+		}
 	}
 	if check.TakesWorkSend(c.fn) {
 		return workUseSource(c, params, args)

@@ -2,6 +2,7 @@ package check
 
 import (
 	"math/bits"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -488,9 +489,19 @@ func (t *Named) String() string {
 	if t.Obj.Pkg != nil && t.Obj.Pkg.qualify && !IsTransitionalPreludeType(t.Obj) {
 		name = t.Obj.Pkg.Name + "." + name
 	}
-	if len(t.TArgs) > 0 {
-		parts := make([]string, len(t.TArgs))
-		for i, a := range t.TArgs {
+	// A trailing row argument left empty is not written (machines.Machine[S,
+	// E, O] has its F, R and W rows empty): the text is the source's.
+	args := t.TArgs
+	for len(args) > 0 {
+		r, ok := args[len(args)-1].(*RowArg)
+		if !ok || !r.Row.Empty() {
+			break
+		}
+		args = args[:len(args)-1]
+	}
+	if len(args) > 0 {
+		parts := make([]string, len(args))
+		for i, a := range args {
 			parts[i] = a.String()
 		}
 		name += "[" + strings.Join(parts, ", ") + "]"
@@ -554,6 +565,11 @@ func (t *Signature) String() string {
 		}
 		if s, ok := p.Type.(*Signature); ok && s.Entry {
 			b.WriteString("entry ")
+		}
+		// A taken parameter is written own (resources R19): the clause is
+		// part of the type's identity (Gap 39), so its text is too.
+		if _, fn := p.Type.(*Signature); !fn && slices.Contains(t.Takes, i) {
+			b.WriteString("own ")
 		}
 		b.WriteString(p.Type.String())
 	}
