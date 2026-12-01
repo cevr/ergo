@@ -1,0 +1,176 @@
+import compiler/syntax
+import dense
+import option
+import strings
+import utf8
+
+type catchSite { file int, braces span, text string }
+
+let compactWidth = 100
+
+func catchSites(f FileInput, fIdx int, out mut []catchSite) {
+	let p = f.Parsed
+	let t = p.Tree
+	let lines = syntax.LinesOf(f.Src)
+	let mut stack = []uint32{}
+	for i in 0..syntax.NumNodes(t) {
+		let node = syntax.NodeAt(t, i)
+		if syntax.KindOf(t, node) != syntax.KCatchExpr {
+			continue
+		}
+		let c = syntax.CatchExprOf(t, node)
+		if syntax.Len(c.Arms) != 1 {
+			continue
+		}
+		let lbrace = syntax.TokPos(p, c.Catch+1)
+		let rbrace = syntax.TokPos(p, c.Rbrace)
+		if lineOf(lines, lbrace) == lineOf(lines, rbrace) || commentBetween(p, lbrace, rbrace) {
+			continue
+		}
+		let a = syntax.CatchArmOf(t, syntax.Item(t, c.Arms, 0))
+		let caseAt = syntax.TokPos(p, a.Case)
+		let colonEnd = syntax.TokEnd(p, a.Colon)
+		if lineOf(lines, caseAt) != lineOf(lines, colonEnd) || syntax.Len(a.Body) > 1 {
+			continue
+		}
+		let mut text = "{ " + f.Src[caseAt:colonEnd]
+		if syntax.Len(a.Body) == 1 {
+			let s = syntax.Item(t, a.Body, 0)
+			let at = syntax.NodePos(p, s)
+			let end = syntax.NodeEnd(p, s)
+			if lineOf(lines, at) != lineOf(lines, end) || breaksLine(t, s, &stack) {
+				continue
+			}
+			text = text + " " + f.Src[at:end]
+		}
+		text = text + " }"
+		let before = f.Src[strings.LastIndex(f.Src[0:lbrace], "\n")+1 : lbrace]
+		let after = restOfLine(f.Src, rbrace+1)
+		if strings.Contains(after, "}") || columns(before+text+after) > compactWidth {
+			continue
+		}
+		*out = (*out).Append(catchSite{file: fIdx, braces: spanOf(lines, lbrace, rbrace+1), text: text})
+	}
+}
+
+func lineOf(lines syntax.Lines, at int) int { syntax.PositionOf(lines, at).Line }
+
+func commentBetween(p syntax.Parsed, from int, to int) bool {
+	for ci in 0..syntax.NumCommentsOf(p) {
+		let at = syntax.CommentStartAt(p, ci)
+		if at > from && at < to {
+			return true
+		}
+	}
+	false
+}
+
+func breaksLine(t syntax.Tree, id dense.ID[syntax.Node], stack mut []uint32) bool {
+	let k = syntax.KindOf(t, id)
+	if k == syntax.KSwitchStmt || k == syntax.KTypeSwitchStmt || k == syntax.KCatchExpr {
+		return true
+	}
+	if k == syntax.KBlockStmt && syntax.Len(syntax.BlockStmtOf(t, id).List) > 1 {
+		return true
+	}
+	let start = (*stack).Len()
+	*stack = syntax.Children(t, id, *stack)
+	let end = (*stack).Len()
+	for ci in start..end {
+		if breaksLine(t, syntax.NodeAt(t, int((*stack)[ci])), stack) {
+			*stack = (*stack)[:start]
+			return true
+		}
+	}
+	*stack = (*stack)[:start]
+	false
+}
+
+func restOfLine(src string, at int) string {
+	let nl = strings.IndexByte(src[at:src.Len()], '\n')
+	if nl < 0 {
+		return src[at:src.Len()]
+	}
+	src[at : at+nl]
+}
+
+func columns(line string) int { utf8.RuneCount(line) + 3*strings.Count(line, "\t") }
+
+// CheckCompactCatch emits compact-catch (L180) findings over the
+// workspace's packages: a catch of one arm of at most one statement that
+// the source spreads over lines and that fits one line of 100 columns
+// (a tab four), `v = f() catch { case Bad: 0 }`. A catch whose case head
+// or statement spans lines, holds a comment, or holds what the formatter
+// breaks (a match, a catch, a block of more statements), or whose line
+// ends an enclosing block, is not one. Its fix writes the catch on that
+// line, which `ergo fmt` keeps (tooling.md, Formatter); the fix moves
+// only blanks, so the tree is the same. It reads a package's catch sites
+// from its PackageCopies when the run kept them, else from its trees. A
+// generated package is not read.
+func CheckCompactCatch(inp Input, w Workspace, sev uint8, out mut []Finding) {
+	if sev == SeverityOff {
+		return
+	}
+	for wp in w.Packages {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= inp.Units.Len() {
+			continue
+		}
+		let sites = match wp.Copies {
+		case option.Some{c}:
+			c.Catches
+		case option.None:
+			catchSitesOf(inp.Units[wp.Unit])
+		}
+		for s in sites {
+			if s.file >= wp.Files.Len() {
+				continue
+			}
+			*out = (*out).Append(stampFinding("compact-catch", sev, Finding{
+				..EmptyFinding(),
+				File:    wp.Files[s.file],
+				Offset:  s.braces.at,
+				Length:  s.braces.end - s.braces.at,
+				Line:    s.braces.line,
+				Column:  s.braces.column,
+				Message: "a catch of one arm and one statement fits one line: write it there",
+				HasFix:  true,
+				Fix:     Fix{Rule: "compact-catch", InsertAt: s.braces.at, Replace: s.braces.end - s.braces.at, Text: s.text},
+			}))
+		}
+	}
+}
+
+func catchSitesOf(u UnitInput) []catchSite {
+	let mut sites = []catchSite{}
+	if u.Dependency {
+		return sites
+	}
+	for fIdx, f in u.Files {
+		if !f.Parsed.Failed {
+			catchSites(f, fIdx, &sites)
+		}
+	}
+	sites
+}
+
+let compactCatchSource = "type Bad {}\ntype Worse {}\nfunc f(n int) int fails Bad | Worse {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tif n > 9 {\n\t\treturn Worse\n\t}\n\tn\n}\nfunc a() int {\n\tlet v = f(1) catch {\n\tcase Bad, Worse:\n\t\t0\n\t}\n\tv\n}\nfunc b() int {\n\tf(2) catch {\n\tcase Bad, Worse:\n\t\treturn 1\n\t}\n}\nfunc c() int {\n\tf(3) catch {\n\tcase Bad:\n\t\t1\n\tcase Worse:\n\t\t2\n\t}\n}\nfunc d() int {\n\tf(4) catch {\n\tcase Bad, Worse:\n\t\t// kept\n\t\t3\n\t}\n}\nfunc e() int {\n\tf(5) catch {\n\tcase Bad, Worse:\n\t\tmatch 1 {\n\t\tcase _:\n\t\t\t4\n\t\t}\n\t}\n}\n"
+
+test CompactCatchFixRechecksClean {
+	let (diags, inp, ws) = sourceRuleInput(compactCatchSource)
+	assert diags == 0
+	let mut fs = []Finding{}
+	CheckCompactCatch(inp, ws, SeverityWarning, &fs)
+	let mut lines = []int{}
+	for f in SortFindings(fs) {
+		lines = lines.Append(f.Line)
+		assert f.HasFix && f.Code == "L180"
+	}
+	assert lines == []int{13, 20}
+	let fixed = fixedSource(compactCatchSource, fs)
+	assert strings.Contains(fixed, "\tlet v = f(1) catch { case Bad, Worse: 0 }\n") && strings.Contains(fixed, "\tf(2) catch { case Bad, Worse: return 1 }\n")
+	assert syntax.Shape(syntax.Parse(fixed)) == syntax.Shape(syntax.Parse(compactCatchSource))
+	let (after, inp2, ws2) = sourceRuleInput(fixed)
+	let mut again = []Finding{}
+	CheckCompactCatch(inp2, ws2, SeverityWarning, &again)
+	assert after == 0 && again.Len() == 0
+}

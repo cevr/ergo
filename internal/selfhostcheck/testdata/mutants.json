@@ -256,6 +256,30 @@
       ]
     },
     {
+      "name": "rsi-compact-catch-two-arms",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "if syntax.Len(c.Arms) != 1 || p.ln(lbrace)",
+      "to": "if syntax.Len(c.Arms) > 2 || p.ln(lbrace)",
+      "rule": "Only a catch of one arm stays on one line; two arms print as the block.",
+      "killers": [
+        "compiler/format:law:CompactCatchRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-compact-catch-never",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS",
+      "file": "compiler/format/nodes.ergo",
+      "from": "\t\tif p.catchOneLine(c) {",
+      "to": "\t\tif false {",
+      "rule": "A one-arm catch written on one line stays on that line.",
+      "killers": [
+        "compiler/format:law:CompactCatchRoundTrips"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "sh-forces-break-misses-catch",
       "origin": "wf10/selfhost/SH1",
       "file": "compiler/format/span.ergo",

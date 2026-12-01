@@ -10,14 +10,14 @@ import strings
 // CopiesTextVersion names the form EncodePackageCopies writes: a change
 // of the form or of what PackageCopiesOf computes is a new version, and a
 // text of another version decodes to none.
-let CopiesTextVersion = "ergo-lint-copies/2"
+let CopiesTextVersion = "ergo-lint-copies/3"
 
 // PackageCopies is what a run whose rules read only copies (ReadsOnlyCopies)
 // takes from a package's trees: the paths it imports, which of its files
-// keep their tree (KeepsTree, in file order), its Copies and its
-// RecordFacts. A store keeps it in place of the trees, keyed by the files'
-// bytes.
-type PackageCopies { Imports []string, Keep []bool, Copies Copies, Records RecordFacts }
+// keep their tree (KeepsTree, in file order), its Copies, its
+// RecordFacts and the catches compact-catch reports. A store keeps it in
+// place of the trees, keyed by the files' bytes.
+type PackageCopies { Imports []string, Keep []bool, Copies Copies, Records RecordFacts, Catches []catchSite }
 
 // PackageCopiesOf is u's PackageCopies, read from its trees. A package
 // outside the workspace (Dependency) has no copies a rule weighs and
@@ -28,7 +28,7 @@ func PackageCopiesOf(u UnitInput) PackageCopies {
 	} else {
 		slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
 	}
-	PackageCopies{Imports: bind.Imports(files), Keep: slices.Transform(u.Files, func(f FileInput) bool { !u.Dependency && KeepsTree(f) }), Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u)}
+	PackageCopies{Imports: bind.Imports(files), Keep: slices.Transform(u.Files, func(f FileInput) bool { !u.Dependency && KeepsTree(f) }), Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u), Catches: catchSitesOf(u)}
 }
 
 // EncodePackageCopies is p as text DecodePackageCopies reads back: every
@@ -82,6 +82,12 @@ func EncodePackageCopies(p PackageCopies) string {
 		}
 	}
 	putRecordFacts(&b, p.Records)
+	putInt(&b, p.Catches.Len())
+	for s in p.Catches {
+		putInt(&b, s.file)
+		putSpan(&b, s.braces)
+		PutField(&b, s.text)
+	}
 	PutField(&b, "end")
 	b.String()
 }
@@ -366,6 +372,14 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		raws = raws.Append(rawCopy{pkg: pkg, at: at, own: own, row: row, file: file, kind: kind, name: name, line: line, lines: lines, exact: exact, shape: shape, open: open, imports: imports, spots: spots})
 	}
 	let records = try readRecordFacts(r)
+	let nc = try readCount(r)
+	let mut catches = []catchSite{}
+	for _ in 0..nc {
+		let file = try readInt(r)
+		let braces = try readSpan(r)
+		let text = try readField(r)
+		catches = catches.Append(catchSite{file: file, braces: braces, text: text})
+	}
 	if try readField(r) != "end" {
 		return badCopiesText
 	}
@@ -377,7 +391,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		let d = semhash.Decl{File: x.file, Row: dense.IDAt(count, x.row), Kind: x.kind, Name: x.name, Line: x.line, Lines: x.lines, Exact: x.exact, Shape: x.shape, Open: x.open, Imports: x.imports, Spots: x.spots}
 		copyOf{pkg: x.pkg, d: d, own: x.own, at: x.at}
 	})
-	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records}
+	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records, Catches: catches}
 }
 
 // rawCopy is a copyOf as its text holds it, its row a position the
@@ -400,7 +414,7 @@ type rawCopy {
 }
 
 // CopiesTextRoundTrips: the text of a package's PackageCopies decodes to
-// them, its RecordFacts among them, and every cut of it decodes to none,
+// them, its RecordFacts and Catches among them, and every cut of it decodes to none,
 // so a store that kept the text gives back what PackageCopiesOf gave or
 // nothing.
 law CopiesTextRoundTrips(pick int, cut int) {
