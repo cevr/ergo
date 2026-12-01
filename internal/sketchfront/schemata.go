@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"ergo.local/prototype/internal/schemata"
 	"ergo.local/prototype/internal/sketch/build"
@@ -118,7 +117,8 @@ func (p *program) holds(abs string) bool {
 	if _, ok := p.file(filepath.Clean(abs)); ok {
 		return true
 	}
-	return strings.Contains(filepath.ToSlash(abs), "/internal/sketch/std/")
+	_, ok := stdSource(hostFS{}, abs)
+	return ok
 }
 
 // foldVariants lowers the program once per mutant, with its file

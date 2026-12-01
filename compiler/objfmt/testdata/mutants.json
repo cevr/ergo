@@ -635,7 +635,7 @@
       "name": "objfmt-amd64-float-div-as-mul",
       "origin": "objfmt floats",
       "file": "compiler/objfmt/amd64emit.ergo",
-      "decl": "FloatArith",
+      "decl": "floatArithCode",
       "from": "op == FloatDiv { 0x5E }",
       "to": "op == FloatDiv { 0x59 }",
       "rule": "A float division is DIVSD/DIVSS (0F 5E), GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-11-30).",
@@ -653,6 +653,42 @@
       "rule": "A float division is FDIV, GNU as's bytes (Arm64FloatFormsEncode). Killed by hand (2026-11-30).",
       "killers": [
         "compiler/objfmt:law:Arm64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-float-jump-unless-lt-is-jb",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/amd64emit.ergo",
+      "decl": "FloatJumpUnless",
+      "from": "\t\ta.Jcc(if rel == CondLt { uint8(0x6) } else { uint8(0x2) }, l)\n\t} else if rel == CondGt",
+      "to": "\t\ta.Jcc(if rel == CondLt { uint8(0x2) } else { uint8(0x2) }, l)\n\t} else if rel == CondGt",
+      "rule": "The complement of a float a < b, NaN included, is JBE after UCOMISD b, a: GNU as's bytes (Amd64FloatFormsEncode). Killed by hand (2026-12-01).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
+      ]
+    },
+    {
+      "name": "objfmt-rodata-word-shared-by-wrong-value",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/object.ergo",
+      "decl": "RodataWord",
+      "from": "\t\tif b == bits {",
+      "to": "\t\tif b != bits {",
+      "rule": "Two float constants share a .rodata word only when their bits are equal. Unjudged (crunch): floatexpr programs read several constants.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "objfmt-imul-imm-always-short",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/objfmt/amd64.ergo",
+      "decl": "ImulImm",
+      "from": "\tlet short = imm >= -128 && imm <= 127",
+      "to": "\tlet short = true",
+      "rule": "An immediate past a byte is IMUL's four-byte form (69 /r id), GNU as's bytes (Amd64FloatFormsEncode).",
+      "killers": [
+        "compiler/objfmt:law:Amd64FloatFormsEncode"
       ]
     }
   ]

@@ -88,7 +88,7 @@ func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ss
 		return first
 	}
 	let k = f.Slots.Len()
-	let fr = frame{off: []int{0}.Repeat(k), words: req.Words, size: 0, sretOff: 0, alloc: first, imm: imm, addr: addr, saved: []uint8{}, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded}
+	let fr = frame{off: []int{0}.Repeat(k), words: req.Words, size: 0, sretOff: 0, alloc: first, imm: imm, addr: addr, saved: []uint8{}, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded, rechecked: rechecks(f)}
 	let pinned = pinnedList(f, nativeplan.PinnedSlots(p, f))
 	let sret = try returnsInMemory(p, f.Results, true)
 	let entryRax = prologueRax(f, req, fr, pinned)
@@ -277,7 +277,16 @@ func opScratch(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sr
 			if memWord(fr, x.B, 0) { out.Append(rcx) } else { out }
 		}
 	case nativeobj.Index as x:
-		if kindOf(p, f, x.Slice) != nativeobj.KSlice {
+		if kindOf(p, f, x.Slice) != nativeobj.KSlice || x.Fields.Len() > 0 {
+			return allScratch
+		}
+		let ew = nativeplan.SlotWords(p, p.Types[f.Slots[x.Slice]].Elem) catch {
+		case nativeplan.NotLowered:
+			return allScratch
+		}
+		if ew != 1 {
+			// emitIndexWords: the element's word index (rax), the base
+			// (rcx), each word (rdx).
 			return allScratch
 		}
 		// The index (rax), the length for the bounds check (rcx) and the
