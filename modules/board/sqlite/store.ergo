@@ -42,12 +42,6 @@ func OpenDB(db sql.DB, admins []board.Principal, now board.Timestamp) Store fail
 	Store{db: db}
 }
 
-// Open opens or creates a file-backed WAL SQLite board store at path with the
-// default admin principal.
-func Open(path string) (Store, sqlite.DB) fails board.StoreFailed needs go.Foreign {
-	try OpenWithAdmins(path, []board.Principal{board.DefaultAdmin()}, 0)
-}
-
 // OpenWithAdmins opens or creates a file-backed WAL SQLite board store at path
 // seeded with admins at timestamp now when fresh.
 func OpenWithAdmins(path string, admins []board.Principal, now board.Timestamp) (Store, sqlite.DB) fails board.StoreFailed needs go.Foreign {
@@ -75,11 +69,6 @@ func OpenWithAdmins(path string, admins []board.Principal, now board.Timestamp) 
 	(st, raw)
 }
 
-// OpenMemory opens an isolated in-memory SQLite board store.
-func OpenMemory() (Store, sqlite.DB) fails board.StoreFailed needs go.Foreign {
-	try Open(":memory:")
-}
-
 type failedDB {
 	reason string,
 } implements sql.DB
@@ -96,11 +85,12 @@ func Begin(d failedDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Tim
 	return sql.Closed{Message: "board store did not open: \(d.reason)"}
 }
 
-// NewStore opens a fresh in-memory SQLite board store for contract-law runs.
+// NewStore opens a fresh in-memory SQLite board store for contract-law runs,
+// seeded with the fixture SampleAdmin.
 // When SQLite cannot open, every operation of the store it returns fails
 // StoreFailed with the reason, so every contract law over it fails.
 func NewStore() Store needs go.Foreign {
-	let (st, _) = OpenMemory() catch {
+	let (st, _) = OpenWithAdmins(":memory:", []board.Principal{board.SampleAdmin()}, 0) catch {
 	case board.StoreFailed as e:
 		return Store{db: failedDB{reason: e.Reason}}
 	}

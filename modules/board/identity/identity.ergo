@@ -1,0 +1,96 @@
+import github.com/cevr/ergo/modules/board/board
+import http
+
+// ListenerRefused reports that an identity provider will not vouch for the
+// requests that arrive on a listener at Addr.
+type ListenerRefused {
+	Addr   string,
+	Reason string,
+}
+
+// Identity is the board server's one identity seam: called once per request,
+// it answers the principal that the request's credential proves, or
+// Unauthenticated. It keeps no token store of its own; a provider reads only
+// the request (the pilot's tailnet provider reads the login header that
+// tailscale serve adds). Headers a client sets for the board (Board-User,
+// Board-Auth, Board-Profile) never name the principal.
+type Identity {
+	// Identify answers the principal req's credential proves; a request with
+	// no credential, or one this provider does not know, fails Unauthenticated.
+	Identify(req http.Request) board.Principal fails board.Unauthenticated,
+
+	// Admit answers addr when this provider may vouch for the requests that
+	// arrive on a listener there, and fails ListenerRefused otherwise.
+	Admit(addr string) string fails ListenerRefused,
+
+	// Name is the provider's name, which whoami reports as auth.
+	Name() string,
+
+	// NoCredentialIsUnauthenticated: a request that carries no header at all
+	// proves no one.
+	law NoCredentialIsUnauthenticated(path string) {
+		let _ = Identify(bareRequest(path, []http.Field{})) catch {
+		case board.Unauthenticated:
+			return true
+		}
+		false
+	},
+
+	// BoardHeadersNeverIdentify: the headers a client sets for the board name
+	// no principal, whatever they say.
+	law BoardHeadersNeverIdentify(user string, profile string) {
+		let _ = Identify(bareRequest("/rpc", boardHeaders(user, profile))) catch {
+		case board.Unauthenticated:
+			return true
+		}
+		false
+	},
+
+	// BoardHeadersNeverChangeTheIdentity: adding the board's client headers to
+	// a request changes neither whether it is identified nor as whom.
+	law BoardHeadersNeverChangeTheIdentity(name string, value string, user string) {
+		let own = []http.Field{http.Field{Name: name, Value: value}}
+		let plain = bareRequest("/rpc", own)
+		let dressed = bareRequest("/rpc", dressedWith(own, user))
+		let a = Identify(plain) catch {
+		case board.Unauthenticated:
+			let _ = Identify(dressed) catch {
+			case board.Unauthenticated:
+				return true
+			}
+			return false
+		}
+		let b = Identify(dressed) catch {
+		case board.Unauthenticated:
+			return false
+		}
+		a == b
+	},
+}
+
+func boardHeaders(user string, profile string) []http.Field {
+	[]http.Field{
+		http.Field{Name: "Board-User", Value: user},
+		http.Field{Name: "Board-Auth", Value: user},
+		http.Field{Name: "Board-Profile", Value: profile},
+	}
+}
+
+func dressedWith(own []http.Field, user string) []http.Field {
+	let mut out = own
+	for f in boardHeaders(user, "fx") {
+		out = out.Append(f)
+	}
+	out
+}
+
+func bareRequest(path string, header []http.Field) http.Request {
+	http.Request{
+		Method:  "POST",
+		Path:    path,
+		RawPath: path,
+		Query:   []http.Field{},
+		Header:  header,
+		Body:    http.Buffered{Text: ""},
+	}
+}

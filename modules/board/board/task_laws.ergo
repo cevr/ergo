@@ -237,13 +237,13 @@ law OversizedPlanRefused(extra int) {
 func sampleTaskOwner(idx int) Caller {
 	match ((idx % 4) + 4) % 4 {
 	case 0:
-		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 	case 1:
-		Caller{Principal: "google:alice", Profile: "fx", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "fx", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 	case 2:
-		Caller{Principal: "google:bob", Profile: "", Role: Member, Kind: Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:bob", Profile: "", Role: Member, Kind: Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 	case _:
-		Caller{Principal: "google:carol", Profile: "bot", Role: Member, Kind: Person, Email: "carol@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:carol", Profile: "bot", Role: Member, Kind: Person, Email: "carol@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 	}
 }
 
@@ -251,8 +251,8 @@ func sampleTaskOwner(idx int) Caller {
 // TaskOwnerUntrusted whenever the task's owner is outside the claimer's
 // generated trust set, and succeeds whenever the owner is trusted.
 law TrustSetEnforcedAtClaim(ownerIdx int, trustedBits int) {
-	let claimer = Caller{Principal: "google:alice", Profile: "runner", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	let alice = Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	let claimer = Caller{Principal: "google:alice", Profile: "runner", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	let alice = Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 	let ownerCaller = sampleTaskOwner(ownerIdx)
 	let ownerActor = ActorOf(ownerCaller)
 	let s0 = InitialState([]Principal{taskOwnerPrincipal()}, 100)

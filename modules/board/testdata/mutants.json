@@ -534,6 +534,92 @@
       "killers": [
         "modules/board/memory:law:board.Store.FreshStoreAnswers"
       ]
+    },
+    {
+      "name": "board-serve-unidentified-runs-as-admin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\treturn unauthenticated(s)\n",
+      "to": "\t\tboard.SampleAdmin()\n",
+      "rule": "A request its identity provider cannot identify is 401 Unauthenticated and runs nothing.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:UnidentifiedRequestIsUnauthorized",
+          "modules/board/serve:law:UnknownLoginIsUnauthorized"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:UnidentifiedRequestIsUnauthorized",
+        "modules/board/serve:law:UnknownLoginIsUnauthorized"
+      ]
+    },
+    {
+      "name": "board-serve-profile-dropped",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/server.ergo",
+      "from": "\t\tProfile:         profile,\n",
+      "to": "\t\tProfile:         \"\",\n",
+      "rule": "A Board-Profile header narrows the identified person to that agent profile; it never leaves the person's full rights.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ProfileOnlyNarrows"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ProfileOnlyNarrows"
+      ]
+    },
+    {
+      "name": "board-whoami-drops-auth",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/api.ergo",
+      "from": "\t\tAuth:      s.caller.Auth,\n",
+      "to": "\t\tAuth:      \"\",\n",
+      "rule": "whoami reports the identity provider that verified the caller.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:law:ForgedBoardUserIsIgnored"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:law:ForgedBoardUserIsIgnored"
+      ]
+    },
+    {
+      "name": "board-tailnet-admits-any-listener",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\tif !loopbackHost(host) {\n",
+      "to": "\tif false {\n",
+      "rule": "The tailnet identity provider refuses every listener that is not loopback.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:test:TestAdmitsOnlyLoopback",
+          "modules/board/serve:test:TestTailnetIdentityServesOnlyOnLoopback"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:test:TestAdmitsOnlyLoopback",
+        "modules/board/serve:test:TestTailnetIdentityServesOnlyOnLoopback"
+      ]
+    },
+    {
+      "name": "board-tailnet-trusts-board-user",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/tailnet/tailnet.ergo",
+      "from": "\t\tif strings.ToLower(f.Name) == strings.ToLower(LoginHeader) {\n",
+      "to": "\t\tif strings.ToLower(f.Name) == strings.ToLower(LoginHeader) || strings.EqualFold(f.Name, \"Board-User\") {\n",
+      "rule": "Only the tailnet login header identifies; a client's Board-User header never does.",
+      "anchor": {
+        "tests": [
+          "modules/board/tailnet:law:UnlistedOrRepeatedLoginIsRefused",
+          "modules/board/tailnet:law:identity.Identity.BoardHeadersNeverIdentify"
+        ]
+      },
+      "killers": [
+        "modules/board/tailnet:law:UnlistedOrRepeatedLoginIsRefused",
+        "modules/board/tailnet:law:identity.Identity.BoardHeadersNeverIdentify"
+      ]
     }
   ]
 }

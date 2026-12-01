@@ -309,7 +309,7 @@ func showBoardRes(r boardRes) string {
 }
 
 test BoardStoreConcurrentLinearizable {
-	let admins = board.DefaultAdmins()
+	let admins = board.SamplePrincipals()
 	let store = NewWithAdmins(admins, 100)
 	let start = boardStory{state: board.InitialState(admins, 100), head: 0}
 	let plans = [][]boardAct{

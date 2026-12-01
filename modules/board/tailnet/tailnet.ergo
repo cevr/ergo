@@ -1,0 +1,270 @@
+import github.com/cevr/ergo/modules/board/board
+import github.com/cevr/ergo/modules/board/identity
+import http
+import option
+import strconv
+import strings
+
+// LoginHeader is the header tailscale serve adds with the caller's tailnet
+// login; a client's own copy never reaches a loopback listener behind it.
+let LoginHeader = "Tailscale-User-Login"
+
+// Login maps one tailnet login to the principal it proves.
+type Login {
+	Login     string,
+	Principal board.Principal,
+}
+
+// Provider is the tailnet pilot's identity provider (spec 7.8, pilot A): the
+// listener is on loopback behind tailscale serve, and a request is the
+// principal its tailnet login maps to in a fixed list, or Unauthenticated.
+// It is not a Google Workspace sign-in, and whoami says so (auth: tailnet).
+type Provider {
+	logins Map[string, board.Principal],
+} implements identity.Identity
+
+// NewProvider builds the provider over a fixed list of logins; a login is
+// matched without case, and a later entry for one login replaces an earlier.
+func NewProvider(logins []Login) Provider {
+	let mut m = Map[string, board.Principal]{}
+	for l in logins {
+		let key = normalLogin(l.Login)
+		if key != "" {
+			m = m.Put(key, l.Principal)
+		}
+	}
+	Provider{logins: m}
+}
+
+func normalLogin(login string) string { strings.ToLower(strings.TrimSpace(login)) }
+
+// Identify answers the principal req's one tailnet login header maps to. A
+// request with no such header, with more than one, or with a login the list
+// does not hold fails Unauthenticated.
+func Identify(p Provider, req http.Request) board.Principal fails board.Unauthenticated {
+	let mut found = ""
+	let mut count = 0
+	for f in req.Header {
+		if strings.ToLower(f.Name) == strings.ToLower(LoginHeader) {
+			found = f.Value
+			count = count + 1
+		}
+	}
+	if count != 1 {
+		return board.Unauthenticated
+	}
+	let key = normalLogin(found)
+	if key == "" {
+		return board.Unauthenticated
+	}
+	match p.logins.Get(key) {
+	case option.Some[board.Principal] as pr:
+		pr.Value
+	case option.None:
+		board.Unauthenticated
+	}
+}
+
+// Admit answers addr only for a loopback listener (localhost, 127.0.0.0/8,
+// ::1): the login header is trusted only because tailscale serve is the one
+// client that can reach the listener.
+func Admit(p Provider, addr string) string fails identity.ListenerRefused {
+	let _ = p
+	let host = hostOf(addr)
+	if !loopbackHost(host) {
+		return identity.ListenerRefused{Addr: addr, Reason: "the tailnet identity provider serves only on a loopback listener behind tailscale serve"}
+	}
+	addr
+}
+
+// Name is "tailnet".
+func Name(p Provider) string {
+	let _ = p
+	"tailnet"
+}
+
+func hostOf(addr string) string {
+	let trimmed = strings.TrimSpace(addr)
+	if strings.HasPrefix(trimmed, "[") {
+		let close = strings.Index(trimmed, "]")
+		if close <= 1 {
+			return ""
+		}
+		return trimmed[1:close]
+	}
+	let colon = strings.LastIndex(trimmed, ":")
+	if colon < 0 {
+		return trimmed
+	}
+	trimmed[0:colon]
+}
+
+func loopbackHost(host string) bool {
+	let lower = strings.ToLower(host)
+	if lower == "localhost" || lower == "::1" || lower == "0:0:0:0:0:0:0:1" {
+		return true
+	}
+	let parts = strings.Split(lower, ".")
+	if parts.Len() != 4 || parts[0] != "127" {
+		return false
+	}
+	for part in parts {
+		if part.Len() == 0 || part.Len() > 3 {
+			return false
+		}
+		let v = strconv.ParseInt(part, 10, 64) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			return false
+		}
+		if v < int64(0) || v > int64(255) {
+			return false
+		}
+	}
+	true
+}
+
+// Malformed reports a line of a login list that is not
+// "LOGIN PRINCIPAL HANDLE EMAIL ROLE [NAME...]".
+type Malformed {
+	Line   int,
+	Reason string,
+}
+
+// Parse reads a login list: one entry a line, "LOGIN PRINCIPAL HANDLE EMAIL
+// ROLE [NAME...]", ROLE "admin" or "member"; blank lines and lines that start
+// with # are skipped. Every entry is an active person.
+func Parse(text string) []Login fails Malformed {
+	let mut out = []Login{}
+	for i, raw in strings.Split(text, "\n") {
+		let line = strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		let fields = strings.Fields(line)
+		if fields.Len() < 5 {
+			return Malformed{Line: i + 1, Reason: "want LOGIN PRINCIPAL HANDLE EMAIL ROLE [NAME...]"}
+		}
+		let role = match fields[4] {
+		case "admin":
+			board.Admin
+		case "member":
+			board.Member
+		case _:
+			return Malformed{Line: i + 1, Reason: "role must be admin or member"}
+		}
+		let name = if fields.Len() > 5 { strings.Join(fields[5:], " ") } else { fields[2] }
+		out = out.Append(Login{
+			Login:     fields[0],
+			Principal: board.Principal{ID: fields[1], Kind: board.Person, Handle: fields[2], Email: fields[3], Name: name, Role: role, State: board.Active},
+		})
+	}
+	if out.Len() == 0 {
+		return Malformed{Line: 0, Reason: "the login list holds no entry"}
+	}
+	out
+}
+
+// Principals are the principals of logins, in order, for seeding a store.
+func Principals(logins []Login) []board.Principal {
+	let mut out = []board.Principal{}
+	for l in logins {
+		out = out.Append(l.Principal)
+	}
+	out
+}
+
+func sampleLogins() []Login {
+	[]Login{
+		Login{Login: "owner@example.com", Principal: board.Principal{ID: "google:owner", Kind: board.Person, Handle: "owner", Email: "owner@example.com", Name: "Owner", Role: board.Admin, State: board.Active}},
+		Login{Login: "Member@Example.com", Principal: board.Principal{ID: "google:member", Kind: board.Person, Handle: "member", Email: "member@example.com", Name: "Member", Role: board.Member, State: board.Active}},
+	}
+}
+
+func loginRequest(fields []http.Field) http.Request {
+	http.Request{Method: "POST", Path: "/mcp", RawPath: "/mcp", Query: []http.Field{}, Header: fields, Body: http.Buffered{Text: ""}}
+}
+
+// ListedLoginIsItsPrincipal: a listed login, in any case, proves exactly its
+// principal, whatever board headers the client adds.
+law ListedLoginIsItsPrincipal(pick int, user string) {
+	let logins = sampleLogins()
+	let n = logins.Len()
+	let l = logins[((pick%n)+n)%n]
+	let p = NewProvider(logins)
+	let req = loginRequest([]http.Field{
+		http.Field{Name: "tailscale-user-login", Value: strings.ToUpper(l.Login)},
+		http.Field{Name: "Board-User", Value: user},
+	})
+	let got = Identify(p, req) catch {
+	case board.Unauthenticated:
+		return false
+	}
+	got == l.Principal
+}
+
+// UnlistedOrRepeatedLoginIsRefused: a login the list does not hold, an empty
+// one, and a request with two login headers prove no one.
+law UnlistedOrRepeatedLoginIsRefused(stranger string) {
+	let p = NewProvider(sampleLogins())
+	let strangerKnown = normalLogin(stranger) == "owner@example.com" || normalLogin(stranger) == "member@example.com"
+	let cases = []http.Request{
+		loginRequest([]http.Field{http.Field{Name: LoginHeader, Value: "  "}}),
+		loginRequest([]http.Field{http.Field{Name: LoginHeader, Value: "owner@example.com"}, http.Field{Name: LoginHeader, Value: "member@example.com"}}),
+		loginRequest([]http.Field{http.Field{Name: "Board-User", Value: "owner@example.com"}}),
+	}
+	for r in cases {
+		let _ = Identify(p, r) catch {
+		case board.Unauthenticated:
+			continue
+		}
+		return false
+	}
+	if strangerKnown {
+		return true
+	}
+	let _ = Identify(p, loginRequest([]http.Field{http.Field{Name: LoginHeader, Value: stranger}})) catch {
+	case board.Unauthenticated:
+		return true
+	}
+	false
+}
+
+test TestAdmitsOnlyLoopback {
+	let p = NewProvider(sampleLogins())
+	for addr in []string{"127.0.0.1:0", "127.42.0.1:9000", "localhost:8080", "[::1]:8080"} {
+		let got = Admit(p, addr) catch {
+		case identity.ListenerRefused:
+			""
+		}
+		assert got == addr
+	}
+	for addr in []string{"100.64.0.1:0", "100.100.100.100:8080", "[fd7a:115c:a1e0::1]:8080", "0.0.0.0:8080", "192.168.1.10:8080", "127.0.0.1.example.com:80", "1270.0.0.1:80"} {
+		let mut refused = false
+		let _ = Admit(p, addr) catch {
+		case identity.ListenerRefused:
+			refused = true
+			""
+		}
+		assert refused
+	}
+}
+
+test TestParseLoginList {
+	let text = "# owner only\n\nowner@example.com google:owner owner owner@example.com admin The Owner\n"
+	let logins = Parse(text) catch {
+	case Malformed:
+		assert false
+		[]Login{}
+	}
+	assert logins.Len() == 1
+	assert logins[0].Principal.Role == board.Admin && logins[0].Principal.Name == "The Owner"
+	let mut bad = 0
+	for t in []string{"", "# none\n", "owner@example.com google:owner owner\n", "a b c d root\n"} {
+		let _ = Parse(t) catch {
+		case Malformed:
+			bad = bad + 1
+			[]Login{}
+		}
+	}
+	assert bad == 4
+}

@@ -8,19 +8,19 @@ import sync
 import tasks
 
 func testAdminCaller() board.Caller {
-	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func testAliceCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func testAliceAgentCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func testBobCaller() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func agreementCommands() []board.Command {
@@ -199,7 +199,7 @@ type SqliteSuite {
 	// commands against both memory.Store and sqlite.Store (including reopen from
 	// disk) and verifies identical results, snapshots, logs, folds, and searches.
 	law TestSqliteAgreesWithMemory(steps []int) {
-		let admins = board.DefaultAdmins()
+		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let mem = memory.NewWithAdmins(admins, 100)
 		let sq = OpenAt("agree", admins, 100) catch {
@@ -319,7 +319,7 @@ type SqliteSuite {
 	law TestSqliteCrashAtomicity(seed int) {
 		let _ = seed
 		let slot = sync.Modify(crashSlotCounter, func(cur int) (int, int) { (cur + 1, cur % 16) })
-		let admins = board.DefaultAdmins()
+		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let st0 = OpenAt("crash", admins, 100) catch {
 		case _:
@@ -409,7 +409,7 @@ type SqliteSuite {
 	// expected-position serialization with zero lost writes.
 	law TestSqliteConcurrentWriters(round int) {
 		let _ = round
-		let admins = board.DefaultAdmins()
+		let admins = board.SamplePrincipals()
 		let initial = board.InitialState(admins, 100)
 		let stA = OpenAt("concurrent", admins, 100) catch {
 		case _:
@@ -473,7 +473,7 @@ type SqliteSuite {
 	// TestSqliteOnlineBackup backs up a populated store via VACUUM INTO,
 	// reopens the backup, and verifies full state, log, and FTS search parity.
 	law TestSqliteOnlineBackup() {
-		let admins = board.DefaultAdmins()
+		let admins = board.SamplePrincipals()
 		let st = OpenAt("live", admins, 100) catch {
 		case _:
 			CleanUp()
@@ -536,7 +536,7 @@ type SqliteSuite {
 	// TestSqliteSchemaVersionFence verifies that reopening a database carrying
 	// an unknown or newer schema_version fails cleanly with StoreFailed.
 	law TestSqliteSchemaVersionFence() {
-		let admins = board.DefaultAdmins()
+		let admins = board.SamplePrincipals()
 		let _ = OpenAt("fence", admins, 100) catch {
 		case _:
 			CleanUp()

@@ -29,18 +29,18 @@ type BoardMemOpenErr { Why string }
 type BoardMemDriveErr { Why string }
 
 func bmAlphaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.AdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "alpha", Caller: board.SampleAdminCaller(), Limit: 20}
 }
 
 func bmBetaQuery() board.SearchQuery {
-	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "beta", Caller: board.AdminCaller(), Limit: 20}
+	board.SearchQuery{Board: board.DefaultBoard, Channel: "dev", Query: "beta", Caller: board.SampleAdminCaller(), Limit: 20}
 }
 
 func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 	match cmd {
 	case bmPostAlpha:
 		board.PostMessage{
-			Caller:         board.AdminCaller(),
+			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "alpha roadmap \(step) " + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -51,7 +51,7 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmPostBeta:
 		board.PostMessage{
-			Caller:         board.AdminCaller(),
+			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "beta release \(step)",
@@ -62,7 +62,7 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmStaleCommit:
 		board.PostMessage{
-			Caller:         board.AdminCaller(),
+			Caller:         board.SampleAdminCaller(),
 			Board:          board.DefaultBoard,
 			Channel:        "dev",
 			Text:           "stale attempt \(step)",
@@ -73,7 +73,7 @@ func bmCmdToBoard(cmd bmCmd, step int) board.Command {
 		}
 	case bmDeleteFirst:
 		board.DeleteMessage{
-			Caller:     board.AdminCaller(),
+			Caller:     board.SampleAdminCaller(),
 			Board:      board.DefaultBoard,
 			ID:         "msg_1",
 			IfRevision: 0,
@@ -105,7 +105,7 @@ func bmApplyModel(st board.State, head int, cmd bmCmd, step int) (board.State, i
 }
 
 func bmFold(ops []bmCmd) (board.State, int) {
-	let mut st = board.InitialState([]board.Principal{board.DefaultAdmin()}, 0)
+	let mut st = board.InitialState([]board.Principal{board.SampleAdmin()}, 0)
 	let mut head = 0
 	for i, op in ops {
 		let (ns, nh, _) = bmApplyModel(st, head, op, i+1)

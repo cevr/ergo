@@ -11,15 +11,15 @@ import task
 import time
 
 func testAlice() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func testBob() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func testWorker(profile string) board.Caller {
-	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func isMatchText(ev board.Event, needle string) bool {
@@ -178,7 +178,7 @@ test TestBindGuardRefusesNonTailnet {
 
 test TestWaitHubExploreNothingMissedNothingTwice {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let hub = NewWaitHub()
 	let writer = NewWriter(store, hub, option.None)
 	let writerReady = sync.NewLatch()
@@ -279,7 +279,7 @@ test TestWaitHubExploreNothingMissedNothingTwice {
 
 test TestWaitHubScanRegisterRace {
 	let clock = time.NewManual(1000)
-	let raceStoreMem = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let raceStoreMem = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let raceHub = NewWaitHub()
 	let raceHubReady = sync.NewLatch()
 
@@ -335,7 +335,7 @@ test TestWaitHubScanRegisterRace {
 
 test TestClaimRaceExploreOneWinner {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let hub = NewWaitHub()
 	let writer = NewWriter(store, hub, option.None)
 	let writerReady = sync.NewLatch()
@@ -439,9 +439,9 @@ test TestClaimRaceExploreOneWinner {
 
 law WriterDieAndRestForOneRecovery() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let pipe = nettest.NewPipe()
-	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, clock, option.None)
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
 	let ready = sync.NewLatch()
 
 	with context { time.Scheduler: clock, time.Clock: clock } {
@@ -462,7 +462,7 @@ law WriterDieAndRestForOneRecovery() {
 		}
 
 		let body1 = mcpPostBody("p1", "dev", "durable before crash")
-		let (code1, resp1) = sendPipeHTTP(pipe, addr1, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\n", body1) catch {
+		let (code1, resp1) = sendPipeHTTP(pipe, addr1, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body1) catch {
 		case _:
 			(0, "")
 		}
@@ -520,7 +520,7 @@ law WriterDieAndRestForOneRecovery() {
 
 		let addr2 = ServerBoundAddr(srv)
 		let body2 = mcpPostBody("p2", "dev", "after restart")
-		let (code2, resp2) = sendPipeHTTP(pipe, addr2, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\n", body2) catch {
+		let (code2, resp2) = sendPipeHTTP(pipe, addr2, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", body2) catch {
 		case _:
 			(0, "")
 		}
@@ -531,9 +531,9 @@ law WriterDieAndRestForOneRecovery() {
 
 test TestWorkerCrashKeepsWaitsAndWriter {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let pipe = nettest.NewPipe()
-	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, clock, option.None)
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
 	let ready = sync.NewLatch()
 	let crashNow = sync.NewLatch()
 	let workerRuns = sync.NewRef(0)
@@ -612,9 +612,9 @@ test TestWorkerCrashKeepsWaitsAndWriter {
 
 law StepBudgetStopsRunawayRequest() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let cfgTight = Config{..DefaultConfig("127.0.0.1:0"), RequestStepLimit: 1}
-	let srvTight = NewServer(cfgTight, store, clock, option.None)
+	let srvTight = NewServer(cfgTight, store, testIdentity(), clock, option.None)
 	let writerReady = sync.NewLatch()
 	let hubReady = sync.NewLatch()
 
@@ -638,6 +638,7 @@ law StepBudgetStopsRunawayRequest() {
 			Header:  []http.Field{
 				http.Field{Name: "Content-Type", Value: "application/json"},
 				http.Field{Name: "Accept", Value: "application/json"},
+				loginHeader("alice@example.com"),
 			},
 			Body: http.Buffered{Text: mcpPostBody("s1", "dev", "bounded")},
 		}
@@ -653,9 +654,9 @@ law StepBudgetStopsRunawayRequest() {
 
 law HttpMcpAndRpcOverPipe() {
 	let clock = time.NewManual(1000)
-	let store = memory.NewWithAdmins(board.DefaultAdmins(), 100)
+	let store = memory.NewWithAdmins(board.SamplePrincipals(), 100)
 	let pipe = nettest.NewPipe()
-	let badSrv = NewServer(DefaultConfig("0.0.0.0:8080"), store, clock, option.None)
+	let badSrv = NewServer(DefaultConfig("0.0.0.0:8080"), store, testIdentity(), clock, option.None)
 	let badReady = sync.NewLatch()
 	let mut wasRefused = false
 	with context { time.Scheduler: clock, time.Clock: clock } {
@@ -669,7 +670,7 @@ law HttpMcpAndRpcOverPipe() {
 		return false
 	}
 
-	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, clock, option.None)
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), clock, option.None)
 	let ready = sync.NewLatch()
 
 	with context { time.Scheduler: clock, time.Clock: clock } {
@@ -689,7 +690,7 @@ law HttpMcpAndRpcOverPipe() {
 		case _:
 			(0, "")
 		}
-		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\n"
+		let mcpHdr = "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
 		let initBody = "{\"jsonrpc\":\"2.0\",\"id\":\"i1\",\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}"
 		let (ic, ib) = sendPipeHTTP(pipe, addr, "POST", "/mcp", mcpHdr, initBody) catch {
 		case _:
@@ -705,7 +706,7 @@ law HttpMcpAndRpcOverPipe() {
 		case _:
 			(0, "")
 		}
-		let rpcHdr = "Content-Type: application/json\r\n"
+		let rpcHdr = "Content-Type: application/json\r\nTailscale-User-Login: alice@example.com\r\n"
 		let readRpc = rpcReadBody("r1", "dev")
 		let (rc, rb) = sendPipeHTTP(pipe, addr, "POST", "/rpc", rpcHdr, readRpc) catch {
 		case _:
@@ -737,11 +738,11 @@ law HttpMcpAndRpcOverPipe() {
 func RunServeConformanceScenario(trace TraceRecorder) bool {
 	let boardClock = newManualClock(1000)
 	let sched = time.NewManual(1000)
-	let admins = board.DefaultAdmins()
+	let admins = board.SamplePrincipals()
 	let initial = board.InitialState(admins, 100)
 	let store = memory.NewWithAdmins(admins, 100)
 	let pipe = nettest.NewPipe()
-	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, boardClock, option.Some[TraceRecorder]{Value: trace})
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), boardClock, option.Some[TraceRecorder]{Value: trace})
 	let ready = sync.NewLatch()
 	let workerCrash = sync.NewLatch()
 	let workerRuns = sync.NewRef(0)
@@ -980,7 +981,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			return false
 		}
 		RecordAskLine(trace, "{\"signal\":\"ReplyWrite\",\"args\":{\"r\":{\"_tag\":\"X\"}},\"state\":{\"replies\":1,\"answerNotes\":1}}")
-		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
 			Caller:         adminCaller,
 			Board:          board.DefaultBoard,
@@ -1001,7 +1002,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		}
 		RecordAskLine(trace, "{\"signal\":\"ReplyWrite\",\"args\":{\"r\":{\"_tag\":\"Y\"}},\"state\":{\"replies\":2,\"answerNotes\":1,\"changed\":false}}")
 		let addr3 = ServerBoundAddr(srv)
-		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\n", mcpReadBody("rask", "dev")) catch {
+		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
 		case _:
 			(0, "")
 		}

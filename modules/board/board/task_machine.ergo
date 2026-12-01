@@ -69,7 +69,7 @@ func taskOwnerPrincipal() Principal {
 }
 
 func taskOwnerCaller() Caller {
-	Caller{Principal: "google:owner", Profile: "", Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	Caller{Principal: "google:owner", Profile: "", Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func taskWorkerCaller(w TaskWorker) Caller {
@@ -79,7 +79,7 @@ func taskWorkerCaller(w TaskWorker) Caller {
 	case WorkerB:
 		"b"
 	}
-	Caller{Principal: "google:owner", Profile: prof, Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	Caller{Principal: "google:owner", Profile: prof, Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func taskApplyDecide(s State, cmd Command, now Timestamp) (State, []Event, bool) {

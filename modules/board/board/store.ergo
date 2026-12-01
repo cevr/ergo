@@ -58,23 +58,25 @@ func MatchesSearchQuery(grants []Grant, m Message, q SearchQuery) bool {
 	true
 }
 
-// DefaultAdmin is the admin principal a new workspace starts with.
-func DefaultAdmin() Principal {
+// SampleAdmin is the admin principal of the law and test fixtures. No server
+// or binary seeds it: a served workspace starts with the principals its
+// identity provider lists (tailnet.Principals).
+func SampleAdmin() Principal {
 	Principal{ID: "google:admin", Kind: Person, Handle: "admin", Email: "admin@example.com", Name: "Admin", Role: Admin, State: Active}
 }
 
-// DefaultAdmins is the principals a new workspace starts with: the
-// DefaultAdmin and the members alice and bob.
-func DefaultAdmins() []Principal {
+// SamplePrincipals are the fixture workspace: SampleAdmin and the members
+// alice and bob (laws and tests only).
+func SamplePrincipals() []Principal {
 	[]Principal{
-		DefaultAdmin(),
+		SampleAdmin(),
 		Principal{ID: "google:alice", Kind: Person, Handle: "alice", Email: "alice@example.com", Name: "Alice", Role: Member, State: Active},
 		Principal{ID: "google:bob", Kind: Person, Handle: "bob", Email: "bob@example.com", Name: "Bob", Role: Member, State: Active},
 	}
 }
 
-// AdminCaller is the DefaultAdmin calling as a person, not narrowed.
-func AdminCaller() Caller {
+// SampleAdminCaller is SampleAdmin calling as a person, not narrowed.
+func SampleAdminCaller() Caller {
 	Caller{
 		Principal:       "google:admin",
 		Profile:         "",
@@ -85,6 +87,7 @@ func AdminCaller() Caller {
 		NarrowedCan:     Map[string, []Permission]{},
 		NarrowedProfile: "",
 		NarrowedBoards:  []string{},
+		Auth:            "",
 	}
 }
 
@@ -136,6 +139,7 @@ func defaultLawMember() Caller {
 		NarrowedCan:     Map[string, []Permission]{},
 		NarrowedProfile: "",
 		NarrowedBoards:  []string{},
+		Auth:            "",
 	}
 }
 
@@ -181,11 +185,11 @@ func samplePostOn(s State, caller Caller, boardName string, text string, now Tim
 }
 
 func samplePostEvents(s State, text string, now Timestamp) []Event {
-	samplePostOn(s, AdminCaller(), DefaultBoard, text, now)
+	samplePostOn(s, SampleAdminCaller(), DefaultBoard, text, now)
 }
 
 func createBoardEvents(s State, name string, now Timestamp) []Event {
-	let evts = Decide(s, CreateBoard{Caller: AdminCaller(), Name: name}, now) catch {
+	let evts = Decide(s, CreateBoard{Caller: SampleAdminCaller(), Name: name}, now) catch {
 	case _:
 		[]Event{}
 	}
@@ -295,7 +299,7 @@ type Store {
 				return false
 			}
 			let target = if i%2 == 0 { DefaultBoard } else { side }
-			Commit(snap.Version, samplePostOn(snap, AdminCaller(), target, "dense-\(i)", 1000+i)) catch {
+			Commit(snap.Version, samplePostOn(snap, SampleAdminCaller(), target, "dense-\(i)", 1000+i)) catch {
 			case StalePosition, StoreFailed:
 				return false
 			}
@@ -406,7 +410,7 @@ type Store {
 				return false
 			}
 			let target = if i%2 == 0 { side } else { DefaultBoard }
-			let stamped = Commit(snap.Version, samplePostOn(snap, AdminCaller(), target, "fold-\(i)", 4000+i)) catch {
+			let stamped = Commit(snap.Version, samplePostOn(snap, SampleAdminCaller(), target, "fold-\(i)", 4000+i)) catch {
 			case StalePosition, StoreFailed:
 				return false
 			}
@@ -431,7 +435,7 @@ type Store {
 	// matching messages and never exposes messages from private channels to
 	// callers without read access.
 	law SearchRespectsVisibilityAndMatches(tag int) {
-		let admin = AdminCaller()
+		let admin = SampleAdminCaller()
 		let member = defaultLawMember()
 		let chName = "secret-\(((tag % 50) + 50) % 50)"
 		let snap0 = Snapshot() catch {
@@ -492,7 +496,7 @@ type Store {
 	// id). Every other racer fails StalePosition and the workspace is the
 	// winner's fold, so no id is written twice and nothing is lost.
 	law OneWinnerAcrossBoards(tag int) {
-		let admin = AdminCaller()
+		let admin = SampleAdminCaller()
 		let member = defaultLawMember()
 		let side = lawSideBoard(tag)
 		let snap0 = Snapshot() catch {

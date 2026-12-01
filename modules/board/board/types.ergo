@@ -65,7 +65,9 @@ type Profile {
 	LastSeenAt  Timestamp,
 }
 
-// Caller is the authenticated actor issuing a command, with optional narrowing.
+// Caller is the authenticated actor issuing a command, with optional
+// narrowing, and Auth, the name of the identity provider that verified its
+// principal ("" for a caller built in process, never by a server).
 type Caller {
 	Principal       PrincipalID,
 	Profile         string,
@@ -76,6 +78,7 @@ type Caller {
 	NarrowedCan     Map[string, []Permission],
 	NarrowedProfile string,
 	NarrowedBoards  []string,
+	Auth            string,
 }
 
 // ActorOf returns the canonical actor identifier for caller c.

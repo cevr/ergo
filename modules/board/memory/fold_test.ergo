@@ -2,19 +2,19 @@ import github.com/cevr/ergo/modules/board/board
 import option
 
 func adminCaller() board.Caller {
-	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func aliceCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func aliceAgentCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func bobCaller() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
 }
 
 func generatedCommand(op int, step int) board.Command {
@@ -60,7 +60,7 @@ func generatedCommand(op int, step int) board.Command {
 }
 
 func runFoldAgreement(ops []int) bool {
-	let admins = board.DefaultAdmins()
+	let admins = board.SamplePrincipals()
 	let initial = board.InitialState(admins, 100)
 	let store = NewWithAdmins(admins, 100)
 	for i, op in ops {
@@ -95,7 +95,7 @@ law BoardAgreesWithFold(ops []int) { runFoldAgreement(ops) }
 
 test TestBoardAgreesWithFold {
 	assert runFoldAgreement([]int{0, 1, 2, 0, 3, 4, 5, 6, 7, 2, 8, 9, 10, 11, 12, 0, 5, 6, 4, 7, 8})
-	let admins = board.DefaultAdmins()
+	let admins = board.SamplePrincipals()
 	let initial = board.InitialState(admins, 100)
 	let store = NewWithAdmins(admins, 100)
 	let (e1, _) = try board.Execute(store, board.PostMessage{

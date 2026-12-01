@@ -16,12 +16,14 @@ type WhoamiInput {
 	Board option.Option[string],
 }
 
-// WhoamiReply reports the authenticated session identity, effective channel
-// permissions, trust set, and retention notice.
+// WhoamiReply reports the authenticated session identity, the identity
+// provider that verified it (Auth: "tailnet" for the pilot), effective
+// channel permissions, trust set, and retention notice.
 type WhoamiReply {
 	Actor     ActorID,
 	Principal PrincipalID,
 	Profile   string,
+	Auth      string,
 	Board     string,
 	Role      string,
 	Narrowed  bool,
@@ -1119,6 +1121,7 @@ func Whoami(s Handler, input WhoamiInput) WhoamiReply fails Unauthenticated | Go
 		Actor:     ActorOf(s.caller),
 		Principal: s.caller.Principal,
 		Profile:   s.caller.Profile,
+		Auth:      s.caller.Auth,
 		Board:     bName,
 		Role:      roleName(s.caller.Role),
 		Narrowed:  s.caller.Narrowed,
@@ -2585,6 +2588,7 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 				NarrowedCan:     Map[string, []Permission]{},
 				NarrowedProfile: "",
 				NarrowedBoards:  []string{},
+				Auth:            "",
 			}
 		case option.None:
 			return NotFound{What: targetArg}
