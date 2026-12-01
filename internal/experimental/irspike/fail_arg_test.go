@@ -58,8 +58,13 @@ func TestIRFailArgCounts(t *testing.T) {
 		// FAILJUMP-TYPED off: a failure argument bound to a local (a site
 		// that must not take its literal) jumps by its type too, 5 with the
 		// case on and 3 off; these counts are the literal's alone.
+		// Flat results off: under them orFailN and look, whose row is one
+		// record, call a worker (ir_forms_flat.go) the inliner does not copy
+		// (since be7346d643); these counts are the copies'.
+		flat := lower.SetFlatLoweringForTest("off")
 		prev := lower.SetFailTypedLoweringForTest("off")
 		on, off := lowerFailArg(t, u, ""), lowerFailArg(t, u, "off")
+		flat()
 		lower.SetFailTypedLoweringForTest(prev)
 		replay := "replay: ERGO_IRSPIKE_SEED=" + itoa(seed) + " ERGO_IRSPIKE_SEEDS=1 go test -run '^TestIRFailArgCounts$' ./internal/experimental/irspike"
 		if on.FailArgs != 4 || on.FailThrough != 2 || on.FailJumps != 3 || off.FailArgs+off.FailThrough+off.FailJumps != 0 {

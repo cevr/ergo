@@ -1189,6 +1189,57 @@ func clauses(p mut Printer, lbrace int, arms syntax.List, rbrace int) {
 	p.token(rbrace, "}")
 }
 
+// catchOneLine reports a catch the source writes on one line with one arm
+// of at most one statement that breaks no line and no comment inside: it
+// stays on that line (tooling.md, Formatter), as a block written so does.
+func catchOneLine(p mut Printer, c syntax.CatchExpr) bool {
+	let lbrace = p.tp(c.Catch + 1)
+	let rbrace = p.tp(c.Rbrace)
+	if syntax.Len(c.Arms) != 1 || p.ln(lbrace) != p.ln(rbrace) || p.NextComment < rbrace {
+		return false
+	}
+	p.oneLine(lbrace, rbrace, p.armOf(p.nth(c.Arms, 0)).Body)
+}
+
+// CompactCatchRoundTrips: a catch of one arm of at most one statement
+// written on one line, however spaced, prints as `{ case P: s }` on that
+// line; written over lines, or with two arms, it prints as the block; and
+// every source law holds for each.
+law CompactCatchRoundTrips(n int) {
+	let k = ((n % 3) + 3) % 3
+	let heads = []string{"let v = f() catch {  case Bad ,Worse :   0 }\n\tv", "f() catch {case Bad:return 1}\n\t2", "f() catch { case Bad:  }\n\t3"}
+	let lines = []string{"let v = f() catch { case Bad, Worse: 0 }\n\tv", "f() catch { case Bad: return 1 }\n\t2", "f() catch { case Bad: }\n\t3"}
+	let blocks = []string{"let v = f() catch {\n\tcase Bad, Worse:\n\t\t0\n\t}\n\tv", "f() catch {\n\tcase Bad:\n\t\treturn 1\n\t}\n\t2", "f() catch {\n\tcase Bad:\n\t}\n\t3"}
+	let wrap = func(body string) string { "func g() int {\n\t" + body + "\n}\n" }
+	let two = wrap("f() catch { case Bad: 1; case Worse: 2 }")
+	let twoBlock = wrap("f() catch {\n\tcase Bad:\n\t\t1\n\tcase Worse:\n\t\t2\n\t}")
+	let one = Source(wrap(heads[k]), 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	let kept = Source(wrap(blocks[k]), 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	let broken = Source(two, 0) catch {
+	case SyntaxFailure, OutputLimit:
+		return false
+	}
+	one == wrap(lines[k]) && kept == wrap(blocks[k]) && broken == twoBlock && CheckLaws(wrap(heads[k])) == "ok\n" && CheckLaws(wrap(blocks[k])) == "ok\n"
+}
+
+func oneArm(p mut Printer, lbrace int, a arm, rbrace int) {
+	p.token(lbrace, "{")
+	p.space()
+	p.caseHead(p.tp(a.Case), a.Patterns, p.tp(a.Colon))
+	if syntax.Len(a.Body) == 1 {
+		p.space()
+		p.stmt(p.nth(a.Body, 0))
+	}
+	p.space()
+	p.token(rbrace, "}")
+}
+
 func caseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 	p.token(casePos, "case")
 	p.space()
@@ -1344,7 +1395,11 @@ func expr1(p mut Printer, x dense.ID[syntax.Node], depth int) {
 		p.space()
 		p.token(p.tp(c.Catch), "catch")
 		p.space()
-		p.clauses(p.tp(c.Catch+1), c.Arms, p.tp(c.Rbrace))
+		if p.catchOneLine(c) {
+			p.oneArm(p.tp(c.Catch+1), p.armOf(p.nth(c.Arms, 0)), p.tp(c.Rbrace))
+		} else {
+			p.clauses(p.tp(c.Catch+1), c.Arms, p.tp(c.Rbrace))
+		}
 	} else if k == syntax.KContextLit {
 		let c = syntax.ContextLitOf(p.P.Tree, x)
 		p.printContext(p.tp(c.Context), c.Fails, c.Needs, c.Body)

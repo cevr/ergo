@@ -465,7 +465,9 @@ func Tuples() []string { []string{"tuple"} }
 // and []string: a literal's elements, ranged and indexed, a directory's
 // names (fs.Files.ReadDir, or its NotFound); on every fifth seed main
 // ends by a NotFound it does not catch: the exit report of a runtime
-// record (its Ergo name fs.NotFound and its text). Not os.Process.Args: its
+// record (its Ergo name fs.NotFound and its text); and yes(bool), a pure
+// decision the Go route calls through a memo table (tabulate.go), which
+// the native route folds to a call (TabsFolded). Not os.Process.Args: its
 // runtime keeps the arguments' table for the process, a block the leak
 // check counts live.
 func TupleSource(k int) string {
@@ -473,7 +475,7 @@ func TupleSource(k int) string {
 	let c = k%13 + 2
 	let path = if k%3 == 0 { "/nonexistent/loop-probe-x\(k)" } else { "/proc/sys/kernel/ostype" }
 	let mut b = strings.NewBuilder()
-	b.WriteString("import bits\nimport fs\nimport io\nimport os\n\ntype Stop { Code int }\n\ntype Tag { On bool, W int }\n\ntype Pair { N int, S string, T Tag }\n\ntype Mark =\n\t| Hit{N int}\n\t| Near{N int}\n\t| Miss{S string, T Tag}\n\nfunc mark(n int, s string) Mark {\n\tif n % 2 == 0 {\n\t\treturn Hit{N: n % 3}\n\t}\n\tif n % 3 == 1 {\n\t\treturn Near{N: n % 3}\n\t}\n\tMiss{S: s, T: Tag{On: n % 3 == 0, W: n}}\n}\n\n")
+	b.WriteString("import bits\nimport fs\nimport io\nimport os\n\ntype Stop { Code int }\n\ntype Tag { On bool, W int }\n\ntype Pair { N int, S string, T Tag }\n\ntype Mark =\n\t| Hit{N int}\n\t| Near{N int}\n\t| Miss{S string, T Tag}\n\nfunc mark(n int, s string) Mark {\n\tif n % 2 == 0 {\n\t\treturn Hit{N: n % 3}\n\t}\n\tif n % 3 == 1 {\n\t\treturn Near{N: n % 3}\n\t}\n\tMiss{S: s, T: Tag{On: n % 3 == 0, W: n}}\n}\n\nfunc yes(v bool) string {\n\tif v { \"true\" } else { \"false\" }\n}\n\n")
 	b.WriteString("func main() fails Stop | fs.NotFound | fs.Denied | fs.Failed needs Ambient {\n\twith context { io.Stdout: io.NewHost(), fs.Files: fs.NewHost() } {\n")
 	b.WriteString("\t\tlet p = os.Current()\n\t\tio.Stdout.Print(p.OS + \"/\" + p.Arch + \"\\n\")\n")
 	b.WriteString("\t\tlet (hi, lo) = bits.Mul64(uint64(\(a)), uint64(\(k + 1)) << 40)\n")
@@ -492,6 +494,7 @@ func TupleSource(k int) string {
 	b.WriteString("\t\tif pa != (Pair{N: \(k % 5), S: text, T: Tag{On: \(k%3 == 0), W: \(k % 4)}}) {\n\t\t\tio.Stdout.Print(\"tag differs\\n\")\n\t\t}\n")
 	b.WriteString("\t\tif mark(\(k % 4), text) == mark(\(k % 5), \"Linux\\n\") {\n\t\t\tio.Stdout.Print(\"mark same\\n\")\n\t\t}\n")
 	b.WriteString("\t\tif mark(\(k % 3), text) != mark(\(k % 6), text) {\n\t\t\tio.Stdout.Print(\"mark differs\\n\")\n\t\t}\n")
+	b.WriteString("\t\tfor i in 0..\(k%4 + 2) {\n\t\t\tio.Stdout.Print(yes(i % \(k%3 + 2) == 0) + \"\\n\")\n\t\t}\n")
 	if k%5 == 4 {
 		b.WriteString("\t\tio.Stdout.Print(try fs.Files.ReadFile(\"/nonexistent/loop-probe-e\(k)\"))\n")
 	}

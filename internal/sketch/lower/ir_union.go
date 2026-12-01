@@ -285,7 +285,7 @@ func (b *irBuilder) narrow(fu *flatUnion, s int, k int, p irPos, site syntax.Nod
 		if len(fu.variants[k].Underlying().(*check.Struct).Fields) == 0 {
 			return &irExpr{K: "zero", Pos: p, T: b.goType(fu.variants[k], site)}
 		}
-		return &irExpr{K: "mcall", Pos: p, Name: asName(k), X: &irExpr{K: "local", Pos: p, I: s}}
+		return &irExpr{K: "mcall", Pos: p, Name: asName(k), X: &irExpr{K: "local", Pos: p, I: s}, Narrow: true}
 	}
 	return &irExpr{K: "field", Pos: p, Name: slotName(k), X: &irExpr{K: "local", Pos: p, I: s}}
 }

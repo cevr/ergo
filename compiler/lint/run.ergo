@@ -463,6 +463,7 @@ func workspaceFindings(conf Configuration, inp Input, w Workspace) []Finding {
 	case option.None:
 	}
 	CheckRecordLiterals(inp, w, RuleSeverity(conf, "one-field-key"), RuleSeverity(conf, "redundant-type-args"), &raw)
+	CheckCompactCatch(inp, w, RuleSeverity(conf, "compact-catch"), &raw)
 	let rows = RuleSeverity(conf, "table-rows")
 	let subsumed = RuleSeverity(conf, "subsumed-law")
 	let kills = RuleSeverity(conf, "duplicate-kill-set")

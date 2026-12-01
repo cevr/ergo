@@ -197,8 +197,8 @@ func main() fails Stop {
 // and the task's poll cost no call and no frame, as on the Go route,
 // where Go inlines both. It counts ops; it never times.
 //
-// Mutants: nativelower-inline-none (Inlined returns p unchanged) and
-// nativelower-poll-kept (an empty callee is not inlinable).
+// Mutants: ssaopt-inline-none (no callee may be inlined) and
+// ssaopt-poll-kept (an empty callee is not inlinable).
 func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string) {
 	dir := filepath.Join(tmp, "ir", "capability-call-cost")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -1639,6 +1639,7 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 	paths := seedHostTree(t, root, 2)
 	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
 	met := make([]bool, len(hostWaits))
+	waiting := make([]int, len(hostWaits))
 	irpack := filepath.Join(tmp, "irpack")
 	if out, err := runCompiler(t, ctx, cli, "build", "-o", irpack, "./cmd/irpack"); err != nil {
 		t.Fatalf("ergo build ./cmd/irpack: %v\n%s", err, out)
@@ -1651,6 +1652,7 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 	}()
 	defer func() {
 		for i, m := range met {
+			t.Logf("%d of %d host seeds wait on %q", waiting[i], len(hostProgramSeeds), hostWaits[i])
 			if !m && !t.Failed() {
 				t.Errorf("no host program is refused for %q any more: delete its line of hostWaits", hostWaits[i])
 			}
@@ -1685,6 +1687,7 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 		}
 		if why != "" {
 			met[waits] = true
+			waiting[waits]++
 			t.Logf("seed %d: native half waits on a form the lowering lane owes: %s", seed, why)
 		}
 		for i, run := range hostRuns(seed, paths) {
@@ -1706,17 +1709,20 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // hostWaits are the refusals (their texts) of the forms the host programs
 // reach that the native route does not lower yet, which the lowering lane
 // owes (NB-4): a program's first refusal is one of them or the test fails.
+// A seed that waits is counted (logged by line) and the run goes on to the
+// next seed.
 // The route names a program's first refusal only, so the list holds one
 // line for each frontier some program stops at first, and only frontiers
-// named in advance, in this order (orchestrator, 2026-11-30): a record's
-// and an option's == (done), []string (os.Process.Args, fs.Files.ReadDir
-// and their range), the exit report of runtime/v1's failure records, the
-// Go IR's memo tables of a pure function (the address of an element of a
-// global table and its Ready cell). Another text needs the orchestrator's
-// ruling. Today seeds 1, 2 and 3 all stop first at the memo table of
-// yes(bool) in run, before their []string and the exit report.
+// named in advance (orchestrator, 2026-11-30 and 2026-12-01). A record's
+// and an option's ==, []string, the exit report of runtime/v1's failure
+// records and the Go IR's memo tables (folded by the head's Tabs,
+// nativelower's TabsFolded) are lowered, and so is the escape of a
+// function value's call (its known targets' summaries). One frontier is
+// left: a slot of a function type (os.Process.Getwd's os__getwdWith takes
+// its capture-free func literals as parameters), which the native route
+// does not lower yet. Another text needs the orchestrator's ruling.
 var hostWaits = []string{
-	"address of index", // a memo table: (&ergo__tabyesK[k]).Ready() for the pure yes(bool)
+	"lower type func", // a slot of a function type: os__getwdWith's func literal parameters
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and
