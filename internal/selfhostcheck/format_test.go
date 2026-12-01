@@ -16,11 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/hostsyntax"
-	linked "ergo.local/prototype/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/hostsyntax"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // TestSelfhostFormatLaws holds the formatter written in Ergo
@@ -55,7 +55,7 @@ func TestSelfhostFormatLaws(t *testing.T) {
 	var lawCases [][]string
 	var lawInputs []int
 	failed, probes := 0, 0
-	fail := func(in sketchtest.Input, limit int, got, want string) {
+	fail := func(in fixtures.Input, limit int, got, want string) {
 		failed++
 		if failed > 3 {
 			return
@@ -187,10 +187,10 @@ func selfhostSeed(t *testing.T) uint64 {
 // TestFormatAgreesWithSeed: the repository's sources and their edits
 // (sourceInputs), the superseded corpus, the formatter's fuzz seeds and
 // generated grammar inputs with their perturbations and edits.
-func formatInputs(t *testing.T, seed uint64) []sketchtest.Input {
+func formatInputs(t *testing.T, seed uint64) []fixtures.Input {
 	t.Helper()
 	inputs := sourceInputs(t, seed)
-	_, superseded, err := sketchtest.Corpus()
+	_, superseded, err := fixtures.Corpus()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,11 +202,11 @@ func formatInputs(t *testing.T, seed uint64) []sketchtest.Input {
 	for i := range generatedInputs {
 		src := generate(r)
 		name := "generated/" + strconv.Itoa(i)
-		inputs = append(inputs, sketchtest.Input{Name: name, Src: src})
-		if p, ok := sketchtest.Perturb(src, seed+uint64(i)); ok {
-			inputs = append(inputs, sketchtest.Input{Name: name + "/perturbed", Src: p})
+		inputs = append(inputs, fixtures.Input{Name: name, Src: src})
+		if p, ok := fixtures.Perturb(src, seed+uint64(i)); ok {
+			inputs = append(inputs, fixtures.Input{Name: name + "/perturbed", Src: p})
 		}
-		inputs = append(inputs, sketchtest.Input{Name: name + "/edited", Src: edit(r, src)})
+		inputs = append(inputs, fixtures.Input{Name: name + "/edited", Src: edit(r, src)})
 	}
 	return inputs
 }
@@ -215,14 +215,14 @@ func formatInputs(t *testing.T, seed uint64) []sketchtest.Input {
 const generatedInputs = 400
 
 // fuzzSeeds are the formatter's checked-in fuzz inputs.
-func fuzzSeeds(t *testing.T) []sketchtest.Input {
+func fuzzSeeds(t *testing.T) []fixtures.Input {
 	t.Helper()
 	dir := filepath.Join(repoRoot(), "internal", "hostsyntax", "testdata", "fuzz", "FuzzFormat")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []sketchtest.Input
+	var out []fixtures.Input
 	for _, e := range entries {
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
@@ -234,7 +234,7 @@ func fuzzSeeds(t *testing.T) []sketchtest.Input {
 				if err != nil {
 					t.Fatalf("fuzz seed %s: %v", e.Name(), err)
 				}
-				out = append(out, sketchtest.Input{Name: "fuzz/" + e.Name(), Src: s})
+				out = append(out, fixtures.Input{Name: "fuzz/" + e.Name(), Src: s})
 			}
 		}
 	}
@@ -246,14 +246,14 @@ func fuzzSeeds(t *testing.T) []sketchtest.Input {
 // regression rows reach layout branches (a space before a comma, a comment
 // between clauses, a one-line body) that well-formatted programs never
 // take.
-func formatterRows(t *testing.T) []sketchtest.Input {
+func formatterRows(t *testing.T) []fixtures.Input {
 	t.Helper()
 	dir := filepath.Join(repoRoot(), "internal", "hostsyntax")
 	files, err := filepath.Glob(filepath.Join(dir, "*_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []sketchtest.Input
+	var out []fixtures.Input
 	fset := token.NewFileSet()
 	for _, file := range files {
 		f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
@@ -269,7 +269,7 @@ func formatterRows(t *testing.T) []sketchtest.Input {
 			if err != nil || s == "" {
 				return true
 			}
-			out = append(out, sketchtest.Input{Name: "rows/" + filepath.Base(file) + ":" + strconv.Itoa(fset.Position(lit.Pos()).Line), Src: s})
+			out = append(out, fixtures.Input{Name: "rows/" + filepath.Base(file) + ":" + strconv.Itoa(fset.Position(lit.Pos()).Line), Src: s})
 			return true
 		})
 	}
@@ -282,7 +282,7 @@ func formatterRows(t *testing.T) []sketchtest.Input {
 // checkFamiliesReached fails when a node type of the parser (a type of
 // package syntax with a Pos method) occurs in no parsed input, so a new
 // construct cannot go untested.
-func checkFamiliesReached(t *testing.T, inputs []sketchtest.Input) {
+func checkFamiliesReached(t *testing.T, inputs []fixtures.Input) {
 	t.Helper()
 	want := syntaxFamilies(t)
 	seen := map[string]bool{}
@@ -313,7 +313,7 @@ func checkFamiliesReached(t *testing.T, inputs []sketchtest.Input) {
 // with a Pos method.
 func syntaxFamilies(t *testing.T) map[string]bool {
 	t.Helper()
-	dir := filepath.Join(repoRoot(), "internal", "sketch", "syntax")
+	dir := filepath.Join(repoRoot(), "internal", "stage0", "syntax")
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
 	if err != nil {

@@ -2,7 +2,7 @@
 // frames it drew, one write a frame, until the input ends.
 
 import actor
-import ergo.local/prototype/examples/cells/grid
+import github.com/cevr/ergo/examples/cells/grid
 import io
 import rand
 import strings

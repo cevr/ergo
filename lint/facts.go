@@ -19,7 +19,7 @@ package lint
 import "slices"
 
 // FactSchemaName and FactSchemaVersion identify the snapshot's encoded contract.
-// Version 2 is the schema of the Ergo checker (internal/sketch/check): it
+// Version 2 is the schema of the Ergo checker (internal/stage0/check): it
 // replaced version 1's services, providers, provisions and layers with
 // operation types, contexts and withs. An additive optional field keeps the
 // version; a change in the meaning or shape of a field increments it.

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRSpawnsTypeCheck type-checks, in process with go/types, the Go of
@@ -72,7 +72,7 @@ func TestIRSpawnsTypeCheck(t *testing.T) {
 }
 
 // typeCheckMain type-checks src, package main of the lowered module,
-// importing ergo.local/prototype/... from the repository at root and the
+// importing github.com/cevr/ergo/... from the repository at root and the
 // standard library from GOROOT, from source.
 func typeCheckMain(t *testing.T, root, src string) []string {
 	fset := token.NewFileSet()
@@ -93,7 +93,7 @@ func typeCheckMain(t *testing.T, root, src string) []string {
 	return errs
 }
 
-// repoImporter imports ergo.local/prototype/<dir> from root/<dir>'s
+// repoImporter imports github.com/cevr/ergo/<dir> from root/<dir>'s
 // non-test Go files that the build context (cgo off) matches, and any
 // other path from the standard library's source in GOROOT.
 type repoImporter struct {
@@ -112,7 +112,7 @@ func (r *repoImporter) Import(path string) (*types.Package, error) {
 	}
 	var bp *build.Package
 	var err error
-	if rel, ok := strings.CutPrefix(path, "ergo.local/prototype/"); ok {
+	if rel, ok := strings.CutPrefix(path, "github.com/cevr/ergo/"); ok {
 		bp, err = r.ctx.ImportDir(filepath.Join(r.root, rel), 0)
 	} else {
 		bp, err = r.ctx.Import(path, r.root, 0) // the standard library, from GOROOT
@@ -142,7 +142,7 @@ func numbered(src string) string {
 	return b.String()
 }
 
-// The IR's JSON (internal/sketch/lower ir.go), as irGo reads it.
+// The IR's JSON (internal/stage0/lower ir.go), as irGo reads it.
 type irgFile struct {
 	Funcs []irgFunc `json:"funcs"`
 }

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // LibraryText is the Go text of the library package name that

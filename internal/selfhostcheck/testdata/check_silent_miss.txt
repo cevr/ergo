@@ -411,7 +411,7 @@
 2026-11-30 silent miss: S104 missing in neg methods seed 6: p.ergo 12:9+6: S104 Ints has no field or method Append; the prelude function Append is on []int exactly; a defined type reaches it after assignment: let raw []int = xs; then raw.Append(…)
 
 # == S108 (a message no literal template writes): 4 sites; smallest program, neg blocks seed 3:
-#   extern go ergo.local/prototype/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
+#   extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
 #   
 #   func one() int { 1 }
 #   
@@ -423,7 +423,7 @@
 #   }
 #   
 #   func main() {}
-2026-11-30 silent miss: S108 missing in neg blocks seed 3: p.ergo 1:1+92: S108 extern go ergo.local/prototype/runtime/v1.OnExit binds the Ergo runtime, which a package binds only when the root module trusts its Go; this package is in no module, so no ergo.mod can trust it (docs/spec/interop.md, Trusted Go)
+2026-11-30 silent miss: S108 missing in neg blocks seed 3: p.ergo 1:1+92: S108 extern go github.com/cevr/ergo/runtime/v1.OnExit binds the Ergo runtime, which a package binds only when the root module trusts its Go; this package is in no module, so no ergo.mod can trust it (docs/spec/interop.md, Trusted Go)
 2026-11-30 silent miss: S108 missing in neg machines seed 16: p.ergo 19:1+51: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
 2026-11-30 silent miss: S108 missing in neg machines seed 19: p.ergo 18:1+51: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
 2026-11-30 silent miss: S108 missing in neg machines seed 9: p.ergo 7:1+49: S108 extern go strings.HasPrefix takes 2 parameters (Level 1: func(string, string) bool); the extern writes 1
@@ -2253,9 +2253,9 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
 
-# == S108 decl.go:1355 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo:
+# == S108 decl.go:1355 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-set-included-twice.ergo:
 #   
-2026-12-01 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
+2026-12-01 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
 
 # == S108 decl.go:1701 "%s is %s parameter, not a type": 1 sites; smallest program, neg expressions seed 39:
 #   func fq1[E]() fails E {
@@ -2542,7 +2542,7 @@
 2026-11-30 silent miss: S108 missing in neg expressions seed 38: p.ergo 3:10+5: S108 cannot infer the type argument T of Bq2ox: write Bq2ox[…] (D6)
 
 # == S108 frames.go:94 "%s needs the frame scope of a function body, and a package let, a context entry or a type declaration runs outside one; move it into a function": 1 sites; smallest program, neg blocks seed 3:
-#   extern go ergo.local/prototype/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
+#   extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
 #   
 #   func one() int { 1 }
 #   
@@ -2972,13 +2972,13 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
 
-# == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo:
+# == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo:
 #   
-2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
 
-# == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo:
+# == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, internal/stage0/check/testdata/fixtures/negative/type-term-tilde-defined.ergo:
 #   
-2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
+2026-11-30 silent miss: S108 missing in internal/stage0/check/testdata/fixtures/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
 
 # == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:
 #   type tq7ok { at int } implements Reader

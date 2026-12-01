@@ -3,7 +3,7 @@ package v1
 import (
 	"slices"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Context values (docs/spec/runtime.md, G1). `with v { … }`, where v's type
@@ -140,7 +140,7 @@ func ContextPairs(t *rt.Task, pkg ContextPackage) []string {
 
 // Held contexts (docs/spec/rows.md, Context values, InForce). The prelude's
 // InForce[R]() is a Context value of the providers of R in force at the
-// call. The lowering writes each call in place (internal/sketch/lower,
+// call. The lowering writes each call in place (internal/stage0/lower,
 // inforce.go): the value copies the environment at the call, and that copy
 // holds the scope of the innermost owning with in force there. HeldLive
 // checks it when the value is installed.

@@ -4,8 +4,8 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lawfix"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/lawfix"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const fixLawsHelp = `
@@ -13,7 +13,7 @@ Then it moves each top-level law or test that does not sit in a file of
 its subjects (S115; types.md, Laws 15) beside its main subject, with each
 helper beside the first law or test that uses it and each provider the
 laws run against beside their operation type; a file of laws or tests left
-holding other declarations is named by its concept (internal/sketch/lawfix).
+holding other declarations is named by its concept (internal/stage0/lawfix).
 Here a PATH is a package folder, or DIR/... for every package of its module
 below DIR, and --std DIR alone (no PATH) moves the laws and tests of the
 standard library in DIR. It prints each move, each file it deleted (no
@@ -38,7 +38,7 @@ func fixLaws(paths []string, stdRoot string, write bool) (string, error) {
 			}
 		default:
 			if info, err := os.Stat(p); err == nil && info.IsDir() {
-				if targets, err := sketchfront.DiscoverPackages(p); err == nil {
+				if targets, err := stage0front.DiscoverPackages(p); err == nil {
 					for _, tgt := range targets {
 						dirs = append(dirs, tgt.Dir)
 					}

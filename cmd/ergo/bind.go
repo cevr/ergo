@@ -11,8 +11,8 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const bindHelp = "usage: ergo bind go [-o DIR] PACKAGE...\n" +
@@ -129,8 +129,8 @@ func bindRoot() (string, bool, error) {
 		return "", false, err
 	}
 	for d := cwd; ; {
-		if info, err := os.Stat(filepath.Join(d, sketchfront.ModFile)); err == nil && info.Mode().IsRegular() {
-			if _, err := os.Stat(filepath.Join(d, sketchfront.GoModFile)); errors.Is(err, fs.ErrNotExist) {
+		if info, err := os.Stat(filepath.Join(d, stage0front.ModFile)); err == nil && info.Mode().IsRegular() {
+			if _, err := os.Stat(filepath.Join(d, stage0front.GoModFile)); errors.Is(err, fs.ErrNotExist) {
 				return "", false, fmt.Errorf("the module at %s has no go.mod beside ergo.mod; run go mod init there, then go get each Go module it binds (docs/spec/interop.md, Go modules)", d)
 			}
 			return d, true, nil

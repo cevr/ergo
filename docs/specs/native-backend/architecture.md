@@ -153,7 +153,7 @@ Following Ergo's value semantics ([docs/spec/types.md](../../spec/types.md#bindi
    ```
    When `hdr->alloc_bytes` matches or exceeds the target record/slice capacity, the allocation is reused in place with zero allocator round-trip.
 
-*Prior art:* Koka's Perceus algebraic reference counting and Lean 4's `rc == 1` in-place constructor/array reuse (without tracing GC); Swift's ARC copy-on-write uniqueness checks (`isKnownUniquelyReferenced`). Unlike Swift and Objective-C, Ergo values cannot form arbitrary cyclic RC graphs because mutability follows value semantics and explicit graph structures use generational handles in [`std/arena`](../../../internal/sketch/std/arena/arena.ergo).
+*Prior art:* Koka's Perceus algebraic reference counting and Lean 4's `rc == 1` in-place constructor/array reuse (without tracing GC); Swift's ARC copy-on-write uniqueness checks (`isKnownUniquelyReferenced`). Unlike Swift and Objective-C, Ergo values cannot form arbitrary cyclic RC graphs because mutability follows value semantics and explicit graph structures use generational handles in [`std/arena`](../../../std/arena/arena.ergo).
 
 ---
 
@@ -163,7 +163,7 @@ Ergo partitions memory across four explicit tiers so normal code pays zero GC pa
 
 | Tier | Mechanism | Typical Use | Reclamation Cost |
 | --- | --- | --- | --- |
-| **1. Stack & DoD Dense Tables** | Registers, stack frames, flat unions, [`std/dense`](../../../internal/sketch/std/dense/dense.ergo) SoA columns (`[]uint32`, `[]uint8`) | Compiler AST/type stores, numeric kernels, state machines, small records | O(1) stack unwind / single contiguous buffer drop (`ERGO_F_HAS_DROP == 0`) |
+| **1. Stack & DoD Dense Tables** | Registers, stack frames, flat unions, [`std/dense`](../../../std/dense/dense.ergo) SoA columns (`[]uint32`, `[]uint8`) | Compiler AST/type stores, numeric kernels, state machines, small records | O(1) stack unwind / single contiguous buffer drop (`ERGO_F_HAS_DROP == 0`) |
 | **2. Perceus RC + `own` Reuse** | `ErgoHdr` 16B header + compile-time last-use `drop` + `rc == 1` in-place reuse | Strings, slices, `Map`, closures, boxed recursive ADTs, `--lib` exported values | Deterministic at last use; zero allocator cost on `own` reuse |
 | **3. Scoped O(1) Bump Arenas** | `ErgoArena` slab bump pointer (`cur += aligned_size`) | Request-scoped HTTP/RPC parsing, compiler pass scratch, non-escaping frame temporaries | Single O(1) cursor reset on scope exit; zero per-object `drop` |
 | **4. Per-Actor Bounded Heaps** | `ErgoActorHeap` isolated slab allocator per `actor` / `process.Run` | Long-lived actor state, bounded actor execution, isolated untrusted/plugin sub-tasks | Exact `Limits.Bytes` accounting; **O(1) whole-heap slab reclamation** on `die`/`OverBytes`/`OverSteps` |
@@ -176,7 +176,7 @@ Ergo partitions memory across four explicit tiers so normal code pays zero GC pa
 
 ### Per-Actor Bounded Heaps (`Limits.Bytes`) & `die` Isolation
 
-Extending [`std/process`](../../../internal/sketch/std/process/process.ergo) (`Limits{Time, Steps}` -> adding `Bytes int` and failure `OverBytes { Limit int }`) and `std/actor`:
+Extending [`std/process`](../../../std/process/process.ergo) (`Limits{Time, Steps}` -> adding `Bytes int` and failure `OverBytes { Limit int }`) and `std/actor`:
 
 1. **Isolated slab allocator:** Every `actor` and `process.Run` owns an `ErgoActorHeap` backed by 64 KiB–2 MiB OS slabs (`mmap`/`VirtualAlloc`/pool slabs), after a 256 B first chunk from a shared size-classed pool ([actor density](#fiber-stacks-and-actor-density)). No two actors share mutable heap slabs.
 2. **Exact accounting:** Every allocation on `heap` increments `heap->live_bytes += hdr->alloc_bytes` and verifies `heap->live_bytes <= heap->limit_bytes` (when `limit_bytes > 0`). Every freed `ErgoHdr` decrements `heap->live_bytes -= hdr->alloc_bytes`.
@@ -256,7 +256,7 @@ Ergo provides one symmetric, zero-GC FFI boundary in both directions, plus RPC f
 
 ### Stage-0 Go Interop Disposition
 
-- `import go`, `extern go`, `internal/gobind/`, `internal/sketch/std/gostd/`, and `go.Ref`/`go.New`/`go.Zero`/`go.Any` remain **Stage-0 bootstrap only**.
+- `import go`, `extern go`, `internal/gobind/`, `std/gostd/`, and `go.Ref`/`go.New`/`go.Zero`/`go.Any` remain **Stage-0 bootstrap only**.
 - No new language features, runtime shims, or std packages depend on Go packages that cannot be expressed in pure Ergo + `extern c` once `NB-5` lands.
 
 ---
@@ -473,7 +473,7 @@ Decided: until `NB-7`, the Stage-0 Go route is the differential oracle of the na
 
 Owner direction through the orchestrator, 2026-11-29 (NB-4, route B): the native route reads the IR file the Go IR builder writes (`ergoir.json`, one per package) as well as the IR `compiler/lower` builds, so a program the self-hosted lowering does not reach yet ("with context", capability calls through a provider) still has a native build. The file stays self-describing: its functions' bodies, and an additive `head` object that says what those bodies name. The Go compiler's IR decoder ignores the head, and the Go text and the plans stay byte for byte what they were (the Go files' digest line keys the IR without its head).
 
-- **Writer:** `internal/sketch/lower/ir_head.go`, from the package's emitted Go files and the builder's own records.
+- **Writer:** `internal/stage0/lower/ir_head.go`, from the package's emitted Go files and the builder's own records.
 - **Reader:** `compiler/ir` (`read.ergo`: `Read`; `head.ergo`: `ReadHead`, `ReadProgram`, `WriteHead`). The laws `ReadUndoesWrite` and `HeadRoundTrips` are its encode/decode laws. The native route opens each IR file once (`ir.Open`, then `ir.ProgramOf`), in either form: this JSON form or [the binary form](#the-ir-files-binary-form) (columns and one string table, `ir.WriteBinary`, `irpack pack`), picked by the file's magic in `ir.Open` alone.
 - **Coverage:** the builder-agreement test (`TestCompilerIRAgreesWithBuilder`) holds the head of every IR file over the corpus to agree with the functions it reaches: a signature for each function and each body it adds; every local a body names is within its signature's receiver, parameters and locals; a call of a signed function passes one argument per parameter; every type a signature names is built in, declared, a type parameter or import-qualified; and the entry takes a pointer to its environment, returns an error exactly when it fails, and its environment holds the task in the field the head names.
 - **What the head holds:**
@@ -628,5 +628,5 @@ The Stage-0 Go backend and Go-interop surface are deleted **in full** once all o
 
 1. **Identical native bootstrap:** `ergo-stage1 -> ergo-stage2 -> ergo-stage3` completes natively on both Linux (`amd64`/`arm64`) and macOS (`arm64`) with deterministic byte-identical binaries and zero Go toolchain invocation.
 2. **Full suite parity under `ERGO_FALLBACK=off`:** Every std package law suite (`std/*`), every example program (`examples/*`), the conformance suite, `modules/*`, and `--mutants` passes on the native runtime (`compiler/nativert/`).
-3. **Deleted Stage-0 trees (`NB-7`):** Remove `toolchain/ir/`, `internal/gobind/`, `internal/sketch/std/gostd/`, `internal/sketch/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, `compiler/nativeobj/goobj.ergo`, and Go-specific CLI/language forms (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`).
+3. **Deleted Stage-0 trees (`NB-7`):** Remove `toolchain/ir/`, `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, `compiler/nativeobj/goobj.ergo`, and Go-specific CLI/language forms (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`).
 4. **Core spec budget (`<250 KB`):** Remove retired Go-interop sections from `docs/spec/` (primarily `docs/spec/interop.md` Go rules and Go-runtime internals across `docs/spec/*.md`) and land surface-diet units so total byte size of `docs/spec/*.md` excluding `docs/spec/stdlib.md` is **`< 250 KB`** (`< 256,000` bytes).

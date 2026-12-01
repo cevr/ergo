@@ -33,8 +33,8 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // Files is the generated package: its folder, relative to the contract's

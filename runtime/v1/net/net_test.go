@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 var netSeed = flag.Uint64("net.seed", 0, "run TestNetHostAgrees for this one seed")

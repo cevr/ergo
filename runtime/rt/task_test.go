@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // waitUntil yields until cond holds. Tests use it instead of sleeping.

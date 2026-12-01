@@ -12,8 +12,8 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // Patterns are the bench's patterns, by the size of their automaton:

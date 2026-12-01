@@ -14,7 +14,7 @@ Each claim carries a label: **measured** (counted or timed in this unit) or **in
 
 ## Measurement
 
-`go run ./scripts/migratemeasure` prints the table below. The code-line, token and check columns are computed from the files; the edit counts and minutes come from the ledger. The check column is the 2026 front-end today (the prototype through `internal/sketchfront`): `ok` or the first code.
+`go run ./scripts/migratemeasure` prints the table below. The code-line, token and check columns are computed from the files; the edit counts and minutes come from the ledger. The check column is the 2026 front-end today (the prototype through `internal/stage0front`): `ok` or the first code.
 
 | example | earlier code lines | 2026 code lines | tokens before | tokens after | mechanical | judgment | minutes | ef check (2026) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |

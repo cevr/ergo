@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // statuses are the library's status codes a check fails with.

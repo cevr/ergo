@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerTaskLawsRun runs the laws of compiler/check/task (capstone

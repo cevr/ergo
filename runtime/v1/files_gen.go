@@ -681,7 +681,7 @@ var bodyTable = []bodyRow{
 	{"SignalNumber", bodyFact{body: Body{Params: []Param{{Type: "int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
 	{"SignalUnwatch", bodyFact{body: Body{Params: []Param{{Type: "int"}}, Host: true, Wait: "none", Package: Path}}},
 	{"SignalWatch", bodyFact{body: Body{Params: []Param{{Type: "*OpenQueue[int]"}, {Type: "[]int"}}, Results: []string{"int"}, Host: true, Wait: "none", Package: Path}}},
-	{"Sleep", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "time.Duration"}}, Wait: "caller", BridgeTarget: "ergo.local/prototype/runtime/rt.Sleep", BridgeProvider: "LiveScheduler", Package: Path}}},
+	{"Sleep", bodyFact{body: Body{Hidden: []Hidden{"task"}, Params: []Param{{Type: "time.Duration"}}, Wait: "caller", BridgeTarget: "github.com/cevr/ergo/runtime/rt.Sleep", BridgeProvider: "LiveScheduler", Package: Path}}},
 	{"SliceOfLen", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "int"}}, Results: []string{"[]T"}, Pure: true, Wait: "none", Package: Path}}},
 	{"SlicesClone", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}}, Results: []string{"[]T"}, Pure: true, Wait: "none", Package: Path}}},
 	{"SlicesConcat", bodyFact{body: Body{TypeParams: []TypeParam{{Name: "T", Constraint: "any"}}, Params: []Param{{Type: "[]T"}, {Type: "[]T"}}, Results: []string{"[]T"}, Pure: true, Owned: "SlicesConcatOwned", Wait: "none", Package: Path}}},

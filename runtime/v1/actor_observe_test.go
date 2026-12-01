@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The observers, Drain and the exit of a machine actor (actor.go rules 11

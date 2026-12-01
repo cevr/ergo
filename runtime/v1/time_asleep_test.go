@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestTimeAsleepSeesBelow holds time.Asleep's rule (FK4-g2-g1): a task is

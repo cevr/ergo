@@ -31,8 +31,8 @@
 // the checks the screen passed ("check CALL NODE", in order) and "live
 // N", the screens not quit (TestTuiFailuresAgree).
 
-import go ergo.local/prototype/hosts/opentui/screen
-import ergo.local/prototype/hosts/opentui/tui
+import go github.com/cevr/ergo/hosts/opentui/screen
+import github.com/cevr/ergo/hosts/opentui/tui
 import io
 import os
 import slices

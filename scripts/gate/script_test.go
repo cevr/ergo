@@ -11,7 +11,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // gateScriptFixture stands in for the gate behind scripts/gate.sh: it says

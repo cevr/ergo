@@ -6,7 +6,7 @@
 // the same nodes. Each Text and Readout is drawn in the ink the test host
 // shows it in (inksDiffer).
 
-import ergo.local/prototype/hosts/mygo/desktop
+import github.com/cevr/ergo/hosts/mygo/desktop
 import option
 import ui
 

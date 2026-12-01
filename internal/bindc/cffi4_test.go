@@ -227,7 +227,7 @@ func TestCGuardPageCatchesViolations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	goMod := "module ergo.local/bind\n\ngo 1.27\n\nrequire (\n\tergo.local/prototype v0.0.0\n\tgithub.com/ebitengine/purego v0.11.3\n)\n\nreplace ergo.local/prototype => " + repoRoot + "\n"
+	goMod := "module ergo.local/bind\n\ngo 1.27\n\nrequire (\n\tgithub.com/cevr/ergo v0.0.0\n\tgithub.com/ebitengine/purego v0.11.3\n)\n\nreplace github.com/cevr/ergo => " + repoRoot + "\n"
 	write(filepath.Join(mod, "go.mod"), []byte(goMod))
 	write(filepath.Join(mod, "go.sum"), readInput(t, "testdata/purego.sum"))
 

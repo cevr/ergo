@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // interruptedBy runs op and reports whether it raised rt.Interrupted; any

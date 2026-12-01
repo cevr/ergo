@@ -20,7 +20,7 @@ import (
 	"os"
 	"sort"
 
-	lgraph "ergo.local/prototype/internal/linked/graph"
+	lgraph "github.com/cevr/ergo/internal/linked/graph"
 )
 
 type node struct {

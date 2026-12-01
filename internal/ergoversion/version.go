@@ -1,7 +1,7 @@
 // Package ergoversion is the version of this ergo binary: the Go module
 // version of the ergo module it was built from (docs/tooling.md, Which ergo
 // a module needs). A module's ergo.mod line `ergo VERSION` is compared with
-// it (internal/sketchfront, parseModule).
+// it (internal/stage0front, parseModule).
 package ergoversion
 
 import (
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/ergobuild"
+	"github.com/cevr/ergo/internal/ergobuild"
 )
 
 // Devel is the version of a binary that carries no module version and no

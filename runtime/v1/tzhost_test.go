@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/runtime/tzdata"
+	"github.com/cevr/ergo/runtime/tzdata"
 )
 
 // TestTzHostZone holds tz/host's body to its contract over a $ZONEINFO

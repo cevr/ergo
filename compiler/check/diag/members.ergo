@@ -4,7 +4,7 @@ import option
 import strings
 
 // Members is S108 for two member forms the Go checker refuses where it
-// resolves a declaration (internal/sketch/check/decl.go): an operation
+// resolves a declaration (internal/stage0/check/decl.go): an operation
 // type's method that writes a needs clause (types.md, Capabilities 4), and
 // a record field whose type is a borrow mut T (types.md, Borrows 1).
 func Members(k []syntax.Parsed) []Diag {

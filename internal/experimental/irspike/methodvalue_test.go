@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/eval"
+	"github.com/cevr/ergo/internal/stage0/eval"
 )
 
 // TestIRMethodValuesMatchSource is CV1's agreement property for method

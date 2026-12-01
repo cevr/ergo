@@ -29,9 +29,9 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/store"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/store"
 )
 
 // The ceilings of architecture.md's store budget.

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // ERGO_ACTOR_REFERENCE=1 runs this package's actor tests on the

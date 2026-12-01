@@ -11,11 +11,11 @@ import (
 	"runtime"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // buildProbe builds compiler/cmd/exprprobe as scripts/opcount builds a
@@ -55,7 +55,7 @@ func buildProbe(ergo, work string, memory uint64, log io.Writer) (string, error)
 	if err != nil {
 		return "", err
 	}
-	release, err := sketchfront.PinnedRelease(selected, root, &pins, log)
+	release, err := stage0front.PinnedRelease(selected, root, &pins, log)
 	if err != nil {
 		return "", err
 	}

@@ -32,9 +32,9 @@ var preludeUnionNames = []string{"Option", "Some", "None", "Timeout"}
 // "Value" accessors read std records (an arena cell, url's query pair),
 // which std's own inventory holds, not Some.
 var preludeFieldNames = map[string][]string{
-	"Value":  {"internal/sketch/check", "internal/sketch/lower"},
-	"In":     {"internal/sketch/check", "internal/sketch/lower", "internal/sketch/eval"},
-	"Signal": {"internal/sketch/check", "internal/sketch/lower", "internal/sketch/eval"},
+	"Value":  {"internal/stage0/check", "internal/stage0/lower"},
+	"In":     {"internal/stage0/check", "internal/stage0/lower", "internal/stage0/eval"},
+	"Signal": {"internal/stage0/check", "internal/stage0/lower", "internal/stage0/eval"},
 }
 
 // preludeFieldAccessors are the functions that read or write a field by
@@ -44,7 +44,7 @@ var preludeFieldAccessors = []string{"memberName", "recordFieldType", "recordFie
 // preludeUnionDirs are the compiler packages the rule reads: the checker,
 // the lowering (its IR half included) and the evaluator, and the IR
 // patch's Go glue (toolchain/ir).
-var preludeUnionDirs = []string{"internal/sketch/check", "internal/sketch/lower", "internal/sketch/eval", "toolchain/ir"}
+var preludeUnionDirs = []string{"internal/stage0/check", "internal/stage0/lower", "internal/stage0/eval", "toolchain/ir"}
 
 // preludeUnionUnits are the units of ADT-NOPRIV that remove a row:
 // OPTION-SHAPE (Option through the general layout), SHAPE-BOUNDARY (the

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The machine events (actor_trace.go, MU15) against the reference: the

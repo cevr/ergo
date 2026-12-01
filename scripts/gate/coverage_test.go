@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // The gate's cache policy (gate-testcache-gap spec Q-R4-1, with its one

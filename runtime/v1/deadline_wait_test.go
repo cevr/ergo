@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // heldAlarm is an alarm the test fires by hand.

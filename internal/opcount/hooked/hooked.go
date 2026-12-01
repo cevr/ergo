@@ -12,9 +12,9 @@ import (
 	"runtime"
 	"slices"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // Build is the measured build of the module ergo emitted at work:
@@ -38,7 +38,7 @@ func Build(work, overlay, bin string) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	patched, err := sketchfront.PinnedRelease(selected, root, &pins, io.Discard)
+	patched, err := stage0front.PinnedRelease(selected, root, &pins, io.Discard)
 	if err != nil {
 		return nil, err
 	}

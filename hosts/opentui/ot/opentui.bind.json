@@ -3,7 +3,7 @@
   "header_sha256": "0f78783bac9d4e3206fe2cbcce1dfea00fb39953d38b4e9cdc3f1c5e46a04ab5",
   "go": {
     "package": "ot",
-    "import_path": "ergo.local/prototype/hosts/opentui/ot"
+    "import_path": "github.com/cevr/ergo/hosts/opentui/ot"
   },
   "prefixes": {
     "function": "ot_",

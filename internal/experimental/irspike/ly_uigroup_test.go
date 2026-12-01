@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/uiskipgen"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/uiskipgen"
 )
 
 // TestIRUISkipMatchesSource is the skipping property (P-ui; lower's

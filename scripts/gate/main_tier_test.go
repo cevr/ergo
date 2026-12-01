@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // The tier main computes reaches the gate it sets up (setUpRun): the steps

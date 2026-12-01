@@ -502,7 +502,7 @@ law AcquireArtifactDeterministic(img []byte, key string) {
 	let mut m2 = NewMemoTable()
 	let info = BuildInfo{
 		GoVersion:   "go1.27.4",
-		MainPath:    "ergo.local/prototype",
+		MainPath:    "github.com/cevr/ergo",
 		MainVersion: "(devel)",
 		Settings:    []BuildSetting{BuildSetting{Key: "GOOS", Value: "linux"}, BuildSetting{Key: "GOARCH", Value: "amd64"}, BuildSetting{Key: "CGO_ENABLED", Value: "0"}},
 	}
@@ -530,7 +530,7 @@ test TestProducerMemoRequireAndJSON {
 
 	let info = BuildInfo{
 		GoVersion:   "go1.27.4",
-		MainPath:    "ergo.local/prototype",
+		MainPath:    "github.com/cevr/ergo",
 		MainVersion: "(devel)",
 		Settings:    []BuildSetting{BuildSetting{Key: "GOOS", Value: "linux"}, BuildSetting{Key: "CGO_ENABLED", Value: "0"}},
 	}

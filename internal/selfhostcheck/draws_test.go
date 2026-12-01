@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
 )
 
 // TestUnusedDrawsAreKeyedByFile is a seeded property of unusedDraws: a
@@ -54,7 +54,7 @@ func TestUnusedDrawsAreKeyedByFile(t *testing.T) {
 			}
 		}
 		at := r.IntN(len(after) + 1)
-		added := file(fmt.Sprintf("internal/sketch/std/new%d/a.ergo", seed), 2)
+		added := file(fmt.Sprintf("std/new%d/a.ergo", seed), 2)
 		after = append(after[:at], append([]unusedFile{added}, after[at:]...)...)
 		was := map[string]string{}
 		for _, d := range unusedDraws(pool) {
@@ -105,11 +105,11 @@ func TestSourceInputsAreKeyedByName(t *testing.T) {
 	compared := 0
 	for seed := base; seed < base+100; seed++ {
 		r := rand.New(rand.NewPCG(seed, 0x666d74))
-		var sources []sketchtest.Input
+		var sources []fixtures.Input
 		for i := range 10 + r.IntN(30) {
-			sources = append(sources, sketchtest.Input{Name: fmt.Sprintf("examples/e%d/f%d.ergo", r.IntN(1000), i), Src: src(r)})
+			sources = append(sources, fixtures.Input{Name: fmt.Sprintf("examples/e%d/f%d.ergo", r.IntN(1000), i), Src: src(r)})
 		}
-		var after []sketchtest.Input
+		var after []fixtures.Input
 		kept := map[string]bool{}
 		for _, in := range sources {
 			if r.IntN(5) > 0 {
@@ -118,8 +118,8 @@ func TestSourceInputsAreKeyedByName(t *testing.T) {
 			}
 		}
 		at := r.IntN(len(after) + 1)
-		added := sketchtest.Input{Name: fmt.Sprintf("examples/new%d/a.ergo", seed), Src: src(r)}
-		after = append(after[:at], append([]sketchtest.Input{added}, after[at:]...)...)
+		added := fixtures.Input{Name: fmt.Sprintf("examples/new%d/a.ergo", seed), Src: src(r)}
+		after = append(after[:at], append([]fixtures.Input{added}, after[at:]...)...)
 		now := map[string]string{}
 		for _, in := range derivedInputs(after, seed) {
 			now[in.Name] = in.Src

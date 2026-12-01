@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // casesFlag removes test's --cases DIR from args and returns DIR, or ""

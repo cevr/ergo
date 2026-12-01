@@ -3,7 +3,7 @@ package screen
 import (
 	"fmt"
 
-	"ergo.local/prototype/hosts/opentui/ot"
+	"github.com/cevr/ergo/hosts/opentui/ot"
 )
 
 // Notify says text on the terminal's notification channel (OpenTUI's

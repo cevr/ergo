@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testinputs/testenv"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
 )
 
 // The end-to-end cases run Go's real test cache over a fixture module whose
@@ -980,7 +980,7 @@ func newFixture(t *testing.T, c e2eCase) *fixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := strings.ReplaceAll(string(data), `"ergo.local/prototype/internal/testinputs/`, `"fixture/testinputs/`)
+		text := strings.ReplaceAll(string(data), `"github.com/cevr/ergo/internal/testinputs/`, `"fixture/testinputs/`)
 		f.put(t, "testinputs/"+source, text, f.base)
 	}
 	for rel, content := range c.files {
@@ -1264,7 +1264,7 @@ func guardFixture(t *testing.T) *fixture {
 	if resolved, err := filepath.EvalSymlinks(f.root); err == nil {
 		f.root = resolved
 	}
-	f.put(t, "go.mod", "module ergo.local/prototype\n\ngo 1.24\n", f.base)
+	f.put(t, "go.mod", "module github.com/cevr/ergo\n\ngo 1.24\n", f.base)
 	var sources []string
 	for _, pattern := range []string{"*.go", "testenv/*.go", "guard/*.go"} {
 		matches, err := filepath.Glob(pattern)

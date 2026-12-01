@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 // ProbeFile is the probe a servercount build adds to a server's package

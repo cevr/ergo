@@ -15,7 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	runtimefiles "ergo.local/prototype/runtime"
+	runtimefiles "github.com/cevr/ergo/runtime"
 )
 
 // Source holds this package's runtime files as the one embed owner,

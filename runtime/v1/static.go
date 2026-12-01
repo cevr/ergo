@@ -1,6 +1,6 @@
 package v1
 
-import "ergo.local/prototype/runtime/rt"
+import "github.com/cevr/ergo/runtime/rt"
 
 // The static release of a frame (P-L8; resources R5, R9, R10, R21; plan
 // "P-L8 release-speed"). A frame that opens its scope only for its owned

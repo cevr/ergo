@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // TestMain runs the tests under observation. The memory limit has its guard

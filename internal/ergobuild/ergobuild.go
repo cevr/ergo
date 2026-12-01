@@ -38,7 +38,7 @@ const Cgo = "CGO_ENABLED=0"
 // writes the checkout's folder out of the binary, -buildvcs=false its
 // commit, so the binary is a function of its sources and the Go release.
 // A binary without a GOROOT of its own types Go's standard library from
-// the release its builds run (sketchfront.UseStdCache).
+// the release its builds run (stage0front.UseStdCache).
 var Flags = []string{"-trimpath", "-buildvcs=false"}
 
 // Env is env with Cgo in place of any CGO_ENABLED entry; nil env is the

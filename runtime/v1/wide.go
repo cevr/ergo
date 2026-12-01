@@ -1,7 +1,7 @@
 package v1
 
 import (
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 type wideSlotKey struct {

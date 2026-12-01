@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
-	ergonet "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/runtime/rt"
+	ergonet "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // TestHTTPServePipeMatchesLoopback holds Serve over a nettest.Pipe

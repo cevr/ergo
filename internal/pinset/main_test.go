@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // TestMain observes what the tests read (testinputs), so Go's test cache

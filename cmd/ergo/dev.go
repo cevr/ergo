@@ -19,10 +19,10 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const devHelp = `usage: ergo dev [DIR] [--idle DURATION]
@@ -77,10 +77,10 @@ type devAnswer struct {
 var errRunning = errors.New("already running")
 
 // devRelease is the release a daemon serves and a client asks for;
-// "" when this compiler has no shared identity (sketchfront.WarmKey), so
+// "" when this compiler has no shared identity (stage0front.WarmKey), so
 // no warm answer, and no daemon, applies.
 func devRelease() string {
-	if sketchfront.WarmKey("dev") == "" {
+	if stage0front.WarmKey("dev") == "" {
 		return ""
 	}
 	return producer.Current().Qualifier
@@ -105,7 +105,7 @@ func devEnvironment(env []string) []string {
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
 		switch name {
-		case "PWD", "OLDPWD", "SHLVL", "_", sketchfront.StageReportVariable:
+		case "PWD", "OLDPWD", "SHLVL", "_", stage0front.StageReportVariable:
 			continue
 		}
 		last[name] = kv
@@ -178,8 +178,8 @@ type daemon struct {
 	// mu runs one request at a time, in its client's working directory.
 	mu sync.Mutex
 	// sums keeps the inputs' hashes between requests: a file whose stat
-	// has not changed is not read again (sketchfront.StatSums).
-	sums sketchfront.StatSums
+	// has not changed is not read again (stage0front.StatSums).
+	sums stage0front.StatSums
 }
 
 // serve takes the lock, listens, and answers until idle passes with no
@@ -285,7 +285,7 @@ func (d *daemon) answer(req devRequest) devAnswer {
 	if w == nil {
 		return devAnswer{Reason: "no warm answer"}
 	}
-	answer, hit := sketchfront.WarmHit(w.cache, w.key, w.module, valid, &d.sums)
+	answer, hit := stage0front.WarmHit(w.cache, w.key, w.module, valid, &d.sums)
 	if !hit {
 		return devAnswer{Reason: "no warm answer"}
 	}

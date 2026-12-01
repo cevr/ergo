@@ -9,11 +9,11 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // stdRedFile lists, from the module root, what does not pass on its own
@@ -126,7 +126,7 @@ func runStd(w io.Writer, root, ergo string) int {
 	}
 	declared := memberLaws(rows)
 	run := stdRun{verdicts: map[string][]eval.Status{}, failed: map[string]string{}, native: map[string][]bool{}, nativeMissing: map[string]string{}, declared: declared, unqualified: unqualifiedMembers(check.PreludePackage(), declared), bindings: map[string][]string{}}
-	inPlace, nativeOnly := sketchfront.StdTestPlan()
+	inPlace, nativeOnly := stage0front.StdTestPlan()
 	for _, pkg := range inPlace {
 		dir := filepath.Join(root, filepath.FromSlash(stdRoot), filepath.FromSlash(pkg))
 		p, rep, err := evaluatePkg(dir)

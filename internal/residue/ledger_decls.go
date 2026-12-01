@@ -1,8 +1,8 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 	"strconv"
 )
 

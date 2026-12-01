@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // The fast tier (the default ./scripts/gate.sh) is what a lane runs before
@@ -299,7 +299,7 @@ func classFastSteps(full []*Step) ([]*Step, error) {
 // fullTierOnly says whether every test of the package in dir belongs to
 // the full tier: it has a test, every Test function's first statement
 // calls needsBuild (the -short skip of a test that builds or runs Go, as
-// in internal/sketch/lower), and it has no Fuzz or Example function, which
+// in internal/stage0/lower), and it has no Fuzz or Example function, which
 // -short would still run. Such a package's -short run skips every test,
 // yet it still compiles, links and starts its test binary: after a
 // checker edit that was most of the cost of internal/selfhostcheck and

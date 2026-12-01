@@ -1,0 +1,275 @@
+// Package io is the host process's standard streams (docs/spec/stdlib.md,
+// io): Stdout and Stderr write, and Stdin reads. It follows Effect's Stdio
+// and Terminal services and Go's os.Stdout, os.Stderr and os.Stdin. The
+// three are separate capabilities, so code that only writes errors shows
+// only io.Stderr in its row, and a test binds only what it uses. Stderr's
+// operations, Eprint and Eprintln, have names that Stdout does not have, so
+// a provider of one stream does not satisfy the other: binding the wrong
+// stream is a check error, not a write to the wrong place. Host is the
+// host's Stdout provider, Errors its Stderr provider and In its Stdin
+// provider: each has an unexported field, so only this package builds one
+// (S114), and NewHost, NewErrors and NewStdin need the prelude's Ambient,
+// which only the entry provides. Each answers IsTerminal for its own
+// stream. So main binds
+// `context { io.Stdout: io.NewHost(), io.Stderr: io.NewErrors(), io.Stdin: io.NewStdin() }`.
+// The externs are unexported. A test binds the recording providers
+// instead: Recorder for Stdout and Stderr, Input for Stdin.
+//
+// Every Stdin operation of the host reads through one buffered reader of
+// the process, so a read goes on where the one before it stopped: a break
+// out of Lines leaves the rest of the input for the next read.
+//
+// The prelude's Console is unchanged. Console.Println and Stdout.Print
+// both write standard output with one unbuffered write each, so their
+// lines appear in program order.
+
+import core
+import os
+import strings
+import sync
+
+// Console is the host standard-output console capability.
+//
+// ergo:alias Console
+type Console {}
+
+// ReadFailed is the failure of a read of standard input. Reason is the
+// host's text for it.
+extern go github.com/cevr/ergo/runtime/v1.ReadFailed type ReadFailed { Reason string }
+
+// Stdout writes the host's standard output.
+// law-exempt: Stdout has no read operation, so no law over its own operations can observe a write; the recording provider Recorder carries the law (PrintsConcatenate).
+type Stdout {
+	// Print writes text as it is, with no line feed.
+	Print(text string),
+	// Println writes line and a line feed.
+	Println(line string),
+	// IsTerminal reports whether the stream is a terminal.
+	IsTerminal() bool,
+}
+
+// Stderr writes the host's standard error. Its operations are named
+// Eprint and Eprintln, not Print and Println, so a Stdout provider is not a
+// Stderr provider.
+// law-exempt: Stderr has no read operation, so no law over its own operations can observe a write; the recording provider Recorder carries the law (PrintsConcatenate).
+type Stderr {
+	// Eprint writes text as it is, with no line feed.
+	Eprint(text string),
+	// Eprintln writes line and a line feed.
+	Eprintln(line string),
+	// IsTerminal reports whether standard error is a terminal.
+	IsTerminal() bool,
+}
+
+// Stdin reads the host's standard input.
+// law-exempt: a read of the host's input takes what it reads, so two reads of one provider see different text and no law over its own operations can relate them; the memory provider Input carries the law (LinesSplitInput).
+type Stdin {
+	// ReadAll is the rest of the input, up to its end.
+	ReadAll() string fails ReadFailed,
+	// Lines is the rest of the input, one line at a time, each without its
+	// line feed. A last line with no line feed is a line; an empty input
+	// has no lines. A carriage return stays in its line. A break stops the
+	// read, and the next read starts at the line after. A read failure
+	// ends the program with a defect, because a Seq has no failure row:
+	// use ReadAll to handle it.
+	// seq-exempt: Stdin is law-exempt (a read of the host takes what it reads), so no law over its own operations can drive Lines twice; Input's Lines carries the stop law (InputLinesStops).
+	Lines() core.Seq[string],
+	// IsTerminal reports whether standard input is a terminal, so a
+	// program may ask a person (std prompt) or must not.
+	IsTerminal() bool,
+}
+
+// Host is the host's Stdout provider. Its field gives this package the
+// construction authority (types.md, Zero values 6).
+type Host { live hostOnly } implements Stdout
+
+// hostOnly is the zero-size type of Host's field, so Host stays zero size.
+type hostOnly {}
+
+// NewHost is the host's provider of Stdout. It needs Ambient: only code
+// whose row holds the authority to choose the host makes one.
+func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
+
+// In is the host's Stdin provider. It is a type of its own, not Host,
+// because each stream answers IsTerminal for itself: `prog < file` has a
+// terminal on standard output and a file on standard input.
+type In { live hostOnly } implements Stdin, Source
+
+// NewStdin is the host's provider of Stdin. It needs Ambient.
+func NewStdin() In needs os.Ambient { In{live: hostOnly} }
+
+// Print writes text to standard output.
+func Print(_ Host, text string) { hostPrint(text) }
+
+// Println writes line and a line feed to standard output, in one write.
+func Println(_ Host, line string) { hostPrint(line + "\n") }
+
+// IsTerminal reports whether standard output is a terminal.
+func IsTerminal(_ Host) bool { hostIsTerminal() }
+
+// ReadAll is the rest of standard input.
+func ReadAll(s In) string fails ReadFailed { try hostReadAll(s) }
+
+// Lines is the rest of standard input, one line at a time.
+// seq-exempt: it reads the host's standard input, which a law cannot generate or read twice; TestIOStdinRest (lower) holds a break on the host, and Input's Lines carries the stop law (InputLinesStops).
+func Lines(_ In) core.Seq[string] { hostLines() }
+
+// IsTerminal reports whether standard input is a terminal.
+func IsTerminal(_ In) bool { hostStdinIsTerminal() }
+
+// Errors is the host's Stderr provider. It has no Print, so it is not a
+// Stdout provider, and Host has no Eprint, so it is not a Stderr provider.
+type Errors { live hostOnly } implements Stderr
+
+// NewErrors is the host's Stderr provider. It needs Ambient.
+func NewErrors() Errors needs os.Ambient { Errors{live: hostOnly} }
+
+// IsTerminal reports whether standard error is a terminal.
+func IsTerminal(_ Errors) bool { hostStderrIsTerminal() }
+
+// Eprint writes text to standard error.
+func Eprint(_ Errors, text string) { hostEprint(text) }
+
+// Eprintln writes line and a line feed to standard error, in one write.
+func Eprintln(_ Errors, line string) { hostEprint(line + "\n") }
+
+// Recorder is a Stdout and Stderr provider for tests: it keeps what is
+// written to both, in order, for Text. Its writes are in a sync.Ref, so
+// every copy of a Recorder (the one a context binds, the one the test
+// reads) keeps the same writes, and tasks may write to one Recorder at
+// once: each write is kept whole, in the order the writes took the Ref.
+type Recorder { writes sync.Ref[[]string] } implements Stdout, Stderr, Console
+
+// NewRecorder is an empty Recorder.
+func NewRecorder() Recorder { Recorder{writes: sync.NewRef[[]string]([]string{})} }
+
+// Print keeps text. The literal takes the writes over (a Ref owns its
+// value), so Append writes in place: n Prints cost O(n) in all.
+func Print(r Recorder, text string) {
+	r.writes.Update(func(writes []string) []string { writes.Append(text) })
+}
+
+// Println keeps line and a line feed.
+func Println(r Recorder, line string) { r.Print(line + "\n") }
+
+// Eprint keeps text, as Print does.
+func Eprint(r Recorder, text string) { r.Print(text) }
+
+// Eprintln keeps line and a line feed, as Println does.
+func Eprintln(r Recorder, line string) { r.Print(line + "\n") }
+
+// IsTerminal is false: a Recorder is not a terminal.
+func IsTerminal(_ Recorder) bool { false }
+
+// Text is everything written to r, in order. It reads the writes inside
+// sync.Modify, not through Get, so the Ref keeps its writes unshared and
+// the next Print appends in place (stdlib.md, Sync and STM 1).
+func Text(r Recorder) string {
+	sync.Modify(r.writes, func(writes []string) (string, []string) { (strings.Join(writes, ""), writes) })
+}
+
+// Input is a Stdin provider for tests: each read sees all of Text.
+type Input { Text string } implements Stdin
+
+// NewInput is the Input whose reads see text. It is io.Stdin's builder, so
+// a generated record that holds a Stdin reads an Input (check/builders.go).
+func NewInput(text string) Input { Input{Text: text} }
+
+// IsTerminal is false: an Input is not a terminal.
+func IsTerminal(_ Input) bool { false }
+
+// ReadAll is input.Text.
+func ReadAll(input Input) string fails ReadFailed { input.Text }
+
+// Lines is the lines of input.Text, each without its line feed. It finds
+// each line feed with one strings.IndexByte on the rest of the text, as
+// strings.Lines does: one scan per line, not a compare per byte.
+func Lines(input Input) core.Seq[string] {
+	let text = input.Text
+	core.Seq[string](func(yield func(v string) bool) {
+		let mut rest = text
+		for _ in 0..text.Len() {
+			if rest == "" {
+				return
+			}
+			let i = strings.IndexByte(rest, '\n')
+			if i < 0 {
+				yield(rest)
+				return
+			}
+			if !yield(strings.Slice(rest, 0, i)) {
+				return
+			}
+			rest = strings.Slice(rest, i+1, rest.Len())
+		}
+	})
+}
+
+// PrintsConcatenate: what a Recorder keeps of writes is their texts in
+// order, whether they go to Stdout or to Stderr.
+law PrintsConcatenate(a string, b string) {
+	let r = NewRecorder()
+	r.Print(a)
+	r.Eprint(b)
+	r.Print(b)
+	r.Text() == a+b+b
+}
+
+// LinesSplitInput: the lines of an input, joined by line feeds, plus the
+// final line feed if the input has one, are the input.
+law LinesSplitInput(s string) {
+	let mut joined = ""
+	let mut first = true
+	let input = Input{Text: s}
+	for line in input.Lines() {
+		if !first {
+			joined = joined + "\n"
+		}
+		joined = joined + line
+		first = false
+	}
+	if strings.HasSuffix(s, "\n") {
+		joined = joined + "\n"
+	}
+	joined == s
+}
+
+// InputLinesStops: Input's Lines is a Seq that stops (stdlib.md, Std laws
+// 5): with n the count of lines a yield that always returns true gets, for
+// each k from 1 to n+1, a yield that returns false at its k-th call is
+// called min(k, n) times.
+law InputLinesStops(s string) {
+	let lines = Input{Text: s}.Lines()
+	let mut n = 0
+	lines(func(line string) bool {
+		n = n + 1
+		true
+	})
+	for k in 1..n+2 {
+		let mut calls = 0
+		lines(func(line string) bool {
+			calls = calls + 1
+			calls < k
+		})
+		if calls != (if k < n { k } else { n }) {
+			return false
+		}
+	}
+	true
+}
+
+extern go github.com/cevr/ergo/runtime/v1.IOPrint func hostPrint(text string)
+extern go github.com/cevr/ergo/runtime/v1.IOEprint func hostEprint(text string)
+extern go github.com/cevr/ergo/runtime/v1.IOIsTerminal func hostIsTerminal() bool
+extern go github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal func hostStdinIsTerminal() bool
+extern go github.com/cevr/ergo/runtime/v1.IOStderrIsTerminal func hostStderrIsTerminal() bool
+func hostReadAll(_ In) string fails ReadFailed {
+	let (text, e) = rawReadAll()
+	if e != 0 {
+		return ReadFailed{Reason: os.ErrnoText(e)}
+	}
+	text
+}
+
+extern go github.com/cevr/ergo/runtime/v1.IOHostReadAll func rawReadAll() (string, int)
+extern go github.com/cevr/ergo/runtime/v1.IOLines func hostLines() core.Seq[string]

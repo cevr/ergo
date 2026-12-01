@@ -22,9 +22,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/schemata"
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/schemata"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 // Config is what the runner knows of a module: the packages whose blocks
@@ -1051,7 +1051,7 @@ func (e *engine) tool(name string) *Tool {
 
 // coverMode is the counter mode of every coverage build of the coverage
 // pass: the test binaries, the tools, and the programs a test builds
-// (internal/sketch/build's coverage build, lower's dispatcher), whose
+// (internal/stage0/build's coverage build, lower's dispatcher), whose
 // counters share the test's GOCOVERDIR, and go tool covdata refuses two
 // modes in one directory. It is atomic because a coverage build writes its
 // counters itself when a signal ends it (runtime/coverage.WriteCountersDir

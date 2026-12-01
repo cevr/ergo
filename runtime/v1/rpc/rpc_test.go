@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
-	ergohttp "ergo.local/prototype/runtime/v1/http"
-	ergonet "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	ergohttp "github.com/cevr/ergo/runtime/v1/http"
+	ergonet "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // liveSleeper is the host Scheduler, as a program binds NewLiveScheduler.

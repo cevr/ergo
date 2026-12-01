@@ -1,5 +1,5 @@
 # Std laws that a Go test still runs: `pkg Law<TAB>Runner`, or none for a law with no Go runner.
-# The statement is the law in internal/sketch/std. This list only shrinks.
+# The statement is the law in std. This list only shrinks.
 actor Actor.LatestChangesStops	TestStdActorLawsRun
 actor Actor.StopIsFinal	TestStdActorLawsRun
 actor ActorChangesStops	TestStdActorLawsRun

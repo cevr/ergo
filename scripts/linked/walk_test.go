@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // gitRepo is a repository in a temporary folder, for history's walk.
@@ -51,7 +51,7 @@ func (r *gitRepo) commit(msg string, files map[string]string) string {
 	return r.git("rev-parse", "--short", "HEAD")
 }
 
-const preludePath = "internal/sketch/std/prelude.ergo"
+const preludePath = "std/prelude.ergo"
 
 // s10 builds I-FLIP s10's history: a syntax port (its parser reads the
 // prelude's type set, which it adds) merged into main taking main's
@@ -132,7 +132,7 @@ func TestStageOneWalksToTheParserThatReadsTheTree(t *testing.T) {
 // parser that still refuses lines).
 func TestOwnSyntaxIsHeldBackNamed(t *testing.T) {
 	root := t.TempDir()
-	std := filepath.Join(root, "internal", "sketch", "std")
+	std := filepath.Join(root, "std")
 	for _, dir := range []string{filepath.Join(std, "p"), filepath.Join(root, "compiler")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
@@ -151,7 +151,7 @@ func TestOwnSyntaxIsHeldBackNamed(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := heldLines(root, held)
-	want := []refusal{{"internal/sketch/std/p/p.ergo", "\tx ⊕ x"}, {"internal/sketch/std/prelude.ergo", "\t⊕int | ⊕int8,"}}
+	want := []refusal{{"std/p/p.ergo", "\tx ⊕ x"}, {"std/prelude.ergo", "\t⊕int | ⊕int8,"}}
 	if fmt.Sprint(lines) != fmt.Sprint(want) {
 		t.Fatalf("refused lines %v; want %v", lines, want)
 	}

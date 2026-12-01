@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // gitIn runs git in a fixture repository.

@@ -3,7 +3,7 @@ package check
 // E2b controls: an eighth allocation, a shallow copy that escapes, a new, a
 // literal nested in a made one, and a node value read out of a struct.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 func e2bControlAlloc() syntax.Node { return &syntax.Ident{Name: "x"} } // want `allocation of a Ident outside made and clone \(in e2bControlAlloc\)`
 

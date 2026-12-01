@@ -3,7 +3,7 @@
 // text, its layout (ui.Style in cells, by the unit rule) and its look in
 // cells.
 
-import go ergo.local/prototype/hosts/opentui/screen
+import go github.com/cevr/ergo/hosts/opentui/screen
 import math
 import option
 import strings

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Benchmarks of std slices against hand-written Go (std-align S2a; plan

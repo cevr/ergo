@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // kept is what the keeping fixture holds after its call; sink takes the

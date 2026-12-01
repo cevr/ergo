@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRMovedTaskCallbackMatchesSource exercises a moved callback that
@@ -119,7 +119,7 @@ const taskCallbackAllocCounter = `package main
 import (
 	"fmt"
 	"testing"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 func init() {

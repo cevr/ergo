@@ -5,7 +5,7 @@ package check
 // (E2c): a type with a node's underlying type, named, unnamed, tagged, an
 // instance, and local to a function.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 type spanAt struct{ p, e syntax.Pos } // want `local node type spanAt is outside the parser's trees`
 

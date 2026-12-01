@@ -1475,7 +1475,7 @@ func controlEmitSpan(st fnb, binds localBinds, b mut ir.Builder, p controlPlan, 
 		case CDie as d:
 			let boxed = try ir.Row(b, ir.KindCode(ir.TExpr, "toiface"), at, []uint32{ir.Text(b, "any"), x})
 			let siteExpr = try constRow(b, at, "string", d.Site)
-			let call = try ir.Row(b, ir.KindCode(ir.TExpr, "pcall"), at, []uint32{ir.Text(b, "ergo.local/prototype/runtime/v1"), 0, 0, ir.Text(b, "DieAt"), ir.List(b, []uint32{boxed, siteExpr})})
+			let call = try ir.Row(b, ir.KindCode(ir.TExpr, "pcall"), at, []uint32{ir.Text(b, "github.com/cevr/ergo/runtime/v1"), 0, 0, ir.Text(b, "DieAt"), ir.List(b, []uint32{boxed, siteExpr})})
 			try ir.Row(b, ir.KindCode(ir.TStmt, "panic"), at, []uint32{call})
 		}
 		rows = rows.Append(row)

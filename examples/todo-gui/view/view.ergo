@@ -3,7 +3,7 @@
 // it), the open count, the filters and clear. The field's draft is the
 // view's own cell; everything else it reads from the list.
 
-import ergo.local/prototype/examples/todogui/todo
+import github.com/cevr/ergo/examples/todogui/todo
 import ui
 
 // View shows l.

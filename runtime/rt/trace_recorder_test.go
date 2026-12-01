@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	"ergo.local/prototype/runtime/rt/rttrace"
+	"github.com/cevr/ergo/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt/rttrace"
 )
 
 // records returns every event a finished traced tree recorded, failing the

@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestRaytraceAgreesWithControl is the agreement property of

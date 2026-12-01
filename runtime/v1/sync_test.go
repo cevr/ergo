@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestRefSharedByTasks: goroutines that Update one Ref at once lose no
