@@ -228,7 +228,7 @@ func checkImporter(repo, name string) bool {
 // stdInputs are the globs of CompilerReadsNoStdMembership's inputs: its
 // folders, std's sources, runtime/v1's bodies and its lists.
 func stdInputs() []string {
-	out := []string{"internal/sketch/std/*.ergo", "runtime/v1/*.go", "docs/spec/stdlib.md", stdPrivilegesFile, stdBaselineFile}
+	out := []string{"internal/sketch/std/*.ergo", "runtime/v1/*.go", "docs/spec/stdlib.md", stdPrivilegesFile, stdBaselineFile, "!*_test.go"}
 	for _, d := range stdScanDirs {
 		out = append(out, d+"/*.go")
 	}

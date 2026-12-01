@@ -69,7 +69,16 @@ func checkSketchRule(t TB, allowFile string, find func(TB, string, []byte) []ske
 	allow := readAllow(t, allowFile)
 	used := map[string]bool{}
 	for name, src := range sketchTestFiles(t) {
-		for _, f := range find(t, name, src) {
+		// A file's findings are kept by its bytes.
+		kept := memoFile("sketch\x00"+allowFile, name, func() [][2]string {
+			var out [][2]string
+			for _, f := range find(t, name, src) {
+				out = append(out, [2]string{f.at, f.name})
+			}
+			return out
+		})
+		for _, k := range kept {
+			f := sketchFinding{at: k[0], name: k[1]}
 			key := name + "\t" + f.name
 			if _, ok := allow[key]; ok {
 				used[key] = true

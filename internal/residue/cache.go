@@ -308,16 +308,18 @@ func inputsOf(globs []string) []string {
 	if ok {
 		return out
 	}
-	split := make([][]string, len(globs))
-	for i, g := range globs {
-		split[i] = strings.Split(g, "*")
+	// A glob that starts with ! takes the paths it names out of the rest.
+	var split, not [][]string
+	for _, g := range globs {
+		if rest, ok := strings.CutPrefix(g, "!"); ok {
+			not = append(not, strings.Split(rest, "*"))
+			continue
+		}
+		split = append(split, strings.Split(g, "*"))
 	}
 	for _, p := range m.listing {
-		for _, g := range split {
-			if globParts(g, p) {
-				out = append(out, p)
-				break
-			}
+		if slices.ContainsFunc(split, func(g []string) bool { return globParts(g, p) }) && !slices.ContainsFunc(not, func(g []string) bool { return globParts(g, p) }) {
+			out = append(out, p)
 		}
 	}
 	m.mu.Lock()
@@ -514,8 +516,13 @@ func walkTree(top string, fn fs.WalkDirFunc) error {
 	}
 	seen := map[string]bool{}
 	var skipped []string
-	for _, p := range m.listing {
-		if !strings.HasPrefix(p, prefix) || slices.ContainsFunc(skipped, func(s string) bool { return strings.HasPrefix(p, s) }) {
+	// The listing is sorted, so the paths under prefix are one run of it.
+	start, _ := slices.BinarySearch(m.listing, prefix)
+	for _, p := range m.listing[start:] {
+		if !strings.HasPrefix(p, prefix) {
+			break
+		}
+		if slices.ContainsFunc(skipped, func(s string) bool { return strings.HasPrefix(p, s) }) {
 			continue
 		}
 		parts := strings.Split(p[len(prefix):], "/")
