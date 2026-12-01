@@ -138,9 +138,9 @@ func emitBoxDrops(o mut objfmt.Object, p nativeobj.Package) fails nativeplan.Not
 		for ref in try rcRefs(p, t, 0) {
 			objfmt.LoadMem(&r, rcx, objfmt.X64Rbp, -8)
 			if ref.Type >= 0 {
-				objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, 8*ref.Type)
+				objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, nativeplan.BlockOffset(p, t, ref.Type))
 			}
-			objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, 8*ref.Word)
+			objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, nativeplan.BlockOffset(p, t, ref.Word))
 			callDrop(&r, o, ref)
 		}
 		objfmt.Epilogue(&r, uint32(16))

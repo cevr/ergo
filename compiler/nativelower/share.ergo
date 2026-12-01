@@ -168,9 +168,9 @@ func emitShares(o mut objfmt.Object, p nativeobj.Package, want0 []int) fails nat
 			for ref in try shareRefs(p, t, 0) {
 				objfmt.LoadMem(&r, rcx, objfmt.X64Rbp, -8)
 				if ref.Kind == 1 {
-					objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, 8*ref.Type)
+					objfmt.LoadMem(&r, objfmt.X64Rsi, rcx, nativeplan.BlockOffset(p, t, ref.Type))
 				}
-				objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, 8*ref.Word)
+				objfmt.LoadMem(&r, objfmt.X64Rdi, rcx, nativeplan.BlockOffset(p, t, ref.Word))
 				emitShareRef(&r, o, ref, &want)
 			}
 			objfmt.Epilogue(&r, uint32(16))

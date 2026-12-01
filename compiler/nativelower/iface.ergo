@@ -21,7 +21,7 @@ func emitMakeIface(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x na
 	if n == 0 {
 		objfmt.MovImm64(a, rax, uint64(0))
 	} else {
-		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(try nativeplan.BlockBytes(c.p, st)))
 		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
 		objfmt.MovImm64(a, rdx, uint64(0))
 		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
@@ -32,7 +32,7 @@ func emitMakeIface(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x na
 		objfmt.BindLabel(a, ok)
 		for w in 0..n {
 			loadWord(a, c.fr, x.Src, w, rcx)
-			objfmt.StoreMem(a, rcx, rax, 8*w)
+			objfmt.StoreMem(a, rcx, rax, nativeplan.BlockOffset(c.p, st, w))
 		}
 	}
 	// The data word first, then the type word straight into its register:
@@ -63,7 +63,7 @@ func emitIfaceIs(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nati
 func emitIfaceData(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.IfaceData) fails nativeplan.NotLowered {
 	loadWord(a, c.fr, x.Iface, 1, rcx)
 	for w in 0..c.fr.words[x.Dst] {
-		objfmt.LoadMem(a, rax, rcx, 8*w)
+		objfmt.LoadMem(a, rax, rcx, nativeplan.BlockOffset(c.p, c.f.Slots[x.Dst], w))
 		storeWord(a, c.fr, x.Dst, w, rax)
 	}
 	try dupLoaded(a, o, *c, x.Dst)

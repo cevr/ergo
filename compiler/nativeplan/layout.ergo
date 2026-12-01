@@ -1,0 +1,17 @@
+import compiler/nativeobj
+
+// The memory layout of a value: the block a box or a heap cell holds it
+// in, in bytes. A frame slot keeps its word form (SlotWords): the layout
+// says where each of those words lives in the value's block.
+
+// BlockBytes is the size in bytes of the block that holds a value of
+// type t.
+func BlockBytes(p nativeobj.Package, t int) int fails NotLowered {
+	8 * try SlotWords(p, t)
+}
+
+// BlockOffset is the byte offset in the block of a value of type t of
+// the slot's word w.
+func BlockOffset(p nativeobj.Package, t int, w int) int {
+	8 * w
+}
