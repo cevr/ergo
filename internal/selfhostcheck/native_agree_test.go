@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -123,6 +124,8 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
 	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
+	t.Run("result-registers", func(t *testing.T) { resultRegisters(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("scratch-registers", func(t *testing.T) { scratchRegisters(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
@@ -235,6 +238,173 @@ func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string
 		return
 	}
 	t.Fatalf("nativeagree ops printed no spin:\n%s", ops)
+}
+
+// resultFixture is genb's shape, seeded: a search that loops (so the
+// native route calls it rather than inlining it) returns an Option of a
+// record, and a loop matches the result of each call.
+func resultFixture(seed int) string {
+	r := rand.New(rand.NewPCG(uint64(seed), 7))
+	xs := make([]string, 4+r.IntN(5))
+	for i := range xs {
+		xs[i] = strconv.Itoa(r.IntN(12))
+	}
+	return fmt.Sprintf(`import option
+
+type Pair[A, B] { First A, Second B }
+
+type Stop { Code int }
+
+func pick(xs []int, k int) option.Option[Pair[int, bool]] {
+	for i, x in xs {
+		if x == k {
+			return option.Some[Pair[int, bool]]{Value: Pair[int, bool]{First: i, Second: x %% 2 == 0}}
+		}
+	}
+	option.None
+}
+
+func main() fails Stop {
+	let xs = []int{%s}
+	let mut v = 0
+	for r in 0..%d {
+		match pick(xs, r %% %d) {
+		case option.Some[Pair[int, bool]] as s:
+			v = v + s.Value.First
+			if s.Value.Second {
+				v = v + 3
+			}
+		case option.None:
+			v = v + 1
+		}
+	}
+	return Stop{Code: v %% 200 + 1}
+}
+`, strings.Join(xs, ", "), 20+r.IntN(200), 5+r.IntN(9))
+}
+
+// resultRegisters holds result coalescing. For seeded programs of
+// resultFixture the native route agrees with the Go route (the exit
+// status and stderr of the failing main), and in each the counted guard
+// holds (nativeagree moves: the result moves the allocation leaves):
+// pick builds its Option in the result registers (no move at either
+// return), and the caller moves at most one word of what arrives (the
+// tag, which the match copies while the Option is still live). Without
+// the result registers both returns moved every register word. It counts
+// moves; it never times.
+//
+// Mutants: ssaopt-copy-partners-not-joined, nativelower-result-hints-dropped
+// (no Return or Call hint), nativelower-result-pool-dropped (the second
+// allocation never kept).
+func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	for seed := 1; seed <= 4; seed++ {
+		dir := filepath.Join(tmp, "ir", "result-registers-"+strconv.Itoa(seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := resultFixture(seed)
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ir := singleIR(t, ctx, cli, dir, dir)
+		moves, err := runCompiler(t, ctx, tool, "moves", ir)
+		if err != nil {
+			t.Fatalf("nativeagree moves: %v\n%s", err, moves)
+		}
+		seen := map[string]bool{}
+		for _, line := range strings.Split(moves, "\n") {
+			f := strings.Fields(line)
+			if len(f) != 3 {
+				continue
+			}
+			n, _ := strconv.Atoi(f[1])
+			if (f[0] == "main_1" && n > 1) || (f[0] == "pick" && n != 0) {
+				t.Fatalf("seed %d: %s's result words take %s moves, want %s:\n%s\nsource:\n%s", seed, f[0], f[1], map[bool]string{true: "at most 1", false: "0"}[f[0] == "main_1"], moves, src)
+			}
+			seen[f[0]] = true
+		}
+		if !seen["main_1"] || !seen["pick"] {
+			t.Fatalf("seed %d: nativeagree moves printed no main_1 or pick:\n%s", seed, moves)
+		}
+		if why := nativeIRProgram(t, ctx, tool, dir, "results", ir, rt); why != "" {
+			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "results"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nout != gout || nerr != gerr || nst != gst {
+			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/result-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
+		}
+	}
+}
+
+// scratchFixture is a loop that reads a string's bytes (each read loads
+// its index and the length through the scratch registers rax and rcx)
+// while the sum the function returns, which would rather be in rax, lives
+// across every read.
+func scratchFixture(seed int) string {
+	r := rand.New(rand.NewPCG(uint64(seed), 11))
+	words := []string{"native", "scratch registers", "rax rcx rdx", "result"}
+	return fmt.Sprintf(`type Stop { Code int }
+
+func sum(s string, m int) int {
+	let mut acc = %d
+	let mut i = 0
+	for i < s.Len() {
+		acc = acc * m + int(s[i])
+		i = i + 1
+	}
+	acc
+}
+
+func main() fails Stop {
+	let mut v = 0
+	for r in 0..%d {
+		v = v + sum(%q, r %% 5 + 2) %% 1000
+	}
+	return Stop{Code: v %% 200 + 1}
+}
+`, r.IntN(17), 10+r.IntN(40), words[r.IntN(len(words))])
+}
+
+// scratchRegisters holds the per-op scratch model (nativelower's
+// scratchOf): for seeded programs of scratchFixture, a value held in a
+// result register across ops whose forms write that register as scratch
+// keeps its value, and the native route agrees with the Go route.
+//
+// Mutant: nativelower-scratch-unreserved (a form scratchOf does not read
+// reserves nothing).
+func scratchRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	for seed := 1; seed <= 4; seed++ {
+		dir := filepath.Join(tmp, "ir", "scratch-registers-"+strconv.Itoa(seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := scratchFixture(seed)
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ir := singleIR(t, ctx, cli, dir, dir)
+		if why := nativeIRProgram(t, ctx, tool, dir, "scratch", ir, rt); why != "" {
+			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "scratch"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nout != gout || nerr != gerr || nst != gst {
+			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/scratch-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
+		}
+	}
 }
 
 // nativeIRProgram builds the IR file ir natively as the program name in
@@ -709,6 +879,9 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 	mod := filepath.Join(tmp, "goroute")
 	var imports, cases strings.Builder
 	var fails []string
+	// A failure of a std package (fs.NotFound) in a program's row needs its
+	// package imported by the main that names it.
+	std := []string{"io", "os"}
 	for _, e := range entries {
 		writeGoRoutePackages(t, mod, corpus, e)
 		fmt.Fprintf(&imports, "import agree/%s\n", e.Name)
@@ -717,6 +890,10 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 			call := e.Name + ".Run()"
 			if row, ok := mainFailRow(src); ok {
 				for _, ty := range row {
+					if pkg, _, ok := strings.Cut(ty, "."); ok && !slices.Contains(std, pkg) {
+						std = append(std, pkg)
+						fmt.Fprintf(&imports, "import %s\n", pkg)
+					}
 					if !strings.Contains(ty, ".") {
 						ty = e.Name + "." + ty
 					}
@@ -1405,13 +1582,77 @@ func hostRuns(seed uint64, paths []string) []hostRun {
 // for a form of hostWaits is logged and its native half waits on it; any
 // other refusal fails, and so does a line of hostWaits no program meets
 // (the list only shrinks as the lowering lane lowers its forms).
+// hostHeadAgrees holds the host program's cached IR file (ir, the JSON
+// form the Go route's single build writes) to its binary form: irpack
+// packs it into bin and reads both back equal (heads whole: Ergo, Text,
+// Entry.Failures and Tabs included). It returns how many of the head's
+// Entry.Failures name a declared type with an Ergo name, and fails a
+// failure the head does not declare.
+func hostHeadAgrees(t *testing.T, ctx context.Context, irpack, ir, bin string, seed uint64) int {
+	t.Helper()
+	if out, err := runCompiler(t, ctx, irpack, "pack", ir, bin); err != nil {
+		t.Fatalf("seed %d: irpack pack %s: %v\n%s", seed, ir, err, out)
+	}
+	if out, err := runCompiler(t, ctx, irpack, "agree", ir, bin); err != nil {
+		t.Fatalf("seed %d: the IR file's JSON and binary forms read back differently: %v\n%s", seed, err, out)
+	}
+	data, err := os.ReadFile(ir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Head struct {
+			Types []struct {
+				Name string `json:"name"`
+				Ergo string `json:"ergo"`
+			} `json:"types"`
+			Entry *struct {
+				Failures []string `json:"failures"`
+			} `json:"entry"`
+		} `json:"head"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Head.Entry == nil {
+		return 0
+	}
+	ergo := map[string]string{}
+	for _, ty := range f.Head.Types {
+		ergo[ty.Name] = ty.Ergo
+	}
+	n := 0
+	for _, name := range f.Head.Entry.Failures {
+		e, ok := ergo[name]
+		if !ok {
+			t.Fatalf("seed %d: the head names the failure %s and declares no such type", seed, name)
+		}
+		if e != "" {
+			n++
+		}
+	}
+	return n
+}
+
 func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
 	root := filepath.Join(tmp, "host-tree")
 	paths := seedHostTree(t, root, 2)
 	rows := filepath.Join(repoRoot(), "internal", "sketch", "std", "native.externs")
 	met := make([]bool, len(hostWaits))
+	waiting := make([]int, len(hostWaits))
+	irpack := filepath.Join(tmp, "irpack")
+	if out, err := runCompiler(t, ctx, cli, "build", "-o", irpack, "./cmd/irpack"); err != nil {
+		t.Fatalf("ergo build ./cmd/irpack: %v\n%s", err, out)
+	}
+	reports := 0
+	defer func() {
+		if reports == 0 && !t.Failed() {
+			t.Errorf("no host program's IR head names a failure report: the binary agreement reaches no Entry.Failures")
+		}
+	}()
 	defer func() {
 		for i, m := range met {
+			t.Logf("%d of %d host seeds wait on %q", waiting[i], len(hostProgramSeeds), hostWaits[i])
 			if !m && !t.Failed() {
 				t.Errorf("no host program is refused for %q any more: delete its line of hostWaits", hostWaits[i])
 			}
@@ -1432,7 +1673,9 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 			t.Fatalf("seed %d: ergo build: %v\n%s\n%s\n%s", seed, err, out, src, replay)
 		}
 		native := filepath.Join(dir, "host")
-		why := nativeIRProgram(t, ctx, tool, dir, "host", singleIR(t, ctx, cli, dir, dir), rt, rows)
+		irFile := singleIR(t, ctx, cli, dir, dir)
+		reports += hostHeadAgrees(t, ctx, irpack, irFile, filepath.Join(dir, "ergoir.bin"), seed)
+		why := nativeIRProgram(t, ctx, tool, dir, "host", irFile, rt, rows)
 		waits := -1
 		for i, w := range hostWaits {
 			if why != "" && strings.Contains(why, w) {
@@ -1444,6 +1687,7 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 		}
 		if why != "" {
 			met[waits] = true
+			waiting[waits]++
 			t.Logf("seed %d: native half waits on a form the lowering lane owes: %s", seed, why)
 		}
 		for i, run := range hostRuns(seed, paths) {
@@ -1465,17 +1709,20 @@ func hostCorpus(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []s
 // hostWaits are the refusals (their texts) of the forms the host programs
 // reach that the native route does not lower yet, which the lowering lane
 // owes (NB-4): a program's first refusal is one of them or the test fails.
+// A seed that waits is counted (logged by line) and the run goes on to the
+// next seed.
 // The route names a program's first refusal only, so the list holds one
 // line for each frontier some program stops at first, and only frontiers
-// named in advance, in this order (orchestrator, 2026-11-30): a record's
-// and an option's == (done), []string (os.Process.Args, fs.Files.ReadDir
-// and their range), the exit report of runtime/v1's failure records, the
-// Go IR's memo tables of a pure function (the address of an element of a
-// global table and its Ready cell). Another text needs the orchestrator's
-// ruling. Today seeds 1, 2 and 3 all stop first at the memo table of
-// yes(bool) in run, before their []string and the exit report.
+// named in advance (orchestrator, 2026-11-30 and 2026-12-01). A record's
+// and an option's ==, []string, the exit report of runtime/v1's failure
+// records and the Go IR's memo tables (folded by the head's Tabs,
+// nativelower's TabsFolded) are lowered. One frontier is left: the escape
+// rule takes a function value's call as keeping every address it is
+// given, so os.Process.Getwd (os__getwdWith hands the environment to its
+// capture-free func literals) keeps main's environment beyond the call.
+// Another text needs the orchestrator's ruling.
 var hostWaits = []string{
-	"address of index", // a memo table: (&ergo__tabyesK[k]).Ready() for the pure yes(bool)
+	"keeps its parameter", // the escape rule: a CallClosure keeps its arguments (os__getwdWith's func literals)
 }
 
 // hostProgramRun runs prog in dir with run's arguments, environment and

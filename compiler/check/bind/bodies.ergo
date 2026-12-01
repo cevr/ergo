@@ -153,6 +153,12 @@ type binder {
 	// Scope 1; decl.go lookupType): `case text.Malformed` beside a
 	// parameter text.
 	types int,
+	// files is the package's files: an operation type's laws see the
+	// operations it includes (..R) from R's declaration, in any file.
+	files []File,
+	// plain is plainFuncs: a bare name several package functions share
+	// names their one plain function.
+	plain Map[string, uint32],
 }
 
 // mark is the depth of the locals stack: a scope's start.
@@ -257,6 +263,11 @@ func resolveText(b mut binder, t string) uint32 {
 	if l > 0 {
 		return uint32(dense.Index(dense.Since(b.locals, 0)[l-1].at) + 2)
 	}
+	match b.plain.Get(t) {
+	case option.Some{Value: r}:
+		return r
+	case option.None:
+	}
 	if n.over {
 		return uint32(outside)
 	}
@@ -353,9 +364,10 @@ func use(b mut binder, id dense.ID[syntax.Node]) {
 		return
 	}
 	let r = resolveText(b, t)
-	// Map and wired are predeclared formers (a map type, a codec row):
+	// Map and wired are predeclared formers (a map type, a codec row), and
+	// Self the type a member law or an operation type is about (self.go):
 	// the Go checker records no object for them.
-	if (t == "Map" || t == "wired") && int(r) == outside {
+	if (t == "Map" || t == "wired" || t == "Self") && int(r) == outside {
 		return
 	}
 	b.body.uses = b.body.uses.Append(use32{at: pnode(*b, id), v: r})
@@ -394,6 +406,223 @@ func qualifiers(b mut binder, x dense.ID[syntax.Node]) {
 			qualifiers(b, syntax.NodeAt(b.p.Tree, int(c)))
 		}
 	}
+}
+
+// includedOps puts in scope, for an operation type's laws, the operations
+// of the package's operation type that the member ..R includes (t is R),
+// and those R includes in turn: a law calls them by their bare names as
+// it does its own (types.md, Laws; the Go checker's member-law operation
+// scope). They are no declarations here: only the scope gains them.
+func includedOps(b mut binder, t dense.Opt[syntax.Node], seen []string) {
+	let r = match dense.Unpack(t) {
+	case option.Some{Value: x}:
+		x
+	case option.None:
+		return
+	}
+	match syntax.ViewOf(b.p.Tree, r) {
+	case syntax.Name:
+	case _:
+		return
+	}
+	let name = text(b.p, r)
+	for s in seen {
+		if s == name {
+			return
+		}
+	}
+	let n = nameID(b, name)
+	if n.over || int(innerOf(*b, n)) > 0 {
+		return
+	}
+	let row = match store.ScopeOf(b.s, n.id) {
+	case option.Some{Value: d}:
+		store.DeclOf(b.s, d)
+	case option.None:
+		return
+	}
+	let f = int(row.File)
+	if f >= b.files.Len() {
+		return
+	}
+	let q = b.files[f].Parsed
+	// The declaration stands at its Name row; its parent is the TypeDecl.
+	let decl = match dense.Unpack(ParentOf(b.ps, PNodeOf(b.ps, f, syntax.NodeAt(q.Tree, int(row.Node))))) {
+	case option.Some{Value: up}:
+		let (_, at) = RowOf(b.ps, up)
+		syntax.NodeAt(q.Tree, at)
+	case option.None:
+		return
+	}
+	let spec = match syntax.ViewOf(q.Tree, decl) {
+	case syntax.TypeDecl as td:
+		match dense.Unpack(td.Spec) {
+		case option.Some{Value: s}:
+			s
+		case option.None:
+			return
+		}
+	case _:
+		return
+	}
+	let members = match syntax.ViewOf(q.Tree, spec) {
+	case syntax.InterfaceType as it:
+		it.Members
+	case _:
+		return
+	}
+	let (file, p) = (b.file, b.p)
+	b.file = f
+	b.p = q
+	for i in 0..syntax.Len(members) {
+		match syntax.ViewOf(q.Tree, syntax.Item(q.Tree, members, i)) {
+		case syntax.Field as fl:
+			if syntax.Len(fl.Names) == 0 {
+				includedOps(b, fl.Type, seen.Append(name))
+			}
+			for j in 0..syntax.Len(fl.Names) {
+				let id = syntax.Item(q.Tree, fl.Names, j)
+				let on = nameID(b, text(q, id))
+				dense.StackPush(&b.locals, local{name: on, at: pnode(*b, id), prev: innerOf(*b, on)})
+				setInner(b, on, uint32(dense.Depth(b.locals)))
+			}
+		case _:
+		}
+	}
+	b.file = file
+	b.p = p
+}
+
+// plainFuncs is, for each name several package functions share, the
+// resolution of the one plain function among them, when there is one: its
+// first parameter is no type the package declares (types.md, Methods 3;
+// the Go checker's package scope holds it, and a bare name names it).
+func plainFuncs(ps Parents, files []File) Map[string, uint32] {
+	let mut local = Map[string, bool]{}
+	for f in files {
+		let p = f.Parsed
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.TypeDecl as td:
+				if !hasAliasDirective(p, td.Doc) {
+					local[text(p, td.Name)] = true
+				}
+			case _:
+			}
+		}
+	}
+	let mut count = Map[string, int]{}
+	let mut plain = Map[string, int]{}
+	let mut out = Map[string, uint32]{}
+	let mut names = []string{}
+	for fi, f in files {
+		let p = f.Parsed
+		for d in topDecls(p) {
+			match syntax.ViewOf(p.Tree, d) {
+			case syntax.FuncDecl as fd:
+				if isSome(dense.Unpack(fd.Recv)) {
+					continue
+				}
+				let name = text(p, fd.Name)
+				if countOf(count, name) == 0 {
+					names = names.Append(name)
+				}
+				count[name] = countOf(count, name) + 1
+				if !firstParamLocal(p, fd, local) {
+					plain[name] = countOf(plain, name) + 1
+					out[name] = uint32(int(ps.base[fi]) + dense.Index(fd.Name) + 2)
+				}
+			case _:
+			}
+		}
+	}
+	let mut keep = Map[string, uint32]{}
+	for name in names {
+		if countOf(count, name) > 1 && countOf(plain, name) == 1 {
+			match out.Get(name) {
+			case option.Some{Value: r}:
+				keep[name] = r
+			case option.None:
+			}
+		}
+	}
+	keep
+}
+
+// isSome is whether o holds a value.
+func isSome[T](o option.Option[T]) bool {
+	match o {
+	case option.Some[T]:
+		true
+	case option.None:
+		false
+	}
+}
+
+// countOf is m's count for k, 0 when it holds none.
+func countOf(m Map[string, int], k string) int {
+	match m.Get(k) {
+	case option.Some{Value: n}:
+		n
+	case option.None:
+		0
+	}
+}
+
+// firstParamLocal is whether fd's first parameter's type is, through mut,
+// a pointer and type arguments, a type the package declares (local).
+func firstParamLocal(p syntax.Parsed, fd syntax.FuncDecl, local Map[string, bool]) bool {
+	let params = match syntax.ViewOf(p.Tree, fd.Type) {
+	case syntax.FuncType as ft:
+		ft.Params
+	case _:
+		return false
+	}
+	let list = match syntax.ViewOf(p.Tree, params) {
+	case syntax.FieldList as fl:
+		fl.List
+	case _:
+		return false
+	}
+	if syntax.Len(list) == 0 {
+		return false
+	}
+	let mut t = match syntax.ViewOf(p.Tree, syntax.Item(p.Tree, list, 0)) {
+	case syntax.Field as fl:
+		match dense.Unpack(fl.Type) {
+		case option.Some{Value: x}:
+			x
+		case option.None:
+			return false
+		}
+	case _:
+		return false
+	}
+	for {
+		match syntax.ViewOf(p.Tree, t) {
+		case syntax.StarExpr as e:
+			t = e.X
+		case syntax.IndexExpr as e:
+			t = e.X
+		case syntax.Name:
+			return isSome(local.Get(text(p, t)))
+		case _:
+			return false
+		}
+	}
+	false
+}
+
+// goForm is whether x.sel is a Go interop form, go.New, go.Zero or go.As,
+// with go naming no declaration of the package or a local.
+func goForm(b mut binder, x dense.ID[syntax.Node], sel dense.ID[syntax.Node]) bool {
+	match syntax.ViewOf(b.p.Tree, x) {
+	case syntax.Name:
+	case _:
+		return false
+	}
+	let s = text(b.p, sel)
+	text(b.p, x) == "go" && (s == "New" || s == "Zero" || s == "As") && int(resolveText(b, "go")) == outside
 }
 
 // isPackageContext is whether the Name row x names a package-level
@@ -496,7 +725,7 @@ func fileImport(b binder, n dense.ID[dense.Str]) int {
 // reads s, ps and files and writes only its Body.
 func bodyOf(s store.Store, deps []store.Frozen, ps Parents, files []File, tops []top, from int, to int) Body {
 	let (imps, impFrom) = importsByFile(s, files.Len())
-	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, missing: []Missing{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0}
+	let mut b = binder{s: s, deps: deps, ps: ps, file: 0, p: files[0].Parsed, locals: dense.NewStack[local](), inner: dense.NewCol[dense.Str, uint32](), innerO: dense.NewCol[dense.Str, uint32](), body: Body{uses: []use32{}, defs: []def{}, names: []localName{}, ext: []extUse{}, missing: []Missing{}, overlay: dense.NewStrings(), texts: []string{}}, imps: imps, impFrom: impFrom, depth: 0, types: 0, files: files, plain: plainFuncs(ps, files)}
 	for i in from..to {
 		let t = tops[i]
 		// A file's tree is set once per file: a bound tree is a copy.
@@ -833,6 +1062,10 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			// The import, not a local: the qualifier reads outside.
 			b.body.uses = b.body.uses.Append(use32{at: pnode(*b, e.X), v: uint32(outside)})
 			importSelector(b, nameID(b, text(b.p, e.X)), text(b.p, e.X), e.Sel)
+		} else if goForm(b, e.X, e.Sel) {
+			// go.New, go.Zero, go.As are Go interop forms, which the Go
+			// checker reads with no object for go (go.Foreign and
+			// go.Error are types, whose go is a use).
 		} else {
 			walk(b, e.X)
 			selector(b, e.X, e.Sel)
@@ -867,6 +1100,11 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			}
 		}
 	case syntax.TypeDecl as d:
+		if hasAliasDirective(b.p, d.Doc) {
+			// A re-export names the prelude's type, which declares its
+			// parameters; this one declares nothing (collectDecl).
+			return
+		}
 		let m = enter(b)
 		params(b, d.TypeParams)
 		opt(b, d.Spec)
@@ -939,6 +1177,9 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			case syntax.Field as f:
 				for j in 0..syntax.Len(f.Names) {
 					define(b, syntax.Item(b.p.Tree, f.Names, j))
+				}
+				if syntax.Len(f.Names) == 0 {
+					includedOps(b, f.Type, []string{})
 				}
 			case _:
 			}

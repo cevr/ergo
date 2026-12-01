@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/pprof"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -242,6 +243,53 @@ func TestCacheInputs(t *testing.T) {
 			}
 			if got, want := runProgram(t, binary), expectedOutput(t, base, "r1", "unset"); got != want {
 				t.Fatalf("dev executable prints %q, want %q", got, want)
+			}
+		})
+		t.Run("Level", func(t *testing.T) {
+			// The CPU level is the action's (an environment variable of
+			// GOARCH), never the emission's: the module is reused, and the
+			// executable prints the same.
+			covered["Toolchain.Level"] = true
+			tc := hostToolchain()
+			tc.Level = map[string]string{"amd64": "v2", "arm64": "v8.1"}[runtime.GOARCH]
+			if tc.Level == "" {
+				t.Fatalf("no CPU level of %s to build for", runtime.GOARCH)
+			}
+			data := reuse(t, tc)
+			binary := filepath.Join(t.TempDir(), "level")
+			if err := os.WriteFile(binary, data, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := runProgram(t, binary), expectedOutput(t, base, "r1", "unset"); got != want {
+				t.Fatalf("level %s executable prints %q, want %q", tc.Level, got, want)
+			}
+		})
+		t.Run("PGO", func(t *testing.T) {
+			// A CPU profile is the action's (go build -pgo), never the
+			// emission's: the module is reused, and the executable prints
+			// the same.
+			covered["Toolchain.PGO"] = true
+			profile := filepath.Join(t.TempDir(), "default.pgo")
+			f, err := os.Create(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := pprof.StartCPUProfile(f); err != nil {
+				t.Fatal(err)
+			}
+			pprof.StopCPUProfile()
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			tc := hostToolchain()
+			tc.PGO = profile
+			data := reuse(t, tc)
+			binary := filepath.Join(t.TempDir(), "pgo")
+			if err := os.WriteFile(binary, data, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if got, want := runProgram(t, binary), expectedOutput(t, base, "r1", "unset"); got != want {
+				t.Fatalf("the PGO executable prints %q, want %q", got, want)
 			}
 		})
 		t.Run("GOARCH", func(t *testing.T) {

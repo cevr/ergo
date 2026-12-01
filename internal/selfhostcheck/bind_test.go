@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -79,6 +80,11 @@ func TestCompilerBindAgreesWithChecker(t *testing.T) {
 			for _, dir := range groups[g] {
 				_, name := corpusGroup(dir)
 				t.Run(name, func(t *testing.T) {
+					// The folders share the run's deadline: one the
+					// deadline cut is named, never passed over silently.
+					if ctx.Err() != nil {
+						t.Fatalf("%s/%s did not run: the run's deadline passed; run the root in parts (-run '^TestCompilerBindAgreesWithChecker$/^%s$/^[a-f]')", g, name, g)
+					}
 					ran++
 					if bindAgrees(t, ctx, dump, limit, dir) {
 						checked++
@@ -130,7 +136,19 @@ func bindAgrees(t *testing.T, ctx context.Context, dump string, limit uint64, di
 			if err := proclimit.Run(cmd, limit); err != nil {
 				t.Fatalf("binddump -%s %s: %v\n%s", mode, dir, err, errOut.String())
 			}
-			if d := setDiff(got[mode], lines(out.String())); d != "" {
+			want, wn := outsideUnread(t, dir, writtenOnly(t, dir, got[mode]))
+			have, hn := outsideUnread(t, dir, writtenOnly(t, dir, lines(out.String())))
+			if mode == "uses" {
+				kept := heldOnly(got["held"], have)
+				if n := len(have) - len(kept); n > 0 {
+					t.Logf("%s, uses: %d bind lines left out, where the Go checker rewrote the source or left it unread", rel(dir), n)
+				}
+				have = kept
+			}
+			if wn+hn > 0 {
+				t.Logf("%s, %s: %d Go and %d bind lines left out, inside ergo:builtin and ergo:alias functions", rel(dir), mode, wn, hn)
+			}
+			if d := setDiff(want, have); d != "" {
 				t.Errorf("%s, %s: bind and the Go checker differ (go -, bind +):\n%s", rel(dir), mode, d)
 			}
 		}
@@ -215,25 +233,60 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 	fileOf := map[*syntax.Ident]string{}
 	written := map[*syntax.Ident]string{}
 	sel := map[*syntax.Ident]syntax.Expr{}
+	unspelled := map[*syntax.Ident]bool{}
 	for _, f := range root.Files {
 		if f.Syntax == nil {
 			continue
 		}
 		name := filepath.Base(f.Rel)
+		src, _ := os.ReadFile(filepath.Join(dir, name))
 		syntax.Inspect(f.Syntax, func(n syntax.Node) bool {
+			if n == nil {
+				return true
+			}
+			// A refinement's derived declarations (parseLevel at the
+			// type's name), which the parser reads from the source's
+			// `where`, are bind's too; those the checker derives (a
+			// Hashing provider's NormalForm beside its Hash) are not.
+			if d, ok := n.(syntax.Decl); ok && syntax.IsDerived(d) {
+				fromWhere := true
+				if fd, ok := d.(*syntax.FuncDecl); ok && fd.Derived != nil && fd.Derived.Where == nil {
+					fromWhere = false
+				}
+				syntax.Inspect(d, func(m syntax.Node) bool {
+					if x, ok := m.(*syntax.Ident); ok {
+						fileOf[x] = name
+						if !fromWhere {
+							unspelled[x] = true
+						}
+					}
+					if x, ok := m.(*syntax.SelectorExpr); ok {
+						sel[x.Sel] = x.X
+					}
+					return true
+				})
+				return false
+			}
 			switch x := n.(type) {
 			case *syntax.Ident:
 				fileOf[x] = name
+				if !spells(src, x) {
+					unspelled[x] = true
+				}
 			case *syntax.SelectorExpr:
 				sel[x.Sel] = x.X
 			}
 			return true
 		})
+		// A test's rewrite (assert, property harness) adds identifiers
+		// at a source position whose text is another (ergo·failed,
+		// gen.Draws at the test's name): only an identifier the source
+		// spells where it stands is written.
 		syntax.Inspect(f.Syntax, func(n syntax.Node) bool {
 			if d, ok := n.(syntax.Decl); ok && syntax.IsDerived(d) {
 				return false
 			}
-			if id, ok := n.(*syntax.Ident); ok {
+			if id, ok := n.(*syntax.Ident); ok && spells(src, id) {
 				written[id] = name
 			}
 			return true
@@ -265,7 +318,7 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 		case *check.PkgName:
 			continue
 		}
-		if kind != "" {
+		if kind != "" && !unspelled[id] {
 			collect = append(collect, fmt.Sprintf("%s %d %s %s", fileOf[id], id.Pos(), kind, id.Name))
 			continue
 		}
@@ -326,11 +379,50 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 			uses = append(uses, fmt.Sprintf("%s %d -> %s", fileOf[id], id.Pos(), line))
 		}
 	}
+	// held is where the checked tree holds the identifier the source spells:
+	// a place with none is one the Go checker rewrote (a Map provider's
+	// len(m) became m.Len(); mapprovider.go rewriteMapSites) or left unread.
+	// The checker does not read an inline derive it expanded: the type is
+	// the generated file's (decl.go, ReplacedDecls), so its clause holds
+	// nothing the Go side can say (binddump reads it as the shell
+	// contentmap.ExpandUnit leaves).
+	unread := map[*syntax.Ident]bool{}
+	for _, f := range root.Files {
+		if f.Syntax == nil {
+			continue
+		}
+		for _, d := range f.Syntax.Decls {
+			if td, ok := d.(*syntax.TypeDecl); ok && td.Derive != nil && info.Defs[td.Name] == nil {
+				syntax.Inspect(td, func(n syntax.Node) bool {
+					if x, ok := n.(*syntax.Ident); ok {
+						unread[x] = true
+					}
+					return true
+				})
+			}
+		}
+	}
+	var held []string
+	for id, f := range fileOf {
+		if f != "" && !unread[id] && !unspelled[id] {
+			held = append(held, fmt.Sprintf("%s %d", f, id.Pos()))
+		}
+	}
 	return map[string][]string{
+		"held":    held,
 		"collect": collect,
 		"uses":    uses,
 		"locals":  append(append([]string{}, collect...), locals...),
 	}, true
+}
+
+// spells is whether the source src spells id's name where id stands: an
+// identifier a rewrite adds (a test's assert or property harness, a
+// provider's derived functions) stands at a position whose text is
+// another, and bind reads the source.
+func spells(src []byte, id *syntax.Ident) bool {
+	at := int(id.Pos())
+	return at >= 0 && at+len(id.Name) <= len(src) && string(src[at:at+len(id.Name)]) == id.Name
 }
 
 // importedUse is "import PATH NAME" when the selector's X names an Ergo
@@ -398,6 +490,118 @@ func lines(s string) []string {
 		}
 	}
 	return out
+}
+
+// heldOnly is bind's use lines ls less those at a place where the Go
+// checker's tree, after its rewrites, holds no identifier (held, "FILE
+// OFF" each): the Go side can say nothing there.
+func heldOnly(held, ls []string) []string {
+	at := map[string]bool{}
+	for _, h := range held {
+		at[h] = true
+	}
+	var out []string
+	for _, l := range ls {
+		if f := strings.Fields(l); len(f) >= 2 && !at[f[0]+" "+f[1]] {
+			continue
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// writtenOnly is ls as the package's written files see it: a line at a
+// place in a file a derive generated (the Go checker names none, binddump
+// its generated name) is left out, and a use of a declaration there reads
+// "-> outside NAME", as the Go side writes a use whose declaration no
+// written file holds. The generated files are the expander's, which
+// TestDeriveExpandAgreesWithGo compares.
+func writtenOnly(t *testing.T, dir string, ls []string) []string {
+	t.Helper()
+	src := map[string][]byte{}
+	for _, f := range ergoFiles(t, dir) {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src[filepath.Base(f)] = b
+	}
+	var out []string
+	for _, l := range ls {
+		file, rest, _ := strings.Cut(l, " ")
+		b, ok := src[file]
+		if !ok {
+			continue
+		}
+		at, to, isUse := strings.Cut(rest, " -> ")
+		if isUse {
+			g := strings.Fields(to)
+			if _, written := src[g[0]]; len(g) == 2 && g[0] != "outside" && !written {
+				off, err := strconv.Atoi(at)
+				if err != nil {
+					t.Fatalf("use line %q", l)
+				}
+				end := off
+				for end < len(b) && (b[end] == '_' || b[end] >= '0' && b[end] <= '9' || b[end] >= 'a' && b[end] <= 'z' || b[end] >= 'A' && b[end] <= 'Z') {
+					end++
+				}
+				l = file + " " + at + " -> outside " + string(b[off:end])
+			}
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
+// outsideUnread is ls less the lines at a place inside a function the Go
+// checker does not read as the package's: a `// ergo:builtin` function,
+// whose object is a builtin, and a `// ergo:alias` re-export, whose object
+// is the prelude's (check/builtin.go). Bind reads both as written
+// functions; the fields a line starts with ("FILE OFF") place it. Bind's
+// reading is the fuller one: the exclusion goes when the Go checker goes
+// (NB-7). It returns the lines kept and how many it left out.
+func outsideUnread(t *testing.T, dir string, ls []string) ([]string, int) {
+	t.Helper()
+	spans := map[string][][2]int{}
+	for _, f := range ergoFiles(t, dir) {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		file, err := syntax.Parse(string(src))
+		if err != nil || file == nil {
+			continue
+		}
+		for _, d := range file.Decls {
+			fd, ok := d.(*syntax.FuncDecl)
+			if !ok || fd.Doc == nil {
+				continue
+			}
+			for _, cm := range fd.Doc.List {
+				text := strings.TrimSpace(cm.Text)
+				if strings.HasPrefix(text, "// ergo:builtin ") || strings.HasPrefix(text, "// ergo:alias ") {
+					spans[filepath.Base(f)] = append(spans[filepath.Base(f)], [2]int{int(fd.Pos()), int(fd.End())})
+					break
+				}
+			}
+		}
+	}
+	var out []string
+	for _, l := range ls {
+		g := strings.Fields(l)
+		inside := false
+		if len(g) >= 2 {
+			if off, err := strconv.Atoi(g[1]); err == nil {
+				for _, s := range spans[g[0]] {
+					inside = inside || off >= s[0] && off < s[1]
+				}
+			}
+		}
+		if !inside {
+			out = append(out, l)
+		}
+	}
+	return out, len(ls) - len(out)
 }
 
 // setDiff is the lines of want not in got ("- ") and of got not in want

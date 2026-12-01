@@ -13,7 +13,7 @@ let binMagic = "ERGOIRCF"
 
 // BinaryVersion is the version of the binary form WriteBinary writes and
 // ReadBinary reads; a file of another version is WrongVersion.
-let BinaryVersion = uint32(1)
+let BinaryVersion = uint32(2)
 
 let endianMark = uint32(0x01020304)
 
@@ -524,7 +524,7 @@ func readHead(f binFile) Head fails Corrupt {
 			let label = try hText(f, &c)
 			tx = tx.Append(HeadText{Label: label, Field: try hText(f, &c)})
 		}
-		h.Types = h.Types.Append(HeadType{Name: name, Kind: kind, Params: params, Fields: fields, Methods: methods, Of: of, Text: tx})
+		h.Types = h.Types.Append(HeadType{Name: name, Kind: kind, Params: params, Fields: fields, Methods: methods, Of: of, Text: tx, Ergo: try hText(f, &c)})
 	}
 	for _ in 0..try hCount(&c) {
 		h.Funcs = h.Funcs.Append(try hSig(f, &c))
@@ -552,11 +552,17 @@ func readHead(f binFile) Head fails Corrupt {
 			let code = try hText(f, &c)
 			exit = option.Some[HeadExit]{Value: HeadExit{Type: ty, Code: code, Message: try hText(f, &c)}}
 		}
-		h.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit}}
+		h.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: fn, Env: env, Fails: failing, Host: host, Exit: exit, Failures: try hTexts(f, &c)}}
 	}
 	for _ in 0..try hCount(&c) {
 		let fn = try hText(f, &c)
 		h.Reads = h.Reads.Append(HeadRead{Func: fn, Var: try hText(f, &c)})
+	}
+	for _ in 0..try hCount(&c) {
+		let fn = try hText(f, &c)
+		let flags = try hText(f, &c)
+		let vals = try hText(f, &c)
+		h.Tabs = h.Tabs.Append(HeadTab{Func: fn, Flags: flags, Vals: vals, Fill: try hText(f, &c)})
 	}
 	if c.at != c.ws.Len() {
 		return Corrupt{At: c.at, Why: "words after the head"}
@@ -1143,9 +1149,10 @@ func blockColumns(f File, t mut strTable, identity bool) []colOut {
 
 // headWords are the head as words, every text a table id, in this order:
 // imports (count, then name and path each); types (count, then each: name,
-// kind, params, fields, methods, of, text); funcs (signatures); vars; the
-// task, the scope and the entry (0, or 1 and their words); the reads (func
-// and var each). A list is its
+// kind, params, fields, methods, of, text, ergo); funcs (signatures); vars;
+// the task, the scope and the entry (0, or 1 and their words, the entry's
+// ending in its failures); the reads (func and var each); the tables
+// (func, flags, vals, fill each). A list is its
 // count and then its elements; a signature is name, recv, params,
 // results.
 func headWords(h Head, t mut strTable) []uint32 {
@@ -1169,6 +1176,7 @@ func headWords(h Head, t mut strTable) []uint32 {
 		for tx in x.Text {
 			w = w.Append(intern(t, tx.Label)).Append(intern(t, tx.Field))
 		}
+		w = w.Append(intern(t, x.Ergo))
 	}
 	w = w.Append(uint32(h.Funcs.Len()))
 	for f in h.Funcs {
@@ -1200,12 +1208,17 @@ func headWords(h Head, t mut strTable) []uint32 {
 		case option.None:
 			w = w.Append(uint32(0))
 		}
+		w = textList(w, e.Value.Failures, t)
 	case option.None:
 		w = w.Append(uint32(0))
 	}
 	w = w.Append(uint32(h.Reads.Len()))
 	for x in h.Reads {
 		w = w.Append(intern(t, x.Func)).Append(intern(t, x.Var))
+	}
+	w = w.Append(uint32(h.Tabs.Len()))
+	for x in h.Tabs {
+		w = w.Append(intern(t, x.Func)).Append(intern(t, x.Flags)).Append(intern(t, x.Vals)).Append(intern(t, x.Fill))
 	}
 	w
 }

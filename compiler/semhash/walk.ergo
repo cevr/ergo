@@ -23,7 +23,7 @@ type walker {
 	s       store.Store,
 	u       bind.Uses,
 	ps      bind.Parents,
-	p       syntax.Parsed,
+	files   []bind.File,
 	f       int,
 	x       []byte,
 	sh      []byte,
@@ -45,6 +45,7 @@ type walker {
 	own     []string,
 	imports Map[string, string],
 	visits  int,
+	takes   int,
 }
 
 func tag(w mut walker, c byte) {
@@ -143,7 +144,7 @@ func opt(w mut walker, o dense.Opt[syntax.Node]) {
 func list(w mut walker, l syntax.List) {
 	num(w, syntax.Len(l))
 	for i in 0..syntax.Len(l) {
-		enc(w, syntax.Item(w.p.Tree, l, i))
+		enc(w, syntax.Item(w.files[w.f].Parsed.Tree, l, i))
 	}
 }
 
@@ -165,7 +166,7 @@ func setList(w mut walker, l syntax.List) {
 		let b = w.sh.Len()
 		let c = w.o.Len()
 		let d = w.spots.Len()
-		enc(w, syntax.Item(w.p.Tree, l, i))
+		enc(w, syntax.Item(w.files[w.f].Parsed.Tree, l, i))
 		xs = xs.Append(w.x[a:w.x.Len()].Text())
 		ss = ss.Append(w.sh[b:w.sh.Len()].Text())
 		os = os.Append(w.o[c:w.o.Len()].Text())
@@ -262,8 +263,8 @@ func ref(w mut walker, at int, t int) {
 // and any other name (a field, a member, a universe name) by its text.
 func ident(w mut walker, n dense.ID[syntax.Node]) {
 	let pn = pnode(*w, n)
-	let text = tokText(w.p, syntax.NameOf(w.p.Tree, n).Tok)
-	let at = syntax.NodePos(w.p, n)
+	let text = tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, n).Tok)
+	let at = syntax.NodePos(w.files[w.f].Parsed, n)
 	match bind.DefOf(w.u, pn) {
 	case bind.Local:
 		bindLocal(w, pn)
@@ -313,7 +314,7 @@ func ident(w mut walker, n dense.ID[syntax.Node]) {
 // qualifier is the import path a selector's X names when X is an
 // import's name, or none.
 func qualifier(w walker, x dense.ID[syntax.Node]) option.Option[string] {
-	if syntax.KindOf(w.p.Tree, x) != syntax.KIdent {
+	if syntax.KindOf(w.files[w.f].Parsed.Tree, x) != syntax.KIdent {
 		return option.None
 	}
 	let pn = pnode(w, x)
@@ -326,11 +327,11 @@ func qualifier(w walker, x dense.ID[syntax.Node]) option.Option[string] {
 		let di = slot(w.declOf[i])
 		if di >= 0 && isImport(w, di) {
 			let path = importPath(w, di)
-			return option.Some[string]{Value: if path == "" { "go:" + tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) } else { path }}
+			return option.Some[string]{Value: if path == "" { "go:" + tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) } else { path }}
 		}
 		option.None
 	case bind.Outside:
-		importNamed(w, tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok))
+		importNamed(w, tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok))
 	case _:
 		option.None
 	}
@@ -347,21 +348,21 @@ func lit(w mut walker, j int) {
 		return
 	}
 	tag(w, byte('B'))
-	tag(w, syntax.TokKind(w.p, j))
-	let text = syntax.TokText(w.p, j)
+	tag(w, syntax.TokKind(w.files[w.f].Parsed, j))
+	let text = syntax.TokText(w.files[w.f].Parsed, j)
 	strX(w, text)
-	spot(w, Literal, syntax.TokPos(w.p, j), text, text)
+	spot(w, Literal, syntax.TokPos(w.files[w.f].Parsed, j), text, text)
 }
 
 // op writes an operator or keyword token's text to both runs.
-func op(w mut walker, j int) { str(w, tokText(w.p, j)) }
+func op(w mut walker, j int) { str(w, tokText(w.files[w.f].Parsed, j)) }
 
 // enc writes row n: its kind, then its variant's semantic words and
 // children in the view's field order. Positions, doc comments and the
 // tokens a formatter may move (braces, parens, commas) are never written.
 func enc(w mut walker, n dense.ID[syntax.Node]) {
 	w.visits = w.visits + 1
-	let k = syntax.KindOf(w.p.Tree, n)
+	let k = syntax.KindOf(w.files[w.f].Parsed.Tree, n)
 	if k == syntax.KIdent {
 		tag(w, k)
 		ident(w, n)
@@ -369,11 +370,11 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 	}
 	if k == syntax.KParenExpr {
 		// Parentheses group what the tree already groups.
-		enc(w, syntax.ParenExprOf(w.p.Tree, n).X)
+		enc(w, syntax.ParenExprOf(w.files[w.f].Parsed.Tree, n).X)
 		return
 	}
 	tag(w, k)
-	match syntax.ViewOf(w.p.Tree, n) {
+	match syntax.ViewOf(w.files[w.f].Parsed.Tree, n) {
 	case syntax.File as v:
 		list(w, v.Decls)
 	case syntax.ImportDecl as v:
@@ -458,7 +459,7 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 		opt(w, v.When)
 	case syntax.MachineEntry as v:
 		op(w, v.Name)
-		if tokText(w.p, v.Name) == "fair" {
+		if tokText(w.files[w.f].Parsed, v.Name) == "fair" {
 			// fair weak V (X-LIVE): the strength is the token after the name.
 			op(w, v.Name+1)
 		}
@@ -494,7 +495,7 @@ func enc(w mut walker, n dense.ID[syntax.Node]) {
 	case syntax.SelectorExpr as v:
 		match qualifier(*w, v.X) {
 		case option.Some{Value: path}:
-			imported(w, syntax.NodePos(w.p, n), path, tokText(w.p, syntax.NameOf(w.p.Tree, v.Sel).Tok))
+			imported(w, syntax.NodePos(w.files[w.f].Parsed, n), path, tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, v.Sel).Tok))
 		case option.None:
 			enc(w, v.X)
 			enc(w, v.Sel)
@@ -629,9 +630,9 @@ func lawRest(w mut walker, v syntax.LawDecl) {
 // bodies under two names write the same bytes.
 func top(w mut walker, n dense.ID[syntax.Node]) {
 	w.visits = w.visits + 1
-	let k = syntax.KindOf(w.p.Tree, n)
+	let k = syntax.KindOf(w.files[w.f].Parsed.Tree, n)
 	tag(w, k)
-	match syntax.ViewOf(w.p.Tree, n) {
+	match syntax.ViewOf(w.files[w.f].Parsed.Tree, n) {
 	case syntax.FuncDecl as v:
 		opt(w, v.Extern)
 		opt(w, v.Recv)
@@ -658,7 +659,7 @@ func top(w mut walker, n dense.ID[syntax.Node]) {
 	case syntax.VarDecl as v:
 		opt(w, v.Extern)
 		has(w, v.Mut)
-		match syntax.ViewOf(w.p.Tree, v.Spec) {
+		match syntax.ViewOf(w.files[w.f].Parsed.Tree, v.Spec) {
 		case syntax.VarSpec as vs:
 			num(w, syntax.Len(vs.Names))
 			opt(w, vs.Pattern)

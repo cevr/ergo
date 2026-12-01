@@ -2,6 +2,17 @@
   "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
   "mutants": [
     {
+      "name": "lint-dup-warm-driver-drops-copies",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "Copies: option.Some{read.Copies}",
+      "to": "Copies: option.None",
+      "rule": "A copies-only run hands each package's PackageCopies to the rules, whose trees it dropped.",
+      "killers": ["compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "driver-cli-help-leaks-native-flag",
       "origin": "wf10 SELFHOST-DRIVER-CLI",
       "file": "compiler/cmd/ergo/help.ergo",
@@ -126,7 +137,7 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "DispatchExec",
-      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, self)\n\t}\n",
       "to": "",
       "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
@@ -286,10 +297,54 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf)) catch {",
-      "to": "wantWorkspace, wantWorkspace) catch {",
+      "from": "let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)",
+      "to": "let copiesOnly = wantWorkspace",
       "rule": "Only a run whose rules read no tree past the Copies drops the trees: a file rule still sees its file.",
       "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-parses-counted",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "func(n int, r lintPackageRead) int { n + r.Parses }",
+      "to": "func(n int, r lintPackageRead) int { n }",
+      "rule": "The load counts every file it parsed, so a warm run's 0 is a measured 0.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-store-read",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "let read = copystore.Read(copies, memo, driver.PackageDir(store, u), sources, fresh)",
+      "to": "let read = copystore.Read(copystore.None(), memo, driver.PackageDir(store, u), sources, fresh)",
+      "rule": "A copies-only lint reads its packages through the store it is given.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-never-saves",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\tcopystore.Finish(kept)\n",
+      "to": "\n",
+      "rule": "A copies-only lint ends the module's file it wrote as it read, so the next lint is warm.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged", "compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-file-per-pattern",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "copystore.Load(copies, store.Root)",
+      "to": "copystore.Load(copies, store.Root + strings.Join(opts.Paths, \",\"))",
+      "rule": "The module's one file serves every pattern: lint ./a after lint hits.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
       "gap": "not-run-crunch"
     }
   ]
