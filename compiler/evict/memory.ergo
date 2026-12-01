@@ -50,6 +50,22 @@ func PutFile(m MemoryDisk, path string, size int64, text string, mtime int64, in
 	m.state.Set(st)
 }
 
+// Put records path as it (a folder or a file, its size, time, device and
+// inode as a store on disk had them) with text: a store Go's test
+// described.
+func Put(m MemoryDisk, path string, it Item, text string) {
+	let mut st = m.state.Get()
+	putParents(&st, path)
+	if it.Ino >= st.nextIno {
+		st.nextIno = it.Ino + uint64(1)
+	}
+	st.items = st.items.Put(path, it)
+	if !it.Dir {
+		st.texts = st.texts.Put(path, text)
+	}
+	m.state.Set(st)
+}
+
 // Hold takes path's lock in m as another process would: Lock finds it
 // held until Free.
 func Hold(m MemoryDisk, path string) {
