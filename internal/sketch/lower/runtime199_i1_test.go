@@ -1266,7 +1266,8 @@ func i1IRLoops(body []*irStmt, yield func(*irStmt)) bool {
 		for _, cs := range s.Cases {
 			inner = i1IRLoops(cs.Body, yield) || inner
 		}
-		if s.K == "while" || s.K == "range" {
+		// A counting loop over an integer Range is a loop too (78a1d8951e).
+		if s.K == "while" || s.K == "range" || s.K == "count" {
 			if !inner {
 				yield(s)
 			}
