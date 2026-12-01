@@ -305,7 +305,7 @@ type fileDone { S src, Parsed int, Rewrote bool, Left option.Option[Remaining] }
 
 // groupDone is a group after prepare: its files, and lint's read of their
 // package when the group has one.
-type groupDone { Files []fileDone, Lint option.Option[lintPackageRead], LintParsed int }
+type groupDone { Files []fileDone, Lint option.Option[lintPackageRead], Entry option.Option[copystore.Entry], LintParsed int }
 
 // unformatted reports a file format would rewrite: one that parses and
 // prints otherwise.
@@ -390,7 +390,9 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		}
 	}
 	let mut lintParsed = 0
-	let read = if g.Lint >= 0 {
+	let noRead option.Option[lintPackageRead] = option.None
+	let noEntry option.Option[copystore.Entry] = option.None
+	let (read, entry) = if g.Lint >= 0 {
 		let u = uint32(g.Lint)
 		let texts = slices.Transform(files, func(d fileDone) string { d.S.Text })
 		let sources = lintSourcesOf(lintStore, u, workDir, texts)
@@ -398,14 +400,15 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		if copiesOnly && !run.Fresh && copiesHeld(run.Copies, memo, dir, sources) {
 			let p = copystore.Read(run.Copies, memo, dir, sources, false)
 			lintParsed = p.Parses
-			option.Some{lintPackageRead{
+			let r option.Option[lintPackageRead] = option.Some{lintPackageRead{
 				Srcs:   texts,
 				Parsed: p.Parsed,
 				Deps:   slices.FilterMap(p.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(lintStore, u, imp) }),
-				Copies: option.Some[lint.PackageCopies]{p.Copies},
+				Copies: option.Some{p.Copies},
 				Parses: p.Parses,
-				Entry:  option.Some[copystore.Entry]{p.Entry},
 			}}
+			let e option.Option[copystore.Entry] = option.Some{p.Entry}
+			(r, e)
 		} else {
 			let mut trees = []syntax.Parsed{}
 			for k, d in files {
@@ -418,10 +421,12 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 					files[k].S.Tree = option.Some[syntax.Parsed]{trees[k]}
 				}
 			}
-			option.Some[lintPackageRead]{lintPackageOf(lintStore, u, workDir, copiesOnly, run.Copies, texts, trees)}
+			let (r, e) = lintPackageOf(lintStore, u, workDir, copiesOnly, run.Copies, texts, trees)
+			let some option.Option[lintPackageRead] = option.Some{r}
+			(some, e)
 		}
 	} else {
-		option.None
+		(noRead, noEntry)
 	}
 	let mut out = []fileDone{}
 	for d in files {
@@ -431,17 +436,19 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 			out = out.Append(d)
 		}
 	}
-	groupDone{Files: out, Lint: read, LintParsed: lintParsed}
+	groupDone{Files: out, Lint: read, Entry: entry, LintParsed: lintParsed}
 }
 
 // prepare runs groups on the run's workers and takes their results into
 // srcs: each file's source as the run keeps it, each rewrite and finding,
-// and lint's reads by package folder into done. A file no group takes and
-// keep does not name drops its text.
+// and lint's reads by package folder into done (their copies kept in
+// lint's store). A file no group takes and keep does not name drops its
+// text.
 func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool], lintStore driver.PkgStore, copiesOnly bool, memo copystore.Memo, workDir string, done mut Map[string, lintPackageRead], rewritten mut []string, left mut []Remaining, counts mut CheckCounts) needs fs.Files | fs.Writes {
 	let snapshot = *srcs
 	let results = tasks.Transform(groups, run.Workers, func(g group) groupDone needs fs.Files | fs.Writes { prepareGroup(run, g, snapshot, keep, lintStore, copiesOnly, memo, workDir) })
 	let mut taken = Map[int, bool]{}
+	let mut entries = []copystore.Entry{}
 	for k, g in groups {
 		let r = results[k]
 		for j, i in g.Files {
@@ -459,6 +466,11 @@ func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool
 			case option.None:
 			}
 		}
+		match r.Entry {
+		case option.Some{e}:
+			entries = entries.Append(e)
+		case option.None:
+		}
 		(*counts).Parsed = (*counts).Parsed + r.LintParsed
 		(*counts).LintParsed = (*counts).LintParsed + r.LintParsed
 		match r.Lint {
@@ -472,6 +484,7 @@ func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool
 			(*srcs)[i].Text = ""
 		}
 	}
+	saveCopies(run, memo, lintStore, entries)
 }
 
 // groupsOf is prepare's work: when lint reads (lintReads), one group per
@@ -875,18 +888,11 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 	(*counts).Rewritten = (*counts).Rewritten + 1
 }
 
-// saveCopies keeps in lint's copy store the PackageCopies of the
-// packages prepare read (done), before lint runs: the entries live only
-// here, so none of them is held while the type check allocates.
-func saveCopies(run CheckRun, memo copystore.Memo, lintStore driver.PkgStore, done Map[string, lintPackageRead]) needs fs.Files | fs.Writes {
-	let mut entries = []copystore.Entry{}
-	for _, r in done {
-		match r.Entry {
-		case option.Some{e}:
-			entries = entries.Append(e)
-		case option.None:
-		}
-	}
+// saveCopies keeps in lint's copy store the entries of the packages
+// prepare read, as prepare ends and before lint runs: the entries live
+// only in prepare, so none of them is held while lint or the type check
+// allocates.
+func saveCopies(run CheckRun, memo copystore.Memo, lintStore driver.PkgStore, entries []copystore.Entry) needs fs.Files | fs.Writes {
 	if entries.Len() > 0 {
 		let saveTo = if memo.Path == "" && run.Copies.Dir != "" { copystore.Load(run.Copies, lintStore.Root) } else { memo }
 		copystore.Save(saveTo, entries)
@@ -952,7 +958,6 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	let mut done = Map[string, lintPackageRead]{}
 	let memo = if lintReads && copiesOnly && !run.Fresh { copystore.Load(run.Copies, lintStore.Root) } else { copystore.NoMemo() }
 	prepare(run, groupsOf(run, srcs, at, lintStore, lintReads), &srcs, keep, lintStore, copiesOnly, memo, workDir, &done, &rewritten, &left, &counts)
-	saveCopies(run, memo, lintStore, done)
 	let mut lintPassed = true
 	// Lint runs before the type check: its package reads (done) die with
 	// it, so the two never hold their working sets at once.

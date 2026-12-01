@@ -522,6 +522,17 @@ func popLoop(st mut fstate) {
 	st.loopEnd = (*st).loopEnd[0 : (*st).loopEnd.Len()-1]
 }
 
+// constBool is 1 when row id is the constant true, 0 when it is the
+// constant false, else -1: an if on a constant lowers its taken arm alone
+// (the memo tables' folded Ready, compiler/nativelower TabsFolded).
+func constBool(st mut fstate, id uint32) int fails nativeobj.Malformed {
+	if kindName(st, id) != "const" || try text(st, try word(st, id, 0)) != "bool" {
+		return -1
+	}
+	let v = try text(st, try word(st, id, 1))
+	if v == "true" { 1 } else if v == "false" { 0 } else { -1 }
+}
+
 func kindName(st mut fstate, id uint32) string {
 	if id == 0 || int(id) > (*st).body.Kind.Len() {
 		return ""
@@ -2693,9 +2704,14 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 		emit(st, nativeobj.Jump{To: namedLabel(st, try text(st, try word(st, id, 0)))}, at)
 	case "if":
 		let els = try list(st, try word(st, id, 2))
+		let known = try constBool(st, try word(st, id, 0))
 		let yes = label(st)
 		let end = label(st)
-		if els.Len() == 0 {
+		if known == 1 {
+			try block(st, try word(st, id, 1))
+		} else if known == 0 {
+			try stmtList(st, els)
+		} else if els.Len() == 0 {
 			try branch(st, try word(st, id, 0), yes, end)
 			emit(st, nativeobj.Label{Id: yes}, at)
 			try block(st, try word(st, id, 1))

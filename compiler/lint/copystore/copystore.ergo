@@ -188,9 +188,8 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 	let mut inputs = []lint.FileInput{}
 	let mut binds = []bind.File{}
 	for f in files {
-		let parsed = syntax.Parse(f.Src)
-		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: parsed})
-		binds = binds.Append(bind.File{Name: f.Name, Parsed: parsed})
+		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: syntax.Parse("")})
+		binds = binds.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(f.Src)})
 	}
 	let std = if strings.HasPrefix(pkg, stdPrefix) { pkg[stdPrefix.Len():pkg.Len()] } else { "" }
 	let unit = lint.UnitInput{
@@ -205,11 +204,15 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 		Typed:      option.None,
 	}
 	let p = lint.PackageCopiesOf(unit)
+	let mut parsed = []syntax.Parsed{}
+	for i, b in unit.BindFiles {
+		parsed = parsed.Append(if p.Keep[i] { b.Parsed } else { syntax.Parse("") })
+	}
 	Package{
-		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
+		Parsed: parsed,
 		Copies: p,
 		Parses: files.Len(),
-		Entry:  Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}},
+		Entry:  Entry{Pkg: pkg, Key: key, Text: if key == "" { "" } else { lint.EncodePackageCopies(p) }, Copies: option.None},
 	}
 }
 

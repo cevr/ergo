@@ -804,7 +804,7 @@ func step(s St, e Sig) Decision[St, int] { Ignore }
 			"S108 the after timer of machine M must have the type func(St) Option[Timeout[Sig]], or Option[machines.Every[Sig]], with no error or capability row: the runner calls it after a commit (runtime.md, Machines and actors 9)"},
 		{"row", "func timer(s St) Option[Timeout[Sig]] needs Console {\n\tConsole.Println(\"x\")\n\tNone\n}\n\n",
 			"S108 cannot use func(St) Option[Timeout[Sig]] needs Console as func(St) Option[Timeout[Sig]] in machine M's after: its capability row {Console} is wider than {}"},
-		{"unknown", "", "S104 unknown function timer"},
+		{"unknown", "", "S104 unknown name timer"},
 	} {
 		var got []string
 		for _, d := range lowerSource("machineafter", head+c.timer+machine, true).diags {

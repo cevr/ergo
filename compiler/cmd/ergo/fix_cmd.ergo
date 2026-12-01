@@ -219,7 +219,7 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 // workspaceFixes plans the fixes of the workspace-reach rules conf
 // enables over the loaded workspace (the duplicate-func moves, the
 // table-rows deletions, the one-field-key keys, the redundant type
-// arguments) and gives their edits by file (cleaned absolute path); each
+// arguments, the one-line catches) and gives their edits by file (cleaned absolute path); each
 // group a plan leaves is a remaining finding saying why.
 func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
 	let mut edits = []lint.Edit{}
@@ -242,6 +242,7 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 	}
 	let mut keys = []lint.Finding{}
 	lint.CheckRecordLiterals(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), lint.RuleSeverity(conf, "redundant-type-args"), &keys)
+	lint.CheckCompactCatch(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "compact-catch"), &keys)
 	for f in keys {
 		edits = edits.Append(lint.Edit{File: f.File, Fix: f.Fix})
 	}
