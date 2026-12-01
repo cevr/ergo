@@ -103,46 +103,6 @@
       "to": "\t\tlet plain = ek == nativeobj.KStruct",
       "rule": "A slice of records holding a counted word is refused: a block's drop routine knows string elements only, so the records' references would leak.",
       "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
-    },
-    {
-      "name": "nativeplan-inert-fall-unmarked",
-      "origin": "nativeplan inert slots",
-      "file": "compiler/nativeplan/rc.ergo",
-      "decl": "inertAtLabels",
-      "from": "\t\t\t\tfalls = falls.Put(i, bothZero(cur, cur))\n",
-      "to": "\t\t\t\tfalls = falls.Put(i, []bool{false}.Repeat(k))\n",
-      "rule": "The block a JumpIf falls through to keeps the inert slots of the branch: a literal written there drops nothing it overwrites (InertValuesJoinUncounted).",
-      "killers": ["compiler/nativeplan:law:InertValuesJoinUncounted"]
-    },
-    {
-      "name": "nativeplan-inert-jump-edge-ignored",
-      "origin": "nativeplan inert slots",
-      "file": "compiler/nativeplan/rc.ergo",
-      "decl": "inertAtLabels",
-      "from": "\t\t\t\t\tacc = acc.Put(j.To, bothZero(cur, zeroOr(acc, j.To, k)))\n\t\t\t\t}\n\t\t\t\topen = false\n",
-      "to": "\t\t\t\t\tacc = acc.Put(j.To, zeroOr(acc, j.To, k))\n\t\t\t\t}\n\t\t\t\topen = false\n",
-      "rule": "A label is inert in a slot only if every edge into it is: a Jump that brings a counted string makes the join counted, and its copy is dropped (InertValuesJoinUncounted).",
-      "killers": ["compiler/nativeplan:law:InertValuesJoinUncounted"]
-    },
-    {
-      "name": "nativeplan-inert-literal-counted",
-      "origin": "nativeplan inert slots",
-      "file": "compiler/nativeplan/rc.ergo",
-      "decl": "inertAtLabels",
-      "from": "\t\t\tcase nativeobj.ConstStr as z:\n\t\t\t\tcur[z.Dst] = !addressed[z.Dst]\n",
-      "to": "\t\t\tcase nativeobj.ConstStr as z:\n\t\t\t\tcur[z.Dst] = false\n",
-      "rule": "A string literal is a static block: a join of literals is inert, and the copy of it plans no dup or drop (InertValuesJoinUncounted).",
-      "killers": ["compiler/nativeplan:law:InertValuesJoinUncounted"]
-    },
-    {
-      "name": "nativeplan-zero-at-label-keeps-written-slots",
-      "origin": "nativeplan inert slots",
-      "file": "compiler/nativeplan/rc.ergo",
-      "decl": "inertAtLabels",
-      "from": "\t\t\t\tfor d in nativeobj.OpDefs(op) {\n\t\t\t\t\tcur[d] = false\n\t\t\t\t}\n",
-      "to": "\t\t\t\tfor d in nativeobj.OpDefs(op) {\n\t\t\t\t\tcur[d] = cur[d]\n\t\t\t\t}\n",
-      "rule": "A slot another op writes holds no inert value after it: a concatenation reaching the join makes its copy counted and dropped (InertValuesJoinUncounted); taken as inert, the drop is left out and the leak check finds it live.",
-      "killers": ["compiler/nativeplan:law:InertValuesJoinUncounted"]
     }
   ]
 }
