@@ -32,3 +32,19 @@ func Fails(s mut Stack, x int) updates Checked
 
 // Push is the one that holds.
 func Push(s mut Stack, x int) updates Pushed
+
+// A generic G is compared as the place's type binds it.
+type Box[T] { V T }
+
+func With[T](b Box[T], v T) Box[T] { Box{v} }
+
+func Peek[T](b Box[T], v T) T { v }
+
+// SetWrong passes a string where With, on a Box[int], takes an int.
+func SetWrong(b mut Box[int], v string) updates With
+
+// PeekWrong names a G whose result, on a Box[int], is an int.
+func PeekWrong(b mut Box[int], v int) updates Peek
+
+// SetBox holds.
+func SetBox(b mut Box[int], v int) updates With

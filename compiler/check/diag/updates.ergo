@@ -3,9 +3,7 @@
 // call reaches and that takes X by value, its parameters after the first
 // are F's, its one result is X, and it fails and needs nothing. The Go
 // checker's updatesHolds (check/updates.go) reports the first rule G
-// breaks, at G, with these texts. A generic G is checked only by its name,
-// its receiver and its rows here: its parameters and result are in terms
-// of its own type parameters, which the Go checker binds from X.
+// breaks, at G, with these texts; a generic G is compared as X binds it.
 
 import compiler/check/expr
 import compiler/check/infer
@@ -82,7 +80,7 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 	case option.None:
 		return at("S104", "\(fname) updates with \(gname), and \(types.Text(*s, names, x)) has no function \(gname) (grammar.md, Declarations 20)")
 	}
-	let gops = store.OperandsOf(*s, gf.Sig)
+	let mut gops = store.OperandsOf(*s, gf.Sig)
 	let gn = gops.Len() - 3
 	if gn < 1 {
 		return option.None
@@ -94,7 +92,25 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 20)")
 	}
 	if gf.Params.Len() > 0 {
-		return option.None // a generic G: its types are in terms of its own parameters
+		// A generic G is compared as X's dot call binds it: its parameters,
+		// renamed past F's own, are bound from its receiver and X.
+		let base = fn.Params.Len()
+		let mut rename = []dense.ID[store.TKey]{}
+		for i in 0..gf.Params.Len() {
+			rename = rename.Append(store.TParam(s, base+i))
+		}
+		let mut fr = infer.NewFrame()
+		let call = infer.Begin(&fr, gf.Rows, base)
+		if !infer.Unify(s, &fr, k.Unions, call, store.TSubst(s, infer.Unmarked(*s, gops[0]), rename), x) {
+			return option.None
+		}
+		let mut unbound = -1
+		match infer.Finish(s, &fr, call, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
+		case option.Some{Value: targs}:
+			gops = store.OperandsOf(*s, store.TSubst(s, gf.Sig, targs))
+		case option.None:
+			return option.None
+		}
 	}
 	let mut same = gn == n
 	for j in 1..n {
