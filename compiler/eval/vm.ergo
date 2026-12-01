@@ -770,7 +770,8 @@ func execOneInsn(prog mut Program, vm mut VM, fIdx int, insn Insn) {
 		}
 		ReleaseVal(&prog.Arena, key)
 		ReleaseVal(&prog.Arena, target)
-		setVMFault(vm, CtlDefect, "runtime error: cannot index value", insn.File, insn.Node)
+		let tname = if int(target.Type) < prog.Types.Name.Len() { prog.Types.Name[int(target.Type)] } else { "" }
+		setVMFault(vm, CtlDefect, "runtime error: cannot index value (tag \(target.Tag), type \(target.Type) \(tname))", insn.File, insn.Node)
 		return
 	}
 	if op == OpSlice {

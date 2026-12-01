@@ -1,5 +1,7 @@
 import compiler/check/bind
+import compiler/check/load
 import compiler/check/store
+import compiler/check/types
 import compiler/syntax
 import dense
 import option
@@ -1547,9 +1549,42 @@ func isTypeSyntaxArgList(prog Program, ctx CompileUnitCtx, fb FnBuilder, list sy
 	}
 	if ik == syntax.KIdent {
 		let nm = textOfNameNode(p, item0)
+		for tpName in fb.TypeParams {
+			if tpName == nm {
+				return true
+			}
+		}
 		return store.KindOfName(ctx.S, nm) == 3
 	}
 	false
+}
+
+// The smallest repro of "cannot index value" (wf10 TESTEXEC-RUNS-BODIES,
+// 63 of 93 refusals in compiler/lint, semhash and syntax): an explicit type
+// argument that is the caller's own type parameter, f[T](n), was compiled
+// as indexing the function value f.
+test TypeParameterAsTypeArgumentCalls {
+	let lib = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "lib.ergo", Parsed: syntax.Parse("// Mk is an empty slice.\nfunc Mk[T](n int) []T {\n\tlet out = []T{}\n\tout\n}\n")}},
+		Paths: []string{"lib.ergo"},
+		Path:  "lib",
+		Dir:   "lib",
+	}
+	let src = "import lib\n\nfunc grow[T](xs []T) []T {\n\tlet mut out = lib.Mk[T](xs.Len())\n\tfor x in xs {\n\t\tout = out.Append(x)\n\t}\n\tout\n}\n\ntest Grows {\n\tassert grow([]string{\"a\", \"b\"}).Len() == 2\n}\n"
+	let main = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, errs) = CompileProgram(load.LoadAll([]load.Unit{lib, main}, []types.Iface{}, 1))
+	assert errs.Len() == 0
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert vs.Len() == 1
+	assert vs[0].VerdictLine == "ok Grows"
 }
 
 func isTypeConversionTarget(prog Program, ctx CompileUnitCtx, fb FnBuilder, fun dense.ID[syntax.Node]) bool {
