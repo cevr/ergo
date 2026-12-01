@@ -1,0 +1,59 @@
+import compiler/nativeobj
+
+// Slots of the hand-built functions: 0 xs and 1 ys (slices of records P
+// {A int, B int}, parameters), 2 i, 3 a value, 4 the step.
+
+func elemTypes() []nativeobj.TypeDef {
+	let fields = []nativeobj.FieldDef{nativeobj.FieldDef{Name: "A", Type: 0, Exported: false}, nativeobj.FieldDef{Name: "B", Type: 0, Exported: false}}
+	[]nativeobj.TypeDef{nativeobj.IntType(), nativeobj.StructType("P", "prog", false, fields), nativeobj.SliceType(1)}
+}
+
+// grouped is the ops elemAddrs makes of a read of first[i].A, between, and
+// a store into xs[i].B.
+func grouped(first int, between []nativeobj.Op) []nativeobj.Op {
+	let mut ops = []nativeobj.Op{nativeobj.Const{Dst: 2, V: 1}, nativeobj.Index{Dst: 3, Slice: first, Idx: 2, Fields: []int{0}}}
+	for op in between {
+		ops = ops.Append(op)
+	}
+	ops = ops.Append(nativeobj.SetIndex{Slice: 0, Idx: 2, Fields: []int{1}, Val: 3})
+	ops = ops.Append(nativeobj.Return{[]int{}})
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	let f = nativeobj.Func{Name: "f", Params: []int{2, 2}, Results: []int{}, Slots: []int{2, 2, 0, 0, 0}, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let p = nativeobj.Package{..nativeobj.Tiny(1, 2, nativeobj.SampleDep()), Types: elemTypes()}
+	elemAddrs(p, f).Ops
+}
+
+func addrs(ops []nativeobj.Op) int {
+	let mut n = 0
+	for op in ops {
+		match op {
+		case nativeobj.ElemAddr:
+			n = n + 1
+		case _:
+		}
+	}
+	n
+}
+
+// ElemAddrsShareOnlyOneElement: two accesses of xs[i] in a straight run
+// share one address only while neither xs nor i is written between them;
+// a lone access keeps its Index. Each refused row names the mutant it
+// catches.
+test ElemAddrsShareOnlyOneElement {
+	let ops = grouped(0, []nativeobj.Op{})
+	assert addrs(ops) == 1
+	assert ops.Len() == 5
+	// a branch out between keeps the address on the fall-through
+	assert addrs(grouped(0, []nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CGe, A: 2, B: 4, To: 1}})) == 1
+	// i written between (the scan ignores writes of the index)
+	assert addrs(grouped(0, []nativeobj.Op{nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}})) == 0
+	// xs written between (the scan ignores writes of the slice)
+	assert addrs(grouped(0, []nativeobj.Op{nativeobj.Zero{0}})) == 0
+	// another way in between (the scan crosses a Label)
+	assert addrs(grouped(0, []nativeobj.Op{nativeobj.Label{1}})) == 0
+	// another slice's element first (the slice is not compared)
+	assert addrs(grouped(1, []nativeobj.Op{})) == 0
+}
