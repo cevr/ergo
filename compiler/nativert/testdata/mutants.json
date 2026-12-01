@@ -142,6 +142,15 @@
       "to": "    uint64_t n = ergo_rc_payload_size(p) / sizeof(ErgoStr) / 2u;",
       "rule": "ergo_strs_drop drops the data word of every 16-byte slot of the block (payload_size / 16): half of them leaves the later elements live.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativert-os-args-counted",
+      "origin": "wf10 HOST-EXTERNS-NATIVE r3",
+      "file": "compiler/nativert/ergo_os.c",
+      "from": "    uint8_t *m = ergo_sys_mmap(total == 0 ? 16u : total);\n",
+      "to": "    uint8_t *m = ergo_alloc(total == 0 ? 16u : total);\n",
+      "rule": "The process's arguments and environment are static storage, never a block the leak check counts (host_test.c, StaticArgsAreNoLeak).",
+      "killers": ["make:compiler/nativert:test-host"]
     }
   ]
 }

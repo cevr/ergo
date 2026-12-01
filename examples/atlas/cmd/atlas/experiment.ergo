@@ -1,0 +1,170 @@
+import atlas/drill
+import atlas/settings
+import exec
+import fs
+import github.com/cevr/ergo/modules/atlas/experiment
+import github.com/cevr/ergo/modules/atlas/kernel
+import github.com/cevr/ergo/modules/atlas/memory
+import github.com/cevr/ergo/modules/atlas/tools
+import github.com/cevr/ergo/modules/atlas/unitrun
+import io
+import os
+import strings
+import time
+
+func experimentUnit() string { "exp-1" }
+
+// experimentSetup is the drill's experiment: the fake measure and checks, milliseconds where lower is better, a keep margin of 0.5, a confidence bar of 2 over a stated noise floor of 1, and a budget of seven runs on one quiet host.
+func experimentSetup() experiment.Setup {
+	experiment.Setup{Measure: "measure.sh", Checks: "checks.sh", Metric: "ms", Unit: "ms", Direction: memory.ExpLower, Margin: 0.5, Bar: 2.0, Floor: 1.0, Budget: memory.ExpBudget{Runs: 7, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, Host: "drill-host", Load: "quiet", SlotTtlMs: int64(600000)}
+}
+
+func writeText(host fs.Host, path string, text string) fails os.Exit {
+	host.WriteFile(path, text) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return failExit(1, "atlas experiment-step: cannot write \(path)")
+	}
+}
+
+func mkdir(host fs.Host, path string) fails os.Exit {
+	host.MkdirAll(path) catch {
+	case fs.Denied, fs.Failed:
+		return failExit(1, "atlas experiment-step: cannot make \(path)")
+	}
+}
+
+func refusedLine(r experiment.Refused) string {
+	match r {
+	case experiment.OtherCommand as o:
+		"refused: \(o.Got) is not the pinned measure \(o.Want)"
+	case experiment.MeasureChanged as m:
+		"refused: \(m.Measure) changed since its segment pinned it"
+	case experiment.NoMetric as n:
+		"refused: no METRIC \(n.Metric)= line; the run is voided"
+	case experiment.NoSegment:
+		"refused: the experiment is not initialised"
+	case experiment.Paused as p:
+		"refused: paused by \(p.Who): \(p.Why)"
+	case experiment.BudgetSpent as b:
+		"refused: budget spent: \(b.Which) \(b.Used) of \(b.Limit)"
+	case experiment.HostBusy as h:
+		"refused: the measuring slot of \(h.Cause.Host) is held: \(h.Cause.Reason)"
+	case experiment.SlotLost as s:
+		"refused: the measuring slot of \(s.Host) ran out mid-run; the run is voided"
+	case experiment.NoWorkspace as w:
+		"refused: \(w.Unit) has no workspace of its own"
+	case experiment.LedgerFailed as f:
+		"refused: the ledger failed: \(f.Reason)"
+	}
+}
+
+// runExperimentStep is one step of the drill in its own process: init writes the repository and the feed and starts the experiment; run settles a run a stopped engine left open, makes the agent's change to the workspace and asks the engine for one run; log prints the log, one record a line.
+func runExperimentStep(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+	let rest = e.Parsed.Rest
+	if rest.Len() < 2 || !e.Parsed.HasStoreFlag {
+		return failExit(2, "usage: atlas --store PATH experiment-step ROOT init|run DESCRIPTION|log")
+	}
+	let root = rest[0]
+	let out = io.NewHost()
+	let host = fs.NewHost()
+	let ws = unitrun.TempWorkspacesIn(host, root+"/repo", root+"/work")
+	let clock = time.NewManual(e.Now() / int64(1000))
+	let eng = experiment.Engine{Store: e.Store, Unit: experimentUnit(), Hooks: experiment.Hooks{Before: "", After: ""}, SlotTtlMs: experimentSetup().SlotTtlMs}
+	let port = tools.ScriptedKernelPort{kernel.NewScriptedEngine(Map[string, kernel.ScriptedOutcome]{})}
+	with context { unitrun.Workspace: ws, fs.Files: host, fs.Writes: host, exec.Runner: exec.NewHost(), time.Clock: clock, tools.KernelPort: port } {
+		match rest[1] {
+		case "init":
+			try mkdir(host, root+"/repo/src")
+			try mkdir(host, root+"/work/feed")
+			try writeText(host, root+"/repo/measure.sh", drill.MeasureScript())
+			try writeText(host, root+"/repo/checks.sh", drill.ChecksScript())
+			try writeText(host, root+"/repo/src/a.txt", "start\n")
+			try writeText(host, root+"/work/feed/measure", "0\n")
+			try writeText(host, root+"/work/feed/checks", "0\n")
+			let _ = ws.Make(experimentUnit()) catch {
+			case unitrun.WorkspaceFailed as f:
+				return failExit(1, "atlas experiment-step: \(f.Reason)")
+			}
+			let seg = experiment.Init(eng, experimentSetup()) catch {
+			case experiment.NoWorkspace, experiment.LedgerFailed:
+				return failExit(1, "atlas experiment-step: cannot start the experiment")
+			}
+			out.Println("segment \(seg)")
+		case "run":
+			let settled = experiment.Settle(eng) catch {
+			case experiment.LedgerFailed as f:
+				return failExit(1, "atlas experiment-step: \(f.Reason)")
+			}
+			if settled {
+				out.Println("settled a run a stopped engine left open")
+			}
+			let desc = if rest.Len() > 2 { rest[2] } else { "" }
+			let tree = root + "/work/" + experimentUnit() + "/src/a.txt"
+			try writeText(host, tree, desc+"\n")
+			let o = eng.Run(experiment.Ask{Command: "measure.sh", Description: desc, Learned: "", Tokens: 0, Host: "", Load: ""}) catch {
+			case r:
+				out.Println(refusedLine(r))
+				return
+			}
+			out.Println(experiment.RecordLine(o.Record))
+			out.Println("state: \(experiment.StatusLine(o.State))")
+			let now = host.ReadFile(tree) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				"(none)"
+			}
+			out.Println("tree: \(strings.TrimSpace(now))")
+		case "log":
+			let log = e.Store.GetExperimentLog(experimentUnit()) catch {
+			case memory.StoreFailed as f:
+				return failExit(1, "atlas experiment-step: \(f.Reason)")
+			}
+			for _, r in log {
+				out.Println(experiment.RecordLine(r))
+			}
+			out.Println("status: \(experiment.StatusLine(experiment.Status(log, e.Now())))")
+		case _:
+			return failExit(2, "usage: atlas --store PATH experiment-step ROOT init|run DESCRIPTION|log")
+		}
+	}
+}
+
+func experimentStepCommand() Command {
+	Command{
+		Name:  "experiment-step",
+		Usage: "atlas --store PATH experiment-step ROOT init|run DESCRIPTION|log",
+		Help:  "one step of the experiment drill in its own process: init starts the experiment unit, run asks its engine for one run (the engine measures, runs the checks, decides and logs), log prints its log.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runExperimentStep(e)
+		},
+	}
+}
+
+func runExperimentDrill(process os.Host, parsed settings.ParsedArgs) fails os.Exit needs os.Ambient | io.Console {
+	if !parsed.HasStoreFlag || parsed.StorePath == ":memory:" {
+		return failExit(2, "atlas experiment-drill: needs --store PATH, a store its step processes share")
+	}
+	let exe = process.Executable() catch {
+	case os.NoDir:
+		return failExit(1, "atlas experiment-drill: cannot find its own executable")
+	}
+	let cwd = process.Getwd() catch {
+	case os.NoWorkdir:
+		return failExit(1, "atlas experiment-drill: cannot read its working directory")
+	}
+	let out = io.NewHost()
+	drill.ExperimentDrill(exec.NewHost(), drill.ExperimentRig{Exe: exe, Store: parsed.StorePath, Now: nowText(process), Root: cwd + "/experiment"}, out.Println) catch {
+	case drill.DrillFailed as e:
+		return failExit(1, "atlas experiment-drill: \(e.Stage): \(e.Reason)")
+	}
+}
+
+func experimentDrillCommand() Command {
+	Command{
+		Name:  "experiment-drill",
+		Usage: "atlas --store PATH experiment-drill",
+		Help:  "drives one experiment unit through separate atlas processes on one store with a fake measure: keeps, a discard as noise, red checks, a crash, a SIGKILL mid-run settled by the next process, and a spent budget; then prints the log.",
+		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
+			try runExperimentDrill(e.Process, e.Parsed)
+		},
+	}
+}

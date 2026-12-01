@@ -29,7 +29,9 @@ var contextNeedsSeed = flag.Uint64("ctxneeds.seed", 0, "run TestContextNeedsRowM
 //     header; inline, N∖R, since an inline entry charges run);
 //   - at the embedding, H∖H2;
 //   - at the with in run, the with's context's header minus R;
-//   - at the call in the test, R∖P.
+//   - at the call in the test, R∖P;
+//
+// and an S108 at Made when the law Store.Same has no case (unfed).
 //
 // A program the model admits is evaluated: the test passes, since
 // Store.Get() is 1 + the sum of N's values read from P's providers, and the
@@ -206,6 +208,7 @@ func needsClause(caps []int) string {
 
 // Lines of the source, for the model.
 const (
+	needsMadeLine  = 17 // Made's implements entry
 	needsEntryLine = 20 // NewMade's call in the context's entry
 	needsEmbedLine = 22 // Outer's embedding of Live
 	needsWithLine  = 25 // the with in run (the entry too, inline)
@@ -295,8 +298,30 @@ func (p needsProgram) model() []string {
 		add(needsWithLine, minus(p.header(), p.r))
 	}
 	add(needsCallLine, minus(p.r, p.p))
+	if p.unfed() {
+		out = append(out, fmt.Sprintf("%d S108 ", needsMadeLine))
+	}
 	slices.Sort(out)
 	return out
+}
+
+// unfed is whether no case can feed the law Store.Same at Made, an S108
+// at Made's implements entry (types.md, Laws 10; LAW-UNFED,
+// LAW-PROVIDER-HONEST): Made has a private field and NewMade, which needs
+// N, is the only function that builds one, so a case draws no Made from
+// its fields and cannot call NewMade; only a named context with an empty
+// header, under which the law runs, builds one for it.
+func (p needsProgram) unfed() bool {
+	if len(p.n) == 0 {
+		return false
+	}
+	switch p.kind {
+	case "named":
+		return len(p.h) > 0
+	case "embedded":
+		return len(p.h) > 0 && len(p.h2) > 0
+	}
+	return true
 }
 
 // lawsUnder is the law runs under a named context, in the report's order

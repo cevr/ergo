@@ -128,7 +128,7 @@ type EvBootReconciled {
 }
 
 // Event is the closed union of committed domain events persisted in Atlas stores.
-type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped | EvPlanStepped | EvLandLeased | EvLandLeaseReleased
+type Event = EvCommandAccepted | EvThreadUpserted | EvBranchEdgeAdded | EvSubagentTreeSaved | EvHandleOpened | EvHandleHanded | EvHandleSettled | EvHandlesRetired | EvSessionHandlesCancelled | EvWakeUpserted | EvWakeDelivered | EvHoldUpserted | EvQuestionSaved | EvPoolAccountSaved | EvResetClaimed | EvOwnerPushSaved | EvLimitSaved | EvKernelSnapshotSaved | EvKernelCutRecorded | EvLeaseSaved | EvBootReconciled | EvRefusalRecorded | EvMeterRecorded | EvRunEnded | EvRunPhase | EvHoldSet | EvHoldReleased | EvUnitStepped | EvPlanStepped | EvLandLeased | EvLandLeaseReleased | EvExperimentRecorded | EvMeasureSlotTaken | EvMeasureSlotGiven
 
 // StoredEvent pairs a committed monotonic sequence number and CommandID with its Event.
 type StoredEvent {
@@ -461,6 +461,15 @@ func applySingleEvent(s State, ev Event) State {
 
 	case EvLandLeaseReleased:
 		applyLandLeaseReleased(s)
+
+	case EvExperimentRecorded as e:
+		applyExperimentRecorded(s, e)
+
+	case EvMeasureSlotTaken as e:
+		applyMeasureSlotTaken(s, e)
+
+	case EvMeasureSlotGiven as e:
+		applyMeasureSlotGiven(s, e)
 	}
 }
 

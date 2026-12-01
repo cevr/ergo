@@ -1,1 +1,3 @@
 property main.AllocationRespectsInterference tape h1:nDhBj0LSI6jEnkMaSG4beoRIG98Jphs3R21P7KqoV8E= 1,0,42fa440f7520c79b
+property main.RacingSavesLeaveOneWholeFile tape h1:bD6j3SEqmjEhHIaXQkQtaZ6PQSTLe7DxXuyjpQUCi+4= 0,0,1,1,1
+property main.WarmLintIsFreshLint tape h1:AENNVMi8Upzi+ULp/AaUGQdonlSNvQgeo1jQCNY9FVU= -
