@@ -15,7 +15,7 @@ func decodePayload(raw string) board.EventPayload fails board.StoreFailed {
 func decodeOrigin(raw string) board.Origin fails board.StoreFailed {
 	json.Decode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
-		return board.StoreFailed{Reason: "malformed origin"}
+		return board.StoreFailed{"malformed origin"}
 	}
 }
 
@@ -55,7 +55,7 @@ func decodeAsk(raw string) board.AskRecord fails board.StoreFailed {
 		return board.StoreFailed{Reason: "malformed ask"}
 	}
 	if !board.LegalAsk(a) {
-		return board.StoreFailed{Reason: "illegal ask \(a.ID)"}
+		return board.StoreFailed{"illegal ask \(a.ID)"}
 	}
 	a
 }
@@ -68,7 +68,7 @@ func decodeTask(raw string) board.TaskRecord fails board.StoreFailed {
 		return board.StoreFailed{Reason: "malformed task"}
 	}
 	if !board.LegalTask(t) {
-		return board.StoreFailed{Reason: "illegal task \(t.ID)"}
+		return board.StoreFailed{"illegal task \(t.ID)"}
 	}
 	t
 }
@@ -78,17 +78,17 @@ func sampleTaskState(pick int, holder string, claimEpoch int, lease int, text st
 	case 0:
 		board.TaskWaiting
 	case 1:
-		board.TaskReady{ReadyAt: lease}
+		board.TaskReady{lease}
 	case 2:
-		board.TaskClaimed{Claim: board.TaskClaim{Holder: holder, Epoch: claimEpoch, LeaseUntil: lease}}
+		board.TaskClaimed{board.TaskClaim{Holder: holder, Epoch: claimEpoch, LeaseUntil: lease}}
 	case 3:
 		board.TaskBlocked{Kind: text, Reason: text}
 	case 4:
-		board.TaskCompleted{Result: text}
+		board.TaskCompleted{text}
 	case 5:
-		board.TaskFailed{Reason: text}
+		board.TaskFailed{text}
 	case _:
-		board.TaskCanceled{Reason: text}
+		board.TaskCanceled{text}
 	}
 }
 
@@ -119,7 +119,7 @@ law StoredRowsDecodeLegalOrFail(pick int, holder string, claimEpoch int, recEpoc
 		AskerPrincipal: "google:owner",
 		To:             []board.ActorID{},
 		OnlyFromAsked:  false,
-		State:          if answered { board.AskAnswered{Answer: text} } else { board.AskOpen },
+		State:          if answered { board.AskAnswered{text} } else { board.AskOpen },
 		ExpiresAt:      0,
 		CreatedAt:      0,
 	}
@@ -238,7 +238,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let g1 = board.Grant{
 			ID:         "g1",
 			Principals: []board.PrincipalMatch{board.MatchAllPeople},
-			Rules:      []board.GrantRule{board.GrantRule{Pattern: "*", Effect: board.Allows{Perms: board.DefaultPeoplePermissions()}}},
+			Rules:      []board.GrantRule{board.GrantRule{Pattern: "*", Effect: board.Allows{board.DefaultPeoplePermissions()}}},
 			CreatedBy:  e.Actor,
 			CreatedAt:  e.At,
 			Revision:   1,
@@ -291,7 +291,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 				sql.Int{N: if m.Deleted { 1 } else { 0 }},
 				sql.Text{S: json.Encode(strCodec, m.Mentions)},
 				sql.Text{S: json.Encode(strCodec, m.Unresolved)},
-				sql.Text{S: json.Encode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, m.Origin)},
+				sql.Text{json.Encode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, m.Origin)},
 			},
 		)
 		for k in slices.Sorted(maps.Keys(m.Labels)) {
@@ -441,7 +441,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
 		if rows.Len() > 0 {
 			let cur = try decodeAsk(try rowText(rows[0], 0))
-			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskAnswered{Answer: p.Answer}})
+			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskAnswered{p.Answer}})
 			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
 		}
 		try upsertMessageLabelTx(p.ID, "board.ask", "answered")

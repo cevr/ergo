@@ -3,11 +3,10 @@ import compiler/check/expr
 import compiler/check/store
 import compiler/syntax
 import dense
-import go unicode
-import go unicode/utf8
 import option
 import slices
 import strings
+import utf8
 
 // Unused is S110 for the package's unread locals and imports, in the Go
 // checker's order (rows.go reportUnused, match.go unusedBindings,
@@ -268,8 +267,7 @@ func Held(s store.Store, k expr.Pkg, t expr.Typer, deps Map[string, Map[string, 
 // capitalisedBinderHint): the name looks like a type's, but no type is
 // named so.
 func hint(name string) string {
-	let (r, _) = utf8.DecodeRuneInString(name)
-	if unicode.IsUpper(r) { "; no type is named \(name), so the pattern binds a new name" } else { "" }
+	if utf8.IsUpper(utf8.DecodeRuneInString(name).Rune) { "; no type is named \(name), so the pattern binds a new name" } else { "" }
 }
 
 // refusedAlias is whether im is an alias the Go checker refuses (decl.go

@@ -74,15 +74,15 @@ type failedDB {
 } implements sql.DB
 
 func Exec(d failedDB, _ string, _ []sql.Value) sql.Result fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "board store did not open: \(d.reason)"}
+	return sql.Closed{"board store did not open: \(d.reason)"}
 }
 
 func Query(d failedDB, _ string, _ []sql.Value) []sql.Row fails sql.Unique | sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "board store did not open: \(d.reason)"}
+	return sql.Closed{"board store did not open: \(d.reason)"}
 }
 
 func Begin(d failedDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Timeout | sql.Closed | sql.Other {
-	return sql.Closed{Message: "board store did not open: \(d.reason)"}
+	return sql.Closed{"board store did not open: \(d.reason)"}
 }
 
 // NewStore opens a fresh in-memory SQLite board store for contract-law runs,
@@ -92,7 +92,7 @@ func Begin(d failedDB) sql.Conn fails sql.Serialization | sql.Deadlock | sql.Tim
 func NewStore() Store needs go.Foreign {
 	let (st, _) = OpenWithAdmins(":memory:", []board.Principal{board.SampleAdmin()}, 0) catch {
 	case board.StoreFailed as e:
-		return Store{db: failedDB{reason: e.Reason}}
+		return Store{failedDB{e.Reason}}
 	}
 	st
 }
@@ -148,7 +148,7 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 				case option.Some[board.Cursor] as c:
 					c.Value
 				case option.None:
-					let hr = try queryTx("SELECT COALESCE(MAX(seq), 0) FROM events WHERE board = ?", []sql.Value{sql.Text{S: bName}})
+					let hr = try queryTx("SELECT COALESCE(MAX(seq), 0) FROM events WHERE board = ?", []sql.Value{sql.Text{bName}})
 					if hr.Len() > 0 { try rowInt(hr[0], 0) } else { 0 }
 				}
 				pos = pos + 1
@@ -158,11 +158,11 @@ func Commit(s Store, expected board.Version, events []board.Event) []board.Event
 					"INSERT INTO events(board, seq, pos, at, actor, payload_json) VALUES (?, ?, ?, ?, ?, ?)",
 					[]sql.Value{
 						sql.Text{S: bName},
-						sql.Int{N: int64(stamped.Seq)},
-						sql.Int{N: int64(pos)},
+						sql.Int{int64(stamped.Seq)},
+						sql.Int{int64(pos)},
 						sql.Int{N: int64(stamped.At)},
 						sql.Text{S: stamped.Actor},
-						sql.Text{S: json.Encode(payloadCodec, stamped.Payload)},
+						sql.Text{json.Encode(payloadCodec, stamped.Payload)},
 					},
 				)
 				try applyProjectionTx(stamped)

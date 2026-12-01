@@ -54,7 +54,7 @@ type PlanTaskSpec {
 // prerequisites are complete, else waiting.
 func ReadyOrWaiting(ready bool, at Timestamp) TaskState {
 	if ready {
-		return TaskReady{ReadyAt: at}
+		return TaskReady{at}
 	}
 	TaskWaiting
 }
@@ -63,7 +63,7 @@ func ReadyOrWaiting(ready bool, at Timestamp) TaskState {
 func TaskClaimOf(st TaskState) option.Option[TaskClaim] {
 	match st {
 	case TaskClaimed as c:
-		option.Some[TaskClaim]{Value: c.Claim}
+		option.Some[TaskClaim]{c.Claim}
 	case _:
 		option.None
 	}
@@ -506,7 +506,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			case option.Some[Channel]:
 			case option.None:
 				let ch = Channel{Board: b.Name, Path: channel, CreatedAt: now, CreatedBy: actor, Private: false}
-				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}})
 			}
 			let vis = VisibleActorHandles(s, b.Name, c.Caller)
 			let (mentioned, unresolved) = SettleMentions(cleanText, vis)
@@ -551,7 +551,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			Epoch:          0,
 			CreatedAt:      now,
 		}
-		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{task}})
 		if c.Claim {
 			if !ready {
 				return TaskWaitingRefusal
@@ -651,7 +651,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.Some[Channel]:
 		case option.None:
 			let ch = Channel{Board: b.Name, Path: c.Channel, CreatedAt: now, CreatedBy: actor, Private: false}
-			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}})
 		}
 		let vis = VisibleActorHandles(s, b.Name, c.Caller)
 		for i, spec in c.Tasks {
@@ -697,7 +697,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				Epoch:          0,
 				CreatedAt:      now,
 			}
-			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{task}})
 		}
 		events
 
@@ -930,13 +930,13 @@ func setTaskStateLabel(s State, id MessageID, st TaskState) State {
 func TaskAfter(t TaskRecord, p EventPayload) TaskRecord {
 	match p {
 	case TaskReadied as e:
-		TaskRecord{..t, State: TaskReady{ReadyAt: e.ReadyAt}}
+		TaskRecord{..t, State: TaskReady{e.ReadyAt}}
 	case TaskClaimedEvent as e:
-		TaskRecord{..t, State: TaskClaimed{Claim: e.Claim}, Epoch: e.Claim.Epoch}
+		TaskRecord{..t, State: TaskClaimed{e.Claim}, Epoch: e.Claim.Epoch}
 	case TaskRenewed as e:
 		match t.State {
 		case TaskClaimed as c:
-			TaskRecord{..t, State: TaskClaimed{Claim: TaskClaim{..c.Claim, LeaseUntil: e.LeaseUntil}}}
+			TaskRecord{..t, State: TaskClaimed{TaskClaim{..c.Claim, LeaseUntil: e.LeaseUntil}}}
 		case _:
 			t
 		}
@@ -945,9 +945,9 @@ func TaskAfter(t TaskRecord, p EventPayload) TaskRecord {
 	case TaskExpired as e:
 		TaskRecord{..t, State: ReadyOrWaiting(e.Ready, e.ReadyAt)}
 	case TaskCompletedEvent as e:
-		TaskRecord{..t, State: TaskCompleted{Result: e.Result}}
+		TaskRecord{..t, State: TaskCompleted{e.Result}}
 	case TaskFailedEvent as e:
-		TaskRecord{..t, State: TaskFailed{Reason: e.Reason}}
+		TaskRecord{..t, State: TaskFailed{e.Reason}}
 	case TaskBlockedEvent as e:
 		TaskRecord{..t, State: TaskBlocked{Kind: e.Kind, Reason: e.Reason}}
 	case TaskUnblocked as e:
@@ -965,7 +965,7 @@ func TaskAfter(t TaskRecord, p EventPayload) TaskRecord {
 		}
 		TaskRecord{..t, Needs: e.Needs, State: st}
 	case TaskCanceledEvent as e:
-		TaskRecord{..t, State: TaskCanceled{Reason: e.Reason}}
+		TaskRecord{..t, State: TaskCanceled{e.Reason}}
 	case _:
 		t
 	}
@@ -975,31 +975,31 @@ func TaskAfter(t TaskRecord, p EventPayload) TaskRecord {
 func TaskEventID(p EventPayload) option.Option[MessageID] {
 	match p {
 	case TaskReadied as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskClaimedEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskRenewed as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskReleased as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskExpired as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskCompletedEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskFailedEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskBlockedEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskUnblocked as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskReopened as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskAssignedEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskNeedsChanged as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case TaskCanceledEvent as e:
-		option.Some[MessageID]{Value: e.ID}
+		option.Some[MessageID]{e.ID}
 	case _:
 		option.None
 	}

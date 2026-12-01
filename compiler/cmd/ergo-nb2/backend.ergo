@@ -1,0 +1,44 @@
+import compiler/check/expr
+import compiler/check/load
+
+// Backend is what ergo-nb2 needs of the direct backend (compiler/nb2): the
+// checker's result in, an executable or a test run out. compiler/nb2
+// provides it; until it is linked, ergo-nb2 binds Unlinked.
+type Backend {
+	// Build is the executable image of the program prog checked, whose
+	// main package has import path root.
+	Build(prog load.Program, root string) string fails Refused,
+	// Test runs the tests and laws of the package root of prog.
+	Test(prog load.Program, root string) Tested fails Refused,
+
+	// RefusesWithAReason: a refusal always says why.
+	law RefusesWithAReason(root string) {
+		Build(load.Program{Loaded: []expr.Dep{}, Units: []int{}}, root) catch {
+		case Refused as r:
+			return r.Why != ""
+		}
+		true
+	},
+}
+
+// Refused is a program the backend does not compile, and why.
+type Refused { Why string }
+
+// Tested is a test run: what it printed and whether every test passed.
+type Tested { Output string, Passed bool }
+
+// Unlinked is the backend before compiler/nb2 is linked: it refuses every
+// program.
+type Unlinked {} implements Backend
+
+// Build refuses: nb2 is not linked.
+func Build(u Unlinked, prog load.Program, root string) string fails Refused {
+	Refused{Why: notLinked}
+}
+
+// Test refuses: nb2 is not linked.
+func Test(u Unlinked, prog load.Program, root string) Tested fails Refused {
+	Refused{Why: notLinked}
+}
+
+let notLinked = "nb2 not linked: this ergo-nb2 has no direct backend (compiler/nb2) yet"

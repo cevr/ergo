@@ -444,6 +444,23 @@ func fnNamed(s store.Store, k Pkg, name string) int {
 
 // withoutFirst is the signature sig without its first parameter: the type
 // of a selector that calls a function on a type.
+// ownShown is the callee type a call records for f, sig its instance:
+// each parameter f takes, written own, shows as own T, as the Go checker's
+// signature prints it (a function type's own is already in its type; a
+// Close's receiver taken unwritten is not marked).
+func ownShown(s mut store.Store, f Fn, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let ops = store.OperandsOf(*s, sig)
+	let n = ops.Len() - 3
+	if f.Takes.Len() != n {
+		return sig
+	}
+	let mut params = []dense.ID[store.TKey]{}
+	for i in 0..n {
+		params = params.Append(if f.Takes[i] && !(f.Close && i == 0) { store.TOwn(s, ops[i]) } else { ops[i] })
+	}
+	store.TSig(s, params, ops[n], ops[n+1], ops[n+2])
+}
+
 func withoutFirst(s mut store.Store, sig dense.ID[store.TKey]) dense.ID[store.TKey] {
 	let ops = store.OperandsOf(*s, sig)
 	let n = ops.Len()
