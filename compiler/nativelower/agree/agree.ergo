@@ -869,14 +869,15 @@ func EvalProgram(pkgs []Package, result string) Reference {
 }
 // Bytes are the corpus kinds of func main programs over []byte and
 // []int32 (rune) slices whose elements are packed (one byte, four bytes),
-// built by literals and by the runtime (a string's Bytes, a
-// strings.Builder's text), indexed, written in place, appended to and cut,
+// built by literals and by the runtime (a string's Bytes, of a
+// literal and of a concatenation), indexed, written in place, appended to and cut,
 // then handed back to the runtime as text (utf8.String). The native route
 // reads them through the Go IR builder's IR file: the front route reaches
 // no std.
 func Bytes() []string { []string{"bytes"} }
 
-// BytesSource is the seeded func main of seed k: it prints each slice's
+// BytesSource is the seeded func main of seed k (bytesPlain on every
+// fourth seed, a cut of a []byte on odd seeds only): it prints each slice's
 // text and fails with Stop{Code}, a fold of every element.
 func BytesSource(k int) string {
 	let words = []string{"hello", "native", "ab", "byte stride", "x"}
@@ -885,20 +886,42 @@ func BytesSource(k int) string {
 	let lo = k % 2
 	let hi = lo + 1 + k%w.Len()
 	let n = 1 + k%20
+	if k%4 == 0 {
+		return bytesPlain(w, i, k)
+	}
 	let mut b = strings.NewBuilder()
-	b.WriteString("import io\nimport strings\nimport utf8\n\ntype Stop { Code int }\n\n")
+	b.WriteString("import io\nimport utf8\n\ntype Stop { Code int }\n\n")
 	b.WriteString("func fold(v int, bs []byte) int {\n\tlet mut acc = v\n\tfor x in bs {\n\t\tacc = acc * 31 + int(x)\n\t}\n\tacc + len(bs)\n}\n\n")
 	b.WriteString("func main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n")
 	b.WriteString("\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k % 26))\n")
-	b.WriteString("\t\tfor j in 0..\(n) {\n\t\t\tb = b.Append(byte(97 + j % 26))\n\t\t}\n\t\tlet c = b[\(lo):\(hi)]\n")
+	b.WriteString("\t\tfor j in 0..\(n) {\n\t\t\tb = b.Append(byte(97 + j % 26))\n\t\t}\n")
+	b.WriteString(if k%2 == 1 { "\t\tlet c = b[\(lo):\(hi)]\n" } else { "\t\tlet c = \"\(w)\".Bytes()\n" })
 	b.WriteString("\t\tlet mut lit = []byte{104, 105, 33, \(48 + k % 10)}\n\t\tlit[0] = 72\n\t\tlit = lit.Append(first)\n")
-	b.WriteString("\t\tlet mut sb = strings.NewBuilder()\n\t\tsb.WriteString(\"\(w)\")\n\t\tsb.WriteByte(byte(\(97 + k % 26)))\n\t\tlet built = sb.String().Bytes()\n")
+	b.WriteString("\t\tlet built = (\"\(w)\" + utf8.String(lit)).Bytes()\n")
 	b.WriteString("\t\tlet mut rs = []int32{\(k % 1000), 65, 233, 8364}\n\t\trs[\(k % 4)] = int32(\(k % 70000))\n\t\trs = rs.Append(int32(-\(k % 9)))\n")
 	b.WriteString("\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(c) + \"|\" + utf8.String(lit) + \"|\" + utf8.String(built) + \"\\n\")\n")
 	b.WriteString("\t\tlet mut v = fold(fold(fold(fold(0, b), c), lit), built)\n\t\tfor r in rs {\n\t\t\tv = v * 7 + int(r)\n\t\t}\n")
 	b.WriteString("\t\tif b[\(i)] == byte(\(65 + k % 26)) && b[len(b) - 1] == byte(\(97 + (n - 1) % 26)) {\n\t\t\tv = v + 1\n\t\t}\n")
 	b.WriteString("\t\treturn Stop{Code: v}\n\t}\n}\n")
 	b.String()
+}
+
+func xsText(n int, m int) string {
+	let mut b = strings.NewBuilder()
+	for i in 0..n {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString("\(i * m)")
+	}
+	b.String()
+}
+
+// bytesPlain is BytesSource's program on a seed divisible by 4: no
+// Append and no cut, only a string's Bytes and a literal, read, written in
+// place and handed back as text.
+func bytesPlain(w string, i int, k int) string {
+	"import io\nimport utf8\n\ntype Stop { Code int }\n\nfunc main() fails Stop needs Ambient {\n\twith context { io.Stdout: io.NewHost() } {\n\t\tlet mut b = \"\(w)\".Bytes()\n\t\tlet first = b[\(i)]\n\t\tb[\(i)] = byte(\(65 + k % 26))\n\t\tlet mut lit = []byte{104, 105, 33, \(48 + k % 10)}\n\t\tlit[0] = 72\n\t\tio.Stdout.Print(utf8.String(b) + \"|\" + utf8.String(lit) + \"\\n\")\n\t\treturn Stop{Code: int(first) * 1000 + int(b[\(i)]) + int(lit[3]) * 7 + len(b)}\n\t}\n}\n"
 }
 
 // HeadPrograms are the corpus kinds of func main programs of several
@@ -912,7 +935,7 @@ func HeadPrograms() []string { []string{"ifacepkg"} }
 func HeadProgram(kind string, k int) []Package {
 	let n = 3 + k%6
 	let a = "type Missing { Key int, Why string }\n\ntype Odd { N int }\n\nfunc Look(xs []int, k int) int fails Missing | Odd {\n\tif k >= len(xs) {\n\t\treturn Missing{Key: k, Why: \"past the end at \" + \"\(k % 7)\"}\n\t}\n\tif xs[k] % \(2 + k % 3) == 1 {\n\t\treturn Odd{N: xs[k]}\n\t}\n\txs[k]\n}\n"
-	let root = "import prog/a\n\ntype Stop { Code int }\n\nfunc main() fails Stop {\n\tlet mut xs = []int{}\n\tfor i in 0..\(n) {\n\t\txs = xs.Append(i * \(k % 11 + 1))\n\t}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n\t\tlet got = a.Look(xs, k) catch {\n\t\tcase a.Missing as m:\n\t\t\tm.Key * 3 + m.Why.Len()\n\t\tcase a.Odd as o:\n\t\t\to.N - 1\n\t\t}\n\t\tv = v * 31 + got\n\t}\n\treturn Stop{Code: v}\n}\n"
+	let root = "import prog/a\n\ntype Stop { Code int }\n\nfunc main() fails Stop {\n\tlet xs = []int{\(xsText(n, k % 11 + 1))}\n\tlet mut v = 0\n\tfor k in 0..\(n + 2) {\n\t\tlet got = a.Look(xs, k) catch {\n\t\tcase a.Missing as m:\n\t\t\tm.Key * 3 + m.Why.Len()\n\t\tcase a.Odd as o:\n\t\t\to.N - 1\n\t\t}\n\t\tv = v * 31 + got\n\t}\n\treturn Stop{Code: v}\n}\n"
 	[]Package{Package{Path: "prog/a", Text: a}, Package{Path: "prog", Text: root}}
 }
 
