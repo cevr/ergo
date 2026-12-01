@@ -620,6 +620,12 @@ type PersistenceChecks {
 	CheckMeterSurvivesReopen(tag int) bool,
 	CheckMeterTwoWriters(tag int) bool,
 	CheckRunLivesSurviveReopen(tag int) bool,
+	CheckSixOpensUnderSeven(tag int) bool,
+
+	// VersionSixLedgerOpensUnderSeven: a ledger written at schema version 6 (before the experiment log and the measuring slots) opens under version 7 with every record read back equal (snapshot and events), gains the two tables, and takes and keeps an experiment record. Version 7 only adds tables, so no existing row changes; an older binary refuses a v7 ledger by its version fence (SchemaVersionFenceRefusesFutureVersion) rather than reading it.
+	law VersionSixLedgerOpensUnderSeven(tag int) {
+		CheckSixOpensUnderSeven(tag)
+	},
 
 	// RunLivesSurviveReopen: over seeded run ends, removals and removal records on several sessions, SQLite's ended runs after a restart are the in-memory store's, and a replay of its events gives its snapshot.
 	law RunLivesSurviveReopen(tag int) {
@@ -699,6 +705,13 @@ func CheckRollbackAtomicity(_ localChecks, tag int) bool needs go.Foreign {
 
 func CheckConcurrentMultiWriter(_ localChecks) bool needs go.Foreign {
 	runConcurrentMultiWriterWAL() catch {
+	case memory.StoreFailed:
+		false
+	}
+}
+
+func CheckSixOpensUnderSeven(_ localChecks, tag int) bool needs go.Foreign {
+	runSixOpensUnderSeven(tag) catch {
 	case memory.StoreFailed:
 		false
 	}

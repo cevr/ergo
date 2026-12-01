@@ -56,6 +56,12 @@ type Store {
 	// GetLandLease queries the land lease, if one is held.
 	GetLandLease() option.Option[LandLease] fails StoreFailed,
 
+	// GetExperimentLog queries unit's experiment log, in order.
+	GetExperimentLog(unit string) []ExpRecord fails StoreFailed,
+
+	// GetMeasureSlot queries host's measuring slot, if one is taken.
+	GetMeasureSlot(host string) option.Option[MeasureSlot] fails StoreFailed,
+
 	// GetOpenWork queries the plans and unit runs asked and not ended, which a starting process resumes.
 	GetOpenWork() OpenWork fails StoreFailed,
 

@@ -468,6 +468,8 @@ func resetStoreData(st Store) Store fails memory.StoreFailed needs go.Foreign {
 	let _ = with context { sql.DB: db } {
 		sqlite.WriteTransaction() {
 			let stmts = []string{
+				"DELETE FROM experiment_log",
+				"DELETE FROM measure_slots",
 				"DELETE FROM leases",
 				"DELETE FROM kernel_root_usage",
 				"DELETE FROM kernel_journals",
