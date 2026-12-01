@@ -45,7 +45,7 @@ let broken = uint32(0xffffffff)
 
 // Doc is the element stream of one print.
 type Doc {
-	Src   string,
+	Src string,
 	// Ascii reports a source of single-byte characters: a text's width is
 	// its length.
 	Ascii bool,
@@ -136,7 +136,7 @@ func addText(d mut Doc, k uint8, text string, blank bool) {
 func textOf(d mut Doc, i int) string {
 	let a = d.A[i] &^ blankBit
 	if (a & textBit) != uint32(0) {
-		return d.Texts[int(a &^ textBit)]
+		return d.Texts[int(a&^textBit)]
 	}
 	strings.Slice(d.Src, int(a), int(a)+int(d.B[i]))
 }
