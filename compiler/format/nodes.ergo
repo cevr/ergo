@@ -1244,11 +1244,11 @@ func caseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
 // source writes between each two, `A | B` however spaced and `A, B`, in
 // a match and in a catch, and every source law holds for them.
 law CaseBarRoundTrips(n int) {
-	let k = 2 + ((n % 3) + 3) % 3
+	let k = 2 + ((n%3)+3)%3
 	let mut tight = ""
 	let mut want = ""
 	for i in 0..k {
-		let comma = n % 2 == 0 && i == 1
+		let comma = n%2 == 0 && i == 1
 		tight = tight + (if i == 0 { "" } else if comma { " ," } else { "|" }) + "V" + strconv.Itoa(i)
 		want = want + (if i == 0 { "" } else if comma { ", " } else { " | " }) + "V" + strconv.Itoa(i)
 	}

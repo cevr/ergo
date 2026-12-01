@@ -4,7 +4,7 @@ type Bad {}
 
 type Worse {}
 
-type Shape = Circle { R int } | Square { S int } | Dot {}
+type Shape = Circle{R int} | Square{S int} | Dot{}
 
 func parse(n int) int fails Bad | Worse {
 	if n < 0 {

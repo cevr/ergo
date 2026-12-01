@@ -1,7 +1,7 @@
 // A case written with | covers what its alternatives cover, as with
 // commas: a match whose cases leave a variant out is not total (rows.md,
 // Totality 1).
-type Shape = Circle { R int } | Square { S int } | Dot {}
+type Shape = Circle{R int} | Square{S int} | Dot{}
 
 // Size leaves Dot out.
 func Size(sh Shape) int {
