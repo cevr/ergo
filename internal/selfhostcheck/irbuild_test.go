@@ -1901,7 +1901,7 @@ func irHeadCovers(data []byte, f irFile) string {
 	var file struct {
 		Funcs []body `json:"funcs"`
 		Head  *struct {
-			Imports []struct{ Name string } `json:"imports"`
+			Imports []struct{ Name, Path string } `json:"imports"`
 			Types   []struct {
 				Name    string   `json:"name"`
 				Kind    string   `json:"kind"`
@@ -1937,6 +1937,7 @@ func irHeadCovers(data []byte, f irFile) string {
 	imports := map[string]bool{}
 	for _, i := range h.Imports {
 		imports[i.Name] = true
+		imports[i.Path] = true
 	}
 	for _, t := range h.Types {
 		named[t.Name] = true
@@ -2056,8 +2057,10 @@ func irHeadTypeResolves(t string, named, imports map[string]bool) bool {
 		case strings.HasPrefix(t, "..."):
 			t = t[3:] // a variadic parameter, ...T
 		default:
-			if pkg, _, ok := strings.Cut(t, "."); ok {
-				return imports[pkg] || strings.ContainsAny(t, "[]{}() ,")
+			// A qualified name is its import path (which may hold dots, as
+			// github.com/...) and the name after the last dot past its last slash.
+			if dot := strings.LastIndex(t, "."); dot > strings.LastIndex(t, "/") {
+				return imports[t[:dot]] || strings.ContainsAny(t, "[]{}() ,")
 			}
 			if strings.ContainsAny(t, "[]{}() ,") {
 				return true
