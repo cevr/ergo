@@ -17,11 +17,11 @@ extern go copy func copyInto[T](dst *[]T, src []T) int
 func push[T](xs own []T, x own T) []T {
 	let n = len(xs)
 	if n < room(xs) {
-		let mut ys = xs[0:n + 1]
+		let mut ys = xs[0 : n+1]
 		ys[n] = x
 		ys
 	} else {
-		let mut ys = MakeSlice[T](2 * n + 8)[0:n + 1]
+		let mut ys = MakeSlice[T](2*n + 8)[0 : n+1]
 		let _ = copyInto(&ys, xs)
 		ys[n] = x
 		ys
@@ -32,11 +32,11 @@ func push[T](xs own []T, x own T) []T {
 func pushInt(xs []int, x int) []int {
 	let n = len(xs)
 	if n < room(xs) {
-		let mut ys = xs[0:n + 1]
+		let mut ys = xs[0 : n+1]
 		ys[n] = x
 		ys
 	} else {
-		let mut ys = MakeSlice[int](2 * n + 8)[0:n + 1]
+		let mut ys = MakeSlice[int](2*n + 8)[0 : n+1]
 		let _ = copyInto(&ys, xs)
 		ys[n] = x
 		ys
@@ -48,10 +48,10 @@ func pushInt(xs []int, x int) []int {
 // a value, not out: Ergo has no borrow of a sub-slice.)
 func repeat[T](xs []T, k int) []T {
 	let m = len(xs)
-	let mut out = MakeSlice[T](m * k)[0:m * k]
+	let mut out = MakeSlice[T](m * k)[0 : m*k]
 	for i in 0..k {
 		for j in 0..m {
-			out[i * m + j] = xs[j]
+			out[i*m+j] = xs[j]
 		}
 	}
 	out
@@ -73,7 +73,7 @@ func benchAppend(n int) int {
 	for i in 0..n {
 		xs = xs.Append(i)
 	}
-	len(xs) + xs[n - 1]
+	len(xs) + xs[n-1]
 }
 
 func benchExtern(n int) int {
@@ -81,7 +81,7 @@ func benchExtern(n int) int {
 	for i in 0..n {
 		xs = pushGo(xs, i)
 	}
-	len(xs) + xs[n - 1]
+	len(xs) + xs[n-1]
 }
 
 func benchPlain(n int) int {
@@ -89,7 +89,7 @@ func benchPlain(n int) int {
 	for i in 0..n {
 		xs = push(xs, i)
 	}
-	len(xs) + xs[n - 1]
+	len(xs) + xs[n-1]
 }
 
 func benchPlainInt(n int) int {
@@ -97,7 +97,7 @@ func benchPlainInt(n int) int {
 	for i in 0..n {
 		xs = pushInt(xs, i)
 	}
-	len(xs) + xs[n - 1]
+	len(xs) + xs[n-1]
 }
 
 // One unit of the Repeat kinds is one element of the result: n/64 repeats
@@ -105,9 +105,9 @@ func benchPlainInt(n int) int {
 func benchRepeat(n int, how int) int {
 	let base = []int{1, 2, 3, 4, 5, 6, 7, 8}
 	let mut s = 0
-	for i in 0..n / 64 {
+	for i in 0..n/64 {
 		let out = if how == 0 { base.Repeat(8) } else if how == 1 { repeat(base, 8) } else { repeatAppend(base, 8) }
-		s = s + out[i & 63]
+		s = s + out[i&63]
 	}
 	s
 }

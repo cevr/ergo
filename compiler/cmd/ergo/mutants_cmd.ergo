@@ -180,6 +180,7 @@ func RunMutantsExec(args []string, workDir string, environ []string) int needs e
 			Json:      opts.Json,
 			Fresh:     opts.Fresh,
 			Jobs:      opts.Jobs,
+			JobsSet:   true,
 			Seed:      opts.Seed,
 			StdDir:    "",
 			EvalSteps: 0,
@@ -617,14 +618,14 @@ func invalidMutantEval(item mutants.WorkItem, origin string, relFile string, dec
 
 func stageMutantScratch(scratchDir string, lp loadedMutantPackage, mutatedIdx int, mutatedSrc string) fails mutantsFail needs fs.Writes {
 	fs.Writes.MkdirAll(scratchDir) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return mutantsFail{Code: 2, Message: scratchDir + ": cannot create scratch directory"}
 	}
 	for i, fp in lp.FilePaths {
 		let dst = filepath.Join([]string{scratchDir, filepath.Base(fp)})
 		let txt = if i == mutatedIdx { mutatedSrc } else { lp.FileSrcs[i] }
 		fs.Writes.WriteFile(dst, txt) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return mutantsFail{Code: 2, Message: dst + ": cannot write mutant source"}
 		}
 	}
@@ -632,7 +633,7 @@ func stageMutantScratch(scratchDir string, lp loadedMutantPackage, mutatedIdx in
 
 func cleanupMutantScratch(scratchDir string) needs fs.Files | fs.Writes {
 	fs.RemoveAll(scratchDir) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 	}
 }
 
@@ -678,7 +679,7 @@ func mutantsFileRel(root string, workDir string, fp string) string {
 
 func mutantRegularFile(path string) bool needs fs.Files {
 	let info = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	!info.Dir && info.Name != ""
@@ -772,20 +773,20 @@ law MutantScratchDirIsIsolated(idxA uint32, idxB uint32) {
 test MutantsCmdListAndScriptedKillAndSurvive {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/pkg/testdata") catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/calc.ergo", "func Positive(n int) bool {\n\tn > 0\n}\n\ntest CheckPositive {\n\tassert Positive(1)\n\tassert !Positive(0)\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let ledgerJSON = `{"about":"calc","mutants":[{"name":"flip-gt","file":"pkg/calc.ergo","decl":"Positive","from":"n > 0","to":"n >= 0","rule":"must stay strict","killers":["pkg:CheckPositive"]}]}`
 	mem.WriteFile("/ws/pkg/testdata/mutants.json", ledgerJSON) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 
