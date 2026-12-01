@@ -1,8 +1,11 @@
 // Command linked writes the Go of the Ergo packages the ergo binary links
 // (internal/linked): for each row of linked.Packages, the command lines it
-// generates and its lowered Go package. Run it from the repository root
-// after an edit of a linked module, of the std packages it imports, or of
-// the compiler; TestLinkedGoIsFresh fails until it has run.
+// generates and its lowered Go package, from the tree's compiler and std.
+// Its run is a stage0 bump (docs/specs/stage0-bump.md): run it from the
+// repository root after an edit of the generator's Go (TestLinkedGoIsFresh
+// fails until it has run) or when the binary must see the tree's compiler
+// (new syntax used in the tree, a new export, a formatter or lint-reach
+// change); an edit of compiler/** or std/** Ergo alone needs none.
 //
 //	go run ./scripts/linked
 //
@@ -170,9 +173,9 @@ func generate(root string) error {
 			fmt.Println(rel)
 		}
 	}
-	// The stamp last: its inputs digest covers the generated command
+	// The stamp last: its generator digest covers the generated command
 	// lines just written into the modules.
-	inputs, err := linked.InputsDigest(root)
+	inputs, err := linked.GeneratorDigest(root)
 	if err != nil {
 		return err
 	}
