@@ -361,15 +361,15 @@ func sampleCaller(k int) Caller {
 	let idx = ((k % 5) + 5) % 5
 	match idx {
 	case 0:
-		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Auth: ""}
+		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 1:
-		Caller{Principal: "google:bob", Profile: "fx", Role: Admin, Kind: Person, Email: "bob@example.com", Narrowing: NotNarrowed, Auth: ""}
+		Caller{Principal: "google:bob", Profile: "fx", Role: Admin, Kind: Person, Email: "bob@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 2:
-		Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Auth: ""}
+		Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 3:
-		Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}, Auth: ""}
+		Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}, Origin: NoOrigin, Auth: ""}
 	case _:
-		Caller{Principal: "google:carol", Profile: "", Role: Member, Kind: Person, Email: "carol@example.com", Narrowing: NotNarrowed, Auth: ""}
+		Caller{Principal: "google:carol", Profile: "", Role: Member, Kind: Person, Email: "carol@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	}
 }
 
@@ -462,8 +462,8 @@ law GrantRuleMatchesReference(callerIdx int, chanIdx int, specs []int) {
 law NarrowedAccessIsASubset(chanIdx int, specs []int) {
 	let ch = sampleChannel(chanIdx)
 	let gs = buildGrants(specs)
-	let base = Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Auth: ""}
-	let narrowed = Caller{..base, Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}}
+	let base = Caller{Principal: "google:alice", Profile: "bot", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
+	let narrowed = Caller{..base, Narrowing: NarrowedTo{Can: Map[string, []Permission]{}.Put("dev/", []Permission{PermRead, PermPost}), Profile: "bot", Boards: []string{}}, Origin: NoOrigin}
 	let basePerms = EffectivePermissions(gs, base, ch)
 	let narPerms = EffectivePermissions(gs, narrowed, ch)
 	for p in narPerms {
@@ -488,6 +488,6 @@ law EveryoneAloneAdmitsNoService(chanIdx int) {
 			Revision:   1,
 		},
 	}
-	let svc = Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Auth: ""}
+	let svc = Caller{Principal: "svc:ci", Profile: "", Role: Member, Kind: Service, Email: "", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	EffectivePermissions(gs, svc, ch).Len() == 0
 }

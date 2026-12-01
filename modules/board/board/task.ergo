@@ -532,6 +532,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				CreatedAt:  now,
 				EditedAt:   0,
 				Deleted:    false,
+				Origin:     OriginOf(c.Caller),
 			}
 			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		}
@@ -679,6 +680,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				CreatedAt:  now,
 				EditedAt:   0,
 				Deleted:    false,
+				Origin:     OriginOf(c.Caller),
 			}
 			let idemKey = if i == 0 { c.IdempotencyKey } else { "" }
 			let idemDigest = if i == 0 { digest } else { "" }

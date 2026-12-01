@@ -668,6 +668,54 @@
       "killers": [
         "modules/board/serve:test:TestServeWaitConformsToTheEventLogModel"
       ]
+    },
+    {
+      "name": "board-decide-drops-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "\tif IsAgent(c) {\n\t\treturn c.Origin\n\t}\n",
+      "to": "\tif IsAgent(c) {\n\t\treturn NoOrigin\n\t}\n",
+      "rule": "Every message an agent writes records the caller's origin.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:MessageRecordsItsOrigin"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:MessageRecordsItsOrigin"
+      ]
+    },
+    {
+      "name": "board-decide-person-gets-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/board/types.ergo",
+      "from": "func IsAgent(c Caller) bool { c.Profile != \"\" || c.Kind == Service }",
+      "to": "func IsAgent(c Caller) bool { true }",
+      "rule": "A person's message records no origin.",
+      "anchor": {
+        "tests": [
+          "modules/board/board:law:MessageRecordsItsOrigin"
+        ]
+      },
+      "killers": [
+        "modules/board/board:law:MessageRecordsItsOrigin"
+      ]
+    },
+    {
+      "name": "board-sqlite-drops-origin",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/sqlite/projection.ergo",
+      "from": "\t\t\tOrigin:     try decodeOrigin(try rowText(r, 17)),\n",
+      "to": "\t\t\tOrigin:     board.NoOrigin,\n",
+      "rule": "A stored message's origin reads back as written.",
+      "anchor": {
+        "tests": [
+          "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+        ]
+      },
+      "killers": [
+        "modules/board/sqlite:law:board.Store.SnapshotAgreesWithFold"
+      ]
     }
   ]
 }

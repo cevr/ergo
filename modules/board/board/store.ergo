@@ -84,6 +84,7 @@ func SampleAdminCaller() Caller {
 		Kind:      Person,
 		Email:     "admin@example.com",
 		Narrowing: NotNarrowed,
+		Origin:    NoOrigin,
 		Auth:      "",
 	}
 }
@@ -133,6 +134,7 @@ func defaultLawMember() Caller {
 		Kind:      Person,
 		Email:     "member@example.com",
 		Narrowing: NotNarrowed,
+		Origin:    NoOrigin,
 		Auth:      "",
 	}
 }
@@ -384,7 +386,8 @@ type Store {
 
 	// SnapshotAgreesWithFold verifies, across two boards, that the snapshot is
 	// the fold of the committed events in workspace order and that every
-	// board's log holds exactly the events Commit returned.
+	// board's log holds exactly the events Commit returned. Every other post
+	// is an agent's, so each message's origin must read back as written.
 	law SnapshotAgreesWithFold(n int) {
 		let side = lawSideBoard(n)
 		let snapStart = Snapshot() catch {
@@ -404,7 +407,9 @@ type Store {
 				return false
 			}
 			let target = if i%2 == 0 { side } else { DefaultBoard }
-			let stamped = Commit(snap.Version, samplePostOn(snap, SampleAdminCaller(), target, "fold-\(i)", 4000+i)) catch {
+			let agent = Caller{..SampleAdminCaller(), Profile: "fx", Origin: SessionOrigin{Host: "host-\(n)", Harness: "harness", Session: "session-\(i)"}}
+			let writer = if i%2 == 0 { agent } else { SampleAdminCaller() }
+			let stamped = Commit(snap.Version, samplePostOn(snap, writer, target, "fold-\(i)", 4000+i)) catch {
 			case StalePosition, StoreFailed:
 				return false
 			}

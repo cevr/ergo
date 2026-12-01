@@ -12,6 +12,13 @@ func decodePayload(raw string) board.EventPayload fails board.StoreFailed {
 	}
 }
 
+func decodeOrigin(raw string) board.Origin fails board.StoreFailed {
+	json.Decode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	case _:
+		return board.StoreFailed{Reason: "malformed origin"}
+	}
+}
+
 func decodeStrings(raw string) []string fails board.StoreFailed {
 	json.Decode(json.Codec[[]string]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
@@ -265,7 +272,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 	case board.MessagePosted as p:
 		let m = p.Message
 		try execTx(
-			"INSERT INTO messages(id, board, channel, text, re, reply_to, by_actor, principal, profile, from_source, no_sync, revision, created_at, edited_at, deleted, mentions_json, unresolved_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			"INSERT INTO messages(id, board, channel, text, re, reply_to, by_actor, principal, profile, from_source, no_sync, revision, created_at, edited_at, deleted, mentions_json, unresolved_json, origin_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 			[]sql.Value{
 				sql.Text{S: m.ID},
 				sql.Text{S: m.Board},
@@ -284,6 +291,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 				sql.Int{N: if m.Deleted { 1 } else { 0 }},
 				sql.Text{S: json.Encode(strCodec, m.Mentions)},
 				sql.Text{S: json.Encode(strCodec, m.Unresolved)},
+				sql.Text{S: json.Encode(json.Codec[board.Origin]{MaxBytes: 0, MaxDepth: 0}, m.Origin)},
 			},
 		)
 		for k in slices.Sorted(maps.Keys(m.Labels)) {
@@ -542,7 +550,7 @@ func loadSnapshotTx() board.State fails board.StoreFailed needs sql.Tx {
 		reactsByMsg = reactsByMsg.Put(mid, curMap.Put(emoji, curList.Append(actor)))
 	}
 	let mut messages = Map[board.MessageID, board.Message]{}
-	for r in try queryTx("SELECT id, board, channel, text, re, reply_to, by_actor, principal, profile, from_source, no_sync, revision, created_at, edited_at, deleted, mentions_json, unresolved_json FROM messages", []sql.Value{}) {
+	for r in try queryTx("SELECT id, board, channel, text, re, reply_to, by_actor, principal, profile, from_source, no_sync, revision, created_at, edited_at, deleted, mentions_json, unresolved_json, origin_json FROM messages", []sql.Value{}) {
 		let id = try rowText(r, 0)
 		let ls = match labelsByMsg.Get(id) {
 		case option.Some[Map[string, string]] as lm:
@@ -576,6 +584,7 @@ func loadSnapshotTx() board.State fails board.StoreFailed needs sql.Tx {
 			CreatedAt:  try rowInt(r, 12),
 			EditedAt:   try rowInt(r, 13),
 			Deleted:    try rowInt(r, 14) != 0,
+			Origin:     try decodeOrigin(try rowText(r, 17)),
 		})
 	}
 	let mut threadLast = Map[board.MessageID, board.MessageID]{}

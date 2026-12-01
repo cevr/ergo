@@ -642,6 +642,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt:  now,
 			EditedAt:   0,
 			Deleted:    false,
+			Origin:     OriginOf(c.Caller),
 		}
 		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		events
@@ -721,6 +722,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt:  now,
 			EditedAt:   0,
 			Deleted:    false,
+			Origin:     OriginOf(c.Caller),
 		}
 		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
 		match findOpenAskForReply(s, b.Name, rootID, target.ID) {
@@ -1056,6 +1058,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt:  now,
 			EditedAt:   0,
 			Deleted:    false,
+			Origin:     OriginOf(c.Caller),
 		}
 		let ask = AskRecord{
 			ID:             msgID,
@@ -1125,6 +1128,54 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 	case CreateTask, CreatePlan, ClaimTask, RenewTask, ReleaseTask, CompleteTask, FailTask, BlockTask, UnblockTask, ReopenTask, AssignTask, UpdateTaskNeeds, CancelTask, ExpireTask:
 		try decideTask(s, cmd, now)
 	}
+}
+
+func originLawCommands(c Caller, from string, text string) []Command {
+	let none = Map[string, string]{}
+	[]Command{
+		PostMessage{Caller: c, Board: DefaultBoard, Channel: "dev", Text: "note \(text)", Labels: none, NoSync: false, From: from, IdempotencyKey: ""},
+		ReplyMessage{Caller: c, Board: DefaultBoard, Re: "msg_1", Text: "reply \(text)", After: "", Labels: none, NoSync: false, From: from, IdempotencyKey: ""},
+		OpenAsk{Caller: c, Board: DefaultBoard, Channel: "dev", Thread: "", Text: "ask \(text)", To: []ActorID{}, OnlyFromAsked: false, ExpiresAt: 0, IdempotencyKey: ""},
+		CreateTask{Caller: c, Board: DefaultBoard, Channel: "dev", Thread: "", Text: "task \(text)", Labels: none, Needs: []MessageID{}, For: "", Claim: false, LeaseMs: 0, NoSync: false, IdempotencyKey: ""},
+		CreatePlan{Caller: c, Board: DefaultBoard, Channel: "dev", Tasks: []PlanTaskSpec{PlanTaskSpec{Key: "a", Text: "plan \(text)", Labels: none, Needs: []string{}, For: "", NoSync: false}}, IdempotencyKey: ""},
+	}
+}
+
+// MessageRecordsItsOrigin: every message an agent writes (post, reply,
+// question, task, plan) records the caller's origin, a person's message
+// records none, and no request field (the text, the From source) reaches
+// it: a command has no origin field, only its caller does.
+law MessageRecordsItsOrigin(agent bool, host string, session string, from string, text string) {
+	let origin = SessionOrigin{Host: host, Harness: "harness", Session: session}
+	let caller = Caller{..SampleAdminCaller(), Profile: if agent { "fx" } else { "" }, Origin: origin}
+	let want Origin = if agent { origin } else { NoOrigin }
+	let s0 = InitialState([]Principal{SampleAdmin()}, 0)
+	let seed = Decide(s0, PostMessage{Caller: SampleAdminCaller(), Board: DefaultBoard, Channel: "dev", Text: "root", Labels: Map[string, string]{}, NoSync: false, From: "", IdempotencyKey: ""}, 1) catch {
+	case _:
+		return false
+	}
+	let s = Fold(s0, Stamp(s0, seed))
+	let mut written = 0
+	for cmd in originLawCommands(caller, from, text) {
+		let evts = Decide(s, cmd, 10) catch {
+		case SecretDetected, TooLarge:
+			continue
+		case _:
+			return false
+		}
+		for e in evts {
+			match e.Payload {
+			case MessagePosted as p:
+				written = written + 1
+				if p.Message.Origin != want {
+					return false
+				}
+			case _:
+			}
+		}
+	}
+	let service = Caller{..caller, Profile: "", Kind: Service}
+	written > 0 && OriginOf(service) == origin
 }
 
 func updateReaction(cur Map[string, []ActorID], emoji string, actor ActorID, added bool) Map[string, []ActorID] {

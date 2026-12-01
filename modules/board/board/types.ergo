@@ -76,6 +76,25 @@ type Caller {
 	Email     string,
 	Narrowing Narrowing,
 	Auth      string,
+	Origin    Origin,
+}
+
+// Origin is the agent session that wrote a message (the host it ran on, its
+// harness, and the harness's session id), or none. The server sets a caller's
+// origin from its verified identity; no request input reaches it.
+type Origin = NoOrigin{} | SessionOrigin{Host string, Harness string, Session string}
+
+// IsAgent reports whether c writes as an agent: through a profile, or as a
+// service principal.
+func IsAgent(c Caller) bool { c.Profile != "" || c.Kind == Service }
+
+// OriginOf is the origin a message written by c records: c's origin when c is
+// an agent, and none for a person.
+func OriginOf(c Caller) Origin {
+	if IsAgent(c) {
+		return c.Origin
+	}
+	NoOrigin
 }
 
 // Narrowing is how a session token narrows its caller: not at all, or to
@@ -198,6 +217,7 @@ type Message {
 	CreatedAt  Timestamp,
 	EditedAt   Timestamp,
 	Deleted    bool,
+	Origin     Origin,
 }
 
 // AskState is the lifecycle state of a question; an answered question

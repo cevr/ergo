@@ -143,6 +143,7 @@ func CallerOf(p board.Principal, req http.Request, auth string) board.Caller {
 		Kind:      p.Kind,
 		Email:     p.Email,
 		Narrowing: board.NotNarrowed,
+		Origin:    board.NoOrigin,
 		Auth:      auth,
 	}
 }

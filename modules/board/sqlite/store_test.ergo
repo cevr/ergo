@@ -8,19 +8,19 @@ import sync
 import tasks
 
 func testAdminCaller() board.Caller {
-	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func testAliceCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func testAliceAgentCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func testBobCaller() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func agreementCommands() []board.Command {

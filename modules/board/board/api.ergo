@@ -102,6 +102,7 @@ type MessageView {
 	CreatedAt  Timestamp,
 	EditedAt   Timestamp,
 	Deleted    bool,
+	Origin     Origin,
 }
 
 // ThreadSummary summarizes one thread in a channel listing.
@@ -923,6 +924,7 @@ func messageViewOf(m Message) MessageView {
 		CreatedAt:  m.CreatedAt,
 		EditedAt:   m.EditedAt,
 		Deleted:    m.Deleted,
+		Origin:     m.Origin,
 	}
 }
 
@@ -2586,6 +2588,7 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 				Kind:      p.Value.Kind,
 				Email:     p.Value.Email,
 				Narrowing: NotNarrowed,
+				Origin:    NoOrigin,
 				Auth:      "",
 			}
 		case option.None:

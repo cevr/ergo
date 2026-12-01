@@ -1,5 +1,5 @@
 kind api
 generator ergo gen api
 subject github.com/cevr/ergo/modules/board/board.Api
-contract sha256:7ece5ca38ba95bc7449fcaa8bebe83065c2b8edce09c234ae4ca7461c8c42aaf
+contract sha256:2b7b146d6d783d10175062730e754e9c62712ca77497bb2a0801d88a73076663
 digest sha256:24c1b0d9bcbe30b3a08e2e7b71589a1d8554127a08aa47b5a62c5fcd6e0fd0b5

@@ -11,15 +11,15 @@ import task
 import time
 
 func testAlice() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func testBob() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func testWorker(profile string) board.Caller {
-	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 }
 
 func isMatchText(ev board.Event, needle string) bool {
@@ -952,7 +952,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Auth: ""}
+		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Origin: board.NoOrigin, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
 			Caller:         adminCaller,
 			Board:          board.DefaultBoard,

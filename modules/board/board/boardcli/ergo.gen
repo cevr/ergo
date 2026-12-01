@@ -1,5 +1,5 @@
 kind cli
 generator ergo gen cli
 subject github.com/cevr/ergo/modules/board/board.Api
-contract sha256:7ece5ca38ba95bc7449fcaa8bebe83065c2b8edce09c234ae4ca7461c8c42aaf
+contract sha256:2b7b146d6d783d10175062730e754e9c62712ca77497bb2a0801d88a73076663
 digest sha256:a457d3b1926d05f46b2660cb5d6adc634b476bc11ca1fbd324a138c398b18994

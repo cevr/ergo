@@ -1,5 +1,5 @@
 kind mcp
 generator ergo gen mcp
 subject github.com/cevr/ergo/modules/board/board.Api
-contract sha256:7ece5ca38ba95bc7449fcaa8bebe83065c2b8edce09c234ae4ca7461c8c42aaf
+contract sha256:2b7b146d6d783d10175062730e754e9c62712ca77497bb2a0801d88a73076663
 digest sha256:f70cbcc4e111015bb489edc2a4f94fe3db01f76130f39c4cce1bf0e7b1e5d8fd
