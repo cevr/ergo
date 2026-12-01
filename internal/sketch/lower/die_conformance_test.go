@@ -20,6 +20,7 @@ import (
 // It builds Go because the question is what the built program does when it runs, which no
 // in-process check answers.
 func TestDieConformance(t *testing.T) {
+	needsBuild(t)
 	path := filepath.Join("testdata", "die_conformance", "main.ergo")
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -103,7 +104,6 @@ func TestDieConformance(t *testing.T) {
 
 	// 4. Build and run the native Go test binary via the real IR toolchain
 	// (`ergo test --native` with ERGO_FALLBACK=off) and verify all tests pass.
-	needsBuild(t)
 	cmd := exec.Command(ergoCLI(t), "test", "--native", absPath)
 	cmd.Dir = filepath.Dir(absPath)
 	cmd.Env = append(os.Environ(), "ERGO_FALLBACK=off")
