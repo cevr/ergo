@@ -738,20 +738,36 @@ func parseCaseList(p mut parser) int {
 	}
 	p.orAllowed = saved
 	let top = mark(p.t)
-	if !p.failed {
-		let mut total = 0
-		let mut has = false
-		for j in m..top {
-			let c = expandCount(p, p.t.stack[j])
-			has = has || c > 1
-			total = total + c
-		}
-		if has && total > maxAlternatives {
-			let a = nodePos(p, p.t.stack[m])
-			errorAt(p, a, nodeEnd(p, p.t.stack[top-1])-a, "this case expands to "+itoa(total)+" patterns, more than "+itoa(maxAlternatives)+": split it into several cases")
-		}
-	}
+	boundAlternatives(p, m, top, "this case", "split it into several cases")
 	top - m
+}
+
+// boundAlternatives refuses the patterns on the stack from m to top when
+// their nested alternatives expand to more than maxAlternatives patterns.
+func boundAlternatives(p mut parser, m int, top int, what string, split string) {
+	if p.failed || top <= m {
+		return
+	}
+	let mut total = 0
+	let mut has = false
+	for j in m..top {
+		let c = expandCount(p, p.t.stack[j])
+		has = has || c > 1
+		total = total + c
+	}
+	if has && total > maxAlternatives {
+		let a = nodePos(p, p.t.stack[m])
+		errorAt(p, a, nodeEnd(p, p.t.stack[top-1])-a, what+" expands to "+itoa(total)+" patterns, more than "+itoa(maxAlternatives)+": "+split)
+	}
+}
+
+// boundPattern refuses one let or for pattern whose nested alternatives
+// expand to more than maxAlternatives patterns.
+func boundPattern(p mut parser, x uint32, what string) {
+	let m = mark(p.t)
+	pushW(&p.t, x)
+	boundAlternatives(p, m, m+1, what, "match on the value instead")
+	cutStack(&p.t, m)
 }
 
 // CaseBarIsTheCommaList: a case's alternatives separated by `|` are the
@@ -1240,7 +1256,10 @@ func parseForStmt(p mut parser) uint32 {
 	let st = save(p)
 	let pm = mark(p.t)
 	p.quiet = p.quiet + 1
+	let saved = p.orAllowed
+	p.orAllowed = true
 	parsePatternList(p)
+	p.orAllowed = saved
 	if p.tk != In {
 		errorf(p, "not a range header")
 	}
@@ -1256,9 +1275,13 @@ func parseForStmt(p mut parser) uint32 {
 		if n == 2 {
 			key = some(p.t.stack[pm])
 			value = p.t.stack[pm+1]
+			if expandCount(p, p.t.stack[pm]) > 1 {
+				errorNode(p, p.t.stack[pm], "a for's index or key binds one shape; match on it in the body")
+			}
 		} else if n > 2 {
 			errorNode(p, p.t.stack[pm+2], "for binds an element, or an index and an element")
 		}
+		boundAlternatives(p, pm, mark(p.t), "this for pattern", "match on the element instead")
 		cutStack(&p.t, pm)
 		let x = parseHeader(p)
 		if p.tk != LBrace {
@@ -1281,9 +1304,9 @@ func parseForStmt(p mut parser) uint32 {
 // ---------------------------------------------------------------- patterns
 
 func parsePatternList(p mut parser) {
-	pushW(&p.t, parsePattern(p))
+	pushW(&p.t, parseAlternatives(p))
 	for got(p, Comma) {
-		pushW(&p.t, parsePattern(p))
+		pushW(&p.t, parseAlternatives(p))
 	}
 }
 
@@ -1393,15 +1416,15 @@ func parseRecordPattern(p mut parser, typ uint32) uint32 {
 	mkCompositeLit(&p.t, m, some(typ), lb, none, none, rb)
 }
 
-// parseAlternatives parses `Pattern { "|" Pattern }` where a nested
-// pattern stands; outside a case's patterns a | is S001.
+// parseAlternatives parses `Pattern { "|" Pattern }` where a pattern
+// stands; in a package let's pattern a | is S001.
 func parseAlternatives(p mut parser) uint32 {
 	let first = parsePattern(p)
 	if p.tk != Or {
 		return first
 	}
 	if !p.orAllowed {
-		errorf(p, "alternatives with | stand only in a case's patterns; a let or for pattern matches one shape")
+		errorf(p, "alternatives with | stand in a case's, a local let's and a for's patterns; a package let's pattern matches one shape")
 		return first
 	}
 	let m = mark(p.t)
