@@ -1,0 +1,1979 @@
+// The walk of RULESET v1: it appends each node's elements to the stream
+// (doc.ergo) from the tree and the comments alone. The source's line
+// breaks decide nothing but where a blank line is kept and where a comment
+// sits (trailing its line or on its own).
+
+import compiler/syntax
+import dense
+import slices
+import strconv
+import strings
+
+// Canonical formats src by RULESET v1: one layout per tree, width 100.
+func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
+	let parsed = try parse(src)
+	let mut p = newPrinter(parsed, src)
+	p.D = newDoc(src.Len())
+	p.load()
+	p.rsFile()
+	p.dflush(p.EOF + 1)
+	p.D.render(&p.L)
+	let r = try p.L.Finish(limit)
+	r.Text
+}
+
+// OneLayoutPerTree: the author's line breaks do not decide the layout; a
+// generated program and any re-breaking of its free gaps format alike.
+law OneLayoutPerTree(seed int) {
+	let x = genProgram(seed)
+	let want = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let got = Canonical(rebreak(x, seed), 0) catch { case SyntaxFailure, OutputLimit: return false }
+	got == want
+}
+
+// Idempotent: the layout of a generated program, re-broken, formats to
+// itself.
+law Idempotent(seed int) { idempotentOn(rebreak(genProgram(seed), seed)) }
+
+// TreePreserved: the layout parses to the program's tree, parentheses and
+// the order of imports aside, with its comments in order.
+law TreePreserved(seed int) { keepsTree(rebreak(genProgram(seed), seed)) }
+
+func idempotentOn(x string) bool {
+	let out = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let again = Canonical(out, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	again == out
+}
+
+func keepsTree(x string) bool {
+	let out = Canonical(x, 0) catch { case SyntaxFailure, OutputLimit: return false }
+	let before = syntax.Parse(x)
+	let after = syntax.Parse(out)
+	!before.Failed && !after.Failed && treeKey(before) == treeKey(after) && Comments(before) == Comments(after)
+}
+
+// CheckCanonical is "ok\n", or the names of Canonical's laws that src's
+// layout breaks, one per line (ergo fmt-next --laws).
+func CheckCanonical(src string) string {
+	let mut broken = strings.NewBuilder()
+	if !idempotentOn(src) {
+		broken.WriteString("Idempotent\n")
+	}
+	if !keepsTree(src) {
+		broken.WriteString("TreePreserved\n")
+	}
+	if broken.Len() == 0 {
+		return "ok\n"
+	}
+	broken.String()
+}
+
+// treeKey is a parse's tree as TreePreserved compares it: the kinds of
+// its nodes in preorder with their children in brackets, a parenthesis
+// node left out and its child in its place, an import left out; then its
+// tokens but parentheses, commas and semicolons, the imports' sorted first.
+func treeKey(p syntax.Parsed) string {
+	let mut b = strings.NewBuilder()
+	let mut kids = []uint32{}
+	keyOf(p, syntax.Root(p.Tree), &b, &kids)
+	b.WriteString("|")
+	let src = syntax.SourceOf(p)
+	let s = syntax.Scan(src)
+	let mut imports = []string{}
+	let mut rest = strings.NewBuilder()
+	let mut cur = strings.NewBuilder()
+	let mut inImport = false
+	let mut prev = uint8(0)
+	for i in 0..syntax.NumToks(s.Toks) {
+		let id = syntax.TokAt(s.Toks, i)
+		let k = syntax.Kind(s.Toks, id)
+		if k == syntax.Import {
+			inImport = true
+		}
+		if k == syntax.Semicolon {
+			if inImport {
+				imports = imports.Append(cur.String())
+				cur = strings.NewBuilder()
+				inImport = false
+			}
+			continue
+		}
+		// A union's leading `|` is a spelling of the layout, not of the tree.
+		if k == syntax.LParen || k == syntax.RParen || k == syntax.Comma || k == syntax.Or && prev == syntax.Assign {
+			continue
+		}
+		prev = k
+		let text = src[syntax.Start(s.Toks, id):syntax.TokEndOf(s.Toks, id)]
+		if inImport {
+			cur.WriteString(text)
+			cur.WriteByte(' ')
+		} else {
+			rest.WriteString(text)
+			rest.WriteByte(' ')
+		}
+	}
+	for imp in slices.Sort(imports) {
+		b.WriteString(imp)
+		b.WriteByte(';')
+	}
+	b.WriteString(rest.String())
+	b.String()
+}
+
+func keyOf(p syntax.Parsed, id dense.ID[syntax.Node], b mut strings.Builder, kids mut []uint32) {
+	let k = syntax.KindOf(p.Tree, id)
+	let start = (*kids).Len()
+	*kids = syntax.Children(p.Tree, id, *kids)
+	let end = (*kids).Len()
+	if k == syntax.KParenExpr {
+		for ci in start..end {
+			keyOf(p, syntax.NodeAt(p.Tree, int((*kids)[ci])), b, kids)
+		}
+		*kids = (*kids)[:start]
+		return
+	}
+	if k == syntax.KImportDecl {
+		*kids = (*kids)[:start]
+		return
+	}
+	b.WriteString(strconv.Itoa(int(k)))
+	b.WriteByte('[')
+	for ci in start..end {
+		keyOf(p, syntax.NodeAt(p.Tree, int((*kids)[ci])), b, kids)
+		b.WriteByte(',')
+	}
+	*kids = (*kids)[:start]
+	b.WriteByte(']')
+}
+
+// ---------------------------------------------------------------- elements
+
+// gapBlank reports a blank line in the source between the last printed
+// item and at.
+func gapBlank(p mut Printer, at int) bool {
+	if p.Blank >= 0 {
+		return p.Blank == 1
+	}
+	if at < 0 || p.LastEnd < 0 || at <= p.LastEnd {
+		return false
+	}
+	let src = p.Src
+	let mut n = 0
+	for i in p.LastEnd..at {
+		if src[i] == '\n' {
+			n += 1
+			if n == 2 {
+				return true
+			}
+		}
+	}
+	false
+}
+
+// hasNewline reports a line break in the source between from and to.
+func hasNewline(p mut Printer, from int, to int) bool {
+	let src = p.Src
+	let hi = if to > src.Len() { src.Len() } else { to }
+	for i in from..hi {
+		if src[i] == '\n' {
+			return true
+		}
+	}
+	false
+}
+
+func dtok(p mut Printer, at int, text string) { p.dtokEnd(at, text, at+text.Len()) }
+
+func dtokEnd(p mut Printer, at int, text string, end int) {
+	p.dflush(at)
+	p.spaceAfterComment(text)
+	p.D.addText(eText, text, p.gapBlank(at))
+	if end > p.LastEnd {
+		p.LastEnd = end
+	}
+	if end > p.LastTok {
+		p.LastTok = end
+	}
+}
+
+// spaceAfterComment writes the blank after a trailing block comment,
+// except before a comma or a closer that does not follow its opener.
+func spaceAfterComment(p mut Printer, text string) {
+	if !p.D.SpaceAfter {
+		return
+	}
+	p.D.SpaceAfter = false
+	let opener = if p.LastTok > 0 { p.Src[p.LastTok-1] } else { byte(0) }
+	if text == "," || strings.HasPrefix(text, ")") && opener != '(' || text == "]" && opener != '[' {
+		return
+	}
+	p.D.add(eSpace, 0, 1)
+}
+
+// dsynth is synth for the stream: a token at its source position when the
+// next source token is it, else a text the source does not hold.
+func dsynth(p mut Printer, text string) {
+	let at = p.sourceToken(text)
+	if at >= 0 {
+		p.dtok(at, text)
+		return
+	}
+	p.dlit(text)
+}
+
+func dlit(p mut Printer, text string) {
+	p.spaceAfterComment(text)
+	p.D.addText(eText, text, false)
+}
+
+func dt(p mut Printer, at int, text string) {
+	if at >= 0 {
+		p.dtok(at, text)
+		return
+	}
+	p.dsynth(text)
+}
+
+func dspace(p mut Printer) { p.D.add(eSpace, 0, 1) }
+
+func dline(p mut Printer, noBlank bool) { p.D.add(eLine, if noBlank { 1 } else { 0 }, 1) }
+
+func dsoft(p mut Printer, noBlank bool) { p.D.add(eSoft, if noBlank { 1 } else { 0 }, 0) }
+
+func dhard(p mut Printer, noBlank bool) { p.D.add(eHard, if noBlank { 1 } else { 0 }, 0) }
+
+func dind(p mut Printer) { p.D.add(eIndent, 0, 0) }
+
+func dded(p mut Printer) { p.D.add(eDedent, 0, 0) }
+
+func dsep(p mut Printer) { p.D.add(eSep, 0, 1) }
+
+func dIfBreak(p mut Printer, text string) { p.D.addText(eIfBreak, text, false) }
+
+// ---------------------------------------------------------------- comments
+
+func dflush(p mut Printer, at int) {
+	for p.NextComment < at {
+		p.dcomment(at)
+	}
+}
+
+// dflushClause flushes the comments before at that do not follow a blank
+// line: those go with what comes next.
+func dflushClause(p mut Printer, at int) {
+	for p.NextComment < at {
+		if p.LastEnd >= 0 && p.gapBlank(p.NextComment) {
+			return
+		}
+		p.dcomment(at)
+	}
+}
+
+func dcomment(p mut Printer, limit int) {
+	let ci = p.Ci
+	let slash = p.NextComment
+	let end = syntax.CommentEndAt(p.P, ci)
+	let nextCi = ci + 1
+	let nxt = if nextCi < p.Nc { syntax.CommentStartAt(p.P, nextCi) } else { p.EOF + 2 }
+	let next = if nxt < limit { nxt } else { limit }
+	p.Ci = nextCi
+	p.NextComment = nxt
+	let (text, isLine) = commentRawText(p.Src, slash, end)
+	let trailing = p.LastEnd >= 0 && !p.hasNewline(p.LastEnd, slash)
+	if trailing {
+		p.D.trailing(text, isLine)
+	} else {
+		if p.LastEnd >= 0 {
+			p.dhard(false)
+		}
+		p.D.addText(eRaw, text, p.gapBlank(slash))
+		if isLine || p.hasNewline(end, next) {
+			p.dhard(false)
+		} else {
+			p.dspace()
+		}
+	}
+	p.LastEnd = end
+}
+
+// ---------------------------------------------------------------- file and declarations
+
+func rsFile(p mut Printer) {
+	let f = syntax.FileOf(p.P.Tree, syntax.Root(p.P.Tree))
+	let n = syntax.Len(f.Decls)
+	let mut i = 0
+	for i < n {
+		if i > 0 {
+			p.dhard(false)
+		}
+		let d = p.nth(f.Decls, i)
+		if p.kind(d) == syntax.KImportDecl {
+			let mut j = i + 1
+			for j < n && p.kind(p.nth(f.Decls, j)) == syntax.KImportDecl {
+				j += 1
+			}
+			p.rsImports(f.Decls, i, j)
+			i = j
+			continue
+		}
+		p.rsDecl(d)
+		i += 1
+	}
+}
+
+// importKey is the path an import is sorted by.
+func importKey(p mut Printer, d dense.ID[syntax.Node]) string {
+	let spec = syntax.ImportSpecOf(p.P.Tree, syntax.ImportDeclOf(p.P.Tree, d).Spec)
+	p.text(syntax.BasicLitOf(p.P.Tree, spec.Path).Tok)
+}
+
+// rsImports prints the imports from..to of decls (R14): each run between
+// blank lines sorted by path. A run with a comment inside stays as written.
+func rsImports(p mut Printer, decls syntax.List, from int, to int) {
+	let first = p.nth(decls, from)
+	let last = p.nth(decls, to-1)
+	p.dflush(p.start(first))
+	if p.NextComment < p.stop(last) {
+		for i in from..to {
+			if i > from {
+				p.dhard(false)
+			}
+			p.importDecl2(p.nth(decls, i))
+		}
+		return
+	}
+	let mut i = from
+	let mut firstRun = true
+	for i < to {
+		let mut j = i + 1
+		for j < to && !p.blankBetween(p.stop(p.nth(decls, j-1)), p.start(p.nth(decls, j))) {
+			j += 1
+		}
+		let runBlank = if firstRun { p.gapBlank(p.start(p.nth(decls, i))) } else { true }
+		// Insertion sort of the run's indices by path: runs are short.
+		let mut order = []int{}
+		for k in i..j {
+			let key = p.importKey(p.nth(decls, k))
+			let mut at = order.Len()
+			order = order.Append(k)
+			for at > 0 && p.importKey(p.nth(decls, order[at-1])) > key {
+				order[at] = order[at-1]
+				at -= 1
+			}
+			order[at] = k
+		}
+		for oi, k in order {
+			if !firstRun || oi > 0 {
+				p.dhard(false)
+			}
+			p.Blank = if oi == 0 && runBlank { 1 } else { 0 }
+			p.importDecl2(p.nth(decls, k))
+			p.Blank = -1
+		}
+		let runEnd = p.stop(p.nth(decls, j-1))
+		p.LastEnd = runEnd
+		p.LastTok = runEnd
+		firstRun = false
+		i = j
+	}
+}
+
+func blankBetween(p mut Printer, from int, to int) bool {
+	let src = p.Src
+	let mut n = 0
+	for i in from..to {
+		if src[i] == '\n' {
+			n += 1
+		}
+	}
+	n >= 2
+}
+
+func importDecl2(p mut Printer, d dense.ID[syntax.Node]) {
+	let x = syntax.ImportDeclOf(p.P.Tree, d)
+	p.dtok(p.tp(x.Import), "import")
+	let spec = syntax.ImportSpecOf(p.P.Tree, x.Spec)
+	p.dspace()
+	if spec.NamePos >= 0 && syntax.TokKind(p.P, spec.NamePos) == syntax.Go {
+		p.dtok(p.tp(spec.NamePos), "go")
+		p.dspace()
+	}
+	if some(spec.Name) {
+		p.rsIdent(the(spec.Name))
+		p.dspace()
+	}
+	p.rsBasicLit(spec.Path)
+}
+
+func rsIdent(p mut Printer, x dense.ID[syntax.Node]) {
+	let n = syntax.NameOf(p.P.Tree, x)
+	p.dtok(p.tp(n.Tok), p.text(n.Tok))
+}
+
+func rsBasicLit(p mut Printer, x dense.ID[syntax.Node]) {
+	let j = syntax.BasicLitOf(p.P.Tree, x).Tok
+	let text = p.text(j)
+	let at = p.tp(j)
+	let end = syntax.TokEnd(p.P, j)
+	if strings.IndexByte(text, '\n') < 0 {
+		p.dtokEnd(at, text, end)
+		return
+	}
+	p.dflush(at)
+	p.spaceAfterComment(text)
+	p.D.addText(eRaw, text, p.gapBlank(at))
+	p.LastEnd = end
+	p.LastTok = end
+}
+
+func rsDecl(p mut Printer, d dense.ID[syntax.Node]) {
+	let k = p.kind(d)
+	if k == syntax.KImportDecl {
+		p.importDecl2(d)
+	} else if k == syntax.KVarDecl {
+		p.rsLet(d)
+	} else if k == syntax.KTypeDecl {
+		p.rsTypeDecl(d)
+	} else if k == syntax.KFuncDecl {
+		let x = syntax.FuncDeclOf(p.P.Tree, d)
+		p.rsExtern(x.Extern)
+		p.dtok(p.tp(x.Func), "func")
+		p.dspace()
+		if some(x.Recv) {
+			p.rsFieldList(the(x.Recv), "(", ")")
+			p.dspace()
+		}
+		p.rsIdent(x.Name)
+		if some(x.TypeParams) {
+			p.rsFieldList(the(x.TypeParams), "[", "]")
+		}
+		p.rsSignature(x.Type)
+		if some(x.Implements) {
+			p.dspace()
+			p.dtok(p.tp(x.ImplementsPos), "implements")
+			p.dspace()
+			p.rsExpr(the(x.Implements))
+		}
+		if some(x.Body) {
+			let body = the(x.Body)
+			if syntax.Len(syntax.BlockStmtOf(p.P.Tree, body).List) <= 1 {
+				// A one-line body aligns with the one-line bodies around it.
+				p.D.add(eSepNext, 0, 1)
+			} else {
+				p.dspace()
+			}
+			p.rsBlock(body, true)
+		}
+	} else if k == syntax.KContextDecl {
+		let x = syntax.ContextDeclOf(p.P.Tree, d)
+		p.dt(p.tp(x.Let), "let")
+		p.dspace()
+		p.rsIdent(x.Name)
+		p.dspace()
+		p.dsynth("=")
+		p.dspace()
+		p.rsContext(p.tp(x.Context), x.Fails, x.Needs, x.Body)
+	} else if k == syntax.KTestDecl {
+		let x = syntax.TestDeclOf(p.P.Tree, d)
+		p.dtok(p.tp(x.Test), "test")
+		p.dspace()
+		p.rsIdent(x.Name)
+		if some(x.Params) {
+			p.rsFieldList(the(x.Params), "(", ")")
+		}
+		if some(x.Body) {
+			p.dspace()
+			p.rsBlock(the(x.Body), true)
+		}
+	} else if k == syntax.KLawDecl {
+		let x = syntax.LawDeclOf(p.P.Tree, d)
+		p.dtok(p.tp(x.Law), "law")
+		p.dspace()
+		p.rsIdent(x.Name)
+		if x.Quant >= 0 {
+			p.dspace()
+			p.dtok(p.tp(x.Quant), p.text(x.Quant))
+		}
+		if some(x.TypeParams) {
+			p.rsFieldList(the(x.TypeParams), "[", "]")
+		}
+		p.rsFieldList(the(x.Params), "(", ")")
+		p.dspace()
+		if x.Rewrite {
+			let list = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
+			let n = syntax.Len(list)
+			p.rsBlock(p.nth(list, n-2), true)
+			p.dspace()
+			p.dtok(p.tp(x.Eq), "==")
+			p.dspace()
+			p.rsBlock(p.nth(list, n-1), true)
+			return
+		}
+		p.rsBlock(the(x.Body), true)
+	}
+}
+
+func rsTypeDecl(p mut Printer, d dense.ID[syntax.Node]) {
+	let x = syntax.TypeDeclOf(p.P.Tree, d)
+	p.rsExtern(x.Extern)
+	p.dtok(p.tp(x.Type), "type")
+	p.dspace()
+	p.rsIdent(x.Name)
+	if some(x.TypeParams) {
+		p.rsFieldList(the(x.TypeParams), "[", "]")
+	}
+	p.dspace()
+	if some(x.Derive) {
+		p.dtok(p.tp(x.DerivePos), "derive")
+		p.dspace()
+		p.rsExpr(the(x.Derive))
+	} else {
+		let spec = the(x.Spec)
+		if p.kind(spec) == syntax.KInterfaceType && syntax.InterfaceTypeOf(p.P.Tree, spec).Lbrace < 0 {
+			p.rsUnion(spec)
+		} else {
+			p.rsExpr(spec)
+		}
+	}
+	if some(x.Where) {
+		p.dspace()
+		p.dtok(p.tp(x.WherePos), "where")
+		p.dspace()
+		p.rsExpr(the(x.Where))
+	}
+	let nImpl = syntax.Len(x.Implements)
+	if nImpl > 0 {
+		p.dspace()
+		p.dtok(p.tp(x.ImplementsPos), "implements")
+		for i in 0..nImpl {
+			if i > 0 {
+				p.dsynth(",")
+			}
+			p.dspace()
+			p.rsExpr(p.nth(x.Implements, i))
+		}
+	}
+}
+
+func rsExtern(p mut Printer, o dense.Opt[syntax.Node]) {
+	if !some(o) {
+		return
+	}
+	let x = syntax.ExternSpecOf(p.P.Tree, the(o))
+	p.dtok(p.tp(x.Extern), "extern")
+	p.dspace()
+	p.dtok(p.tp(x.Go), "go")
+	p.dspace()
+	p.rsBasicLit(x.Target)
+	p.dspace()
+}
+
+func rsLet(p mut Printer, d dense.ID[syntax.Node]) {
+	let x = syntax.VarDeclOf(p.P.Tree, d)
+	p.rsExtern(x.Extern)
+	p.dtok(p.tp(x.Var), "let")
+	p.dspace()
+	if x.Mut >= 0 {
+		p.dtok(p.tp(x.Mut), "mut")
+		p.dspace()
+	}
+	let spec = syntax.VarSpecOf(p.P.Tree, x.Spec)
+	if some(spec.Pattern) {
+		p.rsExpr(the(spec.Pattern))
+	} else {
+		p.rsNames(spec.Names)
+	}
+	if some(spec.Type) {
+		p.dspace()
+		p.rsExpr(the(spec.Type))
+	}
+	if some(spec.Value) {
+		p.dspace()
+		p.dtok(p.tp(spec.Assign), "=")
+		p.rsRHS(the(spec.Value))
+	}
+}
+
+func rsNames(p mut Printer, list syntax.List) {
+	for i in 0..syntax.Len(list) {
+		if i > 0 {
+			p.dsynth(",")
+			p.dspace()
+		}
+		p.rsIdent(p.nth(list, i))
+	}
+}
+
+// rsRHS prints the value after an assignment's operator: a binary chain
+// that does not fit breaks after the operator first, at one indent (R8).
+func rsRHS(p mut Printer, value dense.ID[syntax.Node]) {
+	let v = p.stripParens(value)
+	if p.kind(v) == syntax.KBinaryExpr && p.opOf(v) != syntax.DotDot {
+		let g = p.D.group()
+		p.dind()
+		p.dline(false)
+		p.rsBinary(v, false)
+		p.dded()
+		p.D.end(g)
+		return
+	}
+	p.dspace()
+	p.rsExpr(v)
+}
+
+// ---------------------------------------------------------------- lists
+
+// listOpen starts a list: all items on one line, or one per line with a
+// trailing comma (R7, R17).
+func listOpen(p mut Printer, openPos int, open string) uint32 {
+	let g = p.D.group()
+	p.dt(openPos, open)
+	p.dind()
+	p.dsoft(true)
+	g
+}
+
+func listNext(p mut Printer) {
+	p.dsynth(",")
+	p.dline(false)
+}
+
+func listEnd(p mut Printer, g uint32, closePos int, close string) {
+	p.dIfBreak(",")
+	if closePos >= 0 {
+		p.dflush(closePos)
+	}
+	p.dded()
+	p.dsoft(true)
+	p.dt(closePos, close)
+	p.D.end(g)
+}
+
+func rsFieldList(p mut Printer, l dense.ID[syntax.Node], open string, close string) {
+	let fl = syntax.FieldListOf(p.P.Tree, l)
+	let openPos = p.tp(fl.Opening)
+	let closePos = p.tp(fl.Closing)
+	let n = syntax.Len(fl.List)
+	if n == 0 {
+		p.dt(openPos, open)
+		p.dt(closePos, close)
+		return
+	}
+	let g = p.listOpen(openPos, open)
+	for i in 0..n {
+		if i > 0 {
+			p.listNext()
+		}
+		let f = syntax.FieldOf(p.P.Tree, p.nth(fl.List, i))
+		let nNames = syntax.Len(f.Names)
+		p.rsNames(f.Names)
+		if some(f.Any) {
+			p.dspace()
+			p.dtok(p.start(the(f.Any)), "any")
+		}
+		if some(f.Lent) {
+			p.dspace()
+			p.dtok(p.start(the(f.Lent)), "lent")
+		}
+		if f.PurePos >= 0 {
+			p.dspace()
+			p.dtok(p.tp(f.PurePos), "pure")
+		}
+		let own = f.Own >= 0
+		if own {
+			if nNames > 0 {
+				p.dspace()
+			}
+			p.dtok(p.tp(f.Own), "own")
+		}
+		if some(f.Type) {
+			if nNames > 0 || own {
+				p.dspace()
+			}
+			p.rsExpr(the(f.Type))
+		}
+		if some(f.Where) {
+			p.dspace()
+			p.dtok(p.tp(f.WherePos), "where")
+			p.dspace()
+			p.rsExpr(the(f.Where))
+		}
+	}
+	p.listEnd(g, closePos, close)
+}
+
+func rsSignature(p mut Printer, ft dense.ID[syntax.Node]) {
+	let x = syntax.FuncTypeOf(p.P.Tree, ft)
+	if some(x.TypeParams) {
+		p.rsFieldList(the(x.TypeParams), "[", "]")
+	}
+	p.rsFieldList(x.Params, "(", ")")
+	if some(x.Results) {
+		let res = syntax.FieldListOf(p.P.Tree, the(x.Results)).List
+		for i in 0..syntax.Len(res) {
+			p.dspace()
+			p.rsExpr(the(syntax.FieldOf(p.P.Tree, p.nth(res, i)).Type))
+		}
+	}
+	if some(x.Needs) {
+		p.dspace()
+		p.rsNeeds(the(x.Needs))
+	}
+	if x.Defects >= 0 {
+		p.dspace()
+		p.dtok(p.tp(x.Defects), "defects")
+	}
+	for i in 0..syntax.Len(x.Facts) {
+		let fc = syntax.FactClauseOf(p.P.Tree, p.nth(x.Facts, i))
+		let word = if fc.Kind == syntax.FactGiven { "given" } else if fc.Kind == syntax.FactGives { "gives" } else { "keeps" }
+		p.dspace()
+		p.dtok(p.tp(fc.Word), word)
+		p.dspace()
+		p.rsExpr(fc.Cond)
+		if some(fc.When) {
+			p.dspace()
+			p.dtok(p.tp(fc.WhenPos), "when")
+			p.dspace()
+			p.rsExpr(the(fc.When))
+		}
+	}
+}
+
+func rsNeeds(p mut Printer, u dense.ID[syntax.Node]) {
+	let x = syntax.NeedsClauseOf(p.P.Tree, u)
+	p.dtok(p.tp(x.Needs), "needs")
+	p.rsRow(x.Names)
+}
+
+func rsRow(p mut Printer, names syntax.List) {
+	for i in 0..syntax.Len(names) {
+		p.dspace()
+		if i > 0 {
+			p.dsynth("|")
+			p.dspace()
+		}
+		p.rsExpr(p.nth(names, i))
+	}
+}
+
+// ---------------------------------------------------------------- bodies of members
+
+// bodyOpen starts a body of members: on one line when it fits, else one
+// member per line with a trailing comma, aligned (R5). A tight body has no
+// blanks inside its braces on one line.
+func bodyOpen(p mut Printer, lbrace int, tight bool) uint32 {
+	let g = p.D.group()
+	p.dtok(lbrace, "{")
+	p.dind()
+	if tight {
+		p.dsoft(true)
+	} else {
+		p.dline(true)
+	}
+	g
+}
+
+func bodyClose(p mut Printer, g uint32, rbrace int, tight bool) {
+	p.dIfBreak(",")
+	p.dflush(rbrace)
+	p.dded()
+	if tight {
+		p.dsoft(true)
+	} else {
+		p.dline(true)
+	}
+	p.dtok(rbrace, "}")
+	p.D.end(g)
+}
+
+// emptyBody prints `{}`, with the comments inside on their own lines.
+func emptyBody(p mut Printer, lbrace int, rbrace int) {
+	p.dtok(lbrace, "{")
+	if p.NextComment < rbrace {
+		p.dind()
+		p.dhard(true)
+		p.dflush(rbrace)
+		p.dded()
+		p.dhard(true)
+	}
+	p.dtok(rbrace, "}")
+}
+
+func rsFieldMembers(p mut Printer, list dense.ID[syntax.Node], tight bool) {
+	let fl = syntax.FieldListOf(p.P.Tree, list)
+	let lbrace = p.tp(fl.Opening)
+	let rbrace = p.tp(fl.Closing)
+	let n = syntax.Len(fl.List)
+	if n == 0 {
+		p.emptyBody(lbrace, rbrace)
+		return
+	}
+	let g = p.bodyOpen(lbrace, tight)
+	for i in 0..n {
+		if i > 0 {
+			p.listNext()
+		}
+		p.rsFieldMember(p.nth(fl.List, i))
+	}
+	p.bodyClose(g, rbrace, tight)
+}
+
+func rsFieldMember(p mut Printer, id dense.ID[syntax.Node]) {
+	let f = syntax.FieldOf(p.P.Tree, id)
+	if f.Dots >= 0 {
+		p.dtok(p.tp(f.Dots), "..")
+		p.rsExpr(the(f.Type))
+		return
+	}
+	p.rsNames(f.Names)
+	p.dsep()
+	p.rsExpr(the(f.Type))
+	if some(f.Key) {
+		let key = the(f.Key)
+		p.dspace()
+		p.dtok(p.start(key), p.text(syntax.BasicLitOf(p.P.Tree, key).Tok))
+	}
+}
+
+func rsOperationType(p mut Printer, t dense.ID[syntax.Node]) {
+	let x = syntax.InterfaceTypeOf(p.P.Tree, t)
+	let nMem = syntax.Len(x.Members)
+	let mut nodes = []dense.ID[syntax.Node]{}
+	let mut terms = []dense.ID[syntax.Node]{}
+	for i in 0..nMem {
+		let m = p.nth(x.Members, i)
+		let km = p.kind(m)
+		if km != syntax.KField && km != syntax.KLawDecl && km != syntax.KTestDecl {
+			if terms.Len() == 0 {
+				nodes = nodes.Append(m)
+			}
+			terms = terms.Append(m)
+		} else {
+			nodes = nodes.Append(m)
+		}
+	}
+	let lbrace = p.tp(x.Lbrace)
+	let rbrace = p.tp(x.Rbrace)
+	if nodes.Len() == 0 {
+		p.emptyBody(lbrace, rbrace)
+		return
+	}
+	let g = p.bodyOpen(lbrace, false)
+	for i in 0..nodes.Len() {
+		if i > 0 {
+			p.listNext()
+		}
+		p.rsOpMember(nodes[i], terms)
+	}
+	p.bodyClose(g, rbrace, false)
+}
+
+func rsOpMember(p mut Printer, m dense.ID[syntax.Node], terms []dense.ID[syntax.Node]) {
+	let km = p.kind(m)
+	if km == syntax.KLawDecl {
+		p.rsMemberLaw(m)
+		return
+	}
+	if km == syntax.KTestDecl {
+		let h = syntax.TestDeclOf(p.P.Tree, m)
+		p.dtok(p.tp(h.Test), "test")
+		p.dspace()
+		p.rsIdent(h.Name)
+		return
+	}
+	if km != syntax.KField {
+		for i, t in terms {
+			if i > 0 {
+				p.dspace()
+				p.dsynth("|")
+				p.dspace()
+			}
+			if p.kind(t) == syntax.KUnaryExpr {
+				let u = syntax.UnaryExprOf(p.P.Tree, t)
+				p.dtok(p.tp(u.Op), "~")
+				p.rsExpr(u.X)
+			} else {
+				p.rsExpr(t)
+			}
+		}
+		return
+	}
+	let f = syntax.FieldOf(p.P.Tree, m)
+	if f.Dots >= 0 {
+		p.rsFieldMember(m)
+		return
+	}
+	if f.Own >= 0 {
+		p.dtok(p.tp(f.Own), "own")
+		p.dspace()
+	}
+	if f.Mut >= 0 {
+		p.dtok(p.tp(f.Mut), "mut")
+		p.dspace()
+	}
+	p.rsIdent(p.nth(f.Names, 0))
+	p.rsSignature(the(f.Type))
+}
+
+// rsUnion prints a union (R5): on one line when it fits, else one variant
+// per line, each led by `|`, at one indent.
+func rsUnion(p mut Printer, t dense.ID[syntax.Node]) {
+	p.dsynth("=")
+	let variants = syntax.InterfaceTypeOf(p.P.Tree, t).Members
+	let g = p.D.group()
+	p.dind()
+	for i in 0..syntax.Len(variants) {
+		p.dline(i == 0)
+		if i == 0 {
+			p.dIfBreak("| ")
+		} else {
+			p.dsynth("|")
+			p.dspace()
+		}
+		p.rsVariant(p.nth(variants, i))
+	}
+	p.dded()
+	p.D.end(g)
+}
+
+func rsVariant(p mut Printer, x dense.ID[syntax.Node]) {
+	if p.kind(x) != syntax.KVariantSpec {
+		p.rsExpr(x)
+		return
+	}
+	let v = syntax.VariantSpecOf(p.P.Tree, x)
+	p.rsIdent(v.Name)
+	if some(v.TypeArgs) {
+		p.rsFieldList(the(v.TypeArgs), "[", "]")
+	}
+	p.rsFieldMembers(v.Fields, true)
+}
+
+func rsMachine(p mut Printer, t dense.ID[syntax.Node]) {
+	let x = syntax.MachineTypeOf(p.P.Tree, t)
+	p.dtok(p.tp(x.Machine), "machine")
+	let lg = p.listOpen(p.tp(x.Machine+1), "[")
+	p.rsExpr(x.State)
+	p.listNext()
+	p.rsExpr(x.Signal)
+	p.listEnd(lg, p.tp(x.Rbrack), "]")
+	p.dspace()
+	let mut entries = []dense.ID[syntax.Node]{}
+	let mut laws = []dense.ID[syntax.Node]{}
+	for i in 0..syntax.Len(x.Members) {
+		let m = p.nth(x.Members, i)
+		if p.kind(m) == syntax.KMachineEntry {
+			entries = entries.Append(m)
+		} else if p.kind(m) == syntax.KLawDecl {
+			laws = laws.Append(m)
+		}
+	}
+	let ne = entries.Len()
+	let mut nodes = entries
+	for l in laws {
+		nodes = nodes.Append(l)
+	}
+	let lbrace = p.tp(x.Rbrack + 1)
+	let rbrace = p.tp(x.Rbrace)
+	if nodes.Len() == 0 {
+		p.emptyBody(lbrace, rbrace)
+		return
+	}
+	let g = p.bodyOpen(lbrace, false)
+	for i in 0..nodes.Len() {
+		if i > 0 {
+			p.listNext()
+		}
+		if i >= ne {
+			p.rsMemberLaw(nodes[i])
+			continue
+		}
+		let e = syntax.MachineEntryOf(p.P.Tree, nodes[i])
+		p.dtok(p.tp(e.Name), p.text(e.Name))
+		if p.text(e.Name) == "fair" {
+			p.dspace()
+			p.dtok(p.tp(e.Name+1), p.text(e.Name+1))
+			p.dspace()
+			p.rsExpr(e.Value)
+			continue
+		}
+		p.dt(p.tp(e.Name+1), ":")
+		p.dsep()
+		p.rsExpr(e.Value)
+	}
+	p.bodyClose(g, rbrace, false)
+}
+
+func rsMemberLaw(p mut Printer, l dense.ID[syntax.Node]) {
+	let x = syntax.LawDeclOf(p.P.Tree, l)
+	p.dtok(p.tp(x.Law), "law")
+	p.dspace()
+	p.rsIdent(x.Name)
+	if some(x.Reach) {
+		let r = syntax.LawReachOf(p.P.Tree, the(x.Reach))
+		p.dspace()
+		if r.Never >= 0 {
+			p.dtok(p.tp(r.Never), "never")
+			p.dspace()
+		}
+		if some(r.Pred) {
+			p.dtok(p.tp(r.Word), if r.Invariant { p.text(r.Word) } else { "" })
+			p.dspace()
+			p.rsIdent(the(r.Pred))
+			if syntax.Len(r.Targets) > 0 {
+				p.dspace()
+				p.rsIdent(p.nth(r.Targets, 0))
+			}
+			return
+		}
+		if !r.Path {
+			p.dtok(p.tp(r.Word), "reaches")
+			p.dspace()
+			p.rsIdent(p.nth(r.Targets, 0))
+			return
+		}
+		p.dtok(p.tp(r.Word), "path")
+		p.dspace()
+		p.dtok(p.tp(r.Lbrack), "[")
+		for i in 0..syntax.Len(r.Targets) {
+			if i > 0 {
+				p.dsynth(",")
+				p.dspace()
+			}
+			p.rsIdent(p.nth(r.Targets, i))
+		}
+		p.dtok(p.tp(r.Rbrack), "]")
+		return
+	}
+	if x.Quant >= 0 {
+		p.dspace()
+		p.dtok(p.tp(x.Quant), p.text(x.Quant))
+	}
+	if some(x.TypeParams) {
+		p.rsFieldList(the(x.TypeParams), "[", "]")
+	}
+	p.rsFieldList(the(x.Params), "(", ")")
+	p.dspace()
+	if x.Rewrite {
+		let stmts = syntax.BlockStmtOf(p.P.Tree, the(x.Body)).List
+		let n = syntax.Len(stmts)
+		if x.When >= 0 {
+			p.dtok(p.tp(x.When), "when")
+			p.dspace()
+			p.rsExpr(syntax.ExprStmtOf(p.P.Tree, p.nth(stmts, 0)).X)
+			p.dspace()
+		}
+		p.rsBlock(p.nth(stmts, n-2), true)
+		p.dspace()
+		p.dtok(p.tp(x.Eq), "==")
+		p.dspace()
+		p.rsBlock(p.nth(stmts, n-1), true)
+		return
+	}
+	p.rsBlock(the(x.Body), true)
+}
+
+func rsContext(p mut Printer, contextPos int, failRow dense.Opt[syntax.Node], need dense.Opt[syntax.Node], body dense.ID[syntax.Node]) {
+	p.dtok(contextPos, "context")
+	if some(failRow) {
+		p.dspace()
+		p.rsExpr(the(failRow))
+	}
+	if some(need) {
+		p.dspace()
+		p.rsNeeds(the(need))
+	}
+	p.dspace()
+	let b = syntax.ContextBodyOf(p.P.Tree, body)
+	let lbrace = p.tp(b.Lbrace)
+	let rbrace = p.tp(b.Rbrace)
+	let n = syntax.Len(b.Entries)
+	if n == 0 {
+		p.emptyBody(lbrace, rbrace)
+		return
+	}
+	let g = p.bodyOpen(lbrace, false)
+	for i in 0..n {
+		if i > 0 {
+			p.listNext()
+		}
+		let e = syntax.ContextEntryOf(p.P.Tree, p.nth(b.Entries, i))
+		if e.Replace >= 0 {
+			p.dtok(p.tp(e.Replace), "replace")
+			p.dspace()
+		}
+		p.rsExpr(e.Key)
+		for k in 0..syntax.Len(e.Keys) {
+			p.dsynth(",")
+			p.dspace()
+			p.rsExpr(p.nth(e.Keys, k))
+		}
+		if e.Replace < 0 && !some(e.Value) {
+			continue
+		}
+		p.dt(p.tp(e.Assign), ":")
+		p.dsep()
+		p.rsExpr(the(e.Value))
+	}
+	p.bodyClose(g, rbrace, false)
+}
+
+// ---------------------------------------------------------------- statements
+
+// rsBlock prints a braced statement list. A block of at most one
+// statement is on one line when it fits (R10, choice 2): its own group, or
+// with grouped false the group of the if chain it is part of.
+func rsBlock(p mut Printer, b dense.ID[syntax.Node], grouped bool) {
+	let x = syntax.BlockStmtOf(p.P.Tree, b)
+	let lbrace = p.tp(x.Lbrace)
+	let rbrace = p.tp(x.Rbrace)
+	let n = syntax.Len(x.List)
+	if n == 0 {
+		let g = p.D.group()
+		p.emptyBody(lbrace, rbrace)
+		p.D.end(g)
+		return
+	}
+	if n == 1 {
+		let g = if grouped { p.D.group() } else { uint32(0) }
+		p.dtok(lbrace, "{")
+		p.dind()
+		p.dline(true)
+		p.rsStmt(p.nth(x.List, 0))
+		p.dflush(rbrace)
+		p.dded()
+		p.dline(true)
+		p.dtok(rbrace, "}")
+		if grouped {
+			p.D.end(g)
+		}
+		return
+	}
+	p.dtok(lbrace, "{")
+	p.dind()
+	p.rsStmts(x.List)
+	p.dflush(rbrace)
+	p.dded()
+	p.dhard(true)
+	p.dtok(rbrace, "}")
+}
+
+func rsStmts(p mut Printer, stmts syntax.List) {
+	for i in 0..syntax.Len(stmts) {
+		p.dhard(i == 0)
+		p.rsStmt(p.nth(stmts, i))
+	}
+}
+
+func rsStmt(p mut Printer, x dense.ID[syntax.Node]) {
+	let k = p.kind(x)
+	if k == syntax.KExprStmt {
+		p.rsExpr(syntax.ExprStmtOf(p.P.Tree, x).X)
+	} else if k == syntax.KDeclStmt {
+		p.rsLet(syntax.DeclStmtOf(p.P.Tree, x).Decl)
+	} else if k == syntax.KAssignStmt {
+		let s = syntax.AssignStmtOf(p.P.Tree, x)
+		p.rsExpr(s.Lhs)
+		p.dspace()
+		p.dtok(p.tp(s.Tok), tokenTextAt(int(syntax.TokKind(p.P, s.Tok))))
+		p.rsRHS(s.Rhs)
+	} else if k == syntax.KReturnStmt {
+		let s = syntax.ReturnStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Return), "return")
+		if some(s.Result) {
+			p.dspace()
+			p.rsExpr(p.stripParens(the(s.Result)))
+		}
+	} else if k == syntax.KBranchStmt {
+		let s = syntax.BranchStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Tok), tokenTextAt(int(syntax.TokKind(p.P, s.Tok))))
+	} else if k == syntax.KAssertStmt {
+		let s = syntax.AssertStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Assert), "assert")
+		p.dspace()
+		p.rsExpr(s.X)
+	} else if k == syntax.KSkipStmt {
+		let s = syntax.SkipStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Skip), "skip")
+		p.dspace()
+		p.dtokEnd(p.tp(s.Reason), p.text(s.Reason), syntax.TokEnd(p.P, s.Reason))
+	} else if k == syntax.KDieStmt {
+		let s = syntax.DieStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Die), "die")
+		p.dspace()
+		p.rsExpr(s.X)
+	} else if k == syntax.KAlwaysStmt {
+		let s = syntax.AlwaysStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Always), "always")
+		p.dspace()
+		p.rsExpr(s.X)
+	} else if k == syntax.KSometimesStmt {
+		let s = syntax.SometimesStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Sometimes), "sometimes")
+		p.dspace()
+		p.rsExpr(s.X)
+	} else if k == syntax.KBlockStmt {
+		p.rsBlock(x, true)
+	} else if k == syntax.KIfStmt {
+		let g = p.D.group()
+		p.rsIf(x)
+		p.D.end(g)
+	} else if k == syntax.KSwitchStmt {
+		let s = syntax.SwitchStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Switch), "match")
+		p.dspace()
+		p.rsExpr(s.Tag)
+		p.dspace()
+		p.rsClauses(p.tp(s.Lbrace), s.Clauses, p.tp(s.Rbrace))
+	} else if k == syntax.KTypeSwitchStmt {
+		let s = syntax.TypeSwitchStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.Switch), "match")
+		p.dspace()
+		if p.kind(s.Subject) == syntax.KTupleExpr {
+			let elts = syntax.TupleExprOf(p.P.Tree, s.Subject).Elts
+			let ns = syntax.Len(elts)
+			if ns == 1 {
+				p.rsExpr(p.nth(elts, 0))
+			} else {
+				p.dsynth("(")
+				for i in 0..ns {
+					if i > 0 {
+						p.dsynth(",")
+						p.dspace()
+					}
+					p.rsExpr(p.nth(elts, i))
+				}
+				p.dsynth(")")
+			}
+		} else {
+			p.rsExpr(s.Subject)
+		}
+		p.dspace()
+		p.rsClauses(p.tp(s.Lbrace), s.Clauses, p.tp(s.Rbrace))
+	} else if k == syntax.KForStmt {
+		let s = syntax.ForStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.For), "for")
+		if some(s.Cond) {
+			p.dspace()
+			p.rsExpr(the(s.Cond))
+		}
+		p.dspace()
+		p.rsBlock(s.Body, true)
+	} else if k == syntax.KRangeStmt {
+		let s = syntax.RangeStmtOf(p.P.Tree, x)
+		p.dtok(p.tp(s.For), "for")
+		p.dspace()
+		if some(s.Key) {
+			p.rsExpr(the(s.Key))
+			p.dsynth(",")
+			p.dspace()
+		}
+		p.rsExpr(s.Value)
+		p.dspace()
+		p.dtok(p.tp(s.Range), "in")
+		p.dspace()
+		p.rsExpr(s.X)
+		p.dspace()
+		p.rsBlock(s.Body, true)
+	}
+}
+
+// rsIf prints an if chain inside its caller's group: every block of the
+// chain is on one line or none is, and `} else if` stays at one
+// indentation (R10, P3).
+func rsIf(p mut Printer, x dense.ID[syntax.Node]) {
+	let s = syntax.IfStmtOf(p.P.Tree, x)
+	p.dtok(p.tp(s.If), "if")
+	p.dspace()
+	p.rsExpr(s.Cond)
+	p.dspace()
+	p.rsBlock(s.Body, false)
+	if some(s.Else) {
+		p.dspace()
+		p.dtok(p.tp(s.ElsePos), "else")
+		p.dspace()
+		let e = the(s.Else)
+		if p.kind(e) == syntax.KIfStmt {
+			p.rsIf(e)
+		} else {
+			p.rsBlock(e, false)
+		}
+	}
+}
+
+func rsClauses(p mut Printer, lbrace int, arms syntax.List, rbrace int) {
+	p.dtok(lbrace, "{")
+	let n = syntax.Len(arms)
+	for i in 0..n {
+		let a = p.armOf(p.nth(arms, i))
+		let casePos = p.tp(a.Case)
+		if i > 0 {
+			p.dhard(false)
+			p.dflushClause(casePos)
+			p.dded()
+		}
+		p.dhard(i == 0)
+		p.rsCaseHead(casePos, a.Patterns, p.tp(a.Colon))
+		p.dind()
+		p.rsStmts(a.Body)
+	}
+	if n > 0 {
+		p.dhard(false)
+		p.dflushClause(rbrace)
+		p.dded()
+	}
+	p.dhard(false)
+	p.dflush(rbrace)
+	p.dhard(true)
+	p.dtok(rbrace, "}")
+}
+
+// rsCatch prints a catch's arms: one arm of at most one statement is on
+// one line when it fits (R12), else the arms as a match's.
+func rsCatch(p mut Printer, c syntax.CatchExpr) {
+	let lbrace = p.tp(c.Catch + 1)
+	let rbrace = p.tp(c.Rbrace)
+	if syntax.Len(c.Arms) != 1 {
+		p.rsClauses(lbrace, c.Arms, rbrace)
+		return
+	}
+	let a = p.armOf(p.nth(c.Arms, 0))
+	let n = syntax.Len(a.Body)
+	if n > 1 {
+		p.rsClauses(lbrace, c.Arms, rbrace)
+		return
+	}
+	let g = p.D.group()
+	p.dtok(lbrace, "{")
+	p.dline(true)
+	p.rsCaseHead(p.tp(a.Case), a.Patterns, p.tp(a.Colon))
+	p.dind()
+	if n == 1 {
+		p.dline(true)
+		p.rsStmt(p.nth(a.Body, 0))
+	}
+	p.dflush(rbrace)
+	p.dded()
+	p.dline(true)
+	p.dtok(rbrace, "}")
+	p.D.end(g)
+}
+
+// rsCaseHead prints `case P, Q:`: the patterns on one line when they fit,
+// else one per line at one indent (R11).
+func rsCaseHead(p mut Printer, casePos int, patterns syntax.List, colon int) {
+	p.dtok(casePos, "case")
+	p.dspace()
+	let n = syntax.Len(patterns)
+	if n == 0 {
+		p.dsynth("_")
+	} else {
+		let g = p.D.group()
+		p.dind()
+		for i in 0..n {
+			if i > 0 {
+				p.dsynth(",")
+				p.dline(false)
+			}
+			p.rsExpr(p.nth(patterns, i))
+		}
+		p.dded()
+		p.D.end(g)
+	}
+	p.dtok(colon, ":")
+}
+
+// ---------------------------------------------------------------- expressions
+
+func rsExpr(p mut Printer, x dense.ID[syntax.Node]) {
+	let k = p.kind(x)
+	if k == syntax.KIdent {
+		p.rsIdent(x)
+	} else if k == syntax.KBasicLit {
+		p.rsBasicLit(x)
+	} else if k == syntax.KInterpolatedString {
+		// An interpolation never breaks: a line break inside it would end
+		// the string.
+		let g = p.D.flatGroup()
+		let parts = syntax.InterpolatedStringOf(p.P.Tree, x).Parts
+		for i in 0..syntax.Len(parts) {
+			if i%2 == 0 {
+				p.rsBasicLit(p.nth(parts, i))
+			} else {
+				p.rsExpr(p.nth(parts, i))
+			}
+		}
+		p.D.end(g)
+	} else if k == syntax.KBinaryExpr {
+		if p.opOf(x) == syntax.DotDot {
+			p.rsRange(x)
+			return
+		}
+		p.rsBinary(x, true)
+	} else if k == syntax.KUnaryExpr {
+		let u = syntax.UnaryExprOf(p.P.Tree, x)
+		p.dtok(p.tp(u.Op), tokenTextAt(int(syntax.TokKind(p.P, u.Op))))
+		p.rsExpr(u.X)
+	} else if k == syntax.KStarExpr {
+		let s = syntax.StarExprOf(p.P.Tree, x)
+		if syntax.TokKind(p.P, s.Star) == syntax.Mut {
+			p.dtok(p.tp(s.Star), "mut")
+			p.dspace()
+		} else {
+			p.dtok(p.tp(s.Star), "*")
+		}
+		p.rsExpr(s.X)
+	} else if k == syntax.KParenExpr {
+		let e = syntax.ParenExprOf(p.P.Tree, x)
+		let inner = p.stripParens(e.X)
+		p.dtok(p.tp(e.Lparen), "(")
+		if p.kind(inner) == syntax.KBinaryExpr && p.opOf(inner) != syntax.DotDot {
+			p.rsBinary(inner, true)
+		} else {
+			p.rsExpr(inner)
+		}
+		p.dtok(p.tp(e.Rparen), ")")
+	} else if k == syntax.KSelectorExpr {
+		p.rsSelector(x)
+	} else if k == syntax.KIndexExpr {
+		let e = syntax.IndexExprOf(p.P.Tree, x)
+		p.rsExpr(e.X)
+		let openPos = p.tp(e.Lbrack)
+		let closePos = p.tp(e.Rbrack)
+		let n = syntax.Len(e.Indices)
+		if n == 0 {
+			p.dt(openPos, "[")
+			p.dt(closePos, "]")
+			return
+		}
+		let g = p.listOpen(openPos, "[")
+		for i in 0..n {
+			if i > 0 {
+				p.listNext()
+			}
+			p.rsExpr(p.nth(e.Indices, i))
+		}
+		p.listEnd(g, closePos, "]")
+	} else if k == syntax.KSliceExpr {
+		let e = syntax.SliceExprOf(p.P.Tree, x)
+		p.rsExpr(e.X)
+		p.dtok(p.tp(e.Lbrack), "[")
+		p.rsSlice(x)
+		p.dtok(p.tp(e.Rbrack), "]")
+	} else if k == syntax.KCallExpr {
+		p.rsCall(x)
+	} else if k == syntax.KCompositeLit {
+		p.rsComposite(x)
+	} else if k == syntax.KKeyValueExpr {
+		p.rsElement(x)
+	} else if k == syntax.KOrPattern {
+		let alts = syntax.OrPatternOf(p.P.Tree, x).Alts
+		for i in 0..syntax.Len(alts) {
+			let a = p.nth(alts, i)
+			if i > 0 {
+				let bar = syntax.TokAtOrAfter(p.P, p.start(a)) - 1
+				p.dspace()
+				p.dtok(p.tp(bar), "|")
+				p.dspace()
+			}
+			p.rsExpr(a)
+		}
+	} else if k == syntax.KAsPattern {
+		let a = syntax.AsPatternOf(p.P.Tree, x)
+		p.rsExpr(a.X)
+		p.dspace()
+		p.dtok(p.tp(a.As), "as")
+		p.dspace()
+		p.rsIdent(a.Name)
+	} else if k == syntax.KFuncLit {
+		let f = syntax.FuncLitOf(p.P.Tree, x)
+		p.rsFuncType(f.Type)
+		p.dspace()
+		p.rsBlock(f.Body, true)
+	} else if k == syntax.KTryExpr {
+		let t = syntax.TryExprOf(p.P.Tree, x)
+		p.dtok(p.tp(t.Try), "try")
+		p.dspace()
+		p.rsExpr(t.X)
+	} else if k == syntax.KCatchExpr {
+		let c = syntax.CatchExprOf(p.P.Tree, x)
+		p.rsExpr(c.X)
+		p.dspace()
+		p.dtok(p.tp(c.Catch), "catch")
+		p.dspace()
+		p.rsCatch(c)
+	} else if k == syntax.KContextLit {
+		let c = syntax.ContextLitOf(p.P.Tree, x)
+		p.rsContext(p.tp(c.Context), c.Fails, c.Needs, c.Body)
+	} else if k == syntax.KIfStmt {
+		let g = p.D.group()
+		p.rsIf(x)
+		p.D.end(g)
+	} else if k == syntax.KSwitchStmt || k == syntax.KTypeSwitchStmt {
+		p.rsStmt(x)
+	} else if k == syntax.KArrayType {
+		let a = syntax.ArrayTypeOf(p.P.Tree, x)
+		p.dtok(p.tp(a.Lbrack), "[")
+		if a.Len >= 0 {
+			p.dtok(p.tp(a.Len), p.text(a.Len))
+		}
+		p.dsynth("]")
+		p.rsExpr(a.Elt)
+	} else if k == syntax.KMapType {
+		let m = syntax.MapTypeOf(p.P.Tree, x)
+		p.dtok(p.start(m.X), "Map")
+		let g = p.listOpen(p.tp(m.Lbrack), "[")
+		p.rsExpr(m.Key)
+		p.listNext()
+		p.rsExpr(m.Value)
+		if some(m.Hashing) {
+			p.listNext()
+			p.rsExpr(the(m.Hashing))
+		}
+		p.listEnd(g, p.tp(m.Rbrack), "]")
+	} else if k == syntax.KFuncType {
+		p.rsFuncType(x)
+	} else if k == syntax.KStructType {
+		p.rsFieldMembers(syntax.StructTypeOf(p.P.Tree, x).Fields, false)
+	} else if k == syntax.KInterfaceType {
+		if syntax.InterfaceTypeOf(p.P.Tree, x).Lbrace < 0 {
+			p.rsUnion(x)
+			return
+		}
+		p.rsOperationType(x)
+	} else if k == syntax.KMachineType {
+		p.rsMachine(x)
+	} else if k == syntax.KErrorRow {
+		let e = syntax.ErrorRowOf(p.P.Tree, x)
+		p.dtok(p.tp(e.Error), "fails")
+		p.rsRow(e.Types)
+	} else if k == syntax.KTupleExpr {
+		p.rsTuple(x)
+	}
+}
+
+func rsFuncType(p mut Printer, t dense.ID[syntax.Node]) {
+	let f = syntax.FuncTypeOf(p.P.Tree, t)
+	if f.Entry >= 0 {
+		p.dtok(p.tp(f.Entry), "entry")
+		p.dspace()
+	}
+	if f.Func >= 0 {
+		p.dtok(p.tp(f.Func), "func")
+	}
+	p.rsSignature(t)
+}
+
+// chainBreaks is R9's decision for a selector chain: never, for now (a
+// line cannot start with `.`: the line break before it would end the
+// statement). The owner's answer may change it.
+func chainBreaks(p mut Printer, x dense.ID[syntax.Node]) bool { false }
+
+func rsSelector(p mut Printer, x dense.ID[syntax.Node]) {
+	let s = syntax.SelectorExprOf(p.P.Tree, x)
+	p.rsExpr(s.X)
+	if p.kind(s.X) == syntax.KBasicLit {
+		let lk = syntax.TokKind(p.P, syntax.BasicLitOf(p.P.Tree, s.X).Tok)
+		if lk == syntax.Int || lk == syntax.Float {
+			p.dspace()
+		}
+	}
+	p.dsynth(".")
+	if p.chainBreaks(x) {
+		p.dsoft(false)
+	}
+	p.rsIdent(s.Sel)
+}
+
+func rsTuple(p mut Printer, x dense.ID[syntax.Node]) {
+	let t = syntax.TupleExprOf(p.P.Tree, x)
+	let n = syntax.Len(t.Elts)
+	if t.Lparen < 0 {
+		for i in 0..n {
+			if i > 0 {
+				p.dsynth(",")
+				p.dspace()
+			}
+			p.rsExpr(p.nth(t.Elts, i))
+		}
+		return
+	}
+	let openPos = p.tp(t.Lparen)
+	let closePos = p.tp(t.Rparen)
+	if n == 0 {
+		p.dt(openPos, "(")
+		p.dt(closePos, ")")
+		return
+	}
+	let g = p.listOpen(openPos, "(")
+	for i in 0..n {
+		if i > 0 {
+			p.listNext()
+		}
+		p.rsExpr(p.nth(t.Elts, i))
+	}
+	p.listEnd(g, closePos, ")")
+}
+
+// hugs reports a call whose last argument is a function literal or a
+// typed composite literal: the call keeps its head on the line and only
+// that argument breaks (R7, Prettier's last-argument hug).
+func hugs(p mut Printer, arg dense.ID[syntax.Node]) bool {
+	let k = p.kind(arg)
+	k == syntax.KFuncLit || k == syntax.KCompositeLit && some(syntax.CompositeLitOf(p.P.Tree, arg).Type)
+}
+
+func rsCall(p mut Printer, x dense.ID[syntax.Node]) {
+	let c = syntax.CallExprOf(p.P.Tree, x)
+	let fun = c.Fun
+	let nAll = syntax.Len(c.Args)
+	if c.Lparen < 0 && p.kind(fun) == syntax.KIdent && p.text(syntax.NameOf(p.P.Tree, fun).Tok) == "with" {
+		p.dtok(p.start(fun), "with")
+		p.dspace()
+		for i in 0..nAll {
+			if i > 0 {
+				p.dsynth(",")
+				p.dspace()
+			}
+			p.rsExpr(p.nth(c.Args, i))
+		}
+		p.dspace()
+		p.rsBlock(the(c.Trailing), true)
+		return
+	}
+	p.rsExpr(fun)
+	let nArgs = if c.TrailingFunc { nAll - 1 } else { nAll }
+	let openPos = p.tp(c.Lparen)
+	let closePos = p.tp(c.Rparen)
+	if nArgs == 0 {
+		p.dt(openPos, "(")
+		p.dt(closePos, ")")
+	} else if p.hugs(p.nth(c.Args, nArgs-1)) {
+		p.dt(openPos, "(")
+		for i in 0..nArgs {
+			if i > 0 {
+				p.dsynth(",")
+				p.dspace()
+			}
+			p.rsExpr(p.stripParens(p.nth(c.Args, i)))
+		}
+		if closePos >= 0 {
+			p.dflush(closePos)
+		}
+		p.dt(closePos, ")")
+	} else {
+		let g = p.listOpen(openPos, "(")
+		for i in 0..nArgs {
+			if i > 0 {
+				p.listNext()
+			}
+			p.rsExpr(p.stripParens(p.nth(c.Args, i)))
+		}
+		p.listEnd(g, closePos, ")")
+	}
+	if c.TrailingFunc {
+		p.dspace()
+		p.rsExpr(p.nth(c.Args, nAll-1))
+	}
+	if some(c.Trailing) {
+		p.dspace()
+		p.rsBlock(the(c.Trailing), true)
+	}
+}
+
+// rsComposite prints a composite literal (R6): on one line when it fits,
+// with no blanks inside its braces, else one element per line with a
+// trailing comma and the keyed values aligned.
+func rsComposite(p mut Printer, x dense.ID[syntax.Node]) {
+	let c = syntax.CompositeLitOf(p.P.Tree, x)
+	if some(c.Type) {
+		p.rsExpr(the(c.Type))
+	}
+	let openPos = p.tp(c.Lbrace)
+	let closePos = p.tp(c.Rbrace)
+	let n = syntax.Len(c.Elts)
+	if n == 0 && !some(c.Base) {
+		p.dt(openPos, "{")
+		if closePos >= 0 && p.NextComment < closePos {
+			p.dind()
+			p.dhard(true)
+			p.dflush(closePos)
+			p.dded()
+			p.dhard(true)
+		}
+		p.dt(closePos, "}")
+		return
+	}
+	let g = p.listOpen(openPos, "{")
+	let mut first = true
+	if some(c.Base) {
+		p.dtok(p.tp(c.DotDot), "..")
+		p.rsExpr(the(c.Base))
+		first = false
+	}
+	for i in 0..n {
+		if !first {
+			p.listNext()
+		}
+		first = false
+		p.rsElement(p.nth(c.Elts, i))
+	}
+	p.listEnd(g, closePos, "}")
+}
+
+func rsElement(p mut Printer, x dense.ID[syntax.Node]) {
+	if p.kind(x) != syntax.KKeyValueExpr {
+		p.rsExpr(x)
+		return
+	}
+	let kv = syntax.KeyValueExprOf(p.P.Tree, x)
+	p.rsExpr(kv.Key)
+	p.dtok(p.tp(kv.Colon), ":")
+	p.dsep()
+	p.rsExpr(p.stripParens(kv.Value))
+}
+
+// rsSlice prints a slice's indices: blanks around the colons when more
+// than one index is present and one is binary (gofmt).
+func rsSlice(p mut Printer, x dense.ID[syntax.Node]) {
+	let s = syntax.SliceExprOf(p.P.Tree, x)
+	let mut count = 0
+	let mut binary = false
+	if some(s.Low) {
+		count += 1
+		binary = binary || p.kind(the(s.Low)) == syntax.KBinaryExpr
+	}
+	if some(s.High) {
+		count += 1
+		binary = binary || p.kind(the(s.High)) == syntax.KBinaryExpr
+	}
+	if s.Slice3 && some(s.Max) {
+		count += 1
+		binary = binary || p.kind(the(s.Max)) == syntax.KBinaryExpr
+	}
+	let blanks = count > 1 && binary
+	if some(s.Low) {
+		p.rsExpr(the(s.Low))
+		if blanks {
+			p.dspace()
+		}
+	}
+	p.dsynth(":")
+	if some(s.High) {
+		if blanks {
+			p.dspace()
+		}
+		p.rsExpr(the(s.High))
+	}
+	if s.Slice3 {
+		if some(s.High) && blanks {
+			p.dspace()
+		}
+		p.dsynth(":")
+		if some(s.Max) {
+			if blanks {
+				p.dspace()
+			}
+			p.rsExpr(the(s.Max))
+		}
+	}
+}
+
+// ---------------------------------------------------------------- binary expressions (R8, R16)
+
+// isBitShift reports a bitwise or shift operator.
+func isBitShift(op uint8) bool {
+	op == syntax.And || op == syntax.Or || op == syntax.Xor || op == syntax.AndNot || op == syntax.Shl || op == syntax.Shr
+}
+
+// clarifies reports an operand of operator co inside an operator po that
+// R8 parenthesises although the tree does not need it: a bitwise or shift
+// operator beside another operator, `%` beside `*` or `/`, `&&` inside
+// `||`.
+func clarifies(co uint8, po uint8) bool {
+	if co == po {
+		return false
+	}
+	if isBitShift(co) || isBitShift(po) {
+		return true
+	}
+	if co == syntax.Rem && (po == syntax.Mul || po == syntax.Quo) || po == syntax.Rem && (co == syntax.Mul || co == syntax.Quo) {
+		return true
+	}
+	co == syntax.Land && po == syntax.Lor
+}
+
+// needsParens reports whether a binary operand of operator co, the right
+// operand when right, is printed in parentheses inside operator po.
+func needsParens(co uint8, po uint8, right bool) bool {
+	let cp = precAt(int(co))
+	let pp = precAt(int(po))
+	cp < pp || right && cp == pp || clarifies(co, po)
+}
+
+// holdsLiteral reports a composite or function literal in x's subtree: a
+// parenthesis around it may be what lets an if or for header parse.
+func holdsLiteral(p mut Printer, x dense.ID[syntax.Node]) bool {
+	let k = p.kind(x)
+	if k == syntax.KCompositeLit || k == syntax.KFuncLit {
+		return true
+	}
+	if k == syntax.KIdent || k == syntax.KBasicLit {
+		return false
+	}
+	let start = p.ForceStack.Len()
+	p.ForceStack = syntax.Children(p.P.Tree, x, p.ForceStack)
+	let end = p.ForceStack.Len()
+	for ci in start..end {
+		if p.holdsLiteral(syntax.NodeAt(p.P.Tree, int(p.ForceStack[ci]))) {
+			p.ForceStack = p.ForceStack[:start]
+			return true
+		}
+	}
+	p.ForceStack = p.ForceStack[:start]
+	false
+}
+
+// stripParens is x without the parentheses R16 removes: around a name, a
+// literal, a call, a selector, an index, a unary or a binary expression
+// that holds no composite or function literal. Where the tree needs them
+// back, the binary printer writes its own.
+func stripParens(p mut Printer, x dense.ID[syntax.Node]) dense.ID[syntax.Node] {
+	let mut y = x
+	for p.kind(y) == syntax.KParenExpr {
+		let inner = syntax.ParenExprOf(p.P.Tree, y).X
+		let k = p.kind(inner)
+		let plain = k == syntax.KIdent || k == syntax.KBasicLit || k == syntax.KCallExpr || k == syntax.KSelectorExpr || k == syntax.KIndexExpr || k == syntax.KUnaryExpr || k == syntax.KParenExpr || k == syntax.KBinaryExpr && p.opOf(inner) != syntax.DotDot
+		if !plain || p.holdsLiteral(inner) {
+			return y
+		}
+		y = inner
+	}
+	y
+}
+
+// rsBinary prints a binary chain (R8): the operands of its lowest
+// precedence flat at one indent (indent false: the caller's), breaking
+// after each operator when the chain does not fit; every operator has a
+// blank on each side.
+func rsBinary(p mut Printer, x dense.ID[syntax.Node], indent bool) {
+	let op = p.opOf(x)
+	let prec = precAt(int(op))
+	// The chain: the left spine while it keeps the precedence.
+	let mut chain = []dense.ID[syntax.Node]{x}
+	let mut left = syntax.BinaryExprOf(p.P.Tree, x).X
+	for {
+		let l = p.stripParens(left)
+		if p.kind(l) != syntax.KBinaryExpr {
+			break
+		}
+		let lop = p.opOf(l)
+		if lop == syntax.DotDot || precAt(int(lop)) != prec || clarifies(lop, op) {
+			break
+		}
+		chain = chain.Append(l)
+		left = syntax.BinaryExprOf(p.P.Tree, l).X
+	}
+	let g = p.D.group()
+	if indent {
+		p.dind()
+	}
+	let last = chain.Len() - 1
+	p.rsOperand(left, p.opOf(chain[last]), false)
+	let mut i = last
+	for i >= 0 {
+		let b = syntax.BinaryExprOf(p.P.Tree, chain[i])
+		let bop = syntax.TokKind(p.P, b.Op)
+		p.dspace()
+		p.dtok(p.tp(b.Op), tokenTextAt(int(bop)))
+		p.dline(false)
+		p.rsOperand(b.Y, bop, true)
+		i -= 1
+	}
+	if indent {
+		p.dded()
+	}
+	p.D.end(g)
+}
+
+// rsOperand prints operand o (as written) of operator po: a binary operand
+// in parentheses when needsParens says so, the source's own when it has
+// them there, and none it does not need.
+func rsOperand(p mut Printer, o dense.ID[syntax.Node], po uint8, right bool) {
+	let mut full = o
+	for p.kind(full) == syntax.KParenExpr {
+		full = syntax.ParenExprOf(p.P.Tree, full).X
+	}
+	let needed = p.kind(full) == syntax.KBinaryExpr && p.opOf(full) != syntax.DotDot && needsParens(p.opOf(full), po, right)
+	let u = if needed { full } else { p.stripParens(o) }
+	if p.kind(u) != syntax.KBinaryExpr {
+		p.rsExpr(u)
+		return
+	}
+	let co = p.opOf(u)
+	if !needed {
+		if co == syntax.DotDot {
+			p.dlit("(")
+			p.rsRange(u)
+			p.dlit(")")
+			return
+		}
+		p.rsBinary(u, false)
+		return
+	}
+	// The source's parentheses directly around u, when it has them.
+	let mut lp = NoPos
+	let mut rp = NoPos
+	let mut y = o
+	for p.kind(y) == syntax.KParenExpr {
+		let e = syntax.ParenExprOf(p.P.Tree, y)
+		if e.X == u {
+			lp = p.tp(e.Lparen)
+			rp = p.tp(e.Rparen)
+		}
+		y = e.X
+	}
+	if lp >= 0 {
+		p.dtok(lp, "(")
+	} else {
+		p.dlit("(")
+	}
+	p.rsBinary(u, false)
+	if rp >= 0 {
+		p.dtok(rp, ")")
+	} else {
+		p.dlit(")")
+	}
+}
+
+// rsRange prints `a..b` with no blanks, its bounds' operators too (rustfmt's
+// `0..n` and gofmt's tight bounds).
+func rsRange(p mut Printer, x dense.ID[syntax.Node]) {
+	let b = syntax.BinaryExprOf(p.P.Tree, x)
+	p.rsTight(b.X)
+	p.dtok(p.tp(b.Op), "..")
+	p.rsTight(b.Y)
+}
+
+func rsTight(p mut Printer, x dense.ID[syntax.Node]) {
+	if p.kind(x) != syntax.KBinaryExpr || p.opOf(x) == syntax.DotDot {
+		p.rsExpr(x)
+		return
+	}
+	let b = syntax.BinaryExprOf(p.P.Tree, x)
+	let op = syntax.TokKind(p.P, b.Op)
+	p.rsTightOperand(b.X, op, false)
+	p.dtok(p.tp(b.Op), tokenTextAt(int(op)))
+	p.rsTightOperand(b.Y, op, true)
+}
+
+func rsTightOperand(p mut Printer, o dense.ID[syntax.Node], po uint8, right bool) {
+	let u = p.stripParens(o)
+	if p.kind(u) == syntax.KBinaryExpr && p.opOf(u) != syntax.DotDot && needsParens(p.opOf(u), po, right) {
+		p.dlit("(")
+		p.rsTight(u)
+		p.dlit(")")
+		return
+	}
+	p.rsTight(u)
+}

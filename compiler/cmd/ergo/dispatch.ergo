@@ -317,6 +317,9 @@ func DispatchExec(args []string, workDir string, environ []string, self HostSelf
 	if first == "fmt" {
 		return RunFmt(args[1:args.Len()], workDir)
 	}
+	if first == "fmt-next" {
+		return RunFmtNext(args[1:args.Len()], workDir)
+	}
 	if first == "check" {
 		return RunCheck(args[1:args.Len()], workDir, environ)
 	}

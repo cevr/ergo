@@ -42,6 +42,40 @@ type Printer {
 	// already broken a line before the current item, so the item has a
 	// continuation level (go/printer's ws == ignore in parameters).
 	ListIndented bool,
+	// D is the element stream of Canonical (pretty.ergo); Blank, when not
+	// -1, is the blank line before the next text (1) or none (0), for the
+	// imports printed out of source order.
+	D     Doc,
+	Blank int,
+}
+
+func newPrinter(parsed syntax.Parsed, src string) Printer {
+	Printer{
+		P:            parsed,
+		Src:          src,
+		EOF:          0,
+		Lines:        syntax.LinesOf(src),
+		ALine:        0,
+		ALo:          0,
+		AHi:          0,
+		BLine:        0,
+		BLo:          0,
+		BHi:          0,
+		Ci:           0,
+		Nc:           0,
+		NextComment:  0,
+		L:            NewLayoutFor(src.Len()),
+		LastEnd:      NoPos,
+		LastTok:      NoPos,
+		LastEndLine:  0,
+		LastTokLine:  0,
+		Walked:       []uint8{},
+		ForceStack:   []uint32{},
+		Walks:        0,
+		ListIndented: false,
+		D:            newDoc(0),
+		Blank:        -1,
+	}
 }
 
 // Walk is go/printer's walkBinary result for one binary expression.
