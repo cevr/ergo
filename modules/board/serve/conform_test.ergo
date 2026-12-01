@@ -1,0 +1,38 @@
+import github.com/cevr/ergo/modules/board/models/eventlog
+import explore
+import strings
+
+// eventLogVerdict is the verdict of explore.Conform on trace against the
+// event log's design model (models/eventlog.Design), read on the steps the
+// model takes (its own laws are proved by its model check).
+func eventLogVerdict(trace string) string {
+	let obs = explore.ReadTrace(trace) catch {
+	case explore.TraceError as e:
+		return "trace error at line \(e.Line): \(e.Why)"
+	}
+	let signals = []eventlog.Act{eventlog.Append{M: false}, eventlog.Append{M: true}, eventlog.Scan, eventlog.Register, eventlog.Notify, eventlog.Timeout}
+	match explore.Conform(explore.Taken(eventlog.Design, signals), obs, explore.Options{Hidden: 0, Stutter: false, Limit: 0}, []explore.Invariant[eventlog.World]{}) {
+	case explore.Conforms:
+		"conforms"
+	case explore.Mismatch as m:
+		"mismatch at line \(m.Line): observed \(m.Observed); allowed \(strings.Join(m.Allowed, ", ")); nearest \(m.Nearest)"
+	case explore.Broken as b:
+		"broken at line \(b.Line): \(b.Invariant)"
+	case explore.OverLimit as o:
+		"over limit at line \(o.Line)"
+	case explore.TraceError as e:
+		"trace error at line \(e.Line): \(e.Why)"
+	}
+}
+
+// TestServeWaitConformsToTheEventLogModel: the wait trace a supervised
+// server records (its Scan, Register, Notify and Timeout lines, emitted by
+// the wait hub, and the test's Append lines for the events it writes,
+// matching its filter or not) is a behaviour of models/eventlog.Design.
+test TestServeWaitConformsToTheEventLogModel {
+	let trace = NewTraceRecorder()
+	assert RunServeConformanceScenario(trace)
+	let text = EventLogTrace(trace)
+	let verdict = eventLogVerdict(text)
+	assert verdict == "conforms"
+}

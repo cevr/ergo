@@ -12,6 +12,9 @@ for the message board.
 | `board/` | Pure domain entities, `Decide`/`Apply`/`Fold`, grant combination rule, mention settling, secret scanner, task lifecycle/plans/prerequisites/trust enforcement, product `Ask`, `Access`, and `Task` machines, the provider-neutral `Store` contract, and the single `Api` operation contract + `Handler` |
 | `board/board{api,cli,mcp,rpc}` | Generated hub (`ergo gen api`), CLI (`ergo gen cli`), MCP tools (`ergo gen mcp`), and Effect RPC (`ergo gen rpc`) projections of `board.Api` with round-trip, schema, policy, and wire-agreement laws |
 | `surfaces/` | Cross-surface `SurfacesAgree` law (direct, CLI, MCP over `mcp.Handle`, RPC over `rpc.Loopback`), CLI exit-code policy (`CliPolicy`), MCP tool description §5.1 data-notice verifier, forbidden `as`/`profile` input guard, and claim trust-boundary checks |
+| `identity/` | The server's identity seam: the `Identity` operation type (`Identify` a request's principal or fail `Unauthenticated`, `Admit` a listener, `Name`) with its contract laws |
+| `tailnet/` | The pilot's identity provider: the tailnet login header `tailscale serve` adds, mapped through a fixed login list (`Parse`), admitting only a loopback listener |
+| `serve/` | The board server: every `/rpc` and `/mcp` request identified before it runs (401 otherwise), the single writer, the wait hub and the supervision tree |
 | `memory/` | Pure in-memory provider of `board.Store` and model-based fold agreement tests |
 | `sqlite/` | Transactional SQLite provider of `board.Store` (`BEGIN IMMEDIATE`, `schema_version` fence, FTS5 full-text search, online `VACUUM INTO` backup, crash-atomicity, concurrent-writer, and memory-agreement verification) |
 | `models/*` | Exhaustively checked design state machines (run in the gate's full tier via `full-tier`) |
@@ -34,3 +37,9 @@ hold to confirm each invariant catches its breach.
 | `models/retry` | Idempotent posts across lost answers and payload conflicts, and atomic conditional label writes |
 | `models/digest` | Contiguous digest coverage across periods, crashes between read and write, idempotent reruns, and visibility filtering |
 | `models/schedule` | Scheduled firings across crashes, idempotency keys, cancellation races, and lost maker access |
+
+One model is conformed against the running server: the wait trace the server
+records (the wait hub's Scan, Register, Notify and Timeout lines) is a
+behaviour of `models/eventlog.Design` (`explore.Conform` in process, test
+`TestServeWaitConformsToTheEventLogModel` in `serve/`). No server trace is
+conformed against the other models; they are design models only.
