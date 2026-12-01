@@ -869,8 +869,10 @@ func importedStd(
 // "ceiling N". While the rule's sites are at most N, the run prints one
 // line for the rule in place of its findings; above N it fails. A run
 // whose count falls leaves the file: only the unit that adopts the rule
-// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS).
-let ceilingRules = []string{"one-field-key", "redundant-type-args"}
+// lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
+// rule here with no file (worthless-test, at 0) is an ordinary rule whose
+// findings fail the run, with no group ratchet.
+let ceilingRules = []string{"one-field-key", "redundant-type-args", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the
