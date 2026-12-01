@@ -2,6 +2,9 @@ import github.com/cevr/ergo/modules/orchestrate/orchestrate
 import github.com/cevr/ergo/modules/sqlite/sqlite
 import option
 import sql
+import strconv
+import strings
+import time
 
 func CheckMigrationV2ToV3(_ livePersistence) bool needs go.Foreign {
 	let (dir, name) = nextVerifyDBPath("mig-v2-v3") catch {
@@ -419,7 +422,7 @@ func CheckMigrationRunsEveryCommand(_ livePersistence, version int) bool needs g
 		cleanupVerifyDB(dir, name)
 		return false
 	}
-	let ran = migRunEveryCommand(st)
+	let ran = migRunEveryCommand(st) && migExec(st, migEnv(23, "root", migReport("ses-every", 1)))
 	let leaseKept = version != 4 || migLeaseKept(st)
 	st.Close() catch {
 	case orchestrate.StoreFailed:
@@ -533,6 +536,136 @@ func migLeaseKept(st Store) bool needs go.Foreign {
 		return false
 	}
 	false
+}
+
+func CheckMigrationV5ToV6(_ livePersistence) bool needs go.Foreign {
+	let (dir, name) = nextVerifyDBPath("mig-v5") catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let path = dir + "/" + name
+	let st = Open(path) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let filled = migRunEveryCommand(st) && migDowngradeToV5(st)
+	let before = migDump(st)
+	st.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	let again = Open(path) catch {
+	case orchestrate.StoreFailed:
+		cleanupVerifyDB(dir, name)
+		return false
+	}
+	let after = migDump(again)
+	let versions = migVersions(again)
+	let reported = migExec(again, migEnv(50, "root", migReport("ses-v5", 1)))
+	let row = again.Session("ses-v5") catch {
+	case orchestrate.StoreFailed:
+		option.None
+	}
+	again.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	cleanupVerifyDB(dir, name)
+	let mut kept = before.Len() > 0 && after.Len() == before.Len()+1
+	let mut j = 0
+	for line in after {
+		if strings.HasPrefix(line, "sessions\t") {
+			kept = kept && line == "sessions\t"
+			continue
+		}
+		kept = kept && j < before.Len() && before[j] == line && !strings.HasPrefix(before[j], "sessions\t")
+		j = j + 1
+	}
+	let rowOK = match row {
+	case option.Some[orchestrate.Session] as s:
+		s.Value.Rev == 1 && s.Value.Unit == (option.Some[string]{Value: "u1"})
+	case option.None:
+		false
+	}
+	filled && kept && versions == (CurrentSchemaVersion, CurrentSchemaVersion) && reported && rowOK
+}
+
+func migReport(id string, rev int) orchestrate.ReportSession {
+	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "mig"}, Unit: option.Some[string]{Value: "u1"}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: 1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "box"}, Started: option.Some[string]{Value: "2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
+}
+
+// migDowngradeToV5 turns a current store into the schema 5 it grew from:
+// schema 6 only added the sessions table and its indexes.
+func migDowngradeToV5(st Store) bool needs go.Foreign {
+	let db = openDB(st.db, st.err) catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	with context { sql.DB: db } {
+		sqlite.WriteTransaction() {
+			let _ = try execTx("DROP INDEX idx_sessions_open; DROP INDEX idx_sessions_unit; DROP TABLE sessions; UPDATE schema_meta SET schema_version = 5 WHERE id = 1; PRAGMA user_version = 5", []sql.Value{})
+			true
+		}
+	} catch {
+	case _:
+		false
+	}
+}
+
+func migVersions(st Store) (int, int) needs go.Foreign {
+	readOn(st.db, st.err, func() (int, int) fails orchestrate.StoreFailed needs sql.Tx {
+		let uv = try queryTx("PRAGMA user_version", []sql.Value{})
+		let mv = try queryTx("SELECT schema_version FROM schema_meta WHERE id = 1", []sql.Value{})
+		(try intAt(uv[0], 0, "user_version"), try intAt(mv[0], 0, "schema_version"))
+	}) catch {
+	case orchestrate.StoreFailed:
+		(0, 0)
+	}
+}
+
+// migDump is every table's rows in rowid order, one "<table>\t<rows>" line
+// per table by name; schema_meta without its schema_version, the one value a
+// migration rewrites.
+func migDump(st Store) []string needs go.Foreign {
+	readOn(st.db, st.err, func() []string fails orchestrate.StoreFailed needs sql.Tx { try dumpTablesTx() }) catch {
+	case orchestrate.StoreFailed:
+		[]string{}
+	}
+}
+
+func dumpTablesTx() []string fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = []string{}
+	for t in try queryTx("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name", []sql.Value{}) {
+		let table = try textAt(t, 0, "name")
+		let cols = if table == "schema_meta" { "id, next_question_id, next_event_id" } else { "*" }
+		let mut line = table + "\t"
+		for row in try queryTx("SELECT "+cols+" FROM \""+table+"\" ORDER BY rowid", []sql.Value{}) {
+			for v in row.Values {
+				line = line + dumpValue(v) + "|"
+			}
+			line = line + "\n"
+		}
+		out = out.Append(line)
+	}
+	out
+}
+
+func dumpValue(v sql.Value) string {
+	match v {
+	case sql.Null:
+		"N"
+	case sql.Int as n:
+		"I" + strconv.Itoa(int(n.N))
+	case sql.Float as f:
+		"F" + strconv.FormatFloat(f.F, byte('g'), -1)
+	case sql.Bool as b:
+		if b.B { "B1" } else { "B0" }
+	case sql.Text as t:
+		"T" + strconv.Itoa(t.S.Len()) + ":" + t.S
+	case sql.Bytes as b:
+		"X" + strconv.Itoa(b.B.Len()) + ":" + strings.FromBytes(b.B)
+	case sql.Stamp as s:
+		"S" + s.At.Format(time.RFC3339Nano)
+	}
 }
 
 func migShapeDDL(version int) string {

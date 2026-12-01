@@ -1,5 +1,7 @@
 import github.com/cevr/ergo/modules/orchestrate/memory
 import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/orchestrate/orchestrate/orchestratemcp
+import github.com/cevr/ergo/modules/orchestrate/sqlite
 import http
 import io
 import json
@@ -234,6 +236,69 @@ test EventsFollowStreamsAndDeduplicates {
 	assert strings.Contains(lines[1], "\"to\":{\"_tag\":\"Backpressure\"}")
 	assert strings.Contains(lines[2], "live update")
 	assert strings.Contains(lines[3], "\"to\":{\"_tag\":\"Ready\"}")
+}
+
+// HubChecks are the hub's checks that need a SQLite store, which calls Go.
+type HubChecks {
+	// CheckQueryToolSchema lists the tools over MCP stdio on a SQLite store and on the memory store.
+	CheckQueryToolSchema() bool,
+
+	// QueryToolCarriesTheLedgerSchema verifies that tools/list over a SQLite store gives the query tool the CREATE TABLE text of every table the store has, read from the store, and that a store with no tables leaves every description alone.
+	law QueryToolCarriesTheLedgerSchema() {
+		CheckQueryToolSchema()
+	},
+}
+
+type liveHub {} implements HubChecks
+
+func CheckQueryToolSchema(_ liveHub) bool needs go.Foreign {
+	let st = sqlite.OpenMemory() catch {
+	case orchestrate.StoreFailed:
+		return false
+	}
+	let ok = queryToolSchemaOn(st)
+	st.Close() catch {
+	case orchestrate.StoreFailed:
+	}
+	ok
+}
+
+func queryToolSchemaOn(st orchestrate.Store) bool {
+	let clk = time.NewManual(1700000300)
+	let h = steppedHost{step: sync.NewRef(0), caps: []host.Status{mkStatus(2.0, int64(20), int64(90))}}
+	let svc = orchestrate.NewServiceWithHost(st, clk, h)
+	let listing = []string{
+		"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+		"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+		"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+	}
+	let n = mcp.NewNotifier(8)
+	let hub = with context { orchestrate.Api: svc } { NewControlHub(st, svc, h, clk, orchestrate.DefaultReadinessPolicy(), option.Some[mcp.Notifier]{Value: n}, option.None) }
+	let tr = mcpmem.New(listing)
+	let _ = RunStdioMCP(hub, n, tr)
+	mcp.Close(n)
+	let tables = svc.Query(orchestrate.QueryInput{SQL: "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name", Limit: json.Absent}) catch {
+	case _:
+		return false
+	}
+	let sent = tr.Sent()
+	let listed = sent[sent.Len()-1]
+	let mut ok = tables.Rows.Len() > 10
+	for row in tables.Rows {
+		match row[0] {
+		case orchestrate.CellText as t:
+			ok = ok && strings.Contains(listed, "CREATE TABLE "+t.Value+" (")
+		case _:
+			ok = false
+		}
+	}
+	let bare = memory.New()
+	let bareSvc = orchestrate.NewService(bare, clk)
+	let bareTools = with context { orchestrate.Api: bareSvc } { withTableDDL(bare, orchestratemcp.Tools()) }
+	for tool in bareTools {
+		ok = ok && !strings.Contains(tool.Description, "CREATE TABLE")
+	}
+	ok
 }
 
 test MCPStdioResourcesSubscribeAndPush {

@@ -413,7 +413,7 @@ func init() {
 
 // probeTestFunc matches a top-level test function of this package, or a
 // function literal in one, in a stack frame's function name.
-var probeTestFunc = regexp.MustCompile(`^ergo\.local/prototype/internal/stage0/lower\.(Test[A-Za-z0-9_]*)(\.|$)`)
+var probeTestFunc = regexp.MustCompile(`^github\.com/cevr/ergo/internal/stage0/lower\.(Test[A-Za-z0-9_]*)(\.|$)`)
 
 // probeTest is the running top-level test (probe's comment); the caller
 // holds probe's lock.

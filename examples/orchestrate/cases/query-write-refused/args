@@ -1,0 +1,6 @@
+--store
+:memory:
+query
+--sql
+DELETE FROM units
+--json

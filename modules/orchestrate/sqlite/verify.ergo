@@ -35,6 +35,22 @@ type PersistenceChecks {
 	// CheckMigrationRunsEveryCommand creates a store of one earlier schema shape (1, 2 and 3 are those versions, 4 is schema 4 as first shipped with the landing_leases table holding a live lease, 5 is schema 4 with the lease in run_meta), opens it under the current schema, executes every command kind once, and opens it again.
 	CheckMigrationRunsEveryCommand(version int) bool,
 
+	// CheckMigrationV5ToV6 fills a store through every command, turns it back into schema 5, opens it under the current schema, and compares every table before and after.
+	CheckMigrationV5ToV6() bool,
+
+	// CheckQueryNeverWrites runs every kind of write as a query, on a file store and a :memory: one, and on the file store also straight on the read-only connection without ReadStatement, then reads the ledger.
+	CheckQueryNeverWrites() bool,
+
+	// MigrationV5ToV6PreservesExistingData verifies that opening a populated schema 5 store under schema 6 keeps every row of every table, adds an empty sessions table, moves both version marks to 6 and takes a session report.
+	law MigrationV5ToV6PreservesExistingData() {
+		CheckMigrationV5ToV6()
+	},
+
+	// QueryNeverWrites verifies that a query refuses every write as InvalidInput and leaves every table as it was; that the read-only connection refuses each write even with ReadStatement bypassed; that a SELECT over units gives the rows unit-list gives; and that the limit truncates.
+	law QueryNeverWrites() {
+		CheckQueryNeverWrites()
+	},
+
 	// SqliteAgreesWithMemory verifies byte-identical state, events, queries, and refusals between memory.Store and WAL sqlite.Store including across reopen.
 	law SqliteAgreesWithMemory(steps []int) {
 		CheckAgreesWithMemory(steps)
@@ -485,7 +501,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 	let opened = Open(path) catch {
 	case orchestrate.StoreFailed:
 		refused = true
-		Store{db: option.None, err: "refused"}
+		Store{db: option.None, reader: option.None, err: "refused"}
 	}
 	if !refused {
 		opened.Close() catch {
