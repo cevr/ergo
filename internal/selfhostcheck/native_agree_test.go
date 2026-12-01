@@ -197,8 +197,8 @@ func main() fails Stop {
 // and the task's poll cost no call and no frame, as on the Go route,
 // where Go inlines both. It counts ops; it never times.
 //
-// Mutants: nativelower-inline-none (Inlined returns p unchanged) and
-// nativelower-poll-kept (an empty callee is not inlinable).
+// Mutants: ssaopt-inline-none (no callee may be inlined) and
+// ssaopt-poll-kept (an empty callee is not inlinable).
 func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string) {
 	dir := filepath.Join(tmp, "ir", "capability-call-cost")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -24,8 +24,8 @@ func writeUnitFiles(host fs.Host, files Map[string, string]) fails drill.DrillFa
 }
 
 func runUnitDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
-	if e.Parsed.Rest.Len() < 1 || e.Parsed.Rest.Len() > 2 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" || (e.Parsed.Rest.Len() == 2 && e.Parsed.Rest[1] != "heads" && e.Parsed.Rest[1] != "questions") {
-		return failExit(2, "usage: atlas --store PATH unit-drill CONTROL [heads|questions]")
+	if e.Parsed.Rest.Len() < 1 || e.Parsed.Rest.Len() > 2 || !e.Parsed.HasStoreFlag || e.Parsed.StorePath == ":memory:" || (e.Parsed.Rest.Len() == 2 && e.Parsed.Rest[1] != "heads" && e.Parsed.Rest[1] != "questions" && e.Parsed.Rest[1] != "rex") {
+		return failExit(2, "usage: atlas --store PATH unit-drill CONTROL [heads|questions|rex]")
 	}
 	let which = if e.Parsed.Rest.Len() == 2 { e.Parsed.Rest[1] } else { "" }
 	let exe = e.Process.Executable() catch {
@@ -47,9 +47,17 @@ func runUnitDrill(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreig
 	case option.None:
 	}
 	let run = exec.NewHost().InheritEnv(pass)
+	let token = match env.Get("OSC7577_TOKEN") {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		""
+	}
 	let write = func(files Map[string, string]) fails drill.DrillFailed { try writeUnitFiles(host, files) }
 	let drilled = func() fails drill.DrillFailed needs os.Ambient | io.Console | go.Foreign {
 		match which {
+		case "rex":
+			try drill.RexDrill(run, run, rig, token, write, out.Println)
 		case "heads":
 			try drill.HeadsDrill(run, rig, write, out.Println)
 		case "questions":
@@ -134,8 +142,8 @@ func planDrillCommand() Command {
 func unitDrillCommand() Command {
 	Command{
 		Name:  "unit-drill",
-		Usage: "atlas --store PATH unit-drill CONTROL [heads|questions]",
-		Help:  "runs `serve --control` (passing on PATH, for the checks, and ATLAS_NOW), has the owner ask for unit greet over RPC (the call returns at once with its handle) and the daemon's worker run it on scripted providers (its implementor edits a file with a tool; a check fails once and passes after a second round; a check holds atlas down), shows a take-over refused while held, releases the hold (the worker goes on at its verifier on the other provider family, to ready), cuts over to `serve --take-over`, and reads the run there, handed back. heads: three briefs run by `unit-run` in process, two with the same edit and one a word apart, show that a ready head names the tree's bytes. questions: an implementor asks the orchestrator and the owner and goes on; the orchestrator's differing answer reaches round 2 as a revision, its answer to the owner's question is refused, the hand-back waits for the owner across a cutover, and the owner's answer ends the run.",
+		Usage: "atlas --store PATH unit-drill CONTROL [heads|questions|rex]",
+		Help:  "runs `serve --control` (passing on PATH, for the checks, and ATLAS_NOW), has the owner ask for unit greet over RPC (the call returns at once with its handle) and the daemon's worker run it on scripted providers (its implementor edits a file with a tool; a check fails once and passes after a second round; a check holds atlas down), shows a take-over refused while held, releases the hold (the worker goes on at its verifier on the other provider family, to ready), cuts over to `serve --take-over`, and reads the run there, handed back. heads: three briefs run by `unit-run` in process, two with the same edit and one a word apart, show that a ready head names the tree's bytes. questions: an implementor asks the orchestrator and the owner and goes on; the orchestrator's differing answer reaches round 2 as a revision, its answer to the owner's question is refused, the hand-back waits for the owner across a cutover, and the owner's answer ends the run. rex: the daemon runs on a terminal the drill opens (a stand-in for a Rex pane, OSC7577_TOKEN passed on) and the drill prints its Program Status and Program Resume reports as a unit goes working, blocked on the owner's question, working and done, and as the daemon is ended (SIGTERM) and restarted, then ended by the owner (SIGINT).",
 		Run:   func(e Env) fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 			try runUnitDrill(e)
 		},

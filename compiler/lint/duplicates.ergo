@@ -12,9 +12,9 @@ import strings
 // the std package paths, so an import is known for std, a linted package
 // or neither.
 // Imported holds the std packages, the prelude among them, that the
-// packages import, as parsed source, for a rule that reads a declaration
-// of one (one-field-key).
-type Workspace { Packages []WorkspacePackage, Std Map[string, bool], Imported []UnitInput }
+// packages import, by what a record-literal rule reads of them
+// (RecordFacts).
+type Workspace { Packages []WorkspacePackage, Std Map[string, bool], Imported []ImportedPackage }
 
 // WorkspacePackage is one package of a Workspace: the index of the
 // Input's unit holding its files, its module, import path and folder,
@@ -22,8 +22,8 @@ type Workspace { Packages []WorkspacePackage, Std Map[string, bool], Imported []
 // binary's entry, the packages of the Workspace it imports, and its files'
 // paths as the command line names them, in the order of the unit's files,
 // and the text of its testdata/killsets.json ("" when it has none); and
-// its Copies when they were read as the package was (CopiesOf), else none
-// and the rule reads them from the unit's trees.
+// its PackageCopies when they were read as the package was
+// (PackageCopiesOf), else none and the rules read the unit's trees.
 type WorkspacePackage {
 	Unit      int,
 	Module    string,
@@ -34,7 +34,7 @@ type WorkspacePackage {
 	Imports   []int,
 	Files     []string,
 	KillSets  string,
-	Copies    option.Option[Copies],
+	Copies    option.Option[PackageCopies],
 }
 
 // DuplicateMinLines is the fewest lines a function has for the
@@ -93,7 +93,7 @@ func workspaceCopies(inp Input, ws Workspace) []copyOf {
 		}
 		let cs = match p.Copies {
 		case option.Some{Value: c}:
-			c
+			c.Copies
 		case option.None:
 			if p.Unit < 0 || p.Unit >= inp.Units.Len() {
 				continue
@@ -722,7 +722,7 @@ func workspaceOf(pkgs []wsPkg, std []string) (Input, Workspace) {
 	}
 	(
 		Input{Checked: true, Closed: false, ModuleDirs: Map[string, string]{}, Glossaries: Map[string, string]{}, Units: units},
-		Workspace{Packages: ps, Std: stdSet, Imported: []UnitInput{}},
+		Workspace{Packages: ps, Std: stdSet, Imported: []ImportedPackage{}},
 	)
 }
 
@@ -739,6 +739,17 @@ let dupPkgs = []wsPkg{
 	wsPkg{path: "m/c", imports: []int{0}, entry: false, files: [](string, string){("c/c.ergo", dupGenerated)}},
 	wsPkg{path: "m/cmd", imports: []int{1, 2}, entry: true, files: [](string, string){("cmd/main.ergo", "func main() {}\n")}},
 }
+
+// recPkgs is two packages of a test workspace beside dupPkgs: m/rec
+// declares records, m/use writes literals of them, one key of a record of
+// one field (twice, one suppressed) and type arguments its values give,
+// and a catch of one arm compact-catch reports.
+let recPkgs = []wsPkg{
+	wsPkg{path: "m/rec", imports: []int{}, entry: false, files: [](string, string){("rec/rec.ergo", "type Id { Text string }\ntype Box[T] { Value T }\ntype Two { A int, B int }\n")}},
+	wsPkg{path: "m/use", imports: []int{5}, entry: false, files: [](string, string){("use/use.ergo", "import m/rec\n\nfunc f() int {\n\tlet id = rec.Id{Text: \"x\"}\n\t// ergo-lint-disable-next-line one-field-key -- kept\n\tlet j = rec.Id{Text: \"y\"}\n\tlet b = rec.Box[int]{Value: 3}\n\tlet t = rec.Two{A: 1}\n\tlet _ = id\n\tlet _ = j\n\tlet _ = t\n\tb.Value\n}\n\ntype Bad {}\n\nfunc g(n int) int fails Bad {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc h() int {\n\tg(1) catch {\n\tcase Bad:\n\t\t0\n\t}\n}\n")}},
+}
+
+let copiesPkgs = slices.Concat(dupPkgs, recPkgs)
 
 func messagesOf(fs []Finding, name string) []string {
 	slices.Transform(slices.Filter(fs, func(f Finding) bool { strings.HasPrefix(f.Message, name+" ") }), func(f Finding) string { f.Message })
@@ -780,16 +791,21 @@ test DuplicateFuncsReportTiersAndDestinations {
 	assert res.Suppressions.Len() == 1 && res.Suppressions[0].Status == SuppressionApplied && res.Suppressions[0].File == "ws/b/b.ergo"
 }
 
-// CopiesStandInForTrees: a run whose packages carry their Copies, each
-// file's tree dropped unless KeepsTree, finds and suppresses what the run
-// over the trees does, whichever packages carry them.
+// CopiesStandInForTrees: under the recommended preset, a run whose
+// packages carry their PackageCopies, each file's tree dropped unless
+// KeepsTree, finds and suppresses what the run over the trees does,
+// whichever packages carry them: duplicate-func through the Copies, and
+// the record-literal rules through the RecordFacts, a package's literal
+// of another package's record among them, and compact-catch through the
+// Catches.
 law CopiesStandInForTrees(pick int) {
-	let (inp, ws) = workspaceOf(dupPkgs, []string{"strings"})
-	let conf = Configure(Config{..DefaultConfig(), Rules: Map[string, Setting]{"duplicate-func": Setting{Severity: SeverityWarning, HasSeverity: true, HasOptions: false, Options: JNull}}}, []string{}, Map[string, string]{}) catch {
+	let (inp, ws) = workspaceOf(copiesPkgs, []string{"strings"})
+	let conf = Configure(DefaultConfig(), []string{}, Map[string, string]{}) catch {
 	case BadConfig:
 		return false
 	}
-	let bits = ((pick % 32) + 32) % 32
+	let all = 1 << ws.Packages.Len()
+	let bits = ((pick % all) + all) % all
 	let mut units = inp.Units
 	let mut pkgs = ws.Packages
 	for pi, p in ws.Packages {
@@ -797,7 +813,7 @@ law CopiesStandInForTrees(pick int) {
 			continue
 		}
 		let u = inp.Units[p.Unit]
-		pkgs[pi] = WorkspacePackage{..p, Copies: option.Some[Copies]{Value: CopiesOf(u)}}
+		pkgs[pi] = WorkspacePackage{..p, Copies: option.Some[PackageCopies]{PackageCopiesOf(u)}}
 		let files = slices.Transform(u.Files, func(f FileInput) FileInput { if KeepsTree(f) { f } else { FileInput{..f, Parsed: syntax.Parse("")} } })
 		units[p.Unit] = UnitInput{..u, Files: files, BindFiles: slices.Transform(files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })}
 	}

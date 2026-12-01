@@ -188,29 +188,40 @@ func Read(s Store, memo Memo, pkg string, files []Source, fresh bool) Package {
 	let mut inputs = []lint.FileInput{}
 	let mut binds = []bind.File{}
 	for f in files {
-		let parsed = syntax.Parse(f.Src)
-		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: parsed})
-		binds = binds.Append(bind.File{Name: f.Name, Parsed: parsed})
+		inputs = inputs.Append(lint.FileInput{Rel: f.Rel, Src: f.Src, Parsed: syntax.Parse("")})
+		binds = binds.Append(bind.File{Name: f.Name, Parsed: syntax.Parse(f.Src)})
 	}
+	let std = if strings.HasPrefix(pkg, stdPrefix) { pkg[stdPrefix.Len():pkg.Len()] } else { "" }
 	let unit = lint.UnitInput{
 		Module:     "",
-		Path:       "",
+		Path:       std,
 		Dir:        "",
 		Name:       "",
-		Dependency: false,
+		Dependency: std != "",
 		HasEntry:   false,
 		Files:      inputs,
 		BindFiles:  binds,
 		Typed:      option.None,
 	}
 	let p = lint.PackageCopiesOf(unit)
+	let mut parsed = []syntax.Parsed{}
+	for i, b in unit.BindFiles {
+		parsed = parsed.Append(if p.Keep[i] { b.Parsed } else { syntax.Parse("") })
+	}
 	Package{
-		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
+		Parsed: parsed,
 		Copies: p,
 		Parses: files.Len(),
-		Entry:  Entry{Pkg: pkg, Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}},
+		Entry:  Entry{Pkg: pkg, Key: key, Text: if key == "" { "" } else { lint.EncodePackageCopies(p) }, Copies: option.None},
 	}
 }
+
+// StdPkg is the name Read takes for the std package at path, read as a
+// package outside the workspace (lint.UnitInput.Dependency): its entry
+// holds what a rule reads of an imported package, and no copies.
+func StdPkg(path string) string { stdPrefix + path }
+
+let stdPrefix = "std:"
 
 // Merged is the module's file a run leaves when it read the entries read:
 // read's entries in order, then memo's of the packages read does not
@@ -433,7 +444,7 @@ func readField(text string, at mut int) string fails badFile {
 		return badFile
 	}
 	*at = start + n
-	text[start:start+n]
+	text[start : start+n]
 }
 
 func readEntry(text string, at mut int) Entry fails badFile {
@@ -562,7 +573,7 @@ law SavedFileIsTheEncoding(old []int, picks []int, chunk int) {
 				read = read.Append(Read(seedStore, memo, pkgOf(i+1), subsetOf(files, p), false).Entry)
 			}
 		}
-		let mut w = beginIn(memo, (chunk%300+300)%300 + 1)
+		let mut w = beginIn(memo, (chunk%300+300)%300+1)
 		for e in read {
 			Put(&w, e)
 		}
