@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // visitsOf walks path as testinputs' identity mode does at access time and

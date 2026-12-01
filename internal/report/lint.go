@@ -3,7 +3,7 @@ package report
 import (
 	"sort"
 
-	sdk "ergo.local/prototype/lint"
+	sdk "github.com/cevr/ergo/lint"
 )
 
 // LintFinding is one finding a lint run hands the report: its code (L000,

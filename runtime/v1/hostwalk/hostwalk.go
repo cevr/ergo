@@ -10,7 +10,7 @@ import (
 	"path"
 	"reflect"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 func init() { rt.UseHeldWalk(held) }

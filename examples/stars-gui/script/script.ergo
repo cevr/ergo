@@ -6,7 +6,7 @@
 
 import core
 import io
-import ergo.local/prototype/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/catalog
 import machines
 import option
 import strconv

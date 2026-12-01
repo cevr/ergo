@@ -4,11 +4,11 @@
       "file": "content-mappers.md",
       "heading": "Content mappers",
       "status": "implemented",
-      "text": ": `std/content` defines the pure capability-free `ContentInput -> MappedErgo` contract (`SourceSpanMap`, `MapperDiag`, `Plan`), unifying `ergo.mod` `map` file-asset imports and inline `type T derive E` expansions via `internal/sketch/contentmap` and `internal/sketchfront`; `lawcache` keys inputs + canonical mapper semantic digests without origin line shifts, `SourceSpanMap` remaps asset/companion/inline diagnostics cleanly, `std/regex` dogfoods the contract with zero compiler privilege, and `ergo inspect mappers` prints generated declarations and spans.",
+      "text": ": `std/content` defines the pure capability-free `ContentInput -> MappedErgo` contract (`SourceSpanMap`, `MapperDiag`, `Plan`), unifying `ergo.mod` `map` file-asset imports and inline `type T derive E` expansions via `internal/stage0/contentmap` and `internal/stage0front`; `lawcache` keys inputs + canonical mapper semantic digests without origin line shifts, `SourceSpanMap` remaps asset/companion/inline diagnostics cleanly, `std/regex` dogfoods the contract with zero compiler privilege, and `ergo inspect mappers` prints generated declarations and spans.",
       "witnesses": [
-        "internal/sketch/contentmap:TestCacheHitRebaseAndInvalidation",
-        "internal/sketch/contentmap:TestStdRegexMatchesUserlandCopyEquivalence",
-        "internal/sketchfront:TestFileAssetMapperAndBuildEndToEnd",
+        "internal/stage0/contentmap:TestCacheHitRebaseAndInvalidation",
+        "internal/stage0/contentmap:TestStdRegexMatchesUserlandCopyEquivalence",
+        "internal/stage0front:TestFileAssetMapperAndBuildEndToEnd",
         "cmd/ergo:TestInspectMappers"
       ]
     },
@@ -16,7 +16,7 @@
       "file": "diagnostics.md",
       "heading": "Diagnostics",
       "status": "implemented",
-      "text": ": S001 by the parser `internal/sketch/syntax`, and the other codes by the checker `internal/sketch/check`, which `ergo check` and `ergo diagnostics` run. The checker's code table (`internal/sketch/check/codes.go`) mirrors this page; a test keeps the table, the emitted codes and the rows below in step. `ergo build` and `ergo run` run the checker first, then lower the checked program from the checker's output (`internal/sketch/lower`, check-v1); a form the lowering does not lower yet is refused at build with S109 naming the ticket or stage that owns it, at its position, and nothing is written (`internal/sketchfront`). The checker's fixtures are in `internal/sketch/check/testdata/fixtures`; the prototype's fixtures (first line `// want CODE`) keep their outcome except the changes [the parity table](../../internal/sketch/check/testdata/parity.overrides) lists. The main compiler maps each rule to a code in its EF registry (README Gap 18).",
+      "text": ": S001 by the parser `internal/stage0/syntax`, and the other codes by the checker `internal/stage0/check`, which `ergo check` and `ergo diagnostics` run. The checker's code table (`internal/stage0/check/codes.go`) mirrors this page; a test keeps the table, the emitted codes and the rows below in step. `ergo build` and `ergo run` run the checker first, then lower the checked program from the checker's output (`internal/stage0/lower`, check-v1); a form the lowering does not lower yet is refused at build with S109 naming the ticket or stage that owns it, at its position, and nothing is written (`internal/stage0front`). The checker's fixtures are in `internal/stage0/check/testdata/fixtures`; the prototype's fixtures (first line `// want CODE`) keep their outcome except the changes [the parity table](../../internal/stage0/check/testdata/parity.overrides) lists. The main compiler maps each rule to a code in its EF registry (README Gap 18).",
       "witnesses": [
         "cmd/ergo:TestCheckAndDiagnosticsReportLocatedSketchCodes",
         "cmd/ergo:TestCheckerFixtures"
@@ -33,10 +33,10 @@
       "file": "grammar.md",
       "heading": "Grammar",
       "status": "implemented",
-      "text": ": the parser `compiler/syntax` and the formatter `compiler/format` (both linked into `ergo`) implement the decided grammar of the v1 language, and nothing else. Each production below has a grammar fixture of its name (`internal/sketch/sketchtest/fixtures.go`), and each fixture names a production below. Where the productions are silent, the rules below decide; each says why. A syntax error is S001 ([diagnostics](diagnostics.md)), with one exception, S108 for a type that mixes fields and operations ([Declarations](#declarations) rule 5).",
+      "text": ": the parser `compiler/syntax` and the formatter `compiler/format` (both linked into `ergo`) implement the decided grammar of the v1 language, and nothing else. Each production below has a grammar fixture of its name (`internal/stage0/fixtures/fixtures.go`), and each fixture names a production below. Where the productions are silent, the rules below decide; each says why. A syntax error is S001 ([diagnostics](diagnostics.md)), with one exception, S108 for a type that mixes fields and operations ([Declarations](#declarations) rule 5).",
       "witnesses": [
-        "internal/sketch/syntax:TestGrammarFixtures",
-        "internal/sketch/syntax:TestGrammarStatesTheFixtures",
+        "internal/stage0/syntax:TestGrammarFixtures",
+        "internal/stage0/syntax:TestGrammarStatesTheFixtures",
         "cmd/ergo:TestFmtUsesTheOneFormatter"
       ]
     },
@@ -47,7 +47,7 @@
       "text": ". The text output is also the docs view until a separate doc generator exists. Inspection checks source; it does not run the program or lower it to Go.",
       "witnesses": [
         "cmd/ergo:TestInspectAPIRoute",
-        "internal/sketchfront:TestInspectGoReach"
+        "internal/stage0front:TestInspectGoReach"
       ]
     },
     {
@@ -63,24 +63,24 @@
       "file": "interop.md",
       "heading": "Go interop: `import go`, bindings and adapters",
       "status": "implemented",
-      "text": " per section: **Binding files** and **Type mapping** are implemented by `ergo bind go` (`internal/gobind`, IG1), and the bindings of Go's standard library are embedded (`internal/sketch/std/gostd`). **Checking** is implemented (IG2): the checker reads the bindings, and a binding declaration in user source stays S109 (only a binding declares one). **Lowering** is implemented (IG3): Level 1 calls are direct Go calls. **Level 2 adapters** are implemented (IG4): a user extern names a binding's function and is checked against it. **Go modules** are implemented (IG7): go.mod and go.sum beside ergo.mod, stamped bindings under ergo.bind/. **Host calls** are implemented (IG10): a hidden `context.Context` that interruption cancels. **Go calls Ergo** is implemented (IG11): `ergo lib` exports a library's functions to Go, and an Ergo value converts to a Go interface.",
+      "text": " per section: **Binding files** and **Type mapping** are implemented by `ergo bind go` (`internal/gobind`, IG1), and the bindings of Go's standard library are embedded (`std/gostd`). **Checking** is implemented (IG2): the checker reads the bindings, and a binding declaration in user source stays S109 (only a binding declares one). **Lowering** is implemented (IG3): Level 1 calls are direct Go calls. **Level 2 adapters** are implemented (IG4): a user extern names a binding's function and is checked against it. **Go modules** are implemented (IG7): go.mod and go.sum beside ergo.mod, stamped bindings under ergo.bind/. **Host calls** are implemented (IG10): a hidden `context.Context` that interruption cancels. **Go calls Ergo** is implemented (IG11): `ergo lib` exports a library's functions to Go, and an Ergo value converts to a Go interface.",
       "witnesses": [
         "internal/gobind:TestBindMappingProperty",
-        "internal/sketch/lower:TestImportGoRuns",
-        "internal/sketch/lower:TestGoCallsErgo",
+        "internal/stage0/lower:TestImportGoRuns",
+        "internal/stage0/lower:TestGoCallsErgo",
         "cmd/ergo:TestGoModuleImports",
-        "internal/sketch/lower:TestHostResourceRun"
+        "internal/stage0/lower:TestHostResourceRun"
       ]
     },
     {
       "file": "patterns.md",
       "heading": "Derived types and patterns",
       "status": "implemented",
-      "text": ": `std/regex` implements typed byte regular expressions (`regex.Pattern`) as a zero-privilege pure Ergo content mapper emitting `ParseT` and linear one-pass `FindT` over the unified `content.ContentInput -> content.MappedErgo` contract; compiler-hardcoded `TypePlan` constructors (`Record`, `Union`, `Optional`, `List`, `Refine`), `internal/sketch/regexpplan`, `internal/sketch/derive`, and `lower/pattern.go` are retired.",
+      "text": ": `std/regex` implements typed byte regular expressions (`regex.Pattern`) as a zero-privilege pure Ergo content mapper emitting `ParseT` and linear one-pass `FindT` over the unified `content.ContentInput -> content.MappedErgo` contract; compiler-hardcoded `TypePlan` constructors (`Record`, `Union`, `Optional`, `List`, `Refine`), `internal/stage0/regexpplan`, `internal/stage0/derive`, and `lower/pattern.go` are retired.",
       "witnesses": [
-        "internal/sketch/check:TestDeriveModel",
-        "internal/sketch/check:TestPatternDiagnostics",
-        "internal/sketch/lower:TestPatternLoweringAgrees"
+        "internal/stage0/check:TestDeriveModel",
+        "internal/stage0/check:TestPatternDiagnostics",
+        "internal/stage0/lower:TestPatternLoweringAgrees"
       ]
     },
     {
@@ -89,10 +89,10 @@
       "status": "partly implemented",
       "text": ": every rule below is checked, and the build releases what the rules release: resource types, the ownership flow of locals, parameters and temporaries, aggregates, containers and unions, tasks, structured lends and the providers a `with` builds. The [Visibility](#visibility) of releases in tools is designed.",
       "witnesses": [
-        "internal/sketch/check:TestResourceTypeModel",
-        "internal/sketch/check:TestOwnershipFlowModel",
-        "internal/sketch/lower:TestOwnershipRunModel",
-        "internal/sketch/lower:TestDropGlueModel"
+        "internal/stage0/check:TestResourceTypeModel",
+        "internal/stage0/check:TestOwnershipFlowModel",
+        "internal/stage0/lower:TestOwnershipRunModel",
+        "internal/stage0/lower:TestDropGlueModel"
       ]
     },
     {
@@ -103,28 +103,28 @@
       "witnesses": [
         "runtime/rt:TestStopPropagatesToDescendants",
         "runtime/rt:TestScopeReleasesReverseOnEveryExit",
-        "internal/sketch/lower:TestTaskGoAndTaskResults"
+        "internal/stage0/lower:TestTaskGoAndTaskResults"
       ]
     },
     {
       "file": "stdlib.md",
       "heading": "Standard library outline",
       "status": "partly implemented",
-      "text": " per family: each package under `internal/sketch/std` is Ergo source that the checker checks like user code and `ergo build` lowers, with Go bodies in `runtime/v1` where a family needs the host; each family below states its own status, and a family with no package is designed. The prelude's `Console` (`Println`) and the `Sleep` of its live scheduler lower ([runtime.md](runtime.md#host-and-lowering-notes)). `ergo build` lowers `timeout.After` to its `runtime/v1` body, which takes its deadline from the program's `Scheduler` ([runtime.md](runtime.md#timeouts); `TestTimeoutAfterLowers`, `TestTimeoutDeadlineIsTheProgramScheduler`). The four v1 packages `task`, `scope`, `queue` and `slices` (named `slice` until std-align S2a) have Ergo signatures, which the checker checks like user code, bound to Go bodies in `runtime/v1` ([v1 packages](#v1-packages-task-scope-queue-and-slice)); `ergo build` lowers their calls (check-v1 stage D3b; `TestTaskGoAndTaskResults`, `TestErgoRunQueueOperations`, `TestErgoRunSliceWithCapacity`). The context packages `trace` and `log` lower too (stage 4a; [Context values](#v1-packages-task-scope-queue-and-slice)).",
+      "text": " per family: each package under `std` is Ergo source that the checker checks like user code and `ergo build` lowers, with Go bodies in `runtime/v1` where a family needs the host; each family below states its own status, and a family with no package is designed. The prelude's `Console` (`Println`) and the `Sleep` of its live scheduler lower ([runtime.md](runtime.md#host-and-lowering-notes)). `ergo build` lowers `timeout.After` to its `runtime/v1` body, which takes its deadline from the program's `Scheduler` ([runtime.md](runtime.md#timeouts); `TestTimeoutAfterLowers`, `TestTimeoutDeadlineIsTheProgramScheduler`). The four v1 packages `task`, `scope`, `queue` and `slices` (named `slice` until std-align S2a) have Ergo signatures, which the checker checks like user code, bound to Go bodies in `runtime/v1` ([v1 packages](#v1-packages-task-scope-queue-and-slice)); `ergo build` lowers their calls (check-v1 stage D3b; `TestTaskGoAndTaskResults`, `TestErgoRunQueueOperations`, `TestErgoRunSliceWithCapacity`). The context packages `trace` and `log` lower too (stage 4a; [Context values](#v1-packages-task-scope-queue-and-slice)).",
       "witnesses": [
-        "internal/sketch/lower:TestStdLawsRun",
-        "internal/sketch/lower:TestTimeoutAfterLowers",
-        "internal/sketch/lower:TestTaskGoAndTaskResults",
-        "internal/sketch/lower:TestErgoRunQueueOperations"
+        "internal/stage0/lower:TestStdLawsRun",
+        "internal/stage0/lower:TestTimeoutAfterLowers",
+        "internal/stage0/lower:TestTaskGoAndTaskResults",
+        "internal/stage0/lower:TestErgoRunQueueOperations"
       ]
     },
     {
       "file": "inserted.md",
       "heading": "Inserted operations",
       "status": "partly implemented",
-      "text": ": the inventory below is normative, and `TestInsertedOpsAgree` (internal/sketch/check) checks the rule for the rows marked \"elaborated\". Owners of the open rows are named in the last column.",
+      "text": ": the inventory below is normative, and `TestInsertedOpsAgree` (internal/stage0/check) checks the rule for the rows marked \"elaborated\". Owners of the open rows are named in the last column.",
       "witnesses": [
-        "internal/sketch/check:TestInsertedOpsAgree"
+        "internal/stage0/check:TestInsertedOpsAgree"
       ]
     },
     {
@@ -134,8 +134,8 @@
       "text": ": the fact tables (SEMTOOLS SEM0), `Reader` (`Describe`, `Symbols`, `Symbol`, `References`), its providers `Index` and `Scan`, and `ergo code` (SEM1); `Planner`, `Writer` and the `Checker` and `Files` seams with their memory providers `Model` and `Disk` (SEM4a); `Rename` with the proof `Alpha` and the refusals `NameTaken`, `OutsideWorkspace` and `Capture`, over `Model` (SEM5's core); `Calls` and `Api`, a plan's contract impact, `ergo code calls|api`, and `ergo inspect api` as a view of `Api` (SEM2a); `Reach` and `MachineOf`, `ergo code reach|machine-of`, and `ergo inspect machine` as a view of `MachineOf` (SEM2b); `Reach` of a failure and of a provider, and `ergo inspect machine --json` (SEM2c, SEM2d, SEM2e). The server on `ergo dev`, MCP and HTTP (SEM3), the product `Checker` and `Files`, `ergo code plan|apply` and `ergo fix` on plans (SEM4b, after README Gap 17; with them rename covers parameters, locals, variants, laws and tests), patterns (SEM6) and rewrites (SEM7) are designed (`semtools/plan.md` of the wf10 run).",
       "witnesses": [
         "cmd/ergo:TestCodeAnswersAgreeWithTheTables",
-        "internal/sketch/lower:TestStdCodeLawsRun",
-        "internal/sketch/facts:TestTablesAgreeWithScan"
+        "internal/stage0/lower:TestStdCodeLawsRun",
+        "internal/stage0/facts:TestTablesAgreeWithScan"
       ]
     }
   ],
@@ -143,11 +143,11 @@
     {
       "construct": "Parsing every production of grammar.md and Go's productions where it is silent; S001",
       "status": "implemented",
-      "cell": "Implemented (`internal/sketch/syntax`); a parsed form that the checker does not check yet is S109 naming its owner",
+      "cell": "Implemented (`internal/stage0/syntax`); a parsed form that the checker does not check yet is S109 naming its owner",
       "section": "[grammar](grammar.md#parser)",
       "witnesses": [
-        "internal/sketch/syntax:TestGrammarFixtures",
-        "internal/sketch/syntax:TestRefusedFixtures"
+        "internal/stage0/syntax:TestGrammarFixtures",
+        "internal/stage0/syntax:TestRefusedFixtures"
       ]
     },
     {
@@ -162,7 +162,7 @@
     {
       "construct": "Name resolution, Go's types where the spec is silent, S101 to S113",
       "status": "implemented",
-      "cell": "Implemented (`internal/sketch/check`) for one package; packages and imports of module packages follow in the v1 language's second part",
+      "cell": "Implemented (`internal/stage0/check`) for one package; packages and imports of module packages follow in the v1 language's second part",
       "section": "[types](types.md), [rows](rows.md), [diagnostics](diagnostics.md)",
       "witnesses": [
         "cmd/ergo:TestCheckerFixtures"
@@ -175,7 +175,7 @@
       "section": "[grammar](grammar.md#declarations)",
       "witnesses": [
         "cmd/ergo:TestCheckerFixtures",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -184,7 +184,7 @@
       "cell": "Checked; runs",
       "section": "[grammar](grammar.md#identifiers)",
       "witnesses": [
-        "internal/sketch/syntax:TestIdentifierRunesMatchGo"
+        "internal/stage0/syntax:TestIdentifierRunesMatchGo"
       ]
     },
     {
@@ -193,8 +193,8 @@
       "cell": "Checked; runs",
       "section": "[grammar](grammar.md#literals)",
       "witnesses": [
-        "internal/sketch/check:TestLiteralRules",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestLiteralRules",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -203,7 +203,7 @@
       "cell": "Checked; runs, with Go's arithmetic (keeps the overflow policy)",
       "section": "[types](types.md#basic-types)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -212,7 +212,7 @@
       "cell": "Checked; runs (Gap 25)",
       "section": "[types](types.md#basic-types)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -221,8 +221,8 @@
       "cell": "Checked; runs. The text of an error type with a field that has no text form (a map, a tuple, a pointer): checked; build refused (S109 naming derived text forms)",
       "section": "[types](types.md#structs), [error types](types.md#error-types)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies",
-        "internal/sketch/lower:TestRefusedFamiliesHaveWitnesses"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies",
+        "internal/stage0/lower:TestRefusedFamiliesHaveWitnesses"
       ]
     },
     {
@@ -231,8 +231,8 @@
       "cell": "Checked; runs. An indexed slice literal such as `[]int{2: 5}`: checked; build refused (S109 naming the v1 language)",
       "section": "[types](types.md#prelude-types)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies",
-        "internal/sketch/lower:TestRefusedFamiliesHaveWitnesses"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies",
+        "internal/stage0/lower:TestRefusedFamiliesHaveWitnesses"
       ]
     },
     {
@@ -241,8 +241,8 @@
       "cell": "Checked; runs",
       "section": "[types](types.md#unions)",
       "witnesses": [
-        "internal/sketch/check:TestUnionJoinTable",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestUnionJoinTable",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -251,7 +251,7 @@
       "cell": "Checked; runs",
       "section": "[types](types.md#capabilities)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -260,7 +260,7 @@
       "cell": "Checked, with operation calls on such a value (Gap 29); runs",
       "section": "[types](types.md#capabilities)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -269,7 +269,7 @@
       "cell": "Checked as ordinary functions",
       "section": "[types](types.md#methods)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -278,7 +278,7 @@
       "cell": "Checked, total or with `case _` (S103; Gap 3); runs",
       "section": "[rows](rows.md#totality)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -287,7 +287,7 @@
       "cell": "Checked, total by a usefulness check (Gap 12); runs",
       "section": "[rows](rows.md#totality)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -296,8 +296,8 @@
       "cell": "Checked; runs (check-v1 stage C, D-C1, D-C2)",
       "section": "[grammar](grammar.md#statements)",
       "witnesses": [
-        "internal/sketch/check:TestIfAndMatchAreExpressions",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestIfAndMatchAreExpressions",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -306,8 +306,8 @@
       "cell": "Checked; runs (check-v1 stage D1, D-D1..D-D3)",
       "section": "[grammar](grammar.md#statements)",
       "witnesses": [
-        "internal/sketch/check:TestLetMutReassignment",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestLetMutReassignment",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -316,7 +316,7 @@
       "cell": "Checked; runs",
       "section": "[types](types.md#operators)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -325,7 +325,7 @@
       "cell": "Checked with Go's operand rules (Gaps 10, 26); runs",
       "section": "[types](types.md#operators)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -334,7 +334,7 @@
       "cell": "Checked; runs",
       "section": "[rows](rows.md#error-rows)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -343,7 +343,7 @@
       "cell": "Checked; runs",
       "section": "[rows](rows.md#catch)",
       "witnesses": [
-        "internal/sketch/lower:TestErgoRunOneCatch"
+        "internal/stage0/lower:TestErgoRunOneCatch"
       ]
     },
     {
@@ -352,7 +352,7 @@
       "cell": "Statements in arms and `as` bindings checked (Gap 11; check-v1 stage B); `case err:`, `case _`, record patterns and a whole-expression `try` checked and lowered (check-v1 stage C, 196r, D-C3)",
       "section": "[rows](rows.md#catch)",
       "witnesses": [
-        "internal/sketch/lower:TestErgoRunOneCatch"
+        "internal/stage0/lower:TestErgoRunOneCatch"
       ]
     },
     {
@@ -361,7 +361,7 @@
       "cell": "Checked, inferred for unexported functions and literals; runs",
       "section": "[rows](rows.md#capability-rows)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -370,7 +370,7 @@
       "cell": "Checked: the checker records each frame's footprint (`Info.Footprints`). The build places interruption points from it, and a pure function takes no hidden argument ([runtime](runtime.md#host-and-lowering-notes)). Showing footprints in a tool is semantic tooling",
       "section": "[rows](rows.md#footprints)",
       "witnesses": [
-        "internal/sketch/check:TestFootprintsPureStd"
+        "internal/stage0/check:TestFootprintsPureStd"
       ]
     },
     {
@@ -379,8 +379,8 @@
       "cell": "Checked: a written needs row, charged at each with (Gap 6; failures still closed), S111 for a repeated entry (Gap 28); runs",
       "section": "[rows](rows.md#context)",
       "witnesses": [
-        "internal/sketch/check:TestContextInfo",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestContextInfo",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -389,8 +389,8 @@
       "cell": "Checked; runs",
       "section": "[rows](rows.md#context)",
       "witnesses": [
-        "internal/sketch/check:TestContextInfo",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestContextInfo",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -399,8 +399,8 @@
       "cell": "Checked (Gap 34); runs. A `with` or an embedding of an imported context: checked and lowered (196b U4; `TestRunImportedContext`)",
       "section": "[rows](rows.md#context)",
       "witnesses": [
-        "internal/sketch/check:TestContextInfo",
-        "internal/sketch/lower:TestRunImportedContext"
+        "internal/stage0/check:TestContextInfo",
+        "internal/stage0/lower:TestRunImportedContext"
       ]
     },
     {
@@ -416,7 +416,7 @@
       "cell": "A named context's fails and needs are checked (Gaps 6, 33); an inline or local header is S109; `provides` is gone (S001, RSI-SURFACE-DIET)",
       "section": "[rows](rows.md#context)",
       "witnesses": [
-        "internal/sketch/lower:TestRefusedFamiliesHaveWitnesses"
+        "internal/stage0/lower:TestRefusedFamiliesHaveWitnesses"
       ]
     },
     {
@@ -425,8 +425,8 @@
       "cell": "Checked; runs",
       "section": "[rows](rows.md#with)",
       "witnesses": [
-        "internal/sketch/check:TestContextInfo",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/check:TestContextInfo",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -435,7 +435,7 @@
       "cell": "Checked; runs for string values; typed payloads are designed",
       "section": "[runtime](runtime.md#g1-context-through-with)",
       "witnesses": [
-        "internal/sketch/check:TestContextValueDiagnostics"
+        "internal/stage0/check:TestContextValueDiagnostics"
       ]
     },
     {
@@ -444,7 +444,7 @@
       "cell": "Checked as an ordinary library function of the package `timeout` (Gap 31); `ergo build` lowers its call to its `runtime/v1` body, `v1.After`",
       "section": "[runtime](runtime.md#timeouts)",
       "witnesses": [
-        "internal/sketch/lower:TestTimeoutAfterLowers"
+        "internal/stage0/lower:TestTimeoutAfterLowers"
       ]
     },
     {
@@ -454,7 +454,7 @@
       "section": "[grammar](grammar.md#expressions)",
       "witnesses": [
         "internal/hostsyntax:TestTrailingFuncAgrees",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -463,7 +463,7 @@
       "cell": "Checked, with rows from the expected type or inferred; runs",
       "section": "[types](types.md#generics)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -472,10 +472,10 @@
       "cell": "Checked and runs: resource types, the ownership flow, and the release of locals, parameters, temporaries, aggregates, containers and unions at their owner's end; their [visibility](resources.md#visibility) in tools is designed",
       "section": "[resources](resources.md)",
       "witnesses": [
-        "internal/sketch/check:TestResourceTypeModel",
-        "internal/sketch/check:TestOwnershipFlowModel",
-        "internal/sketch/lower:TestOwnershipRunModel",
-        "internal/sketch/lower:TestDropGlueModel"
+        "internal/stage0/check:TestResourceTypeModel",
+        "internal/stage0/check:TestOwnershipFlowModel",
+        "internal/stage0/lower:TestOwnershipRunModel",
+        "internal/stage0/lower:TestDropGlueModel"
       ]
     },
     {
@@ -484,8 +484,8 @@
       "cell": "Checked and runs (L8 B3t): a `Task` is a resource with `Close()`, moved by a return, a field, a container, a queue or a capture, taken by `Wait`, and released at its owner's end (stopped, drained, its unread value released)",
       "section": "[runtime](runtime.md#tasks)",
       "witnesses": [
-        "internal/sketch/lower:TestTaskOwnershipRunModel",
-        "internal/sketch/lower:TestTaskGoAndTaskResults"
+        "internal/stage0/lower:TestTaskOwnershipRunModel",
+        "internal/stage0/lower:TestTaskGoAndTaskResults"
       ]
     },
     {
@@ -503,7 +503,7 @@
       "cell": "Implemented",
       "section": "[runtime](runtime.md#i1-interruption-points)",
       "witnesses": [
-        "internal/sketch/lower:TestRuntime199BlockingProperty"
+        "internal/stage0/lower:TestRuntime199BlockingProperty"
       ]
     },
     {
@@ -512,7 +512,7 @@
       "cell": "Implemented (runtime.md, contract status). Channels are not in the language: `chan` is reserved",
       "section": "[runtime](runtime.md#i2-automatic-masks)",
       "witnesses": [
-        "internal/sketch/lower:TestRuntime199MaskProperty",
+        "internal/stage0/lower:TestRuntime199MaskProperty",
         "runtime/v1:TestQueueWaitsEndOnAStop"
       ]
     },
@@ -522,7 +522,7 @@
       "cell": "G1, G2 and G4 implemented; actor supervision runs on G4's restart rule; G3 designed, not yet implemented",
       "section": "[runtime](runtime.md#observability-and-supervision)",
       "witnesses": [
-        "internal/sketch/check:TestContextValueDiagnostics",
+        "internal/stage0/check:TestContextValueDiagnostics",
         "runtime/rt:TestStopPropagatesToDescendants"
       ]
     },
@@ -532,7 +532,7 @@
       "cell": "Checked with Go's rules for the range forms they desugar to; runs",
       "section": "[grammar](grammar.md#statements)",
       "witnesses": [
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -542,7 +542,7 @@
       "section": "[grammar](grammar.md#reserved-words)",
       "witnesses": [
         "runtime/rt:TestScopeReleasesReverseOnEveryExit",
-        "internal/sketch/lower:TestErgoRunQueueOperations"
+        "internal/stage0/lower:TestErgoRunQueueOperations"
       ]
     },
     {
@@ -551,7 +551,7 @@
       "cell": "Checked: only as a parameter type; runs. Escape and exclusivity are resource ownership's",
       "section": "[types](types.md#borrows)",
       "witnesses": [
-        "internal/sketch/check:TestBorrowOverlapModel"
+        "internal/stage0/check:TestBorrowOverlapModel"
       ]
     },
     {
@@ -560,8 +560,8 @@
       "cell": "Checked in the bracket spelling of [types.md](types.md#generics), with constraints, row parameters and inference by unification; runs",
       "section": "[types](types.md#generics)",
       "witnesses": [
-        "internal/sketch/lower:TestGenericCapabilitiesAgree",
-        "internal/sketch/lower:TestAcceptedNodesLowerFamilies"
+        "internal/stage0/lower:TestGenericCapabilitiesAgree",
+        "internal/stage0/lower:TestAcceptedNodesLowerFamilies"
       ]
     },
     {
@@ -570,7 +570,7 @@
       "cell": "Implemented (check-v1 stage E3a, 196l): checked, `assert` only in a test or law body (S108); the test build lowers every test and a runner; the run build of `ergo build` and `ergo run` contains none; `ergo test` builds and runs the test binary (lower-v1 stage 4)",
       "section": "[grammar](grammar.md#declarations)",
       "witnesses": [
-        "internal/sketch/check:TestAssertPlacement",
+        "internal/stage0/check:TestAssertPlacement",
         "cmd/ergo:TestTestCommand"
       ]
     },
@@ -580,8 +580,8 @@
       "cell": "Checked (check-v1 stage E3b, 196l) and run by `ergo test`: top-level laws, member laws (a generic operation type's at each provider's instance, L4) and machine laws (MU6), proved when every value can be listed, else 100 cases (MU6b). A law of an imported operation type runs against this package's providers in the least package that sees the binding",
       "section": "[types](types.md#laws)",
       "witnesses": [
-        "internal/sketch/lower:TestStdLawsRun",
-        "internal/sketch/lower:TestLawRunLeastPackage"
+        "internal/stage0/lower:TestStdLawsRun",
+        "internal/stage0/lower:TestLawRunLeastPackage"
       ]
     },
     {
@@ -590,7 +590,7 @@
       "cell": "Checked and lowered: a machine is a plan value with `Initial`, `Step`, `After` and `Work`; std `machines` runs it purely and `actor.StartMachine` runs it live (runtime.md, Machines and actors 8 to 11)",
       "section": "[runtime](runtime.md#machines-and-actors)",
       "witnesses": [
-        "internal/sketch/lower:TestMachineRunAgreesWithFold"
+        "internal/stage0/lower:TestMachineRunAgreesWithFold"
       ]
     },
     {
@@ -600,7 +600,7 @@
       "section": "[runtime](runtime.md#machines-and-actors)",
       "witnesses": [
         "runtime/v1:TestActorHostAgreesWithModel",
-        "internal/sketch/lower:TestStdActorLawsRun"
+        "internal/stage0/lower:TestStdActorLawsRun"
       ]
     },
     {
@@ -610,7 +610,7 @@
       "section": "[grammar](grammar.md#declarations)",
       "witnesses": [
         "internal/gobind:TestBindMappingProperty",
-        "internal/sketch/lower:TestImportGoRuns"
+        "internal/stage0/lower:TestImportGoRuns"
       ]
     },
     {
@@ -619,17 +619,17 @@
       "cell": "Implemented: module packages and their imports (`ergo.mod`), and visibility on fields, operations and construction (196b Q6 and Q7)",
       "section": "[grammar](grammar.md#visibility)",
       "witnesses": [
-        "internal/sketch/check:TestFieldVisibility",
-        "internal/sketch/check:TestSealingIsTheVisibilityRule"
+        "internal/stage0/check:TestFieldVisibility",
+        "internal/stage0/check:TestSealingIsTheVisibilityRule"
       ]
     },
     {
       "construct": "Standard library",
       "status": "implemented",
-      "cell": "The prelude and the std packages under `internal/sketch/std` (among them `actor`, `fs`, `machines`, `maps`, `queue`, `schedule`, `slices`, `strings`, `sync`, `task`, `time`, `timeout`) are Ergo source, checked and lowered; [stdlib.md](stdlib.md) states each family's status",
+      "cell": "The prelude and the std packages under `std` (among them `actor`, `fs`, `machines`, `maps`, `queue`, `schedule`, `slices`, `strings`, `sync`, `task`, `time`, `timeout`) are Ergo source, checked and lowered; [stdlib.md](stdlib.md) states each family's status",
       "section": "[stdlib](stdlib.md)",
       "witnesses": [
-        "internal/sketch/lower:TestStdLawsRun"
+        "internal/stage0/lower:TestStdLawsRun"
       ]
     },
     {
@@ -645,8 +645,8 @@
       "cell": "Checked and lowered: `Provider` capability scripts and `std/regex` (`regex.Pattern`) running on the zero-privilege pure userland `ContentInput -> MappedErgo` contract",
       "section": "[patterns](patterns.md), [content-mappers](content-mappers.md)",
       "witnesses": [
-        "internal/sketch/check:TestDeriveModel",
-        "internal/sketch/lower:TestPatternLoweringAgrees"
+        "internal/stage0/check:TestDeriveModel",
+        "internal/stage0/lower:TestPatternLoweringAgrees"
       ]
     },
     {
@@ -655,9 +655,9 @@
       "cell": "Implemented end-to-end: `ergo.mod` `map` rules, inline `derive`, pure check-time budget/cycle/FFI checks, `lawcache`, `SourceSpanMap` diagnostics, zero `std` privilege, `ergo inspect mappers`",
       "section": "[content-mappers](content-mappers.md)",
       "witnesses": [
-        "internal/sketch/contentmap:TestCacheHitRebaseAndInvalidation",
-        "internal/sketch/contentmap:TestStdRegexMatchesUserlandCopyEquivalence",
-        "internal/sketchfront:TestFileAssetMapperAndBuildEndToEnd",
+        "internal/stage0/contentmap:TestCacheHitRebaseAndInvalidation",
+        "internal/stage0/contentmap:TestStdRegexMatchesUserlandCopyEquivalence",
+        "internal/stage0front:TestFileAssetMapperAndBuildEndToEnd",
         "cmd/ergo:TestInspectMappers"
       ]
     }

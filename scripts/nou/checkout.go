@@ -12,12 +12,12 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
-const stdDir = "internal/sketch/std"
+const stdDir = "std"
 
 // inventory reads the worktree, including untracked files that would enter
 // the commit, but not ignored build output. It checks a real package once,
@@ -71,7 +71,7 @@ func inventory(root string) ([]site, error) {
 		}
 		dirs[dir][file] = string(data)
 	}
-	cache := sketchfront.NewCheckCache()
+	cache := stage0front.NewCheckCache()
 	for _, dir := range slices.Sorted(maps.Keys(dirs)) {
 		sources := dirs[dir]
 		files, pkg, err := checkedFiles(root, dir, cache)
@@ -98,7 +98,7 @@ func inventory(root string) ([]site, error) {
 	return all, errors.Join(broken...)
 }
 
-func checkedFiles(root, dir string, cache *sketchfront.CheckCache) (map[string]*syntax.File, *check.Package, error) {
+func checkedFiles(root, dir string, cache *stage0front.CheckCache) (map[string]*syntax.File, *check.Package, error) {
 	files := map[string]*syntax.File{}
 	var pkg *check.Package
 	switch {

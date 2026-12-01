@@ -3,7 +3,7 @@ package v1
 import (
 	"context"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Go calls Ergo (IG11; docs/spec/interop.md, Go calls Ergo). An Ergo

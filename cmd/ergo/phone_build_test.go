@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestPhoneModuleTypechecks is MB2's acceptance check: for each phone

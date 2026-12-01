@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/examples/lintpack/policy"
-	sketchlint "ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/examples/lintpack/policy"
+	sketchlint "github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/lint"
 )
 
 // TestErgoPackAgreesWithGoPack is LINT4's acceptance: the policy pack
@@ -101,7 +101,7 @@ func TestErgoPackAgreesWithGoPack(t *testing.T) {
 	}()
 	for _, seed := range seeds {
 		source, config := lintPackFixture(seed)
-		in := sketchlint.InputOf(sketchfront.Check(source))
+		in := sketchlint.InputOf(stage0front.Check(source))
 		if !in.Checked {
 			t.Fatalf("seed %d: the generated program does not check:\n%s\nreplay: ERGO_LINT4_SEED=%d go test ./cmd/ergo -run TestErgoPackAgreesWithGoPack", seed, source, seed)
 		}

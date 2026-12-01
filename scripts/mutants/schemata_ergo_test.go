@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
+	"github.com/cevr/ergo/internal/ergobuild"
 )
 
 // ergoSchemataRows edit .ergo source a Go test compiles with ergo build
@@ -70,7 +70,7 @@ func main() {
 // is about the builds of the runner, of the ergo command and the
 // processes they run. Mutants: schemata-ergo-spec-unset
 // (testdata/mutants.json), schemata-build-unfolded
-// (internal/sketchfront/testdata/mutants.json).
+// (internal/stage0front/testdata/mutants.json).
 func TestSchemataFoldsErgoRows(t *testing.T) {
 	if testing.Short() {
 		t.Skip("full tier: builds Go")
@@ -79,7 +79,7 @@ func TestSchemataFoldsErgoRows(t *testing.T) {
 		t.Skip("no go command")
 	}
 	ergo := filepath.Join(t.TempDir(), "ergo")
-	if out, err := ergobuild.Command(ergo, "ergo.local/prototype/cmd/ergo").CombinedOutput(); err != nil {
+	if out, err := ergobuild.Command(ergo, "github.com/cevr/ergo/cmd/ergo").CombinedOutput(); err != nil {
 		t.Fatalf("go build cmd/ergo: %v\n%s", err, out)
 	}
 	t.Setenv("ERGO_SCHEMATA_LAW_BIN", ergo)

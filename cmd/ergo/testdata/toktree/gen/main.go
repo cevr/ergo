@@ -1,6 +1,6 @@
 // Command gen writes the input of examples/toktree's workload: exactly N
 // bytes of the repository's own Ergo source, the .ergo files under
-// internal/sketch/std and examples in lexical path order, repeated as
+// std and examples in lexical path order, repeated as
 // often as N needs and cut at N bytes. Run it from the repository root:
 //
 //	gen N
@@ -31,7 +31,7 @@ func main() {
 		os.Exit(2)
 	}
 	var files []string
-	for _, root := range []string{"internal/sketch/std", "examples"} {
+	for _, root := range []string{"std", "examples"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

@@ -1,6 +1,6 @@
 # The graph rows (`ergo graph export`)
 
-The checker's graph of a program as dense rows (CI-SELECT §12, GRAPH-TABLE). Every tool that asks what depends on what (the affected selector, the `layout` lint pack, a project's own workflow through std `codegraph`) reads these rows; none keeps a second analysis. Built by `internal/sketch/graphrows` from what the loader and the checker already resolved: the import specs, SEM's fact tables (`internal/sketch/facts`), the checker's law subjects and tests, and the verdict store's digester (`lower.RunTarget.Inputs`, `lower.TestInputs`).
+The checker's graph of a program as dense rows (CI-SELECT §12, GRAPH-TABLE). Every tool that asks what depends on what (the affected selector, the `layout` lint pack, a project's own workflow through std `codegraph`) reads these rows; none keeps a second analysis. Built by `internal/stage0/graphrows` from what the loader and the checker already resolved: the import specs, SEM's fact tables (`internal/stage0/facts`), the checker's law subjects and tests, and the verdict store's digester (`lower.RunTarget.Inputs`, `lower.TestInputs`).
 
 ```
 ergo graph export [DIR|DIR/...] [--json]

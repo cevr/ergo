@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 type propertyMeta struct {
@@ -104,7 +104,7 @@ func loadStoredCasesForPkg(target string, pkg *check.Package) (map[string][]eval
 // updateCasesStore records any newly refuted shrunk tapes into ergo.cases and,
 // only when prune is true (`ergo test --prune-cases`), removes stored cases
 // that passed and orphaned entries for deleted properties.
-func updateCasesStore(target string, pkg *check.Package, tapes []sketchfront.RefutedTape, passed map[string][]int, prune bool) (pruned, kept int, err error) {
+func updateCasesStore(target string, pkg *check.Package, tapes []stage0front.RefutedTape, passed map[string][]int, prune bool) (pruned, kept int, err error) {
 	if isStdTarget(target) || pkg == nil {
 		return 0, 0, nil
 	}
@@ -169,7 +169,7 @@ func updateCasesStore(target string, pkg *check.Package, tapes []sketchfront.Ref
 
 // recordRefutedTapes appends shrunk tapes of refuted properties to ergo.cases.
 // Existing passing entries are kept untouched until `ergo test --prune-cases`.
-func recordRefutedTapes(target string, pkg *check.Package, tapes []sketchfront.RefutedTape) error {
+func recordRefutedTapes(target string, pkg *check.Package, tapes []stage0front.RefutedTape) error {
 	_, _, err := updateCasesStore(target, pkg, tapes, nil, false)
 	return err
 }
@@ -208,7 +208,7 @@ func writeTapesTempFile(stored map[string][]eval.StoredCase) (dir, file string, 
 type tapeLines struct {
 	next     io.Writer
 	part     []byte
-	recorded []sketchfront.RefutedTape
+	recorded []stage0front.RefutedTape
 	passed   map[string][]int
 }
 
@@ -225,7 +225,7 @@ func (t *tapeLines) Write(p []byte) (int, error) {
 		if rest, ok := strings.CutPrefix(line, "ergo:tape "); ok {
 			if label, enc, ok2 := strings.Cut(rest, "\t"); ok2 {
 				if tape, err := lawledger.DecodeTape(enc); err == nil {
-					t.recorded = append(t.recorded, sketchfront.RefutedTape{Name: label, Tape: tape})
+					t.recorded = append(t.recorded, stage0front.RefutedTape{Name: label, Tape: tape})
 				}
 			}
 			continue
@@ -336,7 +336,7 @@ func pruneCasesNative(opts fileOptions, l loaded, storedCases map[string][]eval.
 	}
 	req := emissionRequest(opts, l, build.ModeTest)
 	req.Output, req.Cache, req.Toolchain, req.Stderr = binary, build.Cache{Root: root}, tc, io.Discard
-	if _, err := sketchfront.Build(l.analysis, req); err != nil {
+	if _, err := stage0front.Build(l.analysis, req); err != nil {
 		return nil, err
 	}
 	tapesDir, tapesFile, err := writeTapesTempFile(storedCases)

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // TestReuseRefusesWhatASweepWouldNotSee: the sweep reuses recorded runs

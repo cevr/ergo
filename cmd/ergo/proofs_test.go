@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // proofFixture is the small module the default run's law edits: lib,
@@ -109,13 +109,13 @@ func proofRun(t *testing.T, dir string, fresh bool) (verdicts map[string]string,
 		}
 		// --fresh computes every law run: each is a run of this request
 		// (a Put), and none prints a verdict another run kept.
-		if ran := lawStore().Puts() - puts; ran < laws || strings.Contains(out.String(), sketchfront.StoredMark) {
+		if ran := lawStore().Puts() - puts; ran < laws || strings.Contains(out.String(), stage0front.StoredMark) {
 			t.Fatalf("%s: --fresh ran %d of %d law runs and printed:\n%s", dir, ran, laws, out.String())
 		}
 	}
 	verdicts = map[string]string{}
 	for _, line := range strings.Split(out.String(), "\n") {
-		name := sketchfront.LineName(line, obligations)
+		name := stage0front.LineName(line, obligations)
 		if name == "" {
 			continue
 		}
@@ -149,7 +149,7 @@ func freshVerdicts(t *testing.T, dir string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := sketchfront.CheckDirForPlatform(dir, platform)
+	a, err := stage0front.CheckDirForPlatform(dir, platform)
 	if err != nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("%s does not check: %v %v", dir, err, a.Diagnostics)
 	}

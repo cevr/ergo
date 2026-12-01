@@ -1,1 +1,1 @@
-module ergo.local/prototype/hosts/opentui
+module github.com/cevr/ergo/hosts/opentui

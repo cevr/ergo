@@ -7,10 +7,10 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/linked/code"
+	"github.com/cevr/ergo/internal/linked/code"
 
-	"ergo.local/prototype/internal/sketch/api"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/api"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const inspectMachineHelp = `usage: ergo inspect machine FILE|DIR [--json]
@@ -215,7 +215,7 @@ func inspectAPICommand(args []string) error {
 }
 
 // inspectFactsCommand prints the facts the run build of the root package
-// exports (sketchfront.InspectFacts).
+// exports (stage0front.InspectFacts).
 func inspectFactsCommand(args []string) error {
 	asJSON := false
 	var rest []string
@@ -237,19 +237,19 @@ func inspectFactsCommand(args []string) error {
 	if !l.result.Checked || l.analysis.Checked() == nil {
 		return refuseUnchecked(l, opts)
 	}
-	facts, err := sketchfront.InspectFacts(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
+	facts, err := stage0front.InspectFacts(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		return printJSON(facts)
 	}
-	_, err = os.Stdout.WriteString(sketchfront.FactsText(facts))
+	_, err = os.Stdout.WriteString(stage0front.FactsText(facts))
 	return err
 }
 
 // inspectFormsCommand prints the form sites of the root package's run
-// build (sketchfront.InspectForms).
+// build (stage0front.InspectForms).
 func inspectFormsCommand(args []string) error {
 	asJSON := false
 	var rest []string
@@ -271,14 +271,14 @@ func inspectFormsCommand(args []string) error {
 	if !l.result.Checked || l.analysis.Checked() == nil {
 		return refuseUnchecked(l, opts)
 	}
-	sites, err := sketchfront.InspectForms(l.analysis, l.source.Admitted())
+	sites, err := stage0front.InspectForms(l.analysis, l.source.Admitted())
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		return printJSON(sites)
 	}
-	_, err = os.Stdout.WriteString(sketchfront.FormsText(sites))
+	_, err = os.Stdout.WriteString(stage0front.FormsText(sites))
 	return err
 }
 
@@ -317,14 +317,14 @@ func inspectRewritesCommand(args []string) error {
 	if !l.result.Checked || l.analysis.Checked() == nil {
 		return refuseUnchecked(l, opts)
 	}
-	sites, err := sketchfront.InspectRewrites(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
+	sites, err := stage0front.InspectRewrites(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
 	if err != nil {
 		return err
 	}
 	if asJSON {
 		return printJSON(sites)
 	}
-	_, err = os.Stdout.WriteString(sketchfront.RewritesText(sites))
+	_, err = os.Stdout.WriteString(stage0front.RewritesText(sites))
 	return err
 }
 

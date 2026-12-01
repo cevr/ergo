@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestIRLenMethod kills lower-len-method-receiver and

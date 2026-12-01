@@ -11,11 +11,11 @@ import (
 	"strings"
 	"testing"
 
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 type ergoLintFinding struct {
@@ -232,7 +232,7 @@ func runLintDumpOnAnalyses(
 	configJSON string,
 	presets []string,
 	closed bool,
-	as []sketchfront.Analysis,
+	as []stage0front.Analysis,
 	diskDirByUnit map[string]string,
 ) (goFindings []lint.Finding, ergoFindings []ergoLintFinding) {
 	t.Helper()
@@ -270,7 +270,7 @@ func runLintDumpOnAnalyses(
 // lintDumpManifest writes lintdump's corpus manifest for the analyses'
 // units, each once, in tmp, and returns its path with the units as one
 // Go lint input.
-func lintDumpManifest(t *testing.T, tmp string, as []sketchfront.Analysis, diskDirByUnit map[string]string) (string, lint.Input) {
+func lintDumpManifest(t *testing.T, tmp string, as []stage0front.Analysis, diskDirByUnit map[string]string) (string, lint.Input) {
 	t.Helper()
 	var manifestLines []string
 	var combinedIn lint.Input
@@ -511,7 +511,7 @@ func firstN(xs []string, n int) []string {
 }
 
 // TestCompilerLintAgrees proves 100% diagnostic, config, file-case, and suppression
-// parity between self-hosted compiler/lint and Go internal/sketch/lint across
+// parity between self-hosted compiler/lint and Go internal/stage0/lint across
 // planted rule fixtures and real repository packages (compiler, std, modules).
 func TestCompilerLintAgrees(t *testing.T) {
 	ctx, cancel := testwait.Context(t, context.Background())
@@ -651,7 +651,7 @@ test EmptyTest {
 				t.Fatal(err)
 			}
 		}
-		as, _, err := sketchfront.CheckTree(tmp)
+		as, _, err := stage0front.CheckTree(tmp)
 		if err != nil {
 			t.Fatalf("CheckTree planted fixtures: %v", err)
 		}
@@ -713,7 +713,7 @@ test EmptyTest {
 	var names, sites []string
 	for _, c := range corpusDirs {
 		t.Run("Corpus_"+c.name, func(t *testing.T) {
-			as, _, err := sketchfront.CheckTree(c.dir)
+			as, _, err := stage0front.CheckTree(c.dir)
 			if err != nil {
 				t.Fatalf("CheckTree(%s): %v", c.dir, err)
 			}
@@ -731,7 +731,7 @@ test EmptyTest {
 			sites = append(sites, findingSites(c.name, goF, ergoF)...)
 			t.Logf("%s: compared %d Go findings with %d Ergo findings", c.name, len(goF), len(ergoF))
 
-			var checkedOnly []sketchfront.Analysis
+			var checkedOnly []stage0front.Analysis
 			var uncheckedRoots []string
 			for _, a := range as {
 				if lint.InputOf(a).Checked {
@@ -794,11 +794,11 @@ func BenchmarkLintSelfHostVsGo(b *testing.B) {
 	goIn := lint.Input{
 		Checked: true,
 		Units: []lint.Unit{{
-			Path: "compiler/lint", Module: "ergo.local/prototype/compiler", Files: goFiles,
+			Path: "compiler/lint", Module: "github.com/cevr/ergo/compiler", Files: goFiles,
 		}},
 	}
 	fileIdx := make([]int, len(rels))
-	pkgMeta := []string{"ergo.local/prototype/compiler", "compiler/lint", "lint", "lint", ""}
+	pkgMeta := []string{"github.com/cevr/ergo/compiler", "compiler/lint", "lint", "lint", ""}
 
 	b.Run("Go", func(b *testing.B) {
 		b.ReportAllocs()

@@ -10,7 +10,7 @@ import (
 )
 
 // .ergo coverage (GATE2 GT7, GT7b). In the coverage pass the runner sets
-// ERGO_COVER_GO (internal/sketch/build, cover.go) for every child, so each
+// ERGO_COVER_GO (internal/stage0/build, cover.go) for every child, so each
 // program the ergo CLI builds while a test runs is a coverage build of a
 // copy of its lowered module, at DIR/KEY with import path
 // ergo.local/cover/KEY, and writes its counters to the test's GOCOVERDIR.
@@ -28,7 +28,7 @@ import (
 // with no .ergo position (the runtime, a body with neither), though its Go
 // position goes on.
 
-// coverGoVariable is internal/sketch/build's CoverVariable.
+// coverGoVariable is internal/stage0/build's CoverVariable.
 const coverGoVariable = "ERGO_COVER_GO"
 
 // coverGoModule is the module path prefix of a coverage copy.
@@ -38,7 +38,7 @@ const coverGoModule = "ergo.local/cover/"
 const coverMark = "//ergo:cover "
 
 // stdTree is where a cover mark's std/… path lives in the checkout.
-const stdTree = "internal/sketch/std/"
+const stdTree = "std/"
 
 // ergoPos is a position of .ergo source: a path (absolute, or std/… of a
 // cover mark) and a line.
@@ -76,7 +76,7 @@ func (m *ergoMapper) blocks(name string, lo, hi int) []blockKey {
 		return nil
 	}
 	// rest is KEY/BASE, or KEY/DIR/BASE for a package below the copy's
-	// root (a program of internal/sketch/lower's dispatcher, p/NAME);
+	// root (a program of internal/stage0/lower's dispatcher, p/NAME);
 	// key is the package's directory in the copy.
 	at := strings.LastIndexByte(rest, '/')
 	if at <= 0 || strings.Contains(rest, "..") {

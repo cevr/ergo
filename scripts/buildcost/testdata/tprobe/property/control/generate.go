@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
 )
 
 func generate(r *rand.Rand) string {
@@ -25,7 +25,7 @@ func generate(r *rand.Rand) string {
 	return g.b.String()
 }
 
-func alignInputs() []sketchtest.Input {
+func alignInputs() []fixtures.Input {
 	kinds := []struct {
 		name, open, close string
 		row               func(i, size int) string
@@ -46,7 +46,7 @@ func alignInputs() []sketchtest.Input {
 		"rising":      {11, 16, 23, 32, 47, 67, 96},
 		"steps":       {20, 45, 50, 60, 12},
 	}
-	var out []sketchtest.Input
+	var out []fixtures.Input
 	for _, kind := range kinds {
 		for name, widths := range tapers {
 			var b strings.Builder
@@ -58,7 +58,7 @@ func alignInputs() []sketchtest.Input {
 				b.WriteString(kind.row(len(widths)+i, 4))
 			}
 			b.WriteString(kind.close)
-			out = append(out, sketchtest.Input{Name: "align/" + kind.name + "/" + name, Src: b.String()})
+			out = append(out, fixtures.Input{Name: "align/" + kind.name + "/" + name, Src: b.String()})
 		}
 	}
 	return out

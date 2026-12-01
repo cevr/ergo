@@ -1,6 +1,6 @@
 package v1
 
-import "ergo.local/prototype/runtime/rt"
+import "github.com/cevr/ergo/runtime/rt"
 
 // The static exit form (FLIP F7 STATIC-EXIT). A frame whose scope exists
 // only for its exit actions (scope.OnExit), where no action starts a task

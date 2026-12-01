@@ -1,5 +1,5 @@
 {
-  "about": "sorted-insert's planted mutant: the property drawn with std gen finds it, shrinks it and reports the seed, the named draws and a replay call. std gen's own rows are in internal/sketch/stdlib/testdata/mutants.json.",
+  "about": "sorted-insert's planted mutant: the property drawn with std gen finds it, shrinks it and reports the seed, the named draws and a replay call. std gen's own rows are in internal/stage0/stdlib/testdata/mutants.json.",
   "mutants": [
     {
       "name": "insert-before-equal-or-one-less",

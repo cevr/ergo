@@ -5,7 +5,7 @@
 // each layer against its anchor in the window and hit-tests the top
 // layer first.
 
-import ergo.local/prototype/hosts/mygo/desktop
+import github.com/cevr/ergo/hosts/mygo/desktop
 import machines
 import option
 import ui

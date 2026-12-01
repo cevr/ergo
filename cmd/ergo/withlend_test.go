@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // TestWithResourceLending builds Go because a checked package can still

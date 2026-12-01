@@ -5,8 +5,8 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // NetReceivedFDs is net.ReceivedFDs: data and file descriptors received

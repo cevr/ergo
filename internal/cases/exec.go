@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // RemoveAll removes a case directory, first making its folders writable, as a

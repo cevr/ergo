@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // The coverage store (GATE2 GT6). The coverage pass runs every test of

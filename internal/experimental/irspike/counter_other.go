@@ -7,7 +7,7 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // Cost is the counted work of one command and its descendants. Off Linux

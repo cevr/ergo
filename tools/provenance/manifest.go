@@ -8,7 +8,7 @@ import (
 )
 
 // Manifest is one package's provenance contract. It lives in one plain text
-// file beside the package (internal/sketch/check/testdata/provenance-manifest.txt
+// file beside the package (internal/stage0/check/testdata/provenance-manifest.txt
 // for the checker), read by this analyzer through its -manifest flag and by
 // the package's own tests, so it has exactly one copy.
 //

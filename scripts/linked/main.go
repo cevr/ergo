@@ -45,8 +45,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/linked"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/linked"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 var (
@@ -187,7 +187,7 @@ func generate(root string) error {
 // the compiler's, not their testdata.
 func sources(root string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, dir := range []string{"internal/sketch/std", "compiler"} {
+	for _, dir := range []string{"std", "compiler"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -228,7 +228,7 @@ type heldFile struct{ orig, src string }
 // tree the linked parser reads answers none. It writes nothing.
 func refused(root string) (map[string]heldFile, error) {
 	held := map[string]heldFile{}
-	for _, dir := range []string{"internal/sketch/std", "compiler"} {
+	for _, dir := range []string{"std", "compiler"} {
 		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return err

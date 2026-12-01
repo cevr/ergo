@@ -2,7 +2,7 @@ import compiler/ir
 import slices
 import strings
 
-// TabsFolded is file with the Go route's memo tables (internal/sketch/lower
+// TabsFolded is file with the Go route's memo tables (internal/stage0/lower
 // tabulate.go) folded away, by the IR head's Tabs: one record per table,
 // its pure function, the global of its flags, the global of its values and
 // its Fill. The Go text calls a tabulated function as

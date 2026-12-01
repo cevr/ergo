@@ -7,9 +7,9 @@ import (
 	"runtime"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestExecInWritesOnlyTheFolder: a command of the test's folder, run by

@@ -38,7 +38,7 @@ const (
 // defaultStepMemory is the step budget unless stepMemoryVariable sets one:
 // the owner's figure (2026-10-30). An uncached gate on main e36c9471 with
 // -count=1 measured these step peaks: "go test (other packages)" 2.5G (it
-// holds internal/sketch/check, which durations.json does not shard),
+// holds internal/stage0/check, which durations.json does not shard),
 // "go test ./cmd/ergo" 602M, "go test build" 560M (1.0G with a cold build
 // cache), every other step under 110M. So 8G leaves the largest step more
 // than 3x headroom, and a runaway test, such as the checker test that

@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // reapEnded runs on each SIGCHLD in the run's reaper. It must reap each

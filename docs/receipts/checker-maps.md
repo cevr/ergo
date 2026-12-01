@@ -1,11 +1,11 @@
 # Receipt: the checker's pointer-keyed maps (SELFLAYOUT SL8)
 
-Unit SL8 of the self-layout plan (`self-layout/plan.md` §4.1, in the run folder): a counted census of the maps of `internal/sketch/check` whose key is a pointer or an interface (a node, a declaration, an object or a type), before the capstone's S3 fixes the checker's tables. For each table: how many entries it holds on a corpus, how many keys it could hold, how the code reads it, and the layout that follows (std `dense`: `Col`, `Side`, `Sparse`, or a `Pool` of short lists). Receipt only: no product code changed.
+Unit SL8 of the self-layout plan (`self-layout/plan.md` §4.1, in the run folder): a counted census of the maps of `internal/stage0/check` whose key is a pointer or an interface (a node, a declaration, an object or a type), before the capstone's S3 fixes the checker's tables. For each table: how many entries it holds on a corpus, how many keys it could hold, how the code reads it, and the layout that follows (std `dense`: `Col`, `Side`, `Sparse`, or a `Pool` of short lists). Receipt only: no product code changed.
 
 ## Pins and method
 
 - Head: `main` `e02194103`. Go 1.27.0, linux/amd64. All numbers are counts (entries, objects, probes), so they do not depend on the host's load.
-- **Inventory** (static): `go/types` over the non-test files of `internal/sketch/check`; every variable of map type whose key is a pointer or an interface. Uses are classified by syntax: read by key (`m[k]` as a value), written (`m[k] = v`, `m[k]++`, `clear`), in a loop (`range m`), `delete`, `len`, and passed (the map itself assigned, returned or given to a call).
+- **Inventory** (static): `go/types` over the non-test files of `internal/stage0/check`; every variable of map type whose key is a pointer or an interface. Uses are classified by syntax: read by key (`m[k]` as a value), written (`m[k] = v`, `m[k]++`, `clear`), in a loop (`range m`), `delete`, `len`, and passed (the map itself assigned, returned or given to a call).
 - **Census** (dynamic): every std package checked from source (50), then the `cmd/*` packages of every module under `examples/` and every package they import (264 packages checked in all). At the end of each package's check, a temporary hook (never committed) walks the checker's object graph by reflection. For each map-typed field it sums the entries over every instance met, counts the distinct keys, and records the dynamic types of the keys. Every distinct object is counted once per type; that count is the **key population** a table keyed by that type could cover. Std's objects are counted once for the whole run, a module's once per module.
 - **Fill** is distinct keys over the population. For a table keyed by syntax nodes two fills are given: over every node of the corpus (327,027 nodes, comments and files aside), the fill of one column over a single node id space, and over the nodes of the kinds that occur as its keys, the fill of a column on that kind's own rows.
 - The tools and the raw counts are in the run folder: `self-layout/SL8/tools/` (`static.go`, `dyn.go`, `hook.diff`, `report.ts`), `static.tsv`, `dyn.tsv`, `table.md`.
@@ -279,68 +279,68 @@ Read by key / written / in a loop / deleted / len / passed are use sites in the 
 
 | Table (field) | Key → value | Lifetime | Instances | Entries (sum of peaks) | Largest | Distinct keys | Key population | Fill | Layout |
 | --- | --- | --- | ---: | ---: | ---: | ---: | --- | ---: | --- |
-| `lendWalk.parent` (lend.go:31) | `ergo.local/prototype/internal/sketch/syntax.Node` → `ergo.local/prototype/internal/sketch/syntax.Node` | walker (one per call) | 7156 | 423362 | 912 | 242180 | 327027 45 kinds | 74.1% | Col |
+| `lendWalk.parent` (lend.go:31) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `github.com/cevr/ergo/internal/stage0/syntax.Node` | walker (one per call) | 7156 | 423362 | 912 | 242180 | 327027 45 kinds | 74.1% | Col |
 | `inferer.set` (call.go:456) | `*TypeParam` → `bool` | walker (one per call) | 41747 | 43672 | 7 | 401 | 563 TypeParam | 71.2% | Col, epoch-stamped (each key set 109 times) |
 | `escWalk.declDepth` (escaping.go:108) | `*Var` → `int` | walker (one per call) | 653 | 16329 | 248 | 16329 | 25577 Var | 63.8% | Col |
 | `escWalk.varFrame` (escaping.go:99) | `*Var` → `int` | walker (one per call) | 653 | 16329 | 248 | 16329 | 25577 Var | 63.8% | Col |
 | `lendWalk.points` (lend.go:32) | `*Var` → `lendPoint` | walker (one per call) | 7156 | 16041 | 42 | 9131 | 25577 Var | 35.7% | Scratch |
 | `footprinter.nodes` (footprint.go:100) | `any` → `*fpNode` | walker (one per call) | 267 | 4957 | 133 | 4957 | 20307 8 kinds | 24.4% | Side |
-| `refWalker.callees` (refs.go:86) | `ergo.local/prototype/internal/sketch/syntax.Node` → `bool` | walker (one per call) | 3345 | 4820 | 32 | 4820 | 140923 Ident | 3.4% | Scratch |
+| `refWalker.callees` (refs.go:86) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `bool` | walker (one per call) | 3345 | 4820 | 32 | 4820 | 140923 Ident | 3.4% | Scratch |
 | `checker.refs` (check.go:193) | `any` → `map[any]bool` | inside a pass (267 resets) | 267 | 3345 | 115 | 3345 | 3742 Func+pkgVar | 89.4% | Col |
 | `checker.valueRefs` (check.go:194) | `any` → `map[*Func][2]useSite` | inside a pass (267 resets) | 267 | 3345 | 115 | 3345 | 3742 Func+pkgVar | 89.4% | Col |
 | `refWalker.refs` (refs.go:80) | `any` → `bool` | walker (one per call) | 3345 | 3257 | 12 | 2045 | 3742 Func+pkgVar | 54.6% | alias (another table's map) |
 | `checker.group` (check.go:200) | `*Func` → `bool` | inside a pass (3324 resets) | 3324 | 3048 | 4 | 3048 | 3445 Func | 88.5% | Col |
-| `ownWalk.loopMemo` (ownership.go:219) | `ergo.local/prototype/internal/sketch/syntax.Node` → `*ownLoopMemo` | walker (one per call) | 10441 | 2433 | 6 | 1364 | 1411 ForStmt+RangeStmt | 96.7% | Col |
+| `ownWalk.loopMemo` (ownership.go:219) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `*ownLoopMemo` | walker (one per call) | 10441 | 2433 | 6 | 1364 | 1411 ForStmt+RangeStmt | 96.7% | Col |
 | `inferer.m` (call.go:455) | `*TypeParam` → `Type` | walker (one per call) | 41747 | 2376 | 7 | 394 | 563 TypeParam | 70.0% | Col, epoch-stamped (each key set 6 times) |
-| `escWalk.writes` (escaping.go:109) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `bool` | walker (one per call) | 653 | 1962 | 43 | 1962 | 140923 Ident | 1.4% | Scratch |
+| `escWalk.writes` (escaping.go:109) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `bool` | walker (one per call) | 653 | 1962 | 43 | 1962 | 140923 Ident | 1.4% | Scratch |
 | `fpNode.caps` (footprint.go:68) | `*TypeName` → `Type` | walker (one per call) | 1082 | 1800 | 7 | 53 | 3678 TypeName | 1.4% | Scratch |
 | `operand.self` (expr.go:50) | `*TypeParam` → `Type` | walker (one per call) | 1291 | 1561 | 2 | 52 | 563 TypeParam | 9.2% | alias (another table's map) |
 | `refWalker.values` (refs.go:84) | `*Func` → `[2]useSite` | walker (one per call) | 3345 | 1407 | 9 | 800 | 3445 Func | 23.2% | Scratch |
 | `escWalk.events` (escaping.go:110) | `*Var` → `[]mutEvent` | walker, reset per use (876 resets) | 876 | 1336 | 10 | 1336 | 25577 Var | 5.2% | Scratch |
-| `checker.selfRes` (check.go:303) | `*ergo.local/prototype/internal/sketch/syntax.SelectorExpr` → `*Func` | inside a pass (47 resets) | 47 | 1141 | 165 | 1141 | 21517 SelectorExpr | 5.3% | Side |
+| `checker.selfRes` (check.go:303) | `*github.com/cevr/ergo/internal/stage0/syntax.SelectorExpr` → `*Func` | inside a pass (47 resets) | 47 | 1141 | 165 | 1141 | 21517 SelectorExpr | 5.3% | Side |
 | `ownWalk.slot` (ownership.go:210) | `*Var` → `int` | walker, reset per use (922 resets) | 10441 | 795 | 9 | 466 | 25577 Var | 1.8% | Scratch |
 | `inferer.joined` (call.go:459) | `*TypeParam` → `bool` | walker (one per call) | 309 | 650 | 4 | 135 | 563 TypeParam | 24.0% | Scratch |
 | `ownWalk.copies` (ownership.go:234) | `*TypeParam` → `CopySite` | walker (one per call) | 3049 | 166 | 4 | 165 | 563 TypeParam | 29.3% | Scratch |
-| `refWalker.argRows` (refs.go:89) | `ergo.local/prototype/internal/sketch/syntax.Node` → `[2]bool` | walker (one per call) | 3345 | 136 | 7 | 136 | 320 FuncLit | 42.5% | Scratch |
+| `refWalker.argRows` (refs.go:89) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `[2]bool` | walker (one per call) | 3345 | 136 | 7 | 136 | 320 FuncLit | 42.5% | Scratch |
 | `escWalk.addressed` (escaping.go:118) | `*Var` → `bool` | walker, reset per use (6739 resets) | 7392 | 81 | 2 | 81 | 25577 Var | 0.3% | Scratch |
 | `checker.groupValue` (check.go:201) | `*Func` → `[2]groupSite` | inside a pass (3324 resets) | 3324 | 58 | 4 | 58 | 3445 Func | 1.7% | Scratch |
 | `checker.pinKept` (check.go:350) | `any` → `[]guardedUse` | inside a pass (3324 resets) | 3324 | 58 | 4 | 58 | 3445 Func | 1.7% | Scratch |
 | `checker.guardedRefs` (check.go:371) | `any` → `[]guardedUse` | inside a pass (267 resets) | 267 | 20 | 2 | 20 | 3742 Func+pkgVar | 0.5% | Side |
 | `contextPass.nodes` (contextsum.go:351) | `*Context` → `*contextNode` | walker (one per call) | 114 | 18 | 2 | 18 | 286 Context | 6.3% | Side |
 | `escWalk.litUses` (escaping.go:132) | `*Var` → `[]litUse` | walker, reset per use (6739 resets) | 7392 | 17 | 4 | 17 | 25577 Var | 0.1% | Scratch |
-| `escWalk.litVar` (escaping.go:131) | `*ergo.local/prototype/internal/sketch/syntax.FuncLit` → `*Var` | walker, reset per use (6739 resets) | 7392 | 17 | 4 | 17 | 320 FuncLit | 5.3% | Scratch |
+| `escWalk.litVar` (escaping.go:131) | `*github.com/cevr/ergo/internal/stage0/syntax.FuncLit` → `*Var` | walker, reset per use (6739 resets) | 7392 | 17 | 4 | 17 | 320 FuncLit | 5.3% | Scratch |
 | `escWalk.localUses` (escaping.go:133) | `*Var` → `[]mutEvent` | walker, reset per use (6739 resets) | 7392 | 15 | 3 | 15 | 25577 Var | 0.1% | Scratch |
-| `lendWalk.loans` (lend.go:33) | `ergo.local/prototype/internal/sketch/syntax.Node` → `[]resourceLoan` | walker, reset per use (287 resets) | 7156 | 10 | 2 | 5 | 9647 BlockStmt+FuncLit | 0.1% | Scratch |
+| `lendWalk.loans` (lend.go:33) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `[]resourceLoan` | walker, reset per use (287 resets) | 7156 | 10 | 2 | 5 | 9647 BlockStmt+FuncLit | 0.1% | Scratch |
 | `footprinter.trimmed` (footprint.go:107) | `*Context` → `[]trimmedNode` | walker (one per call) | 1 | 1 | 1 | 1 | 286 Context | 0.3% | Side |
 | `checker.grew` (check.go:282) | `*Func` → `[2]bool` | inside a pass (3324 resets) | 3324 | 0 | 0 | 0 | 0 ? | — | none (no entry on the corpus) |
 | `escWalk.aliases` (escaping.go:114) | `*Var` → `[]*Var` | walker, reset per use (6739 resets) | 7392 | 0 | 0 | 0 | 0 ? | — | none (no entry on the corpus) |
 | `escWalk.borrowHolders` (escaping.go:121) (new since SL8) | `*Var` → `Type` | walker (one per call) | 653 | 0 | 0 | 0 | 0 ? | — | none (no entry on the corpus) |
-| `bodySum.embeds` (contextsum.go:227) | `*ergo.local/prototype/internal/sketch/syntax.ContextEntry` → `*Context` | never made (owner seen 8303 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.guardTrace` (check.go:346) | `ergo.local/prototype/internal/sketch/syntax.Node` → `frameVerdict` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.intoInvalid` (check.go:252) | `ergo.local/prototype/internal/sketch/syntax.Expr` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.lateEdges` (check.go:121) (new since SL8) | `*ergo.local/prototype/internal/sketch/syntax.FuncDecl` → `[]*ergo.local/prototype/internal/sketch/syntax.FuncDecl` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.mapInstances` (check.go:419) | `*ergo.local/prototype/internal/sketch/syntax.MapType` → `*ergo.local/prototype/internal/sketch/syntax.IndexExpr` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.owners` (check.go:171) | `ergo.local/prototype/internal/sketch/syntax.Node` → `*fileInfo` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.refusedWheres` (check.go:425) | `*fileInfo` → `[][2]ergo.local/prototype/internal/sketch/syntax.Pos` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.relHit` (check.go:114) (new since SL8) | `ergo.local/prototype/internal/sketch/syntax.Node` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.relSeeds` (check.go:113) (new since SL8) | `ergo.local/prototype/internal/sketch/syntax.Node` → `relSeed` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.selfFinal` (check.go:306) | `*ergo.local/prototype/internal/sketch/syntax.SelectorExpr` → `*Func` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.useGens` (check.go:368) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `[]int` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `checker.wireEdges` (check.go:121) (new since SL8) | `*ergo.local/prototype/internal/sketch/syntax.FuncDecl` → `[]*ergo.local/prototype/internal/sketch/syntax.FuncDecl` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `contextGroup.embeds` (contextsum.go:93) | `*ergo.local/prototype/internal/sketch/syntax.ContextEntry` → `*Context` | never made (owner seen 628 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `bodySum.embeds` (contextsum.go:227) | `*github.com/cevr/ergo/internal/stage0/syntax.ContextEntry` → `*Context` | never made (owner seen 8303 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.guardTrace` (check.go:346) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `frameVerdict` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.intoInvalid` (check.go:252) | `github.com/cevr/ergo/internal/stage0/syntax.Expr` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.lateEdges` (check.go:121) (new since SL8) | `*github.com/cevr/ergo/internal/stage0/syntax.FuncDecl` → `[]*github.com/cevr/ergo/internal/stage0/syntax.FuncDecl` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.mapInstances` (check.go:419) | `*github.com/cevr/ergo/internal/stage0/syntax.MapType` → `*github.com/cevr/ergo/internal/stage0/syntax.IndexExpr` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.owners` (check.go:171) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `*fileInfo` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.refusedWheres` (check.go:425) | `*fileInfo` → `[][2]github.com/cevr/ergo/internal/stage0/syntax.Pos` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.relHit` (check.go:114) (new since SL8) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.relSeeds` (check.go:113) (new since SL8) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `relSeed` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.selfFinal` (check.go:306) | `*github.com/cevr/ergo/internal/stage0/syntax.SelectorExpr` → `*Func` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.useGens` (check.go:368) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `[]int` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `checker.wireEdges` (check.go:121) (new since SL8) | `*github.com/cevr/ergo/internal/stage0/syntax.FuncDecl` → `[]*github.com/cevr/ergo/internal/stage0/syntax.FuncDecl` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `contextGroup.embeds` (contextsum.go:93) | `*github.com/cevr/ergo/internal/stage0/syntax.ContextEntry` → `*Context` | never made (owner seen 628 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `escWalk.keeps` (escaping.go:124) (new since SL8) | `*Func` → `map[*TypeParam]string` | never made (owner seen 1207 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `keepWalk.declared` (borrowtargs.go:92) (new since SL8) | `*Var` → `int` | never made (owner not built on the corpus) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `mentioner.seen` (authority.go:343) | `Type` → `bool` | never made (owner not built on the corpus) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `monoState.bad` (mono.go:34) | `*TypeParam` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `monoState.reported` (mono.go:35) | `*TypeParam` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 | `ownWalk.borrow` (ownership.go:237) | `*Var` → `*Var` | never made (owner seen 10441 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `patResolver.own` (match.go:109) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `bool` | never made (owner seen 4384 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `refWalker.binders` (refs.go:112) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `refWalker.idents` (refs.go:110) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `any` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `refWalker.nameIdents` (refs.go:111) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `refWalker.undecided` (refs.go:113) | `*ergo.local/prototype/internal/sketch/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `refWalker.visited` (refs.go:114) | `ergo.local/prototype/internal/sketch/syntax.Node` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
-| `testState.stray` (tests.go:54) | `*ergo.local/prototype/internal/sketch/syntax.AssertStmt` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `patResolver.own` (match.go:109) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `bool` | never made (owner seen 4384 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `refWalker.binders` (refs.go:112) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `refWalker.idents` (refs.go:110) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `any` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `refWalker.nameIdents` (refs.go:111) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `refWalker.undecided` (refs.go:113) | `*github.com/cevr/ergo/internal/stage0/syntax.Ident` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `refWalker.visited` (refs.go:114) | `github.com/cevr/ergo/internal/stage0/syntax.Node` → `bool` | never made (owner seen 10035 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
+| `testState.stray` (tests.go:54) | `*github.com/cevr/ergo/internal/stage0/syntax.AssertStmt` → `bool` | never made (owner seen 11214 times, field nil) | 0 | 0 | 0 | 0 | — | — | none (no entry on the corpus) |
 
 ### C0a: Locals
 

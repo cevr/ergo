@@ -21,12 +21,12 @@
 // scene's screenshot of ui.TestHost, is not a desktop command.
 
 import actor
-import ergo.local/prototype/examples/drawgui/canvas
-import ergo.local/prototype/examples/drawgui/files
-import ergo.local/prototype/examples/drawgui/script
-import ergo.local/prototype/examples/drawgui/window
-import ergo.local/prototype/hosts/mygo/desktop
-import go ergo.local/prototype/hosts/mygo/screen
+import github.com/cevr/ergo/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/files
+import github.com/cevr/ergo/examples/drawgui/script
+import github.com/cevr/ergo/examples/drawgui/window
+import github.com/cevr/ergo/hosts/mygo/desktop
+import go github.com/cevr/ergo/hosts/mygo/screen
 import fs
 import io
 import machines

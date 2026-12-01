@@ -109,7 +109,7 @@ func TestScratch(t *testing.T) {
 }
 `,
 	"p/testdata/x.txt": "x\n",
-	// An embedded file the package observes as internal/sketch/std does
+	// An embedded file the package observes as std does
 	// (embedObserveVariable; gate-speed GS9), in a folder below the package
 	// as std's are.
 	"p/e.go": `package p
@@ -200,7 +200,7 @@ var selectionEdits = []selectionEdit{
 // edit alone also gets exactly the selection its row names: the tests whose
 // blocks or reads it touches, or every test when it is outside a function
 // body or in a test file. An edit of an embedded file the package observes
-// (observedEmbeds, as internal/sketch/std does; gate-speed GS9) reaches its
+// (observedEmbeds, as std does; gate-speed GS9) reaches its
 // readers only, and a shared GOTMPDIR that the tests change reaches no test
 // (GS10).
 //

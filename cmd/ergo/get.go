@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const getHelp = "usage: ergo get MODULE[@VERSION]...\n\n" +
@@ -48,14 +48,14 @@ func getCommand(args []string) error {
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo get: " + err.Error()}
 	}
-	root, name, err := sketchfront.FindModule(cwd)
+	root, name, err := stage0front.FindModule(cwd)
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo get: " + err.Error()}
 	}
 	if err := useGoCommand(); err != nil {
 		return exitStatusError{code: 1, message: "ergo get: " + err.Error()}
 	}
-	kept, err := keepFiles(root, sketchfront.GoModFile, sketchfront.GoSumFile)
+	kept, err := keepFiles(root, stage0front.GoModFile, stage0front.GoSumFile)
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo get: " + err.Error()}
 	}
@@ -67,7 +67,7 @@ func getCommand(args []string) error {
 		}
 		return exitStatusError{code: 1, message: "ergo get: " + message}
 	}
-	if kept.files[sketchfront.GoModFile] == nil {
+	if kept.files[stage0front.GoModFile] == nil {
 		if err := goIn(root, "mod", "init", name); err != nil {
 			return fail(err.Error())
 		}
@@ -77,7 +77,7 @@ func getCommand(args []string) error {
 	}
 	var lines []string
 	for _, path := range paths {
-		r, err := sketchfront.Required(root, path)
+		r, err := stage0front.Required(root, path)
 		switch {
 		case err != nil:
 			return fail(err.Error())

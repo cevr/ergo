@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 type nativeMutantVerdict struct {

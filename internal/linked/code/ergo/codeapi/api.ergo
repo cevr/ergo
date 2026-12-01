@@ -6,17 +6,46 @@ import sync
 
 // Request is one call of code.Reader: a variant per operation, whose fields
 // are the operation's parameters. It is the request every transport carries.
-type Request = DescribeRequest{} | SymbolsRequest{Q code.SymbolQuery} | SymbolRequest{A string} | ReferencesRequest{Q code.RefQuery} | CallsRequest{Q code.CallQuery} | ApiRequest{Q code.ApiQuery} | ReachRequest{Q code.ReachQuery} | MachineOfRequest{A string}
+type Request =
+	| DescribeRequest{}
+	| SymbolsRequest{Q code.SymbolQuery}
+	| SymbolRequest{A string}
+	| ReferencesRequest{Q code.RefQuery}
+	| CallsRequest{Q code.CallQuery}
+	| ApiRequest{Q code.ApiQuery}
+	| ReachRequest{Q code.ReachQuery}
+	| MachineOfRequest{A string}
 
 // Op is an operation of code.Reader: what a policy matches on.
-type Op = DescribeOp{} | SymbolsOp{} | SymbolOp{} | ReferencesOp{} | CallsOp{} | ApiOp{} | ReachOp{} | MachineOfOp{}
+type Op =
+	| DescribeOp{}
+	| SymbolsOp{}
+	| SymbolOp{}
+	| ReferencesOp{}
+	| CallsOp{}
+	| ApiOp{}
+	| ReachOp{}
+	| MachineOfOp{}
 
 // Reply is the value of an operation: a variant per operation.
-type Reply = DescribeReply{Value code.Summary} | SymbolsReply{Value code.SymbolPage} | SymbolReply{Value code.Decl} | ReferencesReply{Value code.SitePage} | CallsReply{Value code.CallPage} | ApiReply{Value code.ApiView} | ReachReply{Value code.ReachPage} | MachineOfReply{Value code.MachineView}
+type Reply =
+	| DescribeReply{Value code.Summary}
+	| SymbolsReply{Value code.SymbolPage}
+	| SymbolReply{Value code.Decl}
+	| ReferencesReply{Value code.SitePage}
+	| CallsReply{Value code.CallPage}
+	| ApiReply{Value code.ApiView}
+	| ReachReply{Value code.ReachPage}
+	| MachineOfReply{Value code.MachineView}
 
 // Failure is a failure of an operation: a variant per failure type of
 // any row, named like the type (its JSON tag).
-type Failure = NoSymbol{E code.NoSymbol} | Ambiguous{E code.Ambiguous} | NotCallable{E code.NotCallable} | NoPackage{E code.NoPackage} | NotMachine{E code.NotMachine}
+type Failure =
+	| NoSymbol{E code.NoSymbol}
+	| Ambiguous{E code.Ambiguous}
+	| NotCallable{E code.NotCallable}
+	| NoPackage{E code.NoPackage}
+	| NotMachine{E code.NotMachine}
 
 // Outcome is what one call ends in: its operation's value or one of
 // its failures.
@@ -95,19 +124,33 @@ func Schema(op Op) json.Value {
 	case DescribeOp:
 		json.Literal("{\"type\":\"object\",\"properties\":{}}")
 	case SymbolsOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"match\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"kind\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"package\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\",\"match\",\"kind\",\"package\",\"offset\",\"limit\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"name\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"match\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"kind\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"package\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"name\",\"match\",\"kind\",\"package\",\"offset\",\"limit\"]}",
+		)
 	case SymbolOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"a\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"a\"]}",
+		)
 	case ReferencesOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"kinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"kinds\",\"offset\",\"limit\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"kinds\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"kinds\",\"offset\",\"limit\"]}",
+		)
 	case CallsOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"direction\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"depth\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"direction\",\"depth\",\"offset\",\"limit\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"direction\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"depth\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"direction\",\"depth\",\"offset\",\"limit\"]}",
+		)
 	case ApiOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"package\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"package\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"package\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"string\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"package\"]}",
+		)
 	case ReachOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"offset\",\"limit\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"of\":{\"type\":\"string\"},\"offset\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]},\"limit\":{\"anyOf\":[{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"Some\"},\"value\":{\"type\":\"integer\"}},\"required\":[\"_tag\",\"value\"]},{\"type\":\"object\",\"properties\":{\"_tag\":{\"const\":\"None\"}},\"required\":[\"_tag\"]}]}},\"required\":[\"of\",\"offset\",\"limit\"]}",
+		)
 	case MachineOfOp:
-		json.Literal("{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"a\"]}")
+		json.Literal(
+			"{\"type\":\"object\",\"properties\":{\"a\":{\"type\":\"string\"}},\"required\":[\"a\"]}",
+		)
 	}
 }
 
@@ -176,19 +219,46 @@ func Call(r Request) Outcome needs code.Reader {
 
 // Client provides code.Reader by invoking typed per-operation handlers directly:
 // a direct call returns its exact value or declared failure row with no Outcome boxing.
-type Client { opDescribe func() code.Summary, opSymbols func(code.SymbolQuery) code.SymbolPage, opSymbol func(string) code.Decl fails code.NoSymbol | code.Ambiguous, opReferences func(code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous, opCalls func(code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable, opApi func(code.ApiQuery) code.ApiView fails code.NoPackage, opReach func(code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous, opMachineOf func(string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine } implements code.Reader
+type Client {
+	opDescribe   func() code.Summary,
+	opSymbols    func(code.SymbolQuery) code.SymbolPage,
+	opSymbol     func(string) code.Decl fails code.NoSymbol | code.Ambiguous,
+	opReferences func(code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous,
+	opCalls      func(
+		code.CallQuery,
+	) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable,
+	opApi       func(code.ApiQuery) code.ApiView fails code.NoPackage,
+	opReach     func(code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous,
+	opMachineOf func(
+		string,
+	) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine,
+} implements code.Reader
 
 // NewClient is the code.Reader that invokes inner directly per operation.
 func NewClient(inner code.Reader) Client {
 	Client{
-		opDescribe:   func() code.Summary { inner.Describe() },
-		opSymbols:    func(q code.SymbolQuery) code.SymbolPage { inner.Symbols(q) },
-		opSymbol:     func(a string) code.Decl fails code.NoSymbol | code.Ambiguous { try inner.Symbol(a) },
-		opReferences: func(q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous { try inner.References(q) },
-		opCalls:      func(q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable { try inner.Calls(q) },
-		opApi:        func(q code.ApiQuery) code.ApiView fails code.NoPackage { try inner.Api(q) },
-		opReach:      func(q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous { try inner.Reach(q) },
-		opMachineOf:  func(a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine { try inner.MachineOf(a) },
+		opDescribe: func() code.Summary { inner.Describe() },
+		opSymbols:  func(q code.SymbolQuery) code.SymbolPage { inner.Symbols(q) },
+		opSymbol:   func(a string) code.Decl fails code.NoSymbol | code.Ambiguous {
+			try inner.Symbol(a)
+		},
+		opReferences: func(q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous {
+			try inner.References(q)
+		},
+		opCalls: func(
+			q code.CallQuery,
+		) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
+			try inner.Calls(q)
+		},
+		opApi:   func(q code.ApiQuery) code.ApiView fails code.NoPackage { try inner.Api(q) },
+		opReach: func(q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous {
+			try inner.Reach(q)
+		},
+		opMachineOf: func(
+			a string,
+		) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
+			try inner.MachineOf(a)
+		},
 	}
 }
 
@@ -196,26 +266,40 @@ func NewClient(inner code.Reader) Client {
 func ClientInForce() Client needs code.Reader {
 	let held = scope.InForce[code.Reader]()
 	Client{
-		opDescribe:   func() code.Summary { with held { code.Reader.Describe() } },
-		opSymbols:    func(q code.SymbolQuery) code.SymbolPage { with held { code.Reader.Symbols(q) } },
-		opSymbol:     func(a string) code.Decl fails code.NoSymbol | code.Ambiguous { with held { try code.Reader.Symbol(a) } },
-		opReferences: func(q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous { with held { try code.Reader.References(q) } },
-		opCalls:      func(q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable { with held { try code.Reader.Calls(q) } },
-		opApi:        func(q code.ApiQuery) code.ApiView fails code.NoPackage { with held { try code.Reader.Api(q) } },
-		opReach:      func(q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous { with held { try code.Reader.Reach(q) } },
-		opMachineOf:  func(a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine { with held { try code.Reader.MachineOf(a) } },
+		opDescribe: func() code.Summary { with held { code.Reader.Describe() } },
+		opSymbols:  func(q code.SymbolQuery) code.SymbolPage {
+			with held { code.Reader.Symbols(q) }
+		},
+		opSymbol: func(a string) code.Decl fails code.NoSymbol | code.Ambiguous {
+			with held { try code.Reader.Symbol(a) }
+		},
+		opReferences: func(q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous {
+			with held { try code.Reader.References(q) }
+		},
+		opCalls: func(
+			q code.CallQuery,
+		) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
+			with held { try code.Reader.Calls(q) }
+		},
+		opApi: func(q code.ApiQuery) code.ApiView fails code.NoPackage {
+			with held { try code.Reader.Api(q) }
+		},
+		opReach: func(q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous {
+			with held { try code.Reader.Reach(q) }
+		},
+		opMachineOf: func(
+			a string,
+		) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
+			with held { try code.Reader.MachineOf(a) }
+		},
 	}
 }
 
 // Describe invokes code.Reader's Describe directly.
-func Describe(client Client) code.Summary {
-	client.opDescribe()
-}
+func Describe(client Client) code.Summary { client.opDescribe() }
 
 // Symbols invokes code.Reader's Symbols directly.
-func Symbols(client Client, q code.SymbolQuery) code.SymbolPage {
-	client.opSymbols(q)
-}
+func Symbols(client Client, q code.SymbolQuery) code.SymbolPage { client.opSymbols(q) }
 
 // Symbol invokes code.Reader's Symbol directly.
 func Symbol(client Client, a string) code.Decl fails code.NoSymbol | code.Ambiguous {
@@ -228,14 +312,13 @@ func References(client Client, q code.RefQuery) code.SitePage fails code.NoSymbo
 }
 
 // Calls invokes code.Reader's Calls directly.
-func Calls(client Client, q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
-	try client.opCalls(q)
-}
+func Calls(
+	client Client,
+	q code.CallQuery,
+) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable { try client.opCalls(q) }
 
 // Api invokes code.Reader's Api directly.
-func Api(client Client, q code.ApiQuery) code.ApiView fails code.NoPackage {
-	try client.opApi(q)
-}
+func Api(client Client, q code.ApiQuery) code.ApiView fails code.NoPackage { try client.opApi(q) }
 
 // Reach invokes code.Reader's Reach directly.
 func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous {
@@ -243,7 +326,10 @@ func Reach(client Client, q code.ReachQuery) code.ReachPage fails code.NoSymbol 
 }
 
 // MachineOf invokes code.Reader's MachineOf directly.
-func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
+func MachineOf(
+	client Client,
+	a string,
+) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
 	try client.opMachineOf(a)
 }
 
@@ -253,7 +339,9 @@ func MachineOf(client Client, a string) code.MachineView fails code.NoSymbol | c
 type CheckedClient { send func(r Request) Outcome fails rpc.Transport }
 
 // NewCheckedClient is the CheckedClient that send answers.
-func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient { CheckedClient{send: send} }
+func NewCheckedClient(send own func(r Request) Outcome fails rpc.Transport) CheckedClient {
+	CheckedClient{send: send}
+}
 
 // DescribeChecked sends code.Reader's Describe over send and validates its Outcome.
 func DescribeChecked(client CheckedClient) code.Summary fails rpc.Transport {
@@ -263,10 +351,14 @@ func DescribeChecked(client CheckedClient) code.Summary fails rpc.Transport {
 		case DescribeReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Describe was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Describe was answered with the value of another operation",
+			}
 		}
 	case Rejected:
-		return rpc.Transport{Reason: "codeapi: Describe was answered with a failure outside its row"}
+		return rpc.Transport{
+			Reason: "codeapi: Describe was answered with a failure outside its row",
+		}
 	}
 }
 
@@ -278,7 +370,9 @@ func SymbolsChecked(client CheckedClient, q code.SymbolQuery) code.SymbolPage fa
 		case SymbolsReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Symbols was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Symbols was answered with the value of another operation",
+			}
 		}
 	case Rejected:
 		return rpc.Transport{Reason: "codeapi: Symbols was answered with a failure outside its row"}
@@ -286,14 +380,19 @@ func SymbolsChecked(client CheckedClient, q code.SymbolQuery) code.SymbolPage fa
 }
 
 // SymbolChecked sends code.Reader's Symbol over send and validates its Outcome.
-func SymbolChecked(client CheckedClient, a string) code.Decl fails code.NoSymbol | code.Ambiguous | rpc.Transport {
+func SymbolChecked(
+	client CheckedClient,
+	a string,
+) code.Decl fails code.NoSymbol | code.Ambiguous | rpc.Transport {
 	match try client.send(SymbolRequest{A: a}) {
 	case Done as done:
 		match done.Reply {
 		case SymbolReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Symbol was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Symbol was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -302,20 +401,27 @@ func SymbolChecked(client CheckedClient, a string) code.Decl fails code.NoSymbol
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "codeapi: Symbol was answered with a failure outside its row"}
+			return rpc.Transport{
+				Reason: "codeapi: Symbol was answered with a failure outside its row",
+			}
 		}
 	}
 }
 
 // ReferencesChecked sends code.Reader's References over send and validates its Outcome.
-func ReferencesChecked(client CheckedClient, q code.RefQuery) code.SitePage fails code.NoSymbol | code.Ambiguous | rpc.Transport {
+func ReferencesChecked(
+	client CheckedClient,
+	q code.RefQuery,
+) code.SitePage fails code.NoSymbol | code.Ambiguous | rpc.Transport {
 	match try client.send(ReferencesRequest{Q: q}) {
 	case Done as done:
 		match done.Reply {
 		case ReferencesReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: References was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: References was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -324,20 +430,27 @@ func ReferencesChecked(client CheckedClient, q code.RefQuery) code.SitePage fail
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "codeapi: References was answered with a failure outside its row"}
+			return rpc.Transport{
+				Reason: "codeapi: References was answered with a failure outside its row",
+			}
 		}
 	}
 }
 
 // CallsChecked sends code.Reader's Calls over send and validates its Outcome.
-func CallsChecked(client CheckedClient, q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable | rpc.Transport {
+func CallsChecked(
+	client CheckedClient,
+	q code.CallQuery,
+) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable | rpc.Transport {
 	match try client.send(CallsRequest{Q: q}) {
 	case Done as done:
 		match done.Reply {
 		case CallsReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Calls was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Calls was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -348,20 +461,27 @@ func CallsChecked(client CheckedClient, q code.CallQuery) code.CallPage fails co
 		case NotCallable as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "codeapi: Calls was answered with a failure outside its row"}
+			return rpc.Transport{
+				Reason: "codeapi: Calls was answered with a failure outside its row",
+			}
 		}
 	}
 }
 
 // ApiChecked sends code.Reader's Api over send and validates its Outcome.
-func ApiChecked(client CheckedClient, q code.ApiQuery) code.ApiView fails code.NoPackage | rpc.Transport {
+func ApiChecked(
+	client CheckedClient,
+	q code.ApiQuery,
+) code.ApiView fails code.NoPackage | rpc.Transport {
 	match try client.send(ApiRequest{Q: q}) {
 	case Done as done:
 		match done.Reply {
 		case ApiReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Api was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Api was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -374,14 +494,19 @@ func ApiChecked(client CheckedClient, q code.ApiQuery) code.ApiView fails code.N
 }
 
 // ReachChecked sends code.Reader's Reach over send and validates its Outcome.
-func ReachChecked(client CheckedClient, q code.ReachQuery) code.ReachPage fails code.NoSymbol | code.Ambiguous | rpc.Transport {
+func ReachChecked(
+	client CheckedClient,
+	q code.ReachQuery,
+) code.ReachPage fails code.NoSymbol | code.Ambiguous | rpc.Transport {
 	match try client.send(ReachRequest{Q: q}) {
 	case Done as done:
 		match done.Reply {
 		case ReachReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: Reach was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: Reach was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -390,20 +515,27 @@ func ReachChecked(client CheckedClient, q code.ReachQuery) code.ReachPage fails 
 		case Ambiguous as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "codeapi: Reach was answered with a failure outside its row"}
+			return rpc.Transport{
+				Reason: "codeapi: Reach was answered with a failure outside its row",
+			}
 		}
 	}
 }
 
 // MachineOfChecked sends code.Reader's MachineOf over send and validates its Outcome.
-func MachineOfChecked(client CheckedClient, a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine | rpc.Transport {
+func MachineOfChecked(
+	client CheckedClient,
+	a string,
+) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine | rpc.Transport {
 	match try client.send(MachineOfRequest{A: a}) {
 	case Done as done:
 		match done.Reply {
 		case MachineOfReply as reply:
 			reply.Value
 		case _:
-			return rpc.Transport{Reason: "codeapi: MachineOf was answered with the value of another operation"}
+			return rpc.Transport{
+				Reason: "codeapi: MachineOf was answered with the value of another operation",
+			}
 		}
 	case Rejected as rejected:
 		match rejected.Failure {
@@ -414,14 +546,25 @@ func MachineOfChecked(client CheckedClient, a string) code.MachineView fails cod
 		case NotMachine as failure:
 			return failure.E
 		case _:
-			return rpc.Transport{Reason: "codeapi: MachineOf was answered with a failure outside its row"}
+			return rpc.Transport{
+				Reason: "codeapi: MachineOf was answered with a failure outside its row",
+			}
 		}
 	}
 }
 
 // Values holds a value of each operation's value type, so a law can
 // answer any operation.
-type Values { Describe code.Summary, Symbols code.SymbolPage, Symbol code.Decl, References code.SitePage, Calls code.CallPage, Api code.ApiView, Reach code.ReachPage, MachineOf code.MachineView }
+type Values {
+	Describe   code.Summary,
+	Symbols    code.SymbolPage,
+	Symbol     code.Decl,
+	References code.SitePage,
+	Calls      code.CallPage,
+	Api        code.ApiView,
+	Reach      code.ReachPage,
+	MachineOf  code.MachineView,
+}
 
 func inRow(op Op, f Failure) bool {
 	match op {
@@ -480,9 +623,7 @@ type Given { Values Values, Failure Failure, Failing bool }
 // failure is in the row of r's operation, else the operation's value
 // from g. It is always an Outcome r's operation can have.
 func OutcomeOf(r Request, g Given) Outcome {
-	if g.Failing && inRow(OpOf(r), g.Failure) {
-		return Rejected{Failure: g.Failure}
-	}
+	if g.Failing && inRow(OpOf(r), g.Failure) { return Rejected{Failure: g.Failure} }
 	match r {
 	case DescribeRequest:
 		Done{Reply: DescribeReply{Value: g.Values.Describe}}
@@ -539,7 +680,9 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			}
 			g.Values.References
 		},
-		opCalls: func(q code.CallQuery) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
+		opCalls: func(
+			q code.CallQuery,
+		) code.CallPage fails code.NoSymbol | code.Ambiguous | code.NotCallable {
 			sent.Update(func(rs []Request) []Request { rs.Append(CallsRequest{Q: q}) })
 			if g.Failing {
 				match g.Failure {
@@ -578,7 +721,9 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 			}
 			g.Values.Reach
 		},
-		opMachineOf: func(a string) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
+		opMachineOf: func(
+			a string,
+		) code.MachineView fails code.NoSymbol | code.Ambiguous | code.NotMachine {
 			sent.Update(func(rs []Request) []Request { rs.Append(MachineOfRequest{A: a}) })
 			if g.Failing {
 				match g.Failure {
@@ -599,16 +744,10 @@ func scripted(g Given, sent sync.Ref[[]Request]) Client {
 func callChecked(client CheckedClient, r Request) Outcome fails rpc.Transport {
 	match r {
 	case DescribeRequest:
-		let v = DescribeChecked(client) catch {
-		case rpc.Transport as t:
-			return t
-		}
+		let v = DescribeChecked(client) catch { case rpc.Transport as t: return t }
 		Done{Reply: DescribeReply{Value: v}}
 	case SymbolsRequest as x:
-		let v = SymbolsChecked(client, x.Q) catch {
-		case rpc.Transport as t:
-			return t
-		}
+		let v = SymbolsChecked(client, x.Q) catch { case rpc.Transport as t: return t }
 		Done{Reply: SymbolsReply{Value: v}}
 	case SymbolRequest as x:
 		let v = SymbolChecked(client, x.A) catch {
@@ -697,9 +836,9 @@ law ClientIsCall(r Request, g Given) {
 	let checked = NewCheckedClient(func(q Request) Outcome fails rpc.Transport {
 		with context { code.Reader: innerChecked } { Call(q) }
 	})
-	let gotChecked = callChecked(checked, r) catch {
-	case rpc.Transport:
-		return false
-	}
-	got == want && sent.Get() == []Request{r} && gotChecked == want && sentChecked.Get() == []Request{r}
+	let gotChecked = callChecked(checked, r) catch { case rpc.Transport: return false }
+	got == want &&
+		sent.Get() == []Request{r} &&
+		gotChecked == want &&
+		sentChecked.Get() == []Request{r}
 }

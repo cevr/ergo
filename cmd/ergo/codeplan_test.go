@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/linked/code"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/linked/code"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestCodePlanOnTheProduct runs `ergo code plan` and `apply` (SEM4b) on a
@@ -94,7 +94,7 @@ func TestCodePlanOnTheProduct(t *testing.T) {
 	if err != nil || applied[0] != "0" {
 		t.Fatalf("apply: %v %q", err, applied)
 	}
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("the applied rename does not check: %v %v", err, a.Diagnostics)
 	}

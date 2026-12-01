@@ -12,11 +12,11 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketchfront"
-	sourcefile "ergo.local/prototype/internal/source"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/report"
+	sourcefile "github.com/cevr/ergo/internal/source"
+	"github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const lintHelp = "usage: ergo lint [PATH...] [--preset P]... [--lint-config FILE] [--rules MANIFEST]... [--gate P] [--diff[=REV] [--purpose TEXT]] [--strict] [--json] [--fresh]\n" +
@@ -237,16 +237,16 @@ func lintWorkspace(opts fileOptions) (failed bool, err error) {
 	if abs, err = filepath.EvalSymlinks(abs); err != nil {
 		return false, err
 	}
-	if root, err := sketchfront.IsWorkspaceRoot(nil, abs); err != nil || !root {
+	if root, err := stage0front.IsWorkspaceRoot(nil, abs); err != nil || !root {
 		return false, err
 	}
-	ws, err := sketchfront.DiscoverWorkspace(nil, abs)
+	ws, err := stage0front.DiscoverWorkspace(nil, abs)
 	if err != nil {
 		return false, invalidInvocation(err)
 	}
 	for _, d := range ws.Divergences {
 		from, to := ws.Members[d.From], ws.Members[d.To]
-		file := path.Join(from.Rel, sketchfront.GoModFile)
+		file := path.Join(from.Rel, stage0front.GoModFile)
 		target, err := filepath.Rel(from.Dir, to.Dir)
 		if err != nil {
 			return false, err

@@ -8,7 +8,7 @@ import compiler/nativeabi
 // type name of its own.
 
 // ScopeV1 is the Go route's runtime package that holds the forms.
-let ScopeV1 = "ergo.local/prototype/runtime/v1"
+let ScopeV1 = "github.com/cevr/ergo/runtime/v1"
 
 // ScopeForm is one form: Key is a function PATH.NAME, or a method
 // PATH.TYPE.NAME of the type's receiver (a generic type by its name

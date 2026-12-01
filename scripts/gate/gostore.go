@@ -15,7 +15,7 @@ import (
 
 // testGoStoreVariable names, to the test processes of a GoStore step, a Go
 // action store (the direct build path's content-keyed plans, actions and
-// blobs, internal/sketch/build/direct.go) that their emission caches use
+// blobs, internal/stage0/build/direct.go) that their emission caches use
 // in place of their own (cmd/ergo build_test.go, goStoreVariable). The
 // store outlives the run, so a gate's program builds reuse the compiles of
 // the gate before it (GS26c).
@@ -45,7 +45,7 @@ const goStoreBound int64 = 1 << 30
 //
 // What the store holds cannot change a verdict: an action is keyed by its
 // inputs and a blob by its digest, and a build that finds an entry gone
-// makes it again (internal/sketch/build trim.go, trimFile). So the step key
+// makes it again (internal/stage0/build trim.go, trimFile). So the step key
 // holds only that the step gets a store (key), not the path; the toolchain
 // it is keyed by is the go fingerprint that the whole-gate key holds.
 func (g *gate) goStore() string {
@@ -106,7 +106,7 @@ type storeTrim struct {
 // bytes. A use is a build's mark (the file's modification time, which the
 // direct path sets when it reuses an entry). It takes no lock: a build
 // that finds a plan, action or blob gone makes it again, or falls back to
-// go build when a link loses it (internal/sketch/build trim.go, trimFile).
+// go build when a link loses it (internal/stage0/build trim.go, trimFile).
 // Directories stay: a build's emission cache links the store's root.
 func trimGoStores(root string, bound int64) (storeTrim, error) {
 	type file struct {

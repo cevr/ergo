@@ -13,7 +13,7 @@ import (
 
 // Registry is the set of pack rules a configuration may name: the
 // manifests of explicitly selected packs. It holds metadata only. Ergo's
-// built-in rules have their own registry (internal/sketch/lint), which
+// built-in rules have their own registry (internal/stage0/lint), which
 // routes every namespace/rule name here.
 type Registry struct {
 	packs []Manifest

@@ -5,7 +5,7 @@
 // by std ui/layout as on every host.
 
 import actor
-import ergo.local/prototype/examples/cells/grid
+import github.com/cevr/ergo/examples/cells/grid
 import option
 import strings
 import time

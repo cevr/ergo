@@ -14,12 +14,12 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 type evalDumpOutcome struct {

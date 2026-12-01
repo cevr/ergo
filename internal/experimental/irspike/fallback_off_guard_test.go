@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestFallbackOffCorpusPackages is a fast, hermetic regression guard ensuring
@@ -62,14 +62,14 @@ func TestFallbackOffCorpusPackages(t *testing.T) {
 
 	for _, rel := range []string{"compiler/format", "compiler/lower"} {
 		t.Run(rel, func(t *testing.T) {
-			a, err := sketchfront.CheckDir(filepath.Join(root, rel))
+			a, err := stage0front.CheckDir(filepath.Join(root, rel))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(a.Diagnostics) > 0 {
 				t.Fatalf("diagnostics: %v", a.Diagnostics)
 			}
-			u, err := sketchfront.IRSpikeUnit(a, "")
+			u, err := stage0front.IRSpikeUnit(a, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -86,14 +86,14 @@ func TestFallbackOffCorpusPackages(t *testing.T) {
 
 	for _, stdPkg := range []string{stdlib.PreludePath, "json"} {
 		t.Run("std:"+stdPkg, func(t *testing.T) {
-			a, _, err := sketchfront.CheckStd(stdPkg)
+			a, _, err := stage0front.CheckStd(stdPkg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if len(a.Diagnostics) > 0 {
 				t.Fatalf("diagnostics: %v", a.Diagnostics)
 			}
-			u, err := sketchfront.IRSpikeUnit(a, "")
+			u, err := stage0front.IRSpikeUnit(a, "")
 			if err != nil {
 				t.Fatal(err)
 			}

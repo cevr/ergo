@@ -20,16 +20,16 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerIRAgreesWithBuilder holds the IR builder written in Ergo
-// (compiler/lower, capstone S4c) to the Go IR builder (internal/sketch/
+// (compiler/lower, capstone S4c) to the Go IR builder (internal/stage0/
 // lower): every function compiler/lower builds over the corpus (each
 // folder of the examples and of std, typed by compiler/check as
 // TestCompilerExprAgreesWithChecker types them) must be, byte for byte,
@@ -1698,8 +1698,8 @@ func goIRPrograms(t *testing.T, importFixture []string) goIRPlan {
 	})
 	funcs = append(funcs, preludeFuncs...)
 	const stdProgramDir = "/ergo-std-program"
-	a := sketchfront.Check("func main() {}\n")
-	su, err := sketchfront.IRSpikeUnit(a, filepath.Join(stdProgramDir, "std.ergo"))
+	a := stage0front.Check("func main() {}\n")
+	su, err := stage0front.IRSpikeUnit(a, filepath.Join(stdProgramDir, "std.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

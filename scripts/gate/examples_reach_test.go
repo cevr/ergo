@@ -9,23 +9,23 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // exampleReaders are the test packages whose tests read every program of
 // examples/ (their closure table entries, which the closure sweep holds to
 // what the tests read): cmd/ergo (the README smoke test, the context-reach
-// repro and the package-folder test), internal/sketch/lower (the accepted
+// repro and the package-folder test), internal/stage0/lower (the accepted
 // and refusal inventories) and scripts/examples (the laws of every
 // example). Batch-10 r2 B1: an edit of the README's opening example broke a cmd/ergo
 // test that reads the program by text, and the lane that made it did not
 // run cmd/ergo.
-var exampleReaders = []string{"cmd/ergo", "internal/sketch/lower", "scripts/examples"}
+var exampleReaders = []string{"cmd/ergo", "internal/stage0/lower", "scripts/examples"}
 
 // TestFastTierReachOfAnExampleEdit: an edit of any file under examples/
 // reruns, in the fast tier, every test package whose closure table entry
 // covers the file (exampleReaders among them, and the packages that read
-// one example, such as internal/sketchfront), and the examples step. Each
+// one example, such as internal/stage0front), and the examples step. Each
 // such package has fast steps, and the key of each (its Package closure)
 // covers the file, so the edit changes the key and the step cannot replay
 // its last pass. The key's own rule, that a changed covered input never
@@ -76,7 +76,7 @@ func TestFastTierReachOfAnExampleEdit(t *testing.T) {
 	}
 	// Whether a reader's every test builds Go, decided once per reader:
 	// fullTierOnly parses the package's test files, and deciding it per
-	// file parsed internal/sketch/lower's tests once for each of the 5070
+	// file parsed internal/stage0/lower's tests once for each of the 5070
 	// files under examples/ (GATE-PKG-TIMEOUT: the test took 1590 s of the
 	// package's 4826 s at c12).
 	fullOnly := map[string]bool{}
@@ -107,7 +107,7 @@ func TestFastTierReachOfAnExampleEdit(t *testing.T) {
 			// program entry covers what the go command reads to build the
 			// program (its compiled closure), never examples/; with no
 			// closure here it would cover every path (batch-19 combined
-			// integration: internal/sketch/std's cmd/ergo entry, DN1).
+			// integration: std's cmd/ergo entry, DN1).
 			declared = slices.DeleteFunc(slices.Clone(declared), func(a replay.Allowance) bool { return a.Grant == replay.GrantProgram })
 			if (&replay.Closure{Dir: "-", Declared: declared}).Covers(file) {
 				readers = append(readers, dir)
@@ -146,7 +146,7 @@ func TestFastTierReachOfAnExampleEdit(t *testing.T) {
 		}
 	}
 	t.Logf("%d files under examples/; fullTierOnly decided once for each of %d readers", len(files), len(fullOnly))
-	for _, dir := range append(slices.Clone(exampleReaders), "internal/sketchfront", "internal/sketch/check") {
+	for _, dir := range append(slices.Clone(exampleReaders), "internal/stage0front", "internal/stage0/check") {
 		if !reached[dir] {
 			t.Errorf("no file under examples/ reaches %s; reached %v", dir, reached)
 		}

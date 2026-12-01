@@ -19,7 +19,7 @@ import (
 func TestSweepsShareOneStdStore(t *testing.T) {
 	root := t.TempDir()
 	var dirs []string
-	for _, pkg := range []string{"internal/sketch/lower", "cmd/ergo"} {
+	for _, pkg := range []string{"internal/stage0/lower", "cmd/ergo"} {
 		step := sweepStep(pkg, 1)
 		step.Name = "closure sweep ./" + pkg
 		dir := ""

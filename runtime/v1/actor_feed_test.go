@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The sources of a machine actor (actor.go rule 14; runtime.md, Machines

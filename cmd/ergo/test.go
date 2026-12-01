@@ -15,15 +15,15 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/std"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/runtime/rt"
-	"ergo.local/prototype/runtime/rt/rttrace"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt/rttrace"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	"github.com/cevr/ergo/std"
 )
 
 // testCommand runs a source's tests: `ergo test FILE|DIR|DIR/... [MORE...] [--seed N] [--states N]
@@ -180,7 +180,7 @@ func testPackageIO(opts fileOptions, outW, errW io.Writer) error {
 	}
 	return testLoadedPackageIO(opts, l, outW, errW, func(result []byte) {
 		if result != nil {
-			w.recordAs(sketchfront.WarmAnswer{Test: result}, ledgerPart(ledgerPath(opts.file)))
+			w.recordAs(stage0front.WarmAnswer{Test: result}, ledgerPart(ledgerPath(opts.file)))
 		}
 	})
 }
@@ -311,7 +311,7 @@ func testRunIO(opts fileOptions, l loaded, outW, errW io.Writer, keep func(resul
 		cached, hit = data, ok
 		return ok
 	}
-	module, err := sketchfront.Build(l.analysis, req)
+	module, err := stage0front.Build(l.analysis, req)
 	if opts.work && module.Dir != "" {
 		fmt.Fprintf(errW, "WORK=%s\n", module.Dir)
 	}
@@ -386,7 +386,7 @@ func runTestBinaryIO(opts fileOptions, l loaded, tc build.Toolchain, binary stri
 		defer os.RemoveAll(tapesDir)
 		childArgs = append(childArgs, "--tapes", tapesFile)
 	}
-	var verdicts *sketchfront.TestVerdicts
+	var verdicts *stage0front.TestVerdicts
 	if !opts.explore && opts.receipt == "" && !opts.trace {
 		seed, states := uint64(1), 0
 		if opts.seed != "" {
@@ -530,18 +530,18 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 	if err != nil {
 		return err
 	}
-	// A library's ledger takes no build (sketchfront.HasMain), so its
+	// A library's ledger takes no build (stage0front.HasMain), so its
 	// write resolves no toolchain: no go command, and no patched compile
 	// built into a cold cache (GATE-CORE-COST).
 	var tc build.Toolchain
-	if sketchfront.HasMain(l.analysis.Root().Package) {
+	if stage0front.HasMain(l.analysis.Root().Package) {
 		if tc, err = buildAction(opts); err != nil {
 			return err
 		}
 	}
 	ledgerWriteMu.Lock()
 	defer ledgerWriteMu.Unlock()
-	changed, err := sketchfront.UpdateLedger(l.analysis, sketchfront.BuildRequest{
+	changed, err := stage0front.UpdateLedger(l.analysis, stage0front.BuildRequest{
 		Mode:      build.ModeBuild,
 		Source:    l.source.Admitted(),
 		Cache:     build.Cache{Root: root},
@@ -553,7 +553,7 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 	if changed > 0 {
 		fmt.Fprintf(errW, "ergo.laws: %d entries changed\n", changed)
 	}
-	var skipped *sketchfront.LicenceSkippedError
+	var skipped *stage0front.LicenceSkippedError
 	if errors.As(err, &skipped) {
 		// A rewrite law with no licence verdict fails the test (AC10):
 		// its line is a test's FAIL line, with the fix.
@@ -566,7 +566,7 @@ func writeLedgerIO(opts fileOptions, l loaded, outW, errW io.Writer) error {
 }
 
 // stdSource reports a program loaded from std's own source folder (a
-// package folder under internal/sketch/std): its module's ergo.laws is
+// package folder under std): its module's ergo.laws is
 // std's ledger, which scripts/stdlaws writes whole from a fresh run of
 // every std law and fact guard (TestStdLedgerFresh holds it), so ergo
 // test, which sees one package, writes none of it.
@@ -575,10 +575,10 @@ func stdSource(l loaded) bool {
 }
 
 // shadowLines reads the test program's standard error for the rewrite
-// shadows' refutation lines (sketchfront.ParseShadowLine).
+// shadows' refutation lines (stage0front.ParseShadowLine).
 type shadowLines struct {
 	part []byte
-	refs []sketchfront.ShadowRefutation
+	refs []stage0front.ShadowRefutation
 }
 
 func (s *shadowLines) Write(p []byte) (int, error) {
@@ -588,7 +588,7 @@ func (s *shadowLines) Write(p []byte) (int, error) {
 		if i < 0 {
 			break
 		}
-		if r, ok := sketchfront.ParseShadowLine(string(s.part[:i])); ok {
+		if r, ok := stage0front.ParseShadowLine(string(s.part[:i])); ok {
 			s.refs = append(s.refs, r)
 		}
 		s.part = s.part[i+1:]
@@ -601,12 +601,12 @@ func (s *shadowLines) Write(p []byte) (int, error) {
 }
 
 // writeRefutations writes the shadows' refutations of a test run into the
-// module's ergo.laws and ergo.cases (sketchfront.RecordRefutations).
-func writeRefutations(opts fileOptions, l loaded, refs []sketchfront.ShadowRefutation) error {
+// module's ergo.laws and ergo.cases (stage0front.RecordRefutations).
+func writeRefutations(opts fileOptions, l loaded, refs []stage0front.ShadowRefutation) error {
 	return writeRefutationsIO(opts, l, refs, os.Stderr)
 }
 
-func writeRefutationsIO(opts fileOptions, l loaded, refs []sketchfront.ShadowRefutation, errW io.Writer) error {
+func writeRefutationsIO(opts fileOptions, l loaded, refs []stage0front.ShadowRefutation, errW io.Writer) error {
 	if isStdTarget(opts.file) || stdSource(l) {
 		// A std rewrite law's refutation is a failed run, its line on
 		// stdout; no ergo.laws of std's is written.
@@ -614,7 +614,7 @@ func writeRefutationsIO(opts fileOptions, l loaded, refs []sketchfront.ShadowRef
 	}
 	ledgerWriteMu.Lock()
 	defer ledgerWriteMu.Unlock()
-	changed, err := sketchfront.RecordRefutations(l.analysis, sketchfront.BuildRequest{
+	changed, err := stage0front.RecordRefutations(l.analysis, stage0front.BuildRequest{
 		Source: l.source.Admitted(),
 		Stderr: errW,
 		Ledger: ledgerPath(opts.file),

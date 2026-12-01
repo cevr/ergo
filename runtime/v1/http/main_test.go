@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // fastWriterFlag chooses the engine's writer for every test:

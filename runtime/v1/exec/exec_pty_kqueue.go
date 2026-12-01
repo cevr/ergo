@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 func awaitFDReadableOS(t *rt.Task, f *os.File, closeCh <-chan struct{}, name string) error {

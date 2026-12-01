@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
+	"github.com/cevr/ergo/internal/ergobuild"
 )
 
 func TestProfileExtractConfig(t *testing.T) {
@@ -116,7 +116,7 @@ func TestProfileCLICPUAndHeapMarkdown(t *testing.T) {
 		"--heap-prof-md="+heapMD,
 		"--cpu-prof="+cpuRaw,
 		"--heap-prof="+heapRaw,
-		"check", "./internal/sketch/std/json",
+		"check", "./std/json",
 	)
 	run.Dir = repoRoot
 	if out, err := run.CombinedOutput(); err != nil {
@@ -137,7 +137,7 @@ func TestProfileCLICPUAndHeapMarkdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read heap.md: %v", err)
 	}
-	for _, want := range []string{"# Heap Profile", "## Top Allocators by Bytes (alloc_space)", "## Top Live Heap (inuse_space)", "ergo.local/prototype"} {
+	for _, want := range []string{"# Heap Profile", "## Top Allocators by Bytes (alloc_space)", "## Top Live Heap (inuse_space)", "github.com/cevr/ergo"} {
 		if !strings.Contains(string(heapText), want) {
 			t.Fatalf("heap.md missing %q:\n%s", want, heapText)
 		}

@@ -33,7 +33,7 @@ go run ./scripts/opcount -control -rounds 5 toktree
 
 The `workload` file sets the sizes and the input:
 - the sizes are 4,000,000 and 32,000,000 bytes, and one unit is a byte of input;
-- the input is the repository's own `.ergo` files under `internal/sketch/std` and `examples`, in path order, repeated and cut to size (`cmd/ergo/testdata/toktree/gen`). The input follows the tree, so a receipt names its commit.
+- the input is the repository's own `.ergo` files under `std` and `examples`, in path order, repeated and cut to size (`cmd/ergo/testdata/toktree/gen`). The input follows the tree, so a receipt names its commit.
 
 The control, `cmd/ergo/testdata/toktree/control`, is the same layout in hand Go:
 - by default its columns get a capacity from the input's size;

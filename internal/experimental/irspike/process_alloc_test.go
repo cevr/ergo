@@ -81,8 +81,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	"ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/runtime/rt"
+	"github.com/cevr/ergo/runtime/v1"
 )
 
 type unusedScheduler struct{}

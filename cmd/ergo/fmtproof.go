@@ -5,18 +5,18 @@ import (
 	"io"
 	"strings"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // Proofs of `ergo fmt` and `ergo check` (AFFECTED-BY-DEFAULT items 7-11;
 // docs/testing.md, "What ergo fmt and ergo check skip"). They take the
-// one key of every proof (sketchfront.ProofKey) and the shared verdict
+// one key of every proof (stage0front.ProofKey) and the shared verdict
 // store `ergo test`'s proofs live in.
 //
 // A fmt proof says "these bytes are formatted": its reach is the file
-// alone (sketchfront.FormatProof), since the formatter is syntax-only. A
+// alone (stage0front.FormatProof), since the formatter is syntax-only. A
 // file whose bytes hold a proof is not formatted again: its result is
 // the unchanged source, as the formatter would answer. Only an unchanged
 // file is kept; a file the run rewrote is proved by the next run. A kept
@@ -28,7 +28,7 @@ import (
 // replaces it to stand for a new tool version.
 var proofTool = func(kind string) string {
 	if kind == "fmt" {
-		return sketchfront.FormatterIdentity
+		return stage0front.FormatterIdentity
 	}
 	return ""
 }
@@ -52,8 +52,8 @@ func startFmtProofs(fresh bool) *fmtProofs {
 }
 
 // fmtProofText is the stored text of the proof of in.
-func fmtProofText(in sketchfront.ProofInput) string {
-	return sketchfront.ProofVersion + "\nfmt\n" + in.Digest + "\n"
+func fmtProofText(in stage0front.ProofInput) string {
+	return stage0front.ProofVersion + "\nfmt\n" + in.Digest + "\n"
 }
 
 // formatted is the formatter's answer for source, at path, and the key of
@@ -66,8 +66,8 @@ func (p *fmtProofs) formatted(path, source string) (report.FormatResult, string,
 	if p.fresh {
 		return report.FormatResult{}, "", false
 	}
-	in := sketchfront.FormatProof(source, proofTool("fmt"))
-	key := sketchfront.ProofKey(in)
+	in := stage0front.FormatProof(source, proofTool("fmt"))
+	key := stage0front.ProofKey(in)
 	text, ok := p.store.Get(key)
 	if !ok {
 		return report.FormatResult{}, "", false
@@ -86,8 +86,8 @@ func (p *fmtProofs) keep(source string, result report.FormatResult) {
 	if p == nil || result.Changed {
 		return
 	}
-	in := sketchfront.FormatProof(source, proofTool("fmt"))
-	p.store.Keep(sketchfront.ProofKey(in), fmtProofText(in))
+	in := stage0front.FormatProof(source, proofTool("fmt"))
+	p.store.Keep(stage0front.ProofKey(in), fmtProofText(in))
 }
 
 // report says on w what the run skipped and each dropped proof, when

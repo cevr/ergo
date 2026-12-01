@@ -1,4 +1,4 @@
-module ergo.local/prototype/examples/drawgui
+module github.com/cevr/ergo/examples/drawgui
 
 go 1.27
 

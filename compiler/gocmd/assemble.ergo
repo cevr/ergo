@@ -18,7 +18,7 @@ let IRFile = "ergoir.json"
 let GenDir = "_ergo"
 
 // RuntimeModule is the module import path of the embedded Ergo runtime.
-let RuntimeModule = "ergo.local/prototype"
+let RuntimeModule = "github.com/cevr/ergo"
 
 // FileSpec describes one emitted or overlaid file path and byte content.
 type FileSpec {
@@ -540,7 +540,7 @@ test TestAssemblePlanAndPackageValidation {
 		mod,
 		line,
 		"/mod",
-		[]FileSpec{FileSpec{Path: "ergo/go.mod", Data: "module ergo.local/prototype\n"}},
+		[]FileSpec{FileSpec{Path: "ergo/go.mod", Data: "module github.com/cevr/ergo\n"}},
 		[]ErgoPackage{ErgoPackage{ImportPath: "example.com/mod/sub", Dir: "/mod/sub", Name: "sub"}},
 		[]FileSpec{
 			FileSpec{Path: "sub/sub.go", Data: "package sub\n"},
@@ -555,7 +555,7 @@ test TestAssemblePlanAndPackageValidation {
 		assert false
 		AssemblePlan{Args: []string{}, ModDir: "", GoMod: "", Overlay: "", TreeDirs: Map[string, string]{}, RuntimeDir: "", OverlayDir: ""}
 	}
-	assert strings.Contains(plan.GoMod, "require ergo.local/prototype v0.0.0")
+	assert strings.Contains(plan.GoMod, "require github.com/cevr/ergo v0.0.0")
 	assert strings.Contains(plan.Overlay, "ergo_gen.go")
 	assert strings.Contains(strings.Join(plan.Args, " "), "-ergoir=")
 

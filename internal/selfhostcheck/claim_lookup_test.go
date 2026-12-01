@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestClaimLookup verifies file-local function-form claim lookup precedence,
@@ -35,7 +35,7 @@ func TestClaimLookup(t *testing.T) {
 		{dir: "plain-func", code: "S104", texts: []string{"[]int has no field or method PlainOnly"}},
 	} {
 		t.Run(tc.dir, func(t *testing.T) {
-			a, err := sketchfront.CheckDir(filepath.Join(root, tc.dir))
+			a, err := stage0front.CheckDir(filepath.Join(root, tc.dir))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -60,7 +60,7 @@ func TestClaimLookup(t *testing.T) {
 	}
 }
 
-func checkInherentWinsCallTarget(t *testing.T, a sketchfront.Analysis) {
+func checkInherentWinsCallTarget(t *testing.T, a stage0front.Analysis) {
 	t.Helper()
 	_, pkg, _, _ := a.RootPackage()
 	foundTag := false
@@ -98,7 +98,7 @@ func TestClaimLookupTiers(t *testing.T) {
 	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "claim-lookup", "ok")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil || len(a.Diagnostics) != 0 {
 		t.Fatalf("check: %v; %v", err, a.Diagnostics)
 	}
@@ -113,7 +113,7 @@ func TestClaimLookupTiers(t *testing.T) {
 	if !ok || exit != 0 || stderr != "" || !strings.Contains(want, "ok ClaimLookupParity") {
 		t.Fatalf("evaluator did not prove ClaimLookupParity: %+v", oracle.Results)
 	}
-	u, err := sketchfront.LibraryUnit(a, filepath.Join(dir, "direct.ergo"))
+	u, err := stage0front.LibraryUnit(a, filepath.Join(dir, "direct.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestClaimLookupTiers(t *testing.T) {
 	}
 	scratch := t.TempDir()
 	bin := filepath.Join(scratch, "claim-lookup-text")
-	if _, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	if _, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode: build.ModeTest, Source: dir, Output: bin,
 		Cache: build.Cache{Root: filepath.Join(scratch, "cache")}, Toolchain: build.HostToolchain(), Stderr: os.Stderr,
 	}); err != nil {
@@ -149,7 +149,7 @@ func TestClaimLookupTiers(t *testing.T) {
 }
 
 // TestClaimLookupNative verifies byte-for-byte diagnostic agreement between
-// internal/sketch/check and compiler/check (checkdump) across every case in
+// internal/stage0/check and compiler/check (checkdump) across every case in
 // testdata/agree/claim-lookup.
 func TestClaimLookupNative(t *testing.T) {
 	needsBuild(t)
@@ -175,7 +175,7 @@ func TestClaimLookupNative(t *testing.T) {
 	wants := make([][]checkLine, len(dirs))
 	for i, dir := range dirs {
 		files := ergoFiles(t, dir)
-		a, err := sketchfront.CheckDir(dir)
+		a, err := stage0front.CheckDir(dir)
 		if err != nil {
 			t.Fatalf("%s: %v", rel(dir), err)
 		}

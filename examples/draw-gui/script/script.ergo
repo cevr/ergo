@@ -5,7 +5,7 @@
 // context.
 
 import core
-import ergo.local/prototype/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/canvas
 import io
 import machines
 import option

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestIRS4R1Cutover kills lower-s4r1-* mutants: flat shared union slot
@@ -181,8 +181,8 @@ func OptionMatch(o option.Option[S4r1Circle]) int {
 		t.Fatal("std term.text not found")
 	}
 	const stdProgramDir = "/ergo-std-program"
-	a := sketchfront.Check("func main() {}\n")
-	su, err := sketchfront.IRSpikeUnit(a, filepath.Join(stdProgramDir, "std.ergo"))
+	a := stage0front.Check("func main() {}\n")
+	su, err := stage0front.IRSpikeUnit(a, filepath.Join(stdProgramDir, "std.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

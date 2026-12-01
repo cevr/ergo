@@ -3,7 +3,7 @@ package v1
 import (
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // onExitFrame is a lowered frame that registers one exit action, as the

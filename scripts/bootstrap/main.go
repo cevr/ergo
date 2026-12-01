@@ -42,7 +42,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/build"
+	"github.com/cevr/ergo/internal/stage0/build"
 )
 
 func main() {

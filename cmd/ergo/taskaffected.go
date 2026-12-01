@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // gitBase is a task.Base read from Git: the commit base of the

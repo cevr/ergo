@@ -3,7 +3,7 @@ package v1
 import (
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 var defectSeq atomic.Uint64

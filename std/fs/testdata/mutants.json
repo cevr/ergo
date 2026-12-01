@@ -1,0 +1,70 @@
+{
+  "about": "Mutants of std fs, each killed by a law of std fstest over the in-memory tree.",
+  "mutants": [
+    {
+      "name": "ldf-isdir-true-for-files",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "std/fs/trees.ergo",
+      "decl": "IsDir",
+      "from": "\tinfo.Dir\n}",
+      "to": "\ttrue\n}",
+      "rule": "IsDir is false at a file: only a directory is one.",
+      "killers": [
+        "std/fstest:law:IsDirOnlyForDirectories"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ldf-isdir-missing-is-true",
+      "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
+      "file": "std/fs/trees.ergo",
+      "decl": "IsDir",
+      "from": "\t\treturn false\n\t}\n\tinfo.Dir",
+      "to": "\t\treturn true\n\t}\n\tinfo.Dir",
+      "rule": "Nothing at a path is no directory.",
+      "killers": [
+        "std/fstest:law:IsDirOnlyForDirectories"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-statname-root-is-empty",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "std/fs/fs.ergo",
+      "decl": "statName",
+      "from": "\tlet mut i = end - 2\n",
+      "to": "\tlet mut i = end - 1\n",
+      "rule": "Info's Name is Go's os basename: the root's is \"/\", found by its own law run (a real bug of round 1's first body).",
+      "killers": [
+        "std/fs:law:HostBodiesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-errno-notfound-is-failed",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "std/fs/fs.ergo",
+      "decl": "errnoFails",
+      "from": "\tif e == 2 {\n\t\treturn NotFound{Path: path}",
+      "to": "\tif e == 20 {\n\t\treturn NotFound{Path: path}",
+      "rule": "ENOENT is NotFound, as Go's errors.Is(err, fs.ErrNotExist).",
+      "killers": [
+        "std/fs:law:HostBodiesAgreeWithGo"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "hen-confine-denies-the-resolved-path",
+      "origin": "wf10 HOST-EXTERNS-NATIVE",
+      "file": "std/fs/confined.ergo",
+      "decl": "confinedOf",
+      "from": "\tif !ok {\n\t\treturn Denied{Path: path}\n\t}\n\tp\n}",
+      "to": "\tif !ok {\n\t\treturn Denied{Path: p}\n\t}\n\tp\n}",
+      "rule": "Denied names the path as written, not its resolution.",
+      "killers": [
+        "std/fs:law:ConfineAgreesWithGo"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

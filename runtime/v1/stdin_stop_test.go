@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestIOStdinStopModel is the model check of a stop that ends a read of

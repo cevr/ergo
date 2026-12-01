@@ -22,7 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/hosts/mygo/screen"
+	"github.com/cevr/ergo/hosts/mygo/screen"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )

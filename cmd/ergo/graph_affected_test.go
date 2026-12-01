@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	lgraph "ergo.local/prototype/internal/linked/graph"
+	lgraph "github.com/cevr/ergo/internal/linked/graph"
 )
 
 // TestGraphAffectedReadsTheBaseRevision runs `ergo graph affected HEAD`
@@ -19,7 +19,7 @@ import (
 // names (baseFolders), and the answer is the edited declaration and its
 // dependents in app; both go to the query as columns, as the binary hands
 // them over. Mutant graph-base-skips-replaces
-// (internal/sketch/lower/testdata/mutants.json): an archive of app's
+// (internal/stage0/lower/testdata/mutants.json): an archive of app's
 // module alone cannot check app at base.
 func TestGraphAffectedReadsTheBaseRevision(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {

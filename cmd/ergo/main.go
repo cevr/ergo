@@ -1,5 +1,5 @@
 // Command ergo checks, formats, builds and runs Ergo source on its one front
-// end (internal/sketchfront). The command table (commands.go) classifies
+// end (internal/stage0front). The command table (commands.go) classifies
 // every command word; this file holds the options and loading of the
 // commands that read one source, and check and diagnostics; build.go holds
 // build and run, and test.go holds test.
@@ -17,31 +17,31 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/testplan"
-	"ergo.local/prototype/internal/sketchfront"
-	sourcefile "ergo.local/prototype/internal/source"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/store"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/report"
+	sourcefile "github.com/cevr/ergo/internal/source"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/testplan"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/store"
 )
 
 func main() {
 	tuneGC()
 	// The checked std is in the binary (compile-speed CS1).
-	sketchfront.UseEmbeddedStd(true)
+	stage0front.UseEmbeddedStd(true)
 	// The compiler's identity recalls its image digest from the cache root
 	// it keys, so a command does not hash the whole binary each run.
 	if root, err := build.DefaultRoot(); err == nil {
 		producer.Remember(root)
 		// The checked std snapshot lives beside the emission cache (CHK1b).
-		sketchfront.UseStdCache(root)
+		stage0front.UseStdCache(root)
 	}
 	// The store's one over-cap report (internal/store) is a JSON object
 	// when the command's own report is JSON.
@@ -65,7 +65,7 @@ func main() {
 			err = perr
 		}
 	}
-	if werr := sketchfront.WriteStageReport(); werr != nil {
+	if werr := stage0front.WriteStageReport(); werr != nil {
 		fmt.Fprintln(os.Stderr, "ergo: stage report:", werr)
 	}
 	if err != nil {
@@ -176,7 +176,7 @@ type fileOptions struct {
 	// ledger entry refuses the build (owner q122).
 	locked bool
 	// emitted is build's and test's --emitted: print the digest of the Go
-	// module the command would build (sketchfront.EmittedDigest) and build
+	// module the command would build (stage0front.EmittedDigest) and build
 	// nothing (gate-speed GS8).
 	emitted bool
 	// debug is build's, run's and test's --debug: the link keeps the symbol
@@ -324,7 +324,7 @@ func defaultTargetFor(command string) string {
 }
 
 // workspaceTarget is ROOT/... for the workspace the root rule
-// (sketchfront.FindWorkspaceRoot) finds from the working folder
+// (stage0front.FindWorkspaceRoot) finds from the working folder
 // (docs/specs/workspace.md, Discovery 4): "./..." when the folder is the
 // root, else the root's absolute path, so a report reads the same from
 // every folder of it. ok is false where no workspace holds the folder.
@@ -336,7 +336,7 @@ func workspaceTarget() (string, bool) {
 	if real, err := filepath.EvalSymlinks(wd); err == nil {
 		wd = real
 	}
-	root, ok, err := sketchfront.FindWorkspaceRoot(nil, wd)
+	root, ok, err := stage0front.FindWorkspaceRoot(nil, wd)
 	if err != nil || !ok {
 		return "", false
 	}
@@ -784,7 +784,7 @@ type loaded struct {
 	source   receipt.Location
 	name     string
 	snapshot report.SourceSnapshot
-	analysis sketchfront.Analysis
+	analysis stage0front.Analysis
 	result   *report.Result
 	stdTest  testplan.NativeRoot // zero for a module's own test run
 }
@@ -794,7 +794,7 @@ type loaded struct {
 // //line directives name it too, and the bytes come from one non-blocking
 // open of the located file, which must be a regular file. A folder is a
 // package: the loader reads it and the local packages it imports
-// (sketchfront.CheckDir), and each diagnostic names its file.
+// (stage0front.CheckDir), and each diagnostic names its file.
 func load(path, target string) (loaded, error) {
 	platform, err := platformOf("", false, os.Getenv("GOOS"), os.Getenv("GOARCH"))
 	if err != nil {
@@ -809,7 +809,7 @@ func loadForPlatform(path, target string, platform gobind.Platform) (loaded, err
 
 // loadThrough is loadForPlatform reading a package folder through fsys (a
 // warm request's Recorder); nil reads the host.
-func loadThrough(fsys sketchfront.FS, path, target string, platform gobind.Platform) (loaded, error) {
+func loadThrough(fsys stage0front.FS, path, target string, platform gobind.Platform) (loaded, error) {
 	if isPackageFolder(path) {
 		return loadFolder(fsys, path, target, platform)
 	}
@@ -835,7 +835,7 @@ func loadThrough(fsys sketchfront.FS, path, target string, platform gobind.Platf
 	}
 	stage.Add(stage.FilesRead, 1)
 	stage.Add(stage.BytesRead, int64(len(text)))
-	analysis := sketchfront.Check(string(text))
+	analysis := stage0front.Check(string(text))
 	return loaded{
 		source:   source,
 		name:     strings.TrimSuffix(filepath.Base(source.String()), filepath.Ext(source.String())),
@@ -847,7 +847,7 @@ func loadThrough(fsys sketchfront.FS, path, target string, platform gobind.Platf
 
 // loadFolder admits a package folder once and checks its program. The
 // executable is named after the folder, as go build names it.
-func loadFolder(fsys sketchfront.FS, path, target string, platform gobind.Platform) (loaded, error) {
+func loadFolder(fsys stage0front.FS, path, target string, platform gobind.Platform) (loaded, error) {
 	source, err := receipt.LocateSource(path)
 	if err != nil {
 		return loaded{}, err
@@ -856,11 +856,11 @@ func loadFolder(fsys sketchfront.FS, path, target string, platform gobind.Platfo
 	if err != nil {
 		return loaded{}, err
 	}
-	var analysis sketchfront.Analysis
+	var analysis stage0front.Analysis
 	if fsys == nil {
-		analysis, err = sketchfront.CheckDirForPlatform(source.Admitted(), platform)
+		analysis, err = stage0front.CheckDirForPlatform(source.Admitted(), platform)
 	} else {
-		analysis, err = sketchfront.CheckDirFS(fsys, source.Admitted(), platform)
+		analysis, err = stage0front.CheckDirFS(fsys, source.Admitted(), platform)
 	}
 	if err != nil {
 		return loaded{}, err
@@ -984,7 +984,7 @@ func expandCheckTargets(opts fileOptions) ([]fileOptions, error) {
 	var out []fileOptions
 	for _, t := range raw {
 		if recursivePattern(t) {
-			pkgs, err := sketchfront.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
+			pkgs, err := stage0front.DiscoverPackages(filepath.Dir(filepath.Clean(t)))
 			if err != nil {
 				return nil, invalidInvocation(err)
 			}
@@ -1099,7 +1099,7 @@ func checkLoadedIO(opts fileOptions, l loaded, w *warm, outW io.Writer) error {
 		return err
 	}
 	if exit == nil && l.result.Checked {
-		w.record(sketchfront.WarmAnswer{Stdout: out})
+		w.record(stage0front.WarmAnswer{Stdout: out})
 	}
 	return exit
 }
@@ -1108,7 +1108,7 @@ func checkLoadedIO(opts fileOptions, l loaded, w *warm, outW io.Writer) error {
 // one JSON line, evaluated when the package checks, and check's exit
 // status (exit); err is a failure to produce it. test --emitted --json
 // prints the same envelope (emittedjson.go).
-func checkEnvelope(opts fileOptions, l loaded, fsys sketchfront.FS) (out []byte, exit, err error) {
+func checkEnvelope(opts fileOptions, l loaded, fsys stage0front.FS) (out []byte, exit, err error) {
 	id := producer.Current()
 	if err := l.result.Qualify(id); err != nil {
 		return nil, nil, err
@@ -1128,7 +1128,7 @@ func checkEnvelope(opts fileOptions, l loaded, fsys sketchfront.FS) (out []byte,
 // producer identity the envelope was qualified with, and fsys the file
 // system the ledger is read through (a warm request's Recorder; nil reads
 // the host).
-func evaluatedEnvelope(opts fileOptions, l loaded, id producer.Identity, fsys sketchfront.FS) (out []byte, exit, err error) {
+func evaluatedEnvelope(opts fileOptions, l loaded, id producer.Identity, fsys stage0front.FS) (out []byte, exit, err error) {
 	// Only a source that checks is evaluated (L7): in process, with no Go
 	// build and no child.
 	budget := evalBudget(opts)
@@ -1255,7 +1255,7 @@ const inspectHelp = "usage: ergo inspect [PATH]\n" +
 	"Exit codes: 0 printed; 1 source did not check; 2 invalid invocation.\n"
 
 // inspectGoCommand prints, as JSON, what the program reaches of Go
-// (sketchfront.InspectGo; docs/tooling.md, inspect); exit 1 when the
+// (stage0front.InspectGo; docs/tooling.md, inspect); exit 1 when the
 // source does not check.
 func inspectGoCommand(args []string) error {
 	opts, err := parseFileOptions("inspect", args)
@@ -1270,8 +1270,8 @@ func inspectGoCommand(args []string) error {
 	if !l.result.Checked || pkgs == nil {
 		return refuseUnchecked(l, opts)
 	}
-	report := sketchfront.InspectGo(pkgs)
-	sites, err := sketchfront.InspectRewrites(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
+	report := stage0front.InspectGo(pkgs)
+	sites, err := stage0front.InspectRewrites(l.analysis, l.source.Admitted(), ledgerPath(opts.file))
 	if err != nil {
 		return err
 	}
