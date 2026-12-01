@@ -1,0 +1,8 @@
+# The routes TestNativeAgreesWithGoRoute judges beside the route native (compiler/nativelower's
+# objects), one a line: NAME PACKAGE, where PACKAGE is an Ergo command under compiler/ (the test
+# builds it with ergo build ./PACKAGE in compiler/). The test runs it as BIN DIR [ARGS...], with DIR
+# the program's module (ergo.mod "module prog", the root package's prog.ergo, each other package
+# in its folder), and it behaves as the program's executable would given ARGS: an entry Main(argc
+# int) runs on argc = 1 + len(ARGS), a func main as written. Or it refuses: status 1 and a first
+# line of standard error that begins "refused: ". Its outcomes go to native_kinds.ratchet under
+# NAME. A line here is all a new route needs.
