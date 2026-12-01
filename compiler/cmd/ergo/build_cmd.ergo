@@ -1,4 +1,5 @@
 import compiler/driver
+import compiler/evict
 import compiler/nativelower
 import compiler/nativeplan
 import compiler/testexec
@@ -230,7 +231,7 @@ func writeEmittedFiles(rootDir string, files []testexec.EmittedFile) fails fs.No
 	}
 }
 
-func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName string, disk evict.Disk) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let target = if opts.Path != "" { opts.Path } else { "." }
 	let mode = if opts.Lib { driver.ModeLib } else { driver.ModeBuild }
 
@@ -387,11 +388,14 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 	} else {
 		filepath.Join([]string{workDir, plan.OutputPath})
 	}
-	nativeExecutable(store, workDir, environ, plan.Platform, absOut) catch {
+	let st = nativeStore(environ, disk)
+	nativeExecutable(store, workDir, environ, plan.Platform, absOut, st) catch {
 	case nativeplan.NotLowered as n:
+		saySaid(evict.Drain(st), opts.Json)
 		emitBuildError(cmdName, opts.Json, 1, refusalText(n))
 		return 1
 	}
+	saySaid(evict.Drain(st), opts.Json)
 	if opts.Json {
 		io.Stdout.Println("{\"ok\":true,\"mode\":\"build\",\"output\":" + jsonQuote(plan.OutputPath) + ",\"platform\":" + jsonQuote(plan.Platform) + ",\"action_key\":" + jsonQuote(plan.ActionKey) + "}")
 	} else {
@@ -401,7 +405,7 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 }
 
 // RunBuildExec executes `ergo build` using the supplied exec.Runner, filesystem, and stdio capabilities.
-func RunBuildExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunBuildExec(args []string, workDir string, environ []string, disk evict.Disk) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseBuildOptions(args) catch {
 	case FlagError as fe:
 		emitBuildError("build", hasJSONFlag(args), fe.Code, fe.Message)
@@ -415,18 +419,18 @@ func RunBuildExec(args []string, workDir string, environ []string) int needs exe
 		io.Stdout.Print(BuildAllHelp())
 		return 0
 	}
-	runBuildCore(opts, workDir, environ, "build")
+	runBuildCore(opts, workDir, environ, "build", disk)
 }
 
 // RunBuild executes `ergo build` using file system and stdio capabilities.
 func RunBuild(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunBuildExec(args, workDir, environ)
+		RunBuildExec(args, workDir, environ, evict.NewMemoryDisk())
 	}
 }
 
 // RunLibExec executes `ergo lib` compatibility alias as `ergo build --lib`.
-func RunLibExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunLibExec(args []string, workDir string, environ []string, disk evict.Disk) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let mut opts = ParseBuildOptions(args) catch {
 	case FlagError as fe:
 		emitBuildError("lib", hasJSONFlag(args), fe.Code, fe.Message)
@@ -441,18 +445,18 @@ func RunLibExec(args []string, workDir string, environ []string) int needs exec.
 		return 0
 	}
 	opts.Lib = true
-	runBuildCore(opts, workDir, environ, "lib")
+	runBuildCore(opts, workDir, environ, "lib", disk)
 }
 
 // RunLib executes `ergo lib` using file system and stdio capabilities.
 func RunLib(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunLibExec(args, workDir, environ)
+		RunLibExec(args, workDir, environ, evict.NewMemoryDisk())
 	}
 }
 
 // RunRunExec executes `ergo run`, checking, planning/building, and invoking the target program with forwarded args.
-func RunRunExec(args []string, workDir string, environ []string) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
+func RunRunExec(args []string, workDir string, environ []string, disk evict.Disk) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseRunOptions(args) catch {
 	case FlagError as fe:
 		emitBuildError("run", hasJSONFlag(args), fe.Code, fe.Message)
@@ -559,11 +563,14 @@ func RunRunExec(args []string, workDir string, environ []string) int needs exec.
 		return 1
 	}
 
-	nativeExecutable(store, workDir, environ, plan.Platform, runBin) catch {
+	let st = nativeStore(environ, disk)
+	nativeExecutable(store, workDir, environ, plan.Platform, runBin, st) catch {
 	case nativeplan.NotLowered as n:
+		saySaid(evict.Drain(st), opts.Json)
 		emitBuildError("run", opts.Json, 1, refusalText(n))
 		return 1
 	}
+	saySaid(evict.Drain(st), opts.Json)
 
 	let envMap = envListToMap(testexec.BoundedChildEnv(environ, uint64(0)))
 	let runCmd = exec.New(runBin, opts.Args).WithDir(workDir).WithEnvFrom(envMap)
@@ -590,7 +597,7 @@ func RunRunExec(args []string, workDir string, environ []string) int needs exec.
 // RunRun executes `ergo run` using file system and stdio capabilities.
 func RunRun(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		RunRunExec(args, workDir, environ)
+		RunRunExec(args, workDir, environ, evict.NewMemoryDisk())
 	}
 }
 
@@ -741,9 +748,9 @@ law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 		io.Stderr:   rec,
 	} {
 		if run {
-			RunRunExec([]string{"./app"}, "/ws", []string{})
+			RunRunExec([]string{"./app"}, "/ws", []string{}, evict.NewMemoryDisk())
 		} else {
-			RunBuildExec([]string{"./app", "-o", "/ws/out/app"}, "/ws", []string{})
+			RunBuildExec([]string{"./app", "-o", "/ws/out/app"}, "/ws", []string{}, evict.NewMemoryDisk())
 		}
 	}
 	let out = if run { "/ws/.ergo-run/app.bin" } else { "/ws/out/app" }
