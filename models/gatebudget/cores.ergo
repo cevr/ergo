@@ -161,7 +161,7 @@ func fits(m int, c Cores, r int) bool {
 	if m == ByCountMutant {
 		return holding(c) < 3
 	}
-	return used(c) + width(r) <= B
+	return used(c)+width(r) <= B
 }
 
 func oldestIn(c Cores, critClass bool) int {
@@ -325,7 +325,7 @@ func nextNotIdle(c Cores) bool {
 	if r == -1 {
 		return true
 	}
-	return used(c) + width(r) > B
+	return used(c)+width(r) > B
 }
 
 func inOrder2(c Cores) bool { !c.Passed }
@@ -336,11 +336,11 @@ func inOrder2(c Cores) bool { !c.Passed }
 // could not fit, with 12 cores free).
 func noIdleBehindBlockedHead(c Cores) bool {
 	let h = nextWaiter(c)
-	if h == -1 || used(c) + width(h) <= B || c.Passes[h] >= MaxPass {
+	if h == -1 || used(c)+width(h) <= B || c.Passes[h] >= MaxPass {
 		return true
 	}
 	for r in all4() {
-		if r != h && c.Pc[r] == Waiting && used(c) + width(r) <= B {
+		if r != h && c.Pc[r] == Waiting && used(c)+width(r) <= B {
 			return false
 		}
 	}

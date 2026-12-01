@@ -433,7 +433,7 @@ func readField(text string, at mut int) string fails badFile {
 		return badFile
 	}
 	*at = start + n
-	text[start:start+n]
+	text[start : start+n]
 }
 
 func readEntry(text string, at mut int) Entry fails badFile {
@@ -562,7 +562,7 @@ law SavedFileIsTheEncoding(old []int, picks []int, chunk int) {
 				read = read.Append(Read(seedStore, memo, pkgOf(i+1), subsetOf(files, p), false).Entry)
 			}
 		}
-		let mut w = beginIn(memo, (chunk%300+300)%300 + 1)
+		let mut w = beginIn(memo, (chunk%300+300)%300+1)
 		for e in read {
 			Put(&w, e)
 		}

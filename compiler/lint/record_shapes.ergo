@@ -107,7 +107,7 @@ func writtenRecordKey(p syntax.Parsed, cl syntax.CompositeLit, path string, impo
 			return option.Some{local}
 		}
 		for b in []string{"prelude", "core", "option", "collections"} {
-			if ix.types.Get(b + "\x00" + NodeText(p, n)) != option.None {
+			if ix.types.Get(b+"\x00"+NodeText(p, n)) != option.None {
 				return option.Some{b + "\x00" + NodeText(p, n)}
 			}
 		}

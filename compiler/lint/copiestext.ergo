@@ -138,7 +138,7 @@ func readField(r mut copiesReader) string fails badCopiesText {
 		return badCopiesText
 	}
 	r.at = start + n
-	r.text[start:start+n]
+	r.text[start : start+n]
 }
 
 func readInt(r mut copiesReader) int fails badCopiesText {
@@ -273,7 +273,7 @@ type rawCopy {
 // text gives back what PackageCopiesOf gave or nothing.
 law CopiesTextRoundTrips(pick int, cut int) {
 	let (inp, ws) = workspaceOf(dupPkgs, []string{"strings"})
-	let p = ws.Packages[((pick % ws.Packages.Len()) + ws.Packages.Len()) % ws.Packages.Len()]
+	let p = ws.Packages[((pick%ws.Packages.Len())+ws.Packages.Len())%ws.Packages.Len()]
 	let c = PackageCopiesOf(inp.Units[p.Unit])
 	let text = EncodePackageCopies(c)
 	let k = ((cut % text.Len()) + text.Len()) % text.Len()
