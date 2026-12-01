@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 // migrateDecls is -anchor-decls (MN0 DECL-ANCHOR): each row of every

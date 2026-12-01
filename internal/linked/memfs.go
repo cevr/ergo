@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing/fstest"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // memRoot is where a module is checked: an absolute folder that names no
@@ -37,12 +37,12 @@ func (f memFS) Lstat(name string) (fs.FileInfo, error)    { return fs.Stat(f.m, 
 // checkModule checks the module whose files are files (by path in the
 // module) in memory, as the program whose root package is the folder
 // exports ("" is the module's root).
-func checkModule(files map[string]string, exports string) (sketchfront.Analysis, error) {
+func checkModule(files map[string]string, exports string) (stage0front.Analysis, error) {
 	m := fstest.MapFS{}
 	for p, text := range files {
 		m[p] = &fstest.MapFile{Data: []byte(text), Mode: 0o644}
 	}
-	return sketchfront.CheckDirFS(memFS{m}, path.Join(memRoot, exports), gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
+	return stage0front.CheckDirFS(memFS{m}, path.Join(memRoot, exports), gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
 }
 
 // readModule is the files of the module at dir on the host, by path in

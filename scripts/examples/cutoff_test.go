@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/cases"
+	"github.com/cevr/ergo/internal/cases"
 )
 
 // TestEarlyCutoffKeysWhatTheCompilerChanges is the early cutoff's law

@@ -5,7 +5,7 @@ import slices
 type Node {}
 
 // The node kinds: one per node of the Go parser's tree
-// (internal/sketch/syntax/ast.go), but TypeGuard, which the view makes from
+// (internal/stage0/syntax/ast.go), but TypeGuard, which the view makes from
 // a match's subject.
 let KFile = uint8(1)
 let KImportDecl = uint8(2)

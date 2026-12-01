@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // finishFirstChild runs the first child through its exit, then lets each

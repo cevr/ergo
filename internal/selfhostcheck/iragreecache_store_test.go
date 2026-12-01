@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/experimental/irspike"
 )
 
 // TestIRAgreeCacheServesOnlyItsKey proves the Go side's store serves a

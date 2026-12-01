@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // elemFailed is the typed failure of a generated element of

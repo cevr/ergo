@@ -5,10 +5,10 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/ergoversion"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/ergoversion"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 const versionHelp = `usage: ergo version [--json]
@@ -67,7 +67,7 @@ type versionReport struct {
 	IRCompiler string `json:"irCompiler"`
 	// WarmUnclassified are the environment's GO*, CGO_* and ERGO_*
 	// variables the warm key holds for want of a class
-	// (sketchfront.WarmUnclassified).
+	// (stage0front.WarmUnclassified).
 	WarmUnclassified []string `json:"warmUnclassified,omitempty"`
 }
 
@@ -95,7 +95,7 @@ func versionCommand(args []string) error {
 		return err
 	}
 	t, installed := toolchain.Status(os.Getenv, root)
-	report := versionReport{Version: ergoversion.Current(), Go: toolchain.Version, Toolchain: t.Mode, Command: t.Go, Installed: installed, Features: versionFeatures, IRCompiler: irCompilerLine(t, installed, root), WarmUnclassified: sketchfront.WarmUnclassified()}
+	report := versionReport{Version: ergoversion.Current(), Go: toolchain.Version, Toolchain: t.Mode, Command: t.Go, Installed: installed, Features: versionFeatures, IRCompiler: irCompilerLine(t, installed, root), WarmUnclassified: stage0front.WarmUnclassified()}
 	if json {
 		return printJSON(report)
 	}
@@ -125,7 +125,7 @@ func irCompilerLine(t toolchain.Toolchain, installed bool, root string) string {
 	if t.Mode == "managed" && !installed {
 		return "ir compiler: none yet (the release is not downloaded)"
 	}
-	source, err := sketchfront.ReleaseSource(t, root)
+	source, err := stage0front.ReleaseSource(t, root)
 	if err == nil {
 		var irc string
 		if irc, err = toolchain.IRCRoot(os.Getenv); err == nil {

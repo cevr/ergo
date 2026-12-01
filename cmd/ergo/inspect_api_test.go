@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/api"
+	"github.com/cevr/ergo/internal/stage0/api"
 )
 
 // TestInspectAPIRoute is the smallest repro of the missing inspect api
@@ -104,7 +104,7 @@ func TestInspectAPIRoute(t *testing.T) {
 // parser refused --json for inspect machine, though its help offered it.
 // It checks in process; no generated Go needs to run.
 func TestInspectMachineJSON(t *testing.T) {
-	path := filepath.Join("..", "..", "internal", "sketch", "lower", "testdata", "work", "listen.ergo")
+	path := filepath.Join("..", "..", "internal", "stage0", "lower", "testdata", "work", "listen.ergo")
 	f, err := os.CreateTemp(t.TempDir(), "stdout-")
 	if err != nil {
 		t.Fatal(err)

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"sort"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // ExitForms counts, over the example binaries and the corpus programs of

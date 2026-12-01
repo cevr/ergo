@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // WithAcquire must use the with's existing release list and rt's acquiring

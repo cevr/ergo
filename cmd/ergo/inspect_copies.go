@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const inspectCopiesHelp = `usage: ergo inspect copies FILE|DIR [--json]
@@ -26,7 +26,7 @@ invalid invocation.
 `
 
 // inspectCopiesCommand prints the copy report of the run build
-// (sketchfront.CopyReport), grouped as inspectCopiesHelp says.
+// (stage0front.CopyReport), grouped as inspectCopiesHelp says.
 func inspectCopiesCommand(args []string) error {
 	json := false
 	var paths []string
@@ -60,7 +60,7 @@ func inspectCopiesCommand(args []string) error {
 	if !l.result.Checked {
 		return refuseUnchecked(l, opts)
 	}
-	report, err := sketchfront.CopyReport(l.analysis, l.source.Admitted())
+	report, err := stage0front.CopyReport(l.analysis, l.source.Admitted())
 	if err != nil {
 		return err
 	}

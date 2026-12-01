@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Benchmarks of std time against hand-written Go (std-align S2b; plan

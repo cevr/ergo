@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // nestedChains are small programs that nest every construct with
@@ -44,17 +44,17 @@ func TestCommentsAtEveryBoundary(t *testing.T) {
 		}
 		inputs = append(inputs, input{c.name, c.src, 1})
 	}
-	for _, g := range sketchtest.GrammarFixtures {
+	for _, g := range fixtures.GrammarFixtures {
 		inputs = append(inputs, input{g.Name, g.Src, 1})
 	}
-	fences, err := sketchtest.SpecFences()
+	fences, err := fixtures.SpecFences()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range fences {
 		inputs = append(inputs, input{f.Name, f.Src, 1})
 	}
-	v0, _, err := sketchtest.Corpus()
+	v0, _, err := fixtures.Corpus()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,11 +70,11 @@ func TestCommentsAtEveryBoundary(t *testing.T) {
 		if _, err := syntax.Parse(in.src); err != nil {
 			continue
 		}
-		for i, at := range sketchtest.Boundaries(in.src) {
+		for i, at := range fixtures.Boundaries(in.src) {
 			if i%in.stride != 0 {
 				continue
 			}
-			for _, kind := range sketchtest.CommentKinds {
+			for _, kind := range fixtures.CommentKinds {
 				src := in.src[:at] + kind + in.src[at:]
 				if _, err := syntax.Parse(src); err != nil {
 					continue

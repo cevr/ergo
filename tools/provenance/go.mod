@@ -1,4 +1,4 @@
-module ergo.local/prototype/tools/provenance
+module github.com/cevr/ergo/tools/provenance
 
 go 1.27
 

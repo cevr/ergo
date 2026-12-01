@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 const refFlipChild = "ERGO_REF_FLIP_CHILD"

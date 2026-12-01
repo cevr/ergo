@@ -1,4 +1,4 @@
-module ergo.local/prototype/examples/countergui
+module github.com/cevr/ergo/examples/countergui
 
 go 1.27
 

@@ -4,7 +4,7 @@ package schemata
 // sets it for the tests it runs on its schemata tree when a row edits
 // .ergo source that a Go test compiles while it runs. Every ergo build of
 // a program that reads a spec's file then links the program with each of
-// those mutants folded in behind SwitchEnv (internal/sketchfront,
+// those mutants folded in behind SwitchEnv (internal/stage0front,
 // schemata.go), and writes what it folded into NotesDir(spec).
 const SpecEnv = "ERGO_SCHEMATA"
 

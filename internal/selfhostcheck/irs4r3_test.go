@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/experimental/irspike"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestIRS4R3Cutover kills lower-s4r3-* mutants: a library package is
@@ -139,7 +139,7 @@ func TestIRS4R3Cutover(t *testing.T) {
 		stdReach = append(stdReach, found)
 	}
 	const stdProgramDir = "/ergo-std-program"
-	su, err := sketchfront.IRSpikeUnit(sketchfront.Check("func main() {}\n"), filepath.Join(stdProgramDir, "std.ergo"))
+	su, err := stage0front.IRSpikeUnit(stage0front.Check("func main() {}\n"), filepath.Join(stdProgramDir, "std.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -4,7 +4,7 @@ import dense
 import option
 
 // StrayAsserts is S108 for each assert outside a test or law body (the Go
-// checker's strayAsserts, internal/sketch/check/tests.go, rule 4): its
+// checker's strayAsserts, internal/stage0/check/tests.go, rule 4): its
 // innermost body is a function or a function literal, not a test or law.
 func StrayAsserts(files []bind.File, ps bind.Parents) []Diag {
 	let mut out = []Diag{}
@@ -47,7 +47,7 @@ func assertAdmitted(p syntax.Parsed, ps bind.Parents, f int, x dense.ID[syntax.N
 
 // TestNames is S108 for a test or top-level law whose name an earlier test
 // or top-level law already has (the Go checker's claimTestName,
-// internal/sketch/check/tests.go, rule 1): one namespace, declaration order.
+// internal/stage0/check/tests.go, rule 1): one namespace, declaration order.
 func TestNames(k []syntax.Parsed) []Diag {
 	let mut kinds = Map[string, string]{}
 	let mut out = []Diag{}

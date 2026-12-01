@@ -14,17 +14,17 @@ var declared = map[string][]allowance{
 	"internal/residue": {
 		{".", subtree, "reads every file"},
 	},
-	"internal/sketch/check": declare(
-		glob("internal/sketch/testdata/*/*.ergo", "the corpus" + " one level down"),
+	"internal/stage0/check": declare(
+		glob("internal/stage0/testdata/*/*.ergo", "the corpus" + " one level down"),
 		[]allowance{{"docs/spec/diagnostics.md", file, "the registry"}},
-		glob("internal/sketch/testdata/*/*.ergo", "a repeat"),
+		glob("internal/stage0/testdata/*/*.ergo", "a repeat"),
 	),
 	"internal/testinputs": declare(
 		exactly("no identity", "internal/testinputs/a.go", "internal/testinputs/b.go"),
 	),
-	"internal/sketch/lower": {
+	"internal/stage0/lower": {
 		{"cmd/ergo", program, "the CLI"},
-		{"internal/sketch", listing, "walks"},
+		{"internal/stage0", listing, "walks"},
 		{"examples/x/*", files, "copies"},
 	},
 	"scripts/conformance": {
@@ -43,14 +43,14 @@ func TestParseDeclared(t *testing.T) {
 	}
 	want := map[string][]Allowance{
 		"internal/residue": {{".", GrantSubtree}},
-		"internal/sketch/check": {
-			{"internal/sketch/testdata", GrantListing},
-			{"internal/sketch/testdata/*", GrantListing},
-			{"internal/sketch/testdata/*/*.ergo", GrantFiles},
+		"internal/stage0/check": {
+			{"internal/stage0/testdata", GrantListing},
+			{"internal/stage0/testdata/*", GrantListing},
+			{"internal/stage0/testdata/*/*.ergo", GrantFiles},
 			{"docs/spec/diagnostics.md", GrantFile},
 		},
 		"internal/testinputs":   {{"internal/testinputs/a.go", GrantFile}, {"internal/testinputs/b.go", GrantFile}},
-		"internal/sketch/lower": {{"cmd/ergo", GrantProgram}, {"internal/sketch", GrantListing}, {"examples/x/*", GrantFiles}},
+		"internal/stage0/lower": {{"cmd/ergo", GrantProgram}, {"internal/stage0", GrantListing}, {"examples/x/*", GrantFiles}},
 		"scripts/conformance":   {{".git", GrantMembers}},
 	}
 	if len(table) != len(want) {

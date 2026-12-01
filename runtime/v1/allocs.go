@@ -4,7 +4,7 @@ import (
 	"runtime"
 	"strconv"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // AllocsPerRun is std testing's AllocCounter.PerRun (MX-P3 F6): the mean

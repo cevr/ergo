@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestSlotPoolServesWritersFirst: with every slot taken, a freed slot goes
@@ -193,7 +193,7 @@ func TestStepsWeighTheirRecordedTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	module := modulePath(root)
-	lower := module + "/internal/sketch/lower"
+	lower := module + "/internal/stage0/lower"
 	// A package's weight: its rows' recorded seconds, or with no row its
 	// tests counted (countedSeconds), so no package needs a measured row.
 	total := func(pkg string) float64 {

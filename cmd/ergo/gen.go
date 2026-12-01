@@ -11,14 +11,14 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/cligen"
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/llmgen"
-	"ergo.local/prototype/internal/mcpgen"
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/cligen"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/llmgen"
+	"github.com/cevr/ergo/internal/mcpgen"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const genHelp = "usage: ergo gen api [--check] DIR.OPTYPE\n" +
@@ -108,7 +108,7 @@ func genCommand(args []string) error {
 	if err != nil {
 		return exitStatusError{code: 1, message: name + ": " + err.Error()}
 	}
-	analysis, err := sketchfront.CheckDir(abs)
+	analysis, err := stage0front.CheckDir(abs)
 	if err != nil {
 		return exitStatusError{code: 1, message: name + ": " + err.Error()}
 	}

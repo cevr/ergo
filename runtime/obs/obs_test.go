@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // recorder is a goTrace that writes down what the sink asked of Go's

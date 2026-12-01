@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The kinds of an SQLArg, one per variant of sql.Value.

@@ -19,15 +19,15 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/budget"
-	"ergo.local/prototype/internal/ergoversion"
-	"ergo.local/prototype/internal/gocmd"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/pinset"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/budget"
+	"github.com/cevr/ergo/internal/ergoversion"
+	"github.com/cevr/ergo/internal/gocmd"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/pinset"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 func toolDump(t *testing.T, ctx context.Context) string {
@@ -350,7 +350,7 @@ func testAgreeBudget(t *testing.T, ctx context.Context, bin string) {
 
 func testAgreeOpcount(t *testing.T, ctx context.Context, bin string) {
 	syms := []string{
-		"ergo.local/prototype/runtime/v1.Make",
+		"github.com/cevr/ergo/runtime/v1.Make",
 		"runtime.gcWriteBarrier",
 		"runtime.morestack",
 		"runtime.mallocgc",
@@ -410,7 +410,7 @@ func testAgreeOpcount(t *testing.T, ctx context.Context, bin string) {
 func testAgreeProducer(t *testing.T, ctx context.Context, bin string) {
 	info := &debug.BuildInfo{
 		GoVersion: "go1.27.4",
-		Main:      debug.Module{Path: "ergo.local/prototype", Version: "(devel)"},
+		Main:      debug.Module{Path: "github.com/cevr/ergo", Version: "(devel)"},
 		Settings: []debug.BuildSetting{
 			{Key: "vcs.revision", Value: "b83aa00f2b4298b8b760bf57370ea94c41c95460"},
 			{Key: "vcs.time", Value: "2026-11-27T10:00:00Z"},
@@ -645,7 +645,7 @@ func testAgreeGoCmd(t *testing.T, ctx context.Context, bin string) {
 		t.Fatal(err)
 	}
 	m := gocmd.Module{Root: modRoot, Path: "example.com/m", GoMod: []byte(goMod)}
-	rtFiles := []gocmd.File{{Path: "ergo/go.mod", Data: []byte("module ergo.local/prototype\n\ngo 1.27\n")}}
+	rtFiles := []gocmd.File{{Path: "ergo/go.mod", Data: []byte("module github.com/cevr/ergo\n\ngo 1.27\n")}}
 	eps := []gocmd.ErgoPackage{{Package: gocmd.Package{ImportPath: "example.com/m/sub", Dir: subDir}, Name: "sub"}}
 	emitted := []gocmd.File{
 		{Path: "sub/sub.go", Data: []byte("package sub\n")},
@@ -676,7 +676,7 @@ func testAgreeGoCmd(t *testing.T, ctx context.Context, bin string) {
 		"mod_go":      goMod,
 		"mod_dir":     modDirArg,
 		"rt_path":     "ergo/go.mod",
-		"rt_data":     "module ergo.local/prototype\n\ngo 1.27\n",
+		"rt_data":     "module github.com/cevr/ergo\n\ngo 1.27\n",
 		"ep_dir":      subDir,
 		"ep_import":   "example.com/m/sub",
 		"ep_name":     "sub",

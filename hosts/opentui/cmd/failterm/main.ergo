@@ -11,10 +11,10 @@
 // exits 1 after a failure.
 
 import actor
-import ergo.local/prototype/examples/countergui/counter
-import ergo.local/prototype/examples/countergui/view
-import ergo.local/prototype/hosts/opentui/tui
-import go ergo.local/prototype/hosts/opentui/screen
+import github.com/cevr/ergo/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/view
+import github.com/cevr/ergo/hosts/opentui/tui
+import go github.com/cevr/ergo/hosts/opentui/screen
 import io
 import option
 import os

@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // The gate reuses results at two layers, a step's receipt (Inputs) and the
@@ -27,7 +27,7 @@ import (
 // parityFixture is a checkout shaped like the parts of the repository the
 // two repaired steps read:
 //
-//   - internal/sketch/syntax/probe.go, the syntax source, good (it declares
+//   - internal/stage0/syntax/probe.go, the syntax source, good (it declares
 //     the field Value) or bad (the field is renamed). Each version has its
 //     own modification time, so the size and time cmd/go rechecks tell them
 //     apart as their content does;
@@ -47,7 +47,7 @@ type parityFixture struct {
 }
 
 const (
-	paritySource   = "internal/sketch/syntax/probe.go"
+	paritySource   = "internal/stage0/syntax/probe.go"
 	parityEvidence = "evidence/evidence_test.go"
 	// parityEpoch is the variable both tests read, so Go's test cache keys
 	// their results on it; a sweep moves to a new epoch.
@@ -110,7 +110,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 func TestMain(m *testing.M) { os.Exit(testinputs.Main(m)) }
@@ -123,7 +123,7 @@ func TestChildRead(t *testing.T) {
 	}
 }
 `)
-	write(t, root, "tools/provenance/go.mod", "module ergo.local/prototype/tools/provenance\n\ngo 1.27\n")
+	write(t, root, "tools/provenance/go.mod", "module github.com/cevr/ergo/tools/provenance\n\ngo 1.27\n")
 	write(t, root, "tools/provenance/controls_test.go", `package provenance
 
 import (
@@ -136,7 +136,7 @@ import (
 // module, as the real controls copy the checker's sources.
 func TestControls(t *testing.T) {
 	_ = os.Getenv("`+parityEpoch+`")
-	source, err := os.ReadFile("../../internal/sketch/syntax/probe.go")
+	source, err := os.ReadFile("../../internal/stage0/syntax/probe.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func (c parityConfig) steps(t *testing.T, root string, epoch int) []*Step {
 	if c.mappingReceipt {
 		mapping.Inputs = &Inputs{Paths: []string{"scripts/conformance/", "conformance/effect-cases.json", "go.mod", "evidence/"}}
 	}
-	observed := &Step{Name: parityObserved, Argv: []string{"go", "test", testTimeout, "ergo.local/prototype/internal/probe"}, Env: env}
+	observed := &Step{Name: parityObserved, Argv: []string{"go", "test", testTimeout, "github.com/cevr/ergo/internal/probe"}, Env: env}
 	return []*Step{provenance, observed, mapping}
 }
 
@@ -384,8 +384,8 @@ func (h *parityHarness) fail(format string, args ...any) {
 
 // hitMarker is what a step prints when an inner cache answers for it.
 var hitMarker = map[string]string{
-	parityProvenance: "ergo.local/prototype/tools/provenance\t(cached)",
-	parityObserved:   "ergo.local/prototype/internal/probe\t(cached)",
+	parityProvenance: "github.com/cevr/ergo/tools/provenance\t(cached)",
+	parityObserved:   "github.com/cevr/ergo/internal/probe\t(cached)",
 	parityMapping:    "== " + parityMapping + ": ok, cached",
 }
 

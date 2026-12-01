@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The defect owner's boundaries (runtime.md, G2; runtime-199 stage 4b m3),

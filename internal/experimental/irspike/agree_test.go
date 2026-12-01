@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // tsTag marks the programs whose cases run a TypeScript client against the

@@ -344,9 +344,9 @@ func stdRelative(stdRoot string, file string) string {
 }
 
 test StdSiteIsUnderTheStdRootOnly {
-	assert stdRelative("../internal/sketch/std", "../internal/sketch/std/config/reader.ergo") == "config/reader.ergo"
+	assert stdRelative("../std", "../std/config/reader.ergo") == "config/reader.ergo"
 	assert stdRelative("/repo/std/", "/repo/std/builtin.ergo") == "builtin.ergo"
-	assert stdRelative("/repo/std", "/proj/internal/sketch/std/strings/x.ergo") == ""
+	assert stdRelative("/repo/std", "/proj/std/strings/x.ergo") == ""
 	assert stdRelative("/repo/std", "/repo/stdx/a.ergo") == ""
 	assert stdRelative("", "/repo/std/a.ergo") == ""
 }

@@ -1,5 +1,5 @@
 import actor
-import ergo.local/prototype/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/counter
 import gen
 import temporal
 import time

@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 	// The gofmt leaf: a lowered program that starts a machine imports it
 	// (v1.NeedsHostText), so the runtime's tests run with it too, as the
 	// machine state text of the actor tests needs.
-	_ "ergo.local/prototype/runtime/v1/gofmt"
+	_ "github.com/cevr/ergo/runtime/v1/gofmt"
 )
 
 // refText is fmt's %v of v, as the report wrote a value before binsize

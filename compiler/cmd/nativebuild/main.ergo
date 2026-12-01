@@ -785,7 +785,7 @@ func execSpecs(dir string) []pkgSpec {
 func execCmd(args []string) fails os.Exit needs exec.Runner | fs.Files | fs.Writes | io.Stdout | os.Process {
 	let mut std = flag(args, "-std")
 	if std == "" {
-		std = "../internal/sketch/std"
+		std = "../std"
 	}
 	let out = flag(args, "-o")
 	if out == "" {
@@ -1014,7 +1014,7 @@ func main() fails os.Exit needs os.Ambient {
 		}
 		let mut seed = 1
 		let mut keep = false
-		let mut std = "../internal/sketch/std"
+		let mut std = "../std"
 		let mut i = 0
 		for i < rest.Len() {
 			if rest[i] == "--seed" && i+1 < rest.Len() {

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // orderProgram writes GenerateOrder(seed) into a temporary directory and

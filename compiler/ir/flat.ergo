@@ -4,7 +4,7 @@ import strings
 // FlatSplit makes the function last ended, a fallible function of params
 // Go parameters whose returns are ret (its value, none when unit) and
 // fail (its one failure record), the flat convention of the Go IR builder
-// (internal/sketch/lower, ir_forms_flat.go flatSplit): that function
+// (internal/stage0/lower, ir_forms_flat.go flatSplit): that function
 // becomes the worker, named worker, whose out pointer takes the slot
 // after the parameters, so every later local moves up one; each ret
 // stores its value into the out struct's Val and returns false, each fail

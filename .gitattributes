@@ -21,8 +21,8 @@ scripts/gate/fast-cpu.json merge=ergo-measured
 # lines: allowlists and manifests, a set of lines.
 internal/residue/testdata/*.txt merge=ergo-lines
 internal/lawledger/testdata/runners.txt merge=ergo-lines
-internal/sketch/check/testdata/provenance-manifest.txt merge=ergo-lines
-internal/sketch/std/std-red.txt merge=ergo-lines
+internal/stage0/check/testdata/provenance-manifest.txt merge=ergo-lines
+std/std-red.txt merge=ergo-lines
 # atlas's command list (scripts/atlascmds): one line per command, so two
 # branches that each add a command merge to a list of both; the next
 # `ergo task gen` puts it back in name order.
@@ -36,7 +36,7 @@ examples/atlas/cmd/atlas/commands_gen.ergo merge=ergo-lines
 **/testdata/killsets.json merge=ergo-derived
 tools/ts/bun.lock merge=ergo-derived
 toolchain/pin/lock merge=ergo-derived
-internal/sketchfront/stdsnap/std.snap merge=ergo-derived
+internal/stage0front/stdsnap/std.snap merge=ergo-derived
 **/ergo.laws merge=ergo-derived
 **/expected-skips merge=ergo-derived
 # derived: the IR compiler patch and its lock digest are made from the

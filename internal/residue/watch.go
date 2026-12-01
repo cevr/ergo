@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/internal/residue/source"
+	"github.com/cevr/ergo/internal/residue/source"
 )
 
 // The listing (git's tracked and untracked unignored paths) changes only

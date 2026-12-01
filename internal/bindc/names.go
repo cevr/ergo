@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // A nameScope gives the names of one scope of a generated file: a
@@ -243,7 +243,7 @@ func goStructScope() *nameScope {
 // words (every Go keyword is one or the other) and its predeclared names.
 // It does not avoid Go's predeclared names: the checker binds an Ergo name
 // by Ergo's rules, and lowering gives every Go name from the binding's
-// identity (internal/sketch/lower, names.go), so an extern's parameter
+// identity (internal/stage0/lower, names.go), so an extern's parameter
 // names never reach Go.
 
 // ergoPredeclared reports whether the Ergo checker predeclares n for every
@@ -285,7 +285,7 @@ func ergoPackageScope(importPath string) (*nameScope, []string) {
 }
 
 // importName is the name an import binds: the last element of its path
-// (internal/sketch/check, lastElement).
+// (internal/stage0/check, lastElement).
 func importName(importPath string) string {
 	return importPath[strings.LastIndexByte(importPath, '/')+1:]
 }

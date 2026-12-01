@@ -5,7 +5,7 @@ import (
 	"os"
 	"sync"
 
-	"ergo.local/prototype/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 // RegionsVariable names the file a command writes its regions to, as

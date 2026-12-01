@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // The incremental closure sweep (GATE2 GT1). A full-tier sweep step replays

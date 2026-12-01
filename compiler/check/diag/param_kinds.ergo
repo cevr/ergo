@@ -6,7 +6,7 @@ type kindSeen { free Map[string, bool], seen Map[string, int], done Map[string, 
 
 // ParamKinds is S108 at the first position of a function's unconstrained
 // bracket parameter whose kind disagrees with its earlier positions (the
-// Go checker's kindBracketParams, internal/sketch/check/decl.go; types.md,
+// Go checker's kindBracketParams, internal/stage0/check/decl.go; types.md,
 // Generics 1): after fails an error row, after needs a capability row,
 // elsewhere a type. A type and an error row join to the error row; any
 // other two kinds conflict. A parameter written as a type argument takes

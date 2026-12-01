@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // examples/jobs gives each typed failure its status in one catch with no
@@ -35,7 +35,7 @@ func TestJobsFailureNeedsAStatus(t *testing.T) {
 	if err := os.WriteFile(handle, []byte(edited), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	a, err := sketchfront.CheckDir(filepath.Join(dst, "api"))
+	a, err := stage0front.CheckDir(filepath.Join(dst, "api"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // readMax is the most bytes one Read gives, and the bytes a pipe holds in

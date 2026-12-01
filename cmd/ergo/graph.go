@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 
-	lgraph "ergo.local/prototype/internal/linked/graph"
-	"ergo.local/prototype/internal/sketch/graphrows"
-	"ergo.local/prototype/internal/sketchfront"
+	lgraph "github.com/cevr/ergo/internal/linked/graph"
+	"github.com/cevr/ergo/internal/stage0/graphrows"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const graphHelp = `usage: ergo inspect graph [--in DIR|DIR/...] COMMAND [--json] [ARGS]
@@ -249,7 +249,7 @@ func graphRowsChecked(dir string) (*graphrows.Table, error) {
 }
 
 func graphRowsMode(dir string, requireChecked bool) (*graphrows.Table, error) {
-	var as []sketchfront.Analysis
+	var as []stage0front.Analysis
 	recursive := recursivePattern(dir)
 	if recursive {
 		dir = strings.TrimSuffix(strings.TrimSuffix(dir, "..."), "/")
@@ -261,14 +261,14 @@ func graphRowsMode(dir string, requireChecked bool) (*graphrows.Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	var ws *sketchfront.Workspace
+	var ws *stage0front.Workspace
 	if recursive {
-		as, ws, err = sketchfront.CheckTree(dir)
+		as, ws, err = stage0front.CheckTree(dir)
 		if err != nil {
 			return nil, err
 		}
 	} else {
-		a, err := sketchfront.CheckDir(dir)
+		a, err := stage0front.CheckDir(dir)
 		if err != nil {
 			return nil, err
 		}
@@ -282,9 +282,9 @@ func graphRowsMode(dir string, requireChecked bool) (*graphrows.Table, error) {
 		}
 	}
 	if ws != nil {
-		return sketchfront.GraphOfWorkspace(*ws, as), nil
+		return stage0front.GraphOfWorkspace(*ws, as), nil
 	}
-	return sketchfront.GraphOf(as), nil
+	return stage0front.GraphOf(as), nil
 }
 
 // baseArg returns the first positional argument in args, skipping known

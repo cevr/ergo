@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // preludeGroup is exprdump's arguments for the prelude as an imported

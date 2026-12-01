@@ -5,7 +5,7 @@ import strings
 
 // AsWritten is S108 for each `// ergo:aswritten` line above a function
 // that is no pure identity of one parameter (AW-ERGO, owner q230; the Go
-// checker's checkAsWritten, internal/sketch/check/aswritten.go): no
+// checker's checkAsWritten, internal/stage0/check/aswritten.go): no
 // receiver and no extern, one parameter, one result of the parameter's
 // type, no needs clause and no failure row, and a body that is the
 // parameter (`{ v }` or `{ return v }`). The result's type is compared

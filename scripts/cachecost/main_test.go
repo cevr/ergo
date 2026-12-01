@@ -3,8 +3,8 @@ package main
 import (
 	"fmt"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/store"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/store"
 	"os"
 	"path/filepath"
 	"strings"

@@ -14,13 +14,13 @@ import (
 	"strconv"
 	"strings"
 
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/linked/code"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/fix"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/linked/code"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/fix"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // `ergo code plan`, `apply` and `recover` (SEMTOOLS SEM4b; docs/spec/
@@ -51,7 +51,7 @@ type codeSource struct {
 
 // loadCodeWorkspace reads the program in dir (absolute).
 func loadCodeWorkspace(dir string) (codeWorkspace, error) {
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		return codeWorkspace{}, err
 	}
@@ -285,7 +285,7 @@ func codeReportOf(w codeWorkspace, sources []codeSource) (codeReport, error) {
 		overlay[filepath.Join(w.root, filepath.FromSlash(s.File))] = s.Text
 		texts[s.File] = s.Text
 	}
-	a, err := sketchfront.CheckDirOptions(w.dir, overlay, check.Options{})
+	a, err := stage0front.CheckDirOptions(w.dir, overlay, check.Options{})
 	if err != nil {
 		return codeReport{}, err
 	}
@@ -358,7 +358,7 @@ func extentsOf(file string, f *syntax.File, handles map[string]string) []codeExt
 
 // bindsOf is the Provides edges f declares: each implements clause's
 // operation type, provided by the type that writes it.
-func bindsOf(p sketchfront.CheckedPackage, f *syntax.File) []codeBind {
+func bindsOf(p stage0front.CheckedPackage, f *syntax.File) []codeBind {
 	pkg := p.Partial
 	if pkg == nil || pkg.Info == nil {
 		return nil

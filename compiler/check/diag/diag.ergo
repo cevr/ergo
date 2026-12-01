@@ -11,7 +11,7 @@ import compiler/syntax
 import dense
 import slices
 
-// The codes this package reports (internal/sketch/check/codes.go).
+// The codes this package reports (internal/stage0/check/codes.go).
 let CodeUnused = "S110"
 
 // Diag is a diagnostic: the index of its file in the package's files, its

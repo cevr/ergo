@@ -1,7 +1,7 @@
 package irspike
 
 // A property's program must run the bodies it compares (IRSPIKE-VACUOUS,
-// 2026-11-19). CF1 (internal/sketch/lower/ir_constfold.go) computes a
+// 2026-11-19). CF1 (internal/stage0/lower/ir_constfold.go) computes a
 // rowless call whose arguments are constants at build time, so a main that
 // prints f(3) holds the evaluator's value and never calls f: the IR body
 // of f is compiled and never run, and a property comparing the two paths'
@@ -13,7 +13,7 @@ package irspike
 import (
 	"fmt"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // Runs is nil when rep, an IR lowering's report, shows no call or

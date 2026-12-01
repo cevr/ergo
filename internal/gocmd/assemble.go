@@ -36,7 +36,7 @@ const IRFile = "ergoir.json"
 const GenDir = "_ergo"
 
 // runtimeModule is the module path of Ergo's runtime (lower.Runtime).
-const runtimeModule = "ergo.local/prototype"
+const runtimeModule = "github.com/cevr/ergo"
 
 // Plan is the go command line of a build verb with the Ergo packages
 // added, and the folder of its go.mod copy, which the caller removes once

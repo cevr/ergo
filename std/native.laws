@@ -1,0 +1,169 @@
+# native.laws: the agreement law of each Go-bound extern this module gives a
+# native implementation (docs/specs/native-backend/std-externs.md).
+#
+# Tab-separated: the extern, then PACKAGE.Law, the law that holds the
+# implementation equal to the Go binding on the Go route; a third field names
+# the runtime primitive that implements the extern when no Ergo function does
+# (it has no native.externs row until compiler/nativert holds its c symbol).
+# TestNativeExternRowsResolve holds every row of both files to a declared
+# extern, an existing function and an existing law, and each Ergo row of
+# native.externs to exactly one row here.
+strconv.FormatInt	strconv.FormatAgreesWithGo
+strconv.FormatUint	strconv.FormatAgreesWithGo
+strconv.Itoa	strconv.FormatAgreesWithGo
+strconv.FormatBool	strconv.FormatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvAppendInt	strconv.FormatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvAppendUint	strconv.FormatAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvAtoi	strconv.ParseAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvParseInt	strconv.ParseAgreesWithGo
+github.com/cevr/ergo/runtime/v1.StrconvUnquote	strconv.QuoteAgreesWithGo
+strconv.Quote	strconv.QuoteAgreesWithGo
+strconv.QuoteRune	strconv.QuoteAgreesWithGo
+github.com/cevr/ergo/runtime/v1.UTF8DecodeRuneInString	utf8.DecodeAgreesWithGo
+unicode/utf8.DecodeRuneInString	utf8.DecodePairAgreesWithGo
+unicode/utf8.RuneCountInString	utf8.DecodeAgreesWithGo
+unicode/utf8.ValidString	utf8.DecodeAgreesWithGo
+unicode/utf8.ValidRune	utf8.EncodeAgreesWithGo
+unicode/utf8.RuneLen	utf8.EncodeAgreesWithGo
+github.com/cevr/ergo/runtime/v1.UTF8AppendRune	utf8.EncodeAgreesWithGo
+unicode.IsLetter	utf8.ClassesAgreeWithGo
+unicode.IsDigit	utf8.ClassesAgreeWithGo
+unicode.IsUpper	utf8.ClassesAgreeWithGo
+unicode.IsPunct	utf8.ClassesAgreeWithGo
+unicode.IsSymbol	utf8.ClassesAgreeWithGo
+unicode.IsSpace	utf8.ClassesAgreeWithGo
+strings.HasPrefix	strings.SearchAgreesWithGo
+strings.HasSuffix	strings.SearchAgreesWithGo
+strings.TrimPrefix	strings.SearchAgreesWithGo
+strings.TrimSuffix	strings.SearchAgreesWithGo
+strings.IndexByte	strings.SearchAgreesWithGo
+strings.LastIndex	strings.SearchAgreesWithGo
+strings.Contains	strings.SearchAgreesWithGo
+strings.ContainsRune	strings.SearchAgreesWithGo
+strings.IndexAny	strings.SearchAgreesWithGo
+strings.LastIndexAny	strings.SearchAgreesWithGo
+strings.Compare	strings.SearchAgreesWithGo
+strings.Split	strings.SplitAgreesWithGo
+strings.SplitN	strings.SplitAgreesWithGo
+strings.Fields	strings.SplitAgreesWithGo
+strings.TrimSpace	strings.TrimAgreesWithGo
+strings.TrimLeft	strings.TrimAgreesWithGo
+strings.TrimRight	strings.TrimAgreesWithGo
+strings.ReplaceAll	strings.TrimAgreesWithGo
+strings.Repeat	strings.TrimAgreesWithGo
+strings.ToValidUTF8	strings.TrimAgreesWithGo
+strings.ToLower	strings.CaseAgreesWithGo
+strings.ToUpper	strings.CaseAgreesWithGo
+strings.EqualFold	strings.CaseAgreesWithGo
+strings.Index	strings.WordSearchAgreesWithGo	findsubstring
+strings.Count	strings.WordSearchAgreesWithGo	countsubstring
+math/bits.OnesCount64	bits.CountsAgreeWithGo	bits.onesCount64
+math/bits.TrailingZeros64	bits.CountsAgreeWithGo	bits.trailingZeros64
+math/bits.LeadingZeros64	bits.CountsAgreeWithGo	bits.leadingZeros64
+math/bits.Len64	bits.CountsAgreeWithGo
+math/bits.OnesCount	bits.CountsAgreeWithGo
+math/bits.TrailingZeros	bits.CountsAgreeWithGo
+math/bits.LeadingZeros	bits.CountsAgreeWithGo
+math/bits.Len	bits.CountsAgreeWithGo
+math/bits.RotateLeft64	bits.CountsAgreeWithGo
+math/bits.RotateLeft32	bits.CountsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.BitsAdd64	bits.WideAgreesWithGo
+github.com/cevr/ergo/runtime/v1.BitsSub64	bits.WideAgreesWithGo
+math/bits.Sub64	bits.WideAgreesWithGo
+github.com/cevr/ergo/runtime/v1.BitsMul64	bits.WideAgreesWithGo	bits.mul64
+math/bits.Mul64	bits.WideAgreesWithGo	bits.mul64
+github.com/cevr/ergo/runtime/v1.BitsDiv64	bits.DivAgreesWithGo	bits.div64
+math.Abs	math.ExactAgreesWithGo
+math.IsNaN	math.ExactAgreesWithGo
+math.IsInf	math.ExactAgreesWithGo
+math.Inf	math.ExactAgreesWithGo
+math.NaN	math.ExactAgreesWithGo
+math.Trunc	math.ExactAgreesWithGo
+math.Floor	math.ExactAgreesWithGo
+math.Ceil	math.ExactAgreesWithGo
+math.Round	math.ExactAgreesWithGo
+math.Float64bits	math.BitCastsRoundTrip	bitcast
+math.Float64frombits	math.BitCastsRoundTrip	bitcast
+math.Float32bits	math.BitCastsRoundTrip	bitcast
+math.Float32frombits	math.BitCastsRoundTrip	bitcast
+math.Sqrt	math.SqrtIsCorrectlyRounded	sqrt
+math.FMA	math.SqrtIsCorrectlyRounded	fma
+github.com/cevr/ergo/runtime/v1.CmpMax	cmp.MaxMinAreGoBuiltins	max
+github.com/cevr/ergo/runtime/v1.CmpMin	cmp.MaxMinAreGoBuiltins	min
+math.Sin	math.PureElementaryAgreesWithGo
+math.Cos	math.PureElementaryAgreesWithGo
+math.Tan	math.PureElementaryAgreesWithGo
+math.Atan	math.PureElementaryAgreesWithGo
+math.Asin	math.PureElementaryAgreesWithGo
+math.Acos	math.PureElementaryAgreesWithGo
+math.Atan2	math.PureElementaryAgreesWithGo
+math.Cbrt	math.PureElementaryAgreesWithGo
+math.Mod	math.PureElementaryAgreesWithGo
+math.Exp	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log2	math.ElementaryIsWithinAnUlpOfTheReference
+math.Log10	math.ElementaryIsWithinAnUlpOfTheReference
+math.Pow	math.ElementaryIsWithinAnUlpOfTheReference
+math.Hypot	math.ElementaryIsWithinAnUlpOfTheReference
+hash/crc32.ChecksumIEEE	crc32.ChecksumAgreesWithGo
+hash/crc32.Update	crc32.ChecksumAgreesWithGo
+sort.SearchInts	slices.SortsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.SlicesSort	slices.SortsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.SlicesSortFunc	slices.SortsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.SlicesSortStableFunc	slices.SortsAgreeWithGo
+github.com/cevr/ergo/runtime/v1.SlicesDelete	slices.SortsAgreeWithGo
+slices.Clip	slices.ClipAndGrowKeepElements
+slices.Grow	slices.ClipAndGrowKeepElements
+github.com/cevr/ergo/runtime/v1.JSONAppendQuoted	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONAppendQuotedBytes	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONAppendInt	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONAppendUint	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONAppendBool	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1.JSONIsNumber	json.AppendAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCTagged	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCTagOf	rpc.TagOfAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCExact	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1/rpc.RPCExactUint	rpc.WireAgreesWithGo
+github.com/cevr/ergo/runtime/v1.ConfigFlagKey	config.FlagKeyAgreesWithGo
+github.com/cevr/ergo/runtime/v1.BuildInFold	build.BuiltAnswersAgree
+github.com/cevr/ergo/runtime/v1.BuildKnown	build.BuiltAnswersAgree
+github.com/cevr/ergo/runtime/v1.BuildHole	build.BuiltAnswersAgree
+github.com/cevr/ergo/runtime/v1.Append	slices.AppendAddsOne	append
+github.com/cevr/ergo/runtime/v1.WithCapacity	slices.MakeSliceIsEmpty	makeslice
+github.com/cevr/ergo/runtime/v1.SlicesSlice	slices.SliceIsAWindow	slicewindow
+github.com/cevr/ergo/runtime/v1.StringsSlice	slices.TextPrimitivesAgree	strslice
+github.com/cevr/ergo/runtime/v1.StringsBytes	slices.TextPrimitivesAgree	strbytes
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppend	slices.TextPrimitivesAgree	appendstr
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppendBytes	slices.TextPrimitivesAgree	appendbytes
+github.com/cevr/ergo/runtime/v1.StringsBuilderAppendFrom	slices.TextPrimitivesAgree	appendfrom
+github.com/cevr/ergo/runtime/v1.StringsBuilderGrow	slices.TextPrimitivesAgree	growbytes
+github.com/cevr/ergo/runtime/v1.StringsBuilderText	slices.TextPrimitivesAgree	text
+github.com/cevr/ergo/runtime/v1.UTF8String	slices.TextPrimitivesAgree	text
+github.com/cevr/ergo/runtime/v1.UTF8RuneText	slices.TextPrimitivesAgree	runetext
+github.com/cevr/ergo/runtime/v1.CivilText	slices.TextPrimitivesAgree	text
+github.com/cevr/ergo/runtime/v1.SlicesClone	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.SlicesConcat	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.SlicesRepeat	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.SlicesTake	slices.CopyBodiesAgree
+slices.Clone	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.MapsClone	slices.CopyBodiesAgree
+maps.Clone	slices.CopyBodiesAgree
+github.com/cevr/ergo/runtime/v1.StringsHint	strings.PoolBodiesAgree
+github.com/cevr/ergo/runtime/v1.StringsBorrow	strings.PoolBodiesAgree
+github.com/cevr/ergo/runtime/v1.StringsGive	strings.PoolBodiesAgree
+github.com/cevr/ergo/runtime/v1.ArenaTake	arena.ModelAgrees	arenatake
+github.com/cevr/ergo/runtime/v1/rpc.RPCDie	rpc.WireAgreesWithGo	defect
+github.com/cevr/ergo/runtime/v1/rpc.RPCRefuse	rpc.WireAgreesWithGo	defect
+github.com/cevr/ergo/runtime/v1.FSHostReadFile	fs.HostBodiesAgreeWithGo	ergo_fs_read_file
+github.com/cevr/ergo/runtime/v1.FSHostReadDir	fs.HostBodiesAgreeWithGo	ergo_fs_read_dir
+github.com/cevr/ergo/runtime/v1.FSHostStat	fs.HostBodiesAgreeWithGo	ergo_fs_stat
+github.com/cevr/ergo/runtime/v1.FSHostLstat	fs.HostBodiesAgreeWithGo	ergo_fs_lstat
+github.com/cevr/ergo/runtime/v1.FSHostConfine	fs.ConfineAgreesWithGo	ergo_fs_confine
+github.com/cevr/ergo/runtime/v1.FSHostConfineLast	fs.ConfineAgreesWithGo	ergo_fs_confine_last
+github.com/cevr/ergo/runtime/v1.OSEnvEntries	os.EnvironAgreesWithGo	ergo_os_env_entries
+github.com/cevr/ergo/runtime/v1.OSHostGetwd	os.GetwdAgreesWithGo	ergo_os_getcwd
+github.com/cevr/ergo/runtime/v1.OSArgs	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_os_args
+github.com/cevr/ergo/runtime/v1.OSHasEnv	os.EnvironAgreesWithGo	ergo_os_has_env
+github.com/cevr/ergo/runtime/v1.OSGetenv	os.EnvironAgreesWithGo	ergo_os_getenv
+github.com/cevr/ergo/runtime/v1.IOHostReadAll	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_read_all
+github.com/cevr/ergo/runtime/v1.IOStdinIsTerminal	go:internal/selfhostcheck.TestNativeHostPrimitivesAgreeWithGo	ergo_io_stdin_is_terminal

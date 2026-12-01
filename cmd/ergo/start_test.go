@@ -138,7 +138,7 @@ func moduleInitLines(trace []byte) string {
 	var b strings.Builder
 	s := bufio.NewScanner(bytes.NewReader(trace))
 	for s.Scan() {
-		if strings.HasPrefix(s.Text(), "init ergo.local/prototype/") || strings.HasPrefix(s.Text(), "init main ") {
+		if strings.HasPrefix(s.Text(), "init github.com/cevr/ergo/") || strings.HasPrefix(s.Text(), "init main ") {
 			b.WriteString(s.Text() + "\n")
 		}
 	}

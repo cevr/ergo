@@ -13,11 +13,11 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/lint"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/lint"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // wildcardRatchetPath is the wildcard-catch ratchet: per tree, the
@@ -47,7 +47,7 @@ func wildcardTrees(t *testing.T) []string {
 			}
 		}
 	}
-	return append(trees, "internal/sketch/std")
+	return append(trees, "std")
 }
 
 // wildcardTally is one tree's measure: its wildcard-catch findings, and
@@ -61,7 +61,7 @@ type wildcardTally struct {
 // restArms counts the catch arms that take the rest (case _ or a lone
 // lower-case name) and the match cases written case _, in the tree's own
 // packages, each once, checked or not.
-func restArms(as []sketchfront.Analysis) (catchRest, matchUnder int) {
+func restArms(as []stage0front.Analysis) (catchRest, matchUnder int) {
 	seen := map[string]bool{}
 	for _, a := range as {
 		for _, u := range lint.InputOf(a).Units {
@@ -111,11 +111,11 @@ func unitRestArms(u lint.Unit) (catchRest, matchUnder int) {
 // analyses, under the kernel memory limit, and counts its findings.
 func runWildcardLint(t *testing.T, ctx context.Context, bin, dir string) wildcardTally {
 	t.Helper()
-	all, _, err := sketchfront.CheckTree(dir)
+	all, _, err := stage0front.CheckTree(dir)
 	if err != nil {
 		t.Fatalf("CheckTree(%s): %v", dir, err)
 	}
-	var as []sketchfront.Analysis
+	var as []stage0front.Analysis
 	var unchecked []string
 	for _, a := range all {
 		if lint.InputOf(a).Checked {

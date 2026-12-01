@@ -225,6 +225,6 @@ func typeList(s string) []string {
 // not lowered: the native route refuses the program and names it.
 func Externs() []Extern {
 	[]Extern{
-		Extern{Path: "ergo.local/prototype/runtime/v1", Name: "IOPrint", Symbol: "ergo_io_print", Params: []string{"string"}, Results: []string{}},
+		Extern{Path: "github.com/cevr/ergo/runtime/v1", Name: "IOPrint", Symbol: "ergo_io_print", Params: []string{"string"}, Results: []string{}},
 	}
 }

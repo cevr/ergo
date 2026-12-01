@@ -12,8 +12,8 @@ import (
 	"sync"
 	"syscall"
 
-	"ergo.local/prototype/runtime/rt"
-	v1net "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/runtime/rt"
+	v1net "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // HTTPInvalidClient is http.InvalidClient: an origin that is not

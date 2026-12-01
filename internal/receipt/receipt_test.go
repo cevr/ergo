@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/receipt"
+	"github.com/cevr/ergo/internal/receipt"
 )
 
 // physicalRoot returns a temporary directory without symbolic links in its

@@ -1,7 +1,7 @@
 import compiler/syntax
 
 // PackageLets is S108 at the mut of each package-level let mut (the Go
-// checker's mutPackageLet, internal/sketch/check/bindings.go): Ergo has no
+// checker's mutPackageLet, internal/stage0/check/bindings.go): Ergo has no
 // mutable package state.
 func PackageLets(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}

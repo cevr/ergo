@@ -58,7 +58,7 @@ func SelectsLine(sel EvalSelection, name string) bool {
 }
 
 // TestBudget is the evaluated tier's budget, bin/ergo's
-// (internal/sketch/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
+// (internal/stage0/eval.DefaultBudget): a million steps, depth 1024, 64 MiB,
 // a hundred cases a property.
 func TestBudget() eval.Budget {
 	eval.Budget{Steps: uint64(1000000), Depth: uint32(1024), Bytes: uint64(67108864), CaseLimit: uint32(100)}

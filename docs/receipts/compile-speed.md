@@ -266,7 +266,7 @@ The raw log is the wf10 run's `compile-speed/receipts/cs0-buildcost-bd0862c14.lo
 
 ## Std snapshot in the binary
 
-Compile-speed unit CS1 embeds the checked std snapshot of CHK1b in `ergo` (`internal/sketchfront/stdsnap.go`; docs/tooling.md, "Embedded std snapshot"). Measured on 2026-11-13 at the CS1 head, at a 1-minute load of 28 to 55. The base is wf10/batch-18 a85c26dee.
+Compile-speed unit CS1 embeds the checked std snapshot of CHK1b in `ergo` (`internal/stage0front/stdsnap.go`; docs/tooling.md, "Embedded std snapshot"). Measured on 2026-11-13 at the CS1 head, at a 1-minute load of 28 to 55. The base is wf10/batch-18 a85c26dee.
 
 - Counted (`TestColdCheckReadsNoStdSource`, in process, with every cache empty): a check of a program that imports `strings` and `time` parses 0 std files and checks 0 std packages. It decodes as many std packages as the check from source checks, and no more.
 - Measured (`ergo check` on that program, a fresh `XDG_CACHE_HOME` for each run, 5 alternating runs). The numbers are seconds of user CPU, and the maximum resident set:
@@ -283,7 +283,7 @@ Compile-speed unit CS1 embeds the checked std snapshot of CHK1b in `ergo` (`inte
 
 ## Package split
 
-Compile-speed unit CS4: a program of several Ergo packages lowers to one Go package per Ergo package, plus one shared package below them (`internal/sketch/lower/pkgsplit.go`). `ERGO_LOWER=single` selects the reference, the one-package module. Measured on 2026-11-13 at the CS4 head, on the 16-core workbox, with a 1-minute load of 38 to 60. The reference is the base's lowering: `lower.Lower` is unchanged at the CS4 head, so the reference columns are base against head. The load is high, so the wall times are not a speed verdict. The counts of compile actions do not depend on the load.
+Compile-speed unit CS4: a program of several Ergo packages lowers to one Go package per Ergo package, plus one shared package below them (`internal/stage0/lower/pkgsplit.go`). `ERGO_LOWER=single` selects the reference, the one-package module. Measured on 2026-11-13 at the CS4 head, on the 16-core workbox, with a 1-minute load of 38 to 60. The reference is the base's lowering: `lower.Lower` is unchanged at the CS4 head, so the reference columns are base against head. The load is high, so the wall times are not a speed verdict. The counts of compile actions do not depend on the load.
 
 ### What the go command compiles (measured, `go build -x`)
 
@@ -388,7 +388,7 @@ The measurements below were taken while the command was named `ergo serve` (rena
 
 ### Kept reads
 
-After the measurement above, the daemon keeps each input's hash, each folder's listing digest and the decoded manifest while their stat stays the same (`sketchfront.StatSums`; docs/tooling.md, "ergo dev"). It was measured again on 2026-11-13 at the code of `d0220a73e`, with the same command, at a 1-minute load of 47 to 49:
+After the measurement above, the daemon keeps each input's hash, each folder's listing digest and the decoded manifest while their stat stays the same (`stage0front.StatSums`; docs/tooling.md, "ergo dev"). It was measured again on 2026-11-13 at the code of `d0220a73e`, with the same command, at a 1-minute load of 47 to 49:
 
 | Program | Daemon, one request (M instr), GOMAXPROCS 1 / 4 | Before kept reads (M instr) | Inputs read per request | Request wall time, median / p90 (µs), GOMAXPROCS=1 |
 | --- | --- | --- | --- | --- |
@@ -431,7 +431,7 @@ Second cut, at `2f9663cb0` (load 45 to 46): a shard's cost counts the generic de
 
 MONO-HOOKS-MIN (2026-11-19) replaced the mechanism below: shared instances are now MONO1's monomorphic copies, compiled once each, with no instance package and no hook in Go's compiler ([tooling](../tooling.md#package-split)). Its receipt follows this section's 2026-11-15 table, which stays as the record of MONO-SHARED.
 
-MONO-SHARED (`internal/sketch/lower/pkginst.go`, the patched compile's `noder/ergoshared.go`) compiles each shared generic instance once, in package `inst`, where before each package or shard that named it compiled it again ([tooling](../tooling.md#package-split)). This was measured on 2026-11-15 at `6980a712d` on the workbox, with the `deps/graph` and `deps/resolve` test modules that `ergo test` writes, each built twice with the patched compile (go1.27.4): once with the shared lists and once with them stripped. The stripped build is the reference, Go's own rule, and its total leaves `inst` out. The figures are compile instructions in millions, the median of 5 runs. The load was 62 to 78; instruction counts do not track load as times do. The two `deps/graph` split builds share nothing, so they are the same build twice, and the 1.8 % between them is the noise. With shards every non-root user shares; in a split, only an instance two packages name.
+MONO-SHARED (`internal/stage0/lower/pkginst.go`, the patched compile's `noder/ergoshared.go`) compiles each shared generic instance once, in package `inst`, where before each package or shard that named it compiled it again ([tooling](../tooling.md#package-split)). This was measured on 2026-11-15 at `6980a712d` on the workbox, with the `deps/graph` and `deps/resolve` test modules that `ergo test` writes, each built twice with the patched compile (go1.27.4): once with the shared lists and once with them stripped. The stripped build is the reference, Go's own rule, and its total leaves `inst` out. The figures are compile instructions in millions, the median of 5 runs. The load was 62 to 78; instruction counts do not track load as times do. The two `deps/graph` split builds share nothing, so they are the same build twice, and the 1.8 % between them is the noise. With shards every non-root user shares; in a split, only an instance two packages name.
 
 | Program, profile | Costliest shard, an edit's cost (M): Go's rule / shared | Clean, all program packages with `inst` (M): Go's rule / shared | `inst` (M) |
 | --- | ---: | ---: | ---: |

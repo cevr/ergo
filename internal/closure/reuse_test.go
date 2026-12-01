@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // The sweep's reuse of recorded runs (HEAVY-COST-2). A test process run

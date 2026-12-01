@@ -19,7 +19,7 @@ import "unsafe"
 // 0 <= i <= j <= len for a slice, and the operand is not written between
 // the proof and the load. So every address formed here lies inside the
 // operand's array, as Go's checked form would form it.
-// TestBoundsFactsSound (internal/sketch/lower) refuses a site the bound
+// TestBoundsFactsSound (internal/stage0/lower) refuses a site the bound
 // does not hold for on generated guards; TestBoundsFactsAgree runs the
 // built programs of both lowerings and compares their output.
 //

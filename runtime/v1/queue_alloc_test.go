@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // alarmSleeper is a Go Scheduler with the host's alarms, for NewDeadline.

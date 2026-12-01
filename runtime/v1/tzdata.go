@@ -1,6 +1,6 @@
 package v1
 
-import "ergo.local/prototype/runtime/tzdata"
+import "github.com/cevr/ergo/runtime/tzdata"
 
 // TzdataZone is the TZif bytes of the zone name in std's own copy of the
 // IANA database (std tz/iana; runtime/tzdata), or "" when the copy has no

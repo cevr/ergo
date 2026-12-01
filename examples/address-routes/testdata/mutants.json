@@ -420,7 +420,7 @@
     {
       "name": "ugb22-openat-not-opened",
       "origin": "wf10 UG-B22",
-      "file": "internal/sketch/std/ui/testhost.ergo",
+      "file": "std/ui/testhost.ergo",
       "from": "\tReplace(h.history, ParseURL(href))\n\th.opened = true\n}",
       "to": "\tReplace(h.history, ParseURL(href))\n}",
       "rule": "OpenAt opens the session, so the first link or typed address after the start pushes (law BackRestoresRoute; cases scenes, tour, badscript: \"1 behind\").",

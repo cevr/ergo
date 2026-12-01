@@ -82,7 +82,7 @@ func universeName(text string) bool {
 }
 
 // preludeName is whether text is declared by the prelude
-// (internal/sketch/std/prelude.ergo), read when no prelude package is
+// (std/prelude.ergo), read when no prelude package is
 // loaded beside the package.
 func preludeName(text string) bool {
 	match text {

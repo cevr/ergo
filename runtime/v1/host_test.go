@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestOSArgs: os.Host's Args body is the arguments after the program name,

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // schemaFixture is a contract-free package of wire types: a record with a
@@ -65,7 +65,7 @@ func TestGenSchemaFits(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "ergo.mod"), "module loop\n")
 	writeFile(t, filepath.Join(dir, "shapes", "shapes.ergo"), schemaFixture)
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "shapes"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "shapes"))
 	if err != nil || a.Root().Package == nil {
 		t.Fatalf("the fixture does not check: %v %v", err, a.Diagnostics)
 	}
@@ -83,7 +83,7 @@ func TestGenSchemaFits(t *testing.T) {
 		{filepath.Join("shapes", out.Dir), "law BoxValuesFitTheSchema"},
 		{"probe", "law OnlyBoxesFit"},
 	} {
-		a, err := sketchfront.CheckDir(filepath.Join(dir, c.pkg))
+		a, err := stage0front.CheckDir(filepath.Join(dir, c.pkg))
 		if err != nil || len(a.Diagnostics) > 0 {
 			t.Fatalf("%s does not check: %v %v\n%s", c.pkg, err, a.Diagnostics, generated.String())
 		}
@@ -113,7 +113,7 @@ func TestGenSchemaRefusesNoWireForm(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "ergo.mod"), "module loop\n")
 	writeFile(t, filepath.Join(dir, "shapes", "shapes.ergo"), "type Node { Next []Node }\n\ntype Svc { Get() int }\n")
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "shapes"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "shapes"))
 	if err != nil || a.Root().Package == nil {
 		t.Fatalf("the fixture does not check: %v %v", err, a.Diagnostics)
 	}

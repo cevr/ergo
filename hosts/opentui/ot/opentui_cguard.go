@@ -4,7 +4,7 @@
 
 package ot
 
-import v1 "ergo.local/prototype/runtime/v1"
+import v1 "github.com/cevr/ergo/runtime/v1"
 
 func init() {
 	SetCGuardHooks(v1.GuardCReadPtr, v1.GuardCWritePtr)

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/api"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/api"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const inspectDepsHelp = `usage: ergo inspect deps DIR [--json]
@@ -81,7 +81,7 @@ func inspectDepsCommand(args []string) error {
 
 // depReports groups the program's packages of required modules by module,
 // in the order the loader read them.
-func depReports(pkgs []sketchfront.CheckedPackage) []depReport {
+func depReports(pkgs []stage0front.CheckedPackage) []depReport {
 	reports := []depReport{}
 	for _, p := range pkgs {
 		if p.Module == "" {

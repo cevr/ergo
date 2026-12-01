@@ -9,7 +9,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 const sysPidfdOpen = 434

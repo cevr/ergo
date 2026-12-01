@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"ergo.local/prototype/hosts/opentui/ot/internal/otgen"
+	"github.com/cevr/ergo/hosts/opentui/ot/internal/otgen"
 )
 
 func main() {

@@ -9,7 +9,7 @@ import slices
 // (a function type written without own) that keeps it past the call: a
 // record literal's field or element, a returned value, or the value that
 // ends the function's body (the Go checker's escape rule,
-// internal/sketch/check/escaping.go; types.md, Function values 2). This
+// internal/stage0/check/escaping.go; types.md, Function values 2). This
 // part reads the uses in the function's own frame; a use inside a function
 // literal is the capture rule, which it does not decide.
 func EscapingParams(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {

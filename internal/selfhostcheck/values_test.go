@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // The value types CHECK-VALUE-TYPES adds to compiler/check/expr: every

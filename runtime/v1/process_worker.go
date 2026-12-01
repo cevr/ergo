@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 const processWorkerFlag = "-ergo.runtime.process-worker"

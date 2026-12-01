@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// The fu-lower-flake gate: a run of internal/sketch/lower failed, and the
+// The fu-lower-flake gate: a run of internal/stage0/lower failed, and the
 // sweep's report showed only the last 4000 bytes of its output, the
 // lowered Go that the failing test's message prints last. The name of the
 // failing test and its message were cut off. The guard stands in for that

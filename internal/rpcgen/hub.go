@@ -33,8 +33,8 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // APIDir is the hub's folder name for the contract package named pkgName.

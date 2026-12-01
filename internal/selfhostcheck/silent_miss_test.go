@@ -93,7 +93,7 @@ func writeSilentMisses(t *testing.T, names, sites []string, srcs map[string]stri
 		case m == nil:
 		case strings.HasPrefix(m[3], "neg "), strings.HasPrefix(m[3], negFolderPrefix):
 			in = append(in, s)
-		case strings.HasPrefix(m[3], "internal/sketch/check/testdata/") && held[s] == 0:
+		case strings.HasPrefix(m[3], "internal/stage0/check/testdata/") && held[s] == 0:
 			in = append(in, s)
 		}
 	}

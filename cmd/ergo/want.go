@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // wantMarker is a fixture's `// want CODE` at the end of a line, or
@@ -62,7 +62,7 @@ func checkWant(w io.Writer, paths []string) error {
 		if err != nil {
 			return err
 		}
-		diags := sketchfront.Check(string(data)).Diagnostics
+		diags := stage0front.Check(string(data)).Diagnostics
 		want, have := wantedCodes(string(data)), checkedCodes(diags)
 		if !slices.Equal(want, have) {
 			differ++

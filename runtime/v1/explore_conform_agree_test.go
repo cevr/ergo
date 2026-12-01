@@ -11,10 +11,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketchfront"
-	v1 "ergo.local/prototype/runtime/v1"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0front"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestChildrenConformerAgreesWithModel holds the explorer's conformer
@@ -136,7 +136,7 @@ func ergoChildrenAgree() string {
 			t.Fatal(err)
 		}
 	}
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

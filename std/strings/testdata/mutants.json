@@ -1,0 +1,18 @@
+{
+  "about": "Mutants of std strings, each killed by a law beside the code it changes.",
+  "mutants": [
+    {
+      "name": "sh2-cutorall-keeps-sep",
+      "origin": "wf10 STD-HOIST-DUPLICATES-R2",
+      "file": "std/strings/strings.ergo",
+      "decl": "CutOrAll",
+      "from": "\t\t(s, \"\")",
+      "to": "\t\t(\"\", s)",
+      "rule": "With no sep the whole text is the first part.",
+      "killers": [
+        "std/strings:law:CutOrAllRejoins"
+      ],
+      "gap": "not-run-crunch"
+    }
+  ]
+}

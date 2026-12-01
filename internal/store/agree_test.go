@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestPlanAgreesWithErgo checks that the Ergo port of this policy

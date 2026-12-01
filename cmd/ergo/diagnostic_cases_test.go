@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestDiagnosticCases checks the cases of testdata/diagnostics: each is a
@@ -73,7 +73,7 @@ func TestDiagnosticCases(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			a, err := sketchfront.CheckDir(pkg)
+			a, err := stage0front.CheckDir(pkg)
 			if err != nil {
 				t.Fatal(err)
 			}

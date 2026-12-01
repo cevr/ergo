@@ -118,7 +118,7 @@ examples/weather 0
 examples/wire-config 0
 examples/work 0
 examples/wtcache 0
-internal/sketch/std 253
+std 253
 modules/atlas 174
 modules/aws 0
 modules/board 133

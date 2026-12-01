@@ -11,9 +11,9 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestExecSandboxReexecsOncePerCase is the sandbox's counted cost guard
