@@ -816,7 +816,7 @@ func lintStoredOf(run CheckRun, key string) option.Option[lintRun] {
 // from the packages prepare read (done, by folder; the loader reads any
 // other from disk), whether each workspace rule's ratchet held, and the
 // fixes of SilentFixes' rules by the file (as lint names it) they edit.
-func lintCompute(run CheckRun, workDir string, environ []string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix]) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
+func lintCompute(run CheckRun, workDir string, environ []string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix], []lint.Hoist) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
 	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
 	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), copystore.None(), done)
@@ -845,15 +845,33 @@ func lintCompute(run CheckRun, workDir string, environ []string, paths []string,
 			fixes[x.File] = maps.GetOr(fixes, x.File, []lint.Fix{}).Append(x.Fix)
 		}
 	}
-	(lintRun{Lines: lines, Passed: lint.PolicyPassed(held, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk}, ratchetOk, fixes)
+	// duplicate-func's fix is a workspace move (lint.PlanHoists), planned
+	// only for a run that writes; a group the plan leaves stays a finding.
+	// Lint holds copies alone; the packages a move may touch get their
+	// trees first (lint.HoistReads), and only they.
+	let hoists = if run.Write && wantWorkspace && slices.Contains(SilentFixes, "duplicate-func") && lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
+		let need = lint.HoistReads(loaded.Input, loaded.Workspace)
+		if need.Len() == 0 {
+			[]lint.Hoist{}
+		} else {
+			let (moves, _) = lint.PlanHoists(try withTrees(loaded.Input, loaded.Workspace, workDir, need), loaded.Workspace)
+			moves
+		}
+	} else {
+		[]lint.Hoist{}
+	}
+	(lintRun{Lines: lines, Passed: lint.PolicyPassed(held, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk}, ratchetOk, fixes, hoists)
 }
 
 // SilentFixes are the lint rules whose fixes ergo check applies without
 // reporting them, each because a law shows its fix keeps the meaning:
 // one-field-key (L178) deletes a one-field record's key and colon
 // (compiler/lint:OneFieldKeyFixRechecksClean; the orchestrator's ruling,
-// 2026-11-30T21:00Z). Every other lint fix stays a report.
-let SilentFixes = []string{"one-field-key"}
+// 2026-11-30T21:00Z); duplicate-func (L174) moves a group of exact copies
+// into one package and calls it there (FixHoistKeepsMeaning; the owner,
+// 2026-11-30: "if it can automatically fix, then just fix without
+// reporting an error"). Every other lint fix stays a report.
+let SilentFixes = []string{"one-field-key", "duplicate-func"}
 
 // fixFile applies fixes, all of rule, to the file srcs[i] as the run read
 // it: a STALE finding when the disk holds another text, an FMT finding
@@ -885,6 +903,45 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 	(*srcs)[i] = src{Path: s.Path, Text: if held { out } else { "" }, Digest: report.Revision(out), Facts: f, Known: true, Tree: if held { option.Some[syntax.Parsed]{tree} } else { option.None }}
 	*rewritten = (*rewritten).Append(disp + ": " + rule)
 	(*counts).Rewritten = (*counts).Rewritten + 1
+}
+
+// withTrees is inp with the units of ws's packages need read whole from
+// disk (each file's text, tree and bind file, named as lint names them).
+func withTrees(inp lint.Input, ws lint.Workspace, workDir string, need []int) lint.Input fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
+	let mut units = inp.Units
+	for p in need {
+		let pkg = ws.Packages[p]
+		let modDir = maps.GetOr(inp.ModuleDirs, pkg.Module, "")
+		let mut files = []lint.FileInput{}
+		let mut binds = []bind.File{}
+		for disp in pkg.Files {
+			let fp = filepath.Clean(filepath.AbsFrom(workDir, disp))
+			let src = try fs.Files.ReadFile(fp)
+			let parsed = syntax.Parse(src)
+			files = files.Append(lint.FileInput{Rel: lintFileRelPath(workDir, modDir, fp), Src: src, Parsed: parsed})
+			binds = binds.Append(bind.File{Name: disp, Parsed: parsed})
+		}
+		units[pkg.Unit] = lint.UnitInput{..units[pkg.Unit], Files: files, BindFiles: binds}
+	}
+	lint.Input{..inp, Units: units}
+}
+
+// hoistEdits is the edits of each of hoists whose every file the run
+// type-checks (checked: the files of its own packages, not lint's wider
+// reach), by file (cleaned absolute path): a move is applied whole or not
+// at all, and the type check that follows sees every file it touched.
+func hoistEdits(hoists []lint.Hoist, workDir string, checked Map[string, bool]) Map[string, []lint.Fix] {
+	let mut out = Map[string, []lint.Fix]{}
+	for h in hoists {
+		let abs = func(e lint.Edit) string { filepath.Clean(filepath.AbsFrom(workDir, e.File)) }
+		if slices.Any(h.Edits, func(e lint.Edit) bool { checked.Get(abs(e)) == option.None }) {
+			continue
+		}
+		for e in h.Edits {
+			out[abs(e)] = maps.GetOr(out, abs(e), []lint.Fix{}).Append(e.Fix)
+		}
+	}
+	out
 }
 
 // saveCopies keeps in lint's copy store the entries of the packages
@@ -976,6 +1033,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 			// re-reading only the rewritten files' packages.
 			let mut fileOf = Map[string, string]{}
 			let mut dirOf = Map[string, string]{}
+			let mut pkgOf = Map[string, string]{}
 			for u in 0..int(lintStore.PkgCount) {
 				let modID = lintStore.PkgModID[u]
 				let modDir = if modID != driver.NoIndex() { lintStore.ModDirs[int(modID)] } else { "" }
@@ -983,6 +1041,7 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 					let rel = lintFileRelPath(workDir, modDir, fp)
 					fileOf[rel] = fp
 					dirOf[rel] = driver.PackageDir(lintStore, uint32(u))
+					pkgOf[fp] = driver.PackageDir(lintStore, uint32(u))
 				}
 			}
 			let mut cur = now
@@ -993,9 +1052,26 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 				counts.Misses = counts.Misses + 1
 				counts.Linted = counts.Linted + 1
 				round = round + 1
-				let (r, ratchetOk, fixes) = try lintCompute(run, workDir, environ, opts.Paths, conf, glossaries, done)
+				let (r, ratchetOk, fixes, hoists) = try lintCompute(run, workDir, environ, opts.Paths, conf, glossaries, done)
 				let mut changed = []string{}
+				// A round that moves duplicate functions moves only them:
+				// each move whose files the run read, all its edits to one
+				// file applied at once; the next round lints what they left.
 				if run.Write && round < 4 {
+					let moved = hoistEdits(hoists, workDir, keep)
+					let mut files = []string{}
+					for fp, _ in moved {
+						files = files.Append(fp)
+					}
+					for fp in slices.Sort(files) {
+						let before = counts.Rewritten
+						fixFile(run, &srcs, maps.GetOr(at, fp, 0), maps.GetOr(moved, fp, []lint.Fix{}), "duplicate-func", keep, workDir, &rewritten, &left, &counts)
+						if counts.Rewritten > before {
+							changed = changed.Append(maps.GetOr(pkgOf, fp, ""))
+						}
+					}
+				}
+				if run.Write && round < 4 && changed.Len() == 0 {
 					let mut rels = []string{}
 					for rel, _ in fixes {
 						rels = rels.Append(rel)
@@ -1121,6 +1197,34 @@ func memoryOf(files Map[string, string]) fstest.Memory {
 		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	mem
+}
+
+// ergo check moves a group of copies only when it type-checks every file
+// the move touches: run at the root, whose type check stops at the nested
+// module sub that lint reaches, it leaves sub's copies; run over sub, it
+// moves them (the bug: a root check rewrote modules/fleet and
+// compiler/check, which no type check of that run saw, and left them
+// broken).
+test CheckMovesOnlyWhatItChecks {
+	let copy = func(p string) string { "import s/app\nimport s/util\n\n" + hoistBody(0, "app.", []string{"acc", "it"}) + "\nfunc Use" + p + "(xs []app.Item) int { total(xs) }\n" }
+	let mem = memoryOf(Map[string, string]{
+		"/ws/ergo.mod":           "module r\n",
+		"/ws/top/top.ergo":       "func Top() int { 1 }\n",
+		"/ws/sub/ergo.mod":       "module s\n",
+		"/ws/sub/util/util.ergo": "func Add(a int, b int) int { a + b }\n",
+		"/ws/sub/app/app.ergo":   "import s/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n",
+		"/ws/sub/a/a.ergo":       copy("a"),
+		"/ws/sub/b/b.ergo":       copy("b"),
+	})
+	let run = func(paths []string) {
+		let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+			RunCheckWith(paths, "/ws", []string{}, MemoryTooling("process:check"))
+		}
+	}
+	run([]string{"./..."})
+	assert filesOf(mem, []string{"/ws/sub/a/a.ergo"}) == copy("a")
+	run([]string{"./sub/..."})
+	assert strings.Contains(filesOf(mem, []string{"/ws/sub/a/a.ergo"}), "app.Total(xs)")
 }
 
 // filesOf is the text of each of paths in mem, joined.
