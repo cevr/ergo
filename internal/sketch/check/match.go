@@ -101,6 +101,9 @@ type patResolver struct {
 	// letFor: a let or for pattern, where a bare prelude name is a binder
 	// that hides it (D-D3), never a type test or a constant.
 	letFor bool
+	// inAlt holds the names inside a let's or a for's alternatives
+	// (FK7b), which mean what they mean in a case.
+	inAlt map[*syntax.Ident]bool
 	// local: a let or for pattern in a body, where a bare name of a
 	// package type binds (types.md, Scope 1; L5), never a package-level
 	// let's, whose names the package scope declares beside the type.
@@ -341,13 +344,16 @@ func (r *patResolver) pattern0(e syntax.Expr, t Type, col int) resolved {
 		}
 		o := c.lookupPast(x.Name) // as patternTests: past a refused binder (P2)
 		prelude := c.isPreludeName(x.Name)
-		if patternNameTests(o, prelude, r.letFor, r.local) {
+		// A name inside a let's or a for's alternatives means what it
+		// means in a case (inAlt).
+		letFor := r.letFor && !r.inAlt[x]
+		if patternNameTests(o, prelude, letFor, r.local) {
 			if _, isConst := o.(*Const); isConst {
 				return r.constant(x, t, col)
 			}
 			return r.typeTest(x, t, col)
 		}
-		if r.letFor && prelude {
+		if letFor && prelude {
 			// A let or for pattern has no type test on a bare name of
 			// the prelude: the name is a binder that hides the prelude's
 			// (D-D3, owner q244), and it binds with the value's type.
@@ -724,7 +730,36 @@ func (c *checker) matchStmt(s syntax.Stmt, kw syntax.Pos, subjects []syntax.Expr
 			failures = append(failures, u.Variants...)
 		}
 	}
+	// from: the match a let's or a for's alternatives mean (syntax
+	// orpattern.go letAlternatives), checked as that let or for: its names
+	// bind as a let's (D-D3), and its diagnostics name the pattern.
+	from := ""
+	if ts, ok := s.(*syntax.TypeSwitchStmt); ok {
+		from = ts.From
+	}
 	r := c.newPatResolver()
+	if from != "" {
+		r.letFor, r.local, r.bindings = true, true, true
+		r.inAlt = map[*syntax.Ident]bool{}
+		for _, cl := range clauses {
+			for _, w := range cl.Written {
+				syntax.Inspect(w, func(n syntax.Node) bool {
+					if or, ok := n.(*syntax.OrPattern); ok {
+						for _, a := range or.Alts {
+							syntax.Inspect(a, func(m syntax.Node) bool {
+								if id, ok := m.(*syntax.Ident); ok {
+									r.inAlt[id] = true
+								}
+								return true
+							})
+						}
+						return false
+					}
+					return true
+				})
+			}
+		}
+	}
 	r.sp.written = len(subjects)
 	for _, cl := range clauses {
 		if cl.List == nil {
@@ -798,7 +833,9 @@ func (c *checker) matchStmt(s syntax.Stmt, kw syntax.Pos, subjects []syntax.Expr
 			any = any || u
 		}
 		if decided && !any {
-			c.errorf(at, CodeType, "%s (unreachable)", c.coveredBy(matrix, origin, at))
+			if from == "" {
+				c.errorf(at, CodeType, "%s (unreachable)", c.coveredBy(matrix, origin, at))
+			}
 			return
 		}
 		for _, row := range rows {
@@ -832,9 +869,12 @@ func (c *checker) matchStmt(s syntax.Stmt, kw syntax.Pos, subjects []syntax.Expr
 			}
 		}
 		inner := c.openScope()
-		arm := c.declareArm(bindsOf[ci], failures)
+		if from != "" && len(cl.Written) == 1 {
+			c.alternativeNames(s, cl.Written[0], bindsOf[ci], from)
+		}
+		arm := c.declareArm(bindsOf[ci], failures, from != "")
 		body(cl.Body)
-		c.unusedBindings(arm)
+		c.unusedBindings(arm, from)
 		inner()
 	}
 	// Totality is decided over the maximal case rows by a solver of its
@@ -860,6 +900,19 @@ func (c *checker) matchStmt(s syntax.Stmt, kw syntax.Pos, subjects []syntax.Expr
 		c.totalityBudgets = append(c.totalityBudgets, total.budget)
 		c.usefulSteps = append(c.usefulSteps, useful.steps)
 		c.patternCosts = append(c.patternCosts, patternCost{r.sp.written, total.budget, total.meter.cellBudget, total.steps, useful.steps, total.cells, useful.cells})
+	}
+	if from != "" && len(clauses) == 1 && len(clauses[0].Written) == 1 {
+		// The written pattern is in no file's tree (its expansion is): the
+		// diagnostic stands in the match, at the pattern's span.
+		pat := clauses[0].Written[0]
+		switch {
+		case useful.over, r.resolve.over, !ok:
+			c.errorIn(s, pat.Pos(), pat.End(), CodeNotTotal, "too many cases to prove this %s pattern irrefutable; split it (rows.md, Totality 6)", from)
+		case !valid || !patternsOK:
+		case missing:
+			c.errorIn(s, pat.Pos(), pat.End(), CodeNotTotal, "this %s pattern does not match %s, a value of %s: a %s pattern matches every value; use match (rows.md, Totality 6)", from, r.sp.witnessText(w, cols[0]), subj[0], from)
+		}
+		return
 	}
 	switch {
 	case useful.over:
@@ -967,6 +1020,7 @@ type armVar struct {
 	name  *syntax.Ident
 	group *switchGroup
 	as    bool
+	t     Type
 }
 
 // declareArm declares the names a case's patterns bind, in the current
@@ -974,7 +1028,7 @@ type armVar struct {
 // join of its types (rule 6, S108 otherwise); every pattern's identifier is
 // a declaring identifier of the one variable. row holds the failures a
 // catch catches or a matched row value holds, which join to a row value.
-func (c *checker) declareArm(all [][]patBinding, row []Type) []armVar {
+func (c *checker) declareArm(all [][]patBinding, row []Type, alts bool) []armVar {
 	if len(all) == 0 {
 		return nil
 	}
@@ -1030,7 +1084,7 @@ func (c *checker) declareArm(all [][]patBinding, row []Type) []armVar {
 		b.info.Var = v
 		vars[b.id.Name] = v
 		types[b.id.Name] = t
-		out = append(out, armVar{name: b.id, group: g, as: b.as})
+		out = append(out, armVar{name: b.id, group: g, as: b.as, t: t})
 	}
 	for k, item := range items[1:] {
 		bound := map[string]bool{}
@@ -1038,7 +1092,7 @@ func (c *checker) declareArm(all [][]patBinding, row []Type) []armVar {
 			bound[b.id.Name] = true
 			v, ok := vars[b.id.Name]
 			if !ok {
-				if !isInvalid(b.t) {
+				if !isInvalid(b.t) && !alts {
 					// An invalid binding is a reported pattern's
 					// placeholder: no second diagnostic (D3).
 					c.errorf(b.id, CodeType, "%s is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)", b.id.Name)
@@ -1071,7 +1125,7 @@ func (c *checker) declareArm(all [][]patBinding, row []Type) []armVar {
 			if bound[b.id.Name] {
 				continue
 			}
-			if !reported && !isInvalid(types[b.id.Name]) {
+			if !reported && !isInvalid(types[b.id.Name]) && !alts {
 				c.errorf(c.caseItemNode(items, k+1, b), CodeType, "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)", b.id.Name)
 				reported = true
 			}
@@ -1093,13 +1147,22 @@ func (c *checker) caseItemNode(items [][]patBinding, k int, b patBinding) syntax
 	return b.id
 }
 
-// unusedBindings reports each binding its arm never reads (S110).
-func (c *checker) unusedBindings(vars []armVar) {
+// unusedBindings reports each binding its arm never reads (S110). The
+// arm of a let's or a for's alternatives (from) reports its names as that
+// let's or for's: an unread one is declared and not used, an as-name is
+// not reported, nor a let's name held for its release (D4).
+func (c *checker) unusedBindings(vars []armVar, from string) {
 	for _, v := range vars {
 		if v.group.used {
 			continue
 		}
 		name := v.name.Name
+		if from != "" {
+			if !v.as && name != "_" && !(from == "let" && v.t != nil && c.holdsResource(v.t)) {
+				c.errorf(v.name, CodeUnused, "%s is declared and not used", name)
+			}
+			continue
+		}
 		hint := capitalisedBinderHint(name)
 		if v.as {
 			c.errorf(v.name, CodeUnused, "the binding %s is read nowhere in its arm; drop `as %s`%s (rows.md, Totality 1)", name, name, hint)

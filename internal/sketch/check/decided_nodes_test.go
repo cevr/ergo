@@ -500,11 +500,12 @@ func f(u U) int {
 }
 func main() {}
 `, []string{"S108:7", "S108:7"}},
-	{"or pattern", "nested alternatives in a match's and a catch's patterns (FK7a)", `
+	{"or pattern", "nested alternatives in a match's and a catch's patterns (FK7a), and a let's and a for's (FK7b)", `
 type A {}
 type B {}
 type U = A | B
 type Bang { N int }
+type W = Lo{N int} | Hi{N int}
 func load() int fails Bang { 1 }
 func f(u U, n int) int {
 	let k = load() catch {
@@ -515,6 +516,14 @@ func f(u U, n int) int {
 	case (A | B, 0): k
 	case _: 2
 	}
+}
+func g(w W, ws []W) int {
+	let mut t = 0
+	for Lo{m} | Hi{m} in ws {
+		t = t + m
+	}
+	let Lo{n} | Hi{n} = w
+	n + t
 }
 func main() {}
 `, nil},
