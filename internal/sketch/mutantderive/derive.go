@@ -1007,9 +1007,13 @@ func isPreludeObj(obj *check.TypeName, name string) bool {
 	if obj == nil || obj.Name != name {
 		return false
 	}
+	if obj.Pkg == nil || obj.Pkg.Path == stdlib.PreludePath {
+		return true
+	}
 	// Option, Some and None are std option's, which the prelude re-exports
-	// (STD-ROLES), as lower's isOptionType reads them.
-	return obj.Pkg == nil || obj.Pkg.Path == stdlib.PreludePath || obj.Pkg.Path == "option"
+	// (STD-ROLES): the prelude's name is the object.
+	p := check.PreludeType(name)
+	return p != nil && p.Obj == obj
 }
 
 func isSomeType(t check.Type) bool {
