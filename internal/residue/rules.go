@@ -15,6 +15,7 @@ var Rules = []Rule{
 	{Name: "CompilerReadsNoStdMembership", Check: CompilerReadsNoStdMembership, Inputs: stdInputs(), Named: stdOutside},
 	{Name: "DocsAreListed", Check: DocsAreListed, Inputs: []string{"*.md", td("docs.txt")}},
 	{Name: "DocsShowNoWireConstruct", Check: DocsShowNoWireConstruct, Inputs: []string{"*.md"}},
+	{Name: "DodFloorStatic", Check: DodFloorStatic, Inputs: []string{"compiler/"}},
 	{Name: "DriverTableIsWorks", Check: DriverTableIsWorks, Inputs: []string{".gitattributes", "modules/work/"}},
 	{Name: "ErgoBuildsReadOneSetting", Check: ErgoBuildsReadOneSetting, Inputs: []string{"*.go"}},
 	{Name: "ErgoDocsBuildAsTheToolSays", Check: ErgoDocsBuildAsTheToolSays, Inputs: []string{"*.md"}},

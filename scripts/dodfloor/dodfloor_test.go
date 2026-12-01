@@ -1,6 +1,7 @@
 package main
 
 import (
+	"ergo.local/prototype/scripts/dodfloor/static"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,7 +56,7 @@ func badWalk(n int, m Map[dense.ID[Node], int]) []uint32 {
 func children(n int, out []uint32) []uint32 { out }
 `)
 
-	rep, err := CheckStatic(root)
+	rep, err := static.CheckStatic(root)
 	if err != nil {
 		t.Fatal(err)
 	}

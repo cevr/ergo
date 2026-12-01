@@ -1,11 +1,12 @@
 package main
 
 import (
+	"ergo.local/prototype/scripts/dodfloor/static"
 	"fmt"
 	"strings"
 )
 
-func RenderMarkdownReceipt(sha string, staticRep StaticReport, baseline *MeasureReport, measured MeasureReport) string {
+func RenderMarkdownReceipt(sha string, staticRep static.StaticReport, baseline *MeasureReport, measured MeasureReport) string {
 	var b strings.Builder
 	b.WriteString("# Compiler DoD Floor Receipt\n\n")
 	if sha != "" {
