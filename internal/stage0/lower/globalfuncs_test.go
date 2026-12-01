@@ -48,7 +48,7 @@ func firstDiffLines(a, b string) string {
 
 // TestGlobalFuncsIREqual verifies NO-PRELUDE Unit 5a: calling the qualified
 // std-package forms (maps.Hash, codec.Encode, codec.Decode, scope.InForce,
-// fstest.TestFolder, fstest.TestFolderHandle, time.NewLiveScheduler) produces
+// os.TestFolder, os.TestFolderHandle, time.NewLiveScheduler) produces
 // byte-equal IR to their transitional universe/prelude spellings with zero
 // fallbacks, and proof.AsWritten / slices.WithCapacity / maps.Using lower
 // cleanly on IR with zero fallbacks.
@@ -138,7 +138,7 @@ func main() {
 		}
 	})
 
-	t.Run("scope.InForce time.NewLiveScheduler fstest.TestFolder byte-equal IR", func(t *testing.T) {
+	t.Run("scope.InForce time.NewLiveScheduler os.TestFolder byte-equal IR", func(t *testing.T) {
 		const oldSrc = `import fstest
 import scope
 import time
@@ -171,9 +171,9 @@ func main() {
 }
 `
 		const newSrc = `import fstest
+import os
 import scope
 import time
-
 type Greet { Say() string }
 
 type Plain {} implements Greet
@@ -192,8 +192,8 @@ func sched() LiveScheduler needs Ambient {
 
 func folder() string needs TestAmbient {
 	let _ = fstest.NewFolder()
-	let h = fstest.TestFolderHandle()
-	fstest.TestFolder() + h.Name()
+	let h = os.TestFolderHandle()
+	os.TestFolder() + h.Name()
 }
 
 func main() {

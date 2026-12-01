@@ -5,8 +5,8 @@
 // it.
 
 import fs
-import fstest
 import kmeans/cluster
+import os
 
 // onTestHost binds the source to Files over the test's folder.
-let onTestHost = context needs fstest.TestAmbient { cluster.Source: New(fs.NewTestHost()) }
+let onTestHost = context needs os.TestAmbient { cluster.Source: New(fs.NewTestHost()) }

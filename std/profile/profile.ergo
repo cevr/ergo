@@ -15,7 +15,6 @@
 // Prior art: Go's runtime/pprof and its labels, Linux perf's `perf stat`
 // and `perf record`; Effect's Metric timers measure time, not counts.
 
-import fstest
 import option
 import os
 import scope
@@ -280,11 +279,11 @@ func readable() bool needs os.Ambient {
 // NewTestHost is this host's Counters and Sampler under a test's ambient:
 // a test reads the counters and samples the programs it runs as a program
 // does.
-func NewTestHost() Host needs fstest.TestAmbient {
+func NewTestHost() Host needs os.TestAmbient {
 	Host{on: readableInTest(), state: sync.NewRef(open{spans: []Span{}, stack: []int{}})}
 }
 
-func readableInTest() bool needs fstest.TestAmbient {
+func readableInTest() bool needs os.TestAmbient {
 	let _ = hostRead() catch {
 	case Off, NoCounter:
 		return false

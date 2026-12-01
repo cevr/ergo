@@ -1,0 +1,107 @@
+// Seeded scenes for the laws: fills, rounded rectangles, borders, glyph
+// runs and images, at fractional places, under nested clips.
+
+import rand
+import ui/scene
+
+func rng(seed int) rand.SplitMix64 { rand.SplitMix(uint64(seed)) }
+
+// coord is a place from a pixel before 0 to a pixel past n, in quarters.
+func coord(r mut rand.SplitMix64, n int) float32 { float32(r.IntN((n+2)*4)-4) / 4 }
+
+func colour(r mut rand.SplitMix64) uint32 {
+	let a = if r.IntN(3) == 0 { 255 } else { r.IntN(256) }
+	(uint32(r.IntN(16777216)) << uint32(8)) | uint32(a)
+}
+
+// assets is a 16 by 16 atlas of drawn coverage and one 6 by 5 image of
+// premultiplied pixels.
+func assets(r mut rand.SplitMix64) scene.Assets {
+	let mut m = []byte{}
+	for _ in 0..256 {
+		m = m.Append(byte(if r.IntN(3) == 0 { 0 } else { r.IntN(256) }))
+	}
+	let mut p = []byte{}
+	for _ in 0..30 {
+		let a = r.IntN(256)
+		p = p.Append(byte(r.IntN(a + 1))).Append(byte(r.IntN(a + 1))).Append(byte(r.IntN(a + 1))).Append(byte(a))
+	}
+	scene.Assets{Atlas: scene.Mask{W: 16, H: 16, Pix: m}, Images: []scene.Image{scene.Image{W: 6, H: 5, Pix: p}}}
+}
+
+// genScene is up to a dozen ops in a w by h frame, clips nested two deep
+// and every one closed.
+func genScene(r mut rand.SplitMix64, w int, h int) scene.Scene {
+	let mut s = scene.New(colour(r))
+	let mut open = 0
+	for _ in 0..r.IntN(12) {
+		genOp(r, &s, w, h, &open)
+	}
+	for _ in 0..open {
+		scene.Unclip(&s)
+	}
+	s
+}
+
+func genOp(r mut rand.SplitMix64, s mut scene.Scene, w int, h int, open mut int) {
+	let x = coord(r, w)
+	let y = coord(r, h)
+	let ww = float32(r.IntN(w*4)) / 4
+	let hh = float32(r.IntN(h*4)) / 4
+	let rad = if r.IntN(2) == 0 { float32(0) } else { float32(r.IntN(40)) / 4 }
+	match r.IntN(7) {
+	case 0:
+		scene.Fill(s, x, y, ww, hh, rad, colour(r))
+	case 1:
+		scene.Box(s, x, y, ww, hh, rad, float32(r.IntN(30))/4, rad, float32(r.IntN(30))/4, colour(r), float32(r.IntN(12))/4, colour(r))
+	case 2:
+		scene.Border(s, x, y, ww, hh, rad, float32(r.IntN(16)+1)/4, colour(r))
+	case 3:
+		if *open < 2 {
+			scene.Clip(s, x, y, ww, hh)
+			*open = *open + 1
+		} else {
+			scene.Unclip(s)
+			*open = *open - 1
+		}
+	case 4:
+		if *open > 0 {
+			scene.Unclip(s)
+			*open = *open - 1
+		}
+	case 5:
+		scene.Run(s, colour(r))
+		for _ in 0..r.IntN(4) {
+			let gw = r.IntN(8) + 1
+			let gh = r.IntN(8) + 1
+			scene.Glyph(s, int32(r.IntN(w+4)-2), int32(r.IntN(h+4)-2), uint32(r.IntN(16-gw+1)), uint32(r.IntN(16-gh+1)), uint32(gw), uint32(gh))
+		}
+	case _:
+		scene.DrawImage(s, 0, float32(r.IntN(3)), float32(r.IntN(3)), float32(r.IntN(4)), float32(r.IntN(3)), x, y, ww, hh)
+	}
+}
+
+// changed is s with a few ops changed, added or dropped at its end.
+func changed(r mut rand.SplitMix64, s scene.Scene, w int, h int) scene.Scene {
+	let mut out = scene.New(if r.IntN(10) == 0 { colour(r) } else { s.Clear })
+	let mut open = 0
+	let keep = if s.Len() == 0 { 0 } else { r.IntN(s.Len() + 1) }
+	for i in 0..s.Len() {
+		let k = s.Kind[i]
+		if i >= keep && k != scene.KindClip && k != scene.KindUnclip {
+			continue
+		}
+		if r.IntN(4) == 0 && k != scene.KindClip && k != scene.KindUnclip {
+			genOp(r, &out, w, h, &open)
+		} else {
+			scene.Copy(&out, s, i)
+		}
+	}
+	for _ in 0..r.IntN(3) {
+		genOp(r, &out, w, h, &open)
+	}
+	for _ in 0..open {
+		scene.Unclip(&out)
+	}
+	out
+}
