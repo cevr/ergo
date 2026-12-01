@@ -11,11 +11,11 @@ import strings
 
 // FmtOptions captures parsed flags and targets for ergo fmt.
 type FmtOptions {
-	Paths   []string,
-	Check   bool,
+	Paths []string,
+	Check bool,
 	// Next and Laws are set by the hidden fmt-next only.
-	Next bool,
-	Laws bool,
+	Next    bool,
+	Laws    bool,
 	Stdin   bool,
 	Json    bool,
 	Help    bool,

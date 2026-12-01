@@ -49,12 +49,12 @@ type Printer {
 	Blank int,
 }
 
-func newPrinter(parsed syntax.Parsed, src string) Printer {
+func newPrinter(parsed syntax.Parsed, src string, lines syntax.Lines) Printer {
 	Printer{
 		P:            parsed,
 		Src:          src,
 		EOF:          0,
-		Lines:        syntax.LinesOf(src),
+		Lines:        lines,
 		ALine:        0,
 		ALo:          0,
 		AHi:          0,
@@ -73,7 +73,7 @@ func newPrinter(parsed syntax.Parsed, src string) Printer {
 		ForceStack:   []uint32{},
 		Walks:        0,
 		ListIndented: false,
-		D:            newDoc(0),
+		D:            newDoc(""),
 		Blank:        -1,
 	}
 }

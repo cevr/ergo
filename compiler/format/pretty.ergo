@@ -12,8 +12,8 @@ import strings
 // Canonical formats src by RULESET v1: one layout per tree, width 100.
 func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
 	let parsed = try parse(src)
-	let mut p = newPrinter(parsed, src)
-	p.D = newDoc(src.Len())
+	let mut p = newPrinter(parsed, src, syntax.LinesOf(""))
+	p.D = newDoc(src)
 	p.load()
 	p.rsFile()
 	p.dflush(p.EOF + 1)
@@ -187,7 +187,11 @@ func dtok(p mut Printer, at int, text string) { p.dtokEnd(at, text, at+text.Len(
 func dtokEnd(p mut Printer, at int, text string, end int) {
 	p.dflush(at)
 	p.spaceAfterComment(text)
-	p.D.addText(eText, text, p.gapBlank(at))
+	if at >= 0 && end-at == text.Len() {
+		p.D.addSrc(eText, at, text.Len(), p.gapBlank(at))
+	} else {
+		p.D.addText(eText, text, p.gapBlank(at))
+	}
 	if end > p.LastEnd {
 		p.LastEnd = end
 	}

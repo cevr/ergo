@@ -5,6 +5,10 @@
 // render decides each group flat or broken against the print width, all
 // or nothing, and hands the layout (layout.ergo) its requests, whose
 // Finish aligns the columns of the lines the groups broke.
+//
+// An element is four words and no pointer: a text of the source is its
+// offset and length there, and only the texts the source does not spell
+// (comments, added tokens) are strings, in Texts.
 
 import slices
 import strings
@@ -15,9 +19,10 @@ import utf8
 let Width = 100
 let tabWidth = 4
 
-// Element kinds. A text's DA is its index in Texts, with bit 31 set when
-// the source has a blank line before it; a line's DA is 1 when it is
-// never a blank line; a group tag's DA is the group.
+// Element kinds. A text's A is its source offset, or with textBit its
+// index in Texts, and bit 31 set when the source has a blank line before
+// it; B is its length in the source; W is its width. A line's A is 1 when
+// it is never a blank line. A group tag's A is the group.
 let eText = uint8(1)
 let eRaw = uint8(2)
 let ePut = uint8(3)
@@ -35,12 +40,18 @@ let eCommentSep = uint8(14)
 let eSepNext = uint8(15)
 
 let blankBit = uint32(0x80000000)
+let textBit = uint32(0x40000000)
 let broken = uint32(0xffffffff)
 
 // Doc is the element stream of one print.
 type Doc {
+	Src   string,
+	// Ascii reports a source of single-byte characters: a text's width is
+	// its length.
+	Ascii bool,
 	K     []uint8,
 	A     []uint32,
+	B     []uint32,
 	W     []uint32,
 	Texts []string,
 	// Groups: the flat width (broken when a hard line is inside), the
@@ -57,16 +68,19 @@ type Doc {
 	SpaceAfter bool,
 }
 
-func newDoc(size int) Doc {
-	let n = size/3 + 16
+func newDoc(src string) Doc {
+	let n = src.Len()/2 + 16
 	Doc{
+		Src:        src,
+		Ascii:      utf8.RuneCount(src) == src.Len(),
 		K:          slices.WithCapacity[uint8](n),
 		A:          slices.WithCapacity[uint32](n),
+		B:          slices.WithCapacity[uint32](n),
 		W:          slices.WithCapacity[uint32](n),
-		Texts:      slices.WithCapacity[string](size/5 + 16),
-		GW:         []uint32{},
-		GR:         []uint32{},
-		GFlat:      []uint8{},
+		Texts:      []string{",", "| "},
+		GW:         slices.WithCapacity[uint32](n / 8),
+		GR:         slices.WithCapacity[uint32](n / 8),
+		GFlat:      slices.WithCapacity[uint8](n / 8),
 		Out:        -1,
 		SpaceAfter: false,
 	}
@@ -75,6 +89,7 @@ func newDoc(size int) Doc {
 func add(d mut Doc, k uint8, a uint32, w uint32) {
 	d.K = d.K.Append(k)
 	d.A = d.A.Append(a)
+	d.B = d.B.Append(uint32(0))
 	d.W = d.W.Append(w)
 }
 
@@ -93,11 +108,37 @@ func textWidth(text string) uint32 {
 	uint32(n)
 }
 
+// addSrc appends the text the source spells at [at, at+n).
+func addSrc(d mut Doc, k uint8, at int, n int, blank bool) {
+	let w = if d.Ascii { uint32(n) } else { textWidth(strings.Slice(d.Src, at, at+n)) }
+	d.K = d.K.Append(k)
+	d.A = d.A.Append(if blank { uint32(at) | blankBit } else { uint32(at) })
+	d.B = d.B.Append(uint32(n))
+	d.W = d.W.Append(w)
+	d.Out = d.K.Len() - 1
+}
+
+// addText appends a text the source does not spell. A comma and a
+// union's leading bar are Texts' first two.
 func addText(d mut Doc, k uint8, text string, blank bool) {
-	let i = uint32(d.Texts.Len())
-	d.Texts = d.Texts.Append(text)
+	let mut i = textBit
+	if text == "| " {
+		i = textBit | uint32(1)
+	} else if text != "," {
+		i = uint32(d.Texts.Len()) | textBit
+		d.Texts = d.Texts.Append(text)
+	}
 	d.add(k, if blank { i | blankBit } else { i }, textWidth(text))
 	d.Out = d.K.Len() - 1
+}
+
+// textOf is the text of element i.
+func textOf(d mut Doc, i int) string {
+	let a = d.A[i] &^ blankBit
+	if (a & textBit) != uint32(0) {
+		return d.Texts[int(a &^ textBit)]
+	}
+	strings.Slice(d.Src, int(a), int(a)+int(d.B[i]))
 }
 
 func group(d mut Doc) uint32 {
@@ -117,26 +158,27 @@ func flatGroup(d mut Doc) uint32 {
 
 func end(d mut Doc, g uint32) { d.add(eEnd, g, 0) }
 
-// insertAt inserts the elements ks (with their arguments and widths) at
-// index i, after the elements before it.
-func insertAt(d mut Doc, i int, ks []uint8, args []uint32, ws []uint32) {
+// insert2 inserts two elements at index i, after the elements before it.
+func insert2(d mut Doc, i int, k0 uint8, a0 uint32, w0 uint32, k1 uint8, a1 uint32, w1 uint32) {
 	let n = d.K.Len()
-	let m = ks.Len()
-	for j in 0..m {
-		d.add(ks[j], args[j], ws[j])
-	}
+	d.add(0, 0, 0)
+	d.add(0, 0, 0)
 	let mut j = n - 1
 	for j >= i {
-		d.K[j+m] = d.K[j]
-		d.A[j+m] = d.A[j]
-		d.W[j+m] = d.W[j]
+		d.K[j+2] = d.K[j]
+		d.A[j+2] = d.A[j]
+		d.B[j+2] = d.B[j]
+		d.W[j+2] = d.W[j]
 		j -= 1
 	}
-	for t in 0..m {
-		d.K[i+t] = ks[t]
-		d.A[i+t] = args[t]
-		d.W[i+t] = ws[t]
-	}
+	d.K[i] = k0
+	d.A[i] = a0
+	d.B[i] = 0
+	d.W[i] = w0
+	d.K[i+1] = k1
+	d.A[i+1] = a1
+	d.B[i+1] = 0
+	d.W[i+1] = w1
 }
 
 // trailing inserts a comment after the last element that prints text, on
@@ -144,16 +186,16 @@ func insertAt(d mut Doc, i int, ks []uint8, args []uint32, ws []uint32) {
 // it, which becomes a hard one; a block comment is written after a blank.
 func trailing(d mut Doc, text string, isLine bool) {
 	let i = d.Out + 1
-	let ti = uint32(d.Texts.Len())
+	let ti = uint32(d.Texts.Len()) | textBit
 	d.Texts = d.Texts.Append(text)
 	let w = textWidth(text)
 	if !isLine {
-		d.insertAt(i, []uint8{eSpace, eRaw}, []uint32{0, ti}, []uint32{1, w})
+		d.insert2(i, eSpace, 0, 1, eRaw, ti, w)
 		d.Out = i + 1
 		d.SpaceAfter = true
 		return
 	}
-	d.insertAt(i, []uint8{eCommentSep, ePut}, []uint32{0, ti}, []uint32{1, w})
+	d.insert2(i, eCommentSep, 0, 1, ePut, ti, w)
 	d.Out = i + 1
 	let n = d.K.Len()
 	for j in i+2..n {
@@ -174,20 +216,23 @@ func trailing(d mut Doc, text string, isLine bool) {
 // its end up to the next line break.
 func widths(d mut Doc) {
 	let n = d.K.Len()
-	let mut stack = []uint32{}
-	let mut starts = []uint32{}
+	let mut stack = slices.WithCapacity[uint32](64)
 	let mut pos = uint32(0)
 	for i in 0..n {
 		let k = d.K[i]
-		if k == eGroup {
-			stack = stack.Append(d.A[i])
-			starts = starts.Append(pos)
+		if k <= ePut || k == eSpace || k == eLine || k >= eSep {
+			pos += d.W[i]
+		} else if k == eGroup {
+			let g = d.A[i]
+			stack = stack.Append(g)
+			// GW holds the start until the end.
+			if d.GW[int(g)] != broken {
+				d.GW[int(g)] = pos
+			}
 		} else if k == eEnd {
 			let top = stack.Len() - 1
 			let g = int(stack[top])
-			let start = starts[top]
 			stack = slices.Slice(stack, 0, top)
-			starts = slices.Slice(starts, 0, top)
 			if d.GFlat[g] != uint8(0) {
 				d.GW[g] = 0
 			} else if d.GW[g] == broken {
@@ -195,14 +240,12 @@ func widths(d mut Doc) {
 					d.GW[int(stack[top-1])] = broken
 				}
 			} else {
-				d.GW[g] = pos - start
+				d.GW[g] = pos - d.GW[g]
 			}
 		} else if k == eHard {
 			if stack.Len() > 0 {
 				d.GW[int(stack[stack.Len()-1])] = broken
 			}
-		} else if k != eIfBreak && k != eSoft {
-			pos += d.W[i]
 		}
 	}
 	let mut rest = uint32(0)
@@ -213,7 +256,7 @@ func widths(d mut Doc) {
 			rest = 0
 		} else if k == eEnd {
 			d.GR[int(d.A[i])] = rest
-		} else if k == eRaw && strings.IndexByte(d.Texts[int(d.A[i]&^blankBit)], '\n') >= 0 {
+		} else if k == eRaw && strings.IndexByte(d.textOf(i), '\n') >= 0 {
 			rest = d.W[i]
 		} else {
 			rest += d.W[i]
@@ -222,42 +265,31 @@ func widths(d mut Doc) {
 	}
 }
 
-// fits reports whether group g prints flat from column col.
-func fits(d mut Doc, g int, col int) bool {
-	let w = d.GW[g]
-	w != broken && col+int(w)+int(d.GR[g]) <= Width
-}
-
 // render hands the layout the requests of the stream, every group decided
 // flat or broken.
 func render(d mut Doc, l mut Layout) {
 	widths(d)
 	let n = d.K.Len()
-	// flat[j] is the mode of the j-th open group; the stream's outside is
-	// broken.
-	let mut flat = []bool{false}
+	// open is the number of open groups; the groups from the flat-th one
+	// in are flat (flat 0: none), the stream's outside is broken.
+	let mut open = 0
+	let mut flat = 0
 	let mut col = 0
 	let mut sepNext = false
 	for i in 0..n {
 		let k = d.K[i]
-		let top = flat[flat.Len()-1]
-		if k == eText || k == eRaw || k == ePut || k == eIfBreak {
-			if k == eIfBreak && top {
+		if k == eText || k == eIfBreak || k == eRaw {
+			if k == eIfBreak && flat > 0 {
 				continue
 			}
 			let a = d.A[i]
-			let text = d.Texts[int(a&^blankBit)]
-			if k == ePut {
-				l.put(text)
-				col += int(d.W[i])
-				continue
-			}
 			if l.PendingNL > 0 || !l.Started {
 				col = l.Indent * tabWidth
 			} else if l.PendingSpace {
 				col += 1
 			}
 			l.emit((a & blankBit) != uint32(0))
+			let text = d.textOf(i)
 			if k == eRaw {
 				l.write(text)
 				let mut nl = text.Len() - 1
@@ -272,7 +304,7 @@ func render(d mut Doc, l mut Layout) {
 		} else if k == eSpace {
 			l.PendingSpace = true
 		} else if k == eLine || k == eSoft || k == eHard {
-			if top && k != eHard {
+			if flat > 0 && k != eHard {
 				if k == eLine {
 					l.PendingSpace = true
 				}
@@ -283,6 +315,10 @@ func render(d mut Doc, l mut Layout) {
 				l.NoBlank = true
 			}
 		} else if k == eGroup {
+			open += 1
+			if flat > 0 {
+				continue
+			}
 			let g = int(d.A[i])
 			let mut c = col
 			if l.PendingNL > 0 || !l.Started {
@@ -290,8 +326,11 @@ func render(d mut Doc, l mut Layout) {
 			} else if l.PendingSpace {
 				c += 1
 			}
-			let f = top || d.GFlat[g] != uint8(0) || fits(d, g, c)
-			flat = flat.Append(f)
+			let w = d.GW[g]
+			let f = d.GFlat[g] != uint8(0) || w != broken && c+int(w)+int(d.GR[g]) <= Width
+			if f {
+				flat = open
+			}
 			if sepNext {
 				sepNext = false
 				if f {
@@ -303,19 +342,25 @@ func render(d mut Doc, l mut Layout) {
 				}
 			}
 		} else if k == eEnd {
-			flat = slices.Slice(flat, 0, flat.Len()-1)
+			if flat == open {
+				flat = 0
+			}
+			open -= 1
 		} else if k == eIndent {
 			l.Indent += 1
 		} else if k == eDedent {
 			l.Indent -= 1
 		} else if k == eSep {
-			if top {
+			if flat > 0 {
 				l.PendingSpace = true
 			} else {
 				l.PendingSpace = false
 				l.sep()
 				col += 1
 			}
+		} else if k == ePut {
+			l.put(d.textOf(i))
+			col += int(d.W[i])
 		} else if k == eCommentSep {
 			l.PendingSpace = false
 			l.sep()

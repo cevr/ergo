@@ -43,7 +43,7 @@ func parse(src string) syntax.Parsed fails SyntaxFailure {
 // Print is Source with the printer's work counter.
 func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	let parsed = try parse(src)
-	let mut p = newPrinter(parsed, src)
+	let mut p = newPrinter(parsed, src, syntax.LinesOf(src))
 	p.load()
 	p.printFile()
 	let r = try p.finish(limit)

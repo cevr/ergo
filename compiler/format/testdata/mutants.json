@@ -1,0 +1,214 @@
+{
+  "about": "compiler/format: the RULESET v1 printer (format.Canonical): one layout per tree, idempotence, the tree kept, and one fixture per rule.",
+  "mutants": [
+    {
+      "name": "format-every-line-break-is-blank",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "gapBlank",
+      "from": "\t\t\tif n == 2 {\n",
+      "to": "\t\t\tif n == 1 {\n",
+      "rule": "Only a blank line of the source survives; a single line break the author wrote decides nothing.",
+      "killers": ["compiler/format:law:OneLayoutPerTree"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-kept-parentheses-indent-twice",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsOperand",
+      "from": "\tlet u = if needed { full } else { p.stripParens(o) }\n",
+      "to": "\tlet u = p.stripParens(o)\n",
+      "rule": "A needed parenthesis around a literal-holding operand prints the same whether the source wrote it or the printer added it.",
+      "killers": ["compiler/format:law:Idempotent"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-drops-needed-parentheses",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "needsParens",
+      "from": "\tcp < pp || right && cp == pp || clarifies(co, po)\n",
+      "to": "\tright && cp == pp || clarifies(co, po)\n",
+      "rule": "An operand of lower precedence keeps the parentheses the tree needs.",
+      "killers": ["compiler/format:law:TreePreserved"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r1-width-120",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/doc.ergo",
+      "decl": "Width",
+      "from": "let Width = 100\n",
+      "to": "let Width = 120\n",
+      "rule": "R1: lines break to fit 100 columns.",
+      "killers": ["compiler/format:R1WidthBreaksAList"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r3-no-blank-between-declarations",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsFile",
+      "from": "\t\tif i > 0 {\n\t\t\tp.dhard(false)\n\t\t}\n\t\tlet d = p.nth(f.Decls, i)\n",
+      "to": "\t\tif i > 0 {\n\t\t\tp.dhard(true)\n\t\t}\n\t\tlet d = p.nth(f.Decls, i)\n",
+      "rule": "R3: a blank line between declarations is kept.",
+      "killers": ["compiler/format:R3BlankLinesBetweenDeclarations"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r4-blank-before-closing-brace",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBlock",
+      "from": "\tp.rsStmts(x.List)\n\tp.dflush(rbrace)\n\tp.dded()\n\tp.dhard(true)\n",
+      "to": "\tp.rsStmts(x.List)\n\tp.dflush(rbrace)\n\tp.dded()\n\tp.dhard(false)\n",
+      "rule": "R4: no blank line before a block's closing brace.",
+      "killers": ["compiler/format:R4BlockSpacing"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r5-bodies-never-one-line",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "bodyOpen",
+      "from": "\t\tp.dsoft(true)\n\t} else {\n\t\tp.dline(true)\n\t}\n\tg\n",
+      "to": "\t\tp.dsoft(true)\n\t} else {\n\t\tp.dhard(true)\n\t}\n\tg\n",
+      "rule": "R5: a record type body is on one line when it fits.",
+      "killers": ["compiler/format:R5RecordsAndUnions"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r6-blanks-inside-literal-braces",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "listOpen",
+      "from": "\tp.dind()\n\tp.dsoft(true)\n\tg\n",
+      "to": "\tp.dind()\n\tp.dline(true)\n\tg\n",
+      "rule": "R6: no blanks inside a one-line literal's braces.",
+      "killers": ["compiler/format:R6RecordLiterals"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r7-no-hug",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "hugs",
+      "from": "\tk == syntax.KFuncLit || k == syntax.KCompositeLit",
+      "to": "\tfalse || k == syntax.KCompositeLit",
+      "rule": "R7: a last function literal argument hugs the call.",
+      "killers": ["compiler/format:R7Calls"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-no-clarifying-parentheses",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "clarifies",
+      "from": "\tif isBitShift(co) || isBitShift(po) {\n",
+      "to": "\tif false {\n",
+      "rule": "R8: a bitwise or shift operand beside another operator is parenthesised.",
+      "killers": ["compiler/format:R8BinaryChains"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r9-chains-break",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "chainBreaks",
+      "from": "x dense.ID[syntax.Node]) bool { false }\n",
+      "to": "x dense.ID[syntax.Node]) bool { true }\n",
+      "rule": "R9 (departure): a selector chain never breaks.",
+      "killers": ["compiler/format:R9ChainsStay"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r10-if-blocks-group-apart",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsIf",
+      "from": "\tp.rsBlock(s.Body, false)\n",
+      "to": "\tp.rsBlock(s.Body, true)\n",
+      "rule": "R10: an if chain is one line only when all its blocks are.",
+      "killers": ["compiler/format:R10Ifs"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r11-arm-body-not-indented",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsClauses",
+      "from": "\t\tp.rsCaseHead(casePos, a.Patterns, p.tp(a.Colon))\n\t\tp.dind()\n",
+      "to": "\t\tp.rsCaseHead(casePos, a.Patterns, p.tp(a.Colon))\n\t\tp.dded()\n",
+      "rule": "R11: an arm's body sits one indent below its case.",
+      "killers": ["compiler/format:R11MatchArms"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r12-catch-always-block",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsCatch",
+      "from": "\tif n > 1 {\n",
+      "to": "\tif n >= 0 {\n",
+      "rule": "R12: a one-arm catch of one statement is one line when it fits.",
+      "killers": ["compiler/format:R12OneArmCatch"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r13-trailing-comments-unaligned",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/doc.ergo",
+      "decl": "trailing",
+      "from": "\td.insertAt(i, []uint8{eCommentSep, ePut}",
+      "to": "\td.insertAt(i, []uint8{eSpace, ePut}",
+      "rule": "R13: trailing comments on consecutive lines align.",
+      "killers": ["compiler/format:R13Comments"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r14-imports-reverse",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsImports",
+      "from": "order[at-1])) > key {\n",
+      "to": "order[at-1])) < key {\n",
+      "rule": "R14: imports sorted by path within each blank-line run.",
+      "killers": ["compiler/format:R14Imports"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r15-one-statement-blocks-break",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBlock",
+      "from": "\t\tp.dline(true)\n\t\tp.rsStmt(p.nth(x.List, 0))\n",
+      "to": "\t\tp.dhard(true)\n\t\tp.rsStmt(p.nth(x.List, 0))\n",
+      "rule": "R15 (and R10): a one-statement body is one line when it fits.",
+      "killers": ["compiler/format:R15Laws", "compiler/format:R10Ifs"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r16-parentheses-kept",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "stripParens",
+      "from": "\t\tif !plain || p.holdsLiteral(inner) {\n",
+      "to": "\t\tif true {\n",
+      "rule": "R16: parentheses the tree does not need are removed.",
+      "killers": ["compiler/format:R16RedundantParentheses"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r17-no-trailing-comma",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "listEnd",
+      "from": "\tp.dIfBreak(\",\")\n\tif closePos >= 0 {\n",
+      "to": "\tif closePos >= 0 {\n",
+      "rule": "R17: a broken list ends with a trailing comma.",
+      "killers": ["compiler/format:R1WidthBreaksAList"],
+      "gap": "not-run-crunch"
+    }
+  ]
+}
