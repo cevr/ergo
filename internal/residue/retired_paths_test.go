@@ -31,7 +31,8 @@ func retiredAt(s, old string) []int {
 		p := from + i
 		end := p + len(old)
 		from = p + 1
-		if p > 0 && (retiredIdentByte(s[p-1]) || s[p-1] == '-' || s[p-1] == '.') {
+		escape := p >= 2 && s[p-2] == '\\' && strings.IndexByte("tnr", s[p-1]) >= 0
+		if p > 0 && !escape && (retiredIdentByte(s[p-1]) || s[p-1] == '-' || s[p-1] == '.') {
 			continue
 		}
 		if end < len(s) && (retiredIdentByte(s[end]) || s[end] == '-') {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
@@ -55,7 +56,7 @@ func (t table) textHits(s string) []hit {
 			at := from + i
 			end := at + len(r.old)
 			from = at + 1
-			if at > 0 && pathByte(s[at-1]) || end < len(s) && (identByte(s[end]) || s[end] == '-') {
+			if at > 0 && pathByte(s[at-1]) && !escaped(s, at) || end < len(s) && (identByte(s[end]) || s[end] == '-') {
 				continue
 			}
 			if permalink.MatchString(s[max(0, at-60):at]) || taken(at, end) {
@@ -99,25 +100,73 @@ func (t table) rewriteText(s string) (string, int, []int) {
 	return applyHits(s, hits), len(hits), hazards
 }
 
+// unambiguousKillers writes a killer in a folder one segment long that a
+// path row made ("std:Test", "std[tag]:Test") as "./std:Test": the ledger
+// reads a bare segment as any folder ending in it.
+func (t table) unambiguousKillers(s string) (string, int) {
+	total := 0
+	for _, r := range t.paths {
+		if strings.Contains(r.new, "/") {
+			continue
+		}
+		for _, sep := range []string{":", "["} {
+			old := `"` + r.new + sep
+			n := strings.Count(s, old)
+			s = strings.ReplaceAll(s, old, `"./`+r.new+sep)
+			total += n
+		}
+	}
+	return s, total
+}
+
 var ledgerFile = regexp.MustCompile(`"file":\s*"([^"]+)"`)
 
-// requalifyLedger applies the qualifier renames of each Go file to the rows
-// of a mutant ledger anchored in it: a row's lines from its "file" field
-// on, until the next row's. Paths in s are already the new ones.
-func requalifyLedger(s string, qualified map[string][]pkgRename) (string, int) {
-	if len(qualified) == 0 {
+// escaped says the byte before at ends a JSON or Go escape (\t, \n, \r):
+// a ledger's "from" text that starts a line, at a path boundary.
+func escaped(s string, at int) bool {
+	return at >= 2 && s[at-2] == '\\' && strings.IndexByte("tnr", s[at-1]) >= 0
+}
+
+// sub is one change a Go file took that a mutant ledger row anchored in it
+// takes too: word renames a qualifier (old. to new.), else old text
+// becomes new exactly.
+type sub struct {
+	old, new string
+	word     bool
+}
+
+// jsonText is s as it stands inside a JSON string.
+func jsonText(s string) string {
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	_ = e.Encode(s)
+	out := strings.TrimSpace(b.String())
+	return out[1 : len(out)-1]
+}
+
+// requalifyLedger applies each Go file's changes to the rows of a mutant
+// ledger anchored in it: a row's lines from its "file" field on, until the
+// next row's. Paths in s are already the new ones.
+func requalifyLedger(s string, subs map[string][]sub) (string, int) {
+	if len(subs) == 0 {
 		return s, 0
 	}
 	lines := strings.SplitAfter(s, "\n")
-	var current []pkgRename
+	var current []sub
 	total := 0
 	for i, l := range lines {
 		if m := ledgerFile.FindStringSubmatch(l); m != nil {
-			current = qualified[m[1]]
+			current = subs[m[1]]
 		}
 		for _, p := range current {
 			var n int
-			l, n = rewriteQualifier(l, p.old, p.new)
+			if p.word {
+				l, n = rewriteQualifier(l, p.old, p.new)
+			} else if o := jsonText(p.old); strings.Contains(l, o) {
+				n = strings.Count(l, o)
+				l = strings.ReplaceAll(l, o, jsonText(p.new))
+			}
 			total += n
 		}
 		lines[i] = l

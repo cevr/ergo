@@ -1,24 +1,32 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
+	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-// edit replaces src[at:end] with text.
+// edit replaces src[at:end] with text; an insertion has end == at.
 type edit struct {
 	at, end int
 	text    string
 }
 
 func applyEdits(src string, edits []edit) string {
-	slices.SortFunc(edits, func(a, b edit) int { return a.at - b.at })
+	slices.SortStableFunc(edits, func(a, b edit) int {
+		if a.at != b.at {
+			return a.at - b.at
+		}
+		return a.end - b.end
+	})
 	var b strings.Builder
 	last := 0
 	for _, e := range edits {
@@ -88,23 +96,66 @@ func relPath(dir, target string) string {
 	return strings.Join(parts, "/")
 }
 
+// topNames caches the top-level declared names of each Go folder, by
+// repo-relative folder before the move.
+var topNames = map[string]map[string]bool{}
+
+func (t table) declaredIn(dir string) map[string]bool {
+	if names, ok := topNames[dir]; ok {
+		return names
+	}
+	names := map[string]bool{}
+	entries, _ := os.ReadDir(filepath.Join(t.root, dir))
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(t.root, dir, e.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, d := range f.Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					names[d.Name.Name] = true
+				}
+			case *ast.GenDecl:
+				for _, s := range d.Specs {
+					switch s := s.(type) {
+					case *ast.ValueSpec:
+						for _, n := range s.Names {
+							names[n.Name] = true
+						}
+					case *ast.TypeSpec:
+						names[s.Name.Name] = true
+					}
+				}
+			}
+		}
+	}
+	topNames[dir] = names
+	return names
+}
+
 // rewriteGo rewrites a Go file by its syntax tree: import paths, string
 // literals, comments, runs of literal elements of filepath.Join and
-// path.Join, climbing literals of a file whose depth changes, and the
-// package rows' clauses and qualifiers. A file that does not parse (a
-// fixture) is rewritten as text.
-func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *counts) (string, []int, []pkgRename) {
+// path.Join, relative paths that climb to a moved folder or out of a moved
+// file, and the package rows' clauses and qualifiers. It returns the
+// changes a mutant ledger row anchored in the file must take too. A file
+// that does not parse (a fixture) is rewritten as text.
+func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *counts) (string, []int, []sub, error) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, j.old, src, parser.ParseComments)
 	if err != nil {
 		out, n, hz := t.rewriteText(src)
 		c.add("go (unparsed, as text)", n)
-		return out, hz, nil
+		return out, hz, nil, nil
 	}
 	off := func(p token.Pos) int { return fset.Position(p).Offset }
 	var edits []edit
 	var hazards []int
-	var qualified []pkgRename
+	var subs []sub
 	text := func(at, end int, kind string, joined bool) {
 		out, n, hz := t.rewriteText(src[at:end])
 		if n == 0 {
@@ -165,13 +216,19 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 			if k-i >= 2 {
 				joined := strings.Join(parts, "/")
 				out, n, _ := t.rewriteText(joined)
+				kind := "go Join run"
+				if climbed, ok := t.climb(j, joined, exists); ok {
+					out, n, kind = climbed, 1, "go Join run climbing"
+				}
 				if n > 0 {
 					var quoted []string
-					for _, p := range strings.Split(out, "/") {
+					for _, p := range strings.Split(strings.TrimSuffix(out, "/"), "/") {
 						quoted = append(quoted, strconv.Quote(p))
 					}
-					edits = append(edits, edit{off(call.Args[i].Pos()), off(call.Args[k-1].End()), strings.Join(quoted, ", ")})
-					c.add("go Join run", n)
+					at, end := off(call.Args[i].Pos()), off(call.Args[k-1].End())
+					edits = append(edits, edit{at, end, strings.Join(quoted, ", ")})
+					subs = append(subs, sub{old: src[at:end], new: strings.Join(quoted, ", ")})
+					c.add(kind, n)
 					for _, a := range call.Args[i:k] {
 						inRun[a.(*ast.BasicLit)] = true
 					}
@@ -187,10 +244,11 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 			return true
 		}
 		at, end := off(lit.Pos()), off(lit.End())
-		if j.climbs && !imports[lit] {
+		if !imports[lit] {
 			if v, err := strconv.Unquote(lit.Value); err == nil {
 				if out, ok := t.climb(j, v, exists); ok {
 					edits = append(edits, edit{at, end, strconv.Quote(out)})
+					subs = append(subs, sub{old: lit.Value, new: strconv.Quote(out)})
 					c.add("go climbing path", 1)
 					return true
 				}
@@ -217,31 +275,49 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 		if t.module.new != "" {
 			want = t.module.new + "/" + p.dir
 		}
-		imported := false
+		var spec *ast.ImportSpec
 		for _, s := range f.Imports {
 			v, _ := strconv.Unquote(s.Path.Value)
 			if after, _, _ := t.rewriteText(v); after == want && s.Name == nil {
-				imported = true
+				spec = s
 			}
 		}
-		if !imported {
+		if spec == nil {
 			continue
 		}
-		qualified = append(qualified, p)
+		// The new name must not meet a name the file or its package
+		// declares; then the import takes the row's alias.
+		name := p.new
+		taken := t.declaredIn(path.Dir(j.old))[p.new]
+		ast.Inspect(f, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok && id.Name == p.new {
+				taken = true
+			}
+			return true
+		})
+		if taken {
+			if p.alias == "" {
+				return "", nil, nil, fmt.Errorf("%s declares %s, the new name of package %s: give its gopackage row an alias", j.old, p.new, p.old)
+			}
+			name = p.alias
+			edits = append(edits, edit{off(spec.Path.Pos()), off(spec.Path.Pos()), name + " "})
+			c.add("go import aliased (name taken)", 1)
+		}
+		subs = append(subs, sub{old: p.old, new: name, word: true})
 		ast.Inspect(f, func(n ast.Node) bool {
 			sel, ok := n.(*ast.SelectorExpr)
 			if !ok {
 				return true
 			}
 			if x, ok := sel.X.(*ast.Ident); ok && x.Name == p.old && x.Obj == nil {
-				edits = append(edits, edit{off(x.Pos()), off(x.End()), p.new})
+				edits = append(edits, edit{off(x.Pos()), off(x.End()), name})
 				c.add("go qualifier", 1)
 			}
 			return true
 		})
 	}
 	if len(edits) == 0 {
-		return src, hazards, nil
+		return src, hazards, nil, nil
 	}
 	out := applyEdits(src, edits)
 	if clean, err := format.Source([]byte(src)); err == nil && string(clean) == src {
@@ -249,5 +325,5 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 			out = string(formatted)
 		}
 	}
-	return out, hazards, qualified
+	return out, hazards, subs, nil
 }

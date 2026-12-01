@@ -24,7 +24,7 @@ func writeTree(t *testing.T, dir string, files map[string]string) {
 
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=reorg", "-c", "user.email=reorg@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/nonexistent/reorg-hooks"}, args...)...)
+	cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", dir, "-c", "user.name=reorg", "-c", "user.email=reorg@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/nonexistent/reorg-hooks"}, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=reorg", "GIT_AUTHOR_EMAIL=reorg@example.invalid", "GIT_COMMITTER_NAME=reorg", "GIT_COMMITTER_EMAIL=reorg@example.invalid")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -45,12 +45,15 @@ func fixture(t *testing.T, extra map[string]string) string {
 		"main.go":                           "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
 		"docs/x.md":                         "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n",
 		"docs/decisions.md":                 "2026: old/lib was the library.\n",
+		"testdata/notes.json":               "{\"x\": \"a\\told/lib/lib.go\"}\n",
+		"tools/t.go":                        "package tools\n\nimport \"path/filepath\"\n\nvar P = filepath.Join(\"..\", \"old\", \"lib\")\n",
+		"tools/u.go":                        "package tools\n\nimport \"old.local/x/old/libfront\"\n\nfunc U() string {\n\tfront := libfront.G()\n\treturn front\n}\n",
 		"testdata/mutants.json":             "{\"mutants\": [\n  {\"name\": \"g\", \"file\": \"main.go\", \"from\": \"println(lib.F(), libfront.G())\", \"to\": \"println(lib.F())\", \"killers\": [\"old/libfront:TestG\"]}\n]}\n",
 		"reorg.table": `module old.local/x new.example/x
 path old/lib lib
 path old/lib/inner lib/core
 path old/libfront front
-gopackage front libfront front
+gopackage front libfront front frontpkg
 keep docs/decisions.md
 list retired.txt
 `,
@@ -104,7 +107,10 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 		"main.go":                         {`"new.example/x/lib"`, `"new.example/x/front"`, `filepath.Join("lib", "x")`, "front.G()"},
 		"docs/x.md":                       {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go"},
 		"docs/decisions.md":               {"old/lib was"},
-		"testdata/mutants.json":           {`"from": "println(lib.F(), front.G())"`, `"front:TestG"`},
+		"testdata/notes.json":             {`a\tlib/lib.go`},
+		"tools/t.go":                      {`filepath.Join("..", "lib")`},
+		"tools/u.go":                      {`frontpkg "new.example/x/front"`, "front := frontpkg.G()"},
+		"testdata/mutants.json":           {`"from": "println(lib.F(), front.G())"`, `"./front:TestG"`},
 		"retired.txt":                     {"\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
 	}
 	for name, parts := range want {

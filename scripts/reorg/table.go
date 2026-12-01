@@ -12,7 +12,7 @@ type rename struct{ old, new string }
 
 // pkgRename renames a package's qualifier: dir is the package's import path
 // after the move (a Go folder in the module, or an Ergo import path).
-type pkgRename struct{ dir, old, new string }
+type pkgRename struct{ dir, old, new, alias string }
 
 // regen is one command that writes derived files, run after the rewrite;
 // tolerant says its exit status is not the verdict (a writing run whose
@@ -32,13 +32,15 @@ type table struct {
 	accept  []string
 	regens  []regen
 	list    string
+	// root is the repository being moved (set by run).
+	root string
 }
 
 // parseTable reads the table: one row per line, # starts a comment.
 //
 //	module OLD NEW
 //	path OLD NEW
-//	gopackage DIR OLD NEW
+//	gopackage DIR OLD NEW [ALIAS]   (ALIAS names the import where NEW is taken)
 //	ergopackage IMPORTPATH OLD NEW
 //	keep GLOB
 //	accept GLOB
@@ -67,15 +69,19 @@ func parseTable(text string) (table, error) {
 			}
 			t.paths = append(t.paths, rename{f[1], f[2]})
 		case "gopackage":
-			if len(f) != 4 {
+			if len(f) != 4 && len(f) != 5 {
 				return t, bad
 			}
-			t.gopkgs = append(t.gopkgs, pkgRename{f[1], f[2], f[3]})
+			p := pkgRename{f[1], f[2], f[3], ""}
+			if len(f) == 5 {
+				p.alias = f[4]
+			}
+			t.gopkgs = append(t.gopkgs, p)
 		case "ergopackage":
 			if len(f) != 4 {
 				return t, bad
 			}
-			t.ergopkg = append(t.ergopkg, pkgRename{f[1], f[2], f[3]})
+			t.ergopkg = append(t.ergopkg, pkgRename{f[1], f[2], f[3], ""})
 		case "keep":
 			if len(f) != 2 {
 				return t, bad

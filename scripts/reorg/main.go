@@ -54,7 +54,7 @@ func main() {
 }
 
 func git(root string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", root}, args...)...)
+	cmd := exec.Command("git", append([]string{"--no-optional-locks", "-C", root}, args...)...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
@@ -81,6 +81,7 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 	if err != nil {
 		return 0, err
 	}
+	t.root = root
 	if dirty, err := git(root, "status", "--porcelain", "--untracked-files=no"); err != nil {
 		return 0, err
 	} else if dirty != "" {
@@ -131,7 +132,7 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 		tokens = append(tokens, "package "+p.old)
 	}
 	written := map[string]string{}
-	qualified := map[string][]pkgRename{}
+	qualified := map[string][]sub{}
 	ledgers := map[string]string{} // new path -> old path
 	var hazards []string
 	for _, f := range files {
@@ -155,7 +156,7 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 			continue
 		}
 		src := string(raw)
-		relevant := j.climbs
+		relevant := j.climbs || strings.HasSuffix(f, ".go") && strings.Contains(src, "\"..")
 		for _, tok := range tokens {
 			if !relevant && strings.Contains(src, tok) {
 				relevant = true
@@ -168,8 +169,11 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 		var hz []int
 		switch {
 		case strings.HasSuffix(f, ".go"):
-			var q []pkgRename
-			next, hz, q = t.rewriteGo(j, src, exists, &c)
+			var q []sub
+			next, hz, q, err = t.rewriteGo(j, src, exists, &c)
+			if err != nil {
+				return 0, err
+			}
 			if len(q) > 0 {
 				qualified[j.new] = q
 			}
@@ -181,6 +185,11 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 			var n int
 			next, n, hz = t.rewriteText(src)
 			c.add(textKind(f), n)
+			if strings.HasSuffix(f, "mutants.json") && n > 0 {
+				var q int
+				next, q = t.unambiguousKillers(next)
+				c.add("mutant killer made unambiguous", q)
+			}
 			if strings.HasSuffix(f, ".ergo") {
 				for _, p := range t.ergopkg {
 					if strings.Contains(next, "import "+p.dir+"\n") {
