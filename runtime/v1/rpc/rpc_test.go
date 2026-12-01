@@ -163,10 +163,10 @@ func TestRPCWireFacts(t *testing.T) {
 	}
 	// The client side of the same facts: a value, a Fail, a Die.
 	task := rt.Root("rpc client")
-	if v, err := RPCCall(task, h.url, "Echo", `{"k":"v"}`); err != nil || v != `{"k":"v"}` {
+	if v, err := RPCCall(task, h.url, nil, "Echo", `{"k":"v"}`); err != nil || v != `{"k":"v"}` {
 		t.Errorf("Call Echo = %q, %v", v, err)
 	}
-	if _, err := RPCCall(task, h.url, "Fail", `{}`); err != (RPCFailed{Text: `{"_tag":"Nope","n":1}`}) {
+	if _, err := RPCCall(task, h.url, nil, "Fail", `{}`); err != (RPCFailed{Text: `{"_tag":"Nope","n":1}`}) {
 		t.Errorf("Call Fail = %v, want Failed with the tagged error", err)
 	}
 	func() {
@@ -175,12 +175,12 @@ func TestRPCWireFacts(t *testing.T) {
 				t.Errorf("Call Die raised %v, want the server's defect", p)
 			}
 		}()
-		_, _ = RPCCall(task, h.url, "Die", `{}`)
+		_, _ = RPCCall(task, h.url, nil, "Die", `{}`)
 	}()
 	// A Die the server's rpc layer raises for a call it cannot read
 	// (RpcError) is the wire's failure, Transport, not the server's defect
 	// (R-chk mutant rchk-m1: no other test sends a call a server refuses).
-	if _, err := RPCCall(task, h.url, "Nope", `{}`); err == nil || err.Error() != (RPCTransport{Reason: "the server refused the call: no operation Nope"}).Error() {
+	if _, err := RPCCall(task, h.url, nil, "Nope", `{}`); err == nil || err.Error() != (RPCTransport{Reason: "the server refused the call: no operation Nope"}).Error() {
 		t.Errorf("Call Nope = %v, want Transport", err)
 	}
 }
@@ -224,7 +224,7 @@ func TestRPCAbortStopsTheCall(t *testing.T) {
 	ended := make(chan any, 1)
 	go func() {
 		defer func() { ended <- recover() }()
-		_, _ = RPCCall(caller, h.url, "Wait", `{}`)
+		_, _ = RPCCall(caller, h.url, nil, "Wait", `{}`)
 	}()
 	select {
 	case <-h.started:
