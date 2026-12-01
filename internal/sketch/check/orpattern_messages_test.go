@@ -16,7 +16,8 @@ import (
 // patterns is admitted (rsi-let-bar-cap);
 // a case past 64 patterns is admitted (orp-cap-missing); an alternative
 // covered by its sibling is said to be covered by an earlier case
-// (orp-covered-sibling-text).
+// (orp-covered-sibling-text); check ledger: a let's alternatives with no
+// join are said to be a case's patterns (rsi-let-join-text).
 func TestOrPatternMessages(t *testing.T) {
 	const decls = "type A {}\ntype B {}\ntype U = A | B\n"
 	cases := []struct {
@@ -38,6 +39,8 @@ func TestOrPatternMessages(t *testing.T) {
 			"this case expands to 81 patterns, more than 64: split it into several cases"},
 		{"a sibling covers an alternative", decls + "func f(u U) int {\n\tmatch (u, 1) {\n\tcase (A | A, _):\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\n", 6, "S108",
 			"an alternative of `(A | A, _)` is already covered by an earlier alternative of it"},
+		{"a let's alternatives with no join", "type V = I{N int} | S{N string}\nfunc f(v V) int {\n\tlet I{n} | S{n} = v\n\t1\n}\n", 3, "S108",
+			"n is bound as int by the first alternative and as string here, and the two have no join: a name the alternatives of a let pattern bind"},
 	}
 	for _, c := range cases {
 		_, diags := check.CheckSource(c.src + "func main() {}\n")

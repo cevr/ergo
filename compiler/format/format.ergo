@@ -31,19 +31,43 @@ func Source(src string, limit int) string fails SyntaxFailure | OutputLimit {
 // of binary expressions it computed (a memoised walk is not counted).
 type Printed { Text string, Walks int }
 
-// parse is src's parse, or the parser's first diagnostic.
-func parse(src string) syntax.Parsed fails SyntaxFailure {
-	let parsed = syntax.Parse(src)
+// Print is Source with the printer's work counter.
+func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
+	try PrintParsed(syntax.Parse(src), src, limit)
+}
+
+// PrintParsed is Print of src whose parse is parsed (syntax.Parse(src)),
+// so a caller that already parsed src does not parse it again.
+func PrintParsed(parsed syntax.Parsed, src string, limit int) Printed fails SyntaxFailure | OutputLimit {
 	if parsed.Failed {
 		return SyntaxFailure{Code: parsed.Code, Message: parsed.Message, Offset: parsed.Offset, Length: parsed.Length, Line: parsed.Line, Column: parsed.Column}
 	}
-	parsed
-}
-
-// Print is Source with the printer's work counter.
-func Print(src string, limit int) Printed fails SyntaxFailure | OutputLimit {
-	let parsed = try parse(src)
-	let mut p = newPrinter(parsed, src, syntax.LinesOf(src))
+	let mut p = Printer{
+		P:            parsed,
+		Src:          src,
+		EOF:          0,
+		Lines:        syntax.LinesOf(src),
+		ALine:        0,
+		ALo:          0,
+		AHi:          0,
+		BLine:        0,
+		BLo:          0,
+		BHi:          0,
+		Ci:           0,
+		Nc:           0,
+		NextComment:  0,
+		L:            NewLayoutFor(src.Len()),
+		LastEnd:      NoPos,
+		LastTok:      NoPos,
+		LastEndLine:  0,
+		LastTokLine:  0,
+		Walked:       []uint8{},
+		ForceStack:   []uint32{},
+		Walks:        0,
+		ListIndented: false,
+		D:            newDoc(""),
+		Blank:        -1,
+	}
 	p.load()
 	p.printFile()
 	let r = try p.finish(limit)

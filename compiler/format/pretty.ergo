@@ -11,10 +11,10 @@ import strings
 
 // Canonical formats src by RULESET v1: one layout per tree, width 100.
 func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
-	// A literal, not newPrinter: a mutable binding of a call's result is
+	// A literal, as PrintParsed's: a mutable binding of a call's result is
 	// lowered to a deep copy of it, its Layout's buffers included.
 	let mut p = Printer{
-		P:            try parse(src),
+		P:            syntax.Parse(src),
 		Src:          src,
 		EOF:          0,
 		Lines:        syntax.LinesOf(""),
@@ -38,6 +38,10 @@ func Canonical(src string, limit int) string fails SyntaxFailure | OutputLimit {
 		ListIndented: false,
 		D:            newDoc(src),
 		Blank:        -1,
+	}
+	if p.P.Failed {
+		let f = p.P
+		return SyntaxFailure{Code: f.Code, Message: f.Message, Offset: f.Offset, Length: f.Length, Line: f.Line, Column: f.Column}
 	}
 	p.load()
 	p.rsFile()

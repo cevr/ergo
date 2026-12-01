@@ -183,7 +183,7 @@ func formatHelpGroup(cmds []CommandDesc, key string, title string) string {
 			if !c.Hidden && c.Group == key {
 				out = out + "  ergo " + c.Usage + "\n"
 			}
-		case FateRemoved, FateDark:
+		case FateRemoved | FateDark:
 		}
 	}
 	out + "\n"
@@ -199,7 +199,7 @@ func GeneralHelpAll() string {
 			if c.Hidden {
 				out = out + "  ergo " + c.Usage + "\n"
 			}
-		case FateRemoved, FateDark:
+		case FateRemoved | FateDark:
 		}
 	}
 	out

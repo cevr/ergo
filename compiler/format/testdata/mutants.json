@@ -1,6 +1,16 @@
 {
-  "about": "compiler/format: the RULESET v1 printer (format.Canonical): one layout per tree, idempotence, the tree kept, and one fixture per rule.",
+  "about": "compiler/format: the Ergo formatter; PrintParsed prints a tree its caller already parsed (ergo check parses each file once); the RULESET v1 printer (format.Canonical): one layout per tree, idempotence, the tree kept, and one fixture per rule.",
   "mutants": [
+    {
+      "name": "format-printparsed-prints-failed-parse",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/format/format.ergo",
+      "decl": "PrintParsed",
+      "from": "\tif parsed.Failed {\n\t\treturn SyntaxFailure{",
+      "to": "\tif false {\n\t\treturn SyntaxFailure{",
+      "rule": "A file that does not parse is refused, never printed: ergo fmt and ergo check leave it as it is.",
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
+    },
     {
       "name": "format-every-line-break-is-blank",
       "origin": "wf10 FORMAT-RULESET-BUILD",

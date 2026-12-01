@@ -350,6 +350,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
 		Jobs:      opts.Jobs,
+		JobsSet:   true,
 		Seed:      opts.Seed,
 		StdDir:    "",
 		EvalSteps: 0,
@@ -488,13 +489,13 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		let tDir = filepath.Dir(opts.UpdateTimings)
 		if tDir != "" && tDir != "." {
 			fs.Writes.MkdirAll(tDir) catch {
-			case fs.Denied, fs.Failed:
+			case fs.Denied | fs.Failed:
 				emitTestError(opts.Json, 2, tDir+": cannot create timings directory")
 				return 2
 			}
 		}
 		fs.Writes.WriteFile(opts.UpdateTimings, testexec.RenderTimingsJSON(timings)) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			emitTestError(opts.Json, 2, opts.UpdateTimings+": cannot write timings file")
 			return 2
 		}
@@ -564,7 +565,7 @@ func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testex
 
 func storedCaseNames(path string) Map[string, bool] needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Map[string, bool]{}
 	}
 	let mut out = Map[string, bool]{}
@@ -652,11 +653,11 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/empty/lib.ergo", "func Double(x int) int {\n\tx + x\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeEmpty, outEmpty, _) = runTestIn(mem, []string{"./empty", "--json"})
@@ -668,7 +669,7 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/p.ergo", "func two() int {\n\t2\n}\n\ntest Smoke {\n\tassert 1 == 1\n}\n\ntest OneIsTwo {\n\tassert two() == 1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeRun, outRun, errRun) = runTestIn(mem, []string{"./pkg", "--seed", "7", "--fresh"})
@@ -691,13 +692,13 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert codeNoLaw == 1 && outNoLaw == "FAIL no law Nope in this package (--law)\n"
 	assert errNoLaw == "error: no law Nope\n"
 
-	mem.MkdirAll("/ws/stored") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/stored") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/stored/s.ergo", "law Small(x uint8) {\n\tx < uint8(250)\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.cases", "property main.Small tape h1:AAAA fa\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeStored, outStored, errStored) = runTestIn(mem, []string{"./stored"})

@@ -85,7 +85,7 @@ func consumeFlagValue(args []string, idx mut int, arg string, names []string) op
 
 func parsePositiveFlagInt(cmd string, flagName string, raw string) int fails FlagError {
 	let v = strconv.Atoi(raw) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return FlagError{Code: 2, Message: "ergo " + cmd + ": invalid integer for " + flagName + ": " + raw}
 	}
 	if v < 1 {
@@ -96,7 +96,7 @@ func parsePositiveFlagInt(cmd string, flagName string, raw string) int fails Fla
 
 func parseNonNegativeFlagInt(cmd string, flagName string, raw string) int fails FlagError {
 	let v = strconv.Atoi(raw) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return FlagError{Code: 2, Message: "ergo " + cmd + ": invalid integer for " + flagName + ": " + raw}
 	}
 	if v < 0 {
@@ -306,12 +306,12 @@ func NoHostSelf() HostSelf { HostSelf{Exe: "", UnderGoTest: true, Pid: 0, Disk: 
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
-		DispatchExec(args, workDir, environ, NoHostSelf())
+		DispatchExec(args, workDir, environ, MemoryTooling("process:dispatch"))
 	}
 }
 
-// DispatchExec routes a CLI argument vector using the caller's exec.Runner, filesystem, and standard streams.
-func DispatchExec(args []string, workDir string, environ []string, self HostSelf) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
+// DispatchExec routes a CLI argument vector using the caller's exec.Runner, filesystem, and standard streams; ergo check keeps its results in tooling's store.
+func DispatchExec(args []string, workDir string, environ []string, tooling Tooling) int needs exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	if args.Len() == 0 {
 		io.Stderr.Eprint(GeneralHelp())
 		return 2
@@ -332,22 +332,22 @@ func DispatchExec(args []string, workDir string, environ []string, self HostSelf
 		return RunFmtNext(args[1:args.Len()], workDir)
 	}
 	if first == "check" {
-		return RunCheck(args[1:args.Len()], workDir, environ)
+		return RunCheckWith(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "test" {
 		return RunTestExec(args[1:args.Len()], workDir, environ)
 	}
 	if first == "build" {
-		return RunBuildExec(args[1:args.Len()], workDir, environ, self.Disk)
+		return RunBuildExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
 	}
 	if first == "run" {
-		return RunRunExec(args[1:args.Len()], workDir, environ, self.Disk)
+		return RunRunExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
 	}
 	if first == "lib" {
-		return RunLibExec(args[1:args.Len()], workDir, environ, self.Disk)
+		return RunLibExec(args[1:args.Len()], workDir, environ, tooling.Self.Disk)
 	}
 	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
-		return RunLint(args[1:args.Len()], workDir, environ, self)
+		return RunLint(args[1:args.Len()], workDir, environ, tooling)
 	}
 	if first == "fix" {
 		return RunFix(args[1:args.Len()], workDir, environ)
@@ -467,7 +467,7 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		assert false
 	}
 	mem.WriteFile("/single/main.ergo", "func Double(n int) int {\n\tn * 2\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.MkdirAll("/mod/sub") catch {
@@ -475,11 +475,11 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		assert false
 	}
 	mem.WriteFile("/mod/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/mod/sub/s.ergo", "func Sub() int {\n\t1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 
