@@ -46,7 +46,12 @@ func TestIRCensusFindsEveryReason(t *testing.T) {
 			}
 			// A function whose first parameter is a record lowers as its
 			// method: Rec.f1.
+			// One only called with an owned argument lowers as its owned
+			// copy: ergo__f1Owned.
 			name := f.Name[strings.LastIndex(f.Name, ".")+1:]
+			if base, ok := strings.CutSuffix(strings.TrimPrefix(name, "ergo__"), "Owned"); ok {
+				name = base
+			}
 			got[name] = append(got[name], f.Reasons...)
 			if lowered[f.Name] && len(f.Reasons) > 0 {
 				t.Fatalf("seed %d: %s is lowered by IR, and the census names %v\nreplay: ERGO_IRSPIKE_SEED=%d ERGO_IRSPIKE_SEEDS=1 go test -run TestIRCensusFindsEveryReason ./internal/experimental/irspike\n%s", seed, f.Name, f.Reasons, seed, text)
