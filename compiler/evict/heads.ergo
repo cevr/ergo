@@ -111,7 +111,7 @@ func member(v json.Value, key string) option.Option[json.Value] {
 			}
 		}
 		found
-	case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+	case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 		option.None
 	}
 }
@@ -125,7 +125,7 @@ func jsonNumber(v json.Value, key string) string {
 			match n {
 			case json.Num as num:
 				num.Wire()
-			case json.Null, json.Boolean, json.Str, json.Array, json.Object:
+			case json.Null | json.Boolean | json.Str | json.Array | json.Object:
 				""
 			}
 		case option.None:
@@ -146,10 +146,10 @@ func jsonStrings(v json.Value, key string) []string {
 				match it {
 				case json.Str as s:
 					out = out.Append(s.Value)
-				case json.Null, json.Boolean, json.Num, json.Array, json.Object:
+				case json.Null | json.Boolean | json.Num | json.Array | json.Object:
 				}
 			}
-		case json.Null, json.Boolean, json.Num, json.Str, json.Object:
+		case json.Null | json.Boolean | json.Num | json.Str | json.Object:
 		}
 	case option.None:
 	}

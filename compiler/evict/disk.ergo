@@ -62,13 +62,13 @@ func itemOf(name string, e fs.Entry) Item {
 	let dir = match e.Kind {
 	case fs.DirEntry:
 		true
-	case fs.FileEntry, fs.SymlinkEntry, fs.OtherEntry:
+	case fs.FileEntry | fs.SymlinkEntry | fs.OtherEntry:
 		false
 	}
 	let regular = match e.Kind {
 	case fs.FileEntry:
 		true
-	case fs.DirEntry, fs.SymlinkEntry, fs.OtherEntry:
+	case fs.DirEntry | fs.SymlinkEntry | fs.OtherEntry:
 		false
 	}
 	Item{
@@ -85,7 +85,7 @@ func itemOf(name string, e fs.Entry) Item {
 // List is the children of dir on the host.
 func List(d HostDisk, dir string) []Item fails Unread {
 	let children = d.host.ReadDirEntries(dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: dir}
 	}
 	let mut out = []Item{}
@@ -98,7 +98,7 @@ func List(d HostDisk, dir string) []Item fails Unread {
 // Look is path's item on the host.
 func Look(d HostDisk, path string) Item fails Unread {
 	let e = d.host.ReadEntry(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 	itemOf(filepath.Base(path), e)
@@ -107,7 +107,7 @@ func Look(d HostDisk, path string) Item fails Unread {
 // Follow is path's item on the host after its links.
 func Follow(d HostDisk, path string) Item fails Unread {
 	let real = fs.Resolve(d.host, path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 	try d.Look(real)
@@ -116,7 +116,7 @@ func Follow(d HostDisk, path string) Item fails Unread {
 // Read is the file's text on the host.
 func Read(d HostDisk, path string) string fails Unread {
 	d.host.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 }
@@ -124,7 +124,7 @@ func Read(d HostDisk, path string) string fails Unread {
 // Append adds text to the file on the host.
 func Append(d HostDisk, path string, text string) fails Unread {
 	d.host.AppendFile(path, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 }
@@ -133,13 +133,13 @@ func Append(d HostDisk, path string, text string) fails Unread {
 func Replace(d HostDisk, path string, text string) fails Unread {
 	let tmp = path + ".tmp-" + d.run
 	d.host.WriteFile(tmp, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 	d.host.Rename(tmp, path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
 		d.host.Remove(tmp) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 		return Unread{Path: path}
 	}
@@ -148,7 +148,7 @@ func Replace(d HostDisk, path string, text string) fails Unread {
 // Lock takes path's flock on the host without waiting.
 func Lock(d HostDisk, path string) option.Option[Held] {
 	let got = fs.LockFile(d.host, path, 0ns) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return option.None
 	}
 	match got {
@@ -171,7 +171,7 @@ func Unlock(d HostDisk, h Held) {
 // Move renames from to to on the host.
 func Move(d HostDisk, from string, to string) fails Unread {
 	d.host.Rename(from, to) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
 		return Unread{Path: from}
 	}
 }
@@ -179,7 +179,7 @@ func Move(d HostDisk, from string, to string) fails Unread {
 // Remove removes the file at path on the host.
 func Remove(d HostDisk, path string) fails Unread {
 	d.host.Remove(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 }
@@ -188,10 +188,10 @@ func Remove(d HostDisk, path string) fails Unread {
 func RemoveTree(d HostDisk, path string) {
 	with context { fs.Files: d.host, fs.Writes: d.host } {
 		fs.RemoveAll(path) catch {
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			writable(d, path)
 			fs.RemoveAll(path) catch {
-			case fs.Denied, fs.Failed:
+			case fs.Denied | fs.Failed:
 			}
 		}
 	}
@@ -199,29 +199,29 @@ func RemoveTree(d HostDisk, path string) {
 
 func writable(d HostDisk, path string) {
 	let e = d.host.ReadEntry(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return
 	}
 	match e.Kind {
 	case fs.DirEntry:
 		d.host.Chmod(path, fs.SharedDir()) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 		let names = d.host.ReadDir(path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return
 		}
 		for n in names {
 			writable(d, filepath.Join([]string{path, n}))
 		}
-	case fs.FileEntry, fs.SymlinkEntry, fs.OtherEntry:
+	case fs.FileEntry | fs.SymlinkEntry | fs.OtherEntry:
 	}
 }
 
 // MakeDirs makes the folder path and its parents on the host.
 func MakeDirs(d HostDisk, path string) fails Unread {
 	d.host.MkdirAll(path) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return Unread{Path: path}
 	}
 }

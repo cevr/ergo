@@ -60,7 +60,7 @@ func Cap(value string) int64 fails BadCap {
 		}
 	}
 	let n = strconv.ParseInt(v, 10, 64) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return BadCap{Value: value}
 	}
 	if n < int64(0) {
@@ -152,11 +152,11 @@ func Live(k Of, e Entry, h Heads) bool {
 		})
 	case BuildOutput:
 		h.Identities.Get(e.Meta) != option.None
-	case GoBuildStep, LintCopies, ResidueAnswers, ObsObject:
+	case GoBuildStep | LintCopies | ResidueAnswers | ObsObject:
 		false
 	case ToolchainRelease:
 		h.Releases.Get(e.Meta) != option.None
-	case Proof, Verdict, Download:
+	case Proof | Verdict | Download:
 		true
 	case HeadRecord:
 		e.Paths.Len() > 0 && h.dead.Get(e.Paths[0]) == option.None
@@ -637,14 +637,14 @@ func jsonString(v json.Value, path []string) string {
 				return ""
 			}
 			at = found[found.Len()-1].Value
-		case json.Null, json.Boolean, json.Num, json.Str, json.Array:
+		case json.Null | json.Boolean | json.Num | json.Str | json.Array:
 			return ""
 		}
 	}
 	match at {
 	case json.Str as s:
 		s.Value
-	case json.Null, json.Boolean, json.Num, json.Object, json.Array:
+	case json.Null | json.Boolean | json.Num | json.Object | json.Array:
 		""
 	}
 }
