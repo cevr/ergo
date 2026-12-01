@@ -273,14 +273,11 @@ func shapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 		case option.Some{Value: rec}:
 			return recordShape(owner, named, rec.fields, rec.typ, trail)
 		case option.None:
-			let rtDef = runtimeDefinedType(owner, store.TypeNameText(owner.s, store.ArgOf(owner.s, named)))
-			if rtDef != "" {
-				return rtDef
-			}
 			if scalarBasicGo(owner, named) != "" {
-				return declName(owner, store.TypeNameText(owner.s, store.ArgOf(owner.s, named))) catch {
-				case Unported:
-					""
+				let sn = store.TypeNameText(owner.s, store.ArgOf(owner.s, named))
+				let rtDef = runtimeDefinedType(owner, sn)
+				return if rtDef != "" { rtDef } else {
+					declName(owner, sn) catch { case Unported: "" }
 				}
 			}
 			let impName = store.TypeNameText(owner.s, store.ArgOf(owner.s, named))
@@ -318,16 +315,11 @@ func shapeWithin(st fnb, t dense.ID[store.TKey], trail shapeTrail) string {
 		if vr != "" {
 			return vr
 		}
-		if kind == store.KNamed {
-			let rtDef = runtimeDefinedType(st, store.TypeNameText(st.s, store.ArgOf(st.s, t)))
-			if rtDef != "" {
-				return rtDef
-			}
-		}
 		if scalarBasicGo(st, t) != "" {
-			return declName(st, store.TypeNameText(st.s, store.ArgOf(st.s, t))) catch {
-			case Unported:
-				""
+			let sn = store.TypeNameText(st.s, store.ArgOf(st.s, t))
+			let rtDef = runtimeDefinedType(st, sn)
+			return if rtDef != "" { rtDef } else {
+				declName(st, sn) catch { case Unported: "" }
 			}
 		}
 		if kind == store.KNamed {
