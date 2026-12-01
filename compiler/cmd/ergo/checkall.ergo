@@ -1208,13 +1208,13 @@ func memoryOf(files Map[string, string]) fstest.Memory {
 test CheckMovesOnlyWhatItChecks {
 	let copy = func(p string) string { "import s/app\nimport s/util\n\n" + hoistBody(0, "app.", []string{"acc", "it"}) + "\nfunc Use" + p + "(xs []app.Item) int { total(xs) }\n" }
 	let mem = memoryOf(Map[string, string]{
-		"/ws/ergo.mod":              "module r\n",
-		"/ws/top/top.ergo":          "func Top() int { 1 }\n",
-		"/ws/sub/ergo.mod":          "module s\n",
-		"/ws/sub/util/util.ergo":    "func Add(a int, b int) int { a + b }\n",
-		"/ws/sub/app/app.ergo":      "import s/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n",
-		"/ws/sub/a/a.ergo":          copy("a"),
-		"/ws/sub/b/b.ergo":          copy("b"),
+		"/ws/ergo.mod":           "module r\n",
+		"/ws/top/top.ergo":       "func Top() int { 1 }\n",
+		"/ws/sub/ergo.mod":       "module s\n",
+		"/ws/sub/util/util.ergo": "func Add(a int, b int) int { a + b }\n",
+		"/ws/sub/app/app.ergo":   "import s/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n",
+		"/ws/sub/a/a.ergo":       copy("a"),
+		"/ws/sub/b/b.ergo":       copy("b"),
 	})
 	let run = func(paths []string) {
 		let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
