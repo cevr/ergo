@@ -1964,6 +1964,13 @@ func basicOrdByName(name string) int {
 	0
 }
 
+// converted is the type of a conversion to target of n arguments: target
+// for one argument (types.md, Conversions), none for another count or an
+// invalid target, which have their own diagnostic.
+func converted(s store.Store, target dense.ID[store.TKey], n int) option.Option[dense.ID[store.TKey]] {
+	if n != 1 || hasInvalidT(s, target, 0) { option.None } else { some(target) }
+}
+
 func checkConversion(s mut store.Store, k Pkg, t mut Typer, callNode dense.ID[syntax.Node], target dense.ID[store.TKey], argNode dense.ID[syntax.Node], argGot option.Option[dense.ID[store.TKey]]) {
 	if hasInvalidT(*s, target, 0) {
 		return
