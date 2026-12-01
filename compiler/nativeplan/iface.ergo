@@ -1,0 +1,28 @@
+import compiler/nativeobj
+import compiler/perceus
+
+// The reference-count plans of interface ops.
+
+// rcMakeIface plans boxing: a counted value moves into the interface, any
+// other gets a new box.
+func rcMakeIface(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.MakeIface) fails NotLowered {
+	note(rb, i)
+	if IsRC(p, f.Slots[x.Src]) {
+		bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Src), rcSpec(0)))
+	} else {
+		bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+	}
+}
+
+// rcIfaceIs plans a type test: the interface is only read.
+func rcIfaceIs(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.IfaceIs) fails NotLowered {
+	note(rb, i)
+	perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
+}
+
+// rcIfaceData plans a payload read: the result owns its references.
+func rcIfaceData(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.IfaceData) fails NotLowered {
+	// The box keeps its references; the target dups them as it reads
+	// them out (dupLoaded): the result owns its own.
+	try readInto(rb, p, f, i, x.Dst, []int{x.Iface}, false)
+}
