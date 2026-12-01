@@ -165,7 +165,7 @@ func readRecordFacts(r mut copiesReader) RecordFacts fails badCopiesText {
 		let one = if try readBool(r) {
 			let key = try readField(r)
 			let at = try readSpan(r)
-			option.Some[keySite]{keySite{key: key, at: at}}
+			option.Some{keySite{key: key, at: at}}
 		} else {
 			option.None
 		}
