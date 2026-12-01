@@ -119,6 +119,46 @@ func (t table) unambiguousKillers(s string) (string, int) {
 	return s, total
 }
 
+// segmentRun is a run of two or more quoted path segments separated by
+// commas ("internal", "sketch", "std"), plain or JSON-escaped.
+var segmentRun = regexp.MustCompile(`\\?"[A-Za-z0-9_.\-]+\\?"(?:\s*,\s*\\?"[A-Za-z0-9_.\-]+\\?")+`)
+
+var segment = regexp.MustCompile(`[A-Za-z0-9_.\-]+`)
+
+// rewriteRuns rewrites the path a run of quoted segments spells (an Ergo
+// filepath.Join([]string{root, "internal", "sketch"}) or a list in any
+// other text) as one path, and spells the new path back as segments in
+// the run's own quoting.
+func (t table) rewriteRuns(s string) (string, int) {
+	total := 0
+	out := segmentRun.ReplaceAllStringFunc(s, func(run string) string {
+		q := `"`
+		if strings.HasPrefix(run, `\`) {
+			q = `\"`
+		}
+		var parts []string
+		for _, quoted := range strings.Split(run, ",") {
+			quoted = strings.TrimSpace(quoted)
+			if !strings.HasPrefix(quoted, q) || !strings.HasSuffix(quoted, q) {
+				return run // mixed quoting: not one list
+			}
+			parts = append(parts, segment.FindString(quoted))
+		}
+		joined := strings.Join(parts, "/")
+		next, n, _ := t.rewriteText(joined)
+		if n == 0 {
+			return run
+		}
+		total += n
+		var spelled []string
+		for _, p := range strings.Split(next, "/") {
+			spelled = append(spelled, q+p+q)
+		}
+		return strings.Join(spelled, ", ")
+	})
+	return out, total
+}
+
 var ledgerFile = regexp.MustCompile(`"file":\s*"([^"]+)"`)
 
 // escaped says the byte before at ends a JSON or Go escape (\t, \n, \r):

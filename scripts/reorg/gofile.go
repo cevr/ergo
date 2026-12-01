@@ -299,6 +299,20 @@ func (t table) rewriteGo(j fileJob, src string, exists func(string) bool, c *cou
 		if spec == nil {
 			continue
 		}
+		// A file that already names the package by its new name (a second
+		// run) has nothing to rename.
+		usesOld := false
+		ast.Inspect(f, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == p.old && x.Obj == nil {
+					usesOld = true
+				}
+			}
+			return true
+		})
+		if !usesOld {
+			continue
+		}
 		// The new name must not meet a name the file or its package
 		// declares; then the import takes the row's alias.
 		name := p.new

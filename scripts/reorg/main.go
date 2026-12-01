@@ -131,6 +131,13 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 	for _, p := range t.gopkgs {
 		tokens = append(tokens, "package "+p.old)
 	}
+	// A path spelled as a run of quoted segments names its last one quoted.
+	for _, old := range t.oldPaths() {
+		if i := strings.LastIndex(old, "/"); i >= 0 {
+			last := old[i+1:]
+			tokens = append(tokens, `"`+last+`"`, last+`\"`)
+		}
+	}
 	written := map[string]string{}
 	qualified := map[string][]sub{}
 	ledgers := map[string]string{} // new path -> old path
@@ -182,9 +189,12 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 			next, n, hz = t.rewriteText(src)
 			c.add(path.Base(f)+" line", n)
 		default:
-			var n int
-			next, n, hz = t.rewriteText(src)
+			var n, r int
+			next, r = t.rewriteRuns(src)
+			c.add(textKind(f)+" segment run", r)
+			next, n, hz = t.rewriteText(next)
 			c.add(textKind(f), n)
+			n += r
 			if strings.HasSuffix(f, "mutants.json") && n > 0 {
 				var q int
 				next, q = t.unambiguousKillers(next)
