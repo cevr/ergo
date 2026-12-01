@@ -11,8 +11,10 @@ func TestSchedulerEntryNeedsExplicitProvider(t *testing.T) {
 	const src = "let Values = []int{1}\nfunc main() needs Scheduler { Scheduler.Sleep(0s) }\n"
 	o := lowerSource("scheduler_entry", src, true)
 	want := "main needs Scheduler, and the host provides only Console and Ambient; bind it with a with block inside main"
-	if o.err != nil || len(o.diags) != 0 || o.panicked != nil || len(o.refused) != 1 || o.refused[0].Message != want || o.refused[0].Line != 2 || o.refused[0].Column != 6 {
-		t.Fatalf("want one entry refusal %q at 2:6; got err=%v diagnostics=%v refusals=%v panic=%v\n%s", want, o.err, o.diags, o.refused, o.panicked, src)
+	// The checker gives the S109 since ea63e89b0f (main's needs row lists
+	// only what the host provides), before any initializer is lowered.
+	if o.err != nil || len(o.refused) != 0 || o.panicked != nil || len(o.diags) != 1 || o.diags[0].Message != want || o.diags[0].Line != 2 || o.diags[0].Column != 6 {
+		t.Fatalf("want one entry S109 %q at 2:6; got err=%v diagnostics=%v refusals=%v panic=%v\n%s", want, o.err, o.diags, o.refused, o.panicked, src)
 	}
 	const bound = `let Values = []int{1}
 func main() needs Ambient {
