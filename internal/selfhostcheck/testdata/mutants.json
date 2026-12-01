@@ -1454,8 +1454,8 @@
       "name": "lower-shape-slice-literal-spelling",
       "origin": "wf10/selfhost/S4-PORT SHAPES-1 (not-run-crunch)",
       "file": "compiler/lower/aggregate.ergo",
-      "from": "return aggregate{typ: gt, record: -1, keys: []string{}, values: values}",
-      "to": "return aggregate{typ: gt[2:len(gt)], record: -1, keys: []string{}, values: values}",
+      "from": "return aggregate{typ: gt, record: -1, keys: []string{}, values: values, untyped: []option.Option[dense.ID[store.TKey]]{}}",
+      "to": "return aggregate{typ: gt[2:len(gt)], record: -1, keys: []string{}, values: values, untyped: []option.Option[dense.ID[store.TKey]]{}}",
       "rule": "A slice literal's type operand includes the slice constructor, not just the element spelling.",
       "killers": [
         "internal/selfhostcheck:TestCompilerIRAgreesWithBuilder"
