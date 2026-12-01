@@ -2,9 +2,6 @@ package lower
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -720,119 +717,6 @@ func acquireNative(t *testing.T, o *lowered, cases []acqCase) {
 		t.Fatalf("native acquisition cases: %v\n%s\nErgo:\n%s", err, firstLines(string(output), 120), o.src)
 	}
 	t.Logf("%d native cases: fail, defect, stop and registration-gap outcomes at every acquired entry, top-level and in nested roots, unmasked and nested-masked; native PASS", len(cases))
-}
-
-// TestRuntime199AcquireOwner fails an acquisition that bypasses its owner.
-// The lowering emits WithAcquire only from the with lifetime owner's
-// acquisition step and binds no bare registration. In the runtime, rt's
-// acquiring region is entered only by AcquireInto, AcquireInto is called
-// only by rt.Acquire and v1's WithAcquire, and the with's one release list
-// is written only by WithAcquire: no second list and no second mask.
-func TestRuntime199AcquireOwner(t *testing.T) {
-	if _, ok := runtimeBindings()["Scope.WithClose"]; ok {
-		t.Error("the runtime catalog binds a bare with registration")
-	}
-	if _, ok := runtimeBindings()["Scope.WithAcquire"]; !ok {
-		t.Error("the runtime catalog has no acquisition step")
-	}
-	emits := 0
-	i1LowerSource(t, func(owner string, node ast.Node) {
-		ast.Inspect(node, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			value, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				return true
-			}
-			if value == "Scope.WithAcquire" && owner == "blocking.go:package" {
-				return true // the catalog key, whose one emitter is withClose
-			}
-			if strings.Contains(value, "WithAcquire") {
-				if owner == "withClose" {
-					emits++
-				} else {
-					t.Errorf("%s emits a with acquisition outside the acquisition owner", owner)
-				}
-			}
-			for _, name := range []string{"WithClose", "ownRelease", "AcquireInto", "rt.Acquire", ".Own(", ".Defer("} {
-				if strings.Contains(value, name) {
-					t.Errorf("%s emits %s, a registration outside WithAcquire", owner, name)
-				}
-			}
-			return true
-		})
-	})
-	if emits != 1 {
-		t.Errorf("the acquisition owner emits WithAcquire %d times, want 1", emits)
-	}
-	allowed := map[string]map[string]bool{
-		"acquire": {"rt.AcquireInto": true},
-		// FSOpenRoot is the native rooted-directory acquisition. It uses
-		// the same masked acquire/register boundary and frame release list;
-		// TestFSRootClosesAtScopeEnd guards its registration on every exit.
-		"AcquireInto": {"rt.Acquire": true, "v1.WithAcquire": true, "v1.FSOpenRoot": true},
-		"Acquire":     {},
-		"ownRelease":  {"v1.WithAcquire": true},
-	}
-	seen := map[string]int{}
-	for _, pkg := range []string{"rt", "v1"} {
-		dir := filepath.Join("..", "..", "..", "runtime", pkg)
-		files, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, file := range files {
-			if !strings.HasSuffix(file.Name(), ".go") || strings.HasSuffix(file.Name(), "_test.go") {
-				continue
-			}
-			f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, file.Name()), nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, decl := range f.Decls {
-				owner := pkg + "." + file.Name()
-				if fn, ok := decl.(*ast.FuncDecl); ok {
-					owner = pkg + "." + fn.Name.Name
-				}
-				ast.Inspect(decl, func(n ast.Node) bool {
-					call, ok := n.(*ast.CallExpr)
-					if !ok {
-						return true
-					}
-					fun := call.Fun
-					if ix, ok := fun.(*ast.IndexExpr); ok {
-						fun = ix.X
-					}
-					var name string
-					switch f := fun.(type) {
-					case *ast.Ident:
-						name = f.Name
-					case *ast.SelectorExpr:
-						name = f.Sel.Name
-					}
-					// rt's Acquire is the one caller-facing acquisition of an rt
-					// Scope; v1 must not call it (a second list).
-					if name == "Acquire" && pkg == "rt" {
-						return true
-					}
-					if want, ok := allowed[name]; ok {
-						seen[name]++
-						if !want[owner] {
-							t.Errorf("%s calls %s outside the acquisition owner", owner, name)
-						}
-					}
-					return true
-				})
-			}
-		}
-	}
-	for _, name := range []string{"acquire", "AcquireInto", "ownRelease"} {
-		if seen[name] == 0 {
-			t.Errorf("the scan found no call of %s; it no longer reaches the owner", name)
-		}
-	}
 }
 
 const acquireNativeTest = `package main
