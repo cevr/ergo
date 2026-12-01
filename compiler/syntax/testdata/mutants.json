@@ -450,9 +450,9 @@
       "name": "orp-cap-missing",
       "origin": "wf10 FK7a; moved to the Ergo parser at wf10 selfhost S2d",
       "file": "compiler/syntax/parse_expr.ergo",
-      "from": "\t\tif has && total > maxAlternatives {",
-      "to": "\t\tif has && total > maxAlternatives*1000 {",
-      "rule": "A case expands to at most 64 patterns (FK7a).",
+      "from": "\tif has && total > maxAlternatives {",
+      "to": "\tif has && total > maxAlternatives*1000 {",
+      "rule": "A case, a let pattern or a for pattern expands to at most 64 patterns (FK7a, FK7b).",
       "killers": [
         "internal/sketch/check:TestOrPatternMessages"
       ]
