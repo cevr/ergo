@@ -3926,16 +3926,8 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 				kids = kids.Append(astCheckItem{node: syntax.Item(tr, cb.Entries, i), mode: astModeExpr})
 			}
 		case syntax.ContextLit as cl:
-			match dense.Unpack(cl.Fails) {
-			case option.Some{Value: f}:
-				kids = kids.Append(astCheckItem{node: f, mode: astModeExpr})
-			case option.None:
-			}
-			match dense.Unpack(cl.Needs) {
-			case option.Some{Value: n}:
-				kids = kids.Append(astCheckItem{node: n, mode: astModeExpr})
-			case option.None:
-			}
+			// A literal's fails and needs clauses are refused (S109), not
+			// read (diag.Contexts; context.go contextHeader).
 			kids = kids.Append(astCheckItem{node: cl.Body, mode: astModeExpr})
 		case syntax.ContextEntry as ce:
 			match dense.Unpack(ce.Value) {

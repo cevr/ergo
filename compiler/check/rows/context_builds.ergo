@@ -1,0 +1,189 @@
+import compiler/check/bind
+import compiler/check/diag
+import compiler/check/expr
+import compiler/check/store
+import compiler/check/types
+import compiler/syntax
+import dense
+import option
+import slices
+import strings
+
+// contextBuilds is the Go checker's rules on a named context's build
+// failures (rows.go escape for a context target, contextneeds.go
+// withBuildFails; rows.md, Context 4 and With 6):
+//   - S101 at a try in an entry of a named context whose failure the
+//     context's header fails row does not list;
+//   - S105 at a with operand naming a context whose header lists
+//     failures, written without try;
+//   - S108 at a with operand written try that names a context whose
+//     header lists none.
+func contextBuilds(env rowEnv, s store.Store, k expr.Pkg, bodyCap uint32) []diag.Diag {
+	let mut out = []diag.Diag{}
+	let names = types.Names{Params: []string{}, Foreign: k.Foreign, Pkg: "", Deps: k.Ifaces}
+	let ctxs = packageContexts(k)
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			let x = syntax.NodeAt(p.Tree, i)
+			match syntax.ViewOf(p.Tree, x) {
+			case syntax.ContextDecl as cd:
+				out = out.Concat(entryFails(env, s, k, names, f, cd, bodyCap))
+			case syntax.CallExpr as c:
+				if isWith(p, c.Fun) && isSome(dense.Unpack(c.Trailing)) {
+					for j in 0..syntax.Len(c.Args) {
+						out = out.Concat(withBuild(k, ctxs, f, syntax.Item(p.Tree, c.Args, j)))
+					}
+				}
+			case _:
+			}
+		}
+	}
+	out
+}
+
+// headerNames is the names the fails row of a context's header writes,
+// sorted as a row prints them.
+func headerNames(p syntax.Parsed, clause dense.Opt[syntax.Node]) []string {
+	let mut out = []string{}
+	match dense.Unpack(clause) {
+	case option.Some{Value: r}:
+		if syntax.KindOf(p.Tree, r) != syntax.KErrorRow {
+			return out
+		}
+		let row = syntax.ErrorRowOf(p.Tree, r)
+		for i in 0..syntax.Len(row.Types) {
+			out = out.Append(srcOf(p, syntax.Item(p.Tree, row.Types, i)))
+		}
+	case option.None:
+	}
+	slices.Sort(out)
+}
+
+// entryFails walks the entries of the named context cd as its build: a
+// try there escapes to the context, whose header's fails row must list
+// what it raises.
+func entryFails(env rowEnv, s store.Store, k expr.Pkg, names types.Names, f int, cd syntax.ContextDecl, bodyCap uint32) []diag.Diag {
+	let p = k.Parsed[f]
+	let cname = srcOf(p, cd.Name)
+	// The header's row as the typer resolved it, unions by their members.
+	let named = bind.PNodeOf(k.Ps, f, cd.Name)
+	let mut header = []dense.ID[store.TKey]{}
+	for h in env.headers {
+		if h.Call == named {
+			header = h.Errs
+		}
+	}
+	let mut w = walker{
+		file:       f,
+		errs:       []dense.ID[store.TKey]{},
+		uses:       []dense.ID[store.TKey]{},
+		errIDs:     []uint32{},
+		useIDs:     []uint32{},
+		known:      []bool{true, false},
+		tries:      0,
+		quiet:      0,
+		sites:      []site{},
+		lit:        false,
+		block:      false,
+		depth:      0,
+		result:     option.None,
+		meter:      store.NewMeter(bodyCap),
+		declSigs:   true,
+		escaped:    []dense.ID[store.TKey]{},
+		frames:     [][]dense.ID[store.TKey]{},
+		withs:      []WithFact{},
+		catching:   option.None,
+		catchFails: false,
+		caughtBy:   Map[int, dense.ID[syntax.Node]]{},
+	}
+	walk(env, &w, s, k, cd.Body)
+	let mut out = []diag.Diag{}
+	if w.meter.Out {
+		return out
+	}
+	for st in w.sites {
+		if st.kind != kErrors || st.lit {
+			continue
+		}
+		let mut extra = []string{}
+		for e in st.extra {
+			let t = types.Text(s, names, e)
+			if !slices.Contains(header, e) && !slices.Contains(extra, t) {
+				extra = extra.Append(t)
+			}
+		}
+		if extra.Len() == 0 {
+			continue
+		}
+		let row = strings.Join(slices.Sort(extra), " | ")
+		let at = syntax.NodePos(p, st.at)
+		out = out.Append(diag.Diag{File: f, Offset: at, Length: spanLen(p, at, syntax.NodeEnd(p, st.at)), Code: "S101", Message: "context \(cname) can fail with {\(row)} while it is built, which its header's fails row does not list: write fails \(row) in its header, or catch it in the entry (rows.md, Context 4)"})
+	}
+	out
+}
+
+// withBuild is the with operand a's rule on the build of the named
+// context it names (contextneeds.go withBuildFails): a build that can
+// fail is written try, and one that cannot is not.
+func withBuild(k expr.Pkg, ctxs Map[string, (int, syntax.ContextDecl)], f int, a dense.ID[syntax.Node]) []diag.Diag {
+	let p = k.Parsed[f]
+	let tr = p.Tree
+	let tried = syntax.KindOf(tr, a) == syntax.KTryExpr
+	let op = un(tr, if tried { syntax.TryExprOf(tr, a).X } else { a })
+	if syntax.KindOf(tr, op) != syntax.KIdent {
+		return []diag.Diag{}
+	}
+	let cd = match ctxs.Get(srcOf(p, op)) {
+	case option.Some{Value: d}:
+		d
+	case option.None:
+		return []diag.Diag{}
+	}
+	let (cf, c) = cd
+	let header = headerNames(k.Parsed[cf], c.Fails)
+	let cname = srcOf(k.Parsed[cf], c.Name)
+	if header.Len() == 0 && tried {
+		let at = syntax.NodePos(p, a)
+		return []diag.Diag{diag.Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, a) - at, Code: "S108", Message: "try on a context whose build cannot fail: drop the try (rows.md, With 6)"}}
+	}
+	if header.Len() > 0 && !tried {
+		let at = syntax.NodePos(p, op)
+		return []diag.Diag{diag.Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, op) - at, Code: "S105", Message: "context \(cname) can fail with {\(strings.Join(header, " | "))} while it is built, and this with does not handle it: write with try \(cname) (rows.md, With 6)"}}
+	}
+	[]diag.Diag{}
+}
+
+// buildFails is the with operand a's build failures: written try C of a
+// named context C whose header lists failures (the typer's Builds), they
+// escape at the try (rows.md, With 6; contextneeds.go withBuildFails).
+func buildFails(env rowEnv, w mut walker, k expr.Pkg, a dense.ID[syntax.Node]) {
+	let at = bind.PNodeOf(k.Ps, w.file, un(k.Parsed[w.file].Tree, a))
+	for b in env.builds {
+		if b.Call == at {
+			escape(w, un(k.Parsed[w.file].Tree, a), b.Errs)
+		}
+	}
+}
+
+// packageContexts is the package's named contexts by name, with their
+// files: a with operand names one by a bare name, which bind records as
+// no use (bind bodies.go, isPackageContext).
+func packageContexts(k expr.Pkg) Map[string, (int, syntax.ContextDecl)] {
+	let mut out = Map[string, (int, syntax.ContextDecl)]{}
+	for f, p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.ContextDecl as cd:
+				out[srcOf(p, cd.Name)] = (f, cd)
+			case _:
+			}
+		}
+	}
+	out
+}
