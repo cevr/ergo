@@ -331,7 +331,9 @@ func FormatHumanSummary(summary VerdictSummary) string {
 			let total = o.Passed + o.Failed
 			let skipSuffix = if o.Skipped > 0 { ", " + strconv.Itoa(o.Skipped) + " skipped" } else { "" }
 			if o.ExitCode >= 2 {
-				lines = lines.Append("FAIL " + o.Label + " (exit " + strconv.Itoa(o.ExitCode) + ")")
+				if multi {
+					lines = lines.Append("FAIL " + o.Label + " (exit " + strconv.Itoa(o.ExitCode) + ")")
+				}
 			} else if o.Failed > 0 || o.ExitCode != 0 {
 				lines = lines.Append("FAIL (" + strconv.Itoa(o.Failed) + " of " + strconv.Itoa(total) + " tests" + skipSuffix + ")")
 			} else {
@@ -348,7 +350,7 @@ func FormatHumanSummary(summary VerdictSummary) string {
 		}
 	}
 	if lines.Len() == 0 {
-		return "PASS (0 tests)\n"
+		return if summary.ExitCode >= 2 { "" } else { "PASS (0 tests)\n" }
 	}
 	strings.Join(lines, "\n") + "\n"
 }

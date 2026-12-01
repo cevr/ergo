@@ -386,6 +386,8 @@ type Program {
 	SyntheticCBVariant []uint32,
 	SyntheticCBA       []Val,
 	SyntheticCBB       []Val,
+	DeclStart          Map[uint32, Site],
+	ResultSite         Map[uint32, Site],
 	RootPkg            uint32,
 }
 
@@ -430,6 +432,8 @@ func NewProgram() Program {
 		SyntheticCBVariant: []uint32{},
 		SyntheticCBA:       []Val{},
 		SyntheticCBB:       []Val{},
+		DeclStart:          Map[uint32, Site]{},
+		ResultSite:         Map[uint32, Site]{},
 		RootPkg:            uint32(0),
 	}
 }
