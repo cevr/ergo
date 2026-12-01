@@ -86,7 +86,8 @@ let pressOps = []string{"+", "-", "^", "&", "|"}
 func pick(xs []string, k int) string { xs[((k%xs.Len())+xs.Len())%xs.Len()] }
 
 // pressSource is a loop whose body keeps n values live at once, more than
-// the six pool registers, and reads them all at its end in a seeded order.
+// the six pool registers, and reads them all at its end in a seeded order
+// (a stride of n-1, prime to n, so each value is read and none is unused).
 func pressSource(k int) string {
 	let n = k%7 + 8
 	let mut body = "\t\tlet v0 = a + i\n\t\tlet v1 = b ^ v0\n"
@@ -95,7 +96,7 @@ func pressSource(k int) string {
 	}
 	let mut sum = "v\((k / 3) % n)"
 	for j in 0..n {
-		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*5 + k) % n)"
+		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*(n-1) + k) % n)"
 	}
 	"func press(a int, b int) int {\n\tlet mut acc = 0\n\tfor i in 0..\(k%5 + 3) {\n\(body)\t\tacc = acc ^ (\(sum))\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tpress(argc * \((k * 31) % 977), argc + \((k * 17) % 311))\n}\n"
 }
@@ -135,7 +136,7 @@ func acrossSource(k int) string {
 	body = body + "\t\tlet c0 = step(v\(k % n), \(k%3 + 1))\n\t\tlet c1 = step(c0 ^ v\((k / 5) % n), 2)\n"
 	let mut sum = "c1 - c0"
 	for j in 0..n {
-		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*3 + k) % n)"
+		sum = sum + " \(pick([]string{"+", "-", "^"}, k/(j+1))) v\((j*(n-1) + k) % n)"
 	}
 	"func step(x int, d int) int {\n\tif d <= 0 {\n\t\treturn x ^ 5\n\t}\n\tstep(x + d, d - 1)\n}\n\nfunc across(a int, b int) int {\n\tlet mut acc = 0\n\tfor i in 0..\(k%4 + 2) {\n\(body)\t\tacc = acc ^ (\(sum))\n\t}\n\tacc\n}\n\nfunc Main(argc int) int {\n\tacross(argc * \((k * 29) % 983), argc + \((k * 13) % 307))\n}\n"
 }
