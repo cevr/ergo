@@ -695,7 +695,7 @@ func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly b
 		Deps:   slices.FilterMap(p.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
 		Copies: option.Some[lint.PackageCopies]{p},
 		Parses: 0,
-		Entry:  option.Some[copystore.Entry]{copystore.Entry{Pkg: driver.PackageDir(store, u), Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}},
+		Entry:  option.Some{copystore.Entry{Pkg: driver.PackageDir(store, u), Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}},
 	}
 }
 

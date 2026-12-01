@@ -188,7 +188,7 @@ func decodeFacts(text string) option.Option[fileFacts] {
 	if n < 0 || parts.Len() != 10+n {
 		return option.None
 	}
-	option.Some[fileFacts]{fileFacts{Imports: parts[10:parts.Len()], Failed: parts[2] == "1", Fail: findingAt(parts, 3), Formatted: parts[1] == "1"}}
+	option.Some{fileFacts{Imports: parts[10:parts.Len()], Failed: parts[2] == "1", Fail: findingAt(parts, 3), Formatted: parts[1] == "1"}}
 }
 
 func encodeFindings(schema string, xs []modcheck.Finding) string {
@@ -328,7 +328,7 @@ func parsedOf(s src) syntax.Parsed {
 func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs.Writes {
 	let disp = modcheck.DisplayPath(workDir, s.Path)
 	if !run.Write {
-		return fileDone{S: s, Parsed: 0, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted (CI is set, so ergo check reports instead of rewriting)"}}}
+		return fileDone{S: s, Parsed: 0, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted (CI is set, so ergo check reports instead of rewriting)"}}}
 	}
 	let had = match s.Tree {
 	case option.Some:
@@ -347,11 +347,11 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 		""
 	}
 	if report.Revision(now) != s.Digest {
-		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
+		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
 	}
 	fs.Writes.WriteFile(s.Path, out.Text) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some[Remaining]{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted, and the file cannot be written"}}}
+		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted, and the file cannot be written"}}}
 	}
 	let newTree = syntax.Parse(out.Text)
 	let digest = report.Revision(out.Text)
@@ -398,7 +398,7 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 		if copiesOnly && !run.Fresh && copiesHeld(run.Copies, memo, dir, sources) {
 			let p = copystore.Read(run.Copies, memo, dir, sources, false)
 			lintParsed = p.Parses
-			option.Some[lintPackageRead]{lintPackageRead{
+			option.Some{lintPackageRead{
 				Srcs:   texts,
 				Parsed: p.Parsed,
 				Deps:   slices.FilterMap(p.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(lintStore, u, imp) }),
@@ -725,7 +725,7 @@ func decodeLint(text string) option.Option[lintRun] {
 		let at = 3 + 5*k
 		lines = lines.Append(Remaining{File: parts[at], Line: atoiOr(parts[at+1]), Column: atoiOr(parts[at+2]), Code: parts[at+3], Text: parts[at+4]})
 	}
-	option.Some[lintRun]{lintRun{Lines: lines, Passed: parts[1] == "1"}}
+	option.Some{lintRun{Lines: lines, Passed: parts[1] == "1"}}
 }
 
 // readOr is the text of path, or a marker that says it could not be read.
@@ -814,7 +814,13 @@ func lintCompute(run CheckRun, workDir string, environ []string, paths []string,
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
 	let said = io.NewRecorder()
 	let ratchetOk = if wantWorkspace { with context { io.Stderr: said } { checkDuplicateRatchets(workDir, paths, conf, res, false) } } else { true }
-	let mut lines = LintLines(loaded.CheckDiags, res)
+	// A rule a ceiling ratchet holds prints one line, as ergo lint prints
+	// it, and fails the run above its ceiling.
+	let (held, ceilingOk, heldLines) = with context { io.Stderr: said } { holdCeilings(workDir, paths, conf, res) }
+	let mut lines = LintLines(loaded.CheckDiags, held)
+	for h in heldLines {
+		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "HELD", Text: h})
+	}
 	if said.Text() != "" {
 		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "RATCHET", Text: strings.TrimSuffix(said.Text(), "\n")})
 	}
@@ -824,7 +830,7 @@ func lintCompute(run CheckRun, workDir string, environ []string, paths []string,
 			fixes[x.File] = maps.GetOr(fixes, x.File, []lint.Fix{}).Append(x.Fix)
 		}
 	}
-	(lintRun{Lines: lines, Passed: lint.PolicyPassed(res, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk}, ratchetOk, fixes)
+	(lintRun{Lines: lines, Passed: lint.PolicyPassed(held, false) && loaded.CheckDiags.Len() == 0 && !loaded.AnyParseErr && ratchetOk && ceilingOk}, ratchetOk, fixes)
 }
 
 // SilentFixes are the lint rules whose fixes ergo check applies without

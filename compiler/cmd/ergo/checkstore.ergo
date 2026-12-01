@@ -248,7 +248,7 @@ test CheckStoreSaveIsWholeOrOld {
 		SaveCheckStore(first)
 	}
 	let second = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/ws", false) }
-	assert storeGet(second, "a") == option.Some[string]{"one"}
+	assert storeGet(second, "a") == option.Some{"one"}
 	let path = CheckStoreFile("/cache", "tool", "/ws")
 	let old = mem.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
