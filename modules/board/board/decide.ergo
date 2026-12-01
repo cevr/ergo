@@ -504,7 +504,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			Archived:  false,
 			Head:      0,
 		}
-		[]Event{Event{Seq: 0, Pos: 0, Board: c.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardCreated{Board: rec}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: c.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardCreated{rec}}}
 
 	case RenameBoard as c:
 		try requireActiveCaller(s, c.Caller)
@@ -534,7 +534,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if b.Name == DefaultBoard {
 			return Invalid{Field: "board", Why: "general cannot be archived"}
 		}
-		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardArchivedEvent{Board: b.Name}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: BoardArchivedEvent{b.Name}}}
 
 	case CreateChannel as c:
 		try requireActiveCaller(s, c.Caller)
@@ -549,7 +549,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !c.Private {
 			try requirePerm(s, b.Name, c.Caller, c.Path, PermPost)
 			let ch = Channel{Board: b.Name, Path: c.Path, CreatedAt: now, CreatedBy: actor, Private: false}
-			return []Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}}}
+			return []Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}}}
 		}
 		if !CanModifyAdminSettings(c.Caller) || c.Caller.Role != Admin {
 			return Forbidden{Permission: "manage", Channel: "*"}
@@ -566,7 +566,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		let gAllow = Grant{
 			ID:         "g\(s.NextGrantNum)",
 			Principals: []PrincipalMatch{callerMatch},
-			Rules:      []GrantRule{GrantRule{Pattern: c.Path, Effect: Allows{Perms: AllPermissions()}}},
+			Rules:      []GrantRule{GrantRule{Pattern: c.Path, Effect: Allows{AllPermissions()}}},
 			CreatedBy:  actor,
 			CreatedAt:  now,
 			Revision:   1,
@@ -583,7 +583,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		[]Event{
 			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gAllow}},
 			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: GrantCreated{Board: b.Name, Grant: gClose}},
-			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}},
+			Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}},
 		}
 
 	case PostMessage as c:
@@ -620,7 +620,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.Some[Channel]:
 		case option.None:
 			let ch = Channel{Board: b.Name, Path: c.Channel, CreatedAt: now, CreatedBy: actor, Private: false}
-			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}})
 		}
 		let msg = Message{
 			ID:         "msg_\(s.NextMessageNum)",
@@ -912,7 +912,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if c.Principal.ID == "" || c.Principal.Handle == "" {
 			return Invalid{Field: "principal", Why: "id and handle are required"}
 		}
-		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalRegistered{Principal: c.Principal}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalRegistered{c.Principal}}}
 
 	case MarkPrincipalGone as c:
 		try requireActiveCaller(s, c.Caller)
@@ -924,7 +924,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		case option.None:
 			return NotFound{What: c.Principal}
 		}
-		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalGone{ID: c.Principal}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: PrincipalGone{c.Principal}}}
 
 	case CreateGrant as c:
 		try requireActiveCaller(s, c.Caller)
@@ -1033,7 +1033,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			case option.Some[Channel]:
 			case option.None:
 				let ch = Channel{Board: b.Name, Path: channel, CreatedAt: now, CreatedBy: actor, Private: false}
-				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{Channel: ch}})
+				events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: ChannelCreated{ch}})
 			}
 		}
 		let msgID = "msg_\(s.NextMessageNum)"
@@ -1074,7 +1074,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			CreatedAt:      now,
 		}
 		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: MessagePosted{Message: msg, IdemKey: c.IdempotencyKey, IdemDigest: digest}})
-		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: AskOpened{Ask: ask}})
+		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: AskOpened{ask}})
 		events
 
 	case WithdrawAsk as c:
@@ -1123,7 +1123,7 @@ func Decide(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if actorPrincipal(c.Subject) != c.Caller.Principal {
 			return Forbidden{Permission: "trust", Channel: "*"}
 		}
-		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: TrustUpdated{Trust: TrustSet{Subject: c.Subject, TakesFrom: c.TakesFrom}}}}
+		[]Event{Event{Seq: 0, Pos: 0, Board: DefaultBoard, At: now, Actor: ActorOf(c.Caller), Payload: TrustUpdated{TrustSet{Subject: c.Subject, TakesFrom: c.TakesFrom}}}}
 
 	case CreateTask, CreatePlan, ClaimTask, RenewTask, ReleaseTask, CompleteTask, FailTask, BlockTask, UnblockTask, ReopenTask, AssignTask, UpdateTaskNeeds, CancelTask, ExpireTask:
 		try decideTask(s, cmd, now)
@@ -1237,7 +1237,7 @@ func Apply(s State, e Event) State {
 		let g1 = Grant{
 			ID:         "g1",
 			Principals: []PrincipalMatch{MatchAllPeople},
-			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: DefaultPeoplePermissions()}}},
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{DefaultPeoplePermissions()}}},
 			CreatedBy:  e.Actor,
 			CreatedAt:  e.At,
 			Revision:   1,
@@ -1372,7 +1372,7 @@ func Apply(s State, e Event) State {
 		let mut st = next
 		match st.Asks.Get(p.ID) {
 		case option.Some[AskRecord] as a:
-			st = State{..st, Asks: st.Asks.Put(p.ID, AskRecord{..a.Value, State: AskAnswered{Answer: p.Answer}})}
+			st = State{..st, Asks: st.Asks.Put(p.ID, AskRecord{..a.Value, State: AskAnswered{p.Answer}})}
 		case option.None:
 		}
 		match st.Messages.Get(p.ID) {

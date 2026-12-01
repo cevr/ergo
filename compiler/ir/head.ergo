@@ -273,7 +273,7 @@ func headOf(h jobj) Head fails Malformed {
 			let x = try objOf(xv, "the exit cause")
 			option.Some[HeadExit]{Value: HeadExit{Type: strOf(field(x, "type")), Code: strOf(field(x, "code")), Message: strOf(field(x, "message"))}}
 		}
-		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit, Failures: strsOf(field(e, "failures"))}}
+		out.Entry = option.Some{HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit, Failures: strsOf(field(e, "failures"))}}
 	}
 	for v in itemsOf(field(h, "reads")) {
 		let o = try objOf(v, "a read")
@@ -496,7 +496,7 @@ func headSample(k int, failing bool) string fails Malformed {
 		Bodies: body,
 		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
 		Scope:  if k%2 == 0 { option.None } else { option.Some[HeadScope]{Value: HeadScope{Type: "*ergo.Scope", Field: "with"}} },
-		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }, Failures: if failing { []string{n, "I" + strconv.Itoa(k)} } else { []string{} }}} },
+		Entry:  if k%3 == 0 { option.None } else { option.Some{HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some{HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }, Failures: if failing { []string{n, "I" + strconv.Itoa(k)} } else { []string{} }}} },
 		Reads:  if k%2 == 0 { []HeadRead{} } else { []HeadRead{HeadRead{Func: "ergo__GoGOOS", Var: "runtime.GOOS"}} },
 		Tabs:   if k%2 == 0 { []HeadTab{} } else { []HeadTab{HeadTab{Func: "yes", Flags: "ergo__tabyesK", Vals: "ergo__tabyesV", Fill: "ergo__tabyesFill"}, HeadTab{Func: n, Flags: n + "K", Vals: n + "V", Fill: n + "Fill"}} },
 	}

@@ -26,7 +26,7 @@ func bceFunc(ops []nativeobj.Op) nativeobj.Func {
 // guard and the Index.
 func guarded(start int, step int, between []nativeobj.Op) []nativeobj.Op {
 	let head = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: start}, nativeobj.Const{Dst: 4, V: step}, nativeobj.Label{Id: 0}, nativeobj.JumpIf{Cond: nativeobj.CGe, A: 2, B: 3, To: 1}}
-	let tail = []nativeobj.Op{nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}}
+	let tail = []nativeobj.Op{nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{0}, nativeobj.Label{1}, nativeobj.Return{[]int{}}}
 	slices.AppendAll(slices.AppendAll(head, between), tail)
 }
 
@@ -43,7 +43,7 @@ func entered(fall bool, twice bool) []nativeobj.Op {
 	if !fall {
 		ops = ops.Append(nativeobj.Jump{To: 1})
 	}
-	slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{Id: 2}, nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}})
+	slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{2}, nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{0}, nativeobj.Label{1}, nativeobj.Return{[]int{}}})
 }
 
 func proved(ops []nativeobj.Op, measures int) bool {

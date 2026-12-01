@@ -194,15 +194,15 @@ func lawReports(codes []int) []ReportSession {
 	let mut out = []ReportSession{}
 	for c in codes {
 		let a = ((c % 1000) + 1000) % 1000
-		let ended = if (a/5)%3 == 0 { option.Some[string]{Value: "t\(a % 4)"} } else { option.None }
-		let verdict = if (a/15)%2 == 0 { option.Some[string]{Value: if (a/30)%2 == 0 { "ready" } else { "blocked" }} } else { option.None }
-		let round = if (a/60)%2 == 0 { option.Some[int]{Value: a % 3} } else { option.None }
+		let ended = if (a/5)%3 == 0 { option.Some[string]{"t\(a % 4)"} } else { option.None }
+		let verdict = if (a/15)%2 == 0 { option.Some[string]{if (a/30)%2 == 0 { "ready" } else { "blocked" }} } else { option.None }
+		let round = if (a/60)%2 == 0 { option.Some[int]{a % 3} } else { option.None }
 		out = out.Append(ReportSession{
 			Session: "s",
 			Rev:     1 + a%5,
-			Repo:    option.Some[string]{Value: "repo"},
+			Repo:    option.Some{"repo"},
 			Run:     option.None,
-			Unit:    option.Some[string]{Value: "u-\(a % 2)"},
+			Unit:    option.Some[string]{"u-\(a % 2)"},
 			Role:    option.None,
 			Round:   round,
 			Parent:  option.None,
@@ -211,7 +211,7 @@ func lawReports(codes []int) []ReportSession {
 			Host:    option.None,
 			Started: option.None,
 			Ended:   ended,
-			Outcome: if ended != option.None { option.Some[string]{Value: "succeeded"} } else { option.None },
+			Outcome: if ended != option.None { option.Some{"succeeded"} } else { option.None },
 			Verdict: verdict,
 			File:    option.None,
 			Head:    option.None,
@@ -241,7 +241,7 @@ func newestText(reports []ReportSession, field func(r ReportSession) option.Opti
 				true
 			}
 			if newer {
-				best = option.Some[string]{Value: v.Value}
+				best = option.Some[string]{v.Value}
 				bestRev = r.Rev
 			}
 		case option.None:
@@ -318,7 +318,7 @@ func decideReportSession(state State, c ReportSession) []Event fails InvalidInpu
 	case option.None:
 		SessionOf(c.Session)
 	}
-	[]Event{SessionReported{Session: MergeSession(cur, c)}}
+	[]Event{SessionReported{MergeSession(cur, c)}}
 }
 
 // SessionReport executes ReportSession and returns the session row the report merged into.
@@ -354,6 +354,6 @@ func SessionReport(s Service, req SessionReportInput) Session fails NotFound | A
 	case option.Some[Session] as row:
 		row.Value
 	case option.None:
-		StoreFailed{Reason: "session missing after execute"}
+		StoreFailed{"session missing after execute"}
 	}
 }

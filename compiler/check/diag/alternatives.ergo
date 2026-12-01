@@ -24,7 +24,7 @@ func Alternatives(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 			let k = syntax.KindOf(p.Tree, id)
 			if k == syntax.KVarSpec {
 				match dense.Unpack(syntax.VarSpecOf(p.Tree, id).Pattern) {
-				case option.Some{Value: pat}:
+				case option.Some{pat}:
 					altPattern(alt, pat, "let", &out)
 				case option.None:
 				}

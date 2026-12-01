@@ -157,13 +157,13 @@ func recordCommitted(w Writer, evts []board.Event) {
 func commitInWriter(w Writer, expected board.Version, events []board.Event, boardName string, otherwise board.Cursor) WriterOutcome defects {
 	let stamped = w.store.Commit(expected, events) catch {
 	case board.StalePosition as sp:
-		return WriterStale{Err: sp}
+		return WriterStale{sp}
 	case board.StoreFailed as sf:
-		return WriterStoreErr{Err: sf}
+		return WriterStoreErr{sf}
 	}
 	verifyWriterInvariant(w, stamped) catch {
 	case board.StoreFailed as sf:
-		return WriterStoreErr{Err: sf}
+		return WriterStoreErr{sf}
 	}
 	recordCommitted(w, stamped)
 	w.state.Update(func(st writerState) writerState {
