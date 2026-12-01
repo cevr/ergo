@@ -26,7 +26,8 @@ type Pkg struct {
 // A Closure is every package a command's build reaches.
 type Closure struct {
 	Roots []string
-	Pkgs  []Pkg // in breadth-first order from the roots
+	Cuts  []string // "from=to" import edges left out (a projection)
+	Pkgs  []Pkg    // in breadth-first order from the roots
 }
 
 // The build closure is counted per declaration: a build compiles a
@@ -288,8 +289,12 @@ func resolve(repo, path string) (string, string) {
 
 // Of is the build closure of the packages at import paths roots (a command
 // package is its folder under the repository, such as compiler/cmd/ergo).
-func Of(repo string, roots ...string) (Closure, error) {
-	c := Closure{Roots: roots}
+func Of(repo string, roots ...string) (Closure, error) { return OfCut(repo, nil, roots...) }
+
+// OfCut is Of without the import edges cuts ("from=to"): the closure as it
+// will be once those edges are cut.
+func OfCut(repo string, cuts []string, roots ...string) (Closure, error) {
+	c := Closure{Roots: roots, Cuts: cuts}
 	index := map[string]bool{}
 	type item struct {
 		path, dir, kind string
@@ -322,7 +327,7 @@ func Of(repo string, roots ...string) (Closure, error) {
 		}
 		sort.Strings(deps)
 		for _, d := range deps {
-			if index[d] {
+			if index[d] || slices.Contains(cuts, it.path+"="+d) {
 				continue
 			}
 			dir, kind := resolve(repo, d)
