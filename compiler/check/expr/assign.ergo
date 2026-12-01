@@ -4708,3 +4708,15 @@ func litConflictSlot(s store.Store, renamed []dense.ID[store.TKey], ins []infer.
 	}
 	-1
 }
+
+func HasSources(dep Dep) bool {
+	if dep.K.Parsed.Len() == 0 {
+		return false
+	}
+	for parsed in dep.K.Parsed {
+		if parsed.Failed {
+			return false
+		}
+	}
+	true
+}

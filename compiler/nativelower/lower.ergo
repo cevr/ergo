@@ -93,7 +93,7 @@ func leave(a mut objfmt.Amd64Asm, fr frame) {
 // returns or jumps, and no reference-count op is planned after it.
 func endsUnreached(f nativeobj.Func, plan nativeplan.RCPlan) bool {
 	let n = f.Ops.Len()
-	if n == 0 || rcAt(plan.Before, n).Len() > 0 || rcAt(plan.After, n-1).Len() > 0 {
+	if n == 0 || nativeplan.RcAt(plan.Before, n).Len() > 0 || nativeplan.RcAt(plan.After, n-1).Len() > 0 {
 		return false
 	}
 	match f.Ops[n-1] {
@@ -320,7 +320,7 @@ let regPool = []uint8{objfmt.X64R10, objfmt.X64R11, objfmt.X64R8, objfmt.X64R9, 
 // calls something or writes a pool register: a slot live there stays in
 // memory. A defect call never returns, so it clobbers nothing that is read.
 func clobbers(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, addrDst Map[int, bool], i int, op nativeobj.Op) bool {
-	if rcAt(plan.Before, i).Len() > 0 || rcAt(plan.After, i).Len() > 0 || rcAt(plan.Taken, i).Len() > 0 {
+	if nativeplan.RcAt(plan.Before, i).Len() > 0 || nativeplan.RcAt(plan.After, i).Len() > 0 || nativeplan.RcAt(plan.Taken, i).Len() > 0 {
 		return true
 	}
 	match op {
@@ -370,7 +370,7 @@ func rcOpSlots(ops []nativeplan.RCOp) []int {
 // the register of an operand that dies there.
 func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i int, op nativeobj.Op) bool {
 	// The reference-count calls after the last op clobber at its out point.
-	if !quietAt(plan, i) || (i == f.Ops.Len()-1 && rcAt(plan.Before, i+1).Len() > 0) {
+	if !quietAt(plan, i) || (i == f.Ops.Len()-1 && nativeplan.RcAt(plan.Before, i+1).Len() > 0) {
 		return false
 	}
 	match op {
@@ -449,13 +449,13 @@ func allocRequest(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan,
 	let wfirst = ssaopt.FirstWords(words)
 	let mut like = []int{-1}.Repeat(if k == 0 { 0 } else { wfirst[k-1] + words[k-1] })
 	for i, op in f.Ops {
-		let mut ex = rcOpSlots(rcAt(plan.Before, i)).Concat(rcOpSlots(rcAt(plan.After, i))).Concat(rcOpSlots(rcAt(plan.Taken, i)))
+		let mut ex = rcOpSlots(nativeplan.RcAt(plan.Before, i)).Concat(rcOpSlots(nativeplan.RcAt(plan.After, i))).Concat(rcOpSlots(nativeplan.RcAt(plan.Taken, i)))
 		if i == 0 {
 			ex = ex.Concat(rcOpSlots(plan.Start))
 		}
-		let atEnd = i == n-1 && rcAt(plan.Before, n).Len() > 0
+		let atEnd = i == n-1 && nativeplan.RcAt(plan.Before, n).Len() > 0
 		if atEnd {
-			ex = ex.Concat(rcOpSlots(rcAt(plan.Before, n)))
+			ex = ex.Concat(rcOpSlots(nativeplan.RcAt(plan.Before, n)))
 		}
 		extra = extra.Append(ex)
 		clobber = clobber.Append(atEnd || (i == 0 && plan.Start.Len() > 0) || clobbers(p, f, plan, addrDst, i, op))
@@ -974,120 +974,6 @@ func labelOf(c fnCtx, id int) uint32 fails nativeplan.NotLowered {
 	}
 }
 
-// sameInBothABIs says the C ABI passes f's arguments and results as the
-// internal convention does, so C code may call it through its address.
-func sameInBothABIs(p nativeobj.Package, f nativeobj.Func) bool fails nativeplan.NotLowered {
-	let sret = try returnsInMemory(p, f.Results, true)
-	if sret != try returnsInMemory(p, f.Results, false) {
-		return false
-	}
-	let first = if sret { 1 } else { 0 }
-	let types = f.Slots[0:f.Params.Len()]
-	let (ip, _) = try argPlaces(p, types, first, true)
-	let (cp, _) = try argPlaces(p, types, first, false)
-	ip == cp
-}
-
-func targetIndex(p nativeobj.Package, name string) int {
-	for i, f in p.Funcs {
-		if nativeobj.SymName(p, f.Name) == name {
-			return i
-		}
-	}
-	-1
-}
-
-func importedTarget(p nativeobj.Package, name string) bool {
-	for imp in p.Imports {
-		let pre = imp.Path + "."
-		if name.Len() > pre.Len() && name[0:pre.Len()] == pre {
-			return true
-		}
-	}
-	false
-}
-
-func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
-	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
-		return nativeplan.Refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
-	}
-	let internal = !isExternSym(x.Target)
-	let mut dstTypes = []int{}
-	for d in x.Dsts {
-		dstTypes = dstTypes.Append(c.f.Slots[d])
-	}
-	let sret = try returnsInMemory(c.p, dstTypes, internal)
-	let mut argTypes = []int{}
-	for s in x.Args {
-		argTypes = argTypes.Append(c.f.Slots[s])
-	}
-	let (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 }, internal)
-	let multi = sret && x.Dsts.Len() != 1
-	let mut resWords = 0
-	if multi {
-		for d in x.Dsts {
-			resWords = resWords + c.fr.words[d]
-		}
-	}
-	let stackBytes = (8*(sw+resWords) + 15) / 16 * 16
-	if stackBytes > 0 {
-		objfmt.SubImm32(a, objfmt.X64Rsp, stackBytes)
-	}
-	for i, s in x.Args {
-		for w in 0..c.fr.words[s] {
-			if places[i] >= 0 {
-				loadWord(a, c.fr, s, w, argRegs[places[i]+w])
-			} else {
-				loadWord(a, c.fr, s, w, rax)
-				objfmt.StoreMem(a, rax, objfmt.X64Rsp, 8*(-places[i]-1+w))
-			}
-		}
-	}
-	if multi {
-		raw(a, []uint32{uint32(0x48), uint32(0x8D), uint32(0xBC), uint32(0x24)})
-		objfmt.U32(&a.Code, uint32(8*sw))
-	} else if sret {
-		leaRbp(a, objfmt.X64Rdi, -c.fr.off[x.Dsts[0]])
-	}
-	let sym = objfmt.EnsureUndefSym(o, x.Target)
-	objfmt.CallSym(a, sym)
-	if multi {
-		let mut at = sw
-		for d in x.Dsts {
-			for w in 0..c.fr.words[d] {
-				objfmt.LoadMem(a, rax, objfmt.X64Rsp, 8*at)
-				storeWord(a, c.fr, d, w, rax)
-				at = at + 1
-			}
-		}
-	}
-	if stackBytes > 0 {
-		objfmt.AddImm32(a, objfmt.X64Rsp, stackBytes)
-	}
-	if sret {
-		return
-	}
-	// The result words arrive in retRegs: those of slots in memory are
-	// stored first, then the register ones move as one parallel move.
-	let mut moves = []ssaopt.Move{}
-	let mut rw = 0
-	for d in x.Dsts {
-		for w in 0..c.fr.words[d] {
-			if rw >= retRegs.Len() || (!internal && rw >= 2) {
-				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
-			}
-			let r = regAt(c.fr, d, w)
-			if r == ssaopt.Mem {
-				storeWord(a, c.fr, d, w, retRegs[rw])
-			} else {
-				moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})
-			}
-			rw = rw + 1
-		}
-	}
-	emitMoves(a, moves, callerScratch)
-}
-
 // callerScratch are the scratch registers of the parallel move right
 // after a call or right before a return: there no value lives in a
 // caller-saved register the moves do not name.
@@ -1120,34 +1006,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			storeWord(a, c.fr, x.Dst, 0, d)
 		}
 	case nativeobj.ConstStr as x:
-		if x.V == "" {
-			objfmt.MovImm64(a, rax, uint64(0))
-			storeWord(a, c.fr, x.Dst, 0, rax)
-			storeWord(a, c.fr, x.Dst, 1, rax)
-			return
-		}
-		let mut sym = uint32(0)
-		let mut found = false
-		for i, s in c.strs {
-			if s == x.V {
-				sym = c.strSym[i]
-				found = true
-			}
-		}
-		if !found {
-			if x.V.Len() > 4294967295 {
-				return nativeplan.Refuse("lower", "ConstStr", "a string literal of 4 GiB or more: its static block header holds a 32-bit size")
-			}
-			let _ = objfmt.AppendRodataBytes(o, staticHeader(x.V.Len()), uint32(8))
-			let off = objfmt.AppendRodataCString(o, x.V)
-			sym = objfmt.AddLocalRodata(o, ".L.str\(objfmt.SymCount(*o))", uint64(off), uint64(x.V.Len()))
-			c.strs = c.strs.Append(x.V)
-			c.strSym = c.strSym.Append(sym)
-		}
-		objfmt.LeaRipSym(a, rax, sym, uint64(0))
-		storeWord(a, c.fr, x.Dst, 0, rax)
-		objfmt.MovImm64(a, rax, uint64(x.V.Len()))
-		storeWord(a, c.fr, x.Dst, 1, rax)
+		try emitConstStr(a, o, c, x)
 	case nativeobj.Zero as x:
 		if slices.Contains(c.pinned, x.Dst) {
 			// Frame memory owns what it holds: the references it held go
@@ -1268,109 +1127,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 			return nativeplan.Refuse("lower", "Convert "+nativeplan.KindName(sk)+" to "+nativeplan.KindName(dk), "conversion not lowered")
 		}
 	case nativeobj.SliceLit as x:
-		let n = x.Elems.Len()
-		let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Dst]].Elem)
-		if n == 0 {
-			objfmt.MovImm64(a, rax, uint64(0))
-		} else {
-			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*ew*n))
-			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
-			objfmt.MovImm64(a, rdx, uint64(0))
-			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
-			let ok = objfmt.NewLabel(a)
-			objfmt.CmpImm32(a, rax, 0)
-			objfmt.Jne(a, ok)
-			objfmt.CallSym(a, c.oom)
-			objfmt.BindLabel(a, ok)
-			for i, e in x.Elems {
-				for w in 0..ew {
-					loadWord(a, c.fr, e, w, rcx)
-					objfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))
-				}
-			}
-		}
-		storeWord(a, c.fr, x.Dst, 0, rax)
-		objfmt.MovImm64(a, rax, uint64(n))
-		storeWord(a, c.fr, x.Dst, 1, rax)
-		storeWord(a, c.fr, x.Dst, 2, rax)
+		try emitSliceLit(a, o, c, x)
 	case nativeobj.MakeIface as x:
-		let st = c.f.Slots[x.Src]
-		if c.p.Types[st].Kind == nativeobj.KIface {
-			copyWords(a, c.fr, x.Dst, 0, x.Src, 0, 2)
-			return
-		}
-		if nativeplan.HoldsRC(c.p, st) && !nativeplan.IsRC(c.p, st) {
-			return nativeplan.Refuse("lower", "MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
-		}
-		let n = c.fr.words[x.Src]
-		if n == 0 {
-			objfmt.MovImm64(a, rax, uint64(0))
-		} else {
-			objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
-			objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
-			objfmt.MovImm64(a, rdx, uint64(0))
-			objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
-			let ok = objfmt.NewLabel(a)
-			objfmt.CmpImm32(a, rax, 0)
-			objfmt.Jne(a, ok)
-			objfmt.CallSym(a, c.oom)
-			objfmt.BindLabel(a, ok)
-			for w in 0..n {
-				loadWord(a, c.fr, x.Src, w, rcx)
-				objfmt.StoreMem(a, rcx, rax, 8*w)
-			}
-		}
-		// The data word first, then the type word straight into its register:
-		// the iface's words may be rax and rdx themselves (scratchOf reserves
-		// nothing after the allocation's call). A slot's words are all in
-		// registers or all in memory, so rax is free when word 0 is in memory.
-		storeWord(a, c.fr, x.Dst, 1, rax)
-		let r0 = regAt(c.fr, x.Dst, 0)
-		let t = if r0 != ssaopt.Mem { r0 } else { rax }
-		objfmt.MovImm64(a, t, uint64(TypeWord(c.p, st)))
-		storeWord(a, c.fr, x.Dst, 0, t)
+		try emitMakeIface(a, o, c, x)
 	case nativeobj.IfaceIs as x:
-		let yes = objfmt.NewLabel(a)
-		loadWord(a, c.fr, x.Iface, 0, rax)
-		objfmt.MovImm64(a, rcx, uint64(TypeWord(c.p, x.ConcreteType)))
-		objfmt.CmpRR(a, rax, rcx)
-		objfmt.MovImm64(a, rax, uint64(1))
-		objfmt.Je(a, yes)
-		objfmt.MovImm64(a, rax, uint64(0))
-		objfmt.BindLabel(a, yes)
-		storeWord(a, c.fr, x.Dst, 0, rax)
+		try emitIfaceIs(a, o, c, x)
 	case nativeobj.IfaceData as x:
-		loadWord(a, c.fr, x.Iface, 1, rcx)
-		for w in 0..c.fr.words[x.Dst] {
-			objfmt.LoadMem(a, rax, rcx, 8*w)
-			storeWord(a, c.fr, x.Dst, w, rax)
-		}
-		try dupLoaded(a, o, *c, x.Dst)
+		try emitIfaceData(a, o, c, x)
 	case nativeobj.Index as x:
-		if slotKind(*c, x.Slice) != nativeobj.KSlice {
-			return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
-		}
-		let ri = regOr(a, c.fr, x.Idx, 0, rax)
-		if c.fr.bounded.Get(x.Dst) == option.None && c.fr.rechecked.Get(c.at) == option.None {
-			let ok = objfmt.NewLabel(a)
-			let rl = regOr(a, c.fr, x.Slice, 1, rcx)
-			objfmt.CmpRR(a, ri, rl)
-			objfmt.Jcc(a, uint8(0x2), ok)
-			defectIndexOf(a, *c, ri, rl)
-			objfmt.BindLabel(a, ok)
-		}
-		let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem)
-		if ew == 1 && x.Fields.Len() == 0 {
-			let d = dstOr(c.fr, x.Dst, 0, rax)
-			a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
-			storeWord(a, c.fr, x.Dst, 0, d)
-			return
-		}
-		// An element of ew words (a []string's: data, length; a record's
-		// fields) starts at word idx*ew of the block; only the words of
-		// the field read are loaded.
-		try emitIndexWords(a, *c, x, ri, ew)
-		try dupLoaded(a, o, *c, x.Dst)
+		try emitIndex(a, o, c, x)
 	case nativeobj.SetIndex as x:
 		try emitSetIndex(a, *c, x, c.fr.rechecked.Get(c.at) == option.None)
 	case nativeobj.ElemAddr as x:
@@ -1385,29 +1150,9 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 		}
 		storeThrough(a, c.fr, x.Ptr, 0, x.Val)
 	case nativeobj.Len as x:
-		if c.fr.lens.Get(x.Dst) != option.None {
-			return
-		}
-		if slotKind(*c, x.Src) == nativeobj.KSlice {
-			moveWord(a, c.fr, x.Dst, 0, x.Src, 1)
-			return
-		}
-		if slotKind(*c, x.Src) != nativeobj.KString {
-			return nativeplan.Refuse("lower", "Len of "+nativeplan.KindName(slotKind(*c, x.Src)), "only string and slice length is lowered")
-		}
-		moveWord(a, c.fr, x.Dst, 0, x.Src, 1)
+		try emitLen(a, o, c, x)
 	case nativeobj.StringIndex as x:
-		let ok = objfmt.NewLabel(a)
-		loadWord(a, c.fr, x.Idx, 0, rax)
-		loadWord(a, c.fr, x.Str, 1, rcx)
-		objfmt.CmpRR(a, rax, rcx)
-		objfmt.Jcc(a, uint8(0x2), ok)
-		defectIndex(a, c.index, c.fr.leaf)
-		objfmt.BindLabel(a, ok)
-		loadWord(a, c.fr, x.Str, 0, rcx)
-		objfmt.AddRR(a, rax, rcx)
-		raw(a, []uint32{uint32(0x48), uint32(0x0F), uint32(0xB6), uint32(0x00)})
-		storeWord(a, c.fr, x.Dst, 0, rax)
+		try emitStringIndex(a, o, c, x)
 	case nativeobj.Label as x:
 		objfmt.BindLabel(a, try labelOf(*c, x.Id))
 	case nativeobj.Jump as x:
@@ -1415,14 +1160,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.JumpIf as x:
 		try emitJumpIf(a, o, *c, x, try labelOf(*c, x.To), false)
 	case nativeobj.Call as x:
-		let ho = handOverArg(x.Target)
-		if ho >= 0 && ho < x.Args.Len() {
-			let mut want = []int{}
-			try emitShareArg(a, o, *c, x.Args[ho], &want)
-		}
-		if !emitFloatPrimitive(a, *c, x) {
-			try emitCall(a, o, *c, x)
-		}
+		try emitCallOp(a, o, c, x)
 	case nativeobj.Return as x:
 		for s in c.pinned {
 			try dropSlot(a, o, c.p, c.f, c.fr, s)
@@ -1486,15 +1224,7 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case nativeobj.UnionData as x:
 		copyWords(a, c.fr, x.Dst, 0, x.Src, 1, c.fr.words[x.Dst])
 	case nativeobj.FuncAddr as x:
-		// The runtime calls the function by the C ABI: it must be one the
-		// internal convention passes the same way (compiler/nativeabi).
-		let ti = targetIndex(c.p, x.Target)
-		if ti >= 0 && !(try sameInBothABIs(c.p, c.p.Funcs[ti])) {
-			return nativeplan.Refuse("lower", "FuncAddr", "address of \(x.Target), whose arguments or results the C ABI passes otherwise")
-		}
-		let d = dstOr(c.fr, x.Dst, 0, rax)
-		objfmt.LeaRipSym(a, d, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
-		storeWord(a, c.fr, x.Dst, 0, d)
+		try emitFuncAddr(a, o, c, x)
 	case nativeobj.SliceOp as x:
 		try emitStrSub(a, o, *c, x)
 	case nativeobj.Trap as x:
@@ -1503,34 +1233,6 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 	case _:
 		return nativeplan.Refuse("lower", nativeplan.OpName(op), "op not lowered yet")
 	}
-}
-
-// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert
-// ergo_str_sub): Go's bounds defect, else the part in a block of its own.
-let StrSubSym = "ergo_str_sub"
-
-// emitStrSub lowers a string's SliceOp as the runtime's StrSubSym: the
-// source's two words, then the bounds (an absent low bound is 0, an absent
-// high one the length), the part back in rax:rdx.
-func emitStrSub(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.SliceOp) fails nativeplan.NotLowered {
-	if slotKind(c, x.Dst) != nativeobj.KString {
-		return nativeplan.Refuse("lower", "SliceOp", "a part of a slice is not lowered yet")
-	}
-	loadWord(a, c.fr, x.Src, 0, objfmt.X64Rdi)
-	loadWord(a, c.fr, x.Src, 1, objfmt.X64Rsi)
-	if x.Lo >= 0 {
-		loadWord(a, c.fr, x.Lo, 0, rdx)
-	} else {
-		objfmt.MovImm64(a, rdx, uint64(0))
-	}
-	if x.Hi >= 0 {
-		loadWord(a, c.fr, x.Hi, 0, rcx)
-	} else {
-		objfmt.MovRR(a, rcx, objfmt.X64Rsi)
-	}
-	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, StrSubSym))
-	storeWord(a, c.fr, x.Dst, 0, rax)
-	storeWord(a, c.fr, x.Dst, 1, rdx)
 }
 
 func emitJumpIf(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) fails nativeplan.NotLowered {
@@ -1592,15 +1294,6 @@ func emitJumpIf(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj
 	}
 }
 
-// defectIndexOf calls the index defect with the index in ri and the
-// length in rl (either may be the other's argument register).
-func defectIndexOf(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, rl uint8) {
-	for m in ssaopt.Sequence([]ssaopt.Move{ssaopt.Move{Dst: objfmt.X64Rdi, Src: ri}, ssaopt.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
-		objfmt.MovRR(a, m.Dst, m.Src)
-	}
-	callDefect(a, c.index, c.fr.leaf)
-}
-
 // swapCond is the condition code of cmp b, a that holds when cc holds of
 // cmp a, b.
 func swapCond(cc uint8) uint8 {
@@ -1613,100 +1306,7 @@ func invertible(c fnCtx, x nativeobj.JumpIf) bool {
 	slotKind(c, x.A) != nativeobj.KIface
 }
 
-// emitStrCmp compares strings a and b byte by byte, as unsigned bytes and
-// then by length (Go's order), and leaves the flags of the deciding
-// unsigned comparison: the first differing bytes', else the lengths'.
-func emitStrCmp(a mut objfmt.Amd64Asm, c fnCtx, sa int, sb int) {
-	let rsi = objfmt.X64Rsi
-	let rdi = objfmt.X64Rdi
-	let decide = objfmt.NewLabel(a)
-	let tail = objfmt.NewLabel(a)
-	let loop = objfmt.NewLabel(a)
-	let keep = objfmt.NewLabel(a)
-	loadWord(a, c.fr, sa, 1, rdx)
-	loadWord(a, c.fr, sb, 1, rcx)
-	objfmt.CmpRR(a, rdx, rcx)
-	objfmt.Jcc(a, uint8(0x2), keep)
-	objfmt.MovRR(a, rdx, rcx)
-	objfmt.BindLabel(a, keep)
-	loadWord(a, c.fr, sa, 0, rsi)
-	loadWord(a, c.fr, sb, 0, rdi)
-	objfmt.BindLabel(a, loop)
-	objfmt.CmpImm32(a, rdx, 0)
-	objfmt.Je(a, tail)
-	// movzx eax, byte [rsi]; movzx ecx, byte [rdi]
-	raw(a, []uint32{uint32(0x0F), uint32(0xB6), uint32(0x06), uint32(0x0F), uint32(0xB6), uint32(0x0F)})
-	objfmt.CmpRR(a, rax, rcx)
-	objfmt.Jne(a, decide)
-	objfmt.AddImm32(a, rsi, 1)
-	objfmt.AddImm32(a, rdi, 1)
-	objfmt.SubImm32(a, rdx, 1)
-	objfmt.Jmp(a, loop)
-	objfmt.BindLabel(a, tail)
-	loadWord(a, c.fr, sa, 1, rax)
-	loadWord(a, c.fr, sb, 1, rcx)
-	objfmt.CmpRR(a, rax, rcx)
-	objfmt.BindLabel(a, decide)
-}
-
-// rcBelowOrEqual is x86's BE condition (JBE): unsigned at most.
-let rcBelowOrEqual = uint8(0x6)
-
-// emitConcat sets x.Dst to x.A's bytes then x.B's in a new block (an
-// empty result is the zero string): the operands are read before Dst is
-// written.
-func emitConcat(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Arith) {
-	let rsi = objfmt.X64Rsi
-	let rdi = objfmt.X64Rdi
-	let empty = objfmt.NewLabel(a)
-	let done = objfmt.NewLabel(a)
-	loadWord(a, c.fr, x.A, 1, rax)
-	loadWord(a, c.fr, x.B, 1, rcx)
-	objfmt.AddRR(a, rax, rcx)
-	objfmt.CmpImm32(a, rax, 0)
-	objfmt.Je(a, empty)
-	// Two lengths below 2^63 sum below 2^64: the sum never wraps, and a size
-	// no block holds is ergo_rc_alloc's NULL, the out-of-memory defect.
-	objfmt.MovRR(a, rdi, rax)
-	objfmt.MovImm64(a, rsi, uint64(0))
-	objfmt.MovImm64(a, rdx, uint64(0))
-	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
-	let ok = objfmt.NewLabel(a)
-	objfmt.CmpImm32(a, rax, 0)
-	objfmt.Jne(a, ok)
-	objfmt.CallSym(a, c.oom)
-	objfmt.BindLabel(a, ok)
-	objfmt.MovRR(a, rdx, rax)
-	objfmt.MovRR(a, rdi, rax)
-	for s in []int{x.A, x.B} {
-		loadWord(a, c.fr, s, 0, rsi)
-		loadWord(a, c.fr, s, 1, rcx)
-		// rep movsb
-		raw(a, []uint32{uint32(0xF3), uint32(0xA4)})
-	}
-	loadWord(a, c.fr, x.A, 1, rax)
-	loadWord(a, c.fr, x.B, 1, rcx)
-	objfmt.AddRR(a, rax, rcx)
-	storeWord(a, c.fr, x.Dst, 1, rax)
-	storeWord(a, c.fr, x.Dst, 0, rdx)
-	objfmt.Jmp(a, done)
-	objfmt.BindLabel(a, empty)
-	objfmt.MovImm64(a, rax, uint64(0))
-	storeWord(a, c.fr, x.Dst, 0, rax)
-	storeWord(a, c.fr, x.Dst, 1, rax)
-	objfmt.BindLabel(a, done)
-}
-
 type rcStub { label uint32, to uint32, ops []nativeplan.RCOp }
-
-func rcAt(m Map[int, []nativeplan.RCOp], k int) []nativeplan.RCOp {
-	match m.Get(k) {
-	case option.Some as v:
-		v.Value
-	case option.None:
-		[]nativeplan.RCOp{}
-	}
-}
 
 // DupSym and DropSym are compiler/nativert's reference-counting entries
 // the Perceus plan's dups and drops call.
@@ -1824,26 +1424,6 @@ func placeAt(f nativeobj.Func, i int) nativeobj.Place {
 	if i < f.Places.Len() { f.Places[i] } else { nativeobj.Place{File: f.File, Col: 0} }
 }
 
-// lowerFunc lowers f into o with its source positions and frame rules,
-// and gives its observable sites (an extern call, an allocation): Def is
-// left 0 for the caller to set.
-// staticHeader is the block header of a string literal of n bytes: an
-// ErgoRCHeader (rc 1, flags ERGO_RC_FLAG_STATIC, payload size n, type 0)
-// right before its bytes, so a literal's data word is a block that dup and
-// drop leave alone.
-func staticHeader(n int) []byte {
-	let mut b = []byte{}
-	for v in []int{1, StaticFlag, n, 0} {
-		for k in 0..4 {
-			b = b.Append(byte(v >> (8 * k) & 255))
-		}
-	}
-	b
-}
-
-// StaticFlag is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).
-let StaticFlag = 2
-
 func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends nativeplan.Lends) []debug.Site fails nativeplan.NotLowered {
 	try lowerFuncIn(o, p, f, lends, regPool)
 }
@@ -1949,7 +1529,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		fr.clob = i < fr.clobs.Len() && fr.clobs[i]
 		c.fr.clob = fr.clob
 		c.at = i
-		try emitRC(&a, o, p, f, fr, rcAt(plan.Before, i))
+		try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.Before, i))
 		let pc = uint32(a.Code.Size())
 		match op {
 		case nativeobj.Call as x:
@@ -1960,7 +1540,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			sites = sites.Append(debug.Site{Def: uint32(0), Pc: pc, Op: debug.SiteAlloc, Name: "Alloc", Line: uint32(wasLine), Col: uint32(wasCol)})
 		case _:
 		}
-		let taken = rcAt(plan.Taken, i)
+		let taken = nativeplan.RcAt(plan.Taken, i)
 		match op {
 		case nativeobj.JumpIf as x:
 			if taken.Len() > 0 {
@@ -1981,13 +1561,13 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 		case _:
 			try emitOp(&a, o, &c, op)
 		}
-		try emitRC(&a, o, p, f, fr, rcAt(plan.After, i))
+		try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.After, i))
 		if fr.clob {
 			reloadAfter(&a, fr, i)
 		}
 	}
 	fr.clob = true
-	try emitRC(&a, o, p, f, fr, rcAt(plan.Before, f.Ops.Len()))
+	try emitRC(&a, o, p, f, fr, nativeplan.RcAt(plan.Before, f.Ops.Len()))
 	// The return at the end, unless the last op returns or jumps and no
 	// reference-count op follows it: then nothing reaches the end.
 	if !endsUnreached(f, plan) {
@@ -2008,13 +1588,13 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 // quietAt says plan puts no reference-count op before, after or on the
 // taken edge of op i.
 func quietAt(plan nativeplan.RCPlan, i int) bool {
-	rcAt(plan.Before, i).Len() == 0 && rcAt(plan.After, i).Len() == 0 && rcAt(plan.Taken, i).Len() == 0
+	nativeplan.RcAt(plan.Before, i).Len() == 0 && nativeplan.RcAt(plan.After, i).Len() == 0 && nativeplan.RcAt(plan.Taken, i).Len() == 0
 }
 
 // nextIsLabel says op i (a jump to label to) is followed by that label,
 // with no reference-count op between: the jump is a fall-through.
 func nextIsLabel(f nativeobj.Func, plan nativeplan.RCPlan, i int, to int) bool {
-	if i+1 >= f.Ops.Len() || !quietAt(plan, i) || rcAt(plan.Before, i+1).Len() > 0 {
+	if i+1 >= f.Ops.Len() || !quietAt(plan, i) || nativeplan.RcAt(plan.Before, i+1).Len() > 0 {
 		return false
 	}
 	match f.Ops[i+1] {

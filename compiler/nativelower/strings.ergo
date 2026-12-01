@@ -1,0 +1,186 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+
+// The lowering of strings: literals, a byte by index, parts, comparison
+// and concatenation.
+
+// emitConstStr lowers a string literal: its static block in rodata, once per
+// text in the object, or the zero for an empty one.
+func emitConstStr(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.ConstStr) fails nativeplan.NotLowered {
+	if x.V == "" {
+		objfmt.MovImm64(a, rax, uint64(0))
+		storeWord(a, c.fr, x.Dst, 0, rax)
+		storeWord(a, c.fr, x.Dst, 1, rax)
+		return
+	}
+	let mut sym = uint32(0)
+	let mut found = false
+	for i, s in c.strs {
+		if s == x.V {
+			sym = c.strSym[i]
+			found = true
+		}
+	}
+	if !found {
+		if x.V.Len() > 4294967295 {
+			return nativeplan.Refuse("lower", "ConstStr", "a string literal of 4 GiB or more: its static block header holds a 32-bit size")
+		}
+		let _ = objfmt.AppendRodataBytes(o, staticHeader(x.V.Len()), uint32(8))
+		let off = objfmt.AppendRodataCString(o, x.V)
+		sym = objfmt.AddLocalRodata(o, ".L.str\(objfmt.SymCount(*o))", uint64(off), uint64(x.V.Len()))
+		c.strs = c.strs.Append(x.V)
+		c.strSym = c.strSym.Append(sym)
+	}
+	objfmt.LeaRipSym(a, rax, sym, uint64(0))
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	objfmt.MovImm64(a, rax, uint64(x.V.Len()))
+	storeWord(a, c.fr, x.Dst, 1, rax)
+}
+
+// emitStringIndex lowers s[i] of a string: Go's bounds defect, else its byte.
+func emitStringIndex(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.StringIndex) fails nativeplan.NotLowered {
+	let ok = objfmt.NewLabel(a)
+	loadWord(a, c.fr, x.Idx, 0, rax)
+	loadWord(a, c.fr, x.Str, 1, rcx)
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.Jcc(a, uint8(0x2), ok)
+	defectIndex(a, c.index, c.fr.leaf)
+	objfmt.BindLabel(a, ok)
+	loadWord(a, c.fr, x.Str, 0, rcx)
+	objfmt.AddRR(a, rax, rcx)
+	raw(a, []uint32{uint32(0x48), uint32(0x0F), uint32(0xB6), uint32(0x00)})
+	storeWord(a, c.fr, x.Dst, 0, rax)
+}
+
+// StrSubSym is the runtime's s[i:j] of a string (compiler/nativert
+// ergo_str_sub): Go's bounds defect, else the part in a block of its own.
+let StrSubSym = "ergo_str_sub"
+
+// emitStrSub lowers a string's SliceOp as the runtime's StrSubSym: the
+// source's two words, then the bounds (an absent low bound is 0, an absent
+// high one the length), the part back in rax:rdx.
+func emitStrSub(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.SliceOp) fails nativeplan.NotLowered {
+	if slotKind(c, x.Dst) != nativeobj.KString {
+		return nativeplan.Refuse("lower", "SliceOp", "a part of a slice is not lowered yet")
+	}
+	loadWord(a, c.fr, x.Src, 0, objfmt.X64Rdi)
+	loadWord(a, c.fr, x.Src, 1, objfmt.X64Rsi)
+	if x.Lo >= 0 {
+		loadWord(a, c.fr, x.Lo, 0, rdx)
+	} else {
+		objfmt.MovImm64(a, rdx, uint64(0))
+	}
+	if x.Hi >= 0 {
+		loadWord(a, c.fr, x.Hi, 0, rcx)
+	} else {
+		objfmt.MovRR(a, rcx, objfmt.X64Rsi)
+	}
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, StrSubSym))
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	storeWord(a, c.fr, x.Dst, 1, rdx)
+}
+
+// emitStrCmp compares strings a and b byte by byte, as unsigned bytes and
+// then by length (Go's order), and leaves the flags of the deciding
+// unsigned comparison: the first differing bytes', else the lengths'.
+func emitStrCmp(a mut objfmt.Amd64Asm, c fnCtx, sa int, sb int) {
+	let rsi = objfmt.X64Rsi
+	let rdi = objfmt.X64Rdi
+	let decide = objfmt.NewLabel(a)
+	let tail = objfmt.NewLabel(a)
+	let loop = objfmt.NewLabel(a)
+	let keep = objfmt.NewLabel(a)
+	loadWord(a, c.fr, sa, 1, rdx)
+	loadWord(a, c.fr, sb, 1, rcx)
+	objfmt.CmpRR(a, rdx, rcx)
+	objfmt.Jcc(a, uint8(0x2), keep)
+	objfmt.MovRR(a, rdx, rcx)
+	objfmt.BindLabel(a, keep)
+	loadWord(a, c.fr, sa, 0, rsi)
+	loadWord(a, c.fr, sb, 0, rdi)
+	objfmt.BindLabel(a, loop)
+	objfmt.CmpImm32(a, rdx, 0)
+	objfmt.Je(a, tail)
+	// movzx eax, byte [rsi]; movzx ecx, byte [rdi]
+	raw(a, []uint32{uint32(0x0F), uint32(0xB6), uint32(0x06), uint32(0x0F), uint32(0xB6), uint32(0x0F)})
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.Jne(a, decide)
+	objfmt.AddImm32(a, rsi, 1)
+	objfmt.AddImm32(a, rdi, 1)
+	objfmt.SubImm32(a, rdx, 1)
+	objfmt.Jmp(a, loop)
+	objfmt.BindLabel(a, tail)
+	loadWord(a, c.fr, sa, 1, rax)
+	loadWord(a, c.fr, sb, 1, rcx)
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.BindLabel(a, decide)
+}
+
+// rcBelowOrEqual is x86's BE condition (JBE): unsigned at most.
+let rcBelowOrEqual = uint8(0x6)
+
+// emitConcat sets x.Dst to x.A's bytes then x.B's in a new block (an
+// empty result is the zero string): the operands are read before Dst is
+// written.
+func emitConcat(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Arith) {
+	let rsi = objfmt.X64Rsi
+	let rdi = objfmt.X64Rdi
+	let empty = objfmt.NewLabel(a)
+	let done = objfmt.NewLabel(a)
+	loadWord(a, c.fr, x.A, 1, rax)
+	loadWord(a, c.fr, x.B, 1, rcx)
+	objfmt.AddRR(a, rax, rcx)
+	objfmt.CmpImm32(a, rax, 0)
+	objfmt.Je(a, empty)
+	// Two lengths below 2^63 sum below 2^64: the sum never wraps, and a size
+	// no block holds is ergo_rc_alloc's NULL, the out-of-memory defect.
+	objfmt.MovRR(a, rdi, rax)
+	objfmt.MovImm64(a, rsi, uint64(0))
+	objfmt.MovImm64(a, rdx, uint64(0))
+	objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
+	let ok = objfmt.NewLabel(a)
+	objfmt.CmpImm32(a, rax, 0)
+	objfmt.Jne(a, ok)
+	objfmt.CallSym(a, c.oom)
+	objfmt.BindLabel(a, ok)
+	objfmt.MovRR(a, rdx, rax)
+	objfmt.MovRR(a, rdi, rax)
+	for s in []int{x.A, x.B} {
+		loadWord(a, c.fr, s, 0, rsi)
+		loadWord(a, c.fr, s, 1, rcx)
+		// rep movsb
+		raw(a, []uint32{uint32(0xF3), uint32(0xA4)})
+	}
+	loadWord(a, c.fr, x.A, 1, rax)
+	loadWord(a, c.fr, x.B, 1, rcx)
+	objfmt.AddRR(a, rax, rcx)
+	storeWord(a, c.fr, x.Dst, 1, rax)
+	storeWord(a, c.fr, x.Dst, 0, rdx)
+	objfmt.Jmp(a, done)
+	objfmt.BindLabel(a, empty)
+	objfmt.MovImm64(a, rax, uint64(0))
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	storeWord(a, c.fr, x.Dst, 1, rax)
+	objfmt.BindLabel(a, done)
+}
+
+// lowerFunc lowers f into o with its source positions and frame rules,
+// and gives its observable sites (an extern call, an allocation): Def is
+// left 0 for the caller to set.
+// staticHeader is the block header of a string literal of n bytes: an
+// ErgoRCHeader (rc 1, flags ERGO_RC_FLAG_STATIC, payload size n, type 0)
+// right before its bytes, so a literal's data word is a block that dup and
+// drop leave alone.
+func staticHeader(n int) []byte {
+	let mut b = []byte{}
+	for v in []int{1, StaticFlag, n, 0} {
+		for k in 0..4 {
+			b = b.Append(byte(v >> (8 * k) & 255))
+		}
+	}
+	b
+}
+
+// StaticFlag is ERGO_RC_FLAG_STATIC (compiler/nativert/ergo_rt.h).
+let StaticFlag = 2

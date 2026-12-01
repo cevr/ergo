@@ -16,7 +16,7 @@ func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				typeNames[textAt(p, td.Name)] = true
@@ -31,7 +31,7 @@ func Overloaded(files []bind.File, u bind.Uses, ps bind.Parents) []Diag {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
 				let name = textAt(p, fd.Name)

@@ -504,7 +504,7 @@ func plainFuncs(ps Parents, files []File) Map[string, uint32] {
 		for d in topDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
-				if !hasAliasDirective(p, td.Doc) {
+				if !syntax.HasAliasDirective(p, td.Doc) {
 					local[text(p, td.Name)] = true
 				}
 			case _:
@@ -1080,7 +1080,7 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			}
 		}
 	case syntax.TypeDecl as d:
-		if hasAliasDirective(b.p, d.Doc) {
+		if syntax.HasAliasDirective(b.p, d.Doc) {
 			// A re-export names the prelude's type, which declares its
 			// parameters; this one declares nothing (collectDecl).
 			return

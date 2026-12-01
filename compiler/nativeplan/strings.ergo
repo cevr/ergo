@@ -1,0 +1,23 @@
+import compiler/nativeobj
+import compiler/perceus
+
+// The reference-count plans of string ops.
+
+// rcConstStr plans a string literal: a static block, never counted.
+func rcConstStr(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.ConstStr) fails NotLowered {
+	note(rb, i)
+	bindSlot(rb, x.Dst, perceus.EmitImmortal(&rb.b, rb.blk, uint32(0)))
+}
+
+// rcStringIndex plans s[i]: the string is only read.
+func rcStringIndex(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.StringIndex) fails NotLowered {
+	try borrow(rb, p, f, i, x.Str)
+}
+
+// rcArith plans a concatenation: both operands are read, the result is a
+// new block.
+func rcArith(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.Arith) fails NotLowered {
+	// A string's concatenation: both operands are read, the result is a
+	// new block.
+	try readInto(rb, p, f, i, x.Dst, []int{x.A, x.B}, true)
+}

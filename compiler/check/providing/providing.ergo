@@ -47,18 +47,6 @@ func isSome[T](o option.Option[T]) bool {
 	}
 }
 
-func topDecls(p syntax.Parsed) []dense.ID[syntax.Node] {
-	let mut out = []dense.ID[syntax.Node]{}
-	match syntax.ViewOf(p.Tree, syntax.Root(p.Tree)) {
-	case syntax.File as root:
-		for i in 0..syntax.Len(root.Decls) {
-			out = out.Append(syntax.Item(p.Tree, root.Decls, i))
-		}
-	case _:
-	}
-	out
-}
-
 // textOf is the source text of the node id.
 func textOf(p syntax.Parsed, id dense.ID[syntax.Node]) string {
 	let src = syntax.SourceOf(p)
@@ -121,7 +109,7 @@ func typeDecls(s store.Store, k expr.Pkg) Map[string, typeDecl] {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				let name = textOf(p, td.Name)
@@ -264,17 +252,11 @@ func provider(s store.Store, k expr.Pkg, d typeDecl, name string) option.Option[
 		if ops.Len() < 4 {
 			continue
 		}
-		if isSelf(s, d, receiverBase(s, ops[0])) {
+		if isSelf(s, d, infer.ReceiverBase(s, ops[0])) {
 			return option.Some{Value: f}
 		}
 	}
 	option.None
-}
-
-// receiverBase is t with its marks and one pointer taken off.
-func receiverBase(s store.Store, t dense.ID[store.TKey]) dense.ID[store.TKey] {
-	let u = infer.Unmarked(s, t)
-	if store.KindOfType(s, u) == store.KPointer { store.OperandsOf(s, u)[0] } else { u }
 }
 
 // fnBrackets is the providing function's bracket parameters as written.
@@ -499,7 +481,7 @@ func whyNot(s store.Store, k expr.Pkg, d typeDecl, op types.Role, args []dense.I
 		}
 		// The function's parameters its first parameter binds are the
 		// claimant's; the rest, in order, are its own.
-		let base = receiverBase(s, fops[0])
+		let base = infer.ReceiverBase(s, fops[0])
 		let mut bound = []int{}
 		for _ in f.Params {
 			bound = bound.Append(-1)
@@ -911,7 +893,7 @@ func shadowed(k expr.Pkg, f int, x dense.ID[syntax.Node], name string) bool {
 		let (df, row) = bind.RowOf(k.Ps, dc.At)
 		let p = k.Parsed[df]
 		let mut top = false
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				top = top || (dense.Index(td.Name) == row && textOf(p, td.Name) == name)
@@ -937,7 +919,7 @@ func valueTypes(s store.Store, k expr.Pkg, decls Map[string, typeDecl]) []diag.D
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
 				let hide = names(brackets(p, fd.TypeParams))
@@ -1162,7 +1144,7 @@ func RefusedLets(s store.Store, k expr.Pkg) []dense.ID[store.PNode] {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				match decls.Get(textOf(p, td.Name)) {
@@ -1186,7 +1168,7 @@ func RefusedLets(s store.Store, k expr.Pkg) []dense.ID[store.PNode] {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.FuncDecl as fd:
 				let hide = names(brackets(p, fd.TypeParams))
@@ -1241,7 +1223,7 @@ func Check(s store.Store, k expr.Pkg) []diag.Diag {
 		if p.Failed {
 			continue
 		}
-		for d in topDecls(p) {
+		for d in syntax.TopDecls(p) {
 			match syntax.ViewOf(p.Tree, d) {
 			case syntax.TypeDecl as td:
 				order = order.Append(textOf(p, td.Name))

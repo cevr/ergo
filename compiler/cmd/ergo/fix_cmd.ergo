@@ -850,11 +850,16 @@ law FixOptionsRejectConflictingPreview(asJSON bool) {
 }
 
 // hoistBody is the body of the duplicated function total in variant v,
-// over item type item and with its locals named by names.
-func hoistBody(v int, item string, names []string) string {
+// naming the destination's declarations with the qualifier q ("app." or
+// none) and its locals by names; variant 3 reads the destination only in
+// its body, so its callers' files use the destination only once it moved.
+func hoistBody(v int, q string, names []string) string {
+	let item = q + "Item"
 	let s = names[0]
 	let x = names[1]
 	match v {
+	case 3:
+		"func total(w int) int {\n\tlet \(s) = \(q)One()\n\tlet \(x) = util.Add(\(s), w)\n\t\(x)\n}\n"
 	case 0:
 		"func total(xs []\(item)) int {\n\tlet mut \(s) = 0\n\tfor \(x) in xs {\n\t\t\(s) = util.Add(\(s), \(x).N)\n\t}\n\t\(s)\n}\n"
 	case 1:
@@ -875,7 +880,8 @@ func exactOf(texts []string, name string) string {
 // FixHoistKeepsMeaning (duplicate-func's fix, a rename: the copies go and
 // their callers call one exported function in the destination): over
 // seeded copies (two or three packages, three bodies, their locals named
-// apart), plain ergo fix leaves a module that checks clean and has no
+// apart), plain ergo fix, or plain ergo check (which applies the move
+// silently, SilentFixes), leaves a module that checks clean and has no
 // duplicate-func finding, and "unchanged" means: the hoisted function's
 // meaning hash (semhash Exact) is each copy's, the copy read in the
 // destination (its qualifier of the destination dropped), and each caller
@@ -884,14 +890,16 @@ func exactOf(texts []string, name string) string {
 // meaning its old one had.
 law FixHoistKeepsMeaning(seed int) {
 	let s = (seed%1000 + 1000) % 1000
-	let v = s % 3
-	let pkgs = if (s/3)%2 == 0 { []string{"a", "b"} } else { []string{"a", "b", "c"} }
+	let v = s % 4
+	let pkgs = if (s/4)%2 == 0 { []string{"a", "b"} } else { []string{"a", "b", "c"} }
+	let callArgs = if v == 3 { ("w int", "w") } else { ("xs []app.Item", "xs") }
+	let (params, args) = callArgs
 	let localNames = [][]string{[]string{"acc", "it"}, []string{"sum", "x"}, []string{"t", "row"}, []string{"n", "e"}}
 	let app = "import m/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n"
 	let mut files = Map[string, string]{"/ws/ergo.mod": "module m\n", "/ws/util/util.ergo": "func Add(a int, b int) int { a + b }\n", "/ws/app/app.ergo": app}
 	for i, p in pkgs {
-		let names = localNames[(s/6+i)%localNames.Len()]
-		files["/ws/"+p+"/"+p+".ergo"] = "import m/app\nimport m/util\n\n" + hoistBody(v, "app.Item", names) + "\nfunc Use" + p + "(xs []app.Item) int { total(xs) }\n"
+		let names = localNames[(s/8+i)%localNames.Len()]
+		files["/ws/"+p+"/"+p+".ergo"] = "import m/app\nimport m/util\n\n" + hoistBody(v, "app.", names) + "\nfunc Use" + p + "(" + params + ") int { total(" + args + ") }\n"
 	}
 	let mem = fstest.NewMemory()
 	for path, text in files {
@@ -901,8 +909,9 @@ law FixHoistKeepsMeaning(seed int) {
 	let read = func(path string) string {
 		mem.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	}
+	// ergo fix moves the copies, and so does ergo check (SilentFixes).
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{}, "/ws", []string{})
+		if (s/16)%2 == 0 { RunFix([]string{}, "/ws", []string{}) } else { RunCheckWith([]string{}, "/ws", []string{}, MemoryTooling("process:check")) }
 	}
 	let rep = with context { fs.Files: mem } {
 		let store = driver.Discover("/ws", []string{}) catch {
@@ -921,10 +930,10 @@ law FixHoistKeepsMeaning(seed int) {
 	let hoisted = exactOf([]string{read("/ws/app/app.ergo")}, "Total")
 	let mut ok = code == 0 && rep.Checked && rep.Diagnostics.Len() == 0 && !strings.Contains(lintOut.Text(), "[duplicate-func]") && hoisted != ""
 	for i, p in pkgs {
-		let names = localNames[(s/6+i)%localNames.Len()]
-		let copyInApp = strings.ReplaceAll(hoistBody(v, "Item", names), "func total(", "func Total(")
+		let names = localNames[(s/8+i)%localNames.Len()]
+		let copyInApp = strings.ReplaceAll(hoistBody(v, "", names), "func total(", "func Total(")
 		ok = ok && exactOf([]string{app + "\n" + copyInApp}, "Total") == hoisted
-		let caller = "import m/app\n\nfunc Use" + p + "(xs []app.Item) int { app.Total(xs) }\n"
+		let caller = "import m/app\n\nfunc Use" + p + "(" + params + ") int { app.Total(" + args + ") }\n"
 		ok = ok && exactOf([]string{read("/ws/" + p + "/" + p + ".ergo")}, "Use"+p) == exactOf([]string{caller}, "Use"+p)
 	}
 	ok
