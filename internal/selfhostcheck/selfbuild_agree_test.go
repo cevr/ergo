@@ -27,7 +27,7 @@ import (
 // refused by name and writes no file: the self-built build never reports
 // a program it did not build.
 //
-// Mutants: cmd-ergo-build-stub-banner, cmd-ergo-run-masks-child-exit.
+// Mutants: cmd-ergo-build-stub-banner, selfhost-test-runner-cmd-run-masks-child-exit, cmd-ergo-import-left-out.
 func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) {
 	self := selfHostedCLI(t, ctx, cli)
 	env := []string{"PATH=/usr/bin:/bin", "ERGO_CACHE=" + filepath.Join(tmp, "self-cache")}

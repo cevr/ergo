@@ -49,7 +49,7 @@ func displayPath(workDir string, full string) string {
 func importDir(store driver.PkgStore, id uint32, imp string, stdDir string) option.Option[string] needs fs.Files {
 	match driver.ResolveImportToPackage(store, id, imp) {
 	case option.Some[uint32] as found:
-		return option.Some[string]{Value: driver.PackageDir(store, found.Value)}
+		return option.Some[string]{driver.PackageDir(store, found.Value)}
 	case option.None:
 	}
 	let modID = store.PkgModID[int(id)]
@@ -57,16 +57,16 @@ func importDir(store driver.PkgStore, id uint32, imp string, stdDir string) opti
 		let name = store.ModNames[int(modID)]
 		let dir = store.ModDirs[int(modID)]
 		if imp == name {
-			return option.Some[string]{Value: dir}
+			return option.Some[string]{dir}
 		}
 		if strings.HasPrefix(imp, name+"/") {
-			return option.Some[string]{Value: filepath.Join([]string{dir, strings.TrimPrefix(imp, name+"/")})}
+			return option.Some[string]{filepath.Join([]string{dir, strings.TrimPrefix(imp, name+"/")})}
 		}
 	}
 	if stdDir != "" && imp != "prelude" {
 		let cand = filepath.Join([]string{stdDir, imp})
 		if driver.HasErgoFiles(cand) {
-			return option.Some[string]{Value: cand}
+			return option.Some[string]{cand}
 		}
 	}
 	option.None
@@ -188,10 +188,7 @@ func runtimeKey() string {
 }
 
 func ensureWritten(path string, text string) fails nativeplan.NotLowered needs fs.Files | fs.Writes {
-	let have = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let have = fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	if have == text {
 		return
 	}
@@ -224,10 +221,7 @@ func compiledPart(dir string, srcs []nativert.Source, envMap Map[string, string]
 		}
 		let src = filepath.Join([]string{dir, s.Name})
 		let obj = strings.TrimSuffix(src, ".c") + ".o"
-		let have = fs.Files.ReadFile(obj) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
+		let have = fs.Files.ReadFile(obj) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 		if have != "" {
 			objs = objs.Append(have.Bytes())
 			continue

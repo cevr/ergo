@@ -707,14 +707,8 @@ func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 	case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
 		return ""
 	}
-	let srcs = programSources(store, workDir, "") catch {
-	case nativeplan.NotLowered:
-		return ""
-	}
-	let _ = nativelower.BuildProgram(srcs) catch {
-	case nativeplan.NotLowered as n:
-		return refusalText(n)
-	}
+	let srcs = programSources(store, workDir, "") catch { case nativeplan.NotLowered: return "" }
+	let _ = nativelower.BuildProgram(srcs) catch { case nativeplan.NotLowered as n: return refusalText(n) }
 	refusalText(nativeplan.Refuse("runtime", "cc", "the native runtime is compiled by a C compiler, and no cc is on the PATH"))
 }
 
@@ -725,10 +719,7 @@ func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 // refused by name the same way. Neither ever exits 0 without the link.
 law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch {
-	case fs.Denied, fs.Failed:
-		return false
-	}
+	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: return false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return false
@@ -743,7 +734,7 @@ law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 	}
 	let rec = io.NewRecorder()
 	let code = with context {
-		exec.Runner: exec.Script{Results: Map[string, exec.Result]{}},
+		exec.Runner: exec.Script{Map[string, exec.Result]{}},
 		fs.Files:    mem,
 		fs.Writes:   mem,
 		io.Stdout:   rec,
