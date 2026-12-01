@@ -18,11 +18,11 @@ import strconv
 // bench makes the tree, walks it, removes it and gives the walk's length.
 func bench(n int) int fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
 	for i in 0..n {
-		let dir = "tree/d" + strconv.Itoa(i / 10)
-		if i % 10 == 0 {
+		let dir = "tree/d" + strconv.Itoa(i/10)
+		if i%10 == 0 {
 			try fs.Writes.MkdirAll(dir)
 		}
-		try fs.Writes.AppendFile(dir + "/f" + strconv.Itoa(i), "x")
+		try fs.Writes.AppendFile(dir+"/f"+strconv.Itoa(i), "x")
 	}
 	let walked = try fs.Walk("tree")
 	try fs.RemoveAll("tree")

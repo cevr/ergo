@@ -206,7 +206,7 @@ func dispatchVerifyStage(stageName string, opts VerifyOptions, workDir string, e
 		return RunCheck(buildVerifyCheckArgs(opts), workDir, environ)
 	}
 	if stageName == "lint" {
-		return RunLint(buildVerifyLintArgs(opts), workDir, environ, NoHostSelf())
+		return RunLint(buildVerifyLintArgs(opts), workDir, environ, MemoryTooling("process:lint"))
 	}
 	RunTestExec(buildVerifyTestArgs(opts), workDir, environ)
 }
@@ -344,11 +344,11 @@ test VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand {
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/lib.ergo", "func Triple(n int) int {\n\tn * 3\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 
@@ -381,7 +381,7 @@ test VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand {
 	assert strings.Contains(recMutHelp.Text(), `"totalMutants":0`)
 
 	mem.WriteFile("/ws/pkg/lib.ergo", "func  Triple(n int) int {\nn*3\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recBadFmt = io.NewRecorder()
@@ -399,11 +399,11 @@ test VerifyCmdPipelineJsonAndShortCircuitAndMutantsSubcommand {
 	assert !strings.Contains(recBadFmt.Text(), `"name":"test"`)
 
 	mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"extends":["strict"]}`) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/lib.ergo", "func ShapeValue() int {\n\t1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recLintFail = io.NewRecorder()

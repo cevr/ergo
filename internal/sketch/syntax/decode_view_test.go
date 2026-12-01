@@ -68,6 +68,35 @@ func exprs[T Node](xs []T) []Node {
 
 func idents(xs []*Ident) []Node { return exprs(xs) }
 
+// asWritten is list with each match the decoder made of a let's
+// alternatives (orpattern.go letAlternatives) read back as that let and the
+// statements after it, which the view holds.
+func asWritten(list []Stmt) []Stmt {
+	var out []Stmt
+	for _, s := range list {
+		m, ok := s.(*TypeSwitchStmt)
+		if !ok || m.From != "let" {
+			out = append(out, s)
+			continue
+		}
+		cl := m.Clauses[0]
+		spec := &VarSpec{Pattern: cl.Written[0], Assign: m.Lbrace, Values: []Expr{m.Subjects[0].X}}
+		out = append(out, &DeclStmt{Decl: &VarDecl{Var: m.Switch, Mut: NoPos, Specs: []*VarSpec{spec}}})
+		out = append(out, asWritten(cl.Body)...)
+	}
+	return out
+}
+
+// madeFor is the match the decoder made of a for's alternatives
+// (orpattern.go forAlternatives), if x holds one.
+func madeFor(x *RangeStmt) (*TypeSwitchStmt, bool) {
+	if len(x.Body.List) != 1 {
+		return nil, false
+	}
+	m, ok := x.Body.List[0].(*TypeSwitchStmt)
+	return m, ok && m.From == "for"
+}
+
 func isNil(n Node) bool { return n == nil || IsNil(n) }
 
 func (d *dumper) node(depth int, n Node) {
@@ -233,7 +262,7 @@ func (d *dumper) node(depth int, n Node) {
 		}
 		d.line(depth, "CatchArm %s Case=%d Colon=%d", at, x.Case, x.Colon)
 		d.list(c, exprs(types))
-		d.list(c, exprs(x.Body))
+		d.list(c, exprs(asWritten(x.Body)))
 	case *CaseClause:
 		list := x.List
 		if x.Written != nil {
@@ -241,7 +270,7 @@ func (d *dumper) node(depth int, n Node) {
 		}
 		d.line(depth, "CaseClause %s Case=%d Colon=%d", at, x.Case, x.Colon)
 		d.list(c, exprs(list))
-		d.list(c, exprs(x.Body))
+		d.list(c, exprs(asWritten(x.Body)))
 	case *VariantSpec:
 		d.line(depth, "VariantSpec %s", at)
 		d.node(c, x.Name)
@@ -415,7 +444,7 @@ func (d *dumper) node(depth int, n Node) {
 		d.line(depth, "BranchStmt %s TokPos=%d Tok=%d", at, x.TokPos, x.Tok)
 	case *BlockStmt:
 		d.line(depth, "BlockStmt %s Lbrace=%d Rbrace=%d", at, x.Lbrace, x.Rbrace)
-		d.list(c, exprs(x.List))
+		d.list(c, exprs(asWritten(x.List)))
 	case *IfStmt:
 		d.line(depth, "IfStmt %s If=%d ElsePos=%d", at, x.If, x.ElsePos)
 		d.node(c, x.Cond)
@@ -434,11 +463,16 @@ func (d *dumper) node(depth int, n Node) {
 		d.node(c, x.Cond)
 		d.node(c, x.Body)
 	case *RangeStmt:
+		value, body := x.Value, x.Body
+		if m, ok := madeFor(x); ok {
+			value = m.Clauses[0].Written[0]
+			body = &BlockStmt{Lbrace: x.Body.Lbrace, List: m.Clauses[0].Body, Rbrace: x.Body.Rbrace}
+		}
 		d.line(depth, "RangeStmt %s For=%d Tok=%d Range=%d", at, x.For, x.Tok, x.Range)
 		d.node(c, x.Key)
-		d.node(c, x.Value)
+		d.node(c, value)
 		d.node(c, x.X)
-		d.node(c, x.Body)
+		d.node(c, body)
 	case *AssertStmt:
 		d.line(depth, "AssertStmt %s Assert=%d", at, x.Assert)
 		d.node(c, x.X)

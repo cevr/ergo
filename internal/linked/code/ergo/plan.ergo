@@ -103,7 +103,7 @@ func Plan(rw io.ReadWriter, sources string, change string, asJSON bool) []string
 		for r in x.Rows {
 			rows = rows + "\n  " + r
 		}
-		return refusal(asJSON, "Capture", "renaming \(x.Handle) to \(x.To) changes what names resolve to:" + rows)
+		return refusal(asJSON, "Capture", "renaming \(x.Handle) to \(x.To) changes what names resolve to:"+rows)
 	}
 	let text = json.Encode(json.Codec[code.Planned]{MaxBytes: 1 << 40, MaxDepth: 64}, p)
 	[]string{"0", if asJSON { text + "\n" } else { code.PlanText(p) }, "", text}
@@ -205,4 +205,3 @@ func Recover(root string) []string needs Ambient {
 	}
 	[]string{"0", "recovered: \(r.Outcome)\n", ""}
 }
-

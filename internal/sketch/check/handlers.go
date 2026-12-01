@@ -264,7 +264,7 @@ func (c *checker) catchValid(x *syntax.CatchExpr, hint Type, wantValue, partial 
 		}
 		saved := c.fn.scope
 		c.fn.scope = newScope(saved)
-		vars := c.declareArm(lists, row.Elems())
+		vars := c.declareArm(lists, row.Elems(), "")
 		var restBind []asBinding
 		if restName != nil {
 			if b, ok := c.declareAs(restName, restType, false); ok {
@@ -289,7 +289,7 @@ func (c *checker) catchValid(x *syntax.CatchExpr, hint Type, wantValue, partial 
 		} else {
 			c.catchArm(arm, valueType, wantValue && hasValue)
 		}
-		c.unusedBindings(vars)
+		c.unusedBindings(vars, "")
 		for _, b := range restBind {
 			if !b.group.used {
 				c.errorf(b.name, CodeUnused, "the binding %s is read nowhere in its arm; write case _%s (rows.md, Totality 1)", b.name.Name, capitalisedBinderHint(b.name.Name))

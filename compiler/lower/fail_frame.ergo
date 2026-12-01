@@ -24,7 +24,10 @@ func envFreeFallibleFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name st
 	}
 	let leading = if n != 0 { isRecordReceiver(st, ops[0]) } else { false }
 	let first = if n != 0 { option.Some[dense.ID[store.TKey]]{Value: ops[0]} } else { option.None }
-	let flat = if members.Len() == 1 && (!leading || !strings.Contains(try goName(st, name, first), ".")) {
+	// The entry main has no call site, so Go builds no flat worker for it
+	// (lower's flatRes.used): its body keeps the plain fallible frame.
+	let entry = name == "main" && st.plan.MainBody
+	let flat = if members.Len() == 1 && !entry && (!leading || !strings.Contains(try goName(st, name, first), ".")) {
 		try flatConvention(st, f, ops, n, members[0], unit)
 	} else {
 		false
@@ -65,9 +68,6 @@ func flatConvention(st fnb, f expr.Fn, ops []dense.ID[store.TKey], n int, failur
 	}
 	if !unit && unionGo(st, ops[n]) != "" {
 		return stop("flat: union result")
-	}
-	if n == 0 {
-		return stop("flat: no parameters")
 	}
 	if pkgDecl(st, "ergoFlat") {
 		return stop("flat: ergoFlat taken")

@@ -140,6 +140,17 @@
       "to": "\ttextList(textList(out, f.Params, t), f.Results, t)",
       "rule": "The binary form writes a signature's tparams where its reader (hSig) reads them: the JSON and binary forms read back equal (BinaryAgreesWithJSON).",
       "killers": ["compiler/ir:law:BinaryAgreesWithJSON"]
+    },
+    {
+      "name": "ir-flat-refuses-no-parameter",
+      "origin": "wf10 S4-LOWER-CUTOVER-R5 r2",
+      "file": "compiler/ir/flat.ergo",
+      "decl": "FlatSplit",
+      "from": "\tlet fi = b.file.Funcs.Len() - 1\n\tlet src = b.file.Funcs[fi]\n",
+      "to": "\tif params <= 0 {\n\t\treturn false\n\t}\n\tlet fi = b.file.Funcs.Len() - 1\n\tlet src = b.file.Funcs[fi]\n",
+      "rule": "A fallible function of no parameter splits as Go splits it (gFlat(out) bool): its out pointer takes slot 0.",
+      "killers": ["compiler/ir:law:FlatSplitTakesNoParameters"],
+      "gap": "not-run-crunch"
     }
   ]
 }

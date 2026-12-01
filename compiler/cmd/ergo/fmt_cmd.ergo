@@ -140,7 +140,7 @@ func runFmtFiles(files []string, workDir string, opts FmtOptions) int needs fs.F
 	for fullPath in files {
 		let disp = displayFmtPath(workDir, fullPath)
 		let src = fs.Files.ReadFile(fullPath) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			emitFmtError(opts.Json, disp+": unreadable")
 			return 2
 		}
@@ -157,7 +157,7 @@ func runFmtFiles(files []string, workDir string, opts FmtOptions) int needs fs.F
 			changed = changed.Append(disp)
 			if !opts.Check {
 				fs.Writes.WriteFile(fullPath, formatted) catch {
-				case fs.NotFound, fs.Denied, fs.Failed:
+				case fs.NotFound | fs.Denied | fs.Failed:
 					emitFmtError(opts.Json, disp+": write failed")
 					return 2
 				}
@@ -215,7 +215,7 @@ func collectFmtTargets(workDir string, targets []string) []string fails driver.D
 			let baseRel = if raw == "..." || raw == "./..." { "." } else { strings.TrimSuffix(raw, "/...") }
 			let start = filepath.Clean(filepath.AbsFrom(cleanWD, baseRel))
 			let st = fs.Files.Stat(start) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return driver.DiscoverError{Path: raw, Reason: "target directory does not exist"}
 			}
 			if !st.Dir {
@@ -225,7 +225,7 @@ func collectFmtTargets(workDir string, targets []string) []string fails driver.D
 		} else {
 			let abs = filepath.Clean(filepath.AbsFrom(cleanWD, raw))
 			let st = fs.Files.Stat(abs) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return driver.DiscoverError{Path: raw, Reason: "target does not exist"}
 			}
 			if st.Dir {
@@ -236,7 +236,7 @@ func collectFmtTargets(workDir string, targets []string) []string fails driver.D
 					}
 					let child = filepath.Join([]string{abs, name})
 					let cst = fs.Files.Stat(child) catch {
-					case fs.NotFound, fs.Denied, fs.Failed:
+					case fs.NotFound | fs.Denied | fs.Failed:
 						continue
 					}
 					if !cst.Dir && seen.Get(child) == option.None {
@@ -271,7 +271,7 @@ func walkFmtTree(dir string, workRoot string, wf driver.WorkFile, hasWork bool, 
 	for name in entries {
 		let child = filepath.Join([]string{dir, name})
 		let st = fs.Files.Stat(child) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			continue
 		}
 		if st.Dir {
@@ -287,7 +287,7 @@ func walkFmtTree(dir string, workRoot string, wf driver.WorkFile, hasWork bool, 
 
 func fmtExistsFile(path string) bool needs fs.Files {
 	let st = fs.Files.Stat(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	!st.Dir
@@ -315,7 +315,7 @@ func formatFmtJSON(ok bool, checked bool, fileCount int, changed []string, errMs
 // FmtCmdMatchesFormatSource: formatting via `ergo fmt --stdin` equals compiler/format.Source on any input.
 law FmtCmdMatchesFormatSource(src string) {
 	let want = format.Source(src, 0) catch {
-	case format.SyntaxFailure, format.OutputLimit:
+	case format.SyntaxFailure | format.OutputLimit:
 		let rec = io.NewRecorder()
 		let code = with context {
 			fs.Files:  fstest.NewMemory(),
@@ -349,12 +349,12 @@ test FmtCmdCheckStdinAndWrite {
 	}
 	let dirty = "func   Add(a int,b int)   int {\na+b\n}\n"
 	let clean = format.Source(dirty, 0) catch {
-	case format.SyntaxFailure, format.OutputLimit:
+	case format.SyntaxFailure | format.OutputLimit:
 		assert false
 		return
 	}
 	mem.WriteFile("/ws/pkg/a.ergo", dirty) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recCheck = io.NewRecorder()
@@ -383,7 +383,7 @@ test FmtCmdCheckStdinAndWrite {
 	assert codeWrite == 0
 	assert strings.Contains(recWrite.Text(), "formatted")
 	let after = mem.ReadFile("/ws/pkg/a.ergo") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
