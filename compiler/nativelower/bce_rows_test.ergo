@@ -74,7 +74,7 @@ test InBoundsProvesOnlyGuardedCounters {
 // follows a read of ss[i] (ss: xs, slot 0, or ys, slot 1) and between.
 func recheckedAfter(ss int, between []nativeobj.Op) bool {
 	let first = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: 3}, nativeobj.Index{Dst: 5, Slice: ss, Idx: 2, Fields: []int{}}}
-	let last = []nativeobj.Op{nativeobj.SetIndex{Slice: 0, Idx: 2, Fields: []int{}, Val: 5}, nativeobj.Return{Vals: []int{}}}
+	let last = []nativeobj.Op{nativeobj.SetIndex{Slice: 0, Idx: 2, Fields: []int{}, Val: 5}, nativeobj.Return{[]int{}}}
 	let ops = slices.AppendAll(slices.AppendAll(first, between), last)
 	rechecks(bceFunc(ops)).Get(ops.Len()-2) != option.None
 }
@@ -91,9 +91,9 @@ test RechecksDropOnlyARepeatedCheck {
 	// i written between (the scan ignores writes)
 	assert !rechecked([]nativeobj.Op{nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}})
 	// another way in between (the scan crosses a Label)
-	assert !rechecked([]nativeobj.Op{nativeobj.Label{Id: 1}})
+	assert !rechecked([]nativeobj.Op{nativeobj.Label{1}})
 	// xs written between (only writes of i stop the scan)
-	assert !rechecked([]nativeobj.Op{nativeobj.Zero{Dst: 0}})
+	assert !rechecked([]nativeobj.Op{nativeobj.Zero{0}})
 	// another slice's element checked first (the slice is not compared)
 	assert !recheckedAfter(1, []nativeobj.Op{})
 }
