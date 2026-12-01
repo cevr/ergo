@@ -1,54 +1,91 @@
 // Command residue runs the rules of the tracked tree (internal/residue) at
 // the repository root: what a document, a list, a spelling or a file's
-// place must be. It prints each finding as "RULE: text" and exits 1 if
-// there is one, and it writes no file of the tree. With -fix it first
-// fixes in place what a tool can fix (a stale allow row, a missing docs
-// row, a derived list) and prints only what a person must decide. It keeps its
-// answers in Ergo's one store (residue/), so a run after an edit reruns
-// only the rules the edit reaches. Run it from the repository root:
-// go run ./scripts/residue [-fix].
+// place must be. Run it as go run ./scripts/residue [-fix] in the
+// repository. It is small, so go run's own check is cheap: it finds the
+// sources scripts/residue/check builds from, builds that once per state of
+// them into bin/, and runs it on the repository this file belongs to. It
+// refuses to run from a directory outside that repository.
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 
-	"ergo.local/prototype/internal/residue"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/store"
+	"ergo.local/prototype/internal/residue/source"
 )
 
 func main() {
-	fix := flag.Bool("fix", false, "rewrite what a tool can fix (stale rows, derived lists) before checking")
-	flag.Parse()
-	top, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
+	root, err := ownRoot()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "residue: run it inside the repository:", err)
-		os.Exit(2)
+		fail(err)
 	}
-	repo := strings.TrimSpace(string(top))
-	file := ""
-	cache, err := build.DefaultRoot()
-	if err == nil {
-		sum := sha256.Sum256([]byte(repo))
-		file = filepath.Join(cache, residue.StoreDir, hex.EncodeToString(sum[:8]))
-	}
-	res, err := residue.Run(repo, os.Stdout, residue.Options{Store: file, Fix: *fix})
+	cwd, err := os.Getwd()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "residue:", err)
-		os.Exit(2)
+		fail(err)
 	}
-	if file != "" {
-		store.Wrote(cache, res.Wrote)
+	if err := source.Inside(cwd, root); err != nil {
+		fail(err)
 	}
-	if res.Failed > 0 {
-		fmt.Fprintf(os.Stderr, "residue: %d of %d rules found something\n", res.Failed, len(residue.Rules))
-		os.Exit(1)
+	bin, err := built(root)
+	if err != nil {
+		fail(err)
 	}
+	args := append([]string{bin, "-root", root}, os.Args[1:]...)
+	fail(syscall.Exec(bin, args, os.Environ()))
+}
+
+func fail(err error) {
+	fmt.Fprintln(os.Stderr, "residue:", err)
+	os.Exit(2)
+}
+
+// ownRoot is the repository this file was built from: go run compiles it
+// in place, so its path names the checkout.
+func ownRoot() (string, error) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok || !filepath.IsAbs(file) {
+		return "", fmt.Errorf("cannot tell which repository this command belongs to (%q); run it with go run ./scripts/residue, without -trimpath", file)
+	}
+	return filepath.Dir(filepath.Dir(filepath.Dir(file))), nil
+}
+
+// built is the path of scripts/residue/check built from its sources as
+// they are now: bin/residue-DIGEST, built when missing. Builds of earlier
+// states are removed.
+func built(root string) (string, error) {
+	cacheFile := filepath.Join(root, "bin", "residue.sources")
+	cache := source.Load(cacheFile)
+	c, err := cache.Closure(root, "scripts/residue/check")
+	if err != nil {
+		return "", err
+	}
+	if err := cache.Save(cacheFile); err != nil {
+		return "", err
+	}
+	bin := filepath.Join(root, "bin", "residue-"+c.Digest[:16])
+	if _, err := os.Stat(bin); err == nil {
+		return bin, nil
+	}
+	tmp := fmt.Sprintf("%s.%d", bin, os.Getpid())
+	build := exec.Command("go", "build", "-o", tmp, "./scripts/residue/check")
+	build.Dir, build.Stdout, build.Stderr = root, os.Stderr, os.Stderr
+	if err := build.Run(); err != nil {
+		os.Remove(tmp)
+		return "", fmt.Errorf("go build ./scripts/residue/check: %v", err)
+	}
+	if err := os.Rename(tmp, bin); err != nil {
+		return "", err
+	}
+	old, _ := filepath.Glob(filepath.Join(root, "bin", "residue-*"))
+	for _, o := range old {
+		if o != bin && !strings.Contains(filepath.Base(o), ".") {
+			os.Remove(o)
+		}
+	}
+	return bin, nil
 }
