@@ -31,6 +31,7 @@ import (
 // It builds Go because the question is what the built program does when it runs, which no
 // in-process check answers.
 func TestExternGoStructUnionVariant(t *testing.T) {
+	needsBuild(t)
 	const srvSrc = `import http
 
 type ServeInvalidLimits { Err http.InvalidLimits }
@@ -144,7 +145,6 @@ func main() needs Console {
 	}
 
 	// 2. End-to-end native compile + run via ergo CLI under ERGO_FALLBACK=off.
-	needsBuild(t)
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "srv"), 0o755); err != nil {
 		t.Fatal(err)

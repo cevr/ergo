@@ -41,6 +41,9 @@ var implementedFamilies = []string{
 	// law_run_test.go); the run build this test lowers skips it whole
 	// (stage E3b-2).
 	"LawDecl", "call:LawOp",
+	// A machine law's reaches, path, invariant or leadsto clause is the
+	// law's, skipped with it (syntax.Inspect visits it since 01240c785).
+	"LawReach",
 	// A machine declaration lowers to a plan value (lower-v1 stage 4,
 	// machine.go; TestMachinePlanValues), and the value converts to the
 	// prelude's Machine (ConvMachine).

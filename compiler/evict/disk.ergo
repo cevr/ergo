@@ -1,0 +1,212 @@
+import filepath
+import fs
+import option
+import time
+
+// Item is what an eviction reads of one path, not following a link: its
+// name, whether it is a folder or a regular file, its apparent size, its
+// modification time in Unix nanoseconds and its device and inode.
+type Item {
+	Name    string,
+	Dir     bool,
+	Regular bool,
+	Size    int64,
+	MTime   int64,
+	Dev     uint64,
+	Ino     uint64,
+}
+
+// Unread is a path the disk could not read or change; an eviction takes
+// it as a miss, never as a failure of the write that started it.
+type Unread { Path string }
+
+// Held is a lock Disk.Lock took, given back by Disk.Unlock.
+type Held { Path string, lock option.Option[fs.FileLock] }
+
+// Disk is what an eviction reads and changes of the store: the contract
+// HostDisk keeps on the host and MemoryDisk in memory.
+type Disk {
+	// List is the folder's children, sorted by name, each as Look gives it.
+	List(dir string) []Item fails Unread,
+	// Look is the path's item, not following a link.
+	Look(path string) Item fails Unread,
+	// Follow is the path's item after its links (an executable's status).
+	Follow(path string) Item fails Unread,
+	Read(path string) string fails Unread,
+	// Append adds text at the file's end in one write, making the file.
+	Append(path string, text string) fails Unread,
+	// Replace writes the file whole by a rename: a reader sees the old or
+	// the new text, never a part.
+	Replace(path string, text string) fails Unread,
+	// Lock takes the exclusive flock of the file (made when missing) or
+	// folder at path without waiting: None when another open holds it.
+	Lock(path string) option.Option[Held],
+	Unlock(h Held),
+	Move(from string, to string) fails Unread,
+	// Remove removes one file.
+	Remove(path string) fails Unread,
+	// RemoveTree removes the tree at path, giving a read-only folder its
+	// write bit back first.
+	RemoveTree(path string),
+	MakeDirs(path string) fails Unread,
+}
+
+// HostDisk is the host's Disk.
+type HostDisk { host fs.Host, run string } implements Disk
+
+// NewHostDisk is the Disk of host for the process named run (its process
+// id), which names its temporary files.
+func NewHostDisk(host fs.Host, run string) HostDisk { HostDisk{host: host, run: run} }
+
+func itemOf(name string, e fs.Entry) Item {
+	let dir = match e.Kind {
+	case fs.DirEntry:
+		true
+	case fs.FileEntry | fs.SymlinkEntry | fs.OtherEntry:
+		false
+	}
+	let regular = match e.Kind {
+	case fs.FileEntry:
+		true
+	case fs.DirEntry | fs.SymlinkEntry | fs.OtherEntry:
+		false
+	}
+	Item{
+		Name:    name,
+		Dir:     dir,
+		Regular: regular,
+		Size:    int64(e.Size),
+		MTime:   time.UnixSeconds(e.ModTime)*int64(1000000000) + time.Nanosecond(e.ModTime),
+		Dev:     fs.Dev(e.ID),
+		Ino:     fs.Ino(e.ID),
+	}
+}
+
+// List is the children of dir on the host.
+func List(d HostDisk, dir string) []Item fails Unread {
+	let children = d.host.ReadDirEntries(dir) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{dir}
+	}
+	let mut out = []Item{}
+	for c in children {
+		out = out.Append(itemOf(c.Name, c.Entry))
+	}
+	out
+}
+
+// Look is path's item on the host.
+func Look(d HostDisk, path string) Item fails Unread {
+	let e = d.host.ReadEntry(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+	itemOf(filepath.Base(path), e)
+}
+
+// Follow is path's item on the host after its links.
+func Follow(d HostDisk, path string) Item fails Unread {
+	let real = fs.Resolve(d.host, path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+	try d.Look(real)
+}
+
+// Read is the file's text on the host.
+func Read(d HostDisk, path string) string fails Unread {
+	d.host.ReadFile(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+}
+
+// Append adds text to the file on the host.
+func Append(d HostDisk, path string, text string) fails Unread {
+	d.host.AppendFile(path, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+}
+
+// Replace writes the file on the host by a rename of a file beside it.
+func Replace(d HostDisk, path string, text string) fails Unread {
+	let tmp = path + ".tmp-" + d.run
+	d.host.WriteFile(tmp, text) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+	d.host.Rename(tmp, path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
+		d.host.Remove(tmp) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		return Unread{path}
+	}
+}
+
+// Lock takes path's flock on the host without waiting.
+func Lock(d HostDisk, path string) option.Option[Held] {
+	let got = fs.LockFile(d.host, path, 0ns) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return option.None
+	}
+	match got {
+	case option.Some{l}:
+		option.Some{Held{Path: path, lock: option.Some[fs.FileLock]{l}}}
+	case option.None:
+		option.None
+	}
+}
+
+// Unlock gives h back on the host.
+func Unlock(d HostDisk, h Held) {
+	match h.lock {
+	case option.Some{l}:
+		fs.UnlockFile(d.host, l)
+	case option.None:
+	}
+}
+
+// Move renames from to to on the host.
+func Move(d HostDisk, from string, to string) fails Unread {
+	d.host.Rename(from, to) catch {
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
+		return Unread{from}
+	}
+}
+
+// Remove removes the file at path on the host.
+func Remove(d HostDisk, path string) fails Unread {
+	d.host.Remove(path) catch {
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return Unread{path}
+	}
+}
+
+// RemoveTree removes the tree at path on the host.
+func RemoveTree(d HostDisk, path string) {
+	with context { fs.Files: d.host, fs.Writes: d.host } {
+		fs.RemoveAll(path) catch {
+		case fs.Denied | fs.Failed:
+			writable(d, path)
+			fs.RemoveAll(path) catch { case fs.Denied | fs.Failed: }
+		}
+	}
+}
+
+func writable(d HostDisk, path string) {
+	let e = d.host.ReadEntry(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+	match e.Kind {
+	case fs.DirEntry:
+		d.host.Chmod(path, fs.SharedDir()) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		let names = d.host.ReadDir(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
+		for n in names {
+			writable(d, filepath.Join([]string{path, n}))
+		}
+	case fs.FileEntry | fs.SymlinkEntry | fs.OtherEntry:
+	}
+}
+
+// MakeDirs makes the folder path and its parents on the host.
+func MakeDirs(d HostDisk, path string) fails Unread {
+	d.host.MkdirAll(path) catch { case fs.Denied | fs.Failed: return Unread{Path: path} }
+}

@@ -224,6 +224,7 @@ func main() needs Console | Ambient {
 // text fallbacks, passes evaluation, and executes cleanly when compiled.
 // builds Go because Task ownership and host compilation across yielded task.Task values must hold end-to-end in the native runtime.
 func TestTaskGoReturnsTaskLowersInIR(t *testing.T) {
+	needsBuild(t)
 	file, err := syntax.Parse(taskReturnIRSource)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -270,7 +271,6 @@ func TestTaskGoReturnsTaskLowersInIR(t *testing.T) {
 		}
 	}
 
-	needsBuild(t)
 	cli := ergoCLI(t)
 	runCmd := exec.Command(cli, "run", srcPath)
 	runCmd.Dir = dir
