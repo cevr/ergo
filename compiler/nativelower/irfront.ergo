@@ -154,13 +154,15 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 }
 
 // OpsOfIR are the ops each function of the IR file src lowers to, after
-// dispatch and inlining (what LowerPackage emits code for): one line per
+// dispatch, inlining, promotion and dead-store elimination (what
+// LowerPackage emits code for): one line per
 // function, its name then its ops' names. The counted guards read it.
 func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
 	let p = Pruned(Coalesced(ssaopt.Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))), true)))
 	let mut out = []string{}
-	for f in p.Funcs {
+	for f0 in p.Funcs {
+		let f = deadStores(p, elemAddrs(p, promoteFunc(p, f0)))
 		let mut b = strings.NewBuilder()
 		b.WriteString(f.Name)
 		for op in f.Ops {

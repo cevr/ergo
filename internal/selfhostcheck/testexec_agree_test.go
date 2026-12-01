@@ -29,7 +29,8 @@ import (
 // evaluated mark aside (bin/ergo answers some of these with its compiled
 // binary, the self-hosted runner from its evaluator: same verdict, same
 // text); where it refuses (exit 2), bin/ergo answered from its compiled
-// binary too (no evaluated line). A failing seed prints the package
+// binary too (no evaluated line), and each verdict it decided before
+// refusing is one of bin/ergo's lines. A failing seed prints the package
 // source, both outputs and the replay command.
 //
 // It builds Go because the property runs the two CLIs as their users do,
@@ -187,6 +188,12 @@ func testexecDisagreement(self, ref testexecRun) string {
 	if self.exit == 2 && (strings.Contains(self.stderr, ": refused: ") || strings.Contains(self.stderr, "needs the compiled test runner")) {
 		if evaluatedRun(ref.stdout) {
 			return "the self-hosted runner refused a run bin/ergo answered from its evaluator"
+		}
+		refOut := strings.ReplaceAll(ref.stdout, evaluatedMark, "")
+		for _, line := range strings.SplitAfter(strings.ReplaceAll(self.stdout, evaluatedMark, ""), "\n") {
+			if line != "" && !strings.HasPrefix(line, "\t") && !strings.Contains(refOut, line) {
+				return "a verdict the self-hosted runner decided before refusing differs from bin/ergo's: " + line
+			}
 		}
 		return ""
 	}

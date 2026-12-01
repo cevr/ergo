@@ -350,6 +350,7 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
 		Jobs:      opts.Jobs,
+		JobsSet:   true,
 		Seed:      opts.Seed,
 		StdDir:    "",
 		EvalSteps: 0,
@@ -464,13 +465,13 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
 		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
 		if compileErrs.Len() > 0 {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: "", Reason: "the evaluator cannot compile the program: " + compileErrs[0].Reason}))
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
 			continue
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
 		let replayed = firstStored(stored, want)
 		if replayed != "" {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: replayed, Reason: "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet"}))
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, replayed, "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet")))
 			continue
 		}
 		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source) catch {
@@ -488,13 +489,13 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		let tDir = filepath.Dir(opts.UpdateTimings)
 		if tDir != "" && tDir != "." {
 			fs.Writes.MkdirAll(tDir) catch {
-			case fs.Denied, fs.Failed:
+			case fs.Denied | fs.Failed:
 				emitTestError(opts.Json, 2, tDir+": cannot create timings directory")
 				return 2
 			}
 		}
 		fs.Writes.WriteFile(opts.UpdateTimings, testexec.RenderTimingsJSON(timings)) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			emitTestError(opts.Json, 2, opts.UpdateTimings+": cannot write timings file")
 			return 2
 		}
@@ -564,7 +565,7 @@ func declaredVerdictNames(obs testexec.ObligationStore, pkgID uint32, sel testex
 
 func storedCaseNames(path string) Map[string, bool] needs fs.Files {
 	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Map[string, bool]{}
 	}
 	let mut out = Map[string, bool]{}
@@ -593,6 +594,10 @@ func firstStored(stored Map[string, bool], want []string) string {
 
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
 	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	let mut more = ""
+	for o in u.Others {
+		more = more + "ergo test: " + label + ": refused: " + o + "\n"
+	}
 	testexec.PackageOutcome{
 		Label:      label,
 		TimingKey:  timingKey,
@@ -602,8 +607,8 @@ func refusedOutcome(label string, timingKey string, u testexec.Undecided) testex
 		ExitCode:   2,
 		DurationMs: int64(0),
 		Replays:    []string{},
-		Stdout:     "",
-		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n",
+		Stdout:     u.Decided,
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n" + more,
 	}
 }
 
@@ -648,11 +653,11 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/empty/lib.ergo", "func Double(x int) int {\n\tx + x\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeEmpty, outEmpty, _) = runTestIn(mem, []string{"./empty", "--json"})
@@ -664,7 +669,7 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/p.ergo", "func two() int {\n\t2\n}\n\ntest Smoke {\n\tassert 1 == 1\n}\n\ntest OneIsTwo {\n\tassert two() == 1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeRun, outRun, errRun) = runTestIn(mem, []string{"./pkg", "--seed", "7", "--fresh"})
@@ -687,13 +692,13 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert codeNoLaw == 1 && outNoLaw == "FAIL no law Nope in this package (--law)\n"
 	assert errNoLaw == "error: no law Nope\n"
 
-	mem.MkdirAll("/ws/stored") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/stored") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/stored/s.ergo", "law Small(x uint8) {\n\tx < uint8(250)\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.cases", "property main.Small tape h1:AAAA fa\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (codeStored, outStored, errStored) = runTestIn(mem, []string{"./stored"})

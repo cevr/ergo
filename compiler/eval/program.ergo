@@ -713,6 +713,43 @@ func ImportStoreType(prog mut Program, ctx mut TypeImportCtx, t dense.ID[store.T
 }
 
 func substGenericRuntimeType(tp mut TypePool, t uint32, args []uint32) uint32 {
+	let mut seen = Map[uint32, uint32]{}
+	substRuntimeTypeWith(tp, t, args, &seen)
+}
+
+func mentionsSubstParam(tp TypePool, t uint32, n int, visited mut Map[uint32, bool]) bool {
+	if int(t) >= tp.Kind.Len() {
+		return false
+	}
+	let k = tp.Kind[int(t)]
+	if k == KindParam {
+		let pos = int(tp.Aux[int(t)])
+		return pos >= 0 && pos < n
+	}
+	if k == KindSlice || k == KindArray || k == KindPointer {
+		return mentionsSubstParam(tp, tp.Elem[int(t)], n, visited)
+	}
+	if k == KindMap {
+		return mentionsSubstParam(tp, tp.Elem[int(t)], n, visited) || mentionsSubstParam(tp, tp.Aux[int(t)], n, visited)
+	}
+	if k == KindTuple || k == KindRecord {
+		if k == KindRecord {
+			if (*visited).Get(t) != option.None {
+				return false
+			}
+			(*visited)[t] = true
+		}
+		let start = int(tp.Aux[int(t)])
+		for i in 0..int(tp.Count[int(t)]) {
+			if mentionsSubstParam(tp, tp.FieldType[start+i], n, visited) {
+				return true
+			}
+		}
+	}
+	false
+}
+
+func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map[uint32, uint32]) uint32 {
 	if int(t) >= tp.Kind.Len() {
 		return t
 	}
@@ -725,23 +762,23 @@ func substGenericRuntimeType(tp mut TypePool, t uint32, args []uint32) uint32 {
 		return t
 	}
 	if k == KindSlice {
-		return InternSlice(tp, substGenericRuntimeType(tp, tp.Elem[int(t)], args))
+		return InternSlice(tp, substRuntimeTypeWith(tp, tp.Elem[int(t)], args, seen))
 	}
 	if k == KindArray {
-		return InternArray(tp, tp.Aux[int(t)], substGenericRuntimeType(tp, tp.Elem[int(t)], args))
+		return InternArray(tp, tp.Aux[int(t)], substRuntimeTypeWith(tp, tp.Elem[int(t)], args, seen))
 	}
 	if k == KindMap {
-		return InternMap(tp, substGenericRuntimeType(tp, tp.Elem[int(t)], args), substGenericRuntimeType(tp, tp.Aux[int(t)], args))
+		return InternMap(tp, substRuntimeTypeWith(tp, tp.Elem[int(t)], args, seen), substRuntimeTypeWith(tp, tp.Aux[int(t)], args, seen))
 	}
 	if k == KindPointer {
-		return InternPointer(tp, substGenericRuntimeType(tp, tp.Elem[int(t)], args))
+		return InternPointer(tp, substRuntimeTypeWith(tp, tp.Elem[int(t)], args, seen))
 	}
 	if k == KindTuple {
 		let start = int(tp.Aux[int(t)])
 		let cnt = int(tp.Count[int(t)])
 		let mut elems = []uint32{}
 		for i in 0..cnt {
-			elems = elems.Append(substGenericRuntimeType(tp, tp.FieldType[start+i], args))
+			elems = elems.Append(substRuntimeTypeWith(tp, tp.FieldType[start+i], args, seen))
 		}
 		return InternTuple(tp, elems)
 	}
@@ -751,22 +788,23 @@ func substGenericRuntimeType(tp mut TypePool, t uint32, args []uint32) uint32 {
 		if cnt == 0 {
 			return t
 		}
-		let mut changed = false
-		let mut names = []string{}
-		let mut fts = []uint32{}
-		for i in 0..cnt {
-			let oldT = tp.FieldType[start+i]
-			let newT = substGenericRuntimeType(tp, oldT, args)
-			if newT != oldT {
-				changed = true
-			}
-			names = names.Append(tp.FieldName[start+i])
-			fts = fts.Append(newT)
+		match (*seen).Get(t) {
+		case option.Some{inst}:
+			return inst
+		case option.None:
 		}
-		if !changed {
+		let mut visited = Map[uint32, bool]{}
+		if !mentionsSubstParam(*tp, t, args.Len(), &visited) {
 			return t
 		}
 		let nt = AllocNamedType(tp, KindRecord, tp.Pkg[int(t)], tp.Name[int(t)], uint32(0))
+		(*seen)[t] = nt
+		let mut names = []string{}
+		let mut fts = []uint32{}
+		for i in 0..cnt {
+			names = names.Append(tp.FieldName[start+i])
+			fts = fts.Append(substRuntimeTypeWith(tp, tp.FieldType[start+i], args, seen))
+		}
 		SetRecordFields(tp, nt, names, fts)
 		return nt
 	}
@@ -1048,4 +1086,47 @@ func RegisterPackageTypes(prog mut Program, pkgIdx uint32, pkgPath string, d loa
 law ProgramInitPreallocatesTypeArgZero() {
 	let p = NewProgram()
 	p.TypeArgRuns.Len() == 1 && p.Arena.Strs.Len() == 1 && p.Types.Kind.Len() >= 18
+}
+
+// Records R0..R(n-1), each holding a slice of the next (a cycle), and the
+// record at index p (when p < n) also holding the type parameter:
+// substitution terminates, leaves a cycle that mentions no parameter as it
+// is, and otherwise gives one instance per record whose cycle closes on
+// itself.
+law SubstitutionTerminatesOnRecordCycles(size uint8, at uint8) {
+	let n = 1 + int(size%uint8(4))
+	let p = int(at % uint8(8))
+	let mut tp = NewTypePool()
+	let param = InternParam(&tp, uint32(0))
+	let mut recs = []uint32{}
+	for i in 0..n {
+		recs = recs.Append(AllocNamedType(&tp, KindRecord, uint32(0), "R\(i)", uint32(0)))
+	}
+	for i in 0..n {
+		let next = InternSlice(&tp, recs[(i+1)%n])
+		if i == p {
+			SetRecordFields(&tp, recs[i], []string{"Next", "V"}, []uint32{next, param})
+		} else {
+			SetRecordFields(&tp, recs[i], []string{"Next"}, []uint32{next})
+		}
+	}
+	let got = substGenericRuntimeType(&tp, recs[0], []uint32{TypeInt})
+	if p >= n {
+		return got == recs[0]
+	}
+	let mut cur = got
+	for _ in 0..n {
+		cur = tp.Elem[int(tp.FieldType[int(tp.Aux[int(cur)])])]
+	}
+	got != recs[0] && cur == got
+}
+
+// The smallest repro of the 2026-12-01 stack overflow (wf10
+// TESTEXEC-RUNS-BODIES part 4): a generic literal's substitution walked a
+// generic-free record that holds a slice of itself and never returned.
+test GenericLiteralOverRecursiveRecordCompiles {
+	let src = "type Node { Kids []Node }\n\ntype Box[T] { V T, N Node }\n\ntest Builds {\n\tlet b = Box[int]{V: 1, N: Node{Kids: []Node{Node{Kids: []Node{}}}}}\n\tassert b.N.Kids.Len() == 1\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok Builds"
 }

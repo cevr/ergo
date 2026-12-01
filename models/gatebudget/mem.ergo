@@ -106,7 +106,7 @@ type Mems {
 
 func memWorld() Mems {
 	Mems{Pc: []int{0, 0, 0}, Done: []int{0, 0, 0}, Ticket: []int{-1, -1, -1}, NextTicket: 0,
-		Held: []int{0, 0, 0}, Use: []int{0, 0, 0}, Peak: []int{0, 0, 0}, MaxSeen: []int{0, 0, 0}, MPasses: []int{0, 0, 0}, MPassed: false,
+		Held:   []int{0, 0, 0}, Use: []int{0, 0, 0}, Peak: []int{0, 0, 0}, MaxSeen: []int{0, 0, 0}, MPasses: []int{0, 0, 0}, MPassed: false,
 		Passed: false, UnknownKill: false, EarlyKill: false, LowKill: false, MemWaits: false, OwnKill: false, SliceKill: false, RaisedWait: false}
 }
 
@@ -201,9 +201,9 @@ func mLaneUsed(c Mems) int {
 	return n
 }
 
-func coresFit(c Mems, r int) bool { mCores(c) + mWidth(r) <= MB }
+func coresFit(c Mems, r int) bool { mCores(c)+mWidth(r) <= MB }
 
-func memFit(c Mems, r int) bool { mMem(c) + resOf(c, r) <= MM }
+func memFit(c Mems, r int) bool { mMem(c)+resOf(c, r) <= MM }
 
 // mFits reports admission: by cores and memory; by cores alone under
 // ByCores.
@@ -357,7 +357,7 @@ func memNext(m int, c0 Mems, a MemAct) Option[Mems] {
 			}
 			c.OwnKill = true
 			c = finish(m, c, r, real)
-		} else if mReal(c) + real > MM {
+		} else if mReal(c)+real > MM {
 			c.SliceKill = true
 			c = finish(m, c, r, real)
 		} else {
@@ -411,9 +411,9 @@ func memNextNotIdle(c Mems) bool {
 	return !(coresFit(c, r) && memFit(c, r))
 }
 
-func memInOrder(c Mems) bool       { !c.Passed }
-func unknownNotCapped(c Mems) bool { !c.UnknownKill }
-func killedPastOwnPeak(c Mems) bool { !c.EarlyKill }
+func memInOrder(c Mems) bool            { !c.Passed }
+func unknownNotCapped(c Mems) bool      { !c.UnknownKill }
+func killedPastOwnPeak(c Mems) bool     { !c.EarlyKill }
 func notKilledBelowDefault(c Mems) bool { !c.LowKill }
 
 func overMemory(c Mems) bool    { !withinMemory(c) }

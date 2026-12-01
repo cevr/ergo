@@ -1,0 +1,34 @@
+// A let's alternatives bind the same names and together match every
+// value (rows.md, Totality 1 and 6).
+type Shape = Circle{R int} | Square{S int} | Dot{}
+
+// Names binds r in one alternative and q in the other, and leaves Dot out.
+func Names(sh Shape) int {
+	let Circle{r} | Square{q} = sh
+	r
+}
+
+// Cover leaves Dot out.
+func Cover(sh Shape) int {
+	let Circle{r} | Square{r} = sh
+	r
+}
+
+// Each binds n in one element's alternatives only.
+func Each(shs []Shape) int {
+	let mut t = 0
+	for Circle{n} | Square{_} | Dot in shs {
+		t = t + n
+	}
+	t
+}
+
+type Pair = One{N int} | Two{N int}
+
+// Unread binds n and never reads it.
+func Unread(p Pair) int {
+	let One{n} | Two{n} = p
+	1
+}
+
+func main() {}

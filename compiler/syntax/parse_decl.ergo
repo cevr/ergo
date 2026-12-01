@@ -1188,12 +1188,15 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 		next(p)
 	}
 	let pm = mark(p.t)
+	let saved = p.orAllowed
+	p.orAllowed = !top
 	for {
 		pushW(&p.t, parseLetPattern(p))
 		if !got(p, Comma) {
 			break
 		}
 	}
+	p.orAllowed = saved
 	let np = mark(p.t) - pm
 	let mut names = true
 	for j in pm..mark(p.t) {
@@ -1213,6 +1216,17 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	let mut typ = none
 	if !(p.tk == Assign || p.tk == Semicolon || p.tk == RBrace || p.tk == EOF) {
 		typ = some(parseType(p, ctxDecl))
+	}
+	if pattern != none && !p.failed && expandCount(p, pattern-uint32(1)) > 1 {
+		// A let's alternatives mean a match on its value (rows.md,
+		// Totality 6), whose names bind as a case's do.
+		if mutTok != none {
+			errorNode(p, pattern-uint32(1), "a let mut binds no alternatives: bind them with let, then copy into a let mut")
+		} else if typ != none {
+			errorNode(p, typ-uint32(1), "a let with alternatives matches its value's own type: convert the value, not the pattern")
+		} else {
+			boundPattern(p, pattern-uint32(1), "this let pattern")
+		}
 	}
 	let mut assign = none
 	let mut value = none
@@ -1240,11 +1254,12 @@ func parseLetDecl(p mut parser, doc uint32, top bool) uint32 {
 	mkVarDecl(&p.t, mark(p.t), doc, none, letTok, mutTok, spec)
 }
 
-// parseLetPattern parses one pattern of a let. A name followed by a slice
-// or array type is the name.
+// parseLetPattern parses one pattern of a let, its alternatives separated
+// by | in a local let. A name followed by a slice or array type is the
+// name.
 func parseLetPattern(p mut parser) uint32 {
 	if p.tk == Ident && opensCollection(p, 1) {
 		return parseIdent(p)
 	}
-	parsePattern(p)
+	parseAlternatives(p)
 }
