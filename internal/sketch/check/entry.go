@@ -739,27 +739,22 @@ func (c *checker) checkEntry() {
 	if d.Type.Defects {
 		c.errorf(d.Type, CodeEntry, "main cannot declare defects: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf")
 	}
+	// The host provides the prelude's Console and Ambient, and the build
+	// go.Foreign (rows.md, Capability rows 4).
 	if f.Sig != nil && f.Sig.Uses != nil {
 		for _, cap := range f.Sig.Uses.Elems() {
-			if !hostProvides(cap) {
-				c.errorf(d.Name, CodeOutside, "main needs %s, and the host provides only Console and Ambient; bind it with a with block inside main", cap)
+			n, ok := cap.(*Named)
+			if ok && IsGoForeign(n) {
+				continue
 			}
+			if ok {
+				if o := n.origin().Obj; o != nil && (o.Name == "Console" || o.Name == "Ambient") && o.Pkg != nil && o.Pkg.Path == stdlib.PreludePath {
+					continue
+				}
+			}
+			c.errorf(d.Name, CodeOutside, "main needs %s, and the host provides only Console and Ambient; bind it with a with block inside main", cap)
 		}
 	}
-}
-
-// hostProvides reports whether the entry's host provides cap: the
-// prelude's Console and Ambient, and go.Foreign, which the build provides
-// (rows.md, Capability rows 4).
-func hostProvides(cap Type) bool {
-	n, ok := cap.(*Named)
-	if !ok {
-		return false
-	}
-	if IsGoForeign(n) {
-		return true
-	}
-	return n.Obj.Pkg != nil && n.Obj.Pkg.Path == "prelude" && (n.Obj.Name == "Console" || n.Obj.Name == "Ambient")
 }
 
 // checkErrorMethods reports a function Error on an error type: the emitter
