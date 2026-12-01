@@ -22,7 +22,15 @@ type Head {
 	Scope   option.Option[HeadScope],
 	Entry   option.Option[HeadEntry],
 	Reads   []HeadRead,
+	Tabs    []HeadTab,
 }
+
+// HeadTab is a pure function's memo table in the Go text (the Go
+// lowering's tabulate.go): its Flags and Vals arrays and the function
+// Fill that fills an entry by calling Func. A reader that keeps no table
+// reads (&Flags[i]).Ready() as false and Fill(i, a…) as Func(a…): Func is
+// pure, so the call returns what the table would.
+type HeadTab { Func string, Flags string, Vals string, Fill string }
 
 // HeadRead is a getter of the Go text: Func returns the Go package
 // variable Var (path.Name) as it is, so a reader of the IR alone may give
@@ -36,8 +44,10 @@ type HeadImport { Name string, Path string }
 // (Methods), "alias" or "defined" (Of, the type it is or is made from);
 // Params are a generic type's type parameters as written. Text, for a
 // record whose text the program writes, are its fields in the text's
-// order (the record's declaration order).
-type HeadType { Name string, Kind string, Params []string, Fields []HeadVar, Methods []HeadFunc, Of string, Text []HeadText }
+// order (the record's declaration order). Ergo, for a record of the
+// entry's failure row, is the name its failure report prints before its
+// text ("" for any other type).
+type HeadType { Name string, Kind string, Params []string, Fields []HeadVar, Methods []HeadFunc, Of string, Text []HeadText, Ergo string }
 
 // HeadText is one field of a record's text: Label, the Ergo name the text
 // prints, and Field, the struct field that holds it.
@@ -66,7 +76,11 @@ type HeadScope { Type string, Field string }
 // returns the program's failure. Host are the capabilities the host
 // provides in that environment. Exit, when Func fails, is the exit cause:
 // the failure the exit report ends the program with by its own status.
-type HeadEntry { Func string, Env string, Fails bool, Host []string, Exit option.Option[HeadExit] }
+// Failures are the types of Func's failure row in its order, each
+// declared by the head: one whose type has an Ergo name is reported as
+// "error: " + Ergo + "{" + its Text's "Label:value" joined by spaces +
+// "}" with status 1; a reader refuses a row member without one.
+type HeadEntry { Func string, Env string, Fails bool, Host []string, Exit option.Option[HeadExit], Failures []string }
 
 // HeadExit is main's exit cause (runtime.md, Exit causes), a front-end
 // fact: the Go type of the failure the exit report treats as the exit,
@@ -76,7 +90,7 @@ type HeadExit { Type string, Code string, Message string }
 
 // EmptyHead is the head of a file that has none.
 func EmptyHead() Head {
-	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Scope: option.None, Entry: option.None, Reads: []HeadRead{}}
+	Head{Imports: []HeadImport{}, Types: []HeadType{}, Funcs: []HeadFunc{}, Vars: []HeadVar{}, Bodies: NewBuilder(1).file, Task: option.None, Scope: option.None, Entry: option.None, Reads: []HeadRead{}, Tabs: []HeadTab{}}
 }
 
 // ReadHead is the head of the IR file text (EmptyHead when it has none).
@@ -222,7 +236,7 @@ func headOf(h jobj) Head fails Malformed {
 			let x = try objOf(tv, "a text field")
 			text = text.Append(HeadText{Label: strOf(field(x, "label")), Field: strOf(field(x, "field"))})
 		}
-		out.Types = out.Types.Append(HeadType{Name: strOf(field(o, "name")), Kind: strOf(field(o, "kind")), Params: strsOf(field(o, "params")), Fields: fields, Methods: methods, Of: strOf(field(o, "of")), Text: text})
+		out.Types = out.Types.Append(HeadType{Name: strOf(field(o, "name")), Kind: strOf(field(o, "kind")), Params: strsOf(field(o, "params")), Fields: fields, Methods: methods, Of: strOf(field(o, "of")), Text: text, Ergo: strOf(field(o, "ergo"))})
 	}
 	let mut formals = Map[string, []string]{}
 	for v in itemsOf(field(h, "funcs")) {
@@ -259,11 +273,15 @@ func headOf(h jobj) Head fails Malformed {
 			let x = try objOf(xv, "the exit cause")
 			option.Some[HeadExit]{Value: HeadExit{Type: strOf(field(x, "type")), Code: strOf(field(x, "code")), Message: strOf(field(x, "message"))}}
 		}
-		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit}}
+		out.Entry = option.Some[HeadEntry]{Value: HeadEntry{Func: strOf(field(e, "func")), Env: strOf(field(e, "env")), Fails: boolOf(field(e, "fails")), Host: strsOf(field(e, "host")), Exit: exit, Failures: strsOf(field(e, "failures"))}}
 	}
 	for v in itemsOf(field(h, "reads")) {
 		let o = try objOf(v, "a read")
 		out.Reads = out.Reads.Append(HeadRead{Func: strOf(field(o, "func")), Var: strOf(field(o, "var"))})
+	}
+	for v in itemsOf(field(h, "tabs")) {
+		let o = try objOf(v, "a table")
+		out.Tabs = out.Tabs.Append(HeadTab{Func: strOf(field(o, "func")), Flags: strOf(field(o, "flags")), Vals: strOf(field(o, "vals")), Fill: strOf(field(o, "fill"))})
 	}
 	out
 }
@@ -335,6 +353,9 @@ func WriteHead(h Head) string fails Malformed {
 			}
 			b.WriteByte(']')
 		}
+		if t.Ergo != "" {
+			b.WriteString(",\"ergo\":" + Quote(t.Ergo))
+		}
 		b.WriteByte('}')
 	}
 	b.WriteString("],\"funcs\":[")
@@ -371,6 +392,9 @@ func WriteHead(h Head) string fails Malformed {
 			b.WriteString(",\"exit\":{\"type\":" + Quote(x.Value.Type) + ",\"code\":" + Quote(x.Value.Code) + ",\"message\":" + Quote(x.Value.Message) + "}")
 		case option.None:
 		}
+		if e.Value.Failures.Len() > 0 {
+			b.WriteString(",\"failures\":" + quotedList(e.Value.Failures))
+		}
 		b.WriteByte('}')
 	case option.None:
 	}
@@ -379,6 +403,14 @@ func WriteHead(h Head) string fails Malformed {
 		for i, r in h.Reads {
 			comma(&b, i)
 			b.WriteString("{\"func\":" + Quote(r.Func) + ",\"var\":" + Quote(r.Var) + "}")
+		}
+		b.WriteByte(']')
+	}
+	if h.Tabs.Len() > 0 {
+		b.WriteString(",\"tabs\":[")
+		for i, t in h.Tabs {
+			comma(&b, i)
+			b.WriteString("{\"func\":" + Quote(t.Func) + ",\"flags\":" + Quote(t.Flags) + ",\"vals\":" + Quote(t.Vals) + ",\"fill\":" + Quote(t.Fill) + "}")
 		}
 		b.WriteByte(']')
 	}
@@ -448,17 +480,18 @@ func headSample(k int, failing bool) string fails Malformed {
 	let h = Head{
 		Imports: []HeadImport{HeadImport{Name: "rt", Path: "ergo.local/prototype/runtime/rt"}},
 		Types:   []HeadType{
-			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: "", Text: []HeadText{HeadText{Label: "env", Field: "env"}, HeadText{Label: "v", Field: "v"}}},
-			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: "", Text: []HeadText{}},
-			HeadType{Name: n + "Ref", Kind: "alias", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{}, Of: "*" + n, Text: []HeadText{}},
+			HeadType{Name: n, Kind: "struct", Params: params, Fields: []HeadVar{HeadVar{Name: "v", Type: "int"}, HeadVar{Name: "env", Type: "*Env"}}, Methods: []HeadFunc{}, Of: "", Text: []HeadText{HeadText{Label: "env", Field: "env"}, HeadText{Label: "v", Field: "v"}}, Ergo: if failing { "fs." + n } else { "" }},
+			HeadType{Name: "I" + strconv.Itoa(k), Kind: "interface", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{HeadFunc{Name: "M", Recv: "", Params: []string{"*rt.Task", "int"}, Results: []string{"int"}}}, Of: "", Text: []HeadText{}, Ergo: ""},
+			HeadType{Name: n + "Ref", Kind: "alias", Params: []string{}, Fields: []HeadVar{}, Methods: []HeadFunc{}, Of: "*" + n, Text: []HeadText{}, Ergo: ""},
 		},
 		Funcs:  []HeadFunc{HeadFunc{Name: n + ".M", Recv: "*" + n, Params: []string{"*rt.Task", "int"}, Results: if failing { []string{"int", "error"} } else { []string{"int"} }}},
 		Vars:   []HeadVar{HeadVar{Name: "g", Type: "[]int"}},
 		Bodies: body,
 		Task:   if k%3 == 0 { option.None } else { option.Some[HeadTask]{Value: HeadTask{Type: "*rt.Task", Field: "task", Poll: "Check"}} },
 		Scope:  if k%2 == 0 { option.None } else { option.Some[HeadScope]{Value: HeadScope{Type: "*ergo.Scope", Field: "with"}} },
-		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }}} },
+		Entry:  if k%3 == 0 { option.None } else { option.Some[HeadEntry]{Value: HeadEntry{Func: "main_1", Env: "Env", Fails: failing, Host: []string{}, Exit: if failing { option.Some[HeadExit]{Value: HeadExit{Type: "x/v1.Exit", Code: "Code", Message: "Message"}} } else { option.None }, Failures: if failing { []string{n, "I" + strconv.Itoa(k)} } else { []string{} }}} },
 		Reads:  if k%2 == 0 { []HeadRead{} } else { []HeadRead{HeadRead{Func: "ergo__GoGOOS", Var: "runtime.GOOS"}} },
+		Tabs:   if k%2 == 0 { []HeadTab{} } else { []HeadTab{HeadTab{Func: "yes", Flags: "ergo__tabyesK", Vals: "ergo__tabyesV", Fill: "ergo__tabyesFill"}, HeadTab{Func: n, Flags: n + "K", Vals: n + "V", Fill: n + "Fill"}} },
 	}
 	try WriteHead(h)
 }

@@ -445,4 +445,5 @@ func applyRuntimeEventSQL(ev memory.Event, seq int) fails memory.StoreFailed nee
 func applyEventSQL(ev memory.Event, seq int) fails memory.StoreFailed needs sql.Tx {
 	try applyThreadAndHandleEventSQL(ev, seq)
 	try applyRuntimeEventSQL(ev, seq)
+	try applyExperimentEventSQL(ev)
 }

@@ -142,6 +142,13 @@ var Kinds = []Kind{
 		Live: func(Entry, Heads) bool { return false },
 	},
 	{
+		Name: "lint copies",
+		Size: "each module's file of lint copies (lint/NAME)",
+		Rule: "never live: a lint that misses an entry reads the package's trees again, and its answer is the same",
+		List: listFiles("lint"),
+		Live: func(Entry, Heads) bool { return false },
+	},
+	{
 		Name: "toolchain release",
 		Size: "the release tree (toolchain/R/release)",
 		Rule: "live when a live head's lock ports the release",

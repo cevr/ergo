@@ -1,0 +1,258 @@
+import option
+
+// ExpVersion is the version of the experiment log's records this ledger writes; a record of another version is refused.
+func ExpVersion() int { 1 }
+
+// ExpDirection is which way an experiment's metric gets better.
+type ExpDirection = ExpLower{} | ExpHigher{}
+
+// ExpBudget bounds an experiment unit: its runs, its wall time (from the first record's time to the time of the next run's call, both read off the clock at an event), the tokens its turns spent, and the discards in a row it allows; 0 is no bound.
+type ExpBudget {
+	Runs           int,
+	WallMs         int64,
+	Tokens         int,
+	DiscardsInARow int,
+}
+
+// ExpReason is why a measured run was discarded: it was not better than the segment's best by the margin, or it was better but under the confidence bar and its confirming rerun did not agree (noise).
+type ExpReason = ExpNotBetter{} | ExpNoise{}
+
+// ExpStatus is how one run of an experiment ended: kept, discarded with a reason, crashed (the measure failed, with its exit), or its guard checks failed (with their exit).
+type ExpStatus = ExpKept{} | ExpDiscarded{Reason ExpReason} | ExpCrashed{Exit int} | ExpChecksFailed{Exit int}
+
+// ExpHookNote is what a hook cell gave back at a hook point ("before" or "after"): its status and its output, cut to a bound. It is data in the log; nothing reads it as an instruction.
+type ExpHookNote {
+	Point  string,
+	Status string,
+	Text   string,
+}
+
+// ExpRecord is one record of an experiment unit's append-only log: a segment (the measure command and the content hash it is pinned to, the guard checks, the metric, its unit and direction, the keep margin, the confidence bar and the stated noise floor, the host and load class it measures on, and the budget), a run begun (its intent, written before the measure runs), a run's result (its status, the measured value and a confirming rerun's, the confidence and the floor used, what was learned, the time split run / checks / other and the tokens spent, the hooks' notes), a begun run voided (refused after it began: no parsable metric; not a run), and a pause or resume with who and why.
+type ExpRecord = ExpSegment{V int, Segment int, Measure string, MeasureHash string, Checks string, Metric string, Unit string, Direction ExpDirection, Margin float64, Bar float64, Floor float64, Host string, Load string, Budget ExpBudget, AtMs int64} | ExpBegun{V int, Run int, Segment int, Description string, AtMs int64} | ExpRun{V int, Run int, Segment int, Status ExpStatus, Value float64, Confirm float64, Confirmed bool, Confidence float64, Rated bool, Floor float64, Description string, Learned string, RunMs int64, ChecksMs int64, OtherMs int64, Tokens int, Hooks []ExpHookNote, AtMs int64} | ExpVoided{V int, Run int, Why string, AtMs int64} | ExpPaused{V int, Who string, Why string, AtMs int64} | ExpResumed{V int, Who string, AtMs int64}
+
+// ExpRecordVersion is the version a record carries.
+func ExpRecordVersion(r ExpRecord) int {
+	match r {
+	case ExpSegment as x:
+		x.V
+	case ExpBegun as x:
+		x.V
+	case ExpRun as x:
+		x.V
+	case ExpVoided as x:
+		x.V
+	case ExpPaused as x:
+		x.V
+	case ExpResumed as x:
+		x.V
+	}
+}
+
+// CmdRecordExperiment appends Record as record Index of Unit's experiment log: Index is the number of records the log has, so a record is appended once and never rewritten; the first record is a segment; a record of another version is refused.
+type CmdRecordExperiment {
+	Unit   string,
+	Index  int,
+	Record ExpRecord,
+}
+
+// EvExperimentRecorded records one record appended to an experiment log.
+type EvExperimentRecorded {
+	Unit   string,
+	Index  int,
+	Record ExpRecord,
+}
+
+// MeasureSlot is a host's one measuring slot, held by Holder until UntilMs: while it is held no other measuring run starts on the host. A holder that stops (a crash, a kill) frees it when UntilMs passes, read at the next taker's call, or by taking it again under the same name after a restart.
+type MeasureSlot {
+	Host    string,
+	Holder  string,
+	UntilMs int64,
+}
+
+// CmdTakeMeasureSlot takes (or renews) Host's measuring slot for Holder for TtlMs: refused while another holder's slot runs.
+type CmdTakeMeasureSlot {
+	Host   string,
+	Holder string,
+	TtlMs  int64,
+}
+
+// CmdGiveMeasureSlot gives back Holder's measuring slot of Host; a slot Holder does not hold takes no event.
+type CmdGiveMeasureSlot {
+	Host   string,
+	Holder string,
+}
+
+// EvMeasureSlotTaken records a measuring slot taken or renewed.
+type EvMeasureSlotTaken { Slot MeasureSlot }
+
+// EvMeasureSlotGiven records Holder giving back Host's measuring slot.
+type EvMeasureSlotGiven {
+	Host   string,
+	Holder string,
+}
+
+// ExperimentLogOf is Unit's experiment log in s, in order.
+func ExperimentLogOf(s State, unit string) []ExpRecord {
+	match s.Experiments.Get(unit) {
+	case option.Some[[]ExpRecord] as l:
+		l.Value
+	case option.None:
+		[]ExpRecord{}
+	}
+}
+
+// MeasureSlotOf is Host's measuring slot in s, if one was taken and not given back (it may have run out).
+func MeasureSlotOf(s State, host string) option.Option[MeasureSlot] { s.MeasureSlots.Get(host) }
+
+// SlotHeldByOther reports whether slot keeps holder from measuring at atMs: another holder's slot that has not run out.
+func SlotHeldByOther(slot option.Option[MeasureSlot], holder string, atMs int64) bool {
+	match slot {
+	case option.Some[MeasureSlot] as m:
+		m.Value.Holder != holder && m.Value.UntilMs > atMs
+	case option.None:
+		false
+	}
+}
+
+func isSegment(r ExpRecord) bool {
+	match r {
+	case ExpSegment:
+		true
+	case ExpBegun, ExpRun, ExpVoided, ExpPaused, ExpResumed:
+		false
+	}
+}
+
+// learnedWhereNeeded reports whether r, when it is a discarded or crashed run, carries a learned text.
+func learnedWhereNeeded(r ExpRecord) bool {
+	match r {
+	case ExpRun as x:
+		match x.Status {
+		case ExpDiscarded, ExpCrashed:
+			x.Learned != ""
+		case ExpKept, ExpChecksFailed:
+			true
+		}
+	case ExpSegment, ExpBegun, ExpVoided, ExpPaused, ExpResumed:
+		true
+	}
+}
+
+// AnExperimentLogOnlyGrows: a record is appended at the log's length and nowhere else (an earlier or later index is refused, so no record is rewritten or skipped), the first record is a segment, and a discarded run without a learned text is refused.
+law AnExperimentLogOnlyGrows(n int) {
+	let k = ((n % 4) + 4) % 4
+	let store = NewMemStore()
+	let seg ExpRecord = ExpSegment{V: ExpVersion(), Segment: 1, Measure: "m.sh", MeasureHash: "h", Checks: "", Metric: "ms", Unit: "ms", Direction: ExpLower, Margin: 0.0, Bar: 2.0, Floor: 0.0, Host: "h1", Load: "quiet", Budget: ExpBudget{Runs: 0, WallMs: int64(0), Tokens: 0, DiscardsInARow: 0}, AtMs: int64(1)}
+	let begun ExpRecord = ExpBegun{V: ExpVersion(), Run: 1, Segment: 1, Description: "d", AtMs: int64(2)}
+	let silent ExpRecord = ExpRun{V: ExpVersion(), Run: 1, Segment: 1, Status: ExpDiscarded{ExpNoise}, Value: 1.0, Confirm: 1.0, Confirmed: true, Confidence: 0.5, Rated: true, Floor: 1.0, Description: "d", Learned: "", RunMs: int64(0), ChecksMs: int64(0), OtherMs: int64(0), Tokens: 0, Hooks: []ExpHookNote{}, AtMs: int64(3)}
+	let put = func(id string, idx int, r ExpRecord) bool {
+		let _ = store.Execute(Envelope{ID: CommandID(id), Actor: "experiment", AtMs: int64(10), LeaseFence: option.None, Command: CmdRecordExperiment{Unit: "u", Index: idx, Record: r}}) catch {
+		case _:
+			return false
+		}
+		true
+	}
+	let early = put("e0", 1, seg)
+	let notSegFirst = put("e1", 0, begun)
+	let first = put("e2", 0, seg)
+	let again = put("e3", 0, seg)
+	let skip = put("e4", 2+k, begun)
+	let next = put("e5", 1, begun)
+	let quiet = put("e6", 2, silent)
+	let log = GetExperimentLog(store, "u") catch {
+	case StoreFailed:
+		return false
+	}
+	!early && !notSegFirst && first && !again && !skip && next && !quiet && log == []ExpRecord{seg, begun}
+}
+
+func decideExperimentCmd(s State, env Envelope) []Event fails Refusal {
+	match env.Command {
+	case CmdRecordExperiment as c:
+		let log = ExperimentLogOf(s, c.Unit)
+		if c.Unit == "" {
+			return InvalidInput{Field: "unit", Reason: "an experiment log names its unit"}
+		}
+		if ExpRecordVersion(c.Record) != ExpVersion() {
+			return InvalidInput{Field: "record", Reason: "record version \(ExpRecordVersion(c.Record)) is not \(ExpVersion())"}
+		}
+		if c.Index != log.Len() {
+			return InvalidTransition{From: "log of \(log.Len()) records", Action: "append record \(c.Index)"}
+		}
+		if log.Len() == 0 && !isSegment(c.Record) {
+			return InvalidTransition{From: "no segment", Action: "append a record before the first segment"}
+		}
+		if !learnedWhereNeeded(c.Record) {
+			return InvalidInput{Field: "learned", Reason: "a discarded or crashed run says what was learned"}
+		}
+		[]Event{EvExperimentRecorded{Unit: c.Unit, Index: c.Index, Record: c.Record}}
+	case CmdTakeMeasureSlot as c:
+		if c.Host == "" || c.Holder == "" || c.TtlMs <= int64(0) {
+			return InvalidInput{Field: "holder", Reason: "a measuring slot names its host, its holder and a positive time"}
+		}
+		let slot = MeasureSlotOf(s, c.Host)
+		if SlotHeldByOther(slot, c.Holder, env.AtMs) {
+			let by = match slot {
+			case option.Some[MeasureSlot] as m:
+				"\(m.Value.Holder) until \(m.Value.UntilMs)"
+			case option.None:
+				""
+			}
+			return InvalidTransition{From: "measuring slot of \(c.Host) held by \(by)", Action: "take the measuring slot"}
+		}
+		[]Event{EvMeasureSlotTaken{MeasureSlot{Host: c.Host, Holder: c.Holder, UntilMs: env.AtMs + c.TtlMs}}}
+	case CmdGiveMeasureSlot as c:
+		match MeasureSlotOf(s, c.Host) {
+		case option.Some[MeasureSlot] as m:
+			if m.Value.Holder == c.Holder { []Event{EvMeasureSlotGiven{Host: c.Host, Holder: c.Holder}} } else { []Event{} }
+		case option.None:
+			[]Event{}
+		}
+	case _:
+		[]Event{}
+	}
+}
+
+func applyExperimentRecorded(s State, e EvExperimentRecorded) State {
+	State{..s, Experiments: s.Experiments.Put(e.Unit, ExperimentLogOf(s, e.Unit).Append(e.Record))}
+}
+
+func applyMeasureSlotTaken(s State, e EvMeasureSlotTaken) State {
+	State{..s, MeasureSlots: s.MeasureSlots.Put(e.Slot.Host, e.Slot)}
+}
+
+func applyMeasureSlotGiven(s State, e EvMeasureSlotGiven) State {
+	State{..s, MeasureSlots: s.MeasureSlots.Delete(e.Host)}
+}
+
+func scopeWithExperiment(dst State, src State, cmd Command) State {
+	match cmd {
+	case CmdRecordExperiment as c:
+		State{..dst, Experiments: dst.Experiments.Put(c.Unit, ExperimentLogOf(src, c.Unit))}
+	case CmdTakeMeasureSlot as c:
+		scopeWithSlot(dst, src, c.Host)
+	case CmdGiveMeasureSlot as c:
+		scopeWithSlot(dst, src, c.Host)
+	case _:
+		dst
+	}
+}
+
+func scopeWithSlot(dst State, src State, host string) State {
+	match MeasureSlotOf(src, host) {
+	case option.Some[MeasureSlot] as m:
+		State{..dst, MeasureSlots: dst.MeasureSlots.Put(host, m.Value)}
+	case option.None:
+		dst
+	}
+}
+
+// GetExperimentLog is unit's experiment log, in order.
+func GetExperimentLog(s MemStore, unit string) []ExpRecord fails StoreFailed {
+	ExperimentLogOf(s.cell.Get().state, unit)
+}
+
+// GetMeasureSlot is host's measuring slot, if one is taken.
+func GetMeasureSlot(s MemStore, host string) option.Option[MeasureSlot] fails StoreFailed {
+	MeasureSlotOf(s.cell.Get().state, host)
+}

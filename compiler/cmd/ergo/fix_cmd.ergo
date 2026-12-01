@@ -4,6 +4,7 @@ import compiler/driver
 import compiler/fix
 import compiler/format
 import compiler/lint
+import compiler/lint/copystore
 import compiler/syntax
 import filepath
 import fs
@@ -215,8 +216,9 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 
 // workspaceFixes plans the fixes of the workspace-reach rules conf
 // enables over the loaded workspace (the duplicate-func moves, the
-// table-rows deletions) and gives their edits by file (cleaned absolute
-// path); each group a plan leaves is a remaining finding saying why.
+// table-rows deletions, the one-field-key keys, the redundant type
+// arguments) and gives their edits by file (cleaned absolute path); each
+// group a plan leaves is a remaining finding saying why.
 func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
 	let mut edits = []lint.Edit{}
 	if lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
@@ -235,6 +237,12 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 		for u in left {
 			*remaining = (*remaining).Append(CheckFinding{Code: "L175", File: u.File, Line: u.Line, Column: 1, Message: "table-rows: " + u.Name + " stays: " + u.Why})
 		}
+	}
+	let mut keys = []lint.Finding{}
+	lint.CheckOneFieldKey(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), &keys)
+	lint.CheckRedundantTypeArgs(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "redundant-type-args"), &keys)
+	for f in keys {
+		edits = edits.Append(lint.Edit{File: f.File, Fix: f.Fix})
 	}
 	let mut out = Map[string, []lint.Fix]{}
 	for e in edits {
@@ -359,6 +367,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		lint.NeedsProgram(conf),
 		lint.WorkspaceRulesOn(conf),
 		false,
+		copystore.None(),
 	) catch {
 	case driver.DiscoverError as de:
 		return fixExecError{Code: 2, Message: de.Path + ": " + de.Reason}
