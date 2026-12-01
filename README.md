@@ -25,7 +25,7 @@ func Address(name string) string needs Resolver | Scheduler {
 
 Forget the timeout, or call a service the signature does not name, and the program does not build:
 
-<!-- shows site/examples/refused/no-timeout site/examples/refused/no-resolver -->
+<!-- shows site/examples/testdata/refused/no-timeout site/examples/testdata/refused/no-resolver -->
 ```console
 $ ergo diagnostics lookup.ergo        # case timeout.Expired deleted
 lookup.ergo:24:28: error S103: this catch does not handle {timeout.Expired}; a catch without try handles every error of the row (rows.md, Catch 4)
@@ -60,7 +60,7 @@ law NeverNegative(count Count, op Op) {
 }
 ```
 
-<!-- shows site/examples/refused/no-reset site/examples/refuted/dec-below-zero -->
+<!-- shows site/examples/testdata/refused/no-reset site/examples/refuted/dec-below-zero -->
 ```console
 $ ergo diagnostics counter.ergo       # case Reset deleted
 counter.ergo:5:2: error S103: this match is not total: no case handles Reset; name every variant or add case _ (rows.md, Totality 2)
@@ -74,7 +74,7 @@ FAIL (1 of 2 tests)
 
 A file's text is read in place, with no copy, and it cannot be read after the file is closed:
 
-<!-- shows site/examples/refused/read-after-close -->
+<!-- shows site/examples/testdata/refused/read-after-close -->
 ```console
 $ ergo diagnostics lines.ergo         # file.Close() before the loop
 lines.ergo:9:18: error S108: text is a text of file, which was handed off at 7:2 (Close takes it): a text is a borrow of its Mapped, so a use of text is a use of file (types.md, Borrows 8); use text before file is handed off, or copy it with fs.Clone
@@ -109,7 +109,7 @@ func Wait(g Gate, n int) fails jobs.Stopped needs go.Foreign {
 
 `ergo bind go golang.org/x/sync/semaphore` writes the binding the checker reads. Drop the `catch`, and Go's error is caught at build time:
 
-<!-- shows site/examples/refused/go-error -->
+<!-- shows site/examples/testdata/refused/go-error -->
 ```console
 $ ergo diagnostics semaphore
 semaphore/semaphore.ergo:45:2: error S101: {go.Error} escapes function Wait, whose error row {jobs.Stopped} does not list it; write: func Wait(g Gate, n int) fails jobs.Stopped | go.Error needs go.Foreign

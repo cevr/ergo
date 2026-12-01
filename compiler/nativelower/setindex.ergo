@@ -61,16 +61,57 @@ func emitSetIndex(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.SetIndex, check bo
 	let vw = try nativeplan.SlotWords(c.p, t)
 	let ri = regOr(a, c.fr, x.Idx, 0, rax)
 	if check {
-		let ok = objfmt.NewLabel(a)
-		let rl = regOr(a, c.fr, x.Slice, 1, rcx)
-		objfmt.CmpRR(a, ri, rl)
-		objfmt.Jcc(a, uint8(0x2), ok)
-		defectIndexOf(a, c, ri, rl)
-		objfmt.BindLabel(a, ok)
+		boundsCheck(a, c, ri, x.Slice)
 	}
 	let base = elemBase(a, c, x.Slice, ri, ew)
 	for w in 0..vw {
 		let v = regOr(a, c.fr, x.Val, w, rdx)
 		a.WordAtIndex(true, v, base, rax, 8*(off+w))
 	}
+}
+
+// boundsCheck is Go's check of index ri against the slice's length: the
+// index defect unless ri < len, unsigned.
+func boundsCheck(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, slice int) {
+	let ok = objfmt.NewLabel(a)
+	let rl = regOr(a, c.fr, slice, 1, rcx)
+	objfmt.CmpRR(a, ri, rl)
+	objfmt.Jcc(a, uint8(0x2), ok)
+	defectIndexOf(a, c, ri, rl)
+	objfmt.BindLabel(a, ok)
+}
+
+// emitElemAddr puts the address of element x.Idx in x.Dst, after Go's
+// bounds check unless check is false: one multiply and one add, for every
+// access of the element in its run (elemAddrs).
+func emitElemAddr(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.ElemAddr, check bool) fails nativeplan.NotLowered {
+	let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem)
+	let ri = regOr(a, c.fr, x.Idx, 0, rax)
+	if check {
+		boundsCheck(a, c, ri, x.Slice)
+	}
+	let base = regOr(a, c.fr, x.Slice, 0, rcx)
+	let d = dstOr(c.fr, x.Dst, 0, rdx)
+	objfmt.ImulImm(a, d, ri, 8*ew)
+	objfmt.AddRR(a, d, base)
+	storeWord(a, c.fr, x.Dst, 0, d)
+}
+
+// emitElemGet reads the one word of x.Dst at its field's offset from the
+// element address in x.Addr.
+func emitElemGet(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.ElemGet) fails nativeplan.NotLowered {
+	let (_, off) = try fieldPath(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem, x.Fields)
+	let ra = regOr(a, c.fr, x.Addr, 0, rcx)
+	let d = dstOr(c.fr, x.Dst, 0, rdx)
+	objfmt.LoadMem(a, d, ra, 8*off)
+	storeWord(a, c.fr, x.Dst, 0, d)
+}
+
+// emitElemSet writes the one word of x.Val at its field's offset from the
+// element address in x.Addr.
+func emitElemSet(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.ElemSet) fails nativeplan.NotLowered {
+	let (_, off) = try fieldPath(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem, x.Fields)
+	let ra = regOr(a, c.fr, x.Addr, 0, rcx)
+	let v = regOr(a, c.fr, x.Val, 0, rdx)
+	objfmt.StoreMem(a, v, ra, 8*off)
 }

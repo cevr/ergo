@@ -56,7 +56,7 @@ func lawArgsEqual(a []LawArg, b []LawArg) bool {
 
 func declStartOf(prog Program, fnIdx uint32, fm FnMeta) Site {
 	match prog.DeclStart.Get(fnIdx) {
-	case option.Some{Value: s}:
+	case option.Some{s}:
 		s
 	case option.None:
 		Site{File: fm.FileName, Line: fm.Line, Col: fm.Col}
@@ -87,7 +87,7 @@ func runSingleLawCase(prog mut Program, fm FnMeta, fnIdx uint32, budget Budget, 
 	if vm.Ctl == CtlNone || vm.Ctl == CtlReturn {
 		if isLaw && ret.Data == uint64(0) {
 			let resultSite = match prog.ResultSite.Get(fnIdx) {
-			case option.Some{Value: s}:
+			case option.Some{s}:
 				s
 			case option.None:
 				declSite
