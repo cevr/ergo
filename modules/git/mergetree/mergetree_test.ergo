@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
@@ -11,24 +10,24 @@ import option
 import os
 import strings
 
-let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:         exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:            fs.NewTestHost(),
 	fs.Writes:           fs.NewTestHost(),
 	os.Process:          os.NewTestHost(),
 	oracle.Symlinks:     oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), fs.NewTestHost()),
-	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo-sha1", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
+	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo-sha1", ".git", "objects"}), fs.NewTestHost()),
+	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo-sha1", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
 }
 
-let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:         exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:            fs.NewTestHost(),
 	fs.Writes:           fs.NewTestHost(),
 	os.Process:          os.NewTestHost(),
 	oracle.Symlinks:     oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), fs.NewTestHost()),
-	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
+	pack.ObjectStore:    try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo-sha256", ".git", "objects"}), fs.NewTestHost()),
+	revisions.CommitDAG: revisions.NewStoreDAG(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo-sha256", ".git", "objects"}), []string{}, false, fs.NewTestHost()),
 }
 
 let onMemoryMergerSha1 = context {
@@ -39,8 +38,8 @@ let onMemoryMergerSha256 = context {
 	TreeMerger: NewMemoryMerger(oid.Sha256),
 }
 
-let onDiskMergerSha1 = context needs fstest.TestAmbient {
-	TreeMerger: NewDiskMerger(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-mergetree-objects"}), []string{}, fs.NewTestHost()),
+let onDiskMergerSha1 = context needs os.TestAmbient {
+	TreeMerger: NewDiskMerger(oid.Sha1, filepath.Join([]string{os.TestFolder(), "law-disk-mergetree-objects"}), []string{}, fs.NewTestHost()),
 }
 
 func runGit(dir string, args []string, pathEnv Map[string, string], step int) (int, string, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {

@@ -17,8 +17,8 @@ func GlobalFuncsCatalog() []StdMapping {
 		StdMapping{Name: "MakeMap", Pkg: "maps", Target: "Using"},
 		StdMapping{Name: "InForce", Pkg: "scope", Target: "InForce"},
 		StdMapping{Name: "AsWritten", Pkg: "proof", Target: "AsWritten"},
-		StdMapping{Name: "TestFolder", Pkg: "fstest", Target: "TestFolder"},
-		StdMapping{Name: "TestFolderHandle", Pkg: "fstest", Target: "TestFolderHandle"},
+		StdMapping{Name: "TestFolder", Pkg: "os", Target: "TestFolder"},
+		StdMapping{Name: "TestFolderHandle", Pkg: "os", Target: "TestFolderHandle"},
 		StdMapping{Name: "NewLiveScheduler", Pkg: "time", Target: "NewLiveScheduler"},
 	}
 }

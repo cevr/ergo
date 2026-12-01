@@ -6,7 +6,6 @@ import embed
 
 import exec
 import fs
-import fstest
 import os
 import strconv
 import strings
@@ -14,7 +13,7 @@ import strings
 let helloSource = embed.File[string]("testdata/hello.ergo")
 let helloExpected = embed.File[string]("testdata/hello.out")
 
-let onExecHost = context needs fstest.TestAmbient {
+let onExecHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	exec.Runner: exec.NewTestHost(),

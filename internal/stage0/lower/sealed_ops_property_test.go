@@ -118,7 +118,7 @@ func stdOpTypes(t *testing.T) []stdOpType {
 					// `..Closer` is the release (resources R1).
 					text := ".." + qualify(f.Src[inc.Type.Pos():inc.Type.End()])
 					o.members = append(o.members, text)
-					if text == "..Closer" {
+					if text == "..Closer" || text == "..core.Closer" { // core.Closer since the NO-PRELUDE sweep (3ae7851eec)
 						o.resource = true
 					}
 				}
@@ -179,6 +179,11 @@ func sealedSource(s stdOpType, imports []string, decl, target string) string {
 			names = own
 		}
 		for _, i := range list {
+			// A Go import of s's own file (sha256's `import go crypto/sha256`)
+			// is no name of s's type: the program names std's package.
+			if k == 0 && strings.HasPrefix(i, "import go ") {
+				continue
+			}
 			for _, p := range strings.Fields(strings.TrimPrefix(i, "import")) {
 				// Only the packages the program names: an unused import is S110.
 				if !seen[p] && regexp.MustCompile(`\b`+path.Base(p)+`\.`).MatchString(names) {
@@ -320,7 +325,10 @@ func TestSealedStdConvertsToItsOperationTypes(t *testing.T) {
 			if c.must {
 				t.Errorf("%s: the checker refuses a conversion into an operation type with the source's own members: %v\n%s\nreplay: ERGO_SEALED_CASE=%q go test ./internal/stage0/lower -run TestSealedStdConvertsToItsOperationTypes", c.name, o.diags, c.src, c.name)
 			}
-			if c.program && (len(o.diags) != 1 || !strings.Contains(o.diags[0].Message, "does not include")) {
+			// A generic own parameter's drop (#197 Gap 42) is refused first
+			// since fe57b08628 (Task's Conv); it is no verdict of the relation.
+			diags := slices.DeleteFunc(slices.Clone(o.diags), func(d check.Diagnostic) bool { return strings.Contains(d.Message, "(#197 Gap 42)") })
+			if c.program && (len(diags) != 1 || !strings.Contains(diags[0].Message, "does not include")) {
 				t.Errorf("%s: want the one refusal of the declared relation, got %v\n%s\nreplay: ERGO_SEALED_CASE=%q go test ./internal/stage0/lower -run TestSealedStdConvertsToItsOperationTypes", c.name, o.diags, c.src, c.name)
 			}
 		case c.program:

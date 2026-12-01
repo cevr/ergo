@@ -2,12 +2,11 @@ import compiler/nativert
 import compiler/objfmt
 import exec
 import fs
-import fstest
 import os
 import slices
 import strings
 
-let onToolHost = context needs fstest.TestAmbient {
+let onToolHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	exec.Runner: exec.NewTestHost(),

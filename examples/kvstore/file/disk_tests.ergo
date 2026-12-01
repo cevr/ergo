@@ -8,8 +8,9 @@
 import fs
 import fstest
 import kvstore/kv
+import os
 
-let onDisk = context needs fstest.TestAmbient {
+let onDisk = context needs os.TestAmbient {
 	kv.Store:        NewLog(fs.NewTestHost(), fs.NewTestHost()),
 	fs.Files:        fs.NewTestHost(),
 	fstest.Confined: fstest.NewFolder(),

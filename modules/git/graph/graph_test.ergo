@@ -2,7 +2,6 @@ import bits
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
@@ -13,20 +12,20 @@ import sha1dc
 import slices
 import strings
 
-let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
-let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
 func makeSampleMemoryGraph(fmt oid.Format) MemoryGraph {

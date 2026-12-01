@@ -64,7 +64,7 @@ import fstest
 import glob
 import os
 
-let onDiskGlob = context needs fstest.TestAmbient {
+let onDiskGlob = context needs os.TestAmbient {
 	fs.Files:   fs.NewTestHost(),
 	fs.Writes:  fs.NewTestHost(),
 	os.Process: os.NewTestHost(),

@@ -1,5 +1,5 @@
+import os
 // The profile laws on this host: Counters off unless the test was handed a
 // counter tree, and the sampler of perf_event_open.
-import fstest
 
-let onHost = context needs fstest.TestAmbient { Counters: NewTestHost(), Sampler: NewTestHost() }
+let onHost = context needs os.TestAmbient { Counters: NewTestHost(), Sampler: NewTestHost() }

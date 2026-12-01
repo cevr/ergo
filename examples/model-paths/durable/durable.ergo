@@ -4,8 +4,8 @@
 import core
 import explore
 import fs
-import fstest
 import option
+import os
 import sync
 import testing
 import time
@@ -933,6 +933,6 @@ func Counts(p FileDurableProvider) (int, int) {
 
 let onMemory = context { StoreSession: makeMemoryStoreProvider() }
 
-let onFile = context needs fstest.TestAmbient { StoreSession: makeFileStoreProvider(fs.NewTestHost()) }
+let onFile = context needs os.TestAmbient { StoreSession: makeFileStoreProvider(fs.NewTestHost()) }
 
-let onFileDurable = context needs fstest.TestAmbient { DurableSession: makeFileDurableProvider(fs.NewTestHost()) }
+let onFileDurable = context needs os.TestAmbient { DurableSession: makeFileDurableProvider(fs.NewTestHost()) }

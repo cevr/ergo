@@ -1,0 +1,138 @@
+// Damage: the pixels where two scenes may paint differently, so a
+// renderer paints only those over the last frame.
+
+// Rect is the pixels from X0, Y0 up to X1, Y1, the ends excluded.
+type Rect { X0 int, Y0 int, X1 int, Y1 int }
+
+// Damage is the rectangles of a frame to paint again, kept from frame to
+// frame so that finding them allocates nothing once it has held as many.
+// Whole says every pixel is damaged.
+type Damage { Rects []Rect, Whole bool }
+
+// NoDamage is a Damage of no rectangle.
+func NoDamage() Damage { Damage{Rects: []Rect{}, Whole: false} }
+
+// Bounds is the pixels op i of s can change: those its rectangle touches,
+// which hold every pixel its antialiased edge reaches. An Unclip has
+// none.
+func Bounds(s Scene, i int) Rect {
+	if s.Kind[i] == KindUnclip {
+		return Rect{X0: 0, Y0: 0, X1: 0, Y1: 0}
+	}
+	pixels(s.X[i], s.Y[i], s.W[i], s.H[i])
+}
+
+func pixels(x float32, y float32, w float32, h float32) Rect {
+	Rect{X0: floor(x), Y0: floor(y), X1: ceil(x + w), Y1: ceil(y + h)}
+}
+
+func floor(v float32) int {
+	let t = int(v)
+	if float32(t) > v { t - 1 } else { t }
+}
+
+func ceil(v float32) int {
+	let t = int(v)
+	if float32(t) < v { t + 1 } else { t }
+}
+
+// Same is whether op i of a and op j of b paint the same: the same kind,
+// rectangle, radii, colour and width, the same glyphs and the same image
+// part.
+func Same(a Scene, i int, b Scene, j int) bool {
+	if a.Kind[i] != b.Kind[j] || a.X[i] != b.X[j] || a.Y[i] != b.Y[j] || a.W[i] != b.W[j] || a.H[i] != b.H[j] || a.Color[i] != b.Color[j] || a.Line[i] != b.Line[j] {
+		return false
+	}
+	for k in 0..4 {
+		if a.Radii[4*i+k] != b.Radii[4*j+k] {
+			return false
+		}
+	}
+	if a.Kind[i] == KindGlyphs {
+		let n = int(a.B[i]) - int(a.A[i])
+		if n != int(b.B[j])-int(b.A[j]) {
+			return false
+		}
+		for k in 0..n {
+			let p = int(a.A[i]) + k
+			let q = int(b.A[j]) + k
+			if a.GX[p] != b.GX[q] || a.GY[p] != b.GY[q] || a.GU[p] != b.GU[q] || a.GV[p] != b.GV[q] || a.GW[p] != b.GW[q] || a.GH[p] != b.GH[q] {
+				return false
+			}
+		}
+	}
+	if a.Kind[i] == KindImage {
+		let p = int(a.B[i])
+		let q = int(b.B[j])
+		if a.A[i] != b.A[j] || a.SX[p] != b.SX[q] || a.SY[p] != b.SY[q] || a.SW[p] != b.SW[q] || a.SH[p] != b.SH[q] {
+			return false
+		}
+	}
+	true
+}
+
+// Diff sets d to where next paints differently from last, op by op in
+// order: for each place whose ops differ, the pixels of both, and for an
+// op one scene has past the other's end, its pixels. A Clip's pixels hold
+// every pixel the ops inside it can reach, so a changed clip damages what
+// it held and holds. An Unclip that differs from its counterpart moves
+// every later op into or out of a clip, and a changed Clear changes every
+// pixel: both damage the whole frame. Images are named by index, so a
+// caller that changes an image's pixels damages it itself.
+func Diff(d mut Damage, last Scene, next Scene) {
+	d.Rects = d.Rects[0:0]
+	d.Whole = false
+	if last.Clear != next.Clear {
+		d.Whole = true
+		return
+	}
+	let n = if last.Len() < next.Len() { last.Len() } else { next.Len() }
+	for i in 0..n {
+		if !Same(last, i, next, i) {
+			if last.Kind[i] == KindUnclip || next.Kind[i] == KindUnclip {
+				d.Whole = true
+				return
+			}
+			add(d, Bounds(last, i))
+			add(d, Bounds(next, i))
+		}
+	}
+	if !tail(d, last, n) {
+		return
+	}
+	let _ = tail(d, next, n)
+}
+
+// tail adds the pixels of s's ops from n on, and is false when one of
+// them is an Unclip, which damages the whole frame.
+func tail(d mut Damage, s Scene, n int) bool {
+	for i in n..s.Len() {
+		if s.Kind[i] == KindUnclip {
+			d.Whole = true
+			return false
+		}
+		add(d, Bounds(s, i))
+	}
+	true
+}
+
+// add adds r to d, into the last rectangle when r touches or lies in it,
+// and drops an empty r.
+func add(d mut Damage, r Rect) {
+	if r.X1 <= r.X0 || r.Y1 <= r.Y0 {
+		return
+	}
+	let n = d.Rects.Len()
+	if n > 0 {
+		let l = d.Rects[n-1]
+		if r.X0 <= l.X1 && l.X0 <= r.X1 && r.Y0 <= l.Y1 && l.Y0 <= r.Y1 {
+			d.Rects[n-1] = Rect{X0: imin(l.X0, r.X0), Y0: imin(l.Y0, r.Y0), X1: imax(l.X1, r.X1), Y1: imax(l.Y1, r.Y1)}
+			return
+		}
+	}
+	d.Rects = d.Rects.Append(r)
+}
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+func imax(a int, b int) int { if a > b { a } else { b } }

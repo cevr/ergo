@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import strings
@@ -21,8 +20,8 @@ let onMemorySha256 = context {
 	RefWriter: NewMemoryRefWriter(oid.Sha256),
 }
 
-let onDiskSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
-	RefWriter: try makeLawDiskRefWriter(filepath.Join([]string{fstest.TestFolder(), "law-disk-wref"}), fs.NewTestHost()),
+let onDiskSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
+	RefWriter: try makeLawDiskRefWriter(filepath.Join([]string{os.TestFolder(), "law-disk-wref"}), fs.NewTestHost()),
 }
 
 func makeLawDiskRefWriter(gitDir string, host fs.Host) DiskRefWriter fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed {
@@ -181,7 +180,7 @@ type hostWrap { host fs.Host } implements hostBox
 
 func Get(w hostWrap) fs.Host { w.host }
 
-let onOracleWithHost = context needs fstest.TestAmbient {
+let onOracleWithHost = context needs os.TestAmbient {
 	exec.Runner:   exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:      fs.NewTestHost(),
 	fs.Writes:     fs.NewTestHost(),
