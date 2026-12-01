@@ -105,6 +105,7 @@ docs/research/where-dispatch.md	-	delete: DEL-DEAD
 docs/spec/README.md	-	scope, conventions, reading order, generated status and surface tables
 docs/spec/api.md	-	operation-type hubs and their transports
 docs/spec/build.md	-	modules, workspaces, generators, pins
+docs/spec/check-hierarchy.md	-	the levels of checks and which one decides a fact; the worthless-test classes
 docs/spec/code.md	-	ergo code: the fact tables and their queries
 docs/spec/content-mappers.md	-	userland content mappers, inline derive unification, source maps and lawcache
 docs/spec/diagnostics.md	-	every diagnostic code, one row each
