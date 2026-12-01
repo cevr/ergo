@@ -128,7 +128,7 @@
       "decl": "sigText",
       "from": "\tlet tparams = if f.TParams.Len() == 0 { \"\" } else { \",\\\"tparams\\\":\" + quotedList(f.TParams) }",
       "to": "\tlet tparams = \"\"",
-      "rule": "A generic function's signature in the head keeps its type parameters (tparams), as the Go IR builder writes them: WriteHead of ReadHead is the text again (HeadRoundTrips).",
+      "rule": "A generic function's signature in the head keeps its type parameters (tparams), as the Go IR builder writes them: HeadRoundTrips reads the generic signature's tparams back (TestIRWriteAgreesWithGo sees it too, through the linked compiler once regenerated).",
       "killers": ["compiler/ir:law:HeadRoundTrips"]
     },
     {

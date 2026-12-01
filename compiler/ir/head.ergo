@@ -445,7 +445,9 @@ func sigText(f HeadFunc) string {
 
 // HeadRoundTrips: a head ReadHead reads from WriteHead's text is written
 // as the same text, over heads of seeded types, signatures, a forwarding
-// body, the task's role and the entry (the head's encode/decode law).
+// body, the task's role and the entry (the head's encode/decode law); and
+// the generic signature's type parameters (on odd k) are read back, so a
+// field WriteHead drops on both sides is seen too.
 law HeadRoundTrips(k uint16, failing bool) {
 	let text = headSample(int(k), failing) catch {
 	case Malformed:
@@ -459,7 +461,11 @@ law HeadRoundTrips(k uint16, failing bool) {
 	case Malformed:
 		return false
 	}
-	again == text
+	let mut tparams = 0
+	for f in h.Funcs {
+		tparams += f.TParams.Len()
+	}
+	again == text && tparams == if k%2 == 0 { 0 } else { 2 }
 }
 
 func headSample(k int, failing bool) string fails Malformed {
