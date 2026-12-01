@@ -217,10 +217,7 @@ func emitCheckOutcome(out CheckOutcome, asJSON bool) needs io.Stdout {
 	let remaining = strings.Join(slices.Transform(out.Remaining, func(r Remaining) string { jsonQuote(r.Text) }), ",")
 	let raw = formatCheckJSON(out.Report, false)
 	let merged = raw[0:raw.Len()-1] + ",\"passed\":" + (if out.Passed { "true" } else { "false" }) + ",\"rewritten\":[" + rewritten + "],\"remaining\":[" + remaining + "]}"
-	io.Stdout.Println(json.Indent(merged, "", "  ") catch {
-	case json.Malformed:
-		merged
-	})
+	io.Stdout.Println(json.Indent(merged, "", "  ") catch { case json.Malformed: merged })
 }
 
 // MemoryTooling is the tooling of identity whose store is memory alone,
@@ -319,20 +316,14 @@ func formatCheckJSON(rep CheckReport, pretty bool) string {
 	}
 	let raw = "{\"checked\"" + sep + checked + ",\"policyPassed\"" + sep + policy + ",\"packages\"" + sep + "[" + strings.Join(pkgParts, ",") + "],\"waveCount\"" + sep + strconv.Itoa(int(rep.WaveCount)) + ",\"revision\"" + sep + jsonQuote(rep.Revision) + ",\"diagnostics\"" + sep + "[" + strings.Join(diagParts, ",") + "]}"
 	if pretty {
-		return json.Indent(raw, "", "  ") catch {
-		case json.Malformed:
-			raw
-		}
+		return json.Indent(raw, "", "  ") catch { case json.Malformed: raw }
 	}
 	raw
 }
 
 test CheckCmdChecksValidAndInvalidAndCycle {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch {
-	case fs.Denied, fs.Failed:
-		assert false
-	}
+	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
@@ -374,10 +365,7 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
 	}
-	mem.MkdirAll("/ws/b") catch {
-	case fs.Denied, fs.Failed:
-		assert false
-	}
+	mem.MkdirAll("/ws/b") catch { case fs.Denied, fs.Failed: assert false }
 	mem.WriteFile("/ws/b/b.ergo", "import sample/app\nfunc B() int { 2 }\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false

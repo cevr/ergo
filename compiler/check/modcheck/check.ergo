@@ -336,10 +336,7 @@ func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs
 // DisplayPath is fullPath relative to workDir, or fullPath when it is not
 // below it.
 func DisplayPath(workDir string, fullPath string) string {
-	let rel = filepath.Rel(workDir, fullPath) catch {
-	case filepath.NotRelative:
-		return fullPath
-	}
+	let rel = filepath.Rel(workDir, fullPath) catch { case filepath.NotRelative: return fullPath }
 	if rel == "." || strings.HasPrefix(rel, "..") {
 		return fullPath
 	}

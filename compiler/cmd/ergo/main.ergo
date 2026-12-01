@@ -18,10 +18,7 @@ import go runtime
 // on a machine of cores cores.
 func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self | exec.Runner | fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	let args = os.Process.Args()
-	let workDir = os.Process.Getwd() catch {
-	case os.NoWorkdir:
-		"."
-	}
+	let workDir = os.Process.Getwd() catch { case os.NoWorkdir: "." }
 	let envMap = os.Process.Environ()
 	let mut envList = []string{}
 	for k, v in envMap {
@@ -45,17 +42,11 @@ func RunHost(cores int, files fs.Host) fails os.Exit needs os.Process | os.Self 
 // (ERGO_CACHE, else XDG_CACHE_HOME/ergo, else the user's cache folder),
 // its workers the machine's cores. files reads and writes the store.
 func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling needs os.Self | fs.Files {
-	let exe = os.Self.Executable() catch {
-	case os.NoDir:
-		""
-	}
+	let exe = os.Self.Executable() catch { case os.NoDir: "" }
 	let bytes = if exe == "" {
 		""
 	} else {
-		fs.Files.ReadFile(exe) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
+		fs.Files.ReadFile(exe) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	}
 	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
 	let root = if bytes == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
@@ -73,10 +64,7 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stdout.Print(out[1])
 			io.Stderr.Eprint(out[2])
 		}
-		let code = strconv.Atoi(out[0]) catch {
-		case strconv.Malformed, strconv.OutOfRange:
-			1
-		}
+		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed, strconv.OutOfRange: 1 }
 		if code == 0 {
 			return
 		}

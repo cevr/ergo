@@ -70,10 +70,7 @@ func OpenCheckStore(dir string, tool string, root string, fresh bool) CheckStore
 		return checkStoreOf("", "", fresh)
 	}
 	let path = CheckStoreFile(dir, tool, root)
-	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let text = fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	checkStoreOf(path, text, fresh)
 }
 
@@ -141,10 +138,7 @@ func SaveCheckStore(s CheckStore) needs fs.Files | fs.Writes {
 			texts = texts.Append(textOr(s.loaded, k))
 		}
 	}
-	fs.Writes.MkdirAll(filepath.Dir(s.Path)) catch {
-	case fs.Denied, fs.Failed:
-		return
-	}
+	fs.Writes.MkdirAll(filepath.Dir(s.Path)) catch { case fs.Denied, fs.Failed: return }
 	fs.Writes.WriteFile(s.Path, encodeCheckStore(keys, texts)) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 	}
@@ -250,10 +244,7 @@ test CheckStoreSaveIsWholeOrOld {
 	let second = with context { fs.Files: mem } { OpenCheckStore("/cache", "tool", "/ws", false) }
 	assert storeGet(second, "a") == option.Some{"one"}
 	let path = CheckStoreFile("/cache", "tool", "/ws")
-	let old = mem.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let old = mem.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	mem.WriteFile(path, old[0:old.Len()/2]) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false

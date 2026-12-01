@@ -142,10 +142,7 @@ func fields(text string) option.Option[[]string] {
 }
 
 func atoiOr(s string) int {
-	strconv.Atoi(s) catch {
-	case strconv.Malformed, strconv.OutOfRange:
-		-1
-	}
+	strconv.Atoi(s) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
 }
 
 func encodeFacts(f fileFacts) string {
@@ -342,10 +339,7 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 	case format.SyntaxFailure, format.OutputLimit:
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.None}
 	}
-	let now = fs.Files.ReadFile(s.Path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let now = fs.Files.ReadFile(s.Path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	if report.Revision(now) != s.Digest {
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
 	}
@@ -532,10 +526,7 @@ func stdKey(stdDir string, counts mut CheckCounts) string needs fs.Files {
 }
 
 func stdFiles(dir string, out mut []string) needs fs.Files {
-	let names = fs.Files.ReadDir(dir) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		return
-	}
+	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound, fs.Denied, fs.Failed: return }
 	for name in names {
 		if name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 			continue
@@ -545,10 +536,7 @@ func stdFiles(dir string, out mut []string) needs fs.Files {
 			*out = (*out).Append(full)
 			continue
 		}
-		let st = fs.Files.Stat(full) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			continue
-		}
+		let st = fs.Files.Stat(full) catch { case fs.NotFound, fs.Denied, fs.Failed: continue }
 		if st.Dir {
 			stdFiles(full, out)
 		}
@@ -861,10 +849,7 @@ let SilentFixes = []string{"one-field-key"}
 func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string, keep Map[string, bool], workDir string, rewritten mut []string, left mut []Remaining, counts mut CheckCounts) needs fs.Files | fs.Writes {
 	let s = (*srcs)[i]
 	let disp = modcheck.DisplayPath(workDir, s.Path)
-	let cur = fs.Files.ReadFile(s.Path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let cur = fs.Files.ReadFile(s.Path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	if report.Revision(cur) != s.Digest {
 		*left = (*left).Append(Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"})
 		return
@@ -1118,12 +1103,8 @@ func checkPath(pkg string) string { "/ws/" + pkg + "/" + pkg + ".ergo" }
 func memoryOf(files Map[string, string]) fstest.Memory {
 	let mem = fstest.NewMemory()
 	for path, text in files {
-		mem.MkdirAll(filepath.Dir(path)) catch {
-		case fs.Denied, fs.Failed:
-		}
-		mem.WriteFile(path, text) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-		}
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied, fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound, fs.Denied, fs.Failed: }
 	}
 	mem
 }
@@ -1131,10 +1112,7 @@ func memoryOf(files Map[string, string]) fstest.Memory {
 // filesOf is the text of each of paths in mem, joined.
 func filesOf(mem fstest.Memory, paths []string) string {
 	strings.Join(slices.Transform(paths, func(p string) string {
-		mem.ReadFile(p) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			"\x00absent"
-		}
+		mem.ReadFile(p) catch { case fs.NotFound, fs.Denied, fs.Failed: "\x00absent" }
 	}), "\x00")
 }
 
@@ -1383,9 +1361,6 @@ test CheckAllLeavesAFileChangedWhileItRan {
 		let at = Map[string, int]{checkPath("a"): 0}
 		prepare(run, groupsOf(run, srcs, at, driver.NewPkgStore("/ws", "/ws"), false), &srcs, Map[string, bool]{}, driver.NewPkgStore("/ws", "/ws"), false, copystore.NoMemo(), "/ws", &done, &rewritten, &left, &counts)
 	}
-	let now = mem.ReadFile(checkPath("a")) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
-		""
-	}
+	let now = mem.ReadFile(checkPath("a")) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	assert rewritten.Len() == 0 && left.Len() == 1 && left[0].Code == "STALE" && strings.HasPrefix(now, "// an editor's bytes")
 }

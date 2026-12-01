@@ -848,10 +848,7 @@ law FixOptionsRejectConflictingPreview(asJSON bool) {
 	} else {
 		[]string{"--check", "--dry-run"}
 	}
-	let failed = ParseFixOptions(args) catch {
-	case FlagError as fe:
-		return fe.Code == 2
-	}
+	let failed = ParseFixOptions(args) catch { case FlagError as fe: return fe.Code == 2 }
 	let _ = failed
 	false
 }
@@ -902,18 +899,11 @@ law FixHoistKeepsMeaning(seed int) {
 	}
 	let mem = fstest.NewMemory()
 	for path, text in files {
-		mem.MkdirAll(filepath.Dir(path)) catch {
-		case fs.Denied, fs.Failed:
-		}
-		mem.WriteFile(path, text) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-		}
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied, fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound, fs.Denied, fs.Failed: }
 	}
 	let read = func(path string) string {
-		mem.ReadFile(path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
+		mem.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	}
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
 		RunFix([]string{}, "/ws", []string{})
@@ -955,10 +945,7 @@ test FixCmdHoistsTheExactDuplicate {
 	assert code == 0
 	let read = func(path string) string {
 		with context { fs.Files: mem } {
-			fs.Files.ReadFile(path) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
-				""
-			}
+			fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 		}
 	}
 	assert strings.Contains(read("/ws/app/app.ergo"), "func Total(xs []Item) int {")
@@ -968,10 +955,7 @@ test FixCmdHoistsTheExactDuplicate {
 
 test FixCmdCheckAndWriteAndComments {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/pkg") catch {
-	case fs.Denied, fs.Failed:
-		assert false
-	}
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied, fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false
@@ -994,10 +978,7 @@ test FixCmdCheckAndWriteAndComments {
 	assert codeCheck == 1
 	assert strings.Contains(recCheck.Text(), `"written":false`)
 	let stillOrig = with context { fs.Files: mem } {
-		fs.Files.ReadFile("/ws/pkg/a.ergo") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
+		fs.Files.ReadFile("/ws/pkg/a.ergo") catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	}
 	assert stillOrig == unformatted
 
@@ -1051,10 +1032,7 @@ test FixCmdCheckAndWriteAndComments {
 	}
 	assert codeCmtWrite == 0
 	let strippedSrc = with context { fs.Files: mem } {
-		fs.Files.ReadFile("/ws/pkg/a.ergo") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
-			""
-		}
+		fs.Files.ReadFile("/ws/pkg/a.ergo") catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
 	}
 	assert !strings.Contains(strippedSrc, "stray note")
 }
