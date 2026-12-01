@@ -934,6 +934,11 @@ func rsUnion(p mut Printer, t dense.ID[syntax.Node]) {
 	let g = p.D.group()
 	p.dind()
 	for i in 0..syntax.Len(variants) {
+		if i == 0 {
+			// A comment after the `=` stays after it, before the line
+			// the first variant (and its bar) starts.
+			p.dflush(p.start(p.nth(variants, 0)))
+		}
 		p.dline(i == 0)
 		if i == 0 {
 			p.dIfBreak("| ")
@@ -967,7 +972,13 @@ func rsMachine(p mut Printer, t dense.ID[syntax.Node]) {
 	p.rsExpr(x.State)
 	p.listNext()
 	p.rsExpr(x.Signal)
-	p.listEnd(lg, p.tp(x.Rbrack), "]")
+	// No trailing comma and no line break before the `]`: the parser reads
+	// neither after a machine's signal.
+	let rbrack = p.tp(x.Rbrack)
+	p.dflush(rbrack)
+	p.dded()
+	p.dt(rbrack, "]")
+	p.D.end(lg)
 	p.dspace()
 	let mut entries = []dense.ID[syntax.Node]{}
 	let mut laws = []dense.ID[syntax.Node]{}

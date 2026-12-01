@@ -101,6 +101,22 @@ test R5AlignedColumns {
 	assert fixture(taper, taper)
 }
 
+// R13, R5: a comment after a union's `=` stays there; the variants break
+// below it, each after its bar.
+test R13UnionComment {
+	let want = "type U[C, T] = // marker\n\t| A\n\t| b.B\n\t| C[T, U]\n"
+	assert fixture("type U[C, T] =  // marker\n A | b.B | C[T, U]\n", want)
+}
+
+// R13, R17: a comment inside a machine's [State, Signal] breaks the list,
+// with no trailing comma and the `]` after the signal (the parser reads
+// neither a comma nor a line break there).
+test R13MachineParamsComment {
+	let want = "type M machine[\n\tS, // marker\n\tE] { initial: Idle{}, step: f }\n"
+	assert fixture("type M machine[S,  // marker\n E] {\n\tinitial: Idle{},\n\tstep:    f,\n}\n", want)
+	assert fixture("type M machine // marker\n [S, E] {\n\tinitial: Idle{},\n}\n", "type M machine // marker\n[S, E] { initial: Idle{} }\n")
+}
+
 // R13: a raw string keeps its lines as written, never re-indented.
 test R13RawStrings {
 	let raw = "func f() string {\n\tlet s = `a\n  b\n\t\tc`\n\ts\n}\n"
