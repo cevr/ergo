@@ -137,13 +137,21 @@ func LedgerEditsApplyOnce(t TB) {
 			t.Errorf("%s: %v", path, err)
 			return nil
 		}
+		// The rows' killers are judged by the test files, kept by them
+		// and the ledger's bytes; the anchors below by the named files.
+		rel, _ := filepath.Rel(root, path)
+		verdicts := memoGlobs("ledger-killers", []string{filepath.ToSlash(rel)}, killerInputs, func() []killerVerdict {
+			return judgeKillers(root, path, &ledger, names, testFiles)
+		})
+		for _, v := range verdicts {
+			if v.Fault {
+				fault(path, v.Name, "killer", "", v.Msg)
+			} else {
+				t.Error(v.Msg)
+			}
+		}
 		seen := map[string]bool{}
 		for i, m := range ledger.Mutants {
-			var tests []string
-			tests = append(tests, m.Killers...)
-			if m.Anchor != nil {
-				tests = append(tests, m.Anchor.Tests...)
-			}
 			switch {
 			case m.Name == "":
 				t.Errorf("%s: mutant %d has no name", path, i)
@@ -153,22 +161,6 @@ func LedgerEditsApplyOnce(t TB) {
 				t.Errorf("%s: mutant %q needs a file and a from", path, m.Name)
 			case m.From == m.To:
 				t.Errorf("%s: mutant %q changes nothing", path, m.Name)
-			}
-			for _, k := range tests {
-				if !strings.Contains(k, ":") {
-					t.Errorf("%s: mutant %q: test %q is not SUITE:NAME", path, m.Name, k)
-				} else if name, ok := strings.CutPrefix(k, "command:"); ok {
-					if name, _, _ = strings.Cut(name, " "); ledger.Commands[name] == nil {
-						t.Errorf("%s: %s: killer %q: the ledger has no command %q", path, m.Name, k, name)
-					}
-				} else {
-					id, err := names.Resolve(k)
-					if err != nil {
-						fault(path, m.Name, "killer", "", fmt.Sprintf("%s: %s: %v", path, m.Name, err))
-					} else if why := killerMissing(root, id, testFiles); why != "" {
-						fault(path, m.Name, "killer", "", fmt.Sprintf("%s: %s: killer %q: %s", path, m.Name, k, why))
-					}
-				}
 			}
 			seen[m.Name] = true
 			if m.File == "" || m.From == "" {
