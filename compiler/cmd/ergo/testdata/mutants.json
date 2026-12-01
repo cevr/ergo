@@ -2,6 +2,16 @@
   "about": "compiler/cmd/ergo: zero-leakage help pages, unified flag dispatch, retired Go-tier rejection, and wired fmt/check commands (SELFHOST-DRIVER-CLI).",
   "mutants": [
     {
+      "name": "check-all-in-one-lint-checked-skips-the-check",
+      "origin": "wf10 CHECK-ALL-IN-ONE",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "lintChecked",
+      "from": "\tlet rep = try typeCheckOf(copts, workDir, environ, run)\n",
+      "to": "\tlet rep = CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: \"\", Diagnostics: []CheckFinding{}}\n",
+      "rule": "A lint whose rules read only copies says checked only with the type check of the same paths in its result.",
+      "killers": ["compiler/cmd/ergo:law:LintSaysCheckedOnlyWithTheCheck"]
+    },
+    {
       "name": "lint-dup-warm-driver-drops-copies",
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
@@ -212,7 +222,7 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "DispatchExec",
-      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, tooling.Self)\n\t}\n",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, tooling)\n\t}\n",
       "to": "",
       "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]

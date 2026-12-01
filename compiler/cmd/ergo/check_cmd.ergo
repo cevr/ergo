@@ -232,7 +232,12 @@ func MemoryTooling(identity string) Tooling {
 // request, nothing kept past this process), as build, test and mutants
 // check their sources before they run.
 func executeCheck(opts CheckOptions, workDir string, environ []string) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
-	let run = CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:check", Workers: if opts.Jobs > 0 { opts.Jobs } else { 1 }, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	try typeCheckOf(opts, workDir, environ, CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:check", Workers: if opts.Jobs > 0 { opts.Jobs } else { 1 }, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}})
+}
+
+// typeCheckOf is the report of run's requests over opts (run selects the
+// type check alone): CheckAll's failures as the type check's own.
+func typeCheckOf(opts CheckOptions, workDir string, environ []string, run CheckRun) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
 	let out = CheckAll(opts, workDir, environ, run) catch {
 	case driver.DiscoverError as de:
 		return de

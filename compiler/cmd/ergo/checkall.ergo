@@ -1175,7 +1175,7 @@ func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 	}
 	let lintOut = io.NewRecorder()
 	let lintCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: lintOut, io.Stderr: io.NewRecorder() } {
-		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
 	}
 	let rep = with context { fs.Files: mem } {
 		let store = driver.Discover("/ws", []string{}) catch {

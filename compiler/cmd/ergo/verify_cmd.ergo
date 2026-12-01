@@ -206,7 +206,7 @@ func dispatchVerifyStage(stageName string, opts VerifyOptions, workDir string, e
 		return RunCheck(buildVerifyCheckArgs(opts), workDir, environ)
 	}
 	if stageName == "lint" {
-		return RunLint(buildVerifyLintArgs(opts), workDir, environ, NoHostSelf())
+		return RunLint(buildVerifyLintArgs(opts), workDir, environ, MemoryTooling("process:lint"))
 	}
 	RunTestExec(buildVerifyTestArgs(opts), workDir, environ)
 }

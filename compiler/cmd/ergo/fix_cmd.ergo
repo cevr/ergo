@@ -921,7 +921,7 @@ law FixHoistKeepsMeaning(seed int) {
 	}
 	let lintOut = io.NewRecorder()
 	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: lintOut, io.Stderr: io.NewRecorder() } {
-		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
+		RunLint([]string{}, "/ws", []string{}, MemoryTooling("process:lint"))
 	}
 	let hoisted = exactOf([]string{read("/ws/app/app.ergo")}, "Total")
 	let mut ok = code == 0 && rep.Checked && rep.Diagnostics.Len() == 0 && !strings.Contains(lintOut.Text(), "[duplicate-func]") && hoisted != ""
