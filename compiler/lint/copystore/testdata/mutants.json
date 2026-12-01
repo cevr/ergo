@@ -2,6 +2,17 @@
   "about": "compiler/lint/copystore: each module's one file of lint.PackageCopies entries, keyed by its files' bytes and the tool, read once and written as the run reads, renamed once.",
   "mutants": [
     {
+      "name": "copystore-finish-skips-eviction",
+      "origin": "wf10 STORE-EVICT-SELFHOST",
+      "file": "compiler/lint/copystore/copystore.ergo",
+      "decl": "Finish",
+      "from": "\tevict.Wrote(v.memo.evict, int64(v.wrote))\n",
+      "to": "\tlet _ = v.wrote\n",
+      "rule": "Renaming a run's file into the store is a write that may take it over its cap: it evicts.",
+      "killers": ["compiler/lint/copystore:FinishEvictsAStoreOverItsCap"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "copystore-key-drops-bytes",
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/copystore/copystore.ergo",

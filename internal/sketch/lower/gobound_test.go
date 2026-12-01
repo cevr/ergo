@@ -79,12 +79,12 @@ func TestEveryGoBoundFunctionLowers(t *testing.T) {
 			if path == "os" && strings.Contains(o.src, "\tlet r = if c { try os.ReadDir(") && !strings.Contains(o.src, "import go io/fs") {
 				sawReadDir = true
 			}
-			if path == "time" && strings.Contains(o.src, "\tlet keep = Some{Value: func() time.Time { rm }}\n\tlet r = if c { rm.In(a0) }") {
+			if path == "math/big" && strings.Contains(o.src, "\tlet keep = Some{Value: func() go.Ref[big.Float] { rm }}\n\tlet r = if c { rm.Add(a0, a1) }") {
 				sawCapture = true
 			}
-			// []fs.DirEntry holds Go interfaces, so it keeps the file
-			// and the literal uses it inside (keptShort; GB1).
-			if path == "os" && strings.Contains(o.src, "\tlet f = func(p0 int) fails go.Error needs go.Foreign {\n\t\tlet r = try recv.ReadDir(p0)\n\t\tlet _ = r\n\t}\n\tif c { try f(") {
+			// ReadDir gives []hostfs.Entry, plain values that keep no file
+			// (GB1), so the literal returns the call's result.
+			if path == "os" && strings.Contains(o.src, "\tlet f = func(p0 int) []hostfs.Entry fails go.Error needs Ambient { try recv.ReadDir(p0) }\n\tlet r = if c { try f(") {
 				sawMethodValue = true
 			}
 		}
@@ -100,7 +100,7 @@ func TestEveryGoBoundFunctionLowers(t *testing.T) {
 		t.Errorf("the os program lost its full-form os.ReadDir use: the generator no longer reaches the case the property guards")
 	}
 	if !sawCapture {
-		t.Errorf("the time program lost its full-form captured receiver of time.Time.In: the generator no longer reaches the receiver-borrow rule")
+		t.Errorf("the math/big program lost its full-form captured receiver of big.Float.Add: the generator no longer reaches the receiver-borrow rule")
 	}
 	if !sawMethodValue {
 		// A Go method is an extern: its method value is S108, and the
@@ -245,6 +245,15 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 				n := check.GoPackageName(p)
 				if spec.Name != nil {
 					n = spec.Name.Name
+				}
+				if spec.Kind != syntax.ImportGo {
+					// A std package a binding qualifies with (core, option;
+					// 8b05050a88): an Ergo import.
+					imports[n] = "import " + p
+					if spec.Name != nil {
+						imports[n] = "import " + n + " " + p
+					}
+					continue
 				}
 				imports[n] = importLine(n, p)
 			}
@@ -409,7 +418,10 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 			// binding method's receiver binds no parameter of its
 			// signature, so the call borrows no receiver and writes none
 			// (check.argParam, recvBorrow): the capture holds (types.md,
-			// Function values 3; ESC-idx). Its plain form is the call's.
+			// Function values 3; ESC-idx). Its plain form is the call's full
+			// form, uncaptured: a receiver confined to its task (GB-RACE,
+			// 85672a2278) cannot be captured, and a result that is a resource
+			// is bound, not discarded.
 			fullC, _ := forms("rm."+fn, args)
 			// let mut rm = recv moves recv, so the use owns it (a Go
 			// receiver is lent, GB1); own on a crossing type narrows.
@@ -423,7 +435,7 @@ func goBoundUses(t *testing.T, path string) []goBoundUse {
 			out = append(out, goBoundUse{
 				target:  target + " (captured receiver)",
 				full:    sigC + " {\n\tlet mut rm = recv\n\trm = sameRecv(rm)\n\tlet keep = Some{Value: func() " + recvType + " { rm }}\n\t" + fullC + "\n\tlet _ = keep\n}\n",
-				short:   sig + " {\n\t" + short + "\n}\n",
+				short:   sig + " {\n\t" + full + "\n}\n",
 				imports: paths,
 				capture: true,
 			})

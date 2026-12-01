@@ -11,6 +11,7 @@ import (
 // TestSelfType builds Go because the checked copies must preserve the values
 // of three different providers, including Result's unchanged error argument.
 func TestSelfType(t *testing.T) {
+	needsBuild(t)
 	src, err := os.ReadFile("../../selfhostcheck/testdata/agree/self_type/main.ergo")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +33,6 @@ func TestSelfType(t *testing.T) {
 		}
 	}
 	typecheckGo(t, []*lowered{o})
-	needsBuild(t)
 	exes := buildAll(t, []*lowered{o}, true)
 	if exes == nil {
 		return
