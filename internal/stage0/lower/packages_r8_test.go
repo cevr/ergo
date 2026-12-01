@@ -407,7 +407,8 @@ func canonCases() []canonCase {
 	missing[3].text += "func miss(n int) string { each(n) catch { case E2: \"2\" } }\n"
 	cases := []canonCase{
 		{"sets", setProgram(3, false), false, false, "6 e0:0 e1 e2 ok\n"},
-		{"sets refused", setProgram(3, true), false, true, ""},
+		// main needs what the host does not provide: the checker's S109.
+		{"sets refused", setProgram(3, true), true, false, ""},
 		{"sets diagnostics", missing, true, false, ""},
 		{"r7 nested keys", r7NestedKeys, false, false, ""},
 		{"r7 escaping keys", r7EscapingKeys, false, false, ""},
