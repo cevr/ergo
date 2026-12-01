@@ -1234,6 +1234,26 @@
       "to": "\tif false && !r.Checked {\n",
       "rule": "An in-memory program the check refuses is the check's refusal (stage check), never lowered past it (NativeRefusesWhatItDoesNotLower: a missing import).",
       "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
+    },
+    {
+      "name": "nativelower-reach-gate-never-refuses",
+      "origin": "nativelower front reach gate",
+      "file": "compiler/nativelower/frontreach.ergo",
+      "decl": "stopReached",
+      "from": "\ttexts.local[st.unit].Get(st.name) != option.None || texts.all.Get(qualified) != option.None || texts.methods.Get(st.name) != option.None\n",
+      "to": "\tfalse\n",
+      "rule": "A stop of a function a reached body calls refuses the program, by the function's name (NativeRefusesWhatItDoesNotLower: Main calls read, which needs a capability).",
+      "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
+    },
+    {
+      "name": "nativelower-reach-gate-keeps-unreached",
+      "origin": "nativelower front reach gate",
+      "file": "compiler/nativelower/frontreach.ergo",
+      "decl": "reachGate",
+      "from": "\t\t\tif seen.Get(\"\\(ui):\\(fi)\") != option.None {\n",
+      "to": "\t\t\tif true {\n",
+      "rule": "A function no run of the entry calls is left out of the units, so it never changes what a program builds (UnreachedNeverChangesTheBuild).",
+      "killers": ["compiler/nativelower:law:UnreachedNeverChangesTheBuild"]
     }
   ]
 }

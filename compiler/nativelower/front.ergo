@@ -471,6 +471,7 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 	let mut facts = slices.Repeat[option.Option[lower.CallFacts]]([]option.Option[lower.CallFacts]{option.None}, p.Loaded.Len())
 	let mut peers = Map[string, native.ImportUnit]{}
 	let mut out = slices.WithCapacity[native.Unit](order.Len())
+	let mut stops = []frontStop{}
 	for at in order {
 		let path = p.Loaded[at].Path
 		let d = load.TypeAt(p, at)
@@ -508,22 +509,48 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 		}
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
 		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
-		if lowered.Stops.Len() > 0 {
-			let s = lowered.Stops[0]
-			return nativeplan.Refuse("lower", "stop", "the lowering stops at offset \(s.At): \(s.Cause)")
+		for st in lowered.Stops {
+			stops = stops.Append(frontStop{unit: out.Len(), name: stopName(d, st), why: "the lowering stops at offset \(st.At): \(st.Cause)"})
 		}
 		let mut sigs = slices.WithCapacity[native.Sig](lowered.Sites.Len())
 		let mut peerFuncs = slices.WithCapacity[native.ImportFunc](lowered.Sites.Len())
 		for fi, site in lowered.Sites {
-			sigs = sigs.Append(try sigAt(path, true, d, site))
 			let name = lowered.File.Strs[int(lowered.File.Funcs[fi].Name)]
-			peerFuncs = peerFuncs.Append(native.ImportFunc{Name: name, Sig: try sigAt(path, false, d, site)})
+			let (own, peer) = sigsAt(path, d, site) catch {
+			case nativeplan.NotLowered as n:
+				stops = stops.Append(frontStop{unit: out.Len(), name: name, why: n.Kind + ": " + n.Why})
+				(native.Sig{Params: []string{}, Results: []string{}}, native.Sig{Params: []string{}, Results: []string{}})
+			}
+			sigs = sigs.Append(own)
+			peerFuncs = peerFuncs.Append(native.ImportFunc{Name: name, Sig: peer})
 		}
 		facts[at] = if lower.HasCallFacts(lowered.CallFacts) { option.Some[lower.CallFacts]{Value: lowered.CallFacts} } else { option.None }
 		peers = peers.Put(path, native.ImportUnit{Path: path, Name: base(path), Fingerprint: fingerprint(p.Loaded[at]), HasInit: false, Records: recordDecls(path, false, d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Funcs: peerFuncs})
 		out = out.Append(native.Unit{Path: path, Name: base(path), File: files[0], IR: lowered.File, Sigs: sigs, Records: recordDecls(path, true, d), Unions: unionDecls(d), Interfaces: []native.IfaceDecl{}, Globals: []native.GlobalDecl{}, Inits: []string{}, Imports: imps, Aliases: []native.AliasDecl{}, Forms: []native.Form{}})
 	}
-	out
+	try reachGate(out, stops)
+}
+
+// sigsAt is the function at site's signature in its own package and as
+// an importer names it (sigAt's two forms).
+func sigsAt(path string, d load.Typed, site lower.Site) (native.Sig, native.Sig) fails nativeplan.NotLowered {
+	(try sigAt(path, true, d, site), try sigAt(path, false, d, site))
+}
+
+// stopName is the name of the function the lowering stopped at: the
+// declaration at the stop's file and offset.
+func stopName(d load.Typed, st lower.Stop) string {
+	for f in d.K.Fns {
+		if f.File != st.File || syntax.NodePos(d.K.Parsed[f.File], f.Decl) != st.At {
+			continue
+		}
+		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
+		case syntax.Name as nm:
+			return syntax.TokText(d.K.Parsed[f.File], nm.Tok)
+		case _:
+		}
+	}
+	"offset \(st.At)"
 }
 
 // CheckedUnit parses, checks and lowers one import-free Ergo source file to

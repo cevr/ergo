@@ -744,14 +744,14 @@ test FreeSchedulerLinksAndRuns {
 }
 
 test NativeRefusesWhatItDoesNotLower {
-	let console = "type Store {\n\tCount() int,\n}\n\nfunc read() int needs Store {\n\tStore.Count()\n}\n\nfunc Main(argc int) int {\n\targc\n}\n"
+	let console = "type Store {\n\tCount() int,\n}\n\nfunc read() int needs Store {\n\tStore.Count()\n}\n\nfunc Main(argc int) int needs Store {\n\targc + read()\n}\n"
 	let mut row = ""
 	let _ = Build("prog", "prog.ergo", console) catch {
 	case nativeplan.NotLowered as n:
-		row = n.Stage + " " + n.Kind
+		row = n.Stage + " " + n.Kind + if strings.HasPrefix(n.Why, "prog.Main: ") || strings.HasPrefix(n.Why, "prog.read: ") { " named" } else { "" }
 		[]byte{}
 	}
-	assert row == "lower capability-row"
+	assert row == "lower stop named"
 	let mut missing = ""
 	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/gone\n\nfunc main() {\n\tgone.F()\n}\n"}}}) catch {
 	case nativeplan.NotLowered as n:
