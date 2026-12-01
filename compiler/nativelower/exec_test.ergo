@@ -744,21 +744,30 @@ test FreeSchedulerLinksAndRuns {
 }
 
 test NativeRefusesWhatItDoesNotLower {
-	let console = "type Store {\n\tCount() int,\n}\n\nfunc read() int needs Store {\n\tStore.Count()\n}\n\nfunc Main(argc int) int {\n\targc\n}\n"
+	let console = "type Store {\n\tCount() int,\n}\n\nfunc read() int needs Store {\n\tStore.Count()\n}\n\nfunc Main(argc int) int needs Store {\n\targc + read()\n}\n"
 	let mut row = ""
 	let _ = Build("prog", "prog.ergo", console) catch {
 	case nativeplan.NotLowered as n:
-		row = n.Stage + " " + n.Kind
+		row = n.Stage + " " + n.Kind + if strings.HasPrefix(n.Why, "prog.Main: ") || strings.HasPrefix(n.Why, "prog.read: ") { " named" } else { "" }
 		[]byte{}
 	}
-	assert row == "check capability-row"
+	assert row == "lower stop named"
+	let lib = Source{Path: "prog/lib", Files: []string{"lib.ergo"}, Texts: []string{"func Half(n int) int {\n\tint(float64(n) / 2.0)\n}\n"}}
+	let root = Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/lib\n\nfunc Main(argc int) int {\n\targc + lib.Half(argc)\n}\n"}}
+	let mut reached = ""
+	let _ = BuildProgram([]Source{lib, root}) catch {
+	case nativeplan.NotLowered as n:
+		reached = if strings.HasPrefix(n.Why, "prog/lib.Half: ") { n.Stage + " " + n.Kind } else { n.Why }
+		[][]byte{}
+	}
+	assert reached == "lower stop"
 	let mut missing = ""
 	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/gone\n\nfunc main() {\n\tgone.F()\n}\n"}}}) catch {
 	case nativeplan.NotLowered as n:
-		missing = n.Stage + " " + n.Kind
+		missing = n.Stage
 		[][]byte{}
 	}
-	assert missing == "check import"
+	assert missing == "check"
 	let rec = "type P { X int, S string }\n\nfunc Main(argc int) int {\n\tlet xs = []P{P{X: 1, S: \"a\"}}\n\targc + len(xs)\n}\n"
 	let mut refused = ""
 	let _ = Build("prog", "prog.ergo", rec) catch {

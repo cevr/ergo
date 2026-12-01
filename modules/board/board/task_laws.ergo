@@ -33,17 +33,17 @@ func refWaitingMatches(s State, n int, adj [][]int) bool {
 			let depID = "msg_\(depIdx + 1)"
 			match s.Tasks.Get(depID) {
 			case option.Some[TaskRecord] as d:
-				if d.Value.State != TaskCompleted {
+				if !IsTaskCompleted(d.Value.State) {
 					allDepsDone = false
 				}
 			case option.None:
 				allDepsDone = false
 			}
 		}
-		if tr.State == TaskWaiting && allDepsDone {
+		if IsTaskWaiting(tr.State) && allDepsDone {
 			return false
 		}
-		if (tr.State == TaskReady || tr.State == TaskClaimed || tr.State == TaskCompleted) && !allDepsDone {
+		if (IsTaskReady(tr.State) || IsTaskClaimed(tr.State) || IsTaskCompleted(tr.State)) && !allDepsDone {
 			return false
 		}
 	}
@@ -94,9 +94,9 @@ func runPlanAndOrder(edgeBits int, orderSeed int) bool {
 			let id = "msg_\(i + 1)"
 			match cur.Tasks.Get(id) {
 			case option.Some[TaskRecord] as tr:
-				if tr.Value.State == TaskReady {
+				if IsTaskReady(tr.Value.State) {
 					readyIDs = readyIDs.Append(id)
-				} else if tr.Value.State == TaskFailed {
+				} else if IsTaskFailed(tr.Value.State) {
 					failedIDs = failedIDs.Append(id)
 				}
 			case option.None:
@@ -237,13 +237,13 @@ law OversizedPlanRefused(extra int) {
 func sampleTaskOwner(idx int) Caller {
 	match ((idx % 4) + 4) % 4 {
 	case 0:
-		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 1:
-		Caller{Principal: "google:alice", Profile: "fx", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:alice", Profile: "fx", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case 2:
-		Caller{Principal: "google:bob", Profile: "", Role: Member, Kind: Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:bob", Profile: "", Role: Member, Kind: Person, Email: "bob@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	case _:
-		Caller{Principal: "google:carol", Profile: "bot", Role: Member, Kind: Person, Email: "carol@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+		Caller{Principal: "google:carol", Profile: "bot", Role: Member, Kind: Person, Email: "carol@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	}
 }
 
@@ -251,8 +251,8 @@ func sampleTaskOwner(idx int) Caller {
 // TaskOwnerUntrusted whenever the task's owner is outside the claimer's
 // generated trust set, and succeeds whenever the owner is trusted.
 law TrustSetEnforcedAtClaim(ownerIdx int, trustedBits int) {
-	let claimer = Caller{Principal: "google:alice", Profile: "runner", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
-	let alice = Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}}
+	let claimer = Caller{Principal: "google:alice", Profile: "runner", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
+	let alice = Caller{Principal: "google:alice", Profile: "", Role: Member, Kind: Person, Email: "alice@example.com", Narrowing: NotNarrowed, Origin: NoOrigin, Auth: ""}
 	let ownerCaller = sampleTaskOwner(ownerIdx)
 	let ownerActor = ActorOf(ownerCaller)
 	let s0 = InitialState([]Principal{taskOwnerPrincipal()}, 100)

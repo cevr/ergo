@@ -10,8 +10,8 @@ type memBook {
 }
 
 // Store is an in-memory provider of board.Store. Every Commit checks the
-// expected cursor, appends events, and updates the projected State atomically
-// inside one sync.Modify transition.
+// workspace version, appends events, and updates the projected State
+// atomically inside one sync.Modify transition.
 type Store {
 	ref sync.Ref[memBook],
 } implements board.Store
@@ -45,35 +45,28 @@ func logOf(b memBook, name string) []board.Event {
 	}
 }
 
-type commitResult = commitOK{Head board.Cursor} | commitStale{Actual board.Cursor}
+type commitResult = commitOK{Events []board.Event} | commitStale{Actual board.Version}
 
-// Commit atomically checks boardName's head against expected, assigns dense
-// sequential cursors to events, appends them to the board log, and folds them
+// Commit atomically checks the workspace version against expected, stamps
+// events as board.Stamp does, appends each to its board's log, and folds them
 // into the projected State.
-func Commit(s Store, boardName string, expected board.Cursor, events []board.Event) board.Cursor fails board.StalePosition | board.StoreFailed {
-	let bName = board.ResolveBoard(boardName)
+func Commit(s Store, expected board.Version, events []board.Event) []board.Event fails board.StalePosition | board.StoreFailed {
 	let res = sync.Modify(s.ref, func(b memBook) (commitResult, memBook) {
-		let curLog = logOf(b, bName)
-		let actual = curLog.Len()
-		if expected != actual {
-			return (commitStale{Actual: actual}, b)
+		if expected != b.State.Version {
+			return (commitStale{Actual: b.State.Version}, b)
 		}
-		let mut nextLog = curLog
-		let mut nextState = b.State
-		let mut seq = actual
-		for e in events {
-			seq = seq + 1
-			let stamped = board.Event{..e, Seq: seq, Board: bName}
-			nextLog = nextLog.Append(stamped)
-			nextState = board.Apply(nextState, stamped)
+		let stamped = board.Stamp(b.State, events)
+		let mut logs = b.Logs
+		for e in stamped {
+			logs = logs.Put(e.Board, logOf(memBook{State: b.State, Logs: logs}, e.Board).Append(e))
 		}
-		(commitOK{Head: seq}, memBook{State: nextState, Logs: b.Logs.Put(bName, nextLog)})
+		(commitOK{Events: stamped}, memBook{State: board.Fold(b.State, stamped), Logs: logs})
 	})
 	match res {
 	case commitOK as ok:
-		ok.Head
+		ok.Events
 	case commitStale as st:
-		board.StalePosition{Board: bName, Expected: expected, Actual: st.Actual}
+		board.StalePosition{Expected: expected, Actual: st.Actual}
 	}
 }
 
