@@ -132,6 +132,11 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
 		} else if wanted.Get(lv.Name) == option.None {
 			why = "the evaluator runs an obligation the package does not declare under that name"
+		} else {
+			let (_, hasLine) = eval.FormatVerdictLine(lv, source)
+			if !hasLine {
+				why = "the evaluator has no verdict line for it (" + eval.StatusName(lv.Status) + ", evidence \"" + lv.Evidence + "\")"
+			}
 		}
 		if why != "" {
 			if undecided.Len() == 0 {
@@ -152,6 +157,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			}
 			undecided = undecided.Append(w + ": the evaluator does not run it")
 		}
+	}
+	if results.Len() == 0 && undecided.Len() > 0 {
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: ""}
 	}
 	let (lines, stderr, exit, ok) = eval.FormatSummary(results, source)
 	if !ok {
