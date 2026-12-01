@@ -464,6 +464,8 @@ func escOp(st mut escState, op nativeobj.Op) {
 		keep(st, st.t[x.Elem], "a slice appended with it (Append)")
 	case nativeobj.SetIndex as x:
 		keep(st, st.t[x.Val], "a slice element set to it (SetIndex)")
+	case nativeobj.ElemSet as x:
+		keep(st, st.t[x.Val], "a slice element set to it (ElemSet)")
 	case nativeobj.SliceLit as x:
 		for e in x.Elems {
 			keep(st, st.t[e], "a slice literal holding it (SliceLit)")
