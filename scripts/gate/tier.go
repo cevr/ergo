@@ -363,8 +363,8 @@ func callsNeedsBuild(s ast.Stmt) bool {
 
 // fastExamplesFile lists the example programs the fast tier runs
 // (gate-speed GS3): those a mutant ledger names as a killer. The full tier
-// runs every default program. internal/residue checks the list against
-// the ledgers (TestFastTierExamplesAreLedgerKillers).
+// runs every default program. go run ./scripts/residue checks the list against
+// the ledgers (FastTierExamplesAreLedgerKillers).
 const fastExamplesFile = "scripts/examples/fast-tier.txt"
 
 // fastExamples narrows the fast tier's examples step to the programs of

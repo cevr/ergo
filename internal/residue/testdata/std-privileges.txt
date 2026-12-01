@@ -1,11 +1,11 @@
-# The compiler's std privilege keys (TestCompilerReadsNoStdMembership; owner,
+# The compiler's std privilege keys (CompilerReadsNoStdMembership; owner,
 # 2026-11-12: the standard library gets no special treatment). One row per
 # key, sorted: `category<TAB>file:function<TAB>kind<TAB>key<TAB>reason<TAB>unit`;
 # kind is mark, flag, name, built, runtime or table, key a quoted Go string.
-# go test ./internal/residue -run '^TestCompilerReadsNoStdMembership$' -write-privileges
+# go run ./scripts/residue -fix
 # drops the rows no key names and sorts; it adds none. A debt row joins only
 # through stdPrivilegesBaseline, a go-boundary row only through goBoundaryKeys
-# (std_privileges_baseline_test.go).
+# (std_privileges_baseline.go).
 debt	cmd/ergo/test.go:printSteps	runtime	"rt.TraceStep"	printSteps: a runtime key the function-level rule did not see (PRIVILEGE-KEYS per-key scan)	PK-NP
 debt	cmd/ergo/test.go:runTestBinaryIO	runtime	"v1.TraceEnv"	runTestBinaryIO: the key of runTestBinary, which a rename moved here (PRIVILEGE-KEYS per-key scan)	PK-NP
 go-boundary	internal/cligen/cligen.go:Generate	table	"flag"	Generate: a fact about Go's flag (a table or test of Go library names; PRIVILEGE-KEYS per-key scan)	PK-NP

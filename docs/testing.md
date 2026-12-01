@@ -328,7 +328,7 @@ The laws are as follows:
 
 This table lists each store from which `ergo test`, `check`, `fmt`, `lint`
 or `fix` can print an answer it did not compute in this request. A `--fresh`
-request reads none of them. `TestAnswerStoresHaveARow` (internal/residue)
+request reads none of them. `AnswerStoresHaveARow` (scripts/residue)
 fails when a Go file opens a store or reads a kept result and this table
 does not name that file.
 
