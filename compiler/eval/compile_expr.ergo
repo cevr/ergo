@@ -440,7 +440,44 @@ func ResolveExprType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, id 
 			}
 		}
 	}
+	if kd == syntax.KIfStmt {
+		let ifs = syntax.IfStmtOf(tr, id)
+		let bt = blockValueType(prog, ctx, fb, ifs.Body, wantType)
+		if bt != TypeVoid {
+			return bt
+		}
+		match dense.Unpack(ifs.Else) {
+		case option.Some{Value: elseNode}:
+			return ResolveExprType(prog, ctx, fb, elseNode, wantType)
+		case option.None:
+		}
+	}
+	if kd == syntax.KBlockStmt {
+		let bt = blockValueType(prog, ctx, fb, id, wantType)
+		if bt != TypeVoid {
+			return bt
+		}
+	}
 	wantType
+}
+
+// blockValueType is the type of a block's value, its last statement's
+// expression, or TypeVoid when that is no expression statement.
+func blockValueType(prog mut Program, ctx mut CompileUnitCtx, fb FnBuilder, block dense.ID[syntax.Node], wantType uint32) uint32 {
+	let tr = ctx.K.Parsed[int(fb.File)].Tree
+	if syntax.KindOf(tr, block) != syntax.KBlockStmt {
+		return TypeVoid
+	}
+	let l = syntax.BlockStmtOf(tr, block).List
+	let n = syntax.Len(l)
+	if n == 0 {
+		return TypeVoid
+	}
+	let last = syntax.Item(tr, l, n-1)
+	if syntax.KindOf(tr, last) != syntax.KExprStmt {
+		return TypeVoid
+	}
+	ResolveExprType(prog, ctx, fb, syntax.ExprStmtOf(tr, last).X, TypeVoid)
 }
 
 func isSomeU32Map(m Map[string, uint32], k string) bool {
@@ -1634,6 +1671,18 @@ test BorrowOfAPlaceReachesThePlace {
 	let lines = verdictLinesOf(src)
 	assert lines.Len() == 1
 	assert lines[0] == "ok Borrows"
+}
+
+// The smallest repro of the scanner's split `>=` (wf10
+// TESTEXEC-RUNS-BODIES: syntax.Scan gave `>` then `=`, so semhash's law
+// test failed in the self-built evaluator): a local whose value is an if
+// expression had no type, so a rune constant compared with it was an
+// int32 and never equal.
+test IfExpressionLocalHasItsBranchType {
+	let src = "func eq(b bool) bool {\n\tlet c = if b { byte(61) } else { byte(0) }\n\tc == '='\n}\n\ntest IfLocal {\n\tassert eq(true)\n}\n"
+	let lines = verdictLinesOf(src)
+	assert lines.Len() == 1
+	assert lines[0] == "ok IfLocal"
 }
 
 // The smallest repro of "unsupported binary operator 13 on () and int"
