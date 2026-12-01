@@ -38,6 +38,7 @@
 import compiler/nativeabi
 import compiler/nativelower
 import compiler/nativeobj
+import compiler/ssaopt
 import compiler/nativeplan
 import compiler/objfmt/wasm
 import option
@@ -866,7 +867,7 @@ func dieCode(g prog) wasm.CodeBuf {
 }
 
 func prepared(p0 nativeobj.Package) nativeobj.Package fails nativeplan.NotLowered {
-	let p = nativelower.Coalesced(nativelower.Inlined(try nativelower.Dispatched(p0)))
+	let p = nativelower.Coalesced(ssaopt.Inlined(try nativelower.Dispatched(p0), false))
 	try nativelower.Escaped(p)
 	p
 }
