@@ -28,8 +28,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/reach.ergo",
       "decl": "storedRules",
-      "from": "let storedRules = []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
-      "to": "let storedRules = []string{\"duplicate-func\", \"one-field-key\"}",
+      "from": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
+      "to": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\"}",
       "rule": "The recommended preset reads only copies: each of its rules declares Stored.",
       "killers": ["compiler/lint:law:ReadsOnlyCopiesIsWhatTheRulesDeclare"],
       "gap": "not-run-crunch"
@@ -366,8 +366,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
-      "to": "\tRecommended: []string{\"one-field-key\", \"redundant-type-args\"},\n",
+      "from": "\tRecommended: []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
+      "to": "\tRecommended: []string{\"compact-catch\", \"one-field-key\", \"redundant-type-args\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
