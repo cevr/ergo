@@ -778,8 +778,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 		let mut ackedCursors = []board.Cursor{}
 		let w = ServerWriter(srv)
 		let h = ServerWaitHub(srv)
-
-		RecordBoardTreeLine(trace, "{\"signal\":\"BeginWrite\",\"state\":{\"inFlight\":1}}")
 		let planOut = WriterExecute(w, board.CreatePlan{
 			Caller:  testAlice(),
 			Board:   board.DefaultBoard,
@@ -797,10 +795,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordBoardTreeLine(trace, "{\"signal\":\"FinishWrite\",\"state\":{\"inFlight\":2,\"logWrites\":1,\"ackedWrites\":1}}")
-		RecordBoardTreeLine(trace, "{\"signal\":\"StartWait\",\"state\":{\"waitActive\":true}}")
-		RecordTaskLine(trace, "{\"signal\":\"ClaimRead\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T0\"}}}")
-		RecordTaskLine(trace, "{\"signal\":\"ClaimRead\",\"args\":{\"w\":{\"_tag\":\"B\"},\"t\":{\"_tag\":\"T0\"}}}")
 		let claimA = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimA {
 		case WriterCommitted as c:
@@ -809,8 +803,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordBoardTreeLine(trace, "{\"signal\":\"AcquireLease\",\"state\":{\"leaseState\":1}}")
-		RecordTaskLine(trace, "{\"signal\":\"ClaimWrite\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T0\"}},\"state\":{\"wins\":[1,0]}}")
 		let claimB = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100)
 		match claimB {
 		case WriterRefused as r:
@@ -822,16 +814,13 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"ClaimWrite\",\"args\":{\"w\":{\"_tag\":\"B\"},\"t\":{\"_tag\":\"T0\"}},\"state\":{\"wins\":[1,0]}}")
 
 		let _ = sync.Open(workerCrash)
-		RecordBoardTreeLine(trace, "{\"signal\":\"Crash\",\"args\":{\"m\":{\"_tag\":\"MWorker\"}},\"state\":{\"waitActive\":true,\"workerCrashKeptWait\":true}}")
 		sync.Await(workerBack)
 		if WriterGeneration(w) != 1 || HubGeneration(h) != 1 {
 			st.Stop()
 			return false
 		}
-		RecordBoardTreeLine(trace, "{\"signal\":\"Restart\",\"state\":{\"up\":[true,true,true,true]}}")
 
 		InjectInvariantFault(w)
 		let _ = WriterExecute(w, board.PostMessage{
@@ -844,13 +833,10 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			From:           "",
 			IdempotencyKey: "",
 		}, 120)
-		RecordBoardTreeLine(trace, "{\"signal\":\"Crash\",\"args\":{\"m\":{\"_tag\":\"MWriter\"}},\"state\":{\"up\":[false,false,false,false]}}")
-		RecordBoardTreeLine(trace, "{\"signal\":\"ExpireLease\",\"state\":{\"leaseState\":2}}")
 		if !WaitServerGeneration(srv, 2) {
 			st.Stop()
 			return false
 		}
-		RecordBoardTreeLine(trace, "{\"signal\":\"Restart\",\"state\":{\"up\":[true,true,true,true],\"writerRestarted\":true}}")
 
 		advanceManualClock(boardClock, 3601s)
 		let expOut = WriterExecute(w, board.ExpireTask{Board: board.DefaultBoard, ID: "msg_1"}, int(boardClock.Now().UnixSeconds()*1000))
@@ -861,9 +847,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordBoardTreeLine(trace, "{\"signal\":\"ReaperSweep\",\"state\":{\"leaseState\":0,\"reaperReady\":true,\"sweptAfterRestart\":true}}")
-		RecordBoardTreeLine(trace, "{\"signal\":\"JudgeClaim\",\"state\":{\"claimedExpired\":false}}")
-		RecordTaskLine(trace, "{\"signal\":\"Expire\",\"args\":{\"t\":{\"_tag\":\"T0\"}},\"state\":{\"wins\":[0,0]}}")
 
 		let staleOut = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_1", Token: 1, Result: "stale"}, 100+board.MaxLeaseMs+2)
 		match staleOut {
@@ -876,9 +859,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"Complete\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T0\"}},\"state\":{\"lost\":true,\"stale\":false}}")
-
-		RecordTaskLine(trace, "{\"signal\":\"ClaimRead\",\"args\":{\"w\":{\"_tag\":\"B\"},\"t\":{\"_tag\":\"T0\"}}}")
 		let claimB2 = WriterExecute(w, board.ClaimTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+3)
 		match claimB2 {
 		case WriterCommitted as c:
@@ -887,7 +867,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"ClaimWrite\",\"args\":{\"w\":{\"_tag\":\"B\"},\"t\":{\"_tag\":\"T0\"}},\"state\":{\"wins\":[1,0]}}")
 		let comp0 = WriterExecute(w, board.CompleteTask{Caller: testWorker("b"), Board: board.DefaultBoard, ID: "msg_1", Token: 2, Result: "ok"}, 100+board.MaxLeaseMs+4)
 		match comp0 {
 		case WriterCommitted as c:
@@ -896,9 +875,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"Complete\",\"args\":{\"w\":{\"_tag\":\"B\"},\"t\":{\"_tag\":\"T0\"}},\"state\":{\"done\":[1,0]}}")
-
-		RecordTaskLine(trace, "{\"signal\":\"ClaimRead\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T1\"}}}")
 		let claim1 = WriterExecute(w, board.ClaimTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", LeaseMs: board.MaxLeaseMs}, 100+board.MaxLeaseMs+5)
 		match claim1 {
 		case WriterCommitted as c:
@@ -907,7 +883,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"ClaimWrite\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T1\"}},\"state\":{\"wins\":[1,1]}}")
 		let comp1 = WriterExecute(w, board.CompleteTask{Caller: testWorker("a"), Board: board.DefaultBoard, ID: "msg_2", Token: 1, Result: "ok"}, 100+board.MaxLeaseMs+6)
 		match comp1 {
 		case WriterCommitted as c:
@@ -916,7 +891,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordTaskLine(trace, "{\"signal\":\"Complete\",\"args\":{\"w\":{\"_tag\":\"A\"},\"t\":{\"_tag\":\"T1\"}},\"state\":{\"done\":[1,1]}}")
 
 		let writerBeforeHubCrash = WriterGeneration(w)
 		CrashWaitHub(h)
@@ -960,8 +934,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordAskLine(trace, "{\"signal\":\"ReplyRead\",\"args\":{\"r\":{\"_tag\":\"X\"}}}")
-		RecordAskLine(trace, "{\"signal\":\"ReplyRead\",\"args\":{\"r\":{\"_tag\":\"Y\"}}}")
 		let rep1 = WriterExecute(w, board.ReplyMessage{
 			Caller:         testBob(),
 			Board:          board.DefaultBoard,
@@ -980,7 +952,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordAskLine(trace, "{\"signal\":\"ReplyWrite\",\"args\":{\"r\":{\"_tag\":\"X\"}},\"state\":{\"replies\":1,\"answerNotes\":1}}")
 		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
 			Caller:         adminCaller,
@@ -1000,7 +971,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordAskLine(trace, "{\"signal\":\"ReplyWrite\",\"args\":{\"r\":{\"_tag\":\"Y\"}},\"state\":{\"replies\":2,\"answerNotes\":1,\"changed\":false}}")
 		let addr3 = ServerBoundAddr(srv)
 		let (rc, rb) = sendPipeHTTP(pipe, addr3, "POST", "/mcp", "Content-Type: application/json\r\nAccept: application/json\r\nTailscale-User-Login: alice@example.com\r\n", mcpReadBody("rask", "dev")) catch {
 		case _:
@@ -1010,7 +980,6 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			st.Stop()
 			return false
 		}
-		RecordAskLine(trace, "{\"signal\":\"AskerRead\",\"state\":{\"read\":true}}")
 
 		let mkBoard = WriterExecute(w, board.CreateBoard{Caller: adminCaller, Name: "waitlog"}, 100+board.MaxLeaseMs+20)
 		match mkBoard {
@@ -1155,8 +1124,5 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 test TestServeAgreesWithModel {
 	let trace = NewTraceRecorder()
 	assert RunServeConformanceScenario(trace)
-	assert strings.Split(strings.TrimSpace(TaskTrace(trace)), "\n").Len() == 12
-	assert strings.Split(strings.TrimSpace(AskTrace(trace)), "\n").Len() == 5
-	assert strings.Split(strings.TrimSpace(BoardTreeTrace(trace)), "\n").Len() == 11
 	assert EventLogLineCount(trace) >= 8
 }

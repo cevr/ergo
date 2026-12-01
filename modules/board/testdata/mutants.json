@@ -652,6 +652,22 @@
       "killers": [
         "modules/board/sqlite:law:StoredRowsDecodeLegalOrFail"
       ]
+    },
+    {
+      "name": "board-serve-wait-timeout-trace-ahead",
+      "origin": "BOARD-PILOT-BLOCKERS",
+      "file": "modules/board/serve/waithub.ergo",
+      "from": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from))\n\t\treturn WaitTimeout{Cursor: from}\n",
+      "to": "\t\trecordWaitLine(rec, FormatEventLogTimeout(from + 1))\n\t\treturn WaitTimeout{Cursor: from}\n",
+      "rule": "The wait trace the server records is a behaviour of models/eventlog.Design: a timeout is observed at the cursor the wait returns.",
+      "anchor": {
+        "tests": [
+          "modules/board/serve:test:TestServeWaitConformsToTheEventLogModel"
+        ]
+      },
+      "killers": [
+        "modules/board/serve:test:TestServeWaitConformsToTheEventLogModel"
+      ]
     }
   ]
 }
