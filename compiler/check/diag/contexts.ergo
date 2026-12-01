@@ -6,6 +6,9 @@ import option
 // context's text decides (internal/sketch/check/context.go, contextsum.go):
 //   - S109 at an inline context's needs clause: it waits for context
 //     header checking (rows.md, Context 8);
+//   - S109 at an inline or a local context's fails clause: its entries'
+//     failures escape through their own try at the with (contextfails.go,
+//     rows.md Context 3 and 9);
 //   - S109 at an entry whose provider names a function of the package: a
 //     constructor entry waits for context construction;
 //   - S111 at an entry's key that an earlier entry of the same context
@@ -39,6 +42,12 @@ func Contexts(k []syntax.Parsed) []Diag {
 			let x = syntax.NodeAt(p.Tree, i)
 			match syntax.ViewOf(p.Tree, x) {
 			case syntax.ContextLit as cl:
+				match dense.Unpack(cl.Fails) {
+				case option.Some{Value: c}:
+					let at = syntax.NodePos(p, c)
+					out = out.Append(Diag{File: f, Offset: at, Length: syntax.NodeEnd(p, c) - at, Code: "S109", Message: "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)"})
+				case option.None:
+				}
 				out = out.Concat(waitsAt(p, f, cl.Needs, "needs"))
 			case syntax.ContextBody as cb:
 				out = out.Concat(entries(p, f, cb.Entries, funcs))

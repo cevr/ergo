@@ -293,6 +293,12 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 				case bind.Declared as d:
 					if isSome(dense.Unpack(dense.Of(t.defs, d.At))) {
 						expr(s, k, t, inner, Free)
+					} else {
+						// A package-level declaration: a named context.
+						let arg = unparen(tr, syntax.Item(tr, c.Args, i))
+						if syntax.KindOf(tr, arg) == syntax.KTryExpr {
+							buildRow(s, k, t, arg, nameAt(k, *t, inner))
+						}
 					}
 				case bind.Outside:
 					let cname = nameAt(k, *t, inner)
@@ -529,6 +535,46 @@ func onLocalType(s store.Store, f Fn) bool {
 	let b = receiverBase(s, ops[0])
 	let kind = store.KindOfType(s, b)
 	kind == store.KNamed || kind == store.KInstance && int(store.OriginOfType(s, b).Import) == 0
+}
+
+// buildRow records, for the with operand try C (tried) of the package's
+// named context C, C's header's fails row resolved in C's file (Builds):
+// the build's failures escape at the try (rows.md, With 6).
+func buildRow(s mut store.Store, k Pkg, t mut Typer, tried dense.ID[syntax.Node], name string) {
+	for p in k.Parsed {
+		if p.Failed {
+			continue
+		}
+		for i in 0..syntax.NumNodes(p.Tree) {
+			match syntax.ViewOf(p.Tree, syntax.NodeAt(p.Tree, i)) {
+			case syntax.ContextDecl as cd:
+				if types.NameText(p, cd.Name) != name {
+					continue
+				}
+				let row = match dense.Unpack(cd.Fails) {
+				case option.Some{Value: r}:
+					r
+				case option.None:
+					return
+				}
+				if syntax.KindOf(p.Tree, row) != syntax.KErrorRow {
+					return
+				}
+				let env = types.NewEnv(*s, k.Parsed, p, []string{}, k.Kinds, k.Ext, k.Foreign, k.Ifaces)
+				let mut errs = []dense.ID[store.TKey]{}
+				for e in types.RowElems(s, env, rowItems(p, row)) {
+					if !isInvalidT(*s, e) {
+						errs = errs.Append(e)
+					}
+				}
+				if errs.Len() > 0 {
+					t.Builds = t.Builds.Append(DecodeRow{Call: pnode(k, t.file, tried), Errs: errs})
+				}
+				return
+			case _:
+			}
+		}
+	}
 }
 
 // lenCall types len(a): an int, of a string, a slice, an array or a Map

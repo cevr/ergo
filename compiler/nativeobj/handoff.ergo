@@ -409,7 +409,7 @@ func translateBody(img handoff.Image, types []TypeDef, fieldToIdx Map[int, int],
 			let dst = int(try hword(img, ir.HOperands, lo, 0)) - 1
 			let sl = int(try hword(img, ir.HOperands, lo+1, 0)) - 1
 			let ix = int(try hword(img, ir.HOperands, lo+2, 0)) - 1
-			ops = ops.Append(Index{Dst: dst, Slice: sl, Idx: ix})
+			ops = ops.Append(Index{Dst: dst, Slice: sl, Idx: ix, Fields: []int{}})
 			lines = lines.Append(line)
 		} else if opcode == handoff.HOSliceLit {
 			let dst = int(try hword(img, ir.HOperands, lo, 0)) - 1
@@ -1192,6 +1192,9 @@ func encodePackageDraft(p Package, profile string, foreign []ForeignFunc, wireNa
 					operands = operands.Append(uint32(v + 1))
 				}
 			case Index as ix:
+				if ix.Fields.Len() > 0 {
+					return handoff.Malformed{Section: ir.HOps, Row: opRows.Len(), Why: "an Index of a field of the element is native-only and has no EIR v1 row"}
+				}
 				opcode = handoff.HOIndex
 				operands = operands.Append(uint32(ix.Dst + 1))
 				operands = operands.Append(uint32(ix.Slice + 1))
@@ -1295,8 +1298,8 @@ func encodePackageDraft(p Package, profile string, foreign []ForeignFunc, wireNa
 				for a in ci.Args {
 					operands = operands.Append(uint32(a + 1))
 				}
-			case MakeUnion, UnionTag, UnionData, Trap, FuncAddr:
-				return handoff.Malformed{Section: ir.HOps, Row: opRows.Len(), Why: "a flat union, trap or code-address op is native-only and has no EIR v1 row"}
+			case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex:
+				return handoff.Malformed{Section: ir.HOps, Row: opRows.Len(), Why: "a flat union, trap, code-address or element-store op is native-only and has no EIR v1 row"}
 			case Jump as j:
 				opcode = ir.HOJump
 				let t = match labelTarget.Get(j.To) {
