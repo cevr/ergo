@@ -363,7 +363,23 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 	}
 	let mut arts = Map[string, option.Option[load.Art]]{}
+	// The packages outside the run hold resources too, read as the whole
+	// path reads them (its fixpoint over every loaded package): without
+	// them a held task of std task reads as an unused local.
 	let mut resDeps = Map[string, Map[string, bool]]{}
+	let mut grew = true
+	for grew {
+		grew = false
+		for path, o in outsideArts {
+			match o {
+			case option.Some{a}:
+				let r = diag.Resources(a.Dep.S, a.Dep.K, resDeps)
+				grew = grew || r.Len() != option.GetOr(resDeps.Get(path), Map[string, bool]{}).Len()
+				resDeps[path] = r
+			case option.None:
+			}
+		}
+	}
 	let mut blocks = slices.Repeat([]string{""}, specs.Len())
 	for w, wave in plan.Waves {
 		for i in wave {

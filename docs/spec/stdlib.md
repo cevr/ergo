@@ -2006,6 +2006,7 @@ The standard library is an ordinary set of packages ([NORTH_STAR.md](../../NORTH
 | `internal/tsproj/project.go:emitter.schema` | `Option` |
 | `internal/sketch/check/entry.go:isPreludeMachine` | `Machine`, by declaration |
 | `internal/sketch/check/entry.go:isPreludeMachineValue` | `Machine` and `InputMachine`, by declaration |
+| `internal/sketch/check/entry.go:checker.checkEntry` | `Console`, `Ambient`, the entry's host, by declaration |
 | `internal/sketch/check/expr.go:checker.compositeLit` | the Map's provider form `hashTable`, which the prelude writes as its record |
 | `internal/sketch/check/laws.go:Law.Title` | a prelude law, named unqualified |
 | `internal/sketch/check/mapprovider.go:providerParts` | `hashTable`, the Map's provider form ([types](types.md#maps), Maps 5 and 6) |
