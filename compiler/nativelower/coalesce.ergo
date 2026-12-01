@@ -125,3 +125,56 @@ func coalesceOnce(f nativeobj.Func) (nativeobj.Func, bool) {
 	}
 	(f, false)
 }
+
+func renamedAll(xs []int, to []int) []int {
+	let mut out = []int{}
+	for x in xs {
+		out = out.Append(to[x])
+	}
+	out
+}
+
+// renamed is op with each slot s it names written to[s]; op is one of
+// the kinds inlinable admits.
+func renamed(op nativeobj.Op, to []int) nativeobj.Op {
+	match op {
+	case nativeobj.Const as x:
+		nativeobj.Const{Dst: to[x.Dst], V: x.V}
+	case nativeobj.ConstStr as x:
+		nativeobj.ConstStr{Dst: to[x.Dst], V: x.V}
+	case nativeobj.Zero as x:
+		nativeobj.Zero{Dst: to[x.Dst]}
+	case nativeobj.Arith as x:
+		nativeobj.Arith{Dst: to[x.Dst], Kind: x.Kind, A: to[x.A], B: to[x.B]}
+	case nativeobj.Convert as x:
+		nativeobj.Convert{Dst: to[x.Dst], Src: to[x.Src]}
+	case nativeobj.Len as x:
+		nativeobj.Len{Dst: to[x.Dst], Src: to[x.Src]}
+	case nativeobj.Load as x:
+		nativeobj.Load{Dst: to[x.Dst], Ptr: to[x.Ptr]}
+	case nativeobj.FieldGet as x:
+		nativeobj.FieldGet{Dst: to[x.Dst], Base: to[x.Base], Field: x.Field}
+	case nativeobj.RecordLit as x:
+		nativeobj.RecordLit{Dst: to[x.Dst], Vals: renamedAll(x.Vals, to)}
+	case nativeobj.Call as x:
+		nativeobj.Call{Dsts: renamedAll(x.Dsts, to), Target: x.Target, Args: renamedAll(x.Args, to)}
+	case nativeobj.MakeIface as x:
+		nativeobj.MakeIface{Dst: to[x.Dst], Src: to[x.Src]}
+	case nativeobj.IfaceIs as x:
+		nativeobj.IfaceIs{Dst: to[x.Dst], Iface: to[x.Iface], ConcreteType: x.ConcreteType}
+	case nativeobj.IfaceData as x:
+		nativeobj.IfaceData{Dst: to[x.Dst], Iface: to[x.Iface]}
+	case nativeobj.MakeUnion as x:
+		nativeobj.MakeUnion{Dst: to[x.Dst], Src: to[x.Src], Tag: x.Tag}
+	case nativeobj.UnionTag as x:
+		nativeobj.UnionTag{Dst: to[x.Dst], Src: to[x.Src]}
+	case nativeobj.UnionData as x:
+		nativeobj.UnionData{Dst: to[x.Dst], Src: to[x.Src], Tag: x.Tag}
+	case nativeobj.Index as x:
+		nativeobj.Index{Dst: to[x.Dst], Slice: to[x.Slice], Idx: to[x.Idx]}
+	case nativeobj.StringIndex as x:
+		nativeobj.StringIndex{Dst: to[x.Dst], Str: to[x.Str], Idx: to[x.Idx]}
+	case _:
+		op
+	}
+}
