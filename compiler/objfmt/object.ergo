@@ -117,6 +117,8 @@ type Object {
 	LineStmt    []bool,
 	FramePc     []uint32,
 	FrameKind   []uint8,
+	WordBits    []uint64,
+	WordSym     []uint32,
 }
 
 // FramePushed marks the instruction boundary after a prologue saved the
@@ -238,6 +240,8 @@ func NewObject(arch Arch) Object {
 		LineStmt:    []bool{},
 		FramePc:     []uint32{},
 		FrameKind:   []uint8{},
+		WordBits:    []uint64{},
+		WordSym:     []uint32{},
 	}
 }
 
@@ -335,6 +339,26 @@ func AddGlobalFunc(o mut Object, name string, off uint64, size uint64) uint32 {
 // AddLocalRodata registers a local symbol in .rodata and returns its symbol ID.
 func AddLocalRodata(o mut Object, name string, off uint64, size uint64) uint32 {
 	o.AddSym(SymSpec{Name: name, Bind: BindLocal, Kind: SymObject, Sec: SecRodata, Value: off, Size: size})
+}
+
+// RodataWord is the symbol of an 8-byte aligned .rodata word holding
+// bits, one per distinct value of the object (WordBits, WordSym): a float
+// constant an instruction reads in place.
+func RodataWord(o mut Object, bits uint64) uint32 {
+	for i, b in o.WordBits {
+		if b == bits {
+			return o.WordSym[i]
+		}
+	}
+	let mut bs = []byte{}
+	for k in 0..8 {
+		bs = bs.Append(byte((bits >> uint64(8*k)) & uint64(0xFF)))
+	}
+	let off = o.AppendRodataBytes(bs, uint32(8))
+	let sym = o.AddLocalRodata(".L.w\(o.WordBits.Len())", uint64(off), uint64(8))
+	o.WordBits = o.WordBits.Append(bits)
+	o.WordSym = o.WordSym.Append(sym)
+	sym
 }
 
 // AddLocalData registers a local symbol in .data and returns its symbol ID.

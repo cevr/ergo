@@ -285,6 +285,20 @@ func ImulRR(a mut Amd64Asm, dst uint8, src uint8) {
 	emitModRM(&a.Code, uint32(3), dst, src)
 }
 
+// ImulImm emits 64-bit signed IMUL dst, src, imm (dst = src * imm), the
+// immediate one byte when it fits, else four, sign-extended.
+func ImulImm(a mut Amd64Asm, dst uint8, src uint8, imm int) {
+	emitRex(&a.Code, true, dst, uint8(0), src)
+	let short = imm >= -128 && imm <= 127
+	a.Code.U8(if short { uint32(0x6B) } else { uint32(0x69) })
+	emitModRM(&a.Code, uint32(3), dst, src)
+	if short {
+		a.Code.U8(uint32(imm) & uint32(0xFF))
+	} else {
+		a.Code.U32(uint32(imm))
+	}
+}
+
 // AddImm32 emits 64-bit ADD dst, sign-extended imm32.
 func AddImm32(a mut Amd64Asm, dst uint8, imm int) {
 	emitAluImm32(a, uint8(0), dst, imm)

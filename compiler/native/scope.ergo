@@ -179,7 +179,9 @@ func scopeStatement(st mut fstate, id uint32, k string) bool fails nativeobj.Ref
 	if xk == "pcall" {
 		let key = try text(st, try word(st, xNode, 0)) + "." + try text(st, try word(st, xNode, 3))
 		let form = formOf(st, key)
-		if form == "" {
+		// A conversion's form and an untask call are pcallExpr's, as in
+		// pcallExprWithDsts.
+		if form == "" || form == "untask" || strings.HasPrefix(form, "convert:") {
 			return false
 		}
 		let _ = try scopePcall(st, form, xNode, dsts)

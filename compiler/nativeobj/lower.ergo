@@ -695,24 +695,30 @@ func LowerFuncWithStrs(p Package, layouts LayoutTable, f Func, strs mut []string
 			a.MovLoad(RDI, RSP, SlotBaseOff(fr, plan, s.Ptr))
 			emitHeapStoreType(&a, layouts, RDI, foff, RSP, SlotBaseOff(fr, plan, s.Val), ft, &nextLbl)
 		case Index as ix:
-			let sliceOff = SlotBaseOff(fr, plan, ix.Slice)
-			let idxT = f.Slots[ix.Idx]
-			let idxSigned = KindIsSigned(p.Types[idxT].Kind)
-			let idxW = int(layouts.Sizes[idxT])
-			let panicLbl = allocLabel(&nextLbl)
-			colds = colds.Append(coldSite{id: panicLbl, line: line, opIdx: i, panicSym: if idxSigned { RuntimePanicIndex } else { RuntimePanicIndexU }, regA: -1, regB: -1})
-			a.MovLoad(RBX, RSP, sliceOff+8)
-			a.MovLoadN(RAX, RSP, SlotBaseOff(fr, plan, ix.Idx), idxW, idxSigned)
-			a.Alu(OpCmp, RAX, RBX)
-			a.Jcc(JccAe, panicLbl)
-			let elem = p.Types[f.Slots[ix.Slice]].Elem
-			let esz = int(layouts.Sizes[elem])
-			if esz > 0 {
-				a.MovImm(RCX, esz)
-				a.Imul(RAX, RCX)
-				a.MovLoad(RCX, RSP, sliceOff)
-				a.Alu(OpAdd, RAX, RCX)
-				emitCopyMem(&a, RSP, SlotBaseOff(fr, plan, ix.Dst), RAX, 0, esz, RCX)
+			if ix.Fields.Len() > 0 {
+				// A field of the element is native-only, as SetIndex.
+				a.Code.U8(0x0F)
+				a.Code.U8(0x0B)
+			} else {
+				let sliceOff = SlotBaseOff(fr, plan, ix.Slice)
+				let idxT = f.Slots[ix.Idx]
+				let idxSigned = KindIsSigned(p.Types[idxT].Kind)
+				let idxW = int(layouts.Sizes[idxT])
+				let panicLbl = allocLabel(&nextLbl)
+				colds = colds.Append(coldSite{id: panicLbl, line: line, opIdx: i, panicSym: if idxSigned { RuntimePanicIndex } else { RuntimePanicIndexU }, regA: -1, regB: -1})
+				a.MovLoad(RBX, RSP, sliceOff+8)
+				a.MovLoadN(RAX, RSP, SlotBaseOff(fr, plan, ix.Idx), idxW, idxSigned)
+				a.Alu(OpCmp, RAX, RBX)
+				a.Jcc(JccAe, panicLbl)
+				let elem = p.Types[f.Slots[ix.Slice]].Elem
+				let esz = int(layouts.Sizes[elem])
+				if esz > 0 {
+					a.MovImm(RCX, esz)
+					a.Imul(RAX, RCX)
+					a.MovLoad(RCX, RSP, sliceOff)
+					a.Alu(OpAdd, RAX, RCX)
+					emitCopyMem(&a, RSP, SlotBaseOff(fr, plan, ix.Dst), RAX, 0, esz, RCX)
+				}
 			}
 		case SliceLit as sl:
 			let dstOff = SlotBaseOff(fr, plan, sl.Dst)
@@ -930,7 +936,7 @@ func LowerFuncWithStrs(p Package, layouts LayoutTable, f Func, strs mut []string
 			let it = p.Types[f.Slots[ci.Iface]]
 			let mt = p.Types[it.Methods[ci.Method].Type]
 			emitCallIface(&a, layouts, fr, plan, ci.Dsts, ci.Args, ci.Iface, ci.Method, mt.Params, mt.Results, smi)
-		case MakeUnion, UnionTag, UnionData, Trap, FuncAddr:
+		case MakeUnion, UnionTag, UnionData, Trap, FuncAddr, SetIndex:
 			a.Code.U8(0x0F)
 			a.Code.U8(0x0B)
 		case Label as l:
