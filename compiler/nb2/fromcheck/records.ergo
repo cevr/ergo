@@ -59,6 +59,9 @@ func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.Composit
 	if tt.Kind == mir.KSlice {
 		return try sliceLit(pb, fb, t, cl)
 	}
+	if tt.Kind == mir.KMap {
+		return try mapLit(pb, fb, t, cl)
+	}
 	if tt.Kind != mir.KRecord {
 		return refuse("literal: of a \(tt.Name) (kind \(tt.Kind))")
 	}
@@ -122,6 +125,9 @@ func zeroOf(pb mut Pb, fb mut Fb, t int) int {
 		let d = newLocal(fb, t)
 		emit(fb, ins(mir.OSlice, d, -1, -1, -1))
 		return d
+	}
+	if tt.Kind == mir.KMap {
+		return mapZero(fb, t)
 	}
 	constInt(fb, t, 0)
 }

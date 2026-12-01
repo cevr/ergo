@@ -1,0 +1,283 @@
+import compiler/nb2/mir
+import slices
+
+func isSeqOp(op uint8) bool {
+	op >= mir.OMapLit && op <= mir.OSliceGrow
+}
+
+func zeroVal(t mir.Table, ty int) V {
+	let tt = t.Types[ty]
+	let k = tt.Kind
+	if k == mir.KFloat {
+		return V{..unit(), F: 0.0}
+	}
+	if k == mir.KString {
+		return V{..unit(), S: ""}
+	}
+	if k == mir.KSlice || k == mir.KMap {
+		return V{..unit(), Xs: []V{}}
+	}
+	if k == mir.KRecord || k == mir.KTuple {
+		let mut xs = []V{}
+		for f in tt.Fields {
+			xs = xs.Append(zeroVal(t, f.T))
+		}
+		return V{..unit(), Xs: xs}
+	}
+	if k == mir.KUnion && tt.Variants.Len() > 0 {
+		return V{..unit(), N: 0, Xs: []V{zeroVal(t, tt.Variants[0])}}
+	}
+	IntV(0)
+}
+
+func mapPutV(m V, k V, v V) V {
+	let entry = V{..unit(), Xs: []V{k, v}}
+	for i, e in m.Xs {
+		if deepEq(e.Xs[0], k) {
+			let mut out = slices.Clone(m.Xs)
+			out[i] = entry
+			return V{..unit(), Xs: out}
+		}
+	}
+	V{..unit(), Xs: m.Xs.Append(entry)}
+}
+
+func mapDeleteV(m V, k V) V {
+	for i, e in m.Xs {
+		if deepEq(e.Xs[0], k) {
+			return V{..unit(), Xs: m.Xs[0:i].Concat(m.Xs[i+1:m.Xs.Len()])}
+		}
+	}
+	m
+}
+
+func stepSeq(tab mir.Table, f mir.Func, ls []V, ins mir.Ins) V fails Defect {
+	let op = ins.Op
+	if op == mir.OMapLit {
+		let mut m = V{..unit(), Xs: []V{}}
+		let mut i = 0
+		for i+1 < ins.Xs.Len() {
+			m = mapPutV(m, ls[ins.Xs[i]], ls[ins.Xs[i+1]])
+			i = i + 2
+		}
+		return m
+	}
+	if op == mir.OMapHas {
+		let m = ls[ins.A]
+		let k = ls[ins.B]
+		for e in m.Xs {
+			if deepEq(e.Xs[0], k) {
+				return boolV(true)
+			}
+		}
+		return boolV(false)
+	}
+	if op == mir.OMapGet {
+		let m = ls[ins.A]
+		let k = ls[ins.B]
+		for e in m.Xs {
+			if deepEq(e.Xs[0], k) {
+				return e.Xs[1]
+			}
+		}
+		return zeroVal(tab, f.Locals[ins.D])
+	}
+	if op == mir.OMapPut {
+		return mapPutV(ls[ins.A], ls[ins.B], ls[ins.C])
+	}
+	if op == mir.OMapDelete {
+		return mapDeleteV(ls[ins.A], ls[ins.B])
+	}
+	if op == mir.OMapNext {
+		let m = ls[ins.A]
+		let i = ls[ins.B].N
+		let start = if i < 0 { 0 } else { i }
+		if start >= m.Xs.Len() {
+			return IntV(-1)
+		}
+		return IntV(start)
+	}
+	if op == mir.OMapKeyAt {
+		let m = ls[ins.A]
+		let i = ls[ins.B].N
+		if i < 0 || i >= m.Xs.Len() {
+			return Defect{Msg: indexDefect(i, m.Xs.Len())}
+		}
+		return m.Xs[i].Xs[0]
+	}
+	if op == mir.OMapValAt {
+		let m = ls[ins.A]
+		let i = ls[ins.B].N
+		if i < 0 || i >= m.Xs.Len() {
+			return Defect{Msg: indexDefect(i, m.Xs.Len())}
+		}
+		return m.Xs[i].Xs[1]
+	}
+	if op == mir.OSliceRepeat {
+		let xs = ls[ins.A].Xs
+		let n = ls[ins.B].N
+		if n < 0 {
+			return Defect{Msg: "panic: slices.Repeat: count cannot be negative"}
+		}
+		let mut out = []V{}
+		for _ in 0..n {
+			out = out.Concat(xs)
+		}
+		return V{..unit(), Xs: out}
+	}
+	if op == mir.OSliceClone {
+		return V{..unit(), Xs: slices.Clone(ls[ins.A].Xs)}
+	}
+	if op == mir.OSliceMake {
+		let n = ls[ins.A].N
+		if n < 0 {
+			return Defect{Msg: "panic: runtime error: makeslice: cap out of range"}
+		}
+		return V{..unit(), Xs: []V{}}
+	}
+	if op == mir.OSliceTakeAt {
+		let xs = ls[ins.A].Xs
+		let i = ls[ins.B].N
+		if i < 0 || i >= xs.Len() {
+			return Defect{Msg: indexDefect(i, xs.Len())}
+		}
+		let rest = xs[0:i].Concat(xs[i+1:xs.Len()])
+		return V{..unit(), Xs: []V{xs[i], V{..unit(), Xs: rest}}}
+	}
+	if op == mir.OStringBytes {
+		let s = ls[ins.A].S
+		let mut out = []V{}
+		for i in 0..s.Len() {
+			out = out.Append(IntV(int(s[i])))
+		}
+		return V{..unit(), Xs: out}
+	}
+	if op == mir.OBytesText {
+		let bs = ls[ins.A].Xs
+		let mut raw = []uint8{}
+		for b in bs {
+			raw = raw.Append(uint8(b.N))
+		}
+		return V{..unit(), S: raw.Text()}
+	}
+	if op == mir.OBytesAppendStr {
+		let mut out = slices.Clone(ls[ins.A].Xs)
+		let s = ls[ins.B].S
+		for i in 0..s.Len() {
+			out = out.Append(IntV(int(s[i])))
+		}
+		return V{..unit(), Xs: out}
+	}
+	if op == mir.OBytesAppendFrom {
+		let bs = ls[ins.A].Xs
+		let start = ls[ins.B].N
+		let n = ls[ins.C].N
+		if n < 0 || start < 0 || start > bs.Len() || (start == bs.Len() && n > 0) {
+			return Defect{Msg: "panic: runtime error: slice bounds out of range"}
+		}
+		let mut out = slices.Clone(bs)
+		if start+n <= out.Len() {
+			return V{..unit(), Xs: out.Concat(out[start:start+n])}
+		}
+		let mut rem = n
+		for rem > 0 && start < out.Len() {
+			let avail = out.Len() - start
+			let k = if rem < avail { rem } else { avail }
+			out = out.Concat(out[start:start+k])
+			rem = rem - k
+		}
+		return V{..unit(), Xs: out}
+	}
+	if op == mir.OSliceGrow {
+		let n = ls[ins.B].N
+		if n < 0 {
+			return Defect{Msg: "panic: strings.Builder.Grow: negative count"}
+		}
+		return ls[ins.A]
+	}
+	Defect{Msg: "nb2 interp: unknown seq op \(op)"}
+}
+
+// MapOpsPreserveOrderAndValueSemantics: map put keeps an overwritten key's
+// place, re-putting a deleted key moves it last, and mutating a copy leaves
+// the original map untouched.
+law MapOpsPreserveOrderAndValueSemantics() {
+	let mut t = mir.NewTable()
+	let mt = mir.MapOf(&t, mir.TString, mir.TInt)
+	let f = mir.Func{
+		Name:   "maplaw",
+		Params: 0,
+		Locals: []int{mir.TString, mir.TString, mir.TInt, mir.TInt, mir.TInt, mt, mt, mt, mt, mir.TInt, mir.TInt, mir.TString, mir.TString, mir.TInt, mir.TBool},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 1, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 10, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 20, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 4, A: -1, B: -1, C: -1, K: 99, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapLit, D: 5, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{0, 2, 1, 3}, S: ""},
+			mir.Ins{Op: mir.OMapPut, D: 6, A: 5, B: 0, C: 4, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapDelete, D: 7, A: 6, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapPut, D: 8, A: 7, B: 0, C: 4, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapGet, D: 9, A: 5, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 10, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapKeyAt, D: 11, A: 6, B: 10, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapKeyAt, D: 12, A: 8, B: 10, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OLen, D: 13, A: 7, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OMapHas, D: 14, A: 7, B: 0, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 14, A: 11, B: 0, C: mir.BEq, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 13, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 10, A: 12, B: 1, C: mir.BEq, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 14, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 9, A: 9, B: 10, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 9, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  0,
+		MutArgs: []bool{},
+	}
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"a", "b"}, Entry: 0}, 1000)
+	let r = Call(&m, 0, []V{})
+	r.Kind == RValue && r.V.N == 13
+}
+
+// SeqOpsMatchSemantics: byte conversion round-trips, LZ77 overlapping
+// AppendFrom repeats its suffix, and mutating an aliased slice leaves the
+// original slice untouched.
+law SeqOpsMatchSemantics() {
+	let mut t = mir.NewTable()
+	let u8 = mir.Int(&t, 1, false)
+	let bs = mir.SliceOf(&t, u8)
+	let ints = mir.SliceOf(&t, mir.TInt)
+	let f = mir.Func{
+		Name:   "seqlaw",
+		Params: 0,
+		Locals: []int{mir.TString, bs, mir.TInt, mir.TInt, bs, mir.TString, mir.TString, mir.TBool, mir.TInt, mir.TInt, ints, ints, mir.TInt, mir.TInt, mir.TInt},
+		Result: mir.TInt,
+		Fails:  []int{},
+		Code: []mir.Ins{
+			mir.Ins{Op: mir.OStr, D: 0, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStringBytes, D: 1, A: 0, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 2, A: -1, B: -1, C: -1, K: 1, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 3, A: -1, B: -1, C: -1, K: 4, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBytesAppendFrom, D: 4, A: 1, B: 2, C: 3, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBytesText, D: 5, A: 4, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OStr, D: 6, A: 1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 7, A: 5, B: 6, C: mir.BEq, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 8, A: -1, B: -1, C: -1, K: 11, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 9, A: -1, B: -1, C: -1, K: 99, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OSlice, D: 10, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{8}, S: ""},
+			mir.Ins{Op: mir.OMove, D: 11, A: 10, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OConst, D: 12, A: -1, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OSetIndex, D: 11, A: 9, B: 12, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OIndex, D: 13, A: 10, B: 12, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.OBin, D: 14, A: 13, B: 7, C: mir.BAdd, K: 0, F: 0.0, Xs: []int{}, S: ""},
+			mir.Ins{Op: mir.ORet, D: -1, A: 14, B: -1, C: -1, K: 0, F: 0.0, Xs: []int{}, S: ""},
+		},
+		Labels:  0,
+		MutArgs: []bool{},
+	}
+	let mut m = New(mir.Program{Types: t, Funcs: []mir.Func{f}, Strs: []string{"ab", "abbbbb"}, Entry: 0}, 1000)
+	let r = Call(&m, 0, []V{})
+	r.Kind == RValue && r.V.N == 12
+}
