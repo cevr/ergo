@@ -254,7 +254,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 					} else {
 						args(s, k, t, c, []dense.ID[store.TKey]{})
 					}
-					return option.None
+					return converted(*s, targetT, n)
 				case option.None:
 				}
 			}
@@ -277,7 +277,7 @@ func call(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c synt
 			} else {
 				args(s, k, t, c, []dense.ID[store.TKey]{})
 			}
-			return option.None
+			return converted(*s, targetT, n)
 		case option.None:
 		}
 	}
@@ -706,7 +706,7 @@ func callMethodFn(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node]
 		return generic(s, k, t, x, c, fun, []dense.ID[syntax.Node]{}, f, some(recvT))
 	}
 	if !dropsSite(*s, k, f.Sig, n+1) {
-		note(k, t, fun, withoutFirst(s, f.Sig))
+		note(k, t, fun, withoutFirst(s, ownShown(s, f, f.Sig)))
 	}
 	let (params, r) = sigParts(*s, k, f.Sig, n+1)
 	arity(k, t, x, n+1, params.Len())
@@ -1052,7 +1052,7 @@ func generic(s mut store.Store, k Pkg, t mut Typer, x dense.ID[syntax.Node], c s
 		// The callee records the instance: the name when inferred, the
 		// index expression when written.
 		if !dropsSite(*s, k, f.Sig, n+m) && !hasWired(*s, inst) && !funcArg(*s, targs.Value) {
-			let shown = if m == 1 { withoutFirst(s, inst) } else { inst }
+			let shown = if m == 1 { withoutFirst(s, ownShown(s, f, inst)) } else { ownShown(s, f, inst) }
 			note(k, t, if written.Len() > 0 { unparen(tr, c.Fun) } else { fun }, shown)
 		}
 		for li in deferredLits {
