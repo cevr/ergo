@@ -12,15 +12,15 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // ErgoScriptDesignNote documents the architecture for a full interpreted-Ergo
 // cell engine beyond this Unit 0 spike.
 const ErgoScriptDesignNote = `ergoscript Design Note (Unit 0 Spike):
-1. Front-end reuse: Parse cell sources via internal/sketch/syntax.Parse (compiler/syntax
+1. Front-end reuse: Parse cell sources via internal/stage0/syntax.Parse (compiler/syntax
    linked into ergo) and type/effect-check cells against a CellTools capability row
-   using internal/sketch/check (or compiler/check once self-hosted).
+   using internal/stage0/check (or compiler/check once self-hosted).
 2. Static guarantees over JS/Luau:
    - Role tool denials (e.g., worker calling tools.subagent) fail at check time before
      running a single step.
@@ -30,7 +30,7 @@ const ErgoScriptDesignNote = `ergoscript Design Note (Unit 0 Spike):
      starts (tools.start.*), making Unfinished-stop (W2b) inspectable before execution.
 3. Execution & Persistence:
    - Compiles checked AST into a pure-Go stack/register interpreter (extending
-     internal/sketch/eval's frame & scheduler model) with zero cgo, zero C++/.so
+     internal/stage0/eval's frame & scheduler model) with zero cgo, zero C++/.so
      distribution, and deterministic step/byte metering.
    - Persistence across cells stores typed JSON/CBOR session values in SnapshotBlob.Bindings
      plus cut.calls / cut.maps journals (no raw C stack frames to serialize).`

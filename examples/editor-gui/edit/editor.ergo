@@ -9,7 +9,7 @@ import math
 // on the clipboard, and a paste is the driver typing the clipboard's
 // text. Goto puts the caret where a pointer pressed.
 
-import ergo.local/prototype/examples/editorgui/piece
+import github.com/cevr/ergo/examples/editorgui/piece
 import machines
 import strings
 import utf8

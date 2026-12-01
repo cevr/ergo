@@ -15,12 +15,12 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/testplan"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/testplan"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const conformUsage = "conform DIR --machine M --trace FILE [--hidden N] [--stutter] [--limit N] [--eval-steps N] [--json]"
@@ -443,4 +443,4 @@ func (i addedInfo) ModTime() time.Time { return time.Time{} }
 func (i addedInfo) IsDir() bool        { return false }
 func (i addedInfo) Sys() any           { return nil }
 
-var _ sketchfront.FS = addedFile{}
+var _ stage0front.FS = addedFile{}

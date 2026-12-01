@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // A domain package states each contract it needs as an operation type with
@@ -21,7 +21,7 @@ import (
 //
 // The check reads the checker's model, not the text (fu-lawcheck-compiler):
 // each package folder is read and checked as `ergo check DIR` reads it
-// (sketchfront.CheckDir), and an operation type is a declared type whose
+// (stage0front.CheckDir), and an operation type is a declared type whose
 // underlying type is a *check.Interface with at least one operation; its
 // member laws are the checker's TypeName.Laws. So a declaration the
 // formatter would move, a name outside ASCII or a member split over lines
@@ -46,12 +46,12 @@ func (l lawlessType) String() string {
 // and one problem per diagnostic or read error, which means its types
 // could not be read.
 func lawlessPackage(dir, base string) ([]lawlessType, []string) {
-	return lawlessPackageIn(dir, base, sketchfront.CheckDir)
+	return lawlessPackageIn(dir, base, stage0front.CheckDir)
 }
 
 // lawlessPackageIn is lawlessPackage with the package checked by checkDir:
 // a program's load reads its shared analysis (program.checkedDir, GS31a).
-func lawlessPackageIn(dir, base string, checkDir func(string) (sketchfront.Analysis, error)) ([]lawlessType, []string) {
+func lawlessPackageIn(dir, base string, checkDir func(string) (stage0front.Analysis, error)) ([]lawlessType, []string) {
 	label := relTo(base, dir)
 	abs, err := filepath.Abs(dir)
 	if err != nil {

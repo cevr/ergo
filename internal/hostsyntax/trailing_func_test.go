@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // The trailing function literal's seeded property (L-tb, owner q68/q72;

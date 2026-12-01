@@ -17,7 +17,7 @@
 // the body failed, its failure is the one told; when it ended well,
 // Quit's own failure is.
 
-import go ergo.local/prototype/hosts/opentui/screen
+import go github.com/cevr/ergo/hosts/opentui/screen
 import option
 import scope
 

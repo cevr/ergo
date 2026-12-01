@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"time"
 
-	"ergo.local/prototype/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 // Cost is the counted work of one command and its descendants.

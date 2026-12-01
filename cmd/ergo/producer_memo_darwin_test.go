@@ -42,7 +42,7 @@ func TestProducerSmokeMemoCdhash(t *testing.T) {
 	}
 	fixture := producerHostFixture(t, directory, filepath.Join(root, "internal", "producer"))
 	const host = `package main
-import("bufio";"encoding/json";"os";"ergo.local/prototype/internal/producer")
+import("bufio";"encoding/json";"os";"github.com/cevr/ergo/internal/producer")
 const marker="baseline"
 func main(){producer.Remember(os.Args[1]);bufio.NewReader(os.Stdin).ReadString('\n');json.NewEncoder(os.Stdout).Encode(map[string]any{"marker":marker,"producer":producer.Current()})}
 `

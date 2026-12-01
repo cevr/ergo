@@ -1,7 +1,7 @@
 import slices
 
 // Columns is a parse as one run of words, for a host that reads the rows
-// (the Go decoder of capstone S2d, internal/sketch/syntax/decode.go): only
+// (the Go decoder of capstone S2d, internal/stage0/syntax/decode.go): only
 // basic types and slices cross a linked package, so the columns go across
 // packed. The layout is by column, so a column the parse holds as words
 // goes across in one copy (capstone S2f; version 1 interleaved the words

@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // unusedTemplates are the S110 messages compiler/check/diag reports: an
@@ -188,7 +188,7 @@ func lineCol(src string, offset int) (int, int) {
 // diagnostics compiler/check/diag reports for unread locals and imports
 // (binddump -unused) are the Go checker's, text, position and order, over
 //   - every corpus folder the Go checker accepts (none on either side),
-//   - the negative fixtures of internal/sketch/check (fixtures/negative,
+//   - the negative fixtures of internal/stage0/check (fixtures/negative,
 //     v1/*.neg.ergo), each a package of one file, and
 //   - a seeded perturbation of corpus files that check alone: an unread
 //     let at the start of a body or of a nested block, a function literal
@@ -221,7 +221,7 @@ func TestCompilerUnusedAgreesWithChecker(t *testing.T) {
 	corpus := len(cases)
 	// The negative fixtures, each alone.
 	fixtures := 0
-	for _, glob := range []string{"internal/sketch/check/testdata/fixtures/negative/*.ergo", "internal/sketch/check/testdata/v1/*.neg.ergo"} {
+	for _, glob := range []string{"internal/stage0/check/testdata/fixtures/negative/*.ergo", "internal/stage0/check/testdata/v1/*.neg.ergo"} {
 		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
 		if err != nil {
 			t.Fatal(err)

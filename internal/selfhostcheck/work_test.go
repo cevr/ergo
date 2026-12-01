@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/hostsyntax"
 )
 
 // chain is a declaration whose value is a binary expression of n operands,

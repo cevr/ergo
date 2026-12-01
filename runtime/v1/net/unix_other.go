@@ -6,7 +6,7 @@ import (
 	gonet "net"
 	"os"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 type osUnixListener struct{}

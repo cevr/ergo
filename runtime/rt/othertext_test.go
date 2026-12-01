@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestTextWritesAnyGoValue (binsize BS2): without the gofmt leaf, rt.Text

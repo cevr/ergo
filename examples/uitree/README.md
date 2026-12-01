@@ -22,7 +22,7 @@ no write path, so the read keeps nothing that the later `p.paths[id] = …`
 can change, and the lowering copies nothing (docs/spec/types.md,
 Bindings). Before the rule each `Get` copied the whole Map entry by entry,
 so a pass of n nodes cost n² (the growth guard
-`TestUIPassGrowsLinearly`, internal/sketch/lower, holds it linear).
+`TestUIPassGrowsLinearly`, internal/stage0/lower, holds it linear).
 
 The read-modify-write of the sibling Map (`sib = m.Value; sib[id] = …;
 p.siblings[parent] = sib`) moves the entry out and writes it in place (the

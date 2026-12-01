@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // irLibrary checks that `ergo lib` on the IR (lower.LowerIRLibrary;

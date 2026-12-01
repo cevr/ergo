@@ -10,7 +10,7 @@
 // promotions, and the scoped baseline (baseline.ergo) of the same lowered
 // functions. A function FromIR refuses is counted under its refused kind,
 // never dropped silently. PKG is a folder; "DIR/..." is every package
-// folder under DIR. -std is the std source tree (internal/sketch/std).
+// folder under DIR. -std is the std source tree (std).
 //
 // rccost run, the executed counts of ERGO_RT_STATS, waits on NB-4.
 
@@ -166,7 +166,7 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		return usage
 	}
 	let mut argv = argv0[1:argv0.Len()]
-	let mut std = "internal/sketch/std"
+	let mut std = "std"
 	if argv.Len() > 1 && argv[0] == "-std" {
 		std = argv[1]
 		argv = argv[2:argv.Len()]

@@ -14,16 +14,16 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/cligen"
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/llmgen"
-	"ergo.local/prototype/internal/mcpgen"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/cligen"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/llmgen"
+	"github.com/cevr/ergo/internal/mcpgen"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 type genDumpReport struct {
@@ -306,7 +306,7 @@ func assertGenParityMode(t *testing.T, ctx context.Context, bin, kind, dir, opNa
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := sketchfront.CheckDir(absDir)
+	a, err := stage0front.CheckDir(absDir)
 	if err != nil || a.Root().Package == nil {
 		t.Fatalf("%s (%s): Go CheckDir failed: %v %v", dir, kind, err, a.Diagnostics)
 	}

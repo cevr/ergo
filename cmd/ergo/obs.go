@@ -6,7 +6,7 @@ import (
 	"os"
 	"strconv"
 
-	"ergo.local/prototype/internal/linked/obs"
+	"github.com/cevr/ergo/internal/linked/obs"
 )
 
 const obsHelp = `usage: ergo record [PATH] [-- ARGS...]

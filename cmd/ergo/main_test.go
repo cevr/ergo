@@ -12,11 +12,11 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // testCLI is this package's CLI, built once per test process. Every process
@@ -298,7 +298,7 @@ func TestFormatCLIProcessModesAndAtomicWrites(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.ergo")
 	source := sketchUnformatted
-	want, err := sketchfront.Format(source, 0)
+	want, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestFormatCLIProcessModesAndAtomicWrites(t *testing.T) {
 			Written          bool   `json:"written"`
 		} `json:"files"`
 	}
-	if err := json.Unmarshal(writeOutput, &writeReport); err != nil || writeReport.FormatterVersion != sketchfront.FormatterIdentity || len(writeReport.Files) != 1 || writeReport.Files[0].FormatterVersion != sketchfront.FormatterIdentity || !writeReport.Files[0].Changed || !writeReport.Files[0].Written {
+	if err := json.Unmarshal(writeOutput, &writeReport); err != nil || writeReport.FormatterVersion != stage0front.FormatterIdentity || len(writeReport.Files) != 1 || writeReport.Files[0].FormatterVersion != stage0front.FormatterIdentity || !writeReport.Files[0].Changed || !writeReport.Files[0].Written {
 		t.Fatalf("wrong format write report: err=%v report=%+v", err, writeReport)
 	}
 	actual, err := os.ReadFile(path)
@@ -472,7 +472,7 @@ func TestFormatCLIResolvesOSPathsAndPreservesFilesystemPolicy(t *testing.T) {
 	if err := json.Unmarshal(output, &report); err != nil || len(report.Files) != 2 || !report.Files[0].Written || !report.Files[1].Written {
 		t.Fatalf("distinct OS paths were falsely deduplicated: err=%v report=%+v", err, report)
 	}
-	want, err := sketchfront.Format(source, 0)
+	want, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -602,7 +602,7 @@ func TestFormatApplySeamReportsStaleAndEarlierWrites(t *testing.T) {
 	if err := os.WriteFile(secondPath, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := sketchfront.Format(source, 0)
+	result, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -673,7 +673,7 @@ func TestReplaceFormattedFileCleansTempAfterActualFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := sketchfront.Format(source, 0)
+	result, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -709,7 +709,7 @@ func TestReplaceFormattedFileRejectsSameBytesDifferentInode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := sketchfront.Format(source, 0)
+	result, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,7 +758,7 @@ func TestReplaceFormattedFileUsesResolvedParentForRawPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := sketchfront.Format(source, 0)
+	result, err := stage0front.Format(source, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

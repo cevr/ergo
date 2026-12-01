@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // reuseSeedVariable replays one seed of TestReusedVerdictsAgreeWithAFreshPass.

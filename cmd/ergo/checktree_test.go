@@ -13,12 +13,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/fingerprint"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/testinputs/genprogram"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/fingerprint"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/testinputs/genprogram"
 )
 
 // treeSeeds is TestCheckTreeAnswersByTokens's number of seeds;

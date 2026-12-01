@@ -7,7 +7,7 @@
 import dense
 
 // The kinds of a token: the Token numbers of the Go AST
-// (internal/sketch/syntax/token.go), which the decoder reads as they are.
+// (internal/stage0/syntax/token.go), which the decoder reads as they are.
 let Illegal = uint8(0)
 let EOF = uint8(1)
 let Comment = uint8(2)

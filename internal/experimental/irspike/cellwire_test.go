@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // admitAll admits every law's rewrite.

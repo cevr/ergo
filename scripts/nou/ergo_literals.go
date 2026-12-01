@@ -6,9 +6,9 @@ import (
 	"regexp"
 	"strings"
 
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // A complete snippet is checked in the normal prelude scope. A body

@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // serveEngine selects how Serve reads its requests (HTTP-FAST-c1). true:

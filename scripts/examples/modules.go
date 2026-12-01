@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // A module of modules/ (MK0) is an Ergo library of this repository: its

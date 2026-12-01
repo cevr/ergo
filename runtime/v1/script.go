@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Op is testing.Op[A, F], one operation of a testing.Script (docs/spec/

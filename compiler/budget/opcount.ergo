@@ -51,7 +51,7 @@ let KindTimed = "timed"
 // PartProgram classifies user program, stdlib, and Go stdlib functions.
 let PartProgram = uint8(0)
 
-// PartErgo classifies Ergo runtime functions under ergo.local/prototype/runtime/.
+// PartErgo classifies Ergo runtime functions under github.com/cevr/ergo/runtime/.
 let PartErgo = uint8(1)
 
 // PartGC classifies Go garbage collector functions.
@@ -78,7 +78,7 @@ let PartOutside = uint8(8)
 // NumParts is the total number of instruction classification buckets.
 let NumParts = 9
 
-let ergoRuntimePrefix = "ergo.local/prototype/runtime/"
+let ergoRuntimePrefix = "github.com/cevr/ergo/runtime/"
 let partNames = []string{"InstrProgram", "InstrErgo", "InstrGC", "InstrAlloc", "InstrBarrier", "InstrSched", "InstrStack", "InstrRuntimeOther", "InstrOutside"}
 
 // OpcountError reports malformed opcount CPU lists, periods, or receipt JSON.
@@ -824,7 +824,7 @@ law SlopeCancelsFixedCost(fixed int, perUnit int) {
 }
 
 test TestOpcountClassifyAndReceipt {
-	assert Classify("ergo.local/prototype/runtime/v1.Foo") == PartErgo
+	assert Classify("github.com/cevr/ergo/runtime/v1.Foo") == PartErgo
 	assert Classify("runtime.mallocgc") == PartAlloc
 	assert Classify("runtime.gcWriteBarrier") == PartBarrier
 	assert Classify("runtime.morestack") == PartStack

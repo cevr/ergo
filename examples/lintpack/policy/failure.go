@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"slices"
 
-	"ergo.local/prototype/lint"
+	"github.com/cevr/ergo/lint"
 )
 
 // ForbiddenFailure forbids a configured failure from escaping the selected

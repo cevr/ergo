@@ -292,7 +292,7 @@ func resolveStdDir(explicit string, root string, workDir string) string needs fs
 	for base in starts {
 		let mut cur = filepath.Clean(base)
 		for true {
-			let cand = filepath.Join([]string{cur, "internal", "sketch", "std"})
+			let cand = filepath.Join([]string{cur, "std"})
 			let st = fs.Files.Stat(cand) catch {
 			case fs.NotFound | fs.Denied | fs.Failed:
 				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}

@@ -9,7 +9,7 @@ import (
 // TestRunDeadlineFollowsRecordedCPU: a run's deadline is ten times its
 // recorded cost, at least 30 minutes, and its cost is the CPU testCPUFile
 // records for its tests where that is more than their wall (gate16b-fix3:
-// two runs of internal/sketch/lower stopped at a fixed 19m30s under load).
+// two runs of internal/stage0/lower stopped at a fixed 19m30s under load).
 // Mutants: withDeadlineCosts keeping the wall cost; runDeadline ignoring
 // the cost.
 func TestRunDeadlineFollowsRecordedCPU(t *testing.T) {
@@ -40,7 +40,7 @@ func TestRunDeadlineFollowsRecordedCPU(t *testing.T) {
 // TestRunDeadlineFollowsTheRecordedSweep: a run's deadline cost is at
 // least its package's slowest recorded sweep run (sweepCostFile), and the
 // recorded sweep of a package is its slowest run, its build included, and
-// its whole wall, each rounded up (measuredSweep). internal/sketchfront
+// its whole wall, each rounded up (measuredSweep). internal/stage0front
 // recorded 2 s of test time and swept in 16 to 30 minutes, past the floor
 // (GS23). Mutants gs23-recorded-run-ignored, gs23-build-not-a-run and
 // gs23-sweep-is-the-slowest-run (this package's ledger).

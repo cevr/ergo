@@ -9,12 +9,12 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestFunctionClaims checks that a module can use a structural receiver
@@ -43,7 +43,7 @@ func TestFunctionClaims(t *testing.T) {
 		{dir: "foreign-include", code: "S106", text: "in its declaring package"},
 	} {
 		t.Run(tc.dir, func(t *testing.T) {
-			a, err := sketchfront.CheckDir(filepath.Join(root, tc.dir))
+			a, err := stage0front.CheckDir(filepath.Join(root, tc.dir))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -71,7 +71,7 @@ func TestFunctionClaimTiers(t *testing.T) {
 	dir := filepath.Join(repoRoot(), "internal", "selfhostcheck", "testdata", "agree", "func-claim", "client")
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil || len(a.Diagnostics) != 0 {
 		t.Fatalf("check: %v; %v", err, a.Diagnostics)
 	}
@@ -86,7 +86,7 @@ func TestFunctionClaimTiers(t *testing.T) {
 	if !ok || exit != 0 || stderr != "" || !strings.Contains(want, "ok ConcreteClaimsUseTheirProviders") {
 		t.Fatalf("evaluator did not prove the test: %+v", oracle.Results)
 	}
-	u, err := sketchfront.LibraryUnit(a, filepath.Join(dir, "use.ergo"))
+	u, err := stage0front.LibraryUnit(a, filepath.Join(dir, "use.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +103,11 @@ func TestFunctionClaimTiers(t *testing.T) {
 		"roles.BumpValue(", "roles.Bump(",
 		"roles.Measure(xs)", "(foreign.Count(xs), roles.Nonempty(xs))",
 	).Replace(string(control))
-	ref, err := sketchfront.CheckDirOverlay(dir, map[string]string{controlFile: direct})
+	ref, err := stage0front.CheckDirOverlay(dir, map[string]string{controlFile: direct})
 	if err != nil || len(ref.Diagnostics) != 0 {
 		t.Fatalf("explicit direct-call control: %v; %v", err, ref.Diagnostics)
 	}
-	reference, err := sketchfront.LibraryUnit(ref, controlFile)
+	reference, err := stage0front.LibraryUnit(ref, controlFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +115,7 @@ func TestFunctionClaimTiers(t *testing.T) {
 	claimCensus(t, "function claims", u)
 	scratch := t.TempDir()
 	bin := filepath.Join(scratch, "claims-text")
-	if _, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	if _, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode: build.ModeTest, Source: dir, Output: bin,
 		Cache: build.Cache{Root: filepath.Join(scratch, "cache")}, Toolchain: build.HostToolchain(), Stderr: os.Stderr,
 	}); err != nil {
@@ -139,7 +139,7 @@ func checkNativeClaimResult(t *testing.T, ctx context.Context, root string) {
 	var result string
 	for _, name := range []string{"foreign", "roles", "wrong-result"} {
 		dir := filepath.Join(root, name)
-		a, err := sketchfront.CheckDir(dir)
+		a, err := stage0front.CheckDir(dir)
 		if err != nil || len(a.Diagnostics) != 0 {
 			t.Fatalf("%s: %v; %v", name, err, a.Diagnostics)
 		}
@@ -191,7 +191,7 @@ func claimCensus(t *testing.T, label string, u lower.Unit) {
 	t.Logf("IR census (%s): %d non-std bodies, %d text fallbacks", label, bodies, fallbacks)
 }
 
-func checkFunctionClaimCopies(t *testing.T, a sketchfront.Analysis, dir string) {
+func checkFunctionClaimCopies(t *testing.T, a stage0front.Analysis, dir string) {
 	t.Helper()
 	_, client, _, _ := a.RootPackage()
 	expected := map[string]map[string]string{
@@ -234,7 +234,7 @@ func checkFunctionClaimCopies(t *testing.T, a sketchfront.Analysis, dir string) 
 	if len(expected) != 0 {
 		t.Fatalf("client did not instantiate %v", expected)
 	}
-	u, err := sketchfront.LibraryUnit(a, filepath.Join(dir, "use.ergo"))
+	u, err := stage0front.LibraryUnit(a, filepath.Join(dir, "use.ergo"))
 	if err != nil {
 		t.Fatal(err)
 	}

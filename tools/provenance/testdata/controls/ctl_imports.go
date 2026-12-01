@@ -9,9 +9,9 @@ import (
 	"reflect"       // want `reflect import permits unrecorded construction`
 	"unsafe"        // want `unsafe import permits unrecorded construction`
 
-	"ergo.local/prototype/internal/sketch/e2bdup"   // want `import "ergo.local/prototype/internal/sketch/e2bdup" is not in the manifest's`
-	"ergo.local/prototype/internal/sketch/e2bmaker" // want `import "ergo.local/prototype/internal/sketch/e2bmaker" is not in the manifest's`
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/e2bdup"   // want `import "github.com/cevr/ergo/internal/stage0/e2bdup" is not in the manifest's`
+	"github.com/cevr/ergo/internal/stage0/e2bmaker" // want `import "github.com/cevr/ergo/internal/stage0/e2bmaker" is not in the manifest's`
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 func unsafeCopied(s *syntax.VarSpec) syntax.Node {

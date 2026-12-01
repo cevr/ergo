@@ -25,7 +25,7 @@ var i1Split = newSplit(split[int]{name: "TestE"})`, []string{"init"}, "a pin ass
 	} {
 		src := "package p\n\n" + c.src + "\n"
 		var got []string
-		for _, f := range splitPins(t, "internal/sketch/p_test.go", []byte(src)) {
+		for _, f := range splitPins(t, "internal/stage0/p_test.go", []byte(src)) {
 			got = append(got, f.name)
 		}
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
@@ -53,7 +53,7 @@ func TestBuildsGoRule(t *testing.T) {
 	} {
 		src := "package p\n\n" + c.src + "\n"
 		var got []string
-		for _, f := range unexplainedBuilds(t, "internal/sketch/p_test.go", []byte(src)) {
+		for _, f := range unexplainedBuilds(t, "internal/stage0/p_test.go", []byte(src)) {
 			got = append(got, f.name)
 		}
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {

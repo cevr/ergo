@@ -30,8 +30,8 @@ func TestErgoTestKillerIsRunByErgoTests(t *testing.T) {
 		"hosts/m/d/d.ergo": "func fit(n int) bool { n >= 0 }\n\nlaw Fits(n int) { fit(n * n) }\n",
 		// A provider package runs the member laws of the operation type
 		// it imports, under their qualified name (LAW-RUNS-CREDIT-PROVIDERS).
-		"internal/sketch/std/w/w.ergo":        "type Store {\n\tGet() int,\n\tlaw Kept(n int) { true },\n}\n",
-		"internal/sketch/std/w/memory/m.ergo": "import w\n\nfunc get() int { 1 }\n",
+		"std/w/w.ergo":        "type Store {\n\tGet() int,\n\tlaw Kept(n int) { true },\n}\n",
+		"std/w/memory/m.ergo": "import w\n\nfunc get() int { 1 }\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -82,10 +82,10 @@ func TestErgoTestKillerIsRunByErgoTests(t *testing.T) {
 		}
 	}
 	// pkg.T.L: the imported operation type's law, which the provider runs.
-	if _, _, _, err := suitesFor(root, ledger("internal/sketch/std/w/memory:law:w.Store.Kept")); err != nil {
+	if _, _, _, err := suitesFor(root, ledger("std/w/memory:law:w.Store.Kept")); err != nil {
 		t.Errorf("a provider's run of its operation type's law (law:w.Store.Kept): %v; want it resolved", err)
 	}
-	for _, id := range []string{"internal/sketch/std/w/memory:law:w.Store.Gone", "internal/sketch/std/w/memory:law:v.Store.Kept"} {
+	for _, id := range []string{"std/w/memory:law:w.Store.Gone", "std/w/memory:law:v.Store.Kept"} {
 		if _, _, _, err := suitesFor(root, ledger(id)); err == nil || !strings.Contains(err.Error(), "names no test") {
 			t.Errorf("killer %s, a law no imported package declares: err %v; want it refused", id, err)
 		}

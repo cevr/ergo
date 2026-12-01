@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestActorTimerArmsBeforePublish holds rule 7's commit: a state timer's

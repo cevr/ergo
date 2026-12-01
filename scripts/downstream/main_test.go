@@ -12,8 +12,8 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 func TestMain(m *testing.M) {

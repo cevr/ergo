@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestTraceRecorderIsBounded checks the bound and the drop policy: the

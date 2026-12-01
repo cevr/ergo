@@ -18,7 +18,7 @@ import (
 // type checker, reflection-heavy code and formatting, and a package of
 // this repository that is plain Go, not lowered Ergo. None holds assembly
 // or embedded files, so a compile of its Go files is the whole package.
-var inertPackages = []string{"fmt", "slices", "encoding/json", "go/types", "ergo.local/prototype/internal/proclimit"}
+var inertPackages = []string{"fmt", "slices", "encoding/json", "go/types", "github.com/cevr/ergo/internal/proclimit"}
 
 // TestPatchedCompileIsInertWithoutErgoIR: the patched compile, given no
 // IR flag, writes the object the release's stock compile writes, byte for

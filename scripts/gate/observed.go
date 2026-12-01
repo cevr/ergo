@@ -25,7 +25,7 @@ import (
 // neither runs in the fast tier once and is observed. So a test that takes
 // sizeCutoff or longer in a fast run leaves the fast tier at the next run,
 // with no file a lane has to re-record by hand (the record had no time for
-// 37 of internal/sketchfront's 58 tests, and TestStdSnapshotAgrees, 147 s,
+// 37 of internal/stage0front's 58 tests, and TestStdSnapshotAgrees, 147 s,
 // ran in every fast run). A large test is not run by a fast run again, but
 // each full run observes it (without -short, so its time is the larger
 // one): once its last observedKeep times are all under the cutoff it

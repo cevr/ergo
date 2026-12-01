@@ -1,6 +1,6 @@
 // Package lawfix automates law and test placement, helper bundling,
 // unexporting, import updating, and placement diagnostics matching Go's
-// internal/sketch/lawfix and internal/sketch/check placement rules.
+// internal/stage0/lawfix and internal/stage0/check placement rules.
 
 import compiler/check/bind
 import compiler/check/diag

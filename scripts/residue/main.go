@@ -16,7 +16,7 @@ import (
 	"strings"
 	"syscall"
 
-	"ergo.local/prototype/internal/residue/source"
+	"github.com/cevr/ergo/internal/residue/source"
 )
 
 func main() {

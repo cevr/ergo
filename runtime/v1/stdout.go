@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Standard output is buffered when it is not a terminal (docs/spec/

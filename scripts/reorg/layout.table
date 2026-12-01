@@ -6,15 +6,15 @@
 # is rewritten anyway: derived files, made again below) | list FILE |
 # regen CMD... (regen? tolerates a failing exit).
 
-module ergo.local/prototype github.com/cevr/ergo
+module github.com/cevr/ergo github.com/cevr/ergo
 
-path internal/sketch/std             std
-path internal/sketch/sketchtest      internal/stage0/fixtures
-path internal/sketch                 internal/stage0
-path internal/sketchfront            internal/stage0front
-path compiler/sketchfront            compiler/stage0front
-path compiler/cmd/sketchfrontdump    compiler/cmd/stage0frontdump
-path compiler/sketchtest             compiler/fixtures
+path std             std
+path internal/stage0/fixtures      internal/stage0/fixtures
+path internal/stage0                 internal/stage0
+path internal/stage0front            internal/stage0front
+path compiler/stage0front            compiler/stage0front
+path compiler/cmd/stage0frontdump    compiler/cmd/stage0frontdump
+path compiler/fixtures             compiler/fixtures
 
 gopackage internal/stage0front      sketchfront stage0front  stage0frontpkg
 gopackage internal/stage0/fixtures  sketchtest  fixtures     stage0fixtures

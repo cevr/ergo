@@ -9,7 +9,7 @@ type recNode { file int, name string, at int, end int, spec dense.ID[syntax.Node
 // RecursiveRecords is S108 for each group of the package's records that
 // contain each other by value, through fields and tuple elements, so their
 // size would be infinite (the Go checker's value-cycle report,
-// internal/sketch/check/entry.go; types.md, Structs 4). A record with
+// internal/stage0/check/entry.go; types.md, Structs 4). A record with
 // bracket parameters, and any field type but a record's name or a tuple of
 // them, adds no edge: a slice, a map, an option, a union or a borrow has a
 // size of its own.

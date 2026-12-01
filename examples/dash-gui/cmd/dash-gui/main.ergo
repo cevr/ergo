@@ -21,9 +21,9 @@
 // seeded generator for gen, and the collector's pacing for play.
 
 import actor
-import ergo.local/prototype/examples/dashgui/feed
-import ergo.local/prototype/examples/dashgui/script
-import ergo.local/prototype/examples/dashgui/synth
+import github.com/cevr/ergo/examples/dashgui/feed
+import github.com/cevr/ergo/examples/dashgui/script
+import github.com/cevr/ergo/examples/dashgui/synth
 import flag
 import io
 import os

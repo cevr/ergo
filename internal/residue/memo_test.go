@@ -3,8 +3,8 @@ package residue
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"ergo.local/prototype/internal/residue/source"
 	"fmt"
+	"github.com/cevr/ergo/internal/residue/source"
 	"os"
 	"os/exec"
 	"path/filepath"

@@ -24,7 +24,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // FleetRemote is the import path of module fleet's package remote.

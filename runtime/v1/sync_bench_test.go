@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Benchmarks of std sync's Ref against hand-written Go (stdlib.md, Sync and

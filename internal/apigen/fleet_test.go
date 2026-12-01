@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // fleetSeedVariable replays one seed of TestFleetClientAgrees.
@@ -69,7 +69,7 @@ func fleetAgrees(t *testing.T, seed uint64, src string) {
 		writeFile(t, filepath.Join(dir, name), text)
 	}
 	replay := fmt.Sprintf("replay: %s=%d go test -count=1 -run '^TestFleetClientAgrees$' ./internal/apigen", fleetSeedVariable, seed)
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "c0"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "c0"))
 	if err != nil || a.Root().Package == nil || len(a.Diagnostics) > 0 {
 		t.Fatalf("seed %d: the contract does not check: %v %v\n%s", seed, err, a.Diagnostics, sources(files))
 	}
@@ -87,7 +87,7 @@ func fleetAgrees(t *testing.T, seed uint64, src string) {
 			files["c0/"+out.Dir+"/"+name] = text
 		}
 	}
-	fl, err := sketchfront.CheckDir(filepath.Join(dir, "c0", client.Dir))
+	fl, err := stage0front.CheckDir(filepath.Join(dir, "c0", client.Dir))
 	if err != nil {
 		t.Fatal(err)
 	}

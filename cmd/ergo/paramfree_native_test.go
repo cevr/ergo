@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower/paramfreegen"
+	"github.com/cevr/ergo/internal/stage0/lower/paramfreegen"
 )
 
 // TestParamFreeArmsNative is the IR build's leg of the param-free arm
@@ -12,7 +12,7 @@ import (
 // in one file, run by `ergo test --native`, the build a user's tests run
 // (the IR bodies through the pinned toolchain); every test, which asserts
 // the model's journal for the generic pick and its concrete twin pickRes,
-// passes. internal/sketch/lower's TestParamFreeArmsVerdict and
+// passes. internal/stage0/lower's TestParamFreeArmsVerdict and
 // TestParamFreeArmsRun are the checker's, the text lowering's and the
 // evaluator's legs.
 //

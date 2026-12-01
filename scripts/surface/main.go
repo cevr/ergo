@@ -16,7 +16,7 @@
 // Each form (a keyword, a word, or a planned word: one the grammar
 // quotes that the parser does not read, or a planned row of the README
 // for a form the spec describes in prose and the parser refuses) has a use count over the repository's
-// Ergo code: the .ergo files under examples/, internal/sketch/std/ and
+// Ergo code: the .ergo files under examples/, std/ and
 // modules/, testdata left out. A use is a token, so a comment or a string
 // is none; a contextual word the syntax tree keeps as a name (an Ident:
 // `case Some as path`, `lent` alone) counts as a name, not as a use. The README keeps the previous count
@@ -45,7 +45,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 func main() {
@@ -136,7 +136,7 @@ func measure(root string, old *Block) (*Surface, error) {
 		return nil, err
 	}
 	prods, terminals, clauses := grammarFacts(string(grammar))
-	astClauses, err := clauseNodes(filepath.Join(root, "internal/sketch/syntax/ast.go"))
+	astClauses, err := clauseNodes(filepath.Join(root, "internal/stage0/syntax/ast.go"))
 	if err != nil {
 		return nil, err
 	}
@@ -359,7 +359,7 @@ func countUses(root string, keywords, words []string) (uses, names map[string]in
 	for _, w := range words {
 		isWord[w] = true
 	}
-	for _, top := range []string{"examples", "internal/sketch/std", "modules"} {
+	for _, top := range []string{"examples", "std", "modules"} {
 		err = filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return err

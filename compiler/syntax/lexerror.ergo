@@ -5,7 +5,7 @@
 // the one before it), and the parse fails with S001 at the scanner's
 // offset, or a parser's earlier one, with the message. Before #226 each
 // panicked on a slice of the source or scanned without end. These tests
-// were internal/sketch/syntax's TestLexicalErrorInLookahead (wf10
+// were internal/stage0/syntax's TestLexicalErrorInLookahead (wf10
 // TP-DIAG); its mutants are the diag-* rows of testdata/mutants.json.
 
 // lexStream is "" when the scan of src keeps the stream's invariant as the

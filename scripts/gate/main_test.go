@@ -289,7 +289,7 @@ func TestShardsRunEveryTestExactlyOnce(t *testing.T) {
 	module := modulePath(root)
 	seed := uint64(time.Now().UnixNano())
 	random := rand.New(rand.NewPCG(seed, seed^0x9e3779b97f4a7c15))
-	for _, pkg := range []string{"internal/sketch/check", "internal/sketch/lower"} {
+	for _, pkg := range []string{"internal/stage0/check", "internal/stage0/lower"} {
 		defined, err := testNames(filepath.Join(root, pkg))
 		if err != nil {
 			t.Fatal(err)

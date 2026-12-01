@@ -3,7 +3,7 @@ package v1
 import (
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestMainPacesTheHeap checks that the program entry starts the heap
