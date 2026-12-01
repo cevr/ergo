@@ -741,6 +741,101 @@ func intType(p nativeobj.Package) int fails NotLowered {
 	Refuse("rc", "pinned", "no integer type to stand for a slot the plan does not follow")
 }
 
+// inertAtLabels are, for each label of f, the slots that hold an inert
+// value on every edge into it: the zero, or a string literal's static
+// block (its header's static flag makes ergo_rc_dup and ergo_rc_drop
+// return at once). Each slot not a parameter starts zero; a Zero or a
+// ConstStr writes an inert value, a Convert of a counted slot carries its
+// source's, and any other op that writes a slot does not. A slot whose
+// address is taken anywhere in f is never inert (a store through the
+// address writes it with no op naming it). A label no edge reaches holds
+// every slot inert (it never runs). falls are the same for the block a
+// JumpIf at op i falls through to.
+type inertSlots { labels Map[int, []bool], falls Map[int, []bool] }
+
+func inertAtLabels(p nativeobj.Package, f nativeobj.Func) inertSlots {
+	let k = f.Slots.Len()
+	let mut addressed = []bool{false}.Repeat(k)
+	for op in f.Ops {
+		match op {
+		case nativeobj.AddrOf as x:
+			addressed[x.Of] = true
+		case _:
+		}
+	}
+	let mut start = []bool{true}.Repeat(k)
+	for s in 0..k {
+		start[s] = s >= f.Params.Len() && !addressed[s]
+	}
+	let mut seen = Map[int, []bool]{}
+	let mut falls = Map[int, []bool]{}
+	for {
+		let mut acc = Map[int, []bool]{}
+		let mut cur = bothZero(start, start)
+		let mut open = true
+		falls = Map[int, []bool]{}
+		for i, op in f.Ops {
+			match op {
+			case nativeobj.Label as l:
+				let have = zeroOr(seen, l.Id, k)
+				if open {
+					acc = acc.Put(l.Id, bothZero(cur, zeroOr(acc, l.Id, k)))
+				}
+				cur = if open { bothZero(cur, have) } else { bothZero(have, have) }
+				open = true
+			case nativeobj.Jump as j:
+				if open {
+					acc = acc.Put(j.To, bothZero(cur, zeroOr(acc, j.To, k)))
+				}
+				open = false
+			case nativeobj.JumpIf as j:
+				if open {
+					acc = acc.Put(j.To, bothZero(cur, zeroOr(acc, j.To, k)))
+				}
+				falls = falls.Put(i, bothZero(cur, cur))
+			case nativeobj.Return:
+				open = false
+			case nativeobj.Zero as z:
+				cur[z.Dst] = !addressed[z.Dst]
+			case nativeobj.ConstStr as z:
+				cur[z.Dst] = !addressed[z.Dst]
+			case nativeobj.Convert as z:
+				cur[z.Dst] = !addressed[z.Dst] && IsRC(p, f.Slots[z.Src]) && cur[z.Src]
+			case _:
+				for d in nativeobj.OpDefs(op) {
+					cur[d] = false
+				}
+			}
+		}
+		let mut changed = false
+		for id, v in acc {
+			changed = changed || !seen.Get(id).IsSome() || !slices.Equal(zeroOr(seen, id, k), v)
+		}
+		seen = acc
+		if !changed {
+			break
+		}
+	}
+	inertSlots{labels: seen, falls: falls}
+}
+
+func zeroOr(m Map[int, []bool], id int, k int) []bool {
+	match m.Get(id) {
+	case option.Some as v:
+		v.Value
+	case option.None:
+		[]bool{true}.Repeat(k)
+	}
+}
+
+func bothZero(a []bool, b []bool) []bool {
+	let mut out = []bool{}
+	for i, x in a {
+		out = out.Append(x && b[i])
+	}
+	out
+}
+
 // PlanRC is f's reference-count plan: compiler/perceus over f's ops, with
 // pinned slots as frame memory, mapped back onto f's ops and its
 // branches' edges. A construct it cannot plan is refused.
@@ -800,6 +895,7 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 	let mut term = Map[uint32, int]{}
 	let mut condAt = Map[uint32, int]{}
 	let mut dead = []uint32{}
+	let inertIn = inertAtLabels(p, f)
 	for i, op in f.Ops {
 		match op {
 		case nativeobj.Label as l:
@@ -809,6 +905,17 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 				try closeBr(&rb, slots, blk, i)
 			}
 			enter(&rb, blk, slots)
+			// A slot inert on every edge into the label holds an inert value
+			// there: its dups and drops do nothing, and are left out too.
+			match inertIn.labels.Get(l.Id) {
+			case option.Some as z:
+				for s in slots {
+					if z.Value[s] {
+						zero = zero.Put(try curOf(rb, s), true)
+					}
+				}
+			case option.None:
+			}
 		case nativeobj.Jump as j:
 			term = term.Put(rb.blk, i)
 			try closeBr(&rb, slots, labelBlock(&rb, j.To), i)
@@ -830,6 +937,15 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 			perceus.EmitCondBr(&rb.b, from, c, perceus.BranchTarget{Block: taken, Args: args}, perceus.BranchTarget{Block: fall, Args: args})
 			condAt = condAt.Put(from, i)
 			enter(&rb, fall, slots)
+			match inertIn.falls.Get(i) {
+			case option.Some as z:
+				for s in slots {
+					if z.Value[s] {
+						zero = zero.Put(try curOf(rb, s), true)
+					}
+				}
+			case option.None:
+			}
 		case nativeobj.Return as r:
 			note(&rb, i)
 			perceus.EmitReturn(&rb.b, rb.blk, try rcArgs(rb, p, f, r.Vals))
@@ -852,7 +968,27 @@ func PlanRCLending(p nativeobj.Package, f0 nativeobj.Func, lends Lends) RCPlan f
 				}
 			case _:
 				if usesRC(p, f, op) {
+					// A Convert of an inert value is that value.
+					let carried = match op {
+					case nativeobj.Convert as x:
+						IsRC(p, f.Slots[x.Src]) && zero.Get(try curOf(rb, x.Src)) != option.None
+					case _:
+						false
+					}
 					try rcOpFor(&rb, p, f, i, op)
+					// A zero and a string literal's static block are inert:
+					// their dups and drops do nothing, and are left out.
+					match op {
+					case nativeobj.Zero as x:
+						zero = zero.Put(try curOf(rb, x.Dst), true)
+					case nativeobj.ConstStr as x:
+						zero = zero.Put(try curOf(rb, x.Dst), true)
+					case nativeobj.Convert as x:
+						if carried && IsRC(p, f.Slots[x.Dst]) {
+							zero = zero.Put(try curOf(rb, x.Dst), true)
+						}
+					case _:
+					}
 				}
 			}
 		}
@@ -989,6 +1125,30 @@ law StringsAreCountedLiteralsAreNot(k int) {
 		return false
 	}
 	r.Drops == 1 && r.Dups == 0 && l.Drops == 0 && l.Dups == 0 && q.Drops == 0 && q.Dups == 0
+}
+
+// InertValuesJoinUncounted: a string slot that holds a literal on both
+// arms of a branch holds a static block at their join, and so does its
+// copy: the function plans no dup or drop. When one arm writes a counted
+// string (a concatenation) instead, the join's value is counted and its
+// copy is dropped.
+law InertValuesJoinUncounted(k int) {
+	let (p0, str, _, _) = lawPkg([]nativeobj.Func{})
+	let i = nativeobj.TInt
+	let counted = k%2 == 1
+	let other = if counted {
+		[]nativeobj.Op{nativeobj.ConstStr{Dst: 5, V: "p\(k)"}, nativeobj.ConstStr{Dst: 6, V: "q"}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 5, B: 6}}
+	} else {
+		[]nativeobj.Op{nativeobj.ConstStr{Dst: 2, V: "b\(k)"}}
+	}
+	let ops = []nativeobj.Op{nativeobj.Const{Dst: 4, V: k}, nativeobj.JumpIf{Cond: nativeobj.CEq, A: 0, B: 4, To: 1}}.Concat(other).Concat([]nativeobj.Op{nativeobj.Jump{To: 2}, nativeobj.Label{Id: 1}, nativeobj.ConstStr{Dst: 2, V: "a"}, nativeobj.Label{Id: 2}, nativeobj.Convert{Dst: 3, Src: 2}, nativeobj.Len{Dst: 4, Src: 3}, nativeobj.Return{Vals: []int{4}}})
+	let f = lawFunc("join", []int{i}, []int{i}, []int{i, i, str, str, i, str, str}, ops)
+	let p = nativeobj.Package{..p0, Funcs: []nativeobj.Func{f}}
+	let r = PlanRC(p, f) catch {
+	case NotLowered:
+		return false
+	}
+	if counted { r.Drops >= 1 } else { r.Drops == 0 && r.Dups == 0 }
 }
 
 // AppendMovesItsSlice: Append takes its slice operand's reference into
