@@ -1,4 +1,5 @@
 import fs
+import os
 
 // Confined is a file system confined to one folder, a fresh one for each
 // case (TestAmbient; docs/spec/rows.md, Test's ambient): what it writes stays
@@ -47,31 +48,6 @@ type Confined {
 	},
 }
 
-// TestAmbient is the capability authorizing construction of confined test folders.
-//
-// ergo:alias TestAmbient
-type TestAmbient {}
-
-// TestDirectory is a handle to a test case's confined temporary directory.
-//
-// ergo:alias TestDirectory
-type TestDirectory {}
-
-// TestLoopback is the capability authorizing loopback sockets in tests.
-//
-// ergo:alias TestLoopback
-type TestLoopback {}
-
-// TestFolderHandle returns the enclosing case's folder and acquisition owner.
-//
-// ergo:alias TestFolderHandle
-func TestFolderHandle() TestDirectory needs TestAmbient { TestAmbient.folder() }
-
-// TestFolder returns the absolute path of the enclosing case's folder.
-//
-// ergo:alias TestFolder
-func TestFolder() string needs TestAmbient { TestFolderHandle().Name() }
-
 // Folder is the file system fs.NewTestHost gives, with its folder, as a
 // Confined. Its fields give this package the construction authority, so
 // only NewFolder makes one, and its files are never the host's own,
@@ -80,12 +56,12 @@ type Folder { files fs.Files, writes fs.Writes, root string } implements Confine
 
 // NewFolder is the Confined of the case's folder: the Host fs.NewTestHost
 // gives, in the same folder. It needs the test's ambient, as that does.
-func NewFolder() Folder needs TestAmbient {
+func NewFolder() Folder needs os.TestAmbient {
 	let host = fs.NewTestHost()
-	Folder{files: host, writes: host, root: TestFolder()}
+	Folder{files: host, writes: host, root: os.TestFolder()}
 }
 
-let inTestFolder = context needs TestAmbient { Confined: NewFolder() }
+let inTestFolder = context needs os.TestAmbient { Confined: NewFolder() }
 
 func Folder(f Folder) string { f.root }
 

@@ -2,8 +2,7 @@
 // (TestAmbient): each hook runs sh for real, in the folder.
 
 import exec
-import fstest
-import os
 import github.com/cevr/ergo/modules/work/work
+import os
 
-let onHost = context needs fstest.TestAmbient { work.Hooks: NewHooks(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))) }
+let onHost = context needs os.TestAmbient { work.Hooks: NewHooks(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))) }

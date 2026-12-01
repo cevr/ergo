@@ -1,6 +1,6 @@
 import core
-import fstest
 import option
+import os
 import time
 import timeout
 
@@ -957,4 +957,4 @@ func waitDenied(h Host) bool {
 	false
 }
 
-let onConfinedSessions = context needs fstest.TestAmbient { confinedSessions: NewTestHost() }
+let onConfinedSessions = context needs os.TestAmbient { confinedSessions: NewTestHost() }

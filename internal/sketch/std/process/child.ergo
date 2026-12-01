@@ -1,6 +1,5 @@
 import core
 import exec
-import fstest
 import io
 import option
 import os
@@ -71,9 +70,9 @@ func Child(spec Spec) ChildRunner needs os.Ambient {
 	}
 }
 
-// NewTestChild constructs a ChildRunner authorized under fstest.TestAmbient
+// NewTestChild constructs a ChildRunner authorized under os.TestAmbient
 // for test suites running child OS processes.
-func NewTestChild(spec Spec) ChildRunner needs fstest.TestAmbient {
+func NewTestChild(spec Spec) ChildRunner needs os.TestAmbient {
 	ChildRunner{
 		live: childOnly,
 		spec: spec,

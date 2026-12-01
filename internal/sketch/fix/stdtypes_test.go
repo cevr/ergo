@@ -22,7 +22,7 @@ import (
 //   - task: Task
 //   - cmp: ordered -> cmp.Ordered, number -> cmp.Number
 //   - os: Ambient
-//   - fstest: TestAmbient, TestDirectory, TestLoopback
+//   - os: TestAmbient, TestDirectory, TestLoopback
 //   - rand: Random
 //   - time: Scheduler, AlarmClock, LiveScheduler
 //   - codec: Writer, Reader, Wire*
@@ -341,7 +341,7 @@ func genStdTypesProgram(r *rand.Rand) (src string, wantExact, wantAbsent []strin
 		"func checkKind(k codec.WireKind)",
 		"case codec.WireNull:",
 		"case codec.WireEnd:",
-		"_ os.Ambient, _ fstest.TestAmbient, _ fstest.TestLoopback, _ fstest.TestDirectory",
+		"_ os.Ambient, _ os.TestAmbient, _ os.TestLoopback, _ os.TestDirectory",
 		"_ task.Task[int, codec.WireWrongKind], _ time.AlarmClock, _ time.LiveScheduler, _ core.Never, _ core.CallSite, _ core.Unsatisfied, _ core.NoMatch",
 		"_ codec.WireOmittable, _ codec.WireNullable, _ codec.WireBare, _ codec.WireNumberText, _ codec.WireMembers, _ codec.WireUnknownTag",
 		"needs io.Console | time.Scheduler | rand.Random",
@@ -355,7 +355,7 @@ func genStdTypesProgram(r *rand.Rand) (src string, wantExact, wantAbsent []strin
 		"let r codec.Reader = codec.NewReplay(ev.Recorded())",
 		"case codec.WireWrongKind, codec.WireMissingField:",
 		"checkKind(codec.WireNumber)",
-		"import cmp\nimport codec\nimport core\nimport fstest\nimport io\nimport maps\nimport os\nimport rand\nimport task\nimport time\n",
+		"import cmp\nimport codec\nimport core\nimport io\nimport maps\nimport os\nimport rand\nimport task\nimport time\n",
 	}
 	wantAbsent = []string{
 		"[T ordered]",

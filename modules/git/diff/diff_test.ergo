@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import slices
@@ -13,22 +12,22 @@ import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 import github.com/cevr/ergo/modules/git/tree
 
-let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
-let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
 let onMemoryDifferSha1 = context {
@@ -39,8 +38,8 @@ let onMemoryDifferSha256 = context {
 	TreeDiffer: NewMemoryDiffer(oid.Sha256),
 }
 
-let onDiskDifferSha1 = context needs fstest.TestAmbient {
-	TreeDiffer: NewStoreDiffer(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-diff-odb"}), []string{}, fs.NewTestHost()),
+let onDiskDifferSha1 = context needs os.TestAmbient {
+	TreeDiffer: NewStoreDiffer(oid.Sha1, filepath.Join([]string{os.TestFolder(), "law-disk-diff-odb"}), []string{}, fs.NewTestHost()),
 }
 
 // NumstatMatchesLineCounts: Numstat agrees with line counts on additions,

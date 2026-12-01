@@ -1,5 +1,5 @@
 import core
-import fstest
+import os
 import slices
 
 // FD is an owned OS file descriptor or in-memory handle that can be
@@ -454,12 +454,12 @@ func denyDialTCP(h Host, addr string) bool {
 	false
 }
 
-let onTestUnixHost = context needs fstest.TestAmbient { UnixNetwork, unixConfinedNetwork: NewTestUnixHost() }
+let onTestUnixHost = context needs os.TestAmbient { UnixNetwork, unixConfinedNetwork: NewTestUnixHost() }
 
 // NewTestUnixHost supplies Unix domain sockets confined to the test
 // case's temporary folder. Paths escaping the folder, abstract names,
 // and NUL bytes are refused with Denied.
-func NewTestUnixHost() Host needs fstest.TestAmbient { Host{tcp: false, loopback: false, unix: true, root: fstest.TestFolder()} }
+func NewTestUnixHost() Host needs os.TestAmbient { Host{tcp: false, loopback: false, unix: true, root: os.TestFolder()} }
 
 func ListenUnix(h Host, path string) UnixListener fails ListenFailed | Denied | Unsupported {
 	if !h.unix {

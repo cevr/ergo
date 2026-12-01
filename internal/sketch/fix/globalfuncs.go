@@ -80,9 +80,9 @@ func globalFuncFor(name string) (globalFuncSpec, bool) {
 	case "AsWritten":
 		return globalFuncSpec{pkg: "proof", target: "AsWritten"}, true
 	case "TestFolder":
-		return globalFuncSpec{pkg: "fstest", target: "TestFolder"}, true
+		return globalFuncSpec{pkg: "os", target: "TestFolder"}, true
 	case "TestFolderHandle":
-		return globalFuncSpec{pkg: "fstest", target: "TestFolderHandle"}, true
+		return globalFuncSpec{pkg: "os", target: "TestFolderHandle"}, true
 	case "NewLiveScheduler":
 		return globalFuncSpec{pkg: "time", target: "NewLiveScheduler"}, true
 	}

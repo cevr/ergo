@@ -26,7 +26,7 @@ import (
 //   - MakeMap[K, V, H] -> maps.Using[K, V, H]
 //   - InForce[R] -> scope.InForce[R]
 //   - AsWritten[T] -> proof.AsWritten[T]
-//   - TestFolder / TestFolderHandle -> fstest.TestFolder / fstest.TestFolderHandle
+//   - TestFolder / TestFolderHandle -> os.TestFolder / os.TestFolderHandle
 //   - NewLiveScheduler -> time.NewLiveScheduler
 //
 // Each seed varies existing imports (none, pre-existing plain imports, aliased
@@ -327,11 +327,11 @@ func genGlobalFuncsProgram(r *rand.Rand) (src string, wantExact, wantAbsent []st
 		"maps.Using[string, int, KeyHash](KeyHash)",
 		"scope.InForce[Greet]()",
 		"proof.AsWritten[int](xs[0])",
-		"fstest.TestFolderHandle()",
-		"fstest.TestFolder()",
+		"os.TestFolderHandle()",
+		"os.TestFolder()",
 		"time.NewLiveScheduler()",
 		"hash(10) + encode(20)",
-		"import codec\nimport fstest\nimport maps\nimport proof\nimport scope\nimport slices\nimport time\n",
+		"import codec\nimport maps\nimport os\nimport proof\nimport scope\nimport slices\nimport time\n",
 	}
 	wantAbsent = []string{
 		"MakeSlice[",
