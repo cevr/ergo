@@ -29,11 +29,9 @@ import (
 //
 // Mutants: cmd-ergo-build-stub-banner, cmd-ergo-run-masks-child-exit.
 func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, entries []nativeEntry) {
-	self := filepath.Join(tmp, "ergo-self")
-	if out, err := runCompiler(t, ctx, cli, "build", "-o", self, "./cmd/ergo"); err != nil {
-		t.Fatalf("ergo build ./cmd/ergo: %v\n%s", err, out)
-	}
+	self := selfHostedCLI(t, ctx, cli)
 	env := []string{"PATH=/usr/bin:/bin", "ERGO_CACHE=" + filepath.Join(tmp, "self-cache")}
+	entryNeedsRefused(t, ctx, cli, self, tmp, env)
 	built, refused, irOnly := 0, 0, 0
 	for _, e := range entries {
 		mod := filepath.Join(tmp, "self", e.Name)
@@ -88,6 +86,37 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		t.Fatalf("the corpus held %d built, %d refused and %d IR-route programs: the property saw no built or no refused program", built, refused, irOnly)
 	}
 	t.Logf("self-built build: %d built and agreeing, %d refused as the source route refuses them, %d refused (IR route only)", built, refused, irOnly)
+}
+
+// entryNeedsFixture is a func main that needs a capability the host does
+// not provide (build-run-stub.md's S109 case): both checks admit it.
+const entryNeedsFixture = "import io\n\nfunc main() needs io.Stdout {\n\tio.Stdout.Println(\"hello from ergo\")\n}\n"
+
+// entryNeedsRefused holds that both routes refuse entryNeedsFixture and
+// write no file: bin/ergo by the entry rule (S109, from the Go
+// lowering), the self-built CLI by its first refusal. The texts are not
+// compared until the checker carries the entry rule.
+func entryNeedsRefused(t *testing.T, ctx context.Context, cli, self, tmp string, env []string) {
+	t.Helper()
+	mod := filepath.Join(tmp, "self", "entry-needs")
+	if err := os.MkdirAll(mod, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"ergo.mod": "module prog\n", "prog.ergo": entryNeedsFixture} {
+		if err := os.WriteFile(filepath.Join(mod, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []string{cli, self} {
+		out := filepath.Join(mod, filepath.Base(c)+".bin")
+		_, stderr, st, err := selfRun(ctx, c, mod, env, "build", "-o", out, ".")
+		if err != nil {
+			t.Fatalf("%s build: %v", c, err)
+		}
+		if _, statErr := os.Stat(out); st == 0 || statErr == nil || stderr == "" {
+			t.Fatalf("%s build of a main that needs io.Stdout: status %d, stderr %q, output written %v; want a refusal and no file", c, st, stderr, statErr == nil)
+		}
+	}
 }
 
 // writeSelfModule writes e as the module prog in mod: its packages at the
