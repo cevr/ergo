@@ -130,6 +130,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	for g in diag.Entry(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
+	for g in diag.EntryNeeds(d.S, d.K) {
+		ds = ds.Append(g)
+	}
 	for g in diag.PackageLets(d.K.Parsed) {
 		ds = ds.Append(g)
 	}
