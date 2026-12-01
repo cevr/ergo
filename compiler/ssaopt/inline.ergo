@@ -146,7 +146,7 @@ func ownsCounted(p nativeobj.Package, f nativeobj.Func) bool {
 // definition row stays for the frames of its inlined copies
 // (debug.InlineFrames). A function whose name is exported, carries a
 // method's or generated name, or is the package's main is an entry.
-func Unreached(p nativeobj.Package) []bool {
+func Unreached(p nativeobj.Package, entries []string) []bool {
 	let mut index = Map[string, int]{}
 	for i, f in p.Funcs {
 		index[nativeobj.SymName(p, f.Name)] = i
@@ -154,7 +154,7 @@ func Unreached(p nativeobj.Package) []bool {
 	let mut reached = []bool{}
 	let mut work = []int{}
 	for i, f in p.Funcs {
-		let root = !private(f.Name) || slices.Contains(p.Inits, i)
+		let root = !private(f.Name) || slices.Contains(p.Inits, i) || slices.Contains(entries, f.Name)
 		reached = reached.Append(root)
 		if root {
 			work = work.Append(i)
@@ -1191,14 +1191,15 @@ law InlineAgreesWithCalls(seed int) {
 // first are package-private, after Inlined, the first function is
 // reached; every function Unreached leaves is named by no op of a
 // reached one, and every function it keeps but the first is named by
-// one or is an init (the last, when init); and the package without the
-// unreached functions runs from its first function as the drawn one
-// does.
-law UnreachedIsNamedByNoEntry(seed int, init bool) {
+// one, is an init (the last, when init) or an entry named to it (the
+// second, when entry); and the package without the unreached functions
+// runs from its first function as the drawn one does.
+law UnreachedIsNamedByNoEntry(seed int, init bool, entry bool) {
 	let p0 = privately(drawnPackage(seed))
 	let p = if init { nativeobj.Package{..p0, Inits: []int{p0.Funcs.Len() - 1}} } else { p0 }
 	let q = Inlined(p, true)
-	let dead = Unreached(q)
+	let entries = if entry { []string{q.Funcs[1].Name} } else { []string{} }
+	let dead = Unreached(q, entries)
 	if dead[0] {
 		return false
 	}
@@ -1214,7 +1215,7 @@ law UnreachedIsNamedByNoEntry(seed int, init bool) {
 				}
 			}
 		}
-		if j > 0 && dead[j] == (namedBy || slices.Contains(q.Inits, j)) {
+		if j > 0 && dead[j] == (namedBy || slices.Contains(q.Inits, j) || slices.Contains(entries, g.Name)) {
 			return false
 		}
 	}

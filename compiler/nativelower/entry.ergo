@@ -409,7 +409,7 @@ let StatsSym = "ergo_alloc_stats"
 // entry that cannot fail exits 0. Main writes what standard output holds
 // before it returns the status.
 func ExecutableWith(p nativeobj.Package, all []nativeobj.Package, entry EntrySpec) []byte fails nativeplan.NotLowered {
-	let (lo, obs) = try lowerWithObs(p)
+	let (lo, obs) = try lowerWithObs(p, []string{entry.Func})
 	let mut o = lo
 	let sym = objfmt.EnsureUndefSym(&o, nativeobj.SymName(p, entry.Func))
 	let mut a = objfmt.NewAmd64Asm()

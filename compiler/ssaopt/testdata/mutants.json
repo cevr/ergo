@@ -345,9 +345,20 @@
       "origin": "ssaopt inline (NB-INLINE)",
       "file": "compiler/ssaopt/inline.ergo",
       "decl": "Unreached",
-      "from": "\t\tlet root = !private(f.Name) || slices.Contains(p.Inits, i)\n",
-      "to": "\t\tlet root = !private(f.Name)\n",
+      "from": "\t\tlet root = !private(f.Name) || slices.Contains(p.Inits, i) || slices.Contains(entries, f.Name)\n",
+      "to": "\t\tlet root = !private(f.Name) || slices.Contains(entries, f.Name)\n",
       "rule": "An init is an entry. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-named-entry-unreached",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "Unreached",
+      "from": " || slices.Contains(entries, f.Name)\n",
+      "to": "\n",
+      "rule": "A function the caller names as the entry (the IR head's entry, main_1) is reached. Killed by hand.",
       "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
       "gap": "not-run-crunch"
     },
