@@ -49,7 +49,6 @@ func Laws(files []bind.File) []Law {
 		let pf = files[f].Parsed
 		let lines = syntax.LinesOf(syntax.SourceOf(pf))
 		w.f = f
-		w.p = pf
 		let row = r.row[i]
 		if d.Kind == "test" || d.Kind == "law" {
 			let mut l = pieces(&w, row, d.Line, d.Lines, d.Kind, d.Name, "")
@@ -129,7 +128,7 @@ func fresh(w mut walker) {
 
 // pieces is the Law of the test or law row n, its hashes left empty.
 func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind string, name string, owner string) Law {
-	let (params, body, rewrite) = match syntax.ViewOf(w.p.Tree, n) {
+	let (params, body, rewrite) = match syntax.ViewOf(w.files[w.f].Parsed.Tree, n) {
 	case syntax.LawDecl as v:
 		(v.Params, v.Body, v.Rewrite || v.Equation)
 	case syntax.TestDecl as v:
@@ -141,10 +140,10 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 	fresh(w)
 	match dense.Unpack(params) {
 	case option.Some{Value: pl}:
-		match syntax.ViewOf(w.p.Tree, pl) {
+		match syntax.ViewOf(w.files[w.f].Parsed.Tree, pl) {
 		case syntax.FieldList as fl:
 			for k in 0..syntax.Len(fl.List) {
-				param(w, syntax.Item(w.p.Tree, fl.List, k), &l)
+				param(w, syntax.Item(w.files[w.f].Parsed.Tree, fl.List, k), &l)
 			}
 		case _:
 		}
@@ -155,10 +154,10 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 	}
 	match dense.Unpack(body) {
 	case option.Some{Value: b}:
-		match syntax.ViewOf(w.p.Tree, b) {
+		match syntax.ViewOf(w.files[w.f].Parsed.Tree, b) {
 		case syntax.BlockStmt as bs:
 			for k in 0..syntax.Len(bs.List) {
-				let s = syntax.Item(w.p.Tree, bs.List, k)
+				let s = syntax.Item(w.files[w.f].Parsed.Tree, bs.List, k)
 				let at = w.sh.Len()
 				enc(w, s)
 				l.Stmts = l.Stmts.Append(digest(w.sh[at:w.sh.Len()]))
@@ -175,10 +174,10 @@ func pieces(w mut walker, n dense.ID[syntax.Node], line int, lines int, kind str
 // param adds the pieces of the parameter group f: its names bound in
 // order, then for each name its type's and its admission's hash.
 func param(w mut walker, f dense.ID[syntax.Node], l mut Law) {
-	match syntax.ViewOf(w.p.Tree, f) {
+	match syntax.ViewOf(w.files[w.f].Parsed.Tree, f) {
 	case syntax.Field as v:
 		for k in 0..syntax.Len(v.Names) {
-			enc(w, syntax.Item(w.p.Tree, v.Names, k))
+			enc(w, syntax.Item(w.files[w.f].Parsed.Tree, v.Names, k))
 		}
 		let at = w.sh.Len()
 		opt(w, v.Type)
@@ -204,7 +203,7 @@ func param(w mut walker, f dense.ID[syntax.Node], l mut Law) {
 // isGuard reports a statement `if c { return true }` or `if c { skip "…" }`
 // without an else.
 func isGuard(w walker, s dense.ID[syntax.Node]) bool {
-	let (body, other) = match syntax.ViewOf(w.p.Tree, s) {
+	let (body, other) = match syntax.ViewOf(w.files[w.f].Parsed.Tree, s) {
 	case syntax.IfStmt as v:
 		(v.Body, dense.Unpack(v.Else) != option.None)
 	case _:
@@ -213,22 +212,22 @@ func isGuard(w walker, s dense.ID[syntax.Node]) bool {
 	if other {
 		return false
 	}
-	let one = match syntax.ViewOf(w.p.Tree, body) {
+	let one = match syntax.ViewOf(w.files[w.f].Parsed.Tree, body) {
 	case syntax.BlockStmt as b:
 		if syntax.Len(b.List) != 1 {
 			return false
 		}
-		syntax.Item(w.p.Tree, b.List, 0)
+		syntax.Item(w.files[w.f].Parsed.Tree, b.List, 0)
 	case _:
 		return false
 	}
-	match syntax.ViewOf(w.p.Tree, one) {
+	match syntax.ViewOf(w.files[w.f].Parsed.Tree, one) {
 	case syntax.SkipStmt:
 		true
 	case syntax.ReturnStmt as r:
 		match dense.Unpack(r.Result) {
 		case option.Some{Value: x}:
-			syntax.KindOf(w.p.Tree, x) == syntax.KIdent && tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) == "true"
+			syntax.KindOf(w.files[w.f].Parsed.Tree, x) == syntax.KIdent && tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) == "true"
 		case option.None:
 			false
 		}
@@ -239,19 +238,19 @@ func isGuard(w walker, s dense.ID[syntax.Node]) bool {
 
 // isLet reports a statement `let x = e` that binds one name.
 func isLet(w walker, s dense.ID[syntax.Node]) bool {
-	let d = match syntax.ViewOf(w.p.Tree, s) {
+	let d = match syntax.ViewOf(w.files[w.f].Parsed.Tree, s) {
 	case syntax.DeclStmt as v:
 		v.Decl
 	case _:
 		return false
 	}
-	let spec = match syntax.ViewOf(w.p.Tree, d) {
+	let spec = match syntax.ViewOf(w.files[w.f].Parsed.Tree, d) {
 	case syntax.VarDecl as v:
 		v.Spec
 	case _:
 		return false
 	}
-	match syntax.ViewOf(w.p.Tree, spec) {
+	match syntax.ViewOf(w.files[w.f].Parsed.Tree, spec) {
 	case syntax.VarSpec as v:
 		syntax.Len(v.Names) == 1 && dense.Unpack(v.Pattern) == option.None && dense.Unpack(v.Value) != option.None
 	case _:
