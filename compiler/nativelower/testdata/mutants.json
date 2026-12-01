@@ -923,6 +923,26 @@
       "to": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(i+w))",
       "rule": "A []string literal lays out each element in two words (data, length): one word per element overlaps them. Killed by hand: 16 of 16 tuple programs print other output than the Go route (2026-11-30).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-fail-report-prints-go-name",
+      "origin": "nativelower exit report",
+      "file": "compiler/nativelower/entry.ergo",
+      "decl": "emitFailEntry",
+      "from": "writeConst(a, o, 2, \"error: \"+text.Name+\"{\")",
+      "to": "writeConst(a, o, 2, \"error: \"+td.Name+\"{\")",
+      "rule": "A failure of main is reported by the name the IR head's Ergo gives it (fs.NotFound), as the Go route's report prints, not the Go type's name (runtime/v1.NotFound).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-failure-without-ergo-name-reported",
+      "origin": "nativelower exit report",
+      "file": "compiler/nativelower/irfront.ergo",
+      "decl": "failuresReported",
+      "from": "named = named || ht.Name == name && ht.Ergo != \"\"",
+      "to": "named = named || ht.Name == name",
+      "rule": "A member of main's failure row that the head gives no Ergo name (and is not the exit cause) is refused when the program builds, never a trap at run time (FailuresNeedAnErgoName).",
+      "killers": ["compiler/nativelower:law:FailuresNeedAnErgoName"]
     }
   ]
 }
