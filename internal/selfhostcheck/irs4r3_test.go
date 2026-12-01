@@ -48,7 +48,10 @@ import (
 // ir_constfold.go folds it, the table computed by compiler/fold (through
 // compiler/cmd/folddump) and read by irdump's -folds: a basic value is its
 // constant (PortS4r3FoldSum, PortS4r3FoldGreet), a refused fold a plain
-// call (PortS4r3FoldKept), where it stopped at "call on constants (fold)".
+// call (PortS4r3FoldKept), where it stopped at "call on constants (fold)";
+// and a fallible function of no parameter splits as Go splits it
+// (PortS4r3NoArgs, PortS4r3NoArgsUnit and their ...Flat workers), where it
+// stopped at "flat: no parameters".
 // foldSitesOnly checks the table's law over the whole manifest.
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
@@ -209,6 +212,10 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3MemoSet",
 		"PortS4r3Doubled",
 		"PortS4r3DoubledFlat",
+		"PortS4r3NoArgs",
+		"PortS4r3NoArgsFlat",
+		"PortS4r3NoArgsUnit",
+		"PortS4r3NoArgsUnitFlat",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",
