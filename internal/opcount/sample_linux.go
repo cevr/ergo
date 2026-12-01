@@ -248,7 +248,11 @@ func (s *sampler) finish(root int, bin string) Shares {
 		sh.Refused, sh.Why = PartsShort, fmt.Sprintf("the rings lost %d samples", s.lost)
 		return sh
 	case s.thrott > 0:
-		sh.Refused, sh.Why = PartsShort, fmt.Sprintf("the kernel throttled the sampling %d times (perf_event_max_sample_rate)", s.thrott)
+		// The kernel lowers kernel.perf_event_max_sample_rate when a perf
+		// interrupt runs long ("perf: interrupt took too long", dmesg); the
+		// rate it is at now names the cause.
+		rate, _ := os.ReadFile("/proc/sys/kernel/perf_event_max_sample_rate")
+		sh.Refused, sh.Why = PartsShort, fmt.Sprintf("the kernel throttled the sampling %d times (kernel.perf_event_max_sample_rate is %s; the kernel lowers it after a slow perf interrupt)", s.thrott, strings.TrimSpace(string(rate)))
 		return sh
 	}
 	syms, err := ReadSymbols(bin)

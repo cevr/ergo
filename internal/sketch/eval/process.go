@@ -362,14 +362,16 @@ func registerProcess(t nativeTables) {
 			return false, nil
 		})
 	}
-	t.reads["io.hostReadAll"] = "*record"
-	hostNative(t, "io.hostReadAll", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
+	// io's hostReadAll is Ergo over this primitive: the rest of standard
+	// input and an errno, never one here (a string is read whole).
+	t.reads["io.rawReadAll"] = ""
+	hostNative(t, "io.rawReadAll", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
 		rest := h.stdin[h.read:]
 		h.read = len(h.stdin)
 		if ab := in.build(fr, at, 1, 0, int64(len(rest))); ab != nil {
 			return nil, ab
 		}
-		return rest, nil
+		return tuple{elems: []Value{rest, int64(0)}}, nil
 	})
 	t.reads["io.hostLines"] = ""
 	hostNative(t, "io.hostLines", func(in *interp, h *host, fr *frame, at syntax.Node, fn *check.Func, args []Value) (Value, *abrupt) {
