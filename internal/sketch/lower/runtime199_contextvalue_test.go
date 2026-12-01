@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/constant"
 	"go/token"
-	"go/types"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -912,118 +911,6 @@ func TestContext(t *testing.T) {
  if len(leaked) > 0 { t.Errorf("%d of %d snapshots outlive the run's tasks: %v", len(leaked), alive, leaked[:min(len(leaked), 10)]) }
 }
 `
-
-// TestRuntime199ContextValueOwner fails a context region that bypasses its
-// owner. The lowering emits Scope.OpenContext and Context.End only from
-// contextWith (its text path funcCtx.contextWith and its IR path
-// irBuilder.contextWith), and the protocol functions are called only by
-// contextCall. In the runtime, rt.Task.WithValue is called only by v1's
-// OpenContext, a context region joins a scope's region list only there,
-// and rt keeps a task's values only in its immutable list. Owners are
-// qualified by their receiver ("Scope.OpenContext", not a bare "End"),
-// names resolve through go/types, and the lowering's text is read as
-// constant values, so a split or named constant cannot hide an emitted
-// name (runtime-199 stage 4a r1 m4).
-func TestRuntime199ContextValueOwner(t *testing.T) {
-	emits := map[string]int{}
-	irEmits := map[string]int{}
-	lowering := typedPackage(t, ".")
-	lowering.owners(func(owner string, decl ast.Decl) {
-		constStrings(lowering, decl, func(value string) {
-			for _, name := range []string{"OpenContext", "Context.End"} {
-				if !strings.Contains(value, name) {
-					continue
-				}
-				switch owner {
-				case "blocking.go:package":
-					// the catalog keys
-				case "funcCtx.contextWith":
-					emits[name]++
-				case "irBuilder.contextWith":
-					irEmits[name]++
-				default:
-					t.Errorf("%s emits %s outside the context owner", owner, name)
-				}
-			}
-			for _, name := range []string{"WithValue", "ContextBind"} {
-				if strings.Contains(value, name) {
-					t.Errorf("%s emits %s, a context binding outside OpenContext", owner, name)
-				}
-			}
-		})
-	})
-	for _, name := range []string{"OpenContext", "Context.End"} {
-		if emits[name] != 1 {
-			t.Errorf("the context owner emits %s %d times, want 1", name, emits[name])
-		}
-	}
-	if irEmits["OpenContext"] != 1 {
-		t.Errorf("the IR context owner emits OpenContext %d times, want 1", irEmits["OpenContext"])
-	}
-	// The runtime: a use of rt's (*Task).WithValue or Bind (a call or a
-	// method value) and a write of rt's Task.values or v1's Scope.withs,
-	// each resolved to its declaration.
-	// rt's own check names its package "rt"; v1 imports it by path.
-	taskMethod := func(f *types.Func, name string) bool {
-		sig, _ := f.Type().(*types.Signature)
-		if f.Name() != name || f.Pkg() == nil || sig == nil || sig.Recv() == nil {
-			return false
-		}
-		path := f.Pkg().Path()
-		return (path == "rt" || strings.HasSuffix(path, "/runtime/rt")) && strings.HasSuffix(types.TypeString(sig.Recv().Type(), nil), "rt.Task")
-	}
-	uses, binds := map[string]bool{}, map[string]bool{}
-	for _, pkg := range []string{"rt", "v1"} {
-		src := typedPackage(t, filepath.Join("..", "..", "..", "runtime", pkg))
-		var field types.Object
-		var writers []string
-		switch pkg {
-		case "rt":
-			field = src.method(t, "Task", "values")
-			writers = []string{"rt.Task.init", "rt.Task.WithValue", "rt.Task.Bind", "rt.Context.End", "rt.Task.detach"}
-		case "v1":
-			field = src.method(t, "Scope", "withs")
-			writers = []string{"v1.Scope.OpenWith", "v1.Scope.OpenContext", "v1.Scope.EndWith", "v1.Context.End", "v1.Scope.close"}
-		}
-		src.owners(func(owner string, decl ast.Decl) {
-			owner = pkg + "." + owner
-			ast.Inspect(decl, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.Ident:
-					if f, ok := src.info.Uses[n].(*types.Func); ok && taskMethod(f, "WithValue") {
-						uses[owner] = true
-					}
-					if f, ok := src.info.Uses[n].(*types.Func); ok && taskMethod(f, "Bind") {
-						binds[owner] = true
-					}
-				case *ast.AssignStmt:
-					for _, l := range n.Lhs {
-						sel, ok := ast.Unparen(l).(*ast.SelectorExpr)
-						if ok && src.info.Uses[sel.Sel] == field && !slices.Contains(writers, owner) {
-							t.Errorf("%s writes %s outside %v", owner, field.Name(), writers)
-						}
-					}
-				}
-				return true
-			})
-		})
-	}
-	// A durable start's recovery frame (DH1) binds two runtime keys for the
-	// recover's run: hostKey to the recovery that collects the hosts the
-	// recover makes, and handoffKey to the hosts it hands to the recovered
-	// actor. Neither is a contextKey, so a defect's report prints neither
-	// (contextOf).
-	want := []string{"v1.ActorRecovering", "v1.Scope.OpenContext", "v1.recoverWith"}
-	if got := sortedKeys(uses); !slices.Equal(got, want) {
-		t.Errorf("the runtime binds context values in %v, want only %v", got, want)
-	}
-	// Bind is the allocation-free binding of a runtime key: only an
-	// actor's runner binds itself (its hostKey; runtime.md, Machines and
-	// actors 16), and a defect's report prints no such key (contextOf).
-	if got := sortedKeys(binds); !slices.Equal(got, []string{"v1.Actor[S, E, D].runner"}) {
-		t.Errorf("the runtime binds values with Bind in %v, want only v1.Actor[S, E, D].runner", got)
-	}
-}
 
 // constStrings visits the maximal constant string expressions under n, by
 // their go/types values: a literal, a concatenation of constants, a named

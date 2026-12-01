@@ -100,6 +100,10 @@ func TestFusionAtSites(t *testing.T) {
 	type site = struct{ right, left []string }
 	lowerWith := func(step, mode string, test bool) (map[string][]site, map[string][]string, []string) {
 		t.Helper()
+		// The IR inliner off: it copies Scale's one-call body into K, so the
+		// stages a side calls are read as the source wrote them.
+		defer func(prev string) { irInlineLowering = prev }(irInlineLowering)
+		irInlineLowering = "off"
 		u := factsUnit(t, fusionSrc)
 		u.Rewrites = mode
 		entries := map[string]LedgerEntry{}
@@ -146,7 +150,7 @@ func TestFusionAtSites(t *testing.T) {
 			t.Errorf("run build: %s has %d FuseOr sites (calls %v); want 1", c.fn, len(s), calls[c.fn])
 			continue
 		}
-		if n := fuseCount(s[0].right, c.root); n != 1 || slices.Contains(s[0].right, "Scale") {
+		if n := fuseCount(s[0].right, c.root); n != 1 || fuseCount(s[0].right, "Scale") > 0 {
 			t.Errorf("run build: %s's fused side calls %v; want %s once (one loop)", c.fn, s[0].right, c.root)
 		}
 		for _, name := range c.left {
@@ -178,10 +182,12 @@ func TestFusionAtSites(t *testing.T) {
 	}
 }
 
+// fuseCount counts the calls of x in xs, its monomorphic copies (xMono_i…,
+// since 5b48d76cbd) included.
 func fuseCount(xs []string, x string) int {
 	n := 0
 	for _, y := range xs {
-		if y == x {
+		if y == x || strings.HasPrefix(y, x+"Mono_") {
 			n++
 		}
 	}

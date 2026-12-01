@@ -46,10 +46,18 @@ func TestTestCountsItsAllocations(t *testing.T) {
 	if at < 0 {
 		t.Fatalf("no lowered test StepAllocatesNothing:\n%s", text)
 	}
-	if body := text[at:]; !strings.Contains(body, ".Allocs.PerRun(") || !strings.Contains(body, ".TestFolderOpen()") {
-		t.Errorf("the test does not open its folder and count through testing.Allocs:\n%s", body)
+	// The bodies are IR since ca9f42c6a1 (FLIP M11): their calls are the IR
+	// file's, main.go holds only their declarations.
+	bodies := irCallTexts(t, files)
+	var every []string
+	for _, calls := range bodies {
+		every = append(every, calls...)
 	}
-	if !strings.Contains(text, ".AllocsPerRun(") {
+	calls, called := strings.Join(bodies[goHelper("ergoTestStepAllocatesNothing")], " "), strings.Join(every, " ")
+	if !strings.Contains(calls, "PerRun(") || !strings.Contains(called, "TestFolder") {
+		t.Errorf("the test does not open its folder and count through testing.Allocs: its IR calls %s", calls)
+	}
+	if !strings.Contains(called, "AllocsPerRun(") {
 		t.Errorf("no lowered file calls the counter's body AllocsPerRun:\n%s", text)
 	}
 	const outside = `import testing
