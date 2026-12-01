@@ -789,7 +789,7 @@ func substRuntimeTypeWith(tp mut TypePool, t uint32, args []uint32, seen mut Map
 			return t
 		}
 		match (*seen).Get(t) {
-		case option.Some{Value: inst}:
+		case option.Some{inst}:
 			return inst
 		case option.None:
 		}
