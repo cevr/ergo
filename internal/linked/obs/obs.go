@@ -397665,7 +397665,7 @@ func (prog *compiler_seval__Program) invokeMathNative(id uint32, args []compiler
 			F1 compiler_seval__Val
 			F2 string
 			F3 uint64
-		}{F0: prog.Types.MakeIntVal(uint32(2), uint64((-9223372036854775808))), F1: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F2: "", F3: uint64(1)}
+		}{F0: prog.Types.MakeIntVal(uint32(2), uint64(9223372036854775808)), F1: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F2: "", F3: uint64(1)}
 	case uint32(168):
 		/*line eval/builtins.ergo:1758:2*/ return struct {
 			F0 compiler_seval__Val
@@ -397679,7 +397679,7 @@ func (prog *compiler_seval__Program) invokeMathNative(id uint32, args []compiler
 			F1 compiler_seval__Val
 			F2 string
 			F3 uint64
-		}{F0: prog.Types.MakeIntVal(uint32(6), uint64(int64(-9223372036854775808))), F1: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F2: "", F3: uint64(1)}
+		}{F0: prog.Types.MakeIntVal(uint32(6), uint64(9223372036854775808)), F1: compiler_seval__Val{Tag: uint8(0), Type: uint32(0), Aux: uint32(0), Data: uint64(0)}, F2: "", F3: uint64(1)}
 	}
 	/*line eval/builtins.ergo:1763:1*/ x := compiler_seval__Float64FromBits(args[0].Data)
 	/*line eval/builtins.ergo:1764:1*/ switch id {
