@@ -311,6 +311,9 @@ func scanPureNode(st fnb, binds localBinds, x dense.ID[syntax.Node], imports []I
 		}
 		return
 	case syntax.CallExpr as ce:
+		if dense.Unpack(ce.Trailing) != option.None {
+			return stop("callee: " + trailingCause(st, ce))
+		}
 		let (leafKind, isLeaf) = goLeafEdgeKind(st, binds, x, ce)
 		if isLeaf {
 			walk.facts.sizeFloor = walk.facts.sizeFloor + 1
