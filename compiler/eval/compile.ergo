@@ -1097,6 +1097,14 @@ func compileDeclFnBodies(prog mut Program, ctx mut CompileUnitCtx, fnNodes []uin
 				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
 				prog.Fns[int(fnIdx)].SlotCount = fb.SlotCount
 			case option.None:
+				// An extern the evaluator has no native for: a call is a
+				// defect naming it, never a zero result.
+				let msg = "the evaluator has no native for extern " + ctx.PkgPath + "." + fnMeta.Name
+				let mIdx = AddConst(prog, AllocStrVal(&prog.Arena, TypeString, msg))
+				EmitOp(prog, OpConst, uint8(0), mIdx, uint32(0), uint32(0), uint32(f), dc)
+				EmitOp(prog, OpDie, uint8(0), uint32(0), uint32(0), uint32(0), uint32(f), dc)
+				prog.Fns[int(fnIdx)].CodeLen = CurrentPC(*prog) - startPC
+				prog.Fns[int(fnIdx)].SlotCount = fnMeta.ParamCount
 			}
 		} else if kd == syntax.KTestDecl {
 			let td = syntax.TestDeclOf(p.Tree, dc)

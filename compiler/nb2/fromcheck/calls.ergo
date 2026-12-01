@@ -1,0 +1,160 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/check/load
+import compiler/check/store
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import slices
+
+let basicNames = []string{"bool", "string", "int", "int8", "int16", "int32", "int64", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr", "float32", "float64", "byte", "rune"}
+
+// call lowers the call n: a conversion, a builtin, or a call of a function
+// check/expr resolved (directly, or as a method on its first argument),
+// with the type arguments it inferred.
+func call(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
+	let tr = fb.p.Tree
+	if dense.Unpack(ce.Trailing) != option.None {
+		return refuse("call: trailing block")
+	}
+	let ix = dense.SideOf(fb.callAt, pnode(*fb, n))
+	if ix == 0 {
+		return try unresolvedCall(pb, fb, n, ce, want)
+	}
+	let to = fb.d.T.Calls[ix-1]
+	let mut argNodes = []dense.ID[syntax.Node]{}
+	if to.Recv {
+		match syntax.ViewOf(tr, ce.Fun) {
+		case syntax.SelectorExpr as se:
+			argNodes = argNodes.Append(se.X)
+		case _:
+			return refuse("call: a method call of no selector")
+		}
+	}
+	for i in 0..syntax.Len(ce.Args) {
+		argNodes = argNodes.Append(syntax.Item(tr, ce.Args, i))
+	}
+	let (pkg, fi) = try calleeOf(pb, *fb, to.Callee)
+	let cd = try typedAt(pb, pkg)
+	let cf = cd.K.Fns[fi]
+	let s = fb.d.S
+	let ops = store.OperandsOf(s, to.Callee.Sig)
+	if store.KindOfType(s, to.Callee.Sig) != store.KSig || ops.Len() < 3 {
+		return refuse("call: callee has no signature")
+	}
+	let np = ops.Len() - 3
+	if !emptyRow(s, ops[np+2]) {
+		return refuse("call: callee needs capabilities")
+	}
+	if np != argNodes.Len() {
+		return refuse("call: \(argNodes.Len()) arguments for \(np) parameters")
+	}
+	let mut targs = []int{}
+	let ii = dense.SideOf(fb.instAt, pnode(*fb, n))
+	if ii > 0 {
+		for a in fb.d.T.Insts[ii-1].Args {
+			targs = targs.Append(try typeIn(pb, fb.pkg, a, fb.subst))
+		}
+	}
+	let tparams = typeParamCount(cd, cf)
+	if tparams != targs.Len() {
+		return refuse("generic: \(tparams) type parameters, \(targs.Len()) inferred arguments")
+	}
+	// The callee's signature in the caller's pool names its type
+	// parameters as Param(i): they stand for the inferred arguments.
+	let mut sub = fb.subst
+	if targs.Len() > 0 {
+		sub = targs
+	}
+	let mut args = []int{}
+	for i, an in argNodes {
+		let pt = try typeIn(pb, fb.pkg, ops[i], sub)
+		args = args.Append(try exprTo(pb, fb, an, pt))
+	}
+	let rt = try typeIn(pb, fb.pkg, ops[np], sub)
+	let failset = try failsOf(pb, fb.pkg, ops[np+1], sub)
+	let r = try funcRef(pb, pkg, fi, targs)
+	let d = newLocal(fb, rt)
+	let mut i = mir.Ins{..ins(mir.OCall, d, r, -1, -1), Xs: args}
+	if failset.Len() > 0 {
+		let h = try handlerFor(pb, fb, n, failset)
+		i = mir.Ins{..i, B: h.label, C: h.local}
+	}
+	emit(fb, i)
+	d
+}
+
+// typeParamCount is how many type parameters the function f declares.
+func typeParamCount(d load.Typed, f expr.Fn) int {
+	match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Decl) {
+	case syntax.FuncDecl as fd:
+		match dense.Unpack(fd.TypeParams) {
+		case option.Some as tp:
+			match syntax.ViewOf(d.K.Parsed[f.File].Tree, tp.Value) {
+			case syntax.FieldList as fl:
+				let mut k = 0
+				for i in 0..syntax.Len(fl.List) {
+					match syntax.ViewOf(d.K.Parsed[f.File].Tree, syntax.Item(d.K.Parsed[f.File].Tree, fl.List, i)) {
+					case syntax.Field as fd2:
+						k = k + syntax.Len(fd2.Names)
+					case _:
+					}
+				}
+				k
+			case _:
+				0
+			}
+		case option.None:
+			0
+		}
+	case _:
+		0
+	}
+}
+
+// calleeOf is the package and function index of a resolved callee.
+func calleeOf(pb mut Pb, fb Fb, f expr.Fn) (int, int) fails Refused {
+	let dep = expr.DepOf(f)
+	let pkg = if dep < 0 { fb.pkg } else { try pkgIndex(*pb, fb.d.K.Deps[dep].Path) }
+	let cd = try typedAt(pb, pkg)
+	let fi = expr.FnAt(cd.K, bind.PNodeOf(cd.K.Ps, f.File, f.Name))
+	if fi < 0 {
+		return refuse("call: callee is no function of \(pb.paths[pkg]) (a parse function or a law)")
+	}
+	(pkg, fi)
+}
+
+// unresolvedCall is a call check/expr resolved to no function: a
+// conversion or a builtin.
+func unresolvedCall(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ce syntax.CallExpr, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let nargs = syntax.Len(ce.Args)
+	match syntax.ViewOf(tr, ce.Fun) {
+	case syntax.Name:
+		let name = text(*fb, ce.Fun)
+		if nargs == 1 && slices.Contains(basicNames, name) {
+			let to = try typeOf(pb, *fb, n)
+			let x = try lowerExpr(pb, fb, syntax.Item(tr, ce.Args, 0), to)
+			if fb.locals[x] == to {
+				return x
+			}
+			let d = newLocal(fb, to)
+			emit(fb, ins(mir.OConv, d, x, -1, -1))
+			return d
+		}
+		if name == "len" && nargs == 1 {
+			return try lenOf(pb, fb, syntax.Item(tr, ce.Args, 0))
+		}
+		return refuse("call: unresolved \(name)")
+	case syntax.SelectorExpr as se:
+		let name = text(*fb, se.Sel)
+		let rt = optType(pb, *fb, se.X)
+		if rt >= 0 {
+			return try seqMethod(pb, fb, ce, se, name, rt)
+		}
+		return refuse("call: unresolved selector \(name)")
+	case _:
+		refuse("call: of a value (first-class function)")
+	}
+}
