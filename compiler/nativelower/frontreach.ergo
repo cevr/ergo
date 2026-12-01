@@ -1,0 +1,253 @@
+import compiler/ir
+import compiler/native
+import compiler/nativelower/agree
+import compiler/nativeplan
+import option
+import slices
+import strings
+
+// frontStop is a function of a program's unit the front could not lower:
+// the lowering stopped at it, or its signature is not one the native
+// route takes; why says which. names are the identifiers its source
+// declaration writes (a stopped function has no IR body to name its
+// callees); a function with an IR body has none.
+type frontStop { unit int, name string, why string, names []string }
+
+// fnAt is function fi of unit ui.
+type fnAt { ui int, fi int }
+
+// entriesOf are the entry functions of the root unit: its main and its
+// Main, each one it has.
+func entriesOf(u native.Unit) []int {
+	let mut out = []int{}
+	for fi, f in u.IR.Funcs {
+		let name = u.IR.Strs[int(f.Name)]
+		if name == "main" || name == "Main" {
+			out = out.Append(fi)
+		}
+	}
+	out
+}
+
+func addTo[T](m Map[string, []T], key string, v T) Map[string, []T] {
+	m.Put(key, match m.Get(key) {
+	case option.Some as xs:
+		xs.Value.Append(v)
+	case option.None:
+		[]T{v}
+	})
+}
+
+func listAt[T](m Map[string, []T], key string) []T {
+	match m.Get(key) {
+	case option.Some as xs:
+		xs.Value
+	case option.None:
+		[]T{}
+	}
+}
+
+// reachIndex is where a name leads in a program's units: a function or a
+// stop of the unit that writes it, of an import by its alias (alias__Name),
+// any method of the name, and (from a stopped declaration's source, which
+// spells an import's member by its bare name) any of the name.
+type reachIndex {
+	local      []Map[string, int],
+	global     Map[string, fnAt],
+	methods    Map[string, []fnAt],
+	bare       Map[string, []fnAt],
+	stopLocal  []Map[string, []int],
+	stopGlobal Map[string, []int],
+	stopBare   Map[string, []int],
+}
+
+func indexUnits(units []native.Unit, stops []frontStop) reachIndex {
+	let mut x = reachIndex{local: []Map[string, int]{}, global: Map[string, fnAt]{}, methods: Map[string, []fnAt]{}, bare: Map[string, []fnAt]{}, stopLocal: []Map[string, []int]{}, stopGlobal: Map[string, []int]{}, stopBare: Map[string, []int]{}}
+	for ui, u in units {
+		let alias = native.PkgAlias(u.Path)
+		let mut names = Map[string, int]{}
+		for fi, f in u.IR.Funcs {
+			let name = u.IR.Strs[int(f.Name)]
+			let at = fnAt{ui: ui, fi: fi}
+			names = names.Put(name, fi)
+			x.global = x.global.Put(alias+"__"+name, at)
+			let dot = strings.LastIndex(name, ".")
+			let short = if dot >= 0 { name[dot+1 : name.Len()] } else { name }
+			if dot >= 0 {
+				x.methods = addTo(x.methods, short, at)
+			}
+			x.bare = addTo(x.bare, short, at)
+		}
+		x.local = x.local.Append(names)
+		x.stopLocal = x.stopLocal.Append(Map[string, []int]{})
+	}
+	for si, st in stops {
+		x.stopLocal[st.unit] = addTo(x.stopLocal[st.unit], st.name, si)
+		x.stopGlobal = addTo(x.stopGlobal, native.PkgAlias(units[st.unit].Path)+"__"+st.name, si)
+		x.stopBare = addTo(x.stopBare, st.name, si)
+	}
+	x
+}
+
+// reachState is a walk's progress: the functions and stops reached, the
+// stops in the order reached, and the stops each reached stop names.
+type reachState { seen Map[string, bool], work []fnAt, stopSeen []bool, stopWork []int, order []int, next [][]int }
+
+func reachFn(s mut reachState, at fnAt) {
+	let key = "\(at.ui):\(at.fi)"
+	if s.seen.Get(key) == option.None {
+		s.seen = s.seen.Put(key, true)
+		s.work = s.work.Append(at)
+	}
+}
+
+func reachStop(s mut reachState, si int) {
+	if !s.stopSeen[si] {
+		s.stopSeen[si] = true
+		s.stopWork = s.stopWork.Append(si)
+		s.order = s.order.Append(si)
+	}
+}
+
+// reachGate is units with only the functions a run of the root's entry
+// (the last unit's main and Main) can call, through the names their
+// bodies write across the units (Reached's rule: a call, a function value,
+// a method by its name, an imported function by its package's alias), and
+// through the names a stopped declaration's source writes. A stop refuses
+// the program only when its function is reached; the refusal names the
+// first reached stop that reaches no other stop (the cause a reached
+// caller's own stop comes from), by its package, name and cause. A root
+// with no entry keeps every function, and any stop refuses.
+func reachGate(units []native.Unit, stops []frontStop) []native.Unit fails nativeplan.NotLowered {
+	if units.Len() == 0 {
+		return units
+	}
+	let root = units.Len() - 1
+	let x = indexUnits(units, stops)
+	let mut s = reachState{seen: Map[string, bool]{}, work: []fnAt{}, stopSeen: slices.Repeat([]bool{false}, stops.Len()), stopWork: []int{}, order: []int{}, next: slices.Repeat([][]int{[]int{}}, stops.Len())}
+	for e in entriesOf(units[root]) {
+		reachFn(&s, fnAt{ui: root, fi: e})
+	}
+	for entry in []string{"main", "Main"} {
+		for si in listAt(x.stopLocal[root], entry) {
+			reachStop(&s, si)
+		}
+	}
+	if s.work.Len() == 0 && s.stopWork.Len() == 0 {
+		if stops.Len() > 0 {
+			return refuseStop(units, stops[0])
+		}
+		return units
+	}
+	for s.work.Len() > 0 || s.stopWork.Len() > 0 {
+		if s.work.Len() > 0 {
+			let cur = s.work[s.work.Len()-1]
+			s.work = s.work[0 : s.work.Len()-1]
+			let file = units[cur.ui].IR
+			let b = file.Funcs[cur.fi].Body
+			for at in 0..b.Kind.Len() {
+				let kind = ir.KindOf(b.Kind[at])
+				for j in 0..kind.Slots.Len() {
+					let t = rowText(file, b, at, j)
+					if t == "" {
+						continue
+					}
+					for h in listAt(x.methods, t) {
+						reachFn(&s, h)
+					}
+					match x.local[cur.ui].Get(t) {
+					case option.Some as fi:
+						reachFn(&s, fnAt{ui: cur.ui, fi: fi.Value})
+					case option.None:
+					}
+					match x.global.Get(t) {
+					case option.Some as g:
+						reachFn(&s, g.Value)
+					case option.None:
+					}
+					for si in listAt(x.stopLocal[cur.ui], t).Concat(listAt(x.stopGlobal, t)) {
+						reachStop(&s, si)
+					}
+					if kind.Name == "mcall" {
+						for si in listAt(x.stopBare, t) {
+							reachStop(&s, si)
+						}
+					}
+				}
+			}
+			continue
+		}
+		let si = s.stopWork[s.stopWork.Len()-1]
+		s.stopWork = s.stopWork[0 : s.stopWork.Len()-1]
+		let st = stops[si]
+		for n in st.names {
+			match x.local[st.unit].Get(n) {
+			case option.Some as fi:
+				reachFn(&s, fnAt{ui: st.unit, fi: fi.Value})
+			case option.None:
+			}
+			for h in listAt(x.bare, n) {
+				reachFn(&s, h)
+			}
+			for sj in listAt(x.stopLocal[st.unit], n).Concat(listAt(x.stopBare, n)) {
+				if sj != si {
+					s.next[si] = s.next[si].Append(sj)
+				}
+				reachStop(&s, sj)
+			}
+		}
+	}
+	if s.order.Len() > 0 {
+		for si in s.order {
+			if s.next[si].Len() == 0 {
+				return refuseStop(units, stops[si])
+			}
+		}
+		return refuseStop(units, stops[s.order[0]])
+	}
+	let mut out = []native.Unit{}
+	for ui, u in units {
+		let mut funcs = []ir.Func{}
+		let mut sigs = []native.Sig{}
+		for fi, f in u.IR.Funcs {
+			if s.seen.Get("\(ui):\(fi)") != option.None {
+				funcs = funcs.Append(f)
+				sigs = sigs.Append(u.Sigs[fi])
+			}
+		}
+		out = out.Append(native.Unit{..u, IR: ir.File{..u.IR, Funcs: funcs}, Sigs: sigs})
+	}
+	out
+}
+
+func refuseStop(units []native.Unit, st frontStop) []native.Unit fails nativeplan.NotLowered {
+	nativeplan.Refuse("lower", "stop", "\(units[st.unit].Path).\(st.name): \(st.why)")
+}
+
+// UnreachedNeverChangesTheBuild: a function no run of the entry calls never
+// changes whether or what a program builds: a source-route program with
+// an unreached function the front cannot lower (it needs a capability, a
+// signature the native route does not take) builds to the same objects as
+// the program without it, or both are refused alike.
+law UnreachedNeverChangesTheBuild(k uint16) {
+	let kind = agree.Kinds()[int(k)%agree.Kinds().Len()]
+	let src = agree.Source(kind, int(k)/agree.Kinds().Len()) + "\ntype Store {\n\tCount() int,\n}\n"
+	let ext = src + "\nfunc unreached(n int) int needs Store {\n\tStore.Count() + n\n}\n"
+	let want = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
+	case nativeplan.NotLowered as n:
+		return refusedAs(ext, n)
+	}
+	let got = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{ext}}}) catch {
+	case nativeplan.NotLowered:
+		return false
+	}
+	got == want
+}
+
+func refusedAs(src string, want nativeplan.NotLowered) bool {
+	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{src}}}) catch {
+	case nativeplan.NotLowered as n:
+		return n.Stage == want.Stage && n.Kind == want.Kind
+	}
+	false
+}
