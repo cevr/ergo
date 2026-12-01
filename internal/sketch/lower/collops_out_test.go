@@ -22,6 +22,7 @@ import (
 //     `extern go append` gets the exact same Body.AppendsSlice and pure
 //     footprint facts as built-in []T.
 func TestCollOpsOutContractAndUserTwin(t *testing.T) {
+	needsBuild(t)
 	t.Run("builtins and floor guarantees", func(t *testing.T) {
 		src := `func fillSquares(n int) []int {
 	let mut out = []int{}
@@ -239,7 +240,6 @@ func lowerAndRunIRCollOps(t *testing.T, pkg *check.Package, src string) (stdout 
 			irJSON = string(f.Data)
 		}
 	}
-	needsBuild(t)
 	cmd := exec.Command(ergoCLI(t), "run", srcPath)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "ERGO_FALLBACK=off", "ERGO_CACHE="+t.TempDir())

@@ -78,6 +78,7 @@ func Fold[T, A comparable](b Box[T], z A, f func(acc A, x T) A) A { z }`,
 // refusals are the checker's. It builds Go because the claim is that the
 // per-instance copies compile and run.
 func TestGenericOperations(t *testing.T) {
+	needsBuild(t)
 	base := strings.SplitN(genericOpSource, "func Sum[", 2)[0]
 	for _, tc := range genericOpRefusals {
 		o := lowerSource("genop_"+strings.ReplaceAll(tc.name, " ", "_"), base+"\n"+tc.decls+"\n\nfunc main() {}\n", true)
@@ -98,7 +99,6 @@ func TestGenericOperations(t *testing.T) {
 		}
 	}
 	typecheckGo(t, []*lowered{o})
-	needsBuild(t)
 	exes := buildAll(t, []*lowered{o}, true)
 	if exes == nil {
 		return
