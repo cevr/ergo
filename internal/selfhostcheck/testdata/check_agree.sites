@@ -976,6 +976,10 @@ case flow seed 98
 case flow seed 99
 case internal/selfhostcheck/testdata/agree/bare-generic-neg/spec
 case internal/selfhostcheck/testdata/agree/bare-generic-neg/use
+case internal/selfhostcheck/testdata/agree/bare-machine
+case internal/selfhostcheck/testdata/agree/bare-machine-neg/counter
+case internal/selfhostcheck/testdata/agree/bare-machine-neg/use
+case internal/selfhostcheck/testdata/agree/bare-machine/counter
 case internal/selfhostcheck/testdata/agree/bare-row-generics
 case internal/selfhostcheck/testdata/agree/block-row
 case internal/selfhostcheck/testdata/agree/claim-laws/box
@@ -989,8 +993,13 @@ case internal/selfhostcheck/testdata/agree/claim-lookup/extb
 case internal/selfhostcheck/testdata/agree/claim-lookup/no-import
 case internal/selfhostcheck/testdata/agree/claim-lookup/ok
 case internal/selfhostcheck/testdata/agree/claim-lookup/plain-func
+case internal/selfhostcheck/testdata/agree/claim-lookup/prelude-method
 case internal/selfhostcheck/testdata/agree/claim-lookup/sibling-import
+case internal/selfhostcheck/testdata/agree/compact-catch
+case internal/selfhostcheck/testdata/agree/compact-catch-neg/use
+case internal/selfhostcheck/testdata/agree/context-builds-neg/use
 case internal/selfhostcheck/testdata/agree/context-fails-import
+case internal/selfhostcheck/testdata/agree/context-needs-neg/use
 case internal/selfhostcheck/testdata/agree/func-claim/client
 case internal/selfhostcheck/testdata/agree/func-claim/crossing
 case internal/selfhostcheck/testdata/agree/func-claim/disjoint-bounds
@@ -1012,10 +1021,15 @@ case internal/selfhostcheck/testdata/agree/import-names/clash
 case internal/selfhostcheck/testdata/agree/import-names/twice
 case internal/selfhostcheck/testdata/agree/imported-resource/cmd
 case internal/selfhostcheck/testdata/agree/imported-resource/res
+case internal/selfhostcheck/testdata/agree/keyed-literal
+case internal/selfhostcheck/testdata/agree/keyed-literal-neg/use
 case internal/selfhostcheck/testdata/agree/len-method
 case internal/selfhostcheck/testdata/agree/lit-infallible
 case internal/selfhostcheck/testdata/agree/literal-row
 case internal/selfhostcheck/testdata/agree/literal-widen
+case internal/selfhostcheck/testdata/agree/neg-cross/lib
+case internal/selfhostcheck/testdata/agree/neg-cross/miss
+case internal/selfhostcheck/testdata/agree/neg-cross/use
 case internal/selfhostcheck/testdata/agree/plain-call
 case internal/selfhostcheck/testdata/agree/provider-empty-row
 case internal/selfhostcheck/testdata/agree/provider-empty-row/refused
@@ -1110,8 +1124,11 @@ case internal/sketch/check/testdata/fixtures/negative/self-reapp-no-inference.er
 case internal/sketch/check/testdata/fixtures/negative/timeout-is-a-library-function.ergo
 case internal/sketch/check/testdata/fixtures/negative/try-infallible.ergo
 case internal/sketch/check/testdata/fixtures/negative/type-argument-not-inferred.ergo
+case internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo
 case internal/sketch/check/testdata/fixtures/negative/type-switch-non-union.ergo
 case internal/sketch/check/testdata/fixtures/negative/type-switch-not-total.ergo
+case internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo
+case internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo
 case internal/sketch/check/testdata/fixtures/negative/undeclared-error.ergo
 case internal/sketch/check/testdata/fixtures/negative/unhandled-argument.ergo
 case internal/sketch/check/testdata/fixtures/negative/unhandled-condition.ergo
@@ -1426,6 +1443,484 @@ case literal seed 96
 case literal seed 97
 case literal seed 98
 case literal seed 99
+case neg blocks seed 1
+case neg blocks seed 2
+case neg blocks seed 3
+case neg blocks seed 4
+case neg calls seed 1
+case neg calls seed 10
+case neg calls seed 11
+case neg calls seed 12
+case neg calls seed 13
+case neg calls seed 14
+case neg calls seed 15
+case neg calls seed 16
+case neg calls seed 17
+case neg calls seed 18
+case neg calls seed 19
+case neg calls seed 2
+case neg calls seed 20
+case neg calls seed 21
+case neg calls seed 3
+case neg calls seed 4
+case neg calls seed 5
+case neg calls seed 6
+case neg calls seed 7
+case neg calls seed 8
+case neg calls seed 9
+case neg catch seed 1
+case neg catch seed 10
+case neg catch seed 11
+case neg catch seed 12
+case neg catch seed 13
+case neg catch seed 14
+case neg catch seed 15
+case neg catch seed 2
+case neg catch seed 3
+case neg catch seed 4
+case neg catch seed 5
+case neg catch seed 6
+case neg catch seed 7
+case neg catch seed 8
+case neg catch seed 9
+case neg contexts seed 1
+case neg contexts seed 10
+case neg contexts seed 11
+case neg contexts seed 12
+case neg contexts seed 13
+case neg contexts seed 2
+case neg contexts seed 3
+case neg contexts seed 4
+case neg contexts seed 5
+case neg contexts seed 6
+case neg contexts seed 7
+case neg contexts seed 8
+case neg contexts seed 9
+case neg contextvalues seed 1
+case neg contextvalues seed 10
+case neg contextvalues seed 11
+case neg contextvalues seed 12
+case neg contextvalues seed 13
+case neg contextvalues seed 14
+case neg contextvalues seed 15
+case neg contextvalues seed 16
+case neg contextvalues seed 2
+case neg contextvalues seed 3
+case neg contextvalues seed 4
+case neg contextvalues seed 5
+case neg contextvalues seed 6
+case neg contextvalues seed 7
+case neg contextvalues seed 8
+case neg contextvalues seed 9
+case neg cycles seed 1
+case neg cycles seed 2
+case neg cycles seed 3
+case neg declarations seed 1
+case neg declarations seed 10
+case neg declarations seed 11
+case neg declarations seed 12
+case neg declarations seed 13
+case neg declarations seed 14
+case neg declarations seed 15
+case neg declarations seed 16
+case neg declarations seed 17
+case neg declarations seed 18
+case neg declarations seed 19
+case neg declarations seed 2
+case neg declarations seed 20
+case neg declarations seed 21
+case neg declarations seed 22
+case neg declarations seed 23
+case neg declarations seed 24
+case neg declarations seed 25
+case neg declarations seed 26
+case neg declarations seed 27
+case neg declarations seed 28
+case neg declarations seed 29
+case neg declarations seed 3
+case neg declarations seed 30
+case neg declarations seed 31
+case neg declarations seed 32
+case neg declarations seed 33
+case neg declarations seed 34
+case neg declarations seed 35
+case neg declarations seed 36
+case neg declarations seed 37
+case neg declarations seed 38
+case neg declarations seed 39
+case neg declarations seed 4
+case neg declarations seed 40
+case neg declarations seed 41
+case neg declarations seed 42
+case neg declarations seed 43
+case neg declarations seed 44
+case neg declarations seed 45
+case neg declarations seed 46
+case neg declarations seed 47
+case neg declarations seed 48
+case neg declarations seed 49
+case neg declarations seed 5
+case neg declarations seed 50
+case neg declarations seed 51
+case neg declarations seed 52
+case neg declarations seed 53
+case neg declarations seed 54
+case neg declarations seed 6
+case neg declarations seed 7
+case neg declarations seed 8
+case neg declarations seed 9
+case neg defects seed 1
+case neg defects seed 2
+case neg defects seed 3
+case neg defects seed 4
+case neg defects seed 5
+case neg defects seed 6
+case neg derive seed 1
+case neg derive seed 2
+case neg derive seed 3
+case neg durable seed 1
+case neg durable seed 2
+case neg durable seed 3
+case neg durable seed 4
+case neg embeds seed 1
+case neg embeds seed 2
+case neg embeds seed 3
+case neg embeds seed 4
+case neg embeds seed 5
+case neg embeds seed 6
+case neg embeds seed 7
+case neg entries seed 1
+case neg entries seed 2
+case neg entries seed 3
+case neg expressions seed 1
+case neg expressions seed 10
+case neg expressions seed 11
+case neg expressions seed 12
+case neg expressions seed 13
+case neg expressions seed 14
+case neg expressions seed 15
+case neg expressions seed 16
+case neg expressions seed 17
+case neg expressions seed 18
+case neg expressions seed 19
+case neg expressions seed 2
+case neg expressions seed 20
+case neg expressions seed 21
+case neg expressions seed 22
+case neg expressions seed 23
+case neg expressions seed 24
+case neg expressions seed 25
+case neg expressions seed 26
+case neg expressions seed 27
+case neg expressions seed 28
+case neg expressions seed 29
+case neg expressions seed 3
+case neg expressions seed 30
+case neg expressions seed 31
+case neg expressions seed 32
+case neg expressions seed 33
+case neg expressions seed 34
+case neg expressions seed 35
+case neg expressions seed 36
+case neg expressions seed 37
+case neg expressions seed 38
+case neg expressions seed 39
+case neg expressions seed 4
+case neg expressions seed 40
+case neg expressions seed 41
+case neg expressions seed 42
+case neg expressions seed 43
+case neg expressions seed 44
+case neg expressions seed 45
+case neg expressions seed 46
+case neg expressions seed 47
+case neg expressions seed 48
+case neg expressions seed 49
+case neg expressions seed 5
+case neg expressions seed 50
+case neg expressions seed 51
+case neg expressions seed 52
+case neg expressions seed 53
+case neg expressions seed 54
+case neg expressions seed 55
+case neg expressions seed 56
+case neg expressions seed 57
+case neg expressions seed 58
+case neg expressions seed 6
+case neg expressions seed 7
+case neg expressions seed 8
+case neg expressions seed 9
+case neg gointerop seed 1
+case neg gointerop seed 10
+case neg gointerop seed 11
+case neg gointerop seed 12
+case neg gointerop seed 13
+case neg gointerop seed 14
+case neg gointerop seed 15
+case neg gointerop seed 16
+case neg gointerop seed 17
+case neg gointerop seed 18
+case neg gointerop seed 19
+case neg gointerop seed 2
+case neg gointerop seed 20
+case neg gointerop seed 21
+case neg gointerop seed 22
+case neg gointerop seed 23
+case neg gointerop seed 24
+case neg gointerop seed 25
+case neg gointerop seed 26
+case neg gointerop seed 27
+case neg gointerop seed 28
+case neg gointerop seed 3
+case neg gointerop seed 4
+case neg gointerop seed 5
+case neg gointerop seed 6
+case neg gointerop seed 7
+case neg gointerop seed 8
+case neg gointerop seed 9
+case neg lawruns seed 1
+case neg lawruns seed 10
+case neg lawruns seed 11
+case neg lawruns seed 12
+case neg lawruns seed 2
+case neg lawruns seed 3
+case neg lawruns seed 4
+case neg lawruns seed 5
+case neg lawruns seed 6
+case neg lawruns seed 7
+case neg lawruns seed 8
+case neg lawruns seed 9
+case neg laws seed 1
+case neg laws seed 10
+case neg laws seed 11
+case neg laws seed 12
+case neg laws seed 13
+case neg laws seed 14
+case neg laws seed 15
+case neg laws seed 16
+case neg laws seed 2
+case neg laws seed 3
+case neg laws seed 4
+case neg laws seed 5
+case neg laws seed 6
+case neg laws seed 7
+case neg laws seed 8
+case neg laws seed 9
+case neg literals seed 1
+case neg literals seed 2
+case neg literals seed 3
+case neg literals seed 4
+case neg literals seed 5
+case neg literals seed 6
+case neg literals seed 7
+case neg loops seed 1
+case neg loops seed 2
+case neg loops seed 3
+case neg loops seed 4
+case neg loops seed 5
+case neg loops seed 6
+case neg machines seed 1
+case neg machines seed 10
+case neg machines seed 11
+case neg machines seed 12
+case neg machines seed 13
+case neg machines seed 14
+case neg machines seed 15
+case neg machines seed 16
+case neg machines seed 17
+case neg machines seed 18
+case neg machines seed 19
+case neg machines seed 2
+case neg machines seed 3
+case neg machines seed 4
+case neg machines seed 5
+case neg machines seed 6
+case neg machines seed 7
+case neg machines seed 8
+case neg machines seed 9
+case neg maps seed 1
+case neg maps seed 2
+case neg maps seed 3
+case neg maps seed 4
+case neg maps seed 5
+case neg maps seed 6
+case neg methods seed 1
+case neg methods seed 2
+case neg methods seed 3
+case neg methods seed 4
+case neg methods seed 5
+case neg methods seed 6
+case neg operators seed 1
+case neg operators seed 10
+case neg operators seed 11
+case neg operators seed 12
+case neg operators seed 13
+case neg operators seed 14
+case neg operators seed 15
+case neg operators seed 16
+case neg operators seed 17
+case neg operators seed 18
+case neg operators seed 2
+case neg operators seed 3
+case neg operators seed 4
+case neg operators seed 5
+case neg operators seed 6
+case neg operators seed 7
+case neg operators seed 8
+case neg operators seed 9
+case neg owners seed 1
+case neg owners seed 2
+case neg owners seed 3
+case neg owners seed 4
+case neg patterns seed 1
+case neg patterns seed 10
+case neg patterns seed 11
+case neg patterns seed 12
+case neg patterns seed 13
+case neg patterns seed 14
+case neg patterns seed 15
+case neg patterns seed 16
+case neg patterns seed 17
+case neg patterns seed 18
+case neg patterns seed 19
+case neg patterns seed 2
+case neg patterns seed 20
+case neg patterns seed 21
+case neg patterns seed 22
+case neg patterns seed 23
+case neg patterns seed 24
+case neg patterns seed 25
+case neg patterns seed 26
+case neg patterns seed 27
+case neg patterns seed 28
+case neg patterns seed 3
+case neg patterns seed 4
+case neg patterns seed 5
+case neg patterns seed 6
+case neg patterns seed 7
+case neg patterns seed 8
+case neg patterns seed 9
+case neg records seed 1
+case neg records seed 2
+case neg records seed 3
+case neg refinements seed 1
+case neg refinements seed 10
+case neg refinements seed 11
+case neg refinements seed 12
+case neg refinements seed 2
+case neg refinements seed 3
+case neg refinements seed 4
+case neg refinements seed 5
+case neg refinements seed 6
+case neg refinements seed 7
+case neg refinements seed 8
+case neg refinements seed 9
+case neg resources seed 1
+case neg resources seed 2
+case neg resources seed 3
+case neg resources seed 4
+case neg rewrites seed 1
+case neg rewrites seed 10
+case neg rewrites seed 11
+case neg rewrites seed 12
+case neg rewrites seed 13
+case neg rewrites seed 14
+case neg rewrites seed 15
+case neg rewrites seed 16
+case neg rewrites seed 17
+case neg rewrites seed 18
+case neg rewrites seed 2
+case neg rewrites seed 3
+case neg rewrites seed 4
+case neg rewrites seed 5
+case neg rewrites seed 6
+case neg rewrites seed 7
+case neg rewrites seed 8
+case neg rewrites seed 9
+case neg scopes seed 1
+case neg scopes seed 2
+case neg scopes seed 3
+case neg scopes seed 4
+case neg scopes seed 5
+case neg scopes seed 6
+case neg scripts seed 1
+case neg scripts seed 2
+case neg scripts seed 3
+case neg scripts seed 4
+case neg statements seed 1
+case neg statements seed 10
+case neg statements seed 11
+case neg statements seed 12
+case neg statements seed 13
+case neg statements seed 14
+case neg statements seed 15
+case neg statements seed 16
+case neg statements seed 17
+case neg statements seed 18
+case neg statements seed 19
+case neg statements seed 2
+case neg statements seed 20
+case neg statements seed 21
+case neg statements seed 3
+case neg statements seed 4
+case neg statements seed 5
+case neg statements seed 6
+case neg statements seed 7
+case neg statements seed 8
+case neg statements seed 9
+case neg types seed 1
+case neg types seed 10
+case neg types seed 11
+case neg types seed 12
+case neg types seed 13
+case neg types seed 14
+case neg types seed 15
+case neg types seed 16
+case neg types seed 17
+case neg types seed 18
+case neg types seed 19
+case neg types seed 2
+case neg types seed 3
+case neg types seed 4
+case neg types seed 5
+case neg types seed 6
+case neg types seed 7
+case neg types seed 8
+case neg types seed 9
+case neg typing seed 1
+case neg typing seed 10
+case neg typing seed 11
+case neg typing seed 12
+case neg typing seed 13
+case neg typing seed 14
+case neg typing seed 15
+case neg typing seed 16
+case neg typing seed 17
+case neg typing seed 18
+case neg typing seed 19
+case neg typing seed 2
+case neg typing seed 20
+case neg typing seed 21
+case neg typing seed 22
+case neg typing seed 23
+case neg typing seed 24
+case neg typing seed 3
+case neg typing seed 4
+case neg typing seed 5
+case neg typing seed 6
+case neg typing seed 7
+case neg typing seed 8
+case neg typing seed 9
+case neg wire seed 1
+case neg wire seed 10
+case neg wire seed 2
+case neg wire seed 3
+case neg wire seed 4
+case neg wire seed 5
+case neg wire seed 6
+case neg wire seed 7
+case neg wire seed 8
+case neg wire seed 9
 case program benchmarks/absence/...
 case program benchmarks/apifirst/cli/ergo/...
 case program benchmarks/apifirst/mcp/ergo/...
@@ -1793,7 +2288,9 @@ case unused internal/selfhostcheck/testdata/bind/calls.ergo
 case unused internal/selfhostcheck/testdata/bind/conv.ergo
 case unused internal/selfhostcheck/testdata/bind/elide.ergo
 case unused internal/selfhostcheck/testdata/bind/genop.ergo
+case unused internal/selfhostcheck/testdata/bind/included_ops.ergo
 case unused internal/selfhostcheck/testdata/bind/lets.ergo
+case unused internal/selfhostcheck/testdata/bind/plain_group.ergo
 case unused internal/selfhostcheck/testdata/bind/port_borrow.ergo
 case unused internal/selfhostcheck/testdata/bind/port_borrow2.ergo
 case unused internal/selfhostcheck/testdata/bind/port_calls.ergo
@@ -1894,30 +2391,6 @@ case unused internal/sketch/std/workflow/memory/memory.ergo
 case unused internal/sketch/std/workflow/store.ergo
 case unused internal/sketch/std/yaml/scalar.ergo
 case unused internal/sketch/std/zlib/adler32.ergo
-site L001 missing in program benchmarks/absence/...: benchmarks/absence/cmd/absencebench/main.ergo 155:1+196: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/cli/ergo/...: benchmarks/apifirst/cli/ergo/counter/counter.ergo 26:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/cli/ergo/...: benchmarks/apifirst/cli/ergo/counter/counter.ergo 34:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/mcp/ergo/...: benchmarks/apifirst/mcp/ergo/counter/counter.ergo 26:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/mcp/ergo/...: benchmarks/apifirst/mcp/ergo/counter/counter.ergo 34:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/session/ergo/...: benchmarks/apifirst/session/ergo/counter/counter.ergo 26:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/apifirst/session/ergo/...: benchmarks/apifirst/session/ergo/counter/counter.ergo 34:1+179: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/forms/...: benchmarks/forms/cmd/irforms/main.ergo 186:1+194: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/forms/...: benchmarks/forms/view/view.ergo 14:1+194: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/kv/...: benchmarks/kv/cmd/kvbench/main.ergo 21:1+196: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/ratelimit/...: benchmarks/ratelimit/cmd/ratelimitbench/main.ergo 19:1+196: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program benchmarks/tailcall/...: benchmarks/tailcall/cmd/tailbench/main.ergo 94:1+196: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program models/gatebudget: models/gatebudget/nest.ergo 48:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program models/uiboundary: models/uiboundary/uiboundary.ergo 133:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program models/uiloop: models/uiloop/uiloop.ergo 100:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program models/warmstamp: models/warmstamp/warmstamp.ergo 85:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/atlas/...: modules/atlas/memory/state.ergo 135:1+187: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/atlas/...: modules/atlas/memory/state.ergo 148:1+187: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/board/...: modules/board/models/digest/digest.ergo 60:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/board/...: modules/board/models/retry/retry.ergo 51:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/board/...: modules/board/models/syncflow/syncflow.ergo 56:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/board/...: modules/board/models/syncflow/syncflow.ergo 66:1+201: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/orchestrate/...: modules/orchestrate/orchestrate/types.ergo 231:1+187: L001 unknown lint rule duplicate-func in a suppression
-site L001 missing in program modules/orchestrate/...: modules/orchestrate/orchestrate/types.ergo 244:1+187: L001 unknown lint rule duplicate-func in a suppression
 site S104 stage0-only in internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo: G9-extern-allowlist.neg.ergo 11:1+45: S104 extern go strings/x.F: no binding for Go package "strings/x"; run ergo bind go strings/x (docs/spec/interop.md) [go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7]
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 295:20+30: S108 cannot use invalid type as api.Output in argument
 site S108 extra in examples/atlas/cmd/atlas: main.ergo 298:19+3: S108 cannot use invalid type as api.Output in argument

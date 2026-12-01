@@ -1,3 +1,4 @@
+import compiler/evict
 import dense
 import filepath
 import fs
@@ -85,6 +86,7 @@ type Store {
 	writerID uint32,
 	state    sync.Ref[storeState],
 	midWrite option.Option[func(string)],
+	evict    evict.Store,
 }
 
 type registryState {
@@ -121,6 +123,7 @@ func newStore(files fs.Files, writes fs.Writes, root string, compiler string, wr
 		writerID: writerID,
 		state:    sync.NewRef(emptyStoreState()),
 		midWrite: option.None,
+		evict:    evict.Off(),
 	}
 }
 
@@ -175,6 +178,7 @@ func WithDisk(s Store, files fs.Files, writes fs.Writes, root string) Store {
 		writerID: s.writerID,
 		state:    s.state,
 		midWrite: s.midWrite,
+		evict:    s.evict,
 	}
 }
 
@@ -189,7 +193,29 @@ func WithMidWrite(s Store, hook own func(string)) Store {
 		writerID: s.writerID,
 		state:    s.state,
 		midWrite: option.Some[func(string)]{Value: hook},
+		evict:    s.evict,
 	}
+}
+
+// WithEviction returns s writing into the store st: a write that takes st
+// over its cap evicts (compiler/evict).
+func WithEviction(s Store, st evict.Store) Store { Store{..s, evict: st} }
+
+// A verdict written to disk counts in the store's size ledger, and the
+// store over its cap evicts. Mutant (compiler/lawcache ledger):
+// lawcache-write-skips-eviction.
+test VerdictWriteCountsInTheStore {
+	let d = evict.NewMemoryDisk()
+	evict.PutDir(d, "/cache", int64(1))
+	evict.PutFile(d, "/cache/go/blobs/b", int64(4096), "", int64(1), uint64(0))
+	let mem = fstest.NewMemory()
+	let s = WithEviction(WithDisk(Memory("sha256:c"), mem, mem, "/cache"), evict.Open(d, "/cache", "100"))
+	Put(s, Key([]string{"k"}), "ok counted\n")
+	let gone = d.Look("/cache/go/blobs/b") catch {
+	case evict.Unread:
+		evict.Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
+	}
+	assert Wrote(s) == uint32(1) && gone.Size == int64(0)
 }
 
 // Fresh switches s to fresh mode so prior entries are ignored while new passes are kept.
@@ -581,6 +607,7 @@ func writeAtomic(s Store, path string, text string, seq uint32) bool {
 		}
 		return false
 	}
+	evict.Wrote(s.evict, int64(text.Len()))
 	true
 }
 

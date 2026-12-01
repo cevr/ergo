@@ -77,7 +77,9 @@ type rowEnv {
 	// with its header's fails row.
 	builds []expr.DecodeRow,
 	// headers is the typer's Headers: each named context's header row.
-	headers    []expr.DecodeRow,
+	headers []expr.DecodeRow,
+	// provides is the typer's Provides: named contexts' needs and keys.
+	provides   []expr.DecodeRow,
 	failures   []dense.ID[store.TKey],
 	failureSet Map[uint32, bool],
 	recSet     Map[string, bool],
@@ -329,6 +331,7 @@ func rowsPass(s store.Store, k expr.Pkg, t expr.Typer, limit uint32, threads int
 		wiredRows:  t.Wired,
 		builds:     t.Builds,
 		headers:    t.Headers,
+		provides:   t.Provides,
 		failures:   failures,
 		failureSet: failureSet,
 		recSet:     recSet,

@@ -54,6 +54,7 @@ A construct that the checker refuses never reaches the build. Its diagnostic is 
 | `InterpolatedString` | the `InterpolatedString` syntax node | Checked; runs |  |
 | `KeyValueExpr` | the `KeyValueExpr` syntax node | Checked; runs |  |
 | `LawDecl` | the `LawDecl` syntax node | Checked; runs |  |
+| `LawReach` | the `LawReach` syntax node | Checked; runs |  |
 | `MachineEntry` | the `MachineEntry` syntax node | Checked; runs |  |
 | `MachineType` | the `MachineType` syntax node | Checked; runs |  |
 | `MapType` | the `MapType` syntax node | Checked; runs |  |

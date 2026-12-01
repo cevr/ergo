@@ -17,6 +17,7 @@
 // closed by a count, so a file cut short reads as no entries.
 
 import compiler/cachekey
+import compiler/evict
 import compiler/check/bind
 import compiler/lint
 import compiler/syntax
@@ -34,7 +35,7 @@ import strings
 // files ("" keeps and reads nothing), Tool the digest of the executable
 // that computes them (another tool's entry is another key), Exe its path
 // and Run what names this run's temporary file (the process id).
-type Store { Dir string, Tool string, Exe string, Run string }
+type Store { Dir string, Tool string, Exe string, Run string, Evict evict.Store }
 
 // Source is one file of a package: its path as lint names it (Rel), as
 // the command line names it (Name), and its bytes.
@@ -47,7 +48,7 @@ type Entry { Pkg string, Key string, Text string, Copies option.Option[lint.Pack
 
 // Memo is a module's file as a run found it: its path ("" for none), the
 // run's temporary file beside it, and its entries.
-type Memo { Path string, Temp string, Entries []Entry }
+type Memo { Path string, Temp string, Entries []Entry, evict evict.Store }
 
 // Package is one package as a copies-only run reads it: each file's tree
 // (an empty tree for a file whose tree the run does not keep), its
@@ -56,10 +57,10 @@ type Memo { Path string, Temp string, Entries []Entry }
 type Package { Parsed []syntax.Parsed, Copies lint.PackageCopies, Parses int, Entry Entry }
 
 // None is the Store that keeps nothing: every read parses.
-func None() Store { Store{Dir: "", Tool: "", Exe: "", Run: ""} }
+func None() Store { Store{Dir: "", Tool: "", Exe: "", Run: "", Evict: evict.Off()} }
 
 // NoMemo is the Memo of a store that keeps nothing.
-func NoMemo() Memo { Memo{Path: "", Temp: "", Entries: []Entry{}} }
+func NoMemo() Memo { Memo{Path: "", Temp: "", Entries: []Entry{}, evict: evict.Off()} }
 
 // DirName is the folder of the files under the store's root.
 let DirName = "lint"
@@ -76,8 +77,10 @@ let ChunkBytes = 1 << 22
 // run, under the root of Ergo's one store as environ names it: ERGO_CACHE
 // (absolute), else XDG_CACHE_HOME/ergo, else HOME/.cache/ergo; under a Go
 // test only ERGO_CACHE. Its tool is the digest of the executable's bytes.
+// A write that takes the store over the cap ERGO_CACHE_MAX names evicts on
+// disk (compiler/evict).
 // No root or no readable executable is None.
-func Open(environ []string, exe string, underGoTest bool, run string) Store needs fs.Files {
+func Open(environ []string, exe string, underGoTest bool, run string, disk evict.Disk) Store needs fs.Files {
 	if exe == "" {
 		return None()
 	}
@@ -89,7 +92,7 @@ func Open(environ []string, exe string, underGoTest bool, run string) Store need
 	case fs.NotFound, fs.Denied, fs.Failed:
 		return None()
 	}
-	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image)), Exe: exe, Run: run}
+	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image)), Exe: exe, Run: run, Evict: evict.Open(disk, root, envValue(environ, evict.CapVariable))}
 }
 
 func storeRoot(environ []string, underGoTest bool) string {
@@ -152,9 +155,9 @@ func Load(s Store, root string) Memo needs fs.Files {
 	let temp = path + ".tmp-" + s.Run
 	let text = fs.Files.ReadFile(path) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
-		return Memo{Path: path, Temp: temp, Entries: []Entry{}}
+		return Memo{Path: path, Temp: temp, Entries: []Entry{}, evict: s.Evict}
 	}
-	Memo{Path: path, Temp: temp, Entries: DecodeEntries(text)}
+	Memo{Path: path, Temp: temp, Entries: DecodeEntries(text), evict: s.Evict}
 }
 
 // Read is the package pkg of files: from memo's entry for pkg when its key
@@ -254,13 +257,14 @@ type Writer {
 	seen    Map[string, bool],
 	count   int,
 	part    strings.Builder,
+	wrote   int,
 }
 
 // Begin is the Writer of a run that loaded memo.
 func Begin(memo Memo) Writer { beginIn(memo, ChunkBytes) }
 
 func beginIn(memo Memo, chunk int) Writer {
-	Writer{memo: memo, chunk: chunk, started: false, failed: false, held: []Entry{}, seen: Map[string, bool]{}, count: 0, part: strings.NewBuilder()}
+	Writer{memo: memo, chunk: chunk, started: false, failed: false, held: []Entry{}, seen: Map[string, bool]{}, count: 0, part: strings.NewBuilder(), wrote: 0}
 }
 
 // Put adds the entry of a package the run read. The first entry memo does
@@ -314,6 +318,7 @@ func flush(w mut Writer) needs fs.Files | fs.Writes {
 		case fs.NotFound, fs.Denied, fs.Failed:
 		}
 	}
+	w.wrote = w.wrote + w.part.Len()
 	w.part = strings.NewBuilder()
 }
 
@@ -342,7 +347,11 @@ func Finish(w Writer) needs fs.Files | fs.Writes {
 		fs.Writes.Remove(v.memo.Temp) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
 		}
+		return
 	}
+	// The module's file is the store's by this rename: the write that may
+	// take the store over its cap (compiler/evict).
+	evict.Wrote(v.memo.evict, int64(v.wrote))
 }
 
 // Save is Begin, Put of each of read and Finish: the module's file
@@ -462,7 +471,7 @@ let seedSources = []string{
 	"func broken( {\n",
 }
 
-let seedStore = Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "1"}
+let seedStore = Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "1", Evict: evict.Off()}
 
 func seedFiles() []Source {
 	let mut files = []Source{}
@@ -654,4 +663,23 @@ test WarmReadParsesNothing {
 		assert runOnce(seedStore, "/ws/p", edited).Parses == 0
 		assert Read(Store{..seedStore, Tool: "u"}, Load(seedStore, "/ws"), "/ws/p", edited, false).Parses == 3
 	}
+}
+
+// A run's file is a write into the store: a store over its cap evicts
+// a dead entry when the file is renamed in (mutant
+// copystore-finish-skips-eviction).
+test FinishEvictsAStoreOverItsCap {
+	let mem = fstest.NewMemory()
+	let d = evict.NewMemoryDisk()
+	evict.PutDir(d, "/cache", int64(1))
+	evict.PutFile(d, "/cache/go/blobs/b", int64(1048576), "", int64(1), uint64(0))
+	let memo = Memo{Path: "/cache/lint/m", Temp: "/cache/lint/m.tmp-1", Entries: []Entry{}, evict: evict.Open(d, "/cache", "1024")}
+	with context { fs.Files: mem, fs.Writes: mem } {
+		Save(memo, []Entry{Entry{Pkg: "/ws/p", Key: "k", Text: "copies", Copies: option.None}})
+	}
+	let blob = d.Read("/cache/go/blobs/b") catch {
+	case evict.Unread:
+		"gone"
+	}
+	assert blob == "gone"
 }
