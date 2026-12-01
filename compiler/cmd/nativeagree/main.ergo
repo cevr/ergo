@@ -325,8 +325,8 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 			let name = kind + "\(c)"
 			let mut listing = strings.NewBuilder()
 			let mut all = strings.NewBuilder()
-			for i, p in agree.HeadProgram(kind, k) {
-				try write(dir+"/"+name+".p\(i).ergo", p.Text)
+			for at, p in agree.HeadProgram(kind, k) {
+				try write(dir+"/"+name+".p\(at).ergo", p.Text)
 				listing.WriteString(p.Path + "\n")
 				all.WriteString("// package " + p.Path + "\n" + p.Text + "\n")
 			}
