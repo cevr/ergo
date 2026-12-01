@@ -872,7 +872,8 @@ func exactOf(texts []string, name string) string {
 // FixHoistKeepsMeaning (duplicate-func's fix, a rename: the copies go and
 // their callers call one exported function in the destination): over
 // seeded copies (two or three packages, three bodies, their locals named
-// apart), plain ergo fix leaves a module that checks clean and has no
+// apart), plain ergo fix, or plain ergo check (which applies the move
+// silently, SilentFixes), leaves a module that checks clean and has no
 // duplicate-func finding, and "unchanged" means: the hoisted function's
 // meaning hash (semhash Exact) is each copy's, the copy read in the
 // destination (its qualifier of the destination dropped), and each caller
@@ -898,8 +899,9 @@ law FixHoistKeepsMeaning(seed int) {
 	let read = func(path string) string {
 		mem.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	}
+	// ergo fix moves the copies, and so does ergo check (SilentFixes).
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
-		RunFix([]string{}, "/ws", []string{})
+		if (s/12)%2 == 0 { RunFix([]string{}, "/ws", []string{}) } else { RunCheckWith([]string{}, "/ws", []string{}, MemoryTooling("process:check")) }
 	}
 	let rep = with context { fs.Files: mem } {
 		let store = driver.Discover("/ws", []string{}) catch {
