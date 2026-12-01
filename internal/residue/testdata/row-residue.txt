@@ -1,6 +1,6 @@
 # The tracked lines outside history that write `needs` or `provides` before a comma
-# list of names (196n acceptance check 2). TestRowResidue selects the lines that hold
-# needs or provides with git grep -F, finds rowResidueWord (Go's regexp) in them over
+# list of names (196n acceptance check 2). RowResidue reads the lines that hold
+# needs or provides, finds rowResidueWord (Go's regexp) in them over
 # every path but the skipped prefixes below, and fails on a match no row covers and on
 # a row that covers no match. A row is `path<TAB>excerpt`:
 # the excerpt is text of one line of the file that contains the match; `*` covers the
@@ -59,9 +59,8 @@ docs/spec/grammar.md	so `func(func() needs A, B)` takes two parameters
 docs/spec/grammar.md	A parenthesised row, `needs (A, B)` or
 docs/spec/diagnostics.md	(`needs A, B`, `needs (A | B)`; 196n)
 compiler/syntax/parse_type.ergo	`f func() needs A, B`: the entries
-internal/residue/row_residue_test.go	writes `needs A, B` or
-internal/residue/row_residue_test.go	// `provides A, B` is prose
-internal/residue/residue_host_test.go	{"needs A, B", "provides A, B", "needs (A, B)", "x needs pkg.A ,B", "provides\tA,\tB"}
+internal/residue/row_residue.go	writes `needs A, B` or
+internal/residue/row_residue.go	// `provides A, B` is prose
 cmd/ergo/readme_smoke_test.go	timeout.Expired needs Resolver, Scheduler {"
 internal/sketch/sketchtest/fixtures.go	"let f = func() needs (A, B) {
 internal/sketch/sketchtest/fixtures.go	"func f() needs (A, B) {}

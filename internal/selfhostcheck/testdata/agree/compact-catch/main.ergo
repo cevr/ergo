@@ -1,0 +1,24 @@
+// A catch of one arm and one statement is written on one line (tooling.md,
+// Formatter); it means what the block form means.
+type Bad {}
+
+type Worse {}
+
+func parse(n int) int fails Bad | Worse {
+	if n < 0 {
+		return Bad
+	}
+	if n > 9 {
+		return Worse
+	}
+	n
+}
+
+func clamp(n int) int {
+	parse(n) catch { case Bad, Worse: return 0 }
+}
+
+func main() needs Console {
+	let v = parse(3) catch { case Bad, Worse: 0 }
+	Console.Println("\(v) \(clamp(-1))")
+}

@@ -106,8 +106,8 @@
       "origin": "objfmt-debug",
       "file": "compiler/objfmt/debug/image.ergo",
       "decl": "DefectFrames",
-      "from": "\t\t\tout = out.Append(Symbolize(img, pc-uint64(1)))\n",
-      "to": "\t\t\tout = out.Append(Symbolize(img, pc))\n",
+      "from": "\t\t\tout = out.Concat(FramesAt(img, pc-uint64(1)))\n",
+      "to": "\t\t\tout = out.Concat(FramesAt(img, pc))\n",
       "rule": "A defect frame is named by its call, the byte before the return address (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:DefectFramesNameErgoFrames"]
     },
@@ -120,6 +120,28 @@
       "to": "\t\tputULEB(&fn, uint64(i+1))\n",
       "rule": "The name section names function index i by names[i] (not-run-crunch).",
       "killers": ["compiler/objfmt/debug:law:WasmCarriesTheTables"]
+    },
+    {
+      "name": "debug-inline-frames-flat",
+      "origin": "objfmt-debug inline (NB-INLINE)",
+      "file": "compiler/objfmt/debug/inline.ergo",
+      "decl": "FramesAt",
+      "from": "\tInlineFrames(fr, img.Obs)\n",
+      "to": "\t[]Frame{fr}\n",
+      "rule": "A defect report lists a frame per call inlined at an address, as the calls would have had (not-run-crunch).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "debug-inline-sites-outer-first",
+      "origin": "objfmt-debug inline (NB-INLINE)",
+      "file": "compiler/objfmt/debug/inline.ergo",
+      "decl": "InlineFrames",
+      "from": "\t\t\tfile = sites[k-1].File\n\t\t\tline = sites[k-1].Line\n\t\t\tcol = sites[k-1].Col\n",
+      "to": "\t\t\tfile = sites[sites.Len()-k].File\n\t\t\tline = sites[sites.Len()-k].Line\n\t\t\tcol = sites[sites.Len()-k].Col\n",
+      "rule": "The frames of an inline chain go from the innermost site out (not-run-crunch).",
+      "killers": ["compiler/objfmt/debug:law:InlineFramesReadTheSites"],
+      "gap": "not-run-crunch"
     }
   ]
 }

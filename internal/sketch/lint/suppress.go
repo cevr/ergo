@@ -60,7 +60,7 @@ func directivesOf(f File) []directive {
 // "--", no "--", an empty reason, or a rule name that is not a kebab-case
 // name or namespace/name is malformed. It reads lint text, never a program
 // identifier, so it is the one place the spelling guard admits string
-// comparisons (internal/residue TestLintRulesReadNoSpelling).
+// comparisons (scripts/residue LintRulesReadNoSpelling).
 func parseDirective(text string) (rule, reason, namespace string, form directiveForm, ok bool) {
 	body, isLine := strings.CutPrefix(text, "//")
 	if !isLine {

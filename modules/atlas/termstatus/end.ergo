@@ -27,7 +27,7 @@ type Ending {
 // AtEnd is what the daemon pid tells its terminal at time (Unix seconds) as it ends by e. The owner's end and a handover forget it (clear=1: nothing should bring it back) and rest the root, as Program Status asks of a cancelled program ("report idle"); an end with its terminal tells nothing, since Program Resume says "A program MUST NOT send clear when it exits because of SIGHUP, SIGTERM, or the loss of its terminal" and the terminal drops working and blocked records itself.
 func AtEnd(e End, pid int, time int64) Ending {
 	let forget = option.Some[Restart]{Forget{Pid: pid, Time: time}}
-	let rest = func(line string) option.Option[Record] { option.Some[Record]{Record{ID: "", App: App(), Title: "", State: Idle, Msg: line}} }
+	let rest = func(line string) option.Option[Record] { option.Some{Record{ID: "", App: App(), Title: "", State: Idle, Msg: line}} }
 	match e {
 	case EndedByOwner:
 		Ending{Resume: forget, Root: rest("stopped by the owner")}
@@ -42,7 +42,7 @@ func AtEnd(e End, pid int, time int64) Ending {
 law AnEndBySignalNeverClears(pid int, time int64) {
 	let p = if pid < 1 { 1 } else { pid }
 	let t = if time < int64(1) { int64(1) } else { time }
-	let token = TokenOf(option.Some[string]{"law-token-0123456789abcdef"}) catch {
+	let token = TokenOf(option.Some{"law-token-0123456789abcdef"}) catch {
 	case NoToken:
 		return false
 	}

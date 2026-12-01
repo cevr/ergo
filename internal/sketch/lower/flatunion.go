@@ -349,7 +349,7 @@ func (l *lowerer) lowerAgain() ([]byte, error) {
 // shape, whichever module declares it, so a std package lowers as its
 // copy in a user module does (std-copy, flat-union-std); the rule reads
 // neither std membership nor source presence
-// (TestCompilerReadsNoStdMembership).
+// (CompilerReadsNoStdMembership).
 func (l *lowerer) unionSourced(p *check.Package) bool {
 	return p != nil && (p == l.pkg || slices.Contains(l.libraries(), p) || slices.Contains(l.sourcedLibs(), p))
 }

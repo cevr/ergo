@@ -283,34 +283,10 @@
       "name": "nativelower-escape-closure-call-unchecked",
       "origin": "nativelower escape",
       "file": "compiler/nativelower/escape.ergo",
-      "decl": "escOp",
+      "decl": "closureCall",
       "from": "\t\t\tkeep(st, st.t[a], \"a closure call given it (CallClosure)\")\n",
       "to": "",
       "rule": "A frame address given to a closure call is refused (escape stack address), never lowered as a pointer that can outlive its with frame. Written unjudged in the backend crunch (2026-11-29).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
-      "name": "nativelower-inline-none",
-      "origin": "nativelower inline",
-      "file": "compiler/nativelower/inline.ergo",
-      "decl": "Inlined",
-      "from": "\tfor _ in 0..3 {\n",
-      "to": "\tfor _ in 0..0 {\n",
-      "rule": "A capability call through its provider's forwarding adapter lowers to no call (docs/receipts/native-capability-call.md). Written unjudged in the backend crunch (2026-11-29).",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
-      "name": "nativelower-poll-kept",
-      "origin": "nativelower inline",
-      "file": "compiler/nativelower/inline.ergo",
-      "decl": "inlinable",
-      "from": "\t\treturn g.Results.Len() == 0\n",
-      "to": "\t\treturn false\n",
-      "rule": "The task's poll, an empty function, lowers to no call. Written unjudged in the backend crunch (2026-11-29).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
@@ -407,18 +383,6 @@
       "from": "\tobjfmt.CallSym(a, objfmt.EnsureUndefSym(o, FramesSym))\n",
       "to": "",
       "rule": "A defect's report lists its frames after its first line (ergo_frames_report from the routine's frame), so the native frames name the Go route's (DefectFramesAgreeWithGoRoute). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
-      "killers": [
-        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
-      ]
-    },
-    {
-      "name": "nativelower-inline-site-dropped",
-      "origin": "nativelower obs",
-      "file": "compiler/nativelower/inline.ergo",
-      "decl": "inlineCalls",
-      "from": "File: inlinedFile(files, place, line, cp), Col: cp.Col})",
-      "to": "File: place.File, Col: cp.Col})",
-      "rule": "An op nativelower inlines is in a file named with the call's inline site, so the inlined call is a frame of the report as on the Go route (DefectFramesAgreeWithGoRoute, inlined). Written in round 7 (2026-11-29); killed by hand (both frame fixtures), the judging run is owed.",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
       ]
@@ -1009,6 +973,47 @@
       "to": "if false {",
       "rule": "A value-only op whose result feeds a live slot through other value-only ops is live: Pruned removes only the ops no effect, call, return or address reaches.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "nativelower-unreached-def-dropped",
+      "origin": "nativelower unreached functions (NB-INLINE)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "lowerWithObsIn",
+      "from": "\t\t\tlet _ = debug.AddDef(&obs, defOf(p, f))\n\t\t\tcontinue\n",
+      "to": "\t\t\tcontinue\n",
+      "rule": "A function that emits no code because every call of it was inlined keeps its definition row: the defect report names its inlined frame (fixtures inlined and called, whose callees div and pick are unreached after inlining).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "nativelower-closure-target-keeps-not-kept",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "closureCall",
+      "from": "\t\t\tif st.sums[g].leaks&paramBit(j) != uint64(0) {\n\t\t\t\tkeep(st, bits, \"\\(st.p.Funcs[g].Name), a closure's target",
+      "to": "\t\t\tif false {\n\t\t\t\tkeep(st, bits, \"\\(st.p.Funcs[g].Name), a closure's target",
+      "rule": "A call of a function value whose targets are known keeps an argument when one of its targets keeps that parameter (ClosureTargetsKeepAsTheyDo, the soundness direction).",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
+    },
+    {
+      "name": "nativelower-closure-made-func-not-open",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "openFuncs",
+      "from": "\t\t\tcase nativeobj.MakeClosure as x:\n\t\t\t\tlet g = funcIndex(p, x.Target)\n\t\t\t\tif g >= 0 {\n\t\t\t\t\topen[g] = true",
+      "to": "\t\t\tcase nativeobj.MakeClosure as x:\n\t\t\t\tlet g = funcIndex(p, x.Target)\n\t\t\t\tif g >= 0 {\n\t\t\t\t\topen[g] = open[g]",
+      "rule": "A function the package makes a closure of may be called with any function value: its function-typed parameters' targets are unknown, and a call of them keeps every argument.",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
+    },
+    {
+      "name": "nativelower-closure-precise-keeps-all",
+      "origin": "nativelower escape precision",
+      "file": "compiler/nativelower/escape.ergo",
+      "decl": "closureCall",
+      "from": "\tlet mut known = !st.fnOpen[x.Fn]",
+      "to": "\tlet mut known = false",
+      "rule": "A call of a function value whose targets are known and keep nothing keeps nothing: a capture-free function value passed down a call is no refusal (ClosureTargetsKeepAsTheyDo, the precision direction).",
+      "killers": ["compiler/nativelower:law:ClosureTargetsKeepAsTheyDo"]
     }
   ]
 }

@@ -316,6 +316,10 @@ func declareSteps(root string, packages []string) ([]*Step, error) {
 	add(effectMappingStep())
 
 	add(&Step{Name: "gofmt", Argv: gofmtScript.command(append([]string{"gofmt"}, gofmtDirectories...)...), Class: classFast})
+	// The rules of the tracked tree (internal/residue): one check that keeps
+	// its answers in Ergo's store, so it reruns only the rules an edit
+	// reaches; it writes no file (its -fix does).
+	add(&Step{Name: "residue rules", Argv: []string{"go", "run", "./scripts/residue"}, Class: classFast})
 	// Building every test binary once lets vet, the shards and the CLI build
 	// reuse one compilation instead of racing to repeat it.
 	add(&Step{Name: fullBuildStep, Argv: []string{"go", "test", testTimeout, "-run", "^$", "./..."}, Class: classHeavy})

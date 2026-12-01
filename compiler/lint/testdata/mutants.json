@@ -28,8 +28,8 @@
       "origin": "wf10 LINT-DUP-WARM",
       "file": "compiler/lint/reach.ergo",
       "decl": "storedRules",
-      "from": "let storedRules = []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
-      "to": "let storedRules = []string{\"duplicate-func\", \"one-field-key\"}",
+      "from": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"}",
+      "to": "let storedRules = []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\"}",
       "rule": "The recommended preset reads only copies: each of its rules declares Stored.",
       "killers": ["compiler/lint:law:ReadsOnlyCopiesIsWhatTheRulesDeclare"],
       "gap": "not-run-crunch"
@@ -46,6 +46,10 @@
       "gap": "not-run-crunch"
     },
     {"name": "rsi-redundant-type-args-any-value", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/redundant_type_args.ergo", "decl": "argsGiven", "from": "if e.evident != args[whole] {", "to": "if false {", "rule": "A type argument is redundant only when a value's own type gives it; Box[int64]{4} keeps its argument.", "killers": ["compiler/lint:RedundantTypeArgsFixRechecksClean"], "gap": "not-run-crunch"},
+    {"name": "rsi-compact-catch-two-statements", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "catchSites", "from": "|| syntax.Len(a.Body) > 1 {", "to": "|| syntax.Len(a.Body) > 2 {", "rule": "compact-catch reports a catch of at most one statement: two cannot share the line the formatter keeps.", "killers": ["compiler/lint:CompactCatchFixRechecksClean"], "gap": "not-run-crunch"},
+    {"name": "rsi-compact-catch-ignores-comment", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "catchSites", "from": "|| commentBetween(p, lbrace, rbrace) {", "to": "{", "rule": "A catch with a comment between its braces is not joined: the fix would lose the comment's line.", "killers": ["compiler/lint:CompactCatchFixRechecksClean"], "gap": "not-run-crunch"},
+    {"name": "rsi-compact-catch-joins-match", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "catchSites", "from": "|| breaksLine(t, s, &stack) {", "to": "{", "rule": "A statement holding what the formatter breaks is not joined.", "killers": ["compiler/lint:CompactCatchFixRechecksClean"], "gap": "not-run-crunch"},
+    {"name": "rsi-compact-catch-stored-sites-ignored", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/compact_catch.ergo", "decl": "CheckCompactCatch", "from": "\t\tcase option.Some{c}:\n\t\t\tc.Catches\n", "to": "\t\tcase option.Some{c}:\n\t\t\tcatchSitesOf(inp.Units[wp.Unit])\n", "rule": "A package that carries its PackageCopies is read by its Catches: its trees may be gone.", "killers": ["compiler/lint:law:CopiesStandInForTrees"], "gap": "not-run-crunch"},
     {"name": "rsi-one-field-key-fix-keeps-key", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/one_field_key.ergo", "decl": "oneFieldKey", "from": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: k.at.end - k.at.at, Text: \"\"},", "to": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: k.at.at, Replace: 0, Text: \"\"},", "rule": "The fix deletes the key and its colon, so the fixed program holds no finding.", "killers": ["compiler/lint:OneFieldKeyFixRechecksClean"], "gap": "not-run-crunch"},
     {
       "name": "lint-selfhost-byte-mask-lookup",
@@ -362,8 +366,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
-      "to": "\tRecommended: []string{\"one-field-key\", \"redundant-type-args\"},\n",
+      "from": "\tRecommended: []string{\"compact-catch\", \"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
+      "to": "\tRecommended: []string{\"compact-catch\", \"one-field-key\", \"redundant-type-args\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },

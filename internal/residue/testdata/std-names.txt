@@ -1,5 +1,5 @@
 # The lowering's decisions that key on a std package or function name
-# (TestLoweringKeysOnNoStdName, OPT4a ruling 2026-11-11). A line is
+# (LoweringKeysOnNoStdName, OPT4a ruling 2026-11-11). A line is
 # `category<TAB>file:function<TAB>reason`.
 # abi: a backend binding (a runtime type representation, a prelude
 # collection wrapper, a std extern's ABI, a name the report writes).

@@ -1,0 +1,19 @@
+// A one-line catch is held to the rules of the block form: its arm names
+// a member of the caught row (errors, Catch 2).
+type Bad {}
+
+type Other {}
+
+func parse(n int) int fails Bad {
+	if n < 0 {
+		return Bad
+	}
+	n
+}
+
+// Value catches a type the row does not hold.
+func Value() int {
+	parse(1) catch { case Other: 0 }
+}
+
+func main() {}
