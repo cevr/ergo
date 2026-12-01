@@ -186,7 +186,9 @@ func ParseFixOptions(args []string) FixOptions fails FlagError {
 	opts
 }
 
-// RunFix applies formatting, safe mechanical rewrites, and lint fixes using compiler/fix.
+// RunFix applies formatting, safe mechanical rewrites, and lint fixes using
+// compiler/fix, and records the fall of each group ratchet (groupRatchets):
+// ergo lint writes none.
 func RunFix(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr {
 	let opts = ParseFixOptions(args) catch {
 	case FlagError as fe:
@@ -392,6 +394,12 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		remaining = remaining.Append(d)
 	}
 	let lintRes = lint.Run(conf, loaded.Input)
+	if write && lint.WorkspaceRulesOn(conf) {
+		for w in groupRatchets(workDir, opts.Paths, conf, lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace)).writes {
+			try writeFixFile(w.file, w.text)
+			linted = linted.Append(fixChangeItem{File: modcheck.DisplayPath(workDir, w.file), Note: "ratchet"})
+		}
+	}
 	let hoisted = workspaceFixes(workDir, conf, loaded, &remaining)
 	if lintRes.Checked || hoisted.Len() > 0 {
 		let mut fixesByRel = Map[string, []lint.Fix]{}
@@ -490,9 +498,6 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		}
 	}
 
-	if write && linted.Len() > 0 && lint.WorkspaceRulesOn(conf) {
-		lowerRatchets(workDir, targets, environ, glossaries, conf)
-	}
 	let didWrite = write && (changed.Len() > 0 || linted.Len() > 0)
 	fixSummaryData{
 		Written:   didWrite,
@@ -501,21 +506,6 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		Linted:    linted,
 		Remaining: remaining,
 	}
-}
-
-// lowerRatchets records, after ergo fix rewrote the workspace, each
-// workspace rule's ratchet at what the workspace holds now: the fixes
-// lowered it, and only the change that lowers a ratchet writes its fall.
-// A workspace that no longer loads, or a group that arrived, leaves the
-// file.
-func lowerRatchets(workDir string, targets []string, environ []string, glossaries Map[string, string], conf lint.Configuration) needs fs.Files | fs.Writes {
-	let opts = LintOptions{Paths: targets, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: 1, Help: false, HelpAll: false}
-	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), true, false, copystore.None(), Map[string, lintPackageRead]{}) catch {
-	case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
-		return
-	}
-	let res = lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace)
-	let _ = with context { io.Stderr: io.NewRecorder() } { checkDuplicateRatchets(workDir, targets, conf, res, true) }
 }
 
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {

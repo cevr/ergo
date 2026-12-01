@@ -821,13 +821,19 @@ func lintCompute(run CheckRun, workDir string, environ []string, paths []string,
 	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), copystore.None(), done)
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
 	let said = io.NewRecorder()
-	let ratchetOk = if wantWorkspace { with context { io.Stderr: said } { checkDuplicateRatchets(workDir, paths, conf, res, false) } } else { true }
+	// A group ratchet writes nothing here: a group above its record fails
+	// the run, a fall or a first record is a line ergo fix records.
+	let groups = if wantWorkspace { groupRatchets(workDir, paths, conf, res) } else { ratchetHold{refusals: []string{}, held: []string{}, writes: []ratchetWrite{}} }
+	let ratchetOk = groups.refusals.Len() == 0
 	// A rule a ceiling ratchet holds prints one line, as ergo lint prints
 	// it, and fails the run above its ceiling.
 	let (held, ceilingOk, heldLines) = with context { io.Stderr: said } { holdCeilings(workDir, paths, conf, res) }
 	let mut lines = LintLines(loaded.CheckDiags, held)
-	for h in heldLines {
+	for h in groups.held.Concat(heldLines) {
 		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "HELD", Text: h})
+	}
+	for r in groups.refusals {
+		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "RATCHET", Text: r})
 	}
 	if said.Text() != "" {
 		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "RATCHET", Text: strings.TrimSuffix(said.Text(), "\n")})
