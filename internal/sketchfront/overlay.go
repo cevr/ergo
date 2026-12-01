@@ -1,12 +1,14 @@
 package sketchfront
 
 import (
+	"errors"
+	"io/fs"
 	"path"
 	"path/filepath"
-	"strings"
 
 	"ergo.local/prototype/internal/report"
 	"ergo.local/prototype/internal/sketch/check"
+	"ergo.local/prototype/internal/sketch/std"
 	"ergo.local/prototype/internal/sketch/stdlib"
 	"ergo.local/prototype/internal/sketch/syntax"
 )
@@ -106,10 +108,8 @@ func (f overlayFS) ReadFile(name string) ([]byte, error) {
 // present in the overlay (keyed by std import path -> filename -> source).
 func (f overlayFS) stdOverrides() map[string]map[string]string {
 	var out map[string]map[string]string
-	const marker = "/internal/sketch/std/"
 	for p, text := range f.contents {
-		slash := filepath.ToSlash(filepath.Clean(p))
-		_, after, ok := strings.Cut(slash, marker)
+		after, ok := stdSource(f.hostFS, p)
 		if !ok {
 			continue
 		}
@@ -131,4 +131,33 @@ func (f overlayFS) stdOverrides() map[string]map[string]string {
 		out[pkgPath][fileName] = text
 	}
 	return out
+}
+
+func stdSource(fsys FS, name string) (string, bool) {
+	abs, err := filepath.Abs(name)
+	if err != nil {
+		return "", false
+	}
+	for d := filepath.Dir(abs); ; {
+		data, err := fsys.ReadFile(filepath.Join(d, ModFile))
+		switch {
+		case err == nil:
+			mf, diagnostic := parseModule(string(data))
+			if diagnostic != nil || mf.module != std.Module {
+				return "", false
+			}
+			rel, err := filepath.Rel(d, abs)
+			if err != nil {
+				return "", false
+			}
+			return filepath.ToSlash(rel), true
+		case !errors.Is(err, fs.ErrNotExist):
+			return "", false
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return "", false
+		}
+		d = parent
+	}
 }

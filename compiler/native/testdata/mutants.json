@@ -231,6 +231,36 @@
       "to": "else if v == \"false\" { 1 }",
       "rule": "An if on the constant false lowers its else arm alone (a memo table's folded Ready): taking the then arm returns the table's unfilled zero.",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "native-count-loop-bound-is-start",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/native/native.ergo",
+      "decl": "statement",
+      "from": "\t\tlet bound = try value(st, try word(st, id, 4))",
+      "to": "\t\tlet bound = try value(st, try word(st, id, 1))",
+      "rule": "A counting loop runs from X while below Y, Y read before each round. Unjudged (crunch): floatexpr's loops would run no round.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "native-element-field-path-dropped",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/native/native.ergo",
+      "decl": "storeElem",
+      "from": "\temit(st, nativeobj.SetIndex{Slice: sl, Idx: ix, Fields: fields, Val: val}, at)",
+      "to": "\temit(st, nativeobj.SetIndex{Slice: sl, Idx: ix, Fields: []int{}, Val: val}, at)",
+      "rule": "A store into xs[i].F names the field path, never the whole element. Unjudged (crunch).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
+    },
+    {
+      "name": "native-def-of-conversion-to-scope-form",
+      "origin": "NB-FLOAT-LOOPS",
+      "file": "compiler/native/scope.ergo",
+      "decl": "scopeStatement",
+      "from": "\t\tif form == \"\" || form == \"untask\" || strings.HasPrefix(form, \"convert:\") {",
+      "to": "\t\tif form == \"\" {",
+      "rule": "let m = uint64(f), a definition by a conversion's form, lowers as the conversion, not as a scope form (refused). Unjudged (crunch): floatexpr's key.",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     }
   ]
 }

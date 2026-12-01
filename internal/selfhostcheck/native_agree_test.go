@@ -132,6 +132,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("env-held-forms", func(t *testing.T) { envHeldForms(t, ctx, cli, tool, tmp) })
 	t.Run("DefectFramesAgreeWithGoRoute", func(t *testing.T) { defectFramesAgree(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("host", func(t *testing.T) { hostCorpus(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("self-built-build", func(t *testing.T) { selfBuiltBuild(t, ctx, cli, tmp, corpus, entries) })
 
 	for _, e := range entries {
 		t.Run(e.Name, func(t *testing.T) {
@@ -795,7 +796,7 @@ func failsClause(types []string) string {
 // headKinds are the corpus kinds the native route reads from the Go IR
 // builder's IR file (compiler/nativelower/agree: Contexts, Escapes,
 // Externs, Exits).
-var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "share", "tuple"}
+var headKinds = []string{"context", "escape", "extern", "exit", "env", "generic", "string", "scope", "float", "floatexpr", "share", "tuple"}
 
 // hostRows are the extern rows (nativert.ExternsFile) the corpus's IR
 // programs are built with: the host streams' IsTerminal, by nativert's

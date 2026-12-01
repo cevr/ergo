@@ -687,10 +687,7 @@ test TestCmdRunsBodiesAndRefusesTheCompiledTier {
 	assert codeNoLaw == 1 && outNoLaw == "FAIL no law Nope in this package (--law)\n"
 	assert errNoLaw == "error: no law Nope\n"
 
-	mem.MkdirAll("/ws/stored") catch {
-	case fs.Denied, fs.Failed:
-		assert false
-	}
+	mem.MkdirAll("/ws/stored") catch { case fs.Denied, fs.Failed: assert false }
 	mem.WriteFile("/ws/stored/s.ergo", "law Small(x uint8) {\n\tx < uint8(250)\n}\n") catch {
 	case fs.NotFound, fs.Denied, fs.Failed:
 		assert false

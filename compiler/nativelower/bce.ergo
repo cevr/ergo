@@ -136,3 +136,58 @@ func onlyEntry(f nativeobj.Func, id int, i int, lens Map[int, int], xs int) bool
 	}
 	n == 1 && ok
 }
+
+// rechecks are the ops of f, by index, whose bounds check repeats one
+// already made (as Go's prove pass drops a dominated check): an Index or
+// SetIndex of xs at i that follows, in the same straight run (no Label
+// between, so no other way in), an Index or SetIndex of xs at i with
+// nothing between writing xs or i. The first check passed (a failing one
+// stops the program), and neither i nor len(xs) has changed since, so the
+// second cannot fail. Neither slot is address-taken, so no store through
+// a pointer and no call writes it between.
+func rechecks(f nativeobj.Func) Map[int, bool] {
+	let taken = nativeobj.AddressTaken(f)
+	let mut out = Map[int, bool]{}
+	for k, op in f.Ops {
+		let (xs, ix, ok) = indexed(op)
+		if !ok || slices.Contains(taken, xs) || slices.Contains(taken, ix) {
+			continue
+		}
+		let mut j = k - 1
+		let mut open = true
+		for j >= 0 && open {
+			let prev = f.Ops[j]
+			match prev {
+			case nativeobj.Label, nativeobj.Jump, nativeobj.Return, nativeobj.Trap:
+				open = false
+			case _:
+				let ds = nativeobj.OpDefs(prev)
+				if slices.Contains(ds, xs) || slices.Contains(ds, ix) {
+					open = false
+				} else {
+					let (pxs, pix, pok) = indexed(prev)
+					if pok && pxs == xs && pix == ix {
+						out = out.Put(k, true)
+						open = false
+					}
+				}
+			}
+			j = j - 1
+		}
+	}
+	out
+}
+
+// indexed is the slice and index slots an Index or SetIndex checks.
+func indexed(op nativeobj.Op) (int, int, bool) {
+	match op {
+	case nativeobj.Index as x:
+		(x.Slice, x.Idx, true)
+	case nativeobj.SetIndex as x:
+		(x.Slice, x.Idx, true)
+	case nativeobj.ElemAddr as x:
+		(x.Slice, x.Idx, true)
+	case _:
+		(0, 0, false)
+	}
+}

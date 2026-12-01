@@ -25,6 +25,19 @@ func kindOf(p Package, f Func, s int) int { p.Types[f.Slots[s]].Kind }
 
 func slotType(f Func, s int) int { f.Slots[s] }
 
+// elemPathType is the type at the end of field path fields in an element
+// of slice type st, or -1 when the path leaves the records.
+func elemPathType(p Package, st int, fields []int) int {
+	let mut t = p.Types[st].Elem
+	for fi in fields {
+		if p.Types[t].Kind != KStruct || !inRange(fi, p.Types[t].Fields.Len()) {
+			return -1
+		}
+		t = p.Types[t].Fields[fi].Type
+	}
+	t
+}
+
 func unwrapStruct(p Package, t int) int {
 	if !inRange(t, p.Types.Len()) {
 		return -1
@@ -252,8 +265,41 @@ func checkOp(p Package, f Func, op Op, opIdx int, labels []int) fails Malformed 
 		if kindOf(p, f, ix.Slice) != KSlice {
 			return bad("\(f.Name): index on non-slice slot \(ix.Slice)")
 		}
-		if slotType(f, ix.Dst) != p.Types[slotType(f, ix.Slice)].Elem || !KindIsInt(kindOf(p, f, ix.Idx)) {
+		let mut t = p.Types[slotType(f, ix.Slice)].Elem
+		for fi in ix.Fields {
+			if p.Types[t].Kind != KStruct || !inRange(fi, p.Types[t].Fields.Len()) {
+				return bad("\(f.Name): index field \(fi) of a non-record or out of range")
+			}
+			t = p.Types[t].Fields[fi].Type
+		}
+		if slotType(f, ix.Dst) != t || !KindIsInt(kindOf(p, f, ix.Idx)) {
 			return bad("\(f.Name): slice index dst or index type mismatch")
+		}
+	case SetIndex as si:
+		if kindOf(p, f, si.Slice) != KSlice || !KindIsInt(kindOf(p, f, si.Idx)) {
+			return bad("\(f.Name): element store on non-slice slot \(si.Slice) or a non-integer index")
+		}
+		let mut t = p.Types[slotType(f, si.Slice)].Elem
+		for fi in si.Fields {
+			if p.Types[t].Kind != KStruct || !inRange(fi, p.Types[t].Fields.Len()) {
+				return bad("\(f.Name): element store field \(fi) of a non-record or out of range")
+			}
+			t = p.Types[t].Fields[fi].Type
+		}
+		if slotType(f, si.Val) != t {
+			return bad("\(f.Name): element store val type mismatch")
+		}
+	case ElemAddr as ea:
+		if kindOf(p, f, ea.Slice) != KSlice || !KindIsInt(kindOf(p, f, ea.Idx)) || !KindIsInt(kindOf(p, f, ea.Dst)) {
+			return bad("\(f.Name): element address of a non-slice slot \(ea.Slice), a non-integer index or a non-integer dst")
+		}
+	case ElemGet as eg:
+		if kindOf(p, f, eg.Slice) != KSlice || !KindIsInt(kindOf(p, f, eg.Addr)) || elemPathType(p, slotType(f, eg.Slice), eg.Fields) != slotType(f, eg.Dst) {
+			return bad("\(f.Name): element read through an address: slice, address or dst type mismatch")
+		}
+	case ElemSet as es:
+		if kindOf(p, f, es.Slice) != KSlice || !KindIsInt(kindOf(p, f, es.Addr)) || elemPathType(p, slotType(f, es.Slice), es.Fields) != slotType(f, es.Val) {
+			return bad("\(f.Name): element store through an address: slice, address or val type mismatch")
 		}
 	case SliceLit as sl:
 		if kindOf(p, f, sl.Dst) != KSlice {
@@ -463,7 +509,7 @@ func bodyIsLeaf(p Package, f Func) bool {
 			return false
 		}
 		match op {
-		case Index, StringIndex, SliceOp:
+		case Index, StringIndex, SliceOp, ElemAddr:
 			return false
 		case Arith as a:
 			if a.Kind == ADiv || a.Kind == ARem {

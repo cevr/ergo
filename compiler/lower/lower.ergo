@@ -103,6 +103,7 @@ type fnb {
 	filePath    string,
 	pkgPath     string,
 	programRoot string,
+	stdRoot     string,
 	idx         pkgFlatIndex,
 	cache       pkgMemo,
 	// folds is the build's fold of its closed calls (Go's ir_constfold.go),
@@ -124,15 +125,16 @@ func emptyLocalBinds() localBinds {
 }
 
 // Package builds the IR of every function of the checked package k; paths
-// are its files' paths, File.Files' entries, path its import path, and root
+// are its files' paths, File.Files' entries, stdRoot the folder std's
+// sources were read from ("" when none was), path its import path, and root
 // whether it is the build's root package (a program's main package, or the
 // package a test build tests), whose declarations Go spells bare.
-func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep]) Out {
-	PackageWithPlan(s, k, t, paths, path, root, imports, direct, shapeImports, ProductionPlan())
+func Package(s store.Store, k expr.Pkg, t expr.Typer, paths []string, stdRoot string, path string, root bool, imports option.Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep]) Out {
+	PackageWithPlan(s, k, t, paths, stdRoot, path, root, imports, direct, shapeImports, ProductionPlan())
 }
 
-func PackageWithPlan(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan) Out {
-	PackageInProgram(s, k, t, paths, path, root, imports, "", direct, shapeImports, plan, foldfacts.Empty())
+func PackageWithPlan(s store.Store, k expr.Pkg, t expr.Typer, paths []string, stdRoot string, path string, root bool, imports option.Option[[]expr.Dep], direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan) Out {
+	PackageInProgram(s, k, t, paths, stdRoot, path, root, imports, "", direct, shapeImports, plan, foldfacts.Empty())
 }
 
 // PackageInProgram builds a package of a program whose root is another
@@ -142,7 +144,7 @@ func PackageWithPlan(s store.Store, k expr.Pkg, t expr.Typer, paths []string, pa
 // the Go builder lowers a library with the program that reaches it. Its
 // unions take the program's forms, its calls the program's rewrite laws.
 // For the root itself programRoot is "" and imports its import closure.
-func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, path string, root bool, imports option.Option[[]expr.Dep], programRoot string, direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan, folds foldfacts.Table) Out {
+func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, stdRoot string, path string, root bool, imports option.Option[[]expr.Dep], programRoot string, direct []ImportCallFacts, shapeImports Map[string, expr.Dep], plan GeneratedBodyPlan, folds foldfacts.Table) Out {
 	let alias = if root || path == "prelude" { "" } else { pkgAlias(path) }
 	let mut prelude = []string{}
 	if path != "prelude" {
@@ -189,7 +191,7 @@ func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, p
 	let mut facts = EmptyCallFacts()
 	if k.Fns.Len() > 0 {
 		let zeroP = k.Parsed[k.Fns[0].File]
-		let baseSt = fnb{rootImports: imports, shapeImports: shapeImports, importCalls: direct, k: k, s: s, types: types, file: k.Fns[0].File, p: zeroP, lines: lines[k.Fns[0].File], fileIx: uint32(0), alias: alias, prelude: prelude, calls: t.Calls, callAt: callAt, capAt: capAt, frameRoot: root && path != "prelude", frame: rowlessFrame(0), plan: plan, generic: EmptyGenericPlan(), filePath: paths[k.Fns[0].File], pkgPath: path, programRoot: programRoot, idx: emptyPkgFlatIndex(), cache: emptyPkgMemo(), folds: folds}
+		let baseSt = fnb{rootImports: imports, shapeImports: shapeImports, importCalls: direct, k: k, s: s, types: types, file: k.Fns[0].File, p: zeroP, lines: lines[k.Fns[0].File], fileIx: uint32(0), alias: alias, prelude: prelude, calls: t.Calls, callAt: callAt, capAt: capAt, frameRoot: root && path != "prelude", frame: rowlessFrame(0), plan: plan, generic: EmptyGenericPlan(), filePath: paths[k.Fns[0].File], pkgPath: path, programRoot: programRoot, stdRoot: stdRoot, idx: emptyPkgFlatIndex(), cache: emptyPkgMemo(), folds: folds}
 		let (rootIdx, memo) = buildPkgMemo(baseSt, path)
 		for i, f in k.Fns {
 			let p = k.Parsed[f.File]

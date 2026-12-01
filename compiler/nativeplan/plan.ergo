@@ -48,6 +48,14 @@ func OpName(op nativeobj.Op) string {
 		"FieldSet"
 	case nativeobj.Index:
 		"Index"
+	case nativeobj.SetIndex:
+		"SetIndex"
+	case nativeobj.ElemAddr:
+		"ElemAddr"
+	case nativeobj.ElemGet:
+		"ElemGet"
+	case nativeobj.ElemSet:
+		"ElemSet"
 	case nativeobj.SliceLit:
 		"SliceLit"
 	case nativeobj.GetGlobal:
@@ -153,8 +161,14 @@ func SlotWords(p nativeobj.Package, t int) int fails NotLowered {
 	}
 	if k == nativeobj.KSlice {
 		let ek = p.Types[p.Types[t].Elem].Kind
-		if IntWidth(ek) == 0 && ek != nativeobj.KString {
-			return Refuse("lower", "type slice of "+KindName(ek), "only slices of integers and strings are lowered yet")
+		// A record element counts no reference: a block's drop routine
+		// (a []string's) knows string elements only.
+		let plain = ek == nativeobj.KStruct && !IsRC(p, p.Types[t].Elem)
+		if IntWidth(ek) == 0 && ek != nativeobj.KString && !nativeobj.KindIsFloat(ek) && !plain {
+			return Refuse("lower", "type slice of "+KindName(ek), "only slices of integers, floats, strings and records without references are lowered yet")
+		}
+		if plain {
+			let _ = try SlotWords(p, p.Types[t].Elem)
 		}
 		return 3
 	}

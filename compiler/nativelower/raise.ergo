@@ -325,7 +325,15 @@ func shiftedOp(op nativeobj.Op, at int) nativeobj.Op {
 	case nativeobj.FieldSet as x:
 		nativeobj.FieldSet{..x, Ptr: up(x.Ptr, at), Val: up(x.Val, at)}
 	case nativeobj.Index as x:
-		nativeobj.Index{Dst: up(x.Dst, at), Slice: up(x.Slice, at), Idx: up(x.Idx, at)}
+		nativeobj.Index{..x, Dst: up(x.Dst, at), Slice: up(x.Slice, at), Idx: up(x.Idx, at)}
+	case nativeobj.SetIndex as x:
+		nativeobj.SetIndex{..x, Slice: up(x.Slice, at), Idx: up(x.Idx, at), Val: up(x.Val, at)}
+	case nativeobj.ElemAddr as x:
+		nativeobj.ElemAddr{Dst: up(x.Dst, at), Slice: up(x.Slice, at), Idx: up(x.Idx, at)}
+	case nativeobj.ElemGet as x:
+		nativeobj.ElemGet{..x, Dst: up(x.Dst, at), Addr: up(x.Addr, at), Slice: up(x.Slice, at)}
+	case nativeobj.ElemSet as x:
+		nativeobj.ElemSet{..x, Addr: up(x.Addr, at), Slice: up(x.Slice, at), Val: up(x.Val, at)}
 	case nativeobj.SliceLit as x:
 		nativeobj.SliceLit{Dst: up(x.Dst, at), Elems: upAll(x.Elems, at)}
 	case nativeobj.GetGlobal as x:
@@ -380,8 +388,8 @@ func shiftedOp(op nativeobj.Op, at int) nativeobj.Op {
 // ShiftedOpMovesEverySlot: shiftedOp moves each slot an op reads or
 // writes (nativeobj.OpUses, OpDefs) from at on up one, and no other.
 law ShiftedOpMovesEverySlot(k int) {
-	let n = ((k % 38) + 38) % 38
-	let op = sampleOp(n, ((k/38)%9+9)%9)
+	let n = ((k % 39) + 39) % 39
+	let op = sampleOp(n, ((k/39)%9+9)%9)
 	let at = ((k/7)%6 + 6) % 6
 	let got = shiftedOp(op, at)
 	nativeobj.OpUses(got) == upAll(nativeobj.OpUses(op), at) && nativeobj.OpDefs(got) == upAll(nativeobj.OpDefs(op), at)
@@ -404,7 +412,7 @@ func sampleOp(n int, b int) nativeobj.Op {
 		nativeobj.RecordLit{Dst: s[0], Vals: []int{s[1], s[4]}},
 		nativeobj.FieldGet{Dst: s[1], Base: s[2], Field: 1},
 		nativeobj.FieldSet{Ptr: s[0], Field: 0, Val: s[3]},
-		nativeobj.Index{Dst: s[0], Slice: s[1], Idx: s[2]},
+		nativeobj.Index{Dst: s[0], Slice: s[1], Idx: s[2], Fields: []int{}},
 		nativeobj.SliceLit{Dst: s[4], Elems: []int{s[0], s[1]}},
 		nativeobj.GetGlobal{Dst: s[2], Global: 0},
 		nativeobj.SetGlobal{Global: 0, Src: s[1]},
@@ -429,6 +437,7 @@ func sampleOp(n int, b int) nativeobj.Op {
 		nativeobj.UnionTag{Dst: s[2], Src: s[3]},
 		nativeobj.UnionData{Dst: s[4], Src: s[0], Tag: 1},
 		nativeobj.Trap{Why: "t"},
+		nativeobj.SetIndex{Slice: s[1], Idx: s[2], Fields: []int{0}, Val: s[3]},
 	}
 	ops[n]
 }

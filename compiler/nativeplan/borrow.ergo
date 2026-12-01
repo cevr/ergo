@@ -109,7 +109,7 @@ func takes(p nativeobj.Package, fn nativeobj.Func, s int, l Lends) bool {
 // readsOnly says op reads slot s without taking its reference.
 func readsOnly(op nativeobj.Op, s int, l Lends) bool {
 	match op {
-	case nativeobj.Index, nativeobj.Len, nativeobj.StringIndex, nativeobj.IfaceIs, nativeobj.JumpIf, nativeobj.Arith, nativeobj.FieldGet:
+	case nativeobj.Index, nativeobj.SetIndex, nativeobj.ElemAddr, nativeobj.ElemGet, nativeobj.ElemSet, nativeobj.Len, nativeobj.StringIndex, nativeobj.IfaceIs, nativeobj.JumpIf, nativeobj.Arith, nativeobj.FieldGet:
 		true
 	case nativeobj.Load:
 		true

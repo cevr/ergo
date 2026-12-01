@@ -243,6 +243,30 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			note(rb, i)
 			perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
 		}
+	case nativeobj.SetIndex as x:
+		// The block is written in place: the slice is only read.
+		if IsRC(p, f.Slots[x.Val]) {
+			return Refuse("rc", "SetIndex", "a counted value stored into a slice's element is not planned yet")
+		}
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+	case nativeobj.ElemAddr as x:
+		// An address into the block, no reference: the slice is only read,
+		// and the ElemGet and ElemSet that use the address name it again.
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+	case nativeobj.ElemGet as x:
+		if IsRC(p, f.Slots[x.Dst]) {
+			return Refuse("rc", "ElemGet", "a counted field read through an element's address is not planned yet")
+		}
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+	case nativeobj.ElemSet as x:
+		if IsRC(p, f.Slots[x.Val]) {
+			return Refuse("rc", "ElemSet", "a counted value stored through an element's address is not planned yet")
+		}
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
 	case nativeobj.Len as x:
 		note(rb, i)
 		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Src))

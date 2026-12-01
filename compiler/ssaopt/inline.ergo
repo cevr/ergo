@@ -673,13 +673,13 @@ func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line i
 	for s in g.Params.Len()..g.Slots.Len() {
 		if into[s] >= 0 {
 			if first[s] {
-				emitOp(b, nativeobj.Zero{Dst: into[s]}, line, place)
+				emitOp(b, nativeobj.Zero{into[s]}, line, place)
 			}
 			to = to.Append(into[s])
 		} else {
 			let c = newSlot(b, g.Slots[s])
 			if first[s] {
-				emitOp(b, nativeobj.Zero{Dst: c}, line, place)
+				emitOp(b, nativeobj.Zero{c}, line, place)
 			}
 			to = to.Append(c)
 		}
@@ -719,7 +719,7 @@ func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line i
 				}
 			}
 			if k != g.Ops.Len()-1 {
-				emitOp(b, nativeobj.Jump{To: done}, gl, at)
+				emitOp(b, nativeobj.Jump{done}, gl, at)
 				jumped = true
 			}
 		case _:
@@ -737,7 +737,7 @@ func splice(b mut body, f nativeobj.Func, gi callee, call nativeobj.Call, line i
 		}
 	}
 	if jumped || last {
-		emitOp(b, nativeobj.Label{Id: done}, line, place)
+		emitOp(b, nativeobj.Label{done}, line, place)
 	}
 }
 
@@ -784,7 +784,7 @@ func renamed(op nativeobj.Op, to []int, base int) nativeobj.Op {
 	case nativeobj.ConstStr as x:
 		nativeobj.ConstStr{Dst: slotTo(x.Dst, to), V: x.V}
 	case nativeobj.Zero as x:
-		nativeobj.Zero{Dst: slotTo(x.Dst, to)}
+		nativeobj.Zero{slotTo(x.Dst, to)}
 	case nativeobj.Arith as x:
 		nativeobj.Arith{Dst: slotTo(x.Dst, to), Kind: x.Kind, A: slotTo(x.A, to), B: slotTo(x.B, to)}
 	case nativeobj.Convert as x:
@@ -806,7 +806,15 @@ func renamed(op nativeobj.Op, to []int, base int) nativeobj.Op {
 	case nativeobj.FieldSet as x:
 		nativeobj.FieldSet{Ptr: slotTo(x.Ptr, to), Field: x.Field, Val: slotTo(x.Val, to)}
 	case nativeobj.Index as x:
-		nativeobj.Index{Dst: slotTo(x.Dst, to), Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to)}
+		nativeobj.Index{Dst: slotTo(x.Dst, to), Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to), Fields: x.Fields}
+	case nativeobj.SetIndex as x:
+		nativeobj.SetIndex{Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to), Fields: x.Fields, Val: slotTo(x.Val, to)}
+	case nativeobj.ElemAddr as x:
+		nativeobj.ElemAddr{Dst: slotTo(x.Dst, to), Slice: slotTo(x.Slice, to), Idx: slotTo(x.Idx, to)}
+	case nativeobj.ElemGet as x:
+		nativeobj.ElemGet{Dst: slotTo(x.Dst, to), Addr: slotTo(x.Addr, to), Slice: slotTo(x.Slice, to), Fields: x.Fields}
+	case nativeobj.ElemSet as x:
+		nativeobj.ElemSet{Addr: slotTo(x.Addr, to), Slice: slotTo(x.Slice, to), Fields: x.Fields, Val: slotTo(x.Val, to)}
 	case nativeobj.SliceLit as x:
 		nativeobj.SliceLit{Dst: slotTo(x.Dst, to), Elems: slotsTo(x.Elems, to)}
 	case nativeobj.GetGlobal as x:
@@ -818,17 +826,17 @@ func renamed(op nativeobj.Op, to []int, base int) nativeobj.Op {
 	case nativeobj.CallClosure as x:
 		nativeobj.CallClosure{Dsts: slotsTo(x.Dsts, to), Fn: slotTo(x.Fn, to), Args: slotsTo(x.Args, to)}
 	case nativeobj.Label as x:
-		nativeobj.Label{Id: base + x.Id}
+		nativeobj.Label{base + x.Id}
 	case nativeobj.Jump as x:
-		nativeobj.Jump{To: base + x.To}
+		nativeobj.Jump{base + x.To}
 	case nativeobj.JumpIf as x:
 		nativeobj.JumpIf{Cond: x.Cond, A: slotTo(x.A, to), B: slotTo(x.B, to), To: base + x.To}
 	case nativeobj.Return as x:
-		nativeobj.Return{Vals: slotsTo(x.Vals, to)}
+		nativeobj.Return{slotsTo(x.Vals, to)}
 	case nativeobj.ClosureEnv as x:
-		nativeobj.ClosureEnv{Dst: slotTo(x.Dst, to)}
+		nativeobj.ClosureEnv{slotTo(x.Dst, to)}
 	case nativeobj.Alloc as x:
-		nativeobj.Alloc{Dst: slotTo(x.Dst, to)}
+		nativeobj.Alloc{slotTo(x.Dst, to)}
 	case nativeobj.MakeClosure as x:
 		nativeobj.MakeClosure{Dst: slotTo(x.Dst, to), Target: x.Target, Env: slotTo(x.Env, to)}
 	case nativeobj.FuncAddr as x:
@@ -908,10 +916,10 @@ func drawnFunc(d mut draws, sigs []drawnSig, j int) nativeobj.Func {
 		} else if kind == 2 {
 			ops = ops.Append(nativeobj.Arith{Dst: 0, Kind: nativeobj.AAdd, A: 0, B: x})
 		} else if kind == 3 {
-			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: pick(d, 4), A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Arith{Dst: x, Kind: nativeobj.AAdd, A: x, B: one}, nativeobj.Label{Id: label}})
+			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: pick(d, 4), A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Arith{Dst: x, Kind: nativeobj.AAdd, A: x, B: one}, nativeobj.Label{label}})
 			label = label + 1
 		} else if kind == 4 {
-			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CNe, A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Return{Vals: drawnVals(d, nr, loc+4)}, nativeobj.Label{Id: label}})
+			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CNe, A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Return{drawnVals(d, nr, loc+4)}, nativeobj.Label{label}})
 			label = label + 1
 		} else if kind == 5 || kind == 6 {
 			let loop = kind == 6
@@ -919,7 +927,7 @@ func drawnFunc(d mut draws, sigs []drawnSig, j int) nativeobj.Func {
 			let end = label + 1
 			label = label + 2
 			if loop {
-				ops = ops.Concat([]nativeobj.Op{nativeobj.Const{Dst: ctr, V: 1 + pick(d, 2)}, nativeobj.Label{Id: top}, nativeobj.JumpIf{Cond: nativeobj.CEq, A: ctr, B: zero, To: end}, nativeobj.Arith{Dst: x, Kind: nativeobj.AAdd, A: x, B: pick(d, loc+4)}})
+				ops = ops.Concat([]nativeobj.Op{nativeobj.Const{Dst: ctr, V: 1 + pick(d, 2)}, nativeobj.Label{top}, nativeobj.JumpIf{Cond: nativeobj.CEq, A: ctr, B: zero, To: end}, nativeobj.Arith{Dst: x, Kind: nativeobj.AAdd, A: x, B: pick(d, loc+4)}})
 			}
 			if j+1 < n {
 				let g = j + 1 + pick(d, n-j-1)
@@ -939,17 +947,17 @@ func drawnFunc(d mut draws, sigs []drawnSig, j int) nativeobj.Func {
 				ops = ops.Append(nativeobj.Call{Dsts: dsts, Target: "q.F\(g)", Args: args})
 			}
 			if loop {
-				ops = ops.Concat([]nativeobj.Op{nativeobj.Arith{Dst: ctr, Kind: nativeobj.ASub, A: ctr, B: one}, nativeobj.Jump{To: top}, nativeobj.Label{Id: end}})
+				ops = ops.Concat([]nativeobj.Op{nativeobj.Arith{Dst: ctr, Kind: nativeobj.ASub, A: ctr, B: one}, nativeobj.Jump{top}, nativeobj.Label{end}})
 			}
 		} else {
-			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CNe, A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Trap{Why: "drawn defect"}, nativeobj.Label{Id: label}})
+			ops = ops.Concat([]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CNe, A: pick(d, loc+4), B: pick(d, loc+4), To: label}, nativeobj.Trap{"drawn defect"}, nativeobj.Label{label}})
 			label = label + 1
 		}
 	}
 	// Two parameters returned crossed (swap(x, y)), into the slots of the
 	// arguments a caller passed.
 	let swap = np == 2 && nr == 2 && pick(d, 2) == 0
-	ops = ops.Append(nativeobj.Return{Vals: if swap { []int{1, 0} } else { drawnVals(d, nr, loc+4) }})
+	ops = ops.Append(nativeobj.Return{if swap { []int{1, 0} } else { drawnVals(d, nr, loc+4) }})
 	lawFuncOf(j, ops, np, nr, k)
 }
 
@@ -969,13 +977,13 @@ func drawnRecursive(j int) nativeobj.Func {
 		nativeobj.Arith{Dst: 0, Kind: nativeobj.AAnd, A: 0, B: 1},
 		nativeobj.Const{Dst: 2, V: 0},
 		nativeobj.JumpIf{Cond: nativeobj.CLt, A: 2, B: 0, To: 0},
-		nativeobj.Return{Vals: []int{0}},
-		nativeobj.Label{Id: 0},
+		nativeobj.Return{[]int{0}},
+		nativeobj.Label{0},
 		nativeobj.Const{Dst: 1, V: 1},
 		nativeobj.Arith{Dst: 3, Kind: nativeobj.ASub, A: 0, B: 1},
 		nativeobj.Call{Dsts: []int{4}, Target: "q.F\(j)", Args: []int{3}},
 		nativeobj.Arith{Dst: 4, Kind: nativeobj.AAdd, A: 4, B: 0},
-		nativeobj.Return{Vals: []int{4}},
+		nativeobj.Return{[]int{4}},
 	}
 	lawFuncOf(j, ops, 1, 1, 5)
 }
@@ -1177,10 +1185,7 @@ func callsTo(p nativeobj.Package, skip string) int {
 law InlineAgreesWithCalls(seed int) {
 	let p = drawnPackage(seed)
 	let q = Inlined(p, true)
-	nativeobj.Check(q) catch {
-	case nativeobj.Malformed:
-		return false
-	}
+	nativeobj.Check(q) catch { case nativeobj.Malformed: return false }
 	let a = runDrawn(p, seed)
 	let b = runDrawn(q, seed)
 	let rec = "q.F\(p.Funcs.Len() - 1)"
@@ -1315,12 +1320,12 @@ func twoFuncs(ops0 []nativeobj.Op, k0 int, np0 int, nr0 int, ops1 []nativeobj.Op
 law InlineBudgetIsTheBound(k0 int) {
 	let over = (k0%3+3)%3 - 1
 	let n = InlineBudget + over - 1
-	let mut ops1 = []nativeobj.Op{nativeobj.Label{Id: 0}}
+	let mut ops1 = []nativeobj.Op{nativeobj.Label{0}}
 	for _ in 0..n {
 		ops1 = ops1.Append(nativeobj.Arith{Dst: 0, Kind: nativeobj.AAdd, A: 0, B: 0})
 	}
-	ops1 = ops1.Concat([]nativeobj.Op{nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{0}}})
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 1}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	ops1 = ops1.Concat([]nativeobj.Op{nativeobj.Label{1}, nativeobj.Return{[]int{0}}})
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 1}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{[]int{1}}}
 	let p = twoFuncs(ops0, 2, 0, 1, ops1, 1, 1, 1)
 	let q = Inlined(p, true)
 	InlineCost(p.Funcs[1]) == InlineBudget+over && (callsTo(q, "") == 0) == (over <= 0) && runDrawn(q, 0).vals == runDrawn(p, 0).vals
@@ -1333,8 +1338,8 @@ law InlineBudgetIsTheBound(k0 int) {
 law InlineCopiesCrossedResults(a int, b int, crossed bool) {
 	let vals1 = if crossed { []int{1, 0} } else { []int{0, 1} }
 	let dsts = if crossed { []int{0, 1} } else { []int{1, 0} }
-	let ops1 = []nativeobj.Op{nativeobj.Return{Vals: vals1}}
-	let ops0 = []nativeobj.Op{nativeobj.Call{Dsts: dsts, Target: "q.F1", Args: []int{0, 1}}, nativeobj.Return{Vals: []int{0, 1}}}
+	let ops1 = []nativeobj.Op{nativeobj.Return{vals1}}
+	let ops0 = []nativeobj.Op{nativeobj.Call{Dsts: dsts, Target: "q.F1", Args: []int{0, 1}}, nativeobj.Return{[]int{0, 1}}}
 	let p = twoFuncs(ops0, 2, 2, 2, ops1, 2, 2, 2)
 	let q = Inlined(p, true)
 	let mut index = Map[string, int]{}
@@ -1374,19 +1379,19 @@ func callsIn(f nativeobj.Func, target string) int {
 // start when loop, then returns slot 1.
 func loopOrNot(loop bool) []nativeobj.Op {
 	let back nativeobj.Op = if loop { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 0} } else { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 1} }
-	[]nativeobj.Op{nativeobj.Label{Id: 0}, nativeobj.Const{Dst: 1, V: 3}, back, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{1}}}
+	[]nativeobj.Op{nativeobj.Label{0}, nativeobj.Const{Dst: 1, V: 3}, back, nativeobj.Label{1}, nativeobj.Return{[]int{1}}}
 }
 
 // InlineLeavesCountedOwners: F1 zeroes its slot 1 and returns its
 // parameter; when slot 1 holds a counted reference (a string) and F1
 // takes its address, the call of F1 stays; otherwise it is inlined.
 law InlineLeavesCountedOwners(taken bool, isString bool) {
-	let mut ops1 = []nativeobj.Op{nativeobj.Zero{Dst: 1}}
+	let mut ops1 = []nativeobj.Op{nativeobj.Zero{1}}
 	if taken {
 		ops1 = ops1.Append(nativeobj.AddrOf{Dst: 2, Of: 1})
 	}
-	ops1 = ops1.Append(nativeobj.Return{Vals: []int{0}})
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	ops1 = ops1.Append(nativeobj.Return{[]int{0}})
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{[]int{1}}}
 	let p0 = twoFuncs(ops0, 2, 0, 1, ops1, 3, 1, 1)
 	let p = if isString { counted(p0, 1, 1) } else { p0 }
 	(callsTo(Inlined(p, true), "") == 1) == (taken && isString)
@@ -1397,11 +1402,11 @@ law InlineLeavesCountedOwners(taken bool, isString bool) {
 // keep the call; otherwise it is inlined, and F0 returns what it did.
 law InlineLeavesMergedResults(two bool, promotes bool) {
 	let ops1 = if two {
-		[]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CLt, A: 0, B: 0, To: 1}, nativeobj.Const{Dst: 1, V: 3}, nativeobj.Return{Vals: []int{1}}, nativeobj.Label{Id: 1}, nativeobj.Const{Dst: 1, V: 5}, nativeobj.Return{Vals: []int{1}}}
+		[]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CLt, A: 0, B: 0, To: 1}, nativeobj.Const{Dst: 1, V: 3}, nativeobj.Return{[]int{1}}, nativeobj.Label{1}, nativeobj.Const{Dst: 1, V: 5}, nativeobj.Return{[]int{1}}}
 	} else {
-		[]nativeobj.Op{nativeobj.Const{Dst: 1, V: 3}, nativeobj.Return{Vals: []int{1}}}
+		[]nativeobj.Op{nativeobj.Const{Dst: 1, V: 3}, nativeobj.Return{[]int{1}}}
 	}
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{[]int{1}}}
 	let p = twoFuncs(ops0, 2, 0, 1, ops1, 2, 1, 1)
 	let q = Inlined(p, promotes)
 	(callsTo(q, "") == 1) == (two && !promotes) && runDrawn(q, 0).vals == runDrawn(p, 0).vals
@@ -1414,12 +1419,12 @@ law InlineLeavesMergedResults(two bool, promotes bool) {
 law InlineKeepsRegisterParameters(pinned bool, read bool, loop bool, promotes bool) {
 	let step nativeobj.Op = if read { nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 0, B: 0} } else { nativeobj.Const{Dst: 1, V: 3} }
 	let back nativeobj.Op = if loop { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 0} } else { nativeobj.JumpIf{Cond: nativeobj.CLt, A: 1, B: 1, To: 1} }
-	let ops1 = []nativeobj.Op{nativeobj.Label{Id: 0}, step, back, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{1}}}
+	let ops1 = []nativeobj.Op{nativeobj.Label{0}, step, back, nativeobj.Label{1}, nativeobj.Return{[]int{1}}}
 	let mut ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}}
 	if pinned {
 		ops0 = ops0.Append(nativeobj.AddrOf{Dst: 2, Of: 0})
 	}
-	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}})
+	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{[]int{1}}})
 	let p = twoFuncs(ops0, 3, 0, 1, ops1, 2, 1, 1)
 	(callsTo(Inlined(p, promotes), "") == 1) == (!promotes && pinned && read && loop)
 }
@@ -1429,12 +1434,12 @@ law InlineKeepsRegisterParameters(pinned bool, read bool, loop bool, promotes bo
 // when slot 2 holds a counted reference (a string), F1 gets the pointer
 // to it and loops, the call stays; otherwise it is inlined.
 law InlineKeepsCountedFrames(taken bool, passed bool, isString bool, loop bool) {
-	let mut ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{Dst: 2}}
+	let mut ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{2}}
 	if taken {
 		ops0 = ops0.Append(nativeobj.AddrOf{Dst: 3, Of: 2})
 	}
 	let arg = if taken && passed { 3 } else { 0 }
-	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{arg}}, nativeobj.Return{Vals: []int{1}}})
+	ops0 = ops0.Concat([]nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{arg}}, nativeobj.Return{[]int{1}}})
 	let p0 = twoFuncs(ops0, 4, 0, 1, loopOrNot(loop), 2, 1, 1)
 	let p = if isString { counted(p0, 0, 2) } else { p0 }
 	(callsTo(Inlined(p, true), "") == 1) == (taken && passed && isString && loop)
@@ -1447,8 +1452,8 @@ law InlineKeepsCountedFrames(taken bool, passed bool, isString bool, loop bool) 
 // and the call of F1 goes; without a loop F0 holds no call at all. Either
 // way F0 returns what it did.
 law InlineFallsBackToTheWrittenBody(loop bool) {
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{Dst: 2}, nativeobj.AddrOf{Dst: 3, Of: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{3}}, nativeobj.Return{Vals: []int{1}}}
-	let ops1 = []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F2", Args: []int{0}}, nativeobj.Return{Vals: []int{1}}}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: 2}, nativeobj.Zero{2}, nativeobj.AddrOf{Dst: 3, Of: 2}, nativeobj.Call{Dsts: []int{1}, Target: "q.F1", Args: []int{3}}, nativeobj.Return{[]int{1}}}
+	let ops1 = []nativeobj.Op{nativeobj.Call{Dsts: []int{1}, Target: "q.F2", Args: []int{0}}, nativeobj.Return{[]int{1}}}
 	let p0 = twoFuncs(ops0, 4, 0, 1, ops1, 2, 1, 1)
 	let p1 = nativeobj.Package{..p0, Funcs: p0.Funcs.Append(lawFuncOf(2, loopOrNot(loop), 1, 1, 2))}
 	let p = counted(p1, 0, 2)
@@ -1462,8 +1467,8 @@ law InlineFallsBackToTheWrittenBody(loop bool) {
 // is made, so it is copied at the Return; F0 returns (5, 2x) as the
 // call does.
 law InlineResultsLandInPlace(x int) {
-	let ops1 = []nativeobj.Op{nativeobj.Const{Dst: 1, V: 5}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 0, B: 0}, nativeobj.Return{Vals: []int{1, 2}}}
-	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: wrap(x)}, nativeobj.Call{Dsts: []int{0, 1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{Vals: []int{0, 1}}}
+	let ops1 = []nativeobj.Op{nativeobj.Const{Dst: 1, V: 5}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 0, B: 0}, nativeobj.Return{[]int{1, 2}}}
+	let ops0 = []nativeobj.Op{nativeobj.Const{Dst: 0, V: wrap(x)}, nativeobj.Call{Dsts: []int{0, 1}, Target: "q.F1", Args: []int{0}}, nativeobj.Return{[]int{0, 1}}}
 	let p = twoFuncs(ops0, 2, 0, 2, ops1, 3, 1, 2)
 	let q = Inlined(p, true)
 	let mut copies = 0
@@ -1485,22 +1490,22 @@ law InlineResultsLandInPlace(x int) {
 law InlineZeroesWhatTheBodyReadsFirst(x int, turns int, copied bool) {
 	let n = (turns%4+4)%4 + 1
 	let ops1 = if copied {
-		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Convert{Dst: 2, Src: 1}, nativeobj.Return{Vals: []int{2}}}
+		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Convert{Dst: 2, Src: 1}, nativeobj.Return{[]int{2}}}
 	} else {
-		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Return{Vals: []int{1}}}
+		[]nativeobj.Op{nativeobj.Arith{Dst: 1, Kind: nativeobj.AAdd, A: 1, B: 0}, nativeobj.Return{[]int{1}}}
 	}
 	let ops0 = []nativeobj.Op{
 		nativeobj.Const{Dst: 0, V: n},
 		nativeobj.Const{Dst: 1, V: 1},
 		nativeobj.Const{Dst: 2, V: 0},
 		nativeobj.Const{Dst: 4, V: wrap(x)},
-		nativeobj.Label{Id: 0},
+		nativeobj.Label{0},
 		nativeobj.JumpIf{Cond: nativeobj.CEq, A: 0, B: 2, To: 1},
 		nativeobj.Call{Dsts: []int{3}, Target: "q.F1", Args: []int{4}},
 		nativeobj.Arith{Dst: 0, Kind: nativeobj.ASub, A: 0, B: 1},
-		nativeobj.Jump{To: 0},
-		nativeobj.Label{Id: 1},
-		nativeobj.Return{Vals: []int{3}},
+		nativeobj.Jump{0},
+		nativeobj.Label{1},
+		nativeobj.Return{[]int{3}},
 	}
 	let p = twoFuncs(ops0, 5, 0, 1, ops1, 3, 1, 1)
 	let q = Inlined(p, true)

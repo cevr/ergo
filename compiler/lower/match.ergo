@@ -332,13 +332,31 @@ func matchBoundField(st fnb, x dense.ID[syntax.Node], se syntax.SelectorExpr) bo
 	name != ""
 }
 
+func stdRelative(stdRoot string, file string) string {
+	let mut root = stdRoot
+	for root.Len() > 1 && strings.HasSuffix(root, "/") {
+		root = root[0 : root.Len()-1]
+	}
+	if root == "" || !strings.HasPrefix(file, root+"/") {
+		return ""
+	}
+	file[root.Len()+1 : file.Len()]
+}
+
+test StdSiteIsUnderTheStdRootOnly {
+	assert stdRelative("../internal/sketch/std", "../internal/sketch/std/config/reader.ergo") == "config/reader.ergo"
+	assert stdRelative("/repo/std/", "/repo/std/builtin.ergo") == "builtin.ergo"
+	assert stdRelative("/repo/std", "/proj/internal/sketch/std/strings/x.ergo") == ""
+	assert stdRelative("/repo/std", "/repo/stdx/a.ergo") == ""
+	assert stdRelative("", "/repo/std/a.ergo") == ""
+}
+
 func matchDefectSite(st fnb, offset int) string {
 	let where = syntax.PositionOf(st.lines, offset)
 	let lineCol = strconv.Itoa(where.Line) + ":" + strconv.Itoa(where.Column)
-	let marker = "/internal/sketch/std/"
-	let ix = strings.Index(st.filePath, marker)
-	if ix >= 0 {
-		return "std/" + st.filePath[ix+marker.Len():st.filePath.Len()] + ":" + lineCol
+	let inStd = stdRelative(st.stdRoot, st.filePath)
+	if inStd != "" {
+		return "std/" + inStd + ":" + lineCol
 	}
 	if strings.HasPrefix(st.filePath, "std/") {
 		return st.filePath + ":" + lineCol
