@@ -319,11 +319,11 @@ func CheckSources(pkgs []Source) load.Program fails nativeplan.NotLowered {
 	let mem = fstest.NewMemory()
 	let mut targets = []string{}
 	mem.MkdirAll(sourceRoot) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return nativeplan.Refuse("read", "package", "cannot make \(sourceRoot) in memory")
 	}
 	mem.WriteFile(filepath.Join([]string{sourceRoot, "ergo.mod"}), "module \(module)\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return nativeplan.Refuse("read", "file", "cannot write ergo.mod in memory")
 	}
 	for src in pkgs {
@@ -333,12 +333,12 @@ func CheckSources(pkgs []Source) load.Program fails nativeplan.NotLowered {
 		let rel = if src.Path == module { "." } else { "./" + src.Path[module.Len()+1:src.Path.Len()] }
 		let dir = filepath.Join([]string{sourceRoot, rel})
 		mem.MkdirAll(dir) catch {
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			return nativeplan.Refuse("read", "package", "cannot make \(dir) in memory")
 		}
 		for i, f in src.Files {
 			mem.WriteFile(filepath.Join([]string{dir, f}), src.Texts[i]) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				return nativeplan.Refuse("read", "file", "cannot write \(f) in memory")
 			}
 		}
@@ -350,13 +350,13 @@ func CheckSources(pkgs []Source) load.Program fails nativeplan.NotLowered {
 			return nativeplan.Refuse("check", "discover", e.Path+": "+e.Reason)
 		case driver.ParseError as e:
 			return nativeplan.Refuse("check", "parse", driver.FormatParseError(e))
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return nativeplan.Refuse("read", "package", "cannot read the program in memory")
 		}
 		modcheck.CheckLoaded(store, sourceRoot, "", false, []string{}, 1) catch {
 		case driver.CycleError as e:
 			return nativeplan.Refuse("check", "cycle", driver.FormatCycle(e))
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return nativeplan.Refuse("read", "package", "cannot read the program in memory")
 		}
 	}

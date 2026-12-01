@@ -52,7 +52,7 @@ func reachGate(units []native.Unit, stops []frontStop) []native.Unit fails nativ
 	let mut global = Map[string, fnAt]{}
 	let mut methods = Map[string, []fnAt]{}
 	for ui, u in units {
-		let alias = pkgAliasOf(u.Path)
+		let alias = native.PkgAlias(u.Path)
 		let mut names = Map[string, int]{}
 		for fi, f in u.IR.Funcs {
 			let name = u.IR.Strs[int(f.Name)]
@@ -148,7 +148,7 @@ func reachGate(units []native.Unit, stops []frontStop) []native.Unit fails nativ
 // its own unit by its name, from any unit by its package's alias, or as
 // a method by its name.
 func stopReached(units []native.Unit, texts reachedTexts, st frontStop) bool {
-	let qualified = pkgAliasOf(units[st.unit].Path) + "__" + st.name
+	let qualified = native.PkgAlias(units[st.unit].Path) + "__" + st.name
 	if st.unit == units.Len()-1 && (st.name == "main" || st.name == "Main") {
 		return true
 	}
@@ -157,14 +157,6 @@ func stopReached(units []native.Unit, texts reachedTexts, st frontStop) bool {
 
 func refuseStop(units []native.Unit, st frontStop) []native.Unit fails nativeplan.NotLowered {
 	nativeplan.Refuse("lower", "stop", "\(units[st.unit].Path).\(st.name): \(st.why)")
-}
-
-// pkgAliasOf is the name the IR gives an imported package's members'
-// prefix (compiler/native's pkgAlias): its path with '_', '/', '.' and
-// '-' spelled "_u", "_s", "_d" and "_h".
-func pkgAliasOf(path string) string {
-	let out = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "_", "_u"), "/", "_s"), ".", "_d"), "-", "_h")
-	if out == "ergo" { "ergo_e" } else { out }
 }
 
 // UnreachedNeverChangesTheBuild: a function no run of the entry calls never

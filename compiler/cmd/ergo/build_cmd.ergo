@@ -710,7 +710,7 @@ func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 	}
 	let paths = programTargets(store, workDir) catch { case nativeplan.NotLowered: return "" }
 	let (rep, loaded) = executeCheckLoaded(CheckOptions{Paths: paths, Strict: false, Json: false, Fresh: false, Jobs: 1, Seed: 1, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}, workDir, []string{}) catch {
-	case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+	case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 		return ""
 	}
 	if !rep.Checked {
