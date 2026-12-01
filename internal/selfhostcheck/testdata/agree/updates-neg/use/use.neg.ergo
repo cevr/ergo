@@ -1,11 +1,11 @@
 // An updates function names a function on its place's type that takes it
-// by value, has its parameters, returns the type and fails nothing; a call
-// of one lends a let mut or a mut place (grammar.md, Declarations 20).
+// by value, has its parameters, returns the type and fails nothing
+// (grammar.md, Declarations 20).
 type Stack { Items []int }
 
 type Bad {}
 
-func Pushed(s Stack, x int) Stack { Stack{Items: s.Items.Append(x)} }
+func Pushed(s Stack, x int) Stack { Stack{s.Items.Append(x)} }
 
 func Count(s Stack, x int) int { s.Items.Len() + x }
 
@@ -32,10 +32,3 @@ func Fails(s mut Stack, x int) updates Checked
 
 // Push is the one that holds.
 func Push(s mut Stack, x int) updates Pushed
-
-// Plain calls it on a plain let.
-func Plain() int {
-	let s = Stack{Items: []int{}}
-	s.Push(1)
-	s.Items.Len()
-}

@@ -3,7 +3,7 @@
 // place.
 type Stack { Items []int }
 
-func Pushed(s Stack, x int) Stack { Stack{Items: s.Items.Append(x)} }
+func Pushed(s Stack, x int) Stack { Stack{s.Items.Append(x)} }
 
 func Push(s mut Stack, x int) updates Pushed
 
@@ -14,7 +14,7 @@ func fill(s mut Stack, n int) {
 }
 
 func grow(n int) int {
-	let mut s = Stack{Items: []int{}}
+	let mut s = Stack{[]int{}}
 	for i in 0..n {
 		s.Push(i)
 	}

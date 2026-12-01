@@ -988,10 +988,10 @@ func updatesShape(p mut parser, ty uint32, at uint32) {
 // function type ty, or none.
 func firstParamType(t Tree, ty uint32) uint32 {
 	let params = fixed(t, ty, 9, 3)
-	if params == none || items(t, params-uint32(1), 2) == 0 {
+	if items(t, params, 2) == 0 {
 		return none
 	}
-	fixed(t, item(t, params-uint32(1), 0), 11, 1)
+	fixed(t, item(t, params, 0), 11, 1)
 }
 
 type functionClaim { Pos uint32, Type uint32 }

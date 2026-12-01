@@ -985,6 +985,12 @@ type Sized { Size() int }
 func Size[T](xs []T) int implements Sized { 0 }
 func main() {}
 `, nil},
+	{"core forms", "a function updates its first parameter with another", `
+type Stack { Items []int }
+func Pushed(s Stack, x int) Stack { Stack{Items: s.Items.Append(x)} }
+func Push(s mut Stack, x int) updates Pushed
+func main() {}
+`, nil},
 	{"machine", "a machine type with an after entry", `
 type Closed {}
 type Open {}

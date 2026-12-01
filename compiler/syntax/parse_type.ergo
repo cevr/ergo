@@ -144,11 +144,14 @@ func parseSignatureWith(p mut parser, funcPos uint32, ctx int, lit bool, tps uin
 	// In a declaration `implements Contract` can start immediately
 	// after the parameters. A result type named `implements` still works.
 	let claim = ctx == ctxDecl && atImplements(p) && (peek(p, 1) == Ident || peek(p, 1) == Go)
+	// `updates G` ends a declaration's signature (grammar.md, Declarations
+	// 20); a result type named `updates` is followed by the body.
+	let upd = ctx == ctxDecl && isWord(p, "updates") && peek(p, 1) == Ident && (peek(p, 2) == Semicolon || peek(p, 2) == EOF || peek(p, 2) == RBrace)
 	if atOldTakes(p, ctx) {
 		errorAt(p, pos(p), 5, oldTakesText)
 		return noNode
 	}
-	if startsType(p) && !claim && !atDefects(p) && !atFactClause(p) {
+	if startsType(p) && !claim && !upd && !atDefects(p) && !atFactClause(p) {
 		let ty = parseResultType(p, ctx)
 		pushW(&p.t, mkField(&p.t, mark(p.t), none, some(ty), none, none, none, none, none, none, none, none, none))
 	}
