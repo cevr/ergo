@@ -363,9 +363,6 @@ func run(argv0 []string) fails os.Exit needs fs.Files | io.Stdout {
 		}
 	}
 	let mut arts = Map[string, option.Option[load.Art]]{}
-	// The packages outside the run hold resources too, read as the whole
-	// path reads them (its fixpoint over every loaded package): without
-	// them a held task of std task reads as an unused local.
 	let mut resDeps = Map[string, Map[string, bool]]{}
 	let mut grew = true
 	for grew {

@@ -3945,8 +3945,6 @@ func walkTypeAstMode(s mut store.Store, k Pkg, t mut Typer, p syntax.Parsed, pna
 								markBadNode(k, t, kn, uint8(1))
 							}
 						} else if !isInvalidT(*s, rt) && store.KindOfType(*s, rt) == store.KParam {
-							// A row parameter is no capability an entry
-							// can provide (context.go contextEntryKey).
 							t.LookupDiags = t.LookupDiags.Append(LookupDiag{File: t.file, At: kn, Code: "S108", Message: "a context entry names a capability, not a row parameter"})
 							markBadNode(k, t, kn, uint8(1))
 						} else if !isInvalidT(*s, rt) {

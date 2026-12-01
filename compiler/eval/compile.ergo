@@ -37,7 +37,13 @@ type FnBuilder {
 	TypeParamID []uint32,
 	CodeStart   uint32,
 	IsLaw       bool,
+	Writebacks  []Writeback,
 }
+
+// Writeback is a borrow of a place (&p.f, &xs[i]) passed to a call: the
+// place is copied into Slot before the call and Slot copied back into it
+// after, so the callee's writes reach the place.
+type Writeback { Slot uint32, Place dense.ID[syntax.Node] }
 
 // PendingClosure queues an anonymous function literal whose body compiles after its parent body.
 type PendingClosure {
@@ -328,6 +334,7 @@ func newBuilder(pkgIdx uint32, file uint32, fnIdx uint32, failsType uint32, retT
 		TypeParamID: tparamIDs,
 		CodeStart:   uint32(0),
 		IsLaw:       isLaw,
+		Writebacks:  []Writeback{},
 	}
 }
 

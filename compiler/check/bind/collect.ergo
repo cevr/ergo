@@ -82,6 +82,8 @@ func declareImport(s mut store.Store, f int, id dense.ID[syntax.Node], text stri
 // Go import (import go PATH), which no Ergo package answers.
 type importSpec { path string, name string, isGo bool }
 
+// importOf is the import is reads: import go [ALIAS] PATH has the go word
+// as its NamePos, with an alias or without.
 func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
 	let path = strings.TrimRight(strings.TrimLeft(nodeText(p, is.Path), "\""), "\"")
 	let mut last = path[strings.LastIndex(path, "/")+1 : path.Len()]
@@ -91,7 +93,6 @@ func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
 			last = last[0:dot]
 		}
 	}
-	// import go [ALIAS] PATH: the go word is its NamePos, an alias or not.
 	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	match dense.Unpack(is.Name) {
 	case option.Some{n}:
