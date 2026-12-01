@@ -63,45 +63,82 @@ type Desc { Drop bool, Share bool, Hash uint64 }
 type Table { Types []Type, by Map[string, int] }
 
 // Op is an instruction's operation.
-let OConst = uint8(1)
-let OStr = uint8(2)
-let OMove = uint8(3)
-let OBin = uint8(4)
-let OUn = uint8(5)
-let OConv = uint8(6)
-let OCall = uint8(7)
-let OExt = uint8(8)
-let ORec = uint8(9)
-let OField = uint8(10)
-let OSetField = uint8(11)
-let OVariant = uint8(12)
-let OTag = uint8(13)
-let OPayload = uint8(14)
-let OSlice = uint8(15)
-let OIndex = uint8(16)
-let OSetIndex = uint8(17)
-let OLen = uint8(18)
-let OAppend = uint8(19)
-let OSub = uint8(20)
-let OJump = uint8(21)
-let OBranch = uint8(22)
-let OLabel = uint8(23)
-let ORet = uint8(24)
-let OFail = uint8(25)
-let ODefect = uint8(26)
-let OFuncRef = uint8(27)
-let OCallValue = uint8(28)
-let OIsFail = uint8(29)
+// Ops are numbered by family: family f owns [f*40, f*40+40), and Family
+// is op / 40, so an emitter dispatches on the family and each family's
+// ops sit in one file. Within a family, numbers +0..+19 are MIR's, +20..+26
+// the CORE lane's, +27..+33 POLY's, +34..+39 SEQ's (the seam rule's
+// blocks: a lane appends in its own block, never renumbers another's).
+let FCore = uint8(0)
+let FAgg = uint8(1)
+let FSeq = uint8(2)
+let FCall = uint8(3)
+let FRc = uint8(4)
+let FIface = uint8(5)
 
+// Family is the family of op.
+func Family(op uint8) uint8 { op / 40 }
+
+// Core: scalars, copies and control.
+let OConst = uint8(1)
+let OMove = uint8(2)
+let OBin = uint8(3)
+let OUn = uint8(4)
+let OConv = uint8(5)
 // OZero D: D holds the zero value (SSA form: a local read before any
 // assignment).
-let OZero = uint8(30)
+let OZero = uint8(6)
+let OJump = uint8(7)
+let OBranch = uint8(8)
+let OLabel = uint8(9)
+let ORet = uint8(10)
+let OFail = uint8(11)
+let ODefect = uint8(12)
+// ops: CORE in Core (20..26, append only)
+// ops: POLY in Core (27..33, append only)
+// ops: SEQ in Core (34..39, append only)
 
-// ops: CORE (append only)
+// Agg: records, tuples and unions.
+let ORec = uint8(40)
+let OField = uint8(41)
+let OSetField = uint8(42)
+let OVariant = uint8(43)
+let OTag = uint8(44)
+let OPayload = uint8(45)
+let OIsFail = uint8(46)
+// ops: CORE in Agg (60..66, append only)
+// ops: POLY in Agg (67..73, append only)
+// ops: SEQ in Agg (74..79, append only)
 
-// ops: POLY (append only)
+// Seq: strings and slices.
+let OStr = uint8(80)
+let OSlice = uint8(81)
+let OIndex = uint8(82)
+let OSetIndex = uint8(83)
+let OLen = uint8(84)
+let OAppend = uint8(85)
+let OSub = uint8(86)
+// ops: CORE in Seq (100..106, append only)
+// ops: POLY in Seq (107..113, append only)
+// ops: SEQ in Seq (114..119, append only)
 
-// ops: SEQ (append only)
+// Call: calls, externs and function values.
+let OCall = uint8(120)
+let OExt = uint8(121)
+let OFuncRef = uint8(122)
+let OCallValue = uint8(123)
+// ops: CORE in Call (140..146, append only)
+// ops: POLY in Call (147..153, append only)
+// ops: SEQ in Call (154..159, append only)
+
+// Rc: counts (inserted by rc/ on the SSA form). None yet.
+// ops: CORE in Rc (180..186, append only)
+// ops: POLY in Rc (187..193, append only)
+// ops: SEQ in Rc (194..199, append only)
+
+// Iface: interface values. None yet.
+// ops: CORE in Iface (220..226, append only)
+// ops: POLY in Iface (227..233, append only)
+// ops: SEQ in Iface (234..239, append only)
 
 // Binary operators (OBin's C).
 let BAdd = 1
