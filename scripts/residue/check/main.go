@@ -17,7 +17,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 
 	"ergo.local/prototype/internal/residue"
@@ -27,10 +26,6 @@ import (
 )
 
 func main() {
-	// A run makes much short-lived garbage and exits: collect less often.
-	if os.Getenv("GOGC") == "" {
-		debug.SetGCPercent(400)
-	}
 	fix := flag.Bool("fix", false, "rewrite what a tool can fix (stale rows, derived lists) before checking")
 	ran := flag.Bool("ran", false, "print to stderr each rule that ran (not answered from the store) and its time")
 	root := flag.String("root", "", "the repository go run ./scripts/residue built this from")
