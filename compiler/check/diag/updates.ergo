@@ -92,25 +92,11 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 20)")
 	}
 	if gf.Params.Len() > 0 {
-		// A generic G is compared as X's dot call binds it: its parameters,
-		// renamed past F's own, are bound from its receiver and X.
-		let base = fn.Params.Len()
-		let mut rename = []dense.ID[store.TKey]{}
-		for i in 0..gf.Params.Len() {
-			rename = rename.Append(store.TParam(s, base+i))
-		}
-		let mut fr = infer.NewFrame()
-		let call = infer.Begin(&fr, gf.Rows, base)
-		if !infer.Unify(s, &fr, k.Unions, call, store.TSubst(s, infer.Unmarked(*s, gops[0]), rename), x) {
+		let bound = boundSig(s, k, fn.Params.Len(), gf, x)
+		if bound == gf.Sig {
 			return option.None
 		}
-		let mut unbound = -1
-		match infer.Finish(s, &fr, call, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
-		case option.Some{Value: targs}:
-			gops = store.OperandsOf(*s, store.TSubst(s, gf.Sig, targs))
-		case option.None:
-			return option.None
-		}
+		gops = store.OperandsOf(*s, bound)
 	}
 	let mut same = gn == n
 	for j in 1..n {
@@ -127,6 +113,29 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 		return at("S108", "\(fname) updates with \(gname), whose result is \(text), not the \(types.Text(*s, names, x)) it updates (grammar.md, Declarations 20)")
 	}
 	option.None
+}
+
+// boundSig is the signature of the generic G as X's dot call binds it, or
+// G's own when X does not bind it: G's parameters, renamed past the base
+// parameters of F, are bound from its receiver and X.
+func boundSig(s mut store.Store, k expr.Pkg, base int, gf expr.Fn, x dense.ID[store.TKey]) dense.ID[store.TKey] {
+	let mut rename = []dense.ID[store.TKey]{}
+	for i in 0..gf.Params.Len() {
+		rename = rename.Append(store.TParam(s, base+i))
+	}
+	let recv = store.TSubst(s, infer.Unmarked(*s, store.OperandsOf(*s, gf.Sig)[0]), rename)
+	let mut fr = infer.NewFrame()
+	let call = infer.Begin(&fr, gf.Rows, base)
+	if !infer.Unify(s, &fr, k.Unions, call, recv, x) {
+		return gf.Sig
+	}
+	let mut unbound = -1
+	match infer.Finish(s, &fr, call, []dense.ID[store.TKey]{}, []infer.Arg{}, false, &unbound) {
+	case option.Some{Value: targs}:
+		store.TSubst(s, gf.Sig, targs)
+	case option.None:
+		gf.Sig
+	}
 }
 
 // emptyRow is whether the row t lists nothing.
