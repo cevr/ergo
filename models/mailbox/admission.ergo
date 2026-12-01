@@ -52,22 +52,22 @@ type ASnd = A1{} | A2{} | A3{}
 type ASig = ASend{S ASnd} | ARun{}
 
 type Adm {
-	Pc      []int,
-	LookAt  []int,
-	EnqAt   []int,
-	Clock   int,
-	Count   int,
-	Queue   []int,
-	Queued  int,
-	Taken   int,
-	Rpc     int,
-	Unfair  bool,
-	Over    bool,
+	Pc     []int,
+	LookAt []int,
+	EnqAt  []int,
+	Clock  int,
+	Count  int,
+	Queue  []int,
+	Queued int,
+	Taken  int,
+	Rpc    int,
+	Unfair bool,
+	Over   bool,
 }
 
 func admFirst() Adm {
 	Adm{
-		Pc: []int{ALook, ALook, ALook}, LookAt: []int{-1, -1, -1}, EnqAt: []int{-1, -1, -1},
+		Pc:    []int{ALook, ALook, ALook}, LookAt: []int{-1, -1, -1}, EnqAt: []int{-1, -1, -1},
 		Clock: 0, Count: 0, Queue: []int{}, Queued: 0, Taken: 0, Rpc: RTake, Unfair: false, Over: false,
 	}
 }

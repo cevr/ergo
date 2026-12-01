@@ -68,7 +68,7 @@ type Named machine[Pair[S, S], E] {
 func signals(n int) []E {
 	let mut out = []E{}
 	for i in 0..n {
-		if i % 3 == 0 {
+		if i%3 == 0 {
 			out = out.Append(Hold)
 		} else {
 			out = out.Append(Flip)
