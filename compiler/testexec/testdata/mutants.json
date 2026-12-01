@@ -132,6 +132,16 @@
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
     },
     {
+      "name": "testexec-runs-bodies-refusal-stops-at-first",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tcontinue\n",
+      "to": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tbreak\n",
+      "rule": "A refusal names every undecided obligation and keeps the verdicts of the ones the evaluator decided.",
+      "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
+    },
+    {
       "name": "testexec-runs-bodies-select-ignores-run",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/testexec/evaluate.ergo",

@@ -11,8 +11,16 @@ import strings
 // by its verdict line's name ("" for the whole package), and why. bin/ergo
 // answers it with its compiled test binary; the self-hosted runner has no
 // compiled tier yet, so ergo test refuses the package with this, never a
-// verdict.
-type Undecided { Package string, Name string, Reason string }
+// verdict. Others is each further undecided obligation as "name: reason";
+// Decided is the verdict lines of the obligations the evaluator did decide
+// (bodies that ran), each marked EvaluatedMark.
+type Undecided { Package string, Name string, Reason string, Others []string, Decided string }
+
+// RefusalOf is the refusal of one obligation (name "" for the package) for
+// reason, with nothing else decided.
+func RefusalOf(pkg string, name string, reason string) Undecided {
+	Undecided{Package: pkg, Name: name, Reason: reason, Others: []string{}, Decided: ""}
+}
 
 // EvalSelection is the obligations an evaluated run answers, as the test
 // binary selects them: Law runs every run of the law of that title and no
@@ -86,7 +94,7 @@ func pkgIndexOf(prog eval.Program, pkgPath string) int {
 func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel EvalSelection, seed uint64, source string) EvalAnswer fails Undecided {
 	let at = pkgIndexOf(*prog, pkgPath)
 	if at < 0 {
-		return Undecided{Package: pkgPath, Name: "", Reason: "the evaluator did not load the package"}
+		return RefusalOf(pkgPath, "", "the evaluator did not load the package")
 	}
 	let pkgIdx = uint32(at)
 	let mut ordered = []uint32{}
@@ -109,6 +117,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 	let mut seen = Map[string, bool]{}
 	let mut used = uint64(0)
 	let mut ran = 0
+	let mut undecided = []string{}
+	let mut firstName = ""
+	let mut firstWhy = ""
 	for fnIdx in ordered {
 		cfg.Budget = eval.Budget{Steps: if budget.Steps > used { budget.Steps - used } else { uint64(1) }, Depth: budget.Depth, Bytes: budget.Bytes, CaseLimit: budget.CaseLimit}
 		let lv = eval.RunPropertyTarget(prog, (*prog).Witnesses, (*prog).RefSpecs, fnIdx, cfg)
@@ -116,29 +127,42 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		if lv.Steps > uint64(0) {
 			ran = ran + 1
 		}
+		let mut why = ""
 		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted {
-			let why = if lv.Reason != "" { lv.Reason } else { lv.Message }
-			return Undecided{Package: pkgPath, Name: lv.Name, Reason: eval.StatusName(lv.Status) + ": " + why}
+			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
+		} else if wanted.Get(lv.Name) == option.None {
+			why = "the evaluator runs an obligation the package does not declare under that name"
 		}
-		if wanted.Get(lv.Name) == option.None {
-			return Undecided{Package: pkgPath, Name: lv.Name, Reason: "the evaluator runs an obligation the package does not declare under that name"}
+		if why != "" {
+			if undecided.Len() == 0 {
+				firstName = lv.Name
+				firstWhy = why
+			}
+			undecided = undecided.Append(lv.Name + ": " + why)
+			continue
 		}
 		seen[lv.Name] = true
 		results = results.Append(lv)
 	}
 	for w in want {
-		if seen.Get(w) == option.None {
-			return Undecided{Package: pkgPath, Name: w, Reason: "the evaluator does not run it"}
+		if seen.Get(w) == option.None && !undecidedNamed(undecided, w) {
+			if undecided.Len() == 0 {
+				firstName = w
+				firstWhy = "the evaluator does not run it"
+			}
+			undecided = undecided.Append(w + ": the evaluator does not run it")
 		}
 	}
 	let (lines, stderr, exit, ok) = eval.FormatSummary(results, source)
 	if !ok {
-		return Undecided{Package: pkgPath, Name: "", Reason: "the evaluator has no verdict line for an obligation"}
+		return RefusalOf(pkgPath, "", "the evaluator has no verdict line for an obligation")
 	}
 	let mut b = strings.NewBuilder()
 	for i, line in lines {
 		if i == lines.Len()-1 {
-			b.WriteString(line + "\n")
+			if undecided.Len() == 0 {
+				b.WriteString(line + "\n")
+			}
 			break
 		}
 		let nl = strings.Index(line, "\n")
@@ -148,7 +172,19 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 			b.WriteString(line[0:nl] + EvaluatedMark() + line[nl:line.Len()] + "\n")
 		}
 	}
+	if undecided.Len() > 0 {
+		return Undecided{Package: pkgPath, Name: firstName, Reason: firstWhy, Others: undecided[1:undecided.Len()], Decided: b.String()}
+	}
 	EvalAnswer{Stdout: b.String(), Stderr: if stderr != "" { stderr + "\n" } else { "" }, Exit: exit, Ran: ran, Reported: results.Len()}
+}
+
+func undecidedNamed(undecided []string, name string) bool {
+	for u in undecided {
+		if strings.HasPrefix(u, name+": ") {
+			return true
+		}
+	}
+	false
 }
 
 func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fails Undecided {
@@ -161,7 +197,7 @@ func evaluateSource(src string, want []string, sel EvalSelection) EvalAnswer fai
 	}
 	let (prog0, errs) = eval.CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
 	if errs.Len() > 0 {
-		return Undecided{Package: "main", Name: "", Reason: errs[0].Reason}
+		return RefusalOf("main", "", errs[0].Reason)
 	}
 	let mut prog = prog0
 	try EvaluatePackage(&prog, "main", want, sel, uint64(1), "")
@@ -198,10 +234,12 @@ law SelectedRunReportsOnlyTheSelection(pickLaw bool) {
 }
 
 test UndeclaredOrUndecidedIsRefused {
-	let src = "test Alpha {\n\tassert 1 == 1\n}\n"
-	let _ = evaluateSource(src, []string{"Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
+	let src = "test Defect {\n\tlet xs = []int{}\n\tassert xs[1] == 0\n}\n\ntest Alpha {\n\tassert 1 == 1\n}\n"
+	let _ = evaluateSource(src, []string{"Defect", "Alpha", "Gamma"}, EvalSelection{Law: "", Run: ""}) catch {
 	case Undecided as u:
-		assert u.Name == "Gamma"
+		assert u.Name == "Defect"
+		assert u.Others.Len() == 1 && u.Others[0] == "Gamma: the evaluator does not run it"
+		assert u.Decided == "ok Alpha (evaluated)\n"
 		return
 	}
 	assert false

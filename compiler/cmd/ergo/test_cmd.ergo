@@ -464,13 +464,13 @@ func RunTestExec(args []string, workDir string, environ []string) int needs fs.F
 		let pkgPath = driver.PackagePath(pkgStore, targetTbl.PkgIndices[int(tid)])
 		let source = if effTargets.Len() == 1 { effTargets[0] } else { label }
 		if compileErrs.Len() > 0 {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: "", Reason: "the evaluator cannot compile the program: " + compileErrs[0].Reason}))
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, "", "the evaluator cannot compile the program: "+compileErrs[0].Reason)))
 			continue
 		}
 		let want = declaredVerdictNames(obStore, targetTbl.PkgIndices[int(tid)], evalSel)
 		let replayed = firstStored(stored, want)
 		if replayed != "" {
-			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.Undecided{Package: pkgPath, Name: replayed, Reason: "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet"}))
+			outcomes = outcomes.Append(refusedOutcome(label, tKey, testexec.RefusalOf(pkgPath, replayed, "ergo.cases holds a stored case for it, and the evaluator does not replay stored cases yet")))
 			continue
 		}
 		let a = testexec.EvaluatePackage(&evalProg, pkgPath, want, evalSel, effSeed, source) catch {
@@ -593,6 +593,10 @@ func firstStored(stored Map[string, bool], want []string) string {
 
 func refusedOutcome(label string, timingKey string, u testexec.Undecided) testexec.PackageOutcome {
 	let what = if u.Name != "" { u.Name + ": " } else { "" }
+	let mut more = ""
+	for o in u.Others {
+		more = more + "ergo test: " + label + ": refused: " + o + "\n"
+	}
 	testexec.PackageOutcome{
 		Label:      label,
 		TimingKey:  timingKey,
@@ -602,8 +606,8 @@ func refusedOutcome(label string, timingKey string, u testexec.Undecided) testex
 		ExitCode:   2,
 		DurationMs: int64(0),
 		Replays:    []string{},
-		Stdout:     "",
-		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n",
+		Stdout:     u.Decided,
+		Stderr:     "ergo test: " + label + ": refused: " + what + u.Reason + "; bin/ergo answers it with its compiled test binary, which is not self-hosted yet\n" + more,
 	}
 }
 
