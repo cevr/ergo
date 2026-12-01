@@ -377,7 +377,6 @@ func checkCompilerStaticDoD(t *testing.T, root string) {
 		"compiler/build/store_cap.ergo:DirItem.Size":                    true,
 		"compiler/build/store_cap.ergo:StoreStat.Size":                  true,
 		"compiler/build/store_cap.ergo:memState.NowSec":                 true,
-		"compiler/build/trim.ergo:TrimStamp.LastRunUnix":                true,
 		"compiler/foldfacts/foldfacts.ergo:Int.I":                       true,
 		"compiler/ir/ir.ergo:File.V":                                    true,
 		"compiler/lower/lower.ergo:CInt.I":                              true,

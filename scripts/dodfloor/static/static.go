@@ -91,7 +91,6 @@ var scalarInt64Payloads = map[string]bool{
 	"compiler/build/store_cap.ergo:DirItem.Size":                    true,
 	"compiler/build/store_cap.ergo:StoreStat.Size":                  true,
 	"compiler/build/store_cap.ergo:memState.NowSec":                 true,
-	"compiler/build/trim.ergo:TrimStamp.LastRunUnix":                true,
 }
 
 func isFloorOwnedFile(rel string) bool {
