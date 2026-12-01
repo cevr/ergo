@@ -1,0 +1,24 @@
+import compiler/regalloc
+
+// AllocFlow is f's shape as compiler/regalloc reads it: its slots and
+// parameters, each op's uses, definitions and successors, and the ops
+// that end a straight run.
+func AllocFlow(f Func) regalloc.Flow {
+	let m = targets(f)
+	let mut uses = [][]int{}
+	let mut defs = [][]int{}
+	let mut succs = [][]int{}
+	let mut ends = []bool{}
+	for i, op in f.Ops {
+		uses = uses.Append(OpUses(op))
+		defs = defs.Append(OpDefs(op))
+		succs = succs.Append(Succs(f, m, i))
+		ends = ends.Append(match op {
+		case Jump | JumpIf | Return | Trap:
+			true
+		case _:
+			false
+		})
+	}
+	regalloc.Flow{Slots: f.Slots.Len(), Params: f.Params.Len(), Uses: uses, Defs: defs, Succs: succs, Ends: ends}
+}

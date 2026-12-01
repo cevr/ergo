@@ -1,4 +1,4 @@
-import go strconv
+import strconv
 
 // The spellings of the token kinds (the Go scanner's Token.String): an
 // operator, keyword or reserved word is its text, any other kind its class

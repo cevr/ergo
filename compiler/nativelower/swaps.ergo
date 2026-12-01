@@ -1,5 +1,5 @@
 import compiler/objfmt
-import compiler/ssaopt
+import compiler/regalloc
 
 // A parallel copy of register words with no scratch register: the value
 // copies of one op (copyMany), where every register but the op's own may
@@ -19,8 +19,8 @@ type swapStep {
 // first; when only cycles are left (every Src is then a Dst, read by one
 // move only), the first move exchanges its two registers, and the move
 // that read its Dst reads its Src from then on.
-func swapSequence(moves []ssaopt.Move) []swapStep {
-	let mut pending = []ssaopt.Move{}
+func swapSequence(moves []regalloc.Move) []swapStep {
+	let mut pending = []regalloc.Move{}
 	for m in moves {
 		if m.Dst != m.Src {
 			pending = pending.Append(m)
@@ -45,11 +45,11 @@ func swapSequence(moves []ssaopt.Move) []swapStep {
 		}
 		let m = pending[0]
 		out = out.Append(swapStep{Dst: m.Dst, Src: m.Src, Swap: true})
-		let mut next = []ssaopt.Move{}
+		let mut next = []regalloc.Move{}
 		for q in pending[1:pending.Len()] {
 			let src = if q.Src == m.Dst { m.Src } else { q.Src }
 			if q.Dst != src {
-				next = next.Append(ssaopt.Move{Dst: q.Dst, Src: src})
+				next = next.Append(regalloc.Move{Dst: q.Dst, Src: src})
 			}
 		}
 		pending = next
@@ -59,7 +59,7 @@ func swapSequence(moves []ssaopt.Move) []swapStep {
 
 // emitSwaps emits moves as one parallel move (swapSequence): an exchange
 // is xchg.
-func emitSwaps(a mut objfmt.Amd64Asm, moves []ssaopt.Move) {
+func emitSwaps(a mut objfmt.Amd64Asm, moves []regalloc.Move) {
 	for st in swapSequence(moves) {
 		if st.Swap {
 			aluRR(a, uint32(0x87), st.Dst, st.Src)
@@ -73,14 +73,14 @@ func emitSwaps(a mut objfmt.Amd64Asm, moves []ssaopt.Move) {
 // and fan-outs included, running the steps one at a time leaves every
 // register as the parallel move does, and writes no other register.
 law SwapsAreParallel(codes []int) {
-	let mut moves = []ssaopt.Move{}
+	let mut moves = []regalloc.Move{}
 	let mut taken = []bool{false}.Repeat(8)
 	for c0 in codes {
 		let c = if c0 < 0 { -(c0 % 1000000) } else { c0 % 1000000 }
 		let d = c % 8
 		if !taken[d] {
 			taken[d] = true
-			moves = moves.Append(ssaopt.Move{Dst: uint8(d), Src: uint8((c / 8) % 8)})
+			moves = moves.Append(regalloc.Move{Dst: uint8(d), Src: uint8((c / 8) % 8)})
 		}
 	}
 	let mut want = []int{}

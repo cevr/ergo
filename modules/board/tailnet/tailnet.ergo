@@ -33,7 +33,7 @@ func NewProvider(logins []Login) Provider {
 			m = m.Put(key, l.Principal)
 		}
 	}
-	Provider{logins: m}
+	Provider{m}
 }
 
 func normalLogin(login string) string { strings.ToLower(strings.TrimSpace(login)) }
@@ -181,7 +181,7 @@ func sampleLogins() []Login {
 }
 
 func loginRequest(fields []http.Field) http.Request {
-	http.Request{Method: "POST", Path: "/mcp", RawPath: "/mcp", Query: []http.Field{}, Header: fields, Body: http.Buffered{Text: ""}}
+	http.Request{Method: "POST", Path: "/mcp", RawPath: "/mcp", Query: []http.Field{}, Header: fields, Body: http.Buffered{""}}
 }
 
 // ListedLoginIsItsPrincipal: a listed login, in any case, proves exactly its

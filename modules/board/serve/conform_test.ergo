@@ -10,7 +10,7 @@ func eventLogVerdict(trace string) string {
 	case explore.TraceError as e:
 		return "trace error at line \(e.Line): \(e.Why)"
 	}
-	let signals = []eventlog.Act{eventlog.Append{M: false}, eventlog.Append{M: true}, eventlog.Scan, eventlog.Register, eventlog.Notify, eventlog.Timeout}
+	let signals = []eventlog.Act{eventlog.Append{false}, eventlog.Append{true}, eventlog.Scan, eventlog.Register, eventlog.Notify, eventlog.Timeout}
 	match explore.Conform(explore.Taken(eventlog.Design, signals), obs, explore.Options{Hidden: 0, Stutter: false, Limit: 0}, []explore.Invariant[eventlog.World]{}) {
 	case explore.Conforms:
 		"conforms"

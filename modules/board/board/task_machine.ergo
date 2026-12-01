@@ -241,7 +241,7 @@ func taskStep(s TaskWorld, act TaskAct) machines.Decision[TaskWorld, string] {
 		}
 		let fixed = match nextBoard.Tasks.Get(taskSlotID(a.T)) {
 		case option.Some[TaskRecord] as tr:
-			State{..nextBoard, Tasks: nextBoard.Tasks.Put(taskSlotID(a.T), TaskRecord{..tr.Value, State: if IsTaskReady(tr.Value.State) { TaskReady{ReadyAt: taskClaimNow} } else { tr.Value.State }})}
+			State{..nextBoard, Tasks: nextBoard.Tasks.Put(taskSlotID(a.T), TaskRecord{..tr.Value, State: if IsTaskReady(tr.Value.State) { TaskReady{taskClaimNow} } else { tr.Value.State }})}
 		case option.None:
 			nextBoard
 		}

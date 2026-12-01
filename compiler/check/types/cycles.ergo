@@ -590,7 +590,7 @@ func ImportPath(p syntax.Parsed, name string) string {
 		let j = syntax.TokStartingAt(p, syntax.NodePos(p, is.Path))
 		let path = strings.TrimRight(strings.TrimLeft(if j < 0 { "" } else { syntax.TokText(p, j) }, "\""), "\"")
 		let alias = match dense.Unpack(is.Name) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			NameText(p, n)
 		case option.None:
 			path[strings.LastIndex(path, "/")+1 : path.Len()]

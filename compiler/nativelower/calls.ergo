@@ -1,7 +1,7 @@
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
-import compiler/ssaopt
+import compiler/regalloc
 
 // The lowering of calls: a call of a function by name and a function's
 // address.
@@ -128,7 +128,7 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 	}
 	// The result words arrive in retRegs: those of slots in memory are
 	// stored first, then the register ones move as one parallel move.
-	let mut moves = []ssaopt.Move{}
+	let mut moves = []regalloc.Move{}
 	let mut rw = 0
 	for d in x.Dsts {
 		for w in 0..c.fr.words[d] {
@@ -136,10 +136,10 @@ func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.C
 				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
 			}
 			let r = regAt(c.fr, d, w)
-			if r == ssaopt.Mem {
+			if r == regalloc.Mem {
 				storeWord(a, c.fr, d, w, retRegs[rw])
 			} else {
-				moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})
+				moves = moves.Append(regalloc.Move{Dst: r, Src: retRegs[rw]})
 			}
 			rw = rw + 1
 		}

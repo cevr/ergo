@@ -320,7 +320,7 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 		case option.None:
 			"global"
 		}
-		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, repo, run, "session-reported", s.Unit, "session \(s.ID) reported at rev \(s.Rev)", "ledger", "")}
+		option.Some[EventStreamEntry]{makeTransitionEntry(seq, repo, run, "session-reported", s.Unit, "session \(s.ID) reported at rev \(s.Rev)", "ledger", "")}
 	case LedgerEventAppended as e:
 		let ev = e.Event
 		option.Some[EventStreamEntry]{Value: EventStreamEntry{
