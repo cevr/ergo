@@ -483,6 +483,11 @@ func (p *irPrinter) expr(x *irExpr, typed bool) gx {
 		return p.builtin(x)
 	case "conv", "toiface":
 		typ := p.typ(x.T)
+		if x.K == "conv" {
+			if v, ok := wrappedConst(x.X, typ); ok {
+				return gx{p.typeOperand(typ) + "(" + v + ")", typ, 7}
+			}
+		}
 		return gx{p.typeOperand(typ) + "(" + p.expr(x.X, x.K == "conv").s + ")", typ, 7}
 	case "assert":
 		e := p.expr(x.X, false)
@@ -927,4 +932,29 @@ func (p *irPrinter) typeOperand(t types.Type) string {
 		return s
 	}
 	return "(" + s + ")"
+}
+
+// wrappedConst is the value of a conversion of a negative integer constant
+// x to the unsigned integer type to, wrapped as the conversion of a value
+// wraps it: Go refuses the constant conversion (uint64(int64(-1)) does not
+// compile), and an inlined constant (math.MinInt64()) reaches one.
+func wrappedConst(x *irExpr, to types.Type) (string, bool) {
+	b, ok := to.Underlying().(*types.Basic)
+	if !ok || x == nil || x.K != "const" || b.Info()&types.IsUnsigned == 0 {
+		return "", false
+	}
+	n, err := strconv.ParseInt(x.V, 10, 64)
+	if err != nil || n >= 0 {
+		return "", false
+	}
+	u := uint64(n)
+	switch b.Kind() {
+	case types.Uint8:
+		u = uint64(uint8(u))
+	case types.Uint16:
+		u = uint64(uint16(u))
+	case types.Uint32:
+		u = uint64(uint32(u))
+	}
+	return strconv.FormatUint(u, 10), true
 }
