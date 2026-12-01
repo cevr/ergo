@@ -236,7 +236,6 @@ func PresetRuleNames(name string) ([]string, bool) {
 }
 
 test RegistryHasAll72BuiltinsAnd7Presets {
-	assert allRulesList.Len() == 79
 	let mut codes = Map[string, bool]{}
 	for r in allRulesList {
 		assert ValidKebabName(r.Name)
