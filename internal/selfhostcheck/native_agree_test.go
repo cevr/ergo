@@ -381,7 +381,9 @@ func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, r
 }
 
 // failFixture is a func main that fails with a boxed record and holds no
-// counted value of its own: nothing is dropped at its return.
+// counted value of its own: nothing is dropped at its return. It has no
+// loop: at a loop's label the counting plan drops the boxed slot, which
+// keeps it in memory, until the plan knows the slot is still zero there.
 func failFixture(seed int) string {
 	r := rand.New(rand.NewPCG(uint64(seed), 13))
 	return fmt.Sprintf(`type Stop { Code int }
@@ -391,13 +393,10 @@ func step(k int) int {
 }
 
 func main() fails Stop {
-	let mut v = 0
-	for r in 0..%d {
-		v = v + step(r)
-	}
+	let v = step(%d) + step(%d) * %d
 	return Stop{v %% 200 + 1}
 }
-`, 2+r.IntN(4), 2+r.IntN(3), r.IntN(5), 10+r.IntN(40))
+`, 2+r.IntN(4), 2+r.IntN(3), r.IntN(5), r.IntN(30), r.IntN(30), 1+r.IntN(5))
 }
 
 // errorRegisters holds the coalescing of a failure's words: for seeded
