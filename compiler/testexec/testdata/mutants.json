@@ -116,8 +116,8 @@
       "origin": "wf10 TESTEXEC-RUNS-BODIES",
       "file": "compiler/testexec/evaluate.ergo",
       "decl": "EvaluatePackage",
-      "from": "\t\tif seen.Get(w) == option.None {\n",
-      "to": "\t\tif false && seen.Get(w) == option.None {\n",
+      "from": "\t\tif seen.Get(w) == option.None && !undecidedNamed(undecided, w) {\n",
+      "to": "\t\tif false && seen.Get(w) == option.None && !undecidedNamed(undecided, w) {\n",
       "rule": "A declared obligation the evaluator does not run makes the package Undecided, never a shorter PASS.",
       "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
     },
@@ -130,6 +130,16 @@
       "to": "\t\t\t\tif true {\n\t\t\t\t\tlines = lines.Append(\"FAIL \" + o.Label + \" (exit \" + strconv.Itoa(o.ExitCode) + \")\")\n",
       "rule": "A one-package run that ends in a usage error or a refusal prints nothing on stdout, as bin/ergo does.",
       "killers": ["compiler/cmd/ergo:TestCmdRunsBodiesAndRefusesTheCompiledTier"]
+    },
+    {
+      "name": "testexec-runs-bodies-refusal-stops-at-first",
+      "origin": "wf10 TESTEXEC-RUNS-BODIES",
+      "file": "compiler/testexec/evaluate.ergo",
+      "decl": "EvaluatePackage",
+      "from": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tcontinue\n",
+      "to": "\t\t\tundecided = undecided.Append(lv.Name + \": \" + why)\n\t\t\tbreak\n",
+      "rule": "A refusal names every undecided obligation and keeps the verdicts of the ones the evaluator decided.",
+      "killers": ["compiler/testexec:UndeclaredOrUndecidedIsRefused"]
     },
     {
       "name": "testexec-runs-bodies-select-ignores-run",
