@@ -1467,6 +1467,11 @@ func collectStmtRefs(st mut fstate, id uint32, used mut []int, defined mut []int
 		}
 		try collectExprRefs(st, try word(st, id, 2), used, defined)
 		try collectListRefs(st, try word(st, id, 3), used, defined, true)
+	case "count":
+		appendUniqueInt(defined, int(int32(try word(st, id, 0))))
+		try collectExprRefs(st, try word(st, id, 1), used, defined)
+		try collectExprRefs(st, try word(st, id, 4), used, defined)
+		try collectListRefs(st, try word(st, id, 2), used, defined, true)
 	case "switch", "tswitch":
 		try collectExprRefs(st, try word(st, id, 0), used, defined)
 		try collectListRefs(st, try word(st, id, 1), used, defined, true)
@@ -1712,7 +1717,7 @@ func indexExpr(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj
 		return refuse(st, "index on non-slice")
 	}
 	let d = temp(st, slT.Elem)
-	emit(st, nativeobj.Index{Dst: d, Slice: sl, Idx: ix}, at)
+	emit(st, nativeobj.Index{Dst: d, Slice: sl, Idx: ix, Fields: []int{}}, at)
 	d
 }
 
@@ -1960,6 +1965,10 @@ func value(st mut fstate, id uint32) int fails nativeobj.Refused | nativeobj.Mal
 		}
 		return refuse(st, "literal of \(ts)")
 	case "field":
+		let (fused, fd) = try elemField(st, id)
+		if fused {
+			return fd
+		}
 		let base = try value(st, try word(st, id, 0))
 		let fname = try text(st, try word(st, id, 1))
 		if (*st).tp.defs[(*st).slots[base]].Kind == nativeobj.KUnion {
@@ -2190,6 +2199,94 @@ func evalIgnored(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.M
 	}
 }
 
+// elemField lowers xs[i].F.G, a field of a local slice's record element,
+// as one Index of the field's words, and says whether id was one; any
+// other field read is left to value, with nothing emitted.
+func elemField(st mut fstate, id uint32) (bool, int) fails nativeobj.Refused | nativeobj.Malformed {
+	let mut names = []string{}
+	let mut n = id
+	for kindName(st, n) == "field" {
+		names = names.Append(try text(st, try word(st, n, 1)))
+		n = try word(st, n, 0)
+	}
+	if kindName(st, n) != "index" || kindName(st, try word(st, n, 0)) != "local" {
+		return (false, 0)
+	}
+	let sl = try value(st, try word(st, n, 0))
+	let slT = (*st).tp.defs[(*st).slots[sl]]
+	if slT.Kind != nativeobj.KSlice {
+		return (false, 0)
+	}
+	let mut t = slT.Elem
+	let mut fields = []int{}
+	let mut i = names.Len() - 1
+	for i >= 0 {
+		if (*st).tp.defs[t].Kind != nativeobj.KStruct {
+			return (false, 0)
+		}
+		let (fi, ft) = try fieldLookup(st, t, names[i])
+		fields = fields.Append(fi)
+		t = ft
+		i = i - 1
+	}
+	let ix = try value(st, try word(st, n, 1))
+	if !nativeobj.KindIsInt((*st).tp.defs[(*st).slots[ix]].Kind) {
+		return refuse(st, "index with non-integer")
+	}
+	let d = temp(st, t)
+	emit(st, nativeobj.Index{Dst: d, Slice: sl, Idx: ix, Fields: fields}, posOf(st, id))
+	(true, d)
+}
+
+// storeElem lowers a store into a slice's element, xs[i] = v or
+// xs[i].F.G = v (op a compound store's operator), as one SetIndex, and
+// says whether the target was one.
+func storeElem(st mut fstate, lhsNode uint32, op string, rhs int, at pos) bool fails nativeobj.Refused | nativeobj.Malformed {
+	let mut names = []string{}
+	let mut n = lhsNode
+	for kindName(st, n) == "field" {
+		names = names.Append(try text(st, try word(st, n, 1)))
+		n = try word(st, n, 0)
+	}
+	if kindName(st, n) != "index" {
+		return false
+	}
+	let sl = try value(st, try word(st, n, 0))
+	let ix = try value(st, try word(st, n, 1))
+	let slT = (*st).tp.defs[(*st).slots[sl]]
+	if slT.Kind != nativeobj.KSlice {
+		return refuse(st, "element store on non-slice")
+	}
+	if !nativeobj.KindIsInt((*st).tp.defs[(*st).slots[ix]].Kind) {
+		return refuse(st, "index with non-integer")
+	}
+	let mut t = slT.Elem
+	let mut fields = []int{}
+	let mut i = names.Len() - 1
+	for i >= 0 {
+		let (fi, ft) = try fieldLookup(st, t, names[i])
+		if (*st).tp.defs[t].Kind != nativeobj.KStruct {
+			return refuse(st, "element field store through a pointer")
+		}
+		fields = fields.Append(fi)
+		t = ft
+		i = i - 1
+	}
+	let mut val = rhs
+	if op != "" {
+		let old = temp(st, t)
+		emit(st, nativeobj.Index{Dst: old, Slice: sl, Idx: ix, Fields: fields}, at)
+		let next = temp(st, t)
+		emit(st, nativeobj.Arith{Dst: next, Kind: try arithOf(st, op), A: old, B: rhs}, at)
+		val = next
+	}
+	if (*st).slots[val] != t {
+		return refuse(st, "element store value type mismatch")
+	}
+	emit(st, nativeobj.SetIndex{Slice: sl, Idx: ix, Fields: fields, Val: val}, at)
+	true
+}
+
 func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at pos) fails nativeobj.Refused | nativeobj.Malformed {
 	let rhs = try value(st, rhsNode)
 	let lhsKind = kindName(st, lhsNode)
@@ -2239,6 +2336,9 @@ func storePlace(st mut fstate, lhsNode uint32, op string, rhsNode uint32, at pos
 		} else {
 			emit(st, nativeobj.Store{Ptr: ptr, Val: nextVal}, at)
 		}
+		return
+	}
+	if try storeElem(st, lhsNode, op, rhs, at) {
 		return
 	}
 	if lhsKind == "field" {
@@ -2736,6 +2836,30 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 			emit(st, nativeobj.Jump{To: top}, at)
 			emit(st, nativeobj.Label{Id: end}, at)
 		}
+	case "count":
+		// for v := X; v < Y; v++ (the Go text's form): Y is read before
+		// each round, a continue goes to the step.
+		let iv = try local(st, try word(st, id, 0))
+		move(st, iv, try value(st, try word(st, id, 1)), at)
+		let bodyStmts = try list(st, try word(st, id, 2))
+		let top = label(st)
+		let body = label(st)
+		let step = label(st)
+		let end = label(st)
+		emit(st, nativeobj.Label{Id: top}, at)
+		let bound = try value(st, try word(st, id, 4))
+		emit(st, nativeobj.JumpIf{Cond: nativeobj.CLt, A: iv, B: bound, To: body}, at)
+		emit(st, nativeobj.Jump{To: end}, at)
+		emit(st, nativeobj.Label{Id: body}, at)
+		pushLoop(st, step, end)
+		try stmtList(st, bodyStmts)
+		popLoop(st)
+		emit(st, nativeobj.Label{Id: step}, at)
+		let one = temp(st, (*st).slots[iv])
+		emit(st, nativeobj.Const{Dst: one, V: 1}, at)
+		emit(st, nativeobj.Arith{Dst: iv, Kind: nativeobj.AAdd, A: iv, B: one}, at)
+		emit(st, nativeobj.Jump{To: top}, at)
+		emit(st, nativeobj.Label{Id: end}, at)
 	case "range":
 		if try text(st, try word(st, id, 5)) != "" {
 			return refuse(st, "labelled loop")
@@ -2792,7 +2916,7 @@ func statement(st mut fstate, id uint32) fails nativeobj.Refused | nativeobj.Mal
 			emit(st, nativeobj.Jump{To: end}, at)
 			emit(st, nativeobj.Label{Id: body}, at)
 			if elemSlot >= 0 {
-				emit(st, nativeobj.Index{Dst: elemSlot, Slice: srcSlot, Idx: iv}, at)
+				emit(st, nativeobj.Index{Dst: elemSlot, Slice: srcSlot, Idx: iv, Fields: []int{}}, at)
 			}
 			pushLoop(st, step, end)
 			try stmtList(st, bodyStmts)

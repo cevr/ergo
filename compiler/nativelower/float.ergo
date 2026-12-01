@@ -1,22 +1,86 @@
 import compiler/nativeobj
 import compiler/nativeplan
 import compiler/objfmt
+import compiler/ssaopt
+import option
 
 // Floats live in their slots as their bits (nativeobj.KFloat32's in the
-// low 32 bits, zero above). An op loads its operands' bits to rax, rcx
-// and rdx, moves them to the float registers 0 to 2 (objfmt's float
-// forms), and moves the result's bits back: no float register is live
-// across an op, so calls and the slots' homes see words only.
+// low 32 bits, zero above). An op reads its operands where they live: a
+// constant from its .rodata word, a frame word as the SSE instruction's
+// memory operand, a register by a move to a float register (0 to 2,
+// objfmt's float forms); its result goes straight to the destination's
+// home. No float register is live across an op, so calls and the slots'
+// homes see words only.
 
 func isDouble(k int) bool { k == nativeobj.KFloat64 }
 
-func emitFloatArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
+// plainFloat says float slot s is read from its own home: neither an
+// address of the frame nor a length that another slot holds.
+func plainFloat(fr frame, s int) bool { fr.addr.Get(s) == option.None && fr.lens.Get(s) == option.None }
+
+// floatIn puts the float of slot s in float register x.
+func floatIn(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, s int, x uint8, d bool) {
+	match immOf(c.fr, s) {
+	case option.Some as v:
+		a.FloatLoadSym(x, objfmt.RodataWord(o, uint64(v.Value)), d)
+		return
+	case option.None:
+	}
+	if !plainFloat(c.fr, s) {
+		loadWord(a, c.fr, s, 0, rax)
+		a.FloatFromBits(x, rax, d)
+		return
+	}
+	let r = regAt(c.fr, s, 0)
+	if r == ssaopt.Mem {
+		a.FloatLoadMem(x, objfmt.X64Rbp, -c.fr.off[s], d)
+	} else {
+		a.FloatFromBits(x, r, d)
+	}
+}
+
+// floatApply is float register 0 = itself op the float of slot s.
+func floatApply(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, op int, s int, d bool) {
+	match immOf(c.fr, s) {
+	case option.Some as v:
+		a.FloatArithSym(op, uint8(0), objfmt.RodataWord(o, uint64(v.Value)), d)
+		return
+	case option.None:
+	}
+	if plainFloat(c.fr, s) && regAt(c.fr, s, 0) == ssaopt.Mem {
+		a.FloatArithMem(op, uint8(0), objfmt.X64Rbp, -c.fr.off[s], d)
+		return
+	}
+	floatIn(a, o, c, s, uint8(1), d)
+	a.FloatArith(op, uint8(0), uint8(1), d)
+}
+
+// floatOut writes float register x to slot s's home, as storeWord
+// writes a word: a single's bits zero-extended.
+func floatOut(a mut objfmt.Amd64Asm, c fnCtx, s int, x uint8, d bool) {
+	let r = regAt(c.fr, s, 0)
+	if r == ssaopt.Mem && d {
+		a.FloatStoreMem(x, objfmt.X64Rbp, -c.fr.off[s])
+		return
+	}
+	if r == ssaopt.Mem {
+		a.FloatToBits(rax, x, false)
+		storeWord(a, c.fr, s, 0, rax)
+		return
+	}
+	a.FloatToBits(r, x, d)
+	if ssaopt.IsSplit(c.fr.alloc, s) {
+		objfmt.StoreMem(a, r, objfmt.X64Rbp, -c.fr.off[s])
+	}
+}
+
+func emitFloatArith(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Arith) fails nativeplan.NotLowered {
 	let k = slotKind(c, x.Dst)
 	let d = isDouble(k)
-	loadWord(a, c.fr, x.A, 0, rax)
-	loadWord(a, c.fr, x.B, 0, rcx)
 	if x.Kind == nativeobj.AXor {
 		// On the bits: a negation's sign flip.
+		loadWord(a, c.fr, x.A, 0, rax)
+		loadWord(a, c.fr, x.B, 0, rcx)
 		aluRR(a, uint32(0x31), rax, rcx)
 		storeWord(a, c.fr, x.Dst, 0, rax)
 		return
@@ -25,23 +89,24 @@ func emitFloatArith(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.Arith) fails nat
 	if op < 0 {
 		return nativeplan.Refuse("lower", "Arith on "+nativeplan.KindName(k), "only + - * / and negation of a float are lowered")
 	}
-	a.FloatFromBits(uint8(0), rax, d)
-	a.FloatFromBits(uint8(1), rcx, d)
-	a.FloatArith(op, uint8(0), uint8(1), d)
-	a.FloatToBits(rax, uint8(0), d)
-	storeWord(a, c.fr, x.Dst, 0, rax)
+	floatIn(a, o, c, x.A, uint8(0), d)
+	floatApply(a, o, c, op, x.B, d)
+	floatOut(a, c, x.Dst, uint8(0), d)
 }
 
 // emitFloatJumpIf branches as the IEEE compare of nativeobj's JumpIf on
-// floats: CLt and CGe are both false with a NaN.
-func emitFloatJumpIf(a mut objfmt.Amd64Asm, c fnCtx, x nativeobj.JumpIf, to uint32) {
+// floats (CLt and CGe are both false with a NaN), or, when neg, as its
+// complement (both true with a NaN): never a jump over a jump.
+func emitFloatJumpIf(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.JumpIf, to uint32, neg bool) {
 	let d = isDouble(slotKind(c, x.A))
-	loadWord(a, c.fr, x.A, 0, rax)
-	loadWord(a, c.fr, x.B, 0, rcx)
-	a.FloatFromBits(uint8(0), rax, d)
-	a.FloatFromBits(uint8(1), rcx, d)
+	floatIn(a, o, c, x.A, uint8(0), d)
+	floatIn(a, o, c, x.B, uint8(1), d)
 	let rel = if x.Cond == nativeobj.CLt { objfmt.CondLt } else if x.Cond == nativeobj.CGe { objfmt.CondGe } else if x.Cond == nativeobj.CEq { objfmt.CondEq } else { objfmt.CondNe }
-	a.FloatJumpIf(rel, uint8(0), uint8(1), d, to)
+	if neg {
+		a.FloatJumpUnless(rel, uint8(0), uint8(1), d, to)
+	} else {
+		a.FloatJumpIf(rel, uint8(0), uint8(1), d, to)
+	}
 }
 
 func isUnsigned64(k int) bool { k == nativeobj.KUint || k == nativeobj.KUint64 || k == nativeobj.KUintptr }

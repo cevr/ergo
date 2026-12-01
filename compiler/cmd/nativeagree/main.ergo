@@ -302,7 +302,7 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 		for c in 0..agree.Cases {
 			let k = agree.Seed(c)
 			let name = kind + "\(c)"
-			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "share" { agree.ShareSource(k) } else if kind == "tuple" { agree.TupleSource(k) } else { agree.ContextSource(k) })
+			try write(dir+"/"+name+".ergo", if kind == "escape" { agree.EscapeSource(k) } else if kind == "extern" { agree.ExternSource(k) } else if kind == "exit" { agree.ExitSource(k) } else if kind == "env" { agree.EnvSource(k) } else if kind == "generic" { agree.GenericSource(k) } else if kind == "string" { agree.StringSource(k) } else if kind == "scope" { agree.ScopeSource(k) } else if kind == "float" { agree.FloatSource(k) } else if kind == "floatexpr" { agree.FloatExprSource(k) } else if kind == "share" { agree.ShareSource(k) } else if kind == "tuple" { agree.TupleSource(k) } else { agree.ContextSource(k) })
 			try write(dir+"/"+name+".eval", "error\ncompiler/eval does not run a func main")
 			manifest.WriteString("\(name) \(kind) \(k) main\n")
 		}

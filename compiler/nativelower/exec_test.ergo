@@ -759,7 +759,7 @@ test NativeRefusesWhatItDoesNotLower {
 		[][]byte{}
 	}
 	assert missing == "check import"
-	let rec = "type P { X int, Y int }\n\nfunc Main(argc int) int {\n\tlet xs = []P{P{X: 1, Y: 2}}\n\targc + len(xs)\n}\n"
+	let rec = "type P { X int, S string }\n\nfunc Main(argc int) int {\n\tlet xs = []P{P{X: 1, S: \"a\"}}\n\targc + len(xs)\n}\n"
 	let mut refused = ""
 	let _ = Build("prog", "prog.ergo", rec) catch {
 	case nativeplan.NotLowered as n:

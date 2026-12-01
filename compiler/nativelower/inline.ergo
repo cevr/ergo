@@ -225,7 +225,7 @@ func renamed(op nativeobj.Op, to []int) nativeobj.Op {
 	case nativeobj.UnionData as x:
 		nativeobj.UnionData{Dst: to[x.Dst], Src: to[x.Src], Tag: x.Tag}
 	case nativeobj.Index as x:
-		nativeobj.Index{Dst: to[x.Dst], Slice: to[x.Slice], Idx: to[x.Idx]}
+		nativeobj.Index{..x, Dst: to[x.Dst], Slice: to[x.Slice], Idx: to[x.Idx]}
 	case nativeobj.StringIndex as x:
 		nativeobj.StringIndex{Dst: to[x.Dst], Str: to[x.Str], Idx: to[x.Idx]}
 	case _:
