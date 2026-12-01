@@ -232,7 +232,7 @@ func tapeProgram(seed int64) string {
 
 // TestStdEvidenceAdmitsOnlyProvedCurrent: for every law of std json's
 // provider, the std ledger's evidence admits the law exactly when its
-// entry is proved and its digest current; the entry made tested, or its
+// entry under the host's build is proved and its digest current; the entry made tested, or its
 // digest changed, is refused (owner q115: only proved laws change code).
 // The texts cannot show it: a tested law that is true writes the same
 // text. Mutants wt-admit-tested, wt-admit-stale.
@@ -256,11 +256,17 @@ func TestStdEvidenceAdmitsOnlyProvedCurrent(t *testing.T) {
 		t.Fatal("no json.Text in the checked program")
 	}
 	e := newShippedEvidence(jsonPkg)
-	admitted := 0
+	admitted, listed := 0, 0
+	var build string
 	for prov, rules := range newRewriter(jsonPkg, nil).rules {
 		for _, r := range rules {
-			key := ledgerKey(LedgerNames(nil).law(r.law), LedgerNames(nil).provider(prov), "", "")
+			law, provName := LedgerNames(nil).law(r.law), LedgerNames(nil).provider(prov)
+			_, _, build = e.ledger.digest(ledgerKey(law, provName, "", ""), r.law, prov, "")
+			key := ledgerKey(law, provName, "", build)
 			entry, found := e.entries[key]
+			if found {
+				listed++
+			}
 			got, why := e.Admit(r.law, prov, RewriteInstance{})
 			if want := found && entry.Verdict == "proved"; got != want {
 				t.Fatalf("%s (%+v): admitted %v, want %v (%s)", key, entry, got, want, why)
@@ -277,6 +283,9 @@ func TestStdEvidenceAdmitsOnlyProvedCurrent(t *testing.T) {
 			}
 			e.entries[key] = entry
 		}
+	}
+	if listed == 0 {
+		t.Skipf("the shipped ledger holds no law of json's provider under %s, the build this host makes: its entries are made on linux/amd64 (scripts/stdlaws)", build)
 	}
 	if admitted == 0 {
 		t.Fatal("the std ledger admits no law of json's provider")
