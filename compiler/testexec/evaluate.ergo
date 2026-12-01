@@ -130,6 +130,9 @@ func EvaluatePackage(prog mut eval.Program, pkgPath string, want []string, sel E
 		let mut why = ""
 		if lv.Status != eval.StatusPassed && lv.Status != eval.StatusRefuted {
 			why = eval.StatusName(lv.Status) + ": " + (if lv.Reason != "" { lv.Reason } else { lv.Message })
+			if lv.Site.File != "" {
+				why = why + " at " + lv.Site.File + ":" + strconv.Itoa(int(lv.Site.Line)) + ":" + strconv.Itoa(int(lv.Site.Col))
+			}
 		} else if wanted.Get(lv.Name) == option.None {
 			why = "the evaluator runs an obligation the package does not declare under that name"
 		} else {

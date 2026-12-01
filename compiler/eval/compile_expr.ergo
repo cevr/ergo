@@ -1679,6 +1679,29 @@ test BorrowOfAPlaceReachesThePlace {
 	assert lines[0] == "ok Borrows"
 }
 
+// The smallest repro of "cannot index value (tag 0, type 0 ())" (wf10
+// TESTEXEC-RUNS-BODIES: slices.AppendAll, an extern of Go's append, had no
+// native, so its call ran no code and gave an empty slice: the parser's
+// extra words were lost and every syntax.Item failed): an extern the
+// evaluator has no native for is a defect naming it, and AppendAll is
+// Concat's native.
+test ExternWithoutANativeIsADefect {
+	let src = "extern go strings.ToUpper func up(s string) string\n\ntest Upper {\n\tassert up(\"a\") == \"A\"\n}\n"
+	let unit = load.Unit{
+		Tab:   load.TablesOf("", ""),
+		Files: []bind.File{bind.File{Name: "p.ergo", Parsed: syntax.Parse(src)}},
+		Paths: []string{"p.ergo"},
+		Path:  "main",
+		Dir:   ".",
+	}
+	let (prog0, _) = CompileProgram(load.LoadAll([]load.Unit{unit}, []types.Iface{}, 1))
+	let mut prog = prog0
+	let (vs, _) = EvalPackageLaws(&prog, prog.RootPkg, DefaultLawRunConfig(DefaultBudget(), uint64(1)))
+	assert vs.Len() == 1 && vs[0].Status == StatusDefect
+	assert strings.Contains(vs[0].Reason+vs[0].Message, "the evaluator has no native for extern main.up")
+	assert ResolveStdNativeID("slices", "AppendAll") == NatConcat
+}
+
 // The smallest repro of the scanner's split `>=` (wf10
 // TESTEXEC-RUNS-BODIES: syntax.Scan gave `>` then `=`, so semhash's law
 // test failed in the self-built evaluator): a local whose value is an if
