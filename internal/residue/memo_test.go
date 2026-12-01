@@ -3,13 +3,13 @@ package residue
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"ergo.local/prototype/internal/residue/source"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -17,12 +17,13 @@ import (
 // fresh one. A rule's answer is kept by the digests of the files its
 // inputs name, and a rule's work on one file by that file's, so the run
 // is right exactly when no rule (and no work kept per file) reads a file
-// its key does not hold. The first run, the rules one at a time with no
-// kept answer, records every read and fails on one outside the reader's
+// its key does not hold. The first run, with no kept answer and the rules
+// at once, records every read and fails on one outside the reader's
 // inputs; the second, from the answers the first kept, prints the same
 // report. Neither run fixes, so neither changes a byte of the tree (a
-// check writes no file). Mutants: residue-memo-input-dropped (a rule's inputs lose a
-// glob), residue-memo-file-key-wrong (memoFile keys on no file).
+// check writes no file). Mutants: residue-memo-input-dropped (a rule's
+// inputs lose a glob), residue-memo-file-key-wrong (memoFile keys on no
+// file).
 func TestMemoKeepsWhatARuleReads(t *testing.T) {
 	top, err := exec.Command("git", "--no-optional-locks", "rev-parse", "--show-toplevel").Output()
 	if err != nil {
@@ -60,11 +61,11 @@ func treeDigest(t *testing.T, repo string) string {
 	}
 	h := sha256.New()
 	for _, p := range listing {
-		var st syscall.Stat_t
-		if err := syscall.Lstat(filepath.Join(repo, p), &st); err != nil && !os.IsNotExist(err) {
+		st, err := source.StatOf(filepath.Join(repo, p))
+		if err != nil && !os.IsNotExist(err) {
 			t.Fatal(err)
 		}
-		fmt.Fprintf(h, "%s\x00%d %d %d\n", p, st.Size, st.Mtim.Nano(), st.Ctim.Nano())
+		fmt.Fprintf(h, "%s\x00%d %d %d\n", p, st.Size, st.Mtime, st.Ctime)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
