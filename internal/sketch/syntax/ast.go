@@ -1072,6 +1072,11 @@ type (
 		Lbrace   Pos
 		Clauses  []*CaseClause
 		Rbrace   Pos
+		// From is "let" or "for" for the match the decoder makes of a
+		// let's or a for's alternatives (orpattern.go letAlternatives),
+		// which the checker checks as that let or for; "" for a match
+		// as written.
+		From string
 	}
 
 	// ForStmt is `for { }` or `for cond { }`.
