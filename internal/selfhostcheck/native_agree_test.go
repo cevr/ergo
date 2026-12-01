@@ -126,6 +126,7 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
 	t.Run("result-registers", func(t *testing.T) { resultRegisters(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("scratch-registers", func(t *testing.T) { scratchRegisters(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("error-registers", func(t *testing.T) { errorRegisters(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
@@ -302,9 +303,13 @@ func main() fails Stop {
 // status and stderr of the failing main), and in each the counted guard
 // holds (nativeagree moves: the result moves the allocation leaves):
 // pick builds its Option in the result registers (no move at either
-// return), and the caller moves at most one word of what arrives (the
-// tag, which the match copies while the Option is still live). Without
-// the result registers both returns moved every register word. It counts
+// return), and main_1's results (what arrives from pick, and the error it
+// returns) take no more moves than pick returns words. A word left in its
+// frame word counts as a move: a store and a load cost at least that.
+// main_1 drops xs at its return, so its error waits out that call in
+// callee-saved registers (two moves); the tag arrives and is copied while
+// the Option is still live (one). Without the result registers both of
+// pick's returns moved every register word. It counts
 // moves; it never times. Dead-store elimination leaves pick one Zero
 // (the None's payload, which its Option carries); the zeroing of its
 // result on both paths is gone (nativeagree ops).
@@ -327,20 +332,24 @@ func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, r
 		if err != nil {
 			t.Fatalf("nativeagree moves: %v\n%s", err, moves)
 		}
-		seen := map[string]bool{}
+		got := map[string]int{}
+		pickWords := -1
 		for _, line := range strings.Split(moves, "\n") {
 			f := strings.Fields(line)
-			if len(f) != 3 {
+			if len(f) != 4 || strings.HasPrefix(line, " ") {
 				continue
 			}
 			n, _ := strconv.Atoi(f[1])
-			if (f[0] == "main_1" && n > 1) || (f[0] == "pick" && n != 0) {
-				t.Fatalf("seed %d: %s's result words take %s moves, want %s:\n%s\nsource:\n%s", seed, f[0], f[1], map[bool]string{true: "at most 1", false: "0"}[f[0] == "main_1"], moves, src)
+			got[f[0]] = n
+			if f[0] == "pick" {
+				pickWords, _ = strconv.Atoi(f[3])
 			}
-			seen[f[0]] = true
 		}
-		if !seen["main_1"] || !seen["pick"] {
+		if _, ok := got["main_1"]; !ok || pickWords < 0 {
 			t.Fatalf("seed %d: nativeagree moves printed no main_1 or pick:\n%s", seed, moves)
+		}
+		if got["pick"] != 0 || got["main_1"] > pickWords {
+			t.Fatalf("seed %d: pick's returns take %d moves, want 0; main_1's results take %d, want at most pick's %d result words:\n%s\nsource:\n%s", seed, got["pick"], got["main_1"], pickWords, moves, src)
 		}
 		ops, err := runCompiler(t, ctx, tool, "ops", ir)
 		if err != nil {
@@ -367,6 +376,81 @@ func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, r
 		}
 		if nout != gout || nerr != gerr || nst != gst {
 			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/result-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
+		}
+	}
+}
+
+// failFixture is a func main that fails with a boxed record and holds no
+// counted value of its own: nothing is dropped at its return.
+func failFixture(seed int) string {
+	r := rand.New(rand.NewPCG(uint64(seed), 13))
+	return fmt.Sprintf(`type Stop { Code int }
+
+func step(k int) int {
+	if k %% %d == 0 { k / %d } else { k * 2 + %d }
+}
+
+func main() fails Stop {
+	let mut v = 0
+	for r in 0..%d {
+		v = v + step(r)
+	}
+	return Stop{v %% 200 + 1}
+}
+`, 2+r.IntN(4), 2+r.IntN(3), r.IntN(5), 10+r.IntN(40))
+}
+
+// errorRegisters holds the coalescing of a failure's words: for seeded
+// programs of failFixture, main_1's boxed Stop is built in the result
+// registers (the boxing writes its words after its allocation's call,
+// and the prologue zeroes a counted register word in place), so its
+// return moves nothing (nativeagree moves), and the native route agrees
+// with the Go route. A function that drops a counted value at its return
+// keeps what it returns in callee-saved registers across the drop.
+//
+// Mutants: nativelower-iface-scratch-all, nativelower-iface-not-reused,
+// nativelower-prologue-rax-always.
+func errorRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	for seed := 1; seed <= 4; seed++ {
+		dir := filepath.Join(tmp, "ir", "error-registers-"+strconv.Itoa(seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := failFixture(seed)
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ir := singleIR(t, ctx, cli, dir, dir)
+		moves, err := runCompiler(t, ctx, tool, "moves", ir)
+		if err != nil {
+			t.Fatalf("nativeagree moves: %v\n%s", err, moves)
+		}
+		found := false
+		for _, line := range strings.Split(moves, "\n") {
+			f := strings.Fields(line)
+			if len(f) == 4 && f[0] == "main_1" {
+				found = true
+				if f[1] != "0" {
+					t.Fatalf("seed %d: main_1's results take %s moves, want 0:\n%s\nsource:\n%s", seed, f[1], moves, src)
+				}
+			}
+		}
+		if !found {
+			t.Fatalf("seed %d: nativeagree moves printed no main_1:\n%s", seed, moves)
+		}
+		if why := nativeIRProgram(t, ctx, tool, dir, "fail", ir, rt); why != "" {
+			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "fail"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nout != gout || nerr != gerr || nst != gst {
+			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/error-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
 		}
 	}
 }

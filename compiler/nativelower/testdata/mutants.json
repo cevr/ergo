@@ -833,6 +833,54 @@
       ]
     },
     {
+      "name": "nativelower-iface-scratch-all",
+      "origin": "nativelower result coalescing of failures (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "opScratch",
+      "from": "\t\tif p.Types[f.Slots[x.Src]].Kind == nativeobj.KIface { allScratch } else { []uint8{} }\n",
+      "to": "\t\tif p.Types[f.Slots[x.Src]].Kind == nativeobj.KIface { allScratch } else { allScratch }\n",
+      "rule": "Boxing a value reserves no scratch: its words may be the result registers, so a returned failure moves nothing.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-iface-not-reused",
+      "origin": "nativelower result coalescing of failures (NB-6C r3)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "reusable",
+      "from": "\tcase nativeobj.MakeIface as x:\n\t\tp.Types[f.Slots[x.Src]].Kind != nativeobj.KIface\n\tcase nativeobj.FieldGet as x:\n",
+      "to": "\tcase nativeobj.MakeIface as x:\n\t\tp.Types[f.Slots[x.Src]].Kind != nativeobj.KIface && false\n\tcase nativeobj.FieldGet as x:\n",
+      "rule": "Boxing writes its words after its allocation's call: they need not wait out the call in callee-saved registers.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-prologue-rax-always",
+      "origin": "nativelower result coalescing of failures (NB-6C r3)",
+      "file": "compiler/nativelower/scratch.ergo",
+      "decl": "scratchOf",
+      "from": "\tif i == 0 && entryRax && ",
+      "to": "\tif i == 0 && (entryRax || true) && ",
+      "rule": "Op 0 reserves rax only when the prologue goes through it: a counted slot zeroed in its register may be rax.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
+      "name": "nativelower-entry-zero-skipped",
+      "origin": "nativelower result coalescing of failures (NB-6C r3)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "lowerFuncIn",
+      "from": "\t\t\t\tobjfmt.MovImm64(&a, r, uint64(0))\n\t\t\t\tstoreWord(&a, fr, s, w, r)\n",
+      "to": "\t\t\t\tstoreWord(&a, fr, s, w, r)\n",
+      "rule": "A counted or pinned slot in a register starts zero: the prologue zeroes the register itself.",
+      "killers": [
+        "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
+      ]
+    },
+    {
       "name": "nativelower-leaf-defect-without-frame",
       "origin": "nativelower regalloc",
       "file": "compiler/nativelower/lower.ergo",

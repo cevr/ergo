@@ -20,9 +20,13 @@ let resultPool = []uint8{rax, rdx, rcx}
 
 // ResultMovesOfIR are, for each function of the IR file src lowered as
 // LowerPackage lowers it, a line of its name, the register to register
-// moves its returns and its calls' results take (a result word in a
-// register other than the result register it leaves or arrives in) and
-// its result words. The counted guard of result coalescing reads them.
+// moves its returns and its calls' results take (a result word anywhere
+// but the result register it leaves or arrives in: a word in its frame
+// word costs a store and a load, at least a move), the result words of
+// all of them, and the words one of its returns carries; then a line of
+// where each of those words is, as "@op=r0,M" per Return or Call (r<n>
+// a register, M memory). The counted guard of result coalescing reads
+// them.
 func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
 	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows))))))
@@ -39,28 +43,37 @@ func ResultMovesOfIR(src IRSource) []string fails nativeplan.NotLowered {
 		let fr = try frameOf(p, f, plan, places, regPool)
 		let mut moves = 0
 		let mut words = 0
-		for op in f.Ops {
-			let vals = match op {
+		let mut results = -1
+		let mut wordsAt = ""
+		for i, op in f.Ops {
+			let (vals, ret) = match op {
 			case nativeobj.Return as x:
-				x.Vals
+				(x.Vals, true)
 			case nativeobj.Call as x:
-				x.Dsts
+				(x.Dsts, false)
 			case _:
-				[]int{}
+				([]int{}, false)
 			}
 			let mut rw = 0
 			for s in vals {
 				for w in 0..fr.words[s] {
 					let r = regAt(fr, s, w)
-					if r != ssaopt.Mem && rw < retRegs.Len() && r != retRegs[rw] {
+					wordsAt = wordsAt + (if rw == 0 { " @\(i)=" } else { "," }) + (if r == ssaopt.Mem { "M" } else { "r\(r)" })
+					if rw < retRegs.Len() && r != retRegs[rw] {
 						moves = moves + 1
 					}
 					words = words + 1
 					rw = rw + 1
 				}
 			}
+			if ret && results < 0 {
+				results = rw
+			}
 		}
-		out = out.Append("\(f.Name) \(moves) \(words)")
+		out = out.Append("\(f.Name) \(moves) \(words) \(if results < 0 { 0 } else { results })")
+		if wordsAt != "" {
+			out = out.Append(" " + wordsAt)
+		}
 	}
 	out
 }
@@ -78,9 +91,10 @@ func widened(p nativeobj.Package, f nativeobj.Func, req ssaopt.Request, first ss
 	let fr = frame{off: []int{0}.Repeat(k), words: req.Words, size: 0, sretOff: 0, alloc: first, imm: imm, addr: addr, saved: []uint8{}, clob: false, clobs: req.Clobber, leaf: false, tests: tests, lens: lens, bounded: bounded}
 	let pinned = pinnedList(f, nativeplan.PinnedSlots(p, f))
 	let sret = try returnsInMemory(p, f.Results, true)
+	let entryRax = prologueRax(f, req, fr, pinned)
 	let mut reserve = [][]uint8{}
 	for i, op in f.Ops {
-		reserve = reserve.Append(scratchOf(p, f, fr, pinned, sret, i, op))
+		reserve = reserve.Append(scratchOf(p, f, fr, pinned, sret, entryRax, i, op))
 	}
 	let mut fixed = req.Fixed.Clone()
 	for s in 0..k {
@@ -129,17 +143,41 @@ func raxIf(b bool) []uint8 {
 // for a jump, a label, a return or a call (whose moves go through
 // callerScratch), rax for a word through memory, rcx for a second operand
 // in memory, and all three for every form not read here. Op 0 reserves
-// rax too: the prologue moves the parameters and zeroes the counted slots
-// through it.
-func scratchOf(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sret bool, i int, op nativeobj.Op) []uint8 {
+// rax too when the prologue goes through it (prologueRax).
+func scratchOf(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sret bool, entryRax bool, i int, op nativeobj.Op) []uint8 {
 	let own = opScratch(p, f, fr, pinned, sret, op)
-	if i == 0 && !slices.Contains(own, rax) { own.Append(rax) } else { own }
+	if i == 0 && entryRax && !slices.Contains(own, rax) { own.Append(rax) } else { own }
+}
+
+// prologueRax says the prologue of req's function, its words placed as in
+// fr, writes rax: it loads a parameter passed on the stack into its frame
+// word, or zeroes a frame word of a pinned slot or one the counting plan
+// zeroes (Entry). Register words it writes directly, and the parameters'
+// register moves go through emitSwaps.
+func prologueRax(f nativeobj.Func, req ssaopt.Request, fr frame, pinned []int) bool {
+	let first = ssaopt.FirstWords(req.Words)
+	for s in 0..f.Slots.Len() {
+		let param = s < f.Params.Len()
+		let zeroed = slices.Contains(pinned, s) || (!param && s < req.Entry.Len() && req.Entry[s])
+		for w in 0..req.Words[s] {
+			let stack = param && req.Hints[first[s]+w] == ssaopt.Mem
+			if (zeroed || stack) && memWord(fr, s, w) {
+				return true
+			}
+		}
+	}
+	false
 }
 
 func opScratch(p nativeobj.Package, f nativeobj.Func, fr frame, pinned []int, sret bool, op nativeobj.Op) []uint8 {
 	match op {
 	case nativeobj.Label, nativeobj.Jump:
 		[]uint8{}
+		// Boxing clobbers (reusable): a slot live after it, its own words
+		// aside, was live across its call, so none is in a caller-saved
+		// register, and its form writes the type word last (emitOp).
+	case nativeobj.MakeIface as x:
+		if p.Types[f.Slots[x.Src]].Kind == nativeobj.KIface { allScratch } else { []uint8{} }
 	case nativeobj.Const as x:
 		raxIf(immOf(fr, x.Dst) == option.None && memWord(fr, x.Dst, 0))
 	case nativeobj.Zero as x:
