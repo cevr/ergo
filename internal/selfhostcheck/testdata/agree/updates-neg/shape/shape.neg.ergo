@@ -1,0 +1,7 @@
+// An updates function takes the place it updates as its first parameter,
+// written mut T (grammar.md, Declarations 20).
+type Stack { Items []int }
+
+func Pushed(s Stack, x int) Stack { Stack{Items: s.Items.Append(x)} }
+
+func Push(s Stack, x int) updates Pushed

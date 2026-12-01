@@ -3,7 +3,7 @@ package check
 import "strings"
 
 // updatesHolds checks an updates function `func F(p mut X, a A) updates
-// G` (grammar.md, Declarations 19) against G before its body, the
+// G` (grammar.md, Declarations 20) against G before its body, the
 // decoder's `*p = (*p).G(a)` (syntax/updates.go), is checked: G is a
 // function on X that X's dot call reaches and that takes X by value; its
 // parameters after the first are F's, its one result is X, and it fails
@@ -34,16 +34,16 @@ func (c *checker) updatesHolds(f *Func) bool {
 		}
 	}
 	if fn == nil {
-		c.errorf(g, CodeUnknown, "%s updates with %s, and %s has no function %s (grammar.md, Declarations 19)", f.Name, g.Name, c.localTypeText(x), g.Name)
+		c.errorf(g, CodeUnknown, "%s updates with %s, and %s has no function %s (grammar.md, Declarations 20)", f.Name, g.Name, c.localTypeText(x), g.Name)
 		return false
 	}
 	if fn.Ptr {
-		c.errorf(g, CodeType, "%s takes mut %s and writes it itself: an updates function names a function that returns the new value (grammar.md, Declarations 19)", g.Name, c.localTypeText(x))
+		c.errorf(g, CodeType, "%s takes mut %s and writes it itself: an updates function names a function that returns the new value (grammar.md, Declarations 20)", g.Name, c.localTypeText(x))
 		return false
 	}
 	sig := c.selfSig(x, fn)
 	if sig.Fallible || !sig.Errors.Empty() || !sig.Uses.Empty() {
-		c.errorf(g, CodeType, "%s updates with %s, which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 19)", f.Name, g.Name)
+		c.errorf(g, CodeType, "%s updates with %s, which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 20)", f.Name, g.Name)
 		return false
 	}
 	if len(sig.TParams) == 0 {
@@ -53,12 +53,12 @@ func (c *checker) updatesHolds(f *Func) bool {
 			same = c.identical(rest[i].Type, sig.Params[i].Type)
 		}
 		if !same {
-			c.errorf(g, CodeType, "%s updates with %s, whose parameters after the first are (%s), and %s's are (%s) (grammar.md, Declarations 19)", f.Name, g.Name, c.paramTypes(sig.Params), f.Name, c.paramTypes(rest))
+			c.errorf(g, CodeType, "%s updates with %s, whose parameters after the first are (%s), and %s's are (%s) (grammar.md, Declarations 20)", f.Name, g.Name, c.paramTypes(sig.Params), f.Name, c.paramTypes(rest))
 			return false
 		}
 	}
 	if len(sig.Results) != 1 || !c.identical(sig.Results[0], x) {
-		c.errorf(g, CodeType, "%s updates with %s, whose result is %s, not the %s it updates (grammar.md, Declarations 19)", f.Name, g.Name, c.resultsText(sig.Results), c.localTypeText(x))
+		c.errorf(g, CodeType, "%s updates with %s, whose result is %s, not the %s it updates (grammar.md, Declarations 20)", f.Name, g.Name, c.resultsText(sig.Results), c.localTypeText(x))
 		return false
 	}
 	return true

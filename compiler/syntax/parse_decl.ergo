@@ -965,7 +965,7 @@ func parseFuncDecl(p mut parser, doc uint32) uint32 {
 	mkFuncDecl(&p.t, mark(p.t), doc, none, fn, none, name, tparams, ty, some(body), impl.Pos, impl.Type, none, none)
 }
 
-// updatesShape refuses an updates function (grammar.md, Declarations 19)
+// updatesShape refuses an updates function (grammar.md, Declarations 20)
 // whose signature cannot be the update of its first parameter: that
 // parameter is mut, and the function has no result, fails nothing and
 // needs nothing, since it writes the place only with G's value.

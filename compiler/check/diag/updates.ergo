@@ -1,4 +1,4 @@
-// Updates functions (grammar.md, Declarations 19): `func F(p mut X, a A)
+// Updates functions (grammar.md, Declarations 20): `func F(p mut X, a A)
 // updates G` means `*p = (*p).G(a)`, so G is a function on X that X's dot
 // call reaches and that takes X by value, its parameters after the first
 // are F's, its one result is X, and it fails and needs nothing. The Go
@@ -80,7 +80,7 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 	case option.Some{Value: m}:
 		m
 	case option.None:
-		return at("S104", "\(fname) updates with \(gname), and \(types.Text(*s, names, x)) has no function \(gname) (grammar.md, Declarations 19)")
+		return at("S104", "\(fname) updates with \(gname), and \(types.Text(*s, names, x)) has no function \(gname) (grammar.md, Declarations 20)")
 	}
 	let gops = store.OperandsOf(*s, gf.Sig)
 	let gn = gops.Len() - 3
@@ -88,10 +88,10 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 		return option.None
 	}
 	if store.KindOfType(*s, infer.Unmarked(*s, gops[0])) == store.KPointer {
-		return at("S108", "\(gname) takes mut \(types.Text(*s, names, x)) and writes it itself: an updates function names a function that returns the new value (grammar.md, Declarations 19)")
+		return at("S108", "\(gname) takes mut \(types.Text(*s, names, x)) and writes it itself: an updates function names a function that returns the new value (grammar.md, Declarations 20)")
 	}
 	if !emptyRow(*s, gops[gn+1]) || !emptyRow(*s, gops[gn+2]) {
-		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 19)")
+		return at("S108", "\(fname) updates with \(gname), which fails or needs a capability: an updates function writes its place only with a value that comes for sure; write its body (grammar.md, Declarations 20)")
 	}
 	let mut generic = false
 	for t in gops {
@@ -109,12 +109,12 @@ func updatesBreaks(s mut store.Store, k expr.Pkg, f int, decl dense.ID[syntax.No
 		}
 	}
 	if !same {
-		return at("S108", "\(fname) updates with \(gname), whose parameters after the first are (\(typesText(*s, names, gops, 1, gn))), and \(fname)'s are (\(typesText(*s, names, ops, 1, n))) (grammar.md, Declarations 19)")
+		return at("S108", "\(fname) updates with \(gname), whose parameters after the first are (\(typesText(*s, names, gops, 1, gn))), and \(fname)'s are (\(typesText(*s, names, ops, 1, n))) (grammar.md, Declarations 20)")
 	}
 	let res = gops[gn]
 	if res != x {
 		let text = if store.KindOfType(*s, res) == store.KTuple && store.OperandsOf(*s, res).Len() == 0 { "nothing" } else { types.Text(*s, names, res) }
-		return at("S108", "\(fname) updates with \(gname), whose result is \(text), not the \(types.Text(*s, names, x)) it updates (grammar.md, Declarations 19)")
+		return at("S108", "\(fname) updates with \(gname), whose result is \(text), not the \(types.Text(*s, names, x)) it updates (grammar.md, Declarations 20)")
 	}
 	option.None
 }

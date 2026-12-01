@@ -217,7 +217,7 @@ type FuncDecl struct {
 	Derived *TypeDecl
 	// UpdatesPos is the position of `updates`, and Updates the function
 	// G it names, in `func F(p mut X, a A) updates G` (grammar.md,
-	// Declarations 19), or NoPos and nil. The decoder gives such a
+	// Declarations 20), or NoPos and nil. The decoder gives such a
 	// function the body `{ *p = (*p).G(a) }` at G (updates.go), which
 	// the checker checks after its own rule and the lowering lowers.
 	UpdatesPos Pos

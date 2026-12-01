@@ -1,0 +1,27 @@
+// An updates function writes its mut first parameter with the value of the
+// function it names (grammar.md, Declarations 20), on a let mut or a mut
+// place.
+type Stack { Items []int }
+
+func Pushed(s Stack, x int) Stack { Stack{Items: s.Items.Append(x)} }
+
+func Push(s mut Stack, x int) updates Pushed
+
+func fill(s mut Stack, n int) {
+	for i in 0..n {
+		s.Push(i)
+	}
+}
+
+func grow(n int) int {
+	let mut s = Stack{Items: []int{}}
+	for i in 0..n {
+		s.Push(i)
+	}
+	fill(&s, n)
+	s.Items.Len()
+}
+
+func main() needs Console {
+	Console.Println("\(grow(3))")
+}

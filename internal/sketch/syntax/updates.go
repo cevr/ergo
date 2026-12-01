@@ -1,6 +1,6 @@
 package syntax
 
-// Updates functions (grammar.md, Declarations 19). `func F(p mut X, a A)
+// Updates functions (grammar.md, Declarations 20). `func F(p mut X, a A)
 // updates G` has no written body: it means `*p = (*p).G(a)`. The decoder
 // gives it that body, every node at G's position, so the checker, after
 // its own rule on G (check/updates.go), and the lowering read an ordinary

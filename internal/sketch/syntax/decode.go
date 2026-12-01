@@ -380,7 +380,9 @@ func (d *rowDecoder) node(r uint32) Node {
 			Implements:    list[Expr](d, r, 0, d.items(r, 10)),
 		}
 	case kFuncDecl:
-		w := 11
+		// The record is its fixed words: 9 before updates (grammar.md,
+		// Declarations 20), 11 since.
+		w := d.items(r, 0)
 		f := &FuncDecl{
 			Doc:           d.doc(d.fixed(r, w, 0)),
 			Extern:        opt[*ExternSpec](d, d.fixed(r, w, 1)),
@@ -392,8 +394,10 @@ func (d *rowDecoder) node(r uint32) Node {
 			Body:          opt[*BlockStmt](d, d.fixed(r, w, 6)),
 			ImplementsPos: d.zpos(d.fixed(r, w, 7)),
 			Implements:    opt[Expr](d, d.fixed(r, w, 8)),
-			UpdatesPos:    d.zpos(d.fixed(r, w, 9)),
-			Updates:       opt[*Ident](d, d.fixed(r, w, 10)),
+		}
+		if w == 11 {
+			f.UpdatesPos = d.zpos(d.fixed(r, w, 9))
+			f.Updates = opt[*Ident](d, d.fixed(r, w, 10))
 		}
 		if f.Updates != nil {
 			f.Body = updatesBody(f)

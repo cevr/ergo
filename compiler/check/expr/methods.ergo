@@ -230,7 +230,7 @@ func methodOf(s mut store.Store, k Pkg, t mut Typer, xt dense.ID[store.TKey], na
 
 // MethodFor is the function name a dot call on a value of type xt reaches
 // (methodOf), for a rule outside the typer: an updates function's G
-// (grammar.md, Declarations 19; diag/updates.ergo). Its typer is a scratch
+// (grammar.md, Declarations 20; diag/updates.ergo). Its typer is a scratch
 // one, which methodOf reads only to count steps.
 func MethodFor(s mut store.Store, k Pkg, xt dense.ID[store.TKey], name string) option.Option[Fn] {
 	let mut t = Typer{Entries: []Entry{}, Diags: []Diag{}, SelfInference: []SelfInference{}, BareSelfCalls: []BareSelfCall{}, LookupDiags: []LookupDiag{}, ExactDiags: []ExactDiag{}, UsedImports: []UsedImport{}, Insts: []Inst{}, Calls: []CallTo{}, Caps: []CapCall{}, Convs: []Conv{}, Lits: []LitRows{}, Decodes: []DecodeRow{}, Wired: []DecodeRow{}, Builds: []DecodeRow{}, Headers: []DecodeRow{}, Provides: []DecodeRow{}, Outside: []dense.ID[store.PNode]{}, defs: dense.ColWithCap[store.PNode, dense.Opt[store.TKey]](0), lets: []pkgLet{}, letState: []int{}, letAt: Map[int, int]{}, frame: infer.NewFrame(), boolT: store.TBasic(s, bBool), file: 0, fn: -1, res: option.None, steps: 0, typed: 0, record: false, reserved: 0, what: "", inConst: false, deferLitDiag: false, errs: option.None, inFuncLit: false, deferBranchHint: false, badNodes: []uint8{}, writeTarget: -1, tries: []tryRow{}, valueCalls: []fnValueCall{}}

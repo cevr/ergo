@@ -3114,7 +3114,6 @@ func (c *checker) collectSelfFuncs() {
 					c.pkg.builtinFuncs = map[builtinKey]*Func{}
 				}
 				f.selfArgs = args
-				_, f.Ptr = f.Decl.Type.Params.List[0].Type.(*syntax.StarExpr)
 				c.pkg.builtinFuncs[key] = f
 			}
 		}
@@ -3132,16 +3131,7 @@ func (c *checker) builtinOwner(f *Func) (builtinKey, []syntax.Expr, bool) {
 	}
 	var args []syntax.Expr
 	key := builtinKey{name: f.Name}
-	first := d.Type.Params.List[0].Type
-	if s, ok := first.(*syntax.StarExpr); ok && s.Mut {
-		// A function that updates a slice or a Map place (Methods 7;
-		// grammar.md, Declarations 19): `func Push[T](xs mut []T, x T)`.
-		switch s.X.(type) {
-		case *syntax.ArrayType, *syntax.MapType:
-			first = s.X
-		}
-	}
-	switch t := first.(type) {
+	switch t := d.Type.Params.List[0].Type.(type) {
 	case *syntax.ArrayType:
 		if t.Len != "" {
 			return builtinKey{}, nil, false // the prelude's are on slices
