@@ -1,0 +1,59 @@
+# What the lean command's build closure (compiler/cmd/ergo-nb2) may hold:
+# go run ./scripts/nb2closure compiler/cmd/ergo-nb2. TestLeanClosureIsAllowed
+# fails on a std package or an "import go" site of a compiler package that is
+# not listed here, and on a line here the closure no longer holds (remove it).
+# "std P" allows std package P; "go SITE" allows one compiler import go site,
+# held by the edge named after it until that edge is cut.
+
+std base64
+std bits
+std civil
+std cmp
+std codec
+std collections
+std content
+std core
+std cron
+std dense
+std filepath
+std fs
+std fstest
+std hex
+std io
+std json
+std maps
+std math
+std option
+std os
+std queue
+std schedule
+std scope
+std sha256
+std slices
+std strconv
+std strings
+std sync
+std task
+std tasks
+std time
+std tz
+std utf8
+
+# held by compiler/check/diag (checker lane: checker-edges.md, edge 2)
+go compiler/check/diag/unused.ergo: import go unicode
+go compiler/check/diag/unused.ergo: import go unicode/utf8
+# held by compiler/check/modcheck -> compiler/contentmap -> compiler/eval (checker lane: edge 1)
+go compiler/eval/cases.ergo: import go strconv
+go compiler/eval/law_runner.ergo: import go strconv
+go compiler/eval/licence.ergo: import go math
+go compiler/eval/natives_data.ergo: import go math
+go compiler/eval/natives_pure.ergo: import go math
+go compiler/eval/natives_pure.ergo: import go strconv
+go compiler/eval/natives_pure.ergo: import go crypto/sha256
+go compiler/eval/natives_pure.ergo: import go hash/crc32
+go compiler/eval/natives_pure.ergo: import go unicode
+go compiler/eval/ops.ergo: import go math
+go compiler/eval/value.ergo: import go math
+go compiler/eval/value.ergo: import go strconv
+go compiler/eval/verdict.ergo: import go math
+go compiler/eval/verdict.ergo: import go strconv
