@@ -91,6 +91,6 @@ func bareRequest(path string, header []http.Field) http.Request {
 		RawPath: path,
 		Query:   []http.Field{},
 		Header:  header,
-		Body:    http.Buffered{Text: ""},
+		Body:    http.Buffered{""},
 	}
 }

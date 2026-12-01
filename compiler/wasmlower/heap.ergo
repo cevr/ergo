@@ -176,7 +176,7 @@ law WideSliceElementsAreRefused(k int) {
 	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.BasicType(nativeobj.KString), nativeobj.SliceType(1)}
 	let ret = nativeobj.Return{Vals: []int{0}}
 	let main = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0, 1, 1, 2}, Ops: []nativeobj.Op{nativeobj.ConstStr{Dst: 1, V: "a"}, nativeobj.ConstStr{Dst: 2, V: "bc"}, nativeobj.SliceLit{Dst: 3, Elems: []int{1, 2}}, ret}, Lines: []int{2, 3, 4, 5}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
-	let pick = nativeobj.Func{Name: "pick", Params: []int{0, 1}, Results: []int{0}, Slots: []int{2, 0, 1, 0}, Ops: []nativeobj.Op{nativeobj.Index{Dst: 2, Slice: 0, Idx: 1, Fields: []int{}}, nativeobj.Len{Dst: 3, Src: 2}, nativeobj.Return{Vals: []int{3}}}, Lines: []int{2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+	let pick = nativeobj.Func{Name: "pick", Params: []int{0, 1}, Results: []int{0}, Slots: []int{2, 0, 1, 0}, Ops: []nativeobj.Op{nativeobj.Index{Dst: 2, Slice: 0, Idx: 1, Fields: []int{}}, nativeobj.Len{Dst: 3, Src: 2}, nativeobj.Return{[]int{3}}}, Lines: []int{2, 3, 4}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 	let plain = nativeobj.Func{Name: "Main", Params: []int{0}, Results: []int{0}, Slots: []int{0}, Ops: []nativeobj.Op{ret}, Lines: []int{2}, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
 	let built = k%2 == 0
 	let funcs = if built { []nativeobj.Func{main} } else { []nativeobj.Func{plain, pick} }

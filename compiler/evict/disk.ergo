@@ -208,5 +208,5 @@ func writable(d HostDisk, path string) {
 
 // MakeDirs makes the folder path and its parents on the host.
 func MakeDirs(d HostDisk, path string) fails Unread {
-	d.host.MkdirAll(path) catch { case fs.Denied | fs.Failed: return Unread{Path: path} }
+	d.host.MkdirAll(path) catch { case fs.Denied | fs.Failed: return Unread{path} }
 }

@@ -128,7 +128,7 @@ func planHoist(inp Input, ws Workspace, g Duplicate) hoistPlan {
 	let exported = exportedName(name)
 	match refusedByCopies(ws, g, d) {
 	case option.Some{why}:
-		return HoistRefused{Why: why}
+		return HoistRefused{why}
 	case option.None:
 	}
 	for m in g.Members {

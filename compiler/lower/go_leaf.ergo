@@ -547,14 +547,14 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsJoin", args: []aPCallArg{PCallExpr{Node: a0}, PCallExpr{Node: a1}}}}
+		return option.Some{aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsJoin", args: []aPCallArg{PCallExpr{a0}, PCallExpr{a1}}}}
 	}
 	if target == "github.com/cevr/ergo/runtime/v1.UTF8String" && !to.Recv && syntax.Len(ce.Args) == 1 {
 		let a0 = syntax.Item(st.p.Tree, ce.Args, 0)
 		if pureRuntimeArgSlice(st, binds, a0, "uint8") == option.None {
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8String", args: []aPCallArg{PCallExpr{Node: a0}}}}
+		return option.Some{aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8String", args: []aPCallArg{PCallExpr{a0}}}}
 	}
 	if target == "github.com/cevr/ergo/runtime/v1.StringsSlice" && ((to.Recv && syntax.Len(ce.Args) == 2) || (!to.Recv && syntax.Len(ce.Args) == 3)) {
 		if !pureRuntimeArgsStringsSlice(st, binds, ce, to.Recv) {
@@ -572,7 +572,7 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		for j in 0..syntax.Len(ce.Args) {
 			args = args.Append(PCallExpr{Node: syntax.Item(st.p.Tree, ce.Args, j)})
 		}
-		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsSlice", args: args}}
+		return option.Some{aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "StringsSlice", args: args}}
 	}
 	if target == "github.com/cevr/ergo/runtime/v1.UTF8RuneText" && ((to.Recv && syntax.Len(ce.Args) == 0) || (!to.Recv && syntax.Len(ce.Args) == 1)) {
 		let a0 = if to.Recv {
@@ -593,7 +593,7 @@ func pcallOf(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallEx
 		case option.None:
 			return option.None
 		}
-		return option.Some{Value: aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8RuneText", args: []aPCallArg{PCallExpr{Node: a0}}}}
+		return option.Some{aPCall{path: "github.com/cevr/ergo/runtime/v1", name: "UTF8RuneText", args: []aPCallArg{PCallExpr{a0}}}}
 	}
 	option.None
 }
