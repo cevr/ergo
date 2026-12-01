@@ -12,9 +12,10 @@ import (
 // defectFramesFixtures are programs that stop on a defect a few calls
 // deep: one whose straight-line calls the IR and compiler/ssaopt inline
 // (each frame of the Go route's report is then an inline site in the
-// native line table), one whose callee has a loop (inlined by
-// compiler/ssaopt, within its budget), and one whose call goes through a
-// function value and stays a call (its frame a return address).
+// native line table) and one whose callee has a loop (inlined by
+// compiler/ssaopt, within its budget). A call through a function value
+// has no fixture: the native route refuses CallClosure on a counted
+// slot.
 var defectFramesFixtures = map[string]string{
 	"inlined": `func div(a int, b int) int {
 	a / b
@@ -41,29 +42,6 @@ func walk(n int) int {
 	let mut t = 0
 	for k in 0..n {
 		t = t + pick([]int{1, 2}, k)
-	}
-	t
-}
-
-func main() {
-	let _ = walk(5)
-}
-`,
-	"closure": `func picker() func([]int, int) int {
-	func(xs []int, i int) int {
-		let mut s = 0
-		for k in 0..i {
-			s = s + k
-		}
-		xs[i] + s
-	}
-}
-
-func walk(n int) int {
-	let p = picker()
-	let mut t = 0
-	for k in 0..n {
-		t = t + p([]int{1, 2}, k)
 	}
 	t
 }
