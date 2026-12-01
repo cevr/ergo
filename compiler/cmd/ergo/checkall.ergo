@@ -128,7 +128,7 @@ func fields(text string) option.Option[[]string] {
 			return option.None
 		}
 		let n = strconv.Atoi(text[i : i+colon]) catch {
-		case strconv.Malformed, strconv.OutOfRange:
+		case strconv.Malformed | strconv.OutOfRange:
 			return option.None
 		}
 		let start = i + colon + 1
@@ -142,7 +142,7 @@ func fields(text string) option.Option[[]string] {
 }
 
 func atoiOr(s string) int {
-	strconv.Atoi(s) catch { case strconv.Malformed, strconv.OutOfRange: -1 }
+	strconv.Atoi(s) catch { case strconv.Malformed | strconv.OutOfRange: -1 }
 }
 
 func encodeFacts(f fileFacts) string {
@@ -226,7 +226,7 @@ func factsOf(parsed syntax.Parsed, text string, disp string) fileFacts {
 		return fileFacts{Imports: imports, Failed: true, Fail: modcheck.ParseFinding(parsed, disp), Formatted: true}
 	}
 	let formatted = format.PrintParsed(parsed, text, 0) catch {
-	case format.SyntaxFailure, format.OutputLimit:
+	case format.SyntaxFailure | format.OutputLimit:
 		return fileFacts{Imports: imports, Failed: false, Fail: noFinding(), Formatted: true}
 	}
 	fileFacts{Imports: imports, Failed: false, Fail: noFinding(), Formatted: formatted.Text == text}
@@ -336,15 +336,15 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 	let tree = parsedOf(s)
 	let kept = src{..s, Tree: option.Some[syntax.Parsed]{tree}}
 	let out = format.PrintParsed(tree, s.Text, 0) catch {
-	case format.SyntaxFailure, format.OutputLimit:
+	case format.SyntaxFailure | format.OutputLimit:
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.None}
 	}
-	let now = fs.Files.ReadFile(s.Path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+	let now = fs.Files.ReadFile(s.Path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	if report.Revision(now) != s.Digest {
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"}}}
 	}
 	fs.Writes.WriteFile(s.Path, out.Text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return fileDone{S: kept, Parsed: had, Rewrote: false, Left: option.Some{Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: not formatted, and the file cannot be written"}}}
 	}
 	let newTree = syntax.Parse(out.Text)
@@ -518,7 +518,7 @@ func stdKey(stdDir string, counts mut CheckCounts) string needs fs.Files {
 	let mut parts = []string{}
 	for f in slices.Sort(files) {
 		let text = fs.Files.ReadFile(f) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			"\x00unreadable"
 		}
 		parts = parts.Append(f)
@@ -529,7 +529,7 @@ func stdKey(stdDir string, counts mut CheckCounts) string needs fs.Files {
 }
 
 func stdFiles(dir string, out mut []string) needs fs.Files {
-	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound, fs.Denied, fs.Failed: return }
+	let names = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
 	for name in names {
 		if name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
 			continue
@@ -539,7 +539,7 @@ func stdFiles(dir string, out mut []string) needs fs.Files {
 			*out = (*out).Append(full)
 			continue
 		}
-		let st = fs.Files.Stat(full) catch { case fs.NotFound, fs.Denied, fs.Failed: continue }
+		let st = fs.Files.Stat(full) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
 		if st.Dir {
 			stdFiles(full, out)
 		}
@@ -741,7 +741,7 @@ func readOr(path string) string needs fs.Files {
 	fs.Files.ReadFile(path) catch {
 	case fs.NotFound:
 		"\x00absent"
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		"\x00unreadable"
 	}
 }
@@ -789,7 +789,7 @@ func lintKey(run CheckRun, store driver.PkgStore, at Map[string, int], srcs []sr
 		(*counts).Read = (*counts).Read + 2
 		if !strings.HasPrefix(marker, "\x00") {
 			let names = fs.Files.ReadDir(dir) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				[]string{}
 			}
 			for name in slices.Sort(names) {
@@ -856,7 +856,7 @@ let SilentFixes = []string{"one-field-key"}
 func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string, keep Map[string, bool], workDir string, rewritten mut []string, left mut []Remaining, counts mut CheckCounts) needs fs.Files | fs.Writes {
 	let s = (*srcs)[i]
 	let disp = modcheck.DisplayPath(workDir, s.Path)
-	let cur = fs.Files.ReadFile(s.Path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+	let cur = fs.Files.ReadFile(s.Path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	if report.Revision(cur) != s.Digest {
 		*left = (*left).Append(Remaining{File: disp, Line: 1, Column: 1, Code: "STALE", Text: disp + ":1:1: STALE: changed while ergo check read it; not rewritten"})
 		return
@@ -866,7 +866,7 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 		return
 	}
 	fs.Writes.WriteFile(s.Path, out) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		*left = (*left).Append(Remaining{File: disp, Line: 1, Column: 1, Code: "FMT", Text: disp + ":1:1: FMT: " + rule + " would rewrite it, and the file cannot be written"})
 		return
 	}
@@ -1110,8 +1110,8 @@ func checkPath(pkg string) string { "/ws/" + pkg + "/" + pkg + ".ergo" }
 func memoryOf(files Map[string, string]) fstest.Memory {
 	let mem = fstest.NewMemory()
 	for path, text in files {
-		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied, fs.Failed: }
-		mem.WriteFile(path, text) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	mem
 }
@@ -1119,7 +1119,7 @@ func memoryOf(files Map[string, string]) fstest.Memory {
 // filesOf is the text of each of paths in mem, joined.
 func filesOf(mem fstest.Memory, paths []string) string {
 	strings.Join(slices.Transform(paths, func(p string) string {
-		mem.ReadFile(p) catch { case fs.NotFound, fs.Denied, fs.Failed: "\x00absent" }
+		mem.ReadFile(p) catch { case fs.NotFound | fs.Denied | fs.Failed: "\x00absent" }
 	}), "\x00")
 }
 
@@ -1136,7 +1136,7 @@ func runMemoryWith(mem fstest.Memory, store CheckStore, copies copystore.Store, 
 	let run = CheckRun{Store: store, Copies: copies, Tool: "process:law", Workers: workers, Write: write, Fresh: false, Select: Selection{Format: true, Lint: true, Types: true}}
 	with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
 		CheckAll(opts, "/ws", []string{}, run) catch {
-		case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed, lintConfigFail:
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail:
 			failedOutcome("run")
 		}
 	}
@@ -1179,11 +1179,11 @@ func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 	}
 	let rep = with context { fs.Files: mem } {
 		let store = driver.Discover("/ws", []string{}) catch {
-		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+		case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 			return ("failed: discover", false)
 		}
 		modcheck.Check(store, "/ws", "", false, []string{}, 1) catch {
-		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 			return ("failed: check", false)
 		}
 	}
@@ -1228,12 +1228,12 @@ law CheckAllAgreesWithParts(seed int) {
 		} else {
 			for p in paths {
 				warm.WriteFile(p, maps.GetOr(state, p, "")) catch {
-				case fs.NotFound, fs.Denied, fs.Failed:
+				case fs.NotFound | fs.Denied | fs.Failed:
 				}
 			}
 		}
 		let ratchet = warm.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			""
 		}
 		if ratchet != "" {
@@ -1272,7 +1272,7 @@ law CheckInCIReportsInsteadOfWriting(seed int) {
 	for p in paths {
 		let text = maps.GetOr(state, p, "")
 		let formatted = format.Source(text, 0) catch {
-		case format.SyntaxFailure, format.OutputLimit:
+		case format.SyntaxFailure | format.OutputLimit:
 			text
 		}
 		if formatted != text {
@@ -1300,7 +1300,7 @@ test CheckAllCountsTheWorkAnEditReaches {
 	assert warm.Counts.Diagnosed == 0
 	assert warm.Counts.Linted == 0
 	mem.WriteFile(checkPath("c"), strings.ReplaceAll(checkVariant("c", 0), "* 2", "* 3")) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let leaf = runMemory(mem, store, 2, true)
@@ -1308,7 +1308,7 @@ test CheckAllCountsTheWorkAnEditReaches {
 	assert leaf.Counts.Loaded == 3
 	assert leaf.Counts.Parsed == 3
 	mem.WriteFile(checkPath("a"), strings.ReplaceAll(checkVariant("a", 0), "* 2", "* 4")) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let root = runMemory(mem, store, 2, true)
@@ -1335,7 +1335,7 @@ law CheckAllLintParsesOnlyWhatAnEditReaches(workers int) {
 		let first = runMemoryWith(mem, store, copies, n, true)
 		let warm = runMemoryWith(mem, store, copies, n, true)
 		mem.WriteFile(checkPath("c"), edited) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return (-1, -1, -1)
 		}
 		let after = runMemoryWith(mem, store, copies, n, true)
@@ -1353,12 +1353,12 @@ test CheckAllLeavesAFileChangedWhileItRan {
 	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
 	let mut srcs = with context { fs.Files: mem } {
 		sources(run, []string{checkPath("a")}, "/ws", &counts) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			[]src{}
 		}
 	}
 	mem.WriteFile(checkPath("a"), "// an editor's bytes\n"+checkVariant("a", 1)) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let mut rewritten = []string{}
@@ -1368,6 +1368,6 @@ test CheckAllLeavesAFileChangedWhileItRan {
 		let at = Map[string, int]{checkPath("a"): 0}
 		prepare(run, groupsOf(run, srcs, at, driver.NewPkgStore("/ws", "/ws"), false), &srcs, Map[string, bool]{}, driver.NewPkgStore("/ws", "/ws"), false, copystore.NoMemo(), "/ws", &done, &rewritten, &left, &counts)
 	}
-	let now = mem.ReadFile(checkPath("a")) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+	let now = mem.ReadFile(checkPath("a")) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	assert rewritten.Len() == 0 && left.Len() == 1 && left[0].Code == "STALE" && strings.HasPrefix(now, "// an editor's bytes")
 }

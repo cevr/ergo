@@ -55,7 +55,7 @@ func parseLintGateValue(raw string) float64 fails FlagError {
 		return FlagError{Code: 2, Message: "ergo lint: --gate needs a precision from 0 to 1, not " + raw}
 	}
 	let p = strconv.ParseFloat(raw) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return FlagError{Code: 2, Message: "ergo lint: --gate needs a precision from 0 to 1, not " + raw}
 	}
 	if p != p || p < 0.0 || p > 1.0 {
@@ -382,7 +382,7 @@ func resolveConfigSearchDir(workDir string, paths []string) string needs fs.File
 		if first != "" && first != "..." && first != "./..." && !strings.HasSuffix(first, "/...") {
 			let cand = filepath.Clean(filepath.AbsFrom(workDir, first))
 			let info = fs.Files.Stat(cand) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
 			}
 			if info.Dir {
@@ -415,7 +415,7 @@ func findConfigDir(startDir string) option.Option[string] needs fs.Files {
 }
 
 func lintRegularFileExists(path string) bool needs fs.Files {
-	let info = fs.Files.Stat(path) catch { case fs.NotFound, fs.Denied, fs.Failed: return false }
+	let info = fs.Files.Stat(path) catch { case fs.NotFound | fs.Denied | fs.Failed: return false }
 	!info.Dir && info.Name != ""
 }
 
@@ -835,7 +835,7 @@ func lintWorkspaceOf(
 // stdPackages adds the package path of each folder under dir that holds
 // sources, prefix being dir's own path.
 func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.Files {
-	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound, fs.Denied, fs.Failed: return }
+	let entries = fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
 	if prefix != "" && driver.HasErgoFiles(dir) {
 		(*out)[prefix] = true
 	}
@@ -844,7 +844,7 @@ func stdPackages(dir string, prefix string, out mut Map[string, bool]) needs fs.
 			continue
 		}
 		let child = filepath.Join([]string{dir, name})
-		let st = fs.Files.Stat(child) catch { case fs.NotFound, fs.Denied, fs.Failed: continue }
+		let st = fs.Files.Stat(child) catch { case fs.NotFound | fs.Denied | fs.Failed: continue }
 		if st.Dir {
 			stdPackages(child, if prefix == "" { name } else { prefix + "/" + name }, out)
 		}
@@ -860,7 +860,7 @@ func RatchetFileOf(rule string) string { rule + ".ratchet" }
 // is none.
 func killSetsOf(dir string) string needs fs.Files {
 	fs.Files.ReadFile(filepath.Join([]string{dir, "testdata", "killsets.json"})) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		""
 	}
 }
@@ -890,7 +890,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		let text = fs.Files.ReadFile(file) catch {
 		case fs.NotFound:
 			""
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
 			ok = false
 			continue
@@ -913,7 +913,7 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 		let written = lint.FormatRatchet(after)
 		if written != text && lower {
 			fs.Writes.WriteFile(file, written) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				io.Stderr.Eprintln("ergo lint: " + file + ": cannot write the " + rule + " ratchet")
 				ok = false
 			}
@@ -958,7 +958,7 @@ func importedStd(
 			[]string{"builtin.ergo", "prelude.ergo"}
 		} else {
 			let entries = fs.Files.ReadDir(dir) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				continue
 			}
 			slices.Sort(slices.Filter(entries, driver.AdmitSourceFile))
@@ -1009,7 +1009,7 @@ func holdCeilings(workDir string, paths []string, conf lint.Configuration, res l
 		let text = fs.Files.ReadFile(file) catch {
 		case fs.NotFound:
 			continue
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			io.Stderr.Eprintln("ergo lint: " + file + ": cannot read the " + rule + " ratchet")
 			ok = false
 			continue
@@ -1171,17 +1171,17 @@ law LintGatePreservesNonPrecision(thresholdIdx uint32) {
 
 test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/pkg") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/pkg") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.lint.json", `{"version":1,"extends":["strict"],"rules":{"no-comments":{"severity":"error"}}}`) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/pkg/clean.ergo", "func Add(a int, b int) int {\n\ta + b\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recOK = io.NewRecorder()
@@ -1197,7 +1197,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	assert strings.Contains(recOK.Text(), `"checked":true`)
 
 	mem.WriteFile("/ws/pkg/bad.ergo", "func Bad(n uint8) int {\n\t// bad comment\n\tint(n)\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recFail = io.NewRecorder()
@@ -1259,7 +1259,7 @@ test LintCmdStrictAndGateAndRulesAndInvalidConfig {
 	assert strings.Contains(recRules.Text(), `"rule":"no-comments","reach":"file"`) && strings.Contains(recRules.Text(), `"rule":"duplicate-func","reach":"workspace"`)
 
 	mem.WriteFile("/ws/pkg/bad.ergo", "func ShapeValue() int {\n\t1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recWarnNoStrict = io.NewRecorder()
@@ -1324,8 +1324,8 @@ func duplicatesWorkspace() fstest.Memory {
 	}
 	for f in files {
 		let (path, text) = f
-		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied, fs.Failed: }
-		mem.WriteFile(path, text) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	mem
 }
@@ -1343,12 +1343,12 @@ test LintAndFixCmdHoldTableRows {
 	}
 	for f in files {
 		let (path, text) = f
-		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied, fs.Failed: }
-		mem.WriteFile(path, text) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+		mem.MkdirAll(filepath.Dir(path)) catch { case fs.Denied | fs.Failed: }
+		mem.WriteFile(path, text) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 	let read = func(path string) string {
 		with context { fs.Files: mem } {
-			fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+			fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 		}
 	}
 	let rec = io.NewRecorder()
@@ -1382,7 +1382,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let ratchet = func() string {
 		with context { fs.Files: mem } {
 			fs.Files.ReadFile("/ws/" + RatchetFileOf("duplicate-func")) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				""
 			}
 		}
@@ -1404,7 +1404,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	assert ratchet() == ""
 	let wider = ". exact 2 similar 0\n. group exact a/a.ergo:total b/b.ergo:total\n. group exact a/a.ergo:gone b/b.ergo:gone\n"
 	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), wider) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let fell = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
@@ -1412,7 +1412,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	}
 	assert fell == 0 && ratchet() == wider
 	mem.WriteFile("/ws/"+RatchetFileOf("duplicate-func"), ". exact 1 similar 0\n. group exact a/a.ergo:other b/b.ergo:other\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let rose = io.NewRecorder()
@@ -1433,22 +1433,22 @@ func warmEdit(mem fstest.Memory, files mut []string, op int, j int, k int, round
 	let pa = (*files)[a]
 	let read = func(path string) string {
 		with context { fs.Files: mem } {
-			fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+			fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 		}
 	}
 	let sa = read(pa)
 	match op {
 	case 0:
 		mem.WriteFile(pa, sa+"\nfunc added\(round)(n int) int {\n\tlet m = n * \(round)\n\tlet o = m + 1\n\to\n}\n") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 	case 1:
 		let to = filepath.Dir(pa) + "/moved\(round).ergo"
-		mem.Rename(pa, to) catch { case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice: }
+		mem.Rename(pa, to) catch { case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice: }
 		(*files)[a] = to
 	case 2:
 		if (*files).Len() > 1 {
-			mem.Remove(pa) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+			mem.Remove(pa) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 			*files = slices.Concat((*files)[0:a], (*files)[a+1:(*files).Len()])
 		}
 	case 4:
@@ -1458,14 +1458,14 @@ func warmEdit(mem fstest.Memory, files mut []string, op int, j int, k int, round
 			let two = "type Item { N int, M int }"
 			let next = if strings.Contains(text, one) { strings.ReplaceAll(text, one, two) } else { strings.ReplaceAll(text, two, one) }
 			if next != text {
-				mem.WriteFile(f, next) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+				mem.WriteFile(f, next) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 			}
 		}
 	case _:
 		let pb = (*files)[b]
 		let sb = read(pb)
-		mem.WriteFile(pa, sb) catch { case fs.NotFound, fs.Denied, fs.Failed: }
-		mem.WriteFile(pb, sa) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+		mem.WriteFile(pa, sb) catch { case fs.NotFound | fs.Denied | fs.Failed: }
+		mem.WriteFile(pb, sa) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 	}
 }
 
@@ -1482,19 +1482,19 @@ func warmLint(mem fstest.Memory, self HostSelf, environ []string) (int, string) 
 func warmEvict(mem fstest.Memory, pick int) {
 	let dir = "/cache/" + copystore.DirName
 	let names = with context { fs.Files: mem } {
-		fs.Files.ReadDir(dir) catch { case fs.NotFound, fs.Denied, fs.Failed: return }
+		fs.Files.ReadDir(dir) catch { case fs.NotFound | fs.Denied | fs.Failed: return }
 	}
 	for name in names {
 		let path = dir + "/" + name
 		match (pick%3 + 3) % 3 {
 		case 1:
-			mem.Remove(path) catch { case fs.NotFound, fs.Denied, fs.Failed: }
+			mem.Remove(path) catch { case fs.NotFound | fs.Denied | fs.Failed: }
 		case 2:
 			let text = with context { fs.Files: mem } {
-				fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+				fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 			}
 			mem.WriteFile(path, text[0:text.Len()/2]) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 			}
 		case _:
 		}
@@ -1512,16 +1512,16 @@ func warmEvict(mem fstest.Memory, pick int) {
 law WarmLintIsFreshLint(ops []int, picks []int) {
 	let warm = duplicatesWorkspace()
 	let cold = duplicatesWorkspace()
-	warm.MkdirAll("/bin") catch { case fs.Denied, fs.Failed: return false }
+	warm.MkdirAll("/bin") catch { case fs.Denied | fs.Failed: return false }
 	warm.WriteFile("/bin/ergo", "the tool") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7}
 	let environ = []string{"ERGO_CACHE=/cache"}
 	for mem in []fstest.Memory{warm, cold} {
 		mem.WriteFile(warmLiteral, "import m/app\n\nfunc lit() app.Item { app.Item{N: 1} }\n") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 	}
@@ -1551,7 +1551,7 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 	let kept = warm.ReadDir("/cache/" + copystore.DirName) catch {
 	case fs.NotFound:
 		[]string{}
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return false
 	}
 	(kept.Len() > 0) == copiesOnly
@@ -1561,7 +1561,7 @@ func warmLoad(mem fstest.Memory, copies copystore.Store, args []string) int {
 	let opts = ParseLintOptions(args) catch { case FlagError: return -1 }
 	let loaded = with context { fs.Files: mem, fs.Writes: mem } {
 		loadLintWorkspace(opts, "/ws", []string{}, Map[string, string]{}, false, true, true, copies, Map[string, lintPackageRead]{}) catch {
-		case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		case driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 			return -1
 		}
 	}

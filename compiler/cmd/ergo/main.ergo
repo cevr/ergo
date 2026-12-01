@@ -46,7 +46,7 @@ func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling need
 	let bytes = if exe == "" {
 		""
 	} else {
-		fs.Files.ReadFile(exe) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+		fs.Files.ReadFile(exe) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	}
 	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
 	let root = if bytes == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
@@ -64,7 +64,7 @@ func main() fails os.Exit needs os.Ambient {
 			io.Stdout.Print(out[1])
 			io.Stderr.Eprint(out[2])
 		}
-		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed, strconv.OutOfRange: 1 }
+		let code = strconv.Atoi(out[0]) catch { case strconv.Malformed | strconv.OutOfRange: 1 }
 		if code == 0 {
 			return
 		}

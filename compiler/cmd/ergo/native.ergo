@@ -29,7 +29,7 @@ func readSources(workDir string, path string, files []string) nativelower.Source
 	let mut texts = []string{}
 	for f in files {
 		let text = fs.Files.ReadFile(f) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return nativeplan.Refuse("read", "file", "cannot read \(f)")
 		}
 		names = names.Append(displayPath(workDir, f))
@@ -188,12 +188,12 @@ func runtimeKey() string {
 }
 
 func ensureWritten(path string, text string) fails nativeplan.NotLowered needs fs.Files | fs.Writes {
-	let have = fs.Files.ReadFile(path) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+	let have = fs.Files.ReadFile(path) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 	if have == text {
 		return
 	}
 	fs.Writes.WriteFile(path, text) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return nativeplan.Refuse("runtime", "write", "cannot write \(path)")
 	}
 }
@@ -203,7 +203,7 @@ func ensureWritten(path string, text string) fails nativeplan.NotLowered needs f
 // already in dir is read, not compiled again.
 func compiledPart(dir string, srcs []nativert.Source, envMap Map[string, string]) [][]byte fails nativeplan.NotLowered needs exec.Runner | fs.Files | fs.Writes {
 	fs.Writes.MkdirAll(dir) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return nativeplan.Refuse("runtime", "write", "cannot create \(dir)")
 	}
 	for h in nativert.Headers() {
@@ -221,7 +221,7 @@ func compiledPart(dir string, srcs []nativert.Source, envMap Map[string, string]
 		}
 		let src = filepath.Join([]string{dir, s.Name})
 		let obj = strings.TrimSuffix(src, ".c") + ".o"
-		let have = fs.Files.ReadFile(obj) catch { case fs.NotFound, fs.Denied, fs.Failed: "" }
+		let have = fs.Files.ReadFile(obj) catch { case fs.NotFound | fs.Denied | fs.Failed: "" }
 		if have != "" {
 			objs = objs.Append(have.Bytes())
 			continue
@@ -240,7 +240,7 @@ func compiledPart(dir string, srcs []nativert.Source, envMap Map[string, string]
 			return nativeplan.Refuse("runtime", "cc", "cc \(s.Name): "+strings.TrimSpace(res.Stderr))
 		}
 		let built = fs.Files.ReadFile(obj) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return nativeplan.Refuse("runtime", "cc", "cc wrote no \(obj)")
 		}
 		objs = objs.Append(built.Bytes())
@@ -281,11 +281,11 @@ func nativeExecutable(store driver.PkgStore, workDir string, environ []string, p
 	let rt = try runtimeObjects(environ, workDir, envListToMap(testexec.BoundedChildEnv(environ, uint64(0))))
 	let image = try nativelower.LinkProgram(objs, rt)
 	fs.Writes.MkdirAll(filepath.Dir(out)) catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return nativeplan.Refuse("write", "output", "cannot create \(filepath.Dir(out))")
 	}
 	fs.Writes.WriteFileMode(out, image.Text(), exeMode) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return nativeplan.Refuse("write", "output", "cannot write \(out)")
 	}
 }

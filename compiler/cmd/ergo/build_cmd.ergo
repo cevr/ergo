@@ -611,7 +611,7 @@ law BuildOptionsAndLibValidation(idx uint32) {
 			return false
 		}
 		mem.WriteFile("/ws/app/main.ergo", "func Main() int {\n\t1\n}\n") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let rec = io.NewRecorder()
@@ -644,15 +644,15 @@ law RunOptionsForwardArgsCleanly(arg string) {
 test BuildLibAndRunCmd {
 	let mem = fstest.NewMemory()
 	mem.MkdirAll("/ws/calc") catch {
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/calc/calc.ergo", "func Add(a int, b int) int {\n\ta + b\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 
@@ -668,7 +668,7 @@ test BuildLibAndRunCmd {
 	assert codeLib == 0
 	assert strings.Contains(recLib.Text(), "/ws/outlib")
 	let libMod = mem.ReadFile("/ws/outlib/go.mod") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 		return
 	}
@@ -706,7 +706,7 @@ func nativeLawProgram(k uint32) string {
 // or else the runtime's; "" when the target does not load.
 func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 	let store = driver.Discover(workDir, []string{target}) catch {
-	case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return ""
 	}
 	let srcs = programSources(store, workDir, "") catch { case nativeplan.NotLowered: return "" }
@@ -721,13 +721,13 @@ func nativeVerdictOf(workDir string, target string) string needs fs.Files {
 // refused by name the same way. Neither ever exits 0 without the link.
 law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: return false }
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: return false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	mem.WriteFile("/ws/app/main.ergo", nativeLawProgram(k)) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return false
 	}
 	let want = with context { fs.Files: mem } { nativeVerdictOf("/ws", "./app") }
@@ -752,7 +752,7 @@ law BuildSucceedsOnlyByTheNativeLink(k uint32, run bool) {
 	let _ = mem.Stat(out) catch {
 	case fs.NotFound:
 		return code == 1 && strings.Contains(rec.Text(), want)
-	case fs.Denied, fs.Failed:
+	case fs.Denied | fs.Failed:
 		return false
 	}
 	false

@@ -48,13 +48,13 @@ func CheckLoaded(store driver.PkgStore, workDir string, stdDir string, strict bo
 
 test CheckLoadedReportsAsCheckDoes {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/app/a.ergo", "func Good() int { 1 }\n\nfunc Broken() int {\n\treturn unknownName\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let (plain, loaded, pkgs) = with context { fs.Files: mem } { bothReportsOf("/ws", "./app") }
@@ -73,15 +73,15 @@ func reportText(r Report) string {
 
 func bothReportsOf(workDir string, target string) (string, string, int) needs fs.Files {
 	let st = driver.Discover(workDir, []string{target}) catch {
-	case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+	case driver.DiscoverError | driver.ParseError | fs.NotFound | fs.Denied | fs.Failed:
 		return ("", "", 0)
 	}
 	let p = Check(st, workDir, "", false, []string{}, 1) catch {
-	case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 		return ("", "", 0)
 	}
 	let (l, lp) = CheckLoaded(st, workDir, "", false, []string{}, 1) catch {
-	case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+	case driver.CycleError | fs.NotFound | fs.Denied | fs.Failed:
 		return ("", "", 0)
 	}
 	(reportText(p), reportText(l), lp.Loaded.Len())
@@ -359,7 +359,7 @@ func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs
 		rawNames = []string{"builtin.ergo", "prelude.ergo"}
 	} else {
 		let entries = fs.Files.ReadDir(dir) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return option.None
 		}
 		for name in entries {
@@ -377,7 +377,7 @@ func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs
 	for name in rawNames {
 		let full = filepath.Join([]string{dir, name})
 		let src = fs.Files.ReadFile(full) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return option.None
 		}
 		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})

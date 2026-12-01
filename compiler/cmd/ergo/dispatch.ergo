@@ -84,7 +84,7 @@ func consumeFlagValue(args []string, idx mut int, arg string, names []string) op
 
 func parsePositiveFlagInt(cmd string, flagName string, raw string) int fails FlagError {
 	let v = strconv.Atoi(raw) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return FlagError{Code: 2, Message: "ergo " + cmd + ": invalid integer for " + flagName + ": " + raw}
 	}
 	if v < 1 {
@@ -95,7 +95,7 @@ func parsePositiveFlagInt(cmd string, flagName string, raw string) int fails Fla
 
 func parseNonNegativeFlagInt(cmd string, flagName string, raw string) int fails FlagError {
 	let v = strconv.Atoi(raw) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return FlagError{Code: 2, Message: "ergo " + cmd + ": invalid integer for " + flagName + ": " + raw}
 	}
 	if v < 0 {
@@ -453,7 +453,7 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		assert false
 	}
 	mem.WriteFile("/single/main.ergo", "func Double(n int) int {\n\tn * 2\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.MkdirAll("/mod/sub") catch {
@@ -461,11 +461,11 @@ test DispatchRoutesFmtCheckHelpAndStubs {
 		assert false
 	}
 	mem.WriteFile("/mod/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/mod/sub/s.ergo", "func Sub() int {\n\t1\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 

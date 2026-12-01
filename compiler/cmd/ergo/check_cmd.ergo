@@ -294,7 +294,7 @@ func resolveStdDir(explicit string, root string, workDir string) string needs fs
 		for true {
 			let cand = filepath.Join([]string{cur, "internal", "sketch", "std"})
 			let st = fs.Files.Stat(cand) catch {
-			case fs.NotFound, fs.Denied, fs.Failed:
+			case fs.NotFound | fs.Denied | fs.Failed:
 				fs.Info{Name: "", Size: 0, Dir: false, Perm: 0}
 			}
 			if st.Dir {
@@ -348,13 +348,13 @@ func formatCheckJSON(rep CheckReport, pretty bool) string {
 
 test CheckCmdChecksValidAndInvalidAndCycle {
 	let mem = fstest.NewMemory()
-	mem.MkdirAll("/ws/app") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/app") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/ergo.mod", "module sample\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	mem.WriteFile("/ws/app/a.ergo", "func Double(n int) int {\n\tn * 2\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recOK = io.NewRecorder()
@@ -371,7 +371,7 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	assert strings.Contains(recOK.Text(), "\"policyPassed\": true")
 
 	mem.WriteFile("/ws/app/bad.ergo", "func Broken() int {\n\treturn unknownName\n}\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recBad = io.NewRecorder()
@@ -387,12 +387,12 @@ test CheckCmdChecksValidAndInvalidAndCycle {
 	assert strings.Contains(recBad.Text(), "app/bad.ergo:2:")
 
 	mem.WriteFile("/ws/app/bad.ergo", "import sample/b\nfunc A() int { 1 }\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
-	mem.MkdirAll("/ws/b") catch { case fs.Denied, fs.Failed: assert false }
+	mem.MkdirAll("/ws/b") catch { case fs.Denied | fs.Failed: assert false }
 	mem.WriteFile("/ws/b/b.ergo", "import sample/app\nfunc B() int { 2 }\n") catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		assert false
 	}
 	let recCyc = io.NewRecorder()

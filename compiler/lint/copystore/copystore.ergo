@@ -86,7 +86,7 @@ func Open(environ []string, exe string, underGoTest bool, run string) Store need
 		return None()
 	}
 	let image = fs.Files.ReadFile(exe) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return None()
 	}
 	Store{Dir: filepath.Join([]string{root, DirName}), Tool: hex.Encode(sha256.Sum(image)), Exe: exe, Run: run}
@@ -151,7 +151,7 @@ func Load(s Store, root string) Memo needs fs.Files {
 	let path = FileOf(s, root)
 	let temp = path + ".tmp-" + s.Run
 	let text = fs.Files.ReadFile(path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		return Memo{Path: path, Temp: temp, Entries: []Entry{}}
 	}
 	Memo{Path: path, Temp: temp, Entries: DecodeEntries(text)}
@@ -286,12 +286,12 @@ func Put(w mut Writer, e Entry) needs fs.Files | fs.Writes {
 			return
 		}
 		fs.Writes.MkdirAll(filepath.Dir(w.memo.Path)) catch {
-		case fs.Denied, fs.Failed:
+		case fs.Denied | fs.Failed:
 			w.failed = true
 			return
 		}
 		fs.Writes.WriteFile(w.memo.Temp, "") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			w.failed = true
 			return
 		}
@@ -319,10 +319,10 @@ func flush(w mut Writer) needs fs.Files | fs.Writes {
 		return
 	}
 	fs.Writes.AppendFile(w.memo.Temp, w.part.String()) catch {
-	case fs.NotFound, fs.Denied, fs.Failed:
+	case fs.NotFound | fs.Denied | fs.Failed:
 		w.failed = true
 		fs.Writes.Remove(w.memo.Temp) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 	}
 	w.part = strings.NewBuilder()
@@ -349,9 +349,9 @@ func Finish(w Writer) needs fs.Files | fs.Writes {
 		return
 	}
 	fs.Writes.Rename(v.memo.Temp, v.memo.Path) catch {
-	case fs.NotFound, fs.Denied, fs.Failed, fs.CrossDevice:
+	case fs.NotFound | fs.Denied | fs.Failed | fs.CrossDevice:
 		fs.Writes.Remove(v.memo.Temp) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 		}
 	}
 }
@@ -447,7 +447,7 @@ func readField(text string, at mut int) string fails badFile {
 		return badFile
 	}
 	let n = strconv.Atoi(rest[0:colon]) catch {
-	case strconv.Malformed, strconv.OutOfRange:
+	case strconv.Malformed | strconv.OutOfRange:
 		return badFile
 	}
 	let start = *at + colon + 1
@@ -590,11 +590,11 @@ law SavedFileIsTheEncoding(old []int, picks []int, chunk int) {
 		}
 		Finish(w)
 		let names = fs.Files.ReadDir("/cache/lint") catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return first.Len() == 0 && read.Len() == 0
 		}
 		let text = fs.Files.ReadFile(memo.Path) catch {
-		case fs.NotFound, fs.Denied, fs.Failed:
+		case fs.NotFound | fs.Denied | fs.Failed:
 			return false
 		}
 		let want = if Changed(memo, read) { EncodeEntries(Merged(memo, read)) } else { EncodeEntries(memo.Entries) }
