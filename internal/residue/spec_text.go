@@ -149,7 +149,17 @@ func readSpecAllow(t TB, path string) map[string]string {
 func checkSpecRule(t TB, allowPath, what string, hits func(string) []string) {
 	repo := specRoot(t)
 	allow := readSpecAllow(t, allowPath)
-	for _, p := range specRuleProblems(specFiles(t, repo), allow, allowPath, what, hits) {
+	// A file's hits are kept by its text, so an edit reruns the rule on
+	// the edited file only.
+	files := specFiles(t, repo)
+	byText := map[string]string{}
+	for name, text := range files {
+		byText[text] = name
+	}
+	kept := func(text string) []string {
+		return memoFile("spec-hits\x00"+what, "docs/spec/"+byText[text], func() []string { return hits(text) })
+	}
+	for _, p := range specRuleProblems(files, allow, allowPath, what, kept) {
 		t.Error(p)
 	}
 }

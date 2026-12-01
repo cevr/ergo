@@ -1,15 +1,19 @@
 package residue
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -62,32 +66,33 @@ func TestsWaitNoFixedTime(t TB) {
 	}
 	allow := readAllow(t, fixedWaitAllow)
 	used := map[string]bool{}
+	// A directory's table is kept per file, as source text, so an edit
+	// that leaves the table as it was reruns no test file of the
+	// directory: each test file's waits are keyed by its own bytes and the
+	// table's digest.
+	tables := map[string]dirDurations{}
 	for _, name := range tests {
-		dir := byDir[path.Dir(name)]
-		waits := memo("fixedwait\x00"+name, dir, func() []fixedWait {
-			consts := map[string]ast.Expr{}
-			var src []byte
-			for _, f := range dir {
-				data, err := readFile(filepath.Join(repo, f))
-				if os.IsNotExist(err) {
-					continue // deleted in the working tree
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				file, err := parseGo(sharedFset, f, data, parser.SkipObjectResolution)
-				if err != nil {
-					t.Fatalf("parse %s: %v", f, err)
-				}
-				for k, v := range packageDurations(file) {
-					consts[k] = v
-				}
-				if f == name {
-					src = data
-				}
-			}
-			if src == nil {
+		d := path.Dir(name)
+		table, ok := tables[d]
+		if !ok {
+			table = dirTable(t, repo, byDir[d])
+			tables[d] = table
+		}
+		waits := memo("fixedwait\x00"+name+"\x00"+table.digest, []string{name}, func() []fixedWait {
+			src, err := readFile(filepath.Join(repo, name))
+			if os.IsNotExist(err) {
 				return nil // deleted in the working tree
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			consts := map[string]ast.Expr{}
+			for k, text := range table.values {
+				e, err := parser.ParseExpr(text)
+				if err != nil {
+					t.Fatalf("%s: the kept value of %s does not parse: %v", d, k, err)
+				}
+				consts[k] = e
 			}
 			return fixedWaits(t, name, src, consts)
 		})
@@ -103,6 +108,64 @@ func TestsWaitNoFixedTime(t TB) {
 	for _, key := range staleRows(allow, used) {
 		t.Errorf("%s: the row %q admits no fixed wait; remove it", fixedWaitAllow, strings.ReplaceAll(key, "\t", " "))
 	}
+}
+
+// dirDurations is what a test file may name from its directory: each
+// package-level value that could be a duration, as source text, and the
+// digest of the whole table.
+type dirDurations struct {
+	values map[string]string
+	digest string
+}
+
+// dirTable is the table of files (one directory), merged in file order as
+// a package's scope is, each file's part kept by its bytes.
+func dirTable(t TB, repo string, files []string) dirDurations {
+	values := map[string]string{}
+	for _, f := range files {
+		part := memoFile("fixedwait-durations", f, func() map[string]string {
+			data, err := readFile(filepath.Join(repo, f))
+			if os.IsNotExist(err) {
+				return nil // deleted in the working tree
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			file, err := parseGo(sharedFset, f, data, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatalf("parse %s: %v", f, err)
+			}
+			out := map[string]string{}
+			for k, v := range packageDurations(file) {
+				if durationShaped(v) {
+					out[k] = string(data[sharedFset.Position(v.Pos()).Offset:sharedFset.Position(v.End()).Offset])
+				}
+			}
+			return out
+		})
+		for k, v := range part {
+			values[k] = v
+		}
+	}
+	h := sha256.New()
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		fmt.Fprintf(h, "%s\x00%s\x00", k, values[k])
+	}
+	return dirDurations{values: values, digest: hex.EncodeToString(h.Sum(nil))}
+}
+
+// durationShaped reports whether e could measure a duration: no composite
+// or function literal, which measure.value never evaluates.
+func durationShaped(e ast.Expr) bool {
+	shaped := true
+	ast.Inspect(e, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.CompositeLit, *ast.FuncLit:
+			shaped = false
+		}
+		return shaped
+	})
+	return shaped
 }
 
 // packageDurations returns the top-level constants of file, and its
