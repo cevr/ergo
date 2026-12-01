@@ -367,18 +367,92 @@
       "file": "compiler/syntax/parse_expr.ergo",
       "from": "\tif !p.orAllowed {\n",
       "to": "\tif !p.orAllowed && p.i < 0 {\n",
-      "rule": "Alternatives stand only in a case's patterns: a let or for pattern is one shape (FK7a).",
+      "rule": "A package let's pattern is one shape; alternatives stand in a case's, a local let's and a for's patterns (FK7a, FK7b).",
       "killers": [
         "internal/sketch/check:TestOrPatternMessages"
       ]
     },
     {
+      "name": "rsi-let-bar-refused",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "from": "\tp.orAllowed = !top\n",
+      "to": "\tp.orAllowed = false\n",
+      "rule": "A local let's pattern takes alternatives with |, at the top or nested (FK7b).",
+      "killers": [
+        "compiler/format:law:LetBarRoundTrips",
+        "internal/sketch/lower:TestLetAlternativesLowerAsTheMatch"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-for-bar-refused",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_expr.ergo",
+      "from": "\tp.orAllowed = true\n\tparsePatternList(p)\n",
+      "to": "\tparsePatternList(p)\n",
+      "rule": "A for's element pattern takes alternatives with | (FK7b).",
+      "killers": [
+        "compiler/format:law:LetBarRoundTrips",
+        "internal/sketch/lower:TestLetAlternativesLowerAsTheMatch"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-let-bar-mut",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "from": "\t\tif mutTok != none {\n\t\t\terrorNode(",
+      "to": "\t\tif false {\n\t\t\terrorNode(",
+      "rule": "A let mut binds no alternatives: its names are not a case's.",
+      "killers": [
+        "internal/sketch/check:TestOrPatternMessages"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-let-bar-typed",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "from": "\t\t} else if typ != none {\n\t\t\terrorNode(",
+      "to": "\t\t} else if false {\n\t\t\terrorNode(",
+      "rule": "A let with alternatives matches its value's own type; a written type is refused.",
+      "killers": [
+        "internal/sketch/check:TestOrPatternMessages"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-for-bar-key",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_expr.ergo",
+      "from": "\t\t\tif expandCount(p, p.t.stack[pm]) > 1 {\n",
+      "to": "\t\t\tif false {\n",
+      "rule": "A for's index or key binds one shape.",
+      "killers": [
+        "internal/sketch/check:TestOrPatternMessages"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "rsi-let-bar-cap",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1(2)",
+      "file": "compiler/syntax/parse_decl.ergo",
+      "from": "\t\t\tboundPattern(p, pattern-uint32(1), \"this let pattern\")\n",
+      "to": "",
+      "rule": "A let pattern that combines to more than 64 patterns is S001.",
+      "killers": [
+        "internal/sketch/check:TestOrPatternMessages"
+      ],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "orp-cap-missing",
       "origin": "wf10 FK7a; moved to the Ergo parser at wf10 selfhost S2d",
       "file": "compiler/syntax/parse_expr.ergo",
-      "from": "\t\tif has && total > maxAlternatives {",
-      "to": "\t\tif has && total > maxAlternatives*1000 {",
-      "rule": "A case expands to at most 64 patterns (FK7a).",
+      "from": "\tif has && total > maxAlternatives {",
+      "to": "\tif has && total > maxAlternatives*1000 {",
+      "rule": "A case, a let pattern or a for pattern expands to at most 64 patterns (FK7a, FK7b).",
       "killers": [
         "internal/sketch/check:TestOrPatternMessages"
       ]

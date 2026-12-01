@@ -284,6 +284,76 @@ func (c *checker) pkgPatternCheck(g *pkgPattern) {
 	}
 }
 
+// alternativeNames checks that each alternative of each or-pattern in a
+// let's or a for's pattern binds the names its first alternative binds
+// (rows.md, Totality 1; FK7b), the binders being those binds holds. It
+// reports a name only a later alternative binds, at that name, and the
+// first name a later alternative leaves out, at that alternative. A
+// nested or-pattern binds what its first alternative binds, and is
+// checked on its own.
+func (c *checker) alternativeNames(s syntax.Stmt, pat syntax.Expr, binds [][]patBinding, from string) {
+	binder := map[*syntax.Ident]bool{}
+	for _, item := range binds {
+		for _, b := range item {
+			if !b.placeholder {
+				binder[b.id] = true
+			}
+		}
+	}
+	syntax.Inspect(pat, func(n syntax.Node) bool {
+		or, ok := n.(*syntax.OrPattern)
+		if !ok {
+			return true
+		}
+		first := altNames(or.Alts[0], binder)
+		for _, alt := range or.Alts[1:] {
+			ids := altIdents(alt, binder)
+			names := map[string]bool{}
+			for _, id := range ids {
+				names[id.Name] = true
+				if !first[id.Name] {
+					c.errorf(id, CodeType, "%s is bound by this alternative and not by the first; every alternative of a %s pattern binds the same names (rows.md, Totality 1)", id.Name, from)
+				}
+			}
+			for _, id := range altIdents(or.Alts[0], binder) {
+				if !names[id.Name] {
+					c.errorIn(s, alt.Pos(), alt.End(), CodeType, "%s is bound by the first alternative and not by this one; every alternative of a %s pattern binds the same names (rows.md, Totality 1)", id.Name, from)
+					break
+				}
+			}
+		}
+		return true
+	})
+}
+
+// altIdents is the binders of the alternative x, in source order; of a
+// nested or-pattern, its first alternative's.
+func altIdents(x syntax.Expr, binder map[*syntax.Ident]bool) []*syntax.Ident {
+	var out []*syntax.Ident
+	syntax.Inspect(x, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.OrPattern:
+			out = append(out, altIdents(n.Alts[0], binder)...)
+			return false
+		case *syntax.Ident:
+			if binder[n] {
+				out = append(out, n)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// altNames is the names altIdents gives.
+func altNames(x syntax.Expr, binder map[*syntax.Ident]bool) map[string]bool {
+	out := map[string]bool{}
+	for _, id := range altIdents(x, binder) {
+		out[id.Name] = true
+	}
+	return out
+}
+
 // forPattern binds a for header's pattern against the element (or
 // position) type t; its bindings join the loop's (Info.Loops).
 func (c *checker) forPattern(p syntax.Expr, t Type, l *Loop) {
