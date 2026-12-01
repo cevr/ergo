@@ -1181,7 +1181,7 @@
       "file": "compiler/nativelower/elemaddr.ergo",
       "decl": "elemAddrs",
       "from": "\t\t\t\t\tif pxs == xs && pix == ix {",
-      "to": "\t\t\t\t\tif pix == ix {",
+      "to": "\t\t\t\t\tif pxs >= 0 && pix == ix {",
       "rule": "Only accesses of the same slice at the same index share an address.",
       "killers": ["compiler/nativelower:ElemAddrsShareOnlyOneElement"]
     },
