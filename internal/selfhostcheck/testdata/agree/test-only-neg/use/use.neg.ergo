@@ -1,0 +1,11 @@
+// The program's own code reads no declaration of a test file: the build
+// without tests does not read use_test.ergo. Fact, helper and Twice are
+// declared only there; Box is the program's.
+
+type Box { n int }
+
+// Use reads a type, a function and a method of the test file.
+func Use(b Box) int {
+	let w = Fact{n: b.n}
+	helper(w.n) + b.Twice()
+}

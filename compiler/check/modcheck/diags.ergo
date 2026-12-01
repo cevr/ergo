@@ -172,6 +172,9 @@ func Diags(d load.Typed, x contentmap.Expanded, miss []string, deps Map[string, 
 	for g in diag.Captures(d.K.Files, d.K.U, d.K.Ps) {
 		ds = ds.Append(g)
 	}
+	for g in diag.TestOnly(d.K.Files, d.K.U, d.K.Ps, d.T.Calls) {
+		ds = ds.Append(g)
+	}
 	for g in diag.Lends(d.S, d.K) {
 		ds = ds.Append(g)
 	}
