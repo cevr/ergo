@@ -422,7 +422,7 @@
       "from": "if bodyLen < 0 || hex.Encode(sha256.Sum(text[0:bodyLen])) != sum {",
       "to": "if bodyLen < 0 {",
       "rule": "A store file with a byte changed loads as no entries: a torn store is all misses, never a wrong hit.",
-      "killers": ["compiler/cmd/ergo:CheckStoreTornIsAllMisses"]
+      "killers": ["compiler/cmd/ergo:law:CheckStoreTornIsAllMisses"]
     },
     {
       "name": "cai-store-never-saved",
@@ -442,7 +442,7 @@
       "from": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key })",
       "to": "false",
       "rule": "Check's lint phase reads an unchanged package's copies from lint's store and parses none of its files.",
-      "killers": ["compiler/cmd/ergo:CheckAllLintParsesOnlyWhatAnEditReaches"]
+      "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
     },
     {
       "name": "cai-lint-copies-unsaved",
@@ -452,7 +452,7 @@
       "from": "\t\tcopystore.Save(saveTo, entries)\n",
       "to": "",
       "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",
-      "killers": ["compiler/cmd/ergo:CheckAllLintParsesOnlyWhatAnEditReaches"]
+      "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
     },
     {
       "name": "ratchet-lint-writes-fall",

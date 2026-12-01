@@ -9,7 +9,7 @@
       "from": "\tif parsed.Failed {\n\t\treturn SyntaxFailure{",
       "to": "\tif false {\n\t\treturn SyntaxFailure{",
       "rule": "A file that does not parse is refused, never printed: ergo fmt and ergo check leave it as it is.",
-      "killers": ["compiler/cmd/ergo:CheckAllAgreesWithParts"]
+      "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"]
     }
   ]
 }
