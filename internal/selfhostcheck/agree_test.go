@@ -244,6 +244,14 @@ func TestCompilerCheckAgrees(t *testing.T) {
 			}
 			if c == nil {
 				c = &agreeCase{name: rel(dirs[i]), path: sourceImportPath(dirs[i], "main")}
+				// The package checked with diagnostics still names what it
+				// can see (the prelude's Console, its imports' types): the
+				// Ergo-written checker reads them from the same tables.
+				if _, pkg, _, ok := a.RootPackage(); ok {
+					_, c.ext = goKinds(pkg)
+					_, c.foreign = goTypes(pkg)
+					c.path = importPath(dirs[i], pkg)
+				}
 			}
 			names := make(map[string]bool, len(files))
 			for _, p := range files {
