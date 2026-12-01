@@ -1,0 +1,53 @@
+{
+  "about": "The orchestrate binary's own mutants: its pinned surface and the query tool's schema. Killers are the examples suite (examples:orchestrate); each rule names the law that kills it. The domain's and the stores' rows are in modules/orchestrate/testdata/mutants.json.",
+  "mutants": [
+    {
+      "name": "one-ledger-surface-drop-field",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/orchestrateapi/api.ergo",
+      "from": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"},\\\"limit\\\":{\\\"type\\\":\\\"integer\\\"}},\\\"required\\\":[\\\"sql\\\"]}\")\n",
+      "to": "\t\tjson.Literal(\"{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{\\\"sql\\\":{\\\"type\\\":\\\"string\\\"}},\\\"required\\\":[\\\"sql\\\"]}\")\n",
+      "rule": "A pinned MCP input property stays: Surface.KeepsEveryPinnedLine.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
+      ]
+    },
+    {
+      "name": "one-ledger-surface-rename-flag",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/orchestratecli/cli.ergo",
+      "from": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"limit\", \"input.Limit (json.Optional[int])\")\n",
+      "to": "\tlet f0 = flag.RequiredString(\"sql\", \"input.SQL (string)\")\n\tlet f1 = flag.OptionalInt(\"max\", \"input.Limit (json.Optional[int])\")\n",
+      "rule": "A pinned CLI flag keeps its name: Surface.KeepsEveryPinnedLine.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
+      ]
+    },
+    {
+      "name": "one-ledger-query-tool-without-ddl",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "examples/orchestrate/server/hub.ergo",
+      "from": "Description: tool.Description + \"\\n\\nThe ledger's tables:\" + ddl}",
+      "to": "Description: tool.Description}",
+      "rule": "The query tool's description carries the store's CREATE TABLE text: HubChecks.QueryToolCarriesTheLedgerSchema.",
+      "anchor": {
+        "tests": [
+          "examples:orchestrate"
+        ]
+      },
+      "killers": [
+        "examples/orchestrate/server:law:HubChecks.QueryToolCarriesTheLedgerSchema"
+      ]
+    }
+  ]
+}

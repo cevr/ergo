@@ -57,7 +57,7 @@ func NewControlHub(
 	httpSessions option.Option[httpmcp.Sessions],
 ) ControlHub needs orchestrate.Api {
 	let tracker = sync.NewRef(orchestrate.NewReadinessTracker(policy))
-	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: orchestratemcp.Tools()}
+	let srv = mcp.Server{Name: "orchestrate", Version: "0.1.0", Tools: withTableDDL(store, orchestratemcp.Tools())}
 	let resources = BuildResourceSet(store, service, sys, clock, tracker)
 	let full = mcp.WithResources(srv, resources)
 	let initStored = store.Events(0) catch {
@@ -84,6 +84,33 @@ func NewControlHub(
 		sseSubscribers: sync.NewRef(sseHubState{nextID: 1, slots: []sseSlot{}}),
 		sseWait:        queue.New[int](8),
 	}
+}
+
+// withTableDDL appends the store's own CREATE TABLE statements, read from
+// sqlite_master, to the query tool's description, so a client writes its SQL
+// against the schema the ledger has; a store without SQL tables adds none.
+func withTableDDL(store orchestrate.Store, tools []mcp.Tool) []mcp.Tool {
+	let schema = store.Query("SELECT sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY name", 500) catch {
+	case _:
+		return tools
+	}
+	let mut ddl = ""
+	for row in schema.Rows {
+		match row[0] {
+		case orchestrate.CellText as t:
+			ddl = ddl + "\n" + t.Value + ";"
+		case _:
+		}
+	}
+	let mut out = []mcp.Tool{}
+	for tool in tools {
+		if tool.Name == "query" && ddl != "" {
+			out = out.Append(mcp.Tool{..tool, Description: tool.Description + "\n\nThe ledger's tables:" + ddl})
+		} else {
+			out = out.Append(tool)
+		}
+	}
+	out
 }
 
 // CurrentPolicy returns the active ReadinessPolicy of hub.
