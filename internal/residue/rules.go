@@ -1,0 +1,57 @@
+package residue
+
+// td is a list of this package's testdata.
+func td(name string) string { return Dir + "/testdata/" + name }
+
+// Rules is every rule of the tree, in the order a run reports them, with
+// the files each reads (Rule.Inputs). TestMemoKeepsWhatARuleReads holds
+// each list to what its rule reads.
+var Rules = []Rule{
+	{Name: "AnswerStoresHaveARow", Check: AnswerStoresHaveARow, Inputs: []string{"docs/testing.md", "*.go"}},
+	{Name: "AtlasNeverPrintsAKey", Check: AtlasNeverPrintsAKey, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
+	{Name: "AtlasPrintersMaskLogins", Check: AtlasPrintersMaskLogins, Inputs: []string{"modules/atlas/*.ergo", "examples/atlas/*.ergo"}},
+	{Name: "CheckerNamesNoStdPackage", Check: CheckerNamesNoStdPackage, Inputs: []string{"internal/sketch/check/*.go", "!*_test.go", td("std-names-allow.txt")}},
+	{Name: "CompilerHasNoPointerKeyedMaps", Check: CompilerHasNoPointerKeyedMaps, Inputs: []string{"compiler/"}},
+	{Name: "CompilerReadsNoStdMembership", Check: CompilerReadsNoStdMembership, Inputs: stdInputs(), Named: stdOutside},
+	{Name: "DocsAreListed", Check: DocsAreListed, Inputs: []string{"*.md", td("docs.txt")}},
+	{Name: "DocsShowNoWireConstruct", Check: DocsShowNoWireConstruct, Inputs: []string{"*.md"}},
+	{Name: "DriverTableIsWorks", Check: DriverTableIsWorks, Inputs: []string{".gitattributes", "modules/work/"}},
+	{Name: "ErgoBuildsReadOneSetting", Check: ErgoBuildsReadOneSetting, Inputs: []string{"*.go"}},
+	{Name: "ErgoDocsBuildAsTheToolSays", Check: ErgoDocsBuildAsTheToolSays, Inputs: []string{"*.md"}},
+	{Name: "ExamplesKeepNoStdCopy", Check: ExamplesKeepNoStdCopy, Inputs: []string{"examples/", "internal/sketch/std/"}},
+	{Name: "ExecEnvIsAValue", Check: ExecEnvIsAValue, Inputs: []string{"runtime/v1/"}},
+	{Name: "FastTierExamplesAreLedgerKillers", Check: FastTierExamplesAreLedgerKillers, Inputs: []string{"scripts/examples/fast-tier.txt", "*testdata/mutants.json", "examples/*/tags"}},
+	{Name: "GitCallsTakeNoOptionalLocks", Check: GitCallsTakeNoOptionalLocks, Inputs: []string{"*.go"}},
+	{Name: "GlossaryCarriesNoStatus", Check: GlossaryCarriesNoStatus, Inputs: []string{"GLOSSARY.md"}},
+	{Name: "GlossaryHasNoWireConstruct", Check: GlossaryHasNoWireConstruct, Inputs: []string{"GLOSSARY.md"}},
+	{Name: "GoModulesAgreeOnTheToolchain", Check: GoModulesAgreeOnTheToolchain, Inputs: []string{"go.mod", "*/go.mod"}},
+	{Name: "GobindStdBuildIsFullTier", Check: GobindStdBuildIsFullTier, Inputs: []string{"internal/gobind/"}},
+	{Name: "LedgerEditsApplyOnce", Check: LedgerEditsApplyOnce, Inputs: []string{"*testdata/mutants.json", "*_test.go", "*.ergo", "*ergo.mod", "*Makefile", td("ledger-drift.txt")}, Named: ledgerNamed},
+	{Name: "LintRulesReadNoSpelling", Check: LintRulesReadNoSpelling, Inputs: []string{"internal/sketch/lint/"}},
+	{Name: "LoweringKeysOnNoStdName", Check: LoweringKeysOnNoStdName, Inputs: []string{"internal/sketch/lower/*.go", "!*_test.go", td("std-names.txt"), td("prelude-unions.txt")}},
+	{Name: "LoweringNamesNoPreludeUnion", Check: LoweringNamesNoPreludeUnion, Inputs: []string{"internal/sketch/lower/*.go", "internal/sketch/check/*.go", "internal/sketch/eval/*.go", "toolchain/ir/*.go", "!*_test.go", td("prelude-unions.txt")}},
+	{Name: "MovedPathsAreFrozen", Check: MovedPathsAreFrozen, Inputs: nil},
+	{Name: "NoIssueRefs", Check: NoIssueRefs, Inputs: []string{"*"}},
+	{Name: "NoRunDirFilesTracked", Check: NoRunDirFilesTracked, Inputs: nil},
+	{Name: "PatchHooksBudgeted", Check: PatchHooksBudgeted, Inputs: []string{"toolchain/ir/"}},
+	{Name: "RowResidue", Check: RowResidue, Inputs: []string{"*"}},
+	{Name: "RunScriptsCallNoRift", Check: RunScriptsCallNoRift, Inputs: []string{"scripts/", "README.md", "AGENTS.md", "NORTH_STAR.md", "docs/*.md", td("rift-allow.txt")}},
+	{Name: "RuntimeWaitsPark", Check: RuntimeWaitsPark, Inputs: []string{"runtime/v1/*.go", td("runtime-waits-allow.txt")}},
+	{Name: "ShortcutsAreRegistered", Check: ShortcutsAreRegistered, Inputs: []string{"internal/sketch/lower/", td("unsafe.txt")}},
+	{Name: "SketchBuildsSayWhy", Check: SketchBuildsSayWhy, Inputs: []string{"internal/sketch/*_test.go", td("builds-go-allow.txt")}},
+	{Name: "SpecAssumptionsAreDecided", Check: SpecAssumptionsAreDecided, Inputs: []string{"docs/spec/*.md", "docs/decisions.md"}},
+	{Name: "SpecCitationsResolve", Check: SpecCitationsResolve, Inputs: []string{"*.go", "*.ergo", "docs/spec/*.md", td("spec-citations-allow.txt")}},
+	{Name: "SpecRulesCarryNoHistory", Check: SpecRulesCarryNoHistory, Inputs: []string{"docs/spec/*.md", td("spec-history-allow.txt")}},
+	{Name: "SpecStatusIsGenerated", Check: SpecStatusIsGenerated, Inputs: []string{"docs/spec/", td("spec-status-allow.txt"), "*_test.go"}},
+	{Name: "SpecUsesOneNamePerForm", Check: SpecUsesOneNamePerForm, Inputs: []string{"docs/spec/*.md", td("spec-names-allow.txt")}},
+	{Name: "SplitsPinNoDomain", Check: SplitsPinNoDomain, Inputs: []string{"internal/sketch/*_test.go", td("split-pin-allow.txt")}},
+	{Name: "StorePlatformsAreGobinds", Check: StorePlatformsAreGobinds, Inputs: []string{"internal/closure/stdcache_test.go", "internal/gobind/load.go"}},
+	{Name: "TestCommentsNameLedgerRows", Check: TestCommentsNameLedgerRows, Inputs: []string{"*testdata/mutants.json", "*_test.go", td("mutant-names-allow.txt")}},
+	{Name: "TestsCompareNoWallClock", Check: TestsCompareNoWallClock, Inputs: []string{"*_test.go", td("wallclock-allow.txt")}},
+	{Name: "TestsRemoveTheirTemporaryFiles", Check: TestsRemoveTheirTemporaryFiles, Inputs: []string{"*.go", td("tempdir-allow.txt")}},
+	{Name: "TestsWaitNoFixedTime", Check: TestsWaitNoFixedTime, Inputs: []string{"*.go", td("fixedwait-allow.txt")}},
+	{Name: "UnsafeBodiesListed", Check: UnsafeBodiesListed, Inputs: []string{"*.go", td("unsafe.txt")}},
+	{Name: "ValueRuleReadsNoOperation", Check: ValueRuleReadsNoOperation, Inputs: []string{"internal/sketch/lower/", "runtime/v1/"}},
+	{Name: "WorkCoreReadsNoLanguage", Check: WorkCoreReadsNoLanguage, Inputs: []string{"modules/work/work/", "internal/sketch/std/"}},
+	{Name: "WorkScriptsKeepTheirRegistry", Check: WorkScriptsKeepTheirRegistry, Inputs: []string{"scripts/*.sh"}},
+}

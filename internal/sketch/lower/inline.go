@@ -18,7 +18,7 @@ import (
 // program, so it writes a small body at its call site itself.
 //
 // The cost rule reads checked facts only, never a package or function
-// name (internal/residue, TestLoweringKeysOnNoStdName). A call of a
+// name (internal/residue, LoweringKeysOnNoStdName). A call of a
 // declared function f is inlined when
 //   - f has an Ergo body: no extern, no Close, not main, not marked
 //     `// ergo:aswritten` (check.AsWritten: its call stays a call);

@@ -762,7 +762,7 @@ func pathRoot(x syntax.Expr) *syntax.Ident {
 
 // The value rule reads how a call treats its first operand's storage from
 // the callee's Go form, never from which operation the callee is (RU6;
-// internal/residue, TestValueRuleReadsNoOperation): the prelude's Append,
+// internal/residue, ValueRuleReadsNoOperation): the prelude's Append,
 // Put, Delete and Take are users of the rule, as a user's extern of Go's
 // append is. Three forms write their source:
 //

@@ -110,7 +110,7 @@ var declared = map[string][]allowance{
 		{"internal/sketch/machinegraph", subtree, "TestCapstoneRowsOfLandedStages walks each Go compiler package to count its Go product files"},
 	},
 	"internal/residue": {
-		{".", subtree, "the residue checks read every tracked file by design: git grep, git ls-files and Go's reads of each file"},
+		{".", subtree, "the law of the residue rules (TestMemoKeepsWhatARuleReads) runs them over every tracked file by design: git ls-files and Go's reads of each file"},
 	},
 	"scripts/gs25-move-std-api": {
 		{".", subtree, "TestCheckoutKeepsStdALeaf walks every Go file of the checkout for importers of internal/sketch/std (GS25)"},

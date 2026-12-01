@@ -2,7 +2,8 @@ package main
 
 // Guard packages run whole in every tier (GATE-REACH). A guard is a test
 // package that reads the checkout to hold a written rule: internal/residue
-// (every tracked file), internal/sketch/stdlib (every std source). Until
+// (the law of the rules go run ./scripts/residue runs, over every tracked
+// file), internal/sketch/stdlib (every std source). Until
 // GATE-REACH the fast tier cut such a package's tests by size and by the
 // coverage selection, and a landing that ran only focused tests never ran
 // them: 15 tests were red on main 5cce5f8c6. "Whole" is every test the

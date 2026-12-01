@@ -18,7 +18,7 @@ import (
 // reviewed body of runtime/v1 (unchecked.go) instead of Go's checked
 // form. Only a proved fact changes code (q115), and the lowering reads
 // the comparison's form, never a name (internal/residue,
-// TestLoweringKeysOnNoStdName).
+// LoweringKeysOnNoStdName).
 //
 // A fact bounds one int local or parameter, its subject: below by a
 // constant, above by a constant or by len(S)+h, h <= 0, for a string or

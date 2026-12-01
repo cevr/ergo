@@ -1,4 +1,4 @@
-# The declarations that TestSketchBuildsSayWhy admits: each builds Go (buildAll,
+# The declarations that SketchBuildsSayWhy admits: each builds Go (buildAll,
 # ergoCLI, or the go command) with no "builds Go because" line in its doc
 # comment. A row is `path<TAB>function<TAB>reason`; a row that admits nothing
 # fails the test. Each row names the unit that removes it; none is added: a

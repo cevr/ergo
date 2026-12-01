@@ -1,6 +1,6 @@
 # docs/spec files whose rule paragraphs still carry history (q numbers,
 # review rounds, unit ids): file<TAB>the unit that converts it.
-# TestSpecRulesCarryNoHistory. The list is exact: it only shrinks.
+# SpecRulesCarryNoHistory. The list is exact: it only shrinks.
 README.md	SPEC1e
 diagnostics.md	SPEC1b
 grammar.md	SPEC1b

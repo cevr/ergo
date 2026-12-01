@@ -1,4 +1,4 @@
-package residue_test
+package residue
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 )
 
 // TestCompilerMapKeyRule runs the map-key rule of
-// TestCompilerHasNoPointerKeyedMaps on a small module, since compiler/ does
+// CompilerHasNoPointerKeyedMaps on a small module, since compiler/ does
 // not exist yet: every refused key in one package and across an import,
 // each next to a key the rule keeps. It kills cs11-map-borrow-allowed,
 // cs11-map-record-allowed, cs11-map-union-allowed, cs11-map-id-allowed,
