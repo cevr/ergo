@@ -4,6 +4,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/check/store
 import compiler/driver
+import compiler/fold
 import compiler/lower
 import compiler/native
 import compiler/nativeobj
@@ -472,6 +473,9 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 	let mut peers = Map[string, native.ImportUnit]{}
 	let mut out = slices.WithCapacity[native.Unit](order.Len())
 	let mut stops = []frontStop{}
+	// The program's fold of its closed calls (Go's ir_constfold.go), so a
+	// builtin on a constant lowers as the folded value it is.
+	let folds = fold.Table(p)
 	for at in order {
 		let path = p.Loaded[at].Path
 		let d = load.TypeAt(p, at)
@@ -508,7 +512,7 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 			}
 		}
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
-		let lowered = lower.PackageWithPlan(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, direct, shapes, plan)
+		let lowered = lower.PackageInProgram(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, "", direct, shapes, plan, folds)
 		for st in lowered.Stops {
 			stops = stops.Append(frontStop{unit: out.Len(), name: stopName(d, st), why: "the lowering stops at offset \(st.At): \(st.Cause)"})
 		}

@@ -752,6 +752,14 @@ test NativeRefusesWhatItDoesNotLower {
 		[]byte{}
 	}
 	assert row == "lower stop named"
+	let conv = "func zero(n int) float64 {\n\tfloat64(n - n)\n}\n\nfunc Main(argc int) int {\n\tif zero(argc) == 0.0 { argc } else { 0 }\n}\n"
+	let mut reached = ""
+	let _ = Build("prog", "prog.ergo", conv) catch {
+	case nativeplan.NotLowered as n:
+		reached = if strings.HasPrefix(n.Why, "prog.zero: ") { n.Stage + " " + n.Kind } else { n.Why }
+		[]byte{}
+	}
+	assert reached == "lower stop"
 	let mut missing = ""
 	let _ = BuildProgram([]Source{Source{Path: "prog", Files: []string{"prog.ergo"}, Texts: []string{"import prog/gone\n\nfunc main() {\n\tgone.F()\n}\n"}}}) catch {
 	case nativeplan.NotLowered as n:
