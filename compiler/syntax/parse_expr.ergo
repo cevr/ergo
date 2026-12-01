@@ -724,16 +724,14 @@ func parseCaseList(p mut parser) int {
 	let m = mark(p.t)
 	for {
 		pushW(&p.t, parsePattern(p))
-		if p.tk == Comma {
+		if p.tk == Or || p.tk == Comma {
 			next(p)
 			continue
 		}
 		if p.tk == Colon {
 			break
 		}
-		if p.tk == Or {
-			errorf(p, "the alternatives of a case are separated by commas: case A, B:; | separates alternatives inside a tuple, a record pattern or parentheses")
-		} else if precAt(int(p.tk)) > 0 || p.tk == LParen || p.tk == Period || p.tk == LBrack || p.tk == DotDot {
+		if precAt(int(p.tk)) > 0 || p.tk == LParen || p.tk == Period || p.tk == LBrack || p.tk == DotDot {
 			errorf(p, "a case lists patterns, not expressions; test a condition with `if`")
 		}
 		break
@@ -754,6 +752,27 @@ func parseCaseList(p mut parser) int {
 		}
 	}
 	top - m
+}
+
+// CaseBarIsTheCommaList: a case's alternatives separated by `|` are the
+// pattern list the comma spelling gives, in a match and in a catch, mixed
+// or not, so both mean the same to every checker and lowering.
+law CaseBarIsTheCommaList(n int) {
+	let k = 2 + ((n%3)+3)%3
+	let mut bars = ""
+	let mut commas = ""
+	let mut mixed = ""
+	for i in 0..k {
+		let name = "V" + itoa(i)
+		bars = bars + (if i > 0 { " | " } else { "" }) + name
+		commas = commas + (if i > 0 { ", " } else { "" }) + name
+		mixed = mixed + (if i == 0 { "" } else if i%2 == 0 { " | " } else { ", " }) + name
+	}
+	let src = func(alts string) string { "func f(u U) int {\n\tlet v = g() catch {\n\tcase " + alts + ":\n\t\t0\n\t}\n\tmatch u {\n\tcase " + alts + ":\n\t\tv\n\t}\n}\n" }
+	let b = Parse(src(bars))
+	let c = Parse(src(commas))
+	let m = Parse(src(mixed))
+	!b.Failed && !c.Failed && !m.Failed && Shape(b) == Shape(c) && Shape(m) == Shape(c)
 }
 
 // maxAlternatives bounds the patterns one case expands to.
