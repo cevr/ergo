@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
@@ -9,7 +8,7 @@ import option
 import os
 import strings
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
@@ -79,8 +78,8 @@ func makeSeededFilesStore(baseDir string, host fs.Host) FilesStore {
 	NewFilesStore(NewStore(oid.Sha1, gitDir, gitDir), host)
 }
 
-let onFilesSha1 = context needs fstest.TestAmbient {
-	RefReader: makeSeededFilesStore(filepath.Join([]string{fstest.TestFolder(), "law-files-sha1"}), fs.NewTestHost()),
+let onFilesSha1 = context needs os.TestAmbient {
+	RefReader: makeSeededFilesStore(filepath.Join([]string{os.TestFolder(), "law-files-sha1"}), fs.NewTestHost()),
 }
 
 func runGitAt(dir string, args []string, pathEnv Map[string, string], epoch int64) (int, string) fails exec.NotFound | exec.Denied | exec.Failed needs exec.Runner {

@@ -2,7 +2,6 @@ import bits
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/delta
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
@@ -17,7 +16,7 @@ import strings
 import sync
 import zlib
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
@@ -32,8 +31,8 @@ let onMemorySha256 = context {
 	ObjectStore: NewMemoryODB(oid.Sha256),
 }
 
-let onDiskSha1 = context needs fstest.TestAmbient {
-	ObjectStore: makeLawDiskODB(filepath.Join([]string{fstest.TestFolder(), "law-disk-pack-odb"}), fs.NewTestHost()),
+let onDiskSha1 = context needs os.TestAmbient {
+	ObjectStore: makeLawDiskODB(filepath.Join([]string{os.TestFolder(), "law-disk-pack-odb"}), fs.NewTestHost()),
 }
 
 func makeLawDiskODB(dir string, host fs.Host) DiskODB {

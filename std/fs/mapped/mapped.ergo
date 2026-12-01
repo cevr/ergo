@@ -5,9 +5,9 @@
 // own (rows.md, Test's ambient).
 
 import fs
-import fstest
 import net
 import option
+import os
 
 // Maps is a file store that maps a regular file of at most a limit, and
 // tells whether a path still leads to the file it mapped. Its files are
@@ -95,13 +95,13 @@ func NewHost(h fs.Host, n net.Host) Host {
 }
 
 // NewTestHost is the Maps of the case's folder (fs.NewTestHost).
-func NewTestHost() Host needs fstest.TestAmbient { NewHost(fs.NewTestHost(), net.NewTestUnixHost()) }
+func NewTestHost() Host needs os.TestAmbient { NewHost(fs.NewTestHost(), net.NewTestUnixHost()) }
 
 // OnTestHost runs Maps's laws on the host, in a folder of the case's own.
-let OnTestHost = context needs fstest.TestAmbient { Maps: NewTestHost() }
+let OnTestHost = context needs os.TestAmbient { Maps: NewTestHost() }
 
 // onTestFiles also runs the laws of the contracts Maps includes on Host.
-let onTestFiles = context needs fstest.TestAmbient { fs.Files, fs.Writes, fs.Entries, fs.Scans: NewTestHost() }
+let onTestFiles = context needs os.TestAmbient { fs.Files, fs.Writes, fs.Entries, fs.Scans: NewTestHost() }
 
 func ReadFile(h Host, path string) string fails fs.NotFound | fs.Denied | fs.Failed { try h.readFile(path) }
 

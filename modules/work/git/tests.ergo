@@ -7,14 +7,13 @@
 // module's full-tier file): every case starts git to make its checkout.
 
 import exec
-import fstest
 import maps
 import option
 import os
 import slices
 import github.com/cevr/ergo/modules/work/work
 
-let onShell = context needs fstest.TestAmbient {
+let onShell = context needs os.TestAmbient {
 	work.Vcs:    New(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))),
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	os.Process:  os.NewTestHost(),

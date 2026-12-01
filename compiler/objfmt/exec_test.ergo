@@ -1,10 +1,9 @@
 import exec
 import fs
-import fstest
 import os
 import strings
 
-let onNativeExecHost = context needs fstest.TestAmbient {
+let onNativeExecHost = context needs os.TestAmbient {
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
 	exec.Runner: exec.NewTestHost(),

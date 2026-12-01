@@ -1,0 +1,294 @@
+// Rounded rectangles: their coverage of a pixel, the run of a row they
+// cover whole, and the fills and borders drawn with them.
+
+import math
+import ui/scene
+
+// shape is a rectangle with fitted corner radii: top left, top right,
+// bottom right, bottom left.
+type shape { x float32, y float32, w float32, h float32, r0 float32, r1 float32, r2 float32, r3 float32 }
+
+func shapeOf(s scene.Scene, i int) shape {
+	shape{x: s.X[i], y: s.Y[i], w: s.W[i], h: s.H[i], r0: s.Radii[4*i], r1: s.Radii[4*i+1], r2: s.Radii[4*i+2], r3: s.Radii[4*i+3]}
+}
+
+func round(sh shape) bool { sh.r0 != 0 || sh.r1 != 0 || sh.r2 != 0 || sh.r3 != 0 }
+
+// inner is the shape inside a border line wide: each radius less the
+// line, refitted.
+func inner(sh shape, line float32) shape {
+	let w = sh.w - 2*line
+	let h = sh.h - 2*line
+	let a = fmax(sh.r0-line, 0)
+	let b = fmax(sh.r1-line, 0)
+	let c = fmax(sh.r2-line, 0)
+	let d = fmax(sh.r3-line, 0)
+	let mut f = float32(1)
+	if a+b > w && a+b > 0 {
+		f = fmin(f, w/(a+b))
+	}
+	if d+c > w && d+c > 0 {
+		f = fmin(f, w/(d+c))
+	}
+	if a+d > h && a+d > 0 {
+		f = fmin(f, h/(a+d))
+	}
+	if b+c > h && b+c > 0 {
+		f = fmin(f, h/(b+c))
+	}
+	shape{x: sh.x + line, y: sh.y + line, w: w, h: h, r0: fmax(a*f, 0), r1: fmax(b*f, 0), r2: fmax(c*f, 0), r3: fmax(d*f, 0)}
+}
+
+func empty(sh shape) bool { sh.w <= 0 || sh.h <= 0 }
+
+// cover is how much of the pixel centred at px, py the shape covers: from
+// the signed distance to its edge near a round corner, and the area of the
+// pixel inside it elsewhere.
+func cover(sh shape, px float32, py float32) float32 {
+	let hx = sh.w / 2
+	let hy = sh.h / 2
+	let qx = px - sh.x - hx
+	let qy = py - sh.y - hy
+	let rad = if qx < 0 && qy < 0 { sh.r0 } else if qy < 0 { sh.r1 } else if qx >= 0 { sh.r2 } else { sh.r3 }
+	if rad <= 0 {
+		return area(sh, px, py)
+	}
+	let ax = fabs(qx) - hx + rad
+	let ay = fabs(qy) - hy + rad
+	let d = if ax > 0 && ay > 0 { float32(math.Sqrt(float64(ax*ax+ay*ay))) - rad } else { fmax(ax, ay) - rad }
+	clamp01(0.5 - d)
+}
+
+// area is the part of the pixel centred at px, py inside the shape's
+// rectangle: exact for lines thinner than a pixel too.
+func area(sh shape, px float32, py float32) float32 {
+	let cx = fmin(sh.x+sh.w, px+0.5) - fmax(sh.x, px-0.5)
+	let cy = fmin(sh.y+sh.h, py+0.5) - fmax(sh.y, py-0.5)
+	clamp01(cx) * clamp01(cy)
+}
+
+func fabs(v float32) float32 { if v < 0 { -v } else { v } }
+
+// inset is how far the corner of radius rad narrows a row v pixels from
+// its horizontal edge, at the least.
+func inset(rad float32, v float32) float32 {
+	if rad <= 0 || v >= rad {
+		return 0
+	}
+	if v <= 0 {
+		return rad
+	}
+	let dy = rad - v
+	rad - float32(math.Sqrt(float64(rad*rad-dy*dy)))
+}
+
+// solid is the pixels of the row from y0 to y1 the shape covers whole,
+// from lo up to hi; none when lo >= hi.
+func solid(sh shape, y0 float32, y1 float32) (int, int) {
+	if y0 < sh.y || y1 > sh.y+sh.h {
+		return (0, 0)
+	}
+	if !round(sh) {
+		return (ceil(sh.x), floor(sh.x + sh.w))
+	}
+	let top = y0 - sh.y
+	let bottom = sh.y + sh.h - y1
+	let left = sh.x + fmax(inset(sh.r0, top), inset(sh.r3, bottom))
+	let right = sh.x + sh.w - fmax(inset(sh.r1, top), inset(sh.r2, bottom))
+	(ceil(left), floor(right))
+}
+
+// fill paints op i, a Fill, in the pixels o: the run of each row inside
+// the shape and the clips whole in one span, the rest pixel by pixel.
+func fill(f mut Frame, s scene.Scene, i int, o scene.Rect) {
+	let sh = shapeOf(s, i)
+	if empty(sh) {
+		return
+	}
+	let (r, g, b, a) = premul(s.Color[i])
+	if a <= 0 {
+		return
+	}
+	for y in o.Y0..o.Y1 {
+		let py = float32(y) + 0.5
+		let (cl, chi) = clipSolid(f, y, o.X0, o.X1)
+		let (ol, oh) = solid(sh, float32(y), float32(y+1))
+		let sl = imax(imax(ol, cl), o.X0)
+		let sr = imin(imin(oh, chi), o.X1)
+		if sl < sr {
+			span(f, y, sl, sr, r, g, b, a)
+		}
+		let mut x = o.X0
+		for x < o.X1 {
+			if x >= sl && x < sr {
+				x = sr
+				continue
+			}
+			let px = float32(x) + 0.5
+			let mut cc = float32(1)
+			if x < cl || x >= chi {
+				cc = clipCover(f, x, y)
+			}
+			if cc > 0 {
+				let mut oc = float32(1)
+				if x < ol || x >= oh {
+					oc = cover(sh, px, py)
+				}
+				if oc > 0 {
+					blend(f, 4*(y*f.W+x), r, g, b, a, oc*cc)
+				}
+			}
+			x = x + 1
+		}
+	}
+}
+
+// OpaqueRectIsExact: an opaque rectangle on whole pixels, under no clip,
+// paints exactly its colour on every pixel inside it and leaves every
+// pixel outside it as the clear: no antialiasing error on either side.
+law OpaqueRectIsExact(seed int) {
+	let mut r = rng(seed)
+	let w = 4 + r.IntN(40)
+	let h = 4 + r.IntN(30)
+	let x0 = r.IntN(w)
+	let y0 = r.IntN(h)
+	let x1 = x0 + r.IntN(w-x0+1)
+	let y1 = y0 + r.IntN(h-y0+1)
+	let color = (uint32(r.IntN(16777216)) << uint32(8)) | uint32(255)
+	let back = uint32(r.IntN(16777216)) << uint32(8) | uint32(r.IntN(256))
+	let mut s = scene.New(back)
+	scene.Fill(&s, float32(x0), float32(y0), float32(x1-x0), float32(y1-y0), 0, color)
+	let mut fr = NewFrame(w, h)
+	Paint(&fr, s, scene.Assets{Atlas: scene.Mask{W: 0, H: 0, Pix: []byte{}}, Images: []scene.Image{}})
+	let mut want = NewFrame(w, h)
+	clear(&want, scene.Rect{X0: 0, Y0: 0, X1: w, Y1: h}, back)
+	for y in 0..h {
+		for x in 0..w {
+			let p = 4 * (y*w + x)
+			let inside = x >= x0 && x < x1 && y >= y0 && y < y1
+			let ok = if inside {
+				fr.Pix[p] == byte((color>>uint32(24))&uint32(255)) && fr.Pix[p+1] == byte((color>>uint32(16))&uint32(255)) && fr.Pix[p+2] == byte((color>>uint32(8))&uint32(255)) && fr.Pix[p+3] == 255
+			} else {
+				fr.Pix[p] == want.Pix[p] && fr.Pix[p+1] == want.Pix[p+1] && fr.Pix[p+2] == want.Pix[p+2] && fr.Pix[p+3] == want.Pix[p+3]
+			}
+			if !ok {
+				return false
+			}
+		}
+	}
+	true
+}
+
+// border paints op i, a Border: the shape less the shape inside the line,
+// pixel by pixel but for the run inside both, which it does not touch.
+func border(f mut Frame, s scene.Scene, i int, o scene.Rect) {
+	let sh = shapeOf(s, i)
+	let line = s.Line[i]
+	if empty(sh) || line <= 0 {
+		return
+	}
+	let (r, g, b, a) = premul(s.Color[i])
+	if a <= 0 {
+		return
+	}
+	let hole = inner(sh, line)
+	let hollow = !empty(hole)
+	for y in o.Y0..o.Y1 {
+		let py = float32(y) + 0.5
+		let (cl, chi) = clipSolid(f, y, o.X0, o.X1)
+		let (ol, oh) = solid(sh, float32(y), float32(y+1))
+		let (il, ih) = if hollow { solid(hole, float32(y), float32(y+1)) } else { (0, 0) }
+		let sl = imax(il, o.X0)
+		let sr = imin(ih, o.X1)
+		let mut x = o.X0
+		for x < o.X1 {
+			if x >= sl && x < sr {
+				x = sr
+				continue
+			}
+			let px = float32(x) + 0.5
+			let mut cc = float32(1)
+			if x < cl || x >= chi {
+				cc = clipCover(f, x, y)
+			}
+			if cc > 0 {
+				let mut oc = float32(1)
+				if x < ol || x >= oh {
+					oc = cover(sh, px, py)
+				}
+				let ic = if hollow { cover(hole, px, py) } else { float32(0) }
+				let bc = oc - ic
+				if bc > 0 {
+					blend(f, 4*(y*f.W+x), r, g, b, a, bc*cc)
+				}
+			}
+			x = x + 1
+		}
+	}
+}
+
+// glyphs paints op i, a glyph run: each glyph's atlas coverage times the
+// clips', in the run's colour.
+func glyphs(f mut Frame, s scene.Scene, i int, atlas scene.Mask, o scene.Rect) {
+	let (r, g, b, a) = premul(s.Color[i])
+	if a <= 0 {
+		return
+	}
+	for k in int(s.A[i])..int(s.B[i]) {
+		let gx = int(s.GX[k])
+		let gy = int(s.GY[k])
+		let x0 = imax(gx, o.X0)
+		let y0 = imax(gy, o.Y0)
+		let x1 = imin(gx+int(s.GW[k]), o.X1)
+		let y1 = imin(gy+int(s.GH[k]), o.Y1)
+		for y in y0..y1 {
+			let (cl, chi) = clipSolid(f, y, x0, x1)
+			let row = (int(s.GV[k])+y-gy)*atlas.W + int(s.GU[k]) - gx
+			for x in x0..x1 {
+				let m = atlas.Pix[row+x]
+				if m != 0 {
+					let mut cc = float32(1)
+					if x < cl || x >= chi {
+						cc = clipCover(f, x, y)
+					}
+					if cc > 0 {
+						blend(f, 4*(y*f.W+x), r, g, b, a, float32(m)/255*cc)
+					}
+				}
+			}
+		}
+	}
+}
+
+// image paints op i, an image: at each pixel centre the nearest pixel of
+// the image's part, times the part of the pixel inside the op's rectangle
+// and the clips' coverage.
+func image(f mut Frame, s scene.Scene, i int, a scene.Assets, o scene.Rect) {
+	let id = int(s.A[i])
+	if id >= a.Images.Len() {
+		return
+	}
+	let img = a.Images[id]
+	let sh = shapeOf(s, i)
+	if empty(sh) || img.W == 0 || img.H == 0 {
+		return
+	}
+	let k = int(s.B[i])
+	let sx = s.SX[k]
+	let sy = s.SY[k]
+	let sw = if s.SW[k] == 0 { float32(img.W) } else { s.SW[k] }
+	let shh = if s.SH[k] == 0 { float32(img.H) } else { s.SH[k] }
+	for y in o.Y0..o.Y1 {
+		let py = float32(y) + 0.5
+		let v = imin(imax(floor(sy+(py-sh.y)/sh.h*shh), 0), img.H-1)
+		for x in o.X0..o.X1 {
+			let px = float32(x) + 0.5
+			let cov = area(sh, px, py) * clipCover(f, x, y)
+			if cov > 0 {
+				let u = imin(imax(floor(sx+(px-sh.x)/sh.w*sw), 0), img.W-1)
+				let q = 4 * (v*img.W + u)
+				blend(f, 4*(y*f.W+x), float32(img.Pix[q])/255, float32(img.Pix[q+1])/255, float32(img.Pix[q+2])/255, float32(img.Pix[q+3])/255, cov)
+			}
+		}
+	}
+}

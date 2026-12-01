@@ -14,7 +14,6 @@
 // examples/fleet: two node processes and a kill between the send and the
 // reply.
 
-import fstest
 import github.com/cevr/ergo/modules/fleet/bucket
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/fleet/route
@@ -22,6 +21,7 @@ import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
 import http
 import net
+import os
 import sync
 import task
 
@@ -31,13 +31,13 @@ let unreachable = context { Link: NewLoopback(Unreachable, counting()) }
 
 let lostReply = context { Link: NewLoopback(LostReply, counting()) }
 
-let overHTTP = context fails http.InvalidClient | http.InvalidLimits needs fstest.TestLoopback {
+let overHTTP = context fails http.InvalidClient | http.InvalidLimits needs os.TestLoopback {
 	Link: HTTP{net: try http.NewTestNet(limits, http.NoRedirects), store: memory.New(), routes: sync.NewRef[Map[owner.Cell, string]](Map[owner.Cell, string]{})},
 }
 
-let httpRefused = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback { httpPath: try ranHTTP(Refusing) }
+let httpRefused = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback { httpPath: try ranHTTP(Refusing) }
 
-let httpDropping = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback { httpPath: try ranHTTP(Dropping) }
+let httpDropping = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback { httpPath: try ranHTTP(Dropping) }
 
 // PeerDown is a loopback socket the test could not open.
 type PeerDown { Reason string }
@@ -61,7 +61,7 @@ type Owner = Refusing{} | Dropping{}
 
 // ranHTTP runs the law's body at HTTP with p owning c at a loopback
 // address, and one carry more, which must give the path's outcome.
-func ranHTTP(o Owner) httpHeld fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback {
+func ranHTTP(o Owner) httpHeld fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
 		return PeerDown{Reason: f.Reason}

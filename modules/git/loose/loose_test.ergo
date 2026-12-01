@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/root
@@ -13,7 +12,7 @@ import strconv
 import strings
 import zlib
 
-let onOracle = context needs fstest.TestAmbient {
+let onOracle = context needs os.TestAmbient {
 	exec.Runner: exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:    fs.NewTestHost(),
 	fs.Writes:   fs.NewTestHost(),
@@ -28,9 +27,9 @@ let onMemorySha256 = context {
 	Objects: NewMemoryStore(oid.Sha256),
 }
 
-let onDiskSha1 = context needs fstest.TestAmbient {
+let onDiskSha1 = context needs os.TestAmbient {
 	Objects: NewDiskStore(
-		NewStore(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-sha1-odb"}), []string{}),
+		NewStore(oid.Sha1, filepath.Join([]string{os.TestFolder(), "law-disk-sha1-odb"}), []string{}),
 		fs.NewTestHost(),
 	),
 }

@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import slices
@@ -11,22 +10,22 @@ import github.com/cevr/ergo/modules/git/oid
 import github.com/cevr/ergo/modules/git/oracle
 import github.com/cevr/ergo/modules/git/pack
 
-let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha1 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha1, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
-let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs fstest.TestAmbient {
+let onOracleSha256 = context fails pack.Corrupt | pack.MismatchedPair | pack.IOFailed needs os.TestAmbient {
 	exec.Runner:      exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:         fs.NewTestHost(),
 	fs.Writes:        fs.NewTestHost(),
 	os.Process:       os.NewTestHost(),
 	oracle.Symlinks:  oracle.NewHostSymlinks(fs.NewTestHost()),
-	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{fstest.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
+	pack.ObjectStore: try pack.OpenDiskODB(oid.Sha256, filepath.Join([]string{os.TestFolder(), "repo", ".git", "objects"}), fs.NewTestHost()),
 }
 
 let onMemoryWalkerSha1 = context {
@@ -37,8 +36,8 @@ let onMemoryWalkerSha256 = context {
 	TreeWalker: NewMemoryWalker(oid.Sha256),
 }
 
-let onDiskWalkerSha1 = context needs fstest.TestAmbient {
-	TreeWalker: NewStoreWalker(oid.Sha1, filepath.Join([]string{fstest.TestFolder(), "law-disk-tree-odb"}), []string{}, fs.NewTestHost()),
+let onDiskWalkerSha1 = context needs os.TestAmbient {
+	TreeWalker: NewStoreWalker(oid.Sha1, filepath.Join([]string{os.TestFolder(), "law-disk-tree-odb"}), []string{}, fs.NewTestHost()),
 }
 
 // EncodeParseTreeRoundTrips: EncodeTree followed by ParseTree round-trips and
