@@ -276,16 +276,22 @@ func runBuildCore(opts BuildOptions, workDir string, environ []string, cmdName s
 		return code
 	}
 
+	let mut checkPaths = []string{target}
 	if !opts.Lib {
 		testexec.CheckOutputNotDirectory(plan.OutputPath) catch {
 		case testexec.PlanError as pe:
 			emitBuildError(cmdName, opts.Json, 2, pe.Message)
 			return 2
 		}
+		checkPaths = programTargets(store, workDir) catch {
+		case nativeplan.NotLowered as n:
+			emitBuildError(cmdName, opts.Json, 1, refusalText(n))
+			return 1
+		}
 	}
 
 	let checkRep = executeCheck(CheckOptions{
-		Paths:     []string{target},
+		Paths:     checkPaths,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,
@@ -504,8 +510,13 @@ func RunRunExec(args []string, workDir string, environ []string) int needs exec.
 		return 2
 	}
 
+	let checkPaths = programTargets(store, workDir) catch {
+	case nativeplan.NotLowered as n:
+		emitBuildError("run", opts.Json, 1, refusalText(n))
+		return 1
+	}
 	let checkRep = executeCheck(CheckOptions{
-		Paths:     []string{target},
+		Paths:     checkPaths,
 		Strict:    false,
 		Json:      opts.Json,
 		Fresh:     opts.Fresh,

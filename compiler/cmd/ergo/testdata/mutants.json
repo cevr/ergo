@@ -210,9 +210,9 @@
       "name": "cmd-ergo-import-left-out",
       "origin": "wf10 SELFHOST-BUILD-REAL",
       "file": "compiler/cmd/ergo/native.ergo",
-      "decl": "programSources",
-      "from": "\t\t\t\tif files.Len() > 0 {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n\t\t\t\t}\n",
-      "to": "\t\t\t\tif false {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n\t\t\t\t}\n",
+      "decl": "programPackages",
+      "from": "\t\t\t\tif files.Len() > 0 {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
+      "to": "\t\t\t\tif false {\n\t\t\t\t\tout = out.Append(try readSources(workDir, imp, files))\n",
       "rule": "A build reads every package the root's imports reach, so a program of several packages builds (the oracle's imports kind).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
       "gap": "not-run-crunch"

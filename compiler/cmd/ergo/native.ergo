@@ -85,11 +85,18 @@ func importsOf(src nativelower.Source) []string {
 // std. An import no folder holds is left out: the native route's check
 // refuses it by name.
 func programSources(store driver.PkgStore, workDir string, stdDir string) []nativelower.Source fails nativeplan.NotLowered needs fs.Files {
+	let (srcs, _) = try programPackages(store, workDir, stdDir)
+	srcs
+}
+
+// programPackages is programSources with the folder of each package.
+func programPackages(store driver.PkgStore, workDir string, stdDir string) ([]nativelower.Source, []string) fails nativeplan.NotLowered needs fs.Files {
 	if driver.PackageCount(store) == uint32(0) {
 		return nativeplan.Refuse("read", "package", "no package to build")
 	}
 	let root = try readSources(workDir, driver.PackagePath(store, uint32(0)), driver.PackageFiles(store, uint32(0)))
 	let mut out = []nativelower.Source{root}
+	let mut dirs = []string{driver.PackageDir(store, uint32(0))}
 	let mut seen = Map[string, bool]{}.Put(root.Path, true)
 	let mut at = 0
 	for at < out.Len() {
@@ -103,11 +110,28 @@ func programSources(store driver.PkgStore, workDir string, stdDir string) []nati
 				let files = driver.SourcesOf(dir.Value)
 				if files.Len() > 0 {
 					out = out.Append(try readSources(workDir, imp, files))
+					dirs = dirs.Append(dir.Value)
 				}
 			case option.None:
 			}
 		}
 		at = at + 1
+	}
+	(out, dirs)
+}
+
+// programTargets are the check targets of a build of store's first
+// package: its folder and the folder of every package of its module its
+// imports reach (std's are the check's own), so the check sees the whole
+// program the build lowers.
+func programTargets(store driver.PkgStore, workDir string) []string fails nativeplan.NotLowered needs fs.Files {
+	let stdDir = resolveStdDir("", store.Root, workDir)
+	let (_, dirs) = try programPackages(store, workDir, stdDir)
+	let mut out = []string{}
+	for d in dirs {
+		if stdDir == "" || !strings.HasPrefix(d, filepath.Clean(stdDir)+"/") {
+			out = out.Append(d)
+		}
 	}
 	out
 }

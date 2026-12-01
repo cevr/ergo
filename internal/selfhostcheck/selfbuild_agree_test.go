@@ -78,7 +78,7 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		if err != nil {
 			t.Fatalf("%s: self-built run: %v", e.Name, err)
 		}
-		if rout != nout || rerr != nerr || rst != nst {
+		if rout != nout || rerr != nerr || rst != runStatus(nst) {
 			t.Fatalf("%s: self-built run: status %d stdout %q stderr %q\nnative route: status %d stdout %q stderr %q", e.Name, rst, rout, rerr, nst, nout, nerr)
 		}
 	}
@@ -86,6 +86,17 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		t.Fatalf("the corpus held %d built, %d refused and %d IR-route programs: the property saw no built or no refused program", built, refused, irOnly)
 	}
 	t.Logf("self-built build: %d built and agreeing, %d refused as the source route refuses them, %d refused (IR route only)", built, refused, irOnly)
+}
+
+// runStatus is the status the self-built `ergo run` ends with when its
+// program ends with status st: an Ergo program exits only with an os.Code
+// (1..125 or 129..192) or 0, and the CLI's main ends with 1 for any other
+// (cmd/ergo main.ergo, RunHost).
+func runStatus(st int) int {
+	if st == 0 || 1 <= st && st <= 125 || 129 <= st && st <= 192 {
+		return st
+	}
+	return 1
 }
 
 // entryNeedsFixture is a func main that needs a capability the host does
