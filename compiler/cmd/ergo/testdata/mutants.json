@@ -6,8 +6,8 @@
       "origin": "wf10 CHECK-ALL-IN-ONE",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "lintChecked",
-      "from": "\tlet rep = try typeCheckOf(copts, workDir, environ, run)\n",
-      "to": "\tlet rep = CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: \"\", Diagnostics: []CheckFinding{}}\n",
+      "from": "\tlet rep = typeCheckOf(copts, workDir, environ, run) catch {\n",
+      "to": "\tlet rep = CheckReport{Checked: true, PolicyPassed: true, Packages: []string{}, WaveCount: uint32(0), Revision: \"\", Diagnostics: []CheckFinding{}}\n\tlet _ = typeCheckOf(copts, workDir, environ, run) catch {\n",
       "rule": "A lint whose rules read only copies says checked only with the type check of the same paths in its result.",
       "killers": ["compiler/cmd/ergo:law:LintSaysCheckedOnlyWithTheCheck"]
     },

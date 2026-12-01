@@ -194,7 +194,13 @@ func lintChecked(opts LintOptions, workDir string, environ []string, glossaries 
 	}
 	let copts = CheckOptions{Paths: opts.Paths, Strict: false, Json: false, Fresh: opts.Fresh, Jobs: opts.Jobs, JobsSet: opts.Jobs > 0, Seed: 0, StdDir: "", EvalSteps: 0, EvalBytes: 0, Help: false, HelpAll: false}
 	let run = CheckRun{..RunOf(copts, tooling, workDir, environ), Write: false, Select: Selection{Format: false, Lint: false, Types: true}}
-	let rep = try typeCheckOf(copts, workDir, environ, run)
+	// A cycle fails the run as lint's own load reports it, after that load
+	// kept the copies it read.
+	let rep = typeCheckOf(copts, workDir, environ, run) catch {
+	case driver.CycleError as ce:
+		let _ = try loadLintWorkspace(opts, workDir, environ, glossaries, false, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
+		return ce
+	}
 	SaveCheckStore(run.Store)
 	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, false, wantWorkspace, copiesOnly, copies, Map[string, lintPackageRead]{})
 	let mut ds = rep.Diagnostics
