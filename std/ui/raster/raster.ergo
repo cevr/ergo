@@ -1,0 +1,340 @@
+// Package raster paints a scene (ui/scene) into pixels on the CPU: the
+// pixel reference every other renderer agrees with. Coverage comes from
+// the signed distance to a rounded rectangle at each pixel's centre, and
+// from the area of the pixel inside it near square corners, so edges,
+// corners, borders and clips are antialiased and a pixel-aligned
+// rectangle has none. Colours are blended premultiplied, source over.
+// Each pixel is a function of the scene alone, so a frame painted in
+// tiles, or only where it was damaged, is the frame painted whole.
+
+import ui/scene
+
+// Frame is a bitmap of premultiplied RGBA, four bytes a pixel, row after
+// row, W pixels wide and H high, with the clip stack a paint keeps, so a
+// frame painted again allocates nothing.
+type Frame {
+	W int,
+	H int,
+	Pix []byte,
+	cx []float32,
+	cy []float32,
+	cw []float32,
+	ch []float32,
+}
+
+// NewFrame is a w by h frame, every pixel transparent.
+func NewFrame(w int, h int) Frame {
+	Frame{W: w, H: h, Pix: []byte{0}.Repeat(w * h * 4), cx: []float32{}, cy: []float32{}, cw: []float32{}, ch: []float32{}}
+}
+
+// Paint paints s whole into f, drawing from a.
+func Paint(f mut Frame, s scene.Scene, a scene.Assets) {
+	PaintArea(f, s, a, scene.Rect{X0: 0, Y0: 0, X1: f.W, Y1: f.H})
+}
+
+// PaintDamage paints s into f where d says it changed since the scene f
+// holds: the other pixels keep what they are.
+func PaintDamage(f mut Frame, s scene.Scene, a scene.Assets, d scene.Damage) {
+	if d.Whole {
+		Paint(f, s, a)
+		return
+	}
+	for r in d.Rects {
+		PaintArea(f, s, a, r)
+	}
+}
+
+// DamagePaintEqualsFullPaint: a scene painted whole, then a changed one
+// painted only where Diff says they differ, is the changed one painted
+// whole, byte for byte.
+law DamagePaintEqualsFullPaint(seed int) {
+	let mut r = rng(seed)
+	let a = assets(&r)
+	let w = 8 + r.IntN(40)
+	let h = 8 + r.IntN(30)
+	let last = genScene(&r, w, h)
+	let next = changed(&r, last, w, h)
+	let mut kept = NewFrame(w, h)
+	Paint(&kept, last, a)
+	let mut d = scene.NoDamage()
+	scene.Diff(&d, last, next)
+	PaintDamage(&kept, next, a, d)
+	let mut whole = NewFrame(w, h)
+	Paint(&whole, next, a)
+	kept.Pix == whole.Pix
+}
+
+// PaintArea paints s into the pixels of f inside area and writes no other
+// pixel: the area is cleared to the scene's Clear and the ops are painted
+// over it in order.
+func PaintArea(f mut Frame, s scene.Scene, a scene.Assets, area scene.Rect) {
+	let ax0 = imax(area.X0, 0)
+	let ay0 = imax(area.Y0, 0)
+	let ax1 = imin(area.X1, f.W)
+	let ay1 = imin(area.Y1, f.H)
+	if ax0 >= ax1 || ay0 >= ay1 {
+		return
+	}
+	let all = scene.Rect{X0: ax0, Y0: ay0, X1: ax1, Y1: ay1}
+	clear(f, all, s.Clear)
+	f.cx = f.cx[0:0]
+	f.cy = f.cy[0:0]
+	f.cw = f.cw[0:0]
+	f.ch = f.ch[0:0]
+	let mut b = all
+	for i in 0..s.Len() {
+		let k = s.Kind[i]
+		if k == scene.KindClip {
+			f.cx = f.cx.Append(s.X[i])
+			f.cy = f.cy.Append(s.Y[i])
+			f.cw = f.cw.Append(s.W[i])
+			f.ch = f.ch.Append(s.H[i])
+			b = cut(b, scene.Bounds(s, i))
+		} else if k == scene.KindUnclip {
+			let n = f.cx.Len()
+			if n > 0 {
+				f.cx = f.cx[0 : n-1]
+				f.cy = f.cy[0 : n-1]
+				f.cw = f.cw[0 : n-1]
+				f.ch = f.ch[0 : n-1]
+			}
+			b = all
+			for c in 0..f.cx.Len() {
+				b = cut(b, scene.Rect{X0: floor(f.cx[c]), Y0: floor(f.cy[c]), X1: ceil(f.cx[c] + f.cw[c]), Y1: ceil(f.cy[c] + f.ch[c])})
+			}
+		} else {
+			let o = cut(b, scene.Bounds(s, i))
+			if o.X0 < o.X1 && o.Y0 < o.Y1 {
+				if k == scene.KindFill {
+					fill(f, s, i, o)
+				} else if k == scene.KindBorder {
+					border(f, s, i, o)
+				} else if k == scene.KindGlyphs {
+					glyphs(f, s, i, a.Atlas, o)
+				} else if k == scene.KindImage {
+					image(f, s, i, a, o)
+				}
+			}
+		}
+	}
+}
+
+// TilesEqualWhole: a frame painted tile by tile, in tiles of any size,
+// is the frame painted whole, byte for byte.
+law TilesEqualWhole(seed int, tile int) {
+	let mut r = rng(seed)
+	let a = assets(&r)
+	let w = 8 + r.IntN(40)
+	let h = 8 + r.IntN(30)
+	let s = genScene(&r, w, h)
+	let t = (tile%13+13)%13 + 1
+	let mut whole = NewFrame(w, h)
+	Paint(&whole, s, a)
+	let mut tiled = NewFrame(w, h)
+	let mut y = 0
+	for y < h {
+		let mut x = 0
+		for x < w {
+			PaintArea(&tiled, s, a, scene.Rect{X0: x, Y0: y, X1: x + t, Y1: y + t})
+			x = x + t
+		}
+		y = y + t
+	}
+	tiled.Pix == whole.Pix
+}
+
+// ClipNeverWritesOutside: ops painted inside a clip change no pixel
+// outside the pixels the clip's rectangle touches.
+law ClipNeverWritesOutside(seed int) {
+	let mut r = rng(seed)
+	let a = assets(&r)
+	let w = 8 + r.IntN(40)
+	let h = 8 + r.IntN(30)
+	let base = genScene(&r, w, h)
+	let mut clipped = base
+	let cx = coord(&r, w)
+	let cy = coord(&r, h)
+	let cw = float32(r.IntN(w*4)) / 4
+	let chh = float32(r.IntN(h*4)) / 4
+	scene.Clip(&clipped, cx, cy, cw, chh)
+	let inner = genScene(&r, w, h)
+	for i in 0..inner.Len() {
+		scene.Copy(&clipped, inner, i)
+	}
+	scene.Unclip(&clipped)
+	let mut before = NewFrame(w, h)
+	Paint(&before, base, a)
+	let mut after = NewFrame(w, h)
+	Paint(&after, clipped, a)
+	let inside = scene.Rect{X0: floor(cx), Y0: floor(cy), X1: ceil(cx + cw), Y1: ceil(cy + chh)}
+	for y in 0..h {
+		for x in 0..w {
+			if x < inside.X0 || x >= inside.X1 || y < inside.Y0 || y >= inside.Y1 {
+				let p = 4 * (y*w + x)
+				for c in 0..4 {
+					if before.Pix[p+c] != after.Pix[p+c] {
+						return false
+					}
+				}
+			}
+		}
+	}
+	true
+}
+
+func clear(f mut Frame, r scene.Rect, c uint32) {
+	let (pr, pg, pb, pa) = premul(c)
+	let br = to8(pr)
+	let bg = to8(pg)
+	let bb = to8(pb)
+	let ba = to8(pa)
+	for y in r.Y0..r.Y1 {
+		let mut p = 4 * (y*f.W + r.X0)
+		for _ in r.X0..r.X1 {
+			f.Pix[p] = br
+			f.Pix[p+1] = bg
+			f.Pix[p+2] = bb
+			f.Pix[p+3] = ba
+			p = p + 4
+		}
+	}
+}
+
+func cut(a scene.Rect, b scene.Rect) scene.Rect {
+	scene.Rect{X0: imax(a.X0, b.X0), Y0: imax(a.Y0, b.Y0), X1: imin(a.X1, b.X1), Y1: imin(a.Y1, b.Y1)}
+}
+
+func imin(a int, b int) int { if a < b { a } else { b } }
+
+func imax(a int, b int) int { if a > b { a } else { b } }
+
+func fmin(a float32, b float32) float32 { if a < b { a } else { b } }
+
+func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
+
+func floor(v float32) int {
+	let t = int(v)
+	if float32(t) > v { t - 1 } else { t }
+}
+
+func ceil(v float32) int {
+	let t = int(v)
+	if float32(t) < v { t + 1 } else { t }
+}
+
+func clamp01(v float32) float32 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	v
+}
+
+func to8(v float32) byte {
+	if v <= 0 {
+		return 0
+	}
+	if v >= 1 {
+		return 255
+	}
+	byte(v*255 + 0.5)
+}
+
+// premul is c, 0xRRGGBBAA, premultiplied, each part 0 to 1.
+func premul(c uint32) (float32, float32, float32, float32) {
+	let a = float32((c >> uint32(0)) & uint32(255)) / 255
+	let r = float32((c >> uint32(24)) & uint32(255)) / 255
+	let g = float32((c >> uint32(16)) & uint32(255)) / 255
+	let b = float32((c >> uint32(8)) & uint32(255)) / 255
+	(r * a, g * a, b * a, a)
+}
+
+// blend composites the premultiplied colour r, g, b, a with coverage cov
+// over the pixel at byte p.
+func blend(f mut Frame, p int, r float32, g float32, b float32, a float32, cov float32) {
+	let k = a * cov
+	if k <= 0 {
+		return
+	}
+	let inv = 1 - k
+	f.Pix[p] = to8(r*cov + float32(f.Pix[p])/255*inv)
+	f.Pix[p+1] = to8(g*cov + float32(f.Pix[p+1])/255*inv)
+	f.Pix[p+2] = to8(b*cov + float32(f.Pix[p+2])/255*inv)
+	f.Pix[p+3] = to8(k + float32(f.Pix[p+3])/255*inv)
+}
+
+// over is src + dst times inv/255, rounded, for 8-bit premultiplied
+// parts.
+func over(src byte, dst byte, inv uint32) byte {
+	let t = uint32(dst)*inv + 128
+	let v = uint32(src) + ((t + (t >> uint32(8))) >> uint32(8))
+	if v > 255 { 255 } else { byte(v) }
+}
+
+// span composites the premultiplied colour, wholly covering, over the
+// pixels x0 up to x1 of row y: an opaque one is written, the rest blended
+// in 8 bits.
+func span(f mut Frame, y int, x0 int, x1 int, r float32, g float32, b float32, a float32) {
+	if x1 <= x0 || a <= 0 {
+		return
+	}
+	let br = to8(r)
+	let bg = to8(g)
+	let bb = to8(b)
+	let ba = to8(a)
+	let mut p = 4 * (y*f.W + x0)
+	if ba == 255 {
+		for _ in x0..x1 {
+			f.Pix[p] = br
+			f.Pix[p+1] = bg
+			f.Pix[p+2] = bb
+			f.Pix[p+3] = 255
+			p = p + 4
+		}
+		return
+	}
+	let inv = uint32(255) - uint32(ba)
+	for _ in x0..x1 {
+		f.Pix[p] = over(br, f.Pix[p], inv)
+		f.Pix[p+1] = over(bg, f.Pix[p+1], inv)
+		f.Pix[p+2] = over(bb, f.Pix[p+2], inv)
+		f.Pix[p+3] = over(ba, f.Pix[p+3], inv)
+		p = p + 4
+	}
+}
+
+// clipCover is how much of the pixel x, y the clips let through: for
+// each, the part of the pixel's centre line inside it, as a box filter
+// a pixel wide.
+func clipCover(f mut Frame, x int, y int) float32 {
+	let px = float32(x) + 0.5
+	let py = float32(y) + 0.5
+	let mut cov = float32(1)
+	for c in 0..f.cx.Len() {
+		let ex = clamp01(fmin(px-f.cx[c], f.cx[c]+f.cw[c]-px) + 0.5)
+		let ey = clamp01(fmin(py-f.cy[c], f.cy[c]+f.ch[c]-py) + 0.5)
+		cov = cov * ex * ey
+		if cov == 0 {
+			return 0
+		}
+	}
+	cov
+}
+
+// clipSolid is the pixels of row y that every clip lets through whole,
+// from lo up to hi.
+func clipSolid(f mut Frame, y int, x0 int, x1 int) (int, int) {
+	let mut lo = x0
+	let mut hi = x1
+	for c in 0..f.cx.Len() {
+		if float32(y) >= f.cy[c] && float32(y+1) <= f.cy[c]+f.ch[c] {
+			lo = imax(lo, ceil(f.cx[c]))
+			hi = imin(hi, floor(f.cx[c]+f.cw[c]))
+		} else {
+			return (x0, x0)
+		}
+	}
+	(lo, hi)
+}

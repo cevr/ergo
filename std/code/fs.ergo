@@ -1,6 +1,6 @@
 import fs
-import fstest
 import option
+import os
 import strings
 import sync
 
@@ -274,4 +274,4 @@ func unlockOn(h disk) fails IOFailed {
 
 // OnTestHost runs the Files laws on the product provider, in a folder of
 // the case's own (rows.md, Test's ambient).
-let OnTestHost = context needs fstest.TestAmbient { Files: HostFilesOf(fs.NewTestHost(), "") }
+let OnTestHost = context needs os.TestAmbient { Files: HostFilesOf(fs.NewTestHost(), "") }

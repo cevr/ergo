@@ -9,13 +9,13 @@
 // a live peer on a loopback socket the test serves: a post that sent its
 // message twice, or read another request's answer, fails it.
 
-import fstest
 import github.com/cevr/ergo/modules/fleet/owner
 import github.com/cevr/ergo/modules/objstore/memory
 import github.com/cevr/ergo/modules/objstore/objstore
 import http
 import net
 import option
+import os
 import queue
 import sync
 import task
@@ -25,7 +25,7 @@ let loopback = context { Peers: NewLoopback([]owner.Name{"p"}) }
 
 // overHTTP binds Peers to HTTP over the test's loopback network, with an
 // address for p that nothing listens on.
-let overHTTP = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback {
+let overHTTP = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback {
 	Peers: try unreachable(),
 }
 
@@ -34,14 +34,14 @@ type PeerDown { Reason string }
 
 // unreachable is HTTP whose peer p's address is a loopback port that was
 // listened on and closed.
-func unreachable() HTTP fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback {
+func unreachable() HTTP fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback {
 	let st = memory.New()
 	let addr = try freeAddr()
 	try Publish(st, "p", addr)
 	HTTP{net: try http.NewTestNet(limits, http.NoRedirects), store: st}
 }
 
-func freeAddr() string fails PeerDown needs fstest.TestLoopback {
+func freeAddr() string fails PeerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
 		return PeerDown{Reason: f.Reason}
@@ -80,7 +80,7 @@ func delivered(deliveries sync.Ref[Map[string, int]], r http.Request) http.Respo
 // built: p is a server on a loopback socket, and HTTP posts to it over
 // the test's loopback network (a task lives only in a function's frame,
 // so the run is the build's, as std http's onTestRedirect is).
-let overLivePeer = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown | queue.Closed needs fstest.TestLoopback {
+let overLivePeer = context fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown | queue.Closed needs os.TestLoopback {
 	liveDelivery: try verdict(),
 }
 
@@ -110,13 +110,13 @@ func Held(v liveVerdict) bool {
 
 func Close(v liveVerdict) { v.held.End() }
 
-func verdict() liveVerdict fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown | queue.Closed needs fstest.TestLoopback {
+func verdict() liveVerdict fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown | queue.Closed needs os.TestLoopback {
 	let q = queue.New[bool](1)
 	try q.Push(try liveDelivers("x") && try liveDelivers(""))
 	liveVerdict{held: q}
 }
 
-func liveDelivers(id string) bool fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs fstest.TestLoopback {
+func liveDelivers(id string) bool fails http.InvalidClient | http.InvalidLimits | objstore.Unavailable | PeerDown needs os.TestLoopback {
 	let l = net.NewTestHost().Listen("127.0.0.1:0") catch {
 	case net.ListenFailed as f:
 		return PeerDown{Reason: f.Reason}

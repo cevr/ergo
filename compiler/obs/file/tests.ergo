@@ -1,7 +1,6 @@
 // The obs store's laws on a disk: a store under the case's folder.
 import compiler/obs
 import fs
-import fstest
 import os
 
-let onDisk = context needs fstest.TestAmbient { obs.Store: New("store", fs.NewTestHost()), obs.Machine: NewMachine(fs.NewTestHost(), os.NewTestHost()) }
+let onDisk = context needs os.TestAmbient { obs.Store: New("store", fs.NewTestHost()), obs.Machine: NewMachine(fs.NewTestHost(), os.NewTestHost()) }

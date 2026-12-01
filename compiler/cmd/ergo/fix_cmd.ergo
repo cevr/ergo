@@ -509,7 +509,10 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 }
 
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {
-	let mRes = fix.MutSource(orig) catch {
+	// The test grants moved from fstest to os: a file that names one
+	// through fstest does not check until this rewrites it.
+	let granted = fix.GrantsSource(orig).Out
+	let mRes = fix.MutSource(granted) catch {
 	case fix.OverlapError as oe:
 		return fixExecError{Code: 1, Message: disp + ": overlapping rewrite (" + oe.File + ")"}
 	case fix.OutOfBoundsError as ob:

@@ -1,7 +1,6 @@
 // The providers of Random: a seeded one for tests and replays, and the
 // host's (std-align S2c).
 
-import fstest
 import os
 
 // Stream is the state of a PCG provider: Go's *rand.Rand over a PCG
@@ -98,9 +97,9 @@ type hostOnly {}
 func NewHost() Host needs os.Ambient { Host{live: hostOnly} }
 
 // testRandom reads the host's random stream, not a seeded substitute.
-func testRandom() Host needs fstest.TestAmbient { Host{live: hostOnly} }
+func testRandom() Host needs os.TestAmbient { Host{live: hostOnly} }
 
-let onTestRandom = context needs fstest.TestAmbient { Random: testRandom() }
+let onTestRandom = context needs os.TestAmbient { Random: testRandom() }
 
 // Uint64 is 64 random bits from the host (Go's rand.Uint64).
 func Uint64(_ Host) uint64 { hostUint64() }

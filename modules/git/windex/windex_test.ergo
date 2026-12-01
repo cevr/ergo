@@ -1,7 +1,6 @@
 import exec
 import filepath
 import fs
-import fstest
 import option
 import os
 import slices
@@ -177,7 +176,7 @@ type hostWrap { host fs.Host } implements hostBox
 
 func Get(w hostWrap) fs.Host { w.host }
 
-let onOracleWithHost = context needs fstest.TestAmbient {
+let onOracleWithHost = context needs os.TestAmbient {
 	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
 	fs.Files:        fs.NewTestHost(),
 	fs.Writes:       fs.NewTestHost(),

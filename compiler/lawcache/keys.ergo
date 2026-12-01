@@ -1,8 +1,8 @@
 import compiler/cachekey
 import filepath
 import fs
-import fstest
 import hex
+import os
 import sha256
 import strconv
 import strings
@@ -222,8 +222,8 @@ type realSymlinkProbe { ok bool } implements symlinkProbe
 
 func Passed(p realSymlinkProbe) bool { p.ok }
 
-func buildSymlinkProbe() symlinkProbe needs fstest.TestAmbient {
-	let folder = fstest.TestFolder()
+func buildSymlinkProbe() symlinkProbe needs os.TestAmbient {
+	let folder = os.TestFolder()
 	let h = fs.NewTestHost()
 	fs.MkdirAll(h, "real") catch {
 	case fs.Denied, fs.Failed:
@@ -242,7 +242,7 @@ func buildSymlinkProbe() symlinkProbe needs fstest.TestAmbient {
 	realSymlinkProbe{ok: ok1 && ok2 && ok3 && ok4}
 }
 
-let onSymlinkProbe = context needs fstest.TestAmbient {
+let onSymlinkProbe = context needs os.TestAmbient {
 	symlinkProbe: buildSymlinkProbe(),
 }
 

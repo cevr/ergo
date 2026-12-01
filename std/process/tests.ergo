@@ -1,7 +1,6 @@
-import fstest
 import os
 
-let onChild = context needs fstest.TestAmbient {
+let onChild = context needs os.TestAmbient {
 	Runner: NewTestChild(Spec{
 		..NewSpec(os.NewTestHost().Executable() catch {
 		case os.NoDir:
