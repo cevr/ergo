@@ -523,7 +523,7 @@ All words are little-endian.
 | --- | --- |
 | 0-7 | magic `ERGOIRCF` |
 | 8-11 | byte-order mark `0x01020304` (on disk `04 03 02 01`) |
-| 12-15 | version, 1 (`BinaryVersion`) |
+| 12-15 | version, 3 (`BinaryVersion`) |
 | 16-19 | the file's size in bytes |
 | 20-23 | the column count, 37 |
 | 24-27 | CRC-32 (IEEE) of the columns (bytes from the end of the directory to the end of the file) |
@@ -558,7 +558,7 @@ All words are little-endian.
 
 1. imports;
 2. types: each one's name, kind, params, fields, methods, of and text;
-3. funcs, as signatures: name, recv, params, results;
+3. funcs, as signatures: name, recv, tparams, params, results;
 4. vars;
 5. task, scope and entry: each is 0, or 1 followed by its words;
 6. reads: each one's func and var.

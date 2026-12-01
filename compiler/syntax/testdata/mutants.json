@@ -350,15 +350,16 @@
       ]
     },
     {
-      "name": "orp-top-bar-text",
-      "origin": "wf10 FK7a; moved to the Ergo parser at wf10 selfhost S2d",
+      "name": "rsi-case-bar-refused",
+      "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS item 1 (replaces FK7a's orp-top-bar-text)",
       "file": "compiler/syntax/parse_expr.ergo",
-      "from": "\t\tif p.tk == Or {\n\t\t\terrorf(p, \"the alternatives of a case",
-      "to": "\t\tif p.tk == Or && p.i < 0 {\n\t\t\terrorf(p, \"the alternatives of a case",
-      "rule": "A | at the top of a case is S001 naming the comma form (FK7a).",
+      "from": "\t\tif p.tk == Or || p.tk == Comma {\n",
+      "to": "\t\tif p.tk == Comma {\n",
+      "rule": "A | at the top of a case separates its alternatives as a comma does: the same pattern list.",
       "killers": [
-        "internal/sketch/check:TestOrPatternMessages"
-      ]
+        "compiler/syntax:law:CaseBarIsTheCommaList"
+      ],
+      "gap": "not-run-crunch"
     },
     {
       "name": "orp-let-admitted",

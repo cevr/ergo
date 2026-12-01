@@ -60,7 +60,7 @@ func PrecisionOf(rule string) (int, bool) {
 	if rule == "halstead-difficulty" {
 		return (0, true)
 	}
-	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" {
+	if rule == "one-field-key" || rule == "redundant-type-args" || rule == "compact-catch" || rule == "worthless-test" || rule == "case-commas" {
 		return (100, true)
 	}
 	if rule == "known-value-widening" {
@@ -84,6 +84,7 @@ func BuiltinRules() []RuleMeta {
 		ruleDef("cause-dropped", "L136", SeverityWarning, "name the failures the arm expects, or bind the failure and carry what the caller needs of it into the new failure's fields", false, false),
 		ruleDef("cognitive-complexity", "L107", SeverityWarning, "split it into functions that each do one thing", false, true),
 		ruleDef("commented-code", "L143", SeverityHint, "delete it; the history keeps it", false, false),
+		ruleDef("case-commas", "L181", SeverityWarning, "separate the alternatives with |: case A | B", true, false),
 		ruleDef("compact-catch", "L180", SeverityWarning, "write the catch on one line: f() catch { case Bad: 0 }", true, false),
 		ruleDef("concat-in-loop", "L147", SeverityHint, "append the parts to a []string and strings.Join them after the loop, or write them to a strings.Builder", false, false),
 		ruleDef("concept-file-names", "L113", SeverityWarning, "name it for what it holds (AGENTS.md, Go layout)", false, true),
@@ -194,7 +195,7 @@ func IsReservedRuleName(name string) bool {
 }
 
 let builtinPresetMap = Map[string, []string]{
-	Recommended: []string{"compact-catch", "duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"},
+	Recommended: []string{"case-commas", "compact-catch", "duplicate-func", "one-field-key", "redundant-type-args", "worthless-test"},
 	Justifiers:  []string{
 		"silent-catch", "foreign-error-public", "foreign-where-std",
 		"deprecated", "unbounded-collect", "race-for-timeout",
