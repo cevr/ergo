@@ -330,7 +330,7 @@ func BootstrapUnit(stdDir string, pkgPath string) option.Option[load.Unit] needs
 		bFiles = bFiles.Append(bind.File{Name: name, Parsed: syntax.Parse(src)})
 		paths = paths.Append(full)
 	}
-	option.Some[load.Unit]{load.Unit{Tab: load.TablesOf("", "@pkg "+pkgPath+" "+pkgPath+" 1\n"), Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}}
+	option.Some{load.Unit{Tab: load.TablesOf("", "@pkg "+pkgPath+" "+pkgPath+" 1\n"), Files: bFiles, Paths: paths, Path: pkgPath, Dir: dir}}
 }
 
 // DisplayPath is fullPath relative to workDir, or fullPath when it is not
