@@ -124,6 +124,8 @@ func TestNativeAgreesWithGoRoute(t *testing.T) {
 	goBin := buildGoRoute(t, ctx, cli, tmp, corpus, entries)
 
 	t.Run("capability-call-cost", func(t *testing.T) { capabilityCallCost(t, ctx, cli, tool, tmp) })
+	t.Run("result-registers", func(t *testing.T) { resultRegisters(t, ctx, cli, tool, tmp, rtObjs) })
+	t.Run("scratch-registers", func(t *testing.T) { scratchRegisters(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-absent-refused", func(t *testing.T) { externAbsentRefused(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("native-hello", func(t *testing.T) { nativeHelloCmd(t, ctx, cli, tool, tmp, rtObjs) })
 	t.Run("extern-row", func(t *testing.T) { externRow(t, ctx, cli, tool, tmp, rtObjs) })
@@ -236,6 +238,173 @@ func capabilityCallCost(t *testing.T, ctx context.Context, cli, tool, tmp string
 		return
 	}
 	t.Fatalf("nativeagree ops printed no spin:\n%s", ops)
+}
+
+// resultFixture is genb's shape, seeded: a search that loops (so the
+// native route calls it rather than inlining it) returns an Option of a
+// record, and a loop matches the result of each call.
+func resultFixture(seed int) string {
+	r := rand.New(rand.NewPCG(uint64(seed), 7))
+	xs := make([]string, 4+r.IntN(5))
+	for i := range xs {
+		xs[i] = strconv.Itoa(r.IntN(12))
+	}
+	return fmt.Sprintf(`import option
+
+type Pair[A, B] { First A, Second B }
+
+type Stop { Code int }
+
+func pick(xs []int, k int) option.Option[Pair[int, bool]] {
+	for i, x in xs {
+		if x == k {
+			return option.Some[Pair[int, bool]]{Value: Pair[int, bool]{First: i, Second: x %% 2 == 0}}
+		}
+	}
+	option.None
+}
+
+func main() fails Stop {
+	let xs = []int{%s}
+	let mut v = 0
+	for r in 0..%d {
+		match pick(xs, r %% %d) {
+		case option.Some[Pair[int, bool]] as s:
+			v = v + s.Value.First
+			if s.Value.Second {
+				v = v + 3
+			}
+		case option.None:
+			v = v + 1
+		}
+	}
+	return Stop{Code: v %% 200 + 1}
+}
+`, strings.Join(xs, ", "), 20+r.IntN(200), 5+r.IntN(9))
+}
+
+// resultRegisters holds result coalescing. For seeded programs of
+// resultFixture the native route agrees with the Go route (the exit
+// status and stderr of the failing main), and in each the counted guard
+// holds (nativeagree moves: the result moves the allocation leaves):
+// pick builds its Option in the result registers (no move at either
+// return), and the caller moves at most one word of what arrives (the
+// tag, which the match copies while the Option is still live). Without
+// the result registers both returns moved every register word. It counts
+// moves; it never times.
+//
+// Mutants: ssaopt-copy-partners-not-joined, nativelower-result-hints-dropped
+// (no Return or Call hint), nativelower-result-pool-dropped (the second
+// allocation never kept).
+func resultRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	for seed := 1; seed <= 4; seed++ {
+		dir := filepath.Join(tmp, "ir", "result-registers-"+strconv.Itoa(seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := resultFixture(seed)
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ir := singleIR(t, ctx, cli, dir, dir)
+		moves, err := runCompiler(t, ctx, tool, "moves", ir)
+		if err != nil {
+			t.Fatalf("nativeagree moves: %v\n%s", err, moves)
+		}
+		seen := map[string]bool{}
+		for _, line := range strings.Split(moves, "\n") {
+			f := strings.Fields(line)
+			if len(f) != 3 {
+				continue
+			}
+			n, _ := strconv.Atoi(f[1])
+			if (f[0] == "main_1" && n > 1) || (f[0] == "pick" && n != 0) {
+				t.Fatalf("seed %d: %s's result words take %s moves, want %s:\n%s\nsource:\n%s", seed, f[0], f[1], map[bool]string{true: "at most 1", false: "0"}[f[0] == "main_1"], moves, src)
+			}
+			seen[f[0]] = true
+		}
+		if !seen["main_1"] || !seen["pick"] {
+			t.Fatalf("seed %d: nativeagree moves printed no main_1 or pick:\n%s", seed, moves)
+		}
+		if why := nativeIRProgram(t, ctx, tool, dir, "results", ir, rt); why != "" {
+			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "results"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nout != gout || nerr != gerr || nst != gst {
+			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/result-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
+		}
+	}
+}
+
+// scratchFixture is a loop that reads a string's bytes (each read loads
+// its index and the length through the scratch registers rax and rcx)
+// while the sum the function returns, which would rather be in rax, lives
+// across every read.
+func scratchFixture(seed int) string {
+	r := rand.New(rand.NewPCG(uint64(seed), 11))
+	words := []string{"native", "scratch registers", "rax rcx rdx", "result"}
+	return fmt.Sprintf(`type Stop { Code int }
+
+func sum(s string, m int) int {
+	let mut acc = %d
+	let mut i = 0
+	for i < s.Len() {
+		acc = acc * m + int(s[i])
+		i = i + 1
+	}
+	acc
+}
+
+func main() fails Stop {
+	let mut v = 0
+	for r in 0..%d {
+		v = v + sum(%q, r %% 5 + 2) %% 1000
+	}
+	return Stop{Code: v %% 200 + 1}
+}
+`, r.IntN(17), 10+r.IntN(40), words[r.IntN(len(words))])
+}
+
+// scratchRegisters holds the per-op scratch model (nativelower's
+// scratchOf): for seeded programs of scratchFixture, a value held in a
+// result register across ops whose forms write that register as scratch
+// keeps its value, and the native route agrees with the Go route.
+//
+// Mutant: nativelower-scratch-unreserved (a form scratchOf does not read
+// reserves nothing).
+func scratchRegisters(t *testing.T, ctx context.Context, cli, tool, tmp string, rt []string) {
+	for seed := 1; seed <= 4; seed++ {
+		dir := filepath.Join(tmp, "ir", "scratch-registers-"+strconv.Itoa(seed))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		src := scratchFixture(seed)
+		if err := os.WriteFile(filepath.Join(dir, "main.ergo"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ir := singleIR(t, ctx, cli, dir, dir)
+		if why := nativeIRProgram(t, ctx, tool, dir, "scratch", ir, rt); why != "" {
+			t.Fatalf("seed %d: native route refused: %s\nsource:\n%s", seed, why, src)
+		}
+		nout, nerr, nst, err := boundedRun(t, ctx, filepath.Join(dir, "scratch"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		gout, gerr, gst, err := boundedRun(t, ctx, filepath.Join(dir, "single.bin"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if nout != gout || nerr != gerr || nst != gst {
+			t.Fatalf("seed %d: native: status %d stdout %q stderr %q\ngo route: status %d stdout %q stderr %q\nsource:\n%s\nreplay (from the repository root): go test ./internal/selfhostcheck -run 'TestNativeAgreesWithGoRoute/scratch-registers$'", seed, nst, nout, nerr, gst, gout, gerr, src)
+		}
+	}
 }
 
 // nativeIRProgram builds the IR file ir natively as the program name in
@@ -710,6 +879,9 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 	mod := filepath.Join(tmp, "goroute")
 	var imports, cases strings.Builder
 	var fails []string
+	// A failure of a std package (fs.NotFound) in a program's row needs its
+	// package imported by the main that names it.
+	std := []string{"io", "os"}
 	for _, e := range entries {
 		writeGoRoutePackages(t, mod, corpus, e)
 		fmt.Fprintf(&imports, "import agree/%s\n", e.Name)
@@ -718,6 +890,10 @@ func buildGoRoute(t *testing.T, ctx context.Context, cli, tmp, corpus string, en
 			call := e.Name + ".Run()"
 			if row, ok := mainFailRow(src); ok {
 				for _, ty := range row {
+					if pkg, _, ok := strings.Cut(ty, "."); ok && !slices.Contains(std, pkg) {
+						std = append(std, pkg)
+						fmt.Fprintf(&imports, "import %s\n", pkg)
+					}
 					if !strings.Contains(ty, ".") {
 						ty = e.Name + "." + ty
 					}

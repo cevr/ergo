@@ -11,6 +11,9 @@ row	cmd/ergo	sem4b-provider-named-once	from	c52790dd2a
 row	cmd/ergo	sem4b-rename-drops-kind-suffix	from	c52790dd2a
 row	cmd/ergo	sem4c-exchange-drops-mode	from	c52790dd2a
 row	cmd/ergo	ws-graph-no-module-rows	from	bf57b788e2
+row	compiler/check/bind	former-recorded	from	3fa11d9620
+row	compiler/check/bind	param-where-walked	from	3fa11d9620
+row	compiler/check/bind	params-not-declared	from	3fa11d9620
 row	compiler/check/bind	former-recorded	from	7a2c20fd3a
 row	compiler/check/bind	param-where-walked	from	7a2c20fd3a
 row	compiler/check/bind	params-not-declared	from	7a2c20fd3a
