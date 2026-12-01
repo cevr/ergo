@@ -143,7 +143,7 @@ func renamed(op nativeobj.Op, to []int) nativeobj.Op {
 	case nativeobj.ConstStr as x:
 		nativeobj.ConstStr{Dst: to[x.Dst], V: x.V}
 	case nativeobj.Zero as x:
-		nativeobj.Zero{Dst: to[x.Dst]}
+		nativeobj.Zero{to[x.Dst]}
 	case nativeobj.Arith as x:
 		nativeobj.Arith{Dst: to[x.Dst], Kind: x.Kind, A: to[x.A], B: to[x.B]}
 	case nativeobj.Convert as x:

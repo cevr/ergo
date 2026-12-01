@@ -327,7 +327,7 @@ func qualifier(w walker, x dense.ID[syntax.Node]) option.Option[string] {
 		let di = slot(w.declOf[i])
 		if di >= 0 && isImport(w, di) {
 			let path = importPath(w, di)
-			return option.Some[string]{Value: if path == "" { "go:" + tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) } else { path }}
+			return option.Some[string]{if path == "" { "go:" + tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) } else { path }}
 		}
 		option.None
 	case bind.Outside:
