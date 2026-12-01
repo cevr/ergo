@@ -889,6 +889,7 @@ func CompilePatternList(prog mut Program, ctx mut CompileUnitCtx, fb mut FnBuild
 	let tr = ctx.K.Parsed[int(fb.File)].Tree
 	let n = syntax.Len(list)
 	if n == 0 {
+		noteKind(prog, ctx.PkgIdx, patternBase+int(PatWild))
 		return appendPatNode(prog, PatNode{Kind: PatWild, TypeIdx: TypeVoid, ConstIdx: uint32(0), Slot: uint32(0), ChildStart: uint32(0), ChildCount: uint32(0), FieldStart: uint32(0), FieldCount: uint32(0), PkgIdx: uint32(0), BareName: "", Binds: ""})
 	}
 	if n == 1 {

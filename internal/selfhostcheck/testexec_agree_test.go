@@ -62,6 +62,13 @@ func TestSelfHostedTestAgreesWithErgo(t *testing.T) {
 			seeds = append(seeds, s)
 		}
 	}
+	// The self-hosted CLI carries no standard library: it reads the
+	// repository's (bin/ergo ignores ERGO_STD).
+	std, err := filepath.Abs(filepath.Join("..", "..", "std"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ERGO_STD", std)
 	compiled := map[string]int{}
 	for _, seed := range seeds {
 		src, args := genTestexecCase(seed)
@@ -94,7 +101,7 @@ var testexecGenerated = []string{
 	"KIdent", "KBasicLit", "KBinaryExpr", "KUnaryExpr", "KStarExpr", "KParenExpr", "KCallExpr",
 	"KSelectorExpr", "KIndexExpr", "KSliceExpr", "KTupleExpr", "KCompositeLit", "KKeyValueExpr",
 	"KInterpolatedString", "KFuncLit", "KTryExpr", "KCatchExpr",
-	"PatWild", "PatBind", "PatConst", "PatRecord", "PatAs", "PatOr",
+	"PatWild", "PatBind", "PatConst", "PatRecord", "PatAs", "PatOr", "PatTuple", "PatType",
 }
 
 const kindsNote = "ergo test: evaluator compiled "
@@ -164,6 +171,7 @@ var testexecDecls = map[string]string{
 	"width":     "func width(s Shape) int {\n\tmatch s {\n\tcase Rect as r:\n\t\tr.W\n\tcase _:\n\t\t-1\n\t}\n}\n",
 	"two":       "func two(t Two) int {\n\tmatch t {\n\tcase A{N: n}, B{N: n}:\n\t\tn\n\t}\n}\n",
 	"small":     "func small(n int) string {\n\tmatch n {\n\tcase 0:\n\t\t\"zero\"\n\tcase 1, 2:\n\t\t\"few\"\n\tcase _:\n\t\t\"many\"\n\t}\n}\n",
+	"flag":      "func flag(b bool) int {\n\tmatch b {\n\tcase true:\n\t\t1\n\tcase false:\n\t\t0\n\t}\n}\n",
 	"bump":      "func bump(a mut Acc, k int) {\n\ta.n = a.n + k\n\ta.xs = a.xs.Append(k)\n}\n",
 	"readN":     "func readN(a mut Acc) int {\n\ta.n + a.xs.Len()\n}\n",
 	"row":       "func row(a mut Acc, k int) int {\n\tbump(a, k)\n\ta.n\n}\n",
@@ -225,6 +233,12 @@ var testexecFeatures = []testexecFeature{
 			s += "!"
 		}
 		return fmt.Sprintf("\tassert small(%d) == %q\n", n, s)
+	}},
+	{[]string{"flag"}, func(r *rand.Rand, want func(int) int) string {
+		if r.IntN(2) == 0 {
+			return fmt.Sprintf("\tassert flag(true) == %d\n", want(1))
+		}
+		return fmt.Sprintf("\tassert flag(false) == %d\n", want(0))
 	}},
 	{[]string{"Acc", "bump", "readN"}, func(r *rand.Rand, want func(int) int) string {
 		k1, k2 := r.IntN(9), r.IntN(9)
