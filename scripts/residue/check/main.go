@@ -19,10 +19,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/residue"
-	"ergo.local/prototype/internal/residue/source"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/store"
+	"github.com/cevr/ergo/internal/residue"
+	"github.com/cevr/ergo/internal/residue/source"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/store"
 )
 
 func main() {

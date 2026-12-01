@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 func captureInspectCommand(t *testing.T, args []string) (string, error) {

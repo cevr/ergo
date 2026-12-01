@@ -3,7 +3,7 @@ package v1
 import (
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The host and manual-clock bodies of std time (docs/spec/stdlib.md, time;

@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	kp "ergo.local/prototype/internal/experimental/kernelprobe"
+	kp "github.com/cevr/ergo/internal/experimental/kernelprobe"
 )
 
 type latencyStats struct {
@@ -288,7 +288,7 @@ func runBenchCmd(args []string) {
 				"pure_go":        true,
 				"cgo_disabled":   "full support natively",
 				"cross_compile":  "standard Go GOOS/GOARCH (CGO_ENABLED=0)",
-				"native_deps":    "none (imports only internal/sketch/syntax + stdlib)",
+				"native_deps":    "none (imports only internal/stage0/syntax + stdlib)",
 				"binding_bridge": "direct in-process AST interpreter (no FFI)",
 			},
 		},
@@ -680,7 +680,7 @@ func main() { var mu sync.Mutex; mu.Lock(); mu.Unlock(); b, _ := json.Marshal(le
 			cgo:    "0",
 			dir:    repoRoot,
 			target: "./internal/experimental/kernelprobe/cmd/kernelprobe",
-			note:   "CGO_ENABLED=0 full kernelprobe CLI + ergoscript AST interpreter (includes internal/sketch/syntax)",
+			note:   "CGO_ENABLED=0 full kernelprobe CLI + ergoscript AST interpreter (includes internal/stage0/syntax)",
 		},
 		{
 			label:  "ergoscript_cmd_cgo_dlopen",
@@ -712,7 +712,7 @@ func main() { var mu sync.Mutex; mu.Lock(); mu.Unlock(); b, _ := json.Marshal(le
 			cgo:    "0",
 			dir:    repoRoot,
 			target: "./cmd/ergo",
-			note:   "CGO_ENABLED=0 existing Ergo CLI (already embeds internal/sketch/syntax)",
+			note:   "CGO_ENABLED=0 existing Ergo CLI (already embeds internal/stage0/syntax)",
 		},
 		{
 			label:      "psychoscript_static_cgo",

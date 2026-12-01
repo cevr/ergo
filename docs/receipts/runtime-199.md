@@ -18,7 +18,7 @@ This receipt measures the cost of the interruption polls of runtime.md I1 agains
 
 ## Workload
 
-`TestRuntime199CostModule` (internal/sketch/lower/runtime199_cost_test.go) writes one Go module. The module holds:
+`TestRuntime199CostModule` (internal/stage0/lower/runtime199_cost_test.go) writes one Go module. The module holds:
 
 - the actual emitted code of an Ergo program, from the lowerer at the measured head;
 - a handwritten target-shape control;
@@ -120,11 +120,11 @@ Run from the repository root at the measured head. The run was bounded as every 
 ```sh
 bash <unit>/accept/cost.sh
 # which runs:
-go test ./internal/sketch/lower -run '^TestRuntime199CostModule$' -count=1   # with RUNTIME199_COST_DIR=<unit>/cost-module
+go test ./internal/stage0/lower -run '^TestRuntime199CostModule$' -count=1   # with RUNTIME199_COST_DIR=<unit>/cost-module
 (cd <unit>/cost-module && go test -run '^$' -bench '^BenchmarkRuntime199(Emitted|Target)$' -benchmem -count=10) > <unit>/cost-raw.txt
 benchstat <unit>/cost-raw.txt > <unit>/cost-summary.txt
 # paired comparison:
 benchstat -col .name -row /work <unit>/cost-raw.txt
 # corpus (overlay adds the measurement test to the lower package):
-go test -count=1 -v -overlay <overlay.json> -run '^TestS5bR1Corpus$' ./internal/sketch/lower
+go test -count=1 -v -overlay <overlay.json> -run '^TestS5bR1Corpus$' ./internal/stage0/lower
 ```

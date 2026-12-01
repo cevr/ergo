@@ -978,7 +978,7 @@ func StringifyVal(tp TypePool, arena ValArena, v Val) string {
 
 // FailureText formats the failure value v as the compiled test runner
 // reports a failure that escaped a test (its Error method,
-// internal/sketch/lower/text.go): the type's name, then each field as
+// internal/stage0/lower/text.go): the type's name, then each field as
 // Label:value separated by spaces, a string unquoted, a list as [a b], a
 // nested record without its name, a float and a duration as Go writes them.
 func FailureText(tp TypePool, arena ValArena, v Val) string {

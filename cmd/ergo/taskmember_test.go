@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/genmark"
+	"github.com/cevr/ergo/internal/genmark"
 )
 
 // TestTaskGenRegeneratesMemberGen is a member's `ergo gen` packages as a

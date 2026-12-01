@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/build"
 )
 
 // readStageReport reads the counters a command wrote to ERGO_STAGE_REPORT.
@@ -206,8 +206,8 @@ func TestModuleTestBinaryOfARequiringModule(t *testing.T) {
 // ERGO_SHARED_FALLBACK=fail (the tests and the gate) the run fails
 // instead. It kills teq-fallback-silent and teq-fallback-not-strict.
 func TestSharedFallbackSaysSo(t *testing.T) {
-	const output = "# ergotest0\nergotest0/main.go:6:2: cannot find module providing package ergo.local/prototype/runtime/rt\nergotest1/main.go:7:2: another\n"
-	const first = "ergotest0/main.go:6:2: cannot find module providing package ergo.local/prototype/runtime/rt"
+	const output = "# ergotest0\nergotest0/main.go:6:2: cannot find module providing package github.com/cevr/ergo/runtime/rt\nergotest1/main.go:7:2: another\n"
+	const first = "ergotest0/main.go:6:2: cannot find module providing package github.com/cevr/ergo/runtime/rt"
 	goErr := errors.New("Go build failed: exit status 1")
 	var stderr strings.Builder
 	before := stage.Get(stage.SharedFallbacks)

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"ergo.local/prototype/internal/producer"
+	"github.com/cevr/ergo/internal/producer"
 )
 
 // SnapshotQualification scopes the facts of one result to the producer that

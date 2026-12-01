@@ -14,12 +14,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/producer"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/stage"
-	"ergo.local/prototype/internal/task"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/producer"
+	"github.com/cevr/ergo/internal/stage"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/task"
 )
 
 // The built-in steps of `ergo task` (docs/spec/build.md, Tasks; MONOREPO
@@ -61,10 +61,10 @@ const gateHeld = "held\n"
 // evaluates it, or its own).
 type gateWorkspace struct {
 	root    string
-	ws      sketchfront.Workspace
+	ws      stage0front.Workspace
 	store   *lawcache.Store
 	opts    map[int]fileOptions
-	pkgs    map[int][]sketchfront.PackageTarget
+	pkgs    map[int][]stage0front.PackageTarget
 	loads   map[string]*gateLoad
 	first   map[string]string
 	generic fileOptions
@@ -78,14 +78,14 @@ type gateLoad struct {
 	evaluated bool
 }
 
-func newGateWorkspace(root string, ws sketchfront.Workspace) (*gateWorkspace, error) {
+func newGateWorkspace(root string, ws stage0front.Workspace) (*gateWorkspace, error) {
 	opts, err := fileOptionsOf("test", []string{root})
 	if err != nil {
 		return nil, err
 	}
 	return &gateWorkspace{
 		root: root, ws: ws, store: lawStore(), generic: opts,
-		opts: map[int]fileOptions{}, pkgs: map[int][]sketchfront.PackageTarget{},
+		opts: map[int]fileOptions{}, pkgs: map[int][]stage0front.PackageTarget{},
 		loads: map[string]*gateLoad{}, first: map[string]string{},
 	}, nil
 }
@@ -104,11 +104,11 @@ func (w *gateWorkspace) memberOptions(i int) (fileOptions, error) {
 }
 
 // packages are the packages of member i, nested members left out.
-func (w *gateWorkspace) packages(i int) ([]sketchfront.PackageTarget, error) {
+func (w *gateWorkspace) packages(i int) ([]stage0front.PackageTarget, error) {
 	if p, ok := w.pkgs[i]; ok {
 		return p, nil
 	}
-	p, err := sketchfront.DiscoverPackages(w.ws.Members[i].Dir)
+	p, err := stage0front.DiscoverPackages(w.ws.Members[i].Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +118,7 @@ func (w *gateWorkspace) packages(i int) ([]sketchfront.PackageTarget, error) {
 
 // load is pkg's load, shared by the run's steps; fresh gives one check
 // has not evaluated (lint's).
-func (w *gateWorkspace) load(pkg sketchfront.PackageTarget, opts fileOptions, fresh bool) *gateLoad {
+func (w *gateWorkspace) load(pkg stage0front.PackageTarget, opts fileOptions, fresh bool) *gateLoad {
 	if g, ok := w.loads[pkg.Dir]; ok && !(fresh && g.evaluated) {
 		return g
 	}
@@ -166,7 +166,7 @@ func (w *gateWorkspace) moduleKey(i int, env []string) (task.Key, error) {
 		add("toolchain", strings.Join([]string{"gate module/3", warmOptions(opts), goCommand, tc.Root, tc.GOOS + "/" + tc.GOARCH, tc.GOFLAGS,
 			strings.Join(tc.Tags, ","), strconv.FormatBool(tc.GoBuild) + " " + strconv.FormatBool(tc.Strip)}, "\n"))
 	}
-	add("environment", strings.Join(lawcache.Environ(os.Environ(), sketchfront.StageReportVariable), "\n"))
+	add("environment", strings.Join(lawcache.Environ(os.Environ(), stage0front.StageReportVariable), "\n"))
 	for _, name := range env {
 		v, set := os.LookupEnv(name)
 		add("env "+name, strconv.FormatBool(set)+" "+v)
@@ -198,7 +198,7 @@ func (w *gateWorkspace) treeParts(dir, skip string, seen map[string]bool, key *t
 	if inside {
 		key.Paths = append(key.Paths, base)
 	}
-	bind := filepath.Join(dir, sketchfront.BindFolder)
+	bind := filepath.Join(dir, stage0front.BindFolder)
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -213,10 +213,10 @@ func (w *gateWorkspace) treeParts(dir, skip string, seen map[string]bool, key *t
 				return nil
 			}
 			// The root's bindings are inputs, but not package folders.
-			if !sketchfront.AdmitFolder(d.Name()) {
+			if !stage0front.AdmitFolder(d.Name()) {
 				return filepath.SkipDir
 			}
-			if _, err := os.Stat(filepath.Join(p, sketchfront.ModFile)); err == nil {
+			if _, err := os.Stat(filepath.Join(p, stage0front.ModFile)); err == nil {
 				return filepath.SkipDir
 			}
 			key.Parts = append(key.Parts, task.Part{Name: "folder " + name(rel), Digest: "-"})
@@ -237,7 +237,7 @@ func (w *gateWorkspace) treeParts(dir, skip string, seen map[string]bool, key *t
 	if err != nil {
 		return err
 	}
-	targets, err := sketchfront.LocalReplaces(dir)
+	targets, err := stage0front.LocalReplaces(dir)
 	if err != nil {
 		return err
 	}
@@ -256,7 +256,7 @@ func (w *gateWorkspace) treeParts(dir, skip string, seen map[string]bool, key *t
 // fmtKey is fmt --check's key at member i: the formatter and the names
 // and bytes of its source files. Listing inputs does not parse them.
 func (w *gateWorkspace) fmtKey(i int) (task.Key, error) {
-	key := task.Key{Parts: []task.Part{{Name: "formatter", Digest: lawcache.Key(sketchfront.FormatterIdentity)}}}
+	key := task.Key{Parts: []task.Part{{Name: "formatter", Digest: lawcache.Key(stage0front.FormatterIdentity)}}}
 	err := walkGateSources(w.ws.Members[i].Dir, func(dir string, marked bool) {
 		dir, _ = w.rel(dir)
 		key.Paths = append(key.Paths, path.Join(dir, "*"+sourceExtension))
@@ -359,11 +359,11 @@ func (w *gateWorkspace) formatFile(id, file string) bool {
 		w.fail(id, "fmt", file, err.Error())
 		return false
 	}
-	key := lawcache.Key("gate fmt/1", sketchfront.FormatterIdentity, string(data))
+	key := lawcache.Key("gate fmt/1", stage0front.FormatterIdentity, string(data))
 	if _, ok := w.store.Get(key); ok {
 		return true
 	}
-	result, err := sketchfront.Format(string(data), maxFormatOutputBytes)
+	result, err := stage0front.Format(string(data), maxFormatOutputBytes)
 	if err != nil {
 		w.fail(id, "fmt", file, err.Error())
 		return false
@@ -469,10 +469,10 @@ func walkGateSources(root string, folder func(dir string, marked bool), source f
 		}
 		if entry.IsDir() {
 			if file != root {
-				if !sketchfront.AdmitFolder(entry.Name()) {
+				if !stage0front.AdmitFolder(entry.Name()) {
 					return filepath.SkipDir
 				}
-				if _, err := os.Stat(filepath.Join(file, sketchfront.ModFile)); err == nil {
+				if _, err := os.Stat(filepath.Join(file, stage0front.ModFile)); err == nil {
 					return filepath.SkipDir
 				} else if !errors.Is(err, fs.ErrNotExist) {
 					return err
@@ -491,7 +491,7 @@ func walkGateSources(root string, folder func(dir string, marked bool), source f
 			}
 			return nil
 		}
-		if entry.Type().IsRegular() && filepath.Ext(file) == sourceExtension && sketchfront.AdmitFolder(entry.Name()) {
+		if entry.Type().IsRegular() && filepath.Ext(file) == sourceExtension && stage0front.AdmitFolder(entry.Name()) {
 			return source(file)
 		}
 		return nil

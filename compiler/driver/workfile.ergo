@@ -327,7 +327,7 @@ law WorkFileRoundtrip(version int) {
 	let v = if version < 1 || version > 3 { 2 } else { version }
 	let wf = WorkFile{
 		Version: v,
-		Skips:   []string{"internal/sketch/std"},
+		Skips:   []string{"std"},
 		Gens:    []GenDecl{
 			GenDecl{Name: "linked", Command: []string{"go", "run", "./scripts/linked"}, Reads: []string{"compiler"}},
 		},
@@ -344,17 +344,17 @@ law WorkFileRoundtrip(version int) {
 }
 
 test ParseWorkFileRepoAndCycleRejections {
-	let sample = "// workspace\nversion 2\nskip internal/sketch/std\ngen linked go run ./scripts/linked\nreads linked compiler internal/linked\ntask build ergo build ./...\ntask lint ergo lint ./...\nafter lint build\nenv lint CI\n"
+	let sample = "// workspace\nversion 2\nskip std\ngen linked go run ./scripts/linked\nreads linked compiler internal/linked\ntask build ergo build ./...\ntask lint ergo lint ./...\nafter lint build\nenv lint CI\n"
 	let wf = ParseWorkFile(sample, "ergo.work") catch {
 	case ParseError:
 		assert false
 		return
 	}
 	assert wf.Version == 2
-	assert wf.Skips.Len() == 1 && wf.Skips[0] == "internal/sketch/std"
-	assert WorkSkipsPath(wf, "internal/sketch/std")
-	assert WorkSkipsPath(wf, "internal/sketch/std/io")
-	assert !WorkSkipsPath(wf, "internal/sketch/std2")
+	assert wf.Skips.Len() == 1 && wf.Skips[0] == "std"
+	assert WorkSkipsPath(wf, "std")
+	assert WorkSkipsPath(wf, "std/io")
+	assert !WorkSkipsPath(wf, "internal/stage0/std2")
 	assert wf.Gens.Len() == 1 && wf.Gens[0].Reads.Len() == 2
 	assert wf.Tasks.Len() == 2 && wf.Tasks[1].After.Len() == 1
 

@@ -3,7 +3,7 @@ package v1
 import (
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestUnreachedPointStopsTheRun: a point armed and never reached does not

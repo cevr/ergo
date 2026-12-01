@@ -8,7 +8,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // An open of a FIFO blocks for good, so the test's deadline (testwait)

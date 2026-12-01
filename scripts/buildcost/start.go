@@ -87,7 +87,7 @@ var stdProbes = []string{"crypto/tls", "crypto/x509", "encoding/json", "go/parse
 const startRuns = 5
 
 // modulePath is the repository's Go module.
-const modulePath = "ergo.local/prototype"
+const modulePath = "github.com/cevr/ergo"
 
 // ownPackages are the module's packages cmd/ergo links, in import path
 // order.

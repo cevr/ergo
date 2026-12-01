@@ -578,7 +578,7 @@ law MetaTableTextAndBinaryRoundTrip(arrayLen uint8, pkg string, name string) {
 test MetaTableDisplayAndRejectMalformed {
 	let mut m = NewMetaTable()
 	let tInt = AddType(&m, TypeSpec{Kind: KindInt, PkgPath: "", Name: "int", KeyOrLen: uint32(0), Elem: NoIndex})
-	let tObj = AddStruct(&m, "ergo.local/prototype/check", "Object", []FieldSpec{FieldSpec{Name: "ID", Type: uint32(dense.Index(tInt))}})
+	let tObj = AddStruct(&m, "github.com/cevr/ergo/check", "Object", []FieldSpec{FieldSpec{Name: "ID", Type: uint32(dense.Index(tInt))}})
 	let tPtr = AddType(&m, TypeSpec{Kind: KindPointer, PkgPath: "", Name: "", KeyOrLen: uint32(0), Elem: uint32(dense.Index(tObj))})
 	assert TypeDisplay(m, tPtr) == "*check.Object"
 	assert Comparable(m, tObj)

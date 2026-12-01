@@ -4,7 +4,7 @@
 // stage c). The editor's save is its output; here it becomes a write the
 // view asks the host for (ui.Load), whose end comes back as a signal.
 
-import ergo.local/prototype/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/edit
 import machines
 import option
 

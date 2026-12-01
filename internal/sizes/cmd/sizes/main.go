@@ -26,11 +26,11 @@ import (
 	"runtime"
 	"strings"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/sizes"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/sizes"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // fixtures are the programs the budget holds, by name, with their folder
@@ -185,7 +185,7 @@ func measureErgo(dir, work, name string, cache build.Cache) (sizes.Binary, error
 // (`--debug`) and to work/name.stripped as `ergo build` does by default.
 func buildBoth(dir, work, name string, cache build.Cache) ([2]string, build.Module, error) {
 	paths := [2]string{filepath.Join(work, name), filepath.Join(work, name+".stripped")}
-	analysis, err := sketchfront.CheckDir(dir)
+	analysis, err := stage0front.CheckDir(dir)
 	if err != nil {
 		return paths, build.Module{}, err
 	}
@@ -195,7 +195,7 @@ func buildBoth(dir, work, name string, cache build.Cache) ([2]string, build.Modu
 	var module build.Module
 	for i, strip := range []bool{false, true} {
 		var stderr bytes.Buffer
-		module, err = sketchfront.Build(analysis, sketchfront.BuildRequest{
+		module, err = stage0front.Build(analysis, stage0front.BuildRequest{
 			Mode:      build.ModeBuild,
 			Source:    dir,
 			Output:    paths[i],

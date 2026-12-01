@@ -1,7 +1,7 @@
 package residue
 
 import (
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 	"testing"
 )
 

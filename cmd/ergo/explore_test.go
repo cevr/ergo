@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/runtime/explore/sched"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/runtime/explore/sched"
 )
 
 // TestReplayTestChecks: the failing test that a search prints is an Ergo
@@ -80,7 +80,7 @@ test Second {
 		if want := " --run Second --schedule '" + sched.Token(stopped.Schedule()) + "'\n"; !strings.Contains(report.String(), want) {
 			t.Fatalf("offset %d: the replay command lacks %q:\n%s", off, want, report.String())
 		}
-		a := sketchfront.Check("import explore\n" + src + text)
+		a := stage0front.Check("import explore\n" + src + text)
 		for _, d := range a.Diagnostics {
 			t.Errorf("offset %d: the printed test does not check: %s %s\n%s", off, d.Code, d.Message, text)
 		}

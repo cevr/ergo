@@ -19,7 +19,7 @@ const workOwnModule = "github.com/cevr/ergo/modules/work/"
 // workspace tool, modules/work/work, reads a language only through the
 // seam of work/language.ergo (Splitter, Indexer, Checker), so the same
 // core serves an Ergo repository and any other. Each import of a tracked
-// .ergo file there is a std package (a folder of internal/sketch/std)
+// .ergo file there is a std package (a folder of std)
 // other than code, or a package of modules/work itself; an Ergo-language
 // package (code.Reader, the checker) or any other module is reported, and
 // the count must be 0.
@@ -35,7 +35,7 @@ func WorkCoreReadsNoLanguage(t TB) {
 	if err != nil {
 		t.Fatalf("git ls-files: %v", err)
 	}
-	std, err := os.ReadDir(filepath.Join(repo, "internal", "sketch", "std"))
+	std, err := os.ReadDir(filepath.Join(repo, "std"))
 	if err != nil {
 		t.Fatal(err)
 	}

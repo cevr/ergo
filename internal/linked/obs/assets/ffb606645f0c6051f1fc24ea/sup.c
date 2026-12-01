@@ -1,7 +1,7 @@
 #include "actor.h"
 
 /* Supervisors (actor.h; NB-5A r5): std actor's DynamicSupervisor
-   (internal/sketch/std/actor/supervise.ergo), whose rules this file keeps
+   (std/actor/supervise.ergo), whose rules this file keeps
    step for step: supStep, supHandleExit, executeRestarts,
    prepareStrategyRestart and rearmState, with tasks.NextRestart for the
    intensity. A supervisor is an actor whose state word points to its

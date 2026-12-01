@@ -210,7 +210,7 @@ type envMemo struct{ env any }
 // EnvMemo is the value SetEnvMemo last stored for t, or a value stored for
 // another task, or nil: the caller checks it is t's. The lowering keeps
 // there the copy of a program environment that a host callback made to run
-// an Ergo body on t (internal/sketch/lower closures.go, envMemoText), so
+// an Ergo body on t (internal/stage0/lower closures.go, envMemoText), so
 // the next callback on t with the same environment reuses it instead of
 // copying it again (ENV-COPY). Any goroutine may call it; a stored value
 // is never written.

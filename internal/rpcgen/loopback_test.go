@@ -16,10 +16,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // seedVariable replays one seed of TestRpcLoopbackAgrees.
@@ -79,7 +79,7 @@ func loopback(t *testing.T, seed uint64) {
 	}
 	for i := range p.contracts {
 		pkgDir := filepath.Join(dir, fmt.Sprintf("c%d", i))
-		a, err := sketchfront.CheckDir(pkgDir)
+		a, err := stage0front.CheckDir(pkgDir)
 		if err != nil || a.Root().Package == nil {
 			t.Fatalf("seed %d: contract c%d does not check: %v %v\n%s", seed, i, err, a.Diagnostics, files[fmt.Sprintf("c%d/contract.ergo", i)])
 		}
@@ -507,7 +507,7 @@ func writeFile(t testing.TB, path, src string) {
 func buildProgram(t *testing.T, seed uint64, dir string, files map[string]string) string {
 	t.Helper()
 	main := filepath.Join(dir, "cmd", "loop")
-	a, err := sketchfront.CheckDir(main)
+	a, err := stage0front.CheckDir(main)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +520,7 @@ func buildProgram(t *testing.T, seed uint64, dir string, files map[string]string
 	}
 	exe := filepath.Join(dir, "loop.exe")
 	var stderr bytes.Buffer
-	if _, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	if _, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode:      build.ModeBuild,
 		Source:    main,
 		Output:    exe,

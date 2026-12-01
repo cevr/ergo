@@ -14,7 +14,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestLRUCountsAsHandGo is the counted guard of the owner's speed goal on

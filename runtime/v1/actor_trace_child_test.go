@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestActorTracesChildren: a traced actor whose work starts a child

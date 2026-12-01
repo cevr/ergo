@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // Transform checks the on-disk package with the editor's source as a read-only
@@ -19,7 +19,7 @@ func Transform(fileName, content string, options Options) (Output, error) {
 	if err != nil {
 		return Output{}, err
 	}
-	a, err := sketchfront.CheckDirOverlay(filepath.Dir(abs), map[string]string{abs: content})
+	a, err := stage0front.CheckDirOverlay(filepath.Dir(abs), map[string]string{abs: content})
 	if err != nil {
 		return Output{}, err
 	}

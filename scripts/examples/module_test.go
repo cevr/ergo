@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // A program of packages (196b) is a folder with ergo.mod: the runner
@@ -80,13 +80,13 @@ func TestModuleProgramLoadsItsPackagesOnce(t *testing.T) {
 	}
 	load := func() (*program, []string, int64) {
 		t.Helper()
-		before := sketchfront.WorkDone().Loads
+		before := stage0front.WorkDone().Loads
 		p, problems := loadProgram(dir, "calc", false)
-		return p, problems, sketchfront.WorkDone().Loads - before
+		return p, problems, stage0front.WorkDone().Loads - before
 	}
 	shared, sharedProblems, sharedLoads := load()
 	prior := loadPackageFolders
-	loadPackageFolders = func(string, []os.DirEntry) map[string]sketchfront.Analysis { return nil }
+	loadPackageFolders = func(string, []os.DirEntry) map[string]stage0front.Analysis { return nil }
 	alone, aloneProblems, aloneLoads := load()
 	loadPackageFolders = prior
 	if shared == nil || alone == nil || len(sharedProblems)+len(aloneProblems) > 0 {

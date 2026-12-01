@@ -4,7 +4,7 @@ import option
 
 // MachineTuples is S108 for each machine declaration whose state or signal
 // type is written as a tuple (MACHINE-EXPR; the Go checker's
-// checkMachine and tupleRecordHint, internal/sketch/check/entry.go and
+// checkMachine and tupleRecordHint, internal/stage0/check/entry.go and
 // machineentry.go): a machine's state and signal are a union or a record,
 // and the message names the record form, its fields A, B, … of the
 // tuple's types as written. The Go checker's rule refuses every type that

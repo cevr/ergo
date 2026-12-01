@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestAtomicLinearizableHistory compares generated histories with a

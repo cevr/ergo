@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"testing"
 
-	linked "ergo.local/prototype/internal/linked/compiler"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
 )
 
 // TestSourceAgreesWithErgo holds the source admission written in Ergo

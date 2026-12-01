@@ -3,7 +3,7 @@ package v1
 import (
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Int64 is atomic.Int64's shared handle. The struct is never copied: Ergo

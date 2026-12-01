@@ -128,7 +128,7 @@ func isGoCompilerRuleFile(rel string) (subsystem string, ok bool) {
 		return "", false
 	}
 	for _, sub := range compilerSubsystems {
-		prefix := "internal/sketch/" + sub + "/"
+		prefix := "internal/stage0/" + sub + "/"
 		if !strings.HasPrefix(rel, prefix) {
 			continue
 		}

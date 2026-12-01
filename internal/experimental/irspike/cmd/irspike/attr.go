@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/experimental/irspike"
+	"github.com/cevr/ergo/internal/experimental/irspike"
 )
 
 // stage is one measured part of one scenario.

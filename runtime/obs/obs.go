@@ -22,7 +22,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // DefLabel is the pprof label each task's goroutine carries: the task's

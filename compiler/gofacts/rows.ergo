@@ -97,12 +97,12 @@ func addEffectAmbient(tbl mut EffectTable) {
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Chdir", "", "it makes one directory the process's working directory", "5efc41e7d8dd", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Chown", "", "it changes one file's owner and group, following a symbolic link, a negative id leaving that one", "1249ef2db82e", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Lchown", "", "it changes one path's owner and group, not following a symbolic link, a negative id leaving that one", "c09cd95ce984", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.Stat", "", "it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct", "07a2c004939a", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.Lstat", "", "it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct", "b90166fec086", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.ReadDir", "", "it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice", "66ec26573280", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.FileStat", "", "it calls Stat on its open file's handle and copies the five values of its result into a new struct", "9d2c981cc12d", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.FileReadDir", "", "it calls ReadDir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's name, kind and type into a new slice", "3fb32a005db0", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.FileReaddir", "", "it calls Readdir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's five values into a new slice", "334a0ad29d37", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.Stat", "", "it calls os.Stat on one path, following a symbolic link, and copies the five values of its result into a new struct", "07a2c004939a", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.Lstat", "", "it calls os.Lstat on one path, not following a symbolic link, and copies the five values of its result into a new struct", "b90166fec086", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.ReadDir", "", "it calls os.ReadDir on one directory and copies each entry's name, kind and type into a new, sorted slice", "66ec26573280", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.FileStat", "", "it calls Stat on its open file's handle and copies the five values of its result into a new struct", "9d2c981cc12d", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir", "", "it calls ReadDir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's name, kind and type into a new slice", "3fb32a005db0", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir", "", "it calls Readdir(n) on its open directory's handle, reading on from the handle's position, and copies each entry's five values into a new slice", "334a0ad29d37", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Open", "", "it opens one file for reading and returns its new handle to the caller", "f9e1351c88a4", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Create", "", "it creates or truncates one file, opens it for reading and writing, and returns its new handle to the caller", "2f7de022449f", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.OpenFile", "", "it opens one file with the caller's flags and mode and returns its new handle to the caller", "ff9a64cc1436", 0, uint8(0))
@@ -125,8 +125,8 @@ func addEffectAmbient(tbl mut EffectTable) {
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.File.SetWriteDeadline", "", "it sets its handle's write deadline, or fails with os.ErrNoDeadline on a file with none", "dad17b485b6d", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "runtime.NumCPU", "", "it returns the number of logical CPUs reported by the operating system at process startup", "9ef49458017b", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindEffectAmbient, "os.Getpagesize", "", "it returns the operating system's memory page size", "e147c7c13ec8", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.Statfs", "", "it calls syscall.Statfs on one path and copies the volume total, free and available byte counts into a new struct", "73314a4cd754", 0, uint8(0))
-	let _ = AddEffectEntry(tbl, KindEffectAmbient, "ergo.local/prototype/runtime/v1/hostfs.Getfsstat", "", "it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere)", "072e63cf1ed8", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.Statfs", "", "it calls syscall.Statfs on one path and copies the volume total, free and available byte counts into a new struct", "73314a4cd754", 0, uint8(0))
+	let _ = AddEffectEntry(tbl, KindEffectAmbient, "github.com/cevr/ergo/runtime/v1/hostfs.Getfsstat", "", "it calls Darwin syscall.Getfsstat(MNT_NOWAIT) to enumerate mounted filesystems and their byte capacities (returning ENOSYS elsewhere)", "072e63cf1ed8", 0, uint8(0))
 }
 
 func addSyncCallbacks(tbl mut EffectTable) {
@@ -221,9 +221,9 @@ func addBoundaryClauses(tbl mut EffectTable) {
 	let _ = AddEffectEntry(tbl, KindGoArgClause, "os.File.Readdir", "", "os/dir.go: returns file info values after the directory read", "", 0, FlagLent)
 	let _ = AddEffectEntry(tbl, KindGoArgClause, "os.File.Readdirnames", "", "os/dir.go: returns names after the directory read", "", 0, FlagLent)
 	let _ = AddEffectEntry(tbl, KindGoArgClause, "os.File.ReadDir", "", "os/dir.go: returns entries after the directory read", "", 0, FlagLent)
-	let _ = AddEffectEntry(tbl, KindGoArgClause, "ergo.local/prototype/runtime/v1/hostfs.FileStat", "", "runtime/v1/hostfs: calls f.Stat once and copies its values; keeps no f", "", 0, FlagLent)
-	let _ = AddEffectEntry(tbl, KindGoArgClause, "ergo.local/prototype/runtime/v1/hostfs.FileReadDir", "", "runtime/v1/hostfs: calls f.ReadDir once and copies its entries; keeps no f", "", 0, FlagLent)
-	let _ = AddEffectEntry(tbl, KindGoArgClause, "ergo.local/prototype/runtime/v1/hostfs.FileReaddir", "", "runtime/v1/hostfs: calls f.Readdir once and copies its values; keeps no f", "", 0, FlagLent)
+	let _ = AddEffectEntry(tbl, KindGoArgClause, "github.com/cevr/ergo/runtime/v1/hostfs.FileStat", "", "runtime/v1/hostfs: calls f.Stat once and copies its values; keeps no f", "", 0, FlagLent)
+	let _ = AddEffectEntry(tbl, KindGoArgClause, "github.com/cevr/ergo/runtime/v1/hostfs.FileReadDir", "", "runtime/v1/hostfs: calls f.ReadDir once and copies its entries; keeps no f", "", 0, FlagLent)
+	let _ = AddEffectEntry(tbl, KindGoArgClause, "github.com/cevr/ergo/runtime/v1/hostfs.FileReaddir", "", "runtime/v1/hostfs: calls f.Readdir once and copies its values; keeps no f", "", 0, FlagLent)
 
 	let _ = AddEffectEntry(tbl, KindGoWrite, "os.File.Read", "", "os/file.go: f.read(b) fills b[:n] through poll.FD.Read, keeps no reference", "", 0, uint8(0))
 	let _ = AddEffectEntry(tbl, KindGoWrite, "os.File.ReadAt", "", "os/file.go: f.pread(b, off) fills b in a loop through poll.FD.Pread, keeps no reference", "", 0, uint8(0))
@@ -353,7 +353,7 @@ law KnownRowDigestsMatchStd() {
 	let et = DefaultEffectTable()
 	let containsRows = FindRows(ft, "bytes.Contains")
 	let shaRows = FindRows(ft, "crypto/sha256.Sum256")
-	let statHost = HostOf(et, "ergo.local/prototype/runtime/v1/hostfs.Stat")
+	let statHost = HostOf(et, "github.com/cevr/ergo/runtime/v1/hostfs.Stat")
 	let mut ok = containsRows.Len() == 2 && RowDigest(containsRows[0], DefaultToolchain) == "h1:cjBd+Wj68ykmOG/0VfhzAw9Y/6+aNOuA5w1pzzNWNwI="
 	ok = ok && shaRows.Len() == 1 && RowDigest(shaRows[0], DefaultToolchain) == "h1:T7e2yd/DWHz2kDGtsKGHVxe7Lv8WKVODCneEqC755qE="
 	ok = ok && PureDigest("crypto/hmac", []string{}, DefaultToolchain) == "h1:oBN88poGWu66ApKX/tn/5v+pwNFRz4ilsmpprnS7vKk="

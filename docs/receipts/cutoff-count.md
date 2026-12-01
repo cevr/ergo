@@ -4,7 +4,7 @@ Measured 2026-11-18 on the Linux workbox (linux/amd64).
 
 ## Question
 
-How often does a merged change actually change a program's emitted Go module? CS-CUTOFF would key an example's verdict on its emitted module (`ergo build --emitted`, `sketchfront.EmittedDigest`). The rule was to build it only if the median merge changes the module of less than half of the default examples.
+How often does a merged change actually change a program's emitted Go module? CS-CUTOFF would key an example's verdict on its emitted module (`ergo build --emitted`, `stage0front.EmittedDigest`). The rule was to build it only if the median merge changes the module of less than half of the default examples.
 
 ## Method
 

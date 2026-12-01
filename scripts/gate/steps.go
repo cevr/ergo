@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/ergobuild"
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/internal/ergobuild"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // durationsFile records measured per-test seconds for the sharded packages.
@@ -194,7 +194,7 @@ func sweepStdDir() string {
 // of the run's recorded cost there) with its package and slowest tests
 // named. The step's timeout, hangDeadline of weight, must outlast every
 // run of the package in turn: a fixed 45 minutes let the runs of
-// internal/sketch/lower, which took 2210 s under the batch-16b merge tier's
+// internal/stage0/lower, which took 2210 s under the batch-16b merge tier's
 // load, reach their own 20 minute deadline (gate16b-fix3). It is a safety
 // net for a sweep that hangs, as every go test step's timeout is.
 //
@@ -232,7 +232,7 @@ func buildCLI(root string) *Step {
 // program (internal/closure), and the toolchain is in every key. The tests
 // build the CLI themselves when the variable is unset (a bare go test), and
 // fail when the file it names is missing.
-var cliTestPackages = []string{"internal/sketch/lower"}
+var cliTestPackages = []string{"internal/stage0/lower"}
 
 // cliTestEnvironment names the gate's CLI to a cliTestPackages step: the
 // path is relative to the module root, so the value, a part of the step's
@@ -245,7 +245,7 @@ var cliTestEnvironment = []string{"ERGO_TEST_CLI=bin/ergo"}
 // once per full tier (plan Q2), and not in the package's other runs (a
 // bare go test, the closure sweep, the mutant ledger). The fast tier runs
 // -short, which skips it, and checks with go/types in process.
-const corpusGcPackage = "internal/sketch/lower"
+const corpusGcPackage = "internal/stage0/lower"
 
 var corpusGcEnvironment = []string{"ERGO_TEST_CORPUS_GC=1"}
 
@@ -267,7 +267,7 @@ var gofmtDirectories = []string{"cmd", "internal", "runtime", "scripts/gate", "s
 
 // provenanceManifest lists the checker functions that may make syntax nodes;
 // the provenance analyzer flags a node made anywhere else in the checker.
-const provenanceManifest = "internal/sketch/check/testdata/provenance-manifest.txt"
+const provenanceManifest = "internal/stage0/check/testdata/provenance-manifest.txt"
 
 // gateSteps declares the gate's steps over the module's Go packages.
 func gateSteps(root string) ([]*Step, error) {
@@ -563,7 +563,7 @@ func compilerErgoTests(root string) *Step {
 // runner. About two minutes and 0.7 GB (2026-11-22), so the full tier
 // only. A checkout without the std sources has none.
 func stdLawsInPlace(root string) *Step {
-	if _, err := os.Stat(filepath.Join(root, "internal", "sketch", "std")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "std")); err != nil {
 		return nil
 	}
 	return &Step{Name: "std laws in place", Argv: []string{"go", "run", "./scripts/ergotests", "-std"}, Class: classHeavy}
@@ -972,7 +972,7 @@ func staleDurationRows(durations map[string]map[string]float64, packages []strin
 
 // sweepWeightFactor is a closure sweep's expected time over its package's
 // recorded test time (Step.Weight): the sweep runs every test observed,
-// with a cold GOCACHE per run. internal/sketch/lower recorded 368 s and its
+// with a cold GOCACHE per run. internal/stage0/lower recorded 368 s and its
 // sweep took 1472 CPU-s in the batch-10 merge tier (try9), a factor of 4.
 const sweepWeightFactor = 4
 
@@ -1020,7 +1020,7 @@ func packageSeconds(measured map[string]float64, dir string) float64 {
 // checks are split by example target (1046 s and 1261 s whole at
 // GOMAXPROCS=1), so the shards spread them and no step's timeout holds
 // them all.
-var slowPackages = []string{"./cmd/ergo", "./internal/experimental/irspike", "./internal/sketch/check", "./internal/sketch/lower"}
+var slowPackages = []string{"./cmd/ergo", "./internal/experimental/irspike", "./internal/stage0/check", "./internal/stage0/lower"}
 
 // testedPackages are the module's packages that have tests, as "./dir".
 func testedPackages(root string) ([]string, error) {

@@ -1,5 +1,5 @@
 // Package v1 is the runtime support that lowered Ergo programs link. The
-// lowering (internal/sketch/lower) copies this package's source into every
+// lowering (internal/stage0/lower) copies this package's source into every
 // emitted module, beside the generated main package, so a program needs no
 // module download and its build key covers these exact bytes.
 //
@@ -15,7 +15,7 @@
 // vocabulary they share and the entry, Main, which records a defect with
 // its stack at a task or frame boundary. Their contract is
 // docs/spec/runtime.md (Tasks, Exit actions, Queues). The std signatures
-// in internal/sketch/std bind them (docs/spec/stdlib.md, v1 packages and
+// in std bind them (docs/spec/stdlib.md, v1 packages and
 // Hidden arguments). The lowering of those calls (check-v1 stage D) copies
 // this package and runtime/rt into a module; until then SourceFiles names
 // this file alone.
@@ -31,7 +31,7 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Console is the host's Console provider, which main binds: Println writes
@@ -48,13 +48,13 @@ func (Console) Println(line string) {
 }
 
 // Sleep is the Go body of the prelude's `extern go
-// ergo.local/prototype/runtime/rt.Sleep func Sleep(s LiveScheduler, d
+// github.com/cevr/ergo/runtime/rt.Sleep func Sleep(s LiveScheduler, d
 // duration)`. The hidden task is the task running the call. The primitive
 // observes its stop before and during the wait, and respects its mask.
 // Interruption follows the same exit path as Wait and queue operations.
 //
 //ergo:wait caller
-//ergo:bridge ergo.local/prototype/runtime/rt.Sleep LiveScheduler
+//ergo:bridge github.com/cevr/ergo/runtime/rt.Sleep LiveScheduler
 func Sleep(t *rt.Task, d time.Duration) {
 	if err := rt.Sleep(t, rt.Live{}, d); err != nil {
 		raise(err)

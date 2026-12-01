@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // fake is a database/sql driver that runs nothing: it keeps each call it

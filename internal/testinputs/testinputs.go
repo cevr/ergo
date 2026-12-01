@@ -34,7 +34,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/testinputs/testenv"
+	"github.com/cevr/ergo/internal/testinputs/testenv"
 )
 
 // Tests is what Main needs of a *testing.M: its Run. Taking it, not the

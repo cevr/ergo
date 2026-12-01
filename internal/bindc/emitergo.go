@@ -4,14 +4,14 @@ import (
 	"fmt"
 	"strings"
 
-	format "ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/sketch/syntax"
+	format "github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // ErgoText emits the checked Ergo C binding of a binding (the <header>.ergo
 // golden and ergo.bind/<import_path>/<pkg>.ergo). It parses with
-// internal/sketch/syntax, formats cleanly with internal/hostsyntax, and checks
-// cleanly with internal/sketch/check's C-binding verifier (cbind.go):
+// internal/stage0/syntax, formats cleanly with internal/hostsyntax, and checks
+// cleanly with internal/stage0/check's C-binding verifier (cbind.go):
 //
 //   - a `// ergo:bind c <import_path> <header_sha256> <contract_sha256> <platforms...>`
 //     provenance header;

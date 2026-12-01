@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestActorChangesReuse: a loop that subscribes to Changes once per signal

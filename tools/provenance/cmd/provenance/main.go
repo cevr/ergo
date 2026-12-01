@@ -1,10 +1,10 @@
 // Command provenance runs the provenance analyzer over packages:
 //
-//	provenance -manifest internal/sketch/check/testdata/provenance-manifest.txt ./internal/sketch/check
+//	provenance -manifest internal/stage0/check/testdata/provenance-manifest.txt ./internal/stage0/check
 package main
 
 import (
-	"ergo.local/prototype/tools/provenance"
+	"github.com/cevr/ergo/tools/provenance"
 	"golang.org/x/tools/go/analysis/singlechecker"
 )
 

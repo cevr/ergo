@@ -1,0 +1,156 @@
+// Package filepath works on file paths by their text alone, as Go's
+// path/filepath does (docs/spec/stdlib.md, filepath; Effect's Path). Go's
+// targets for Ergo are Linux and darwin, so the separator is '/' and no
+// path has a volume name. No function reads the file system or the working
+// directory: each function calls Go's path/filepath through import go, as a
+// user binds it (NP4f), but Join, Ext and Rel, which bind runtime/v1
+// bodies (runtime/v1/path.go) until their import go form counts within
+// 1.02 of the body (std-go-share.txt names why). Every one is pure, so a
+// call is transparent in a footprint.
+
+import go path/filepath
+import strings
+
+// Join is the non-empty parts with a separator between each pair, cleaned
+// (Clean); "" when every part is empty. Ergo has no variadic parameters,
+// so the parts are one slice.
+extern go github.com/cevr/ergo/runtime/v1.FilepathJoin func Join(parts []string) string
+
+// Base is the last element of path, its trailing separators removed: "."
+// for an empty path, "/" for a path of separators only.
+func Base(path string) string { filepath.Base(path) }
+
+// Dir is path without its last element, cleaned: "." when path has no
+// separator.
+func Dir(path string) string { filepath.Dir(path) }
+
+// Ext is the extension of the last element of path: the text from its
+// last dot, or "" when it has no dot.
+extern go github.com/cevr/ergo/runtime/v1.FilepathExt func Ext(path string) string
+
+// Clean is the shortest path that names the same file as path by lexical
+// processing: one separator in each run, no "." element, no "x/.."
+// element, no ".." at the start of a rooted path, no trailing separator
+// except in "/"; "." for an empty path.
+func Clean(path string) string { filepath.Clean(path) }
+
+// IsAbs reports whether path is rooted: it begins with a separator.
+func IsAbs(path string) bool { filepath.IsAbs(path) }
+
+// Parts is a path cut after its last separator.
+type Parts { Dir string, File string }
+
+// Split cuts path after its last separator: Dir ends with the separator
+// (or is "" when path has none), and Dir + File is path. It scans path
+// once, as Go's filepath.Split does.
+func Split(path string) Parts {
+	let dir, file = filepath.Split(path)
+	Parts{Dir: dir, File: file}
+}
+
+// NotRelative is the failure of Rel: target cannot be made relative to
+// base by lexical processing, because one is rooted and the other is not,
+// or because base has a ".." element that target does not match.
+extern go github.com/cevr/ergo/runtime/v1.NotRelative type NotRelative { Base string, Target string }
+
+// Rel is a path that Join([]string{base, Rel(base, target)}) makes equal
+// to target after Clean. Both are cleaned first; Rel of two equal paths is
+// ".".
+extern go github.com/cevr/ergo/runtime/v1.FilepathRel func Rel(base string, target string) string fails NotRelative
+
+// CleanIsIdempotent: a clean path is its own Clean.
+law CleanIsIdempotent(path string) {
+	Clean(Clean(path)) == Clean(path)
+}
+
+// CleanKeepsRoot: Clean never roots or unroots a path.
+law CleanKeepsRoot(path string) {
+	IsAbs(Clean(path)) == IsAbs(path)
+}
+
+// SplitRebuilds: the two parts of Split are path, cut once.
+law SplitRebuilds(path string) {
+	let p = Split(path)
+	p.Dir+p.File == path && Split(p.File).File == p.File
+}
+
+// JoinOfDirAndBase: for a path with no trailing separator, Dir and Base
+// join back to the path, cleaned.
+law JoinOfDirAndBase(path string) {
+	if path != "" && Split(path).File == "" {
+		return true
+	}
+	Clean(Join([]string{Dir(path), Base(path)})) == Clean(path)
+}
+
+// BaseHasNoSeparator: Base is one element, or the root.
+law BaseHasNoSeparator(path string) {
+	Base(path) == "/" || Split(Base(path)).Dir == ""
+}
+
+// ExtIsSuffixOfBase: the extension of path ends its Base.
+law ExtIsSuffixOfBase(path string) {
+	strings.HasSuffix(Base(path), Ext(path))
+}
+
+// ExtIsTheExtOfBase: for a path whose last element is not empty (no
+// trailing separator, not ""), the extension of path is the extension of
+// its Base.
+law ExtIsTheExtOfBase(path string) {
+	if Split(path).File == "" {
+		return true
+	}
+	Ext(Base(path)) == Ext(path)
+}
+
+// RelThenJoin: when Rel succeeds, joining its result to base gives target,
+// cleaned.
+law RelThenJoin(base string, target string) {
+	let r = Rel(base, target) catch {
+	case NotRelative:
+		return true
+	}
+	Clean(Join([]string{base, r})) == Clean(target)
+}
+
+// AbsFrom is path made absolute against dir, a working directory, by its
+// text alone: Clean(path) when path is absolute, else Join(dir, path).
+// It is Go's filepath.Abs with the working directory given, so it reads
+// no state: a program passes os.Process.Getwd() as dir.
+func AbsFrom(dir string, path string) string {
+	if IsAbs(path) {
+		return Clean(path)
+	}
+	Join([]string{dir, path})
+}
+
+// AbsFromIsAbsolute: against an absolute dir, every path is made
+// absolute, and an absolute path is only cleaned.
+law AbsFromIsAbsolute(dir string, path string) {
+	let d = "/" + dir
+	IsAbs(AbsFrom(d, path)) && (!IsAbs(path) || AbsFrom(d, path) == Clean(path))
+}
+
+// BadPattern is the failure of Match on a malformed pattern, such as an
+// unclosed "[" (Go's filepath.ErrBadPattern).
+type BadPattern { Pattern string }
+
+// Match reports whether name matches the shell pattern pattern, as Go's
+// filepath.Match: "*" is any run of characters but "/", "?" one
+// character but "/", "[...]" a class, and "\\" escapes the next
+// character. Each element of name must match its element of pattern.
+// Go's Match fails only with ErrBadPattern.
+func Match(pattern string, name string) bool fails BadPattern {
+	filepath.Match(pattern, name) catch {
+	case go.Error:
+		return BadPattern{Pattern: pattern}
+	}
+}
+
+// MatchItself: a name with no pattern character matches itself.
+law MatchItself(name string) {
+	if strings.Contains(name, "*") || strings.Contains(name, "?") || strings.Contains(name, "[") || strings.Contains(name, "\\") {
+		return true
+	}
+	try Match(name, name)
+}

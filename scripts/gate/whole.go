@@ -3,7 +3,7 @@ package main
 // Guard packages run whole in every tier (GATE-REACH). A guard is a test
 // package that reads the checkout to hold a written rule: internal/residue
 // (the law of the rules go run ./scripts/residue runs, over every tracked
-// file), internal/sketch/stdlib (every std source). Until
+// file), internal/stage0/stdlib (every std source). Until
 // GATE-REACH the fast tier cut such a package's tests by size and by the
 // coverage selection, and a landing that ran only focused tests never ran
 // them: 15 tests were red on main 5cce5f8c6. "Whole" is every test the
@@ -28,7 +28,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // wholeMarker opens the line that declares a guard package.
@@ -38,7 +38,7 @@ const wholeMarker = "//gate:whole"
 const wholeNote = "whole: "
 
 // wholeTestLimit is the most Test functions a declared guard package may
-// have: the counted bound of its whole run (internal/sketch/stdlib had 55
+// have: the counted bound of its whole run (internal/stage0/stdlib had 55
 // on 2026-11-22). A guard by grant is held by its grant's review instead.
 const wholeTestLimit = 80
 

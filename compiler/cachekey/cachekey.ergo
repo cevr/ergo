@@ -2,8 +2,8 @@
 // the pure part; CS4 action keys, the law-verdict and test-result
 // stores). Each key is a pure function of its parts. The host reads that
 // produce the parts (the go command's identity, file contents, the ledger,
-// the environment) belong to the caller. Ported from internal/sketch/build's
-// keyer and buildID and from internal/sketch/lawcache's Key, Framed,
+// the environment) belong to the caller. Ported from internal/stage0/build's
+// keyer and buildID and from internal/stage0/lawcache's Key, Framed,
 // Environ and TestResultKey, which stay the reference until the S5 swap.
 // models/warmstamp models the warm answer the action key serves.
 

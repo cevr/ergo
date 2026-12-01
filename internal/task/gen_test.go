@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
 )
 
 var taskSeed = flag.Int64("task.seed", 0, "run TestGenCheckIsFreshRegeneration on this seed only")

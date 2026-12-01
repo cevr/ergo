@@ -1,5 +1,5 @@
 {
-  "about": "The catalog's own mutants: its machine and its feed. Killers are the examples suite (examples:catalog); each rule names the law that kills it. std xml's rows are in internal/sketch/stdlib/testdata/mutants.json.",
+  "about": "The catalog's own mutants: its machine and its feed. Killers are the examples suite (examples:catalog); each rule names the law that kills it. std xml's rows are in internal/stage0/stdlib/testdata/mutants.json.",
   "mutants": [
     {
       "name": "catalog-draft-not-retirable",

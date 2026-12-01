@@ -21,11 +21,11 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // Path is the way a program reaches the Go compiler.
@@ -85,7 +85,7 @@ func Toolchains() (src, ir Toolchain, ok bool) {
 // Toolchains is not configured: the release ERGO_GO selects, the stock
 // compile of the reference, with Go's own build cache; and the same
 // release with ergo's patched compile from ergo's cache
-// (sketchfront.PatchedRelease), which shares Go's build cache (Stock) and
+// (stage0front.PatchedRelease), which shares Go's build cache (Stock) and
 // keeps its IR files beside it. So the IR tests need no variable, and a
 // gate step runs them.
 func ErgoToolchains() (src, ir Toolchain, err error) {
@@ -97,7 +97,7 @@ func ErgoToolchains() (src, ir Toolchain, err error) {
 	if err != nil {
 		return src, ir, err
 	}
-	patched, err := sketchfront.PatchedRelease(selected, root, os.Stderr)
+	patched, err := stage0front.PatchedRelease(selected, root, os.Stderr)
 	if err != nil {
 		return src, ir, err
 	}
@@ -122,9 +122,9 @@ func Load(path string) (lower.Unit, error) {
 	if err != nil {
 		return lower.Unit{}, err
 	}
-	var a sketchfront.Analysis
+	var a stage0front.Analysis
 	if info, err := os.Stat(abs); err == nil && info.IsDir() {
-		a, err = sketchfront.CheckDir(abs)
+		a, err = stage0front.CheckDir(abs)
 		if err != nil {
 			return lower.Unit{}, err
 		}
@@ -133,12 +133,12 @@ func Load(path string) (lower.Unit, error) {
 		if err != nil {
 			return lower.Unit{}, err
 		}
-		a = sketchfront.Check(string(text))
+		a = stage0front.Check(string(text))
 	}
 	if len(a.Diagnostics) > 0 {
 		return lower.Unit{}, fmt.Errorf("%s does not check: %s", path, a.Diagnostics[0].Message)
 	}
-	return sketchfront.IRSpikeUnit(a, abs)
+	return stage0front.IRSpikeUnit(a, abs)
 }
 
 // Emit lowers u by path p and writes the Go module into dir, which must

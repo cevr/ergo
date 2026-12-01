@@ -41,7 +41,7 @@ func main() {
 		if len(f) < 4 {
 			continue
 		}
-		const pkg = "ergo.local/prototype/docs/research/pattern-bench."
+		const pkg = "github.com/cevr/ergo/docs/research/pattern-bench."
 		if sym, ok := strings.CutPrefix(f[3], pkg); ok {
 			n, _ := strconv.Atoi(f[1])
 			size[sym] += n

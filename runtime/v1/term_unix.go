@@ -79,7 +79,7 @@ type winsize struct {
 // the value stays live and unmoved for the call (unsafe.Pointer rule 4).
 // No safe form exists in Go's standard library, so this is the FFI edge
 // of the 2026-11-02 rule, not a speed use. TestTermModesRestore
-// (internal/sketch/lower) checks the complete state after generated mode
+// (internal/stage0/lower) checks the complete state after generated mode
 // scopes. The pointer conversion lives only here, at the syscall edge.
 func ioctl[T syscall.Termios | winsize](fd int, req uintptr, arg *T) bool {
 	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), req, uintptr(unsafe.Pointer(arg)))

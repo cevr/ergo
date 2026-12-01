@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestCheckAdviceFollowsLedger drives `ergo check` in process over a
@@ -56,7 +56,7 @@ func TestCheckAdviceFollowsLedger(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n, err := sketchfront.UpdateLedger(l.analysis, sketchfront.BuildRequest{Source: l.source.Admitted(), Ledger: ledgerPath(folder)}); err != nil || n != 1 {
+	if n, err := stage0front.UpdateLedger(l.analysis, stage0front.BuildRequest{Source: l.source.Admitted(), Ledger: ledgerPath(folder)}); err != nil || n != 1 {
 		t.Fatalf("ergo test's writer: %d entries changed, %v; want 1", n, err)
 	}
 	if got := advice("licensed"); got != "" {

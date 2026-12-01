@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestDirectory names the runner's folder and owns the rooted handles

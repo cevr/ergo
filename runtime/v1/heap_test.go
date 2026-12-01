@@ -5,7 +5,7 @@ import (
 	"runtime/metrics"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestHeapFloorRaisesTheGoal: a program whose environment chooses no

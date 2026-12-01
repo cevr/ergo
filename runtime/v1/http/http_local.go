@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // A local Network (std http.InMemoryNetwork) has no socket, but it is not

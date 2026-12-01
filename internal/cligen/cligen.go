@@ -30,9 +30,9 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/stdlib"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
 )
 
 // Files is the generated package: its folder name, relative to the

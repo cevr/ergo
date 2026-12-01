@@ -12,8 +12,8 @@
 // the readouts are measured against.
 
 import actor
-import go ergo.local/prototype/hosts/mygo/screen
-import ergo.local/prototype/hosts/mygo/desktop
+import go github.com/cevr/ergo/hosts/mygo/screen
+import github.com/cevr/ergo/hosts/mygo/desktop
 import io
 import machines
 import option

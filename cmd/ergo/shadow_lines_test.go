@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/runtime/v1/shadow"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/runtime/v1/shadow"
 )
 
 // TestShadowLinesReadAcrossWrites is ergo test's reader of the test
@@ -22,7 +22,7 @@ func TestShadowLinesReadAcrossWrites(t *testing.T) {
 			t.Fatalf("Write: %d, %v", n, err)
 		}
 	}
-	want := sketchfront.ShadowRefutation{Law: "main.DecEnc", Case: `("zq-17")`}
+	want := stage0front.ShadowRefutation{Law: "main.DecEnc", Case: `("zq-17")`}
 	if len(s.refs) != 1 || s.refs[0] != want {
 		t.Errorf("refutations %+v; want only %+v", s.refs, want)
 	}

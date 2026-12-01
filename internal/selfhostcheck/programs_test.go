@@ -12,17 +12,17 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // programRoots are the folders whose programs the agreement checks as
 // `ergo check` would: the repository's real programs.
-var programRoots = []string{"examples", "modules", "models", "benchmarks", "compiler", "internal/sketch/std"}
+var programRoots = []string{"examples", "modules", "models", "benchmarks", "compiler", "std"}
 
 // programExcluded are the targets the agreement does not check, each with
 // why: neither checker's answer for it is the spec yet.
 var programExcluded = map[string]string{
-	"internal/sketch/std/...": "std as a workspace tree: docs/specs/workspace.md makes std an ordinary member whose check its unit defines; the Go CLI checks it as user code (7607 S109 on std's own externs) and the Ergo route skips it by ergo.work; std stays covered as corpus folders with its tables and as every program's import",
+	"std/...": "std as a workspace tree: docs/specs/workspace.md makes std an ordinary member whose check its unit defines; the Go CLI checks it as user code (7607 S109 on std's own externs) and the Ergo route skips it by ergo.work; std stays covered as corpus folders with its tables and as every program's import",
 }
 
 // programTargets is every program below programRoots, as `ergo check`

@@ -14,7 +14,7 @@ import (
 )
 
 // ShortcutsAreRegistered holds the lowerer's shortcut registry
-// (internal/sketch/lower/shortcuts.go; ASSERT1, plan IR-G §2) to the
+// (internal/stage0/lower/shortcuts.go; ASSERT1, plan IR-G §2) to the
 // source. A shortcut is a lowering that a proof selects; the registry
 // names, per shortcut, its trust class, its one admission function, its
 // reference lowering, its agreement test and its mutant. The rule:
@@ -40,7 +40,7 @@ func ShortcutsAreRegistered(t TB) {
 		t.Fatalf("git rev-parse: %v", err)
 	}
 	repo := strings.TrimSpace(string(out))
-	dir := filepath.Join(repo, "internal", "sketch", "lower")
+	dir := filepath.Join(repo, "internal", "stage0", "lower")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +166,7 @@ func ShortcutsAreRegistered(t TB) {
 		}
 	}
 	if len(rows) == 0 {
-		t.Fatal("no registry found: internal/sketch/lower declares no var shortcuts")
+		t.Fatal("no registry found: internal/stage0/lower declares no var shortcuts")
 	}
 	ledger := lowerLedger(t, repo)
 	unsafeTxt, err := readFile(filepath.Join(repo, "internal", "residue", "testdata", "unsafe.txt"))
@@ -189,22 +189,22 @@ func ShortcutsAreRegistered(t TB) {
 			t.Errorf("%s: %q: the class %q is not valueClass, memoryClass, detectorClass or checkedClass", at, name, row["class"])
 		}
 		if a := row["admission"]; a != "" && !funcs[a] {
-			t.Errorf("%s: %q: the admission function %s is not declared in internal/sketch/lower", at, name, a)
+			t.Errorf("%s: %q: the admission function %s is not declared in internal/stage0/lower", at, name, a)
 		}
 		if ref := row["reference"]; ref != "" {
 			v, _, ok := strings.Cut(ref, "=")
 			if !ok || !vars[v] {
-				t.Errorf("%s: %q: the reference %q is not var=value of a variable internal/sketch/lower declares", at, name, ref)
+				t.Errorf("%s: %q: the reference %q is not var=value of a variable internal/stage0/lower declares", at, name, ref)
 			}
 		}
 		if a := row["agreement"]; a != "" && !testFuncs[a] {
-			t.Errorf("%s: %q: the agreement test %s is not a test of internal/sketch/lower", at, name, a)
+			t.Errorf("%s: %q: the agreement test %s is not a test of internal/stage0/lower", at, name, a)
 		}
 		if m := row["mutant"]; m != "" {
 			killers, ok := ledger[m]
 			if !ok {
-				t.Errorf("%s: %q: the mutant %s is not in internal/sketch/lower/testdata/mutants.json", at, name, m)
-			} else if !slices.Contains(killers, "internal/sketch/lower:"+row["agreement"]) {
+				t.Errorf("%s: %q: the mutant %s is not in internal/stage0/lower/testdata/mutants.json", at, name, m)
+			} else if !slices.Contains(killers, "internal/stage0/lower:"+row["agreement"]) {
 				t.Errorf("%s: %q: the agreement test %s is not among the killers %v of the mutant %s", at, name, row["agreement"], killers, m)
 			}
 		}
@@ -250,11 +250,11 @@ func ShortcutsAreRegistered(t TB) {
 	}
 }
 
-// lowerLedger is the killers of each mutant of internal/sketch/lower's
+// lowerLedger is the killers of each mutant of internal/stage0/lower's
 // ledger, by name.
 func lowerLedger(t TB, repo string) map[string][]string {
 	t.Helper()
-	data, err := readFile(filepath.Join(repo, "internal", "sketch", "lower", "testdata", "mutants.json"))
+	data, err := readFile(filepath.Join(repo, "internal", "stage0", "lower", "testdata", "mutants.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

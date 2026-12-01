@@ -32,9 +32,9 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 func main() {
@@ -266,7 +266,7 @@ func runDir(w io.Writer, dir string, match func(string) bool, judge func(dir str
 
 // stdRoot is the directory of the standard library's sources, from the
 // repository root.
-const stdRoot = "internal/sketch/std"
+const stdRoot = "std"
 
 // evaluate checks the package in dir and runs its obligations at check
 // time. A std package (under stdRoot) is checked as std, in-package: the
@@ -290,7 +290,7 @@ func evaluatePkg(abs string) (*check.Package, eval.Report, error) {
 		rep, err := eval.Run(pkg, eval.DefaultBudget())
 		return pkg, rep, err
 	}
-	a, err := sketchfront.CheckDir(abs)
+	a, err := stage0front.CheckDir(abs)
 	if err != nil {
 		return nil, eval.Report{}, err
 	}

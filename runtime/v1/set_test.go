@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // memberFailed is the typed failure of a generated member of TestSetModel.

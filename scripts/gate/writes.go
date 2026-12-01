@@ -17,7 +17,7 @@ import (
 // the merge tier's uncached run swept, which runs every step at once in a
 // fresh clone: git's index under the go command's VCS stamp (batch-9 try3),
 // then bin/ergo, which "build bin/ergo" links in a clone that has none
-// (try4: the sweeps of internal/bindc, internal/sketchfront and
+// (try4: the sweeps of internal/bindc, internal/stage0front and
 // scripts/gate/replay failed with "bin/ergo changed during"). The rule, for
 // every tier: a step that writes inside the checkout says so (Step.Writes);
 // no sweep starts before every such step has ended (sweepsAfterWriters);

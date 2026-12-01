@@ -30,7 +30,7 @@ var processCache string
 // testXDG is a test's own emission cache root, parent/xdg, for a test that
 // asserts on its cache: its modules, staging and private roots are its
 // own, and its Go action store (ergo/go: the direct path's plans, actions
-// and blobs, internal/sketch/build/direct.go) is the process's, linked in.
+// and blobs, internal/stage0/build/direct.go) is the process's, linked in.
 // That store is keyed by content (each compile by its inputs, each link
 // by its archives), so a test that shares it builds the same bytes and
 // compiles the runtime's packages once per process, not once per test
@@ -197,7 +197,7 @@ func TestPackageNeverWritesUnderHome(t *testing.T) {
 // on darwin. It returns the paths it made, which the witness admits.
 //
 // goOwnHome keeps the go command's own state out of the witnessed HOME,
-// but Ergo's direct build path (internal/sketch/build, direct.go) runs the
+// but Ergo's direct build path (internal/stage0/build, direct.go) runs the
 // toolchain's compile and link itself, with Ergo's HOME, as a user's build
 // does; with no mode file they count into
 // $HOME/.config/go/telemetry/local (the batch-18 head failed so). With

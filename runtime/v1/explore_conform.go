@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Model-driven runtime trace conformance against models/children (MODELCHECK E4;

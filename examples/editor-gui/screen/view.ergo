@@ -1,6 +1,6 @@
 import math
-import ergo.local/prototype/examples/editorgui/edit
-import ergo.local/prototype/examples/editorgui/piece
+import github.com/cevr/ergo/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/piece
 import option
 import ui
 

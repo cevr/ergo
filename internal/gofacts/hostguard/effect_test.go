@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gofacts"
+	"github.com/cevr/ergo/internal/gofacts"
 )
 
 // TestEffectsHold is the guard of the memory-only rows (GBX6): every row
