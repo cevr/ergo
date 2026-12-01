@@ -49,8 +49,8 @@
       "origin": "wf10 FORMAT-RULESET-BUILD",
       "file": "compiler/format/doc.ergo",
       "decl": "Width",
-      "from": "let Width = 100\n",
-      "to": "let Width = 120\n",
+      "from": "let Width = 100",
+      "to": "let Width = 120",
       "rule": "R1: lines break to fit 100 columns.",
       "killers": ["compiler/format:R1WidthBreaksAList"],
       "gap": "not-run-crunch"
