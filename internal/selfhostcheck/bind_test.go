@@ -52,7 +52,9 @@ func TestCompilerBindLawsRun(t *testing.T) {
 // subtest of its own (cases, examples, std; corpusGroup), so a gate runs
 // the corpus in parts by folder name, one process each: for example
 // -run '^TestCompilerBindAgreesWithChecker$/^examples$/^[a-f]' (S3d8). A
-// root whose run checks no folder fails.
+// root whose run checks no folder fails. A hand-back runs std/core and
+// examples/particles: -run
+// '^TestCompilerBindAgreesWithChecker$/^(std|examples)$/^(core|particles)'.
 //
 // It builds Go because binddump is the Ergo program under test: bind is
 // Ergo source, and only its lowered, built form runs over a corpus.
@@ -139,7 +141,7 @@ func bindAgrees(t *testing.T, ctx context.Context, dump string, limit uint64, di
 			want, wn := outsideUnread(t, dir, writtenOnly(t, dir, got[mode]))
 			have, hn := outsideUnread(t, dir, writtenOnly(t, dir, lines(out.String())))
 			if mode == "uses" {
-				kept := heldOnly(got["held"], have)
+				kept := heldOnly(got["held"], got["rewritten"], have)
 				if n := len(have) - len(kept); n > 0 {
 					t.Logf("%s, uses: %d bind lines left out, where the Go checker rewrote the source or left it unread", rel(dir), n)
 				}
@@ -402,17 +404,24 @@ func goBind(t *testing.T, dir string) (map[string][]string, bool) {
 			}
 		}
 	}
-	var held []string
+	var held, rewritten []string
 	for id, f := range fileOf {
-		if f != "" && !unread[id] && !unspelled[id] {
-			held = append(held, fmt.Sprintf("%s %d", f, id.Pos()))
+		if f == "" {
+			continue
+		}
+		at := fmt.Sprintf("%s %d", f, id.Pos())
+		if unread[id] || unspelled[id] {
+			rewritten = append(rewritten, at)
+		} else {
+			held = append(held, at)
 		}
 	}
 	return map[string][]string{
-		"held":    held,
-		"collect": collect,
-		"uses":    uses,
-		"locals":  append(append([]string{}, collect...), locals...),
+		"held":      held,
+		"rewritten": rewritten,
+		"collect":   collect,
+		"uses":      uses,
+		"locals":    append(append([]string{}, collect...), locals...),
 	}, true
 }
 
@@ -492,17 +501,23 @@ func lines(s string) []string {
 	return out
 }
 
-// heldOnly is bind's use lines ls less those at a place where the Go
-// checker's tree, after its rewrites, holds no identifier (held, "FILE
-// OFF" each): the Go side can say nothing there.
-func heldOnly(held, ls []string) []string {
-	at := map[string]bool{}
+// heldOnly is bind's use lines ls less those at a place the Go checker
+// rewrote: its tree holds there no identifier the source spells (held)
+// but one it rewrote or left unread (rewritten; "FILE OFF" each), which
+// the source decides (a provider Map's len, an expanded inline derive).
+// A place where the Go tree holds nothing at all is kept: a bind line
+// there is a disagreement.
+func heldOnly(held, rewritten, ls []string) []string {
+	at, re := map[string]bool{}, map[string]bool{}
 	for _, h := range held {
 		at[h] = true
 	}
+	for _, r := range rewritten {
+		re[r] = true
+	}
 	var out []string
 	for _, l := range ls {
-		if f := strings.Fields(l); len(f) >= 2 && !at[f[0]+" "+f[1]] {
+		if f := strings.Fields(l); len(f) >= 2 && !at[f[0]+" "+f[1]] && re[f[0]+" "+f[1]] {
 			continue
 		}
 		out = append(out, l)
