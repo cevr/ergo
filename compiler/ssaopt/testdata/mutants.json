@@ -317,6 +317,50 @@
       "rule": "A returned slot lands in the call's result where it is made, no copy at the Return. Killed by hand.",
       "killers": ["compiler/ssaopt:law:InlineResultsLandInPlace"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-nothing-unreached",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "Unreached",
+      "from": "\t\tout = out.Append(!r)\n",
+      "to": "\t\tout = out.Append(false && !r)\n",
+      "rule": "A private function every call of which was inlined is unreached, so its code is not emitted (corpus compile). Killed by hand.",
+      "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-unreached-not-propagated",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "Unreached",
+      "from": "\t\t\t\tif !reached[x.Value] {\n",
+      "to": "\t\t\t\tif false && !reached[x.Value] {\n",
+      "rule": "A function a reached function names is reached. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-init-unreached",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "Unreached",
+      "from": "\t\tlet root = !private(f.Name) || slices.Contains(p.Inits, i)\n",
+      "to": "\t\tlet root = !private(f.Name)\n",
+      "rule": "An init is an entry. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "ssaopt-exported-private",
+      "origin": "ssaopt inline (NB-INLINE)",
+      "file": "compiler/ssaopt/inline.ergo",
+      "decl": "private",
+      "from": "\t\tif i == 0 && !lower {\n",
+      "to": "\t\tif false && i == 0 && !lower {\n",
+      "rule": "An exported name is an entry. Killed by hand.",
+      "killers": ["compiler/ssaopt:law:UnreachedIsNamedByNoEntry"],
+      "gap": "not-run-crunch"
     }
   ]
 }

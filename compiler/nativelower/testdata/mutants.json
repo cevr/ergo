@@ -943,6 +943,17 @@
       "to": "named = named || ht.Name == name",
       "rule": "A member of main's failure row that the head gives no Ergo name (and is not the exit cause) is refused when the program builds, never a trap at run time (FailuresNeedAnErgoName).",
       "killers": ["compiler/nativelower:law:FailuresNeedAnErgoName"]
+    },
+    {
+      "name": "nativelower-unreached-def-dropped",
+      "origin": "nativelower unreached functions (NB-INLINE)",
+      "file": "compiler/nativelower/lower.ergo",
+      "decl": "lowerWithObsIn",
+      "from": "\t\t\tlet _ = debug.AddDef(&obs, defOf(p, f))\n\t\t\tcontinue\n",
+      "to": "\t\t\tcontinue\n",
+      "rule": "A function that emits no code because every call of it was inlined keeps its definition row: the defect report names its inlined frame (fixtures inlined and called, whose callees div and pick are unreached after inlining).",
+      "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"],
+      "gap": "not-run-crunch"
     }
   ]
 }

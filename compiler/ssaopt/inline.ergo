@@ -137,6 +137,85 @@ func ownsCounted(p nativeobj.Package, f nativeobj.Func) bool {
 	false
 }
 
+// Unreached says, for each function of p, that no entry of the package
+// reaches it: it is package-private (private) and not an init, and no
+// Call, MakeClosure or FuncAddr of a function that is reached names it.
+// A function every call of which Inlined copied is then left with no
+// caller; its code need not be emitted (corpus compile: 2,976M with every
+// function lowered, 2,788M without these, GOMAXPROCS=1), while its
+// definition row stays for the frames of its inlined copies
+// (debug.InlineFrames). A function whose name is exported, carries a
+// method's or generated name, or is the package's main is an entry.
+func Unreached(p nativeobj.Package) []bool {
+	let mut index = Map[string, int]{}
+	for i, f in p.Funcs {
+		index[nativeobj.SymName(p, f.Name)] = i
+	}
+	let mut reached = []bool{}
+	let mut work = []int{}
+	for i, f in p.Funcs {
+		let root = !private(f.Name) || slices.Contains(p.Inits, i)
+		reached = reached.Append(root)
+		if root {
+			work = work.Append(i)
+		}
+	}
+	for work.Len() > 0 {
+		let i = work[work.Len()-1]
+		work = work[0 : work.Len()-1]
+		for op in p.Funcs[i].Ops {
+			match index.Get(named(op)) {
+			case Some[int] as x:
+				if !reached[x.Value] {
+					reached[x.Value] = true
+					work = work.Append(x.Value)
+				}
+			case None:
+			}
+		}
+	}
+	let mut out = []bool{}
+	for r in reached {
+		out = out.Append(!r)
+	}
+	out
+}
+
+// named is the function op names: a Call's, MakeClosure's or FuncAddr's
+// target, else "".
+func named(op nativeobj.Op) string {
+	match op {
+	case nativeobj.Call as c:
+		c.Target
+	case nativeobj.MakeClosure as m:
+		m.Target
+	case nativeobj.FuncAddr as a:
+		a.Target
+	case _:
+		""
+	}
+}
+
+// private says name is a package-private function's: a plain identifier
+// starting with a lower-case letter, neither main nor init. A method's
+// (T.M), a closure body's or any other generated name is not private.
+func private(name string) bool {
+	if name == "" || name == "main" || name == "init" {
+		return false
+	}
+	for i in 0..name.Len() {
+		let c = name[i : i+1]
+		let lower = c >= "a" && c <= "z"
+		if i == 0 && !lower {
+			return false
+		}
+		if !(lower || c >= "A" && c <= "Z" || c >= "0" && c <= "9" || c == "_") {
+			return false
+		}
+	}
+	true
+}
+
 // holdsFrame says a call of target opens a scope or starts a task: the
 // scope ABI keeps the caller's frame (its span) until the scope ends.
 func holdsFrame(target string) bool {
@@ -1106,6 +1185,68 @@ law InlineAgreesWithCalls(seed int) {
 	let b = runDrawn(q, seed)
 	let rec = "q.F\(p.Funcs.Len() - 1)"
 	a.ok == b.ok && a.vals == b.vals && a.why == b.why && a.frames == b.frames && a.work == b.work && a.trace == b.trace && a.why != "out of fuel" && b.calls <= a.calls && (callsTo(p, rec) == 0 || callsTo(q, rec) < callsTo(p, rec))
+}
+
+// UnreachedIsNamedByNoEntry: in a drawn package whose functions but the
+// first are package-private, after Inlined, the first function is
+// reached; every function Unreached leaves is named by no op of a
+// reached one, and every function it keeps but the first is named by
+// one or is an init (the last, when init); and the package without the
+// unreached functions runs from its first function as the drawn one
+// does.
+law UnreachedIsNamedByNoEntry(seed int, init bool) {
+	let p0 = privately(drawnPackage(seed))
+	let p = if init { nativeobj.Package{..p0, Inits: []int{p0.Funcs.Len() - 1}} } else { p0 }
+	let q = Inlined(p, true)
+	let dead = Unreached(q)
+	if dead[0] {
+		return false
+	}
+	for j, g in q.Funcs {
+		let sym = nativeobj.SymName(q, g.Name)
+		let mut namedBy = false
+		for i, f in q.Funcs {
+			if !dead[i] && i != j {
+				for op in f.Ops {
+					if named(op) == sym {
+						namedBy = true
+					}
+				}
+			}
+		}
+		if j > 0 && dead[j] == (namedBy || slices.Contains(q.Inits, j)) {
+			return false
+		}
+	}
+	let mut kept = []nativeobj.Func{}
+	for i, f in q.Funcs {
+		if !dead[i] {
+			kept = kept.Append(f)
+		}
+	}
+	let a = runDrawn(p, seed)
+	let b = runDrawn(nativeobj.Package{..q, Funcs: kept}, seed)
+	a.ok == b.ok && a.vals == b.vals && a.why == b.why && a.frames == b.frames
+}
+
+// privately is p with every function but the first renamed to a
+// package-private name (F1 -> f1), its calls renamed with it.
+func privately(p nativeobj.Package) nativeobj.Package {
+	let mut funcs = []nativeobj.Func{}
+	for i, f in p.Funcs {
+		let mut ops = []nativeobj.Op{}
+		for op in f.Ops {
+			ops = ops.Append(match op {
+			case nativeobj.Call as c:
+				nativeobj.Call{..c, Target: if c.Target == "q.F0" { c.Target } else { strings.ReplaceAll(c.Target, "q.F", "q.f") }}
+			case _:
+				op
+			})
+		}
+		let name = if i == 0 { f.Name } else { strings.ReplaceAll(f.Name, "F", "f") }
+		funcs = funcs.Append(nativeobj.Func{..f, Name: name, Ops: ops})
+	}
+	nativeobj.Package{..p, Funcs: funcs}
 }
 
 // cyclic says the component members is a cycle of the call graph: more

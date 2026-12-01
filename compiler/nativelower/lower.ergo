@@ -2075,7 +2075,14 @@ func lowerWithObsIn(p0 nativeobj.Package, pool []uint8, imported nativeplan.Lend
 	let mut o = objfmt.NewObject(objfmt.ArchX86_64)
 	let mut obs = debug.NewObs()
 	let lends = nativeplan.LendsOfWith(p, imported)
-	for f in p.Funcs {
+	// A function no entry reaches (every call of it was inlined) emits no
+	// code; its definition row stays, for its inlined copies' frames.
+	let unreached = ssaopt.Unreached(p)
+	for i, f in p.Funcs {
+		if unreached[i] {
+			let _ = debug.AddDef(&obs, defOf(p, f))
+			continue
+		}
 		let sites = try lowerFuncIn(&o, p, f, lends, pool)
 		let def = debug.AddDef(&obs, defOf(p, f))
 		for s in sites {
