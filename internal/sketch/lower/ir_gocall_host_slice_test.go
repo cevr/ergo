@@ -74,7 +74,6 @@ func MakeMixedWithSecret(name string, secret int, tag string) MixedOpts {
 // when it runs.
 func runIRHostModule(t *testing.T, mainSrc string) string {
 	t.Helper()
-	needsBuild(t)
 	dir := t.TempDir()
 	const modPath = "example.com/irhosttest"
 	const pkgPath = modPath + "/hostpkg"
@@ -124,6 +123,7 @@ func runIRHostModule(t *testing.T, mainSrc string) string {
 // Mutants (testdata/mutants.json): irgc-host-slice-arg-refused,
 // irgc-host-struct-arg-uncopied.
 func TestIRGoCallHostSliceCopy(t *testing.T) {
+	needsBuild(t)
 	const src = `import go example.com/irhosttest/hostpkg
 
 func checkSlice(xs []hostpkg.Item) string needs go.Foreign {
@@ -165,6 +165,7 @@ func main() needs Console | go.Foreign {
 // Mutants (testdata/mutants.json): irgc-host-struct-lit-uses-lit,
 // irgc-host-struct-update-uses-lit.
 func TestIRHostStructLiteralWithUnexportedFields(t *testing.T) {
+	needsBuild(t)
 	const src = `import go example.com/irhosttest/hostpkg
 
 func buildAll() string needs go.Foreign {

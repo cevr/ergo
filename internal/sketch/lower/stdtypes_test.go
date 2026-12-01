@@ -23,6 +23,7 @@ import (
 // It builds Go because the question is what the built program does when it runs, which no
 // in-process check answers.
 func TestStdTypesNativeHostEntry(t *testing.T) {
+	needsBuild(t)
 	src := `import cmp
 import codec
 import core
@@ -141,7 +142,6 @@ func main() needs io.Console | os.Ambient {
 		t.Fatalf("LowerIR(NoFallback=true): err=%v fallback=%v", err, rep.Fallback)
 	}
 
-	needsBuild(t)
 	cmd := exec.Command(ergoCLI(t), "run", srcPath)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "ERGO_FALLBACK=off", "ERGO_CACHE="+t.TempDir())
