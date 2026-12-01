@@ -28,7 +28,7 @@
     {
       "name": "nativelower-second-result-register",
       "origin": "nativelower",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativelower/calls.ergo",
       "decl": "emitCall",
       "from": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})",
       "to": "moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[0]})",
@@ -138,7 +138,7 @@
     {
       "name": "nativelower-sret-not-first-register",
       "origin": "nativelower r2",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativelower/calls.ergo",
       "decl": "emitCall",
       "from": "\tlet (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 }, internal)\n",
       "to": "\tlet (places, sw) = try argPlaces(c.p, argTypes, 0, internal)\n",
@@ -198,10 +198,10 @@
     {
       "name": "nativelower-index-unchecked",
       "origin": "nativelower slices",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "emitOp",
-      "from": "\t\t\tobjfmt.CmpRR(a, ri, rl)\n\t\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n\t\t\tdefectIndexOf(a, *c, ri, rl)\n",
-      "to": "\t\t\tobjfmt.CmpRR(a, ri, rl)\n\t\t\tobjfmt.Jmp(a, ok)\n\t\t\tdefectIndexOf(a, *c, ri, rl)\n",
+      "file": "compiler/nativelower/slices.ergo",
+      "decl": "emitIndex",
+      "from": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jcc(a, uint8(0x2), ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
+      "to": "\t\tobjfmt.CmpRR(a, ri, rl)\n\t\tobjfmt.Jmp(a, ok)\n\t\tdefectIndexOf(a, *c, ri, rl)\n",
       "rule": "An index outside a slice's length is a defect (trap), as eval's. Written unjudged in the backend crunch (2026-11-29).",
       "killers": [
         "compiler/nativelower:NativeSlicesAgreeWithEval"
@@ -210,7 +210,7 @@
     {
       "name": "nativelower-imports-refused",
       "origin": "nativelower programs",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativelower/calls.ergo",
       "decl": "importedTarget",
       "from": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn true\n",
       "to": "\t\tif name.Len() > pre.Len() && name[0:pre.Len()] == pre {\n\t\t\treturn false\n",
@@ -535,7 +535,7 @@
     {
       "name": "nativelower-concat-alloc-unchecked",
       "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativelower/strings.ergo",
       "decl": "emitConcat",
       "from": "\tobjfmt.Jne(a, ok)\n\tobjfmt.CallSym(a, c.oom)\n",
       "to": "\tobjfmt.Jmp(a, ok)\n\tobjfmt.CallSym(a, c.oom)\n",
@@ -547,7 +547,7 @@
     {
       "name": "nativelower-concat-size-32bit",
       "origin": "wf10 NATIVE-RC-WIDE r2 (not-run-crunch)",
-      "file": "compiler/nativelower/lower.ergo",
+      "file": "compiler/nativelower/strings.ergo",
       "decl": "emitConcat",
       "from": "\tobjfmt.MovRR(a, rdi, rax)\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
       "to": "\traw(a, []uint32{uint32(0x89), uint32(0xC7)})\n\tobjfmt.MovImm64(a, rsi, uint64(0))\n",
@@ -559,10 +559,10 @@
     {
       "name": "nativelower-captures-not-marked-shared",
       "origin": "nativelower scopes",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "emitOp",
-      "from": "\t\tif ho >= 0 && ho < x.Args.Len() {\n",
-      "to": "\t\tif false && ho >= 0 && ho < x.Args.Len() {\n",
+      "file": "compiler/nativelower/calls.ergo",
+      "decl": "emitCallOp",
+      "from": "\tif ho >= 0 && ho < x.Args.Len() {\n",
+      "to": "\tif false && ho >= 0 && ho < x.Args.Len() {\n",
       "rule": "A value handed to another worker (a task's captures, ergo_task_go's env) has every counted cell it reaches marked shared first: unmarked, the tasks' dups and drops of the captured io.Stdout box lose counts and the leak check finds a live block (6 of the 16 share programs in one run). Killed by hand (2026-11-30).",
       "killers": [
         "internal/selfhostcheck:TestNativeAgreesWithGoRoute"
@@ -1001,10 +1001,10 @@
     {
       "name": "nativelower-slice-lit-string-stride-one-word",
       "origin": "native []string",
-      "file": "compiler/nativelower/lower.ergo",
-      "decl": "emitOp",
-      "from": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))",
-      "to": "\t\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(i+w))",
+      "file": "compiler/nativelower/slices.ergo",
+      "decl": "emitSliceLit",
+      "from": "\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))",
+      "to": "\t\t\t\tobjfmt.StoreMem(a, rcx, rax, 8*(i+w))",
       "rule": "A []string literal lays out each element in two words (data, length): one word per element overlaps them. Killed by hand: 16 of 16 tuple programs print other output than the Go route (2026-11-30).",
       "killers": ["internal/selfhostcheck:TestNativeAgreesWithGoRoute"]
     },

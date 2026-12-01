@@ -1,0 +1,68 @@
+import compiler/nativeobj
+import compiler/perceus
+import option
+import slices
+
+// The reference-count plans of calls.
+
+// rcCall plans a call: owned arguments move into it, lent ones are read
+// up to it, and each counted result is the call's.
+func rcCall(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, x nativeobj.Call) fails NotLowered {
+	let mut rcDsts = []int{}
+	for d in x.Dsts {
+		if IsRC(p, f.Slots[d]) {
+			rcDsts = rcDsts.Append(d)
+		}
+	}
+	for s in x.Args {
+		match rb.addrOf.Get(s) {
+		case option.Some as t:
+			if IsRC(p, f.Slots[t.Value]) {
+				return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
+			}
+		case option.None:
+		}
+	}
+	let (owned, lent) = try callArgs(*rb, p, f, x)
+	for k, a in x.Args {
+		if Lent(rb.lends, x.Target, k) && IsRC(p, f.Slots[a]) && slices.Contains(x.Dsts, a) {
+			return Refuse("rc", "Call", "a call that is lent a slot it sets is not planned yet")
+		}
+	}
+	note(rb, i)
+	let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: owned, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: rcDsts.Len() >= 1})
+	for k, d in rcDsts {
+		if k == 0 {
+			bindSlot(rb, d, r)
+		} else {
+			// Each further counted result is the call's too: a value the
+			// call made, owned here.
+			note(rb, i)
+			bindSlot(rb, d, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
+		}
+	}
+	// A lent argument is read by the call: it lives up to it, and a
+	// drop of it at its last use comes after the call.
+	for v in lent {
+		note(rb, i)
+		perceus.EmitBorrowUse(&rb.b, rb.blk, v)
+	}
+}
+
+// callArgs are a call's counted arguments the callee owns, then those it
+// is lent (rb.lends).
+func callArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, x nativeobj.Call) ([]uint32, []uint32) fails NotLowered {
+	let mut owned = []uint32{}
+	let mut lent = []uint32{}
+	for k, s in x.Args {
+		if IsRC(p, f.Slots[s]) {
+			let v = try curOf(rb, s)
+			if Lent(rb.lends, x.Target, k) {
+				lent = lent.Append(v)
+			} else {
+				owned = owned.Append(v)
+			}
+		}
+	}
+	(owned, lent)
+}

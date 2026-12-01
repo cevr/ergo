@@ -167,24 +167,6 @@ func usesRC(p nativeobj.Package, f nativeobj.Func, op nativeobj.Op) bool {
 	false
 }
 
-// callArgs are a call's counted arguments the callee owns, then those it
-// is lent (rb.lends).
-func callArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, x nativeobj.Call) ([]uint32, []uint32) fails NotLowered {
-	let mut owned = []uint32{}
-	let mut lent = []uint32{}
-	for k, s in x.Args {
-		if IsRC(p, f.Slots[s]) {
-			let v = try curOf(rb, s)
-			if Lent(rb.lends, x.Target, k) {
-				lent = lent.Append(v)
-			} else {
-				owned = owned.Append(v)
-			}
-		}
-	}
-	(owned, lent)
-}
-
 func rcArgs(rb rcBuild, p nativeobj.Package, f nativeobj.Func, xs []int) []uint32 fails NotLowered {
 	let mut out = []uint32{}
 	for s in xs {
@@ -212,64 +194,25 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 		note(rb, i)
 		let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: try rcArgs(*rb, p, f, []int{x.Val}), DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
 	case nativeobj.SliceLit as x:
-		note(rb, i)
-		let held = try rcArgs(*rb, p, f, x.Elems)
-		if held.Len() == 0 {
-			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
-		} else {
-			// Counted elements (a []string's) move into the new block.
-			bindSlot(rb, x.Dst, perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: held, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: true}))
-		}
+		try rcSliceLit(rb, p, f, i, x)
 	case nativeobj.MakeIface as x:
-		note(rb, i)
-		if IsRC(p, f.Slots[x.Src]) {
-			bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Src), rcSpec(0)))
-		} else {
-			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
-		}
+		try rcMakeIface(rb, p, f, i, x)
 	case nativeobj.IfaceIs as x:
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Iface))
+		try rcIfaceIs(rb, p, f, i, x)
 	case nativeobj.IfaceData as x:
-		// The box keeps its references; the target dups them as it reads
-		// them out (dupLoaded): the result owns its own.
-		try readInto(rb, p, f, i, x.Dst, []int{x.Iface}, false)
+		try rcIfaceData(rb, p, f, i, x)
 	case nativeobj.Index as x:
-		// A counted element (a []string's) is dup'd as it is read (the
-		// target's dupLoaded): the result owns its own.
-		if IsRC(p, f.Slots[x.Dst]) {
-			try readInto(rb, p, f, i, x.Dst, []int{x.Slice}, false)
-		} else {
-			note(rb, i)
-			perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
-		}
+		try rcIndex(rb, p, f, i, x)
 	case nativeobj.SetIndex as x:
-		// The block is written in place: the slice is only read.
-		if IsRC(p, f.Slots[x.Val]) {
-			return Refuse("rc", "SetIndex", "a counted value stored into a slice's element is not planned yet")
-		}
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		try rcSetIndex(rb, p, f, i, x)
 	case nativeobj.ElemAddr as x:
-		// An address into the block, no reference: the slice is only read,
-		// and the ElemGet and ElemSet that use the address name it again.
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		try rcElemAddr(rb, p, f, i, x)
 	case nativeobj.ElemGet as x:
-		if IsRC(p, f.Slots[x.Dst]) {
-			return Refuse("rc", "ElemGet", "a counted field read through an element's address is not planned yet")
-		}
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		try rcElemGet(rb, p, f, i, x)
 	case nativeobj.ElemSet as x:
-		if IsRC(p, f.Slots[x.Val]) {
-			return Refuse("rc", "ElemSet", "a counted value stored through an element's address is not planned yet")
-		}
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Slice))
+		try rcElemSet(rb, p, f, i, x)
 	case nativeobj.Len as x:
-		note(rb, i)
-		perceus.EmitBorrowUse(&rb.b, rb.blk, try curOf(*rb, x.Src))
+		try rcLen(rb, p, f, i, x)
 	case nativeobj.Convert as x:
 		note(rb, i)
 		if IsRC(p, f.Slots[x.Src]) {
@@ -278,32 +221,15 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 			bindSlot(rb, x.Dst, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
 		}
 	case nativeobj.ConstStr as x:
-		note(rb, i)
-		bindSlot(rb, x.Dst, perceus.EmitImmortal(&rb.b, rb.blk, uint32(0)))
+		try rcConstStr(rb, p, f, i, x)
 	case nativeobj.StringIndex as x:
-		try borrow(rb, p, f, i, x.Str)
+		try rcStringIndex(rb, p, f, i, x)
 	case nativeobj.Arith as x:
-		// A string's concatenation: both operands are read, the result is a
-		// new block.
-		try readInto(rb, p, f, i, x.Dst, []int{x.A, x.B}, true)
+		try rcArith(rb, p, f, i, x)
 	case nativeobj.SliceOp as x:
-		// A string's part: the source is read, the result is a block of its
-		// own (a string's data word is its block's payload). A slice's part
-		// would share its source's block: not planned.
-		if p.Types[f.Slots[x.Dst]].Kind != nativeobj.KString {
-			return Refuse("rc", "SliceOp", "a part of a slice of references is not planned yet")
-		}
-		try readInto(rb, p, f, i, x.Dst, []int{x.Src}, true)
+		try rcSliceOp(rb, p, f, i, x)
 	case nativeobj.Append as x:
-		// The slice's reference moves to the result (the target appends in
-		// place when its block is unique and has room, else copies and drops
-		// the source); a counted element moves into the slice's memory.
-		note(rb, i)
-		bindSlot(rb, x.Dst, perceus.EmitMoveUse(&rb.b, rb.blk, try curOf(*rb, x.Slice), rcSpec(0)))
-		if IsRC(p, f.Slots[x.Elem]) {
-			note(rb, i)
-			let _ = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: []uint32{try curOf(*rb, x.Elem)}, DstSpec: rcSpec(0), Escapes: true, MayFail: false, HasDst: false})
-		}
+		try rcAppend(rb, p, f, i, x)
 	case nativeobj.Zero as x:
 		note(rb, i)
 		bindSlot(rb, x.Dst, perceus.EmitImmortal(&rb.b, rb.blk, uint32(0)))
@@ -326,45 +252,7 @@ func rcOpFor(rb mut rcBuild, p nativeobj.Package, f nativeobj.Func, i int, op na
 	case nativeobj.StorePtr as x:
 		try storeThrough(rb, p, f, i, x.Ptr, x.Val)
 	case nativeobj.Call as x:
-		let mut rcDsts = []int{}
-		for d in x.Dsts {
-			if IsRC(p, f.Slots[d]) {
-				rcDsts = rcDsts.Append(d)
-			}
-		}
-		for s in x.Args {
-			match rb.addrOf.Get(s) {
-			case option.Some as t:
-				if IsRC(p, f.Slots[t.Value]) {
-					return Refuse("rc", "Call", "a call given the address of a reference-counted slot")
-				}
-			case option.None:
-			}
-		}
-		let (owned, lent) = try callArgs(*rb, p, f, x)
-		for k, a in x.Args {
-			if Lent(rb.lends, x.Target, k) && IsRC(p, f.Slots[a]) && slices.Contains(x.Dsts, a) {
-				return Refuse("rc", "Call", "a call that is lent a slot it sets is not planned yet")
-			}
-		}
-		note(rb, i)
-		let r = perceus.EmitCall(&rb.b, rb.blk, perceus.CallSpec{Args: owned, DstSpec: rcSpec(1 + i), Escapes: true, MayFail: false, HasDst: rcDsts.Len() >= 1})
-		for k, d in rcDsts {
-			if k == 0 {
-				bindSlot(rb, d, r)
-			} else {
-				// Each further counted result is the call's too: a value the
-				// call made, owned here.
-				note(rb, i)
-				bindSlot(rb, d, perceus.EmitAlloc(&rb.b, rb.blk, rcSpec(1+i)))
-			}
-		}
-		// A lent argument is read by the call: it lives up to it, and a
-		// drop of it at its last use comes after the call.
-		for v in lent {
-			note(rb, i)
-			perceus.EmitBorrowUse(&rb.b, rb.blk, v)
-		}
+		try rcCall(rb, p, f, i, x)
 	case _:
 		return Refuse("rc", OpName(op), "a reference-counted slot in this op is not lowered yet")
 	}
