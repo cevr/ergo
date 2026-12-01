@@ -1,0 +1,61 @@
+// Package git answers reconcile's question through the git command: whether a branch holds a head, by ancestry or by patch. Every call only reads, with --no-optional-locks.
+
+import exec
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import strings
+
+// Git runs git through a Runner.
+type Git { run exec.Runner } implements orchestrate.Git
+
+// New is the Git over a Runner.
+func New(run exec.Runner) Git { Git{run: run} }
+
+func reads(g Git, checkout string, args []string) exec.Result fails orchestrate.GitFailed {
+	g.run.Run(exec.New("git", []string{"--no-optional-locks", "-C", checkout}.Concat(args))) catch {
+	case exec.NotFound:
+		return orchestrate.GitFailed{Reason: "git is not on PATH"}
+	case exec.Denied:
+		return orchestrate.GitFailed{Reason: "git may not run"}
+	case exec.Failed as f:
+		return orchestrate.GitFailed{Reason: "git: \(f.Reason)"}
+	}
+}
+
+func failed(checkout string, args []string, r exec.Result) orchestrate.GitFailed {
+	orchestrate.GitFailed{Reason: "git \(strings.Join(args, " ")) in \(checkout): \(strings.TrimSpace(r.Stderr))"}
+}
+
+// Contains is three reads: the head and the branch resolved, merge-base --is-ancestor, and, when the head is not an ancestor, git cherry, whose "+" lines are the head's commits with no patch-equivalent commit on the branch.
+func Contains(g Git, checkout string, branch string, head string) orchestrate.Containment fails orchestrate.GitFailed {
+	let have = try reads(g, checkout, []string{"rev-parse", "--verify", "--quiet", head + "^{commit}"})
+	if have.Status != 0 {
+		return orchestrate.UnknownHead
+	}
+	let commit = strings.TrimSpace(have.Stdout)
+	let tipArgs = []string{"rev-parse", "--verify", branch + "^{commit}"}
+	let tipRead = try reads(g, checkout, tipArgs)
+	if tipRead.Status != 0 {
+		return failed(checkout, tipArgs, tipRead)
+	}
+	let tip = strings.TrimSpace(tipRead.Stdout)
+	let ancArgs = []string{"merge-base", "--is-ancestor", commit, tip}
+	let anc = try reads(g, checkout, ancArgs)
+	match anc.Status {
+	case 0:
+		return orchestrate.OnBranch{Commit: commit}
+	case 1:
+	case _:
+		return failed(checkout, ancArgs, anc)
+	}
+	let cherryArgs = []string{"cherry", tip, commit}
+	let cherry = try reads(g, checkout, cherryArgs)
+	if cherry.Status != 0 {
+		return failed(checkout, cherryArgs, cherry)
+	}
+	for line in strings.Split(cherry.Stdout, "\n") {
+		if strings.HasPrefix(line, "+") {
+			return orchestrate.NotOnBranch
+		}
+	}
+	orchestrate.Equivalent{Commit: tip}
+}

@@ -1,0 +1,26 @@
+import exec
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import os
+import strings
+
+let onShell = context needs os.TestAmbient {
+	exec.Runner:     exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ())),
+	orchestrate.Git: New(exec.NewTestHost().InheritEnv(exec.PathOf(os.NewTestHost().Environ()))),
+}
+
+// History makes the folder a checkout whose main holds lane a by a merge and lane b by a cherry-pick, and not lane c.
+let History = "git init -q -b main . && git config user.name t && git config user.email t@example.com && echo 0 > f && git add f && git commit -q -m base && for l in a b c; do git checkout -q -b $l main && echo $l > $l && git add $l && git commit -q -m $l; done && git checkout -q main && git merge -q --no-ff -m merge a && git cherry-pick b >/dev/null"
+
+// A merged head is on main, a cherry-picked one is equivalent at main's tip, an unmerged one is not on main and an unknown one is unknown: the patch check is git cherry's, which a model cannot stand in for.
+test ContainsReadsAncestryAndPatches {
+	with onShell {
+		let made = try exec.Runner.Run(exec.New("sh", []string{"-c", History}))
+		assert made.Status == 0
+		let a = strings.TrimSpace(try exec.Runner.Run(exec.New("git", []string{"rev-parse", "a"})).Stdout)
+		let tip = strings.TrimSpace(try exec.Runner.Run(exec.New("git", []string{"rev-parse", "main"})).Stdout)
+		assert (try orchestrate.Git.Contains(".", "main", "a")) == (orchestrate.OnBranch{Commit: a})
+		assert (try orchestrate.Git.Contains(".", "main", "b")) == (orchestrate.Equivalent{Commit: tip})
+		assert (try orchestrate.Git.Contains(".", "main", "c")) == orchestrate.NotOnBranch
+		assert (try orchestrate.Git.Contains(".", "main", "0123456789abcdef0123456789abcdef01234567")) == orchestrate.UnknownHead
+	}
+}

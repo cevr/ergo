@@ -1,0 +1,175 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import json
+import option
+import time
+
+// Git is a git model for laws: each commit's parents and patch id, and each branch's tip, in one checkout.
+type Git { Parents Map[string, []string], Patches Map[string, string], Tips Map[string, string] } implements orchestrate.Git
+
+// NewGit is an empty model: no commits, no branches.
+func NewGit() Git {
+	Git{Parents: Map[string, []string]{}, Patches: Map[string, string]{}, Tips: Map[string, string]{}}
+}
+
+// Commit is g with commit id on parents, carrying patch.
+func Commit(g Git, id string, parents []string, patch string) Git {
+	Git{..g, Parents: g.Parents.Put(id, parents), Patches: g.Patches.Put(id, patch)}
+}
+
+// Point is g with branch at commit.
+func Point(g Git, branch string, commit string) Git {
+	Git{..g, Tips: g.Tips.Put(branch, commit)}
+}
+
+func patchOf(g Git, c string) string {
+	match g.Patches.Get(c) {
+	case option.Some[string] as p:
+		p.Value
+	case option.None:
+		""
+	}
+}
+
+func wanted(want Map[string, option.Option[string]], id string) option.Option[string] {
+	match want.Get(id) {
+	case option.Some[option.Option[string]] as w:
+		w.Value
+	case option.None:
+		option.None
+	}
+}
+
+func reach(g Git, from string) Map[string, bool] {
+	let mut seen = Map[string, bool]{}
+	let mut todo = []string{from}
+	for todo.Len() > 0 {
+		let c = todo[todo.Len()-1]
+		todo = todo[0 : todo.Len()-1]
+		if seen.Get(c) != option.None {
+			continue
+		}
+		seen = seen.Put(c, true)
+		match g.Parents.Get(c) {
+		case option.Some[[]string] as ps:
+			todo = todo.Concat(ps.Value)
+		case option.None:
+		}
+	}
+	seen
+}
+
+// Contains answers as git does: an ancestor is OnBranch; a head whose every commit off the branch has its patch on the branch is Equivalent at the tip.
+func Contains(g Git, _ string, branch string, head string) orchestrate.Containment fails orchestrate.GitFailed {
+	let tip = match g.Tips.Get(branch) {
+	case option.Some[string] as t:
+		t.Value
+	case option.None:
+		return orchestrate.GitFailed{Reason: "no branch " + branch}
+	}
+	if g.Parents.Get(head) == option.None {
+		return orchestrate.UnknownHead
+	}
+	let onBranch = reach(g, tip)
+	if onBranch.Get(head) != option.None {
+		return orchestrate.OnBranch{Commit: head}
+	}
+	let mut patches = Map[string, bool]{}
+	for c, _ in onBranch {
+		patches = patches.Put(patchOf(g, c), true)
+	}
+	for c, _ in reach(g, head) {
+		if onBranch.Get(c) == option.None && patches.Get(patchOf(g, c)) == option.None {
+			return orchestrate.NotOnBranch
+		}
+	}
+	orchestrate.Equivalent{Commit: tip}
+}
+
+// ReconcileObservesForeignLands verifies, over generated histories in which each unit's lane is merged into main by plain git, cherry-picked onto it, left off it, or never reported, that after one reconcile a unit reads landed exactly when main holds its head by ancestry or by patch, holding the commit git named; that its unit edges are met; and that a second reconcile records no event.
+law ReconcileObservesForeignLands(codes []int) {
+	let store = New()
+	let mut g = Point(Commit(NewGit(), "base", []string{}, "p-base"), "main", "base")
+	let svc = orchestrate.WithGit(orchestrate.NewService(store, time.NewManual(1795737600)), g)
+	let mut tip = "base"
+	let mut want = Map[string, option.Option[string]]{}
+	for i, c in codes {
+		let a = ((c % 1000) + 1000) % 1000
+		let id = "u-\(i)"
+		let open = svc.UnitOpen(orchestrate.UnitOpenInput{CommandID: orchestrate.CommandID("open-\(i)"), Actor: "root", Repo: "repo", Run: "rc", ID: id, Title: id, Requires: []string{"acceptance"}, Lane: json.Absent, Branch: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let edge = svc.EdgeAdd(orchestrate.EdgeAddInput{CommandID: orchestrate.CommandID("edge-\(i)"), Actor: "root", Repo: "repo", Run: "rc", Subject: "next-\(i)", On: "unit", Ref: id, Until: json.Absent, Why: "after \(id)", Next: "start"}) catch {
+		case _:
+			return false
+		}
+		let head = "h-\(i)"
+		g = Commit(g, head, []string{tip}, "p-\(i)")
+		match a % 4 {
+		case 0:
+			let merge = "m-\(i)"
+			g = Commit(g, merge, []string{tip, head}, "pm-\(i)")
+			tip = merge
+			want = want.Put(id, option.Some[string]{Value: head})
+		case 1:
+			let pick = "c-\(i)"
+			g = Commit(g, pick, []string{tip}, "p-\(i)")
+			tip = pick
+			want = want.Put(id, option.Some[string]{Value: "tip"})
+		case _:
+			want = want.Put(id, option.None)
+		}
+		if a%4 != 3 {
+			let _ = svc.SessionReport(orchestrate.SessionReportInput{CommandID: orchestrate.CommandID("s-\(i)"), Actor: "host", Session: "ses-\(i)", Rev: 1, Repo: json.Present[string]{Value: "repo"}, Run: json.Present[string]{Value: "rc"}, Unit: json.Present[string]{Value: id}, Role: json.Present[string]{Value: "implementor"}, Round: json.Absent, Parent: json.Absent, Agent: json.Absent, Model: json.Absent, Host: json.Absent, Started: json.Absent, Ended: json.Present[string]{Value: "t"}, Outcome: json.Absent, Verdict: json.Present[string]{Value: "ready"}, File: json.Absent, Head: json.Present[string]{Value: head}}) catch {
+			case _:
+				return false
+			}
+		}
+		if open.Status != orchestrate.UnitOpen || edge.MetAt != option.None {
+			return false
+		}
+	}
+	g = Point(g, "main", tip)
+	let live = orchestrate.WithGit(svc, g)
+	let input = orchestrate.ReconcileInput{Actor: "reconcile", Repo: "repo", Run: "rc", Checkout: json.Absent, Branch: json.Absent}
+	let _ = live.Reconcile(input) catch {
+	case _:
+		return false
+	}
+	let seq = (store.Events(0) catch {
+	case _:
+		return false
+	}).Len()
+	for i, _ in codes {
+		let id = "u-\(i)"
+		let u = live.UnitState(orchestrate.UnitStateInput{Repo: "repo", Run: "rc", ID: id}) catch {
+		case _:
+			return false
+		}
+		let edges = live.EdgeList(orchestrate.EdgeListInput{Repo: "repo", Run: "rc", Subject: json.Present[string]{Value: "next-\(i)"}, Open: json.Absent}) catch {
+		case _:
+			return false
+		}
+		let met = edges.Len() == 1 && edges[0].MetAt != option.None
+		match wanted(want, id) {
+		case option.Some[string] as by:
+			let commit = if by.Value == "tip" { tip } else { by.Value }
+			if u.Unit.Status != orchestrate.UnitLanded || u.Unit.Landed != (option.Some[string]{Value: commit}) || !met {
+				return false
+			}
+		case option.None:
+			if u.Unit.Status != orchestrate.UnitOpen || met {
+				return false
+			}
+		}
+	}
+	let again = live.Reconcile(input) catch {
+	case _:
+		return false
+	}
+	let seq2 = (store.Events(0) catch {
+	case _:
+		return false
+	}).Len()
+	seq2 == seq && again.Landed.Len() == 0
+}

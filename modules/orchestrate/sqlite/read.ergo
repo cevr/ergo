@@ -183,7 +183,7 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 		migExec(st, migEnv(2, "root", orchestrate.OpenUnit{Key: u("u1"), Title: "One 'quoted'", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})) &&
 		migExec(st, migEnv(3, "root", orchestrate.OpenUnit{Key: u("u3"), Title: "Three", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})) &&
 		migExec(st, migEnv(4, "root", migReport("ses-q", 1)))
-	let before = migDump(st)
+	let before = migDump(st, migColumns(st))
 	let svc = orchestrate.NewService(st, time.NewManual(0))
 	let mut refused = true
 	for stmt in queryWrites() {
@@ -205,7 +205,7 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 			refused = refused && (lifts || !wrote)
 		}
 	}
-	let unchanged = before.Len() > 0 && migDump(st) == before
+	let unchanged = before.Len() > 0 && migDump(st, migColumns(st)) == before
 	let selected = svc.Query(orchestrate.QueryInput{SQL: "SELECT repo, run, id, title FROM units WHERE run = 'q' ORDER BY id;", Limit: json.Absent}) catch {
 	case _:
 		return false
@@ -228,7 +228,7 @@ func queryNeverWritesOn(st Store, bypass bool) bool needs go.Foreign {
 // readerWrote is whether a statement run on the read-only connection left a trace
 // in the ledger a later read sees.
 func readerWrote(st Store) bool needs go.Foreign {
-	let probe = "SELECT (SELECT count(*) FROM units WHERE title = 'changed' OR run = 'q' AND id IN ('x', 'y')) + (SELECT count(*) FROM queue) + (SELECT count(*) FROM sqlite_master WHERE name IN ('extra', 'idx_extra')) + (SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM sessions) + (SELECT CASE WHEN count(*) = 3 THEN 0 ELSE 1 END FROM units WHERE run = 'q') + (SELECT CASE WHEN user_version = 6 THEN 0 ELSE 1 END FROM pragma_user_version)"
+	let probe = "SELECT (SELECT count(*) FROM units WHERE title = 'changed' OR run = 'q' AND id IN ('x', 'y')) + (SELECT count(*) FROM queue) + (SELECT count(*) FROM sqlite_master WHERE name IN ('extra', 'idx_extra')) + (SELECT CASE WHEN count(*) = 0 THEN 1 ELSE 0 END FROM sessions) + (SELECT CASE WHEN count(*) = 3 THEN 0 ELSE 1 END FROM units WHERE run = 'q') + (SELECT CASE WHEN user_version = \(CurrentSchemaVersion) THEN 0 ELSE 1 END FROM pragma_user_version)"
 	let rows = readOn(st.db, st.err, func() []sql.Row fails orchestrate.StoreFailed needs sql.Tx { try queryTx(probe, []sql.Value{}) }) catch {
 	case orchestrate.StoreFailed:
 		return true

@@ -10,8 +10,11 @@ type ActLand {}
 // ActClose closes a non-terminal unit without landing.
 type ActClose {}
 
+// ActObserveLand records a land made outside this ledger: the unit's head is on the default branch.
+type ActObserveLand {}
+
 // UnitAction is a lifecycle transition action on a unit.
-type UnitAction = ActAccept | ActLand | ActClose
+type UnitAction = ActAccept | ActLand | ActClose | ActObserveLand
 
 // UnitActionName is the canonical name of a UnitAction.
 func UnitActionName(a UnitAction) string {
@@ -22,6 +25,8 @@ func UnitActionName(a UnitAction) string {
 		"land"
 	case ActClose:
 		"close"
+	case ActObserveLand:
+		"observe-land"
 	}
 }
 
@@ -50,7 +55,9 @@ func StepUnit(s UnitStatus, a UnitAction) machines.Decision[UnitStatus, core.Nev
 		machines.Enter[UnitStatus]{Next: UnitLanded}
 	case (UnitAccepted, ActClose):
 		machines.Enter[UnitStatus]{Next: UnitClosed}
-	case (UnitLanded | UnitClosed, ActAccept | ActLand | ActClose):
+	case (UnitOpen | UnitAccepted, ActObserveLand):
+		machines.Enter[UnitStatus]{Next: UnitLanded}
+	case (UnitLanded | UnitClosed, ActAccept | ActLand | ActClose | ActObserveLand):
 		machines.Reject
 	}
 }

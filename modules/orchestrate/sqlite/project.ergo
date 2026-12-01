@@ -53,13 +53,16 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 		)
 	case orchestrate.UnitWasAccepted as e:
 		try setUnitStatusTx(e.Unit, "accepted", sql.Text{S: e.Head}, e.At)
+		try applyGraphEventSQL(ev)
 	case orchestrate.UnitWasLanded as e:
 		try setUnitStatusTx(e.Unit, "landed", sql.Text{S: e.Head}, e.At)
+		try applyGraphEventSQL(ev)
 	case orchestrate.UnitWasClosed as e:
 		let _ = try execTx(
 			"UPDATE units SET status = 'closed', updated_at = ? WHERE repo = ? AND run = ? AND id = ?",
 			[]sql.Value{sql.Text{S: e.At}, sql.Text{S: e.Unit.Repo}, sql.Text{S: e.Unit.Run}, sql.Text{S: e.Unit.ID}},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.CommitmentAdded as e:
 		let _ = try execTx(
 			"INSERT INTO commitments (id, title, kind, status, owner, lane, landed_sha, decision_note, created_at, updated_at) VALUES (?, ?, ?, 'open', NULL, NULL, NULL, NULL, ?, ?)",
@@ -155,6 +158,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				sql.Int{N: int64(e.ID)},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.QuestionWasWithdrawn as e:
 		let _ = try execTx(
 			"UPDATE questions SET status = 'withdrawn', answer = ?, answered_by = ?, answered_at = ? WHERE id = ?",
@@ -165,6 +169,7 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				sql.Int{N: int64(e.ID)},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.RunHeadUpdated as e:
 		let _ = try execTx(
 			"INSERT INTO run_meta (repo, run, main_head, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(repo, run) DO UPDATE SET main_head = excluded.main_head, updated_at = excluded.updated_at",
@@ -237,8 +242,11 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				sql.Text{S: l.LandedAt},
 			},
 		)
+		try applyGraphEventSQL(ev)
 	case orchestrate.SessionReported as e:
 		try writeSessionTx(e.Session)
+	case orchestrate.UnitPlanned, orchestrate.RunWasSet, orchestrate.EdgeAdded, orchestrate.SignalRecorded, orchestrate.EdgeMet, orchestrate.UnitLandObserved:
+		try applyGraphEventSQL(ev)
 	case orchestrate.LedgerEventAppended as e:
 		let entry = e.Event
 		let _ = try execTx(
@@ -272,7 +280,7 @@ func setUnitStatusTx(key orchestrate.UnitKey, status string, head sql.Value, at 
 	)
 }
 
-let unitColumns = "SELECT repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at, owner FROM units"
+let unitColumns = "SELECT repo, run, id, title, requires_json, lane, branch, status, head, created_at, updated_at, owner, law, round, phase, landed FROM units"
 
 let receiptColumns = "SELECT id, repo, run, unit_id, kind, command, head, exit_code, exit_lines, recorded_at, recorded_by FROM receipts"
 
@@ -310,7 +318,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		questionByCommand = questionByCommand.Put(cmdID, q.ID)
 	}
 	let mut runMetas = Map[orchestrate.RunKey, orchestrate.RunMeta]{}
-	for row in try queryTx("SELECT repo, run, main_head, updated_at FROM run_meta", []sql.Value{}) {
+	for row in try queryTx("SELECT repo, run, main_head, updated_at, goal, plan FROM run_meta", []sql.Value{}) {
 		let m = try scanRunMeta(row)
 		runMetas = runMetas.Put(orchestrate.RunKey{Repo: m.Repo, Run: m.Run}, m)
 	}
@@ -360,6 +368,8 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		NextEventID:        try nextEventIDTx(),
 		Commands:           commands,
 		Sessions:           try querySessionsTx(),
+		Edges:              try edgesWhereTx("", []sql.Value{}),
+		Signals:            try signalsWhereTx("", []sql.Value{}),
 	}
 }
 
@@ -464,12 +474,22 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 		}
 		try scopeRunTx(orchestrate.State{..out, EventLogSourceKeys: keys}, c.Repo, c.Run)
 	case orchestrate.ReportSession as c:
-		match try querySessionTx(c.Session) {
+		let (cur, withSession) = match try querySessionTx(c.Session) {
 		case option.Some[orchestrate.Session] as s:
-			orchestrate.State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)}
+			(s.Value, orchestrate.State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)})
 		case option.None:
-			out
+			(orchestrate.SessionOf(c.Session), out)
 		}
+		match orchestrate.SessionUnit(orchestrate.MergeSession(cur, c)) {
+		case option.Some[orchestrate.UnitKey] as k:
+			try scopeUnitTx(withSession, k.Value, option.None)
+		case option.None:
+			withSession
+		}
+	case orchestrate.PlanUnit, orchestrate.ObserveLand, orchestrate.AddEdge, orchestrate.MeetEdge, orchestrate.MeetDueEdges:
+		try scopeGraphTx(out, env)
+	case orchestrate.SetRun:
+		out
 	}
 }
 
@@ -681,6 +701,13 @@ func scanUnit(row sql.Row) orchestrate.Unit fails orchestrate.StoreFailed {
 	case option.None:
 		return orchestrate.StoreFailed{Reason: "invalid stored unit status: " + statusText}
 	}
+	let phaseText = try textAt(row, 14, "phase")
+	let phase = match orchestrate.ParseUnitPhase(phaseText) {
+	case option.Some[orchestrate.UnitPhase] as p:
+		p.Value
+	case option.None:
+		return orchestrate.StoreFailed{Reason: "invalid stored unit phase: " + phaseText}
+	}
 	orchestrate.Unit{
 		Key:       orchestrate.UnitKey{Repo: try textAt(row, 0, "repo"), Run: try textAt(row, 1, "run"), ID: try textAt(row, 2, "id")},
 		Owner:     try textAt(row, 11, "owner"),
@@ -692,6 +719,10 @@ func scanUnit(row sql.Row) orchestrate.Unit fails orchestrate.StoreFailed {
 		Head:      try optTextAt(row, 8, "head"),
 		CreatedAt: try textAt(row, 9, "created_at"),
 		UpdatedAt: try textAt(row, 10, "updated_at"),
+		Law:       try optTextAt(row, 12, "law"),
+		Round:     try intAt(row, 13, "round"),
+		Phase:     phase,
+		Landed:    try optTextAt(row, 15, "landed"),
 	}
 }
 

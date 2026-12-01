@@ -321,6 +321,21 @@ func ProjectStoredEvent(stored StoredEvent) option.Option[EventStreamEntry] {
 			"global"
 		}
 		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, repo, run, "session-reported", s.Unit, "session \(s.ID) reported at rev \(s.Rev)", "ledger", "")}
+	case UnitPlanned as e:
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "unit-planned", option.Some[string]{Value: e.Unit.ID}, "round \(e.Round), phase \(UnitPhaseName(e.Phase))", "ledger", e.At)}
+	case RunWasSet as e:
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, e.Repo, e.Run, "run-set", option.None, e.Goal, "ledger", e.At)}
+	case EdgeAdded as e:
+		let k = e.Edge.Key
+		let state = if e.Edge.MetAt != option.None { "met" } else { "open" }
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, k.Repo, k.Run, "edge-added", option.Some[string]{Value: k.Subject}, "waits on \(k.On) \(k.Ref) until \(k.Until) (\(state))", "ledger", e.Edge.Since)}
+	case SignalRecorded as e:
+		let k = e.Signal.Key
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, k.Repo, k.Run, "edge-met", option.None, "\(k.On) \(k.Ref) reported", e.Signal.Actor, e.Signal.At)}
+	case EdgeMet as e:
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, e.Key.Repo, e.Key.Run, "edge-met", option.Some[string]{Value: e.Key.Subject}, "\(e.Key.On) \(e.Key.Ref) met by \(e.By)", "ledger", e.At)}
+	case UnitLandObserved as e:
+		option.Some[EventStreamEntry]{Value: makeTransitionEntry(seq, e.Unit.Repo, e.Unit.Run, "unit-landed-observed", option.Some[string]{Value: e.Unit.ID}, "head \(e.Head) on the default branch at \(e.Commit)", "ledger", e.At)}
 	case LedgerEventAppended as e:
 		let ev = e.Event
 		option.Some[EventStreamEntry]{Value: EventStreamEntry{

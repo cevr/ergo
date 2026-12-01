@@ -1,0 +1,206 @@
+import json
+import option
+import time
+
+// OnBranch is a head that is an ancestor of the branch; Commit is the head itself.
+type OnBranch { Commit string }
+
+// Equivalent is a head whose every commit not on the branch has a patch-equivalent commit there; Commit is the branch's tip when it was read.
+type Equivalent { Commit string }
+
+// NotOnBranch is a head the branch does not hold, by ancestry or by patch.
+type NotOnBranch {}
+
+// UnknownHead is a head the checkout does not have.
+type UnknownHead {}
+
+// Containment is what git says of a head and a branch.
+type Containment = OnBranch | Equivalent | NotOnBranch | UnknownHead
+
+// GitFailed reports that git could not answer: not on PATH, no checkout there, no such branch.
+type GitFailed { Reason string }
+
+// Git answers, in a checkout, whether a branch holds a head.
+type Git {
+	// Contains is OnBranch when head is an ancestor of branch, Equivalent when every commit of head not on branch has a patch-equivalent commit on branch, NotOnBranch otherwise, and UnknownHead when the checkout does not have head.
+	Contains(checkout string, branch string, head string) Containment fails GitFailed,
+}
+
+type unconfiguredGit {} implements Git
+
+func Contains(_ unconfiguredGit, _ string, _ string, _ string) Containment fails GitFailed {
+	GitFailed{Reason: "no git provider configured"}
+}
+
+// ObserveLand records that the unit's head is on the default branch at Commit, landed by something other than this ledger (a plain git merge, another host); a landed unit takes it as a no-op.
+type ObserveLand { Unit UnitKey, Head string, Commit string }
+
+// UnitLandObserved records a unit landed by an observed land: Head is the unit's head, Commit what holds it on the default branch.
+type UnitLandObserved { Unit UnitKey, Head string, Commit string, At string }
+
+// UnitLandedObservedInput reports that the head of the unit (repo, run, id) is on the default branch, held by Commit (default: the head itself).
+type UnitLandedObservedInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	ID        string,
+	Head      string,
+	Commit    json.Optional[string],
+}
+
+// ReconcileInput reconciles the run (repo, run) with git in Checkout (default: the working folder) on Branch (default: main).
+type ReconcileInput {
+	Actor    string,
+	Repo     string,
+	Run      string,
+	Checkout json.Optional[string],
+	Branch   json.Optional[string],
+}
+
+// ObservedLand is one unit reconcile found landed: its head, what holds it on the branch, and how (ancestor or equivalent).
+type ObservedLand { Unit string, Head string, Commit string, How string }
+
+// ReconcileReport is what one reconcile changed: the units it checked, those it found landed, those it could not judge with why, and the time edges it met.
+type ReconcileReport {
+	Repo     string,
+	Run      string,
+	Branch   string,
+	Checked  int,
+	Landed   []ObservedLand,
+	Skipped  []string,
+	EdgesMet int,
+}
+
+func decideObserveLand(state State, c ObserveLand, at string) []Event fails Refusal {
+	try requireKey(c.Unit)
+	try requireText("head", c.Head)
+	try requireText("commit", c.Commit)
+	let u = try existingUnit(state, c.Unit)
+	if u.Status == UnitLanded {
+		return []Event{}
+	}
+	try requireUnitAction(u, ActObserveLand)
+	[]Event{UnitLandObserved{Unit: c.Unit, Head: c.Head, Commit: c.Commit, At: at}}
+}
+
+func applyObservedLand(state State, e UnitLandObserved) State {
+	let moved = match state.Units.Get(e.Unit) {
+	case option.Some[Unit] as cur:
+		State{..state, Units: state.Units.Put(e.Unit, Unit{..cur.Value, Status: UnitLanded, Head: option.Some[string]{Value: e.Head}, Landed: option.Some[string]{Value: e.Commit}, UpdatedAt: e.At})}
+	case option.None:
+		state
+	}
+	meetUnitEdges(moved, e.Unit, UnitLanded, e.At)
+}
+
+// UnitLandedObserved executes ObserveLand and returns the unit, landed.
+func UnitLandedObserved(s Service, req UnitLandedObservedInput) Unit fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let key = keyOf(req.Repo, req.Run, req.ID)
+	let commit = match json.OptionOf[string](req.Commit) {
+	case option.Some[string] as c:
+		c.Value
+	case option.None:
+		req.Head
+	}
+	runUnitCommand(s, req.CommandID, req.Actor, key, ObserveLand{Unit: key, Head: req.Head, Commit: commit})
+}
+
+// WithGit is s answering reconcile's git questions through g.
+func WithGit(s Service, g Git) Service {
+	Service{..s, git: g}
+}
+
+func reconcileHead(s Service, u UnitSummary) option.Option[string] fails StoreFailed {
+	if u.Status == UnitAccepted {
+		return u.Head
+	}
+	let mut best option.Option[string] = option.None
+	let mut bestRev = 0
+	for row in try s.store.UnitSessions(u.Key) {
+		match row.Head {
+		case option.Some[string] as h:
+			let newer = match best {
+			case option.Some[string] as b:
+				row.Revs.Head > bestRev || (row.Revs.Head == bestRev && h.Value > b.Value)
+			case option.None:
+				true
+			}
+			if newer {
+				best = option.Some[string]{Value: h.Value}
+				bestRev = row.Revs.Head
+			}
+		case option.None:
+		}
+	}
+	best
+}
+
+// Reconcile settles the run with git: every open or accepted unit whose head (the accepted head, else the newest head its sessions reported) the branch holds, by ancestry or by patch, is recorded landed by an observed land, and the run's time edges that are due are met. It never starts or stops agents; run twice, the second changes nothing.
+func Reconcile(s Service, req ReconcileInput) ReconcileReport fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed | GitFailed {
+	try requireText("actor", req.Actor)
+	try requireText("repo", req.Repo)
+	try requireText("run", req.Run)
+	let checkout = match try optTextFilter("checkout", req.Checkout) {
+	case option.Some[string] as c:
+		c.Value
+	case option.None:
+		"."
+	}
+	let branch = match try optTextFilter("branch", req.Branch) {
+	case option.Some[string] as b:
+		b.Value
+	case option.None:
+		"main"
+	}
+	let mut units = []UnitSummary{}
+	for st in []UnitStatus{UnitOpen, UnitAccepted} {
+		let mut offset = 0
+		let mut more = true
+		for more {
+			let page = try s.store.ListUnits(UnitFilter{Repo: option.Some[string]{Value: req.Repo}, Run: option.Some[string]{Value: req.Run}, Status: option.Some[UnitStatus]{Value: st}, Limit: 500, Offset: offset})
+			units = units.Concat(page.Items)
+			offset = offset + page.Items.Len()
+			more = page.HasMore && page.Items.Len() > 0
+		}
+	}
+	let mut landed = []ObservedLand{}
+	let mut skipped = []string{}
+	for u in units {
+		match try reconcileHead(s, u) {
+		case option.Some[string] as head:
+			match try s.git.Contains(checkout, branch, head.Value) {
+			case OnBranch as on:
+				landed = landed.Append(try observe(s, req.Actor, u.Key, head.Value, on.Commit, "ancestor"))
+			case Equivalent as eq:
+				landed = landed.Append(try observe(s, req.Actor, u.Key, head.Value, eq.Commit, "equivalent"))
+			case NotOnBranch:
+			case UnknownHead:
+				skipped = skipped.Append("\(u.Key.ID): head \(head.Value) is not in \(checkout)")
+			}
+		case option.None:
+			skipped = skipped.Append("\(u.Key.ID): no head reported")
+		}
+	}
+	let at = s.clock.Now().Format(time.RFC3339)
+	let now = try unixAt(at)
+	let open = try s.store.Edges(EdgeFilter{Repo: req.Repo, Run: req.Run, Subject: option.None, OpenOnly: true})
+	let due = dueEdges(State{..EmptyState(), Edges: edgeMap(open)}, req.Repo, req.Run, now)
+	if due.Len() > 0 {
+		let _ = try s.store.Execute(Envelope{ID: CommandID("reconcile:\(req.Repo)/\(req.Run):due:\(at)"), Actor: req.Actor, At: at, Command: MeetDueEdges{Repo: req.Repo, Run: req.Run}})
+	}
+	ReconcileReport{Repo: req.Repo, Run: req.Run, Branch: branch, Checked: units.Len(), Landed: landed, Skipped: skipped, EdgesMet: due.Len()}
+}
+
+func observe(s Service, actor string, key UnitKey, head string, commit string, how string) ObservedLand fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let _ = try s.store.Execute(envelope(s, CommandID("reconcile:\(UnitKeyText(key)):\(head)"), actor, ObserveLand{Unit: key, Head: head, Commit: commit}))
+	ObservedLand{Unit: key.ID, Head: head, Commit: commit, How: how}
+}
+
+func edgeMap(edges []Edge) Map[EdgeKey, Edge] {
+	let mut out = Map[EdgeKey, Edge]{}
+	for e in edges {
+		out = out.Put(e.Key, e)
+	}
+	out
+}

@@ -29,7 +29,7 @@ func queryCountTx(sqlText string, args []sql.Value) int fails orchestrate.StoreF
 
 func queryRunMetaTx(repo string, run string) option.Option[orchestrate.RunMeta] fails orchestrate.StoreFailed needs sql.Tx {
 	let rows = try queryTx(
-		"SELECT repo, run, main_head, updated_at FROM run_meta WHERE repo = ? AND run = ?",
+		"SELECT repo, run, main_head, updated_at, goal, plan FROM run_meta WHERE repo = ? AND run = ?",
 		[]sql.Value{sql.Text{S: repo}, sql.Text{S: run}},
 	)
 	if rows.Len() == 0 {
@@ -305,6 +305,8 @@ func scanRunMeta(row sql.Row) orchestrate.RunMeta fails orchestrate.StoreFailed 
 		Run:       try textAt(row, 1, "run"),
 		MainHead:  try optTextAt(row, 2, "main_head"),
 		UpdatedAt: try textAt(row, 3, "updated_at"),
+		Goal:      try optTextAt(row, 4, "goal"),
+		Plan:      try optTextAt(row, 5, "plan"),
 	}
 }
 

@@ -405,7 +405,19 @@ func decideCommands(state State, env Envelope) []Event fails Refusal {
 		}
 		out
 	case ReportSession as c:
-		try decideReportSession(state, c)
+		try decideReportSession(state, c, env.At)
+	case PlanUnit as c:
+		try decidePlanUnit(state, c, env.Actor, env.At)
+	case SetRun as c:
+		try decideSetRun(c, env.At)
+	case AddEdge as c:
+		try decideAddEdge(state, c, env.At)
+	case MeetEdge as c:
+		try decideMeetEdge(state, c, env.Actor, env.At)
+	case MeetDueEdges as c:
+		try decideMeetDueEdges(state, c, env.At)
+	case ObserveLand as c:
+		try decideObserveLand(state, c, env.At)
 	}
 }
 
@@ -589,12 +601,44 @@ func Scope(state State, env Envelope) State {
 		}
 		scopeRun(state, State{..out, EventLogSourceKeys: keys}, c.Repo, c.Run)
 	case ReportSession as c:
-		match state.Sessions.Get(c.Session) {
+		let cur = match state.Sessions.Get(c.Session) {
 		case option.Some[Session] as s:
-			State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)}
+			s.Value
+		case option.None:
+			SessionOf(c.Session)
+		}
+		let withSession = if cur.Rev == 0 { out } else { State{..out, Sessions: out.Sessions.Put(c.Session, cur)} }
+		match SessionUnit(MergeSession(cur, c)) {
+		case option.Some[UnitKey] as k:
+			scopeUnit(state, withSession, k.Value, option.None)
+		case option.None:
+			withSession
+		}
+	case PlanUnit as c:
+		scopeUnit(state, out, c.Unit, option.None)
+	case ObserveLand as c:
+		scopeUnit(state, out, c.Unit, option.None)
+	case SetRun:
+		out
+	case AddEdge as c:
+		scopeEdge(state, out, c)
+	case MeetEdge as c:
+		let ref = if c.On == "owner" { normalRef(c.Ref) } else { c.Ref }
+		let sk = SignalKey{Repo: c.Repo, Run: c.Run, On: c.On, Ref: ref}
+		match state.Signals.Get(sk) {
+		case option.Some[Signal] as sig:
+			State{..out, Signals: out.Signals.Put(sk, sig.Value)}
 		case option.None:
 			out
 		}
+	case MeetDueEdges as c:
+		let mut edges = out.Edges
+		for k, e in state.Edges {
+			if k.Repo == c.Repo && k.Run == c.Run && k.On == "time" && e.MetAt == option.None {
+				edges = edges.Put(k, e)
+			}
+		}
+		State{..out, Edges: edges}
 	}
 }
 

@@ -1,0 +1,608 @@
+import cmp
+import json
+import option
+import slices
+import strconv
+import time
+
+// OnUnit is a wait on a unit of the run reaching a state.
+type OnUnit {}
+
+// OnLand is a wait on a landing of the run, by its number, being recorded.
+type OnLand {}
+
+// OnOwner is a wait on an owner answer: a ledger question, by its id, answered or withdrawn, or an answer a host reports.
+type OnOwner {}
+
+// OnQuestion is a wait on an orchestrator question a host reports closed.
+type OnQuestion {}
+
+// OnTime is a wait on a time (RFC 3339), met when a command or a reconcile at or after it observes it.
+type OnTime {}
+
+// OnHold is a wait on a hold a host reports opened.
+type OnHold {}
+
+// OnWake is a wait on a wake a host reports fired.
+type OnWake {}
+
+// EdgeOn is the kind of target an edge waits on.
+type EdgeOn = OnUnit | OnLand | OnOwner | OnQuestion | OnTime | OnHold | OnWake
+
+// EdgeOnName is the canonical external name of an EdgeOn.
+func EdgeOnName(on EdgeOn) string {
+	match on {
+	case OnUnit:
+		"unit"
+	case OnLand:
+		"land"
+	case OnOwner:
+		"owner"
+	case OnQuestion:
+		"question"
+	case OnTime:
+		"time"
+	case OnHold:
+		"hold"
+	case OnWake:
+		"wake"
+	}
+}
+
+// ParseEdgeOn parses a canonical external edge kind name.
+func ParseEdgeOn(text string) option.Option[EdgeOn] {
+	match text {
+	case "unit":
+		option.Some[EdgeOn]{Value: OnUnit}
+	case "land":
+		option.Some[EdgeOn]{Value: OnLand}
+	case "owner":
+		option.Some[EdgeOn]{Value: OnOwner}
+	case "question":
+		option.Some[EdgeOn]{Value: OnQuestion}
+	case "time":
+		option.Some[EdgeOn]{Value: OnTime}
+	case "hold":
+		option.Some[EdgeOn]{Value: OnHold}
+	case "wake":
+		option.Some[EdgeOn]{Value: OnWake}
+	case _:
+		option.None
+	}
+}
+
+// EdgeOnNameRoundTrips verifies that every EdgeOn survives formatting and parsing.
+law EdgeOnNameRoundTrips(on EdgeOn) {
+	ParseEdgeOn(EdgeOnName(on)) == option.Some[EdgeOn]{Value: on}
+}
+
+// EdgeKey names one wait: Subject (a unit id or an item key of the run) waits On a kind of target that Ref names, until the target reaches the state Until names.
+type EdgeKey { Repo string, Run string, Subject string, On string, Ref string, Until string }
+
+// Edge is one thing a unit or item waits on. Why says why it waits and Next is the step its meeting triggers; MetAt and MetBy say when and by what it was met, and a met edge never reopens.
+type Edge {
+	Key   EdgeKey,
+	Why   string,
+	Next  string,
+	Since string,
+	MetAt option.Option[string],
+	MetBy option.Option[string],
+}
+
+// SignalKey names one outside fact a host reports: an owner answer, an orchestrator question closed, a hold opened or a wake fired.
+type SignalKey { Repo string, Run string, On string, Ref string }
+
+// Signal is an outside fact as a host reported it.
+type Signal { Key SignalKey, At string, Actor string }
+
+// AddEdge records that Subject waits On the target Ref names until it reaches Until (absent: the kind's default); adding it again keeps its Since and, once met, its meeting.
+type AddEdge { Repo string, Run string, Subject string, On string, Ref string, Until option.Option[string], Why string, Next string }
+
+// MeetEdge reports an outside fact (On owner, question, hold or wake, named by Ref), which meets every edge of the run on it, added before or after.
+type MeetEdge { Repo string, Run string, On string, Ref string }
+
+// MeetDueEdges meets the run's time edges whose time is at or before the command's.
+type MeetDueEdges { Repo string, Run string }
+
+// EdgeAdded records an edge as added, met already when its target had reached Until.
+type EdgeAdded { Edge Edge }
+
+// SignalRecorded records an outside fact; applying it meets the run's open edges on it.
+type SignalRecorded { Signal Signal }
+
+// EdgeMet records a time edge met by the clock.
+type EdgeMet { Key EdgeKey, At string, By string }
+
+// EdgeFilter selects edges: of a repo and run, optionally of one subject, optionally only the open ones.
+type EdgeFilter { Repo string, Run string, Subject option.Option[string], OpenOnly bool }
+
+// EdgeAddInput adds an edge: Subject of the run (repo, run) waits On a target named by Ref until Until (unit: accepted, landed, closed or done, default landed); Why says why, Next names the step its meeting triggers.
+type EdgeAddInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	Subject   string,
+	On        string,
+	Ref       string,
+	Until     json.Optional[string],
+	Why       string,
+	Next      string,
+}
+
+// EdgeMeetInput reports an outside fact (On owner, question, hold or wake, named by Ref) that meets the run's edges on it.
+type EdgeMeetInput {
+	CommandID CommandID,
+	Actor     string,
+	Repo      string,
+	Run       string,
+	On        string,
+	Ref       string,
+}
+
+// EdgeListInput lists the edges of a run, optionally of one subject, optionally only the open ones.
+type EdgeListInput {
+	Repo    string,
+	Run     string,
+	Subject json.Optional[string],
+	Open    json.Optional[bool],
+}
+
+func defaultUntil(on EdgeOn) string {
+	match on {
+	case OnUnit:
+		"landed"
+	case OnLand:
+		"recorded"
+	case OnOwner:
+		"answered"
+	case OnTime:
+		"due"
+	case OnQuestion, OnHold, OnWake:
+		"met"
+	}
+}
+
+// UntilsReached are the Until names a unit in status s has reached: accepted by an accepted or landed unit, landed by a landed one, closed by a closed one, done by either end.
+func UntilsReached(s UnitStatus) []string {
+	match s {
+	case UnitOpen:
+		[]string{}
+	case UnitAccepted:
+		[]string{"accepted"}
+	case UnitLanded:
+		[]string{"accepted", "landed", "done"}
+	case UnitClosed:
+		[]string{"closed", "done"}
+	}
+}
+
+func signalKind(on EdgeOn) bool {
+	match on {
+	case OnOwner, OnQuestion, OnHold, OnWake:
+		true
+	case OnUnit, OnLand, OnTime:
+		false
+	}
+}
+
+func positiveRef(field string, ref string) string fails InvalidInput {
+	let n = strconv.Atoi(ref) catch {
+	case _:
+		return InvalidInput{Field: field, Why: "must be a positive number"}
+	}
+	if n < 1 {
+		return InvalidInput{Field: field, Why: "must be a positive number"}
+	}
+	strconv.Itoa(n)
+}
+
+func parseEdgeOn(text string) EdgeOn fails InvalidInput {
+	match ParseEdgeOn(text) {
+	case option.Some[EdgeOn] as on:
+		on.Value
+	case option.None:
+		InvalidInput{Field: "on", Why: "must be unit, land, owner, question, time, hold or wake"}
+	}
+}
+
+func targetReached(state State, k EdgeKey, on EdgeOn, at string) option.Option[string] {
+	let signal = state.Signals.Get(SignalKey{Repo: k.Repo, Run: k.Run, On: k.On, Ref: k.Ref}) != option.None
+	match on {
+	case OnUnit:
+		match state.Units.Get(UnitKey{Repo: k.Repo, Run: k.Run, ID: k.Ref}) {
+		case option.Some[Unit] as u:
+			if slices.Contains(UntilsReached(u.Value.Status), k.Until) {
+				option.Some[string]{Value: UnitStatusName(u.Value.Status)}
+			} else {
+				option.None
+			}
+		case option.None:
+			option.None
+		}
+	case OnLand:
+		let n = strconv.Atoi(k.Ref) catch {
+		case _:
+			return option.None
+		}
+		if state.Landings.Get(LandingKey{Repo: k.Repo, Run: k.Run, LandingNumber: n}) != option.None {
+			option.Some[string]{Value: "landing"}
+		} else {
+			option.None
+		}
+	case OnOwner:
+		let n = strconv.Atoi(k.Ref) catch {
+		case _:
+			return option.None
+		}
+		match state.Questions.Get(n) {
+		case option.Some[Question] as q:
+			if q.Value.Status != QuestionOpen {
+				return option.Some[string]{Value: QuestionStatusName(q.Value.Status)}
+			}
+		case option.None:
+		}
+		if signal { option.Some[string]{Value: "signal"} } else { option.None }
+	case OnTime:
+		let due = time.Parse(time.RFC3339, k.Ref) catch {
+		case _:
+			return option.None
+		}
+		let now = time.Parse(time.RFC3339, at) catch {
+		case _:
+			return option.None
+		}
+		if time.UnixSeconds(now) >= time.UnixSeconds(due) { option.Some[string]{Value: "clock"} } else { option.None }
+	case OnQuestion, OnHold, OnWake:
+		if signal { option.Some[string]{Value: "signal"} } else { option.None }
+	}
+}
+
+// EdgeKeyOf is the key an AddEdge names, its ref in canonical form (a landing or question number without leading zeros) and its Until resolved (absent: landed for a unit, else the kind's one state).
+func EdgeKeyOf(c AddEdge) EdgeKey fails InvalidInput {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("subject", c.Subject)
+	try requireText("ref", c.Ref)
+	let on = try parseEdgeOn(c.On)
+	let ref = match on {
+	case OnLand, OnOwner:
+		try positiveRef("ref", c.Ref)
+	case OnTime:
+		let _ = time.Parse(time.RFC3339, c.Ref) catch {
+		case _:
+			return InvalidInput{Field: "ref", Why: "a time edge's ref is an RFC 3339 time"}
+		}
+		c.Ref
+	case OnUnit, OnQuestion, OnHold, OnWake:
+		c.Ref
+	}
+	let until = match c.Until {
+	case option.Some[string] as u:
+		let allowed = match on {
+		case OnUnit:
+			slices.Contains([]string{"accepted", "landed", "closed", "done"}, u.Value)
+		case OnLand, OnOwner, OnQuestion, OnTime, OnHold, OnWake:
+			u.Value == defaultUntil(on)
+		}
+		if !allowed {
+			return InvalidInput{Field: "until", Why: if on == OnUnit { "a unit edge waits until accepted, landed, closed or done" } else { "a \(c.On) edge waits until \(defaultUntil(on))" }}
+		}
+		u.Value
+	case option.None:
+		defaultUntil(on)
+	}
+	EdgeKey{Repo: c.Repo, Run: c.Run, Subject: c.Subject, On: c.On, Ref: ref, Until: until}
+}
+
+func decideAddEdge(state State, c AddEdge, at string) []Event fails InvalidInput {
+	let key = try EdgeKeyOf(c)
+	try requireText("why", c.Why)
+	try requireText("next", c.Next)
+	let on = try parseEdgeOn(c.On)
+	let since = match state.Edges.Get(key) {
+	case option.Some[Edge] as cur:
+		if cur.Value.MetAt != option.None {
+			return []Event{}
+		}
+		cur.Value.Since
+	case option.None:
+		at
+	}
+	let mut metAt option.Option[string] = option.None
+	let mut metBy option.Option[string] = option.None
+	match targetReached(state, key, on, at) {
+	case option.Some[string] as by:
+		metAt = option.Some[string]{Value: at}
+		metBy = option.Some[string]{Value: by.Value}
+	case option.None:
+	}
+	[]Event{EdgeAdded{Edge: Edge{Key: key, Why: c.Why, Next: c.Next, Since: since, MetAt: metAt, MetBy: metBy}}}
+}
+
+func normalRef(ref string) string {
+	let n = strconv.Atoi(ref) catch {
+	case _:
+		return ref
+	}
+	strconv.Itoa(n)
+}
+
+func scopeEdge(state State, out State, c AddEdge) State {
+	let key = EdgeKeyOf(c) catch {
+	case InvalidInput:
+		return out
+	}
+	let mut s = out
+	match state.Edges.Get(key) {
+	case option.Some[Edge] as e:
+		s = State{..s, Edges: s.Edges.Put(key, e.Value)}
+	case option.None:
+	}
+	let sk = SignalKey{Repo: key.Repo, Run: key.Run, On: key.On, Ref: key.Ref}
+	match state.Signals.Get(sk) {
+	case option.Some[Signal] as sig:
+		s = State{..s, Signals: s.Signals.Put(sk, sig.Value)}
+	case option.None:
+	}
+	let n = strconv.Atoi(key.Ref) catch {
+	case _:
+		-1
+	}
+	match key.On {
+	case "unit":
+		scopeUnit(state, s, UnitKey{Repo: key.Repo, Run: key.Run, ID: key.Ref}, option.None)
+	case "land":
+		let lk = LandingKey{Repo: key.Repo, Run: key.Run, LandingNumber: n}
+		match state.Landings.Get(lk) {
+		case option.Some[Landing] as l:
+			State{..s, Landings: s.Landings.Put(lk, l.Value)}
+		case option.None:
+			s
+		}
+	case "owner":
+		match state.Questions.Get(n) {
+		case option.Some[Question] as q:
+			State{..s, Questions: s.Questions.Put(n, q.Value)}
+		case option.None:
+			s
+		}
+	case _:
+		s
+	}
+}
+
+func decideMeetEdge(state State, c MeetEdge, actor string, at string) []Event fails InvalidInput {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	try requireText("ref", c.Ref)
+	let on = try parseEdgeOn(c.On)
+	if !signalKind(on) {
+		return InvalidInput{Field: "on", Why: "a \(c.On) edge is met by its target, not by a report"}
+	}
+	let ref = if on == OnOwner { try positiveRef("ref", c.Ref) } else { c.Ref }
+	let key = SignalKey{Repo: c.Repo, Run: c.Run, On: c.On, Ref: ref}
+	if state.Signals.Get(key) != option.None {
+		return []Event{}
+	}
+	[]Event{SignalRecorded{Signal: Signal{Key: key, At: at, Actor: actor}}}
+}
+
+func decideMeetDueEdges(state State, c MeetDueEdges, at string) []Event fails InvalidInput {
+	try requireText("repo", c.Repo)
+	try requireText("run", c.Run)
+	let now = try unixAt(at)
+	let mut out = []Event{}
+	for e in dueEdges(state, c.Repo, c.Run, now) {
+		out = out.Append(EdgeMet{Key: e.Key, At: at, By: "clock"})
+	}
+	out
+}
+
+func dueEdges(state State, repo string, run string, now int64) []Edge {
+	let mut due = []Edge{}
+	for _, e in state.Edges {
+		if e.Key.Repo == repo && e.Key.Run == run && e.Key.On == "time" && e.MetAt == option.None {
+			let t = time.Parse(time.RFC3339, e.Key.Ref) catch {
+			case _:
+				continue
+			}
+			if time.UnixSeconds(t) <= now {
+				due = due.Append(e)
+			}
+		}
+	}
+	slices.SortFunc(due, compareEdges)
+}
+
+func compareEdges(a Edge, b Edge) int {
+	if a.Key.Subject != b.Key.Subject {
+		return cmp.Compare(a.Key.Subject, b.Key.Subject)
+	}
+	if a.Key.On != b.Key.On {
+		return cmp.Compare(a.Key.On, b.Key.On)
+	}
+	cmp.Compare(a.Key.Ref, b.Key.Ref)
+}
+
+func meetEdges(state State, at string, by string, hits func(e Edge) bool) State {
+	let mut edges = state.Edges
+	for k, e in state.Edges {
+		if e.MetAt == option.None && hits(e) {
+			edges = edges.Put(k, Edge{..e, MetAt: option.Some[string]{Value: at}, MetBy: option.Some[string]{Value: by}})
+		}
+	}
+	State{..state, Edges: edges}
+}
+
+func meetUnitEdges(state State, key UnitKey, status UnitStatus, at string) State {
+	let reached = UntilsReached(status)
+	meetEdges(state, at, UnitStatusName(status), func(e Edge) bool {
+		e.Key.Repo == key.Repo && e.Key.Run == key.Run && e.Key.On == "unit" && e.Key.Ref == key.ID && slices.Contains(reached, e.Key.Until)
+	})
+}
+
+func meetOwnerEdges(state State, id int, by string, at string) State {
+	let ref = strconv.Itoa(id)
+	meetEdges(state, at, by, func(e Edge) bool { e.Key.On == "owner" && e.Key.Ref == ref })
+}
+
+// QueryEdges lists the edges filter selects, sorted by subject, kind and ref.
+func QueryEdges(state State, filter EdgeFilter) []Edge {
+	let mut out = []Edge{}
+	for _, e in state.Edges {
+		if e.Key.Repo == filter.Repo && e.Key.Run == filter.Run && matchOptEq(filter.Subject, e.Key.Subject) && (!filter.OpenOnly || e.MetAt == option.None) {
+			out = out.Append(e)
+		}
+	}
+	slices.SortFunc(out, compareEdges)
+}
+
+// EdgeMetByTarget verifies, for generated graphs of edges on units, landings, owner questions and reported facts, that an edge is met exactly when its target has reached the state it names, whichever way the edge additions interleave with the targets' own commands and with every addition and report made twice; that a met edge never reopens; and that two interleavings meet the same edges.
+law EdgeMetByTarget(codes []int) {
+	let (targets, adds) = edgeGraph(codes)
+	let a = edgeRun(targets, adds, codes, "a")
+	let mut rev = []int{}
+	for i in 0..codes.Len() {
+		rev = rev.Append(codes[codes.Len()-1-i])
+	}
+	let b = edgeRun(targets, adds, rev, "b")
+	match (a, b) {
+	case (option.Some[State] as sa, option.Some[State] as sb):
+		metSet(sa.Value) == metSet(sb.Value)
+	case _:
+		false
+	}
+}
+
+func edgeGraph(codes []int) ([]Command, []Command) {
+	let mut targets = []Command{}
+	let mut adds = []Command{}
+	for i, c in codes {
+		let a = ((c % 10000) + 10000) % 10000
+		let key = UnitKey{Repo: "repo", Run: "g", ID: "u-\(i)"}
+		targets = targets.Append(OpenUnit{Key: key, Title: "U", Requires: []string{"acceptance"}, Lane: option.None, Branch: option.None})
+		match a % 4 {
+		case 0:
+			targets = targets.Append(ObserveLand{Unit: key, Head: "h-\(i)", Commit: "m-\(i)"})
+		case 1:
+			targets = targets.Append(CloseUnit{Unit: key})
+		case _:
+		}
+		if (a/4)%2 == 0 {
+			targets = targets.Append(RecordLanding{Repo: "repo", Run: "g", LandingNumber: i + 1, GroupID: "g", Head: "h", Tips: []string{}, Summary: "s", LogPath: option.None, LandedAt: option.None})
+		}
+		targets = targets.Append(AskQuestion{ID: option.Some[int]{Value: i + 1}, Prompt: "q\(i)?", Assumption: "a", ConcreteAction: "say"})
+		if (a/8)%2 == 0 {
+			targets = targets.Append(AnswerQuestion{ID: i + 1, Answer: "yes", Withdraw: (a/16)%2 == 0})
+		}
+		if (a/32)%2 == 0 {
+			targets = targets.Append(MeetEdge{Repo: "repo", Run: "g", On: []string{"question", "hold", "wake", "owner"}[(a/64)%4], Ref: "\(i + 1)"})
+		}
+		let ref = "\(((a / 256) % (i + 1)) + 1)"
+		let on = []string{"unit", "land", "owner", "question", "hold", "wake"}[(a/1024)%6]
+		let target = if on == "unit" { "u-\(((a / 256) % (i + 1)))" } else { ref }
+		let until = if on == "unit" { option.Some[string]{Value: []string{"accepted", "landed", "closed", "done"}[(a/2048)%4]} } else { option.None }
+		adds = adds.Append(AddEdge{Repo: "repo", Run: "g", Subject: "s-\(i % 3)", On: on, Ref: target, Until: until, Why: "w", Next: "n"})
+	}
+	(targets, adds)
+}
+
+func edgeRun(targets []Command, adds []Command, order []int, tag string) option.Option[State] {
+	let mut seq = targets
+	for i, add in adds {
+		let o = if i < order.Len() { ((order[i] % 7919) + 7919) % 7919 } else { 0 }
+		let at = o % (seq.Len() + 1)
+		seq = seq[0:at].Concat([]Command{add}).Concat(seq[at:seq.Len()])
+		let again = (o / 3) % (seq.Len() + 1)
+		seq = seq[0:again].Concat([]Command{add}).Concat(seq[again:seq.Len()])
+	}
+	let mut s = EmptyState()
+	for i, cmd in seq {
+		let before = s.Edges
+		s = lawApply(s, lawEnv("\(tag)-\(i)", "law", i, cmd))
+		for k, e in before {
+			if e.MetAt != option.None {
+				match s.Edges.Get(k) {
+				case option.Some[Edge] as now:
+					if now.Value.MetAt != e.MetAt {
+						return option.None
+					}
+				case option.None:
+					return option.None
+				}
+			}
+		}
+	}
+	for _, e in s.Edges {
+		let on = parseEdgeOn(e.Key.On) catch {
+		case _:
+			return option.None
+		}
+		if (e.MetAt != option.None) != (targetReached(s, e.Key, on, lawAt(0)) != option.None) {
+			return option.None
+		}
+	}
+	option.Some[State]{Value: s}
+}
+
+func metSet(s State) []string {
+	let mut out = []string{}
+	for _, e in s.Edges {
+		out = out.Append("\(e.Key.Subject)|\(e.Key.On)|\(e.Key.Ref)|\(e.Key.Until)|\(e.MetAt != option.None)")
+	}
+	slices.SortFunc(out, func(a string, b string) int { cmp.Compare(a, b) })
+}
+
+// EdgeAdd executes AddEdge and returns the edge as recorded.
+func EdgeAdd(s Service, req EdgeAddInput) Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let cmd = AddEdge{Repo: req.Repo, Run: req.Run, Subject: req.Subject, On: req.On, Ref: req.Ref, Until: json.OptionOf[string](req.Until), Why: req.Why, Next: req.Next}
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, cmd))
+	for ev in done.Events {
+		match ev {
+		case EdgeAdded as e:
+			return e.Edge
+		case _:
+		}
+	}
+	let key = try EdgeKeyOf(cmd)
+	for e in try s.store.Edges(EdgeFilter{Repo: req.Repo, Run: req.Run, Subject: option.Some[string]{Value: req.Subject}, OpenOnly: false}) {
+		if e.Key == key {
+			return e
+		}
+	}
+	StoreFailed{Reason: "edge missing after execute"}
+}
+
+// EdgeMeet executes MeetEdge and returns the run's edges on the reported fact, now met.
+func EdgeMeet(s Service, req EdgeMeetInput) []Edge fails NotFound | AlreadyExists | InvalidTransition | CommandReused | InvalidInput | Unverified | NotAcceptedHead | LaneHeld | NotOwner | LandingBusy | StaleHead | NoLease | StoreFailed {
+	let done = try s.store.Execute(envelope(s, req.CommandID, req.Actor, MeetEdge{Repo: req.Repo, Run: req.Run, On: req.On, Ref: req.Ref}))
+	let mut ref = req.Ref
+	for ev in done.Events {
+		match ev {
+		case SignalRecorded as e:
+			ref = e.Signal.Key.Ref
+		case _:
+		}
+	}
+	let mut out = []Edge{}
+	for e in try s.store.Edges(EdgeFilter{Repo: req.Repo, Run: req.Run, Subject: option.None, OpenOnly: false}) {
+		if e.Key.On == req.On && e.Key.Ref == ref {
+			out = out.Append(e)
+		}
+	}
+	out
+}
+
+// EdgeList lists the run's edges, optionally of one subject, optionally only the open ones, sorted by subject, kind and ref.
+func EdgeList(s Service, req EdgeListInput) []Edge fails InvalidInput | StoreFailed {
+	try requireText("repo", req.Repo)
+	try requireText("run", req.Run)
+	let open = match json.OptionOf[bool](req.Open) {
+	case option.Some[bool] as b:
+		b.Value
+	case option.None:
+		false
+	}
+	try s.store.Edges(EdgeFilter{Repo: req.Repo, Run: req.Run, Subject: try optTextFilter("subject", req.Subject), OpenOnly: open})
+}

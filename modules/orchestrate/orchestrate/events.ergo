@@ -1,4 +1,5 @@
 import option
+import strconv
 import time
 
 // OpenUnit opens a unit with the receipt kinds its verdict requires and its lane path and branch as facts.
@@ -117,7 +118,7 @@ type RecordLedgerEvent {
 type IngestPlan { Repo string, Run string, Text string }
 
 // Command is the closed union of all pure orchestrate state-changing commands.
-type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession
+type Command = OpenUnit | RecordReceipt | AcceptUnit | LandUnit | CloseUnit | AddCommitment | AssignCommitment | LandCommitment | DecideCommitment | UpsertQueueItem | RemoveQueueItem | AskQuestion | AnswerQuestion | TransferUnit | BeginLanding | EndLanding | RecordDecision | RecordLanding | RecordLedgerEvent | IngestPlan | ReportSession | PlanUnit | SetRun | AddEdge | MeetEdge | MeetDueEdges | ObserveLand
 
 // Envelope carries a Command together with all explicit caller context required for zero-I/O decisions.
 type Envelope { ID CommandID, Actor string, At string, Command Command }
@@ -202,7 +203,7 @@ type LandingRecorded { Landing Landing }
 type LedgerEventAppended { Event LedgerEvent }
 
 // Event is the closed union of all immutable domain events persisted by orchestrate.
-type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported
+type Event = CommandAccepted | UnitOpened | ReceiptRecorded | UnitWasAccepted | UnitWasLanded | UnitWasClosed | CommitmentAdded | CommitmentWasAssigned | CommitmentWasLanded | CommitmentWasDecided | CommitmentWasWithdrawn | QueueUpserted | QueueRemoved | QuestionAsked | QuestionWasAnswered | QuestionWasWithdrawn | RunHeadUpdated | UnitOwnerChanged | LandingLeaseTaken | LandingLeaseTakenOver | LandingLeaseEnded | DecisionRecorded | LandingRecorded | LedgerEventAppended | SessionReported | UnitPlanned | RunWasSet | EdgeAdded | SignalRecorded | EdgeMet | UnitLandObserved
 
 // Apply evolves State purely by one Event.
 func Apply(state State, ev Event) State {
@@ -221,6 +222,10 @@ func Apply(state State, ev Event) State {
 			Head:      option.None,
 			CreatedAt: e.At,
 			UpdatedAt: e.At,
+			Law:       option.None,
+			Round:     0,
+			Phase:     PhaseNew,
+			Landed:    option.None,
 		}
 		State{..state, Units: state.Units.Put(e.Key, u)}
 	case ReceiptRecorded as e:
@@ -233,13 +238,13 @@ func Apply(state State, ev Event) State {
 		}
 		State{..state, Receipts: state.Receipts.Put(r.ID, r), ReceiptOrder: order}
 	case UnitWasAccepted as e:
-		moveUnit(state, e.Unit, UnitAccepted, option.Some[string]{Value: e.Head}, e.At)
+		meetUnitEdges(moveUnit(state, e.Unit, UnitAccepted, option.Some[string]{Value: e.Head}, e.At), e.Unit, UnitAccepted, e.At)
 	case UnitWasLanded as e:
-		moveUnit(state, e.Unit, UnitLanded, option.Some[string]{Value: e.Head}, e.At)
+		meetUnitEdges(moveUnit(state, e.Unit, UnitLanded, option.Some[string]{Value: e.Head}, e.At), e.Unit, UnitLanded, e.At)
 	case UnitWasClosed as e:
 		match state.Units.Get(e.Unit) {
 		case option.Some[Unit] as cur:
-			moveUnit(state, e.Unit, UnitClosed, cur.Value.Head, e.At)
+			meetUnitEdges(moveUnit(state, e.Unit, UnitClosed, cur.Value.Head, e.At), e.Unit, UnitClosed, e.At)
 		case option.None:
 			state
 		}
@@ -333,7 +338,7 @@ func Apply(state State, ev Event) State {
 				AnsweredBy: option.Some[string]{Value: e.AnsweredBy},
 				AnsweredAt: option.Some[string]{Value: e.AnsweredAt},
 			}
-			State{..state, Questions: state.Questions.Put(e.ID, next)}
+			meetOwnerEdges(State{..state, Questions: state.Questions.Put(e.ID, next)}, e.ID, "answered", e.AnsweredAt)
 		case option.None:
 			state
 		}
@@ -347,13 +352,18 @@ func Apply(state State, ev Event) State {
 				AnsweredBy: option.Some[string]{Value: e.AnsweredBy},
 				AnsweredAt: option.Some[string]{Value: e.AnsweredAt},
 			}
-			State{..state, Questions: state.Questions.Put(e.ID, next)}
+			meetOwnerEdges(State{..state, Questions: state.Questions.Put(e.ID, next)}, e.ID, "withdrawn", e.AnsweredAt)
 		case option.None:
 			state
 		}
 	case RunHeadUpdated as e:
 		let rk = RunKey{Repo: e.Repo, Run: e.Run}
-		let rm = RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.Some[string]{Value: e.Head}, UpdatedAt: e.UpdatedAt}
+		let rm = match state.RunMetas.Get(rk) {
+		case option.Some[RunMeta] as cur:
+			RunMeta{..cur.Value, MainHead: option.Some[string]{Value: e.Head}, UpdatedAt: e.UpdatedAt}
+		case option.None:
+			RunMeta{Repo: e.Repo, Run: e.Run, MainHead: option.Some[string]{Value: e.Head}, UpdatedAt: e.UpdatedAt, Goal: option.None, Plan: option.None}
+		}
 		State{..state, RunMetas: state.RunMetas.Put(rk, rm)}
 	case UnitOwnerChanged as e:
 		match state.Units.Get(e.Unit) {
@@ -372,9 +382,32 @@ func Apply(state State, ev Event) State {
 		applyDecision(state, e.Decision)
 	case LandingRecorded as e:
 		let lk = LandingKey{Repo: e.Landing.Repo, Run: e.Landing.Run, LandingNumber: e.Landing.LandingNumber}
-		State{..state, Landings: state.Landings.Put(lk, e.Landing)}
+		let ref = strconv.Itoa(e.Landing.LandingNumber)
+		meetEdges(State{..state, Landings: state.Landings.Put(lk, e.Landing)}, e.Landing.LandedAt, "landing", func(ed Edge) bool {
+			ed.Key.Repo == e.Landing.Repo && ed.Key.Run == e.Landing.Run && ed.Key.On == "land" && ed.Key.Ref == ref
+		})
 	case SessionReported as e:
 		State{..state, Sessions: state.Sessions.Put(e.Session.ID, e.Session)}
+	case UnitPlanned as e:
+		match state.Units.Get(e.Unit) {
+		case option.Some[Unit] as cur:
+			State{..state, Units: state.Units.Put(e.Unit, Unit{..cur.Value, Law: e.Law, Round: e.Round, Phase: e.Phase, UpdatedAt: e.At})}
+		case option.None:
+			state
+		}
+	case RunWasSet as e:
+		applyRunSet(state, e)
+	case EdgeAdded as e:
+		State{..state, Edges: state.Edges.Put(e.Edge.Key, e.Edge)}
+	case SignalRecorded as e:
+		let k = e.Signal.Key
+		meetEdges(State{..state, Signals: state.Signals.Put(k, e.Signal)}, e.Signal.At, "signal", func(ed Edge) bool {
+			ed.Key.Repo == k.Repo && ed.Key.Run == k.Run && ed.Key.On == k.On && ed.Key.Ref == k.Ref
+		})
+	case EdgeMet as e:
+		meetEdges(state, e.At, e.By, func(ed Edge) bool { ed.Key == e.Key })
+	case UnitLandObserved as e:
+		applyObservedLand(state, e)
 	case LedgerEventAppended as e:
 		let entry = e.Event
 		let nextID = if entry.ID >= state.NextEventID { entry.ID + 1 } else { state.NextEventID }
@@ -460,8 +493,8 @@ law ReplayMatchesIncremental(steps []int) {
 }
 
 func generatedEnvelope(index int, code int) Envelope {
-	let kind = ((code % 23) + 23) % 23
-	let slot = (((code / 23) % 3) + 3) % 3
+	let kind = ((code % 29) + 29) % 29
+	let slot = (((code / 29) % 3) + 3) % 3
 	let id = CommandID("gen-\(index)")
 	let at = time.Format(time.Unix(int64(1795478400+index*30), 0), time.RFC3339)
 	let runName = "run-\(slot % 2)"
@@ -517,6 +550,27 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 21:
 		let ended = if (code/69)%2 == 0 { option.Some[string]{Value: at} } else { option.None }
 		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: runName}, Unit: option.Some[string]{Value: key.ID}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some[string]{Value: "ready"} } else { option.None }, File: option.None, Head: option.Some[string]{Value: head}}
+	case 22:
+		PlanUnit{Unit: key, Law: option.Some[string]{Value: "law \(slot)"}, Round: option.Some[int]{Value: slot}, Phase: option.Some[UnitPhase]{Value: if slot == 0 { PhaseImplement } else { PhaseVerify }}}
+	case 23:
+		SetRun{Repo: "repo", Run: runName, Goal: "goal \(slot)", Plan: if slot == 2 { option.None } else { option.Some[string]{Value: "plan \(slot)"} }}
+	case 24:
+		let on = []string{"unit", "land", "owner", "wake", "time"}[((code/87)%5+5)%5]
+		let ref = match on {
+		case "unit":
+			"u-\((slot + 1) % 3)"
+		case "time":
+			lawAt(slot * 60)
+		case _:
+			"\(slot + 1)"
+		}
+		AddEdge{Repo: "repo", Run: runName, Subject: key.ID, On: on, Ref: ref, Until: option.None, Why: "waits", Next: "start \(key.ID)"}
+	case 25:
+		MeetEdge{Repo: "repo", Run: runName, On: if slot == 0 { "wake" } else { "owner" }, Ref: "\(slot + 1)"}
+	case 26:
+		MeetDueEdges{Repo: "repo", Run: runName}
+	case 27:
+		ObserveLand{Unit: key, Head: head, Commit: "m-\(slot)"}
 	case _:
 		TransferUnit{Unit: key, To: "actor-\((slot + 1) % 3)"}
 	}

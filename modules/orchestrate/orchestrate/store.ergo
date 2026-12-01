@@ -78,6 +78,15 @@ type Store {
 	// Session looks up one session row by its id.
 	Session(id string) option.Option[Session] fails StoreFailed,
 
+	// UnitSessions returns the session rows that name the unit, sorted by id.
+	UnitSessions(key UnitKey) []Session fails StoreFailed,
+
+	// Edges returns the edges filter selects, sorted by subject, kind and ref.
+	Edges(filter EdgeFilter) []Edge fails StoreFailed,
+
+	// RunPlan reads a run's plan back from its run_meta, units and unit edges.
+	RunPlan(repo string, run string) RunPlanView fails StoreFailed,
+
 	// Query runs text, one statement ReadStatement admits, on a read-only connection and returns at most limit rows; a store with no SQL tables refuses it QueryUnsupported.
 	Query(text string, limit int) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed,
 

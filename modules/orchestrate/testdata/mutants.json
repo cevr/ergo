@@ -953,6 +953,86 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "orchgraph-met-edge-reopens",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/orchestrate/graph.ergo",
+      "from": "\t\tif cur.Value.MetAt != option.None {\n\t\t\treturn []Event{}\n\t\t}\n\t\tcur.Value.Since\n",
+      "to": "\t\tcur.Value.Since\n",
+      "rule": "Adding an edge again once it is met emits nothing: a met edge never reopens (EdgeMetByTarget).",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:EdgeMetByTarget"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-reconcile-skips-equivalent",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/orchestrate/reconcile.ergo",
+      "from": "\t\t\tcase Equivalent as eq:\n\t\t\t\tlanded = landed.Append(try observe(s, req.Actor, u.Key, head.Value, eq.Commit, \"equivalent\"))\n",
+      "to": "\t\t\tcase Equivalent:\n",
+      "rule": "A head main holds by patch (cherry-pick or rebase) is observed landed at main's tip: ReconcileObservesForeignLands.",
+      "killers": [
+        "modules/orchestrate/memory:law:ReconcileObservesForeignLands"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-sqlite-accept-meets-nothing",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{S: e.Head}, e.At)\n\t\ttry applyGraphEventSQL(ev)\n",
+      "to": "\t\ttry setUnitStatusTx(e.Unit, \"accepted\", sql.Text{S: e.Head}, e.At)\n",
+      "rule": "The SQLite projection meets a unit's accepted edges on acceptance as the pure Apply does: SqliteAgreesWithMemory.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.SqliteAgreesWithMemory"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-migration-skips-columns",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/sqlite/schema.ergo",
+      "from": "\t\ttry migrateOwnersTx()\n\t}\n\ttry graphColumnsTx()\n",
+      "to": "\t\ttry migrateOwnersTx()\n\t}\n",
+      "rule": "Opening a schema 6 store adds the units and run_meta columns of schema 7: MigrationV6ToV7PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV6ToV7PreservesExistingData"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "orchgraph-git-cherry-ignored",
+      "origin": "wf10/ORCH-GRAPH",
+      "file": "modules/orchestrate/git/git.ergo",
+      "from": "\t\tif strings.HasPrefix(line, \"+\") {\n",
+      "to": "\t\tif strings.HasPrefix(line, \"++\") {\n",
+      "rule": "A head with a commit whose patch main lacks is NotOnBranch: ContainsReadsAncestryAndPatches.",
+      "killers": [
+        "modules/orchestrate/git:test:ContainsReadsAncestryAndPatches"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }
