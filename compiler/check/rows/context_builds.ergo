@@ -253,7 +253,7 @@ func entryCycle(env rowEnv, k expr.Pkg, f int, cname string, body dense.ID[synta
 	out
 }
 
-// providerOf is the entry of es that provides cap, or -1.
+// providerOf is the entry of es whose keys hold cap, or -1.
 func providerOf(es []built, cap dense.ID[store.TKey]) int {
 	for i, e in es {
 		if slices.Contains(e.keys, cap) {
