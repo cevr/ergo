@@ -68,7 +68,7 @@ func readPins(path string) ([]pin, error) {
 }
 
 // movedPaths counts the moved-path lines of downstream/moved (a missing
-// file holds none). The lines themselves are TestMovedPathsAreFrozen's
+// file holds none). The lines themselves are MovedPathsAreFrozen's
 // (internal/residue).
 func movedPaths(path string) (int, error) {
 	data, err := os.ReadFile(path)

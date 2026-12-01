@@ -3,7 +3,7 @@
 # a mutant ledger row (some testdata/mutants.json) names it as a killer,
 # examples:PROGRAM: a program no row names kills no mutant the fast tier
 # would miss without it (the unique-mutant rule, owner 2026-11-08).
-# internal/residue's TestFastTierExamplesAreLedgerKillers checks each line.
+# scripts/residue's FastTierExamplesAreLedgerKillers checks each line.
 adventure
 bookmarks
 catalog

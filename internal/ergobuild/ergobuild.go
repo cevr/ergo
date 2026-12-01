@@ -2,7 +2,7 @@
 // built: every build of cmd/ergo in this repository (the gate's bin/ergo,
 // the tests' CLI, the mutant runner's tool, the receipts' scripts) takes its
 // command or its environment from here. internal/residue refuses a build
-// of cmd/ergo that does not (TestErgoBuildsReadOneSetting).
+// of cmd/ergo that does not (ErgoBuildsReadOneSetting).
 //
 // The tool is built without cgo, a static binary: ergo itself needs no C
 // (only runtime/cgo, net and os/user import "C", and net and os/user have

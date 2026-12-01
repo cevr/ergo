@@ -12,7 +12,7 @@ import (
 // The body contract (GLOSSARY.md, Body contract; docs/spec/stdlib.md, Std
 // is ordinary): the reviewed facts of the Go body an extern declaration
 // binds. This file is the one place the checker reads them from
-// runtime/v1 (TestCompilerReadsNoStdMembership exempts it from the rule
+// runtime/v1 (CompilerReadsNoStdMembership exempts it from the rule
 // on runtime/v1's fact tables, and holds it to every other rule). A fact
 // follows the body the declaration names, so an extern of any package
 // that binds the same body gets the same facts: the declaring package
