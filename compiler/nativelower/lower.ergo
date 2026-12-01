@@ -383,6 +383,10 @@ func reusable(p nativeobj.Package, f nativeobj.Func, plan nativeplan.RCPlan, i i
 		// Word copies, made as one parallel copy (copyMany).
 	case nativeobj.RecordLit, nativeobj.UnionData, nativeobj.MakeUnion:
 		true
+		// Boxing: the allocation's call, the copy of the source, then the
+		// iface's words.
+	case nativeobj.MakeIface as x:
+		p.Types[f.Slots[x.Src]].Kind != nativeobj.KIface
 	case nativeobj.FieldGet as x:
 		p.Types[f.Slots[x.Base]].Kind == nativeobj.KStruct && !nativeplan.IsRC(p, f.Slots[x.Dst])
 	case _:
@@ -1316,9 +1320,15 @@ func emitOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, op nativeob
 				objfmt.StoreMem(a, rcx, rax, 8*w)
 			}
 		}
+		// The data word first, then the type word straight into its register:
+		// the iface's words may be rax and rdx themselves (scratchOf reserves
+		// nothing after the allocation's call). A slot's words are all in
+		// registers or all in memory, so rax is free when word 0 is in memory.
 		storeWord(a, c.fr, x.Dst, 1, rax)
-		objfmt.MovImm64(a, rax, uint64(TypeWord(c.p, st)))
-		storeWord(a, c.fr, x.Dst, 0, rax)
+		let r0 = regAt(c.fr, x.Dst, 0)
+		let t = if r0 != ssaopt.Mem { r0 } else { rax }
+		objfmt.MovImm64(a, t, uint64(TypeWord(c.p, st)))
+		storeWord(a, c.fr, x.Dst, 0, t)
 	case nativeobj.IfaceIs as x:
 		let yes = objfmt.NewLabel(a)
 		loadWord(a, c.fr, x.Iface, 0, rax)
@@ -1842,7 +1852,7 @@ func lowerFunc(o mut objfmt.Object, p nativeobj.Package, f nativeobj.Func, lends
 // (an empty pool keeps every slot in its frame words: the allocator off,
 // for the tests only).
 func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, lends nativeplan.Lends, pool []uint8) []debug.Site fails nativeplan.NotLowered {
-	let f = elemAddrs(p, promoteFunc(p, f0))
+	let f = deadStores(p, elemAddrs(p, promoteFunc(p, f0)))
 	let plan = try nativeplan.PlanRCLending(p, f, lends)
 	let mut paramTypes = []int{}
 	for k in 0..f.Params.Len() {
@@ -1882,9 +1892,7 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			}
 		}
 	}
-	for m in ssaopt.Sequence(moves, rax) {
-		objfmt.MovRR(&a, m.Dst, m.Src)
-	}
+	emitSwaps(&a, moves)
 	for k in 0..f.Params.Len() {
 		for w in 0..fr.words[k] {
 			if places[k] < 0 {
@@ -1894,21 +1902,27 @@ func lowerFuncIn(o mut objfmt.Object, p nativeobj.Package, f0 nativeobj.Func, le
 			}
 		}
 	}
-	let mut zeroed = c.pinned.Len() > 0
-	for s in plan.Slots {
-		zeroed = zeroed || s >= f.Params.Len()
-	}
-	if zeroed {
-		objfmt.MovImm64(&a, rax, uint64(0))
-	}
-	for s in c.pinned {
-		for w in 0..fr.words[s] {
-			storeWord(&a, fr, s, w, rax)
-		}
-	}
+	// The pinned slots and those the plan counts start zero: a register
+	// word is zeroed in place, frame words through rax (op 0 reserves it
+	// then: prologueRax).
+	let mut zeroSlots = c.pinned
 	for s in plan.Slots {
 		if s >= f.Params.Len() {
-			for w in 0..fr.words[s] {
+			zeroSlots = zeroSlots.Append(s)
+		}
+	}
+	let mut raxZero = false
+	for s in zeroSlots {
+		for w in 0..fr.words[s] {
+			let r = regAt(fr, s, w)
+			if r != ssaopt.Mem {
+				objfmt.MovImm64(&a, r, uint64(0))
+				storeWord(&a, fr, s, w, r)
+			} else {
+				if !raxZero {
+					objfmt.MovImm64(&a, rax, uint64(0))
+					raxZero = true
+				}
 				storeWord(&a, fr, s, w, rax)
 			}
 		}
