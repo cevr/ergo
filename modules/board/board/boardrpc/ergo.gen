@@ -1,5 +1,5 @@
 kind rpc
 generator ergo gen rpc
 subject github.com/cevr/ergo/modules/board/board.Api
-contract sha256:75913d8683f0505b1e67d867bb5eca92ffe42578056a1625a1dc4f9d6d06eb4f
+contract sha256:7ece5ca38ba95bc7449fcaa8bebe83065c2b8edce09c234ae4ca7461c8c42aaf
 digest sha256:dddae80d3fd321005bf1f4f88f8816e64ea7bcb94c63946880a7bd0e948f4a85

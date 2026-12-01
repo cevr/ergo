@@ -69,7 +69,7 @@ func taskOwnerPrincipal() Principal {
 }
 
 func taskOwnerCaller() Caller {
-	Caller{Principal: "google:owner", Profile: "", Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	Caller{Principal: "google:owner", Profile: "", Role: Admin, Kind: Person, Email: "owner@example.com", Narrowing: NotNarrowed, Auth: ""}
 }
 
 func taskWorkerCaller(w TaskWorker) Caller {
@@ -79,7 +79,7 @@ func taskWorkerCaller(w TaskWorker) Caller {
 	case WorkerB:
 		"b"
 	}
-	Caller{Principal: "google:owner", Profile: prof, Role: Admin, Kind: Person, Email: "owner@example.com", Narrowed: false, NarrowedCan: Map[string, []Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	Caller{Principal: "google:owner", Profile: prof, Role: Admin, Kind: Person, Email: "owner@example.com", Narrowing: NotNarrowed, Auth: ""}
 }
 
 func taskApplyDecide(s State, cmd Command, now Timestamp) (State, []Event, bool) {
@@ -104,7 +104,7 @@ func taskOfSlot(s State, idx int) TaskRecord {
 	case option.Some[TaskRecord] as tr:
 		tr.Value
 	case option.None:
-		TaskRecord{ID: "", Board: "", Channel: "", State: TaskWaiting, Owner: "", OwnerPrincipal: "", For: "", Needs: []MessageID{}, HasClaim: false, Claim: emptyClaim(), Epoch: 0, HoldKind: "", HoldReason: "", Result: "", Reason: "", CreatedAt: 0, ReadyAt: 0}
+		TaskRecord{ID: "", Board: "", Channel: "", State: TaskWaiting, Owner: "", OwnerPrincipal: "", For: "", Needs: []MessageID{}, Epoch: 0, CreatedAt: 0}
 	}
 }
 
@@ -163,7 +163,7 @@ func taskStepSettle(s TaskWorld, w TaskWorker, t TaskSlot, kind int) machines.De
 		out.Lost = true
 		return machines.Enter{out}
 	}
-	if before.State != TaskClaimed || tok != before.Epoch {
+	if !IsTaskClaimed(before.State) || tok != before.Epoch {
 		out.Stale = true
 	}
 	out.Board = nextBoard
@@ -173,7 +173,7 @@ func taskStepSettle(s TaskWorld, w TaskWorker, t TaskSlot, kind int) machines.De
 	out.Tok[k] = 0
 	if kind == 1 {
 		out.Done[ti] = out.Done[ti] + 1
-		if ti == 0 && taskOfSlot(nextBoard, 1).State == TaskReady {
+		if ti == 0 && IsTaskReady(taskOfSlot(nextBoard, 1).State) {
 			out.Wins[1] = 0
 		}
 		return machines.Enter{out}
@@ -190,7 +190,7 @@ func taskStep(s TaskWorld, act TaskAct) machines.Decision[TaskWorld, string] {
 	case TaskClaimRead as a:
 		let ti = taskSlotIdx(a.T)
 		let k = taskWorkerIdx(a.W)*2 + ti
-		if taskOfSlot(w.Board, ti).State != TaskReady || w.Saw[k] {
+		if !IsTaskReady(taskOfSlot(w.Board, ti).State) || w.Saw[k] {
 			return machines.Ignore
 		}
 		w.Saw[k] = true
@@ -232,7 +232,7 @@ func taskStep(s TaskWorld, act TaskAct) machines.Decision[TaskWorld, string] {
 		taskStepSettle(w, a.W, a.T, 4)
 	case TaskExpireAct as a:
 		let ti = taskSlotIdx(a.T)
-		if taskOfSlot(w.Board, ti).State != TaskClaimed {
+		if !IsTaskClaimed(taskOfSlot(w.Board, ti).State) {
 			return machines.Ignore
 		}
 		let (nextBoard, _, ok) = taskApplyDecide(w.Board, ExpireTask{Board: DefaultBoard, ID: taskSlotID(a.T)}, taskExpireNow)
@@ -241,7 +241,7 @@ func taskStep(s TaskWorld, act TaskAct) machines.Decision[TaskWorld, string] {
 		}
 		let fixed = match nextBoard.Tasks.Get(taskSlotID(a.T)) {
 		case option.Some[TaskRecord] as tr:
-			State{..nextBoard, Tasks: nextBoard.Tasks.Put(taskSlotID(a.T), TaskRecord{..tr.Value, ReadyAt: taskClaimNow})}
+			State{..nextBoard, Tasks: nextBoard.Tasks.Put(taskSlotID(a.T), TaskRecord{..tr.Value, State: if IsTaskReady(tr.Value.State) { TaskReady{ReadyAt: taskClaimNow} } else { tr.Value.State }})}
 		case option.None:
 			nextBoard
 		}
@@ -279,7 +279,7 @@ func taskStep(s TaskWorld, act TaskAct) machines.Decision[TaskWorld, string] {
 func taskOneHolder(w TaskWorld) bool {
 	for ti in 0..2 {
 		let tr = taskOfSlot(w.Board, ti)
-		if (tr.State == TaskClaimed) != (tr.HasClaim && tr.Claim.Holder != "") {
+		if !LegalTask(tr) {
 			return false
 		}
 	}
@@ -297,7 +297,7 @@ func taskCompletedOnce(w TaskWorld) bool {
 		if w.Done[ti] > 1 {
 			return false
 		}
-		if w.Done[ti] == 1 && taskOfSlot(w.Board, ti).State != TaskCompleted {
+		if w.Done[ti] == 1 && !IsTaskCompleted(taskOfSlot(w.Board, ti).State) {
 			return false
 		}
 	}
@@ -307,27 +307,27 @@ func taskCompletedOnce(w TaskWorld) bool {
 func taskPrerequisiteFirst(w TaskWorld) bool {
 	let s0 = taskOfSlot(w.Board, 0).State
 	let s1 = taskOfSlot(w.Board, 1).State
-	if s1 == TaskReady || s1 == TaskClaimed || s1 == TaskCompleted {
-		return s0 == TaskCompleted
+	if IsTaskReady(s1) || IsTaskClaimed(s1) || IsTaskCompleted(s1) {
+		return IsTaskCompleted(s0)
 	}
 	true
 }
 
 func taskBothDone(w TaskWorld) bool {
-	taskOfSlot(w.Board, 0).State == TaskCompleted && taskOfSlot(w.Board, 1).State == TaskCompleted
+	IsTaskCompleted(taskOfSlot(w.Board, 0).State) && IsTaskCompleted(taskOfSlot(w.Board, 1).State)
 }
 
 func taskReclaimed(w TaskWorld) bool {
 	let t0 = taskOfSlot(w.Board, 0)
-	t0.Epoch >= 2 && t0.State == TaskClaimed
+	t0.Epoch >= 2 && IsTaskClaimed(t0.State)
 }
 
 func taskLostSeen(w TaskWorld) bool { w.Lost }
 
-func taskHeldForAPerson(w TaskWorld) bool { taskOfSlot(w.Board, 1).State == TaskBlocked }
+func taskHeldForAPerson(w TaskWorld) bool { IsTaskBlocked(taskOfSlot(w.Board, 1).State) }
 
 func taskWaitsOnFailed(w TaskWorld) bool {
-	taskOfSlot(w.Board, 0).State == TaskFailed && taskOfSlot(w.Board, 1).State == TaskWaiting
+	IsTaskFailed(taskOfSlot(w.Board, 0).State) && IsTaskWaiting(taskOfSlot(w.Board, 1).State)
 }
 
 // Task proves M1 and M2 directly on the product's Decide and Apply step:

@@ -7,7 +7,9 @@ import sql
 import strconv
 
 // SchemaVersion is the single SQLite schema revision supported by this provider.
-let SchemaVersion = 2
+// 3: task and ask rows hold the state sums (TaskState and AskState carry
+// their data), so a file of schema 2 is refused rather than misread.
+let SchemaVersion = 3
 
 func execTx(stmt string, args []sql.Value) fails board.StoreFailed needs sql.Tx {
 	let _ = sql.Tx.Exec(stmt, args) catch {

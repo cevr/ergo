@@ -9,8 +9,12 @@ let MaxLeaseMs = 300000
 // MaxPlanTasks is the maximum number of tasks allowed in a single atomic plan.
 let MaxPlanTasks = 15
 
-// TaskState is the lifecycle state of a task.
-type TaskState = TaskWaiting{} | TaskReady{} | TaskClaimed{} | TaskBlocked{} | TaskCompleted{} | TaskFailed{} | TaskCanceled{}
+// TaskState is the lifecycle state of a task, carrying exactly the data that
+// state has: a ready task when it became ready, a claimed task its claim, a
+// blocked task its hold, a finished task its result or reason. A ready task
+// with a claim, a claimed task without one, or a completed task with a hold
+// cannot be written down (M1 I1: claimed exactly when it has a claim).
+type TaskState = TaskWaiting{} | TaskReady{ReadyAt Timestamp} | TaskClaimed{Claim TaskClaim} | TaskBlocked{Kind string, Reason string} | TaskCompleted{Result string} | TaskFailed{Reason string} | TaskCanceled{Reason string}
 
 // TaskClaim records the active holder, fencing epoch, and lease expiry of a
 // claimed task.
@@ -20,7 +24,9 @@ type TaskClaim {
 	LeaseUntil Timestamp,
 }
 
-// TaskRecord holds the domain state of one task thread.
+// TaskRecord holds the domain state of one task thread. Epoch, the fencing
+// token of the latest claim, outlives the claim: the next claim takes
+// Epoch+1.
 type TaskRecord {
 	ID             MessageID,
 	Board          string,
@@ -30,15 +36,8 @@ type TaskRecord {
 	OwnerPrincipal PrincipalID,
 	For            ActorID,
 	Needs          []MessageID,
-	HasClaim       bool,
-	Claim          TaskClaim,
 	Epoch          int,
-	HoldKind       string,
-	HoldReason     string,
-	Result         string,
-	Reason         string,
 	CreatedAt      Timestamp,
-	ReadyAt        Timestamp,
 }
 
 // PlanTaskSpec specifies one task inside an atomic CreatePlan command.
@@ -51,8 +50,159 @@ type PlanTaskSpec {
 	NoSync bool,
 }
 
-func emptyClaim() TaskClaim {
-	TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}
+// ReadyOrWaiting is the state of an unheld task: ready since at when its
+// prerequisites are complete, else waiting.
+func ReadyOrWaiting(ready bool, at Timestamp) TaskState {
+	if ready {
+		return TaskReady{ReadyAt: at}
+	}
+	TaskWaiting
+}
+
+// TaskClaimOf is the claim of a claimed task.
+func TaskClaimOf(st TaskState) option.Option[TaskClaim] {
+	match st {
+	case TaskClaimed as c:
+		option.Some[TaskClaim]{Value: c.Claim}
+	case _:
+		option.None
+	}
+}
+
+// TaskHoldKind is the hold kind of a blocked task, else "".
+func TaskHoldKind(st TaskState) string {
+	match st {
+	case TaskBlocked as b:
+		b.Kind
+	case _:
+		""
+	}
+}
+
+// The flat facts of a TaskState, as TaskView puts them on the wire: each is
+// its zero value in a state that has no such fact.
+func taskClaimOrEmpty(st TaskState) TaskClaim {
+	match st {
+	case TaskClaimed as c:
+		c.Claim
+	case _:
+		TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}
+	}
+}
+
+func taskHoldReason(st TaskState) string {
+	match st {
+	case TaskBlocked as b:
+		b.Reason
+	case _:
+		""
+	}
+}
+
+func taskResult(st TaskState) string {
+	match st {
+	case TaskCompleted as c:
+		c.Result
+	case _:
+		""
+	}
+}
+
+func taskReason(st TaskState) string {
+	match st {
+	case TaskFailed as f:
+		f.Reason
+	case TaskCanceled as c:
+		c.Reason
+	case _:
+		""
+	}
+}
+
+func taskReadyAt(st TaskState) Timestamp {
+	match st {
+	case TaskReady as r:
+		r.ReadyAt
+	case _:
+		0
+	}
+}
+
+// IsTaskWaiting, IsTaskReady, ... say which TaskState variant st is, data
+// aside.
+func IsTaskWaiting(st TaskState) bool {
+	match st {
+	case TaskWaiting:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskReady(st TaskState) bool {
+	match st {
+	case TaskReady:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskClaimed(st TaskState) bool {
+	match st {
+	case TaskClaimed:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskBlocked(st TaskState) bool {
+	match st {
+	case TaskBlocked:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskCompleted(st TaskState) bool {
+	match st {
+	case TaskCompleted:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskFailed(st TaskState) bool {
+	match st {
+	case TaskFailed:
+		true
+	case _:
+		false
+	}
+}
+
+func IsTaskCanceled(st TaskState) bool {
+	match st {
+	case TaskCanceled:
+		true
+	case _:
+		false
+	}
+}
+
+// LegalTask: a claimed task's claim is the record's latest (its epoch is
+// the record's Epoch, at least 1) and names a holder. The rest of M1 I1 is
+// the TaskState sum itself.
+func LegalTask(t TaskRecord) bool {
+	match t.State {
+	case TaskClaimed as c:
+		c.Claim.Holder != "" && c.Claim.Epoch >= 1 && c.Claim.Epoch == t.Epoch
+	case _:
+		t.Epoch >= 0
+	}
 }
 
 func clampLeaseMs(ms int) int {
@@ -107,7 +257,7 @@ func AllPrereqsCompleted(tasks Map[MessageID, TaskRecord], prereqs []MessageID) 
 	for dep in prereqs {
 		match tasks.Get(dep) {
 		case option.Some[TaskRecord] as tr:
-			if tr.Value.State != TaskCompleted {
+			if !IsTaskCompleted(tr.Value.State) {
 				return false
 			}
 		case option.None:
@@ -188,7 +338,7 @@ func readyDependentsAfterComplete(s State, board string, completedID MessageID) 
 		match s.Tasks.Get(id) {
 		case option.Some[TaskRecord] as tr:
 			let t = tr.Value
-			if t.Board != board || t.State != TaskWaiting || !slices.Contains(t.Needs, completedID) {
+			if t.Board != board || !IsTaskWaiting(t.State) || !slices.Contains(t.Needs, completedID) {
 				continue
 			}
 			let mut allDone = true
@@ -198,7 +348,7 @@ func readyDependentsAfterComplete(s State, board string, completedID MessageID) 
 				}
 				match s.Tasks.Get(dep) {
 				case option.Some[TaskRecord] as d:
-					if d.Value.State != TaskCompleted {
+					if !IsTaskCompleted(d.Value.State) {
 						allDone = false
 					}
 				case option.None:
@@ -227,15 +377,30 @@ func isTaskOwnerOrManage(s State, board string, c Caller, t TaskRecord) bool {
 }
 
 func isTaskFinished(st TaskState) bool {
-	st == TaskCompleted || st == TaskFailed || st == TaskCanceled
+	match st {
+	case TaskCompleted, TaskFailed, TaskCanceled:
+		true
+	case _:
+		false
+	}
 }
 
 func isLeaseExpired(t TaskRecord, now Timestamp) bool {
-	t.State == TaskClaimed && t.HasClaim && now >= t.Claim.LeaseUntil
+	match t.State {
+	case TaskClaimed as c:
+		now >= c.Claim.LeaseUntil
+	case _:
+		false
+	}
 }
 
 func validHolderFence(t TaskRecord, token int, now Timestamp) bool {
-	t.State == TaskClaimed && t.HasClaim && token > 0 && token == t.Epoch && now < t.Claim.LeaseUntil
+	match t.State {
+	case TaskClaimed as c:
+		token > 0 && token == t.Epoch && now < c.Claim.LeaseUntil
+	case _:
+		false
+	}
 }
 
 func requireTaskOnBoard(s State, board string, id MessageID) TaskRecord fails Refusal {
@@ -372,7 +537,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		}
 		let cleanNeeds = try validateExistingNeeds(s, b.Name, msgID, c.Needs)
 		let ready = AllPrereqsCompleted(s.Tasks, cleanNeeds)
-		let initState = if ready { TaskReady } else { TaskWaiting }
+		let initState = ReadyOrWaiting(ready, now)
 		let task = TaskRecord{
 			ID:             msgID,
 			Board:          b.Name,
@@ -382,15 +547,8 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 			OwnerPrincipal: c.Caller.Principal,
 			For:            c.For,
 			Needs:          cleanNeeds,
-			HasClaim:       false,
-			Claim:          emptyClaim(),
 			Epoch:          0,
-			HoldKind:       "",
-			HoldReason:     "",
-			Result:         "",
-			Reason:         "",
 			CreatedAt:      now,
-			ReadyAt:        if ready { now } else { 0 },
 		}
 		events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
 		if c.Claim {
@@ -529,20 +687,13 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 				ID:             mid,
 				Board:          b.Name,
 				Channel:        c.Channel,
-				State:          if ready { TaskReady } else { TaskWaiting },
+				State:          ReadyOrWaiting(ready, now),
 				Owner:          actor,
 				OwnerPrincipal: c.Caller.Principal,
 				For:            spec.For,
 				Needs:          deps,
-				HasClaim:       false,
-				Claim:          emptyClaim(),
 				Epoch:          0,
-				HoldKind:       "",
-				HoldReason:     "",
-				Result:         "",
-				Reason:         "",
 				CreatedAt:      now,
-				ReadyAt:        if ready { now } else { 0 },
 			}
 			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: actor, Payload: TaskCreated{Task: task}})
 		}
@@ -560,7 +711,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if isLeaseExpired(task, now) {
 			let readyNow = AllPrereqsCompleted(s.Tasks, task.Needs)
 			events = events.Append(Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: "system", Payload: TaskExpired{Board: b.Name, ID: task.ID, Ready: readyNow, ReadyAt: if readyNow { now } else { 0 }}})
-			effState = if readyNow { TaskReady } else { TaskWaiting }
+			effState = ReadyOrWaiting(readyNow, now)
 		}
 		match effState {
 		case TaskReady:
@@ -655,7 +806,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if isTaskFinished(task.State) {
 			return TaskFinished
 		}
-		if task.State == TaskClaimed && !isLeaseExpired(task, now) {
+		if IsTaskClaimed(task.State) && !isLeaseExpired(task, now) {
 			return TaskClaimedRefusal
 		}
 		[]Event{Event{Seq: 0, Pos: 0, Board: b.Name, At: now, Actor: ActorOf(c.Caller), Payload: TaskBlockedEvent{Board: b.Name, ID: task.ID, Kind: c.Kind, Reason: cleanReason}}}
@@ -668,7 +819,9 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !isTaskOwnerOrManage(s, b.Name, c.Caller, task) {
 			return TaskNotOwned
 		}
-		if task.State != TaskBlocked {
+		match task.State {
+		case TaskBlocked:
+		case _:
 			return NotBlocked
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
@@ -682,7 +835,9 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if !isTaskOwnerOrManage(s, b.Name, c.Caller, task) {
 			return TaskNotOwned
 		}
-		if task.State != TaskFailed {
+		match task.State {
+		case TaskFailed:
+		case _:
 			return NotFailed
 		}
 		let ready = AllPrereqsCompleted(s.Tasks, task.Needs)
@@ -715,7 +870,7 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 		if isTaskFinished(task.State) {
 			return TaskFinished
 		}
-		if task.State == TaskClaimed && !isLeaseExpired(task, now) {
+		if IsTaskClaimed(task.State) && !isLeaseExpired(task, now) {
 			return TaskClaimedRefusal
 		}
 		let clean = try validateExistingNeeds(s, b.Name, task.ID, c.Needs)
@@ -750,10 +905,11 @@ func decideTask(s State, cmd Command, now Timestamp) []Event fails Refusal {
 	}
 }
 
-func setTaskStateLabel(s State, id MessageID, st TaskState, holdKind string) State {
+func setTaskStateLabel(s State, id MessageID, st TaskState) State {
 	match s.Messages.Get(id) {
 	case option.Some[Message] as m:
 		let mut ls = m.Value.Labels.Put("board.task", taskStateLabel(st))
+		let holdKind = TaskHoldKind(st)
 		if holdKind != "" {
 			ls = ls.Put("board.held", holdKind)
 		} else {
@@ -765,144 +921,106 @@ func setTaskStateLabel(s State, id MessageID, st TaskState, holdKind string) Sta
 	}
 }
 
+// TaskAfter is task t after a task event p that names it: the one record
+// transition every provider's projection applies (memory through Apply,
+// SQLite on its tasks table), so they cannot disagree. A payload that does
+// not change a task's record leaves t as it is.
+func TaskAfter(t TaskRecord, p EventPayload) TaskRecord {
+	match p {
+	case TaskReadied as e:
+		TaskRecord{..t, State: TaskReady{ReadyAt: e.ReadyAt}}
+	case TaskClaimedEvent as e:
+		TaskRecord{..t, State: TaskClaimed{Claim: e.Claim}, Epoch: e.Claim.Epoch}
+	case TaskRenewed as e:
+		match t.State {
+		case TaskClaimed as c:
+			TaskRecord{..t, State: TaskClaimed{Claim: TaskClaim{..c.Claim, LeaseUntil: e.LeaseUntil}}}
+		case _:
+			t
+		}
+	case TaskReleased as e:
+		TaskRecord{..t, State: ReadyOrWaiting(e.Ready, e.ReadyAt)}
+	case TaskExpired as e:
+		TaskRecord{..t, State: ReadyOrWaiting(e.Ready, e.ReadyAt)}
+	case TaskCompletedEvent as e:
+		TaskRecord{..t, State: TaskCompleted{Result: e.Result}}
+	case TaskFailedEvent as e:
+		TaskRecord{..t, State: TaskFailed{Reason: e.Reason}}
+	case TaskBlockedEvent as e:
+		TaskRecord{..t, State: TaskBlocked{Kind: e.Kind, Reason: e.Reason}}
+	case TaskUnblocked as e:
+		TaskRecord{..t, State: ReadyOrWaiting(e.Ready, e.ReadyAt)}
+	case TaskReopened as e:
+		TaskRecord{..t, State: ReadyOrWaiting(e.Ready, e.ReadyAt)}
+	case TaskAssignedEvent as e:
+		TaskRecord{..t, For: e.For}
+	case TaskNeedsChanged as e:
+		let st = match t.State {
+		case TaskBlocked:
+			t.State
+		case _:
+			ReadyOrWaiting(e.Ready, e.ReadyAt)
+		}
+		TaskRecord{..t, Needs: e.Needs, State: st}
+	case TaskCanceledEvent as e:
+		TaskRecord{..t, State: TaskCanceled{Reason: e.Reason}}
+	case _:
+		t
+	}
+}
+
+// TaskEventID is the task a task event other than TaskCreated names.
+func TaskEventID(p EventPayload) option.Option[MessageID] {
+	match p {
+	case TaskReadied as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskClaimedEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskRenewed as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskReleased as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskExpired as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskCompletedEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskFailedEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskBlockedEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskUnblocked as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskReopened as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskAssignedEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskNeedsChanged as e:
+		option.Some[MessageID]{Value: e.ID}
+	case TaskCanceledEvent as e:
+		option.Some[MessageID]{Value: e.ID}
+	case _:
+		option.None
+	}
+}
+
 func applyTask(next State, e Event) State {
 	match e.Payload {
 	case TaskCreated as p:
 		let st = State{..next, Tasks: next.Tasks.Put(p.Task.ID, p.Task)}
-		setTaskStateLabel(st, p.Task.ID, p.Task.State, "")
-	case TaskReadied as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{..tr.Value, State: TaskReady, ReadyAt: p.ReadyAt}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskReady, "")
-		case option.None:
-			next
-		}
-	case TaskClaimedEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{
-				..tr.Value,
-				State:    TaskClaimed,
-				HasClaim: true,
-				Claim:    p.Claim,
-				Epoch:    p.Claim.Epoch,
-			}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskClaimed, "")
-		case option.None:
-			next
-		}
-	case TaskRenewed as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let cl = TaskClaim{..tr.Value.Claim, LeaseUntil: p.LeaseUntil}
-			let updated = TaskRecord{..tr.Value, Claim: cl}
-			State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-		case option.None:
-			next
-		}
-	case TaskReleased as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let ns = if p.Ready { TaskReady } else { TaskWaiting }
-			let updated = TaskRecord{..tr.Value, State: ns, HasClaim: false, Claim: emptyClaim(), ReadyAt: p.ReadyAt}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, ns, "")
-		case option.None:
-			next
-		}
-	case TaskExpired as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let ns = if p.Ready { TaskReady } else { TaskWaiting }
-			let updated = TaskRecord{..tr.Value, State: ns, HasClaim: false, Claim: emptyClaim(), ReadyAt: p.ReadyAt}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, ns, "")
-		case option.None:
-			next
-		}
-	case TaskCompletedEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{..tr.Value, State: TaskCompleted, HasClaim: false, Claim: emptyClaim(), Result: p.Result}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskCompleted, "")
-		case option.None:
-			next
-		}
-	case TaskFailedEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{..tr.Value, State: TaskFailed, HasClaim: false, Claim: emptyClaim(), Reason: p.Reason}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskFailed, "")
-		case option.None:
-			next
-		}
-	case TaskBlockedEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{..tr.Value, State: TaskBlocked, HasClaim: false, Claim: emptyClaim(), HoldKind: p.Kind, HoldReason: p.Reason}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskBlocked, p.Kind)
-		case option.None:
-			next
-		}
-	case TaskUnblocked as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let ns = if p.Ready { TaskReady } else { TaskWaiting }
-			let updated = TaskRecord{..tr.Value, State: ns, HoldKind: "", HoldReason: "", ReadyAt: p.ReadyAt}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, ns, "")
-		case option.None:
-			next
-		}
-	case TaskReopened as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let ns = if p.Ready { TaskReady } else { TaskWaiting }
-			let updated = TaskRecord{..tr.Value, State: ns, Reason: "", ReadyAt: p.ReadyAt}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, ns, "")
-		case option.None:
-			next
-		}
-	case TaskAssignedEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			State{..next, Tasks: next.Tasks.Put(p.ID, TaskRecord{..tr.Value, For: p.For})}
-		case option.None:
-			next
-		}
-	case TaskNeedsChanged as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let ns = if tr.Value.State == TaskBlocked {
-				TaskBlocked
-			} else if p.Ready {
-				TaskReady
-			} else {
-				TaskWaiting
-			}
-			let updated = TaskRecord{..tr.Value, Needs: p.Needs, State: ns, ReadyAt: if ns == TaskReady { p.ReadyAt } else { tr.Value.ReadyAt }}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, ns, tr.Value.HoldKind)
-		case option.None:
-			next
-		}
-	case TaskCanceledEvent as p:
-		match next.Tasks.Get(p.ID) {
-		case option.Some[TaskRecord] as tr:
-			let updated = TaskRecord{..tr.Value, State: TaskCanceled, HasClaim: false, Claim: emptyClaim(), Reason: p.Reason}
-			let st = State{..next, Tasks: next.Tasks.Put(p.ID, updated)}
-			setTaskStateLabel(st, p.ID, TaskCanceled, "")
-		case option.None:
-			next
-		}
+		setTaskStateLabel(st, p.Task.ID, p.Task.State)
 	case _:
-		next
+		match TaskEventID(e.Payload) {
+		case option.Some[MessageID] as id:
+			match next.Tasks.Get(id.Value) {
+			case option.Some[TaskRecord] as tr:
+				let updated = TaskAfter(tr.Value, e.Payload)
+				let st = State{..next, Tasks: next.Tasks.Put(id.Value, updated)}
+				setTaskStateLabel(st, id.Value, updated.State)
+			case option.None:
+				next
+			}
+		case option.None:
+			next
+		}
 	}
 }

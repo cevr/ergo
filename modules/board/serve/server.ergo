@@ -137,16 +137,13 @@ func CallerOf(p board.Principal, req http.Request, auth string) board.Caller {
 		""
 	}
 	board.Caller{
-		Principal:       p.ID,
-		Profile:         profile,
-		Role:            p.Role,
-		Kind:            p.Kind,
-		Email:           p.Email,
-		Narrowed:        false,
-		NarrowedCan:     Map[string, []board.Permission]{},
-		NarrowedProfile: "",
-		NarrowedBoards:  []string{},
-		Auth:            auth,
+		Principal: p.ID,
+		Profile:   profile,
+		Role:      p.Role,
+		Kind:      p.Kind,
+		Email:     p.Email,
+		Narrowing: board.NotNarrowed,
+		Auth:      auth,
 	}
 }
 

@@ -86,7 +86,7 @@ func grantReq() boardapi.Request {
 	boardapi.GrantCreateRequest{Input: board.GrantCreateInput{
 		Board:      option.None,
 		Principals: []board.PrincipalMatch{board.MatchAllServices},
-		Rules:      []board.GrantRule{board.GrantRule{Pattern: "dev", Allow: []board.Permission{board.PermRead}, Deny: false}},
+		Rules:      []board.GrantRule{board.GrantRule{Pattern: "dev", Effect: board.Allows{Perms: []board.Permission{board.PermRead}}}},
 	}}
 }
 

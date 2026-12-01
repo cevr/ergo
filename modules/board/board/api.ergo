@@ -944,15 +944,15 @@ func taskViewOf(snap State, t TaskRecord, trusted bool) TaskView {
 		Owner:      t.Owner,
 		For:        t.For,
 		Needs:      t.Needs,
-		Holder:     t.Claim.Holder,
+		Holder:     taskClaimOrEmpty(t.State).Holder,
 		Epoch:      t.Epoch,
-		LeaseUntil: t.Claim.LeaseUntil,
-		HoldKind:   t.HoldKind,
-		HoldReason: t.HoldReason,
-		Result:     t.Result,
-		Reason:     t.Reason,
+		LeaseUntil: taskClaimOrEmpty(t.State).LeaseUntil,
+		HoldKind:   TaskHoldKind(t.State),
+		HoldReason: taskHoldReason(t.State),
+		Result:     taskResult(t.State),
+		Reason:     taskReason(t.State),
 		CreatedAt:  t.CreatedAt,
-		ReadyAt:    t.ReadyAt,
+		ReadyAt:    taskReadyAt(t.State),
 	}
 }
 
@@ -963,7 +963,7 @@ func askViewOf(a AskRecord) AskView {
 		To:            a.To,
 		OnlyFromAsked: a.OnlyFromAsked,
 		State:         askStateString(a.State),
-		Answer:        a.Answer,
+		Answer:        AskAnswerOf(a.State),
 		ExpiresAt:     a.ExpiresAt,
 	}
 }
@@ -1124,7 +1124,7 @@ func Whoami(s Handler, input WhoamiInput) WhoamiReply fails Unauthenticated | Go
 		Auth:      s.caller.Auth,
 		Board:     bName,
 		Role:      roleName(s.caller.Role),
-		Narrowed:  s.caller.Narrowed,
+		Narrowed:  IsNarrowed(s.caller),
 		Can:       canMap,
 		Trust:     trustListFor(snap, s.caller),
 		Retention: RetentionSummary,
@@ -1806,7 +1806,7 @@ func AskWithdraw(s Handler, input AskWithdrawInput) AskStateReply fails Unauthen
 
 func taskMatchesStateFilter(st TaskState, filter string) bool {
 	if filter == "" || filter == "open" {
-		return st == TaskWaiting || st == TaskReady || st == TaskClaimed || st == TaskBlocked
+		return IsTaskWaiting(st) || IsTaskReady(st) || IsTaskClaimed(st) || IsTaskBlocked(st)
 	}
 	if filter == "all" {
 		return true
@@ -1945,8 +1945,8 @@ func TasksCreate(s Handler, input TasksCreateInput) TaskCreateReply fails Unauth
 	}
 	match snap.Tasks.Get(tid) {
 	case option.Some[TaskRecord] as tr:
-		let tok = if tr.Value.HasClaim { tr.Value.Claim.Epoch } else { 0 }
-		let lu = if tr.Value.HasClaim { tr.Value.Claim.LeaseUntil } else { 0 }
+		let tok = taskClaimOrEmpty(tr.Value.State).Epoch
+		let lu = taskClaimOrEmpty(tr.Value.State).LeaseUntil
 		TaskCreateReply{ID: tr.Value.ID, State: taskStateString(tr.Value.State), Token: tok, LeaseUntil: lu}
 	case option.None:
 		TaskCreateReply{ID: tid, State: "ready", Token: 0, LeaseUntil: 0}
@@ -2023,7 +2023,7 @@ func pickReadyTaskID(snap State, bName string, caller Caller, readyCh string, la
 		match snap.Tasks.Get(tid) {
 		case option.Some[TaskRecord] as tr:
 			let t = tr.Value
-			if t.Board != bName || t.State != TaskReady || !channelMatchesPrefix(t.Channel, readyCh) {
+			if t.Board != bName || !IsTaskReady(t.State) || !channelMatchesPrefix(t.Channel, readyCh) {
 				continue
 			}
 			if !Can(gs, caller, t.Channel, PermPost) {
@@ -2046,10 +2046,11 @@ func pickReadyTaskID(snap State, bName string, caller Caller, readyCh string, la
 					continue
 				}
 			}
-			if !found || t.ReadyAt < bestReadyAt || (t.ReadyAt == bestReadyAt && t.ID < bestID) {
+			let readyAt = taskReadyAt(t.State)
+			if !found || readyAt < bestReadyAt || (readyAt == bestReadyAt && t.ID < bestID) {
 				found = true
 				bestID = t.ID
-				bestReadyAt = t.ReadyAt
+				bestReadyAt = readyAt
 			}
 		case option.None:
 		}
@@ -2123,8 +2124,8 @@ func TasksClaim(s Handler, input TasksClaimInput) TaskClaimReply fails Unauthent
 	case option.Some[TaskRecord] as tr:
 		TaskClaimReply{
 			Task:       taskViewOf(after, tr.Value, true),
-			Token:      tr.Value.Claim.Epoch,
-			LeaseUntil: tr.Value.Claim.LeaseUntil,
+			Token:      taskClaimOrEmpty(tr.Value.State).Epoch,
+			LeaseUntil: taskClaimOrEmpty(tr.Value.State).LeaseUntil,
 		}
 	case option.None:
 		return NotFound{What: targetID}
@@ -2579,16 +2580,13 @@ func GrantExplain(s Handler, input GrantExplainInput) GrantExplainReply fails Un
 		match snap.Principals.Get(targetArg) {
 		case option.Some[Principal] as p:
 			Caller{
-				Principal:       p.Value.ID,
-				Profile:         "",
-				Role:            p.Value.Role,
-				Kind:            p.Value.Kind,
-				Email:           p.Value.Email,
-				Narrowed:        false,
-				NarrowedCan:     Map[string, []Permission]{},
-				NarrowedProfile: "",
-				NarrowedBoards:  []string{},
-				Auth:            "",
+				Principal: p.Value.ID,
+				Profile:   "",
+				Role:      p.Value.Role,
+				Kind:      p.Value.Kind,
+				Email:     p.Value.Email,
+				Narrowing: NotNarrowed,
+				Auth:      "",
 			}
 		case option.None:
 			return NotFound{What: targetArg}

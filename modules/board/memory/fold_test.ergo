@@ -2,19 +2,19 @@ import github.com/cevr/ergo/modules/board/board
 import option
 
 func adminCaller() board.Caller {
-	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func aliceCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func aliceAgentCaller() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "fx", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func bobCaller() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func generatedCommand(op int, step int) board.Command {
@@ -234,13 +234,13 @@ test TestBoardAgreesWithFold {
 	assert snap2 == board.Fold(initial, evts2)
 	match snap2.Tasks.Get("msg_3") {
 	case option.Some[board.TaskRecord] as t3:
-		assert t3.Value.State == board.TaskCompleted && t3.Value.Epoch == 2
+		assert board.IsTaskCompleted(t3.Value.State) && t3.Value.Epoch == 2
 	case option.None:
 		assert false
 	}
 	match snap2.Tasks.Get("msg_4") {
 	case option.Some[board.TaskRecord] as t4:
-		assert t4.Value.State == board.TaskReady
+		assert board.IsTaskReady(t4.Value.State)
 	case option.None:
 		assert false
 	}

@@ -78,16 +78,13 @@ func SamplePrincipals() []Principal {
 // SampleAdminCaller is SampleAdmin calling as a person, not narrowed.
 func SampleAdminCaller() Caller {
 	Caller{
-		Principal:       "google:admin",
-		Profile:         "",
-		Role:            Admin,
-		Kind:            Person,
-		Email:           "admin@example.com",
-		Narrowed:        false,
-		NarrowedCan:     Map[string, []Permission]{},
-		NarrowedProfile: "",
-		NarrowedBoards:  []string{},
-		Auth:            "",
+		Principal: "google:admin",
+		Profile:   "",
+		Role:      Admin,
+		Kind:      Person,
+		Email:     "admin@example.com",
+		Narrowing: NotNarrowed,
+		Auth:      "",
 	}
 }
 
@@ -130,16 +127,13 @@ func MessageLive(st State, id string) bool {
 
 func defaultLawMember() Caller {
 	Caller{
-		Principal:       "google:member",
-		Profile:         "",
-		Role:            Member,
-		Kind:            Person,
-		Email:           "member@example.com",
-		Narrowed:        false,
-		NarrowedCan:     Map[string, []Permission]{},
-		NarrowedProfile: "",
-		NarrowedBoards:  []string{},
-		Auth:            "",
+		Principal: "google:member",
+		Profile:   "",
+		Role:      Member,
+		Kind:      Person,
+		Email:     "member@example.com",
+		Narrowing: NotNarrowed,
+		Auth:      "",
 	}
 }
 

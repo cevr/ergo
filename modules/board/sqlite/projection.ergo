@@ -40,18 +40,106 @@ func decodeGrant(raw string) board.Grant fails board.StoreFailed {
 	}
 }
 
+// decodeAsk is a stored ask row's record: a legal one (board.LegalAsk) or
+// StoreFailed, never an ask the domain forbids.
 func decodeAsk(raw string) board.AskRecord fails board.StoreFailed {
-	json.Decode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	let a = json.Decode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
 		return board.StoreFailed{Reason: "malformed ask"}
 	}
+	if !board.LegalAsk(a) {
+		return board.StoreFailed{Reason: "illegal ask \(a.ID)"}
+	}
+	a
 }
 
+// decodeTask is a stored task row's record: a legal one (board.LegalTask)
+// or StoreFailed, never a task the domain forbids.
 func decodeTask(raw string) board.TaskRecord fails board.StoreFailed {
-	json.Decode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
+	let t = json.Decode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, raw) catch {
 	case _:
 		return board.StoreFailed{Reason: "malformed task"}
 	}
+	if !board.LegalTask(t) {
+		return board.StoreFailed{Reason: "illegal task \(t.ID)"}
+	}
+	t
+}
+
+func sampleTaskState(pick int, holder string, claimEpoch int, lease int, text string) board.TaskState {
+	match ((pick % 7) + 7) % 7 {
+	case 0:
+		board.TaskWaiting
+	case 1:
+		board.TaskReady{ReadyAt: lease}
+	case 2:
+		board.TaskClaimed{Claim: board.TaskClaim{Holder: holder, Epoch: claimEpoch, LeaseUntil: lease}}
+	case 3:
+		board.TaskBlocked{Kind: text, Reason: text}
+	case 4:
+		board.TaskCompleted{Result: text}
+	case 5:
+		board.TaskFailed{Reason: text}
+	case _:
+		board.TaskCanceled{Reason: text}
+	}
+}
+
+// StoredRowsDecodeLegalOrFail: a stored task or ask row, whatever it holds
+// (a record the domain forbids, such as a claim whose epoch is not the
+// task's or an answered question with no answer, a row of schema 2's
+// shape, or text that is no record), decodes to a legal record or fails
+// StoreFailed.
+law StoredRowsDecodeLegalOrFail(pick int, holder string, claimEpoch int, recEpoch int, lease int, text string, answered bool) {
+	let task = board.TaskRecord{
+		ID:             "msg_1",
+		Board:          "general",
+		Channel:        "dev",
+		State:          sampleTaskState(pick, holder, claimEpoch, lease, text),
+		Owner:          "google:owner",
+		OwnerPrincipal: "google:owner",
+		For:            "",
+		Needs:          []board.MessageID{},
+		Epoch:          recEpoch,
+		CreatedAt:      0,
+	}
+	let ask = board.AskRecord{
+		ID:             "msg_2",
+		Board:          "general",
+		Channel:        "dev",
+		Root:           "msg_2",
+		Asker:          "google:owner",
+		AskerPrincipal: "google:owner",
+		To:             []board.ActorID{},
+		OnlyFromAsked:  false,
+		State:          if answered { board.AskAnswered{Answer: text} } else { board.AskOpen },
+		ExpiresAt:      0,
+		CreatedAt:      0,
+	}
+	let taskRows = []string{
+		json.Encode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, task),
+		"{\"id\":\"msg_1\",\"board\":\"general\",\"channel\":\"dev\",\"state\":{\"_tag\":\"TaskReady\"},\"owner\":\"o\",\"ownerPrincipal\":\"o\",\"for\":\"\",\"needs\":[],\"hasClaim\":true,\"claim\":{\"holder\":\"\(holder)\",\"epoch\":\(claimEpoch),\"leaseUntil\":\(lease)},\"epoch\":\(recEpoch),\"createdAt\":0,\"readyAt\":0}",
+		text,
+	}
+	for raw in taskRows {
+		let t = decodeTask(raw) catch {
+		case board.StoreFailed:
+			continue
+		}
+		if !board.LegalTask(t) {
+			return false
+		}
+	}
+	for raw in []string{json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, ask), text} {
+		let a = decodeAsk(raw) catch {
+		case board.StoreFailed:
+			continue
+		}
+		if !board.LegalAsk(a) {
+			return false
+		}
+	}
+	true
 }
 
 func decodeTrust(raw string) board.TrustSet fails board.StoreFailed {
@@ -85,19 +173,17 @@ func setTaskLabelsTx(msgID board.MessageID, stateLabel string, holdKind string) 
 	}
 }
 
-func updateTaskProjectionTx(id board.MessageID, update func(t board.TaskRecord) (board.TaskRecord, string, string)) fails board.StoreFailed needs sql.Tx {
+func updateTaskProjectionTx(id board.MessageID, update func(t board.TaskRecord) board.TaskRecord) fails board.StoreFailed needs sql.Tx {
 	let rows = try queryTx("SELECT data_json FROM tasks WHERE id = ?", []sql.Value{sql.Text{S: id}})
 	if rows.Len() == 0 {
 		return
 	}
 	let raw = try rowText(rows[0], 0)
 	let cur = try decodeTask(raw)
-	let (next, stateLabel, holdKind) = update(cur)
+	let next = update(cur)
 	let encoded = json.Encode(json.Codec[board.TaskRecord]{MaxBytes: 0, MaxDepth: 0}, next)
 	try execTx("UPDATE tasks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: encoded}, sql.Text{S: id}})
-	if stateLabel != "" {
-		try setTaskLabelsTx(id, stateLabel, holdKind)
-	}
+	try setTaskLabelsTx(id, taskStateName(next.State), board.TaskHoldKind(next.State))
 }
 
 func taskStateName(st board.TaskState) string {
@@ -145,7 +231,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let g1 = board.Grant{
 			ID:         "g1",
 			Principals: []board.PrincipalMatch{board.MatchAllPeople},
-			Rules:      []board.GrantRule{board.GrantRule{Pattern: "*", Allow: board.DefaultPeoplePermissions(), Deny: false}},
+			Rules:      []board.GrantRule{board.GrantRule{Pattern: "*", Effect: board.Allows{Perms: board.DefaultPeoplePermissions()}}},
 			CreatedBy:  e.Actor,
 			CreatedAt:  e.At,
 			Revision:   1,
@@ -347,7 +433,7 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		let rows = try queryTx("SELECT data_json FROM asks WHERE id = ?", []sql.Value{sql.Text{S: p.ID}})
 		if rows.Len() > 0 {
 			let cur = try decodeAsk(try rowText(rows[0], 0))
-			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskAnswered, Answer: p.Answer})
+			let enc = json.Encode(json.Codec[board.AskRecord]{MaxBytes: 0, MaxDepth: 0}, board.AskRecord{..cur, State: board.AskAnswered{Answer: p.Answer}})
 			try execTx("UPDATE asks SET data_json = ? WHERE id = ?", []sql.Value{sql.Text{S: enc}, sql.Text{S: p.ID}})
 		}
 		try upsertMessageLabelTx(p.ID, "board.ask", "answered")
@@ -386,81 +472,12 @@ func applyProjectionTx(e board.Event) fails board.StoreFailed needs sql.Tx {
 		)
 		try setTaskLabelsTx(p.Task.ID, taskStateName(p.Task.State), "")
 
-	case board.TaskReadied as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskReady, ReadyAt: p.ReadyAt}, "ready", "")
-		})
-
-	case board.TaskClaimedEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskClaimed, HasClaim: true, Claim: p.Claim, Epoch: p.Claim.Epoch}, "claimed", "")
-		})
-
-	case board.TaskRenewed as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, Claim: board.TaskClaim{..t.Claim, LeaseUntil: p.LeaseUntil}}, "", "")
-		})
-
-	case board.TaskReleased as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			let ns = if p.Ready { board.TaskReady } else { board.TaskWaiting }
-			(board.TaskRecord{..t, State: ns, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, ReadyAt: p.ReadyAt}, taskStateName(ns), "")
-		})
-
-	case board.TaskExpired as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			let ns = if p.Ready { board.TaskReady } else { board.TaskWaiting }
-			(board.TaskRecord{..t, State: ns, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, ReadyAt: p.ReadyAt}, taskStateName(ns), "")
-		})
-
-	case board.TaskCompletedEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskCompleted, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, Result: p.Result}, "completed", "")
-		})
-
-	case board.TaskFailedEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskFailed, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, Reason: p.Reason}, "failed", "")
-		})
-
-	case board.TaskBlockedEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskBlocked, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, HoldKind: p.Kind, HoldReason: p.Reason}, "blocked", p.Kind)
-		})
-
-	case board.TaskUnblocked as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			let ns = if p.Ready { board.TaskReady } else { board.TaskWaiting }
-			(board.TaskRecord{..t, State: ns, HoldKind: "", HoldReason: "", ReadyAt: p.ReadyAt}, taskStateName(ns), "")
-		})
-
-	case board.TaskReopened as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			let ns = if p.Ready { board.TaskReady } else { board.TaskWaiting }
-			(board.TaskRecord{..t, State: ns, Reason: "", ReadyAt: p.ReadyAt}, taskStateName(ns), "")
-		})
-
-	case board.TaskAssignedEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, For: p.For}, "", "")
-		})
-
-	case board.TaskNeedsChanged as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			let ns = if t.State == board.TaskBlocked {
-				board.TaskBlocked
-			} else if p.Ready {
-				board.TaskReady
-			} else {
-				board.TaskWaiting
-			}
-			(board.TaskRecord{..t, Needs: p.Needs, State: ns, ReadyAt: if ns == board.TaskReady { p.ReadyAt } else { t.ReadyAt }}, taskStateName(ns), t.HoldKind)
-		})
-
-	case board.TaskCanceledEvent as p:
-		try updateTaskProjectionTx(p.ID, func(t board.TaskRecord) (board.TaskRecord, string, string) {
-			(board.TaskRecord{..t, State: board.TaskCanceled, HasClaim: false, Claim: board.TaskClaim{Holder: "", Epoch: 0, LeaseUntil: 0}, Reason: p.Reason}, "canceled", "")
-		})
+	case _:
+		match board.TaskEventID(e.Payload) {
+		case option.Some[board.MessageID] as id:
+			try updateTaskProjectionTx(id.Value, func(t board.TaskRecord) board.TaskRecord { board.TaskAfter(t, e.Payload) })
+		case option.None:
+		}
 	}
 }
 

@@ -11,15 +11,15 @@ import task
 import time
 
 func testAlice() board.Caller {
-	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: "", Role: board.Member, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func testBob() board.Caller {
-	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:bob", Profile: "", Role: board.Member, Kind: board.Person, Email: "bob@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func testWorker(profile string) board.Caller {
-	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+	board.Caller{Principal: "google:alice", Profile: profile, Role: board.Admin, Kind: board.Person, Email: "alice@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 }
 
 func isMatchText(ev board.Event, needle string) bool {
@@ -981,7 +981,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 			return false
 		}
 		RecordAskLine(trace, "{\"signal\":\"ReplyWrite\",\"args\":{\"r\":{\"_tag\":\"X\"}},\"state\":{\"replies\":1,\"answerNotes\":1}}")
-		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowed: false, NarrowedCan: Map[string, []board.Permission]{}, NarrowedProfile: "", NarrowedBoards: []string{}, Auth: ""}
+		let adminCaller = board.Caller{Principal: "google:admin", Profile: "", Role: board.Admin, Kind: board.Person, Email: "admin@example.com", Narrowing: board.NotNarrowed, Auth: ""}
 		let rep2 = WriterExecute(w, board.ReplyMessage{
 			Caller:         adminCaller,
 			Board:          board.DefaultBoard,
