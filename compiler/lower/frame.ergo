@@ -35,6 +35,9 @@ func rowlessFrame(n int) framePlan { framePlan{env: -1, slots: n, pure: true, fa
 func needsFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name string, ops []dense.ID[store.TKey], n int) framePlan fails Unported {
 	let row = ops[n+2]
 	let caps = store.OperandsOf(st.s, row)
+	if store.KindOfType(st.s, row) == store.KRow && caps.Len() > 1 {
+		return stop("needs row of \(caps.Len()) capabilities: the environment of several providers is not ported")
+	}
 	if store.KindOfType(st.s, row) != store.KRow || caps.Len() != 1 || store.KindOfType(st.s, caps[0]) != store.KNamed {
 		return stop("closed local capability required")
 	}
@@ -56,7 +59,7 @@ func needsFrame(st fnb, f expr.Fn, body dense.ID[syntax.Node], name string, ops 
 	// Go's known-provider pass scans main programs, and treats their
 	// methods as escaped. A no-main root has no known-provider sites.
 	if !st.frameRoot || (!method && store.Lookup(st.s, "main") != option.None) {
-		return stop("program provider binding not proved")
+		return stop("program provider binding not proved: Go's known-provider pass over a program with main (provider.go knownProvider) is not ported")
 	}
 	let tail = try frameTail(st, body)
 	let op = try operationIn(st, tail, caps[0])
