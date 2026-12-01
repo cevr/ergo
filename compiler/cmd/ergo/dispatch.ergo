@@ -282,6 +282,16 @@ func ParseUnifiedOptions(cmd string, args []string) UnifiedOptions fails FlagErr
 	opts
 }
 
+// HostSelf is what the running program knows of itself: the path of its
+// executable ("" for none: a command then keeps no store keyed by it) and
+// whether it runs under a Go test, where only ERGO_CACHE names a cache,
+// and its process id, which names the files it writes before a rename.
+type HostSelf { Exe string, UnderGoTest bool, Pid int }
+
+// NoHostSelf is the HostSelf of a run with no executable of its own: an
+// in-process test or a scripted host.
+func NoHostSelf() HostSelf { HostSelf{Exe: "", UnderGoTest: true, Pid: 0} }
+
 // Dispatch routes a complete CLI argument vector (excluding argv[0]) to the matching command handler.
 func Dispatch(args []string, workDir string, environ []string) int needs fs.Files | fs.Writes | io.Stdout | io.Stderr | io.Stdin {
 	with context { exec.Runner: exec.Script{Results: Map[string, exec.Result]{}} } {
@@ -323,7 +333,7 @@ func DispatchExec(args []string, workDir string, environ []string, tooling Tooli
 		return RunLibExec(args[1:args.Len()], workDir, environ)
 	}
 	if first == "lint" && !(args.Len() >= 2 && args[1] == "receipt") {
-		return RunLint(args[1:args.Len()], workDir, environ)
+		return RunLint(args[1:args.Len()], workDir, environ, tooling.Self)
 	}
 	if first == "fix" {
 		return RunFix(args[1:args.Len()], workDir, environ)

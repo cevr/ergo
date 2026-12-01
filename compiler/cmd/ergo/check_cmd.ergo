@@ -1,11 +1,11 @@
 import compiler/driver
+import compiler/lint/copystore
 import filepath
 import fs
 import fstest
 import io
 import json
 import maps
-import compiler/lawcache
 import option
 import slices
 import strconv
@@ -149,7 +149,8 @@ func RunCheckWith(args []string, workDir string, environ []string, tooling Tooli
 		io.Stdout.Print(CheckAllHelp())
 		return 0
 	}
-	let out = CheckAll(opts, workDir, environ, RunOf(opts, tooling, environ)) catch {
+	let run = RunOf(opts, tooling, workDir, environ)
+	let out = CheckAll(opts, workDir, environ, run) catch {
 	case driver.DiscoverError as de:
 		emitCheckFailure(opts.Json, de.Path+": "+de.Reason, "E_DISCOVER", de.Path)
 		return 2
@@ -172,6 +173,7 @@ func RunCheckWith(args []string, workDir string, environ []string, tooling Tooli
 		emitCheckFailure(opts.Json, ff.Path+": "+ff.Reason, "E_IO", ff.Path)
 		return 2
 	}
+	SaveCheckStore(run.Store)
 	emitCheckOutcome(out, opts.Json)
 	if out.Passed {
 		return 0
@@ -224,14 +226,14 @@ func emitCheckOutcome(out CheckOutcome, asJSON bool) needs io.Stdout {
 // MemoryTooling is the tooling of identity whose store is memory alone,
 // on one worker.
 func MemoryTooling(identity string) Tooling {
-	Tooling{Identity: identity, Store: lawcache.Memory(identity), Workers: 1}
+	Tooling{Identity: identity, Cache: "", Workers: 1, Self: NoHostSelf(), Copies: copystore.None()}
 }
 
 // executeCheck is the type check alone of opts (the pipeline's type-check
 // request, nothing kept past this process), as build, test and mutants
 // check their sources before they run.
 func executeCheck(opts CheckOptions, workDir string, environ []string) CheckReport fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
-	let run = CheckRun{Store: lawcache.Memory("process:check"), Tool: "process:check", Workers: if opts.Jobs > 0 { opts.Jobs } else { 1 }, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
+	let run = CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:check", Workers: if opts.Jobs > 0 { opts.Jobs } else { 1 }, Write: false, Fresh: false, Select: Selection{Format: false, Lint: false, Types: true}}
 	let out = CheckAll(opts, workDir, environ, run) catch {
 	case driver.DiscoverError as de:
 		return de

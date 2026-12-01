@@ -353,9 +353,10 @@ func use(b mut binder, id dense.ID[syntax.Node]) {
 		return
 	}
 	let r = resolveText(b, t)
-	// Map and wired are predeclared formers (a map type, a codec row):
+	// Map and wired are predeclared formers (a map type, a codec row), and
+	// Self the type a member law or an operation type is about (self.go):
 	// the Go checker records no object for them.
-	if (t == "Map" || t == "wired") && int(r) == outside {
+	if (t == "Map" || t == "wired" || t == "Self") && int(r) == outside {
 		return
 	}
 	b.body.uses = b.body.uses.Append(use32{at: pnode(*b, id), v: r})
@@ -867,6 +868,11 @@ func walk(b mut binder, x dense.ID[syntax.Node]) {
 			}
 		}
 	case syntax.TypeDecl as d:
+		if hasAliasDirective(b.p, d.Doc) {
+			// A re-export names the prelude's type, which declares its
+			// parameters; this one declares nothing (collectDecl).
+			return
+		}
 		let m = enter(b)
 		params(b, d.TypeParams)
 		opt(b, d.Spec)

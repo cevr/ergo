@@ -4,6 +4,7 @@ import compiler/driver
 import compiler/fix
 import compiler/format
 import compiler/lint
+import compiler/lint/copystore
 import compiler/syntax
 import filepath
 import fs
@@ -215,9 +216,9 @@ func RunFix(args []string, workDir string, environ []string) int needs fs.Files 
 
 // workspaceFixes plans the fixes of the workspace-reach rules conf
 // enables over the loaded workspace (the duplicate-func moves, the
-// table-rows deletions, the one-field-key keys) and gives their edits
-// by file (cleaned absolute path); each group a plan leaves is a
-// remaining finding saying why.
+// table-rows deletions, the one-field-key keys, the redundant type
+// arguments) and gives their edits by file (cleaned absolute path); each
+// group a plan leaves is a remaining finding saying why.
 func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutcome, remaining mut []CheckFinding) Map[string, []lint.Fix] {
 	let mut edits = []lint.Edit{}
 	if lint.RuleSeverity(conf, "duplicate-func") != lint.SeverityOff {
@@ -239,6 +240,7 @@ func workspaceFixes(workDir string, conf lint.Configuration, loaded lintLoadOutc
 	}
 	let mut keys = []lint.Finding{}
 	lint.CheckOneFieldKey(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "one-field-key"), &keys)
+	lint.CheckRedundantTypeArgs(loaded.Input, loaded.Workspace, lint.RuleSeverity(conf, "redundant-type-args"), &keys)
 	for f in keys {
 		edits = edits.Append(lint.Edit{File: f.File, Fix: f.Fix})
 	}
@@ -365,6 +367,7 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		lint.NeedsProgram(conf),
 		lint.WorkspaceRulesOn(conf),
 		false,
+		copystore.None(),
 		Map[string, lintPackageRead]{},
 	) catch {
 	case driver.DiscoverError as de:
@@ -482,6 +485,9 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		}
 	}
 
+	if write && linted.Len() > 0 && lint.WorkspaceRulesOn(conf) {
+		lowerRatchets(workDir, targets, environ, glossaries, conf)
+	}
 	let didWrite = write && (changed.Len() > 0 || linted.Len() > 0)
 	fixSummaryData{
 		Written:   didWrite,
@@ -490,6 +496,21 @@ func executeFix(opts FixOptions, workDir string, environ []string) fixSummaryDat
 		Linted:    linted,
 		Remaining: remaining,
 	}
+}
+
+// lowerRatchets records, after ergo fix rewrote the workspace, each
+// workspace rule's ratchet at what the workspace holds now: the fixes
+// lowered it, and only the change that lowers a ratchet writes its fall.
+// A workspace that no longer loads, or a group that arrived, leaves the
+// file.
+func lowerRatchets(workDir string, targets []string, environ []string, glossaries Map[string, string], conf lint.Configuration) needs fs.Files | fs.Writes {
+	let opts = LintOptions{Paths: targets, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: 1, Help: false, HelpAll: false}
+	let loaded = loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), true, false, copystore.None(), Map[string, lintPackageRead]{}) catch {
+	case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+		return
+	}
+	let res = lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace)
+	let _ = with context { io.Stderr: io.NewRecorder() } { checkDuplicateRatchets(workDir, targets, conf, res, true) }
 }
 
 func applySyntacticAndFormatFixes(disp string, orig string) string fails fixExecError {

@@ -5,8 +5,8 @@ import compiler/driver
 import compiler/fix
 import compiler/format
 import compiler/gen
-import compiler/lawcache
 import compiler/lint
+import compiler/lint/copystore
 import compiler/report
 import compiler/syntax
 import filepath
@@ -21,9 +21,10 @@ import strings
 import tasks
 
 // Tooling is what a check run takes from its host: the identity of the
-// running ergo (the digest of its executable), the store its results live
-// in and the default number of workers.
-type Tooling { Identity string, Store lawcache.Store, Workers int }
+// running ergo (the digest of its executable), the cache folder its store
+// file lives under ("" keeps it in this process), the default number of
+// workers, what the program knows of itself, and lint's copy store.
+type Tooling { Identity string, Cache string, Workers int, Self HostSelf, Copies copystore.Store }
 
 // Selection is which requests of the pipeline a run makes: format, lint
 // and type check; `ergo check` makes all three.
@@ -32,12 +33,13 @@ type Selection { Format bool, Lint bool, Types bool }
 // CheckRun is one run of the pipeline: its store, the tool identity every
 // key holds, its workers, whether it may rewrite files (not in CI), whether
 // it reads stored results (not with --fresh) and what it selects.
-type CheckRun { Store lawcache.Store, Tool string, Workers int, Write bool, Fresh bool, Select Selection }
+type CheckRun { Store CheckStore, Copies copystore.Store, Tool string, Workers int, Write bool, Fresh bool, Select Selection }
 
 // CheckCounts is the work a run did, counted: files read, files parsed,
 // packages loaded for a type check, packages diagnosed, files rewritten,
-// lint runs, and the requests answered from the store and computed.
-type CheckCounts { Read int, Parsed int, Loaded int, Diagnosed int, Rewritten int, Linted int, Hits int, Misses int }
+// lint runs, the requests answered from the store and computed, and of
+// the parses those lint's package reads took.
+type CheckCounts { Read int, Parsed int, Loaded int, Diagnosed int, Rewritten int, Linted int, Hits int, Misses int, LintParsed int }
 
 // Remaining is one finding left after fixing: its place (the file as the
 // run displays it, line, column), its code and its printed text.
@@ -78,15 +80,13 @@ func CIWrites(environ []string) bool {
 	true
 }
 
-// RunOf is the run of opts with tooling's store, identity and workers in
-// environ: every request selected, writing outside CI.
-func RunOf(opts CheckOptions, tooling Tooling, environ []string) CheckRun {
-	let store = tooling.Store
-	if opts.Fresh {
-		lawcache.Fresh(store)
-	}
+// RunOf is the run of opts in workDir with tooling's identity and workers
+// in environ, over the store file of workDir under tooling's cache folder
+// (read once here): every request selected, writing outside CI.
+func RunOf(opts CheckOptions, tooling Tooling, workDir string, environ []string) CheckRun needs fs.Files {
 	CheckRun{
-		Store:   store,
+		Store:   OpenCheckStore(tooling.Cache, tooling.Identity, workDir, opts.Fresh),
+		Copies:  tooling.Copies,
 		Tool:    tooling.Identity,
 		Workers: if opts.JobsSet { opts.Jobs } else { defaultWorkers(tooling.Workers) },
 		Write:   CIWrites(environ),
@@ -243,7 +243,7 @@ func storedOf(run CheckRun, key string) option.Option[string] {
 	if run.Fresh {
 		return option.None
 	}
-	lawcache.Get(run.Store, key)
+	storeGet(run.Store, key)
 }
 
 // sources reads paths once each, digests them on the run's workers and
@@ -305,7 +305,7 @@ type fileDone { S src, Parsed int, Rewrote bool, Left option.Option[Remaining] }
 
 // groupDone is a group after prepare: its files, and lint's read of their
 // package when the group has one.
-type groupDone { Files []fileDone, Lint option.Option[lintPackageRead] }
+type groupDone { Files []fileDone, Lint option.Option[lintPackageRead], LintParsed int }
 
 // unformatted reports a file format would rewrite: one that parses and
 // prints otherwise.
@@ -356,7 +356,7 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 	let newTree = syntax.Parse(out.Text)
 	let digest = report.Revision(out.Text)
 	let f = factsOf(newTree, out.Text, disp)
-	lawcache.Keep(run.Store, fileKey(run.Tool, digest), encodeFacts(f))
+	storeKeep(run.Store, fileKey(run.Tool, digest), encodeFacts(f))
 	fileDone{S: src{Path: s.Path, Text: out.Text, Digest: digest, Facts: f, Known: true, Tree: option.Some[syntax.Parsed]{newTree}}, Parsed: had + 1, Rewrote: true, Left: option.None}
 }
 
@@ -366,20 +366,20 @@ func formatOne(run CheckRun, s src, workDir string) fileDone needs fs.Files | fs
 // of the package from those texts and trees. A file keeps its tree and
 // text only when keep names it (the type check reads it): the run holds
 // the trees of the groups in flight, never every tree at once.
-func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lintStore driver.PkgStore, copiesOnly bool, workDir string) groupDone needs fs.Files | fs.Writes {
+func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lintStore driver.PkgStore, copiesOnly bool, memo copystore.Memo, workDir string) groupDone needs fs.Files | fs.Writes {
 	let mut files = []fileDone{}
 	for i in g.Files {
 		let s = srcs[i]
 		let mut cur = s
 		let mut parsed = 0
-		if !s.Known || g.Lint >= 0 || (run.Write && unformatted(run, s)) {
+		if !s.Known || (g.Lint >= 0 && !copiesOnly) || (run.Write && unformatted(run, s)) {
 			let tree = syntax.Parse(s.Text)
 			parsed = 1
 			cur.Tree = option.Some[syntax.Parsed]{tree}
 			if !s.Known {
 				cur.Facts = factsOf(tree, s.Text, modcheck.DisplayPath(workDir, s.Path))
 				cur.Known = true
-				lawcache.Keep(run.Store, fileKey(run.Tool, s.Digest), encodeFacts(cur.Facts))
+				storeKeep(run.Store, fileKey(run.Tool, s.Digest), encodeFacts(cur.Facts))
 			}
 		}
 		if unformatted(run, cur) {
@@ -389,8 +389,37 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 			files = files.Append(fileDone{S: cur, Parsed: parsed, Rewrote: false, Left: option.None})
 		}
 	}
+	let mut lintParsed = 0
 	let read = if g.Lint >= 0 {
-		option.Some[lintPackageRead]{lintPackageOf(lintStore, uint32(g.Lint), workDir, copiesOnly, slices.Transform(files, func(d fileDone) string { d.S.Text }), slices.Transform(files, func(d fileDone) syntax.Parsed { parsedOf(d.S) }))}
+		let u = uint32(g.Lint)
+		let texts = slices.Transform(files, func(d fileDone) string { d.S.Text })
+		let sources = lintSourcesOf(lintStore, u, workDir, texts)
+		let dir = driver.PackageDir(lintStore, u)
+		if copiesOnly && !run.Fresh && copiesHeld(run.Copies, memo, dir, sources) {
+			let p = copystore.Read(run.Copies, memo, dir, sources, false)
+			lintParsed = p.Parses
+			option.Some[lintPackageRead]{lintPackageRead{
+				Srcs:   texts,
+				Parsed: p.Parsed,
+				Deps:   slices.FilterMap(p.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(lintStore, u, imp) }),
+				Copies: option.Some[lint.Copies]{p.Copies.Copies},
+				Parses: p.Parses,
+				Entry:  option.Some[copystore.Entry]{p.Entry},
+			}}
+		} else {
+			let mut trees = []syntax.Parsed{}
+			for k, d in files {
+				match d.S.Tree {
+				case option.Some{t}:
+					trees = trees.Append(t)
+				case option.None:
+					trees = trees.Append(syntax.Parse(d.S.Text))
+					lintParsed = lintParsed + 1
+					files[k].S.Tree = option.Some[syntax.Parsed]{trees[k]}
+				}
+			}
+			option.Some[lintPackageRead]{lintPackageOf(lintStore, u, workDir, copiesOnly, run.Copies, texts, trees)}
+		}
 	} else {
 		option.None
 	}
@@ -402,16 +431,16 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 			out = out.Append(d)
 		}
 	}
-	groupDone{Files: out, Lint: read}
+	groupDone{Files: out, Lint: read, LintParsed: lintParsed}
 }
 
 // prepare runs groups on the run's workers and takes their results into
 // srcs: each file's source as the run keeps it, each rewrite and finding,
 // and lint's reads by package folder into done. A file no group takes and
 // keep does not name drops its text.
-func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool], lintStore driver.PkgStore, copiesOnly bool, workDir string, done mut Map[string, lintPackageRead], rewritten mut []string, left mut []Remaining, counts mut CheckCounts) needs fs.Files | fs.Writes {
+func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool], lintStore driver.PkgStore, copiesOnly bool, memo copystore.Memo, workDir string, done mut Map[string, lintPackageRead], rewritten mut []string, left mut []Remaining, counts mut CheckCounts) needs fs.Files | fs.Writes {
 	let snapshot = *srcs
-	let results = tasks.Transform(groups, run.Workers, func(g group) groupDone needs fs.Files | fs.Writes { prepareGroup(run, g, snapshot, keep, lintStore, copiesOnly, workDir) })
+	let results = tasks.Transform(groups, run.Workers, func(g group) groupDone needs fs.Files | fs.Writes { prepareGroup(run, g, snapshot, keep, lintStore, copiesOnly, memo, workDir) })
 	let mut taken = Map[int, bool]{}
 	for k, g in groups {
 		let r = results[k]
@@ -430,6 +459,8 @@ func prepare(run CheckRun, groups []group, srcs mut []src, keep Map[string, bool
 			case option.None:
 			}
 		}
+		(*counts).Parsed = (*counts).Parsed + r.LintParsed
+		(*counts).LintParsed = (*counts).LintParsed + r.LintParsed
 		match r.Lint {
 		case option.Some{lr}:
 			*done = (*done).Put(driver.PackageDir(lintStore, uint32(g.Lint)), lr)
@@ -626,7 +657,7 @@ func typeCheck(run CheckRun, store driver.PkgStore, at Map[string, int], srcs mu
 			}
 			(*counts).Diagnosed = (*counts).Diagnosed + 1
 			results[oi] = d.Findings[k]
-			lawcache.Keep(run.Store, keys[oi], encodeFindings(CheckSchema, d.Findings[k]))
+			storeKeep(run.Store, keys[oi], encodeFindings(CheckSchema, d.Findings[k]))
 		}
 	}
 	let mut all = []modcheck.Finding{}
@@ -779,10 +810,10 @@ func lintStoredOf(run CheckRun, key string) option.Option[lintRun] {
 func lintCompute(run CheckRun, workDir string, environ []string, paths []string, conf lint.Configuration, glossaries Map[string, string], done Map[string, lintPackageRead]) (lintRun, bool, Map[string, []lint.Fix]) fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes | io.Stderr {
 	let opts = LintOptions{Paths: paths, Presets: []string{}, LintConfig: "", LintConfigSet: false, Rules: []string{}, Gate: 0.0, GateSet: false, Strict: false, Json: false, Fresh: false, Jobs: run.Workers, Help: false, HelpAll: false}
 	let wantWorkspace = lint.WorkspaceRulesOn(conf)
-	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), done)
+	let loaded = try loadLintWorkspace(opts, workDir, environ, glossaries, lint.NeedsProgram(conf), wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), copystore.None(), done)
 	let res = if wantWorkspace { lint.RunWithWorkspace(conf, loaded.Input, loaded.Workspace) } else { lint.Run(conf, loaded.Input) }
 	let said = io.NewRecorder()
-	let ratchetOk = if wantWorkspace { with context { io.Stderr: said } { checkDuplicateRatchets(workDir, paths, conf, res) } } else { true }
+	let ratchetOk = if wantWorkspace { with context { io.Stderr: said } { checkDuplicateRatchets(workDir, paths, conf, res, false) } } else { true }
 	let mut lines = LintLines(loaded.CheckDiags, res)
 	if said.Text() != "" {
 		lines = lines.Append(Remaining{File: "", Line: 0, Column: 0, Code: "RATCHET", Text: strings.TrimSuffix(said.Text(), "\n")})
@@ -831,7 +862,7 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 	let tree = syntax.Parse(out)
 	(*counts).Parsed = (*counts).Parsed + 1
 	let f = factsOf(tree, out, disp)
-	lawcache.Keep(run.Store, fileKey(run.Tool, report.Revision(out)), encodeFacts(f))
+	storeKeep(run.Store, fileKey(run.Tool, report.Revision(out)), encodeFacts(f))
 	let held = keep.Get(s.Path) != option.None
 	(*srcs)[i] = src{Path: s.Path, Text: if held { out } else { "" }, Digest: report.Revision(out), Facts: f, Known: true, Tree: if held { option.Some[syntax.Parsed]{tree} } else { option.None }}
 	*rewritten = (*rewritten).Append(disp + ": " + rule)
@@ -845,7 +876,7 @@ func fixFile(run CheckRun, srcs mut []src, i int, fixes []lint.Fix, rule string,
 // unformatted file rewritten in place (reported under CI); one report of
 // what was rewritten and what remains, in report order.
 func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun) CheckOutcome fails driver.DiscoverError | driver.ParseError | driver.CycleError | fs.NotFound | fs.Denied | fs.Failed | lintConfigFail needs fs.Files | fs.Writes | io.Stderr {
-	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0}
+	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
 	let store = try driver.Discover(workDir, opts.Paths)
 	let stdDir = resolveStdDir(opts.StdDir, store.Root, workDir)
 	let (conf, glossaries) = if run.Select.Lint {
@@ -895,7 +926,16 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 	let mut rewritten = []string{}
 	let mut left = []Remaining{}
 	let mut done = Map[string, lintPackageRead]{}
-	prepare(run, groupsOf(run, srcs, at, lintStore, lintReads), &srcs, keep, lintStore, copiesOnly, workDir, &done, &rewritten, &left, &counts)
+	let memo = if lintReads && copiesOnly && !run.Fresh { copystore.Load(run.Copies, lintStore.Root) } else { copystore.NoMemo() }
+	prepare(run, groupsOf(run, srcs, at, lintStore, lintReads), &srcs, keep, lintStore, copiesOnly, memo, workDir, &done, &rewritten, &left, &counts)
+	let mut entries = []copystore.Entry{}
+	for _, r in done {
+		match r.Entry {
+		case option.Some{e}:
+			entries = entries.Append(e)
+		case option.None:
+		}
+	}
 	let mut lintPassed = true
 	// Lint runs before the type check: its package reads (done) die with
 	// it, so the two never hold their working sets at once.
@@ -953,10 +993,10 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 					}
 				}
 				if changed.Len() == 0 {
-					lawcache.Keep(run.Store, cur, encodeLint(r))
+					storeKeep(run.Store, cur, encodeLint(r))
 					let after = lintKey(run, lintStore, at, srcs, workDir, opts.Paths, glossaries, std, &counts)
 					if after != cur && ratchetOk {
-						lawcache.Keep(run.Store, after, encodeLint(r))
+						storeKeep(run.Store, after, encodeLint(r))
 					}
 					result = r
 					more = false
@@ -977,6 +1017,10 @@ func CheckAll(opts CheckOptions, workDir string, environ []string, run CheckRun)
 		lintPassed = lr.Passed
 	}
 	done = Map[string, lintPackageRead]{}
+	if entries.Len() > 0 {
+		let saveTo = if memo.Path == "" && run.Copies.Dir != "" { copystore.Load(run.Copies, lintStore.Root) } else { memo }
+		copystore.Save(saveTo, entries)
+	}
 	let rep = if run.Select.Types {
 		try typeCheck(run, store, at, &srcs, workDir, stdDir, std, &counts)
 	} else {
@@ -1078,12 +1122,15 @@ func filesOf(mem fstest.Memory, paths []string) string {
 
 // runMemory is ergo check over mem at /ws with store, on workers, writing
 // or not; a run that fails is one remaining line naming the failure.
-func runMemory(mem fstest.Memory, store lawcache.Store, workers int, write bool) CheckOutcome {
+func runMemory(mem fstest.Memory, store CheckStore, workers int, write bool) CheckOutcome { runMemoryWith(mem, store, copystore.None(), workers, write) }
+
+// runMemoryWith is runMemory reading lint's packages through copies.
+func runMemoryWith(mem fstest.Memory, store CheckStore, copies copystore.Store, workers int, write bool) CheckOutcome {
 	let opts = ParseCheckOptions([]string{}) catch {
 	case FlagError:
 		return failedOutcome("options")
 	}
-	let run = CheckRun{Store: store, Tool: "process:law", Workers: workers, Write: write, Fresh: false, Select: Selection{Format: true, Lint: true, Types: true}}
+	let run = CheckRun{Store: store, Copies: copies, Tool: "process:law", Workers: workers, Write: write, Fresh: false, Select: Selection{Format: true, Lint: true, Types: true}}
 	with context { fs.Files: mem, fs.Writes: mem, io.Stderr: io.NewRecorder() } {
 		CheckAll(opts, "/ws", []string{}, run) catch {
 		case driver.DiscoverError, driver.ParseError, driver.CycleError, fs.NotFound, fs.Denied, fs.Failed, lintConfigFail:
@@ -1093,7 +1140,7 @@ func runMemory(mem fstest.Memory, store lawcache.Store, workers int, write bool)
 }
 
 func failedOutcome(why string) CheckOutcome {
-	CheckOutcome{Report: CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}, Rewritten: []string{}, Remaining: []Remaining{Remaining{File: "", Line: 0, Column: 0, Code: "FAILED", Text: "failed: " + why}}, Passed: false, Counts: CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0}}
+	CheckOutcome{Report: CheckReport{Checked: false, PolicyPassed: false, Packages: []string{}, WaveCount: uint32(0), Revision: "", Diagnostics: []CheckFinding{}}, Rewritten: []string{}, Remaining: []Remaining{Remaining{File: "", Line: 0, Column: 0, Code: "FAILED", Text: "failed: " + why}}, Passed: false, Counts: CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}}
 }
 
 // printedLines is every line texts print, sorted, each once.
@@ -1125,7 +1172,7 @@ func separateRuns(mem fstest.Memory, files []string) (string, bool) {
 	}
 	let lintOut = io.NewRecorder()
 	let lintCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: lintOut, io.Stderr: io.NewRecorder() } {
-		RunLint([]string{}, "/ws", []string{})
+		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
 	}
 	let rep = with context { fs.Files: mem } {
 		let store = driver.Discover("/ws", []string{}) catch {
@@ -1168,7 +1215,7 @@ func editsOf(seed int, steps int) []Map[string, string] {
 law CheckAllAgreesWithParts(seed int) {
 	let workers = []int{1, 2, 4}[(if seed < 0 { -seed } else { seed })%3]
 	let paths = []string{checkPath("a"), checkPath("b"), checkPath("c")}
-	let store = lawcache.Memory("process:law")
+	let store = MemoryCheckStore()
 	let mut warm = fstest.NewMemory()
 	let mut ok = true
 	for i, state in editsOf(seed, 3) {
@@ -1197,8 +1244,8 @@ law CheckAllAgreesWithParts(seed int) {
 		}
 		let ref = memoryOf(fixedFiles)
 		let w = runMemory(warm, store, workers, true)
-		let c = runMemory(cold, lawcache.Memory("process:cold"), 1, true)
-		let o = runMemory(other, lawcache.Memory("process:other"), 4, true)
+		let c = runMemory(cold, MemoryCheckStore(), 1, true)
+		let o = runMemory(other, MemoryCheckStore(), 4, true)
 		let again = runMemory(warm, store, workers, true)
 		let (refLines, refPassed) = separateRuns(ref, paths)
 		let printed = func(x CheckOutcome) string { CheckOutcomeText(CheckOutcome{..x, Counts: c.Counts}) }
@@ -1217,7 +1264,7 @@ law CheckInCIReportsInsteadOfWriting(seed int) {
 	let state = editsOf(seed, 0)[0]
 	let mem = memoryOf(state)
 	let before = filesOf(mem, paths)
-	let out = runMemory(mem, lawcache.Memory("process:ci"), 2, CIWrites([]string{"CI=true"}))
+	let out = runMemory(mem, MemoryCheckStore(), 2, CIWrites([]string{"CI=true"}))
 	let mut dirty = []string{}
 	for p in paths {
 		let text = maps.GetOr(state, p, "")
@@ -1239,7 +1286,7 @@ law CheckInCIReportsInsteadOfWriting(seed int) {
 test CheckAllCountsTheWorkAnEditReaches {
 	let state = editsOf(0, 0)[0]
 	let mem = memoryOf(state)
-	let store = lawcache.Memory("process:counts")
+	let store = MemoryCheckStore()
 	let first = runMemory(mem, store, 2, true)
 	assert first.Passed
 	assert first.Counts.Diagnosed == 3
@@ -1267,11 +1314,40 @@ test CheckAllCountsTheWorkAnEditReaches {
 	assert root.Counts.Parsed == 3
 }
 
+// CheckAllLintParsesOnlyWhatAnEditReaches: with lint reading only copies
+// (its configuration turns off the two rules that read trees)
+// and its copy store kept across runs, an edit of a body in c (a leaf; d
+// is a fourth package nothing imports) parses c once (its facts) and the
+// files c's type check loads (a and b): lint parses nothing more, and d is
+// not parsed. Without the copy store lint parses d's file as well.
+law CheckAllLintParsesOnlyWhatAnEditReaches(workers int) {
+	let n = []int{1, 2, 4}[(workers%3+3)%3]
+	let mut files = editsOf(0, 0)[0]
+	files["/ws/d/d.ergo"] = "func Inc(n int) int {\n\tn + 1\n}\n"
+	files["/ws/ergo.lint.json"] = `{"version":1,"rules":{"one-field-key":"off","redundant-type-args":"off"}}`
+	let edited = strings.ReplaceAll(checkVariant("c", 0), "* 2", "* 3")
+	let parses = func(copies copystore.Store) (int, int, int) {
+		let mem = memoryOf(files)
+		let store = MemoryCheckStore()
+		let first = runMemoryWith(mem, store, copies, n, true)
+		let warm = runMemoryWith(mem, store, copies, n, true)
+		mem.WriteFile(checkPath("c"), edited) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return (-1, -1, -1)
+		}
+		let after = runMemoryWith(mem, store, copies, n, true)
+		(if first.Passed { warm.Counts.Parsed } else { -1 }, after.Counts.Parsed, after.Counts.LintParsed)
+	}
+	let (warmKept, kept, keptLint) = parses(copystore.Store{Dir: "/cache/lint", Tool: "t", Exe: "/bin/ergo", Run: "7"})
+	let (_, none, noneLint) = parses(copystore.None())
+	warmKept == 0 && kept == 3 && keptLint == 0 && none == 4 && noneLint == 3
+}
+
 // A file an editor changes after ergo check read it is not rewritten.
 test CheckAllLeavesAFileChangedWhileItRan {
 	let mem = memoryOf(Map[string, string]{"/ws/ergo.mod": "module sample\n", checkPath("a"): checkVariant("a", 1)})
-	let run = CheckRun{Store: lawcache.Memory("process:stale"), Tool: "process:stale", Workers: 1, Write: true, Fresh: false, Select: Selection{Format: true, Lint: false, Types: false}}
-	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0}
+	let run = CheckRun{Store: MemoryCheckStore(), Copies: copystore.None(), Tool: "process:stale", Workers: 1, Write: true, Fresh: false, Select: Selection{Format: true, Lint: false, Types: false}}
+	let mut counts = CheckCounts{Read: 0, Parsed: 0, Loaded: 0, Diagnosed: 0, Rewritten: 0, Linted: 0, Hits: 0, Misses: 0, LintParsed: 0}
 	let mut srcs = with context { fs.Files: mem } {
 		sources(run, []string{checkPath("a")}, "/ws", &counts) catch {
 		case fs.NotFound, fs.Denied, fs.Failed:
@@ -1287,7 +1363,7 @@ test CheckAllLeavesAFileChangedWhileItRan {
 	with context { fs.Files: mem, fs.Writes: mem } {
 		let mut done = Map[string, lintPackageRead]{}
 		let at = Map[string, int]{checkPath("a"): 0}
-		prepare(run, groupsOf(run, srcs, at, driver.NewPkgStore("/ws", "/ws"), false), &srcs, Map[string, bool]{}, driver.NewPkgStore("/ws", "/ws"), false, "/ws", &done, &rewritten, &left, &counts)
+		prepare(run, groupsOf(run, srcs, at, driver.NewPkgStore("/ws", "/ws"), false), &srcs, Map[string, bool]{}, driver.NewPkgStore("/ws", "/ws"), false, copystore.NoMemo(), "/ws", &done, &rewritten, &left, &counts)
 	}
 	let now = mem.ReadFile(checkPath("a")) catch {
 	case fs.NotFound, fs.Denied, fs.Failed:

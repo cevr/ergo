@@ -5,10 +5,13 @@ import io
 import os
 import slices
 import strconv
+import compiler/build
 import compiler/obs/host
-import compiler/lawcache
 import compiler/report
-import option
+import compiler/lint/copystore
+import filepath
+import hex
+import sha256
 import go runtime
 
 // RunHost runs the self-hosted ergo CLI against ambient host capabilities,
@@ -55,14 +58,10 @@ func HostTooling(env Map[string, string], cores int, files fs.Host) Tooling need
 		}
 	}
 	let identity = if bytes == "" { "process:ergo" } else { report.Revision(bytes) }
-	let root = host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS)
-	let store = match lawcache.Open(files, files, root, identity) {
-	case option.Some{s}:
-		s
-	case option.None:
-		lawcache.Memory(identity)
-	}
-	Tooling{Identity: identity, Store: store, Workers: cores}
+	let root = if bytes == "" { "" } else { host.Root(env.Get("ERGO_CACHE"), env.Get("XDG_CACHE_HOME"), env.Get("HOME"), os.Current().OS) }
+	let self = HostSelf{Exe: exe, UnderGoTest: build.UnderGoTest(os.Self.Pid()), Pid: os.Self.Pid()}
+	let copies = if root == "" { copystore.None() } else { copystore.Store{Dir: filepath.Join([]string{root, copystore.DirName}), Tool: hex.Encode(sha256.Sum(bytes)), Exe: exe, Run: "\(self.Pid)"} }
+	Tooling{Identity: identity, Cache: root, Workers: cores, Self: self, Copies: copies}
 }
 
 func main() fails os.Exit needs os.Ambient {

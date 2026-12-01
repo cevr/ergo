@@ -1,6 +1,7 @@
 {
   "about": "compiler/lint: self-hosted DoD linter invariants across tables, strict JSON, config layering, filecase, file index, metrics, CSR graph, graph layout, policy, comments, suppressions, AST shapes, and semantic checks.",
   "mutants": [
+    {"name": "rsi-redundant-type-args-any-value", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/redundant_type_args.ergo", "decl": "argsGiven", "from": "if evidentType(p, value) != args[whole] {", "to": "if false {", "rule": "A type argument is redundant only when a value's own type gives it; Box[int64]{4} keeps its argument.", "killers": ["compiler/lint:RedundantTypeArgsFixRechecksClean"], "gap": "not-run-crunch"},
     {"name": "rsi-one-field-key-fix-keeps-key", "origin": "wf10 RSI-MUT-SLICE-AND-PATTERNS", "file": "compiler/lint/one_field_key.ergo", "decl": "oneFieldKeys", "from": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: at, Replace: end - at, Text: \"\"},", "to": "Fix:     Fix{Rule: \"one-field-key\", InsertAt: at, Replace: 0, Text: \"\"},", "rule": "The fix deletes the key and its colon, so the fixed program holds no finding.", "killers": ["compiler/lint:OneFieldKeyFixRechecksClean"], "gap": "not-run-crunch"},
     {
       "name": "lint-selfhost-byte-mask-lookup",
@@ -317,8 +318,8 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/lint/registry.ergo",
       "decl": "builtinPresetMap",
-      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\"},\n",
-      "to": "\tRecommended: []string{\"one-field-key\"},\n",
+      "from": "\tRecommended: []string{\"duplicate-func\", \"one-field-key\", \"redundant-type-args\"},\n",
+      "to": "\tRecommended: []string{\"one-field-key\", \"redundant-type-args\"},\n",
       "rule": "duplicate-func runs in a plain ergo lint with no configuration.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
     },
@@ -495,6 +496,50 @@
       "to": "\tf.Parsed.Failed\n",
       "rule": "A file holding a suppression keeps its tree, so the suppression is read.",
       "killers": ["compiler/lint:DuplicateFuncsReportTiersAndDestinations"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-field-bound",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "readField",
+      "from": "if n < 0 || n > r.text.Len()-start {",
+      "to": "if n < 0 {",
+      "rule": "A field longer than the text left is a broken text, never a slice past its end.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-own-kind",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "EncodePackageCopies",
+      "from": "\t\t\tPutField(&b, kind)\n",
+      "to": "\t\t\tPutField(&b, name)\n",
+      "rule": "The text keeps the kind of the declaration a copy is bound to.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-row",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "readPackageCopies",
+      "from": "Row: dense.IDAt(count, x.row)",
+      "to": "Row: dense.IDAt(count, 0)",
+      "rule": "A decoded copy keeps its declaration's row.",
+      "killers": ["compiler/lint:law:CopiesTextRoundTrips"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-keep-flags",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/lint/copiestext.ergo",
+      "decl": "PackageCopiesOf",
+      "from": "Keep: slices.Transform(u.Files, KeepsTree)",
+      "to": "Keep: slices.Transform(u.Files, func(f FileInput) bool { false })",
+      "rule": "A package's copies name the files whose tree a copies-only run keeps.",
+      "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
     }
   ]

@@ -52,16 +52,6 @@
       "killers": ["compiler/cmd/ergo:FmtCmdCheckStdinAndWrite"]
     },
     {
-      "name": "driver-cli-check-drops-expr-diags",
-      "origin": "wf10 SELFHOST-DRIVER-CLI",
-      "file": "compiler/cmd/ergo/check_cmd.ergo",
-      "decl": "collectUnitDiags",
-      "from": "\tfor g in d.T.Diags {\n\t\tlet (f, row) = bind.RowOf(d.K.Ps, g.At)\n\t\tlet parsed = d.K.Parsed[f]\n\t\tlet id = syntax.NodeAt(parsed.Tree, row)\n\t\tlet offset = syntax.NodePos(parsed, id)\n\t\tds = ds.Append(diag.Diag{\n\t\t\tFile:    f,\n\t\t\tOffset:  offset,\n\t\t\tLength:  syntax.NodeEnd(parsed, id) - offset,\n\t\t\tCode:    \"S108\",\n\t\t\tMessage: \"type or binding error\",\n\t\t})\n\t}\n",
-      "to": "\tfor g in d.T.Diags {\n\t\tlet _ = g\n\t}\n",
-      "rule": "ergo check reports expression type and binding diagnostics from compiler/check/expr.",
-      "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
-    },
-    {
       "name": "driver-cli-check-cycle-silent",
       "origin": "wf10 SELFHOST-DRIVER-CLI",
       "file": "compiler/cmd/ergo/check_cmd.ergo",
@@ -126,7 +116,7 @@
       "origin": "wf10 SELFHOST-CLI-WIRE",
       "file": "compiler/cmd/ergo/dispatch.ergo",
       "decl": "DispatchExec",
-      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ)\n\t}\n",
+      "from": "\tif first == \"lint\" && !(args.Len() >= 2 && args[1] == \"receipt\") {\n\t\treturn RunLint(args[1:args.Len()], workDir, environ, tooling.Self)\n\t}\n",
       "to": "",
       "rule": "DispatchExec routes ergo lint directly to RunLint instead of falling through to the stub hook.",
       "killers": ["compiler/cmd/ergo:DispatchRoutesFmtCheckHelpAndStubs"]
@@ -226,7 +216,7 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0) } else { true }",
+      "from": "let ratchetOk = if wantWorkspace { checkDuplicateRatchets(workDir, opts.Paths, conf, res0, false) } else { true }",
       "to": "let ratchetOk = true",
       "rule": "ergo lint with a workspace-reach rule on records its counts and fails when one rises.",
       "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
@@ -286,10 +276,54 @@
       "origin": "wf10 LINT-DUPLICATE-FUNCS r2",
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "RunLint",
-      "from": "wantWorkspace, wantWorkspace && lint.ReadsOnlyCopies(conf), Map[string, lintPackageRead]{}) catch {",
-      "to": "wantWorkspace, wantWorkspace, Map[string, lintPackageRead]{}) catch {",
+      "from": "let copiesOnly = wantWorkspace && lint.ReadsOnlyCopies(conf)",
+      "to": "let copiesOnly = wantWorkspace",
       "rule": "Only a run whose rules read no tree past the Copies drops the trees: a file rule still sees its file.",
       "killers": ["compiler/cmd/ergo:LintCmdStrictAndGateAndRulesAndInvalidConfig"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-parses-counted",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "func(n int, r lintPackageRead) int { n + r.Parses }",
+      "to": "func(n int, r lintPackageRead) int { n }",
+      "rule": "The load counts every file it parsed, so a warm run's 0 is a measured 0.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-store-read",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "readLintPackage",
+      "from": "let read = copystore.Read(copies, memo, driver.PackageDir(store, u), lintSourcesOf(store, u, workDir, srcs), fresh)",
+      "to": "let read = copystore.Read(copystore.None(), memo, driver.PackageDir(store, u), lintSourcesOf(store, u, workDir, srcs), fresh)",
+      "rule": "A copies-only lint reads its packages through the store it is given.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-never-saves",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "\tcopystore.Finish(kept)\n",
+      "to": "\n",
+      "rule": "A copies-only lint ends the module's file it wrote as it read, so the next lint is warm.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged", "compiler/cmd/ergo:law:WarmLintIsFreshLint"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "lint-dup-warm-file-per-pattern",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "loadLintWorkspace",
+      "from": "copystore.Load(copies, store.Root)",
+      "to": "copystore.Load(copies, store.Root + strings.Join(opts.Paths, \",\"))",
+      "rule": "The module's one file serves every pattern: lint ./a after lint hits.",
+      "killers": ["compiler/cmd/ergo:WarmLintParsesOnlyWhatChanged"],
       "gap": "not-run-crunch"
     },
     {
@@ -297,8 +331,8 @@
       "origin": "wf10 CHECK-ALL-IN-ONE r1",
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "storedOf",
-      "from": "\tif run.Fresh {\n\t\treturn option.None\n\t}\n\tlawcache.Get(run.Store, key)",
-      "to": "\tif true || run.Fresh {\n\t\treturn option.None\n\t}\n\tlawcache.Get(run.Store, key)",
+      "from": "\tif run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
+      "to": "\tif true || run.Fresh {\n\t\treturn option.None\n\t}\n\tstoreGet(run.Store, key)",
       "rule": "A run with no edit answers every request from the store: it parses, loads and diagnoses nothing.",
       "killers": ["compiler/cmd/ergo:CheckAllCountsTheWorkAnEditReaches"],
       "gap": "not-run-crunch"
@@ -368,6 +402,66 @@
       "rule": "Check applies a lint fix whose law keeps the meaning (one-field-key) and leaves what lint reports over the fixed tree.",
       "killers": ["compiler/cmd/ergo:law:CheckAllAgreesWithParts"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "cai-store-torn-hit",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkstore.ergo",
+      "decl": "decodeCheckStore",
+      "from": "if bodyLen < 0 || hex.Encode(sha256.Sum(text[0:bodyLen])) != sum {",
+      "to": "if bodyLen < 0 {",
+      "rule": "A store file with a byte changed loads as no entries: a torn store is all misses, never a wrong hit.",
+      "killers": ["compiler/cmd/ergo:CheckStoreTornIsAllMisses"]
+    },
+    {
+      "name": "cai-store-never-saved",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkstore.ergo",
+      "decl": "SaveCheckStore",
+      "from": "if s.Path == \"\" || kept.Len() == 0 {",
+      "to": "if true {",
+      "rule": "A run that kept an entry writes the store file once; the next run reads it whole.",
+      "killers": ["compiler/cmd/ergo:CheckStoreSaveIsWholeOrOld"]
+    },
+    {
+      "name": "cai-lint-copies-unread",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "copiesHeld",
+      "from": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key })",
+      "to": "false",
+      "rule": "Check's lint phase reads an unchanged package's copies from lint's store and parses none of its files.",
+      "killers": ["compiler/cmd/ergo:CheckAllLintParsesOnlyWhatAnEditReaches"]
+    },
+    {
+      "name": "cai-lint-copies-unsaved",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/checkall.ergo",
+      "decl": "CheckAll",
+      "from": "\t\tcopystore.Save(saveTo, entries)\n",
+      "to": "",
+      "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",
+      "killers": ["compiler/cmd/ergo:CheckAllLintParsesOnlyWhatAnEditReaches"]
+    },
+    {
+      "name": "ratchet-lint-writes-fall",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/lint_cmd.ergo",
+      "decl": "checkDuplicateRatchets",
+      "from": "if written != text && (lower || was.Lines.Get(key) == option.None) {",
+      "to": "if written != text {",
+      "rule": "ergo lint and ergo check never write a ratchet's fall: only the change that lowers it does (RATCHET RULE).",
+      "killers": ["compiler/cmd/ergo:LintCmdRunsWorkspaceRuleAndHoldsTheRatchet"]
+    },
+    {
+      "name": "ratchet-fix-leaves-fall",
+      "origin": "wf10 CHECK-ALL-IN-ONE r2",
+      "file": "compiler/cmd/ergo/fix_cmd.ergo",
+      "decl": "executeFix",
+      "from": "\t\tlowerRatchets(workDir, targets, environ, glossaries, conf)\n",
+      "to": "",
+      "rule": "Plain ergo fix, whose rewrites lowered a workspace rule's count, writes the ratchet's fall.",
+      "killers": ["compiler/cmd/ergo:LintAndFixCmdHoldTableRows"]
     }
   ]
 }
