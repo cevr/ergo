@@ -1,0 +1,162 @@
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+
+// listValue is the value of a statement list (a case's or an arm's body):
+// its last statement's, as want.
+func listValue(pb mut Pb, fb mut Fb, l syntax.List, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let k = syntax.Len(l)
+	if k == 0 {
+		return unitLocal(fb)
+	}
+	for i in 0..k-1 {
+		try stmt(pb, fb, syntax.Item(tr, l, i))
+	}
+	try valueOf(pb, fb, syntax.Item(tr, l, k-1), want)
+}
+
+// armList lowers a case's body into the join local d (unit: for effect).
+func armList(pb mut Pb, fb mut Fb, d int, l syntax.List) fails Refused {
+	let want = fb.locals[d]
+	let v = try listValue(pb, fb, l, want)
+	if want < 0 {
+		fb.locals[d] = fb.locals[v]
+	}
+	if fb.locals[d] == mir.TUnit {
+		return
+	}
+	let c = try coerce(pb, fb, v, fb.locals[d])
+	emit(fb, ins(mir.OMove, d, c, -1, -1))
+}
+
+// patName is the type name a pattern names (Circle, option.None,
+// option.Some[int]): its last identifier.
+func patName(fb Fb, p dense.ID[syntax.Node]) string {
+	match syntax.ViewOf(fb.p.Tree, p) {
+	case syntax.Name:
+		text(fb, p)
+	case syntax.SelectorExpr as se:
+		text(fb, se.Sel)
+	case syntax.IndexExpr as ie:
+		patName(fb, ie.X)
+	case syntax.ParenExpr as pe:
+		patName(fb, pe.X)
+	case _:
+		""
+	}
+}
+
+// variantIndex is the index of the variant of union u named name.
+func variantIndex(pb Pb, u int, name string) int {
+	for i, v in pb.tab.Types[u].Variants {
+		if pb.tab.Types[v].Name == name {
+			return i
+		}
+	}
+	-1
+}
+
+// patTest emits the test of pattern p on the subject s: on a match it
+// falls through, else it jumps to no; it gives the local a binding (case
+// T as x) names: the variant's payload, else s.
+func patTest(pb mut Pb, fb mut Fb, p dense.ID[syntax.Node], s int, no int) int fails Refused {
+	let tr = fb.p.Tree
+	let st = fb.locals[s]
+	let tt = pb.tab.Types[st]
+	match syntax.ViewOf(tr, p) {
+	case syntax.ParenExpr as pe:
+		return try patTest(pb, fb, pe.X, s, no)
+	case syntax.AsPattern as ap:
+		let inner = try patTest(pb, fb, ap.X, s, no)
+		if text(*fb, ap.Name) != "_" {
+			let b = newLocal(fb, fb.locals[inner])
+			emit(fb, ins(mir.OMove, b, inner, -1, -1))
+			fb.vars = fb.vars.Put(pnodeIx(*fb, ap.Name), b)
+		}
+		return inner
+	case _:
+	}
+	let name = patName(*fb, p)
+	if name == "_" {
+		return s
+	}
+	if tt.Kind == mir.KUnion {
+		let vi = variantIndex(*pb, st, name)
+		if vi < 0 {
+			return refuse("match: \(name) is no variant of \(tt.Name)")
+		}
+		let tag = newLocal(fb, mir.TInt)
+		emit(fb, ins(mir.OTag, tag, s, -1, -1))
+		let want = constInt(fb, mir.TInt, vi)
+		let c = newLocal(fb, mir.TBool)
+		emit(fb, ins(mir.OBin, c, tag, want, mir.BEq))
+		let body = newLabel(fb)
+		emit(fb, ins(mir.OBranch, -1, c, body, no))
+		label(fb, body)
+		let pl = newLocal(fb, tt.Variants[vi])
+		emit(fb, ins(mir.OPayload, pl, s, -1, -1))
+		return pl
+	}
+	match syntax.ViewOf(tr, p) {
+	case syntax.BasicLit:
+	case syntax.UnaryExpr:
+	case syntax.Name:
+		if name != "true" && name != "false" {
+			return refuse("match: pattern \(name) on a \(tt.Name)")
+		}
+	case _:
+		return refuse("match: pattern kind \(syntax.KindOf(tr, p)) on a \(tt.Name)")
+	}
+	let v = try exprTo(pb, fb, p, st)
+	let c = newLocal(fb, mir.TBool)
+	emit(fb, ins(mir.OBin, c, s, v, mir.BEq))
+	let hit = newLabel(fb)
+	emit(fb, ins(mir.OBranch, -1, c, hit, no))
+	label(fb, hit)
+	s
+}
+
+// matchValue lowers a match: each case's patterns tested in order, the
+// first that matches runs its body; a match no case takes is a defect
+// (the checker proved it exhaustive, so it is unreachable).
+func matchValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ts syntax.TypeSwitchStmt, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let s = try lowerExpr(pb, fb, ts.Subject, -1)
+	let d = joinLocal(pb, fb, n, want)
+	let end = newLabel(fb)
+	for i in 0..syntax.Len(ts.Clauses) {
+		let cn = syntax.Item(tr, ts.Clauses, i)
+		let cc = match syntax.ViewOf(tr, cn) {
+		case syntax.CaseClause as c:
+			c
+		case _:
+			return refuse("match: clause kind \(syntax.KindOf(tr, cn))")
+		}
+		let k = syntax.Len(cc.List)
+		let body = newLabel(fb)
+		let next = newLabel(fb)
+		for j in 0..k {
+			let p = syntax.Item(tr, cc.List, j)
+			let miss = if j == k-1 { next } else { newLabel(fb) }
+			let _ = try patTest(pb, fb, p, s, miss)
+			jump(fb, body)
+			if j < k-1 {
+				label(fb, miss)
+			}
+		}
+		if k == 0 {
+			jump(fb, body)
+		}
+		label(fb, body)
+		try armList(pb, fb, d, cc.Body)
+		jump(fb, end)
+		label(fb, next)
+	}
+	emit(fb, ins(mir.ODefect, -1, strIndex(pb, "panic: match: no case matched"), -1, -1))
+	label(fb, end)
+	if fb.locals[d] < 0 {
+		fb.locals[d] = mir.TUnit
+	}
+	d
+}

@@ -1,0 +1,90 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import compiler/ssaopt
+import option
+
+// The lowering of slices: literals, an element by index, and a length.
+
+// emitSliceLit lowers a slice literal: a block of its elements' words, or
+// none for an empty one.
+func emitSliceLit(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.SliceLit) fails nativeplan.NotLowered {
+	let n = x.Elems.Len()
+	let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Dst]].Elem)
+	if n == 0 {
+		objfmt.MovImm64(a, rax, uint64(0))
+	} else {
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*ew*n))
+		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+		objfmt.MovImm64(a, rdx, uint64(0))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
+		let ok = objfmt.NewLabel(a)
+		objfmt.CmpImm32(a, rax, 0)
+		objfmt.Jne(a, ok)
+		objfmt.CallSym(a, c.oom)
+		objfmt.BindLabel(a, ok)
+		for i, e in x.Elems {
+			for w in 0..ew {
+				loadWord(a, c.fr, e, w, rcx)
+				objfmt.StoreMem(a, rcx, rax, 8*(ew*i+w))
+			}
+		}
+	}
+	storeWord(a, c.fr, x.Dst, 0, rax)
+	objfmt.MovImm64(a, rax, uint64(n))
+	storeWord(a, c.fr, x.Dst, 1, rax)
+	storeWord(a, c.fr, x.Dst, 2, rax)
+}
+
+// emitIndex lowers xs[i] of a slice: Go's bounds defect, else the
+// element's words (or the field's).
+func emitIndex(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.Index) fails nativeplan.NotLowered {
+	if slotKind(*c, x.Slice) != nativeobj.KSlice {
+		return nativeplan.Refuse("lower", "Index of "+nativeplan.KindName(slotKind(*c, x.Slice)), "only slice indexing is lowered")
+	}
+	let ri = regOr(a, c.fr, x.Idx, 0, rax)
+	if c.fr.bounded.Get(x.Dst) == option.None && c.fr.rechecked.Get(c.at) == option.None {
+		let ok = objfmt.NewLabel(a)
+		let rl = regOr(a, c.fr, x.Slice, 1, rcx)
+		objfmt.CmpRR(a, ri, rl)
+		objfmt.Jcc(a, uint8(0x2), ok)
+		defectIndexOf(a, *c, ri, rl)
+		objfmt.BindLabel(a, ok)
+	}
+	let ew = try nativeplan.SlotWords(c.p, c.p.Types[c.f.Slots[x.Slice]].Elem)
+	if ew == 1 && x.Fields.Len() == 0 {
+		let d = dstOr(c.fr, x.Dst, 0, rax)
+		a.LoadIndex(d, regOr(a, c.fr, x.Slice, 0, rcx), ri, 8)
+		storeWord(a, c.fr, x.Dst, 0, d)
+		return
+	}
+	// An element of ew words (a []string's: data, length; a record's
+	// fields) starts at word idx*ew of the block; only the words of
+	// the field read are loaded.
+	try emitIndexWords(a, *c, x, ri, ew)
+	try dupLoaded(a, o, *c, x.Dst)
+}
+
+// emitLen lowers the length of a string or a slice: its word 1.
+func emitLen(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.Len) fails nativeplan.NotLowered {
+	if c.fr.lens.Get(x.Dst) != option.None {
+		return
+	}
+	if slotKind(*c, x.Src) == nativeobj.KSlice {
+		moveWord(a, c.fr, x.Dst, 0, x.Src, 1)
+		return
+	}
+	if slotKind(*c, x.Src) != nativeobj.KString {
+		return nativeplan.Refuse("lower", "Len of "+nativeplan.KindName(slotKind(*c, x.Src)), "only string and slice length is lowered")
+	}
+	moveWord(a, c.fr, x.Dst, 0, x.Src, 1)
+}
+
+// defectIndexOf calls the index defect with the index in ri and the
+// length in rl (either may be the other's argument register).
+func defectIndexOf(a mut objfmt.Amd64Asm, c fnCtx, ri uint8, rl uint8) {
+	for m in ssaopt.Sequence([]ssaopt.Move{ssaopt.Move{Dst: objfmt.X64Rdi, Src: ri}, ssaopt.Move{Dst: objfmt.X64Rsi, Src: rl}}, rdx) {
+		objfmt.MovRR(a, m.Dst, m.Src)
+	}
+	callDefect(a, c.index, c.fr.leaf)
+}

@@ -1,0 +1,148 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import compiler/ssaopt
+
+// The lowering of calls: a call of a function by name and a function's
+// address.
+
+// emitCallOp lowers a call: a hand-over's argument is shared first, and a
+// float primitive is inline.
+func emitCallOp(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
+	let ho = handOverArg(x.Target)
+	if ho >= 0 && ho < x.Args.Len() {
+		let mut want = []int{}
+		try emitShareArg(a, o, *c, x.Args[ho], &want)
+	}
+	if !emitFloatPrimitive(a, *c, x) {
+		try emitCall(a, o, *c, x)
+	}
+}
+
+// emitFuncAddr lowers a function's address, for the runtime to call by the C
+// ABI.
+func emitFuncAddr(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.FuncAddr) fails nativeplan.NotLowered {
+	// The runtime calls the function by the C ABI: it must be one the
+	// internal convention passes the same way (compiler/nativeabi).
+	let ti = targetIndex(c.p, x.Target)
+	if ti >= 0 && !(try sameInBothABIs(c.p, c.p.Funcs[ti])) {
+		return nativeplan.Refuse("lower", "FuncAddr", "address of \(x.Target), whose arguments or results the C ABI passes otherwise")
+	}
+	let d = dstOr(c.fr, x.Dst, 0, rax)
+	objfmt.LeaRipSym(a, d, objfmt.EnsureUndefSym(o, x.Target), uint64(0))
+	storeWord(a, c.fr, x.Dst, 0, d)
+}
+
+func targetIndex(p nativeobj.Package, name string) int {
+	for i, f in p.Funcs {
+		if nativeobj.SymName(p, f.Name) == name {
+			return i
+		}
+	}
+	-1
+}
+
+func importedTarget(p nativeobj.Package, name string) bool {
+	for imp in p.Imports {
+		let pre = imp.Path + "."
+		if name.Len() > pre.Len() && name[0:pre.Len()] == pre {
+			return true
+		}
+	}
+	false
+}
+
+// sameInBothABIs says the C ABI passes f's arguments and results as the
+// internal convention does, so C code may call it through its address.
+func sameInBothABIs(p nativeobj.Package, f nativeobj.Func) bool fails nativeplan.NotLowered {
+	let sret = try returnsInMemory(p, f.Results, true)
+	if sret != try returnsInMemory(p, f.Results, false) {
+		return false
+	}
+	let first = if sret { 1 } else { 0 }
+	let types = f.Slots[0:f.Params.Len()]
+	let (ip, _) = try argPlaces(p, types, first, true)
+	let (cp, _) = try argPlaces(p, types, first, false)
+	ip == cp
+}
+
+func emitCall(a mut objfmt.Amd64Asm, o mut objfmt.Object, c fnCtx, x nativeobj.Call) fails nativeplan.NotLowered {
+	if targetIndex(c.p, x.Target) < 0 && !importedTarget(c.p, x.Target) && !isExternSym(x.Target) {
+		return nativeplan.Refuse("lower", "Call foreign", "call of \(x.Target) outside the package and its imports")
+	}
+	let internal = !isExternSym(x.Target)
+	let mut dstTypes = []int{}
+	for d in x.Dsts {
+		dstTypes = dstTypes.Append(c.f.Slots[d])
+	}
+	let sret = try returnsInMemory(c.p, dstTypes, internal)
+	let mut argTypes = []int{}
+	for s in x.Args {
+		argTypes = argTypes.Append(c.f.Slots[s])
+	}
+	let (places, sw) = try argPlaces(c.p, argTypes, if sret { 1 } else { 0 }, internal)
+	let multi = sret && x.Dsts.Len() != 1
+	let mut resWords = 0
+	if multi {
+		for d in x.Dsts {
+			resWords = resWords + c.fr.words[d]
+		}
+	}
+	let stackBytes = (8*(sw+resWords) + 15) / 16 * 16
+	if stackBytes > 0 {
+		objfmt.SubImm32(a, objfmt.X64Rsp, stackBytes)
+	}
+	for i, s in x.Args {
+		for w in 0..c.fr.words[s] {
+			if places[i] >= 0 {
+				loadWord(a, c.fr, s, w, argRegs[places[i]+w])
+			} else {
+				loadWord(a, c.fr, s, w, rax)
+				objfmt.StoreMem(a, rax, objfmt.X64Rsp, 8*(-places[i]-1+w))
+			}
+		}
+	}
+	if multi {
+		raw(a, []uint32{uint32(0x48), uint32(0x8D), uint32(0xBC), uint32(0x24)})
+		objfmt.U32(&a.Code, uint32(8*sw))
+	} else if sret {
+		leaRbp(a, objfmt.X64Rdi, -c.fr.off[x.Dsts[0]])
+	}
+	let sym = objfmt.EnsureUndefSym(o, x.Target)
+	objfmt.CallSym(a, sym)
+	if multi {
+		let mut at = sw
+		for d in x.Dsts {
+			for w in 0..c.fr.words[d] {
+				objfmt.LoadMem(a, rax, objfmt.X64Rsp, 8*at)
+				storeWord(a, c.fr, d, w, rax)
+				at = at + 1
+			}
+		}
+	}
+	if stackBytes > 0 {
+		objfmt.AddImm32(a, objfmt.X64Rsp, stackBytes)
+	}
+	if sret {
+		return
+	}
+	// The result words arrive in retRegs: those of slots in memory are
+	// stored first, then the register ones move as one parallel move.
+	let mut moves = []ssaopt.Move{}
+	let mut rw = 0
+	for d in x.Dsts {
+		for w in 0..c.fr.words[d] {
+			if rw >= retRegs.Len() || (!internal && rw >= 2) {
+				return nativeplan.Refuse("lower", "Call results", "more result words than result registers")
+			}
+			let r = regAt(c.fr, d, w)
+			if r == ssaopt.Mem {
+				storeWord(a, c.fr, d, w, retRegs[rw])
+			} else {
+				moves = moves.Append(ssaopt.Move{Dst: r, Src: retRegs[rw]})
+			}
+			rw = rw + 1
+		}
+	}
+	emitMoves(a, moves, callerScratch)
+}

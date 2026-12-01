@@ -1,0 +1,70 @@
+import compiler/nativeobj
+import compiler/nativeplan
+import compiler/objfmt
+import compiler/ssaopt
+
+// The lowering of interfaces: boxing a value, testing a box's type and
+// reading its payload.
+
+// emitMakeIface lowers the boxing of a value as an interface: its type word
+// and a block of its words.
+func emitMakeIface(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.MakeIface) fails nativeplan.NotLowered {
+	let st = c.f.Slots[x.Src]
+	if c.p.Types[st].Kind == nativeobj.KIface {
+		copyWords(a, c.fr, x.Dst, 0, x.Src, 0, 2)
+		return
+	}
+	if nativeplan.HoldsRC(c.p, st) && !nativeplan.IsRC(c.p, st) {
+		return nativeplan.Refuse("lower", "MakeIface", "boxing a value that holds a reference-counted value is not lowered yet")
+	}
+	let n = c.fr.words[x.Src]
+	if n == 0 {
+		objfmt.MovImm64(a, rax, uint64(0))
+	} else {
+		objfmt.MovImm64(a, objfmt.X64Rdi, uint64(8*n))
+		objfmt.MovImm64(a, objfmt.X64Rsi, uint64(0))
+		objfmt.MovImm64(a, rdx, uint64(0))
+		objfmt.CallSym(a, objfmt.EnsureUndefSym(o, "ergo_rc_alloc"))
+		let ok = objfmt.NewLabel(a)
+		objfmt.CmpImm32(a, rax, 0)
+		objfmt.Jne(a, ok)
+		objfmt.CallSym(a, c.oom)
+		objfmt.BindLabel(a, ok)
+		for w in 0..n {
+			loadWord(a, c.fr, x.Src, w, rcx)
+			objfmt.StoreMem(a, rcx, rax, 8*w)
+		}
+	}
+	// The data word first, then the type word straight into its register:
+	// the iface's words may be rax and rdx themselves (scratchOf reserves
+	// nothing after the allocation's call). A slot's words are all in
+	// registers or all in memory, so rax is free when word 0 is in memory.
+	storeWord(a, c.fr, x.Dst, 1, rax)
+	let r0 = regAt(c.fr, x.Dst, 0)
+	let t = if r0 != ssaopt.Mem { r0 } else { rax }
+	objfmt.MovImm64(a, t, uint64(TypeWord(c.p, st)))
+	storeWord(a, c.fr, x.Dst, 0, t)
+}
+
+// emitIfaceIs lowers the test of an interface's dynamic type.
+func emitIfaceIs(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.IfaceIs) fails nativeplan.NotLowered {
+	let yes = objfmt.NewLabel(a)
+	loadWord(a, c.fr, x.Iface, 0, rax)
+	objfmt.MovImm64(a, rcx, uint64(TypeWord(c.p, x.ConcreteType)))
+	objfmt.CmpRR(a, rax, rcx)
+	objfmt.MovImm64(a, rax, uint64(1))
+	objfmt.Je(a, yes)
+	objfmt.MovImm64(a, rax, uint64(0))
+	objfmt.BindLabel(a, yes)
+	storeWord(a, c.fr, x.Dst, 0, rax)
+}
+
+// emitIfaceData lowers the read of an interface's payload.
+func emitIfaceData(a mut objfmt.Amd64Asm, o mut objfmt.Object, c mut fnCtx, x nativeobj.IfaceData) fails nativeplan.NotLowered {
+	loadWord(a, c.fr, x.Iface, 1, rcx)
+	for w in 0..c.fr.words[x.Dst] {
+		objfmt.LoadMem(a, rax, rcx, 8*w)
+		storeWord(a, c.fr, x.Dst, w, rax)
+	}
+	try dupLoaded(a, o, *c, x.Dst)
+}

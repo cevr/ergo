@@ -1,0 +1,108 @@
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// Sequences: slices and strings (literals, index, slicing, the Len,
+// Append and Concat builtins). Owned by the sequences/maps/RC lane.
+
+// sliceLit is the slice literal cl of slice type t.
+func sliceLit(pb mut Pb, fb mut Fb, t int, cl syntax.CompositeLit) int fails Refused {
+	let tr = fb.p.Tree
+	let mut xs = []int{}
+	for i in 0..syntax.Len(cl.Elts) {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr:
+			return refuse("literal: a keyed slice element")
+		case _:
+		}
+		xs = xs.Append(try exprTo(pb, fb, e, pb.tab.Types[t].Elem))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OSlice, d, -1, -1, -1), Xs: xs})
+	d
+}
+
+// lenOf is len(x) of a slice or a string.
+func lenOf(pb mut Pb, fb mut Fb, x dense.ID[syntax.Node]) int fails Refused {
+	let v = try lowerExpr(pb, fb, x, -1)
+	let d = newLocal(fb, mir.TInt)
+	emit(fb, ins(mir.OLen, d, v, -1, -1))
+	d
+}
+
+// seqMethod is a builtin method of a sequence: x.Len(), x.Append(e),
+// x.Concat(y); rt is x's type.
+func seqMethod(pb mut Pb, fb mut Fb, ce syntax.CallExpr, se syntax.SelectorExpr, name string, rt int) int fails Refused {
+	let tr = fb.p.Tree
+	let nargs = syntax.Len(ce.Args)
+	let k = pb.tab.Types[rt].Kind
+	if (k == mir.KSlice || k == mir.KString) && name == "Len" && nargs == 0 {
+		return try lenOf(pb, fb, se.X)
+	}
+	if k == mir.KSlice && name == "Append" && nargs == 1 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let e = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), pb.tab.Types[rt].Elem)
+		let d = newLocal(fb, fb.locals[x])
+		emit(fb, ins(mir.OAppend, d, x, e, -1))
+		return d
+	}
+	if k == mir.KSlice && name == "Concat" && nargs == 1 {
+		let x = try lowerExpr(pb, fb, se.X, -1)
+		let y = try exprTo(pb, fb, syntax.Item(tr, ce.Args, 0), fb.locals[x])
+		let d = newLocal(fb, fb.locals[x])
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{x, y}, S: "concat"})
+		return d
+	}
+	refuse("call: builtin \(pb.tab.Types[rt].Name).\(name)")
+}
+
+// index is xs[i] of a slice or a string (a byte), bounds checked.
+func index(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], ie syntax.IndexExpr) int fails Refused {
+	let tr = fb.p.Tree
+	if syntax.Len(ie.Indices) != 1 {
+		return refuse("index: \(syntax.Len(ie.Indices)) indices")
+	}
+	let x = try lowerExpr(pb, fb, ie.X, -1)
+	let xt = pb.tab.Types[fb.locals[x]]
+	let i = try exprTo(pb, fb, syntax.Item(tr, ie.Indices, 0), mir.TInt)
+	if xt.Kind == mir.KSlice {
+		let d = newLocal(fb, xt.Elem)
+		emit(fb, ins(mir.OIndex, d, x, i, -1))
+		return d
+	}
+	if xt.Kind == mir.KString {
+		let d = newLocal(fb, mir.Int(&pb.tab, 1, false))
+		emit(fb, ins(mir.OIndex, d, x, i, -1))
+		return d
+	}
+	refuse("index: of a \(xt.Name)")
+}
+
+// sliceExpr is xs[a:b] of a slice or a string.
+func sliceExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SliceExpr) int fails Refused {
+	if se.Slice3 {
+		return refuse("slice: three indices")
+	}
+	let x = try lowerExpr(pb, fb, se.X, -1)
+	let xt = pb.tab.Types[fb.locals[x]]
+	if xt.Kind != mir.KSlice && xt.Kind != mir.KString {
+		return refuse("slice: of a \(xt.Name)")
+	}
+	let lo = match dense.Unpack(se.Low) {
+	case option.Some as l:
+		try exprTo(pb, fb, l.Value, mir.TInt)
+	case option.None:
+		-1
+	}
+	let hi = match dense.Unpack(se.High) {
+	case option.Some as h:
+		try exprTo(pb, fb, h.Value, mir.TInt)
+	case option.None:
+		-1
+	}
+	let d = newLocal(fb, fb.locals[x])
+	emit(fb, ins(mir.OSub, d, x, lo, hi))
+	d
+}
