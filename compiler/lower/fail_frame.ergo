@@ -255,6 +255,27 @@ func fallibleStmt(st fnb, node dense.ID[syntax.Node], success dense.ID[store.TKe
 			}
 		case option.None:
 		}
+	case syntax.AssignStmt:
+		if isTail && !unit {
+			return stop("fallible body must have a value tail")
+		}
+	case syntax.RangeStmt as r:
+		try fallibleLoop(st, r.Body, success, unit, members, isTail, exits)
+	case syntax.ForStmt as l:
+		try fallibleLoop(st, l.Body, success, unit, members, isTail, exits)
+	case _:
+		return stop("fallible body must have a value tail")
+	}
+}
+
+// A loop is never the value tail; the returns in its body are exits.
+func fallibleLoop(st fnb, body dense.ID[syntax.Node], success dense.ID[store.TKey], unit bool, members []dense.ID[store.TKey], isTail bool, exits mut []failureExit) fails Unported {
+	if isTail && !unit {
+		return stop("fallible body must have a value tail")
+	}
+	match syntax.ViewOf(st.p.Tree, body) {
+	case syntax.BlockStmt as b:
+		try fallibleBlock(st, b.List, success, unit, members, false, exits)
 	case _:
 		return stop("fallible body must have a value tail")
 	}

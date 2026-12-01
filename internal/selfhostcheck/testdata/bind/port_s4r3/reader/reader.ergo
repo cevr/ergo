@@ -183,3 +183,27 @@ type PortS4r3Code int
 type PortS4r3Coded { Code PortS4r3Code, Name string }
 
 func PortS4r3Mint(name string) PortS4r3Coded { PortS4r3Coded{Code: 4, Name: name} }
+
+func PortS4r3Sum(n int) int fails PortS4r3Bad {
+	let mut v = 0
+	for i in 0..n {
+		v = v + i
+		if v > 50 {
+			return PortS4r3Bad{Code: v}
+		}
+	}
+	v
+}
+
+func PortS4r3Scan(n int) fails os.Exit | PortS4r3Bad {
+	let mut v = 0
+	for i in 0..n {
+		v = v + i
+	}
+	if v > 9 {
+		return os.Exit{Code: 3, Message: "big"}
+	}
+	if v < 0 {
+		return PortS4r3Bad{Code: v}
+	}
+}

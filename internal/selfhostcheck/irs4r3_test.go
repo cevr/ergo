@@ -55,7 +55,9 @@ import (
 // spelling, runtime/v1.Exit with a runtime/v1.Code field (PortS4r3Leave), where
 // it stopped at "SHAPES: imported failure spelling", and a constant of a
 // named scalar field takes the field's type (PortS4r3Mint, and Leave's
-// Code: 4), where it stopped at "untyped field value".
+// Code: 4), where it stopped at "untyped field value"; and a loop in a fallible
+// body is a statement whose returns are exits (PortS4r3Sum, PortS4r3Scan),
+// where it stopped at "fallible body must have a value tail".
 // foldSitesOnly checks the table's law over the whole manifest.
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
@@ -222,6 +224,9 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3NoArgsUnitFlat",
 		"PortS4r3Leave",
 		"PortS4r3Mint",
+		"PortS4r3Sum",
+		"PortS4r3SumFlat",
+		"PortS4r3Scan",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",
