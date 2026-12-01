@@ -743,10 +743,10 @@ let dupPkgs = []wsPkg{
 // recPkgs is two packages of a test workspace beside dupPkgs: m/rec
 // declares records, m/use writes literals of them, one key of a record of
 // one field (twice, one suppressed) and type arguments its values give,
-// and a catch of one arm compact-catch reports.
+// a catch of one arm compact-catch reports and a case case-commas does.
 let recPkgs = []wsPkg{
 	wsPkg{path: "m/rec", imports: []int{}, entry: false, files: [](string, string){("rec/rec.ergo", "type Id { Text string }\ntype Box[T] { Value T }\ntype Two { A int, B int }\n")}},
-	wsPkg{path: "m/use", imports: []int{5}, entry: false, files: [](string, string){("use/use.ergo", "import m/rec\n\nfunc f() int {\n\tlet id = rec.Id{Text: \"x\"}\n\t// ergo-lint-disable-next-line one-field-key -- kept\n\tlet j = rec.Id{Text: \"y\"}\n\tlet b = rec.Box[int]{Value: 3}\n\tlet t = rec.Two{A: 1}\n\tlet _ = id\n\tlet _ = j\n\tlet _ = t\n\tb.Value\n}\n\ntype Bad {}\n\nfunc g(n int) int fails Bad {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc h() int {\n\tg(1) catch {\n\tcase Bad:\n\t\t0\n\t}\n}\n")}},
+	wsPkg{path: "m/use", imports: []int{5}, entry: false, files: [](string, string){("use/use.ergo", "import m/rec\n\nfunc f() int {\n\tlet id = rec.Id{Text: \"x\"}\n\t// ergo-lint-disable-next-line one-field-key -- kept\n\tlet j = rec.Id{Text: \"y\"}\n\tlet b = rec.Box[int]{Value: 3}\n\tlet t = rec.Two{A: 1}\n\tlet _ = id\n\tlet _ = j\n\tlet _ = t\n\tb.Value\n}\n\ntype Bad {}\n\nfunc g(n int) int fails Bad {\n\tif n < 0 {\n\t\treturn Bad\n\t}\n\tn\n}\n\nfunc h() int {\n\tg(1) catch {\n\tcase Bad:\n\t\t0\n\t}\n}\n\nfunc k(n int) int {\n\tmatch n {\n\tcase 1, 2:\n\t\t1\n\tcase _:\n\t\t0\n\t}\n}\n")}},
 }
 
 let copiesPkgs = dupPkgs.Concat(recPkgs).Concat([]wsPkg{wsPkg{path: "m/worth", imports: []int{}, entry: false, files: [](string, string){("worth/worth.ergo", "let Max = 3\n\nfunc f(n int) int { n }\n\ntest Kept {\n\tassert f(1) == 1\n\tassert Max == 3\n}\n\ntest Constant {\n\tassert 1 + 1 == 2\n}\n")}}})
@@ -797,7 +797,8 @@ test DuplicateFuncsReportTiersAndDestinations {
 // whichever packages carry them: duplicate-func through the Copies, and
 // the record-literal rules through the RecordFacts, a package's literal
 // of another package's record among them, compact-catch through the
-// Catches, and worthless-test through the WorthFacts.
+// Catches, case-commas through the Commas, and worthless-test through
+// the WorthFacts.
 law CopiesStandInForTrees(pick int) {
 	let (inp, ws) = workspaceOf(copiesPkgs, []string{"strings"})
 	let conf = Configure(DefaultConfig(), []string{}, Map[string, string]{}) catch {

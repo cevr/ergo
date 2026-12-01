@@ -868,7 +868,7 @@ func importedStd(
 // lowers N, and at 0 deletes the file (RSI-MUT-SLICE-AND-PATTERNS). A
 // rule here with no file (worthless-test, at 0) is an ordinary rule whose
 // findings fail the run, with no group ratchet.
-let ceilingRules = []string{"compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
+let ceilingRules = []string{"case-commas", "compact-catch", "one-field-key", "redundant-type-args", "worthless-test"}
 
 // holdCeilings is res with the findings of each rule a ceiling holds
 // taken out, whether every held rule is at or under its ceiling, and the

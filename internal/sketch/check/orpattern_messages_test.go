@@ -10,8 +10,7 @@ import (
 // TestOrPatternMessages pins the text and line of the diagnostics of
 // nested alternatives (FK7a; syntax/orpattern.go), which the property
 // TestNestedAlternativesMatchTheirExpansion compares by code and line only.
-// Mutants (syntax ledger): a top-level | reads as an expression
-// (orp-top-bar-text); | is admitted in a let pattern (orp-let-admitted);
+// Mutants (syntax ledger): | is admitted in a let pattern (orp-let-admitted);
 // a case past 64 patterns is admitted (orp-cap-missing); an alternative
 // covered by its sibling is said to be covered by an earlier case
 // (orp-covered-sibling-text).
@@ -22,8 +21,6 @@ func TestOrPatternMessages(t *testing.T) {
 		line      int
 		code, has string
 	}{
-		{"a top-level |", decls + "func f(u U) int {\n\tmatch u {\n\tcase A | B:\n\t\t1\n\t}\n}\n", 6, "S001",
-			"the alternatives of a case are separated by commas: case A, B:"},
 		{"| in a let", "func f() int {\n\tlet (a | b, c) = (1, 2)\n\ta + c\n}\n", 2, "S001",
 			"alternatives with | stand only in a case's patterns"},
 		{"past 64 patterns", "func f(x (int, int, int, int)) int {\n\tmatch x {\n\tcase (1 | 2 | 3, 1 | 2 | 3, 1 | 2 | 3, 1 | 2 | 3):\n\t\t1\n\tcase _:\n\t\t2\n\t}\n}\n", 3, "S001",
