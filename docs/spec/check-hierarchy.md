@@ -15,7 +15,7 @@ A check at level N that only restates what a level below N already decides is de
 
 ## What the lint decides
 
-`worthless-test` (L180; [tooling](../tooling.md#lint)) reports, from the package's source alone and with precision 1.00 by construction, a test or a top-level law of these classes, and an assert inside a test that folds to true:
+`worthless-test` (L180; [tooling](../tooling.md#lint)) reports, from the package's source alone and with precision 1.00 by construction, a test or a top-level law of these classes, and an assert inside a test that folds to true. It is in the recommended preset as an error: a plain `ergo lint` fails on one, and `ergo fix` (never `ergo check`) deletes it:
 
 - **constant**: every statement is a `let` or an `assert` of an expression that folds from literals and the test's own lets, and every assert folds to true (`assert 1 + 1 == 2`).
 - **restates-type** (level 1): the same, and an assert reads a field or the length of a literal the test builds, or compares two literals; the literal's type already says it.
