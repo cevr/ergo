@@ -1,0 +1,43 @@
+// Package nb2 is the direct backend's entry: a program checked from the
+// files fs.Files gives (a memory folder or the host's) and lowered to mir,
+// with no other I/O, so the compiler can run it in memory (milestone B*:
+// mir's interpreter running nb2 on hello).
+
+import compiler/check/load
+import compiler/check/modcheck
+import compiler/driver
+import compiler/nb2/fromcheck
+import compiler/nb2/mir
+import fs
+
+// Check is the program compiler/check loads for the packages targets
+// (folders relative to root) of the module at root, std read from std:
+// as ergo check loads one, through fs.Files only.
+func Check(root string, std string, targets []string) load.Program fails fromcheck.Refused needs fs.Files {
+	let st = driver.Discover(root, targets) catch {
+	case driver.DiscoverError as e:
+		return fromcheck.Refused{Why: "check: discover " + e.Reason}
+	case driver.ParseError as e:
+		return fromcheck.Refused{Why: "check: " + driver.FormatParseError(e)}
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "check: read"}
+	}
+	let (r, p) = modcheck.CheckLoaded(st, root, std, false, []string{}, 1) catch {
+	case driver.CycleError:
+		return fromcheck.Refused{Why: "check: import cycle"}
+	case fs.NotFound | fs.Denied | fs.Failed:
+		return fromcheck.Refused{Why: "check: read"}
+	}
+	if !r.Checked {
+		let d = r.Diagnostics[0]
+		return fromcheck.Refused{Why: "check: \(d.Code) \(d.Line):\(d.Column) \(d.Message)"}
+	}
+	p
+}
+
+// Compile is the mir program of the package rootPath's function entry
+// (and everything it calls), checked from root as Check does.
+func Compile(root string, std string, targets []string, rootPath string, entry string) mir.Program fails fromcheck.Refused needs fs.Files {
+	let p = try Check(root, std, targets)
+	try fromcheck.Program(p, rootPath, entry)
+}

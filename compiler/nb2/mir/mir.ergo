@@ -93,6 +93,16 @@ let OFuncRef = uint8(27)
 let OCallValue = uint8(28)
 let OIsFail = uint8(29)
 
+// OZero D: D holds the zero value (SSA form: a local read before any
+// assignment).
+let OZero = uint8(30)
+
+// ops: CORE (append only)
+
+// ops: POLY (append only)
+
+// ops: SEQ (append only)
+
 // Binary operators (OBin's C).
 let BAdd = 1
 let BSub = 2
@@ -137,6 +147,11 @@ type Func {
 	Code    []Ins,
 	Labels  int,
 	MutArgs []bool,
+	// SSA form (ssa.ergo): set by ToSSA; empty before.
+	SSA         bool,
+	LabelParams [][]int,
+	EdgeA       [][]int,
+	EdgeB       [][]int,
 }
 
 // Program is a lowered program: its types, functions and texts, and the
@@ -150,9 +165,15 @@ func NewTable() Table {
 	Intern(&t, scalar(KUnit, "unit", 0, 1))
 	Intern(&t, scalar(KBool, "bool", 1, 1))
 	Intern(&t, scalar(KInt, "int", 8, 8))
-	Intern(&t, scalar(KString, "string", 16, 8))
+	Intern(&t, scalar(KString, "string", StringBytes, 8))
 	t
 }
+
+// StringBytes and SliceBytes are the string and slice headers' sizes:
+// the one place they are named (nativert's ErgoStr {ptr, len} and
+// ErgoSlice {ptr, len, cap}); an owner pointer grows them here only.
+let StringBytes = 16
+let SliceBytes = 24
 
 // TUnit and the next are the indexes NewTable gives its types.
 let TUnit = 0
@@ -246,7 +267,7 @@ func layout(t Table, ty Type) Type {
 		return Type{..ty, PayloadOff: pay, Size: roundUp(pay + size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
 	}
 	if k == KSlice {
-		return Type{..ty, Size: 24, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+		return Type{..ty, Size: SliceBytes, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
 	}
 	if k == KMap || k == KFunc || k == KCap || k == KParam {
 		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: k != KParam, Share: k != KParam, Hash: hashOf(ty.Key)}}
@@ -279,7 +300,7 @@ func Float(t mut Table, width int) int {
 
 // SliceOf is the slice type of elements e.
 func SliceOf(t mut Table, e int) int {
-	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, 24, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, SliceBytes, 8), Elem: e, Key: "[]" + t.Types[e].Key})
 }
 
 // MapOf is the map type of keys k and values v.

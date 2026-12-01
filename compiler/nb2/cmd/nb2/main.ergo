@@ -3,7 +3,7 @@
 // (compiler/nb2/interp).
 //
 //	nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]...
-//	nb2 gap [-v] DIR PATH
+//	nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH
 //
 // corpus writes, for each program of the oracle's corpus
 // (compiler/nativelower/agree, the 337 of TestNativeAgreesWithGoRoute),
@@ -21,6 +21,7 @@ import compiler/check/load
 import compiler/check/modcheck
 import compiler/driver
 import compiler/nativelower/agree
+import compiler/nb2
 import compiler/nb2/fromcheck
 import compiler/nb2/interp
 import compiler/nb2/mir
@@ -30,10 +31,11 @@ import io
 import option
 import os
 import slices
+import strconv
 import strings
 
 func usage() os.Exit {
-	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 gap [-v] DIR PATH"}
+	os.Exit{Code: 2, Message: "usage: nb2 corpus -o DIR -std STD [-pkg NAME=FILE.ergo]... | nb2 gap [-v] [-closure NAME=FILE.md]... DIR PATH"}
 }
 
 func write(path string, text string) fails os.Exit needs fs.Writes {
@@ -78,25 +80,7 @@ func checkSources(root string, std string, pkgs []Source) load.Program fails fro
 		}
 		targets = targets.Append(rel)
 	}
-	let st = driver.Discover(root, targets) catch {
-	case driver.DiscoverError as e:
-		return fromcheck.Refused{Why: "check: discover " + e.Reason}
-	case driver.ParseError as e:
-		return fromcheck.Refused{Why: "check: " + driver.FormatParseError(e)}
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "check: read"}
-	}
-	let (r, p) = modcheck.CheckLoaded(st, root, std, false, []string{}, 1) catch {
-	case driver.CycleError:
-		return fromcheck.Refused{Why: "check: import cycle"}
-	case fs.NotFound | fs.Denied | fs.Failed:
-		return fromcheck.Refused{Why: "check: read"}
-	}
-	if !r.Checked {
-		let d = r.Diagnostics[0]
-		return fromcheck.Refused{Why: "check: \(d.Code) \(d.Line):\(d.Column) \(d.Message)"}
-	}
-	p
+	try nb2.Check(root, std, targets)
 }
 
 // observe is the interpreter's observation of the program pkgs: its root
@@ -111,6 +95,27 @@ func observe(root string, std string, pkgs []Source, result string) string needs
 	case fromcheck.Refused as r:
 		return "refused " + r.Why
 	}
+	let pre = run(prog, result)
+	if strings.HasPrefix(pre, "refused ") {
+		return pre
+	}
+	// The SSA form must verify and observe the same.
+	let ssa = mir.ProgramToSSA(prog)
+	for fi in 0..ssa.Funcs.Len() {
+		let errs = mir.Verify(ssa, fi)
+		if errs.Len() > 0 {
+			return "ssa invalid: " + errs[0]
+		}
+	}
+	let post = run(ssa, result)
+	if post != pre {
+		return "ssa differs: [" + post + "] from [" + pre + "]"
+	}
+	pre
+}
+
+// run is the interpreter's observation of prog.
+func run(prog mir.Program, result string) string {
 	let mut m = interp.New(prog, 100000000)
 	let args = if result == "main" { []interp.V{} } else { []interp.V{interp.IntV(1)} }
 	let r = interp.Call(&m, prog.Entry, args)
@@ -323,11 +328,122 @@ func corpus(args []string) fails os.Exit needs fs.Files | fs.Writes {
 	try goRoute(dir + "/goroute", es)
 }
 
+// A closure is a package list (scripts/nb2closure's table: "| path | kind
+// | compiled / declared | ...") gap restricts its counts to.
+type closure { name string, paths []string, compiled []int }
+
+func readClosure(name string, path string) closure fails os.Exit needs fs.Files {
+	let text = fs.Files.ReadFile(path) catch {
+	case fs.NotFound, fs.Denied, fs.Failed:
+		return os.Exit{Code: 1, Message: "nb2: cannot read \(path)"}
+	}
+	let mut c = closure{name: name, paths: []string{}, compiled: []int{}}
+	for line in strings.Split(text, "\n") {
+		let cells = strings.Split(line, "|")
+		if cells.Len() < 5 {
+			continue
+		}
+		let kind = strings.TrimSpace(cells[2])
+		if kind != "compiler" && kind != "std" && kind != "module" {
+			continue
+		}
+		let counts = strings.Split(strings.TrimSpace(cells[3]), " / ")
+		c.paths = c.paths.Append(strings.TrimSpace(cells[1]))
+		c.compiled = c.compiled.Append(strconv.Atoi(counts[0]) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			0
+		})
+	}
+	c
+}
+
+// laneOf is the lane that owns a refusal (mir.md's file layout): CORE,
+// POLY, SEQ, CHECKER (a node the checker left untyped), MIR (the driver).
+func laneOf(why string) string {
+	let fam = if strings.Index(why, ":") > 0 { why[0:strings.Index(why, ":")] } else { why }
+	if fam == "untyped" {
+		return "CHECKER"
+	}
+	if fam == "signature" && strings.Contains(why, "capability") {
+		return "POLY"
+	}
+	if fam == "call" || fam == "generic" || fam == "try" || fam == "catch" || fam == "fails" || fam == "extern" {
+		if strings.HasPrefix(why, "call: builtin") {
+			return "SEQ"
+		}
+		return "POLY"
+	}
+	if fam == "index" || fam == "slice" || strings.Contains(why, "Map") || why == "type: kind 5" || strings.Contains(why, "slice element") {
+		return "SEQ"
+	}
+	if why == "type: kind 13" || why == "type: kind 16" {
+		return "POLY"
+	}
+	if fam == "std" || fam == "package" {
+		return "MIR"
+	}
+	"CORE"
+}
+
+// causeKey is a refusal's family: its form without the names it
+// mentions, so counts group by form; a type kind keeps its number.
+func causeKey(why string) string {
+	if strings.HasPrefix(why, "type: kind ") || strings.HasPrefix(why, "type: basic ") {
+		return why
+	}
+	if strings.HasPrefix(why, "name: ") {
+		return if strings.Contains(why, "(global") { "name: a package-level value (global)" } else { "name: a name the checker typed as no local, function or value" }
+	}
+	if strings.HasPrefix(why, "type: named type ") || strings.HasPrefix(why, "type: imported ") && strings.HasSuffix(why, "is no record") {
+		return "type: a named type that is no record or union"
+	}
+	if strings.HasPrefix(why, "try: failure ") {
+		return "try: a failure not in the function's fails row"
+	}
+	let mut out = strings.NewBuilder()
+	for i in 0..why.Len() {
+		let c = why[i]
+		if c >= '0' && c <= '9' {
+			out.WriteString("N")
+			continue
+		}
+		out.WriteString(why[i:i+1])
+		if out.Len() > 60 {
+			break
+		}
+	}
+	out.String()
+}
+
+func bump(m Map[string, int], k string, n int) Map[string, int] {
+	m.Put(k, countOf(m, k) + n)
+}
+
 // gap lowers every function of every package of the program rooted at
-// path in the module at dir and prints the counts.
+// path in the module at dir and prints, for the whole program and for
+// each closure named by -closure NAME=FILE, the refusals by cause and by
+// owning lane. A closure package the checker did not load (std, read
+// from summaries) counts its compiled functions as refused by MIR.
 func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
-	let verbose = args.Len() > 0 && args[0] == "-v"
-	let rest = if verbose { args[1:args.Len()] } else { args }
+	let mut verbose = false
+	let mut lists = []closure{}
+	let mut rest = []string{}
+	let mut i = 0
+	for i < args.Len() {
+		if args[i] == "-v" {
+			verbose = true
+		} else if args[i] == "-closure" && i+1 < args.Len() {
+			let eq = strings.Index(args[i+1], "=")
+			if eq <= 0 {
+				return usage()
+			}
+			lists = lists.Append(try readClosure(args[i+1][0:eq], args[i+1][eq+1:args[i+1].Len()]))
+			i = i + 1
+		} else {
+			rest = rest.Append(args[i])
+		}
+		i = i + 1
+	}
 	if rest.Len() != 2 {
 		return usage()
 	}
@@ -352,43 +468,65 @@ func gap(args []string) fails os.Exit needs fs.Files | io.Stdout {
 		io.Stdout.Println("check: \(d.File):\(d.Line): \(d.Code) \(d.Message) (lowering anyway)")
 	}
 	let mut pb = fromcheck.NewPb(p, false)
-	let mut total = 0
-	let mut lowered = 0
-	let mut causes = Map[string, int]{}
+	// Per package: lowered count and refusal reasons.
+	let mut low = Map[string, int]{}
+	let mut why = Map[string, []string]{}
+	let mut order = []string{}
 	for at in 0..p.Loaded.Len() {
-		if p.Loaded[at].Path == "prelude" {
+		let path = p.Loaded[at].Path
+		if path == "prelude" {
 			continue
 		}
 		let c = fromcheck.Package(&pb, at) catch {
 		case fromcheck.Refused as rf:
-			io.Stdout.Println("package \(p.Loaded[at].Path): \(rf.Why)")
+			io.Stdout.Println("package \(path): \(rf.Why)")
 			continue
 		}
-		total = total + c.Lowered + c.Refusals.Len()
-		lowered = lowered + c.Lowered
+		order = order.Append(path)
+		low = low.Put(path, c.Lowered)
+		let mut ws = []string{}
 		for line in c.Refusals {
 			if verbose {
 				io.Stdout.Println(line)
 			}
-			let why = line[strings.Index(line, "\t")+1:line.Len()]
-			let key = causeKey(why)
-			causes = causes.Put(key, match causes.Get(key) {
-			case option.Some as n:
-				n.Value + 1
-			case option.None:
-				1
-			})
+			ws = ws.Append(line[strings.Index(line, "\t")+1:line.Len()])
 		}
+		why = why.Put(path, ws)
 	}
-	let mut keys = []string{}
-	for k, _ in causes {
-		keys = keys.Append(k)
+	let all = closure{name: "loaded", paths: order, compiled: []int{}}
+	for cl in []closure{all}.Concat(lists) {
+		let mut causes = Map[string, int]{}
+		let mut lanes = Map[string, int]{}
+		let mut total = 0
+		let mut lowered = 0
+		for j, path in cl.paths {
+			match why.Get(path) {
+			case option.Some as ws:
+				lowered = lowered + countOf(low, path)
+				total = total + countOf(low, path) + ws.Value.Len()
+				for w in ws.Value {
+					causes = bump(causes, laneOf(w) + "\t" + causeKey(w), 1)
+					lanes = bump(lanes, laneOf(w), 1)
+				}
+			case option.None:
+				let n = if j < cl.compiled.Len() { cl.compiled[j] } else { 0 }
+				total = total + n
+				causes = bump(causes, "MIR\tstd: package not loaded by the checker", n)
+				lanes = bump(lanes, "MIR", n)
+			}
+		}
+		let mut keys = []string{}
+		for k, _ in causes {
+			keys = keys.Append(k)
+		}
+		for k in slices.Sort(keys) {
+			io.Stdout.Println("\(cl.name)\tcause\t\(countOf(causes, k))\t\(k)")
+		}
+		for l in []string{"CORE", "POLY", "SEQ", "CHECKER", "MIR"} {
+			io.Stdout.Println("\(cl.name)\tlane\t\(countOf(lanes, l))\t\(l)")
+		}
+		io.Stdout.Println("\(cl.name): packages \(cl.paths.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
 	}
-	keys = slices.Sort(keys)
-	for k in keys {
-		io.Stdout.Println("cause\t\(countOf(causes, k))\t\(k)")
-	}
-	io.Stdout.Println("packages \(p.Loaded.Len()) functions \(total) lowered \(lowered) refused \(total - lowered)")
 }
 
 func countOf(m Map[string, int], k string) int {
@@ -398,24 +536,6 @@ func countOf(m Map[string, int], k string) int {
 	case option.None:
 		0
 	}
-}
-
-// causeKey is a refusal's family: its words up to the first digit or
-// quote, so counts group by form, not by name.
-func causeKey(why string) string {
-	let mut out = strings.NewBuilder()
-	for i in 0..why.Len() {
-		let c = why[i]
-		if c >= '0' && c <= '9' {
-			out.WriteString("N")
-			continue
-		}
-		out.WriteString(why[i:i+1])
-		if out.Len() > 60 {
-			break
-		}
-	}
-	out.String()
 }
 
 func main() fails os.Exit needs os.Ambient {
