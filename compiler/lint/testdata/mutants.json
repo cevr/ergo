@@ -589,6 +589,7 @@
       "rule": "A package's copies name the files whose tree a copies-only run keeps.",
       "killers": ["compiler/lint/copystore:law:StoredReadIsTheFreshRead"],
       "gap": "not-run-crunch"
-    }
+    },
+    {"name": "std-short-path-any-folder", "origin": "wf10 REPO-RENAME-SKETCH-PREP", "file": "compiler/lint/rules_semantic.ergo", "decl": "stdShortPath", "from": "\tif strings.HasPrefix(path, stdModule+\"/\") {\n\t\treturn path[stdModule.Len()+1 : path.Len()]\n\t}\n", "to": "\tlet ix = strings.Index(path, \"/std/\")\n\tif ix >= 0 {\n\t\treturn path[ix+5:path.Len()]\n\t}\n", "rule": "A package is std's only under std's module path; a folder named std elsewhere is not the standard library.", "killers": ["compiler/lint:StdShortPathTakesOnlyStdsModule"], "gap": "not-run-crunch"}
   ]
 }
