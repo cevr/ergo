@@ -416,7 +416,6 @@ func loadLintWorkspace(
 		}
 		read = read.Append(lintPackageRead{..r, Entry: option.None})
 	}
-	copystore.Finish(kept)
 	let graph = driver.BuildCSRFromEdges(store.PkgPaths, slices.Transform(read, func(r lintPackageRead) []uint32 { r.Deps }))
 	let sched = try driver.ScheduleWaves(graph)
 	let stdDir = resolveStdDir("", store.Root, workDir)
@@ -604,11 +603,25 @@ func loadLintWorkspace(
 
 	let _ = environ
 	let ws = if wantWorkspace {
-		let w = lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.Copies] { read[int(uid)].Copies }), stdDir)
-		lint.Workspace{..w, Imported: if copiesOnly { []lint.UnitInput{} } else { importedStd(stdDir, pkgBinds, userSet, w.Std) }}
+		let mut std = Map[string, bool]{}
+		if stdDir != "" {
+			stdPackages(stdDir, "", &std)
+		}
+		let imports = slices.Transform(sched.Order, func(uid uint32) []string {
+			match read[int(uid)].Copies {
+			case option.Some{c}:
+				c.Imports
+			case option.None:
+				bind.Imports(slices.Transform(read[int(uid)].Parsed, func(p syntax.Parsed) bind.File { bind.File{Name: "", Parsed: p} }))
+			}
+		})
+		let imported = try importedStd(stdDir, imports, userSet, std, copies, memo, opts.Fresh, &kept)
+		let w = lintWorkspaceOf(store, graph, sched.Order, pkgModules, pkgHasEntry, pkgDisp, slices.Transform(sched.Order, func(uid uint32) option.Option[lint.PackageCopies] { read[int(uid)].Copies }), std)
+		lint.Workspace{..w, Imported: imported}
 	} else {
-		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []lint.UnitInput{}}
+		lint.Workspace{Packages: []lint.WorkspacePackage{}, Std: Map[string, bool]{}, Imported: []lint.ImportedPackage{}}
 	}
+	copystore.Finish(kept)
 	lintLoadOutcome{
 		Workspace: ws,
 		Input:     lint.Input{
@@ -627,7 +640,7 @@ func loadLintWorkspace(
 // lintPackageRead is one package as the loader read it: its files' text
 // and trees, the packages it imports and, for a run that reads only
 // copies, its Copies, each tree dropped that lint.KeepsTree does not keep.
-type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.Copies], Parses int, Entry option.Option[copystore.Entry] }
+type lintPackageRead { Srcs []string, Parsed []syntax.Parsed, Deps []uint32, Copies option.Option[lint.PackageCopies], Parses int, Entry option.Option[copystore.Entry] }
 
 func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly bool, copies copystore.Store, memo copystore.Memo, fresh bool) lintPackageRead fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files {
 	let paths = driver.PackageFiles(store, u)
@@ -649,7 +662,7 @@ func readLintPackage(store driver.PkgStore, u uint32, workDir string, copiesOnly
 		Srcs:   srcs,
 		Parsed: read.Parsed,
 		Deps:   slices.FilterMap(read.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
-		Copies: option.Some[lint.Copies]{read.Copies.Copies},
+		Copies: option.Some[lint.PackageCopies]{read.Copies},
 		Parses: read.Parses,
 		Entry:  option.Some[copystore.Entry]{read.Entry},
 	}
@@ -667,8 +680,8 @@ func lintWorkspaceOf(
 	modules []string,
 	entries []bool,
 	files [][]string,
-	copies []option.Option[lint.Copies],
-	stdDir string,
+	copies []option.Option[lint.PackageCopies],
+	std Map[string, bool],
 ) lint.Workspace needs fs.Files {
 	let mut at = Map[uint32, int]{}
 	for pi, uid in order {
@@ -698,11 +711,7 @@ func lintWorkspaceOf(
 			Copies:    copies[pi],
 		})
 	}
-	let mut std = Map[string, bool]{}
-	if stdDir != "" {
-		stdPackages(stdDir, "", &std)
-	}
-	lint.Workspace{Packages: pkgs, Std: std, Imported: []lint.UnitInput{}}
+	lint.Workspace{Packages: pkgs, Std: std, Imported: []lint.ImportedPackage{}}
 }
 
 // stdPackages adds the package path of each folder under dir that holds
@@ -801,38 +810,56 @@ func checkDuplicateRatchets(workDir string, paths []string, conf lint.Configurat
 
 // importedStd is the packages every program sees (the prelude, core,
 // option and collections) and the std packages the linted packages
-// import, outside them, parsed from stdDir; none without a std folder.
-func importedStd(stdDir string, binds [][]bind.File, user Map[string, bool], std Map[string, bool]) []lint.UnitInput needs fs.Files {
+// import (imports, in the run's order), outside them, as a record-literal
+// rule reads them: from the store's entry of each when its files are
+// unchanged, else from their trees, each entry kept for the next run;
+// none without a std folder.
+func importedStd(
+	stdDir string,
+	imports [][]string,
+	user Map[string, bool],
+	std Map[string, bool],
+	copies copystore.Store,
+	memo copystore.Memo,
+	fresh bool,
+	kept mut copystore.Writer,
+) []lint.ImportedPackage fails fs.NotFound | fs.Denied | fs.Failed needs fs.Files | fs.Writes {
 	if stdDir == "" {
-		return []lint.UnitInput{}
+		return []lint.ImportedPackage{}
 	}
 	let mut paths = []string{"collections", "option", "core", "prelude"}
 	let mut seen = Map[string, bool]{"collections": true, "option": true, "core": true, "prelude": true}
-	for files in binds {
-		for p in bind.Imports(files) {
+	for list in imports {
+		for p in list {
 			if seen.Get(p) == option.None && user.Get(p) == option.None && std.Get(p) != option.None {
 				seen[p] = true
 				paths = paths.Append(p)
 			}
 		}
 	}
-	let mut out = []lint.UnitInput{}
+	let mut out = []lint.ImportedPackage{}
 	for p in paths {
-		match modcheck.BootstrapUnit(stdDir, p) {
-		case option.Some{Value: bu}:
-			out = out.Append(lint.UnitInput{
-				Module:     "",
-				Path:       p,
-				Dir:        bu.Dir,
-				Name:       modcheck.PkgName(p),
-				Dependency: true,
-				HasEntry:   false,
-				Files:      slices.Transform(bu.Files, func(f bind.File) lint.FileInput { lint.FileInput{Rel: f.Name, Src: syntax.SourceOf(f.Parsed), Parsed: f.Parsed} }),
-				BindFiles:  bu.Files,
-				Typed:      option.None,
-			})
-		case option.None:
+		let dir = if p == "prelude" { stdDir } else { filepath.Join([]string{stdDir, p}) }
+		let names = if p == "prelude" {
+			[]string{"builtin.ergo", "prelude.ergo"}
+		} else {
+			let entries = fs.Files.ReadDir(dir) catch {
+			case fs.NotFound, fs.Denied, fs.Failed:
+				continue
+			}
+			slices.Sort(slices.Filter(entries, driver.AdmitSourceFile))
 		}
+		if names.Len() == 0 {
+			continue
+		}
+		let mut files = []copystore.Source{}
+		for name in names {
+			let src = try fs.Files.ReadFile(filepath.Join([]string{dir, name}))
+			files = files.Append(copystore.Source{Rel: name, Name: name, Src: src})
+		}
+		let read = copystore.Read(copies, memo, copystore.StdPkg(p), files, fresh)
+		copystore.Put(kept, read.Entry)
+		out = out.Append(lint.ImportedPackage{Path: p, Facts: read.Copies.Records})
 	}
 	out
 }
@@ -1279,6 +1306,8 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 
 let warmFiles = []string{"/ws/util/util.ergo", "/ws/app/app.ergo", "/ws/a/a.ergo", "/ws/b/b.ergo"}
 
+let warmLiteral = "/ws/a/lit.ergo"
+
 func warmEdit(mem fstest.Memory, files mut []string, op int, j int, k int, round int) {
 	let a = j % (*files).Len()
 	let b = k % (*files).Len()
@@ -1309,6 +1338,18 @@ func warmEdit(mem fstest.Memory, files mut []string, op int, j int, k int, round
 			case fs.NotFound, fs.Denied, fs.Failed:
 			}
 			*files = slices.Concat((*files)[0:a], (*files)[a+1:(*files).Len()])
+		}
+	case 4:
+		for f in *files {
+			let text = read(f)
+			let one = "type Item { N int }"
+			let two = "type Item { N int, M int }"
+			let next = if strings.Contains(text, one) { strings.ReplaceAll(text, one, two) } else { strings.ReplaceAll(text, two, one) }
+			if next != text {
+				mem.WriteFile(f, next) catch {
+				case fs.NotFound, fs.Denied, fs.Failed:
+				}
+			}
 		}
 	case _:
 		let pb = (*files)[b]
@@ -1364,7 +1405,8 @@ func warmEvict(mem fstest.Memory, pick int) {
 
 // WarmLintIsFreshLint: over a seeded sequence of edits to a workspace (a
 // file's bytes changed, a file moved, a file deleted, two files' bytes
-// swapped), each followed by nothing, an eviction of the store's files or
+// swapped, a record of m/app given a second field or its one field again,
+// which another package's literal of it reads), each followed by nothing, an eviction of the store's files or
 // a cut of them, plain ergo lint through the copies store that kept every
 // earlier run's answer prints and exits as the same lint with no store
 // over the same edits: the entries are only a cache. The store holds a
@@ -1382,12 +1424,18 @@ law WarmLintIsFreshLint(ops []int, picks []int) {
 	}
 	let self = HostSelf{Exe: "/bin/ergo", UnderGoTest: true, Pid: 7}
 	let environ = []string{"ERGO_CACHE=/cache"}
-	let mut wf = warmFiles
-	let mut cf = warmFiles
+	for mem in []fstest.Memory{warm, cold} {
+		mem.WriteFile(warmLiteral, "import m/app\n\nfunc lit() app.Item { app.Item{N: 1} }\n") catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	let mut wf = warmFiles.Append(warmLiteral)
+	let mut cf = warmFiles.Append(warmLiteral)
 	for round in 0..ops.Len()+1 {
 		if round > 0 {
 			let p = if picks.Len() > 0 { picks[round%picks.Len()] } else { round }
-			let op = (ops[round-1]%4 + 4) % 4
+			let op = (ops[round-1]%5 + 5) % 5
 			let j = (p%5 + 5) % 5
 			let k = (p/5%5 + 5) % 5
 			warmEdit(warm, &wf, op, j, k, round)

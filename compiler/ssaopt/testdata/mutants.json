@@ -6,7 +6,7 @@
       "origin": "ssaopt alloc",
       "file": "compiler/ssaopt/alloc.ergo",
       "decl": "Allocate",
-      "from": " && !overlaps(held, c, pl, s) && ",
+      "from": " && (i == -1 || !overlaps(held, c, pl, s)) && ",
       "to": " && ",
       "rule": "A word takes a register only when no slot placed before holds it at a point the slot is occupied: two slots live at one point never share a register.",
       "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
@@ -90,6 +90,46 @@
       "to": "m",
       "rule": "A cycle of moves reads the value it saved in scratch, not the register it overwrote.",
       "killers": ["compiler/ssaopt:law:SequenceIsParallel"]
+    },
+    {
+      "name": "ssaopt-copy-partner-taken-though-live",
+      "origin": "ssaopt alloc (round 3, coalescing)",
+      "file": "compiler/ssaopt/alloc.ergo",
+      "decl": "Allocate",
+      "from": "if like < 0 && rc >= 0 && !overlaps(held, rc, pl, s) {",
+      "to": "if like < 0 && rc >= 0 {",
+      "rule": "A word takes a copy partner's register only when it is free wherever the word's slot is occupied: a copy never shares a register with a value still live beside it.",
+      "killers": ["compiler/ssaopt:law:CopiesShareFreeRegisters", "compiler/ssaopt:law:AllocationRespectsInterference"]
+    },
+    {
+      "name": "ssaopt-copy-partner-hint-taken-though-live",
+      "origin": "ssaopt alloc (round 3, coalescing)",
+      "file": "compiler/ssaopt/alloc.ergo",
+      "decl": "Allocate",
+      "from": "if like < 0 && hc >= 0 && !overlaps(held, hc, pl, s) {",
+      "to": "if like < 0 && hc >= 0 {",
+      "rule": "A word takes the register a copy partner is hinted only when it is free wherever the word's slot is occupied.",
+      "killers": ["compiler/ssaopt:law:CopiesShareFreeRegisters"]
+    },
+    {
+      "name": "ssaopt-copy-partners-not-joined",
+      "origin": "ssaopt alloc (round 3, coalescing)",
+      "file": "compiler/ssaopt/alloc.ergo",
+      "decl": "likeClasses",
+      "from": "\t\t\t\tparent[a] = b\n",
+      "to": "\t\t\t\tparent[a] = a\n",
+      "rule": "Words joined by Like through others share a class: a copy takes the register of a word placed before it though its own partner is placed after it.",
+      "killers": ["compiler/ssaopt:law:CopiesShareFreeRegisters"]
+    },
+    {
+      "name": "ssaopt-scratch-register-held",
+      "origin": "ssaopt alloc (round 3, coalescing)",
+      "file": "compiler/ssaopt/alloc.ergo",
+      "decl": "Allocate",
+      "from": "\t\t\t\t\tsetBit(&held, c*pl.pw, 2*i)\n\t\t\t\t\tsetBit(&held, c*pl.pw, 2*i+1)\n",
+      "to": "",
+      "rule": "No slot occupied at an op holds a register the op's form uses as scratch (Reserve).",
+      "killers": ["compiler/ssaopt:law:AllocationRespectsInterference"]
     }
   ]
 }
