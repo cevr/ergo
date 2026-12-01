@@ -101,16 +101,16 @@ func Spent(v View, nowMs int64) option.Option[BudgetSpent] {
 	case option.Some[memory.ExpSegment] as s:
 		let b = s.Value.Budget
 		if b.Runs > 0 && v.Runs >= b.Runs {
-			return option.Some[BudgetSpent]{BudgetSpent{Which: "runs", Used: int64(v.Runs), Limit: int64(b.Runs)}}
+			return option.Some{BudgetSpent{Which: "runs", Used: int64(v.Runs), Limit: int64(b.Runs)}}
 		}
 		if b.WallMs > int64(0) && v.Records > 0 && nowMs-v.FirstMs >= b.WallMs {
-			return option.Some[BudgetSpent]{BudgetSpent{Which: "wall time", Used: nowMs - v.FirstMs, Limit: b.WallMs}}
+			return option.Some{BudgetSpent{Which: "wall time", Used: nowMs - v.FirstMs, Limit: b.WallMs}}
 		}
 		if b.Tokens > 0 && v.Tokens >= b.Tokens {
-			return option.Some[BudgetSpent]{BudgetSpent{Which: "tokens", Used: int64(v.Tokens), Limit: int64(b.Tokens)}}
+			return option.Some{BudgetSpent{Which: "tokens", Used: int64(v.Tokens), Limit: int64(b.Tokens)}}
 		}
 		if b.DiscardsInARow > 0 && v.Discards >= b.DiscardsInARow {
-			return option.Some[BudgetSpent]{BudgetSpent{Which: "discards in a row", Used: int64(v.Discards), Limit: int64(b.DiscardsInARow)}}
+			return option.Some{BudgetSpent{Which: "discards in a row", Used: int64(v.Discards), Limit: int64(b.DiscardsInARow)}}
 		}
 		option.None
 	}
