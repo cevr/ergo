@@ -108,7 +108,7 @@ var skipFields = map[string]string{
 	// each std segment it decodes, and the prelude it installs, as it marks
 	// a std package it checks (check.go); a module segment's stays false.
 	// So no reader of the snapshot's fields decides by std membership
-	// (TestCompilerReadsNoStdMembership).
+	// (CompilerReadsNoStdMembership).
 	"check.Package.std":            "marked by the std importer that decodes the package",
 	"check.checker.derive":         "the checked package's derive record (check.Package.Derive)",
 	"check.checker.deriveRes":      "the active inline content-mapper expansion state during a check pass",

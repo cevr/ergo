@@ -77,6 +77,6 @@ The em-parity §3 scenarios for this program (actor send, Ask, spawn/stop, memor
 
 ## Limits found
 
-- **A work's wait for its children was not a clock wait** (found in wf10 F8, fixed in wf10 MK1): the manager deadlocked on the first `Advance` while a file waited for its retry. The fix is a class rule (runtime.md, Machines and actors 11.16; `TestRuntimeWaitsPark`), not this wait alone.
+- **A work's wait for its children was not a clock wait** (found in wf10 F8, fixed in wf10 MK1): the manager deadlocked on the first `Advance` while a file waited for its retry. The fix is a class rule (runtime.md, Machines and actors 11.16; `RuntimeWaitsPark`), not this wait alone.
 - **MB2-G2**: one file at a time on the manual clock.
 - **No `Timeout` name of its own.** A program type named `Timeout` hides the prelude's `Timeout[E]`, which the machine's `after` needs, so the failure is `TimedOut`.

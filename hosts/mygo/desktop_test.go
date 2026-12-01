@@ -25,7 +25,7 @@ import (
 // build with the go command on PATH, as check.sh's gate does, so the fresh
 // cache never installs ergo's pinned Go (ERGO_GO). That go is the pinned
 // one: go.mod's toolchain line is the root's (internal/residue
-// TestGoModulesAgreeOnTheToolchain), and `go test` puts its GOROOT/bin
+// GoModulesAgreeOnTheToolchain), and `go test` puts its GOROOT/bin
 // first on the test's PATH.
 func TestMain(m *testing.M) {
 	flag.Parse()
