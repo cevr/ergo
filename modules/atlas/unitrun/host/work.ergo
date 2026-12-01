@@ -135,8 +135,59 @@ func AskPlan(store memory.Store, h Host, planPath string, session string) (strin
 	state
 }
 
-// WorkOnce is one pass of h's worker over the ledger's open work: each open plan goes on with a worker per running round (loop.Parallel) until it ended (its handle settled, waking its caller), is held down by the owner, waits (for the land lease or the pool, arming a timer at the time it names), or stopping says the process is quiescing (asked before every act, so an act is never cut); then each open unit run goes on one act at a time, in turn, the same way. It gives what it saw, one line each.
+// Saw is what a worker sees of one piece of open work, as it happens: it takes the piece up (a plan, with the runs of its rounds still running; a unit run, itself) before it acts on it, and it left it standing somewhere: a plan, with the runs of its rounds still running and how many of its units are settled (landed or stuck) of all, or a unit run of its own.
+type Saw = SawTakenUp{ID string, Runs []string} | SawPlan{ID string, State loop.LoopState, Runs []string, Settled int, Units int} | SawRun{ID string, State unitrun.RunState}
+
+// WorkOnce is one pass of h's worker that tells no one what it sees.
 func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fails unitrun.UnitFailed {
+	try WorkPass(store, h, stopping, func(_ Saw) {})
+}
+
+func stepsOf(store memory.Store, plan loop.Plan) []memory.PlanStep {
+	store.GetPlanSteps(plan.Plan) catch {
+	case memory.StoreFailed:
+		[]memory.PlanStep{}
+	}
+}
+
+func runsOf(plan loop.Plan, steps []memory.PlanStep) []string {
+	let mut runs = []string{}
+	for _, running in loop.Running(plan, steps) {
+		let (unit, round) = running
+		for _, s in steps {
+			match s {
+			case memory.UnitStarted as u:
+				if u.Unit == unit && u.Round == round {
+					runs = runs.Append(u.Run)
+				}
+			case _:
+			}
+		}
+	}
+	runs
+}
+
+func sawPlan(store memory.Store, id string, plan loop.Plan, state loop.LoopState) Saw {
+	let steps = stepsOf(store, plan)
+	let runs = runsOf(plan, steps)
+	let mut settled = 0
+	for _, u in plan.Units {
+		if loop.Landed(steps, u.Unit) != option.None {
+			settled = settled + 1
+		}
+	}
+	for _, s in steps {
+		match s {
+		case memory.UnitStuck:
+			settled = settled + 1
+		case _:
+		}
+	}
+	SawPlan{ID: id, State: state, Runs: runs, Settled: settled, Units: plan.Units.Len()}
+}
+
+// WorkPass is one pass of h's worker over the ledger's open work: each open plan goes on with a worker per running round (loop.Parallel) until it ended (its handle settled, waking its caller), is held down by the owner, waits (for the land lease or the pool, arming a timer at the time it names), or stopping says the process is quiescing (asked before every act, so an act is never cut); then each open unit run goes on one act at a time, in turn, the same way. It gives what it saw, one line each, and tells see each piece of work it takes up, before it acts, and where the piece stood each time it left it, as it happens.
+func WorkPass(store memory.Store, h Host, stopping sync.Ref[bool], see func(s Saw)) []string fails unitrun.UnitFailed {
 	let stop = func() bool { stopping.Get() }
 	let o = try onHost(h)
 	let mut lines = []string{}
@@ -163,10 +214,12 @@ func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fail
 					lines = lines.Append("plan \(p.ID): \(e.Reason)")
 					continue
 				}
+				see(SawTakenUp{ID: p.ID, Runs: runsOf(plan, stepsOf(store, plan))})
 				let state = loop.Parallel(RigOf(store, o, plan, p.Path), plan, p.Path, "", loop.StopOnFlag(stopping)) catch {
 				case loop.LoopFailed as f:
 					return unitrun.UnitFailed{Reason: "plan \(p.ID): \(f.Reason)"}
 				}
+				see(sawPlan(store, p.ID, plan, state))
 				match state {
 				case loop.LoopStopped:
 				case loop.PlanDone as d:
@@ -191,7 +244,9 @@ func WorkOnce(store memory.Store, h Host, stopping sync.Ref[bool]) []string fail
 					lines = lines.Append("\(r.ID): \(e.Reason)")
 					continue
 				}
+				see(SawTakenUp{ID: r.ID, Runs: []string{r.ID}})
 				let state = try unitrun.Drive(store, WorkspacesFor(o, b, r.Path), unitrun.ProcessHands(o.Nets), r.Path, o.Now(), 1)
+				see(SawRun{ID: r.ID, State: state})
 				match state {
 				case unitrun.RunStopped:
 					moved = true
