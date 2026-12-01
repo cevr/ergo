@@ -872,7 +872,7 @@ func (c *checker) matchStmt(s syntax.Stmt, kw syntax.Pos, subjects []syntax.Expr
 		if from != "" && len(cl.Written) == 1 {
 			c.alternativeNames(s, cl.Written[0], bindsOf[ci], from)
 		}
-		arm := c.declareArm(bindsOf[ci], failures, from != "")
+		arm := c.declareArm(bindsOf[ci], failures, from)
 		body(cl.Body)
 		c.unusedBindings(arm, from)
 		inner()
@@ -1028,7 +1028,9 @@ type armVar struct {
 // join of its types (rule 6, S108 otherwise); every pattern's identifier is
 // a declaring identifier of the one variable. row holds the failures a
 // catch catches or a matched row value holds, which join to a row value.
-func (c *checker) declareArm(all [][]patBinding, row []Type, alts bool) []armVar {
+// from is "let" or "for" for the match a let's or a for's alternatives
+// make (orpattern.go), whose names alternativeNames checks.
+func (c *checker) declareArm(all [][]patBinding, row []Type, from string) []armVar {
 	if len(all) == 0 {
 		return nil
 	}
@@ -1092,7 +1094,7 @@ func (c *checker) declareArm(all [][]patBinding, row []Type, alts bool) []armVar
 			bound[b.id.Name] = true
 			v, ok := vars[b.id.Name]
 			if !ok {
-				if !isInvalid(b.t) && !alts {
+				if !isInvalid(b.t) && from == "" {
 					// An invalid binding is a reported pattern's
 					// placeholder: no second diagnostic (D3).
 					c.errorf(b.id, CodeType, "%s is bound by this pattern and not by the first pattern of its case; every pattern of a case binds the same names (rows.md, Totality 1)", b.id.Name)
@@ -1113,7 +1115,11 @@ func (c *checker) declareArm(all [][]patBinding, row []Type, alts bool) []armVar
 				continue
 			}
 			if t := types[b.id.Name]; !isInvalid(t) && !isInvalid(b.t) && !c.identical(t, b.t) {
-				c.errorf(b.id, CodeType, "%s is bound as %s by the first pattern of its case and as %s here, and the two have no join: a name the patterns of a case bind at several types binds at the row value of failures of the caught row, or at the one union that lists each (rows.md, Totality 1)", b.id.Name, t, b.t)
+				if from != "" {
+					c.errorf(b.id, CodeType, "%s is bound as %s by the first alternative and as %s here, and the two have no join: a name the alternatives of a %s pattern bind at several types binds at the one union that lists each (rows.md, Totality 1)", b.id.Name, t, b.t, from)
+				} else {
+					c.errorf(b.id, CodeType, "%s is bound as %s by the first pattern of its case and as %s here, and the two have no join: a name the patterns of a case bind at several types binds at the row value of failures of the caught row, or at the one union that lists each (rows.md, Totality 1)", b.id.Name, t, b.t)
+				}
 				groups[b.id.Name].used = true // reported: no S110 beside it (D3)
 				// The name binds with the invalid type, so its reads in the
 				// body add nothing (D3).
@@ -1125,7 +1131,7 @@ func (c *checker) declareArm(all [][]patBinding, row []Type, alts bool) []armVar
 			if bound[b.id.Name] {
 				continue
 			}
-			if !reported && !isInvalid(types[b.id.Name]) && !alts {
+			if !reported && !isInvalid(types[b.id.Name]) && from == "" {
 				c.errorf(c.caseItemNode(items, k+1, b), CodeType, "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)", b.id.Name)
 				reported = true
 			}

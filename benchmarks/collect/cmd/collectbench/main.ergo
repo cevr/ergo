@@ -17,7 +17,7 @@ let part = 64
 func source(m int) []int {
 	let mut xs = []int{}
 	for i in 0..m {
-		xs = xs.Append(i * 7 + 1)
+		xs = xs.Append(i*7 + 1)
 	}
 	xs
 }
@@ -29,7 +29,7 @@ func collectPart(src []int, lo int, hi int) int {
 	for i in lo..hi {
 		ys = ys.Append(src[i])
 	}
-	ys[(hi - lo) / 2]
+	ys[(hi-lo)/2]
 }
 
 // foldPart collects src[lo..hi] and only folds it (GP-FOLD: no slice).
@@ -49,7 +49,7 @@ func foldPart(src []int, lo int, hi int) int {
 func line(r int) []int {
 	let mut xs = []int{}
 	for i in 0..80 {
-		xs = xs.Append(i * 7 + r)
+		xs = xs.Append(i*7 + r)
 	}
 	xs
 }
@@ -64,7 +64,7 @@ func reslicePart(r int) int {
 		ys = ys.Append(src[i])
 	}
 	ys = ys.Append(r)
-	ys[r & 63] + len(ys)
+	ys[r&63] + len(ys)
 }
 
 // Parsed is a parsed line: its fields and its number.
@@ -79,7 +79,7 @@ func resliceFieldPart(r int) int {
 		ys = ys.Append(rec.items[i])
 	}
 	ys = ys.Append(r)
-	ys[r & 63] + len(ys) + rec.n
+	ys[r&63] + len(ys) + rec.n
 }
 
 // resliceGapPart is reslicePart with a statement between the empty let
@@ -97,7 +97,7 @@ func resliceGapPart(r int) int {
 
 func resliceBench(field bool, n int) int {
 	let mut t = 0
-	for r in 0..n / part {
+	for r in 0..n/part {
 		if field {
 			t = t + resliceFieldPart(r)
 		} else {
@@ -114,7 +114,7 @@ func bench(kind string, n int) int {
 		resliceBench(true, n)
 	} else if kind == "reslicegap" {
 		let mut t = 0
-		for r in 0..n / part {
+		for r in 0..n/part {
 			t = t + resliceGapPart(r)
 		}
 		t
@@ -126,12 +126,12 @@ func bench(kind string, n int) int {
 func partsBench(kind string, n int) int {
 	let src = source(4096)
 	let mut s = 0
-	for r in 0..n / part {
+	for r in 0..n/part {
 		let lo = (r & 63) * part
 		if kind == "collect" {
-			s = s + collectPart(src, lo, lo + part)
+			s = s + collectPart(src, lo, lo+part)
 		} else {
-			s = s + foldPart(src, lo, lo + part)
+			s = s + foldPart(src, lo, lo+part)
 		}
 	}
 	s

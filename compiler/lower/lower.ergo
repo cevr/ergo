@@ -40,6 +40,7 @@
 
 import compiler/check/bind
 import compiler/check/expr
+import compiler/check/load
 import compiler/check/store
 import compiler/check/types
 import compiler/foldfacts
@@ -223,6 +224,55 @@ func PackageInProgram(s store.Store, k expr.Pkg, t expr.Typer, paths []string, s
 }
 
 func stop(cause string) Unported { Unported{Cause: cause} }
+
+// externDecl is an extern function's declaration, as the Go builder
+// takes it: a function whose body is its target's, so the package gets no
+// IR function and no stop for it; each call binds the target where it is
+// lowered (a pcall by the target's Go path), and the native route gives a
+// reached target its native.externs row or refuses it by name
+// (compiler/nativelower externsUsed). An unreached extern costs nothing.
+// The prelude's externs are the exception: the Go builder writes the body
+// of a collection intrinsic (ir_intrinsic.go), which is not ported.
+func externDecl(st fnb) bool fails Unported {
+	if st.pkgPath == "prelude" {
+		return stop("extern: prelude intrinsic body")
+	}
+	false
+}
+
+// UnreachedExternsChangeNothing: a package lowers to the same IR file and
+// the same stops with or without extern declarations no function calls.
+law UnreachedExternsChangeNothing(k uint8) {
+	let n = int(k%4) + 1
+	let body = "func f(a int, b int) int {\n\ta*\(n) + b\n}\n\nfunc g(x bool) bool {\n\t!x\n}\n"
+	let targets = []string{"strconv.Itoa func itoa", "strings.ToUpper func upper", "ergo.local/prototype/runtime/v1.StrconvAtoi func atoi"}
+	let sigs = []string{"(v int) string", "(s string) string", "(s string) int"}
+	let mut decls = ""
+	for i in 0..n {
+		let t = (int(k/4) + i) % 3
+		decls = decls + "\nextern go \(targets[t])\(i)\(sigs[t])\n"
+	}
+	let (a, sa) = lawLowered(body)
+	let (b, sb) = lawLowered(body + decls)
+	a == b && sa == sb
+}
+
+// lawLowered is the IR file text and the stop causes of src as the root
+// package prog.
+func lawLowered(src string) (string, []string) {
+	let pf = syntax.Parse(src)
+	let mut u = load.UnitOf(load.TablesOf("", ""), []bind.File{bind.File{Name: "prog.ergo", Parsed: pf}}, []string{"prog.ergo"})
+	u.Path = "prog"
+	let p = load.LoadAll([]load.Unit{u}, []types.Iface{}, 1)
+	let d = load.TypeAt(p, p.Loaded.Len()-1)
+	let out = Package(d.S, d.K, d.T, []string{"prog.ergo"}, "", "prog", true, option.None, []ImportCallFacts{}, Map[string, expr.Dep]{})
+	let mut causes = []string{}
+	for s in out.Stops {
+		causes = causes.Append(s.Cause)
+	}
+	let text = ir.Write(out.File) catch { case ir.Malformed as m: "malformed: " + m.Why }
+	(text, causes)
+}
 
 // pos is the IR position of offset in the function's file.
 func pos(st fnb, offset int) ir.Pos {
@@ -718,7 +768,7 @@ func function(st0 fnb, b mut ir.Builder, f expr.Fn, path string) bool fails Unpo
 		return stop("no function declaration")
 	}
 	if dense.Unpack(d.Extern) != option.None {
-		return stop("extern")
+		return try externDecl(st0)
 	}
 	if dense.Unpack(d.Recv) != option.None {
 		return stop("method")
@@ -959,6 +1009,21 @@ func letOf(st fnb, binds localBinds, s dense.ID[syntax.Node], local int) (aLet, 
 // member's), and the operands in order, a method call's receiver first.
 type aCall { name string, method bool, args []dense.ID[syntax.Node], folded option.Option[Cv] }
 
+// trailingCause names what a call with a trailing block needs that is not
+// ported: `with W { … }` needs the Go builder's environment frame (the
+// providers bound in the frame's Env, provider.go), any other block a
+// closure the call runs (a task start or a callback block).
+func trailingCause(st fnb, ce syntax.CallExpr) string {
+	match syntax.ViewOf(st.p.Tree, ce.Fun) {
+	case syntax.Name as nm:
+		if syntax.TokText(st.p, nm.Tok) == "with" {
+			return "with context: the environment frame binding its providers is not ported"
+		}
+	case _:
+	}
+	"call with a trailing block: the block's closure is not ported"
+}
+
 // callee checks the call x of a function the slice builds a call of: a
 // function check/expr resolved (Typer.Calls) of the package by its name,
 // of the package on a record of its own (x.f(…), the receiver first), or
@@ -972,7 +1037,7 @@ type aCall { name string, method bool, args []dense.ID[syntax.Node], folded opti
 func callee(st fnb, binds localBinds, x dense.ID[syntax.Node], ce syntax.CallExpr) aCall fails Unported {
 	let p = st.p
 	if dense.Unpack(ce.Trailing) != option.None {
-		return stop("call with a trailing block")
+		return stop(trailingCause(st, ce))
 	}
 	let ci = dense.SideOf(st.callAt, bind.PNodeOf(st.k.Ps, st.file, x))
 	if ci == 0 {
@@ -1293,8 +1358,11 @@ func callHeader(st fnb, i int, name string, unique bool) ordinaryCallee fails Un
 	case _:
 		return stop("callee: no function declaration")
 	}
-	if dense.Unpack(d.Extern) != option.None || dense.Unpack(d.Recv) != option.None || dense.Unpack(d.TypeParams) != option.None {
-		return stop("callee: extern, method or generic")
+	if dense.Unpack(d.Extern) != option.None {
+		return stop("callee: extern go \(externTargetText(st.k, f)) (\(name)): a call of this extern is not lowered")
+	}
+	if dense.Unpack(d.Recv) != option.None || dense.Unpack(d.TypeParams) != option.None {
+		return stop("callee: method or generic")
 	}
 	if name == "main" || name == "Close" || f.Close || unique && declCount(st, name) > 1 {
 		return stop("callee: main, Close or a shared name")
