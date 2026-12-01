@@ -1,0 +1,443 @@
+import compiler/check/bind
+import compiler/check/expr
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+import strconv
+import utf8
+
+// exprTo is the local holding n's value as a want: a variant record
+// widened to its union where want is one.
+func exprTo(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let l = try lowerExpr(pb, fb, n, want)
+	try coerce(pb, fb, l, want)
+}
+
+// coerce is l as a value of type want: itself when its type is want, a
+// union value when its type is a variant of want.
+func coerce(pb mut Pb, fb mut Fb, l int, want int) int fails Refused {
+	let have = fb.locals[l]
+	if have == want || want < 0 {
+		return l
+	}
+	let wt = pb.tab.Types[want]
+	if wt.Kind == mir.KUnion {
+		for i, v in wt.Variants {
+			if v == have {
+				let d = newLocal(fb, want)
+				emit(fb, ins(mir.OVariant, d, l, i, -1))
+				return d
+			}
+		}
+	}
+	let ht = pb.tab.Types[have]
+	if ht.Kind == wt.Kind && (ht.Kind == mir.KInt || ht.Kind == mir.KUint) && ht.Width == wt.Width {
+		return l
+	}
+	if ht.Key == wt.Key {
+		return l
+	}
+	if ht.Kind == mir.KParam || wt.Kind == mir.KParam {
+		return l
+	}
+	refuse("coerce: \(ht.Name) to \(wt.Name)")
+}
+
+// lowerExpr lowers the expression n; want is the type its context
+// expects (-1: none), read only where the checker leaves a literal to it.
+func lowerExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], want int) int fails Refused {
+	let tr = fb.p.Tree
+	match syntax.ViewOf(tr, n) {
+	case syntax.ParenExpr as pe:
+		try lowerExpr(pb, fb, pe.X, want)
+	case syntax.BasicLit as bl:
+		try basicLit(pb, fb, n, bl, want)
+	case syntax.Name as nm:
+		try nameExpr(pb, fb, n, syntax.TokText(fb.p, nm.Tok), want)
+	case syntax.UnaryExpr as u:
+		try unary(pb, fb, n, u, want)
+	case syntax.BinaryExpr as b:
+		try binary(pb, fb, n, b, want)
+	case syntax.CallExpr as ce:
+		try call(pb, fb, n, ce, want)
+	case syntax.SelectorExpr as se:
+		try selector(pb, fb, n, se)
+	case syntax.CompositeLit as cl:
+		try composite(pb, fb, n, cl, want)
+	case syntax.IndexExpr as ie:
+		try index(pb, fb, n, ie)
+	case syntax.SliceExpr as se:
+		try sliceExpr(pb, fb, n, se)
+	case syntax.InterpolatedString as is:
+		try interpolated(pb, fb, is)
+	case syntax.TupleExpr as te:
+		try tuple(pb, fb, n, te, want)
+	case syntax.TryExpr as te:
+		try tryExpr(pb, fb, n, te, want)
+	case syntax.CatchExpr as ce:
+		try catchExpr(pb, fb, n, ce, want)
+	case syntax.IfStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.TypeSwitchStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.BlockStmt:
+		try valueOf(pb, fb, n, want)
+	case syntax.FuncLit:
+		refuse("expression: function literal (closure)")
+	case _:
+		refuse("expression: kind \(syntax.KindOf(tr, n))")
+	}
+}
+
+func constInt(fb mut Fb, t int, k int) int {
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), K: k})
+	d
+}
+
+func constStr(pb mut Pb, fb mut Fb, s string) int {
+	let d = newLocal(fb, mir.TString)
+	emit(fb, ins(mir.OStr, d, strIndex(pb, s), -1, -1))
+	d
+}
+
+// litType is the literal n's type: the checker's, else want, else dflt.
+func litType(pb mut Pb, fb Fb, n dense.ID[syntax.Node], want int, dflt int) int fails Refused {
+	match checkedType(fb, n) {
+	case option.Some as t:
+		return try typeIn(pb, fb.pkg, t.Value, fb.subst)
+	case option.None:
+	}
+	if want >= 0 {
+		let k = pb.tab.Types[want].Kind
+		if k == mir.KInt || k == mir.KUint || k == mir.KFloat {
+			return want
+		}
+	}
+	dflt
+}
+
+func basicLit(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], bl syntax.BasicLit, want int) int fails Refused {
+	let tk = syntax.TokKind(fb.p, bl.Tok)
+	let raw = syntax.TokText(fb.p, bl.Tok)
+	if tk == syntax.Int {
+		let t = try litType(pb, *fb, n, want, mir.TInt)
+		let v = try parseInt(raw)
+		if pb.tab.Types[t].Kind == mir.KFloat {
+			let d = newLocal(fb, t)
+			emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), F: float64(v)})
+			return d
+		}
+		return constInt(fb, t, v)
+	}
+	if tk == syntax.Float {
+		let t = try litType(pb, *fb, n, want, mir.Float(&pb.tab, 8))
+		let f = strconv.ParseFloat(stripUnderscores(raw)) catch {
+		case _:
+			return refuse("literal: float \(raw)")
+		}
+		let d = newLocal(fb, t)
+		emit(fb, mir.Ins{..ins(mir.OConst, d, -1, -1, -1), F: f})
+		return d
+	}
+	if tk == syntax.String {
+		let s = strconv.Unquote(raw) catch {
+		case _:
+			return refuse("literal: string \(raw)")
+		}
+		return constStr(pb, fb, s)
+	}
+	if tk == syntax.Rune {
+		let s = strconv.Unquote("\"" + raw[1:raw.Len()-1] + "\"") catch {
+		case _:
+			return refuse("literal: rune \(raw)")
+		}
+		let t = try litType(pb, *fb, n, want, mir.Int(&pb.tab, 4, true))
+		return constInt(fb, t, int(utf8.DecodeRuneInString(s).Rune))
+	}
+	refuse("literal: token kind \(tk)")
+}
+
+func stripUnderscores(s string) string {
+	let mut out = ""
+	for i in 0..s.Len() {
+		if s[i] != '_' {
+			out = out + s[i:i+1]
+		}
+	}
+	out
+}
+
+func parseInt(raw string) int fails Refused {
+	let s = stripUnderscores(raw)
+	let mut base = 10
+	let mut body = s
+	if s.Len() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X') {
+		base = 16
+		body = s[2:s.Len()]
+	} else if s.Len() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B') {
+		base = 2
+		body = s[2:s.Len()]
+	} else if s.Len() > 2 && s[0] == '0' && (s[1] == 'o' || s[1] == 'O') {
+		base = 8
+		body = s[2:s.Len()]
+	} else if s.Len() > 1 && s[0] == '0' {
+		base = 8
+		body = s[1:s.Len()]
+	}
+	let mut v = 0
+	for i in 0..body.Len() {
+		let c = body[i]
+		let dg = if c >= '0' && c <= '9' { int(c - '0') } else if c >= 'a' && c <= 'f' { int(c - 'a') + 10 } else if c >= 'A' && c <= 'F' { int(c - 'A') + 10 } else { 99 }
+		if dg >= base {
+			return refuse("literal: integer \(raw)")
+		}
+		v = v * base + dg
+	}
+	v
+}
+
+// nameExpr is a name's value: a local, true or false, a function, or a
+// variant of no fields.
+func nameExpr(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string, want int) int fails Refused {
+	if name == "true" || name == "false" {
+		return constInt(fb, mir.TBool, if name == "true" { 1 } else { 0 })
+	}
+	let pn = pnode(*fb, n)
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pn) {
+	case bind.Declared as dc:
+		match fb.vars.Get(dense.Index(dc.At)) {
+		case option.Some as l:
+			return l.Value
+		case option.None:
+		}
+		let fi = expr.FnAt(fb.d.K, dc.At)
+		if fi >= 0 {
+			let t = try typeOf(pb, *fb, n)
+			let r = try funcRef(pb, fb.pkg, fi, []int{})
+			let d = newLocal(fb, t)
+			emit(fb, ins(mir.OFuncRef, d, r, -1, -1))
+			return d
+		}
+	case _:
+	}
+	try unitValue(pb, fb, n, name)
+}
+
+// unitValue is a name that is a value of a record of no fields (a variant
+// such as None), by its checked type.
+func unitValue(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], name string) int fails Refused {
+	let t = typeOf(pb, *fb, n) catch {
+	case Refused:
+		return refuse("name: \(name) is no local, function or value the checker typed")
+	}
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KRecord && tt.Fields.Len() == 0 {
+		let d = newLocal(fb, t)
+		emit(fb, ins(mir.ORec, d, -1, -1, -1))
+		return d
+	}
+	if tt.Kind == mir.KUnion {
+		for i, v in tt.Variants {
+			if pb.tab.Types[v].Name == name && pb.tab.Types[v].Fields.Len() == 0 {
+				let r = newLocal(fb, v)
+				emit(fb, ins(mir.ORec, r, -1, -1, -1))
+				let d = newLocal(fb, t)
+				emit(fb, ins(mir.OVariant, d, r, i, -1))
+				return d
+			}
+		}
+	}
+	refuse("name: \(name) of type \(tt.Name) is no local or function (global?)")
+}
+
+func binOp(tk uint8) int {
+	if tk == syntax.Add || tk == syntax.AddAssign {
+		return mir.BAdd
+	}
+	if tk == syntax.Sub || tk == syntax.SubAssign {
+		return mir.BSub
+	}
+	if tk == syntax.Mul || tk == syntax.MulAssign {
+		return mir.BMul
+	}
+	if tk == syntax.Quo || tk == syntax.QuoAssign {
+		return mir.BDiv
+	}
+	if tk == syntax.Rem || tk == syntax.RemAssign {
+		return mir.BRem
+	}
+	if tk == syntax.And || tk == syntax.AndAssign {
+		return mir.BAnd
+	}
+	if tk == syntax.Or || tk == syntax.OrAssign {
+		return mir.BOr
+	}
+	if tk == syntax.Xor || tk == syntax.XorAssign {
+		return mir.BXor
+	}
+	if tk == syntax.Shl || tk == syntax.ShlAssign {
+		return mir.BShl
+	}
+	if tk == syntax.Shr || tk == syntax.ShrAssign {
+		return mir.BShr
+	}
+	if tk == syntax.AndNot || tk == syntax.AndNotAssign {
+		return mir.BAndNot
+	}
+	if tk == syntax.Eql {
+		return mir.BEq
+	}
+	if tk == syntax.Neq {
+		return mir.BNe
+	}
+	if tk == syntax.Lss {
+		return mir.BLt
+	}
+	if tk == syntax.Leq {
+		return mir.BLe
+	}
+	if tk == syntax.Gtr {
+		return mir.BGt
+	}
+	if tk == syntax.Geq {
+		return mir.BGe
+	}
+	0
+}
+
+func unary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], u syntax.UnaryExpr, want int) int fails Refused {
+	let tk = syntax.TokKind(fb.p, u.Op)
+	let t = try litType(pb, *fb, n, want, -1)
+	if tk == syntax.Sub {
+		match syntax.ViewOf(fb.p.Tree, u.X) {
+		case syntax.BasicLit as bl:
+			if syntax.TokKind(fb.p, bl.Tok) == syntax.Int && t >= 0 && pb.tab.Types[t].Kind != mir.KFloat {
+				return constInt(fb, t, 0 - (try parseInt(syntax.TokText(fb.p, bl.Tok))))
+			}
+		case _:
+		}
+	}
+	let x = try lowerExpr(pb, fb, u.X, t)
+	let rt = if t >= 0 { t } else { fb.locals[x] }
+	let op = if tk == syntax.Sub { mir.UNeg } else if tk == syntax.Not { mir.UNot } else if tk == syntax.Xor { mir.UCompl } else if tk == syntax.Add { 0 } else { -1 }
+	if op == 0 {
+		return x
+	}
+	if op < 0 {
+		return refuse("unary: operator \(tk)")
+	}
+	let d = newLocal(fb, rt)
+	emit(fb, ins(mir.OUn, d, x, -1, op))
+	d
+}
+
+func binary(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], b syntax.BinaryExpr, want int) int fails Refused {
+	let tk = syntax.TokKind(fb.p, b.Op)
+	if tk == syntax.Land || tk == syntax.Lor {
+		let d = newLocal(fb, mir.TBool)
+		let x = try exprTo(pb, fb, b.X, mir.TBool)
+		emit(fb, ins(mir.OMove, d, x, -1, -1))
+		let rhs = newLabel(fb)
+		let end = newLabel(fb)
+		if tk == syntax.Land {
+			emit(fb, ins(mir.OBranch, -1, d, rhs, end))
+		} else {
+			emit(fb, ins(mir.OBranch, -1, d, end, rhs))
+		}
+		label(fb, rhs)
+		let y = try exprTo(pb, fb, b.Y, mir.TBool)
+		emit(fb, ins(mir.OMove, d, y, -1, -1))
+		label(fb, end)
+		return d
+	}
+	let op = binOp(tk)
+	if op == 0 {
+		return refuse("binary: operator \(tk)")
+	}
+	let rt = try litType(pb, *fb, n, want, -1)
+	let cmp = op >= mir.BEq
+	// An operand's type: the checker's for each side; a constant side
+	// takes the other side's.
+	let xt0 = optType(pb, *fb, b.X)
+	let yt0 = optType(pb, *fb, b.Y)
+	let shift = op == mir.BShl || op == mir.BShr
+	let xt = if xt0 >= 0 { xt0 } else if !cmp && !shift { rt } else { yt0 }
+	let yt = if shift { if yt0 >= 0 { yt0 } else { mir.TInt } } else if yt0 >= 0 { yt0 } else { xt }
+	let x = try exprTo(pb, fb, b.X, xt)
+	let y = try exprTo(pb, fb, b.Y, yt)
+	let d = newLocal(fb, if cmp { mir.TBool } else if rt >= 0 { rt } else { fb.locals[x] })
+	emit(fb, ins(mir.OBin, d, x, y, op))
+	d
+}
+
+// optType is n's checked mir type, -1 when untyped.
+func optType(pb mut Pb, fb Fb, n dense.ID[syntax.Node]) int {
+	match checkedType(fb, n) {
+	case option.Some as t:
+		typeIn(pb, fb.pkg, t.Value, fb.subst) catch {
+		case Refused:
+			-1
+		}
+	case option.None:
+		-1
+	}
+}
+
+func interpolated(pb mut Pb, fb mut Fb, is syntax.InterpolatedString) int fails Refused {
+	let tr = fb.p.Tree
+	let mut acc = constStr(pb, fb, "")
+	for i in 0..syntax.Len(is.Parts) {
+		let part = syntax.Item(tr, is.Parts, i)
+		let piece = match syntax.ViewOf(tr, part) {
+		case syntax.BasicLit as bl:
+			let tk = syntax.TokKind(fb.p, bl.Tok)
+			if tk == syntax.StringHead || tk == syntax.StringMid || tk == syntax.StringTail || tk == syntax.String {
+				constStr(pb, fb, unescapeSegment(tk, syntax.TokText(fb.p, bl.Tok)))
+			} else {
+				try textOf(pb, fb, try lowerExpr(pb, fb, part, -1))
+			}
+		case _:
+			try textOf(pb, fb, try lowerExpr(pb, fb, part, -1))
+		}
+		let d = newLocal(fb, mir.TString)
+		emit(fb, ins(mir.OBin, d, acc, piece, mir.BAdd))
+		acc = d
+	}
+	acc
+}
+
+// textOf is the value l as a string interpolation writes it.
+func textOf(pb mut Pb, fb mut Fb, l int) int fails Refused {
+	let t = pb.tab.Types[fb.locals[l]]
+	if t.Kind == mir.KString {
+		return l
+	}
+	if t.Kind == mir.KInt || t.Kind == mir.KUint {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: if t.Kind == mir.KUint && t.Width == 8 { "utoa" } else { "itoa" }})
+		return d
+	}
+	if t.Kind == mir.KBool {
+		let d = newLocal(fb, mir.TString)
+		emit(fb, mir.Ins{..ins(mir.OExt, d, -1, -1, -1), Xs: []int{l}, S: "btoa"})
+		return d
+	}
+	refuse("interpolation: a value of \(t.Name)")
+}
+
+func unescapeSegment(tk uint8, raw string) string {
+	let mut quoted = raw
+	if tk == syntax.StringHead && raw.Len() >= 2 {
+		quoted = raw[0:raw.Len()-2] + "\""
+	} else if tk == syntax.StringMid && raw.Len() >= 3 {
+		quoted = "\"" + raw[1:raw.Len()-2] + "\""
+	} else if tk == syntax.StringTail && raw.Len() >= 2 {
+		quoted = "\"" + raw[1:raw.Len()]
+	}
+	strconv.Unquote(quoted) catch {
+	case strconv.Malformed:
+		quoted
+	}
+}

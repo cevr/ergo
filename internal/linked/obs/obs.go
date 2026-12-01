@@ -2055,383 +2055,270 @@ func ergo__WriteRow(env *ergo__Env, wv json__text, v compiler_sobs__Row) json__t
 	case uint8(0):
 		/*line obs/obscli/cli.ergo:174:17*/ x_1 := v.as0()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("CounterRow")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("event")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_1.Event))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("opens")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).boolBody(bool(x_1.Opens))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("source")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_1.Source))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_1.Reason))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(1):
 		/*line obs/obscli/cli.ergo:174:17*/ x_2 := v.as1()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("SettingRow")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("name")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"name\"")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_2.Name))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("value")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"value\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_2.Value))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("path")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_2.Path))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("meaning")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_2.Meaning))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(2):
 		/*line obs/obscli/cli.ergo:174:17*/ x_3 := v.as2()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("StoreRow")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("class")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_3.Class))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("objects")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_3.Objects))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("bytes")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_3.Bytes))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("cap")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_3.Cap))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(3):
 		/*line obs/obscli/cli.ergo:174:17*/ x_4 := v.as3()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("ObjectRow")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("id")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"id\"")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_4.Id))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("kind")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_4.Kind))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("header")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_4.Header))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("segments")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_4.Segments))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("rows")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_4.Rows))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("torn")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_4.Torn))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(4):
 		/*line obs/obscli/cli.ergo:174:17*/ x_5 := v.as4()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("RunRow")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("exe")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_5.Exe))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("route")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_5.Route))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("status")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_5.Status))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("instructions")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_5.Instructions))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("cacheMisses")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_5.CacheMisses))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("samples")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_5.Samples))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(5):
 		/*line obs/obscli/cli.ergo:174:17*/ x_6 := v.as5()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("HotspotRow")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("function")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_6.Function))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("symbol")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_6.Symbol))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("position")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_6.Position))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("self")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_6.Self))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("total")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_6.Total))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("samples")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_6.Samples))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("permille")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_6.Permille))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("base")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_6.Base))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("basePermille")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_6.BasePermille))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(6):
 		/*line obs/obscli/cli.ergo:174:17*/ x_7 := v.as6()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("RegionRow")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("name")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"name\"")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_7.Name))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("depth")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_7.Depth))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("parent")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_7.Parent))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("instructions")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_7.Instructions))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("cacheMisses")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_7.CacheMisses))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("baseInstructions")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).uintBody(uint64(x_7.BaseInstructions))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	case uint8(7):
 		/*line obs/obscli/cli.ergo:174:17*/ x_8 := v.as7()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("FileRow")
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("path")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_8.Path))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("format")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(x_8.Format))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("bytes")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).intBody(int64(x_8.Bytes))
-		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	}
@@ -2472,45 +2359,68 @@ func ergo__WriteSlice_7(env *ergo__Env, wv json__text, v []string) json__text {
 
 //line obs.go:741
 
-func ergo__WriteAnswer(env *ergo__Env, wv json__text, v compiler_sobs__Answer) json__text {
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{")
+func ergo__WriteSlice_entry_1(env *ergo__Env, wv json__text, v []compiler_sobs__Row) json__text {
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("[")
 	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("id")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(v.Id))
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("kind")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(v.Kind))
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("rows")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_1(env, wv, v.Rows)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("warnings")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_7(env, wv, v.Warnings)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("next")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_7(env, wv, v.Next)
-	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
+	/*line obs/obscli/cli.ergo:174:17*/ _ = len(v)
+	/*line obs/obscli/cli.ergo:174:17*/ for _, e_1 := range v {
+		/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteRow(env, wv, e_1)
+	}
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("]")
 	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:174:17*/ return wv
 }
 
 //line obs.go:743
+
+func ergo__WriteSlice_entry_7(env *ergo__Env, wv json__text, v []string) json__text {
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("[")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
+	/*line obs/obscli/cli.ergo:174:17*/ _ = len(v)
+	/*line obs/obscli/cli.ergo:174:17*/ for _, e_1 := range v {
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(e_1))
+		/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
+	}
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("]")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
+	/*line obs/obscli/cli.ergo:174:17*/ return wv
+}
+
+//line obs.go:745
+
+func ergo__WriteAnswer(env *ergo__Env, wv json__text, v compiler_sobs__Answer) json__text {
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("{\"id\":")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(v.Id))
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("kind")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).stringBody(string(v.Kind))
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(",")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("rows")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
+	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_entry_1(env, wv, v.Rows)
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("warnings")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
+	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_entry_7(env, wv, v.Warnings)
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).plainBody("next")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw(":")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(false)
+	/*line obs/obscli/cli.ergo:174:17*/ wv = ergo__WriteSlice_entry_7(env, wv, v.Next)
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).raw("}")
+	/*line obs/obscli/cli.ergo:174:17*/ (&wv).setComma(true)
+	/*line obs/obscli/cli.ergo:174:17*/ return wv
+}
+
+//line obs.go:747
 
 func ergo__ReadRow(env *ergo__Env, r codec__Replay) (compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -3069,7 +2979,7 @@ func ergo__ReadRow(env *ergo__Env, r codec__Replay) (compiler_sobs__Row, error) 
 	}
 }
 
-//line obs.go:745
+//line obs.go:749
 
 func ergo__ReadSlice_2(env *ergo__Env, r codec__Replay) ([]compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -3088,7 +2998,7 @@ func ergo__ReadSlice_2(env *ergo__Env, r codec__Replay) ([]compiler_sobs__Row, e
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:747
+//line obs.go:751
 
 func ergo__ReadSlice_8(env *ergo__Env, r codec__Replay) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -3107,7 +3017,7 @@ func ergo__ReadSlice_8(env *ergo__Env, r codec__Replay) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:749
+//line obs.go:753
 
 func ergo__ReadAnswer(env *ergo__Env, r codec__Replay) (compiler_sobs__Answer, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -3180,7 +3090,7 @@ func ergo__ReadAnswer(env *ergo__Env, r codec__Replay) (compiler_sobs__Answer, e
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:751
+//line obs.go:755
 
 func ergo__ReadRow_1(env *ergo__Env, r config__reader) (compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -3739,7 +3649,7 @@ func ergo__ReadRow_1(env *ergo__Env, r config__reader) (compiler_sobs__Row, erro
 	}
 }
 
-//line obs.go:753
+//line obs.go:757
 
 func ergo__ReadSlice_10(env *ergo__Env, r config__reader) ([]compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -3758,7 +3668,7 @@ func ergo__ReadSlice_10(env *ergo__Env, r config__reader) ([]compiler_sobs__Row,
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:755
+//line obs.go:759
 
 func ergo__ReadSlice_16(env *ergo__Env, r config__reader) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -3777,7 +3687,7 @@ func ergo__ReadSlice_16(env *ergo__Env, r config__reader) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:757
+//line obs.go:761
 
 func ergo__ReadAnswer_1(env *ergo__Env, r config__reader) (compiler_sobs__Answer, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -3850,7 +3760,7 @@ func ergo__ReadAnswer_1(env *ergo__Env, r config__reader) (compiler_sobs__Answer
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:759
+//line obs.go:763
 
 func ergo__ReadRow_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -4409,7 +4319,7 @@ func ergo__ReadRow_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Row, e
 	}
 }
 
-//line obs.go:761
+//line obs.go:765
 
 func ergo__ReadSlice_18(env *ergo__Env, r http__queryReader) ([]compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -4428,7 +4338,7 @@ func ergo__ReadSlice_18(env *ergo__Env, r http__queryReader) ([]compiler_sobs__R
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:763
+//line obs.go:767
 
 func ergo__ReadSlice_24(env *ergo__Env, r http__queryReader) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -4447,7 +4357,7 @@ func ergo__ReadSlice_24(env *ergo__Env, r http__queryReader) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:765
+//line obs.go:769
 
 func ergo__ReadAnswer_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Answer, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -4520,7 +4430,7 @@ func ergo__ReadAnswer_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Ans
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:767
+//line obs.go:771
 
 func ergo__ReadRow_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -5079,7 +4989,7 @@ func ergo__ReadRow_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Row, erro
 	}
 }
 
-//line obs.go:769
+//line obs.go:773
 
 func ergo__ReadSlice_26(env *ergo__Env, r json__Reader_1) ([]compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -5098,7 +5008,7 @@ func ergo__ReadSlice_26(env *ergo__Env, r json__Reader_1) ([]compiler_sobs__Row,
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:771
+//line obs.go:775
 
 func ergo__ReadSlice_32(env *ergo__Env, r json__Reader_1) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -5117,7 +5027,7 @@ func ergo__ReadSlice_32(env *ergo__Env, r json__Reader_1) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:773
+//line obs.go:777
 
 func ergo__ReadAnswer_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Answer, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -5190,7 +5100,7 @@ func ergo__ReadAnswer_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Answer
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:775
+//line obs.go:779
 
 func ergo__ReadRow_4(env *ergo__Env, r json__Stream) (compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -5749,7 +5659,7 @@ func ergo__ReadRow_4(env *ergo__Env, r json__Stream) (compiler_sobs__Row, error)
 	}
 }
 
-//line obs.go:777
+//line obs.go:781
 
 func ergo__ReadSlice_34(env *ergo__Env, r json__Stream) ([]compiler_sobs__Row, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -5768,7 +5678,7 @@ func ergo__ReadSlice_34(env *ergo__Env, r json__Stream) ([]compiler_sobs__Row, e
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:779
+//line obs.go:783
 
 func ergo__ReadSlice_40(env *ergo__Env, r json__Stream) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginList(env)
@@ -5787,7 +5697,7 @@ func ergo__ReadSlice_40(env *ergo__Env, r json__Stream) ([]string, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:781
+//line obs.go:785
 
 func ergo__ReadAnswer_4(env *ergo__Env, r json__Stream) (compiler_sobs__Answer, error) {
 	/*line obs/obscli/cli.ergo:174:17*/ err := r.BeginObject(env)
@@ -5860,7 +5770,7 @@ func ergo__ReadAnswer_4(env *ergo__Env, r json__Stream) (compiler_sobs__Answer, 
 	/*line obs/obscli/cli.ergo:174:17*/ return out, nil
 }
 
-//line obs.go:783
+//line obs.go:787
 
 var ergo__Witness_56 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
@@ -6031,7 +5941,7 @@ func ergo__EncodeUsage(env *ergo__Env, w ergo__Writer, v compiler_sobs__Usage) {
 	/*line obs/obscli/cli.ergo:197:42*/ w.EndObject(env.task)
 }
 
-//line obs.go:945
+//line obs.go:949
 
 func ergo__DecodeUsage(env *ergo__Env, r ergo__Reader) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env.task)
@@ -6071,32 +5981,26 @@ func ergo__DecodeUsage(env *ergo__Env, r ergo__Reader) (compiler_sobs__Usage, er
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:947
+//line obs.go:951
 
 func ergo__WriteUsage(env *ergo__Env, wv json__text, v compiler_sobs__Usage) json__text {
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).raw("{")
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).plainBody("reason")
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).stringBody(string(v.Reason))
+	/*line obs/obscli/cli.ergo:197:42*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).plainBody("usage")
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).stringBody(string(v.Usage))
-	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).raw("}")
 	/*line obs/obscli/cli.ergo:197:42*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:197:42*/ return wv
 }
 
-//line obs.go:949
+//line obs.go:953
 
 func ergo__ReadUsage(env *ergo__Env, r codec__Replay) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env)
@@ -6136,7 +6040,7 @@ func ergo__ReadUsage(env *ergo__Env, r codec__Replay) (compiler_sobs__Usage, err
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:951
+//line obs.go:955
 
 func ergo__ReadUsage_1(env *ergo__Env, r config__reader) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env)
@@ -6176,7 +6080,7 @@ func ergo__ReadUsage_1(env *ergo__Env, r config__reader) (compiler_sobs__Usage, 
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:953
+//line obs.go:957
 
 func ergo__ReadUsage_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env)
@@ -6216,7 +6120,7 @@ func ergo__ReadUsage_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Usag
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:955
+//line obs.go:959
 
 func ergo__ReadUsage_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env)
@@ -6256,7 +6160,7 @@ func ergo__ReadUsage_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Usage, 
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:957
+//line obs.go:961
 
 func ergo__ReadUsage_4(env *ergo__Env, r json__Stream) (compiler_sobs__Usage, error) {
 	/*line obs/obscli/cli.ergo:197:42*/ err := r.BeginObject(env)
@@ -6296,7 +6200,7 @@ func ergo__ReadUsage_4(env *ergo__Env, r json__Stream) (compiler_sobs__Usage, er
 	/*line obs/obscli/cli.ergo:197:42*/ return out, nil
 }
 
-//line obs.go:959
+//line obs.go:963
 
 var ergo__Witness_61 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Usage) (struct{}, error)
@@ -6509,7 +6413,7 @@ func ergo__EncodeRefusal(env *ergo__Env, w ergo__Writer, v compiler_sobs__Refusa
 	}
 }
 
-//line obs.go:993
+//line obs.go:997
 
 func ergo__EncodeRefused(env *ergo__Env, w ergo__Writer, v compiler_sobs__Refused) {
 	/*line obs/obscli/cli.ergo:199:44*/ w.BeginObject(env.task, 5)
@@ -6526,7 +6430,7 @@ func ergo__EncodeRefused(env *ergo__Env, w ergo__Writer, v compiler_sobs__Refuse
 	/*line obs/obscli/cli.ergo:199:44*/ w.EndObject(env.task)
 }
 
-//line obs.go:995
+//line obs.go:999
 
 func ergo__DecodeRefusal(env *ergo__Env, r ergo__Reader) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env.task)
@@ -7197,7 +7101,7 @@ func ergo__DecodeRefusal(env *ergo__Env, r ergo__Reader) (compiler_sobs__Refusal
 	}
 }
 
-//line obs.go:997
+//line obs.go:1001
 
 func ergo__DecodeRefused(env *ergo__Env, r ergo__Reader) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env.task)
@@ -7270,501 +7174,363 @@ func ergo__DecodeRefused(env *ergo__Env, r ergo__Reader) (compiler_sobs__Refused
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:999
+//line obs.go:1003
 
 func ergo__WriteRefusal(env *ergo__Env, wv json__text, v compiler_sobs__Refusal) json__text {
 	/*line obs/obscli/cli.ergo:199:44*/ switch v.(type) {
 	case compiler_sobs__NoCounter:
 		/*line obs/obscli/cli.ergo:199:44*/ x_1 := v.(compiler_sobs__NoCounter)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoCounter")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("event")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Event))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__Multiplexed:
 		/*line obs/obscli/cli.ergo:199:44*/ x_2 := v.(compiler_sobs__Multiplexed)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Multiplexed")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("event")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Event))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__ClockUnsynced:
 		/*line obs/obscli/cli.ergo:199:44*/ x_3 := v.(compiler_sobs__ClockUnsynced)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ClockUnsynced")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_3.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_3.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__PtraceDenied:
 		/*line obs/obscli/cli.ergo:199:44*/ x_4 := v.(compiler_sobs__PtraceDenied)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("PtraceDenied")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_4.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_4.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NotOnThisOs:
 		/*line obs/obscli/cli.ergo:199:44*/ x_5 := v.(compiler_sobs__NotOnThisOs)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotOnThisOs")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("os")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Os))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NoDebugFile:
 		/*line obs/obscli/cli.ergo:199:44*/ x_6 := v.(compiler_sobs__NoDebugFile)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoDebugFile")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("buildId")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.BuildId))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__ReplayDiverged:
 		/*line obs/obscli/cli.ergo:199:44*/ x_7 := v.(compiler_sobs__ReplayDiverged)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ReplayDiverged")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_7.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_7.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__ReplayForeignThread:
 		/*line obs/obscli/cli.ergo:199:44*/ x_8 := v.(compiler_sobs__ReplayForeignThread)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ReplayForeignThread")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_8.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_8.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__Lossy:
 		/*line obs/obscli/cli.ergo:199:44*/ x_9 := v.(compiler_sobs__Lossy)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Lossy")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_9.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_9.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__DifferentInputs:
 		/*line obs/obscli/cli.ergo:199:44*/ x_10 := v.(compiler_sobs__DifferentInputs)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("DifferentInputs")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_10.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_10.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__DifferentToolchain:
 		/*line obs/obscli/cli.ergo:199:44*/ x_11 := v.(compiler_sobs__DifferentToolchain)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("DifferentToolchain")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_11.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_11.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NotEquivalent:
 		/*line obs/obscli/cli.ergo:199:44*/ x_12 := v.(compiler_sobs__NotEquivalent)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotEquivalent")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_12.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_12.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NotRecorded:
 		/*line obs/obscli/cli.ergo:199:44*/ x_13 := v.(compiler_sobs__NotRecorded)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotRecorded")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("view")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.View))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("needs")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Needs))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NotLowered:
 		/*line obs/obscli/cli.ergo:199:44*/ x_14 := v.(compiler_sobs__NotLowered)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotLowered")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("path")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Path))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__Ambiguous:
 		/*line obs/obscli/cli.ergo:199:44*/ x_15 := v.(compiler_sobs__Ambiguous)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Ambiguous")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("prefix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Prefix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("candidates")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_7(env, wv, x_15.Candidates)
+		/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_entry_7(env, wv, x_15.Candidates)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__NoObject:
 		/*line obs/obscli/cli.ergo:199:44*/ x_16 := v.(compiler_sobs__NoObject)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoObject")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("id")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"id\"")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Id))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Fix))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	case compiler_sobs__StoreFailed:
 		/*line obs/obscli/cli.ergo:199:44*/ x_17 := v.(compiler_sobs__StoreFailed)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"_tag\":")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("StoreFailed")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("path")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_17.Path))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_17.Reason))
-		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	default:
@@ -7772,47 +7538,387 @@ func ergo__WriteRefusal(env *ergo__Env, wv json__text, v compiler_sobs__Refusal)
 	/*line obs/obscli/cli.ergo:199:44*/ return wv
 }
 
-//line obs.go:1001
+//line obs.go:1005
+
+func ergo__WriteRefusal_entry(env *ergo__Env, wv json__text, v compiler_sobs__Refusal) json__text {
+	/*line obs/obscli/cli.ergo:199:44*/ switch v.(type) {
+	case compiler_sobs__NoCounter:
+		/*line obs/obscli/cli.ergo:199:44*/ x_1 := v.(compiler_sobs__NoCounter)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoCounter")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("event")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Event))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_1.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__Multiplexed:
+		/*line obs/obscli/cli.ergo:199:44*/ x_2 := v.(compiler_sobs__Multiplexed)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Multiplexed")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("event")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Event))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_2.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__ClockUnsynced:
+		/*line obs/obscli/cli.ergo:199:44*/ x_3 := v.(compiler_sobs__ClockUnsynced)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ClockUnsynced")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_3.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_3.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__PtraceDenied:
+		/*line obs/obscli/cli.ergo:199:44*/ x_4 := v.(compiler_sobs__PtraceDenied)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("PtraceDenied")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_4.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_4.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NotOnThisOs:
+		/*line obs/obscli/cli.ergo:199:44*/ x_5 := v.(compiler_sobs__NotOnThisOs)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotOnThisOs")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("os")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Os))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_5.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NoDebugFile:
+		/*line obs/obscli/cli.ergo:199:44*/ x_6 := v.(compiler_sobs__NoDebugFile)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoDebugFile")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("buildId")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.BuildId))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_6.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__ReplayDiverged:
+		/*line obs/obscli/cli.ergo:199:44*/ x_7 := v.(compiler_sobs__ReplayDiverged)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ReplayDiverged")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_7.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_7.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__ReplayForeignThread:
+		/*line obs/obscli/cli.ergo:199:44*/ x_8 := v.(compiler_sobs__ReplayForeignThread)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("ReplayForeignThread")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_8.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_8.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__Lossy:
+		/*line obs/obscli/cli.ergo:199:44*/ x_9 := v.(compiler_sobs__Lossy)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Lossy")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_9.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_9.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__DifferentInputs:
+		/*line obs/obscli/cli.ergo:199:44*/ x_10 := v.(compiler_sobs__DifferentInputs)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("DifferentInputs")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_10.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_10.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__DifferentToolchain:
+		/*line obs/obscli/cli.ergo:199:44*/ x_11 := v.(compiler_sobs__DifferentToolchain)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("DifferentToolchain")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_11.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_11.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NotEquivalent:
+		/*line obs/obscli/cli.ergo:199:44*/ x_12 := v.(compiler_sobs__NotEquivalent)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotEquivalent")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_12.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_12.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NotRecorded:
+		/*line obs/obscli/cli.ergo:199:44*/ x_13 := v.(compiler_sobs__NotRecorded)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotRecorded")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("view")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.View))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("needs")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Needs))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_13.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NotLowered:
+		/*line obs/obscli/cli.ergo:199:44*/ x_14 := v.(compiler_sobs__NotLowered)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NotLowered")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("path")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Path))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_14.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__Ambiguous:
+		/*line obs/obscli/cli.ergo:199:44*/ x_15 := v.(compiler_sobs__Ambiguous)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("Ambiguous")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("prefix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Prefix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("candidates")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_entry_7(env, wv, x_15.Candidates)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_15.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__NoObject:
+		/*line obs/obscli/cli.ergo:199:44*/ x_16 := v.(compiler_sobs__NoObject)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("NoObject")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("\"id\"")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Id))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("fix")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_16.Fix))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	case compiler_sobs__StoreFailed:
+		/*line obs/obscli/cli.ergo:199:44*/ x_17 := v.(compiler_sobs__StoreFailed)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"_tag\":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("StoreFailed")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("path")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_17.Path))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("reason")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(x_17.Reason))
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
+		/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
+	default:
+	}
+	/*line obs/obscli/cli.ergo:199:44*/ return wv
+}
+
+//line obs.go:1007
 
 func ergo__WriteRefused(env *ergo__Env, wv json__text, v compiler_sobs__Refused) json__text {
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{")
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("id")
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("{\"id\":")
+	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(v.Id))
+	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("kind")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).stringBody(string(v.Kind))
+	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("refusal")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteRefusal(env, wv, v.Refusal)
+	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteRefusal_entry(env, wv, v.Refusal)
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("warnings")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_7(env, wv, v.Warnings)
+	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_entry_7(env, wv, v.Warnings)
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).plainBody("next")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw(":")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_7(env, wv, v.Next)
+	/*line obs/obscli/cli.ergo:199:44*/ wv = ergo__WriteSlice_entry_7(env, wv, v.Next)
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).raw("}")
 	/*line obs/obscli/cli.ergo:199:44*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:199:44*/ return wv
 }
 
-//line obs.go:1003
+//line obs.go:1009
 
 func ergo__ReadRefusal(env *ergo__Env, r codec__Replay) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -8483,7 +8589,7 @@ func ergo__ReadRefusal(env *ergo__Env, r codec__Replay) (compiler_sobs__Refusal,
 	}
 }
 
-//line obs.go:1005
+//line obs.go:1011
 
 func ergo__ReadRefused(env *ergo__Env, r codec__Replay) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -8556,7 +8662,7 @@ func ergo__ReadRefused(env *ergo__Env, r codec__Replay) (compiler_sobs__Refused,
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:1007
+//line obs.go:1013
 
 func ergo__ReadRefusal_1(env *ergo__Env, r config__reader) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -9227,7 +9333,7 @@ func ergo__ReadRefusal_1(env *ergo__Env, r config__reader) (compiler_sobs__Refus
 	}
 }
 
-//line obs.go:1009
+//line obs.go:1015
 
 func ergo__ReadRefused_1(env *ergo__Env, r config__reader) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -9300,7 +9406,7 @@ func ergo__ReadRefused_1(env *ergo__Env, r config__reader) (compiler_sobs__Refus
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:1011
+//line obs.go:1017
 
 func ergo__ReadRefusal_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -9971,7 +10077,7 @@ func ergo__ReadRefusal_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Re
 	}
 }
 
-//line obs.go:1013
+//line obs.go:1019
 
 func ergo__ReadRefused_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -10044,7 +10150,7 @@ func ergo__ReadRefused_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Re
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:1015
+//line obs.go:1021
 
 func ergo__ReadRefusal_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -10715,7 +10821,7 @@ func ergo__ReadRefusal_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Refus
 	}
 }
 
-//line obs.go:1017
+//line obs.go:1023
 
 func ergo__ReadRefused_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -10788,7 +10894,7 @@ func ergo__ReadRefused_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Refus
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:1019
+//line obs.go:1025
 
 func ergo__ReadRefusal_4(env *ergo__Env, r json__Stream) (compiler_sobs__Refusal, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -11459,7 +11565,7 @@ func ergo__ReadRefusal_4(env *ergo__Env, r json__Stream) (compiler_sobs__Refusal
 	}
 }
 
-//line obs.go:1021
+//line obs.go:1027
 
 func ergo__ReadRefused_4(env *ergo__Env, r json__Stream) (compiler_sobs__Refused, error) {
 	/*line obs/obscli/cli.ergo:199:44*/ err := r.BeginObject(env)
@@ -11532,7 +11638,7 @@ func ergo__ReadRefused_4(env *ergo__Env, r json__Stream) (compiler_sobs__Refused
 	/*line obs/obscli/cli.ergo:199:44*/ return out, nil
 }
 
-//line obs.go:1023
+//line obs.go:1029
 
 var ergo__Witness_62 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Refused) (struct{}, error)
@@ -11577,7 +11683,7 @@ func ergo__EncodeProgramFailed(env *ergo__Env, w ergo__Writer, v compiler_sobs__
 	/*line obs/obscli/cli.ergo:201:50*/ w.EndObject(env.task)
 }
 
-//line obs.go:1057
+//line obs.go:1063
 
 func ergo__DecodeProgramFailed(env *ergo__Env, r ergo__Reader) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env.task)
@@ -11628,39 +11734,29 @@ func ergo__DecodeProgramFailed(env *ergo__Env, r ergo__Reader) (compiler_sobs__P
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1059
+//line obs.go:1065
 
 func ergo__WriteProgramFailed(env *ergo__Env, wv json__text, v compiler_sobs__ProgramFailed) json__text {
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw("{")
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).plainBody("id")
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw("{\"id\":")
+	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw("")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).stringBody(string(v.Id))
+	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).plainBody("code")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).intBody(int64(v.Code))
+	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).plainBody("reason")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).stringBody(string(v.Reason))
-	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).raw("}")
 	/*line obs/obscli/cli.ergo:201:50*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:201:50*/ return wv
 }
 
-//line obs.go:1061
+//line obs.go:1067
 
 func ergo__ReadProgramFailed(env *ergo__Env, r codec__Replay) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env)
@@ -11711,7 +11807,7 @@ func ergo__ReadProgramFailed(env *ergo__Env, r codec__Replay) (compiler_sobs__Pr
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1063
+//line obs.go:1069
 
 func ergo__ReadProgramFailed_1(env *ergo__Env, r config__reader) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env)
@@ -11762,7 +11858,7 @@ func ergo__ReadProgramFailed_1(env *ergo__Env, r config__reader) (compiler_sobs_
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1065
+//line obs.go:1071
 
 func ergo__ReadProgramFailed_2(env *ergo__Env, r http__queryReader) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env)
@@ -11813,7 +11909,7 @@ func ergo__ReadProgramFailed_2(env *ergo__Env, r http__queryReader) (compiler_so
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1067
+//line obs.go:1073
 
 func ergo__ReadProgramFailed_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env)
@@ -11864,7 +11960,7 @@ func ergo__ReadProgramFailed_3(env *ergo__Env, r json__Reader_1) (compiler_sobs_
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1069
+//line obs.go:1075
 
 func ergo__ReadProgramFailed_4(env *ergo__Env, r json__Stream) (compiler_sobs__ProgramFailed, error) {
 	/*line obs/obscli/cli.ergo:201:50*/ err := r.BeginObject(env)
@@ -11915,7 +12011,7 @@ func ergo__ReadProgramFailed_4(env *ergo__Env, r json__Stream) (compiler_sobs__P
 	/*line obs/obscli/cli.ergo:201:50*/ return out, nil
 }
 
-//line obs.go:1071
+//line obs.go:1077
 
 var ergo__Witness_63 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__ProgramFailed) (struct{}, error)
@@ -11958,7 +12054,7 @@ func ergo__EncodeHung(env *ergo__Env, w ergo__Writer, v compiler_sobs__Hung) {
 	/*line obs/obscli/cli.ergo:203:41*/ w.EndObject(env.task)
 }
 
-//line obs.go:1105
+//line obs.go:1111
 
 func ergo__DecodeHung(env *ergo__Env, r ergo__Reader) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env.task)
@@ -11998,32 +12094,24 @@ func ergo__DecodeHung(env *ergo__Env, r ergo__Reader) (compiler_sobs__Hung, erro
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1107
+//line obs.go:1113
 
 func ergo__WriteHung(env *ergo__Env, wv json__text, v compiler_sobs__Hung) json__text {
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw("{")
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).plainBody("id")
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw("{\"id\":")
+	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw("")
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).stringBody(string(v.Id))
+	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw(",")
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(true)
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).plainBody("reason")
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).sep()
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).stringBody(string(v.Reason))
-	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).raw("}")
 	/*line obs/obscli/cli.ergo:203:41*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:203:41*/ return wv
 }
 
-//line obs.go:1109
+//line obs.go:1115
 
 func ergo__ReadHung(env *ergo__Env, r codec__Replay) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env)
@@ -12063,7 +12151,7 @@ func ergo__ReadHung(env *ergo__Env, r codec__Replay) (compiler_sobs__Hung, error
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1111
+//line obs.go:1117
 
 func ergo__ReadHung_1(env *ergo__Env, r config__reader) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env)
@@ -12103,7 +12191,7 @@ func ergo__ReadHung_1(env *ergo__Env, r config__reader) (compiler_sobs__Hung, er
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1113
+//line obs.go:1119
 
 func ergo__ReadHung_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env)
@@ -12143,7 +12231,7 @@ func ergo__ReadHung_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Hung,
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1115
+//line obs.go:1121
 
 func ergo__ReadHung_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env)
@@ -12183,7 +12271,7 @@ func ergo__ReadHung_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Hung, er
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1117
+//line obs.go:1123
 
 func ergo__ReadHung_4(env *ergo__Env, r json__Stream) (compiler_sobs__Hung, error) {
 	/*line obs/obscli/cli.ergo:203:41*/ err := r.BeginObject(env)
@@ -12223,7 +12311,7 @@ func ergo__ReadHung_4(env *ergo__Env, r json__Stream) (compiler_sobs__Hung, erro
 	/*line obs/obscli/cli.ergo:203:41*/ return out, nil
 }
 
-//line obs.go:1119
+//line obs.go:1125
 
 var ergo__Witness_64 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Hung) (struct{}, error)
@@ -12264,7 +12352,7 @@ func ergo__EncodeStopped(env *ergo__Env, w ergo__Writer, v compiler_sobs__Stoppe
 	/*line obs/obscli/cli.ergo:205:44*/ w.EndObject(env.task)
 }
 
-//line obs.go:1153
+//line obs.go:1159
 
 func ergo__DecodeStopped(env *ergo__Env, r ergo__Reader) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env.task)
@@ -12293,25 +12381,19 @@ func ergo__DecodeStopped(env *ergo__Env, r ergo__Reader) (compiler_sobs__Stopped
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1155
+//line obs.go:1161
 
 func ergo__WriteStopped(env *ergo__Env, wv json__text, v compiler_sobs__Stopped) json__text {
 	/*line obs/obscli/cli.ergo:205:44*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).raw("{")
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).sep()
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).plainBody("id")
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).raw(":")
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).setComma(false)
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).sep()
+	/*line obs/obscli/cli.ergo:205:44*/ (&wv).raw("{\"id\":")
+	/*line obs/obscli/cli.ergo:205:44*/ (&wv).raw("")
 	/*line obs/obscli/cli.ergo:205:44*/ (&wv).stringBody(string(v.Id))
-	/*line obs/obscli/cli.ergo:205:44*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:205:44*/ (&wv).raw("}")
 	/*line obs/obscli/cli.ergo:205:44*/ (&wv).setComma(true)
 	/*line obs/obscli/cli.ergo:205:44*/ return wv
 }
 
-//line obs.go:1157
+//line obs.go:1163
 
 func ergo__ReadStopped(env *ergo__Env, r codec__Replay) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env)
@@ -12340,7 +12422,7 @@ func ergo__ReadStopped(env *ergo__Env, r codec__Replay) (compiler_sobs__Stopped,
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1159
+//line obs.go:1165
 
 func ergo__ReadStopped_1(env *ergo__Env, r config__reader) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env)
@@ -12369,7 +12451,7 @@ func ergo__ReadStopped_1(env *ergo__Env, r config__reader) (compiler_sobs__Stopp
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1161
+//line obs.go:1167
 
 func ergo__ReadStopped_2(env *ergo__Env, r http__queryReader) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env)
@@ -12398,7 +12480,7 @@ func ergo__ReadStopped_2(env *ergo__Env, r http__queryReader) (compiler_sobs__St
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1163
+//line obs.go:1169
 
 func ergo__ReadStopped_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env)
@@ -12427,7 +12509,7 @@ func ergo__ReadStopped_3(env *ergo__Env, r json__Reader_1) (compiler_sobs__Stopp
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1165
+//line obs.go:1171
 
 func ergo__ReadStopped_4(env *ergo__Env, r json__Stream) (compiler_sobs__Stopped, error) {
 	/*line obs/obscli/cli.ergo:205:44*/ err := r.BeginObject(env)
@@ -12456,7 +12538,7 @@ func ergo__ReadStopped_4(env *ergo__Env, r json__Stream) (compiler_sobs__Stopped
 	/*line obs/obscli/cli.ergo:205:44*/ return out, nil
 }
 
-//line obs.go:1167
+//line obs.go:1173
 
 var ergo__Witness_65 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Stopped) (struct{}, error)
@@ -12506,13 +12588,13 @@ func strings__Repeat_1(s string, n int) string {
 	/*line std/strings/strings.ergo:58:38*/ return go__strings.Repeat(s, n)
 }
 
-//line obs.go:1213
+//line obs.go:1219
 
 func strings__Bytes_1(s string) []uint8 {
 	/*line std/strings/bytes.ergo:5:30*/ return ergo.StringsBytes(s)
 }
 
-//line obs.go:1215
+//line obs.go:1221
 
 func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
 	/*line std/fs/fs.ergo:1119:5*/ err := fs__errnoFails(path, e)
@@ -12522,7 +12604,7 @@ func fs__statOf(path string, size int, mode int, e int) (ergo.Info, error) {
 	/*line std/fs/fs.ergo:1120:1*/ return ergo.Info{Name: fs__statName(path), Size: size, Dir: mode&61440 == 16384, Perm: mode & 511}, nil
 }
 
-//line obs.go:1217
+//line obs.go:1223
 
 func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
 	/*line std/fs/confined.ergo:23:1*/ env.task.Check()
@@ -12534,7 +12616,7 @@ func (h fs__Host) confine(env *ergo__Env, path string) (string, error) {
 	/*line std/fs/confined.ergo:25:1*/ return res.Val, nil
 }
 
-//line obs.go:1219
+//line obs.go:1225
 
 // ergo__fs__tabBitsV are Bits's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__fs__tabBitsK [6]ergo.MemoFlag
@@ -12583,7 +12665,7 @@ func (m fs__Mode) Perm() int {
 	/*line std/fs/fs.ergo:153:24*/ return arg_1 + v_2
 }
 
-//line obs.go:1235
+//line obs.go:1241
 
 func fs__readFileOf(path string, text string, e int) (string, error) {
 	/*line std/fs/fs.ergo:1080:5*/ err := fs__errnoFails(path, e)
@@ -12593,7 +12675,7 @@ func fs__readFileOf(path string, text string, e int) (string, error) {
 	/*line std/fs/fs.ergo:1081:1*/ return text, nil
 }
 
-//line obs.go:1237
+//line obs.go:1243
 
 // ergoOrdered is the type set of ordered.
 type ergoOrdered interface {
@@ -12613,7 +12695,7 @@ func fs__readDirOf(path string, names []string, e int) ([]string, error) {
 	/*line std/fs/fs.ergo:1103:1*/ return names, nil
 }
 
-//line obs.go:1249
+//line obs.go:1255
 
 func os__getwdWith(env *ergo__Env, stat func(*ergo__Env, string) (struct {
 	F0 int
@@ -12672,32 +12754,32 @@ func os__getwdWith(env *ergo__Env, stat func(*ergo__Env, string) (struct {
 	/*line std/os/os.ergo:236:1*/ return dir, nil
 }
 
-//line obs.go:1260
+//line obs.go:1266
 
 func strings__LastIndex(s string, sub string) int {
 	/*line std/strings/strings.ergo:96:43*/ return go__strings.LastIndex(s, sub)
 }
 
-//line obs.go:1262
+//line obs.go:1268
 
 func strings__Fields(s string) []string {
 	/*line std/strings/strings.ergo:45:33*/ r := go__strings.Fields(s)
 	/*line std/strings/strings.ergo:45:33*/ return r
 }
 
-//line obs.go:1264
+//line obs.go:1270
 
 func strings__HasSuffix(s string, suffix string) bool {
 	/*line std/strings/strings.ergo:24:47*/ return go__strings.HasSuffix(s, suffix)
 }
 
-//line obs.go:1266
+//line obs.go:1272
 
 func strings__TrimPrefix(s string, prefix string) string {
 	/*line std/strings/strings.ergo:30:50*/ return go__strings.TrimPrefix(s, prefix)
 }
 
-//line obs.go:1268
+//line obs.go:1274
 
 func ergo__textcompiler_snativeplan__NotLowered(v compiler_snativeplan__NotLowered) string {
 	return "{" + "Stage:" + v.Stage + " Kind:" + v.Kind + " Why:" + v.Why + "}"
@@ -12824,7 +12906,7 @@ func os__environOf(entries []string) map[string]string {
 	/*line std/os/os.ergo:183:1*/ return env
 }
 
-//line obs.go:1372
+//line obs.go:1378
 
 type flag__Command[C any] struct {
 	Name     string
@@ -12983,7 +13065,7 @@ func (s flag__Set) Parse(args []string) (flag__Values, error) {
 	/*line std/flag/parse.ergo:118:1*/ return flag__Values{set: s, slots: slots, args: named, rest: rest}, nil
 }
 
-//line obs.go:1388
+//line obs.go:1394
 
 type flag__Set struct {
 	Name  string
@@ -12996,13 +13078,13 @@ func slices__Slice_2[T any](xs []T, i int, j int) []T {
 	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[T](xs, i, j)
 }
 
-//line obs.go:1397
+//line obs.go:1403
 
 func slices__SliceMono_i398550328(xs []string, i int, j int) []string {
 	/*line std/slices/slices.ergo:621:42*/ return ergo.SlicesSlice[string](xs, i, j)
 }
 
-//line obs.go:1399
+//line obs.go:1405
 
 type flag__Values struct {
 	set   flag__Set
@@ -13020,7 +13102,7 @@ func flag__ParseCommand[C any](env *ergo__Env, name string, usage string, comman
 	/*line std/flag/command.ergo:152:1*/ return v, nil
 }
 
-//line obs.go:1410
+//line obs.go:1416
 
 func flag__ParseCommandMono_i3397375663(env *ergo__Env, name string, usage string, commands []flag__Command[compiler_sobs_sobsapi__Request], args []string) (compiler_sobs_sobsapi__Request, error) {
 	/*line std/flag/command.ergo:151:1*/ env.task.Check()
@@ -13031,7 +13113,7 @@ func flag__ParseCommandMono_i3397375663(env *ergo__Env, name string, usage strin
 	/*line std/flag/command.ergo:152:1*/ return v, nil
 }
 
-//line obs.go:1412
+//line obs.go:1418
 
 type flag__Help struct {
 	Text string
@@ -13138,7 +13220,7 @@ func flag__Describe(f flag__Failure) string {
 	}
 }
 
-//line obs.go:1476
+//line obs.go:1482
 
 func api__OutLine(s string) string {
 	/*line std/api/cli.ergo:87:1*/ if s == "" {
@@ -13147,7 +13229,7 @@ func api__OutLine(s string) string {
 	/*line std/api/cli.ergo:90:1*/ return s + "\n"
 }
 
-//line obs.go:1478
+//line obs.go:1484
 
 func rpc__Encode[T any](env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, T) (struct{}, error)
@@ -13176,7 +13258,7 @@ func rpc__Encode[T any](env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1501
+//line obs.go:1507
 
 func rpc__EncodeMono_i684355128(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Answer) (struct{}, error)
@@ -13205,7 +13287,7 @@ func rpc__EncodeMono_i684355128(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1524
+//line obs.go:1530
 
 type ergo__Writer interface {
 	Null(*rt.Task)
@@ -13274,49 +13356,49 @@ func (t *json__text) sep() {
 	}
 }
 
-//line obs.go:1587
+//line obs.go:1593
 
 func (t *json__text) raw(s string) {
 	/*line std/json/json.ergo:167:33*/ t.out = append(t.out, s...)
 }
 
-//line obs.go:1589
+//line obs.go:1595
 
 func (t *json__text) setComma(due bool) {
 	/*line std/json/json.ergo:180:38*/ t.comma = due
 }
 
-//line obs.go:1591
+//line obs.go:1597
 
 func (t *json__text) plainBody(s string) {
 	/*line std/json/json.ergo:207:39*/ t.out = append(append(append(t.out, "\""...), s...), "\""...)
 }
 
-//line obs.go:1593
+//line obs.go:1599
 
 func (t *json__text) stringBody(s string) {
 	/*line std/json/json.ergo:212:40*/ t.out = ergo.JSONAppendQuoted(t.out, s, t.html)
 }
 
-//line obs.go:1595
+//line obs.go:1601
 
 func (t *json__text) boolBody(b bool) {
 	/*line std/json/json.ergo:220:36*/ t.out = ergo.JSONAppendBool(t.out, b)
 }
 
-//line obs.go:1597
+//line obs.go:1603
 
 func (t *json__text) intBody(n int64) {
 	/*line std/json/json.ergo:216:36*/ t.out = ergo.JSONAppendInt(t.out, n)
 }
 
-//line obs.go:1599
+//line obs.go:1605
 
 func (t *json__text) uintBody(n uint64) {
 	/*line std/json/json.ergo:218:38*/ t.out = ergo.JSONAppendUint(t.out, n)
 }
 
-//line obs.go:1601
+//line obs.go:1607
 
 type codec__Replay struct {
 	events []codec__Event
@@ -13328,7 +13410,7 @@ func (r codec__Replay) End(env *ergo__Env) {
 	/*line std/codec/codec.ergo:552:25*/ r.nextDropped(env)
 }
 
-//line obs.go:1608
+//line obs.go:1614
 
 func (r codec__Replay) BeginObject(env *ergo__Env) error {
 	/*line std/codec/codec.ergo:509:1*/ env.task.Check()
@@ -13345,7 +13427,7 @@ func (r codec__Replay) BeginObject(env *ergo__Env) error {
 	/*line std/codec/codec.ergo:516:1*/ return nil
 }
 
-//line obs.go:1610
+//line obs.go:1616
 
 func (r codec__Replay) Key(env *ergo__Env) string {
 	/*line std/codec/codec.ergo:532:1*/ env.task.Check()
@@ -13364,7 +13446,7 @@ func (r codec__Replay) Key(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:1612
+//line obs.go:1618
 
 func (r codec__Replay) Path(env *ergo__Env) string {
 	/*line std/codec/codec.ergo:402:1*/ env.task.Check()
@@ -13372,7 +13454,7 @@ func (r codec__Replay) Path(env *ergo__Env) string {
 	/*line std/codec/codec.ergo:402:29*/ return "event " + strconv__Itoa(v)
 }
 
-//line obs.go:1614
+//line obs.go:1620
 
 func (r codec__Replay) String(env *ergo__Env) (string, error) {
 	/*line std/codec/codec.ergo:489:1*/ env.task.Check()
@@ -13391,7 +13473,7 @@ func (r codec__Replay) String(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:1616
+//line obs.go:1622
 
 func (r codec__Replay) BeginList(env *ergo__Env) error {
 	/*line std/codec/codec.ergo:500:1*/ env.task.Check()
@@ -13408,7 +13490,7 @@ func (r codec__Replay) BeginList(env *ergo__Env) error {
 	/*line std/codec/codec.ergo:507:1*/ return nil
 }
 
-//line obs.go:1618
+//line obs.go:1624
 
 func (r codec__Replay) Tag(env *ergo__Env) (string, error) {
 	/*line std/codec/codec.ergo:518:1*/ env.task.Check()
@@ -13425,7 +13507,7 @@ func (r codec__Replay) Tag(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:1620
+//line obs.go:1626
 
 func (r codec__Replay) Bool(env *ergo__Env) (bool, error) {
 	/*line std/codec/codec.ergo:404:1*/ env.task.Check()
@@ -13441,7 +13523,7 @@ func (r codec__Replay) Bool(env *ergo__Env) (bool, error) {
 	}
 }
 
-//line obs.go:1622
+//line obs.go:1628
 
 func (r codec__Replay) Skip(env *ergo__Env) {
 	/*line std/codec/codec.ergo:545:1*/ env.task.Check()
@@ -13453,7 +13535,7 @@ func (r codec__Replay) Skip(env *ergo__Env) {
 	}
 }
 
-//line obs.go:1624
+//line obs.go:1630
 
 func (r codec__Replay) More(env *ergo__Env) bool {
 	/*line std/codec/codec.ergo:528:1*/ env.task.Check()
@@ -13461,7 +13543,7 @@ func (r codec__Replay) More(env *ergo__Env) bool {
 	/*line std/codec/codec.ergo:528:27*/ return codec__depth(v) >= 0
 }
 
-//line obs.go:1626
+//line obs.go:1632
 
 func (r codec__Replay) Int(env *ergo__Env) (int64, error) {
 	/*line std/codec/codec.ergo:413:1*/ env.task.Check()
@@ -13495,7 +13577,7 @@ func (r codec__Replay) Int(env *ergo__Env) (int64, error) {
 	}
 }
 
-//line obs.go:1628
+//line obs.go:1634
 
 func (r codec__Replay) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/codec/codec.ergo:432:1*/ env.task.Check()
@@ -13534,7 +13616,7 @@ func (r codec__Replay) Uint(env *ergo__Env) (uint64, error) {
 	}
 }
 
-//line obs.go:1630
+//line obs.go:1636
 
 type config__reader struct {
 	stack *ergo.Ref[[]config__frame]
@@ -13574,7 +13656,7 @@ func (r config__reader) End(env *ergo__Env) {
 	}, false, true)
 }
 
-//line obs.go:1653
+//line obs.go:1659
 
 func (r config__reader) BeginObject(env *ergo__Env) error {
 	/*line std/config/reader.ergo:320:1*/ env.task.Check()
@@ -13627,7 +13709,7 @@ func (r config__reader) BeginObject(env *ergo__Env) error {
 	/*line std/config/reader.ergo:349:1*/ return nil
 }
 
-//line obs.go:1655
+//line obs.go:1661
 
 func (r config__reader) Key(env *ergo__Env) string {
 	/*line std/config/reader.ergo:365:1*/ env.task.Check()
@@ -13640,7 +13722,7 @@ func (r config__reader) Key(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:1657
+//line obs.go:1663
 
 func (r config__reader) Path(env *ergo__Env) string {
 	/*line std/config/reader.ergo:79:1*/ env.task.Check()
@@ -13653,7 +13735,7 @@ func (r config__reader) Path(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:1659
+//line obs.go:1665
 
 func (r config__reader) String(env *ergo__Env) (string, error) {
 	/*line std/config/reader.ergo:258:1*/ env.task.Check()
@@ -13679,7 +13761,7 @@ func (r config__reader) String(env *ergo__Env) (string, error) {
 	/*line std/config/reader.ergo:271:1*/ return "", v_2
 }
 
-//line obs.go:1661
+//line obs.go:1667
 
 func (r config__reader) BeginList(env *ergo__Env) error {
 	/*line std/config/reader.ergo:296:1*/ env.task.Check()
@@ -13735,7 +13817,7 @@ func (r config__reader) BeginList(env *ergo__Env) error {
 	/*line std/config/reader.ergo:318:1*/ return nil
 }
 
-//line obs.go:1663
+//line obs.go:1669
 
 func (r config__reader) Tag(env *ergo__Env) (string, error) {
 	/*line std/config/reader.ergo:351:1*/ env.task.Check()
@@ -13753,7 +13835,7 @@ func (r config__reader) Tag(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:1665
+//line obs.go:1671
 
 func (r config__reader) Bool(env *ergo__Env) (bool, error) {
 	/*line std/config/reader.ergo:165:1*/ env.task.Check()
@@ -13787,14 +13869,14 @@ func (r config__reader) Bool(env *ergo__Env) (bool, error) {
 	/*line std/config/reader.ergo:181:1*/ return false, v_2
 }
 
-//line obs.go:1667
+//line obs.go:1673
 
 func (r config__reader) Skip(env *ergo__Env) {
 	/*line std/config/reader.ergo:370:1*/ env.task.Check()
 	/*line std/config/reader.ergo:370:30*/ r.takeDropped(env)
 }
 
-//line obs.go:1669
+//line obs.go:1675
 
 func (r config__reader) More(env *ergo__Env) bool {
 	/*line std/config/reader.ergo:360:1*/ env.task.Check()
@@ -13803,7 +13885,7 @@ func (r config__reader) More(env *ergo__Env) bool {
 	/*line std/config/reader.ergo:362:1*/ return f.next < len(f.members)
 }
 
-//line obs.go:1671
+//line obs.go:1677
 
 func (r config__reader) Int(env *ergo__Env) (int64, error) {
 	/*line std/config/reader.ergo:201:1*/ env.task.Check()
@@ -13857,7 +13939,7 @@ func (r config__reader) Int(env *ergo__Env) (int64, error) {
 	}
 }
 
-//line obs.go:1673
+//line obs.go:1679
 
 func (r config__reader) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/config/reader.ergo:214:1*/ env.task.Check()
@@ -13916,7 +13998,7 @@ func (r config__reader) Uint(env *ergo__Env) (uint64, error) {
 	}
 }
 
-//line obs.go:1675
+//line obs.go:1681
 
 type http__queryReader struct {
 	groups   []http__queryGroup
@@ -13939,7 +14021,7 @@ func (r http__queryReader) End(env *ergo__Env) {
 	/*line std/http/query.ergo:298:1*/ r.state.Set(4)
 }
 
-//line obs.go:1685
+//line obs.go:1691
 
 func (r http__queryReader) BeginObject(env *ergo__Env) error {
 	/*line std/http/query.ergo:263:1*/ env.task.Check()
@@ -13952,7 +14034,7 @@ func (r http__queryReader) BeginObject(env *ergo__Env) error {
 	/*line std/http/query.ergo:268:1*/ return nil
 }
 
-//line obs.go:1687
+//line obs.go:1693
 
 func (r http__queryReader) Key(env *ergo__Env) string {
 	/*line std/http/query.ergo:281:1*/ env.task.Check()
@@ -13962,7 +14044,7 @@ func (r http__queryReader) Key(env *ergo__Env) string {
 	/*line std/http/query.ergo:283:1*/ return arg[v].name
 }
 
-//line obs.go:1689
+//line obs.go:1695
 
 func (r http__queryReader) Path(env *ergo__Env) string {
 	/*line std/http/query.ergo:113:1*/ env.task.Check()
@@ -13983,7 +14065,7 @@ func (r http__queryReader) Path(env *ergo__Env) string {
 	/*line std/http/query.ergo:121:1*/ return ""
 }
 
-//line obs.go:1691
+//line obs.go:1697
 
 func (r http__queryReader) String(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:172:1*/ env.task.Check()
@@ -13994,7 +14076,7 @@ func (r http__queryReader) String(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:172:62*/ return v, nil
 }
 
-//line obs.go:1693
+//line obs.go:1699
 
 func (r http__queryReader) BeginList(env *ergo__Env) error {
 	/*line std/http/query.ergo:255:1*/ env.task.Check()
@@ -14008,7 +14090,7 @@ func (r http__queryReader) BeginList(env *ergo__Env) error {
 	/*line std/http/query.ergo:261:1*/ return nil
 }
 
-//line obs.go:1695
+//line obs.go:1701
 
 func (r http__queryReader) Tag(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:271:1*/ env.task.Check()
@@ -14016,7 +14098,7 @@ func (r http__queryReader) Tag(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:271:62*/ return "", ergo__WireMissingField{Path: v, Field: "_tag"}
 }
 
-//line obs.go:1697
+//line obs.go:1703
 
 func (r http__queryReader) Bool(env *ergo__Env) (bool, error) {
 	/*line std/http/query.ergo:193:1*/ env.task.Check()
@@ -14036,7 +14118,7 @@ func (r http__queryReader) Bool(env *ergo__Env) (bool, error) {
 	/*line std/http/query.ergo:202:1*/ return false, ergo__WireWrongKind{Path: path, Want: "a boolean"}
 }
 
-//line obs.go:1699
+//line obs.go:1705
 
 func (r http__queryReader) Skip(env *ergo__Env) {
 	/*line std/http/query.ergo:287:1*/ env.task.Check()
@@ -14046,7 +14128,7 @@ func (r http__queryReader) Skip(env *ergo__Env) {
 	/*line std/http/query.ergo:289:1*/ arg.Set(v + 1)
 }
 
-//line obs.go:1701
+//line obs.go:1707
 
 func (r http__queryReader) More(env *ergo__Env) bool {
 	/*line std/http/query.ergo:273:1*/ env.task.Check()
@@ -14066,7 +14148,7 @@ func (r http__queryReader) More(env *ergo__Env) bool {
 	/*line std/http/query.ergo:278:1*/ return b
 }
 
-//line obs.go:1703
+//line obs.go:1709
 
 func (r http__queryReader) Int(env *ergo__Env) (int64, error) {
 	/*line std/http/query.ergo:205:1*/ env.task.Check()
@@ -14087,7 +14169,7 @@ func (r http__queryReader) Int(env *ergo__Env) (int64, error) {
 	/*line std/http/query.ergo:208:1*/ return caught, nil
 }
 
-//line obs.go:1705
+//line obs.go:1711
 
 func (r http__queryReader) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/http/query.ergo:214:1*/ env.task.Check()
@@ -14110,7 +14192,7 @@ func (r http__queryReader) Uint(env *ergo__Env) (uint64, error) {
 	}
 }
 
-//line obs.go:1707
+//line obs.go:1713
 
 type json__Reader_1 struct {
 	c *ergo.Cursor
@@ -14121,7 +14203,7 @@ func (r json__Reader_1) End(env *ergo__Env) {
 	/*line std/json/json.ergo:564:21*/ r.c.End()
 }
 
-//line obs.go:1713
+//line obs.go:1719
 
 func (r json__Reader_1) BeginObject(env *ergo__Env) error {
 	/*line std/json/json.ergo:543:1*/ env.task.Check()
@@ -14133,7 +14215,7 @@ func (r json__Reader_1) BeginObject(env *ergo__Env) error {
 	/*line std/json/json.ergo:547:1*/ return nil
 }
 
-//line obs.go:1715
+//line obs.go:1721
 
 func (r json__Reader_1) Key(env *ergo__Env) string {
 	/*line std/json/json.ergo:560:1*/ env.task.Check()
@@ -14141,7 +14223,7 @@ func (r json__Reader_1) Key(env *ergo__Env) string {
 	/*line std/json/json.ergo:560:28*/ return v
 }
 
-//line obs.go:1717
+//line obs.go:1723
 
 func (r json__Reader_1) Path(env *ergo__Env) string {
 	/*line std/json/json.ergo:441:1*/ env.task.Check()
@@ -14149,7 +14231,7 @@ func (r json__Reader_1) Path(env *ergo__Env) string {
 	/*line std/json/json.ergo:441:29*/ return v
 }
 
-//line obs.go:1719
+//line obs.go:1725
 
 func (r json__Reader_1) String(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:496:1*/ env.task.Check()
@@ -14163,7 +14245,7 @@ func (r json__Reader_1) String(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:501:1*/ return v, nil
 }
 
-//line obs.go:1721
+//line obs.go:1727
 
 func (r json__Reader_1) BeginList(env *ergo__Env) error {
 	/*line std/json/json.ergo:537:1*/ env.task.Check()
@@ -14175,7 +14257,7 @@ func (r json__Reader_1) BeginList(env *ergo__Env) error {
 	/*line std/json/json.ergo:541:1*/ return nil
 }
 
-//line obs.go:1723
+//line obs.go:1729
 
 func (r json__Reader_1) Tag(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:550:1*/ env.task.Check()
@@ -14189,7 +14271,7 @@ func (r json__Reader_1) Tag(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:555:1*/ return v, nil
 }
 
-//line obs.go:1725
+//line obs.go:1731
 
 func (r json__Reader_1) Bool(env *ergo__Env) (bool, error) {
 	/*line std/json/json.ergo:464:1*/ env.task.Check()
@@ -14203,14 +14285,14 @@ func (r json__Reader_1) Bool(env *ergo__Env) (bool, error) {
 	/*line std/json/json.ergo:469:1*/ return v, nil
 }
 
-//line obs.go:1727
+//line obs.go:1733
 
 func (r json__Reader_1) Skip(env *ergo__Env) {
 	/*line std/json/json.ergo:562:1*/ env.task.Check()
 	/*line std/json/json.ergo:562:22*/ r.c.Skip()
 }
 
-//line obs.go:1729
+//line obs.go:1735
 
 func (r json__Reader_1) More(env *ergo__Env) bool {
 	/*line std/json/json.ergo:558:1*/ env.task.Check()
@@ -14218,7 +14300,7 @@ func (r json__Reader_1) More(env *ergo__Env) bool {
 	/*line std/json/json.ergo:558:27*/ return v
 }
 
-//line obs.go:1731
+//line obs.go:1737
 
 func (r json__Reader_1) Int(env *ergo__Env) (int64, error) {
 	/*line std/json/json.ergo:472:1*/ env.task.Check()
@@ -14232,7 +14314,7 @@ func (r json__Reader_1) Int(env *ergo__Env) (int64, error) {
 	/*line std/json/json.ergo:477:1*/ return v, nil
 }
 
-//line obs.go:1733
+//line obs.go:1739
 
 func (r json__Reader_1) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/json/json.ergo:480:1*/ env.task.Check()
@@ -14246,7 +14328,7 @@ func (r json__Reader_1) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/json/json.ergo:485:1*/ return v, nil
 }
 
-//line obs.go:1735
+//line obs.go:1741
 
 type json__Stream struct {
 	st *ergo.Ref[json__scan]
@@ -14278,7 +14360,7 @@ func (r json__Stream) End(env *ergo__Env) {
 	}
 }
 
-//line obs.go:1749
+//line obs.go:1755
 
 func (r json__Stream) BeginObject(env *ergo__Env) error {
 	/*line std/json/stream.ergo:1343:1*/ env.task.Check()
@@ -14363,7 +14445,7 @@ func (r json__Stream) BeginObject(env *ergo__Env) error {
 	}
 }
 
-//line obs.go:1751
+//line obs.go:1757
 
 func (r json__Stream) Key(env *ergo__Env) string {
 	/*line std/json/stream.ergo:1394:1*/ env.task.Check()
@@ -14376,7 +14458,7 @@ func (r json__Stream) Key(env *ergo__Env) string {
 	/*line std/json/stream.ergo:1395:1*/ return v_2
 }
 
-//line obs.go:1753
+//line obs.go:1759
 
 func (r json__Stream) Path(env *ergo__Env) string {
 	/*line std/json/stream.ergo:1174:1*/ env.task.Check()
@@ -14390,7 +14472,7 @@ func (r json__Stream) Path(env *ergo__Env) string {
 	/*line std/json/stream.ergo:1175:1*/ return v_3
 }
 
-//line obs.go:1755
+//line obs.go:1761
 
 func (r json__Stream) String(env *ergo__Env) (string, error) {
 	/*line std/json/stream.ergo:1302:1*/ env.task.Check()
@@ -14484,7 +14566,7 @@ func (r json__Stream) String(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:1757
+//line obs.go:1763
 
 func (r json__Stream) BeginList(env *ergo__Env) error {
 	/*line std/json/stream.ergo:1325:1*/ env.task.Check()
@@ -14569,7 +14651,7 @@ func (r json__Stream) BeginList(env *ergo__Env) error {
 	}
 }
 
-//line obs.go:1759
+//line obs.go:1765
 
 func (r json__Stream) Tag(env *ergo__Env) (string, error) {
 	/*line std/json/stream.ergo:1361:1*/ env.task.Check()
@@ -14622,7 +14704,7 @@ func (r json__Stream) Tag(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:1761
+//line obs.go:1767
 
 func (r json__Stream) Bool(env *ergo__Env) (bool, error) {
 	/*line std/json/stream.ergo:1230:1*/ env.task.Check()
@@ -14693,7 +14775,7 @@ func (r json__Stream) Bool(env *ergo__Env) (bool, error) {
 	}
 }
 
-//line obs.go:1763
+//line obs.go:1769
 
 func (r json__Stream) Skip(env *ergo__Env) {
 	/*line std/json/stream.ergo:1402:1*/ env.task.Check()
@@ -14716,7 +14798,7 @@ func (r json__Stream) Skip(env *ergo__Env) {
 	}
 }
 
-//line obs.go:1765
+//line obs.go:1771
 
 func (r json__Stream) More(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:1379:1*/ env.task.Check()
@@ -14760,7 +14842,7 @@ func (r json__Stream) More(env *ergo__Env) bool {
 	}
 }
 
-//line obs.go:1767
+//line obs.go:1773
 
 func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 	/*line std/json/stream.ergo:1248:1*/ env.task.Check()
@@ -14853,7 +14935,7 @@ func (r json__Stream) Int(env *ergo__Env) (int64, error) {
 	}
 }
 
-//line obs.go:1769
+//line obs.go:1775
 
 func (r json__Stream) Uint(env *ergo__Env) (uint64, error) {
 	/*line std/json/stream.ergo:1266:1*/ env.task.Check()
@@ -14935,7 +15017,7 @@ func (r json__Stream) Uint(env *ergo__Env) (uint64, error) {
 	}
 }
 
-//line obs.go:1771
+//line obs.go:1777
 
 func api__Answer(asJSON bool, plain string, encoded string) api__Output {
 	/*line std/api/cli.ergo:96:1*/ if asJSON {
@@ -14945,7 +15027,7 @@ func api__Answer(asJSON bool, plain string, encoded string) api__Output {
 	}
 }
 
-//line obs.go:1773
+//line obs.go:1779
 
 func api__Failed(env *ergo__Env, asJSON bool, tagged string, status int) api__Output {
 	/*line std/api/cli.ergo:106:1*/ env.task.Check()
@@ -14957,7 +15039,7 @@ func api__Failed(env *ergo__Env, asJSON bool, tagged string, status int) api__Ou
 	}
 }
 
-//line obs.go:1775
+//line obs.go:1781
 
 func rpc__EncodeMono_i4050906217(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Usage) (struct{}, error)
@@ -14986,7 +15068,7 @@ func rpc__EncodeMono_i4050906217(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1798
+//line obs.go:1804
 
 func rpc__EncodeMono_i948486326(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Refused) (struct{}, error)
@@ -15015,7 +15097,7 @@ func rpc__EncodeMono_i948486326(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1821
+//line obs.go:1827
 
 func rpc__EncodeMono_i1698400879(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__ProgramFailed) (struct{}, error)
@@ -15044,7 +15126,7 @@ func rpc__EncodeMono_i1698400879(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1844
+//line obs.go:1850
 
 func rpc__EncodeMono_i3543473922(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Hung) (struct{}, error)
@@ -15073,7 +15155,7 @@ func rpc__EncodeMono_i3543473922(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1867
+//line obs.go:1873
 
 func rpc__EncodeMono_i403506515(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Stopped) (struct{}, error)
@@ -15102,7 +15184,7 @@ func rpc__EncodeMono_i403506515(env *ergo__Env, wT struct {
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:1890
+//line obs.go:1896
 
 func fs__errnoFails(path string, e int) error {
 	/*line std/fs/fs.ergo:1085:1*/ if e == 2 {
@@ -15117,7 +15199,7 @@ func fs__errnoFails(path string, e int) error {
 	/*line std/fs/fs.ergo:1094:1*/ return nil
 }
 
-//line obs.go:1892
+//line obs.go:1898
 
 func fs__statName(path string) string {
 	/*line std/fs/fs.ergo:1124:1*/ end := len(path)
@@ -15138,7 +15220,7 @@ func fs__statName(path string) string {
 	/*line std/fs/fs.ergo:1132:1*/ return arg[if3:end]
 }
 
-//line obs.go:1894
+//line obs.go:1900
 
 func fs__confinedOf(path string, p string, ok bool) (string, error) {
 	/*line std/fs/confined.ergo:30:1*/ var res ergoFlat[string, ergo.Denied]
@@ -15148,7 +15230,7 @@ func fs__confinedOf(path string, p string, ok bool) (string, error) {
 	/*line std/fs/confined.ergo:35:1*/ return res.Val, nil
 }
 
-//line obs.go:1896
+//line obs.go:1902
 
 func fs__Bits(a fs__Access) int {
 	/*line std/fs/fs.ergo:134:1*/ s1 := a
@@ -15170,7 +15252,7 @@ func fs__Bits(a fs__Access) int {
 	}
 }
 
-//line obs.go:1898
+//line obs.go:1904
 
 func os__ErrnoText(e int) string {
 	/*line std/os/errno.ergo:10:9*/ var if1 string
@@ -15187,37 +15269,37 @@ func os__ErrnoText(e int) string {
 	}
 }
 
-//line obs.go:1900
+//line obs.go:1906
 
 func strings__Contains(s string, sub string) bool {
 	/*line std/strings/strings.ergo:84:43*/ return go__strings.Contains(s, sub)
 }
 
-//line obs.go:1902
+//line obs.go:1908
 
 func slices__WithCapacity[T any](n int) []T {
 	/*line std/slices/slices.ergo:31:38*/ return make([]T, 0, n)
 }
 
-//line obs.go:1904
+//line obs.go:1910
 
 func slices__WithCapacityMono_i2957449275(n int) [][]uint8 {
 	/*line std/slices/slices.ergo:31:38*/ return make([][]uint8, 0, n)
 }
 
-//line obs.go:1906
+//line obs.go:1912
 
 func slices__WithCapacityMono_i3188407780(n int) []compiler_snativeobj__Package {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snativeobj__Package, 0, n)
 }
 
-//line obs.go:1908
+//line obs.go:1914
 
 func (c exec__Command) WithDir(dir string) exec__Command {
 	/*line std/exec/exec.ergo:116:46*/ return exec__Command{Dir: dir, Name: c.Name, Args: c.Args, Env: c.Env, Stdin: c.Stdin, Grace: c.Grace}
 }
 
-//line obs.go:1910
+//line obs.go:1916
 
 func (c exec__Command) WithEnv(key string, value string) exec__Command {
 	/*line std/exec/exec.ergo:82:1*/ env := map[string]string{}
@@ -15228,13 +15310,13 @@ func (c exec__Command) WithEnv(key string, value string) exec__Command {
 	/*line std/exec/exec.ergo:87:1*/ return exec__Command{Env: env, Name: c.Name, Args: c.Args, Dir: c.Dir, Stdin: c.Stdin, Grace: c.Grace}
 }
 
-//line obs.go:1912
+//line obs.go:1918
 
 func exec__New(name string, args []string) exec__Command {
 	/*line std/exec/exec.ergo:71:1*/ return exec__Command{Name: name, Args: args, Env: map[string]string{}, Dir: "", Stdin: "", Grace: time.Duration(0)}
 }
 
-//line obs.go:1914
+//line obs.go:1920
 
 type exec__Command struct {
 	Name  string
@@ -15262,7 +15344,7 @@ func (h exec__Host) Run(env *ergo__Env, c exec__Command) (ergoexec.ExecResult, e
 	/*line std/exec/exec.ergo:861:1*/ return v_1, nil
 }
 
-//line obs.go:1925
+//line obs.go:1931
 
 func ergo__textcompiler_sobjfmt__ObjError(v compiler_sobjfmt__ObjError) string {
 	return "{" + "Op:" + v.Op + " Reason:" + v.Reason + "}"
@@ -15362,19 +15444,19 @@ func compiler_sobs__sortInts(env *ergo__Env, xs []int, less func(*ergo__Env, int
 	/*line obs/record.ergo:232:5*/ return ergo__compiler_sobs__sortIntsOwned(env, slices.Clone[[]int, int](xs), less)
 }
 
-//line obs.go:2021
+//line obs.go:2027
 
 func strings__TrimSuffix(s string, suffix string) string {
 	/*line std/strings/strings.ergo:33:50*/ return go__strings.TrimSuffix(s, suffix)
 }
 
-//line obs.go:2023
+//line obs.go:2029
 
 func zlib__Gzip(src []uint8) []uint8 {
 	/*line std/zlib/gzip.ergo:42:31*/ return zlib__GzipLevel(src, 6)
 }
 
-//line obs.go:2025
+//line obs.go:2031
 
 type flag__ArgSpec struct {
 	name  string
@@ -15497,7 +15579,7 @@ func (v flag__Values) Rest() []string {
 	/*line std/flag/flag.ergo:366:31*/ return v.rest
 }
 
-//line obs.go:2144
+//line obs.go:2150
 
 func flag__validateFlags(flags []flag__Flag) {
 	/*line std/flag/parse.ergo:271:1*/ s1 := flag__doubled(flags)
@@ -15509,7 +15591,7 @@ func flag__validateFlags(flags []flag__Flag) {
 	}
 }
 
-//line obs.go:2146
+//line obs.go:2152
 
 func flag__mayAskHelp(args []string) bool {
 	/*line std/flag/parse.ergo:166:1*/ for _, arg := range args {
@@ -15531,7 +15613,7 @@ func flag__mayAskHelp(args []string) bool {
 	/*line std/flag/parse.ergo:172:1*/ return false
 }
 
-//line obs.go:2148
+//line obs.go:2154
 
 func (s flag__Set) helpAsked(args []string) bool {
 	/*line std/flag/parse.ergo:192:1*/ s_Flags := s.Flags
@@ -15574,7 +15656,7 @@ func (s flag__Set) helpAsked(args []string) bool {
 	/*line std/flag/parse.ergo:215:1*/ return false
 }
 
-//line obs.go:2150
+//line obs.go:2156
 
 func (s flag__Set) UsageText() string {
 	/*line std/flag/usage.ergo:10:15*/ var if1 string
@@ -15610,7 +15692,7 @@ func (s flag__Set) UsageText() string {
 	/*line std/flag/usage.ergo:21:1*/ return ergo.StrGet(&out_1)
 }
 
-//line obs.go:2152
+//line obs.go:2158
 
 type flag__slot struct {
 	last  flag__item
@@ -15629,13 +15711,13 @@ func slices__WithCapacityMono_i347513713(n int) []flag__slot {
 	/*line std/slices/slices.ergo:31:38*/ return make([]flag__slot, 0, n)
 }
 
-//line obs.go:2167
+//line obs.go:2173
 
 func slices__WithCapacityMono_i398550328(n int) []string {
 	/*line std/slices/slices.ergo:31:38*/ return make([]string, 0, n)
 }
 
-//line obs.go:2169
+//line obs.go:2175
 
 func flag__spelled(flags []flag__Flag, name string) int {
 	/*line std/flag/flag.ergo:246:1*/ for i, f := range flags {
@@ -15649,7 +15731,7 @@ func flag__spelled(flags []flag__Flag, name string) int {
 	/*line std/flag/flag.ergo:252:1*/ return (-1)
 }
 
-//line obs.go:2171
+//line obs.go:2177
 
 func flag__isSwitch(f flag__Flag) bool {
 	/*line std/flag/parse.ergo:178:1*/ s1 := f
@@ -15661,7 +15743,7 @@ func flag__isSwitch(f flag__Flag) bool {
 	}
 }
 
-//line obs.go:2173
+//line obs.go:2179
 
 func strconv__ParseBool(s string) (bool, error) {
 	/*line std/strconv/strconv.ergo:77:1*/ var res ergoFlat[bool, ergo.Malformed]
@@ -15671,7 +15753,7 @@ func strconv__ParseBool(s string) (bool, error) {
 	/*line std/strconv/strconv.ergo:86:1*/ return res.Val, nil
 }
 
-//line obs.go:2175
+//line obs.go:2181
 
 func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 	/*line std/flag/parse.ergo:220:1*/ var res ergoFlat[flag__item, flag__Invalid]
@@ -15681,7 +15763,7 @@ func flag__read(f flag__Flag, name string, given string) (flag__item, error) {
 	/*line std/flag/parse.ergo:243:1*/ return res.Val, nil
 }
 
-//line obs.go:2177
+//line obs.go:2183
 
 func flag__cardinality(f flag__Flag) int {
 	/*line std/flag/cardinality.ergo:72:1*/ s1 := f
@@ -15695,7 +15777,7 @@ func flag__cardinality(f flag__Flag) int {
 	}
 }
 
-//line obs.go:2179
+//line obs.go:2185
 
 func flag__isRequired(f flag__Flag) bool {
 	/*line std/flag/parse.ergo:258:1*/ s1 := f
@@ -15711,7 +15793,7 @@ func flag__isRequired(f flag__Flag) bool {
 	}
 }
 
-//line obs.go:2181
+//line obs.go:2187
 
 func flag__nameOf(f flag__Flag) string {
 	/*line std/flag/flag.ergo:575:1*/ s1 := f
@@ -15757,7 +15839,7 @@ func flag__nameOf(f flag__Flag) string {
 	}
 }
 
-//line obs.go:2183
+//line obs.go:2189
 
 func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[C], args []string) (C, error) {
 	/*line std/flag/command.ergo:216:1*/ env.task.Check()
@@ -15840,7 +15922,7 @@ func flag__parseLevel[C any](env *ergo__Env, name string, usage string, groups [
 	/*line std/flag/command.ergo:249:1*/ return *new(C), flag__UnknownCommand{Name: first, Known: flag__commandNames[C](commands), Group: groups}
 }
 
-//line obs.go:2187
+//line obs.go:2193
 
 func flag__parseLevelMono_i3397375663(env *ergo__Env, name string, usage string, groups []string, commands []flag__Command[compiler_sobs_sobsapi__Request], args []string) (compiler_sobs_sobsapi__Request, error) {
 	/*line std/flag/command.ergo:216:1*/ env.task.Check()
@@ -15923,7 +16005,7 @@ func flag__parseLevelMono_i3397375663(env *ergo__Env, name string, usage string,
 	/*line std/flag/command.ergo:249:1*/ return compiler_sobs_sobsapi__Request{}, flag__UnknownCommand{Name: first, Known: flag__commandNamesMono_i3397375663(commands), Group: groups}
 }
 
-//line obs.go:2189
+//line obs.go:2195
 
 func ergo__textflag__Help(v flag__Help) string {
 	return "{" + "Text:" + v.Text + "}"
@@ -15957,7 +16039,7 @@ func strconv__Quote(s string) string {
 	/*line std/strconv/strconv.ergo:101:30*/ return strconv.Quote(s)
 }
 
-//line obs.go:2219
+//line obs.go:2225
 
 // ergo__opstextAsText provides json.Text through the functions of json.text (an operations conversion).
 type ergo__opstextAsText struct {
@@ -16139,7 +16221,7 @@ func json__Encode[T any](env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2388
+//line obs.go:2394
 
 type json__Codec[T any] struct {
 	MaxBytes int
@@ -16180,7 +16262,7 @@ func json__EncodeMono_i684355128(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2416
+//line obs.go:2422
 
 type ergo__WireNull struct {
 }
@@ -16325,7 +16407,7 @@ func (r codec__Replay) next(env *ergo__Env) codec__Event {
 	/*line std/codec/codec.ergo:330:1*/ return r.events[i]
 }
 
-//line obs.go:2550
+//line obs.go:2556
 
 func (r codec__Replay) nextDropped(env *ergo__Env) {
 	/*line std/codec/codec.ergo:324:1*/ env.task.Check()
@@ -16339,7 +16421,7 @@ func (r codec__Replay) nextDropped(env *ergo__Env) {
 	/*line std/codec/codec.ergo:330:1*/ _ = r.events[i]
 }
 
-//line obs.go:2552
+//line obs.go:2558
 
 type ergo__WireWrongKind struct {
 	Path string
@@ -16361,7 +16443,7 @@ func (r codec__Replay) peek(env *ergo__Env) codec__Event {
 	}
 }
 
-//line obs.go:2563
+//line obs.go:2569
 
 func codec__depth(e codec__Event) int {
 	/*line std/codec/codec.ergo:341:1*/ s1 := e
@@ -16375,7 +16457,7 @@ func codec__depth(e codec__Event) int {
 	}
 }
 
-//line obs.go:2565
+//line obs.go:2571
 
 type config__frame struct {
 	members []config__member
@@ -16427,7 +16509,7 @@ func (r config__reader) take(env *ergo__Env) config__node {
 	/*line std/config/reader.ergo:67:1*/ return f.members[f.next].Value
 }
 
-//line obs.go:2606
+//line obs.go:2612
 
 type config__member struct {
 	Key   string
@@ -16479,7 +16561,7 @@ func (t config__texts) last() string {
 	}
 }
 
-//line obs.go:2650
+//line obs.go:2656
 
 func (r config__reader) push(env *ergo__Env, members []config__member, list bool, tag option__Option[string]) {
 	/*line std/config/reader.ergo:289:1*/ env.task.Check()
@@ -16496,7 +16578,7 @@ func (r config__reader) push(env *ergo__Env, members []config__member, list bool
 	}, true, true)
 }
 
-//line obs.go:2652
+//line obs.go:2658
 
 func (r config__reader) wrong(env *ergo__Env, n config__node, want string) ergo__WireWrongKind {
 	/*line std/config/reader.ergo:85:1*/ env.task.Check()
@@ -16504,7 +16586,7 @@ func (r config__reader) wrong(env *ergo__Env, n config__node, want string) ergo_
 	/*line std/config/reader.ergo:86:1*/ return ergo__WireWrongKind{Path: v + " (" + config__Describe(config__sourceOf(n)) + ")", Want: want}
 }
 
-//line obs.go:2654
+//line obs.go:2660
 
 func (r config__reader) top(env *ergo__Env) config__frame {
 	/*line std/config/reader.ergo:38:1*/ env.task.Check()
@@ -16513,7 +16595,7 @@ func (r config__reader) top(env *ergo__Env) config__frame {
 	/*line std/config/reader.ergo:40:1*/ return st[len(st)-1]
 }
 
-//line obs.go:2656
+//line obs.go:2662
 
 func (f config__frame) childPath(i int) string {
 	/*line std/config/reader.ergo:72:1*/ if f.list {
@@ -16531,7 +16613,7 @@ func (f config__frame) childPath(i int) string {
 	}
 }
 
-//line obs.go:2658
+//line obs.go:2664
 
 type config__FromFlag struct {
 	Name string
@@ -16583,13 +16665,13 @@ func (r config__reader) takeDropped(env *ergo__Env) {
 	/*line std/config/reader.ergo:67:1*/ _ = f.members[f.next].Value
 }
 
-//line obs.go:2698
+//line obs.go:2704
 
 func (n json__Num) Wire() string {
 	/*line std/json/num.ergo:4:26*/ return n.text
 }
 
-//line obs.go:2700
+//line obs.go:2706
 
 type http__queryGroup struct {
 	name   string
@@ -16626,7 +16708,7 @@ func (r http__queryReader) value(env *ergo__Env, want string) (string, error) {
 	/*line std/http/query.ergo:143:1*/ return "", ergo__WireWrongKind{Path: v_5, Want: want}
 }
 
-//line obs.go:2707
+//line obs.go:2713
 
 func http__parseUint(s string) option__Option[uint64] {
 	/*line std/http/query.ergo:228:1*/ if s == "" {
@@ -16648,7 +16730,7 @@ func http__parseUint(s string) option__Option[uint64] {
 	/*line std/http/query.ergo:243:1*/ return option__Option[uint64]{}.of0(option__Some[uint64]{Value: n})
 }
 
-//line obs.go:2709
+//line obs.go:2715
 
 type json__scan struct {
 	buf      string
@@ -16692,7 +16774,7 @@ func (s *json__scan) opening() json__place {
 	/*line std/json/stream.ergo:800:1*/ return json__place{qi: s.qi, nf: s.nf, top: top, wrong: s.wrong}
 }
 
-//line obs.go:2738
+//line obs.go:2744
 
 type json__place struct {
 	top   json__frame
@@ -16743,7 +16825,7 @@ func (s *json__scan) end(env *ergo__Env) {
 	}
 }
 
-//line obs.go:2747
+//line obs.go:2753
 
 func json__held[R any](s *json__scan, p json__place, x R) json__got[R] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -16759,7 +16841,7 @@ func json__held[R any](s *json__scan, p json__place, x R) json__got[R] {
 	/*line std/json/stream.ergo:815:1*/ return json__got[R]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:2749
+//line obs.go:2755
 
 func json__heldMono_i3365180733(s *json__scan, p json__place, x bool) json__got[bool] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -16775,7 +16857,7 @@ func json__heldMono_i3365180733(s *json__scan, p json__place, x bool) json__got[
 	/*line std/json/stream.ergo:815:1*/ return json__got[bool]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:2751
+//line obs.go:2757
 
 func (r json__Stream) refill(env *ergo__Env) {
 	/*line std/json/stream.ergo:280:1*/ env.task.Check()
@@ -16788,7 +16870,7 @@ func (r json__Stream) refill(env *ergo__Env) {
 	}, true, false)
 }
 
-//line obs.go:2753
+//line obs.go:2759
 
 func (s *json__scan) begin(env *ergo__Env, list bool) bool {
 	/*line std/json/stream.ergo:976:1*/ s.enter()
@@ -16816,7 +16898,7 @@ func (s *json__scan) begin(env *ergo__Env, list bool) bool {
 	/*line std/json/stream.ergo:989:1*/ return true
 }
 
-//line obs.go:2755
+//line obs.go:2761
 
 func (s *json__scan) began(env *ergo__Env, p json__place, ok bool) json__got[bool] {
 	/*line std/json/stream.ergo:1165:1*/ var h json__got[bool]
@@ -16845,7 +16927,7 @@ func (s *json__scan) began(env *ergo__Env, p json__place, ok bool) json__got[boo
 	/*line std/json/stream.ergo:1169:1*/ return h
 }
 
-//line obs.go:2757
+//line obs.go:2763
 
 func (s *json__scan) key() string {
 	/*line std/json/stream.ergo:1029:1*/ n := s.nf
@@ -16856,7 +16938,7 @@ func (s *json__scan) key() string {
 	}
 }
 
-//line obs.go:2759
+//line obs.go:2765
 
 func (s *json__scan) path(env *ergo__Env) string {
 	/*line std/json/stream.ergo:832:1*/ b := strings__Builder{buf: []uint8{}}
@@ -16879,7 +16961,7 @@ func (s *json__scan) path(env *ergo__Env) string {
 	/*line std/json/stream.ergo:847:1*/ return v
 }
 
-//line obs.go:2761
+//line obs.go:2767
 
 func (s *json__scan) readString(env *ergo__Env) string {
 	/*line std/json/stream.ergo:870:9*/ var t json__tok
@@ -16913,7 +16995,7 @@ func (s *json__scan) readString(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:2763
+//line obs.go:2769
 
 func json__gave[R any](env *ergo__Env, s *json__scan, p json__place, x R) json__got[R] {
 	/*line std/json/stream.ergo:1156:1*/ var h json__got[R]
@@ -16942,7 +17024,7 @@ func json__gave[R any](env *ergo__Env, s *json__scan, p json__place, x R) json__
 	/*line std/json/stream.ergo:1160:1*/ return h
 }
 
-//line obs.go:2767
+//line obs.go:2773
 
 func json__gaveMono_i398550328(env *ergo__Env, s *json__scan, p json__place, x string) json__got[string] {
 	/*line std/json/stream.ergo:1156:1*/ var h json__got[string]
@@ -16971,7 +17053,7 @@ func json__gaveMono_i398550328(env *ergo__Env, s *json__scan, p json__place, x s
 	/*line std/json/stream.ergo:1160:1*/ return h
 }
 
-//line obs.go:2769
+//line obs.go:2775
 
 func (s *json__scan) tag(env *ergo__Env) string {
 	/*line std/json/stream.ergo:1089:1*/ s.tagFirst()
@@ -16994,7 +17076,7 @@ func (s *json__scan) tag(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:2771
+//line obs.go:2777
 
 func (s *json__scan) readBool(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:862:33*/ var v json__tok
@@ -17012,7 +17094,7 @@ func (s *json__scan) readBool(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:862:33*/ return v.text == "true"
 }
 
-//line obs.go:2773
+//line obs.go:2779
 
 func json__gaveMono_i3365180733(env *ergo__Env, s *json__scan, p json__place, x bool) json__got[bool] {
 	/*line std/json/stream.ergo:1156:1*/ var h json__got[bool]
@@ -17041,14 +17123,14 @@ func json__gaveMono_i3365180733(env *ergo__Env, s *json__scan, p json__place, x 
 	/*line std/json/stream.ergo:1160:1*/ return h
 }
 
-//line obs.go:2775
+//line obs.go:2781
 
 func (s *json__scan) skip(env *ergo__Env) {
 	/*line std/json/stream.ergo:1070:1*/ s.enter()
 	/*line std/json/stream.ergo:1071:1*/ s.pass(env)
 }
 
-//line obs.go:2777
+//line obs.go:2783
 
 func (s *json__scan) more(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:1013:9*/ var t json__tok
@@ -17069,7 +17151,7 @@ func (s *json__scan) more(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:1025:1*/ return true
 }
 
-//line obs.go:2779
+//line obs.go:2785
 
 func (s *json__scan) readInt(env *ergo__Env) int64 {
 	/*line std/json/stream.ergo:884:9*/ var t json__tok
@@ -17104,7 +17186,7 @@ func (s *json__scan) readInt(env *ergo__Env) int64 {
 	/*line std/json/stream.ergo:892:1*/ return caught
 }
 
-//line obs.go:2781
+//line obs.go:2787
 
 func json__gaveMono_i64103268(env *ergo__Env, s *json__scan, p json__place, x int64) json__got[int64] {
 	/*line std/json/stream.ergo:1156:1*/ var h json__got[int64]
@@ -17133,7 +17215,7 @@ func json__gaveMono_i64103268(env *ergo__Env, s *json__scan, p json__place, x in
 	/*line std/json/stream.ergo:1160:1*/ return h
 }
 
-//line obs.go:2783
+//line obs.go:2789
 
 func (s *json__scan) readUint(env *ergo__Env) uint64 {
 	/*line std/json/stream.ergo:919:9*/ var t json__tok
@@ -17158,7 +17240,7 @@ func (s *json__scan) readUint(env *ergo__Env) uint64 {
 	/*line std/json/stream.ergo:925:1*/ return n
 }
 
-//line obs.go:2785
+//line obs.go:2791
 
 func json__gaveMono_i2929723411(env *ergo__Env, s *json__scan, p json__place, x uint64) json__got[uint64] {
 	/*line std/json/stream.ergo:1156:1*/ var h json__got[uint64]
@@ -17187,7 +17269,7 @@ func json__gaveMono_i2929723411(env *ergo__Env, s *json__scan, p json__place, x 
 	/*line std/json/stream.ergo:1160:1*/ return h
 }
 
-//line obs.go:2787
+//line obs.go:2793
 
 func json__EncodeMono_i4050906217(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Usage) (struct{}, error)
@@ -17223,7 +17305,7 @@ func json__EncodeMono_i4050906217(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2810
+//line obs.go:2816
 
 func json__EncodeMono_i948486326(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Refused) (struct{}, error)
@@ -17259,7 +17341,7 @@ func json__EncodeMono_i948486326(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2833
+//line obs.go:2839
 
 func json__EncodeMono_i1698400879(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__ProgramFailed) (struct{}, error)
@@ -17295,7 +17377,7 @@ func json__EncodeMono_i1698400879(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2856
+//line obs.go:2862
 
 func json__EncodeMono_i3543473922(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Hung) (struct{}, error)
@@ -17331,7 +17413,7 @@ func json__EncodeMono_i3543473922(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2879
+//line obs.go:2885
 
 func json__EncodeMono_i403506515(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, compiler_sobs__Stopped) (struct{}, error)
@@ -17367,7 +17449,7 @@ func json__EncodeMono_i403506515(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:2902
+//line obs.go:2908
 
 func os__darwinErrnoText(e int) string {
 	/*line std/os/errno.ergo:312:1*/ switch e {
@@ -17588,7 +17670,7 @@ func os__darwinErrnoText(e int) string {
 	}
 }
 
-//line obs.go:2904
+//line obs.go:2910
 
 func os__linuxErrnoText(e int) string {
 	/*line std/os/errno.ergo:44:1*/ switch e {
@@ -17857,7 +17939,7 @@ func os__linuxErrnoText(e int) string {
 	}
 }
 
-//line obs.go:2906
+//line obs.go:2912
 
 func os__decimal(n int) string {
 	/*line std/os/errno.ergo:18:1*/ if n < 0 {
@@ -17867,7 +17949,7 @@ func os__decimal(n int) string {
 	}
 }
 
-//line obs.go:2908
+//line obs.go:2914
 
 func ergo__Clonecallee(v compiler_sssaopt__callee) compiler_sssaopt__callee {
 	c := v
@@ -17908,7 +17990,7 @@ func compiler_snativeplan__LendsOfWith(p compiler_snativeobj__Package, imported 
 	/*line nativeplan/borrow.ergo:34:5*/ return ergo__compiler_snativeplan__LendsOfWithOwned(p, ergo__CloneLends(imported))
 }
 
-//line obs.go:2945
+//line obs.go:2951
 
 func ergo__CloneSlice_33(v [][]int) [][]int {
 	if v == nil {
@@ -18022,7 +18104,7 @@ func slices__WithCapacityMono_i2515107422(n int) []int {
 	/*line std/slices/slices.ergo:31:38*/ return make([]int, 0, n)
 }
 
-//line obs.go:3055
+//line obs.go:3061
 
 func ergo__CloneCallFacts(v compiler_slower__CallFacts) compiler_slower__CallFacts {
 	c := v
@@ -18165,7 +18247,7 @@ func (c exec__Command) WithEnvFrom(env map[string]string) exec__Command {
 	/*line std/exec/exec.ergo:101:1*/ return exec__Command{Env: out, Name: c.Name, Args: c.Args, Dir: c.Dir, Stdin: c.Stdin, Grace: c.Grace}
 }
 
-//line obs.go:3187
+//line obs.go:3193
 
 func (h exec__Host) runConfined(env *ergo__Env, c exec__Command) (ergoexec.ExecResult, error) {
 	/*line std/exec/confined.ergo:49:1*/ env.task.Check()
@@ -18181,14 +18263,14 @@ func (h exec__Host) runConfined(env *ergo__Env, c exec__Command) (ergoexec.ExecR
 	/*line std/exec/confined.ergo:51:1*/ return v_1, nil
 }
 
-//line obs.go:3189
+//line obs.go:3195
 
 // compiler_sobjfmt__linkDigest copies its owned arguments into ergo__compiler_sobjfmt__linkDigestOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_sobjfmt__linkDigest(image []uint8) []uint8 {
 	/*line objfmt/link.ergo:877:5*/ return ergo__compiler_sobjfmt__linkDigestOwned(slices.Clone[[]uint8, uint8](image))
 }
 
-//line obs.go:3192
+//line obs.go:3198
 
 func zlib__GzipLevel(src []uint8, level int) []uint8 {
 	/*line std/zlib/gzip.ergo:28:1*/ var out []uint8
@@ -18219,28 +18301,28 @@ func zlib__GzipLevel(src []uint8, level int) []uint8 {
 	/*line std/zlib/gzip.ergo:38:1*/ return ergo__zlib__appendLE32Owned(out, uint32(len(src)))
 }
 
-//line obs.go:3194
+//line obs.go:3200
 
 // compiler_sobs__msg copies its owned arguments into ergo__compiler_sobs__msgOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_sobs__msg(b []uint8, n int, body_1 []uint8) []uint8 {
 	/*line obs/pprof.ergo:76:5*/ return ergo__compiler_sobs__msgOwned(slices.Clone[[]uint8, uint8](b), n, body_1)
 }
 
-//line obs.go:3197
+//line obs.go:3203
 
 // compiler_sobs__field copies its owned arguments into ergo__compiler_sobs__fieldOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_sobs__field(b []uint8, n int, v_1 uint64) []uint8 {
 	/*line obs/pprof.ergo:74:5*/ return ergo__compiler_sobs__fieldOwned(slices.Clone[[]uint8, uint8](b), n, v_1)
 }
 
-//line obs.go:3200
+//line obs.go:3206
 
 // compiler_sobs__varint copies its owned arguments into ergo__compiler_sobs__varintOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_sobs__varint(b []uint8, v_1 uint64) []uint8 {
 	/*line obs/pprof.ergo:64:5*/ return ergo__compiler_sobs__varintOwned(slices.Clone[[]uint8, uint8](b), v_1)
 }
 
-//line obs.go:3203
+//line obs.go:3209
 
 func flag__doubled(flags []flag__Flag) option__Option[string] {
 	/*line std/flag/parse.ergo:282:1*/ for i, f := range flags {
@@ -18266,7 +18348,7 @@ func flag__doubled(flags []flag__Flag) option__Option[string] {
 	/*line std/flag/parse.ergo:297:1*/ return option__Option[string]{}.of1(option__None{})
 }
 
-//line obs.go:3205
+//line obs.go:3211
 
 func flag__Defaults(flags []flag__Flag) string {
 	/*line std/flag/usage.ergo:33:1*/ var out_1 ergo.StrBuf
@@ -18316,7 +18398,7 @@ func flag__Defaults(flags []flag__Flag) string {
 	/*line std/flag/usage.ergo:57:1*/ return ergo.StrGet(&out_1)
 }
 
-//line obs.go:3207
+//line obs.go:3213
 
 func (a flag__ArgSpec) argShape() string {
 	/*line std/flag/usage.ergo:161:1*/ s1 := a.arity
@@ -18332,7 +18414,7 @@ func (a flag__ArgSpec) argShape() string {
 	}
 }
 
-//line obs.go:3209
+//line obs.go:3215
 
 func flag__spellings(f flag__Flag) struct {
 	F0 string
@@ -18417,7 +18499,7 @@ func flag__spellings(f flag__Flag) struct {
 	}
 }
 
-//line obs.go:3214
+//line obs.go:3220
 
 func (c flag__ChoiceFlag) chosen(name string, given string) (flag__item, error) {
 	/*line std/flag/parse.ergo:248:1*/ for _, choice := range c.choices {
@@ -18428,7 +18510,7 @@ func (c flag__ChoiceFlag) chosen(name string, given string) (flag__item, error) 
 	/*line std/flag/parse.ergo:253:1*/ return flag__item{}, flag__Invalid{Name: name, Text: given, Reason: "not one of " + ergo.StringsJoin(c.choices, ", ")}
 }
 
-//line obs.go:3216
+//line obs.go:3222
 
 func flag__ownLeaf[C any](commands []flag__Command[C]) option__Option[flag__Command[C]] {
 	/*line std/flag/command.ergo:254:1*/ for _, c := range commands {
@@ -18439,7 +18521,7 @@ func flag__ownLeaf[C any](commands []flag__Command[C]) option__Option[flag__Comm
 	/*line std/flag/command.ergo:259:1*/ return option__Option[flag__Command[C]]{}.of1(option__None{})
 }
 
-//line obs.go:3220
+//line obs.go:3226
 
 func flag__CommandUsage[C any](name string, usage string, commands []flag__Command[C]) string {
 	/*line std/flag/command.ergo:266:15*/ var if3 string
@@ -18457,7 +18539,7 @@ func flag__CommandUsage[C any](name string, usage string, commands []flag__Comma
 	/*line std/flag/command.ergo:272:1*/ return out
 }
 
-//line obs.go:3224
+//line obs.go:3230
 
 func flag__commandNames[C any](commands []flag__Command[C]) []string {
 	/*line std/flag/command.ergo:300:1*/ out := []string{}
@@ -18469,7 +18551,7 @@ func flag__commandNames[C any](commands []flag__Command[C]) []string {
 	/*line std/flag/command.ergo:306:1*/ return out
 }
 
-//line obs.go:3226
+//line obs.go:3232
 
 func flag__ownLeafMono_i3397375663(commands []flag__Command[compiler_sobs_sobsapi__Request]) option__Option[flag__Command[compiler_sobs_sobsapi__Request]] {
 	/*line std/flag/command.ergo:254:1*/ for _, c := range commands {
@@ -18480,7 +18562,7 @@ func flag__ownLeafMono_i3397375663(commands []flag__Command[compiler_sobs_sobsap
 	/*line std/flag/command.ergo:259:1*/ return option__Option[flag__Command[compiler_sobs_sobsapi__Request]]{}.of1(option__None{})
 }
 
-//line obs.go:3228
+//line obs.go:3234
 
 func flag__CommandUsageMono_i3397375663(name string, usage string, commands []flag__Command[compiler_sobs_sobsapi__Request]) string {
 	/*line std/flag/command.ergo:266:15*/ var if3 string
@@ -18498,7 +18580,7 @@ func flag__CommandUsageMono_i3397375663(name string, usage string, commands []fl
 	/*line std/flag/command.ergo:272:1*/ return out
 }
 
-//line obs.go:3230
+//line obs.go:3236
 
 func flag__commandNamesMono_i3397375663(commands []flag__Command[compiler_sobs_sobsapi__Request]) []string {
 	/*line std/flag/command.ergo:300:1*/ out := []string{}
@@ -18510,7 +18592,7 @@ func flag__commandNamesMono_i3397375663(commands []flag__Command[compiler_sobs_s
 	/*line std/flag/command.ergo:306:1*/ return out
 }
 
-//line obs.go:3232
+//line obs.go:3238
 
 type json__Text_1 interface {
 	Written(*rt.Task) string
@@ -18555,7 +18637,7 @@ func (t *json__text) Null() {
 	/*line std/json/json.ergo:280:1*/ t.setComma(true)
 }
 
-//line obs.go:3267
+//line obs.go:3273
 
 func (t *json__text) Number(text_1 string) {
 	/*line std/json/json.ergo:284:1*/ {
@@ -18567,7 +18649,7 @@ func (t *json__text) Number(text_1 string) {
 	/*line std/json/json.ergo:286:1*/ t.setComma(true)
 }
 
-//line obs.go:3269
+//line obs.go:3275
 
 func (t *json__text) Bool(b bool) {
 	/*line std/json/json.ergo:225:1*/ {
@@ -18579,7 +18661,7 @@ func (t *json__text) Bool(b bool) {
 	/*line std/json/json.ergo:227:1*/ t.setComma(true)
 }
 
-//line obs.go:3271
+//line obs.go:3277
 
 func (t *json__text) Int(n int64) {
 	/*line std/json/json.ergo:231:1*/ {
@@ -18591,7 +18673,7 @@ func (t *json__text) Int(n int64) {
 	/*line std/json/json.ergo:233:1*/ t.setComma(true)
 }
 
-//line obs.go:3273
+//line obs.go:3279
 
 func (t *json__text) Uint(n uint64) {
 	/*line std/json/json.ergo:237:1*/ {
@@ -18603,7 +18685,7 @@ func (t *json__text) Uint(n uint64) {
 	/*line std/json/json.ergo:239:1*/ t.setComma(true)
 }
 
-//line obs.go:3275
+//line obs.go:3281
 
 func (t *json__text) Float(f float64) {
 	/*line std/json/json.ergo:243:1*/ {
@@ -18617,7 +18699,7 @@ func (t *json__text) Float(f float64) {
 	/*line std/json/json.ergo:245:1*/ t.setComma(true)
 }
 
-//line obs.go:3277
+//line obs.go:3283
 
 func (t *json__text) String_(s string) {
 	/*line std/json/json.ergo:249:1*/ {
@@ -18629,7 +18711,7 @@ func (t *json__text) String_(s string) {
 	/*line std/json/json.ergo:251:1*/ t.setComma(true)
 }
 
-//line obs.go:3279
+//line obs.go:3285
 
 func (t *json__text) StringBytes(b []uint8) {
 	/*line std/json/json.ergo:255:1*/ {
@@ -18641,7 +18723,7 @@ func (t *json__text) StringBytes(b []uint8) {
 	/*line std/json/json.ergo:257:1*/ t.setComma(true)
 }
 
-//line obs.go:3281
+//line obs.go:3287
 
 func (t *json__text) BeginList(n int) {
 	/*line std/json/json.ergo:290:1*/ {
@@ -18653,14 +18735,14 @@ func (t *json__text) BeginList(n int) {
 	/*line std/json/json.ergo:292:1*/ t.setComma(false)
 }
 
-//line obs.go:3283
+//line obs.go:3289
 
 func (t *json__text) EndList() {
 	/*line std/json/json.ergo:296:1*/ t.raw("]")
 	/*line std/json/json.ergo:297:1*/ t.setComma(true)
 }
 
-//line obs.go:3285
+//line obs.go:3291
 
 func (t *json__text) BeginObject(n int) {
 	/*line std/json/json.ergo:301:1*/ {
@@ -18672,7 +18754,7 @@ func (t *json__text) BeginObject(n int) {
 	/*line std/json/json.ergo:303:1*/ t.setComma(false)
 }
 
-//line obs.go:3287
+//line obs.go:3293
 
 func (t *json__text) Tag(name string) {
 	/*line std/json/json.ergo:313:1*/ {
@@ -18691,7 +18773,7 @@ func (t *json__text) Tag(name string) {
 	/*line std/json/json.ergo:316:1*/ t.setComma(true)
 }
 
-//line obs.go:3289
+//line obs.go:3295
 
 func (t *json__text) Key(k string) {
 	/*line std/json/json.ergo:320:1*/ {
@@ -18710,26 +18792,26 @@ func (t *json__text) Key(k string) {
 	/*line std/json/json.ergo:323:1*/ t.setComma(false)
 }
 
-//line obs.go:3291
+//line obs.go:3297
 
 func (t *json__text) EndObject() {
 	/*line std/json/json.ergo:307:1*/ t.raw("}")
 	/*line std/json/json.ergo:308:1*/ t.setComma(true)
 }
 
-//line obs.go:3293
+//line obs.go:3299
 
 func (t *json__text) Written() string {
 	/*line std/json/json.ergo:326:34*/ return ergo.StringsBuilderText(t.out)
 }
 
-//line obs.go:3295
+//line obs.go:3301
 
 func (t *json__text) commaDue() bool {
 	/*line std/json/json.ergo:175:33*/ return t.comma
 }
 
-//line obs.go:3297
+//line obs.go:3303
 
 func (t *json__text) quote(s string) {
 	/*line std/json/json.ergo:199:1*/ if json__plain(s) {
@@ -18739,19 +18821,19 @@ func (t *json__text) quote(s string) {
 	}
 }
 
-//line obs.go:3299
+//line obs.go:3305
 
 func (t *json__text) bytesBody(b []uint8) {
 	/*line std/json/json.ergo:214:39*/ t.out = ergo.JSONAppendQuotedBytes(t.out, b, t.html)
 }
 
-//line obs.go:3301
+//line obs.go:3307
 
 func (t *json__text) floatBody(f float64) {
 	/*line std/json/json.ergo:222:40*/ t.out = slices.Clone[[]uint8, uint8](ergo__json__appendFloatOwned(t.out, f))
 }
 
-//line obs.go:3303
+//line obs.go:3309
 
 func (t *json__text) finish(env *ergo__Env, hint int) string {
 	/*line std/json/json.ergo:328:1*/ env.task.Check()
@@ -18761,13 +18843,13 @@ func (t *json__text) finish(env *ergo__Env, hint int) string {
 	/*line std/json/json.ergo:331:1*/ return s
 }
 
-//line obs.go:3305
+//line obs.go:3311
 
 func (t json__text) bytes() []uint8 {
 	/*line std/json/json.ergo:334:28*/ return t.out
 }
 
-//line obs.go:3307
+//line obs.go:3313
 
 func (t *json__text) drop(env *ergo__Env, hint int) {
 	/*line std/json/json.ergo:336:1*/ env.task.Check()
@@ -18775,7 +18857,7 @@ func (t *json__text) drop(env *ergo__Env, hint int) {
 	/*line std/json/json.ergo:336:34*/ t.out = v
 }
 
-//line obs.go:3309
+//line obs.go:3315
 
 func ergo__textergo__WireWrongKind(v ergo__WireWrongKind) string {
 	return "{" + "Path:" + v.Path + " Want:" + v.Want + "}"
@@ -18790,7 +18872,7 @@ func (r config__reader) setTop(env *ergo__Env, f config__frame) {
 	}, true, true)
 }
 
-//line obs.go:3315
+//line obs.go:3321
 
 type json__Member struct {
 	Key   string
@@ -18816,7 +18898,7 @@ func config__Describe(s config__Source) string {
 	}
 }
 
-//line obs.go:3322
+//line obs.go:3328
 
 func config__sourceOf(n config__node) config__Source {
 	/*line std/config/tree.ergo:24:1*/ s1 := n
@@ -18838,7 +18920,7 @@ func config__sourceOf(n config__node) config__Source {
 	}
 }
 
-//line obs.go:3324
+//line obs.go:3330
 
 type json__tok struct {
 	text string
@@ -18875,20 +18957,20 @@ func (s *json__scan) pass(env *ergo__Env) {
 	}
 }
 
-//line obs.go:3352
+//line obs.go:3358
 
 func (s *json__scan) peek(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:780:28*/ v := s.peekAt(env, 0)
 	/*line std/json/stream.ergo:780:28*/ return v
 }
 
-//line obs.go:3354
+//line obs.go:3360
 
 func (s *json__scan) advance() {
 	/*line std/json/stream.ergo:785:27*/ s.qi = s.qi + 1
 }
 
-//line obs.go:3356
+//line obs.go:3362
 
 func (s *json__scan) readChunk(env *ergo__Env) {
 	/*line std/json/stream.ergo:291:1*/ env.task.Check()
@@ -18942,7 +19024,7 @@ func (s *json__scan) readChunk(env *ergo__Env) {
 	}
 }
 
-//line obs.go:3358
+//line obs.go:3364
 
 func (s *json__scan) enter() {
 	/*line std/json/stream.ergo:820:1*/ n := s.nf
@@ -18956,13 +19038,13 @@ func (s *json__scan) enter() {
 	}
 }
 
-//line obs.go:3360
+//line obs.go:3366
 
 func (b strings__Builder) Len() int {
 	/*line std/strings/builder.ergo:38:26*/ return len(b.buf)
 }
 
-//line obs.go:3362
+//line obs.go:3368
 
 func (s *json__scan) read(env *ergo__Env, kind_1 int) json__tok {
 	/*line std/json/stream.ergo:853:1*/ s.enter()
@@ -18977,7 +19059,7 @@ func (s *json__scan) read(env *ergo__Env, kind_1 int) json__tok {
 	/*line std/json/stream.ergo:859:1*/ return t
 }
 
-//line obs.go:3364
+//line obs.go:3370
 
 func json__own(env *ergo__Env, text_1 string) string {
 	/*line std/json/stream.ergo:877:1*/ b := strings__Builder{buf: []uint8{}}
@@ -18987,7 +19069,7 @@ func json__own(env *ergo__Env, text_1 string) string {
 	/*line std/json/stream.ergo:880:1*/ return v
 }
 
-//line obs.go:3366
+//line obs.go:3372
 
 func json__heldMono_i398550328(s *json__scan, p json__place, x string) json__got[string] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -19003,7 +19085,7 @@ func json__heldMono_i398550328(s *json__scan, p json__place, x string) json__got
 	/*line std/json/stream.ergo:815:1*/ return json__got[string]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:3368
+//line obs.go:3374
 
 func (s *json__scan) tagFirst() {
 	/*line std/json/stream.ergo:1114:1*/ if s.bad || s.nq != s.qi || s.state != 1 || s.ctx[s.nc-1] {
@@ -19041,7 +19123,7 @@ func (s *json__scan) tagFirst() {
 	/*line std/json/stream.ergo:1146:1*/ s.state = 2
 }
 
-//line obs.go:3370
+//line obs.go:3376
 
 func (s *json__scan) peekAt(env *ergo__Env, k int) json__tok {
 	/*line std/json/stream.ergo:760:1*/ for s.nq-s.qi <= k {
@@ -19082,7 +19164,7 @@ func (s *json__scan) peekAt(env *ergo__Env, k int) json__tok {
 	/*line std/json/stream.ergo:767:1*/ return s.q[s.qi+k]
 }
 
-//line obs.go:3372
+//line obs.go:3378
 
 func (s *json__scan) after(env *ergo__Env, k int) int {
 	/*line std/json/stream.ergo:1035:9*/ v := s.peekAt(env, k)
@@ -19115,7 +19197,7 @@ func (s *json__scan) after(env *ergo__Env, k int) int {
 	}
 }
 
-//line obs.go:3374
+//line obs.go:3380
 
 func json__smallInt(text_1 string) struct {
 	F0 int64
@@ -19158,7 +19240,7 @@ func json__smallInt(text_1 string) struct {
 	}{F0: if7, F1: true}
 }
 
-//line obs.go:3379
+//line obs.go:3385
 
 func json__heldMono_i64103268(s *json__scan, p json__place, x int64) json__got[int64] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -19174,7 +19256,7 @@ func json__heldMono_i64103268(s *json__scan, p json__place, x int64) json__got[i
 	/*line std/json/stream.ergo:815:1*/ return json__got[int64]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:3381
+//line obs.go:3387
 
 func json__parseUint(text_1 string) struct {
 	F0 uint64
@@ -19212,7 +19294,7 @@ func json__parseUint(text_1 string) struct {
 	}{F0: n, F1: true}
 }
 
-//line obs.go:3386
+//line obs.go:3392
 
 func json__heldMono_i2929723411(s *json__scan, p json__place, x uint64) json__got[uint64] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -19228,7 +19310,7 @@ func json__heldMono_i2929723411(s *json__scan, p json__place, x uint64) json__go
 	/*line std/json/stream.ergo:815:1*/ return json__got[uint64]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:3388
+//line obs.go:3394
 
 func os__negDecimal(n int) string {
 	/*line std/os/errno.ergo:24:1*/ k := 0 - n%10
@@ -19240,7 +19322,7 @@ func os__negDecimal(n int) string {
 	}
 }
 
-//line obs.go:3390
+//line obs.go:3396
 
 func ergo__CloneRecordText(v compiler_snativelower__RecordText) compiler_snativelower__RecordText {
 	c := v
@@ -19253,7 +19335,7 @@ func compiler_snativelower__coalesceFunc(f compiler_snativeobj__Func) compiler_s
 	/*line nativelower/coalesce.ergo:18:5*/ return ergo__compiler_snativelower__coalesceFuncOwned(ergo__CloneFunc_1(f))
 }
 
-//line obs.go:3399
+//line obs.go:3405
 
 func slices__Contains[T comparable](xs []T, x T) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -19264,7 +19346,7 @@ func slices__Contains[T comparable](xs []T, x T) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:3401
+//line obs.go:3407
 
 func slices__ContainsMono_i2515107422(xs []int, x int) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -19275,7 +19357,7 @@ func slices__ContainsMono_i2515107422(xs []int, x int) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:3403
+//line obs.go:3409
 
 func slices__ContainsMono_i398550328(xs []string, x string) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -19286,7 +19368,7 @@ func slices__ContainsMono_i398550328(xs []string, x string) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:3405
+//line obs.go:3411
 
 func ergo__CloneBuilder_1(v compiler_sperceus__Builder) compiler_sperceus__Builder {
 	c := v
@@ -19376,7 +19458,7 @@ func fstest__NewMemory(env *ergo__Env) fstest__Memory {
 	/*line std/fstest/memory.ergo:331:1*/ return fstest__Memory{state: v, mounts: []string{}}
 }
 
-//line obs.go:3486
+//line obs.go:3492
 
 type fstest__Memory struct {
 	state  *ergo.Ref[fstest__memState]
@@ -19416,7 +19498,7 @@ func (m fstest__Memory) MkdirAll(env *ergo__Env, path string) error {
 	/*line std/fstest/memory.ergo:630:1*/ return nil
 }
 
-//line obs.go:3501
+//line obs.go:3507
 
 func (m fstest__Memory) WriteFile(env *ergo__Env, path string, text string) error {
 	/*line std/fstest/memory.ergo:581:1*/ env.task.Check()
@@ -19442,7 +19524,7 @@ func (m fstest__Memory) WriteFile(env *ergo__Env, path string, text string) erro
 	/*line std/fstest/memory.ergo:583:1*/ return nil
 }
 
-//line obs.go:3503
+//line obs.go:3509
 
 type fs__Files interface {
 	ReadFile(*rt.Task, string) (string, error)
@@ -19471,7 +19553,7 @@ func (m fstest__Memory) ReadFile(env *ergo__Env, path string) (string, error) {
 	}
 }
 
-//line obs.go:3512
+//line obs.go:3518
 
 func (m fstest__Memory) ReadDir(env *ergo__Env, path string) ([]string, error) {
 	/*line std/fstest/memory.ergo:497:1*/ env.task.Check()
@@ -19531,7 +19613,7 @@ func (m fstest__Memory) ReadDir(env *ergo__Env, path string) ([]string, error) {
 	}
 }
 
-//line obs.go:3514
+//line obs.go:3520
 
 func (m fstest__Memory) Stat(env *ergo__Env, path string) (ergo.Info, error) {
 	/*line std/fstest/memory.ergo:525:1*/ env.task.Check()
@@ -19557,7 +19639,7 @@ func (m fstest__Memory) Stat(env *ergo__Env, path string) (ergo.Info, error) {
 	}
 }
 
-//line obs.go:3516
+//line obs.go:3522
 
 func (m fstest__Memory) Lstat(env *ergo__Env, path string) (ergo.Info, error) {
 	/*line std/fstest/memory.ergo:538:1*/ env.task.Check()
@@ -19568,25 +19650,25 @@ func (m fstest__Memory) Lstat(env *ergo__Env, path string) (ergo.Info, error) {
 	/*line std/fstest/memory.ergo:539:1*/ return v, nil
 }
 
-//line obs.go:3518
+//line obs.go:3524
 
 func slices__Repeat_1[T any](xs []T, n int) []T {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[T](slices.Clip[[]T, T](xs), n)
 }
 
-//line obs.go:3520
+//line obs.go:3526
 
 func slices__RepeatMono_i3426340228(xs []option__Option[compiler_slower__CallFacts], n int) []option__Option[compiler_slower__CallFacts] {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[option__Option[compiler_slower__CallFacts]](slices.Clip[[]option__Option[compiler_slower__CallFacts], option__Option[compiler_slower__CallFacts]](xs), n)
 }
 
-//line obs.go:3522
+//line obs.go:3528
 
 func slices__WithCapacityMono_i2900849677(n int) []compiler_snative__Unit {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snative__Unit, 0, n)
 }
 
-//line obs.go:3524
+//line obs.go:3530
 
 func ergo__CloneStrings(v dense__Strings) dense__Strings {
 	c := v
@@ -20310,13 +20392,13 @@ func slices__WithCapacityMono_i1800090560(n int) []compiler_snative__Sig {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snative__Sig, 0, n)
 }
 
-//line obs.go:4244
+//line obs.go:4250
 
 func slices__WithCapacityMono_i3884644408(n int) []compiler_snative__ImportFunc {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snative__ImportFunc, 0, n)
 }
 
-//line obs.go:4246
+//line obs.go:4252
 
 func ergo__CloneSlice_127(v []compiler_snative__Sig) []compiler_snative__Sig {
 	if v == nil {
@@ -20376,7 +20458,7 @@ func slices__RepeatMono_i2515107422(xs []int, n int) []int {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[int](slices.Clip[[]int, int](xs), n)
 }
 
-//line obs.go:4302
+//line obs.go:4308
 
 func ergo__textcompiler_snativeobj__Refused(v compiler_snativeobj__Refused) string {
 	return "{" + "Why:" + v.Why + "}"
@@ -20397,7 +20479,7 @@ func exec__testEnv(root string, env map[string]string) map[string]string {
 	/*line std/exec/confined.ergo:44:1*/ return out
 }
 
-//line obs.go:4312
+//line obs.go:4318
 
 // ergo__compiler_sobjfmt__tabRelocValidForArchV are RelocValidForArch's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_sobjfmt__tabRelocValidForArchK [512]ergo.MemoFlag
@@ -20431,7 +20513,7 @@ func slices__WithCapacityMono_i429781723(n int) []uint8 {
 	/*line std/slices/slices.ergo:31:38*/ return make([]uint8, 0, n)
 }
 
-//line obs.go:4342
+//line obs.go:4348
 
 func ergo__zlib__appendLE32Owned(dst []uint8, v uint32) []uint8 {
 	/*line std/zlib/gzip.ergo:11:1*/ out := dst
@@ -20442,14 +20524,14 @@ func ergo__zlib__appendLE32Owned(dst []uint8, v uint32) []uint8 {
 	/*line std/zlib/gzip.ergo:16:1*/ return out
 }
 
-//line obs.go:4344
+//line obs.go:4350
 
 // zlib__appendLE32 copies its owned arguments into ergo__zlib__appendLE32Owned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func zlib__appendLE32(dst []uint8, v uint32) []uint8 {
 	/*line std/zlib/gzip.ergo:10:5*/ return ergo__zlib__appendLE32Owned(slices.Clone[[]uint8, uint8](dst), v)
 }
 
-//line obs.go:4347
+//line obs.go:4353
 
 func zlib__appendRaw(dst []uint8, src []uint8, level int) []uint8 {
 	/*line std/zlib/deflate.ergo:171:1*/ if level <= 0 {
@@ -20644,13 +20726,13 @@ func zlib__appendRaw(dst []uint8, src []uint8, level int) []uint8 {
 	/*line std/zlib/deflate.ergo:250:1*/ return bw.out
 }
 
-//line obs.go:4349
+//line obs.go:4355
 
 func crc32__ChecksumBytes(data []uint8) uint32 {
 	/*line std/crc32/crc32.ergo:20:41*/ return go__hash_scrc32.ChecksumIEEE(data)
 }
 
-//line obs.go:4351
+//line obs.go:4357
 
 func flag__entry(f flag__Flag) string {
 	/*line std/flag/usage.ergo:62:1*/ var p struct {
@@ -20703,7 +20785,7 @@ func flag__entry(f flag__Flag) string {
 	/*line std/flag/usage.ergo:75:1*/ return line + strings__ReplaceAll(usage, "\n", "\n    \t") + flag__defaultOf(f) + "\n"
 }
 
-//line obs.go:4353
+//line obs.go:4359
 
 func flag__commandHelp[C any](name string, prefix string, commands []flag__Command[C]) string {
 	/*line std/flag/command.ergo:279:1*/ var out_1 ergo.StrBuf
@@ -20742,7 +20824,7 @@ func flag__commandHelp[C any](name string, prefix string, commands []flag__Comma
 	/*line std/flag/command.ergo:286:1*/ return ergo.StrGet(&out_1)
 }
 
-//line obs.go:4357
+//line obs.go:4363
 
 func flag__commandHelpMono_i3397375663(name string, prefix string, commands []flag__Command[compiler_sobs_sobsapi__Request]) string {
 	/*line std/flag/command.ergo:279:1*/ var out_1 ergo.StrBuf
@@ -20781,7 +20863,7 @@ func flag__commandHelpMono_i3397375663(name string, prefix string, commands []fl
 	/*line std/flag/command.ergo:286:1*/ return ergo.StrGet(&out_1)
 }
 
-//line obs.go:4359
+//line obs.go:4365
 
 func json__plain(s string) bool {
 	/*line std/json/json.ergo:185:1*/ r := ergo__Range[int]{Start: 0, End: len(s)}
@@ -20794,7 +20876,7 @@ func json__plain(s string) bool {
 	/*line std/json/json.ergo:193:1*/ return true
 }
 
-//line obs.go:4361
+//line obs.go:4367
 
 func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 	/*line std/json/float.ergo:16:1*/ b := out
@@ -20837,14 +20919,14 @@ func ergo__json__appendFloatOwned(out []uint8, f float64) []uint8 {
 	/*line std/json/float.ergo:34:1*/ return b
 }
 
-//line obs.go:4363
+//line obs.go:4369
 
 // json__appendFloat copies its owned arguments into ergo__json__appendFloatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func json__appendFloat(out []uint8, f float64) []uint8 {
 	/*line std/json/float.ergo:15:5*/ return ergo__json__appendFloatOwned(slices.Clone[[]uint8, uint8](out), f)
 }
 
-//line obs.go:4366
+//line obs.go:4372
 
 type io__Source interface {
 	Read(*rt.Task) (option__Option[string], error)
@@ -20858,25 +20940,25 @@ func (s *json__scan) fail(at int, why string) {
 	}
 }
 
-//line obs.go:4372
+//line obs.go:4378
 
 func json__tooLong(max_1 int) string {
 	/*line std/json/stream.ergo:327:31*/ return "the text is longer than MaxBytes " + strconv__Itoa(max_1)
 }
 
-//line obs.go:4374
+//line obs.go:4380
 
 func (b *strings__Builder) Grow(n int) {
 	/*line std/strings/builder.ergo:35:34*/ b.buf = ergo.StringsBuilderGrow(b.buf, n)
 }
 
-//line obs.go:4376
+//line obs.go:4382
 
 func json__space(c_1 uint8) bool {
 	/*line std/json/stream.ergo:382:26*/ return c_1 == uint8(32) || c_1 == uint8(9) || c_1 == uint8(10) || c_1 == uint8(13)
 }
 
-//line obs.go:4378
+//line obs.go:4384
 
 func json__plainRun(b string, j int) int {
 	/*line std/json/stream.ergo:642:1*/ k := j
@@ -20886,7 +20968,7 @@ func json__plainRun(b string, j int) int {
 	/*line std/json/stream.ergo:646:1*/ return k
 }
 
-//line obs.go:4380
+//line obs.go:4386
 
 func (s *json__scan) push(t json__tok) {
 	/*line std/json/stream.ergo:772:1*/ if s.nq < len(s.q) {
@@ -20897,7 +20979,7 @@ func (s *json__scan) push(t json__tok) {
 	/*line std/json/stream.ergo:777:1*/ s.nq = s.nq + 1
 }
 
-//line obs.go:4382
+//line obs.go:4388
 
 func (s *json__scan) produce(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:408:1*/ if s.starved {
@@ -20924,7 +21006,7 @@ func (s *json__scan) produce(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:430:1*/ return t
 }
 
-//line obs.go:4384
+//line obs.go:4390
 
 func ergo__textcompiler_sobjfmt__Unencodable(v compiler_sobjfmt__Unencodable) string {
 	return "{" + "Op:" + v.Op + " Field:" + v.Field + " Value:" + ergo.TextInt(int64(v.Value)) + "}"
@@ -20939,7 +21021,7 @@ func compiler_snativelower__shiftedFunc(f compiler_snativeobj__Func, at int, t i
 	/*line nativelower/raise.ergo:277:5*/ return ergo__compiler_snativelower__shiftedFuncOwned(ergo__CloneFunc_1(f), at, t)
 }
 
-//line obs.go:4395
+//line obs.go:4401
 
 func slices__ContainsMono_i3365180733(xs []bool, x bool) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -20950,7 +21032,7 @@ func slices__ContainsMono_i3365180733(xs []bool, x bool) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:4397
+//line obs.go:4403
 
 func option__IsSome[T any](o option__Option[T]) bool {
 	/*line std/option/option.ergo:87:1*/ s1 := o
@@ -20964,7 +21046,7 @@ func option__IsSome[T any](o option__Option[T]) bool {
 	}
 }
 
-//line obs.go:4399
+//line obs.go:4405
 
 func option__IsSomeMono_i3365180733(o option__Option[bool]) bool {
 	/*line std/option/option.ergo:87:1*/ s1 := o
@@ -20978,7 +21060,7 @@ func option__IsSomeMono_i3365180733(o option__Option[bool]) bool {
 	}
 }
 
-//line obs.go:4401
+//line obs.go:4407
 
 func ergo__CloneProgram_2(v compiler_sperceus__Program) compiler_sperceus__Program {
 	c := v
@@ -21051,7 +21133,7 @@ func slices__ContainsMono_i848563180(xs []uint32, x uint32) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:4465
+//line obs.go:4471
 
 // ergo__compiler_sobjfmt_sdebug__tabregsOfV are regsOf's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_sobjfmt_sdebug__tabregsOfK [2]ergo.MemoFlag
@@ -21112,7 +21194,7 @@ func fstest__raiseFailed(o fstest__outcome) error {
 	/*line std/fstest/memory.ergo:869:1*/ return nil
 }
 
-//line obs.go:4518
+//line obs.go:4524
 
 type fstest__Changed struct {
 }
@@ -21201,7 +21283,7 @@ func (s fstest__memState) mkdirAll(path string, perm int) struct {
 	}
 }
 
-//line obs.go:4555
+//line obs.go:4561
 
 func fstest__raise(o fstest__outcome) error {
 	/*line std/fstest/memory.ergo:850:1*/ s1 := o
@@ -21217,7 +21299,7 @@ func fstest__raise(o fstest__outcome) error {
 	/*line std/fstest/memory.ergo:857:1*/ return nil
 }
 
-//line obs.go:4557
+//line obs.go:4563
 
 func (s fstest__memState) write(path string, text string, perm int, add bool) struct {
 	F0 fstest__outcome
@@ -21286,7 +21368,7 @@ func (s fstest__memState) write(path string, text string, perm int, add bool) st
 	}
 }
 
-//line obs.go:4562
+//line obs.go:4568
 
 type fstest__NoParent struct {
 }
@@ -21365,7 +21447,7 @@ func (m fstest__Memory) read(env *ergo__Env, path string) fstest__place {
 	/*line std/fstest/memory.ergo:805:1*/ return v_1
 }
 
-//line obs.go:4592
+//line obs.go:4598
 
 func fstest__find_1(t map[string]fstest__entry, path string) fstest__place {
 	/*line std/fstest/memory.ergo:888:1*/ if path == "" {
@@ -21391,7 +21473,7 @@ func fstest__find_1(t map[string]fstest__entry, path string) fstest__place {
 	/*line std/fstest/memory.ergo:907:1*/ return fstest__place{}.of2(fstest__Free{})
 }
 
-//line obs.go:4594
+//line obs.go:4600
 
 func fstest__children(t map[string]fstest__entry, c string) []string {
 	/*line std/fstest/memory.ergo:912:1*/ names := []string{}
@@ -21403,13 +21485,13 @@ func fstest__children(t map[string]fstest__entry, c string) []string {
 	/*line std/fstest/memory.ergo:918:1*/ return ergo.SlicesSortOwned[string](names)
 }
 
-//line obs.go:4596
+//line obs.go:4602
 
 func filepath__Clean(path string) string {
 	/*line std/filepath/filepath.ergo:35:33*/ return go__path_sfilepath.Clean(path)
 }
 
-//line obs.go:4598
+//line obs.go:4604
 
 func (m fstest__Memory) look(env *ergo__Env, path string) fstest__place {
 	/*line std/fstest/memory.ergo:844:1*/ env.task.Check()
@@ -21434,13 +21516,13 @@ func (m fstest__Memory) look(env *ergo__Env, path string) fstest__place {
 	/*line std/fstest/memory.ergo:845:1*/ return v_1
 }
 
-//line obs.go:4600
+//line obs.go:4606
 
 func filepath__Base(path string) string {
 	/*line std/filepath/filepath.ergo:21:32*/ return go__path_sfilepath.Base(path)
 }
 
-//line obs.go:4602
+//line obs.go:4608
 
 func ergo__textcompiler_sdriver__DiscoverError(v compiler_sdriver__DiscoverError) string {
 	return "{" + "Path:" + v.Path + " Reason:" + v.Reason + "}"
@@ -21928,25 +22010,25 @@ func dense__NewSide[K any, V any](zero V) dense__Side[K, V] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[K, V]{xs: []V{}, zero: zero}
 }
 
-//line obs.go:5086
+//line obs.go:5092
 
 func dense__NoID[K any]() dense__Opt[K] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[K]{n: uint32(0)}
 }
 
-//line obs.go:5088
+//line obs.go:5094
 
 func dense__NoIDMono_i4128569600() dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: uint32(0)}
 }
 
-//line obs.go:5090
+//line obs.go:5096
 
 func dense__NewSideMono_i82272682(zero dense__Opt[compiler_scheck_sstore__TKey]) dense__Side[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]]{xs: []dense__Opt[compiler_scheck_sstore__TKey]{}, zero: zero}
 }
 
-//line obs.go:5092
+//line obs.go:5098
 
 func (s *dense__Side[K, V]) SideSet(id dense__ID[K], v V) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -21956,19 +22038,19 @@ func (s *dense__Side[K, V]) SideSet(id dense__ID[K], v V) {
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:5094
+//line obs.go:5100
 
 func (id dense__ID[K]) OptOf() dense__Opt[K] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[K]{n: id.n + uint32(1)}
 }
 
-//line obs.go:5096
+//line obs.go:5102
 
 func dense__IDOptOfMono_i4128569600(id dense__ID[compiler_scheck_sstore__TKey]) dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_scheck_sstore__TKey]{n: id.n + uint32(1)}
 }
 
-//line obs.go:5098
+//line obs.go:5104
 
 func dense__SideSideSetMono_i82272682(s *dense__Side[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[compiler_scheck_sstore__TKey]) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -21978,13 +22060,13 @@ func dense__SideSideSetMono_i82272682(s *dense__Side[compiler_scheck_sstore__PNo
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:5100
+//line obs.go:5106
 
 func dense__NewSideMono_i3801827304(zero int) dense__Side[compiler_scheck_sstore__PNode, int] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, int]{xs: []int{}, zero: zero}
 }
 
-//line obs.go:5102
+//line obs.go:5108
 
 func dense__SideSideSetMono_i3801827304(s *dense__Side[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode], v int) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -21994,25 +22076,25 @@ func dense__SideSideSetMono_i3801827304(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:5104
+//line obs.go:5110
 
 func slices__WithCapacityMono_i1914646449(n int) []compiler_snative__FieldDecl {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snative__FieldDecl, 0, n)
 }
 
-//line obs.go:5106
+//line obs.go:5112
 
 func slices__RepeatMono_i3365180733(xs []bool, n int) []bool {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[bool](slices.Clip[[]bool, bool](xs), n)
 }
 
-//line obs.go:5108
+//line obs.go:5114
 
 func slices__RepeatMono_i736017598(xs [][]int, n int) [][]int {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]int](slices.Clip[[][]int, []int](xs), n)
 }
 
-//line obs.go:5110
+//line obs.go:5116
 
 func ergo__ClonecalleeInfo(v compiler_snative__calleeInfo) compiler_snative__calleeInfo {
 	c := v
@@ -22025,7 +22107,7 @@ func slices__WithCapacityMono_i2232341514(n int) []compiler_snativeobj__Func {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snativeobj__Func, 0, n)
 }
 
-//line obs.go:5119
+//line obs.go:5125
 
 func ergo__ClonetypePool(v compiler_snative__typePool) compiler_snative__typePool {
 	c := v
@@ -22059,19 +22141,19 @@ func slices__WithCapacityMono_i2415170721(n int) []compiler_snativeobj__Import {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snativeobj__Import, 0, n)
 }
 
-//line obs.go:5149
+//line obs.go:5155
 
 func slices__WithCapacityMono_i1267409954(n int) []compiler_snativeobj__ForeignFunc {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snativeobj__ForeignFunc, 0, n)
 }
 
-//line obs.go:5151
+//line obs.go:5157
 
 func filepath__Dir(path string) string {
 	/*line std/filepath/filepath.ergo:25:31*/ return go__path_sfilepath.Dir(path)
 }
 
-//line obs.go:5153
+//line obs.go:5159
 
 func ergo__textcompiler_sobjfmt__DecodeError(v compiler_sobjfmt__DecodeError) string {
 	return "{" + "Format:" + v.Format + " Reason:" + v.Reason + " Offset:" + ergo.TextUint(uint64(v.Offset)) + "}"
@@ -22103,7 +22185,7 @@ func slices__RepeatMono_i848563180(xs []uint32, n int) []uint32 {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint32](slices.Clip[[]uint32, uint32](xs), n)
 }
 
-//line obs.go:5181
+//line obs.go:5187
 
 func ergo__zlib__appendStoredOwned(dst []uint8, src []uint8) []uint8 {
 	/*line std/zlib/deflate.ergo:105:1*/ n := len(src)
@@ -22152,14 +22234,14 @@ func ergo__zlib__appendStoredOwned(dst []uint8, src []uint8) []uint8 {
 	/*line std/zlib/deflate.ergo:133:1*/ return out
 }
 
-//line obs.go:5183
+//line obs.go:5189
 
 // zlib__appendStored copies its owned arguments into ergo__zlib__appendStoredOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func zlib__appendStored(dst []uint8, src []uint8) []uint8 {
 	/*line std/zlib/deflate.ergo:104:5*/ return ergo__zlib__appendStoredOwned(slices.Clone[[]uint8, uint8](dst), src)
 }
 
-//line obs.go:5186
+//line obs.go:5192
 
 type zlib__bitWriter struct {
 	out   []uint8
@@ -22179,7 +22261,7 @@ func (w zlib__bitWriter) ergo__zlib__writeBitsOwned(value uint32, count int) zli
 	/*line std/zlib/deflate.ergo:18:1*/ return bw
 }
 
-//line obs.go:5194
+//line obs.go:5200
 
 func ergo__ClonebitWriter(v zlib__bitWriter) zlib__bitWriter {
 	c := v
@@ -22192,7 +22274,7 @@ func (w zlib__bitWriter) writeBits(value uint32, count int) zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:9:5*/ return ergo__ClonebitWriter(w).ergo__zlib__writeBitsOwned(value, count)
 }
 
-//line obs.go:5203
+//line obs.go:5209
 
 func (w zlib__bitWriter) ergo__zlib__writeFixedLitOwned(sym int) zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:32:1*/ if sym <= 143 {
@@ -22214,14 +22296,14 @@ func (w zlib__bitWriter) ergo__zlib__writeFixedLitOwned(sym int) zlib__bitWriter
 	}
 }
 
-//line obs.go:5205
+//line obs.go:5211
 
 // writeFixedLit copies its owned arguments into ergo__zlib__writeFixedLitOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w zlib__bitWriter) writeFixedLit(sym int) zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:31:5*/ return ergo__ClonebitWriter(w).ergo__zlib__writeFixedLitOwned(sym)
 }
 
-//line obs.go:5208
+//line obs.go:5214
 
 func (w zlib__bitWriter) ergo__zlib__flushBitsOwned() zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:22:1*/ bw := w
@@ -22233,14 +22315,14 @@ func (w zlib__bitWriter) ergo__zlib__flushBitsOwned() zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:28:1*/ return bw
 }
 
-//line obs.go:5210
+//line obs.go:5216
 
 // flushBits copies its owned arguments into ergo__zlib__flushBitsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w zlib__bitWriter) flushBits() zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:21:5*/ return ergo__ClonebitWriter(w).ergo__zlib__flushBitsOwned()
 }
 
-//line obs.go:5213
+//line obs.go:5219
 
 func zlib__hashSizeFor(n int) int {
 	/*line std/zlib/deflate.ergo:161:1*/ if n < 64 {
@@ -22254,7 +22336,7 @@ func zlib__hashSizeFor(n int) int {
 	}
 }
 
-//line obs.go:5215
+//line obs.go:5221
 
 func zlib__maxChainForLevel(level int) int {
 	/*line std/zlib/deflate.ergo:149:1*/ if level <= 1 {
@@ -22272,14 +22354,14 @@ func zlib__maxChainForLevel(level int) int {
 	}
 }
 
-//line obs.go:5217
+//line obs.go:5223
 
 func zlib__hash3(src []uint8, pos int, mask int) int {
 	/*line std/zlib/deflate.ergo:90:1*/ v := uint32(src[pos])<<uint32(10) ^ uint32(src[pos+1])<<uint32(5) ^ uint32(src[pos+2])
 	/*line std/zlib/deflate.ergo:91:1*/ return int(v * uint32(2654435761) >> uint32(16) & uint32(mask))
 }
 
-//line obs.go:5219
+//line obs.go:5225
 
 func (w zlib__bitWriter) ergo__zlib__writeMatchOwned(length int, dist int) zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:73:1*/ li := zlib__lengthCodeIndex(length)
@@ -22326,14 +22408,14 @@ func (w zlib__bitWriter) ergo__zlib__writeMatchOwned(length int, dist int) zlib_
 	/*line std/zlib/deflate.ergo:86:1*/ return bw
 }
 
-//line obs.go:5221
+//line obs.go:5227
 
 // writeMatch copies its owned arguments into ergo__zlib__writeMatchOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w zlib__bitWriter) writeMatch(length int, dist int) zlib__bitWriter {
 	/*line std/zlib/deflate.ergo:72:5*/ return ergo__ClonebitWriter(w).ergo__zlib__writeMatchOwned(length, dist)
 }
 
-//line obs.go:5224
+//line obs.go:5230
 
 func flag__unquote(usage string, kind string) struct {
 	F0 string
@@ -22361,7 +22443,7 @@ func flag__unquote(usage string, kind string) struct {
 	}{F0: name, F1: strings__Slice_2(usage, 0, i) + name + strings__Slice_2(after, j+1, len(after))}
 }
 
-//line obs.go:5229
+//line obs.go:5235
 
 func flag__usageOf(f flag__Flag) string {
 	/*line std/flag/usage.ergo:97:1*/ {
@@ -22448,7 +22530,7 @@ func flag__usageOf(f flag__Flag) string {
 	}
 }
 
-//line obs.go:5231
+//line obs.go:5237
 
 func flag__kindOf(f flag__Flag) string {
 	/*line std/flag/usage.ergo:114:1*/ {
@@ -22531,7 +22613,7 @@ func flag__kindOf(f flag__Flag) string {
 	}
 }
 
-//line obs.go:5233
+//line obs.go:5239
 
 func flag__aliasOf(f flag__Flag) string {
 	/*line std/flag/cardinality.ergo:217:1*/ s1 := f
@@ -22577,7 +22659,7 @@ func flag__aliasOf(f flag__Flag) string {
 	}
 }
 
-//line obs.go:5235
+//line obs.go:5241
 
 func flag__defaultOf(f flag__Flag) string {
 	/*line std/flag/usage.ergo:130:1*/ if flag__cardinality(f) == 1 {
@@ -22698,7 +22780,7 @@ func flag__defaultOf(f flag__Flag) string {
 	}
 }
 
-//line obs.go:5237
+//line obs.go:5243
 
 var json__maxFinite float64 = float64((1.7976931348623157e+308))
 
@@ -22706,14 +22788,14 @@ func ergo__strconv__AppendFloatOwned(out []uint8, f float64, fmt uint8, prec int
 	/*line std/strconv/ftoa.ergo:26:69*/ return ergo__strconv__ftoaOwned(out, f, fmt, prec)
 }
 
-//line obs.go:5241
+//line obs.go:5247
 
 // strconv__AppendFloat copies its owned arguments into ergo__strconv__AppendFloatOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__AppendFloat(out []uint8, f float64, fmt uint8, prec int) []uint8 {
 	/*line std/strconv/ftoa.ergo:26:5*/ return ergo__strconv__AppendFloatOwned(slices.Clone[[]uint8, uint8](out), f, fmt, prec)
 }
 
-//line obs.go:5244
+//line obs.go:5250
 
 var json__badTok json__tok
 
@@ -22731,7 +22813,7 @@ func (s *json__scan) ws() {
 	}
 }
 
-//line obs.go:5248
+//line obs.go:5254
 
 func (s *json__scan) token(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:434:1*/ if s.bad {
@@ -22822,37 +22904,37 @@ func (s *json__scan) token(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:503:1*/ return v_2
 }
 
-//line obs.go:5250
+//line obs.go:5256
 
 func slices__WithCapacityMono_i848563180(n int) []uint32 {
 	/*line std/slices/slices.ergo:31:38*/ return make([]uint32, 0, n)
 }
 
-//line obs.go:5252
+//line obs.go:5258
 
 func slices__Clone_3[T any](xs []T) []T {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[T](slices.Clip[[]T, T](xs))
 }
 
-//line obs.go:5254
+//line obs.go:5260
 
 func slices__CloneMono_1_i848563180(xs []uint32) []uint32 {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[uint32](slices.Clip[[]uint32, uint32](xs))
 }
 
-//line obs.go:5256
+//line obs.go:5262
 
 func slices__CloneMono_1_i429781723(xs []uint8) []uint8 {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[uint8](slices.Clip[[]uint8, uint8](xs))
 }
 
-//line obs.go:5258
+//line obs.go:5264
 
 func slices__CloneMono_1_i3365180733(xs []bool) []bool {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[bool](slices.Clip[[]bool, bool](xs))
 }
 
-//line obs.go:5260
+//line obs.go:5266
 
 func ergo__textcompiler_sperceus__InvalidCFG(v compiler_sperceus__InvalidCFG) string {
 	return "{" + "Message:" + v.Message + "}"
@@ -22862,32 +22944,32 @@ func slices__WithCapacityMono_i4053649403(n int) [][]compiler_sperceus__Inst {
 	/*line std/slices/slices.ergo:31:38*/ return make([][]compiler_sperceus__Inst, 0, n)
 }
 
-//line obs.go:5266
+//line obs.go:5272
 
 func slices__WithCapacityMono_i2128182604(n int) [][]uint32 {
 	/*line std/slices/slices.ergo:31:38*/ return make([][]uint32, 0, n)
 }
 
-//line obs.go:5268
+//line obs.go:5274
 
 func slices__WithCapacityMono_i2809781607(n int) []compiler_sperceus__edgeState {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_sperceus__edgeState, 0, n)
 }
 
-//line obs.go:5270
+//line obs.go:5276
 
 func slices__WithCapacityMono_i2999616667(n int) []compiler_sperceus__Inst {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_sperceus__Inst, 0, n)
 }
 
-//line obs.go:5272
+//line obs.go:5278
 
 // compiler_snativelower__likeWords copies its owned arguments into ergo__compiler_snativelower__likeWordsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_snativelower__likeWords(like0 []int, first []int, dst int, dw int, src int, sw int, n int) []int {
 	/*line nativelower/lower.ergo:401:5*/ return ergo__compiler_snativelower__likeWordsOwned(slices.Clone[[]int, int](like0), first, dst, dw, src, sw, n)
 }
 
-//line obs.go:5275
+//line obs.go:5281
 
 func slices__Index[T comparable](xs []T, x T) int {
 	/*line std/slices/slices.ergo:370:1*/ for i, y := range xs {
@@ -22898,7 +22980,7 @@ func slices__Index[T comparable](xs []T, x T) int {
 	/*line std/slices/slices.ergo:375:1*/ return (-1)
 }
 
-//line obs.go:5277
+//line obs.go:5283
 
 func slices__IndexMono_i429781723(xs []uint8, x uint8) int {
 	/*line std/slices/slices.ergo:370:1*/ for i, y := range xs {
@@ -22909,7 +22991,7 @@ func slices__IndexMono_i429781723(xs []uint8, x uint8) int {
 	/*line std/slices/slices.ergo:375:1*/ return (-1)
 }
 
-//line obs.go:5279
+//line obs.go:5285
 
 func slices__IndexMono_i2515107422(xs []int, x int) int {
 	/*line std/slices/slices.ergo:370:1*/ for i, y := range xs {
@@ -22920,7 +23002,7 @@ func slices__IndexMono_i2515107422(xs []int, x int) int {
 	/*line std/slices/slices.ergo:375:1*/ return (-1)
 }
 
-//line obs.go:5281
+//line obs.go:5287
 
 // ergo__compiler_sobjfmt__tabx64ScalarV are x64Scalar's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_sobjfmt__tabx64ScalarK [2]ergo.MemoFlag
@@ -22972,7 +23054,7 @@ func fstest__ancestors(c string) []string {
 	/*line std/fstest/memory.ergo:883:1*/ return ergo.SlicesReverseOwned[string](up)
 }
 
-//line obs.go:5323
+//line obs.go:5329
 
 func (s fstest__memState) leave(ino uint64) fstest__memState {
 	/*line std/fstest/memory.ergo:274:1*/ v, ok := s.shares.Get(ino)
@@ -23000,7 +23082,7 @@ func (s fstest__memState) leave(ino uint64) fstest__memState {
 	}
 }
 
-//line obs.go:5325
+//line obs.go:5331
 
 func fstest__joined(text string, more fstest__parts) string {
 	/*line std/fstest/memory.ergo:828:1*/ texts := []string{}
@@ -23043,7 +23125,7 @@ func fstest__joined(text string, more fstest__parts) string {
 	/*line std/fstest/memory.ergo:840:1*/ return text + ergo.StringsJoin(ergo.SlicesReverseOwned[string](texts), "")
 }
 
-//line obs.go:5327
+//line obs.go:5333
 
 func filepath__AbsFrom(dir string, path string) string {
 	/*line std/filepath/filepath.ergo:121:1*/ if filepath__IsAbs(path) {
@@ -23052,7 +23134,7 @@ func filepath__AbsFrom(dir string, path string) string {
 	/*line std/filepath/filepath.ergo:124:1*/ return ergo.FilepathJoin([]string{dir, path})
 }
 
-//line obs.go:5329
+//line obs.go:5335
 
 func slices__FilterMap[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T) (option__Option[U], error)) ([]U, error) {
 	/*line std/slices/select.ergo:10:1*/ env.task.Check()
@@ -23074,7 +23156,7 @@ func slices__FilterMap[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, 
 	/*line std/slices/select.ergo:19:1*/ return out, nil
 }
 
-//line obs.go:5333
+//line obs.go:5339
 
 func ergo__slices__FilterMapKnown[T any, U any](env *ergo__Env, xs []T, f func(T) option__Option[U]) ([]U, error) {
 	/*line std/slices/select.ergo:11:1*/ out := []U{}
@@ -23091,14 +23173,14 @@ func ergo__slices__FilterMapKnown[T any, U any](env *ergo__Env, xs []T, f func(T
 	/*line std/slices/select.ergo:19:1*/ return out, nil
 }
 
-//line obs.go:5337
+//line obs.go:5343
 
 func slices__Transform[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T) (U, error)) ([]U, error) {
 	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
 	/*line std/slices/slices.ergo:713:1*/ return collections__Map[T, U](env, xs, f)
 }
 
-//line obs.go:5341
+//line obs.go:5347
 
 func ergo__slices__TransformKnown[T any, U any](env *ergo__Env, xs []T, f func(T) U) ([]U, error) {
 	/*line std/slices/slices.ergo:713:1*/ {
@@ -23111,7 +23193,7 @@ func ergo__slices__TransformKnown[T any, U any](env *ergo__Env, xs []T, f func(T
 	}
 }
 
-//line obs.go:5345
+//line obs.go:5351
 
 func ergo__CloneTables(v compiler_scheck_sload__Tables) compiler_scheck_sload__Tables {
 	c := v
@@ -23239,7 +23321,7 @@ func (o dense__Opt[K]) Unpack() option__Option[dense__ID[K]] {
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[K]]{}.of0(option__Some[dense__ID[K]]{Value: dense__ID[K]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:5466
+//line obs.go:5472
 
 func dense__OptUnpackMono_i1428406671(o dense__Opt[compiler_ssyntax__Node]) option__Option[dense__ID[compiler_ssyntax__Node]] {
 	/*line std/dense/dense.ergo:62:1*/ if o.n == uint32(0) {
@@ -23248,7 +23330,7 @@ func dense__OptUnpackMono_i1428406671(o dense__Opt[compiler_ssyntax__Node]) opti
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[compiler_ssyntax__Node]]{}.of0(option__Some[dense__ID[compiler_ssyntax__Node]]{Value: dense__ID[compiler_ssyntax__Node]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:5468
+//line obs.go:5474
 
 func (c dense__Count[K]) IDAt(i int) dense__ID[K] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -23257,7 +23339,7 @@ func (c dense__Count[K]) IDAt(i int) dense__ID[K] {
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[K]{n: uint32(i)}
 }
 
-//line obs.go:5470
+//line obs.go:5476
 
 func dense__CountIDAtMono_i1428406671(c dense__Count[compiler_ssyntax__Node], i int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -23266,19 +23348,19 @@ func dense__CountIDAtMono_i1428406671(c dense__Count[compiler_ssyntax__Node], i 
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_ssyntax__Node]{n: uint32(i)}
 }
 
-//line obs.go:5472
+//line obs.go:5478
 
 func (id dense__ID[K]) Index() int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:5474
+//line obs.go:5480
 
 func dense__IDIndexMono_i1428406671(id dense__ID[compiler_ssyntax__Node]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:5476
+//line obs.go:5482
 
 func (s dense__Side[K, V]) SideOf(id dense__ID[K]) V {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -23288,7 +23370,7 @@ func (s dense__Side[K, V]) SideOf(id dense__ID[K]) V {
 	}
 }
 
-//line obs.go:5478
+//line obs.go:5484
 
 func dense__SideSideOfMono_i2689670784(s dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__PNode]) compiler_scheck_sstore__XRef {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -23298,7 +23380,7 @@ func dense__SideSideOfMono_i2689670784(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:5480
+//line obs.go:5486
 
 func dense__SideSideOfMono_i211582394(s dense__Side[compiler_scheck_sstore__PNode, uint32], id dense__ID[compiler_scheck_sstore__PNode]) uint32 {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -23308,7 +23390,7 @@ func dense__SideSideOfMono_i211582394(s dense__Side[compiler_scheck_sstore__PNod
 	}
 }
 
-//line obs.go:5482
+//line obs.go:5488
 
 func dense__CountIDAtMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNode], i int) dense__ID[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -23317,7 +23399,7 @@ func dense__CountIDAtMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNo
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_scheck_sstore__PNode]{n: uint32(i)}
 }
 
-//line obs.go:5484
+//line obs.go:5490
 
 type dense__Count[K any] struct {
 	n uint32
@@ -23327,13 +23409,13 @@ func strings__IndexByte(s string, c uint8) int {
 	/*line std/strings/strings.ergo:71:39*/ return go__strings.IndexByte(s, c)
 }
 
-//line obs.go:5490
+//line obs.go:5496
 
 func dense__NoIDMono_i1428406671() dense__Opt[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_ssyntax__Node]{n: uint32(0)}
 }
 
-//line obs.go:5492
+//line obs.go:5498
 
 func ergo__EqualMap_2(a, b map[string]int) bool {
 	if len(a) != len(b) {
@@ -23415,19 +23497,19 @@ func slices__RepeatMono_i429781723(xs []uint8, n int) []uint8 {
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[uint8](slices.Clip[[]uint8, uint8](xs), n)
 }
 
-//line obs.go:5570
+//line obs.go:5576
 
 func slices__WithCapacityMono_i452535162(n int) []compiler_slower__callRange {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_slower__callRange, 0, n)
 }
 
-//line obs.go:5572
+//line obs.go:5578
 
 func slices__WithCapacityMono_i4173705021(n int) []compiler_slower__callBody {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_slower__callBody, 0, n)
 }
 
-//line obs.go:5574
+//line obs.go:5580
 
 func ergo__textcompiler_slower__Unported(v compiler_slower__Unported) string {
 	return "{" + "Cause:" + v.Cause + "}"
@@ -23444,19 +23526,19 @@ func dense__OptUnpackMono_i4128569600(o dense__Opt[compiler_scheck_sstore__TKey]
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[compiler_scheck_sstore__TKey]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__TKey]]{Value: dense__ID[compiler_scheck_sstore__TKey]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:5584
+//line obs.go:5590
 
 func (t dense__Table[T]) Rows() []T {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:5586
+//line obs.go:5592
 
 func dense__TableRowsMono_i3042907964(t dense__Table[compiler_scheck_sstore__TypeName]) []compiler_scheck_sstore__TypeName {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:5588
+//line obs.go:5594
 
 func dense__SideSideOfMono_i2163014161(s dense__Side[compiler_scheck_sstore__TKey, int], id dense__ID[compiler_scheck_sstore__TKey]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -23466,13 +23548,13 @@ func dense__SideSideOfMono_i2163014161(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:5590
+//line obs.go:5596
 
 func slices__WithCapacityMono_i273477483(n int) []compiler_snativeobj__Op {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_snativeobj__Op, 0, n)
 }
 
-//line obs.go:5592
+//line obs.go:5598
 
 func zlib__reverseBits(code int, width int) int {
 	/*line std/zlib/inflate.ergo:91:1*/ v := code
@@ -23485,7 +23567,7 @@ func zlib__reverseBits(code int, width int) int {
 	/*line std/zlib/inflate.ergo:97:1*/ return out
 }
 
-//line obs.go:5594
+//line obs.go:5600
 
 func zlib__lengthCodeIndex(length int) int {
 	/*line std/zlib/deflate.ergo:48:1*/ if length == 258 {
@@ -23501,7 +23583,7 @@ func zlib__lengthCodeIndex(length int) int {
 	/*line std/zlib/deflate.ergo:58:1*/ return 28
 }
 
-//line obs.go:5596
+//line obs.go:5602
 
 var zlib__lenExtras []int = []int{int(0), int(0), int(0), int(0), int(0), int(0), int(0), int(0), int(1), int(1), int(1), int(1), int(2), int(2), int(2), int(2), int(3), int(3), int(3), int(3), int(4), int(4), int(4), int(4), int(5), int(5), int(5), int(5), int(0)}
 
@@ -23518,7 +23600,7 @@ func zlib__distCodeIndex(dist int) int {
 	/*line std/zlib/deflate.ergo:69:1*/ return 29
 }
 
-//line obs.go:5602
+//line obs.go:5608
 
 var zlib__distExtras []int = []int{int(0), int(0), int(0), int(0), int(1), int(1), int(2), int(2), int(3), int(3), int(4), int(4), int(5), int(5), int(6), int(6), int(7), int(7), int(8), int(8), int(9), int(9), int(10), int(10), int(11), int(11), int(12), int(12), int(13), int(13)}
 
@@ -23695,14 +23777,14 @@ func ergo__strconv__ftoaOwned(dst []uint8, f float64, fmt uint8, prec int) []uin
 	}
 }
 
-//line obs.go:5608
+//line obs.go:5614
 
 // strconv__ftoa copies its owned arguments into ergo__strconv__ftoaOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__ftoa(dst []uint8, f float64, fmt uint8, prec int) []uint8 {
 	/*line std/strconv/ftoa.ergo:30:5*/ return ergo__strconv__ftoaOwned(slices.Clone[[]uint8, uint8](dst), f, fmt, prec)
 }
 
-//line obs.go:5611
+//line obs.go:5617
 
 const json__kBad int = int(9)
 
@@ -23713,7 +23795,7 @@ func (s *json__scan) fill() bool {
 	/*line std/json/stream.ergo:360:1*/ return false
 }
 
-//line obs.go:5615
+//line obs.go:5621
 
 func (s *json__scan) need(n int) bool {
 	/*line std/json/stream.ergo:367:1*/ if len(s.buf)-s.i >= n {
@@ -23722,7 +23804,7 @@ func (s *json__scan) need(n int) bool {
 	/*line std/json/stream.ergo:370:1*/ return s.needMore(n)
 }
 
-//line obs.go:5617
+//line obs.go:5623
 
 func (s *json__scan) value(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:509:1*/ if !s.need(1) {
@@ -23837,19 +23919,19 @@ func (s *json__scan) value(env *ergo__Env) json__tok {
 	/*line std/json/stream.ergo:549:1*/ return t
 }
 
-//line obs.go:5619
+//line obs.go:5625
 
 func (s *json__scan) pos() int {
 	/*line std/json/stream.ergo:331:27*/ return s.rare.base + s.i
 }
 
-//line obs.go:5621
+//line obs.go:5627
 
 func (s *json__scan) failedRead() bool {
 	/*line std/json/stream.ergo:344:35*/ return s.rare.failed
 }
 
-//line obs.go:5623
+//line obs.go:5629
 
 // ergo__json__tabunhexV are unhex's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__json__tabunhexK [256]ergo.MemoFlag
@@ -23998,7 +24080,7 @@ func (s *json__scan) str(env *ergo__Env) json__tok {
 	}
 }
 
-//line obs.go:5639
+//line obs.go:5645
 
 func slices__IndexMono_i398550328(xs []string, x string) int {
 	/*line std/slices/slices.ergo:370:1*/ for i, y := range xs {
@@ -24009,13 +24091,13 @@ func slices__IndexMono_i398550328(xs []string, x string) int {
 	/*line std/slices/slices.ergo:375:1*/ return (-1)
 }
 
-//line obs.go:5641
+//line obs.go:5647
 
 func slices__WithCapacityMono_i3365180733(n int) []bool {
 	/*line std/slices/slices.ergo:31:38*/ return make([]bool, 0, n)
 }
 
-//line obs.go:5643
+//line obs.go:5649
 
 func slices__ContainsMono_i429781723(xs []uint8, x uint8) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -24026,32 +24108,32 @@ func slices__ContainsMono_i429781723(xs []uint8, x uint8) bool {
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:5645
+//line obs.go:5651
 
 func fstest__isRoot(c string) bool {
 	/*line std/fstest/memory.ergo:872:29*/ return c == "." || c == "/"
 }
 
-//line obs.go:5647
+//line obs.go:5653
 
 func filepath__IsAbs(path string) bool {
 	/*line std/filepath/filepath.ergo:38:31*/ return go__path_sfilepath.IsAbs(path)
 }
 
-//line obs.go:5649
+//line obs.go:5655
 
 // addPackageFiles copies its owned arguments into ergo__compiler_sdriver__addPackageFilesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (store *compiler_sdriver__PkgStore) addPackageFiles(dir string, modID uint32, rawFiles []string, explicit bool) {
 	/*line driver/discover.ergo:548:5*/ store.ergo__compiler_sdriver__addPackageFilesOwned(dir, modID, slices.Clone[[]string, string](rawFiles), explicit)
 }
 
-//line obs.go:5652
+//line obs.go:5658
 
 func slices__CloneMono_1_i398550328(xs []string) []string {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[string](slices.Clip[[]string, string](xs))
 }
 
-//line obs.go:5654
+//line obs.go:5660
 
 func collections__Map[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T) (U, error)) ([]U, error) {
 	/*line std/collections/collections.ergo:47:1*/ env.task.Check()
@@ -24067,7 +24149,7 @@ func collections__Map[T any, U any](env *ergo__Env, xs []T, f func(*ergo__Env, T
 	/*line std/collections/collections.ergo:52:1*/ return out, nil
 }
 
-//line obs.go:5658
+//line obs.go:5664
 
 func ergo__collections__MapKnown[T any, U any](env *ergo__Env, xs []T, f func(T) U) ([]U, error) {
 	/*line std/collections/collections.ergo:48:1*/ out := []U{}
@@ -24078,7 +24160,7 @@ func ergo__collections__MapKnown[T any, U any](env *ergo__Env, xs []T, f func(T)
 	/*line std/collections/collections.ergo:52:1*/ return out, nil
 }
 
-//line obs.go:5662
+//line obs.go:5668
 
 func ergo__CloneActionInput(v compiler_sdriver__ActionInput) compiler_sdriver__ActionInput {
 	c := v
@@ -24095,7 +24177,7 @@ func (input compiler_sdriver__ActionInput) PackageActionKey(env *ergo__Env) stri
 	/*line driver/cache.ergo:31:5*/ return ergo__CloneActionInput(input).ergo__compiler_sdriver__PackageActionKeyOwned(env)
 }
 
-//line obs.go:5675
+//line obs.go:5681
 
 type content__CompanionAsset struct {
 	Path  string
@@ -24106,7 +24188,7 @@ func slices__RepeatMono_i3886911731(xs [][]compiler_scheck_smodcheck__Finding, n
 	/*line std/slices/slices.ergo:603:36*/ return ergo.SlicesRepeat[[]compiler_scheck_smodcheck__Finding](slices.Clip[[][]compiler_scheck_smodcheck__Finding, []compiler_scheck_smodcheck__Finding](xs), n)
 }
 
-//line obs.go:5682
+//line obs.go:5688
 
 func ergo__ClonePackage(v compiler_scheck_stask__Package) compiler_scheck_stask__Package {
 	c := v
@@ -24126,92 +24208,92 @@ func ergo__compiler_scheck_stask__ReadyRelease[T any](env *ergo__Env, live *uint
 	/*line check/task/ready.ergo:216:1*/ (&rel).End(nil)
 }
 
-//line obs.go:5693
+//line obs.go:5699
 
 func slices__TransformMono_i3537834703(env *ergo__Env, xs [][]compiler_scheck_smodcheck__Finding, f func(*ergo__Env, []compiler_scheck_smodcheck__Finding) ([]compiler_scheck_smodcheck__Finding, error)) ([][]compiler_scheck_smodcheck__Finding, error) {
 	/*line std/slices/slices.ergo:712:1*/ env.task.Check()
 	/*line std/slices/slices.ergo:713:1*/ return collections__MapMono_i3537834703(env, xs, f)
 }
 
-//line obs.go:5695
+//line obs.go:5701
 
 func dense__IDIndexMono_i2382804285(id dense__ID[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:5697
+//line obs.go:5703
 
 func dense__NoIDMono_i2382804285() dense__Opt[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_scheck_sstore__PNode]{n: uint32(0)}
 }
 
-//line obs.go:5699
+//line obs.go:5705
 
 func dense__IDOptOfMono_i2382804285(id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_scheck_sstore__PNode]{n: id.n + uint32(1)}
 }
 
-//line obs.go:5701
+//line obs.go:5707
 
 func (c dense__Col[K, V]) In(id dense__ID[K]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:5703
+//line obs.go:5709
 
 func dense__ColInMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:5705
+//line obs.go:5711
 
 func (c dense__Col[K, V]) Of(id dense__ID[K]) V {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:5707
+//line obs.go:5713
 
 func dense__ColOfMono_i3801827304(c dense__Col[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:5709
+//line obs.go:5715
 
 func dense__ColWithCap[K any, V any](n int) dense__Col[K, V] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[K, V]{xs: slices__WithCapacity[V](n)}
 }
 
-//line obs.go:5711
+//line obs.go:5717
 
 func dense__ColWithCapMono_i82272682(n int) dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]]{xs: slices__WithCapacityMono_i472141720(n)}
 }
 
-//line obs.go:5713
+//line obs.go:5719
 
 func (c *dense__Col[K, V]) Push(v V) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:5715
+//line obs.go:5721
 
 func dense__ColPushMono_i82272682(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], v dense__Opt[compiler_scheck_sstore__TKey]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:5717
+//line obs.go:5723
 
 func slices__WithCapacityMono_i3461758315(n int) []compiler_scheck_sexpr__Entry {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sexpr__Entry, 0, n)
 }
 
-//line obs.go:5719
+//line obs.go:5725
 
 func slices__WithCapacityMono_i2766552353(n int) []compiler_scheck_sexpr__Inst {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sexpr__Inst, 0, n)
 }
 
-//line obs.go:5721
+//line obs.go:5727
 
 func ergo__ClonemcIndex(v compiler_scheck_sexpr__mcIndex) compiler_scheck_sexpr__mcIndex {
 	c := v
@@ -24226,13 +24308,13 @@ func dense__IDIndexMono_i4128569600(id dense__ID[compiler_scheck_sstore__TKey]) 
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:5732
+//line obs.go:5738
 
 func dense__IDOptOfMono_i1428406671(id dense__ID[compiler_ssyntax__Node]) dense__Opt[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_ssyntax__Node]{n: id.n + uint32(1)}
 }
 
-//line obs.go:5734
+//line obs.go:5740
 
 func ergo__EqualSlice_14(a, b []compiler_scheck_sexpr__Field) bool {
 	if len(a) != len(b) {
@@ -24289,19 +24371,19 @@ func compiler_slower__controlNames(p compiler_ssyntax__Parsed, x dense__ID[compi
 	/*line lower/control.ergo:754:5*/ return ergo__compiler_slower__controlNamesOwned(p, x, slices.Clone[[]string, string](names_1))
 }
 
-//line obs.go:5787
+//line obs.go:5793
 
 func (s dense__Interner[T]) Value(id dense__ID[T]) T {
 	/*line std/dense/intern.ergo:77:54*/ return s.rows[int(id.n)]
 }
 
-//line obs.go:5789
+//line obs.go:5795
 
 func dense__InternerValueMono_i4128569600(s dense__Interner[compiler_scheck_sstore__TKey], id dense__ID[compiler_scheck_sstore__TKey]) compiler_scheck_sstore__TKey {
 	/*line std/dense/intern.ergo:77:54*/ return s.rows[int(id.n)]
 }
 
-//line obs.go:5791
+//line obs.go:5797
 
 func (s dense__Strings) Text(id dense__ID[dense__Str]) string {
 	/*line std/dense/intern.ergo:136:1*/ i := int(id.n)
@@ -24312,7 +24394,7 @@ func (s dense__Strings) Text(id dense__ID[dense__Str]) string {
 	/*line std/dense/intern.ergo:141:1*/ return s.tail[i-settled]
 }
 
-//line obs.go:5793
+//line obs.go:5799
 
 func ergo__strconv__appendTextOwned(dst0 []uint8, s string) []uint8 {
 	/*line std/strconv/ftoa.ergo:107:1*/ dst := dst0
@@ -24320,14 +24402,14 @@ func ergo__strconv__appendTextOwned(dst0 []uint8, s string) []uint8 {
 	/*line std/strconv/ftoa.ergo:109:1*/ return dst
 }
 
-//line obs.go:5795
+//line obs.go:5801
 
 // strconv__appendText copies its owned arguments into ergo__strconv__appendTextOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__appendText(dst0 []uint8, s string) []uint8 {
 	/*line std/strconv/ftoa.ergo:106:5*/ return ergo__strconv__appendTextOwned(slices.Clone[[]uint8, uint8](dst0), s)
 }
 
-//line obs.go:5798
+//line obs.go:5804
 
 func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
 	/*line std/strconv/ftoa.ergo:218:1*/ dst := dst0
@@ -24341,14 +24423,14 @@ func ergo__strconv__fmtBOwned(dst0 []uint8, neg bool, mant uint64, exp int) []ui
 	/*line std/strconv/ftoa.ergo:226:1*/ return ergo.StrconvAppendInt(dst, int64(exp), 10)
 }
 
-//line obs.go:5800
+//line obs.go:5806
 
 // strconv__fmtB copies its owned arguments into ergo__strconv__fmtBOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtB(dst0 []uint8, neg bool, mant uint64, exp int) []uint8 {
 	/*line std/strconv/ftoa.ergo:217:5*/ return ergo__strconv__fmtBOwned(slices.Clone[[]uint8, uint8](dst0), neg, mant, exp)
 }
 
-//line obs.go:5803
+//line obs.go:5809
 
 func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
 	/*line std/strconv/ftoa.ergo:232:15*/ var if6 int
@@ -24428,20 +24510,20 @@ func ergo__strconv__fmtXOwned(dst0 []uint8, prec int, fmt uint8, neg bool, mant0
 	/*line std/strconv/ftoa.ergo:284:1*/ return append(append(append(append(dst, uint8(exp/1000)+uint8(48)), uint8(exp/100)%uint8(10)+uint8(48)), uint8(exp/10%10)+uint8(48)), uint8(exp%10)+uint8(48))
 }
 
-//line obs.go:5805
+//line obs.go:5811
 
 // strconv__fmtX copies its owned arguments into ergo__strconv__fmtXOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtX(dst0 []uint8, prec int, fmt uint8, neg bool, mant0 uint64, exp0 int) []uint8 {
 	/*line std/strconv/ftoa.ergo:231:5*/ return ergo__strconv__fmtXOwned(slices.Clone[[]uint8, uint8](dst0), prec, fmt, neg, mant0, exp0)
 }
 
-//line obs.go:5808
+//line obs.go:5814
 
 func bits__Len64(x uint64) int {
 	/*line std/bits/bits.ergo:33:27*/ return go__math_sbits.Len64(x)
 }
 
-//line obs.go:5810
+//line obs.go:5816
 
 func strconv__shortFloat(m uint64, e int) struct {
 	F0 uint64
@@ -24495,7 +24577,7 @@ func strconv__shortFloat(m uint64, e int) struct {
 	}{F0: dmin, F1: -p}
 }
 
-//line obs.go:5815
+//line obs.go:5821
 
 func strconv__numDigits(d uint64) int {
 	/*line std/strconv/uscale.ergo:161:1*/ nd := strconv__log10Pow2(bits__Len64(d))
@@ -24505,7 +24587,7 @@ func strconv__numDigits(d uint64) int {
 	/*line std/strconv/uscale.ergo:165:1*/ return nd
 }
 
-//line obs.go:5817
+//line obs.go:5823
 
 func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 	/*line std/strconv/uscale.ergo:172:1*/ if nd > 20 {
@@ -24561,7 +24643,7 @@ func strconv__putDigits(a *[32]uint8, d uint64, nd int) int {
 	/*line std/strconv/uscale.ergo:222:1*/ return n
 }
 
-//line obs.go:5819
+//line obs.go:5825
 
 func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest bool) []uint8 {
 	/*line std/strconv/ftoa.ergo:119:1*/ dst := dst0
@@ -24726,20 +24808,20 @@ func ergo__strconv__fmtEFGOwned(dst0 []uint8, neg bool, s []uint8, dp int, nd in
 	/*line std/strconv/ftoa.ergo:213:1*/ return dst
 }
 
-//line obs.go:5821
+//line obs.go:5827
 
 // strconv__fmtEFG copies its owned arguments into ergo__strconv__fmtEFGOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtEFG(dst0 []uint8, neg bool, s []uint8, dp int, nd int, prec0 int, fmt0 uint8, shortest bool) []uint8 {
 	/*line std/strconv/ftoa.ergo:118:5*/ return ergo__strconv__fmtEFGOwned(slices.Clone[[]uint8, uint8](dst0), neg, s, dp, nd, prec0, fmt0, shortest)
 }
 
-//line obs.go:5824
+//line obs.go:5830
 
 func strconv__log10Pow2(x int) int {
 	/*line std/strconv/uscale.ergo:34:28*/ return x * 78913 >> int(18)
 }
 
-//line obs.go:5826
+//line obs.go:5832
 
 func ergo__strconv__fmtExactOwned(dst []uint8, neg bool, mant uint64, exp int, prec0 int, fmt uint8) []uint8 {
 	/*line std/strconv/decimal.ergo:314:1*/ d := strconv__decimal{d: [800]uint8{}, nd: 0, dp: 0, neg: false, trunc: false}
@@ -24763,14 +24845,14 @@ func ergo__strconv__fmtExactOwned(dst []uint8, neg bool, mant uint64, exp int, p
 	/*line std/strconv/decimal.ergo:328:1*/ return ergo__strconv__fmtEFGOwned(dst, neg, d.d[0:800], d.dp, d.nd, prec, fmt, false)
 }
 
-//line obs.go:5828
+//line obs.go:5834
 
 // strconv__fmtExact copies its owned arguments into ergo__strconv__fmtExactOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func strconv__fmtExact(dst []uint8, neg bool, mant uint64, exp int, prec0 int, fmt uint8) []uint8 {
 	/*line std/strconv/decimal.ergo:313:5*/ return ergo__strconv__fmtExactOwned(slices.Clone[[]uint8, uint8](dst), neg, mant, exp, prec0, fmt)
 }
 
-//line obs.go:5831
+//line obs.go:5837
 
 func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struct {
 	F0 uint64
@@ -24795,7 +24877,7 @@ func strconv__fixedWidthFloat(m uint64, e int, n int, prec int, fmt uint8) struc
 	}{F0: strconv__unRound(u), F1: -p}
 }
 
-//line obs.go:5836
+//line obs.go:5842
 
 func (s *json__scan) needMore(n int) bool {
 	/*line std/json/stream.ergo:374:1*/ for len(s.buf)-s.i < n {
@@ -24806,7 +24888,7 @@ func (s *json__scan) needMore(n int) bool {
 	/*line std/json/stream.ergo:379:1*/ return true
 }
 
-//line obs.go:5838
+//line obs.go:5844
 
 func (s *json__scan) lit(word string, kind_1 int) json__tok {
 	/*line std/json/stream.ergo:553:1*/ if !s.need(len(word)) || s.buf[s.i:s.i+len(word)] != word {
@@ -24817,7 +24899,7 @@ func (s *json__scan) lit(word string, kind_1 int) json__tok {
 	/*line std/json/stream.ergo:558:1*/ return json__tok{kind: kind_1, text: word, raw: true}
 }
 
-//line obs.go:5840
+//line obs.go:5846
 
 func (s *json__scan) num() json__tok {
 	/*line std/json/stream.ergo:580:1*/ s.mark = s.i
@@ -24854,7 +24936,7 @@ func (s *json__scan) num() json__tok {
 	/*line std/json/stream.ergo:609:1*/ return json__tok{kind: 2, text: text_1, raw: true}
 }
 
-//line obs.go:5842
+//line obs.go:5848
 
 func json__unhex(c_1 uint8) int {
 	/*line std/json/stream.ergo:613:1*/ if c_1 >= uint8(48) && c_1 <= uint8(57) {
@@ -24869,7 +24951,7 @@ func json__unhex(c_1 uint8) int {
 	/*line std/json/stream.ergo:622:1*/ return (-1)
 }
 
-//line obs.go:5844
+//line obs.go:5850
 
 func (s *json__scan) hex4(j int) int {
 	/*line std/json/stream.ergo:627:1*/ r := 0
@@ -24892,61 +24974,61 @@ func (s *json__scan) hex4(j int) int {
 	/*line std/json/stream.ergo:635:1*/ return r
 }
 
-//line obs.go:5846
+//line obs.go:5852
 
 func utf8__RuneText_1(r int32) string {
 	/*line std/utf8/utf8.ergo:26:31*/ return ergo.UTF8RuneText(r)
 }
 
-//line obs.go:5848
+//line obs.go:5854
 
 func slices__WithCapacityMono_i2929723411(n int) []uint64 {
 	/*line std/slices/slices.ergo:31:38*/ return make([]uint64, 0, n)
 }
 
-//line obs.go:5850
+//line obs.go:5856
 
 func dense__NewCount[K any]() dense__Count[K] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[K]{n: uint32(0)}
 }
 
-//line obs.go:5852
+//line obs.go:5858
 
 func dense__NewCountMono_i1278758797() dense__Count[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_ssyntax__Cmt]{n: uint32(0)}
 }
 
-//line obs.go:5854
+//line obs.go:5860
 
 func dense__ColWithCapMono_i2843391274(n int) dense__Col[compiler_ssyntax__Cmt, uint32] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_ssyntax__Cmt, uint32]{xs: slices__WithCapacityMono_i848563180(n)}
 }
 
-//line obs.go:5856
+//line obs.go:5862
 
 func dense__NewCountMono_i2427209043() dense__Count[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_ssyntax__Tok]{n: uint32(0)}
 }
 
-//line obs.go:5858
+//line obs.go:5864
 
 func (c dense__Count[K]) Total() int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:5860
+//line obs.go:5866
 
 func dense__CountTotalMono_i2427209043(c dense__Count[compiler_ssyntax__Tok]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:5862
+//line obs.go:5868
 
 func dense__NewCountMono_i1428406671() dense__Count[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_ssyntax__Node]{n: uint32(0)}
 }
 
-//line obs.go:5864
+//line obs.go:5870
 
 // ergo__compiler_ssyntax__tabtokenHabitV are tokenHabit's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabtokenHabitK [256]ergo.MemoFlag
@@ -24966,19 +25048,19 @@ func dense__CountTotalMono_i1278758797(c dense__Count[compiler_ssyntax__Cmt]) in
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:5880
+//line obs.go:5886
 
 func strings__TrimRight(s string, cutset string) string {
 	/*line std/strings/strings.ergo:42:49*/ return go__strings.TrimRight(s, cutset)
 }
 
-//line obs.go:5882
+//line obs.go:5888
 
 func strings__TrimLeft(s string, cutset string) string {
 	/*line std/strings/strings.ergo:38:48*/ return go__strings.TrimLeft(s, cutset)
 }
 
-//line obs.go:5884
+//line obs.go:5890
 
 // ergo__opsMemoryAsWrites provides fs.Writes through the functions of fstest.Memory (an operations conversion).
 type ergo__opsMemoryAsWrites struct {
@@ -25191,14 +25273,14 @@ func compiler_scheck_sexpr__Load(env *ergo__Env, s *compiler_scheck_sstore__Stor
 	/*line check/expr/pkg.ergo:423:5*/ return ergo__compiler_scheck_sexpr__LoadOwned(env, s, files, u, ps, ergo__CloneSlice_81(ext0), ergo__CloneSlice_82(foreign0), deps, prelude_1)
 }
 
-//line obs.go:6093
+//line obs.go:6099
 
 // compiler_scheck_stypes__Interface copies its owned arguments into ergo__compiler_scheck_stypes__InterfaceOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__Interface(env *ergo__Env, s compiler_scheck_sstore__Store, files []compiler_ssyntax__Parsed, kinds compiler_scheck_stypes__Kinds, ext []compiler_scheck_stypes__Ext, foreign []compiler_scheck_stypes__Foreign, deps []compiler_scheck_stypes__Iface) compiler_scheck_stypes__Iface {
 	/*line check/types/program.ergo:92:5*/ return ergo__compiler_scheck_stypes__InterfaceOwned(env, s, files, kinds, ext, ergo__CloneSlice_82(foreign), deps)
 }
 
-//line obs.go:6096
+//line obs.go:6102
 
 func ergo__ClonetypeInfo(v compiler_scheck_sdiag__typeInfo) compiler_scheck_sdiag__typeInfo {
 	c := v
@@ -25263,7 +25345,7 @@ func tasks__NewSet(env *ergo__Env, p tasks__Policy) *ergo.Set {
 	}
 }
 
-//line obs.go:6107
+//line obs.go:6113
 
 type tasks__FailFast struct {
 }
@@ -25303,7 +25385,7 @@ func collections__MapMono_i3537834703(env *ergo__Env, xs [][]compiler_scheck_smo
 	/*line std/collections/collections.ergo:52:1*/ return out, nil
 }
 
-//line obs.go:6133
+//line obs.go:6139
 
 func (s dense__Strings) FindText(text string) option__Option[dense__ID[dense__Str]] {
 	/*line std/dense/intern.ergo:154:1*/ s_slots := s.slots
@@ -25322,19 +25404,19 @@ func (s dense__Strings) FindText(text string) option__Option[dense__ID[dense__St
 	/*line std/dense/intern.ergo:167:1*/ return option__Option[dense__ID[dense__Str]]{}.of1(option__None{})
 }
 
-//line obs.go:6135
+//line obs.go:6141
 
 func dense__ColInMono_i82272682(c dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:6137
+//line obs.go:6143
 
 func dense__ColOfMono_i82272682(c dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:6139
+//line obs.go:6145
 
 func dense__OptUnpackMono_i2382804285(o dense__Opt[compiler_scheck_sstore__PNode]) option__Option[dense__ID[compiler_scheck_sstore__PNode]] {
 	/*line std/dense/dense.ergo:62:1*/ if o.n == uint32(0) {
@@ -25343,61 +25425,61 @@ func dense__OptUnpackMono_i2382804285(o dense__Opt[compiler_scheck_sstore__PNode
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[compiler_scheck_sstore__PNode]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__PNode]]{Value: dense__ID[compiler_scheck_sstore__PNode]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:6141
+//line obs.go:6147
 
 func dense__ColWithCapMono_i1826054323(n int) dense__Col[compiler_scheck_sstore__PNode, bool] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_scheck_sstore__PNode, bool]{xs: slices__WithCapacityMono_i3365180733(n)}
 }
 
-//line obs.go:6143
+//line obs.go:6149
 
 func dense__ColPushMono_i1826054323(c *dense__Col[compiler_scheck_sstore__PNode, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:6145
+//line obs.go:6151
 
 func dense__ColInMono_i1826054323(c dense__Col[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:6147
+//line obs.go:6153
 
 func (c *dense__Col[K, V]) SetOf(id dense__ID[K], v V) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:6149
+//line obs.go:6155
 
 func dense__ColSetOfMono_i1826054323(c *dense__Col[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode], v bool) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:6151
+//line obs.go:6157
 
 func dense__ColSetOfMono_i82272682(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[compiler_scheck_sstore__TKey]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:6153
+//line obs.go:6159
 
 func slices__WithCapacityMono_i474844773(n int) []compiler_seval__Val {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_seval__Val, 0, n)
 }
 
-//line obs.go:6155
+//line obs.go:6161
 
 func slices__WithCapacityMono_i472141720(n int) []dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__Opt[compiler_scheck_sstore__TKey], 0, n)
 }
 
-//line obs.go:6157
+//line obs.go:6163
 
 func dense__IDIndexMono_i3113427931(id dense__ID[compiler_scheck_sstore__Decl]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:6159
+//line obs.go:6165
 
 func option__IsSomeMono_i3320569705(o option__Option[dense__ID[compiler_ssyntax__Node]]) bool {
 	/*line std/option/option.ergo:87:1*/ s1 := o
@@ -25411,19 +25493,19 @@ func option__IsSomeMono_i3320569705(o option__Option[dense__ID[compiler_ssyntax_
 	}
 }
 
-//line obs.go:6161
+//line obs.go:6167
 
 func (t dense__Table[T]) Len() int {
 	/*line std/dense/dense.ergo:162:30*/ return len(t.rows)
 }
 
-//line obs.go:6163
+//line obs.go:6169
 
 func dense__TableLenMono_i3113427931(t dense__Table[compiler_scheck_sstore__Decl]) int {
 	/*line std/dense/dense.ergo:162:30*/ return len(t.rows)
 }
 
-//line obs.go:6165
+//line obs.go:6171
 
 func (t dense__Table[T]) IDOf(i int) dense__ID[T] {
 	/*line std/dense/dense.ergo:347:1*/ if i < 0 || i >= len(t.rows) {
@@ -25432,7 +25514,7 @@ func (t dense__Table[T]) IDOf(i int) dense__ID[T] {
 	/*line std/dense/dense.ergo:350:1*/ return dense__ID[T]{n: uint32(i)}
 }
 
-//line obs.go:6167
+//line obs.go:6173
 
 func dense__TableIDOfMono_i3113427931(t dense__Table[compiler_scheck_sstore__Decl], i int) dense__ID[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:347:1*/ if i < 0 || i >= len(t.rows) {
@@ -25441,25 +25523,25 @@ func dense__TableIDOfMono_i3113427931(t dense__Table[compiler_scheck_sstore__Dec
 	/*line std/dense/dense.ergo:350:1*/ return dense__ID[compiler_scheck_sstore__Decl]{n: uint32(i)}
 }
 
-//line obs.go:6169
+//line obs.go:6175
 
 func (t dense__Table[T]) At(id dense__ID[T]) T {
 	/*line std/dense/dense.ergo:240:37*/ return t.rows[int(id.n)]
 }
 
-//line obs.go:6171
+//line obs.go:6177
 
 func dense__TableAtMono_i3113427931(t dense__Table[compiler_scheck_sstore__Decl], id dense__ID[compiler_scheck_sstore__Decl]) compiler_scheck_sstore__Decl {
 	/*line std/dense/dense.ergo:240:37*/ return t.rows[int(id.n)]
 }
 
-//line obs.go:6173
+//line obs.go:6179
 
 func dense__TableRowsMono_i3113427931(t dense__Table[compiler_scheck_sstore__Decl]) []compiler_scheck_sstore__Decl {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:6175
+//line obs.go:6181
 
 func ergo__CloneunionVariant(v compiler_slower__unionVariant) compiler_slower__unionVariant {
 	c := v
@@ -25501,13 +25583,13 @@ func (t compiler_ssyntax__Tree) Children(id dense__ID[compiler_ssyntax__Node], o
 	/*line syntax/access.ergo:100:5*/ return t.ergo__compiler_ssyntax__ChildrenOwned(id, slices.Clone[[]uint32, uint32](out))
 }
 
-//line obs.go:6213
+//line obs.go:6219
 
 func dense__ColOfMono_i1795292127(c dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], id dense__ID[dense__Str]) dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:6215
+//line obs.go:6221
 
 func dense__OptUnpackMono_i3113427931(o dense__Opt[compiler_scheck_sstore__Decl]) option__Option[dense__ID[compiler_scheck_sstore__Decl]] {
 	/*line std/dense/dense.ergo:62:1*/ if o.n == uint32(0) {
@@ -25516,7 +25598,7 @@ func dense__OptUnpackMono_i3113427931(o dense__Opt[compiler_scheck_sstore__Decl]
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[compiler_scheck_sstore__Decl]]{}.of0(option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:6217
+//line obs.go:6223
 
 func ergo__EqualSlice_67(a, b []string) bool {
 	if len(a) != len(b) {
@@ -26443,13 +26525,13 @@ func utf8__ValidString(s string) bool {
 	/*line std/utf8/utf8.ergo:37:34*/ return go__unicode_sutf8.ValidString(s)
 }
 
-//line obs.go:7140
+//line obs.go:7146
 
 func strconv__FormatBool(b bool) string {
 	/*line std/strconv/strconv.ergo:89:33*/ return strconv.FormatBool(b)
 }
 
-//line obs.go:7142
+//line obs.go:7148
 
 func dense__SideSideOfMono_i3570656575(s dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__TKey]) compiler_scheck_sstore__XRef {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -26459,13 +26541,13 @@ func dense__SideSideOfMono_i3570656575(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:7144
+//line obs.go:7150
 
 func strconv__skewed(e int) int {
 	/*line std/strconv/uscale.ergo:40:25*/ return (e*631305 - 261663) >> int(21)
 }
 
-//line obs.go:7146
+//line obs.go:7152
 
 var strconv__pow10Hi [696]uint64 = [696]uint64{uint64(18054884314459144841), uint64(11284302696536965526), uint64(14105378370671206907), uint64(17631722963339008633), uint64(11019826852086880396), uint64(13774783565108600495), uint64(17218479456385750619), uint64(10761549660241094137), uint64(13451937075301367671), uint64(16814921344126709588), uint64(10509325840079193493), uint64(13136657300098991866), uint64(16420821625123739832), uint64(10263013515702337395), uint64(12828766894627921744), uint64(16035958618284902180), uint64(10022474136428063863), uint64(12528092670535079828), uint64(15660115838168849785), uint64(9787572398855531116), uint64(12234465498569413895), uint64(15293081873211767369), uint64(9558176170757354606), uint64(11947720213446693257), uint64(14934650266808366571), uint64(9334156416755229107), uint64(11667695520944036384), uint64(14584619401180045479), uint64(18230774251475056849), uint64(11394233907171910531), uint64(14242792383964888163), uint64(17803490479956110204), uint64(11127181549972568878), uint64(13908976937465711097), uint64(17386221171832138871), uint64(10866388232395086795), uint64(13582985290493858493), uint64(16978731613117323116), uint64(10611707258198326948), uint64(13264634072747908685), uint64(16580792590934885856), uint64(10362995369334303660), uint64(12953744211667879575), uint64(16192180264584849469), uint64(10120112665365530918), uint64(12650140831706913648), uint64(15812676039633642059), uint64(9882922524771026287), uint64(12353653155963782859), uint64(15442066444954728574), uint64(9651291528096705359), uint64(12064114410120881698), uint64(15080143012651102123), uint64(9425089382906938827), uint64(11781361728633673533), uint64(14726702160792091917), uint64(18408377700990114896), uint64(11505236063118821810), uint64(14381545078898527262), uint64(17976931348623159078), uint64(11235582092889474424), uint64(14044477616111843030), uint64(17555597020139803787), uint64(10972248137587377367), uint64(13715310171984221709), uint64(17144137714980277136), uint64(10715086071862673210), uint64(13393857589828341512), uint64(16742321987285426890), uint64(10463951242053391807), uint64(13079939052566739758), uint64(16349923815708424698), uint64(10218702384817765436), uint64(12773377981022206795), uint64(15966722476277758494), uint64(9979201547673599059), uint64(12474001934591998823), uint64(15592502418239998529), uint64(9745314011399999081), uint64(12181642514249998851), uint64(15227053142812498564), uint64(9516908214257811602), uint64(11896135267822264503), uint64(14870169084777830628), uint64(9293855677986144143), uint64(11617319597482680179), uint64(14521649496853350223), uint64(18152061871066687779), uint64(11345038669416679862), uint64(14181298336770849827), uint64(17726622920963562284), uint64(11079139325602226428), uint64(13848924157002783034), uint64(17311155196253478793), uint64(10819471997658424246), uint64(13524339997073030307), uint64(16905424996341287884), uint64(10565890622713304928), uint64(13207363278391631159), uint64(16509204097989538949), uint64(10318252561243461843), uint64(12897815701554327304), uint64(16122269626942909130), uint64(10076418516839318206), uint64(12595523146049147758), uint64(15744403932561434697), uint64(9840252457850896686), uint64(12300315572313620857), uint64(15375394465392026071), uint64(9609621540870016295), uint64(12012026926087520368), uint64(15015033657609400460), uint64(9384396036005875288), uint64(11730495045007344110), uint64(14663118806259180137), uint64(18328898507823975171), uint64(11455561567389984482), uint64(14319451959237480603), uint64(17899314949046850753), uint64(11187071843154281721), uint64(13983839803942852151), uint64(17479799754928565189), uint64(10924874846830353243), uint64(13656093558537941554), uint64(17070116948172426942), uint64(10668823092607766839), uint64(13336028865759708549), uint64(16670036082199635686), uint64(10418772551374772304), uint64(13023465689218465380), uint64(16279332111523081724), uint64(10174582569701926078), uint64(12718228212127407597), uint64(15897785265159259496), uint64(9936115790724537185), uint64(12420144738405671482), uint64(15525180923007089352), uint64(9703238076879430845), uint64(12129047596099288556), uint64(15161309495124110695), uint64(9475818434452569185), uint64(11844773043065711481), uint64(14805966303832139351), uint64(9253728939895087095), uint64(11567161174868858868), uint64(14458951468586073585), uint64(18073689335732591981), uint64(11296055834832869988), uint64(14120069793541087485), uint64(17650087241926359356), uint64(11031304526203974598), uint64(13789130657754968247), uint64(17236413322193710309), uint64(10772758326371068943), uint64(13465947907963836179), uint64(16832434884954795224), uint64(10520271803096747015), uint64(13150339753870933769), uint64(16437924692338667211), uint64(10273702932711667007), uint64(12842128665889583758), uint64(16052660832361979698), uint64(10032913020226237311), uint64(12541141275282796639), uint64(15676426594103495799), uint64(9797766621314684874), uint64(12247208276643356093), uint64(15309010345804195116), uint64(9568131466127621948), uint64(11960164332659527434), uint64(14950205415824409293), uint64(9343878384890255808), uint64(11679847981112819760), uint64(14599809976391024700), uint64(18249762470488780875), uint64(11406101544055488047), uint64(14257626930069360059), uint64(17822033662586700073), uint64(11138771039116687546), uint64(13923463798895859432), uint64(17404329748619824290), uint64(10877706092887390182), uint64(13597132616109237727), uint64(16996415770136547159), uint64(10622759856335341974), uint64(13278449820419177468), uint64(16598062275523971835), uint64(10373788922202482397), uint64(12967236152753102996), uint64(16209045190941378745), uint64(10130653244338361716), uint64(12663316555422952144), uint64(15829145694278690180), uint64(9893216058924181363), uint64(12366520073655226704), uint64(15458150092069033379), uint64(9661343807543145862), uint64(12076679759428932328), uint64(15095849699286165409), uint64(9434906062053853381), uint64(11793632577567316726), uint64(14742040721959145908), uint64(18427550902448932384), uint64(11517219314030582740), uint64(14396524142538228425), uint64(17995655178172785532), uint64(11247284486357990958), uint64(14059105607947488697), uint64(17573882009934360871), uint64(10983676256208975544), uint64(13729595320261219430), uint64(17161994150326524288), uint64(10726246343954077680), uint64(13407807929942597100), uint64(16759759912428246375), uint64(10474849945267653985), uint64(13093562431584567481), uint64(16366953039480709351), uint64(10229345649675443344), uint64(12786682062094304180), uint64(15983352577617880225), uint64(9989595361011175141), uint64(12486994201263968926), uint64(15608742751579961157), uint64(9755464219737475724), uint64(12194330274671844654), uint64(15242912843339805818), uint64(9526820527087378636), uint64(11908525658859223295), uint64(14885657073574029119), uint64(9303535670983768200), uint64(11629419588729710249), uint64(14536774485912137811), uint64(18170968107390172264), uint64(11356855067118857665), uint64(14196068833898572082), uint64(17745086042373215102), uint64(11090678776483259439), uint64(13863348470604074298), uint64(17329185588255092873), uint64(10830740992659433046), uint64(13538426240824291307), uint64(16923032801030364134), uint64(10576895500643977584), uint64(13221119375804971980), uint64(16526399219756214974), uint64(10328999512347634359), uint64(12911249390434542949), uint64(16139061738043178686), uint64(10086913586276986679), uint64(12608641982846233348), uint64(15760802478557791685), uint64(9850501549098619804), uint64(12313126936373274754), uint64(15391408670466593443), uint64(9619630419041620902), uint64(12024538023802026127), uint64(15030672529752532659), uint64(9394170331095332912), uint64(11742712913869166140), uint64(14678391142336457675), uint64(18347988927920572093), uint64(11467493079950357559), uint64(14334366349937946948), uint64(17917957937422433685), uint64(11198723710889021053), uint64(13998404638611276316), uint64(17498005798264095395), uint64(10936253623915059622), uint64(13670317029893824528), uint64(17087896287367280660), uint64(10679935179604550412), uint64(13349918974505688015), uint64(16687398718132110019), uint64(10429624198832568762), uint64(13037030248540710953), uint64(16296287810675888691), uint64(10185179881672430432), uint64(12731474852090538040), uint64(15914343565113172549), uint64(9946464728195732844), uint64(12433080910244666054), uint64(15541351137805832568), uint64(9713344461128645355), uint64(12141680576410806694), uint64(15177100720513508367), uint64(9485687950320942730), uint64(11857109937901178412), uint64(14821387422376473015), uint64(9263367138985295634), uint64(11579208923731619543), uint64(14474011154664524428), uint64(18092513943330655535), uint64(11307821214581659710), uint64(14134776518227074637), uint64(17668470647783843296), uint64(11042794154864902060), uint64(13803492693581127575), uint64(17254365866976409469), uint64(10783978666860255918), uint64(13479973333575319898), uint64(16849966666969149872), uint64(10531229166855718670), uint64(13164036458569648338), uint64(16455045573212060422), uint64(10284403483257537764), uint64(12855504354071922205), uint64(16069380442589902756), uint64(10043362776618689223), uint64(12554203470773361528), uint64(15692754338466701910), uint64(9807971461541688694), uint64(12259964326927110867), uint64(15324955408658888584), uint64(9578097130411805365), uint64(11972621413014756706), uint64(14965776766268445883), uint64(9353610478917778677), uint64(11692013098647223346), uint64(14615016373309029183), uint64(18268770466636286478), uint64(11417981541647679049), uint64(14272476927059598811), uint64(17840596158824498514), uint64(11150372599265311571), uint64(13937965749081639464), uint64(17422457186352049330), uint64(10889035741470030831), uint64(13611294676837538539), uint64(17014118346046923174), uint64(10633823966279326984), uint64(13292279957849158730), uint64(16615349947311448412), uint64(10384593717069655258), uint64(12980742146337069072), uint64(16225927682921336340), uint64(10141204801825835212), uint64(12676506002282294015), uint64(15845632502852867519), uint64(9903520314283042200), uint64(12379400392853802749), uint64(15474250491067253437), uint64(9671406556917033398), uint64(12089258196146291748), uint64(15111572745182864684), uint64(9444732965739290428), uint64(11805916207174113035), uint64(14757395258967641293), uint64(9223372036854775808), uint64(11529215046068469760), uint64(14411518807585587200), uint64(18014398509481984000), uint64(11258999068426240000), uint64(14073748835532800000), uint64(17592186044416000000), uint64(10995116277760000000), uint64(13743895347200000000), uint64(17179869184000000000), uint64(10737418240000000000), uint64(13421772800000000000), uint64(16777216000000000000), uint64(10485760000000000000), uint64(13107200000000000000), uint64(16384000000000000000), uint64(10240000000000000000), uint64(12800000000000000000), uint64(16000000000000000000), uint64(10000000000000000000), uint64(12500000000000000000), uint64(15625000000000000000), uint64(9765625000000000000), uint64(12207031250000000000), uint64(15258789062500000000), uint64(9536743164062500000), uint64(11920928955078125000), uint64(14901161193847656250), uint64(9313225746154785157), uint64(11641532182693481446), uint64(14551915228366851807), uint64(18189894035458564759), uint64(11368683772161602974), uint64(14210854715202003718), uint64(17763568394002504647), uint64(11102230246251565405), uint64(13877787807814456756), uint64(17347234759768070945), uint64(10842021724855044341), uint64(13552527156068805426), uint64(16940658945086006782), uint64(10587911840678754239), uint64(13234889800848442798), uint64(16543612251060553498), uint64(10339757656912845936), uint64(12924697071141057420), uint64(16155871338926321775), uint64(10097419586828951110), uint64(12621774483536188887), uint64(15777218104420236109), uint64(9860761315262647568), uint64(12325951644078309460), uint64(15407439555097886825), uint64(9629649721936179266), uint64(12037062152420224082), uint64(15046327690525280102), uint64(9403954806578300064), uint64(11754943508222875080), uint64(14693679385278593850), uint64(18367099231598242313), uint64(11479437019748901446), uint64(14349296274686126807), uint64(17936620343357658508), uint64(11210387714598536568), uint64(14012984643248170710), uint64(17516230804060213387), uint64(10947644252537633367), uint64(13684555315672041709), uint64(17105694144590052136), uint64(10691058840368782585), uint64(13363823550460978231), uint64(16704779438076222789), uint64(10440487148797639243), uint64(13050608935997049054), uint64(16313261169996311317), uint64(10195788231247694573), uint64(12744735289059618217), uint64(15930919111324522771), uint64(9956824444577826732), uint64(12446030555722283415), uint64(15557538194652854268), uint64(9723461371658033918), uint64(12154326714572542397), uint64(15192908393215677996), uint64(9495567745759798748), uint64(11869459682199748435), uint64(14836824602749685543), uint64(9273015376718553465), uint64(11591269220898191831), uint64(14489086526122739789), uint64(18111358157653424736), uint64(11319598848533390460), uint64(14149498560666738075), uint64(17686873200833422593), uint64(11054295750520889121), uint64(13817869688151111401), uint64(17272337110188889251), uint64(10795210693868055782), uint64(13494013367335069728), uint64(16867516709168837159), uint64(10542197943230523225), uint64(13177747429038154031), uint64(16472184286297692539), uint64(10295115178936057837), uint64(12868893973670072296), uint64(16086117467087590370), uint64(10053823416929743981), uint64(12567279271162179976), uint64(15709099088952724970), uint64(9818186930595453107), uint64(12272733663244316383), uint64(15340917079055395479), uint64(9588073174409622175), uint64(11985091468012027718), uint64(14981364335015034647), uint64(9363352709384396655), uint64(11704190886730495818), uint64(14630238608413119773), uint64(18287798260516399716), uint64(11429873912822749823), uint64(14287342391028437278), uint64(17859177988785546598), uint64(11161986242990966624), uint64(13952482803738708280), uint64(17440603504673385349), uint64(10900377190420865843), uint64(13625471488026082304), uint64(17031839360032602880), uint64(10644899600020376800), uint64(13306124500025471000), uint64(16632655625031838750), uint64(10395409765644899219), uint64(12994262207056124024), uint64(16242827758820155029), uint64(10151767349262596894), uint64(12689709186578246117), uint64(15862136483222807646), uint64(9913835302014254779), uint64(12392294127517818474), uint64(15490367659397273092), uint64(9681479787123295683), uint64(12101849733904119603), uint64(15127312167380149504), uint64(9454570104612593440), uint64(11818212630765741800), uint64(14772765788457177250), uint64(9232978617785735781), uint64(11541223272232169726), uint64(14426529090290212158), uint64(18033161362862765197), uint64(11270725851789228248), uint64(14088407314736535310), uint64(17610509143420669138), uint64(11006568214637918211), uint64(13758210268297397764), uint64(17197762835371747205), uint64(10748601772107342003), uint64(13435752215134177504), uint64(16794690268917721880), uint64(10496681418073576175), uint64(13120851772591970219), uint64(16401064715739962773), uint64(10250665447337476734), uint64(12813331809171845917), uint64(16016664761464807396), uint64(10010415475915504623), uint64(12513019344894380778), uint64(15641274181117975973), uint64(9775796363198734983), uint64(12219745453998418729), uint64(15274681817498023411), uint64(9546676135936264632), uint64(11933345169920330790), uint64(14916681462400413487), uint64(9322925914000258430), uint64(11653657392500323037), uint64(14567071740625403796), uint64(18208839675781754745), uint64(11380524797363596716), uint64(14225655996704495895), uint64(17782069995880619868), uint64(11113793747425387418), uint64(13892242184281734272), uint64(17365302730352167840), uint64(10853314206470104900), uint64(13566642758087631125), uint64(16958303447609538906), uint64(10598939654755961817), uint64(13248674568444952271), uint64(16560843210556190338), uint64(10350527006597618961), uint64(12938158758247023702), uint64(16172698447808779627), uint64(10107936529880487267), uint64(12634920662350609084), uint64(15793650827938261355), uint64(9871031767461413347), uint64(12338789709326766683), uint64(15423487136658458354), uint64(9639679460411536471), uint64(12049599325514420589), uint64(15061999156893025736), uint64(9413749473058141085), uint64(11767186841322676357), uint64(14708983551653345446), uint64(18386229439566681807), uint64(11491393399729176130), uint64(14364241749661470162), uint64(17955302187076837702), uint64(11222063866923023564), uint64(14027579833653779455), uint64(17534474792067224319), uint64(10959046745042015199), uint64(13698808431302518999), uint64(17123510539128148749), uint64(10702194086955092968), uint64(13377742608693866210), uint64(16722178260867332762), uint64(10451361413042082977), uint64(13064201766302603721), uint64(16330252207878254651), uint64(10206407629923909157), uint64(12758009537404886446), uint64(15947511921756108057), uint64(9967194951097567536), uint64(12458993688871959420), uint64(15573742111089949275), uint64(9733588819431218297), uint64(12166986024289022871), uint64(15208732530361278589), uint64(9505457831475799118), uint64(11881822289344748897), uint64(14852277861680936122), uint64(9282673663550585076), uint64(11603342079438231345), uint64(14504177599297789181), uint64(18130221999122236477), uint64(11331388749451397798), uint64(14164235936814247247), uint64(17705294921017809059), uint64(11065809325636130662), uint64(13832261657045163328), uint64(17290327071306454159), uint64(10806454419566533850), uint64(13508068024458167312), uint64(16885085030572709140), uint64(10553178144107943213), uint64(13191472680134929016), uint64(16489340850168661270), uint64(10305838031355413294), uint64(12882297539194266617), uint64(16102871923992833271), uint64(10064294952495520795), uint64(12580368690619400993), uint64(15725460863274251241), uint64(9828413039546407026), uint64(12285516299433008782), uint64(15356895374291260978), uint64(9598059608932038111), uint64(11997574511165047639), uint64(14996968138956309549), uint64(9373105086847693468), uint64(11716381358559616835), uint64(14645476698199521044), uint64(18306845872749401304), uint64(11441778670468375815), uint64(14302223338085469769), uint64(17877779172606837211), uint64(11173611982879273257), uint64(13967014978599091571), uint64(17458768723248864464), uint64(10911730452030540290), uint64(13639663065038175363), uint64(17049578831297719203), uint64(10655986769561074502), uint64(13319983461951343128), uint64(16649979327439178910), uint64(10406237079649486819), uint64(13007796349561858523), uint64(16259745436952323154), uint64(10162340898095201971), uint64(12702926122619002464), uint64(15878657653273753080), uint64(9924161033296095675), uint64(12405201291620119594), uint64(15506501614525149492), uint64(9691563509078218433), uint64(12114454386347773041), uint64(15143067982934716301), uint64(9464417489334197688), uint64(11830521861667747110), uint64(14788152327084683888), uint64(9242595204427927430), uint64(11553244005534909287), uint64(14441555006918636609), uint64(18051943758648295761), uint64(11282464849155184851), uint64(14103081061443981064), uint64(17628851326804976329), uint64(11018032079253110206), uint64(13772540099066387757), uint64(17215675123832984697), uint64(10759796952395615436), uint64(13449746190494519294), uint64(16812182738118149118), uint64(10507614211323843199), uint64(13134517764154803998), uint64(16418147205193504998), uint64(10261342003245940624), uint64(12826677504057425780), uint64(16033346880071782224), uint64(10020841800044863890), uint64(12526052250056079863), uint64(15657565312570099829), uint64(9785978320356312393), uint64(12232472900445390491), uint64(15290591125556738114), uint64(9556619453472961321), uint64(11945774316841201652), uint64(14932217896051502064), uint64(9332636185032188790), uint64(11665795231290235988), uint64(14582244039112794985), uint64(18227805048890993731), uint64(11392378155556871082), uint64(14240472694446088852), uint64(17800590868057611065), uint64(11125369292536006916), uint64(13906711615670008645), uint64(17383389519587510806), uint64(10864618449742194254), uint64(13580773062177742817), uint64(16975966327722178521), uint64(10609978954826361576), uint64(13262473693532951970), uint64(16578092116916189962), uint64(10361307573072618727), uint64(12951634466340773408), uint64(16189543082925966760), uint64(10118464426828729225), uint64(12648080533535911531), uint64(15810100666919889414), uint64(9881312916824930884), uint64(12351641146031163605), uint64(15439551432538954506), uint64(9649719645336846566), uint64(12062149556671058208), uint64(15077686945838822760)}
 
@@ -26475,13 +26557,13 @@ func strconv__log2Pow10(x int) int {
 	/*line std/strconv/uscale.ergo:37:28*/ return x * 108853 >> int(15)
 }
 
-//line obs.go:7152
+//line obs.go:7158
 
 func strconv__unCeil(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:22:31*/ return (u + uint64(3)) >> uint64(2)
 }
 
-//line obs.go:7154
+//line obs.go:7160
 
 func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	/*line std/strconv/uscale.ergo:45:17*/ hi, mid := go__math_sbits.Mul64(x, pmHi)
@@ -26495,19 +26577,19 @@ func strconv__uscale(x uint64, pmHi uint64, pmLo uint64, s0 int) uint64 {
 	/*line std/strconv/uscale.ergo:53:1*/ return (hi-below)>>s | sticky
 }
 
-//line obs.go:7156
+//line obs.go:7162
 
 func strconv__unFloor(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:18:32*/ return u >> uint64(2)
 }
 
-//line obs.go:7158
+//line obs.go:7164
 
 func strconv__unRound(u uint64) uint64 {
 	/*line std/strconv/uscale.ergo:20:32*/ return (u + uint64(1) + u>>uint64(2)&uint64(1)) >> uint64(2)
 }
 
-//line obs.go:7160
+//line obs.go:7166
 
 var strconv__uint64pow10 [20]uint64 = [20]uint64{uint64(1), uint64(10), uint64(100), uint64(1000), uint64(10000), uint64(100000), uint64(1000000), uint64(10000000), uint64(100000000), uint64(1000000000), uint64(10000000000), uint64(100000000000), uint64(1000000000000), uint64(10000000000000), uint64(100000000000000), uint64(1000000000000000), uint64(10000000000000000), uint64(100000000000000000), uint64(1000000000000000000), uint64(10000000000000000000)}
 
@@ -26539,7 +26621,7 @@ func (a *strconv__decimal) assignDecimal(v0 uint64) {
 	/*line std/strconv/decimal.ergo:44:1*/ a.trimDecimal()
 }
 
-//line obs.go:7172
+//line obs.go:7178
 
 func (a *strconv__decimal) shiftDecimal(k0 int) {
 	/*line std/strconv/decimal.ergo:231:1*/ if a.nd == 0 {
@@ -26563,7 +26645,7 @@ func (a *strconv__decimal) shiftDecimal(k0 int) {
 	}
 }
 
-//line obs.go:7174
+//line obs.go:7180
 
 func (a *strconv__decimal) roundDecimal(nd int) {
 	/*line std/strconv/decimal.ergo:267:1*/ if nd < 0 || nd >= a.nd {
@@ -26588,20 +26670,20 @@ func (a *strconv__decimal) roundDecimal(nd int) {
 	/*line std/strconv/decimal.ergo:286:1*/ a.trimDecimal()
 }
 
-//line obs.go:7176
+//line obs.go:7182
 
 func strconv__unmin(x uint64) uint64 {
 	/*line std/strconv/uscale.ergo:31:30*/ return x<<uint64(2) - uint64(2)
 }
 
-//line obs.go:7178
+//line obs.go:7184
 
 func strconv__unDiv(u uint64, d uint64) uint64 {
 	/*line std/strconv/uscale.ergo:26:19*/ _, sticky := go__math_sbits.Sub64(uint64(0), u%d, uint64(0))
 	/*line std/strconv/uscale.ergo:27:1*/ return u/d | u&uint64(1) | sticky
 }
 
-//line obs.go:7180
+//line obs.go:7186
 
 func (s *json__scan) digitRun() int {
 	/*line std/json/stream.ergo:563:1*/ n := 0
@@ -26619,7 +26701,7 @@ func (s *json__scan) digitRun() int {
 	}
 }
 
-//line obs.go:7182
+//line obs.go:7188
 
 // ergo__compiler_ssyntax__tabopLenV are opLen's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabopLenK [256]ergo.MemoFlag
@@ -26639,7 +26721,7 @@ func dense__ColOfMono_i2843391274(c dense__Col[compiler_ssyntax__Cmt, uint32], i
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7198
+//line obs.go:7204
 
 func dense__CountIDAtMono_i1278758797(c dense__Count[compiler_ssyntax__Cmt], i int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -26648,7 +26730,7 @@ func dense__CountIDAtMono_i1278758797(c dense__Count[compiler_ssyntax__Cmt], i i
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_ssyntax__Cmt]{n: uint32(i)}
 }
 
-//line obs.go:7200
+//line obs.go:7206
 
 func base64__Encode(e base64__Encoding, s string) string {
 	/*line std/base64/base64.ergo:32:1*/ s2 := e
@@ -26666,7 +26748,7 @@ func base64__Encode(e base64__Encoding, s string) string {
 	}
 }
 
-//line obs.go:7202
+//line obs.go:7208
 
 type base64__URLEncoding struct {
 }
@@ -26690,19 +26772,19 @@ func compiler_scheck_stypes__WithUnions(foreign []compiler_scheck_stypes__Foreig
 	/*line check/types/resolve.ergo:117:5*/ return ergo__compiler_scheck_stypes__WithUnionsOwned(ergo__CloneSlice_82(foreign), text)
 }
 
-//line obs.go:7222
+//line obs.go:7228
 
 func dense__NewCol[K any, V any]() dense__Col[K, V] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[K, V]{xs: []V{}}
 }
 
-//line obs.go:7224
+//line obs.go:7230
 
 func dense__NewColMono_i4273438022() dense__Col[dense__Str, uint32] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[dense__Str, uint32]{xs: []uint32{}}
 }
 
-//line obs.go:7226
+//line obs.go:7232
 
 func (s *dense__Strings) InternText(text string) dense__ID[dense__Str] {
 	/*line std/dense/intern.ergo:219:1*/ s2 := (*s).FindText(text)
@@ -26736,25 +26818,25 @@ func (s *dense__Strings) InternText(text string) dense__ID[dense__Str] {
 	/*line std/dense/intern.ergo:238:1*/ return id
 }
 
-//line obs.go:7228
+//line obs.go:7234
 
 func dense__ColInMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:7230
+//line obs.go:7236
 
 func dense__ColPushMono_i4273438022(c *dense__Col[dense__Str, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7232
+//line obs.go:7238
 
 func dense__ColSetOfMono_i4273438022(c *dense__Col[dense__Str, uint32], id dense__ID[dense__Str], v uint32) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:7234
+//line obs.go:7240
 
 type fs__Writes interface {
 	WriteFile(*rt.Task, string, string) error
@@ -26825,7 +26907,7 @@ func (m fstest__Memory) WriteFileMode(env *ergo__Env, path string, text string, 
 	/*line std/fstest/memory.ergo:589:1*/ return nil
 }
 
-//line obs.go:7248
+//line obs.go:7254
 
 func (m fstest__Memory) MkdirAllMode(env *ergo__Env, path string, mode fs__Mode) error {
 	/*line std/fstest/memory.ergo:634:1*/ env.task.Check()
@@ -26884,7 +26966,7 @@ func (m fstest__Memory) MkdirAllMode(env *ergo__Env, path string, mode fs__Mode)
 	/*line std/fstest/memory.ergo:637:1*/ return nil
 }
 
-//line obs.go:7250
+//line obs.go:7256
 
 func (m fstest__Memory) AppendFile(env *ergo__Env, path string, text string) error {
 	/*line std/fstest/memory.ergo:593:1*/ env.task.Check()
@@ -26910,7 +26992,7 @@ func (m fstest__Memory) AppendFile(env *ergo__Env, path string, text string) err
 	/*line std/fstest/memory.ergo:595:1*/ return nil
 }
 
-//line obs.go:7252
+//line obs.go:7258
 
 func (m fstest__Memory) Chmod(env *ergo__Env, path string, mode fs__Mode) error {
 	/*line std/fstest/memory.ergo:640:1*/ env.task.Check()
@@ -26992,7 +27074,7 @@ func (m fstest__Memory) Chmod(env *ergo__Env, path string, mode fs__Mode) error 
 	/*line std/fstest/memory.ergo:655:1*/ return nil
 }
 
-//line obs.go:7254
+//line obs.go:7260
 
 func (m fstest__Memory) Rename(env *ergo__Env, from string, to string) error {
 	/*line std/fstest/memory.ergo:689:1*/ env.task.Check()
@@ -27060,7 +27142,7 @@ func (m fstest__Memory) Rename(env *ergo__Env, from string, to string) error {
 	/*line std/fstest/memory.ergo:713:1*/ return nil
 }
 
-//line obs.go:7256
+//line obs.go:7262
 
 func (m fstest__Memory) Remove(env *ergo__Env, path string) error {
 	/*line std/fstest/memory.ergo:658:1*/ env.task.Check()
@@ -27124,7 +27206,7 @@ func (m fstest__Memory) Remove(env *ergo__Env, path string) error {
 	/*line std/fstest/memory.ergo:679:1*/ return nil
 }
 
-//line obs.go:7258
+//line obs.go:7264
 
 func (m fstest__Memory) Mkdir(env *ergo__Env, path string, mode fs__Mode) error {
 	/*line std/fstest/memory.ergo:599:1*/ env.task.Check()
@@ -27218,33 +27300,33 @@ func (m fstest__Memory) Mkdir(env *ergo__Env, path string, mode fs__Mode) error 
 	/*line std/fstest/memory.ergo:623:1*/ return nil
 }
 
-//line obs.go:7260
+//line obs.go:7266
 
 // compiler_scheck_sload__Imported copies its owned arguments into ergo__compiler_scheck_sload__ImportedOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sload__Imported(env *ergo__Env, queue0 []string, held []string, m option__Option[compiler_scheck_sload__Module], std string) []compiler_scheck_stask__Package {
 	/*line check/load/load.ergo:134:5*/ return ergo__compiler_scheck_sload__ImportedOwned(env, slices.Clone[[]string, string](queue0), slices.Clone[[]string, string](held), m, std)
 }
 
-//line obs.go:7263
+//line obs.go:7269
 
 // compiler_scheck_sload__Interfaces copies its owned arguments into ergo__compiler_scheck_sload__InterfacesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sload__Interfaces(env *ergo__Env, pkgs []compiler_scheck_stask__Package, ext []compiler_scheck_stypes__Ext, foreign []compiler_scheck_stypes__Foreign, have []compiler_scheck_stypes__Iface) []compiler_scheck_stypes__Iface {
 	/*line check/load/load.ergo:202:5*/ return ergo__compiler_scheck_sload__InterfacesOwned(env, pkgs, ext, foreign, ergo__CloneSlice_85(have))
 }
 
-//line obs.go:7266
+//line obs.go:7272
 
 func slices__WithCapacityMono_i2127364386(n int) []compiler_ssyntax__Parsed {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_ssyntax__Parsed, 0, n)
 }
 
-//line obs.go:7268
+//line obs.go:7274
 
 func slices__WithCapacityMono_i3767069786(n int) []compiler_ssyntax__Lines {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_ssyntax__Lines, 0, n)
 }
 
-//line obs.go:7270
+//line obs.go:7276
 
 func (c *dense__Count[K]) Next() dense__ID[K] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[K]
@@ -27259,7 +27341,7 @@ func (c *dense__Count[K]) Next() dense__ID[K] {
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7272
+//line obs.go:7278
 
 func dense__CountNextMono_i3665281268(c *dense__Count[compiler_scontentmap__pendingTag]) dense__ID[compiler_scontentmap__pendingTag] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scontentmap__pendingTag]
@@ -27274,31 +27356,31 @@ func dense__CountNextMono_i3665281268(c *dense__Count[compiler_scontentmap__pend
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7274
+//line obs.go:7280
 
 func dense__ColPushMono_i4054621573(c *dense__Col[compiler_scontentmap__pendingTag, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7276
+//line obs.go:7282
 
 func dense__ColPushMono_i2947718077(c *dense__Col[compiler_scontentmap__pendingTag, string], v string) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7278
+//line obs.go:7284
 
 func dense__ColPushMono_i416275232(c *dense__Col[compiler_scontentmap__pendingTag, dense__ID[dense__Str]], v dense__ID[dense__Str]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7280
+//line obs.go:7286
 
 func dense__ColPushMono_i3245176580(c *dense__Col[compiler_scontentmap__pendingTag, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7282
+//line obs.go:7288
 
 func (s *dense__Strings) InternTextDropped(text string) {
 	/*line std/dense/intern.ergo:219:1*/ s2 := (*s).FindText(text)
@@ -27333,13 +27415,13 @@ func (s *dense__Strings) InternTextDropped(text string) {
 	/*line std/dense/intern.ergo:238:1*/ _ = id
 }
 
-//line obs.go:7284
+//line obs.go:7290
 
 func dense__CountTotalMono_i3665281268(c dense__Count[compiler_scontentmap__pendingTag]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:7286
+//line obs.go:7292
 
 func dense__CountIDAtMono_i3665281268(c dense__Count[compiler_scontentmap__pendingTag], i int) dense__ID[compiler_scontentmap__pendingTag] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -27348,31 +27430,31 @@ func dense__CountIDAtMono_i3665281268(c dense__Count[compiler_scontentmap__pendi
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_scontentmap__pendingTag]{n: uint32(i)}
 }
 
-//line obs.go:7288
+//line obs.go:7294
 
 func dense__ColOfMono_i2947718077(c dense__Col[compiler_scontentmap__pendingTag, string], id dense__ID[compiler_scontentmap__pendingTag]) string {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7290
+//line obs.go:7296
 
 func dense__ColOfMono_i4054621573(c dense__Col[compiler_scontentmap__pendingTag, uint32], id dense__ID[compiler_scontentmap__pendingTag]) uint32 {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7292
+//line obs.go:7298
 
 func dense__ColSetOfMono_i3245176580(c *dense__Col[compiler_scontentmap__pendingTag, bool], id dense__ID[compiler_scontentmap__pendingTag], v bool) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:7294
+//line obs.go:7300
 
 func dense__ColOfMono_i3245176580(c dense__Col[compiler_scontentmap__pendingTag, bool], id dense__ID[compiler_scontentmap__pendingTag]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:7296
+//line obs.go:7302
 
 func ergo__CloneCol_25(v dense__Col[compiler_scontentmap__TopDeclTag, uint32]) dense__Col[compiler_scontentmap__TopDeclTag, uint32] {
 	c := v
@@ -27459,7 +27541,7 @@ func compiler_scontentmap__evaluatePhase1(env *ergo__Env, std []compiler_scheck_
 	/*line contentmap/evaluate.ergo:211:5*/ return ergo__compiler_scontentmap__evaluatePhase1Owned(env, ergo__CloneSlice_65(std), outside, tab, req)
 }
 
-//line obs.go:7379
+//line obs.go:7385
 
 type content__SourceSpan struct {
 	Start uint32
@@ -27477,7 +27559,7 @@ func compiler_scheck_stypes__WithAliases(foreign []compiler_scheck_stypes__Forei
 	/*line check/types/program.ergo:245:5*/ return ergo__compiler_scheck_stypes__WithAliasesOwned(ergo__CloneSlice_82(foreign), s, deps)
 }
 
-//line obs.go:7393
+//line obs.go:7399
 
 func ergo__Clonegen(v compiler_scheck_stypes__gen) compiler_scheck_stypes__gen {
 	c := v
@@ -27547,31 +27629,31 @@ func compiler_scheck_sexpr__opTypes(env *ergo__Env, s *compiler_scheck_sstore__S
 	/*line check/expr/pkg.ergo:321:5*/ return ergo__compiler_scheck_sexpr__opTypesOwned(env, s, p, parsed, kinds, ext, foreign, deps, ergo__CloneSlice_52(recs))
 }
 
-//line obs.go:7459
+//line obs.go:7465
 
 func dense__ColWithCapMono_i3801827304(n int) dense__Col[compiler_scheck_sstore__PNode, int] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_scheck_sstore__PNode, int]{xs: slices__WithCapacityMono_i2515107422(n)}
 }
 
-//line obs.go:7461
+//line obs.go:7467
 
 func dense__ColPushMono_i3801827304(c *dense__Col[compiler_scheck_sstore__PNode, int], v int) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7463
+//line obs.go:7469
 
 func dense__ColSetOfMono_i3801827304(c *dense__Col[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode], v int) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:7465
+//line obs.go:7471
 
 func dense__NewSideMono_i3958295268(zero int) dense__Side[dense__Str, int] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[dense__Str, int]{xs: []int{}, zero: zero}
 }
 
-//line obs.go:7467
+//line obs.go:7473
 
 func dense__SideSideOfMono_i3958295268(s dense__Side[dense__Str, int], id dense__ID[dense__Str]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27581,7 +27663,7 @@ func dense__SideSideOfMono_i3958295268(s dense__Side[dense__Str, int], id dense_
 	}
 }
 
-//line obs.go:7469
+//line obs.go:7475
 
 func dense__SideSideSetMono_i3958295268(s *dense__Side[dense__Str, int], id dense__ID[dense__Str], v int) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -27591,13 +27673,13 @@ func dense__SideSideSetMono_i3958295268(s *dense__Side[dense__Str, int], id dens
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7471
+//line obs.go:7477
 
 func dense__NewSideMono_i2764192226(zero int) dense__Side[compiler_scheck_sstore__Decl, int] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__Decl, int]{xs: []int{}, zero: zero}
 }
 
-//line obs.go:7473
+//line obs.go:7479
 
 func dense__SideSideSetMono_i2764192226(s *dense__Side[compiler_scheck_sstore__Decl, int], id dense__ID[compiler_scheck_sstore__Decl], v int) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -27607,13 +27689,13 @@ func dense__SideSideSetMono_i2764192226(s *dense__Side[compiler_scheck_sstore__D
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:7475
+//line obs.go:7481
 
 func tasks__LimitPolicy(limit int) tasks__Supervision {
 	/*line std/tasks/supervise.ergo:13:1*/ return tasks__Supervision{Strategy: tasks__Strategy{}.of0(tasks__OneForOne{}), Intensity: tasks__Intensity{Max: limit, Period: time.Duration(1000000000)}, Backoff: schedule__Schedule(schedule__spaced{every: time.Duration(0)})}
 }
 
-//line obs.go:7477
+//line obs.go:7483
 
 type tasks__Supervision struct {
 	Strategy  tasks__Strategy
@@ -27637,7 +27719,7 @@ func tasks__waitOrGiveUp(v tasks__Verdict) time.Duration {
 	}
 }
 
-//line obs.go:7485
+//line obs.go:7491
 
 func (s tasks__Supervision) nextRestartFor(env *ergo__Env, hist *ergo.Ref[*ergo.IntMap[int, []time.Duration]], id int, now time.Duration) tasks__Verdict {
 	/*line std/tasks/supervise.ergo:42:1*/ env.task.Check()
@@ -27687,7 +27769,7 @@ func (s tasks__Supervision) nextRestartFor(env *ergo__Env, hist *ergo.Ref[*ergo.
 	/*line std/tasks/supervise.ergo:43:1*/ return v_4
 }
 
-//line obs.go:7487
+//line obs.go:7493
 
 type tasks__RestartAfter struct {
 	Wait time.Duration
@@ -27728,7 +27810,7 @@ func cmp__Compare[T ergoOrdered](a T, b T) int {
 	/*line std/cmp/cmp.ergo:36:1*/ return 0
 }
 
-//line obs.go:7509
+//line obs.go:7515
 
 func cmp__CompareMono_i398550328(a string, b string) int {
 	/*line std/cmp/cmp.ergo:21:1*/ if a != a {
@@ -27749,7 +27831,7 @@ func cmp__CompareMono_i398550328(a string, b string) int {
 	/*line std/cmp/cmp.ergo:36:1*/ return 0
 }
 
-//line obs.go:7511
+//line obs.go:7517
 
 func dense__fnv(text string) uint32 {
 	/*line std/dense/intern.ergo:146:1*/ h := uint32(2166136261)
@@ -27760,19 +27842,19 @@ func dense__fnv(text string) uint32 {
 	/*line std/dense/intern.ergo:150:1*/ return h
 }
 
-//line obs.go:7513
+//line obs.go:7519
 
 func slices__WithCapacityMono_i3320569705(n int) []dense__ID[compiler_ssyntax__Node] {
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__ID[compiler_ssyntax__Node], 0, n)
 }
 
-//line obs.go:7515
+//line obs.go:7521
 
 func strings__ToUpper(s string) string {
 	/*line std/strings/strings.ergo:64:32*/ return go__strings.ToUpper(s)
 }
 
-//line obs.go:7517
+//line obs.go:7523
 
 func strconv__ParseFloat(s string) (float64, error) {
 	/*line std/strconv/atof.ergo:15:1*/ sp := strconv__special(s)
@@ -27841,7 +27923,7 @@ func strconv__ParseFloat(s string) (float64, error) {
 	/*line std/strconv/atof.ergo:72:1*/ return go__math.Float64frombits(b.Bits), nil
 }
 
-//line obs.go:7519
+//line obs.go:7525
 
 func ergo__CloneNativeObjArena(v compiler_seval__NativeObjArena) compiler_seval__NativeObjArena {
 	c := v
@@ -27912,13 +27994,13 @@ func (s dense__Interner[T]) Interned() int {
 	/*line std/dense/intern.ergo:102:49*/ return len(s.rows)
 }
 
-//line obs.go:7586
+//line obs.go:7592
 
 func dense__InternerInternedMono_i4128569600(s dense__Interner[compiler_scheck_sstore__TKey]) int {
 	/*line std/dense/intern.ergo:102:49*/ return len(s.rows)
 }
 
-//line obs.go:7588
+//line obs.go:7594
 
 func (s *dense__Interner[T]) Intern(v T) dense__ID[T] {
 	/*line std/dense/intern.ergo:32:1*/ v_1, ok := s.ids[v]
@@ -27941,7 +28023,7 @@ func (s *dense__Interner[T]) Intern(v T) dense__ID[T] {
 	}
 }
 
-//line obs.go:7590
+//line obs.go:7596
 
 func dense__InternerInternMono_i4128569600(s *dense__Interner[compiler_scheck_sstore__TKey], v compiler_scheck_sstore__TKey) dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/dense/intern.ergo:32:1*/ v_1, ok := s.ids[v]
@@ -27964,13 +28046,13 @@ func dense__InternerInternMono_i4128569600(s *dense__Interner[compiler_scheck_ss
 	}
 }
 
-//line obs.go:7592
+//line obs.go:7598
 
 func dense__ColPushMono_i229794944(c *dense__Col[compiler_scheck_sstore__TKey, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:7594
+//line obs.go:7600
 
 func dense__SideSideOfMono_i82272682(s dense__Side[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27980,7 +28062,7 @@ func dense__SideSideOfMono_i82272682(s dense__Side[compiler_scheck_sstore__PNode
 	}
 }
 
-//line obs.go:7596
+//line obs.go:7602
 
 func dense__SideSideOfMono_i3801827304(s dense__Side[compiler_scheck_sstore__PNode, int], id dense__ID[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -27990,7 +28072,7 @@ func dense__SideSideOfMono_i3801827304(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:7598
+//line obs.go:7604
 
 // ergo__compiler_ssyntax__tabfixedWordsV are fixedWords's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabfixedWordsK [256]ergo.MemoFlag
@@ -28039,7 +28121,7 @@ func (t compiler_ssyntax__Tree) children(x uint32, out []uint32) []uint32 {
 	/*line syntax/parse.ergo:202:5*/ return t.ergo__compiler_ssyntax__childrenOwned(x, slices.Clone[[]uint32, uint32](out))
 }
 
-//line obs.go:7643
+//line obs.go:7649
 
 func ergo__ClonefailureExit(v compiler_slower__failureExit) compiler_slower__failureExit {
 	c := v
@@ -28051,7 +28133,7 @@ func strconv__FormatInt(n int64, base int) string {
 	/*line std/strconv/strconv.ergo:61:43*/ return strconv.FormatInt(n, base)
 }
 
-//line obs.go:7651
+//line obs.go:7657
 
 func ergo__EqualSlice_61(a, b []dense__ID[compiler_ssyntax__Node]) bool {
 	if len(a) != len(b) {
@@ -28097,13 +28179,13 @@ func slices__WithCapacityMono_i1298541596(n int) []dense__ID[compiler_scheck_sst
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__ID[compiler_scheck_sstore__TKey], 0, n)
 }
 
-//line obs.go:7693
+//line obs.go:7699
 
 func slices__CloneMono_1_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[dense__ID[compiler_scheck_sstore__TKey]](slices.Clip[[]dense__ID[compiler_scheck_sstore__TKey], dense__ID[compiler_scheck_sstore__TKey]](xs))
 }
 
-//line obs.go:7695
+//line obs.go:7701
 
 func dense__SideSideOfMono_i229794944(s dense__Side[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -28113,7 +28195,7 @@ func dense__SideSideOfMono_i229794944(s dense__Side[compiler_scheck_sstore__TKey
 	}
 }
 
-//line obs.go:7697
+//line obs.go:7703
 
 func (a *strconv__decimal) trimDecimal() {
 	/*line std/strconv/decimal.ergo:18:1*/ for a.nd > 0 && a.d[a.nd-1] == uint8(48) {
@@ -28124,7 +28206,7 @@ func (a *strconv__decimal) trimDecimal() {
 	}
 }
 
-//line obs.go:7699
+//line obs.go:7705
 
 func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:183:1*/ delta := strconv__leftDelta[k]
@@ -28176,7 +28258,7 @@ func (a *strconv__decimal) leftShift(k int) {
 	/*line std/strconv/decimal.ergo:226:1*/ a.trimDecimal()
 }
 
-//line obs.go:7701
+//line obs.go:7707
 
 func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:53:1*/ r := 0
@@ -28227,7 +28309,7 @@ func (a *strconv__decimal) rightShift(k uint64) {
 	/*line std/strconv/decimal.ergo:96:1*/ a.trimDecimal()
 }
 
-//line obs.go:7703
+//line obs.go:7709
 
 func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:253:1*/ if nd < 0 || nd >= a.nd {
@@ -28242,7 +28324,7 @@ func (a *strconv__decimal) roundsUp(nd int) bool {
 	/*line std/strconv/decimal.ergo:262:1*/ return a.d[nd] >= uint8(53)
 }
 
-//line obs.go:7705
+//line obs.go:7711
 
 func dense__CountNextMono_i2427209043(c *dense__Count[compiler_ssyntax__Tok]) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Tok]
@@ -28257,13 +28339,13 @@ func dense__CountNextMono_i2427209043(c *dense__Count[compiler_ssyntax__Tok]) de
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7707
+//line obs.go:7713
 
 func dense__CountTotalMono_i1428406671(c dense__Count[compiler_ssyntax__Node]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:7709
+//line obs.go:7715
 
 func dense__CountNextMono_i1428406671(c *dense__Count[compiler_ssyntax__Node]) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Node]
@@ -28278,7 +28360,7 @@ func dense__CountNextMono_i1428406671(c *dense__Count[compiler_ssyntax__Node]) d
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:7711
+//line obs.go:7717
 
 func ergo__GoStdEncoding() *go__encoding_sbase64.Encoding {
 	return (*go__encoding_sbase64.Encoding)(go__encoding_sbase64.StdEncoding)
@@ -28288,7 +28370,7 @@ func base64__encodeStd(s string) string {
 	/*line std/base64/base64.ergo:52:34*/ return ergo__GoStdEncoding().EncodeToString(strings__Bytes_1(s))
 }
 
-//line obs.go:7717
+//line obs.go:7723
 
 func ergo__GoURLEncoding() *go__encoding_sbase64.Encoding {
 	return (*go__encoding_sbase64.Encoding)(go__encoding_sbase64.URLEncoding)
@@ -28298,7 +28380,7 @@ func base64__encodeURL(s string) string {
 	/*line std/base64/base64.ergo:54:34*/ return ergo__GoURLEncoding().EncodeToString(strings__Bytes_1(s))
 }
 
-//line obs.go:7723
+//line obs.go:7729
 
 func dense__next[K any](n int) dense__ID[K] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -28307,13 +28389,13 @@ func dense__next[K any](n int) dense__ID[K] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[K]{n: uint32(n)}
 }
 
-//line obs.go:7725
+//line obs.go:7731
 
 func (s dense__Strings) Texts() int {
 	/*line std/dense/intern.ergo:131:28*/ return len(s.spans)/2 + len(s.tail)
 }
 
-//line obs.go:7727
+//line obs.go:7733
 
 func dense__nextMono_i290092329(n int) dense__ID[dense__Str] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -28322,7 +28404,7 @@ func dense__nextMono_i290092329(n int) dense__ID[dense__Str] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[dense__Str]{n: uint32(n)}
 }
 
-//line obs.go:7729
+//line obs.go:7735
 
 func (s *dense__Strings) grow() {
 	/*line std/dense/intern.ergo:183:1*/ n := len(s.slots) * 2
@@ -28343,7 +28425,7 @@ func (s *dense__Strings) grow() {
 	}
 }
 
-//line obs.go:7731
+//line obs.go:7737
 
 func (s *dense__Strings) place(id dense__ID[dense__Str], text string) {
 	/*line std/dense/intern.ergo:172:1*/ mask := len(s.slots) - 1
@@ -28355,7 +28437,7 @@ func (s *dense__Strings) place(id dense__ID[dense__Str], text string) {
 	/*line std/dense/intern.ergo:178:1*/ s.used = s.used + 1
 }
 
-//line obs.go:7733
+//line obs.go:7739
 
 func (s *dense__Strings) settle() {
 	/*line std/dense/intern.ergo:201:1*/ start := len(s.text)
@@ -28371,7 +28453,7 @@ func (s *dense__Strings) settle() {
 	/*line std/dense/intern.ergo:213:1*/ s.pending = 0
 }
 
-//line obs.go:7735
+//line obs.go:7741
 
 // ergo__opsMemoryDiskAsDisk provides evict.Disk through the functions of evict.MemoryDisk (an operations conversion).
 type ergo__opsMemoryDiskAsDisk struct {
@@ -28545,7 +28627,7 @@ func fstest__volumeOf(mounts []string, c string) string {
 	/*line std/fstest/memory.ergo:477:1*/ return best
 }
 
-//line obs.go:7899
+//line obs.go:7905
 
 func fstest__renaming(t map[string]fstest__entry, from string, to string) fstest__outcome {
 	/*line std/fstest/memory.ergo:986:1*/ f := filepath__Clean(from)
@@ -28623,7 +28705,7 @@ func fstest__renaming(t map[string]fstest__entry, from string, to string) fstest
 	}
 }
 
-//line obs.go:7901
+//line obs.go:7907
 
 func ergo__fstest__moveOwned(t map[string]fstest__entry, f string, g string) map[string]fstest__entry {
 	/*line std/fstest/memory.ergo:1057:1*/ moved := map[string]fstest__entry{}
@@ -28644,51 +28726,51 @@ func ergo__fstest__moveOwned(t map[string]fstest__entry, f string, g string) map
 	/*line std/fstest/memory.ergo:1070:1*/ return u
 }
 
-//line obs.go:7903
+//line obs.go:7909
 
 // fstest__move copies its owned arguments into ergo__fstest__moveOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func fstest__move(t map[string]fstest__entry, f string, g string) map[string]fstest__entry {
 	/*line std/fstest/memory.ergo:1056:5*/ return ergo__fstest__moveOwned(maps.Clone[map[string]fstest__entry, string, fstest__entry](t), f, g)
 }
 
-//line obs.go:7906
+//line obs.go:7912
 
 // compiler_scheck_sload__Join copies its owned arguments into ergo__compiler_scheck_sload__JoinOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sload__Join(a []compiler_scheck_stypes__Ext, b []compiler_scheck_stypes__Ext) []compiler_scheck_stypes__Ext {
 	/*line check/load/load.ergo:162:5*/ return ergo__compiler_scheck_sload__JoinOwned(ergo__CloneSlice_81(a), b)
 }
 
-//line obs.go:7909
+//line obs.go:7915
 
 func dense__NewCountMono_i3665281268() dense__Count[compiler_scontentmap__pendingTag] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scontentmap__pendingTag]{n: uint32(0)}
 }
 
-//line obs.go:7911
+//line obs.go:7917
 
 func dense__NewColMono_i4054621573() dense__Col[compiler_scontentmap__pendingTag, uint32] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__pendingTag, uint32]{xs: []uint32{}}
 }
 
-//line obs.go:7913
+//line obs.go:7919
 
 func dense__NewColMono_i2947718077() dense__Col[compiler_scontentmap__pendingTag, string] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__pendingTag, string]{xs: []string{}}
 }
 
-//line obs.go:7915
+//line obs.go:7921
 
 func dense__NewColMono_i416275232() dense__Col[compiler_scontentmap__pendingTag, dense__ID[dense__Str]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__pendingTag, dense__ID[dense__Str]]{xs: []dense__ID[dense__Str]{}}
 }
 
-//line obs.go:7917
+//line obs.go:7923
 
 func dense__NewColMono_i3245176580() dense__Col[compiler_scontentmap__pendingTag, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__pendingTag, bool]{xs: []bool{}}
 }
 
-//line obs.go:7919
+//line obs.go:7925
 
 func dense__nextMono_i3665281268(n int) dense__ID[compiler_scontentmap__pendingTag] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -28697,55 +28779,55 @@ func dense__nextMono_i3665281268(n int) dense__ID[compiler_scontentmap__pendingT
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scontentmap__pendingTag]{n: uint32(n)}
 }
 
-//line obs.go:7921
+//line obs.go:7927
 
 func slices__WithCapacityMono_i1919229614(n int) []compiler_scontentmap__SourceFile {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scontentmap__SourceFile, 0, n)
 }
 
-//line obs.go:7923
+//line obs.go:7929
 
 func slices__WithCapacityMono_i896946219(n int) []compiler_scheck_sbind__File {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sbind__File, 0, n)
 }
 
-//line obs.go:7925
+//line obs.go:7931
 
 func dense__NewCountMono_i857394064() dense__Count[compiler_scontentmap__TopDeclTag] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scontentmap__TopDeclTag]{n: uint32(0)}
 }
 
-//line obs.go:7927
+//line obs.go:7933
 
 func dense__NewColMono_i1602213297() dense__Col[compiler_scontentmap__TopDeclTag, uint32] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__TopDeclTag, uint32]{xs: []uint32{}}
 }
 
-//line obs.go:7929
+//line obs.go:7935
 
 func dense__NewColMono_i2835705336() dense__Col[compiler_scontentmap__TopDeclTag, uint8] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__TopDeclTag, uint8]{xs: []uint8{}}
 }
 
-//line obs.go:7931
+//line obs.go:7937
 
 func dense__NewColMono_i4263849130() dense__Col[compiler_scontentmap__TopDeclTag, dense__Opt[dense__Str]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scontentmap__TopDeclTag, dense__Opt[dense__Str]]{xs: []dense__Opt[dense__Str]{}}
 }
 
-//line obs.go:7933
+//line obs.go:7939
 
 func slices__WithCapacityMono_i1379882312(n int) []compiler_scontentmap__ParsedPackage {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scontentmap__ParsedPackage, 0, n)
 }
 
-//line obs.go:7935
+//line obs.go:7941
 
 func slices__WithCapacityMono_i1607344369(n int) []compiler_scontentmap__ByteOrigin {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scontentmap__ByteOrigin, 0, n)
 }
 
-//line obs.go:7937
+//line obs.go:7943
 
 type content__ContentInput struct {
 	Target     string
@@ -28812,34 +28894,34 @@ func slices__WithCapacityMono_i3854484294(n int) []compiler_scontentmap__SpanEnt
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scontentmap__SpanEntryRecord, 0, n)
 }
 
-//line obs.go:8000
+//line obs.go:8006
 
 // compiler_scontentmap__runEntry copies its owned arguments into ergo__compiler_scontentmap__runEntryOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scontentmap__runEntry(env *ergo__Env, prog0 compiler_seval__Program, name string, args []compiler_seval__Val, budget compiler_seval__Budget) compiler_scontentmap__ran {
 	/*line contentmap/evaluate.ergo:170:5*/ return ergo__compiler_scontentmap__runEntryOwned(env, ergo__CloneProgram_1(prog0), name, args, budget)
 }
 
-//line obs.go:8003
+//line obs.go:8009
 
 // compiler_scontentmap__runMapper copies its owned arguments into ergo__compiler_scontentmap__runMapperOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scontentmap__runMapper(env *ergo__Env, prog0 compiler_seval__Program, b compiler_scontentmap__MapperBudget, input content__ContentInput) compiler_scontentmap__MapperInvokeOutcome {
 	/*line contentmap/evaluate.ergo:264:5*/ return ergo__compiler_scontentmap__runMapperOwned(env, ergo__CloneProgram_1(prog0), b, input)
 }
 
-//line obs.go:8006
+//line obs.go:8012
 
 // compiler_scheck_sexpr__written copies its owned arguments into ergo__compiler_scheck_sexpr__writtenOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sexpr__written(s compiler_scheck_sstore__Store, p compiler_ssyntax__Parsed, ft dense__ID[compiler_ssyntax__Node], ops []dense__ID[compiler_scheck_sstore__TKey], n int, out0 []bool) compiler_scheck_sexpr__writtenTakes {
 	/*line check/expr/pkg.ergo:238:5*/ return ergo__compiler_scheck_sexpr__writtenOwned(s, p, ft, ops, n, slices.Clone[[]bool, bool](out0))
 }
 
-//line obs.go:8009
+//line obs.go:8015
 
 func dense__NewSideMono_i2163014161(zero int) dense__Side[compiler_scheck_sstore__TKey, int] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, int]{xs: []int{}, zero: zero}
 }
 
-//line obs.go:8011
+//line obs.go:8017
 
 type tasks__OneForOne struct {
 }
@@ -28963,7 +29045,7 @@ func (s tasks__Supervision) Decide(env *ergo__Env, past []time.Duration, now tim
 	}
 }
 
-//line obs.go:8099
+//line obs.go:8105
 
 func (i tasks__Intensity) Recent(past []time.Duration, now time.Duration) []time.Duration {
 	/*line std/tasks/tasks.ergo:330:1*/ i_Period := i.Period
@@ -28976,7 +29058,7 @@ func (i tasks__Intensity) Recent(past []time.Duration, now time.Duration) []time
 	/*line std/tasks/tasks.ergo:337:1*/ return out
 }
 
-//line obs.go:8101
+//line obs.go:8107
 
 func ergo__CloneWithFact(v compiler_scheck_srows__WithFact) compiler_scheck_srows__WithFact {
 	c := v
@@ -29016,20 +29098,20 @@ func compiler_scheck_sdiag__typeMarks(s compiler_scheck_sstore__Store, k compile
 	/*line check/diag/own.ergo:364:5*/ return ergo__compiler_scheck_sdiag__typeMarksOwned(s, k, res, p, f, infos, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:8137
+//line obs.go:8143
 
 // compiler_scheck_sdiag__harnessMembers copies its owned arguments into ergo__compiler_scheck_sdiag__harnessMembersOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sdiag__harnessMembers(k compiler_scheck_sexpr__Pkg, p compiler_ssyntax__Parsed, f int, td compiler_ssyntax__TypeDecl, it dense__ID[compiler_ssyntax__Node], out0 []compiler_scheck_sdiag__Diag) []compiler_scheck_sdiag__Diag {
 	/*line check/diag/harness.ergo:45:5*/ return ergo__compiler_scheck_sdiag__harnessMembersOwned(k, p, f, td, it, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:8140
+//line obs.go:8146
 
 func strings__Compare(a string, b string) int {
 	/*line std/strings/pad.ergo:6:39*/ return go__strings.Compare(a, b)
 }
 
-//line obs.go:8142
+//line obs.go:8148
 
 func slices__ContainsMono_i1853213581(xs []dense__ID[compiler_scheck_sstore__PNode], x dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -29040,14 +29122,14 @@ func slices__ContainsMono_i1853213581(xs []dense__ID[compiler_scheck_sstore__PNo
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:8144
+//line obs.go:8150
 
 // mutCaptures copies its owned arguments into ergo__compiler_scheck_sdiag__mutCapturesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (cf compiler_scheck_sdiag__capFile) mutCaptures(n dense__ID[compiler_ssyntax__Node], out []compiler_scheck_sdiag__Diag) []compiler_scheck_sdiag__Diag {
 	/*line check/diag/captures.ergo:325:5*/ return cf.ergo__compiler_scheck_sdiag__mutCapturesOwned(n, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out))
 }
 
-//line obs.go:8147
+//line obs.go:8153
 
 func slices__Any[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool, error)) (bool, error) {
 	/*line std/slices/select.ergo:45:1*/ env.task.Check()
@@ -29064,7 +29146,7 @@ func slices__Any[T any](env *ergo__Env, xs []T, accept func(*ergo__Env, T) (bool
 	/*line std/slices/select.ergo:51:1*/ return false, nil
 }
 
-//line obs.go:8151
+//line obs.go:8157
 
 func ergo__slices__AnyKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) (bool, error) {
 	/*line std/slices/select.ergo:46:1*/ for _, x := range xs {
@@ -29076,7 +29158,7 @@ func ergo__slices__AnyKnown[T any](env *ergo__Env, xs []T, accept func(T) bool) 
 	/*line std/slices/select.ergo:51:1*/ return false, nil
 }
 
-//line obs.go:8155
+//line obs.go:8161
 
 func ergo__CloneTuple_52(v struct {
 	F0 []int
@@ -29099,7 +29181,7 @@ func (c compiler_scheck_sdiag__overlapCtx) reached(ctxs []dense__ID[compiler_sch
 	/*line check/diag/context_cycles.ergo:77:5*/ return c.ergo__compiler_scheck_sdiag__reachedOwned(ctxs, x, seen, slices.Clone[[]int, int](acc))
 }
 
-//line obs.go:8174
+//line obs.go:8180
 
 func dense__SideSideOfMono_i1585289469(s dense__Side[compiler_scheck_sstore__PNode, uint8], id dense__ID[compiler_scheck_sstore__PNode]) uint8 {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -29109,7 +29191,7 @@ func dense__SideSideOfMono_i1585289469(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:8176
+//line obs.go:8182
 
 func ergo__Cloneslot(v compiler_scheck_sdiag__slot) compiler_scheck_sdiag__slot {
 	c := v
@@ -29180,7 +29262,7 @@ func (w *compiler_scheck_sdiag__walker) report(ws compiler_scheck_sstore__Store,
 	/*line check/diag/flow.ergo:260:5*/ return w.ergo__compiler_scheck_sdiag__reportOwned(ws, wk, wt, f, decl, close_2, src, slices.Clone[[]compiler_scheck_sdiag__Diag, compiler_scheck_sdiag__Diag](out0))
 }
 
-//line obs.go:8243
+//line obs.go:8249
 
 func dense__SideSideOfMono_i2764192226(s dense__Side[compiler_scheck_sstore__Decl, int], id dense__ID[compiler_scheck_sstore__Decl]) int {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -29190,49 +29272,49 @@ func dense__SideSideOfMono_i2764192226(s dense__Side[compiler_scheck_sstore__Dec
 	}
 }
 
-//line obs.go:8245
+//line obs.go:8251
 
 func dense__TableRowsMono_i3315485141(t dense__Table[compiler_scheck_sstore__Func]) []compiler_scheck_sstore__Func {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8247
+//line obs.go:8253
 
 func dense__TableRowsMono_i2231727100(t dense__Table[compiler_scheck_sstore__Var]) []compiler_scheck_sstore__Var {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8249
+//line obs.go:8255
 
 func dense__TableRowsMono_i207165618(t dense__Table[compiler_scheck_sstore__Const]) []compiler_scheck_sstore__Const {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8251
+//line obs.go:8257
 
 func dense__TableRowsMono_i1771791542(t dense__Table[compiler_scheck_sstore__Context_1]) []compiler_scheck_sstore__Context_1 {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8253
+//line obs.go:8259
 
 func dense__TableRowsMono_i4103937029(t dense__Table[compiler_scheck_sstore__Law]) []compiler_scheck_sstore__Law {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8255
+//line obs.go:8261
 
 func dense__TableRowsMono_i3498542131(t dense__Table[compiler_scheck_sstore__Test]) []compiler_scheck_sstore__Test {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8257
+//line obs.go:8263
 
 func dense__TableRowsMono_i3202745252(t dense__Table[compiler_scheck_sstore__PkgName]) []compiler_scheck_sstore__PkgName {
 	/*line std/dense/dense.ergo:342:31*/ return t.rows
 }
 
-//line obs.go:8259
+//line obs.go:8265
 
 func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:105:1*/ if len(s) == 0 {
@@ -29269,7 +29351,7 @@ func strconv__special(s string) strconv__specialFloat {
 	/*line std/strconv/atof.ergo:124:1*/ return strconv__specialFloat{F: 0.0, N: 0}
 }
 
-//line obs.go:8261
+//line obs.go:8267
 
 type strconv__specialFloat struct {
 	F float64
@@ -29434,7 +29516,7 @@ func strconv__readFloat(s string) strconv__floatText {
 	/*line std/strconv/atof.ergo:268:1*/ return strconv__floatText{Mant: mant, Exp: exp, Flags: flags}
 }
 
-//line obs.go:8268
+//line obs.go:8274
 
 type strconv__floatText struct {
 	Mant  uint64
@@ -29480,7 +29562,7 @@ func strconv__atofHex(mant0 uint64, exp0 int, neg bool, trunc bool) strconv__par
 	/*line std/strconv/atof.ergo:383:1*/ return strconv__bitsOf(0, mant, exp, neg)
 }
 
-//line obs.go:8276
+//line obs.go:8282
 
 type strconv__parsedBits struct {
 	Bits uint64
@@ -29512,7 +29594,7 @@ func strconv__exactFloat(mant uint64, exp0 int, neg bool) strconv__exact {
 	/*line std/strconv/atof.ergo:343:1*/ return strconv__exact{F: 0.0, Ok: false}
 }
 
-//line obs.go:8283
+//line obs.go:8289
 
 type strconv__exact struct {
 	F  float64
@@ -29539,7 +29621,7 @@ func strconv__parseFloat64(d uint64, p int, sign uint64) strconv__parsed {
 	/*line std/strconv/uscale.ergo:144:1*/ return strconv__pack64(sign|strconv__unRound(u), -e)
 }
 
-//line obs.go:8290
+//line obs.go:8296
 
 type strconv__parsed struct {
 	F    float64
@@ -29633,7 +29715,7 @@ func (b *strconv__decimal) setDecimal(s string) bool {
 	/*line std/strconv/decimal.ergo:473:1*/ return i == len(s)
 }
 
-//line obs.go:8297
+//line obs.go:8303
 
 func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:334:1*/ exp := 0
@@ -29693,7 +29775,7 @@ func (d *strconv__decimal) floatBitsOf() strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:376:1*/ return strconv__bitsOf(0, mant, exp, d.neg)
 }
 
-//line obs.go:8299
+//line obs.go:8305
 
 // ergo__compiler_seval__tabcompoundAssignBinOpV are compoundAssignBinOp's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_seval__tabcompoundAssignBinOpK [256]ergo.MemoFlag
@@ -29718,13 +29800,13 @@ func slices__ContainsMono_i1298541596(xs []dense__ID[compiler_scheck_sstore__TKe
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:8315
+//line obs.go:8321
 
 func dense__ColOfMono_i1826054323(c dense__Col[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8317
+//line obs.go:8323
 
 func ergo__CloneeqWork(v compiler_scheck_sexpr__eqWork) compiler_scheck_sexpr__eqWork {
 	c := v
@@ -29748,7 +29830,7 @@ func compiler_scheck_sexpr__satisfiesConstraint(env *ergo__Env, s *compiler_sche
 	/*line check/expr/assign.ergo:2795:5*/ return ergo__compiler_scheck_sexpr__satisfiesConstraintOwned(env, s, k, t, callerCons, arg, ergo__CloneparamCons(req))
 }
 
-//line obs.go:8337
+//line obs.go:8343
 
 func ergo__ClonemcResolved(v compiler_scheck_sexpr__mcResolved) compiler_scheck_sexpr__mcResolved {
 	c := v
@@ -29829,7 +29911,7 @@ func (sp *compiler_scheck_sexpr__mcPatSpace) flattenRow(row []compiler_scheck_se
 	/*line check/expr/match_checks.ergo:1076:5*/ return sp.ergo__compiler_scheck_sexpr__flattenRowOwned(slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](row))
 }
 
-//line obs.go:8414
+//line obs.go:8420
 
 func ergo__ClonemcCaseItem(v compiler_scheck_sexpr__mcCaseItem) compiler_scheck_sexpr__mcCaseItem {
 	c := v
@@ -29863,13 +29945,13 @@ func dense__nextMono_i4128569600(n int) dense__ID[compiler_scheck_sstore__TKey] 
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__TKey]{n: uint32(n)}
 }
 
-//line obs.go:8441
+//line obs.go:8447
 
 func dense__ColOfMono_i3822899723(c dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], id dense__ID[compiler_scheck_sstore__PNode]) dense__Opt[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8443
+//line obs.go:8449
 
 func ergo__EqualSome_1(a, b option__Some[[]compiler_scheck_sexpr__Dep]) bool {
 	return ergo__EqualSlice_13(a.Value, b.Value)
@@ -29883,7 +29965,7 @@ func dense__NewSideMono_i1826054323(zero bool) dense__Side[compiler_scheck_sstor
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, bool]{xs: []bool{}, zero: zero}
 }
 
-//line obs.go:8453
+//line obs.go:8459
 
 func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode], v bool) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -29893,7 +29975,7 @@ func dense__SideSideSetMono_i1826054323(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8455
+//line obs.go:8461
 
 func ergo__EqualSome_3(a, b option__Some[[]dense__ID[compiler_ssyntax__Node]]) bool {
 	return ergo__EqualSlice_61(a.Value, b.Value)
@@ -29915,7 +29997,7 @@ func dense__ColOfMono_i229794944(c dense__Col[compiler_scheck_sstore__TKey, bool
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8473
+//line obs.go:8479
 
 func dense__SideSideOfMono_i3790158436(s dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout], id dense__ID[compiler_scheck_sstore__TKey]) []compiler_scheck_sstore__ClaimLayout {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -29925,7 +30007,7 @@ func dense__SideSideOfMono_i3790158436(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:8475
+//line obs.go:8481
 
 func dense__SideSideSetMono_i3570656575(s *dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__TKey], v compiler_scheck_sstore__XRef) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -29935,7 +30017,7 @@ func dense__SideSideSetMono_i3570656575(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8477
+//line obs.go:8483
 
 func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TKey, bool], id dense__ID[compiler_scheck_sstore__TKey], v bool) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -29945,7 +30027,7 @@ func dense__SideSideSetMono_i229794944(s *dense__Side[compiler_scheck_sstore__TK
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8479
+//line obs.go:8485
 
 // ergo__compiler_snative__tabhexValV are hexVal's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_snative__tabhexValK [256]ergo.MemoFlag
@@ -29991,7 +30073,7 @@ func (a *strconv__decimal) digitsBelow(s string) bool {
 	/*line std/strconv/decimal.ergo:178:1*/ return false
 }
 
-//line obs.go:8506
+//line obs.go:8512
 
 var strconv__leftCutoff []string = []string{"", "5", "25", "125", "625", "3125", "15625", "78125", "390625", "1953125", "9765625", "48828125", "244140625", "1220703125", "6103515625", "30517578125", "152587890625", "762939453125", "3814697265625", "19073486328125", "95367431640625", "476837158203125", "2384185791015625", "11920928955078125", "59604644775390625", "298023223876953125", "1490116119384765625", "7450580596923828125", "37252902984619140625", "186264514923095703125", "931322574615478515625", "4656612873077392578125", "23283064365386962890625", "116415321826934814453125", "582076609134674072265625", "2910383045673370361328125", "14551915228366851806640625", "72759576141834259033203125", "363797880709171295166015625", "1818989403545856475830078125", "9094947017729282379150390625", "45474735088646411895751953125", "227373675443232059478759765625", "1136868377216160297393798828125", "5684341886080801486968994140625", "28421709430404007434844970703125", "142108547152020037174224853515625", "710542735760100185871124267578125", "3552713678800500929355621337890625", "17763568394002504646778106689453125", "88817841970012523233890533447265625", "444089209850062616169452667236328125", "2220446049250313080847263336181640625", "11102230246251565404236316680908203125", "55511151231257827021181583404541015625", "277555756156289135105907917022705078125", "1387778780781445675529539585113525390625", "6938893903907228377647697925567626953125", "34694469519536141888238489627838134765625", "173472347597680709441192448139190673828125", "867361737988403547205962240695953369140625"}
 
@@ -30002,7 +30084,7 @@ func dense__nextMono_i2427209043(n int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Tok]{n: uint32(n)}
 }
 
-//line obs.go:8510
+//line obs.go:8516
 
 func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_ssyntax__Cmt]
@@ -30017,19 +30099,19 @@ func dense__CountNextMono_i1278758797(c *dense__Count[compiler_ssyntax__Cmt]) de
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:8512
+//line obs.go:8518
 
 func dense__ColPushMono_i2843391274(c *dense__Col[compiler_ssyntax__Cmt, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8514
+//line obs.go:8520
 
 func strings__ContainsRune(s string, r int32) bool {
 	/*line std/strings/strings.ergo:117:43*/ return go__strings.ContainsRune(s, r)
 }
 
-//line obs.go:8516
+//line obs.go:8522
 
 func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -30038,7 +30120,7 @@ func dense__nextMono_i1428406671(n int) dense__ID[compiler_ssyntax__Node] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Node]{n: uint32(n)}
 }
 
-//line obs.go:8518
+//line obs.go:8524
 
 // ergo__compiler_ssyntax__tabwflagV are wflag's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_ssyntax__tabwflagK [2]ergo.MemoFlag
@@ -30058,43 +30140,43 @@ func dense__NewColMono_i24828376() dense__Col[dense__Str, dense__Opt[compiler_sl
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]]{xs: []dense__Opt[compiler_slawcache__EntryTag]{}}
 }
 
-//line obs.go:8534
+//line obs.go:8540
 
 func dense__NewCountMono_i239677314() dense__Count[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_slawcache__EntryTag]{n: uint32(0)}
 }
 
-//line obs.go:8536
+//line obs.go:8542
 
 func dense__NewColMono_i4088965098() dense__Col[compiler_slawcache__EntryTag, dense__ID[dense__Str]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_slawcache__EntryTag, dense__ID[dense__Str]]{xs: []dense__ID[dense__Str]{}}
 }
 
-//line obs.go:8538
+//line obs.go:8544
 
 func dense__NewColMono_i2309703479() dense__Col[compiler_slawcache__EntryTag, string] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_slawcache__EntryTag, string]{xs: []string{}}
 }
 
-//line obs.go:8540
+//line obs.go:8546
 
 func dense__NewColMono_i3069869610() dense__Col[compiler_slawcache__EntryTag, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_slawcache__EntryTag, bool]{xs: []bool{}}
 }
 
-//line obs.go:8542
+//line obs.go:8548
 
 func dense__NewColMono_i2299470299() dense__Col[compiler_slawcache__EntryTag, uint32] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_slawcache__EntryTag, uint32]{xs: []uint32{}}
 }
 
-//line obs.go:8544
+//line obs.go:8550
 
 func dense__NewColMono_i2149849672() dense__Col[compiler_slawcache__EntryTag, dense__Opt[dense__Str]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_slawcache__EntryTag, dense__Opt[dense__Str]]{xs: []dense__Opt[dense__Str]{}}
 }
 
-//line obs.go:8546
+//line obs.go:8552
 
 func ergo__ClonememState(v compiler_sevict__memState) compiler_sevict__memState {
 	c := v
@@ -30117,19 +30199,19 @@ func dense__NewCountMono_i2382804285() dense__Count[compiler_scheck_sstore__PNod
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scheck_sstore__PNode]{n: uint32(0)}
 }
 
-//line obs.go:8565
+//line obs.go:8571
 
 func dense__ColWithCapMono_i3822899723(n int) dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]] {
 	/*line std/dense/dense.ergo:425:41*/ return dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]]{xs: slices__WithCapacityMono_i2989420625(n)}
 }
 
-//line obs.go:8567
+//line obs.go:8573
 
 func dense__CountTotalMono_i2382804285(c dense__Count[compiler_scheck_sstore__PNode]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:8569
+//line obs.go:8575
 
 func dense__CountNextMono_i2382804285(c *dense__Count[compiler_scheck_sstore__PNode]) dense__ID[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scheck_sstore__PNode]
@@ -30144,19 +30226,19 @@ func dense__CountNextMono_i2382804285(c *dense__Count[compiler_scheck_sstore__PN
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:8571
+//line obs.go:8577
 
 func dense__ColPushMono_i3822899723(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], v dense__Opt[compiler_scheck_sstore__PNode]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8573
+//line obs.go:8579
 
 func dense__ColSetOfMono_i3822899723(c *dense__Col[compiler_scheck_sstore__PNode, dense__Opt[compiler_scheck_sstore__PNode]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[compiler_scheck_sstore__PNode]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:8575
+//line obs.go:8581
 
 func dense__CountNextMono_i857394064(c *dense__Count[compiler_scontentmap__TopDeclTag]) dense__ID[compiler_scontentmap__TopDeclTag] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scontentmap__TopDeclTag]
@@ -30171,43 +30253,43 @@ func dense__CountNextMono_i857394064(c *dense__Count[compiler_scontentmap__TopDe
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:8577
+//line obs.go:8583
 
 func dense__ColPushMono_i1602213297(c *dense__Col[compiler_scontentmap__TopDeclTag, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8579
+//line obs.go:8585
 
 func dense__ColPushMono_i2835705336(c *dense__Col[compiler_scontentmap__TopDeclTag, uint8], v uint8) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8581
+//line obs.go:8587
 
 func dense__NoIDMono_i290092329() dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[dense__Str]{n: uint32(0)}
 }
 
-//line obs.go:8583
+//line obs.go:8589
 
 func dense__ColPushMono_i4263849130(c *dense__Col[compiler_scontentmap__TopDeclTag, dense__Opt[dense__Str]], v dense__Opt[dense__Str]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8585
+//line obs.go:8591
 
 func dense__IDOptOfMono_i290092329(id dense__ID[dense__Str]) dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[dense__Str]{n: id.n + uint32(1)}
 }
 
-//line obs.go:8587
+//line obs.go:8593
 
 func dense__ColOfMono_i4273438022(c dense__Col[dense__Str, uint32], id dense__ID[dense__Str]) uint32 {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8589
+//line obs.go:8595
 
 func ergo__textcompiler_scontentmap__EvalError(v compiler_scontentmap__EvalError) string {
 	return "{" + "Kind:" + ergo__textcompiler_scontentmap__EvalErrorKind(v.Kind) + " Message:" + v.Message + " Limit:" + v.Limit + " Frame:" + v.Frame + " FileIndex:" + ergo.TextUint(uint64(v.FileIndex)) + " NodeOffset:" + ergo.TextUint(uint64(v.NodeOffset)) + " NodeLength:" + ergo.TextUint(uint64(v.NodeLength)) + "}"
@@ -30263,7 +30345,7 @@ func slices__WithCapacityMono_i2749074281(n int) []content__SourceSpan {
 	/*line std/slices/slices.ergo:31:38*/ return make([]content__SourceSpan, 0, n)
 }
 
-//line obs.go:8641
+//line obs.go:8647
 
 func ergo__textcompiler_scontentmap__GenBounds(v compiler_scontentmap__GenBounds) string {
 	return "{" + "Index:" + ergo.TextUint(uint64(v.Index)) + " Start:" + ergo.TextUint(uint64(v.Start)) + " End:" + ergo.TextUint(uint64(v.End)) + " Limit:" + ergo.TextUint(uint64(v.Limit)) + "}"
@@ -30288,13 +30370,13 @@ func dense__CountIDAtMono_i857394064(c dense__Count[compiler_scontentmap__TopDec
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_scontentmap__TopDeclTag]{n: uint32(i)}
 }
 
-//line obs.go:8659
+//line obs.go:8665
 
 func dense__ColOfMono_i1602213297(c dense__Col[compiler_scontentmap__TopDeclTag, uint32], id dense__ID[compiler_scontentmap__TopDeclTag]) uint32 {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8661
+//line obs.go:8667
 
 func ergo__CloneSlice_97(v []compiler_scontentmap__ParsedPackage) []compiler_scontentmap__ParsedPackage {
 	if v == nil {
@@ -30326,31 +30408,31 @@ func compiler_scontentmap__PutCached(env *ergo__Env, st compiler_slawcache__Stor
 	/*line contentmap/codec.ergo:433:5*/ ergo__compiler_scontentmap__PutCachedOwned(env, st, key, ergo__CloneMappedErgo(out))
 }
 
-//line obs.go:8689
+//line obs.go:8695
 
 func dense__NewColMono_i1795292127() dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]]{xs: []dense__Opt[compiler_scheck_sstore__Decl]{}}
 }
 
-//line obs.go:8691
+//line obs.go:8697
 
 func dense__New[T any]() dense__Table[T] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[T]{rows: []T{}}
 }
 
-//line obs.go:8693
+//line obs.go:8699
 
 func dense__NewMono_i3113427931() dense__Table[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Decl]{rows: []compiler_scheck_sstore__Decl{}}
 }
 
-//line obs.go:8695
+//line obs.go:8701
 
 func dense__NewColMono_i2389044963() dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints]{xs: []compiler_scheck_sstore__Prints{}}
 }
 
-//line obs.go:8697
+//line obs.go:8703
 
 func dense__SideSideSetMono_i3790158436(s *dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout], id dense__ID[compiler_scheck_sstore__TKey], v []compiler_scheck_sstore__ClaimLayout) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30360,13 +30442,13 @@ func dense__SideSideSetMono_i3790158436(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8699
+//line obs.go:8705
 
 func dense__CountTotalMono_i2183611865(c dense__Count[compiler_scheck_sstore__FunctionClaim]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:8701
+//line obs.go:8707
 
 func dense__CountIDAtMono_i2183611865(c dense__Count[compiler_scheck_sstore__FunctionClaim], i int) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -30375,7 +30457,7 @@ func dense__CountIDAtMono_i2183611865(c dense__Count[compiler_scheck_sstore__Fun
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_scheck_sstore__FunctionClaim]{n: uint32(i)}
 }
 
-//line obs.go:8703
+//line obs.go:8709
 
 func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]], id dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -30385,7 +30467,7 @@ func dense__SideSideOfMono_i3848774760(s dense__Side[compiler_scheck_sstore__TKe
 	}
 }
 
-//line obs.go:8705
+//line obs.go:8711
 
 func slices__Equal_2[T comparable](a []T, b []T) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -30399,7 +30481,7 @@ func slices__Equal_2[T comparable](a []T, b []T) bool {
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:8707
+//line obs.go:8713
 
 func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -30413,7 +30495,7 @@ func slices__EqualMono_1_i3365180733(a []bool, b []bool) bool {
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:8709
+//line obs.go:8715
 
 func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember, b []compiler_scheck_sstore__FunctionMember) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -30427,7 +30509,7 @@ func slices__EqualMono_1_i4234429221(a []compiler_scheck_sstore__FunctionMember,
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:8711
+//line obs.go:8717
 
 func dense__CountNextMono_i2183611865(c *dense__Count[compiler_scheck_sstore__FunctionClaim]) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_scheck_sstore__FunctionClaim]
@@ -30442,43 +30524,43 @@ func dense__CountNextMono_i2183611865(c *dense__Count[compiler_scheck_sstore__Fu
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:8713
+//line obs.go:8719
 
 func dense__ColPushMono_i520772626(c *dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]], v dense__ID[compiler_scheck_sstore__TKey]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8715
+//line obs.go:8721
 
 func dense__ColPushMono_i2822413395(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []bool], v []bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8717
+//line obs.go:8723
 
 func dense__ColPushMono_i2794223880(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []int], v []int) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8719
+//line obs.go:8725
 
 func dense__ColPushMono_i1112162161(c *dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm], v [][]compiler_scheck_sstore__ClaimTerm) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8721
+//line obs.go:8727
 
 func dense__ColPushMono_i2255260719(c *dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember], v []compiler_scheck_sstore__FunctionMember) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8723
+//line obs.go:8729
 
 func dense__ColPushMono_i356554207(c *dense__Col[compiler_scheck_sstore__FunctionClaim, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:8725
+//line obs.go:8731
 
 func dense__SideSideSetMono_i3848774760(s *dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]], id dense__ID[compiler_scheck_sstore__TKey], v []dense__ID[compiler_scheck_sstore__FunctionClaim]) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30488,7 +30570,7 @@ func dense__SideSideSetMono_i3848774760(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8727
+//line obs.go:8733
 
 func dense__SideSideSetMono_i2163014161(s *dense__Side[compiler_scheck_sstore__TKey, int], id dense__ID[compiler_scheck_sstore__TKey], v int) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -30498,14 +30580,14 @@ func dense__SideSideSetMono_i2163014161(s *dense__Side[compiler_scheck_sstore__T
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:8729
+//line obs.go:8735
 
 // compiler_scheck_stypes__sortStrings copies its owned arguments into ergo__compiler_scheck_stypes__sortStringsOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_stypes__sortStrings(xs []string) []string {
 	/*line check/types/resolve.ergo:1580:5*/ return ergo__compiler_scheck_stypes__sortStringsOwned(slices.Clone[[]string, string](xs))
 }
 
-//line obs.go:8732
+//line obs.go:8738
 
 type tz__Zone struct {
 	name  string
@@ -30694,26 +30776,26 @@ func schedule__Decide(env *ergo__Env, s schedule__Schedule, runs int, elapsed ti
 	}
 }
 
-//line obs.go:8780
+//line obs.go:8786
 
 func slices__WithCapacityMono_i2106431708(n int) []compiler_scheck_sstore__BodyMeter {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__BodyMeter, 0, n)
 }
 
-//line obs.go:8782
+//line obs.go:8788
 
 // compiler_scheck_sdiag__takesFix copies its owned arguments into ergo__compiler_scheck_sdiag__takesFixOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_scheck_sdiag__takesFix(p compiler_ssyntax__Parsed, f compiler_scheck_sexpr__Fn, missing []int, src string) string {
 	/*line check/diag/flow.ergo:297:5*/ return ergo__compiler_scheck_sdiag__takesFixOwned(p, f, slices.Clone[[]int, int](missing), src)
 }
 
-//line obs.go:8785
+//line obs.go:8791
 
 func dense__IDIndexMono_i290092329(id dense__ID[dense__Str]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:8787
+//line obs.go:8793
 
 func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:89:9*/ var if2 int
@@ -30735,7 +30817,7 @@ func strconv__lowerPrefixLen(s string, w string) int {
 	/*line std/strconv/atof.ergo:99:1*/ return n
 }
 
-//line obs.go:8789
+//line obs.go:8795
 
 func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:276:1*/ s := s0
@@ -30773,7 +30855,7 @@ func strconv__floatUnderscoresOK(s0 string) bool {
 	/*line std/strconv/atof.ergo:306:1*/ return saw != int32(95)
 }
 
-//line obs.go:8791
+//line obs.go:8797
 
 func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBits {
 	/*line std/strconv/decimal.ergo:392:1*/ b := mant&uint64(4503599627370495) | uint64((exp+1023)&2047)<<uint64(52)
@@ -30783,7 +30865,7 @@ func strconv__bitsOf(over int, mant uint64, exp int, neg bool) strconv__parsedBi
 	/*line std/strconv/decimal.ergo:396:1*/ return strconv__parsedBits{Bits: b, Over: over == 1}
 }
 
-//line obs.go:8793
+//line obs.go:8799
 
 var strconv__float64pow10 []float64 = []float64{float64((1.0)), float64((10.0)), float64((100.0)), float64((1000.0)), float64((10000.0)), float64((100000.0)), float64((1000000.0)), float64((10000000.0)), float64((100000000.0)), float64((1000000000.0)), float64((10000000000.0)), float64((100000000000.0)), float64((1000000000000.0)), float64((10000000000000.0)), float64((100000000000000.0)), float64((1000000000000000.0)), float64((10000000000000000.0)), float64((100000000000000000.0)), float64((1000000000000000000.0)), float64((10000000000000000000.0)), float64((100000000000000000000.0)), float64((1000000000000000000000.0)), float64((10000000000000000000000.0))}
 
@@ -30797,7 +30879,7 @@ func strconv__pack64(m uint64, e int) strconv__parsed {
 	/*line std/strconv/uscale.ergo:156:1*/ return strconv__parsed{F: go__math.Float64frombits(m&uint64(18442240474082181119) | uint64(1075+e)<<uint64(52)), Over: false}
 }
 
-//line obs.go:8797
+//line obs.go:8803
 
 var strconv__powtab []int = []int{int(1), int(3), int(6), int(9), int(13), int(16), int(19), int(23), int(26)}
 
@@ -30821,7 +30903,7 @@ func (a *strconv__decimal) roundedInteger() uint64 {
 	/*line std/strconv/decimal.ergo:308:1*/ return n
 }
 
-//line obs.go:8801
+//line obs.go:8807
 
 // ergo__compiler_scheck_sfacts__tabflippedV are flipped's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_scheck_sfacts__tabflippedK [256]ergo.MemoFlag
@@ -30888,7 +30970,7 @@ func compiler_slower__makeOptionMemberType(env *ergo__Env, s0 compiler_scheck_ss
 	/*line lower/union_shape.ergo:1426:5*/ return ergo__compiler_slower__makeOptionMemberTypeOwned(env, ergo__CloneStore(s0), k, alias, name, args)
 }
 
-//line obs.go:8864
+//line obs.go:8870
 
 func dense__SideSideOfMono_i1826054323(s dense__Side[compiler_scheck_sstore__PNode, bool], id dense__ID[compiler_scheck_sstore__PNode]) bool {
 	/*line std/dense/dense.ergo:469:1*/ if int(id.n) < len(s.xs) {
@@ -30898,7 +30980,7 @@ func dense__SideSideOfMono_i1826054323(s dense__Side[compiler_scheck_sstore__PNo
 	}
 }
 
-//line obs.go:8866
+//line obs.go:8872
 
 func strconv__FormatFloat(f float64, fmt uint8, prec int) string {
 	/*line std/strconv/ftoa.ergo:20:12*/ var if3 int
@@ -30911,13 +30993,13 @@ func strconv__FormatFloat(f float64, fmt uint8, prec int) string {
 	/*line std/strconv/ftoa.ergo:21:1*/ return ergo.UTF8String(ergo__strconv__ftoaOwned(make([]uint8, 0, room), f, fmt, prec))
 }
 
-//line obs.go:8868
+//line obs.go:8874
 
 func utf8__RuneCount(s string) int {
 	/*line std/utf8/utf8.ergo:13:31*/ return go__unicode_sutf8.RuneCountInString(s)
 }
 
-//line obs.go:8870
+//line obs.go:8876
 
 func ergo__CloneSlice_118(v []compiler_slower__matchArm) []compiler_slower__matchArm {
 	if v == nil {
@@ -31029,7 +31111,7 @@ func compiler_snative__sortIntList(xs []int) []int {
 	/*line native/native.ergo:1503:5*/ return ergo__compiler_snative__sortIntListOwned(slices.Clone[[]int, int](xs))
 }
 
-//line obs.go:8978
+//line obs.go:8984
 
 func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -31038,19 +31120,19 @@ func dense__nextMono_i1278758797(n int) dense__ID[compiler_ssyntax__Cmt] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_ssyntax__Cmt]{n: uint32(n)}
 }
 
-//line obs.go:8980
+//line obs.go:8986
 
 func dense__StackWithCap[T any](n int) dense__Stack[T] {
 	/*line std/dense/dense.ergo:560:39*/ return dense__Stack[T]{items: slices__WithCapacity[T](n), top: 0}
 }
 
-//line obs.go:8982
+//line obs.go:8988
 
 func dense__StackWithCapMono_i848563180(n int) dense__Stack[uint32] {
 	/*line std/dense/dense.ergo:560:39*/ return dense__Stack[uint32]{items: slices__WithCapacityMono_i848563180(n), top: 0}
 }
 
-//line obs.go:8984
+//line obs.go:8990
 
 type fs__FileLock struct {
 	fd int
@@ -31060,7 +31142,7 @@ func slices__WithCapacityMono_i2989420625(n int) []dense__Opt[compiler_scheck_ss
 	/*line std/slices/slices.ergo:31:38*/ return make([]dense__Opt[compiler_scheck_sstore__PNode], 0, n)
 }
 
-//line obs.go:8990
+//line obs.go:8996
 
 func dense__nextMono_i2382804285(n int) dense__ID[compiler_scheck_sstore__PNode] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -31069,7 +31151,7 @@ func dense__nextMono_i2382804285(n int) dense__ID[compiler_scheck_sstore__PNode]
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__PNode]{n: uint32(n)}
 }
 
-//line obs.go:8992
+//line obs.go:8998
 
 func dense__nextMono_i857394064(n int) dense__ID[compiler_scontentmap__TopDeclTag] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -31078,19 +31160,19 @@ func dense__nextMono_i857394064(n int) dense__ID[compiler_scontentmap__TopDeclTa
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scontentmap__TopDeclTag]{n: uint32(n)}
 }
 
-//line obs.go:8994
+//line obs.go:9000
 
 func dense__CountTotalMono_i857394064(c dense__Count[compiler_scontentmap__TopDeclTag]) int {
 	/*line std/dense/dense.ergo:390:32*/ return int(c.n)
 }
 
-//line obs.go:8996
+//line obs.go:9002
 
 func dense__ColOfMono_i2835705336(c dense__Col[compiler_scontentmap__TopDeclTag, uint8], id dense__ID[compiler_scontentmap__TopDeclTag]) uint8 {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:8998
+//line obs.go:9004
 
 // ergo__compiler_slawcache__KeyRelease is the deferred release of compiler_slawcache__Key's static frame; its body is IR (FLIP F7, RELEASE-IR).
 func ergo__compiler_slawcache__KeyRelease(env *ergo__Env, live *uint64, slot **ergodigest.Hasher) {
@@ -31104,7 +31186,7 @@ func ergo__compiler_slawcache__KeyRelease(env *ergo__Env, live *uint64, slot **e
 	/*line lawcache/keys.ergo:14:1*/ (&rel).End(nil)
 }
 
-//line obs.go:9001
+//line obs.go:9007
 
 func ergo__CloneCol_39(v dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]]) dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]] {
 	c := v
@@ -31177,7 +31259,7 @@ func ergo__EncodeNum(env *ergo__Env, w ergo__Writer, v json__Num) {
 	/*line contentmap/codec.ergo:127:12*/ w.Number(env.task, string(v.Wire()))
 }
 
-//line obs.go:9070
+//line obs.go:9076
 
 func ergo__EncodeSlice_5(env *ergo__Env, w ergo__Writer, v []json__Value) {
 	/*line contentmap/codec.ergo:127:12*/ w.BeginList(env.task, len(v))
@@ -31187,7 +31269,7 @@ func ergo__EncodeSlice_5(env *ergo__Env, w ergo__Writer, v []json__Value) {
 	/*line contentmap/codec.ergo:127:12*/ w.EndList(env.task)
 }
 
-//line obs.go:9072
+//line obs.go:9078
 
 func ergo__EncodeObject(env *ergo__Env, w ergo__Writer, v json__Object) {
 	/*line contentmap/codec.ergo:127:12*/ w.BeginObject(env.task, len(v.Members))
@@ -31198,7 +31280,7 @@ func ergo__EncodeObject(env *ergo__Env, w ergo__Writer, v json__Object) {
 	/*line contentmap/codec.ergo:127:12*/ w.EndObject(env.task)
 }
 
-//line obs.go:9074
+//line obs.go:9080
 
 func ergo__EncodeValue(env *ergo__Env, w ergo__Writer, v json__Value) {
 	/*line contentmap/codec.ergo:127:12*/ switch v.(type) {
@@ -31223,7 +31305,7 @@ func ergo__EncodeValue(env *ergo__Env, w ergo__Writer, v json__Value) {
 	}
 }
 
-//line obs.go:9076
+//line obs.go:9082
 
 func ergo__DecodeNum(env *ergo__Env, r ergo__Reader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env.task)
@@ -31233,7 +31315,7 @@ func ergo__DecodeNum(env *ergo__Env, r ergo__Reader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9078
+//line obs.go:9084
 
 func ergo__DecodeSlice_5(env *ergo__Env, r ergo__Reader) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env.task)
@@ -31252,7 +31334,7 @@ func ergo__DecodeSlice_5(env *ergo__Env, r ergo__Reader) ([]json__Value, error) 
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9080
+//line obs.go:9086
 
 func ergo__DecodeObject(env *ergo__Env, r ergo__Reader) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env.task)
@@ -31272,7 +31354,7 @@ func ergo__DecodeObject(env *ergo__Env, r ergo__Reader) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9082
+//line obs.go:9088
 
 func ergo__DecodeValue(env *ergo__Env, r ergo__Reader) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env.task)
@@ -31315,7 +31397,7 @@ func ergo__DecodeValue(env *ergo__Env, r ergo__Reader) (json__Value, error) {
 	}
 }
 
-//line obs.go:9084
+//line obs.go:9090
 
 func ergo__WriteNum(env *ergo__Env, wv json__text, v json__Num) json__text {
 	/*line contentmap/codec.ergo:127:12*/ (&wv).sep()
@@ -31324,7 +31406,7 @@ func ergo__WriteNum(env *ergo__Env, wv json__text, v json__Num) json__text {
 	/*line contentmap/codec.ergo:127:12*/ return wv
 }
 
-//line obs.go:9086
+//line obs.go:9092
 
 func ergo__WriteSlice_4(env *ergo__Env, wv json__text, v []json__Value) json__text {
 	/*line contentmap/codec.ergo:127:12*/ (&wv).sep()
@@ -31339,7 +31421,7 @@ func ergo__WriteSlice_4(env *ergo__Env, wv json__text, v []json__Value) json__te
 	/*line contentmap/codec.ergo:127:12*/ return wv
 }
 
-//line obs.go:9088
+//line obs.go:9094
 
 func ergo__WriteObject(env *ergo__Env, wv json__text, v json__Object) json__text {
 	/*line contentmap/codec.ergo:127:12*/ (&wv).sep()
@@ -31355,14 +31437,14 @@ func ergo__WriteObject(env *ergo__Env, wv json__text, v json__Object) json__text
 		}
 		/*line contentmap/codec.ergo:127:12*/ (&wv).raw(":")
 		/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(false)
-		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteValue(env, wv, member_1.Value)
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteValue_entry(env, wv, member_1.Value)
 	}
 	/*line contentmap/codec.ergo:127:12*/ (&wv).raw("}")
 	/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
 	/*line contentmap/codec.ergo:127:12*/ return wv
 }
 
-//line obs.go:9090
+//line obs.go:9096
 
 func ergo__WriteValue(env *ergo__Env, wv json__text, v json__Value) json__text {
 	/*line contentmap/codec.ergo:127:12*/ switch v.(type) {
@@ -31394,7 +31476,74 @@ func ergo__WriteValue(env *ergo__Env, wv json__text, v json__Value) json__text {
 	/*line contentmap/codec.ergo:127:12*/ return wv
 }
 
-//line obs.go:9092
+//line obs.go:9098
+
+func ergo__WriteSlice_entry_4(env *ergo__Env, wv json__text, v []json__Value) json__text {
+	/*line contentmap/codec.ergo:127:12*/ (&wv).raw("[")
+	/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(false)
+	/*line contentmap/codec.ergo:127:12*/ _ = len(v)
+	/*line contentmap/codec.ergo:127:12*/ for _, e_1 := range v {
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteValue(env, wv, e_1)
+	}
+	/*line contentmap/codec.ergo:127:12*/ (&wv).raw("]")
+	/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
+	/*line contentmap/codec.ergo:127:12*/ return wv
+}
+
+//line obs.go:9100
+
+func ergo__WriteObject_entry(env *ergo__Env, wv json__text, v json__Object) json__text {
+	/*line contentmap/codec.ergo:127:12*/ (&wv).raw("{")
+	/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(false)
+	/*line contentmap/codec.ergo:127:12*/ _ = len(v.Members)
+	/*line contentmap/codec.ergo:127:12*/ for _, member_1 := range v.Members {
+		/*line contentmap/codec.ergo:127:12*/ (&wv).sep()
+		/*line contentmap/codec.ergo:127:12*/ if json__plain(string(member_1.Key)) {
+			/*line contentmap/codec.ergo:127:12*/ (&wv).plainBody(string(member_1.Key))
+		} else {
+			/*line contentmap/codec.ergo:127:12*/ (&wv).stringBody(string(member_1.Key))
+		}
+		/*line contentmap/codec.ergo:127:12*/ (&wv).raw(":")
+		/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(false)
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteValue_entry(env, wv, member_1.Value)
+	}
+	/*line contentmap/codec.ergo:127:12*/ (&wv).raw("}")
+	/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
+	/*line contentmap/codec.ergo:127:12*/ return wv
+}
+
+//line obs.go:9102
+
+func ergo__WriteValue_entry(env *ergo__Env, wv json__text, v json__Value) json__text {
+	/*line contentmap/codec.ergo:127:12*/ switch v.(type) {
+	case json__Null:
+		/*line contentmap/codec.ergo:127:12*/ (&wv).raw("null")
+		/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
+	case json__Boolean:
+		/*line contentmap/codec.ergo:127:12*/ value_1 := v.(json__Boolean)
+		/*line contentmap/codec.ergo:127:12*/ (&wv).raw("")
+		/*line contentmap/codec.ergo:127:12*/ (&wv).boolBody(bool(value_1.Value))
+		/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
+	case json__Num:
+		/*line contentmap/codec.ergo:127:12*/ value_2 := v.(json__Num)
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteNum(env, wv, value_2)
+	case json__Str:
+		/*line contentmap/codec.ergo:127:12*/ value_3 := v.(json__Str)
+		/*line contentmap/codec.ergo:127:12*/ (&wv).raw("")
+		/*line contentmap/codec.ergo:127:12*/ (&wv).stringBody(string(value_3.Value))
+		/*line contentmap/codec.ergo:127:12*/ (&wv).setComma(true)
+	case json__Array:
+		/*line contentmap/codec.ergo:127:12*/ value_4 := v.(json__Array)
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteSlice_entry_4(env, wv, value_4.Items)
+	case json__Object:
+		/*line contentmap/codec.ergo:127:12*/ value_5 := v.(json__Object)
+		/*line contentmap/codec.ergo:127:12*/ wv = ergo__WriteObject_entry(env, wv, value_5)
+	default:
+	}
+	/*line contentmap/codec.ergo:127:12*/ return wv
+}
+
+//line obs.go:9104
 
 func ergo__ReadNum(env *ergo__Env, r codec__Replay) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env)
@@ -31404,7 +31553,7 @@ func ergo__ReadNum(env *ergo__Env, r codec__Replay) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9094
+//line obs.go:9106
 
 func ergo__ReadSlice_5(env *ergo__Env, r codec__Replay) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env)
@@ -31423,7 +31572,7 @@ func ergo__ReadSlice_5(env *ergo__Env, r codec__Replay) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9096
+//line obs.go:9108
 
 func ergo__ReadObject(env *ergo__Env, r codec__Replay) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env)
@@ -31443,7 +31592,7 @@ func ergo__ReadObject(env *ergo__Env, r codec__Replay) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9098
+//line obs.go:9110
 
 func ergo__ReadValue(env *ergo__Env, r codec__Replay) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env)
@@ -31486,7 +31635,7 @@ func ergo__ReadValue(env *ergo__Env, r codec__Replay) (json__Value, error) {
 	}
 }
 
-//line obs.go:9100
+//line obs.go:9112
 
 func ergo__ReadNum_1(env *ergo__Env, r config__reader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env)
@@ -31496,7 +31645,7 @@ func ergo__ReadNum_1(env *ergo__Env, r config__reader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9102
+//line obs.go:9114
 
 func ergo__ReadSlice_13(env *ergo__Env, r config__reader) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env)
@@ -31515,7 +31664,7 @@ func ergo__ReadSlice_13(env *ergo__Env, r config__reader) ([]json__Value, error)
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9104
+//line obs.go:9116
 
 func ergo__ReadObject_1(env *ergo__Env, r config__reader) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env)
@@ -31535,7 +31684,7 @@ func ergo__ReadObject_1(env *ergo__Env, r config__reader) (json__Object, error) 
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9106
+//line obs.go:9118
 
 func ergo__ReadValue_1(env *ergo__Env, r config__reader) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env)
@@ -31578,7 +31727,7 @@ func ergo__ReadValue_1(env *ergo__Env, r config__reader) (json__Value, error) {
 	}
 }
 
-//line obs.go:9108
+//line obs.go:9120
 
 func ergo__ReadNum_2(env *ergo__Env, r http__queryReader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env)
@@ -31588,7 +31737,7 @@ func ergo__ReadNum_2(env *ergo__Env, r http__queryReader) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9110
+//line obs.go:9122
 
 func ergo__ReadSlice_21(env *ergo__Env, r http__queryReader) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env)
@@ -31607,7 +31756,7 @@ func ergo__ReadSlice_21(env *ergo__Env, r http__queryReader) ([]json__Value, err
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9112
+//line obs.go:9124
 
 func ergo__ReadObject_2(env *ergo__Env, r http__queryReader) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env)
@@ -31627,7 +31776,7 @@ func ergo__ReadObject_2(env *ergo__Env, r http__queryReader) (json__Object, erro
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9114
+//line obs.go:9126
 
 func ergo__ReadValue_2(env *ergo__Env, r http__queryReader) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env)
@@ -31670,7 +31819,7 @@ func ergo__ReadValue_2(env *ergo__Env, r http__queryReader) (json__Value, error)
 	}
 }
 
-//line obs.go:9116
+//line obs.go:9128
 
 func ergo__ReadNum_3(env *ergo__Env, r json__Reader_1) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env)
@@ -31680,7 +31829,7 @@ func ergo__ReadNum_3(env *ergo__Env, r json__Reader_1) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9118
+//line obs.go:9130
 
 func ergo__ReadSlice_29(env *ergo__Env, r json__Reader_1) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env)
@@ -31699,7 +31848,7 @@ func ergo__ReadSlice_29(env *ergo__Env, r json__Reader_1) ([]json__Value, error)
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9120
+//line obs.go:9132
 
 func ergo__ReadObject_3(env *ergo__Env, r json__Reader_1) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env)
@@ -31719,7 +31868,7 @@ func ergo__ReadObject_3(env *ergo__Env, r json__Reader_1) (json__Object, error) 
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9122
+//line obs.go:9134
 
 func ergo__ReadValue_3(env *ergo__Env, r json__Reader_1) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env)
@@ -31762,7 +31911,7 @@ func ergo__ReadValue_3(env *ergo__Env, r json__Reader_1) (json__Value, error) {
 	}
 }
 
-//line obs.go:9124
+//line obs.go:9136
 
 func ergo__ReadNum_4(env *ergo__Env, r json__Stream) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ v, err := r.Number(env)
@@ -31772,7 +31921,7 @@ func ergo__ReadNum_4(env *ergo__Env, r json__Stream) (json__Num, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__ParseNum(env, string(v))
 }
 
-//line obs.go:9126
+//line obs.go:9138
 
 func ergo__ReadSlice_37(env *ergo__Env, r json__Stream) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginList(env)
@@ -31791,7 +31940,7 @@ func ergo__ReadSlice_37(env *ergo__Env, r json__Stream) ([]json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ return out, nil
 }
 
-//line obs.go:9128
+//line obs.go:9140
 
 func ergo__ReadObject_4(env *ergo__Env, r json__Stream) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ err := r.BeginObject(env)
@@ -31811,7 +31960,7 @@ func ergo__ReadObject_4(env *ergo__Env, r json__Stream) (json__Object, error) {
 	/*line contentmap/codec.ergo:127:12*/ return json__Object{Members: members}, nil
 }
 
-//line obs.go:9130
+//line obs.go:9142
 
 func ergo__ReadValue_4(env *ergo__Env, r json__Stream) (json__Value, error) {
 	/*line contentmap/codec.ergo:127:12*/ kind := r.Peek(env)
@@ -31854,7 +32003,7 @@ func ergo__ReadValue_4(env *ergo__Env, r json__Stream) (json__Value, error) {
 	}
 }
 
-//line obs.go:9132
+//line obs.go:9144
 
 var ergo__Witness_17 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -31893,133 +32042,133 @@ func compiler_scontentmap__EncodeCachedPayload(env *ergo__Env, out content__Mapp
 	/*line contentmap/codec.ergo:42:5*/ return ergo__compiler_scontentmap__EncodeCachedPayloadOwned(env, ergo__CloneMappedErgo(out))
 }
 
-//line obs.go:9167
+//line obs.go:9179
 
 func content__NewSpan(start uint32, end uint32) content__SourceSpan {
 	/*line std/content/content.ergo:118:1*/ return content__SourceSpan{Start: start, End: end}
 }
 
-//line obs.go:9169
+//line obs.go:9181
 
 func dense__NewMono_i3315485141() dense__Table[compiler_scheck_sstore__Func] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Func]{rows: []compiler_scheck_sstore__Func{}}
 }
 
-//line obs.go:9171
+//line obs.go:9183
 
 func dense__NewMono_i2231727100() dense__Table[compiler_scheck_sstore__Var] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Var]{rows: []compiler_scheck_sstore__Var{}}
 }
 
-//line obs.go:9173
+//line obs.go:9185
 
 func dense__NewMono_i3042907964() dense__Table[compiler_scheck_sstore__TypeName] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__TypeName]{rows: []compiler_scheck_sstore__TypeName{}}
 }
 
-//line obs.go:9175
+//line obs.go:9187
 
 func dense__NewMono_i207165618() dense__Table[compiler_scheck_sstore__Const] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Const]{rows: []compiler_scheck_sstore__Const{}}
 }
 
-//line obs.go:9177
+//line obs.go:9189
 
 func dense__NewMono_i1771791542() dense__Table[compiler_scheck_sstore__Context_1] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Context_1]{rows: []compiler_scheck_sstore__Context_1{}}
 }
 
-//line obs.go:9179
+//line obs.go:9191
 
 func dense__NewMono_i4103937029() dense__Table[compiler_scheck_sstore__Law] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Law]{rows: []compiler_scheck_sstore__Law{}}
 }
 
-//line obs.go:9181
+//line obs.go:9193
 
 func dense__NewMono_i3498542131() dense__Table[compiler_scheck_sstore__Test] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__Test]{rows: []compiler_scheck_sstore__Test{}}
 }
 
-//line obs.go:9183
+//line obs.go:9195
 
 func dense__NewMono_i3202745252() dense__Table[compiler_scheck_sstore__PkgName] {
 	/*line std/dense/dense.ergo:132:25*/ return dense__Table[compiler_scheck_sstore__PkgName]{rows: []compiler_scheck_sstore__PkgName{}}
 }
 
-//line obs.go:9185
+//line obs.go:9197
 
 func dense__NewInterner[T comparable]() dense__Interner[T] {
 	/*line std/dense/intern.ergo:27:47*/ return dense__Interner[T]{ids: map[T]dense__ID[T]{}, rows: []T{}}
 }
 
-//line obs.go:9187
+//line obs.go:9199
 
 func dense__NewInternerMono_i4128569600() dense__Interner[compiler_scheck_sstore__TKey] {
 	/*line std/dense/intern.ergo:27:47*/ return dense__Interner[compiler_scheck_sstore__TKey]{ids: map[compiler_scheck_sstore__TKey]dense__ID[compiler_scheck_sstore__TKey]{}, rows: []compiler_scheck_sstore__TKey{}}
 }
 
-//line obs.go:9189
+//line obs.go:9201
 
 func dense__NewColMono_i229794944() dense__Col[compiler_scheck_sstore__TKey, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__TKey, bool]{xs: []bool{}}
 }
 
-//line obs.go:9191
+//line obs.go:9203
 
 func dense__NewSideMono_i3570656575(zero compiler_scheck_sstore__XRef) dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, compiler_scheck_sstore__XRef]{xs: []compiler_scheck_sstore__XRef{}, zero: zero}
 }
 
-//line obs.go:9193
+//line obs.go:9205
 
 func dense__NewSideMono_i3790158436(zero []compiler_scheck_sstore__ClaimLayout) dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, []compiler_scheck_sstore__ClaimLayout]{xs: [][]compiler_scheck_sstore__ClaimLayout{}, zero: zero}
 }
 
-//line obs.go:9195
+//line obs.go:9207
 
 func dense__NewSideMono_i229794944(zero bool) dense__Side[compiler_scheck_sstore__TKey, bool] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, bool]{xs: []bool{}, zero: zero}
 }
 
-//line obs.go:9197
+//line obs.go:9209
 
 func dense__ColOfMono_i520772626(c dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]], id dense__ID[compiler_scheck_sstore__FunctionClaim]) dense__ID[compiler_scheck_sstore__TKey] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9199
+//line obs.go:9211
 
 func dense__ColOfMono_i2822413395(c dense__Col[compiler_scheck_sstore__FunctionClaim, []bool], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9201
+//line obs.go:9213
 
 func dense__ColOfMono_i2794223880(c dense__Col[compiler_scheck_sstore__FunctionClaim, []int], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []int {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9203
+//line obs.go:9215
 
 func dense__ColOfMono_i1112162161(c dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm], id dense__ID[compiler_scheck_sstore__FunctionClaim]) [][]compiler_scheck_sstore__ClaimTerm {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9205
+//line obs.go:9217
 
 func dense__ColOfMono_i2255260719(c dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember], id dense__ID[compiler_scheck_sstore__FunctionClaim]) []compiler_scheck_sstore__FunctionMember {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9207
+//line obs.go:9219
 
 func dense__ColOfMono_i356554207(c dense__Col[compiler_scheck_sstore__FunctionClaim, bool], id dense__ID[compiler_scheck_sstore__FunctionClaim]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9209
+//line obs.go:9221
 
 func dense__nextMono_i2183611865(n int) dense__ID[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -32028,7 +32177,7 @@ func dense__nextMono_i2183611865(n int) dense__ID[compiler_scheck_sstore__Functi
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_scheck_sstore__FunctionClaim]{n: uint32(n)}
 }
 
-//line obs.go:9211
+//line obs.go:9223
 
 type tz__Offset struct {
 	Abbreviation string
@@ -32081,7 +32230,7 @@ func schedule__grow(base time.Duration, factor float64, cap_1 time.Duration, run
 	/*line std/schedule/schedule.ergo:377:1*/ return time.Duration(ergo.FloatToInt64(x))
 }
 
-//line obs.go:9246
+//line obs.go:9258
 
 func schedule__scale(d time.Duration, f float64) time.Duration {
 	/*line std/schedule/schedule.ergo:383:1*/ x := float64(float64(int64(d)) * f)
@@ -32091,13 +32240,13 @@ func schedule__scale(d time.Duration, f float64) time.Duration {
 	/*line std/schedule/schedule.ergo:387:1*/ return time.Duration(ergo.FloatToInt64(x))
 }
 
-//line obs.go:9248
+//line obs.go:9260
 
 func schedule__unit(seed uint64, n int) float64 {
 	/*line std/schedule/schedule.ergo:393:1*/ return float64(schedule__mix(seed+uint64(n))>>int(11)) / 9.007199254740992e+15
 }
 
-//line obs.go:9250
+//line obs.go:9262
 
 func (t time__Time) Add(d time.Duration) time__Time {
 	/*line std/time/time.ergo:127:1*/ ns := int64(d)
@@ -32124,7 +32273,7 @@ func (t time__Time) Add(d time.Duration) time__Time {
 	/*line std/time/time.ergo:142:1*/ return time__Time{sec: s, nsec: n, mono: kept, hasMono: keep}
 }
 
-//line obs.go:9252
+//line obs.go:9264
 
 func (e cron__Expr) Next(env *ergo__Env, z tz__Zone, t time__Time) option__Option[time__Time] {
 	/*line std/cron/next.ergo:19:1*/ env.task.Check()
@@ -32358,7 +32507,7 @@ func (e cron__Expr) Next(env *ergo__Env, z tz__Zone, t time__Time) option__Optio
 	}
 }
 
-//line obs.go:9254
+//line obs.go:9266
 
 func (t time__Time) Sub(u time__Time) time.Duration {
 	/*line std/time/time.ergo:171:1*/ if t.hasMono && u.hasMono {
@@ -32404,25 +32553,25 @@ func (t time__Time) Sub(u time__Time) time.Duration {
 	/*line std/time/time.ergo:203:1*/ return time.Duration(int64(9223372036854775807))
 }
 
-//line obs.go:9256
+//line obs.go:9268
 
 func slices__CloneMono_1_i2106431708(xs []compiler_scheck_sstore__BodyMeter) []compiler_scheck_sstore__BodyMeter {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sstore__BodyMeter](slices.Clip[[]compiler_scheck_sstore__BodyMeter, compiler_scheck_sstore__BodyMeter](xs))
 }
 
-//line obs.go:9258
+//line obs.go:9270
 
 func slices__WithCapacityMono_i3240181594(n int) []compiler_scheck_srows__bodyResult {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_srows__bodyResult, 0, n)
 }
 
-//line obs.go:9260
+//line obs.go:9272
 
 func slices__WithCapacityMono_i2996198199(n int) []compiler_scheck_srows__bodySpan {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_srows__bodySpan, 0, n)
 }
 
-//line obs.go:9262
+//line obs.go:9274
 
 func ergo__Clonesite(v compiler_scheck_srows__site) compiler_scheck_srows__site {
 	c := v
@@ -32446,7 +32595,7 @@ func dense__IDIndexMono_i2427209043(id dense__ID[compiler_ssyntax__Tok]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9282
+//line obs.go:9294
 
 func dense__CountIDAtMono_i2427209043(c dense__Count[compiler_ssyntax__Tok], i int) dense__ID[compiler_ssyntax__Tok] {
 	/*line std/dense/dense.ergo:396:1*/ if i < 0 || i >= int(c.n) {
@@ -32455,7 +32604,7 @@ func dense__CountIDAtMono_i2427209043(c dense__Count[compiler_ssyntax__Tok], i i
 	/*line std/dense/dense.ergo:399:1*/ return dense__ID[compiler_ssyntax__Tok]{n: uint32(i)}
 }
 
-//line obs.go:9284
+//line obs.go:9296
 
 func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x dense__ID[compiler_ssyntax__Node]) bool {
 	/*line std/slices/slices.ergo:249:1*/ for _, y := range xs {
@@ -32466,7 +32615,7 @@ func slices__ContainsMono_i3320569705(xs []dense__ID[compiler_ssyntax__Node], x 
 	/*line std/slices/slices.ergo:254:1*/ return false
 }
 
-//line obs.go:9286
+//line obs.go:9298
 
 func ergo__GoIEEETable() *go__hash_scrc32.Table {
 	return (*go__hash_scrc32.Table)(go__hash_scrc32.IEEETable)
@@ -32476,7 +32625,7 @@ func dense__ColInMono_i1795292127(c dense__Col[dense__Str, dense__Opt[compiler_s
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:9292
+//line obs.go:9304
 
 func ergo__CloneclaimCandidate(v compiler_scheck_sexpr__claimCandidate) compiler_scheck_sexpr__claimCandidate {
 	c := v
@@ -32499,27 +32648,27 @@ func strings__IndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:77:44*/ return go__strings.IndexAny(s, chars)
 }
 
-//line obs.go:9311
+//line obs.go:9323
 
 // solverUseful copies its owned arguments into ergo__compiler_scheck_sexpr__solverUsefulOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (sp *compiler_scheck_sexpr__mcPatSpace) solverUseful(env *ergo__Env, rows0 [][]compiler_scheck_sexpr__mcCell, q0 []compiler_scheck_sexpr__mcCell) bool {
 	/*line check/expr/match_checks.ergo:1332:5*/ return sp.ergo__compiler_scheck_sexpr__solverUsefulOwned(env, ergo__CloneSlice_15(rows0), slices.Clone[[]compiler_scheck_sexpr__mcCell, compiler_scheck_sexpr__mcCell](q0))
 }
 
-//line obs.go:9314
+//line obs.go:9326
 
 // compiler_slower__variantsStore copies its owned arguments into ergo__compiler_slower__variantsStoreOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func compiler_slower__variantsStore(env *ergo__Env, s0 compiler_scheck_sstore__Store, u compiler_scheck_sinfer__Unions, t dense__ID[compiler_scheck_sstore__TKey]) []dense__ID[compiler_scheck_sstore__TKey] {
 	/*line lower/cache.ergo:1651:5*/ return ergo__compiler_slower__variantsStoreOwned(env, ergo__CloneStore(s0), u, t)
 }
 
-//line obs.go:9317
+//line obs.go:9329
 
 func slices__WithCapacityMono_i2306030532(n int) []compiler_slower__matchArm {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_slower__matchArm, 0, n)
 }
 
-//line obs.go:9319
+//line obs.go:9331
 
 func ergo__Clonefstate(v compiler_snative__fstate) compiler_snative__fstate {
 	c := v
@@ -32552,19 +32701,19 @@ func dense__ColSetOfMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl,
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9348
+//line obs.go:9360
 
 func dense__NewStack[T any]() dense__Stack[T] {
 	/*line std/dense/dense.ergo:557:30*/ return dense__Stack[T]{items: []T{}, top: 0}
 }
 
-//line obs.go:9350
+//line obs.go:9362
 
 func dense__NewStackMono_i1188892464() dense__Stack[compiler_scheck_sbind__local] {
 	/*line std/dense/dense.ergo:557:30*/ return dense__Stack[compiler_scheck_sbind__local]{items: []compiler_scheck_sbind__local{}, top: 0}
 }
 
-//line obs.go:9352
+//line obs.go:9364
 
 func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PNode, uint32], id dense__ID[compiler_scheck_sstore__PNode], v uint32) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -32574,7 +32723,7 @@ func dense__SideSideSetMono_i211582394(s *dense__Side[compiler_scheck_sstore__PN
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:9354
+//line obs.go:9366
 
 func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__PNode, uint8], id dense__ID[compiler_scheck_sstore__PNode], v uint8) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -32584,7 +32733,7 @@ func dense__SideSideSetMono_i1585289469(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:9356
+//line obs.go:9368
 
 func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef], id dense__ID[compiler_scheck_sstore__PNode], v compiler_scheck_sstore__XRef) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -32594,7 +32743,7 @@ func dense__SideSideSetMono_i2689670784(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:9358
+//line obs.go:9370
 
 func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]], id dense__ID[compiler_scheck_sstore__PNode], v dense__Opt[dense__Str]) {
 	/*line std/dense/dense.ergo:474:1*/ i := int(id.n)
@@ -32604,13 +32753,13 @@ func dense__SideSideSetMono_i4261840121(s *dense__Side[compiler_scheck_sstore__P
 	/*line std/dense/dense.ergo:478:1*/ s.xs[i] = v
 }
 
-//line obs.go:9360
+//line obs.go:9372
 
 func dense__ColOfMono_i4263849130(c dense__Col[compiler_scontentmap__TopDeclTag, dense__Opt[dense__Str]], id dense__ID[compiler_scontentmap__TopDeclTag]) dense__Opt[dense__Str] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9362
+//line obs.go:9374
 
 func dense__OptUnpackMono_i290092329(o dense__Opt[dense__Str]) option__Option[dense__ID[dense__Str]] {
 	/*line std/dense/dense.ergo:62:1*/ if o.n == uint32(0) {
@@ -32619,13 +32768,13 @@ func dense__OptUnpackMono_i290092329(o dense__Opt[dense__Str]) option__Option[de
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[dense__Str]]{}.of0(option__Some[dense__ID[dense__Str]]{Value: dense__ID[dense__Str]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:9364
+//line obs.go:9376
 
 func dense__ColOfMono_i24828376(c dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]], id dense__ID[dense__Str]) dense__Opt[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9366
+//line obs.go:9378
 
 func dense__OptUnpackMono_i239677314(o dense__Opt[compiler_slawcache__EntryTag]) option__Option[dense__ID[compiler_slawcache__EntryTag]] {
 	/*line std/dense/dense.ergo:62:1*/ if o.n == uint32(0) {
@@ -32634,37 +32783,37 @@ func dense__OptUnpackMono_i239677314(o dense__Opt[compiler_slawcache__EntryTag])
 	/*line std/dense/dense.ergo:65:1*/ return option__Option[dense__ID[compiler_slawcache__EntryTag]]{}.of0(option__Some[dense__ID[compiler_slawcache__EntryTag]]{Value: dense__ID[compiler_slawcache__EntryTag]{n: o.n - uint32(1)}})
 }
 
-//line obs.go:9368
+//line obs.go:9380
 
 func dense__ColOfMono_i3069869610(c dense__Col[compiler_slawcache__EntryTag, bool], id dense__ID[compiler_slawcache__EntryTag]) bool {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9370
+//line obs.go:9382
 
 func dense__ColSetOfMono_i2299470299(c *dense__Col[compiler_slawcache__EntryTag, uint32], id dense__ID[compiler_slawcache__EntryTag], v uint32) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9372
+//line obs.go:9384
 
 func dense__ColOfMono_i2309703479(c dense__Col[compiler_slawcache__EntryTag, string], id dense__ID[compiler_slawcache__EntryTag]) string {
 	/*line std/dense/dense.ergo:434:41*/ return c.xs[int(id.n)]
 }
 
-//line obs.go:9374
+//line obs.go:9386
 
 func dense__ColSetOfMono_i2309703479(c *dense__Col[compiler_slawcache__EntryTag, string], id dense__ID[compiler_slawcache__EntryTag], v string) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9376
+//line obs.go:9388
 
 func dense__ColSetOfMono_i3069869610(c *dense__Col[compiler_slawcache__EntryTag, bool], id dense__ID[compiler_slawcache__EntryTag], v bool) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9378
+//line obs.go:9390
 
 func json__Decode[T any](env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, T) (struct{}, error)
@@ -32715,7 +32864,7 @@ func json__Decode[T any](env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:743:1*/ return v, nil
 }
 
-//line obs.go:9401
+//line obs.go:9413
 
 func json__DecodeMono_i3573508670(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -32766,7 +32915,7 @@ func json__DecodeMono_i3573508670(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:743:1*/ return v, nil
 }
 
-//line obs.go:9424
+//line obs.go:9436
 
 func json__ParseNum(env *ergo__Env, text_1 string) (json__Num, error) {
 	/*line std/json/value.ergo:106:1*/ var res_1 ergoFlat[json__Num, ergo.JSONMalformed]
@@ -32776,7 +32925,7 @@ func json__ParseNum(env *ergo__Env, text_1 string) (json__Num, error) {
 	/*line std/json/value.ergo:113:1*/ return res_1.Val, nil
 }
 
-//line obs.go:9426
+//line obs.go:9438
 
 func (r codec__Replay) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/codec/codec.ergo:362:1*/ env.task.Check()
@@ -32802,7 +32951,7 @@ func (r codec__Replay) Peek(env *ergo__Env) ergo__WireKind {
 	}
 }
 
-//line obs.go:9428
+//line obs.go:9440
 
 func (r codec__Replay) TakeNull(env *ergo__Env) bool {
 	/*line std/codec/codec.ergo:352:1*/ env.task.Check()
@@ -32817,7 +32966,7 @@ func (r codec__Replay) TakeNull(env *ergo__Env) bool {
 	}
 }
 
-//line obs.go:9430
+//line obs.go:9442
 
 func (r codec__Replay) Number(env *ergo__Env) (string, error) {
 	/*line std/codec/codec.ergo:384:1*/ env.task.Check()
@@ -32845,7 +32994,7 @@ func (r codec__Replay) Number(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:9432
+//line obs.go:9444
 
 func (r config__reader) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/config/reader.ergo:114:1*/ env.task.Check()
@@ -32901,7 +33050,7 @@ func (r config__reader) Peek(env *ergo__Env) ergo__WireKind {
 	}
 }
 
-//line obs.go:9434
+//line obs.go:9446
 
 func (r config__reader) TakeNull(env *ergo__Env) bool {
 	/*line std/config/reader.ergo:94:1*/ env.task.Check()
@@ -32942,7 +33091,7 @@ func (r config__reader) TakeNull(env *ergo__Env) bool {
 	}
 }
 
-//line obs.go:9436
+//line obs.go:9448
 
 func (r config__reader) Number(env *ergo__Env) (string, error) {
 	/*line std/config/reader.ergo:145:1*/ env.task.Check()
@@ -32977,7 +33126,7 @@ func (r config__reader) Number(env *ergo__Env) (string, error) {
 	/*line std/config/reader.ergo:162:1*/ return "", v_4
 }
 
-//line obs.go:9438
+//line obs.go:9450
 
 func (r http__queryReader) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/http/query.ergo:148:1*/ env.task.Check()
@@ -33010,13 +33159,13 @@ func (r http__queryReader) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/http/query.ergo:159:1*/ return ergo__WireKind{}.of6(ergo__WireEnd{})
 }
 
-//line obs.go:9440
+//line obs.go:9452
 
 func (r http__queryReader) TakeNull() bool {
 	/*line std/http/query.ergo:146:36*/ return false
 }
 
-//line obs.go:9442
+//line obs.go:9454
 
 func (r http__queryReader) Number(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:162:1*/ env.task.Check()
@@ -33038,7 +33187,7 @@ func (r http__queryReader) Number(env *ergo__Env) (string, error) {
 	/*line std/http/query.ergo:169:1*/ return v, nil
 }
 
-//line obs.go:9444
+//line obs.go:9456
 
 func (r json__Reader_1) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/json/json.ergo:445:1*/ env.task.Check()
@@ -33061,7 +33210,7 @@ func (r json__Reader_1) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/json/json.ergo:453:1*/ return ergo__WireKind{}.of6(ergo__WireEnd{})
 }
 
-//line obs.go:9446
+//line obs.go:9458
 
 func (r json__Reader_1) TakeNull(env *ergo__Env) bool {
 	/*line std/json/json.ergo:443:1*/ env.task.Check()
@@ -33069,7 +33218,7 @@ func (r json__Reader_1) TakeNull(env *ergo__Env) bool {
 	/*line std/json/json.ergo:443:31*/ return v
 }
 
-//line obs.go:9448
+//line obs.go:9460
 
 func (r json__Reader_1) Number(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:456:1*/ env.task.Check()
@@ -33083,7 +33232,7 @@ func (r json__Reader_1) Number(env *ergo__Env) (string, error) {
 	/*line std/json/json.ergo:461:1*/ return v, nil
 }
 
-//line obs.go:9450
+//line obs.go:9462
 
 func (r json__Stream) Peek(env *ergo__Env) ergo__WireKind {
 	/*line std/json/stream.ergo:1197:1*/ env.task.Check()
@@ -33138,7 +33287,7 @@ func (r json__Stream) Peek(env *ergo__Env) ergo__WireKind {
 	}
 }
 
-//line obs.go:9452
+//line obs.go:9464
 
 func (r json__Stream) TakeNull(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:1182:1*/ env.task.Check()
@@ -33175,7 +33324,7 @@ func (r json__Stream) TakeNull(env *ergo__Env) bool {
 	}
 }
 
-//line obs.go:9454
+//line obs.go:9466
 
 func (r json__Stream) Number(env *ergo__Env) (string, error) {
 	/*line std/json/stream.ergo:1212:1*/ env.task.Check()
@@ -33264,7 +33413,7 @@ func (r json__Stream) Number(env *ergo__Env) (string, error) {
 	}
 }
 
-//line obs.go:9456
+//line obs.go:9468
 
 var ergo__Witness_18 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -33302,55 +33451,55 @@ func json__NewText() json__Text_1 {
 	/*line std/json/json.ergo:339:22*/ return json__Text_1(&ergo__opstextAsText{v: json__text{comma: false, html: false, out: []uint8{}}, env: nil})
 }
 
-//line obs.go:9490
+//line obs.go:9502
 
 func dense__NewCountMono_i2183611865() dense__Count[compiler_scheck_sstore__FunctionClaim] {
 	/*line std/dense/dense.ergo:359:30*/ return dense__Count[compiler_scheck_sstore__FunctionClaim]{n: uint32(0)}
 }
 
-//line obs.go:9492
+//line obs.go:9504
 
 func dense__NewColMono_i520772626() dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, dense__ID[compiler_scheck_sstore__TKey]]{xs: []dense__ID[compiler_scheck_sstore__TKey]{}}
 }
 
-//line obs.go:9494
+//line obs.go:9506
 
 func dense__NewColMono_i2822413395() dense__Col[compiler_scheck_sstore__FunctionClaim, []bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []bool]{xs: [][]bool{}}
 }
 
-//line obs.go:9496
+//line obs.go:9508
 
 func dense__NewColMono_i2794223880() dense__Col[compiler_scheck_sstore__FunctionClaim, []int] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []int]{xs: [][]int{}}
 }
 
-//line obs.go:9498
+//line obs.go:9510
 
 func dense__NewColMono_i1112162161() dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, [][]compiler_scheck_sstore__ClaimTerm]{xs: [][][]compiler_scheck_sstore__ClaimTerm{}}
 }
 
-//line obs.go:9500
+//line obs.go:9512
 
 func dense__NewColMono_i2255260719() dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, []compiler_scheck_sstore__FunctionMember]{xs: [][]compiler_scheck_sstore__FunctionMember{}}
 }
 
-//line obs.go:9502
+//line obs.go:9514
 
 func dense__NewColMono_i356554207() dense__Col[compiler_scheck_sstore__FunctionClaim, bool] {
 	/*line std/dense/dense.ergo:421:32*/ return dense__Col[compiler_scheck_sstore__FunctionClaim, bool]{xs: []bool{}}
 }
 
-//line obs.go:9504
+//line obs.go:9516
 
 func dense__NewSideMono_i3848774760(zero []dense__ID[compiler_scheck_sstore__FunctionClaim]) dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__TKey, []dense__ID[compiler_scheck_sstore__FunctionClaim]]{xs: [][]dense__ID[compiler_scheck_sstore__FunctionClaim]{}, zero: zero}
 }
 
-//line obs.go:9506
+//line obs.go:9518
 
 type tz__when struct {
 	On   tz__day
@@ -33361,7 +33510,7 @@ func math__Pow(x float64, y float64) float64 {
 	/*line std/math/math.ergo:35:41*/ return go__math.Pow(x, y)
 }
 
-//line obs.go:9513
+//line obs.go:9525
 
 func schedule__mix(x uint64) uint64 {
 	/*line std/schedule/schedule.ergo:398:1*/ z := x + uint64(11400714819323198485)
@@ -33370,7 +33519,7 @@ func schedule__mix(x uint64) uint64 {
 	/*line std/schedule/schedule.ergo:401:1*/ return z ^ z>>int(31)
 }
 
-//line obs.go:9515
+//line obs.go:9527
 
 func (z tz__Zone) Civil(t time__Time) civil__DateTime {
 	/*line std/tz/zone.ergo:85:1*/ var o tz__Offset
@@ -33516,7 +33665,7 @@ func (z tz__Zone) Civil(t time__Time) civil__DateTime {
 	}
 }
 
-//line obs.go:9517
+//line obs.go:9529
 
 type civil__DateTime struct {
 	Time civil__TimeOfDay
@@ -33527,13 +33676,13 @@ func (d civil__Date) Year() int {
 	/*line std/civil/date.ergo:78:24*/ return int(civil__civilFromDays(int64(d.day)).year)
 }
 
-//line obs.go:9524
+//line obs.go:9536
 
 func cron__wallMinute(dt civil__DateTime) int64 {
 	/*line std/cron/wall.ergo:49:1*/ return dt.Date.UnixDays()*int64(1440) + int64(dt.Time.Hour()*60+dt.Time.Minute())
 }
 
-//line obs.go:9526
+//line obs.go:9538
 
 func cron__gapBehind(env *ergo__Env, z tz__Zone, t time__Time) int64 {
 	/*line std/cron/next.ergo:129:1*/ env.task.Check()
@@ -33566,7 +33715,7 @@ func cron__gapBehind(env *ergo__Env, z tz__Zone, t time__Time) int64 {
 	/*line std/cron/next.ergo:135:1*/ return g
 }
 
-//line obs.go:9528
+//line obs.go:9540
 
 func (e cron__Expr) nextAt(w int64, limit int) option__Option[int64] {
 	/*line std/cron/wall.ergo:144:1*/ at := w + int64(1)
@@ -33785,7 +33934,7 @@ func (e cron__Expr) nextAt(w int64, limit int) option__Option[int64] {
 	}
 }
 
-//line obs.go:9530
+//line obs.go:9542
 
 func (z tz__Zone) CompatibleShift(dt civil__DateTime) struct {
 	F0 time__Time
@@ -33823,7 +33972,7 @@ func (z tz__Zone) CompatibleShift(dt civil__DateTime) struct {
 	}{F0: time__Unix(u-before, ns), F1: time.Duration((after - before) * int64(1000000000))}
 }
 
-//line obs.go:9535
+//line obs.go:9547
 
 func cron__wallOf(w int64) civil__DateTime {
 	/*line std/cron/wall.ergo:56:38*/ {
@@ -33839,13 +33988,13 @@ func cron__wallOf(w int64) civil__DateTime {
 	}
 }
 
-//line obs.go:9537
+//line obs.go:9549
 
 func (t time__Time) After(u time__Time) bool {
 	/*line std/time/time.ergo:227:34*/ return u.Before(t)
 }
 
-//line obs.go:9539
+//line obs.go:9551
 
 func (e cron__Expr) earliestWithin(z tz__Zone, t time__Time, w int64, s time__Time, gap time.Duration, limit int) time__Time {
 	/*line std/cron/next.ergo:54:1*/ end := w + int64(gap)/int64(60000000000)
@@ -33916,7 +34065,7 @@ func (e cron__Expr) earliestWithin(z tz__Zone, t time__Time, w int64, s time__Ti
 	/*line std/cron/next.ergo:71:1*/ return best
 }
 
-//line obs.go:9541
+//line obs.go:9553
 
 // ergo__compiler_seval__tabbase64AlphabetV are base64Alphabet's results by the index of its arguments, each filled at its first call (tabulate.go).
 var ergo__compiler_seval__tabbase64AlphabetK [2]ergo.MemoFlag
@@ -33937,7 +34086,7 @@ func filepath__Split(path string) filepath__Parts {
 	/*line std/filepath/filepath.ergo:48:1*/ return filepath__Parts{Dir: dir, File: file}
 }
 
-//line obs.go:9557
+//line obs.go:9569
 
 type filepath__Parts struct {
 	Dir  string
@@ -33948,19 +34097,19 @@ func slices__WithCapacityMono_i3825601816(n int) [][]string {
 	/*line std/slices/slices.ergo:31:38*/ return make([][]string, 0, n)
 }
 
-//line obs.go:9564
+//line obs.go:9576
 
 func math__IsNaN(f float64) bool {
 	/*line std/math/math.ergo:151:29*/ return go__math.IsNaN(f)
 }
 
-//line obs.go:9566
+//line obs.go:9578
 
 func math__NaN() float64 {
 	/*line std/math/math.ergo:148:21*/ return go__math.NaN()
 }
 
-//line obs.go:9568
+//line obs.go:9580
 
 func strings__SplitN(s string, sep string, n int) []string {
 	/*line std/strings/strings.ergo:106:1*/ if n == 0 {
@@ -33970,31 +34119,31 @@ func strings__SplitN(s string, sep string, n int) []string {
 	/*line std/strings/strings.ergo:109:1*/ return r
 }
 
-//line obs.go:9570
+//line obs.go:9582
 
 func strings__LastIndexAny(s string, chars string) int {
 	/*line std/strings/strings.ergo:81:48*/ return go__strings.LastIndexAny(s, chars)
 }
 
-//line obs.go:9572
+//line obs.go:9584
 
 func strings__Count(s string, sub string) int {
 	/*line std/strings/strings.ergo:100:39*/ return go__strings.Count(s, sub)
 }
 
-//line obs.go:9574
+//line obs.go:9586
 
 func strings__EqualFold(s string, t string) bool {
 	/*line std/strings/strings.ergo:114:42*/ return go__strings.EqualFold(s, t)
 }
 
-//line obs.go:9576
+//line obs.go:9588
 
 func strings__ToValidUTF8(s string, replacement string) string {
 	/*line std/strings/strings.ergo:122:56*/ return go__strings.ToValidUTF8(s, replacement)
 }
 
-//line obs.go:9578
+//line obs.go:9590
 
 func strings__Cut(s string, sep string) option__Option[strings__Halves] {
 	/*line std/strings/strings.ergo:138:1*/ i := strings__Index(s, sep)
@@ -34005,43 +34154,43 @@ func strings__Cut(s string, sep string) option__Option[strings__Halves] {
 	}
 }
 
-//line obs.go:9580
+//line obs.go:9592
 
 func utf8__ValidRune(r int32) bool {
 	/*line std/utf8/utf8.ergo:41:30*/ return go__unicode_sutf8.ValidRune(r)
 }
 
-//line obs.go:9582
+//line obs.go:9594
 
 func utf8__RuneLen(r int32) int {
 	/*line std/utf8/utf8.ergo:45:27*/ return go__unicode_sutf8.RuneLen(r)
 }
 
-//line obs.go:9584
+//line obs.go:9596
 
 func utf8__IsDigit(r int32) bool {
 	/*line std/utf8/utf8.ergo:49:28*/ return go__unicode.IsDigit(r)
 }
 
-//line obs.go:9586
+//line obs.go:9598
 
 func utf8__IsLetter(r int32) bool {
 	/*line std/utf8/utf8.ergo:53:29*/ return go__unicode.IsLetter(r)
 }
 
-//line obs.go:9588
+//line obs.go:9600
 
 func utf8__IsUpper(r int32) bool {
 	/*line std/utf8/utf8.ergo:55:28*/ return go__unicode.IsUpper(r)
 }
 
-//line obs.go:9590
+//line obs.go:9602
 
 func utf8__IsSpace(r int32) bool {
 	/*line std/utf8/utf8.ergo:60:28*/ return go__unicode.IsSpace(r)
 }
 
-//line obs.go:9592
+//line obs.go:9604
 
 func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey], b []dense__ID[compiler_scheck_sstore__TKey]) bool {
 	/*line std/slices/slices.ergo:662:1*/ if len(a) != len(b) {
@@ -34055,19 +34204,19 @@ func slices__EqualMono_1_i1298541596(a []dense__ID[compiler_scheck_sstore__TKey]
 	/*line std/slices/slices.ergo:670:1*/ return true
 }
 
-//line obs.go:9594
+//line obs.go:9606
 
 func dense__NoIDMono_i3113427931() dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: uint32(0)}
 }
 
-//line obs.go:9596
+//line obs.go:9608
 
 func dense__ColPushMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9598
+//line obs.go:9610
 
 func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -34088,7 +34237,7 @@ func (t *dense__Table[T]) Put(v T) dense__ID[T] {
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[T]{n: uint32(n)}
 }
 
-//line obs.go:9600
+//line obs.go:9612
 
 func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Decl], v compiler_scheck_sstore__Decl) dense__ID[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -34109,25 +34258,25 @@ func dense__TablePutMono_i3113427931(t *dense__Table[compiler_scheck_sstore__Dec
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Decl]{n: uint32(n)}
 }
 
-//line obs.go:9602
+//line obs.go:9614
 
 func dense__ColPushMono_i2389044963(c *dense__Col[compiler_scheck_sstore__Decl, compiler_scheck_sstore__Prints], v compiler_scheck_sstore__Prints) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9604
+//line obs.go:9616
 
 func dense__IDOptOfMono_i3113427931(id dense__ID[compiler_scheck_sstore__Decl]) dense__Opt[compiler_scheck_sstore__Decl] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_scheck_sstore__Decl]{n: id.n + uint32(1)}
 }
 
-//line obs.go:9606
+//line obs.go:9618
 
 func dense__ColSetOfMono_i1795292127(c *dense__Col[dense__Str, dense__Opt[compiler_scheck_sstore__Decl]], id dense__ID[dense__Str], v dense__Opt[compiler_scheck_sstore__Decl]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9608
+//line obs.go:9620
 
 func option__GetOr[T any](o option__Option[T], fallback T) T {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -34142,7 +34291,7 @@ func option__GetOr[T any](o option__Option[T], fallback T) T {
 	}
 }
 
-//line obs.go:9610
+//line obs.go:9622
 
 func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	/*line std/option/option.ergo:67:1*/ s2 := o
@@ -34157,31 +34306,31 @@ func option__GetOrMono_i2515107422(o option__Option[int], fallback int) int {
 	}
 }
 
-//line obs.go:9612
+//line obs.go:9624
 
 func dense__NewSideMono_i211582394(zero uint32) dense__Side[compiler_scheck_sstore__PNode, uint32] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint32]{xs: []uint32{}, zero: zero}
 }
 
-//line obs.go:9614
+//line obs.go:9626
 
 func dense__NewSideMono_i1585289469(zero uint8) dense__Side[compiler_scheck_sstore__PNode, uint8] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, uint8]{xs: []uint8{}, zero: zero}
 }
 
-//line obs.go:9616
+//line obs.go:9628
 
 func dense__NewSideMono_i4261840121(zero dense__Opt[dense__Str]) dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, dense__Opt[dense__Str]]{xs: []dense__Opt[dense__Str]{}, zero: zero}
 }
 
-//line obs.go:9618
+//line obs.go:9630
 
 func dense__NewSideMono_i2689670784(zero compiler_scheck_sstore__XRef) dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef] {
 	/*line std/dense/dense.ergo:445:40*/ return dense__Side[compiler_scheck_sstore__PNode, compiler_scheck_sstore__XRef]{xs: []compiler_scheck_sstore__XRef{}, zero: zero}
 }
 
-//line obs.go:9620
+//line obs.go:9632
 
 func dense__CountNextMono_i239677314(c *dense__Count[compiler_slawcache__EntryTag]) dense__ID[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:363:1*/ var id dense__ID[compiler_slawcache__EntryTag]
@@ -34196,49 +34345,49 @@ func dense__CountNextMono_i239677314(c *dense__Count[compiler_slawcache__EntryTa
 	/*line std/dense/dense.ergo:365:1*/ return id
 }
 
-//line obs.go:9622
+//line obs.go:9634
 
 func dense__ColPushMono_i4088965098(c *dense__Col[compiler_slawcache__EntryTag, dense__ID[dense__Str]], v dense__ID[dense__Str]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9624
+//line obs.go:9636
 
 func dense__ColPushMono_i2309703479(c *dense__Col[compiler_slawcache__EntryTag, string], v string) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9626
+//line obs.go:9638
 
 func dense__ColPushMono_i3069869610(c *dense__Col[compiler_slawcache__EntryTag, bool], v bool) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9628
+//line obs.go:9640
 
 func dense__ColPushMono_i2299470299(c *dense__Col[compiler_slawcache__EntryTag, uint32], v uint32) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9630
+//line obs.go:9642
 
 func dense__ColPushMono_i2149849672(c *dense__Col[compiler_slawcache__EntryTag, dense__Opt[dense__Str]], v dense__Opt[dense__Str]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9632
+//line obs.go:9644
 
 func dense__IDOptOfMono_i239677314(id dense__ID[compiler_slawcache__EntryTag]) dense__Opt[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:50:33*/ return dense__Opt[compiler_slawcache__EntryTag]{n: id.n + uint32(1)}
 }
 
-//line obs.go:9634
+//line obs.go:9646
 
 func dense__ColSetOfMono_i24828376(c *dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]], id dense__ID[dense__Str], v dense__Opt[compiler_slawcache__EntryTag]) {
 	/*line std/dense/dense.ergo:437:51*/ c.xs[int(id.n)] = v
 }
 
-//line obs.go:9636
+//line obs.go:9648
 
 func json__parseNumOpened(env *ergo__Env, text_1 string) (json__Num, error) {
 	/*line std/json/value.ergo:123:1*/ var res_1 ergoFlat[json__Num, ergo.JSONMalformed]
@@ -34248,7 +34397,7 @@ func json__parseNumOpened(env *ergo__Env, text_1 string) (json__Num, error) {
 	/*line std/json/value.ergo:133:1*/ return res_1.Val, nil
 }
 
-//line obs.go:9638
+//line obs.go:9650
 
 func (s *json__scan) kind(env *ergo__Env) ergo__WireKind {
 	/*line std/json/stream.ergo:1002:9*/ var v json__tok
@@ -34276,7 +34425,7 @@ func (s *json__scan) kind(env *ergo__Env) ergo__WireKind {
 	/*line std/json/stream.ergo:1009:1*/ return ergo__WireKind{}.of6(ergo__WireEnd{})
 }
 
-//line obs.go:9640
+//line obs.go:9652
 
 func json__heldMono_i3777707501(s *json__scan, p json__place, x ergo__WireKind) json__got[ergo__WireKind] {
 	/*line std/json/stream.ergo:805:1*/ if s.starved {
@@ -34292,7 +34441,7 @@ func json__heldMono_i3777707501(s *json__scan, p json__place, x ergo__WireKind) 
 	/*line std/json/stream.ergo:815:1*/ return json__got[ergo__WireKind]{v: x, wrong: false, path: "", starved: false}
 }
 
-//line obs.go:9642
+//line obs.go:9654
 
 func (s *json__scan) takeNull(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:993:4*/ var v json__tok
@@ -34307,7 +34456,7 @@ func (s *json__scan) takeNull(env *ergo__Env) bool {
 	/*line std/json/stream.ergo:998:1*/ return true
 }
 
-//line obs.go:9644
+//line obs.go:9656
 
 func (s *json__scan) readNumber(env *ergo__Env) string {
 	/*line std/json/stream.ergo:865:9*/ var t json__tok
@@ -34337,7 +34486,7 @@ func (s *json__scan) readNumber(env *ergo__Env) string {
 	}
 }
 
-//line obs.go:9646
+//line obs.go:9658
 
 func json__EncodeMono_i3573508670(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -34373,19 +34522,19 @@ func json__EncodeMono_i3573508670(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:9669
+//line obs.go:9681
 
 func slices__WithCapacityMono_i2177123174(n int) []content__SpanMapping {
 	/*line std/slices/slices.ergo:31:38*/ return make([]content__SpanMapping, 0, n)
 }
 
-//line obs.go:9671
+//line obs.go:9683
 
 func slices__WithCapacityMono_i64865046(n int) []content__MapperDiag {
 	/*line std/slices/slices.ergo:31:38*/ return make([]content__MapperDiag, 0, n)
 }
 
-//line obs.go:9673
+//line obs.go:9685
 
 type tz__julian struct {
 	Day int
@@ -34543,13 +34692,13 @@ func (z tz__Zone) lookup(sec int64) tz__Offset {
 	/*line std/tz/zone.ergo:113:1*/ return z.kinds[z.kind[i]]
 }
 
-//line obs.go:9707
+//line obs.go:9719
 
 func (t time__Time) UnixSeconds() int64 {
 	/*line std/time/time.ergo:111:33*/ return t.sec
 }
 
-//line obs.go:9709
+//line obs.go:9721
 
 func civil__DateTimeOf(t time__Time) civil__DateTime {
 	/*line std/civil/clock.ergo:61:1*/ days := civil__floorDiv(t.UnixSeconds(), int64(86400))
@@ -34562,7 +34711,7 @@ func civil__DateTimeOf(t time__Time) civil__DateTime {
 	/*line std/civil/clock.ergo:68:1*/ return civil__DateTime{Date: civil__Date{day: int32(days)}, Time: civil__TimeOfDay{ns: (t.UnixSeconds()-days*int64(86400))*int64(1000000000) + t.Nanosecond()}}
 }
 
-//line obs.go:9711
+//line obs.go:9723
 
 func time__Unix(sec int64, nsec int64) time__Time {
 	/*line std/time/time.ergo:73:1*/ s := sec
@@ -34579,13 +34728,13 @@ func time__Unix(sec int64, nsec int64) time__Time {
 	/*line std/time/time.ergo:84:1*/ return time__Time{sec: s, nsec: n, mono: int64(0), hasMono: false}
 }
 
-//line obs.go:9713
+//line obs.go:9725
 
 func (t time__Time) Nanosecond() int64 {
 	/*line std/time/time.ergo:114:32*/ return t.nsec
 }
 
-//line obs.go:9715
+//line obs.go:9727
 
 type civil__TimeOfDay struct {
 	ns int64
@@ -34626,25 +34775,25 @@ func civil__civilFromDays(days int64) civil__ymd {
 	/*line std/civil/date.ergo:196:1*/ return civil__ymd{year: if11, month: m, day: d}
 }
 
-//line obs.go:9731
+//line obs.go:9743
 
 func (d civil__Date) UnixDays() int64 {
 	/*line std/civil/date.ergo:63:30*/ return int64(d.day)
 }
 
-//line obs.go:9733
+//line obs.go:9745
 
 func (t civil__TimeOfDay) Hour() int {
 	/*line std/civil/clock.ergo:46:29*/ return int(t.ns / int64(3600000000000))
 }
 
-//line obs.go:9735
+//line obs.go:9747
 
 func (t civil__TimeOfDay) Minute() int {
 	/*line std/civil/clock.ergo:48:31*/ return int(t.ns / int64(60000000000) % int64(60))
 }
 
-//line obs.go:9737
+//line obs.go:9749
 
 func (z tz__Zone) Transitions(from time__Time, to time__Time) collections__Seq[tz__Transition] {
 	/*line std/tz/resolve.ergo:318:1*/ return collections__Seq[tz__Transition](func(env *ergo__Env, yield func(*ergo__Env, tz__Transition) (bool, error)) (struct{}, error) {
@@ -34713,7 +34862,7 @@ func (z tz__Zone) Transitions(from time__Time, to time__Time) collections__Seq[t
 	})
 }
 
-//line obs.go:9739
+//line obs.go:9751
 
 type tz__Transition struct {
 	Before tz__Offset
@@ -34805,7 +34954,7 @@ func cron__calOf(day int64) cron__cal {
 	/*line std/cron/wall.ergo:67:1*/ return cron__cal{day: day, year: arg, month: v, dom: arg_1, dow: v_1}
 }
 
-//line obs.go:9777
+//line obs.go:9789
 
 func cron__dayOf(w int64) int64 {
 	/*line std/cron/wall.ergo:53:28*/ if w >= int64(0) {
@@ -34815,7 +34964,7 @@ func cron__dayOf(w int64) int64 {
 	}
 }
 
-//line obs.go:9779
+//line obs.go:9791
 
 type cron__cal struct {
 	day   int64
@@ -34934,13 +35083,13 @@ func (c cron__cal) toward(day int64) cron__cal {
 	}
 }
 
-//line obs.go:9789
+//line obs.go:9801
 
 func (f cron__Field) Has(v int) bool {
 	/*line std/cron/expr.ergo:161:32*/ return v >= 0 && v < 64 && f.bits&cron__bit(v) != uint64(0)
 }
 
-//line obs.go:9791
+//line obs.go:9803
 
 func (c cron__cal) firstOfNext() cron__cal {
 	/*line std/cron/wall.ergo:88:1*/ ahead := cron__monthDays(c.year, c.month) - c.dom + 1
@@ -34961,7 +35110,7 @@ func (c cron__cal) firstOfNext() cron__cal {
 	/*line std/cron/wall.ergo:91:1*/ return cron__cal{day: c.day + int64(ahead), year: y, month: m, dom: 1, dow: (c.dow + ahead) % 7}
 }
 
-//line obs.go:9793
+//line obs.go:9805
 
 func (e cron__Expr) dayMatches(c cron__cal) bool {
 	/*line std/cron/wall.ergo:126:1*/ if e.Dom.star || e.Dow.star {
@@ -34970,7 +35119,7 @@ func (e cron__Expr) dayMatches(c cron__cal) bool {
 	/*line std/cron/wall.ergo:129:1*/ return e.Dom.Has(c.dom) || e.Dow.Has(c.dow)
 }
 
-//line obs.go:9795
+//line obs.go:9807
 
 func tz__wallSeconds(dt civil__DateTime) struct {
 	F0 int64
@@ -34983,7 +35132,7 @@ func tz__wallSeconds(dt civil__DateTime) struct {
 	}{F0: dt.Date.UnixDays()*int64(86400) + inDay/int64(1000000000), F1: inDay % int64(1000000000)}
 }
 
-//line obs.go:9800
+//line obs.go:9812
 
 func (z tz__Zone) showings(u int64) struct {
 	F0 int
@@ -35024,7 +35173,7 @@ func (z tz__Zone) showings(u int64) struct {
 	}{F0: found, F1: first, F2: last}
 }
 
-//line obs.go:9806
+//line obs.go:9818
 
 func (z tz__Zone) gapOf(u int64) struct {
 	F0 int64
@@ -35060,7 +35209,7 @@ func (z tz__Zone) gapOf(u int64) struct {
 	}{F0: int64(z.lookup(lo).Seconds), F1: int64(z.lookup(hi).Seconds), F2: lo}
 }
 
-//line obs.go:9812
+//line obs.go:9824
 
 func (t time__Time) Before(u time__Time) bool {
 	/*line std/time/time.ergo:219:1*/ if t.hasMono && u.hasMono {
@@ -35070,7 +35219,7 @@ func (t time__Time) Before(u time__Time) bool {
 	}
 }
 
-//line obs.go:9814
+//line obs.go:9826
 
 func cron__instantOf(z tz__Zone, w int64) time__Time {
 	/*line std/cron/next.ergo:47:1*/ var p struct {
@@ -35119,46 +35268,46 @@ func cron__instantOf(z tz__Zone, w int64) time__Time {
 	/*line std/cron/next.ergo:48:1*/ return s
 }
 
-//line obs.go:9816
+//line obs.go:9828
 
 // pad copies its owned arguments into ergo__compiler_scheck_sdiag__padOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (s compiler_scheck_sdiag__state) pad(n int) compiler_scheck_sdiag__state {
 	/*line check/diag/flow.ergo:546:5*/ return ergo__Clonestate(s).ergo__compiler_scheck_sdiag__padOwned(n)
 }
 
-//line obs.go:9819
+//line obs.go:9831
 
 // liveLoans copies its owned arguments into ergo__compiler_scheck_sdiag__liveLoansOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w *compiler_scheck_sdiag__walker) liveLoans(ws compiler_scheck_sstore__Store, wk compiler_scheck_sexpr__Pkg, wt compiler_scheck_sexpr__Typer, xs []compiler_scheck_sdiag__loan, ys []compiler_scheck_sdiag__loan) []compiler_scheck_sdiag__loan {
 	/*line check/diag/flow.ergo:528:5*/ return w.ergo__compiler_scheck_sdiag__liveLoansOwned(ws, wk, wt, slices.Clone[[]compiler_scheck_sdiag__loan, compiler_scheck_sdiag__loan](xs), ys)
 }
 
-//line obs.go:9822
+//line obs.go:9834
 
 // ownNames copies its owned arguments into ergo__compiler_scheck_sdiag__ownNamesOwned; its body is IR (FLIP F7, OWNED-WRAP-IR).
 func (w *compiler_scheck_sdiag__walker) ownNames(ws compiler_scheck_sstore__Store, wk compiler_scheck_sexpr__Pkg, t dense__ID[compiler_scheck_sstore__TKey], names0 []string) []string {
 	/*line check/diag/flow.ergo:423:5*/ return w.ergo__compiler_scheck_sdiag__ownNamesOwned(ws, wk, t, slices.Clone[[]string, string](names0))
 }
 
-//line obs.go:9825
+//line obs.go:9837
 
 func bits__RotateLeft32(x uint32, k int) uint32 {
 	/*line std/bits/bits.ergo:36:44*/ return go__math_sbits.RotateLeft32(x, k)
 }
 
-//line obs.go:9827
+//line obs.go:9839
 
 func math__Inf(sign int) float64 {
 	/*line std/math/math.ergo:145:29*/ return go__math.Inf(sign)
 }
 
-//line obs.go:9829
+//line obs.go:9841
 
 func math__IsInf(f float64, sign int) bool {
 	/*line std/math/math.ergo:155:39*/ return go__math.IsInf(f, sign)
 }
 
-//line obs.go:9831
+//line obs.go:9843
 
 func math__ToInt(f float64) (int, error) {
 	/*line std/math/math.ergo:251:1*/ var res ergoFlat[int, ergo.MathOutOfRange]
@@ -35168,175 +35317,175 @@ func math__ToInt(f float64) (int, error) {
 	/*line std/math/math.ergo:256:1*/ return res.Val, nil
 }
 
-//line obs.go:9833
+//line obs.go:9845
 
 func math__Abs(f float64) float64 {
 	/*line std/math/math.ergo:17:30*/ return go__math.Abs(f)
 }
 
-//line obs.go:9835
+//line obs.go:9847
 
 func math__Ceil(f float64) float64 {
 	/*line std/math/math.ergo:20:31*/ return go__math.Ceil(f)
 }
 
-//line obs.go:9837
+//line obs.go:9849
 
 func math__Floor(f float64) float64 {
 	/*line std/math/math.ergo:23:32*/ return go__math.Floor(f)
 }
 
-//line obs.go:9839
+//line obs.go:9851
 
 func math__Trunc(f float64) float64 {
 	/*line std/math/math.ergo:26:32*/ return go__math.Trunc(f)
 }
 
-//line obs.go:9841
+//line obs.go:9853
 
 func math__Round(f float64) float64 {
 	/*line std/math/math.ergo:29:32*/ return go__math.Round(f)
 }
 
-//line obs.go:9843
+//line obs.go:9855
 
 func math__Sqrt(f float64) float64 {
 	/*line std/math/math.ergo:32:31*/ return go__math.Sqrt(f)
 }
 
-//line obs.go:9845
+//line obs.go:9857
 
 func math__FMA(x float64, y float64, z float64) float64 {
 	/*line std/math/math.ergo:42:52*/ return go__math.FMA(x, y, z)
 }
 
-//line obs.go:9847
+//line obs.go:9859
 
 func math__Mod(x float64, y float64) float64 {
 	/*line std/math/math.ergo:45:41*/ return go__math.Mod(x, y)
 }
 
-//line obs.go:9849
+//line obs.go:9861
 
 func math__Log(f float64) float64 {
 	/*line std/math/math.ergo:49:30*/ return go__math.Log(f)
 }
 
-//line obs.go:9851
+//line obs.go:9863
 
 func math__Exp(f float64) float64 {
 	/*line std/math/math.ergo:53:30*/ return go__math.Exp(f)
 }
 
-//line obs.go:9853
+//line obs.go:9865
 
 func math__Sin(x float64) float64 {
 	/*line std/math/math.ergo:57:30*/ return go__math.Sin(x)
 }
 
-//line obs.go:9855
+//line obs.go:9867
 
 func math__Cos(x float64) float64 {
 	/*line std/math/math.ergo:64:30*/ return go__math.Cos(x)
 }
 
-//line obs.go:9857
+//line obs.go:9869
 
 func math__Tan(x float64) float64 {
 	/*line std/math/math.ergo:71:30*/ return go__math.Tan(x)
 }
 
-//line obs.go:9859
+//line obs.go:9871
 
 func math__Asin(x float64) float64 {
 	/*line std/math/math.ergo:78:31*/ return go__math.Asin(x)
 }
 
-//line obs.go:9861
+//line obs.go:9873
 
 func math__Acos(x float64) float64 {
 	/*line std/math/math.ergo:85:31*/ return go__math.Acos(x)
 }
 
-//line obs.go:9863
+//line obs.go:9875
 
 func math__Atan(x float64) float64 {
 	/*line std/math/math.ergo:92:31*/ return go__math.Atan(x)
 }
 
-//line obs.go:9865
+//line obs.go:9877
 
 func math__Atan2(y float64, x float64) float64 {
 	/*line std/math/math.ergo:102:43*/ return go__math.Atan2(y, x)
 }
 
-//line obs.go:9867
+//line obs.go:9879
 
 func math__Hypot(p float64, q float64) float64 {
 	/*line std/math/math.ergo:110:43*/ return go__math.Hypot(p, q)
 }
 
-//line obs.go:9869
+//line obs.go:9881
 
 func math__Cbrt(x float64) float64 {
 	/*line std/math/math.ergo:117:31*/ return go__math.Cbrt(x)
 }
 
-//line obs.go:9871
+//line obs.go:9883
 
 func math__Log2(x float64) float64 {
 	/*line std/math/math.ergo:129:31*/ return go__math.Log2(x)
 }
 
-//line obs.go:9873
+//line obs.go:9885
 
 func math__Log10(x float64) float64 {
 	/*line std/math/math.ergo:139:32*/ return go__math.Log10(x)
 }
 
-//line obs.go:9875
+//line obs.go:9887
 
 func bits__OnesCount(x uint) int {
 	/*line std/bits/bits.ergo:10:29*/ return go__math_sbits.OnesCount(x)
 }
 
-//line obs.go:9877
+//line obs.go:9889
 
 func bits__LeadingZeros(x uint) int {
 	/*line std/bits/bits.ergo:17:32*/ return go__math_sbits.LeadingZeros(x)
 }
 
-//line obs.go:9879
+//line obs.go:9891
 
 func bits__LeadingZeros64(x uint64) int {
 	/*line std/bits/bits.ergo:20:36*/ return go__math_sbits.LeadingZeros64(x)
 }
 
-//line obs.go:9881
+//line obs.go:9893
 
 func bits__TrailingZeros(x uint) int {
 	/*line std/bits/bits.ergo:24:33*/ return go__math_sbits.TrailingZeros(x)
 }
 
-//line obs.go:9883
+//line obs.go:9895
 
 func bits__TrailingZeros64(x uint64) int {
 	/*line std/bits/bits.ergo:27:37*/ return go__math_sbits.TrailingZeros64(x)
 }
 
-//line obs.go:9885
+//line obs.go:9897
 
 func bits__Len_1(x uint) int {
 	/*line std/bits/bits.ergo:30:23*/ return go__math_sbits.Len(x)
 }
 
-//line obs.go:9887
+//line obs.go:9899
 
 func slices__CloneMono_1_i3954013656(xs []compiler_scheck_sexpr__claimCandidate) []compiler_scheck_sexpr__claimCandidate {
 	/*line std/slices/slices.ergo:512:28*/ return ergo.SlicesClone[compiler_scheck_sexpr__claimCandidate](slices.Clip[[]compiler_scheck_sexpr__claimCandidate, compiler_scheck_sexpr__claimCandidate](xs))
 }
 
-//line obs.go:9889
+//line obs.go:9901
 
 func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Func], v compiler_scheck_sstore__Func) dense__ID[compiler_scheck_sstore__Func] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35357,13 +35506,13 @@ func dense__TablePutMono_i3315485141(t *dense__Table[compiler_scheck_sstore__Fun
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Func]{n: uint32(n)}
 }
 
-//line obs.go:9891
+//line obs.go:9903
 
 func dense__IDIndexMono_i3315485141(id dense__ID[compiler_scheck_sstore__Func]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9893
+//line obs.go:9905
 
 func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var], v compiler_scheck_sstore__Var) dense__ID[compiler_scheck_sstore__Var] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35384,13 +35533,13 @@ func dense__TablePutMono_i2231727100(t *dense__Table[compiler_scheck_sstore__Var
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Var]{n: uint32(n)}
 }
 
-//line obs.go:9895
+//line obs.go:9907
 
 func dense__IDIndexMono_i2231727100(id dense__ID[compiler_scheck_sstore__Var]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9897
+//line obs.go:9909
 
 func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__TypeName], v compiler_scheck_sstore__TypeName) dense__ID[compiler_scheck_sstore__TypeName] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35411,13 +35560,13 @@ func dense__TablePutMono_i3042907964(t *dense__Table[compiler_scheck_sstore__Typ
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__TypeName]{n: uint32(n)}
 }
 
-//line obs.go:9899
+//line obs.go:9911
 
 func dense__IDIndexMono_i3042907964(id dense__ID[compiler_scheck_sstore__TypeName]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9901
+//line obs.go:9913
 
 func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Const], v compiler_scheck_sstore__Const) dense__ID[compiler_scheck_sstore__Const] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35438,13 +35587,13 @@ func dense__TablePutMono_i207165618(t *dense__Table[compiler_scheck_sstore__Cons
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Const]{n: uint32(n)}
 }
 
-//line obs.go:9903
+//line obs.go:9915
 
 func dense__IDIndexMono_i207165618(id dense__ID[compiler_scheck_sstore__Const]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9905
+//line obs.go:9917
 
 func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Context_1], v compiler_scheck_sstore__Context_1) dense__ID[compiler_scheck_sstore__Context_1] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35465,13 +35614,13 @@ func dense__TablePutMono_i1771791542(t *dense__Table[compiler_scheck_sstore__Con
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Context_1]{n: uint32(n)}
 }
 
-//line obs.go:9907
+//line obs.go:9919
 
 func dense__IDIndexMono_i1771791542(id dense__ID[compiler_scheck_sstore__Context_1]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9909
+//line obs.go:9921
 
 func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law], v compiler_scheck_sstore__Law) dense__ID[compiler_scheck_sstore__Law] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35492,13 +35641,13 @@ func dense__TablePutMono_i4103937029(t *dense__Table[compiler_scheck_sstore__Law
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Law]{n: uint32(n)}
 }
 
-//line obs.go:9911
+//line obs.go:9923
 
 func dense__IDIndexMono_i4103937029(id dense__ID[compiler_scheck_sstore__Law]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9913
+//line obs.go:9925
 
 func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Test], v compiler_scheck_sstore__Test) dense__ID[compiler_scheck_sstore__Test] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35519,13 +35668,13 @@ func dense__TablePutMono_i3498542131(t *dense__Table[compiler_scheck_sstore__Tes
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__Test]{n: uint32(n)}
 }
 
-//line obs.go:9915
+//line obs.go:9927
 
 func dense__IDIndexMono_i3498542131(id dense__ID[compiler_scheck_sstore__Test]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9917
+//line obs.go:9929
 
 func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__PkgName], v compiler_scheck_sstore__PkgName) dense__ID[compiler_scheck_sstore__PkgName] {
 	/*line std/dense/dense.ergo:170:1*/ n := len(t.rows)
@@ -35546,43 +35695,43 @@ func dense__TablePutMono_i3202745252(t *dense__Table[compiler_scheck_sstore__Pkg
 	/*line std/dense/dense.ergo:190:1*/ return dense__ID[compiler_scheck_sstore__PkgName]{n: uint32(n)}
 }
 
-//line obs.go:9919
+//line obs.go:9931
 
 func dense__IDIndexMono_i3202745252(id dense__ID[compiler_scheck_sstore__PkgName]) int {
 	/*line std/dense/dense.ergo:80:30*/ return int(id.n)
 }
 
-//line obs.go:9921
+//line obs.go:9933
 
 func slices__WithCapacityMono_i3113427931(n int) []compiler_scheck_sstore__Decl {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Decl, 0, n)
 }
 
-//line obs.go:9923
+//line obs.go:9935
 
 func (s dense__Stack[T]) Mark() int {
 	/*line std/dense/dense.ergo:577:31*/ return s.top
 }
 
-//line obs.go:9925
+//line obs.go:9937
 
 func dense__StackMarkMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:577:31*/ return s.top
 }
 
-//line obs.go:9927
+//line obs.go:9939
 
 func (s dense__Stack[T]) Depth() int {
 	/*line std/dense/dense.ergo:573:32*/ return s.top
 }
 
-//line obs.go:9929
+//line obs.go:9941
 
 func dense__StackDepthMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local]) int {
 	/*line std/dense/dense.ergo:573:32*/ return s.top
 }
 
-//line obs.go:9931
+//line obs.go:9943
 
 func (s dense__Stack[T]) Since(m int) []T {
 	/*line std/dense/dense.ergo:582:1*/ if m < 0 || m > s.top {
@@ -35591,7 +35740,7 @@ func (s dense__Stack[T]) Since(m int) []T {
 	/*line std/dense/dense.ergo:585:1*/ return s.items[m:s.top]
 }
 
-//line obs.go:9933
+//line obs.go:9945
 
 func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__local], m int) []compiler_scheck_sbind__local {
 	/*line std/dense/dense.ergo:582:1*/ if m < 0 || m > s.top {
@@ -35600,7 +35749,7 @@ func dense__StackSinceMono_i1188892464(s dense__Stack[compiler_scheck_sbind__loc
 	/*line std/dense/dense.ergo:585:1*/ return s.items[m:s.top]
 }
 
-//line obs.go:9935
+//line obs.go:9947
 
 func (s *dense__Stack[T]) Cut(m int) {
 	/*line std/dense/dense.ergo:592:1*/ if m < 0 || m > s.top {
@@ -35609,7 +35758,7 @@ func (s *dense__Stack[T]) Cut(m int) {
 	/*line std/dense/dense.ergo:595:1*/ s.top = m
 }
 
-//line obs.go:9937
+//line obs.go:9949
 
 func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], m int) {
 	/*line std/dense/dense.ergo:592:1*/ if m < 0 || m > s.top {
@@ -35618,7 +35767,7 @@ func dense__StackCutMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__loca
 	/*line std/dense/dense.ergo:595:1*/ s.top = m
 }
 
-//line obs.go:9939
+//line obs.go:9951
 
 func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:564:1*/ if s.top < len(s.items) {
@@ -35629,7 +35778,7 @@ func (s *dense__Stack[T]) StackPush(v T) {
 	/*line std/dense/dense.ergo:569:1*/ s.top = s.top + 1
 }
 
-//line obs.go:9941
+//line obs.go:9953
 
 func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind__local], v compiler_scheck_sbind__local) {
 	/*line std/dense/dense.ergo:564:1*/ if s.top < len(s.items) {
@@ -35640,25 +35789,25 @@ func dense__StackStackPushMono_i1188892464(s *dense__Stack[compiler_scheck_sbind
 	/*line std/dense/dense.ergo:569:1*/ s.top = s.top + 1
 }
 
-//line obs.go:9943
+//line obs.go:9955
 
 func dense__ColInMono_i24828376(c dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]], id dense__ID[dense__Str]) bool {
 	/*line std/dense/dense.ergo:431:44*/ return int(id.n) < len(c.xs)
 }
 
-//line obs.go:9945
+//line obs.go:9957
 
 func dense__NoIDMono_i239677314() dense__Opt[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:53:24*/ return dense__Opt[compiler_slawcache__EntryTag]{n: uint32(0)}
 }
 
-//line obs.go:9947
+//line obs.go:9959
 
 func dense__ColPushMono_i24828376(c *dense__Col[dense__Str, dense__Opt[compiler_slawcache__EntryTag]], v dense__Opt[compiler_slawcache__EntryTag]) {
 	/*line std/dense/dense.ergo:428:40*/ c.xs = append(c.xs, v)
 }
 
-//line obs.go:9949
+//line obs.go:9961
 
 func dense__nextMono_i239677314(n int) dense__ID[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:84:1*/ if n >= 4294967295 {
@@ -35667,7 +35816,7 @@ func dense__nextMono_i239677314(n int) dense__ID[compiler_slawcache__EntryTag] {
 	/*line std/dense/dense.ergo:87:1*/ return dense__ID[compiler_slawcache__EntryTag]{n: uint32(n)}
 }
 
-//line obs.go:9951
+//line obs.go:9963
 
 func json__Open(env *ergo__Env, text_1 string, maxBytes int, maxDepth int) (json__Reader_1, error) {
 	/*line std/json/json.ergo:412:1*/ var res ergoFlat[json__Reader_1, ergo.JSONMalformed]
@@ -35677,7 +35826,7 @@ func json__Open(env *ergo__Env, text_1 string, maxBytes int, maxDepth int) (json
 	/*line std/json/json.ergo:414:1*/ return res.Val, nil
 }
 
-//line obs.go:9953
+//line obs.go:9965
 
 func tz__yearAndDay(n int64) struct {
 	F0 int64
@@ -35710,7 +35859,7 @@ func tz__yearAndDay(n int64) struct {
 	}{F0: y, F1: n - tz__daysFromCivil(y, int64(1), int64(1))}
 }
 
-//line obs.go:9958
+//line obs.go:9970
 
 func tz__floorDiv(a int64, b int64) int64 {
 	/*line std/tz/zone.ergo:162:1*/ q := a / b
@@ -35721,7 +35870,7 @@ func tz__floorDiv(a int64, b int64) int64 {
 	}
 }
 
-//line obs.go:9960
+//line obs.go:9972
 
 func tz__ruleTime(y int64, w tz__when, off int) int64 {
 	/*line std/tz/rule.ergo:274:9*/ var d int64
@@ -35787,7 +35936,7 @@ func tz__ruleTime(y int64, w tz__when, off int) int64 {
 	/*line std/tz/rule.ergo:295:1*/ return d*int64(86400) + int64(w.Time) - int64(off)
 }
 
-//line obs.go:9962
+//line obs.go:9974
 
 func tz__lastAtOrBefore(xs []int64, v int64) int {
 	/*line std/tz/zone.ergo:119:1*/ lo := 0
@@ -35803,7 +35952,7 @@ func tz__lastAtOrBefore(xs []int64, v int64) int {
 	/*line std/tz/zone.ergo:129:1*/ return lo
 }
 
-//line obs.go:9964
+//line obs.go:9976
 
 func civil__floorDiv(a int64, b int64) int64 {
 	/*line std/civil/date.ergo:163:1*/ q := a / b
@@ -35814,7 +35963,7 @@ func civil__floorDiv(a int64, b int64) int64 {
 	}
 }
 
-//line obs.go:9966
+//line obs.go:9978
 
 func (z tz__Zone) changes(lo int64, hi int64, secondsOnly bool) []int64 {
 	/*line std/tz/resolve.ergo:356:1*/ out := []int64{}
@@ -35828,7 +35977,7 @@ func (z tz__Zone) changes(lo int64, hi int64, secondsOnly bool) []int64 {
 	/*line std/tz/resolve.ergo:364:1*/ return out
 }
 
-//line obs.go:9968
+//line obs.go:9980
 
 func civil__FromUnixDays(n int64) civil__Date {
 	/*line std/civil/date.ergo:53:1*/ if n < int64(-719162) {
@@ -35842,7 +35991,7 @@ func civil__FromUnixDays(n int64) civil__Date {
 	}
 }
 
-//line obs.go:9970
+//line obs.go:9982
 
 func time__MonthNumber(m time__Month) int {
 	/*line std/time/civil.ergo:22:1*/ s1 := m
@@ -35876,13 +36025,13 @@ func time__MonthNumber(m time__Month) int {
 	}
 }
 
-//line obs.go:9972
+//line obs.go:9984
 
 func (d civil__Date) Month() time__Month {
 	/*line std/civil/date.ergo:81:32*/ return civil__monthOf(civil__civilFromDays(int64(d.day)).month)
 }
 
-//line obs.go:9974
+//line obs.go:9986
 
 type time__January struct {
 }
@@ -35945,7 +36094,7 @@ func (d civil__Date) Day() int {
 	/*line std/civil/date.ergo:84:23*/ return int(civil__civilFromDays(int64(d.day)).day)
 }
 
-//line obs.go:10033
+//line obs.go:10045
 
 func time__WeekdayNumber(w time__Weekday) int {
 	/*line std/time/civil.ergo:61:1*/ s1 := w
@@ -35969,13 +36118,13 @@ func time__WeekdayNumber(w time__Weekday) int {
 	}
 }
 
-//line obs.go:10035
+//line obs.go:10047
 
 func (d civil__Date) Weekday() time__Weekday {
 	/*line std/civil/date.ergo:87:36*/ return civil__weekdayOf(civil__floorMod(int64(d.day)+int64(4), int64(7)))
 }
 
-//line obs.go:10037
+//line obs.go:10049
 
 type time__Sunday struct {
 }
@@ -36036,7 +36185,7 @@ func (c cron__cal) nextDay() cron__cal {
 	}
 }
 
-//line obs.go:10076
+//line obs.go:10088
 
 func (c cron__cal) previousDay() cron__cal {
 	/*line std/cron/wall.ergo:96:1*/ if c.dom > 1 {
@@ -36059,13 +36208,13 @@ func (c cron__cal) previousDay() cron__cal {
 	}
 }
 
-//line obs.go:10078
+//line obs.go:10090
 
 func cron__bit(v int) uint64 {
 	/*line std/cron/expr.ergo:158:25*/ return uint64(1) << uint64(v)
 }
 
-//line obs.go:10080
+//line obs.go:10092
 
 func cron__monthDays(y int, m int) int {
 	/*line std/cron/wall.ergo:72:1*/ if m == 2 {
@@ -36084,13 +36233,13 @@ func cron__monthDays(y int, m int) int {
 	}
 }
 
-//line obs.go:10082
+//line obs.go:10094
 
 func (t civil__TimeOfDay) SinceMidnight() time.Duration {
 	/*line std/civil/clock.ergo:55:43*/ return time.Duration(t.ns)
 }
 
-//line obs.go:10084
+//line obs.go:10096
 
 func (z tz__Zone) changeAfter(x int64, hi int64, secondsOnly bool) int64 {
 	/*line std/tz/resolve.ergo:372:1*/ c := z.candidateAfter(x, hi)
@@ -36364,55 +36513,55 @@ func (z tz__Zone) changeAfter(x int64, hi int64, secondsOnly bool) int64 {
 	/*line std/tz/resolve.ergo:383:1*/ return x
 }
 
-//line obs.go:10086
+//line obs.go:10098
 
 func slices__WithCapacityMono_i3315485141(n int) []compiler_scheck_sstore__Func {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Func, 0, n)
 }
 
-//line obs.go:10088
+//line obs.go:10100
 
 func slices__WithCapacityMono_i2231727100(n int) []compiler_scheck_sstore__Var {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Var, 0, n)
 }
 
-//line obs.go:10090
+//line obs.go:10102
 
 func slices__WithCapacityMono_i3042907964(n int) []compiler_scheck_sstore__TypeName {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__TypeName, 0, n)
 }
 
-//line obs.go:10092
+//line obs.go:10104
 
 func slices__WithCapacityMono_i207165618(n int) []compiler_scheck_sstore__Const {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Const, 0, n)
 }
 
-//line obs.go:10094
+//line obs.go:10106
 
 func slices__WithCapacityMono_i1771791542(n int) []compiler_scheck_sstore__Context_1 {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Context_1, 0, n)
 }
 
-//line obs.go:10096
+//line obs.go:10108
 
 func slices__WithCapacityMono_i4103937029(n int) []compiler_scheck_sstore__Law {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Law, 0, n)
 }
 
-//line obs.go:10098
+//line obs.go:10110
 
 func slices__WithCapacityMono_i3498542131(n int) []compiler_scheck_sstore__Test {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__Test, 0, n)
 }
 
-//line obs.go:10100
+//line obs.go:10112
 
 func slices__WithCapacityMono_i3202745252(n int) []compiler_scheck_sstore__PkgName {
 	/*line std/slices/slices.ergo:31:38*/ return make([]compiler_scheck_sstore__PkgName, 0, n)
 }
 
-//line obs.go:10102
+//line obs.go:10114
 
 func tz__daysFromCivil(y int64, m int64, d int64) int64 {
 	/*line std/tz/rule.ergo:316:10*/ var if3 int64
@@ -36436,19 +36585,19 @@ func tz__daysFromCivil(y int64, m int64, d int64) int64 {
 	/*line std/tz/rule.ergo:322:1*/ return era*int64(146097) + doe - int64(719468)
 }
 
-//line obs.go:10104
+//line obs.go:10116
 
 func tz__isLeap(y int64) bool {
 	/*line std/tz/rule.ergo:300:28*/ return y%int64(4) == int64(0) && (y%int64(100) != int64(0) || y%int64(400) == int64(0))
 }
 
-//line obs.go:10106
+//line obs.go:10118
 
 func tz__floorMod(a int64, b int64) int64 {
 	/*line std/tz/rule.ergo:311:40*/ return a - tz__floorDiv(a, b)*b
 }
 
-//line obs.go:10108
+//line obs.go:10120
 
 func tz__monthDays(y int64, m int64) int64 {
 	/*line std/tz/rule.ergo:304:1*/ if m == int64(2) {
@@ -36467,25 +36616,25 @@ func tz__monthDays(y int64, m int64) int64 {
 	}
 }
 
-//line obs.go:10110
+//line obs.go:10122
 
 func civil__monthOf(n int64) time__Month {
 	/*line std/civil/date.ergo:153:1*/ return []time__Month{time__Month{}.of0(time__January{}), time__Month{}.of1(time__February{}), time__Month{}.of2(time__March{}), time__Month{}.of3(time__April{}), time__Month{}.of4(time__May{}), time__Month{}.of5(time__June{}), time__Month{}.of6(time__July{}), time__Month{}.of7(time__August{}), time__Month{}.of8(time__September{}), time__Month{}.of9(time__October{}), time__Month{}.of10(time__November{}), time__Month{}.of11(time__December{})}[int(n)-1]
 }
 
-//line obs.go:10112
+//line obs.go:10124
 
 func civil__weekdayOf(n int64) time__Weekday {
 	/*line std/civil/date.ergo:157:1*/ return []time__Weekday{time__Weekday{}.of0(time__Sunday{}), time__Weekday{}.of1(time__Monday{}), time__Weekday{}.of2(time__Tuesday{}), time__Weekday{}.of3(time__Wednesday{}), time__Weekday{}.of4(time__Thursday{}), time__Weekday{}.of5(time__Friday{}), time__Weekday{}.of6(time__Saturday{})}[int(n)]
 }
 
-//line obs.go:10114
+//line obs.go:10126
 
 func civil__floorMod(a int64, b int64) int64 {
 	/*line std/civil/date.ergo:167:40*/ return a - civil__floorDiv(a, b)*b
 }
 
-//line obs.go:10116
+//line obs.go:10128
 
 func (c cron__cal) lastOfPrevious() cron__cal {
 	/*line std/cron/wall.ergo:104:9*/ var if1 int
@@ -36505,13 +36654,13 @@ func (c cron__cal) lastOfPrevious() cron__cal {
 	/*line std/cron/wall.ergo:106:1*/ return cron__cal{day: c.day - int64(c.dom), year: y, month: m, dom: cron__monthDays(y, m), dow: (c.dow + 7 - c.dom%7) % 7}
 }
 
-//line obs.go:10118
+//line obs.go:10130
 
 func civil__IsLeap(year int) bool {
 	/*line std/civil/date.ergo:109:29*/ return year%4 == 0 && (year%100 != 0 || year%400 == 0)
 }
 
-//line obs.go:10120
+//line obs.go:10132
 
 func (z tz__Zone) candidateAfter(x int64, hi int64) int64 {
 	/*line std/tz/resolve.ergo:390:1*/ n := len(z.at)
@@ -36586,7 +36735,7 @@ func (z tz__Zone) candidateAfter(x int64, hi int64) int64 {
 	/*line std/tz/resolve.ergo:415:1*/ return best
 }
 
-//line obs.go:10122
+//line obs.go:10134
 
 func ergo__CloneEntry_1(v compiler_sevict__Entry) compiler_sevict__Entry {
 	c := v
@@ -36609,7 +36758,7 @@ func (hs compiler_sevict__Heads) Add(h compiler_sevict__Head) compiler_sevict__H
 	/*line evict/heads.ergo:27:5*/ return ergo__CloneHeads(hs).ergo__compiler_sevict__AddOwned(h)
 }
 
-//line obs.go:10141
+//line obs.go:10153
 
 func tz__ruleBoundCount(r tz__rule) int {
 	/*line std/tz/rule.ergo:264:1*/ s1 := r
@@ -36623,7 +36772,7 @@ func tz__ruleBoundCount(r tz__rule) int {
 	}
 }
 
-//line obs.go:10143
+//line obs.go:10155
 
 func tz__ruleBound(r tz__rule, y int64, k int) int64 {
 	/*line std/tz/rule.ergo:248:1*/ ystart := tz__daysFromCivil(y, int64(1), int64(1)) * int64(86400)
@@ -36647,7 +36796,7 @@ func tz__ruleBound(r tz__rule, y int64, k int) int64 {
 	}
 }
 
-//line obs.go:10145
+//line obs.go:10157
 
 var ergo__Witness_227 = struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -36726,7 +36875,7 @@ func json__Literal(env *ergo__Env, text_1 string) json__Value {
 	/*line std/json/value.ergo:31:1*/ return caught
 }
 
-//line obs.go:10211
+//line obs.go:10223
 
 func json__c[T any](env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, T) (struct{}, error)
@@ -36753,7 +36902,7 @@ func json__c[T any](env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:899:28*/ return json__Codec[T]{MaxBytes: 0, MaxDepth: 0}
 }
 
-//line obs.go:10234
+//line obs.go:10246
 
 func json__cMono_i3573508670(env *ergo__Env, wT struct {
 	Enc     func(*ergo__Env, ergo__Writer, json__Value) (struct{}, error)
@@ -36780,7 +36929,7 @@ func json__cMono_i3573508670(env *ergo__Env, wT struct {
 	/*line std/json/json.ergo:899:28*/ return json__Codec[json__Value]{MaxBytes: 0, MaxDepth: 0}
 }
 
-//line obs.go:10257
+//line obs.go:10269
 
 func slices__Filter[T any](env *ergo__Env, xs []T, keep func(*ergo__Env, T) (bool, error)) ([]T, error) {
 	/*line std/slices/slices.ergo:735:1*/ env.task.Check()
@@ -36798,7 +36947,7 @@ func slices__Filter[T any](env *ergo__Env, xs []T, keep func(*ergo__Env, T) (boo
 	/*line std/slices/slices.ergo:742:1*/ return out, nil
 }
 
-//line obs.go:10261
+//line obs.go:10273
 
 func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool) ([]T, error) {
 	/*line std/slices/slices.ergo:736:1*/ out := []T{}
@@ -36811,7 +36960,7 @@ func ergo__slices__FilterKnown[T any](env *ergo__Env, xs []T, keep func(T) bool)
 	/*line std/slices/slices.ergo:742:1*/ return out, nil
 }
 
-//line obs.go:10265
+//line obs.go:10277
 
 type ergo__Ambient interface {
 	ambient(*rt.Task)
@@ -36877,7 +37026,7 @@ func flag__readFlat(f flag__Flag, name string, given string, out *ergoFlat[flag_
 	}
 }
 
-//line obs.go:10271
+//line obs.go:10283
 
 func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, ergo.Denied]) bool {
 	/*line std/fs/confined.ergo:31:1*/ if !ok {
@@ -36888,7 +37037,7 @@ func fs__confinedOfFlat(path string, p string, ok bool, out *ergoFlat[string, er
 	/*line std/fs/confined.ergo:34:1*/ return false
 }
 
-//line obs.go:10273
+//line obs.go:10285
 
 func fstest__raiseFailedFlat(o fstest__outcome, out *ergoFlat[struct{}, ergo.Failed]) bool {
 	/*line std/fstest/memory.ergo:862:1*/ s1 := o
@@ -36906,7 +37055,7 @@ func fstest__raiseFailedFlat(o fstest__outcome, out *ergoFlat[struct{}, ergo.Fai
 	/*line std/fstest/memory.ergo:869:1*/ return false
 }
 
-//line obs.go:10275
+//line obs.go:10287
 
 func json__OpenFlat(env *ergo__Env, text_1 string, maxBytes int, maxDepth int, out *ergoFlat[json__Reader_1, ergo.JSONMalformed]) bool {
 	/*line std/json/json.ergo:412:1*/ env.task.Check()
@@ -36919,7 +37068,7 @@ func json__OpenFlat(env *ergo__Env, text_1 string, maxBytes int, maxDepth int, o
 	/*line std/json/json.ergo:413:1*/ return false
 }
 
-//line obs.go:10277
+//line obs.go:10289
 
 func json__ParseNumFlat(env *ergo__Env, text_1 string, out *ergoFlat[json__Num, ergo.JSONMalformed]) bool {
 	/*line std/json/value.ergo:106:1*/ env.task.Check()
@@ -36937,7 +37086,7 @@ func json__ParseNumFlat(env *ergo__Env, text_1 string, out *ergoFlat[json__Num, 
 	/*line std/json/value.ergo:112:1*/ return false
 }
 
-//line obs.go:10279
+//line obs.go:10291
 
 func json__parseNumOpenedFlat(env *ergo__Env, text_1 string, out *ergoFlat[json__Num, ergo.JSONMalformed]) bool {
 	/*line std/json/value.ergo:123:1*/ env.task.Check()
@@ -36964,7 +37113,7 @@ func json__parseNumOpenedFlat(env *ergo__Env, text_1 string, out *ergoFlat[json_
 	/*line std/json/value.ergo:132:1*/ return false
 }
 
-//line obs.go:10281
+//line obs.go:10293
 
 func math__ToIntFlat(f float64, out *ergoFlat[int, ergo.MathOutOfRange]) bool {
 	/*line std/math/math.ergo:252:1*/ if f < 9.223372036854776e+18 && f >= (-9.223372036854776e+18) {
@@ -36975,7 +37124,7 @@ func math__ToIntFlat(f float64, out *ergoFlat[int, ergo.MathOutOfRange]) bool {
 	/*line std/math/math.ergo:255:1*/ return true
 }
 
-//line obs.go:10283
+//line obs.go:10295
 
 func strconv__ParseBoolFlat(s string, out *ergoFlat[bool, ergo.Malformed]) bool {
 	/*line std/strconv/strconv.ergo:78:1*/ switch s {
@@ -36991,7 +37140,7 @@ func strconv__ParseBoolFlat(s string, out *ergoFlat[bool, ergo.Malformed]) bool 
 	}
 }
 
-//line obs.go:10285
+//line obs.go:10297
 
 // ergoFlat is a flat function's value or failure, written by its worker (IR-FORMS IRF-2).
 type ergoFlat[V, E any] struct {
@@ -37005,7 +37154,7 @@ func rpc__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10293
+//line obs.go:10305
 
 func rpc__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Usage) json__text, v compiler_sobs__Usage) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -37013,7 +37162,7 @@ func rpc__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10295
+//line obs.go:10307
 
 func rpc__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Refused) json__text, v compiler_sobs__Refused) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -37021,7 +37170,7 @@ func rpc__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10297
+//line obs.go:10309
 
 func rpc__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text, v compiler_sobs__ProgramFailed) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -37029,7 +37178,7 @@ func rpc__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10299
+//line obs.go:10311
 
 func rpc__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Hung) json__text, v compiler_sobs__Hung) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -37037,7 +37186,7 @@ func rpc__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10301
+//line obs.go:10313
 
 func rpc__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text, v compiler_sobs__Stopped) string {
 	/*line std/rpc/rpc.ergo:274:1*/ env.task.Check()
@@ -37045,7 +37194,7 @@ func rpc__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, 
 	/*line std/rpc/rpc.ergo:275:1*/ return v_1
 }
 
-//line obs.go:10303
+//line obs.go:10315
 
 func json__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Answer) json__text, c json__Codec[compiler_sobs__Answer], v compiler_sobs__Answer) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37060,7 +37209,7 @@ func json__EncodeMono_i684355128WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10305
+//line obs.go:10317
 
 func json__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Usage) json__text, c json__Codec[compiler_sobs__Usage], v compiler_sobs__Usage) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37075,7 +37224,7 @@ func json__EncodeMono_i4050906217WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10307
+//line obs.go:10319
 
 func json__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Refused) json__text, c json__Codec[compiler_sobs__Refused], v compiler_sobs__Refused) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37090,7 +37239,7 @@ func json__EncodeMono_i948486326WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10309
+//line obs.go:10321
 
 func json__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__ProgramFailed) json__text, c json__Codec[compiler_sobs__ProgramFailed], v compiler_sobs__ProgramFailed) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37105,7 +37254,7 @@ func json__EncodeMono_i1698400879WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10311
+//line obs.go:10323
 
 func json__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Hung) json__text, c json__Codec[compiler_sobs__Hung], v compiler_sobs__Hung) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37120,7 +37269,7 @@ func json__EncodeMono_i3543473922WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10313
+//line obs.go:10325
 
 func json__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, compiler_sobs__Stopped) json__text, c json__Codec[compiler_sobs__Stopped], v compiler_sobs__Stopped) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37135,7 +37284,7 @@ func json__EncodeMono_i403506515WitnessField(env *ergo__Env, wT func(*ergo__Env,
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10315
+//line obs.go:10327
 
 func json__DecodeMono_i3573508670WitnessField(env *ergo__Env, wT func(*ergo__Env, json__Reader_1) (json__Value, error), c json__Codec[json__Value], text_1 string) (json__Value, error) {
 	/*line std/json/json.ergo:735:1*/ env.task.Check()
@@ -37165,7 +37314,7 @@ func json__DecodeMono_i3573508670WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:743:1*/ return v, nil
 }
 
-//line obs.go:10317
+//line obs.go:10329
 
 func json__EncodeMono_i3573508670WitnessField(env *ergo__Env, wT func(*ergo__Env, json__text, json__Value) json__text, c json__Codec[json__Value], v json__Value) string {
 	/*line std/json/json.ergo:674:1*/ env.task.Check()
@@ -37180,7 +37329,7 @@ func json__EncodeMono_i3573508670WitnessField(env *ergo__Env, wT func(*ergo__Env
 	/*line std/json/json.ergo:678:1*/ return v_3
 }
 
-//line obs.go:10319
+//line obs.go:10331
 
 // ergoDecl is one source declaration and its lines (#230).
 type ergoDecl = struct {
@@ -37919,7 +38068,7 @@ var ergoDecls = [...]ergoDecl{
 	{Name: "Load", File: "check/expr/pkg.ergo", Line: 423, End: 618},
 	{Name: "Pkg.parseFn", File: "check/expr/pkg.ergo", Line: 635, End: 642},
 	{Name: "Pkg.FnAt", File: "check/expr/pkg.ergo", Line: 682, End: 682},
-	{Name: "recOf", File: "check/expr/pkg.ergo", Line: 685, End: 692},
+	{Name: "recOf", File: "check/expr/pkg.ergo", Line: 690, End: 697},
 	{Name: "Pkg.report", File: "check/expr/rules.ergo", Line: 18, End: 20},
 	{Name: "predeclared", File: "check/expr/rules.ergo", Line: 25, End: 44},
 	{Name: "Dep.receiverOp", File: "check/expr/rules.ergo", Line: 51, End: 60},
@@ -43203,9 +43352,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/assign.ergo@2496.10>check/expr/assign.ergo@222.2>check/types/roles.ergo@88.9>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2496.10>check/expr/assign.ergo@222.2>check/types/roles.ergo@88.9"},
 	{Key: "check/expr/assign.ergo@252.8", Call: 3628, Parent: ""},
 	{Key: "check/expr/assign.ergo@2533.19", Call: 4492, Parent: ""},
-	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/assign.ergo@2533.19"},
-	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/assign.ergo@2533.19"},
+	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/assign.ergo@2533.19"},
+	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/assign.ergo@2533.19"},
 	{Key: "check/expr/assign.ergo@256.17", Call: 3631, Parent: ""},
 	{Key: "check/expr/assign.ergo@256.17>check/types/records.ergo@21.67", Call: 13003, Parent: "check/expr/assign.ergo@256.17"},
 	{Key: "check/expr/assign.ergo@256.17>check/types/records.ergo@21.67>check/types/kinds.ergo@85.50", Call: 12616, Parent: "check/expr/assign.ergo@256.17>check/types/records.ergo@21.67"},
@@ -43222,9 +43371,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/assign.ergo@2625.10>check/expr/assign.ergo@222.2>check/types/roles.ergo@88.9", Call: 13645, Parent: "check/expr/assign.ergo@2625.10>check/expr/assign.ergo@222.2"},
 	{Key: "check/expr/assign.ergo@2625.10>check/expr/assign.ergo@222.2>check/types/roles.ergo@88.9>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2625.10>check/expr/assign.ergo@222.2>check/types/roles.ergo@88.9"},
 	{Key: "check/expr/assign.ergo@2662.19", Call: 4533, Parent: ""},
-	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/assign.ergo@2662.19"},
-	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/assign.ergo@2662.19"},
+	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/assign.ergo@2662.19"},
+	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/assign.ergo@2662.19"},
 	{Key: "check/expr/assign.ergo@2685.13", Call: 4541, Parent: ""},
 	{Key: "check/expr/assign.ergo@2685.13>check/expr/assign.ergo@146.13", Call: 3594, Parent: "check/expr/assign.ergo@2685.13"},
 	{Key: "check/expr/assign.ergo@2685.13>check/expr/assign.ergo@148.10", Call: 3595, Parent: "check/expr/assign.ergo@2685.13"},
@@ -44167,36 +44316,36 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/claim_lookup.ergo@234.13", Call: 6188, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@239.11", Call: 6190, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@241.11", Call: 6191, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@241.11"},
-	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@241.11"},
+	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@241.11"},
+	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@241.11"},
 	{Key: "check/expr/claim_lookup.ergo@245.11", Call: 6194, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@245.11>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/claim_lookup.ergo@245.11"},
 	{Key: "check/expr/claim_lookup.ergo@245.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/claim_lookup.ergo@245.11>check/store/types_api.ergo@69.53"},
 	{Key: "check/expr/claim_lookup.ergo@247.12", Call: 6195, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@247.12"},
-	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@247.12"},
+	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@247.12"},
+	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@247.12"},
 	{Key: "check/expr/claim_lookup.ergo@254.13", Call: 6199, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@254.13"},
-	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@254.13"},
+	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@254.13"},
+	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@254.13"},
 	{Key: "check/expr/claim_lookup.ergo@263.11", Call: 6200, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@265.11", Call: 6201, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@265.11"},
-	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@265.11"},
+	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@265.11"},
+	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@265.11"},
 	{Key: "check/expr/claim_lookup.ergo@269.11", Call: 6204, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@269.11>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/claim_lookup.ergo@269.11"},
 	{Key: "check/expr/claim_lookup.ergo@269.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/claim_lookup.ergo@269.11>check/store/types_api.ergo@69.53"},
 	{Key: "check/expr/claim_lookup.ergo@271.12", Call: 6205, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@271.12"},
-	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@271.12"},
+	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@271.12"},
+	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@271.12"},
 	{Key: "check/expr/claim_lookup.ergo@278.13", Call: 6209, Parent: ""},
-	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@278.13"},
-	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@278.13"},
+	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/claim_lookup.ergo@278.13"},
+	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/claim_lookup.ergo@278.13"},
 	{Key: "check/expr/claim_lookup.ergo@289.15", Call: 6211, Parent: ""},
 	{Key: "check/expr/claim_lookup.ergo@289.15>check/expr/methods.ergo@437.8", Call: 7585, Parent: "check/expr/claim_lookup.ergo@289.15"},
 	{Key: "check/expr/claim_lookup.ergo@289.15>check/expr/methods.ergo@439.3", Call: 7586, Parent: "check/expr/claim_lookup.ergo@289.15"},
@@ -44268,17 +44417,17 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/deps.ergo@149.15>check/expr/call.ergo@1126.11>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/deps.ergo@149.15>check/expr/call.ergo@1126.11"},
 	{Key: "check/expr/deps.ergo@149.15>check/expr/call.ergo@1126.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/deps.ergo@149.15>check/expr/call.ergo@1126.11>check/store/types_api.ergo@69.53"},
 	{Key: "check/expr/deps.ergo@165.11", Call: 6315, Parent: ""},
-	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/deps.ergo@165.11"},
-	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/deps.ergo@165.11"},
+	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/deps.ergo@165.11"},
+	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/deps.ergo@165.11>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/deps.ergo@165.11"},
 	{Key: "check/expr/deps.ergo@192.13", Call: 6319, Parent: ""},
 	{Key: "check/expr/deps.ergo@193.10", Call: 6320, Parent: ""},
 	{Key: "check/expr/deps.ergo@193.10>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/deps.ergo@193.10"},
 	{Key: "check/expr/deps.ergo@193.10>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/deps.ergo@193.10>check/store/types_api.ergo@69.53"},
 	{Key: "check/expr/deps.ergo@233.10", Call: 6333, Parent: ""},
-	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/deps.ergo@233.10"},
-	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/deps.ergo@233.10"},
+	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/deps.ergo@233.10"},
+	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/deps.ergo@233.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/deps.ergo@233.10"},
 	{Key: "check/expr/deps.ergo@53.15", Call: 6283, Parent: ""},
 	{Key: "check/expr/deps.ergo@53.15>check/store/types_api.ergo@93.77", Call: 12020, Parent: "check/expr/deps.ergo@53.15"},
 	{Key: "check/expr/deps.ergo@53.15>check/store/types_api.ergo@93.77>check/store/pool.ergo@228.10", Call: 11878, Parent: "check/expr/deps.ergo@53.15>check/store/types_api.ergo@93.77"},
@@ -44674,9 +44823,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/match_checks.ergo@858.10", Call: 6724, Parent: ""},
 	{Key: "check/expr/match_checks.ergo@858.10>check/infer/unify.ergo@131.10", Call: 9787, Parent: "check/expr/match_checks.ergo@858.10"},
 	{Key: "check/expr/match_checks.ergo@876.13", Call: 6733, Parent: ""},
-	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/match_checks.ergo@876.13"},
-	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/match_checks.ergo@876.13"},
+	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/match_checks.ergo@876.13"},
+	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/match_checks.ergo@876.13"},
 	{Key: "check/expr/match_checks.ergo@950.14", Call: 6758, Parent: ""},
 	{Key: "check/expr/match_checks.ergo@971.11", Call: 6774, Parent: ""},
 	{Key: "check/expr/match_checks.ergo@973.12", Call: 6775, Parent: ""},
@@ -44715,9 +44864,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/methods.ergo@230.13>check/types/records.ergo@21.67", Call: 13003, Parent: "check/expr/methods.ergo@230.13"},
 	{Key: "check/expr/methods.ergo@230.13>check/types/records.ergo@21.67>check/types/kinds.ergo@85.50", Call: 12616, Parent: "check/expr/methods.ergo@230.13>check/types/records.ergo@21.67"},
 	{Key: "check/expr/methods.ergo@231.10", Call: 7508, Parent: ""},
-	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/methods.ergo@231.10"},
-	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/methods.ergo@231.10"},
+	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/methods.ergo@231.10"},
+	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/methods.ergo@231.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/methods.ergo@231.10"},
 	{Key: "check/expr/methods.ergo@235.8", Call: 7509, Parent: ""},
 	{Key: "check/expr/methods.ergo@235.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@235.8"},
 	{Key: "check/expr/methods.ergo@237.14", Call: 7510, Parent: ""},
@@ -44733,13 +44882,13 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@390.13>check/types/records.ergo@21.67", Call: 13003, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@390.13"},
 	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@390.13>check/types/records.ergo@21.67>check/types/kinds.ergo@85.50", Call: 12616, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@390.13>check/types/records.ergo@21.67"},
 	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10", Call: 7571, Parent: "check/expr/methods.ergo@260.4"},
-	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10"},
-	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10"},
+	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10"},
+	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10"},
 	{Key: "check/expr/methods.ergo@271.10", Call: 7524, Parent: ""},
-	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/methods.ergo@271.10"},
-	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/methods.ergo@271.10"},
+	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/methods.ergo@271.10"},
+	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/methods.ergo@271.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/methods.ergo@271.10"},
 	{Key: "check/expr/methods.ergo@275.2", Call: 7527, Parent: ""},
 	{Key: "check/expr/methods.ergo@275.2>check/expr/methods.ergo@282.8", Call: 7528, Parent: "check/expr/methods.ergo@275.2"},
 	{Key: "check/expr/methods.ergo@275.2>check/expr/methods.ergo@282.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@275.2>check/expr/methods.ergo@282.8"},
@@ -44778,9 +44927,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/methods.ergo@390.13>check/types/records.ergo@21.67", Call: 13003, Parent: "check/expr/methods.ergo@390.13"},
 	{Key: "check/expr/methods.ergo@390.13>check/types/records.ergo@21.67>check/types/kinds.ergo@85.50", Call: 12616, Parent: "check/expr/methods.ergo@390.13>check/types/records.ergo@21.67"},
 	{Key: "check/expr/methods.ergo@391.10", Call: 7571, Parent: ""},
-	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/methods.ergo@391.10"},
-	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/methods.ergo@391.10"},
+	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/methods.ergo@391.10"},
+	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/methods.ergo@391.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/methods.ergo@391.10"},
 	{Key: "check/expr/methods.ergo@406.37", Call: 7576, Parent: ""},
 	{Key: "check/expr/methods.ergo@406.37>check/expr/typer.ergo@292.78", Call: 7956, Parent: "check/expr/methods.ergo@406.37"},
 	{Key: "check/expr/methods.ergo@406.37>check/expr/typer.ergo@292.78>check/bind/parents.ergo@31.2", Call: 590, Parent: "check/expr/methods.ergo@406.37>check/expr/typer.ergo@292.78"},
@@ -44788,9 +44937,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/methods.ergo@418.14", Call: 7580, Parent: ""},
 	{Key: "check/expr/methods.ergo@418.14>check/store/types_api.ergo@174.40", Call: 12052, Parent: "check/expr/methods.ergo@418.14"},
 	{Key: "check/expr/methods.ergo@419.11", Call: 7581, Parent: ""},
-	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/methods.ergo@419.11"},
-	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/methods.ergo@419.11"},
+	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/methods.ergo@419.11"},
+	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/methods.ergo@419.11>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/methods.ergo@419.11"},
 	{Key: "check/expr/methods.ergo@425.9", Call: 7584, Parent: ""},
 	{Key: "check/expr/methods.ergo@425.9>check/store/types_api.ergo@93.77", Call: 12020, Parent: "check/expr/methods.ergo@425.9"},
 	{Key: "check/expr/methods.ergo@425.9>check/store/types_api.ergo@93.77>check/store/pool.ergo@228.10", Call: 11878, Parent: "check/expr/methods.ergo@425.9>check/store/types_api.ergo@93.77"},
@@ -44973,9 +45122,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/pkg.ergo@607.9>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/pkg.ergo@607.9"},
 	{Key: "check/expr/pkg.ergo@615.140", Call: 7819, Parent: ""},
 	{Key: "check/expr/pkg.ergo@682.76", Call: 7826, Parent: ""},
-	{Key: "check/expr/pkg.ergo@686.8", Call: 7827, Parent: ""},
-	{Key: "check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/pkg.ergo@688.3", Call: 7828, Parent: ""},
+	{Key: "check/expr/pkg.ergo@691.8", Call: 7827, Parent: ""},
+	{Key: "check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/pkg.ergo@693.3", Call: 7828, Parent: ""},
 	{Key: "check/expr/rules.ergo@112.37", Call: 7848, Parent: ""},
 	{Key: "check/expr/rules.ergo@112.37>check/expr/typer.ergo@292.78", Call: 7956, Parent: "check/expr/rules.ergo@112.37"},
 	{Key: "check/expr/rules.ergo@112.37>check/expr/typer.ergo@292.78>check/bind/parents.ergo@31.2", Call: 590, Parent: "check/expr/rules.ergo@112.37>check/expr/typer.ergo@292.78"},
@@ -45016,9 +45165,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/rules.ergo@64.8", Call: 7841, Parent: ""},
 	{Key: "check/expr/rules.ergo@66.3", Call: 7842, Parent: ""},
 	{Key: "check/expr/text_form.ergo@16.10", Call: 7919, Parent: ""},
-	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/text_form.ergo@16.10"},
-	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/text_form.ergo@16.10"},
+	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/text_form.ergo@16.10"},
+	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/text_form.ergo@16.10"},
 	{Key: "check/expr/text_form.ergo@9.11", Call: 7918, Parent: ""},
 	{Key: "check/expr/typer.ergo@1002.11", Call: 8227, Parent: ""},
 	{Key: "check/expr/typer.ergo@1010.11", Call: 8231, Parent: ""},
@@ -45168,9 +45317,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/typer.ergo@1934.15", Call: 8670, Parent: ""},
 	{Key: "check/expr/typer.ergo@1934.15>check/expr/typer.ergo@1898.2", Call: 8651, Parent: "check/expr/typer.ergo@1934.15"},
 	{Key: "check/expr/typer.ergo@1935.12", Call: 8671, Parent: ""},
-	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/typer.ergo@1935.12"},
-	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/typer.ergo@1935.12"},
+	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/typer.ergo@1935.12"},
+	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/typer.ergo@1935.12"},
 	{Key: "check/expr/typer.ergo@1939.11", Call: 8673, Parent: ""},
 	{Key: "check/expr/typer.ergo@1939.11>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/typer.ergo@1939.11"},
 	{Key: "check/expr/typer.ergo@1948.6", Call: 8677, Parent: ""},
@@ -45342,9 +45491,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/value_rules.ergo@212.16", Call: 8782, Parent: ""},
 	{Key: "check/expr/value_rules.ergo@259.10", Call: 8797, Parent: ""},
 	{Key: "check/expr/value_rules.ergo@26.14", Call: 8716, Parent: ""},
-	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/value_rules.ergo@26.14"},
-	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/value_rules.ergo@26.14"},
+	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/value_rules.ergo@26.14"},
+	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/value_rules.ergo@26.14"},
 	{Key: "check/expr/value_rules.ergo@264.11", Call: 8800, Parent: ""},
 	{Key: "check/expr/value_rules.ergo@264.11>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/value_rules.ergo@264.11"},
 	{Key: "check/expr/value_rules.ergo@264.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/value_rules.ergo@264.11>check/store/types_api.ergo@69.53"},
@@ -45594,9 +45743,9 @@ var ergoInlines = [...]struct {
 	{Key: "check/expr/wire_reason.ergo@251.11>check/store/types_api.ergo@69.53", Call: 12011, Parent: "check/expr/wire_reason.ergo@251.11"},
 	{Key: "check/expr/wire_reason.ergo@251.11>check/store/types_api.ergo@69.53>check/store/pool.ergo@252.48", Call: 11885, Parent: "check/expr/wire_reason.ergo@251.11>check/store/types_api.ergo@69.53"},
 	{Key: "check/expr/wire_reason.ergo@256.14", Call: 9266, Parent: ""},
-	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8", Call: 7827, Parent: "check/expr/wire_reason.ergo@256.14"},
-	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8"},
-	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@688.3", Call: 7828, Parent: "check/expr/wire_reason.ergo@256.14"},
+	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8", Call: 7827, Parent: "check/expr/wire_reason.ergo@256.14"},
+	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8>check/store/store.ergo@85.3", Call: 11986, Parent: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8"},
+	{Key: "check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@693.3", Call: 7828, Parent: "check/expr/wire_reason.ergo@256.14"},
 	{Key: "check/expr/wire_reason.ergo@287.11", Call: 9275, Parent: ""},
 	{Key: "check/expr/wire_reason.ergo@287.11>check/infer/unify.ergo@131.10", Call: 9787, Parent: "check/expr/wire_reason.ergo@287.11"},
 	{Key: "check/expr/wire_reason.ergo@295.13", Call: 9280, Parent: ""},
@@ -63392,8 +63541,8 @@ var ergoCalls = [...]ergoCall{
 	{Func: 1858, Callee: 39, File: 1807, Line: 638, Column: 348},
 	{Func: 1859, Callee: 62, File: 1807, Line: 682, Column: 53},
 	{Func: 1859, Callee: 67, File: 1807, Line: 682, Column: 76},
-	{Func: 1860, Callee: 1114, File: 1807, Line: 686, Column: 8},
-	{Func: 1860, Callee: 41, File: 1807, Line: 688, Column: 3},
+	{Func: 1860, Callee: 1114, File: 1807, Line: 691, Column: 8},
+	{Func: 1860, Callee: 41, File: 1807, Line: 693, Column: 3},
 	{Func: 1861, Callee: 1862, File: 1863, Line: 19, Column: 12},
 	{Func: 1861, Callee: 1211, File: 1863, Line: 19, Column: 36},
 	{Func: 1864, Callee: 1865, File: 1863, Line: 26, Column: 5},
@@ -286081,58 +286230,58 @@ func compiler_scheck_sexpr__isComparableType(env *ergo__Env, s *compiler_scheck_
 										/*line check/expr/assign.ergo:2662:26*/ p0_inl12 := d.S
 										/*line check/expr/assign.ergo:2662:31*/ p1_inl12 := d.K
 										/*line check/expr/assign.ergo:2662:38*/ p2_inl12 := dec.Name
-										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:686:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:686:1*/ var n_2_inl12 option__None
+										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:691:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:691:1*/ var n_2_inl12 option__None
 										/*line check/expr/assign.ergo:2662:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:686:20*/ p0_inl13 := p0_inl12
-											/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:691:20*/ p0_inl13 := p0_inl12
+											/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
 											/*line check/expr/assign.ergo:2662:8*/ switch s2_inl13.tag {
 											case uint8(0):
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl13 := s2_inl13.as0()
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl13 := n_1_inl13.Value
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl13 := s2_inl13.as0()
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl13 := n_1_inl13.Value
 												/*line check/expr/assign.ergo:2662:8*/ {
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
 													/*line check/expr/assign.ergo:2662:8*/ if p0_inl14.n == uint32(0) {
 														/*line check/expr/assign.ergo:2662:8*/ {
-															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl12 = option__None{}
-															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:85:2*/ goto known5_1
+															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl12 = option__None{}
+															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:85:2*/ goto known5_1
 														}
 													}
 													/*line check/expr/assign.ergo:2662:8*/ {
-														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
-														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:85:2*/ goto known5_0
+														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
+														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:85:2*/ goto known5_0
 													}
 												}
 											case uint8(1):
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl13 := option__None{}
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl13
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl13 := option__None{}
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl13
 												/*line check/expr/assign.ergo:2662:8*/ {
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl12 = option__None{}
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:87:2*/ goto known5_1
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl12 = option__None{}
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:87:2*/ goto known5_1
 												}
 											default:
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2662.19>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 											}
 										}
 										/*line check/expr/assign.ergo:2662:8*/ known5_0:
 										/*line check/expr/assign.ergo:2662:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:686:1*/ d_inl12 := n_1_inl12.Value
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:691:1*/ d_inl12 := n_1_inl12.Value
 											/*line check/expr/assign.ergo:2662:8*/ {
-												/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:688:17*/ p0_inl15 := p1_inl12.recBy
+												/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:693:17*/ p0_inl15 := p1_inl12.recBy
 												/*line check/expr/assign.ergo:2662:8*/ if int(d_inl12.n) < len(p0_inl15.xs) {
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:688:2*/ dri = p0_inl15.xs[int(d_inl12.n)]
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:688:2*/ goto inl12
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:693:2*/ dri = p0_inl15.xs[int(d_inl12.n)]
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:693:2*/ goto inl12
 												} else {
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:688:2*/ dri = p0_inl15.zero
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:688:2*/ goto inl12
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:693:2*/ dri = p0_inl15.zero
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:693:2*/ goto inl12
 												}
 											}
 										}
 										/*line check/expr/assign.ergo:2662:8*/ known5_1:
 										/*line check/expr/assign.ergo:2662:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:686:1*/ _ = n_2_inl12
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:690:2*/ dri = (-1)
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:690:2*/ goto inl12
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:691:1*/ _ = n_2_inl12
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:695:2*/ dri = (-1)
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2662.19:695:2*/ goto inl12
 										}
 									}
 									/*line check/expr/assign.ergo:2662:8*/ inl12:
@@ -287888,58 +288037,58 @@ func compiler_scheck_sexpr__litAuthOf(env *ergo__Env, s *compiler_scheck_sstore_
 				/*line check/expr/value_rules.ergo:26:4*/ {
 					/*line check/expr/value_rules.ergo:26:30*/ p0_inl6 := k.Deps[di].S
 					/*line check/expr/value_rules.ergo:26:44*/ p1_inl6 := k.Deps[di].K
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:686:1*/ var n_1_inl6 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:686:1*/ var n_2_inl6 option__None
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:691:1*/ var n_1_inl6 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:691:1*/ var n_2_inl6 option__None
 					/*line check/expr/value_rules.ergo:26:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:686:20*/ p0_inl7 := p0_inl6
-						/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:83:1*/ s2_inl7 := p0_inl7.names.FindText(declName)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:691:20*/ p0_inl7 := p0_inl6
+						/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:83:1*/ s2_inl7 := p0_inl7.names.FindText(declName)
 						/*line check/expr/value_rules.ergo:26:4*/ switch s2_inl7.tag {
 						case uint8(0):
-							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl7 := s2_inl7.as0()
-							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl7 := n_1_inl7.Value
+							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl7 := s2_inl7.as0()
+							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl7 := n_1_inl7.Value
 							/*line check/expr/value_rules.ergo:26:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:85:15*/ p0_inl8 := dense__ColOfMono_i1795292127(p0_inl7.scope, n_2_inl7)
+								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:85:15*/ p0_inl8 := dense__ColOfMono_i1795292127(p0_inl7.scope, n_2_inl7)
 								/*line check/expr/value_rules.ergo:26:4*/ if p0_inl8.n == uint32(0) {
 									/*line check/expr/value_rules.ergo:26:4*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl6 = option__None{}
-										/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+										/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl6 = option__None{}
+										/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 									}
 								}
 								/*line check/expr/value_rules.ergo:26:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl6 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl8.n - uint32(1)}}
-									/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+									/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl6 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl8.n - uint32(1)}}
+									/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 								}
 							}
 						case uint8(1):
-							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl7 := option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl7
+							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl7 := option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl7
 							/*line check/expr/value_rules.ergo:26:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl6 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl6 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 							}
 						default:
-							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+							/*line check/store/store.ergo#ergo-inline-check/expr/value_rules.ergo@26.14>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 						}
 					}
 					/*line check/expr/value_rules.ergo:26:4*/ known2_0:
 					/*line check/expr/value_rules.ergo:26:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:686:1*/ d_inl6 := n_1_inl6.Value
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:691:1*/ d_inl6 := n_1_inl6.Value
 						/*line check/expr/value_rules.ergo:26:4*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:688:17*/ p0_inl9 := p1_inl6.recBy
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:693:17*/ p0_inl9 := p1_inl6.recBy
 							/*line check/expr/value_rules.ergo:26:4*/ if int(d_inl6.n) < len(p0_inl9.xs) {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:688:2*/ dr = p0_inl9.xs[int(d_inl6.n)]
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:688:2*/ goto inl6
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:693:2*/ dr = p0_inl9.xs[int(d_inl6.n)]
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:693:2*/ goto inl6
 							} else {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:688:2*/ dr = p0_inl9.zero
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:688:2*/ goto inl6
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:693:2*/ dr = p0_inl9.zero
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:693:2*/ goto inl6
 							}
 						}
 					}
 					/*line check/expr/value_rules.ergo:26:4*/ known2_1:
 					/*line check/expr/value_rules.ergo:26:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:686:1*/ _ = n_2_inl6
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:690:2*/ dr = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:690:2*/ goto inl6
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:691:1*/ _ = n_2_inl6
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:695:2*/ dr = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/value_rules.ergo@26.14:695:2*/ goto inl6
 					}
 				}
 				/*line check/expr/value_rules.ergo:26:4*/ inl6:
@@ -320501,61 +320650,61 @@ func compiler_scheck_sexpr__lookupTypeDeclRef(s compiler_scheck_sstore__Store, k
 
 //line check/expr/assign.ergo:222
 
-//line check/expr/pkg.ergo:685:1
+//line check/expr/pkg.ergo:690:1
 func compiler_scheck_sexpr__recOf(s compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, name string) int {
-	/*line check/expr/pkg.ergo:686:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-	/*line check/expr/pkg.ergo:686:1*/ var n_2 option__None
-	/*line check/expr/pkg.ergo:686:1*/ {
-		/*line check/expr/pkg.ergo:686:20*/ p0_inl0 := s
-		/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:83:1*/ s2_inl0 := p0_inl0.names.FindText(name)
-		/*line check/expr/pkg.ergo:686:1*/ switch s2_inl0.tag {
+	/*line check/expr/pkg.ergo:691:1*/ var n_1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+	/*line check/expr/pkg.ergo:691:1*/ var n_2 option__None
+	/*line check/expr/pkg.ergo:691:1*/ {
+		/*line check/expr/pkg.ergo:691:20*/ p0_inl0 := s
+		/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:83:1*/ s2_inl0 := p0_inl0.names.FindText(name)
+		/*line check/expr/pkg.ergo:691:1*/ switch s2_inl0.tag {
 		case uint8(0):
-			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:83:1*/ n_1_inl0 := s2_inl0.as0()
-			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:83:1*/ n_2_inl0 := n_1_inl0.Value
-			/*line check/expr/pkg.ergo:686:1*/ {
-				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:85:15*/ p0_inl1 := dense__ColOfMono_i1795292127(p0_inl0.scope, n_2_inl0)
-				/*line check/expr/pkg.ergo:686:1*/ if p0_inl1.n == uint32(0) {
-					/*line check/expr/pkg.ergo:686:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:85:2*/ n_2 = option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:83:1*/ n_1_inl0 := s2_inl0.as0()
+			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:83:1*/ n_2_inl0 := n_1_inl0.Value
+			/*line check/expr/pkg.ergo:691:1*/ {
+				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:85:15*/ p0_inl1 := dense__ColOfMono_i1795292127(p0_inl0.scope, n_2_inl0)
+				/*line check/expr/pkg.ergo:691:1*/ if p0_inl1.n == uint32(0) {
+					/*line check/expr/pkg.ergo:691:1*/ {
+						/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:85:2*/ n_2 = option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 					}
 				}
-				/*line check/expr/pkg.ergo:686:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:85:2*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl1.n - uint32(1)}}
-					/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+				/*line check/expr/pkg.ergo:691:1*/ {
+					/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:85:2*/ n_1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl1.n - uint32(1)}}
+					/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 				}
 			}
 		case uint8(1):
-			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:83:1*/ n_3_inl0 := option__None{}
-			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl0
-			/*line check/expr/pkg.ergo:686:1*/ {
-				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:87:2*/ n_2 = option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:83:1*/ n_3_inl0 := option__None{}
+			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl0
+			/*line check/expr/pkg.ergo:691:1*/ {
+				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:87:2*/ n_2 = option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 			}
 		default:
-			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+			/*line check/store/store.ergo#ergo-inline-check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 		}
 	}
-	/*line check/expr/pkg.ergo:686:1*/ known2_0:
-	/*line check/expr/pkg.ergo:686:1*/ {
-		/*line check/expr/pkg.ergo:686:1*/ d := n_1.Value
-		/*line check/expr/pkg.ergo:688:2*/ {
-			/*line check/expr/pkg.ergo:688:17*/ p0_inl2 := k.recBy
-			/*line check/expr/pkg.ergo:688:2*/ if int(d.n) < len(p0_inl2.xs) {
-				/*line check/expr/pkg.ergo:688:2*/ return p0_inl2.xs[int(d.n)]
+	/*line check/expr/pkg.ergo:691:1*/ known2_0:
+	/*line check/expr/pkg.ergo:691:1*/ {
+		/*line check/expr/pkg.ergo:691:1*/ d := n_1.Value
+		/*line check/expr/pkg.ergo:693:2*/ {
+			/*line check/expr/pkg.ergo:693:17*/ p0_inl2 := k.recBy
+			/*line check/expr/pkg.ergo:693:2*/ if int(d.n) < len(p0_inl2.xs) {
+				/*line check/expr/pkg.ergo:693:2*/ return p0_inl2.xs[int(d.n)]
 			} else {
-				/*line check/expr/pkg.ergo:688:2*/ return p0_inl2.zero
+				/*line check/expr/pkg.ergo:693:2*/ return p0_inl2.zero
 			}
 		}
 	}
-	/*line check/expr/pkg.ergo:691:1*/ known2_1:
-	/*line check/expr/pkg.ergo:691:1*/ {
-		/*line check/expr/pkg.ergo:686:1*/ _ = n_2
-		/*line check/expr/pkg.ergo:690:2*/ return (-1)
+	/*line check/expr/pkg.ergo:696:1*/ known2_1:
+	/*line check/expr/pkg.ergo:696:1*/ {
+		/*line check/expr/pkg.ergo:691:1*/ _ = n_2
+		/*line check/expr/pkg.ergo:695:2*/ return (-1)
 	}
 }
 
-//line check/expr/pkg.ergo:686
+//line check/expr/pkg.ergo:691
 
 //line check/expr/deps.ergo:71:1
 func compiler_scheck_sexpr__port(env *ergo__Env, s *compiler_scheck_sstore__Store, k compiler_scheck_sexpr__Pkg, d compiler_scheck_sexpr__Dep, dt dense__ID[compiler_scheck_sstore__TKey]) option__Option[dense__ID[compiler_scheck_sstore__TKey]] {
@@ -322999,58 +323148,58 @@ func compiler_scheck_sexpr__ident(env *ergo__Env, s *compiler_scheck_sstore__Sto
 				/*line check/expr/typer.ergo:1935:3*/ var r int
 				/*line check/expr/typer.ergo:1935:3*/ {
 					/*line check/expr/typer.ergo:1935:17*/ p0_inl15 := *s
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:686:1*/ var n_1_inl15 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:686:1*/ var n_2_inl15 option__None
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:691:1*/ var n_1_inl15 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:691:1*/ var n_2_inl15 option__None
 					/*line check/expr/typer.ergo:1935:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:686:20*/ p0_inl16 := p0_inl15
-						/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:83:1*/ s2_inl16 := p0_inl16.names.FindText(text)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:691:20*/ p0_inl16 := p0_inl15
+						/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:83:1*/ s2_inl16 := p0_inl16.names.FindText(text)
 						/*line check/expr/typer.ergo:1935:3*/ switch s2_inl16.tag {
 						case uint8(0):
-							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl16 := s2_inl16.as0()
-							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl16 := n_1_inl16.Value
+							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl16 := s2_inl16.as0()
+							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl16 := n_1_inl16.Value
 							/*line check/expr/typer.ergo:1935:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:85:15*/ p0_inl17 := dense__ColOfMono_i1795292127(p0_inl16.scope, n_2_inl16)
+								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:85:15*/ p0_inl17 := dense__ColOfMono_i1795292127(p0_inl16.scope, n_2_inl16)
 								/*line check/expr/typer.ergo:1935:3*/ if p0_inl17.n == uint32(0) {
 									/*line check/expr/typer.ergo:1935:3*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl15 = option__None{}
-										/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+										/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl15 = option__None{}
+										/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 									}
 								}
 								/*line check/expr/typer.ergo:1935:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl15 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl17.n - uint32(1)}}
-									/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+									/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl15 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl17.n - uint32(1)}}
+									/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 								}
 							}
 						case uint8(1):
-							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl16 := option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl16
+							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl16 := option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl16
 							/*line check/expr/typer.ergo:1935:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl15 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl15 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 							}
 						default:
-							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+							/*line check/store/store.ergo#ergo-inline-check/expr/typer.ergo@1935.12>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 						}
 					}
 					/*line check/expr/typer.ergo:1935:3*/ known2_0:
 					/*line check/expr/typer.ergo:1935:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:686:1*/ d_inl15 := n_1_inl15.Value
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:691:1*/ d_inl15 := n_1_inl15.Value
 						/*line check/expr/typer.ergo:1935:3*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:688:17*/ p0_inl18 := k.recBy
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:693:17*/ p0_inl18 := k.recBy
 							/*line check/expr/typer.ergo:1935:3*/ if int(d_inl15.n) < len(p0_inl18.xs) {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:688:2*/ r = p0_inl18.xs[int(d_inl15.n)]
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:688:2*/ goto inl15
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:693:2*/ r = p0_inl18.xs[int(d_inl15.n)]
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:693:2*/ goto inl15
 							} else {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:688:2*/ r = p0_inl18.zero
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:688:2*/ goto inl15
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:693:2*/ r = p0_inl18.zero
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:693:2*/ goto inl15
 							}
 						}
 					}
 					/*line check/expr/typer.ergo:1935:3*/ known2_1:
 					/*line check/expr/typer.ergo:1935:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:686:1*/ _ = n_2_inl15
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:690:2*/ r = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:690:2*/ goto inl15
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:691:1*/ _ = n_2_inl15
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:695:2*/ r = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/typer.ergo@1935.12:695:2*/ goto inl15
 					}
 				}
 				/*line check/expr/typer.ergo:1935:3*/ inl15:
@@ -325412,58 +325561,58 @@ func compiler_scheck_sexpr__noTextForm(s compiler_scheck_sstore__Store, k compil
 	/*line check/expr/text_form.ergo:16:1*/ {
 		/*line check/expr/text_form.ergo:16:15*/ p0_inl1 := s
 		/*line check/expr/text_form.ergo:16:21*/ p2_inl1 := s.TypeNameText(s.ArgOf(ty))
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:686:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:686:1*/ var n_2_inl1 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:691:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:691:1*/ var n_2_inl1 option__None
 		/*line check/expr/text_form.ergo:16:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:686:20*/ p0_inl2 := p0_inl1
-			/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:691:20*/ p0_inl2 := p0_inl1
+			/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
 			/*line check/expr/text_form.ergo:16:1*/ switch s2_inl2.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl2 := s2_inl2.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl2 := n_1_inl2.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl2 := s2_inl2.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl2 := n_1_inl2.Value
 				/*line check/expr/text_form.ergo:16:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
+					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
 					/*line check/expr/text_form.ergo:16:1*/ if p0_inl3.n == uint32(0) {
 						/*line check/expr/text_form.ergo:16:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl1 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl1 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/text_form.ergo:16:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl2 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl2
+				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl2 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl2
 				/*line check/expr/text_form.ergo:16:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl1 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl1 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/text_form.ergo@16.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/text_form.ergo:16:1*/ known2_0:
 		/*line check/expr/text_form.ergo:16:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:686:1*/ d_inl1 := n_1_inl1.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:691:1*/ d_inl1 := n_1_inl1.Value
 			/*line check/expr/text_form.ergo:16:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:688:17*/ p0_inl4 := k.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:693:17*/ p0_inl4 := k.recBy
 				/*line check/expr/text_form.ergo:16:1*/ if int(d_inl1.n) < len(p0_inl4.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:688:2*/ r = p0_inl4.xs[int(d_inl1.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:688:2*/ goto inl1
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:693:2*/ r = p0_inl4.xs[int(d_inl1.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:693:2*/ goto inl1
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:688:2*/ r = p0_inl4.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:688:2*/ goto inl1
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:693:2*/ r = p0_inl4.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:693:2*/ goto inl1
 				}
 			}
 		}
 		/*line check/expr/text_form.ergo:16:1*/ known2_1:
 		/*line check/expr/text_form.ergo:16:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:686:1*/ _ = n_2_inl1
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:690:2*/ r = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:690:2*/ goto inl1
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:691:1*/ _ = n_2_inl1
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:695:2*/ r = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/text_form.ergo@16.10:695:2*/ goto inl1
 		}
 	}
 	/*line check/expr/text_form.ergo:16:1*/ inl1:
@@ -329198,58 +329347,58 @@ func compiler_scheck_sexpr__isKnownRecord(s compiler_scheck_sstore__Store, k com
 		/*line check/expr/claim_lookup.ergo:265:2*/ {
 			/*line check/expr/claim_lookup.ergo:265:16*/ p0_inl1 := s
 			/*line check/expr/claim_lookup.ergo:265:22*/ p2_inl1 := s.TypeNameText(s.ArgOf(base))
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:686:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:686:1*/ var n_2_inl1 option__None
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:691:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:691:1*/ var n_2_inl1 option__None
 			/*line check/expr/claim_lookup.ergo:265:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:686:20*/ p0_inl2 := p0_inl1
-				/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:691:20*/ p0_inl2 := p0_inl1
+				/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
 				/*line check/expr/claim_lookup.ergo:265:2*/ switch s2_inl2.tag {
 				case uint8(0):
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl2 := s2_inl2.as0()
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl2 := n_1_inl2.Value
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl2 := s2_inl2.as0()
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl2 := n_1_inl2.Value
 					/*line check/expr/claim_lookup.ergo:265:2*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
 						/*line check/expr/claim_lookup.ergo:265:2*/ if p0_inl3.n == uint32(0) {
 							/*line check/expr/claim_lookup.ergo:265:2*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl1 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl1 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 							}
 						}
 						/*line check/expr/claim_lookup.ergo:265:2*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 						}
 					}
 				case uint8(1):
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl2 := option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl2
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl2 := option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl2
 					/*line check/expr/claim_lookup.ergo:265:2*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl1 = option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl1 = option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 					}
 				default:
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:265:2*/ known2_0:
 			/*line check/expr/claim_lookup.ergo:265:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:686:1*/ d_inl1 := n_1_inl1.Value
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:691:1*/ d_inl1 := n_1_inl1.Value
 				/*line check/expr/claim_lookup.ergo:265:2*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:688:17*/ p0_inl4 := k.recBy
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:693:17*/ p0_inl4 := k.recBy
 					/*line check/expr/claim_lookup.ergo:265:2*/ if int(d_inl1.n) < len(p0_inl4.xs) {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:688:2*/ r = p0_inl4.xs[int(d_inl1.n)]
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:688:2*/ goto inl1
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:693:2*/ r = p0_inl4.xs[int(d_inl1.n)]
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:693:2*/ goto inl1
 					} else {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:688:2*/ r = p0_inl4.zero
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:688:2*/ goto inl1
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:693:2*/ r = p0_inl4.zero
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:693:2*/ goto inl1
 					}
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:265:2*/ known2_1:
 			/*line check/expr/claim_lookup.ergo:265:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:686:1*/ _ = n_2_inl1
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:690:2*/ r = (-1)
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:690:2*/ goto inl1
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:691:1*/ _ = n_2_inl1
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:695:2*/ r = (-1)
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@265.11:695:2*/ goto inl1
 			}
 		}
 		/*line check/expr/claim_lookup.ergo:265:2*/ inl1:
@@ -329283,58 +329432,58 @@ func compiler_scheck_sexpr__isKnownRecord(s compiler_scheck_sstore__Store, k com
 			/*line check/expr/claim_lookup.ergo:271:3*/ {
 				/*line check/expr/claim_lookup.ergo:271:17*/ p0_inl8 := s
 				/*line check/expr/claim_lookup.ergo:271:23*/ p2_inl8 := s.DeclText(int(o.Decl))
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:686:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:686:1*/ var n_2_inl8 option__None
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:691:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:691:1*/ var n_2_inl8 option__None
 				/*line check/expr/claim_lookup.ergo:271:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:686:20*/ p0_inl9 := p0_inl8
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p2_inl8)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:691:20*/ p0_inl9 := p0_inl8
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p2_inl8)
 					/*line check/expr/claim_lookup.ergo:271:3*/ switch s2_inl9.tag {
 					case uint8(0):
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl9 := s2_inl9.as0()
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl9 := n_1_inl9.Value
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl9 := s2_inl9.as0()
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl9 := n_1_inl9.Value
 						/*line check/expr/claim_lookup.ergo:271:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
 							/*line check/expr/claim_lookup.ergo:271:3*/ if p0_inl10.n == uint32(0) {
 								/*line check/expr/claim_lookup.ergo:271:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl8 = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:85:2*/ goto known4_1
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl8 = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:85:2*/ goto known4_1
 								}
 							}
 							/*line check/expr/claim_lookup.ergo:271:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:85:2*/ goto known4_0
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:85:2*/ goto known4_0
 							}
 						}
 					case uint8(1):
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl9 := option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl9
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl9 := option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl9
 						/*line check/expr/claim_lookup.ergo:271:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl8 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:87:2*/ goto known4_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl8 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:87:2*/ goto known4_1
 						}
 					default:
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:271:3*/ known4_0:
 				/*line check/expr/claim_lookup.ergo:271:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:686:1*/ d_inl8 := n_1_inl8.Value
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:691:1*/ d_inl8 := n_1_inl8.Value
 					/*line check/expr/claim_lookup.ergo:271:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:688:17*/ p0_inl11 := k.recBy
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:693:17*/ p0_inl11 := k.recBy
 						/*line check/expr/claim_lookup.ergo:271:3*/ if int(d_inl8.n) < len(p0_inl11.xs) {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:688:2*/ r_1 = p0_inl11.xs[int(d_inl8.n)]
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:688:2*/ goto inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:693:2*/ r_1 = p0_inl11.xs[int(d_inl8.n)]
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:693:2*/ goto inl8
 						} else {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:688:2*/ r_1 = p0_inl11.zero
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:688:2*/ goto inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:693:2*/ r_1 = p0_inl11.zero
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:693:2*/ goto inl8
 						}
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:271:3*/ known4_1:
 				/*line check/expr/claim_lookup.ergo:271:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:686:1*/ _ = n_2_inl8
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:690:2*/ r_1 = (-1)
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:690:2*/ goto inl8
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:691:1*/ _ = n_2_inl8
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:695:2*/ r_1 = (-1)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@271.12:695:2*/ goto inl8
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:271:3*/ inl8:
@@ -329351,58 +329500,58 @@ func compiler_scheck_sexpr__isKnownRecord(s compiler_scheck_sstore__Store, k com
 					/*line check/expr/claim_lookup.ergo:278:20*/ p0_inl12 := d.S
 					/*line check/expr/claim_lookup.ergo:278:25*/ p1_inl12 := d.K
 					/*line check/expr/claim_lookup.ergo:278:73*/ p2_inl12 := k.Ifaces[int(o.Import)-1].Decls[int(o.Decl)].Name
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:686:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:686:1*/ var n_2_inl12 option__None
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:691:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:691:1*/ var n_2_inl12 option__None
 					/*line check/expr/claim_lookup.ergo:278:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:686:20*/ p0_inl13 := p0_inl12
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:691:20*/ p0_inl13 := p0_inl12
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
 						/*line check/expr/claim_lookup.ergo:278:4*/ switch s2_inl13.tag {
 						case uint8(0):
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl13 := s2_inl13.as0()
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl13 := n_1_inl13.Value
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl13 := s2_inl13.as0()
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl13 := n_1_inl13.Value
 							/*line check/expr/claim_lookup.ergo:278:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
 								/*line check/expr/claim_lookup.ergo:278:4*/ if p0_inl14.n == uint32(0) {
 									/*line check/expr/claim_lookup.ergo:278:4*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl12 = option__None{}
-										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:85:2*/ goto known6_1
+										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl12 = option__None{}
+										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:85:2*/ goto known6_1
 									}
 								}
 								/*line check/expr/claim_lookup.ergo:278:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:85:2*/ goto known6_0
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:85:2*/ goto known6_0
 								}
 							}
 						case uint8(1):
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl13 := option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl13
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl13 := option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl13
 							/*line check/expr/claim_lookup.ergo:278:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl12 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:87:2*/ goto known6_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl12 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:87:2*/ goto known6_1
 							}
 						default:
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 						}
 					}
 					/*line check/expr/claim_lookup.ergo:278:4*/ known6_0:
 					/*line check/expr/claim_lookup.ergo:278:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:686:1*/ d_inl12 := n_1_inl12.Value
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:691:1*/ d_inl12 := n_1_inl12.Value
 						/*line check/expr/claim_lookup.ergo:278:4*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:688:17*/ p0_inl15 := p1_inl12.recBy
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:693:17*/ p0_inl15 := p1_inl12.recBy
 							/*line check/expr/claim_lookup.ergo:278:4*/ if int(d_inl12.n) < len(p0_inl15.xs) {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:688:2*/ r_2 = p0_inl15.xs[int(d_inl12.n)]
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:688:2*/ goto inl12
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:693:2*/ r_2 = p0_inl15.xs[int(d_inl12.n)]
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:693:2*/ goto inl12
 							} else {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:688:2*/ r_2 = p0_inl15.zero
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:688:2*/ goto inl12
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:693:2*/ r_2 = p0_inl15.zero
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:693:2*/ goto inl12
 							}
 						}
 					}
 					/*line check/expr/claim_lookup.ergo:278:4*/ known6_1:
 					/*line check/expr/claim_lookup.ergo:278:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:686:1*/ _ = n_2_inl12
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:690:2*/ r_2 = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:690:2*/ goto inl12
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:691:1*/ _ = n_2_inl12
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:695:2*/ r_2 = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@278.13:695:2*/ goto inl12
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:278:4*/ inl12:
@@ -330161,58 +330310,58 @@ func compiler_scheck_sexpr__recordFieldList(env *ergo__Env, s *compiler_scheck_s
 			/*line check/expr/match_checks.ergo:876:3*/ {
 				/*line check/expr/match_checks.ergo:876:20*/ p0_inl2 := d.S
 				/*line check/expr/match_checks.ergo:876:25*/ p1_inl2 := d.K
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:686:1*/ var n_1_inl2 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:686:1*/ var n_2_inl2 option__None
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:691:1*/ var n_1_inl2 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:691:1*/ var n_2_inl2 option__None
 				/*line check/expr/match_checks.ergo:876:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:686:20*/ p0_inl3 := p0_inl2
-					/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:83:1*/ s2_inl3 := p0_inl3.names.FindText(rec)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:691:20*/ p0_inl3 := p0_inl2
+					/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:83:1*/ s2_inl3 := p0_inl3.names.FindText(rec)
 					/*line check/expr/match_checks.ergo:876:3*/ switch s2_inl3.tag {
 					case uint8(0):
-						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl3 := s2_inl3.as0()
-						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl3 := n_1_inl3.Value
+						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl3 := s2_inl3.as0()
+						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl3 := n_1_inl3.Value
 						/*line check/expr/match_checks.ergo:876:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:85:15*/ p0_inl4 := dense__ColOfMono_i1795292127(p0_inl3.scope, n_2_inl3)
+							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:85:15*/ p0_inl4 := dense__ColOfMono_i1795292127(p0_inl3.scope, n_2_inl3)
 							/*line check/expr/match_checks.ergo:876:3*/ if p0_inl4.n == uint32(0) {
 								/*line check/expr/match_checks.ergo:876:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl2 = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+									/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl2 = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 								}
 							}
 							/*line check/expr/match_checks.ergo:876:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl2 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl4.n - uint32(1)}}
-								/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+								/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl2 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl4.n - uint32(1)}}
+								/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 							}
 						}
 					case uint8(1):
-						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl3 := option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl3
+						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl3 := option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl3
 						/*line check/expr/match_checks.ergo:876:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl2 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl2 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 						}
 					default:
-						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+						/*line check/store/store.ergo#ergo-inline-check/expr/match_checks.ergo@876.13>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 					}
 				}
 				/*line check/expr/match_checks.ergo:876:3*/ known2_0:
 				/*line check/expr/match_checks.ergo:876:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:686:1*/ d_inl2 := n_1_inl2.Value
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:691:1*/ d_inl2 := n_1_inl2.Value
 					/*line check/expr/match_checks.ergo:876:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:688:17*/ p0_inl5 := p1_inl2.recBy
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:693:17*/ p0_inl5 := p1_inl2.recBy
 						/*line check/expr/match_checks.ergo:876:3*/ if int(d_inl2.n) < len(p0_inl5.xs) {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:688:2*/ dr = p0_inl5.xs[int(d_inl2.n)]
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:688:2*/ goto inl2
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:693:2*/ dr = p0_inl5.xs[int(d_inl2.n)]
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:693:2*/ goto inl2
 						} else {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:688:2*/ dr = p0_inl5.zero
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:688:2*/ goto inl2
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:693:2*/ dr = p0_inl5.zero
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:693:2*/ goto inl2
 						}
 					}
 				}
 				/*line check/expr/match_checks.ergo:876:3*/ known2_1:
 				/*line check/expr/match_checks.ergo:876:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:686:1*/ _ = n_2_inl2
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:690:2*/ dr = (-1)
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:690:2*/ goto inl2
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:691:1*/ _ = n_2_inl2
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:695:2*/ dr = (-1)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/match_checks.ergo@876.13:695:2*/ goto inl2
 				}
 			}
 			/*line check/expr/match_checks.ergo:876:3*/ inl2:
@@ -353397,58 +353546,58 @@ func compiler_scheck_sexpr__wireStructFields(env *ergo__Env, s *compiler_scheck_
 				/*line check/expr/wire_reason.ergo:256:4*/ {
 					/*line check/expr/wire_reason.ergo:256:30*/ p0_inl4 := k.Deps[di].S
 					/*line check/expr/wire_reason.ergo:256:44*/ p1_inl4 := k.Deps[di].K
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:686:1*/ var n_1_inl4 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:686:1*/ var n_2_inl4 option__None
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:691:1*/ var n_1_inl4 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:691:1*/ var n_2_inl4 option__None
 					/*line check/expr/wire_reason.ergo:256:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:686:20*/ p0_inl5 := p0_inl4
-						/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:83:1*/ s2_inl5 := p0_inl5.names.FindText(declName)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:691:20*/ p0_inl5 := p0_inl4
+						/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:83:1*/ s2_inl5 := p0_inl5.names.FindText(declName)
 						/*line check/expr/wire_reason.ergo:256:4*/ switch s2_inl5.tag {
 						case uint8(0):
-							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl5 := s2_inl5.as0()
-							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl5 := n_1_inl5.Value
+							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl5 := s2_inl5.as0()
+							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl5 := n_1_inl5.Value
 							/*line check/expr/wire_reason.ergo:256:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:85:15*/ p0_inl6 := dense__ColOfMono_i1795292127(p0_inl5.scope, n_2_inl5)
+								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:85:15*/ p0_inl6 := dense__ColOfMono_i1795292127(p0_inl5.scope, n_2_inl5)
 								/*line check/expr/wire_reason.ergo:256:4*/ if p0_inl6.n == uint32(0) {
 									/*line check/expr/wire_reason.ergo:256:4*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl4 = option__None{}
-										/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+										/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl4 = option__None{}
+										/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 									}
 								}
 								/*line check/expr/wire_reason.ergo:256:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl4 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl6.n - uint32(1)}}
-									/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+									/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl4 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl6.n - uint32(1)}}
+									/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 								}
 							}
 						case uint8(1):
-							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl5 := option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl5
+							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl5 := option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl5
 							/*line check/expr/wire_reason.ergo:256:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl4 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl4 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 							}
 						default:
-							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+							/*line check/store/store.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 						}
 					}
 					/*line check/expr/wire_reason.ergo:256:4*/ known2_0:
 					/*line check/expr/wire_reason.ergo:256:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:686:1*/ d_inl4 := n_1_inl4.Value
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:691:1*/ d_inl4 := n_1_inl4.Value
 						/*line check/expr/wire_reason.ergo:256:4*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:688:17*/ p0_inl7 := p1_inl4.recBy
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:693:17*/ p0_inl7 := p1_inl4.recBy
 							/*line check/expr/wire_reason.ergo:256:4*/ if int(d_inl4.n) < len(p0_inl7.xs) {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:688:2*/ dr = p0_inl7.xs[int(d_inl4.n)]
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:688:2*/ goto inl4
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:693:2*/ dr = p0_inl7.xs[int(d_inl4.n)]
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:693:2*/ goto inl4
 							} else {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:688:2*/ dr = p0_inl7.zero
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:688:2*/ goto inl4
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:693:2*/ dr = p0_inl7.zero
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:693:2*/ goto inl4
 							}
 						}
 					}
 					/*line check/expr/wire_reason.ergo:256:4*/ known2_1:
 					/*line check/expr/wire_reason.ergo:256:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:686:1*/ _ = n_2_inl4
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:690:2*/ dr = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:690:2*/ goto inl4
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:691:1*/ _ = n_2_inl4
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:695:2*/ dr = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/wire_reason.ergo@256.14:695:2*/ goto inl4
 					}
 				}
 				/*line check/expr/wire_reason.ergo:256:4*/ inl4:
@@ -354095,58 +354244,58 @@ func compiler_scheck_sexpr__preludeOp(s *compiler_scheck_sstore__Store, k compil
 	/*line check/expr/methods.ergo:391:1*/ {
 		/*line check/expr/methods.ergo:391:26*/ p0_inl3 := k.Deps[di].S
 		/*line check/expr/methods.ergo:391:40*/ p1_inl3 := k.Deps[di].K
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:686:1*/ var n_1_inl3 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:686:1*/ var n_2_inl3 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:691:1*/ var n_1_inl3 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:691:1*/ var n_2_inl3 option__None
 		/*line check/expr/methods.ergo:391:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:686:20*/ p0_inl4 := p0_inl3
-			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl4 := p0_inl4.names.FindText(text)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:691:20*/ p0_inl4 := p0_inl3
+			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl4 := p0_inl4.names.FindText(text)
 			/*line check/expr/methods.ergo:391:1*/ switch s2_inl4.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl4 := s2_inl4.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl4 := n_1_inl4.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl4 := s2_inl4.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl4 := n_1_inl4.Value
 				/*line check/expr/methods.ergo:391:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl5 := dense__ColOfMono_i1795292127(p0_inl4.scope, n_2_inl4)
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl5 := dense__ColOfMono_i1795292127(p0_inl4.scope, n_2_inl4)
 					/*line check/expr/methods.ergo:391:1*/ if p0_inl5.n == uint32(0) {
 						/*line check/expr/methods.ergo:391:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl3 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl3 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/methods.ergo:391:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl3 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl5.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl3 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl5.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl4 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl4
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl4 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl4
 				/*line check/expr/methods.ergo:391:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl3 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl3 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/methods.ergo:391:1*/ known2_0:
 		/*line check/expr/methods.ergo:391:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:686:1*/ d_inl3 := n_1_inl3.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:691:1*/ d_inl3 := n_1_inl3.Value
 			/*line check/expr/methods.ergo:391:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:688:17*/ p0_inl6 := p1_inl3.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:693:17*/ p0_inl6 := p1_inl3.recBy
 				/*line check/expr/methods.ergo:391:1*/ if int(d_inl3.n) < len(p0_inl6.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:688:2*/ r = p0_inl6.xs[int(d_inl3.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:688:2*/ goto inl3
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:693:2*/ r = p0_inl6.xs[int(d_inl3.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:693:2*/ goto inl3
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:688:2*/ r = p0_inl6.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:688:2*/ goto inl3
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:693:2*/ r = p0_inl6.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:693:2*/ goto inl3
 				}
 			}
 		}
 		/*line check/expr/methods.ergo:391:1*/ known2_1:
 		/*line check/expr/methods.ergo:391:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:686:1*/ _ = n_2_inl3
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:690:2*/ r = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:690:2*/ goto inl3
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:691:1*/ _ = n_2_inl3
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:695:2*/ r = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@391.10:695:2*/ goto inl3
 		}
 	}
 	/*line check/expr/methods.ergo:391:1*/ inl3:
@@ -356839,58 +356988,58 @@ func compiler_scheck_sexpr__bare(s compiler_scheck_sstore__Store, k compiler_sch
 	/*line check/expr/methods.ergo:271:1*/ var r int
 	/*line check/expr/methods.ergo:271:1*/ {
 		/*line check/expr/methods.ergo:271:15*/ p0_inl0 := s
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:686:1*/ var n_1_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:686:1*/ var n_2_inl0 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:691:1*/ var n_1_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:691:1*/ var n_2_inl0 option__None
 		/*line check/expr/methods.ergo:271:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:686:20*/ p0_inl1 := p0_inl0
-			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl1 := p0_inl1.names.FindText(name)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:691:20*/ p0_inl1 := p0_inl0
+			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl1 := p0_inl1.names.FindText(name)
 			/*line check/expr/methods.ergo:271:1*/ switch s2_inl1.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl1 := s2_inl1.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl1 := n_1_inl1.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl1 := s2_inl1.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl1 := n_1_inl1.Value
 				/*line check/expr/methods.ergo:271:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
 					/*line check/expr/methods.ergo:271:1*/ if p0_inl2.n == uint32(0) {
 						/*line check/expr/methods.ergo:271:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl0 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl0 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/methods.ergo:271:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl1 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl1
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl1 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl1
 				/*line check/expr/methods.ergo:271:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl0 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl0 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@271.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/methods.ergo:271:1*/ known2_0:
 		/*line check/expr/methods.ergo:271:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:686:1*/ d_inl0 := n_1_inl0.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:691:1*/ d_inl0 := n_1_inl0.Value
 			/*line check/expr/methods.ergo:271:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:688:17*/ p0_inl3 := k.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:693:17*/ p0_inl3 := k.recBy
 				/*line check/expr/methods.ergo:271:1*/ if int(d_inl0.n) < len(p0_inl3.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:688:2*/ r = p0_inl3.xs[int(d_inl0.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:688:2*/ goto inl0
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:693:2*/ r = p0_inl3.xs[int(d_inl0.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:693:2*/ goto inl0
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:688:2*/ r = p0_inl3.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:688:2*/ goto inl0
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:693:2*/ r = p0_inl3.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:693:2*/ goto inl0
 				}
 			}
 		}
 		/*line check/expr/methods.ergo:271:1*/ known2_1:
 		/*line check/expr/methods.ergo:271:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:686:1*/ _ = n_2_inl0
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:690:2*/ r = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:690:2*/ goto inl0
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:691:1*/ _ = n_2_inl0
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:695:2*/ r = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@271.10:695:2*/ goto inl0
 		}
 	}
 	/*line check/expr/methods.ergo:271:1*/ inl0:
@@ -357146,58 +357295,58 @@ func compiler_scheck_sexpr__fieldNames(s compiler_scheck_sstore__Store, k compil
 	/*line check/expr/deps.ergo:165:1*/ {
 		/*line check/expr/deps.ergo:165:18*/ p0_inl5 := d.S
 		/*line check/expr/deps.ergo:165:23*/ p1_inl5 := d.K
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:686:1*/ var n_1_inl5 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:686:1*/ var n_2_inl5 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:691:1*/ var n_1_inl5 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:691:1*/ var n_2_inl5 option__None
 		/*line check/expr/deps.ergo:165:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:686:20*/ p0_inl6 := p0_inl5
-			/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:83:1*/ s2_inl6 := p0_inl6.names.FindText(rec)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:691:20*/ p0_inl6 := p0_inl5
+			/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:83:1*/ s2_inl6 := p0_inl6.names.FindText(rec)
 			/*line check/expr/deps.ergo:165:1*/ switch s2_inl6.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl6 := s2_inl6.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl6 := n_1_inl6.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl6 := s2_inl6.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl6 := n_1_inl6.Value
 				/*line check/expr/deps.ergo:165:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:85:15*/ p0_inl7 := dense__ColOfMono_i1795292127(p0_inl6.scope, n_2_inl6)
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:85:15*/ p0_inl7 := dense__ColOfMono_i1795292127(p0_inl6.scope, n_2_inl6)
 					/*line check/expr/deps.ergo:165:1*/ if p0_inl7.n == uint32(0) {
 						/*line check/expr/deps.ergo:165:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl5 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl5 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/deps.ergo:165:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl5 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl7.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl5 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl7.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl6 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl6
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl6 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl6
 				/*line check/expr/deps.ergo:165:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl5 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl5 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@165.11>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/deps.ergo:165:1*/ known2_0:
 		/*line check/expr/deps.ergo:165:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:686:1*/ d_inl5 := n_1_inl5.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:691:1*/ d_inl5 := n_1_inl5.Value
 			/*line check/expr/deps.ergo:165:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:688:17*/ p0_inl8 := p1_inl5.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:693:17*/ p0_inl8 := p1_inl5.recBy
 				/*line check/expr/deps.ergo:165:1*/ if int(d_inl5.n) < len(p0_inl8.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:688:2*/ dr = p0_inl8.xs[int(d_inl5.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:688:2*/ goto inl5
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:693:2*/ dr = p0_inl8.xs[int(d_inl5.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:693:2*/ goto inl5
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:688:2*/ dr = p0_inl8.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:688:2*/ goto inl5
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:693:2*/ dr = p0_inl8.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:693:2*/ goto inl5
 				}
 			}
 		}
 		/*line check/expr/deps.ergo:165:1*/ known2_1:
 		/*line check/expr/deps.ergo:165:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:686:1*/ _ = n_2_inl5
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:690:2*/ dr = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:690:2*/ goto inl5
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:691:1*/ _ = n_2_inl5
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:695:2*/ dr = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@165.11:695:2*/ goto inl5
 		}
 	}
 	/*line check/expr/deps.ergo:165:1*/ inl5:
@@ -362809,58 +362958,58 @@ func compiler_scheck_sexpr__importedField(env *ergo__Env, s *compiler_scheck_sst
 	/*line check/expr/deps.ergo:233:1*/ {
 		/*line check/expr/deps.ergo:233:17*/ p0_inl0 := d.S
 		/*line check/expr/deps.ergo:233:22*/ p1_inl0 := d.K
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:686:1*/ var n_1_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:686:1*/ var n_2_inl0 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:691:1*/ var n_1_inl0 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:691:1*/ var n_2_inl0 option__None
 		/*line check/expr/deps.ergo:233:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:686:20*/ p0_inl1 := p0_inl0
-			/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl1 := p0_inl1.names.FindText(rec)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:691:20*/ p0_inl1 := p0_inl0
+			/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl1 := p0_inl1.names.FindText(rec)
 			/*line check/expr/deps.ergo:233:1*/ switch s2_inl1.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl1 := s2_inl1.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl1 := n_1_inl1.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl1 := s2_inl1.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl1 := n_1_inl1.Value
 				/*line check/expr/deps.ergo:233:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl2 := dense__ColOfMono_i1795292127(p0_inl1.scope, n_2_inl1)
 					/*line check/expr/deps.ergo:233:1*/ if p0_inl2.n == uint32(0) {
 						/*line check/expr/deps.ergo:233:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl0 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl0 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/deps.ergo:233:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl0 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl2.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl1 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl1
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl1 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl1
 				/*line check/expr/deps.ergo:233:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl0 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl0 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/deps.ergo@233.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/deps.ergo:233:1*/ known2_0:
 		/*line check/expr/deps.ergo:233:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:686:1*/ d_inl0 := n_1_inl0.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:691:1*/ d_inl0 := n_1_inl0.Value
 			/*line check/expr/deps.ergo:233:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:688:17*/ p0_inl3 := p1_inl0.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:693:17*/ p0_inl3 := p1_inl0.recBy
 				/*line check/expr/deps.ergo:233:1*/ if int(d_inl0.n) < len(p0_inl3.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:688:2*/ r = p0_inl3.xs[int(d_inl0.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:688:2*/ goto inl0
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:693:2*/ r = p0_inl3.xs[int(d_inl0.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:693:2*/ goto inl0
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:688:2*/ r = p0_inl3.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:688:2*/ goto inl0
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:693:2*/ r = p0_inl3.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:693:2*/ goto inl0
 				}
 			}
 		}
 		/*line check/expr/deps.ergo:233:1*/ known2_1:
 		/*line check/expr/deps.ergo:233:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:686:1*/ _ = n_2_inl0
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:690:2*/ r = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:690:2*/ goto inl0
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:691:1*/ _ = n_2_inl0
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:695:2*/ r = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/deps.ergo@233.10:695:2*/ goto inl0
 		}
 	}
 	/*line check/expr/deps.ergo:233:1*/ inl0:
@@ -363336,58 +363485,58 @@ func compiler_scheck_sexpr__isOpType(s compiler_scheck_sstore__Store, k compiler
 		/*line check/expr/claim_lookup.ergo:241:2*/ {
 			/*line check/expr/claim_lookup.ergo:241:16*/ p0_inl1 := s
 			/*line check/expr/claim_lookup.ergo:241:22*/ p2_inl1 := s.TypeNameText(s.ArgOf(base))
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:686:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:686:1*/ var n_2_inl1 option__None
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:691:1*/ var n_1_inl1 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:691:1*/ var n_2_inl1 option__None
 			/*line check/expr/claim_lookup.ergo:241:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:686:20*/ p0_inl2 := p0_inl1
-				/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:691:20*/ p0_inl2 := p0_inl1
+				/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:83:1*/ s2_inl2 := p0_inl2.names.FindText(p2_inl1)
 				/*line check/expr/claim_lookup.ergo:241:2*/ switch s2_inl2.tag {
 				case uint8(0):
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl2 := s2_inl2.as0()
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl2 := n_1_inl2.Value
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl2 := s2_inl2.as0()
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl2 := n_1_inl2.Value
 					/*line check/expr/claim_lookup.ergo:241:2*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:85:15*/ p0_inl3 := dense__ColOfMono_i1795292127(p0_inl2.scope, n_2_inl2)
 						/*line check/expr/claim_lookup.ergo:241:2*/ if p0_inl3.n == uint32(0) {
 							/*line check/expr/claim_lookup.ergo:241:2*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl1 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl1 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 							}
 						}
 						/*line check/expr/claim_lookup.ergo:241:2*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl1 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl3.n - uint32(1)}}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 						}
 					}
 				case uint8(1):
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl2 := option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl2
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl2 := option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl2
 					/*line check/expr/claim_lookup.ergo:241:2*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl1 = option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl1 = option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 					}
 				default:
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:241:2*/ known2_0:
 			/*line check/expr/claim_lookup.ergo:241:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:686:1*/ d_inl1 := n_1_inl1.Value
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:691:1*/ d_inl1 := n_1_inl1.Value
 				/*line check/expr/claim_lookup.ergo:241:2*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:688:17*/ p0_inl4 := k.recBy
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:693:17*/ p0_inl4 := k.recBy
 					/*line check/expr/claim_lookup.ergo:241:2*/ if int(d_inl1.n) < len(p0_inl4.xs) {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:688:2*/ r = p0_inl4.xs[int(d_inl1.n)]
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:688:2*/ goto inl1
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:693:2*/ r = p0_inl4.xs[int(d_inl1.n)]
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:693:2*/ goto inl1
 					} else {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:688:2*/ r = p0_inl4.zero
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:688:2*/ goto inl1
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:693:2*/ r = p0_inl4.zero
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:693:2*/ goto inl1
 					}
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:241:2*/ known2_1:
 			/*line check/expr/claim_lookup.ergo:241:2*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:686:1*/ _ = n_2_inl1
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:690:2*/ r = (-1)
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:690:2*/ goto inl1
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:691:1*/ _ = n_2_inl1
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:695:2*/ r = (-1)
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@241.11:695:2*/ goto inl1
 			}
 		}
 		/*line check/expr/claim_lookup.ergo:241:2*/ inl1:
@@ -363421,58 +363570,58 @@ func compiler_scheck_sexpr__isOpType(s compiler_scheck_sstore__Store, k compiler
 			/*line check/expr/claim_lookup.ergo:247:3*/ {
 				/*line check/expr/claim_lookup.ergo:247:17*/ p0_inl8 := s
 				/*line check/expr/claim_lookup.ergo:247:23*/ p2_inl8 := s.DeclText(int(o.Decl))
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:686:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:686:1*/ var n_2_inl8 option__None
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:691:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:691:1*/ var n_2_inl8 option__None
 				/*line check/expr/claim_lookup.ergo:247:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:686:20*/ p0_inl9 := p0_inl8
-					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p2_inl8)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:691:20*/ p0_inl9 := p0_inl8
+					/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(p2_inl8)
 					/*line check/expr/claim_lookup.ergo:247:3*/ switch s2_inl9.tag {
 					case uint8(0):
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl9 := s2_inl9.as0()
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl9 := n_1_inl9.Value
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl9 := s2_inl9.as0()
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl9 := n_1_inl9.Value
 						/*line check/expr/claim_lookup.ergo:247:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
 							/*line check/expr/claim_lookup.ergo:247:3*/ if p0_inl10.n == uint32(0) {
 								/*line check/expr/claim_lookup.ergo:247:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl8 = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:85:2*/ goto known4_1
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl8 = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:85:2*/ goto known4_1
 								}
 							}
 							/*line check/expr/claim_lookup.ergo:247:3*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:85:2*/ goto known4_0
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:85:2*/ goto known4_0
 							}
 						}
 					case uint8(1):
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl9 := option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl9
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl9 := option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl9
 						/*line check/expr/claim_lookup.ergo:247:3*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl8 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:87:2*/ goto known4_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl8 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:87:2*/ goto known4_1
 						}
 					default:
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:247:3*/ known4_0:
 				/*line check/expr/claim_lookup.ergo:247:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:686:1*/ d_inl8 := n_1_inl8.Value
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:691:1*/ d_inl8 := n_1_inl8.Value
 					/*line check/expr/claim_lookup.ergo:247:3*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:688:17*/ p0_inl11 := k.recBy
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:693:17*/ p0_inl11 := k.recBy
 						/*line check/expr/claim_lookup.ergo:247:3*/ if int(d_inl8.n) < len(p0_inl11.xs) {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:688:2*/ r_1 = p0_inl11.xs[int(d_inl8.n)]
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:688:2*/ goto inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:693:2*/ r_1 = p0_inl11.xs[int(d_inl8.n)]
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:693:2*/ goto inl8
 						} else {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:688:2*/ r_1 = p0_inl11.zero
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:688:2*/ goto inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:693:2*/ r_1 = p0_inl11.zero
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:693:2*/ goto inl8
 						}
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:247:3*/ known4_1:
 				/*line check/expr/claim_lookup.ergo:247:3*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:686:1*/ _ = n_2_inl8
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:690:2*/ r_1 = (-1)
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:690:2*/ goto inl8
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:691:1*/ _ = n_2_inl8
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:695:2*/ r_1 = (-1)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@247.12:695:2*/ goto inl8
 				}
 			}
 			/*line check/expr/claim_lookup.ergo:247:3*/ inl8:
@@ -363489,58 +363638,58 @@ func compiler_scheck_sexpr__isOpType(s compiler_scheck_sstore__Store, k compiler
 					/*line check/expr/claim_lookup.ergo:254:20*/ p0_inl12 := d.S
 					/*line check/expr/claim_lookup.ergo:254:25*/ p1_inl12 := d.K
 					/*line check/expr/claim_lookup.ergo:254:73*/ p2_inl12 := k.Ifaces[int(o.Import)-1].Decls[int(o.Decl)].Name
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:686:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:686:1*/ var n_2_inl12 option__None
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:691:1*/ var n_1_inl12 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:691:1*/ var n_2_inl12 option__None
 					/*line check/expr/claim_lookup.ergo:254:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:686:20*/ p0_inl13 := p0_inl12
-						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:691:20*/ p0_inl13 := p0_inl12
+						/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:83:1*/ s2_inl13 := p0_inl13.names.FindText(p2_inl12)
 						/*line check/expr/claim_lookup.ergo:254:4*/ switch s2_inl13.tag {
 						case uint8(0):
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl13 := s2_inl13.as0()
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl13 := n_1_inl13.Value
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl13 := s2_inl13.as0()
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl13 := n_1_inl13.Value
 							/*line check/expr/claim_lookup.ergo:254:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:85:15*/ p0_inl14 := dense__ColOfMono_i1795292127(p0_inl13.scope, n_2_inl13)
 								/*line check/expr/claim_lookup.ergo:254:4*/ if p0_inl14.n == uint32(0) {
 									/*line check/expr/claim_lookup.ergo:254:4*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl12 = option__None{}
-										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:85:2*/ goto known6_1
+										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl12 = option__None{}
+										/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:85:2*/ goto known6_1
 									}
 								}
 								/*line check/expr/claim_lookup.ergo:254:4*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
-									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:85:2*/ goto known6_0
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl12 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl14.n - uint32(1)}}
+									/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:85:2*/ goto known6_0
 								}
 							}
 						case uint8(1):
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl13 := option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl13
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl13 := option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl13
 							/*line check/expr/claim_lookup.ergo:254:4*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl12 = option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:87:2*/ goto known6_1
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl12 = option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:87:2*/ goto known6_1
 							}
 						default:
-							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+							/*line check/store/store.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 						}
 					}
 					/*line check/expr/claim_lookup.ergo:254:4*/ known6_0:
 					/*line check/expr/claim_lookup.ergo:254:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:686:1*/ d_inl12 := n_1_inl12.Value
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:691:1*/ d_inl12 := n_1_inl12.Value
 						/*line check/expr/claim_lookup.ergo:254:4*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:688:17*/ p0_inl15 := p1_inl12.recBy
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:693:17*/ p0_inl15 := p1_inl12.recBy
 							/*line check/expr/claim_lookup.ergo:254:4*/ if int(d_inl12.n) < len(p0_inl15.xs) {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:688:2*/ r_2 = p0_inl15.xs[int(d_inl12.n)]
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:688:2*/ goto inl12
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:693:2*/ r_2 = p0_inl15.xs[int(d_inl12.n)]
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:693:2*/ goto inl12
 							} else {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:688:2*/ r_2 = p0_inl15.zero
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:688:2*/ goto inl12
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:693:2*/ r_2 = p0_inl15.zero
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:693:2*/ goto inl12
 							}
 						}
 					}
 					/*line check/expr/claim_lookup.ergo:254:4*/ known6_1:
 					/*line check/expr/claim_lookup.ergo:254:4*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:686:1*/ _ = n_2_inl12
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:690:2*/ r_2 = (-1)
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:690:2*/ goto inl12
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:691:1*/ _ = n_2_inl12
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:695:2*/ r_2 = (-1)
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/claim_lookup.ergo@254.13:695:2*/ goto inl12
 					}
 				}
 				/*line check/expr/claim_lookup.ergo:254:4*/ inl12:
@@ -383771,58 +383920,58 @@ func compiler_scheck_sexpr__opReceiver(env *ergo__Env, s *compiler_scheck_sstore
 					/*line check/expr/methods.ergo:260:3*/ {
 						/*line check/expr/methods.ergo#ergo-inline-check/expr/methods.ergo@260.4:391:26*/ p0_inl8 := p1_inl4.Deps[di_inl4].S
 						/*line check/expr/methods.ergo#ergo-inline-check/expr/methods.ergo@260.4:391:40*/ p1_inl8 := p1_inl4.Deps[di_inl4].K
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:686:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:686:1*/ var n_2_inl8 option__None
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:691:1*/ var n_1_inl8 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:691:1*/ var n_2_inl8 option__None
 						/*line check/expr/methods.ergo:260:3*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:686:20*/ p0_inl9 := p0_inl8
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(text_inl4)
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:691:20*/ p0_inl9 := p0_inl8
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl9 := p0_inl9.names.FindText(text_inl4)
 							/*line check/expr/methods.ergo:260:3*/ switch s2_inl9.tag {
 							case uint8(0):
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl9 := s2_inl9.as0()
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl9 := n_1_inl9.Value
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl9 := s2_inl9.as0()
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl9 := n_1_inl9.Value
 								/*line check/expr/methods.ergo:260:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
+									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl10 := dense__ColOfMono_i1795292127(p0_inl9.scope, n_2_inl9)
 									/*line check/expr/methods.ergo:260:3*/ if p0_inl10.n == uint32(0) {
 										/*line check/expr/methods.ergo:260:3*/ {
-											/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl8 = option__None{}
-											/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+											/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl8 = option__None{}
+											/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 										}
 									}
 									/*line check/expr/methods.ergo:260:3*/ {
-										/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
-										/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+										/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl8 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl10.n - uint32(1)}}
+										/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 									}
 								}
 							case uint8(1):
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl9 := option__None{}
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl9
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl9 := option__None{}
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl9
 								/*line check/expr/methods.ergo:260:3*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl8 = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl8 = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 								}
 							default:
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 							}
 						}
 						/*line check/expr/methods.ergo:260:3*/ known2_0:
 						/*line check/expr/methods.ergo:260:3*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:686:1*/ d_inl8 := n_1_inl8.Value
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:691:1*/ d_inl8 := n_1_inl8.Value
 							/*line check/expr/methods.ergo:260:3*/ {
-								/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:688:17*/ p0_inl11 := p1_inl8.recBy
+								/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:693:17*/ p0_inl11 := p1_inl8.recBy
 								/*line check/expr/methods.ergo:260:3*/ if int(d_inl8.n) < len(p0_inl11.xs) {
-									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:688:2*/ r_inl4 = p0_inl11.xs[int(d_inl8.n)]
-									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:688:2*/ goto inl8
+									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:693:2*/ r_inl4 = p0_inl11.xs[int(d_inl8.n)]
+									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:693:2*/ goto inl8
 								} else {
-									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:688:2*/ r_inl4 = p0_inl11.zero
-									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:688:2*/ goto inl8
+									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:693:2*/ r_inl4 = p0_inl11.zero
+									/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:693:2*/ goto inl8
 								}
 							}
 						}
 						/*line check/expr/methods.ergo:260:3*/ known2_1:
 						/*line check/expr/methods.ergo:260:3*/ {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:686:1*/ _ = n_2_inl8
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:690:2*/ r_inl4 = (-1)
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:690:2*/ goto inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:691:1*/ _ = n_2_inl8
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:695:2*/ r_inl4 = (-1)
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@260.4>check/expr/methods.ergo@391.10:695:2*/ goto inl8
 						}
 					}
 					/*line check/expr/methods.ergo:260:3*/ inl8:
@@ -387119,58 +387268,58 @@ func compiler_scheck_sexpr__isEquatableType(env *ergo__Env, s *compiler_scheck_s
 										/*line check/expr/assign.ergo:2533:26*/ p0_inl13 := d.S
 										/*line check/expr/assign.ergo:2533:31*/ p1_inl13 := d.K
 										/*line check/expr/assign.ergo:2533:38*/ p2_inl13 := dec.Name
-										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:686:1*/ var n_1_inl13 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:686:1*/ var n_2_inl13 option__None
+										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:691:1*/ var n_1_inl13 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+										/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:691:1*/ var n_2_inl13 option__None
 										/*line check/expr/assign.ergo:2533:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:686:20*/ p0_inl14 := p0_inl13
-											/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:83:1*/ s2_inl14 := p0_inl14.names.FindText(p2_inl13)
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:691:20*/ p0_inl14 := p0_inl13
+											/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:83:1*/ s2_inl14 := p0_inl14.names.FindText(p2_inl13)
 											/*line check/expr/assign.ergo:2533:8*/ switch s2_inl14.tag {
 											case uint8(0):
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl14 := s2_inl14.as0()
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl14 := n_1_inl14.Value
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl14 := s2_inl14.as0()
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl14 := n_1_inl14.Value
 												/*line check/expr/assign.ergo:2533:8*/ {
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:85:15*/ p0_inl15 := dense__ColOfMono_i1795292127(p0_inl14.scope, n_2_inl14)
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:85:15*/ p0_inl15 := dense__ColOfMono_i1795292127(p0_inl14.scope, n_2_inl14)
 													/*line check/expr/assign.ergo:2533:8*/ if p0_inl15.n == uint32(0) {
 														/*line check/expr/assign.ergo:2533:8*/ {
-															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl13 = option__None{}
-															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:85:2*/ goto known6_1
+															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl13 = option__None{}
+															/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:85:2*/ goto known6_1
 														}
 													}
 													/*line check/expr/assign.ergo:2533:8*/ {
-														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl13 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl15.n - uint32(1)}}
-														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:85:2*/ goto known6_0
+														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl13 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl15.n - uint32(1)}}
+														/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:85:2*/ goto known6_0
 													}
 												}
 											case uint8(1):
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl14 := option__None{}
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl14
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl14 := option__None{}
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl14
 												/*line check/expr/assign.ergo:2533:8*/ {
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl13 = option__None{}
-													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:87:2*/ goto known6_1
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl13 = option__None{}
+													/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:87:2*/ goto known6_1
 												}
 											default:
-												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+												/*line check/store/store.ergo#ergo-inline-check/expr/assign.ergo@2533.19>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 											}
 										}
 										/*line check/expr/assign.ergo:2533:8*/ known6_0:
 										/*line check/expr/assign.ergo:2533:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:686:1*/ d_inl13 := n_1_inl13.Value
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:691:1*/ d_inl13 := n_1_inl13.Value
 											/*line check/expr/assign.ergo:2533:8*/ {
-												/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:688:17*/ p0_inl16 := p1_inl13.recBy
+												/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:693:17*/ p0_inl16 := p1_inl13.recBy
 												/*line check/expr/assign.ergo:2533:8*/ if int(d_inl13.n) < len(p0_inl16.xs) {
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:688:2*/ dri = p0_inl16.xs[int(d_inl13.n)]
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:688:2*/ goto inl13
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:693:2*/ dri = p0_inl16.xs[int(d_inl13.n)]
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:693:2*/ goto inl13
 												} else {
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:688:2*/ dri = p0_inl16.zero
-													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:688:2*/ goto inl13
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:693:2*/ dri = p0_inl16.zero
+													/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:693:2*/ goto inl13
 												}
 											}
 										}
 										/*line check/expr/assign.ergo:2533:8*/ known6_1:
 										/*line check/expr/assign.ergo:2533:8*/ {
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:686:1*/ _ = n_2_inl13
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:690:2*/ dri = (-1)
-											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:690:2*/ goto inl13
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:691:1*/ _ = n_2_inl13
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:695:2*/ dri = (-1)
+											/*line check/expr/pkg.ergo#ergo-inline-check/expr/assign.ergo@2533.19:695:2*/ goto inl13
 										}
 									}
 									/*line check/expr/assign.ergo:2533:8*/ inl13:
@@ -397766,58 +397915,58 @@ func compiler_scheck_sexpr__importedOp(env *ergo__Env, s *compiler_scheck_sstore
 			/*line check/expr/methods.ergo:419:2*/ {
 				/*line check/expr/methods.ergo:419:18*/ p0_inl6 := d.S
 				/*line check/expr/methods.ergo:419:23*/ p1_inl6 := d.K
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:686:1*/ var n_1_inl6 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:686:1*/ var n_2_inl6 option__None
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:691:1*/ var n_1_inl6 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:691:1*/ var n_2_inl6 option__None
 				/*line check/expr/methods.ergo:419:2*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:686:20*/ p0_inl7 := p0_inl6
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:83:1*/ s2_inl7 := p0_inl7.names.FindText(text)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:691:20*/ p0_inl7 := p0_inl6
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:83:1*/ s2_inl7 := p0_inl7.names.FindText(text)
 					/*line check/expr/methods.ergo:419:2*/ switch s2_inl7.tag {
 					case uint8(0):
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl7 := s2_inl7.as0()
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl7 := n_1_inl7.Value
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl7 := s2_inl7.as0()
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl7 := n_1_inl7.Value
 						/*line check/expr/methods.ergo:419:2*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:85:15*/ p0_inl8 := dense__ColOfMono_i1795292127(p0_inl7.scope, n_2_inl7)
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:85:15*/ p0_inl8 := dense__ColOfMono_i1795292127(p0_inl7.scope, n_2_inl7)
 							/*line check/expr/methods.ergo:419:2*/ if p0_inl8.n == uint32(0) {
 								/*line check/expr/methods.ergo:419:2*/ {
-									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl6 = option__None{}
-									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl6 = option__None{}
+									/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 								}
 							}
 							/*line check/expr/methods.ergo:419:2*/ {
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl6 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl8.n - uint32(1)}}
-								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl6 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl8.n - uint32(1)}}
+								/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 							}
 						}
 					case uint8(1):
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl7 := option__None{}
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl7
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl7 := option__None{}
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl7
 						/*line check/expr/methods.ergo:419:2*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl6 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl6 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 						}
 					default:
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@419.11>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 					}
 				}
 				/*line check/expr/methods.ergo:419:2*/ known2_0:
 				/*line check/expr/methods.ergo:419:2*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:686:1*/ d_inl6 := n_1_inl6.Value
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:691:1*/ d_inl6 := n_1_inl6.Value
 					/*line check/expr/methods.ergo:419:2*/ {
-						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:688:17*/ p0_inl9 := p1_inl6.recBy
+						/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:693:17*/ p0_inl9 := p1_inl6.recBy
 						/*line check/expr/methods.ergo:419:2*/ if int(d_inl6.n) < len(p0_inl9.xs) {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:688:2*/ r = p0_inl9.xs[int(d_inl6.n)]
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:688:2*/ goto inl6
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:693:2*/ r = p0_inl9.xs[int(d_inl6.n)]
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:693:2*/ goto inl6
 						} else {
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:688:2*/ r = p0_inl9.zero
-							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:688:2*/ goto inl6
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:693:2*/ r = p0_inl9.zero
+							/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:693:2*/ goto inl6
 						}
 					}
 				}
 				/*line check/expr/methods.ergo:419:2*/ known2_1:
 				/*line check/expr/methods.ergo:419:2*/ {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:686:1*/ _ = n_2_inl6
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:690:2*/ r = (-1)
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:690:2*/ goto inl6
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:691:1*/ _ = n_2_inl6
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:695:2*/ r = (-1)
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@419.11:695:2*/ goto inl6
 				}
 			}
 			/*line check/expr/methods.ergo:419:2*/ inl6:
@@ -398045,58 +398194,58 @@ func compiler_scheck_sexpr__opTypeAt(s *compiler_scheck_sstore__Store, k compile
 	/*line check/expr/methods.ergo:231:1*/ var r int
 	/*line check/expr/methods.ergo:231:1*/ {
 		/*line check/expr/methods.ergo:231:15*/ p0_inl3 := *s
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:686:1*/ var n_1_inl3 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
-		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:686:1*/ var n_2_inl3 option__None
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:691:1*/ var n_1_inl3 option__Some[dense__ID[compiler_scheck_sstore__Decl]]
+		/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:691:1*/ var n_2_inl3 option__None
 		/*line check/expr/methods.ergo:231:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:686:20*/ p0_inl4 := p0_inl3
-			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:83:1*/ s2_inl4 := p0_inl4.names.FindText(text)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:691:20*/ p0_inl4 := p0_inl3
+			/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:83:1*/ s2_inl4 := p0_inl4.names.FindText(text)
 			/*line check/expr/methods.ergo:231:1*/ switch s2_inl4.tag {
 			case uint8(0):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:83:1*/ n_1_inl4 := s2_inl4.as0()
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:83:1*/ n_2_inl4 := n_1_inl4.Value
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:83:1*/ n_1_inl4 := s2_inl4.as0()
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:83:1*/ n_2_inl4 := n_1_inl4.Value
 				/*line check/expr/methods.ergo:231:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:85:15*/ p0_inl5 := dense__ColOfMono_i1795292127(p0_inl4.scope, n_2_inl4)
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:85:15*/ p0_inl5 := dense__ColOfMono_i1795292127(p0_inl4.scope, n_2_inl4)
 					/*line check/expr/methods.ergo:231:1*/ if p0_inl5.n == uint32(0) {
 						/*line check/expr/methods.ergo:231:1*/ {
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:85:2*/ n_2_inl3 = option__None{}
-							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_1
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:85:2*/ n_2_inl3 = option__None{}
+							/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_1
 						}
 					}
 					/*line check/expr/methods.ergo:231:1*/ {
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:85:2*/ n_1_inl3 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl5.n - uint32(1)}}
-						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:85:2*/ goto known2_0
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:85:2*/ n_1_inl3 = option__Some[dense__ID[compiler_scheck_sstore__Decl]]{Value: dense__ID[compiler_scheck_sstore__Decl]{n: p0_inl5.n - uint32(1)}}
+						/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:85:2*/ goto known2_0
 					}
 				}
 			case uint8(1):
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:83:1*/ n_3_inl4 := option__None{}
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:83:1*/ _ = n_3_inl4
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:83:1*/ n_3_inl4 := option__None{}
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:83:1*/ _ = n_3_inl4
 				/*line check/expr/methods.ergo:231:1*/ {
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:87:2*/ n_2_inl3 = option__None{}
-					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:87:2*/ goto known2_1
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:87:2*/ n_2_inl3 = option__None{}
+					/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:87:2*/ goto known2_1
 				}
 			default:
-				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@686.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
+				/*line check/store/store.ergo#ergo-inline-check/expr/methods.ergo@231.10>check/expr/pkg.ergo@691.8:88:1*/ panic("ergo: defect: no case of the match at 83:2 matched")
 			}
 		}
 		/*line check/expr/methods.ergo:231:1*/ known2_0:
 		/*line check/expr/methods.ergo:231:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:686:1*/ d_inl3 := n_1_inl3.Value
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:691:1*/ d_inl3 := n_1_inl3.Value
 			/*line check/expr/methods.ergo:231:1*/ {
-				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:688:17*/ p0_inl6 := k.recBy
+				/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:693:17*/ p0_inl6 := k.recBy
 				/*line check/expr/methods.ergo:231:1*/ if int(d_inl3.n) < len(p0_inl6.xs) {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:688:2*/ r = p0_inl6.xs[int(d_inl3.n)]
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:688:2*/ goto inl3
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:693:2*/ r = p0_inl6.xs[int(d_inl3.n)]
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:693:2*/ goto inl3
 				} else {
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:688:2*/ r = p0_inl6.zero
-					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:688:2*/ goto inl3
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:693:2*/ r = p0_inl6.zero
+					/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:693:2*/ goto inl3
 				}
 			}
 		}
 		/*line check/expr/methods.ergo:231:1*/ known2_1:
 		/*line check/expr/methods.ergo:231:1*/ {
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:686:1*/ _ = n_2_inl3
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:690:2*/ r = (-1)
-			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:690:2*/ goto inl3
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:691:1*/ _ = n_2_inl3
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:695:2*/ r = (-1)
+			/*line check/expr/pkg.ergo#ergo-inline-check/expr/methods.ergo@231.10:695:2*/ goto inl3
 		}
 	}
 	/*line check/expr/methods.ergo:231:1*/ inl3:

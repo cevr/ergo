@@ -1483,3 +1483,8 @@ strconv FormatOfParseIsCanonical	none
 strconv ParseFloatAgreesAtTheEdges	none
 strconv ParseFloatAgreesWithGo	none
 strconv ShortestFormatsReadBack	none
+rpc RequestHeaderDropsOnlyContentType	none
+ui/raster ClipNeverWritesOutside	none
+ui/raster DamagePaintEqualsFullPaint	none
+ui/raster OpaqueRectIsExact	none
+ui/raster TilesEqualWhole	none
