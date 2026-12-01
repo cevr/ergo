@@ -51,7 +51,11 @@ import (
 // call (PortS4r3FoldKept), where it stopped at "call on constants (fold)";
 // and a fallible function of no parameter splits as Go splits it
 // (PortS4r3NoArgs, PortS4r3NoArgsUnit and their ...Flat workers), where it
-// stopped at "flat: no parameters".
+// stopped at "flat: no parameters"; os.Exit as a failure member takes its runtime
+// spelling, runtime/v1.Exit with a runtime/v1.Code field (PortS4r3Leave), where
+// it stopped at "SHAPES: imported failure spelling", and a constant of a
+// named scalar field takes the field's type (PortS4r3Mint, and Leave's
+// Code: 4), where it stopped at "untyped field value".
 // foldSitesOnly checks the table's law over the whole manifest.
 //
 // It builds compiler/cmd/irdump and runs it because the Ergo side is a
@@ -93,7 +97,7 @@ func TestIRS4R3Cutover(t *testing.T) {
 		t.Fatal("reader's unit holds no producer")
 	}
 	bases := []string{stdDir()}
-	for _, p := range []string{"option", "collections", "core", "bits", "strings", "utf8", "semver", "decimal"} {
+	for _, p := range []string{"option", "collections", "core", "bits", "strings", "utf8", "semver", "decimal", "filepath", "os"} {
 		bases = append(bases, filepath.Join(stdDir(), p))
 	}
 	lines := make([]string, len(bases))
@@ -216,6 +220,8 @@ func TestIRS4R3Cutover(t *testing.T) {
 		"PortS4r3NoArgsFlat",
 		"PortS4r3NoArgsUnit",
 		"PortS4r3NoArgsUnitFlat",
+		"PortS4r3Leave",
+		"PortS4r3Mint",
 		"ports4r3demo_sproducer__Area",
 		"ports4r3demo_sproducer__MakeSquare",
 		"ports4r3demo_sproducer__Scale",

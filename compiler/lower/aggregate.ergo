@@ -11,6 +11,10 @@ type aggregate {
 	record int,
 	keys   []string,
 	values []dense.ID[syntax.Node],
+	// untyped holds, beside values, the field type of a constant the
+	// checker left untyped (a named scalar field: Go gives it the field's
+	// type), else none.
+	untyped []option.Option[dense.ID[store.TKey]],
 }
 
 // aggregateLiteral resolves the literal's operands in source order. A
@@ -33,7 +37,7 @@ func aggregateLiteral(st fnb, binds localBinds, x dense.ID[syntax.Node], cl synt
 			}
 			values = values.Append(e)
 		}
-		return aggregate{typ: gt, record: -1, keys: []string{}, values: values}
+		return aggregate{typ: gt, record: -1, keys: []string{}, values: values, untyped: []option.Option[dense.ID[store.TKey]]{}}
 	}
 	let r = ordinaryRecord(st, t)
 	if gt == "" || !checked {
@@ -96,6 +100,7 @@ func aggregateLiteral(st fnb, binds localBinds, x dense.ID[syntax.Node], cl synt
 	}
 	let mut keys = []string{}
 	let mut values = []dense.ID[syntax.Node]{}
+	let mut untyped = []option.Option[dense.ID[store.TKey]]{}
 	for i in 0..n {
 		let e = syntax.Item(st.p.Tree, cl.Elts, i)
 		let (j, v) = match syntax.ViewOf(st.p.Tree, e) {
@@ -108,13 +113,43 @@ func aggregateLiteral(st fnb, binds localBinds, x dense.ID[syntax.Node], cl synt
 			return stop("record key")
 		}
 		let f = fields[j]
-		if has(keys, f.Name) || (try typeOf(st, v, "field value")) != f.T {
+		let constT = try untypedConstant(st, v, f.T)
+		if has(keys, f.Name) || constT == option.None && (try typeOf(st, v, "field value")) != f.T {
 			return stop("record literal with a duplicate or adapted field")
 		}
 		keys = keys.Append(f.Name)
 		values = values.Append(v)
+		untyped = untyped.Append(constT)
 	}
-	aggregate{typ: gt, record: r, keys: keys, values: values}
+	aggregate{typ: gt, record: r, keys: keys, values: values, untyped: untyped}
+}
+
+// untypedConstant is ft when v is a constant check/expr left untyped
+// because its field's type ft is a named scalar (its constType types a
+// constant only into a basic): Go's checker gives it ft, which the Go
+// builder writes as the constant's type. None for a typed value; a
+// constant of ft's basic kind that does not fold stops.
+func untypedConstant(st fnb, v dense.ID[syntax.Node], ft dense.ID[store.TKey]) option.Option[dense.ID[store.TKey]] fails Unported {
+	if !isConst(st, v) || dense.Unpack(dense.SideOf(st.types, bind.PNodeOf(st.k.Ps, st.file, v))) != option.None {
+		return option.None
+	}
+	if store.KindOfType(st.s, ft) == store.KBasic || scalarBasicGo(st, ft) == "" || shapeGo(st, ft) == "" {
+		return option.None
+	}
+	let _ = try constText(st, ft, try foldTyped(st, v, option.Some{Value: ft}))
+	option.Some{Value: ft}
+}
+
+// typedValues is a's values but its untyped constants, which are fresh
+// and hold nothing live.
+func typedValues(a aggregate) []dense.ID[syntax.Node] {
+	let mut out = []dense.ID[syntax.Node]{}
+	for i, v in a.values {
+		if i >= a.untyped.Len() || a.untyped[i] == option.None {
+			out = out.Append(v)
+		}
+	}
+	out
 }
 
 func fieldIndex(fields []expr.Field, name string) int {
@@ -135,8 +170,14 @@ func emitAggregate(st fnb, binds localBinds, b mut ir.Builder, x dense.ID[syntax
 		uint32(0)
 	}
 	let mut elems = []uint32{}
-	for e in a.values {
-		elems = elems.Append(try value(st, binds, b, e))
+	for i, e in a.values {
+		let elem = match if i < a.untyped.Len() { a.untyped[i] } else { option.None } {
+		case option.Some{Value: t}:
+			try constRow(b, pos(st, syntax.NodePos(st.p, e)), shapeGo(st, t), try constText(st, t, try foldTyped(st, e, option.Some{Value: t})))
+		case option.None:
+			try value(st, binds, b, e)
+		}
+		elems = elems.Append(elem)
 	}
 	let mut names = a.keys
 	if base != 0 {

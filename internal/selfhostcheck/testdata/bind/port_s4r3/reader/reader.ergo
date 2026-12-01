@@ -1,4 +1,5 @@
 import ports4r3demo/producer
+import os
 
 func PortS4r3Area(n int) int {
 	let s = producer.MakeSquare(n)
@@ -167,3 +168,18 @@ func PortS4r3NoArgsUnit() fails PortS4r3Bad {
 		return PortS4r3Bad{Code: v}
 	}
 }
+
+func PortS4r3Leave(x int) fails os.Exit | PortS4r3Bad {
+	if x > 3 {
+		return os.Exit{Code: 4, Message: "bye"}
+	}
+	if x < 0 {
+		return PortS4r3Bad{Code: x}
+	}
+}
+
+type PortS4r3Code int
+
+type PortS4r3Coded { Code PortS4r3Code, Name string }
+
+func PortS4r3Mint(name string) PortS4r3Coded { PortS4r3Coded{Code: 4, Name: name} }

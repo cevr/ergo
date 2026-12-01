@@ -87,6 +87,50 @@ func importedRecord(owner fnb, t dense.ID[store.TKey]) option.Option[importedRec
 	option.None
 }
 
+// runtimeDefinedType is the Go spelling of name when it is a defined
+// scalar type bound to a runtime/v1 type (os's `extern go
+// ergo.local/prototype/runtime/v1.Code type Code int where …`): its target,
+// as Go's builder writes it (a refinement is checked at construction, not
+// a type of its own); "" for any other declaration.
+func runtimeDefinedType(owner fnb, name string) string {
+	let (p, parent, at) = match unionDeclParent(owner, name) {
+	case option.Some{Value: decl}:
+		decl
+	case option.None:
+		return ""
+	}
+	let td = match syntax.ViewOf(p.Tree, parent) {
+	case syntax.TypeDecl as d:
+		d
+	case _:
+		return ""
+	}
+	if td.Name != at || dense.Unpack(td.TypeParams) != option.None || dense.Unpack(td.Derive) != option.None || syntax.Len(td.Implements) != 0 {
+		return ""
+	}
+	match dense.Unpack(td.Spec) {
+	case option.Some{Value: spec}:
+		if syntax.KindOf(p.Tree, spec) != syntax.KIdent || basicNameText(nameText(p, spec)) == "" {
+			return ""
+		}
+	case option.None:
+		return ""
+	}
+	let target = match dense.Unpack(td.Extern) {
+	case option.Some{Value: ext}:
+		syntax.TokText(p, syntax.BasicLitOf(p.Tree, syntax.ExternSpecOf(p.Tree, ext).Target).Tok)
+	case option.None:
+		return ""
+	}
+	let dot = strings.LastIndex(target, ".")
+	if dot < 0 {
+		return ""
+	}
+	let path = target[:dot]
+	let rt = "ergo.local/prototype/runtime/v1"
+	if path == rt || strings.HasPrefix(path, rt+"/") { target } else { "" }
+}
+
 // The Go checker validates the runtime package, exported declaration,
 // arity and struct fields. Go's spelling uses the real import path, not
 // the Ergo package prefix nor the alias spelling of that import.

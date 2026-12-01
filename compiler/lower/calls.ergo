@@ -296,7 +296,7 @@ func scanPureNode(st fnb, binds localBinds, x dense.ID[syntax.Node], imports []I
 			walk.pending = walk.pending.Append(uint32(dense.Index(bx)))
 		case option.None:
 		}
-		for v in a.values {
+		for v in typedValues(a) {
 			walk.pending = walk.pending.Append(uint32(dense.Index(v)))
 		}
 		return

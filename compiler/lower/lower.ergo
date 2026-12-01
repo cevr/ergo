@@ -1744,7 +1744,7 @@ func checkWith(st fnb, binds localBinds, x dense.ID[syntax.Node], readOnly bool)
 		let _ = try paramLocal(st, binds, x)
 	case syntax.CompositeLit as cl:
 		let a = try aggregateLiteral(st, binds, x, cl)
-		for e in a.values {
+		for e in typedValues(a) {
 			try check(st, binds, e)
 		}
 	case syntax.SelectorExpr as se:

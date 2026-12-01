@@ -298,10 +298,11 @@ func recordFailure(st fnb, x dense.ID[syntax.Node], success dense.ID[store.TKey]
 	case syntax.CompositeLit as lit:
 		if dense.Unpack(lit.Base) == option.None {
 			let a = try aggregateLiteral(st, emptyLocalBinds(), y, lit)
-			for operand in a.values {
+			let operands = typedValues(a)
+			for operand in operands {
 				try failureField(st, operand)
 			}
-			return failureExit{at: x, operands: a.values}
+			return failureExit{at: x, operands: operands}
 		}
 	case _:
 	}
@@ -331,7 +332,7 @@ func failureField(st fnb, x dense.ID[syntax.Node]) fails Unported {
 	case syntax.CompositeLit as lit:
 		if dense.Unpack(lit.Base) == option.None {
 			let a = try aggregateLiteral(st, emptyLocalBinds(), y, lit)
-			for operand in a.values {
+			for operand in typedValues(a) {
 				try failureField(st, operand)
 			}
 			return
