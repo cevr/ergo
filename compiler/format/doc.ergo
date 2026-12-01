@@ -477,7 +477,26 @@ func render(d mut Doc, l mut Layout) {
 		if (e & indentBits) != uint64(0) {
 			l.Indent += indentOf(e)
 		}
-		if k == eText || k == eRaw || k == eIfBreak && flat == 0 {
+		if k == eText && (e&fString) == uint64(0) && l.Started && l.PendingNL == 0 {
+			// A text of the source on the current line: emit and
+			// writeToken for a one-line text, inline.
+			let a = int(argOf(e))
+			let w = int(widthOf(e))
+			let text = strings.Slice(d.Src, a, a+w)
+			l.NoBlank = false
+			if l.PendingSpace {
+				l.putSpace()
+				l.PendingSpace = false
+				col += 1
+			} else {
+				let last = l.lastByte()
+				if last != 0 && merges(last, text[0]) {
+					l.putSpace()
+				}
+			}
+			l.put(text)
+			col += w
+		} else if k == eText || k == eRaw || k == eIfBreak && flat == 0 {
 			if l.PendingNL > 0 || !l.Started {
 				col = l.Indent * tabWidth
 			} else if l.PendingSpace {
