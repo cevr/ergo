@@ -441,6 +441,8 @@ func opName(op nativeobj.Op) string {
 	match op {
 	case nativeobj.Index:
 		"Index"
+	case nativeobj.SetIndex:
+		"SetIndex"
 	case nativeobj.SliceLit:
 		"SliceLit"
 	case nativeobj.GetGlobal:

@@ -456,8 +456,3 @@ func checkToolsIntegration() bool {
 law ToolsIntegrationLaw() {
 	checkToolsIntegration()
 }
-
-// ToolsIntegrationSuite tests all 9 surgical tools, question blocking, parallel reads, barrier ordering, guard, subagents, kernel, and async ask.
-test ToolsIntegrationSuite {
-	assert checkToolsIntegration()
-}

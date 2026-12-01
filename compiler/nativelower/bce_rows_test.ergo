@@ -26,7 +26,7 @@ func bceFunc(ops []nativeobj.Op) nativeobj.Func {
 // guard and the Index.
 func guarded(start int, step int, between []nativeobj.Op) []nativeobj.Op {
 	let head = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: start}, nativeobj.Const{Dst: 4, V: step}, nativeobj.Label{Id: 0}, nativeobj.JumpIf{Cond: nativeobj.CGe, A: 2, B: 3, To: 1}}
-	let tail = []nativeobj.Op{nativeobj.Index{Dst: 5, Slice: 0, Idx: 2}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}}
+	let tail = []nativeobj.Op{nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}}
 	slices.AppendAll(slices.AppendAll(head, between), tail)
 }
 
@@ -43,7 +43,7 @@ func entered(fall bool, twice bool) []nativeobj.Op {
 	if !fall {
 		ops = ops.Append(nativeobj.Jump{To: 1})
 	}
-	slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{Id: 2}, nativeobj.Index{Dst: 5, Slice: 0, Idx: 2}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}})
+	slices.AppendAll(ops, []nativeobj.Op{nativeobj.Label{Id: 2}, nativeobj.Index{Dst: 5, Slice: 0, Idx: 2, Fields: []int{}}, nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}, nativeobj.Jump{To: 0}, nativeobj.Label{Id: 1}, nativeobj.Return{Vals: []int{}}})
 }
 
 func proved(ops []nativeobj.Op, measures int) bool {
@@ -68,4 +68,32 @@ test InBoundsProvesOnlyGuardedCounters {
 	assert !proved(entered(true, false), 0)
 	// a label with a second jump in (onlyEntry counts no jumps)
 	assert !proved(entered(false, true), 0)
+}
+
+// recheckedAfter says the check of the store xs[i] = e is dropped when it
+// follows a read of ss[i] (ss: xs, slot 0, or ys, slot 1) and between.
+func recheckedAfter(ss int, between []nativeobj.Op) bool {
+	let first = []nativeobj.Op{nativeobj.Len{Dst: 3, Src: 0}, nativeobj.Const{Dst: 2, V: 3}, nativeobj.Index{Dst: 5, Slice: ss, Idx: 2, Fields: []int{}}}
+	let last = []nativeobj.Op{nativeobj.SetIndex{Slice: 0, Idx: 2, Fields: []int{}, Val: 5}, nativeobj.Return{[]int{}}}
+	let ops = slices.AppendAll(slices.AppendAll(first, between), last)
+	rechecks(bceFunc(ops)).Get(ops.Len()-2) != option.None
+}
+
+func rechecked(between []nativeobj.Op) bool { recheckedAfter(0, between) }
+
+// RechecksDropOnlyARepeatedCheck: a check of xs[i] is dropped only after
+// a check of xs[i] in the same straight run with neither slot written
+// between. Each refused row names the mutant it catches.
+test RechecksDropOnlyARepeatedCheck {
+	assert rechecked([]nativeobj.Op{})
+	// a branch out between keeps the fact on the fall-through
+	assert rechecked([]nativeobj.Op{nativeobj.JumpIf{Cond: nativeobj.CGe, A: 2, B: 3, To: 1}})
+	// i written between (the scan ignores writes)
+	assert !rechecked([]nativeobj.Op{nativeobj.Arith{Dst: 2, Kind: nativeobj.AAdd, A: 2, B: 4}})
+	// another way in between (the scan crosses a Label)
+	assert !rechecked([]nativeobj.Op{nativeobj.Label{1}})
+	// xs written between (only writes of i stop the scan)
+	assert !rechecked([]nativeobj.Op{nativeobj.Zero{0}})
+	// another slice's element checked first (the slice is not compared)
+	assert !recheckedAfter(1, []nativeobj.Op{})
 }
