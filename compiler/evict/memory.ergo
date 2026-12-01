@@ -20,7 +20,7 @@ type memState {
 
 // NewMemoryDisk is an empty MemoryDisk.
 func NewMemoryDisk() MemoryDisk {
-	MemoryDisk{state: sync.NewRef[memState](memState{items: Map[string, Item]{}, texts: Map[string, string]{}, locks: Map[string, bool]{}, nextIno: uint64(1), tick: int64(1)})}
+	MemoryDisk{sync.NewRef[memState](memState{items: Map[string, Item]{}, texts: Map[string, string]{}, locks: Map[string, bool]{}, nextIno: uint64(1), tick: int64(1)})}
 }
 
 // PutDir records the folder path (and its parents) with mtime.
@@ -106,12 +106,12 @@ func putParents(st mut memState, path string) {
 func List(m MemoryDisk, dir string) []Item fails Unread {
 	let st = m.state.Get()
 	match st.items.Get(dir) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		if !it.Dir {
-			return Unread{Path: dir}
+			return Unread{dir}
 		}
 	case option.None:
-		return Unread{Path: dir}
+		return Unread{dir}
 	}
 	let prefix = if dir == "/" { "/" } else { dir + "/" }
 	let mut names = []string{}
@@ -123,7 +123,7 @@ func List(m MemoryDisk, dir string) []Item fails Unread {
 	let mut out = []Item{}
 	for p in slices.Sort(names) {
 		match st.items.Get(p) {
-		case option.Some{Value: it}:
+		case option.Some{it}:
 			out = out.Append(it)
 		case option.None:
 		}
@@ -134,10 +134,10 @@ func List(m MemoryDisk, dir string) []Item fails Unread {
 // Look is path's item in m.
 func Look(m MemoryDisk, path string) Item fails Unread {
 	match m.state.Get().items.Get(path) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		it
 	case option.None:
-		Unread{Path: path}
+		Unread{path}
 	}
 }
 
@@ -148,15 +148,15 @@ func Follow(m MemoryDisk, path string) Item fails Unread { try m.Look(path) }
 func Read(m MemoryDisk, path string) string fails Unread {
 	let st = m.state.Get()
 	match st.items.Get(path) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		if it.Dir {
-			return Unread{Path: path}
+			return Unread{path}
 		}
 	case option.None:
-		return Unread{Path: path}
+		return Unread{path}
 	}
 	match st.texts.Get(path) {
-	case option.Some{Value: t}:
+	case option.Some{t}:
 		t
 	case option.None:
 		""
@@ -167,19 +167,16 @@ func Read(m MemoryDisk, path string) string fails Unread {
 func Append(m MemoryDisk, path string, text string) fails Unread {
 	let st = m.state.Get()
 	if st.items.Get(filepath.Dir(path)) == option.None {
-		return Unread{Path: path}
+		return Unread{path}
 	}
-	let old = m.Read(path) catch {
-	case Unread:
-		""
-	}
+	let old = m.Read(path) catch { case Unread: "" }
 	write(m, path, old+text)
 }
 
 // Replace writes the file in m whole.
 func Replace(m MemoryDisk, path string, text string) fails Unread {
 	if m.state.Get().items.Get(filepath.Dir(path)) == option.None {
-		return Unread{Path: path}
+		return Unread{path}
 	}
 	write(m, path, text)
 }
@@ -188,7 +185,7 @@ func write(m MemoryDisk, path string, text string) {
 	let mut st = m.state.Get()
 	st.tick = st.tick + int64(1)
 	let ino = match st.items.Get(path) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		it.Ino
 	case option.None:
 		let fresh = st.nextIno
@@ -213,7 +210,7 @@ func Lock(m MemoryDisk, path string) option.Option[Held] {
 		write(m, path, "")
 	}
 	Hold(m, path)
-	option.Some[Held]{Value: Held{Path: path, lock: option.None}}
+	option.Some{Held{Path: path, lock: option.None}}
 }
 
 // Unlock gives h back in m.
@@ -223,7 +220,7 @@ func Unlock(m MemoryDisk, h Held) { Free(m, h.Path) }
 func Move(m MemoryDisk, from string, to string) fails Unread {
 	let mut st = m.state.Get()
 	if st.items.Get(from) == option.None || st.items.Get(filepath.Dir(to)) == option.None {
-		return Unread{Path: from}
+		return Unread{from}
 	}
 	let mut items = Map[string, Item]{}
 	let mut texts = Map[string, string]{}
@@ -231,7 +228,7 @@ func Move(m MemoryDisk, from string, to string) fails Unread {
 		let moved = if p == from { to } else if strings.HasPrefix(p, from+"/") { to + p[from.Len():p.Len()] } else { p }
 		items = items.Put(moved, if moved == to { Item{Name: filepath.Base(to), Dir: it.Dir, Regular: it.Regular, Size: it.Size, MTime: it.MTime, Dev: it.Dev, Ino: it.Ino} } else { it })
 		match st.texts.Get(p) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			texts = texts.Put(moved, t)
 		case option.None:
 		}
@@ -245,12 +242,12 @@ func Move(m MemoryDisk, from string, to string) fails Unread {
 func Remove(m MemoryDisk, path string) fails Unread {
 	let mut st = m.state.Get()
 	match st.items.Get(path) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		if it.Dir {
-			return Unread{Path: path}
+			return Unread{path}
 		}
 	case option.None:
-		return Unread{Path: path}
+		return Unread{path}
 	}
 	st.items = st.items.Delete(path)
 	st.texts = st.texts.Delete(path)
@@ -268,7 +265,7 @@ func RemoveTree(m MemoryDisk, path string) {
 		}
 		items = items.Put(p, it)
 		match st.texts.Get(p) {
-		case option.Some{Value: t}:
+		case option.Some{t}:
 			texts = texts.Put(p, t)
 		case option.None:
 		}
@@ -281,9 +278,9 @@ func RemoveTree(m MemoryDisk, path string) {
 // MakeDirs makes the folder path and its parents in m.
 func MakeDirs(m MemoryDisk, path string) fails Unread {
 	match m.state.Get().items.Get(path) {
-	case option.Some{Value: it}:
+	case option.Some{it}:
 		if !it.Dir {
-			return Unread{Path: path}
+			return Unread{path}
 		}
 	case option.None:
 		PutDir(m, path, int64(0))

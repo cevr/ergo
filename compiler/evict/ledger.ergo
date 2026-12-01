@@ -56,7 +56,7 @@ func Open(disk Disk, root string, capValue string) Store {
 	let mut bad option.Option[BadCap] = option.None
 	let cap = Cap(capValue) catch {
 	case BadCap as b:
-		bad = option.Some[BadCap]{Value: b}
+		bad = option.Some[BadCap]{b}
 		DefaultCap
 	}
 	Store{disk: disk, root: root, cap: cap, bad: bad, said: sync.NewRef[[]Said]([]Said{})}
@@ -86,26 +86,18 @@ func Wrote(s Store, n int64) {
 		return
 	}
 	match s.bad {
-	case option.Some{Value: b}:
+	case option.Some{b}:
 		say(s, b)
 	case option.None:
 	}
 	let path = filepath.Join([]string{s.root, ledgerName})
-	s.disk.Append(path, "+\(n)\n") catch {
-	case Unread:
-		return
-	}
-	let text = s.disk.Read(path) catch {
-	case Unread:
-		return
-	}
+	s.disk.Append(path, "+\(n)\n") catch { case Unread: return }
+	let text = s.disk.Read(path) catch { case Unread: return }
 	let l = readLedger(text)
 	if l.measured && (l.size <= s.cap || l.floor > int64(0) && l.size <= l.floor+s.cap/int64(16)) {
 		if l.lines > ledgerLines {
 			withClaim(s, func() {
-				s.disk.Replace(path, "=\(l.size) \(l.floor)\n") catch {
-				case Unread:
-				}
+				s.disk.Replace(path, "=\(l.size) \(l.floor)\n") catch { case Unread: }
 			})
 		}
 		return
@@ -138,10 +130,7 @@ law WritersLoseNoLiveEntry(seed uint64) {
 	Free(m.disk, m.root+"/"+claimName)
 	Wrote(s, int64(1))
 	let kept = slices.All(m.entries, func(e modelEntry) bool { !(e.live || e.held) || present(m.disk, e.path) })
-	let l = readLedger(m.disk.Read(m.root + "/" + ledgerName) catch {
-	case Unread:
-		""
-	})
+	let l = readLedger(m.disk.Read(m.root + "/" + ledgerName) catch { case Unread: "" })
 	untouched && kept && l.measured && l.lines == int64(1)
 }
 
@@ -150,24 +139,19 @@ law WritersLoseNoLiveEntry(seed uint64) {
 // OverCap once per eviction that ends over the cap with a floor unset.
 func Run(s Store) Result {
 	let path = filepath.Join([]string{s.root, ledgerName})
-	let text = s.disk.Read(path) catch {
-	case Unread:
-		""
-	}
+	let text = s.disk.Read(path) catch { case Unread: "" }
 	let before = readLedger(text)
 	let r = Evict(s.disk, s.root, LoadHeads(s.disk, s.root, []Head{}), s.cap)
 	let mut floor = int64(0)
 	match r.Over {
-	case option.Some{Value: o}:
+	case option.Some{o}:
 		floor = r.After
 		if before.floor == int64(0) {
 			say(s, o)
 		}
 	case option.None:
 	}
-	s.disk.Replace(path, "=\(r.After) \(floor)\n") catch {
-	case Unread:
-	}
+	s.disk.Replace(path, "=\(r.After) \(floor)\n") catch { case Unread: }
 	r
 }
 
@@ -175,7 +159,7 @@ func Run(s Store) Result {
 // taken without waiting; when another process holds it, fn does not run.
 func withClaim(s Store, fn func()) {
 	match s.disk.Lock(filepath.Join([]string{s.root, claimName})) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		fn()
 		s.disk.Unlock(h)
 	case option.None:

@@ -48,7 +48,7 @@ func LoadHeads(d Disk, root string, extra []Head) Heads {
 	}
 	for p in matching(d, filepath.Join([]string{root, "heads"}), "", ".json", false) {
 		match recordOf(d, p) {
-		case option.Some{Value: h}:
+		case option.Some{h}:
 			hs = Add(hs, h)
 		case option.None:
 			hs.dead = hs.dead.Put(p, true)
@@ -60,10 +60,7 @@ func LoadHeads(d Disk, root string, extra []Head) Heads {
 
 // recordOf is the head the record at path keeps, when it is live.
 func recordOf(d Disk, path string) option.Option[Head] {
-	let text = d.Read(path) catch {
-	case Unread:
-		return option.None
-	}
+	let text = d.Read(path) catch { case Unread: return option.None }
 	let v = json.Literal(text)
 	let identity = jsonString(v, []string{"identity"})
 	if identity == "" {
@@ -73,17 +70,14 @@ func recordOf(d Disk, path string) option.Option[Head] {
 	if !held(d, path) && (exe == "" || !sameStat(d, exe, v)) {
 		return option.None
 	}
-	option.Some[Head]{Value: Head{Identity: identity, Exe: exe, Patches: jsonStrings(v, "patches"), Releases: jsonStrings(v, "releases")}}
+	option.Some{Head{Identity: identity, Exe: exe, Patches: jsonStrings(v, "patches"), Releases: jsonStrings(v, "releases")}}
 }
 
 // held reports whether a process holds the record at path.
 func held(d Disk, path string) bool {
-	let _ = d.Look(path) catch {
-	case Unread:
-		return false
-	}
+	let _ = d.Look(path) catch { case Unread: return false }
 	match d.Lock(path) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		d.Unlock(h)
 		false
 	case option.None:
@@ -107,7 +101,7 @@ func member(v json.Value, key string) option.Option[json.Value] {
 		let mut found option.Option[json.Value] = option.None
 		for m in o.Members {
 			if m.Key == key {
-				found = option.Some[json.Value]{Value: m.Value}
+				found = option.Some[json.Value]{m.Value}
 			}
 		}
 		found
@@ -119,9 +113,9 @@ func member(v json.Value, key string) option.Option[json.Value] {
 // jsonNumber is the number text of v.stat.key, "0" when it is missing.
 func jsonNumber(v json.Value, key string) string {
 	match member(v, "stat") {
-	case option.Some{Value: stat}:
+	case option.Some{stat}:
 		match member(stat, key) {
-		case option.Some{Value: n}:
+		case option.Some{n}:
 			match n {
 			case json.Num as num:
 				num.Wire()
@@ -139,7 +133,7 @@ func jsonNumber(v json.Value, key string) string {
 func jsonStrings(v json.Value, key string) []string {
 	let mut out = []string{}
 	match member(v, key) {
-	case option.Some{Value: a}:
+	case option.Some{a}:
 		match a {
 		case json.Array as arr:
 			for it in arr.Items {
@@ -159,9 +153,9 @@ func jsonStrings(v json.Value, key string) []string {
 // HeadRecordText is h's record as Go's store.Register writes it, with the
 // status st of its executable: for a test's store.
 func HeadRecordText(h Head, st Item) string {
-	let mut members = []json.Member{json.Member{Key: "identity", Value: json.Str{Value: h.Identity}}}
+	let mut members = []json.Member{json.Member{Key: "identity", Value: json.Str{h.Identity}}}
 	if h.Exe != "" {
-		members = members.Append(json.Member{Key: "exe", Value: json.Str{Value: h.Exe}})
+		members = members.Append(json.Member{Key: "exe", Value: json.Str{h.Exe}})
 	}
 	members = members.Append(json.Member{Key: "stat", Value: json.Literal("{\"dev\":\(st.Dev),\"ino\":\(st.Ino),\"size\":\(st.Size),\"mtime\":\(st.MTime)}")})
 	if h.Patches.Len() > 0 {
@@ -170,5 +164,5 @@ func HeadRecordText(h Head, st Item) string {
 	if h.Releases.Len() > 0 {
 		members = members.Append(json.Member{Key: "releases", Value: json.Literal("[\"" + strings.Join(h.Releases, "\",\"") + "\"]")})
 	}
-	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: members})
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{members})
 }

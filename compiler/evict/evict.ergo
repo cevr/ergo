@@ -61,10 +61,10 @@ func Cap(value string) int64 fails BadCap {
 	}
 	let n = strconv.ParseInt(v, 10, 64) catch {
 	case strconv.Malformed | strconv.OutOfRange:
-		return BadCap{Value: value}
+		return BadCap{value}
 	}
 	if n < int64(0) {
-		return BadCap{Value: value}
+		return BadCap{value}
 	}
 	n * mult
 }
@@ -74,14 +74,8 @@ type capSuffix { suffix string, mult int64 }
 // CapReadsSizes: a count of bytes and a suffixed count read as Go's
 // store.Cap reads them; a negative count or no number is refused.
 law CapReadsSizes(n uint16) {
-	let plain = Cap("\(n)") catch {
-	case BadCap:
-		return false
-	}
-	let kib = Cap(" \(n) KiB ") catch {
-	case BadCap:
-		return false
-	}
+	let plain = Cap("\(n)") catch { case BadCap: return false }
+	let kib = Cap(" \(n) KiB ") catch { case BadCap: return false }
 	let mut refused = false
 	let _ = Cap("-1") catch {
 	case BadCap:
@@ -223,8 +217,8 @@ func OverCapText(o OverCap) string {
 func OverCapJSON(o OverCap) string {
 	let mut kinds = []json.Value{}
 	for k in o.ByKind {
-		kinds = kinds.Append(json.Object{Members: []json.Member{
-			json.Member{Key: "kind", Value: json.Str{Value: k.Kind}},
+		kinds = kinds.Append(json.Object{[]json.Member{
+			json.Member{Key: "kind", Value: json.Str{k.Kind}},
 			json.Member{Key: "entries", Value: json.IntNumber(int64(k.Entries))},
 			json.Member{Key: "bytes", Value: json.IntNumber(k.Bytes)},
 			json.Member{Key: "liveBytes", Value: json.IntNumber(k.LiveBytes)},
@@ -232,11 +226,11 @@ func OverCapJSON(o OverCap) string {
 			json.Member{Key: "removedBytes", Value: json.IntNumber(k.RemovedBytes)},
 		}})
 	}
-	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{Members: []json.Member{
-		json.Member{Key: "_tag", Value: json.Str{Value: "StoreOverCap"}},
+	json.Encode(json.Codec[json.Value]{MaxBytes: 0, MaxDepth: 0}, json.Object{[]json.Member{
+		json.Member{Key: "_tag", Value: json.Str{"StoreOverCap"}},
 		json.Member{Key: "cap", Value: json.IntNumber(o.Cap)},
 		json.Member{Key: "bytes", Value: json.IntNumber(o.Bytes)},
-		json.Member{Key: "byKind", Value: json.Array{Items: kinds}},
+		json.Member{Key: "byKind", Value: json.Array{kinds}},
 	}})
 }
 
@@ -272,10 +266,7 @@ func Measure(d Disk, root string, h Heads) []Entry {
 			claimed = claimed.Put(topName(root, x.Paths[0]), true)
 		}
 	}
-	let names = d.List(root) catch {
-	case Unread:
-		[]Item{}
-	}
+	let names = d.List(root) catch { case Unread: []Item{} }
 	for n in names {
 		let path = filepath.Join([]string{root, n.Name})
 		if claimed.Get(n.Name) != option.None {
@@ -313,7 +304,7 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 	let mut before = int64(0)
 	for e in entries {
 		let i = match at.Get(e.Kind) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			i
 		case option.None:
 			kinds = kinds.Append(KindBytes{Kind: e.Kind, Entries: 0, Bytes: int64(0), LiveBytes: int64(0), Removed: 0, RemovedBytes: int64(0)})
@@ -331,7 +322,7 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 	}
 	let deadOf = func(k string) int64 {
 		match at.Get(k) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			kinds[i].Bytes - kinds[i].LiveBytes
 		case option.None:
 			int64(0)
@@ -367,7 +358,7 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 		removed = removed.Append(e.Paths[0])
 		after = after - e.Bytes
 		match at.Get(e.Kind) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			kinds[i].Removed = kinds[i].Removed + 1
 			kinds[i].RemovedBytes = kinds[i].RemovedBytes + e.Bytes
 		case option.None:
@@ -376,7 +367,7 @@ func evictEntries(entries []Entry, cap int64, take func(e Entry) bool) Result {
 	let byKind = slices.SortStableFunc(kinds, func(a KindBytes, b KindBytes) int {
 		if a.Bytes == b.Bytes { 0 } else if b.Bytes < a.Bytes { -1 } else { 1 }
 	})
-	let over = if after > cap { option.Some[OverCap]{Value: OverCap{Cap: cap, Bytes: after, ByKind: byKind}} } else { option.None }
+	let over = if after > cap { option.Some{OverCap{Cap: cap, Bytes: after, ByKind: byKind}} } else { option.None }
 	Result{Cap: cap, Before: before, After: after, ByKind: byKind, Removed: removed, Entries: entries.Len(), Examined: examined, Held: held, Over: over}
 }
 
@@ -388,10 +379,7 @@ func remove(d Disk, root string, e Entry) bool {
 	if !e.Dir {
 		let mut gone = false
 		for p in e.Paths {
-			d.Remove(p) catch {
-			case Unread:
-				continue
-			}
+			d.Remove(p) catch { case Unread: continue }
 			gone = true
 		}
 		return gone
@@ -408,12 +396,9 @@ func remove(d Disk, root string, e Entry) bool {
 // lockedAt takes path's lock when path is there, and reports the lock
 // only when path still names the file it locked.
 func lockedAt(d Disk, path string) option.Option[Held] {
-	let was = d.Look(path) catch {
-	case Unread:
-		return option.None
-	}
+	let was = d.Look(path) catch { case Unread: return option.None }
 	match d.Lock(path) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		let now = d.Look(path) catch {
 		case Unread:
 			d.Unlock(h)
@@ -423,7 +408,7 @@ func lockedAt(d Disk, path string) option.Option[Held] {
 			d.Unlock(h)
 			return option.None
 		}
-		option.Some[Held]{Value: h}
+		option.Some[Held]{h}
 	case option.None:
 		option.None
 	}
@@ -432,12 +417,9 @@ func lockedAt(d Disk, path string) option.Option[Held] {
 // removeRecord removes the head record at path unless a process holds it.
 func removeRecord(d Disk, path string) bool {
 	match lockedAt(d, path) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		let mut gone = true
-		d.Remove(path) catch {
-		case Unread:
-			gone = false
-		}
+		d.Remove(path) catch { case Unread: gone = false }
 		d.Unlock(h)
 		gone
 	case option.None:
@@ -450,12 +432,9 @@ func removeRecord(d Disk, path string) bool {
 // renames the folder into Root/staging under a name no builder uses (the
 // folder's device and inode), then removes it.
 func takeAside(d Disk, root string, path string) bool {
-	let item = d.Look(path) catch {
-	case Unread:
-		return false
-	}
+	let item = d.Look(path) catch { case Unread: return false }
 	match lockedAt(d, path) {
-	case option.Some{Value: h}:
+	case option.Some{h}:
 		let staging = filepath.Join([]string{root, "staging"})
 		d.MakeDirs(staging) catch {
 		case Unread:
@@ -481,10 +460,7 @@ func takeAside(d Disk, root string, path string) bool {
 func Tag(identity string) string { hex.Encode(sha256.Sum(identity))[0:16] }
 
 func topName(root string, path string) string {
-	let rel = filepath.Rel(root, path) catch {
-	case filepath.NotRelative:
-		return ""
-	}
+	let rel = filepath.Rel(root, path) catch { case filepath.NotRelative: return "" }
 	let parts = strings.Split(rel, "/")
 	parts[0]
 }
@@ -498,10 +474,7 @@ func inodeKey(it Item) string { "\(it.Dev):\(it.Ino)" }
 // bytesOf is the apparent size of path's files and links, not following a
 // link, each inode not counted before.
 func bytesOf(w mut walker, path string) int64 {
-	let it = w.disk.Look(path) catch {
-	case Unread:
-		return int64(0)
-	}
+	let it = w.disk.Look(path) catch { case Unread: return int64(0) }
 	walkBytes(w, path, it)
 }
 
@@ -514,10 +487,7 @@ func walkBytes(w mut walker, path string, it Item) int64 {
 		w.inodes = w.inodes.Put(k, true)
 		return it.Size
 	}
-	let children = w.disk.List(path) catch {
-	case Unread:
-		return int64(0)
-	}
+	let children = w.disk.List(path) catch { case Unread: return int64(0) }
 	let mut n = int64(0)
 	for c in children {
 		n = n + walkBytes(w, filepath.Join([]string{path, c.Name}), c)
@@ -528,13 +498,10 @@ func walkBytes(w mut walker, path string, it Item) int64 {
 // entryAt is the entry at path of a kind, its bytes counted and its use
 // the later of its own modification time and used.
 func entryAt(w mut walker, path string, meta string, used int64) option.Option[Entry] {
-	let it = w.disk.Look(path) catch {
-	case Unread:
-		return option.None
-	}
+	let it = w.disk.Look(path) catch { case Unread: return option.None }
 	w.listed = w.listed.Append(path)
 	let at = if used > it.MTime { used } else { it.MTime }
-	option.Some[Entry]{Value: Entry{Kind: "", Paths: []string{path}, Bytes: walkBytes(w, path, it), Used: at, Dir: it.Dir, Meta: meta, Live: false}}
+	option.Some{Entry{Kind: "", Paths: []string{path}, Bytes: walkBytes(w, path, it), Used: at, Dir: it.Dir, Meta: meta, Live: false}}
 }
 
 // rest is what lies under the top-level folder path that no kind listed:
@@ -563,10 +530,7 @@ func rest(w mut walker, path string) []string {
 }
 
 func restUnder(d Disk, dir string, listed Map[string, bool], parents Map[string, bool]) []string {
-	let names = d.List(dir) catch {
-	case Unread:
-		return []string{}
-	}
+	let names = d.List(dir) catch { case Unread: return []string{} }
 	let mut out = []string{}
 	for n in names {
 		let p = filepath.Join([]string{dir, n.Name})
@@ -585,10 +549,7 @@ func restUnder(d Disk, dir string, listed Map[string, bool], parents Map[string,
 // matching is the paths of dir's children whose names start with prefix
 // and end with suffix, sorted; with dirs, only the folders.
 func matching(d Disk, dir string, prefix string, suffix string, dirs bool) []string {
-	let names = d.List(dir) catch {
-	case Unread:
-		return []string{}
-	}
+	let names = d.List(dir) catch { case Unread: return []string{} }
 	let mut out = []string{}
 	for n in names {
 		if strings.HasPrefix(n.Name, prefix) && strings.HasSuffix(n.Name, suffix) && (!dirs || n.Dir) {
@@ -612,13 +573,10 @@ func listTop(w mut walker, dirs []string) []Entry {
 	let mut out = []Entry{}
 	for dir in dirs {
 		let full = filepath.Join([]string{w.root, dir})
-		let names = w.disk.List(full) catch {
-		case Unread:
-			continue
-		}
+		let names = w.disk.List(full) catch { case Unread: continue }
 		for n in names {
 			match entryAt(w, filepath.Join([]string{full, n.Name}), "", int64(0)) {
-			case option.Some{Value: e}:
+			case option.Some{e}:
 				out = out.Append(e)
 			case option.None:
 			}
@@ -650,10 +608,7 @@ func jsonString(v json.Value, path []string) string {
 }
 
 func readJSON(d Disk, path string) json.Value {
-	let text = d.Read(path) catch {
-	case Unread:
-		return json.Null
-	}
+	let text = d.Read(path) catch { case Unread: return json.Null }
 	json.Literal(text)
 }
 
@@ -666,7 +621,7 @@ func listToolchainCopies(w mut walker) []Entry {
 			Item{Name: "", Dir: false, Regular: false, Size: int64(0), MTime: int64(0), Dev: uint64(0), Ino: uint64(0)}
 		}
 		match entryAt(w, p, patch, usedAt.MTime) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			let mut x = e
 			let work = filepath.Join([]string{filepath.Dir(p), "work", filepath.Base(p)})
 			let mut there = true
@@ -687,7 +642,7 @@ func listToolchainCopies(w mut walker) []Entry {
 	for prefix in []string{"patched-", "baselink-"} {
 		for p in glob(w.disk, filepath.Join([]string{w.root, "toolchain"}), prefix, "") {
 			match entryAt(w, p, "", int64(0)) {
-			case option.Some{Value: e}:
+			case option.Some{e}:
 				out = out.Append(e)
 			case option.None:
 			}
@@ -706,7 +661,7 @@ func listReleases(w mut walker) []Entry {
 		let dot = strings.LastIndex(name, ".")
 		let release = if dot > 0 { name[0:dot] } else { name }
 		match entryAt(w, p, release, int64(0)) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			out = out.Append(e)
 		case option.None:
 		}
@@ -723,7 +678,7 @@ func listDownloads(w mut walker) []Entry {
 	paths = paths.Concat(matching(w.disk, filepath.Join([]string{w.root, "toolchain"}), "probe-", "", false))
 	for p in paths {
 		match entryAt(w, p, "", int64(0)) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			out = out.Append(e)
 		case option.None:
 		}
@@ -734,15 +689,12 @@ func listDownloads(w mut walker) []Entry {
 func listModules(w mut walker) []Entry {
 	let mut out = []Entry{}
 	let dir = filepath.Join([]string{w.root, "modules"})
-	let names = w.disk.List(dir) catch {
-	case Unread:
-		return out
-	}
+	let names = w.disk.List(dir) catch { case Unread: return out }
 	for n in names {
 		let p = filepath.Join([]string{dir, n.Name})
 		let compiler = jsonString(readJSON(w.disk, filepath.Join([]string{p, "ergo-manifest.json"})), []string{"input", "compiler"})
 		match entryAt(w, p, compiler, int64(0)) {
-		case option.Some{Value: e}:
+		case option.Some{e}:
 			out = out.Append(e)
 		case option.None:
 		}
@@ -756,17 +708,14 @@ func listStdSnapshots(w mut walker) []Entry {
 	let mut groups = Map[string, int]{}
 	let mut out = []Entry{}
 	for p in paths {
-		let it = w.disk.Look(p) catch {
-		case Unread:
-			continue
-		}
+		let it = w.disk.Look(p) catch { case Unread: continue }
 		if !it.Regular {
 			continue
 		}
 		w.listed = w.listed.Append(p)
 		let k = inodeKey(it)
 		match groups.Get(k) {
-		case option.Some{Value: i}:
+		case option.Some{i}:
 			out[i].Paths = out[i].Paths.Append(p)
 			if it.MTime > out[i].Used {
 				out[i].Used = it.MTime
@@ -808,10 +757,7 @@ law EvictedReadsAsAMiss(seed uint64) {
 	let r = Evict(m.disk, m.root, LoadHeads(m.disk, m.root, []Head{m.self}), m.cap)
 	let gone = slices.All(r.Removed, func(p string) bool { !present(m.disk, p) })
 	gone && slices.All(before, func(t pathText) bool {
-		let now = m.disk.Read(t.path) catch {
-		case Unread:
-			return true
-		}
+		let now = m.disk.Read(t.path) catch { case Unread: return true }
 		now == t.text
 	})
 }
@@ -825,20 +771,14 @@ type pathText { path string, text string }
 type tool { head Head, live bool }
 
 func present(d MemoryDisk, path string) bool {
-	let _ = d.Look(path) catch {
-	case Unread:
-		return false
-	}
+	let _ = d.Look(path) catch { case Unread: return false }
 	true
 }
 
 func textsOf(d MemoryDisk) []pathText {
 	let mut out = []pathText{}
 	for p in Paths(d) {
-		let t = d.Read(p) catch {
-		case Unread:
-			continue
-		}
+		let t = d.Read(p) catch { case Unread: continue }
 		out = out.Append(pathText{path: p, text: t})
 	}
 	out
@@ -869,9 +809,7 @@ func seededStore(seed uint64) model {
 		let text = HeadRecordText(h, st)
 		PutFile(d, record, int64(text.Len()), text, at(), uint64(0))
 		if !live {
-			d.Remove(exe) catch {
-			case Unread:
-			}
+			d.Remove(exe) catch { case Unread: }
 		}
 		tools = tools.Append(tool{head: h, live: live})
 		entries = entries.Append(modelEntry{path: record, live: live, held: false})
@@ -925,10 +863,7 @@ func seededStore(seed uint64) model {
 	}
 	let mut total = int64(0)
 	for p in Paths(d) {
-		let it = d.Look(p) catch {
-		case Unread:
-			continue
-		}
+		let it = d.Look(p) catch { case Unread: continue }
 		if !it.Dir && strings.HasPrefix(p, root+"/") {
 			total = total + it.Size
 		}
