@@ -220,6 +220,28 @@
       "rule": "R17: a broken list ends with a trailing comma.",
       "killers": ["compiler/format:R1WidthBreaksAList"],
       "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-chain-statement-indents-its-first-operand",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsBinary",
+      "from": "\tlet last = chain.Len() - 1\n\tp.rsOperand(left, p.opOf(chain[last]), false)\n\t// The lines the chain breaks are one indent in; its first operand\n\t// stays where the chain starts.\n\tif indent {\n\t\tp.dind()\n\t}\n",
+      "to": "\tif indent {\n\t\tp.dind()\n\t}\n\tlet last = chain.Len() - 1\n\tp.rsOperand(left, p.opOf(chain[last]), false)\n",
+      "rule": "R8: a statement that is a binary chain starts at the statement's indentation; only the lines it breaks are one indent in.",
+      "killers": ["compiler/format:R8ChainStatements"],
+      "gap": "not-run-crunch"
+    },
+    {
+      "name": "format-r8-let-alternatives-tight-bar",
+      "origin": "wf10 FORMAT-RULESET-BUILD",
+      "file": "compiler/format/pretty.ergo",
+      "decl": "rsExpr",
+      "from": "\t\t\t\tp.dtok(p.tp(bar), \"|\")\n\t\t\t\tp.dspace()\n",
+      "to": "\t\t\t\tp.dtok(p.tp(bar), \"|\")\n",
+      "rule": "R8, R11: a let's and a for's alternatives have one space around each |.",
+      "killers": ["compiler/format:R8LetAlternatives"],
+      "gap": "not-run-crunch"
     }
   ]
 }

@@ -1882,11 +1882,13 @@ func rsBinary(p mut Printer, x dense.ID[syntax.Node], indent bool) {
 		left = syntax.BinaryExprOf(p.P.Tree, l).X
 	}
 	let g = p.D.group()
+	let last = chain.Len() - 1
+	p.rsOperand(left, p.opOf(chain[last]), false)
+	// The lines the chain breaks are one indent in; its first operand
+	// stays where the chain starts.
 	if indent {
 		p.dind()
 	}
-	let last = chain.Len() - 1
-	p.rsOperand(left, p.opOf(chain[last]), false)
 	let mut i = last
 	for i >= 0 {
 		let b = syntax.BinaryExprOf(p.P.Tree, chain[i])
