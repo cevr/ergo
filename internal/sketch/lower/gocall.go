@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -98,8 +99,9 @@ func hostPkgsIn(t check.Type, out []*check.Package) []*check.Package {
 // (io/fs's FileMode in hostfs's FileInfo) is one main.go names though the
 // program names no value of it.
 func hostPkgsDeep(t check.Type, seen map[*check.TypeName]bool, out []*check.Package) []*check.Package {
-	for _, n := range hostNamedIn(t, nil) {
-		if seen[n.Obj] {
+	for _, n := range namedIn(t, nil) {
+		// Go's by hostPkgsIn's own test of its package.
+		if seen[n.Obj] || !slices.Contains(hostPkgsIn(n, nil), n.Obj.Pkg) {
 			continue
 		}
 		seen[n.Obj] = true
@@ -113,26 +115,24 @@ func hostPkgsDeep(t check.Type, seen map[*check.TypeName]bool, out []*check.Pack
 	return hostPkgsIn(t, out)
 }
 
-// hostNamedIn is the Go named types t holds, as hostPkgsIn walks it.
-func hostNamedIn(t check.Type, out []*check.Named) []*check.Named {
+// namedIn is the named types t holds, as hostPkgsIn walks it.
+func namedIn(t check.Type, out []*check.Named) []*check.Named {
 	switch t := t.(type) {
 	case *check.Named:
-		if t.Obj.Pkg.Host() {
-			out = append(out, t)
-		}
+		out = append(out, t)
 		for _, a := range t.TArgs {
-			out = hostNamedIn(a, out)
+			out = namedIn(a, out)
 		}
 	case *check.Slice:
-		out = hostNamedIn(t.Elem, out)
+		out = namedIn(t.Elem, out)
 	case *check.Map:
-		out = hostNamedIn(t.Key, out)
-		out = hostNamedIn(t.Elem, out)
+		out = namedIn(t.Key, out)
+		out = namedIn(t.Elem, out)
 	case *check.Pointer:
-		out = hostNamedIn(t.Elem, out)
+		out = namedIn(t.Elem, out)
 	case *check.Tuple:
 		for _, e := range t.Types {
-			out = hostNamedIn(e, out)
+			out = namedIn(e, out)
 		}
 	}
 	return out
