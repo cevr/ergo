@@ -570,7 +570,7 @@ func CheckMigrationV5ToV6(_ livePersistence) bool needs go.Foreign {
 	case orchestrate.StoreFailed:
 	}
 	cleanupVerifyDB(dir, name)
-	let mut kept = before.Len() > 0 && after.Len() == before.Len() + 1
+	let mut kept = before.Len() > 0 && after.Len() == before.Len()+1
 	let mut j = 0
 	for line in after {
 		if strings.HasPrefix(line, "sessions\t") {
@@ -638,7 +638,7 @@ func dumpTablesTx() []string fails orchestrate.StoreFailed needs sql.Tx {
 		let table = try textAt(t, 0, "name")
 		let cols = if table == "schema_meta" { "id, next_question_id, next_event_id" } else { "*" }
 		let mut line = table + "\t"
-		for row in try queryTx("SELECT " + cols + " FROM \"" + table + "\" ORDER BY rowid", []sql.Value{}) {
+		for row in try queryTx("SELECT "+cols+" FROM \""+table+"\" ORDER BY rowid", []sql.Value{}) {
 			for v in row.Values {
 				line = line + dumpValue(v) + "|"
 			}

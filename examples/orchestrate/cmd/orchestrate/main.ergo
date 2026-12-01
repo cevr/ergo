@@ -12,6 +12,7 @@ import mcp/httpmcp
 import mcp/stdio
 import option
 import orchestrate/server
+import orchestrate/surface
 import os
 import os/host
 import queue
@@ -274,6 +275,16 @@ func main() fails os.Exit needs os.Ambient | io.Console | go.Foreign {
 	let (flagged, args) = try storeFlag(process.Args())
 	if args.Len() > 0 && args[0] == "wait" {
 		try runWaitCmd(sys, clock, args[1:])
+		return
+	}
+	if args.Len() > 0 && args[0] == "surface" {
+		if args.Len() > 1 {
+			return os.Exit{Code: 2, Message: "orchestrate surface: unknown argument \(args[1])"}
+		}
+		let live = surface.Live
+		for line in live.Lines() {
+			io.Console.Println(line)
+		}
 		return
 	}
 	let path = match flagged {

@@ -194,12 +194,12 @@ func lawReports(codes []int) []ReportSession {
 	let mut out = []ReportSession{}
 	for c in codes {
 		let a = ((c % 1000) + 1000) % 1000
-		let ended = if (a / 5) % 3 == 0 { option.Some[string]{Value: "t\(a % 4)"} } else { option.None }
-		let verdict = if (a / 15) % 2 == 0 { option.Some[string]{Value: if (a / 30) % 2 == 0 { "ready" } else { "blocked" }} } else { option.None }
-		let round = if (a / 60) % 2 == 0 { option.Some[int]{Value: a % 3} } else { option.None }
+		let ended = if (a/5)%3 == 0 { option.Some[string]{Value: "t\(a % 4)"} } else { option.None }
+		let verdict = if (a/15)%2 == 0 { option.Some[string]{Value: if (a/30)%2 == 0 { "ready" } else { "blocked" }} } else { option.None }
+		let round = if (a/60)%2 == 0 { option.Some[int]{Value: a % 3} } else { option.None }
 		out = out.Append(ReportSession{
 			Session: "s",
-			Rev:     1 + a % 5,
+			Rev:     1 + a%5,
 			Repo:    option.Some[string]{Value: "repo"},
 			Run:     option.None,
 			Unit:    option.Some[string]{Value: "u-\(a % 2)"},

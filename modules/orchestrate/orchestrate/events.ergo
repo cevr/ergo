@@ -515,8 +515,8 @@ func generatedEnvelope(index int, code int) Envelope {
 	case 20:
 		EndLanding{Repo: "repo", Run: runName, NewHead: "head-\(index % 2)"}
 	case 21:
-		let ended = if (code / 69) % 2 == 0 { option.Some[string]{Value: at} } else { option.None }
-		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code / 7) % 4 + 4) % 4, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: runName}, Unit: option.Some[string]{Value: key.ID}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some[string]{Value: "ready"} } else { option.None }, File: option.None, Head: option.Some[string]{Value: head}}
+		let ended = if (code/69)%2 == 0 { option.Some[string]{Value: at} } else { option.None }
+		ReportSession{Session: "ses-\(slot)", Rev: 1 + ((code/7)%4+4)%4, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: runName}, Unit: option.Some[string]{Value: key.ID}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: slot}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "workbox"}, Started: option.None, Ended: ended, Outcome: option.None, Verdict: if ended != option.None { option.Some[string]{Value: "ready"} } else { option.None }, File: option.None, Head: option.Some[string]{Value: head}}
 	case _:
 		TransferUnit{Unit: key, To: "actor-\((slot + 1) % 3)"}
 	}

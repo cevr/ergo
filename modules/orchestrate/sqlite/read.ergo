@@ -59,7 +59,7 @@ func Query(w WALStore, text string, limit int) orchestrate.QueryResult fails orc
 
 func queryOn(reader option.Option[sqlite.DB], err string, text string, limit int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed needs go.Foreign {
 	let stmt = try orchestrate.ReadStatement(text)
-	let rows = try readerRows(reader, err, "SELECT * FROM (\n" + stmt + "\n) LIMIT " + strconv.Itoa(limit + 1))
+	let rows = try readerRows(reader, err, "SELECT * FROM (\n"+stmt+"\n) LIMIT "+strconv.Itoa(limit+1))
 	let mut columns = []string{}
 	let mut out = [][]orchestrate.Cell{}
 	for row in rows {
@@ -87,7 +87,7 @@ func readerRows(reader option.Option[sqlite.DB], err string, stmt string) []sql.
 		case strconv.Malformed, strconv.OutOfRange:
 			-1
 		}
-		if code % 256 == 1 || code % 256 == 8 {
+		if code%256 == 1 || code%256 == 8 {
 			return orchestrate.InvalidInput{Field: "sql", Why: e.Message}
 		}
 		return orchestrate.StoreFailed{Reason: "query failed (" + e.Code + "): " + e.Message}

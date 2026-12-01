@@ -99,15 +99,15 @@ law ReadStatementAdmitsOneRead(codes []int) {
 	let tails = []string{"", ";", "; ", ";\n-- end", "; DELETE FROM units", ";;"}
 	for c in codes {
 		let a = ((c % 100000) + 100000) % 100000
-		let word = words[a % words.Len()]
-		let body = bodies[(a / 9) % bodies.Len()]
-		let lead = leads[(a / 72) % leads.Len()]
+		let word = words[a%words.Len()]
+		let body = bodies[(a/9)%bodies.Len()]
+		let lead = leads[(a/72)%leads.Len()]
 		let t = (a / 288) % tails.Len()
 		let upper = strings.ToUpper(word)
 		let admit = (upper == "SELECT" || upper == "WITH" || upper == "VALUES") && t < 4
 		match lawRead(lead + word + body + tails[t]) {
 		case option.Some[string] as got:
-			if !admit || got.Value != lead + word + body {
+			if !admit || got.Value != lead+word+body {
 				return false
 			}
 		case option.None:
