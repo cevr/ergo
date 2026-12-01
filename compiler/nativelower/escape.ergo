@@ -3,6 +3,7 @@ import compiler/nativeabi
 import compiler/nativeobj
 import compiler/nativeplan
 import slices
+import strings
 
 // The stack-address rule. A function's frame holds its slots; AddrOf
 // takes the address of one (a local, a record literal's temp: "&x",
@@ -16,6 +17,19 @@ import slices
 // each function and refuses the package at the first address that may
 // outlive its frame, naming the construct.
 //
+// A call of a function value is a call of the package's functions the
+// value may be, when they are known: a slot's targets are the functions
+// a capture-free or capturing closure (MakeClosure) of it names, copied
+// (Convert) and passed down a direct call to a parameter (the callee's
+// parameter takes the union over every call of it, at a fixpoint). Such a
+// call keeps (or returns) an argument only as one of its targets keeps
+// (or returns) the parameter. A target is unknown, and the call keeps
+// every argument as before, when the value comes from anything else (a
+// load, a field, a call's result, a global) or reaches a parameter of a
+// function the package may call by other means (openFuncs): one no Call
+// of the package names, one made a closure or a code address of, or a
+// method (an interface's table may call it).
+//
 // The rule is over-approximate: a slot's addresses are the union over
 // every definition (the frame's slots it may point to, or any of the
 // frame's addressed slots once an address's slot is not known: a task's
@@ -28,33 +42,153 @@ import slices
 // this check (the native route lowers no task yet).
 func Escaped(p nativeobj.Package) fails nativeplan.NotLowered {
 	let mut sums = []escSum{}
-	for _ in p.Funcs {
+	let mut pf = [][]fnSet{}
+	let open = openFuncs(p)
+	for i, f in p.Funcs {
 		sums = sums.Append(escSum{rets: uint64(0), leaks: uint64(0)})
+		let mut ps = []fnSet{}
+		for _ in f.Params {
+			ps = ps.Append(fnSet{to: []int{}, open: open[i]})
+		}
+		pf = pf.Append(ps)
 	}
 	for {
 		let mut changed = false
-		for i, f in p.Funcs {
-			let (s, _) = try escFunc(p, f, sums)
+		for i in 0..p.Funcs.Len() {
+			let (s, _, args) = try escFunc(p, i, sums, pf)
 			if s.rets != sums[i].rets || s.leaks != sums[i].leaks {
 				sums[i] = escSum{rets: sums[i].rets | s.rets, leaks: sums[i].leaks | s.leaks}
 				changed = true
+			}
+			for a in args {
+				let have = pf[a.g][a.j]
+				let mut to = have.to
+				for t in a.set.to {
+					if !slices.Contains(to, t) {
+						to = to.Append(t)
+					}
+				}
+				if to.Len() != have.to.Len() || a.set.open && !have.open {
+					pf[a.g][a.j] = fnSet{to: to, open: have.open || a.set.open}
+					changed = true
+				}
 			}
 		}
 		if !changed {
 			break
 		}
 	}
-	for f in p.Funcs {
-		let (_, why) = try escFunc(p, f, sums)
+	for i, f in p.Funcs {
+		let (_, why, _) = try escFunc(p, i, sums, pf)
 		if why != "" {
 			return nativeplan.Refuse("escape", "stack address", "in \(f.Name): \(why)")
 		}
 	}
 }
 
+// ClosureTargetsKeepAsTheyDo: a frame's address passed down a call to a
+// function value, through apply (and relay, which passes the value on),
+// is refused exactly when the value may keep it: its one target keeps its
+// parameter (keeper stores it in a global), or its target is unknown (the
+// value is a call's result, or apply is also made a closure, so other
+// callers may hand it any function). Soundness is the first direction: no
+// unknown or keeping target is ever taken as not keeping; precision the
+// second: a known target that keeps nothing (reader) is no refusal.
+law ClosureTargetsKeepAsTheyDo(k int) {
+	let keeps = k%2 == 1
+	let fromCall = k/2%2 == 1
+	let relayed = k/4%2 == 1
+	let applyOpen = k/8%2 == 1
+	let ti = 0
+	let tp = 1
+	let tf = 2
+	let types = []nativeobj.TypeDef{nativeobj.IntType(), nativeobj.PtrType(ti), nativeobj.FuncType([]int{tp}, []int{})}
+	let base = nativeobj.Package{Path: "law", Name: "law", File: "", Files: []string{}, Types: types, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{nativeobj.LocalGlobal("held", tp)}, Funcs: []nativeobj.Func{}, Inits: []int{}}
+	let target = if keeps { "keeper" } else { "reader" }
+	let callee = if relayed { "relay" } else { "apply" }
+	let mut userOps = []nativeobj.Op{nativeobj.Const{Dst: 0, V: k}, nativeobj.AddrOf{Dst: 1, Of: 0}}
+	if fromCall {
+		userOps = userOps.Append(nativeobj.Call{Dsts: []int{2}, Target: nativeobj.SymName(base, "pick"), Args: []int{}})
+	} else {
+		userOps = userOps.Append(nativeobj.MakeClosure{Dst: 2, Target: nativeobj.SymName(base, target), Env: -1})
+	}
+	userOps = userOps.Append(nativeobj.Call{Dsts: []int{}, Target: nativeobj.SymName(base, callee), Args: []int{2, 1}})
+	if applyOpen {
+		userOps = userOps.Append(nativeobj.MakeClosure{Dst: 3, Target: nativeobj.SymName(base, "apply"), Env: -1})
+	}
+	userOps = userOps.Append(nativeobj.Return{Vals: []int{}})
+	let mut funcs = []nativeobj.Func{
+		escLawFunc("keeper", []int{tp}, []int{tp}, []nativeobj.Op{nativeobj.SetGlobal{Global: 0, Src: 0}, nativeobj.Return{Vals: []int{}}}),
+		escLawFunc("reader", []int{tp}, []int{tp, ti}, []nativeobj.Op{nativeobj.Load{Dst: 1, Ptr: 0}, nativeobj.Return{Vals: []int{}}}),
+		escLawFunc("pick", []int{}, []int{tf}, []nativeobj.Op{nativeobj.MakeClosure{Dst: 0, Target: nativeobj.SymName(base, target), Env: -1}, nativeobj.Return{Vals: []int{0}}}),
+		escLawFunc("apply", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.CallClosure{Dsts: []int{}, Fn: 0, Args: []int{1}}, nativeobj.Return{Vals: []int{}}}),
+		escLawFunc("user", []int{}, []int{ti, tp, tf, tf}, userOps),
+	}
+	if relayed {
+		funcs = funcs.Append(escLawFunc("relay", []int{tf, tp}, []int{tf, tp}, []nativeobj.Op{nativeobj.Call{Dsts: []int{}, Target: nativeobj.SymName(base, "apply"), Args: []int{0, 1}}, nativeobj.Return{Vals: []int{}}}))
+	}
+	Escaped(nativeobj.Package{..base, Funcs: funcs}) catch {
+	case nativeplan.NotLowered:
+		return keeps || fromCall || applyOpen
+	}
+	!(keeps || fromCall || applyOpen)
+}
+
+func escLawFunc(name string, params []int, slots []int, ops []nativeobj.Op) nativeobj.Func {
+	let mut lines = []int{}
+	for _ in ops {
+		lines = lines.Append(1)
+	}
+	nativeobj.Func{Name: name, Params: params, Results: []int{}, Slots: slots, Ops: ops, Lines: lines, Places: []nativeobj.Place{}, Line: 1, Col: 1, File: 0}
+}
+
 // escSum is a function's summary: the parameters (bit i) whose addresses
 // its results may hold, and those it may keep beyond the call.
 type escSum { rets uint64, leaks uint64 }
+
+// fnSet are the package's functions (indices) a function value may be;
+// open says it may be another.
+type fnSet { to []int, open bool }
+
+// fnArg is a function value passed to parameter j of the package's
+// function g by a direct call.
+type fnArg { g int, j int, set fnSet }
+
+// openFuncs says, for each function of p, that it may be called other
+// than by the package's direct calls: no Call names it (an entry, an
+// init, a callback), a closure (MakeClosure) or a code address (FuncAddr)
+// names it, or it is a method (its name has a receiver: an interface's
+// table may call it). Its function-typed parameters have unknown targets.
+func openFuncs(p nativeobj.Package) []bool {
+	let mut called = []bool{false}.Repeat(p.Funcs.Len())
+	let mut open = []bool{false}.Repeat(p.Funcs.Len())
+	for f in p.Funcs {
+		for op in f.Ops {
+			match op {
+			case nativeobj.Call as x:
+				let g = funcIndex(p, x.Target)
+				if g >= 0 {
+					called[g] = true
+				}
+			case nativeobj.MakeClosure as x:
+				let g = funcIndex(p, x.Target)
+				if g >= 0 {
+					open[g] = true
+				}
+			case nativeobj.FuncAddr as x:
+				let g = funcIndex(p, x.Target)
+				if g >= 0 {
+					open[g] = true
+				}
+			case _:
+			}
+		}
+	}
+	for i, f in p.Funcs {
+		open[i] = open[i] || !called[i] || strings.Contains(f.Name, ".")
+	}
+	open
+}
 
 // frameBit marks an address of the function's own frame; bit i+1 one its
 // parameter i holds.
@@ -83,6 +217,10 @@ type escState {
 	f    nativeobj.Func,
 	sums []escSum,
 	t    []uint64,
+	// fn are the functions a function-typed slot may be; fnOpen says it
+	// may be another (fnSet).
+	fn     [][]int,
+	fnOpen []bool,
 	// to are the frame's slots a slot may hold the address of (with
 	// frameBit in t); toAll says it may hold any addressed slot's.
 	to     [][]int,
@@ -103,16 +241,22 @@ func funcIndex(p nativeobj.Package, target string) int {
 	-1
 }
 
-// escFunc is f's summary under sums and the first escape it finds ("" if
-// none), from the slots' addresses at their fixpoint.
-func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, string) fails nativeplan.NotLowered {
+// escFunc is function fi's summary under sums and its parameters'
+// function values pf, the first escape it finds ("" if none), from the
+// slots' addresses at their fixpoint, and the function values its direct
+// calls pass.
+func escFunc(p nativeobj.Package, fi int, sums []escSum, pf [][]fnSet) (escSum, string, []fnArg) fails nativeplan.NotLowered {
+	let f = p.Funcs[fi]
 	if f.Params.Len() > 62 {
 		return nativeplan.Refuse("escape", "parameters", "\(f.Name) has more than 62 parameters")
 	}
 	let n = f.Slots.Len()
-	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, to: [][]int{}, toAll: []bool{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}
+	let mut st = escState{p: p, f: f, sums: sums, t: []uint64{}, fn: [][]int{}, fnOpen: []bool{}, to: [][]int{}, toAll: []bool{}, addr: []bool{}, rets: uint64(0), leaks: uint64(0), why: "", change: false}
 	for s in 0..n {
-		st.t = st.t.Append(if s < f.Params.Len() && holdsAddr(p, f.Slots[s]) { paramBit(s) } else { uint64(0) })
+		let param = s < f.Params.Len()
+		st.fn = st.fn.Append(if param { pf[fi][s].to } else { []int{} })
+		st.fnOpen = st.fnOpen.Append(param && pf[fi][s].open)
+		st.t = st.t.Append(if param && holdsAddr(p, f.Slots[s]) { paramBit(s) } else { uint64(0) })
 		st.to = st.to.Append([]int{})
 		st.toAll = st.toAll.Append(false)
 		st.addr = st.addr.Append(false)
@@ -127,13 +271,71 @@ func escFunc(p nativeobj.Package, f nativeobj.Func, sums []escSum) (escSum, stri
 	for {
 		st.change = false
 		for op in f.Ops {
+			fnOp(&st, op)
 			escOp(&st, op)
 		}
 		if !st.change {
 			break
 		}
 	}
-	(escSum{rets: st.rets, leaks: st.leaks}, st.why)
+	let mut args = []fnArg{}
+	for op in f.Ops {
+		match op {
+		case nativeobj.Call as x:
+			let g = funcIndex(p, x.Target)
+			if g >= 0 && x.Args.Len() == p.Funcs[g].Params.Len() {
+				for j, a in x.Args {
+					if isFunc(p, f.Slots[a]) {
+						args = args.Append(fnArg{g: g, j: j, set: fnSet{to: st.fn[a], open: st.fnOpen[a]}})
+					}
+				}
+			}
+		case _:
+		}
+	}
+	(escSum{rets: st.rets, leaks: st.leaks}, st.why, args)
+}
+
+func isFunc(p nativeobj.Package, t int) bool { p.Types[t].Kind == nativeobj.KFunc }
+
+// fnOp is what op's function-typed definitions may be: a closure's
+// target, a copy's source, nothing for a zero (a nil value calls nothing),
+// and any function (open) for every other definition.
+func fnOp(st mut escState, op nativeobj.Op) {
+	match op {
+	case nativeobj.MakeClosure as x:
+		let g = funcIndex(st.p, x.Target)
+		if g < 0 {
+			fnGain(st, x.Dst, []int{}, true)
+		} else {
+			fnGain(st, x.Dst, []int{g}, false)
+		}
+	case nativeobj.Convert as x:
+		fnGain(st, x.Dst, st.fn[x.Src], st.fnOpen[x.Src])
+	case nativeobj.Zero:
+	case _:
+		for d in nativeobj.OpDefs(op) {
+			if isFunc(st.p, st.f.Slots[d]) {
+				fnGain(st, d, []int{}, true)
+			}
+		}
+	}
+}
+
+func fnGain(st mut escState, s int, fns []int, open bool) {
+	if !isFunc(st.p, st.f.Slots[s]) {
+		return
+	}
+	if open && !st.fnOpen[s] {
+		st.fnOpen[s] = true
+		st.change = true
+	}
+	for g in fns {
+		if !slices.Contains(st.fn[s], g) {
+			st.fn[s] = st.fn[s].Append(g)
+			st.change = true
+		}
+	}
 }
 
 func gain(st mut escState, s int, bits uint64) {
@@ -269,9 +471,7 @@ func escOp(st mut escState, op nativeobj.Op) {
 			keep(st, st.t[x.Env], "a closure holding it (MakeClosure)")
 		}
 	case nativeobj.CallClosure as x:
-		for a in x.Args {
-			keep(st, st.t[a], "a closure call given it (CallClosure)")
-		}
+		closureCall(st, x)
 	case nativeobj.CallIface as x:
 		for a in x.Args {
 			keep(st, st.t[a], "an interface method call given it (CallIface)")
@@ -329,6 +529,39 @@ func escOp(st mut escState, op nativeobj.Op) {
 			}
 		}
 	case _:
+	}
+}
+
+// closureCall is a call of the function value in x.Fn: through its
+// targets' summaries when they are known, else it keeps every argument.
+func closureCall(st mut escState, x nativeobj.CallClosure) {
+	let mut known = !st.fnOpen[x.Fn]
+	for g in st.fn[x.Fn] {
+		known = known && st.p.Funcs[g].Params.Len() == x.Args.Len()
+	}
+	if !known {
+		for a in x.Args {
+			keep(st, st.t[a], "a closure call given it (CallClosure)")
+		}
+		return
+	}
+	let mut out = uint64(0)
+	for g in st.fn[x.Fn] {
+		for j, a in x.Args {
+			let bits = st.t[a]
+			if st.sums[g].leaks&paramBit(j) != uint64(0) {
+				keep(st, bits, "\(st.p.Funcs[g].Name), a closure's target, keeps its parameter \(j) beyond the call")
+			}
+			if st.sums[g].rets&paramBit(j) != uint64(0) {
+				out = out | bits
+			}
+		}
+	}
+	for d in x.Dsts {
+		gain(st, d, out)
+		if out&frameBit != uint64(0) {
+			gainTo(st, d, []int{}, true)
+		}
 	}
 }
 
