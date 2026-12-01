@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/lint"
+	"github.com/cevr/ergo/internal/stage0/lint"
 )
 
 // changeSetOf is the record of the change from rev to the working tree of

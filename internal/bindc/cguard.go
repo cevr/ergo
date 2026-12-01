@@ -17,7 +17,7 @@ func GoGuardFile(pkg string) (name string, src []byte, err error) {
 
 package %s
 
-import v1 "ergo.local/prototype/runtime/v1"
+import v1 "github.com/cevr/ergo/runtime/v1"
 
 func init() {
 	SetCGuardHooks(v1.GuardCReadPtr, v1.GuardCWritePtr)

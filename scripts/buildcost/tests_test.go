@@ -257,15 +257,15 @@ type evidenceTemplate struct {
 }
 
 var evidenceTemplates = []evidenceTemplate{
-	{form: "go", output: "ok  \tergo.local/prototype/internal/selfhostcheck\t21.4s\n", of: 1, class: "pass"},
-	{form: "go", output: "ok  \tergo.local/prototype/internal/selfhostcheck\t(cached)\n", of: 1, class: "pass", cached: true},
-	{form: "go", output: "ok  \tergo.local/prototype/internal/selfhostcheck\t0.2s [no tests to run]\n", of: 1, class: "broken"},
-	{form: "go", output: "testing: warning: no tests to run\nPASS\nok  \tergo.local/prototype/cmd/ergo\t0.3s\n", of: 1, class: "broken"},
-	{form: "go", output: "?   \tergo.local/prototype/x\t[no test files]\n", of: 1, class: "broken"},
-	{form: "go", output: "--- FAIL: TestLexicalErrorInLookahead (0.01s)\n    lexerror_test.go:98: got 21\nFAIL\nFAIL\tergo.local/prototype/internal/sketch/syntax\t1.2s\nFAIL\n", exit: 1, of: 2, failed: 1, class: "fail"},
-	{form: "go", output: "# ergo.local/prototype/internal/linked/compiler\ncompiler.go:9:2: undefined: x\nFAIL\tergo.local/prototype/internal/selfhostcheck [build failed]\nFAIL\n", exit: 1, of: 1, class: "broken"},
+	{form: "go", output: "ok  \tgithub.com/cevr/ergo/internal/selfhostcheck\t21.4s\n", of: 1, class: "pass"},
+	{form: "go", output: "ok  \tgithub.com/cevr/ergo/internal/selfhostcheck\t(cached)\n", of: 1, class: "pass", cached: true},
+	{form: "go", output: "ok  \tgithub.com/cevr/ergo/internal/selfhostcheck\t0.2s [no tests to run]\n", of: 1, class: "broken"},
+	{form: "go", output: "testing: warning: no tests to run\nPASS\nok  \tgithub.com/cevr/ergo/cmd/ergo\t0.3s\n", of: 1, class: "broken"},
+	{form: "go", output: "?   \tgithub.com/cevr/ergo/x\t[no test files]\n", of: 1, class: "broken"},
+	{form: "go", output: "--- FAIL: TestLexicalErrorInLookahead (0.01s)\n    lexerror_test.go:98: got 21\nFAIL\nFAIL\tgithub.com/cevr/ergo/internal/stage0/syntax\t1.2s\nFAIL\n", exit: 1, of: 2, failed: 1, class: "fail"},
+	{form: "go", output: "# github.com/cevr/ergo/internal/linked/compiler\ncompiler.go:9:2: undefined: x\nFAIL\tgithub.com/cevr/ergo/internal/selfhostcheck [build failed]\nFAIL\n", exit: 1, of: 1, class: "broken"},
 	{form: "go", output: "linked: compiler/format/nodes.ergo:3:1: error S100\n", exit: 1, of: 2, failed: 0, class: "broken"},
-	{form: "go", output: "panic: test timed out after 10m0s\n\trunning tests:\n--- FAIL: TestJSONParseAgreesWithControl (600.0s)\nFAIL\tergo.local/prototype/cmd/ergo\t600.1s\n", exit: 1, of: 1, class: "broken"},
+	{form: "go", output: "panic: test timed out after 10m0s\n\trunning tests:\n--- FAIL: TestJSONParseAgreesWithControl (600.0s)\nFAIL\tgithub.com/cevr/ergo/cmd/ergo\t600.1s\n", exit: 1, of: 1, class: "broken"},
 	{form: "control", output: "ok 19 cases\n", of: 2, failed: 1, class: "pass"},
 	{form: "control", output: "FAIL match header, open interpolation: got 21, want 17\n", exit: 1, of: 2, failed: 1, class: "fail"},
 	{form: "control", output: "control: no testdata\n", exit: 2, of: 2, failed: 1, class: "broken"},

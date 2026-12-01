@@ -27,7 +27,7 @@ func ScalarOf(k uint8) Scalar {
 	NoScalar
 }
 
-// ScalarName returns the symbolic Go constant name matching internal/sketch/testplan.Scalar.
+// ScalarName returns the symbolic Go constant name matching internal/stage0/testplan.Scalar.
 func ScalarName(s Scalar) string {
 	match s {
 	case NoScalar:

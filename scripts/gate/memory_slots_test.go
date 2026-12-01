@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestSlotPoolReservesMemoryHeavySteps catches admitting a model search

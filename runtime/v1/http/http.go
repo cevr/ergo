@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
-	ergonet "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	ergonet "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // The listener is the net leaf's Listener, the transport shared by server

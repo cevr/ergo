@@ -10,7 +10,7 @@ import (
 	"runtime/pprof"
 	"strings"
 
-	"ergo.local/prototype/internal/profmd"
+	"github.com/cevr/ergo/internal/profmd"
 )
 
 const (

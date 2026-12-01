@@ -11,7 +11,7 @@ import (
 // packages from the embedded source, as the lowering reads them, and pins
 // each one's hidden parameters and the parameters and results that stand
 // for its Ergo signature (docs/spec/stdlib.md, Hidden arguments). The
-// internal/sketch/std test ties each to its Ergo declaration.
+// std test ties each to its Ergo declaration.
 func TestBodiesFollowTheHiddenConvention(t *testing.T) {
 	// Every generic body takes one T, constrained by any: the checker admits
 	// any type for T, a non-comparable one included.
@@ -69,7 +69,7 @@ func TestBodiesFollowTheHiddenConvention(t *testing.T) {
 func TestHiddenConventionRefusals(t *testing.T) {
 	src := `package v1
 
-import rtx "ergo.local/prototype/runtime/rt"
+import rtx "github.com/cevr/ergo/runtime/rt"
 import other "example.com/other/rt"
 
 type Scope struct{}

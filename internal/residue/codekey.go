@@ -16,7 +16,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/internal/residue/source"
+	"github.com/cevr/ergo/internal/residue/source"
 )
 
 // A kept answer is keyed by the code that made it, not by the executable:

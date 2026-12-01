@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // templatePage is WEB0's probe page (examples of the web-ssr probe): a

@@ -11,7 +11,7 @@ import (
 	"time"
 	"unsafe"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // perfEventAttr is the first version of the kernel's struct

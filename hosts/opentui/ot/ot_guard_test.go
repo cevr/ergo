@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	v1 "ergo.local/prototype/runtime/v1"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 // TestOpenTUIPinBeforeUintptr verifies that the regenerated opentui.go uses

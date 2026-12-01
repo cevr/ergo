@@ -97,7 +97,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
     - Perceus helpers: `ergo_dup`, `ergo_drop`, `ergo_reuse_or_alloc`, `ergo_slice_append_own` (`rc == 1` in-place mutation without allocator round-trip).
     - Scoped O(1) bump arena (`ErgoArena`: `ergo_arena_push`, `ergo_arena_alloc`, `ergo_arena_pop`).
     - Per-actor isolated slab heap (`ErgoActorHeap`): exact `Limits.Bytes` accounting (`used <= limit_bytes`), `OverBytes` typed trap before OOM, O(1) whole-heap slab free on actor exit/`die`, and cross-actor deep-copy / unique-`own` transfer.
-  - Extend [`std/process`](../../../internal/sketch/std/process/process.ergo) contract surface for `Limits.Bytes` and `OverBytes { Limit int }` natively (implemented in `NB-5` / `NB-2`).
+  - Extend [`std/process`](../../../std/process/process.ergo) contract surface for `Limits.Bytes` and `OverBytes { Limit int }` natively (implemented in `NB-5` / `NB-2`).
 - **Runnable Verification Gate:**
   - C ABI & sanitizer suite compiled with `clang -fsanitize=address,undefined -Wall -Wextra -Werror` exercising: `_Static_assert` agreement with `compiler/nativeabi` layout dump, `rc == 1` in-place slice/record reuse (verified 0 `malloc` calls on reuse), arena mark/reset leaks == 0, `Limits.Bytes` triggering `OverBytes` reliably without host OOM, and O(1) actor heap teardown after simulated `die` mid-allocation.
   - `ergo test --fresh compiler/nativeabi` + `ergo test --mutants compiler/nativeabi` + C test mutants.
@@ -149,7 +149,7 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-5`. M:N Fiber Scheduler (`io_uring` / `kqueue` + `Limits.Steps` + Actors)
 
-- **Owns:** `compiler/nativert/sched.c`, `compiler/nativert/fiber.c`, `compiler/nativert/io_linux_uring.c`, `compiler/nativert/io_darwin_kqueue.c`, `compiler/nativert/actor.c`, `compiler/nativert/explore.c`, plus native runtime bindings in `internal/sketch/std/{task,actor,process,net,exec,signal,time}/**`.
+- **Owns:** `compiler/nativert/sched.c`, `compiler/nativert/fiber.c`, `compiler/nativert/io_linux_uring.c`, `compiler/nativert/io_darwin_kqueue.c`, `compiler/nativert/actor.c`, `compiler/nativert/explore.c`, plus native runtime bindings in `std/{task,actor,process,net,exec,signal,time}/**`.
 - **Dependencies:** `NB-2`, `NB-4`.
 - **Scope:**
   - Cooperative M:N work-stealing fiber scheduler: worker threads pinned to CPU cores, per-worker Chase-Lev deques, fiber stack pools with guard pages, and `x86_64`/`arm64` context switchers.
@@ -186,12 +186,12 @@ Breaks execution of [architecture.md](architecture.md) into seven vertical, para
 
 ### `NB-7`. Stage-1 -> Stage-2 Native Bootstrap & Stage-0 Go Deletion
 
-- **Owns:** `compiler/cmd/ergo/**`, `compiler/driver/**`, `docs/spec/**` (`<250 KB` core spec audit), plus removal of frozen Stage-0 Go artifacts (`toolchain/ir/**`, `internal/gobind/**`, `internal/sketch/std/gostd/**`, `internal/sketch/lower/**`, `runtime/v1/**`, `runtime/rt/**`, `internal/linked/**`, `compiler/nativeobj/goobj.ergo`).
+- **Owns:** `compiler/cmd/ergo/**`, `compiler/driver/**`, `docs/spec/**` (`<250 KB` core spec audit), plus removal of frozen Stage-0 Go artifacts (`toolchain/ir/**`, `internal/gobind/**`, `std/gostd/**`, `internal/stage0/lower/**`, `runtime/v1/**`, `runtime/rt/**`, `internal/linked/**`, `compiler/nativeobj/goobj.ergo`).
 - **Dependencies:** `NB-1` through `NB-6`, plus language surface simplification (`RSI-*`) and self-hosted compiler readiness.
 - **Scope:**
   1. **Stage-1 build:** Stage-0 `bin/ergo` compiles `compiler/cmd/ergo` via `NB-1`–`NB-6` into standalone native executable `ergo-stage1` (ELF64 on Linux, Mach-O64 on macOS).
   2. **Stage-2 & Stage-3 fixpoint:** Run `ergo-stage1 build ./compiler/cmd/ergo -o ergo-stage2` and `ergo-stage2 build ./compiler/cmd/ergo -o ergo-stage3` with **no Go toolchain on `PATH`**; verify deterministic byte-identical output (`sha256(ergo-stage2) == sha256(ergo-stage3)`, and `sha256(ergo-stage1) == sha256(ergo-stage2)`).
-  3. **Delete Stage-0 Go backend & interop:** Remove Go fork patches (`toolchain/ir/`), `goobj` emission (`compiler/nativeobj/goobj.ergo`), `internal/gobind/`, `internal/sketch/std/gostd/`, `internal/sketch/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, and Go-interop syntax/types (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`), along with `go.mod` / `GOCACHE` coupling in `compiler/driver/`.
+  3. **Delete Stage-0 Go backend & interop:** Remove Go fork patches (`toolchain/ir/`), `goobj` emission (`compiler/nativeobj/goobj.ergo`), `internal/gobind/`, `std/gostd/`, `internal/stage0/lower/`, `runtime/v1/`, `runtime/rt/`, `internal/linked/`, and Go-interop syntax/types (`import go`, `extern go`, `go.Ref`, `go.New`, `go.Zero`, `go.Any`, `go.Error`, `go.Foreign`), along with `go.mod` / `GOCACHE` coupling in `compiler/driver/`.
   4. **Spec diet (`<250 KB`):** Retire Go-interop specification surface ([`docs/spec/interop.md`](../../spec/interop.md) Go rules, Go-runtime internals across `docs/spec/*.md`) and land simplified language specs so total byte count of `docs/spec/*.md` excluding [`docs/spec/stdlib.md`](../../spec/stdlib.md) is strictly `< 250 KB` (`< 256,000` bytes).
 - **Runnable Verification Gate:**
   - Clean `PATH` (no `go` binary) native bootstrap test: `sha256(ergo-stage2) == sha256(ergo-stage3)` on Linux (`amd64`/`arm64`) and macOS (`arm64`), `ldd`/`otool -L` confirming zero Go runtime linkage.

@@ -1,7 +1,7 @@
 // Package ir is the IR of the self-hosted compiler (capstone S4): the
 // bodies the patched Go compiler reads (its cmd/compile/internal/ergoir
 // reads the IR file, ergoir.json), and Write, which writes the IR file
-// byte for byte as the Go IR builder (internal/sketch/lower, ir.go) writes
+// byte for byte as the Go IR builder (internal/stage0/lower, ir.go) writes
 // it with encoding/json. Every function is pure.
 //
 // A function's body is SELFLAYOUT's rows (capstone §3a.9): one row per

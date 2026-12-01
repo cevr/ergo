@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/starsgui
+module github.com/cevr/ergo/examples/starsgui

@@ -1,7 +1,7 @@
 import actor
-import ergo.local/prototype/examples/drawgui/canvas
-import ergo.local/prototype/examples/drawgui/memory
-import ergo.local/prototype/examples/drawgui/window
+import github.com/cevr/ergo/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/memory
+import github.com/cevr/ergo/examples/drawgui/window
 import gen
 import machines
 import temporal

@@ -1040,7 +1040,7 @@ func targetName(target string) string {
 	if at < 0 { target } else { target[at+1:] }
 }
 
-let runtimeModule = "ergo.local/prototype/runtime"
+let runtimeModule = "github.com/cevr/ergo/runtime"
 
 func isRuntimeTarget(path string) bool {
 	path == runtimeModule || (path.Len() > runtimeModule.Len() && path[:runtimeModule.Len()+1] == runtimeModule+"/")

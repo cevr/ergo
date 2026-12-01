@@ -3,7 +3,7 @@ package v1
 import (
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The test build's form of a view (LAWFFI LF2b; docs/spec/interop.md,

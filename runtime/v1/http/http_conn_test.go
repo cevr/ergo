@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestHTTPHandlerRunsOnTheConnection: std http Serve runs a request's task

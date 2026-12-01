@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	lgraph "ergo.local/prototype/internal/linked/graph"
+	lgraph "github.com/cevr/ergo/internal/linked/graph"
 )
 
 // TestGraphQueriesReadTheExport runs `ergo graph hidden --json` in
@@ -16,7 +16,7 @@ import (
 // module whose main reads a field of a type of a package it does not
 // import: the export's JSON decodes as std codegraph's Rows, and the
 // read is the one hidden use. Mutant graph-json-drops-file
-// (internal/sketch/lower/testdata/mutants.json): a row field the export
+// (internal/stage0/lower/testdata/mutants.json): a row field the export
 // leaves out fails std json's decode.
 func TestGraphQueriesReadTheExport(t *testing.T) {
 	dir := t.TempDir()
@@ -60,7 +60,7 @@ func TestGraphQueriesReadTheExport(t *testing.T) {
 // rows of examples/pipeline twice, as the binary hands them over (columns,
 // RunColumns) and as a rows file is read (JSON, Run), with the same rows
 // as the base for affected: the two outputs are equal. Mutant
-// graph-columns-drop-how (internal/sketch/lower/testdata/mutants.json): a
+// graph-columns-drop-how (internal/stage0/lower/testdata/mutants.json): a
 // use's how missing from the columns changes hidden's output.
 func TestGraphColumnsAreTheJSON(t *testing.T) {
 	rows, err := graphRows("../../examples/pipeline/...")

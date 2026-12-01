@@ -44,7 +44,7 @@ copies` named 21 copy sites in inflate (V1, V2, V5). perf put about 60% of
 the run in `runtime.memmove`. Inflate now takes the reader, the tables and
 the output by `mut` borrow. The fixed tables are built once per stream. The
 report names no copy site in inflate's decode functions, and
-`internal/sketchfront` `TestStdLoopsCopyNothing` holds that by counting copy
+`internal/stage0front` `TestStdLoopsCopyNothing` holds that by counting copy
 sites, not time.
 
 Once the copies were gone, the run took 403 M instructions. 79% of that was

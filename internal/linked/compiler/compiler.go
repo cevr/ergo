@@ -6,9 +6,9 @@ import (
 	go__context "context"
 	go__crypto_ssha256 "crypto/sha256"
 	go__encoding_sbase64 "encoding/base64"
-	rt "ergo.local/prototype/runtime/rt"
-	ergo "ergo.local/prototype/runtime/v1"
-	ergodigest "ergo.local/prototype/runtime/v1/digest"
+	rt "github.com/cevr/ergo/runtime/rt"
+	ergo "github.com/cevr/ergo/runtime/v1"
+	ergodigest "github.com/cevr/ergo/runtime/v1/digest"
 	maps "maps"
 	go__math "math"
 	go__math_sbits "math/bits"
@@ -82207,8 +82207,8 @@ func (inp compiler_slint__Input) BuildProgramGraphWithIndexes(env *ergo__Env, fi
 			/*line lint/graph.ergo:2586:3*/ unitByPkg[up_1] = uIdx_2
 			/*line lint/graph.ergo:2587:3*/ var short string
 			/*line lint/graph.ergo:2587:3*/ {
-				/*line lint/graph.ergo:2587:3*/ if strings__HasPrefix(up_1, "ergo.local/prototype/internal/sketch/std/") {
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2587.16:224:2*/ short = up_1[41:len(up_1)]
+				/*line lint/graph.ergo:2587:3*/ if strings__HasPrefix(up_1, "github.com/cevr/ergo/std/") {
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2587.16:224:2*/ short = up_1[25:len(up_1)]
 					/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2587.16:224:2*/ goto inl23
 				}
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@2587.16:226:1*/ short = ""
@@ -90675,7 +90675,7 @@ func (t compiler_ssyntax__Tree) fixed(i uint32, f int, k int) uint32 {
 
 //line syntax/parse_decl.ergo:1045:1
 func compiler_ssyntax__isRuntimeTarget(path string) bool {
-	/*line syntax/parse_decl.ergo:1046:1*/ return path == "ergo.local/prototype/runtime" || len(path) > 28 && path[:29] == "ergo.local/prototype/runtime/"
+	/*line syntax/parse_decl.ergo:1046:1*/ return path == "github.com/cevr/ergo/runtime" || len(path) > 28 && path[:29] == "github.com/cevr/ergo/runtime/"
 }
 
 //line syntax/parse_decl.ergo:1046
@@ -108216,8 +108216,8 @@ func (fi compiler_slint__FileIndex) posAt(fileNode uint32, off int) compiler_sli
 
 //line lint/rules_semantic.ergo:222:1
 func compiler_slint__stdShortPath(path string) string {
-	/*line lint/rules_semantic.ergo:223:1*/ if strings__HasPrefix(path, "ergo.local/prototype/internal/sketch/std/") {
-		/*line lint/rules_semantic.ergo:224:2*/ return path[41:len(path)]
+	/*line lint/rules_semantic.ergo:223:1*/ if strings__HasPrefix(path, "github.com/cevr/ergo/std/") {
+		/*line lint/rules_semantic.ergo:224:2*/ return path[25:len(path)]
 	}
 	/*line lint/rules_semantic.ergo:226:1*/ return ""
 }
@@ -111313,8 +111313,8 @@ func (inp compiler_slint__Input) CheckUnbuiltVariant(env *ergo__Env, g compiler_
 			/*line lint/shape.ergo:1427:3*/ unitByPkg[up] = uIdx
 			/*line lint/shape.ergo:1428:3*/ var short string
 			/*line lint/shape.ergo:1428:3*/ {
-				/*line lint/shape.ergo:1428:3*/ if strings__HasPrefix(up, "ergo.local/prototype/internal/sketch/std/") {
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1428.16:224:2*/ short = up[41:len(up)]
+				/*line lint/shape.ergo:1428:3*/ if strings__HasPrefix(up, "github.com/cevr/ergo/std/") {
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1428.16:224:2*/ short = up[25:len(up)]
 					/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1428.16:224:2*/ goto inl1
 				}
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1428.16:226:1*/ short = ""
@@ -111624,8 +111624,8 @@ func (inp compiler_slint__Input) CheckUnbuiltVariant(env *ergo__Env, g compiler_
 					/*line lint/shape.ergo:1510:5*/ varKeyMap[uPath+"\x00"+vname] = vIdx
 					/*line lint/shape.ergo:1511:17*/ if !memoDone {
 						/*line lint/shape.ergo:1511:17*/ {
-							/*line lint/shape.ergo:1511:17*/ if strings__HasPrefix(uPath, "ergo.local/prototype/internal/sketch/std/") {
-								/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1511.18:224:2*/ memo = uPath[41:len(uPath)]
+							/*line lint/shape.ergo:1511:17*/ if strings__HasPrefix(uPath, "github.com/cevr/ergo/std/") {
+								/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1511.18:224:2*/ memo = uPath[25:len(uPath)]
 								/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1511.18:224:2*/ goto inl18
 							}
 							/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1511.18:226:1*/ memo = ""
@@ -137773,8 +137773,8 @@ func (inp compiler_slint__Input) markVariantTKeyBuilt(env *ergo__Env, unitByPkg 
 					/*line lint/shape.ergo:1342:5*/ var dpShort string
 					/*line lint/shape.ergo:1342:5*/ {
 						/*line lint/shape.ergo:1342:36*/ p0_inl5 := dep.Path
-						/*line lint/shape.ergo:1342:5*/ if strings__HasPrefix(p0_inl5, "ergo.local/prototype/internal/sketch/std/") {
-							/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1342.20:224:2*/ dpShort = p0_inl5[41:len(p0_inl5)]
+						/*line lint/shape.ergo:1342:5*/ if strings__HasPrefix(p0_inl5, "github.com/cevr/ergo/std/") {
+							/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1342.20:224:2*/ dpShort = p0_inl5[25:len(p0_inl5)]
 							/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1342.20:224:2*/ goto inl5
 						}
 						/*line lint/rules_semantic.ergo#ergo-inline-lint/shape.ergo@1342.20:226:1*/ dpShort = ""
@@ -139219,8 +139219,8 @@ func (inp compiler_slint__Input) CheckWithAtEntry(env *ergo__Env, g compiler_sli
 			/*line lint/rules_semantic.ergo:1684:3*/ unitByPkg[up] = uIdx
 			/*line lint/rules_semantic.ergo:1685:3*/ var short string
 			/*line lint/rules_semantic.ergo:1685:3*/ {
-				/*line lint/rules_semantic.ergo:1685:3*/ if strings__HasPrefix(up, "ergo.local/prototype/internal/sketch/std/") {
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@1685.16:224:2*/ short = up[41:len(up)]
+				/*line lint/rules_semantic.ergo:1685:3*/ if strings__HasPrefix(up, "github.com/cevr/ergo/std/") {
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@1685.16:224:2*/ short = up[25:len(up)]
 					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@1685.16:224:2*/ goto inl1
 				}
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@1685.16:226:1*/ short = ""
@@ -141068,8 +141068,8 @@ func (inp compiler_slint__Input) CheckSilentCatch(g compiler_slint__ProgramGraph
 			/*line lint/rules_semantic.ergo:3833:3*/ unitByPkg[up] = uIdx
 			/*line lint/rules_semantic.ergo:3834:3*/ var short string
 			/*line lint/rules_semantic.ergo:3834:3*/ {
-				/*line lint/rules_semantic.ergo:3834:3*/ if strings__HasPrefix(up, "ergo.local/prototype/internal/sketch/std/") {
-					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3834.16:224:2*/ short = up[41:len(up)]
+				/*line lint/rules_semantic.ergo:3834:3*/ if strings__HasPrefix(up, "github.com/cevr/ergo/std/") {
+					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3834.16:224:2*/ short = up[25:len(up)]
 					/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3834.16:224:2*/ goto inl1
 				}
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3834.16:226:1*/ short = ""
@@ -164851,8 +164851,8 @@ func (inp compiler_slint__Input) buildUnitImplMethods(uIdx int) map[string]bool 
 	}
 	/*line lint/rules_semantic.ergo:407:1*/ var uShort string
 	/*line lint/rules_semantic.ergo:407:1*/ {
-		/*line lint/rules_semantic.ergo:407:1*/ if strings__HasPrefix(uPath, "ergo.local/prototype/internal/sketch/std/") {
-			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@407.15:224:2*/ uShort = uPath[41:len(uPath)]
+		/*line lint/rules_semantic.ergo:407:1*/ if strings__HasPrefix(uPath, "github.com/cevr/ergo/std/") {
+			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@407.15:224:2*/ uShort = uPath[25:len(uPath)]
 			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@407.15:224:2*/ goto inl1
 		}
 		/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@407.15:226:1*/ uShort = ""
@@ -164881,8 +164881,8 @@ func (inp compiler_slint__Input) buildUnitImplMethods(uIdx int) map[string]bool 
 					/*line lint/rules_semantic.ergo:419:5*/ var rs string
 					/*line lint/rules_semantic.ergo:419:5*/ {
 						/*line lint/rules_semantic.ergo:419:31*/ p0_inl3 := ifc.Path
-						/*line lint/rules_semantic.ergo:419:5*/ if strings__HasPrefix(p0_inl3, "ergo.local/prototype/internal/sketch/std/") {
-							/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@419.15:224:2*/ rs = p0_inl3[41:len(p0_inl3)]
+						/*line lint/rules_semantic.ergo:419:5*/ if strings__HasPrefix(p0_inl3, "github.com/cevr/ergo/std/") {
+							/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@419.15:224:2*/ rs = p0_inl3[25:len(p0_inl3)]
 							/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@419.15:224:2*/ goto inl3
 						}
 						/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@419.15:226:1*/ rs = ""
@@ -166590,8 +166590,8 @@ func (inp compiler_slint__Input) collectSilentOpTypes() map[string]bool {
 		}
 		/*line lint/rules_semantic.ergo:3759:2*/ var short string
 		/*line lint/rules_semantic.ergo:3759:2*/ {
-			/*line lint/rules_semantic.ergo:3759:2*/ if strings__HasPrefix(up, "ergo.local/prototype/internal/sketch/std/") {
-				/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3759.15:224:2*/ short = up[41:len(up)]
+			/*line lint/rules_semantic.ergo:3759:2*/ if strings__HasPrefix(up, "github.com/cevr/ergo/std/") {
+				/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3759.15:224:2*/ short = up[25:len(up)]
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3759.15:224:2*/ goto inl1
 			}
 			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3759.15:226:1*/ short = ""
@@ -166611,8 +166611,8 @@ func (inp compiler_slint__Input) collectSilentOpTypes() map[string]bool {
 						/*line lint/rules_semantic.ergo:3766:6*/ var rs string
 						/*line lint/rules_semantic.ergo:3766:6*/ {
 							/*line lint/rules_semantic.ergo:3766:32*/ p0_inl2 := ifc.Path
-							/*line lint/rules_semantic.ergo:3766:6*/ if strings__HasPrefix(p0_inl2, "ergo.local/prototype/internal/sketch/std/") {
-								/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3766.16:224:2*/ rs = p0_inl2[41:len(p0_inl2)]
+							/*line lint/rules_semantic.ergo:3766:6*/ if strings__HasPrefix(p0_inl2, "github.com/cevr/ergo/std/") {
+								/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3766.16:224:2*/ rs = p0_inl2[25:len(p0_inl2)]
 								/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3766.16:224:2*/ goto inl2
 							}
 							/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@3766.16:226:1*/ rs = ""
@@ -190715,8 +190715,8 @@ func (ctx compiler_slint__edgeCtx) lookupStructFieldType(xRes compiler_slint__ex
 		}
 		/*line lint/graph.ergo:1128:2*/ var shortPkg string
 		/*line lint/graph.ergo:1128:2*/ {
-			/*line lint/graph.ergo:1128:2*/ if strings__HasPrefix(ownerPath, "ergo.local/prototype/internal/sketch/std/") {
-				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1128.18:224:2*/ shortPkg = ownerPath[41:len(ownerPath)]
+			/*line lint/graph.ergo:1128:2*/ if strings__HasPrefix(ownerPath, "github.com/cevr/ergo/std/") {
+				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1128.18:224:2*/ shortPkg = ownerPath[25:len(ownerPath)]
 				/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1128.18:224:2*/ goto inl0
 			}
 			/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1128.18:226:1*/ shortPkg = ""
@@ -191075,8 +191075,8 @@ func (ctx compiler_slint__edgeCtx) resolvePatternKVField(typed compiler_scheck_s
 								}
 								/*line lint/graph.ergo:1565:8*/ var shortPkg string
 								/*line lint/graph.ergo:1584:1*/ {
-									/*line lint/graph.ergo:1584:1*/ if strings__HasPrefix(tryPkg, "ergo.local/prototype/internal/sketch/std/") {
-										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1565.24:224:2*/ shortPkg = tryPkg[41:len(tryPkg)]
+									/*line lint/graph.ergo:1584:1*/ if strings__HasPrefix(tryPkg, "github.com/cevr/ergo/std/") {
+										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1565.24:224:2*/ shortPkg = tryPkg[25:len(tryPkg)]
 										/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1565.24:224:2*/ goto inl18
 									}
 									/*line lint/rules_semantic.ergo#ergo-inline-lint/graph.ergo@1565.24:226:1*/ shortPkg = ""
@@ -191804,8 +191804,8 @@ func (ix *compiler_slint__recordIndex) indexRecords(path string, fx compiler_sli
 	}
 	/*line lint/record_shapes.ergo:260:1*/ var short string
 	/*line lint/record_shapes.ergo:260:1*/ {
-		/*line lint/record_shapes.ergo:260:1*/ if strings__HasPrefix(path, "ergo.local/prototype/internal/sketch/std/") {
-			/*line lint/rules_semantic.ergo#ergo-inline-lint/record_shapes.ergo@260.14:224:2*/ short = path[41:len(path)]
+		/*line lint/record_shapes.ergo:260:1*/ if strings__HasPrefix(path, "github.com/cevr/ergo/std/") {
+			/*line lint/rules_semantic.ergo#ergo-inline-lint/record_shapes.ergo@260.14:224:2*/ short = path[25:len(path)]
 			/*line lint/rules_semantic.ergo#ergo-inline-lint/record_shapes.ergo@260.14:224:2*/ goto inl0
 		}
 		/*line lint/rules_semantic.ergo#ergo-inline-lint/record_shapes.ergo@260.14:226:1*/ short = ""
@@ -194991,8 +194991,8 @@ func (u compiler_slint__UnitInput) addUnitOpMethods(opMethods *map[string][]stri
 	}
 	/*line lint/rules_semantic.ergo:330:1*/ var short string
 	/*line lint/rules_semantic.ergo:330:1*/ {
-		/*line lint/rules_semantic.ergo:330:1*/ if strings__HasPrefix(up, "ergo.local/prototype/internal/sketch/std/") {
-			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@330.14:224:2*/ short = up[41:len(up)]
+		/*line lint/rules_semantic.ergo:330:1*/ if strings__HasPrefix(up, "github.com/cevr/ergo/std/") {
+			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@330.14:224:2*/ short = up[25:len(up)]
 			/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@330.14:224:2*/ goto inl1
 		}
 		/*line lint/rules_semantic.ergo#ergo-inline-lint/rules_semantic.ergo@330.14:226:1*/ short = ""
@@ -221401,7 +221401,7 @@ func (sc *compiler_slint__silentCtx) unitFnImpureMemo(g compiler_slint__ProgramG
 //line lint/rules_semantic.ergo:2956:1
 func compiler_slint__isGoEffectPkg(path string) bool {
 	/*line lint/rules_semantic.ergo:2957:1*/ switch path {
-	case "ergo.local/prototype/runtime/v1/hostfs", "time", "sync/atomic", "runtime", "os", "math/rand/v2", "io/fs":
+	case "github.com/cevr/ergo/runtime/v1/hostfs", "time", "sync/atomic", "runtime", "os", "math/rand/v2", "io/fs":
 		/*line lint/rules_semantic.ergo:2959:2*/ return true
 	default:
 		/*line lint/rules_semantic.ergo:2961:2*/ return false

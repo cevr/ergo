@@ -3,7 +3,7 @@ package irspike
 import (
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRFlatWorkerQueueTupleMatchSource checks a fallible queue builder

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // oneModule is a generated program of packages (TEST-one): package pI
@@ -167,7 +167,7 @@ func TestModuleTestMatchesEachPackage(t *testing.T) {
 				t.Helper()
 				t.Fatalf("seed %d: %s\n%sreplay: go test ./cmd/ergo -count=1 -run '^TestModuleTestMatchesEachPackage/%d$'", seed, fmt.Sprintf(format, args...), m.sources, seed)
 			}
-			packages, err := sketchfront.DiscoverPackages(m.root)
+			packages, err := stage0front.DiscoverPackages(m.root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -242,7 +242,7 @@ func TestModuleCheckMatchesEachPackage(t *testing.T) {
 			t.Helper()
 			t.Fatalf("seed %d: %s\n%sreplay: go test ./cmd/ergo -count=1 -run '^TestModuleCheckMatchesEachPackage$'", seed, fmt.Sprintf(format, args...), m.sources)
 		}
-		packages, err := sketchfront.DiscoverPackages(m.root)
+		packages, err := stage0front.DiscoverPackages(m.root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -257,9 +257,9 @@ func TestModuleCheckMatchesEachPackage(t *testing.T) {
 			}
 			wantCode = max(wantCode, code)
 		}
-		before := sketchfront.WorkDone()
+		before := stage0front.WorkDone()
 		got, code := checkInProcess(t, filepath.Join(m.root, "..."))
-		if loads := sketchfront.WorkDone().Loads - before.Loads; loads != 1 {
+		if loads := stage0front.WorkDone().Loads - before.Loads; loads != 1 {
 			fail("ergo check ./... loaded the module %d times, want once", loads)
 		}
 		if !bytes.Equal(got, want) || code != wantCode {
@@ -299,7 +299,7 @@ func goLogger(t *testing.T, log string) string {
 func TestModuleTestWorksOnce(t *testing.T) {
 	for _, seed := range []uint64{5, 17} {
 		m := writeOneModule(t, seed)
-		packages, err := sketchfront.DiscoverPackages(m.root)
+		packages, err := stage0front.DiscoverPackages(m.root)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,21 +307,21 @@ func TestModuleTestWorksOnce(t *testing.T) {
 		for i, p := range packages {
 			dirs[i] = p.Dir
 		}
-		before := sketchfront.WorkDone()
+		before := stage0front.WorkDone()
 		platform, err := platformOf("", false, os.Getenv("GOOS"), os.Getenv("GOARCH"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		analyses, err := sketchfront.CheckPackages(dirs, platform)
+		analyses, err := stage0front.CheckPackages(dirs, platform)
 		if err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, m.sources)
 		}
-		checked := sketchfront.WorkDone()
+		checked := stage0front.WorkDone()
 		if loads, checks := checked.Loads-before.Loads, checked.Checks-before.Checks; loads != 1 || checks != int64(len(dirs)) {
 			t.Fatalf("seed %d: %d loads and %d checks of %d packages; want 1 load and one check of each package\n%s", seed, loads, checks, len(dirs), m.sources)
 		}
 		for i, a := range analyses {
-			alone, err := sketchfront.CheckDir(dirs[i])
+			alone, err := stage0front.CheckDir(dirs[i])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -329,8 +329,8 @@ func TestModuleTestWorksOnce(t *testing.T) {
 				t.Fatalf("seed %d: package %s reads other texts than its own check\n%s", seed, packages[i].Path, m.sources)
 			}
 		}
-		linked := sketchfront.WorkDone()
-		if _, err := sketchfront.BuildTests(analyses, sketchfront.BuildRequest{
+		linked := stage0front.WorkDone()
+		if _, err := stage0front.BuildTests(analyses, stage0front.BuildRequest{
 			Output:    filepath.Join(t.TempDir(), "module.test"),
 			Cache:     build.Cache{Root: t.TempDir()},
 			Toolchain: build.Toolchain{Go: "true"},
@@ -338,7 +338,7 @@ func TestModuleTestWorksOnce(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("seed %d: %v\n%s", seed, err, m.sources)
 		}
-		if links := sketchfront.WorkDone().Links - linked.Links; links != 1 {
+		if links := stage0front.WorkDone().Links - linked.Links; links != 1 {
 			t.Fatalf("seed %d: %d links of %d packages; want one", seed, links, len(dirs))
 		}
 	}

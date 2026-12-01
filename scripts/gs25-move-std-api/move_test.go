@@ -9,7 +9,7 @@ import (
 
 // TestCheckoutKeepsStdALeaf: in this checkout nothing is left to move, so
 // a std edit recompiles only std and stdlib (GS25). A lane that imports
-// internal/sketch/std again, or adds a Go file or an embed line to it, fails
+// std again, or adds a Go file or an embed line to it, fails
 // here; `go run ./scripts/gs25-move-std-api` moves it.
 func TestCheckoutKeepsStdALeaf(t *testing.T) {
 	m := &mover{root: filepath.Join("..", ".."), check: true}

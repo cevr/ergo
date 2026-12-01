@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
 )
 
 // dirBase is a Base over a folder holding the base tree.

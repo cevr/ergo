@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // The runner tests start the fixture pack as a real separate process: what

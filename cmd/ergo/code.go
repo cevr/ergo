@@ -11,12 +11,12 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/linked/code"
-	"ergo.local/prototype/internal/sketch/api"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/facts"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/linked/code"
+	"github.com/cevr/ergo/internal/stage0/api"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/facts"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 const codeHelp = `usage: ergo code [--in DIR] [--json] COMMAND [ARGS...]
@@ -92,7 +92,7 @@ func codeCommand(args []string) error {
 		}
 		break
 	}
-	a, err := sketchfront.CheckDir(abs)
+	a, err := stage0front.CheckDir(abs)
 	if err != nil {
 		return exitStatusError{code: 1, message: "ergo code: " + err.Error()}
 	}
@@ -262,7 +262,7 @@ type (
 // resolved and Complete false, and no contracts; a package the loader did
 // not check (it imports a broken one) gives none. The revision is a digest
 // of the files' names and texts.
-func codeTablesOf(a sketchfront.Analysis) codeTables {
+func codeTablesOf(a stage0front.Analysis) codeTables {
 	diags := map[string]int{}
 	for _, d := range a.Diagnostics {
 		diags[d.File]++
@@ -271,7 +271,7 @@ func codeTablesOf(a sketchfront.Analysis) codeTables {
 	out := codeTables{Packages: []codePackage{}}
 	pkgs := a.Packages()
 	if pkgs == nil {
-		pkgs = []sketchfront.CheckedPackage{a.Root()}
+		pkgs = []stage0front.CheckedPackage{a.Root()}
 	}
 	for _, p := range pkgs {
 		out.Root = p.Path

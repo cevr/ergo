@@ -18,13 +18,13 @@ import (
 // testCPUFile records, per sharded package (slowPackages), the CPU seconds
 // of each top-level test: user and system time of the test process and of
 // every child it waited for (the go builds and programs most tests of
-// internal/sketch/lower start), each test run alone (-test.parallel=1) in
+// internal/stage0/lower start), each test run alone (-test.parallel=1) in
 // one process of the package (`-record-durations -cpu`). The gate deals a
 // package's shards by these rows when the package has them (shardCosts).
 //
 // durationsFile records wall time, which is not the cost of a shard: a test
 // that builds Go spends several CPUs for each second of wall. Batch 16b
-// gate r5 dealt internal/sketch/lower by wall time into shards that took
+// gate r5 dealt internal/stage0/lower by wall time into shards that took
 // 948, 458, 293 and 372 CPU-s; its first shard held
 // TestCorpusCompilesWithGc, which durationsFile has no row for (it runs
 // only with corpusGcEnvironment) and so weighed the median, and it passed
@@ -62,7 +62,7 @@ func shardCosts(durations, cpu map[string]map[string]float64, importPath string)
 // hangFloor is the least deadline of a gate go test step: a deadline only
 // stops a hung test and names it (AGENTS.md), so no step has one near its
 // cost. go test's own default, 15 minutes, was the de-facto budget of
-// internal/sketch/lower's heaviest shard until gate16b-fix3.
+// internal/stage0/lower's heaviest shard until gate16b-fix3.
 const hangFloor = 30 * time.Minute
 
 // hangFactor is how many times its recorded cost a gate go test step may

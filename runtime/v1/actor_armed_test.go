@@ -7,7 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // heldSleeper is a Sleeper whose sleep registers (Done runs WhenWaiting's

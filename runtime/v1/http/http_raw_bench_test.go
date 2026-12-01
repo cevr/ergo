@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
-	ergonet "ergo.local/prototype/runtime/v1/net"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	ergonet "github.com/cevr/ergo/runtime/v1/net"
 )
 
 // BenchmarkHTTPServeRaw counts the server's work per request: one

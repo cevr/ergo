@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRCompactSliceLoopsAgree runs the compact source shapes and the same

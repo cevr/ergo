@@ -40,8 +40,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 func main() {

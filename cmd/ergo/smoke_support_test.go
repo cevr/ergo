@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/testwait"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/testwait"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // The process smokes drive the package's test CLI in a private workspace,

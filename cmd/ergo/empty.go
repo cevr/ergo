@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/check"
+	"github.com/cevr/ergo/internal/stage0/check"
 )
 
 // nothingToTest reports whether a package's test build would run nothing:

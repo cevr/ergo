@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // rowPosition is one syntax position of a capability row (196n): src holds
@@ -141,7 +141,7 @@ func isName(x syntax.Expr, name string) bool {
 // that holds a row clause (needs), and asserts that rowPositions
 // exercises each one and names no other.
 func TestCapabilityRowPositionsDerived(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "sketch", "syntax", "ast*.go"))
+	files, err := filepath.Glob(filepath.Join("..", "stage0", "syntax", "ast*.go"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no syntax sources: %v", err)
 	}

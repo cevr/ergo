@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // TestMain runs the tests under observation, so the files and variables

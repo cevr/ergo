@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // evaluatedTestRun answers a package's `ergo test` from the check-time
@@ -28,7 +28,7 @@ import (
 // --native, -work or --debug (which name or keep what a build writes),
 // --receipt, --explore (a schedule search or replay included), --skip-law,
 // --filter, --skip or a --select list, or when the evaluator does not decide
-// every obligation the run selects (sketchfront.EvaluateTests).
+// every obligation the run selects (stage0front.EvaluateTests).
 func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep func([]byte)) (answered bool, err error) {
 	if opts.native || opts.work || opts.debug || opts.receipt != "" || opts.explore || opts.search.mode != "" ||
 		opts.skipLaw != "" || opts.filter != "" || opts.skip != "" || opts.selectNames != "" {
@@ -48,7 +48,7 @@ func evaluatedTestRun(opts fileOptions, l loaded, stdout, stderr io.Writer, keep
 		return true, err
 	}
 	selected := opts.law != "" || opts.run != ""
-	var answer sketchfront.TestAnswer
+	var answer stage0front.TestAnswer
 	var ok bool
 	if !selected {
 		answer, ok = l.analysis.EvaluateTestsWithCases(seed, states, l.source.Admitted(), opts.file, store, pinnedToolchain(opts.platform), storedCases, false)

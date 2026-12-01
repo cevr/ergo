@@ -1,5 +1,5 @@
 {
-  "ergo.local/prototype/cmd/ergo": {
+  "github.com/cevr/ergo/cmd/ergo": {
     "TestALargeSourceChecksAndFmtRefusesIt": 0,
     "TestAManifestSelectsNothing": 3.4,
     "TestBuildAndRunRefuseASourceThatDoesNotCheck": 0.1,
@@ -58,7 +58,7 @@
     "TestTestProgramEnvironment": 0,
     "TestTestSignals": 1.4
   },
-  "ergo.local/prototype/internal/sketch/lower": {
+  "github.com/cevr/ergo/internal/stage0/lower": {
     "TestAcceptedNodesLowerFamilies": 8.5,
     "TestArgumentTextRoundTrips": 13.3,
     "TestArrayValuesAgree": 3.6,

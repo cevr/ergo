@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/eval"
+	"github.com/cevr/ergo/internal/stage0/eval"
 )
 
 // TestOwnWriteAgrees is XML-ATTR's agreement property: for generated

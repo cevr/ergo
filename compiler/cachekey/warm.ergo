@@ -1,5 +1,5 @@
 // The warm answer's key and its folder digests (compile-speed CS2;
-// internal/sketchfront/warm.go, the reference until the S5 swap). A
+// internal/stage0front/warm.go, the reference until the S5 swap). A
 // request whose key has a manifest, and whose every input still has its
 // recorded hash, listing and kind, is answered from the store with no
 // parse, check or process. The design model is models/warmstamp: its warm
@@ -29,7 +29,7 @@ let StageReportVariable = "ERGO_STAGE_REPORT"
 // reports, the run budget's scheduling), not what it answers: a request
 // that differs only in one has the same key (GB-WARMENV). Every other
 // such variable, classified as an answer or unknown, is in the key.
-// internal/sketchfront's warmEnv names the same locations (its false
+// internal/stage0front's warmEnv names the same locations (its false
 // entries; TestWarmKeyAgreesWithErgo).
 let WarmLocations = []string{
 	"GOTMPDIR", "GOCACHE", "GOMODCACHE", "GOPATH", "GOENV",

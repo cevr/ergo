@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // ratchetPath is the check agreement's ratchet: the name of each case it
@@ -49,7 +49,7 @@ type ratchetCount struct {
 // architecture.md, Stage-0 Go Interop Disposition; the Go route as the
 // compliance oracle). The list may only shrink.
 var stage0Only = map[string]string{
-	"internal/sketch/check/testdata/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
+	"internal/stage0/check/testdata/v1/G9-extern-allowlist.neg.ergo": "go binding: the pure list, host rows and refusals of internal/gofacts and internal/gobind are Stage-0 only, deleted with Go at NB-7",
 }
 
 // siteLines is the ratchet's form of a run: a comment, the programs left
@@ -238,7 +238,7 @@ func TestCompilerCheckAgrees(t *testing.T) {
 		if negativePackage(files) {
 			// A refused package need not produce a checked Go package.
 			// Load it for diagnostics even when eachGoPackage skipped it.
-			a, err := sketchfront.CheckDir(dirs[i])
+			a, err := stage0front.CheckDir(dirs[i])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -575,7 +575,7 @@ type singleDraw struct {
 func singleDraws(t *testing.T, base uint32) []singleDraw {
 	t.Helper()
 	var out []singleDraw
-	for _, glob := range []string{"internal/sketch/check/testdata/fixtures/negative/*.ergo", "internal/sketch/check/testdata/v1/*.neg.ergo"} {
+	for _, glob := range []string{"internal/stage0/check/testdata/fixtures/negative/*.ergo", "internal/stage0/check/testdata/v1/*.neg.ergo"} {
 		paths, err := filepath.Glob(filepath.Join(repoRoot(), glob))
 		if err != nil {
 			t.Fatal(err)

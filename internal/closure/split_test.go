@@ -20,7 +20,7 @@ import (
 // The sweep splits a package's test binary into runs by the recorded time
 // of its tests, so that each run holds at most sweepRunBudget of it and the
 // number of runs follows the package's total. Until batch 11 it split
-// internal/sketch/lower into a fixed 4 runs that ran at once: each run then
+// internal/stage0/lower into a fixed 4 runs that ran at once: each run then
 // held a quarter of the package, so a run's time grew with every test the
 // package gained, and under the batch-10 gate's load the four runs took
 // 13m23s to 13m59s, at the deadline the gate's 15 minute step timeout left
@@ -38,7 +38,7 @@ const costFile = "scripts/gate/durations.json"
 // most: a run holds more only when it is one test that alone exceeds it.
 // Swept, a test takes about four times its recorded time in CPU (the
 // observer and, until gl-sweep-cache shared one GOCACHE across a package's
-// runs, a cold GOCACHE per run: internal/sketch/lower recorded 368 s and
+// runs, a cold GOCACHE per run: internal/stage0/lower recorded 368 s and
 // its sweep took 1472 CPU-s in batch-10 try9; at 409 s recorded, 2014
 // CPU-s with a cache per run and 1521 with the shared one, gl-sweep-cache,
 // measured under load), so a run of 45 s takes
@@ -116,7 +116,7 @@ type sweepRun struct {
 // shards (scripts/gate testCPUFile, `-record-durations -cpu`). Wall time
 // (costFile) plans the runs; a run's deadline reads CPU where the package
 // has rows, since a test that builds Go spends several CPUs per second of
-// wall: the runs of internal/sketch/lower took far more than their
+// wall: the runs of internal/stage0/lower took far more than their
 // recorded wall under load (gate16b-fix3).
 const cpuCostFile = "scripts/gate/test-cpu.json"
 
@@ -149,7 +149,7 @@ func readCPUCosts(root, module string) (map[string]map[string]float64, error) {
 // -sweeps`, which runs the sweeps with sweepCostOutVariable set). A run
 // starts with an empty Go build cache (runPlan), so a test that builds Go
 // takes far more in the sweep than in the warm go test that durations.json
-// and test-cpu.json record: internal/sketchfront recorded 2 s and swept in
+// and test-cpu.json record: internal/stage0front recorded 2 s and swept in
 // 16 to 30 minutes, past its runs' 30 minute floor under load (batch 18,
 // GS23).
 const sweepCostFile = "scripts/gate/sweep-cost.json"

@@ -5,18 +5,18 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // The guard packages run whole in the fast tier: no size cut, no
 // selection, a note that says why (kills guards-step-skipped-in-fast for
 // internal/residue, granted the checkout, and marker-ignored for
-// internal/sketch/stdlib, which declares //gate:whole); -guards keeps
+// internal/stage0/stdlib, which declares //gate:whole); -guards keeps
 // exactly their steps and what they need.
 func TestGuardPackagesRunWhole(t *testing.T) {
 	root := checkoutRoot(t)
 	byPackage := fastPackageSteps(t, root)
-	for _, dir := range []string{"internal/residue", "internal/sketch/stdlib"} {
+	for _, dir := range []string{"internal/residue", "internal/stage0/stdlib"} {
 		steps := byPackage[dir]
 		if len(steps) == 0 {
 			t.Errorf("%s has no fast step", dir)

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"os"
 
-	"ergo.local/prototype/runtime/explore/sched"
+	"github.com/cevr/ergo/runtime/explore/sched"
 )
 
 // startWorker refuses: a worker runs in a process group of its own, which

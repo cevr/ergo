@@ -2,7 +2,7 @@
 // third type argument, its Hashing provider (C5), as this package parses
 // them: one test per boundary of grammar.md, Declarations 4, read from the
 // kinds of the rows the parse writes. They run in process through
-// internal/sketch/syntax's TestCompilerSyntaxTestsPass, which reads this
+// internal/stage0/syntax's TestCompilerSyntaxTestsPass, which reads this
 // source, so they kill the parser's mutants that the linked Go never sees.
 
 // rowsOf counts the rows of kind k that the parse p wrote.

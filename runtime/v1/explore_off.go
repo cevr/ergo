@@ -2,7 +2,7 @@
 
 package v1
 
-import "ergo.local/prototype/runtime/rt"
+import "github.com/cevr/ergo/runtime/rt"
 
 // exploreMain is unreachable in the live build: main calls it only when
 // rt.Exploring holds (explore_on.go).

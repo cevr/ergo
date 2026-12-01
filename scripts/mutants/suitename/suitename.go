@@ -10,10 +10,10 @@ import (
 )
 
 const (
-	Check = "internal/sketch/check"
-	Lower = "internal/sketch/lower"
-	Std   = "internal/sketch/stdlib"
-	API   = "internal/sketch/api"
+	Check = "internal/stage0/check"
+	Lower = "internal/stage0/lower"
+	Std   = "internal/stage0/stdlib"
+	API   = "internal/stage0/api"
 	Ergo  = "cmd/ergo"
 )
 

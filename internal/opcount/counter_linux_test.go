@@ -7,7 +7,7 @@ import (
 	"os/exec"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
+	"github.com/cevr/ergo/internal/opcount"
 )
 
 // count runs this test binary as the child program mode under Count.

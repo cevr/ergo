@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestFmtUsesTheOneFormatter: every file of a request, and stdin, is
@@ -35,7 +35,7 @@ func TestFmtUsesTheOneFormatter(t *testing.T) {
 	if err := json.Unmarshal(stdout, &formatted); err != nil {
 		t.Fatalf("report %s: %v", stdout, err)
 	}
-	if formatted.FormatterVersion != sketchfront.FormatterIdentity || formatted.SchemaVersion != report.FormatterSchemaVersion || len(formatted.Files) != 2 {
+	if formatted.FormatterVersion != stage0front.FormatterIdentity || formatted.SchemaVersion != report.FormatterSchemaVersion || len(formatted.Files) != 2 {
 		t.Fatalf("report %+v", formatted)
 	}
 	for index, file := range formatted.Files {
@@ -219,7 +219,7 @@ func TestFormatSmokeLimitsAndPaths(t *testing.T) {
 		t.Fatalf("write: exit %d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	writeReport := smokeJSON(t, stdout)
-	if writeReport["formatterVersion"] != sketchfront.FormatterIdentity || writeReport["schemaVersion"] != float64(1) {
+	if writeReport["formatterVersion"] != stage0front.FormatterIdentity || writeReport["schemaVersion"] != float64(1) {
 		t.Fatalf("write report: %v", writeReport)
 	}
 	written, err := os.Stat(path)

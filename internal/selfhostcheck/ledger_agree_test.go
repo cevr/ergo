@@ -13,12 +13,12 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/lawledger/parsed"
-	"ergo.local/prototype/internal/pinset"
-	"ergo.local/prototype/internal/receipt"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/lawledger/parsed"
+	"github.com/cevr/ergo/internal/pinset"
+	"github.com/cevr/ergo/internal/receipt"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 var (
@@ -162,7 +162,7 @@ func TestCompilerLedgerAgrees(t *testing.T) {
 
 	t.Run("RepoErgoLaws", func(t *testing.T) {
 		relLedgers := []string{
-			"internal/sketch/std/ergo.laws",
+			"std/ergo.laws",
 			"examples/cborpack/ergo.laws",
 			"examples/counter/ergo.laws",
 			"modules/simd/ergo.laws",
@@ -275,9 +275,9 @@ func TestCompilerLedgerAgrees(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(tmp, "pkg", "run", "run_test.go"), []byte("package run\nimport \"testing\"\nfunc TestRun(t *testing.T) { _ = \"LawDemo\" }\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		realSlicesDir := filepath.Join(root, "internal", "sketch", "std", "slices")
-		goFound := lawledger.LawDeclared(root, "internal/sketch/std/slices", "FilterFuses")
-		goMissing := lawledger.LawDeclared(root, "internal/sketch/std/slices", "NoSuchLawAnywhere")
+		realSlicesDir := filepath.Join(root, "std", "slices")
+		goFound := lawledger.LawDeclared(root, "std/slices", "FilterFuses")
+		goMissing := lawledger.LawDeclared(root, "std/slices", "NoSuchLawAnywhere")
 		var kOut struct {
 			Status       uint8  `json:"status"`
 			DeclaredFile string `json:"declaredFile"`
@@ -318,7 +318,7 @@ func TestCompilerLedgerAgrees(t *testing.T) {
 				t.Fatalf("parsed.Parse(%q): %v", stdPkg, err)
 			}
 			goLaws, _ := parsed.Laws(stdPkg, parsedFiles)
-			stdErgoFiles, err := filepath.Glob(filepath.Join(root, "internal", "sketch", "std", stdPkg, "*.ergo"))
+			stdErgoFiles, err := filepath.Glob(filepath.Join(root, "std", stdPkg, "*.ergo"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -359,7 +359,7 @@ func TestCompilerLedgerAgrees(t *testing.T) {
 		tmp := t.TempDir()
 		inPath := filepath.Join(tmp, "access.json")
 		inPayload := map[string]any{
-			"pkg":          "ergo.local/prototype/compiler/lawledger",
+			"pkg":          "github.com/cevr/ergo/compiler/lawledger",
 			"testName":     "TestDemo",
 			"workDir":      tmp,
 			"modRoot":      tmp,

@@ -20,9 +20,9 @@ func FromDrillFiles(r UnitRig) Map[string, string] {
 		"\(d)/common.md":                        rules,
 		"\(d)/units/A-ONE/spec.md":              "A-ONE. Writable: docs/a.md.\n",
 		"\(d)/units/B-TWO/spec.md":              "B-TWO. Writable: docs/b.md.\n",
-		"\(d)/units/C-THREE/spec.md":            "C-THREE. Goal: float text at Go's speed. Writable: internal/sketch/std/strconv, scripts/floatgen. More.\nDone line: Format and Parse agree with Go bit for bit.\n",
+		"\(d)/units/C-THREE/spec.md":            "C-THREE. Goal: float text at Go's speed. Writable: std/strconv, scripts/floatgen. More.\nDone line: Format and Parse agree with Go bit for bit.\n",
 		"\(d)/units/C-THREE/state.md":           "branch c-three; round 1 open\n",
-		"\(d)/units/C-THREE/round-1-request.md": "implementor C-THREE r1: ready x\nChecks: go test ./internal/sketch/std/strconv (exit 0); ergo test --fresh . in modules/atlas (exit 0); go run ./scripts/mutants -check (exit 1)\n",
+		"\(d)/units/C-THREE/round-1-request.md": "implementor C-THREE r1: ready x\nChecks: go test ./std/strconv (exit 0); ergo test --fresh . in modules/atlas (exit 0); go run ./scripts/mutants -check (exit 1)\n",
 		"\(d)/units/D-FOUR/spec.md":             "D-FOUR. WAITS ON: C-THREE. It writes compiler/lint/dup.go only.\n",
 	}
 }

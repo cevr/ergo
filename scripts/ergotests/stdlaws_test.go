@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/eval"
+	"github.com/cevr/ergo/internal/stage0/eval"
 )
 
 // TestStdRedGuard: what fails on its own source, and a std law with no Go

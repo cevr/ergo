@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // TestIRNotOfConstant checks the decoder's ! of a constant (#42,

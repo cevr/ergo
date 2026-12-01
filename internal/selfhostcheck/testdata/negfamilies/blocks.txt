@@ -48,7 +48,7 @@ func main() needs Scheduler {
 	let _ = actor.Child(func(e Nav) {}, Editor{}, 1, toNav)
 }
 ---
-extern go ergo.local/prototype/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
+extern go github.com/cevr/ergo/runtime/v1.OnExit func OnExit[R](body func() needs R) needs R
 
 func one() int { 1 }
 

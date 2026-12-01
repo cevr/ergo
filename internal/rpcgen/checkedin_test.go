@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/apigen"
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/rpcgen"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/apigen"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/rpcgen"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestCheckedInRPCIsCurrent holds every rpc folder the repository checks in
@@ -67,7 +67,7 @@ func TestCheckedInRPCIsCurrent(t *testing.T) {
 			t.Errorf("%s: subject %q is not PATH.NAME", rel, m.Subjects[0])
 			continue
 		}
-		analysis, err := sketchfront.CheckDir(filepath.Dir(folder))
+		analysis, err := stage0front.CheckDir(filepath.Dir(folder))
 		if err != nil {
 			t.Fatalf("%s: %v", rel, err)
 		}

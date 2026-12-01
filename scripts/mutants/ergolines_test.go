@@ -31,7 +31,7 @@ const ergoLinesSeedVariable = "ERGO_MUTANTS_ERGO_LINES_SEED"
 // its Go position; for random blocks named as the cover tool names them
 // (go1.27: the Go position's base name at the block's start; go1.26: the
 // Go file's own name), blocks must give the checkout lines (a std mark's
-// in internal/sketch/std) of every line of the block, and nothing for a
+// in std) of every line of the block, and nothing for a
 // name the block's start does not have. A failing seed prints the Go text
 // and the replay command.
 //
@@ -156,7 +156,7 @@ func checkErgoLinesSeed(t *testing.T, seed int) bool {
 				for _, p := range truth[g-1].at {
 					rel, ok := strings.CutPrefix(p.file, root+"/")
 					if std, isStd := strings.CutPrefix(p.file, "std/"); isStd {
-						rel, ok = "internal/sketch/std/"+std, true
+						rel, ok = "std/"+std, true
 					}
 					if ok {
 						want[blockKey{file: rel, start: p.line, end: p.line}] = true

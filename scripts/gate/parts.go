@@ -13,7 +13,7 @@ import (
 )
 
 // Parts (LOWER-SHORT-FITS). A lane cannot run a large package's -short
-// tests in one go test process inside its timeout (internal/sketch/lower:
+// tests in one go test process inside its timeout (internal/stage0/lower:
 // 292 tests one after another under load), and so cannot compare it with
 // main by failure line. `-parts N PKG` deals the package's tests into N
 // fixed parts, one go test selection each; the integrator runs each part
@@ -30,7 +30,7 @@ import (
 //
 // The weight of a test is counted work, never time (AGENTS.md, Tests): one
 // for the test, plus each item of work lower's probe log counts for it in
-// the recording run (ERGO_SPLIT_PROBE, internal/sketch/lower split_test.go):
+// the recording run (ERGO_SPLIT_PROBE, internal/stage0/lower split_test.go):
 // lowerers made and bodies lowered, programs built or run, functions
 // type-checked, source files go/types reads. `-record-work PROBE PKG`
 // rewrites the package's rows from one such log.

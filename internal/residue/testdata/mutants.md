@@ -30,7 +30,7 @@ Each is an edit of `unparkedWaits` in `runtime_waits_test.go`, judged by hand (t
 
 # Lint spelling mutants (wf10 LINT0)
 
-Each is an edit of a lint rule that matches by spelling, judged by hand: the edit applied, `go test -run 'TestLintRulesReadNoSpelling' ./internal/residue` and the rule's property in `./internal/sketch/lint` run, the file restored. Both survive the rule properties, whose controls cannot tell the spelled match from the fact on every input; the guard kills them.
+Each is an edit of a lint rule that matches by spelling, judged by hand: the edit applied, `go test -run 'TestLintRulesReadNoSpelling' ./internal/residue` and the rule's property in `./internal/stage0/lint` run, the file restored. Both survive the rule properties, whose controls cannot tell the spelled match from the fact on every input; the guard kills them.
 
 | Mutant | Killer | Evidence |
 | --- | --- | --- |
@@ -61,5 +61,5 @@ Judged by hand: the edit applied, `go test -count=1 -run TestTestsUseAPrivateErg
 | Mutant | Killer | Evidence |
 | --- | --- | --- |
 | `cache-bound-tests-share-user-cache`: `run = withPrivateCache(run)` removed from `testinputs.MainFunc` | TestTestsUseAPrivateErgoCache | Fails: "the test process resolves the emission cache to /home/exedev/.cache/ergo". |
-| `cache-bound-forgotten-not-refused` (in `internal/sketch/build`'s ledger): `DefaultRoot` skips the test rule | TestTestsUseAPrivateErgoCache, and TestForgottenCacheIsRefused there | Fails: "with ERGO_CACHE cleared a test process resolves "/home/exedev/.cache/ergo" (<nil>)" (round 2). |
-| `cache-bound-root-variable-ignored` (in `internal/sketch/build`'s ledger): `DefaultRoot` ignores `ERGO_CACHE` | TestTestsUseAPrivateErgoCache, and TestDefaultRoot there | The private directory is set but never resolved, so the process resolves the user's. |
+| `cache-bound-forgotten-not-refused` (in `internal/stage0/build`'s ledger): `DefaultRoot` skips the test rule | TestTestsUseAPrivateErgoCache, and TestForgottenCacheIsRefused there | Fails: "with ERGO_CACHE cleared a test process resolves "/home/exedev/.cache/ergo" (<nil>)" (round 2). |
+| `cache-bound-root-variable-ignored` (in `internal/stage0/build`'s ledger): `DefaultRoot` ignores `ERGO_CACHE` | TestTestsUseAPrivateErgoCache, and TestDefaultRoot there | The private directory is set but never resolved, so the process resolves the user's. |

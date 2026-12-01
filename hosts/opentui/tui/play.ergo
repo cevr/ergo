@@ -5,7 +5,7 @@
 // OpenTUI's parser, layout and hit test, and the driver's focus.
 
 import actor
-import go ergo.local/prototype/hosts/opentui/screen
+import go github.com/cevr/ergo/hosts/opentui/screen
 import option
 import ui
 

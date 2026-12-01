@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // sketchWaitSource prints "ready" and then sleeps for a day: only the

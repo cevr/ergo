@@ -12,7 +12,7 @@ import (
 	"runtime/debug"
 	"sync"
 
-	"ergo.local/prototype/internal/ergoversion"
+	"github.com/cevr/ergo/internal/ergoversion"
 )
 
 // Identity is passive, bounded metadata. Artifact identity qualifies reuse; the

@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/schemata"
+	"github.com/cevr/ergo/internal/schemata"
 )
 
 // foldAttempts bounds the folds of one run: each attempt after the first

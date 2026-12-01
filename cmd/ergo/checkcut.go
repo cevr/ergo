@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/fingerprint"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/fingerprint"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // The early cutoff of `ergo check DIR/...` (MONOREPO WS0b; docs/spec/
@@ -54,7 +54,7 @@ type treeCut struct {
 	Entry treeEntry `json:"entry"`
 	// Inputs are the run's inputs that are not the load's sources, each
 	// path below the module's folder relative to it (Inputs.Within).
-	Inputs sketchfront.Inputs `json:"inputs"`
+	Inputs stage0front.Inputs `json:"inputs"`
 	// Impls are the implementation fingerprints of the local imports,
 	// checked when Obligations.
 	Impls       map[string]string `json:"impls"`
@@ -69,7 +69,7 @@ var treeRerun func(path string)
 // fingerprints of its local imports; ok is false when the root has no
 // source fingerprint, an import does not check, or a package is of a
 // required module.
-func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, bool) {
+func (t *checkTree) cutKey(a stage0front.Analysis) (string, map[string]string, bool) {
 	for _, p := range a.Packages() {
 		if p.Module != "" {
 			return "", nil, false
@@ -96,11 +96,11 @@ func (t *checkTree) cutKey(a sketchfront.Analysis) (string, map[string]string, b
 		impls[imp] = q.Implementation
 	}
 	unit := root.Path + "\x00" + lawcache.Within(a.ModuleRoot(), a.Root().Dir)
-	return sketchfront.ProofKey(sketchfront.CheckProof(unit, root.Source, []string{treeSchema, t.base})), impls, true
+	return stage0front.ProofKey(stage0front.CheckProof(unit, root.Source, []string{treeSchema, t.base})), impls, true
 }
 
 // programSources are the source files of a's program, by absolute name.
-func programSources(a sketchfront.Analysis) (string, map[string]string, bool) {
+func programSources(a stage0front.Analysis) (string, map[string]string, bool) {
 	root := a.ModuleRoot()
 	if root == "" {
 		return "", nil, false
@@ -119,7 +119,7 @@ func programSources(a sketchfront.Analysis) (string, map[string]string, bool) {
 
 // replay is the printed answer of a's root package taken from the
 // cutoff's store, or false and why the package is checked (a miss).
-func (t *checkTree) replay(a sketchfront.Analysis) ([]byte, bool) {
+func (t *checkTree) replay(a stage0front.Analysis) ([]byte, bool) {
 	out, why := t.replayWhy(a)
 	if t != nil {
 		t.account(a.Root().Path, why)
@@ -127,7 +127,7 @@ func (t *checkTree) replay(a sketchfront.Analysis) ([]byte, bool) {
 	return out, why == ""
 }
 
-func (t *checkTree) replayWhy(a sketchfront.Analysis) ([]byte, string) {
+func (t *checkTree) replayWhy(a stage0front.Analysis) ([]byte, string) {
 	if t == nil {
 		return nil, "no store"
 	}
@@ -215,7 +215,7 @@ func (t *checkTree) storePuts() int {
 }
 
 // fresh is Inputs.Fresh, once for each set of inputs in a run.
-func (t *checkTree) fresh(in sketchfront.Inputs) bool {
+func (t *checkTree) fresh(in stage0front.Inputs) bool {
 	data, err := json.Marshal(in)
 	if err != nil {
 		return false
@@ -234,7 +234,7 @@ func (t *checkTree) fresh(in sketchfront.Inputs) bool {
 
 // keepCut keeps the evaluation of a's root package, which printed out,
 // for the cutoff; puts is the store's Puts before it was evaluated.
-func (t *checkTree) keepCut(a sketchfront.Analysis, sources map[string]bool, out []byte, exit error, puts int) {
+func (t *checkTree) keepCut(a stage0front.Analysis, sources map[string]bool, out []byte, exit error, puts int) {
 	if t == nil || t.rec == nil || exit != nil || t.store.Puts() != puts || len(a.Diagnostics) > 0 {
 		return
 	}

@@ -366,7 +366,7 @@ func at(w whereOf, x dense.ID[syntax.Node], message string) diag.Diag {
 	diag.Diag{File: w.f, Offset: from, Length: syntax.NodeEnd(p, x) - from, Code: CodeType, Message: message}
 }
 
-// The code of the diagnostics this package reports (internal/sketch/check/codes.go).
+// The code of the diagnostics this package reports (internal/stage0/check/codes.go).
 let CodeType = "S108"
 
 func refuse(w whereOf, message string) (option.Option[Refinement], []diag.Diag) {

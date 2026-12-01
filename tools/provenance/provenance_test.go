@@ -14,10 +14,10 @@ import (
 )
 
 const (
-	module       = "ergo.local/prototype"
-	checkPath    = module + "/internal/sketch/check"
-	mutantPath   = module + "/internal/sketch/mutant/check"
-	manifestFile = "internal/sketch/check/testdata/provenance-manifest.txt"
+	module       = "github.com/cevr/ergo"
+	checkPath    = module + "/internal/stage0/check"
+	mutantPath   = module + "/internal/stage0/mutant/check"
+	manifestFile = "internal/stage0/check/testdata/provenance-manifest.txt"
 )
 
 // listed is the part of go list -json the copy needs.
@@ -28,9 +28,9 @@ type listed struct {
 }
 
 // TestControls runs the analyzer on a module the test builds from the
-// repository's checker: a pristine copy of internal/sketch/check, which must
+// repository's checker: a pristine copy of internal/stage0/check, which must
 // stay clean (the negative control), and a mutant copy of it at
-// internal/sketch/mutant/check that adds the controls (testdata/controls,
+// internal/stage0/mutant/check that adds the controls (testdata/controls,
 // each a forbidden flow with its // want lines), the accepted shapes
 // (testdata/accepts, no wants), and the patches below to the checker's own
 // files. Both copies bind to the repository's one manifest; the mutant's
@@ -46,7 +46,7 @@ func TestControls(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "go.mod"), "TestControls (the module's go.mod)", "module "+module+"\n\ngo 1.27\n")
 
-	cmd := exec.Command("go", "list", "-deps", "-json", "./internal/sketch/check")
+	cmd := exec.Command("go", "list", "-deps", "-json", "./internal/stage0/check")
 	cmd.Dir = repo
 	cmd.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=-mod=mod")
 	out, err := cmd.Output()
@@ -75,14 +75,14 @@ func TestControls(t *testing.T) {
 	// The mutant: the checker's files with the patches, the controls and
 	// the accepted shapes, and the fixture packages and syntax method the
 	// controls use.
-	mutantDir := filepath.Join(dir, "internal", "sketch", "mutant", "check")
+	mutantDir := filepath.Join(dir, "internal", "stage0", "mutant", "check")
 	copyPackage(t, check, mutantDir, patches)
 	for _, sub := range []string{"controls", "accepts"} {
 		copyDir(t, filepath.Join("testdata", sub), mutantDir)
 	}
-	copyDir(t, filepath.Join("testdata", "fixtures", "syntax"), filepath.Join(dir, "internal", "sketch", "syntax"))
+	copyDir(t, filepath.Join("testdata", "fixtures", "syntax"), filepath.Join(dir, "internal", "stage0", "syntax"))
 	for _, fixture := range []string{"e2bdup", "e2bmaker"} {
-		copyDir(t, filepath.Join("testdata", "fixtures", fixture), filepath.Join(dir, "internal", "sketch", fixture))
+		copyDir(t, filepath.Join("testdata", "fixtures", fixture), filepath.Join(dir, "internal", "stage0", fixture))
 	}
 
 	manifest, err := os.ReadFile(filepath.Join(repo, manifestFile))
@@ -110,7 +110,7 @@ func TestControls(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	analysistest.Run(t, dir, a, "./internal/sketch/check", "./internal/sketch/mutant/check")
+	analysistest.Run(t, dir, a, "./internal/stage0/check", "./internal/stage0/mutant/check")
 }
 
 // mutantManifest moves the manifest to the mutant and lists the sites the

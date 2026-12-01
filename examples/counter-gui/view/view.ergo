@@ -2,7 +2,7 @@
 // to pick and the keys. It only reads the count and names signals; any ui
 // host shows it (ui.TestHost here, the MyGo window in hosts/mygo).
 
-import ergo.local/prototype/examples/countergui/counter
+import github.com/cevr/ergo/examples/countergui/counter
 import option
 import ui
 

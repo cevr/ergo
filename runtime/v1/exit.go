@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Exits in lowered code (docs/spec/runtime.md, Exit causes; Host and
@@ -365,7 +365,7 @@ func inlineLookup() map[string]inlineCall {
 
 // taskEntry starts the traceback line of guarded, the boundary of every
 // task's body (Go, runMain).
-const taskEntry = "ergo.local/prototype/runtime/v1.guarded["
+const taskEntry = "github.com/cevr/ergo/runtime/v1.guarded["
 
 // ProgramModule is the module path of every emitted program (the
 // lowering's go.mod names it). A //line directive names a source relative

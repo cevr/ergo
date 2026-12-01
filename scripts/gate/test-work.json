@@ -1,5 +1,5 @@
 {
-  "ergo.local/prototype/internal/sketch/lower": {
+  "github.com/cevr/ergo/internal/stage0/lower": {
     "TestAcceptedNodesLowerFamilies": {
       "body": 3282,
       "lower": 18,

@@ -39,7 +39,7 @@ func LintConfigValidate(configJSON string, presets []string, glossaryPairs []str
 // LintRuleReach is the declared reach of the built-in rule name
 // (RuleMeta.Reach): "file", "program" or "workspace"; "" for a name no
 // built-in rule has. The Go linter's proofs read it as the claim their
-// laws test (internal/sketch/lint, reach.go).
+// laws test (internal/stage0/lint, reach.go).
 func LintRuleReach(name string) string {
 	match lint.RuleByName(name) {
 	case (m, true):

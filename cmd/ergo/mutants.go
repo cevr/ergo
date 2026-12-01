@@ -19,17 +19,17 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/eval"
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/eval"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 type mutantStatus string
@@ -165,7 +165,7 @@ type formatState struct {
 }
 
 type checkState struct {
-	analysis sketchfront.Analysis
+	analysis stage0front.Analysis
 	codes    map[string]int
 }
 
@@ -220,7 +220,7 @@ func (r *mutantRunner) close() {
 }
 
 type rowSession struct {
-	analyses map[string]sketchfront.Analysis
+	analyses map[string]stage0front.Analysis
 	errs     map[string]error
 	binDirs  map[string]string
 	bins     map[string]string
@@ -228,7 +228,7 @@ type rowSession struct {
 
 func newRowSession() *rowSession {
 	return &rowSession{
-		analyses: map[string]sketchfront.Analysis{},
+		analyses: map[string]stage0front.Analysis{},
 		errs:     map[string]error{},
 		binDirs:  map[string]string{},
 		bins:     map[string]string{},
@@ -241,11 +241,11 @@ func (s *rowSession) close() {
 	}
 }
 
-func (s *rowSession) checkPkg(overlay sketchfront.FS, pkgDir string, platform gobind.Platform) (sketchfront.Analysis, error) {
+func (s *rowSession) checkPkg(overlay stage0front.FS, pkgDir string, platform gobind.Platform) (stage0front.Analysis, error) {
 	if a, ok := s.analyses[pkgDir]; ok {
 		return a, s.errs[pkgDir]
 	}
-	a, err := sketchfront.CheckDirFS(overlay, pkgDir, platform)
+	a, err := stage0front.CheckDirFS(overlay, pkgDir, platform)
 	s.analyses[pkgDir] = a
 	s.errs[pkgDir] = err
 	return a, err
@@ -256,7 +256,7 @@ type loadedPkgInfo struct {
 	rel      string
 	path     string
 	modRoot  string
-	analysis sketchfront.Analysis
+	analysis stage0front.Analysis
 	obs      []*mutantObligation
 }
 
@@ -660,7 +660,7 @@ func (r *mutantRunner) discoverAndIndexDir(dir, repoRoot string) {
 	if err != nil {
 		return
 	}
-	pkgs, err := sketchfront.DiscoverPackagesThrough(nil, abs)
+	pkgs, err := stage0front.DiscoverPackagesThrough(nil, abs)
 	if err == nil && len(pkgs) > 0 {
 		for _, p := range pkgs {
 			r.loadPkgDir(p.Dir, repoRoot)
@@ -684,7 +684,7 @@ func (r *mutantRunner) loadPkgDir(dir, repoRoot string) *loadedPkgInfo {
 		r.pkgLoaded[abs] = nil
 		return nil
 	}
-	analysis, err := sketchfront.CheckDirForPlatform(abs, r.platform)
+	analysis, err := stage0front.CheckDirForPlatform(abs, r.platform)
 	if err != nil || len(analysis.Diagnostics) > 0 || analysis.Root().Package == nil {
 		r.pkgLoaded[abs] = nil
 		return nil
@@ -834,7 +834,7 @@ func (r *mutantRunner) judgeRow(j ledgerJob, row *mutantRow, absFile, baseRoot s
 	}
 
 	// Build in-memory overlay: ZERO disk mutations.
-	overlay := sketchfront.OverlayFS(map[string]string{filepath.Clean(absFile): string(mutated)})
+	overlay := stage0front.OverlayFS(map[string]string{filepath.Clean(absFile): string(mutated)})
 	sess := newRowSession()
 	defer sess.close()
 
@@ -1013,17 +1013,17 @@ func namedUnrun(unrun map[string]string, external []string) string {
 	return strings.Join(parts, "; ")
 }
 
-func (r *mutantRunner) validateMutant(absFile string, original, mutated []byte, overlay sketchfront.FS, sess *rowSession) string {
+func (r *mutantRunner) validateMutant(absFile string, original, mutated []byte, overlay stage0front.FS, sess *rowSession) string {
 	// Format check (FK7a).
 	beforeFmt, ok := r.fmtCache[absFile]
 	if !ok {
-		res, err := sketchfront.Format(string(original), 0)
+		res, err := stage0front.Format(string(original), 0)
 		beforeFmt = formatState{formatted: err == nil && !res.Changed}
 		r.fmtCache[absFile] = beforeFmt
 	}
 	var reasons []string
 	if beforeFmt.formatted {
-		res, err := sketchfront.Format(string(mutated), 0)
+		res, err := stage0front.Format(string(mutated), 0)
 		if err != nil || res.Changed {
 			reasons = append(reasons, "the mutated source is not written as the formatter prints it (FK7a)")
 		}
@@ -1032,7 +1032,7 @@ func (r *mutantRunner) validateMutant(absFile string, original, mutated []byte, 
 	pkgDir := filepath.Dir(absFile)
 	beforeChk, ok := r.chkCache[pkgDir]
 	if !ok {
-		a, err := sketchfront.CheckDirForPlatform(pkgDir, r.platform)
+		a, err := stage0front.CheckDirForPlatform(pkgDir, r.platform)
 		codes := map[string]int{}
 		if err != nil {
 			codes["load-error"]++
@@ -1271,7 +1271,7 @@ func (r *mutantRunner) checkBaseline(ob *mutantObligation) baselineOutcome {
 	return out
 }
 
-func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay sketchfront.FS, sess *rowSession, baseDur time.Duration, allowRefusal bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
+func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay stage0front.FS, sess *rowSession, baseDur time.Duration, allowRefusal bool) (outcome, runnerKind, mutDigest string, extraDecls []string) {
 	a, err := sess.checkPkg(overlay, ob.pkgDir, r.platform)
 	if err != nil {
 		return "unjudged", "", "", nil
@@ -1294,7 +1294,7 @@ func (r *mutantRunner) runObligationOnMutant(ob *mutantObligation, overlay sketc
 	return status, kind, mutDigest, extraDecls
 }
 
-func (r *mutantRunner) runObligationAnalysis(ob *mutantObligation, a sketchfront.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
+func (r *mutantRunner) runObligationAnalysis(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
 	st, kind := r.runObligationAnalysisWithRunner(ob, a, sess, timeout, isBaseline)
 	if st == "passed" {
 		return "passed", kind
@@ -1302,7 +1302,7 @@ func (r *mutantRunner) runObligationAnalysis(ob *mutantObligation, a sketchfront
 	return st, kind
 }
 
-func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a sketchfront.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, runnerOrDetail string) {
+func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, runnerOrDetail string) {
 	if !r.opts.native {
 		b := eval.DefaultBudget()
 		b.Seed = r.seed
@@ -1332,7 +1332,7 @@ func (r *mutantRunner) runObligationAnalysisWithRunner(ob *mutantObligation, a s
 	return r.runObligationNative(ob, a, sess, timeout, isBaseline)
 }
 
-func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a sketchfront.Analysis, sess *rowSession) (string, error) {
+func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a stage0front.Analysis, sess *rowSession) (string, error) {
 	if sess == nil {
 		if bin, ok := r.baseBins[pkgDir]; ok {
 			return bin, nil
@@ -1355,7 +1355,7 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a sketchfront.Analys
 		return "", err
 	}
 	binary := filepath.Join(tmp, filepath.Base(pkgDir)+".test")
-	req := sketchfront.BuildRequest{
+	req := stage0front.BuildRequest{
 		Mode:       build.ModeTest,
 		Source:     pkgDir,
 		Output:     binary,
@@ -1366,7 +1366,7 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a sketchfront.Analys
 		NoFallback: fallbackOff(r.opts),
 		Stderr:     io.Discard,
 	}
-	if _, err := sketchfront.Build(a, req); err != nil {
+	if _, err := stage0front.Build(a, req); err != nil {
 		_ = os.RemoveAll(tmp)
 		return "", err
 	}
@@ -1380,7 +1380,7 @@ func (r *mutantRunner) buildNativeTestBinary(pkgDir string, a sketchfront.Analys
 	return binary, nil
 }
 
-func (r *mutantRunner) runObligationNative(ob *mutantObligation, a sketchfront.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
+func (r *mutantRunner) runObligationNative(ob *mutantObligation, a stage0front.Analysis, sess *rowSession, timeout time.Duration, isBaseline bool) (status, detail string) {
 	binary, err := r.buildNativeTestBinary(ob.pkgDir, a, sess)
 	if err != nil {
 		return "unjudged", err.Error()
@@ -1475,13 +1475,13 @@ func findMainPackageDir(dir string) string {
 	return found
 }
 
-func (r *mutantRunner) exampleDigest(mainDir, casesDir string, overlay sketchfront.FS) string {
-	var a sketchfront.Analysis
+func (r *mutantRunner) exampleDigest(mainDir, casesDir string, overlay stage0front.FS) string {
+	var a stage0front.Analysis
 	var err error
 	if overlay == nil {
-		a, err = sketchfront.CheckDirForPlatform(mainDir, r.platform)
+		a, err = stage0front.CheckDirForPlatform(mainDir, r.platform)
 	} else {
-		a, err = sketchfront.CheckDirFS(overlay, mainDir, r.platform)
+		a, err = stage0front.CheckDirFS(overlay, mainDir, r.platform)
 	}
 	if err != nil || len(a.Diagnostics) > 0 {
 		return ""
@@ -1525,7 +1525,7 @@ func (r *mutantRunner) checkExampleBaseline(ex *exampleCaseTarget) baselineOutco
 	return out
 }
 
-func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay sketchfront.FS, baseDur time.Duration) (string, string) {
+func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay stage0front.FS, baseDur time.Duration) (string, string) {
 	timeout := r.timeout
 	if baseDur > 0 && 10*baseDur > timeout {
 		timeout = 10 * baseDur
@@ -1535,13 +1535,13 @@ func (r *mutantRunner) runExampleOnMutant(ex *exampleCaseTarget, overlay sketchf
 	return st, mutDigest
 }
 
-func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay sketchfront.FS, timeout time.Duration, isBaseline bool) (string, string) {
-	var a sketchfront.Analysis
+func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay stage0front.FS, timeout time.Duration, isBaseline bool) (string, string) {
+	var a stage0front.Analysis
 	var err error
 	if overlay == nil {
-		a, err = sketchfront.CheckDirForPlatform(ex.mainDir, r.platform)
+		a, err = stage0front.CheckDirForPlatform(ex.mainDir, r.platform)
 	} else {
-		a, err = sketchfront.CheckDirFS(overlay, ex.mainDir, r.platform)
+		a, err = stage0front.CheckDirFS(overlay, ex.mainDir, r.platform)
 	}
 	if err != nil || len(a.Diagnostics) > 0 {
 		if isBaseline {
@@ -1563,7 +1563,7 @@ func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay sketchfront.FS,
 	}
 	defer os.RemoveAll(tmp)
 	bin := filepath.Join(tmp, ex.name)
-	req := sketchfront.BuildRequest{
+	req := stage0front.BuildRequest{
 		Mode:       build.ModeBuild,
 		Source:     ex.mainDir,
 		Output:     bin,
@@ -1574,7 +1574,7 @@ func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay sketchfront.FS,
 		NoFallback: fallbackOff(r.opts),
 		Stderr:     io.Discard,
 	}
-	if _, err := sketchfront.Build(a, req); err != nil {
+	if _, err := stage0front.Build(a, req); err != nil {
 		return "unjudged", err.Error()
 	}
 	loaded, problems := cases.Load(ex.casesDir, false)
@@ -1600,7 +1600,7 @@ func (r *mutantRunner) runExample(ex *exampleCaseTarget, overlay sketchfront.FS,
 	}
 }
 
-func mutatedObligationDigest(a sketchfront.Analysis, ob *mutantObligation) (digest string, extra []string) {
+func mutatedObligationDigest(a stage0front.Analysis, ob *mutantObligation) (digest string, extra []string) {
 	pkg := a.Root().Package
 	if pkg == nil {
 		return "", nil
@@ -1654,7 +1654,7 @@ func mutantVerdictKey(declFP, from, to, decl, refused, killerPkg, killerLabel, m
 	)
 }
 
-func (r *mutantRunner) lookupCache(rowKey, declFP string, row *mutantRow, overlay sketchfront.FS, sess *rowSession, candidates []*mutantObligation, examples []*exampleCaseTarget) (mutantCacheEntry, bool) {
+func (r *mutantRunner) lookupCache(rowKey, declFP string, row *mutantRow, overlay stage0front.FS, sess *rowSession, candidates []*mutantObligation, examples []*exampleCaseTarget) (mutantCacheEntry, bool) {
 	if r.store == nil {
 		return mutantCacheEntry{}, false
 	}

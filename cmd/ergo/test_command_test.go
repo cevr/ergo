@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
-	"ergo.local/prototype/internal/sketch/lower"
+	"github.com/cevr/ergo/internal/lawledger"
+	"github.com/cevr/ergo/internal/stage0/lower"
 )
 
 // testRunCLI runs the CLI in directory with its emission cache under xdg

@@ -45,7 +45,7 @@ func getC[K comparable, V any](m map[K]V, k K) OptionC[V] {
 // Halves is std strings.Halves.
 type Halves struct{ Before, After string }
 
-// cutA is std strings.Cut (internal/sketch/std/strings/strings.ergo) as the
+// cutA is std strings.Cut (std/strings/strings.ergo) as the
 // lowering emits it: Ergo over Index and Slice, returning Option[Halves].
 func cutA(s, sep string) OptionA[Halves] {
 	i := strings.Index(s, sep)

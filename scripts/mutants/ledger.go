@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/suitename"
+	"github.com/cevr/ergo/scripts/mutants/suitename"
 )
 
 // Ledger is a package's mutant ledger, testdata/mutants.json: the mutants

@@ -121,7 +121,7 @@ func (t table) unambiguousKillers(s string) (string, int) {
 }
 
 // renameQualifiers renames each package row's qualifier (old. to new.) in
-// prose: a Go comment or Markdown naming sketchfront.ProofKey.
+// prose: a Go comment or Markdown naming stage0front.ProofKey.
 func (t table) renameQualifiers(s string) (string, int) {
 	total := 0
 	for _, rows := range [][]pkgRename{t.gopkgs, t.ergopkg} {

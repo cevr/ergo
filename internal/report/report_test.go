@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/producer"
+	"github.com/cevr/ergo/internal/producer"
 )
 
 func utf16Range(source string, span Span) (DiagnosticRange, bool) {

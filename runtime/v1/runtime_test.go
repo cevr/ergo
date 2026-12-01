@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestText: the texts of basic values inside an error type's text, as Go's

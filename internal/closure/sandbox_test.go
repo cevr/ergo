@@ -257,7 +257,7 @@ func binaryDeadline() (time.Time, bool) {
 // scripts/gate makes a go test step's (its hangDeadline): a deadline only
 // stops a hung run and names it, so load slows a run and never fails it.
 // The fixed 20 minutes this replaced stopped two runs of
-// internal/sketch/lower at 19m30s under the batch-16b merge tier's load
+// internal/stage0/lower at 19m30s under the batch-16b merge tier's load
 // (gate16b-fix3).
 const (
 	hangFloor  = 30 * time.Minute
@@ -325,7 +325,7 @@ func runProtected(sb sandbox, pkg, dir string, env []string, output string, bina
 // a bound from t.Deadline (a native go test it starts, for one) then fails
 // within the run, naming the stuck test, before the sweep stops the run,
 // which names only the package. With the fixed 45 minutes the sweep gave
-// every run, a hang in a native harness of internal/sketch/lower held the
+// every run, a hang in a native harness of internal/stage0/lower held the
 // run until its 20 minute stop and named no test (fu-lower-flake M1).
 func runTestTimeout(run time.Duration) time.Duration {
 	return run - min(run/4, 30*time.Second)

@@ -12,7 +12,7 @@ import (
 
 // The test rule (AGENTS.md, Tests; docs/decisions.md 2026-11-08, "Tests
 // earn their keep") holds two more residue checks over the tests of
-// internal/sketch: a split pins no count or digest of its generated
+// internal/stage0: a split pins no count or digest of its generated
 // domain, and a test that builds Go says why an in-process check is not
 // enough. The existing offenders are rows of an allow list, each naming
 // the unit that removes it (T5 for lower, T6 for check); a row that admits
@@ -23,7 +23,7 @@ const (
 	buildsGoReason = "builds Go because"
 )
 
-// sketchTestFiles returns the tracked test files of internal/sketch,
+// sketchTestFiles returns the tracked test files of internal/stage0,
 // outside testdata, by repository path, with their sources.
 func sketchTestFiles(t TB) map[string][]byte {
 	t.Helper()
@@ -92,7 +92,7 @@ func checkSketchRule(t TB, allowFile string, find func(TB, string, []byte) []ske
 	}
 }
 
-// SplitsPinNoDomain: no split in internal/sketch pins the count or the
+// SplitsPinNoDomain: no split in internal/stage0 pins the count or the
 // digest of its generated domain. The split harness already checks that
 // the parts run every case of the domain once; a pin only restates the
 // generator, and each rule change that touched a generator cost a re-pin
@@ -103,7 +103,7 @@ func SplitsPinNoDomain(t TB) {
 	})
 }
 
-// SketchBuildsSayWhy: a test function in internal/sketch that calls
+// SketchBuildsSayWhy: a test function in internal/stage0 that calls
 // buildAll or ergoCLI, or runs the go command, says in its doc comment why
 // an in-process check (the checker's result, the lowered text, go/types)
 // is not enough, by a line with "builds Go because".

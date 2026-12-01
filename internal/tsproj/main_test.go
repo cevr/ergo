@@ -1,7 +1,7 @@
 package tsproj
 
 import (
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 	"os"
 	"testing"
 )

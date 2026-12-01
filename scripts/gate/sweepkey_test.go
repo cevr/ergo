@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/gate/replay"
 )
 
 // sweepKeySeedVariable replays one seed of TestSweepReplayAgreesWithAFullSweep.

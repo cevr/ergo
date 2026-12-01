@@ -22,7 +22,7 @@ let StatusIncomplete = uint8(6)
 // StatusNotRun indicates a target was not executed.
 let StatusNotRun = uint8(7)
 
-// StatusName returns the printable status label matching internal/sketch/eval.
+// StatusName returns the printable status label matching internal/stage0/eval.
 func StatusName(status uint8) string {
 	if status == StatusPassed {
 		return "passed"

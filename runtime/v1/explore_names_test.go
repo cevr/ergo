@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"ergo.local/prototype/runtime/explore/sched"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/explore/sched"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // TestHandlesNamedBySource: an explored run names a queue and a Ref by
