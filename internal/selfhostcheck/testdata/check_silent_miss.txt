@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 243 groups, 494 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 239 groups, 488 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
 #      6 S104 decl.go:2474 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
@@ -80,7 +80,6 @@
 #      2 S108 arrays.go:49 "a literal of %s lists its %d elements: %s has no zero value"
 #      2 S108 bindings.go:368 "an assignment target is rooted at a let mut local, directly or through fields and indexes; this one is rooted at %s"
 #      2 S108 call.go:622 "the argument has type %s, which does not match %s: %s binds an error row parameter, and no error row or catch arm of this package names %s, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)"
-#      2 S108 context.go:50 "try on a context whose build cannot fail: drop the try (rows.md, With 6)"
 #      2 S108 context.go:704 "a context entry names a capability, not a row parameter"
 #      2 S108 contextvalues.go:103 "a context converts only to a Context of concrete capabilities, and %s names the row parameter %s: nothing builds an unknown row (rows.md, Context values)"
 #      2 S108 decl.go:1394 "method %s is declared twice"
@@ -149,13 +148,10 @@
 #      2 S108 wirewrite.go:144 "WireWrite of %s: a generic type has no write of its own yet (types.md, Codecs 10)"
 #      2 S108 wirewrite.go:149 "WireWrite of %s is no write of its own: %s (types.md, Codecs 10)"
 #      2 S108 withown.go:758 "the value of this with holds %s, whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)"
-#      2 S109 contextfails.go:13 "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)"
 #      2 S110 stmt.go:237 "this value is not used; an expression statement is a call, try, catch or with"
-#      1 S101 rows.go:172 "%s can fail with %s while it is built, which its header's fails row does not list: write fails %s in its header, or catch it in the entry (rows.md, Context 4)"
 #      1 S102 testambient.go:52 "context %s needs %s; only the test runner provides it: with it in a test, or let a law run under it (rows.md, %s)"
 #      1 S104 decl.go:2447 "%s is not an error type: a union of another package names a row only when each variant is an error type there, and %s is not (types.md, Error types 4)"
 #      1 S104 expr.go:1173 "the capability %s has no method %s"
-#      1 S105 contextneeds.go:135 "context %s can fail with %s while it is built, and this with does not handle it: write with try %s (rows.md, With 6)"
 #      1 S108 arrays.go:41 "an array literal lists its elements in order, with no index"
 #      1 S108 arrays.go:51 "a literal of %s lists all %d elements, found %d"
 #      1 S108 call.go:1014 "%s is already a parameter"
@@ -272,10 +268,10 @@
 #      2 S108 match.go:1075 "%s is bound by the first pattern of its case and not by this one; every pattern of a case binds the same names (rows.md, Totality 1)"
 #      2 S108 rewrite.go:127 "a rewrite law's guard is R() == C, R an operation of %s with no parameters that reads one value"
 #      2 S108 stmt.go:190 "a condition must be a bool, not %s"
-# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 69 sites
+# EXTRAS: the Ergo-written checker reports where the Go checker does not: 3 groups, 65 sites
 #     51 S110 (Ergo-only)
 #     12 S108 (Ergo-only)
-#      6 S104 (Ergo-only)
+#      2 S104 (Ergo-only)
 # STAGE-0: Go interop, deleted at NB-7 (docs/specs/native-backend/architecture.md lines 235 and 259, Stage-0 Go Interop Disposition): not the checker lane's work: 20 groups, 43 sites
 #      6 S108 goerror.go:86 "go.As[%s]: %s; T is a Go type whose method set has Error() string (a value or a go.Ref), or a Go interface, as errors.As takes (docs/spec/interop.md)"
 #      3 S108 (a message no literal template writes)
@@ -1234,21 +1230,6 @@
 2026-11-30 silent miss: S108 missing in neg calls seed 15: p.ergo 4:6+3: S108 the argument has type Xq1, which does not match F: Xq1 binds an error row parameter, and no error row or catch arm of this package names Xq1, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 2026-11-30 silent miss: S108 missing in neg calls seed 7: p.ergo 4:6+3: S108 the argument has type Xq2, which does not match F: Xq2 binds an error row parameter, and no error row or catch arm of this package names Xq2, so it is no error type here; name it in a fails row or a catch arm, or write the type arguments (types.md, Error types 1; D6)
 
-# == S108 context.go:50 "try on a context whose build cannot fail: drop the try (rows.md, With 6)": 2 sites; smallest program, neg contexts seed 1:
-#   type Sq7 { Gq7() int }
-#   type Mq7 {} implements Sq7
-#   func Gq7(m Mq7) int { 1 }
-#   let cq7 = context { Sq7: Mq7 }
-#   func fq7() int {
-#   	with try cq7 {
-#   		1
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S108 missing in neg contexts seed 12: p.ergo 6:7+7: S108 try on a context whose build cannot fail: drop the try (rows.md, With 6)
-2026-11-30 silent miss: S108 missing in neg contexts seed 1: p.ergo 6:7+7: S108 try on a context whose build cannot fail: drop the try (rows.md, With 6)
-
 # == S108 context.go:704 "a context entry names a capability, not a row parameter": 2 sites; smallest program, neg contexts seed 5:
 #   func fq2[R]() int needs R {
 #   	let c = context { R: 1 }
@@ -2134,19 +2115,6 @@
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 16: p.ergo 28:9+47: S108 the value of this with holds Task[int, ], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
 2026-11-30 silent miss: S108 missing in neg contextvalues seed 8: p.ergo 12:9+47: S108 the value of this with holds Task[int, ], whose code keeps running after the block, past its providers' close; wait on it inside the block (resources.md, Release before the end)
 
-# == S109 contextfails.go:13 "an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)": 2 sites; smallest program, neg contexts seed 6:
-#   type Sq1 { Gq1() int }
-#   type Mq1 {} implements Sq1
-#   func Gq1(m Mq1) int { 1 }
-#   func fq1() int {
-#   	let c = context fails Sq1 { Sq1: Mq1 }
-#   	0
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S109 missing in neg contexts seed 11: p.ergo 11:18+10: S109 an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)
-2026-11-30 silent miss: S109 missing in neg contexts seed 6: p.ergo 5:18+9: S109 an inline or a local context's fails clause is not checked: its entries' failures escape through their own try at the with (rows.md, Context 3 and 9); a fails row is a named context's header (Context 4)
-
 # == S110 stmt.go:237 "this value is not used; an expression statement is a call, try, catch or with": 2 sites; smallest program, neg typing seed 8:
 #   type y{}
 #   func t(){y{{t} }}
@@ -2154,17 +2122,6 @@
 #   func main() {}
 2026-11-30 silent miss: S110 missing in neg typing seed 18: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
 2026-11-30 silent miss: S110 missing in neg typing seed 8: p.ergo 2:10+7: S110 this value is not used; an expression statement is a call, try, catch or with
-
-# == S101 rows.go:172 "%s can fail with %s while it is built, which its header's fails row does not list: write fails %s in its header, or catch it in the entry (rows.md, Context 4)": 1 sites; smallest program, neg contexts seed 7:
-#   type Eq2 {}
-#   type Sq2 { Gq2() int }
-#   type Mq2 {} implements Sq2
-#   func Gq2(m Mq2) int { 1 }
-#   func mq2k() Mq2 fails Eq2 { Mq2 }
-#   let cq2 = context { Sq2: try mq2k() }
-#   
-#   func main() {}
-2026-11-30 silent miss: S101 missing in neg contexts seed 7: p.ergo 6:26+10: S101 context cq2 can fail with {Eq2} while it is built, which its header's fails row does not list: write fails Eq2 in its header, or catch it in the entry (rows.md, Context 4)
 
 # == S102 testambient.go:52 "context %s needs %s; only the test runner provides it: with it in a test, or let a law run under it (rows.md, %s)": 1 sites; smallest program, neg contextvalues seed 2:
 #   import fs
@@ -2190,22 +2147,6 @@
 #   
 #   func main() {}
 2026-11-30 silent miss: S104 missing in neg expressions seed 28: p.ergo 2:10+4: S104 the capability Console has no method Nope
-
-# == S105 contextneeds.go:135 "context %s can fail with %s while it is built, and this with does not handle it: write with try %s (rows.md, With 6)": 1 sites; smallest program, neg contexts seed 9:
-#   type Eq9 {}
-#   type Sq9 { Gq9() int }
-#   type Mq9 {} implements Sq9
-#   func Gq9(m Mq9) int { 1 }
-#   func mq9k() Mq9 fails Eq9 { Mq9 }
-#   let cq9 = context fails Eq9 { Sq9: try mq9k() }
-#   func fq9() int {
-#   	with cq9 {
-#   		1
-#   	}
-#   }
-#   
-#   func main() {}
-2026-11-30 silent miss: S105 missing in neg contexts seed 9: p.ergo 8:7+3: S105 context cq9 can fail with {Eq9} while it is built, and this with does not handle it: write with try cq9 (rows.md, With 6)
 
 # == S108 arrays.go:41 "an array literal lists its elements in order, with no index": 1 sites; smallest program, neg declarations seed 35:
 #   func fq1() [3]int { [3]int{1: 2} }
@@ -2369,11 +2310,7 @@
 2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
 
 # == S108 decl.go:1355 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo:
-#   // An operation type has one type set: a written one beside an included
-#   // one is refused at the term, not a checker panic (types.md, Generics 2).
-#   type A { ~int }
 #   
-#   type C { ..A, ~string } // want S108 "an operation type has one type set, and an included type gives it one already"
 2026-12-01 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
 
 # == S108 decl.go:1701 "%s is %s parameter, not a type": 1 sites; smallest program, neg expressions seed 39:
@@ -3092,17 +3029,11 @@
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
 
 # == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo:
-#   // comparable is a term of its own: `~comparable` is refused at the term, not
-#   // a checker panic (the walk skipped the term node; types.md, Generics 2).
-#   type C { ~comparable } // want S108 "comparable is a term of its own"
+#   
 2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
 
 # == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo:
-#   // `~N` needs N to be its own underlying type; a defined type is refused at
-#   // the term, not a checker panic (types.md, Generics 2).
-#   type N int
 #   
-#   type C { ~N } // want S108 "needs N to be its own underlying type"
 2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
 
 # == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:
@@ -3638,20 +3569,18 @@
 2026-11-30 silent miss: S108 extra in neg patterns seed 27: p.ergo 15:2+7: S108 this case is already covered by the earlier case `kq15` (unreachable)
 2026-11-30 silent miss: S108 extra in neg patterns seed 3: p.ergo 6:2+7: S108 this case is already covered by the earlier case `kq4` (unreachable)
 
-# == S104 (Ergo-only): 6 sites; smallest program, neg contexts seed 6:
-#   type Sq1 { Gq1() int }
-#   type Mq1 {} implements Sq1
-#   func Gq1(m Mq1) int { 1 }
-#   func fq1() int {
-#   	let c = context fails Sq1 { Sq1: Mq1 }
-#   	0
-#   }
+# == S104 (Ergo-only): 2 sites; smallest program, neg owners seed 3:
+#   type Aq4 { Uq4() int }
+#   type Kq4 { V int } implements Aq4, Closer
+#   func Uq4(c Kq4) int { c.V }
+#   func Close(c Kq4) {}
+#   type Rq4 { ..Closer }
+#   type Fq4 {} implements Rq4, Closer
+#   func Close(_ Fq4) {}
+#   let Xq4 = context { Rq4: Fq4 }
+#   law Lq4() { with Xq4 { Rq4.Close(); true } }
 #   
 #   func main() {}
-2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 Sq17 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
-2026-11-30 silent miss: S104 extra in neg contexts seed 11: p.ergo 11:24+4: S104 the capability Sq17 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
-2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 Sq1 is not an error type: an error type is a named struct type, or a union of error types that names a row (types.md, Error types 1)
-2026-11-30 silent miss: S104 extra in neg contexts seed 6: p.ergo 5:24+3: S104 the capability Sq1 is not a value: it denotes the provider the nearest with binds, and only its methods are called (types.md, Capabilities 2; README Gap 29)
 2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 8:21+3: S104 Rq4 is not a capability: a capability is a named interface with methods (rows.md, Capability rows 3)
 2026-11-30 silent miss: S104 extra in neg owners seed 3: p.ergo 9:28+5: S104 Rq4 has no field or method Close
 
