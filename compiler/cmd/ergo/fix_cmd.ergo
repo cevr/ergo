@@ -5,6 +5,7 @@ import compiler/fix
 import compiler/format
 import compiler/lint
 import compiler/lint/copystore
+import compiler/semhash
 import compiler/syntax
 import filepath
 import fs
@@ -13,6 +14,7 @@ import io
 import json
 import maps
 import option
+import slices
 import strconv
 import strings
 
@@ -851,6 +853,94 @@ law FixOptionsRejectConflictingPreview(asJSON bool) {
 	}
 	let _ = failed
 	false
+}
+
+// hoistBody is the body of the duplicated function total in variant v,
+// over item type item and with its locals named by names.
+func hoistBody(v int, item string, names []string) string {
+	let s = names[0]
+	let x = names[1]
+	match v {
+	case 0:
+		"func total(xs []\(item)) int {\n\tlet mut \(s) = 0\n\tfor \(x) in xs {\n\t\t\(s) = util.Add(\(s), \(x).N)\n\t}\n\t\(s)\n}\n"
+	case 1:
+		"func total(xs []\(item)) int {\n\tlet mut \(s) = 0\n\tfor \(x) in xs {\n\t\tif \(x).N > 0 {\n\t\t\t\(s) = util.Add(\(s), \(x).N)\n\t\t}\n\t}\n\t\(s)\n}\n"
+	case _:
+		"func total(xs []\(item)) int {\n\tlet \(s) = util.Add(xs[0].N, 2)\n\tlet \(x) = util.Add(\(s), \(s))\n\tlet k = \(x) + 1\n\tk\n}\n"
+	}
+}
+
+// exactOf is the meaning hash (semhash Exact) of the function name among
+// texts, read as one package; "" when it declares none.
+func exactOf(texts []string, name string) string {
+	let files = slices.Transform(texts, func(t string) bind.File { bind.File{Name: "f.ergo", Parsed: syntax.Parse(t)} })
+	let found = slices.Filter(semhash.Of(files).Decls, func(d semhash.Decl) bool { d.Kind == "func" && d.Name == name })
+	if found.Len() == 1 { found[0].Exact } else { "" }
+}
+
+// FixHoistKeepsMeaning (duplicate-func's fix, a rename: the copies go and
+// their callers call one exported function in the destination): over
+// seeded copies (two or three packages, three bodies, their locals named
+// apart), plain ergo fix leaves a module that checks clean and has no
+// duplicate-func finding, and "unchanged" means: the hoisted function's
+// meaning hash (semhash Exact) is each copy's, the copy read in the
+// destination (its qualifier of the destination dropped), and each caller
+// has the meaning hash it has when it calls that function by its new name
+// (app.Total for total), so every use resolves to a declaration of the
+// meaning its old one had.
+law FixHoistKeepsMeaning(seed int) {
+	let s = (seed%1000 + 1000) % 1000
+	let v = s % 3
+	let pkgs = if (s/3)%2 == 0 { []string{"a", "b"} } else { []string{"a", "b", "c"} }
+	let localNames = [][]string{[]string{"acc", "it"}, []string{"sum", "x"}, []string{"t", "row"}, []string{"n", "e"}}
+	let app = "import m/util\n\ntype Item { N int }\n\nfunc One() int { util.Add(0, 1) }\n"
+	let mut files = Map[string, string]{"/ws/ergo.mod": "module m\n", "/ws/util/util.ergo": "func Add(a int, b int) int { a + b }\n", "/ws/app/app.ergo": app}
+	for i, p in pkgs {
+		let names = localNames[(s/6+i)%localNames.Len()]
+		files["/ws/"+p+"/"+p+".ergo"] = "import m/app\nimport m/util\n\n" + hoistBody(v, "app.Item", names) + "\nfunc Use" + p + "(xs []app.Item) int { total(xs) }\n"
+	}
+	let mem = fstest.NewMemory()
+	for path, text in files {
+		mem.MkdirAll(filepath.Dir(path)) catch {
+		case fs.Denied, fs.Failed:
+		}
+		mem.WriteFile(path, text) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+		}
+	}
+	let read = func(path string) string {
+		mem.ReadFile(path) catch {
+		case fs.NotFound, fs.Denied, fs.Failed:
+			""
+		}
+	}
+	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: io.NewRecorder(), io.Stderr: io.NewRecorder() } {
+		RunFix([]string{}, "/ws", []string{})
+	}
+	let rep = with context { fs.Files: mem } {
+		let store = driver.Discover("/ws", []string{}) catch {
+		case driver.DiscoverError, driver.ParseError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+		modcheck.Check(store, "/ws", "", false, []string{}, 1) catch {
+		case driver.CycleError, fs.NotFound, fs.Denied, fs.Failed:
+			return false
+		}
+	}
+	let lintOut = io.NewRecorder()
+	let _ = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: lintOut, io.Stderr: io.NewRecorder() } {
+		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
+	}
+	let hoisted = exactOf([]string{read("/ws/app/app.ergo")}, "Total")
+	let mut ok = code == 0 && rep.Checked && rep.Diagnostics.Len() == 0 && !strings.Contains(lintOut.Text(), "[duplicate-func]") && hoisted != ""
+	for i, p in pkgs {
+		let names = localNames[(s/6+i)%localNames.Len()]
+		let copyInApp = strings.ReplaceAll(hoistBody(v, "Item", names), "func total(", "func Total(")
+		ok = ok && exactOf([]string{app + "\n" + copyInApp}, "Total") == hoisted
+		let caller = "import m/app\n\nfunc Use" + p + "(xs []app.Item) int { app.Total(xs) }\n"
+		ok = ok && exactOf([]string{read("/ws/" + p + "/" + p + ".ergo")}, "Use"+p) == exactOf([]string{caller}, "Use"+p)
+	}
+	ok
 }
 
 // Plain ergo fix moves a duplicate whose destination is one package: the

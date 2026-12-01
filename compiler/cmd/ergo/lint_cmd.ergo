@@ -693,7 +693,7 @@ func lintPackageOf(store driver.PkgStore, u uint32, workDir string, copiesOnly b
 		Srcs:   srcs,
 		Parsed: slices.Transform(inputs, func(f lint.FileInput) syntax.Parsed { if lint.KeepsTree(f) { f.Parsed } else { empty } }),
 		Deps:   slices.FilterMap(p.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(store, u, imp) }),
-		Copies: option.Some[lint.Copies]{p.Copies},
+		Copies: option.Some[lint.PackageCopies]{p},
 		Parses: 0,
 		Entry:  option.Some[copystore.Entry]{copystore.Entry{Pkg: driver.PackageDir(store, u), Key: key, Text: "", Copies: option.Some[lint.PackageCopies]{p}}},
 	}

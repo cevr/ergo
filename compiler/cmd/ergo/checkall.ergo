@@ -402,7 +402,7 @@ func prepareGroup(run CheckRun, g group, srcs []src, keep Map[string, bool], lin
 				Srcs:   texts,
 				Parsed: p.Parsed,
 				Deps:   slices.FilterMap(p.Copies.Imports, func(imp string) option.Option[uint32] { driver.ResolveImportToPackage(lintStore, u, imp) }),
-				Copies: option.Some[lint.Copies]{p.Copies.Copies},
+				Copies: option.Some[lint.PackageCopies]{p.Copies},
 				Parses: p.Parses,
 				Entry:  option.Some[copystore.Entry]{p.Entry},
 			}}
