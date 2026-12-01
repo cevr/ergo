@@ -927,7 +927,7 @@
       "origin": "wf10/ORCH-ONE-LEDGER r1",
       "file": "modules/orchestrate/orchestrate/session.ergo",
       "from": "\t\t\tif gotRev > haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) > 0) {\n",
-      "to": "\t\t\tif gotRev >= haveRev {\n",
+      "to": "\t\t\tif gotRev > haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) != 0) {\n",
       "rule": "Two reports of one rev give the same row in either order: SessionEndMonotone.",
       "killers": [
         "modules/orchestrate/orchestrate:law:SessionEndMonotone"

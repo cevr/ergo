@@ -14,7 +14,7 @@
         ]
       },
       "killers": [
-        "examples:orchestrate"
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
       ]
     },
     {
@@ -30,7 +30,7 @@
         ]
       },
       "killers": [
-        "examples:orchestrate"
+        "examples/orchestrate/surface:law:Surface.KeepsEveryPinnedLine"
       ]
     },
     {
@@ -46,7 +46,7 @@
         ]
       },
       "killers": [
-        "examples:orchestrate"
+        "examples/orchestrate/server:law:HubChecks.QueryToolCarriesTheLedgerSchema"
       ]
     }
   ]
