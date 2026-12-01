@@ -6,8 +6,8 @@
       "origin": "wf10 SELFHOST-DRIVER-CLI (re-anchored wf10 CHECK-ALL-IN-ONE r2: collectUnitDiags was deleted by 59652c0e21; modcheck.Diags reports the expression diagnostics since)",
       "file": "compiler/check/modcheck/diags.ergo",
       "decl": "Diags",
-      "from": "\tfor g in d.T.ExactDiags {\n\t\tds = ds.Append(diag.Diag{File: g.File, Offset: g.Offset, Length: g.Length, Code: g.Code, Message: g.Message})\n\t}\n",
-      "to": "\tfor g in d.T.ExactDiags {\n\t\tlet _ = g\n\t}\n",
+      "from": "\tfor g in d.T.LookupDiags {\n\t\tlet parsed = d.K.Parsed[g.File]\n\t\tlet offset = syntax.NodePos(parsed, g.At)\n\t\tds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})\n\t}\n",
+      "to": "\tfor g in d.T.LookupDiags {\n\t\tlet _ = g\n\t}\n",
       "rule": "ergo check reports expression type and binding diagnostics from compiler/check/expr.",
       "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
     }

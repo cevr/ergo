@@ -440,7 +440,7 @@
       "file": "compiler/cmd/ergo/lint_cmd.ergo",
       "decl": "copiesHeld",
       "from": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key })",
-      "to": "false",
+      "to": "slices.Any(memo.Entries, func(e copystore.Entry) bool { e.Pkg == pkg && e.Key == key && false })",
       "rule": "Check's lint phase reads an unchanged package's copies from lint's store and parses none of its files.",
       "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
     },
@@ -450,7 +450,7 @@
       "file": "compiler/cmd/ergo/checkall.ergo",
       "decl": "saveCopies",
       "from": "\t\tcopystore.Save(saveTo, entries)\n",
-      "to": "",
+      "to": "\t\tcopystore.Save(saveTo, []copystore.Entry{})\n",
       "rule": "Check keeps the packages' copies it read in lint's store, so the next run after an edit reads them back.",
       "killers": ["compiler/cmd/ergo:law:CheckAllLintParsesOnlyWhatAnEditReaches"]
     },
