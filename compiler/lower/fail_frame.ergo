@@ -69,9 +69,6 @@ func flatConvention(st fnb, f expr.Fn, ops []dense.ID[store.TKey], n int, failur
 	if !unit && unionGo(st, ops[n]) != "" {
 		return stop("flat: union result")
 	}
-	if n == 0 {
-		return stop("flat: no parameters")
-	}
 	if pkgDecl(st, "ergoFlat") {
 		return stop("flat: ergoFlat taken")
 	}

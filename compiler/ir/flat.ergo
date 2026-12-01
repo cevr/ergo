@@ -13,13 +13,11 @@ import strings
 // function's own name and positions, its one local res of type resType
 // (ergoFlat[V, E]), and a call of the worker whose failure fails with Err
 // and whose value returns Val. It is false, and the file unchanged, when
-// the body has a return of another form or no parameter takes slot 0.
+// the body has a return of another form. A function of no parameter is
+// split too, as Go splits it: its out pointer takes slot 0.
 func FlatSplit(b mut Builder, worker string, params int, res string, resType string, unit bool) bool fails Malformed {
 	if b.open || b.file.Funcs.Len() == 0 {
 		return Malformed{At: b.file.Funcs.Len(), Why: "a flat split of no ended function"}
-	}
-	if params <= 0 {
-		return false
 	}
 	let fi = b.file.Funcs.Len() - 1
 	let src = b.file.Funcs[fi]
@@ -77,6 +75,38 @@ law FlatSplitShiftsLocals(line uint32) {
 	let call = "{\"k\":\"call\",\"pos\":" + p + ",\"name\":\"fFlat\",\"args\":[{\"k\":\"local\",\"pos\":" + p + "},{\"k\":\"addr\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + ",\"i\":1}}]}"
 	let (worker, wrapper) = texts
 	strings.Contains(worker, def) && strings.Contains(worker, store) && strings.Contains(worker, stored) && strings.Contains(wrapper, call) && strings.Contains(wrapper, "\"locals\":[{\"name\":\"res\",\"type\":\"ergoFlat[int, E]\"")
+}
+
+// FlatSplitTakesNoParameters: a function of no parameter splits as Go's
+// gFlat(out) bool: the out pointer takes slot 0, its let moves from slot 0
+// to 1 and is stored into Val; the wrapper's res is its local 0, whose
+// address is the worker's one argument.
+law FlatSplitTakesNoParameters(line uint32) {
+	let mut b = NewBuilder(1)
+	let at = Pos{File: FileOf(&b, "a.ergo"), Line: line, Col: 2}
+	let texts = flatProbeNone(&b, at) catch { case Malformed: return false }
+	let p = "[0," + strconv.Itoa(int(line)) + ",2]"
+	let def = "{\"k\":\"def\",\"pos\":" + p + ",\"local\":1,\"x\":{\"k\":\"const\""
+	let store = "{\"k\":\"store\",\"pos\":" + p + ",\"x\":{\"k\":\"field\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + "},\"name\":\"Val\"}"
+	let stored = ",\"y\":{\"k\":\"local\",\"pos\":" + p + ",\"i\":1}"
+	let call = "{\"k\":\"call\",\"pos\":" + p + ",\"name\":\"gFlat\",\"args\":[{\"k\":\"addr\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + "}}]}"
+	let fail = "{\"k\":\"fail\",\"pos\":" + p + ",\"x\":{\"k\":\"field\",\"pos\":" + p + ",\"x\":{\"k\":\"local\",\"pos\":" + p + "},\"name\":\"Err\"}"
+	let (worker, wrapper) = texts
+	strings.Contains(worker, def) && strings.Contains(worker, store) && strings.Contains(worker, stored) && strings.Contains(wrapper, call) && strings.Contains(wrapper, fail) && strings.Contains(wrapper, "\"locals\":[{\"name\":\"res\",\"type\":\"ergoFlat[int, E]\"")
+}
+
+func flatProbeNone(b mut Builder, at Pos) (string, string) fails Malformed {
+	try Begin(b, "g", at, at)
+	try AddLocal(b, "y", "int", at)
+	let seven = try Row(b, KindCode(TExpr, "const"), at, []uint32{Text(b, "int"), Text(b, "7"), 0})
+	let def = try Row(b, KindCode(TStmt, "def"), at, []uint32{0, seven})
+	let ret = try Row(b, KindCode(TStmt, "ret"), at, []uint32{try localRow(b, 0, at)})
+	try End(b, List(b, []uint32{def, ret}))
+	if !(try FlatSplit(b, "gFlat", 0, "res", "ergoFlat[int, E]", false)) {
+		return Malformed{At: 0, Why: "no split"}
+	}
+	let file = try Finish(*b)
+	(try WriteFunc(file, 0), try WriteFunc(file, 1))
 }
 
 func flatProbe(b mut Builder, at Pos) (string, string) fails Malformed {
