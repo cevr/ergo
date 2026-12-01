@@ -217,13 +217,20 @@ func isStdPkgPath(path string) bool {
 	path != "" && path != "main" && !strings.Contains(path, ".") && !strings.HasPrefix(path, "cmd/")
 }
 
+let stdModule = "ergo.local/prototype/internal/sketch/std"
+
 func stdShortPath(path string) string {
-	match strings.Cut(path, "/internal/sketch/std/") {
-	case option.Some{Value: c}:
-		c.After
-	case option.None:
-		""
+	if strings.HasPrefix(path, stdModule+"/") {
+		return path[stdModule.Len()+1 : path.Len()]
 	}
+	""
+}
+
+test StdShortPathTakesOnlyStdsModule {
+	assert stdShortPath(stdModule+"/option") == "option"
+	assert stdShortPath(stdModule+"/fs/mapped") == "fs/mapped"
+	assert stdShortPath("proj/internal/sketch/std/option") == ""
+	assert stdShortPath("option") == ""
 }
 
 func isHostForeignPath(path string) bool {

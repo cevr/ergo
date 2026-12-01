@@ -1,0 +1,2 @@
+# Paths and module paths the layout move retired (scripts/reorg writes this
+# file; internal/residue TestNoRetiredPathIsNamed holds it).

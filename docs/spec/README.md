@@ -41,6 +41,7 @@ This directory is the normative specification of the Go-shaped Ergo language: Ef
 12. [inserted.md](inserted.md): every operation the compiler inserts, the written form it stands for, and the rules it must carry (G9).
 13. [code.md](code.md): the fact tables, std `code`'s `Reader` and `ergo code` (SEMTOOLS).
 14. [content-mappers.md](content-mappers.md): userland content mappers, unified file imports and inline `derive`, source maps and `lawcache`.
+15. [check-hierarchy.md](check-hierarchy.md): the levels of checks, strongest and cheapest first, and the tests a lower level makes worthless.
 
 ## Status per construct
 
