@@ -118,6 +118,11 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 		}
 		moves = append(moves, r)
 	}
+	for _, f := range files {
+		if to := t.mapPath(f); to != t.mapDirs(f) && tracked[to] {
+			return 0, fmt.Errorf("%s exists: the move of %s would replace it", to, f)
+		}
+	}
 
 	// Every rewrite is made in memory, from the tree as it is, before
 	// anything moves: a refusal leaves the tree untouched.
@@ -244,6 +249,25 @@ func run(root, tablePath string, regenerate, commit bool, message string, out io
 		}
 		fmt.Fprintf(out, "moved %s -> %s (%d files)\n", r.old, r.new, n)
 		c.add("moved file", n)
+	}
+	for _, f := range files {
+		at, to := t.mapDirs(f), t.mapPath(f)
+		if at == to {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Join(root, path.Dir(to)), 0o755); err != nil {
+			return 0, err
+		}
+		if _, err := git(root, "mv", at, to); err != nil {
+			return 0, err
+		}
+		for d := path.Dir(at); d != "."; d = path.Dir(d) {
+			if os.Remove(filepath.Join(root, d)) != nil {
+				break // not empty
+			}
+		}
+		fmt.Fprintf(out, "moved %s -> %s\n", at, to)
+		c.add("moved file", 1)
 	}
 	names := make([]string, 0, len(written))
 	for name := range written {

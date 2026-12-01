@@ -36,15 +36,16 @@ func gitIn(t *testing.T, dir string, args ...string) string {
 func fixture(t *testing.T, extra map[string]string) string {
 	dir := t.TempDir()
 	files := map[string]string{
-		"go.mod":                "module old.local/x\n\ngo 1.27\n",
-		"old/lib/lib.go":        "package lib\n\n// F is old/lib's function.\nfunc F() string { return \"a\" }\n",
-		"old/lib/lib_test.go":   "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestRead(t *testing.T) {\n\t_, _ = os.ReadFile(\"../../docs/x.md\")\n\t_, _ = os.ReadFile(\"../../nothere/x.md\")\n}\n",
-		"old/lib/inner/i.go":    "package inner\n",
-		"old/libfront/f.go":     "package libfront\n\n// G is old/libfront's.\nfunc G() string { return \"g\" }\n",
-		"main.go":               "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
-		"docs/x.md":             "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n",
-		"docs/decisions.md":     "2026: old/lib was the library.\n",
-		"testdata/mutants.json": "{\"mutants\": [\n  {\"name\": \"g\", \"file\": \"main.go\", \"from\": \"println(lib.F(), libfront.G())\", \"to\": \"println(lib.F())\", \"killers\": [\"old/libfront:TestG\"]}\n]}\n",
+		"go.mod":                            "module old.local/x\n\ngo 1.27\n",
+		"old/lib/lib.go":                    "package lib\n\n// F is old/lib's function.\nfunc F() string { return \"a\" }\n",
+		"old/lib/lib_test.go":               "package lib\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestRead(t *testing.T) {\n\t_, _ = os.ReadFile(\"../../docs/x.md\")\n\t_, _ = os.ReadFile(\"../../nothere/x.md\")\n}\n",
+		"old/lib/inner/i.go":                "package inner\n",
+		"bind/old.local/x/old/lib/lib.ergo": "extern go F func F() string\n",
+		"old/libfront/f.go":                 "package libfront\n\n// G is old/libfront's.\nfunc G() string { return \"g\" }\n",
+		"main.go":                           "package main\n\nimport (\n\t\"path/filepath\"\n\n\t\"old.local/x/old/lib\"\n\t\"old.local/x/old/libfront\"\n)\n\nfunc main() {\n\t_ = filepath.Join(\"old\", \"lib\", \"x\")\n\tprintln(lib.F(), libfront.G())\n}\n",
+		"docs/x.md":                         "See [lib](../old/lib/lib.go), [front](../old/libfront/f.go) and https://github.com/a/b/blob/0123abcd/old/lib/lib.go.\n",
+		"docs/decisions.md":                 "2026: old/lib was the library.\n",
+		"testdata/mutants.json":             "{\"mutants\": [\n  {\"name\": \"g\", \"file\": \"main.go\", \"from\": \"println(lib.F(), libfront.G())\", \"to\": \"println(lib.F())\", \"killers\": [\"old/libfront:TestG\"]}\n]}\n",
 		"reorg.table": `module old.local/x new.example/x
 path old/lib lib
 path old/lib/inner lib/core
@@ -94,16 +95,17 @@ func TestMoveIsIdempotentAndRewritesEveryReader(t *testing.T) {
 		t.Fatalf("the move left changes uncommitted:\n%s", st)
 	}
 	want := map[string][]string{
-		"go.mod":                {"module new.example/x\n"},
-		"lib/lib.go":            {"// F is lib's function."},
-		"lib/core/i.go":         {"package inner\n"},
-		"lib/lib_test.go":       {`"../docs/x.md"`, `"../../nothere/x.md"`},
-		"front/f.go":            {"package front\n", "// G is front's."},
-		"main.go":               {`"new.example/x/lib"`, `"new.example/x/front"`, `filepath.Join("lib", "x")`, "front.G()"},
-		"docs/x.md":             {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go"},
-		"docs/decisions.md":     {"old/lib was"},
-		"testdata/mutants.json": {`"from": "println(lib.F(), front.G())"`, `"front:TestG"`},
-		"retired.txt":           {"\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
+		"go.mod":                          {"module new.example/x\n"},
+		"lib/lib.go":                      {"// F is lib's function."},
+		"lib/core/i.go":                   {"package inner\n"},
+		"bind/new.example/x/lib/lib.ergo": {"extern go F"},
+		"lib/lib_test.go":                 {`"../docs/x.md"`, `"../../nothere/x.md"`},
+		"front/f.go":                      {"package front\n", "// G is front's."},
+		"main.go":                         {`"new.example/x/lib"`, `"new.example/x/front"`, `filepath.Join("lib", "x")`, "front.G()"},
+		"docs/x.md":                       {"(../lib/lib.go)", "(../front/f.go)", "/blob/0123abcd/old/lib/lib.go"},
+		"docs/decisions.md":               {"old/lib was"},
+		"testdata/mutants.json":           {`"from": "println(lib.F(), front.G())"`, `"front:TestG"`},
+		"retired.txt":                     {"\nold.local/x\nold/lib\nold/lib/inner\nold/libfront\n"},
 	}
 	for name, parts := range want {
 		got := read(t, dir, name)

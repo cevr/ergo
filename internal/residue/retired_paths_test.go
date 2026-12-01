@@ -84,7 +84,7 @@ func TestNoRetiredPathIsNamed(t *testing.T) {
 			continue
 		}
 		for _, old := range retired {
-			if name == old || strings.HasPrefix(name, old+"/") {
+			if name == old || strings.Contains("/"+name, "/"+old+"/") {
 				t.Errorf("%s is tracked under the retired path %s", name, old)
 			}
 		}

@@ -112,7 +112,10 @@ func parseTable(text string) (table, error) {
 }
 
 // mapPath is the path p (repo-relative, slash-separated) after the move.
-func (t table) mapPath(p string) string {
+func (t table) mapPath(p string) string { return t.mapModule(t.mapDirs(p)) }
+
+// mapDirs is p after the path rows alone.
+func (t table) mapDirs(p string) string {
 	for _, r := range t.paths {
 		if p == r.old {
 			return r.new
@@ -120,6 +123,22 @@ func (t table) mapPath(p string) string {
 		if rest, ok := strings.CutPrefix(p, r.old+"/"); ok {
 			return r.new + "/" + rest
 		}
+	}
+	return p
+}
+
+// mapModule renames the old module path where it is whole segments of p: a
+// folder named by an import path (a binding written under it), whose rest
+// is a path in the module and moves with the path rows.
+func (t table) mapModule(p string) string {
+	if t.module.old == "" {
+		return p
+	}
+	if rest, ok := strings.CutPrefix(p, t.module.old+"/"); ok {
+		return t.module.new + "/" + t.mapDirs(rest)
+	}
+	if before, after, ok := strings.Cut(p, "/"+t.module.old+"/"); ok {
+		return before + "/" + t.module.new + "/" + t.mapDirs(after)
 	}
 	return p
 }
