@@ -1297,7 +1297,7 @@ test LintCmdRunsWorkspaceRuleAndHoldsTheRatchet {
 	let partCode = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: part, io.Stderr: part } {
 		RunLint([]string{"a", "b"}, "/ws", []string{}, NoHostSelf())
 	}
-	assert partCode == 0 && ratchet() == ""
+	assert partCode == 0 && ratchet() == "" && !strings.Contains(part.Text(), "ergo fix records it")
 	let rec = io.NewRecorder()
 	let code = with context { fs.Files: mem, fs.Writes: mem, io.Stdout: rec, io.Stderr: rec } {
 		RunLint([]string{}, "/ws", []string{}, NoHostSelf())
