@@ -51,7 +51,7 @@ func wireLeafSum(n int) int64 {
 		case _:
 			return -1
 		}
-		total = total + v.At.UnixSeconds() % 1000 + int64(len(v.Data.String()))
+		total = total + v.At.UnixSeconds()%1000 + int64(len(v.Data.String()))
 	}
 	total
 }
@@ -86,7 +86,7 @@ func takeDuo(r Reader) (json.Nullable[int], int) fails wired[(json.Nullable[int]
 func nullableSum(n int) int {
 	let mut sum = 0
 	for i in 0..n {
-		let text = if i % 2 == 0 { "[null,12]" } else { "[3,12]" }
+		let text = if i%2 == 0 { "[null,12]" } else { "[3,12]" }
 		let r = json.Open(text, 0, 0) catch {
 		case _:
 			return -1
@@ -132,7 +132,7 @@ func takeParsed(r Reader) Parsed fails wired[Parsed] {
 func parsedSum(n int) int {
 	let mut sum = 0
 	for i in 0..n {
-		let text = if i % 2 == 0 { "{\"mode\":\"low\",\"limit\":12}" } else { "{\"limit\":3,\"mode\":\"high\"}" }
+		let text = if i%2 == 0 { "{\"mode\":\"low\",\"limit\":12}" } else { "{\"limit\":3,\"mode\":\"high\"}" }
 		let r = json.Open(text, 0, 0) catch {
 		case _:
 			return -1
@@ -158,7 +158,7 @@ func takeEntry(r Reader) Entry fails wired[Entry] {
 func taggedSum(n int) int {
 	let mut sum = 0
 	for i in 0..n {
-		let text = if i % 2 == 0 {
+		let text = if i%2 == 0 {
 			"{\"count\":12,\"_tag\":\"Unlabelled\"}"
 		} else {
 			"{\"_tag\":\"Labelled\",\"label\":\"wood\",\"count\":3}"
@@ -189,7 +189,7 @@ func readRow[T wire](_ json.Codec[T], r json.Reader) (T, bool) fails wired[T] ne
 func rowSum(n int) int {
 	let mut sum = 0
 	for i in 0..n {
-		let text = if i % 2 == 0 {
+		let text = if i%2 == 0 {
 			"{\"count\":12,\"_tag\":\"PlainEntry\"}"
 		} else {
 			"{\"_tag\":\"NoteItem\",\"label\":\"wood\",\"count\":3}"
@@ -219,7 +219,7 @@ func takeCrate(r Reader) crate fails wired[crate] {
 func omittableSum(n int, generic bool) int {
 	let mut sum = 0
 	for i in 0..n {
-		let text = if i % 2 == 0 { "{\"count\":12}" } else { "{\"count\":12,\"extra\":3}" }
+		let text = if i%2 == 0 { "{\"count\":12}" } else { "{\"count\":12,\"extra\":3}" }
 		let r = json.Open(text, 0, 0) catch {
 		case _:
 			return -1
