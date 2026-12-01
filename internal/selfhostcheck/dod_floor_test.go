@@ -166,8 +166,16 @@ func checkIRFloor(t *testing.T, root string) {
 			if err != nil {
 				t.Fatalf("board pack %s: %v", file.Path, err)
 			}
-			cases = append(cases, irCase{name: "board:" + file.Path, packed: p, want: string(file.Data)})
-			totalIRBytes += int64(len(file.Data))
+			// IRWrite writes the file's functions; the head is written
+			// apart (ir.WriteHead, TestIRWriteAgreesWithGo), so the floor
+			// compares the file without it.
+			decoded.Head = nil
+			body, err := json.Marshal(&decoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cases = append(cases, irCase{name: "board:" + file.Path, packed: p, want: string(body)})
+			totalIRBytes += int64(len(body))
 		}
 	}
 

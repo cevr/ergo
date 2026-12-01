@@ -35,6 +35,24 @@ func IRWrite(words []uint32, strs []string) string {
 	"ok\n" + text
 }
 
+// IRWriteHead is the head of the IR file text as compiler/ir reads it
+// (ir.ReadHead) and writes it again (ir.WriteHead): "ok\n" and the head
+// object's text ("" when the file has none), or "malformed <at> <why>\n".
+// TestIRWriteAgreesWithGo splices it after IRWrite's text, as the Go IR
+// builder splices its head (lower's ir_head.go), and compares the whole
+// file with the builder's.
+func IRWriteHead(file string) string {
+	let h = ir.ReadHead(file) catch {
+	case ir.Malformed as m:
+		return "malformed \(m.At) " + m.Why + "\n"
+	}
+	let text = ir.WriteHead(h) catch {
+	case ir.Malformed as m:
+		return "malformed \(m.At) " + m.Why + "\n"
+	}
+	"ok\n" + text
+}
+
 // IRKinds is ir.Table: the kinds and their slots, for the host that packs.
 func IRKinds() string { ir.Table() }
 

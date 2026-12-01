@@ -1,0 +1,34 @@
+// A case's alternatives are separated by |, in a match and in a catch, as
+// a nested alternative's are (grammar.md, Statements).
+type Bad {}
+
+type Worse {}
+
+type Shape = Circle{R int} | Square{S int} | Dot{}
+
+func parse(n int) int fails Bad | Worse {
+	if n < 0 {
+		return Bad
+	}
+	if n > 9 {
+		return Worse
+	}
+	n
+}
+
+func size(s Shape) int {
+	match s {
+	case Circle{r} | Square{r}:
+		r
+	case Dot:
+		0
+	}
+}
+
+func main() needs Console {
+	let v = parse(3) catch {
+	case Bad | Worse:
+		0
+	}
+	Console.Println("\(v) \(size(Circle{2}))")
+}
