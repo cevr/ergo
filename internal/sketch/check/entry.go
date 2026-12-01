@@ -712,7 +712,7 @@ func isPreludeMachineValue(t Type) bool {
 
 // checkEntry checks main (rows.md, Capability rows 4; README Gaps 4 and 5):
 // no parameters, no type parameters, and no value result; an error row is
-// allowed. Its capability row is not restricted at check time (Q4). A call
+// allowed. Its capability row lists only what the host provides (S109). A call
 // of main is refused where it is checked (S113).
 func (c *checker) checkEntry() {
 	f, ok := c.pkg.Scope.names["main"].(*Func)
@@ -739,6 +739,27 @@ func (c *checker) checkEntry() {
 	if d.Type.Defects {
 		c.errorf(d.Type, CodeEntry, "main cannot declare defects: run deliberate defects inside a child task (task.Go) and observe via task.ExitOf")
 	}
+	if f.Sig != nil && f.Sig.Uses != nil {
+		for _, cap := range f.Sig.Uses.Elems() {
+			if !hostProvides(cap) {
+				c.errorf(d.Name, CodeOutside, "main needs %s, and the host provides only Console and Ambient; bind it with a with block inside main", cap)
+			}
+		}
+	}
+}
+
+// hostProvides reports whether the entry's host provides cap: the
+// prelude's Console and Ambient, and go.Foreign, which the build provides
+// (rows.md, Capability rows 4).
+func hostProvides(cap Type) bool {
+	n, ok := cap.(*Named)
+	if !ok {
+		return false
+	}
+	if IsGoForeign(n) {
+		return true
+	}
+	return n.Obj.Pkg != nil && n.Obj.Pkg.Path == "prelude" && (n.Obj.Name == "Console" || n.Obj.Name == "Ambient")
 }
 
 // checkErrorMethods reports a function Error on an error type: the emitter
