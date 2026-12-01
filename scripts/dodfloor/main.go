@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"ergo.local/prototype/scripts/dodfloor/static"
 	"flag"
 	"fmt"
 	"os"
@@ -54,9 +55,9 @@ func run(args []string) int {
 		return 0
 	}
 
-	var staticRep StaticReport
+	var staticRep static.StaticReport
 	if *checkFlag {
-		staticRep, err = CheckStatic(root)
+		staticRep, err = static.CheckStatic(root)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "dodfloor static check: %v\n", err)
 			return 1

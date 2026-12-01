@@ -33,6 +33,17 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 	env := []string{"PATH=/usr/bin:/bin", "ERGO_CACHE=" + filepath.Join(tmp, "self-cache")}
 	entryNeedsRefused(t, ctx, cli, self, tmp, env)
 	built, refused, irOnly := 0, 0, 0
+	// The modules sit below a folder that holds the repository's std, so
+	// the self-built CLI checks a std import as it does in the repository
+	// and an IR-route-only program meets the route's own first refusal.
+	if err := os.MkdirAll(filepath.Join(tmp, "self", "internal", "sketch"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(repoRoot(), "internal", "sketch", "std"), filepath.Join(tmp, "self", "internal", "sketch", "std")); err != nil {
+		t.Fatal(err)
+	}
+	irReasons := map[string][]string{}
+	defer logReasons(t, irReasons)
 	for _, e := range entries {
 		mod := filepath.Join(tmp, "self", e.Name)
 		writeSelfModule(t, mod, corpus, e)
@@ -44,11 +55,14 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		_, statErr := os.Stat(out)
 		if slices.Contains(headKinds, e.Kind) {
 			irOnly++
-			// Outside the repository no std folder is found, so the check
-			// refuses the std import before the native route sees it.
 			if bst != 1 || statErr == nil || berr == "" {
 				t.Fatalf("%s (only the IR route builds it): self-built build: status %d, stdout %q, stderr %q, output written %v; want a refusal and no file", e.Name, bst, bout, berr, statErr == nil)
 			}
+			reason := strings.TrimSpace(strings.SplitN(berr, "\n", 2)[0])
+			if irReasons[reason] == nil {
+				irReasons[reason] = []string{}
+			}
+			irReasons[reason] = append(irReasons[reason], e.Name)
 			continue
 		}
 		if why, err := os.ReadFile(filepath.Join(corpus, e.Name+".refused")); err == nil {
@@ -86,6 +100,24 @@ func selfBuiltBuild(t *testing.T, ctx context.Context, cli, tmp, corpus string, 
 		t.Fatalf("the corpus held %d built, %d refused and %d IR-route programs: the property saw no built or no refused program", built, refused, irOnly)
 	}
 	t.Logf("self-built build: %d built and agreeing, %d refused as the source route refuses them, %d refused (IR route only)", built, refused, irOnly)
+}
+
+// logReasons logs the IR-route-only programs by the self-built build's
+// first refusal line, most first, with one program of each.
+func logReasons(t *testing.T, reasons map[string][]string) {
+	keys := make([]string, 0, len(reasons))
+	for k := range reasons {
+		keys = append(keys, k)
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		if d := len(reasons[b]) - len(reasons[a]); d != 0 {
+			return d
+		}
+		return strings.Compare(a, b)
+	})
+	for _, k := range keys {
+		t.Logf("IR-route-only refused: %d (e.g. %s): %s", len(reasons[k]), reasons[k][0], k)
+	}
 }
 
 // runStatus is the status the self-built `ergo run` ends with when its
