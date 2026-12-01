@@ -91,14 +91,25 @@ func importOf(p syntax.Parsed, is syntax.ImportSpec) importSpec {
 			last = last[0:dot]
 		}
 	}
+	// import go [ALIAS] PATH: the go word is its NamePos, an alias or not.
+	let isGo = is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go
 	match dense.Unpack(is.Name) {
-	case option.Some{Value: n}:
+	case option.Some{n}:
 		let alias = text(p, n)
-		if alias == "go" { importSpec{path: path, name: last, isGo: true} } else { importSpec{path: path, name: alias, isGo: false} }
+		if alias == "go" { importSpec{path: path, name: last, isGo: true} } else { importSpec{path: path, name: alias, isGo: isGo} }
 	case option.None:
-		// import go PATH: the go word is its NamePos, with no name.
-		importSpec{path: path, name: last, isGo: is.NamePos >= 0 && syntax.TokKind(p, is.NamePos) == syntax.Go}
+		importSpec{path: path, name: last, isGo: isGo}
 	}
+}
+
+// GoImportWithAliasIsNoErgoImport is the smallest repro of the bug where a
+// Go import written with an alias, import go gobits math/bits (std strconv
+// uscale.ergo), counted as an Ergo import: the native front then refused
+// the program, its strconv importing math/bits, no package of it.
+test GoImportWithAliasIsNoErgoImport {
+	let src = "import go gobits math/bits\nimport go math\nimport strings\n\nfunc f() int { 1 }\n"
+	let got = Imports([]File{File{Name: "f.ergo", Parsed: syntax.Parse(src)}})
+	assert got == []string{"strings"}
 }
 
 // Imports is the Ergo import paths of the package's files, sorted, once
