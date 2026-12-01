@@ -1,7 +1,6 @@
 import dense
-import go strconv
-import go unicode
 import slices
+import strconv
 import strings
 import utf8
 
@@ -442,7 +441,7 @@ func isBase(c byte) bool { c == 'x' || c == 'X' || c == 'o' || c == 'O' || c == 
 // identRune applies Go's identifier rule to one code point: a letter or
 // `_` anywhere, a decimal digit after the first.
 func identRune(r rune, first bool) bool {
-	r == '_' || unicode.IsLetter(r) || (!first && unicode.IsDigit(r))
+	r == '_' || utf8.IsLetter(r) || (!first && utf8.IsDigit(r))
 }
 
 // identRest is the end of the identifier runes from i on: ASCII ones
@@ -501,7 +500,7 @@ func identifier(s mut scanner, start int) {
 			return
 		}
 		if !identRune(d.Rune, true) {
-			fail(s, start, d.Size, "unexpected character "+uPlus(d.Rune)+" "+strconv.QuoteRune(d.Rune))
+			fail(s, start, d.Size, "unexpected character "+uPlus(d.Rune)+" "+quoteRune(d.Rune))
 			return
 		}
 		first = d.Size
@@ -579,12 +578,12 @@ func pathStart(src string, i int) bool {
 		return isLetter(c) || isDigit(c)
 	}
 	let r = utf8.DecodeRuneInString(src[i:]).Rune
-	unicode.IsLetter(r) || unicode.IsDigit(r)
+	utf8.IsLetter(r) || utf8.IsDigit(r)
 }
 
 // pathRune reports whether r continues a path word.
 func pathRune(r rune) bool {
-	r == '_' || r == '.' || r == '/' || r == '-' || r == '~' || r == '+' || unicode.IsLetter(r) || unicode.IsDigit(r)
+	r == '_' || r == '.' || r == '/' || r == '-' || r == '~' || r == '+' || utf8.IsLetter(r) || utf8.IsDigit(r)
 }
 
 // pathEnd is the end of the path word at start: up to a comment or a code
@@ -662,11 +661,11 @@ func pathWord(s mut scanner, start int) {
 			} else {
 				if !rel {
 					if elementStart && k&clsLetter == 0 || !elementStart && k&(clsLetter|clsDigit) == 0 && c != '-' {
-						fail(s, end, 1, "invalid character "+strconv.QuoteRune(rune(c))+" in import path element")
+						fail(s, end, 1, "invalid character "+quoteRune(rune(c))+" in import path element")
 						return
 					}
 				} else if elementStart && k&(clsLetter|clsDigit) == 0 || !elementStart && k&(clsLetter|clsDigit) == 0 && c != '-' {
-					fail(s, end, 1, "invalid character "+strconv.QuoteRune(rune(c))+" in import path element")
+					fail(s, end, 1, "invalid character "+quoteRune(rune(c))+" in import path element")
 					return
 				}
 				elementStart = false
@@ -695,7 +694,7 @@ func pathWord(s mut scanner, start int) {
 			elementStart = true
 		} else {
 			if !identRune(d.Rune, elementStart) && (elementStart || d.Rune != '-') {
-				fail(s, end, d.Size, "invalid character "+strconv.QuoteRune(d.Rune)+" in import path element")
+				fail(s, end, d.Size, "invalid character "+quoteRune(d.Rune)+" in import path element")
 				return
 			}
 			elementStart = false
@@ -782,7 +781,7 @@ func prefixed(s mut scanner, start int) {
 	for i in 2..lit.Len() {
 		if lit[i] != '_' {
 			if digitAt(int(lit[i])) >= base {
-				fail(s, start, end-start, "invalid digit "+strconv.QuoteRune(utf8.DecodeRuneInString(lit[i:]).Rune)+" in the "+baseName(base)+" literal "+lit)
+				fail(s, start, end-start, "invalid digit "+quoteRune(utf8.DecodeRuneInString(lit[i:]).Rune)+" in the "+baseName(base)+" literal "+lit)
 				return
 			}
 			seen = true
@@ -1122,7 +1121,7 @@ func operator(s mut scanner, start int) {
 	let c2 = if start+2 < n { src[start+2] } else { byte(0) }
 	let k = if c == '(' { LParen } else if c == ')' { RParen } else { opKind(c, c1, c2) }
 	if k == Illegal {
-		fail(s, start, 1, "unexpected character "+strconv.QuoteRune(rune(c)))
+		fail(s, start, 1, "unexpected character "+quoteRune(rune(c)))
 		return
 	}
 	emit(s, k, start, start+opLen(k))
@@ -1130,6 +1129,25 @@ func operator(s mut scanner, start int) {
 }
 
 // hexByte is c as Go's %#x prints a byte: 0x and its lower-case hex digits.
+func quoteRune(r rune) string {
+	if r == '\'' {
+		return "'\\''"
+	}
+	if r == '"' {
+		return "'\"'"
+	}
+	let q = strconv.Quote(r.RuneText())
+	"'" + q[1:q.Len()-1] + "'"
+}
+
+test QuoteRuneIsGos {
+	assert quoteRune('\'') == "'\\''"
+	assert quoteRune('"') == "'\"'"
+	assert quoteRune('\n') == "'\\n'"
+	assert quoteRune('é') == "'é'"
+	assert quoteRune(rune(0x7f)) == "'\\x7f'"
+}
+
 func hexByte(c byte) string { "0x" + strconv.FormatInt(int64(c), 16) }
 
 // uPlus is r as Go's %U prints it: U+ and at least four upper-case hex

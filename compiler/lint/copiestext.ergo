@@ -406,7 +406,7 @@ func readPackageCopies(r mut copiesReader) PackageCopies fails badCopiesText {
 		let d = semhash.Decl{File: x.file, Row: dense.IDAt(count, x.row), Kind: x.kind, Name: x.name, Line: x.line, Lines: x.lines, Exact: x.exact, Shape: x.shape, Open: x.open, Imports: x.imports, Spots: x.spots}
 		copyOf{pkg: x.pkg, d: d, own: x.own, at: x.at}
 	})
-	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list: list}, Records: records, Catches: catches, Commas: commas, Worth: worth}
+	PackageCopies{Imports: pkgImports, Keep: keep, Copies: Copies{list}, Records: records, Catches: catches, Commas: commas, Worth: worth}
 }
 
 // rawCopy is a copyOf as its text holds it, its row a position the

@@ -444,7 +444,7 @@ func InitialState(admins []Principal, now Timestamp) State {
 	let g1 = Grant{
 		ID:         "g1",
 		Principals: []PrincipalMatch{MatchAllPeople},
-		Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: DefaultPeoplePermissions()}}},
+		Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{DefaultPeoplePermissions()}}},
 		CreatedBy:  "system",
 		CreatedAt:  now,
 		Revision:   1,
@@ -455,7 +455,7 @@ func InitialState(admins []Principal, now Timestamp) State {
 		let g2 = Grant{
 			ID:         "g2",
 			Principals: adminMatches,
-			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{Perms: AllPermissions()}}},
+			Rules:      []GrantRule{GrantRule{Pattern: "*", Effect: Allows{AllPermissions()}}},
 			CreatedBy:  "system",
 			CreatedAt:  now,
 			Revision:   1,

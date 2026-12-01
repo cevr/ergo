@@ -742,7 +742,7 @@ func RunServeConformanceScenario(trace TraceRecorder) bool {
 	let initial = board.InitialState(admins, 100)
 	let store = memory.NewWithAdmins(admins, 100)
 	let pipe = nettest.NewPipe()
-	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), boardClock, option.Some[TraceRecorder]{Value: trace})
+	let srv = NewServer(DefaultConfig("127.0.0.1:0"), store, testIdentity(), boardClock, option.Some[TraceRecorder]{trace})
 	let ready = sync.NewLatch()
 	let workerCrash = sync.NewLatch()
 	let workerRuns = sync.NewRef(0)

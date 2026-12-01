@@ -582,7 +582,7 @@ func CheckMigrationV5ToV6(_ livePersistence) bool needs go.Foreign {
 	}
 	let rowOK = match row {
 	case option.Some[orchestrate.Session] as s:
-		s.Value.Rev == 1 && s.Value.Unit == (option.Some[string]{Value: "u1"})
+		s.Value.Rev == 1 && s.Value.Unit == (option.Some{"u1"})
 	case option.None:
 		false
 	}
@@ -590,7 +590,7 @@ func CheckMigrationV5ToV6(_ livePersistence) bool needs go.Foreign {
 }
 
 func migReport(id string, rev int) orchestrate.ReportSession {
-	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some[string]{Value: "repo"}, Run: option.Some[string]{Value: "mig"}, Unit: option.Some[string]{Value: "u1"}, Role: option.Some[string]{Value: "implementor"}, Round: option.Some[int]{Value: 1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some[string]{Value: "box"}, Started: option.Some[string]{Value: "2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
+	orchestrate.ReportSession{Session: id, Rev: rev, Repo: option.Some{"repo"}, Run: option.Some{"mig"}, Unit: option.Some{"u1"}, Role: option.Some{"implementor"}, Round: option.Some{1}, Parent: option.None, Agent: option.None, Model: option.None, Host: option.Some{"box"}, Started: option.Some{"2026-11-28T10:00:00Z"}, Ended: option.None, Outcome: option.None, Verdict: option.None, File: option.None, Head: option.None}
 }
 
 // migDowngradeToV5 turns a current store into the schema 5 it grew from:
