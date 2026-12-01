@@ -857,6 +857,102 @@
           "examples:modules/orchestrate"
         ]
       }
+    },
+    {
+      "name": "one-ledger-query-reader-writable",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/sqlite/read.ergo",
+      "from": "\t(path, \"file:\" + escaped + \"?mode=ro&_pragma=query_only(1)\")\n",
+      "to": "\t(path, \"file:\" + escaped)\n",
+      "rule": "Query's connection is opened read-only, so a write fails even with ReadStatement bypassed: PersistenceChecks.QueryNeverWrites.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.QueryNeverWrites"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "one-ledger-read-any-keyword",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/sql_read.ergo",
+      "from": "\tif first != \"SELECT\" && first != \"WITH\" && first != \"VALUES\" {\n",
+      "to": "\tif first == \"\" {\n",
+      "rule": "ReadStatement admits only a statement that starts with SELECT, WITH or VALUES: ReadStatementAdmitsOneRead.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadStatementAdmitsOneRead"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "one-ledger-read-ignores-strings",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/sql_read.ergo",
+      "from": "\t\t} else if ch == byte('\\'') || ch == byte('\"') || ch == byte('`') {\n",
+      "to": "\t\t} else if ch == byte('\"') || ch == byte('`') {\n",
+      "rule": "A semicolon inside a string is not the end of the statement: ReadStatementAdmitsOneRead.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:ReadStatementAdmitsOneRead"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "one-ledger-session-older-wins",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/session.ergo",
+      "from": "\t\t\tif gotRev > haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) > 0) {\n",
+      "to": "\t\t\tif gotRev < haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) > 0) {\n",
+      "rule": "Each session field keeps the newest report's value, so an older report never overrides a newer one: SessionEndMonotone.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:SessionEndMonotone"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "one-ledger-session-tie-by-arrival",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/orchestrate/session.ergo",
+      "from": "\t\t\tif gotRev > haveRev || (gotRev == haveRev && strings.Compare(g.Value, h.Value) > 0) {\n",
+      "to": "\t\t\tif gotRev >= haveRev {\n",
+      "rule": "Two reports of one rev give the same row in either order: SessionEndMonotone.",
+      "killers": [
+        "modules/orchestrate/orchestrate:law:SessionEndMonotone"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
+    },
+    {
+      "name": "one-ledger-session-not-projected",
+      "origin": "wf10/ORCH-ONE-LEDGER r1",
+      "file": "modules/orchestrate/sqlite/project.ergo",
+      "from": "\t\ttry writeSessionTx(e.Session)\n",
+      "to": "\t\tlet _ = e\n",
+      "rule": "A session report reaches the sessions table, also in a store migrated from schema 5: PersistenceChecks.MigrationV5ToV6PreservesExistingData.",
+      "killers": [
+        "modules/orchestrate/sqlite:law:PersistenceChecks.MigrationV5ToV6PreservesExistingData"
+      ],
+      "anchor": {
+        "tests": [
+          "examples:modules/orchestrate"
+        ]
+      }
     }
   ]
 }
