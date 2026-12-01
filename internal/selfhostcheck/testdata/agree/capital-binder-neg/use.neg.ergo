@@ -1,0 +1,9 @@
+// A capitalised name in a pattern that no type is named binds a new name:
+// the unread binding's message says so.
+
+func Pick(n int) int {
+	match n {
+	case Zero:
+		1
+	}
+}

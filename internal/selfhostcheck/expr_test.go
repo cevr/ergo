@@ -74,7 +74,7 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 		forms           map[string]string
 		ext, foreign    []string
 	}
-	dirs := corpusDirs(t)
+	dirs := exprCorpus(t)
 	sides := make([]goSide, len(dirs))
 	eachGoPackage(dirs, func(i int, pkg *check.Package) {
 		want, forms := goExprTypes(pkg, "")
@@ -268,6 +268,43 @@ func TestCompilerExprAgreesWithChecker(t *testing.T) {
 	for _, lag := range shortFormLags(reach, all) {
 		t.Errorf("%s; untyped short-form sites include: elided %s; patbinder %s", lag, strings.Join(missed["CompositeLit elided"], ", "), strings.Join(missed["Ident patbinder"], ", "))
 	}
+}
+
+// exprCorpusVariable names a folder of the repository whose packages the
+// expression agreement types instead of its corpus: with "compiler" its
+// log's "typed N of M expressions" is the measure of what the checker
+// leaves untyped in the compiler, which the direct backend lowers from.
+const exprCorpusVariable = "ERGO_EXPR_CORPUS"
+
+// exprCorpus is the expression agreement's folders: corpusDirs, or every
+// package folder under exprCorpusVariable's folder (testdata and hidden
+// folders skipped), after the prelude (std's own folder): its functions are
+// called on values (xs.Len()), which an import outside the run, loaded
+// by its interface alone, does not give.
+func exprCorpus(t *testing.T) []string {
+	root := os.Getenv(exprCorpusVariable)
+	if root == "" {
+		return corpusDirs(t)
+	}
+	dirs := []string{stdDir()}
+	seen := map[string]bool{dirs[0]: true}
+	err := filepath.WalkDir(filepath.Join(repoRoot(), root), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "testdata" || strings.HasPrefix(d.Name(), ".")) {
+			return filepath.SkipDir
+		}
+		if !d.IsDir() && strings.HasSuffix(p, ".ergo") && !seen[filepath.Dir(p)] {
+			seen[filepath.Dir(p)] = true
+			dirs = append(dirs, filepath.Dir(p))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dirs
 }
 
 // exprDump builds compiler/cmd/exprdump.
