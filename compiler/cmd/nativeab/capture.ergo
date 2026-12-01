@@ -7,7 +7,7 @@
 // a stock or ergo-patched compiler ignores it. A cache hit starts no tool,
 // so it records nothing: warm work is absent, not 0.
 //
-// A set GOFLAGS makes ergo's direct build path (internal/sketch/build/
+// A set GOFLAGS makes ergo's direct build path (internal/stage0/build/
 // direct.go, which runs compile and link itself) refuse and fall back to
 // go build, its reference: a capture measures that path. Each compile's
 // command is the same on both (TestDirectMatchesGoBuild); the driver cell
@@ -127,7 +127,7 @@ func Origin(pkg string, mod string) string {
 		"ergo"
 	} else if mod != "" && (pkg == mod || strings.HasPrefix(pkg, mod+"/")) {
 		"ergo"
-	} else if strings.HasPrefix(pkg, "ergo.local/prototype/runtime") {
+	} else if strings.HasPrefix(pkg, "github.com/cevr/ergo/runtime") {
 		"rt"
 	} else {
 		"go"

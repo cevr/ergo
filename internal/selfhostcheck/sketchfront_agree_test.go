@@ -13,12 +13,12 @@ import (
 	"syscall"
 	"testing"
 
-	linkedcompiler "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/report"
-	"ergo.local/prototype/internal/sketch/lower"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	linkedcompiler "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/report"
+	"github.com/cevr/ergo/internal/stage0/lower"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 type sdDiag struct {
@@ -151,7 +151,7 @@ func runSketchfrontCompiler(t *testing.T, ctx context.Context, prog string, args
 func sketchfrontDumpBin(t *testing.T, ctx context.Context) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "sketchfrontdump")
-	if out, err := runSketchfrontCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/sketchfrontdump"); err != nil {
+	if out, err := runSketchfrontCompiler(t, ctx, ergoCLI(t, ctx), "build", "-o", bin, "./cmd/stage0frontdump"); err != nil {
 		t.Fatalf("ergo build ./cmd/sketchfrontdump: %v\n%s", err, out)
 	}
 	return bin
@@ -169,8 +169,8 @@ func runSketchfrontDumpJSON(t *testing.T, ctx context.Context, bin string, dst a
 	}
 }
 
-// TestCompilerSketchfrontAgrees verifies parity between pure-Ergo compiler/sketchfront
-// (executed via compiler/cmd/sketchfrontdump) and Go internal/sketchfront across formatting,
+// TestCompilerSketchfrontAgrees verifies parity between pure-Ergo compiler/stage0front
+// (executed via compiler/cmd/stage0frontdump) and Go internal/stage0front across formatting,
 // source and directory checking with overlays, check cache keys, inspection formatting,
 // law ledger and corpus handling, evaluation keys and replays, graph projection, and asset rules.
 func TestCompilerSketchfrontAgrees(t *testing.T) {
@@ -179,7 +179,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 	defer cancel()
 
 	root := repoRoot()
-	stdDir := filepath.Join(root, "internal", "sketch", "std")
+	stdDir := filepath.Join(root, "std")
 	bin := sketchfrontDumpBin(t, ctx)
 
 	t.Run("FormatAndFailureMessageParity", func(t *testing.T) {
@@ -189,7 +189,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 		if err := os.WriteFile(unformatted, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		goRes, err := sketchfront.Format(src, 0)
+		goRes, err := stage0front.Format(src, 0)
 		if err != nil {
 			t.Fatalf("sketchfront.Format: %v", err)
 		}
@@ -204,12 +204,12 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 		if err := os.WriteFile(badFile, []byte(badSrc), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		_, goErr := sketchfront.Format(badSrc, 0)
+		_, goErr := stage0front.Format(badSrc, 0)
 		var ff report.FormatFailure
 		if !errors.As(goErr, &ff) {
 			t.Fatalf("expected FormatFailure, got %v", goErr)
 		}
-		wantMsg := sketchfront.FailureMessage(ff)
+		wantMsg := stage0front.FailureMessage(ff)
 		var ergoBad sdFormatOut
 		runSketchfrontDumpJSON(t, ctx, bin, &ergoBad, "-mode", "format", "-file", badFile)
 		if ergoBad.OK || ergoBad.Error != wantMsg {
@@ -224,7 +224,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 		if err := os.WriteFile(srcFile, []byte(src), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		goA := sketchfront.Check(src)
+		goA := stage0front.Check(src)
 		var ergoOut sdCheckSourceOut
 		runSketchfrontDumpJSON(t, ctx, bin, &ergoOut, "-mode", "checksource", "-std", stdDir, "-file", srcFile)
 		if len(ergoOut.Diags) != len(goA.Diagnostics) {
@@ -256,7 +256,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		goA, err := sketchfront.CheckDir(tmp)
+		goA, err := stage0front.CheckDir(tmp)
 		if err != nil {
 			t.Fatalf("sketchfront.CheckDir: %v", err)
 		}
@@ -281,7 +281,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 		if err := os.WriteFile(ovFile, []byte(overlaySrc), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		goOv, err := sketchfront.CheckDirOverlay(tmp, map[string]string{mainPath: overlaySrc})
+		goOv, err := stage0front.CheckDirOverlay(tmp, map[string]string{mainPath: overlaySrc})
 		if err != nil {
 			t.Fatalf("CheckDirOverlay: %v", err)
 		}
@@ -309,10 +309,10 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 			t.Fatalf("checkcache parity mismatch: A=%+v B=%+v", ccA, ccB)
 		}
 
-		goRw := sketchfront.RewritesText([]lower.RewriteSite{
+		goRw := stage0front.RewritesText([]lower.RewriteSite{
 			{File: fPath, Line: 1, Column: 1, Law: "L", Verdict: "validated", By: "eval", State: "current", Applied: true},
 		})
-		goFacts := sketchfront.FactsText([]lower.Fact{
+		goFacts := stage0front.FactsText([]lower.Fact{
 			{Kind: "fact-pure", Func: "F", At: fPath + ":1:1", Holds: "pure F", Evidence: "proved", Reason: "empty"},
 		})
 		var insp sdInspectOut
@@ -359,7 +359,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 			t.Fatalf("ForeignKeys filter mismatch: %v", lic.ForeignPaths)
 		}
 
-		sr, ok := sketchfront.ParseShadowLine("ergo-shadow: law law.Rev refuted ([1])\n")
+		sr, ok := stage0front.ParseShadowLine("ergo-shadow: law law.Rev refuted ([1])\n")
 		if !ok || !lic.ShadowOK || lic.ShadowLaw != sr.Law || lic.ShadowCase != sr.Case {
 			t.Fatalf("shadow refutation parity mismatch: ergo=(%v,%q,%q) go=(%v,%q,%q)", lic.ShadowOK, lic.ShadowLaw, lic.ShadowCase, ok, sr.Law, sr.Case)
 		}
@@ -389,7 +389,7 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(tmp, "main.ergo"), []byte("import ex/util\n\nfunc Main() int {\n\tutil.One()\n}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		goA, err := sketchfront.CheckDir(tmp)
+		goA, err := stage0front.CheckDir(tmp)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -421,12 +421,12 @@ func TestCompilerSketchfrontAgrees(t *testing.T) {
 	})
 }
 
-// TestCompilerSketchfrontLawsRun executes co-located tests and laws in compiler/sketchfront.
+// TestCompilerSketchfrontLawsRun executes co-located tests and laws in compiler/stage0front.
 func TestCompilerSketchfrontLawsRun(t *testing.T) {
 	needsBuild(t)
 	ctx, cancel := testwait.Context(t, context.Background())
 	defer cancel()
-	out, err := runSketchfrontCompiler(t, ctx, ergoCLI(t, ctx), "test", "./sketchfront")
+	out, err := runSketchfrontCompiler(t, ctx, ergoCLI(t, ctx), "test", "./stage0front")
 	if err != nil {
 		t.Fatalf("ergo test ./sketchfront in compiler/: %v\n%s", err, out)
 	}

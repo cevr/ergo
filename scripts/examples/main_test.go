@@ -13,9 +13,9 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/testinputs"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/testinputs"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // The tests run the runner in this process over fixture roots in

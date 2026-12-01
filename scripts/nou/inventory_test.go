@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // A replacement in a different declaration cannot spend the slot a deletion

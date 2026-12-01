@@ -11,9 +11,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
-	ergohttp "ergo.local/prototype/runtime/v1/http"
+	"github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	ergohttp "github.com/cevr/ergo/runtime/v1/http"
 )
 
 // The bodies of std rpc (docs/spec/rpc.md; R1): Effect RPC 4.1.2's HTTP

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/testinputs"
+	"github.com/cevr/ergo/internal/testinputs"
 )
 
 // childMode makes this test binary a child program of the counter tests:

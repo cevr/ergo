@@ -15,7 +15,7 @@ import "sync"
 // expected seconds), and steps of equal weight in the order they came:
 // longest processing time first, so the longest step does not start last
 // and become the gate's tail. In the batch-10 merge tier the closure sweep
-// of internal/sketch/lower, the longest step (841 s), started at 381 s,
+// of internal/stage0/lower, the longest step (841 s), started at 381 s,
 // behind steps of seconds (fu-sweep-deadline). A step with no weight (0)
 // weighs unrecordedWeight: the gate has no record of how long it takes.
 //
@@ -55,7 +55,7 @@ type waiter struct {
 // tests of a package that durations.json has no row for yet. It is not the
 // heaviest: before gl-durations an unknown step counted as the heaviest, and
 // the steps of every package without a row (scripts/gate/*) took the first
-// slots ahead of the closure sweep of internal/sketch/lower. 30 s is about
+// slots ahead of the closure sweep of internal/stage0/lower. 30 s is about
 // a test package's step with its build; a package's rows come from
 // `./scripts/gate.sh -record-durations`, and TestStepsWeighTheirRecordedTime
 // fails while a test package has none.

@@ -1,8 +1,8 @@
 package main
 
 import (
-	"ergo.local/prototype/scripts/dodfloor/static"
 	"fmt"
+	"github.com/cevr/ergo/scripts/dodfloor/static"
 	"strings"
 )
 

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
+	"github.com/cevr/ergo/internal/gobind"
 )
 
 // nnForm is a part of a generated (*S, error) body, and the model's

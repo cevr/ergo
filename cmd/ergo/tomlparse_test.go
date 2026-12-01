@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestTOMLParseAgreesWithControl is the correctness property of

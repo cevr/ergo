@@ -97,23 +97,23 @@ func TestGrantsCoverOnlyTheirAccesses(t *testing.T) {
 
 	// The checker's declaration of the migrated examples is the corpus
 	// shape: its listing and its .ergo files, nothing deeper or else.
-	c := newClosure("internal/sketch/check", nil, nil)
+	c := newClosure("internal/stage0/check", nil, nil)
 	for _, tc := range []struct {
 		e      entry
 		inside bool
 	}{
-		{entry{opList, "internal/sketch/sketchtest/testdata/migrated"}, true},
-		{entry{opStat, "internal/sketch/sketchtest/testdata/migrated"}, true},
-		{entry{opOpen, "internal/sketch/sketchtest/testdata/migrated/main.ergo"}, true},
-		{entry{opOpen, "internal/sketch/sketchtest/testdata/migrated/notes.md"}, false},
-		{entry{opOpen, "internal/sketch/sketchtest/testdata/migrated/sub/main.ergo"}, false},
-		{entry{opList, "internal/sketch/sketchtest/testdata/migrated/sub"}, false},
-		{entry{opOpen, "internal/sketch/sketchtest/testdata/migrated/unused/deep/input.txt"}, false},
-		{entry{opList, "internal/sketch/sketchtest/testdata"}, false},
-		{entry{opOpen, "internal/sketch/sketchtest/testdata/other.ergo"}, false},
+		{entry{opList, "internal/stage0/fixtures/testdata/migrated"}, true},
+		{entry{opStat, "internal/stage0/fixtures/testdata/migrated"}, true},
+		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/main.ergo"}, true},
+		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/notes.md"}, false},
+		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/sub/main.ergo"}, false},
+		{entry{opList, "internal/stage0/fixtures/testdata/migrated/sub"}, false},
+		{entry{opOpen, "internal/stage0/fixtures/testdata/migrated/unused/deep/input.txt"}, false},
+		{entry{opList, "internal/stage0/fixtures/testdata"}, false},
+		{entry{opOpen, "internal/stage0/fixtures/testdata/other.ergo"}, false},
 	} {
 		if got := len(c.check([]entry{tc.e}, map[string]bool{})) == 0; got != tc.inside {
-			t.Errorf("internal/sketch/check: %s %s inside=%v, want %v", tc.e.op, tc.e.path, got, tc.inside)
+			t.Errorf("internal/stage0/check: %s %s inside=%v, want %v", tc.e.op, tc.e.path, got, tc.inside)
 		}
 	}
 }
@@ -139,8 +139,8 @@ func keys(decl []allowance) []string {
 // test reads the matches of the whole pattern.
 func TestGlobDeclaresWhatGlobReads(t *testing.T) {
 	for pattern, want := range map[string]string{
-		"internal/sketch/sketchtest/testdata/migrated/*.ergo": "listing internal/sketch/sketchtest/testdata/migrated, files internal/sketch/sketchtest/testdata/migrated/*.ergo",
-		"examples/*/*/*.ergo": "listing examples, listing examples/*, listing examples/*/*, files examples/*/*/*.ergo",
+		"internal/stage0/fixtures/testdata/migrated/*.ergo": "listing internal/stage0/fixtures/testdata/migrated, files internal/stage0/fixtures/testdata/migrated/*.ergo",
+		"examples/*/*/*.ergo":                               "listing examples, listing examples/*, listing examples/*/*, files examples/*/*/*.ergo",
 	} {
 		if got := strings.Join(keys(glob(pattern, "r")), ", "); got != want {
 			t.Errorf("glob(%q) = %s, want %s", pattern, got, want)

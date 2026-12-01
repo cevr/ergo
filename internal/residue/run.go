@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/internal/residue/source"
+	"github.com/cevr/ergo/internal/residue/source"
 )
 
 // TB is what a rule reports through: a pin's *testing.T, or the T of one

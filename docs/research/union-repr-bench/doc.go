@@ -8,7 +8,7 @@
 //
 //   - A: a sealed interface with an unexported marker method; each variant
 //     is its own struct. This is what the lowering emits today
-//     (internal/sketch/lower/decls.go, kindUnion).
+//     (internal/stage0/lower/decls.go, kindUnion).
 //   - B: an enum. Every variant is empty, so the union is a uint8 tag.
 //   - C: the option shape. One payload variant and one empty variant:
 //     struct{ v T; ok bool }, Go's comma-ok form.

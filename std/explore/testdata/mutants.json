@@ -1,0 +1,125 @@
+{
+  "about": "Concrete transition graph and exact key interner mutants (MODEL-BASED-PATH-TESTS P1).",
+  "mutants": [
+    {
+      "name": "paths-fingerprint-is-identity",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "InternWithHash",
+      "from": "\t\t\tif t.hashes[at] == h && t.keys[at] == key {",
+      "to": "\t\t\tif t.hashes[at] == h {",
+      "rule": "KeyTable uses the hash only to locate a dense bucket; exact canonical wire-key byte equality decides identity even under hash collision.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-drop-visited-edge",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "BuildConcrete",
+      "from": "\t\t\t\t\tedges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})\n\t\t\t\t\tst.Edges = st.Edges + 1\n\t\t\t\t\tif fresh {",
+      "to": "\t\t\t\t\tif fresh {\n\t\t\t\t\t\tedges = edges.Append(ConcreteEdge[O]{Source: srcID, Signal: eIdx, EventID: evID, Target: ToState{State: dstID}, Obs: cont.Obs})\n\t\t\t\t\t\tst.Edges = st.Edges + 1",
+      "rule": "BuildConcrete records every attempted concrete edge before deduplicating its successor state, preserving cycles and joins.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-merge-ignore-reject",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P1",
+      "file": "std/explore/concrete.ergo",
+      "decl": "ConcreteOf",
+      "from": "\t\t\tcase Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisReject, Output: None}}",
+      "to": "\t\t\tcase Reject:\n\t\t\t\tContinue[S, MachineObs[O]]{Next: s, Obs: MachineObs[O]{Kind: DisIgnore, Output: None}}",
+      "rule": "ConcreteOf preserves Reject distinct from Ignore even though both keep the state unchanged.",
+      "killers": ["std/explore:law:EdgesKeepIdentity"]
+    },
+    {
+      "name": "paths-keeps-first-parent-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P2",
+      "file": "std/explore/paths.ergo",
+      "decl": "materializePathCase",
+      "from": "\tfor e in prefix {\n\t\tedges = edges.Append(e)\n\t\tsigs = sigs.Append(plan.Graph.Edges[e].Signal)\n\t}",
+      "to": "\tlet base = ShortestPrefix(plan.Graph, plan.Graph.Edges[lastEdge].Source)\n\tfor e in base.Edges {\n\t\tedges = edges.Append(e)\n\t\tsigs = sigs.Append(plan.Graph.Edges[e].Signal)\n\t}",
+      "rule": "Full bounded path enumeration preserves every distinct legal history and repeat loop rather than replacing prefixes with each node's shortest predecessor.",
+      "killers": ["std/explore:law:WalksAgreeWithReference"]
+    },
+    {
+      "name": "paths-edge-target-dedup",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P2a",
+      "file": "std/explore/strategies.ergo",
+      "decl": "selectEdgeCases",
+      "from": "\tfor eIdx in 0..len(g.Edges) {\n\t\tlet e = g.Edges[eIdx]",
+      "to": "\tlet mut seenDest = []EdgeTarget{}\n\tfor eIdx in 0..len(g.Edges) {\n\t\tlet e = g.Edges[eIdx]\n\t\tlet mut dupDest = false\n\t\tfor d in seenDest {\n\t\t\tif d == e.Target {\n\t\t\t\tdupDest = true\n\t\t\t}\n\t\t}\n\t\tif dupDest {\n\t\t\tcontinue\n\t\t}\n\t\tseenDest = seenDest.Append(e.Target)",
+      "rule": "SelectedEdges covers every concrete edge including parallel inputs, closing edges to seen states, self-loops, and terminal edges rather than deduplicating by destination.",
+      "killers": ["std/explore:law:SelectedPathsKeepTheirPromise"]
+    },
+    {
+      "name": "paths-release-only-on-match",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P3",
+      "file": "std/explore/session.ergo",
+      "decl": "RunPathSession",
+      "from": "\tlet out = DrivePathSession(start, inputs, open, checkInitial, checkStep)\n\tpublish(out)",
+      "to": "\tlet s = open(start) catch {\n\tcase err:\n\t\treturn publish(SessionOpenFailed[OpenErr]{Err: err})\n\t}\n\tlet initial = s.Read() catch {\n\tcase err:\n\t\treturn publish(SessionDriveFailed[DriveErr]{Step: 0, Err: err})\n\t}\n\tmatch checkInitial(initial) {\n\tcase Some as m:\n\t\treturn publish(SessionMismatch[Obs, Mismatch]{Step: 0, Observed: initial, Detail: m.Value})\n\tcase None:\n\t}\n\tlet mut observed = []Obs{}\n\tfor i in 0..len(inputs) {\n\t\tlet input = inputs[i]\n\t\tlet obs = s.Apply(input) catch {\n\t\tcase err:\n\t\t\treturn publish(SessionDriveFailed[DriveErr]{Step: i + 1, Err: err})\n\t\t}\n\t\tmatch checkStep(i+1, input, obs) {\n\t\tcase Some as m:\n\t\t\treturn publish(SessionMismatch[Obs, Mismatch]{Step: i + 1, Observed: obs, Detail: m.Value})\n\t\tcase None:\n\t\t}\n\t\tobserved = observed.Append(obs)\n\t}\n\ts.Close()\n\tpublish(SessionMatched[Obs]{Initial: initial, Observed: observed})",
+      "rule": "RunPathSession closes its acquired PathSession on every exit (including mismatch and drive failure) before publishing SessionOutcome.",
+      "killers": ["std/explore:law:SessionReleasesOnEveryExit"]
+    },
+    {
+      "name": "paths-reject-tag-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P4",
+      "file": "std/explore/checkpaths.ergo",
+      "decl": "compareError",
+      "from": "\t\t\tif exp.Value != act.Value {\n\t\t\t\treturn option.Some[DiffField]{Value: DiffErrorPayload}\n\t\t\t}",
+      "to": "\t\t\tlet _ = exp.Value\n\t\t\tlet _ = act.Value",
+      "rule": "Step comparison checks full typed error payloads rather than only matching presence or variant tag.",
+      "killers": ["std/explore:law:CheckPathsObservesPrefixes"]
+    },
+    {
+      "name": "paths-credit-on-observe",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P5",
+      "file": "std/explore/checkpaths.ergo",
+      "decl": "recordStepCounts",
+      "from": "\tif matched {\n\t\tcounts.MatchedSteps = counts.MatchedSteps + 1",
+      "to": "\tif matched || !matched {\n\t\tcounts.MatchedSteps = counts.MatchedSteps + 1",
+      "rule": "An observed mismatch increments checked counts only and never credits matched step or edge counts.",
+      "killers": ["std/explore:law:CoverageStatesAgreeWithReference"]
+    },
+    {
+      "name": "paths-replay-variant-only",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P6",
+      "file": "std/explore/replay.ergo",
+      "decl": "BuildReplayFixture",
+      "from": "\tfor inp in rawInputs {\n\t\texact = exact.Append(inp)\n\t}",
+      "to": "\tfor inp in rawInputs {\n\t\tlet inpTag = match valueOf(inp) {\n\t\tcase json.Object as o:\n\t\t\tlet mut t = \"\"\n\t\t\tfor m in o.Members {\n\t\t\t\tif m.Key == \"_tag\" {\n\t\t\t\t\tmatch m.Value {\n\t\t\t\t\tcase json.Str as s:\n\t\t\t\t\t\tt = s.Value\n\t\t\t\t\tcase _:\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t}\n\t\t\tt\n\t\tcase _:\n\t\t\t\"\"\n\t\t}\n\t\tlet mut picked = inp\n\t\tif inpTag != \"\" {\n\t\t\tfor sig in model.Graph.Signals {\n\t\t\t\tlet sigTag = match valueOf(sig) {\n\t\t\t\tcase json.Object as o:\n\t\t\t\t\tlet mut t = \"\"\n\t\t\t\t\tfor m in o.Members {\n\t\t\t\t\t\tif m.Key == \"_tag\" {\n\t\t\t\t\t\t\tmatch m.Value {\n\t\t\t\t\t\t\tcase json.Str as s:\n\t\t\t\t\t\t\t\tt = s.Value\n\t\t\t\t\t\t\tcase _:\n\t\t\t\t\t\t\t}\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t\tt\n\t\t\t\tcase _:\n\t\t\t\t\t\"\"\n\t\t\t\t}\n\t\t\t\tif sigTag == inpTag {\n\t\t\t\t\tpicked = sig\n\t\t\t\t\tbreak\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\texact = exact.Append(picked)\n\t}",
+      "rule": "BuildReplayFixture preserves the exact typed input payloads rather than substituting the first alphabet event of the same variant tag.",
+      "killers": ["std/explore:law:ExactReplayKeepsTypedInput"]
+    },
+    {
+      "name": "paths-restep-shared-prefix-in-plan",
+      "origin": "wf10 MODEL-BASED-PATH-TESTS P10",
+      "file": "std/explore/paths.ergo",
+      "decl": "buildPathGraph",
+      "from": "\t\t\t\t\t\tnext = next.Append(dstID)\n\t\t\t\t\t}",
+      "to": "\t\t\t\t\t\tnext = next.Append(dstID)\n\t\t\t\t\t} else if maxDepth < 0 || curDepth+1 < maxDepth {\n\t\t\t\t\t\tst.Expansions = st.Expansions + 1\n\t\t\t\t\t\tfor ev2 in 0..len(sigIndex) {\n\t\t\t\t\t\t\tlet _ = g.Step(t, g.Signals[sigIndex[ev2]])\n\t\t\t\t\t\t\tst.StepAttempts = satAdd(st.StepAttempts, 1)\n\t\t\t\t\t\t}\n\t\t\t\t\t}",
+      "rule": "Path planning expands each unique exact state's adjacency once rather than recomputing adjacency per converging history.",
+      "killers": ["std/explore:law:PlanningReuseDoesNotRestepJoins"]
+    },
+    {
+      "name": "conform-ignore-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Ignore:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Ignore:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a disabled action as a stutter: an Ignore would explain any trace line by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["std/explore:law:DisabledLineMismatches"]
+    },
+    {
+      "name": "conform-reject-is-stutter",
+      "origin": "wf10 CONFORM-IGNORE",
+      "file": "std/explore/verdict.ergo",
+      "decl": "Taken",
+      "from": "\t\tcase machines.Reject:\n\t\t\toption.None",
+      "to": "\t\tcase machines.Reject:\n\t\t\toption.Some[S]{Value: s}",
+      "rule": "Conform treats a rejected action as a stutter: a Reject would explain the line naming it by a self-loop; on Taken's graph it is no edge.",
+      "killers": ["std/explore:law:DisabledLineMismatches"]
+    }
+  ]
+}

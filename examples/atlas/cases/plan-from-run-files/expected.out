@@ -1,5 +1,5 @@
 plan-from: plan wf: 2 units, workspace lanework, tiers gate (run) and full (owed)
-plan-from: unit c-three: requires []; writes internal/sketch/std/strconv, scripts/floatgen; checks c-three-1: go test ./internal/sketch/std/strconv; c-three-2: cd modules/atlas && ergo test --fresh .; brief 499 bytes
+plan-from: unit c-three: requires []; writes std/strconv, scripts/floatgen; checks c-three-1: go test ./std/strconv; c-three-2: cd modules/atlas && ergo test --fresh .; brief 499 bytes
 plan-from: unit d-four: requires [c-three]; writes compiler/lint/dup.go; checks d-four-floor: go run ./scripts/dodfloor -check; brief 325 bytes
 plan-from: skipped A-ONE: landed: round 2 is on main (MAIN MOVED 2026-11-29T23:00:00Z: Landing 9 = 1234abcd. Tips: A-ONE r1+r2 9f9f9f9f.)
 plan-from: skipped B-TWO: at rest: round 3 handed back, waiting for its landing or its next round (2026-11-30T00:40:00Z HAND-BACK B-TWO r3 = abc123 (main merged))

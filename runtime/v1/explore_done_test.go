@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"ergo.local/prototype/runtime/explore/sched"
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/explore/sched"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // doneProgram is std actor's DoneIsFinal law on the real runner: a tally

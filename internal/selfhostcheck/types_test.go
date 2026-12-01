@@ -19,11 +19,11 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestCompilerTypesLawsRun runs the laws of compiler/check/types (capstone
@@ -213,7 +213,7 @@ func typesDump(t *testing.T, ctx context.Context) string {
 }
 
 // stdDir is the std the dumps load imports from.
-func stdDir() string { return filepath.Join(repoRoot(), "internal", "sketch", "std") }
+func stdDir() string { return filepath.Join(repoRoot(), "std") }
 
 // runDump runs a dump in its own process group under the kernel memory
 // limit and returns its lines.
@@ -249,7 +249,7 @@ func writeLines(t *testing.T, path string, ls []string) {
 // the std importer (std is not a module root), the prelude's through a use
 // of one of its types, any other folder's as a program root.
 func typesPackage(dir string) *check.Package {
-	std := filepath.Join(repoRoot(), "internal", "sketch", "std")
+	std := filepath.Join(repoRoot(), "std")
 	if dir == std {
 		outside, ds := check.CheckSource("func uses(_ LiveScheduler) {}\n")
 		if len(ds) != 0 {
@@ -269,7 +269,7 @@ func typesPackage(dir string) *check.Package {
 		}
 		return p
 	}
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err != nil {
 		return nil
 	}

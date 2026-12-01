@@ -6,7 +6,7 @@ package check
 // that exists only by substitution in a generic body, which each instance
 // the package builds shows.
 
-import "ergo.local/prototype/internal/sketch/syntax"
+import "github.com/cevr/ergo/internal/stage0/syntax"
 
 func dupNode[T any](p *T) *T {
 	v := *p // want `construction or copy of type parameter T outside made and clone`

@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // The module of BenchmarkRpcUnary: a limiter contract, a provider whose
@@ -88,8 +88,8 @@ import (
 	"net/http"
 	"testing"
 
-	rt "ergo.local/prototype/runtime/rt"
-	v1 "ergo.local/prototype/runtime/v1"
+	rt "github.com/cevr/ergo/runtime/rt"
+	v1 "github.com/cevr/ergo/runtime/v1"
 )
 
 type pipeListener struct{ conns chan net.Conn; done chan struct{} }
@@ -237,7 +237,7 @@ func BenchmarkRpcUnary(b *testing.B) {
 	for name, src := range benchModule {
 		writeFile(b, filepath.Join(dir, name), src)
 	}
-	a, err := sketchfront.CheckDir(filepath.Join(dir, "limits"))
+	a, err := stage0front.CheckDir(filepath.Join(dir, "limits"))
 	if err != nil || a.Root().Package == nil {
 		b.Fatalf("the contract does not check: %v %v", err, a.Diagnostics)
 	}
@@ -256,12 +256,12 @@ func BenchmarkRpcUnary(b *testing.B) {
 		writeFile(b, filepath.Join(dir, "limits", out.Dir, name), src)
 	}
 	main := filepath.Join(dir, "cmd", "bench")
-	a, err = sketchfront.CheckDir(main)
+	a, err = stage0front.CheckDir(main)
 	if err != nil || len(a.Diagnostics) > 0 {
 		b.Fatalf("the program does not check: %v %v", err, a.Diagnostics)
 	}
 	var stderr bytes.Buffer
-	mod, err := sketchfront.Build(a, sketchfront.BuildRequest{
+	mod, err := stage0front.Build(a, stage0front.BuildRequest{
 		Mode:      build.ModeBuild,
 		Source:    main,
 		Output:    filepath.Join(dir, "bench.exe"),

@@ -28,12 +28,12 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/internal/cases"
-	"ergo.local/prototype/internal/genmark"
-	"ergo.local/prototype/internal/gobind"
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/cases"
+	"github.com/cevr/ergo/internal/genmark"
+	"github.com/cevr/ergo/internal/gobind"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 func main() {
@@ -122,7 +122,7 @@ type program struct {
 	// analysis of each of its package folders by absolute path, from one
 	// load of them all (checkPackageFolders); checkedDir adds a folder it
 	// checks alone. The asset scan and the law rule read it.
-	checked map[string]sketchfront.Analysis
+	checked map[string]stage0front.Analysis
 	cases   []*testCase
 	// explored are the lines of its explored file (explored.go).
 	explored []explored
@@ -653,14 +653,14 @@ func checkCommands(p *program, dir string) []string {
 // checkPackageFolders checks the package folders of a program of packages
 // (the folders below dir, cases, testdata, ergo.bind, origin and ts left
 // out, that hold an .ergo file, and dir itself when it does) with one load
-// (sketchfront.CheckPackages): the std packages and the module's packages
+// (stage0front.CheckPackages): the std packages and the module's packages
 // they import are read and checked once, not once per folder and again
 // for the law rule. Two in-process checks of every folder were 17 CPU-s
 // of the examples step's 120 after a checker edit, on every run, replays
 // included (gate-speed GS31a). A load that cannot be shared (a
 // diagnostic, a binding) gives no analysis: each folder is then checked
 // alone (checkedDir), as before.
-func checkPackageFolders(dir string, entries []os.DirEntry) map[string]sketchfront.Analysis {
+func checkPackageFolders(dir string, entries []os.DirEntry) map[string]stage0front.Analysis {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil
@@ -693,11 +693,11 @@ func checkPackageFolders(dir string, entries []os.DirEntry) map[string]sketchfro
 	if len(dirs) == 0 {
 		return nil
 	}
-	analyses, err := sketchfront.CheckPackages(dirs, gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
+	analyses, err := stage0front.CheckPackages(dirs, gobind.Platform{GOOS: runtime.GOOS, GOARCH: runtime.GOARCH})
 	if err != nil {
 		return nil
 	}
-	checked := make(map[string]sketchfront.Analysis, len(dirs))
+	checked := make(map[string]stage0front.Analysis, len(dirs))
 	for i, folder := range dirs {
 		checked[folder] = analyses[i]
 	}
@@ -711,11 +711,11 @@ var loadPackageFolders = checkPackageFolders
 // checkedDir is the checked analysis of the package folder dir, an
 // absolute path: the program's shared load's (checkPackageFolders), or the
 // folder checked alone and kept, so no folder is checked twice.
-func (p *program) checkedDir(dir string) (sketchfront.Analysis, error) {
+func (p *program) checkedDir(dir string) (stage0front.Analysis, error) {
 	if a, ok := p.checked[dir]; ok {
 		return a, nil
 	}
-	a, err := sketchfront.CheckDir(dir)
+	a, err := stage0front.CheckDir(dir)
 	if err == nil && p.checked != nil {
 		p.checked[dir] = a
 	}
@@ -1046,8 +1046,8 @@ func toolEnvironment(environ []string, scratch string) []string {
 	return append(env, emissionCacheVariable+"="+filepath.Join(scratch, "cache"))
 }
 
-// warmVariable is sketchfront.WarmVariable, and stageReportVariable
-// sketchfront.StageReportVariable.
+// warmVariable is stage0front.WarmVariable, and stageReportVariable
+// stage0front.StageReportVariable.
 const (
 	warmVariable        = "ERGO_BUILD"
 	stageReportVariable = "ERGO_STAGE_REPORT"

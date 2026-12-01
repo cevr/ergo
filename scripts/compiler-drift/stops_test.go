@@ -11,9 +11,9 @@ import (
 
 func TestStopFingerprintingAndCounting(t *testing.T) {
 	raw := strings.Join([]string{
-		"S /workspaces/.work/ergo/branch-a/internal/sketch/std/a.ergo 100 signature: fails row / frame: SHAPES: unspelled success result",
-		"S /workspaces/.work/ergo/branch-a/internal/sketch/std/a.ergo 100 signature: fails row / frame: SHAPES: unspelled success result",
-		"S /workspaces/.work/ergo/branch-a/internal/sketch/std/b.ergo 200 signature: fails row / frame: SHAPES: unspelled success result",
+		"S /workspaces/.work/ergo/branch-a/std/a.ergo 100 signature: fails row / frame: SHAPES: unspelled success result",
+		"S /workspaces/.work/ergo/branch-a/std/a.ergo 100 signature: fails row / frame: SHAPES: unspelled success result",
+		"S /workspaces/.work/ergo/branch-a/std/b.ergo 200 signature: fails row / frame: SHAPES: unspelled success result",
 		"S /workspaces/.work/ergo/branch-a/examples/foo/x.ergo 50 result: instance Pair / body: literal of no plain record",
 		"S /workspaces/.work/ergo/branch-a/examples/bar/y.ergo 60 result: instance -.Decision / body: literal of no plain record",
 		"S /workspaces/.work/ergo/branch-a/examples/bar/y.ergo 90 result: UNION: unproved imported generic layout for -.Option / body: name of foreign -.None",
@@ -53,25 +53,25 @@ func TestDiffStopsReductionAndRegressionExit(t *testing.T) {
 	headNewDiffFile := filepath.Join(dir, "head-newdiff.stops")
 
 	baseContent := strings.Join([]string{
-		"S /workspaces/.work/ergo/base/internal/sketch/std/a.ergo 10 let of slice",
-		"S /workspaces/.work/ergo/base/internal/sketch/std/a.ergo 20 let of slice",
-		"S /workspaces/.work/ergo/base/internal/sketch/std/b.ergo 30 untyped conversion",
+		"S /workspaces/.work/ergo/base/std/a.ergo 10 let of slice",
+		"S /workspaces/.work/ergo/base/std/a.ergo 20 let of slice",
+		"S /workspaces/.work/ergo/base/std/b.ergo 30 untyped conversion",
 	}, "\n") + "\n"
 
 	headReducedContent := strings.Join([]string{
-		"S /workspaces/.work/ergo/head/internal/sketch/std/a.ergo 10 let of slice",
+		"S /workspaces/.work/ergo/head/std/a.ergo 10 let of slice",
 	}, "\n") + "\n"
 
 	headRegressedContent := strings.Join([]string{
-		"S /workspaces/.work/ergo/head/internal/sketch/std/a.ergo 10 let of slice",
-		"S /workspaces/.work/ergo/head/internal/sketch/std/a.ergo 20 let of slice",
-		"S /workspaces/.work/ergo/head/internal/sketch/std/a.ergo 40 let of slice",
-		"S /workspaces/.work/ergo/head/internal/sketch/std/b.ergo 30 untyped conversion",
+		"S /workspaces/.work/ergo/head/std/a.ergo 10 let of slice",
+		"S /workspaces/.work/ergo/head/std/a.ergo 20 let of slice",
+		"S /workspaces/.work/ergo/head/std/a.ergo 40 let of slice",
+		"S /workspaces/.work/ergo/head/std/b.ergo 30 untyped conversion",
 	}, "\n") + "\n"
 
 	headNewDiffContent := strings.Join([]string{
-		"S /workspaces/.work/ergo/head/internal/sketch/std/a.ergo 10 let of slice",
-		"D /workspaces/.work/ergo/head/internal/sketch/std/b.ergo 30 body mismatch",
+		"S /workspaces/.work/ergo/head/std/a.ergo 10 let of slice",
+		"D /workspaces/.work/ergo/head/std/b.ergo 30 body mismatch",
 	}, "\n") + "\n"
 
 	for p, c := range map[string]string{

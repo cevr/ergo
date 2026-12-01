@@ -3,7 +3,7 @@ package v1
 import (
 	"os"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // The seam of runtime/v1's leaves (binsize BS1, BS8): the few core helpers

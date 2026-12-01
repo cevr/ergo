@@ -1,8 +1,8 @@
 import actor
-import ergo.local/prototype/examples/editorgui/edit
-import ergo.local/prototype/examples/editorgui/memory
-import ergo.local/prototype/examples/editorgui/piece
-import ergo.local/prototype/examples/editorgui/screen
+import github.com/cevr/ergo/examples/editorgui/edit
+import github.com/cevr/ergo/examples/editorgui/memory
+import github.com/cevr/ergo/examples/editorgui/piece
+import github.com/cevr/ergo/examples/editorgui/screen
 import gen
 import machines
 import temporal

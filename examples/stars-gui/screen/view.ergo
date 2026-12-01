@@ -1,4 +1,4 @@
-import ergo.local/prototype/examples/starsgui/catalog
+import github.com/cevr/ergo/examples/starsgui/catalog
 import option
 import ui
 

@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/sketchtest"
+	"github.com/cevr/ergo/internal/stage0/fixtures"
 )
 
 // generate is one seeded source of the formatter's input domain: a
@@ -34,7 +34,7 @@ func generate(r *rand.Rand) string {
 // geometric-mean test against its section while the section's widest and
 // narrowest cells part by the ratio, so the section ends early. Each taper
 // is followed by a run of short cells, in every column the formatter aligns.
-func alignInputs() []sketchtest.Input {
+func alignInputs() []fixtures.Input {
 	kinds := []struct {
 		name, open, close string
 		row               func(i, size int) string
@@ -58,7 +58,7 @@ func alignInputs() []sketchtest.Input {
 		"rising":      {11, 16, 23, 32, 47, 67, 96},
 		"steps":       {20, 45, 50, 60, 12},
 	}
-	var out []sketchtest.Input
+	var out []fixtures.Input
 	for _, kind := range kinds {
 		for name, widths := range tapers {
 			var b strings.Builder
@@ -70,7 +70,7 @@ func alignInputs() []sketchtest.Input {
 				b.WriteString(kind.row(len(widths)+i, 4))
 			}
 			b.WriteString(kind.close)
-			out = append(out, sketchtest.Input{Name: "align/" + kind.name + "/" + name, Src: b.String()})
+			out = append(out, fixtures.Input{Name: "align/" + kind.name + "/" + name, Src: b.String()})
 		}
 	}
 	return out

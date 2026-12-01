@@ -4,15 +4,15 @@ import (
 	"fmt"
 	"io"
 
-	"ergo.local/prototype/internal/sketch/lawcache"
-	"ergo.local/prototype/internal/sketch/lint"
+	"github.com/cevr/ergo/internal/stage0/lawcache"
+	"github.com/cevr/ergo/internal/stage0/lint"
 )
 
 // Proofs of `ergo lint` and `ergo fix` (AFFECTED-BY-DEFAULT; docs/testing.md,
 // "What ergo lint and ergo fix skip"). Each built-in rule's findings over
-// one piece of its reach (internal/sketch/lint, reach.go: a file, a
+// one piece of its reach (internal/stage0/lint, reach.go: a file, a
 // package and its imports, or the program) are kept in the shared verdict
-// store under sketchfront.ProofKey, with the rule, its options, the tool
+// store under stage0front.ProofKey, with the rule, its options, the tool
 // and the load's target; a piece whose key holds them is not linted again.
 // --fresh reads no proof and still keeps them.
 

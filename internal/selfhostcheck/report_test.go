@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	linked "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/report"
+	linked "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/report"
 )
 
 // TestReportAgreesWithGo holds the driver's report written in Ergo

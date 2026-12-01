@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Capture and Raise (E3a M3): code outside the lowered frames, such as the

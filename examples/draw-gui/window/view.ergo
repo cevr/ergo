@@ -3,7 +3,7 @@
 // lines, written once for every ui host (ui.TestHost here; the desktop
 // host at stage c). The tool machine runs under it as an actor.
 
-import ergo.local/prototype/examples/drawgui/canvas
+import github.com/cevr/ergo/examples/drawgui/canvas
 import machines
 import option
 import ui

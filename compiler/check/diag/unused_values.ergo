@@ -5,7 +5,7 @@ import dense
 // block, case or catch arm whose value is a name, a literal, an operator,
 // a selector or an index: not a call, try, catch or with, so its value is
 // dropped and it does nothing else (the Go checker's unusedValue,
-// internal/sketch/check/stmt.go). The last statement is the body's value
+// internal/stage0/check/stmt.go). The last statement is the body's value
 // or its discarded tail, which this part does not decide yet.
 func UnusedValues(k []syntax.Parsed) []Diag {
 	let mut out = []Diag{}

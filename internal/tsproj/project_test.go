@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketchfront"
+	"github.com/cevr/ergo/internal/stage0front"
 )
 
 // TestProjectionSourceSpans catches r3-span (byte/UTF-16 confusion) and
@@ -12,7 +12,7 @@ import (
 // properties never consume mapper spans. The promised mapping form is the spec.
 func TestProjectionSourceSpans(t *testing.T) {
 	src := "// café 🧭\ntype Item { URL string, Count int }\ntype API { Read() Item }\n"
-	a := sketchfront.Check(src)
+	a := stage0front.Check(src)
 	if len(a.Diagnostics) != 0 {
 		t.Fatal(a.Diagnostics)
 	}
@@ -66,7 +66,7 @@ func TestProjectionIsTheWire(t *testing.T) {
 		"type Tank machine[Grant, Spend] { initial: Grant{Left: 1}, step: step }\n" +
 		"func step(s Grant, e Spend) Decision[Grant, Grant] { return Ignore }\n" +
 		"type API { Take(s Spend) Grant }\n"
-	a := sketchfront.Check(src)
+	a := stage0front.Check(src)
 	if len(a.Diagnostics) != 0 {
 		t.Fatal(a.Diagnostics)
 	}
@@ -96,7 +96,7 @@ func TestProjectionRefusesUnsupported(t *testing.T) {
 		{`type Bad { Tag string "_tag" }; type API { Read() fails Bad }`, `wire key "_tag", reserved for a union tag`},
 		{`type Value { ID int, Id int }; type API { Read() Value }`, `fields ID and Id, which share the wire key "id"`},
 	} {
-		a := sketchfront.Check(row.src)
+		a := stage0front.Check(row.src)
 		if len(a.Diagnostics) != 0 {
 			t.Fatal(a.Diagnostics)
 		}

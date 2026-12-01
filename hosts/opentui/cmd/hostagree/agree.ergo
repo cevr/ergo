@@ -1,6 +1,6 @@
 import actor
-import go ergo.local/prototype/hosts/opentui/screen
-import ergo.local/prototype/hosts/opentui/tui
+import go github.com/cevr/ergo/hosts/opentui/screen
+import github.com/cevr/ergo/hosts/opentui/tui
 import io
 import machines
 import option

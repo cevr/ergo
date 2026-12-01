@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"ergo.local/prototype/scripts/dodfloor/static"
+	"github.com/cevr/ergo/scripts/dodfloor/static"
 )
 
 // DodFloorStatic is go run ./scripts/dodfloor -check as a rule: dodfloor's

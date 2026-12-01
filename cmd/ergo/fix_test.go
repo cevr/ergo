@@ -10,7 +10,7 @@ import (
 // TestFixCheckWritesNothing runs ergo fix in process on a file whose
 // helper misses its fails clause: --check exits 1 and leaves the file,
 // fix writes the clause, and a second --check exits 0. The property in
-// internal/sketch/fix covers what is written; this covers the command's
+// internal/stage0/fix covers what is written; this covers the command's
 // modes. Mutant: write when --check (ledger ex1-check-writes).
 func TestFixCheckWritesNothing(t *testing.T) {
 	const src = "type Bad {}\n\nfunc leaf() int fails Bad {\n\t1\n}\n\nfunc helper() int {\n\ttry leaf()\n}\n\nfunc main() {}\n"

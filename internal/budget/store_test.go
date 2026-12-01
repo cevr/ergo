@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 func testBudget(t *testing.T, cores, share int, more ...string) *Budget {

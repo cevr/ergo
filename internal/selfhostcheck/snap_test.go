@@ -13,10 +13,10 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/check/snapshot"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/check/snapshot"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // snapAgreePath is the std packages whose types the Ergo checker gives as

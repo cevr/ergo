@@ -1,6 +1,6 @@
 // The feature record: what a host's parser knows about a source file, in
 // a form that does not depend on the host's language. It is version 2 of
-// TN1's input. Ergo's checker fills it (internal/sketch/lint/features);
+// TN1's input. Ergo's checker fills it (internal/stage0/lint/features);
 // a TypeScript host fills it from its own syntax tree. The engine reads
 // only the record, so one network can decide files of both languages,
 // and every engine (this one, a hand-written JavaScript one) is held to

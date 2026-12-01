@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/internal/stage"
+	"github.com/cevr/ergo/internal/stage"
 )
 
 // nativeDraws is the number of stage reports TestNativeCellsConserve draws.

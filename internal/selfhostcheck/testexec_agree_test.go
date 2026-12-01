@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // TestSelfHostedTestAgreesWithErgo is the verdict agreement of the

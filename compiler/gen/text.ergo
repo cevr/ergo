@@ -612,7 +612,7 @@ func tokenStreamText(src string) option.Option[string] {
 }
 
 // StripBannedComments removes non-public-doc comments while preserving
-// formatter fixpoint and token equivalence, matching internal/sketch/fix.Comments.
+// formatter fixpoint and token equivalence, matching internal/stage0/fix.Comments.
 func StripBannedComments(src string) string fails GenError {
 	let first = syntax.Parse(src)
 	if first.Failed {

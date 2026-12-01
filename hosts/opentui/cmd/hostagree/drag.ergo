@@ -3,7 +3,7 @@
 // each frame scrolls the list (ui.EdgeScroll, ui.TestHost's Advance), and
 // the edged check holds the terminal's offset to the model's.
 
-import ergo.local/prototype/hosts/opentui/tui
+import github.com/cevr/ergo/hosts/opentui/tui
 import machines
 import option
 import ui

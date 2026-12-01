@@ -1,7 +1,7 @@
 version 2
 
 // Check std sources directly, not as members of the workspace.
-skip internal/sketch/std
+skip std
 
 // The generated files of this repository (docs/spec/build.md, Generators):
 // `ergo task gen` runs these in the order their inputs and outputs give,
@@ -17,10 +17,10 @@ reads irport toolchain/ir/_go toolchain/ir/lock
 
 // The export codecs, from the source of package check and of every
 // package it imports (go/importer's source importer reads them): the
-// folders of `go list -deps ./internal/sketch/check ./internal/sketch/syntax`.
+// folders of `go list -deps ./internal/stage0/check ./internal/stage0/syntax`.
 gen codecs go run ./scripts/exportgen
-reads codecs internal/sketch/check internal/sketch/syntax internal/sketch/fingerprint
-reads codecs internal/sketch/reflectread internal/sketch/std internal/sketch/stdlib
+reads codecs internal/stage0/check internal/stage0/syntax internal/stage0/fingerprint
+reads codecs internal/stage0/reflectread std internal/stage0/stdlib
 reads codecs internal/gofacts internal/hostsyntax internal/linked/compiler internal/pinset internal/stage
 reads codecs internal/toolchain runtime toolchain/ir toolchain/pin
 
@@ -28,7 +28,7 @@ reads codecs internal/toolchain runtime toolchain/ir toolchain/pin
 gen bodies go test -count=1 -run=^TestBodyTableIsCurrent$ ./runtime/v1 -update-bodies
 
 // The embedded std snapshot, from std (embedded) and the checker.
-gen snapshot go test -count=1 -run=^TestStdSnapshotIsCurrent$ ./internal/sketchfront -update-std-snapshot
+gen snapshot go test -count=1 -run=^TestStdSnapshotIsCurrent$ ./internal/stage0front -update-std-snapshot
 
 // The std law ledger, from a fresh run of std's rewrite laws.
 gen stdlaws go run ./scripts/stdlaws

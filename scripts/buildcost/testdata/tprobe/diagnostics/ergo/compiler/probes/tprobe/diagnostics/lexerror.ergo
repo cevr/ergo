@@ -1,4 +1,4 @@
-// Package diagnostics is the Ergo form of internal/sketch/syntax's
+// Package diagnostics is the Ergo form of internal/stage0/syntax's
 // TestLexicalErrorInLookahead (TPROBE, kind diagnostics): sources that end
 // in a lexical error after a parser lookahead has started. For each, the
 // token stream keeps its invariant (one EOF, at the end; each token's span

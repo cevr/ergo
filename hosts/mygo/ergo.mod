@@ -1,1 +1,1 @@
-module ergo.local/prototype/hosts/mygo
+module github.com/cevr/ergo/hosts/mygo

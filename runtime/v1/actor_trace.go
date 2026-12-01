@@ -5,7 +5,7 @@ import (
 	"sync"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // Machine events (runtime.md, Machines and actors 15; MU15). A traced
@@ -26,7 +26,7 @@ import (
 // The arm is not observed: Go cannot tell which return of the step gave
 // its decision. It is read from the machine's graph, the step's arms by
 // state and signal variant, which the compiler derives from the step's
-// match (internal/sketch/machinegraph) and hands the runner as the hidden
+// match (internal/stage0/machinegraph) and hands the runner as the hidden
 // graph argument of its start (GraphOf; binsize BS7): no registry, and no
 // work before main. An arm of a timer step is found with the signal
 // variant the graph gives the timer of the state the entry opened in.

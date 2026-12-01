@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"os"
 
-	sourcefile "ergo.local/prototype/internal/source"
-	"ergo.local/prototype/internal/tsproj"
+	sourcefile "github.com/cevr/ergo/internal/source"
+	"github.com/cevr/ergo/internal/tsproj"
 )
 
 const tsmapHelp = "usage: ergo tsmap [--emit-js FILE.ergo]\n\n" +

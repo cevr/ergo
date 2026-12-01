@@ -20,7 +20,7 @@ import (
 // time is not among them: time.Time's String and Format, and
 // time.Duration's String, stay in every program whose type graph reaches
 // them from a type used in an interface (binsize plan 1.4, R3).
-var taskGraphPackages = []string{"ergo.local/prototype/runtime/rt", "sync", "sync/atomic", "internal/sync", "unsafe"}
+var taskGraphPackages = []string{"github.com/cevr/ergo/runtime/rt", "sync", "sync/atomic", "internal/sync", "unsafe"}
 
 // typeGraph type-checks the runtime package path (one of packages) from
 // its embedded source: the files the host's default build compiles (not

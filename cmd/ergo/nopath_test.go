@@ -316,7 +316,7 @@ func genNopathTree(seed uint64) nopathTree {
 			main(path.Join(m, "cmd/tool"))
 		}
 		// A package that does not check refuses its module's shared load,
-		// which judges the module (sketchfront.ErrNotShared): the seeds
+		// which judges the module (stage0front.ErrNotShared): the seeds
 		// with the unfed law draw none.
 		if seed%8 < 4 && r.IntN(3) == 0 {
 			tr.files[path.Join(m, "fx/fx.ergo")] = "type Bad {}\n\nfunc leaf() int fails Bad {\n\t1\n}\n\nfunc helper() int {\n\ttry leaf()\n}\n"

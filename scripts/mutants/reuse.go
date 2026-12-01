@@ -18,8 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"ergo.local/prototype/scripts/gate/replay"
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // Verdict reuse (GATE2 GT2): a mutant pass judges a row again only when what

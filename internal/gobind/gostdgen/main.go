@@ -1,5 +1,5 @@
 // Command gostdgen writes the bindings of Go's standard library into
-// internal/sketch/std/gostd/src, for go generate (interop.md, Go's standard
+// std/gostd/src, for go generate (interop.md, Go's standard
 // library). It replaces the folder's contents.
 package main
 
@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/gobind"
+	"github.com/cevr/ergo/internal/gobind"
 )
 
 func main() {

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/testwait"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 // ownTemplates are the S108 messages compiler/check/diag reports for the

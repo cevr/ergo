@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/internal/sketch/mutantderive"
-	"ergo.local/prototype/internal/sketch/syntax"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/internal/stage0/mutantderive"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 type derivedTarget struct {
@@ -69,7 +69,7 @@ func discoverDerivedTargets(targets []string) ([]derivedTarget, error) {
 			if err != nil {
 				return nil, err
 			}
-			pkgs, err := sketchfront.DiscoverPackagesThrough(nil, abs)
+			pkgs, err := stage0front.DiscoverPackagesThrough(nil, abs)
 			if err != nil {
 				return nil, err
 			}
@@ -96,7 +96,7 @@ func discoverDerivedTargets(targets []string) ([]derivedTarget, error) {
 			add(abs, "")
 			continue
 		}
-		pkgs, err := sketchfront.DiscoverPackagesThrough(nil, abs)
+		pkgs, err := stage0front.DiscoverPackagesThrough(nil, abs)
 		if err == nil {
 			for _, p := range pkgs {
 				add(p.Dir, "")
@@ -350,7 +350,7 @@ func (r *mutantRunner) judgeDerived(dm mutantderive.Mutant, fileCache map[string
 	v.LawCovered = len(coveringLaws) > 0
 	v.CoveringLaws = coveringLaws
 
-	overlay := sketchfront.OverlayFS(map[string]string{cleanAbs: dm.Source})
+	overlay := stage0front.OverlayFS(map[string]string{cleanAbs: dm.Source})
 	sess := newRowSession()
 	defer sess.close()
 

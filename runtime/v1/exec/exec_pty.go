@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 // ExecUnsupported is exec.Unsupported: an operation (PTY allocation, FD

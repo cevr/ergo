@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"ergo.local/prototype/internal/budget"
+	"github.com/cevr/ergo/internal/budget"
 )
 
 const budgetHelp = `usage: ergo budget [--config FILE] [--width N] [--memory SIZE] [--ceiling SIZE] [--class crit|lane] [--lane NAME] -- COMMAND [ARGS...]

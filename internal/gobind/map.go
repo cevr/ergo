@@ -20,11 +20,11 @@ import (
 	"strconv"
 	"strings"
 
-	"ergo.local/prototype/internal/gofacts"
-	"ergo.local/prototype/internal/sketch/check"
-	"ergo.local/prototype/internal/sketch/syntax"
-	v1 "ergo.local/prototype/runtime/v1"
-	"ergo.local/prototype/runtime/v1/hostfs"
+	"github.com/cevr/ergo/internal/gofacts"
+	"github.com/cevr/ergo/internal/stage0/check"
+	"github.com/cevr/ergo/internal/stage0/syntax"
+	v1 "github.com/cevr/ergo/runtime/v1"
+	"github.com/cevr/ergo/runtime/v1/hostfs"
 )
 
 // Kind is the kind of a Go declaration.

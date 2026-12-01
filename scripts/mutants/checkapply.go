@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/scripts/mutants/anchor"
+	"github.com/cevr/ergo/scripts/mutants/anchor"
 )
 
 // checkApply is -check-apply (MN0; the rule LEDGER ROWS TRAVEL WITH THE

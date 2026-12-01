@@ -15,9 +15,9 @@ import (
 	"syscall"
 	"testing"
 
-	"ergo.local/prototype/internal/hostsyntax"
-	"ergo.local/prototype/internal/proclimit"
-	"ergo.local/prototype/internal/sketch/syntax"
+	"github.com/cevr/ergo/internal/hostsyntax"
+	"github.com/cevr/ergo/internal/proclimit"
+	"github.com/cevr/ergo/internal/stage0/syntax"
 )
 
 // TestFormatAgreesWithSeed is the formatter's oracle since the Go formatter

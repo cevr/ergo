@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/lint"
+	"github.com/cevr/ergo/internal/stage0/lint"
 )
 
 // lintProofFixture is the module the lint law edits: lib (two files and its

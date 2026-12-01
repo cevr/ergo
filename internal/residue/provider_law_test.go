@@ -15,11 +15,11 @@ import (
 func TestErgoKillerResolvesProviderLaws(t *testing.T) {
 	root := t.TempDir()
 	for f, text := range map[string]string{
-		"internal/sketch/std/w/w.ergo":        "type Store {\n\tGet() int,\n\tlaw Kept(n int) { true },\n}\n",
-		"internal/sketch/std/w/memory/m.ergo": "import w\n\nfunc get() int { 1 }\n",
-		"app/ergo.mod":                        "module app\n",
-		"app/store/s.ergo":                    "type Box {\n\tPut(n int),\n\tlaw Holds(n int) { true },\n}\n",
-		"app/disk/d.ergo":                     "import app/store\n\nfunc put() {}\n",
+		"std/w/w.ergo":        "type Store {\n\tGet() int,\n\tlaw Kept(n int) { true },\n}\n",
+		"std/w/memory/m.ergo": "import w\n\nfunc get() int { 1 }\n",
+		"app/ergo.mod":        "module app\n",
+		"app/store/s.ergo":    "type Box {\n\tPut(n int),\n\tlaw Holds(n int) { true },\n}\n",
+		"app/disk/d.ergo":     "import app/store\n\nfunc put() {}\n",
 	} {
 		p := filepath.Join(root, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -37,11 +37,11 @@ func TestErgoKillerResolvesProviderLaws(t *testing.T) {
 		dir, test string
 		found     bool
 	}{
-		{"internal/sketch/std/w/memory", "law:w.Store.Kept", true},
+		{"std/w/memory", "law:w.Store.Kept", true},
 		{"app/disk", "law:store.Box.Holds", true},
-		{"internal/sketch/std/w/memory", "law:w.Store.Gone", false},
-		{"internal/sketch/std/w/memory", "law:v.Store.Kept", false},
-		{"internal/sketch/std/w/memory", "law:Store.Kept", false},
+		{"std/w/memory", "law:w.Store.Gone", false},
+		{"std/w/memory", "law:v.Store.Kept", false},
+		{"std/w/memory", "law:Store.Kept", false},
 	} {
 		missing := ergoKillerMissing(root, c.dir, c.test, files(c.dir))
 		if (missing == "") != c.found {

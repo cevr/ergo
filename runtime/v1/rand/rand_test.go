@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"ergo.local/prototype/internal/lawledger"
+	"github.com/cevr/ergo/internal/lawledger"
 )
 
 // The Go runners of std rand (std-align S2c; docs/spec/stdlib.md, rand).

@@ -38,7 +38,7 @@ import (
 // The writable directories are on disk, not tmpfs, measured: on tmpfs the
 // gate's own tests refused their output spools (the gate keeps a step's
 // output on disk, never in memory), a directory-order test of
-// internal/sketch/build failed, and every byte a step wrote (a cold build
+// internal/stage0/build failed, and every byte a step wrote (a cold build
 // cache, gigabytes) would be charged to the step's memory budget.
 //
 // The run's processes enter the sandbox per step (sandbox.wrap): each step

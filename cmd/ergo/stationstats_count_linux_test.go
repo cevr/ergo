@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"testing"
 
-	"ergo.local/prototype/internal/opcount"
-	"ergo.local/prototype/internal/proclimit"
+	"github.com/cevr/ergo/internal/opcount"
+	"github.com/cevr/ergo/internal/proclimit"
 )
 
 // TestStationStatsCountsAsHandGo is the counted guard of the owner's speed goal

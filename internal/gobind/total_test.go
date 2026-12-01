@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/gobind"
+	"github.com/cevr/ergo/internal/gobind"
 )
 
 // totalForms are bodies of `func F(a, b int64, u uint64) int64` and

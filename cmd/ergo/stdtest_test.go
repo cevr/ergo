@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/sketch/stdlib"
-	"ergo.local/prototype/internal/sketch/testplan"
+	"github.com/cevr/ergo/internal/stage0/stdlib"
+	"github.com/cevr/ergo/internal/stage0/testplan"
 )
 
 // TestStdTargetIsTestOnly: `ergo test std:PKG` names a std package, not a
@@ -24,7 +24,7 @@ func TestStdTargetIsTestOnly(t *testing.T) {
 // a checkout copy of a prelude law can change without changing the checked
 // input to the native build selected by std:prelude.
 func TestStdPreludeSelectorUsesShippedSource(t *testing.T) {
-	const dir = "internal/sketch/std"
+	const dir = "std"
 	const law = "StructuralStringKeysHashEqual"
 	const subject = "func Key(s string) bool { len(s) > 0 }\n"
 	root := t.TempDir()

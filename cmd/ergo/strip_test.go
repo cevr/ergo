@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 // TestRunAndTestLinkStripped is the one promised fact of compile-speed CS7:

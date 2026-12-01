@@ -17,9 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ergo.local/prototype/internal/sketch/build"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/toolchain"
+	"github.com/cevr/ergo/internal/stage0/build"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/toolchain"
 )
 
 func main() {
@@ -47,24 +47,24 @@ func run(out, targets string, tools, lock bool) error {
 	if err != nil {
 		return err
 	}
-	patched, err := sketchfront.PatchedRelease(selected, root, os.Stderr)
+	patched, err := stage0front.PatchedRelease(selected, root, os.Stderr)
 	if err != nil {
 		return err
 	}
-	source, err := sketchfront.ReleaseSource(selected, root)
+	source, err := stage0front.ReleaseSource(selected, root)
 	if err != nil {
 		return err
 	}
-	c := sketchfront.PinConfig{Go: patched.Go, GoRoot: patched.Root, Patch: patched.Digest, Source: source,
+	c := stage0front.PinConfig{Go: patched.Go, GoRoot: patched.Root, Patch: patched.Digest, Source: source,
 		Store: root, Out: out, Tools: tools, Log: os.Stderr}
 	for _, t := range strings.Split(targets, ",") {
 		goos, goarch, ok := strings.Cut(t, "/")
 		if !ok {
 			return fmt.Errorf("target %q is not OS/ARCH", t)
 		}
-		c.Targets = append(c.Targets, sketchfront.PinTarget{GOOS: goos, GOARCH: goarch})
+		c.Targets = append(c.Targets, stage0front.PinTarget{GOOS: goos, GOARCH: goarch})
 	}
-	produced, err := sketchfront.ProducePins(c)
+	produced, err := stage0front.ProducePins(c)
 	if err != nil {
 		return err
 	}

@@ -1,1 +1,1 @@
-module ergo.local/prototype/examples/todogui
+module github.com/cevr/ergo/examples/todogui

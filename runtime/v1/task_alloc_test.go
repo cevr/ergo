@@ -4,7 +4,7 @@ import (
 	"testing"
 	"unsafe"
 
-	"ergo.local/prototype/runtime/rt"
+	"github.com/cevr/ergo/runtime/rt"
 )
 
 func taskAllocBody(*rt.Task) (int, error) { return 1, nil }

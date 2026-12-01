@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	linkedcompiler "ergo.local/prototype/internal/linked/compiler"
-	"ergo.local/prototype/internal/sketchfront"
-	"ergo.local/prototype/internal/testwait"
+	linkedcompiler "github.com/cevr/ergo/internal/linked/compiler"
+	"github.com/cevr/ergo/internal/stage0front"
+	"github.com/cevr/ergo/internal/testwait"
 )
 
 type frontHostFS struct{}
@@ -129,7 +129,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 	defer cancel()
 
 	root := repoRoot()
-	stdDir := filepath.Join(root, "internal", "sketch", "std")
+	stdDir := filepath.Join(root, "std")
 	bin := frontDumpBin(t, ctx)
 
 	t.Run("ModResolution", func(t *testing.T) {
@@ -148,7 +148,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 		}
 		for _, rel := range relDirs {
 			absDir := filepath.Join(root, filepath.FromSlash(rel))
-			goModRoot, goModName, err := sketchfront.FindModule(absDir)
+			goModRoot, goModName, err := stage0front.FindModule(absDir)
 			if err != nil {
 				t.Fatalf("sketchfront.FindModule(%s): %v", rel, err)
 			}
@@ -181,7 +181,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 		}
 		for _, rel := range discRoots {
 			absDir := filepath.Join(root, filepath.FromSlash(rel))
-			goPkgs, err := sketchfront.DiscoverPackages(absDir)
+			goPkgs, err := stage0front.DiscoverPackages(absDir)
 			if err != nil {
 				t.Fatalf("sketchfront.DiscoverPackages(%s): %v", rel, err)
 			}
@@ -221,7 +221,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 			root,
 		}
 		for _, wsRoot := range wsRoots {
-			goWs, err := sketchfront.DiscoverWorkspace(frontHostFS{}, wsRoot)
+			goWs, err := stage0front.DiscoverWorkspace(frontHostFS{}, wsRoot)
 			if err != nil {
 				t.Fatalf("sketchfront.DiscoverWorkspace(%s): %v", wsRoot, err)
 			}
@@ -276,7 +276,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 			"modules/board",
 		}
 		for _, subRoot := range []string{"examples/board", "examples/orchestrate", "examples/regex", "examples/counter"} {
-			pkgs, err := sketchfront.DiscoverPackages(filepath.Join(root, filepath.FromSlash(subRoot)))
+			pkgs, err := stage0front.DiscoverPackages(filepath.Join(root, filepath.FromSlash(subRoot)))
 			if err != nil {
 				t.Fatalf("DiscoverPackages(%s): %v", subRoot, err)
 			}
@@ -291,7 +291,7 @@ func TestCompilerFrontAgrees(t *testing.T) {
 
 		for _, rel := range targetRels {
 			absDir := filepath.Join(root, filepath.FromSlash(rel))
-			analysis, err := sketchfront.CheckDir(absDir)
+			analysis, err := stage0front.CheckDir(absDir)
 			if err != nil {
 				t.Fatalf("sketchfront.CheckDir(%s): %v", rel, err)
 			}
@@ -397,8 +397,8 @@ func TestCompilerFrontAgrees(t *testing.T) {
 			t.Fatalf("WarmKey location/unrelated env leak: A=%q B=%q", gotA.Key, gotB.Key)
 		}
 
-		// Also verify direct process identity agreement with sketchfront.WarmKey when empty.
-		goTestKey := sketchfront.WarmKey("check", "compiler/front")
+		// Also verify direct process identity agreement with stage0front.WarmKey when empty.
+		goTestKey := stage0front.WarmKey("check", "compiler/front")
 		if goTestKey == "" {
 			var gotEmpty fdWarmKeyOut
 			runFrontDumpJSON(t, ctx, bin, &gotEmpty, "-mode", "warmkey", "-compiler", "", "--", "check", "compiler/front")

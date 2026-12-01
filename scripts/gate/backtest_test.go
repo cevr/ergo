@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ergo.local/prototype/scripts/gate/replay"
-	"ergo.local/prototype/scripts/mutants/covfile"
+	"github.com/cevr/ergo/scripts/gate/replay"
+	"github.com/cevr/ergo/scripts/mutants/covfile"
 )
 
 // backtestSource is the fixture's package: two functions whose body blocks
@@ -46,7 +46,7 @@ func TestSelectionHoldsEveryLedgerKiller(t *testing.T) {
 		t.Fatalf("an empty coverage store: backtestCommit = %v, want the no coverage store error", err)
 	}
 	repo := t.TempDir()
-	const dir = "internal/sketch/stdlib"
+	const dir = "internal/stage0/stdlib"
 	files := map[string]string{
 		"go.mod":           "module example.test/bt\n\ngo 1.24\n",
 		dir + "/p.go":      backtestSource,

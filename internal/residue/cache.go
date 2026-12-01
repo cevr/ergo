@@ -23,7 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ergo.local/prototype/internal/residue/source"
+	"github.com/cevr/ergo/internal/residue/source"
 )
 
 // One run reads each file once and parses each Go file once, whichever

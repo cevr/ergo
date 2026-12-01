@@ -1,4 +1,4 @@
-module ergo.local/prototype/examples/dashgui
+module github.com/cevr/ergo/examples/dashgui
 
 go 1.27
 
