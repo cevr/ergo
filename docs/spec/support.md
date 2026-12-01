@@ -14,6 +14,7 @@ A construct that the checker refuses never reaches the build. Its diagnostic is 
 
 | Family | What it is | Status | Owner |
 | --- | --- | --- | --- |
+| `AlwaysStmt` | the `AlwaysStmt` syntax node | Checked; runs |  |
 | `ArrayType` | the `ArrayType` syntax node | Checked; runs |  |
 | `AsPattern` | the `AsPattern` syntax node | Checked; runs |  |
 | `AssertStmt` | the `AssertStmt` syntax node | Checked; runs |  |
@@ -33,6 +34,7 @@ A construct that the checker refuses never reaches the build. Its diagnostic is 
 | `ContextEntry` | the `ContextEntry` syntax node | Checked; runs |  |
 | `ContextLit` | the `ContextLit` syntax node | Checked; runs |  |
 | `DeclStmt` | the `DeclStmt` syntax node | Checked; runs |  |
+| `DieStmt` | the `DieStmt` syntax node | Checked; runs |  |
 | `ErrorRow` | the `ErrorRow` syntax node | Checked; runs |  |
 | `ExprStmt` | the `ExprStmt` syntax node | Checked; runs |  |
 | `ExternSpec` | the `ExternSpec` syntax node | Checked; runs |  |
@@ -61,6 +63,7 @@ A construct that the checker refuses never reaches the build. Its diagnostic is 
 | `ReturnStmt` | the `ReturnStmt` syntax node | Checked; runs |  |
 | `SelectorExpr` | the `SelectorExpr` syntax node | Checked; runs |  |
 | `SliceExpr` | the `SliceExpr` syntax node | Checked; runs |  |
+| `SometimesStmt` | the `SometimesStmt` syntax node | Checked; runs |  |
 | `StarExpr` | the `StarExpr` syntax node | Checked; runs |  |
 | `StructType` | the `StructType` syntax node | Checked; runs |  |
 | `SwitchStmt` | the `SwitchStmt` syntax node | Checked; runs |  |

@@ -8,10 +8,9 @@ type catchSite { file int, braces span, text string }
 
 let compactWidth = 100
 
-func catchSites(f FileInput, fIdx int, out mut []catchSite) {
-	let p = f.Parsed
+func catchSites(p syntax.Parsed, src string, fIdx int, out mut []catchSite) {
 	let t = p.Tree
-	let lines = syntax.LinesOf(f.Src)
+	let lines = syntax.LinesOf(src)
 	let mut stack = []uint32{}
 	for i in 0..syntax.NumNodes(t) {
 		let node = syntax.NodeAt(t, i)
@@ -33,7 +32,7 @@ func catchSites(f FileInput, fIdx int, out mut []catchSite) {
 		if lineOf(lines, caseAt) != lineOf(lines, colonEnd) || syntax.Len(a.Body) > 1 {
 			continue
 		}
-		let mut text = "{ " + f.Src[caseAt:colonEnd]
+		let mut text = "{ " + src[caseAt:colonEnd]
 		if syntax.Len(a.Body) == 1 {
 			let s = syntax.Item(t, a.Body, 0)
 			let at = syntax.NodePos(p, s)
@@ -41,11 +40,11 @@ func catchSites(f FileInput, fIdx int, out mut []catchSite) {
 			if lineOf(lines, at) != lineOf(lines, end) || breaksLine(t, s, &stack) {
 				continue
 			}
-			text = text + " " + f.Src[at:end]
+			text = text + " " + src[at:end]
 		}
 		text = text + " }"
-		let before = f.Src[strings.LastIndex(f.Src[0:lbrace], "\n")+1 : lbrace]
-		let after = restOfLine(f.Src, rbrace+1)
+		let before = src[strings.LastIndex(src[0:lbrace], "\n")+1 : lbrace]
+		let after = restOfLine(src, rbrace+1)
 		if strings.Contains(after, "}") || columns(before+text+after) > compactWidth {
 			continue
 		}
@@ -145,9 +144,11 @@ func catchSitesOf(u UnitInput) []catchSite {
 	if u.Dependency {
 		return sites
 	}
+	let binds = u.BindFiles.Len() == u.Files.Len()
 	for fIdx, f in u.Files {
-		if !f.Parsed.Failed {
-			catchSites(f, fIdx, &sites)
+		let p = if binds { u.BindFiles[fIdx].Parsed } else { f.Parsed }
+		if !p.Failed {
+			catchSites(p, f.Src, fIdx, &sites)
 		}
 	}
 	sites

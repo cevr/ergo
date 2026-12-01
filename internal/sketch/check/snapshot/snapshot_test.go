@@ -56,6 +56,9 @@ func stdClosure(t *testing.T, root string) []string {
 			for _, d := range f.Decls {
 				if id, ok := d.(*syntax.ImportDecl); ok {
 					for _, s := range id.Specs {
+						if s.Kind == syntax.ImportGo {
+							continue // `import go math` is Go's math, not std's
+						}
 						visit(strings.Trim(s.Path.Value, "\"`"))
 					}
 				}

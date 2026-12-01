@@ -18,7 +18,9 @@ import (
 // it built). Cells stay at most 40 runes wide, so the model's column
 // blocks are the plain ones: a run of adjacent lines with one indentation
 // that all have a cell in the column and another after it, padded to the
-// widest cell plus one, an all-empty column taking no width. The long-cell
+// widest cell plus one, an all-empty column taking no width. Every
+// negative indentation is the one of a continuation line, never
+// re-indented (layout.ergo, LineIndent 0). The long-cell
 // section rules are the format property's (TestSelfhostFormatLaws).
 //
 // Mutants it alone catches: testdata/mutants.json, killer
@@ -305,7 +307,7 @@ func modelRender(cs []cmd, limit int) (string, bool, bool) {
 			}
 			any = true
 			j := i + 1
-			for j < len(lines) && len(lines[j].cells) > col+1 && lines[j].indent == lines[i].indent {
+			for j < len(lines) && len(lines[j].cells) > col+1 && max(lines[j].indent, -1) == max(lines[i].indent, -1) {
 				j++
 			}
 			w := 0

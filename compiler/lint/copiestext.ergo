@@ -28,7 +28,11 @@ func PackageCopiesOf(u UnitInput) PackageCopies {
 	} else {
 		slices.Transform(u.Files, func(f FileInput) bind.File { bind.File{Name: f.Rel, Parsed: f.Parsed} })
 	}
-	PackageCopies{Imports: bind.Imports(files), Keep: slices.Transform(u.Files, func(f FileInput) bool { !u.Dependency && KeepsTree(f) }), Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u), Catches: catchSitesOf(u)}
+	let mut keep = []bool{}
+	for i, f in u.Files {
+		keep = keep.Append(!u.Dependency && keepsTreeOf(files[i].Parsed, f.Src))
+	}
+	PackageCopies{Imports: bind.Imports(files), Keep: keep, Copies: if u.Dependency { Copies{list: []copyOf{}} } else { CopiesOf(u) }, Records: RecordFactsOf(u), Catches: catchSitesOf(u)}
 }
 
 // EncodePackageCopies is p as text DecodePackageCopies reads back: every

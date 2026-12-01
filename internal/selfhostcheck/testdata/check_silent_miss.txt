@@ -4,7 +4,7 @@
 # A line is "YYYY-MM-DD silent miss: SITE". Shrink-only: the checker lane removes
 # the lines of a group with its fix; a line that is no longer a site fails.
 #
-# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 242 groups, 493 sites
+# ACCEPTS: the Go checker rejects, the Ergo-written checker says nothing at the place: 243 groups, 494 sites
 #      7 S108 shapes.go:164 "a defined type is over a basic, slice, Map, function, tuple or record type, and %s is %s; use %s directly (types.md, Defined types)"
 #      6 S104 decl.go:2474 "%s is not %s"
 #      6 S108 implements.go:71 "implements names operation types; %s is %s (types.md, Interface assignability 1)"
@@ -171,6 +171,7 @@
 #      1 S108 decl.go:1175 "%s is an alias of its one variant, an existing type, and an alias takes no type parameters yet; write the type where it is used (types.md, Unions 7)"
 #      1 S108 decl.go:1277 "a wire key must be non-empty valid UTF-8 (types.md, Codecs 2)"
 #      1 S108 decl.go:1282 "field %s is declared twice"
+#      1 S108 decl.go:1355 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)"
 #      1 S108 decl.go:1701 "%s is %s parameter, not a type"
 #      1 S108 decl.go:2010 "%s is not a package"
 #      1 S108 decl.go:2076 "%s does not satisfy %s: %s"
@@ -2367,6 +2368,14 @@
 #   func main() {}
 2026-11-30 silent miss: S108 missing in neg declarations seed 3: p.ergo 1:19+1: S108 field A is declared twice
 
+# == S108 decl.go:1355 "an operation type has one type set, and an included type gives it one already (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo:
+#   // An operation type has one type set: a written one beside an included
+#   // one is refused at the term, not a checker panic (types.md, Generics 2).
+#   type A { ~int }
+#   
+#   type C { ..A, ~string } // want S108 "an operation type has one type set, and an included type gives it one already"
+2026-12-01 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-set-included-twice.ergo: type-set-included-twice.ergo 5:15+7: S108 an operation type has one type set, and an included type gives it one already (types.md, Generics 2)
+
 # == S108 decl.go:1701 "%s is %s parameter, not a type": 1 sites; smallest program, neg expressions seed 39:
 #   func fq1[E]() fails E {
 #   	let b = E{}
@@ -3083,11 +3092,17 @@
 2026-11-30 silent miss: S108 missing in neg laws seed 11: p.ergo 2:12+1: S108 sometimes takes a bool, not int
 
 # == S108 typeset.go:73 "comparable is a term of its own; write comparable without ~ (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo:
-#   
+#   // comparable is a term of its own: `~comparable` is refused at the term, not
+#   // a checker panic (the walk skipped the term node; types.md, Generics 2).
+#   type C { ~comparable } // want S108 "comparable is a term of its own"
 2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-comparable.ergo: type-term-tilde-comparable.ergo 3:10+11: S108 comparable is a term of its own; write comparable without ~ (types.md, Generics 2)
 
 # == S108 typeset.go:84 "~%s needs %s to be its own underlying type; write ~%s (types.md, Generics 2)": 1 sites; smallest program, internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo:
+#   // `~N` needs N to be its own underlying type; a defined type is refused at
+#   // the term, not a checker panic (types.md, Generics 2).
+#   type N int
 #   
+#   type C { ~N } // want S108 "needs N to be its own underlying type"
 2026-11-30 silent miss: S108 missing in internal/sketch/check/testdata/fixtures/negative/type-term-tilde-defined.ergo: type-term-tilde-defined.ergo 5:10+2: S108 ~N needs N to be its own underlying type; write ~int (types.md, Generics 2)
 
 # == S108 wireread.go:165 "WireRead reads a type of its own package: its first parameter is a record or union of package %s (types.md, Codecs 11)": 1 sites; smallest program, neg wire seed 1:

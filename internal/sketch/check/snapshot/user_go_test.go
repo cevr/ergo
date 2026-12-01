@@ -1,7 +1,6 @@
 package snapshot_test
 
 import (
-	"fmt"
 	"testing"
 
 	"ergo.local/prototype/internal/sketch/check"
@@ -9,11 +8,13 @@ import (
 	"ergo.local/prototype/internal/sketch/syntax"
 )
 
-// goOnlyImporter resolves Go imports only, from Go's standard library.
+// goOnlyImporter resolves Go imports from Go's standard library and
+// Ergo imports from std alone: a binding's plain imports (core, option)
+// go through the program's importer.
 type goOnlyImporter struct{ set *check.GoBindings }
 
 func (goOnlyImporter) Import(path string) (*check.Package, error) {
-	return nil, fmt.Errorf("no Ergo package %s", path)
+	return check.Std.Import(path)
 }
 
 func (g goOnlyImporter) GoBindings() *check.GoBindings { return g.set }
