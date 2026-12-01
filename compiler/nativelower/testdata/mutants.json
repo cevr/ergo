@@ -1235,25 +1235,7 @@
       "rule": "An in-memory program the check refuses is the check's refusal (stage check), never lowered past it (NativeRefusesWhatItDoesNotLower: a missing import).",
       "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
     },
-    {
-      "name": "nativelower-reach-gate-never-refuses",
-      "origin": "nativelower front reach gate",
-      "file": "compiler/nativelower/frontreach.ergo",
-      "decl": "reachGate",
-      "from": "\t\tif stopReached(units, texts, st) {\n",
-      "to": "\t\tif stopReached(units, texts, st) && st.unit < 0 {\n",
-      "rule": "A stop of a function a reached body calls refuses the program, by the function's name (NativeRefusesWhatItDoesNotLower: Main calls read, which needs a capability).",
-      "killers": ["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]
-    },
-    {
-      "name": "nativelower-reach-gate-keeps-unreached",
-      "origin": "nativelower front reach gate",
-      "file": "compiler/nativelower/frontreach.ergo",
-      "decl": "reachGate",
-      "from": "\t\t\tif seen.Get(\"\\(ui):\\(fi)\") != option.None {\n",
-      "to": "\t\t\tif seen.Get(\"\\(ui):\\(fi)\") != option.None || fi >= 0 {\n",
-      "rule": "A function no run of the entry calls is left out of the units, so it never changes what a program builds (UnreachedNeverChangesTheBuild).",
-      "killers": ["compiler/nativelower:law:UnreachedNeverChangesTheBuild"]
-    }
+    {"name":"nativelower-reach-gate-names-the-caller","origin":"nativelower front reach gate","file":"compiler/nativelower/frontreach.ergo","decl":"reachGate","from":"\t\t\tif s.next[si].Len() == 0 {\n","to":"\t\t\tif s.next[si].Len() >= 0 {\n","rule":"A reached stop is refused by its cause: the first reached stop that reaches no other stop (prog/lib.Half), not the caller whose stop it causes (prog.Main; NativeRefusesWhatItDoesNotLower).","killers":["compiler/nativelower:NativeRefusesWhatItDoesNotLower"]},
+    {"name":"nativelower-reach-gate-keeps-unreached","origin":"nativelower front reach gate","file":"compiler/nativelower/frontreach.ergo","decl":"reachGate","from":"\t\t\tif s.seen.Get(\"\\(ui):\\(fi)\") != option.None {\n","to":"\t\t\tif s.seen.Get(\"\\(ui):\\(fi)\") != option.None || fi >= 0 {\n","rule":"A function no run of the entry calls is left out of the units, so it never changes what a program builds (UnreachedNeverChangesTheBuild).","killers":["compiler/nativelower:law:UnreachedNeverChangesTheBuild"]}
   ]
 }

@@ -514,7 +514,8 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 		let plan = lower.GeneratedBodyPlan{..lower.PlanGeneratedBodies(d.K, lower.Production, true), MainBody: true}
 		let lowered = lower.PackageInProgram(d.S, d.K, d.T, files, "", path, true, option.Some[[]expr.Dep]{Value: depsOf(p, at, index)}, "", direct, shapes, plan, folds)
 		for st in lowered.Stops {
-			stops = stops.Append(frontStop{unit: out.Len(), name: stopName(d, st), why: "the lowering stops at offset \(st.At): \(st.Cause)"})
+			let (name, names) = stopName(d, st)
+			stops = stops.Append(frontStop{unit: out.Len(), name: name, why: "the lowering stops at offset \(st.At): \(st.Cause)", names: names})
 		}
 		let mut sigs = slices.WithCapacity[native.Sig](lowered.Sites.Len())
 		let mut peerFuncs = slices.WithCapacity[native.ImportFunc](lowered.Sites.Len())
@@ -522,7 +523,7 @@ func lowerLoaded(p load.Program, index Map[string, int], order []int) []native.U
 			let name = lowered.File.Strs[int(lowered.File.Funcs[fi].Name)]
 			let (own, peer) = sigsAt(path, d, site) catch {
 			case nativeplan.NotLowered as n:
-				stops = stops.Append(frontStop{unit: out.Len(), name: name, why: n.Kind + ": " + n.Why})
+				stops = stops.Append(frontStop{unit: out.Len(), name: name, why: n.Kind + ": " + n.Why, names: []string{}})
 				(native.Sig{Params: []string{}, Results: []string{}}, native.Sig{Params: []string{}, Results: []string{}})
 			}
 			sigs = sigs.Append(own)
@@ -541,20 +542,30 @@ func sigsAt(path string, d load.Typed, site lower.Site) (native.Sig, native.Sig)
 	(try sigAt(path, true, d, site), try sigAt(path, false, d, site))
 }
 
-// stopName is the name of the function the lowering stopped at: the
-// declaration at the stop's file and offset.
-func stopName(d load.Typed, st lower.Stop) string {
+// stopName is the name of the function the lowering stopped at, the
+// declaration at the stop's file and offset, and the identifiers its
+// source writes (the names its body may call).
+func stopName(d load.Typed, st lower.Stop) (string, []string) {
 	for f in d.K.Fns {
-		if f.File != st.File || syntax.NodePos(d.K.Parsed[f.File], f.Decl) != st.At {
+		let p = d.K.Parsed[f.File]
+		if f.File != st.File || syntax.NodePos(p, f.Decl) != st.At {
 			continue
 		}
-		match syntax.ViewOf(d.K.Parsed[f.File].Tree, f.Name) {
+		let mut names = []string{}
+		let end = syntax.NodeEnd(p, f.Decl)
+		for j in syntax.TokAtOrAfter(p, st.At)..syntax.TokAtOrAfter(p, end) {
+			if syntax.TokKind(p, j) == syntax.Ident {
+				names = names.Append(syntax.TokText(p, j))
+			}
+		}
+		match syntax.ViewOf(p.Tree, f.Name) {
 		case syntax.Name as nm:
-			return syntax.TokText(d.K.Parsed[f.File], nm.Tok)
+			return (syntax.TokText(p, nm.Tok), names)
 		case _:
 		}
+		return ("offset \(st.At)", names)
 	}
-	"offset \(st.At)"
+	("offset \(st.At)", []string{})
 }
 
 // CheckedUnit parses, checks and lowers one import-free Ergo source file to
