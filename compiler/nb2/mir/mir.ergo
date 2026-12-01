@@ -1,0 +1,353 @@
+// Package mir is nb2's mid-level IR: a typed, register-style code made
+// straight from the checker's result (compiler/check), with no pass
+// through compiler/lower, compiler/ir or compiler/native. Every value has
+// a type of the program's type table, each type a byte-sized layout
+// (size, alignment, field offsets) and a descriptor (what dropping and
+// sharing it must do); a generic function's instance is keyed by its
+// type arguments' layouts, so two newtypes of one layout share one
+// instance; a function's failures are a closed set its signature lists,
+// returned beside its result; and facts the checker proves (a parameter's
+// mut, a local's updates) ride on the function.
+
+import option
+import strings
+
+// Kind is what a type is.
+let KUnit = uint8(0)
+let KBool = uint8(1)
+let KInt = uint8(2)
+let KUint = uint8(3)
+let KFloat = uint8(4)
+let KString = uint8(5)
+let KRecord = uint8(6)
+let KUnion = uint8(7)
+let KSlice = uint8(8)
+let KMap = uint8(9)
+let KFunc = uint8(10)
+let KTuple = uint8(11)
+let KParam = uint8(12)
+let KCap = uint8(13)
+
+// Field is a field of a record or tuple: its name, type and byte offset.
+type Field { Name string, T int, Off int }
+
+// Type is one type of the program: its kind, name, layout and parts. Size
+// and Align are bytes; Width is an integer's or float's bytes. A record's
+// or tuple's Fields carry offsets; a union's Variants are record types
+// and its tag is one byte (Tag) at offset 0 ahead of a payload at
+// PayloadOff; a slice's Elem is its element, with a stride of the
+// element's size rounded to its alignment; a map's Elem and Value; a
+// function's Params and Elem (its result). Desc is the descriptor: Drop
+// whether a value holds a reference count to give back, Share whether
+// copying one must count it.
+type Type {
+	Kind       uint8,
+	Name       string,
+	Size       int,
+	Align      int,
+	Width      int,
+	Fields     []Field,
+	Variants   []int,
+	PayloadOff int,
+	Elem       int,
+	Value      int,
+	Params     []int,
+	Desc       Desc,
+	Key        string,
+}
+
+// Desc is a type's descriptor: what drop, share and dispatch read.
+type Desc { Drop bool, Share bool, Hash uint64 }
+
+// Table is the program's types, interned by their key.
+type Table { Types []Type, by Map[string, int] }
+
+// Op is an instruction's operation.
+let OConst = uint8(1)
+let OStr = uint8(2)
+let OMove = uint8(3)
+let OBin = uint8(4)
+let OUn = uint8(5)
+let OConv = uint8(6)
+let OCall = uint8(7)
+let OExt = uint8(8)
+let ORec = uint8(9)
+let OField = uint8(10)
+let OSetField = uint8(11)
+let OVariant = uint8(12)
+let OTag = uint8(13)
+let OPayload = uint8(14)
+let OSlice = uint8(15)
+let OIndex = uint8(16)
+let OSetIndex = uint8(17)
+let OLen = uint8(18)
+let OAppend = uint8(19)
+let OSub = uint8(20)
+let OJump = uint8(21)
+let OBranch = uint8(22)
+let OLabel = uint8(23)
+let ORet = uint8(24)
+let OFail = uint8(25)
+let ODefect = uint8(26)
+let OFuncRef = uint8(27)
+let OCallValue = uint8(28)
+let OIsFail = uint8(29)
+
+// Binary operators (OBin's C).
+let BAdd = 1
+let BSub = 2
+let BMul = 3
+let BDiv = 4
+let BRem = 5
+let BAnd = 6
+let BOr = 7
+let BXor = 8
+let BShl = 9
+let BShr = 10
+let BAndNot = 11
+let BEq = 12
+let BNe = 13
+let BLt = 14
+let BLe = 15
+let BGt = 16
+let BGe = 17
+
+// Unary operators (OUn's C).
+let UNeg = 1
+let UNot = 2
+let UCompl = 3
+
+// Ins is one instruction: D its destination local (-1 none), A, B and C
+// its operands (locals, labels, a function, a field or an operator by
+// Op), K an integer constant, F a float constant, Xs a list of locals
+// (call arguments, a literal's parts) and S a text (an extern's name).
+type Ins { Op uint8, D int, A int, B int, C int, K int, F float64, Xs []int, S string }
+
+// Func is one function (or one instance of a generic one): its name, its
+// parameters (the first locals), each local's type, its result type, its
+// closed failure set (types; empty: it cannot fail), its code, and its
+// facts: which parameters are mut (lent for update), and how many locals
+// each `let mut` updates.
+type Func {
+	Name    string,
+	Params  int,
+	Locals  []int,
+	Result  int,
+	Fails   []int,
+	Code    []Ins,
+	Labels  int,
+	MutArgs []bool,
+}
+
+// Program is a lowered program: its types, functions and texts, and the
+// entry function's index.
+type Program { Types Table, Funcs []Func, Strs []string, Entry int }
+
+// NewTable is a table holding unit, bool, int, the integer widths, the
+// floats and string at fixed indexes (TUnit and so on).
+func NewTable() Table {
+	let mut t = Table{Types: []Type{}, by: Map[string, int]{}}
+	Intern(&t, scalar(KUnit, "unit", 0, 1))
+	Intern(&t, scalar(KBool, "bool", 1, 1))
+	Intern(&t, scalar(KInt, "int", 8, 8))
+	Intern(&t, scalar(KString, "string", 16, 8))
+	t
+}
+
+// TUnit and the next are the indexes NewTable gives its types.
+let TUnit = 0
+let TBool = 1
+let TInt = 2
+let TString = 3
+
+func scalar(k uint8, name string, size int, align int) Type {
+	Type{Kind: k, Name: name, Size: size, Align: align, Width: size, Fields: []Field{}, Variants: []int{}, PayloadOff: 0, Elem: -1, Value: -1, Params: []int{}, Desc: Desc{Drop: k == KString, Share: k == KString, Hash: uint64(0)}, Key: name}
+}
+
+// Intern is t's index of ty, by its key, adding it when new; its layout
+// and descriptor are computed from its parts.
+func Intern(t mut Table, ty Type) int {
+	match t.by.Get(ty.Key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	let laid = layout(*t, ty)
+	t.Types = t.Types.Append(laid)
+	let i = t.Types.Len() - 1
+	t.by = t.by.Put(ty.Key, i)
+	i
+}
+
+// Reserve adds a placeholder for a recursive type's key and gives its
+// index; Fill sets it.
+func Reserve(t mut Table, key string) int {
+	match t.by.Get(key) {
+	case option.Some as i:
+		return i.Value
+	case option.None:
+	}
+	t.Types = t.Types.Append(Type{..scalar(KRecord, key, 8, 8), Key: key, Desc: Desc{Drop: true, Share: true, Hash: hashOf(key)}})
+	let i = t.Types.Len() - 1
+	t.by = t.by.Put(key, i)
+	i
+}
+
+// Fill sets the reserved type at i to ty, laid out.
+func Fill(t mut Table, i int, ty Type) {
+	let laid = layout(*t, Type{..ty, Key: t.Types[i].Key})
+	t.Types[i] = laid
+}
+
+// Find is the index of the type of key, when interned.
+func Find(t Table, key string) option.Option[int] { t.by.Get(key) }
+
+func roundUp(n int, a int) int { if a <= 1 { n } else { (n + a - 1) / a * a } }
+
+// layout computes ty's size, alignment, offsets and descriptor: fields in
+// declaration order at their natural alignment (byte-sized: a bool or a
+// uint8 takes one byte), a union a one-byte tag and its largest variant,
+// a slice and a string a pointer and a length (a reference), a map and a
+// function a pointer.
+func layout(t Table, ty Type) Type {
+	let k = ty.Kind
+	if k == KRecord || k == KTuple {
+		let mut off = 0
+		let mut al = 1
+		let mut fs = []Field{}
+		let mut drop = false
+		for f in ty.Fields {
+			let ft = t.Types[f.T]
+			off = roundUp(off, ft.Align)
+			fs = fs.Append(Field{Name: f.Name, T: f.T, Off: off})
+			off = off + ft.Size
+			if ft.Align > al {
+				al = ft.Align
+			}
+			drop = drop || ft.Desc.Drop
+		}
+		return Type{..ty, Fields: fs, Size: roundUp(off, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
+	}
+	if k == KUnion {
+		let mut size = 0
+		let mut al = 1
+		let mut drop = false
+		for v in ty.Variants {
+			let vt = t.Types[v]
+			if vt.Size > size {
+				size = vt.Size
+			}
+			if vt.Align > al {
+				al = vt.Align
+			}
+			drop = drop || vt.Desc.Drop
+		}
+		let pay = roundUp(1, al)
+		return Type{..ty, PayloadOff: pay, Size: roundUp(pay + size, al), Align: al, Desc: Desc{Drop: drop, Share: drop, Hash: hashOf(ty.Key)}}
+	}
+	if k == KSlice {
+		return Type{..ty, Size: 24, Align: 8, Desc: Desc{Drop: true, Share: true, Hash: hashOf(ty.Key)}}
+	}
+	if k == KMap || k == KFunc || k == KCap || k == KParam {
+		return Type{..ty, Size: 8, Align: 8, Desc: Desc{Drop: k != KParam, Share: k != KParam, Hash: hashOf(ty.Key)}}
+	}
+	Type{..ty, Desc: Desc{..ty.Desc, Hash: hashOf(ty.Key)}}
+}
+
+// hashOf is the FNV-1a hash of a type's key: the descriptor's identity.
+func hashOf(s string) uint64 {
+	let mut h uint64 = 14695981039346656037
+	for i in 0..s.Len() {
+		h = (h ^ uint64(s[i])) * uint64(1099511628211)
+	}
+	h
+}
+
+// Int is the integer type of width bytes, signed or not.
+func Int(t mut Table, width int, signed bool) int {
+	if width == 8 && signed {
+		return TInt
+	}
+	let name = (if signed { "int" } else { "uint" }) + "\(width * 8)"
+	Intern(t, scalar(if signed { KInt } else { KUint }, name, width, width))
+}
+
+// Float is the float type of width bytes.
+func Float(t mut Table, width int) int {
+	Intern(t, scalar(KFloat, "float\(width * 8)", width, width))
+}
+
+// SliceOf is the slice type of elements e.
+func SliceOf(t mut Table, e int) int {
+	Intern(t, Type{..scalar(KSlice, "[]" + t.Types[e].Name, 24, 8), Elem: e, Key: "[]" + t.Types[e].Key})
+}
+
+// MapOf is the map type of keys k and values v.
+func MapOf(t mut Table, k int, v int) int {
+	Intern(t, Type{..scalar(KMap, "Map", 8, 8), Elem: k, Value: v, Key: "map[" + t.Types[k].Key + "]" + t.Types[v].Key})
+}
+
+// TupleOf is the tuple of ts.
+func TupleOf(t mut Table, ts []int) int {
+	if ts.Len() == 0 {
+		return TUnit
+	}
+	let mut fs = []Field{}
+	let mut keys = []string{}
+	for i, e in ts {
+		fs = fs.Append(Field{Name: "\(i)", T: e, Off: 0})
+		keys = keys.Append(t.Types[e].Key)
+	}
+	Intern(t, Type{..scalar(KTuple, "tuple", 0, 1), Fields: fs, Key: "(" + strings.Join(keys, ",") + ")"})
+}
+
+// FuncOf is the function type of params and result.
+func FuncOf(t mut Table, params []int, result int, fallible bool) int {
+	let mut keys = []string{}
+	for p in params {
+		keys = keys.Append(t.Types[p].Key)
+	}
+	Intern(t, Type{..scalar(KFunc, "func", 8, 8), Params: params, Elem: result, Key: "func(" + strings.Join(keys, ",") + ")" + t.Types[result].Key + (if fallible { "!" } else { "" })})
+}
+
+// LayoutKey is the layout of type i alone: two types of one layout (two
+// newtypes of uint32) have one layout key, so a generic instance keyed by
+// it is shared.
+func LayoutKey(t Table, i int) string {
+	let ty = t.Types[i]
+	let k = ty.Kind
+	if k == KRecord || k == KTuple {
+		let mut parts = []string{}
+		for f in ty.Fields {
+			parts = parts.Append(LayoutKey(t, f.T))
+		}
+		return "{" + strings.Join(parts, ",") + "}"
+	}
+	if k == KSlice {
+		return "[]" + LayoutKey(t, ty.Elem)
+	}
+	if k == KInt || k == KUint || k == KBool {
+		return "i\(ty.Size)"
+	}
+	ty.Key
+}
+
+// LayoutKeysShareNewtypes: a uint32 and two records holding one uint32
+// each under different names have one layout key; int and uint32 do not.
+law LayoutKeysShareNewtypes() {
+	let mut t = NewTable()
+	let u = Int(&t, 4, false)
+	let a = Intern(&t, Type{..scalar(KRecord, "A", 0, 1), Fields: []Field{Field{Name: "v", T: u, Off: 0}}, Key: "p.A"})
+	let b = Intern(&t, Type{..scalar(KRecord, "B", 0, 1), Fields: []Field{Field{Name: "w", T: u, Off: 0}}, Key: "p.B"})
+	LayoutKey(t, a) == LayoutKey(t, b) && LayoutKey(t, u) != LayoutKey(t, TInt)
+}
+
+// BytesAreOneByteApart: a []uint8's element is one byte wide and a record
+// of a bool, a uint16 and a uint32 takes eight bytes, laid out in order.
+law BytesAreOneByteApart() {
+	let mut t = NewTable()
+	let b = Int(&t, 1, false)
+	let s = SliceOf(&t, b)
+	let r = Intern(&t, Type{..scalar(KRecord, "R", 0, 1), Fields: []Field{Field{Name: "a", T: TBool, Off: 0}, Field{Name: "b", T: Int(&t, 2, false), Off: 0}, Field{Name: "c", T: Int(&t, 4, false), Off: 0}}, Key: "p.R"})
+	t.Types[t.Types[s].Elem].Size == 1 && t.Types[r].Size == 8 && t.Types[r].Fields[2].Off == 4
+}

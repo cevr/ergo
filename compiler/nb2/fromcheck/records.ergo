@@ -1,0 +1,151 @@
+import compiler/check/bind
+import compiler/nb2/mir
+import compiler/syntax
+import dense
+import option
+
+// fieldIndex is the index of field name of the record or tuple type t.
+func fieldIndex(pb mut Pb, fb Fb, t int, name string) int fails Refused {
+	for i, f in pb.tab.Types[t].Fields {
+		if f.Name == name {
+			return i
+		}
+	}
+	refuse("field: \(pb.tab.Types[t].Name) has no field \(name)")
+}
+
+// selector is x.F: a field of a record value, or a package's member
+// (a function value, or a variant of no fields such as option.None).
+func selector(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], se syntax.SelectorExpr) int fails Refused {
+	let name = text(*fb, se.Sel)
+	match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, se.Sel)) {
+	case bind.Imported:
+		return try unitValue(pb, fb, n, name)
+	case _:
+	}
+	match syntax.ViewOf(fb.p.Tree, se.X) {
+	case syntax.Name:
+		match bind.ResolutionOf(fb.d.K.U, fb.d.K.Ps, pnode(*fb, se.X)) {
+		case bind.Imported:
+			return try unitValue(pb, fb, n, name)
+		case _:
+		}
+	case _:
+	}
+	let x = try lowerExpr(pb, fb, se.X, -1)
+	let xt = pb.tab.Types[fb.locals[x]]
+	if xt.Kind != mir.KRecord && xt.Kind != mir.KTuple {
+		return refuse("selector: .\(name) of a \(xt.Name)")
+	}
+	let fi = try fieldIndex(pb, *fb, fb.locals[x], name)
+	let d = newLocal(fb, xt.Fields[fi].T)
+	emit(fb, ins(mir.OField, d, x, fi, -1))
+	d
+}
+
+// composite is a literal: a record's (keyed, positional or an update
+// T{..base, F: v}) or a slice's.
+func composite(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], cl syntax.CompositeLit, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let t = typeOf(pb, *fb, n) catch {
+	case Refused as r:
+		if want < 0 {
+			return r
+		}
+		want
+	}
+	let tt = pb.tab.Types[t]
+	let k = syntax.Len(cl.Elts)
+	if tt.Kind == mir.KSlice {
+		return try sliceLit(pb, fb, t, cl)
+	}
+	if tt.Kind != mir.KRecord {
+		return refuse("literal: of a \(tt.Name) (kind \(tt.Kind))")
+	}
+	let mut vals = []int{}
+	for _ in tt.Fields {
+		vals = vals.Append(-1)
+	}
+	for i in 0..k {
+		let e = syntax.Item(tr, cl.Elts, i)
+		match syntax.ViewOf(tr, e) {
+		case syntax.KeyValueExpr as kv:
+			let fi = try fieldIndex(pb, *fb, t, text(*fb, kv.Key))
+			vals[fi] = try exprTo(pb, fb, kv.Value, tt.Fields[fi].T)
+		case _:
+			if i >= vals.Len() {
+				return refuse("literal: too many elements")
+			}
+			vals[i] = try exprTo(pb, fb, e, tt.Fields[i].T)
+		}
+	}
+	match dense.Unpack(cl.Base) {
+	case option.Some as b:
+		let base = try exprTo(pb, fb, b.Value, t)
+		let d = newLocal(fb, t)
+		emit(fb, ins(mir.OMove, d, base, -1, -1))
+		for i, v in vals {
+			if v >= 0 {
+				emit(fb, ins(mir.OSetField, d, v, i, -1))
+			}
+		}
+		return d
+	case option.None:
+	}
+	for i, v in vals {
+		if v < 0 {
+			vals[i] = zeroOf(pb, fb, tt.Fields[i].T)
+		}
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: vals})
+	d
+}
+
+// zeroOf is a local holding the zero value of t (a field a literal
+// leaves out).
+func zeroOf(pb mut Pb, fb mut Fb, t int) int {
+	let tt = pb.tab.Types[t]
+	if tt.Kind == mir.KString {
+		return constStr(pb, fb, "")
+	}
+	if tt.Kind == mir.KRecord || tt.Kind == mir.KTuple {
+		let mut xs = []int{}
+		for f in tt.Fields {
+			xs = xs.Append(zeroOf(pb, fb, f.T))
+		}
+		let d = newLocal(fb, t)
+		emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+		return d
+	}
+	if tt.Kind == mir.KSlice {
+		let d = newLocal(fb, t)
+		emit(fb, ins(mir.OSlice, d, -1, -1, -1))
+		return d
+	}
+	constInt(fb, t, 0)
+}
+
+// tuple is (a, b, …).
+func tuple(pb mut Pb, fb mut Fb, n dense.ID[syntax.Node], te syntax.TupleExpr, want int) int fails Refused {
+	let tr = fb.p.Tree
+	let t = typeOf(pb, *fb, n) catch {
+	case Refused as r:
+		if want < 0 {
+			return r
+		}
+		want
+	}
+	let tt = pb.tab.Types[t]
+	let k = syntax.Len(te.Elts)
+	if tt.Kind != mir.KTuple || tt.Fields.Len() != k {
+		return refuse("tuple: of type \(tt.Name)")
+	}
+	let mut xs = []int{}
+	for i in 0..k {
+		xs = xs.Append(try exprTo(pb, fb, syntax.Item(tr, te.Elts, i), tt.Fields[i].T))
+	}
+	let d = newLocal(fb, t)
+	emit(fb, mir.Ins{..ins(mir.ORec, d, -1, -1, -1), Xs: xs})
+	d
+}
