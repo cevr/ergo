@@ -1,6 +1,16 @@
 {
-  "about": "Mutants of compiler/check/modcheck, the self-hosted check as ergo check and ergo test run it.",
+  "about": "compiler/check/modcheck: ergo check's type check and the self-hosted check as ergo test runs it: every package loaded on its own ready queue, its diagnostics from the typed package (Diags), its parse failures (ParseFindings), and the program CheckLoaded hands the test command.",
   "mutants": [
+    {
+      "name": "driver-cli-check-drops-expr-diags",
+      "origin": "wf10 SELFHOST-DRIVER-CLI (re-anchored wf10 CHECK-ALL-IN-ONE r2: collectUnitDiags was deleted by 59652c0e21; modcheck.Diags reports the expression diagnostics since)",
+      "file": "compiler/check/modcheck/diags.ergo",
+      "decl": "Diags",
+      "from": "\tfor g in d.T.LookupDiags {\n\t\tlet parsed = d.K.Parsed[g.File]\n\t\tlet offset = syntax.NodePos(parsed, g.At)\n\t\tds = ds.Append(diag.Diag{File: g.File, Offset: offset, Length: syntax.NodeEnd(parsed, g.At) - offset, Code: g.Code, Message: g.Message})\n\t}\n",
+      "to": "\tfor g in d.T.LookupDiags {\n\t\tlet _ = g\n\t}\n",
+      "rule": "ergo check reports expression type and binding diagnostics from compiler/check/expr.",
+      "killers": ["compiler/cmd/ergo:CheckCmdChecksValidAndInvalidAndCycle"]
+    },
     {
       "name": "testexec-runs-bodies-checkloaded-skips-diagnostics",
       "origin": "wf10 TESTEXEC-RUNS-BODIES",

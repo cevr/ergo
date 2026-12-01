@@ -104,7 +104,7 @@ type World {
 
 func world() World {
 	World{Pc: []int{0, 0, 0, 0}, Ticket: []int{-1, -1, -1, -1}, MyGen: []int{0, 0, 0, 0}, Tasks: []int{0, 0, 0, 0},
-		Child: []bool{false, false, false, false}, Seen: []int{-1, -1, -1, -1}, Slot: []int{-1, -1}, Gen: []int{0, 0},
+		Child:      []bool{false, false, false, false}, Seen: []int{-1, -1, -1, -1}, Slot: []int{-1, -1}, Gen: []int{0, 0},
 		NextTicket: 0, Passed: false, Late: false, Handed: false, CrashHand: false, Stopped: false, Contended: false}
 }
 
@@ -350,18 +350,18 @@ func inOrder(w World) bool { !w.Passed }
 
 func noStartAfterSupersede(w World) bool { !w.Late }
 
-func overK(w World) bool          { !atMostK(w) }
-func keptPastCrash(w World) bool  { !crashFrees(w) }
-func starvedFill(w World) bool    { !startsWhenFree(w) }
-func passedOver(w World) bool     { !inOrder(w) }
-func lateStart(w World) bool      { !noStartAfterSupersede(w) }
+func overK(w World) bool         { !atMostK(w) }
+func keptPastCrash(w World) bool { !crashFrees(w) }
+func starvedFill(w World) bool   { !startsWhenFree(w) }
+func passedOver(w World) bool    { !inOrder(w) }
+func lateStart(w World) bool     { !noStartAfterSupersede(w) }
 
 // The witnesses.
 
-func contended(w World) bool  { w.Contended }
-func handed(w World) bool     { w.Handed }
+func contended(w World) bool   { w.Contended }
+func handed(w World) bool      { w.Handed }
 func crashHanded(w World) bool { w.CrashHand }
-func stopped(w World) bool    { w.Stopped }
+func stopped(w World) bool     { w.Stopped }
 func bothTasks(w World) bool {
 	for r in runners() {
 		if w.Tasks[r] == MaxTasks {
