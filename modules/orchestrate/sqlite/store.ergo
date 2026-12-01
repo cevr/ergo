@@ -7,16 +7,18 @@ import sync
 
 // Store is a transactional SQLite provider of orchestrate.Store writing events,
 // projections, and receipts atomically inside one BEGIN IMMEDIATE transaction.
-type Store { db option.Option[sqlite.DB], err string } implements orchestrate.Store
+type Store { db option.Option[sqlite.DB], reader option.Option[sqlite.DB], err string } implements orchestrate.Store
 
 // WALStore is a file-backed WAL SQLite provider of orchestrate.Store used to run
 // Store contract laws natively over real WAL files on disk.
-type WALStore { db option.Option[sqlite.DB], err string } implements orchestrate.Store
+type WALStore { db option.Option[sqlite.DB], reader option.Option[sqlite.DB], err string } implements orchestrate.Store
 
 // Open opens or initializes a file-backed WAL SQLite orchestrate Store at path,
-// enforcing CurrentSchemaVersion before accepting any writes.
+// enforcing CurrentSchemaVersion before accepting any writes, and opens the
+// second, read-only connection Query runs on.
 func Open(path string) Store fails orchestrate.StoreFailed needs go.Foreign {
-	let db = sqlite.Open(path) catch {
+	let (writePath, readPath) = connectionPaths(path)
+	let db = sqlite.Open(writePath) catch {
 	case sql.Unique as e:
 		return orchestrate.StoreFailed{Reason: "open unique: " + e.Constraint}
 	case sql.Serialization as e:
@@ -30,7 +32,13 @@ func Open(path string) Store fails orchestrate.StoreFailed needs go.Foreign {
 	case sql.Other as e:
 		return orchestrate.StoreFailed{Reason: "open failed: " + e.Message}
 	}
-	try initStore(db)
+	let st = try initStore(db)
+	let reader = openReader(readPath) catch {
+	case orchestrate.StoreFailed as e:
+		sqlite.CloseQuietly(db)
+		return e
+	}
+	Store{..st, reader: option.Some[sqlite.DB]{Value: reader}}
 }
 
 // OpenMemory opens a private in-memory SQLite orchestrate Store.
@@ -42,7 +50,7 @@ func OpenMemory() Store fails orchestrate.StoreFailed needs go.Foreign {
 func NewStore() Store needs go.Foreign {
 	OpenMemory() catch {
 	case orchestrate.StoreFailed as e:
-		Store{db: option.None, err: e.Reason}
+		Store{db: option.None, reader: option.None, err: e.Reason}
 	}
 }
 
@@ -50,13 +58,18 @@ func NewStore() Store needs go.Foreign {
 func NewWALStore() WALStore needs go.Foreign {
 	let st = openLawFileWAL() catch {
 	case orchestrate.StoreFailed as e:
-		Store{db: option.None, err: e.Reason}
+		Store{db: option.None, reader: option.None, err: e.Reason}
 	}
-	WALStore{db: st.db, err: st.err}
+	WALStore{db: st.db, reader: st.reader, err: st.err}
 }
 
-// Close closes the underlying SQLite connection pool.
+// Close closes the read-only connection and the underlying SQLite connection pool.
 func Close(s Store) fails orchestrate.StoreFailed needs go.Foreign {
+	match s.reader {
+	case option.Some[sqlite.DB] as r:
+		sqlite.CloseQuietly(r.Value)
+	case option.None:
+	}
 	let db = try openDB(s.db, s.err)
 	db.Close() catch {
 	case sql.Closed as e:
@@ -104,7 +117,7 @@ func initStore(db sqlite.DB) Store fails orchestrate.StoreFailed needs go.Foreig
 		sqlite.CloseQuietly(db)
 		return orchestrate.StoreFailed{Reason: "init failed: " + e.Message}
 	}
-	Store{db: option.Some[sqlite.DB]{Value: db}, err: ""}
+	Store{db: option.Some[sqlite.DB]{Value: db}, reader: option.None, err: ""}
 }
 
 func executeOn(opt option.Option[sqlite.DB], err string, env orchestrate.Envelope) orchestrate.ExecuteResult fails orchestrate.NotFound | orchestrate.AlreadyExists | orchestrate.InvalidTransition | orchestrate.CommandReused | orchestrate.InvalidInput | orchestrate.Unverified | orchestrate.NotAcceptedHead | orchestrate.LaneHeld | orchestrate.NotOwner | orchestrate.LandingBusy | orchestrate.StaleHead | orchestrate.NoLease | orchestrate.StoreFailed needs go.Foreign {
@@ -474,6 +487,7 @@ func resetStoreData(st Store) Store fails orchestrate.StoreFailed needs go.Forei
 				"DELETE FROM decisions",
 				"DELETE FROM landings",
 				"DELETE FROM event_log",
+				"DELETE FROM sessions",
 				"DELETE FROM events",
 				"DELETE FROM commands",
 				"UPDATE schema_meta SET next_question_id = 1, next_event_id = 1 WHERE id = 1",

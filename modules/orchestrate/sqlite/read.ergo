@@ -1,0 +1,190 @@
+import github.com/cevr/ergo/modules/orchestrate/orchestrate
+import github.com/cevr/ergo/modules/sqlite/sqlite
+import hex
+import json
+import option
+import sql
+import strconv
+import strings
+import sync
+import time
+
+let memoryStores = sync.NewRef(0)
+
+// connectionPaths is the path the writing connection opens and the URI the
+// read-only one opens: a file opened again with mode=ro, or for :memory: a
+// named shared-cache memory database both connections see.
+func connectionPaths(path string) (string, string) {
+	if path == ":memory:" {
+		let n = sync.Modify(memoryStores, func(c int) (int, int) { (c + 1, c + 1) })
+		let name = "file:orchestrate-memory-\(n)?mode=memory&cache=shared"
+		return (name, name + "&_pragma=query_only(1)")
+	}
+	if strings.HasPrefix(path, "file:") {
+		let sep = if strings.Contains(path, "?") { "&" } else { "?" }
+		return (path, path + sep + "mode=ro&_pragma=query_only(1)")
+	}
+	let escaped = strings.ReplaceAll(strings.ReplaceAll(strings.ReplaceAll(path, "%", "%25"), "?", "%3f"), "#", "%23")
+	(path, "file:" + escaped + "?mode=ro&_pragma=query_only(1)")
+}
+
+func openReader(uri string) sqlite.DB fails orchestrate.StoreFailed needs go.Foreign {
+	sqlite.OpenWith(uri, sqlite.Options{BusyTimeoutMs: 5000, WAL: false, ForeignKeys: false, Synchronous: ""}) catch {
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{Reason: "open reader unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{Reason: "open reader busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{Reason: "open reader deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{Reason: "open reader timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{Reason: "open reader closed: " + e.Message}
+	case sql.Other as e:
+		return orchestrate.StoreFailed{Reason: "open reader failed: " + e.Message}
+	}
+}
+
+// Query runs one statement ReadStatement admits on the read-only connection,
+// wrapped so that SQLite stops at limit+1 rows.
+func Query(s Store, text string, limit int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed needs go.Foreign {
+	try queryOn(s.reader, s.err, text, limit)
+}
+
+// Query runs one statement ReadStatement admits on the WAL store's read-only
+// connection, wrapped so that SQLite stops at limit+1 rows.
+func Query(w WALStore, text string, limit int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.QueryUnsupported | orchestrate.StoreFailed needs go.Foreign {
+	try queryOn(w.reader, w.err, text, limit)
+}
+
+func queryOn(reader option.Option[sqlite.DB], err string, text string, limit int) orchestrate.QueryResult fails orchestrate.InvalidInput | orchestrate.StoreFailed needs go.Foreign {
+	let stmt = try orchestrate.ReadStatement(text)
+	let rows = try readerRows(reader, err, "SELECT * FROM (\n" + stmt + "\n) LIMIT " + strconv.Itoa(limit + 1))
+	let mut columns = []string{}
+	let mut out = [][]orchestrate.Cell{}
+	for row in rows {
+		if out.Len() == limit {
+			break
+		}
+		columns = row.Columns
+		let mut cells = []orchestrate.Cell{}
+		for v in row.Values {
+			cells = cells.Append(cellOf(v))
+		}
+		out = out.Append(cells)
+	}
+	orchestrate.QueryResult{Columns: columns, Rows: out, Truncated: rows.Len() > limit}
+}
+
+// readerRows runs stmt as it is on the read-only connection: Query's path
+// after ReadStatement, and the path QueryNeverWrites drives writes through
+// to show that the connection itself refuses them.
+func readerRows(reader option.Option[sqlite.DB], err string, stmt string) []sql.Row fails orchestrate.InvalidInput | orchestrate.StoreFailed needs go.Foreign {
+	let db = try openDB(reader, err)
+	db.Query(stmt, []sql.Value{}) catch {
+	case sql.Other as e:
+		let code = strconv.Atoi(e.Code) catch {
+		case strconv.Malformed, strconv.OutOfRange:
+			-1
+		}
+		if code % 256 == 1 || code % 256 == 8 {
+			return orchestrate.InvalidInput{Field: "sql", Why: e.Message}
+		}
+		return orchestrate.StoreFailed{Reason: "query failed (" + e.Code + "): " + e.Message}
+	case sql.Unique as e:
+		return orchestrate.StoreFailed{Reason: "query unique: " + e.Constraint}
+	case sql.Serialization as e:
+		return orchestrate.StoreFailed{Reason: "query busy: " + e.Message}
+	case sql.Deadlock as e:
+		return orchestrate.StoreFailed{Reason: "query deadlock: " + e.Message}
+	case sql.Timeout as e:
+		return orchestrate.StoreFailed{Reason: "query timeout: " + e.Message}
+	case sql.Closed as e:
+		return orchestrate.StoreFailed{Reason: "query closed: " + e.Message}
+	}
+}
+
+func cellOf(v sql.Value) orchestrate.Cell {
+	match v {
+	case sql.Null:
+		orchestrate.CellNull
+	case sql.Int as n:
+		orchestrate.CellInt{Value: n.N}
+	case sql.Float as f:
+		orchestrate.CellReal{Value: f.F}
+	case sql.Bool as b:
+		orchestrate.CellInt{Value: if b.B { int64(1) } else { int64(0) }}
+	case sql.Text as t:
+		orchestrate.CellText{Value: t.S}
+	case sql.Bytes as b:
+		orchestrate.CellBlob{Hex: hex.Encode(strings.FromBytes(b.B))}
+	case sql.Stamp as s:
+		orchestrate.CellText{Value: s.At.Format(time.RFC3339)}
+	}
+}
+
+// Session looks up one session row by its id.
+func Session(s Store, id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(s.db, s.err, func() option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx { try querySessionTx(id) })
+}
+
+// Session looks up one session row by its id on WALStore.
+func Session(w WALStore, id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs go.Foreign {
+	try readOn(w.db, w.err, func() option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx { try querySessionTx(id) })
+}
+
+func querySessionTx(id string) option.Option[orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
+	let rows = try queryTx("SELECT session_json FROM sessions WHERE id = ?", []sql.Value{sql.Text{S: id}})
+	if rows.Len() == 0 {
+		return option.None
+	}
+	option.Some[orchestrate.Session]{Value: try decodeSession(try textAt(rows[0], 0, "session_json"))}
+}
+
+func querySessionsTx() Map[string, orchestrate.Session] fails orchestrate.StoreFailed needs sql.Tx {
+	let mut out = Map[string, orchestrate.Session]{}
+	for row in try queryTx("SELECT session_json FROM sessions ORDER BY id", []sql.Value{}) {
+		let s = try decodeSession(try textAt(row, 0, "session_json"))
+		out = out.Put(s.ID, s)
+	}
+	out
+}
+
+func writeSessionTx(s orchestrate.Session) fails orchestrate.StoreFailed needs sql.Tx {
+	let roundVal = match s.Round {
+	case option.Some[int] as n:
+		sql.Int{N: int64(n.Value)}
+	case option.None:
+		sql.Null
+	}
+	let _ = try execTx(
+		"INSERT OR REPLACE INTO sessions (id, rev, repo, run, unit_id, role, round, parent, agent, model, host, started, ended, outcome, verdict, file, head, session_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		[]sql.Value{
+			sql.Text{S: s.ID},
+			sql.Int{N: int64(s.Rev)},
+			optTextVal(s.Repo),
+			optTextVal(s.Run),
+			optTextVal(s.Unit),
+			optTextVal(s.Role),
+			roundVal,
+			optTextVal(s.Parent),
+			optTextVal(s.Agent),
+			optTextVal(s.Model),
+			optTextVal(s.Host),
+			optTextVal(s.Started),
+			optTextVal(s.Ended),
+			optTextVal(s.Outcome),
+			optTextVal(s.Verdict),
+			optTextVal(s.File),
+			optTextVal(s.Head),
+			sql.Text{S: json.Encode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, s)},
+		},
+	)
+}
+
+func decodeSession(text string) orchestrate.Session fails orchestrate.StoreFailed {
+	json.Decode(json.Codec[orchestrate.Session]{MaxBytes: 0, MaxDepth: 0}, text) catch {
+	case _:
+		return orchestrate.StoreFailed{Reason: "corrupt session json"}
+	}
+}

@@ -237,6 +237,8 @@ func applyEventSQL(ev orchestrate.Event, seq int) fails orchestrate.StoreFailed 
 				sql.Text{S: l.LandedAt},
 			},
 		)
+	case orchestrate.SessionReported as e:
+		try writeSessionTx(e.Session)
 	case orchestrate.LedgerEventAppended as e:
 		let entry = e.Event
 		let _ = try execTx(
@@ -357,6 +359,7 @@ func loadStateTx() orchestrate.State fails orchestrate.StoreFailed needs sql.Tx 
 		EventLogSourceKeys: eventSourceKeys,
 		NextEventID:        try nextEventIDTx(),
 		Commands:           commands,
+		Sessions:           try querySessionsTx(),
 	}
 }
 
@@ -460,6 +463,13 @@ func loadScopeTx(env orchestrate.Envelope) orchestrate.State fails orchestrate.S
 			keys = keys.Put(orchestrate.EventSourceKey{Repo: c.Repo, Run: c.Run, SourceKey: sk}, eid)
 		}
 		try scopeRunTx(orchestrate.State{..out, EventLogSourceKeys: keys}, c.Repo, c.Run)
+	case orchestrate.ReportSession as c:
+		match try querySessionTx(c.Session) {
+		case option.Some[orchestrate.Session] as s:
+			orchestrate.State{..out, Sessions: out.Sessions.Put(c.Session, s.Value)}
+		case option.None:
+			out
+		}
 	}
 }
 

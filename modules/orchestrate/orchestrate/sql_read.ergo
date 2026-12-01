@@ -1,0 +1,139 @@
+import json
+import strings
+
+// QueryInput is one read-only SQL statement over the ledger's tables and the most rows to return (default 50, at most 500).
+type QueryInput {
+	SQL   string,
+	Limit json.Optional[int],
+}
+
+// QueryResult is the rows a query returned, each a list of cells in Columns' order; Truncated when the statement had more rows than the limit.
+type QueryResult {
+	Columns   []string,
+	Rows      [][]Cell,
+	Truncated bool,
+}
+
+// CellNull is an SQL NULL.
+type CellNull {}
+
+// CellInt is an SQL integer.
+type CellInt { Value int64 }
+
+// CellReal is an SQL floating-point number.
+type CellReal { Value float64 }
+
+// CellText is an SQL text value.
+type CellText { Value string }
+
+// CellBlob is an SQL blob, as hexadecimal text.
+type CellBlob { Hex string }
+
+// Cell is one value of a query's row, by its SQL storage class.
+type Cell = CellNull | CellInt | CellReal | CellText | CellBlob
+
+// QueryUnsupported is the refusal of a store that keeps no SQL tables to answer a query.
+type QueryUnsupported { Store string }
+
+// ReadStatement is text as the one query it holds, without a closing semicolon: it must start with SELECT, WITH or VALUES, hold one statement and close every string, identifier and comment it opens; anything else is InvalidInput on "sql". The read-only connection, not this check, is what keeps a store unwritten.
+func ReadStatement(text string) string fails InvalidInput {
+	let b = text.Bytes()
+	let n = b.Len()
+	let mut i = 0
+	let mut end = -1
+	let mut first = ""
+	for i < n {
+		let ch = b[i]
+		if end >= 0 {
+			if ch == byte('-') && i+1 < n && b[i+1] == byte('-') {
+				i = skipLine(b, i)
+				continue
+			}
+			if ch == byte('/') && i+1 < n && b[i+1] == byte('*') {
+				i = try skipBlock(b, i)
+				continue
+			}
+			if !isSpace(ch) {
+				return InvalidInput{Field: "sql", Why: "must hold one statement"}
+			}
+			i = i + 1
+			continue
+		}
+		if ch == byte('-') && i+1 < n && b[i+1] == byte('-') {
+			i = skipLine(b, i)
+		} else if ch == byte('/') && i+1 < n && b[i+1] == byte('*') {
+			i = try skipBlock(b, i)
+		} else if ch == byte('\'') || ch == byte('"') || ch == byte('`') {
+			i = try skipQuoted(b, i, ch)
+		} else if ch == byte('[') {
+			i = try skipQuoted(b, i, byte(']'))
+		} else if ch == byte(';') {
+			end = i
+			i = i + 1
+		} else if first == "" && isWord(ch) {
+			let mut j = i
+			for j < n && isWord(b[j]) {
+				j = j + 1
+			}
+			first = strings.ToUpper(strings.FromBytes(b[i:j]))
+			i = j
+		} else {
+			i = i + 1
+		}
+	}
+	if first != "SELECT" && first != "WITH" && first != "VALUES" {
+		return InvalidInput{Field: "sql", Why: "must be one SELECT, WITH or VALUES statement"}
+	}
+	if end >= 0 {
+		return strings.FromBytes(b[0:end])
+	}
+	text
+}
+
+func isSpace(ch byte) bool {
+	ch == byte(' ') || ch == byte('\t') || ch == byte('\n') || ch == byte('\r') || ch == byte('\f') || ch == byte('\v')
+}
+
+func isWord(ch byte) bool {
+	(ch >= byte('a') && ch <= byte('z')) || (ch >= byte('A') && ch <= byte('Z')) || (ch >= byte('0') && ch <= byte('9')) || ch == byte('_')
+}
+
+func skipLine(b []byte, at int) int {
+	let mut i = at + 2
+	for i < b.Len() && b[i] != byte('\n') {
+		i = i + 1
+	}
+	i
+}
+
+func skipBlock(b []byte, at int) int fails InvalidInput {
+	let mut i = at + 2
+	for i+1 < b.Len() {
+		if b[i] == byte('*') && b[i+1] == byte('/') {
+			return i + 2
+		}
+		i = i + 1
+	}
+	InvalidInput{Field: "sql", Why: "a comment is not closed"}
+}
+
+func skipQuoted(b []byte, at int, close byte) int fails InvalidInput {
+	let mut i = at + 1
+	for i < b.Len() {
+		if b[i] == close {
+			if close != byte(']') && i+1 < b.Len() && b[i+1] == close {
+				i = i + 2
+				continue
+			}
+			return i + 1
+		}
+		i = i + 1
+	}
+	InvalidInput{Field: "sql", Why: "a quoted name or string is not closed"}
+}
+
+// Query runs one read-only SQL statement over the store's tables and returns at most the limit's rows.
+func Query(s Service, req QueryInput) QueryResult fails InvalidInput | QueryUnsupported | StoreFailed {
+	let limit = try parsePageLimit(req.Limit)
+	try s.store.Query(req.SQL, limit)
+}

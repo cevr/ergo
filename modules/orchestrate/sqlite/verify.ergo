@@ -485,7 +485,7 @@ func CheckVersionFence(_ livePersistence, futureBump int) bool needs go.Foreign 
 	let opened = Open(path) catch {
 	case orchestrate.StoreFailed:
 		refused = true
-		Store{db: option.None, err: "refused"}
+		Store{db: option.None, reader: option.None, err: "refused"}
 	}
 	if !refused {
 		opened.Close() catch {
