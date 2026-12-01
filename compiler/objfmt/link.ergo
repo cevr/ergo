@@ -456,6 +456,18 @@ func linkResolve(ls mut linkSet, defs Map[string, linkDef]) fails NotLinked {
 		let first = int(ls.ins[i].d.FirstGlobal)
 		for s in first..ls.ins[i].d.SymNames.Len() {
 			if ls.ins[i].d.SymShndx[s] != uint32(0) {
+				// A weak definition another input's definition won (a type
+				// descriptor two objects both emit) is that one: every
+				// reference, this input's own too, reaches one address.
+				if ls.ins[i].d.SymBinds[s] == BindWeak {
+					match defs.Get(ls.ins[i].d.SymNames[s]) {
+					case option.Some{Value: def}:
+						if def.input != i {
+							ls.ins[i].symAt[s] = ls.ins[def.input].symAt[def.sym]
+						}
+					case option.None:
+					}
+				}
 				continue
 			}
 			let name = ls.ins[i].d.SymNames[s]
@@ -1060,6 +1072,76 @@ func linkRefusal(objs [][]byte) string {
 		return n.Op + ": " + n.Reason
 	}
 	""
+}
+
+// descObject is an object that defines the weak symbol ergo.desc.t (8
+// bytes of .rodata holding id, as a type's descriptor would) and the
+// function name, which calls next (unless it is "") and loads ergo.desc.t's
+// address into rax.
+func descObject(name string, next string, id uint64) []byte fails UndefinedLabel | ObjError {
+	let mut o = NewObject(ArchX86_64)
+	let mut bs = []byte{}
+	for k in 0..8 {
+		bs = bs.Append(byte((id >> uint64(8*k)) & uint64(0xFF)))
+	}
+	let off = o.AppendRodataBytes(bs, uint32(8))
+	let d = o.AddSym(SymSpec{Name: "ergo.desc.t", Bind: BindWeak, Kind: SymObject, Sec: SecRodata, Value: uint64(off), Size: uint64(8)})
+	let mut a = NewAmd64Asm()
+	a.Prologue(uint32(0))
+	if next != "" {
+		a.CallSym(o.EnsureUndefSym(next))
+	}
+	a.LeaRipSym(X64Rax, d, uint64(0))
+	a.Epilogue(uint32(0))
+	let _ = try EmitAmd64Func(&o, name, BindGlobal, &a)
+	try WriteELF64(o)
+}
+
+// leaTarget is the address the first lea rax, [rip+disp32] at or after
+// the linked function at addr loads, or 0.
+func leaTarget(l Linked, addr uint64) uint64 {
+	let mut p = int(addr - LinkBase)
+	for p+7 <= l.Image.Len() {
+		if l.Image[p] == byte(0x48) && l.Image[p+1] == byte(0x8D) && l.Image[p+2] == byte(0x05) {
+			let mut disp = uint64(0)
+			for k in 0..4 {
+				disp = disp | (uint64(l.Image[p+3+k]) << uint64(8*k))
+			}
+			let high uint64 = 0xFFFFFFFF00000000
+			let signed = if disp >= uint64(0x80000000) { disp | high } else { disp }
+			return LinkBase + uint64(p+7) + signed
+		}
+		p = p + 1
+	}
+	uint64(0)
+}
+
+// OneDescriptorPerType: two objects that each define the same weak
+// descriptor symbol, in either order, link to one copy: both objects'
+// loads of it (each its own definition, as compiled) reach the one
+// address the image names.
+law OneDescriptorPerType(seed uint32) {
+	let golden uint64 = 0x9E3779B97F4A7C15
+	let id = uint64(seed) * golden
+	let a = descObject("d0", "d1", id) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let b = descObject("d1", "", id) catch {
+	case UndefinedLabel, ObjError:
+		return false
+	}
+	let start = WriteELF64(DevStartX64("d0")) catch {
+	case ObjError:
+		return false
+	}
+	let objs = if seed%uint32(2) == uint32(0) { [][]byte{start, a, b} } else { [][]byte{start, b, a} }
+	let l = LinkExecutable(LinkELF64, objs, DevStartSym) catch {
+	case NotLinked:
+		return false
+	}
+	let at = linkSym(l, "ergo.desc.t")
+	at != uint64(0) && leaTarget(l, linkSym(l, "d0")) == at && leaTarget(l, linkSym(l, "d1")) == at
 }
 
 // LinkKeepsWhatIsReached: the link keeps exactly the objects the entry
