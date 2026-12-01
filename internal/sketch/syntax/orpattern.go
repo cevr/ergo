@@ -94,6 +94,68 @@ func each(child, x Expr, mk func(Expr) Expr) []Expr {
 	return out
 }
 
+// letAlternatives is list with each local `let P = e` whose pattern holds
+// an or-pattern made the match it means (FK7b): `match e { case
+// alternatives: rest }`, where rest is the statements after the let in
+// list, so the alternatives' names bind over them as the let's would.
+// The match's From says it was a let; the checker checks it as one
+// (rows.md, Totality 6) and every later consumer reads the match. The
+// parser refuses such a let with a type or with mut.
+func letAlternatives(list []Stmt) []Stmt {
+	for i := len(list) - 1; i >= 0; i-- {
+		d, ok := list[i].(*DeclStmt)
+		if !ok || len(d.Decl.Specs) != 1 {
+			continue
+		}
+		spec := d.Decl.Specs[0]
+		if spec.Pattern == nil || len(spec.Values) != 1 || !holdsOr(spec.Pattern) {
+			continue
+		}
+		rest := append([]Stmt(nil), list[i+1:]...)
+		m := alternativesMatch(d.Decl.Var, spec.Assign, spec.Values[0], spec.Pattern, rest, "let")
+		list = append(list[:i:i], m)
+	}
+	return list
+}
+
+// forAlternatives makes a for whose element pattern holds an or-pattern
+// bind the element to a name of its own and match it on each iteration
+// (FK7b): `for k, v in x { b }` is `for k, e in x { match e { case
+// alternatives of v: b } }`. The name is no Ergo identifier, so no source
+// name meets it.
+func forAlternatives(s *RangeStmt) {
+	if s.Value == nil || !holdsOr(s.Value) {
+		return
+	}
+	pat := s.Value
+	elem := &Ident{NamePos: pat.Pos(), Name: forElement}
+	s.Value = elem
+	use := &Ident{NamePos: pat.Pos(), Name: forElement}
+	m := alternativesMatch(s.For, s.Body.Lbrace, use, pat, s.Body.List, "for")
+	s.Body = &BlockStmt{Lbrace: s.Body.Lbrace, List: []Stmt{m}, Rbrace: s.Body.Rbrace}
+}
+
+// forElement is the name a for with alternatives binds its element to.
+const forElement = "for·element"
+
+// alternativesMatch is `match subject { case alternatives of pat: body }`
+// at kw, made from a let's or a for's pattern. Its Lbrace is the let's `=`
+// (the for's `{`), so the let reads back as written (decode_view_test.go
+// asWritten).
+func alternativesMatch(kw, lbrace Pos, subject, pat Expr, body []Stmt, from string) *TypeSwitchStmt {
+	cl := &CaseClause{Case: pat.Pos(), List: expandPattern(pat), Written: []Expr{pat}, Colon: pat.End(), Body: body}
+	return &TypeSwitchStmt{Switch: kw, Subjects: []*TypeGuard{{X: subject}}, Lbrace: lbrace, Clauses: []*CaseClause{cl}, Rbrace: lastEnd(body, pat.End()) - 1, From: from}
+}
+
+// lastEnd is where the last statement of body ends, or end for none: the
+// made match spans what it holds.
+func lastEnd(body []Stmt, end Pos) Pos {
+	if len(body) == 0 {
+		return end
+	}
+	return body[len(body)-1].End()
+}
+
 // product is one copy of x per combination of its elements' patterns,
 // the first element varying slowest; x itself when no element holds an
 // alternative.

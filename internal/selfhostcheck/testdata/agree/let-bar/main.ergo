@@ -1,0 +1,43 @@
+// A let's and a for's pattern take alternatives with |, as a case's do:
+// together they match every value, and each binds the same names
+// (rows.md, Totality 6; grammar.md, Statements).
+type Wide = Small{N int} | Big{N int}
+
+func size(w Wide) int {
+	let Small{n} | Big{n} = w
+	n
+}
+
+func pair(w Wide, b int) int {
+	let (Small{n} | Big{n}, m) = (w, b)
+	n + m
+}
+
+func sum(ws []Wide) int {
+	let mut t = 0
+	for Small{n} | Big{n} in ws {
+		t = t + n
+	}
+	t
+}
+
+type Part = Left{} | Right{}
+
+type Holder = OnLeft{P Left} | OnRight{P Right}
+
+// side binds p at the join of Left and Right, Part, so both cases are
+// reachable.
+func side(h Holder) int {
+	let OnLeft{p} | OnRight{p} = h
+	match p {
+	case Left:
+		1
+	case Right:
+		2
+	}
+}
+
+func main() needs Console {
+	let ws = []Wide{Small{1}, Big{2}}
+	Console.Println("\(size(ws[1])) \(pair(ws[0], 3)) \(sum(ws)) \(side(OnRight{Right}))")
+}
