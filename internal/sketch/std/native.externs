@@ -69,6 +69,7 @@ math/bits.RotateLeft64	bits	rotateLeft64
 math/bits.RotateLeft32	bits	rotateLeft32
 ergo.local/prototype/runtime/v1.BitsAdd64	bits	add64
 ergo.local/prototype/runtime/v1.BitsSub64	bits	sub64
+math/bits.Sub64	bits	sub64
 math.Abs	math	abs
 math.IsNaN	math	isNaN
 math.IsInf	math	isInf
@@ -138,6 +139,7 @@ math/bits.OnesCount64	c	ergo_std_ones_count64	uint64	int
 math/bits.TrailingZeros64	c	ergo_std_trailing_zeros64	uint64	int
 math/bits.LeadingZeros64	c	ergo_std_leading_zeros64	uint64	int
 ergo.local/prototype/runtime/v1.BitsMul64	c	ergo_std_mul64	uint64,uint64	uint64,uint64
+math/bits.Mul64	c	ergo_std_mul64	uint64,uint64	uint64,uint64
 ergo.local/prototype/runtime/v1.BitsDiv64	c	ergo_std_div64	uint64,uint64,uint64	uint64,uint64
 math.Float64bits	c	ergo_std_float64_bits	float64	uint64
 math.Float64frombits	c	ergo_std_float64_frombits	uint64	float64
