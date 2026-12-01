@@ -47,32 +47,36 @@ type eltFact { keyed bool, key string, evident string }
 
 type recordIndex { recs Map[string, recordShape], types Map[string, bool] }
 
-// RecordFactsOf is u's RecordFacts, read from its trees. A package outside
-// the workspace (Dependency) has no literal the rules report, so its
-// sites are not read.
+// RecordFactsOf is u's RecordFacts, read from its trees: its bind files'
+// when it has one per file, else its files'. A package outside the
+// workspace (Dependency) has no literal the rules report, so its sites
+// are not read.
 func RecordFactsOf(u UnitInput) RecordFacts {
 	let mut names = []string{}
 	let mut records = []namedShape{}
 	let mut sites = []literalSite{}
+	let binds = u.BindFiles.Len() == u.Files.Len()
 	for fIdx, f in u.Files {
-		if f.Parsed.Failed {
+		let p = if binds { u.BindFiles[fIdx].Parsed } else { f.Parsed }
+		if p.Failed {
 			continue
 		}
-		let t = f.Parsed.Tree
+		let t = p.Tree
 		let fl = syntax.FileOf(t, syntax.Root(t))
 		for i in 0..syntax.Len(fl.Decls) {
 			match syntax.ViewOf(t, syntax.Item(t, fl.Decls, i)) {
 			case syntax.TypeDecl as td:
-				names = names.Append(types.NameText(f.Parsed, td.Name))
+				names = names.Append(types.NameText(p, td.Name))
 			case _:
 			}
 		}
-		for r in types.Records(f.Parsed, u.Path == "prelude") {
+		for r in types.Records(p, u.Path == "prelude") {
 			names = names.Append(r.Name)
-			records = records.Append(namedShape{name: r.Name, shape: recordShapeOf(f.Parsed, r)})
+			let shape = recordShapeOf(p, r)
+			records = records.Append(namedShape{name: r.Name, shape: shape})
 		}
 		if !u.Dependency {
-			literalSites(f, fIdx, &sites)
+			literalSites(p, f.Src, fIdx, &sites)
 		}
 	}
 	RecordFacts{types: names, records: records, sites: sites}
@@ -114,11 +118,10 @@ func recordShapeOf(p syntax.Parsed, r types.Record) recordShape {
 // report: those with a written record type and no base that hold one
 // element keyed by a name (one-field-key) or whose type has type
 // arguments (redundant-type-args).
-func literalSites(f FileInput, fIdx int, out mut []literalSite) {
-	let p = f.Parsed
+func literalSites(p syntax.Parsed, src string, fIdx int, out mut []literalSite) {
 	let t = p.Tree
 	let imports = fileImportAliasesDecls(p)
-	let lines = syntax.LinesOf(f.Src)
+	let lines = syntax.LinesOf(src)
 	for i in 0..syntax.NumNodes(t) {
 		let node = syntax.NodeAt(t, i)
 		if syntax.KindOf(t, node) != syntax.KCompositeLit {
@@ -211,35 +214,43 @@ func writtenRecord(p syntax.Parsed, ty dense.ID[syntax.Node], imports Map[string
 	}
 }
 
-// recordFactsOf is each unit's RecordFacts, in the order of inp's units,
-// and the index of the records of them and of w's imported packages, by
-// each package's path: a package's facts from its WorkspacePackage when
-// the run kept them in place of its trees, else from its trees.
-func recordFactsOf(inp Input, w Workspace) ([]RecordFacts, recordIndex) {
+// readFacts is the record facts read from the trees of each unit of inp
+// whose package carries none (at gives each unit's place in them, -1 for
+// one that carries its own), and the index of the records of every unit
+// and of w's imported packages, by each package's path. Facts a package
+// carries are read where they are, never copied.
+func readFacts(inp Input, w Workspace) ([]RecordFacts, []int, recordIndex) {
 	let mut ix = recordIndex{recs: Map[string, recordShape]{}, types: Map[string, bool]{}}
 	let mut paths = slices.Repeat([]string{""}, inp.Units.Len())
-	let mut kept = slices.Repeat([]option.Option[PackageCopies]{option.None}, inp.Units.Len())
-	for wp in w.Packages {
+	let mut carrier = slices.Repeat([]int{-1}, inp.Units.Len())
+	for pi, wp in w.Packages {
 		if wp.Unit >= 0 && wp.Unit < inp.Units.Len() {
 			paths[wp.Unit] = wp.Path
-			kept[wp.Unit] = wp.Copies
+			if wp.Copies != option.None {
+				carrier[wp.Unit] = pi
+			}
 		}
 	}
-	let mut facts = []RecordFacts{}
+	let mut fresh = []RecordFacts{}
+	let mut at = slices.Repeat([]int{-1}, inp.Units.Len())
 	for ui, u in inp.Units {
-		let fx = match kept[ui] {
-		case option.Some{c}:
-			c.Records
-		case option.None:
-			RecordFactsOf(u)
+		let path = if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }
+		if carrier[ui] >= 0 {
+			match w.Packages[carrier[ui]].Copies {
+			case option.Some{c}:
+				indexRecords(&ix, path, c.Records)
+			case option.None:
+			}
+		} else {
+			at[ui] = fresh.Len()
+			fresh = fresh.Append(RecordFactsOf(u))
+			indexRecords(&ix, path, fresh[at[ui]])
 		}
-		indexRecords(&ix, if paths[ui] != "" { paths[ui] } else { unitPkgPath(u) }, fx)
-		facts = facts.Append(fx)
 	}
 	for ip in w.Imported {
 		indexRecords(&ix, ip.Path, ip.Facts)
 	}
-	(facts, ix)
+	(fresh, at, ix)
 }
 
 func indexRecords(ix mut recordIndex, path string, fx RecordFacts) {
@@ -280,25 +291,36 @@ func CheckRecordLiterals(inp Input, w Workspace, oneSev uint8, argsSev uint8, ou
 	if oneSev == SeverityOff && argsSev == SeverityOff {
 		return
 	}
-	let (facts, ix) = recordFactsOf(inp, w)
+	let (fresh, at, ix) = readFacts(inp, w)
 	for wp in w.Packages {
-		if wp.Generated || wp.Unit < 0 || wp.Unit >= facts.Len() {
+		if wp.Generated || wp.Unit < 0 || wp.Unit >= at.Len() {
 			continue
 		}
-		for s in facts[wp.Unit].sites {
-			if s.file >= wp.Files.Len() {
-				continue
+		match wp.Copies {
+		case option.Some{c}:
+			judgeSites(c.Records.sites, wp, ix, oneSev, argsSev, out)
+		case option.None:
+			if at[wp.Unit] >= 0 {
+				judgeSites(fresh[at[wp.Unit]].sites, wp, ix, oneSev, argsSev, out)
 			}
-			match recordOf(s, wp.Path, ix) {
-			case option.Some{shape}:
-				if oneSev != SeverityOff {
-					oneFieldKey(s, shape, wp.Files[s.file], oneSev, out)
-				}
-				if argsSev != SeverityOff {
-					redundantTypeArgs(s, shape, wp.Files[s.file], argsSev, out)
-				}
-			case option.None:
+		}
+	}
+}
+
+func judgeSites(sites []literalSite, wp WorkspacePackage, ix recordIndex, oneSev uint8, argsSev uint8, out mut []Finding) {
+	for s in sites {
+		if s.file >= wp.Files.Len() {
+			continue
+		}
+		match recordOf(s, wp.Path, ix) {
+		case option.Some{shape}:
+			if oneSev != SeverityOff {
+				oneFieldKey(s, shape, wp.Files[s.file], oneSev, out)
 			}
+			if argsSev != SeverityOff {
+				redundantTypeArgs(s, shape, wp.Files[s.file], argsSev, out)
+			}
+		case option.None:
 		}
 	}
 }

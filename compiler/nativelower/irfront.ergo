@@ -85,7 +85,8 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 	case ir.Malformed as m:
 		return nativeplan.Refuse("ir", "read", m.Why)
 	}
-	let (instanced, instanceSigs) = instanceMethods(head, whole)
+	let (methods, instanceSigs) = instanceMethods(head, whole)
+	let instanced = TabsFolded(methods, head.Tabs, head.Vars)
 	let file = match head.Entry {
 	case option.Some[ir.HeadEntry] as e:
 		if reach { Reached(instanced, e.Value.Func) } else { instanced }
@@ -156,7 +157,7 @@ func unitOf(src IRSource, reach bool) (native.Unit, ir.Head) fails nativeplan.No
 // function, its name then its ops' names. The counted guards read it.
 func OpsOfIR(src IRSource) []string fails nativeplan.NotLowered {
 	let (u, _) = try UnitOfIR(src)
-	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows))))))
+	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(u), try externsUsed(u.IR, src.Rows)))))))
 	let mut out = []string{}
 	for f in p.Funcs {
 		let mut b = strings.NewBuilder()
@@ -204,7 +205,46 @@ func buildUnit(src IRSource, u native.Unit, head ir.Head, count bool) []byte fai
 	if envWords < 0 {
 		return nativeplan.Refuse("entry", "env", "the environment \(entry.Env) is not a lowered record")
 	}
-	try ExecutableWith(p, []nativeobj.Package{p}, EntrySpec{Func: entry.Func, EnvWords: envWords, Fails: entry.Fails, Count: count, Exit: try exitSpecOf(p, entry), Texts: option.Some[[]RecordText]{Value: try textsOf(p, head)}})
+	let exit = try exitSpecOf(p, entry)
+	try failuresReported(p, head, entry, exit)
+	try ExecutableWith(p, []nativeobj.Package{p}, EntrySpec{Func: entry.Func, EnvWords: envWords, Fails: entry.Fails, Count: count, Exit: exit, Texts: option.Some{try textsOf(p, head)}})
+}
+
+// FailuresNeedAnErgoName: a failure row member is reported when it is the
+// exit cause or the head gives it an Ergo name; any other is refused.
+law FailuresNeedAnErgoName(k int) {
+	let named = k%2 == 0
+	let isExit = k%3 == 0
+	let rec = nativeobj.StructType("v1.NotFound", "", true, []nativeobj.FieldDef{})
+	let p = nativeobj.Package{Path: "main", Name: "main", File: "", Files: []string{}, Types: []nativeobj.TypeDef{rec}, Imports: []nativeobj.Import{}, Globals: []nativeobj.Global{}, Funcs: []nativeobj.Func{}, Inits: []int{}}
+	let mut head = ir.EmptyHead()
+	head.Types = []ir.HeadType{ir.HeadType{Name: "v1.NotFound", Kind: "struct", Params: []string{}, Fields: []ir.HeadVar{}, Methods: []ir.HeadFunc{}, Of: "", Text: []ir.HeadText{}, Ergo: if named { "fs.NotFound" } else { "" }}}
+	let entry = ir.HeadEntry{Func: "main_1", Env: "Env", Fails: true, Host: []string{}, Exit: option.None, Failures: []string{"v1.NotFound"}}
+	let exit = if isExit { ExitSpec{Type: 0, Code: -1, Message: -1} } else { NoExit() }
+	failuresReported(p, head, entry, exit) catch {
+	case nativeplan.NotLowered:
+		return !named && !isExit
+	}
+	named || isExit
+}
+
+// failuresReported refuses the program when a member of its entry's
+// failure row (the IR head's Entry.Failures) is neither its exit cause
+// nor a type the head gives an Ergo name, which the report prints: the
+// native route would have no report to write for it.
+func failuresReported(p nativeobj.Package, head ir.Head, entry ir.HeadEntry, exit ExitSpec) fails nativeplan.NotLowered {
+	for name in entry.Failures {
+		if exit.Type >= 0 && p.Types[exit.Type].Name == name {
+			continue
+		}
+		let mut named = false
+		for ht in head.Types {
+			named = named || ht.Name == name && ht.Ergo != ""
+		}
+		if !named {
+			return nativeplan.Refuse("entry", "failure", "the failure \(name) of the entry's row has no Ergo name to report")
+		}
+	}
 }
 
 // hostUnused refuses the program when it calls an operation of a
@@ -298,12 +338,13 @@ func exitSpecOf(p nativeobj.Package, entry ir.HeadEntry) ExitSpec fails nativepl
 	nativeplan.Refuse("entry", "exit", "the exit cause \(x.Type) is not a lowered record")
 }
 
-// textsOf are the texts of the records the IR head states one for, as
-// types of p.
+// textsOf are the reports of the records the IR head states a text or
+// an Ergo name for, as types of p: the name a report prints is the Ergo
+// name, else the record's own.
 func textsOf(p nativeobj.Package, head ir.Head) []RecordText fails nativeplan.NotLowered {
 	let mut out = []RecordText{}
 	for ht in head.Types {
-		if ht.Text.Len() == 0 {
+		if ht.Text.Len() == 0 && ht.Ergo == "" {
 			continue
 		}
 		for t, td in p.Types {
@@ -323,7 +364,7 @@ func textsOf(p nativeobj.Package, head ir.Head) []RecordText fails nativeplan.No
 				}
 				fields = fields.Append(TextField{Label: x.Label, Field: at})
 			}
-			out = out.Append(RecordText{Type: t, Fields: fields})
+			out = out.Append(RecordText{Type: t, Name: if ht.Ergo == "" { ht.Name } else { ht.Ergo }, Fields: fields})
 		}
 	}
 	out
@@ -517,7 +558,7 @@ func externRefusal(file ir.File, rows []nativert.Row) string {
 // lowerEach is, for each function of the unit sub, the refusal of the
 // lowering of its ops ("" when they lower), when the package lowers.
 func lowerEach(sub native.Unit, rows []nativert.Row) []string fails nativeplan.NotLowered {
-	let p = Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows))))))
+	let p = Pruned(Coalesced(Inlined(try Raised(try Dispatched(Externed(try packageOf(sub), try externsUsed(sub.IR, rows)))))))
 	try Escaped(p)
 	let mut out = slices.Repeat[string]([]string{""}, sub.IR.Funcs.Len())
 	let lends = nativeplan.LendsOf(p)

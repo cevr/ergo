@@ -118,7 +118,7 @@ func evidentType(p syntax.Parsed, v dense.ID[syntax.Node]) string {
 	""
 }
 
-let redundantTypeArgsSource = "type Box[T] { Value T }\ntype Two[A, B] { X A, Y B }\ntype Id { Text string }\ntype Wrap[T] { Items []T }\nfunc a() Box[int] { Box[int]{3} }\nfunc b() Box[string] { Box[string]{Value: \"s\"} }\nfunc c() Box[Id] { Box[Id]{Id{\"x\"}} }\nfunc d() Two[bool, float64] { Two[bool, float64]{X: true, Y: 1.5} }\nfunc e() Box[int64] { Box[int64]{4} }\nfunc g(n int) Box[int] { Box[int]{n} }\nfunc h() Wrap[int] { Wrap[int]{[]int{1}} }\nfunc k() Two[int, int] { Two[int, int]{X: 1, Y: 2} }\nfunc m() Two[int, string] { Two[int, string]{X: 1, Y: g(2).Value} }\n"
+let redundantTypeArgsSource = "type Box[T] { Value T }\ntype Two[A, B] { X A, Y B }\ntype Id { Text string }\ntype Wrap[T] { Items []T }\nfunc a() Box[int] { Box[int]{3} }\nfunc b() Box[string] { Box[string]{Value: \"s\"} }\nfunc c() Box[Id] { Box[Id]{Id{\"x\"}} }\nfunc d() Two[bool, float64] { Two[bool, float64]{X: true, Y: 1.5} }\nfunc e() Box[int64] { Box[int64]{4} }\nfunc g(n int) Box[int] { Box[int]{n} }\nfunc h() Wrap[int] { Wrap[int]{[]int{1}} }\nfunc k() Two[int, int] { Two[int, int]{X: 1, Y: 2} }\nfunc m() Two[int, int] { Two[int, int]{X: 1, Y: g(2).Value} }\n"
 
 test RedundantTypeArgsFixRechecksClean {
 	let (diags, inp, ws) = sourceRuleInput(redundantTypeArgsSource)

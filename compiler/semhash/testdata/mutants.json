@@ -2,6 +2,17 @@
   "about": "compiler/semhash: semantic hashes of a package's top-level declarations (EXACT and SHAPE from one walk over bind's resolution), the Merkle fold over strongly connected parts, the imported names each declaration reaches, the reuse key and the step counter.",
   "mutants": [
     {
+      "name": "semhash-take-per-declaration",
+      "origin": "wf10 LINT-DUP-WARM",
+      "file": "compiler/semhash/semhash.ergo",
+      "decl": "hashPart",
+      "from": "\t\tw.f = topFile[m]\n",
+      "to": "\t\tw.f = topFile[m]\n\t\tw.files = r.files\n\t\tw.takes = w.takes + r.files.Len()\n",
+      "rule": "The walker takes each file's tree once per package, never once per declaration (the 2026-12-01 cold-lint cost: a whole tree copied before every declaration).",
+      "killers": ["compiler/semhash:law:TakesAreTheFiles"],
+      "gap": "not-run-crunch"
+    },
+    {
       "name": "semhash-local-by-name",
       "file": "compiler/semhash/walk.ergo",
       "decl": "ident",
@@ -86,7 +97,7 @@
       "name": "semhash-qualifier-unread",
       "file": "compiler/semhash/walk.ergo",
       "decl": "qualifier",
-      "from": "\tcase bind.Outside:\n\t\timportNamed(w, tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok))\n",
+      "from": "\tcase bind.Outside:\n\t\timportNamed(w, tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok))\n",
       "to": "\tcase bind.Outside:\n\t\toption.None\n",
       "rule": "A selector into an import names path.Name and is listed among the declaration's imports.",
       "killers": ["compiler/semhash:law:ReuseKeyCountsReachedImports"]
@@ -131,8 +142,8 @@
       "name": "semhash-guard-returning-false",
       "file": "compiler/semhash/laws.ergo",
       "decl": "isGuard",
-      "from": "tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) == \"true\"",
-      "to": "tokText(w.p, syntax.NameOf(w.p.Tree, x).Tok) != \"\"",
+      "from": "tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) == \"true\"",
+      "to": "tokText(w.files[w.f].Parsed, syntax.NameOf(w.files[w.f].Parsed.Tree, x).Tok) != \"\"",
       "rule": "A guard returns true: an early return of false is a statement of the law.",
       "killers": ["compiler/lint:law:NarrowLawsNameTheWide"]
     },
@@ -167,7 +178,7 @@
       "name": "semhash-literal-no-spot",
       "file": "compiler/semhash/walk.ergo",
       "decl": "lit",
-      "from": "\tstrX(w, text)\n\tspot(w, Literal, syntax.TokPos(w.p, j), text, text)\n",
+      "from": "\tstrX(w, text)\n\tspot(w, Literal, syntax.TokPos(w.files[w.f].Parsed, j), text, text)\n",
       "to": "\tstrX(w, text)\n",
       "rule": "Every literal is a spot, so two declarations of one SHAPE pair their literals by index.",
       "killers": ["compiler/semhash:law:OpenNamesTheDifference"]
