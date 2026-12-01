@@ -34,7 +34,7 @@ type QualifiedPackageResult {
 	Rewrites []QualifiedRewrite,
 }
 
-// StdTypesCatalog returns the Unit-8 prelude type mappings across core, codec, fstest, io, maps, os, rand, task, time, and cmp.
+// StdTypesCatalog returns the Unit-8 prelude type mappings across core, codec, io, maps, os, rand, task, time, and cmp.
 func StdTypesCatalog() []StdMapping {
 	[]StdMapping{
 		StdMapping{Name: "Hashing", Pkg: "maps", Target: "Hashing"},
@@ -43,9 +43,9 @@ func StdTypesCatalog() []StdMapping {
 		StdMapping{Name: "ordered", Pkg: "cmp", Target: "Ordered"},
 		StdMapping{Name: "number", Pkg: "cmp", Target: "Number"},
 		StdMapping{Name: "Ambient", Pkg: "os", Target: "Ambient"},
-		StdMapping{Name: "TestAmbient", Pkg: "fstest", Target: "TestAmbient"},
-		StdMapping{Name: "TestDirectory", Pkg: "fstest", Target: "TestDirectory"},
-		StdMapping{Name: "TestLoopback", Pkg: "fstest", Target: "TestLoopback"},
+		StdMapping{Name: "TestAmbient", Pkg: "os", Target: "TestAmbient"},
+		StdMapping{Name: "TestDirectory", Pkg: "os", Target: "TestDirectory"},
+		StdMapping{Name: "TestLoopback", Pkg: "os", Target: "TestLoopback"},
 		StdMapping{Name: "Random", Pkg: "rand", Target: "Random"},
 		StdMapping{Name: "Scheduler", Pkg: "time", Target: "Scheduler"},
 		StdMapping{Name: "AlarmClock", Pkg: "time", Target: "AlarmClock"},

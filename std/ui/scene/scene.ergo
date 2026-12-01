@@ -1,0 +1,290 @@
+// Package scene is a frame's paint list, stored as columns: op i is
+// Kind[i] with its rectangle, corner radii, colour, border width and the
+// span of glyphs or the image it draws, each in a column of its own, so a
+// scene holds no object per op and a reset keeps its memory for the next
+// frame. It is the vocabulary a renderer reads: the CPU rasterizer (ui/raster)
+// is the pixel reference, and every later renderer agrees with it.
+//
+// One mapping from the window seam the desktop driver paints through
+// (hosts/mygo/screen, desktop/paint.ergo): Window.Fill is Fill,
+// Window.Border is Border, Window.Box is Box (a Fill and, with a line, a
+// Border), Window.Clip and Unclip are Clip and Unclip, Window.Text is a
+// glyph run that ui/font writes (Run and Glyph), Window.Image without a
+// transform is DrawImage. A colour is 0xRRGGBBAA with straight alpha, as
+// the seam takes it; a renderer premultiplies. Opacity is the caller's:
+// it multiplies a colour's alpha before the op is written, as the seam's
+// faded does. Shadow, Line and the strokes have no op yet.
+
+// The kinds of op.
+let KindFill = uint8(1)
+
+let KindBorder = uint8(2)
+
+let KindClip = uint8(3)
+
+let KindUnclip = uint8(4)
+
+let KindGlyphs = uint8(5)
+
+let KindImage = uint8(6)
+
+// Scene is a paint list as columns. Ops paint in order, each over the
+// ones before; a Clip holds until its Unclip. Clear is the colour every
+// pixel starts as. Glyph g of a run is drawn from the atlas rectangle
+// GU, GV of GW by GH at device pixel GX, GY; image op i draws the part
+// SX, SY of SW by SH of image A[i] into its rectangle.
+type Scene {
+	Clear uint32,
+	Kind []uint8,
+	X []float32,
+	Y []float32,
+	W []float32,
+	H []float32,
+	// Radii holds four for each op: top left, top right, bottom right, bottom
+	// left, fitted to the rectangle.
+	Radii []float32,
+	Color []uint32,
+	Line []float32,
+	// A and B are a glyph run's glyphs, from A up to B; an image op's
+	// image in A and its source part in B.
+	A []uint32,
+	B []uint32,
+	GX []int32,
+	GY []int32,
+	GU []uint32,
+	GV []uint32,
+	GW []uint32,
+	GH []uint32,
+	SX []float32,
+	SY []float32,
+	SW []float32,
+	SH []float32,
+	open int,
+}
+
+// Mask is a coverage bitmap, a byte a pixel, row after row: the glyph
+// atlas.
+type Mask { W int, H int, Pix []byte }
+
+// Image is a bitmap of premultiplied RGBA, four bytes a pixel, row after
+// row.
+type Image { W int, H int, Pix []byte }
+
+// Assets are what a scene's ops draw from: the glyph atlas its runs name
+// and the images its image ops name by index.
+type Assets { Atlas Mask, Images []Image }
+
+// New is an empty scene over clear.
+func New(clear uint32) Scene {
+	Scene{Clear: clear, Kind: []uint8{}, X: []float32{}, Y: []float32{}, W: []float32{}, H: []float32{}, Radii: []float32{}, Color: []uint32{}, Line: []float32{}, A: []uint32{}, B: []uint32{}, GX: []int32{}, GY: []int32{}, GU: []uint32{}, GV: []uint32{}, GW: []uint32{}, GH: []uint32{}, SX: []float32{}, SY: []float32{}, SW: []float32{}, SH: []float32{}, open: 0}
+}
+
+// Reset empties s for a new frame over clear, keeping its columns'
+// memory: a frame painted into a reset scene allocates nothing once the
+// scene has held as many ops.
+func Reset(s mut Scene, clear uint32) {
+	s.Clear = clear
+	s.Kind = s.Kind[0:0]
+	s.X = s.X[0:0]
+	s.Y = s.Y[0:0]
+	s.W = s.W[0:0]
+	s.H = s.H[0:0]
+	s.Radii = s.Radii[0:0]
+	s.Color = s.Color[0:0]
+	s.Line = s.Line[0:0]
+	s.A = s.A[0:0]
+	s.B = s.B[0:0]
+	s.GX = s.GX[0:0]
+	s.GY = s.GY[0:0]
+	s.GU = s.GU[0:0]
+	s.GV = s.GV[0:0]
+	s.GW = s.GW[0:0]
+	s.GH = s.GH[0:0]
+	s.SX = s.SX[0:0]
+	s.SY = s.SY[0:0]
+	s.SW = s.SW[0:0]
+	s.SH = s.SH[0:0]
+	s.open = 0
+}
+
+// Len is the number of ops in s.
+func Len(s Scene) int { s.Kind.Len() }
+
+func put(s mut Scene, kind uint8, x float32, y float32, w float32, h float32, color uint32, line float32, a uint32, b uint32) {
+	s.Kind = s.Kind.Append(kind)
+	s.X = s.X.Append(x)
+	s.Y = s.Y.Append(y)
+	s.W = s.W.Append(w)
+	s.H = s.H.Append(h)
+	s.Color = s.Color.Append(color)
+	s.Line = s.Line.Append(line)
+	s.A = s.A.Append(a)
+	s.B = s.B.Append(b)
+}
+
+func radii(s mut Scene, w float32, h float32, tl float32, tr float32, br float32, bl float32) {
+	let f = fit(w, h, tl, tr, br, bl)
+	s.Radii = s.Radii.Append(fmax(tl*f, 0)).Append(fmax(tr*f, 0)).Append(fmax(br*f, 0)).Append(fmax(bl*f, 0))
+}
+
+// fit is the factor that shrinks radii so that no two on an edge overlap,
+// as CSS fits a box's corners.
+func fit(w float32, h float32, tl float32, tr float32, br float32, bl float32) float32 {
+	let mut f = float32(1)
+	if tl+tr > w && tl+tr > 0 {
+		f = fmin(f, w/(tl+tr))
+	}
+	if bl+br > w && bl+br > 0 {
+		f = fmin(f, w/(bl+br))
+	}
+	if tl+bl > h && tl+bl > 0 {
+		f = fmin(f, h/(tl+bl))
+	}
+	if tr+br > h && tr+br > 0 {
+		f = fmin(f, h/(tr+br))
+	}
+	f
+}
+
+func fmin(a float32, b float32) float32 { if a < b { a } else { b } }
+
+func fmax(a float32, b float32) float32 { if a > b { a } else { b } }
+
+// Fill paints the rectangle at x, y of w by h in color, its corners
+// rounded by radius (a plain rectangle at 0).
+func Fill(s mut Scene, x float32, y float32, w float32, h float32, radius float32, color uint32) {
+	put(s, KindFill, x, y, w, h, color, 0, 0, 0)
+	radii(s, w, h, radius, radius, radius, radius)
+}
+
+// Border paints a border line wide inside the rectangle at x, y of w by h
+// with corners of radius, in color.
+func Border(s mut Scene, x float32, y float32, w float32, h float32, radius float32, line float32, color uint32) {
+	put(s, KindBorder, x, y, w, h, color, line, 0, 0)
+	radii(s, w, h, radius, radius, radius, radius)
+}
+
+// Box paints the rectangle at x, y of w by h with corners of the radii
+// tl, tr, br and bl in fill and, when line is positive, a border of width
+// line in lineColor inside its edges.
+func Box(s mut Scene, x float32, y float32, w float32, h float32, tl float32, tr float32, br float32, bl float32, fill uint32, line float32, lineColor uint32) {
+	put(s, KindFill, x, y, w, h, fill, 0, 0, 0)
+	radii(s, w, h, tl, tr, br, bl)
+	if line > 0 {
+		put(s, KindBorder, x, y, w, h, lineColor, line, 0, 0)
+		radii(s, w, h, tl, tr, br, bl)
+	}
+}
+
+// Clip clips the ops after it to the rectangle at x, y of w by h, within
+// the clips around it, until its Unclip.
+func Clip(s mut Scene, x float32, y float32, w float32, h float32) {
+	put(s, KindClip, x, y, w, h, 0, 0, 0, 0)
+	radii(s, w, h, 0, 0, 0, 0)
+	s.open = s.open + 1
+}
+
+// Unclip ends the last Clip; with no Clip open it writes nothing, as the
+// window's Unclip does.
+func Unclip(s mut Scene) {
+	if s.open == 0 {
+		return
+	}
+	s.open = s.open - 1
+	put(s, KindUnclip, 0, 0, 0, 0, 0, 0, 0, 0)
+	radii(s, 0, 0, 0, 0, 0, 0)
+}
+
+// Run starts a glyph run tinted color, its glyphs those Glyph adds until
+// the next op.
+func Run(s mut Scene, color uint32) {
+	let at = uint32(s.GX.Len())
+	put(s, KindGlyphs, 0, 0, 0, 0, color, 0, at, at)
+	radii(s, 0, 0, 0, 0, 0, 0)
+}
+
+// Glyph adds to the last run the atlas rectangle at u, v of w by h, drawn
+// at device pixel x, y, and grows the run's rectangle to hold it. With no
+// run last it writes nothing.
+func Glyph(s mut Scene, x int32, y int32, u uint32, v uint32, w uint32, h uint32) {
+	let n = s.Kind.Len()
+	if n == 0 || s.Kind[n-1] != KindGlyphs {
+		return
+	}
+	s.GX = s.GX.Append(x)
+	s.GY = s.GY.Append(y)
+	s.GU = s.GU.Append(u)
+	s.GV = s.GV.Append(v)
+	s.GW = s.GW.Append(w)
+	s.GH = s.GH.Append(h)
+	let i = n - 1
+	let gx0 = float32(x)
+	let gy0 = float32(y)
+	let gx1 = gx0 + float32(w)
+	let gy1 = gy0 + float32(h)
+	if s.B[i] == s.A[i] {
+		s.X[i] = gx0
+		s.Y[i] = gy0
+		s.W[i] = gx1 - gx0
+		s.H[i] = gy1 - gy0
+	} else {
+		let x0 = fmin(s.X[i], gx0)
+		let y0 = fmin(s.Y[i], gy0)
+		let x1 = fmax(s.X[i]+s.W[i], gx1)
+		let y1 = fmax(s.Y[i]+s.H[i], gy1)
+		s.X[i] = x0
+		s.Y[i] = y0
+		s.W[i] = x1 - x0
+		s.H[i] = y1 - y0
+	}
+	s.B[i] = uint32(s.GX.Len())
+}
+
+// Copy writes op i of from at the end of s as it is, with its glyphs or
+// its image part: a kept op taken again. A Clip or an Unclip copied opens
+// or closes one in s as it would written.
+func Copy(s mut Scene, from Scene, i int) {
+	let k = from.Kind[i]
+	if k == KindUnclip {
+		Unclip(s)
+		return
+	}
+	if k == KindClip {
+		s.open = s.open + 1
+	}
+	let mut a = from.A[i]
+	let mut b = from.B[i]
+	if k == KindGlyphs {
+		a = uint32(s.GX.Len())
+		for g in int(from.A[i])..int(from.B[i]) {
+			s.GX = s.GX.Append(from.GX[g])
+			s.GY = s.GY.Append(from.GY[g])
+			s.GU = s.GU.Append(from.GU[g])
+			s.GV = s.GV.Append(from.GV[g])
+			s.GW = s.GW.Append(from.GW[g])
+			s.GH = s.GH.Append(from.GH[g])
+		}
+		b = uint32(s.GX.Len())
+	} else if k == KindImage {
+		let p = int(from.B[i])
+		b = uint32(s.SX.Len())
+		s.SX = s.SX.Append(from.SX[p])
+		s.SY = s.SY.Append(from.SY[p])
+		s.SW = s.SW.Append(from.SW[p])
+		s.SH = s.SH.Append(from.SH[p])
+	}
+	put(s, k, from.X[i], from.Y[i], from.W[i], from.H[i], from.Color[i], from.Line[i], a, b)
+	s.Radii = s.Radii.Append(from.Radii[4*i]).Append(from.Radii[4*i+1]).Append(from.Radii[4*i+2]).Append(from.Radii[4*i+3])
+}
+
+// DrawImage draws the part at sx, sy of sw by sh of image img of the
+// scene's Assets into the rectangle at x, y of w by h, stretched to fill
+// it.
+func DrawImage(s mut Scene, img uint32, sx float32, sy float32, sw float32, sh float32, x float32, y float32, w float32, h float32) {
+	put(s, KindImage, x, y, w, h, 0, 0, img, uint32(s.SX.Len()))
+	radii(s, w, h, 0, 0, 0, 0)
+	s.SX = s.SX.Append(sx)
+	s.SY = s.SY.Append(sy)
+	s.SW = s.SW.Append(sw)
+	s.SH = s.SH.Append(sh)
+}

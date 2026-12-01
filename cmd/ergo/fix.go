@@ -682,6 +682,13 @@ func respell(roots []string, stdRoot string, write, goLits, asJSON bool) (stdWri
 		return false, err
 	}
 	fmt.Fprint(out, muts.Text())
+	// The test grants moved from fstest to os: a file that names one
+	// through fstest does not check until this rewrites it.
+	grants, err := fix.RunGrants(fix.Options{Paths: roots, Write: write})
+	if err != nil {
+		return false, err
+	}
+	fmt.Fprint(out, grants.Text())
 	if !write || stdRoot == "" {
 		return false, nil
 	}
@@ -689,7 +696,7 @@ func respell(roots []string, stdRoot string, write, goLits, asJSON bool) (stdWri
 	if err != nil {
 		return false, nil
 	}
-	for _, files := range []map[string]string{lets.Files, muts.Files} {
+	for _, files := range []map[string]string{lets.Files, muts.Files, grants.Files} {
 		for file := range files {
 			if abs, err := filepath.Abs(file); err == nil && strings.HasPrefix(abs, std+string(filepath.Separator)) {
 				return true, nil

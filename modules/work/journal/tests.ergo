@@ -3,7 +3,7 @@
 // file in the folder.
 
 import fs
-import fstest
 import github.com/cevr/ergo/modules/work/work
+import os
 
-let onHost = context needs fstest.TestAmbient { work.Lock: NewLock(fs.NewTestHost(), ".", 0s) }
+let onHost = context needs os.TestAmbient { work.Lock: NewLock(fs.NewTestHost(), ".", 0s) }

@@ -1,5 +1,5 @@
 import filepath
-import fstest
+import os
 
 // The host's commands for a test (TestAmbient; docs/spec/rows.md,
 // Test's ambient): NewTestHost is a Host confined to the case's folder. A command
@@ -24,7 +24,7 @@ import fstest
 // NewTestHost is the Runner of the case's folder. It needs the test's
 // ambient, which only the test runner provides, to a context that states
 // it: `context needs TestAmbient { exec.Runner: exec.NewTestHost() }`.
-func NewTestHost() Host needs fstest.TestAmbient { Host{root: fstest.TestFolder(), base: Map[string, string]{}} }
+func NewTestHost() Host needs os.TestAmbient { Host{root: os.TestFolder(), base: Map[string, string]{}} }
 
 extern go github.com/cevr/ergo/runtime/v1/exec.ExecConfine func confine(root string, dir string, args []string) string fails Denied
 

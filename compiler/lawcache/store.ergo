@@ -5,6 +5,7 @@ import fs
 import fstest
 import hex
 import option
+import os
 import sha256
 import slices
 import strings
@@ -740,7 +741,7 @@ func VerifyAtomic(p hostAtomicProbe, key string, first string) bool {
 	diskReads.Get() == 1 && midEmpty.Get() && Get(WithDisk(Memory("c3"), h, h, "store"), key) == (option.Some[string]{Value: first})
 }
 
-let onDiskAtomicProbe = context needs fstest.TestAmbient {
+let onDiskAtomicProbe = context needs os.TestAmbient {
 	diskAtomicProbe: hostAtomicProbe{host: fs.NewTestHost()},
 }
 

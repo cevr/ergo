@@ -77,7 +77,7 @@ func stdTypeFor(name string) (stdTypeSpec, bool) {
 	case "Ambient":
 		return stdTypeSpec{pkg: "os", target: name}, true
 	case "TestAmbient", "TestDirectory", "TestLoopback":
-		return stdTypeSpec{pkg: "fstest", target: name}, true
+		return stdTypeSpec{pkg: "os", target: name}, true
 	case "Random":
 		return stdTypeSpec{pkg: "rand", target: name}, true
 	case "Scheduler", "AlarmClock", "LiveScheduler":

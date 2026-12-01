@@ -2,6 +2,7 @@ package check
 
 import (
 	"fmt"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -203,6 +204,10 @@ func (c *checker) unknownMember(x *syntax.SelectorExpr, pn *PkgName) {
 	}
 	if to := Replacement(pn.Pkg, x.Sel.Name); to != "" {
 		c.errorf(x.Sel, CodeUnknown, "%s.%s is retired: write %s.%s, the declaration that replaces it (its doc says ergo:was %s)", pn.Name, x.Sel.Name, pn.Name, to, x.Sel.Name)
+		return
+	}
+	if to := MovedTo(pn.Pkg, x.Sel.Name); to != "" {
+		c.errorf(x.Sel, CodeUnknown, "%s.%s moved to %s: write %s.%s; ergo fix rewrites it", pn.Name, x.Sel.Name, to, path.Base(to), x.Sel.Name)
 		return
 	}
 	c.errorf(x.Sel, CodeUnknown, "%s.%s is not an exported declaration of package %s", pn.Name, x.Sel.Name, pn.Pkg.Path)
