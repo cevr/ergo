@@ -2202,7 +2202,7 @@
       "name": "atlas-serve-core-restart-forgets-holds",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/desk.ergo",
-      "decl": "OpenDesk",
+      "decl": "OpenWatchedDesk",
       "from": "\t\t\t\tholds = restoreHold(holds, h)\n",
       "to": "\t\t\t\tholds = holds\n",
       "rule": "Holds survive a daemon restart: the desk reopened from its ledger reads what it held before.",
@@ -2214,7 +2214,7 @@
       "name": "atlas-serve-core-expired-hold-resurrected",
       "origin": "ATLAS-SERVE-CORE",
       "file": "modules/atlas/refusal/desk.ergo",
-      "decl": "OpenDesk",
+      "decl": "OpenWatchedDesk",
       "from": "\t\t\tif h.UntilMs > nowMs {\n",
       "to": "\t\t\tif true {\n",
       "rule": "A hold that ended before the restart is not brought back.",
@@ -3993,6 +3993,392 @@
       "rule": "A discarded or crashed run carries a learned text.",
       "killers": [
         "modules/atlas/memory:law:AnExperimentLogOnlyGrows"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-msg-written-raw",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/status.ergo",
+      "decl": "recordBody",
+      "from": "\t\tbody = body + \":msg=\" + base64.Encode(base64.StdEncoding, msg)\n",
+      "to": "\t\tbody = body + \":msg=\" + msg\n",
+      "rule": "Free text goes out in base64: a msg written raw lets ;, :, ESC and BEL end the pair, the value or the sequence (injection).",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:FreeTextCannotInject",
+          "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:FreeTextCannotInject",
+        "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-line-keeps-controls",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/status.ergo",
+      "decl": "Line",
+      "from": "\t\tlet t = if isControl(r) { \" \" } else { r.RuneText() }\n",
+      "to": "\t\tlet t = r.RuneText()\n",
+      "rule": "Decoded msg and title hold no control character, or the terminal discards the whole report.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:FreeTextCannotInject",
+          "modules/atlas/termstatus:law:ArgvCarriesTheSeparators"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:FreeTextCannotInject",
+        "modules/atlas/termstatus:law:ArgvCarriesTheSeparators"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-unknown-key-emitted",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/status.ergo",
+      "decl": "recordBody",
+      "from": "\tlet mut body = withID(\"state=\"+StateName(rec.State), IDOf(rec.ID))\n",
+      "to": "\tlet mut body = withID(\"state=\"+StateName(rec.State)+\":v=1\", IDOf(rec.ID))\n",
+      "rule": "A report carries only the keys the page names.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-kind-on-working",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/status.ergo",
+      "decl": "recordBody",
+      "from": "\t\tbody = body + progressPair(w.Progress)\n",
+      "to": "\t\tbody = body + \":kind=question\" + progressPair(w.Progress)\n",
+      "rule": "kind is written with blocked only.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:StatusFollowsTheGrammar"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-mac-token-first",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/resume.ergo",
+      "decl": "sealed",
+      "from": "+ hex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal())) +",
+      "to": "+ hex.Encode(sha256.Sum(t.secret.Reveal()+\":\"+body)) +",
+      "rule": "The mac is SHA-256 over the body before :mac=, one :, and the token, last.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:ResumeMatchesThePagesVectors",
+          "modules/atlas/termstatus:law:ResumeFollowsTheGrammar"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:ResumeMatchesThePagesVectors",
+        "modules/atlas/termstatus:law:ResumeFollowsTheGrammar"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-token-in-report",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/resume.ergo",
+      "decl": "sealed",
+      "from": "\t\"\\x1b]7577;\" + body + \":mac=\" + hex.Encode(",
+      "to": "\t\"\\x1b]7577;\" + body + \":tok=\" + t.secret.Reveal() + \":mac=\" + hex.Encode(",
+      "rule": "A program MUST NOT send the token.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:TheTokenNeverShows",
+          "modules/atlas/termstatus:law:ResumeMatchesThePagesVectors"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:TheTokenNeverShows",
+        "modules/atlas/termstatus:law:ResumeMatchesThePagesVectors"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-report-without-token",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/resume.ergo",
+      "decl": "Resume",
+      "from": "\tlet t = match token {\n\tcase option.None:\n\t\treturn \"\"\n",
+      "to": "\tlet t = match token {\n\tcase option.None:\n\t\treturn \"\\x1b]7577;pid=1:time=1:clear=1\\x1b\\\\\"\n",
+      "rule": "With no OSC7577_TOKEN nothing at all is written.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:NoTokenWritesNothing"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:NoTokenWritesNothing"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-unreportable-argv-sent",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/resume.ergo",
+      "decl": "Resume",
+      "from": "\t\tif !reportable(c) {\n\t\t\treturn cleared\n\t\t}\n",
+      "to": "\t\tif false {\n\t\t\treturn cleared\n\t\t}\n",
+      "rule": "A command the page cannot carry (a control character, a relative argv[0]) is reported as clear=1.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:ArgvCarriesTheSeparators",
+          "modules/atlas/termstatus:law:ResumeFollowsTheGrammar"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:ArgvCarriesTheSeparators",
+        "modules/atlas/termstatus:law:ResumeFollowsTheGrammar"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-board-writes-to-a-pipe",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/board.ergo",
+      "decl": "Show",
+      "from": "\tif !b.live {\n\t\treturn\n\t}\n\tlet key = keyOf(r)\n",
+      "to": "\tlet key = keyOf(r)\n",
+      "rule": "A board writes nothing on a screen that is not a terminal.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:NotATerminalGetsNothing"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:NotATerminalGetsNothing"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-board-repeats",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/board.ergo",
+      "decl": "Show",
+      "from": "\t\t\tif b.shown.Get().Get(key) == (option.Some[string]{seq}) {\n\t\t\t\treturn\n\t\t\t}\n",
+      "to": "\t\t\tif false {\n\t\t\t\treturn\n\t\t\t}\n",
+      "rule": "A report is written at a change, never repeated.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:ChangesAreShownOnceInOrder"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:ChangesAreShownOnceInOrder"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-owner-question-not-blocked",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/atlas.ergo",
+      "decl": "ownerAsked",
+      "from": "\t\t\treturn option.Some[Need]{Answer{q.Prompt}}\n",
+      "to": "\t\t\treturn option.None\n",
+      "rule": "Work waiting on a question only the owner answers is blocked with kind question.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AWaitOnTheOwnerIsBlocked"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-auth-as-permission",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/atlas.ergo",
+      "decl": "KindOf",
+      "from": "\tcase Login:\n\t\tAuth\n",
+      "to": "\tcase Login:\n\t\tPermission\n",
+      "rule": "A rejected login is blocked with kind auth.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:ARejectedLoginIsAuth"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:ARejectedLoginIsAuth"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-hold-not-reported",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "Answer",
+      "from": "\t\t\td.watch.Held(r, h.UntilMs)\n",
+      "to": "",
+      "rule": "Every hold is told to the desk's watcher before Answer returns.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/refusal:law:HoldIsToldBeforeItsEnd",
+          "modules/atlas/termstatus:law:AHeldStartIsShownAndCleared"
+        ]
+      },
+      "killers": [
+        "modules/atlas/refusal:law:HoldIsToldBeforeItsEnd",
+        "modules/atlas/termstatus:law:AHeldStartIsShownAndCleared"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-end-not-reported",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "SteerStart",
+      "from": "\t\td.watch.Ended(id)\n",
+      "to": "",
+      "rule": "Every held start's end is told to the desk's watcher, after its hold.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/refusal:law:HoldIsToldBeforeItsEnd",
+          "modules/atlas/termstatus:law:AHeldStartIsShownAndCleared"
+        ]
+      },
+      "killers": [
+        "modules/atlas/refusal:law:HoldIsToldBeforeItsEnd",
+        "modules/atlas/termstatus:law:AHeldStartIsShownAndCleared"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-restart-not-retold",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/refusal/desk.ergo",
+      "decl": "OpenWatchedDesk",
+      "from": "\t\t\tw.Held(restored(e.Value.Record), e.Value.Record.UntilMs)\n",
+      "to": "\t\t\tw.Ended(e.Value.Record.StartID)\n",
+      "rule": "A desk reopened after a restart tells its watcher each start still held.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/refusal:law:ARestartTellsTheStartsStillHeld"
+        ]
+      },
+      "killers": [
+        "modules/atlas/refusal:law:ARestartTellsTheStartsStillHeld"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-answered-wait-stays-blocked",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/atlas.ergo",
+      "decl": "TakenUp",
+      "from": "\t\t\tif b.Kind == Question { up } else { option.None }\n",
+      "to": "\t\t\tif b.Kind == Question { option.None } else { option.None }\n",
+      "rule": "Work blocked on the owner's question is working from the moment its answered act starts, not when the act ends.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AnAnsweredWaitWorksAtOnce"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-tape-turns-off",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/board.ergo",
+      "from": "func IsTerminal(t Tape) bool { t.terminal }\n",
+      "to": "func IsTerminal(t Tape) bool { t.terminal && Written(t) == \"\" }\n",
+      "rule": "Whether a screen is a terminal does not change when it is written to.",
+      "killers": [
+        "modules/atlas/termstatus:law:Screen.WritingLeavesItATerminal"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:Screen.WritingLeavesItATerminal"
+        ]
+      }
+    },
+    {
+      "name": "atlas-rex-osc-watcher-dies-on-unknown-end",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/refusal/watch.ergo",
+      "from": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Append(ToldEnded{id}) }) }\n",
+      "to": "func Ended(t Tally, id string) { t.told.Update(func(xs []Told) []Told { xs.Slice(0, xs.Len()-1).Append(ToldEnded{id}) }) }\n",
+      "rule": "A watcher returns from any telling, an end of a start it was never told of included.",
+      "killers": [
+        "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"
+      ],
+      "anchor": {
+        "tests": [
+          "modules/atlas/refusal:law:Watcher.TellingAlwaysReturns"
+        ]
+      }
+    },
+    {
+      "name": "atlas-rex-osc-sigterm-clears-resume",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "AtEnd",
+      "from": "\tcase EndedWithTerminal:\n\t\tEnding{Resume: option.None, Root: option.None}\n",
+      "to": "\tcase EndedWithTerminal:\n\t\tEnding{Resume: forget, Root: option.None}\n",
+      "rule": "A program MUST NOT send clear when it exits on SIGHUP or SIGTERM: the terminal needs the resume record then.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-sigterm-is-the-owners",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "EndOf",
+      "from": "\tcase signal.Terminate, signal.Hangup, signal.User1, signal.User2:\n\t\tEndedWithTerminal\n",
+      "to": "\tcase signal.Terminate, signal.Hangup, signal.User1, signal.User2:\n\t\tEndedByOwner\n",
+      "rule": "Only SIGINT is the owner's end; SIGTERM and SIGHUP end with the terminal.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:AnEndBySignalNeverClears"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-step-hides-runs",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "Step",
+      "from": "\t\t(Watch{next}, []Record{r.Value, Root(all, line)})\n",
+      "to": "\t\t(Watch{next}, []Record{Root(all, line)})\n",
+      "rule": "Each new state the worker leaves a run in is shown as that run's record, at once.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:EveryStateIsShown"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:EveryStateIsShown"
+      ]
+    },
+    {
+      "name": "atlas-rex-osc-step-repeats",
+      "origin": "ATLAS-REX-OSC",
+      "file": "modules/atlas/termstatus/end.ergo",
+      "decl": "Step",
+      "from": "\t\t\treturn (w, []Record{})\n",
+      "to": "\t\t\tlet _ = 0\n",
+      "rule": "A state already shown shows nothing again.",
+      "anchor": {
+        "tests": [
+          "modules/atlas/termstatus:law:EveryStateIsShown"
+        ]
+      },
+      "killers": [
+        "modules/atlas/termstatus:law:EveryStateIsShown"
       ]
     }
   ]

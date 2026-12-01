@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// atlasReveals are the places atlas's source reveals a key, each to a place no printer reads: the credential store's own file (owner-only, 0600), the HTTP credential of a provider's origin, and the laws of the store and of OpenCode's import, which compare a key with itself.
+// atlasReveals are the places atlas's source reveals a key, each to a place no printer reads: the credential store's own file (owner-only, 0600), the HTTP credential of a provider's origin, the laws of the store and of OpenCode's import, which compare a key with itself, and the Program Resume mac, which writes only the SHA-256 of body, ":" and the token.
 var atlasReveals = []string{
 	"modules/atlas/credential/keys.ergo\tentries = entries.Append(keyEntry{Family: fam, Key: k.Value.Reveal()})",
 	"modules/atlas/credential/keys.ergo\t\tv.Value.Reveal()",
@@ -17,6 +17,7 @@ var atlasReveals = []string{
 	"modules/atlas/credential/opencode/opencode.ergo\tgot.Reveal() == key && oauth.Reveal() == \"\"",
 	"modules/atlas/providers/direct/policy.ergo\tlet raw = b.Token.Reveal()",
 	"modules/atlas/providers/direct/policy.ergo\tlet raw = k.Key.Reveal()",
+	"modules/atlas/termstatus/resume.ergo\thex.Encode(sha256.Sum(body+\":\"+t.secret.Reveal()))",
 }
 
 var revealCall = regexp.MustCompile(`\.Reveal\(\)`)

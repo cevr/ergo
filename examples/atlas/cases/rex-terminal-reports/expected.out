@@ -1,0 +1,23 @@
+first: serving epoch=1
+first: resume pid=<daemon> time=1764145200 argv=[atlas --store state.db serve --http ADDR --control ctl.sock] cwd="." mac=ok
+first: status state=idle app=atlas msg="serving epoch=1"
+owner: unit-run: exit 0 {"run":"unit-greet","status":{"_tag":"UnitRunWorking","handle":"job-unit-greet"},"steps":["asked: unit greet"]}
+first: status state=working id=unit-greet title="unit-greet" msg="taken up"
+first: status state=working app=atlas msg="serving epoch=1"
+first: status state=working id=unit-greet title="unit-greet" msg="next: implementor round 1"
+first: status state=working id=unit-greet title="unit-greet" msg="next: check 1 of round 1"
+first: status state=working id=unit-greet title="unit-greet" msg="next: verifier round 1"
+first: status state=blocked id=unit-greet kind=question title="unit-greet" msg="may it ship?"
+owner: question-answer: exit 0 {"questionID":"unit-greet/implementor/r1/q1","threadID":"unit-greet","handleID":"question-unit-greet/implementor/r1/q1","header":"owner: Question","prompt":"may it ship?","assumption":"yes","options":[],"targetRole":"implementor","status":"answered","answer":"as assumed: yes","answeredBy":"primary","askedAtMs":1764145200000,"updatedAtMs":1764145200000}
+first: work: unit-greet waits: the hand-back waits on the owner's answer to unit-greet/implementor/r1/q1
+first: status state=working id=unit-greet title="unit-greet" msg="taken up"
+first: status state=done id=unit-greet title="unit-greet" msg="ready at t428154d1789d4570"
+first: status state=idle app=atlas msg="serving epoch=1"
+first: work: unit-greet handed back: ready, checks greeting passed
+first: exit 143
+second: serving epoch=2
+second: resume pid=<daemon> time=1764145200 argv=[atlas --store state.db serve --http ADDR --control ctl.sock] cwd="." mac=ok
+second: status state=idle app=atlas msg="serving epoch=2"
+second: resume pid=<daemon> time=1764145200 clear=1 mac=ok
+second: status state=idle app=atlas msg="stopped by the owner"
+second: exit 130
